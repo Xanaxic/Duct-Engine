@@ -1,0 +1,520 @@
+# L1: Core Foundation
+
+## 职责
+
+引擎的"标准库"——所有上层模块的公共基础设施。提供数学运算、内存管理、多线程调度、文件 I/O、日志、性能分析等通用能力。该模块旨在提供高性能、低开销且跨平台一致的基础组件，确保上层逻辑无需关心底层实现细节。Core Foundation 是 Duct Engine 的基石，其性能直接决定了引擎的整体运行效率。
+
+## 依赖
+
+- `01-platform.md` — 仅 File I/O 和 Threading 部分间接依赖平台抽象（如系统文件句柄、线程句柄、原子操作）。
+- **外部库依赖**：
+  - **zstd**：用于高效的资源压缩与解压。
+  - **Tracy**：用于深度的性能分析与追踪。
+  - **fmt**：用于类型安全的日志格式化。
+  - **PCG / Xoshiro**：用于高质量的随机数生成。
+
+---
+
+## 模块划分
+
+### 1. Math Library
+
+**设计原则**：全部 `constexpr`、值类型（无虚函数）、列主序（Vulkan/GLSL 友好）、可选 SIMD 加速（SSE / NEON）。
+
+#### 向量与矩阵 (Vectors & Matrices)
+
+| 类型 | 成员 | 备注 |
+|------|------|------|
+| `float2`, `float3`, `float4` | xyz + w | 支持 Swizzle 操作 (如 `v.xy()`, `v.zzx()`)。`float4` 内存对齐至 16 字节。 |
+| `int2`, `int3`, `int4` | xyz | 用于像素坐标、网格索引、体素坐标。 |
+| `double2/3/4` | xyz | 用于高精度地理坐标、大世界坐标偏移 (Large World Coordinates)。 |
+| `float3x3` | 旋转、法线变换 | 3x3 矩阵，主要用于纯旋转或缩放，节省内存。 |
+| `float4x4` | 完整空间变换 | 4x4 矩阵，Model/View/Proj 变换的标准格式。 |
+
+**列主序存储**：`mat[row][col]` 语义但内存为 `[col0, col1, col2, col3]`。这种布局与 Vulkan/GLSL 保持一致，确保数据可以直接通过 `memcpy` 或 `push constants` 传递给 GPU，无需在 CPU 端进行转置。
+
+**基础运算**：
+- 向量：`+ - * /`、`dot`、`cross`、`normalize`、`length`、`lerp`、`reflect`、`refract`、`min/max/clamp`、`abs`、`floor/ceil/round`。
+- 矩阵：转置 (Transpose)、逆 (Inverse)、行列式 (Determinant)、TRS (Translation, Rotation, Scale) 构造与分解。
+- 投影：针对 Vulkan 的 Y-down 坐标系优化的 `lookAt`、`perspective`、`ortho`。
+
+#### 四元数与双四元数 (Quaternions & Dual Quaternions)
+
+- **四元数 (Quaternion)**：
+  - **职责**：表示 3D 旋转。相比矩阵更节省空间（4 个 float vs 9/16 个），且插值（SLERP）更平滑。
+  - **操作**：支持从轴角、欧拉角、旋转矩阵构造。提供共轭、逆、归一化等基础运算。
+- **双四元数 (Dual Quaternion)**：
+  - **职责**：表示刚体变换（旋转 + 位移）。
+  - **优势**：在骨骼动画蒙皮中，双四元数插值能完美保持体积，避免线性混合蒙皮（LBS）在关节处产生的“糖果包装纸”扭曲。
+  - **数学原理**：`DQ = q_real + ε * q_dual`，其中 `ε² = 0`。实部存储旋转，虚部存储位移信息（`q_dual = 0.5 * translation_quat * q_real`）。
+  - **蒙皮应用**：在顶点着色器中，使用双四元数进行线性混合 (DLB)，然后将结果转换回矩阵或直接变换顶点位置。
+
+#### 几何基元 (Geometric Primitives)
+
+| 类型 | 职责 | 关键数据 |
+|------|------|------|
+| `AABB` | 轴对齐包围盒 | `min`, `max` 向量。 |
+| `OBB` | 定向包围盒 | `center`, `extents`, `axes[3]`。 |
+| `Sphere` | 包围球 | `center`, `radius`。 |
+| `Capsule` | 胶囊体 | `LineSegment`, `radius`。常用于角色碰撞体。 |
+| `Cylinder` | 圆柱体 | `bottom`, `top`, `radius`。 |
+| `Cone` | 圆锥体 | `apex`, `direction`, `angle`, `height`。用于聚光灯裁剪。 |
+| `Triangle` | 三角形 | `v[3]` 顶点。 |
+| `Frustum` | 视锥体 | 6 个 `Plane` (Near, Far, Left, Right, Top, Bottom)。 |
+| `Ray` | 射线 | `origin`, `direction`。 |
+| `Plane` | 平面 | `normal`, `distance`。 |
+
+#### 空间加速与相交测试 (Acceleration & Intersections)
+
+- **相交测试库**：
+  - **Ray vs Triangle**：采用 Möller-Trumbore 算法，无需预计算平面方程。
+  - **Ray vs Capsule**：将问题简化为射线与线段的距离计算。
+  - **Sphere vs Frustum**：通过计算球心到视锥体 6 个平面的带符号距离进行快速剔除。
+  - **Swept AABB**：支持连续碰撞检测（CCD），预测两个移动物体在时间片内是否相交。
+- **BVH (Bounding Volume Hierarchy)**：
+  - **职责**：对大量几何体进行空间组织。
+  - **构建**：支持基于 SAH (Surface Area Heuristic) 的启发式构建。SAH 通过评估分割平面的代价（`Cost = C_traversal + (Area_L/Area_Parent * N_L + Area_R/Area_Parent * N_R) * C_intersection`）来选择最优分割点。
+  - **遍历**：非递归栈遍历，针对 SIMD 优化的节点布局（如 4-way 或 8-way BVH）。支持多线程并行构建。
+  - **节点布局**：
+    ```cpp
+    struct BVHNode {
+        float3 min;
+        uint32_t leftChildOrFirstPrimitive;
+        float3 max;
+        uint32_t primitiveCount; // 0 表示内部节点
+    };
+    ```
+
+#### SIMD 加速后端
+
+- **架构**：通过 `duct::math::simd` 命名空间提供统一接口，利用 C++20 的 `std::experimental::simd` (或自定义包装) 实现。
+- **支持后端**：
+  - **SSE4.1 / AVX2**：针对现代 x86 CPU 优化。
+  - **NEON**：针对 ARM 架构（如移动端、Apple Silicon）优化。
+  - **Scalar Fallback**：纯 C++ 备选方案，确保在任何平台都能编译运行。
+- **覆盖范围**：重点优化 4x4 矩阵乘法、大量向量的批量变换、AABB 批量裁剪、视锥剔除计算。
+- **实现细节**：使用 `alignas(16)` 或 `alignas(32)` 确保内存对齐，利用 `_mm_load_ps` 等指令实现极速加载。
+
+#### 随机数与噪声 (RNG & Noise)
+
+- **随机数生成器 (RNG)**：
+  - **PCG32**：默认的高质量、高速度随机数算法。其核心是线性同余生成器 (LCG) 配合输出置换函数 (Permutation Function)，具有极佳的统计特性。
+  - **Xoshiro256+**：用于需要极长周期的场景，如大型程序化世界生成。
+  - **特性**：支持种子设定（Seedable）、线程局部状态（Thread-local state），确保多线程下的确定性。
+  - **分布函数**：提供均匀分布、正态分布、半球采样（Hemisphere Sampling）、圆盘采样（Disk Sampling）、余弦加权采样。
+- **噪声函数**：
+  - **Perlin Noise**：经典梯度噪声，用于地形生成。
+  - **Simplex Noise**：更高性能、更少方向性伪影的噪声，适合实时生成。
+  - **Worley (Cellular) Noise**：用于生成细胞状图案、石头缝隙、水面波纹。支持多层分形叠加 (FBM)。
+  - **FBM (Fractal Brownian Motion)**：通过叠加不同频率和振幅的噪声，生成具有自相似性的复杂地形或云朵。
+
+#### 曲线与样条 (Curves & Splines)
+
+- **Catmull-Rom**：平滑插值曲线，经过所有控制点，常用于摄像机轨道和角色路径。支持张力 (Tension) 参数调节。
+- **Cubic Bezier**：三阶贝塞尔，由起点、终点和两个控制点定义。用于 UI 动画曲线、路径编辑。
+- **Hermite**：基于点和切线的插值，适合物理轨迹模拟和动画关键帧插值。支持 TCB (Tension, Continuity, Bias) 控制。
+
+#### 颜色工具 (Color Utilities)
+
+- **空间转换**：`LinearToSRGB()` / `SRGBToLinear()`。
+- **色彩模型**：RGB ↔ HSV 转换，亮度 (Luminance) 计算。
+- **HDR 支持**：处理超过 1.0 的颜色值，为后处理管线提供基础。支持多种 Tone Mapping 曲线的预计算。
+
+---
+
+### 2. Memory Allocators
+
+**设计**：统一 `Allocator` 基接口，所有子系统通过注入分配器获取内存，便于全局追踪与调优。
+
+#### 分配器 API 详述
+
+- **核心接口**：
+  - `Allocate(size, alignment, debugName)`：分配内存。默认对齐为 16 字节。
+  - `Free(ptr)`：释放内存。
+  - `Realloc(ptr, newSize)`：重新调整大小，尽量原地扩展。
+- **统计监控**：每个分配器实例维护原子计数器（Total, Peak, Count），并通过 Tracy 实时上报。
+- **TLSF 分配器**：作为通用动态分配的首选，提供 O(1) 时间复杂度和极低碎片率。
+
+#### 核心分配器类型详解
+
+| 分配器 | 策略与实现 | 典型用途 |
+|--------|------------|---------|
+| **MallocAllocator** | 代理到系统 `malloc`。 | 默认的、无特殊要求的分配。 |
+| **TLSFAllocator** | **Two-Level Segregated Fit**。O(1) 时间复杂度，极低碎片率。 | 引擎主要的动态内存管理。 |
+| **PoolAllocator** | 固定大小块的空闲链表。O(1) 分配/释放。 | ECS 组件存储、高频创建的小型对象。 |
+| **LinearAllocator** | 指针单调递增，仅支持整体 `Reset`。 | 帧内临时数据、Render Graph 的临时资源分配。 |
+| **StackAllocator** | LIFO 栈式分配，支持 `Marker` 回滚。 | 递归算法、临时字符串处理。 |
+| **TrackingAllocator** | 装饰器模式，在分配块前后添加保护带 (Guard Band)。 | Debug 模式下检测内存越界和泄漏。 |
+
+#### GPU 内存管理模式 (GPU Memory Patterns)
+
+- **Host Visible / Coherent**：针对 CPU 频繁写入的数据（如 Uniform Buffers）。
+- **Ring Buffer (环形缓冲区)**：用于每帧变化的常量数据，采用“写入尾部，读取头部”模式，配合 GPU Fence 确保安全。
+- **Staging Buffer**：针对 Device Local 内存的异步传输，支持批量提交和完成回调。
+
+---
+
+### 3. Job System
+
+**设计**：Fiber-based（M:N 协程调度），与 ECS 系统调度器紧密结合。
+
+#### 纤程机制 (Fiber-based Architecture)
+
+- **纤程 (Fiber)**：用户态协程。上下文切换开销极低（10-20ns），远低于物理线程切换（1-5μs）。
+- **栈管理**：每个纤程分配固定大小栈（默认 64KB），并在栈底设置 Guard Page 监控溢出。
+- **非阻塞等待**：当 Job 调用 `WaitForCounter` 时，当前纤程挂起，Worker 线程立即切换到另一个就绪纤程执行新 Job，确保物理线程始终满载。
+
+#### 任务调度与优先级
+
+- **优先级级别**：
+  - **Critical**：必须在本帧完成（如输入采样、物理步进）。
+  - **High**：渲染命令生成、关键逻辑更新。
+  - **Normal**：默认优先级。一般 AI、非关键逻辑。
+  - **Low**：后台任务（资源预加载、日志压缩）。
+- **工作窃取 (Work Stealing)**：Worker 优先处理私有高优先级队列，空闲时从其他 Worker 的 Chase-Lev Deque 中窃取任务。
+
+#### 任务依赖与 DAG
+
+- **计数器同步**：每个 JobGroup 关联原子计数器，子任务完成后递减，归零时唤醒父纤程。
+- **延续模式 (Continuation)**：支持 `Then()` 语法，在任务 A 完成后自动将任务 B 投入队列，避免纤程挂起开销。
+- **内存模型**：严格遵循 C++20 原子操作语义，使用 `std::memory_order_acquire/release` 确保跨线程数据可见性。
+
+#### 并行模式与调试
+
+- **ParallelFor**：支持静态拆分和动态工作窃取。粒度自动启发式计算：`grainSize = max(1, totalCount / (workerCount * 4))`。
+- **ParallelReduce**：采用“局部累加 -> 全局合并”两阶段策略，最小化原子竞争。
+- **Tracy 集成**：在 Tracy Timeline 中显示每个 Worker 的 Job 执行情况及依赖连线，实时监控 Worker 利用率。
+- **主线程集成**：主线程在等待同步点时自动转为 Worker 角色，确保帧边界同步。
+
+---
+
+### 4. File I/O (VFS)
+
+#### 虚拟文件系统 (VFS) 架构
+
+- **职责**：抽象物理存储（磁盘、Pak 包、网络流），提供统一的虚拟路径访问接口。
+- **路径规范化**：
+  - 统一使用正斜杠 `/`，不区分大小写（内部统一转大写）。
+  - 自动处理 `.` 和 `..`，移除末尾斜杠。
+- **挂载系统**：支持物理目录和 Pak 包挂载。按挂载顺序逆序查找（后挂载优先级高），支持无损补丁覆盖。
+
+#### Pak 文件格式与构建 (Pak Format)
+
+- **二进制布局**：
+  ```
+  [Header] Magic('DUCT'), Version(1), FileTableOffset, FileTableSize
+  [Data Blobs] Zstd 压缩的数据块，支持分块压缩以实现随机访问。
+  [File Table] 按 NameHash 排序的条目数组：
+    - NameHash: uint64 (CityHash64)
+    - Offset, Size, CompressedSize, Flags (Compressed, Encrypted)
+  ```
+- **PakBuilder 工具**：扫描资源目录，计算依赖，执行 zstd 多线程压缩，并进行内容去重（SHA-256 校验）。
+
+#### 异步 I/O 与流式访问
+
+- **异步架构**：请求进入全局优先级队列，由独立 I/O 线程池处理阻塞调用，完成后通过 Job System 触发回调。支持请求取消。
+- **Stream API**：提供 `Seek/Tell/Read/Write` 接口。支持缓冲流减少系统调用。
+- **内存映射 (mmap)**：针对地形高度图、超大纹理等只读资源，直接映射到进程地址空间，由 OS 按需加载页面，实现零拷贝。
+
+#### 文件监控与 Cook 管线
+
+- **文件监控**：Windows (IOCP + ReadDirectoryChangesW) / Linux (inotify)。检测到 Shader 或脚本变动时自动触发热重载。
+- **Cook 管线集成**：Raw Assets (.fbx, .png) -> Cooked Assets (.mesh, .dds) -> Pak 打包。Cook 过程针对运行时性能进行数据重组。
+
+---
+
+### 5. Logging
+
+**设计**：高性能、异步、分级、多渠道。
+
+#### 日志分类与过滤
+
+- **层级化标签**：支持 `Rendering.Vulkan.Pipeline` 等层级。内部使用 64 位哈希或位掩码快速匹配。
+- **运行时过滤**：可动态设置每个标签的最低显示级别。
+- **日志级别**：`Verbose`, `Debug`, `Info`, `Warn`, `Error`, `Fatal`。
+
+#### 格式化与宏
+
+- **fmt 集成**：类型安全且高性能。利用 C++20 `consteval` 在编译期校验格式字符串。
+- **自定义格式器**：支持为 `float3`, `Entity` 等自定义类型编写输出逻辑。
+- **条件日志宏**：
+  - `DUCT_LOG_IF(condition, level, tag, fmt, ...)`：条件满足才记录，Release 模式下零开销。
+  - `DUCT_LOG_ONCE`：仅记录一次，防止循环内日志泛滥。
+
+#### 崩溃处理与断言
+
+- **Fatal 处理**：记录 Fatal 时立即刷新所有 Sink，捕获符号化调用栈，生成 Minidump (Windows) 或 Core Dump (Linux)，并弹出报告。
+- **断言系统**：
+  - `DUCT_ASSERT(expr)`：仅 Debug 生效，触发断点。
+  - `DUCT_ASSERT_MSG(expr, msg, ...)`：带自定义消息。
+  - `DUCT_CHECK(expr)`：全模式生效，失败记录 Error 但不中断。
+
+#### 环形缓冲查看器
+
+- **编辑器集成**：提供 Console 面板，支持按关键字、级别、标签实时搜索过滤。
+- **历史回溯**：保留最近 2000 条记录，方便在非调试环境下分析运行轨迹。
+
+---
+
+### 6. Profiler
+
+**设计**：深度集成 Tracy，提供 CPU/GPU/内存全方位分析。
+
+#### 性能追踪核心
+
+- **Tracy 集成**：引擎启动时初始化 Tracy Client，通过 TCP 连接远程 GUI。
+- **编译控制**：`DUCT_ENABLE_PROFILING` 宏控制。关闭时所有 Profiling 宏替换为空，实现零运行时开销。
+- **作用域标记**：`PROFILE_SCOPE("Name")` 记录函数或代码块耗时，支持嵌套和颜色标记。
+
+#### 高级分析功能
+
+- **GPU Profiling**：利用 `VK_EXT_calibrated_timestamps` 校准 CPU/GPU 时间轴。在 Render Pass 边界插入查询，自动对齐显示 CPU 提交与 GPU 执行延迟。
+- **自定义指标**：`PROFILE_PLOT("Name", value)` 记录 FPS、三角形数等，支持分组显示。
+- **内存追踪**：监控各分配器的实时占用，在 Tracy 内存图中显示每一笔分配的生命周期及调用栈。
+- **锁竞争分析**：通过 `TracyLockable` 包装同步原语，生成竞争热图，识别等待时间最长的路径。
+
+---
+
+### 7. Configuration (CVar System)
+
+**设计**：基于控制台变量 (CVar) 的动态配置系统。
+
+#### CVar 体系结构
+
+- **类型层次**：支持 `bool`, `int32`, `float`, `string` 及枚举类型（字符串映射）。
+- **注册机制**：支持静态宏注册和运行时动态注册。包含变量描述、默认值及取值范围限制。
+- **响应式回调**：支持 `OnChanged` 回调，变量修改时立即触发逻辑（如分辨率切换）。
+
+#### 配置管理与持久化
+
+- **TOML 格式**：配置文件结构化且易读。标记为 `Archive` 的变量修改后自动保存至 `user.toml`。
+- **分层覆盖 (Layering)**：
+  1. `engine.toml` (引擎默认)
+  2. `project.toml` (项目设置)
+  3. `user.toml` (用户本地覆盖)
+  4. 命令行参数 (最高优先级)
+- **热变量控制**：区分即时生效变量与 `RequiresRestart` 变量。
+
+#### 控制台交互
+
+- **控制台命令**：支持在编辑器控制台中查询和修改变量。
+- **命名空间**：采用 `模块.子模块.变量名` 规范（如 `r.vulkan.debug_layers`）。
+- **自动补全**：支持 Tab 键对变量名和命令进行模糊匹配补全。
+
+---
+
+## 接口
+
+### 1. Math API
+
+```cpp
+namespace duct::math {
+    // 向量运算
+    struct float3 {
+        float x, y, z;
+        constexpr float length() const;
+        static constexpr float dot(float3 a, float3 b);
+        static constexpr float3 cross(float3 a, float3 b);
+        float3 normalized() const;
+    };
+
+    // 矩阵运算
+    struct float4x4 {
+        float m[4][4]; // 列主序存储
+        static float4x4 LookAt(float3 eye, float3 center, float3 up);
+        static float4x4 Perspective(float fovY, float aspect, float zNear, float zFar);
+        float4x4 inverse() const;
+        float4x4 transposed() const;
+    };
+
+    // 双四元数
+    struct DualQuat {
+        Quat real; // 旋转
+        Quat dual; // 位移信息
+        static DualQuat FromTRS(float3 t, Quat r, float3 s);
+        DualQuat normalized() const;
+    };
+
+    // 相交测试
+    struct HitResult {
+        bool hit;
+        float distance;
+        float3 position;
+        float3 normal;
+    };
+    bool Intersect(const Ray& ray, const AABB& aabb, HitResult& outResult);
+    bool Intersect(const Sphere& sphere, const Frustum& frustum);
+
+    // 随机数与噪声
+    class Random {
+    public:
+        Random(uint64_t seed);
+        float NextFloat(float min, float max);
+        float3 NextOnHemisphere(float3 normal);
+    };
+    float Perlin(float x, float y, float z);
+    float FBM(float x, float y, int octaves, float persistence);
+}
+```
+
+### 2. Memory API
+
+```cpp
+namespace duct::memory {
+    class Allocator {
+    public:
+        virtual ~Allocator() = default;
+        virtual void* Allocate(size_t size, size_t alignment, const char* debugName = nullptr) = 0;
+        virtual void Free(void* ptr) = 0;
+        virtual void* Realloc(void* ptr, size_t newSize) = 0;
+        virtual size_t GetAllocatedSize(void* ptr) const = 0;
+    };
+
+    Allocator& GetDefaultAllocator();
+    Allocator& GetFrameAllocator(); // LinearAllocator, 每帧重置
+    
+    #define DUCT_NEW(allocator, Type, ...) new (allocator.Allocate(sizeof(Type), alignof(Type), #Type)) Type(__VA_ARGS__)
+    #define DUCT_DELETE(allocator, ptr) do { if(ptr) { (ptr)->~Type(); allocator.Free(ptr); } } while(0)
+}
+```
+
+### 3. Job System API
+
+```cpp
+namespace duct::job {
+    enum class Priority { Critical, High, Normal, Low };
+    
+    Counter* Dispatch(std::function<void()> work, Priority p = Priority::Normal);
+    void ParallelFor(uint32_t count, uint32_t grainSize, std::function<void(uint32_t)> func);
+    
+    template<typename T>
+    T ParallelReduce(uint32_t count, uint32_t grainSize, T init, std::function<T(uint32_t)> func, std::function<T(T, T)> merge);
+    
+    void WaitForCounter(Counter* counter);
+    void WaitForCounterAndFree(Counter* counter);
+}
+```
+
+### 4. VFS API
+
+```cpp
+namespace duct::vfs {
+    bool Mount(const char* physicalPath, const char* virtualPath, int priority = 0);
+    
+    struct FileHandle {
+        bool IsValid() const;
+        size_t Read(void* buffer, size_t size);
+        void Seek(size_t offset);
+        void Close();
+    };
+    
+    FileHandle OpenRead(const char* virtualPath);
+    void ReadFileAsync(const char* path, std::function<void(Buffer)> callback);
+}
+```
+
+### 5. Logging API
+
+```cpp
+namespace duct::log {
+    enum class Level { Verbose, Debug, Info, Warn, Error, Fatal };
+    struct Category { const char* name; Level minLevel; };
+    
+    void Write(Level level, const Category& category, const char* fmt, ...);
+}
+
+#define DUCT_LOG_INFO(category, fmt, ...) duct::log::Write(duct::log::Level::Info, category, fmt, ##__VA_ARGS__)
+#define DUCT_ASSERT_MSG(expr, msg, ...) if(!(expr)) { DUCT_LOG_FATAL(Core, "Assertion failed: %s. " msg, #expr, ##__VA_ARGS__); DUCT_BREAK(); }
+```
+
+### 6. Profiler API
+
+```cpp
+#define PROFILE_SCOPE(name) ZoneScopedN(name)
+#define PROFILE_PLOT(name, val) TracyPlot(name, val)
+#define PROFILE_ALLOC(ptr, size) TracyAlloc(ptr, size)
+#define PROFILE_GPU_ZONE(cmd, name) TracyVkZone(g_TracyVkCtx, cmd, name)
+```
+
+### 7. Configuration API
+
+```cpp
+namespace duct::config {
+    template<typename T>
+    class CVar {
+    public:
+        CVar(const char* name, T defaultValue, const char* description, Flags flags = Flags::None);
+        T Get() const;
+        void Set(T value);
+    };
+}
+```
+
+---
+
+## 设计决策
+
+### 1. 数学库决策
+
+| 决策 | 理由 |
+|------|------|
+| **列主序 (Column-Major)** | 与 Vulkan/GLSL 标准一致，确保数据可以直接传递给 GPU 而无需转置。 |
+| **双四元数蒙皮** | 解决线性混合蒙皮在关节处的体积塌陷问题，提供更高质量的角色动画。 |
+| **SAH 启发式 BVH** | 在构建时间和查询效率之间取得最佳平衡，适合静态和半动态场景。 |
+| **PCG32 随机数** | 兼顾极高的生成速度和优秀的统计学质量，适合大规模游戏逻辑使用。 |
+| **SIMD 抽象层** | 确保数学库在不同硬件架构（x86, ARM）上都能发挥最大性能。 |
+
+### 2. 内存管理决策
+
+| 决策 | 理由 |
+|------|------|
+| **TLSF 分配器** | 兼顾 O(1) 时间复杂度和极低的内存碎片，是高性能引擎的最佳选择。 |
+| **线性分配器 (Linear)** | 极速分配，适合处理每帧产生的海量临时数据，通过整体 Reset 消除释放开销。 |
+| **保护带 (Guard Bands)** | 在 Debug 模式下有效检测堆溢出，提升开发效率。 |
+| **GPU 环形缓冲区** | 解决 CPU-GPU 同步瓶颈，实现常量数据的无锁更新。 |
+| **分配器注入** | 强制所有子系统通过接口获取内存，实现 100% 的内存可追踪性。 |
+
+### 3. 任务系统决策
+
+| 决策 | 理由 |
+|------|------|
+| **Fiber-based** | 解决传统线程池在任务等待时的阻塞问题，最大化多核利用率，适合 ECS 的高并发场景。 |
+| **工作窃取 (Work Stealing)** | 自动平衡各核心负载，避免“长尾任务”拖慢整帧进度。 |
+| **无锁任务队列** | 最小化 Worker 线程间的同步开销，提升高并发下的吞吐量。 |
+| **M:N 调度模型** | 将大量轻量级任务映射到少量物理线程，减少内核上下文切换开销。 |
+
+### 4. 文件系统与 I/O 决策
+
+| 决策 | 理由 |
+|------|------|
+| **zstd 压缩** | 在压缩比和解压速度之间取得最佳平衡，解压速度接近内存拷贝，适合运行时加载。 |
+| **虚拟文件系统 (VFS)** | 统一资源访问路径，支持无缝的热更新、补丁机制和多平台路径抽象。 |
+| **内存映射 (mmap)** | 针对超大型只读资源（如地形数据）提供极速访问，减少内存占用。 |
+| **异步 I/O 线程池** | 避免磁盘寻道导致的阻塞影响主线程帧率，支持高并发资源加载。 |
+
+### 5. 日志与分析决策
+
+| 决策 | 理由 |
+|------|------|
+| **异步日志** | 确保日志记录不会成为性能瓶颈，即使在高频输出时也能保持帧率稳定。 |
+| **C++20 std::format** | 提供类型安全且高性能的字符串格式化，避免传统 printf 的类型安全隐患。 |
+| **Tracy 集成** | 业界领先的开源 Profiler，支持 CPU/GPU/内存/锁的全方位同步分析，集成成本低。 |
+| **环形缓冲日志** | 在程序崩溃时保留最后的运行轨迹，极大方便事后调试。 |
+
+### 6. 配置系统决策
+
+| 决策 | 理由 |
+|------|------|
+| **TOML 格式** | 相比 JSON 更易于人类阅读和编辑，支持注释，非常适合作为配置文件。 |
+| **分层覆盖机制** | 灵活管理不同环境下的配置需求（开发、测试、发布）。 |
+| **CVar 响应式回调** | 实现配置修改的即时生效，提升开发调试效率。 |
+
+---
+
+## 被依赖
+
+- **L0: Platform** (间接被依赖，用于获取系统资源)
+- **L2: Rendering** (依赖 Math, Memory, Profiler, Job System)
+- **L3: ECS Core** (依赖 Memory, Job System, Logging, Math)
+- **L4: Resource Management** (依赖 VFS, Memory, Job System, Logging)
+- **所有上层模块** (均依赖 Core Foundation 提供的基础能力)

@@ -1,0 +1,1127 @@
+# L0: Platform Layer (SDL3)
+
+## 职责
+
+屏蔽 Windows/Linux 操作系统差异，向上层提供统一的窗口、输入、事件、计时、显示管理、剪贴板等接口。**不包含任何渲染逻辑**——Vulkan surface 创建所需的 OS 窗口句柄由本层透传。
+
+Platform 层是引擎最低层，所有其他模块通过它访问 OS 能力。它作为可替换的抽象层设计——当前实现基于 SDL3，未来可切换到其他后端。
+
+## 依赖
+
+- 无（最底层）
+- 外部依赖：SDL3
+
+---
+
+## 核心设计原则
+
+| 原则 | 说明 |
+|------|------|
+| **零渲染逻辑** | 不创建 Vulkan Instance/Device/Swapchain，只透传 native handle |
+| **平台无关接口** | 上层代码不 `#include <SDL3/SDL.h>`，全部通过 `duct::platform` 命名空间 |
+| **线程安全边界** | 窗口/输入 API 仅主线程调用；事件队列为 SPSC ring buffer |
+| **可替换后端** | 接口纯虚或 PIMPL，SDL3 是实现细节 |
+| **启动即用** | Init() 后所有子系统就绪，无额外初始化步骤 |
+
+---
+
+## 模块划分
+
+### 1. Window Manager
+
+负责窗口的完整生命周期管理，从创建到销毁，包括显示模式切换、DPI 感知、多窗口支持。
+
+#### 窗口创建
+
+```
+WindowDesc:
+  title: string              // 窗口标题
+  width: uint32              // 初始宽度（逻辑像素）
+  height: uint32             // 初始高度（逻辑像素）
+  minWidth: uint32 = 0       // 最小尺寸限制
+  minHeight: uint32 = 0
+  maxWidth: uint32 = 0       // 0 = 无限制
+  maxHeight: uint32 = 0
+  posX: int32 = SDL_WINDOWPOS_CENTERED
+  posY: int32 = SDL_WINDOWPOS_CENTERED
+  fullscreen: bool = false
+  fullscreenMode: DisplayMode?  // 指定全屏分辨率，null = 桌面分辨率
+  resizable: bool = true
+  borderless: bool = false
+  alwaysOnTop: bool = false
+  vsync: VsyncMode = VsyncMode::Mailbox
+  highDPI: bool = true       // 启用 High-DPI 模式
+  transparent: bool = false  // 透明窗口（用于编辑器覆盖层）
+```
+
+**VsyncMode 枚举**：
+
+| 模式 | 说明 | 适用场景 |
+|------|------|----------|
+| `VsyncMode::Off` | 不等待，画面可能撕裂 | 性能测试 |
+| `VsyncMode::On` | 标准 V-Sync (FIFO) | 稳定 60fps 游戏 |
+| `VsyncMode::Mailbox` | 三重缓冲，最低延迟 | 推荐默认 |
+| `VsyncMode::Adaptive` | 掉帧时关闭 vsync | 帧率波动容忍 |
+
+#### SDL3 窗口属性映射
+
+SDL3 使用 Properties API 替代旧版 flag 系统，所有窗口属性通过 `SDL_PropertiesID` 管理：
+
+| Platform 概念 | SDL3 API | 说明 |
+|--------------|----------|------|
+| 窗口句柄 | `SDL_Window` | 通过 `SDL_CreateWindowWithProperties()` 创建 |
+| 窗口属性 | `SDL_PropertiesID` | `SDL_GetWindowProperties()` 获取 |
+| 显示模式 | `SDL_DisplayMode` | 包含 pixelW/H、refreshRate、pixelDensity |
+| 显示 ID | `SDL_DisplayID` | 多显示器枚举 |
+| DPI 缩放 | `SDL_GetWindowDisplayScale()` | 逻辑像素 → 物理像素比例 |
+| 窗口标志 | `SDL_WINDOW_HIGH_PIXEL_DENSITY` 等 | Properties 中设置 |
+| 全屏切换 | `SDL_SetWindowFullscreen()` | true=桌面模式, false=窗口 |
+| Native Handle | `SDL_GetPointerProperty(SDL_PROP_WINDOW_WIN32_HWND_POINTER)` | Windows: HWND |
+| Native Handle | `SDL_GetPointerProperty(SDL_PROP_WINDOW_X11_WINDOW_NUMBER)` | Linux: X11 Window |
+| Native Handle | `SDL_GetPointerProperty(SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER)` | Linux: Wayland |
+
+**注意**：不同平台/后端的 native handle 属性名不同，需用 `#ifdef` 按平台取。
+
+#### 窗口生命周期
+
+```
+状态机:
+  [Created] → [Shown] → [Active]
+       ↓         ↓         ↓
+  [Hidden] ← → [Minimized] ↔ [Maximized] ↔ [Fullscreen]
+       ↓         ↓         ↓         ↓
+  [Resizing] [Moving] [FocusGained/Lost] [DPIChanged]
+       ↓
+  [Closing] → [Destroyed]
+```
+
+每个状态转换产生对应 `WindowEvent`，引擎上层可订阅处理（如 minimized 时暂停渲染）。
+
+#### Display 管理
+
+```
+DisplayManager:
+  EnumerateDisplays() → DisplayInfo[]
+    DisplayInfo:
+      id: DisplayID
+      name: string (如 "DELL U2723QE")
+      bounds: Rect (虚拟桌面坐标)
+      usableBounds: Rect (减去任务栏)
+      isPrimary: bool
+      currentMode: DisplayMode
+      supportedModes: DisplayMode[] (按刷新率排序)
+      dpiScale: float
+      hdrSupported: bool
+
+  GetPrimaryDisplay() → DisplayInfo
+  FindDisplayAt(point: int2) → DisplayInfo?  // 根据坐标找显示器
+
+DisplayMode:
+  width: uint32
+  height: uint32
+  refreshRate: float (Hz, 如 144.0)
+  pixelDensity: float
+  format: PixelFormat
+```
+
+#### 多窗口支持
+
+为编辑器场景设计——主视口 + 分离面板窗口：
+
+```
+MultiWindowManager:
+  windows: Window[]
+  mainWindow: Window         // 主窗口（关闭 = 退出引擎）
+
+  CreateAuxWindow(desc) → Window
+  FocusWindow(window)
+  GetFocusedWindow() → Window
+  BroadcastEvent(event)      // 向所有窗口推送事件（如全局快捷键）
+```
+
+编辑器可把 Inspector / Asset Browser 等面板放到独立窗口中，利用 OS 原生拖放和多显示器。
+
+#### DPI 感知详解
+
+**问题**：4K 显示器（3840×2160）在 200% DPI 下，逻辑分辨率是 1920×1080。窗口逻辑坐标 (1920,1080) 对应物理像素 (3840,2160)。
+
+**Platform 层策略**：
+
+| 概念 | 含义 | 用途 |
+|------|------|------|
+| Window Size | 逻辑像素（用户感知的窗口大小） | UI 布局、鼠标坐标 |
+| Framebuffer Size | 物理像素（实际渲染目标尺寸） | Vulkan 创建 Swapchain |
+| Display Scale | FramebufferSize / WindowSize | 每轴缩放因子 |
+
+```
+// 示例：200% DPI
+window.GetSize()             → (960, 540)   // 逻辑像素
+window.GetFramebufferSize()  → (1920, 1080) // 物理像素
+window.GetDisplayScale()     → 2.0
+
+// Vulkan surface 创建用
+VkExtent2D extent = { framebufferWidth, framebufferHeight };
+```
+
+**DPI 变化事件**：用户将窗口拖到不同 DPI 的显示器时：
+1. SDL 发送 `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED`
+2. Platform 转换为 `WindowEvent::DPIChanged { newScale, newFramebufferSize }`
+3. Rendering 层重建 Swapchain 到新物理尺寸
+4. UI 层重新布局
+
+---
+
+### 2. Input System
+
+将原始硬件输入抽象为引擎统一的输入模型。核心分层：
+
+```
+┌──────────────────────────────────────┐
+│         Action Map (JSON)            │ ← 用户可配置
+│   "Jump" → Space / Gamepad.A         │
+├──────────────────────────────────────┤
+│       Input Context Stack            │ ← 上下文切换
+│   Gameplay → UI → Editor → Global    │
+├──────────────────────────────────────┤
+│       Action Processor               │ ← 组合、和弦、修饰键
+├──────────────────────────────────────┤
+│     Device State (每帧快照)           │ ← 原始设备数据
+│   Keyboard | Mouse | Gamepad | Touch │
+├──────────────────────────────────────┤
+│     SDL3 Raw Events                  │ ← OS 事件 → 引擎
+└──────────────────────────────────────┘
+```
+
+#### 输入设备抽象
+
+##### Keyboard
+
+```
+KeyboardState (每帧快照):
+  keysDown: bitset<SDL_NUM_SCANCODES>    // 当前帧按住的键
+  keysPressed: bitset<SDL_NUM_SCANCODES> // 本帧刚按下的键
+  keysReleased: bitset<SDL_NUM_SCANCODES>// 本帧刚释放的键
+  keyDuration[key]: float                // 按键持续按住时间（秒）
+  modifiers: ModifierFlags               // Ctrl/Shift/Alt/Super
+```
+
+**KeyCode 枚举**：不再包装 SDL keycode，直接使用 SDL 的 `SDLK_*`。通过别名提供可读性：
+`Key::W`, `Key::Space`, `Key::LeftShift`, `Key::Escape` 等（本质是 `SDLK_*` 的 `constexpr` 别名）。
+
+**文本输入**：区别于按键输入——IME 组合、死键处理：
+```
+Input.GetTextInput() → string (本帧输入的 UTF-8 文本)
+Input.IsTextInputEnabled() → bool
+Input.SetTextInputEnabled(bool)  // 控制 IME 激活
+```
+
+##### Mouse
+
+```
+MouseState (每帧快照):
+  position: float2            // 窗口逻辑坐标
+  delta: float2               // 帧内移动量（像素）
+  wheelDelta: float2          // (垂直滚轮, 水平滚轮)
+  buttonsDown: bitset<5>      // Left, Right, Middle, X1, X2
+  buttonsPressed: bitset<5>   // 本帧刚按下
+  buttonsReleased: bitset<5>  // 本帧刚释放
+
+MouseMode 枚举:
+  Absolute      // 默认模式，鼠标自由移动（OS 光标）
+  Relative      // 隐藏光标 + 相对移动量（FPS 视角）
+  Captured      // 光标锁定到窗口中心（编辑器 WASD 飞行）
+  Confined      // 光标限制在窗口内（窗口化游戏）
+
+Input.SetMouseMode(mode)
+Input.GetMouseMode() → MouseMode
+Input.SetCursorVisible(bool)        // 控制 OS 光标显示
+Input.SetCursorIcon(CursorIcon)     // 系统光标图标（箭头/手型/I型等）
+Input.WarpMouse(position: int2)     // 将光标移动到指定位置
+```
+
+**CursorIcon 枚举**：`Arrow`, `IBeam`, `Crosshair`, `Hand`, `ResizeNS`, `ResizeEW`, `ResizeNWSE`, `ResizeNESW`, `Move`, `NotAllowed`
+
+**鼠标灵敏度**：在 Action Map 中通过 scale 配置，不在设备层做变换。
+
+##### Gamepad
+
+SDL3 的 Gamepad API 将不同手柄（Xbox、PlayStation、Switch）统一为标准布局：
+
+```
+GamepadState (每帧快照):
+  isConnected: bool
+  name: string                  // "Xbox Series X Controller"
+  type: GamepadType             // Xbox / PlayStation / Nintendo / Generic
+
+  // 按钮（统一布局）
+  buttonsDown: bitset<SDL_GAMEPAD_BUTTON_COUNT>
+  buttonsPressed: bitset<...>
+  buttonsReleased: bitset<...>
+
+  // 轴（范围为 -1.0 ~ 1.0）
+  leftStick: float2             // (-1,-1) 到 (1,1)
+  rightStick: float2
+  leftTrigger: float            // 0.0 ~ 1.0 (LT)
+  rightTrigger: float           // 0.0 ~ 1.0 (RT)
+
+// 统一按钮标签（SDL Gamepad API 自动映射）
+GamepadButton 枚举:
+  A (South), B (East), X (West), Y (North)
+  DPad_Up, DPad_Down, DPad_Left, DPad_Right
+  LeftShoulder (LB), RightShoulder (RB)
+  LeftStick (L3), RightStick (R3)
+  Start, Back (Select), Guide (Home)
+  Misc1, Misc2 (额外的桨/按钮)
+  Touchpad (PS4/PS5)
+
+GamepadAxis 枚举:
+  LeftX, LeftY, RightX, RightY
+  LeftTrigger, RightTrigger
+```
+
+**Gamepad 连接/断开**：热插拔支持——插入时触发 `GamepadConnected` 事件，拔出时触发 `GamepadDisconnected`，Action Map 自动 fallback 到键盘绑定。
+
+**多手柄支持**：`Input.GetGamepad(index)` → GamepadState，index 0-3（最多 4 个手柄）。
+
+**Dead Zone（死区）**：摇杆在物理上不可能精确归零，需设置死区：
+```
+GamepadConfig:
+  leftStickDeadzone: float = 0.15   // 15% 死区
+  rightStickDeadzone: float = 0.15
+  triggerThreshold: float = 0.05    // 扳机触发阈值
+```
+
+轴值在死区内的→归零，死区外的→remap 到 [0, 1] 保证全范围。
+
+##### Touch（预留）
+
+为未来触屏设备预留接口，Phase 0 不实现：
+
+```
+TouchState:
+  fingers: Finger[]
+  Finger:
+    id: uint64
+    position: float2
+    pressure: float (0-1)
+    state: Down | Moved | Up
+```
+
+---
+
+#### Action Map 系统
+
+Action Map 是输入系统的核心——它将物理按键抽象为命名的"动作"，实现游戏逻辑与具体按键的完全解耦。
+
+##### 动作类型
+
+| 类型 | 输出 | 典型用途 |
+|------|------|----------|
+| **Digital** | `bool`（单帧）/ `float`（持续） | 跳跃、射击、交互 |
+| **Analog1D** | `float (-1.0 ~ 1.0)` | 油门/刹车、缩放 |
+| **Analog2D** | `float2 (-1,-1) ~ (1,1)` | 移动方向、视角旋转 |
+| **Analog3D** | `float3` | 飞行 / 6DOF 控制 |
+
+##### 绑定（Binding）
+
+每个 Action 可以有多个绑定，按优先级求值：
+
+```
+Action "Move":
+  type: Analog2D
+  bindings:
+    - { device: keyboard, composite: { W: [0, -1], S: [0, 1], A: [-1, 0], D: [1, 0] } }
+    - { device: gamepad, axis: LeftStick, deadzone: 0.15 }
+    - { device: gamepad, axis: DPad, deadzone: 0.0 }
+
+Action "Jump":
+  type: Digital
+  bindings:
+    - { device: keyboard, key: Space, scale: 1.0 }
+    - { device: gamepad, button: A_South }
+    - { device: mouse, button: Middle }
+
+Action "Fire":
+  type: Digital
+  bindings:
+    - { device: mouse, button: Left }
+    - { device: gamepad, trigger: RightTrigger, threshold: 0.5 }
+```
+
+##### 修饰键与和弦（Chord）
+
+```
+Action "QuickSave":
+  type: Digital
+  chord: [Control, S]          // Ctrl+S = 快速保存
+
+Action "EditorDelete":
+  type: Digital
+  bindings:
+    - { chord: [Delete] }                   // Delete 键
+    - { chord: [Shift, Delete] }            // Shift+Delete
+
+// 和弦要求：所有修饰键必须先按住，然后动作键按下时触发
+```
+
+和弦检测逻辑：
+1. 每帧检查 chord 中所有修饰键是否处于按住状态
+2. 若修饰键全部按住，且动作键在本帧刚按下 → 触发
+3. 若修饰键在本帧释放，取消可能触发的动作
+
+##### 按下/释放/按住 检测
+
+| 查询方法 | 返回 | 行为 |
+|----------|------|------|
+| `GetAction("Jump")` | float | 当前帧的输入值（持续） |
+| `GetActionDown("Jump")` | bool | 本帧刚按下（仅一帧为 true） |
+| `GetActionUp("Jump")` | bool | 本帧刚释放（仅一帧为 true） |
+| `GetActionPressed("Jump")` | float | 按住持续时间（秒） |
+
+##### Hold & Tap 检测
+
+```
+Action "Interact":
+  type: Digital
+  holdThreshold: 0.3           // 按住 0.3 秒触发 Hold
+  bindings: [...]
+
+// 查询
+Input.GetActionDown("Interact")    // Tap：按下瞬间
+Input.GetActionHold("Interact")    // Hold：持续超过 holdThreshold
+Input.GetActionPressed("Interact") // 按住时长（秒）
+```
+
+##### 双击/多击（后续扩展）
+
+Phase 0 不实现，接口预留给 UI 场景：
+```
+Input.GetActionTapCount("Interact") → int  // 1=单击, 2=双击
+```
+
+#### Action Map 配置格式（JSON）
+
+完整 JSON 格式，支持所有绑定类型：
+
+```json
+{
+  "version": 1,
+  "actions": {
+    "MoveForward": {
+      "type": "Analog1D",
+      "bindings": [
+        {
+          "device": "keyboard",
+          "composite": { "W": 1.0, "S": -1.0 }
+        },
+        {
+          "device": "gamepad",
+          "axis": "LeftStickY",
+          "scale": -1.0,
+          "deadzone": 0.15,
+          "curve": "linear"
+        }
+      ]
+    },
+    "MoveRight": {
+      "type": "Analog1D",
+      "bindings": [
+        {
+          "device": "keyboard",
+          "composite": { "D": 1.0, "A": -1.0 }
+        },
+        {
+          "device": "gamepad",
+          "axis": "LeftStickX",
+          "deadzone": 0.15
+        }
+      ]
+    },
+    "Look": {
+      "type": "Analog2D",
+      "bindings": [
+        {
+          "device": "mouse",
+          "axis": "Delta",
+          "scale": [0.002, 0.002]
+        },
+        {
+          "device": "gamepad",
+          "axis": "RightStick",
+          "scale": [2.0, 1.5],
+          "deadzone": 0.15,
+          "curve": "quadratic"
+        }
+      ]
+    },
+    "Jump": {
+      "type": "Digital",
+      "bindings": [
+        { "device": "keyboard", "key": "Space" },
+        { "device": "gamepad", "button": "A_South" }
+      ]
+    },
+    "Sprint": {
+      "type": "Digital",
+      "bindings": [
+        { "device": "keyboard", "key": "LeftShift" },
+        { "device": "gamepad", "button": "LeftStick" }
+      ]
+    },
+    "Pause": {
+      "type": "Digital",
+      "bindings": [
+        { "device": "keyboard", "key": "Escape" },
+        { "device": "gamepad", "button": "Start" }
+      ]
+    },
+    "EditorFocus": {
+      "type": "Digital",
+      "bindings": [
+        { "device": "keyboard", "chord": ["LeftControl", "F"] }
+      ]
+    }
+  }
+}
+```
+
+**轴响应曲线（Curve）**：
+
+| 曲线 | 公式 | 用途 |
+|------|------|------|
+| `linear` | `y = x` | 默认 |
+| `quadratic` | `y = x * abs(x)` | 精细瞄准 + 快速转向 |
+| `cubic` | `y = x³` | 极精细控制 |
+| `sqrt` | `y = sqrt(abs(x)) * sign(x)` | 快速响应 |
+
+#### 输入上下文栈（Input Context Stack）
+
+**问题**：同一按键在不同场景下应触发不同的 Action。例如：
+- **游戏时**：E → 交互（开门/拾取）
+- **UI 界面时**：E → 确认（按钮点击）
+- **编辑器时**：E → 旋转工具
+
+**解决方案**：Input Context Stack——以栈方式 push/pop 上下文，顶部上下文优先消费输入。
+
+```
+// 全局上下文（永远在栈底，最低优先级）
+InputContext "Global":
+  "Pause" → Escape
+  "Console" → Grave (`)
+
+// 游戏上下文
+InputContext "Gameplay":
+  "MoveForward" → W/S
+  "Jump" → Space
+  "Interact" → E
+
+// UI 上下文（栈顶时覆盖 Gameplay）
+InputContext "UI":
+  "UINavigate" → W/A/S/D or ArrowKeys
+  "UIConfirm" → E / Enter
+  "UIBack" → Escape
+
+// 编辑器上下文
+InputContext "Editor":
+  "EditorMove" → W/A/S/D (右键按住时)
+  "EditorSelect" → MouseLeft
+  "EditorRotate" → E
+  "EditorScale" → R
+```
+
+**上下文激活规则**：
+```
+输入流程:
+  1. 遍历 Context Stack 从上到下
+  2. 对当前事件，查找当前 context 是否有绑定的 Action
+  3. 若找到 → 消费事件，停止向下查找
+  4. 若未找到 → 传递给下一个 context
+  5. 所有 context 都未消费 → 丢弃事件
+
+Context Stack 操作:
+  InputContextManager:
+    PushContext(name)          // 推送新上下文（如打开 UI 面板时）
+    PopContext()               // 弹出当前上下文
+    ReplaceContext(name)       // 替换当前上下文（如进入新菜单）
+    GetCurrentContext() → name
+    EnableContext(name, bool)  // 暂时禁用某上下文而不弹出
+```
+
+**实际使用示例**：
+
+```
+// 打开背包→进入 UI 上下文
+InputContext.Push("UI")
+
+// 关闭背包→退出 UI 上下文
+InputContext.Pop()
+
+// 游戏暂停→覆盖 UI 上下文
+InputContext.Push("PauseMenu")  // 暂停菜单中，只有"取消暂停"有效
+
+// 编辑器 Play Mode→切换上下文
+InputContext.Replace("Editor", "Gameplay")  // 从编辑切换到游戏
+```
+
+---
+
+### 3. Event Bus
+
+将 SDL3 原始事件转换为引擎统一事件，并以高效、线程安全的方式分发。
+
+#### 事件类型体系
+
+```
+Event (variant):
+  // 窗口事件
+  WindowResize { windowId, width, height }
+  WindowMove { windowId, x, y }
+  WindowFocus { windowId, gained: bool }
+  WindowMinimized { windowId }
+  WindowMaximized { windowId }
+  WindowRestored { windowId }
+  WindowClose { windowId }
+  WindowDPIChanged { windowId, scale, newFramebufferSize }
+  WindowEnterFullscreen { windowId }
+  WindowLeaveFullscreen { windowId }
+
+  // 输入事件
+  KeyDown { windowId, key, mods, repeat: bool }
+  KeyUp { windowId, key, mods }
+  TextInput { windowId, text: string }
+  MouseMove { windowId, x, y, dx, dy }
+  MouseButtonDown { windowId, button, clicks: uint8 }
+  MouseButtonUp { windowId, button }
+  MouseWheel { windowId, dx, dy, precise: bool }
+  GamepadConnected { which: uint32, type: GamepadType }
+  GamepadDisconnected { which: uint32 }
+  GamepadButtonDown { which, button }
+  GamepadButtonUp { which, button }
+  GamepadAxisMotion { which, axis, value }
+  GamepadTouchpadMotion { which, finger, x, y, pressure }
+  GamepadSensorUpdate { which, sensor, data }
+
+  // 显示事件
+  DisplayConnected { displayId }
+  DisplayDisconnected { displayId }
+  DisplayContentScaleChanged { displayId, newScale }
+
+  // 应用事件
+  Quit { exitCode: int }
+  LowMemory                    // OS 内存压力警告（移动平台为主）
+  AppWillEnterBackground       // App 即将进入后台（移动/休眠）
+  AppDidEnterForeground        // App 回到前台
+
+  // 拖放事件（预留，Phase 0 不实现）
+  FileDrop { windowId, filePaths: string[] }
+```
+
+#### Ring Buffer 设计
+
+事件队列采用固定大小的 Ring Buffer（环形缓冲区），零动态分配，cache 友好：
+
+```
+EventQueue (固定大小 ring buffer):
+  capacity: 4096               // 可容纳事件数
+  events: Event[capacity]
+  writeIndex: atomic<uint32>   // 生产者写入位置
+  readIndex: uint32            // 消费者读取位置
+
+  写入（主线程，帧内）:
+    poll SDL events → push to queue → writeIndex++
+
+  读取（主线程 + 子系统，帧内）:
+    while readIndex < writeIndex:
+      event = events[readIndex % capacity]
+      readIndex++
+      if event 未被消费 → 传递给下一订阅者
+
+  帧末：
+    重置 readIndex = writeIndex = 0，清空队列
+```
+
+**设计选择——为何不用 Callback？**
+- Push-based callback 需要在注册/注销时做同步，且无法控制消费顺序
+- Ring Buffer 让主循环完全控制事件处理时机和顺序
+- 无虚函数：Event 是 variant，消费逻辑是 if-else / switch
+- Cache 友好：所有事件连续存储在固定内存块中
+
+#### 事件消费模型
+
+```
+EventDispatcher:
+  subscribers: EventSubscriber[]
+
+  EventSubscriber:
+    filter: EventTypeMask       // 订阅的事件类型掩码
+    priority: int               // 处理优先级（低值优先）
+    callback: (Event) → bool    // 返回 true = 消费此事件，停止传播
+
+  分发顺序:
+    1. 按 priority 升序排列订阅者
+    2. 对每个事件，依次传递给匹配的订阅者
+    3. 某订阅者返回 true → 事件被消费，不再传递给后续订阅者
+    4. 无订阅者消费 → 事件丢弃
+```
+
+**内置订阅者优先级**：
+
+| 优先级 | 订阅者 | 说明 |
+|--------|--------|------|
+| 0 | ImGui 层 | UI 优先消费鼠标/键盘事件 |
+| 100 | Input System | 将原始输入事件转换为设备状态快照 |
+| 200 | Editor Viewport | 编辑器视口操作 |
+| 300 | Gameplay | 游戏逻辑输入（最低优先级） |
+
+#### 线程安全
+
+```
+线程模型:
+  - 事件写入：仅主线程（SDL_PollEvent 必须在主线程调用）
+  - 事件读取：仅主线程 + 主线程启动的子 Job（帧内同步）
+  - 不跨帧：每帧末队列清空，不暴露给 Job System 的 Worker 线程
+
+跨线程事件（如资源加载完成回调）:
+  - 使用独立的 MPSC（多生产者单消费者）队列
+  - 非主线程 post 事件 → 主线程帧末消费
+```
+
+**SDL3 的事件线程模型改进**：SDL3 允许在任意线程 poll 事件（SDL2 必须主线程），但 Platform 层强制主线程调用以简化逻辑。
+
+---
+
+### 4. Timing
+
+提供高精度计时，支持可变帧率和固定物理步进。
+
+#### 时钟系统
+
+```
+Timer 接口:
+  Tick() → deltaTime: float        // 标记帧开始，返回距上次 Tick 的秒数
+  GetDeltaTime() → float           // 最近一次 Tick 的 delta（秒）
+  GetSmoothDeltaTime() → float     // 指数平滑后的 delta（减少尖峰）
+  GetTotalTime() → float           // 引擎启动到现在的总时间（秒）
+  GetFPS() → float                 // 当前帧率（1 / smoothDeltaTime）
+  GetFrameCount() → uint64         // 总帧数
+
+  // 时间缩放
+  SetTimeScale(scale: float)       // 1.0=正常, 0.5=慢动作, 0.0=暂停
+  GetTimeScale() → float
+  GetScaledDeltaTime() → float     // deltaTime * timeScale（物理用真实时间）
+
+  // 固定步进
+  GetFixedTimestep() → float       // 默认 1/60 = 0.01666...
+  SetFixedTimestep(step: float)
+  GetAccumulator() → float         // 物理累加器当前值（供 Game Loop 用）
+```
+
+#### 帧时间统计
+
+```
+FrameStats (每帧更新):
+  deltaTime: float           // 原始帧间隔
+  smoothDeltaTime: float     // EMA 平滑：0.95 * prev + 0.05 * current
+  fps: float
+  frameTimeAvg_60: float     // 最近 60 帧的平均帧时间
+  frameTimeMin_60: float     // 最近 60 帧的最小帧时间（最快帧）
+  frameTimeMax_60: float     // 最近 60 帧的最大帧时间（最慢帧 / spike）
+  totalFrameCount: uint64
+  totalTime: float
+
+  用途：编辑器 FPS 显示、性能图表、Profiler 标记
+```
+
+#### 帧衔接（Frame Pacing）
+
+SDL3 提供了比 SDL2 更精细的呈现控制：
+
+```
+FramePacing 配置:
+  presentMode: PresentMode
+
+PresentMode 枚举:
+  Immediate               // 不等待（最低延迟，可能撕裂）
+  Fifo                    // VSync On（标准 FIFO 队列）
+  FifoRelaxed             // 掉帧时撕裂（Adaptive VSync）
+  Mailbox                 // 三重缓冲最新帧（低延迟无撕裂）[推荐默认]
+
+  实现:
+    SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1") 对 SDL_GPU 后端
+    Vulkan 层通过 VK_PRESENT_MODE_* 控制
+```
+
+**帧时间平滑算法**：
+
+```
+// EMA (指数移动平均) — 默认
+alpha = 0.05
+smoothDt = (1 - alpha) * smoothDt + alpha * rawDt
+
+// 去尖峰版：若 rawDt > 2 * smoothDt，则使用 smoothDt（忽略单帧 spike）
+if rawDt > 2.0 * smoothDt:
+    smoothDt = smoothDt  // 忽略此帧
+else:
+    smoothDt = (1 - alpha) * smoothDt + alpha * rawDt
+```
+
+#### 固定物理步进
+
+物理模拟需要固定步长以保证确定性。使用"自由前进的时钟 + 累加器"模式（Free the Physics）：
+
+```
+Game Loop 中的物理步进:
+
+accumulator = 0.0
+fixedStep = 1.0 / 60.0           // 60Hz 物理
+
+while running:
+    realDt = Timer.Tick()          // 真实帧时间
+    accumulator += realDt
+    accumulator = min(accumulator, maxAccum)  // 防螺旋（最大 0.25s）
+
+    while accumulator >= fixedStep:
+        Physics.Tick(fixedStep)    // 固定步进物理
+        accumulator -= fixedStep
+
+    // 渲染插值：alpha = accumulator / fixedStep
+    Render(alpha)                  // 物理状态插值到渲染时间
+```
+
+---
+
+### 5. Clipboard
+
+操作系统剪贴板访问，主要用于编辑器和文本输入：
+
+```
+Clipboard:
+  GetText() → string
+  SetText(text: string)
+  HasText() → bool
+
+  SDL3 API:
+    SDL_GetClipboardText()
+    SDL_SetClipboardText()
+    SDL_HasClipboardText()
+```
+
+编辑器复制粘贴、控制台文本操作等场景使用。
+
+---
+
+### 6. Platform Backend 抽象
+
+为未来可能切换到其他平台后端（如 GLFW、Win32 原生）预留：
+
+```
+IPlatformBackend (接口):
+  Init(desc: PlatformInitDesc) → bool
+  Shutdown()
+
+  // 窗口
+  CreateWindow(desc: WindowDesc) → WindowHandle
+  DestroyWindow(handle: WindowHandle)
+  GetNativeWindowHandle(handle: WindowHandle) → NativeHandle
+
+  // 事件
+  PollEvents() → Event[]
+  PostEvent(event: Event)         // 注入事件（用于自动化测试）
+
+  // 输入
+  GetKeyboardState() → KeyboardState
+  GetMouseState() → MouseState
+  GetGamepadStates() → GamepadState[]
+  SetMouseMode(mode: MouseMode)
+
+  // 计时
+  GetPerformanceCounter() → uint64
+  GetPerformanceFrequency() → uint64
+
+  // 显示
+  GetDisplayInfo() → DisplayInfo[]
+
+  // 剪贴板
+  GetClipboardText() → string
+  SetClipboardText(text: string)
+```
+
+当前唯一实现：`SDL3PlatformBackend`，在 `src/platform/sdl3/` 下。
+
+---
+
+## 接口（供上层调用的完整 API 摘要）
+
+```
+// ═══════════════════════════════════════════
+// 生命周期
+// ═══════════════════════════════════════════
+
+Platform::Init(desc: PlatformInitDesc) → bool
+  PlatformInitDesc:
+    appName: string
+    appVersion: int3 (major, minor, patch)
+    enableAudio: bool = false       // SDL 音频子系统
+    enableGamepad: bool = true      // Gamepad 子系统
+    enableHID: bool = false         // HID 设备
+
+Platform::Shutdown()
+Platform::IsRunning() → bool
+
+// ═══════════════════════════════════════════
+// 窗口
+// ═══════════════════════════════════════════
+
+platform.CreateWindow(desc: WindowDesc) → Window
+platform.GetMainWindow() → Window
+platform.GetAllWindows() → Window[]
+platform.GetFocusedWindow() → Window
+
+Window:
+  // 尺寸与位置
+  GetID() → uint32
+  GetSize() → int2                    // 逻辑像素
+  GetFramebufferSize() → int2         // 物理像素
+  GetPosition() → int2
+  SetSize(w, h)
+  SetPosition(x, y)
+  GetDisplayScale() → float           // DPI 缩放
+
+  // 状态
+  IsMinimized() → bool
+  IsMaximized() → bool
+  IsFocused() → bool
+  IsFullscreen() → bool
+
+  // 操作
+  Minimize()
+  Maximize()
+  Restore()
+  Raise()                             // 置顶（但不 always-on-top）
+  SetFullscreen(bool)
+  SetVSync(mode: VsyncMode)
+  SetTitle(title: string)
+  SetResizable(bool)
+  SetSizeLimits(minW, minH, maxW, maxH)
+
+  // Vulkan 关键接口
+  GetNativeHandle() → NativeWindowHandle  // HWND / X11 Window / Wayland Surface
+  GetRequiredVulkanExtensions() → string[]   // VK_KHR_surface + 平台扩展
+  CreateVulkanSurface(instance: VkInstance) → VkSurfaceKHR
+
+// ═══════════════════════════════════════════
+// 显示管理
+// ═══════════════════════════════════════════
+
+DisplayManager:
+  GetDisplays() → DisplayInfo[]
+  GetPrimaryDisplay() → DisplayInfo
+  GetDisplayForWindow(window) → DisplayInfo
+  GetDisplayAt(point: int2) → DisplayInfo?
+
+// ═══════════════════════════════════════════
+// 事件
+// ═══════════════════════════════════════════
+
+EventBus:
+  PollEvents() → Event[]              // 收集本帧所有待处理事件
+  Subscribe(filter: EventTypeMask, priority: int, callback) → SubscriptionID
+  Unsubscribe(subscriptionID)
+  PostEvent(event: Event)             // 注入事件（测试/脚本用）
+
+// ═══════════════════════════════════════════
+// 输入 — 原始设备
+// ═══════════════════════════════════════════
+
+Input:
+  // 键盘
+  GetKeyDown(key: KeyCode) → bool
+  GetKeyUp(key: KeyCode) → bool
+  GetKeyHeld(key: KeyCode) → bool
+  GetKeyDuration(key: KeyCode) → float
+  GetModifiers() → ModifierFlags
+  GetTextInput() → string
+  EnableTextInput(bool)
+
+  // 鼠标
+  GetMousePosition() → float2
+  GetMouseDelta() → float2
+  GetMouseWheel() → float2
+  GetMouseButtonDown(button) → bool
+  GetMouseButtonUp(button) → bool
+  GetMouseButtonHeld(button) → bool
+  SetMouseMode(mode: MouseMode)
+  SetCursorVisible(bool)
+  SetCursorIcon(icon: CursorIcon)
+
+  // Gamepad
+  GetGamepadCount() → int
+  GetGamepad(index: int) → GamepadState
+  IsGamepadConnected(index: int) → bool
+
+// ═══════════════════════════════════════════
+// 输入 — Action Map
+// ═══════════════════════════════════════════
+
+InputActionManager:
+  LoadActionMap(path: string)         // 从 JSON 文件加载
+  ReloadActionMap()                   // 热重载（编辑器开发用）
+  GetAction(name: string) → float     // 持续值
+  GetActionDown(name: string) → bool  // 本帧刚按下
+  GetActionUp(name: string) → bool    // 本帧刚释放
+  GetActionPressed(name: string) → float  // 按住时长（秒）
+  GetAction2D(name: string) → float2  // 二维输入（摇杆/鼠标）
+
+// ═══════════════════════════════════════════
+// 输入上下文
+// ═══════════════════════════════════════════
+
+InputContextManager:
+  PushContext(name: string)
+  PopContext()
+  ReplaceContext(name: string)
+  GetCurrentContext() → string
+  EnableContext(name: string, enabled: bool)
+
+// ═══════════════════════════════════════════
+// 计时
+// ═══════════════════════════════════════════
+
+Timer:
+  Tick() → float                      // delta time（秒）
+  GetDeltaTime() → float
+  GetSmoothDeltaTime() → float
+  GetTotalTime() → float
+  GetFPS() → float
+  GetFrameCount() → uint64
+  SetTimeScale(scale: float)
+  GetTimeScale() → float
+  GetScaledDeltaTime() → float
+  GetFixedTimestep() → float
+  GetAccumulator() → float
+  ResetAccumulator()                  // 场景切换时重置累加器
+
+// ═══════════════════════════════════════════
+// 剪贴板
+// ═══════════════════════════════════════════
+
+Clipboard:
+  GetText() → string
+  SetText(text: string)
+  HasText() → bool
+```
+
+---
+
+## SDL3 初始化与关闭流程
+
+### 初始化流程
+
+```
+Platform::Init():
+  1. SDL_SetAppMetadata(appName, appVersion, appIdentifier)
+       // SDL3 新增：设置应用元数据（影响窗口类名、日志标签）
+
+  2. SDL_Init(flags):
+       SDL_INIT_VIDEO      // 窗口 + 渲染 surface
+       SDL_INIT_GAMEPAD    // Gamepad 支持
+       SDL_INIT_HAPTIC     // 震动（预留）
+       SDL_INIT_AUDIO      // 音频（可选，或由 Audio 模块自行初始化）
+       SDL_INIT_EVENTS     // 事件系统
+
+  3. 初始化 DisplayManager：枚举所有显示器
+
+  4. 创建主窗口：SDL_CreateWindowWithProperties()
+
+  5. 初始化 EventQueue（ring buffer）
+
+  6. 初始化 Input System：
+       - 加载默认 ActionMap（default_actions.json）
+       - 初始化 InputContextStack（push "Global" context）
+       - 初始化 Gamepad 子系统
+
+  7. 初始化 Timer（高精度性能计数器）
+
+  8. 初始化 Clipboard
+```
+
+### 关闭流程
+
+```
+Platform::Shutdown():
+  1. 保存当前 ActionMap 配置（若有修改）
+  2. 销毁所有窗口（SDL_DestroyWindow）
+  3. 注销事件订阅
+  4. SDL_Quit()
+```
+
+---
+
+## 错误处理策略
+
+Platform 层错误通常是致命的——没有窗口意味着引擎无法运行：
+
+| 场景 | 处理 |
+|------|------|
+| SDL_Init 失败 | 日志记录错误 → 弹出系统消息框 → 返回 false |
+| 窗口创建失败 | 日志 + 消息框 + 返回 null WindowHandle |
+| Vulkan surface 创建失败 | 透传错误（不在此层处理） |
+| Gamepad 初始化失败 | 非致命，log warning，继续运行 |
+| ActionMap JSON 解析失败 | 日志 + 使用默认绑定 |
+| 事件队列溢出（ring buffer 满） | 丢弃最旧事件 + log warning（极罕见） |
+| DPI 变化 | 非错误，正常事件处理 |
+
+**调试构建中的额外检查**：
+- 所有 public API 调用时检查 Platform 是否已初始化
+- Ring Buffer 写入时 assert 不溢出（Debug 构建增大容量到 8192）
+- 主线程断言：窗口/输入 API 调用时 assert 在主线程
+
+---
+
+## 线程安全保证
+
+| 子系统 | 线程约束 | 说明 |
+|--------|----------|------|
+| Window | 主线程 only | SDL3 窗口操作必须在创建线程 |
+| Input Device State | 主线程 only | 每帧末由 EventBus 更新 |
+| ActionMap 查询 | 主线程 only | 查询设备状态快照，无锁 |
+| EventQueue (内部) | SPSC | 生产者(主线程) → 消费者(主线程帧内) |
+| EventBus Subscribe | 主线程 only | 注册回调，启动后不修改 |
+| Timer | 主线程 only | Tick() 在帧初调用 |
+| Clipboard | 主线程 only | SDL 剪贴板 API 可在任意线程，但简化限制 |
+| PostEvent (测试) | 任意线程 | MPSC 队列，线程安全 |
+
+**核心原则**：Platform 的几乎所有 API 都限定在主线程调用。这简化了设计，且与游戏引擎的"主线程驱动"模型完全一致。唯一的跨线程路径是测试注入事件的 `PostEvent()`。
+
+---
+
+## 设计决策
+
+| 决策 | 理由 |
+|------|------|
+| SDL3 而非 GLFW | SDL3 事件系统更现代，Gamepad 子系统极佳，SDL_GPU 后续扩展可能统一 GPU 抽象；Properties API 替代旧 flag 系统；任意线程 poll 事件 |
+| Action Map 而非原始输入 | 解耦按键绑定与游戏逻辑；方便编辑器可视化配置；多设备输入自动统一；玩家可自定义键位 |
+| 事件用 Ring Buffer 而非 Callback | 无虚函数开销；Cache 友好；单生产者单消费者模型简单；完全控制事件处理时序 |
+| DPI 感知内置 | 4K 显示器必须；FrameBufferSize 与 WindowSize 分离；DPI 变化时自动通知上层重建 Swapchain |
+| InputContext Stack | 解决"同一按键不同模式"问题；栈模型直观；层级化覆盖（Global → Gameplay → UI → PauseMenu） |
+| 输入设备状态"帧快照"模型 | 每帧初采集所有设备状态为不可变快照；帧内所有查询基于同一快照，保证一致性；避免"同一帧内，按键在 ECS System A 是 pressed，在 System B 是 released" |
+| 固定时间步进累加器（Free the Physics） | 物理确定性；可变帧率下渲染平滑（插值 alpha）；防螺旋（clamp 累加器上限） |
+| Platform Backend 接口抽象 | 未来可替换 SDL3 为 GLFW 或 OS 原生；单元测试可注入 Mock Backend；但 Phase 0 不实现多后端 |
+| 主线程限定几乎所有 API | 与 SDL3 的线程模型兼容；简化同步逻辑（无锁）；游戏引擎天然的主线程驱动架构 |
+| SDL3 Gamepad API（统一按钮标签） | 自动映射不同手柄到标准布局；无需每个手柄品牌单独适配；触摸板/陀螺仪等高级功能可访问 |
+| TEXTINPUT 与 KeyDown 分离 | IME 组合输入（中文/日文）不能简单映射为按键；编辑器文本输入需独立处理 |
+| 事件优先级分发 | ImGui 优先消费 UI 交互；编辑器视口次之；游戏逻辑最低——自然的"UI 优先"输入模型 |
+| 不实现 Input Recording/Replay（Phase 0） | 复杂度高；测试需求可通过 ActionMap 注入和 PostEvent 满足；后续 Phase 添加确定性的输入录制系统 |
+
+---
+
+## 被依赖
+
+- `02-core-foundation.md` — I/O 和 Threading 部分通过虚拟接口间接依赖
+- `03-rendering.md` — 渲染需 Window 的 native handle 创建 Vulkan surface + swapchain 尺寸
+- `12-application.md` — Game Loop 直接调用 `PollEvents()` / `Timer.Tick()` / `Input.GetAction()`
+- `24-camera.md` — 相机控制使用 `Input.GetAction()` / `Input.GetMouseDelta()`
+- `11-editor.md` — 编辑器视口操作、面板窗口、快捷键
+- `10-scripting.md` — Lua 脚本通过 ActionMap 查询输入
+- `13-runtime-ui.md` — ImGui 通过 EventBus 优先消费鼠标/键盘事件
+- `30-debugging.md` — ImGui 控制台和 CVar 通过 ActionMap 绑定快捷键（如 `~` 键）

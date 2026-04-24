@@ -1,0 +1,111 @@
+# DUCT ENGINE — Project Knowledge Base
+
+**Phase:** Pre-Code — Architecture Planning
+**Generated:** 2026-04-24
+**Branch:** N/A (no git yet)
+
+## OVERVIEW
+
+Duct Engine — C++20 3D game engine. PC-only (Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, Archetype-based ECS, Jolt Physics, Lua scripting, ImGui editor + runtime UI.
+
+## CURRENT STATE
+
+No source code written. 31 architecture design documents in `docs/architecture/`. The engine is fully designed on paper — every module has a spec covering responsibilities, dependencies, interfaces, and design decisions.
+
+## STRUCTURE
+
+```
+Duct Engine/
+├── docs/
+│   └── architecture/          ← ALL project knowledge lives here
+│       ├── 00-overview.md      ← Start here. Layer stack, dependency graph, 7-phase plan
+│       ├── 01-core/            ← Engine foundation (L0-L3): Platform, Core, Rendering, ECS, Serialization
+│       ├── 02-systems/         ← Functional systems: Scene, Resource, Physics, Animation, Audio, UI, Camera, Save
+│       ├── 03-world/           ← World building: Terrain, Ocean, PCG, AI/Navigation
+│       ├── 04-editor/          ← Editor + tools: Scripting, Editor, Material Editor, Blueprint, Sequencer
+│       └── 05-infrastructure/  ← Infrastructure: App, Build, Networking, Localization, Testing, CLI, Debug
+└── Duct_Engine_logo.svg
+```
+
+## TECH STACK
+
+| Layer | Technology | Notes |
+|-------|-----------|-------|
+| Language | C++20 | concepts, span, format, constexpr |
+| Build | CMake 3.21+ + vcpkg | Static lib engine, separate game projects |
+| Platform | SDL3 | Window, input (ActionMap), events |
+| Rendering | Vulkan 1.3 | RHI abstraction, Frame Graph, PBR, Bindless |
+| ECS | Custom Archetype-based | SoA Chunks, System DAG, JobSystem parallel |
+| Physics | Jolt Physics | MIT, Horizon Forbidden West proven |
+| Audio | miniaudio | MIT, 3D spatial |
+| Scripting | Lua + LuaJIT | sol2 binding |
+| UI | Dear ImGui (Docking) | Both editor + runtime UI |
+| Compression | zstd | Asset bundles, save files |
+| Profiling | Tracy | CPU + GPU sync markers |
+
+## WHERE TO LOOK
+
+| Task | Location | Notes |
+|------|----------|-------|
+| Understand the whole thing | `docs/architecture/00-overview.md` | Layer stack, dependency graph, phase plan |
+| Figure out what to build first | `docs/architecture/05-infrastructure/15-build-system.md` | CMake, vcpkg, directory structure |
+| Start coding Phase 0 | `docs/architecture/01-core/01-platform.md` then `02-core-foundation.md` | SDL3 window + Vulkan triangle |
+| Find a module's design | `docs/architecture/<category>/<nn>-<name>.md` | Each doc:职责→依赖→设计→API→决策 |
+| Understand ECS data model | `docs/architecture/01-core/04-ecs.md` | Entity/Component/Archetype/Chunk/System/Query |
+| Understand rendering | `docs/architecture/01-core/03-rendering.md` | RHI → Frame Graph → PBR → Lighting |
+| Add a new module design | Follow existing doc template (see conventions below) | Same structure as other docs |
+
+## CONVENTIONS
+
+### Architecture Docs
+- Every doc: **职责 → 依赖 → 模块划分 → 接口 → 设计决策 → 被谁依赖**
+- Dependencies explicit: "依赖" lists upstream, "被依赖" lists downstream
+- All design decisions have rationale ("决策 | 理由" table)
+- Component definitions use pseudo-code, not real C++
+- No implementation details — architecture only
+
+### Upcoming Code Conventions (Phase 0)
+- Namespace: `duct::<module>` (e.g. `duct::ecs`)
+- Classes PascalCase, functions PascalCase, members `trailingUnderscore_`
+- File names: `snake_case.h` / `snake_case.cpp`
+- Build variants: `DUCT_DEBUG`, `DUCT_DEVELOPMENT`, `DUCT_RELEASE`
+- Allocators injectable, ECS uses Pool/Linear internally
+
+## ANTI-PATTERNS (THIS PROJECT)
+
+- **NEVER** start coding without reading the relevant architecture doc
+- **NEVER** violate layer dependency direction (upper→lower only)
+- **NEVER** suppress type errors (`as any`, `@ts-ignore` equivalents)
+- **NEVER** put logic in Components — Components are pure data
+- **NEVER** skip writing tests — test infrastructure is part of Phase 0
+
+## DEVELOPMENT PHASES
+
+| Phase | Scope | Docs |
+|-------|-------|------|
+| 0 | Build system, SDL3 window, Vulkan triangle, math, logging, tests | 01-platform, 02-core-foundation, 15-build-system, 28-testing |
+| 1 | RHI, Frame Graph, PBR, lighting, post-processing, camera | 03-rendering, 16-post-processing, 24-camera |
+| 2 | Archetype ECS, serialization, scene/culling, resource pipeline | 04-ecs, 14-serialization, 05-scene-world, 06-resource |
+| 3 | Physics, animation, audio, runtime UI, save system | 07-physics, 08-animation, 09-audio, 13-runtime-ui, 25-save-system |
+| 4 | Editor, scripting, CLI tools, debugging | 11-editor, 10-scripting, 29-tools-cli, 30-debugging |
+| 5 | Terrain, ocean, AI, localization | 17-terrain, 18-ocean, 23-ai-navigation, 27-localization |
+| 6 | Material editor, blueprint, sequencer, PCG | 20-material-editor, 21-blueprint, 22-sequencer, 19-pcg |
+| 7 | Networking | 26-networking |
+
+## COMMANDS
+
+```bash
+# No build commands yet — Phase 0 not started
+# Planned:
+#   cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=[vcpkg-root]/scripts/buildsystems/vcpkg.cmake
+#   cmake --build build --config Debug
+#   ctest --test-dir build
+```
+
+## NOTES
+
+- Game projects are **separate repositories** — engine is a static library they link against
+- Editor is a **separate executable** from runtime — `duct_editor` vs `duct_runtime`
+- The editor is itself an ECS World — editor Camera, Gizmo, Selection are Entities with Components
+- Phase 0 is the only phase without an explicit dependency on any other phase
+- All 31 design docs were generated in a single session — coherent but may need refinement during implementation
