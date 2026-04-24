@@ -132,25 +132,71 @@
   - `Allocate(size, alignment, debugName)`：分配内存。默认对齐为 16 字节。
   - `Free(ptr)`：释放内存。
   - `Realloc(ptr, newSize)`：重新调整大小，尽量原地扩展。
-- **统计监控**：每个分配器实例维护原子计数器（Total, Peak, Count），并通过 Tracy 实时上报。
-- **TLSF 分配器**：作为通用动态分配的首选，提供 O(1) 时间复杂度和极低碎片率。
+- **内存不足 (OOM) 策略**：
+  - **Abort**：默认策略，记录 Fatal 日志并中止程序。
+  - **Return Null**：允许上层逻辑处理分配失败。
+  - **Callback**：触发用户定义的紧急清理回调（如释放缓存）。
+- **对齐保证**：所有分配器必须支持 2 的幂次对齐（最高支持 4KB 页面对齐）。
 
-#### 核心分配器类型详解
+#### 统计与监控 (Allocation Statistics)
 
-| 分配器 | 策略与实现 | 典型用途 |
-|--------|------------|---------|
-| **MallocAllocator** | 代理到系统 `malloc`。 | 默认的、无特殊要求的分配。 |
-| **TLSFAllocator** | **Two-Level Segregated Fit**。O(1) 时间复杂度，极低碎片率。 | 引擎主要的动态内存管理。 |
-| **PoolAllocator** | 固定大小块的空闲链表。O(1) 分配/释放。 | ECS 组件存储、高频创建的小型对象。 |
-| **LinearAllocator** | 指针单调递增，仅支持整体 `Reset`。 | 帧内临时数据、Render Graph 的临时资源分配。 |
-| **StackAllocator** | LIFO 栈式分配，支持 `Marker` 回滚。 | 递归算法、临时字符串处理。 |
-| **TrackingAllocator** | 装饰器模式，在分配块前后添加保护带 (Guard Band)。 | Debug 模式下检测内存越界和泄漏。 |
+- **计数器**：每个分配器实例维护原子计数器（Total, Peak, Count），并通过 Tracy 实时上报。
+- **Tracy 集成**：
+  - 使用 `TracyAllocN(ptr, size, name)` 标记分配。
+  - 在 Tracy 内存图中按分配器名称分组显示，支持实时查看内存波动。
+
+#### TLSF 分配器内部机制 (TLSFAllocator Internals)
+
+- **Two-Level Segregated Fit**：
+  - **一级索引 (L1)**：按 2 的幂次划分（如 16B, 32B, 64B...）。
+  - **二级索引 (L2)**：在一级区间内进行线性细分（通常为 16 或 32 等分）。
+- **空闲块合并 (Coalescing)**：释放块时，检查物理相邻的前后块是否空闲，若是则立即合并，极大减少外部碎片。
+- **位图加速**：利用 `__builtin_clz` 指令在 O(1) 时间内定位最合适的空闲区间。
+- **查找逻辑**：
+  ```cpp
+  uint32_t fl, sl;
+  mapping_insert(size, &fl, &sl);
+  uint32_t sl_map = sl_bitmap[fl] & (~0U << sl);
+  if (sl_map == 0) {
+      uint32_t fl_map = fl_bitmap & (~0U << (fl + 1));
+      fl = __builtin_ctz(fl_map);
+      sl_map = sl_bitmap[fl];
+  }
+  sl = __builtin_ctz(sl_map);
+  ```
+
+#### 池分配器与 ECS (PoolAllocator)
+
+- **空闲链表管理**：内部维护一个简单的单向链表，指向下一个空闲块。
+- **Chunk 模式**：
+  - 针对 ECS 的 Archetype 设计，PoolAllocator 以 **ChunkSize** (如 16KB) 为单位向系统申请大块内存。
+  - 每个 Chunk 内部划分为固定大小的组件槽位。
+  - 这种设计确保了组件在内存中的高度连续性，最大化 CPU 缓存命中率。
+
+#### 线性分配器与帧重置 (LinearAllocator)
+
+- **帧重置模式 (Frame-Reset Pattern)**：
+  - 每一帧开始时，将偏移指针归零。
+  - 适合存储仅在本帧有效的临时数据（如渲染实例列表、临时字符串）。
+- **溢出检测**：在 Debug 模式下，在分配区域末尾设置 **Guard Page**（利用 OS 内存保护），一旦越界立即触发硬件异常。
+
+#### 追踪分配器 (TrackingAllocator)
+
+- **调用栈记录**：在分配时利用 platform API（如 Windows `CaptureStackBackTrace`）记录当前的调用栈。
+- **泄漏报告**：引擎关闭时，遍历所有未释放的分配笔数，打印详细的泄漏报告（含代码行号和调用栈）。
+- **Fence 检测**：在分配块的前后填充特定的魔数（如 `0xDEADBEEF`），释放时校验魔数是否被篡改，从而检测内存 write 越界。
 
 #### GPU 内存管理模式 (GPU Memory Patterns)
 
-- **Host Visible / Coherent**：针对 CPU 频繁写入的数据（如 Uniform Buffers）。
-- **Ring Buffer (环形缓冲区)**：用于每帧变化的常量数据，采用“写入尾部，读取头部”模式，配合 GPU Fence 确保安全。
-- **Staging Buffer**：针对 Device Local 内存的异步传输，支持批量提交和完成回调。
+- **Host Visible / Coherent**：
+  - 针对 CPU 频繁写入的数据。
+  - 遵循 Vulkan 的 `minMemoryMapAlignment`（通常为 64 或 128 字节）。
+- **环形缓冲区 (Ring Buffer)**：
+  - 用于每帧更新的常量数据（Uniforms）。
+  - 采用“写入尾部，读取头部”模式，配合 GPU Fence 确保 CPU 不会覆盖 GPU 正在使用的区域。
+- **暂存缓冲区 (Staging)**：
+  - 针对 Device Local 内存的异步传输。
+  - 支持批量提交传输请求，并在 Job System 中触发完成回调。
 
 ---
 
@@ -163,6 +209,7 @@
 - **纤程 (Fiber)**：用户态协程。上下文切换开销极低（10-20ns），远低于物理线程切换（1-5μs）。
 - **栈管理**：每个纤程分配固定大小栈（默认 64KB），并在栈底设置 Guard Page 监控溢出。
 - **非阻塞等待**：当 Job 调用 `WaitForCounter` 时，当前纤程挂起，Worker 线程立即切换到另一个就绪纤程执行新 Job，确保物理线程始终满载。
+- **纤程池**：预先分配固定数量的纤程对象，避免运行时频繁申请内存。
 
 #### 任务调度与优先级
 
@@ -170,8 +217,8 @@
   - **Critical**：必须在本帧完成（如输入采样、物理步进）。
   - **High**：渲染命令生成、关键逻辑更新。
   - **Normal**：默认优先级。一般 AI、非关键逻辑。
-  - **Low**：后台任务（资源预加载、日志压缩）。
-- **工作窃取 (Work Stealing)**：Worker 优先处理私有高优先级队列，空闲时从其他 Worker 的 Chase-Lev Deque 中窃取任务。
+  - **Low**：后台任务（资源预加载、日志落地、数据统计）。
+- **工作窃取 (Work Stealing)**：Worker 优先处理私有高优先级队列，空闲时从其他 Worker 的 Chase-Lev Deque 中窃取任务。采用无锁双端队列实现。
 
 #### 任务依赖与 DAG
 
@@ -197,6 +244,17 @@
   - 统一使用正斜杠 `/`，不区分大小写（内部统一转大写）。
   - 自动处理 `.` 和 `..`，移除末尾斜杠。
 - **挂载系统**：支持物理目录和 Pak 包挂载。按挂载顺序逆序查找（后挂载优先级高），支持无损补丁覆盖。
+- **路径解析逻辑**：
+  ```cpp
+  string ResolvePath(string virtualPath) {
+      for (auto it = mounts.rbegin(); it != mounts.rend(); ++it) {
+          if (virtualPath.starts_with(it->virtualPrefix)) {
+              return it->physicalRoot + virtualPath.substr(it->virtualPrefix.length());
+          }
+      }
+      return "";
+  }
+  ```
 
 #### Pak 文件格式与构建 (Pak Format)
 
@@ -208,13 +266,13 @@
     - NameHash: uint64 (CityHash64)
     - Offset, Size, CompressedSize, Flags (Compressed, Encrypted)
   ```
-- **PakBuilder 工具**：扫描资源目录，计算依赖，执行 zstd 多线程压缩，并进行内容去重（SHA-256 校验）。
+- **PakBuilder 工具**：扫描资源目录，计算依赖，执行 zstd 多线程压缩，并进行内容去重（SHA-256 校验）。支持设置不同的压缩级别（1-22）。
 
 #### 异步 I/O 与流式访问
 
 - **异步架构**：请求进入全局优先级队列，由独立 I/O 线程池处理阻塞调用，完成后通过 Job System 触发回调。支持请求取消。
 - **Stream API**：提供 `Seek/Tell/Read/Write` 接口。支持缓冲流减少系统调用。
-- **内存映射 (mmap)**：针对地形高度图、超大纹理等只读资源，直接映射到进程地址空间，由 OS 按需加载页面，实现零拷贝。
+- **内存映射 (mmap)**：针对地形高度图、超大纹理等只读资源，直接映射到进程地址空间，由 OS 负责按需加载页面，实现零拷贝。
 
 #### 文件监控与 Cook 管线
 
@@ -235,7 +293,7 @@
 
 #### 格式化与宏
 
-- **fmt 集成**：类型安全且高性能。利用 C++20 `consteval` 在编译期校验格式字符串。
+- **fmt 集成**：类型安全且高性能。利用 C++20 `consteval` 在编译期检查格式字符串与参数类型是否匹配。
 - **自定义格式器**：支持为 `float3`, `Entity` 等自定义类型编写输出逻辑。
 - **条件日志宏**：
   - `DUCT_LOG_IF(condition, level, tag, fmt, ...)`：条件满足才记录，Release 模式下零开销。
@@ -440,6 +498,8 @@ namespace duct::log {
 
 ```cpp
 namespace duct::config {
+    enum class Flags { None = 0, Archive = 1, ReadOnly = 2, RequiresRestart = 4 };
+    
     template<typename T>
     class CVar {
     public:
