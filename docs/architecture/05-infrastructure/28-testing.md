@@ -1,4 +1,4 @@
-# L?: Testing Strategy
+# Testing Strategy
 
 ## 职责
 
@@ -100,13 +100,22 @@ Benchmark 示例:
 ```
 CI Pipeline:
   1. Build (Debug + Release, Windows + Linux)
-  2. Unit Tests (全部)
+  2. Unit Tests (全部, headless-norender 模式, 无需 GPU)
   3. Integration Tests (核心流程)
   4. Lint (clang-tidy / clang-format check)
   5. Sanitizers:
      Debug: AddressSanitizer + UndefinedBehaviorSanitizer
      Optional: ThreadSanitizer (慢)
   6. (可选) Benchmark Regression Check
+```
+
+### Golden Image CI（独立 Job）
+
+```
+Golden Image Pipeline (self-hosted GPU runner 或 SwiftShader CI):
+  1. Build (DUCT_HEADLESS + DUCT_HEADLESS_RENDER)
+  2. Golden Image Tests (headless-render 模式, 需要 GPU 或 SwiftShader)
+  3. 差异报告生成（失败时上传 diff 图片到 Artifacts）
 ```
 
 ### 推荐 CI 平台
@@ -127,6 +136,10 @@ Golden Image Test:
   4. 与 reference PNG 像素对比
   5. 差异 < 0.5% → PASS
 ```
+
+**运行模式**：黄金图像测试需要 `duct_headless` 以 `--headless-render` 标志（或编译宏 `DUCT_HEADLESS_RENDER`）启动，即 headless-render 模式。该模式初始化 Vulkan RHI（via SwiftShader 或真实 GPU）和 Scene Renderer，渲染到离屏 Framebuffer，不创建 Swapchain。
+
+> **注意**：黄金图像测试需要 GPU（或 SwiftShader），运行在 headless-render 模式。普通 CI 单元测试使用 headless-norender 模式，不需要 GPU。详见 `12-application.md` Headless 模式初始化章节。
 
 **挑战**：不同 GPU/驱动可能产生微小差异 → 容忍度调大，或指定测试 GPU。
 

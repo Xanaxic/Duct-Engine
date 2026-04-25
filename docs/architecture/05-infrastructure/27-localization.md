@@ -1,4 +1,4 @@
-# L?: Localization (i18n)
+# Localization (i18n)
 
 ## 职责
 

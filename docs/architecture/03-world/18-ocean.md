@@ -1,4 +1,4 @@
-# L?: Ocean System
+# World Building: Ocean System
 
 ## 职责
 
@@ -6,7 +6,8 @@
 
 ## 依赖
 
-- `03-rendering.md` — 海洋渲染 Pass、Compute Shader
+- `03c-rendering-scene.md` — 海洋渲染 Pass
+- `03a-rendering-rhi.md` — Compute Shader
 - `05-scene-world.md` — 空间位置（世界空间对齐）
 - `17-terrain.md` — 海岸线检测（地形边界）
 
@@ -203,6 +204,26 @@ System "BuoyancySimulation":
 
 ---
 
+## 运行时查询接口
+
+Ocean 提供以下查询 API，供浮力系统、物理、渲染使用：
+
+```
+GetWaveHeight(worldX: float, worldZ: float, time: float) → float
+  查询指定世界位置在当前时间的波浪高度（CPU 回读 FFT heightMap）
+
+GetWaveNormal(worldX: float, worldZ: float, time: float) → float3
+  查询波浪表面法线
+
+GetSeaLevel() → float
+  获取海平面世界 Y 坐标
+
+IsUnderwater(worldPos: float3) → bool
+  检查指定位置是否在水面以下
+```
+
+---
+
 ## 设计决策
 
 | 决策 | 理由 |
@@ -226,7 +247,8 @@ System "BuoyancySimulation":
 
 ## 被依赖
 
-- `03-rendering.md` — Ocean Pass 集成 Frame Graph
+- `03c-rendering-scene.md` — Ocean Pass
+- `03a-rendering-rhi.md` — 集成 Frame Graph
 - `05-scene-world.md` — 空间位置
 - `11-editor.md` — Ocean 参数面板
 - `22-sequencer.md` — 过场动画中海洋时间控制

@@ -1,4 +1,4 @@
-# L?: Visual Scripting (Blueprint)
+# L10b: Visual Scripting (Blueprint)
 
 ## 职责
 
@@ -246,12 +246,12 @@ VM 执行循环:
 
 Blueprint 也是一种 `ScriptComponent` 的来源：
 
-```
-Component ScriptComponent:
-  scriptType: Lua | Blueprint
-  scriptPath: string | BlueprintAssetHandle
-  instanceVariables: map<string, variant>  // 蓝图暴露变量的运行时值
-```
+Blueprint 使用统一的 `ScriptComponent`（定义见 `10-scripting.md`）:
+
+当 `scriptType = Blueprint` 时：
+  - `scriptPath` 指向编译后的 Blueprint 资源
+  - `blueprintHandle` 持有运行时 Blueprint 实例
+  - `instanceVariables` 存储蓝图暴露变量的运行时值
 
 统一生命周期：`OnCreate → OnUpdate → OnDestroy → OnCollisionEnter` 等。
 
@@ -293,7 +293,7 @@ Component ScriptComponent:
 
 ## 被依赖
 
-- `10-scripting.md` — ScriptComponent 统一调度 Lua/Blueprint
+- `10-scripting.md` — Blueprint 扩展 ScriptComponent 的类型系统（统一定义见 `10-scripting.md`），ScriptComponent 统一调度 Lua/Blueprint
 - `11-editor.md` — Blueprint Editor 面板
 - `04-ecs.md` — 蓝图操作 ECS
 - `22-sequencer.md` — Sequencer 触发蓝图事件

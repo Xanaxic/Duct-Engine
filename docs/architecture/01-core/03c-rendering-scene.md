@@ -1,0 +1,547 @@
+# L4: Rendering — Scene Renderer
+
+> 本模块使用 ECS Query 从 Scene 模块读取可见实体数据，生成 Frame Graph 的渲染 Pass。它不写回 ECS 数据，仅读取。
+
+## 职责
+
+Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见实体转化为 GPU 渲染命令。它通过 ECS Query 读取场景数据（MeshRenderer、Light、Camera、Transform、Material），驱动 GPU-Driven 渲染管线（Visibility Buffer、Mesh Shading、GPU Culling），执行 PBR 光照计算、阴影渲染、大气散射和后处理，最终通过 Frame Graph（L2，见 03a-rendering-rhi.md）编排并提交渲染 Pass。
+
+**不包含**：RHI 核心抽象（见 03a-rendering-rhi.md）、Frame Graph 核心机制（见 03a-rendering-rhi.md）、GPU 资源生命周期管理（见 03b-gpu-resource-bridge.md）、Entity/Component 类型定义（见 04-ecs.md）、Mesh/Texture/Material 资产格式定义（见 06-resource.md）。
+
+---
+
+## Scene ↔ Renderer 数据契约
+
+Scene Renderer 与 Scene 模块（L5，见 05-scene-world.md）之间通过以下数据契约交互：
+
+### Scene 提供给 Renderer（只读）
+
+| 数据来源 | 数据内容 | Renderer 消费方式 |
+|----------|---------|------------------|
+| ECS Query | `MeshRenderer` 组件（mesh 句柄、material 句柄、渲染标志） | `Query<Read<MeshRenderer>, ...>` |
+| ECS Query | `Light` 组件（类型、颜色、强度、范围、阴影标志） | `Query<Read<Light>, Read<LocalToWorld>>` |
+| ECS Query | `Camera` 组件（view/proj 矩阵、FOV、near/far） | `Query<Read<Camera>>` |
+| ECS Query | `LocalToWorld` 组件（世界变换矩阵） | `Query<Read<LocalToWorld>>` |
+| ECS Query | `Material` 组件（材质参数、纹理索引） | `Query<Read<Material>>` |
+| ECS Query | `VisibilityState` 组件（可见/剔除/仅阴影投射） | `Query<Read<VisibilityState>>` |
+| ECS Query | `SelectedLOD` 组件（当前 LOD 级别、屏幕占比） | `Query<Read<SelectedLOD>>` |
+| Loose Octree | 视锥体剔除后的可见候选实体集 | 通过 ECS Query 间接消费（VisibilityState 已由 Scene 写入） |
+
+### Renderer 生成（不写回 ECS）
+
+| 输出 | 描述 |
+|------|------|
+| GPU Draw Commands | 通过 `vkCmdDrawMeshTasksIndirectEXT` 等间接绘制命令 |
+| GPU Scene Data | 光源列表、材质参数缓冲区、实例数据缓冲区 |
+| GPU Camera Data | View/Projection 矩阵、Frustum 参数、级联分割 |
+| Frame Graph Passes | 声明并执行几何、阴影、光照、后处理等渲染 Pass |
+
+**关键约束**：Renderer 对 ECS 数据的访问严格为 READ-ONLY。它从不写回 Transform、VisibilityState 或任何其他 ECS 组件。Scene 的 `CullObjects` System 写入 `VisibilityState`，Renderer 仅读取。
+
+---
+
+## 依赖
+
+- `03a-rendering-rhi.md` (L2-RHI & Frame Graph) — 提供 RHI 设备、命令录制、Frame Graph 编排与执行、Pass 声明机制
+- `03b-gpu-resource-bridge.md` (L2b-GPU Resource Bridge) — 提供 GPU 缓冲区/纹理分配、上传环形缓冲区、Bindless 描述符管理、管线缓存
+- `04-ecs.md` (L3-ECS) — 提供 World、Query、Archetype 遍历，读取 MeshRenderer/Light/Camera/Transform/VisibilityState 等组件
+- `14-serialization.md` (L3-Serialization) — 材质参数的序列化与反序列化（TOML 格式）
+- `06-resource.md` (L4-Resource) — 提供 Mesh、Texture、Material 资产的加载与句柄，通过 GPU Resource Bridge 创建 GPU 资源
+- `05-scene-world.md` (L5-Scene) — 提供可见性剔除结果（VisibilityState）、LOD 选择（SelectedLOD）、空间查询
+
+**不依赖**：L6-Physics、L7-Audio、L8-Animation、L9-AI/Nav、L10-Scripting、L11-Editor 等上层模块。
+
+---
+
+## 模块划分
+
+### 1. GPU-Driven Rendering Pipeline
+
+**Duct Engine 采用前瞻性的 GPU 驱动管线**，旨在消除 CPU 瓶颈并支持海量几何体。
+
+#### 1.1 可见性缓冲 (Visibility Buffer)
+
+- **设计初衷**：
+    - 传统的 G-Buffer 包含 BaseColor, Normal, Roughness 等多个大纹理，带宽开销巨大。
+    - Visibility Buffer 只存储几何信息，将材质计算推迟到解析阶段。
+- **数据格式**：
+    - `R32_UINT`：高 10 位存储 `InstanceID`，低 22 位存储 `PrimitiveID`。
+- **解析算法**：
+    1. 读取像素对应的 ID。
+    2. 从全局 Buffer 检索顶点索引。
+    3. 读取三个顶点的属性。
+    4. 使用重心坐标插值得到像素点的法线、UV 等。
+- **优势**：
+    - 极大地减少了过度绘制（Overdraw）。
+    - 材质计算只针对最终可见像素。
+    - 适合处理极高复杂度的几何体。
+
+#### 1.2 材质解析与纹理数组
+
+- **Bindless 访问**：
+    - 解析 Pass 绑定一个包含所有纹理的全局 Descriptor Set（由 GPU Resource Bridge 管理，见 03b-gpu-resource-bridge.md）。
+    - 通过 `MaterialID` 索引到纹理索引表，再通过索引采样。
+- **纹理过滤**：
+    - 支持各向异性过滤和高质量 Mipmap 采样。
+
+#### 1.3 Mesh Shading (VK_EXT_mesh_shader)
+
+- **Meshlet 结构**：
+    - 每个 Meshlet 包含顶点索引、三角形索引和包围球信息。
+    - 预处理阶段将 Mesh 划分为 Meshlets（见第 9 节 Meshlet 生成算法）。
+- **Task Shader 逻辑**：
+    - 执行视锥体剔除。
+    - 执行背面剔除。
+    - 执行遮挡剔除（基于上一帧的 H-Z Buffer）。
+    - 决定当前 Meshlet 是否需要分发给 Mesh Shader。
+- **Mesh Shader 逻辑**：
+    - 快速生成顶点和三角形数据，直接送入光栅化器。
+    - 替代了传统的 Vertex/Geometry Shader 阶段。
+
+#### 1.4 GPU 剔除 (GPU Culling)
+
+- **两阶段剔除**：
+    1. **粗粒度剔除**：Compute Shader 对 Instance 进行剔除，生成可见 Instance 列表。
+    2. **细粒度剔除**：Task Shader 对 Meshlet 进行剔除。
+- **H-Z Buffer 遮挡剔除**：
+    - 使用上一帧的深度图生成 Hierarchical Z-Buffer。
+    - 在当前帧进行遮挡测试。
+- **间接绘制 (Draw Indirect)**：
+    - CPU 只发出一个 `vkCmdDrawMeshTasksIndirectEXT` 调用。
+    - 所有的绘制参数（数量、偏移）都由 GPU 在剔除阶段动态生成。
+
+---
+
+### 2. PBR Material System
+
+**工作流**：Metallic-Roughness（与 glTF 兼容）。
+
+#### 2.1 Shader 变体表 (Shader Permutation Table)
+
+| 变体宏 | 描述 | 影响 |
+|--------|------|------|
+| `USE_ALBEDO_MAP` | 是否使用基础色贴图 | 采样开销 |
+| `USE_NORMAL_MAP` | 是否使用法线贴图 | 切线空间计算 |
+| `USE_ORM_MAP` | 是否使用组合的 ORM 贴图 | 采样合并 |
+| `ALPHA_CUTOFF` | 是否开启 Alpha 裁剪 | 丢弃像素逻辑 |
+| `DOUBLE_SIDED` | 是否双面渲染 | 法线翻转 |
+| `SKINNING` | 是否支持骨骼动画 | 顶点变换逻辑 |
+| `CLEAR_COAT` | 是否支持清漆层 | 额外的镜面反射计算 |
+
+#### 2.2 材质模板注册 (MaterialType Registry)
+
+- **模板定义**：
+    - 包含 Shader 源码路径、默认参数值、渲染状态（混合、深度）。
+- **预定义模板**：
+    - `StandardPBR`：通用金属/绝缘体模型。
+    - `Unlit`：不受光模型，用于特效或 UI。
+    - `Glass`：折射与透明混合模型。
+    - `Skin`：次表面散射 (SSS) 简化模型。
+- **注册表管理**：
+    - `MaterialSystem` 维护一个全局模板表。
+    - 资源加载器（L4-Resource，见 06-resource.md）根据材质文件的 `type` 字段匹配模板。
+
+#### 2.3 混合与 LOD (Blending & LOD)
+
+- **透明度排序**：
+    - 透明物体不进入 Visibility Buffer，而是使用传统的 Forward 渲染。
+    - 按照从后往前的顺序进行绘制。
+- **LOD 切换**：
+    - 结合 Scene 模块的 LOD 系统（L5，见 05-scene-world.md）。
+    - Renderer 读取 `SelectedLOD` 组件选择对应精度的 Mesh 和 Shader。
+    - 远距离物体切换到简化 Shader（如禁用复杂的 ClearCoat 计算）。
+- **抖动混合 (Dithered Blending)**：
+    - 用于透明物体排序或 LOD 切换时的平滑过渡。
+
+#### 2.4 渲染状态控制
+
+- **双面渲染 (Double-sided)**：
+    - 自动处理背面法线翻转。
+- **Alpha-to-Coverage**：
+    - 解决植被叶片在开启 MSAA 时的锯齿问题。
+    - 将 Alpha 值映射到多重采样掩码。
+
+#### 2.5 GPU 数据布局
+
+```cpp
+// 存储在 GPU 上的材质常量
+struct GPU_MaterialData {
+    vec4 baseColor;
+    float metallic;
+    float roughness;
+    float emissiveIntensity;
+    float alphaCutoff;
+    uint textureIndices[8]; // 0:Albedo, 1:Normal, 2:ORM, 3:Emissive...
+    uint flags;
+    uint padding[2];
+};
+```
+
+#### 2.6 实例管理 (Instance Management)
+
+- **引用计数**：
+    - 多个物体共享同一个 `MaterialInstance` 时，仅占用一份显存。
+- **动态更新**：
+    - 支持在运行时通过脚本修改材质参数（如改变颜色），系统自动标记为 Dirty 并同步。
+- **句柄化设计**：
+    - 用户持有 `MaterialHandle`，内部通过引用计数管理。
+
+---
+
+### 3. Lighting
+
+#### 3.1 基于图像的光照 (IBL)
+
+- **预处理管线**：
+    1. **环境映射**：将等距柱状投影 (Equirectangular) HDR 转换为 Cubemap。
+    2. **辐照度图 (Irradiance Map)**：对环境图进行漫反射卷积（Diffuse Convolution）。
+    3. **预过滤环境图 (Prefiltered Env Map)**：生成不同粗糙度等级的镜面反射图。
+    4. **BRDF LUT**：预计算 2D 查找表（NdotV × Roughness），存储 Schlick 近似项。
+- **辐照度计算**：
+    - 使用蒙特卡洛积分对环境图进行采样。
+    - 结果存储在 32x32 的小 Cubemap 中。
+- **镜面反射预过滤**：
+    - 使用不同的粗糙度作为卷积核。
+    - 存储在带 Mipmap 的 Cubemap 中，Mip 0 对应粗糙度 0。
+
+#### 3.2 级联阴影映射 (CSM)
+
+- **级联划分算法**：
+    - `split[i] = lambda * near * (far/near)^(i/count) + (1-lambda) * (near + (far-near)*i/count)`。
+    - 平衡了近处的高精度和远处的覆盖范围。
+- **稳定阴影 (Stable CSM)**：
+    - 将阴影相机的移动步长对齐到阴影贴图的像素大小，消除相机移动时的闪烁。
+- **视锥拟合**：
+    - 自动计算每个级联的最紧凑包围盒，减少阴影贴图浪费。
+- **软阴影**：
+    - 支持 PCF (Percentage Closer Filtering) 和 PCSS (Percentage Closer Soft Shadows) 实现接触硬化效果。
+
+#### 3.3 点光源阴影 (Point Light Shadows)
+
+- **全向阴影**：
+    - 使用 Cube Shadow Map 或双抛物线映射 (Dual-paraboloid mapping)。
+- **双抛物线映射**：
+    - 相比 Cube Map 需要 6 次绘制，双抛物线只需要 2 次绘制。
+    - 缺点是边缘有畸变，适用于远距离或次要光源。
+- **阴影图集 (Shadow Atlas)**：
+    - 将所有点光源阴影打包进一个大的纹理图集，支持动态分配空间（见第 7 节阴影图集管理）。
+
+#### 3.4 光照探针系统 (Light Probe System)
+
+- **球谐函数 (SH)**：
+    - 使用 3 阶 SH（9 个系数）存储低频环境光。
+- **探针放置**：
+    - 编辑器中手动放置或按网格自动生成。
+- **探针体积 (Probe Volume)**：
+    - 在空间中生成网格化的探针，支持三线性插值。
+- **实时混合**：
+    - 支持静态烘焙探针与动态光源的平滑混合。
+
+#### 3.5 大气散射 (Sky & Atmosphere)
+
+- **物理模型**：
+    - 基于 Rayleigh 和 Mie 散射理论。
+- **Rayleigh 散射**：导致天空呈现蓝色。
+- **Mie 散射**：导致太阳周围出现光晕。
+- **预计算 LUT**：
+    - 生成透射率 (Transmittance)、多重散射 (Multiple Scattering) 和天空视图 (Sky View) 查找表（见第 8 节大气散射 LUT 细节）。
+- **大气透视 (Aerial Perspective)**：
+    - 根据距离自动计算空气雾效和颜色偏移。
+
+---
+
+### 4. 渲染管线数据流 (Data Flow)
+
+为了清晰描述 Scene Renderer 各子系统如何协作，以下是单帧渲染的数据流向：
+
+1. **场景采集 (Scene Gathering)**：
+    - Scene 模块（L5，见 05-scene-world.md）的 `CullObjects` System 遍历八叉树，根据相机视锥体将剔除结果写入 `VisibilityState` 组件。
+    - Renderer 通过 ECS Query（L3，见 04-ecs.md）读取 `VisibilityState`、`MeshRenderer`、`Light`、`Camera`、`LocalToWorld`、`SelectedLOD` 等组件。
+    - 提取光源信息（Directional, Point, Spot）。
+2. **GPU 剔除 (GPU Culling)**：
+    - 将可见列表上传至 GPU（通过 GPU Resource Bridge 的上传环形缓冲区，见 03b-gpu-resource-bridge.md）。
+    - 运行 Compute Shader 进行 H-Z 遮挡剔除。
+    - 生成 `IndirectDrawCommands`。
+3. **几何阶段 (Geometry Pass)**：
+    - 执行 Visibility Buffer Pass（Frame Graph Pass，见 03a-rendering-rhi.md）。
+    - 写入 `InstanceID` 和 `PrimitiveID`。
+4. **阴影阶段 (Shadow Pass)**：
+    - 为每个级联（CSM）和动态光源录制阴影图。
+    - 阴影贴图写入 Shadow Atlas（见第 7 节）。
+5. **光照解析 (Lighting Resolve)**：
+    - 全屏 Pass 读取 Visibility Buffer。
+    - 检索顶点数据，计算 PBR 参数（见第 6 节 PBR BRDF 细节）。
+    - 结合阴影贴图和 IBL 计算最终颜色。
+6. **后处理 (Post-Processing)**：
+    - 执行 Bloom, TAA, Tonemapping 等（见第 10 节后处理管线集成）。
+7. **呈现 (Present)**：
+    - 将最终图像拷贝至交换链 Backbuffer（通过 RHI 模块 L2，见 03a-rendering-rhi.md）。
+
+---
+
+### 5. 坐标系定义 (Coordinate Systems)
+
+| 坐标系 | 定义 | 备注 |
+|--------|------|------|
+| **World Space** | 右手系，Y 轴向上 | 引擎统一空间 |
+| **View Space** | 相机位于原点，看向 -Z | 观察空间 |
+| **Clip Space** | Vulkan 标准：Z 范围 [0, 1] | 投影后空间 |
+| **NDC Space** | X, Y 范围 [-1, 1]，Y 向下 | Vulkan 屏幕空间 |
+
+---
+
+### 6. PBR 物理模型细节 (PBR BRDF)
+
+引擎采用标准的 Cook-Torrance 微表面模型：
+
+- **漫反射 (Diffuse)**：Lambert 模型。
+  `f_diffuse = albedo / PI`
+- **镜面反射 (Specular)**：
+  `f_specular = (D * G * F) / (4 * (N·V) * (N·L))`
+    - **D (Normal Distribution Function)**：Trowbridge-Reitz GGX。
+    - **G (Geometry Function)**：Smith-GGX。
+    - **F (Fresnel Equation)**：Schlick 近似。
+
+---
+
+### 7. 阴影图集管理 (Shadow Atlas Management)
+
+为了减少描述符切换，所有动态光源的阴影贴图被打包进一个全局图集。
+
+#### 7.1 分配算法
+
+- 使用 **MaxRects** 算法进行 2D 矩形装箱。
+- 阴影分辨率根据光源在屏幕上的占比动态调整。
+
+#### 7.2 数据结构
+
+```cpp
+struct ShadowAtlasSlot {
+    uint32_t lightID;
+    vec4 uvRange; // x, y, width, height in [0, 1]
+    uint32_t lastUsedFrame;
+};
+```
+
+---
+
+### 8. 大气散射 LUT 细节 (Sky Atmosphere LUTs)
+
+引擎预计算以下查找表以实现实时大气渲染：
+
+- **Transmittance LUT**：存储光线穿过大气层的透射率。
+- **Multi-Scattering LUT**：存储多次散射后的能量贡献。
+- **Sky-View LUT**：存储从地面看向天空的颜色。
+- **Aerial Perspective LUT**：存储相机到物体之间的雾效。
+
+---
+
+### 9. Meshlet 生成算法 (Meshlet Generation)
+
+为了支持 Mesh Shading，引擎在资源导入阶段进行 Meshlet 预处理（由 Resource 模块 L4 触发，见 06-resource.md）：
+
+1. **顶点去重**：合并位置和属性完全相同的顶点。
+2. **图划分**：使用 **METIS** 或简单的贪心算法将三角形划分为簇。
+3. **约束检查**：确保每个簇不超过 64 个顶点和 126 个三角形。
+4. **包围体计算**：为每个 Meshlet 计算包围球（Bounding Sphere）和锥体（Normal Cone）用于剔除。
+
+---
+
+### 10. 后处理管线集成 (Post-Processing Integration)
+
+后处理作为 Frame Graph（L2，见 03a-rendering-rhi.md）的一系列 Pass 实现：
+
+1. **TAA (Temporal Anti-Aliasing)**：利用历史帧和运动矢量。
+2. **SSAO (Screen Space Ambient Occlusion)**：基于深度缓冲的遮挡计算。
+3. **Bloom**：高亮区域提取与多级高斯模糊。
+4. **Tonemapping**：ACES 曲线映射。
+5. **Color Grading**：基于 3D LUT 的调色。
+
+---
+
+### 11. GPU 剔除算法步骤 (GPU Culling Algorithm)
+
+1. **Instance 上传**：CPU 将所有潜在可见物体的 AABB 和 Transform 上传至 GPU Storage Buffer（通过 GPU Resource Bridge，见 03b-gpu-resource-bridge.md）。
+2. **视锥体剔除**：Compute Shader 对每个 Instance 进行视锥体碰撞检测。
+3. **遮挡剔除**：
+    - 读取上一帧生成的 H-Z Buffer。
+    - 将 Instance AABB 投影至屏幕空间。
+    - 比较投影区域的最大深度与 H-Z Buffer 中的对应值。
+4. **命令压缩**：使用 `AtomicAdd` 在 GPU 上生成紧凑的 `IndirectDrawCommand` 列表。
+
+---
+
+### 12. 可见性缓冲解析伪代码 (Visibility Buffer Resolve Pseudo-code)
+
+```glsl
+// resolve.frag
+void main() {
+    uint packedID = texture(visibilityBuffer, uv).r;
+    uint instanceID = packedID >> 22;
+    uint primitiveID = packedID & 0x3FFFFF;
+    
+    // 检索顶点索引
+    uint i0 = indexBuffer[primitiveID * 3 + 0];
+    uint i1 = indexBuffer[primitiveID * 3 + 1];
+    uint i2 = indexBuffer[primitiveID * 3 + 2];
+    
+    // 计算重心坐标
+    vec3 bary = calculateBarycentrics(screenPos, v0.pos, v1.pos, v2.pos);
+    
+    // 插值属性
+    vec3 normal = interpolate(v0.normal, v1.normal, v2.normal, bary);
+    vec2 texCoord = interpolate(v0.uv, v1.uv, v2.uv, bary);
+    
+    // 采样材质（通过 Bindless 纹理索引，由 GPU Resource Bridge 管理）
+    uint materialID = instanceData[instanceID].materialID;
+    vec4 albedo = sampleBindless(materialData[materialID].albedoIdx, texCoord);
+    
+    // 光照计算...
+}
+```
+
+---
+
+### 13. 性能目标 (Performance Targets)
+
+| 指标 | 目标 | 备注 |
+|------|------|------|
+| **帧率** | 60+ FPS | 4K 分辨率，主流显卡 |
+| **显存占用** | < 4GB | 基础场景 |
+| **Draw Calls** | < 100 | 依靠 GPU-Driven 间接绘制 |
+| **Shader 编译** | < 1s | 依靠 Pipeline Cache（见 03b-gpu-resource-bridge.md） |
+
+---
+
+### 14. 性能分析集成 (Performance Profiling)
+
+Scene Renderer 深度集成 **Tracy Profiler**（由 Core Foundation L1 提供）：
+
+- **CPU 标记**：使用 `ZoneScoped` 标记每个渲染阶段的耗时（场景采集、GPU 剔除、Pass 录制等）。
+- **GPU 标记**：使用 `TracyVkContext` 和 `TracyVkCollect` 收集 GPU 时间戳。
+- **内存跟踪**：监控 GPU Resource Bridge 的分配和释放。
+
+---
+
+### 15. 材质实例序列化格式 (Material Instance Serialization)
+
+材质文件采用 **TOML** 格式存储，方便版本控制和手动编辑。序列化由 L3-Serialization（见 14-serialization.md）处理：
+
+```toml
+[material]
+type = "StandardPBR"
+double_sided = false
+
+[parameters]
+baseColorFactor = [1.0, 1.0, 1.0, 1.0]
+metallicFactor = 1.0
+roughnessFactor = 0.5
+
+[textures]
+baseColorTexture = "textures/brick_albedo.png"
+normalTexture = "textures/brick_normal.png"
+```
+
+---
+
+### 16. 关键 Vulkan 扩展使用
+
+Scene Renderer 依赖以下 Vulkan 扩展（由 RHI 模块 L2 暴露，见 03a-rendering-rhi.md）：
+
+| 扩展名称 | 用途 | 理由 |
+|----------|------|------|
+| `VK_KHR_dynamic_rendering` | 消除 RenderPass 对象 | 简化 Frame Graph Pass 实现 |
+| `VK_EXT_descriptor_indexing` | Bindless 纹理 | 消除绑定瓶颈，支持海量纹理访问 |
+| `VK_EXT_mesh_shader` | Mesh Shading | 高效几何处理，支持 GPU 驱动剔除 |
+| `VK_KHR_synchronization2` | 简化屏障 API | 更清晰的同步描述 |
+| `VK_EXT_scalar_block_layout` | 简化 Buffer 布局 | 允许更紧凑的 GPU 数据结构 |
+
+---
+
+## 接口
+
+### C++ 公共 API
+
+```cpp
+namespace duct::renderer {
+
+class SceneRenderer {
+public:
+    // 初始化：绑定 RHI 设备、ECS 世界、资源注册表、GPU 资源桥
+    static auto Init(RHI::Device& device,
+                     ECS::World& world,
+                     Resource::AssetRegistry& assets,
+                     GPUResourceBridge& gpuBridge) -> Result<SceneRenderer>;
+
+    // 渲染一帧：从 ECS World 读取可见实体，驱动 Frame Graph 执行
+    auto Render(ECS::World& world, const CameraView& camera) -> void;
+
+    // 获取底层 Frame Graph（供高级用户自定义 Pass）
+    auto GetFrameGraph() -> FrameGraph&;
+
+    // 热重载所有 Shader（开发期使用）
+    auto ReloadShaders() -> void;
+};
+
+} // namespace duct::renderer
+```
+
+### CameraView 结构
+
+```cpp
+struct CameraView {
+    mat4 viewMatrix;
+    mat4 projMatrix;
+    float3 position;
+    float fov;
+    float nearPlane;
+    float farPlane;
+    uint32_t viewportWidth;
+    uint32_t viewportHeight;
+};
+```
+
+### ECS Query 使用模式
+
+Scene Renderer 通过以下 ECS Query（L3，见 04-ecs.md）读取场景数据：
+
+```cpp
+// 可见渲染实体
+auto renderables = world.Query<Read<LocalToWorld>,
+                               Read<MeshRenderer>,
+                               Read<VisibilityState>,
+                               Read<SelectedLOD>>();
+
+// 光源
+auto lights = world.Query<Read<Light>, Read<LocalToWorld>>();
+
+// 相机
+auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
+```
+
+---
+
+## 设计决策
+
+| 决策 | 理由 |
+|------|------|
+| **GPU-Driven Pipeline** | 现代渲染趋势，极大提升海量物体渲染效率。CPU 仅上传场景数据，剔除和绘制由 GPU 自主完成。 |
+| **Visibility Buffer** | 相比 G-Buffer 显著降低带宽压力，适合高分辨率渲染。材质计算推迟到解析阶段，减少 Overdraw。 |
+| **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Resource Bridge（L2b）管理全局纹理表。 |
+| **ECS Query 只读** | Renderer 不写回 ECS 数据，保持 Scene 与 Renderer 的单向数据流。Scene 写入 VisibilityState，Renderer 仅消费。 |
+| **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明，由 Frame Graph（L2）自动管理资源生命周期和屏障。 |
+| **Mesh Shading** | 替代传统顶点管线，支持更高效的几何剔除。Task Shader 执行逐 Meshlet 剔除，Mesh Shader 生成顶点。 |
+| **Cook-Torrance PBR** | 业界标准，与 glTF 兼容，物理正确且艺术家友好。 |
+| **CSM + Shadow Atlas** | 级联阴影处理方向光，Shadow Atlas 打包点/聚光灯阴影，减少描述符切换和 Pass 切换。 |
+| **大气散射 LUT** | 预计算查找表实现实时物理大气，避免运行时积分开销。 |
+| **后处理作为 Frame Graph Pass** | 与渲染管线统一编排，自动处理资源转换和内存别名。 |
+| **Scene Renderer 位于 L4** | 正确的层级位置：高于 RHI（L2）和 ECS（L3），可同时依赖两者。不依赖 L6+ 模块，保持渲染核心的独立性。 |
+| **Material 模板注册** | 预定义材质模板（StandardPBR, Unlit, Glass, Skin）简化常见用例，同时支持自定义扩展。 |
+
+---
+
+## 被依赖
+
+- `11-editor.md` (L8-Editor) — 编辑器 Viewport 使用 Scene Renderer 渲染场景，Gizmo 绘制通过自定义 Frame Graph Pass 注入
+- `08-animation.md` (L6-Animation) — 骨骼动画的 Compute Skinning 输出（Skinning Matrix Buffer）被 Scene Renderer 的 Mesh Shader 消费
+- `12-application.md` (L0-DuctRuntime) — Game Loop 调用 `SceneRenderer::Render()` 驱动每帧渲染

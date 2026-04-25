@@ -1,4 +1,4 @@
-# L?: Camera System
+# L6: Camera System
 
 ## 职责
 
@@ -7,7 +7,7 @@
 ## 依赖
 
 - `04-ecs.md` — Camera Component、Camera System
-- `03-rendering.md` — 渲染使用相机矩阵（View/Proj）
+- `03c-rendering-scene.md` — 渲染使用相机矩阵（View/Proj）
 - `05-scene-world.md` — Transform 层级（相机可挂在 Entity 下）
 - `02-core-foundation.md` — Math（投影计算）
 
@@ -244,7 +244,7 @@ Component SplitScreen:
 
 ## 被依赖
 
-- `03-rendering.md` — 渲染使用相机矩阵
+- `03c-rendering-scene.md` — 渲染使用相机矩阵
 - `05-scene-world.md` — 剔除使用相机 Frustum
 - `22-sequencer.md` — Sequencer 控制相机切换和动画
 - `11-editor.md` — 编辑器相机操作

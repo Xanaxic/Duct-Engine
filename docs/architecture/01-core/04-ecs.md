@@ -24,9 +24,9 @@ Duct Engine 的核心数据架构。ECS（Entity-Component-System）不仅是数
 ## 依赖
 
 - `02-core-foundation.md` — 提供 Memory Allocators（Pool/TLSF）、Job System、Math 库支持。
-- `14-serialization.md` — 提供组件反射、二进制序列化以及版本迁移支持。
-- `30-debugging.md` — 提供性能分析（Profiler）和调试绘图支持。
-- `03-rendering.md` — 渲染系统通过 ECS 获取渲染数据。
+- `14-serialization.md` — 同层协作：通过共享的 TypeRegistry 接口提供组件反射和序列化能力。ECS 不直接依赖 Serialization 的实现，仅依赖其注册到 TypeRegistry 的反射信息。
+- // 调试/Profiling 支持通过 Core Foundation 的 Tracy 集成提供（02-core-foundation.md），ECS 不直接依赖调试模块
+- // Rendering (L2) 通过 ECS Query 读取渲染组件数据 — 这是 Rendering 对 ECS 的依赖，ECS 本身不依赖 Rendering
 
 ---
 
@@ -302,6 +302,7 @@ void Example(World& world) {
 | **显式读写声明** | 换取了完全自动化的并行调度能力。 |
 | **SoA (Structure of Arrays)** | 现代 CPU 的预取器对线性内存访问非常友好。 |
 | **脏位掩码 (Dirty Bits)** | 避免了每帧全量扫描，支持增量更新。 |
+| **ECS 拥有 World Streaming 所有权** | Streaming 状态机、Sector 生命周期、实体创建/销毁由 ECS 统一管理，避免 Scene/Serialization/Resource 之间的状态竞争和职责模糊。Scene 提供空间输入，Serialization 提供格式工具，Resource 提供按需加载——三者均不独立驱动 Streaming。 |
 
 ---
 
@@ -419,6 +420,8 @@ void Archetype::ComputeLayout() {
 
 World 被划分为多个 Sector，每个 Sector 对应一个磁盘文件。
 
+> **ECS 是 World Streaming 的唯一权威数据源。** Scene 模块通过 ECS Query 发现需要流式加载的区域，但 Streaming 的状态机、Sector 管理、实体生命周期由 ECS 模块完全掌控。
+
 ```cpp
 class Sector {
     AABB m_Bounds;
@@ -440,6 +443,17 @@ class Sector {
     }
 };
 ```
+
+#### World Streaming 所有权
+
+World Streaming 涉及多个模块协作，但所有权边界必须清晰：
+
+| 模块 | 所有权范围 | 说明 |
+|------|-----------|------|
+| **ECS（本模块）** | Sector 状态机（Loaded/Active/Dormant/Unloaded）、实体创建/销毁 per Sector、Streaming 优先级队列 | ECS 是 Streaming 的唯一权威数据源，决定 Sector 的完整生命周期 |
+| **Scene** (05-scene-world.md) | SceneSection 组件（AABB bounds、LOD level）、空间查询 | Scene 提供 SceneSection 作为 ECS Streaming 的输入，Scene 本身不管理 Sector 生命周期 |
+| **Serialization** (14-serialization.md) | Chunk-based 序列化格式、Sector 数据持久化 | Serialization 是 ECS Streaming 调用的底层工具，提供 format 和 compression，不决定加载时机 |
+| **Resource** (06-resource.md) | Sector 内资产加载（纹理、Mesh 等） | Resource 不知道 Sector 的存在，仅按需加载资产；ECS 通过 ResourceHandle 引用资产 |
 
 ### 7. Prefab 覆盖系统 (Override System)
 
@@ -872,6 +886,7 @@ Chunk Header 和每个组件列的起始地址都强制 64 字节对齐，以匹
 
 ## 被依赖
 
+- **L3: Serialization** — 通过 TypeRegistry 读取 ECS 的 Component 存储布局和 EntityHandle 结构，实现组件的自动序列化。
 - **L5: Scene & World** — 场景树的节点本质上是带有 `Transform` 组件的实体。
 - **L6: Physics** — 物理引擎通过 `PhysicsSystem` 读取 `Transform` 并更新 `RigidBody` 状态。
 - **L7: AI/Nav** — 寻路代理作为组件挂载，行为树作为系统运行。

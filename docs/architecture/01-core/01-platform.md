@@ -1118,7 +1118,7 @@ Platform 层错误通常是致命的——没有窗口意味着引擎无法运�
 ## 被依赖
 
 - `02-core-foundation.md` — I/O 和 Threading 部分通过虚拟接口间接依赖
-- `03-rendering.md` — 渲染需 Window 的 native handle 创建 Vulkan surface + swapchain 尺寸
+- `03a-rendering-rhi.md` — 渲染需 Window 的 native handle 创建 Vulkan surface + swapchain 尺寸
 - `12-application.md` — Game Loop 直接调用 `PollEvents()` / `Timer.Tick()` / `Input.GetAction()`
 - `24-camera.md` — 相机控制使用 `Input.GetAction()` / `Input.GetMouseDelta()`
 - `11-editor.md` — 编辑器视口操作、面板窗口、快捷键

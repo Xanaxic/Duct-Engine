@@ -1,4 +1,4 @@
-# L?: CLI Tools
+# CLI Tools
 
 ## 职责
 
@@ -8,7 +8,7 @@
 
 - `06-resource.md` — Asset Pipeline
 - `15-build-system.md` — CMake 构建
-- `03-rendering.md` — Shader 编译
+- `03a-rendering-rhi.md` — Shader 编译
 
 ---
 

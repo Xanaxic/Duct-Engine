@@ -1,4 +1,4 @@
-# L7: Animation
+# L6: Animation
 
 ## 职责
 
@@ -7,7 +7,8 @@
 ## 依赖
 
 - `04-ecs.md` — 动画相关 Component 和 System
-- `03-rendering.md` — GPU 蒙皮 Compute Shader（输出到顶点缓冲供渲染用）
+- `03a-rendering-rhi.md` — GPU 蒙皮 Compute Shader
+- `03c-rendering-scene.md` — 输出到顶点缓冲供渲染用
 - `06-resource.md` — 动画 Clip / Skeleton 作为资源加载
 - `05-scene-world.md` — 动画驱动 Transform（可选，仅当骨骼驱动场景物体）
 

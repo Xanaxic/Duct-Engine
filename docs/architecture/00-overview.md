@@ -15,114 +15,115 @@
 
 ## 层栈（Layer Stack）
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                    L12: APPLICATION                              │
-│        Game Loop · Lifecycle · Module Registry                   │
-├──────────────────────────────────────────────────────────────────┤
-│  L11: EDITOR      │ L10: SCRIPTING  │ L10b: BLUEPRINT           │
-│  ImGui Viewport   │ Lua VM + sol2   │ Visual Script VM           │
-│  Inspector · Asset│ Hot Reload      │ Event Graph · ECS Bind     │
-├──────────────────────────────────────────────────────────────────┤
-│  SEQUENCER · MATERIAL EDITOR · PCG · DEBUG · CLI TOOLS           │
-├──────────────────────────────────────────────────────────────────┤
-│  L9: RUNTIME UI  │ L8: AUDIO       │ L7: AI/NAV                 │
-│  Canvas · Flex   │ Spatial Audio   │ NavMesh · Behavior Tree     │
-│  Data Binding    │ Streaming       │ Perception · Pathfinding    │
-├──────────────────────────────────────────────────────────────────┤
-│  L6: PHYSICS (Jolt)  │  ANIMATION  │  CAMERA  │  SAVE SYSTEM    │
-├──────────────────────────────────────────────────────────────────┤
-│  WORLD BUILDING:  Terrain · Ocean · PCG                          │
-├──────────────────────────────────────────────────────────────────┤
-│                 L5: SCENE & WORLD                                │
-│   Transform Hierarchy · Spatial (Octree) · Culling · LOD         │
-├──────────────────────────────────────────────────────────────────┤
-│                 L4: RESOURCE MANAGEMENT                          │
-│   Asset Pipeline · Async Load · Cache · GUID · VFS · Bundle      │
-├──────────────────────────────────────────────────────────────────┤
-│  SERIALIZATION  │              L3: ECS CORE                      │
-│  Reflection     │   Archetype Storage · System Graph · Query     │
-│  Versioning     │   World Management · Prefab                    │
-├──────────────────────────────────────────────────────────────────┤
-│                 L2: RENDERING (Vulkan)                           │
-│   RHI · Frame Graph · PBR · Lighting · PostProcess · Shader      │
-├──────────────────────────────────────────────────────────────────┤
-│                 L1: CORE FOUNDATION                              │
-│   Math · Memory · Threading/JobSystem · I/O · Log · Profiler     │
-├──────────────────────────────────────────────────────────────────┤
-│                 L0: PLATFORM (SDL3)                              │
-│   Window · Input(ActionMap) · Events · Timing                    │
-└──────────────────────────────────────────────────────────────────┘
-```
+### Layer Stack (底层 → 高层)
+
+| Layer | Name | Module(s) | Core Responsibility |
+|-------|------|-----------|---------------------|
+| L0 | Platform | 01-platform | SDL3 window, input, events, timing, clipboard |
+| L1 | Core Foundation | 02-core-foundation | Math, memory allocators, JobSystem, VFS, logging, profiler, CVar, TypeRegistry |
+| L2a | Rendering RHI | 03a-rendering-rhi | Vulkan 1.3 abstractions, Frame Graph core, shader system |
+| L2b | GPU Resource Bridge | 03b-gpu-resource-bridge | GPU resource lifecycle, upload queue, descriptor allocation, bindless table |
+| L3 | ECS & Serialization | 04-ecs, 14-serialization | Archetype ECS, component reflection, binary/TOML serialization |
+| L4 | Resource & Scene Renderer | 06-resource, 03c-rendering-scene | Asset pipeline, PBR rendering, GPU culling, lighting, post-processing |
+| L5 | Scene | 05-scene-world | Transform hierarchy, spatial queries (loose octree), visibility, LOD, streaming |
+| L6 | Physics, Animation, Camera, Save | 07-physics, 08-animation, 24-camera, 25-save-system | Jolt physics, skeletal animation, camera system, save/load |
+| L7 | Audio, World Building | 09-audio, 17-terrain, 18-ocean, 19-pcg, 23-ai-navigation | 3D spatial audio, terrain, ocean, PCG, AI navmesh |
+| L8 | Scripting | 10-scripting | Lua scripting, hot reload, World API |
+| L9 | Runtime UI | 13-runtime-ui | ImGui runtime UI, HUD, menus |
+| L10 | Blueprint | 21-blueprint | Visual scripting, node graph |
+| L11 | Editor Core | 11-editor | ImGui docking editor, panels, undo/redo |
+| L12 | Application | 12-application | Game loop, module init/shutdown, build variants |
 
 **层级原则**：
 - 上层依赖下层，下层不知上层
 - 同层模块松耦合（通过接口通信）
-- L0–L3 为**引擎核心**，L4–L11 为**引擎功能**
+- L0–L3 为**引擎核心**，L4–L12 为**引擎功能**
+- L2a RHI 与 L3 ECS/Serialization **互不依赖**——RHI 可独立于 ECS 先行构建
+- L2b GPU Bridge 依赖 L2a RHI，但不依赖 L3 ECS
+- L4 Scene Renderer 依赖 L2a + L2b + L3 + L4 Resource + L5 Scene
 
 ---
 
 ## 模块依赖图
 
 ```
-                          ┌──────────────┐
-                          │    Editor    │
-                          └──────┬───────┘
-           ┌─────────────────────┼─────────────────────┐
-    ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
-    │ Blueprint  │ │ Sequencer · MaterialEd │ │   Debug/CLI   │
-    └──────┬─────┘ │ PCG · Terrain · Ocean  │ └───────┬───────┘
-    ┌──────┴──────┐ └───────────┬───────────┘ ┌───────┴───────┐
-    │ Scripting  │              │              │  Localization │
-    └──────┬─────┘              │              └───────┬───────┘
-    ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
-    │    App      │ │    Runtime UI          │ │   Save System │
-    └──────┬──────┘ └───────────┬───────────┘ └───────┬───────┘
-           │                    │                      │
-    ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
-    │   Physics  │ │     Animation         │ │    Audio      │
-    └──────┬─────┘ └───────────┬───────────┘ └───────┬───────┘
-    ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
-    │  AI/Nav     │ │     Camera            │ │  Networking   │
-    └──────┬─────┘ └───────────┬───────────┘ └───────┬───────┘
-           └───────────────────┼──────────────────────┘
-                        ┌──────┴──────┐
-                        │   Scene     │
-                        └──────┬──────┘
-                  ┌─────────────┼─────────────┐
-           ┌──────┴──────┐             ┌──────┴──────┐
-           │  Resource   │             │Serialization│
-           └──────┬──────┘             └──────┬──────┘
-                  └─────────────┬─────────────┘
+                           ┌──────────────┐
+                           │    Editor    │
+                           └──────┬───────┘
+            ┌─────────────────────┼─────────────────────┐
+     ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
+     │ Blueprint  │ │ Sequencer · MaterialEd │ │   Debug/CLI   │
+     └──────┬─────┘ │ PCG · Terrain · Ocean  │ └───────┬───────┘
+     ┌──────┴──────┐ └───────────┬───────────┘ ┌───────┴───────┐
+     │ Scripting  │              │              │  Localization │
+     └──────┬─────┘              │              └───────┬───────┘
+     ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
+     │    App      │ │    Runtime UI          │ │   Save System │
+     └──────┬──────┘ └───────────┬───────────┘ └───────┬───────┘
+            │                    │                      │
+     ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
+     │   Physics  │ │     Animation         │ │    Audio      │
+     └──────┬─────┘ └───────────┬───────────┘ └───────┬───────┘
+     ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
+     │  AI/Nav     │ │     Camera            │ │  Networking   │
+     └──────┬─────┘ └───────────┬───────────┘ └───────┬───────┘
+            └───────────────────┼──────────────────────┘
                          ┌──────┴──────┐
-                         │     ECS     │
+                         │   Scene     │
                          └──────┬──────┘
-                  ┌─────────────┼─────────────┐
-           ┌──────┴──────┐             ┌──────┴──────┐
-           │  Rendering  │             │    Core     │
-           └──────┬──────┘             └──────┬──────┘
-                  └─────────────┬─────────────┘
-                         ┌──────┴──────┐
-                         │  Platform   │
-                         └─────────────┘
+              ┌─────────────────┼─────────────────┐
+       ┌──────┴──────┐  ┌──────┴──────┐  ┌───────┴───────┐
+       │Scene Renderer│  │  Resource   │  │Serialization  │
+       │  (03c) L4   │  │   L4        │  │    L3         │
+       └──────┬──────┘  └──────┬──────┘  └───────┬───────┘
+              │                │                  │
+              │    ┌───────────┼──────────────────┘
+              │    │     ┌─────┴─────┐
+              │    │     │   ECS     │
+              │    │     └─────┬─────┘
+       ┌──────┴──────┐        │
+       │  GPU Bridge │        │
+       │  (03b) L2b  │        │
+       └──────┬──────┘        │
+       ┌──────┴──────┐  ┌─────┴─────┐
+       │    RHI      │  │   Core    │
+       │  (03a) L2a  │  │   L1      │
+       └──────┬──────┘  └─────┬─────┘
+              └───────────┬───┘
+                    ┌─────┴─────┐
+                    │ Platform  │
+                    │    L0     │
+                    └───────────┘
 ```
+
+**关键依赖关系**：
+- L2a RHI 仅依赖 L0–L1（不依赖 ECS）
+- L2b GPU Bridge 依赖 L2a RHI + L1 Core（不依赖 ECS）
+- L3 ECS/Serialization 仅依赖 L1 Core（不依赖 L2）
+- L4 Resource 依赖 L2b GPU Bridge + L3 ECS + L3 Serialization
+- L4 Scene Renderer 依赖 L2a RHI + L2b GPU Bridge + L3 ECS + L4 Resource + L5 Scene
+- L5 Scene 依赖 L3 ECS（用于 transform hierarchy、空间结构）
 
 ---
 
 ## 开发阶段（Phase Plan）
 
-| Phase | 名称 | 产出 | 核心文档 |
-|-------|------|------|----------|
-| **0** | 地基 | 构建系统 + SDL3窗口 + Vulkan三角形 + 日志 + 数学库 + 测试 | `15-build-system.md` `01-platform.md` `02-core-foundation.md` `28-testing.md` |
-| **1** | 渲染核心 | RHI + Frame Graph + PBR + 光照 + 后处理 + 相机 | `03-rendering.md` `16-post-processing.md` `24-camera.md` |
-| **2** | ECS + 场景 | Archetype ECS + 序列化 + 场景/剔除 + 资源管线 | `04-ecs.md` `14-serialization.md` `05-scene-world.md` `06-resource.md` |
-| **3** | 功能系统 | 物理 + 动画 + 音频 + 运行时UI + 存档 | `07-physics.md` `08-animation.md` `09-audio.md` `13-runtime-ui.md` `25-save-system.md` |
-| **4** | 工具链 | 编辑器 + 脚本 + CLI工具 + 调试 | `11-editor.md` `10-scripting.md` `29-tools-cli.md` `30-debugging.md` |
-| **5** | 高级系统 | 地形 + 海洋 + AI + 本地化 | `17-terrain.md` `18-ocean.md` `23-ai-navigation.md` `27-localization.md` |
-| **6** | 编辑器进阶 | 材质编辑器 + 蓝图 + Sequencer + PCG | `20-material-editor.md` `21-blueprint.md` `22-sequencer.md` `19-pcg.md` |
-| **7** | 网络 | 多人联机 | `26-networking.md` |
+### Development Phases (revised after rendering split)
+
+| Phase | Scope | Modules | Description |
+|-------|-------|---------|-------------|
+| **0** | Foundation | Build system, SDL3 window, Vulkan swapchain, RHI Device init, math, logging, tests | Working window with clear-color. NO triangle — use handwritten CameraView struct as placeholder. No ECS yet. |
+| **1** | Rendering Core | RHI (full), Frame Graph, GPU Resource Bridge, Shader System | All L2 modules complete. Triangle render via Frame Graph. Shader compilation pipeline. Upload queue working. NO scene concepts. |
+| **2** | Engine Core | ECS, Serialization, Resource pipeline, Scene Renderer, PBR, Lighting, Post-Processing, Camera (ECS-based) | Full ECS-driven rendering. MeshRenderer components drive draw calls. Material system. Asset pipeline end-to-end. Scene culling. |
+| **3** | Gameplay | Physics, Animation, Audio, Runtime UI, Save System | Jolt integration. Skeletal animation. Spatial audio. ImGui runtime. Save/load. |
+| **4** | Editor & Scripting | Editor, Scripting, CLI tools, Debugging | ImGui editor. Lua scripting. Console commands. Debug draw. Crash reporter. |
+| **5** | World & AI | Terrain, Ocean, AI/Navigation, Localization | Heightfield terrain. FFT ocean. NavMesh pathfinding. i18n strings. |
+| **6** | Advanced Tooling | Material Editor, Blueprint, Sequencer, PCG | Node-based material editor. Visual scripting. Timeline sequencer. Procedural generation. |
+| **7** | Networking | Networking | Dedicated server, replication, RPC, prediction |
 
 每个 Phase 可独立开发、测试，通过定义好的接口拼接。
+
+> **Note:** Phase 0 uses a handwritten CameraView struct (not ECS Camera component) as a placeholder to enable triangle rendering before ECS is implemented. In Phase 2, this is replaced with the ECS-based Camera system (see 24-camera.md).
 
 ---
 
@@ -135,7 +136,10 @@ docs/architecture/
 ├── 01-core/                    ← 引擎核心层 (L0–L3)
 │   ├── 01-platform.md           SDL3 平台抽象
 │   ├── 02-core-foundation.md    数学/内存/线程/IO/日志
-│   ├── 03-rendering.md          Vulkan RHI/Frame Graph/PBR
+│   ├── 03a-rendering-rhi.md     L2a: RHI + Frame Graph 核心
+│   ├── 03b-gpu-resource-bridge.md L2b: GPU 资源生命周期
+│   ├── 03c-rendering-scene.md   L4: PBR/光照/场景渲染器
+│   ├── 03-rendering.md          ⚠️ DEPRECATED: 已拆分为 03a/03b/03c，保留作参考
 │   ├── 04-ecs.md                Archetype ECS 核心
 │   └── 14-serialization.md      序列化/反射/版本兼容
 │

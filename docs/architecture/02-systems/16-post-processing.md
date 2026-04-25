@@ -1,4 +1,4 @@
-# L?: Post-Processing Pipeline
+# Post-Processing Pipeline
 
 ## 职责
 
@@ -6,7 +6,7 @@
 
 ## 依赖
 
-- `03-rendering.md` — Frame Graph、RHI、Compute Shader
+- `03a-rendering-rhi.md` — Frame Graph、RHI、Compute Shader
 - `02-core-foundation.md` — Math
 
 ---
@@ -279,5 +279,5 @@ Pass "ColorGrading":
 
 ## 被依赖
 
-- `03-rendering.md` — Frame Graph 调度所有 Pass
+- `03a-rendering-rhi.md` — Frame Graph 调度所有 Pass
 - `11-editor.md` — 编辑器后处理开关/参数面板

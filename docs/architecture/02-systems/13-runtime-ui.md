@@ -1,4 +1,4 @@
-# L?: Runtime UI System (ImGui)
+# L9: Runtime UI System (ImGui)
 
 ## 职责
 
@@ -6,10 +6,9 @@
 
 ## 依赖
 
-- `03-rendering.md` — ImGui 的 Vulkan 后端，UI 作为独立 Render Pass
+- `03a-rendering-rhi.md` — ImGui 的 Vulkan 后端，UI 作为独立 Render Pass
 - `04-ecs.md` — UI 状态通过 ECS Component 管理，ImGui 只负责绘制
-- `02-core-foundation.md` — Math（布局计算）
-- `11-editor.md` — 共享 ImGui 上下文和字体图集
+- `02-core-foundation.md` — Math（布局计算）、ImGui 后端初始化、字体加载
 
 ---
 
@@ -23,7 +22,7 @@
 | **动画** | AnimFloat / im-tween 可补充；或 ECS 驱动属性变化 + ImGui 绘制 |
 | **规模** | 独立游戏级 UI 复杂度 ImGui 完全胜任。AAA 级再考虑升级 |
 
-**结论**：编辑器 = ImGui，运行时 UI = 同一套 ImGui，分层渲染。
+**结论**：编辑器 = ImGui，运行时 UI = 同一套 ImGui，分层渲染。独立运行时（无编辑器）时，Runtime UI 自行初始化 ImGui 上下文；仅在编辑器模式下与 Editor 共享上下文。
 
 ---
 
@@ -32,11 +31,15 @@
 ```
 ┌─────────────────────────────────────────────┐
 │              ImGui Context                  │
-│  (编辑器 + 运行时共享同一 ImGui 实例)         │
+│                                              │
+│  编辑器模式：Editor 初始化 ImGui，Runtime UI  │
+│  附加到同一上下文                             │
+│  独立运行时：Runtime UI 自行初始化 ImGui 上下文 │
 │                                              │
 │  ┌────────────────┐  ┌───────────────────┐  │
 │  │ Editor Layer   │  │ Runtime UI Layer   │  │
 │  │ (编辑器面板)    │  │ (HUD/菜单/对话框)   │  │
+│  │ [仅编辑器模式]  │  │                    │  │
 │  └────────────────┘  └───────────────────┘  │
 │                                              │
 │          ▼ 合批后渲染到 UI Pass              │
@@ -147,8 +150,8 @@ System "RenderHUD":
 Frame Graph:
   [SceneColor Pass]
   [PostProcess Passes]
-  [Runtime UI Pass]          ← ImGui::Render()
-  [Editor UI Pass]           ← 编辑器模式叠加
+  [Runtime UI Pass]          ← ImGui::Render()（始终执行）
+  [Editor UI Pass]           ← 编辑器模式条件叠加
   [Final Blit]
 ```
 
@@ -175,6 +178,6 @@ UI.HealthBar(function() return player.hp / player.maxHp end)
 
 ## 被依赖
 
-- `11-editor.md` — 共享 ImGui 上下文
+- `11-editor.md` — 编辑器模式下共享 ImGui 上下文（仅 ImGui 上下文级别，非模块依赖）
 - `10-scripting.md` — 脚本驱动 UI
 - `27-localization.md` — 本地化文本

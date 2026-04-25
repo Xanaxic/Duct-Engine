@@ -1,0 +1,514 @@
+# L2: Rendering RHI & Frame Graph
+
+## 职责
+
+引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
+
+## 依赖
+
+- `01-platform.md` , 获取窗口 native handle 创建 VkSurface，处理窗口事件（Resize）。
+- `02-core-foundation.md` , 使用 Math 库进行矩阵运算，Memory 库进行内存分配，Profiler 进行性能标记，Threading 进行多线程录制。
+
+---
+
+## 模块划分
+
+### 1. RHI (Rendering Hardware Interface)
+
+**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。Duct Engine 的 RHI 旨在屏蔽底层 API 的复杂性，同时保留 Vulkan 的高性能特性。
+
+#### 核心抽象
+
+| RHI 概念 | 设计 | 对应 Vulkan |
+|----------|------|------------|
+| `RHIDevice` | 物理设备+逻辑设备+Queue 族 | VkPhysicalDevice + VkDevice |
+| `RHIBuffer` | 线性数据缓冲区（含 staging） | VkBuffer + VMA |
+| `RHITexture` | 1D/2D/3D/Cube 纹理（含 image view） | VkImage + VkImageView |
+| `RHISampler` | 采样器状态 | VkSampler |
+| `RHIShader` | 编译后的着色器模块 | VkShaderModule |
+| `RHIPipeline` | 图形/计算管线状态对象 | VkPipeline (PSO) |
+| `RHIDescriptorLayout` | 描述符集合布局 | VkDescriptorSetLayout |
+| `RHIDescriptorSet` | 描述符集合实例 | VkDescriptorSet |
+| `RHICommandList` | 命令录制与提交 | VkCommandBuffer 封装 |
+| `RHISwapchain` | 交换链（多个 backbuffer） | VkSwapchainKHR |
+| `RHIRenderPass` | 渲染通道（attachment 描述） | VkRenderPass / DynamicRendering |
+| `RHIFramebuffer` | 帧缓冲（attachments 集合） | VkFramebuffer |
+| `RHIFence` | GPU→CPU 同步 | VkFence |
+| `RHISemaphore` | GPU↔GPU 同步（含 timeline） | VkSemaphore + Timeline |
+
+#### 1.1 队列系统 (Queue System)
+- **多队列并发架构**：
+    - **Graphics Queue**：负责主要的渲染任务，包括几何阶段、光照阶段和后处理。支持图形、计算和传输操作。
+    - **Compute Queue**：独立于图形队列，用于异步计算任务。通过 `VK_QUEUE_COMPUTE_BIT` 识别。适用于物理模拟、遮挡剔除、光照剔除等。
+    - **Transfer Queue**：专用数据传输队列，用于后台资源上传，支持 `VK_QUEUE_TRANSFER_BIT`。优化了 DMA 传输，不占用图形计算资源。
+- **异步计算调度 (Async Compute Scheduling)**：
+    - 利用 `Timeline Semaphores` 实现精细的跨队列同步。
+    - 异步计算任务在 Compute Queue 上运行，其结果通过信号量通知 Graphics Queue。
+    - 调度器确保计算任务在渲染任务需要结果前完成，最大化 GPU 利用率。
+- **传输队列流送 (Streaming)**：
+    - 当应用请求上传纹理数据时，RHI 分配 Staging Buffer 并提交至 Transfer Queue。
+    - 传输完成后，触发回调通知调用方数据已就绪。
+    - 支持优先级调度，关键数据优先上传。
+
+#### 1.2 交换链管理 (Swapchain Management)
+- **三重缓冲 (Triple Buffering)**：
+    - 维持三个 Image 实例，允许 CPU 在 GPU 渲染前一帧的同时录制下一帧，最大化帧率。
+    - 解决了双重缓冲在 VSync 开启时的性能瓶颈。
+- **呈现模式 (Present Modes)**：
+    - `VK_PRESENT_MODE_MAILBOX_KHR`：首选模式，低延迟且无撕裂。类似于三重缓冲。
+    - `VK_PRESENT_MODE_FIFO_KHR`：强制垂直同步，作为回退方案。保证不撕裂，但可能增加延迟。
+    - `VK_PRESENT_MODE_IMMEDIATE_KHR`：禁用同步，用于性能测试。可能产生撕裂。
+- **表面格式与色彩空间**：
+    - 优先选择 `VK_FORMAT_B8G8R8A8_SRGB` 配合 `VK_COLOR_SPACE_SRGB_NONLINEAR_KHR`。
+    - 对于 HDR，支持 `VK_FORMAT_R16G16B16A16_SFLOAT` 配合 `VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT`。
+- **调整大小流程 (Resize Flow)**：
+    1. 监听 SDL3 窗口大小改变事件。
+    2. 等待当前所有 GPU 任务完成（`vkDeviceWaitIdle`）。
+    3. 销毁旧的 `VkSwapchainKHR` 和关联的 `VkImageView`。
+    4. 获取新的窗口 Surface 能力。
+    5. 根据新的窗口尺寸重建交换链。
+    6. 通知 Frame Graph 更新所有依赖交换链尺寸的瞬时资源（如深度缓冲、GBuffer）。
+
+#### 1.3 资源创建 API (Resource Creation)
+- **RHIBuffer 详细参数**：
+    - `Usage`：`VERTEX_BUFFER`, `INDEX_BUFFER`, `UNIFORM_BUFFER`, `STORAGE_BUFFER`, `INDIRECT_BUFFER`, `TRANSFER_SRC`, `TRANSFER_DST`。
+    - `MemoryUsage`：
+        - `GPU_ONLY`：最快访问，不可由 CPU 直接访问。
+        - `CPU_TO_GPU`：用于频繁更新的数据（如 Uniforms），支持内存映射。
+        - `GPU_TO_CPU`：用于回读数据（如截图、计算结果）。
+- **RHITexture 详细参数**：
+    - `Format`：`R8G8B8A8_UNORM`, `R16G16B16A16_SFLOAT`, `D32_SFLOAT` 等。
+    - `Type`：`TYPE_1D`, `TYPE_2D`, `TYPE_3D`, `TYPE_CUBE`, `TYPE_2D_ARRAY`。
+    - `Samples`：支持 MSAA (1x, 2x, 4x, 8x)。
+    - `InitialData`：支持在创建时传入数据指针，RHI 内部自动处理 Staging 和 Copy。
+
+#### 1.4 资源转换与屏障 (Resource Transitions & Barriers)
+- **自动状态管理**：
+    - RHI 内部维护 `ResourceState` 结构体，记录每个资源的 `Layout` 和 `AccessMask`。
+    - 当 `RHICommandList` 录制时，如果发现资源当前状态与所需状态不符，自动插入 `PipelineBarrier`。
+- **屏障批处理 (Barrier Batching)**：
+    - 避免频繁调用 `vkCmdPipelineBarrier`。在 Pass 开始前，将所有需要的转换收集到一个数组中一次性提交。
+    - 减少了驱动程序的上下文切换开销。
+- **RAW 危险检测**：
+    - 针对 Storage Buffer 的读写操作，自动插入 `VK_ACCESS_SHADER_WRITE_BIT` 到 `VK_ACCESS_SHADER_READ_BIT` 的屏障。
+    - 确保计算着色器的写入结果对后续读取可见。
+
+#### 1.5 描述符管理 (Descriptor Management)
+- **布局缓存 (Layout Cache)**：
+    - 使用 `std::unordered_map` 存储 `VkDescriptorSetLayout`，Key 为 Shader 反射出的绑定信息。
+    - 避免重复创建相同的布局对象。
+- **池化分配策略**：
+    - `DescriptorAllocator` 维护多个 `VkDescriptorPool`。
+    - 每个池预分配一定数量的描述符集。
+    - 每一帧开始时，重置用于动态数据的池，实现零分配开销。
+- **无绑定设计 (Bindless)**：
+    - 利用 `VK_EXT_descriptor_indexing` 扩展。
+    - 预分配一个巨大的 `DescriptorSet`（如 100,000 个插槽）。
+    - 使用 `VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT` 允许插槽为空。
+    - 纹理注册后，在全局表中分配一个索引，Shader 通过该索引直接访问。
+    - 极大地简化了纹理绑定流程，消除了每物体绑定纹理的开销。
+
+#### 1.6 管线状态对象 (PSO)
+- **PSO 状态封装**：
+    - `RasterizationState`：剔除模式（None, Front, Back）、多边形模式（Fill, Line）、线宽。
+    - `DepthStencilState`：深度测试开关、深度写入、比较函数（Less, Equal, etc.）。
+    - `BlendState`：混合因子、混合操作、颜色掩码。
+    - `MultisampleState`：采样数、Alpha-to-Coverage 开关。
+- **特化常量 (Specialization Constants)**：
+    - 允许在创建管线时注入常量值（如最大光源数、是否开启阴影）。
+    - 驱动程序在编译时根据常量值进行分支优化 and 死代码剔除。
+- **管线缓存序列化**：
+    - 引擎关闭时，调用 `vkGetPipelineCacheData` 将二进制数据存入磁盘。
+    - 下次启动时加载，显著缩短 Shader 编译时间，减少游戏启动时的卡顿。
+
+#### 1.7 命令录制 (Command Recording)
+- **命令池管理**：
+    - `CommandPool` 按线程和队列族分配。
+    - 录制前调用 `vkResetCommandPool`，避免内存碎片。
+- **二级命令缓冲应用**：
+    - 在渲染大规模场景时，将物体按空间区域分配给不同线程。
+    - 每个线程录制一个 Secondary Command Buffer。
+    - 主线程最后通过 `vkCmdExecuteCommands` 统一提交。
+    - 充分利用多核 CPU 性能。
+
+#### 1.8 同步机制 (Synchronization)
+- **时间轴信号量 (Timeline Semaphores)**：
+    - 统一了 Fence 和 Semaphore 的功能。
+    - 支持 `Wait` 和 `Signal` 操作，可以跨队列甚至跨进程同步。
+    - 允许 CPU 等待 GPU 到达特定的进度值。
+- **帧延迟控制算法**：
+    - 确保 CPU 不会领先 GPU 太多，防止输入延迟过大。
+    - 通常限制在 2 帧以内。
+- **提交批处理**：
+    - 将多个 `RHICommandList` 的提交合并为一个 `VkSubmitInfo`。
+    - 减少了系统调用次数，提升了提交效率。
+
+#### 1.9 调试支持 (Debug Support)
+- **验证层策略**：
+    - Debug 模式：开启 `VK_LAYER_KHRONOS_validation`，开启 GPU-Assisted Validation。
+    - 捕获内存泄漏、非法状态转换、描述符绑定错误等。
+- **对象命名与标记**：
+    - 通过 `VK_EXT_debug_utils` 为所有 Vulkan 对象设置名称。
+    - 在命令流中插入 `vkCmdBeginDebugUtilsLabelEXT` 标记 Pass 边界。
+    - 在 RenderDoc 中可以清晰地看到每一帧的执行结构。
+
+---
+
+### 2. Frame Graph
+
+**Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，自动处理资源生命周期、Barrier 插入和内存别名。
+
+#### 2.1 编译流程 (Compilation Process)
+1. **Setup 阶段**：
+    - 每个 Pass 注册其所需的资源。
+    - `builder.Read(resourceHandle)`：声明读取。
+    - `builder.Write(resourceHandle)`：声明写入。
+    - `builder.Create(resourceDesc)`：声明创建新资源。
+2. **依赖图构建**：
+    - 基于资源读写关系构建有向无环图 (DAG)。
+    - 节点为 Pass，边为资源流向。
+3. **拓扑排序**：
+    - 确定 Pass 的执行顺序。
+    - 识别并剔除未被引用的孤立 Pass（Culling）。
+4. **生命周期分析**：
+    - 计算每个资源的第一个使用 Pass 和最后一个使用 Pass。
+    - 确定资源的物理分配时机。
+5. **内存别名计算**：
+    - 基于生命周期区间，将不重叠的资源分配到同一块物理内存偏移上。
+
+#### 2.2 资源句柄 (Resource Handles)
+- **虚拟资源 (Virtual Resources)**：
+    - Frame Graph 中使用的句柄不直接对应 `RHITexture`。
+    - 只有在执行阶段，Frame Graph 才会从池中分配真实的 RHI 对象并绑定到句柄。
+- **瞬时资源 (Transient)**：
+    - 仅在单帧内有效的资源，由 Frame Graph 自动管理内存。
+- **持久资源 (Persistent)**：
+    - 跨帧存在的资源（如历史帧数据），需手动管理生命周期。
+- **资源版本化**：
+    - 每次写入资源都会产生一个新版本，确保依赖关系的正确性。
+
+#### 2.3 Pass 声明细节
+- **RenderPass 属性**：
+    - `Name`：调试名称。
+    - `Type`：`Graphics`, `Compute`, `AsyncCompute`。
+    - `ExecuteCallback`：包含实际录制逻辑的 Lambda 或函数对象。
+- **附件操作**：
+    - `LoadOp`：`CLEAR` (清空), `LOAD` (保留旧内容), `DONT_CARE` (不关心)。
+    - `StoreOp`：`STORE` (保存结果), `DONT_CARE` (丢弃结果)。
+- **异步计算标记**：
+    - 标记 Pass 是否可以在 Compute Queue 上异步执行。
+
+#### 2.4 内存别名算法 (Memory Aliasing)
+- **区间图着色算法**：
+    - 将资源视为节点，如果两个资源的生命周期重叠，则在它们之间连线。
+    - 目标是给节点着色（分配内存块），使得相邻节点颜色不同。
+- **显存节省**：
+    - 在复杂的渲染管线中，通过内存别名可以节省 40%-60% 的临时纹理显存。
+- **VMA 虚拟分配**：
+    - 利用 VMA 的虚拟分配功能，在大的物理内存块上进行子分配。
+
+#### 2.5 屏障自动生成 (Automatic Barrier Generation)
+- **状态机跟踪**：
+    - Frame Graph 维护每个资源的全局状态。
+    - 在 Pass 切换时，对比当前状态与 Pass 所需状态，自动生成 `VkImageMemoryBarrier`。
+- **布局转换优化**：
+    - 尽量将转换合并到 `VkRenderPass` 的 `initialLayout` 和 `finalLayout` 中。
+- **队列所有权转移**：
+    - 在 Graphics 和 Compute 队列交替访问资源时，自动插入 Release/Acquire 屏障。
+
+#### 2.6 执行与录制 (Execution)
+- **动态渲染集成**：
+    - 使用 `vkCmdBeginRendering` 替代复杂的 RenderPass 对象。
+    - Frame Graph 自动填充 `VkRenderingInfo` 结构体。
+- **命令流顺序**：
+    - 按拓扑排序后的顺序调用 Pass 的执行回调。
+
+#### 2.7 缓存机制 (Caching)
+- **结构 Hash**：
+    - 对所有 Pass 的输入输出关系进行 Hash。
+    - 如果 Hash 未变，跳过耗时的编译阶段。
+- **失效触发**：
+    - 当窗口缩放、管线变更或 Pass 逻辑改变时，触发重新编译。
+
+---
+
+### 7. Shader System
+
+#### 7.1 编译管线 (Compilation Pipeline)
+1. **源码处理**：
+    - 支持自定义预处理器，处理 `#include` 和宏替换。
+    - 支持 `#pragma duct include`.
+    - 自动注入全局 Uniform 定义（如 `PerFrameData`）。
+2. **前端编译**：
+    - 调用 `shaderc` (GLSL) 或 `DXC` (HLSL) 生成 SPIR-V.
+3. **反射阶段**：
+    - 使用 `SPIRV-Cross` 提取 Descriptor Layout、Push Constants 和特化常量.
+4. **后端优化**：
+    - 针对目标 GPU 架构进行 SPIR-V 优化.
+
+#### 7.2 变体爆炸控制 (Permutation Control)
+- **白名单机制**：
+    - 仅编译经过验证的宏组合.
+- **宏组合修剪**：
+    - 识别互斥的宏（如 `USE_ALBEDO_MAP` 和 `USE_CONSTANT_COLOR`）。
+    - 仅生成有效的组合.
+- **死代码剔除**：
+    - 在编译阶段移除未使用的分支.
+
+#### 7.3 包含依赖图 (Include Dependency Graph)
+- **自动扫描**：
+    - 建立 Shader 与头文件的依赖关系.
+- **深度优先扫描**：
+    - 递归查找所有 `#include`.
+    - 建立 `File -> List<Shader>` 的反向索引.
+- **增量编译**：
+    - 当头文件修改时，仅重新编译受影响的 Shader.
+
+#### 7.4 热重载 (Hot Reload)
+- **文件监听**：
+    - 使用操作系统 API 监听 `shaders/` 目录.
+- **安全替换流程**：
+    1. 编译新 SPIR-V.
+    2. 创建新 PSO.
+    3. 在当前帧结束，GPU 空闲时，更新相关 PSO 引用.
+- **异步重建**：
+    - 在后台线程编译新 Shader，成功后在下一帧安全替换 PSO.
+
+#### 7.5 调试符号 (Debug Symbols)
+- **SPIR-V 调试信息**：
+    - 在 Debug 模式下保留源码映射.
+- **Source Mapping**：
+    - 在 SPIR-V 中嵌入原始文件名 and 行号.
+- **RenderDoc 集成**：
+    - 支持在 RenderDoc 中直接查看原始 Shader 源码.
+
+---
+
+### 9. 坐标系定义 (Coordinate Systems)
+
+| 坐标系 | 定义 | 备注 |
+|--------|------|------|
+| **World Space** | 右手系，Y 轴向上 | 引擎统一空间 |
+| **View Space** | 相机位于原点，看向 -Z | 观察空间 |
+| **Clip Space** | Vulkan 标准：Z 范围 [0, 1] | 投影后空间 |
+| **NDC Space** | X, Y 范围 [-1, 1]，Y 向下 | Vulkan 屏幕空间 |
+
+---
+
+### 10. 关键 Vulkan 扩展使用
+
+| 扩展名称 | 用途 | 理由 |
+|----------|------|------------|
+| `VK_KHR_dynamic_rendering` | 消除 RenderPass 对象 | 简化 Frame Graph 实现，减少对象开销 |
+| `VK_KHR_timeline_semaphore` | 统一同步模型 | 灵活的 CPU/GPU 交互，支持单调递增值 |
+| `VK_EXT_descriptor_indexing` | Bindless 纹理 | 消除绑定瓶颈，支持海量纹理访问 |
+| `VK_EXT_mesh_shader` | Mesh Shading | 高效几何处理，支持 GPU 驱动剔除 |
+| `VK_EXT_debug_utils` | 调试标记 | 提升开发效率，支持 RenderDoc 深度集成 |
+| `VK_KHR_synchronization2` | 简化屏障 API | 更清晰的同步描述，减少驱动开销 |
+| `VK_EXT_scalar_block_layout` | 简化 Buffer 布局 | 允许更紧凑的 GPU 数据结构 |
+
+---
+
+### 11. 内存管理策略 (Memory Management)
+
+Duct Engine 使用 **Vulkan Memory Allocator (VMA)** 进行显存管理.
+
+#### 1.1 内存池划分
+- **Default Pool**：用于长生命周期的资源（如持久纹理、缓冲区）.
+- **Transient Pool**：用于 Frame Graph 管理的瞬时资源，支持内存别名.
+- **Upload Pool**：用于 CPU 到 GPU 的数据传输，映射为 Host Visible.
+- **Readback Pool**：用于 GPU 到 CPU 的数据回读.
+
+#### 1.2 预算管理
+- 实时监控 `VkPhysicalDeviceMemoryProperties`.
+- 当显存占用超过 80% 时，触发上层系统的资源回收.
+
+---
+
+### 14. 详细 RHI 接口定义 (RHI API Detail)
+
+```cpp
+namespace duct::rhi {
+
+class RHICommandList {
+public:
+    virtual void Begin() = 0;
+    virtual void End() = 0;
+    
+    // 状态设置
+    virtual void SetPipeline(RHIPipeline* pipeline) = 0;
+    virtual void SetDescriptorSet(uint32_t index, RHIDescriptorSet* set) = 0;
+    virtual void SetViewport(const Viewport& viewport) = 0;
+    virtual void SetScissor(const Rect& scissor) = 0;
+    
+    // 绘制操作
+    virtual void Draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) = 0;
+    virtual void DrawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance) = 0;
+    virtual void DrawIndirect(RHIBuffer* buffer, uint64_t offset, uint32_t drawCount, uint32_t stride) = 0;
+    virtual void DrawMeshTasks(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ) = 0;
+    
+    // 计算操作
+    virtual void Dispatch(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ) = 0;
+    
+    // 资源转换
+    virtual void Barrier(const RHIBarier& barrier) = 0;
+    
+    // 动态渲染
+    virtual void BeginRendering(const RenderingInfo& info) = 0;
+    virtual void EndRendering() = 0;
+};
+
+class RHIDevice {
+public:
+    virtual RHIBuffer* CreateBuffer(const BufferDesc& desc) = 0;
+    virtual RHITexture* CreateTexture(const TextureDesc& desc) = 0;
+    virtual RHIPipeline* CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) = 0;
+    virtual RHIPipeline* CreateComputePipeline(const ComputePipelineDesc& desc) = 0;
+    virtual RHIDescriptorSet* AllocateDescriptorSet(RHIDescriptorLayout* layout) = 0;
+    
+    virtual void Submit(RHICommandList* cmdList, RHISemaphore* wait, RHISemaphore* signal, RHIFence* fence) = 0;
+    virtual void Present(RHISwapchain* swapchain, RHISemaphore* wait) = 0;
+};
+
+} // namespace duct::rhi
+```
+
+---
+
+### 15. Frame Graph 资源别名示例 (Resource Aliasing Example)
+
+| Pass | 资源 A (Life) | 资源 B (Life) | 资源 C (Life) | 物理内存偏移 |
+|------|--------------|--------------|--------------|------------|
+| Pass 1 | Active | | | Offset 0 |
+| Pass 2 | Active | | | Offset 0 |
+| Pass 3 | | Active | | Offset 0 (Reuse A) |
+| Pass 4 | | Active | Active | Offset 0 (B), Offset 1024 (C) |
+| Pass 5 | | | Active | Offset 1024 (C) |
+
+---
+
+### 16. Shader 反射数据结构 (Shader Reflection Data)
+
+```cpp
+struct ShaderReflection {
+    struct Binding {
+        uint32_t set;
+        uint32_t binding;
+        std::string name;
+        VkDescriptorType type;
+        uint32_t count;
+        VkShaderStageFlags stages;
+    };
+    
+    struct PushConstant {
+        std::string name;
+        uint32_t offset;
+        uint32_t size;
+        VkShaderStageFlags stages;
+    };
+    
+    std::vector<Binding> bindings;
+    std::vector<PushConstant> pushConstants;
+    std::string entryPoint;
+};
+```
+
+---
+
+### 20. Frame Graph Builder 接口 (Frame Graph Builder API)
+
+```cpp
+class FrameGraphBuilder {
+public:
+    // 资源声明
+    ResourceHandle CreateTexture(const TextureDesc& desc);
+    ResourceHandle CreateBuffer(const BufferDesc& desc);
+    
+    // 读写声明
+    void Read(ResourceHandle handle, VkPipelineStageFlags stages, VkAccessFlags access);
+    void Write(ResourceHandle handle, VkPipelineStageFlags stages, VkAccessFlags access);
+    
+    // 附件声明
+    void SetColorAttachment(uint32_t index, ResourceHandle handle, VkAttachmentLoadOp loadOp);
+    void SetDepthAttachment(ResourceHandle handle, VkAttachmentLoadOp loadOp);
+};
+```
+
+---
+
+### 26. GPU 显存预算管理 (GPU Memory Budgeting)
+
+引擎通过以下机制确保显存不溢出：
+
+- **预算查询**：每帧调用 `vkGetPhysicalDeviceMemoryProperties2` 获取当前可用显存.
+- **分级卸载**：当显存占用超过 90% 时，按优先级卸载低优先级资源.
+- **碎片整理**：利用 VMA 的 `vmaDefragmentationBegin` 定期整理显存碎片.
+
+---
+
+### 28. 设计决策
+
+| 决策 | 理由 |
+|------|------|
+| **Vulkan 1.3 + Dynamic Rendering** | 简化 RenderPass/Framebuffer 管理，减少对象开销. |
+| **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写. |
+| **Frame Graph** | 自动化资源管理与同步，降低复杂管线维护难度. |
+| **Timeline Semaphores** | 统一同步模型，支持跨队列 and CPU/GPU 灵活同步. |
+| **VMA (Vulkan Memory Allocator)** | 工业级内存管理，避免手动处理复杂的内存对齐 and 分配. |
+| **Triple Buffering** | 最大化吞吐量，减少 VSync 带来的性能损失. |
+| **SPIRV-Cross Reflection** | 自动生成 RHI 布局，减少手动配置错误. |
+
+---
+
+### 29. 对外接口摘要
+
+```cpp
+namespace duct::rhi {
+
+struct RHIConfig {
+    bool enableValidation;
+    bool enableHDR;
+    uint32_t maxFramesInFlight = 2;
+};
+
+class RHIDevice {
+public:
+    // 生命周期
+    void Init(const RHIConfig& config);
+    void Shutdown();
+
+    // 帧控制
+    void BeginFrame();
+    void EndFrame();
+
+    // 资源创建
+    RHIBuffer* CreateBuffer(const BufferDesc& desc, const void* initialData = nullptr);
+    RHITexture* CreateTexture(const TextureDesc& desc, const void* initialData = nullptr);
+    RHIPipeline* CreateGraphicsPipeline(const GraphicsPipelineDesc& desc);
+    RHIPipeline* CreateComputePipeline(const ComputePipelineDesc& desc);
+    RHIDescriptorSet* AllocateDescriptorSet(RHIDescriptorLayout* layout);
+
+    // 提交与呈现
+    void Submit(RHICommandList* cmdList, RHISemaphore* wait, RHISemaphore* signal, RHIFence* fence);
+    void Present(RHISwapchain* swapchain, RHISemaphore* wait);
+
+    // 调试绘制
+    void DebugDrawLine(const vec3& from, const vec3& to, const vec4& color);
+    void DebugDrawAABB(const AABB& aabb, const vec4& color);
+    void DebugDrawSphere(const vec3& center, float radius, const vec4& color);
+    void DebugDrawFrustum(const mat4& viewProj, const vec4& color);
+    
+    // 统计信息
+    RHIStats GetStats() const;
+};
+
+} // namespace duct::rhi
+```
+
+---
+
+### 30. 被依赖
+
+- `03b-rendering-scene.md` (L4-Rendering Scene) , 场景渲染器使用 RHI 和 Frame Graph 构建上层渲染管线。
+- `06-resource.md` (L2b-GPU Resource Bridge) , 资源系统通过 RHI 管理 GPU 资源的生命周期与上传。
+- `11-editor.md` (L8-Editor) , 编辑器 Viewport 使用渲染输出，调试 Pass 绘制 Gizmo 与诊断信息。

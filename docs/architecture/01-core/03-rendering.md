@@ -1,4 +1,13 @@
-# L2: Rendering (Vulkan)
+> **⚠ DEPRECATED — 本文档已被拆分为三个模块：**
+> - **L2a RHI & Frame Graph** → `01-core/03a-rendering-rhi.md` （Vulkan 抽象层、Frame Graph 核心、Shader 系统）
+> - **L2b GPU Resource Bridge** → `01-core/03b-gpu-resource-bridge.md` （GPU 资源生命周期、上传队列、描述符分配、Bindless 表）
+> - **L4 Scene Renderer** → `01-core/03c-rendering-scene.md` （PBR 渲染、光照、后处理、GPU Culling）
+>
+> 拆分原因：原文档混淆了 L2（纯 RHI，无 ECS/Resource 依赖）和 L4（场景渲染，依赖 ECS+Resource+Scene）。详见 `00-overview.md` 更新后的层堆栈。
+>
+> 本文档保留作为历史参考，不再更新。
+
+# L2: Rendering (Vulkan) [DEPRECATED]
 
 ## 职责
 

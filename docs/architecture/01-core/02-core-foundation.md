@@ -361,6 +361,85 @@
 
 ---
 
+### 8. TypeRegistry (Component Type Registry)
+
+#### 职责
+TypeRegistry 是 Core Foundation (L1) 拥有的组件类型元数据注册表。它提供运行时的组件类型信息，解决 ECS 和 Serialization 之间的循环依赖问题。
+
+ECS 在注册 Component 时向 TypeRegistry 写入元数据（组件唯一 ID、属性布局、序列化回调）。Serialization 从 TypeRegistry 读取这些信息来序列化/反序列化组件。
+
+#### 为什么放在 Core Foundation？
+- ECS 和 Serialization 互相需要，但都是 L3 层 —— 如果直接相互依赖形成循环
+- TypeRegistry 作为共享接口放在 L1 Core Foundation，ECS 和 Serialization 都依赖它
+- TypeRegistry 本身是无依赖的纯数据结构 —— 不依赖 ECS，不依赖 Serialization
+
+#### 接口
+
+```cpp
+namespace duct::core {
+
+struct PropertyInfo {
+    std::string_view name;
+    size_t offset;
+    size_t size;
+    uint32_t typeHash;
+    // ...
+};
+
+struct ComponentTypeDesc {
+    uint64_t typeHash;           // xxHash64 of component type name
+    std::string_view typeName;
+    size_t size;
+    size_t alignment;
+    std::function<void(void*, void*)> moveConstruct;
+    std::function<void(void*)> destruct;
+    std::vector<PropertyInfo> properties;
+};
+
+class TypeRegistry {
+public:
+    static auto Instance() -> TypeRegistry&;
+
+    // Registration (called by ECS during Component::Register<T>())
+    template<typename T>
+    auto RegisterComponent(ComponentTypeDesc desc) -> void;
+
+    // Lookup (called by Serialization)
+    auto GetComponentType(uint64_t typeHash) -> const ComponentTypeDesc*;
+    auto GetComponentType(std::string_view typeName) -> const ComponentTypeDesc*;
+    auto ForEachComponent(std::function<void(const ComponentTypeDesc&)> callback) -> void;
+
+private:
+    std::unordered_map<uint64_t, ComponentTypeDesc> typeMap_;
+    std::unordered_map<std::string, uint64_t> nameMap_;
+};
+
+} // namespace duct::core
+```
+
+#### 数据流
+```
+ECS::RegisterComponent<T>()
+  → TypeRegistry::RegisterComponent(desc)
+  → 存储 typeHash → ComponentTypeDesc
+
+Serialization::DeserializeComponent(chunk, typeHash)
+  → TypeRegistry::GetComponentType(typeHash)
+  → 获取 size/alignment 分配内存
+  → 使用 property info 逐字段反序列化
+```
+
+#### 设计决策
+| 决策 | 理由 |
+|------|------|
+| TypeRegistry 放在 L1 Core Foundation | ECS 和 Serialization 共享依赖，不形成循环。TypeRegistry 本身无依赖 |
+| 使用 xxHash64 作为类型标识 | 与 Serialization 文档中的 type hash 一致，避免字符串比较开销 |
+| 模板注册通过 ECS 宏自动完成 | 减少用户手动注册的错误可能；ECS COMPONENT_REGISTER 宏自动调用 |
+| Instance() 单例模式 | 引擎全局只有一个 TypeRegistry。无需注入，无需生命周期管理 |
+| ComponentTypeDesc 包含 moveConstruct/destruct | 支持 Serialization 在未知类型上安全地构造/析构 Chunk 数据 |
+
+---
+
 ## 接口
 
 ### 1. Math API

@@ -1,4 +1,4 @@
-# L?: Serialization & Reflection (序列化与反射系统)
+# Serialization & Reflection
 
 ## 职责
 
@@ -20,8 +20,40 @@
 
 - `01-core/01-platform.md` — 字节序处理、平台特定类型定义。
 - `01-core/02-core-foundation.md` — 核心依赖：`xxHash64` (用于 TypeHash)、`VFS` (虚拟文件系统)、`Memory` (分配器)、`Variant` (通用值存储)、`Log` (错误报告)。
-- `01-core/04-ecs.md` — 核心消费者：Component 存储布局、EntityHandle 解析、World 状态管理。
+- `01-core/04-ecs.md` — 同层协作：Serialization 通过 TypeRegistry 读取 ECS 的 Component 存储布局和 EntityHandle 结构。不直接依赖 ECS 的内部实现细节。
 - `02-systems/06-resource.md` — 资源引用：ResourceHandle 与 GUID 的相互转换、资产路径解析。
+
+---
+
+## TypeRegistry 接口
+
+ECS 和 Serialization 通过共享的 TypeRegistry 解耦：
+
+TypeRegistry (定义在 Core Foundation L1):
+  RegisterComponent<T>(name: string, properties: PropertyInfo[])
+    注册 Component 类型及其反射信息
+
+  GetComponentType(name: string) → ComponentTypeDesc
+    按名称查询 Component 类型描述
+
+  GetEntityLayout() → EntityLayoutDesc
+    获取 Entity 的内存布局信息（索引位数、generation 位数等）
+
+  ForEachComponent(callback: (ComponentTypeDesc) → void)
+    遍历所有已注册的 Component 类型
+
+ComponentTypeDesc:
+  name: string
+  typeHash: xxHash64            // 类型唯一标识
+  size: size_t
+  alignment: size_t
+  properties: PropertyInfo[]    // 属性列表（用于序列化）
+
+PropertyInfo:
+  name: string
+  offset: size_t                // 在 Component 中的字节偏移
+  type: PropertyType            // int, float, string, Handle<T>, etc.
+  hints: PropertyHints          // Range, VisibleInInspector, Serialize, etc.
 
 ---
 
@@ -315,6 +347,8 @@ DUCT_PROPERTY(velocity, "Velocity", PropertyHint::None, DUCT_VERSION(3))
 
 针对大型开放世界（Open World）设计的增量加载方案。
 
+> **流式序列化（Chunk-based streaming）是被 ECS 的 World Streaming 调用的底层工具，而非独立的流式系统。** ECS Sector 管理器决定 "when" 和 "what"，Serialization 提供 format 和 compression。详见 `04-ecs.md` 的 "World Streaming 所有权" 章节。
+
 ### 核心机制
 1.  **分块序列化 (Chunk-based)**：将世界划分为固定大小的网格单元（如 64x64m）。每个单元是一个独立的序列化文件。
 2.  **增量加载**：根据相机位置动态加载/卸载周围的单元。
@@ -436,7 +470,7 @@ namespace duct::reflect {
 
 ## 被依赖 (Downstream Dependencies)
 
-- `01-core/04-ecs.md` — 提供组件存储的序列化接口。
+- `01-core/04-ecs.md` — 同层协作：ECS 通过 TypeRegistry 注册组件类型，Serialization 通过 TypeRegistry 读取组件布局实现序列化。ECS World Streaming 调用 Serialization 的 Chunk-based 流式序列化实现 Sector 数据持久化。
 - `02-systems/06-resource.md` — 资产文件的持久化格式。
 - `02-systems/25-save-system.md` — 存档系统的底层实现。
 - `04-editor/11-editor.md` — 自动生成 Inspector UI，实现 Undo/Redo。

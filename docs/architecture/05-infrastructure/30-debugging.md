@@ -1,4 +1,4 @@
-# L?: Debugging & Development Console
+# Debugging & Development Console
 
 ## 职责
 
@@ -7,8 +7,8 @@
 ## 依赖
 
 - `02-core-foundation.md` — Logging、Profiler
-- `03-rendering.md` — Debug Draw
-- `04-ecs.md` — CVar 作为 Singleton Component
+- `03a-rendering-rhi.md` — Debug Draw
+- `02-core-foundation.md` — CVar 系统（配置读写、持久化）
 - `13-runtime-ui.md` — 控制台 UI
 - `01-platform.md` — 输入（控制台快捷键）
 
@@ -50,17 +50,17 @@
 
 ## 2. CVar System (Console Variables)
 
-### 设计
+CVar 系统由 Core Foundation（`02-core-foundation.md`）定义和拥有。Debugging 模块将 CVar 暴露给游戏内控制台，支持运行时读写。
+
+### 命名规范
+
+遵循 Core Foundation 的 `模块.子模块.变量名` 规范：
 
 ```
-CVar = 可通过控制台读写的全局变量:
-
-  "r.shadow.quality" = 2       // 阴影质量 (0=Off, 1=Low, 2=High)
-  "r.ssao.enabled" = true      // SSAO 开关
-  "timescale" = 1.0            // 时间缩放
-  "physics.gravity" = -9.81    // 重力
-  "player.speed" = 5.0         // 玩家速度
-  "cheat.godmode" = false      // 无敌
+"engine.timescale" = 1.0       // 时间缩放
+"physics.gravity" = -9.81      // 重力
+"r.shadow.quality" = 2         // 阴影质量 (0=Off, 1=Low, 2=High)
+"cheat.godmode" = false        // 无敌
 ```
 
 ### 类型
@@ -69,30 +69,11 @@ CVar = 可通过控制台读写的全局变量:
 |------|------|
 | Bool | `r.vsync true` |
 | Int | `r.shadow.quality 2` |
-| Float | `timescale 0.5` |
+| Float | `engine.timescale 0.5` |
 | String | `load_scene "level_02"` |
 | Enum | `r.aa_mode TAA` |
 
-### 实现
-
-```
-CVarRegistry (Singleton Component):
-  cvars: map<string, CVar>
-
-CVar:
-  name: string
-  description: string
-  type: CVarType
-  value: variant
-  defaultValue: variant
-  min/max: variant? (范围限制)
-  flags: CVarFlags
-
-CVarFlags:
-  ReadOnly | Cheat | Saved | Replicated
-```
-
-**持久化**：标记为 `Saved` 的 CVar 在引擎关闭时写入 `config/user.toml`，下次启动自动恢复。
+**持久化**：标记为 `Archive` 的 CVar 由 Core Foundation 在引擎关闭时写入 `config/user.toml`，下次启动自动恢复。
 
 ---
 
@@ -254,7 +235,7 @@ cheat.speed 2.0          // 2 倍速
 | 决策 | 理由 |
 |------|------|
 | 独立 Console UI 层（非 ImGui） | Release/Development 构建都可用 |
-| CVar 系统 | UE/Unity 验证过的范式，简单强大 |
+| CVar 系统（Core Foundation 拥有） | UE/Unity 验证过的范式，简单强大；Debugging 仅暴露控制台读写接口 |
 | Debug Draw 作为独立 Pass | 不干扰正常渲染，线框模式 |
 | 崩溃报告与引擎解耦 | 引擎崩溃时仍可生成报告 |
 | 条件编译剔除 Debug 代码 | Release 零开销 |

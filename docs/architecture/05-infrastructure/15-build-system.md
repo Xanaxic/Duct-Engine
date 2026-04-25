@@ -1,4 +1,4 @@
-# L?: Build System & Project Organization
+# Build System & Project Organization
 
 ## 职责
 
@@ -97,6 +97,11 @@ Duct Engine/
 ├── CMakeLists.txt                 ← 根 CMake
 └── README.md
 ```
+
+**三个可执行文件共享 `duct_engine` 静态库**，CMake target 依赖关系：
+  `duct_editor` → links `duct_engine` (with DUCT_EDITOR)
+  `duct_runtime` → links `duct_engine` (with DUCT_RUNTIME)
+  `duct_headless` → links `duct_engine` (with DUCT_HEADLESS)
 
 ### 游戏项目目录（独立仓库）
 

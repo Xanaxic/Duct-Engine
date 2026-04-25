@@ -1,4 +1,4 @@
-# L?: Material & Shader Editor
+# Material & Shader Editor
 
 ## 职责
 
@@ -6,7 +6,8 @@
 
 ## 依赖
 
-- `03-rendering.md` — PBR Material System、Shader 编译管线
+- `03c-rendering-scene.md` — PBR Material System
+- `03a-rendering-rhi.md` — Shader 编译管线
 - `04-ecs.md` — Material 作为 Component 引用
 - `06-resource.md` — 材质作为资源
 - `14-serialization.md` — 反射（材质参数）
@@ -293,6 +294,6 @@ Material Instance "PBR_Standard_RustyIron":
 
 ## 被依赖
 
-- `03-rendering.md` — 生成的 Shader 用于渲染
+- `03c-rendering-scene.md` — 生成的 Shader 用于渲染
 - `11-editor.md` — 编辑器面板集成
 - `21-blueprint.md` — 蓝图中可引用材质参数

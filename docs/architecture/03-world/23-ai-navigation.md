@@ -1,4 +1,4 @@
-# L?: AI & Navigation
+# L7: AI & Navigation
 
 ## 职责
 
@@ -123,6 +123,26 @@ PathResult:
 ```
 
 **A* 搜索**在 NavMesh 多边形图上执行。
+
+### NavMesh 查询 API
+
+```
+NavMesh:
+  FindPath(start: float3, end: float3, agentRadius: float, agentHeight: float) → float3[]
+    计算从 start 到 end 的导航路径，返回路径点列表
+
+  SamplePosition(pos: float3, maxDistance: float) → float3?
+    在 NavMesh 上查找距离 pos 最近的可行走位置（用于出生点放置、AI 落地）
+
+  GetRandomPoint() → float3
+    在 NavMesh 上随机获取一个可行走位置
+
+  GetClosestPoint(pos: float3) → float3
+    获取 NavMesh 上距离 pos 最近的位置
+
+  Raycast(start: float3, end: float3) → float?
+    沿射线测试 NavMesh 边界，返回第一个命中点的距离参数 t
+```
 
 ### 动态障碍
 

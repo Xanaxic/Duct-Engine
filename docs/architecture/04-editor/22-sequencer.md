@@ -1,4 +1,4 @@
-# L?: Sequencer (Cinematic & Timeline)
+# Sequencer (Cinematic & Timeline)
 
 ## 职责
 

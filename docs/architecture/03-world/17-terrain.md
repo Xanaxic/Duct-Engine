@@ -1,4 +1,4 @@
-# L?: Terrain System
+# World Building: Terrain System
 
 ## 职责
 
@@ -8,7 +8,8 @@
 
 ## 依赖
 
-- `03-rendering.md` — 地形渲染（专用 Shader + Compute）
+- `03c-rendering-scene.md` — 地形渲染 Pass
+- `03a-rendering-rhi.md` — 专用 Shader + Compute
 - `04-ecs.md` — Terrain Component
 - `05-scene-world.md` — 空间划分（地形替代全局 Octree 的地面部分）
 - `06-resource.md` — 高度图/材质层作为资源
@@ -175,6 +176,29 @@ VegetationLayer:
 | Section Culling | Frustum + Distance 剔除远端 Section |
 | GPU Driven | 考虑 Compute Shader 生成 Indirect Draw |
 | Virtual Texturing | 大地形纹理流送（后续） |
+
+---
+
+## 空间查询接口
+
+Terrain 提供以下查询 API，供物理（地面检测）、AI（导航）、游戏逻辑（生成位置）使用：
+
+```
+GetHeight(worldX: float, worldZ: float) → float
+  查询指定世界坐标处的地形高度（Y 值）
+
+GetNormal(worldX: float, worldZ: float) → float3
+  查询指定位置的地形法线
+
+GetMaterialLayer(worldX: float, worldZ: float) → int
+  查询指定位置的主材质层索引
+
+SampleMaterialWeights(worldX: float, worldZ: float) → float[8]
+  查询指定位置的材质混合权重
+
+IsOnTerrain(worldX: float, worldZ: float) → bool
+  检查指定位置是否在地形范围内
+```
 
 ---
 

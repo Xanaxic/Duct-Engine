@@ -1,4 +1,4 @@
-# L10: Editor
+# L11: Editor
 
 ## 职责
 
@@ -6,7 +6,7 @@
 
 ## 依赖
 
-- `03-rendering.md` — Viewport 渲染
+- `03c-rendering-scene.md` — Viewport 渲染
 - `04-ecs.md` — 编辑器 World + 编辑器 System + 编辑器 Component
 - `05-scene-world.md` — Scene Hierarchy 面板
 - `06-resource.md` — Asset Browser

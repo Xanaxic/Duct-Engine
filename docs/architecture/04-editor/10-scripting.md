@@ -1,4 +1,4 @@
-# L9: Scripting
+# L10: Scripting
 
 ## 职责
 
@@ -83,10 +83,15 @@ end)
 
 ```
 Component ScriptComponent:
-  scriptPath: string
-  loaded: bool
-  luaTableRef: int (Lua 对象引用)
+  scriptType: Lua | Blueprint       // 脚本类型
+  scriptPath: string                // 脚本文件路径（Lua）或 Blueprint 资源路径
+  loaded: bool                       // 是否已加载
+  luaTableRef: int                  // Lua 对象引用（仅 Lua 类型）
+  blueprintHandle: ResourceHandle<BlueprintAsset>  // Blueprint 资源句柄（仅 Blueprint 类型）
+  instanceVariables: map<string, variant>  // 蓝图暴露变量的运行时值（仅 Blueprint 类型）
 ```
+
+注意：`scriptType` 决定使用 `luaTableRef` 还是 `blueprintHandle`。两种类型共享 `scriptPath` 字段用于查找。
 
 Entity 挂 Script Component → 引擎加载 Lua 文件 → 执行 `OnCreate(entity)` → 每帧调用 `OnUpdate(entity, deltaTime)`。
 
