@@ -6,7 +6,7 @@
 
 ## OVERVIEW
 
-Duct Engine — C++20 3D game engine. PC-only (Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, Archetype-based ECS, Jolt Physics, Lua scripting, ImGui editor + runtime UI.
+Duct Engine — C++20 3D game engine. PC-only (Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, ECS (EnTT-based), Jolt Physics, Lua scripting, ImGui editor + runtime UI.
 
 ## CURRENT STATE
 
@@ -19,7 +19,7 @@ Duct Engine/
 ├── docs/
 │   └── architecture/          ← ALL project knowledge lives here
 │       ├── 00-overview.md      ← Start here. Layer stack, dependency graph, 7-phase plan
-│       ├── 01-core/            ← Engine foundation (L0-L4): Platform, Core, RHI, GPU Bridge, ECS, Serialization, Scene Renderer
+│       ├── 01-core/            ← Engine foundation (L0-L5): Platform, Core, RHI, GPU Bridge, ECS, Serialization, Scene Renderer
 │       ├── 02-systems/         ← Functional systems: Scene, Resource, VFX, Physics, Animation, Audio, UI, Camera, Save
 │       ├── 03-world/           ← World building: Terrain, Ocean, PCG, AI/Navigation
 │       ├── 04-editor/          ← Editor + tools: Scripting, Editor, Material Editor, Blueprint, Sequencer
@@ -35,7 +35,7 @@ Duct Engine/
 | Build | CMake 3.21+ + vcpkg | Static lib engine, separate game projects |
 | Platform | SDL3 | Window, input (ActionMap), events |
 | Rendering | Vulkan 1.3 | RHI abstraction, Frame Graph, PBR, Bindless |
-| ECS | Custom Archetype-based | SoA Chunks, System DAG, JobSystem parallel |
+| ECS | EnTT (header-only, MIT) | Sparse Set storage, View/Group queries, System DAG, JobSystem parallel |
 | Physics | Jolt Physics | MIT, Horizon Forbidden West proven |
 | Audio | miniaudio | MIT, 3D spatial |
 | Scripting | Lua + LuaJIT | sol2 binding |
@@ -51,7 +51,7 @@ Duct Engine/
 | Figure out what to build first | `docs/architecture/05-infrastructure/15-build-system.md` | CMake, vcpkg, directory structure |
 | Start coding Phase 0 | `docs/architecture/01-core/01-platform.md` then `02-core-foundation.md` | SDL3 window + Vulkan swapchain + clear-color |
 | Find a module's design | `docs/architecture/<category>/<nn>-<name>.md` | Each doc:职责→依赖→设计→API→决策 |
-| Understand ECS data model | `docs/architecture/01-core/04-ecs.md` | Entity/Component/Archetype/Chunk/System/Query |
+| Understand ECS data model | `docs/architecture/01-core/04-ecs.md` | Entity/Component/View/Group/System/Query/World |
 | Understand rendering (RHI core) | `docs/architecture/01-core/03a-rendering-rhi.md` | L2a: Vulkan RHI, Frame Graph core, shader system |
 | Understand rendering (GPU bridge) | `docs/architecture/01-core/03b-gpu-resource-bridge.md` | L2b: GPU resource lifecycle, upload queue, bindless |
 | Understand rendering (scene) | `docs/architecture/01-core/03c-rendering-scene.md` | L4: PBR, lighting, scene renderer (needs ECS) |

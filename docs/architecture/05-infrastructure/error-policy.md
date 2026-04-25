@@ -28,7 +28,7 @@
 - 关键路径内存分配失败（引擎初始化、帧分配器耗尽）
 - Vulkan Device 创建失败
 - SDL 初始化失败（无窗口 = 无渲染）
-- ECS World 内部数据结构损坏（Chunk 元数据不一致）
+- ECS World 内部数据结构损坏（组件存储元数据不一致）
 
 **动作**：
 1. `duct::Fatal("Module", "message")` — 永不返回
@@ -45,7 +45,7 @@
 某子系统或资源不可用，但引擎整体仍可运行。用户会感知到功能缺失，但不会崩溃。
 
 **触发场景**：
-- 资源加载失败（文件缺失、数据损坏）→ 回退到占位资源
+- 资源加载失败（文件缺失、数据损坏）→ 返回 `Result<T>::Err`（引擎核心不自动回退）；上层可通过 `UnwrapOr(默认值)` 显式选择占位
 - Shader 编译失败 → 回退到默认 Shader
 - Jolt 物理步进失败 → 跳过本帧物理
 - 音频设备初始化失败 → 无音频运行
@@ -178,7 +178,7 @@ enum class ErrorCode : uint32_t {
     // ECS
     EntityNotFound,
     EntityVersionMismatch,
-    ArchetypeFull,
+    ComponentRequired,
     ComponentTypeMismatch,
 
     // Physics
@@ -252,7 +252,7 @@ void AssertFailed(const char* condition, const char* message,
 | 场景 | 使用 | 理由 |
 |------|------|------|
 | 前置条件检查（参数非空、索引合法） | `DUCT_ASSERT` | Release 中这些条件应始终成立，否则是 bug |
-| 运行时不变量（Chunk 容量未溢出） | `DUCT_ASSERT` | 开发期捕获，Release 信任逻辑正确性 |
+| 运行时不变量（entity 容量未溢出） | `DUCT_ASSERT` | 开发期捕获，Release 信任逻辑正确性 |
 | 外部系统可能失败（文件存在、网络可达） | `DUCT_VERIFY` | Release 中也可能失败，需记录但不崩溃 |
 | 数据完整性校验（资源校验和） | `DUCT_VERIFY` | 损坏资源在 Release 中也会遇到 |
 
@@ -300,7 +300,7 @@ Release 构建中 Tracy 标记禁用（零开销）。
 | **Platform (L0)** | `Result::Err` + `LOG_WARN` | N/A | `Fatal()` | N/A | `DUCT_ASSERT` |
 | **RHI (L2a)** | N/A | `Result::Err`（可恢复）或 `Fatal()`（Device Lost） | `Result::Err` | N/A | `DUCT_ASSERT` |
 | **GPU Bridge (L2b)** | N/A | `Result::Err` | `Result::Err`（触发淘汰） | N/A | `DUCT_ASSERT` |
-| **ECS (L3)** | N/A | N/A | `DUCT_ASSERT`（Chunk 分配） | N/A | `DUCT_ASSERT`（类型不匹配） |
+| **ECS (L3)** | N/A | N/A | `DUCT_ASSERT`（组件存储分配） | N/A | `DUCT_ASSERT`（类型不匹配） |
 | **Serialization (L3)** | `Result::Err` | N/A | `Result::Err` | N/A | `Result::Err` + 跳过 |
 | **Resource (L4)** | `Result::Err` + 品红占位纹理 | `Result::Err` | `Result::Err` | `Result::Err` + 占位资源 | `Result::Err` + 跳过 |
 | **Scene (L5)** | N/A | N/A | `DUCT_ASSERT` | N/A | `DUCT_ASSERT` |
@@ -339,7 +339,7 @@ Release 构建中 Tracy 标记禁用（零开销）。
 | 分配器 | OOM 策略 | 理由 |
 |--------|---------|------|
 | TLSF (通用) | `Abort`（默认）/ `ReturnNull`（可选）/ `Callback`（可选） | 通用分配器 OOM 通常是致命的；可选策略允许上层处理 |
-| Pool (ECS Chunk) | `DUCT_ASSERT` | Chunk 分配失败意味着 ECS 容量规划有误，开发期应捕获 |
+| Pool (ECS 组件存储) | `DUCT_ASSERT` | 组件存储分配失败意味着 ECS 容量规划有误，开发期应捕获 |
 | Linear (帧分配) | `Fatal()` | 帧分配器耗尽意味着单帧临时数据过多，无法安全继续 |
 | Tracking (调试) | 委托给底层分配器 | Tracking 层不改变 OOM 策略，仅记录 |
 
@@ -347,7 +347,7 @@ Release 构建中 Tracy 标记禁用（零开销）。
 
 | 场景 | 处理 |
 |------|------|
-| 资源文件缺失 | `Result<T>::Err(AssetNotFound)` + 返回占位资源（品红棋盘格 / 默认 Cube） |
+| 资源文件缺失 | `Result<T>::Err(AssetNotFound)` — **引擎核心不自动回退**。上层（编辑器/运行时 UI）可通过 `UnwrapOr(placeholder)` 显式选择占位资源（品红棋盘格 / 默认 Cube） |
 | Bundle 损坏 | `Result<T>::Err(BundleCorrupted)` + `DUCT_LOG_ERROR` |
 | 异步加载失败 | 回调传递 `Result<T>::Err`，不静默吞没 |
 | 请求取消 | 原子标志检查，已创建的 GPU 资源延迟 2-3 帧回收 |
@@ -359,7 +359,7 @@ Release 构建中 Tracy 标记禁用（零开销）。
 |------|------|
 | Entity 句柄失效（Generation 不匹配） | `DUCT_ASSERT`（开发期捕获悬垂引用） |
 | 组件类型不匹配 | `DUCT_ASSERT`（序列化/反射层应保证类型一致） |
-| Archetype Chunk 满 | `DUCT_ASSERT`（Chunk 池应有足够容量） |
+| ECS component storage 满 | `DUCT_ASSERT`（组件存储池应有足够容量） |
 | 系统依赖图环路 | `DUCT_ASSERT`（系统声明阶段应检测） |
 
 #### Physics (L6)

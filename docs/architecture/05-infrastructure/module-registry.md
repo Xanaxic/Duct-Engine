@@ -1,221 +1,311 @@
-# Module Registry — Dependency Matrix & CMake Targets
+# Module Registry — 模块注册表与 CMake Target 清单
 
-本文档是 Duct Engine 模块依赖关系的**唯一权威来源**（Single Source of Truth）。所有 CMake `target_link_libraries`、初始化顺序、关闭顺序均以本矩阵为准。
+本文档是 Duct Engine 模块依赖关系的**唯一权威来源**（Single Source of Truth）。所有 CMake `target_link_libraries`、初始化顺序、关闭顺序均以本文档为准。
 
-数据来源：逐个读取 `docs/architecture/` 下所有模块文档的「依赖」章节，提取真实依赖关系。
+数据来源：逐个读取 `docs/architecture/` 下所有模块文档的「依赖」章节，结合 `00-overview.md` 层级模型校正。
 
----
-
-## 依赖矩阵 (Dependency Matrix)
-
-行 = 模块，列 = 被依赖模块。✓ = 行模块依赖列模块。
-
-| 模块 \ 依赖 | Platform L0 | Core L1 | Rendering L2 | ECS L3 | Serialization L3 | Resource L4 | Scene L5 | Physics L6 | Animation L6 | Camera L6 | Save L6 | Audio L8 | RuntimeUI L9 | Scripting L10 | Editor L11 | Terrain L7 | Ocean L7 | PCG L7 | AI/Nav L7 | PostProcess | Networking | Localization | Debug L12b |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **01 Platform** L0 | — | | | | | | | | | | | | | | | | | | | | | | |
-| **02 Core Foundation** L1 | ✓ | — | | | | | | | | | | | | | | | | | | | | | |
-| **03 Rendering** L2 | ✓ | ✓ | — | ✓ | | ✓ | | | | | | | | | | | | | | | | | |
-| **04 ECS** L3 | | ✓ | | — | ✓ | | | | | | | | | | | | | | | | | | |
-| **14 Serialization** L3 | ✓ | ✓ | | ✓ | — | ✓ | | | | | | | | | | | | | | | | | |
-| **06 Resource** L4 | | ✓ | ✓ | ✓ | | — | | | | | | | | | | | | | | | | | |
-| **05 Scene** L5 | | ✓ | ✓ | ✓ | | | — | | | | | | | | | | | | | | | | |
-| **07 Physics** L6 | | ✓ | | ✓ | | | ✓ | — | | | | | | | | | | | | | | | |
-| **08 Animation** L6 | | | ✓ | ✓ | | ✓ | ✓ | | — | | | | | | | | | | | | | | |
-| **24 Camera** L6 | | ✓ | ✓ | ✓ | | | ✓ | | | — | | | | | | | | | | | | | |
-| **25 Save** L6 | | ✓ | | ✓ | ✓ | ✓ | | | | | — | | | | | | | | | | | | |
-| **16 Post-Processing** | | ✓ | ✓ | | | | | | | | | | | | | | | | | — | | | |
-| **17 Terrain** L7 | | | ✓ | ✓ | | ✓ | ✓ | | | | | | | | | — | | | | | | | |
-| **18 Ocean** L7 | | | ✓ | | | | ✓ | | | | | | | | | ✓ | — | | | | | | |
-| **19 PCG** L7 | | ✓ | | ✓ | | ✓ | ✓ | | | | | | | | | ✓ | | — | | | | | |
-| **23 AI/Nav** L7 | | ✓ | | ✓ | | | ✓ | ✓ | | | | | | | | | | | — | | | | |
-| **09 Audio** L8 | | | | ✓ | | ✓ | ✓ | | | | | | — | | | | | | | | | | |
-| **13 Runtime UI** L9 | | ✓ | ✓ | ✓ | | | | | | | | | | — | | | | | | | | | |
-| **10 Scripting** L10 | | ✓ | | ✓ | | | | | | | | | | | — | | | | | | | | |
-| **21 Blueprint** L10b | | | | ✓ | ✓ | | | | | | | | | | ✓ | ✓ | | | | | | | |
-| **11 Editor** L11 | | | ✓ | ✓ | | ✓ | ✓ | | | | | | | | ✓ | — | | | | | | | |
-| **20 Material Editor** | | | ✓ | ✓ | ✓ | ✓ | | | | | | | | | ✓ | | | | | | | |
-| **22 Sequencer** | | | | ✓ | | | | | ✓ | ✓ | | ✓ | | ✓ | ✓ | | | | | | | | |
-| **26 Networking** | | ✓ | | ✓ | ✓ | | | | | | | | | | | | | | | | — | | |
-| **27 Localization** | | ✓ | | | | ✓ | | | | | | | ✓ | | | | | | | | | — | |
-| **30 Debugging** | ✓ | ✓ | ✓ | | | | | | | | | | ✓ | | | | | | | | | | — |
-| **12 Application** L12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-
-> **注**：Build System (15) 和 Testing (28) 不参与运行时依赖矩阵。Build System 是工具链层面无依赖；Testing 依赖 Build System 的 CMake 集成，但不影响运行时初始化顺序。CLI Tools (29) 是离线工具，同样不参与运行时矩阵。
-
-### 依赖矩阵说明
-
-- **同层协作**：ECS (L3) 与 Serialization (L3) 通过共享的 `TypeRegistry` 接口协作，属于同层松耦合依赖。ECS 不直接依赖 Serialization 的实现，仅依赖其注册到 TypeRegistry 的反射信息。
-- **Rendering 对 ECS 的依赖**：Rendering 通过 ECS Query 读取渲染组件（MeshRenderer, Light）数据。这是 Rendering → ECS 的单向依赖，ECS 本身不依赖 Rendering。
-- **Resource 对 Rendering 的依赖**：Resource 管理器需要 Rendering 层创建 GPU 资源（纹理、Mesh、Material），因此 Resource 依赖 Rendering。
-- **Scene 对 Rendering 的依赖**：Scene 的剔除结果提交给 Rendering 进行渲染。
+> **⚠ 关键变更**：原单体 `duct_renderer` 已拆分为 `duct_rhi` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess`。旧引用均无效。见 §7 废弃模块。
 
 ---
 
-## CMake Target 映射
+## 1. 模块清单
 
-| 模块 | CMake Target | Source Dir | 外部依赖 | Notes |
-|---|---|---|---|---|
-| 01 Platform | `duct_platform` | `engine/platform/` | SDL3 | 窗口、输入、事件、计时 |
-| 02 Core Foundation | `duct_core` | `engine/core/` | zstd, Tracy, fmt | Math, Memory, JobSystem, VFS, Log, Profiler, CVar |
-| 03 Rendering | `duct_renderer` | `engine/rendering/` | Vulkan, VMA, shaderc, SPIRV-Cross | RHI, Frame Graph, PBR, Lighting, Shader |
-| 04 ECS | `duct_ecs` | `engine/ecs/` | — | Archetype, System DAG, Query, World, Prefab |
-| 14 Serialization | `duct_serialization` | `engine/serialization/` | toml11 | Reflection, Binary/TOML, Schema Evolution |
-| 06 Resource | `duct_resource` | `engine/resource/` | assimp, cgltf, stb, meshoptimizer | Asset Pipeline, Async Load, GUID, Bundle |
-| 05 Scene | `duct_scene` | `engine/scene/` | — | Transform Hierarchy, Octree, Culling, LOD |
-| 07 Physics | `duct_physics` | `engine/physics/` | JoltPhysics | RigidBody, Collider, CharacterController |
-| 08 Animation | `duct_animation` | `engine/animation/` | — | Skeletal, BlendTree, GPU Skinning |
-| 24 Camera | `duct_camera` | `engine/camera/` | — | FPS/TPS/Orbit/Cinemachine, Blending |
-| 25 Save | `duct_save` | `engine/save/` | — | World Snapshot, Checkpoint, Version Migration |
-| 16 Post-Processing | `duct_postprocess` | `engine/rendering/post_process/` | — | Bloom, TAA, DOF, SSAO, SSR, Tonemapping |
-| 17 Terrain | `duct_terrain` | `engine/terrain/` | — | Heightfield, CDLOD, Material Layers, Vegetation |
-| 18 Ocean | `duct_ocean` | `engine/ocean/` | — | FFT Tessendorf, Cascades, Foam, Underwater |
-| 19 PCG | `duct_pcg` | `engine/pcg/` | — | Node Graph, Noise, Roads, Dungeons, Biomes |
-| 23 AI/Nav | `duct_ai` | `engine/ai/` | RecastDetour | NavMesh, Behavior Tree, Perception, Pathfinding |
-| 09 Audio | `duct_audio` | `engine/audio/` | miniaudio | 3D Spatial, Streaming |
-| 13 Runtime UI | `duct_ui` | `engine/ui/` | ImGui[docking] | HUD, Menus, Data Binding |
-| 10 Scripting | `duct_scripting` | `engine/scripting/` | Lua, sol2 | Lua VM, ECS Binding, Hot Reload |
-| 21 Blueprint | `duct_blueprint` | `engine/blueprint/` | — | Visual Script VM, Event Graph, Bytecode |
-| 11 Editor | `duct_editor_mod` | `engine/editor/` | — | ImGui Panels, Viewport, Inspector, Undo/Redo |
-| 20 Material Editor | `duct_material_editor` | `engine/editor/material/` | — | Node Graph → GLSL → SPIR-V, Preview |
-| 22 Sequencer | `duct_sequencer` | `engine/sequencer/` | — | Timeline, Tracks, Keyframes, Sub-sequences |
-| 26 Networking | `duct_network` | `engine/network/` | — | Dedicated Server, Replication, RPC, Prediction |
-| 27 Localization | `duct_localization` | `engine/localization/` | — | String Tables, Fallback Chain, Font Fallback |
-| 30 Debugging | `duct_debug` | `engine/debug/` | — | Console, CVar, Debug Draw, Crash Reporter |
-| 12 Application | `duct_application` | `engine/application/` | — | Game Loop, Lifecycle, Module Registry |
+| # | 模块 | Layer | 文档 | CMake Target | 依赖模块 | 说明 |
+|---|------|-------|------|-------------|---------|------|
+| 1 | Platform | L0 | `01-core/01-platform.md` | `duct_platform` | — | SDL3 窗口、输入、事件、计时 |
+| 2 | Core Foundation | L1 | `01-core/02-core-foundation.md` | `duct_core` | `duct_platform` | Math、Memory、JobSystem、VFS、Log、Profiler、CVar、TypeRegistry |
+| 3 | Rendering RHI | L2a | `01-core/03a-rendering-rhi.md` | `duct_rhi` | `duct_core` | Vulkan 1.3 抽象、Frame Graph 核心、Shader 系统 |
+| 4 | GPU Resource Bridge | L2b | `01-core/03b-gpu-resource-bridge.md` | `duct_gpu_bridge` | `duct_rhi` | GPU 资源生命周期、Upload Queue、Bindless、Pipeline Cache |
+| 5 | ECS (EnTT) | L3 | `01-core/04-ecs.md` | `duct_ecs` | `duct_core` | ECS (EnTT)、System DAG、Query、World、Prefab |
+| 6 | Serialization | L3 | `01-core/14-serialization.md` | `duct_serialization` | `duct_core` | 反射、Binary/TOML 序列化、Schema Evolution |
+| 7 | Resource | L4 | `02-systems/06-resource.md` | `duct_resource` | `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | 资产管线、异步加载、GUID、Bundle |
+| 8 | Post-Processing | L4 | `02-systems/16-post-processing.md` | `duct_postprocess` | `duct_rhi` | Bloom、TAA、DOF、SSAO、SSR、Tonemapping |
+| 9 | Scene | L5 | `02-systems/05-scene-world.md` | `duct_scene` | `duct_core`, `duct_ecs` | Transform 层级、Octree、Culling、LOD |
+| 10 | VFX | L5 | `02-systems/vfx-particles.md` | `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | GPU Compute 粒子、Emitter ECS、CPU 回退 |
+| 11 | Scene Renderer | L5 | `01-core/03c-rendering-scene.md` | `duct_scene_renderer` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | PBR、GPU Culling、Lighting、Visibility Buffer |
+| 12 | Physics | L6 | `02-systems/07-physics.md` | `duct_physics` | `duct_ecs`, `duct_scene`, `duct_core` | Jolt Physics、RigidBody、Collider |
+| 13 | Animation | L6 | `02-systems/08-animation.md` | `duct_animation` | `duct_ecs`, `duct_rhi`, `duct_resource` | 骨骼动画、BlendTree、GPU Skinning |
+| 14 | Camera | L6 | `02-systems/24-camera.md` | `duct_camera` | `duct_ecs`, `duct_scene`, `duct_rhi` | FPS/TPS/Orbit/Cinemachine、Blending |
+| 15 | Save | L6 | `02-systems/25-save-system.md` | `duct_save` | `duct_ecs`, `duct_serialization`, `duct_resource` | World 快照、Checkpoint、版本迁移 |
+| 16 | Audio | L7 | `02-systems/09-audio.md` | `duct_audio` | `duct_ecs`, `duct_resource`, `duct_scene` | miniaudio 3D Spatial、Streaming |
+| 17 | Terrain | L7 | `03-world/17-terrain.md` | `duct_terrain` | `duct_rhi`, `duct_ecs`, `duct_scene`, `duct_resource` | Heightfield、CDLOD、材质层、植被 |
+| 18 | Ocean | L7 | `03-world/18-ocean.md` | `duct_ocean` | `duct_rhi`, `duct_scene`, `duct_terrain` | FFT Tessendorf、Cascades、Foam |
+| 19 | PCG | L7 | `03-world/19-pcg.md` | `duct_pcg` | `duct_ecs`, `duct_scene`, `duct_resource`, `duct_terrain` | Node Graph、Noise、Roads、Dungeons |
+| 20 | AI/Navigation | L7 | `03-world/23-ai-navigation.md` | `duct_ai` | `duct_ecs`, `duct_scene`, `duct_physics` | NavMesh、Behavior Tree、Perception |
+| 21 | Scripting | L8 | `04-editor/10-scripting.md` | `duct_scripting` | `duct_ecs`, `duct_core` | Lua + sol2、ECS Binding、Hot Reload |
+| 22 | Runtime UI | L9 | `02-systems/13-runtime-ui.md` | `duct_runtime_ui` | `duct_rhi`, `duct_ecs` | ImGui Runtime UI、HUD、Menus |
+| 23 | Blueprint | L10 | `04-editor/21-blueprint.md` | `duct_blueprint` | `duct_ecs`, `duct_scripting`, `duct_serialization` | Visual Scripting VM、Event Graph |
+| 24 | Material Editor | L10 | `04-editor/20-material-editor.md` | `duct_material_editor` | `duct_scene_renderer`, `duct_rhi`, `duct_ecs`, `duct_resource`, `duct_serialization` | Node Graph → GLSL → SPIR-V |
+| 25 | Editor | L11 | `04-editor/11-editor.md` | `duct_editor` | `duct_scene_renderer`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_scripting` | ImGui Docking、Panels、Undo/Redo |
+| 26 | Sequencer | L11 | `04-editor/22-sequencer.md` | `duct_sequencer` | `duct_ecs`, `duct_camera`, `duct_animation`, `duct_audio`, `duct_scripting` | Timeline、Tracks、Keyframes |
+| 27 | Networking | L12 | `05-infrastructure/26-networking.md` | `duct_networking` | `duct_ecs`, `duct_serialization` | Dedicated Server、Replication、RPC |
+| 28 | Localization | L12 | `05-infrastructure/27-localization.md` | `duct_localization` | `duct_resource`, `duct_runtime_ui` | String Tables、Fallback Chain |
+| 29 | Debugging | L12 | `05-infrastructure/30-debugging.md` | `duct_debug` | `duct_core`, `duct_rhi`, `duct_runtime_ui`, `duct_platform` | Console、CVar、Debug Draw、Crash Reporter |
+| 30 | Application | L12 | `05-infrastructure/12-application.md` | `duct_application` | All L0–L11 | Game Loop、Lifecycle、Module Registry |
+
+### 仅文档模块（无 CMake Target）
+
+| 模块 | 文档 | 说明 |
+|------|------|------|
+| Error Policy | `05-infrastructure/error-policy.md` | 统一 Result\<T\>/Fatal/Assert 错误处理规范，所有模块遵循但不产生编译目标 |
+| Threading Model | `05-infrastructure/threading-model.md` | 全局线程/所有权矩阵、同步原语、Game Loop 时序，规范文档 |
+| GPU Feature Profile | `05-infrastructure/gpu-feature-profile.md` | 最低 GPU 要求、Vulkan 必需特性、VRAM 预算，规范文档 |
 
 ### 可执行文件 Target
 
-| Target | 类型 | 链接 | 编译宏 | 说明 |
-|---|---|---|---|---|
-| `duct_editor` | executable | `duct_engine` | `DUCT_EDITOR` | 完整编辑器 |
-| `duct_runtime` | executable | `duct_engine` | `DUCT_RUNTIME` | 纯运行时（发布用） |
-| `duct_headless` | executable | `duct_engine` | `DUCT_HEADLESS` | 无窗口模式（服务器/CI） |
+| Target | 编译宏 | 链接模块 | 说明 |
+|--------|--------|---------|------|
+| `duct_editor` | `DUCT_EDITOR` | All modules | 完整编辑器 |
+| `duct_runtime` | `DUCT_RUNTIME` | All except `duct_editor`, `duct_material_editor`, `duct_sequencer`, `duct_blueprint` | 纯运行时（发布用） |
+| `duct_headless` | `DUCT_HEADLESS` | 全部模块（与 `duct_runtime` 一致）外加 `duct_scene_renderer`, `duct_postprocess` | 无窗口模式。编译器始终链接完整渲染栈。**运行时**根据 `DUCT_HEADLESS_RENDER` 宏决定是否初始化 RHI/GPU Bridge/Scene Renderer：禁用时仅运行服务器/CLI 逻辑，启用时用于 CI 黄金图像测试 |
 
-### 引擎静态库
+> **CRITICAL**：不存在单体 `duct_renderer` 目标。旧引用 `duct_renderer` 已拆分为 `duct_rhi` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess`。见 §7。
+> 
+> **Headless 链接契约**：`duct_headless` 编译时链接全部模块（含渲染栈），链接边界与 `duct_runtime` 相同。运行时行为由 `DUCT_HEADLESS_RENDER` 宏控制：
+> - 未定义 → headless-norender：仅初始化 Core/ECS/Serialization/Resource(CPU)/Physics/Scripting/Networking，**不初始化 RHI/GPU Bridge/Scene Renderer**
+> - 已定义 → headless-render：完整初始化 RHI + GPU Bridge + Scene Renderer，用于 CI 黄金图像测试。详见 `12-application.md` Headless 模式章节。
 
-所有模块编译为单一静态库 `duct_engine`。编辑器相关代码通过 `DUCT_EDITOR` 宏条件编译，Runtime 构建中完全剔除。
+---
+
+## 2. 依赖矩阵
+
+行 = 模块，列 = 被依赖模块。✓ = 行模块**直接**依赖列模块。传递依赖不标记。
+
+| 模块 \ 依赖 | Plat | Core | RHI | GPUB | ECS | Ser | Res | ScnR | PP | Scn | VFX | Phys | Anim | Cam | Save | Aud | Terr | Oce | PCG | AI | Scr | RUI | BP | MEd | Edit | Seq | Net | L10n | Dbg | App |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| **Platform** L0 | — | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| **Core** L1 | ✓ | — | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| **RHI** L2a | | ✓ | — | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| **GPU Bridge** L2b | | | ✓ | — | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| **ECS** L3 | | ✓ | | | — | | | | | | | | | | | | | | | | | | | | | | | | | |
+| **Serialization** L3 | | ✓ | | | | — | | | | | | | | | | | | | | | | | | | | | | | | |
+| **Resource** L4 | | ✓ | | ✓ | ✓ | ✓ | — | | | | | | | | | | | | | | | | | | | | | | | |
+| **Scene Renderer** L5 | | | ✓ | ✓ | ✓ | ✓ | ✓ | — | | ✓ | | | | | | | | | | | | | | | | | | | | |
+| **PostProcess** L4 | | | ✓ | | | | | | — | | | | | | | | | | | | | | | | | | | | | |
+| **Scene** L5 | | ✓ | | | ✓ | | | | | — | | | | | | | | | | | | | | | | | | | | | |
+| **VFX** L5 | | | ✓ | ✓ | ✓ | | ✓ | | | ✓ | — | | | | | | | | | | | | | | | | | | | |
+| **Physics** L6 | | ✓ | | | ✓ | | | | | ✓ | | — | | | | | | | | | | | | | | | | | | |
+| **Animation** L6 | | | ✓ | | ✓ | | ✓ | | | | | | — | | | | | | | | | | | | | | | | | |
+| **Camera** L6 | | | ✓ | | ✓ | | | | | ✓ | | | | — | | | | | | | | | | | | | | | | |
+| **Save** L6 | | | | | ✓ | ✓ | ✓ | | | | | | | | — | | | | | | | | | | | | | | | |
+| **Audio** L7 | | | | | ✓ | | ✓ | | | ✓ | | | | | | — | | | | | | | | | | | | | | |
+| **Terrain** L7 | | | ✓ | | ✓ | | ✓ | | | ✓ | | | | | | | — | | | | | | | | | | | | | |
+| **Ocean** L7 | | | ✓ | | | | | | | ✓ | | | | | | | ✓ | — | | | | | | | | | | | | |
+| **PCG** L7 | | | | | ✓ | | ✓ | | | ✓ | | | | | | | ✓ | | — | | | | | | | | | | | |
+| **AI/Nav** L7 | | | | | ✓ | | | | | ✓ | | ✓ | | | | | | | | — | | | | | | | | | | |
+| **Scripting** L8 | | ✓ | | | ✓ | | | | | | | | | | | | | | | | — | | | | | | | | | |
+| **Runtime UI** L9 | | | ✓ | | ✓ | | | | | | | | | | | | | | | | | — | | | | | | | | |
+| **Blueprint** L10 | | | | | ✓ | ✓ | | | | | | | | | | | | | | ✓ | | — | | | | | | | | |
+| **Material Editor** L10 | | | ✓ | | ✓ | ✓ | ✓ | ✓ | | | | | | | | | | | | | | | — | | | | | | |
+| **Editor** L11 | | | | | ✓ | | ✓ | ✓ | | ✓ | | | | | | | | | | | ✓ | | | | — | | | | | |
+| **Sequencer** L11 | | | | | ✓ | | | | | | | ✓ | ✓ | | | ✓ | | | | | ✓ | | | | | — | | | | |
+| **Networking** L12 | | | | | ✓ | ✓ | | | | | | | | | | | | | | | | | | | | | | — | | | |
+| **Localization** L12 | | | | | | | ✓ | | | | | | | | | | | | | | | ✓ | | | | | | | — | | |
+| **Debugging** L12 | ✓ | ✓ | ✓ | | | | | | | | | | | | | | | | | | | ✓ | | | | | | | | — |
+| **Application** L12 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+
+### 依赖矩阵关键规则
+
+| 规则 | 说明 |
+|------|------|
+| **Scene ↛ Scene Renderer** | Scene (L5) 不依赖 Scene Renderer (L5)。两者同层，单向依赖：Scene 写入 VisibilityState，Renderer 通过 ECS Query 只读消费。数据流单向：Scene → Renderer。与 L3 的 ECS/Serialization 同层关系一致 |
+| **ECS ↛ Serialization** | ECS (L3) 不依赖 Serialization (L3)。两者通过 Core Foundation 的 TypeRegistry 解耦——ECS 注册 Component 类型信息，Serialization 读取类型信息实现序列化。同层松耦合 |
+| **Serialization ↛ Resource** | Serialization (L3) 不直接依赖 Resource (L4)。ResourceHandle/GUID 转换通过前向声明和延迟解析实现，不引入编译期依赖 |
+| **RHI 仅依赖 Core** | RHI (L2a) 仅依赖 Core Foundation (L1)，不依赖 ECS、Resource、Scene。RHI 可独立于 ECS 先行构建 |
+| **GPU Bridge 仅依赖 RHI** | GPU Bridge (L2b) 仅依赖 RHI (L2a)，不依赖 ECS。L2 层完全独立于 L3 |
+| **无 L(n) → L(n+1) 依赖** | 任何 L(n) 层模块不依赖 L(n+1) 或更高层模块。上层依赖下层，严格单向 |
+| **PostProcess 仅依赖 RHI** | Post-Processing (L4) 仅依赖 RHI (L2a)，不耦合 Scene Renderer。作为独立 Frame Graph Pass 组实现 |
+
+---
+
+## 3. CMake target_link_libraries 树
 
 ```cmake
-add_library(duct_engine STATIC)
-# 编辑器模块条件编译
-if(DUCT_EDITOR)
-    target_compile_definitions(duct_engine PUBLIC DUCT_EDITOR)
-endif()
+# ═══════════════════════════════════════════
+# L0–L1: Foundation
+# ═══════════════════════════════════════════
+target_link_libraries(duct_core PUBLIC duct_platform)
+# duct_platform: 无内部依赖
+
+# ═══════════════════════════════════════════
+# L2: Rendering Infrastructure
+# ═══════════════════════════════════════════
+target_link_libraries(duct_rhi PUBLIC duct_core)
+target_link_libraries(duct_gpu_bridge PUBLIC duct_rhi)
+
+# ═══════════════════════════════════════════
+# L3: ECS & Serialization (互不依赖)
+# ═══════════════════════════════════════════
+target_link_libraries(duct_ecs PUBLIC duct_core)
+target_link_libraries(duct_serialization PUBLIC duct_core)
+
+# ═══════════════════════════════════════════
+# L4: Resource & Post-Processing
+# ═══════════════════════════════════════════
+target_link_libraries(duct_resource PUBLIC duct_core duct_ecs duct_gpu_bridge duct_serialization)
+target_link_libraries(duct_postprocess PUBLIC duct_rhi)
+
+# ═══════════════════════════════════════════
+# L5: Scene, VFX & Scene Renderer
+# ═══════════════════════════════════════════
+target_link_libraries(duct_scene PUBLIC duct_core duct_ecs)
+target_link_libraries(duct_vfx PUBLIC duct_rhi duct_gpu_bridge duct_ecs duct_resource duct_scene)
+target_link_libraries(duct_scene_renderer PUBLIC duct_rhi duct_gpu_bridge duct_ecs duct_serialization duct_resource duct_scene)
+
+# ═══════════════════════════════════════════
+# L6: Physics, Animation, Camera, Save
+# ═══════════════════════════════════════════
+target_link_libraries(duct_physics PUBLIC duct_ecs duct_scene duct_core)
+target_link_libraries(duct_animation PUBLIC duct_ecs duct_rhi duct_resource)
+target_link_libraries(duct_camera PUBLIC duct_ecs duct_scene duct_rhi)
+target_link_libraries(duct_save PUBLIC duct_ecs duct_serialization duct_resource)
+
+# ═══════════════════════════════════════════
+# L7: Audio, World Building
+# ═══════════════════════════════════════════
+target_link_libraries(duct_audio PUBLIC duct_ecs duct_resource duct_scene)
+target_link_libraries(duct_terrain PUBLIC duct_rhi duct_ecs duct_scene duct_resource)
+target_link_libraries(duct_ocean PUBLIC duct_rhi duct_scene duct_terrain)
+target_link_libraries(duct_pcg PUBLIC duct_ecs duct_scene duct_resource duct_terrain)
+target_link_libraries(duct_ai PUBLIC duct_ecs duct_scene duct_physics)
+
+# ═══════════════════════════════════════════
+# L8–L9: Scripting & Runtime UI
+# ═══════════════════════════════════════════
+target_link_libraries(duct_scripting PUBLIC duct_ecs duct_core)
+target_link_libraries(duct_runtime_ui PUBLIC duct_rhi duct_ecs)
+
+# ═══════════════════════════════════════════
+# L10: Blueprint & Material Editor
+# ═══════════════════════════════════════════
+target_link_libraries(duct_blueprint PUBLIC duct_ecs duct_scripting duct_serialization)
+target_link_libraries(duct_material_editor PUBLIC duct_scene_renderer duct_rhi duct_ecs duct_resource duct_serialization)
+
+# ═══════════════════════════════════════════
+# L11: Editor & Sequencer
+# ═══════════════════════════════════════════
+target_link_libraries(duct_editor PUBLIC duct_scene_renderer duct_ecs duct_scene duct_resource duct_scripting)
+target_link_libraries(duct_sequencer PUBLIC duct_ecs duct_camera duct_animation duct_audio duct_scripting)
+
+# ═══════════════════════════════════════════
+# L12: Infrastructure
+# ═══════════════════════════════════════════
+target_link_libraries(duct_networking PUBLIC duct_ecs duct_serialization)
+target_link_libraries(duct_localization PUBLIC duct_resource duct_runtime_ui)
+target_link_libraries(duct_debug PUBLIC duct_core duct_rhi duct_runtime_ui duct_platform)
+target_link_libraries(duct_application PUBLIC
+    duct_platform duct_core duct_rhi duct_gpu_bridge
+    duct_ecs duct_serialization duct_resource duct_scene_renderer duct_postprocess
+    duct_scene duct_vfx duct_physics duct_animation duct_camera duct_save
+    duct_audio duct_terrain duct_ocean duct_pcg duct_ai
+    duct_scripting duct_runtime_ui duct_blueprint duct_material_editor
+    duct_editor duct_sequencer duct_networking duct_localization duct_debug
+)
+
+# ═══════════════════════════════════════════
+# Executable Targets
+# ═══════════════════════════════════════════
+target_link_libraries(duct_editor_bin PUBLIC duct_application)     # DUCT_EDITOR
+target_link_libraries(duct_runtime_bin PUBLIC duct_application)    # DUCT_RUNTIME
+target_link_libraries(duct_headless_bin PUBLIC
+    duct_application    # 始终包含所有模块的完整链接（含 RHI/GPU Bridge/Scene Renderer）
+)                                                                  # DUCT_HEADLESS — 链接全部模块，但运行时按 DUCT_HEADLESS_RENDER 选择性初始化渲染栈
 ```
 
-### CMake Target 依赖关系（target_link_libraries）
+### 传递依赖验证
 
-```
-duct_application → duct_editor_mod, duct_scripting, duct_audio, duct_physics,
-                   duct_animation, duct_camera, duct_save, duct_ai, duct_network,
-                   duct_localization, duct_debug, duct_terrain, duct_ocean, duct_pcg,
-                   duct_blueprint, duct_sequencer, duct_material_editor, duct_ui,
-                   duct_postprocess
-
-duct_editor_mod → duct_renderer, duct_ecs, duct_scene, duct_resource, duct_scripting
-duct_blueprint → duct_ecs, duct_scripting, duct_serialization, duct_editor_mod
-duct_sequencer → duct_ecs, duct_camera, duct_animation, duct_audio, duct_scripting, duct_editor_mod
-duct_material_editor → duct_renderer, duct_ecs, duct_resource, duct_serialization, duct_editor_mod
-
-duct_scripting → duct_ecs, duct_core
-duct_ui → duct_renderer, duct_ecs, duct_core
-duct_audio → duct_ecs, duct_resource, duct_scene
-duct_ai → duct_ecs, duct_scene, duct_physics, duct_core
-duct_localization → duct_resource, duct_ui, duct_core
-duct_network → duct_ecs, duct_serialization, duct_core
-duct_debug → duct_core, duct_renderer, duct_ui, duct_platform
-
-duct_physics → duct_ecs, duct_scene, duct_core
-duct_animation → duct_ecs, duct_renderer, duct_resource, duct_scene
-duct_camera → duct_ecs, duct_renderer, duct_scene, duct_core
-duct_save → duct_serialization, duct_ecs, duct_resource, duct_core
-duct_postprocess → duct_renderer, duct_core
-
-duct_terrain → duct_renderer, duct_ecs, duct_scene, duct_resource
-duct_ocean → duct_renderer, duct_scene, duct_terrain
-duct_pcg → duct_ecs, duct_scene, duct_resource, duct_terrain, duct_core
-
-duct_scene → duct_ecs, duct_renderer, duct_core
-duct_resource → duct_core, duct_renderer, duct_ecs
-duct_renderer → duct_platform, duct_core, duct_ecs, duct_resource
-duct_ecs → duct_core, duct_serialization
-duct_serialization → duct_platform, duct_core, duct_ecs, duct_resource
-duct_core → duct_platform
-duct_platform → (无内部依赖)
-```
+| 模块 | 直接依赖 | 传递获得（无需显式声明） |
+|------|---------|----------------------|
+| `duct_gpu_bridge` | `duct_rhi` | `duct_core`, `duct_platform` |
+| `duct_ecs` | `duct_core` | `duct_platform` |
+| `duct_serialization` | `duct_core` | `duct_platform` |
+| `duct_resource` | `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | `duct_platform`, `duct_rhi` |
+| `duct_scene_renderer` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | `duct_core`, `duct_platform` |
+| `duct_scene` | `duct_core`, `duct_ecs` | `duct_platform` |
+| `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | `duct_core`, `duct_platform`, `duct_serialization` |
 
 ---
 
-## 初始化顺序验证
+## 4. 初始化顺序验证
 
-初始化顺序来自 `12-application.md` 的 `Engine::Init()` 流程。验证规则：**每个模块的所有依赖必须在该模块之前初始化**。
+初始化顺序来自 `12-application.md` 的 `Engine::Init()` 流程。验证规则：**每个模块的所有直接依赖必须在该模块之前初始化**。
 
-| # | 模块 | 依赖 | 依赖的初始化序号 | 依赖满足? |
-|---|---|---|---|:---:|
+| # | 模块 | 直接依赖 | 依赖的初始化序号 | 满足? |
+|---|------|---------|----------------|:-----:|
 | 1 | Log (Core) | — | — | ✓ |
 | 2 | Config/CVar (Core) | Log | 1 | ✓ |
-| 3 | Platform (SDL3) | Log, Config | 1, 2 | ✓ |
+| 3 | Platform | Log, Config | 1, 2 | ✓ |
 | 4 | JobSystem (Core) | Log | 1 | ✓ |
 | 5 | VFS (Core) | Log, Platform | 1, 3 | ✓ |
-| 6 | AssetRegistry (Resource) | VFS | 5 | ✓ |
-| 7 | Renderer (RHI) | Platform, JobSystem, VFS | 3, 4, 5 | ✓ |
-| 8 | ECS | Core (Log, JobSystem, Memory) | 1, 4 | ✓ |
-| 9 | Serialization | Platform, Core, ECS | 3, 1, 8 | ✓ |
-| 10 | Resources | Core, Renderer, ECS | 1, 7, 8 | ✓ |
-| 11 | Scene | Core, Renderer, ECS | 1, 7, 8 | ✓ |
-| 12 | Physics | Core, ECS, Scene | 1, 8, 11 | ✓ |
-| 13 | Animation | ECS, Renderer, Resource, Scene | 8, 7, 10, 11 | ✓ |
-| 14 | Camera | Core, Renderer, ECS, Scene | 1, 7, 8, 11 | ✓ |
-| 15 | Save | Core, Serialization, ECS, Resource | 1, 9, 8, 10 | ✓ |
-| 16 | Post-Processing | Core, Renderer | 1, 7 | ✓ |
-| 17 | Audio | ECS, Resource, Scene | 8, 10, 11 | ✓ |
-| 18 | Terrain | Renderer, ECS, Scene, Resource | 7, 8, 11, 10 | ✓ |
-| 19 | Ocean | Renderer, Scene, Terrain | 7, 11, 18 | ✓ |
-| 20 | PCG | Core, ECS, Scene, Resource, Terrain | 1, 8, 11, 10, 18 | ✓ |
-| 21 | AI/Nav | Core, ECS, Scene, Physics | 1, 8, 11, 12 | ✓ |
-| 22 | Runtime UI | Core, Renderer, ECS | 1, 7, 8 | ✓ |
-| 23 | Scripting | Core, ECS | 1, 8 | ✓ |
-| 24 | Blueprint | ECS, Scripting, Serialization, Editor | 8, 23, 9, 25 | ✓ |
-| 25 | Editor | Renderer, ECS, Scene, Resource, Scripting | 7, 8, 11, 10, 23 | ✓ |
-| 26 | Material Editor | Renderer, ECS, Resource, Serialization, Editor | 7, 8, 10, 9, 25 | ✓ |
-| 27 | Sequencer | ECS, Camera, Animation, Audio, Scripting, Editor | 8, 14, 13, 17, 23, 25 | ✓ |
-| 28 | Networking | Core, ECS, Serialization | 1, 8, 9 | ✓ |
-| 29 | Localization | Core, Resource, Runtime UI | 1, 10, 22 | ✓ |
-| 30 | Debugging | Platform, Core, Renderer, Runtime UI | 3, 1, 7, 22 | ✓ |
-| 31 | Application | All L0–L10 | All above | ✓ |
+| 6 | TypeRegistry (Core) | Log | 1 | ✓ |
+| 7 | RHI | Core (Platform, JobSystem, VFS) | 3, 4, 5 | ✓ |
+| 8 | GPU Resource Bridge | RHI | 7 | ✓ |
+| 9 | ECS | Core (TypeRegistry, JobSystem, Memory) | 4, 6 | ✓ |
+| 10 | Serialization | Core (TypeRegistry, VFS) | 5, 6 | ✓ |
+| 11 | Resource | Core, ECS, GPU Bridge, Serialization | 5, 9, 8, 10 | ✓ |
+| 12 | Scene | Core, ECS | 5, 9 | ✓ |
+| 13 | Scene Renderer | RHI, GPU Bridge, ECS, Serialization, Resource, Scene | 7, 8, 9, 10, 11, 12 | ✓ |
+| 14 | Post-Processing | RHI | 7 | ✓ |
+| 15 | VFX | RHI, GPU Bridge, ECS, Resource, Scene | 7, 8, 9, 11, 12 | ✓ |
+| 16 | Physics | Core, ECS, Scene | 5, 9, 12 | ✓ |
+| 17 | Animation | ECS, RHI, Resource | 9, 7, 11 | ✓ |
+| 18 | Camera | ECS, Scene, RHI | 9, 12, 7 | ✓ |
+| 19 | Save | ECS, Serialization, Resource | 9, 10, 11 | ✓ |
+| 20 | Audio | ECS, Resource, Scene | 9, 11, 12 | ✓ |
+| 21 | Terrain | RHI, ECS, Scene, Resource | 7, 9, 12, 11 | ✓ |
+| 22 | Ocean | RHI, Scene, Terrain | 7, 12, 21 | ✓ |
+| 23 | PCG | ECS, Scene, Resource, Terrain | 9, 12, 11, 21 | ✓ |
+| 24 | AI/Nav | ECS, Scene, Physics | 9, 12, 16 | ✓ |
+| 25 | Scripting | ECS, Core | 9, 5 | ✓ |
+| 26 | Runtime UI | RHI, ECS | 7, 9 | ✓ |
+| 27 | Blueprint | ECS, Scripting, Serialization | 9, 25, 10 | ✓ |
+| 28 | Material Editor | Scene Renderer, RHI, ECS, Resource, Serialization | 13, 7, 9, 11, 10 | ✓ |
+| 29 | Editor | Scene Renderer, ECS, Scene, Resource, Scripting | 13, 9, 12, 11, 25 | ✓ |
+| 30 | Sequencer | ECS, Camera, Animation, Audio, Scripting | 9, 18, 17, 20, 25 | ✓ |
+| 31 | Networking | ECS, Serialization | 9, 10 | ✓ |
+| 32 | Localization | Resource, Runtime UI | 11, 26 | ✓ |
+| 33 | Debugging | Core, RHI, Runtime UI, Platform | 5, 7, 26, 3 | ✓ |
+| 34 | Application | All L0–L11 | All above | ✓ |
 
-### 初始化顺序与 `12-application.md` 对照
+### 关键初始化约束验证
 
-`12-application.md` 中定义的初始化流程为 14 步，是简化版本。上表将其展开为完整的 31 步，覆盖所有模块。两者的对应关系：
-
-| 12-application.md 步骤 | 对应本表步骤 |
-|---|---|
-| 1. Log::Init() | #1 |
-| 2. Config::Load() | #2 |
-| 3. Platform::Init() | #3 |
-| 4. JobSystem::Init() | #4 |
-| 5. VFS::Init() | #5 |
-| 6. AssetRegistry::Load() | #6 |
-| 7. Renderer::Init() | #7 |
-| 8. ECS::Init() | #8 |
-| 9. Resources::Init() | #10 |
-| 10. Physics::Init() | #12 |
-| 11. Audio::Init() | #17 |
-| 12. Script::Init() | #23 |
-| 13. Editor::Init() | #25 |
-| 14. LoadInitialScene() | — (运行时操作，非模块初始化) |
-
-**差异说明**：`12-application.md` 的简化流程缺少以下模块的显式初始化步骤：Serialization (#9)、Scene (#11)、Animation (#13)、Camera (#14)、Save (#15)、Post-Processing (#16)、Terrain (#18)、Ocean (#19)、PCG (#20)、AI/Nav (#21)、Runtime UI (#22)、Blueprint (#24)、Material Editor (#26)、Sequencer (#27)、Networking (#28)、Localization (#29)、Debugging (#30)。这些模块的初始化应在 `12-application.md` 更新时补充。
+| 约束 | 要求 | 实际序号 | 满足? |
+|------|------|---------|:-----:|
+| RHI before GPU Bridge | RHI < GPUB | #7 < #8 | ✓ |
+| ECS before Resource | ECS < Res | #9 < #11 | ✓ |
+| ECS before Scene Renderer | ECS < ScnR | #9 < #13 | ✓ |
+| Scene before Scene Renderer | Scene < ScnR | #12 < #13 | ✓ |
+| RHI ∥ ECS (互不依赖) | 顺序无关 | #7, #9 | ✓ |
+| GPU Bridge before Resource | GPUB < Res | #8 < #11 | ✓ |
+| Scene Renderer after ECS + Resource + Scene | ECS, Res, Scene < ScnR | #9, #11, #12 < #13 | ✓ |
+| PostProcess after RHI only | RHI < PP | #7 < #14 | ✓ |
+| VFX after RHI + ECS + Resource + Scene | All < VFX | #7, #9, #11, #12 < #15 | ✓ |
 
 ---
 
-## 关闭顺序
+## 5. 关闭顺序
 
-关闭顺序 = 初始化顺序的严格逆序。原则：**依赖的上层先关，被依赖的下层后关**。
+关闭顺序 = 初始化顺序的严格逆序，加上 GPU 安全协议。原则：**依赖的上层先关，被依赖的下层后关**。
+
+### GPU 安全关闭协议
+
+关闭渲染相关模块时必须遵守以下顺序，确保 GPU 不会访问已释放的资源：
+
+```
+1. 停止接受新帧（Application::StopFrameLoop）
+2. SceneRenderer::Shutdown()          ← 释放渲染 Pass、GPU 场景数据
+3. Resources::Flush()                 ← 等待所有异步加载完成
+4. RHI::WaitIdle()                    ← GPU Fence，确保 GPU 完成
+5. Resources 释放 GPU handles         ← 纹理、Buffer 归还
+6. GPUResourceBridge::Drain() + Shutdown()  ← 延迟删除队列排空
+7. RHI::Shutdown()                    ← Vulkan Device 销毁
+```
+
+### 完整关闭顺序
 
 | # | 模块 | 说明 |
-|---|---|---|
-| 1 | Application | 顶层粘合层，最先关闭 |
+|---|------|------|
+| 1 | Application | 顶层粘合层，停止帧循环 |
 | 2 | Debugging | 调试工具关闭 |
 | 3 | Localization | 本地化卸载 |
 | 4 | Networking | 网络连接断开 |
@@ -227,136 +317,83 @@ duct_platform → (无内部依赖)
 | 10 | Runtime UI | ImGui 上下文关闭 |
 | 11 | AI/Nav | NavMesh 释放 |
 | 12 | PCG | PCG 管线关闭 |
-| 13 | Ocean | 海洋资源释放 |
-| 14 | Terrain | 地形资源释放 |
+| 13 | Ocean | 海洋 GPU 资源释放 |
+| 14 | Terrain | 地形 GPU 资源释放 |
 | 15 | Audio | miniaudio 关闭 |
-| 16 | Post-Processing | 后处理资源释放 |
-| 17 | Save | 存档系统关闭 |
-| 18 | Camera | 相机系统关闭 |
-| 19 | Animation | 动画资源释放 |
-| 20 | Physics | Jolt Physics 关闭 |
-| 21 | Scene | 场景数据释放 |
-| 22 | Resources | 等待异步加载完成 + 资源卸载 |
-| 23 | Serialization | 反射表释放 |
-| 24 | ECS | World 销毁、Chunk 释放 |
-| 25 | Renderer | GPU WaitIdle + Vulkan 资源释放 |
-| 26 | AssetRegistry | 资源注册表清空 |
-| 27 | VFS | 挂载点卸载 |
-| 28 | JobSystem | Worker 线程终止 |
-| 29 | Platform | 窗口销毁 + SDL_Quit() |
-| 30 | Config/CVar | 配置持久化 |
-| 31 | Log | 日志系统最后关闭（确保关闭过程可记录） |
+| 16 | Save | 存档系统关闭 |
+| 17 | Camera | 相机系统关闭 |
+| 18 | Animation | 动画 GPU 资源释放 |
+| 19 | Physics | Jolt Physics 关闭 |
+| 20 | VFX | 粒子 GPU 缓冲区释放 |
+| 21 | **Scene Renderer** | **渲染 Pass 销毁、GPU 场景数据释放** |
+| 22 | Post-Processing | 后处理资源释放 |
+| 23 | **Resources::Flush()** | **等待所有异步加载完成** |
+| 24 | **RHI::WaitIdle()** | **GPU Fence — 确保 GPU 完成所有工作** |
+| 25 | **Resources 释放 GPU handles** | **纹理、Buffer 归还 GPU Bridge** |
+| 26 | **GPUResourceBridge::Drain() + Shutdown()** | **延迟删除队列排空 → 描述符回收 → Bindless 表销毁** |
+| 27 | **RHI::Shutdown()** | **Vulkan Device 销毁、Swapchain 销毁** |
+| 28 | Scene | 场景数据释放（纯 CPU，GPU 已关） |
+| 29 | Resource | 资源注册表清空 |
+| 30 | Serialization | 反射表释放 |
+| 31 | ECS | World 销毁、Storage 释放 |
+| 32 | VFS | 挂载点卸载 |
+| 33 | JobSystem | Worker 线程终止 |
+| 34 | Platform | 窗口销毁 + SDL_Quit() |
+| 35 | Config/CVar | 配置持久化 |
+| 36 | Log | 日志系统最后关闭（确保关闭过程可记录） |
 
-### 与 `12-application.md` 关闭流程对照
-
-`12-application.md` 定义的关闭流程为 11 步简化版本：
-
-| 12-application.md 步骤 | 对应本表步骤 |
-|---|---|
-| 1. Resources::Flush() | #22 (部分) |
-| 2. Script::Shutdown() | #9 |
-| 3. Physics::Shutdown() | #20 |
-| 4. Audio::Shutdown() | #15 |
-| 5. Renderer::WaitIdle() | #25 (部分) |
-| 6. Renderer::Shutdown() | #25 |
-| 7. ECS::Shutdown() | #24 |
-| 8. Resources::Shutdown() | #22 |
-| 9. JobSystem::Shutdown() | #28 |
-| 10. Platform::Shutdown() | #29 |
-| 11. Log::Shutdown() | #31 |
-
-**差异说明**：`12-application.md` 的关闭流程缺少以下模块的显式关闭步骤：Application、Debugging、Localization、Networking、Sequencer、Material Editor、Editor、Blueprint、Runtime UI、AI/Nav、PCG、Ocean、Terrain、Post-Processing、Save、Camera、Animation、Scene、Serialization、AssetRegistry、VFS、Config/CVar。这些模块的关闭步骤应在 `12-application.md` 更新时补充。
+> **GPU 安全要点**：步骤 21–27 是 GPU 安全关闭的核心区间。Scene Renderer 必须在 RHI::WaitIdle() 之前关闭（释放渲染 Pass），GPUResourceBridge 必须在 RHI::Shutdown() 之前排空延迟删除队列（否则 Vulkan 对象泄漏）。Resources 释放 GPU handles 必须在 GPUResourceBridge::Drain() 之前（否则 Bridge 持有已释放资源的描述符）。
 
 ---
 
-## 模块注册声明（Module Registration）
+## 6. 新增模块注册（自上次 audit）
 
-来自 `12-application.md` 的模块注册声明，与依赖矩阵对照验证：
+| 模块 | 文档 | CMake Target | Layer | 原因 |
+|------|------|-------------|-------|------|
+| VFX | `02-systems/vfx-particles.md` | `duct_vfx` | L5 | GPU Compute 粒子系统，填补特效能力空白。独立 target，依赖 RHI + GPU Bridge + ECS + Resource + Scene |
+| Post-Processing | `02-systems/16-post-processing.md` | `duct_postprocess` | L4 | 独立 target（仅依赖 RHI），不耦合 Scene Renderer。后处理 Pass 作为 Frame Graph 独立 Pass 组 |
 
-| 模块名 | 声明的依赖 | 矩阵中的依赖 | 一致? |
-|---|---|---|:---:|
-| Core | [] | Platform (间接) | ⚠ |
-| Platform | ["Core"] | — (无直接依赖) | ⚠ |
-| Rendering | ["Platform"] | Platform, Core, ECS, Resource | ❌ |
-| ECS | ["Core"] | Core, Serialization | ❌ |
-| Resources | ["ECS", "Core"] | Core, Rendering, ECS | ❌ |
-| Physics | ["ECS"] | Core, ECS, Scene | ❌ |
-| Animation | ["ECS"] | ECS, Rendering, Resource, Scene | ❌ |
-| Audio | ["ECS"] | ECS, Resource, Scene | ❌ |
-| Scripting | ["ECS"] | Core, ECS | ⚠ |
-| Editor | ["Rendering", "ECS", "Resources"] | Rendering, ECS, Scene, Resource, Scripting | ❌ |
+### 新增仅文档模块
 
-> **⚠ 重要发现**：`12-application.md` 中的模块注册声明**严重不完整**——多数模块只声明了部分依赖。这不会导致运行时错误（因为拓扑排序仍能产生合法顺序），但会导致：
-> 1. 初始化顺序可能不满足所有依赖（如 Rendering 依赖 ECS 但未声明）
-> 2. CMake `target_link_libraries` 可能遗漏传递依赖
-> 3. 关闭顺序可能在上层模块仍持有下层引用时关闭下层
->
-> **建议**：更新 `12-application.md` 中的模块注册声明，使其与本文档的依赖矩阵一致。
+| 模块 | 文档 | 原因 |
+|------|------|------|
+| Error Policy | `05-infrastructure/error-policy.md` | 统一错误处理规范，所有模块遵循但不产生编译目标 |
+| Threading Model | `05-infrastructure/threading-model.md` | 全局线程/所有权矩阵，规范文档 |
+| GPU Feature Profile | `05-infrastructure/gpu-feature-profile.md` | 最低 GPU 要求、Vulkan 必需特性，规范文档 |
 
 ---
 
-## 层级依赖规则
+## 7. 废弃模块
 
-根据 `00-overview.md` 的层级原则：
+| 旧名称 | 旧 Layer | 新名称 | 新 Layer | 原因 |
+|--------|---------|--------|---------|------|
+| `duct_renderer` | L2 (单体) | `duct_rhi` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess` | L2a + L2b + L5 + L4 | **依赖环修复**：原单体 Renderer 依赖 ECS (L3) 和 Resource (L4)，违反 L2→L3/L4 层级规则。拆分后 RHI (L2a) 仅依赖 Core，GPU Bridge (L2b) 仅依赖 RHI，Scene Renderer (L5) 正确依赖 L2a+L2b+L3+L4，PostProcess (L4) 仅依赖 RHI |
 
-1. **上层依赖下层，下层不知上层** — 严格单向
-2. **同层模块松耦合** — 通过接口通信
-3. **L0–L3 为引擎核心**，L4–L11 为引擎功能
+### 拆分对照表
 
-### 违规检测
-
-| 模块 | 依赖 | 层级 | 依赖层级 | 违规? |
-|---|---|---|---|:---:|
-| Resource (L4) | Rendering (L2) | L4 | L2 | ✓ 合法（上层依赖下层） |
-| Resource (L4) | ECS (L3) | L4 | L3 | ✓ 合法 |
-| Scene (L5) | Rendering (L2) | L5 | L2 | ✓ 合法 |
-| Rendering (L2) | ECS (L3) | L2 | L3 | ❌ **违规**：L2 依赖 L3 |
-| Rendering (L2) | Resource (L4) | L2 | L4 | ❌ **违规**：L2 依赖 L4 |
-| Serialization (L3) | Resource (L4) | L3 | L4 | ❌ **违规**：L3 依赖 L4 |
-
-### 违规说明
-
-1. **Rendering → ECS**：Rendering 通过 ECS Query 读取渲染组件数据。这是实际需求——渲染需要知道画什么。解决方案：Rendering 仅依赖 ECS 的 Query 接口（只读），不依赖 ECS 的写入能力。在架构上，这可以视为 Rendering 对 ECS 的"数据消费"依赖，而非"逻辑依赖"。
-
-2. **Rendering → Resource**：Rendering 需要资源系统提供 GPU 资源。但根据 `06-resource.md`，Resource 依赖 Rendering 创建 GPU 资源。这形成了**循环依赖**：Rendering ↔ Resource。实际解决方案：Resource 通过 Rendering 的资源创建 API（`Renderer::CreateTexture()` 等）创建 GPU 资源，Rendering 通过 Resource 的 Handle 引用资源。两者通过接口解耦。
-
-3. **Serialization → Resource**：Serialization 的 `ResourceHandle` 与 GUID 相互转换需要 Resource 模块。这是弱依赖——Serialization 的核心功能（反射、二进制/TOML 序列化）不依赖 Resource，仅在处理资源引用时需要。
-
-> **建议**：在后续架构细化中，考虑将 Rendering 拆分为 RHI (L2a) 和 Scene Renderer (L4+)，使层级依赖更清晰。RHI 不依赖 ECS/Resource，Scene Renderer 依赖 ECS/Resource。
-
----
-
-## 传递依赖分析
-
-以下列出每个模块的完整传递依赖（直接 + 间接），用于验证 CMake 链接完整性：
-
-| 模块 | 直接依赖 | 传递依赖（仅列出不在直接依赖中的） |
-|---|---|---|
-| Platform | — | — |
-| Core | Platform | — |
-| ECS | Core, Serialization | Platform |
-| Serialization | Platform, Core, ECS, Resource | (循环，见说明) |
-| Rendering | Platform, Core, ECS, Resource | Serialization, Scene |
-| Resource | Core, Rendering, ECS | Platform, Serialization, Scene |
-| Scene | Core, Rendering, ECS | Platform, Resource, Serialization |
-| Physics | Core, ECS, Scene | Platform, Rendering, Resource, Serialization |
-| Animation | ECS, Rendering, Resource, Scene | Platform, Core, Serialization |
-| Camera | Core, Rendering, ECS, Scene | Platform, Resource, Serialization |
-| Save | Core, Serialization, ECS, Resource | Platform, Rendering, Scene |
-| Audio | ECS, Resource, Scene | Core, Rendering, Platform, Serialization |
-| Runtime UI | Core, Rendering, ECS | Platform, Resource, Serialization, Scene |
-| Scripting | Core, ECS | Platform, Serialization |
-| Editor | Rendering, ECS, Scene, Resource, Scripting | Platform, Core, Serialization, Audio |
-| Application | All | All |
-
-> **循环依赖**：Serialization ↔ Resource ↔ Rendering ↔ ECS ↔ Serialization 形成循环。实际实现中通过接口和前向声明打破循环——Serialization 仅在运行时需要 Resource 的 GUID 解析，Resource 仅在加载时需要 Rendering 的 GPU 资源创建 API。
+| 原 `duct_renderer` 子系统 | 新归属 | CMake Target | 说明 |
+|--------------------------|--------|-------------|------|
+| RHI (RHIDevice, RHIBuffer, RHITexture, ...) | L2a Rendering RHI | `duct_rhi` | Vulkan 抽象层，不依赖 ECS |
+| Frame Graph (编译、执行、别名) | L2a Rendering RHI | `duct_rhi` | 帧编排核心，不依赖 ECS |
+| Shader System (编译、反射、热重载) | L2a Rendering RHI | `duct_rhi` | Shader 管线，不依赖 ECS |
+| Descriptor Allocator | L2b GPU Resource Bridge | `duct_gpu_bridge` | 池化描述符分配 |
+| Pipeline Cache | L2b GPU Resource Bridge | `duct_gpu_bridge` | PSO 缓存持久化 |
+| Upload Ring Buffer | L2b GPU Resource Bridge | `duct_gpu_bridge` | 异步 Staging 传输 |
+| Bindless Manager | L2b GPU Resource Bridge | `duct_gpu_bridge` | 全局纹理索引表 |
+| GPU Memory Tracker | L2b GPU Resource Bridge | `duct_gpu_bridge` | VMA 预算管理 |
+| PBR Material System | L5 Scene Renderer | `duct_scene_renderer` | 材质模板、实例管理 |
+| GPU-Driven Pipeline (VisBuffer, Mesh Shading) | L5 Scene Renderer | `duct_scene_renderer` | GPU Culling、间接绘制 |
+| Lighting (CSM, IBL, Probes, Atmosphere) | L5 Scene Renderer | `duct_scene_renderer` | 光照计算 |
+| Shadow Atlas | L5 Scene Renderer | `duct_scene_renderer` | 阴影贴图打包 |
+| Bloom, TAA, DOF, SSAO, SSR, Tonemapping | L4 Post-Processing | `duct_postprocess` | 独立 target，仅依赖 RHI |
 
 ---
 
 ## 变更追踪
 
-| 日期 | 变更 | 作者 |
-|---|---|---|
-| 2026-04-25 | 初始创建，基于所有 31 份架构文档的依赖章节提取 | — |
+| 日期 | 变更 | 说明 |
+|------|------|------|
+| 2026-04-25 | 完全重写 | 拆分单体 `duct_renderer` → `duct_rhi` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess`；修正 ECS↔Serialization 循环依赖；修正 Scene↛Scene Renderer；新增 VFX/PostProcess 独立 target；新增 docs-only 模块 |
+| 2026-04-25 | 初始创建 | 基于所有架构文档的依赖章节提取（已废弃，见上方重写） |
 
 当任何模块文档的「依赖」章节发生变更时，**必须同步更新本文档的依赖矩阵**，并重新验证初始化顺序。

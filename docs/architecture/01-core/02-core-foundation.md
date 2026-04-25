@@ -7,6 +7,7 @@
 ## 依赖
 
 - `01-platform.md` — 仅 File I/O 和 Threading 部分间接依赖平台抽象（如系统文件句柄、线程句柄、原子操作）。
+- `05-infrastructure/error-policy.md` — `Result<T>` 类型定义、`ErrorCode` 枚举、`DUCT_ASSERT`/`DUCT_VERIFY` 宏。Result<T> 作为 L1 基础工具类型供所有上层模块使用。
 - **外部库依赖**：
   - **zstd**：用于高效的资源压缩与解压。
   - **Tracy**：用于深度的性能分析与追踪。
@@ -168,10 +169,9 @@
 #### 池分配器与 ECS (PoolAllocator)
 
 - **空闲链表管理**：内部维护一个简单的单向链表，指向下一个空闲块。
-- **Chunk 模式**：
-  - 针对 ECS 的 Archetype 设计，PoolAllocator 以 **ChunkSize** (如 16KB) 为单位向系统申请大块内存。
-  - 每个 Chunk 内部划分为固定大小的组件槽位。
-  - 这种设计确保了组件在内存中的高度连续性，最大化 CPU 缓存命中率。
+- **ECS 组件存储 (EnTT dense storage)**：
+  - EnTT 使用稀疏集 (sparse set) 实现组件存储，每个组件类型拥有独立的密集数组 (dense array)。
+  - PoolAllocator 可用于 ECS 的组件存储池，确保组件在内存中的高度连续性，最大化 CPU 缓存命中率。
 
 #### 线性分配器与帧重置 (LinearAllocator)
 
@@ -436,7 +436,7 @@ Serialization::DeserializeComponent(chunk, typeHash)
 | 使用 xxHash64 作为类型标识 | 与 Serialization 文档中的 type hash 一致，避免字符串比较开销 |
 | 模板注册通过 ECS 宏自动完成 | 减少用户手动注册的错误可能；ECS COMPONENT_REGISTER 宏自动调用 |
 | Instance() 单例模式 | 引擎全局只有一个 TypeRegistry。无需注入，无需生命周期管理 |
-| ComponentTypeDesc 包含 moveConstruct/destruct | 支持 Serialization 在未知类型上安全地构造/析构 Chunk 数据 |
+| ComponentTypeDesc 包含 moveConstruct/destruct | 支持 Serialization 在未知类型上安全地构造/析构组件数据 |
 
 ---
 
@@ -588,6 +588,17 @@ namespace duct::config {
     };
 }
 ```
+
+### 8. Error Handling — Result<T>
+
+`Result<T>` 类型、`ErrorCode` 枚举、`DUCT_ASSERT`/`DUCT_VERIFY` 宏的完整定义参见 `05-infrastructure/error-policy.md`。
+
+`Result<T>` 是 Core Foundation (L1) 提供的基础工具类型，所有上层模块的可失败操作统一使用。核心规则：
+
+- 所有可能失败的操作返回 `Result<T>`，禁止使用 `bool` 返回值或 `nullptr` 表示错误
+- `[[nodiscard]]` 强制调用方检查返回值
+- `Unwrap()` 仅在逻辑上不可能失败时使用；降级场景使用 `UnwrapOr()` / `UnwrapOrElse()`
+- 状态查询类 API（如 `IsKeyDown()`、`IsMinimized()`）保留 `bool` 返回类型
 
 ---
 

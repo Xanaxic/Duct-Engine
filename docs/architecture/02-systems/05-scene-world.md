@@ -9,8 +9,9 @@
 ## 依赖
 
 - `04-ecs.md` — 所有数据以 Component 形式存储，通过 System 驱动
-- `03c-rendering-scene.md` — 剔除结果提交给渲染
 - `02-core-foundation.md` — Math、Job System
+
+> **Scene 不依赖任何渲染模块。** Scene 负责空间管理、可见性判定、LOD 选择，结果以 ECS Component 形式写入（如 VisibilityState、SelectedLOD），由 Scene Renderer（L5, `03c-rendering-scene.md`）通过 ECS Query 读取。
 
 ---
 
@@ -65,7 +66,7 @@ Component VisibilityState:
   distanceToCamera: float          // 到相机的距离
   lastVisibleFrame: uint64         // 最后可见的帧号（用于超时剔除）
 
-// 由 System "CullObjects" 写入，由 Rendering 消费
+// 由 System "CullObjects" 写入，Scene Renderer 通过 ECS Query 读取
 ```
 
 ### 空间索引
@@ -132,7 +133,7 @@ After: UpdateSpatialStructures
 
   数据通道:
   - 可见性数据通过 ECS Component（VisibilityState + SelectedLOD）传递
-  - Rendering 直接通过 ECS Query 读取，无需中间 CPU 列表或 GPU Buffer
+  - Scene Renderer 通过 ECS Query 读取，无需中间 CPU 列表或 GPU Buffer
   - Query<Read<LocalToWorld>, Read<MeshRenderer>, Read<VisibilityState>, Read<SelectedLOD>>
 ```
 
@@ -228,11 +229,13 @@ Component SceneSection:
   state: Unloaded | Loading | Loaded | Unloading
 ```
 
-**System "SceneStreaming"**：
-1. 遍历所有 SceneSection
+**System "SceneStreaming"（由 ECS 模块拥有，Scene 不包含此 System）**：
+1. 遍历所有 SceneSection（从 ECS Query 读取）
 2. 计算与相机距离
 3. 距离 < loadDistance → 触发加载
 4. 距离 > unloadDistance → 触发卸载
+
+> **注意**：`SceneStreaming` System 是 ECS 模块的 `WorldStreamingSystem`，定义在 `04-ecs.md` 的 "World Streaming 所有权" 章节。Scene 模块只提供 `SceneSection` 组件定义和空间查询接口，不驱动流式加载。
 
 **数据流向**：Scene 提供 SceneSection 的空间信息（AABB、LOD）作为输入 → ECS StreamingSystem 读取这些信息并决定 Sector 的加载/卸载 → 调用 Serialization 反序列化 Sector 数据 → 通过 Resource 加载 Sector 内资产。Scene 不持有 Sector 状态，不驱动加载流程。
 
@@ -355,13 +358,13 @@ class SceneWorld {
 | 基于距离的 LOD | 简单高效，适合大多数物体；Screen-size-based 作为可选混合策略 |
 | Transform 脏标记传播 | 避免每帧遍历所有 Entity 重算 World Transform；只处理变更子树 |
 | Octree 每帧重建 | 简化动态物体支持；静态场景可优化为增量更新 |
-| VisibilityState 通过 ECS Component 传递 | 渲染器直接通过 ECS Query 读取，避免中间数据结构复制 |
+| VisibilityState 通过 ECS Component 传递 | Scene 将可见性结果写入 ECS Component，Scene Renderer 通过 ECS Query 读取，避免中间数据结构复制 |
 | Scene 作为空间查询的统一门面 | Scene 知道引擎中所有空间数据的存在（Octree、Physics World、Terrain、NavMesh）。通过委托而非复制来统一 API，保持子系统独立性的同时提供单一入口 |
 
 ---
 
 ## 被依赖
 
-- `03c-rendering-scene.md` — 接收剔除后的可见 Entity 列表渲染
+- `03c-rendering-scene.md` — Scene Renderer 通过 ECS Query 读取 VisibilityState、SelectedLOD、Transform 数据进行渲染
 - `07-physics.md` — 物理系统需要 Transform 和空间查询
 - `11-editor.md` — 编辑器 Scene Hierarchy 面板展示场景结构

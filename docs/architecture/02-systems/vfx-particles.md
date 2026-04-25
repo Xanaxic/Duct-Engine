@@ -13,12 +13,13 @@ GPU 驱动的粒子模拟与渲染系统。提供 Compute Shader 为主路径的
 - `03a-rendering-rhi.md` (L2a-RHI & Frame Graph) — Compute Shader dispatch、粒子渲染 Pass 声明、Command Buffer 录制、RHIBuffer/RHIPipeline 创建
 - `03b-gpu-resource-bridge.md` (L2b-GPU Resource Bridge) — 粒子缓冲区上传、Bindless 描述符访问纹理图集、Upload Ring Buffer
 - `04-ecs.md` (L3-ECS) — ParticleEmitter Component 注册、Query 查询、System DAG 调度、ECB 延迟修改
-- `14-serialization.md` (L3-Serialization) — ParticleSystem 资产序列化、ParticleEmitter Component 序列化、版本迁移
 - `06-resource.md` (L4-Resource) — ParticleSystem 资产加载/卸载、ResourceHandle<ParticleSystem>、纹理图集资源、Mesh 资源（网格粒子）
 - `05-scene-world.md` (L5-Scene) — Transform 层级（发射器世界位置）、Loose Octree 空间查询（发射器视锥剔除）、VisibilityState
 - `02-core-foundation.md` (L1-Core Foundation) — JobSystem（CPU 粒子并行更新）、Math 库（AABB、随机数）、Memory Allocator
 
 **不依赖**：L6+ 模块（Physics、Animation、Audio、Scripting、Editor 等）。上层模块通过 ECS Component 和 Resource Handle 与粒子系统交互，无直接依赖。
+
+**不需要依赖 Serialization (L3)**：ParticleEmitter Component 的序列化通过 TypeRegistry (L1 Core Foundation) 反射自动完成，无需 VFX 直接调用 Serialization API。ParticleSystem 资产的序列化由 Resource (L4) 内部处理——VFX 只获得 ResourceHandle<ParticleSystem>，不直接接触序列化格式。
 
 ---
 
@@ -96,7 +97,7 @@ Component Particle:
 - 粒子死亡通过 ECB 延迟销毁 Entity，避免迭代期间结构修改
 - GPU 路径下**不存在** Particle Component 实体——粒子完全在 GPU 缓冲区中生存
 
-**为什么 GPU 路径不用 ECS 实体**：ECS Archetype 变更（Entity 创建/销毁）是 O(Chunk) 操作。粒子每帧生死 10K+ 次，1M+ ECS Entity 的创建/销毁会严重拖慢 Archetype 迁移和 Chunk 紧凑化。GPU 端粒子生命周期完全绕过 ECS，仅通过缓冲区偏移管理。
+**为什么 GPU 路径不用 ECS 实体**：ECS 组件变更（Entity 创建/销毁）是 O(Component group) 操作。粒子每帧生死 10K+ 次，1M+ ECS Entity 的创建/销毁会严重拖慢组件迁移和存储紧凑化。GPU 端粒子生命周期完全绕过 ECS，仅通过缓冲区偏移管理。
 
 ---
 
@@ -304,7 +305,7 @@ struct GPUEmitterParams:
 
 ### 5.6 Particle Renderer
 
-粒子渲染集成到 Scene Renderer（L4，见 `03c-rendering-scene.md`）的渲染管线中，作为独立的 Frame Graph Pass 执行。
+粒子渲染集成到 Scene Renderer（L5，见 `03c-rendering-scene.md`）的渲染管线中，作为独立的 Frame Graph Pass 执行。
 
 #### 渲染管线位置
 
@@ -559,7 +560,7 @@ local count = entity:get_particle_emitter():get_active_count()
 | 决策 | 理由 |
 |------|------|
 | GPU 粒子为主路径，CPU 为回退 | GPU Compute 可处理 10M+ 粒子 @ 60fps。CPU 路径仅用于 CI（SwiftShader Compute 支持有限）和调试 |
-| 粒子不作为 ECS Entity（GPU 路径） | 1M+ Entity 创建/销毁/帧会击溃 Archetype 迁移性能。Chunk Swap-and-Pop 是 O(1) 但批量 10K+ 仍不可接受。GPU 端粒子生命周期通过缓冲区偏移管理，零 ECS 开销 |
+| 粒子不作为 ECS Entity（GPU 路径） | 1M+ Entity 创建/销毁/帧会击溃组件迁移性能。Swap-and-Pop 是 O(1) 但批量 10K+ 仍不可接受。GPU 端粒子生命周期通过缓冲区偏移管理，零 ECS 开销 |
 | ParticleEmitter 是 ECS Component | 粒子应附着于 Entity——武器枪口火焰、法术特效、脚步尘埃。ECS Component 模型天然支持 Transform 层级、Scene 剔除、序列化 |
 | 双缓冲粒子缓冲区 | 避免同一帧内 GPU 读写同一缓冲区的数据竞争。交换通过索引切换，零拷贝 |
 | Compute Shader 间接绘制 | GPU 完全驱动粒子渲染——无 CPU 回读。Compact 阶段写入 IndirectDrawArgs，渲染 Pass 直接消费 |
@@ -574,8 +575,8 @@ local count = entity:get_particle_emitter():get_active_count()
 
 ## 被依赖
 
-- `03c-rendering-scene.md` (L4-Scene Renderer) — Scene Renderer 在粒子渲染 Pass 中调用 `VFXWorld::Render()`，消费粒子几何数据
+- `03c-rendering-scene.md` (L5-Scene Renderer) — Scene Renderer 在粒子渲染 Pass 中调用 `VFXWorld::Render()`，消费粒子几何数据
 - `05-scene-world.md` (L5-Scene) — Scene 的 `CullObjects` System 对 ParticleEmitter Entity 执行视锥剔除，写入 VisibilityState
 - `11-editor.md` (L11-Editor) — 编辑器 Viewport 中粒子预览、ParticleSystem Inspector 面板、时间轴预览
 - `10-scripting.md` (L8-Scripting) — Lua 脚本通过绑定层调用 Play/Stop/参数修改 API
-- `30-debugging.md` (L30-Debugging) — Debug Draw 可视化发射器形状、粒子包围盒、发射速率统计
+- `30-debugging.md` (Debugging) — Debug Draw 可视化发射器形状、粒子包围盒、发射速率统计

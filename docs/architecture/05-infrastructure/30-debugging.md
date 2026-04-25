@@ -1,4 +1,4 @@
-# Debugging & Development Console
+# L12: Debugging & Development Console
 
 ## 职责
 
@@ -182,12 +182,12 @@ DebugDraw:
 输出:
   Allocator Stats:
     TLSF (General):     12.4 MB (84,231 allocations)
-    Pool (ECS Chunks):  8.2 MB  (512 chunks × 16KB)
+    Pool (ECS):  8.2 MB  (512 blocks × 16KB)
     Linear (Frame):     4.0 MB  (per-frame temp)
 
   Top Allocations:
     1. Render::UploadRingBuffer: 4.0 MB
-    2. ECS::ArchetypeStorage:    8.2 MB
+    2. ECS::Registry:    8.2 MB
     3. Texture "brick_albedo":   2.1 MB
 
   Leaked Allocations: NONE

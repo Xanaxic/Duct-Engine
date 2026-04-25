@@ -74,7 +74,7 @@
   - 通过 VFS 加载 `.ductbundle` 文件
   - 异步加载 + GPU 资源创建（通过 GPU Resource Bridge）
   - 引用计数、缓存、热重载检测
-  - Fallback 资源（加载失败时返回默认资源）
+  - 显式错误返回（加载失败时返回 `Err`，不自动回退；编辑器层可选 `UnwrapOr` 回退）
 
 > **注意**：Import 和 Cook 属于离线工具链，不在引擎运行时执行。运行时只消费 .ductbundle。离线工具链的详细设计见 [待创建] tools/asset-pipeline.md。
 
@@ -117,7 +117,39 @@ ResourceHandle<Texture> brickTexture = resources.Load<Texture>("brick_albedo");
 - 类型安全（`Handle<Texture>` 和 `Handle<Mesh>` 不可混淆）
 - 引用计数：内部追踪，资源无引用时自动卸载
 - Debug 名称：`brick_albedo`（方便识别）
-- Fallback 资源：加载失败时返回默认（粉色棋盘格/默认 cube）
+- 显式错误：`Get<T>(handle)` 返回 `Result<T&>`，失败时返回 `Err(AssetNotFound)` / `Err(AssetCorrupted)` / `Err(AssetNotReady)`，不自动回退
+
+---
+
+## 加载失败处理
+
+按照 error-policy.md 的统一错误策略，资源加载失败返回显式错误：
+
+```cpp
+// 引擎底层 — 返回 Err
+auto result = registry.Get<Texture>(handle);  // Result<Texture&>
+if (!result) {
+    // result.GetError() == ErrorCode::AssetNotFound
+    // 或 ErrorCode::AssetCorrupted
+    // 或 ErrorCode::AssetNotReady
+    return result.GetError();
+}
+```
+
+**引擎核心不自动回退** — `Get<T>()` 失败就是失败。不提供默认贴图、默认模型。
+
+**编辑器层可选回退** — 编辑器或 Debug 视图可以显式调用：
+```cpp
+auto texture = registry.Get<Texture>(handle).UnwrapOr(EditorResources::ErrorTexture());
+auto mesh    = registry.Get<Mesh>(handle).UnwrapOr(EditorResources::DefaultCube());
+```
+
+这些回退资源（ErrorTexture, DefaultCube）在 Editor 模块中定义，引擎核心不依赖它们。
+
+**设计理由**:
+- 静默回退掩盖真实问题，使资产管线 bug 难以发现
+- 编辑器需要可视化缺失资源（粉红贴图），但引擎核心不应耦合编辑器资源
+- 脚本调用 Get<T>() 失败时，Lua 层可以根据 error code 决定是否 fallback
 
 ---
 
@@ -178,14 +210,15 @@ LoadAsync<Texture>(path):
 
 ### 流式加载
 
-大型世界分区域动态加载：
+大型世界分区域动态加载。**流式加载由 ECS 模块的 `WorldStreamingSystem` 驱动**（见 `04-ecs.md` "World Streaming 所有权" 章节），Resource 模块仅提供加载/卸载 API。
 
 ```
-WorldStreamer:
-  └─ 跟踪所有 LoadRegion（每个区域关联资源列表）
-  └─ 根据相机位置决定加载/卸载
-  └─ 维护加载队列（距离排序）
+// ECS WorldStreamingSystem → 调用 Resource 加载区域资源
+Resource::LoadRegion(RegionDesc) → Future<std::vector<ResourceHandle>>
+Resource::UnloadRegion(RegionDesc) → void
 ```
+
+ECS 通过 `LoadRegion` 加载每个 Sector 的资产列表，并通过 `UnloadRegion` 释放离开范围的资源。Resource 本身不做距离判断、不维护加载队列——这些由 ECS 管理。
 
 ---
 
@@ -266,7 +299,7 @@ resources.Load<Texture>("/assets/textures/brick_albedo")  // VFS 自动查找
 | 异步加载 + 优先级队列 | 主线程不被 I/O 阻塞；距离优先级确保近景资源优先加载 |
 | GPU 资源在渲染线程创建 | 遵循 Vulkan 线程安全模型；避免 Worker 线程直接操作 VkDevice |
 | 引用计数自动卸载 | 无手动释放，无悬垂指针；延迟 2-3 帧释放 GPU 资源确保 GPU 完成使用 |
-| Fallback 资源（粉色棋盘格） | 加载失败不崩溃；开发者立即可见问题资源 |
+| 显式错误返回（不自动回退） | 引擎核心 `Get<T>()` 失败返回 `Err`，不提供默认贴图/模型；编辑器层可显式 `UnwrapOr(ErrorTexture)` 做可视化回退。静默回退掩盖真实问题，使资产管线 bug 难以发现 |
 | 三阶段管线（Import→Cook→Runtime） | 职责分离：Import 处理格式多样性，Cook 处理平台优化，Runtime 只负责加载。Import/Cook 永远不触碰运行时内存 |
 | .ductasset 作为中间格式 | Editor 需要快速预览而不必执行完整 Cook。.ductasset 保留元数据供 Editor 检查 |
 | .ductbundle 作为运行时唯一格式 | 单一二进制 Blob，支持内存映射，GPU-ready。运行时无解析开销 |

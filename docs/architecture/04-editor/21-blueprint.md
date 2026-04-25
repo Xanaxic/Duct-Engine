@@ -1,4 +1,4 @@
-# L10b: Visual Scripting (Blueprint)
+# L10: Visual Scripting (Blueprint)
 
 ## 职责
 
@@ -11,7 +11,6 @@
 - `04-ecs.md` — 蓝图通过 ECS API 操作 Entity/Component
 - `10-scripting.md` — 蓝图层与 Lua 脚本并列，共享 ECS 绑定
 - `14-serialization.md` — 蓝图序列化（节点图→资源文件）
-- `11-editor.md` — Blueprint Editor 面板
 
 ---
 

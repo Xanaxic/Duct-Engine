@@ -8,7 +8,7 @@ Platform 层是引擎最低层，所有其他模块通过它访问 OS 能力。�
 
 ## 依赖
 
-- 无（最底层）
+- `05-infrastructure/error-policy.md` — `Result<T>` 返回类型、`DUCT_ASSERT`/`DUCT_VERIFY` 宏、错误处理合约
 - 外部依赖：SDL3
 
 ---
@@ -816,11 +816,11 @@ Clipboard:
 
 ```
 IPlatformBackend (接口):
-  Init(desc: PlatformInitDesc) → bool
-  Shutdown()
+  Init(desc: PlatformInitDesc) → Result<void>
+  Shutdown() → void
 
   // 窗口
-  CreateWindow(desc: WindowDesc) → WindowHandle
+  CreateWindow(desc: WindowDesc) → Result<WindowHandle>
   DestroyWindow(handle: WindowHandle)
   GetNativeWindowHandle(handle: WindowHandle) → NativeHandle
 
@@ -852,12 +852,14 @@ IPlatformBackend (接口):
 
 ## 接口（供上层调用的完整 API 摘要）
 
+> **按照 error-policy.md 规范，所有可能失败的初始化、创建、加载操作返回 `Result<T>`。状态查询类 API 保留 `bool`。**
+
 ```
 // ═══════════════════════════════════════════
 // 生命周期
 // ═══════════════════════════════════════════
 
-Platform::Init(desc: PlatformInitDesc) → bool
+Platform::Init(desc: PlatformInitDesc) → Result<Platform>
   PlatformInitDesc:
     appName: string
     appVersion: int3 (major, minor, patch)
@@ -865,14 +867,14 @@ Platform::Init(desc: PlatformInitDesc) → bool
     enableGamepad: bool = true      // Gamepad 子系统
     enableHID: bool = false         // HID 设备
 
-Platform::Shutdown()
+Platform::Shutdown() → void
 Platform::IsRunning() → bool
 
 // ═══════════════════════════════════════════
 // 窗口
 // ═══════════════════════════════════════════
 
-platform.CreateWindow(desc: WindowDesc) → Window
+platform.CreateWindow(desc: WindowDesc) → Result<Window>
 platform.GetMainWindow() → Window
 platform.GetAllWindows() → Window[]
 platform.GetFocusedWindow() → Window
@@ -907,7 +909,7 @@ Window:
   // Vulkan 关键接口
   GetNativeHandle() → NativeWindowHandle  // HWND / X11 Window / Wayland Surface
   GetRequiredVulkanExtensions() → string[]   // VK_KHR_surface + 平台扩展
-  CreateVulkanSurface(instance: VkInstance) → VkSurfaceKHR
+  CreateVulkanSurface(instance: VkInstance) → Result<VkSurfaceKHR>
 
 // ═══════════════════════════════════════════
 // 显示管理
@@ -964,8 +966,8 @@ Input:
 // ═══════════════════════════════════════════
 
 InputActionManager:
-  LoadActionMap(path: string)         // 从 JSON 文件加载
-  ReloadActionMap()                   // 热重载（编辑器开发用）
+  LoadActionMap(path: string) → Result<ActionMap>    // 从 JSON 文件加载
+  ReloadActionMap() → Result<void>                   // 热重载（编辑器开发用）
   GetAction(name: string) → float     // 持续值
   GetActionDown(name: string) → bool  // 本帧刚按下
   GetActionUp(name: string) → bool    // 本帧刚释放
@@ -1018,7 +1020,14 @@ Clipboard:
 ### 初始化流程
 
 ```
-Platform::Init():
+auto result = Platform::Init(desc);
+if (!result) {
+    // SDL_Init 失败已由 Fatal() 处理；其他初始化失败返回 Err
+    return result.GetError();
+}
+auto& platform = *result;
+
+Platform::Init() 内部流程:
   1. SDL_SetAppMetadata(appName, appVersion, appIdentifier)
        // SDL3 新增：设置应用元数据（影响窗口类名、日志标签）
 
@@ -1028,15 +1037,20 @@ Platform::Init():
        SDL_INIT_HAPTIC     // 震动（预留）
        SDL_INIT_AUDIO      // 音频（可选，或由 Audio 模块自行初始化）
        SDL_INIT_EVENTS     // 事件系统
+       // 失败时 Fatal("Platform", "SDL_Init failed")
 
   3. 初始化 DisplayManager：枚举所有显示器
 
-  4. 创建主窗口：SDL_CreateWindowWithProperties()
+  4. 创建主窗口：
+       auto windowResult = platform.CreateWindow(mainWindowDesc);
+       if (!windowResult) { return windowResult.GetError(); }
 
   5. 初始化 EventQueue（ring buffer）
 
   6. 初始化 Input System：
-       - 加载默认 ActionMap（default_actions.json）
+       - 加载默认 ActionMap：
+           auto actionResult = InputActionManager::LoadActionMap("default_actions.json");
+           if (!actionResult) { /* LOG_WARN + 使用默认绑定 */ }
        - 初始化 InputContextStack（push "Global" context）
        - 初始化 Gamepad 子系统
 
@@ -1048,7 +1062,7 @@ Platform::Init():
 ### 关闭流程
 
 ```
-Platform::Shutdown():
+Platform::Shutdown() → void:
   1. 保存当前 ActionMap 配置（若有修改）
   2. 销毁所有窗口（SDL_DestroyWindow）
   3. 注销事件订阅
@@ -1059,16 +1073,17 @@ Platform::Shutdown():
 
 ## 错误处理策略
 
-Platform 层错误通常是致命的——没有窗口意味着引擎无法运行：
+按照 `05-infrastructure/error-policy.md` 规范，Platform 层错误处理遵循以下合约：
 
 | 场景 | 处理 |
 |------|------|
-| SDL_Init 失败 | 日志记录错误 → 弹出系统消息框 → 返回 false |
-| 窗口创建失败 | 日志 + 消息框 + 返回 null WindowHandle |
-| Vulkan surface 创建失败 | 透传错误（不在此层处理） |
-| Gamepad 初始化失败 | 非致命，log warning，继续运行 |
-| ActionMap JSON 解析失败 | 日志 + 使用默认绑定 |
-| 事件队列溢出（ring buffer 满） | 丢弃最旧事件 + log warning（极罕见） |
+| SDL_Init 失败 | `Fatal("Platform", "SDL_Init failed")` — 引擎无法继续运行 |
+| 窗口创建失败 | `Result<Window>::Err(ErrorCode::Unknown, "Window creation failed")` |
+| Vulkan surface 创建失败 | `Result<VkSurfaceKHR>::Err(ErrorCode::Unknown, "Vulkan surface creation failed")` — 透传给调用方 |
+| Gamepad 初始化失败 | 非致命，`DUCT_LOG_WARN`，继续运行 |
+| ActionMap JSON 解析失败 | `Result<ActionMap>::Err(ErrorCode::FileCorrupted, ...)` + 使用默认绑定 |
+| ActionMap 热重载失败 | `Result<void>::Err(ErrorCode::HotReloadFailed, ...)` + 保留旧绑定 |
+| 事件队列溢出（ring buffer 满） | 丢弃最旧事件 + `DUCT_LOG_WARN`（极罕见） |
 | DPI 变化 | 非错误，正常事件处理 |
 
 **调试构建中的额外检查**：

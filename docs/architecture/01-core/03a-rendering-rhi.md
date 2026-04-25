@@ -1,4 +1,4 @@
-# L2: Rendering RHI & Frame Graph
+# L2a: Rendering RHI & Frame Graph
 
 ## 职责
 
@@ -8,6 +8,7 @@
 
 - `01-platform.md` , 获取窗口 native handle 创建 VkSurface，处理窗口事件（Resize）。
 - `02-core-foundation.md` , 使用 Math 库进行矩阵运算，Memory 库进行内存分配，Profiler 进行性能标记，Threading 进行多线程录制。
+- `05-infrastructure/error-policy.md` , `Result<T>` 返回类型、`ErrorCode` 枚举、错误处理合约。
 
 ---
 
@@ -327,6 +328,8 @@ Duct Engine 使用 **Vulkan Memory Allocator (VMA)** 进行显存管理.
 
 ### 14. 详细 RHI 接口定义 (RHI API Detail)
 
+> **按照 error-policy.md 规范，资源创建、编译、映射等可能失败的操作返回 `Result<T>`。设备状态查询保留原始返回类型。**
+
 ```cpp
 namespace duct::rhi {
 
@@ -336,15 +339,15 @@ public:
     virtual void End() = 0;
     
     // 状态设置
-    virtual void SetPipeline(RHIPipeline* pipeline) = 0;
-    virtual void SetDescriptorSet(uint32_t index, RHIDescriptorSet* set) = 0;
+    virtual void SetPipeline(RHIPipeline& pipeline) = 0;
+    virtual void SetDescriptorSet(uint32_t index, RHIDescriptorSet& set) = 0;
     virtual void SetViewport(const Viewport& viewport) = 0;
     virtual void SetScissor(const Rect& scissor) = 0;
     
     // 绘制操作
     virtual void Draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) = 0;
     virtual void DrawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance) = 0;
-    virtual void DrawIndirect(RHIBuffer* buffer, uint64_t offset, uint32_t drawCount, uint32_t stride) = 0;
+    virtual void DrawIndirect(RHIBuffer& buffer, uint64_t offset, uint32_t drawCount, uint32_t stride) = 0;
     virtual void DrawMeshTasks(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ) = 0;
     
     // 计算操作
@@ -360,14 +363,14 @@ public:
 
 class RHIDevice {
 public:
-    virtual RHIBuffer* CreateBuffer(const BufferDesc& desc) = 0;
-    virtual RHITexture* CreateTexture(const TextureDesc& desc) = 0;
-    virtual RHIPipeline* CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) = 0;
-    virtual RHIPipeline* CreateComputePipeline(const ComputePipelineDesc& desc) = 0;
-    virtual RHIDescriptorSet* AllocateDescriptorSet(RHIDescriptorLayout* layout) = 0;
+    virtual Result<RHIBuffer> CreateBuffer(const BufferDesc& desc) = 0;
+    virtual Result<RHITexture> CreateTexture(const TextureDesc& desc) = 0;
+    virtual Result<RHIPipeline> CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) = 0;
+    virtual Result<RHIPipeline> CreateComputePipeline(const ComputePipelineDesc& desc) = 0;
+    virtual Result<RHIDescriptorSet> AllocateDescriptorSet(RHIDescriptorLayout& layout) = 0;
     
-    virtual void Submit(RHICommandList* cmdList, RHISemaphore* wait, RHISemaphore* signal, RHIFence* fence) = 0;
-    virtual void Present(RHISwapchain* swapchain, RHISemaphore* wait) = 0;
+    virtual void Submit(RHICommandList& cmdList, RHISemaphore* wait, RHISemaphore* signal, RHIFence* fence) = 0;
+    virtual void Present(RHISwapchain& swapchain, RHISemaphore* wait) = 0;
 };
 
 } // namespace duct::rhi
@@ -462,6 +465,8 @@ public:
 
 ### 29. 对外接口摘要
 
+> **按照 error-policy.md 规范，资源创建、编译、映射等可能失败的操作返回 `Result<T>`。设备状态查询保留原始返回类型。**
+
 ```cpp
 namespace duct::rhi {
 
@@ -474,23 +479,23 @@ struct RHIConfig {
 class RHIDevice {
 public:
     // 生命周期
-    void Init(const RHIConfig& config);
-    void Shutdown();
+    static auto Init(const RHIConfig& config) -> Result<RHIDevice>;
+    void Shutdown() -> void;
 
     // 帧控制
     void BeginFrame();
     void EndFrame();
 
     // 资源创建
-    RHIBuffer* CreateBuffer(const BufferDesc& desc, const void* initialData = nullptr);
-    RHITexture* CreateTexture(const TextureDesc& desc, const void* initialData = nullptr);
-    RHIPipeline* CreateGraphicsPipeline(const GraphicsPipelineDesc& desc);
-    RHIPipeline* CreateComputePipeline(const ComputePipelineDesc& desc);
-    RHIDescriptorSet* AllocateDescriptorSet(RHIDescriptorLayout* layout);
+    auto CreateBuffer(const BufferDesc& desc, const void* initialData = nullptr) -> Result<RHIBuffer>;
+    auto CreateTexture(const TextureDesc& desc, const void* initialData = nullptr) -> Result<RHITexture>;
+    auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) -> Result<RHIPipeline>;
+    auto CreateComputePipeline(const ComputePipelineDesc& desc) -> Result<RHIPipeline>;
+    auto AllocateDescriptorSet(RHIDescriptorLayout& layout) -> Result<RHIDescriptorSet>;
 
     // 提交与呈现
-    void Submit(RHICommandList* cmdList, RHISemaphore* wait, RHISemaphore* signal, RHIFence* fence);
-    void Present(RHISwapchain* swapchain, RHISemaphore* wait);
+    void Submit(RHICommandList& cmdList, RHISemaphore* wait, RHISemaphore* signal, RHIFence* fence);
+    void Present(RHISwapchain& swapchain, RHISemaphore* wait);
 
     // 调试绘制
     void DebugDrawLine(const vec3& from, const vec3& to, const vec4& color);

@@ -8,7 +8,7 @@
 | 目标类型 | **纯 3D** |
 | 渲染后端 | **Vulkan 1.3+** |
 | 窗口/输入 | **SDL3** |
-| 架构风格 | **ECS**（Archetype-based） |
+| 架构风格 | **ECS**（EnTT-based） |
 | 工作流 | **引擎 + 编辑器 + 脚本** |
 
 ---
@@ -23,16 +23,16 @@
 | L1 | Core Foundation | 02-core-foundation | Math, memory allocators, JobSystem, VFS, logging, profiler, CVar, TypeRegistry |
 | L2a | Rendering RHI | 03a-rendering-rhi | Vulkan 1.3 abstractions, Frame Graph core, shader system |
 | L2b | GPU Resource Bridge | 03b-gpu-resource-bridge | GPU resource lifecycle, upload queue, descriptor allocation, bindless table |
-| L3 | ECS & Serialization | 04-ecs, 14-serialization | Archetype ECS, component reflection, binary/TOML serialization |
-| L4 | Resource & Scene Renderer | 06-resource, 03c-rendering-scene | Asset pipeline, PBR rendering, GPU culling, lighting, post-processing |
-| L5 | Scene | 05-scene-world | Transform hierarchy, spatial queries (loose octree), visibility, LOD, streaming |
+| L3 | ECS & Serialization | 04-ecs, 14-serialization | EnTT-based ECS, System DAG, component reflection, binary/TOML serialization |
+| L4 | Resource & Post-Processing | 06-resource, 16-post-processing | Asset pipeline, async loading, GUID; Bloom, TAA, DOF, SSAO, tonemapping |
+| L5 | Scene, VFX & Scene Renderer | 05-scene-world, vfx-particles, 03c-rendering-scene | Transform hierarchy, spatial queries, visibility, LOD; GPU compute particles; PBR rendering, GPU culling, lighting |
 | L6 | Physics, Animation, Camera, Save | 07-physics, 08-animation, 24-camera, 25-save-system | Jolt physics, skeletal animation, camera system, save/load |
-| L7 | Audio, World Building | 09-audio, 17-terrain, 18-ocean, 19-pcg, 23-ai-navigation | 3D spatial audio, terrain, ocean, PCG, AI navmesh |
+| L7 | Audio & World Building | 09-audio, 17-terrain, 18-ocean, 19-pcg, 23-ai-navigation | 3D spatial audio, terrain, ocean, PCG, AI navmesh |
 | L8 | Scripting | 10-scripting | Lua scripting, hot reload, World API |
 | L9 | Runtime UI | 13-runtime-ui | ImGui runtime UI, HUD, menus |
-| L10 | Blueprint | 21-blueprint | Visual scripting, node graph |
-| L11 | Editor Core | 11-editor | ImGui docking editor, panels, undo/redo |
-| L12 | Application | 12-application | Game loop, module init/shutdown, build variants |
+| L10 | Blueprint & Material Editor | 21-blueprint, 20-material-editor | Visual scripting, node graph; material & shader editor |
+| L11 | Editor & Sequencer | 11-editor, 22-sequencer | ImGui docking editor, panels, undo/redo; cinematic timeline |
+| L12 | Application & Infrastructure | 12-application, 26-networking, 27-localization, 30-debugging | Game loop, module lifecycle; networking; localization; debugging tools |
 
 **层级原则**：
 - 上层依赖下层，下层不知上层
@@ -40,7 +40,7 @@
 - L0–L3 为**引擎核心**，L4–L12 为**引擎功能**
 - L2a RHI 与 L3 ECS/Serialization **互不依赖**——RHI 可独立于 ECS 先行构建
 - L2b GPU Bridge 依赖 L2a RHI，但不依赖 L3 ECS
-- L4 Scene Renderer 依赖 L2a + L2b + L3 + L4 Resource + L5 Scene
+- L5 Scene Renderer 依赖同层的 L5 Scene——同层单向依赖，类似 L3 的 ECS/Serialization 关系
 
 ---
 
@@ -101,7 +101,7 @@
 - L2b GPU Bridge 依赖 L2a RHI + L1 Core（不依赖 ECS）
 - L3 ECS/Serialization 仅依赖 L1 Core（不依赖 L2）
 - L4 Resource 依赖 L2b GPU Bridge + L3 ECS + L3 Serialization
-- L4 Scene Renderer 依赖 L2a RHI + L2b GPU Bridge + L3 ECS + L4 Resource + L5 Scene
+- L5 Scene Renderer 依赖 L2a RHI + L2b GPU Bridge + L3 ECS + L4 Resource + L5 Scene（同层单向依赖）
 - L5 Scene 依赖 L3 ECS（用于 transform hierarchy、空间结构）
 
 ---
@@ -140,7 +140,7 @@ docs/architecture/
 │   ├── 03b-gpu-resource-bridge.md L2b: GPU 资源生命周期
 │   ├── 03c-rendering-scene.md   L4: PBR/光照/场景渲染器
 │   ├── 03-rendering.md          ⚠️ DEPRECATED: 已拆分为 03a/03b/03c，保留作参考
-│   ├── 04-ecs.md                Archetype ECS 核心
+│   ├── 04-ecs.md                EnTT ECS 核心
 │   └── 14-serialization.md      序列化/反射/版本兼容
 │
 ├── 02-systems/                 ← 功能系统 (L4–L9)

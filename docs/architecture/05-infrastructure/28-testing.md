@@ -37,7 +37,7 @@
 |------|---------|
 | Math | 向量/矩阵/四元数运算正确性、边界、NaN |
 | Memory | 分配器泄漏、对齐、OOM 处理 |
-| ECS | Entity 创建/销毁、Component 读写、Archetype 迁移、Query 正确性 |
+| ECS | Entity 创建/销毁、Component 读写、组件迁移、Query 正确性 |
 | Serialization | 序列化→反序列化往返一致性、版本迁移 |
 | Job System | 并行正确性（无 data race）、工作窃取 |
 | Resource | Handle 引用计数、加载/卸载生命周期 |
@@ -112,11 +112,13 @@ CI Pipeline:
 ### Golden Image CI（独立 Job）
 
 ```
-Golden Image Pipeline (self-hosted GPU runner 或 SwiftShader CI):
+Golden Image Pipeline (self-hosted GPU runner, 固定真实 GPU):
   1. Build (DUCT_HEADLESS + DUCT_HEADLESS_RENDER)
-  2. Golden Image Tests (headless-render 模式, 需要 GPU 或 SwiftShader)
+  2. Golden Image Tests (headless-render 模式, 需要 Tier 1 真实 GPU)
   3. 差异报告生成（失败时上传 diff 图片到 Artifacts）
 ```
+
+> **Golden Image 测试不能用 SwiftShader。** SwiftShader 的渲染输出与真实 GPU 存在像素级偏差，无法通过差异 < 0.5% 的验证。Golden Image 测试必须在固定型号的 Tier 1 GPU 上运行以保证结果可复现。SwiftShader 仅用于 RHI 单元测试和管线验证。
 
 ### 推荐 CI 平台
 
@@ -137,9 +139,9 @@ Golden Image Test:
   5. 差异 < 0.5% → PASS
 ```
 
-**运行模式**：黄金图像测试需要 `duct_headless` 以 `--headless-render` 标志（或编译宏 `DUCT_HEADLESS_RENDER`）启动，即 headless-render 模式。该模式初始化 Vulkan RHI（via SwiftShader 或真实 GPU）和 Scene Renderer，渲染到离屏 Framebuffer，不创建 Swapchain。
+**运行模式**：黄金图像测试需要 `duct_headless` 以 `--headless-render` 标志（或编译宏 `DUCT_HEADLESS_RENDER`）启动，即 headless-render 模式。该模式初始化 Vulkan RHI（via 真实 GPU）、GPU Resource Bridge 和 Scene Renderer，渲染到离屏 Framebuffer，不创建 Swapchain。
 
-> **注意**：黄金图像测试需要 GPU（或 SwiftShader），运行在 headless-render 模式。普通 CI 单元测试使用 headless-norender 模式，不需要 GPU。详见 `12-application.md` Headless 模式初始化章节。
+> **注意**：黄金图像测试**只能用 Tier 1 真实 GPU**——SwiftShader 的像素输出与真实 GPU 不一致，无法用于金标准对比。普通 CI 单元测试使用 headless-norender 模式，不需要 GPU。详见 `12-application.md` Headless 模式初始化章节和 `gpu-feature-profile.md` Tier 定义。
 
 **挑战**：不同 GPU/驱动可能产生微小差异 → 容忍度调大，或指定测试 GPU。
 

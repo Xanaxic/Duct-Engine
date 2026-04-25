@@ -23,35 +23,36 @@ Duct Engine/
 │   │   ├── log/
 │   │   └── profiler/
 │   ├── platform/                  ← L0: Platform (SDL3)
-│   ├── rendering/                 ← L2: Rendering (Vulkan)
-│   │   ├── rhi/
-│   │   ├── frame_graph/
-│   │   ├── pbr/
-│   │   ├── lighting/
-│   │   ├── shader/
-│   │   └── post_process/
+│   ├── rendering/                 ← L2a/L2b/L4: Rendering (Vulkan)
+│   │   ├── rhi/                   ← L2a: RHI (duct_rhi)
+│   │   ├── gpu_bridge/            ← L2b: GPU Resource Bridge (duct_gpu_bridge)
+│   │   ├── frame_graph/           ← L2a: Frame Graph
+│   │   ├── pbr/                   ← L4: PBR (duct_scene_renderer)
+│   │   ├── lighting/              ← L4: Lighting (duct_scene_renderer)
+│   │   ├── shader/                ← L2a: Shader System
+│   │   └── post_process/          ← L4: Post-Processing (duct_postprocess)
 │   ├── ecs/                       ← L3: ECS Core
 │   ├── scene/                     ← L5: Scene & World
 │   ├── resource/                  ← L4: Resource Management
-│   ├── physics/                   ← L7: Physics (Jolt)
-│   ├── animation/                 ← L8: Animation
-│   ├── audio/                     ← L9: Audio
-│   ├── ui/                        ← L?: Runtime UI
-│   ├── scripting/                 ← L10: Scripting (Lua)
-│   ├── editor/                    ← L11: Editor
-│   ├── serialization/             ← L?: Reflection & Serialization
-│   ├── camera/                    ← L?: Camera
-│   ├── ai/                        ← L?: AI/Navigation
-│   ├── terrain/                   ← L?: Terrain
-│   ├── ocean/                     ← L?: Ocean
-│   ├── pcg/                       ← L?: Procedural Generation
-│   ├── blueprint/                 ← L?: Blueprint
-│   ├── sequencer/                 ← L?: Sequencer
-│   ├── network/                   ← L?: Networking
-│   ├── vfx/                       ← L?: VFX/Particles
-│   ├── save/                      ← L?: Save System
-│   ├── localization/              ← L?: Localization
-│   └── application/               ← L12: Application Layer
+│   ├── physics/                   ← L6: Physics (Jolt)
+│   ├── animation/                 ← L6: Animation
+│   ├── audio/                     ← L7: Audio
+│   ├── ui/                        ← L9: Runtime UI
+│   ├── scripting/                 ← L8: Scripting (Lua)
+│   ├── editor/                    ← L11: Editor Core
+│   ├── serialization/             ← L3: Reflection & Serialization
+│   ├── camera/                    ← L6: Camera
+│   ├── ai/                        ← L7: AI/Navigation
+│   ├── terrain/                   ← L7: Terrain
+│   ├── ocean/                     ← L7: Ocean
+│   ├── pcg/                       ← L7: Procedural Generation
+│   ├── blueprint/                 ← L10: Blueprint
+│   ├── sequencer/                 ← L11: Sequencer
+│   ├── network/                   ← L9: Networking
+│   ├── vfx/                       ← L5: VFX/Particles (duct_vfx)
+│   ├── save/                      ← L6: Save System
+│   ├── localization/              ← L7: Localization
+│   └── application/               ← L12: Application
 │
 ├── editor-app/                    ← 编辑器可执行文件
 │   └── main.cpp
@@ -256,8 +257,8 @@ vcpkg.json 在项目根目录:
 
 | 层次 | 内容 | 谁维护 |
 |------|------|--------|
-| 引擎核心 (L0–L5) | 平台、渲染、ECS、资源、场景 | 引擎开发 |
-| 引擎功能 (L6–L12) | 物理、动画、音频、UI、脚本、编辑器 | 引擎开发 |
+| 引擎核心 (L0–L3) | 平台、核心、渲染RHI/GPU Bridge、ECS、序列化 | 引擎开发 |
+| 引擎功能 (L4–L12) | 资源、场景渲染、场景、物理、动画、音频、UI、脚本、编辑器 | 引擎开发 |
 | 游戏特定 System | 自定义 ECS System | 游戏开发 |
 | 游戏特定 Component | 自定义数据结构 | 游戏开发 |
 | 游戏资产 | 纹理、模型、场景 | 美术/策划 |

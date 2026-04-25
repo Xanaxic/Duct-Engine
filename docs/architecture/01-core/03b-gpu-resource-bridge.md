@@ -2,7 +2,7 @@
 
 ## 职责
 
-GPU Resource Bridge 是 L2b 层模块，管理 GPU 侧资源生命周期（纹理、缓冲区、描述符分配），独立于 ECS 和资产管线。它提供上传队列、描述符分配、Bindless 表管理、管线缓存和 GPU 显存追踪——即时模式渲染（L2 RHI 用户）和 ECS 驱动的场景渲染（L4 Scene Renderer）所需的一切 GPU 资源基础设施。
+GPU Resource Bridge 是 L2b 层模块，管理 GPU 侧资源生命周期（纹理、缓冲区、描述符分配），独立于 ECS 和资产管线。它提供上传队列、描述符分配、Bindless 表管理、管线缓存和 GPU 显存追踪——即时模式渲染（L2 RHI 用户）和 ECS 驱动的场景渲染（L5 Scene Renderer）所需的一切 GPU 资源基础设施。
 
 **它不是资产系统**——不知道 `.ductbundle` 文件或 GUID。它管理 GPU 对象，不管理游戏概念。
 
@@ -186,7 +186,7 @@ public:
 
 ## 被依赖
 
-- **L4-Scene Renderer**（`05-scene-world.md`）— 材质描述符绑定通过 Bindless Table 分配纹理插槽；管线创建通过 Pipeline Cache 加速；场景数据上传通过 Upload Queue。
+- **L5-Scene Renderer**（`05-scene-world.md`）— 材质描述符绑定通过 Bindless Table 分配纹理插槽；管线创建通过 Pipeline Cache 加速；场景数据上传通过 Upload Queue。
 - **L4-Resource**（`06-resource.md`）— 资源系统在加载纹理/网格后，调用 GPU Bridge 的 Upload Queue 将数据搬移到 GPU；加载完成后通过 Bindless Table 注册纹理插槽。
 - **L8-Editor**（`11-editor.md`）— 编辑器调试视图使用 Bindless Table 直接索引纹理进行预览；Profiler 覆盖层使用 Memory Tracker 数据。
 - **L6-Physics**（`07-physics.md`）— 物理调试绘制（Debug Draw）使用 Upload Queue 上传线段/三角形数据到 GPU Storage Buffer。

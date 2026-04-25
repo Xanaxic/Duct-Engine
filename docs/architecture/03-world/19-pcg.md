@@ -1,4 +1,4 @@
-# World Building: Procedural Content Generation (PCG)
+# L7: Procedural Content Generation
 
 ## 职责
 

@@ -8,7 +8,7 @@
 
 - `03a-rendering-rhi.md` (L2a-RHI) — Vulkan 扩展使用、Dynamic Rendering、Bindless 描述符、Timeline Semaphore
 - `03b-gpu-resource-bridge.md` (L2b-GPU Bridge) — Bindless 纹理表、上传队列、GPU 资源生命周期
-- `03c-rendering-scene.md` (L4-Scene Renderer) — Mesh Shading、GPU-Driven 管线、Visibility Buffer
+- `03c-rendering-scene.md` (L5-Scene Renderer) — Mesh Shading、GPU-Driven 管线、Visibility Buffer
 - `28-testing.md` (Testing) — CI/CD 集成、Golden Image 测试
 - `15-build-system.md` (Build) — 编译器/平台要求、CMake 配置
 
@@ -31,7 +31,7 @@
 |-------------|---------------|-------|
 | GPU | SwiftShader (CPU) or llvmpipe | CI testing only, not for gameplay |
 | Vulkan | 1.3 via SwiftShader | Portable, no GPU hardware needed |
-| Uses | CI validation, unit tests, editor preview with reduced quality | No mesh shader, no bindless |
+| Uses | **仅用于 RHI 单元测试和验证测试**（管线创建、Frame Graph 编译、shader 编译通过性） | 无 Mesh Shader、无 Bindless（不满足 descriptor indexing 的动态绑定特性）。**不可用于 Golden Image 测试、L5 Scene Renderer 验证、GPU-Driven Pipeline 测试**——这些需要 Tier 1 真实 GPU |
 
 ---
 
@@ -39,33 +39,51 @@
 
 These features are REQUIRED at device creation. Engine does not start without them.
 
+### 全层级必需特性（Tier 0 + Tier 1 共同要求）
+
+以下 Vulkan 1.3 核心特性在**所有模式**下都必须支持，不满足则引擎无法启动：
+
 | Feature / Extension | Vulkan 1.3 Core? | Purpose |
 |---------------------|------------------|---------|
-| `VK_KHR_dynamic_rendering` | ✅ Core | Eliminate VkRenderPass/VkFramebuffer objects. Every pass uses dynamic rendering (见 03a §1.2, §2.6) |
-| `VK_KHR_synchronization2` | ✅ Core | Simplified pipeline barriers with stage/access masks as parameters (见 03a §1.8) |
-| `VK_KHR_timeline_semaphore` | ✅ Core | GPU↔CPU timeline synchronization, replaces binary semaphores for frame tracking (见 03a §1.8) |
-| `VK_KHR_buffer_device_address` | ✅ Core | GPU buffer device addresses for bindless, GPU-driven pipeline, pointer-based access |
-| `VK_EXT_descriptor_indexing` | ✅ Core | Bindless textures: `UPDATE_AFTER_BIND`, `PARTIALLY_BOUND`, variable descriptor counts (见 03a §1.5) |
-| `VK_KHR_shader_non_semantic_info` | ✅ Core | Debug printf in shaders (development only) |
-| `VK_KHR_maintenance4` | ✅ Core | Maintenance collection — required for push descriptor compatibility |
-| `VK_EXT_scalar_block_layout` | ✅ Core | Tighter GPU buffer layouts, avoids padding waste (见 03a §10, 03c §16) |
+| `VK_KHR_dynamic_rendering` | ✅ Core | Eliminate VkRenderPass/VkFramebuffer objects |
+| `VK_KHR_synchronization2` | ✅ Core | Simplified pipeline barriers |
+| `VK_KHR_timeline_semaphore` | ✅ Core | GPU↔CPU timeline synchronization |
+| `VK_KHR_shader_non_semantic_info` | ✅ Core | Debug printf in shaders (dev only) |
+| `VK_KHR_maintenance4` | ✅ Core | Maintenance collection |
+
+### Tier 1 专属特性（仅真实 GPU 需要）
+
+以下特性在 Tier 1 模式下**必须支持**，Tier 0（SwiftShader）下**不考虑**：
+
+| Feature | Purpose | Tier 0 Fallback |
+|---------|---------|-----------------|
+| `VK_KHR_buffer_device_address` | GPU buffer device addresses for GPU-driven pipeline | Skip GPU-driven path, use vertex/index buffers |
+| `VK_EXT_descriptor_indexing` | Bindless textures: UPDATE_AFTER_BIND, PARTIALLY_BOUND | Skip L5 Scene Renderer entirely — Tier 0 only runs RHI unit tests |
+| `VK_EXT_scalar_block_layout` | Tighter GPU buffer layouts | Not used by RHI core tests |
 
 ### Vulkan 1.3 Feature Struct Enablement
 
-At `VkDeviceCreateInfo` time, the engine enables:
+**全层级启用（Tier 0 + Tier 1）**：
 
 ```cpp
 VkPhysicalDeviceVulkan13Features features13{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
 features13.dynamicRendering = VK_TRUE;
 features13.synchronization2 = VK_TRUE;
 features13.timelineSemaphore = VK_TRUE;
-features13.bufferDeviceAddress = VK_TRUE;
-features13.descriptorBindingPartiallyBound = VK_TRUE;
-features13.descriptorBindingVariableDescriptorCount = VK_TRUE;
-features13.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
 features13.shaderNonSemanticInfo = VK_TRUE;
 features13.maintenance4 = VK_TRUE;
 // Verify all requested features are supported before device creation
+```
+
+**Tier 1 额外启用（检测后条件开启）**：
+
+```cpp
+if (profile.SupportsTier1()) {
+    features13.bufferDeviceAddress = VK_TRUE;
+    features13.descriptorBindingPartiallyBound = VK_TRUE;
+    features13.descriptorBindingVariableDescriptorCount = VK_TRUE;
+    features13.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+}
 ```
 
 ---
@@ -149,9 +167,16 @@ struct GPUFeatureProfile {
     uint32_t maxBindlessSlots;      // Max descriptor count for bindless table
     uint32_t maxMeshOutputVertices; // Mesh shader output limit
 
+    // Device identity
+    VkPhysicalDeviceType deviceType; // VK_PHYSICAL_DEVICE_TYPE_CPU → Tier 0 (SwiftShader)
+
     // Derived
     auto SupportsTier1() const -> bool { return meshShading && fragmentShadingRate; }
-    auto SupportsTier0() const -> bool { return true; /* SwiftShader always works */ }
+    auto SupportsTier0() const -> bool {
+        // Tier 0 = SwiftShader (or equivalent CPU Vulkan) with Vulkan 1.3 core features
+        // Does NOT require mesh shader, bindless, or descriptor indexing dynamic features
+        return deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;  // Only CPU-based Vulkan implementations
+    }
 };
 
 // Called during Renderer::Init()
@@ -163,11 +188,11 @@ auto DetectGPUFeatureProfile(VkPhysicalDevice, VkSurfaceKHR) -> GPUFeatureProfil
 ### Detection Flow
 
 1. Enumerate `VkPhysicalDevice` list.
-2. For each device, query `VkPhysicalDeviceVulkan13Features` — reject if any required feature is unsupported.
+2. For each device, query `VkPhysicalDeviceVulkan13Features` — reject if any **全层级必需** 1.3 core feature is unsupported (dynamicRendering, synchronization2, timelineSemaphore, maintenance4).
 3. Query device extensions via `vkEnumerateDeviceExtensionProperties`.
-4. Populate `GPUFeatureProfile` from extension presence + feature queries.
+4. Populate `GPUFeatureProfile` from extension presence + feature queries — Tier 1 features (bufferDeviceAddress, descriptor indexing, mesh shader, VRS) are checked but not required for Tier 0.
 5. Query `VkPhysicalDeviceMemoryProperties2` for VRAM budget.
-6. Select the best device that passes Tier 1. If none, fall back to Tier 0 (SwiftShader) with a warning log.
+6. Select the best device that passes Tier 1. If none, fall back to Tier 0 (SwiftShader) with a warning log and a `DUCT_LOG_WARN("No Tier 1 GPU found — running in reduced validation mode.")`. Tier 0 devices only run RHI unit/validation tests, never Scene Renderer or golden image tests.
 
 ### Device Selection Priority
 
@@ -274,6 +299,6 @@ Target budgets for Tier 1 (4 GB VRAM, 1080p):
 
 - `03a-rendering-rhi.md` (L2a-RHI) — RHI 初始化时查询 `GPUFeatureProfile` 决定启用哪些特性
 - `03b-gpu-resource-bridge.md` (L2b-GPU Bridge) — Bindless 表大小由 `maxBindlessSlots` 决定
-- `03c-rendering-scene.md` (L4-Scene Renderer) — 几何管线路径由 `meshShading` 标志决定
+- `03c-rendering-scene.md` (L5-Scene Renderer) — 几何管线路径由 `meshShading` 标志决定
 - `28-testing.md` (Testing) — CI 矩阵和 GPU 要求由本文档定义
 - `12-application.md` (L12-Application) — 启动时设备选择逻辑参考 `DetectGPUFeatureProfile`

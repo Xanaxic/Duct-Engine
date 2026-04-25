@@ -1,4 +1,4 @@
-# L4: Rendering — Scene Renderer
+# L5: Rendering — Scene Renderer
 
 > 本模块使用 ECS Query 从 Scene 模块读取可见实体数据，生成 Frame Graph 的渲染 Pass。它不写回 ECS 数据，仅读取。
 
@@ -12,7 +12,7 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 
 ## Scene ↔ Renderer 数据契约
 
-Scene Renderer 与 Scene 模块（L5，见 05-scene-world.md）之间通过以下数据契约交互：
+Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.md）之间通过以下数据契约交互：
 
 ### Scene 提供给 Renderer（只读）
 
@@ -44,10 +44,10 @@ Scene Renderer 与 Scene 模块（L5，见 05-scene-world.md）之间通过以�
 
 - `03a-rendering-rhi.md` (L2-RHI & Frame Graph) — 提供 RHI 设备、命令录制、Frame Graph 编排与执行、Pass 声明机制
 - `03b-gpu-resource-bridge.md` (L2b-GPU Resource Bridge) — 提供 GPU 缓冲区/纹理分配、上传环形缓冲区、Bindless 描述符管理、管线缓存
-- `04-ecs.md` (L3-ECS) — 提供 World、Query、Archetype 遍历，读取 MeshRenderer/Light/Camera/Transform/VisibilityState 等组件
+- `04-ecs.md` (L3-ECS) — 提供 World、View/Group (ECS Query) 迭代，读取 MeshRenderer/Light/Camera/Transform/VisibilityState 等组件
 - `14-serialization.md` (L3-Serialization) — 材质参数的序列化与反序列化（TOML 格式）
 - `06-resource.md` (L4-Resource) — 提供 Mesh、Texture、Material 资产的加载与句柄，通过 GPU Resource Bridge 创建 GPU 资源
-- `05-scene-world.md` (L5-Scene) — 提供可见性剔除结果（VisibilityState）、LOD 选择（SelectedLOD）、空间查询
+- `05-scene-world.md` (L5-Scene，同层单向依赖) — 提供可见性剔除结果（VisibilityState）、LOD 选择（SelectedLOD）、空间查询
 
 **不依赖**：L6-Physics、L7-Audio、L8-Animation、L9-AI/Nav、L10-Scripting、L11-Editor 等上层模块。
 
@@ -147,7 +147,7 @@ Scene Renderer 与 Scene 模块（L5，见 05-scene-world.md）之间通过以�
     - 透明物体不进入 Visibility Buffer，而是使用传统的 Forward 渲染。
     - 按照从后往前的顺序进行绘制。
 - **LOD 切换**：
-    - 结合 Scene 模块的 LOD 系统（L5，见 05-scene-world.md）。
+    - 结合 Scene 模块的 LOD 系统（L5，同层，见 05-scene-world.md）。
     - Renderer 读取 `SelectedLOD` 组件选择对应精度的 Mesh 和 Shader。
     - 远距离物体切换到简化 Shader（如禁用复杂的 ClearCoat 计算）。
 - **抖动混合 (Dithered Blending)**：
@@ -255,7 +255,7 @@ struct GPU_MaterialData {
 为了清晰描述 Scene Renderer 各子系统如何协作，以下是单帧渲染的数据流向：
 
 1. **场景采集 (Scene Gathering)**：
-    - Scene 模块（L5，见 05-scene-world.md）的 `CullObjects` System 遍历八叉树，根据相机视锥体将剔除结果写入 `VisibilityState` 组件。
+    - Scene 模块（L5，同层，见 05-scene-world.md）的 `CullObjects` System 遍历八叉树，根据相机视锥体将剔除结果写入 `VisibilityState` 组件。
     - Renderer 通过 ECS Query（L3，见 04-ecs.md）读取 `VisibilityState`、`MeshRenderer`、`Light`、`Camera`、`LocalToWorld`、`SelectedLOD` 等组件。
     - 提取光源信息（Directional, Point, Spot）。
 2. **GPU 剔除 (GPU Culling)**：
@@ -535,7 +535,7 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 | **CSM + Shadow Atlas** | 级联阴影处理方向光，Shadow Atlas 打包点/聚光灯阴影，减少描述符切换和 Pass 切换。 |
 | **大气散射 LUT** | 预计算查找表实现实时物理大气，避免运行时积分开销。 |
 | **后处理作为 Frame Graph Pass** | 与渲染管线统一编排，自动处理资源转换和内存别名。 |
-| **Scene Renderer 位于 L4** | 正确的层级位置：高于 RHI（L2）和 ECS（L3），可同时依赖两者。不依赖 L6+ 模块，保持渲染核心的独立性。 |
+| **Scene Renderer 位于 L5** | 正确的层级位置：与 Scene 同层（L5），高于 RHI（L2）和 ECS（L3），可同时依赖两者。依赖 L5 Scene 是同层单向依赖（类似 L3 ECS/Serialization），不依赖 L6+ 模块，保持渲染核心的独立性。 |
 | **Material 模板注册** | 预定义材质模板（StandardPBR, Unlit, Glass, Skin）简化常见用例，同时支持自定义扩展。 |
 
 ---
@@ -544,4 +544,4 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 
 - `11-editor.md` (L8-Editor) — 编辑器 Viewport 使用 Scene Renderer 渲染场景，Gizmo 绘制通过自定义 Frame Graph Pass 注入
 - `08-animation.md` (L6-Animation) — 骨骼动画的 Compute Skinning 输出（Skinning Matrix Buffer）被 Scene Renderer 的 Mesh Shader 消费
-- `12-application.md` (L0-DuctRuntime) — Game Loop 调用 `SceneRenderer::Render()` 驱动每帧渲染
+- `12-application.md` (Application) — Game Loop 调用 `SceneRenderer::Render()` 驱动每帧渲染

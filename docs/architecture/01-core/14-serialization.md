@@ -1,4 +1,4 @@
-# Serialization & Reflection
+# L3: Serialization & Reflection
 
 ## 职责
 
@@ -21,7 +21,7 @@
 - `01-core/01-platform.md` — 字节序处理、平台特定类型定义。
 - `01-core/02-core-foundation.md` — 核心依赖：`xxHash64` (用于 TypeHash)、`VFS` (虚拟文件系统)、`Memory` (分配器)、`Variant` (通用值存储)、`Log` (错误报告)。
 - `01-core/04-ecs.md` — 同层协作：Serialization 通过 TypeRegistry 读取 ECS 的 Component 存储布局和 EntityHandle 结构。不直接依赖 ECS 的内部实现细节。
-- `02-systems/06-resource.md` — 资源引用：ResourceHandle 与 GUID 的相互转换、资产路径解析。
+- `02-systems/06-resource.md` — **运行时协作（非编译期依赖）**：ResourceHandle 与 GUID 的相互转换、资产路径解析通过前向声明和延迟解析实现，不引入编译期链接依赖。见 `module-registry.md` §3 关键规则。
 
 ---
 
@@ -347,10 +347,10 @@ DUCT_PROPERTY(velocity, "Velocity", PropertyHint::None, DUCT_VERSION(3))
 
 针对大型开放世界（Open World）设计的增量加载方案。
 
-> **流式序列化（Chunk-based streaming）是被 ECS 的 World Streaming 调用的底层工具，而非独立的流式系统。** ECS Sector 管理器决定 "when" 和 "what"，Serialization 提供 format 和 compression。详见 `04-ecs.md` 的 "World Streaming 所有权" 章节。
+> **流式序列化（Component-based streaming）是被 ECS 的 World Streaming 调用的底层工具，而非独立的流式系统。** ECS Sector 管理器决定 "when" 和 "what"，Serialization 提供 format 和 compression。详见 `04-ecs.md` 的 "World Streaming 所有权" 章节。
 
 ### 核心机制
-1.  **分块序列化 (Chunk-based)**：将世界划分为固定大小的网格单元（如 64x64m）。每个单元是一个独立的序列化文件。
+1.  **组件序列化 (Component-based)**：将世界划分为固定大小的网格单元（如 64x64m）。每个单元是一个独立的序列化文件。
 2.  **增量加载**：根据相机位置动态加载/卸载周围的单元。
 3.  **优先级队列**：
     -   **评分函数**：`Score = DistanceWeight * dist + VisibilityWeight * (is_in_frustum ? 0 : 1)`。
@@ -399,9 +399,29 @@ DUCT_PROPERTY(velocity, "Velocity", PropertyHint::None, DUCT_VERSION(3))
 -   **CloneContext**：在内存中快速拷贝对象，不执行 IO，仅处理指针重映射。
 
 ### 错误处理与容错
--   **资源缺失**：若引用的资源不存在，自动回退到引擎内置的 `ErrorTexture` 或 `DefaultMesh`，并记录警告日志。
--   **类型丢失**：若存档中的组件类型在当前版本代码中已删除，跳过该组件并保留其余数据，防止整个存档损坏。
--   **数据校验**：加载前验证 Checksum，防止文件损坏导致程序崩溃。
+
+按照 error-policy.md 规范，反序列化失败返回显式错误：
+
+```cpp
+auto result = Serializer::Deserialize<T>(stream);  // Result<T>
+if (!result) {
+    // result.GetError() == ErrorCode::SchemaVersionMismatch
+    // 或 ErrorCode::InvalidData
+    // 或 ErrorCode::ComponentTypeNotFound
+    return result.GetError();
+}
+```
+
+**不自动回退** — Deserialize 失败时不应替代默认对象。调用者（ECS World Load、Save System）根据 error code 决定行为：
+- `SchemaVersionMismatch` → 触发 Upgrade Pipeline（如果配置了）
+- `ComponentTypeNotFound` → 跳过该组件，保留其余数据（防止整个存档损坏）
+- `InvalidData` → 向上传播错误，由 Save System 决定是否进入安全模式
+
+**Per-Property 默认值**：仅用于 schema evolution 的字段级兼容（如新增字段用定义时的 default），不是资产级静默回退。
+
+**资源引用缺失**：反序列化遇到 ResourceHandle 引用的资源不存在时，返回 `Err(AssetNotFound)`，不自动回退到 ErrorTexture 或 DefaultMesh。编辑器层可显式调用 `UnwrapOr` 做可视化回退（见 06-resource.md）。
+
+**数据校验**：加载前验证 Checksum，防止文件损坏导致程序崩溃。校验失败返回 `Err(InvalidData)`。
 
 ---
 
@@ -470,8 +490,8 @@ namespace duct::reflect {
 
 ## 被依赖 (Downstream Dependencies)
 
-- `01-core/04-ecs.md` — 同层协作：ECS 通过 TypeRegistry 注册组件类型，Serialization 通过 TypeRegistry 读取组件布局实现序列化。ECS World Streaming 调用 Serialization 的 Chunk-based 流式序列化实现 Sector 数据持久化。
-- `02-systems/06-resource.md` — 资产文件的持久化格式。
+- `01-core/04-ecs.md` — 同层协作：ECS 通过 TypeRegistry 注册组件类型，Serialization 通过 TypeRegistry 读取组件布局实现序列化。ECS World Streaming 调用 Serialization 的 Component-based 流式序列化实现 Sector 数据持久化。
+- `02-systems/06-resource.md` — **运行时协作**：资源引用在序列化数据中存储为 GUID，加载时由 Resource 模块异步解析为 ResourceHandle（前向声明，非编译期依赖）。
 - `02-systems/25-save-system.md` — 存档系统的底层实现。
 - `04-editor/11-editor.md` — 自动生成 Inspector UI，实现 Undo/Redo。
 - `05-infrastructure/26-networking.md` — 状态同步与 RPC 的数据打包。

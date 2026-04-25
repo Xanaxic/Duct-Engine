@@ -9,7 +9,7 @@
 - `02-core-foundation.md` — JobSystem 实现（fiber-based M:N 调度、work-stealing、DAG 同步）
 - `03a-rendering-rhi.md` — Vulkan 多队列架构、Timeline Semaphore、命令录制线程模型
 - `03b-gpu-resource-bridge.md` — Upload Queue、Descriptor Allocator、Bindless Table 的线程安全策略
-- `04-ecs.md` — System DAG 并行调度、ECB 延迟修改、Chunk 访问控制
+- `04-ecs.md` — System DAG 并行调度、ECB 延迟修改、组件组访问控制
 - `06-resource.md` — 异步加载线程归属、GPU 资源创建线程约束
 - `07-physics.md` — 固定物理步进线程模型
 - `09-audio.md` — miniaudio 实时回调线程约束
@@ -46,7 +46,7 @@
 | Object | Owned By | Read Access | Write Access | Synchronization |
 |--------|----------|-------------|--------------|-----------------|
 | ECS World | Main | Job Workers（read-only Query） | Main only（ECB 延迟至 sync point） | ECB queue + sync point barrier |
-| ECS Chunk (archetype) | Main | Job Workers（concurrent read） | Main only（structural mutation） | Atomic chunk lock state |
+| ECS component group | Main | Job Workers（concurrent read） | Main only（structural mutation） | Atomic group lock state |
 | RHI Device | Render | Main（resource creation 通过代理队列） | Render only | Command queue submission fence |
 | Frame Graph | Render | None | Render only | 不共享——Render 线程独占 |
 | Swapchain | Render | Main（resize event 触发重建） | Render only | Resize flag + fence |
@@ -80,12 +80,12 @@ Bucket 3:  TransformSystem                                         (依赖 Bucke
 Bucket 4:  CullingSystem, LODSystem, RenderDataSystem             (并行)
 ```
 
-### Chunk 级并行
+### 系统级并行 within Group
 
-- 每个 System 实例处理匹配其 Query 的 Archetype
-- 多个 Job Worker 并发处理同一 System 的不同 Archetype
+- 每个 System 实例处理其 Query 匹配的组件组
+- 多个 Job Worker 并发处理同一 System 的不同组件组
 - 组件写访问追踪：`[const]` = read-only（N concurrent readers），non-const = exclusive writer
-- Chunk lock：Archetype Chunk 有 atomic lock state → Worker 遇到 locked chunk 时跳过，尝试下一个
+- Group lock：组件组有 atomic lock state → Worker 遇到 locked group 时跳过，尝试下一个
 
 ### ECB（Entity Command Buffer）延迟修改
 

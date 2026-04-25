@@ -15,7 +15,7 @@ docs/architecture/
 │   ├── 03a-rendering-rhi.md     NEW L2a: Vulkan RHI abstractions, Frame Graph core, Shader system
 │   ├── 03b-gpu-resource-bridge.md NEW L2b: GPU resource lifecycle, upload queue, descriptors, bindless
 │   ├── 03c-rendering-scene.md   NEW L4: PBR renderer, GPU culling, lighting, post-processing
-│   ├── 04-ecs.md                Archetype ECS: Entity/Component/Archetype/Chunk/System/Query/World
+│   ├── 04-ecs.md                ECS (EnTT-based): Entity/Component/View/Group/System/Query/World
 │   └── 14-serialization.md      Reflection macros, binary/TOML, schema evolution
 │
 ├── 02-systems/       (10 docs) ← Functional systems
@@ -77,8 +77,9 @@ L9:  Runtime UI  |  L8: Scripting
 L7:  Audio  |  AI/Nav  |  Terrain · Ocean · PCG
 L6:  Physics  |  Animation  |  Camera  |  Save
 L5:  Scene & World (transform hierarchy, spatial, culling)  |  VFX (particle system)
-L4:  Resource & Scene Renderer (asset pipeline, PBR, lighting, post-processing)
-L3:  ECS Core (archetypes, systems, queries)  |  Serialization / Reflection
+L4:  Resource & Post-Processing (asset pipeline, async loading)
+L5:  Scene, VFX & Scene Renderer (transform hierarchy, spatial queries, visibility; particles; PBR, lighting)
+L3:  ECS (EnTT-based, systems, queries)  |  Serialization / Reflection
 L2b: GPU Resource Bridge (upload queue, descriptors, bindless)
 L2a: Rendering RHI (Vulkan abstractions, Frame Graph, shader system)
 L1:  Core Foundation (math, memory, threading, I/O, TypeRegistry)
@@ -110,8 +111,7 @@ Key: L2a RHI and L3 ECS are **independent** — RHI can be built before ECS. L2b
 |----------|-----------|
 | Vulkan 1.3, not OpenGL/DX12 | Cross-platform, modern, no legacy baggage |
 | SDL3, not GLFW | Better gamepad, SDL_GPU future compatibility |
-| Archetype ECS, not sparse-set | Cache-friendly traversal, SoA memory layout |
-| Custom ECS, not EnTT | Learning, full control, no dependency risk (can swap later) |
+| EnTT-based ECS | MIT license, header-only, dense storage traversal, production-proven |
 | Jolt, not Bullet/PhysX | MIT, modern API, production-proven |
 | ImGui editor + runtime UI | Dev speed, single codebase for all UI |
 | C++20, not C++17 | concepts, span, format — compiler support mature |
