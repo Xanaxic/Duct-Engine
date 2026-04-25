@@ -1,0 +1,8 @@
+Checks: >
+  clang-analyzer-*,
+  bugprone-*,
+  performance-*,
+  -performance-enum-size,
+  modernize-*
+WarningsAsErrors: ''
+HeaderFilterRegex: 'engine/.*'

@@ -1,0 +1,12 @@
+[engine]
+name = "Duct Engine"
+version = "0.1.0"
+
+[window]
+title = "Duct Engine"
+width = 1280
+height = 720
+vsync = "mailbox"
+
+[rendering]
+clear_color = [0.02, 0.04, 0.08, 1.0]

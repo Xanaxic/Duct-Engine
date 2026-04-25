@@ -1,3 +1,33 @@
 # API keys / secrets
 .env
 .claude/settings.local.json
+
+# Build outputs
+build/
+out/
+install/
+
+# IDE and editor state
+.vs/
+.vscode/*
+!.vscode/settings.json
+CMakeSettings.json
+CMakeUserPresets.json
+
+# Compiler outputs
+*.obj
+*.o
+*.lib
+*.a
+*.exe
+*.dll
+*.so
+*.dylib
+*.pdb
+*.ilk
+*.exp
+
+# Test and runtime logs
+Testing/
+duct_engine.log
+

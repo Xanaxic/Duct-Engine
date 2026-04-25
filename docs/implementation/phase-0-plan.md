@@ -1,3 +1,5 @@
+<!-- markdownlint-configure-file {"MD024": false, "MD031": false, "MD032": false, "MD036": false, "MD040": false, "MD060": false} -->
+
 # Phase 0 实施计划 — 构建系统 + SDL3窗口 + Vulkan交换链 + 基础库
 
 > **文档性质**：可执行实施计划，非架构文档。每个任务包含精确的文件路径、验收标准和依赖关系。
@@ -2582,3 +2584,4 @@ set VK_ICD_FILENAMES=%VULKAN_SDK%/swiftshader/vk_swiftshader_icd.json
 | 日期 | 变更 | 说明 |
 |------|------|------|
 | 2026-04-25 | 初始创建 | 基于 7 份架构文档的 Phase 0 实施计划 |
+| 2026-04-25 | Task 0 骨架已落地 | 根 CMake、三个静态库 target、runtime/editor 入口、smoke test 已实现并通过 `cmake --preset debug` / `ctest --preset debug` 验证 |
