@@ -1,0 +1,31 @@
+#include <winver.h>
+
+IDI_DUCT_ICON ICON "duct_engine.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION     0,1,0,0
+ PRODUCTVERSION  0,1,0,0
+ FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+ FILEFLAGS       0
+ FILEOS          VOS__WINDOWS32
+ FILETYPE        VFT_APP
+ FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName",      "Duct Engine"
+            VALUE "FileDescription",  "Duct Engine Runtime"
+            VALUE "FileVersion",      "0.1.0.0"
+            VALUE "InternalName",     "duct_runtime"
+            VALUE "OriginalFilename", "duct_runtime.exe"
+            VALUE "ProductName",      "Duct Engine"
+            VALUE "ProductVersion",   "0.1.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -6,6 +6,7 @@
 build/
 out/
 install/
+vcpkg_installed/
 
 # IDE and editor state
 .vs/
@@ -30,4 +31,10 @@ CMakeUserPresets.json
 # Test and runtime logs
 Testing/
 duct_engine.log
+
+# Local dependency tooling
+extern/vcpkg/
+
+# Icon generation intermediate
+resources/windows/duct_engine_icon_512.png
 

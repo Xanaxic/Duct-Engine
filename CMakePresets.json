@@ -30,11 +30,25 @@
     },
     {
       "name": "debug-vcpkg",
-      "displayName": "Debug with vcpkg",
+      "displayName": "Debug with local vcpkg",
+      "inherits": "debug",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake"
+      }
+    },
+    {
+      "name": "debug-vcpkg-env",
+      "displayName": "Debug with VCPKG_ROOT",
       "inherits": "debug",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
       }
+    },
+    {
+      "name": "ci",
+      "displayName": "CI",
+      "inherits": "debug-vcpkg-env",
+      "generator": "Ninja"
     }
   ],
   "buildPresets": [
@@ -53,12 +67,28 @@
     {
       "name": "debug-vcpkg",
       "configurePreset": "debug-vcpkg"
+    },
+    {
+      "name": "debug-vcpkg-env",
+      "configurePreset": "debug-vcpkg-env"
+    },
+    {
+      "name": "ci",
+      "configurePreset": "ci"
     }
   ],
   "testPresets": [
     {
       "name": "debug",
       "configurePreset": "debug",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ci",
+      "configurePreset": "ci",
       "output": {
         "outputOnFailure": true
       }
