@@ -150,3 +150,12 @@ target_link_libraries(duct_test_geometry_primitives PRIVATE duct_core)
 duct_set_target_warnings(duct_test_geometry_primitives)
 add_test(NAME duct_test_geometry_primitives COMMAND duct_test_geometry_primitives)
 set_tests_properties(duct_test_geometry_primitives PROPERTIES LABELS unit)
+
+add_executable(duct_test_random
+    test_random.cpp
+)
+
+target_link_libraries(duct_test_random PRIVATE duct_core)
+duct_set_target_warnings(duct_test_random)
+add_test(NAME duct_test_random COMMAND duct_test_random)
+set_tests_properties(duct_test_random PROPERTIES LABELS unit)

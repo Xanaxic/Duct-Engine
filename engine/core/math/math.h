@@ -12,6 +12,7 @@
 #include "mat4.h"
 #include "math_utils.h"
 #include "quat.h"
+#include "random.h"
 #include "simd.h"
 #include "vec2.h"
 #include "vec3.h"
