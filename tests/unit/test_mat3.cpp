@@ -49,5 +49,12 @@ int main() {
     assert(!(float3x3::Identity() == negated));
     assert(float3x3::Identity() != negated);
 
+    // FromRows
+    const float3x3 fromRows = float3x3::FromRows(
+        float3{1.0F, 0.0F, 0.0F}, float3{0.0F, 2.0F, 0.0F}, float3{0.0F, 0.0F, 3.0F});
+    assert(AlmostEqual(fromRows.m[0][0], 1.0F));
+    assert(AlmostEqual(fromRows.m[1][1], 2.0F));
+    assert(AlmostEqual(fromRows.m[2][2], 3.0F));
+
     return 0;
 }

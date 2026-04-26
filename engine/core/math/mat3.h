@@ -19,6 +19,10 @@ struct float3x3 {
         return {{{c0.x, c0.y, c0.z}, {c1.x, c1.y, c1.z}, {c2.x, c2.y, c2.z}}};
     }
 
+    [[nodiscard]] static constexpr float3x3 FromRows(float3 r0, float3 r1, float3 r2) {
+        return {{{r0.x, r1.x, r2.x}, {r0.y, r1.y, r2.y}, {r0.z, r1.z, r2.z}}};
+    }
+
     [[nodiscard]] constexpr float3x3 Transposed() const {
         return {{{m[0][0], m[1][0], m[2][0]}, {m[0][1], m[1][1], m[2][1]},
             {m[0][2], m[1][2], m[2][2]}}};

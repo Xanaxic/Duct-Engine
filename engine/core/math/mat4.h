@@ -64,6 +64,12 @@ namespace detail {
 
 } // namespace detail
 
+struct TRSDecomposition {
+    float3 translation{};
+    Quat rotation = Quat::Identity();
+    float3 scale{1.0F, 1.0F, 1.0F};
+};
+
 struct float4x4 {
     float m[4][4] = {};
 
@@ -76,6 +82,19 @@ struct float4x4 {
             0.0F, 0.0F, 1.0F, 0.0F,
         }, {
             0.0F, 0.0F, 0.0F, 1.0F,
+        }}};
+    }
+
+    [[nodiscard]] static constexpr float4x4 FromColumns(
+        float4 c0, float4 c1, float4 c2, float4 c3) {
+        return {{{
+            c0.x, c0.y, c0.z, c0.w,
+        }, {
+            c1.x, c1.y, c1.z, c1.w,
+        }, {
+            c2.x, c2.y, c2.z, c2.w,
+        }, {
+            c3.x, c3.y, c3.z, c3.w,
         }}};
     }
 
@@ -264,6 +283,14 @@ struct float4x4 {
         }
 
         return Quat::FromMat3(rotation).Normalized();
+    }
+
+    [[nodiscard]] inline TRSDecomposition Decompose() const {
+        TRSDecomposition result;
+        result.translation = GetTranslation();
+        result.scale = GetScale();
+        result.rotation = GetRotation();
+        return result;
     }
 };
 

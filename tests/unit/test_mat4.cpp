@@ -56,6 +56,24 @@ int main() {
     assert(AlmostEqual(eyeInView.y, 0.0F));
     assert(AlmostEqual(eyeInView.z, 0.0F));
 
+    // Decompose — round-trip TRS
+    const auto decomp = trs.Decompose();
+    assert(AlmostEqual(decomp.translation.x, 3.0F));
+    assert(AlmostEqual(decomp.translation.y, 4.0F));
+    assert(AlmostEqual(decomp.translation.z, 5.0F));
+    assert(AlmostEqual(decomp.scale.x, 2.0F));
+    assert(AlmostEqual(decomp.scale.y, 3.0F));
+    assert(AlmostEqual(decomp.scale.z, 4.0F));
+    assert(AlmostEqual(Dot(decomp.rotation, rotation), 1.0F, 1.0e-3F));
+
+    // FromColumns
+    const float4x4 fromCols = float4x4::FromColumns(
+        float4{1,0,0,0}, float4{0,2,0,0}, float4{0,0,3,0}, float4{0,0,0,1});
+    assert(AlmostEqual(fromCols.m[0][0], 1.0F));
+    assert(AlmostEqual(fromCols.m[1][1], 2.0F));
+    assert(AlmostEqual(fromCols.m[2][2], 3.0F));
+    assert(AlmostEqual(fromCols.m[3][3], 1.0F));
+
     // Equality
     assert(float4x4::Identity() == float4x4::Identity());
 
