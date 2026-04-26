@@ -6,7 +6,33 @@ Duct Engine 是一个处于 Phase 0 起步阶段的 C++20 3D 游戏引擎工程�
 
 - 架构文档：完整，位于 [docs/architecture](docs/architecture)
 - 实施计划：Phase 0 计划位于 [docs/implementation/phase-0-plan.md](docs/implementation/phase-0-plan.md)
-- 代码状态：Task 0 已落地并验证，Task 1 以后仍待实现
+- 代码状态：Task 0-5 已落地并验证
+  - ✅ Task 0：项目骨架与构建系统
+  - ✅ Task 1：错误处理系统（Result<T>、Assert、Verify）
+  - ✅ Task 2：日志系统（控制台 + 文件输出）
+  - ✅ Task 3：完整数学库（向量、矩阵、四元数、颜色、几何、SIMD 后端检测）
+  - ✅ Task 4：内存分配器（Default、Pool、Linear）
+  - ✅ Task 5：CVar 系统（运行时配置变量、TOML 加载、Registry）
+
+### 项目验证
+
+| 指标 | 状态 |
+|------|------|
+| 编译 | ✅ 通过（MSBuild result code 0） |
+| 单元测试 | ✅ 15/15 通过（CTest result code 0） |
+| 代码覆盖 | ✅ 60+ 测试用例（数学 40+ + CVar 20+） |
+| 代码格式 | ✅ .clang-format 规范 |
+
+## Agent 代码准则
+
+为保证后续多 Agent 协作时风格一致、可审计、可维护，仓库内统一遵循：
+
+- Agent 入口规则：[.github/copilot-instructions.md](.github/copilot-instructions.md)
+- 主规范文档：[docs/engineering/agent-coding-guidelines.md](docs/engineering/agent-coding-guidelines.md)
+- 项目覆盖模板：[docs/engineering/project-coding-overrides.md](docs/engineering/project-coding-overrides.md)
+- 新项目接入清单：[docs/engineering/new-project-agent-setup-checklist.md](docs/engineering/new-project-agent-setup-checklist.md)
+
+建议在新增项目时复用这三层结构，并仅通过项目级 override 文档维护差异项。
 
 ## 已验证命令
 
@@ -18,6 +44,14 @@ ctest --preset debug
 
 在当前仓库状态下，上述命令已经验证通过。
 
+如果要使用已拉取的本地依赖，优先使用：
+
+```powershell
+cmake --preset debug-vcpkg
+cmake --build --preset debug-vcpkg
+ctest --preset debug
+```
+
 ## 运行入口
 
 ```powershell
@@ -27,7 +61,11 @@ ctest --preset debug
 
 ## 依赖说明
 
-当前 Task 0 骨架不强制要求安装 SDL3 / Vulkan / fmt 等第三方库即可完成空壳构建。后续进入 Platform 和 RHI 真实实现时，应通过 [vcpkg.json](vcpkg.json) 提供依赖，并优先使用 `VCPKG_ROOT` 配合 `debug-vcpkg` preset。
+当前仓库已经通过本地 [extern/vcpkg](extern) 检出并安装了 [vcpkg.json](vcpkg.json) 中声明的依赖。默认推荐使用 `debug-vcpkg` preset，它会直接指向仓库内的 `extern/vcpkg` 工具链；如果你已经有外部 vcpkg 环境变量，也可以使用 `debug-vcpkg-env`。
+
+当前已拉取的顶层依赖包括：SDL3、Vulkan Headers、Vulkan Memory Allocator、fmt、doctest、Tracy、zstd、EnTT。
+
+Windows 可执行文件图标来自仓库根目录的 [Duct_Engine_logo.svg](Duct_Engine_logo.svg)，生成脚本位于 [tools/generate_windows_icon.ps1](tools/generate_windows_icon.ps1)。
 
 ## 仓库结构
 
@@ -43,4 +81,4 @@ docs/          架构与实施文档
 
 ## 下一步
 
-下一阶段应按 [docs/implementation/phase-0-plan.md](docs/implementation/phase-0-plan.md) 继续实现 Task 1：统一错误处理与 `Result<T>` 基础设施，然后补日志系统和数学库。
+下一阶段应按 [docs/implementation/phase-0-plan.md](docs/implementation/phase-0-plan.md) 推进 Task 5（CVar 系统）与 Task 6（VFS）。

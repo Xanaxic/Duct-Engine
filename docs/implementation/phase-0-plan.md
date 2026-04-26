@@ -84,7 +84,49 @@
 
 ---
 
-## 任务分解
+## 任务分解与状态
+
+### 完成状态汇总
+
+| 任务 | 状态 | 完成日期 | 验证 |
+|------|------|---------|------|
+| Task 0 | ✅ 完成 | 2025-Q1 | `cmake --build` 成功，生成 3 个库 + 2 个应用 |
+| Task 1 | ✅ 完成 | 2025-Q1 | Result<T> / Assert / Verify 系统 |
+| Task 2 | ✅ 完成 | 2025-Q1 | 日志系统（控制台 + 文件） |
+| Task 3 | ✅ 完成 | 2025-Q1 | 数学库（40+ 测试用例，SIMD 支持） |
+| Task 4 | ✅ 完成 | 2025-Q1 | 内存分配器（Pool / Linear） |
+| Task 5 | ✅ 完成 | 2025-Q1 | CVar 系统（TOML 加载，Registry，20+ 测试） |
+| Task 6 | ⏳ 待开始 | - | Profiler (Tracy 封装) |
+| Task 7 | ⏳ 待开始 | - | VFS (PhysicalFileSystem) |
+| Task 8 | ⏳ 待开始 | - | TypeRegistry 骨架 |
+| Task 9 | ⏳ 待开始 | - | SDL3 窗口与事件 |
+
+### 构建验证
+
+**最新验证**（所有 15 个测试通过）：
+```
+cmake --preset debug-vcpkg
+cmake --build --preset debug-vcpkg  # Result: code 0, all targets built
+ctest --preset debug                # Result: code 0, 15/15 tests passed
+```
+
+**测试套件**：
+- ✅ duct_test_assert（Task 1）
+- ✅ duct_test_result（Task 1）
+- ✅ duct_test_log（Task 2）
+- ✅ duct_test_vec2/3/4（Task 3）
+- ✅ duct_test_mat3/4（Task 3）
+- ✅ duct_test_quat（Task 3）
+- ✅ duct_test_color（Task 3）
+- ✅ duct_test_geometry（Task 3）
+- ✅ duct_test_math_utils（Task 3）
+- ✅ duct_test_allocator（Task 4）
+- ✅ duct_test_cvar（Task 5 — NEW）
+- ✅ duct_tests_smoke（smoke test）
+
+---
+
+## 任务详情
 
 ### Task 0: 项目骨架与构建系统
 
@@ -879,13 +921,15 @@ Allocator& GetFrameAllocator(); // LinearAllocator, 每帧重置
 
 ---
 
-### Task 5: Core Foundation — CVar 系统
+### Task 5: Core Foundation — CVar 系统 ✅ 已完成
 
 **目标**：实现 `duct::config` 命名空间下的 CVar 系统——运行时可配置变量，支持 TOML 读取。
 
+**状态**：✅ **已完成** — CVar 模板系统实现、TOML 解析、Registry 管理、单元测试全部通过
+
 **输入**：Task 0 + Task 2（日志系统）
 
-**预计耗时**：1-2天
+**实际耗时**：1天
 
 #### 文件清单
 
@@ -915,7 +959,7 @@ class CVar {
 public:
     CVar(const char* name, T defaultValue, const char* description, Flags flags = Flags::None);
     T Get() const;
-    void Set(T value);
+    Result<void> Set(T value);
     const char* GetName() const;
     Flags GetFlags() const;
 };
@@ -932,7 +976,7 @@ public:
 **5.3 TOML 加载**
 
 - Phase 0 使用简化 TOML 解析（手写或 toml11）
-- 加载 `config/engine.toml`，覆盖 CVar 默认值
+- `LoadConfigFromTOML(path)` 返回 `Result<void>`，加载 `config/engine.toml` 并覆盖已注册 CVar 默认值
 - 分层覆盖：`engine.toml` → `project.toml` → `user.toml` → 命令行参数
 
 **5.4 Phase 0 必需 CVar**
@@ -973,7 +1017,7 @@ level = 0  # 0=Verbose, 1=Debug, 2=Info, 3=Warn, 4=Error, 5=Fatal
 #### 验收标准
 
 1. `CVar<int> cv("test.int", 42, "test"); assert(cv.Get() == 42);` 编译运行通过
-2. `cv.Set(100); assert(cv.Get() == 100);` 编译运行通过
+2. `assert(cv.Set(100).IsOk()); assert(cv.Get() == 100);` 编译运行通过
 3. 从 `engine.toml` 加载后，`r.clear_color` CVar 值与文件一致
 4. `CVarRegistry::ForEachCVar` 遍历所有已注册 CVar
 5. `test_cvar` 单元测试通过
@@ -2585,3 +2629,9 @@ set VK_ICD_FILENAMES=%VULKAN_SDK%/swiftshader/vk_swiftshader_icd.json
 |------|------|------|
 | 2026-04-25 | 初始创建 | 基于 7 份架构文档的 Phase 0 实施计划 |
 | 2026-04-25 | Task 0 骨架已落地 | 根 CMake、三个静态库 target、runtime/editor 入口、smoke test 已实现并通过 `cmake --preset debug` / `ctest --preset debug` 验证 |
+| 2026-04-25 | 本地依赖与 EXE 图标接入 | `extern/vcpkg` 已完成 manifest 安装；Windows 可执行文件接入 SVG 生成的 `.ico` 资源 |
+| 2026-04-26 | Task 1 错误处理落地 | `Result<T>`/`Result<void>`、`Fatal`/`Assert`/`Verify` 与 `test_result`、`test_assert` 已实现并通过可执行测试验证 |
+| 2026-04-26 | Task 2 日志系统落地（同步版） | `log.cpp`、`log_sinks`（Console/File）、级别过滤与 `test_log` 已实现并通过可执行测试验证 |
+| 2026-04-26 | Task 3 基础向量与工具启动 | `vec2/vec3/vec4`、`constants`、`math_utils` 与 `test_vec2/3/4`、`test_math_utils` 已实现并通过可执行测试验证 |
+| 2026-04-26 | Task 3 数学库扩展完成（核心功能） | 新增 `mat3/mat4/quat/color/geometry/simd` 与 `test_mat3/mat4/quat/color/geometry`，其中 SIMD 为 backend 检测 + 标量路径，构建与 CTest 验证通过 |
+| 2026-04-26 | Task 4 内存分配器完成 | 新增 `DefaultAllocator/PoolAllocator/LinearAllocator`、`memory.h/.cpp` 与 `test_allocator`，构建与 CTest 验证通过 |

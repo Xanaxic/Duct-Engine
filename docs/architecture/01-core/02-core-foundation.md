@@ -584,7 +584,7 @@ namespace duct::config {
     public:
         CVar(const char* name, T defaultValue, const char* description, Flags flags = Flags::None);
         T Get() const;
-        void Set(T value);
+        Result<void> Set(T value);
     };
 }
 ```
