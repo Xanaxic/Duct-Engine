@@ -2,10 +2,24 @@
 
 #include <cassert>
 
+static bool AlmostEqual(float a, float b) {
+    return std::abs(a - b) < 1.0e-5F;
+}
+
 int main() {
+    using duct::math::Abs;
+    using duct::math::Ceil;
+    using duct::math::Clamp;
+    using duct::math::Distance;
+    using duct::math::DistanceSquared;
     using duct::math::Dot;
+    using duct::math::Floor;
+    using duct::math::LengthSquared;
     using duct::math::Lerp;
+    using duct::math::Max;
+    using duct::math::Min;
     using duct::math::Normalize;
+    using duct::math::Round;
     using duct::math::float4;
 
     const float4 a{1.0F, 2.0F, 3.0F, 4.0F};
@@ -49,6 +63,30 @@ int main() {
 
     v /= 2.0F;
     assert((v == float4{5.0F, 7.0F, 9.0F, 11.0F}));
+
+    // LengthSquared
+    assert(LengthSquared(float4{1.0F, 2.0F, 2.0F, 0.0F}) == 9.0F);
+
+    // Distance
+    assert(AlmostEqual(Distance(float4{0,0,0,0}, float4{1,2,2,0}), 3.0F));
+
+    // DistanceSquared
+    assert(DistanceSquared(float4{0,0,0,0}, float4{1,2,2,0}) == 9.0F);
+
+    // Min / Max
+    assert((Min(float4{1,5,3,8}, float4{3,2,4,6}) == float4{1,2,3,6}));
+    assert((Max(float4{1,5,3,8}, float4{3,2,4,6}) == float4{3,5,4,8}));
+
+    // Clamp
+    assert((Clamp(float4{0,10,5,20}, float4{2,2,2,2}, float4{5,5,5,5}) == float4{2,5,5,5}));
+
+    // Abs
+    assert((Abs(float4{-1,2,-3,4}) == float4{1,2,3,4}));
+
+    // Floor / Ceil / Round
+    assert((Floor(float4{1.7F, -1.2F, 2.5F, -3.1F}) == float4{1.0F, -2.0F, 2.0F, -4.0F}));
+    assert((Ceil(float4{1.7F, -1.2F, 2.5F, -3.1F}) == float4{2.0F, -1.0F, 3.0F, -3.0F}));
+    assert((Round(float4{1.7F, 1.2F, 1.5F, 1.0F}) == float4{2.0F, 1.0F, 2.0F, 1.0F}));
 
     return 0;
 }

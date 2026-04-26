@@ -106,5 +106,70 @@ constexpr float3& operator/=(float3& lhs, float scalar) {
     return incident - 2.0F * Dot(incident, normal) * normal;
 }
 
+[[nodiscard]] constexpr float LengthSquared(float3 value) {
+    return Dot(value, value);
+}
+
+[[nodiscard]] inline float Distance(float3 a, float3 b) {
+    return Length(b - a);
+}
+
+[[nodiscard]] constexpr float DistanceSquared(float3 a, float3 b) {
+    return LengthSquared(b - a);
+}
+
+[[nodiscard]] constexpr float3 Min(float3 a, float3 b) {
+    return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z};
+}
+
+[[nodiscard]] constexpr float3 Max(float3 a, float3 b) {
+    return {a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z};
+}
+
+[[nodiscard]] constexpr float3 Clamp(float3 v, float3 minV, float3 maxV) {
+    return {
+        v.x < minV.x ? minV.x : (v.x > maxV.x ? maxV.x : v.x),
+        v.y < minV.y ? minV.y : (v.y > maxV.y ? maxV.y : v.y),
+        v.z < minV.z ? minV.z : (v.z > maxV.z ? maxV.z : v.z),
+    };
+}
+
+[[nodiscard]] constexpr float3 Abs(float3 v) {
+    return {v.x < 0 ? -v.x : v.x, v.y < 0 ? -v.y : v.y, v.z < 0 ? -v.z : v.z};
+}
+
+[[nodiscard]] inline float3 Floor(float3 v) {
+    return {std::floor(v.x), std::floor(v.y), std::floor(v.z)};
+}
+
+[[nodiscard]] inline float3 Ceil(float3 v) {
+    return {std::ceil(v.x), std::ceil(v.y), std::ceil(v.z)};
+}
+
+[[nodiscard]] inline float3 Round(float3 v) {
+    return {std::round(v.x), std::round(v.y), std::round(v.z)};
+}
+
+[[nodiscard]] inline bool Refract(float3 i, float3 n, float eta, float3& result) {
+    float cosI = Dot(i, n);
+    float sinT2 = eta * eta * (1.0F - cosI * cosI);
+    if (sinT2 > 1.0F) {
+        return false; // Total internal reflection
+    }
+    float cosT = std::sqrt(1.0F - sinT2);
+    result = eta * i - (eta * cosI + cosT) * n;
+    return true;
+}
+
+[[nodiscard]] inline float AngleBetween(float3 a, float3 b) {
+    float cosTheta = Dot(Normalize(a), Normalize(b));
+    if (cosTheta < -1.0F) {
+        cosTheta = -1.0F;
+    } else if (cosTheta > 1.0F) {
+        cosTheta = 1.0F;
+    }
+    return std::acos(cosTheta);
+}
+
 } // namespace math
 } // namespace duct
