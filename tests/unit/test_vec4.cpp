@@ -1,0 +1,40 @@
+#include "engine/core/math/math.h"
+
+#include <cassert>
+
+int main() {
+    using duct::math::Dot;
+    using duct::math::Lerp;
+    using duct::math::Normalize;
+    using duct::math::float4;
+
+    const float4 a{1.0F, 2.0F, 3.0F, 4.0F};
+    const float4 b{2.0F, 3.0F, 4.0F, 5.0F};
+
+    const float4 sum = a + b;
+    assert(sum.x == 3.0F && sum.y == 5.0F && sum.z == 7.0F && sum.w == 9.0F);
+
+    const float4 scaled = a * 2.0F;
+    assert(scaled.x == 2.0F && scaled.y == 4.0F && scaled.z == 6.0F && scaled.w == 8.0F);
+
+    assert(Dot(a, b) == 40.0F);
+
+    const float4 normalized = Normalize(float4{0.0F, 0.0F, 0.0F, 2.0F});
+    assert(normalized.x == 0.0F && normalized.y == 0.0F && normalized.z == 0.0F
+        && normalized.w == 1.0F);
+
+    const float4 midpoint = Lerp(float4{0.0F, 0.0F, 0.0F, 0.0F}, float4{2.0F, 2.0F, 2.0F, 2.0F},
+        0.5F);
+    assert(midpoint.x == 1.0F && midpoint.y == 1.0F && midpoint.z == 1.0F && midpoint.w == 1.0F);
+
+    // Unary negation
+    const float4 neg = -float4{1.0F, -2.0F, 3.0F, -4.0F};
+    assert(neg.x == -1.0F && neg.y == 2.0F && neg.z == -3.0F && neg.w == 4.0F);
+
+    // Equality
+    assert((float4{1.0F, 2.0F, 3.0F, 4.0F} == float4{1.0F, 2.0F, 3.0F, 4.0F}));
+    assert((float4{1.0F, 2.0F, 3.0F, 4.0F} != float4{1.0F, 2.0F, 3.0F, 5.0F}));
+    assert((!(float4{1.0F, 2.0F, 3.0F, 4.0F} != float4{1.0F, 2.0F, 3.0F, 4.0F})));
+
+    return 0;
+}
