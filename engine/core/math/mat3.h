@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../error/result.h"
+
 #include "constants.h"
 #include "vec3.h"
 
@@ -43,7 +45,7 @@ struct float3x3 {
                + a02 * (a10 * a21 - a11 * a20);
     }
 
-    [[nodiscard]] inline float3x3 Inverse() const {
+    [[nodiscard]] inline Result<float3x3> TryInverse() const {
         const float a00 = m[0][0];
         const float a01 = m[1][0];
         const float a02 = m[2][0];
@@ -56,7 +58,8 @@ struct float3x3 {
 
         const float det = Determinant();
         if (std::abs(det) <= kEpsilon) {
-            return {};
+            return Result<float3x3>::Err(
+                ErrorCode::InvalidData, "float3x3 is singular and cannot be inverted");
         }
 
         const float invDet = 1.0F / det;
@@ -73,7 +76,12 @@ struct float3x3 {
         const float inv21 = (a01 * a20 - a00 * a21) * invDet;
         const float inv22 = (a00 * a11 - a01 * a10) * invDet;
 
-        return {{{inv00, inv10, inv20}, {inv01, inv11, inv21}, {inv02, inv12, inv22}}};
+        return Result<float3x3>::Ok(
+            float3x3{{{inv00, inv10, inv20}, {inv01, inv11, inv21}, {inv02, inv12, inv22}}});
+    }
+
+    [[nodiscard]] inline float3x3 Inverse() const {
+        return TryInverse().Unwrap();
     }
 };
 

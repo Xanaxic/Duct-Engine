@@ -1,7 +1,6 @@
 #include "engine/core/math/math.h"
 
-#include <chrono>
-#include <cstdio>
+#include "bench_utils.h"
 
 int main() {
     using duct::math::Cross;
@@ -9,74 +8,57 @@ int main() {
     using duct::math::Normalize;
     using duct::math::float3;
 
-    constexpr int kIterations = 5'000'000;
+    constexpr int kIterations = 1'000'000;
+    constexpr size_t kBatches = 7;
 
     const float3 a{1.0F, 2.0F, 3.0F};
     const float3 b{4.0F, 5.0F, 6.0F};
 
-    // Dot product
-    {
-        const auto start = std::chrono::high_resolution_clock::now();
-        float sum = 0.0F;
-        for (int i = 0; i < kIterations; ++i) {
-            sum += Dot(a, b);
-        }
-        const auto end = std::chrono::high_resolution_clock::now();
-        const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start);
-        const double nsPerOp = static_cast<double>(duration.count()) / kIterations;
-        const double opsPerSec = 1.0e9 / nsPerOp;
+    duct::bench::PrintResult("float3 dot",
+        duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                const float3 lhs = a + float3{1.0e-4F * static_cast<float>(i & 31), 0.0F, 0.0F};
+                const float3 rhs = b - float3{0.0F, 5.0e-5F * static_cast<float>(i & 15), 0.0F};
+                checksum += Dot(lhs, rhs);
+            }
+            return checksum;
+        }));
 
-        std::printf("float3 dot:   %8.2f ns/op  %10.0f ops/sec  (sum=%f)\n",
-            nsPerOp, opsPerSec, static_cast<double>(sum));
-    }
+    duct::bench::PrintResult("float3 cross",
+        duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                const float3 lhs = a + float3{0.0F, 1.0e-4F * static_cast<float>(i & 31), 0.0F};
+                const float3 rhs = b + float3{0.0F, 0.0F, 5.0e-5F * static_cast<float>(i & 15)};
+                const float3 result = Cross(lhs, rhs);
+                checksum += result.x + result.y * 0.5 + result.z * 0.25;
+            }
+            return checksum;
+        }));
 
-    // Cross product
-    {
-        const auto start = std::chrono::high_resolution_clock::now();
-        float3 accumulator{};
-        for (int i = 0; i < kIterations; ++i) {
-            accumulator = Cross(a, b);
-        }
-        const auto end = std::chrono::high_resolution_clock::now();
-        const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start);
-        const double nsPerOp = static_cast<double>(duration.count()) / kIterations;
-        const double opsPerSec = 1.0e9 / nsPerOp;
+    duct::bench::PrintResult("float3 norm",
+        duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                const float3 value = a + float3{1.0e-4F * static_cast<float>(i & 15),
+                                                2.0e-4F * static_cast<float>(i & 7), 0.0F};
+                const float3 result = Normalize(value);
+                checksum += result.x + result.y * 0.5 + result.z * 0.25;
+            }
+            return checksum;
+        }));
 
-        std::printf("float3 cross: %8.2f ns/op  %10.0f ops/sec  (accum=%f)\n",
-            nsPerOp, opsPerSec, static_cast<double>(accumulator.x));
-    }
-
-    // Normalize
-    {
-        const auto start = std::chrono::high_resolution_clock::now();
-        float3 accumulator{};
-        for (int i = 0; i < kIterations; ++i) {
-            accumulator = Normalize(a);
-        }
-        const auto end = std::chrono::high_resolution_clock::now();
-        const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start);
-        const double nsPerOp = static_cast<double>(duration.count()) / kIterations;
-        const double opsPerSec = 1.0e9 / nsPerOp;
-
-        std::printf("float3 norm:  %8.2f ns/op  %10.0f ops/sec  (accum=%f)\n",
-            nsPerOp, opsPerSec, static_cast<double>(accumulator.x));
-    }
-
-    // Lerp
-    {
-        const auto start = std::chrono::high_resolution_clock::now();
-        float3 accumulator{};
-        for (int i = 0; i < kIterations; ++i) {
-            accumulator = duct::math::Lerp(a, b, 0.5F);
-        }
-        const auto end = std::chrono::high_resolution_clock::now();
-        const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start);
-        const double nsPerOp = static_cast<double>(duration.count()) / kIterations;
-        const double opsPerSec = 1.0e9 / nsPerOp;
-
-        std::printf("float3 lerp:  %8.2f ns/op  %10.0f ops/sec  (accum=%f)\n",
-            nsPerOp, opsPerSec, static_cast<double>(accumulator.x));
-    }
+    duct::bench::PrintResult("float3 lerp",
+        duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                const float t = static_cast<float>(i & 255) / 255.0F;
+                const float3 result = duct::math::Lerp(a, b, t);
+                checksum += result.x + result.y * 0.5 + result.z * 0.25;
+            }
+            return checksum;
+        }));
 
     return 0;
 }

@@ -1,12 +1,25 @@
 #include "engine/core/math/math.h"
 
 #include <cassert>
+#include <cmath>
+
+namespace {
+
+bool AlmostEqual(float lhs, float rhs, float epsilon = 1.0e-6F) {
+    return std::abs(lhs - rhs) <= epsilon;
+}
+
+} // namespace
 
 int main() {
     using duct::math::FBM2D;
     using duct::math::FBM3D;
     using duct::math::PerlinNoise2D;
     using duct::math::PerlinNoise3D;
+    using duct::math::SimplexNoise2D;
+    using duct::math::SimplexNoise3D;
+    using duct::math::WorleyNoise2D;
+    using duct::math::WorleyNoise2DDistance;
 
     // Range check
     float v = PerlinNoise2D(0.5f, 0.5f);
@@ -25,11 +38,28 @@ int main() {
 
     // Integer lattice → noise = 0 (ideal Perlin has gradient vectors with zero at corners)
     float zero = PerlinNoise2D(0.0f, 0.0f);
-    assert(zero >= -1.0f && zero <= 1.0f);
+    assert(AlmostEqual(zero, 0.0F));
 
     // 3D Perlin
     float v3 = PerlinNoise3D(0.5f, 0.5f, 0.5f);
     assert(v3 >= -1.0f && v3 <= 1.0f);
+
+    // Simplex range and determinism
+    float simplex2D = SimplexNoise2D(0.25F, 0.75F, 11);
+    assert(simplex2D >= -1.0F && simplex2D <= 1.0F);
+    assert(SimplexNoise2D(0.25F, 0.75F, 11) == simplex2D);
+
+    float simplex3D = SimplexNoise3D(0.25F, 0.75F, -0.5F, 7);
+    assert(simplex3D >= -1.0F && simplex3D <= 1.0F);
+    assert(SimplexNoise3D(0.25F, 0.75F, -0.5F, 7) == simplex3D);
+
+    // Worley returns normalized nearest distance and ordered raw distances
+    float worley = WorleyNoise2D(0.5F, 0.5F, 3);
+    assert(worley >= 0.0F && worley <= 1.0F);
+    const auto worleyDistance = WorleyNoise2DDistance(0.5F, 0.5F, 3);
+    assert(worleyDistance.x >= 0.0F);
+    assert(worleyDistance.y >= worleyDistance.x);
+    assert(WorleyNoise2D(0.5F, 0.5F, 3) == worley);
 
     // FBM range
     float fbm2 = FBM2D(0.5f, 0.5f, 4);

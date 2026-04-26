@@ -2634,4 +2634,5 @@ set VK_ICD_FILENAMES=%VULKAN_SDK%/swiftshader/vk_swiftshader_icd.json
 | 2026-04-26 | Task 2 日志系统落地（同步版） | `log.cpp`、`log_sinks`（Console/File）、级别过滤与 `test_log` 已实现并通过可执行测试验证 |
 | 2026-04-26 | Task 3 基础向量与工具启动 | `vec2/vec3/vec4`、`constants`、`math_utils` 与 `test_vec2/3/4`、`test_math_utils` 已实现并通过可执行测试验证 |
 | 2026-04-26 | Task 3 数学库扩展完成（核心功能） | 新增 `mat3/mat4/quat/color/geometry/simd` 与 `test_mat3/mat4/quat/color/geometry`，其中 SIMD 为 backend 检测 + 标量路径，构建与 CTest 验证通过 |
+| 2026-04-26 | Task 3 数学库语义增强 | `mat3/mat4` 增加 `TryInverse/TryDecompose`，新增 `Xoshiro256Plus`、`Simplex/Worley`、SIMD detected/selected backend 语义与更稳定的 benchmark 输出，单元测试 31/31 通过 |
 | 2026-04-26 | Task 4 内存分配器完成 | 新增 `DefaultAllocator/PoolAllocator/LinearAllocator`、`memory.h/.cpp` 与 `test_allocator`，构建与 CTest 验证通过 |

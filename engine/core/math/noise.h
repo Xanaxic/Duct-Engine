@@ -2,6 +2,7 @@
 
 #include "constants.h"
 #include "math_utils.h"
+#include "vec2.h"
 
 #include <cmath>
 #include <cstdint>
@@ -10,6 +11,65 @@ namespace duct {
 namespace math {
 
 namespace detail {
+
+[[nodiscard]] inline int FastFloor(float value) {
+    const int truncated = static_cast<int>(value);
+    return value < static_cast<float>(truncated) ? truncated - 1 : truncated;
+}
+
+[[nodiscard]] inline uint32_t Hash32(uint32_t value) {
+    value ^= value >> 16U;
+    value *= 0x7FEB352DU;
+    value ^= value >> 15U;
+    value *= 0x846CA68BU;
+    value ^= value >> 16U;
+    return value;
+}
+
+[[nodiscard]] inline uint32_t HashCoords(int x, int y, uint32_t seed) {
+    uint32_t value = seed;
+    value ^= static_cast<uint32_t>(x) * 0x9E3779B9U;
+    value = Hash32(value);
+    value ^= static_cast<uint32_t>(y) * 0x85EBCA6BU;
+    return Hash32(value);
+}
+
+[[nodiscard]] inline float2 CellFeatureOffset(int x, int y, uint32_t seed) {
+    constexpr float kInvUint = 1.0F / 4294967296.0F;
+    const uint32_t hx = HashCoords(x, y, seed);
+    const uint32_t hy = HashCoords(x, y, seed ^ 0x68BC21EBU);
+    return {static_cast<float>(hx) * kInvUint, static_cast<float>(hy) * kInvUint};
+}
+
+[[nodiscard]] inline float GradSimplex2D(int hash, float x, float y) {
+    switch (hash & 7) {
+    case 0: return x + y;
+    case 1: return -x + y;
+    case 2: return x - y;
+    case 3: return -x - y;
+    case 4: return x;
+    case 5: return -x;
+    case 6: return y;
+    default: return -y;
+    }
+}
+
+[[nodiscard]] inline float GradSimplex3D(int hash, float x, float y, float z) {
+    switch (hash % 12) {
+    case 0: return x + y;
+    case 1: return -x + y;
+    case 2: return x - y;
+    case 3: return -x - y;
+    case 4: return x + z;
+    case 5: return -x + z;
+    case 6: return x - z;
+    case 7: return -x - z;
+    case 8: return y + z;
+    case 9: return -y + z;
+    case 10: return y - z;
+    default: return -y - z;
+    }
+}
 
 // Permutation table for Perlin noise (Ken Perlin's reference table)
 inline constexpr uint8_t kPerm[512] = {
@@ -61,6 +121,166 @@ inline constexpr uint8_t kPerm[512] = {
 }
 
 } // namespace detail
+
+[[nodiscard]] inline float SimplexNoise2D(float x, float y, uint32_t seed = 0) {
+    constexpr float kF2 = 0.3660254037844386F;
+    constexpr float kG2 = 0.21132486540518713F;
+
+    const float skew = (x + y) * kF2;
+    const int i = detail::FastFloor(x + skew);
+    const int j = detail::FastFloor(y + skew);
+
+    const float unskew = static_cast<float>(i + j) * kG2;
+    const float cellX = static_cast<float>(i) - unskew;
+    const float cellY = static_cast<float>(j) - unskew;
+    const float x0 = x - cellX;
+    const float y0 = y - cellY;
+
+    const int i1 = x0 > y0 ? 1 : 0;
+    const int j1 = x0 > y0 ? 0 : 1;
+
+    const float x1 = x0 - static_cast<float>(i1) + kG2;
+    const float y1 = y0 - static_cast<float>(j1) + kG2;
+    const float x2 = x0 - 1.0F + 2.0F * kG2;
+    const float y2 = y0 - 1.0F + 2.0F * kG2;
+
+    const int ii = (i + static_cast<int>(seed)) & 255;
+    const int jj = (j + static_cast<int>(seed)) & 255;
+
+    float n0 = 0.0F;
+    float t0 = 0.5F - x0 * x0 - y0 * y0;
+    if (t0 > 0.0F) {
+        t0 *= t0;
+        n0 = t0 * t0 * detail::GradSimplex2D(detail::kPerm[(ii + detail::kPerm[jj]) & 255], x0, y0);
+    }
+
+    float n1 = 0.0F;
+    float t1 = 0.5F - x1 * x1 - y1 * y1;
+    if (t1 > 0.0F) {
+        t1 *= t1;
+        n1 = t1 * t1 * detail::GradSimplex2D(
+                              detail::kPerm[(ii + i1 + detail::kPerm[(jj + j1) & 255]) & 255], x1,
+                              y1);
+    }
+
+    float n2 = 0.0F;
+    float t2 = 0.5F - x2 * x2 - y2 * y2;
+    if (t2 > 0.0F) {
+        t2 *= t2;
+        n2 = t2 * t2 * detail::GradSimplex2D(
+                              detail::kPerm[(ii + 1 + detail::kPerm[(jj + 1) & 255]) & 255], x2,
+                              y2);
+    }
+
+    return Clamp(70.0F * (n0 + n1 + n2), -1.0F, 1.0F);
+}
+
+[[nodiscard]] inline float SimplexNoise3D(float x, float y, float z, uint32_t seed = 0) {
+    constexpr float kF3 = 1.0F / 3.0F;
+    constexpr float kG3 = 1.0F / 6.0F;
+
+    const float skew = (x + y + z) * kF3;
+    const int i = detail::FastFloor(x + skew);
+    const int j = detail::FastFloor(y + skew);
+    const int k = detail::FastFloor(z + skew);
+
+    const float unskew = static_cast<float>(i + j + k) * kG3;
+    const float x0 = x - (static_cast<float>(i) - unskew);
+    const float y0 = y - (static_cast<float>(j) - unskew);
+    const float z0 = z - (static_cast<float>(k) - unskew);
+
+    int i1 = 0;
+    int j1 = 0;
+    int k1 = 0;
+    int i2 = 0;
+    int j2 = 0;
+    int k2 = 0;
+
+    if (x0 >= y0) {
+        if (y0 >= z0) {
+            i1 = 1; i2 = 1; j2 = 1;
+        } else if (x0 >= z0) {
+            i1 = 1; i2 = 1; k2 = 1;
+        } else {
+            k1 = 1; i2 = 1; k2 = 1;
+        }
+    } else {
+        if (y0 < z0) {
+            k1 = 1; j2 = 1; k2 = 1;
+        } else if (x0 < z0) {
+            j1 = 1; j2 = 1; k2 = 1;
+        } else {
+            j1 = 1; i2 = 1; j2 = 1;
+        }
+    }
+
+    const float x1 = x0 - static_cast<float>(i1) + kG3;
+    const float y1 = y0 - static_cast<float>(j1) + kG3;
+    const float z1 = z0 - static_cast<float>(k1) + kG3;
+    const float x2 = x0 - static_cast<float>(i2) + 2.0F * kG3;
+    const float y2 = y0 - static_cast<float>(j2) + 2.0F * kG3;
+    const float z2 = z0 - static_cast<float>(k2) + 2.0F * kG3;
+    const float x3 = x0 - 1.0F + 3.0F * kG3;
+    const float y3 = y0 - 1.0F + 3.0F * kG3;
+    const float z3 = z0 - 1.0F + 3.0F * kG3;
+
+    const int ii = (i + static_cast<int>(seed)) & 255;
+    const int jj = (j + static_cast<int>(seed)) & 255;
+    const int kk = (k + static_cast<int>(seed)) & 255;
+
+    auto contribution = [&](float t, float sampleX, float sampleY, float sampleZ, int offsetI,
+                            int offsetJ, int offsetK) {
+        if (t <= 0.0F) {
+            return 0.0F;
+        }
+        t *= t;
+        const int hash = detail::kPerm[(ii + offsetI +
+                                        detail::kPerm[(jj + offsetJ +
+                                                       detail::kPerm[(kk + offsetK) & 255]) & 255]) &
+                                       255];
+        return t * t * detail::GradSimplex3D(hash, sampleX, sampleY, sampleZ);
+    };
+
+    const float n0 = contribution(0.6F - x0 * x0 - y0 * y0 - z0 * z0, x0, y0, z0, 0, 0, 0);
+    const float n1 = contribution(0.6F - x1 * x1 - y1 * y1 - z1 * z1, x1, y1, z1, i1, j1, k1);
+    const float n2 = contribution(0.6F - x2 * x2 - y2 * y2 - z2 * z2, x2, y2, z2, i2, j2, k2);
+    const float n3 = contribution(0.6F - x3 * x3 - y3 * y3 - z3 * z3, x3, y3, z3, 1, 1, 1);
+
+    return Clamp(32.0F * (n0 + n1 + n2 + n3), -1.0F, 1.0F);
+}
+
+[[nodiscard]] inline float2 WorleyNoise2DDistance(float x, float y, uint32_t seed = 0) {
+    const int baseX = detail::FastFloor(x);
+    const int baseY = detail::FastFloor(y);
+
+    float nearest = 1.0e9F;
+    float secondNearest = 1.0e9F;
+
+    for (int offsetY = -1; offsetY <= 1; ++offsetY) {
+        for (int offsetX = -1; offsetX <= 1; ++offsetX) {
+            const int cellX = baseX + offsetX;
+            const int cellY = baseY + offsetY;
+            const float2 feature =
+                float2{static_cast<float>(cellX), static_cast<float>(cellY)} +
+                detail::CellFeatureOffset(cellX, cellY, seed);
+            const float distance = Distance(feature, float2{x, y});
+
+            if (distance < nearest) {
+                secondNearest = nearest;
+                nearest = distance;
+            } else if (distance < secondNearest) {
+                secondNearest = distance;
+            }
+        }
+    }
+
+    return {nearest, secondNearest};
+}
+
+[[nodiscard]] inline float WorleyNoise2D(float x, float y, uint32_t seed = 0) {
+    const float nearest = WorleyNoise2DDistance(x, y, seed).x;
+    return Clamp(1.0F - nearest, 0.0F, 1.0F);
+}
 
 // Perlin Noise 2D
 [[nodiscard]] inline float PerlinNoise2D(float x, float y, uint32_t seed = 0) {

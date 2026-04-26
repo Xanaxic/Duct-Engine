@@ -31,6 +31,15 @@ int main() {
     assert(AlmostEqual(product.m[1][1], 1.0F));
     assert(AlmostEqual(product.m[2][2], 1.0F));
 
+    const auto tryScaleInverse = scale.TryInverse();
+    assert(tryScaleInverse.IsOk());
+    assert(AlmostEqual(tryScaleInverse.Unwrap().m[0][0], 0.5F));
+
+    const float3x3 singular = float3x3::FromColumns(
+        float3{1.0F, 0.0F, 0.0F}, float3{2.0F, 0.0F, 0.0F}, float3{0.0F, 0.0F, 1.0F});
+    const auto singularInverse = singular.TryInverse();
+    assert(singularInverse.IsErr());
+
     const float3x3 transposed = scale.Transposed();
     assert(AlmostEqual(transposed.m[0][1], scale.m[1][0]));
     assert(AlmostEqual(transposed.m[1][2], scale.m[2][1]));

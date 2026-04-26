@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../error/result.h"
+
 #include "constants.h"
 #include "mat3.h"
 #include "quat.h"
@@ -68,6 +70,9 @@ struct TRSDecomposition {
     float3 translation{};
     Quat rotation = Quat::Identity();
     float3 scale{1.0F, 1.0F, 1.0F};
+    float3 shear{};
+    bool hasShear = false;
+    bool hasReflection = false;
 };
 
 struct alignas(16) float4x4 {
@@ -221,7 +226,7 @@ struct alignas(16) float4x4 {
         return detail::DeterminantFromRowMajor4x4(rowMajor);
     }
 
-    [[nodiscard]] inline float4x4 Inverse() const {
+    [[nodiscard]] inline Result<float4x4> TryInverse() const {
         float augmented[4][8] = {};
 
         for (int row = 0; row < 4; ++row) {
@@ -244,7 +249,8 @@ struct alignas(16) float4x4 {
             }
 
             if (maxValue <= kEpsilon) {
-                return {};
+                return Result<float4x4>::Err(
+                    ErrorCode::InvalidData, "float4x4 is singular and cannot be inverted");
             }
 
             if (pivotRow != pivotColumn) {
@@ -277,50 +283,86 @@ struct alignas(16) float4x4 {
             }
         }
 
-        return inverse;
+        return Result<float4x4>::Ok(inverse);
+    }
+
+    [[nodiscard]] inline float4x4 Inverse() const {
+        return TryInverse().Unwrap();
     }
 
     [[nodiscard]] constexpr float3 GetTranslation() const { return {m[3][0], m[3][1], m[3][2]}; }
 
     [[nodiscard]] inline float3 GetScale() const {
-        return {
-            Length(float3{m[0][0], m[0][1], m[0][2]}),
-            Length(float3{m[1][0], m[1][1], m[1][2]}),
-            Length(float3{m[2][0], m[2][1], m[2][2]}),
-        };
+        return Decompose().scale;
     }
 
     [[nodiscard]] inline Quat GetRotation() const {
-        const float3 scale = GetScale();
+        return Decompose().rotation;
+    }
 
-        float3x3 rotation{};
-        if (scale.x > kEpsilon) {
-            rotation.m[0][0] = m[0][0] / scale.x;
-            rotation.m[0][1] = m[0][1] / scale.x;
-            rotation.m[0][2] = m[0][2] / scale.x;
+    [[nodiscard]] inline Result<TRSDecomposition> TryDecompose() const {
+        if (std::abs(m[0][3]) > kEpsilon || std::abs(m[1][3]) > kEpsilon ||
+            std::abs(m[2][3]) > kEpsilon || std::abs(m[3][3] - 1.0F) > kEpsilon) {
+            return Result<TRSDecomposition>::Err(
+                ErrorCode::InvalidData, "float4x4 contains perspective terms and cannot be decomposed as TRS");
         }
 
-        if (scale.y > kEpsilon) {
-            rotation.m[1][0] = m[1][0] / scale.y;
-            rotation.m[1][1] = m[1][1] / scale.y;
-            rotation.m[1][2] = m[1][2] / scale.y;
+        TRSDecomposition result;
+        result.translation = GetTranslation();
+
+        float3 basisX{m[0][0], m[0][1], m[0][2]};
+        float3 basisY{m[1][0], m[1][1], m[1][2]};
+        float3 basisZ{m[2][0], m[2][1], m[2][2]};
+
+        result.scale.x = Length(basisX);
+        if (result.scale.x <= kEpsilon) {
+            return Result<TRSDecomposition>::Err(
+                ErrorCode::InvalidData, "float4x4 has zero X scale and cannot be decomposed uniquely");
+        }
+        basisX /= result.scale.x;
+
+        const float shearXY = Dot(basisX, basisY);
+        basisY -= basisX * shearXY;
+        result.scale.y = Length(basisY);
+        if (result.scale.y <= kEpsilon) {
+            return Result<TRSDecomposition>::Err(
+                ErrorCode::InvalidData, "float4x4 has zero Y scale and cannot be decomposed uniquely");
+        }
+        basisY /= result.scale.y;
+        result.shear.x = shearXY / result.scale.y;
+
+        const float shearXZ = Dot(basisX, basisZ);
+        basisZ -= basisX * shearXZ;
+        const float shearYZ = Dot(basisY, basisZ);
+        basisZ -= basisY * shearYZ;
+        result.scale.z = Length(basisZ);
+        if (result.scale.z <= kEpsilon) {
+            return Result<TRSDecomposition>::Err(
+                ErrorCode::InvalidData, "float4x4 has zero Z scale and cannot be decomposed uniquely");
+        }
+        basisZ /= result.scale.z;
+        result.shear.y = shearXZ / result.scale.z;
+        result.shear.z = shearYZ / result.scale.z;
+
+        result.hasShear = std::abs(result.shear.x) > kEpsilon || std::abs(result.shear.y) > kEpsilon ||
+                          std::abs(result.shear.z) > kEpsilon;
+
+        float3x3 rotationBasis = float3x3::FromColumns(basisX, basisY, basisZ);
+        if (rotationBasis.Determinant() < 0.0F) {
+            result.hasReflection = true;
+            result.scale.x = -result.scale.x;
+            result.shear.x = -result.shear.x;
+            result.shear.y = -result.shear.y;
+            basisX = -basisX;
+            rotationBasis = float3x3::FromColumns(basisX, basisY, basisZ);
         }
 
-        if (scale.z > kEpsilon) {
-            rotation.m[2][0] = m[2][0] / scale.z;
-            rotation.m[2][1] = m[2][1] / scale.z;
-            rotation.m[2][2] = m[2][2] / scale.z;
-        }
-
-        return Quat::FromMat3(rotation).Normalized();
+        result.rotation = Quat::FromMat3(rotationBasis).Normalized();
+        return Result<TRSDecomposition>::Ok(result);
     }
 
     [[nodiscard]] inline TRSDecomposition Decompose() const {
-        TRSDecomposition result;
-        result.translation = GetTranslation();
-        result.scale = GetScale();
-        result.rotation = GetRotation();
-        return result;
+        return TryDecompose().Unwrap();
     }
 };
 

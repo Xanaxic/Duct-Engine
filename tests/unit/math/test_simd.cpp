@@ -15,10 +15,19 @@ int main() {
     using duct::math::float4;
     using duct::math::float4x4;
     using duct::math::kHalfPi;
+    using duct::math::simd::Backend;
+    using duct::math::simd::DetectBackend;
+    using duct::math::simd::GetSelectedBackend;
     using duct::math::simd::InitSIMD;
+    using duct::math::simd::IsBackendImplemented;
+    using duct::math::simd::ResolveBackend;
 
     // Initialize SIMD (call once — harmless to call again)
     InitSIMD();
+    const Backend detectedBackend = DetectBackend();
+    const Backend selectedBackend = GetSelectedBackend();
+    assert(selectedBackend == ResolveBackend(detectedBackend));
+    assert(IsBackendImplemented(selectedBackend));
 
     // Generate test matrices
     float4x4 a = float4x4::TRS(

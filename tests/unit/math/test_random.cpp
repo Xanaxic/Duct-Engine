@@ -6,12 +6,15 @@
 int main() {
     using duct::math::Dot;
     using duct::math::float3;
+    using duct::math::NormalFloat;
     using duct::math::PCG32;
+    using duct::math::UniformOnHemisphere;
     using duct::math::UniformFloat;
     using duct::math::UniformInDisk;
     using duct::math::UniformInHemisphere;
     using duct::math::UniformInSphere;
     using duct::math::UniformOnSphere;
+    using duct::math::Xoshiro256Plus;
 
     // Determinism: same seed → same sequence
     PCG32 rng1(42);
@@ -28,6 +31,13 @@ int main() {
             allInRange = false;
     }
     assert(allInRange);
+
+    float mean = 0.0F;
+    for (int i = 0; i < 100000; ++i) {
+        mean += rng.Float();
+    }
+    mean /= 100000.0F;
+    assert(mean > 0.49F && mean < 0.51F);
 
     // Float(min, max) range
     allInRange = true;
@@ -71,6 +81,16 @@ int main() {
     }
     assert(allUp);
 
+    bool allOnHemisphere = true;
+    for (int i = 0; i < 1000; ++i) {
+        float3 dir = UniformOnHemisphere(rng, up);
+        const float len2 = duct::math::LengthSquared(dir);
+        if (Dot(dir, up) < 0.0F || len2 < 0.99F || len2 > 1.01F) {
+            allOnHemisphere = false;
+        }
+    }
+    assert(allOnHemisphere);
+
     // UniformInDisk: all in unit disk
     bool allInDisk = true;
     for (int i = 0; i < 1000; ++i) {
@@ -79,6 +99,13 @@ int main() {
             allInDisk = false;
     }
     assert(allInDisk);
+
+    float normalMean = 0.0F;
+    for (int i = 0; i < 10000; ++i) {
+        normalMean += NormalFloat(rng);
+    }
+    normalMean /= 10000.0F;
+    assert(std::abs(normalMean) < 0.05F);
 
     // Different seeds → different sequences
     PCG32 rng3(1);
@@ -89,6 +116,17 @@ int main() {
             different = true;
     }
     assert(different);
+
+    Xoshiro256Plus xoshiro1(42);
+    Xoshiro256Plus xoshiro2(42);
+    assert(xoshiro1() == xoshiro2());
+    assert(std::abs(xoshiro1.Double() - xoshiro2.Double()) < 1.0e-12);
+
+    Xoshiro256Plus jumped(42);
+    const uint64_t beforeJump = jumped();
+    jumped.Jump();
+    const uint64_t afterJump = jumped();
+    assert(beforeJump != afterJump);
 
     return 0;
 }

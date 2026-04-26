@@ -16,6 +16,20 @@ enum class Backend {
     NEON,
 };
 
+[[nodiscard]] constexpr const char* BackendName(Backend backend) {
+    switch (backend) {
+    case Backend::Scalar:
+        return "Scalar";
+    case Backend::SSE4_1:
+        return "SSE4_1";
+    case Backend::AVX2:
+        return "AVX2";
+    case Backend::NEON:
+        return "NEON";
+    }
+    return "Unknown";
+}
+
 namespace detail {
 
 #if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)

@@ -28,6 +28,35 @@ extern Mat4Vec4MulFunc g_Mat4Vec4Multiply;
 extern Vec4DotFunc g_Vec4Dot;
 extern Vec3DotFunc g_Vec3Dot;
 extern Vec3CrossFunc g_Vec3Cross;
+extern Backend g_SelectedBackend;
+
+[[nodiscard]] constexpr bool IsBackendImplemented(Backend backend) {
+    if (backend == Backend::Scalar) {
+        return true;
+    }
+
+#if DUCT_HAS_SSE41
+    if (backend == Backend::SSE4_1) {
+        return true;
+    }
+#endif
+
+    return false;
+}
+
+[[nodiscard]] constexpr Backend ResolveBackend(Backend detectedBackend) {
+#if DUCT_HAS_SSE41
+    if (detectedBackend == Backend::AVX2 || detectedBackend == Backend::SSE4_1) {
+        return Backend::SSE4_1;
+    }
+#endif
+
+    return Backend::Scalar;
+}
+
+[[nodiscard]] inline Backend GetSelectedBackend() {
+    return g_SelectedBackend;
+}
 
 // Accelerated entry points (use these in hot paths)
 [[nodiscard]] inline float4x4 Multiply(const float4x4& lhs, const float4x4& rhs) {
@@ -161,10 +190,10 @@ namespace sse41 {
 
 // Initialize SIMD dispatch — call once at startup
 inline void InitSIMD() {
-    Backend backend = DetectBackend();
+    g_SelectedBackend = ResolveBackend(DetectBackend());
 
 #if DUCT_HAS_SSE41
-    if (backend >= Backend::SSE4_1) {
+    if (g_SelectedBackend == Backend::SSE4_1) {
         g_Mat4Multiply = sse41::Mat4Mul;
         g_Mat4Vec4Multiply = sse41::Mat4Vec4Mul;
         g_Vec4Dot = sse41::Vec4Dot;
@@ -179,6 +208,7 @@ inline void InitSIMD() {
     g_Vec4Dot = scalar::Vec4Dot;
     g_Vec3Dot = scalar::Vec3Dot;
     g_Vec3Cross = scalar::Vec3Cross;
+    g_SelectedBackend = Backend::Scalar;
 }
 
 } // namespace math::simd

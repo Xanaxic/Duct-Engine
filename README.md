@@ -10,7 +10,7 @@ Duct Engine 是一个处于 Phase 0 起步阶段的 C++20 3D 游戏引擎工程�
   - ✅ Task 0：项目骨架与构建系统
   - ✅ Task 1：错误处理系统（Result<T>、Assert、Verify）
   - ✅ Task 2：日志系统（控制台 + 文件输出）
-  - ✅ Task 3：完整数学库（向量、矩阵、四元数、颜色、几何、SIMD 后端检测）
+  - ✅ Task 3：完整数学库（向量、矩阵、四元数、颜色、几何、噪声/RNG、显式逆/分解 API、SIMD 检测与 selected backend）
   - ✅ Task 4：内存分配器（Default、Pool、Linear）
   - ✅ Task 5：CVar 系统（运行时配置变量、TOML 加载、Registry）
 
@@ -19,7 +19,7 @@ Duct Engine 是一个处于 Phase 0 起步阶段的 C++20 3D 游戏引擎工程�
 | 指标 | 状态 |
 |------|------|
 | 编译 | ✅ 通过（MSBuild result code 0） |
-| 单元测试 | ✅ 15/15 通过（CTest result code 0） |
+| 单元测试 | ✅ 31/31 通过 |
 | 代码覆盖 | ✅ 60+ 测试用例（数学 40+ + CVar 20+） |
 | 代码格式 | ✅ .clang-format 规范 |
 

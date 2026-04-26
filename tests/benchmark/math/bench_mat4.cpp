@@ -1,15 +1,18 @@
 #include "engine/core/math/math.h"
 
-#include <chrono>
+#include "bench_utils.h"
+
 #include <cstdio>
 
 int main() {
     using duct::math::Quat;
     using duct::math::float3;
+    using duct::math::float4;
     using duct::math::float4x4;
     using duct::math::kHalfPi;
 
-    constexpr int kIterations = 1'000'000;
+    constexpr int kIterations = 250'000;
+    constexpr size_t kBatches = 7;
 
     const float4x4 a = float4x4::TRS(
         float3{1.0F, 2.0F, 3.0F},
@@ -18,72 +21,59 @@ int main() {
 
     const float4x4 b = float4x4::Perspective(kHalfPi, 16.0F / 9.0F, 0.1F, 100.0F);
 
-    // mat4 * mat4
-    {
-        const auto start = std::chrono::high_resolution_clock::now();
-        float4x4 accumulator{};
-        for (int i = 0; i < kIterations; ++i) {
-            accumulator = a * b;
-        }
-        const auto end = std::chrono::high_resolution_clock::now();
-        const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start);
-        const double nsPerOp = static_cast<double>(duration.count()) / kIterations;
-        const double opsPerSec = 1.0e9 / nsPerOp;
+    duct::bench::PrintResult("mat4*mat4",
+        duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                float4x4 lhs = a;
+                float4x4 rhs = b;
+                lhs.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
+                lhs.m[3][1] -= 5.0e-5F * static_cast<float>(i & 15);
+                rhs.m[0][0] += 1.0e-6F * static_cast<float>((i & 7) - 3);
+                const float4x4 result = lhs * rhs;
+                checksum += result.m[i & 3][(i >> 2) & 3];
+            }
+            return checksum;
+        }));
 
-        std::printf("mat4*mat4:  %8.2f ns/op  %10.0f ops/sec  (accum=%f)\n",
-            nsPerOp, opsPerSec, static_cast<double>(accumulator.m[0][0]));
-    }
+    duct::bench::PrintResult("mat4*vec4",
+        duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                float4x4 lhs = a;
+                lhs.m[3][2] += 1.0e-4F * static_cast<float>(i & 63);
+                const float4 v{1.0F + 1.0e-4F * static_cast<float>(i & 15), 2.0F,
+                               3.0F - 1.0e-4F * static_cast<float>(i & 7), 1.0F};
+                const float4 result = lhs * v;
+                checksum += result.x + result.y * 0.5 + result.z * 0.25 + result.w * 0.125;
+            }
+            return checksum;
+        }));
 
-    // mat4 * vec4
-    {
-        using duct::math::float4;
-        const float4 v{1.0F, 2.0F, 3.0F, 1.0F};
+    duct::bench::PrintResult("mat4 det",
+        duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                float4x4 matrix = a;
+                matrix.m[0][0] += 1.0e-5F * static_cast<float>((i & 15) - 7);
+                matrix.m[1][1] -= 2.0e-5F * static_cast<float>(i & 7);
+                checksum += matrix.Determinant();
+            }
+            return checksum;
+        }));
 
-        const auto start = std::chrono::high_resolution_clock::now();
-        float4 accumulator{};
-        for (int i = 0; i < kIterations; ++i) {
-            accumulator = a * v;
-        }
-        const auto end = std::chrono::high_resolution_clock::now();
-        const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start);
-        const double nsPerOp = static_cast<double>(duration.count()) / kIterations;
-        const double opsPerSec = 1.0e9 / nsPerOp;
-
-        std::printf("mat4*vec4:  %8.2f ns/op  %10.0f ops/sec  (accum=%f)\n",
-            nsPerOp, opsPerSec, static_cast<double>(accumulator.x));
-    }
-
-    // Determinant
-    {
-        const auto start = std::chrono::high_resolution_clock::now();
-        float sum = 0.0F;
-        for (int i = 0; i < kIterations; ++i) {
-            sum += a.Determinant();
-        }
-        const auto end = std::chrono::high_resolution_clock::now();
-        const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start);
-        const double nsPerOp = static_cast<double>(duration.count()) / kIterations;
-        const double opsPerSec = 1.0e9 / nsPerOp;
-
-        std::printf("mat4 det:   %8.2f ns/op  %10.0f ops/sec  (sum=%f)\n",
-            nsPerOp, opsPerSec, static_cast<double>(sum));
-    }
-
-    // Inverse
-    {
-        const auto start = std::chrono::high_resolution_clock::now();
-        float4x4 accumulator{};
-        for (int i = 0; i < kIterations; ++i) {
-            accumulator = a.Inverse();
-        }
-        const auto end = std::chrono::high_resolution_clock::now();
-        const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start);
-        const double nsPerOp = static_cast<double>(duration.count()) / kIterations;
-        const double opsPerSec = 1.0e9 / nsPerOp;
-
-        std::printf("mat4 inv:   %8.2f ns/op  %10.0f ops/sec  (accum=%f)\n",
-            nsPerOp, opsPerSec, static_cast<double>(accumulator.m[0][0]));
-    }
+    duct::bench::PrintResult("mat4 inv",
+        duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                float4x4 matrix = a;
+                matrix.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
+                matrix.m[0][0] += 5.0e-6F * static_cast<float>((i & 7) - 3);
+                const float4x4 inverse = matrix.Inverse();
+                checksum += inverse.m[(i + 1) & 3][i & 3];
+            }
+            return checksum;
+        }));
 
     return 0;
 }
