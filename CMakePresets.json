@@ -45,6 +45,17 @@
       }
     },
     {
+      "name": "clangd",
+      "displayName": "clangd (Ninja, for IDE IntelliSense)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/clangd",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake"
+      }
+    },
+    {
       "name": "ci",
       "displayName": "CI",
       "inherits": "debug-vcpkg-env",
