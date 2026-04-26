@@ -1,0 +1,122 @@
+# Agent 代码准则（Base）
+
+更新时间：2026-04-26
+适用范围：本仓库内所有由 Agent 生成、修改、重构、测试的代码与文档。
+
+## 1. 目标
+
+建立可复用、可扩展、可审计的统一编码规则，确保不同 Agent、不同阶段、不同模块输出风格一致，降低维护成本。
+
+## 2. 规则优先级
+
+当规则冲突时，按以下顺序决策：
+
+1. 用户当次明确要求
+2. `.github/copilot-instructions.md`
+3. 本文档（`docs/engineering/agent-coding-guidelines.md`）
+4. 对应架构文档（`docs/architecture/`）
+5. 通用语言/工具默认规范
+
+## 3. 开始编码前（必须）
+
+1. 先定位并阅读对应模块架构文档，再写代码。
+2. 明确任务边界：本次只改解决问题所需的最小文件集合。
+3. 先确认依赖方向合法（上层依赖下层，不可反向）。
+4. 对外部可见行为变更，先定义验收标准（至少包含构建/测试通过标准）。
+
+## 4. 代码风格与命名（强约束）
+
+1. 语言标准：C++20。
+2. 命名空间：`duct::<module>`。
+3. 类型与函数：PascalCase。
+4. 成员变量：camelCase + 尾随下划线（如 `entityId_`）。
+5. 常量：`kPascalCase`。
+6. 文件名：`snake_case.h/.cpp`。
+7. 格式化基线：遵循仓库 `.clang-format`（4 空格缩进，列宽 100，左对齐指针）。
+8. Public 头文件必须自包含，不依赖隐式 include。
+
+## 5. 架构与设计约束（强约束）
+
+1. 不允许跨层反向依赖。
+2. Component 保持纯数据，不放业务逻辑。
+3. 模块接口先于实现，禁止“先写一堆实现再倒推接口”。
+4. 新增模块时必须补齐 CMake target、目录归属与依赖声明。
+
+## 6. 错误处理与可观测性（强约束）
+
+1. 可失败操作统一使用 `Result<T>` / `Result<void>`。
+2. 禁止用 `bool`、`nullptr`、静默失败表达错误。
+3. 禁止隐藏错误根因的兜底 fallback；问题必须显式暴露并可追踪。
+4. 按严重度使用统一日志级别（Fatal/Error/Warn/Info/Debug）。
+5. 仅在“逻辑上必不失败”场景使用 `Unwrap()`。
+
+## 7. 变更策略（强约束）
+
+1. 只做必要改动，避免无关重排和大面积格式化。
+2. 不修改与当前任务无关的文件。
+3. 不得引入临时绕过（注释掉逻辑、魔法常量、空实现占位不标注）。
+4. 不得通过禁用告警/检查来“修复”问题。
+
+## 8. 构建与测试门槛（提交前）
+
+至少满足：
+
+1. 配置成功：`cmake --preset debug-vcpkg`（或当前任务指定 preset）
+2. 构建成功：`cmake --build --preset debug-vcpkg`
+3. 测试通过：`ctest --preset debug --output-on-failure`
+
+若任务仅影响局部模块，可先跑定向测试；最终仍需说明未执行项与原因。
+
+## 9. 文档同步规则
+
+以下场景必须同步文档：
+
+1. 公共接口变化
+2. 模块依赖变化
+3. 构建或测试入口变化
+4. 错误处理策略变化
+
+文档优先更新目标：
+
+1. `README.md`（使用方式变化）
+2. `docs/architecture/` 对应模块文档（设计约束变化）
+3. 本文档（通用编码准则变化）
+
+## 10. 提交信息规范
+
+默认使用 Conventional Commits：`type(scope): subject`
+
+要求：
+
+1. 使用英文 subject。
+2. 一个提交聚焦一个变更意图。
+3. 推荐类型：`feat` `fix` `refactor` `docs` `test` `build` `ci` `chore`。
+
+## 11. Definition of Done（DoD）
+
+任务完成前，Agent 必须逐项自检：
+
+1. 需求是否完整覆盖，无隐含缺口
+2. 代码是否满足命名、层级、错误处理约束
+3. 是否有对应测试或可验证证据
+4. 是否已同步必要文档
+5. 是否明确列出风险、限制与后续建议（如有）
+
+## 12. 跨项目复用建议（管理层规则）
+
+为避免不同项目风格漂移，建议所有项目统一采用三层文件结构：
+
+1. `.github/copilot-instructions.md`：Agent 启动入口（短规则）
+2. `docs/engineering/agent-coding-guidelines.md`：通用基线（本文档）
+3. `docs/engineering/project-coding-overrides.md`：项目差异化覆盖（可选）
+
+模板与接入说明：
+
+1. 覆盖模板：`docs/engineering/project-coding-overrides.md`
+2. 新项目接入清单：`docs/engineering/new-project-agent-setup-checklist.md`
+
+建议治理流程：
+
+1. 先更新 Base，再决定是否需要项目级覆盖。
+2. 覆盖文件仅写“差异项”，禁止复制 Base 全文。
+3. 代码评审时按“Base + Override”双清单检查。

@@ -1,6 +1,15 @@
 # DUCT ENGINE — Project Knowledge Base
 
-**Phase:** Pre-Code — Architecture Planning
+> Status Update (2026-04-26)
+>
+> The repository is now in active implementation (Phase 0 skeleton exists). For all coding tasks, the authoritative agent behavior and code style rules are:
+> - `.github/copilot-instructions.md`
+> - `docs/engineering/agent-coding-guidelines.md`
+> - `docs/engineering/project-coding-overrides.md` (if non-empty)
+>
+> If any legacy planning text in this file conflicts with those rules, follow the files above.
+
+**Phase:** Phase 0 — Implementation In Progress
 **Generated:** 2026-04-24
 **Branch:** N/A (no git yet)
 
@@ -10,7 +19,7 @@ Duct Engine — C++20 3D game engine. PC-only (Windows/Linux). Vulkan 1.3 render
 
 ## CURRENT STATE
 
-No source code written. 37 architecture design documents in `docs/architecture/`. The engine is fully designed on paper — every module has a spec covering responsibilities, dependencies, interfaces, and design decisions.
+Phase 0 implementation has started. The repository contains a working project skeleton (CMake targets, app entry points, and baseline tests) plus 37 architecture design documents in `docs/architecture/`.
 
 ## STRUCTURE
 
