@@ -37,5 +37,44 @@ int main() {
     assert((Color{1.0F, 0.5F, 0.0F, 1.0F} != Color{1.0F, 0.5F, 0.0F, 0.5F}));
     assert((!(Color{1.0F, 0.5F, 0.0F, 1.0F} != Color{1.0F, 0.5F, 0.0F, 1.0F})));
 
+    // Named constructors
+    assert((Color::Red() == Color{1,0,0,1}));
+    assert((Color::Green() == Color{0,1,0,1}));
+    assert((Color::Blue() == Color{0,0,1,1}));
+    assert((Color::White() == Color{1,1,1,1}));
+    assert((Color::Black() == Color{0,0,0,1}));
+    assert((Color::Transparent() == Color{0,0,0,0}));
+
+    // HSV round-trip
+    Color original{0.5F, 0.2F, 0.8F, 1.0F};
+    float h, s, v;
+    original.ToHSV(h, s, v);
+    Color reconstructed = Color::FromHSV(h, s, v);
+    assert(AlmostEqual(reconstructed.r, original.r, 0.01F));
+    assert(AlmostEqual(reconstructed.g, original.g, 0.01F));
+    assert(AlmostEqual(reconstructed.b, original.b, 0.01F));
+
+    // Luminance (green > red > blue)
+    float lumRed = Color::Red().Luminance();
+    float lumGreen = Color::Green().Luminance();
+    float lumBlue = Color::Blue().Luminance();
+    assert(lumGreen > lumRed);
+    assert(lumRed > lumBlue);
+
+    // Color operators
+    Color added = Color{0.2F, 0.3F, 0.4F, 0.5F} + Color{0.1F, 0.1F, 0.1F, 0.1F};
+    assert(AlmostEqual(added.r, 0.3F) && AlmostEqual(added.g, 0.4F));
+    assert(AlmostEqual(added.b, 0.5F) && AlmostEqual(added.a, 0.6F));
+
+    Color scaled = Color{0.2F, 0.4F, 0.6F, 1.0F} * 0.5F;
+    assert(AlmostEqual(scaled.r, 0.1F) && AlmostEqual(scaled.g, 0.2F));
+    assert(AlmostEqual(scaled.b, 0.3F) && AlmostEqual(scaled.a, 0.5F));
+
+    // Tone mapping (range check)
+    float mappedReinhard = Color::ToneMapReinhard(10.0F);
+    assert(mappedReinhard > 0.0F && mappedReinhard <= 1.0F);
+    float mappedACES = Color::ToneMapACES(10.0F);
+    assert(mappedACES > 0.0F && mappedACES <= 1.0F);
+
     return 0;
 }
