@@ -18,7 +18,7 @@ int main() {
 
     auto errorResult = duct::Result<std::string>::Err(duct::ErrorCode::Unknown, "expected");
     assert(errorResult.IsErr());
-    assert(errorResult.GetError().message == "expected");
+    assert(errorResult.GetMessage() == "expected");
 
     return 0;
 }

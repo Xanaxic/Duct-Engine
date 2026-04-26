@@ -4,10 +4,16 @@
 
 int main() {
     using duct::math::Clamp;
+    using duct::math::Fract;
+    using duct::math::InverseLerp;
     using duct::math::IsPowerOfTwo;
     using duct::math::Lerp;
+    using duct::math::MoveTowards;
     using duct::math::NextPowerOfTwo;
+    using duct::math::PingPong;
+    using duct::math::Remap;
     using duct::math::SmoothStep;
+    using duct::math::Wrap;
 
     assert(Clamp(5, 0, 10) == 5);
     assert(Clamp(-1, 0, 10) == 0);
