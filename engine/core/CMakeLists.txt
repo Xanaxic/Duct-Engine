@@ -7,17 +7,28 @@ add_library(duct_core STATIC
     error/result.h
     math/color.h
     math/constants.h
+    math/curves.h
+    math/double2.h
+    math/double3.h
+    math/double4.h
+    math/dual_quat.h
     math/geometry.h
+    math/geometry_primitives.h
+    math/int2.h
+    math/int3.h
+    math/int4.h
+    math/intersection_tests.h
     math/mat3.h
-    math/simd_math.h
-    math/simd_math.cpp
     math/mat4.h
     math/math.h
     math/math_utils.h
+    math/noise.h
     math/quat.h
+    math/random.h
     math/simd.h
     math/simd_math.h
     math/simd_math.cpp
+    math/swizzle.h
     math/vec2.h
     math/vec3.h
     math/vec4.h
@@ -69,17 +80,29 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     error/error_code.h
     error/result.h
     math/color.h
-    log/log.cpp
     math/constants.h
+    math/curves.h
+    math/double2.h
+    math/double3.h
+    math/double4.h
+    math/dual_quat.h
     math/geometry.h
+    math/geometry_primitives.h
+    math/int2.h
+    math/int3.h
+    math/int4.h
+    math/intersection_tests.h
     math/math.h
     math/mat3.h
     math/mat4.h
     math/math_utils.h
+    math/noise.h
     math/quat.h
+    math/random.h
     math/simd.h
     math/simd_math.h
     math/simd_math.cpp
+    math/swizzle.h
     math/vec2.h
     math/vec3.h
     math/vec4.h
@@ -92,10 +115,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     memory/linear_allocator.cpp
     memory/memory.h
     memory/memory.cpp
+    log/log.cpp
     log/log.h
     log/log_sinks.cpp
     log/log_sinks.h
     config/cvar.h
+    config/cvar.cpp
     profiler/profiler.h
     io/vfs.h
     reflection/type_registry.h

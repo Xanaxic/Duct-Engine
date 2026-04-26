@@ -70,32 +70,62 @@ struct TRSDecomposition {
     float3 scale{1.0F, 1.0F, 1.0F};
 };
 
-struct float4x4 {
+struct alignas(16) float4x4 {
     float m[4][4] = {};
 
     [[nodiscard]] static constexpr float4x4 Identity() {
         return {{{
-            1.0F, 0.0F, 0.0F, 0.0F,
-        }, {
-            0.0F, 1.0F, 0.0F, 0.0F,
-        }, {
-            0.0F, 0.0F, 1.0F, 0.0F,
-        }, {
-            0.0F, 0.0F, 0.0F, 1.0F,
-        }}};
+                     1.0F,
+                     0.0F,
+                     0.0F,
+                     0.0F,
+                 },
+                 {
+                     0.0F,
+                     1.0F,
+                     0.0F,
+                     0.0F,
+                 },
+                 {
+                     0.0F,
+                     0.0F,
+                     1.0F,
+                     0.0F,
+                 },
+                 {
+                     0.0F,
+                     0.0F,
+                     0.0F,
+                     1.0F,
+                 }}};
     }
 
-    [[nodiscard]] static constexpr float4x4 FromColumns(
-        float4 c0, float4 c1, float4 c2, float4 c3) {
+    [[nodiscard]] static constexpr float4x4 FromColumns(float4 c0, float4 c1, float4 c2,
+                                                        float4 c3) {
         return {{{
-            c0.x, c0.y, c0.z, c0.w,
-        }, {
-            c1.x, c1.y, c1.z, c1.w,
-        }, {
-            c2.x, c2.y, c2.z, c2.w,
-        }, {
-            c3.x, c3.y, c3.z, c3.w,
-        }}};
+                     c0.x,
+                     c0.y,
+                     c0.z,
+                     c0.w,
+                 },
+                 {
+                     c1.x,
+                     c1.y,
+                     c1.z,
+                     c1.w,
+                 },
+                 {
+                     c2.x,
+                     c2.y,
+                     c2.z,
+                     c2.w,
+                 },
+                 {
+                     c3.x,
+                     c3.y,
+                     c3.z,
+                     c3.w,
+                 }}};
     }
 
     [[nodiscard]] static inline float4x4 TRS(float3 translation, Quat rotation, float3 scale) {
@@ -140,8 +170,9 @@ struct float4x4 {
     }
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-    [[nodiscard]] static inline float4x4 Perspective(
-        float fovY, float aspect, float zNear, float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
+    [[nodiscard]] static inline float4x4
+    Perspective(float fovY, float aspect, float zNear,
+                float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
         const float tanHalfFovY = std::tan(fovY * 0.5F);
 
         float4x4 projection{};
@@ -154,8 +185,9 @@ struct float4x4 {
     }
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-    [[nodiscard]] static inline float4x4 Ortho(
-        float left, float right, float bottom, float top, float zNear, float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
+    [[nodiscard]] static inline float4x4
+    Ortho(float left, float right, float bottom, float top, float zNear,
+          float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
         float4x4 orthographic = Identity();
 
         orthographic.m[0][0] = 2.0F / (right - left);
@@ -248,9 +280,7 @@ struct float4x4 {
         return inverse;
     }
 
-    [[nodiscard]] constexpr float3 GetTranslation() const {
-        return {m[3][0], m[3][1], m[3][2]};
-    }
+    [[nodiscard]] constexpr float3 GetTranslation() const { return {m[3][0], m[3][1], m[3][2]}; }
 
     [[nodiscard]] inline float3 GetScale() const {
         return {
@@ -294,15 +324,17 @@ struct float4x4 {
     }
 };
 
+static_assert(alignof(float4x4) == 16);
+static_assert(sizeof(float4x4) == 64);
+
 [[nodiscard]] constexpr float4x4 operator*(const float4x4& lhs, const float4x4& rhs) {
     float4x4 result{};
 
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            result.m[column][row] = lhs.m[0][row] * rhs.m[column][0]
-                                  + lhs.m[1][row] * rhs.m[column][1]
-                                  + lhs.m[2][row] * rhs.m[column][2]
-                                  + lhs.m[3][row] * rhs.m[column][3];
+            result.m[column][row] =
+                lhs.m[0][row] * rhs.m[column][0] + lhs.m[1][row] * rhs.m[column][1] +
+                lhs.m[2][row] * rhs.m[column][2] + lhs.m[3][row] * rhs.m[column][3];
         }
     }
 
@@ -311,21 +343,22 @@ struct float4x4 {
 
 [[nodiscard]] constexpr float4 operator*(const float4x4& matrix, float4 vector) {
     return {
-        matrix.m[0][0] * vector.x + matrix.m[1][0] * vector.y + matrix.m[2][0] * vector.z
-            + matrix.m[3][0] * vector.w,
-        matrix.m[0][1] * vector.x + matrix.m[1][1] * vector.y + matrix.m[2][1] * vector.z
-            + matrix.m[3][1] * vector.w,
-        matrix.m[0][2] * vector.x + matrix.m[1][2] * vector.y + matrix.m[2][2] * vector.z
-            + matrix.m[3][2] * vector.w,
-        matrix.m[0][3] * vector.x + matrix.m[1][3] * vector.y + matrix.m[2][3] * vector.z
-            + matrix.m[3][3] * vector.w,
+        matrix.m[0][0] * vector.x + matrix.m[1][0] * vector.y + matrix.m[2][0] * vector.z +
+            matrix.m[3][0] * vector.w,
+        matrix.m[0][1] * vector.x + matrix.m[1][1] * vector.y + matrix.m[2][1] * vector.z +
+            matrix.m[3][1] * vector.w,
+        matrix.m[0][2] * vector.x + matrix.m[1][2] * vector.y + matrix.m[2][2] * vector.z +
+            matrix.m[3][2] * vector.w,
+        matrix.m[0][3] * vector.x + matrix.m[1][3] * vector.y + matrix.m[2][3] * vector.z +
+            matrix.m[3][3] * vector.w,
     };
 }
 
 [[nodiscard]] constexpr bool operator==(const float4x4& lhs, const float4x4& rhs) {
     for (int c = 0; c < 4; ++c) {
         for (int r = 0; r < 4; ++r) {
-            if (lhs.m[c][r] != rhs.m[c][r]) return false;
+            if (lhs.m[c][r] != rhs.m[c][r])
+                return false;
         }
     }
     return true;

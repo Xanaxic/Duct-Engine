@@ -1,26 +1,14 @@
 #pragma once
 
-#include <cstdlib>
-#include <iostream>
-#include <string>
+#include <string_view>
 
 namespace duct {
 
-[[noreturn]] inline void Fatal(const char* moduleName, const std::string& message) {
-    std::cerr << "Fatal [" << moduleName << "]: " << message << '\n';
-    std::abort();
-}
+[[noreturn]] void Fatal(std::string_view moduleName, std::string_view message);
 
-[[noreturn]] inline void Fatal(const char* moduleName, const char* message) {
-    std::cerr << "Fatal [" << moduleName << "]: " << message << '\n';
-    std::abort();
-}
+void AssertFailed(const char* condition, const char* message, const char* file, int line);
 
-inline void AssertFailed(const char* condition, const char* message, const char* file, int line) {
-    std::cerr << "Assert failed: " << condition << " at " << file << ':' << line << " - "
-              << message << '\n';
-    std::abort();
-}
+void VerifyFailed(const char* condition, const char* message, const char* file, int line);
 
 } // namespace duct
 
@@ -38,6 +26,6 @@ inline void AssertFailed(const char* condition, const char* message, const char*
 #define DUCT_VERIFY(condition, message)                                                            \
     do {                                                                                           \
         if (!(condition)) {                                                                        \
-            ::duct::AssertFailed(#condition, message, __FILE__, __LINE__);                         \
+            ::duct::VerifyFailed(#condition, message, __FILE__, __LINE__);                         \
         }                                                                                          \
     } while (false)

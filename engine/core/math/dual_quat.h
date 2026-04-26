@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mat4.h"
 #include "quat.h"
 #include "vec3.h"
 
@@ -61,8 +62,7 @@ struct DualQuat {
 
     // Dual Quaternion Linear Blending (DLB) for skeletal animation
     // Blends multiple dual quaternions by weights, returns normalized result
-    [[nodiscard]] static inline DualQuat DLB(
-        const DualQuat* dq, const float* weights, int count) {
+    [[nodiscard]] static inline DualQuat DLB(const DualQuat* dq, const float* weights, int count) {
         if (count <= 0) {
             return Identity();
         }
@@ -102,8 +102,8 @@ struct DualQuat {
 
     [[nodiscard]] inline float4x4 ToMatrix() const {
         DualQuat n = Normalized();
-        return float4x4::TRS(
-            TransformPoint(float3{0.0F, 0.0F, 0.0F}), n.real, float3{1.0F, 1.0F, 1.0F});
+        return float4x4::TRS(TransformPoint(float3{0.0F, 0.0F, 0.0F}), n.real,
+                             float3{1.0F, 1.0F, 1.0F});
     }
 };
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "constants.h"
+#include "vec2.h"
 #include "vec3.h"
 
 #include <cmath>
@@ -11,12 +12,10 @@ namespace math {
 
 // PCG32: fast, high-quality random number generator (Permuted Congruential Generator)
 class PCG32 {
-public:
+  public:
     using result_type = uint32_t;
 
-    explicit PCG32(uint64_t seed = 0x853C49E6748FEA9BULL) {
-        Seed(seed);
-    }
+    explicit PCG32(uint64_t seed = 0x853C49E6748FEA9BULL) { Seed(seed); }
 
     void Seed(uint64_t seed) {
         state_ = 0U;
@@ -38,30 +37,25 @@ public:
         return static_cast<float>(operator()()) / 4294967296.0f; // [0, 1)
     }
 
-    float Float(float min, float max) {
-        return min + Float() * (max - min);
-    }
+    float Float(float min, float max) { return min + Float() * (max - min); }
 
     static constexpr uint32_t min() { return 0; }
     static constexpr uint32_t max() { return 0xFFFFFFFF; }
 
-private:
+  private:
     uint64_t state_ = 0;
     uint64_t inc_ = 0;
 };
 
 // Distribution functions — work with any RNG
-template <typename RNG>
-float UniformFloat(RNG& rng, float min, float max) {
+template <typename RNG> float UniformFloat(RNG& rng, float min, float max) {
     return min + rng.Float() * (max - min);
 }
 
-template <typename RNG>
-float3 UniformInSphere(RNG& rng) {
+template <typename RNG> float3 UniformInSphere(RNG& rng) {
     // Rejection sampling
     for (;;) {
-        float3 v{UniformFloat(rng, -1.0f, 1.0f),
-                 UniformFloat(rng, -1.0f, 1.0f),
+        float3 v{UniformFloat(rng, -1.0f, 1.0f), UniformFloat(rng, -1.0f, 1.0f),
                  UniformFloat(rng, -1.0f, 1.0f)};
         if (LengthSquared(v) <= 1.0f) {
             return v;
@@ -69,23 +63,21 @@ float3 UniformInSphere(RNG& rng) {
     }
 }
 
-template <typename RNG>
-float3 UniformOnSphere(RNG& rng) {
+template <typename RNG> float3 UniformOnSphere(RNG& rng) {
     return Normalize(UniformInSphere(rng));
 }
 
-template <typename RNG>
-float3 UniformInHemisphere(RNG& rng, float3 normal) {
+template <typename RNG> float3 UniformInHemisphere(RNG& rng, float3 normal) {
     float3 v = UniformOnSphere(rng);
     return Dot(v, normal) >= 0.0f ? v : -v;
 }
 
-template <typename RNG>
-float2 UniformInDisk(RNG& rng) {
+template <typename RNG> float2 UniformInDisk(RNG& rng) {
     // Concentric disk mapping (no rejection)
     float u = UniformFloat(rng, -1.0f, 1.0f);
     float v = UniformFloat(rng, -1.0f, 1.0f);
-    if (u == 0.0f && v == 0.0f) return {0, 0};
+    if (u == 0.0f && v == 0.0f)
+        return {0, 0};
     float r, theta;
     if (std::abs(u) >= std::abs(v)) {
         r = u;

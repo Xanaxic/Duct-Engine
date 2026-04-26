@@ -1,12 +1,16 @@
-[engine]
-name = "Duct Engine"
-version = "0.1.0"
+[app]
+window_width = 1280
+window_height = 720
+window_title = "Duct Engine"
+fullscreen = false
 
-[window]
-title = "Duct Engine"
-width = 1280
-height = 720
-vsync = "mailbox"
+[r]
+vsync = 2  # 0=Off, 1=On, 2=Mailbox, 3=Adaptive
+clear_color = [0.1, 0.1, 0.1, 1.0]
 
-[rendering]
-clear_color = [0.02, 0.04, 0.08, 1.0]
+[r.vulkan]
+debug_layers = true
+enable_validation = true
+
+[log]
+level = 0  # 0=Verbose, 1=Debug, 2=Info, 3=Warn, 4=Error, 5=Fatal

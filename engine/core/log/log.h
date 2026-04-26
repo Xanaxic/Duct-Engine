@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 
 namespace duct {
 namespace log {
@@ -19,9 +20,37 @@ struct Category {
     Level minLevel = Level::Verbose;
 };
 
-inline void Init() {}
-inline void Shutdown() {}
-inline void Flush() {}
+class LogSink;
+
+[[nodiscard]] const char* ToString(Level level) noexcept;
+
+void Write(Level level, const Category& category, const char* format, ...);
+void Init();
+void Shutdown();
+void SetLevel(Level level);
+void SetCategoryLevel(const char* categoryName, Level level);
+void AddSink(std::unique_ptr<LogSink> sink);
+void Flush();
 
 } // namespace log
 } // namespace duct
+
+// NOLINTBEGIN(cppcoreguidelines-macro-usage)
+#define DUCT_LOG_VERBOSE(category, formatText, ...)                                                \
+    ::duct::log::Write(::duct::log::Level::Verbose, category, formatText, ##__VA_ARGS__)
+
+#define DUCT_LOG_DEBUG(category, formatText, ...)                                                  \
+    ::duct::log::Write(::duct::log::Level::Debug, category, formatText, ##__VA_ARGS__)
+
+#define DUCT_LOG_INFO(category, formatText, ...)                                                   \
+    ::duct::log::Write(::duct::log::Level::Info, category, formatText, ##__VA_ARGS__)
+
+#define DUCT_LOG_WARN(category, formatText, ...)                                                   \
+    ::duct::log::Write(::duct::log::Level::Warn, category, formatText, ##__VA_ARGS__)
+
+#define DUCT_LOG_ERROR(category, formatText, ...)                                                  \
+    ::duct::log::Write(::duct::log::Level::Error, category, formatText, ##__VA_ARGS__)
+
+#define DUCT_LOG_FATAL(category, formatText, ...)                                                  \
+    ::duct::log::Write(::duct::log::Level::Fatal, category, formatText, ##__VA_ARGS__)
+// NOLINTEND(cppcoreguidelines-macro-usage)
