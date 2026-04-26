@@ -55,11 +55,11 @@ template <typename T>
     return (value - a) / (b - a);
 }
 
-[[nodiscard]] constexpr float Fract(float value) {
+[[nodiscard]] inline float Fract(float value) {
     return value - std::floor(value);
 }
 
-[[nodiscard]] constexpr float Wrap(float value, float max) {
+[[nodiscard]] inline float Wrap(float value, float max) {
     return value - max * std::floor(value / max);
 }
 
@@ -72,7 +72,7 @@ template <typename T>
     return current > target ? current : target;
 }
 
-[[nodiscard]] constexpr float PingPong(float t, float length) {
+[[nodiscard]] inline float PingPong(float t, float length) {
     float cycles = t / length;
     float frac = cycles - std::floor(cycles);
     bool goingUp = (static_cast<int>(cycles) % 2) == 0;
