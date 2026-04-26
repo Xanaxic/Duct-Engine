@@ -36,5 +36,19 @@ int main() {
     assert((float2{1.0F, 2.0F} != float2{1.0F, 3.0F}));
     assert((!(float2{1.0F, 2.0F} != float2{1.0F, 2.0F})));
 
+    // Compound assignment
+    float2 v{1.0F, 2.0F};
+    v += float2{3.0F, 4.0F};
+    assert(v == float2{4.0F, 6.0F});
+
+    v -= float2{1.0F, 1.0F};
+    assert(v == float2{3.0F, 5.0F});
+
+    v *= 2.0F;
+    assert(v == float2{6.0F, 10.0F});
+
+    v /= 2.0F;
+    assert(v == float2{3.0F, 5.0F});
+
     return 0;
 }

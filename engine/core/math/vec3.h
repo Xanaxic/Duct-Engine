@@ -37,6 +37,34 @@ struct float3 {
     return {lhs.x / scalar, lhs.y / scalar, lhs.z / scalar};
 }
 
+constexpr float3& operator+=(float3& lhs, float3 rhs) {
+    lhs.x += rhs.x;
+    lhs.y += rhs.y;
+    lhs.z += rhs.z;
+    return lhs;
+}
+
+constexpr float3& operator-=(float3& lhs, float3 rhs) {
+    lhs.x -= rhs.x;
+    lhs.y -= rhs.y;
+    lhs.z -= rhs.z;
+    return lhs;
+}
+
+constexpr float3& operator*=(float3& lhs, float scalar) {
+    lhs.x *= scalar;
+    lhs.y *= scalar;
+    lhs.z *= scalar;
+    return lhs;
+}
+
+constexpr float3& operator/=(float3& lhs, float scalar) {
+    lhs.x /= scalar;
+    lhs.y /= scalar;
+    lhs.z /= scalar;
+    return lhs;
+}
+
 [[nodiscard]] constexpr float3 operator-(float3 value) {
     return {-value.x, -value.y, -value.z};
 }

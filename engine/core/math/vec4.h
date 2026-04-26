@@ -41,6 +41,38 @@ static_assert(sizeof(float4) == 16);
     return {lhs.x / scalar, lhs.y / scalar, lhs.z / scalar, lhs.w / scalar};
 }
 
+constexpr float4& operator+=(float4& lhs, float4 rhs) {
+    lhs.x += rhs.x;
+    lhs.y += rhs.y;
+    lhs.z += rhs.z;
+    lhs.w += rhs.w;
+    return lhs;
+}
+
+constexpr float4& operator-=(float4& lhs, float4 rhs) {
+    lhs.x -= rhs.x;
+    lhs.y -= rhs.y;
+    lhs.z -= rhs.z;
+    lhs.w -= rhs.w;
+    return lhs;
+}
+
+constexpr float4& operator*=(float4& lhs, float scalar) {
+    lhs.x *= scalar;
+    lhs.y *= scalar;
+    lhs.z *= scalar;
+    lhs.w *= scalar;
+    return lhs;
+}
+
+constexpr float4& operator/=(float4& lhs, float scalar) {
+    lhs.x /= scalar;
+    lhs.y /= scalar;
+    lhs.z /= scalar;
+    lhs.w /= scalar;
+    return lhs;
+}
+
 [[nodiscard]] constexpr float4 operator-(float4 value) {
     return {-value.x, -value.y, -value.z, -value.w};
 }

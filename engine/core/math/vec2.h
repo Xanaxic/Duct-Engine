@@ -35,6 +35,30 @@ struct float2 {
     return {lhs.x / scalar, lhs.y / scalar};
 }
 
+constexpr float2& operator+=(float2& lhs, float2 rhs) {
+    lhs.x += rhs.x;
+    lhs.y += rhs.y;
+    return lhs;
+}
+
+constexpr float2& operator-=(float2& lhs, float2 rhs) {
+    lhs.x -= rhs.x;
+    lhs.y -= rhs.y;
+    return lhs;
+}
+
+constexpr float2& operator*=(float2& lhs, float scalar) {
+    lhs.x *= scalar;
+    lhs.y *= scalar;
+    return lhs;
+}
+
+constexpr float2& operator/=(float2& lhs, float scalar) {
+    lhs.x /= scalar;
+    lhs.y /= scalar;
+    return lhs;
+}
+
 [[nodiscard]] constexpr float2 operator-(float2 value) {
     return {-value.x, -value.y};
 }
