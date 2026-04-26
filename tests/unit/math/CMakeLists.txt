@@ -132,3 +132,12 @@ target_link_libraries(duct_test_double4 PRIVATE duct_core)
 duct_set_target_warnings(duct_test_double4)
 add_test(NAME duct_test_double4 COMMAND duct_test_double4)
 set_tests_properties(duct_test_double4 PROPERTIES LABELS unit)
+
+add_executable(duct_test_dual_quat
+    test_dual_quat.cpp
+)
+
+target_link_libraries(duct_test_dual_quat PRIVATE duct_core)
+duct_set_target_warnings(duct_test_dual_quat)
+add_test(NAME duct_test_dual_quat COMMAND duct_test_dual_quat)
+set_tests_properties(duct_test_dual_quat PROPERTIES LABELS unit)

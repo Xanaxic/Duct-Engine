@@ -17,3 +17,4 @@
 #include "double2.h"
 #include "double3.h"
 #include "double4.h"
+#include "dual_quat.h"
