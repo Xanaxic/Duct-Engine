@@ -6,7 +6,7 @@ Duct Engine 是一个处于 Phase 0 起步阶段的 C++20 3D 游戏引擎工程�
 
 - 架构文档：完整，位于 [docs/architecture](docs/architecture)
 - 实施计划：Phase 0 计划位于 [docs/implementation/phase-0-plan.md](docs/implementation/phase-0-plan.md)
-- 代码状态：Task 0-5 已落地并验证，数学库成熟化计划主体能力已合入本地工作区
+- 代码状态：Task 0-5 已落地并验证，数学库成熟化计划已完成并合入本地工作区
   - ✅ Task 0：项目骨架与构建系统
   - ✅ Task 1：错误处理系统（Result<T>、Assert、Verify）
   - ✅ Task 2：日志系统（控制台 + 文件输出）
@@ -19,7 +19,7 @@ Duct Engine 是一个处于 Phase 0 起步阶段的 C++20 3D 游戏引擎工程�
 | 指标 | 状态 |
 |------|------|
 | 编译 | ✅ 通过（MSBuild result code 0） |
-| 单元测试与基准 | ✅ 45/45 通过 |
+| 单元测试与基准 | ✅ 48/48 通过 |
 | 代码覆盖 | ✅ 数学、Core、CVar、benchmark 基线均在 CTest 中验证 |
 | 代码格式 | ✅ .clang-format 规范 |
 

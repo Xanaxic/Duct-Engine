@@ -1,0 +1,108 @@
+#include "bench_utils.h"
+
+#include "engine/core/math/math.h"
+
+int main() {
+    using duct::math::DomainWarp2D;
+    using duct::math::DomainWarp3D;
+    using duct::math::FBM2D;
+    using duct::math::PerlinNoise2D;
+    using duct::math::RidgedNoise2D;
+    using duct::math::RidgedNoise3D;
+    using duct::math::SimplexNoise2D;
+    using duct::math::WorleyNoise2D;
+
+    constexpr int kIterations = 5000;
+
+    auto perlinResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
+        double cs = 0.0;
+        for (int n = 0; n < iters; ++n) {
+            float x = static_cast<float>(n) * 0.1F;
+            float y = static_cast<float>(n) * 0.07F;
+            cs += static_cast<double>(PerlinNoise2D(x, y, 42));
+        }
+        return cs;
+    });
+    duct::bench::PrintResult("PerlinNoise2D", perlinResult);
+
+    auto simplexResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
+        double cs = 0.0;
+        for (int n = 0; n < iters; ++n) {
+            float x = static_cast<float>(n) * 0.1F;
+            float y = static_cast<float>(n) * 0.07F;
+            cs += static_cast<double>(SimplexNoise2D(x, y, 42));
+        }
+        return cs;
+    });
+    duct::bench::PrintResult("SimplexNoise2D", simplexResult);
+
+    auto worleyResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
+        double cs = 0.0;
+        for (int n = 0; n < iters; ++n) {
+            float x = static_cast<float>(n) * 0.1F;
+            float y = static_cast<float>(n) * 0.07F;
+            cs += static_cast<double>(WorleyNoise2D(x, y, 42));
+        }
+        return cs;
+    });
+    duct::bench::PrintResult("WorleyNoise2D", worleyResult);
+
+    auto fbmResult = duct::bench::Measure<8>(kIterations / 5, [&](int iters) {
+        double cs = 0.0;
+        for (int n = 0; n < iters; ++n) {
+            float x = static_cast<float>(n) * 0.02F;
+            float y = static_cast<float>(n) * 0.015F;
+            cs += static_cast<double>(FBM2D(x, y, 6, 2.0F, 0.5F, 42));
+        }
+        return cs;
+    });
+    duct::bench::PrintResult("FBM2D (6oct)", fbmResult);
+
+    auto ridged2DResult = duct::bench::Measure<8>(kIterations / 5, [&](int iters) {
+        double checksum = 0.0;
+        for (int n = 0; n < iters; ++n) {
+            float x = static_cast<float>(n) * 0.02F;
+            float y = static_cast<float>(n) * 0.015F;
+            checksum += static_cast<double>(RidgedNoise2D(x, y, 6, 2.0F, 0.5F, 1.0F, 42));
+        }
+        return checksum;
+    });
+    duct::bench::PrintResult("RidgedNoise2D", ridged2DResult);
+
+    auto ridged3DResult = duct::bench::Measure<8>(kIterations / 5, [&](int iters) {
+        double checksum = 0.0;
+        for (int n = 0; n < iters; ++n) {
+            float x = static_cast<float>(n) * 0.02F;
+            float y = static_cast<float>(n) * 0.015F;
+            float z = static_cast<float>(n) * 0.011F;
+            checksum += static_cast<double>(RidgedNoise3D(x, y, z, 6, 2.0F, 0.5F, 1.0F, 42));
+        }
+        return checksum;
+    });
+    duct::bench::PrintResult("RidgedNoise3D", ridged3DResult);
+
+    auto domainWarp2DResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
+        double checksum = 0.0;
+        for (int n = 0; n < iters; ++n) {
+            float x = static_cast<float>(n) * 0.1F;
+            float y = static_cast<float>(n) * 0.07F;
+            checksum += static_cast<double>(DomainWarp2D(x, y, 0.75F, 42));
+        }
+        return checksum;
+    });
+    duct::bench::PrintResult("DomainWarp2D", domainWarp2DResult);
+
+    auto domainWarp3DResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
+        double checksum = 0.0;
+        for (int n = 0; n < iters; ++n) {
+            float x = static_cast<float>(n) * 0.1F;
+            float y = static_cast<float>(n) * 0.07F;
+            float z = static_cast<float>(n) * 0.03F;
+            checksum += static_cast<double>(DomainWarp3D(x, y, z, 0.75F, 42));
+        }
+        return checksum;
+    });
+    duct::bench::PrintResult("DomainWarp3D", domainWarp3DResult);
+
+    return 0;
+}

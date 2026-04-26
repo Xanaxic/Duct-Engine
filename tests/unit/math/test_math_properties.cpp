@@ -2,10 +2,50 @@
 
 #include <cassert>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 
 namespace {
 bool AlmostEqual(float a, float b, float epsilon = 1.0e-4F) {
     return std::abs(a - b) <= epsilon;
+}
+
+uint64_t ParseSeedText(const char* seedText, uint64_t defaultSeed) {
+    if (seedText == nullptr || seedText[0] == '\0') {
+        return defaultSeed;
+    }
+
+    char* end = nullptr;
+    const unsigned long long parsed = std::strtoull(seedText, &end, 0);
+    if (end == seedText || *end != '\0') {
+        return defaultSeed;
+    }
+    return static_cast<uint64_t>(parsed);
+}
+
+uint64_t PropertySeed() {
+    constexpr uint64_t kDefaultSeed = 0xD0C7E5EED1234ULL;
+#if defined(_MSC_VER)
+    char* seedText = nullptr;
+    size_t seedTextLength = 0;
+    if (_dupenv_s(&seedText, &seedTextLength, "DUCT_MATH_PROPERTY_SEED") != 0) {
+        return kDefaultSeed;
+    }
+    const uint64_t seed = ParseSeedText(seedText, kDefaultSeed);
+    std::free(seedText);
+    return seed;
+#else
+    return ParseSeedText(std::getenv("DUCT_MATH_PROPERTY_SEED"), kDefaultSeed);
+#endif
+}
+
+void PrintVec3(const char* label, duct::math::float3 value) {
+    std::printf("%s=(%0.6f,%0.6f,%0.6f)", label, value.x, value.y, value.z);
+}
+
+void FlushBeforeAssert() {
+    std::fflush(stdout);
 }
 } // namespace
 
@@ -78,6 +118,83 @@ int main() {
         float la = Length(a);
         float lb = Length(b);
         assert(d >= -la * lb - 1e-6F && d <= la * lb + 1e-6F);
+    }
+
+    // --- Seed-based random property testing ---
+    // Set DUCT_MATH_PROPERTY_SEED to replay a failure with the printed seed.
+    {
+        uint64_t seed = PropertySeed();
+        std::printf("  [property] random seed = %llu\n", static_cast<unsigned long long>(seed));
+
+        duct::math::PCG32 rng(seed);
+
+        // Property: M * Inverse(M) ≈ Identity for random TRS matrices
+        for (int i = 0; i < 200; ++i) {
+            float3 pos{UniformFloat(rng, -100.0F, 100.0F), UniformFloat(rng, -100.0F, 100.0F),
+                       UniformFloat(rng, -100.0F, 100.0F)};
+            float3 axis =
+                Normalize(float3{UniformFloat(rng, -1.0F, 1.0F), UniformFloat(rng, -1.0F, 1.0F),
+                                 UniformFloat(rng, -1.0F, 1.0F)});
+            float angle = UniformFloat(rng, 0.0F, 2.0F * duct::math::kPi);
+            float3 scale{UniformFloat(rng, 0.1F, 5.0F), UniformFloat(rng, 0.1F, 5.0F),
+                         UniformFloat(rng, 0.1F, 5.0F)};
+
+            float4x4 m = float4x4::TRS(pos, Quat::FromAxisAngle(axis, angle), scale);
+            float4x4 inv = m.Inverse();
+            float4x4 product = m * inv;
+            if (!NearlyEqual(product, float4x4::Identity(), 1e-2F)) {
+                std::printf("  FAIL: M * Inv(M) != I seed=%llu iteration=%d ",
+                            static_cast<unsigned long long>(seed), i);
+                PrintVec3("pos", pos);
+                std::printf(" ");
+                PrintVec3("axis", axis);
+                std::printf(" angle=%0.6f ", angle);
+                PrintVec3("scale", scale);
+                std::printf("\n");
+                FlushBeforeAssert();
+                assert(false);
+            }
+        }
+
+        // Property: Normalize produces unit vectors for non-zero inputs
+        for (int i = 0; i < 200; ++i) {
+            float3 v{UniformFloat(rng, -10.0F, 10.0F), UniformFloat(rng, -10.0F, 10.0F),
+                     UniformFloat(rng, -10.0F, 10.0F)};
+            if (LengthSquared(v) < 1e-6F)
+                continue;
+            float3 norm = Normalize(v);
+            if (!AlmostEqual(Length(norm), 1.0F, 1e-4F)) {
+                std::printf("  FAIL: Normalize seed=%llu iteration=%d ",
+                            static_cast<unsigned long long>(seed), i);
+                PrintVec3("input", v);
+                std::printf(" length=%0.6f\n", Length(norm));
+                FlushBeforeAssert();
+                assert(false);
+            }
+        }
+
+        // Property: Cross product is orthogonal to inputs
+        for (int i = 0; i < 200; ++i) {
+            float3 a{UniformFloat(rng, -1.0F, 1.0F), UniformFloat(rng, -1.0F, 1.0F),
+                     UniformFloat(rng, -1.0F, 1.0F)};
+            float3 b{UniformFloat(rng, -1.0F, 1.0F), UniformFloat(rng, -1.0F, 1.0F),
+                     UniformFloat(rng, -1.0F, 1.0F)};
+            if (LengthSquared(Cross(a, b)) < 1e-8F)
+                continue;
+            float3 c = Cross(a, b);
+            if (std::abs(Dot(c, a)) > 1e-4F || std::abs(Dot(c, b)) > 1e-4F) {
+                std::printf("  FAIL: Cross orthogonality seed=%llu iteration=%d ",
+                            static_cast<unsigned long long>(seed), i);
+                PrintVec3("a", a);
+                std::printf(" ");
+                PrintVec3("b", b);
+                std::printf(" ");
+                PrintVec3("cross", c);
+                std::printf(" dotA=%0.6f dotB=%0.6f\n", Dot(c, a), Dot(c, b));
+                FlushBeforeAssert();
+                assert(false);
+            }
+        }
     }
 
     return 0;

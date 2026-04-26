@@ -15,6 +15,8 @@ int main() {
     using duct::math::Color;
     using duct::math::ExposureToMultiplier;
     using duct::math::float3;
+    using duct::math::Luminance2020;
+    using duct::math::Luminance709;
     using duct::math::RGBToXYZ;
     using duct::math::XYZToRGB;
 
@@ -64,6 +66,15 @@ int main() {
     float lumBlue = Color::Blue().Luminance();
     assert(lumGreen > lumRed);
     assert(lumRed > lumBlue);
+
+    assert(AlmostEqual(Luminance709(float3{1.0F, 0.0F, 0.0F}), 0.2126F));
+    assert(AlmostEqual(Luminance709(float3{0.0F, 1.0F, 0.0F}), 0.7152F));
+    assert(AlmostEqual(Luminance709(float3{0.0F, 0.0F, 1.0F}), 0.0722F));
+
+    assert(AlmostEqual(Luminance2020(float3{1.0F, 0.0F, 0.0F}), 0.2627F));
+    assert(AlmostEqual(Luminance2020(float3{0.0F, 1.0F, 0.0F}), 0.6780F));
+    assert(AlmostEqual(Luminance2020(float3{0.0F, 0.0F, 1.0F}), 0.0593F));
+    assert(Luminance2020(float3{0.0F, 1.0F, 0.0F}) > Luminance2020(float3{1.0F, 0.0F, 0.0F}));
 
     // Color operators
     Color added = Color{0.2F, 0.3F, 0.4F, 0.5F} + Color{0.1F, 0.1F, 0.1F, 0.1F};

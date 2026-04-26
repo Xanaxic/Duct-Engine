@@ -133,7 +133,10 @@
 | `DualQuat` 输入非单位 scale / shear | `TryFromTRS` / `TryFromMatrix` 返回 `Result::Err` |
 | `DualQuat` blend 空输入、权重长度不匹配或权重全零 | `TryDLB` / `TryBlendNormalized` 返回 `Result::Err`；便利 API 通过 `Unwrap()` 暴露错误 |
 | `Curve` 弧长采样样本数 `<= 0` | `TryApproximateLength` / `TrySampleByDistance` 返回 `Result::Err` |
+| `Curve` 弧长表非法 spline、表大小 `<= 0`、非有限 distance、非单调/零长度表 | `TryBuildArcLengthTable` / `TrySampleByDistanceTable` 返回 `Result::Err` |
 | `FBM` octaves `<= 0` 或 `NoiseSettings` 非法 frequency/amplitude | `TryFBM2D` / `TryFBM3D` 返回 `Result::Err` |
+| `RidgedNoise` octaves `<= 0` 或非有限参数 | `TryRidgedNoise2D` / `TryRidgedNoise3D` 返回 `Result::Err` |
+| `DomainWarp` 非有限坐标或 warp strength | `TryDomainWarp2D` / `TryDomainWarp3D` 返回 `Result::Err` |
 | `Morton` 坐标超出编码位宽 | `TryMorton2DEncode` / `TryMorton3DEncode` 返回 `Result::Err` |
 | `GridCoordFromWorld` 非法 cell size 或非有限坐标 | `TryGridCoordFromWorld` 返回 `Result::Err` |
 | `Large World` 非有限坐标或相对 offset 过大 | `TryToRelativeFloat` / `TryToWorldDouble` / `TryRebaseOrigin` 返回 `Result::Err` |
@@ -192,3 +195,4 @@ namespace duct::math {
 | 日期 | 变更 |
 |------|------|
 | 2026-04-26 | 初始创建 — 固化坐标系、矩阵、角度、容差、命名等核心约定 |
+| 2026-04-26 | 补充曲线弧长表、RidgedNoise 与 DomainWarp 的显式失败策略 |

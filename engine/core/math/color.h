@@ -202,5 +202,15 @@ struct Color {
     return std::pow(2.0F, exposure);
 }
 
+// Luminance using ITU-R BT.709 / sRGB primaries.
+[[nodiscard]] constexpr float Luminance709(float3 rgb) {
+    return 0.2126F * rgb.x + 0.7152F * rgb.y + 0.0722F * rgb.z;
+}
+
+// Luminance using ITU-R BT.2020 primaries (wider gamut, HDR).
+[[nodiscard]] constexpr float Luminance2020(float3 rgb) {
+    return 0.2627F * rgb.x + 0.6780F * rgb.y + 0.0593F * rgb.z;
+}
+
 } // namespace math
 } // namespace duct

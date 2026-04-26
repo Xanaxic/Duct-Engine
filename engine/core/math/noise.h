@@ -972,5 +972,127 @@ struct NoiseSettings {
     return TryFBM3D(settings, x, y, z).Unwrap();
 }
 
+// Ridged multifractal noise — replaces standard FBM with absolute-value layering
+// to produce sharp ridges (useful for mountain ridges, cliffs, lightning).
+[[nodiscard]] inline Result<float> TryRidgedNoise2D(float x, float y, int octaves = 6,
+                                                    float lacunarity = 2.0F, float gain = 0.5F,
+                                                    float offset = 1.0F, uint32_t seed = 0) {
+    if (octaves <= 0) {
+        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise2D octaves must be positive");
+    }
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(lacunarity) ||
+        !std::isfinite(gain) || !std::isfinite(offset)) {
+        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise2D inputs must be finite");
+    }
+
+    float value = 0.0F;
+    float amplitude = 1.0F;
+    float frequency = 1.0F;
+    float weight = 1.0F;
+    float amplitudeSum = 0.0F;
+
+    for (int i = 0; i < octaves; ++i) {
+        float sample = PerlinNoise2D(x * frequency, y * frequency, seed + i);
+        sample = std::abs(sample);
+        sample = offset - sample;
+        sample *= sample;
+        value += sample * amplitude * weight;
+        weight = Clamp(sample * gain, 0.0F, 1.0F);
+        amplitudeSum += amplitude;
+        amplitude *= gain;
+        frequency *= lacunarity;
+    }
+
+    if (std::abs(amplitudeSum) <= kEpsilon) {
+        return Result<float>::Err(ErrorCode::InvalidData,
+                                  "RidgedNoise2D amplitude sum must be non-zero");
+    }
+    return Result<float>::Ok(value / amplitudeSum);
+}
+
+[[nodiscard]] inline float RidgedNoise2D(float x, float y, int octaves = 6, float lacunarity = 2.0F,
+                                         float gain = 0.5F, float offset = 1.0F,
+                                         uint32_t seed = 0) {
+    return TryRidgedNoise2D(x, y, octaves, lacunarity, gain, offset, seed).Unwrap();
+}
+
+[[nodiscard]] inline Result<float> TryRidgedNoise3D(float x, float y, float z, int octaves = 6,
+                                                    float lacunarity = 2.0F, float gain = 0.5F,
+                                                    float offset = 1.0F, uint32_t seed = 0) {
+    if (octaves <= 0) {
+        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise3D octaves must be positive");
+    }
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(lacunarity) ||
+        !std::isfinite(gain) || !std::isfinite(offset)) {
+        return Result<float>::Err(ErrorCode::InvalidData, "RidgedNoise3D inputs must be finite");
+    }
+
+    float value = 0.0F;
+    float amplitude = 1.0F;
+    float frequency = 1.0F;
+    float weight = 1.0F;
+    float amplitudeSum = 0.0F;
+
+    for (int i = 0; i < octaves; ++i) {
+        float sample = PerlinNoise3D(x * frequency, y * frequency, z * frequency, seed + i);
+        sample = std::abs(sample);
+        sample = offset - sample;
+        sample *= sample;
+        value += sample * amplitude * weight;
+        weight = Clamp(sample * gain, 0.0F, 1.0F);
+        amplitudeSum += amplitude;
+        amplitude *= gain;
+        frequency *= lacunarity;
+    }
+
+    if (std::abs(amplitudeSum) <= kEpsilon) {
+        return Result<float>::Err(ErrorCode::InvalidData,
+                                  "RidgedNoise3D amplitude sum must be non-zero");
+    }
+    return Result<float>::Ok(value / amplitudeSum);
+}
+
+[[nodiscard]] inline float RidgedNoise3D(float x, float y, float z, int octaves = 6,
+                                         float lacunarity = 2.0F, float gain = 0.5F,
+                                         float offset = 1.0F, uint32_t seed = 0) {
+    return TryRidgedNoise3D(x, y, z, octaves, lacunarity, gain, offset, seed).Unwrap();
+}
+
+// Domain warping: feed noise output back into noise input to create flowing,
+// distorted patterns (marble, water currents, alien terrain).
+[[nodiscard]] inline Result<float> TryDomainWarp2D(float x, float y, float warpStrength = 1.0F,
+                                                   uint32_t seed = 0) {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(warpStrength)) {
+        return Result<float>::Err(ErrorCode::InvalidData, "DomainWarp2D inputs must be finite");
+    }
+
+    float warpX = SimplexNoise2D(x, y, seed) * warpStrength;
+    float warpY = SimplexNoise2D(x + 5.2F, y + 1.3F, seed ^ 0xDEADBEEF) * warpStrength;
+    return Result<float>::Ok(SimplexNoise2D(x + warpX, y + warpY, seed ^ 0x12345678));
+}
+
+[[nodiscard]] inline float DomainWarp2D(float x, float y, float warpStrength = 1.0F,
+                                        uint32_t seed = 0) {
+    return TryDomainWarp2D(x, y, warpStrength, seed).Unwrap();
+}
+
+[[nodiscard]] inline Result<float> TryDomainWarp3D(float x, float y, float z,
+                                                   float warpStrength = 1.0F, uint32_t seed = 0) {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+        !std::isfinite(warpStrength)) {
+        return Result<float>::Err(ErrorCode::InvalidData, "DomainWarp3D inputs must be finite");
+    }
+
+    float warpX = SimplexNoise3D(x, y, z, seed) * warpStrength;
+    float warpY = SimplexNoise3D(x + 5.2F, y + 1.3F, z + 7.7F, seed ^ 0xDEADBEEF) * warpStrength;
+    float warpZ = SimplexNoise3D(x + 9.4F, y + 8.1F, z + 2.6F, seed ^ 0xF00DBABE) * warpStrength;
+    return Result<float>::Ok(SimplexNoise3D(x + warpX, y + warpY, z + warpZ, seed ^ 0x12345678));
+}
+
+[[nodiscard]] inline float DomainWarp3D(float x, float y, float z, float warpStrength = 1.0F,
+                                        uint32_t seed = 0) {
+    return TryDomainWarp3D(x, y, z, warpStrength, seed).Unwrap();
+}
+
 } // namespace math
 } // namespace duct

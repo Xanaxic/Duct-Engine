@@ -46,24 +46,28 @@
 
 | 操作 | 数据规模 | 时间 | 备注 |
 |------|---------|------|------|
-| `CullAABBs` | 1K | 未覆盖 | 尚无专用 benchmark |
-| `CullAABBs` | 10K | 未覆盖 | 尚无专用 benchmark |
-| `CullAABBs` | 100K | 未覆盖 | 尚无专用 benchmark |
-| `BVH Build` | 1K prims | 未覆盖 | 尚无专用 benchmark |
-| `BVH Ray Query` | 1K nodes | 未覆盖 | 尚无专用 benchmark |
-| `BVH Frustum Query` | 1K nodes | 未覆盖 | 尚无专用 benchmark |
+| `CullAABBs` | 10K | 525773.00 ns/op | `duct_bench_culling`, 25×20×20 3D grid |
+| `CullSpheres` | 10K | 418201.00 ns/op | `duct_bench_culling`, 25×20×20 3D grid |
+| `BVH Build` | 1K prims | 2313315.00 ns/op | `duct_bench_bvh`, 10×10×10 3D grid |
+| `BVH Ray Query` | 1K nodes | 1864.00 ns/op | `duct_bench_bvh`, hit-path ray |
+| `BVH Frustum Query` | 1K nodes | 265607.20 ns/op | `duct_bench_bvh` |
 
 ## 噪声采样
 
 | 操作 | 时间 (ns/sample) | 备注 |
 |------|-----------------|------|
-| `PerlinNoise2D` | TBD | |
-| `SimplexNoise2D` | TBD | |
-| `FBM2D` (6 octaves) | TBD | |
-| `WorleyNoise2D` | TBD | |
+| `PerlinNoise2D` | 41.32 | `duct_bench_noise` |
+| `SimplexNoise2D` | 70.22 | `duct_bench_noise` |
+| `WorleyNoise2D` | 512.54 | `duct_bench_noise` |
+| `FBM2D` (6 octaves) | 572.40 | `duct_bench_noise` |
+| `RidgedNoise2D` (6 octaves) | 583.20 | `duct_bench_noise` |
+| `RidgedNoise3D` (6 octaves) | 886.70 | `duct_bench_noise` |
+| `DomainWarp2D` | 373.90 | `duct_bench_noise` |
+| `DomainWarp3D` | 621.20 | `duct_bench_noise` |
 
 ## 更新记录
 
 | 日期 | 变更 |
 |------|------|
-| 2026-04-26 | 填入现有 vec3/mat4/SIMD benchmark 数据；批量剔除、BVH、噪声 benchmark 标记为未覆盖 |
+| 2026-04-26 | 填入现有 vec3/mat4/SIMD benchmark 数据，并记录当时批量剔除、BVH、噪声 benchmark 缺口 |
+| 2026-04-26 | 新增并记录批量剔除、BVH、噪声 benchmark 基线；CTest 覆盖 6 个 benchmark 目标 |

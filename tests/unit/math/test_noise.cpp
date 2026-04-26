@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <limits>
 
 namespace {
 
@@ -12,15 +13,23 @@ bool AlmostEqual(float lhs, float rhs, float epsilon = 1.0e-6F) {
 } // namespace
 
 int main() {
+    using duct::math::DomainWarp2D;
+    using duct::math::DomainWarp3D;
     using duct::math::FBM2D;
     using duct::math::FBM3D;
     using duct::math::NoiseSettings;
     using duct::math::PerlinNoise2D;
     using duct::math::PerlinNoise3D;
+    using duct::math::RidgedNoise2D;
+    using duct::math::RidgedNoise3D;
     using duct::math::SimplexNoise2D;
     using duct::math::SimplexNoise3D;
+    using duct::math::TryDomainWarp2D;
+    using duct::math::TryDomainWarp3D;
     using duct::math::TryFBM2D;
     using duct::math::TryFBM3D;
+    using duct::math::TryRidgedNoise2D;
+    using duct::math::TryRidgedNoise3D;
     using duct::math::WorleyNoise2D;
     using duct::math::WorleyNoise2DDistance;
 
@@ -90,6 +99,22 @@ int main() {
     assert(AlmostEqual(configured, expected, 1.0e-6F));
     settings.frequency = 0.0F;
     assert(TryFBM2D(settings, 0.37F, 1.19F).IsErr());
+
+    float ridged2D = RidgedNoise2D(0.3F, 0.7F, 4, 2.0F, 0.5F, 1.0F, 17);
+    assert(std::isfinite(ridged2D));
+    assert(RidgedNoise2D(0.3F, 0.7F, 4, 2.0F, 0.5F, 1.0F, 17) == ridged2D);
+    float ridged3D = RidgedNoise3D(0.3F, 0.7F, -0.2F, 4, 2.0F, 0.5F, 1.0F, 17);
+    assert(std::isfinite(ridged3D));
+    assert(TryRidgedNoise2D(0.3F, 0.7F, 0).IsErr());
+    assert(TryRidgedNoise3D(0.3F, 0.7F, -0.2F, 0).IsErr());
+
+    float warped2D = DomainWarp2D(0.3F, 0.7F, 0.75F, 17);
+    assert(warped2D >= -1.0F && warped2D <= 1.0F);
+    assert(DomainWarp2D(0.3F, 0.7F, 0.75F, 17) == warped2D);
+    float warped3D = DomainWarp3D(0.3F, 0.7F, -0.2F, 0.75F, 17);
+    assert(warped3D >= -1.0F && warped3D <= 1.0F);
+    assert(TryDomainWarp2D(0.3F, 0.7F, std::numeric_limits<float>::infinity()).IsErr());
+    assert(TryDomainWarp3D(0.3F, 0.7F, -0.2F, std::numeric_limits<float>::infinity()).IsErr());
 
     return 0;
 }

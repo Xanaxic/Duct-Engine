@@ -837,7 +837,7 @@ docs/benchmark/math-baseline.md
 
 ## 10. 当前实施状态（2026-04-26）
 
-本轮实现已覆盖首轮建议 PR 的主体能力，并额外补齐 M1.5、M3.2、M3.3、M3.5、M4/M5 的基础版本。验证基线为：`cmake --build --preset debug-vcpkg` 通过，CTest 45/45 通过。
+本轮实现已覆盖首轮建议 PR 的主体能力，并额外补齐 M1.5、M3.2、M3.3、M3.5、M4/M5 的基础版本。验证基线为：VS Code CMake Tools build result code 0，CTest 48/48 通过。
 
 已完成：
 
@@ -850,27 +850,23 @@ docs/benchmark/math-baseline.md
 - M1.4：AABB helper、包围体辅助函数
 - M2.1：投影、反投影、屏幕空间与 frustum corners
 - M2.2：Frustum classify 与 Vulkan `[0,1]` depth 的 VP 提取
-- M2.3：Scalar 批量 AABB/Sphere 剔除 API
-- M2.4：基础 median-split BVH、ray query、frustum query
+- M2.3：Scalar 批量 AABB/Sphere 剔除 API 与 10K 3D grid benchmark
+- M2.4：基础 median-split BVH、ray query、frustum query 与 1K 3D grid benchmark
 - M2.5：UNORM packing、half bits 转换、octahedral normal packing
 - M3.1：Quaternion `Nlerp` / `LookRotation` / `FromToRotation` / Euler / swing-twist / angle helpers
 - M3.2：DualQuat 刚体矩阵/TRS 显式失败路径、`TryDLB` / `TryBlendNormalized`
-- M3.3：`CubicBezierSegment` / `HermiteSegment` / `CatmullRomSpline` 基础对象化与弧长近似
+- M3.3：`CubicBezierSegment` / `HermiteSegment` / `CatmullRomSpline` 基础对象化、弧长近似、弧长表构建与按距离查表采样
 - M3.4：picking/gizmo 基础射线工具
 - M3.5：`WorldOrigin`、relative float / world double 转换与显式 rebase 失败路径
 - M4.1：PCG32 / Xoshiro 固定 seed golden sequence 与分布范围测试
-- M4.2：`NoiseSettings`、settings-based FBM 与非法参数显式失败路径
-- M4.3：RGB ↔ XYZ 与 `ExposureToMultiplier`
-- M5.1：`docs/benchmark/math-baseline.md` 记录现有 vec3/mat4/SIMD benchmark 基线
-- M5.2：`test_math_properties.cpp` 覆盖矩阵逆、归一化、Quat/Mat3 往返等基础性质
+- M4.2：`NoiseSettings`、settings-based FBM、`RidgedNoise2D/3D`、`DomainWarp2D/3D` 与非法参数显式失败路径
+- M4.3：RGB ↔ XYZ、`ExposureToMultiplier`、`Luminance709`、`Luminance2020`
+- M5.1：`docs/benchmark/math-baseline.md` 记录 vec3/mat4/SIMD、批量剔除、BVH、噪声 benchmark 基线
+- M5.2：`test_math_properties.cpp` 覆盖矩阵逆、归一化、Quat/Mat3 往返等基础性质，并支持固定 seed / `DUCT_MATH_PROPERTY_SEED` 复现失败
 - M5.4：`docs/engineering/math-api-stability.md` 公共 API 稳定性清单
 
-延期或部分完成：
+延期项结论：
 
-- M2.3/M2.4：SIMD 批量剔除和 BVH 专用 benchmark 尚未建立；当前为 scalar/reference 与单元测试覆盖。
-- M3.3：曲线对象化已具备基础段类型、采样和弧长近似；`BuildArcLengthTable` 与按距离高精度查表采样仍待后续。
-- M4.2：`NoiseSettings` 已接入 FBM；`RidgedNoise`、`DomainWarp`、noise gradient 尚未实现。
-- M4.3：RGB ↔ XYZ 与曝光工具已实现；`Luminance2020`、CCT 等更完整颜色科学工具仍待后续。
-- M5.1：现有 benchmark 已记录；批量剔除、BVH、噪声 benchmark 尚未覆盖。
-- M5.2：基础性质测试已建立；完整 fuzz/property framework 和失败 seed 报告仍待后续。
+- 本计划内的延期项已完成；`BuildArcLengthTable` / 按距离查表采样、`RidgedNoise`、`DomainWarp`、`Luminance709/2020`、批量剔除/BVH/噪声 benchmark、可复现 seed property 测试均已落地。
+- `CCTToRGB` 与 `NoiseGradient2D` 在任务描述中标为可选，保留为未来颜色科学/程序化材质扩展，不阻塞本数学库成熟化计划完成状态。
 

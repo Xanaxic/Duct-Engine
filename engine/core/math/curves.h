@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace duct {
@@ -312,6 +313,106 @@ struct CatmullRomSpline {
 
     [[nodiscard]] float ApproximateLength(int samplesPerSegment = 32) const {
         return TryApproximateLength(samplesPerSegment).Unwrap();
+    }
+
+    // Build a precomputed arc-length table for fast distance-to-parameter lookup.
+    // Returns `tableSize + 1` entries: uniform parameter sample -> cumulative length.
+    [[nodiscard]] Result<std::vector<float>> TryBuildArcLengthTable(int tableSize = 256) const {
+        if (SegmentCount() <= 0) {
+            return Result<std::vector<float>>::Err(
+                ErrorCode::InvalidData, "CatmullRomSpline requires at least four points");
+        }
+        if (tableSize <= 0) {
+            return Result<std::vector<float>>::Err(ErrorCode::InvalidData,
+                                                   "CatmullRomSpline table size must be positive");
+        }
+
+        std::vector<float> table;
+        table.reserve(tableSize + 1);
+        table.push_back(0.0F);
+        float3 prev = controlPoints[1];
+        float total = 0.0F;
+        float dt = 1.0F / static_cast<float>(tableSize);
+        for (int i = 1; i <= tableSize; ++i) {
+            float3 current = Evaluate(static_cast<float>(i) * dt);
+            total += Distance(prev, current);
+            table.push_back(total);
+            prev = current;
+        }
+        return Result<std::vector<float>>::Ok(std::move(table));
+    }
+
+    [[nodiscard]] std::vector<float> BuildArcLengthTable(int tableSize = 256) const {
+        return TryBuildArcLengthTable(tableSize).Unwrap();
+    }
+
+    // Sample the spline by distance using a precomputed arc-length table.
+    [[nodiscard]] Result<CurveSample>
+    TrySampleByDistanceTable(float distance, const std::vector<float>& arcLengthTable) const {
+        if (SegmentCount() <= 0) {
+            return Result<CurveSample>::Err(ErrorCode::InvalidData,
+                                            "CatmullRomSpline requires at least four points");
+        }
+        if (!std::isfinite(distance)) {
+            return Result<CurveSample>::Err(ErrorCode::InvalidData,
+                                            "CatmullRomSpline distance must be finite");
+        }
+        if (arcLengthTable.size() < 2) {
+            return Result<CurveSample>::Err(ErrorCode::InvalidData,
+                                            "CatmullRomSpline arc-length table is too small");
+        }
+
+        float previousLength = arcLengthTable.front();
+        if (!std::isfinite(previousLength) || previousLength < 0.0F || previousLength > kEpsilon) {
+            return Result<CurveSample>::Err(ErrorCode::InvalidData,
+                                            "CatmullRomSpline arc-length table is invalid");
+        }
+        for (size_t index = 1; index < arcLengthTable.size(); ++index) {
+            const float currentLength = arcLengthTable[index];
+            if (!std::isfinite(currentLength) || currentLength < previousLength) {
+                return Result<CurveSample>::Err(
+                    ErrorCode::InvalidData, "CatmullRomSpline arc-length table must be monotonic");
+            }
+            previousLength = currentLength;
+        }
+
+        float totalLength = arcLengthTable.back();
+        if (totalLength <= kEpsilon) {
+            return Result<CurveSample>::Err(ErrorCode::InvalidData,
+                                            "CatmullRomSpline arc-length table length is zero");
+        }
+
+        const float tableStep = 1.0F / static_cast<float>(arcLengthTable.size() - 1);
+        if (distance <= 0.0F) {
+            return Result<CurveSample>::Ok(
+                CurveSample{controlPoints[1], Normalize(Evaluate(tableStep) - controlPoints[1])});
+        }
+        if (distance >= totalLength) {
+            float3 end = controlPoints[controlPoints.size() - 2];
+            return Result<CurveSample>::Ok(
+                CurveSample{end, Normalize(end - Evaluate(1.0F - tableStep))});
+        }
+        // Binary search for the segment containing `distance`
+        auto it = std::lower_bound(arcLengthTable.begin(), arcLengthTable.end(), distance);
+        size_t idx = static_cast<size_t>(it - arcLengthTable.begin());
+        if (idx >= arcLengthTable.size())
+            idx = arcLengthTable.size() - 1;
+        if (idx == 0)
+            idx = 1;
+        float lenBefore = arcLengthTable[idx - 1];
+        float lenAfter = arcLengthTable[idx];
+        float segLen = lenAfter - lenBefore;
+        float localT = segLen > kEpsilon ? (distance - lenBefore) / segLen : 0.0F;
+        float tableSize = static_cast<float>(arcLengthTable.size() - 1);
+        float globalT = (static_cast<float>(idx - 1) + localT) / tableSize;
+        return Result<CurveSample>::Ok(
+            CurveSample{Evaluate(globalT), Normalize(Evaluate(std::min(globalT + 0.001F, 1.0F)) -
+                                                     Evaluate(std::max(globalT - 0.001F, 0.0F)))});
+    }
+
+    [[nodiscard]] CurveSample
+    SampleByDistanceTable(float distance, const std::vector<float>& arcLengthTable) const {
+        return TrySampleByDistanceTable(distance, arcLengthTable).Unwrap();
     }
 };
 

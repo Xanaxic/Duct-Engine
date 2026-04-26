@@ -16,6 +16,7 @@ int main() {
     using duct::math::CubicBezier;
     using duct::math::CubicBezierDerivative;
     using duct::math::CubicBezierSegment;
+    using duct::math::Distance;
     using duct::math::float3;
     using duct::math::Hermite;
     using duct::math::HermiteSegment;
@@ -99,6 +100,28 @@ int main() {
     auto splineStart = spline.TrySampleByDistance(-1.0F, 8);
     assert(splineStart.IsOk());
     assert(AlmostEqual(splineStart.Unwrap().position.x, 1.0F));
+
+    assert(spline.TryBuildArcLengthTable(0).IsErr());
+    auto tableResult = spline.TryBuildArcLengthTable(32);
+    assert(tableResult.IsOk());
+    std::vector<float> table = tableResult.Unwrap();
+    assert(table.size() == 33);
+    assert(table.front() == 0.0F);
+    assert(table.back() > 0.0F);
+    assert(spline.TrySampleByDistanceTable(1.0F, {}).IsErr());
+    std::vector<float> invalidTable{0.0F, 2.0F, 1.0F};
+    assert(spline.TrySampleByDistanceTable(1.0F, invalidTable).IsErr());
+    std::vector<float> shiftedTable{100.0F, 101.0F};
+    assert(spline.TrySampleByDistanceTable(0.5F, shiftedTable).IsErr());
+    auto tableSample = spline.TrySampleByDistanceTable(1.0F, table);
+    assert(tableSample.IsOk());
+    auto directSample = spline.TrySampleByDistance(1.0F, 32);
+    assert(directSample.IsOk());
+    assert(Distance(tableSample.Unwrap().position, directSample.Unwrap().position) < 0.1F);
+
+    CatmullRomSpline invalidSpline{{float3{0, 0, 0}, float3{1, 0, 0}, float3{2, 0, 0}}};
+    assert(invalidSpline.TryBuildArcLengthTable(8).IsErr());
+    assert(invalidSpline.TrySampleByDistanceTable(0.0F, table).IsErr());
 
     return 0;
 }

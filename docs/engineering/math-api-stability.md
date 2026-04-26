@@ -25,7 +25,8 @@
 | `BuildPickingRay`, `IntersectRayPlane` | `picking.h` | 拾取/编辑器 |
 | `Clamp`, `Lerp`, `SmoothStep`, `Remap`, `Fract` | `math_utils.h` | 标量工具 |
 | `CatmullRom`, `CubicBezier`, `Hermite` | `curves.h` | 曲线函数 |
-| `PerlinNoise2D/3D`, `SimplexNoise2D/3D`, `FBM2D/3D` | `noise.h` | 噪声 |
+| `PerlinNoise2D/3D`, `SimplexNoise2D/3D`, `FBM2D/3D`, `RidgedNoise2D/3D`, `DomainWarp2D/3D` | `noise.h` | 噪声 |
+| `RGBToXYZ`, `XYZToRGB`, `Luminance709`, `Luminance2020`, `ExposureToMultiplier` | `color.h` | 颜色空间与曝光辅助 |
 | `PCG32`, `Xoshiro256Plus`, `Uniform*` | `random.h` | 随机数/分布 |
 | `PackUnorm4x8`, `FloatToHalfBits`, `PackNormalOctahedral` | `packing.h` | GPU 打包 |
 | `Rect`, `IntRect`, `Viewport` | `rect.h` | 屏幕/UI 区域 |
@@ -42,6 +43,7 @@
 |----------|------|------|
 | `Nlerp`, `SwingTwistDecompose` | `quat.h` | 新增，等待反馈 |
 | `CatmullRomSpline`, `CubicBezierSegment`, `HermiteSegment` | `curves.h` | 曲线对象化，API 可能调整 |
+| `TryBuildArcLengthTable`, `TrySampleByDistanceTable` | `curves.h` | 曲线查表采样，等待 Sequencer/Camera 侧使用反馈 |
 | `BlendNormalized` / `TryBlendNormalized` (span) | `dual_quat.h` | 动画接口，等待实际使用验证 |
 | `Try*` variants | multiple | 待退化策略统一后转 Stable |
 
@@ -62,3 +64,4 @@
 | 日期 | 变更 |
 |------|------|
 | 2026-04-26 | 初始创建 — 标记 M0-M4 新增 API 的稳定性级别 |
+| 2026-04-26 | 标记 Ridged/DomainWarp、Luminance709/2020 与曲线弧长表 API |
