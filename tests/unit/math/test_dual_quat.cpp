@@ -1,4 +1,4 @@
-#include "engine/core/math/math.h"
+#include "engine/core/math/dual_quat.h"
 
 #include <cassert>
 #include <cmath>
@@ -10,9 +10,9 @@ static bool AlmostEqual(float a, float b, float epsilon = 1.0e-4F) {
 int main() {
     using duct::math::Dot;
     using duct::math::DualQuat;
-    using duct::math::Quat;
     using duct::math::float3;
     using duct::math::kHalfPi;
+    using duct::math::Quat;
 
     // Identity
     DualQuat id = DualQuat::Identity();
@@ -23,6 +23,8 @@ int main() {
     DualQuat dq = DualQuat::FromTRS(float3{5.0F, 0.0F, 0.0F}, Quat::Identity());
     float3 tp = dq.TransformPoint(float3{1.0F, 2.0F, 3.0F});
     assert(AlmostEqual(tp.x, 6.0F) && AlmostEqual(tp.y, 2.0F) && AlmostEqual(tp.z, 3.0F));
+    auto matrix = dq.ToMatrix();
+    assert(AlmostEqual(matrix.GetTranslation().x, 5.0F));
 
     // FromTRS: rotate 90° around Z
     Quat rotZ = Quat::FromAxisAngle(float3{0.0F, 0.0F, 1.0F}, kHalfPi);
@@ -58,7 +60,7 @@ int main() {
     DualQuat da = DualQuat::FromTRS(float3{1, 0, 0}, Quat::Identity());
     DualQuat db = DualQuat::FromTRS(float3{2, 0, 0}, Quat::Identity());
     DualQuat sum = da + db;
-    assert(AlmostEqual(sum.real.w, 2.0F)); // identity rotations sum
+    assert(AlmostEqual(sum.real.w, 2.0F));        // identity rotations sum
     assert(AlmostEqual(sum.dual.x, 0.5F + 1.0F)); // dual parts sum
 
     return 0;

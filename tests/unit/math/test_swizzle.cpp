@@ -1,4 +1,4 @@
-#include "engine/core/math/math.h"
+#include "engine/core/math/swizzle.h"
 
 #include <cassert>
 
@@ -6,29 +6,29 @@ int main() {
     using duct::math::float2;
     using duct::math::float3;
     using duct::math::float4;
-    using duct::math::xx;
-    using duct::math::xy;
-    using duct::math::yz;
-    using duct::math::yx;
-    using duct::math::yy;
-    using duct::math::zx;
+    using duct::math::wwww;
     using duct::math::wz;
+    using duct::math::wzy;
+    using duct::math::wzyx;
+    using duct::math::xx;
     using duct::math::xxx;
+    using duct::math::xxxx;
+    using duct::math::xy;
     using duct::math::xyx;
+    using duct::math::xyxy;
     using duct::math::xyy;
-    using duct::math::yxy;
     using duct::math::xyz;
+    using duct::math::xyzw;
     using duct::math::xyzx;
+    using duct::math::yx;
+    using duct::math::yxy;
+    using duct::math::yy;
+    using duct::math::yyxx;
+    using duct::math::yz;
+    using duct::math::zx;
     using duct::math::zyx;
     using duct::math::zzx;
-    using duct::math::wzy;
-    using duct::math::xxxx;
-    using duct::math::xyzw;
-    using duct::math::xyxy;
-    using duct::math::yyxx;
     using duct::math::zzzz;
-    using duct::math::wzyx;
-    using duct::math::wwww;
 
     float2 v2{1, 2};
     assert((xx(v2) == float2{1, 1}));
