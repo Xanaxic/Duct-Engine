@@ -14,10 +14,13 @@ bool AlmostEqual(float lhs, float rhs, float epsilon = 1.0e-6F) {
 int main() {
     using duct::math::FBM2D;
     using duct::math::FBM3D;
+    using duct::math::NoiseSettings;
     using duct::math::PerlinNoise2D;
     using duct::math::PerlinNoise3D;
     using duct::math::SimplexNoise2D;
     using duct::math::SimplexNoise3D;
+    using duct::math::TryFBM2D;
+    using duct::math::TryFBM3D;
     using duct::math::WorleyNoise2D;
     using duct::math::WorleyNoise2DDistance;
 
@@ -73,6 +76,20 @@ int main() {
     float fbmHigh = FBM2D(0.5f, 0.5f, 6);
     assert(fbmLow >= -1.0f && fbmLow <= 1.0f);
     assert(fbmHigh >= -1.0f && fbmHigh <= 1.0f);
+
+    assert(TryFBM2D(0.5F, 0.5F, 0).IsErr());
+    assert(TryFBM3D(0.5F, 0.5F, 0.5F, 0).IsErr());
+
+    NoiseSettings settings{};
+    settings.seed = 9;
+    settings.frequency = 2.0F;
+    settings.amplitude = 3.0F;
+    settings.octaves = 4;
+    float configured = FBM2D(settings, 0.37F, 1.19F);
+    float expected = FBM2D(0.74F, 2.38F, 4, settings.lacunarity, settings.gain, 9) * 3.0F;
+    assert(AlmostEqual(configured, expected, 1.0e-6F));
+    settings.frequency = 0.0F;
+    assert(TryFBM2D(settings, 0.37F, 1.19F).IsErr());
 
     return 0;
 }

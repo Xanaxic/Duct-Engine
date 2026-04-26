@@ -13,6 +13,10 @@ bool AlmostEqual(float lhs, float rhs, float epsilon = 1.0e-4F) {
 
 int main() {
     using duct::math::Color;
+    using duct::math::ExposureToMultiplier;
+    using duct::math::float3;
+    using duct::math::RGBToXYZ;
+    using duct::math::XYZToRGB;
 
     const Color fromHex = Color::FromHex(0xFF8040CCU);
     assert(AlmostEqual(fromHex.r, 1.0F));
@@ -38,12 +42,12 @@ int main() {
     assert((!(Color{1.0F, 0.5F, 0.0F, 1.0F} != Color{1.0F, 0.5F, 0.0F, 1.0F})));
 
     // Named constructors
-    assert((Color::Red() == Color{1,0,0,1}));
-    assert((Color::Green() == Color{0,1,0,1}));
-    assert((Color::Blue() == Color{0,0,1,1}));
-    assert((Color::White() == Color{1,1,1,1}));
-    assert((Color::Black() == Color{0,0,0,1}));
-    assert((Color::Transparent() == Color{0,0,0,0}));
+    assert((Color::Red() == Color{1, 0, 0, 1}));
+    assert((Color::Green() == Color{0, 1, 0, 1}));
+    assert((Color::Blue() == Color{0, 0, 1, 1}));
+    assert((Color::White() == Color{1, 1, 1, 1}));
+    assert((Color::Black() == Color{0, 0, 0, 1}));
+    assert((Color::Transparent() == Color{0, 0, 0, 0}));
 
     // HSV round-trip
     Color original{0.5F, 0.2F, 0.8F, 1.0F};
@@ -75,6 +79,16 @@ int main() {
     assert(mappedReinhard > 0.0F && mappedReinhard <= 1.0F);
     float mappedACES = Color::ToneMapACES(10.0F);
     assert(mappedACES > 0.0F && mappedACES <= 1.0F);
+
+    float3 rgb{0.25F, 0.5F, 0.75F};
+    float3 xyz = RGBToXYZ(rgb);
+    float3 rgbRoundTrip = XYZToRGB(xyz);
+    assert(AlmostEqual(rgbRoundTrip.x, rgb.x, 1.0e-4F));
+    assert(AlmostEqual(rgbRoundTrip.y, rgb.y, 1.0e-4F));
+    assert(AlmostEqual(rgbRoundTrip.z, rgb.z, 1.0e-4F));
+    assert(AlmostEqual(ExposureToMultiplier(0.0F), 1.0F));
+    assert(AlmostEqual(ExposureToMultiplier(1.0F), 2.0F));
+    assert(AlmostEqual(ExposureToMultiplier(-1.0F), 0.5F));
 
     return 0;
 }

@@ -22,6 +22,13 @@ int main() {
     assert(rng1() == rng2());
     assert(rng1() == rng2());
 
+    // Golden sequence: locks PCG32 algorithm changes across platforms.
+    PCG32 goldenPcg(42);
+    const uint32_t pcgExpected[] = {1085446021U, 176895750U, 789123591U, 1684778745U, 4229066268U};
+    for (uint32_t expected : pcgExpected) {
+        assert(goldenPcg() == expected);
+    }
+
     // Float output in [0, 1)
     PCG32 rng(12345);
     bool allInRange = true;
@@ -122,6 +129,14 @@ int main() {
     assert(xoshiro1() == xoshiro2());
     assert(std::abs(xoshiro1.Double() - xoshiro2.Double()) < 1.0e-12);
 
+    Xoshiro256Plus goldenXoshiro(42);
+    const uint64_t xoshiroExpected[] = {1581911519303979561ULL, 5726079574540882823ULL,
+                                        1154208747244521758ULL, 5653213587482834094ULL,
+                                        792451082057025ULL};
+    for (uint64_t expected : xoshiroExpected) {
+        assert(goldenXoshiro() == expected);
+    }
+
     Xoshiro256Plus jumped(42);
     const uint64_t beforeJump = jumped();
     jumped.Jump();
@@ -141,6 +156,32 @@ int main() {
     PCG32 rngD(42);
     rngC.Advance(0);
     assert(rngC() == rngD());
+
+    // Determinism: two PCG32 seeded identically produce identical long sequences
+    {
+        PCG32 a(42);
+        PCG32 b(42);
+        for (int i = 0; i < 1000; ++i) {
+            assert(a() == b());
+            assert(a.Float() == b.Float());
+        }
+    }
+
+    // Determinism: Xoshiro256+ same seed → same sequence
+    {
+        Xoshiro256Plus a(12345);
+        Xoshiro256Plus b(12345);
+        for (int i = 0; i < 500; ++i) {
+            assert(a() == b());
+        }
+    }
+
+    // Different algorithms produce different outputs (sanity check)
+    {
+        PCG32 pcg(42);
+        Xoshiro256Plus xoshiro(42);
+        assert(pcg() != static_cast<uint32_t>(xoshiro()));
+    }
 
     return 0;
 }

@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <vector>
 
 namespace {
 bool AlmostEqual(float a, float b, float epsilon = 1.0e-4F) {
@@ -11,10 +12,13 @@ bool AlmostEqual(float a, float b, float epsilon = 1.0e-4F) {
 
 int main() {
     using duct::math::CatmullRom;
+    using duct::math::CatmullRomSpline;
     using duct::math::CubicBezier;
     using duct::math::CubicBezierDerivative;
+    using duct::math::CubicBezierSegment;
     using duct::math::float3;
     using duct::math::Hermite;
+    using duct::math::HermiteSegment;
 
     // Catmull-Rom: at t=0 result is p1, at t=1 result is p2
     assert(AlmostEqual(CatmullRom(0.0f, 1.0f, 2.0f, 3.0f, 0.0f), 1.0f));
@@ -71,6 +75,30 @@ int main() {
     float3 cmAlpha =
         CatmullRom(float3{0, 0, 0}, float3{1, 0, 0}, float3{2, 2, 0}, float3{3, 0, 0}, 0.5f, 0.5F);
     assert(cmAlpha.x > 0.0f && cmAlpha.y > 0.0f);
+
+    CubicBezierSegment bezier{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {2, 1, 0}};
+    assert(bezier.TryApproximateLength(0).IsErr());
+    assert(bezier.ApproximateLength(8) > 0.0F);
+    assert(bezier.Sample(0.5F).tangent.x > 0.0F);
+
+    HermiteSegment hermite{{0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {1, 0, 0}};
+    assert(hermite.TryApproximateLength(0).IsErr());
+    assert(hermite.ApproximateLength(8) > 0.0F);
+
+    CatmullRomSpline spline{{
+        float3{0, 0, 0},
+        float3{1, 0, 0},
+        float3{2, 1, 0},
+        float3{3, 0, 0},
+        float3{4, 0, 0},
+    }};
+    assert(spline.SegmentCount() == 2);
+    assert(spline.TryApproximateLength(0).IsErr());
+    assert(spline.ApproximateLength(8) > 0.0F);
+    assert(spline.TrySampleByDistance(1.0F, 0).IsErr());
+    auto splineStart = spline.TrySampleByDistance(-1.0F, 8);
+    assert(splineStart.IsOk());
+    assert(AlmostEqual(splineStart.Unwrap().position.x, 1.0F));
 
     return 0;
 }

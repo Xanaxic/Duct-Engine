@@ -294,3 +294,30 @@ target_link_libraries(duct_test_packing PRIVATE duct_core)
 duct_set_target_warnings(duct_test_packing)
 add_test(NAME duct_test_packing COMMAND duct_test_packing)
 set_tests_properties(duct_test_packing PROPERTIES LABELS unit)
+
+add_executable(duct_test_spatial_code
+    test_spatial_code.cpp
+)
+
+target_link_libraries(duct_test_spatial_code PRIVATE duct_core)
+duct_set_target_warnings(duct_test_spatial_code)
+add_test(NAME duct_test_spatial_code COMMAND duct_test_spatial_code)
+set_tests_properties(duct_test_spatial_code PROPERTIES LABELS unit)
+
+add_executable(duct_test_large_world
+    test_large_world.cpp
+)
+
+target_link_libraries(duct_test_large_world PRIVATE duct_core)
+duct_set_target_warnings(duct_test_large_world)
+add_test(NAME duct_test_large_world COMMAND duct_test_large_world)
+set_tests_properties(duct_test_large_world PROPERTIES LABELS unit)
+
+add_executable(duct_test_math_properties
+    test_math_properties.cpp
+)
+
+target_link_libraries(duct_test_math_properties PRIVATE duct_core)
+duct_set_target_warnings(duct_test_math_properties)
+add_test(NAME duct_test_math_properties COMMAND duct_test_math_properties)
+set_tests_properties(duct_test_math_properties PROPERTIES LABELS unit)

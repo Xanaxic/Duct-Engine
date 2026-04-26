@@ -1,6 +1,7 @@
 #pragma once
 
 #include "math_utils.h"
+#include "vec3.h"
 
 #include <cmath>
 #include <cstdint>
@@ -14,7 +15,8 @@ struct Color {
     float b = 0.0F;
     float a = 1.0F;
 
-    [[nodiscard]] static inline Color FromSRGB(float red, float green, float blue, float alpha = 1.0F) {
+    [[nodiscard]] static inline Color FromSRGB(float red, float green, float blue,
+                                               float alpha = 1.0F) {
         return {
             SRGBToLinear(red),
             SRGBToLinear(green),
@@ -75,12 +77,25 @@ struct Color {
         const float m = v - c;
 
         float r = 0, g = 0, b = 0;
-        if (h < 60.0F)        { r = c; g = x; }
-        else if (h < 120.0F)  { r = x; g = c; }
-        else if (h < 180.0F)  { g = c; b = x; }
-        else if (h < 240.0F)  { g = x; b = c; }
-        else if (h < 300.0F)  { r = x; b = c; }
-        else                   { r = c; b = x; }
+        if (h < 60.0F) {
+            r = c;
+            g = x;
+        } else if (h < 120.0F) {
+            r = x;
+            g = c;
+        } else if (h < 180.0F) {
+            g = c;
+            b = x;
+        } else if (h < 240.0F) {
+            g = x;
+            b = c;
+        } else if (h < 300.0F) {
+            r = x;
+            b = c;
+        } else {
+            r = c;
+            b = x;
+        }
 
         return {r + m, g + m, b + m, alpha};
     }
@@ -106,7 +121,8 @@ struct Color {
         } else {
             h = 60.0F * ((r - g) / delta + 4.0F);
         }
-        if (h < 0.0F) h += 360.0F;
+        if (h < 0.0F)
+            h += 360.0F;
     }
 
     // Luminance (ITU-R BT.709)
@@ -121,7 +137,7 @@ struct Color {
 
     [[nodiscard]] static inline Color ToneMapReinhard(Color hdrColor) {
         return {ToneMapReinhard(hdrColor.r), ToneMapReinhard(hdrColor.g),
-            ToneMapReinhard(hdrColor.b), hdrColor.a};
+                ToneMapReinhard(hdrColor.b), hdrColor.a};
     }
 
     [[nodiscard]] static inline float ToneMapACES(float x) {
@@ -134,8 +150,8 @@ struct Color {
     }
 
     [[nodiscard]] static inline Color ToneMapACES(Color hdrColor) {
-        return {ToneMapACES(hdrColor.r), ToneMapACES(hdrColor.g),
-            ToneMapACES(hdrColor.b), hdrColor.a};
+        return {ToneMapACES(hdrColor.r), ToneMapACES(hdrColor.g), ToneMapACES(hdrColor.b),
+                hdrColor.a};
     }
 };
 
@@ -158,6 +174,32 @@ struct Color {
 
 [[nodiscard]] constexpr bool operator!=(Color lhs, Color rhs) {
     return !(lhs == rhs);
+}
+
+// --- Extended color-space helpers ---
+
+// Convert linear RGB to CIE XYZ (sRGB / Rec.709 primaries, D65).
+[[nodiscard]] constexpr float3 RGBToXYZ(float3 rgb) {
+    return {
+        0.4124564F * rgb.x + 0.3575761F * rgb.y + 0.1804375F * rgb.z,
+        0.2126729F * rgb.x + 0.7151522F * rgb.y + 0.0721750F * rgb.z,
+        0.0193339F * rgb.x + 0.1191920F * rgb.y + 0.9503041F * rgb.z,
+    };
+}
+
+// Convert CIE XYZ to linear RGB (sRGB / Rec.709 primaries, D65).
+[[nodiscard]] constexpr float3 XYZToRGB(float3 xyz) {
+    return {
+        3.2404542F * xyz.x - 1.5371385F * xyz.y - 0.4985314F * xyz.z,
+        -0.9692660F * xyz.x + 1.8760108F * xyz.y + 0.0415560F * xyz.z,
+        0.0556434F * xyz.x - 0.2040259F * xyz.y + 1.0572252F * xyz.z,
+    };
+}
+
+// Convert an exposure value (EV, as used in photography) to a linear multiplier.
+// exposure = 0 → multiplier = 1 (no change).
+[[nodiscard]] inline float ExposureToMultiplier(float exposure) {
+    return std::pow(2.0F, exposure);
 }
 
 } // namespace math

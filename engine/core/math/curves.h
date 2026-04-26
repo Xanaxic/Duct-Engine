@@ -1,9 +1,12 @@
 #pragma once
 
+#include "../error/result.h"
 #include "constants.h"
 #include "vec3.h"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace duct {
 namespace math {
@@ -127,6 +130,190 @@ namespace math {
         Hermite(p0.z, m0.z, p1.z, m1.z, t),
     };
 }
+
+// --- Spline Types ---
+
+// Result of evaluating a spline at parameter t.
+struct CurveSample {
+    float3 position{};
+    float3 tangent{};
+};
+
+// A single cubic Bezier segment: start, two control points, end.
+struct CubicBezierSegment {
+    float3 p0{};
+    float3 p1{};
+    float3 p2{};
+    float3 p3{};
+
+    [[nodiscard]] float3 Evaluate(float t) const { return CubicBezier(p0, p1, p2, p3, t); }
+
+    [[nodiscard]] float3 Derivative(float t) const {
+        return {
+            CubicBezierDerivative(p0.x, p1.x, p2.x, p3.x, t),
+            CubicBezierDerivative(p0.y, p1.y, p2.y, p3.y, t),
+            CubicBezierDerivative(p0.z, p1.z, p2.z, p3.z, t),
+        };
+    }
+
+    [[nodiscard]] CurveSample Sample(float t) const {
+        return {Evaluate(t), Normalize(Derivative(t))};
+    }
+
+    // Approximate arc length using `samples` uniform subdivisions.
+    [[nodiscard]] Result<float> TryApproximateLength(int samples = 32) const {
+        if (samples <= 0) {
+            return Result<float>::Err(ErrorCode::InvalidData,
+                                      "Bezier arc length samples must be positive");
+        }
+
+        float length = 0.0F;
+        float3 prev = p0;
+        float invStep = 1.0F / static_cast<float>(samples);
+        for (int i = 1; i <= samples; ++i) {
+            float3 current = Evaluate(static_cast<float>(i) * invStep);
+            length += Distance(prev, current);
+            prev = current;
+        }
+        return Result<float>::Ok(length);
+    }
+
+    [[nodiscard]] float ApproximateLength(int samples = 32) const {
+        return TryApproximateLength(samples).Unwrap();
+    }
+};
+
+// A single Hermite spline segment: start/end points and tangents.
+struct HermiteSegment {
+    float3 p0{};
+    float3 m0{};
+    float3 p1{};
+    float3 m1{};
+
+    [[nodiscard]] float3 Evaluate(float t) const { return Hermite(p0, m0, p1, m1, t); }
+
+    [[nodiscard]] float3 Derivative(float t) const {
+        float t2 = t * t;
+        return (6.0F * t2 - 6.0F * t) * p0 + (3.0F * t2 - 4.0F * t + 1.0F) * m0 +
+               (-6.0F * t2 + 6.0F * t) * p1 + (3.0F * t2 - 2.0F * t) * m1;
+    }
+
+    [[nodiscard]] CurveSample Sample(float t) const {
+        return {Evaluate(t), Normalize(Derivative(t))};
+    }
+
+    [[nodiscard]] Result<float> TryApproximateLength(int samples = 32) const {
+        if (samples <= 0) {
+            return Result<float>::Err(ErrorCode::InvalidData,
+                                      "Hermite arc length samples must be positive");
+        }
+
+        float length = 0.0F;
+        float3 prev = p0;
+        float invStep = 1.0F / static_cast<float>(samples);
+        for (int i = 1; i <= samples; ++i) {
+            float3 current = Evaluate(static_cast<float>(i) * invStep);
+            length += Distance(prev, current);
+            prev = current;
+        }
+        return Result<float>::Ok(length);
+    }
+
+    [[nodiscard]] float ApproximateLength(int samples = 32) const {
+        return TryApproximateLength(samples).Unwrap();
+    }
+};
+
+// A multi-segment Catmull-Rom spline defined by control points.
+struct CatmullRomSpline {
+    std::vector<float3> controlPoints;
+    float alpha = 0.5F;
+
+    [[nodiscard]] int SegmentCount() const {
+        return std::max(0, static_cast<int>(controlPoints.size()) - 3);
+    }
+
+    // Evaluate at uniform parameter t in [0, 1] across the entire spline.
+    [[nodiscard]] float3 Evaluate(float t) const {
+        if (SegmentCount() <= 0)
+            return controlPoints.empty() ? float3{} : controlPoints[0];
+        float segmentT = t * static_cast<float>(SegmentCount());
+        int segment = static_cast<int>(segmentT);
+        if (segment >= SegmentCount())
+            segment = SegmentCount() - 1;
+        float localT = segmentT - static_cast<float>(segment);
+        return CatmullRom(controlPoints[segment], controlPoints[segment + 1],
+                          controlPoints[segment + 2], controlPoints[segment + 3], localT, alpha);
+    }
+
+    // Sample by distance along the spline (approximate). Negative distances clamp to the start.
+    [[nodiscard]] Result<CurveSample> TrySampleByDistance(float distance,
+                                                          int totalSamples = 128) const {
+        if (SegmentCount() <= 0) {
+            return Result<CurveSample>::Err(ErrorCode::InvalidData,
+                                            "CatmullRomSpline requires at least four points");
+        }
+        if (totalSamples <= 0) {
+            return Result<CurveSample>::Err(ErrorCode::InvalidData,
+                                            "CatmullRomSpline samples must be positive");
+        }
+
+        if (distance <= 0.0F) {
+            float dt = 1.0F / static_cast<float>(totalSamples);
+            return Result<CurveSample>::Ok(
+                CurveSample{controlPoints[1], Normalize(Evaluate(dt) - controlPoints[1])});
+        }
+
+        float remaining = distance;
+        float3 prev = controlPoints[1];
+        float dt = 1.0F / static_cast<float>(totalSamples);
+        for (int i = 1; i <= totalSamples; ++i) {
+            float t = static_cast<float>(i) * dt;
+            float3 current = Evaluate(t);
+            float seg = Distance(prev, current);
+            if (remaining <= seg) {
+                float localT = seg > kEpsilon ? (seg - remaining) / seg : 0.0F;
+                float3 pos = prev + (current - prev) * (1.0F - localT);
+                return Result<CurveSample>::Ok(CurveSample{pos, Normalize(current - prev)});
+            }
+            remaining -= seg;
+            prev = current;
+        }
+        return Result<CurveSample>::Ok(
+            CurveSample{controlPoints[controlPoints.size() - 2],
+                        Normalize(Evaluate(1.0F) - Evaluate(1.0F - dt))});
+    }
+
+    [[nodiscard]] CurveSample SampleByDistance(float distance, int totalSamples = 128) const {
+        return TrySampleByDistance(distance, totalSamples).Unwrap();
+    }
+
+    [[nodiscard]] Result<float> TryApproximateLength(int samplesPerSegment = 32) const {
+        if (samplesPerSegment <= 0) {
+            return Result<float>::Err(ErrorCode::InvalidData,
+                                      "CatmullRomSpline samples must be positive");
+        }
+
+        float total = 0.0F;
+        for (int seg = 0; seg < SegmentCount(); ++seg) {
+            float dt = 1.0F / static_cast<float>(samplesPerSegment);
+            float3 prev = controlPoints[seg + 1];
+            for (int i = 1; i <= samplesPerSegment; ++i) {
+                float t = static_cast<float>(i) * dt;
+                float3 current =
+                    CatmullRom(controlPoints[seg], controlPoints[seg + 1], controlPoints[seg + 2],
+                               controlPoints[seg + 3], t, alpha);
+                total += Distance(prev, current);
+                prev = current;
+            }
+        }
+        return Result<float>::Ok(total);
+    }
+
+    [[nodiscard]] float ApproximateLength(int samplesPerSegment = 32) const {
+        return TryApproximateLength(samplesPerSegment).Unwrap();
+    }
+};
 
 } // namespace math
 } // namespace duct

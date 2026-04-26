@@ -6,6 +6,7 @@
 #include "vec3.h"
 
 #include <cmath>
+#include <span>
 #include <string>
 
 namespace duct {
@@ -100,44 +101,94 @@ struct DualQuat {
         return {rotated.x, rotated.y, rotated.z};
     }
 
-    // Dual Quaternion Linear Blending (DLB) for skeletal animation
-    // Blends multiple dual quaternions by weights, returns normalized result
-    [[nodiscard]] static inline DualQuat DLB(const DualQuat* dq, const float* weights, int count) {
+    // Dual Quaternion Linear Blending (DLB) for skeletal animation.
+    // Blends multiple dual quaternions by weights and returns a normalized result.
+    [[nodiscard]] static inline Result<DualQuat> TryDLB(const DualQuat* dq, const float* weights,
+                                                        int count) {
         if (count <= 0) {
-            return Identity();
+            return Result<DualQuat>::Err(ErrorCode::InvalidData,
+                                         "DLB requires at least one dual quaternion");
+        }
+        if (dq == nullptr || weights == nullptr) {
+            return Result<DualQuat>::Err(ErrorCode::InvalidData,
+                                         "DLB input arrays must not be null");
         }
 
-        // Ensure shortest-path rotation for blending
-        Quat baseReal = dq[0].real;
-        if (Dot(baseReal, dq[0].real) < 0.0F) {
-            baseReal = -baseReal;
+        if (Dot(dq[0].real, dq[0].real) <= kEpsilon) {
+            return Result<DualQuat>::Err(ErrorCode::InvalidData,
+                                         "DLB base rotation must be non-degenerate");
         }
+        Quat baseReal = dq[0].Normalized().real;
 
         Quat blendedReal{0.0F, 0.0F, 0.0F, 0.0F};
         Quat blendedDual{0.0F, 0.0F, 0.0F, 0.0F};
+        float weightSum = 0.0F;
 
         for (int i = 0; i < count; ++i) {
-            Quat ri = dq[i].real;
-            // Antipodality: flip sign if dot with base is negative
+            if (!std::isfinite(weights[i]) || weights[i] < 0.0F) {
+                return Result<DualQuat>::Err(ErrorCode::InvalidData,
+                                             "DLB weights must be finite and non-negative");
+            }
+            if (Dot(dq[i].real, dq[i].real) <= kEpsilon) {
+                return Result<DualQuat>::Err(ErrorCode::InvalidData,
+                                             "DLB rotations must be non-degenerate");
+            }
+
+            DualQuat current = dq[i].Normalized();
+            Quat ri = current.real;
+            Quat di = current.dual;
+
+            // Antipodality: flip both real and dual parts to blend the shortest path.
             if (Dot(ri, baseReal) < 0.0F) {
                 ri = -ri;
+                di = -di;
             }
+
             blendedReal.x += ri.x * weights[i];
             blendedReal.y += ri.y * weights[i];
             blendedReal.z += ri.z * weights[i];
             blendedReal.w += ri.w * weights[i];
-
-            Quat di = dq[i].dual;
-            if (Dot(dq[i].real, baseReal) < 0.0F) {
-                di = -di;
-            }
             blendedDual.x += di.x * weights[i];
             blendedDual.y += di.y * weights[i];
             blendedDual.z += di.z * weights[i];
             blendedDual.w += di.w * weights[i];
+            weightSum += weights[i];
         }
 
-        return DualQuat{blendedReal, blendedDual}.Normalized();
+        if (weightSum <= kEpsilon || Dot(blendedReal, blendedReal) <= kEpsilon) {
+            return Result<DualQuat>::Err(ErrorCode::InvalidData,
+                                         "DLB weights must produce a non-zero blend");
+        }
+
+        return Result<DualQuat>::Ok(DualQuat{blendedReal, blendedDual}.Normalized());
+    }
+
+    [[nodiscard]] static inline DualQuat DLB(const DualQuat* dq, const float* weights, int count) {
+        return TryDLB(dq, weights, count).Unwrap();
+    }
+
+    // Span-based blend for modern C++ callers.
+    [[nodiscard]] static inline Result<DualQuat>
+    TryBlendNormalized(std::span<const DualQuat> dqs, std::span<const float> weights) {
+        if (dqs.empty()) {
+            return Result<DualQuat>::Err(ErrorCode::InvalidData,
+                                         "BlendNormalized requires at least one dual quaternion");
+        }
+        if (dqs.size() != weights.size()) {
+            return Result<DualQuat>::Err(ErrorCode::InvalidData,
+                                         "BlendNormalized weights must match input count");
+        }
+        return TryDLB(dqs.data(), weights.data(), static_cast<int>(dqs.size()));
+    }
+
+    [[nodiscard]] static inline DualQuat BlendNormalized(std::span<const DualQuat> dqs,
+                                                         std::span<const float> weights) {
+        return TryBlendNormalized(dqs, weights).Unwrap();
+    }
+
+    // Extract the translation component (world-space position of the origin after transform).
+    [[nodiscard]] inline float3 GetTranslation() const {
+        return TransformPoint(float3{0.0F, 0.0F, 0.0F});
     }
 
     [[nodiscard]] inline float4x4 ToMatrix() const {

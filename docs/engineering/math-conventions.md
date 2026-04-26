@@ -131,6 +131,12 @@
 | `Slerp(a, b, 0)` | `Dot(a,b) < 0` 时自动处理对极点翻转 |
 | `Project/Unproject` 非法 viewport 或 `w=0` | `Try*` API 返回 `Result::Err`；便利 API 通过 `Unwrap()` 暴露错误 |
 | `DualQuat` 输入非单位 scale / shear | `TryFromTRS` / `TryFromMatrix` 返回 `Result::Err` |
+| `DualQuat` blend 空输入、权重长度不匹配或权重全零 | `TryDLB` / `TryBlendNormalized` 返回 `Result::Err`；便利 API 通过 `Unwrap()` 暴露错误 |
+| `Curve` 弧长采样样本数 `<= 0` | `TryApproximateLength` / `TrySampleByDistance` 返回 `Result::Err` |
+| `FBM` octaves `<= 0` 或 `NoiseSettings` 非法 frequency/amplitude | `TryFBM2D` / `TryFBM3D` 返回 `Result::Err` |
+| `Morton` 坐标超出编码位宽 | `TryMorton2DEncode` / `TryMorton3DEncode` 返回 `Result::Err` |
+| `GridCoordFromWorld` 非法 cell size 或非有限坐标 | `TryGridCoordFromWorld` 返回 `Result::Err` |
+| `Large World` 非有限坐标或相对 offset 过大 | `TryToRelativeFloat` / `TryToWorldDouble` / `TryRebaseOrigin` 返回 `Result::Err` |
 
 ### 6.4 安全数学工具
 

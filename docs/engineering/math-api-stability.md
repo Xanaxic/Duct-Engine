@@ -1,0 +1,64 @@
+# Math Library API Stability
+
+> 公共 API 稳定性分类。上层模块只应依赖 Stable API。
+> 更新规则：新增公共 API 时更新本清单。
+
+## Stable API
+
+上层模块可安全依赖，语义变更需要迁移说明。
+
+| 类型/函数 | 文件 | 备注 |
+|----------|------|------|
+| `float2/3/4`, `int2/3/4`, `double2/3/4` | `vec*.h`, `int*.h`, `double*.h` | 向量基础类型 |
+| `float3x3`, `float4x4` | `mat3.h`, `mat4.h` | 矩阵类型 |
+| `Quat`, `DualQuat` | `quat.h`, `dual_quat.h` | 旋转/刚体变换 |
+| `Ray`, `AABB`, `Sphere`, `Plane`, `Frustum` | `geometry.h` | 几何基元 |
+| `OBB`, `Capsule`, `Cylinder`, `Cone`, `Triangle` | `geometry_primitives.h` | 扩展几何基元 |
+| `Color` | `color.h` | 颜色工具 |
+| `Transform` | `transform.h` | TRS 变换 |
+| `NearlyEqual`, `IsFinite`, `IsNormalized` | `epsilon.h` | 数值比较/分类 |
+| `Center`, `Extents`, `Union`, `Contains`, `TransformAABB` | `geometry.h` | AABB 工具 |
+| `ClassifyAABBFrustum`, `ClassifySphereFrustum` | `geometry.h` | 视锥分类 |
+| `CullAABBs`, `CullSpheres` | `culling.h` | 批量剔除 |
+| `BuildBVH`, `IntersectRayBVH`, `QueryFrustumBVH` | `bvh.h` | BVH |
+| `ProjectWorldToNDC/Screen`, `UnprojectScreenToWorldRay` | `projection.h` | 投影/反投影 |
+| `BuildPickingRay`, `IntersectRayPlane` | `picking.h` | 拾取/编辑器 |
+| `Clamp`, `Lerp`, `SmoothStep`, `Remap`, `Fract` | `math_utils.h` | 标量工具 |
+| `CatmullRom`, `CubicBezier`, `Hermite` | `curves.h` | 曲线函数 |
+| `PerlinNoise2D/3D`, `SimplexNoise2D/3D`, `FBM2D/3D` | `noise.h` | 噪声 |
+| `PCG32`, `Xoshiro256Plus`, `Uniform*` | `random.h` | 随机数/分布 |
+| `PackUnorm4x8`, `FloatToHalfBits`, `PackNormalOctahedral` | `packing.h` | GPU 打包 |
+| `Rect`, `IntRect`, `Viewport` | `rect.h` | 屏幕/UI 区域 |
+| `Morton2D/3DEncode/Decode`, `TryMorton2D/3DEncode` | `spatial_code.h` | 空间编码，坐标位宽已锁定 |
+| `WorldOrigin`, `TryToRelativeFloat`, `TryToWorldDouble` | `large_world.h` | 大世界坐标，offset 过大需 rebase |
+| `DegreesToRadians`, `RadiansToDegrees` | `angle.h` | 角度转换 |
+| Constants: `kPi`, `kEpsilon`, etc. | `constants.h` | 数学常量 |
+
+## Experimental API
+
+允许迭代，语义可能调整。使用前确认版本。
+
+| 类型/函数 | 文件 | 备注 |
+|----------|------|------|
+| `Nlerp`, `SwingTwistDecompose` | `quat.h` | 新增，等待反馈 |
+| `CatmullRomSpline`, `CubicBezierSegment`, `HermiteSegment` | `curves.h` | 曲线对象化，API 可能调整 |
+| `BlendNormalized` / `TryBlendNormalized` (span) | `dual_quat.h` | 动画接口，等待实际使用验证 |
+| `Try*` variants | multiple | 待退化策略统一后转 Stable |
+
+## Internal Detail
+
+`detail::` 命名空间内的所有内容 — 不得被上层模块直接使用。
+
+| 内容 | 文件 | 备注 |
+|------|------|------|
+| `detail::BuildBVHRecursive` | `bvh.h` | BVH 内部构建 |
+| `detail::ClosestPointOnSegment` | `geometry_primitives.h` | 内部辅助 |
+| `detail::*` (noise perm table, etc.) | `noise.h` | 噪声内部实现 |
+| `detail::SplitMix64`, `detail::RotateLeft64` | `random.h` | RNG 内部 |
+| SIMD dispatch globals (`g_*`) | `simd_math.h/.cpp` | SIMD 内部 |
+
+## 变更记录
+
+| 日期 | 变更 |
+|------|------|
+| 2026-04-26 | 初始创建 — 标记 M0-M4 新增 API 的稳定性级别 |

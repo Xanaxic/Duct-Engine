@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <span>
 
 static bool AlmostEqual(float a, float b, float epsilon = 1.0e-4F) {
     return std::abs(a - b) < epsilon;
@@ -56,6 +57,20 @@ int main() {
     // Should be ~45°: (0.707, 0.707, 0)
     assert(bp.x > 0.6F && bp.x < 0.8F);
     assert(bp.y > 0.6F && bp.y < 0.8F);
+    assert(DualQuat::TryDLB(dqs, weights, 2).IsOk());
+
+    const float badWeights[] = {0.0F, 0.0F};
+    assert(DualQuat::TryDLB(dqs, badWeights, 2).IsErr());
+    assert(DualQuat::TryDLB(nullptr, weights, 2).IsErr());
+    assert(DualQuat::TryDLB(dqs, nullptr, 2).IsErr());
+    assert(DualQuat::TryDLB(dqs, weights, 0).IsErr());
+
+    auto spanBlend = DualQuat::TryBlendNormalized(std::span<const DualQuat>(dqs, 2),
+                                                  std::span<const float>(weights, 2));
+    assert(spanBlend.IsOk());
+    assert(DualQuat::TryBlendNormalized(std::span<const DualQuat>(dqs, 2),
+                                        std::span<const float>(weights, 1))
+               .IsErr());
 
     // Operators
     DualQuat da = DualQuat::FromTRS(float3{1, 0, 0}, Quat::Identity());
