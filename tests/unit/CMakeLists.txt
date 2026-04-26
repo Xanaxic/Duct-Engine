@@ -233,3 +233,42 @@ duct_set_target_warnings(duct_test_int4)
 
 add_test(NAME duct_test_int4 COMMAND duct_test_int4)
 set_tests_properties(duct_test_int4 PROPERTIES LABELS unit)
+
+add_executable(duct_test_double2
+    test_double2.cpp
+)
+
+target_link_libraries(duct_test_double2 PRIVATE
+    duct_core
+)
+
+duct_set_target_warnings(duct_test_double2)
+
+add_test(NAME duct_test_double2 COMMAND duct_test_double2)
+set_tests_properties(duct_test_double2 PROPERTIES LABELS unit)
+
+add_executable(duct_test_double3
+    test_double3.cpp
+)
+
+target_link_libraries(duct_test_double3 PRIVATE
+    duct_core
+)
+
+duct_set_target_warnings(duct_test_double3)
+
+add_test(NAME duct_test_double3 COMMAND duct_test_double3)
+set_tests_properties(duct_test_double3 PROPERTIES LABELS unit)
+
+add_executable(duct_test_double4
+    test_double4.cpp
+)
+
+target_link_libraries(duct_test_double4 PRIVATE
+    duct_core
+)
+
+duct_set_target_warnings(duct_test_double4)
+
+add_test(NAME duct_test_double4 COMMAND duct_test_double4)
+set_tests_properties(duct_test_double4 PROPERTIES LABELS unit)
