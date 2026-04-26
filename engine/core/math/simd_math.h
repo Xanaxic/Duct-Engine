@@ -1,0 +1,185 @@
+#pragma once
+
+#include "mat4.h"
+#include "simd.h"
+#include "vec3.h"
+#include "vec4.h"
+
+#if defined(__SSE4_1__) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86)))
+#include <smmintrin.h>
+#define DUCT_HAS_SSE41 1
+#else
+#define DUCT_HAS_SSE41 0
+#endif
+
+namespace duct {
+namespace math::simd {
+
+// Function pointer types for dispatch
+using Mat4MulFunc = float4x4 (*)(const float4x4&, const float4x4&);
+using Mat4Vec4MulFunc = float4 (*)(const float4x4&, float4);
+using Vec4DotFunc = float (*)(float4, float4);
+using Vec3DotFunc = float (*)(float3, float3);
+using Vec3CrossFunc = float3 (*)(float3, float3);
+
+// Dispatch table — initialized by InitSIMD()
+extern Mat4MulFunc g_Mat4Multiply;
+extern Mat4Vec4MulFunc g_Mat4Vec4Multiply;
+extern Vec4DotFunc g_Vec4Dot;
+extern Vec3DotFunc g_Vec3Dot;
+extern Vec3CrossFunc g_Vec3Cross;
+
+// Accelerated entry points (use these in hot paths)
+[[nodiscard]] inline float4x4 Multiply(const float4x4& lhs, const float4x4& rhs) {
+    return g_Mat4Multiply(lhs, rhs);
+}
+[[nodiscard]] inline float4 Multiply(const float4x4& m, float4 v) {
+    return g_Mat4Vec4Multiply(m, v);
+}
+[[nodiscard]] inline float Dot4(float4 a, float4 b) {
+    return g_Vec4Dot(a, b);
+}
+[[nodiscard]] inline float Dot3(float3 a, float3 b) {
+    return g_Vec3Dot(a, b);
+}
+[[nodiscard]] inline float3 Cross3(float3 a, float3 b) {
+    return g_Vec3Cross(a, b);
+}
+
+// === Scalar fallback implementations ===
+
+namespace scalar {
+[[nodiscard]] inline float4x4 Mat4Mul(const float4x4& lhs, const float4x4& rhs) {
+    float4x4 result{};
+    for (int col = 0; col < 4; ++col)
+        for (int row = 0; row < 4; ++row)
+            result.m[col][row] =
+                lhs.m[0][row] * rhs.m[col][0] + lhs.m[1][row] * rhs.m[col][1]
+                + lhs.m[2][row] * rhs.m[col][2] + lhs.m[3][row] * rhs.m[col][3];
+    return result;
+}
+
+[[nodiscard]] inline float4 Mat4Vec4Mul(const float4x4& m, float4 v) {
+    return {
+        m.m[0][0]*v.x + m.m[1][0]*v.y + m.m[2][0]*v.z + m.m[3][0]*v.w,
+        m.m[0][1]*v.x + m.m[1][1]*v.y + m.m[2][1]*v.z + m.m[3][1]*v.w,
+        m.m[0][2]*v.x + m.m[1][2]*v.y + m.m[2][2]*v.z + m.m[3][2]*v.w,
+        m.m[0][3]*v.x + m.m[1][3]*v.y + m.m[2][3]*v.z + m.m[3][3]*v.w,
+    };
+}
+
+[[nodiscard]] inline float Vec4Dot(float4 a, float4 b) {
+    return a.x*b.x + a.y*b.y + a.z*b.z + a.w*b.w;
+}
+
+[[nodiscard]] inline float Vec3Dot(float3 a, float3 b) {
+    return a.x*b.x + a.y*b.y + a.z*b.z;
+}
+
+[[nodiscard]] inline float3 Vec3Cross(float3 a, float3 b) {
+    return {a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x};
+}
+} // namespace scalar
+
+// === SSE4.1 implementations ===
+
+#if DUCT_HAS_SSE41
+
+namespace sse41 {
+[[nodiscard]] inline float4x4 Mat4Mul(const float4x4& lhs, const float4x4& rhs) {
+    float4x4 result;
+
+    // Load all 4 columns of lhs
+    __m128 l0 = _mm_load_ps(&lhs.m[0][0]);
+    __m128 l1 = _mm_load_ps(&lhs.m[1][0]);
+    __m128 l2 = _mm_load_ps(&lhs.m[2][0]);
+    __m128 l3 = _mm_load_ps(&lhs.m[3][0]);
+
+    // Compute each result column
+    for (int col = 0; col < 4; ++col) {
+        __m128 b = _mm_load_ps(&rhs.m[col][0]);
+        __m128 b0 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(0,0,0,0));
+        __m128 b1 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(1,1,1,1));
+        __m128 b2 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(2,2,2,2));
+        __m128 b3 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(3,3,3,3));
+        __m128 res = _mm_add_ps(
+            _mm_add_ps(_mm_mul_ps(b0, l0), _mm_mul_ps(b1, l1)),
+            _mm_add_ps(_mm_mul_ps(b2, l2), _mm_mul_ps(b3, l3)));
+        _mm_store_ps(&result.m[col][0], res);
+    }
+    return result;
+}
+
+[[nodiscard]] inline float4 Mat4Vec4Mul(const float4x4& m, float4 v) {
+    __m128 vec = _mm_load_ps(&v.x);
+    __m128 c0 = _mm_load_ps(&m.m[0][0]);
+    __m128 c1 = _mm_load_ps(&m.m[1][0]);
+    __m128 c2 = _mm_load_ps(&m.m[2][0]);
+    __m128 c3 = _mm_load_ps(&m.m[3][0]);
+
+    __m128 res = _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(0,0,0,0)), c0);
+    res = _mm_add_ps(res, _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(1,1,1,1)), c1));
+    res = _mm_add_ps(res, _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(2,2,2,2)), c2));
+    res = _mm_add_ps(res, _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(3,3,3,3)), c3));
+
+    float4 result;
+    _mm_store_ps(&result.x, res);
+    return result;
+}
+
+[[nodiscard]] inline float Vec4Dot(float4 a, float4 b) {
+    __m128 va = _mm_load_ps(&a.x);
+    __m128 vb = _mm_load_ps(&b.x);
+    __m128 dp = _mm_dp_ps(va, vb, 0xFF);
+    return _mm_cvtss_f32(dp);
+}
+
+[[nodiscard]] inline float Vec3Dot(float3 a, float3 b) {
+    __m128 va = _mm_set_ps(0, a.z, a.y, a.x);
+    __m128 vb = _mm_set_ps(0, b.z, b.y, b.x);
+    __m128 dp = _mm_dp_ps(va, vb, 0x77);
+    return _mm_cvtss_f32(dp);
+}
+
+[[nodiscard]] inline float3 Vec3Cross(float3 a, float3 b) {
+    __m128 va = _mm_set_ps(0, a.z, a.y, a.x);
+    __m128 vb = _mm_set_ps(0, b.z, b.y, b.x);
+    __m128 r = _mm_sub_ps(
+        _mm_mul_ps(_mm_shuffle_ps(va, va, _MM_SHUFFLE(3,0,2,1)),
+                   _mm_shuffle_ps(vb, vb, _MM_SHUFFLE(3,1,0,2))),
+        _mm_mul_ps(_mm_shuffle_ps(va, va, _MM_SHUFFLE(3,1,0,2)),
+                   _mm_shuffle_ps(vb, vb, _MM_SHUFFLE(3,0,2,1))));
+    float3 result;
+    _mm_store_ss(&result.x, r);
+    _mm_store_ss(&result.y, _mm_shuffle_ps(r, r, _MM_SHUFFLE(0,3,2,1)));
+    _mm_store_ss(&result.z, _mm_shuffle_ps(r, r, _MM_SHUFFLE(0,3,1,2)));
+    return result;
+}
+} // namespace sse41
+
+#endif // DUCT_HAS_SSE41
+
+// Initialize SIMD dispatch — call once at startup
+inline void InitSIMD() {
+    Backend backend = DetectBackend();
+
+#if DUCT_HAS_SSE41
+    if (backend >= Backend::SSE4_1) {
+        g_Mat4Multiply = sse41::Mat4Mul;
+        g_Mat4Vec4Multiply = sse41::Mat4Vec4Mul;
+        g_Vec4Dot = sse41::Vec4Dot;
+        g_Vec3Dot = sse41::Vec3Dot;
+        g_Vec3Cross = sse41::Vec3Cross;
+        return;
+    }
+#endif
+
+    g_Mat4Multiply = scalar::Mat4Mul;
+    g_Mat4Vec4Multiply = scalar::Mat4Vec4Mul;
+    g_Vec4Dot = scalar::Vec4Dot;
+    g_Vec3Dot = scalar::Vec3Dot;
+    g_Vec3Cross = scalar::Vec3Cross;
+}
+
+} // namespace math::simd
+} // namespace duct

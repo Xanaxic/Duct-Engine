@@ -177,3 +177,12 @@ target_link_libraries(duct_test_noise PRIVATE duct_core)
 duct_set_target_warnings(duct_test_noise)
 add_test(NAME duct_test_noise COMMAND duct_test_noise)
 set_tests_properties(duct_test_noise PROPERTIES LABELS unit)
+
+add_executable(duct_test_simd
+    test_simd.cpp
+)
+
+target_link_libraries(duct_test_simd PRIVATE duct_core)
+duct_set_target_warnings(duct_test_simd)
+add_test(NAME duct_test_simd COMMAND duct_test_simd)
+set_tests_properties(duct_test_simd PROPERTIES LABELS unit)
