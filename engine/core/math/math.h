@@ -2,6 +2,7 @@
 
 #include "constants.h"
 #include "color.h"
+#include "curves.h"
 #include "geometry.h"
 #include "geometry_primitives.h"
 #include "intersection_tests.h"
@@ -11,6 +12,7 @@
 #include "mat3.h"
 #include "mat4.h"
 #include "math_utils.h"
+#include "noise.h"
 #include "quat.h"
 #include "random.h"
 #include "simd.h"

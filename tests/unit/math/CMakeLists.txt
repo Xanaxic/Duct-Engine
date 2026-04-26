@@ -159,3 +159,21 @@ target_link_libraries(duct_test_random PRIVATE duct_core)
 duct_set_target_warnings(duct_test_random)
 add_test(NAME duct_test_random COMMAND duct_test_random)
 set_tests_properties(duct_test_random PROPERTIES LABELS unit)
+
+add_executable(duct_test_curves
+    test_curves.cpp
+)
+
+target_link_libraries(duct_test_curves PRIVATE duct_core)
+duct_set_target_warnings(duct_test_curves)
+add_test(NAME duct_test_curves COMMAND duct_test_curves)
+set_tests_properties(duct_test_curves PROPERTIES LABELS unit)
+
+add_executable(duct_test_noise
+    test_noise.cpp
+)
+
+target_link_libraries(duct_test_noise PRIVATE duct_core)
+duct_set_target_warnings(duct_test_noise)
+add_test(NAME duct_test_noise COMMAND duct_test_noise)
+set_tests_properties(duct_test_noise PROPERTIES LABELS unit)
