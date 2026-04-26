@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limits>
+
 namespace duct {
 namespace math {
 
@@ -13,6 +15,9 @@ constexpr float kEpsilon = 1.0e-6F;
 constexpr float kSqrt2 = 1.41421356237309504880F;
 constexpr float kSqrt3 = 1.73205080756887729353F;
 constexpr double kEpsilonD = 1.0e-12;
+
+constexpr float kInfinity = std::numeric_limits<float>::infinity();
+constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
 } // namespace math
 } // namespace duct

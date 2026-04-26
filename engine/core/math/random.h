@@ -24,8 +24,8 @@ namespace detail {
 }
 
 [[nodiscard]] inline float3 BuildTangent(float3 normal) {
-    const float3 reference = std::abs(normal.z) < 0.999F ? float3{0.0F, 0.0F, 1.0F}
-                                                         : float3{0.0F, 1.0F, 0.0F};
+    const float3 reference =
+        std::abs(normal.z) < 0.999F ? float3{0.0F, 0.0F, 1.0F} : float3{0.0F, 1.0F, 0.0F};
     return Normalize(Cross(reference, normal));
 }
 
@@ -55,6 +55,30 @@ class PCG32 {
         operator()();
         state_ += seed;
         operator()();
+    }
+
+    // Fast-forward the generator by `delta` steps without computing intermediate values.
+    // Equivalent to calling operator() delta times but O(log delta) via jump-ahead.
+    void Advance(uint64_t delta) {
+        // Linear congruential generators support efficient jump-ahead:
+        // state = a^n * state + (a^n-1)/(a-1) * c   (mod 2^64)
+        // For PCG, advance the underlying LCG state, leaving inc_ unchanged.
+        uint64_t curMult = 6364136223846793005ULL;
+        uint64_t curAdd = (inc_ | 1U);
+        uint64_t accMult = 1ULL;
+        uint64_t accAdd = 0ULL;
+
+        while (delta > 0) {
+            if (delta & 1U) {
+                accMult = accMult * curMult;
+                accAdd = accAdd * curMult + curAdd;
+            }
+            curAdd = curAdd * (curMult + 1ULL);
+            curMult = curMult * curMult;
+            delta >>= 1U;
+        }
+
+        state_ = accMult * state_ + accAdd;
     }
 
     uint32_t operator()() {
@@ -114,9 +138,7 @@ class Xoshiro256Plus {
 
     [[nodiscard]] float Float() { return static_cast<float>(Double()); }
 
-    [[nodiscard]] float Float(float min, float max) {
-        return min + Float() * (max - min);
-    }
+    [[nodiscard]] float Float(float min, float max) { return min + Float() * (max - min); }
 
     void Jump() {
         constexpr uint64_t kJump[] = {

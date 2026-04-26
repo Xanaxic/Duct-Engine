@@ -11,6 +11,7 @@ int main() {
     using duct::math::Dot;
     using duct::math::DualQuat;
     using duct::math::float3;
+    using duct::math::float4x4;
     using duct::math::kHalfPi;
     using duct::math::Quat;
 
@@ -62,6 +63,26 @@ int main() {
     DualQuat sum = da + db;
     assert(AlmostEqual(sum.real.w, 2.0F));        // identity rotations sum
     assert(AlmostEqual(sum.dual.x, 0.5F + 1.0F)); // dual parts sum
+
+    // Dual quaternions encode rigid transforms only; scale must be rejected explicitly.
+    assert(DualQuat::TryFromTRS(float3{5, 0, 0}, Quat::Identity(), float3{2, 1, 0.5F}).IsErr());
+    auto dqUnitScale = DualQuat::TryFromTRS(float3{5, 0, 0}, Quat::Identity(), float3{1, 1, 1});
+    assert(dqUnitScale.IsOk());
+    float3 sp = dqUnitScale.Unwrap().TransformPoint(float3{1, 0, 0});
+    assert(AlmostEqual(sp.x, 6.0F) && AlmostEqual(sp.y, 0.0F) && AlmostEqual(sp.z, 0.0F));
+
+    // FromMatrix: extract translation + rotation from float4x4
+    float3 t{10, 20, 30};
+    Quat r = Quat::FromAxisAngle(float3{0, 1, 0}, kHalfPi);
+    float4x4 mat = float4x4::TRS(t, r, float3{1, 1, 1});
+    DualQuat dqFromMat = DualQuat::FromMatrix(mat);
+    float3 mp = dqFromMat.TransformPoint(float3{0, 0, 0});
+    assert(AlmostEqual(mp.x, 10.0F, 1e-3F));
+    assert(AlmostEqual(mp.y, 20.0F, 1e-3F));
+    assert(AlmostEqual(mp.z, 30.0F, 1e-3F));
+
+    float4x4 scaledMat = float4x4::TRS(t, r, float3{2, 1, 1});
+    assert(DualQuat::TryFromMatrix(scaledMat).IsErr());
 
     return 0;
 }

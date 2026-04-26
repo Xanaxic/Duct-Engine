@@ -150,9 +150,20 @@ struct alignas(16) float4x4 {
     }
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-    [[nodiscard]] static inline float4x4 LookAt(float3 eye, float3 center, float3 up) {
+    [[nodiscard]] static inline Result<float4x4> TryLookAt(float3 eye, float3 center, float3 up) {
+        if (LengthSquared(center - eye) <= kEpsilon) {
+            return Result<float4x4>::Err(ErrorCode::InvalidData,
+                                         "LookAt eye and center must differ");
+        }
+
         const float3 forward = Normalize(center - eye);
-        const float3 right = Normalize(Cross(forward, up));
+        const float3 rightBasis = Cross(forward, up);
+        if (LengthSquared(rightBasis) <= kEpsilon) {
+            return Result<float4x4>::Err(ErrorCode::InvalidData,
+                                         "LookAt up vector must not be parallel to view direction");
+        }
+
+        const float3 right = Normalize(rightBasis);
         const float3 cameraUp = Cross(right, forward);
 
         float4x4 view = Identity();
@@ -171,13 +182,32 @@ struct alignas(16) float4x4 {
         view.m[3][0] = -Dot(right, eye);
         view.m[3][1] = -Dot(cameraUp, eye);
         view.m[3][2] = Dot(forward, eye);
-        return view;
+        return Result<float4x4>::Ok(view);
     }
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-    [[nodiscard]] static inline float4x4
-    Perspective(float fovY, float aspect, float zNear,
-                float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
+    [[nodiscard]] static inline float4x4 LookAt(float3 eye, float3 center, float3 up) {
+        return TryLookAt(eye, center, up).Unwrap();
+    }
+
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    [[nodiscard]] static inline Result<float4x4>
+    TryPerspective(float fovY, float aspect, float zNear,
+                   float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
+        if (fovY <= kEpsilon || fovY >= kPi) {
+            return Result<float4x4>::Err(ErrorCode::InvalidData,
+                                         "Perspective fovY must be in (0, pi) radians");
+        }
+        if (aspect <= kEpsilon) {
+            return Result<float4x4>::Err(ErrorCode::InvalidData,
+                                         "Perspective aspect ratio must be positive");
+        }
+        if (zNear <= kEpsilon || zFar <= zNear) {
+            return Result<float4x4>::Err(
+                ErrorCode::InvalidData,
+                "Perspective requires 0 < zNear < zFar for Vulkan depth [0, 1]");
+        }
+
         const float tanHalfFovY = std::tan(fovY * 0.5F);
 
         float4x4 projection{};
@@ -186,7 +216,14 @@ struct alignas(16) float4x4 {
         projection.m[2][2] = zFar / (zNear - zFar);
         projection.m[2][3] = -1.0F;
         projection.m[3][2] = (zFar * zNear) / (zNear - zFar);
-        return projection;
+        return Result<float4x4>::Ok(projection);
+    }
+
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    [[nodiscard]] static inline float4x4
+    Perspective(float fovY, float aspect, float zNear,
+                float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
+        return TryPerspective(fovY, aspect, zNear, zFar).Unwrap();
     }
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
@@ -249,8 +286,8 @@ struct alignas(16) float4x4 {
             }
 
             if (maxValue <= kEpsilon) {
-                return Result<float4x4>::Err(
-                    ErrorCode::InvalidData, "float4x4 is singular and cannot be inverted");
+                return Result<float4x4>::Err(ErrorCode::InvalidData,
+                                             "float4x4 is singular and cannot be inverted");
             }
 
             if (pivotRow != pivotColumn) {
@@ -286,25 +323,20 @@ struct alignas(16) float4x4 {
         return Result<float4x4>::Ok(inverse);
     }
 
-    [[nodiscard]] inline float4x4 Inverse() const {
-        return TryInverse().Unwrap();
-    }
+    [[nodiscard]] inline float4x4 Inverse() const { return TryInverse().Unwrap(); }
 
     [[nodiscard]] constexpr float3 GetTranslation() const { return {m[3][0], m[3][1], m[3][2]}; }
 
-    [[nodiscard]] inline float3 GetScale() const {
-        return Decompose().scale;
-    }
+    [[nodiscard]] inline float3 GetScale() const { return Decompose().scale; }
 
-    [[nodiscard]] inline Quat GetRotation() const {
-        return Decompose().rotation;
-    }
+    [[nodiscard]] inline Quat GetRotation() const { return Decompose().rotation; }
 
     [[nodiscard]] inline Result<TRSDecomposition> TryDecompose() const {
         if (std::abs(m[0][3]) > kEpsilon || std::abs(m[1][3]) > kEpsilon ||
             std::abs(m[2][3]) > kEpsilon || std::abs(m[3][3] - 1.0F) > kEpsilon) {
             return Result<TRSDecomposition>::Err(
-                ErrorCode::InvalidData, "float4x4 contains perspective terms and cannot be decomposed as TRS");
+                ErrorCode::InvalidData,
+                "float4x4 contains perspective terms and cannot be decomposed as TRS");
         }
 
         TRSDecomposition result;
@@ -317,7 +349,8 @@ struct alignas(16) float4x4 {
         result.scale.x = Length(basisX);
         if (result.scale.x <= kEpsilon) {
             return Result<TRSDecomposition>::Err(
-                ErrorCode::InvalidData, "float4x4 has zero X scale and cannot be decomposed uniquely");
+                ErrorCode::InvalidData,
+                "float4x4 has zero X scale and cannot be decomposed uniquely");
         }
         basisX /= result.scale.x;
 
@@ -326,7 +359,8 @@ struct alignas(16) float4x4 {
         result.scale.y = Length(basisY);
         if (result.scale.y <= kEpsilon) {
             return Result<TRSDecomposition>::Err(
-                ErrorCode::InvalidData, "float4x4 has zero Y scale and cannot be decomposed uniquely");
+                ErrorCode::InvalidData,
+                "float4x4 has zero Y scale and cannot be decomposed uniquely");
         }
         basisY /= result.scale.y;
         result.shear.x = shearXY / result.scale.y;
@@ -338,13 +372,15 @@ struct alignas(16) float4x4 {
         result.scale.z = Length(basisZ);
         if (result.scale.z <= kEpsilon) {
             return Result<TRSDecomposition>::Err(
-                ErrorCode::InvalidData, "float4x4 has zero Z scale and cannot be decomposed uniquely");
+                ErrorCode::InvalidData,
+                "float4x4 has zero Z scale and cannot be decomposed uniquely");
         }
         basisZ /= result.scale.z;
         result.shear.y = shearXZ / result.scale.z;
         result.shear.z = shearYZ / result.scale.z;
 
-        result.hasShear = std::abs(result.shear.x) > kEpsilon || std::abs(result.shear.y) > kEpsilon ||
+        result.hasShear = std::abs(result.shear.x) > kEpsilon ||
+                          std::abs(result.shear.y) > kEpsilon ||
                           std::abs(result.shear.z) > kEpsilon;
 
         float3x3 rotationBasis = float3x3::FromColumns(basisX, basisY, basisZ);
@@ -361,9 +397,7 @@ struct alignas(16) float4x4 {
         return Result<TRSDecomposition>::Ok(result);
     }
 
-    [[nodiscard]] inline TRSDecomposition Decompose() const {
-        return TryDecompose().Unwrap();
-    }
+    [[nodiscard]] inline TRSDecomposition Decompose() const { return TryDecompose().Unwrap(); }
 };
 
 static_assert(alignof(float4x4) == 16);

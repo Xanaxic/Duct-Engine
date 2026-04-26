@@ -1,6 +1,7 @@
 #pragma once
 
 #include "constants.h"
+#include "geometry.h"
 #include "vec3.h"
 
 #include <algorithm>
@@ -56,6 +57,16 @@ struct OBB {
     float3 center{};
     float3 extents{1.0F, 1.0F, 1.0F};
     float3 axes[3] = {{1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}, {0.0F, 0.0F, 1.0F}};
+
+    [[nodiscard]] static OBB FromAABB(const AABB& aabb) {
+        OBB obb;
+        obb.center = (aabb.min + aabb.max) * 0.5F;
+        obb.extents = (aabb.max - aabb.min) * 0.5F;
+        obb.axes[0] = {1.0F, 0.0F, 0.0F};
+        obb.axes[1] = {0.0F, 1.0F, 0.0F};
+        obb.axes[2] = {0.0F, 0.0F, 1.0F};
+        return obb;
+    }
 
     [[nodiscard]] float3 ClosestPoint(float3 point) const {
         const float3 offset = point - center;

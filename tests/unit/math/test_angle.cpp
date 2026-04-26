@@ -1,0 +1,36 @@
+#include "engine/core/math/math.h"
+
+#include <cassert>
+#include <cmath>
+
+int main() {
+    using duct::math::DegreesToRadians;
+    using duct::math::kPi;
+    using duct::math::RadiansToDegrees;
+    using duct::math::SinCos;
+
+    // Degrees ↔ Radians
+    assert(std::abs(DegreesToRadians(0.0F) - 0.0F) < 1e-6F);
+    assert(std::abs(DegreesToRadians(180.0F) - kPi) < 1e-6F);
+    assert(std::abs(DegreesToRadians(360.0F) - 2.0F * kPi) < 1e-6F);
+    assert(std::abs(DegreesToRadians(90.0F) - kPi / 2.0F) < 1e-6F);
+
+    assert(std::abs(RadiansToDegrees(0.0F) - 0.0F) < 1e-6F);
+    assert(std::abs(RadiansToDegrees(kPi) - 180.0F) < 1e-6F);
+    assert(std::abs(RadiansToDegrees(2.0F * kPi) - 360.0F) < 1e-6F);
+
+    // Round-trip
+    assert(std::abs(RadiansToDegrees(DegreesToRadians(45.0F)) - 45.0F) < 1e-4F);
+
+    // SinCos
+    float s, c;
+    SinCos(0.0F, s, c);
+    assert(std::abs(s - 0.0F) < 1e-6F);
+    assert(std::abs(c - 1.0F) < 1e-6F);
+
+    SinCos(kPi / 2.0F, s, c);
+    assert(std::abs(s - 1.0F) < 1e-6F);
+    assert(std::abs(c - 0.0F) < 1e-6F);
+
+    return 0;
+}

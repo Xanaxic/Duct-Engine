@@ -1,8 +1,12 @@
 #pragma once
 
+#include "../error/result.h"
 #include "mat4.h"
 #include "quat.h"
 #include "vec3.h"
+
+#include <cmath>
+#include <string>
 
 namespace duct {
 namespace math {
@@ -25,6 +29,42 @@ struct DualQuat {
         // dual = 0.5 * t * r
         Quat d = tq * r * 0.5F;
         return {r, d};
+    }
+
+    [[nodiscard]] static inline Result<DualQuat> TryFromTRS(float3 translation, Quat rotation,
+                                                            float3 scale) {
+        if (std::abs(scale.x - 1.0F) > kEpsilon || std::abs(scale.y - 1.0F) > kEpsilon ||
+            std::abs(scale.z - 1.0F) > kEpsilon) {
+            return Result<DualQuat>::Err(
+                ErrorCode::InvalidData,
+                "DualQuat can only encode rigid transforms with unit scale");
+        }
+        return Result<DualQuat>::Ok(FromTRS(translation, rotation));
+    }
+
+    // Convenience wrapper around TryFromTRS. Non-unit scale is a fatal misuse in debug builds.
+    [[nodiscard]] static inline DualQuat FromTRS(float3 translation, Quat rotation, float3 scale) {
+        return TryFromTRS(translation, rotation, scale).Unwrap();
+    }
+
+    [[nodiscard]] static inline Result<DualQuat> TryFromMatrix(const float4x4& m) {
+        auto decomposeResult = m.TryDecompose();
+        if (decomposeResult.IsErr()) {
+            return Result<DualQuat>::Err(decomposeResult.GetError(),
+                                         std::string(decomposeResult.GetMessage()));
+        }
+
+        const TRSDecomposition& decomposition = decomposeResult.Unwrap();
+        if (decomposition.hasShear || decomposition.hasReflection) {
+            return Result<DualQuat>::Err(
+                ErrorCode::InvalidData, "DualQuat cannot encode matrices with shear or reflection");
+        }
+        return TryFromTRS(decomposition.translation, decomposition.rotation, decomposition.scale);
+    }
+
+    // Convenience wrapper around TryFromMatrix. Only rigid matrices are accepted.
+    [[nodiscard]] static inline DualQuat FromMatrix(const float4x4& m) {
+        return TryFromMatrix(m).Unwrap();
     }
 
     [[nodiscard]] inline DualQuat Normalized() const {

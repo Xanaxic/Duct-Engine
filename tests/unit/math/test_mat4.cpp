@@ -12,11 +12,11 @@ bool AlmostEqual(float lhs, float rhs, float epsilon = 1.0e-4F) {
 } // namespace
 
 int main() {
-    using duct::math::Quat;
     using duct::math::float3;
     using duct::math::float3x3;
     using duct::math::float4;
     using duct::math::float4x4;
+    using duct::math::Quat;
 
     const float4x4 identity = float4x4::Identity();
     const float4 identityResult = identity * float4{1.0F, 2.0F, 3.0F, 1.0F};
@@ -25,7 +25,8 @@ int main() {
     assert(AlmostEqual(identityResult.z, 3.0F));
 
     const Quat rotation = Quat::FromAxisAngle(float3{0.0F, 1.0F, 0.0F}, duct::math::kHalfPi);
-    const float4x4 trs = float4x4::TRS(float3{3.0F, 4.0F, 5.0F}, rotation, float3{2.0F, 3.0F, 4.0F});
+    const float4x4 trs =
+        float4x4::TRS(float3{3.0F, 4.0F, 5.0F}, rotation, float3{2.0F, 3.0F, 4.0F});
     const float3 translation = trs.GetTranslation();
     assert(AlmostEqual(translation.x, 3.0F));
     assert(AlmostEqual(translation.y, 4.0F));
@@ -55,14 +56,24 @@ int main() {
     assert(singular.TryInverse().IsErr());
 
     const float4x4 perspective = float4x4::Perspective(duct::math::kHalfPi, 1.0F, 0.1F, 100.0F);
+    assert(float4x4::TryPerspective(duct::math::kHalfPi, 1.0F, 0.1F, 100.0F).IsOk());
+    assert(float4x4::TryPerspective(0.0F, 1.0F, 0.1F, 100.0F).IsErr());
+    assert(float4x4::TryPerspective(duct::math::kHalfPi, 0.0F, 0.1F, 100.0F).IsErr());
+    assert(float4x4::TryPerspective(duct::math::kHalfPi, 1.0F, 100.0F, 0.1F).IsErr());
     assert(perspective.m[1][1] < 0.0F);
     const float4 nearClip = perspective * float4{0.0F, 0.0F, -0.1F, 1.0F};
     const float4 farClip = perspective * float4{0.0F, 0.0F, -100.0F, 1.0F};
     assert(AlmostEqual(nearClip.z / nearClip.w, 0.0F, 1.0e-3F));
     assert(AlmostEqual(farClip.z / farClip.w, 1.0F, 1.0e-3F));
 
-    const float4x4 view = float4x4::LookAt(
-        float3{1.0F, 2.0F, 3.0F}, float3{1.0F, 2.0F, 2.0F}, float3{0.0F, 1.0F, 0.0F});
+    const float4x4 view = float4x4::LookAt(float3{1.0F, 2.0F, 3.0F}, float3{1.0F, 2.0F, 2.0F},
+                                           float3{0.0F, 1.0F, 0.0F});
+    assert(float4x4::TryLookAt(float3{0.0F, 0.0F, 0.0F}, float3{0.0F, 0.0F, 0.0F},
+                               float3{0.0F, 1.0F, 0.0F})
+               .IsErr());
+    assert(float4x4::TryLookAt(float3{0.0F, 0.0F, 0.0F}, float3{0.0F, 1.0F, 0.0F},
+                               float3{0.0F, 1.0F, 0.0F})
+               .IsErr());
     const float4 eyeInView = view * float4{1.0F, 2.0F, 3.0F, 1.0F};
     assert(AlmostEqual(eyeInView.x, 0.0F));
     assert(AlmostEqual(eyeInView.y, 0.0F));
@@ -83,8 +94,8 @@ int main() {
     assert(!decomp.hasReflection);
     assert(AlmostEqual(Dot(decomp.rotation, rotation), 1.0F, 1.0e-3F));
 
-    const float4x4 mirrored = float4x4::TRS(
-        float3{1.0F, 2.0F, 3.0F}, Quat::Identity(), float3{-2.0F, 3.0F, 4.0F});
+    const float4x4 mirrored =
+        float4x4::TRS(float3{1.0F, 2.0F, 3.0F}, Quat::Identity(), float3{-2.0F, 3.0F, 4.0F});
     const auto mirroredDecomp = mirrored.TryDecompose();
     assert(mirroredDecomp.IsOk());
     assert(mirroredDecomp.Unwrap().hasReflection);
@@ -115,13 +126,13 @@ int main() {
     assert(AlmostEqual(shearedDecomp.Unwrap().shear.y, shear.y, 1.0e-3F));
     assert(AlmostEqual(shearedDecomp.Unwrap().shear.z, shear.z, 1.0e-3F));
 
-    const float4x4 zeroScale = float4x4::TRS(
-        float3{0.0F, 0.0F, 0.0F}, Quat::Identity(), float3{0.0F, 1.0F, 1.0F});
+    const float4x4 zeroScale =
+        float4x4::TRS(float3{0.0F, 0.0F, 0.0F}, Quat::Identity(), float3{0.0F, 1.0F, 1.0F});
     assert(zeroScale.TryDecompose().IsErr());
 
     // FromColumns
-    const float4x4 fromCols = float4x4::FromColumns(
-        float4{1,0,0,0}, float4{0,2,0,0}, float4{0,0,3,0}, float4{0,0,0,1});
+    const float4x4 fromCols = float4x4::FromColumns(float4{1, 0, 0, 0}, float4{0, 2, 0, 0},
+                                                    float4{0, 0, 3, 0}, float4{0, 0, 0, 1});
     assert(AlmostEqual(fromCols.m[0][0], 1.0F));
     assert(AlmostEqual(fromCols.m[1][1], 2.0F));
     assert(AlmostEqual(fromCols.m[2][2], 3.0F));

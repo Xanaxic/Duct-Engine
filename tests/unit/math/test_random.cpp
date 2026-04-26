@@ -8,11 +8,11 @@ int main() {
     using duct::math::float3;
     using duct::math::NormalFloat;
     using duct::math::PCG32;
-    using duct::math::UniformOnHemisphere;
     using duct::math::UniformFloat;
     using duct::math::UniformInDisk;
     using duct::math::UniformInHemisphere;
     using duct::math::UniformInSphere;
+    using duct::math::UniformOnHemisphere;
     using duct::math::UniformOnSphere;
     using duct::math::Xoshiro256Plus;
 
@@ -127,6 +127,20 @@ int main() {
     jumped.Jump();
     const uint64_t afterJump = jumped();
     assert(beforeJump != afterJump);
+
+    // PCG32 Advance: advancing n steps = calling operator() n times
+    PCG32 rngA(42);
+    PCG32 rngB(42);
+    rngB.Advance(100);
+    for (int i = 0; i < 100; ++i)
+        rngA();
+    assert(rngA() == rngB());
+
+    // Advance by 0 is a no-op
+    PCG32 rngC(42);
+    PCG32 rngD(42);
+    rngC.Advance(0);
+    assert(rngC() == rngD());
 
     return 0;
 }

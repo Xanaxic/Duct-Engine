@@ -32,7 +32,7 @@
 | `float3x3` | 旋转、法线变换 | 3x3 矩阵，主要用于纯旋转或缩放，节省内存。 |
 | `float4x4` | 完整空间变换 | 4x4 矩阵，Model/View/Proj 变换的标准格式。 |
 
-**列主序存储**：`mat[row][col]` 语义但内存为 `[col0, col1, col2, col3]`。这种布局与 Vulkan/GLSL 保持一致，确保数据可以直接通过 `memcpy` 或 `push constants` 传递给 GPU，无需在 CPU 端进行转置。
+**列主序存储**：实现级约定以 `docs/engineering/math-conventions.md` 为准；当前 C++ 矩阵数组访问为 `m[column][row]`，内存为 `[col0, col1, col2, col3]`。这种布局与 Vulkan/GLSL 保持一致，确保 4×4 矩阵可按列主序直接传递给 GPU，无需在 CPU 端转置。
 
 **基础运算**：
 - 向量：`+ - * /`、`dot`、`cross`、`normalize`、`length`、`lerp`、`reflect`、`refract`、`min/max/clamp`、`abs`、`floor/ceil/round`。

@@ -7,22 +7,22 @@ namespace {
 bool AlmostEqual(float a, float b, float epsilon = 1.0e-4F) {
     return std::abs(a - b) <= epsilon;
 }
-}
+} // namespace
 
 int main() {
     using duct::math::CatmullRom;
     using duct::math::CubicBezier;
     using duct::math::CubicBezierDerivative;
-    using duct::math::Hermite;
     using duct::math::float3;
+    using duct::math::Hermite;
 
     // Catmull-Rom: at t=0 result is p1, at t=1 result is p2
     assert(AlmostEqual(CatmullRom(0.0f, 1.0f, 2.0f, 3.0f, 0.0f), 1.0f));
     assert(AlmostEqual(CatmullRom(0.0f, 1.0f, 2.0f, 3.0f, 1.0f), 2.0f));
 
     // Catmull-Rom float3
-    float3 cm0 = CatmullRom(
-        float3{0,0,0}, float3{1,1,1}, float3{2,2,2}, float3{3,3,3}, 0.0f);
+    float3 cm0 =
+        CatmullRom(float3{0, 0, 0}, float3{1, 1, 1}, float3{2, 2, 2}, float3{3, 3, 3}, 0.0f);
     assert(AlmostEqual(cm0.x, 1.0f));
 
     // Cubic Bezier: at t=0 result is p0, at t=1 result is p3
@@ -30,8 +30,8 @@ int main() {
     assert(AlmostEqual(CubicBezier(0.0f, 1.0f, 2.0f, 3.0f, 1.0f), 3.0f));
 
     // Cubic Bezier float3
-    float3 bz = CubicBezier(
-        float3{0,0,0}, float3{1,0,0}, float3{1,1,0}, float3{1,1,1}, 0.5f);
+    float3 bz =
+        CubicBezier(float3{0, 0, 0}, float3{1, 0, 0}, float3{1, 1, 0}, float3{1, 1, 1}, 0.5f);
     assert(bz.x > 0.0f && bz.z > 0.0f);
 
     // Bezier derivative
@@ -45,6 +45,32 @@ int main() {
     // Hermite: midpoint interpolation
     float hm = Hermite(0.0f, 1.0f, 1.0f, 0.0f, 0.5f);
     assert(hm > 0.0f && hm < 1.0f);
+
+    // Catmull-Rom with alpha=0 (uniform, backward-compatible default)
+    assert(AlmostEqual(CatmullRom(0.0f, 1.0f, 2.0f, 3.0f, 0.0f, 0.0F), 1.0f));
+    assert(AlmostEqual(CatmullRom(0.0f, 1.0f, 2.0f, 3.0f, 1.0f, 0.0F), 2.0f));
+
+    // Catmull-Rom with alpha=0.5 (centripetal): endpoints still correct
+    assert(AlmostEqual(CatmullRom(0.0f, 1.0f, 2.0f, 3.0f, 0.0f, 0.5F), 1.0f));
+    assert(AlmostEqual(CatmullRom(0.0f, 1.0f, 2.0f, 3.0f, 1.0f, 0.5F), 2.0f));
+
+    // Catmull-Rom with alpha=1.0 (chordal): endpoints still correct
+    assert(AlmostEqual(CatmullRom(0.0f, 1.0f, 2.0f, 3.0f, 0.0f, 1.0F), 1.0f));
+    assert(AlmostEqual(CatmullRom(0.0f, 1.0f, 2.0f, 3.0f, 1.0F, 1.0F), 2.0f));
+
+    // Different alphas produce different values for non-uniformly spaced points.
+    // Use p0=0, p1=1, p2=3, p3=7 (distances: 1, 2, 4 — clearly non-uniform)
+    float v0 = CatmullRom(0.0f, 1.0f, 3.0f, 7.0f, 0.5f, 0.0F);
+    float v05 = CatmullRom(0.0f, 1.0f, 3.0f, 7.0f, 0.5f, 0.5F);
+    float v1 = CatmullRom(0.0f, 1.0f, 3.0f, 7.0f, 0.5f, 1.0F);
+    // All three should differ meaningfully
+    bool allDifferent = (std::abs(v0 - v05) > 1e-4F) && (std::abs(v05 - v1) > 1e-4F);
+    assert(allDifferent);
+
+    // Catmull-Rom float3 with alpha
+    float3 cmAlpha =
+        CatmullRom(float3{0, 0, 0}, float3{1, 0, 0}, float3{2, 2, 0}, float3{3, 0, 0}, 0.5f, 0.5F);
+    assert(cmAlpha.x > 0.0f && cmAlpha.y > 0.0f);
 
     return 0;
 }

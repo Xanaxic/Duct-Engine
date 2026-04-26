@@ -120,6 +120,16 @@ int main() {
     AABB aabbFar{{10, 0, 0}, {12, 1, 1}};
     assert(!IntersectSphereAABB(sphere, aabbFar));
 
+    // OBB::FromAABB
+    AABB sourceAabb{{-2, -3, -4}, {4, 6, 8}};
+    OBB obbFromAabb = OBB::FromAABB(sourceAabb);
+    assert(AlmostEqual(obbFromAabb.center.x, 1.0F));
+    assert(AlmostEqual(obbFromAabb.center.y, 1.5F));
+    assert(AlmostEqual(obbFromAabb.center.z, 2.0F));
+    assert(AlmostEqual(obbFromAabb.extents.x, 3.0F));
+    assert(AlmostEqual(obbFromAabb.extents.y, 4.5F));
+    assert(AlmostEqual(obbFromAabb.extents.z, 6.0F));
+
     // Sphere-OBB
     OBB obb{{3, 0, 0}, {1, 1, 1}};
     assert(IntersectSphereOBB(Sphere{{3, 0, 0}, 0.5F}, obb));

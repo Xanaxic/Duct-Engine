@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../error/result.h"
 #include "constants.h"
 #include "mat3.h"
 #include "vec3.h"
@@ -23,16 +24,14 @@ struct Quat {
     float z = 0.0F;
     float w = 1.0F;
 
-    [[nodiscard]] static constexpr Quat Identity() {
-        return {0.0F, 0.0F, 0.0F, 1.0F};
-    }
+    [[nodiscard]] static constexpr Quat Identity() { return {0.0F, 0.0F, 0.0F, 1.0F}; }
 
     [[nodiscard]] static inline Quat FromAxisAngle(float3 axis, float angle) {
         const float3 unitAxis = Normalize(axis);
         const float halfAngle = angle * 0.5F;
         const float sinHalf = std::sin(halfAngle);
         return {unitAxis.x * sinHalf, unitAxis.y * sinHalf, unitAxis.z * sinHalf,
-            std::cos(halfAngle)};
+                std::cos(halfAngle)};
     }
 
     [[nodiscard]] static inline Quat FromEuler(float pitch, float yaw, float roll) {
@@ -103,9 +102,7 @@ struct Quat {
         return {x * invMagnitude, y * invMagnitude, z * invMagnitude, w * invMagnitude};
     }
 
-    [[nodiscard]] constexpr Quat Conjugate() const {
-        return {-x, -y, -z, w};
-    }
+    [[nodiscard]] constexpr Quat Conjugate() const { return {-x, -y, -z, w}; }
 
     [[nodiscard]] inline Quat Inverse() const {
         const float sqrMagnitude = x * x + y * y + z * z + w * w;
@@ -116,7 +113,7 @@ struct Quat {
         const float invSqrMagnitude = 1.0F / sqrMagnitude;
         const Quat conjugate = Conjugate();
         return {conjugate.x * invSqrMagnitude, conjugate.y * invSqrMagnitude,
-            conjugate.z * invSqrMagnitude, conjugate.w * invSqrMagnitude};
+                conjugate.z * invSqrMagnitude, conjugate.w * invSqrMagnitude};
     }
 
     [[nodiscard]] static inline Quat Slerp(const Quat& a, const Quat& b, float t) {
@@ -168,7 +165,7 @@ struct Quat {
 
 [[nodiscard]] constexpr Quat operator*(Quat quaternion, float scalar) {
     return {quaternion.x * scalar, quaternion.y * scalar, quaternion.z * scalar,
-        quaternion.w * scalar};
+            quaternion.w * scalar};
 }
 
 [[nodiscard]] constexpr Quat operator*(float scalar, Quat quaternion) {
@@ -214,18 +211,175 @@ struct Quat {
     const float zw = quaternion.z * quaternion.w;
 
     return {{{
-        1.0F - 2.0F * (yy + zz),
-        2.0F * (xy + zw),
-        2.0F * (xz - yw),
-    }, {
-        2.0F * (xy - zw),
-        1.0F - 2.0F * (xx + zz),
-        2.0F * (yz + xw),
-    }, {
-        2.0F * (xz + yw),
-        2.0F * (yz - xw),
-        1.0F - 2.0F * (xx + yy),
-    }}};
+                 1.0F - 2.0F * (yy + zz),
+                 2.0F * (xy + zw),
+                 2.0F * (xz - yw),
+             },
+             {
+                 2.0F * (xy - zw),
+                 1.0F - 2.0F * (xx + zz),
+                 2.0F * (yz + xw),
+             },
+             {
+                 2.0F * (xz + yw),
+                 2.0F * (yz - xw),
+                 1.0F - 2.0F * (xx + yy),
+             }}};
+}
+
+// Normalized Linear Interpolation — cheaper than Slerp, OK for small angles.
+[[nodiscard]] inline Quat Nlerp(Quat a, Quat b, float t) {
+    a = a.Normalized();
+    b = b.Normalized();
+    if (Dot(a, b) < 0.0F) {
+        b = -b;
+    }
+    return (a * (1.0F - t) + b * t).Normalized();
+}
+
+// Build a rotation that points the +Z axis toward `forward`, with `up` as the
+// approximate upward direction. Degenerate inputs are rejected because the basis
+// is otherwise not unique.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+[[nodiscard]] inline Result<Quat> TryLookRotation(float3 forward, float3 up = {0.0F, 1.0F, 0.0F}) {
+    if (LengthSquared(forward) <= kEpsilon) {
+        return Result<Quat>::Err(ErrorCode::InvalidData,
+                                 "LookRotation forward vector must be non-zero");
+    }
+
+    float3 f = Normalize(forward);
+    float3 right = Cross(up, f);
+    if (LengthSquared(right) <= kEpsilon) {
+        return Result<Quat>::Err(ErrorCode::InvalidData,
+                                 "LookRotation up vector must not be parallel to forward");
+    }
+
+    float3 r = Normalize(right);
+    float3 u = Cross(f, r);
+
+    float3x3 m{{
+        {r.x, r.y, r.z},
+        {u.x, u.y, u.z},
+        {f.x, f.y, f.z},
+    }};
+    return Result<Quat>::Ok(Quat::FromMat3(m).Normalized());
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+[[nodiscard]] inline Quat LookRotation(float3 forward, float3 up = {0.0F, 1.0F, 0.0F}) {
+    return TryLookRotation(forward, up).Unwrap();
+}
+
+// Shortest-arc rotation from direction `from` to direction `to`.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+[[nodiscard]] inline Result<Quat> TryFromToRotation(float3 from, float3 to) {
+    if (LengthSquared(from) <= kEpsilon || LengthSquared(to) <= kEpsilon) {
+        return Result<Quat>::Err(ErrorCode::InvalidData,
+                                 "FromToRotation directions must be non-zero");
+    }
+
+    float3 f = Normalize(from);
+    float3 t = Normalize(to);
+    float cosTheta = Dot(f, t);
+    cosTheta = cosTheta < -1.0F ? -1.0F : (cosTheta > 1.0F ? 1.0F : cosTheta);
+
+    // Parallel: identity
+    if (cosTheta > 0.9999F) {
+        return Result<Quat>::Ok(Quat::Identity());
+    }
+    // Anti-parallel: 180° around perpendicular axis
+    if (cosTheta < -0.9999F) {
+        float3 axis = Normalize(Cross(float3{1.0F, 0.0F, 0.0F}, f));
+        if (LengthSquared(axis) <= kEpsilon) {
+            axis = Normalize(Cross(float3{0.0F, 1.0F, 0.0F}, f));
+        }
+        return Result<Quat>::Ok(Quat::FromAxisAngle(axis, kPi).Normalized());
+    }
+
+    float3 axis = Normalize(Cross(f, t));
+    float angle = std::acos(cosTheta);
+    return Result<Quat>::Ok(Quat::FromAxisAngle(axis, angle).Normalized());
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+[[nodiscard]] inline Quat FromToRotation(float3 from, float3 to) {
+    return TryFromToRotation(from, to).Unwrap();
+}
+
+// Extract Euler angles (pitch=X, yaw=Y, roll=Z) in radians.
+// Rotation order: intrinsic ZYX (Z*Y*X), same as FromEuler.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+inline void ToEuler(Quat q, float& pitch, float& yaw, float& roll) {
+    q = q.Normalized();
+    float sinRPitch = 2.0F * (q.w * q.x + q.y * q.z);
+    float cosRPitch = 1.0F - 2.0F * (q.x * q.x + q.y * q.y);
+    pitch = std::atan2(sinRPitch, cosRPitch);
+
+    float sinYaw = 2.0F * (q.w * q.y - q.x * q.z);
+    sinYaw = sinYaw < -1.0F ? -1.0F : (sinYaw > 1.0F ? 1.0F : sinYaw);
+    yaw = std::asin(sinYaw);
+
+    float sinRRoll = 2.0F * (q.w * q.z + q.x * q.y);
+    float cosRRoll = 1.0F - 2.0F * (q.y * q.y + q.z * q.z);
+    roll = std::atan2(sinRRoll, cosRRoll);
+}
+
+// Decompose quaternion into swing (rotation off twist axis) and twist
+// (rotation around twist axis).
+[[nodiscard]] inline Result<void> TrySwingTwistDecompose(Quat q, float3 twistAxis, Quat& swing,
+                                                         Quat& twist) {
+    if (LengthSquared(twistAxis) <= kEpsilon) {
+        return Result<void>::Err(ErrorCode::InvalidData, "twist axis must be non-zero");
+    }
+
+    q = q.Normalized();
+    float3 axis = Normalize(twistAxis);
+
+    // Project the rotation vector onto the twist axis
+    float3 rotationVector{q.x, q.y, q.z};
+    float projection = Dot(rotationVector, axis);
+
+    twist = Quat{axis.x * projection, axis.y * projection, axis.z * projection, q.w};
+    if (LengthSquared(float3{twist.x, twist.y, twist.z}) <= kEpsilon && twist.w > 0.0F) {
+        twist = Quat::Identity();
+    } else {
+        twist = twist.Normalized();
+    }
+
+    swing = q * twist.Conjugate();
+    swing = swing.Normalized();
+    return Result<void>::Ok();
+}
+
+inline void SwingTwistDecompose(Quat q, float3 twistAxis, Quat& swing, Quat& twist) {
+    TrySwingTwistDecompose(q, twistAxis, swing, twist).Unwrap();
+}
+
+// Extract axis and angle (in radians) from a quaternion.
+[[nodiscard]] inline float3 AngleAxis(Quat q, float& angle) {
+    q = q.Normalized();
+    if (q.w > 1.0F)
+        q.w = 1.0F;
+    if (q.w < -1.0F)
+        q.w = -1.0F;
+    angle = 2.0F * std::acos(q.w);
+    float sinHalf = std::sqrt(1.0F - q.w * q.w);
+    if (sinHalf <= kEpsilon) {
+        return {1.0F, 0.0F, 0.0F}; // arbitrary axis for zero rotation
+    }
+    return {q.x / sinHalf, q.y / sinHalf, q.z / sinHalf};
+}
+
+// Angular distance (in radians) between two quaternions.
+[[nodiscard]] inline float AngularDistance(Quat a, Quat b) {
+    a = a.Normalized();
+    b = b.Normalized();
+    float d = Dot(a, b);
+    if (d > 1.0F)
+        d = 1.0F;
+    if (d < -1.0F)
+        d = -1.0F;
+    return 2.0F * std::acos(std::abs(d));
 }
 
 } // namespace math

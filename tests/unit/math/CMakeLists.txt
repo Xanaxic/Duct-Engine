@@ -195,3 +195,102 @@ target_link_libraries(duct_test_swizzle PRIVATE duct_core)
 duct_set_target_warnings(duct_test_swizzle)
 add_test(NAME duct_test_swizzle COMMAND duct_test_swizzle)
 set_tests_properties(duct_test_swizzle PROPERTIES LABELS unit)
+
+add_executable(duct_test_epsilon
+    test_epsilon.cpp
+)
+
+target_link_libraries(duct_test_epsilon PRIVATE duct_core)
+duct_set_target_warnings(duct_test_epsilon)
+add_test(NAME duct_test_epsilon COMMAND duct_test_epsilon)
+set_tests_properties(duct_test_epsilon PROPERTIES LABELS unit)
+
+add_executable(duct_test_math_layout
+    test_math_layout.cpp
+)
+
+target_link_libraries(duct_test_math_layout PRIVATE duct_core)
+duct_set_target_warnings(duct_test_math_layout)
+add_test(NAME duct_test_math_layout COMMAND duct_test_math_layout)
+set_tests_properties(duct_test_math_layout PROPERTIES LABELS unit)
+
+add_executable(duct_test_transform
+    test_transform.cpp
+)
+
+target_link_libraries(duct_test_transform PRIVATE duct_core)
+duct_set_target_warnings(duct_test_transform)
+add_test(NAME duct_test_transform COMMAND duct_test_transform)
+set_tests_properties(duct_test_transform PROPERTIES LABELS unit)
+
+add_executable(duct_test_projection
+    test_projection.cpp
+)
+
+target_link_libraries(duct_test_projection PRIVATE duct_core)
+duct_set_target_warnings(duct_test_projection)
+add_test(NAME duct_test_projection COMMAND duct_test_projection)
+set_tests_properties(duct_test_projection PROPERTIES LABELS unit)
+
+add_executable(duct_test_picking
+    test_picking.cpp
+)
+
+target_link_libraries(duct_test_picking PRIVATE duct_core)
+duct_set_target_warnings(duct_test_picking)
+add_test(NAME duct_test_picking COMMAND duct_test_picking)
+set_tests_properties(duct_test_picking PROPERTIES LABELS unit)
+
+add_executable(duct_test_angle
+    test_angle.cpp
+)
+
+target_link_libraries(duct_test_angle PRIVATE duct_core)
+duct_set_target_warnings(duct_test_angle)
+add_test(NAME duct_test_angle COMMAND duct_test_angle)
+set_tests_properties(duct_test_angle PROPERTIES LABELS unit)
+
+add_executable(duct_test_culling
+    test_culling.cpp
+)
+
+target_link_libraries(duct_test_culling PRIVATE duct_core)
+duct_set_target_warnings(duct_test_culling)
+add_test(NAME duct_test_culling COMMAND duct_test_culling)
+set_tests_properties(duct_test_culling PROPERTIES LABELS unit)
+
+add_executable(duct_test_frustum
+    test_frustum.cpp
+)
+
+target_link_libraries(duct_test_frustum PRIVATE duct_core)
+duct_set_target_warnings(duct_test_frustum)
+add_test(NAME duct_test_frustum COMMAND duct_test_frustum)
+set_tests_properties(duct_test_frustum PROPERTIES LABELS unit)
+
+add_executable(duct_test_bvh
+    test_bvh.cpp
+)
+
+target_link_libraries(duct_test_bvh PRIVATE duct_core)
+duct_set_target_warnings(duct_test_bvh)
+add_test(NAME duct_test_bvh COMMAND duct_test_bvh)
+set_tests_properties(duct_test_bvh PROPERTIES LABELS unit)
+
+add_executable(duct_test_rect
+    test_rect.cpp
+)
+
+target_link_libraries(duct_test_rect PRIVATE duct_core)
+duct_set_target_warnings(duct_test_rect)
+add_test(NAME duct_test_rect COMMAND duct_test_rect)
+set_tests_properties(duct_test_rect PROPERTIES LABELS unit)
+
+add_executable(duct_test_packing
+    test_packing.cpp
+)
+
+target_link_libraries(duct_test_packing PRIVATE duct_core)
+duct_set_target_warnings(duct_test_packing)
+add_test(NAME duct_test_packing COMMAND duct_test_packing)
+set_tests_properties(duct_test_packing PROPERTIES LABELS unit)
