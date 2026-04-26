@@ -141,3 +141,12 @@ target_link_libraries(duct_test_dual_quat PRIVATE duct_core)
 duct_set_target_warnings(duct_test_dual_quat)
 add_test(NAME duct_test_dual_quat COMMAND duct_test_dual_quat)
 set_tests_properties(duct_test_dual_quat PROPERTIES LABELS unit)
+
+add_executable(duct_test_geometry_primitives
+    test_geometry_primitives.cpp
+)
+
+target_link_libraries(duct_test_geometry_primitives PRIVATE duct_core)
+duct_set_target_warnings(duct_test_geometry_primitives)
+add_test(NAME duct_test_geometry_primitives COMMAND duct_test_geometry_primitives)
+set_tests_properties(duct_test_geometry_primitives PROPERTIES LABELS unit)

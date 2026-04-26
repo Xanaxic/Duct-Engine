@@ -3,6 +3,8 @@
 #include "constants.h"
 #include "color.h"
 #include "geometry.h"
+#include "geometry_primitives.h"
+#include "intersection_tests.h"
 #include "int2.h"
 #include "int3.h"
 #include "int4.h"
