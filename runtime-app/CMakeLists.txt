@@ -9,9 +9,7 @@ if(WIN32)
 endif()
 
 target_link_libraries(duct_runtime PRIVATE
-    duct_core
-    duct_platform
-    duct_rhi
+    duct_application
 )
 
 target_compile_definitions(duct_runtime PRIVATE DUCT_RUNTIME)

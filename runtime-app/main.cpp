@@ -1,12 +1,29 @@
+#include "engine/application/application.h"
 #include "engine/core/core.h"
-#include "engine/platform/platform.h"
-#include "engine/rendering/rhi/rhi_device.h"
+#include "engine/core/log/log.h"
 
-#include <iostream>
+#include <cstdio>
 
 int main() {
-    std::cout << "Duct Runtime " << duct::core::VersionString() << '\n';
-    std::cout << "Platform backend: " << duct::platform::BackendName() << '\n';
-    std::cout << "RHI backend: " << duct::rhi::BackendName() << '\n';
+    using namespace duct;
+
+    printf("Duct Runtime %s\n", core::VersionString());
+
+    auto appResult = app::Application::Create(app::ApplicationDesc{});
+    if (appResult.IsErr()) {
+        printf("FATAL: Failed to create application: %s\n",
+               appResult.GetMessage().data());
+        return 1;
+    }
+
+    auto app = std::move(appResult).Unwrap();
+
+    auto runResult = app.Run();
+    if (runResult.IsErr()) {
+        printf("FATAL: Application run failed: %s\n",
+               runResult.GetMessage().data());
+        return 1;
+    }
+
     return 0;
 }

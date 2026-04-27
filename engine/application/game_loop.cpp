@@ -1,0 +1,97 @@
+#include "game_loop.h"
+#include "application.h"
+#include "application_internal.h"
+
+#include "engine/core/log/log.h"
+#include "engine/core/profiler/profiler.h"
+#include "engine/platform/event.h"
+#include "engine/platform/input.h"
+#include "engine/rendering/rhi/rhi_types.h"
+
+#include <chrono>
+#include <thread>
+
+namespace duct {
+namespace app {
+namespace game_loop {
+
+static constexpr log::Category kLogCategory{"GameLoop"};
+
+auto Run(Application& app) -> Result<void> {
+    auto* impl = app.impl_.get();
+
+    DUCT_LOG_INFO(kLogCategory, "Game loop started");
+
+    while (!impl->shouldQuit) {
+        DUCT_PROFILE_SCOPE("Frame");
+
+        // Poll platform events.
+        impl->platform.PollEvents();
+        impl->input.BeginFrame();
+
+        for (const platform::Event& event : impl->platform.GetEvents()) {
+            impl->input.ApplyEvent(event);
+
+            if (event.type == platform::EventType::Quit ||
+                event.type == platform::EventType::WindowClose) {
+                impl->shouldQuit = true;
+            }
+
+            // Escape key requests shutdown.
+            if (event.type == platform::EventType::KeyDown) {
+                auto keyCode = static_cast<platform::KeyCode>(event.data.key.key);
+                if (keyCode == platform::KeyCode::Escape) {
+                    impl->shouldQuit = true;
+                }
+            }
+
+            // Notify RHI about framebuffer resize.
+            if (event.type == platform::EventType::WindowFramebufferResize &&
+                impl->rhiDevice) {
+                auto w = event.data.windowFramebufferResize.width;
+                auto h = event.data.windowFramebufferResize.height;
+                if (w > 0 && h > 0) {
+                    impl->rhiDevice->OnFramebufferResize(w, h);
+                }
+            }
+        }
+
+        if (impl->shouldQuit) {
+            break;
+        }
+
+        // Advance frame timing.
+        impl->timer.Tick();
+
+        // Skip rendering while the window is minimized.
+        if (impl->window.IsMinimized()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+            continue;
+        }
+
+        // Render one frame.
+        if (impl->rhiDevice) {
+            auto beginResult = impl->rhiDevice->BeginFrame();
+            if (beginResult.IsErr()) {
+                DUCT_LOG_WARN(kLogCategory, "BeginFrame failed - skipping render");
+                continue;
+            }
+
+            const auto& cc = impl->config.rendering.clearColor;
+            rhi::ClearColor color{cc.x, cc.y, cc.z, cc.w};
+            auto presentResult = impl->rhiDevice->ClearAndPresent(color);
+            if (presentResult.IsErr()) {
+                DUCT_LOG_WARN(kLogCategory, "ClearAndPresent failed");
+            }
+        }
+
+        DUCT_PROFILE_FRAME();
+    }
+
+    DUCT_LOG_INFO(kLogCategory, "Game loop ended");
+    return Result<void>::Ok();
+}
+
+} // namespace game_loop
+} // namespace app
+} // namespace duct

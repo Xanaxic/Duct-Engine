@@ -1,16 +1,18 @@
-[app]
-window_width = 1280
-window_height = 720
-window_title = "Duct Engine"
-fullscreen = false
+# Duct Engine — Phase 0 Runtime Configuration
+# Format: TOML-compatible (sections, key=value, #comments)
+# Loaded via duct::config::LoadEngineConfig() in engine/core/config/engine_config.h
+#
+# All values have safe defaults — this file is optional.
+# Unknown keys are silently ignored for forward compatibility.
 
-[r]
-vsync = 2  # 0=Off, 1=On, 2=Mailbox, 3=Adaptive
-clear_color = [0.1, 0.1, 0.1, 1.0]
+[window]
+title = "Duct Engine"
+width = 1280
+height = 720
+resizable = true
+high_dpi = true
 
-[r.vulkan]
-debug_layers = true
-enable_validation = true
-
-[log]
-level = 0  # 0=Verbose, 1=Debug, 2=Info, 3=Warn, 4=Error, 5=Fatal
+[rendering]
+clear_color = [0.05, 0.08, 0.12, 1.0]
+validation = true
+vsync = "mailbox"
