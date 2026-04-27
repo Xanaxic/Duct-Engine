@@ -3,5 +3,6 @@
   "model": "deepseek/deepseek-v4-pro",
   "small_model": "deepseek/deepseek-v4-flash",
   "plugin": ["oh-my-openagent@latest", "@tarquinen/opencode-dcp@latest"],
-  "enabled_providers": ["deepseek", "openrouter"]
+  "enabled_providers": ["deepseek", "openrouter"],
+  "reasoning_effort": "max"
 }
