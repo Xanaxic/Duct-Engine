@@ -77,3 +77,55 @@ duct_set_target_warnings(duct_test_cvar)
 
 add_test(NAME duct_test_cvar COMMAND duct_test_cvar)
 set_tests_properties(duct_test_cvar PROPERTIES LABELS unit)
+
+add_executable(duct_test_vfs
+    test_vfs.cpp
+)
+
+target_link_libraries(duct_test_vfs PRIVATE
+    duct_core
+)
+
+duct_set_target_warnings(duct_test_vfs)
+
+add_test(NAME duct_test_vfs COMMAND duct_test_vfs)
+set_tests_properties(duct_test_vfs PROPERTIES LABELS unit)
+
+add_executable(duct_test_type_registry
+    test_type_registry.cpp
+)
+
+target_link_libraries(duct_test_type_registry PRIVATE
+    duct_core
+)
+
+duct_set_target_warnings(duct_test_type_registry)
+
+add_test(NAME duct_test_type_registry COMMAND duct_test_type_registry)
+set_tests_properties(duct_test_type_registry PROPERTIES LABELS unit)
+
+add_executable(duct_test_profiler
+    test_profiler.cpp
+)
+
+target_link_libraries(duct_test_profiler PRIVATE
+    duct_core
+)
+
+duct_set_target_warnings(duct_test_profiler)
+
+add_test(NAME duct_test_profiler COMMAND duct_test_profiler)
+set_tests_properties(duct_test_profiler PROPERTIES LABELS unit)
+
+add_executable(duct_test_engine_config
+    test_engine_config.cpp
+)
+
+target_link_libraries(duct_test_engine_config PRIVATE
+    duct_core
+)
+
+duct_set_target_warnings(duct_test_engine_config)
+
+add_test(NAME duct_test_engine_config COMMAND duct_test_engine_config)
+set_tests_properties(duct_test_engine_config PROPERTIES LABELS unit)

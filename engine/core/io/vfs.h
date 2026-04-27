@@ -1,17 +1,98 @@
 #pragma once
 
-#include "../error/result.h"
+#include "engine/core/error/result.h"
 
+#include <cstddef>
+#include <filesystem>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace duct {
 namespace io {
 
-class PhysicalFileSystem {
+/// Describes a single mount point mapping a virtual root to a physical directory.
+struct MountDesc {
+    std::string virtualRoot;             ///< e.g. "/config", "/assets", "/data"
+    std::filesystem::path physicalRoot;  ///< e.g. "D:/project/config", "./assets"
+    int priority = 0;                    ///< Higher = checked first when resolving paths
+};
+
+/// Virtual File System — Phase 0 physical-directory-only implementation.
+///
+/// Maps virtual paths (e.g. "/config/engine.toml") to physical filesystem paths
+/// via mount points. Supports priority-based resolution, path traversal prevention,
+/// and backslash normalization.
+///
+/// Thread safety: NOT thread-safe. Caller must synchronize if sharing across threads.
+///
+/// Design decisions:
+/// - Multiple mounts may share the same virtualRoot — they are resolved by priority
+///   (highest first), then by insertion order (first-mounted wins for same priority).
+/// - Same-priority mounts: first-mounted wins (stable, deterministic).
+/// - Path traversal ("..") is rejected — resolved path must stay within mount root.
+/// - Backslash input is normalized to forward slash internally.
+class VFS {
 public:
-    [[nodiscard]] Result<std::string> ReadTextFile(const std::string& path) const {
-        return Result<std::string>::Err(ErrorCode::FileNotFound, path);
-    }
+    VFS() = default;
+    ~VFS() = default;
+
+    VFS(const VFS&) = delete;
+    VFS& operator=(const VFS&) = delete;
+    VFS(VFS&&) = default;
+    VFS& operator=(VFS&&) = default;
+
+    /// Mount a physical directory at a virtual root.
+    /// Multiple mounts may share the same virtualRoot; they are resolved by priority.
+    /// Returns error if physicalRoot doesn't exist or is not a directory.
+    [[nodiscard]] auto Mount(const MountDesc& desc) -> Result<void>;
+
+    /// Remove the first mount matching the given virtual root.
+    /// Returns error if no mount with this virtual root exists.
+    [[nodiscard]] auto Unmount(std::string_view virtualRoot) -> Result<void>;
+
+    /// Resolve a virtual path to a physical filesystem path.
+    /// Checks mounts in priority order (highest first); same priority: first-mounted wins.
+    /// Rejects ".." traversal and verifies resolved path stays within mount root.
+    [[nodiscard]] auto Resolve(std::string_view virtualPath) const -> Result<std::filesystem::path>;
+
+    /// Check whether a virtual path maps to an existing physical file.
+    [[nodiscard]] auto Exists(std::string_view virtualPath) const -> bool;
+
+    /// Read entire file contents as a UTF-8 string.
+    [[nodiscard]] auto ReadText(std::string_view virtualPath) const -> Result<std::string>;
+
+    /// Read entire file contents as raw bytes.
+    [[nodiscard]] auto ReadBinary(std::string_view virtualPath) const -> Result<std::vector<std::byte>>;
+
+    /// Number of currently active mount points.
+    [[nodiscard]] auto GetMountCount() const noexcept -> std::size_t;
+
+    /// Remove all mount points.
+    auto Clear() -> void;
+
+private:
+    struct MountEntry {
+        std::string virtualRoot;             ///< Normalized virtual root (e.g. "/config")
+        std::filesystem::path physicalRoot;  ///< Absolute physical path
+        int priority = 0;                    ///< Higher = checked first
+        std::size_t insertionOrder = 0;      ///< For stable same-priority ordering
+    };
+
+    std::vector<MountEntry> mounts_;
+    std::size_t nextInsertionOrder_ = 0;
+
+    /// Find all mount entries that match the given normalized virtual path,
+    /// in priority order (highest first, then first-mounted for same priority).
+    auto FindMatchingMounts(std::string_view normalizedVirtualPath) const -> std::vector<const MountEntry*>;
+
+    /// Normalize a virtual path: backslash to forward slash, ensure leading '/',
+    /// remove trailing '/', collapse duplicate slashes.
+    static auto NormalizeVirtualPath(std::string_view path) -> std::string;
+
+    /// Check if a resolved physical path escapes the mount's physical root.
+    static auto IsPathTraversal(const std::filesystem::path& resolved,
+        const std::filesystem::path& root) -> bool;
 };
 
 } // namespace io

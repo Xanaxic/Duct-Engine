@@ -20,6 +20,8 @@ enum class ErrorCode : std::uint32_t {
     OutOfMemory,
     PoolExhausted,
     FrameAllocatorExhausted,
+    InvalidPath,
+    AlreadyExists,
 };
 
 } // namespace duct

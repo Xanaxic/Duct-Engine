@@ -47,9 +47,14 @@ add_library(duct_core STATIC
     log/log_sinks.h
     config/cvar.h
     config/cvar.cpp
+    config/engine_config.h
+    config/engine_config.cpp
     profiler/profiler.h
+    profiler/profiler.cpp
     io/vfs.h
+    io/vfs.cpp
     reflection/type_registry.h
+    reflection/type_registry.cpp
 )
 
 target_include_directories(duct_core PUBLIC
@@ -68,6 +73,14 @@ if(WIN32)
     target_compile_definitions(duct_core PUBLIC DUCT_PLATFORM_WINDOWS)
 elseif(UNIX AND NOT APPLE)
     target_compile_definitions(duct_core PUBLIC DUCT_PLATFORM_LINUX)
+endif()
+
+# Tracy profiler integration (off by default in Phase 0)
+option(DUCT_ENABLE_PROFILING "Enable Tracy profiler integration" OFF)
+if(DUCT_ENABLE_PROFILING)
+    find_package(Tracy CONFIG REQUIRED)
+    target_compile_definitions(duct_core PUBLIC DUCT_ENABLE_PROFILING)
+    target_link_libraries(duct_core PUBLIC Tracy::TracyClient)
 endif()
 
 duct_set_target_warnings(duct_core)
@@ -121,7 +134,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     log/log_sinks.h
     config/cvar.h
     config/cvar.cpp
+    config/engine_config.h
+    config/engine_config.cpp
     profiler/profiler.h
+    profiler/profiler.cpp
     io/vfs.h
+    io/vfs.cpp
     reflection/type_registry.h
+    reflection/type_registry.cpp
 )

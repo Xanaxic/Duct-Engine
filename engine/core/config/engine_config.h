@@ -1,0 +1,40 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/core/math/vec4.h"
+
+#include <string>
+
+namespace duct::config {
+
+/// Window configuration loaded from config/engine.toml.
+/// Pure data struct — no dependency on Platform or SDL3.
+struct WindowConfig {
+    std::string title = "Duct Engine";
+    int width = 1280;
+    int height = 720;
+    bool resizable = true;
+    bool highDpi = true;
+};
+
+/// Rendering configuration loaded from config/engine.toml.
+/// Pure data struct — no dependency on RHI or Vulkan.
+struct RenderingConfig {
+    duct::math::float4 clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
+    bool validation = true;
+    std::string vsync = "mailbox"; // "off", "on", "mailbox", "adaptive"
+};
+
+/// Engine startup configuration.
+/// Owns Window and Rendering config. Defaults are safe for Phase 0 clear-color.
+struct EngineConfig {
+    WindowConfig window;
+    RenderingConfig rendering;
+};
+
+/// Load EngineConfig from the Phase 0 TOML-compatible config file.
+/// Missing files return default config; malformed supported keys return Err.
+/// Unknown sections and keys are ignored for forward compatibility.
+[[nodiscard]] auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig>;
+
+} // namespace duct::config
