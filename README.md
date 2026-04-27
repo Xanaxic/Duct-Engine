@@ -50,10 +50,12 @@ Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前�
 
 ## 已验证命令
 
+Windows 普通 PowerShell 环境下，推荐先通过 [tools/with_msvc_env.ps1](tools/with_msvc_env.ps1) 导入 MSVC 构建环境，再调用 CMake/CTest。这样不需要手工切换到 Developer PowerShell，也能避免标准库头文件与 Windows SDK 工具缺失问题。
+
 ```powershell
-cmake --preset debug
-cmake --build --preset debug
-ctest --preset debug
+.\tools\with_msvc_env.ps1 cmake --preset debug
+.\tools\with_msvc_env.ps1 cmake --build --preset debug
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
 ```
 
 在当前仓库状态下，上述命令已经验证通过。
@@ -61,17 +63,17 @@ ctest --preset debug
 如果要使用已拉取的本地依赖，优先使用：
 
 ```powershell
-cmake --preset debug-vcpkg
-cmake --build --preset debug-vcpkg
-ctest --preset debug
+.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
 ```
 
 GPU/window 集成测试（需要 Vulkan GPU + 显示器）：
 
 ```powershell
-cmake --preset debug-vcpkg-gpu
-cmake --build --preset debug-vcpkg-gpu
-ctest --preset debug-gpu --output-on-failure
+.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-gpu
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-gpu
+.\tools\with_msvc_env.ps1 ctest --preset debug-gpu --output-on-failure
 ```
 
 ## 运行入口
