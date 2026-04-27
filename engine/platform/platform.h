@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "event.h"
 
 #include <cstdint>
 #include <memory>

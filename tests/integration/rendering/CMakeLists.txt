@@ -12,6 +12,29 @@ duct_set_target_warnings(duct_test_vulkan_clear)
 
 add_test(NAME duct_test_vulkan_clear COMMAND duct_test_vulkan_clear)
 set_tests_properties(duct_test_vulkan_clear PROPERTIES
-    LABELS "integration;vulkan;gpu"
-    DISABLED TRUE
+    LABELS "integration;vulkan;gpu;window"
+    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+)
+
+add_executable(duct_test_triangle_frame_graph
+    test_triangle_frame_graph.cpp
+)
+
+target_link_libraries(duct_test_triangle_frame_graph PRIVATE
+    duct_core
+    duct_platform
+    duct_rhi
+    duct_frame_graph
+)
+
+duct_set_target_warnings(duct_test_triangle_frame_graph)
+
+target_compile_definitions(duct_test_triangle_frame_graph PRIVATE
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+)
+
+add_test(NAME duct_test_triangle_frame_graph COMMAND duct_test_triangle_frame_graph)
+set_tests_properties(duct_test_triangle_frame_graph PROPERTIES
+    LABELS "integration;vulkan;gpu;window"
+    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
 )

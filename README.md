@@ -8,7 +8,7 @@ Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前�
 - 实施计划：Phase 0 计划位于 [docs/implementation/phase-0-plan.md](docs/implementation/phase-0-plan.md)
 - 代码状态：Phase 0 全部 Task 0-13 已落地并验证
   - ✅ Task 0：项目骨架与构建系统
-  - ✅ Task 1：错误处理系统（Result<T>、Assert、Verify）
+  - ✅ Task 1：错误处理系统（`Result<T>`、Assert、Verify）
   - ✅ Task 2：日志系统（控制台 + 文件输出）
   - ✅ Task 3：完整数学库（向量、矩阵、四元数、颜色、几何、噪声/RNG、Transform、投影/反投影、剔除、BVH、packing、picking、spatial code、large world、性质测试、显式逆/分解 API、SIMD 检测与 selected backend）
   - ✅ Task 4：内存分配器（Default、Pool、Linear）
@@ -25,7 +25,7 @@ Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前�
 ### 项目验证
 
 | 指标 | 状态 |
-|------|------|
+| ------ | ------ |
 | 编译 | ✅ 通过（MSBuild result code 0） |
 | 单元测试 | ✅ 57/57 通过（1 GPU 集成测试 DISABLED） |
 | CI | ✅ GitHub Actions Windows + Linux，运行依赖边界检查与 unit 标签测试 |
@@ -34,7 +34,8 @@ Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前�
 
 ### 已知限制
 
-- `duct_test_vulkan_clear` 集成测试需要 GPU + 显示环境，无 GPU 时 segfault。已标记 `DISABLED TRUE`，CI 排除此测试。
+- GPU/window 集成测试（`duct_test_vulkan_clear`、`duct_test_triangle_frame_graph`）需要 Vulkan GPU + 显示环境。默认 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。CI 不运行 GPU 测试。
+- Phase 1 渲染基础正在推进中：RHI handle/descriptor、Vulkan buffer/shader/pipeline/command list、Frame Graph v0 与 GPU Resource Bridge v0 已建立基础，但 GPU Resource Bridge 的实际上传仍等待 RHI map/copy API 完整落地。
 
 ## Agent 代码准则
 
@@ -63,6 +64,14 @@ ctest --preset debug
 cmake --preset debug-vcpkg
 cmake --build --preset debug-vcpkg
 ctest --preset debug
+```
+
+GPU/window 集成测试（需要 Vulkan GPU + 显示器）：
+
+```powershell
+cmake --preset debug-vcpkg-gpu
+cmake --build --preset debug-vcpkg-gpu
+ctest --preset debug-gpu --output-on-failure
 ```
 
 ## 运行入口
@@ -94,4 +103,4 @@ docs/          架构与实施文档
 
 ## 下一步
 
-Phase 0 已完成。下一阶段应按架构文档推进 Phase 1（RHI 完整实现、Frame Graph、GPU Resource Bridge、Shader System、基础三角形渲染）。
+Phase 0 已完成。下一阶段继续按架构文档推进 Phase 1，重点是补齐 RHI map/copy/barrier 能力、完善 GPU Resource Bridge 上传路径，并把三角形路径从集成测试推进到 runtime 可配置渲染模式。

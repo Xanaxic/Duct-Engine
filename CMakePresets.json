@@ -60,6 +60,14 @@
       "displayName": "CI",
       "inherits": "debug-vcpkg-env",
       "generator": "Ninja"
+    },
+    {
+      "name": "debug-vcpkg-gpu",
+      "displayName": "Debug with local vcpkg + GPU tests",
+      "inherits": "debug-vcpkg",
+      "cacheVariables": {
+        "DUCT_ENABLE_GPU_TESTS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -86,6 +94,10 @@
     {
       "name": "ci",
       "configurePreset": "ci"
+    },
+    {
+      "name": "debug-vcpkg-gpu",
+      "configurePreset": "debug-vcpkg-gpu"
     }
   ],
   "testPresets": [
@@ -100,6 +112,19 @@
     {
       "name": "ci",
       "configurePreset": "ci",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-gpu",
+      "configurePreset": "debug-vcpkg-gpu",
+      "configuration": "Debug",
+      "filter": {
+        "include": {
+          "label": "gpu"
+        }
+      },
       "output": {
         "outputOnFailure": true
       }

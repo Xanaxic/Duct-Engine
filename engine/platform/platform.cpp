@@ -83,6 +83,9 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
                                SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
     }
 
+    // Duct Engine is Vulkan-only — always enable Vulkan surface support.
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
+
     SDL_Window* sdlWindow = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
 
