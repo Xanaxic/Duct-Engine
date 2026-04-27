@@ -6,12 +6,12 @@ namespace duct {
 namespace profiler {
 
 /// Initialize the profiler backend.
-/// Safe to call multiple times — subsequent calls after the first are no-ops.
+/// Safe to call multiple times - subsequent calls after the first are no-ops.
 /// Returns Err if the backend fails to initialize.
 [[nodiscard]] Result<void> Init();
 
 /// Shut down the profiler backend.
-/// Safe to call multiple times — subsequent calls after the first are no-ops.
+/// Safe to call multiple times - subsequent calls after the first are no-ops.
 void Shutdown();
 
 /// Mark the end of a frame for the profiler timeline.
@@ -30,7 +30,7 @@ void FrameMark();
 
     #define DUCT_PROFILE_SCOPE(name)   ZoneScopedN(name)
     #define DUCT_PROFILE_FUNCTION()    ZoneScoped
-    #define DUCT_PROFILE_FRAME()       FrameMark
+    #define DUCT_PROFILE_FRAME()       ::duct::profiler::FrameMark()
 #else
     #define DUCT_PROFILE_SCOPE(name)   ((void)0)
     #define DUCT_PROFILE_FUNCTION()    ((void)0)

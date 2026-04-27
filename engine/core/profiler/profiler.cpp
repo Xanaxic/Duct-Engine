@@ -33,8 +33,7 @@ void Shutdown() {
 }
 
 void FrameMark() {
-    // Call sites should prefer DUCT_PROFILE_FRAME(), which expands at the call site
-    // and preserves Tracy's source location. The function form remains safe for tests.
+    tracy::Profiler::SendFrameMark(nullptr);
 }
 
 bool IsEnabled() noexcept {
