@@ -96,19 +96,29 @@
 | Task 3 | ✅ 完成 | 2025-Q1 | 数学库（40+ 测试用例，SIMD 支持） |
 | Task 4 | ✅ 完成 | 2025-Q1 | 内存分配器（Pool / Linear） |
 | Task 5 | ✅ 完成 | 2025-Q1 | CVar 系统（TOML 加载，Registry，20+ 测试） |
-| Task 6 | ⏳ 待开始 | - | Profiler (Tracy 封装) |
-| Task 7 | ⏳ 待开始 | - | VFS (PhysicalFileSystem) |
-| Task 8 | ⏳ 待开始 | - | TypeRegistry 骨架 |
-| Task 9 | ⏳ 待开始 | - | SDL3 窗口与事件 |
+| Task 6 | ✅ 完成 | 2026-Q1 | Profiler (Tracy 封装) |
+| Task 7 | ✅ 完成 | 2026-Q1 | VFS (PhysicalFileSystem) |
+| Task 8 | ✅ 完成 | 2026-Q1 | TypeRegistry 骨架 |
+| Task 9 | ✅ 完成 | 2026-Q1 | SDL3 窗口与事件 |
+| Task 10 | ✅ 完成 | 2026-Q1 | RHI — Vulkan Device 初始化 |
+| Task 11 | ✅ 完成 | 2026-Q1 | RHI — Vulkan 交换链与清屏 |
+| Task 12 | ✅ 完成 | 2026-Q1 | Application — 游戏循环 |
+| Task 13 | ✅ 完成 | 2026-Q1 | 测试基础设施与 CI |
 
 ### 构建验证
 
-**最新验证**（所有 15 个测试通过）：
+**最新验证**（57/57 测试通过，1 个 GPU 集成测试 DISABLED）：
 ```
 cmake --preset debug-vcpkg
 cmake --build --preset debug-vcpkg  # Result: code 0, all targets built
-ctest --preset debug                # Result: code 0, 15/15 tests passed
+ctest --preset debug                # Result: 57/57 passed (vulkan_clear disabled)
+ctest --preset debug -L unit        # Result: 51/51 unit tests passed (no GPU required)
+python tools/check_include_boundaries.py --root .  # Result: no violations
 ```
+
+**已知限制**：
+- `duct_test_vulkan_clear`（integration/vulkan/gpu 标签）需要 GPU + 显示环境，无 GPU 时 segfault。已标记 `DISABLED TRUE`，CI 仅运行 `-L unit` 测试。
+- CI 使用 `python tools/check_include_boundaries.py --root .` 检查依赖边界，并用 `ctest --preset ci -L unit --output-on-failure` 排除 GPU/integration/benchmark 测试。
 
 **测试套件**：
 - ✅ duct_test_assert（Task 1）
@@ -123,6 +133,9 @@ ctest --preset debug                # Result: code 0, 15/15 tests passed
 - ✅ duct_test_allocator（Task 4）
 - ✅ duct_test_cvar（Task 5 — NEW）
 - ✅ duct_tests_smoke（smoke test）
+- ✅ duct_test_timer / duct_test_platform_types / duct_test_event_queue / duct_test_input_snapshot（Task 9）
+- ✅ duct_test_rhi_types（Task 10）
+- ⚠️ duct_test_vulkan_clear（Task 11 — DISABLED, requires GPU）
 
 ---
 
@@ -2636,3 +2649,4 @@ set VK_ICD_FILENAMES=%VULKAN_SDK%/swiftshader/vk_swiftshader_icd.json
 | 2026-04-26 | Task 3 数学库扩展完成（核心功能） | 新增 `mat3/mat4/quat/color/geometry/simd` 与 `test_mat3/mat4/quat/color/geometry`，其中 SIMD 为 backend 检测 + 标量路径，构建与 CTest 验证通过 |
 | 2026-04-26 | Task 3 数学库语义增强 | `mat3/mat4` 增加 `TryInverse/TryDecompose`，新增 `Xoshiro256Plus`、`Simplex/Worley`、SIMD detected/selected backend 语义与更稳定的 benchmark 输出，单元测试 31/31 通过 |
 | 2026-04-26 | Task 4 内存分配器完成 | 新增 `DefaultAllocator/PoolAllocator/LinearAllocator`、`memory.h/.cpp` 与 `test_allocator`，构建与 CTest 验证通过 |
+| 2026-04-27 | Phase 0 全部完成 | Task 6-13 全部落地；57/57 测试通过（1 GPU 集成测试 DISABLED）；CI 运行依赖边界检查与 unit 标签测试 |

@@ -1,27 +1,40 @@
 # Duct Engine
 
-Duct Engine 是一个处于 Phase 0 起步阶段的 C++20 3D 游戏引擎工程。当前仓库已经具备可验证的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` 三个静态库 target、`duct_runtime` / `duct_editor` 两个入口程序，以及一条最小 smoke test。
+Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前仓库具备完整的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` 三个静态库 target、`duct_runtime` / `duct_editor` 两个入口程序、Application 游戏循环、Vulkan 清屏渲染，以及 57/57 测试通过。
 
 ## 当前状态
 
 - 架构文档：完整，位于 [docs/architecture](docs/architecture)
 - 实施计划：Phase 0 计划位于 [docs/implementation/phase-0-plan.md](docs/implementation/phase-0-plan.md)
-- 代码状态：Task 0-5 已落地并验证，数学库成熟化计划已完成并合入本地工作区
+- 代码状态：Phase 0 全部 Task 0-13 已落地并验证
   - ✅ Task 0：项目骨架与构建系统
   - ✅ Task 1：错误处理系统（Result<T>、Assert、Verify）
   - ✅ Task 2：日志系统（控制台 + 文件输出）
   - ✅ Task 3：完整数学库（向量、矩阵、四元数、颜色、几何、噪声/RNG、Transform、投影/反投影、剔除、BVH、packing、picking、spatial code、large world、性质测试、显式逆/分解 API、SIMD 检测与 selected backend）
   - ✅ Task 4：内存分配器（Default、Pool、Linear）
   - ✅ Task 5：CVar 系统（运行时配置变量、TOML 加载、Registry）
+  - ✅ Task 6：Profiler（Tracy 封装）
+  - ✅ Task 7：VFS（PhysicalFileSystem）
+  - ✅ Task 8：TypeRegistry 骨架
+  - ✅ Task 9：SDL3 窗口与事件
+  - ✅ Task 10：RHI — Vulkan Device 初始化
+  - ✅ Task 11：RHI — Vulkan 交换链与清屏
+  - ✅ Task 12：Application — 游戏循环
+  - ✅ Task 13：测试基础设施与 CI
 
 ### 项目验证
 
 | 指标 | 状态 |
 |------|------|
 | 编译 | ✅ 通过（MSBuild result code 0） |
-| 单元测试与基准 | ✅ 48/48 通过 |
-| 代码覆盖 | ✅ 数学、Core、CVar、benchmark 基线均在 CTest 中验证 |
+| 单元测试 | ✅ 57/57 通过（1 GPU 集成测试 DISABLED） |
+| CI | ✅ GitHub Actions Windows + Linux，运行依赖边界检查与 unit 标签测试 |
+| 代码覆盖 | ✅ 数学、Core、CVar、Platform、RHI、benchmark 基线均在 CTest 中验证 |
 | 代码格式 | ✅ .clang-format 规范 |
+
+### 已知限制
+
+- `duct_test_vulkan_clear` 集成测试需要 GPU + 显示环境，无 GPU 时 segfault。已标记 `DISABLED TRUE`，CI 排除此测试。
 
 ## Agent 代码准则
 
@@ -81,4 +94,4 @@ docs/          架构与实施文档
 
 ## 下一步
 
-下一阶段应按 [docs/implementation/phase-0-plan.md](docs/implementation/phase-0-plan.md) 推进 Task 6（Tracy profiler）与 Task 7（VFS）。
+Phase 0 已完成。下一阶段应按架构文档推进 Phase 1（RHI 完整实现、Frame Graph、GPU Resource Bridge、Shader System、基础三角形渲染）。

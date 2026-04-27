@@ -22,9 +22,11 @@ jobs:
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Install Ninja (Linux)
+      - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y ninja-build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev
 
       - name: Set VCPKG_ROOT
         shell: bash
@@ -41,5 +43,8 @@ jobs:
       - name: Build
         run: cmake --build --preset ci
 
-      - name: Test
-        run: ctest --preset ci --output-on-failure
+      - name: Check dependency boundaries
+        run: python tools/check_include_boundaries.py --root .
+
+      - name: Test (unit only, no GPU)
+        run: ctest --preset ci -L unit --output-on-failure

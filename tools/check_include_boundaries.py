@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Dependency boundary checker for Duct Engine.
+
+Verifies that layer dependencies flow in the correct direction:
+  engine/core       -> (no SDL, Vulkan, EnTT in public headers)
+  engine/platform   -> (no RHI headers in public headers)
+  engine/rendering/rhi -> (no SDL in public headers)
+  runtime-app       -> (no engine/rendering/vulkan/**)
+
+Usage:
+    python tools/check_include_boundaries.py [--root DIR]
+
+Exit code: 0 if clean, 1 if violations found.
+"""
+
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+from typing import List, Tuple
+
+# Patterns that indicate a dependency violation when found in #include directives
+# Each rule: (scope_glob, forbidden_include_patterns, description)
+Rule = Tuple[str, List[str], str]
+
+RULES: List[Rule] = [
+    # engine/core/** must NOT include SDL, Vulkan, or EnTT headers
+    (
+        "engine/core/**",
+        [
+            r"<SDL3/",
+            r'"SDL3/',
+            r"<SDL/",
+            r'"SDL/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r"<vk_",
+            r'"vk_',
+            r"<entt/",
+            r'"entt/',
+            r"<EnTT/",
+            r'"EnTT/',
+        ],
+        "engine/core must not include SDL, Vulkan, or EnTT headers",
+    ),
+    # engine/platform/** public headers must NOT include RHI headers
+    (
+        "engine/platform/**/*.h",
+        [
+            r'"engine/rendering/rhi/',
+            r'"engine/rendering/vulkan/',
+            r"<rhi_",
+            r'"rhi_',
+            r"<vk_",
+            r'"vk_',
+        ],
+        "engine/platform public headers must not include RHI headers",
+    ),
+    # engine/rendering/rhi/** public headers must NOT include SDL
+    (
+        "engine/rendering/rhi/**/*.h",
+        [
+            r"<SDL3/",
+            r'"SDL3/',
+            r"<SDL/",
+            r'"SDL/',
+        ],
+        "engine/rendering/rhi public headers must not include SDL headers",
+    ),
+    # runtime-app/** must NOT include engine/rendering/vulkan/**
+    (
+        "runtime-app/**",
+        [
+            r'"engine/rendering/vulkan/',
+        ],
+        "runtime-app must not include engine/rendering/vulkan headers directly",
+    ),
+]
+
+# Regex to match #include directives
+INCLUDE_RE = re.compile(r'^\s*#\s*include\s+([<"][^>"]+[>"])')
+
+
+def matches_glob(path: Path, pattern: str) -> bool:
+    """Simple glob matching against a path relative to root."""
+    import fnmatch
+    # Convert path to forward-slash relative string
+    rel = path.as_posix()
+    return fnmatch.fnmatch(rel, pattern)
+
+
+def check_file(filepath: Path, root: Path) -> List[Tuple[str, int, str, str]]:
+    """Check a single file for boundary violations.
+
+    Returns list of (file, line_number, include_text, rule_description) tuples.
+    """
+    violations = []
+    rel_path = filepath.relative_to(root)
+
+    try:
+        with open(filepath, "r", encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+    except (OSError, IOError):
+        return violations
+
+    for line_num, line in enumerate(lines, start=1):
+        m = INCLUDE_RE.match(line)
+        if not m:
+            continue
+
+        include_text = m.group(1)
+
+        for scope_glob, forbidden_patterns, description in RULES:
+            if not matches_glob(rel_path, scope_glob):
+                continue
+
+            for pat in forbidden_patterns:
+                if re.search(pat, include_text):
+                    violations.append((str(rel_path), line_num, include_text, description))
+                    break  # Don't report same line multiple times for same rule
+
+    return violations
+
+
+def find_source_files(root: Path) -> List[Path]:
+    """Find all .h, .hpp, .cpp, .c source files under root."""
+    extensions = {".h", ".hpp", ".cpp", ".c", ".inl"}
+    files = []
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for fname in filenames:
+            p = Path(dirpath) / fname
+            if p.suffix in extensions:
+                files.append(p)
+    return files
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check Duct Engine dependency boundaries")
+    parser.add_argument("--root", default=None, help="Project root directory (default: script parent)")
+    args = parser.parse_args()
+
+    if args.root:
+        root = Path(args.root).resolve()
+    else:
+        # Default: parent of tools/ directory
+        root = Path(__file__).resolve().parent.parent
+
+    if not root.is_dir():
+        print(f"Error: root directory not found: {root}", file=sys.stderr)
+        return 1
+
+    print(f"Checking dependency boundaries in: {root}")
+    print()
+
+    source_files = find_source_files(root)
+    all_violations: List[Tuple[str, int, str, str]] = []
+
+    for filepath in sorted(source_files):
+        violations = check_file(filepath, root)
+        all_violations.extend(violations)
+
+    if all_violations:
+        print(f"FOUND {len(all_violations)} VIOLATION(S):\n")
+        for file_path, line_num, include_text, description in all_violations:
+            print(f"  {file_path}:{line_num}")
+            print(f"    #include {include_text}")
+            print(f"    Rule: {description}")
+            print()
+        return 1
+    else:
+        print("All dependency boundaries clean. No violations found.")
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
