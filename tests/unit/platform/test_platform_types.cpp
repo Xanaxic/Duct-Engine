@@ -1,0 +1,124 @@
+#include "engine/platform/platform.h"
+#include "engine/platform/event.h"
+#include "engine/platform/window.h"
+#include "engine/platform/timer.h"
+
+#include <cassert>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+int main() {
+    // Test 1: VsyncMode values
+    {
+        assert(duct::platform::VsyncMode::Off == duct::platform::VsyncMode::Off);
+        assert(duct::platform::VsyncMode::On == duct::platform::VsyncMode::On);
+        assert(duct::platform::VsyncMode::Mailbox == duct::platform::VsyncMode::Mailbox);
+        assert(duct::platform::VsyncMode::Adaptive == duct::platform::VsyncMode::Adaptive);
+    }
+
+    // Test 2: WindowDesc defaults
+    {
+        duct::platform::WindowDesc desc;
+        assert(desc.title != nullptr);
+        assert(std::string(desc.title) == "Duct Engine");
+        assert(desc.width == 1280);
+        assert(desc.height == 720);
+        assert(desc.vsync == duct::platform::VsyncMode::Mailbox);
+        assert(desc.resizable == true);
+        assert(desc.highDpi == true);
+    }
+
+    // Test 3: PlatformInitDesc defaults
+    {
+        duct::platform::PlatformInitDesc desc;
+        assert(desc.appName != nullptr);
+        assert(std::string(desc.appName) == "Duct Engine");
+        assert(desc.enableGamepad == false);
+    }
+
+    // Test 4: EventType enum values
+    {
+        auto t = duct::platform::EventType::Quit;
+        (void)t;
+        t = duct::platform::EventType::WindowClose;
+        (void)t;
+        t = duct::platform::EventType::WindowResize;
+        (void)t;
+        t = duct::platform::EventType::WindowFramebufferResize;
+        (void)t;
+        t = duct::platform::EventType::WindowFocus;
+        (void)t;
+        t = duct::platform::EventType::KeyDown;
+        (void)t;
+        t = duct::platform::EventType::KeyUp;
+        (void)t;
+        t = duct::platform::EventType::MouseMove;
+        (void)t;
+        t = duct::platform::EventType::MouseButtonDown;
+        (void)t;
+        t = duct::platform::EventType::MouseButtonUp;
+        (void)t;
+        t = duct::platform::EventType::MouseWheel;
+        (void)t;
+    }
+
+    // Test 5: Event struct default initialization
+    {
+        duct::platform::Event event;
+        assert(event.windowId == 0);
+    }
+
+    // Test 6: Event with WindowResizeData
+    {
+        duct::platform::Event event;
+        event.type = duct::platform::EventType::WindowResize;
+        event.windowId = 1;
+        event.data.windowResize.width = 1920;
+        event.data.windowResize.height = 1080;
+        assert(event.data.windowResize.width == 1920);
+        assert(event.data.windowResize.height == 1080);
+    }
+
+    // Test 7: Event with KeyData
+    {
+        duct::platform::Event event;
+        event.type = duct::platform::EventType::KeyDown;
+        event.data.key.key = 65; // 'A'
+        event.data.key.mods = 0;
+        event.data.key.repeat = false;
+        assert(event.data.key.key == 65);
+    }
+
+    // Test 8: Event with MouseMoveData
+    {
+        duct::platform::Event event;
+        event.type = duct::platform::EventType::MouseMove;
+        event.data.mouseMove.x = 100.0f;
+        event.data.mouseMove.y = 200.0f;
+        event.data.mouseMove.dx = 5.0f;
+        event.data.mouseMove.dy = -3.0f;
+        assert(event.data.mouseMove.x == 100.0f);
+        assert(event.data.mouseMove.dx == 5.0f);
+    }
+
+    // Test 9: BackendName
+    {
+        assert(std::string_view(duct::platform::BackendName()) == "SDL3");
+    }
+
+    // Test 10: Window default is null-like
+    {
+        duct::platform::Window window;
+        // Default-constructed Window has no impl, so queries return zeros/false
+        auto [w, h] = window.GetLogicalSize();
+        assert(w == 0);
+        assert(h == 0);
+        auto [fw, fh] = window.GetFramebufferSize();
+        assert(fw == 0);
+        assert(fh == 0);
+        assert(window.IsMinimized() == false);
+    }
+
+    return 0;
+}

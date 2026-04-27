@@ -1,0 +1,127 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_types.h"
+
+#include <vulkan/vulkan.h>
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace duct {
+namespace rhi {
+namespace vulkan {
+
+struct VulkanFrameData;
+
+// Manages the Vulkan swapchain and associated per-frame resources.
+// Triple-buffered with configurable max frames in flight.
+class VulkanSwapchain {
+public:
+    VulkanSwapchain() noexcept = default;
+    ~VulkanSwapchain();
+
+    VulkanSwapchain(const VulkanSwapchain&) = delete;
+    auto operator=(const VulkanSwapchain&) -> VulkanSwapchain& = delete;
+    VulkanSwapchain(VulkanSwapchain&& other) noexcept;
+    auto operator=(VulkanSwapchain&& other) noexcept -> VulkanSwapchain&;
+
+    // Create the swapchain for the given surface.
+    // Must be called with idle device.
+    static auto Create(VkPhysicalDevice physicalDevice,
+                       VkDevice device,
+                       VkSurfaceKHR surface,
+                       std::uint32_t graphicsQueueFamily,
+                       std::uint32_t presentQueueFamily,
+                       std::uint32_t maxFramesInFlight,
+                       PresentMode preferredPresentMode,
+                       std::uint32_t preferredWidth,
+                       std::uint32_t preferredHeight)
+        -> Result<VulkanSwapchain>;
+
+    // Rebuild the swapchain (e.g. after window resize).
+    // The device must be idle before this is called.
+    auto Recreate(std::uint32_t width, std::uint32_t height) -> Result<void>;
+
+    // Acquire the next swapchain image. Returns the image index.
+    auto AcquireNextImage(VkSemaphore imageAvailableSemaphore,
+                          VkFence fence) -> Result<std::uint32_t>;
+
+    // Present the current image.
+    auto Present(VkQueue presentQueue,
+                 VkSemaphore renderFinishedSemaphore) -> Result<void>;
+
+    // ── Accessors ─────────────────────────────────────────────────
+    [[nodiscard]] VkSwapchainKHR Get() const noexcept { return swapchain_; }
+    [[nodiscard]] VkFormat GetFormat() const noexcept { return format_; }
+    [[nodiscard]] VkExtent2D GetExtent() const noexcept { return extent_; }
+    [[nodiscard]] std::uint32_t GetImageCount() const noexcept {
+        return static_cast<std::uint32_t>(images_.size());
+    }
+    [[nodiscard]] std::uint32_t GetCurrentImageIndex() const noexcept {
+        return currentImageIndex_;
+    }
+    [[nodiscard]] VkImage GetCurrentImage() const noexcept {
+        return currentImageIndex_ < images_.size() ? images_[currentImageIndex_] : VK_NULL_HANDLE;
+    }
+    [[nodiscard]] VkImageView GetCurrentImageView() const noexcept {
+        return currentImageIndex_ < imageViews_.size()
+                   ? imageViews_[currentImageIndex_]
+                   : VK_NULL_HANDLE;
+    }
+    [[nodiscard]] VkPresentModeKHR GetPresentMode() const noexcept { return presentMode_; }
+    [[nodiscard]] bool IsValid() const noexcept { return swapchain_ != VK_NULL_HANDLE; }
+
+    // Per-frame resources access.
+    [[nodiscard]] VulkanFrameData& GetCurrentFrame();
+    [[nodiscard]] const VulkanFrameData& GetCurrentFrame() const;
+    [[nodiscard]] std::uint32_t GetMaxFramesInFlight() const noexcept {
+        return maxFramesInFlight_;
+    }
+    void AdvanceFrame();
+
+private:
+    VulkanSwapchain(VkSwapchainKHR swapchain,
+                    VkPhysicalDevice physicalDevice,
+                    VkDevice device,
+                    VkSurfaceKHR surface,
+                    std::uint32_t graphicsQueueFamily,
+                    std::uint32_t presentQueueFamily,
+                    VkFormat format,
+                    VkPresentModeKHR presentMode,
+                    VkExtent2D extent,
+                    std::vector<VkImage> images,
+                    std::vector<VkImageView> imageViews,
+                    std::unique_ptr<VulkanFrameData[]> frames,
+                    std::uint32_t maxFramesInFlight,
+                    PresentMode preferredPresentMode);
+
+    void Destroy();
+
+    VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
+    VkDevice device_ = VK_NULL_HANDLE;
+    VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+    std::uint32_t graphicsQueueFamily_ = 0;
+    std::uint32_t presentQueueFamily_ = 0;
+    VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
+    VkFormat format_ = VK_FORMAT_UNDEFINED;
+    VkPresentModeKHR presentMode_ = VK_PRESENT_MODE_FIFO_KHR;
+    PresentMode preferredPresentMode_ = PresentMode::Mailbox;
+    VkExtent2D extent_{};
+    std::vector<VkImage> images_;
+    std::vector<VkImageView> imageViews_;
+    std::unique_ptr<VulkanFrameData[]> frames_;
+    std::uint32_t maxFramesInFlight_ = 2;
+    std::uint32_t currentFrame_ = 0;
+    std::uint32_t currentImageIndex_ = 0;
+
+    // Dirty flag: swapchain needs recreation due to resize.
+    bool needsRecreation_ = false;
+    std::uint32_t pendingWidth_ = 0;
+    std::uint32_t pendingHeight_ = 0;
+};
+
+} // namespace vulkan
+} // namespace rhi
+} // namespace duct
