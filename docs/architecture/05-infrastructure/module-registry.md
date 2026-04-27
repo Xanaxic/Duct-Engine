@@ -42,6 +42,7 @@
 | 28 | Localization | L12 | `05-infrastructure/27-localization.md` | `duct_localization` | `duct_resource`, `duct_runtime_ui` | String Tables、Fallback Chain |
 | 29 | Debugging | L12 | `05-infrastructure/30-debugging.md` | `duct_debug` | `duct_core`, `duct_rhi`, `duct_runtime_ui`, `duct_platform` | Console、CVar、Debug Draw、Crash Reporter |
 | 30 | Application | L12 | `05-infrastructure/12-application.md` | `duct_application` | All L0–L11 | Game Loop、Lifecycle、Module Registry |
+| 31 | Weather | L7 | `03-world/31-weather.md` | `duct_weather` | `duct_ecs`, `duct_core`, `duct_rhi` | Sky/atmosphere, volumetric clouds, precipitation, wind, weather transitions |
 
 ### 仅文档模块（无 CMake Target）
 
@@ -56,7 +57,7 @@
 | Target | 编译宏 | 链接模块 | 说明 |
 |--------|--------|---------|------|
 | `duct_editor` | `DUCT_EDITOR` | All modules | 完整编辑器 |
-| `duct_runtime` | `DUCT_RUNTIME` | All except `duct_editor`, `duct_material_editor`, `duct_sequencer`, `duct_blueprint` | 纯运行时（发布用） |
+| `duct_runtime` | `DUCT_RUNTIME` | All except `duct_editor`, `duct_material_editor`, `duct_sequencer`, `duct_blueprint`（含 `duct_weather`） | 纯运行时（发布用） |
 | `duct_headless` | `DUCT_HEADLESS` | 全部模块（与 `duct_runtime` 一致）外加 `duct_scene_renderer`, `duct_postprocess` | 无窗口模式。编译器始终链接完整渲染栈。**运行时**根据 `DUCT_HEADLESS_RENDER` 宏决定是否初始化 RHI/GPU Bridge/Scene Renderer：禁用时仅运行服务器/CLI 逻辑，启用时用于 CI 黄金图像测试 |
 
 > **CRITICAL**：不存在单体 `duct_renderer` 目标。旧引用 `duct_renderer` 已拆分为 `duct_rhi` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess`。见 §7。
@@ -71,9 +72,9 @@
 
 行 = 模块，列 = 被依赖模块。✓ = 行模块**直接**依赖列模块。传递依赖不标记。
 
-| 模块 \ 依赖 | Plat | Core | RHI | GPUB | ECS | Ser | Res | ScnR | PP | Scn | VFX | Phys | Anim | Cam | Save | Aud | Terr | Oce | PCG | AI | Scr | RUI | BP | MEd | Edit | Seq | Net | L10n | Dbg | App |
+| 模块 \ 依赖 | Plat | Core | RHI | GPUB | ECS | Ser | Res | ScnR | PP | Scn | VFX | Phys | Anim | Cam | Save | Wea | Aud | Terr | Oce | PCG | AI | Scr | RUI | BP | MEd | Edit | Seq | Net | L10n | Dbg | App |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **Platform** L0 | — | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
+| **Platform** L0 | — | | | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | **Core** L1 | ✓ | — | | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | **RHI** L2a | | ✓ | — | | | | | | | | | | | | | | | | | | | | | | | | | | | |
 | **GPU Bridge** L2b | | | ✓ | — | | | | | | | | | | | | | | | | | | | | | | | | | | |
@@ -252,20 +253,21 @@ target_link_libraries(duct_headless_bin PUBLIC
 | 18 | Camera | ECS, Scene, RHI | 9, 12, 7 | ✓ |
 | 19 | Save | ECS, Serialization, Resource | 9, 10, 11 | ✓ |
 | 20 | Audio | ECS, Resource, Scene | 9, 11, 12 | ✓ |
-| 21 | Terrain | RHI, ECS, Scene, Resource | 7, 9, 12, 11 | ✓ |
-| 22 | Ocean | RHI, Scene, Terrain | 7, 12, 21 | ✓ |
-| 23 | PCG | ECS, Scene, Resource, Terrain | 9, 12, 11, 21 | ✓ |
-| 24 | AI/Nav | ECS, Scene, Physics | 9, 12, 16 | ✓ |
-| 25 | Scripting | ECS, Core | 9, 5 | ✓ |
-| 26 | Runtime UI | RHI, ECS | 7, 9 | ✓ |
-| 27 | Blueprint | ECS, Scripting, Serialization | 9, 25, 10 | ✓ |
-| 28 | Material Editor | Scene Renderer, RHI, ECS, Resource, Serialization | 13, 7, 9, 11, 10 | ✓ |
-| 29 | Editor | Scene Renderer, ECS, Scene, Resource, Scripting | 13, 9, 12, 11, 25 | ✓ |
-| 30 | Sequencer | ECS, Camera, Animation, Audio, Scripting | 9, 18, 17, 20, 25 | ✓ |
-| 31 | Networking | ECS, Serialization | 9, 10 | ✓ |
-| 32 | Localization | Resource, Runtime UI | 11, 26 | ✓ |
-| 33 | Debugging | Core, RHI, Runtime UI, Platform | 5, 7, 26, 3 | ✓ |
-| 34 | Application | All L0–L11 | All above | ✓ |
+| 21 | Weather | ECS, Core, RHI | 9, 5, 7 | ✓ |
+| 22 | Terrain | RHI, ECS, Scene, Resource | 7, 9, 12, 11 | ✓ |
+| 23 | Ocean | RHI, Scene, Terrain, Weather | 7, 12, 22, 21 | ✓ |
+| 24 | PCG | ECS, Scene, Resource, Terrain | 9, 12, 11, 22 | ✓ |
+| 25 | AI/Nav | ECS, Scene, Physics | 9, 12, 16 | ✓ |
+| 26 | Scripting | ECS, Core | 9, 5 | ✓ |
+| 27 | Runtime UI | RHI, ECS | 7, 9 | ✓ |
+| 28 | Blueprint | ECS, Scripting, Serialization | 9, 26, 10 | ✓ |
+| 29 | Material Editor | Scene Renderer, RHI, ECS, Resource, Serialization | 13, 7, 9, 11, 10 | ✓ |
+| 30 | Editor | Scene Renderer, ECS, Scene, Resource, Scripting | 13, 9, 12, 11, 26 | ✓ |
+| 31 | Sequencer | ECS, Camera, Animation, Audio, Scripting | 9, 18, 17, 20, 26 | ✓ |
+| 32 | Networking | ECS, Serialization | 9, 10 | ✓ |
+| 33 | Localization | Resource, Runtime UI | 11, 27 | ✓ |
+| 34 | Debugging | Core, RHI, Runtime UI, Platform | 5, 7, 27, 3 | ✓ |
+| 35 | Application | All L0–L11 | All above | ✓ |
 
 ### 关键初始化约束验证
 
@@ -320,29 +322,30 @@ target_link_libraries(duct_headless_bin PUBLIC
 | 13 | Ocean | 海洋 GPU 资源释放 |
 | 14 | Terrain | 地形 GPU 资源释放 |
 | 15 | Audio | miniaudio 关闭 |
-| 16 | Save | 存档系统关闭 |
-| 17 | Camera | 相机系统关闭 |
-| 18 | Animation | 动画 GPU 资源释放 |
-| 19 | Physics | Jolt Physics 关闭 |
-| 20 | VFX | 粒子 GPU 缓冲区释放 |
-| 21 | **Scene Renderer** | **渲染 Pass 销毁、GPU 场景数据释放** |
-| 22 | Post-Processing | 后处理资源释放 |
-| 23 | **Resources::Flush()** | **等待所有异步加载完成** |
-| 24 | **RHI::WaitIdle()** | **GPU Fence — 确保 GPU 完成所有工作** |
-| 25 | **Resources 释放 GPU handles** | **纹理、Buffer 归还 GPU Bridge** |
-| 26 | **GPUResourceBridge::Drain() + Shutdown()** | **延迟删除队列排空 → 描述符回收 → Bindless 表销毁** |
-| 27 | **RHI::Shutdown()** | **Vulkan Device 销毁、Swapchain 销毁** |
-| 28 | Scene | 场景数据释放（纯 CPU，GPU 已关） |
-| 29 | Resource | 资源注册表清空 |
-| 30 | Serialization | 反射表释放 |
-| 31 | ECS | World 销毁、Storage 释放 |
-| 32 | VFS | 挂载点卸载 |
-| 33 | JobSystem | Worker 线程终止 |
-| 34 | Platform | 窗口销毁 + SDL_Quit() |
-| 35 | Config/CVar | 配置持久化 |
-| 36 | Log | 日志系统最后关闭（确保关闭过程可记录） |
+| 16 | Weather | ECS 单例 WeatherState 释放（CPU，无 GPU 资源） |
+| 17 | Save | 存档系统关闭 |
+| 18 | Camera | 相机系统关闭 |
+| 19 | Animation | 动画 GPU 资源释放 |
+| 20 | Physics | Jolt Physics 关闭 |
+| 21 | VFX | 粒子 GPU 缓冲区释放 |
+| 22 | **Scene Renderer** | **渲染 Pass 销毁、GPU 场景数据释放** |
+| 23 | Post-Processing | 后处理资源释放 |
+| 24 | **Resources::Flush()** | **等待所有异步加载完成** |
+| 25 | **RHI::WaitIdle()** | **GPU Fence — 确保 GPU 完成所有工作** |
+| 26 | **Resources 释放 GPU handles** | **纹理、Buffer 归还 GPU Bridge** |
+| 27 | **GPUResourceBridge::Drain() + Shutdown()** | **延迟删除队列排空 → 描述符回收 → Bindless 表销毁** |
+| 28 | **RHI::Shutdown()** | **Vulkan Device 销毁、Swapchain 销毁** |
+| 29 | Scene | 场景数据释放（纯 CPU，GPU 已关） |
+| 30 | Resource | 资源注册表清空 |
+| 31 | Serialization | 反射表释放 |
+| 32 | ECS | World 销毁、Storage 释放 |
+| 33 | VFS | 挂载点卸载 |
+| 34 | JobSystem | Worker 线程终止 |
+| 35 | Platform | 窗口销毁 + SDL_Quit() |
+| 36 | Config/CVar | 配置持久化 |
+| 37 | Log | 日志系统最后关闭（确保关闭过程可记录） |
 
-> **GPU 安全要点**：步骤 21–27 是 GPU 安全关闭的核心区间。Scene Renderer 必须在 RHI::WaitIdle() 之前关闭（释放渲染 Pass），GPUResourceBridge 必须在 RHI::Shutdown() 之前排空延迟删除队列（否则 Vulkan 对象泄漏）。Resources 释放 GPU handles 必须在 GPUResourceBridge::Drain() 之前（否则 Bridge 持有已释放资源的描述符）。
+> **GPU 安全要点**：步骤 22–28 是 GPU 安全关闭的核心区间。Scene Renderer 必须在 RHI::WaitIdle() 之前关闭（释放渲染 Pass），GPUResourceBridge 必须在 RHI::Shutdown() 之前排空延迟删除队列（否则 Vulkan 对象泄漏）。Resources 释放 GPU handles 必须在 GPUResourceBridge::Drain() 之前（否则 Bridge 持有已释放资源的描述符）。
 
 ---
 

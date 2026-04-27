@@ -15,6 +15,48 @@
 
 ---
 
+## 核心设计原则
+
+| 原则 | 说明 |
+|------|------|
+| **Scene 是 View，不是 World 封装** | Scene 不包装 ECS World，而是定义一组用于空间管理的 System 和 Component。所有数据仍在 ECS 中 |
+| **数据驱动可见性** | 可见性结果写入 ECS Component，渲染层通过 Query 读取，无中间 CPU 列表拷贝或 GPU Buffer 传递 |
+| **不依赖渲染模块** | Scene 判定可见性、选择 LOD、管理空间索引，但不执行任何渲染操作。渲染数据通过 ECS 反向查询 |
+| **统一空间查询入口** | 所有模块（物理、AI、音频、脚本）通过 Scene 门面进行空间查询，内部委托到对应子系统，调用方无需知道查询由谁处理 |
+| **Component 纯数据** | Scene 定义的 Component 不含任何逻辑，所有行为在 System 中执行 |
+| **松散八叉树** | 扩大节点包围盒减少物体跨节点概率；线性存储（Morton Code 排序）优化 Cache 局部性 |
+| **可变帧率友好** | 可见性判定和 LOD 选择基于距离阈值 + 迟滞，避免帧率波动导致的 LOD 振荡 |
+
+---
+
+## 模块划分
+
+### 1. Transform 层级系统
+
+维护 Entity 的局部变换到世界变换的计算，包括脏标记传播、父子层级链求解、循环引用检测。详见下方 `ComputeWorldTransforms` System。
+
+### 2. 空间索引（Loose Octree）
+
+将场景中所有带有空间边界的 Entity 组织到松散八叉树中，支持 Frustum Culling、Sphere/Box Overlap、最近邻查询。每帧重建以支持动态物体。
+
+### 3. LOD 管理器
+
+根据距离、屏幕占比或感知模型为每个可见 Entity 选择 LOD 级别。支持 dithered LOD 过渡、Group LOD、LOD bias（性能/质量滑块）。
+
+### 4. 场景流式加载
+
+大型开放世界按空间 Sector 动态加载/卸载。Scene 模块提供 SceneSection Component 和空间查询接口；实际的流式状态机由 ECS 模块驱动。
+
+### 5. 世界组合系统
+
+将多个子关卡（Sub-Level）组合为单一世界。管理 Level Origin Shifting（浮点原点重定位）、Scene Layer（编辑层/加载层/渲染层）以及层对可见性和流式加载的影响。
+
+### 6. 场景图工具
+
+提供场景层级遍历（深度优先/广度优先）、子树包围盒计算、按名称/路径查找 Entity 等工具函数。
+
+---
+
 ## Component 定义
 
 ### Transform
@@ -46,6 +88,75 @@ Component Children:
 ```
 
 **脏标记**：当 `LocalTransform` 被修改时，设置 `TransformDirty` Tag。`ComputeWorldTransforms` 只处理有脏标记的子树。
+
+### Tag
+
+```
+Component Tag:
+  tag: string          // 唯一标签名（如 "Player", "MainCamera", "BossSpawn"）
+
+// 每个 Entity 最多一个 Tag。Tag 查询通过 Scene Query 的哈希索引加速
+```
+
+**Tag 与 Name 的区别**：
+- `Tag`：全局唯一的标识标签，用于代码中查找特定 Entity（如 "Player", "MainCamera"）。应类似 enum 值，数量有限
+- `Name`：显示名称，可重复，用于场景层级面板和脚本引用。可以有重名
+
+### CollisionLayer
+
+```
+Component CollisionLayer:
+  layerMask: uint32    // Entity 所属的碰撞层（bitmask，一个 Entity 可属于多个层）
+
+// 预定义层（低 16 位为引擎保留，高 16 位为用户自定义层）
+// CollisionLayer::Default    = 1 << 0   // 默认层
+// CollisionLayer::Player     = 1 << 1
+// CollisionLayer::Enemy      = 1 << 2
+// CollisionLayer::Terrain    = 1 << 3
+// CollisionLayer::Projectile = 1 << 4
+// CollisionLayer::Trigger    = 1 << 5
+// CollisionLayer::UI         = 1 << 6
+// CollisionLayer::Editor     = 1 << 7
+```
+
+### SceneLayer
+
+```
+Component SceneLayer:
+  editLayer: uint8      // 编辑层（仅在编辑器中可见/可编辑）
+  loadLayer: uint8      // 加载层（控制流式加载分组）
+  renderLayer: uint8    // 渲染层（控制可见性/后处理分组）
+
+// 层值范围：0-31
+// 编辑层：编辑器隔离工具使用，运行时忽略
+// 加载层：同一 loadLayer 的 Entity 作为一个 Sector 批量加载/卸载
+// 渲染层：Camera 的 cullingMask 按 renderLayer 过滤
+```
+
+### SceneSection（流式加载）
+
+```
+Component SceneSection:
+  region: AABB           // 区域包围盒
+  loadDistance: float    // 加载距离
+  unloadDistance: float  // 卸载距离（比 loadDistance 大，防抖动）
+  priority: uint8        // 加载优先级（0=最高, 255=最低）
+  state: Unloaded | Loading | Loaded | Unloading
+  sectorID: uint32       // 唯一 Sector 标识
+```
+
+### SceneVariant
+
+```
+Component SceneVariant:
+  variantGroup: uint32           // Variant 组 ID（如 TimeOfDay=1, Weather=2, Destruction=3）
+  variantState: uint32           // 当前激活的变体状态（如 Day=0, Night=1, Rain=2）
+  variantDataHash: uint64        // 对应变体数据的哈希（用于验证数据一致性）
+  fallbackVariant: uint32        // 数据缺失时的回退变体
+
+// Variant 不修改 Entity 的结构——只替换 Mesh/Material/Texture 等资源引用
+// 由 System "SceneVariantSystem" 根据全局变体状态批量切换
+```
 
 ### LODSelection
 
@@ -100,6 +211,10 @@ Before: UpdateSpatialStructures, CullObjects
      d. 递归更新所有 Children
 ```
 
+**循环引用检测**：在递归更新 Children 时维护一个 `visited` 集合。若检测到实体已在该集合中，说明存在循环引用，记录 `DUCT_LOG_ERROR` 并跳过该分支，防止无限递归。
+
+**层级深度限制**：最大支持 256 层嵌套。超过上限的 Entity 记录警告，其 LocalToWorld 使用 Identity。
+
 ### UpdateSpatialStructures
 
 ```
@@ -112,6 +227,8 @@ After: ComputeWorldTransforms
   3. 按 LocalToWorld 计算 AABB
   4. 插入 Octree
 ```
+
+**超出 Octree 边界的物体**：若 Entity 的 AABB 部分或完全超出 Octree 根节点范围，将其放入一个专门的 `OutOfBoundsList`。这些物体不会参与 Frustum Culling 的层次遍历优化，但仍可通过线性扫描进行可见性判定。渲染层可选择始终渲染超出边界的物体（如天空盒），或始终剔除它们。
 
 ### CullObjects
 
@@ -149,6 +266,71 @@ After: CullObjects
      b. 根据距离选择 LOD 级别
      c. 写入 SelectedLOD Component
 ```
+
+### SceneVariantSystem
+
+```
+Stage: PreUpdate
+Before: ComputeWorldTransforms
+
+依赖:
+  Reads: SceneVariant, GlobalVariantState (CVar 或全局单例)
+  Writes: MeshRenderer (替换资源引用)
+
+逻辑:
+  1. 检查全局变体状态是否发生变化（TimeOfDay 切换、天气变化等）
+  2. 若变化，遍历所有带 SceneVariant 的 Entity：
+     a. 匹配 variantGroup 和 variantState
+     b. 从 VariantDataStore 查找对应资源引用
+     c. 更新 MeshRenderer 的 mesh/material 引用为变体版本
+     d. 若变体数据不存在，使用 fallbackVariant 或默认资源
+  3. 变体切换操作是批量替换资源引用，不创建/销毁 Entity
+```
+
+---
+
+## Scene Update Ordering（帧内执行顺序）
+
+Scene 相关系统在完整帧循环中的执行顺序和同步点如下：
+
+```
+帧循环:
+
+[PreUpdate Stage]
+  1. SceneVariantSystem        // 处理变体切换（资源引用替换）
+  2. (Physics PreStep)         // 物理预步进（读取上一帧 Transform）
+
+[Update Stage]
+  3. Gameplay Systems          // 游戏逻辑修改 Transform
+  4. Animation System          // 骨骼动画更新
+  5. (Physics Step)            // 物理模拟 → 写入 Transform
+
+[PostUpdate Stage]
+  6. ComputeWorldTransforms    // 脏标记传播 → 计算所有 LocalToWorld
+  7. UpdateSpatialStructures   // 重建 Octree（消耗 ~0.3ms @ 10K entities）
+  8. SceneStreaming            // ECS 模块驱动：检查 Sector 距离，触发加载/卸载
+
+[PreRender Stage]
+  9. CullObjects               // Frustum Culling → 写入 VisibilityState
+  10. LODSelection             // LOD 选择 → 写入 SelectedLOD
+  11. (Render Submit)          // Scene Renderer 读取 VisibilityState + SelectedLOD
+```
+
+**关键同步点**：
+- **Physics → Transform**：物理模拟在 Update Stage 写入 Transform（物理驱动的 Entity），然后 ComputeWorldTransforms 统一计算所有世界矩阵
+- **Transform → Spatial Index**：Octree 必须在 ComputeWorldTransforms 之后重建，因为物体位置可能已改变
+- **Spatial Index → Culling**：Frustum Culling 依赖最新的 Octree 结构
+- **Culling → LOD**：LOD 选择仅对可见 Entity 进行，节省计算
+- **LOD → Render**：Scene Renderer 在所有 Scene System 完成后读取结果
+
+**帧预算参考**（目标 60fps = 16.67ms/帧，Scene 模块预算 ~2ms）：
+| System | 预算 | 说明 |
+|--------|------|------|
+| ComputeWorldTransforms | 0.5ms | 10K entities, 通常只有 5-10% 有脏标记 |
+| UpdateSpatialStructures | 0.5ms | 10K entities 全量重建；可优化为增量更新 |
+| CullObjects | 0.4ms | Octree 遍历 + Frustum 测试 |
+| LODSelection | 0.2ms | 仅对可见集（通常 500-2000 entities） |
+| SceneVariantSystem | 0.1ms | 仅在变体切换时运行；空转时跳过 |
 
 ---
 
@@ -189,6 +371,44 @@ OctreeNode:
 | Frustum 查询 | O(log n + k)（k = 结果数） |
 | 最近邻查询 | O(log n) |
 
+### World Bounds（世界边界处理）
+
+**问题**：Octree 有固定的世界尺寸（rootSize），但场景中可能存在超出该范围的物体（如天空盒、无限远的光源、世界组合后的远端子关卡）。
+
+**处理策略**：
+
+```
+WorldBoundsManager:
+  rootAABB: AABB               // Octree 覆盖的范围
+  outOfBoundsEntities: Entity[] // 超出范围的实体列表
+
+  分类规则:
+    - 完全在 rootAABB 内 → 插入 Octree
+    - 部分在 rootAABB 内 → 插入 Octree（松散节点仍可能包含）
+    - 完全在 rootAABB 外 → 加入 OutOfBoundsList
+```
+
+**OutOfBoundsList 的可见性处理**：
+- 默认策略：`AlwaysVisible` — 超出边界的物体始终渲染（适合天空盒、方向光）
+- 可选策略：`AlwaysCulled` — 始终剔除（适合被移出世界的废弃物体）
+- 可配置策略：每个 OutOfBounds Entity 可通过 `OutOfBoundsPolicy` Component 单独设置行为
+
+**Clustering（空间聚类）**：对于超大世界的渲染优化，可将 Octree 叶子节点中的 Entity 按空间邻近性和材质相似性分组为 Cluster。每个 Cluster 作为 GPU Culling 的最小单元：
+
+```
+Cluster:
+  entities: Entity[]           // 聚类内的实体
+  clusterAABB: AABB            // 聚类的包围盒
+  materialHash: uint64         // 材质分组键（用于合批）
+  lodLevel: uint8              // 当前 LOD（Group LOD 下整个 Cluster 共享）
+
+Cluster 构建:
+  1. Octree 叶子节点内，将相同材质的静态 Entity 分组
+  2. 每个 Cluster 最多 64 个 Entity（控制 GPU culling 粒度）
+  3. 动态 Entity 不参与 Cluster（独立 culling）
+  4. Cluster 在加载时构建，运行时不变（静态场景）
+```
+
 ---
 
 ## LOD 系统
@@ -212,6 +432,141 @@ LODLevel:
 | Distance-based | 简单，适用大多数物体 |
 | Screen-size-based | 更精确，适应不同 FOV |
 | 混合 | 距离 × 屏幕占比 |
+
+### LOD 过渡（Dithered LOD Transition）
+
+LOD 级别切换时，直接替换 Mesh 会产生视觉跳变（pop-in/pop-out）。使用 Dithered Transition 实现平滑过渡：
+
+```
+DitheredLOD:
+  transitionDuration: float = 0.5   // 过渡时间（秒）
+  ditherPattern: Bayer8x8           // 8×8 Bayer 矩阵
+
+  过渡逻辑:
+    1. 检测到 LOD 级别即将切换时（距离进入过渡带），不立即替换
+    2. 过渡期内，同时保留当前 LOD 和下一个 LOD 的 mesh
+    3. 使用屏幕空间抖动（Bayer dither）混合两个 LOD：
+       - 像素 (x, y) 的 dither = Bayer[x % 8][y % 8] / 64.0
+       - transitionFactor = elapsedTime / transitionDuration
+       - 若 dither < transitionFactor → 渲染新 LOD
+       - 否则 → 渲染旧 LOD
+    4. 过渡完成后，释放旧 LOD mesh 引用
+```
+
+**过渡带**：在距离阈值附近设置 ±15% 的过渡带，避免在阈值边界频繁切换（迟滞效应）。
+
+### Group LOD
+
+一组相关的物体（如整栋建筑、整片森林）共享同一个 LOD 级别，保证视觉一致性：
+
+```
+Component GroupLOD:
+  groupID: uint32          // LOD 组标识
+  groupCenter: float3      // 组的评估中心（通常为组的包围盒中心）
+
+Group LOD 逻辑:
+  1. 同一 groupID 的所有 Entity 以 groupCenter 为参考点计算距离
+  2. 整个组选择相同的 LOD 级别
+  3. 组内所有 Entity 同时进行 LOD 过渡
+  4. 用途：
+     - 建筑群：避免一栋楼的窗户和墙体使用不同 LOD
+     - 森林：避免相邻树木的 LOD 不一致
+     - 城市街区：整块区域的建筑同时切换 LOD
+```
+
+### LOD Bias（性能/质量调节）
+
+允许玩家在"性能模式"和"质量模式"之间调节 LOD 切换距离：
+
+```
+LODBias:
+  bias: float = 1.0        // 1.0 = 默认, <1.0 = 偏向质量（更晚降 LOD）, >1.0 = 偏向性能（更早降 LOD）
+
+  实际切换距离 = 原始阈值 * bias
+
+  预设:
+    Performance: bias = 1.5    // LOD 切换提前 50%（更激进地降 LOD）
+    Balanced:     bias = 1.0   // 默认
+    Quality:      bias = 0.7   // LOD 切换延迟 30%（保持高精度更远）
+    Cinematic:    bias = 0.4   // 几乎不降 LOD（用于过场动画）
+
+  实现: bias 值存储为 CVar（config.lod_bias），运行时实时生效，无需重建任何结构
+```
+
+### 感知 LOD（Perceptual-Based LOD）
+
+除距离外，引入人类视觉感知模型来决策 LOD 切换：
+
+```
+PerceptualLOD 因子:
+  screenCoverage: float        // 物体在屏幕上的覆盖率 (%)
+  contrastSensitivity: float   // 对比敏感度（高对比区域需要更高精度）
+  motionVelocity: float        // 屏幕空间运动速度（快速运动的物体不需要高 LOD）
+  foveationFactor: float       // 注视区域因子（预留 VR 眼动追踪）
+
+  综合决策:
+    priority = screenCoverage * contrastWeight + (1 - motionVelocity/maxVel) * motionWeight
+    // priority 越高 → 越需要高 LOD
+    // Phase 0 实现 screenCoverage + motionVelocity；VR foveation 为后续扩展
+```
+
+---
+
+## Scene Variants（场景变体）
+
+### 概念
+
+Scene Variants 允许同一 Entity 在不同场景状态下呈现不同的视觉外观，而无需创建/销毁 Entity。典型的变体维度包括：
+
+| 变体维度 | 示例状态 | 变化内容 |
+|----------|----------|----------|
+| **Time of Day** | Day, Dusk, Night, Dawn | 天空材质、光照参数、窗户发光强度 |
+| **Weather** | Clear, Rain, Snow, Fog | 地面材质（干燥/湿润/积雪）、粒子效果开关 |
+| **Season** | Spring, Summer, Autumn, Winter | 植被 Mesh、地形纹理混合权重 |
+| **Destruction** | Intact, Damaged, Destroyed | 建筑 Mesh、碰撞体形状 |
+| **Gameplay State** | Normal, Alert, Combat | 灯光颜色（蓝→红）、警报装置动画 |
+
+### Variant 数据存储
+
+```
+VariantDataStore（每个 Entity 的变体数据）:
+  variants: Map<(variantGroup, variantState), VariantData>
+
+  VariantData:
+    meshOverride: MeshHandle?          // 替换的 Mesh
+    materialOverrides: MaterialHandle[] // 替换的材质列表
+    textureOverrides: Map<string, TextureHandle>  // 指定纹理槽的替换
+    enabledComponents: ComponentMask   // 哪些 Component 在此变体下激活
+    transformOffset: Transform?        // 位置/旋转/缩放的微调
+```
+
+**存储策略**：
+- Variant 数据存储在 ECS 之外的 `VariantDataStore` 中（避免 ECS Archetype 膨胀）
+- 变体切换时，由 `SceneVariantSystem` 批量更新 Entity 的资源引用
+- 变体数据与 Sector 数据一起序列化/反序列化
+
+### 全局变体状态
+
+```
+GlobalVariantState（引擎全局单例，通过 CVar 控制）:
+  timeOfDay: uint32      // 0=Day, 1=Dusk, 2=Night, 3=Dawn
+  weather: uint32        // 0=Clear, 1=Rain, 2=Snow, 3=Fog
+  season: uint32         // 0=Spring, 1=Summer, 2=Autumn, 3=Winter
+
+  SetVariant(group: VariantGroup, state: uint32) → void
+  GetVariant(group: VariantGroup) → uint32
+
+// 通过 CVar 绑定，支持控制台切换：variant.time_of_day 2
+// 编辑器提供 Variant Preview 面板实时预览不同变体组合
+```
+
+**变体切换流程**：
+1. 全局变体状态变更（如 CVar `variant.weather` 从 0→1）
+2. `SceneVariantSystem` 检测到变更，在下一帧 `PreUpdate` 阶段处理
+3. 遍历所有带 `SceneVariant` Component 且 `variantGroup == Weather` 的 Entity
+4. 从 `VariantDataStore` 查找对应 `variantState` 的数据
+5. 批量更新资源引用（mesh, material, texture）
+6. 发送 `SceneVariantChanged` 事件（供脚本和特效系统监听）
 
 ---
 
@@ -239,6 +594,341 @@ Component SceneSection:
 
 **数据流向**：Scene 提供 SceneSection 的空间信息（AABB、LOD）作为输入 → ECS StreamingSystem 读取这些信息并决定 Sector 的加载/卸载 → 调用 Serialization 反序列化 Sector 数据 → 通过 Resource 加载 Sector 内资产。Scene 不持有 Sector 状态，不驱动加载流程。
 
+### Streaming 优先级队列
+
+多个 Sector 同时满足加载条件时，按优先级排序加载：
+
+```
+StreamingPriority:
+  计算因子:
+    - 距离因子：距离越近优先级越高 (weight: 0.5)
+    - 屏幕覆盖因子：屏幕占比越大优先级越高 (weight: 0.3)
+    - 显式优先级：SceneSection.priority 手动设置 (weight: 0.2)
+    - 视线方向因子：相机前方的 Sector 优先级高于后方 (bonus: +0.1)
+    - 任务关键因子：剧情触发区域（标记为 Critical）无条件最高优先级
+
+  最终优先级 = 0.5 * distanceScore + 0.3 * coverageScore + 0.2 * explicitPriority + 0.1 * facingBonus
+
+  优先级队列:
+    - 按最终优先级降序排列
+    - 每帧最多加载 N 个 Sector（N = 1 in Phase 0，后续可配置）
+    - 若队列中有 Critical Sector，跳过所有非 Critical 的加载
+```
+
+### Streaming Volume（触发器体积）
+
+除了基于距离的自动加载，支持放置显式的 Streaming Volume 来强制加载/卸载：
+
+```
+StreamingVolume (放在场景中的触发体积):
+  volume: AABB | Sphere | ConvexHull
+  action: ForceLoad | ForceUnload | PreloadOnly
+  associatedSectors: uint32[]    // 关联的 Sector ID
+
+// 用于：
+//   - 室内区域：进入建筑时强制加载内部所有 Sector（距离不足以覆盖）
+//   - Boss 战区域：确保 Boss 区域完全加载，无延迟
+//   - 过场动画路径：预加载镜头移动路径上的所有 Sector
+//   - 传送门：穿越传送门后，新位置周围必须立即已加载
+```
+
+### 内存预算
+
+```
+StreamingMemoryBudget:
+  maxLoadedSectors: uint32 = 64       // 最多同时加载的 Sector 数
+  maxResidentMemory: size_t = 512 MB  // Sector 数据最大驻留内存
+  targetMemoryUsage: size_t = 384 MB  // 目标内存使用（75% 阈值，超过后开始释放低优先级 Sector）
+  criticalReserve: size_t = 128 MB    // 预留内存（用于突发加载，不被常规 Sector 占用）
+
+  预算执行:
+    1. 每帧检查当前驻留内存
+    2. 若超过 targetMemoryUsage：
+       a. 按优先级升序排列已加载的 Sector
+       b. 卸载优先级最低的 Sector 直到内存降到 targetMemoryUsage 以下
+       c. 跳过标记为 Pinned 的 Sector（剧情关键区域）
+    3. 若超过 maxLoadedSectors：
+       a. 拒绝新的加载请求（即使满足距离条件）
+       b. 等待卸载完成后重新评估
+    4. 若内存超过 maxResidentMemory：
+       a. 触发紧急卸载（Force eviction），跳过常规卸载流程中的延迟等待
+```
+
+### Streaming 性能目标
+
+| 指标 | 目标值 | 说明 |
+|------|--------|------|
+| Sector 加载延迟 | < 16ms (1帧) | 加载操作分帧：元数据解析 1 帧，资源加载异步 |
+| Sector 卸载开销 | < 1ms | 批量销毁 Entity，不触发资源释放（资源有独立 GC） |
+| 加载判定开销 | < 0.1ms | 仅距离比较，不做空间查询 |
+| 最大并发加载数 | 2 | 1 个同步元数据解析 + 1 个异步资源加载 |
+| 流式加载帧预算 | < 2ms | 包含优先级排序、状态更新、Entity 创建/销毁 |
+
+---
+
+## World Composition System（世界组合）
+
+### 概念
+
+大型开放世界由多个子关卡（Sub-Level）组合而成。World Composition System 负责将这些子关卡拼接为一个无缝的连续世界。
+
+### Sub-Level 类型
+
+```
+SubLevel 类型:
+  PersistentLevel:    // 持久关卡——始终加载（如玩家角色、全局管理器）
+  AutoManaged:        // 自动管理——由 World Composition 根据距离自动加载/卸载
+  AlwaysLoaded:       // 始终加载——无论距离多远（如全局音频、全局光照）
+  EditorOnly:         // 仅编辑器——运行时忽略（如编辑器辅助几何体、注释）
+  Blueprint:          // 蓝图关卡——由脚本触发加载（如地下城、Boss 房间）
+```
+
+### Level Origin Shifting（浮点原点重定位）
+
+**问题**：大型世界中，距离世界原点（0,0,0）超过 5-10 km 后，float32 精度不足导致渲染抖动（vertex jitter）和物理不稳定。
+
+**解决方案**：Level Origin Shifting——当相机移动超过阈值时，将整个世界平移，使相机始终保持在原点附近：
+
+```
+OriginShiftSystem:
+  shiftThreshold: float = 2000.0     // 相机距原点超过此距离时触发平移（单位：米）
+  shiftDistance: float3              // 累计平移量
+
+  平移流程:
+    1. 每帧检查相机位置
+    2. 若 |cameraPos - shiftDistance| > shiftThreshold：
+       a. 计算平移向量 offset = cameraPos - shiftDistance
+       b. 将 offset 的每个分量 snap 到阈值网格（避免频繁小幅度平移）：
+          offset.x = round(offset.x / shiftThreshold) * shiftThreshold
+       c. 更新 shiftDistance += offset
+       d. 对所有带 Transform 的 Entity：
+          - LocalTransform.position -= offset（只修改位置，保持 LocalToWorld 脏标记）
+       e. 通知 Physics：更新 Jolt Physics 的世界偏移
+       f. 通知 Rendering：更新 View/Projection 矩阵的偏移
+    3. 目标：相机保持在原点 2000m 范围内，所有可见物体相对精度 >= 0.5mm
+```
+
+**精度分析**（float32 尾数 23 bit）：
+| 距原点距离 | 精度 | 视觉影响 |
+|-----------|------|----------|
+| 0 m | 0.0001 mm | 无 |
+| 1 km | 0.1 mm | 无 |
+| 4 km | 0.5 mm | 极微（静态场景不可见） |
+| 10 km | 1.2 mm | 轻微顶点抖动（需平移） |
+| 50 km | 6 mm | 明显抖动（不可接受） |
+
+使用 2000m 平移阈值可将精度始终保持在 0.5mm 以内。
+
+### Scene Layer 系统
+
+每个 Entity 属于三个独立的层维度：
+
+```
+Edit Layer（编辑器层）:
+  用途: 编辑器隔离工作（一个关卡设计师编辑建筑层，另一个编辑植被层，互不干扰）
+  实现: 编辑器为每个 Edit Layer 维护独立的可见性和锁定状态
+  运行时: 完全忽略 Edit Layer
+
+Load Layer（加载层）:
+  用途: 控制流式加载的分组粒度
+  示例:
+    Layer 0: Essential（核心碰撞、导航网格——始终加载）
+    Layer 1: Near（近距离高精度几何体和纹理）
+    Layer 2: Mid（中距离简化几何体）
+    Layer 3: Far（远距离 Impostor + 地形 LOD）
+
+Render Layer（渲染层）:
+  用途: 控制可见性分组和后处理
+  示例:
+    Layer 0: Default（默认渲染）
+    Layer 1: Water（水面——先渲染用于反射/折射）
+    Layer 2: Translucent（半透明——后渲染）
+    Layer 3: Overlay（UI 空间 3D 元素——最后渲染）
+    Layer 4-7: Custom（用户自定义渲染分组）
+
+Camera Culling Mask:
+  camera.renderLayerMask: uint32   // 按 renderLayer 位掩码过滤
+  // 例如：主相机渲染 Layer 0 + 1 + 2 = 0b00000111
+  //      反射相机仅渲染 Layer 1 = 0b00000010
+  //      小地图相机仅渲染 Layer 0 = 0b00000001
+```
+
+**Layer 与 Streaming 的交互**：
+- 同一个 Load Layer 的所有 Entity 必然属于同一个 Sector，作为一个整体加载/卸载
+- Render Layer 独立于 Load Layer——一个 Sector 内可以同时有 Default 和 Water 层的物体
+- 编辑器中通过 Layer 面板控制各层的可见性和可编辑性
+
+---
+
+## Tag & Layer System（标签与层系统）
+
+### Tag 系统
+
+Tag 是附加在 Entity 上的唯一字符串标识，用于快速查找特定 Entity：
+
+```
+Tag 查询（内部实现）:
+  tagIndex: HashMap<string, Entity>   // 全局 Tag → Entity 映射
+
+  操作:
+    SetTag(entity, tag) → Result<void>     // 失败若 tag 已被占用
+    RemoveTag(entity) → void
+    FindByTag(tag) → Entity?               // O(1) 哈希查找
+    HasTag(entity) → bool
+    GetAllTags() → string[]                // 返回所有已注册的 Tag
+
+  Tag 唯一性:
+    - 每个 Entity 最多一个 Tag
+    - 每个 Tag 值全局唯一
+    - SetTag 时若 tag 已被占用，返回 Err(ErrorCode::TagAlreadyExists)
+    - 要实现"先移除旧 Tag 再设置"的行为，调用方需先 RemoveTag
+```
+
+**Tag 使用规范**：
+- Tag 数量应有限（< 1000）——Tag 是代码级引用，不是数据标签
+- 游戏逻辑中用 Tag 查找关键 Entity：`FindByTag("Player")`, `FindByTag("MainCamera")`
+- 不要用 Tag 做分类——用 CollisionLayer 或自定义 Component 进行批量分类
+- Tag 不应在运行时频繁变更
+
+### Collision Layer Mask
+
+碰撞层使用 bitmask，控制空间查询中哪些 Entity 参与检测：
+
+```
+CollisionLayer 使用示例:
+
+// 定义（高 16 位为用户自定义层）
+namespace CollisionLayer {
+  constexpr uint32_t Default    = 1 << 0;
+  constexpr uint32_t Player     = 1 << 1;
+  constexpr uint32_t Enemy      = 1 << 2;
+  constexpr uint32_t Terrain    = 1 << 3;
+  constexpr uint32_t Projectile = 1 << 4;
+  constexpr uint32_t Trigger    = 1 << 5;
+  constexpr uint32_t UI         = 1 << 6;
+  constexpr uint32_t Editor     = 1 << 7;
+  // 用户自定义从 bit 16 开始
+  constexpr uint32_t Custom1    = 1 << 16;
+  constexpr uint32_t Custom2    = 1 << 17;
+  // ...
+}
+
+// Raycast 时指定检测哪些层
+auto request = RaycastRequest{
+    .origin = cameraPos,
+    .direction = cameraForward,
+    .collisionMask = CollisionLayer::Enemy | CollisionLayer::Terrain | CollisionLayer::Trigger
+};
+// 此 Raycast 只检测 Enemy、Terrain 和 Trigger 层的 Entity
+```
+
+**Layer Mask 与 Culling Mask 的关系**：
+- `CollisionLayer` 用于空间查询过滤（Raycast, SphereOverlap 等）
+- `SceneLayer.renderLayer` + Camera 的 `renderLayerMask` 用于渲染可见性过滤
+- 两者是独立的 bitmask 系统，互不影响
+- 一个 Entity 可以有 `CollisionLayer == Enemy` 但不被当前相机渲染（renderLayer 不在 camera.renderLayerMask 中）
+
+### 自定义用户层
+
+用户可在高 16 位定义自己的层（最多 16 个自定义 CollisionLayer + 8 个自定义 RenderLayer）：
+
+```
+// 自定义碰撞层
+namespace MyGame {
+  constexpr uint32_t COLLISION_Pickup    = 1 << 16;
+  constexpr uint32_t COLLISION_Destructible = 1 << 17;
+  constexpr uint32_t COLLISION_Vehicle   = 1 << 18;
+}
+
+// 自定义渲染层
+namespace MyGame {
+  constexpr uint8_t RENDER_Outline   = 4;   // 描边（后处理）
+  constexpr uint8_t RENDER_Minimap   = 5;   // 小地图
+  constexpr uint8_t RENDER_XRay      = 6;   // X 射线透视效果
+}
+```
+
+---
+
+## Scene Graph Utilities（场景图工具）
+
+### 子树包围盒计算
+
+递归计算 Entity 及其所有后代的组合包围盒：
+
+```
+ComputeSubtreeBounds(entity) → AABB:
+  1. localBounds = entity 的 LocalBounds（若有 MeshRenderer）
+  2. 若无 LocalBounds，localBounds = 零体积的点（entity.position）
+  3. 对每个 child：
+     childBounds = ComputeSubtreeBounds(child)
+     localBounds = localBounds ∪ childBounds
+  4. 将 localBounds 变换到父空间：worldBounds = entity.LocalToWorld * localBounds
+  5. 返回 worldBounds
+
+用途:
+  - 编辑器 Scene Hierarchy 面板显示子树总包围盒
+  - Group LOD 的 groupCenter 计算
+  - 父级 Frustum Culling 优化：若子树包围盒完全在 Frustum 外，整棵子树跳过
+```
+
+**缓存策略**：Subtree Bounds 作为可选 Component（`SubtreeBounds`）缓存，仅在 Transform 脏标记传播时重新计算。
+
+### 场景图遍历模式
+
+```
+TraversalMode:
+  DepthFirst      // 深度优先——适合变换计算（子节点需要父级的世界矩阵）
+  BreadthFirst    // 广度优先——适合层级面板显示、批量操作
+
+// 深度优先遍历（带回调）
+TraverseDepthFirst(root, callback: (Entity, depth: int) → TraverseAction):
+  对每个 child（按 Children 列表顺序）：
+    action = callback(child, depth)
+    if action == Continue:
+      TraverseDepthFirst(child, callback, depth + 1)
+    if action == Skip:
+      continue              // 跳过该节点的子树
+    if action == Stop:
+      return                // 终止遍历
+
+TraverseAction 枚举:
+  Continue     // 继续遍历（进入子节点）
+  Skip         // 跳过子节点遍历（仅跳过子树，继续后续兄弟节点）
+  Stop         // 完全终止遍历
+```
+
+### 按路径/名称查找 Entity
+
+场景图支持类似文件系统的层级路径查找：
+
+```
+FindByPath(path: string) → Entity?:
+  路径格式: "/ParentName/ChildName/GrandchildName"
+  或相对路径: "./SiblingName"  (从当前上下文查找)
+
+  实现:
+    1. 解析路径（按 '/' 分割）
+    2. 从根（"/"开头）或当前上下文（"./"开头）开始
+    3. 逐级在 Children 中按名称匹配
+    4. 返回最终匹配的 Entity，任一级别匹配失败返回 null
+
+GetChildByName(parent, name) → Entity?:
+  在 parent 的直接 Children 中按名称查找
+
+GetAllChildren(parent) → Entity[]:
+  返回 parent 的所有直接 Children
+
+GetDescendants(parent, maxDepth: int = -1) → Entity[]:
+  返回 parent 的所有后代（-1 = 无限深度）
+  使用广度优先遍历以控制遍历深度
+```
+
+**名称系统**：
+- Entity 名称通过 `NameComponent { name: string }` 存储
+- 名称在同一父级下应唯一（不强制，但 FindByPath 遇到重名时返回第一个匹配）
+- 运行时名称与序列化名称一致（无运行时重命名导致的序列化问题）
+
 ---
 
 ## 空间查询接口
@@ -264,6 +954,70 @@ GetEntitiesWithTag(tag: string) → Entity[]
 GetEntityByName(name: string) → Entity?
   按名称查找 Entity
 ```
+
+### Spatial Query Registry（空间查询注册表）
+
+引擎中除 Scene 外，Physics、Terrain、AI Navigation 模块也各自维护空间数据结构。Spatial Query Registry 是 Scene 内部的注册表，管理这些子系统的空间查询回调：
+
+```
+SpatialQueryRegistry（Scene 内部组件）:
+
+  RegisterSpatialProvider(provider: ISpatialProvider) → void
+
+  ISpatialProvider 接口:
+    Raycast(request) → std::optional<RaycastResult>
+    RaycastAll(request) → std::vector<RaycastResult>
+    SphereOverlap(center, radius) → std::vector<Entity>
+    BoxOverlap(box) → std::vector<Entity>
+    GetCapabilities() → SpatialCapabilities
+
+  SpatialCapabilities:
+    supportsRaycast: bool
+    supportsOverlap: bool
+    supportsNearestNeighbor: bool
+    supportsRangeQuery: bool
+
+默认注册的 Provider:
+  1. SceneOctreeProvider    — Loose Octree 实体查找 (COLLISION_SCENE)
+  2. PhysicsProvider        — Jolt Physics 射线/碰撞 (COLLISION_PHYSICS) [若 Physics 已初始化]
+  3. TerrainProvider        — 地形高度场采样 (COLLISION_TERRAIN) [若 Terrain 已初始化]
+  4. NavigationProvider     — NavMesh 查询 [若 AI Navigation 已初始化]
+```
+
+**自定义 Spatial Provider**：游戏模块可注册自己的空间查询回调，扩展 Raycast 的命中类型：
+
+```
+// 示例：自定义水体系统注册空间查询
+class WaterSystem : public ISpatialProvider {
+    SpatialCapabilities GetCapabilities() override {
+        return { .supportsRaycast = true };
+    }
+
+    std::optional<RaycastResult> Raycast(const RaycastRequest& req) override {
+        // 检测射线是否命中水面
+        if (auto hit = waterSurface.Intersect(req.origin, req.direction)) {
+            return RaycastResult{
+                .hit = true,
+                .point = hit.point,
+                .normal = Vector3::Up(),
+                .distance = hit.distance,
+                .hitEntity = Entity::Null,      // 水面不是 Entity
+                .customHitType = HIT_TYPE_WATER // 自定义命中类型
+            };
+        }
+        return std::nullopt;
+    }
+};
+
+// Scene 门面的 Raycast 合并所有 Provider 的结果，按距离排序
+```
+
+**查询结果合并规则**：
+1. 根据 `collisionMask` 选择需要查询的 Provider
+2. 并行查询所有选中的 Provider（如有 Job System 支持）
+3. 合并结果并按距离排序
+4. `Raycast` (Closest) 返回最近的命中；`RaycastAll` 返回所有命中
+5. 若子系统未初始化（如 Physics），对应 Provider 跳过，不报错
 
 ---
 
@@ -350,6 +1104,118 @@ class SceneWorld {
 
 ---
 
+## 接口（完整 API 摘要）
+
+```
+// ═══════════════════════════════════════════
+// 生命周期
+// ═══════════════════════════════════════════
+
+SceneWorld::Create(world: ECSWorld&) → SceneWorld
+  // SceneWorld 绑定到已有 ECS World，不为 Entity 创建独立容器
+
+SceneWorld::Shutdown() → void
+
+// ═══════════════════════════════════════════
+// Transform 层级
+// ═══════════════════════════════════════════
+
+SceneWorld:
+  SetParent(child: Entity, parent: Entity?) → Result<void>
+  GetParent(entity: Entity) → Entity?
+  GetChildren(entity: Entity) → Entity[]
+  GetDescendants(entity: Entity, maxDepth: int = -1) → Entity[]
+
+  // 包围盒
+  ComputeSubtreeBounds(entity: Entity) → AABB
+  GetLocalBounds(entity: Entity) → AABB
+
+// ═══════════════════════════════════════════
+// Tag
+// ═══════════════════════════════════════════
+
+SceneWorld:
+  SetTag(entity: Entity, tag: string) → Result<void>   // 失败若 tag 已被占用
+  RemoveTag(entity: Entity) → void
+  FindByTag(tag: string) → Entity?                      // O(1)
+  GetAllTags() → string[]
+
+// ═══════════════════════════════════════════
+// 名称
+// ═══════════════════════════════════════════
+
+SceneWorld:
+  SetName(entity: Entity, name: string) → void
+  GetName(entity: Entity) → string
+  FindByName(name: string) → Entity?                    // 首个匹配（可能有重名）
+  FindByPath(path: string) → Entity?                   // "/Root/Child/Grandchild"
+
+// ═══════════════════════════════════════════
+// Layer
+// ═══════════════════════════════════════════
+
+SceneWorld:
+  SetCollisionLayer(entity: Entity, mask: uint32) → void
+  GetCollisionLayer(entity: Entity) → uint32
+  SetSceneLayer(entity: Entity, editLayer: uint8, loadLayer: uint8, renderLayer: uint8) → void
+  GetSceneLayer(entity: Entity) → { editLayer, loadLayer, renderLayer }
+
+// ═══════════════════════════════════════════
+// 空间查询
+// ═══════════════════════════════════════════
+
+SceneWorld:
+  Raycast(request: RaycastRequest) → RaycastResult
+  RaycastAll(request: RaycastRequest) → vector<RaycastResult>
+  SphereOverlap(center: float3, radius: float, layerMask: uint32 = COLLISION_ALL) → vector<Entity>
+  BoxOverlap(box: AABB, layerMask: uint32 = COLLISION_ALL) → vector<Entity>
+  GetEntitiesInFrustum(frustum: Frustum, layerMask: uint32 = COLLISION_ALL) → vector<Entity>
+
+// ═══════════════════════════════════════════
+// 地形委托
+// ═══════════════════════════════════════════
+
+SceneWorld:
+  GetTerrainHeight(worldX: float, worldZ: float) → float
+  GetTerrainNormal(worldX: float, worldZ: float) → float3
+  GetTerrainMaterialLayer(worldX: float, worldZ: float) → uint32_t
+
+// ═══════════════════════════════════════════
+// 导航委托
+// ═══════════════════════════════════════════
+
+SceneWorld:
+  FindPath(start: float3, end: float3) → vector<float3>
+  GetClosestNavMeshPoint(point: float3) → float3
+
+// ═══════════════════════════════════════════
+// Variant
+// ═══════════════════════════════════════════
+
+SceneWorld:
+  SetGlobalVariant(group: VariantGroup, state: uint32) → void
+  GetGlobalVariant(group: VariantGroup) → uint32
+
+// ═══════════════════════════════════════════
+// 空间查询注册
+// ═══════════════════════════════════════════
+
+SceneWorld:
+  RegisterSpatialProvider(provider: ISpatialProvider*) → void
+  UnregisterSpatialProvider(provider: ISpatialProvider*) → void
+
+// ═══════════════════════════════════════════
+// 调试
+// ═══════════════════════════════════════════
+
+SceneWorld:
+  GetOctreeStats() → OctreeStats    // 节点数、深度、Entity 分布
+  DrawOctreeDebug(debugRenderer)    // 可视化 Octree 结构（编辑器调试用）
+  GetVisibleEntityCount() → int     // 当前帧可见 Entity 数量
+```
+
+---
+
 ## 设计决策
 
 | 决策 | 理由 |
@@ -360,6 +1226,17 @@ class SceneWorld {
 | Octree 每帧重建 | 简化动态物体支持；静态场景可优化为增量更新 |
 | VisibilityState 通过 ECS Component 传递 | Scene 将可见性结果写入 ECS Component，Scene Renderer 通过 ECS Query 读取，避免中间数据结构复制 |
 | Scene 作为空间查询的统一门面 | Scene 知道引擎中所有空间数据的存在（Octree、Physics World、Terrain、NavMesh）。通过委托而非复制来统一 API，保持子系统独立性的同时提供单一入口 |
+| Dithered LOD 过渡 | 使用 Bayer 抖动在屏幕空间混合 LOD，消除明显的 pop-in/out 跳变。过渡期内共存两个 LOD mesh，增加过渡期内存但时间极短（< 0.5s） |
+| Group LOD | 避免视觉不一致（同一建筑的窗户和墙体使用不同 LOD）；以 groupCenter 而非各 Entity 位置计算距离，保证组内一致 |
+| LOD Bias 作为 CVar | 允许运行时无重启切换性能/质量配置；bias 仅缩放距离阈值，零额外开销 |
+| Level Origin Shifting | 解决 float32 大规模世界精度问题；阈值 2000m 保证渲染精度 >= 0.5mm；对物理和渲染透明（通过偏移量通知） |
+| 三个独立的层维度 | Edit/Load/Render Layer 解耦编辑器、流式加载和渲染的需求；一个 Entity 的层状态在不同上下文中独立配置 |
+| CollisionLayer bitmask | 比单一 layer ID 更灵活——一个 Entity 可同时属于多个层；空间查询通过 bitmask AND 高效过滤 |
+| Tag 唯一性 + O(1) 查找 | 强制全局唯一避免歧义；哈希索引保证代码级关键 Entity 查找为常数时间 |
+| Streaming 优先级队列 | 多 Sector 同时需要加载时按优先级排序（距离+屏幕占比+显式优先级+视线方向）；Critical Sector 无条件最高优先级 |
+| Variant 数据存储于 ECS 外部 | 变体数据量大（每 Entity 多套资源引用），存于 ECS 内会导致 Archetype 膨胀；外部存储 + 批量切换更高效 |
+| 每帧重建 Octree 而非增量更新 | Phase 0 优先正确性和简单性；增量更新引入边界情况（物体跨节点、节点合并/分裂）；后续 Phase 可基于 profiling 数据优化 |
+| Spatial Query Registry 支持自定义 Provider | 游戏系统可注册自己的空间查询回调（如水体、自定义触发器）；Scene 门面自动合并结果，无需修改引擎代码 |
 
 ---
 

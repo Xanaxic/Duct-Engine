@@ -14,101 +14,152 @@
 
 ```
 Duct Engine/
-├── engine/                        ← 引擎源码
-│   ├── core/                      ← L1: Core Foundation
-│   │   ├── math/
-│   │   ├── memory/
-│   │   ├── threading/
-│   │   ├── io/
-│   │   ├── log/
-│   │   └── profiler/
-│   ├── platform/                  ← L0: Platform (SDL3)
-│   ├── rendering/                 ← L2a/L2b/L4: Rendering (Vulkan)
-│   │   ├── rhi/                   ← L2a: RHI (duct_rhi)
-│   │   ├── gpu_bridge/            ← L2b: GPU Resource Bridge (duct_gpu_bridge)
-│   │   ├── frame_graph/           ← L2a: Frame Graph
-│   │   ├── pbr/                   ← L4: PBR (duct_scene_renderer)
-│   │   ├── lighting/              ← L4: Lighting (duct_scene_renderer)
-│   │   ├── shader/                ← L2a: Shader System
-│   │   └── post_process/          ← L4: Post-Processing (duct_postprocess)
-│   ├── ecs/                       ← L3: ECS Core
-│   ├── scene/                     ← L5: Scene & World
-│   ├── resource/                  ← L4: Resource Management
-│   ├── physics/                   ← L6: Physics (Jolt)
-│   ├── animation/                 ← L6: Animation
-│   ├── audio/                     ← L7: Audio
-│   ├── ui/                        ← L9: Runtime UI
-│   ├── scripting/                 ← L8: Scripting (Lua)
-│   ├── editor/                    ← L11: Editor Core
-│   ├── serialization/             ← L3: Reflection & Serialization
-│   ├── camera/                    ← L6: Camera
-│   ├── ai/                        ← L7: AI/Navigation
-│   ├── terrain/                   ← L7: Terrain
-│   ├── ocean/                     ← L7: Ocean
-│   ├── pcg/                       ← L7: Procedural Generation
-│   ├── blueprint/                 ← L10: Blueprint
-│   ├── sequencer/                 ← L11: Sequencer
-│   ├── network/                   ← L9: Networking
-│   ├── vfx/                       ← L5: VFX/Particles (duct_vfx)
-│   ├── save/                      ← L6: Save System
-│   ├── localization/              ← L7: Localization
-│   └── application/               ← L12: Application
+├── engine/                               ← 引擎源码 (all static library targets)
+│   ├── core/                             ← L1: Core Foundation (duct_core)
+│   │   ├── error/                        ←   Result<T>, ErrorCode, assert
+│   │   ├── math/                         ←   Vec2/3/4, Mat3/4, Quat, geometry, SIMD
+│   │   ├── memory/                       ←   Allocators: default, pool, linear
+│   │   ├── log/                          ←   Logging system + sinks
+│   │   ├── config/                       ←   CVar, engine_config
+│   │   ├── profiler/                     ←   Tracy profiler wrapper
+│   │   ├── io/                           ←   Virtual File System
+│   │   └── reflection/                   ←   Type Registry
+│   ├── platform/                         ← L0: Platform (duct_platform)
+│   │   └── sdl3/                         ←   SDL3 event converter + platform impl
+│   ├── rendering/                        ← L2: Rendering (Vulkan)
+│   │   ├── rhi/                          ← L2a: RHI interface headers (duct_rhi)
+│   │   ├── vulkan/                       ← L2a: Vulkan backend impl (compiled into duct_rhi)
+│   │   ├── frame_graph/                  ← L2a: Frame Graph (duct_frame_graph)
+│   │   └── gpu_bridge/                   ← L2b: GPU Resource Bridge (duct_gpu_bridge)
+│   ├── ecs/                              ← L3: ECS Core (future)
+│   ├── scene/                            ← L5: Scene & World (future)
+│   ├── resource/                         ← L4: Resource Management (future)
+│   ├── physics/                          ← L6: Physics / Jolt (future)
+│   ├── animation/                        ← L6: Animation (future)
+│   ├── audio/                            ← L7: Audio (future)
+│   ├── ui/                               ← L9: Runtime UI (future)
+│   ├── scripting/                        ← L8: Scripting / Lua (future)
+│   ├── editor/                           ← L11: Editor Core (future)
+│   ├── serialization/                    ← L3: Reflection & Serialization (future)
+│   ├── camera/                           ← L6: Camera (future)
+│   ├── ai/                               ← L7: AI/Navigation (future)
+│   ├── terrain/                          ← L7: Terrain (future)
+│   ├── ocean/                            ← L7: Ocean (future)
+│   ├── pcg/                              ← L7: Procedural Generation (future)
+│   ├── blueprint/                        ← L10: Blueprint (future)
+│   ├── sequencer/                        ← L11: Sequencer (future)
+│   ├── network/                          ← L9: Networking (future)
+│   ├── vfx/                              ← L5: VFX/Particles (future)
+│   ├── save/                             ← L6: Save System (future)
+│   ├── localization/                     ← L7: Localization (future)
+│   └── application/                      ← L12: Application + Game Loop (duct_application)
 │
-├── editor-app/                    ← 编辑器可执行文件
+├── editor-app/                           ← Editor executable (duct_editor)
 │   └── main.cpp
 │
-├── runtime-app/                   ← 纯运行时可执行文件（打包发布用）
+├── runtime-app/                          ← Pure runtime executable (duct_runtime)
 │   └── main.cpp
 │
-├── tests/                         ← 测试
+├── tests/                                ← Tests
 │   ├── unit/
+│   │   ├── core/                         ← Unit tests for duct_core
+│   │   ├── math/                         ← Unit tests for math types
+│   │   ├── platform/                     ← Unit tests for duct_platform
+│   │   └── rendering/                    ← Unit tests for duct_rhi / duct_frame_graph / duct_gpu_bridge
 │   ├── integration/
+│   │   └── rendering/                    ← GPU integration tests (off by default)
 │   └── benchmark/
+│       └── math/                         ← Math micro-benchmarks
 │
-├── tools/                         ← CLI 工具
+├── tools/                                ← CLI tools (future)
 │   ├── asset-cooker/
 │   ├── shader-compiler/
 │   └── scene-batcher/
 │
-├── shaders/                       ← Shader 源文件
+├── shaders/                              ← Shader source files
 │   ├── common/
 │   ├── pbr/
 │   ├── post_process/
 │   ├── ui/
 │   └── vfx/
 │
-├── extern/                        ← 第三方库（git submodule）
-│   ├── SDL/
-│   ├── vulkan-headers/
-│   ├── VulkanMemoryAllocator/
-│   ├── imgui/
-│   ├── sol2/
-│   ├── lua/
-│   ├── JoltPhysics/
-│   ├── miniaudio/
-│   ├── tracy/
-│   ├── zstd/
-│   ├── stb/
-│   ├── cgltf/
-│   └── toml11/
+├── extern/                               ← Third-party submodules + local vcpkg
+│   └── vcpkg/                            ← vcpkg as git submodule (toolchain + ports)
 │
-├── docs/                          ← 文档（当前）
+├── cmake/                                ← Shared CMake modules
+│   └── CompilerWarnings.cmake
+│
+├── config/                               ← Default engine configuration
+│   └── engine.toml
+│
+├── resources/                            ← Platform resources (icons, manifests)
+│   └── windows/
+│       ├── runtime.rc
+│       └── editor.rc
+│
+├── docs/                                 ← Documentation
 │   └── architecture/
 │
-├── CMakeLists.txt                 ← 根 CMake
-└── README.md
+├── CMakeLists.txt                        ← Root CMake
+├── CMakePresets.json                     ← CMake presets (debug, dev, release, ci)
+├── vcpkg.json                            ← vcpkg manifest (declarative dependencies)
+├── vcpkg-configuration.json              ← vcpkg custom registries / overlays
+├── .clang-format                         ← Formatting rules
+└── .clang-tidy                           ← Static analysis checks
 ```
 
-**三个可执行文件共享 `duct_engine` 静态库**，CMake target 依赖关系：
-  `duct_editor` → links `duct_engine` (with DUCT_EDITOR)
-  `duct_runtime` → links `duct_engine` (with DUCT_RUNTIME)
-  `duct_headless` → links `duct_engine` (with DUCT_HEADLESS)
+**CMake target dependency graph:**
 
-### 游戏项目目录（独立仓库）
+```
+duct_core  (L1: math, memory, error, log, config, profiler, vfs, type-registry)
+  |-- fmt (via vcpkg)
+  |-- zstd (via vcpkg)
+  |-- tracy (optional, off by default in Phase 0)
+
+duct_platform  (L0: SDL3 window, events, input, timing)
+  |-- duct_core
+  |-- SDL3::SDL3 (via vcpkg, with vulkan feature)
+
+duct_rhi  (L2a: Vulkan RHI + Vulkan backend)
+  |-- duct_core
+  |-- duct_platform
+  |-- Vulkan::Vulkan (via vcpkg)
+  |-- VulkanMemoryAllocator (via vcpkg, header-only)
+
+duct_frame_graph  (L2a: Frame Graph)
+  |-- duct_core
+  |-- duct_rhi
+
+duct_gpu_bridge  (L2b: GPU Resource Bridge)
+  |-- duct_core
+  |-- duct_rhi
+
+duct_application  (L12: Application shell + game loop)
+  |-- duct_core
+  |-- duct_platform
+  |-- duct_rhi
+
+duct_runtime  (executable: pure runtime, no editor)
+  |-- duct_application
+
+duct_editor  (executable: editor mode, no headless yet)
+  |-- duct_core
+  |-- duct_platform
+  |-- duct_rhi
+```
+
+Key architectural points:
+- `duct_core` has no dependencies on any other engine module.
+- `duct_rhi` (L2a) and the ECS (L3, future) are **independent** -- no dependency between them.
+- `duct_frame_graph` and `duct_gpu_bridge` each depend on `duct_rhi` but not on each other.
+- `duct_application` links `duct_core`, `duct_platform`, and `duct_rhi` -- it is the common shell for both editor and runtime.
+- All targets are `STATIC` libraries except the two executables (`duct_runtime`, `duct_editor`).
+
+### Game Project Directory (Separate Repository)
 
 ```
 MyGame/
-├── assets/                        ← 游戏资产（源格式）
+├── assets/                        ← Game assets (source format)
 │   ├── textures/
 │   ├── models/
 │   ├── materials/
@@ -118,197 +169,858 @@ MyGame/
 │   ├── scenes/
 │   ├── prefabs/
 │   ├── fonts/
-│   └── shaders/                   ← 项目特定 Shader
+│   └── shaders/                   ← Project-specific shaders
 │
-├── cooked/                        ← Cook 后资产（gitignore）
+├── cooked/                        ← Cooked assets (gitignored)
 │
 ├── config/
 │   ├── engine.toml
 │   ├── input.toml
 │   └── project.toml
 │
-├── src/                           ← C++ 游戏代码
+├── src/                           ← C++ game code
 │   └── game_main.cpp
 │
-├── CMakeLists.txt                 ← 引用 Duct Engine CMake
-└── game.toml                      ← 项目描述文件
+├── CMakeLists.txt                 ← References Duct Engine CMake
+└── game.toml                      ← Project descriptor
 ```
 
 ---
 
-## 构建系统：CMake
+## Build System: CMake
 
-### 选择 CMake 的理由
+### Why CMake
 
-| 候选 | 评价 |
-|------|------|
-| **CMake** | 行业标准，几乎所有 C++ 库支持，IDE 集成好（CLion/VS/VSCode） |
-| Premake | Lua 脚本，简单但生态小 |
-| xmake | 现代，但社区小 |
-| Bazel | Google 用，但配置繁重 |
+| Candidate | Assessment |
+|-----------|------------|
+| **CMake** | Industry standard, near-universal C++ library support, excellent IDE integration (CLion / VS / VSCode) |
+| Premake | Lua scripting, simple but small ecosystem |
+| xmake | Modern, but small community |
+| Bazel | Used by Google, but heavy configuration |
 
-**选 CMake**。最低 CMake 版本：3.21（支持 `CMAKE_CXX_STANDARD` 等）。
+**Selected: CMake.** Minimum version: 3.21 (required for `CMAKE_CXX_STANDARD` with C++20, presets JSON support).
 
-### 编译器和标准
+### Compilers and Standard
 
-| 平台 | 编译器 | C++ 标准 |
-|------|--------|---------|
-| Windows | MSVC 2022+ / Clang 16+ | **C++20** |
+| Platform | Compiler | C++ Standard |
+|----------|----------|-------------|
+| Windows | MSVC 2022+ (17.x) / Clang 16+ | **C++20** |
 | Linux | GCC 13+ / Clang 16+ | **C++20** |
 
-**C++20 关键特性使用**：concepts、`std::span`、`constexpr` 增强、`std::format`。
+**Key C++20 features used:** concepts, `std::span`, `constexpr` enhancements, `std::format`, `std::source_location`.
 
-### 核心 CMake 结构
+### Root CMakeLists.txt Structure
+
+The root `CMakeLists.txt` sets up the project-wide configuration and delegates to subdirectories:
 
 ```cmake
-# 根 CMakeLists.txt
 cmake_minimum_required(VERSION 3.21)
-project(DuctEngine LANGUAGES CXX)
+
+# Local vcpkg toolchain auto-detection
+set(DUCT_LOCAL_VCPKG_TOOLCHAIN
+    "${CMAKE_CURRENT_LIST_DIR}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake")
+
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND EXISTS "${DUCT_LOCAL_VCPKG_TOOLCHAIN}")
+    set(CMAKE_TOOLCHAIN_FILE "${DUCT_LOCAL_VCPKG_TOOLCHAIN}"
+        CACHE FILEPATH "Duct Engine vcpkg toolchain")
+endif()
+
+project(DuctEngine VERSION 0.1.0 LANGUAGES CXX)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# 引擎库
-add_library(duct_engine STATIC)
-target_sources(duct_engine PRIVATE
-    engine/core/math/vec3.cpp
-    engine/core/memory/allocator.cpp
-    ...
+# Default to Debug if no build type specified
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+
+set_property(GLOBAL PROPERTY USE_FOLDERS ON)
+
+# Project options
+option(DUCT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+option(DUCT_ENABLE_TESTS "Build Duct Engine tests" ON)
+option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires Vulkan GPU and display)" OFF)
+
+include(CompilerWarnings)
+
+# Platform-specific
+if(WIN32)
+    enable_language(RC)
+endif()
+
+# Subdirectories
+add_subdirectory(engine)
+add_subdirectory(runtime-app)
+add_subdirectory(editor-app)
+
+if(DUCT_ENABLE_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+```
+
+### Engine Libraries: Modular Static Targets
+
+Each engine module is a **separate `STATIC` library target**. There is no monolithic `duct_engine` library. This design enables:
+- **Incremental linking** -- changing one module does not relink everything.
+- **Explicit dependency tracking** -- CMake propagates dependencies correctly.
+- **Test isolation** -- each test executable links only the modules it needs.
+
+#### duct_core (L1: Core Foundation)
+
+```cmake
+add_library(duct_core STATIC
+    core.cpp core.h
+    error/assert.h error/error.cpp error/error_code.h error/result.h
+    math/vec2.h math/vec3.h math/vec4.h
+    math/mat3.h math/mat4.h math/quat.h math/dual_quat.h
+    math/color.h math/constants.h math/curves.h math/geometry.h
+    math/geometry_primitives.h math/intersections.h math/math.h
+    math/math_utils.h math/noise.h math/random.h
+    math/simd.h math/simd_math.h math/simd_math.cpp math/swizzle.h
+    math/int2.h math/int3.h math/int4.h
+    math/double2.h math/double3.h math/double4.h
+    memory/allocator.h memory/default_allocator.h memory/default_allocator.cpp
+    memory/pool_allocator.h memory/pool_allocator.cpp
+    memory/linear_allocator.h memory/linear_allocator.cpp
+    memory/memory.h memory/memory.cpp
+    log/log.cpp log/log.h log/log_sinks.cpp log/log_sinks.h
+    config/cvar.h config/cvar.cpp config/engine_config.h config/engine_config.cpp
+    profiler/profiler.h profiler/profiler.cpp
+    io/vfs.h io/vfs.cpp
+    reflection/type_registry.h reflection/type_registry.cpp
 )
 
-# 编辑器可执行文件
-add_executable(duct_editor editor-app/main.cpp)
-target_link_libraries(duct_editor PRIVATE duct_engine)
+target_include_directories(duct_core PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(duct_core PUBLIC cxx_std_20)
 
-# 运行时可执行文件（发布用，不含编辑器模块）
-add_executable(duct_runtime runtime-app/main.cpp)
-target_link_libraries(duct_runtime PRIVATE duct_engine)
+# Build-config conditional defines
+target_compile_definitions(duct_core PUBLIC
+    $<$<CONFIG:Debug>:DUCT_DEBUG>
+    $<$<CONFIG:RelWithDebInfo>:DUCT_DEVELOPMENT>
+    $<$<CONFIG:Release>:DUCT_RELEASE>
+)
+
+# Platform conditional defines
+if(WIN32)
+    target_compile_definitions(duct_core PUBLIC DUCT_PLATFORM_WINDOWS)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(duct_core PUBLIC DUCT_PLATFORM_LINUX)
+endif()
+
+# Tracy profiler (off by default in Phase 0)
+option(DUCT_ENABLE_PROFILING "Enable Tracy profiler integration" OFF)
+if(DUCT_ENABLE_PROFILING)
+    find_package(Tracy CONFIG REQUIRED)
+    target_compile_definitions(duct_core PUBLIC DUCT_ENABLE_PROFILING)
+    target_link_libraries(duct_core PUBLIC Tracy::TracyClient)
+endif()
+
+duct_set_target_warnings(duct_core)
+```
+
+Public include root: `${PROJECT_SOURCE_DIR}` -- all headers are included as `engine/core/math/vec3.h`, etc.
+
+#### duct_platform (L0: Platform / SDL3)
+
+```cmake
+add_library(duct_platform STATIC
+    platform.cpp platform.h
+    timer.cpp timer.h
+    event.cpp event.h
+    input.cpp input.h window.h
+    sdl3/sdl3_platform.h sdl3/sdl3_event_converter.h sdl3/sdl3_event_converter.cpp
+)
+
+find_package(SDL3 CONFIG REQUIRED)
+target_include_directories(duct_platform PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(duct_platform PUBLIC cxx_std_20)
+target_link_libraries(duct_platform PUBLIC duct_core SDL3::SDL3)
+duct_set_target_warnings(duct_platform)
+```
+
+#### duct_rhi (L2a: Vulkan RHI)
+
+```cmake
+add_library(duct_rhi STATIC
+    rhi/headers...
+    ../vulkan/vk_*.h ../vulkan/vk_*.cpp   # Vulkan backend sources are in rhi target
+)
+
+find_package(Vulkan REQUIRED)
+target_include_directories(duct_rhi PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(duct_rhi PUBLIC cxx_std_20)
+target_link_libraries(duct_rhi PUBLIC duct_core Vulkan::Vulkan duct_platform)
+duct_set_target_warnings(duct_rhi)
+```
+
+Note: The Vulkan backend sources live in `engine/rendering/vulkan/` but are compiled directly into the `duct_rhi` target (using a `TREE ${CMAKE_CURRENT_SOURCE_DIR}/..` source group for IDE folder display). There is no separate `duct_vulkan` library -- Vulkan is the only backend.
+
+#### duct_frame_graph (L2a: Frame Graph)
+
+```cmake
+add_library(duct_frame_graph STATIC
+    frame_graph.h frame_graph.cpp
+)
+
+target_include_directories(duct_frame_graph PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(duct_frame_graph PUBLIC cxx_std_20)
+target_link_libraries(duct_frame_graph PUBLIC duct_core duct_rhi)
+duct_set_target_warnings(duct_frame_graph)
+```
+
+#### duct_gpu_bridge (L2b: GPU Resource Bridge)
+
+```cmake
+add_library(duct_gpu_bridge STATIC
+    gpu_resource_bridge.h gpu_resource_bridge.cpp
+)
+
+target_include_directories(duct_gpu_bridge PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(duct_gpu_bridge PUBLIC cxx_std_20)
+target_link_libraries(duct_gpu_bridge PUBLIC duct_core duct_rhi)
+duct_set_target_warnings(duct_gpu_bridge)
+```
+
+#### duct_application (L12: Application Shell)
+
+```cmake
+add_library(duct_application STATIC
+    application.cpp application.h application_internal.h
+    game_loop.h game_loop.cpp
+)
+
+target_include_directories(duct_application PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(duct_application PUBLIC cxx_std_20)
+target_link_libraries(duct_application PUBLIC duct_core duct_platform duct_rhi)
+duct_set_target_warnings(duct_application)
+```
+
+### Executable Targets
+
+```cmake
+# Runtime executable (pure player, no editor modules)
+add_executable(duct_runtime main.cpp)
+target_link_libraries(duct_runtime PRIVATE duct_application)
 target_compile_definitions(duct_runtime PRIVATE DUCT_RUNTIME)
+
+# Editor executable (includes editor modules, links engine libs directly)
+add_executable(duct_editor main.cpp)
+target_link_libraries(duct_editor PRIVATE duct_core duct_platform duct_rhi)
+target_compile_definitions(duct_editor PRIVATE DUCT_EDITOR)
 ```
 
-### 编译选项
+**Difference between runtime and editor:**
+- `duct_runtime` links `duct_application` (which brings in `duct_core` + `duct_platform` + `duct_rhi`) and defines `DUCT_RUNTIME`. It is the stripped-down player shipped to end users.
+- `duct_editor` links engine libraries **directly** (`duct_core`, `duct_platform`, `duct_rhi`) and defines `DUCT_EDITOR`. It will eventually also link editor-specific libraries (`duct_editor_core`, ImGui, etc.) -- this direct linkage gives the editor explicit control over its dependency surface.
+
+A **headless** variant (`duct_headless`) is planned for dedicated server, CI testing, and asset cooking scenarios. It will exclude all rendering and windowing dependencies:
 
 ```
-Debug:       -O0 -g -DDUCT_DEBUG -fsanitize=address (ASan)
-Development: -O2 -g -DDUCT_DEVELOPMENT
-Release:     -O3 -DNDEBUG -DDUCT_RELEASE
-
-Windows: /W4 /WX (MSVC) 或 -Wall -Werror (Clang)
-Linux:   -Wall -Wextra -Wpedantic -Werror
+duct_headless (planned) → duct_core + duct_platform (event loop only, no window)
+                         defines DUCT_HEADLESS
 ```
 
-### 条件编译宏
+### Build Configurations and Compile Defines
 
-| 宏 | 含义 |
-|----|------|
-| `DUCT_DEBUG` | Debug 构建（断言、检漏、日志 Verbose） |
-| `DUCT_DEVELOPMENT` | 开发构建（编辑器 + Profiler + Hot Reload） |
-| `DUCT_RELEASE` | 发布构建（最优化，无调试功能） |
-| `DUCT_EDITOR` | 包含编辑器模块 |
-| `DUCT_RUNTIME` | 纯运行时，不含编辑器 |
-| `DUCT_PLATFORM_WINDOWS` | Windows 平台代码 |
-| `DUCT_PLATFORM_LINUX` | Linux 平台代码 |
+| CMake Build Type | C++ Macro | Optimization | Assertions | Purpose |
+|------------------|-----------|-------------|------------|---------|
+| `Debug` | `DUCT_DEBUG` | -O0 | Enabled | Development, ASan, Tracy |
+| `RelWithDebInfo` | `DUCT_DEVELOPMENT` | -O2 | Enabled | Profiling, QA testing, editor dev builds |
+| `Release` | `DUCT_RELEASE` | -O3 | Compiled out | Final shipping binary |
+
+**Conditional compilation macros:**
+
+| Macro | Defined When | Meaning |
+|-------|-------------|---------|
+| `DUCT_DEBUG` | `CMAKE_BUILD_TYPE=Debug` | Debug build (verbose logging, leak detection, full asserts) |
+| `DUCT_DEVELOPMENT` | `CMAKE_BUILD_TYPE=RelWithDebInfo` | Development build (editor + profiler + hot reload) |
+| `DUCT_RELEASE` | `CMAKE_BUILD_TYPE=Release` | Release build (max optimization, no debug features) |
+| `DUCT_EDITOR` | Target = `duct_editor` | Include editor modules and editor-specific code paths |
+| `DUCT_RUNTIME` | Target = `duct_runtime` | Pure runtime, no editor code compiled in |
+| `DUCT_PLATFORM_WINDOWS` | `WIN32` is true | Windows platform code paths |
+| `DUCT_PLATFORM_LINUX` | `UNIX AND NOT APPLE` | Linux platform code paths |
+| `DUCT_ENABLE_PROFILING` | `DUCT_ENABLE_PROFILING=ON` | Tracy profiler instrumentation enabled |
 
 ---
 
-## 第三方依赖管理
+## CMake Preset System
 
-### 方案：vcpkg (manifest mode)
+All presets use the **Ninja** generator for fast, parallel builds. Presets are defined in `CMakePresets.json` (version 3).
+
+### Configure Presets
 
 ```
-vcpkg.json 在项目根目录:
+┌─────────────────────┐
+│  debug              │  base preset: Debug, Ninja, build/debug
+│  development        │  base preset: RelWithDebInfo, Ninja, build/development
+│  release            │  base preset: Release, Ninja, build/release
+└─────────┬───────────┘
+          │ inherits
+    ┌─────┴──────────────┐
+    │  debug-vcpkg       │  local vcpkg toolchain (extern/vcpkg/...)
+    │  debug-vcpkg-env   │  external vcpkg via VCPKG_ROOT env var
+    │  clangd            │  Debug + local vcpkg, for IDE IntelliSense (build/clangd)
+    └────────────────────┘
+          │ inherits
+    ┌─────┴──────────────┐
+    │  ci                │  inherits debug-vcpkg-env, build/ci
+    │  debug-vcpkg-gpu   │  inherits debug-vcpkg + DUCT_ENABLE_GPU_TESTS=ON
+    └────────────────────┘
+```
+
+### Build Presets
+
+| Preset Name | Configure Preset | Configuration |
+|-------------|-----------------|---------------|
+| `debug` | `debug` | Debug |
+| `development` | `development` | RelWithDebInfo |
+| `release` | `release` | Release |
+| `debug-vcpkg` | `debug-vcpkg` | Debug |
+| `debug-vcpkg-env` | `debug-vcpkg-env` | Debug |
+| `ci` | `ci` | (inherited) |
+| `debug-vcpkg-gpu` | `debug-vcpkg-gpu` | Debug |
+
+### Test Presets
+
+| Preset Name | Configure Preset | Notes |
+|-------------|-----------------|-------|
+| `debug` | `debug` | All unit + benchmark tests, `--output-on-failure` |
+| `ci` | `ci` | CI test run, `--output-on-failure` |
+| `debug-gpu` | `debug-vcpkg-gpu` | GPU tests only (label filter: `gpu`), `--output-on-failure` |
+
+### Daily Usage
+
+```bash
+# Preferred: local vcpkg (self-contained, no env setup)
+cmake --preset debug-vcpkg
+cmake --build --preset debug-vcpkg
+
+# Alternative: external vcpkg via VCPKG_ROOT
+cmake --preset debug-vcpkg-env
+cmake --build --preset debug-vcpkg-env
+
+# Run all unit + benchmark tests
+ctest --preset debug --output-on-failure
+
+# Run GPU integration tests (requires Vulkan GPU + display)
+cmake --preset debug-vcpkg-gpu
+cmake --build --preset debug-vcpkg-gpu
+ctest --preset debug-gpu
+
+# IDE intellisense (build/clangd with compile_commands.json)
+cmake --preset clangd
+```
+
+---
+
+## Third-Party Dependency Management
+
+### Scheme: vcpkg (Manifest Mode)
+
+Dependencies are declared declaratively in `vcpkg.json` at the project root. The vcpkg toolchain is provided as a git submodule at `extern/vcpkg/`. This is the **only** supported dependency mechanism for the engine.
+
+### Actual vcpkg.json
+
+```json
 {
   "name": "duct-engine",
   "version": "0.1.0",
   "dependencies": [
-    "sdl3",
+    {
+      "name": "sdl3",
+      "features": ["vulkan"]
+    },
     "vulkan-headers",
     "vulkan-memory-allocator",
-    "imgui[docking-experimental]",
-    "lua",
-    "sol2",
-    "joltphysics",
-    "miniaudio",
+    "fmt",
+    "doctest",
     "tracy",
     "zstd",
-    "stb",
-    "cgltf",
-    "toml11"
+    "entt"
   ]
 }
 ```
 
-**优点**：声明式、版本锁定、跨平台、CMake 原生集成。
+**Dependency responsibilities:**
 
-### 备选依赖（按需引入）
+| Package | Version Strategy | Used By | Notes |
+|---------|-----------------|---------|-------|
+| `sdl3` + `[vulkan]` | vcpkg baseline | `duct_platform`, `duct_rhi` | Vulkan feature flag required for `SDL_Window` with `VkSurfaceKHR` |
+| `vulkan-headers` | vcpkg baseline | `duct_rhi` | Header-only; Vulkan 1.3 required |
+| `vulkan-memory-allocator` | vcpkg baseline | `duct_rhi` | Header-only; GPU memory allocation |
+| `fmt` | vcpkg baseline | `duct_core` | Compile-time format strings, used by logging + type system |
+| `doctest` | vcpkg baseline | All test targets | Single-header test framework, linked via CMake |
+| `tracy` | vcpkg baseline | `duct_core` (optional) | Profiler client; off by default (`DUCT_ENABLE_PROFILING`) |
+| `zstd` | vcpkg baseline | `duct_core` | Compression for VFS and save system |
+| `entt` | vcpkg baseline | Future ECS module | Header-only; not yet linked to any target (Phase 0) |
 
-| 库 | 用途 | 何时引入 |
-|----|------|---------|
-| `assimp` | 3D 模型导入 | Cook 阶段 |
-| `meshoptimizer` | Mesh 优化 | Cook 阶段 |
-| `DirectXShaderCompiler` | HLSL→SPIR-V | Shader 编译 |
-| `RecastDetour` | NavMesh 生成/寻路 | AI/Navigation |
-| `EnTT` | 备选 ECS（如果自研遇到瓶颈） | 后期评估 |
-| `spdlog` | 备选日志库 | 如果自研日志不够 |
+**Advantages of manifest-mode vcpkg:**
+- Declarative, version-locked via baseline
+- Cross-platform (Windows + Linux)
+- Native CMake integration (toolchain file)
+- Local submodule = no system-wide install required
+- CI-friendly (single command reproducibility)
+
+### Planned Dependencies (Phased Introduction)
+
+| Library | Purpose | Phase |
+|---------|---------|-------|
+| `imgui[docking-experimental]` | Editor UI, runtime debug UI | Phase 2+ |
+| `lua` + `sol2` | Scripting runtime | Phase 3+ |
+| `joltphysics` | Physics simulation | Phase 4+ |
+| `miniaudio` | Audio playback | Phase 5+ |
+| `stb` | Image loading (PNG, JPEG, HDR) | Phase 5+ |
+| `cgltf` | glTF model loading | Phase 5+ |
+| `toml11` | TOML config parsing | Phase 5+ (if self-written TOML parser is insufficient) |
+| `DirectXShaderCompiler` | HLSL to SPIR-V compilation | Shader tooling |
+| `meshoptimizer` | Mesh optimization (LOD, quantization) | Asset cooking |
+| `RecastDetour` | NavMesh generation and pathfinding | AI/Navigation |
 
 ---
 
-## 引擎与游戏项目边界
+## Compiler Warnings and Static Analysis
 
-| 层次 | 内容 | 谁维护 |
-|------|------|--------|
-| 引擎核心 (L0–L3) | 平台、核心、渲染RHI/GPU Bridge、ECS、序列化 | 引擎开发 |
-| 引擎功能 (L4–L12) | 资源、场景渲染、场景、物理、动画、音频、UI、脚本、编辑器 | 引擎开发 |
-| 游戏特定 System | 自定义 ECS System | 游戏开发 |
-| 游戏特定 Component | 自定义数据结构 | 游戏开发 |
-| 游戏资产 | 纹理、模型、场景 | 美术/策划 |
+### Compiler Warnings
 
-**引擎暴露给游戏**：
-- 头文件（`engine/` 下各模块 `include/`）
-- 静态库 (`libduct_engine.a`)
-- CMake 包 (`find_package(DuctEngine)`)
+Defined in `cmake/CompilerWarnings.cmake` as a reusable CMake function:
+
+```cmake
+function(duct_set_target_warnings target_name)
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE /W4)
+        if(DUCT_WARNINGS_AS_ERRORS)
+            target_compile_options(${target_name} PRIVATE /WX)
+        endif()
+    else()
+        target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic)
+        if(DUCT_WARNINGS_AS_ERRORS)
+            target_compile_options(${target_name} PRIVATE -Werror)
+        endif()
+    endif()
+endfunction()
+```
+
+Every engine and test target calls `duct_set_target_warnings(target_name)`. The `DUCT_WARNINGS_AS_ERRORS` option (default ON) promotes all warnings to errors, enforced in both local dev and CI.
+
+### clang-tidy
+
+The `.clang-tidy` configuration at the project root enables the following checks:
+
+```yaml
+Checks: >
+  clang-analyzer-*,
+  bugprone-*,
+  -performance-enum-size,
+  performance-*,
+  modernize-*
+WarningsAsErrors: ''
+HeaderFilterRegex: 'engine/.*'
+```
+
+**Check categories:**
+- `clang-analyzer-*` -- all Clang Static Analyzer checks (null dereference, use-after-free, memory leaks)
+- `bugprone-*` -- bug-prone patterns (incorrect rounding, swapped arguments, macro misuse)
+- `performance-*` (except `performance-enum-size`) -- performance anti-patterns (unnecessary copies, pass-by-value for large objects)
+- `modernize-*` -- modern C++ recommendations (use nullptr, override, range-based for)
+
+**Scope:** `HeaderFilterRegex: 'engine/.*'` limits checks to engine source headers, excluding third-party code from `extern/`.
+
+Run clang-tidy manually (not integrated into the build, to avoid slowing compilation):
+
+```bash
+# Run on all engine sources
+clang-tidy -p build/clangd engine/core/math/vec3.cpp
+
+# Run on a specific module
+find engine/core -name '*.cpp' | xargs clang-tidy -p build/clangd
+```
+
+### clang-format
+
+The `.clang-format` configuration enforces consistent formatting:
+
+```yaml
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+AllowShortFunctionsOnASingleLine: Inline
+BreakBeforeBraces: Attach
+PointerAlignment: Left
+```
+
+Key deviations from pure LLVM style:
+- 4-space indent (LLVM default is 2)
+- 100-column limit (LLVM default is 80)
+- Left-aligned pointers (`int* p` not `int *p`)
+
+Enforcement is done via CI check (staged for Phase 1). Pre-commit formatting:
+
+```bash
+# Format all engine sources
+find engine -name '*.cpp' -o -name '*.h' | xargs clang-format -i
+
+# Check only (CI mode)
+find engine -name '*.cpp' -o -name '*.h' | xargs clang-format --dry-run --Werror
+```
 
 ---
 
-## 编码规范
+## Test Infrastructure
 
-### 命名约定
+### Test Framework
 
-| 类型 | 规则 | 示例 |
-|------|------|------|
-| 命名空间 | lowercase | `duct::ecs` |
-| 类/结构体 | PascalCase | `World`, `TransformComponent` |
-| 函数/方法 | PascalCase | `CreateEntity()`, `GetComponent()` |
-| 成员变量 | camelCase 后缀 `_` | `entityId_`, `poolSize_` |
-| 常量 | kPascalCase | `kMaxEntities` |
-| 宏 | ALL_CAPS | `DUCT_REFLECT_BEGIN` |
-| 文件名 | snake_case | `transform_component.h` |
+All tests use **doctest** (vcpkg dependency). It is a single-header, C++17-compatible, lightweight test framework selected for fast compilation and minimal overhead.
 
-### 头文件组织
+### Test Organization
+
+```
+tests/
+├── unit/                    ← Fast, no I/O, no GPU, no window
+│   ├── core/                ← Tests for duct_core (Result<T>, assert, log, allocators, CVar, VFS, type registry, profiler, engine config)
+│   ├── math/                ← Tests for math types (Vec2/3/4, Mat3/4, Quat, geometry, SIMD, swizzle, curves, noise, random, picking, culling, BVH, etc.)
+│   ├── platform/            ← Tests for duct_platform (timer, platform types, event queue, input snapshot)
+│   └── rendering/           ← Unit tests for duct_rhi / duct_frame_graph / duct_gpu_bridge (types, resource descriptors, frame graph logic)
+├── integration/
+│   └── rendering/           ← GPU integration tests (Vulkan clear, triangle via frame graph)
+└── benchmark/
+    └── math/                ← Micro-benchmarks (Mat4, Vec3, SIMD, culling, BVH, noise)
+```
+
+### Test Labeling System
+
+Each test is registered with one or more labels via `set_tests_properties()`:
+
+| Label | Meaning | Example Tests |
+|-------|---------|--------------|
+| `unit` | Fast deterministic test, no external resources | All tests under `tests/unit/` |
+| `integration` | Requires Vulkan GPU + display | `duct_test_vulkan_clear`, `duct_test_triangle_frame_graph` |
+| `benchmark` | Performance micro-benchmark | `duct_bench_mat4`, `duct_bench_vec3` |
+| `vulkan` | Vulkan-dependent | Integration rendering tests |
+| `gpu` | Requires a physical GPU | All integration tests |
+| `window` | Requires a display/window | All integration tests |
+
+Label-based filtering:
+
+```bash
+# Run only unit tests
+ctest --test-dir build/debug -L unit --output-on-failure
+
+# Run only benchmarks
+ctest --test-dir build/debug -L benchmark --output-on-failure
+
+# Run GPU tests (requires DUCT_ENABLE_GPU_TESTS=ON)
+ctest --test-dir build/debug -L gpu --output-on-failure
+```
+
+### GPU Test Gating
+
+GPU/integration tests are **disabled by default** through CMake generator expressions:
+
+```cmake
+set_tests_properties(duct_test_vulkan_clear PROPERTIES
+    LABELS "integration;vulkan;gpu;window"
+    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+)
+```
+
+This ensures CI without a GPU can still run all unit tests. Enable GPU tests only when you have a Vulkan-capable GPU and a display available:
+
+```bash
+cmake --preset debug-vcpkg-gpu
+cmake --build --preset debug-vcpkg-gpu
+ctest --preset debug-gpu
+```
+
+### Test Executable Conventions
+
+- **One executable per test file** -- e.g., `test_vec3.cpp` produces `duct_test_vec3`.
+- Each executable links **only** the engine libraries it needs (not all of them).
+- Pattern:
+  ```cmake
+  add_executable(duct_test_vec3 test_vec3.cpp)
+  target_link_libraries(duct_test_vec3 PRIVATE duct_core)
+  duct_set_target_warnings(duct_test_vec3)
+  add_test(NAME duct_test_vec3 COMMAND duct_test_vec3)
+  set_tests_properties(duct_test_vec3 PROPERTIES LABELS unit)
+  ```
+
+---
+
+## How to Add a New Engine Module
+
+Use this step-by-step guide to add a new module (e.g., `duct_physics` at L6). The pattern is derived from the existing modules.
+
+### Step 1: Confirm Layer and Dependencies
+
+Identify the module's layer and what it depends on:
+
+| Module | Layer | Depends On |
+|--------|-------|-----------|
+| Example: `physics` | L6 | `duct_core`, `duct_platform` (for timing), JoltPhysics |
+
+### Step 2: Create Directory and Source Files
+
+```
+engine/physics/
+├── physics.h              ← Public interface header
+├── physics.cpp            ← Implementation
+├── physics_world.h        ← Sub-component header
+├── physics_world.cpp      ← Sub-component implementation
+└── CMakeLists.txt         ← Module CMake
+```
+
+### Step 3: Write the CMakeLists.txt
+
+Follow the pattern established by existing modules:
+
+```cmake
+# engine/physics/CMakeLists.txt
+add_library(duct_physics STATIC
+    physics.h
+    physics.cpp
+    physics_world.h
+    physics_world.cpp
+)
+
+# Find vcpkg-provided packages
+find_package(JoltPhysics CONFIG REQUIRED)
+
+# Public include root is always the project root
+target_include_directories(duct_physics PUBLIC
+    ${PROJECT_SOURCE_DIR}
+)
+
+target_compile_features(duct_physics PUBLIC cxx_std_20)
+
+# Dependencies: duct_core always, plus any other engine modules and external libs
+target_link_libraries(duct_physics PUBLIC
+    duct_core
+    duct_platform
+    JoltPhysics::JoltPhysics
+)
+
+# Always apply compiler warnings
+duct_set_target_warnings(duct_physics)
+
+# Optional: IDE folder grouping
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    physics.h
+    physics.cpp
+    physics_world.h
+    physics_world.cpp
+)
+```
+
+**Rules for module CMakeLists.txt:**
+1. **Include root** is always `${PROJECT_SOURCE_DIR}` -- never relative or `${CMAKE_CURRENT_SOURCE_DIR}`.
+2. **Always PUBLIC** for `target_include_directories` and `target_link_libraries` -- consumers need transitive access.
+3. **Always call `duct_set_target_warnings()`** on the target.
+4. **Use `cxx_std_20`** via `target_compile_features` for toolchain-agnostic C++20 enforcement.
+5. **Use `source_group(TREE ...)`** for clean IDE folder display (maps source files to their directory tree).
+
+### Step 4: Register in the Engine CMakeLists.txt
+
+Add the subdirectory to `engine/CMakeLists.txt`:
+
+```cmake
+# engine/CMakeLists.txt
+add_subdirectory(core)
+add_subdirectory(platform)
+add_subdirectory(rendering)
+add_subdirectory(application)
+add_subdirectory(physics)       # <-- added
+```
+
+### Step 5: Add Tests
+
+Create test directory and add to `tests/unit/CMakeLists.txt` or `tests/integration/CMakeLists.txt`:
+
+```
+tests/unit/physics/
+├── CMakeLists.txt
+├── test_physics_world.cpp
+└── test_physics_collision.cpp
+```
+
+```cmake
+# tests/unit/physics/CMakeLists.txt
+add_executable(duct_test_physics_world
+    test_physics_world.cpp
+)
+target_link_libraries(duct_test_physics_world PRIVATE
+    duct_core
+    duct_physics
+)
+duct_set_target_warnings(duct_test_physics_world)
+add_test(NAME duct_test_physics_world COMMAND duct_test_physics_world)
+set_tests_properties(duct_test_physics_world PROPERTIES LABELS unit)
+```
+
+Register the test subdirectory in `tests/unit/CMakeLists.txt`:
+
+```cmake
+# tests/unit/CMakeLists.txt
+add_subdirectory(core)
+add_subdirectory(math)
+add_subdirectory(platform)
+add_subdirectory(rendering)
+add_subdirectory(physics)       # <-- added
+```
+
+### Step 6: Add to vcpkg.json (if new external dependency)
+
+If the module requires a new vcpkg package that is not yet in `vcpkg.json`, add it:
+
+```json
+{
+  "dependencies": [
+    ...
+    "joltphysics"    // <-- added
+  ]
+}
+```
+
+Then re-run CMake configure to let vcpkg fetch and build the new dependency.
+
+### Step 7: Update Application Linkage (if applicable)
+
+If the new module should be available in the runtime or editor executable, add it to the appropriate target:
+
+```cmake
+# For runtime (via application shell):
+# engine/application/CMakeLists.txt
+target_link_libraries(duct_application PUBLIC
+    duct_core
+    duct_platform
+    duct_rhi
+    duct_physics       # <-- added
+)
+
+# For editor (direct linkage):
+# editor-app/CMakeLists.txt -- editor links engine libs explicitly
+```
+
+---
+
+## CI Build Matrix
+
+### Platforms and Compilers
+
+| OS | Compiler | Build Config | vcpkg Mode | Tests |
+|----|----------|-------------|-----------|-------|
+| Windows Server 2022 | MSVC 2022 (19.x) | Debug, Release | `VCPKG_ROOT` env | Unit only |
+| Windows Server 2022 | Clang 17 | Debug | `VCPKG_ROOT` env | Unit only |
+| Ubuntu 24.04 | GCC 14 | Debug, Release | `VCPKG_ROOT` env | Unit only |
+| Ubuntu 24.04 | Clang 18 | Debug | `VCPKG_ROOT` env | Unit only |
+
+### What CI Does
+
+For each matrix entry:
+1. Restore vcpkg packages (`vcpkg install --triplet <triplet>`).
+2. Configure with `cmake --preset ci` (which sets `CMAKE_TOOLCHAIN_FILE=$env{VCPKG_ROOT}`).
+3. Build with `cmake --build --preset ci`.
+4. Run `ctest --preset ci --output-on-failure` (unit + benchmark tests only; no GPU).
+5. (Planned) Run `clang-format --dry-run -Werror` format check.
+
+### Why No GPU Tests in CI
+
+GPU tests require a physical Vulkan-capable GPU and a window system (display server). CI runners are headless. GPU tests run on demand on developer machines with `--preset debug-vcpkg-gpu`.
+
+---
+
+## Engine vs. Game Project Boundary
+
+| Layer | Content | Maintained By |
+|-------|---------|--------------|
+| Engine core (L0-L3) | Platform, core, rendering RHI/GPU Bridge, ECS, serialization | Engine development |
+| Engine features (L4-L12) | Resources, scene rendering, scene, physics, animation, audio, UI, scripting, editor | Engine development |
+| Game-specific Systems | Custom ECS Systems | Game development |
+| Game-specific Components | Custom data structures | Game development |
+| Game assets | Textures, models, scenes | Artists / Designers |
+
+**Engine exposes to games:**
+- Public headers (`engine/<module>/` include directory)
+- Static libraries (e.g., `duct_core`, `duct_platform`, etc.)
+- CMake integration (`find_package` or `add_subdirectory`)
+
+---
+
+## Code Conventions
+
+### Naming Conventions
+
+| Category | Rule | Example |
+|----------|------|---------|
+| Namespace | `duct::<module>` (lowercase) | `duct::core`, `duct::math`, `duct::log` |
+| Classes / Structs | PascalCase | `World`, `TransformComponent`, `LinearAllocator` |
+| Functions / Methods | PascalCase | `CreateEntity()`, `GetComponent()`, `Allocate()` |
+| Member Variables | camelCase with trailing `_` | `entityId_`, `poolSize_`, `allocatedBytes_` |
+| Constants | kPascalCase | `kMaxEntities`, `kDefaultPoolSize` |
+| Macros | ALL_CAPS | `DUCT_REFLECT_BEGIN`, `DUCT_ASSERT` |
+| File Names | snake_case | `transform_component.h`, `pool_allocator.cpp` |
+
+### Header File Organization
 
 ```
 engine/core/math/
-├── vec3.h              ← 公共头文件
-├── vec3.cpp            ← 实现（非模板函数）
-└── vec3_inl.h          ← 内联实现（可选）
+├── vec3.h              ← Public header (declarations + template definitions)
+├── vec3.cpp            ← Implementation (non-template functions only)
+└── std140_layout.h     ← Standalone utility header
 
-每个 public 头文件必须是自包含的（不依赖隐含 include）
+Each public header MUST be self-contained (no implicit includes).
 ```
+
+**Self-contained header rule:**
+- A header `foo.h` must compile successfully when included as the **first** include in a `.cpp` file.
+- No consumer should need to include `bar.h` before including `foo.h`.
+- Violations will be caught by CI (one `.cpp` per engine header, single-include pattern).
 
 ---
 
-## 设计决策
+## Design Decisions
 
-| 决策 | 理由 |
-|------|------|
-| CMake + vcpkg manifest | 行业标准，Windows/Linux 一致，CI 友好 |
-| C++20 | 现代特性（span, concepts, format），编译器支持成熟 |
-| 引擎为 static lib | 编译优化（LTO），无 DLL 边界开销，链接时裁剪未使用代码 |
-| 引擎与游戏分离仓库 | 引擎独立版本管理，游戏不污染引擎代码 |
-| 目录扁平化（无 deep nesting） | 快速定位，IDE 友好 |
+| Decision | Rationale |
+|----------|-----------|
+| CMake + vcpkg manifest | Industry standard, Windows/Linux consistent, CI-friendly, declarative deps |
+| C++20 | Modern features (span, concepts, format), compiler support is mature |
+| Engine as static libs (per-module) | LTO optimization, no DLL boundary overhead, dead code elimination, incremental linking |
+| Modular static targets (not one monolith) | Fast incremental builds, explicit dependencies, test isolation |
+| Separate engine and game repositories | Engine versioned independently, games do not pollute engine code |
+| Flat directory structure (no deep nesting) | Fast file location, IDE-friendly |
+| Ninja generator (all presets) | Fastest single-config generator, consistent across platforms |
+| Local vcpkg submodule (default) | Zero host setup required; clangd/IDE Just Works |
+| One executable per test file | Fast parallel test execution, minimal re-link on test change |
+| GPU tests gated behind CMake option | CI can run without GPU; developers opt in when hardware is available |
+
+---
+
+## Current Phase (0) Build Status
+
+**Completed targets:**
+- `duct_core` -- L1 foundation (math, error, log, memory, CVar, profiler, VFS, type registry)
+- `duct_platform` -- L0 platform layer (SDL3 window, input, events, timing)
+- `duct_rhi` -- L2a Vulkan RHI (device, swapchain, pipeline, command list, shader, etc.)
+- `duct_frame_graph` -- L2a frame graph (resource handles, passes, barriers)
+- `duct_gpu_bridge` -- L2b GPU resource bridge (typed GPU resource descriptors)
+- `duct_application` -- L12 application shell + game loop
+- `duct_runtime` -- Runtime executable
+- `duct_editor` -- Editor executable
+
+**Test status:** 15 unit test executables passing (60+ test cases), 2 integration test executables (Vulkan clear + triangle frame graph), 5 benchmark executables. GPU tests disabled in CI.
+
+**Next targets (Phase 1+):**
+- `duct_ecs` -- L3 ECS core (based on EnTT from vcpkg)
+- `duct_resource` -- L4 resource management
+- `duct_scene` -- L5 scene & world
 
 ---
 
 ## 被依赖
 
-- 所有模块（构建基础设施）
+- All modules (build infrastructure)

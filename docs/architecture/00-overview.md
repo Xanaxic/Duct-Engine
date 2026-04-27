@@ -27,7 +27,7 @@
 | L4 | Resource & Post-Processing | 06-resource, 16-post-processing | Asset pipeline, async loading, GUID; Bloom, TAA, DOF, SSAO, tonemapping |
 | L5 | Scene, VFX & Scene Renderer | 05-scene-world, vfx-particles, 03c-rendering-scene | Transform hierarchy, spatial queries, visibility, LOD; GPU compute particles; PBR rendering, GPU culling, lighting |
 | L6 | Physics, Animation, Camera, Save | 07-physics, 08-animation, 24-camera, 25-save-system | Jolt physics, skeletal animation, camera system, save/load |
-| L7 | Audio & World Building | 09-audio, 17-terrain, 18-ocean, 19-pcg, 23-ai-navigation | 3D spatial audio, terrain, ocean, PCG, AI navmesh |
+| L7 | Audio & World Building | 09-audio, 17-terrain, 18-ocean, 19-pcg, 23-ai-navigation, 31-weather | 3D spatial audio, terrain, ocean, PCG, AI navmesh, weather/sky/atmosphere |
 | L8 | Scripting | 10-scripting | Lua scripting, hot reload, World API |
 | L9 | Runtime UI | 13-runtime-ui | ImGui runtime UI, HUD, menus |
 | L10 | Blueprint & Material Editor | 21-blueprint, 20-material-editor | Visual scripting, node graph; material & shader editor |
@@ -74,7 +74,7 @@
               ┌─────────────────┼─────────────────┐
        ┌──────┴──────┐  ┌──────┴──────┐  ┌───────┴───────┐
        │Scene Renderer│  │  Resource   │  │Serialization  │
-       │  (03c) L4   │  │   L4        │  │    L3         │
+       │  (03c) L5   │  │   L4        │  │    L3         │
        └──────┬──────┘  └──────┬──────┘  └───────┬───────┘
               │                │                  │
               │    ┌───────────┼──────────────────┘

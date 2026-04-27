@@ -43,26 +43,26 @@
 
 每个引擎对象有且仅有一个 Owner 线程。其他线程的访问权限通过下表严格定义。
 
-| Object | Owned By | Read Access | Write Access | Synchronization |
-|--------|----------|-------------|--------------|-----------------|
-| ECS World | Main | Job Workers（read-only Query） | Main only（ECB 延迟至 sync point） | ECB queue + sync point barrier |
-| ECS component group | Main | Job Workers（concurrent read） | Main only（structural mutation） | Atomic group lock state |
-| RHI Device | Render | Main（resource creation 通过代理队列） | Render only | Command queue submission fence |
-| Frame Graph | Render | None | Render only | 不共享——Render 线程独占 |
-| Swapchain | Render | Main（resize event 触发重建） | Render only | Resize flag + fence |
-| Staging Ring Buffer | Transfer | Render（flush check） | Transfer only | Ring fence per chunk |
-| Descriptor Pool (Frame) | Render | Render only | Render only | Per-thread sub-pools（无锁） |
-| Descriptor Pool (Global) | Render | Render only | Render only | Lightweight spinlock |
-| Bindless Table | Render | Render only | Render only | Generation counter（ABA 保护） |
-| Asset Registry | Main | Job Workers（async load read）, Render（GPU creation read） | Main（insert/remove） | rwlock（read-dominant） |
-| Loaded Asset Data | Asset Registry | Job Workers（load writes）, Render（read for GPU creation） | Job Workers | Per-asset state machine: `Loading → Loaded → GPUResident` |
-| Audio Device | Audio | None | Audio only | Lock-free ring buffer（Main → Audio） |
-| Input State (ActionMap) | Main | None | Main only | 不共享 |
-| CVar Store | Core Foundation | All（read via atomic snapshot） | Main（write, applies at frame start） | Snapshot apply at game loop boundary |
-| Log Ring Buffer | Core Foundation | All（write via lock-free push） | All | Lock-free SPSC per thread → central ring |
-| Network Host | Network | Main（read replicated state） | Network | Per-connection lock |
-| Physics World | Physics (or Main) | Main（read transform） | Physics (or Main) | Double-buffer 或 sync point |
-| Pipeline Cache | Render | None | Render only | Background warmup via Job Worker → Render 提交 |
+| Object | Owned By | Read Access | Write Access | Synchronization | ThreadSafetyLevel |
+|--------|----------|-------------|--------------|-----------------|-------------------|
+| ECS World | Main | Job Workers（read-only Query） | Main only（ECB 延迟至 sync point） | ECB queue + sync point barrier | TS_None |
+| ECS component group | Main | Job Workers（concurrent read） | Main only（structural mutation） | Atomic group lock state | TS_ReadOnly |
+| RHI Device | Render | Main（resource creation 通过代理队列） | Render only | Command queue submission fence | TS_None |
+| Frame Graph | Render | None | Render only | 不共享——Render 线程独占 | TS_None |
+| Swapchain | Render | Main（resize event 触发重建） | Render only | Resize flag + fence | TS_None |
+| Staging Ring Buffer | Transfer | Render（flush check） | Transfer only | Ring fence per chunk | TS_None |
+| Descriptor Pool (Frame) | Render | Render only | Render only | Per-thread sub-pools（无锁） | TS_None |
+| Descriptor Pool (Global) | Render | Render only | Render only | Lightweight spinlock | TS_Mutex |
+| Bindless Table | Render | Render only | Render only | Generation counter（ABA 保护） | TS_Atomic |
+| Asset Registry | Main | Job Workers（async load read）, Render（GPU creation read） | Main（insert/remove） | rwlock（read-dominant） | TS_Mutex |
+| Loaded Asset Data | Asset Registry | Job Workers（load writes）, Render（read for GPU creation） | Job Workers | Per-asset state machine: `Loading → Loaded → GPUResident` | TS_Atomic |
+| Audio Device | Audio | None | Audio only | Lock-free ring buffer（Main → Audio） | TS_None |
+| Input State (ActionMap) | Main | None | Main only | 不共享 | TS_None |
+| CVar Store | Core Foundation | All（read via atomic snapshot） | Main（write, applies at frame start） | Snapshot apply at game loop boundary | TS_Atomic |
+| Log Ring Buffer | Core Foundation | All（write via lock-free push） | All | Lock-free SPSC per thread → central ring | TS_Atomic |
+| Network Host | Network | Main（read replicated state） | Network | Per-connection lock | TS_Mutex |
+| Physics World | Physics (or Main) | Main（read transform） | Physics (or Main) | Double-buffer 或 sync point | TS_None |
+| Pipeline Cache | Render | None | Render only | Background warmup via Job Worker → Render 提交 | TS_None |
 
 ---
 
@@ -93,6 +93,56 @@ Bucket 4:  CullingSystem, LODSystem, RenderDataSystem             (并行)
 - 所有变更排队到 ECB，在 sync point（所有 System 完成后）统一 Playback
 - ECB 使用 thread-local 存储，避免 Worker 间竞争
 - Playback 时合并冗余操作（同一帧内 `Add<A>` + `Remove<A>` → 抵消）
+
+**ECB 合并示例**：以下展示同一帧内多个 System 对同一 Entity 产生的冗余 ECB 记录，以及 Playback 时的合并结果。
+
+```cpp
+// === 帧中 System 执行（各 Job Worker 写入 thread-local ECB） ===
+
+// System A (Worker 0): 添加物理组件
+ecb.AddComponent<PhysicsBody>(entity);       // ECB[0]: +PhysicsBody
+
+// System B (Worker 1): 检测到无效状态，移除此实体
+ecb.DestroyEntity(entity);                   // ECB[1]: Destroy(entity)
+
+// System C (Worker 2): 尝试添加渲染组件（System 间通信延迟）
+ecb.AddComponent<MeshRenderer>(entity);      // ECB[2]: +MeshRenderer
+
+// === Sync Point: ECB Playback（Main 线程顺序合并） ===
+
+// Merge 阶段：收集所有 thread-local ECB → 按 Entity 分组 → 按 Operation 排序
+// Entity #42 的合并队列（原始顺序）：
+//   [Worker0] +PhysicsBody
+//   [Worker1] Destroy
+//   [Worker2] +MeshRenderer
+
+// 规则 1：Destroy 是终结操作——之前的 Add/Remove 全部抵消，之后的操作全部丢弃
+// 规则 2：同一 Component 的 Add + Remove（任意顺序）→ 抵消（Net zero）
+// 规则 3：同一 Component 的多次 Add → 保留第一个（Component 只添加一次）
+// 规则 4：同一 Component 的多次 Remove → 保留第一个（已存在的 Component 可能来自上一帧）
+
+// Playback 结果：
+//   Entity #42 → Destroy（Worker1 的 Destroy 终结所有操作）
+//   +PhysicsBody → 抵消（Destroy 之前）
+//   +MeshRenderer → 丢弃（Destroy 之后）
+
+// 另一个实体示例（无 Destroy）：
+//   [Worker0] +Transform, [Worker1] +Transform, [Worker2] -Transform
+//   Net result: 空操作（Add+Add+Remove → Remove 抵消 Add → 最终无变更）
+```
+
+合并规则总结：
+
+| 操作序列 | 合并结果 | 规则 |
+|----------|----------|------|
+| `+A, +A` | `+A`（1 次） | 去重：Component 只能添加一次 |
+| `+A, -A` | 空 | 抵消：净操作为零 |
+| `-A, +A` | 空 | 抵消（Add 之后 Remove，或 Remove 之后 Add） |
+| `+A, Destroy` | `Destroy` | Destroy 终结：之前操作全部抵消 |
+| `Destroy, +B` | `Destroy` | Destroy 之后的操作全部丢弃 |
+| `+A, +B, -A` | `+B` | 部分抵消：+A 和 -A 抵消，保留 +B |
+
+**合并的性能意义**：在最坏情况下（大量粒子生成与销毁），ECB 合并可将 Playback 操作量减少 30-50%，避免对 EnTT registry 的冗余修改。
 
 ### 访问冲突规则
 
@@ -144,6 +194,37 @@ Main Thread                         Render Thread
 | Compute | 异步计算（遮挡剔除、光照剔除） | Timeline Semaphore → Graphics Queue wait |
 | Transfer | 资源上传、Mip 生成 | Fence per upload chunk → Graphics Queue acquire |
 
+### 4.1 Frame Fence Protocol（帧栅栏协议）
+
+Triple buffering 使用三个栅栏循环使用，确保 Main 线程最多领先 GPU 2 帧，且永不阻塞等待。
+
+```
+Frame N:
+    fenceIndex = N % 3
+    WaitForFence(fence[fenceIndex])        // 等待 N-3 帧的 GPU 工作完成（若尚未完成）
+    ResetFence(fence[fenceIndex])          // 回收该栅栏供当前帧使用
+    AcquireSwapchainImage()                // 获取新的 swapchain image
+    RecordCommandBuffers()                 // 录制本帧渲染命令
+    Submit()                               // 提交到 GPU 队列
+    SignalFence(fence[fenceIndex])         // 标记本帧 GPU 工作
+    Present()                              // 呈现
+
+Frame N+1:
+    fenceIndex = (N+1) % 3
+    WaitForFence(fence[fenceIndex])        // 等待 N-2 帧完成
+    // ... Record, Submit, Signal, Present
+
+Frame N+2:
+    fenceIndex = (N+2) % 3
+    WaitForFence(fence[fenceIndex])        // 等待 N-1 帧完成
+    // ... Record, Submit, Signal, Present
+```
+
+关键属性：
+- **最多 2 帧领先**：Main 线程在提交 Frame N+2 时，GPU 至少已完成 Frame N，因此 fence[N%3] 已就绪
+- **零阻塞**：正常情况下 `WaitForFence` 立即返回（GPU 已完成 3 帧前的工作）
+- **背压**：若 GPU 落后超过 2 帧，`WaitForFence` 阻塞直至追赶
+
 ---
 
 ## 5. 资源加载线程模型 (Asset Loading Thread Model)
@@ -186,6 +267,54 @@ Main Thread                    Job Workers              Render Thread
 - **每帧最多 32 个 GPU 资源创建回调**：防止批量加载时的帧率尖峰。超出部分延迟到后续帧
 - **取消协议**：请求包含 atomic cancel flag。队列中的请求可立即移除；执行中的请求不可中断——完成后结果被丢弃
 - **优先级**：LoadRequest 优先级 [0, 255]，Higher = sooner。相机可见资产获得优先级提升
+
+#### 5.1 优先级队列调度算法
+
+每个 LoadRequest 的基础优先级由资产类型和调用方指定。调度器在每帧取出请求前，根据相机位置动态调整可见资产的优先级：
+
+```cpp
+// 每帧在 Main 线程执行，Job Workers 取请求前
+void AssetLoadQueue::BoostVisibleRequests(const Camera& camera, float deltaTime) {
+    for (auto& request : pendingRequests) {
+        // 阶段 1：计算资产 AABB 到相机视锥体的距离
+        float dist = camera.FrustumDistanceToAABB(request.aabb);
+
+        if (dist < 0.0f) {
+            // 视锥体内：最大提升
+            request.effectivePriority = std::min(255, request.basePriority + kFrustumBoost);
+        } else if (dist < camera.farPlane * 0.3f) {
+            // 近视野（远平面 30% 内）：线性提升
+            float t = 1.0f - (dist / (camera.farPlane * 0.3f));
+            request.effectivePriority = std::min(255,
+                request.basePriority + static_cast<int>(kNearBoost * t));
+        } else {
+            // 远距离或不可见：使用基础优先级
+            request.effectivePriority = request.basePriority;
+        }
+
+        // 阶段 2：紧急提升——已等待超过 2 秒的请求获得额外提升
+        request.waitTime += deltaTime;
+        if (request.waitTime > 2.0f) {
+            request.effectivePriority = std::min(255,
+                request.effectivePriority + kStarvationBoost);
+        }
+    }
+
+    // 阶段 3：按 effectivePriority 降序排列
+    std::sort(pendingRequests.begin(), pendingRequests.end(),
+        [](const auto& a, const auto& b) {
+            return a.effectivePriority > b.effectivePriority;
+        });
+}
+```
+
+关键常数（可通过 CVar 调整）：
+| 常数 | 默认值 | 说明 |
+|------|--------|------|
+| `kFrustumBoost` | 80 | 视锥体内资产的优先级提升量 |
+| `kNearBoost` | 50 | 近视野资产的最高优先级提升量 |
+| `kStarvationBoost` | 30 | 长时间等待资产的紧急提升量 |
+| 饥饿阈值 | 2.0s | 触发紧急提升的等待时间 |
 
 ### 资产状态机
 
@@ -263,6 +392,71 @@ Main Thread                          Audio Thread (realtime)
 - 长音乐（> 5s）使用流式解码：Job Worker 解码 PCM 块 → 写入 lock-free ring buffer → Audio 线程读取
 - 短音效（< 5s）完整加载为 PCM 缓冲，Audio 线程直接读取，无需 ring buffer
 
+#### 7.1 环形缓冲区布局与尺寸
+
+每个活跃语音（Active Voice）使用一个 lock-free SPSC 环形缓冲区，Main 线程写入、Audio 线程读取。
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ chunk 0 (256 samples) │ chunk 1 │ chunk 2 │ chunk 3 │   │  ← 4 × 256-sample 块
+│ [L0][R0]...[L255][R255]│  ...    │  ...    │  ...    │   │  ← 立体声 interleaved
+└─────────────────────────────────────────────────────────┘
+   ↑ write cursor (Main)          ↑ read cursor (Audio)
+```
+
+**布局参数：**
+
+| 参数 | 值 | 说明 |
+|------|-----|------|
+| 块大小 | 256 samples | 48kHz 下约 5.3ms 音频，平衡延迟与效率 |
+| 块数量 | 4 | 4 块提供 ~21ms 缓冲，足以吸收调度抖动 |
+| 每块字节数 | 2048 (256×2ch×4bytes) | 立体声 32-bit float PCM |
+| 每语音总大小 | 8192 bytes (2048×4) | 4 块 × 2KB |
+| 64 语音总内存 | ~512 KB | 典型场景最大并发语音数 |
+
+**写入伪代码（Main 线程）：**
+
+```cpp
+// 写入一个 PCM 块到语音的环形缓冲区
+bool WriteToVoiceRing(VoiceRingBuffer& ring, const float* pcm, int numSamples) {
+    int writePos = ring.writeCursor.load(std::memory_order_relaxed);
+    int readPos = ring.readCursor.load(std::memory_order_acquire);
+
+    // 检查可用空间（未读的块数 < 4）
+    int usedChunks = (writePos - readPos) / kChunkSize;
+    if (usedChunks >= 4) return false;  // 缓冲区满，丢弃（避免阻塞 Audio 线程）
+
+    // 写入数据（环形寻址）
+    int ringOffset = (writePos % (kChunkSize * 4));
+    std::memcpy(ring.data + ringOffset, pcm, numSamples * sizeof(float) * 2);
+
+    // 推进写指针
+    ring.writeCursor.store(writePos + numSamples * 2, std::memory_order_release);
+    return true;
+}
+```
+
+**读取伪代码（Audio 线程，miniaudio 回调中调用）：**
+
+```cpp
+// miniaudio 回调中调用，必须无锁无分配
+void AudioCallback(ma_device* device, void* output, const void* input, ma_uint32 frameCount) {
+    for (int voiceIdx = 0; voiceIdx < activeVoiceCount; ++voiceIdx) {
+        VoiceRingBuffer& ring = activeVoices[voiceIdx];
+        int readPos = ring.readCursor.load(std::memory_order_relaxed);
+        int writePos = ring.writeCursor.load(std::memory_order_acquire);
+
+        int available = writePos - readPos;
+        int toRead = std::min(available, static_cast<int>(frameCount * 2));
+
+        // 从环形缓冲区混合到输出（环形寻址）
+        MixSamples(output, ring.data + (readPos % (kChunkSize * 4)), toRead, voiceGain[voiceIdx]);
+
+        ring.readCursor.store(readPos + toRead, std::memory_order_release);
+    }
+}
+```
+
 ---
 
 ## 8. 网络线程模型 (Network Thread Model)
@@ -318,6 +512,137 @@ struct ThreadSafety { static constexpr ThreadSafetyLevel value = TS_None; };
 template<> struct ThreadSafety<ECSWorld>       { static constexpr ThreadSafetyLevel value = TS_None; };
 template<> struct ThreadSafety<CVarStore>      { static constexpr ThreadSafetyLevel value = TS_Atomic; };
 template<> struct ThreadSafety<AssetRegistry>  { static constexpr ThreadSafetyLevel value = TS_Mutex; };
+```
+
+#### 9.1 Debug 断言示例
+
+每种安全等级在 Debug 构建中通过 `DUCT_ASSERT` 验证线程访问合法性。以下示例展示各等级的典型检查实现：
+
+**TS_None** — 仅 Owner 线程可访问：
+
+```cpp
+template<typename T>
+class Guarded<T, TS_None> {
+    std::thread::id ownerThread;
+
+public:
+    void CheckAccess() const {
+        DUCT_ASSERT_MSG(std::this_thread::get_id() == ownerThread,
+            "TS_None violation: {} accessed from non-owner thread", typeid(T).name());
+    }
+};
+
+// 使用示例
+swapchain.AcquireNextImage();  // Debug: 断言调用线程 == Render 线程
+```
+
+**TS_ReadOnly** — 任何线程可读，仅 Owner 在 sync point 可写：
+
+```cpp
+template<typename T>
+class Guarded<T, TS_ReadOnly> {
+    std::atomic<int> readerCount{0};
+    std::thread::id ownerThread;
+    bool syncPointActive{false};  // 仅在 sync point 期间为 true
+
+public:
+    void BeginSyncPoint() { syncPointActive = true; }
+    void EndSyncPoint()   { syncPointActive = false; }
+
+    void CheckRead() const {
+        // 任何线程可读，无需断言
+        readerCount.fetch_add(1, std::memory_order_relaxed);
+    }
+    void CheckWrite() const {
+        DUCT_ASSERT_MSG(std::this_thread::get_id() == ownerThread && syncPointActive,
+            "TS_ReadOnly write violation: {} written outside sync point or by non-owner",
+            typeid(T).name());
+    }
+};
+
+// 使用示例
+// System 执行期间：Workers 调用 componentData.Read() — OK
+// PreRender sync point：Main 调用 componentData.Write() — OK
+// 其他时间 Main 调用 componentData.Write() — ASSERT（不在 sync point）
+```
+
+**TS_Atomic** — 仅允许 `std::atomic` 成员访问：
+
+```cpp
+// TS_Atomic 类型的成员必须是 std::atomic<T>
+// 编译期通过 concept 强制约束：
+template<typename T>
+concept AtomicMember = requires {
+    typename T::value_type;  // std::atomic<T> 才有 value_type
+};
+
+// Debug 检查：验证所有成员字段都满足 AtomicMember concept
+template<typename T>
+constexpr bool all_members_are_atomic_v = /* 编译期自省所有成员 */;
+
+static_assert(all_members_are_atomic_v<CVarStore>,
+    "TS_Atomic type must contain only std::atomic members");
+
+// 使用示例
+cvarStore.values[hash].load(std::memory_order_acquire);  // OK — atomic 操作
+cvarStore.values[hash] = 42;  // COMPILE ERROR — 非 atomic 赋值被 concept 阻止
+```
+
+**TS_Mutex** — 访问前必须持有 mutex：
+
+```cpp
+template<typename T>
+class Guarded<T, TS_Mutex> {
+    std::mutex mtx;
+    std::thread::id currentHolder;  // Debug only: 追踪当前持有者
+
+public:
+    [[nodiscard]] auto Lock() {
+        mtx.lock();
+        DUCT_ASSERT_MSG(currentHolder == std::thread::id{},
+            "TS_Mutex deadlock: {} already locked by another thread", typeid(T).name());
+        currentHolder = std::this_thread::get_id();
+        return std::unique_lock<std::mutex>(mtx, std::adopt_lock);
+    }
+
+    void CheckAccess() const {
+        DUCT_ASSERT_MSG(currentHolder == std::this_thread::get_id(),
+            "TS_Mutex violation: {} accessed without holding lock", typeid(T).name());
+    }
+};
+
+// 使用示例
+auto lock = assetRegistry.Lock();  // 获取互斥锁
+assetRegistry.Insert(guid, asset); // OK — 持有锁
+// lock 析构时自动释放
+```
+
+**TS_Immutable** — 仅在构造期间可写，之后只读：
+
+```cpp
+template<typename T>
+class Guarded<T, TS_Immutable> {
+    std::atomic<bool> finalized{false};
+
+public:
+    void CheckWrite() const {
+        DUCT_ASSERT_MSG(!finalized.load(std::memory_order_acquire),
+            "TS_Immutable violation: {} written after finalization", typeid(T).name());
+    }
+    void Finalize() {
+        finalized.store(true, std::memory_order_release);
+    }
+    void CheckRead() const {
+        DUCT_ASSERT_MSG(finalized.load(std::memory_order_acquire),
+            "TS_Immutable violation: {} read before finalization", typeid(T).name());
+    }
+};
+
+// 使用示例
+config.LoadFromFile(path);  // 构造期间写入 — OK
+config.Finalize();          // 锁定为只读
+config.Get("key");          // 任何线程读取 — OK
+config.Set("key", value);   // ASSERT — finalized 后不可写
 ```
 
 ---
@@ -398,6 +723,220 @@ Frame N:
 | 在 System 执行期间直接修改 ECS 结构 | 破坏迭代器安全，导致数据竞争 | 使用 ECB 延迟修改，在 sync point 统一 Playback |
 | Physics 线程直接写 ECS Component | 跨线程写入破坏所有权模型 | Physics 写入 double-buffer，Main 在 PostPhysics Stage 同步到 ECS |
 | Network 线程直接修改游戏状态 | 与 Main 线程逻辑竞争 | Network 写入 replicated state buffer，Main 每帧读取并应用 |
+
+---
+
+## 13. 常见并发模式 (Common Concurrency Patterns)
+
+以下模式在 Duct Engine 中多处使用，形成并发设计的基础构件。
+
+### 13.1 Double Buffering（双缓冲）— 物理 Transform 同步
+
+**场景**：Physics 线程写入刚体 Transform，Main 线程读取用于渲染。两个线程以不同频率运行（Physics: 固定 60Hz，Main: 可变帧率）。
+
+**模式**：维护两个 Transform 缓冲（Front/Back），Physics 写入 Back，Main 读取 Front。在同步点原子交换指针。
+
+```
+        Physics Thread (60Hz)              Main Thread (variable)
+        ┌─────────────────┐                ┌─────────────────┐
+Frame:  │ Write Back[0..N] │                │ Read Front[0..N] │
+        │ Step 1/60s       │                │ Render entities  │
+        │ Step 2/60s       │                │                  │
+        │ Step 3/60s       │                │                  │
+Sync:   │ ──Swap()──────── │ ──────────────→│ Front ↔ Back     │
+        │ Write Back[0..N] │                │ Read Front[0..N] │
+        └─────────────────┘                └─────────────────┘
+```
+
+```cpp
+template<typename T>
+class DoubleBuffer {
+    T buffers[2];
+    std::atomic<int> frontIndex{0};
+
+public:
+    // Physics 线程调用：获取写入缓冲
+    T& GetWriteBuffer() {
+        return buffers[1 - frontIndex.load(std::memory_order_acquire)];
+    }
+
+    // Main 线程调用：获取读取缓冲
+    const T& GetReadBuffer() const {
+        return buffers[frontIndex.load(std::memory_order_acquire)];
+    }
+
+    // Sync point（在 PreRender 或 PostPhysics Stage）调用：交换前后缓冲
+    void Swap() {
+        frontIndex.store(1 - frontIndex.load(std::memory_order_relaxed),
+                         std::memory_order_release);
+    }
+};
+```
+
+**关键属性**：
+- 写入端和读取端永不阻塞对方
+- 交换是单条 atomic store，延迟 < 1ns
+- 读取端总是看到一致的快照（不会读到半写入的数据）
+
+### 13.2 Lock-free SPSC Ring（无锁单生产者单消费者环形缓冲区）— Audio → Main 事件
+
+**场景**：Audio 线程产生事件（播放完成、缓冲区欠载警告），Main 线程消费。Audio 线程不能加锁、不能阻塞。
+
+**模式**：固定大小的环形缓冲区，单生产者（Audio）在尾部写入，单消费者（Main）在头部读取。仅在 SPSC（单生产者单消费者）假设下无锁。
+
+```cpp
+template<typename T, size_t Capacity>
+class SPSCRingBuffer {
+    static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be power of 2");
+    static constexpr size_t kMask = Capacity - 1;
+
+    T buffer[Capacity];
+    alignas(64) std::atomic<size_t> writePos{0};  // 生产者推进，避免 false sharing
+    alignas(64) std::atomic<size_t> readPos{0};   // 消费者推进，避免 false sharing
+
+public:
+    // Audio 线程调用（生产者）—— 无锁、无分配
+    bool Push(const T& item) {
+        size_t w = writePos.load(std::memory_order_relaxed);
+        size_t r = readPos.load(std::memory_order_acquire);
+        if (w - r >= Capacity) return false;  // 满
+        buffer[w & kMask] = item;
+        writePos.store(w + 1, std::memory_order_release);
+        return true;
+    }
+
+    // Main 线程调用（消费者）—— 无锁、无分配
+    bool Pop(T& item) {
+        size_t r = readPos.load(std::memory_order_relaxed);
+        size_t w = writePos.load(std::memory_order_acquire);
+        if (r >= w) return false;  // 空
+        item = buffer[r & kMask];
+        readPos.store(r + 1, std::memory_order_release);
+        return true;
+    }
+};
+```
+
+**关键属性**：
+- 无锁、无内存分配、无限等待
+- 64 字节对齐（`alignas(64)`）避免 false sharing
+- 容量为 2 的幂次，使用位掩码代替取模运算
+- Push/Pop 各只有 2 条 atomic 操作
+
+### 13.3 Per-thread Pool + Global Merge（线程本地池 + 全局合并）— Descriptor 分配
+
+**场景**：每个 Render 录制线程（Secondary CB）频繁分配 Descriptor，全局池的 spinlock 会成为瓶颈。
+
+**模式**：每个 Worker 线程维护本地 Descriptor 子池，无锁分配。帧结束时将空闲 Descriptor 归并到全局池。
+
+```
+Frame N recording:
+  Worker 0: [local pool 0] ── allocate/free (lock-free)
+  Worker 1: [local pool 1] ── allocate/free (lock-free)
+  Worker 2: [local pool 2] ── allocate/free (lock-free)
+
+Frame N End:
+  Merge free sets ──→ Global Pool  ←── 线程安全合并（轻量 spinlock）
+```
+
+```cpp
+class DescriptorAllocator {
+    struct LocalPool {
+        std::vector<Descriptor> freeList;
+        uint32_t allocCount = 0;
+    };
+
+    std::array<LocalPool, kMaxWorkerThreads> localPools;  // 按线程索引
+    LocalPool globalFreeList;                               // 全局空闲列表
+    SpinLock globalLock;
+
+public:
+    // Worker 线程调用（热路径：无锁）
+    Descriptor Allocate(int workerIndex) {
+        auto& pool = localPools[workerIndex];
+        if (!pool.freeList.empty()) {
+            auto desc = pool.freeList.back();
+            pool.freeList.pop_back();
+            return desc;
+        }
+        // 本地池空：从全局池批量获取（加轻量 spinlock，频率极低）
+        return RefillFromGlobal(pool);
+    }
+
+    // Worker 线程调用（热路径：无锁）
+    void Free(int workerIndex, Descriptor desc) {
+        localPools[workerIndex].freeList.push_back(desc);
+    }
+
+    // 帧结束时 Render 线程调用（冷路径：加锁）
+    void MergeAll() {
+        std::lock_guard<SpinLock> lock(globalLock);
+        for (auto& pool : localPools) {
+            globalFreeList.freeList.insert(
+                globalFreeList.freeList.end(),
+                pool.freeList.begin(), pool.freeList.end());
+            pool.freeList.clear();
+        }
+    }
+};
+```
+
+**关键属性**：
+- 热路径（Allocate/Free）完全无锁
+- 仅 RefillFromGlobal 和 MergeAll 涉及锁，频率极低（每帧一次）
+- 本地池大小可通过 CVar 调整：`rendering.descriptor_local_pool_size`
+
+### 13.4 Read-Copy-Update（RCU）— CVar 快照
+
+**场景**：CVar 值在游戏循环中被所有线程高频读取，但仅在帧边界写入。传统 RWLock 在读取极高频时成为瓶颈。
+
+**模式**：维护两份 CVar 存储（Active / Pending）。所有读者无锁读取 Active 副本。写者修改 Pending 副本，在 BeginFrame 时原子地交换指针。
+
+```cpp
+class CVarStore {
+    struct Snapshot {
+        std::unordered_map<uint64_t, CVarValue> values;
+    };
+
+    Snapshot storage[2];
+    std::atomic<Snapshot*> activeSnapshot;   // 所有读者通过此指针读取
+    //                                   Pending = storage[1 - indexOf(active)]
+
+public:
+    CVarStore() {
+        activeSnapshot.store(&storage[0], std::memory_order_release);
+    }
+
+    // 任何线程调用（无锁读取）
+    CVarValue Get(uint64_t hash) const {
+        Snapshot* snap = activeSnapshot.load(std::memory_order_acquire);
+        auto it = snap->values.find(hash);
+        return (it != snap->values.end()) ? it->second : CVarValue{};
+    }
+
+    // Main 线程在帧中任意时间调用（修改 Pending 副本）
+    void Set(uint64_t hash, CVarValue value) {
+        Snapshot* active = activeSnapshot.load(std::memory_order_acquire);
+        Snapshot* pending = (active == &storage[0]) ? &storage[1] : &storage[0];
+        pending->values[hash] = value;  // 在 pending 副本上修改，不影响读者
+    }
+
+    // BeginFrame 时 Main 线程调用（原子切换）
+    void ApplyPendingChanges() {
+        Snapshot* active = activeSnapshot.load(std::memory_order_relaxed);
+        Snapshot* pending = (active == &storage[0]) ? &storage[1] : &storage[0];
+        activeSnapshot.store(pending, std::memory_order_release);
+        // 旧 active 副本现在变成新的 pending，下一帧可安全修改
+    }
+};
+```
+
+**关键属性**：
+- 读取路径：单条 atomic load，延迟 < 1ns，完全无锁
+- 写入路径：修改非活跃副本，不影响读者
+- 切换代价：单条 atomic store
+- 内存开销：双倍存储（CVar 数量通常 < 1000，开销可忽略）
+- 缺点：写入不是即时可见，延迟到下一帧边界——这对 CVar 语义是合理的
 
 ---
 

@@ -303,9 +303,8 @@
 
 - **Fatal 处理**：记录 Fatal 时立即刷新所有 Sink，捕获符号化调用栈，生成 Minidump (Windows) 或 Core Dump (Linux)，并弹出报告。
 - **断言系统**：
-  - `DUCT_ASSERT(expr)`：仅 Debug 生效，触发断点。
-  - `DUCT_ASSERT_MSG(expr, msg, ...)`：带自定义消息。
-  - `DUCT_CHECK(expr)`：全模式生效，失败记录 Error 但不中断。
+  - `DUCT_ASSERT(cond, msg)`：仅 Debug/Development 生效，触发断点。
+  - `DUCT_VERIFY(cond, msg)`：全模式生效，失败记录 Warning 但不中断。
 
 #### 环形缓冲查看器
 

@@ -186,9 +186,9 @@ public:
 
 ## 被依赖
 
-- **L5-Scene Renderer**（`05-scene-world.md`）— 材质描述符绑定通过 Bindless Table 分配纹理插槽；管线创建通过 Pipeline Cache 加速；场景数据上传通过 Upload Queue。
+- **L5-Scene Renderer**（`03c-rendering-scene.md`）— 材质描述符绑定通过 Bindless Table 分配纹理插槽；管线创建通过 Pipeline Cache 加速；场景数据上传通过 Upload Queue。
 - **L4-Resource**（`06-resource.md`）— 资源系统在加载纹理/网格后，调用 GPU Bridge 的 Upload Queue 将数据搬移到 GPU；加载完成后通过 Bindless Table 注册纹理插槽。
-- **L8-Editor**（`11-editor.md`）— 编辑器调试视图使用 Bindless Table 直接索引纹理进行预览；Profiler 覆盖层使用 Memory Tracker 数据。
+- **L11-Editor**（`11-editor.md`）— 编辑器调试视图使用 Bindless Table 直接索引纹理进行预览；Profiler 覆盖层使用 Memory Tracker 数据。
 - **L6-Physics**（`07-physics.md`）— 物理调试绘制（Debug Draw）使用 Upload Queue 上传线段/三角形数据到 GPU Storage Buffer。
 
 ---

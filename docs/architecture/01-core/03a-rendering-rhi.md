@@ -514,6 +514,6 @@ public:
 
 ### 30. 被依赖
 
-- `03b-rendering-scene.md` (L4-Rendering Scene) , 场景渲染器使用 RHI 和 Frame Graph 构建上层渲染管线。
-- `06-resource.md` (L2b-GPU Resource Bridge) , 资源系统通过 RHI 管理 GPU 资源的生命周期与上传。
-- `11-editor.md` (L8-Editor) , 编辑器 Viewport 使用渲染输出，调试 Pass 绘制 Gizmo 与诊断信息。
+- `03c-rendering-scene.md` (L5-Scene Renderer) — 场景渲染器使用 RHI 和 Frame Graph 构建上层渲染管线。
+- `03b-gpu-resource-bridge.md` (L2b-GPU Resource Bridge) — GPU Bridge 在 RHI 之上构建资源管理。
+- `11-editor.md` (L11-Editor) — 编辑器 Viewport 使用渲染输出，调试 Pass 绘制 Gizmo 与诊断信息。
