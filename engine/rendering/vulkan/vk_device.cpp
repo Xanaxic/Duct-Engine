@@ -1,8 +1,12 @@
 #include "vk_device.h"
 
+#include "vk_buffer.h"
+#include "vk_command_list.h"
 #include "vk_common.h"
 #include "vk_instance.h"
+#include "vk_pipeline.h"
 #include "vk_physical_device.h"
+#include "vk_shader.h"
 #include "vk_swapchain.h"
 #include "vk_frame.h"
 
@@ -76,14 +80,45 @@ struct VulkanDevice::Impl {
             vkDeviceWaitIdle(device);
         }
 
+        // 1. Destroy pipelines BEFORE pipeline layouts
+        for (auto& entry : pipelines) {
+            entry.pipeline = VulkanGraphicsPipeline{};
+        }
+        pipelines.clear();
+        freePipelineIndices.clear();
+
+        // 2. Destroy pipeline layouts BEFORE shaders
+        for (auto& entry : pipelineLayouts) {
+            entry.layout = VulkanPipelineLayout{};
+        }
+        pipelineLayouts.clear();
+        freePipelineLayoutIndices.clear();
+
+        // 3. Destroy shaders
+        for (auto& entry : shaders) {
+            entry.shader = VulkanShaderModule{};
+        }
+        shaders.clear();
+        freeShaderIndices.clear();
+
+        // 4. Destroy buffers
+        for (auto& entry : buffers) {
+            entry.buffer = VulkanBuffer{}; // triggers Destroy → vkDestroyBuffer + vkFreeMemory
+        }
+        buffers.clear();
+        freeBufferIndices.clear();
+
+        // 5. Destroy swapchain
         rhiSwapchain.reset();
         swapchain.reset();
 
+        // 6. Destroy device
         if (device != VK_NULL_HANDLE) {
             vkDestroyDevice(device, nullptr);
             device = VK_NULL_HANDLE;
         }
 
+        // 7. Destroy surface
         if (surface != VK_NULL_HANDLE && instance.Get() != VK_NULL_HANDLE) {
             vkDestroySurfaceKHR(instance.Get(), surface, nullptr);
             surface = VK_NULL_HANDLE;
@@ -102,10 +137,44 @@ struct VulkanDevice::Impl {
     std::unique_ptr<VulkanSwapchain> swapchain;
     std::unique_ptr<VulkanRHISwapchain> rhiSwapchain;
 
+    // Buffer registry — maps Handle index → VulkanBuffer + generation
+    struct BufferEntry {
+        VulkanBuffer buffer;
+        std::uint32_t generation = 0;
+    };
+    std::vector<BufferEntry> buffers;
+    std::vector<std::uint32_t> freeBufferIndices;
+
+    // Shader registry
+    struct ShaderEntry {
+        VulkanShaderModule shader;
+        std::uint32_t generation = 0;
+    };
+    std::vector<ShaderEntry> shaders;
+    std::vector<std::uint32_t> freeShaderIndices;
+
+    // Pipeline layout registry
+    struct PipelineLayoutEntry {
+        VulkanPipelineLayout layout;
+        std::uint32_t generation = 0;
+    };
+    std::vector<PipelineLayoutEntry> pipelineLayouts;
+    std::vector<std::uint32_t> freePipelineLayoutIndices;
+
+    // Graphics pipeline registry
+    struct PipelineEntry {
+        VulkanGraphicsPipeline pipeline;
+        std::uint32_t generation = 0;
+    };
+    std::vector<PipelineEntry> pipelines;
+    std::vector<std::uint32_t> freePipelineIndices;
+
     bool framebufferResized = false;
     std::uint32_t pendingWidth = 0;
     std::uint32_t pendingHeight = 0;
     std::uint32_t maxFramesInFlight = 2;
+
+    std::unique_ptr<VulkanCommandList> currentCommandList;
 };
 
 // ── VulkanDevice ────────────────────────────────────────────────
@@ -346,106 +415,51 @@ auto VulkanDevice::ClearAndPresent(const ClearColor& color) -> Result<void> {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
     }
 
-    auto& swapchain = *impl_->swapchain;
-    auto& frameData = swapchain.GetCurrentFrame();
-
-    // Reset command pool.
-    DUCT_VK_CHECK(vkResetCommandPool(impl_->device, frameData.commandPool, 0));
-
-    // Begin command buffer.
-    VkCommandBufferBeginInfo beginInfo{};
-    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-
-    DUCT_VK_CHECK(vkBeginCommandBuffer(frameData.commandBuffer, &beginInfo));
-
-    // Transition image from UNDEFINED to COLOR_ATTACHMENT_OPTIMAL.
-    {
-        VkImageMemoryBarrier barrier{};
-        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.image = swapchain.GetCurrentImage();
-        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        barrier.subresourceRange.baseMipLevel = 0;
-        barrier.subresourceRange.levelCount = 1;
-        barrier.subresourceRange.baseArrayLayer = 0;
-        barrier.subresourceRange.layerCount = 1;
-        barrier.srcAccessMask = 0;
-        barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-
-        vkCmdPipelineBarrier(
-            frameData.commandBuffer,
-            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-            0,
-            0, nullptr,
-            0, nullptr,
-            1, &barrier);
+    auto cmdListResult = BeginCommandList();
+    if (cmdListResult.IsErr()) {
+        return Result<void>::Err(cmdListResult.GetError(),
+                                 std::string(cmdListResult.GetMessage()));
     }
+    auto* cmdList = static_cast<VulkanCommandList*>(cmdListResult.Unwrap());
 
-    // Dynamic rendering: clear color.
-    {
-        VkClearValue clearValue{};
-        clearValue.color = {{color.r, color.g, color.b, color.a}};
+    // Begin recording.
+    auto beginResult = cmdList->Begin();
+    if (beginResult.IsErr()) return beginResult;
 
-        VkRenderingAttachmentInfo colorAttachment{};
-        colorAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-        colorAttachment.imageView = swapchain.GetCurrentImageView();
-        colorAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        colorAttachment.clearValue = clearValue;
+    // Begin rendering (handles UNDEFINED→COLOR_ATTACHMENT barrier internally).
+    RenderingInfo renderingInfo{};
+    renderingInfo.colorAttachment.clearColor = color;
+    renderingInfo.renderWidth = impl_->swapchain->GetExtent().width;
+    renderingInfo.renderHeight = impl_->swapchain->GetExtent().height;
 
-        VkRenderingInfo renderingInfo{};
-        renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-        renderingInfo.renderArea = {
-            {0, 0},
-            swapchain.GetExtent()
-        };
-        renderingInfo.layerCount = 1;
-        renderingInfo.colorAttachmentCount = 1;
-        renderingInfo.pColorAttachments = &colorAttachment;
+    auto renderResult = cmdList->BeginRendering(renderingInfo);
+    if (renderResult.IsErr()) return renderResult;
 
-        vkCmdBeginRendering(frameData.commandBuffer, &renderingInfo);
-        vkCmdEndRendering(frameData.commandBuffer);
+    auto endRenderResult = cmdList->EndRendering();
+    if (endRenderResult.IsErr()) return endRenderResult;
+
+    // End recording.
+    auto endResult = cmdList->End();
+    if (endResult.IsErr()) return endResult;
+
+    return SubmitAndPresent(*cmdList);
+}
+
+// ── SubmitAndPresent ────────────────────────────────────────────
+
+auto VulkanDevice::SubmitAndPresent(VulkanCommandList& cmdList) -> Result<void> {
+    if (!impl_ || !impl_->swapchain) {
+        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
     }
-
-    // Transition image from COLOR_ATTACHMENT_OPTIMAL to PRESENT_SRC_KHR.
-    {
-        VkImageMemoryBarrier barrier{};
-        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.image = swapchain.GetCurrentImage();
-        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        barrier.subresourceRange.baseMipLevel = 0;
-        barrier.subresourceRange.levelCount = 1;
-        barrier.subresourceRange.baseArrayLayer = 0;
-        barrier.subresourceRange.layerCount = 1;
-        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        barrier.dstAccessMask = 0;
-
-        vkCmdPipelineBarrier(
-            frameData.commandBuffer,
-            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-            0,
-            0, nullptr,
-            0, nullptr,
-            1, &barrier);
-    }
-
-    DUCT_VK_CHECK(vkEndCommandBuffer(frameData.commandBuffer));
 
     // Submit command buffer.
+    auto& frameData = impl_->swapchain->GetCurrentFrame();
+
     VkPipelineStageFlags waitStages[] = {
         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
     };
+
+    VkSemaphore renderFinishedSem = impl_->swapchain->GetCurrentRenderFinishedSemaphore();
 
     VkSubmitInfo submitInfo{};
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -453,9 +467,10 @@ auto VulkanDevice::ClearAndPresent(const ClearColor& color) -> Result<void> {
     submitInfo.pWaitSemaphores = &frameData.imageAvailableSemaphore;
     submitInfo.pWaitDstStageMask = waitStages;
     submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers = &frameData.commandBuffer;
+    VkCommandBuffer cmdBuf = cmdList.GetVkCommandBuffer();
+    submitInfo.pCommandBuffers = &cmdBuf;
     submitInfo.signalSemaphoreCount = 1;
-    submitInfo.pSignalSemaphores = &frameData.renderFinishedSemaphore;
+    submitInfo.pSignalSemaphores = &renderFinishedSem;
 
     const VkResult submitResult =
         vkQueueSubmit(impl_->graphicsQueue, 1, &submitInfo, frameData.inFlightFence);
@@ -467,16 +482,16 @@ auto VulkanDevice::ClearAndPresent(const ClearColor& color) -> Result<void> {
 
     // Present.
     auto presentResult =
-        swapchain.Present(impl_->presentQueue, frameData.renderFinishedSemaphore);
+        impl_->swapchain->Present(impl_->presentQueue, renderFinishedSem);
     if (presentResult.IsErr()) {
         impl_->framebufferResized = true;
-        impl_->pendingWidth = swapchain.GetExtent().width;
-        impl_->pendingHeight = swapchain.GetExtent().height;
+        impl_->pendingWidth = impl_->swapchain->GetExtent().width;
+        impl_->pendingHeight = impl_->swapchain->GetExtent().height;
         return presentResult;
     }
 
     // Advance to the next frame slot.
-    swapchain.AdvanceFrame();
+    impl_->swapchain->AdvanceFrame();
 
     return Result<void>::Ok();
 }
@@ -505,6 +520,37 @@ const RHISwapchain* VulkanDevice::GetSwapchain() const noexcept {
     return impl_ ? impl_->rhiSwapchain.get() : nullptr;
 }
 
+// ── BeginCommandList ──────────────────────────────────────────────
+
+auto VulkanDevice::BeginCommandList() -> Result<RHICommandList*> {
+    if (!impl_ || !impl_->swapchain) {
+        return Result<RHICommandList*>::Err(ErrorCode::Unknown,
+                                            "Device not initialized");
+    }
+
+    auto& swapchain = *impl_->swapchain;
+    auto& frameData = swapchain.GetCurrentFrame();
+
+    // Reset the command pool for this frame's command buffer.
+    VkResult result = vkResetCommandPool(impl_->device, frameData.commandPool, 0);
+    if (result != VK_SUCCESS) {
+        return Result<RHICommandList*>::Err(
+            VkResultToErrorCode(result),
+            BuildVkErrorMessage("vkResetCommandPool", result));
+    }
+
+    // Create a new command list borrowing the current frame's command buffer.
+    impl_->currentCommandList = std::make_unique<VulkanCommandList>(
+        *this,
+        frameData.commandBuffer,
+        swapchain.GetCurrentImage(),
+        swapchain.GetCurrentImageView(),
+        swapchain.GetExtent(),
+        swapchain.GetFormat());
+
+    return Result<RHICommandList*>::Ok(impl_->currentCommandList.get());
+}
+
 // ── Vulkan-specific accessors ───────────────────────────────────
 
 VkDevice VulkanDevice::GetVkDevice() const noexcept {
@@ -521,6 +567,245 @@ VkInstance VulkanDevice::GetVkInstance() const noexcept {
 
 std::uint32_t VulkanDevice::GetGraphicsQueueFamily() const noexcept {
     return impl_ ? impl_->graphicsQueueFamily : 0;
+}
+
+VkFormat VulkanDevice::GetSwapchainFormat() const noexcept {
+    return (impl_ && impl_->swapchain) ? impl_->swapchain->GetFormat() : VK_FORMAT_UNDEFINED;
+}
+
+// ── Resource creation ────────────────────────────────────────────
+
+auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
+    if (!impl_ || impl_->device == VK_NULL_HANDLE) {
+        return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    auto bufferResult = VulkanBuffer::Create(impl_->physicalDevice, impl_->device, desc);
+    if (bufferResult.IsErr()) {
+        return Result<BufferHandle>::Err(
+            bufferResult.GetError(),
+            std::string(bufferResult.GetMessage()));
+    }
+
+    auto buffer = std::move(bufferResult).Unwrap();
+
+    std::uint32_t index;
+    std::uint32_t generation;
+
+    if (!impl_->freeBufferIndices.empty()) {
+        index = impl_->freeBufferIndices.back();
+        impl_->freeBufferIndices.pop_back();
+        generation = ++impl_->buffers[index].generation;
+        impl_->buffers[index].buffer = std::move(buffer);
+    } else {
+        index = static_cast<std::uint32_t>(impl_->buffers.size());
+        generation = 0;
+        impl_->buffers.push_back({std::move(buffer), generation});
+    }
+
+    return Result<BufferHandle>::Ok(BufferHandle(index, generation));
+}
+
+void VulkanDevice::DestroyBuffer(BufferHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid()) return;
+    if (handle.index >= impl_->buffers.size()) return;
+
+    auto& entry = impl_->buffers[handle.index];
+    if (entry.generation != handle.generation) return; // stale handle
+
+    entry.buffer = VulkanBuffer{}; // destroy the Vulkan buffer
+    ++entry.generation;            // invalidate old handles
+    impl_->freeBufferIndices.push_back(handle.index);
+}
+
+VulkanBuffer* VulkanDevice::GetBuffer(BufferHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid()) return nullptr;
+    if (handle.index >= impl_->buffers.size()) return nullptr;
+    auto& entry = impl_->buffers[handle.index];
+    if (entry.generation != handle.generation) return nullptr;
+    return entry.buffer.IsValid() ? &entry.buffer : nullptr;
+}
+
+// ── Shader module ────────────────────────────────────────────────
+
+auto VulkanDevice::CreateShaderModule(VkShaderStageFlagBits stage,
+                                      std::span<const std::byte> spirvBytes,
+                                      const char* debugName) -> Result<ShaderHandle> {
+    if (!impl_ || impl_->device == VK_NULL_HANDLE) {
+        return Result<ShaderHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    auto shaderResult = VulkanShaderModule::Create(impl_->device, stage, spirvBytes, debugName);
+    if (shaderResult.IsErr()) {
+        return Result<ShaderHandle>::Err(
+            shaderResult.GetError(),
+            std::string(shaderResult.GetMessage()));
+    }
+
+    auto shader = std::move(shaderResult).Unwrap();
+
+    std::uint32_t index;
+    std::uint32_t generation;
+
+    if (!impl_->freeShaderIndices.empty()) {
+        index = impl_->freeShaderIndices.back();
+        impl_->freeShaderIndices.pop_back();
+        generation = ++impl_->shaders[index].generation;
+        impl_->shaders[index].shader = std::move(shader);
+    } else {
+        index = static_cast<std::uint32_t>(impl_->shaders.size());
+        generation = 0;
+        impl_->shaders.push_back({std::move(shader), generation});
+    }
+
+    return Result<ShaderHandle>::Ok(ShaderHandle(index, generation));
+}
+
+void VulkanDevice::DestroyShaderModule(ShaderHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid()) return;
+    if (handle.index >= impl_->shaders.size()) return;
+
+    auto& entry = impl_->shaders[handle.index];
+    if (entry.generation != handle.generation) return; // stale handle
+
+    entry.shader = VulkanShaderModule{}; // destroy the Vulkan shader module
+    ++entry.generation;                  // invalidate old handles
+    impl_->freeShaderIndices.push_back(handle.index);
+}
+
+VulkanShaderModule* VulkanDevice::GetShaderModule(ShaderHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid()) return nullptr;
+    if (handle.index >= impl_->shaders.size()) return nullptr;
+    auto& entry = impl_->shaders[handle.index];
+    if (entry.generation != handle.generation) return nullptr;
+    return entry.shader.IsValid() ? &entry.shader : nullptr;
+}
+
+// ── Pipeline layout ──────────────────────────────────────────────
+
+auto VulkanDevice::CreatePipelineLayout(const char* debugName) -> Result<PipelineHandle> {
+    if (!impl_ || impl_->device == VK_NULL_HANDLE) {
+        return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    auto layoutResult = VulkanPipelineLayout::Create(impl_->device, debugName);
+    if (layoutResult.IsErr()) {
+        return Result<PipelineHandle>::Err(
+            layoutResult.GetError(),
+            std::string(layoutResult.GetMessage()));
+    }
+
+    auto layout = std::move(layoutResult).Unwrap();
+
+    std::uint32_t index;
+    std::uint32_t generation;
+
+    if (!impl_->freePipelineLayoutIndices.empty()) {
+        index = impl_->freePipelineLayoutIndices.back();
+        impl_->freePipelineLayoutIndices.pop_back();
+        generation = ++impl_->pipelineLayouts[index].generation;
+        impl_->pipelineLayouts[index].layout = std::move(layout);
+    } else {
+        index = static_cast<std::uint32_t>(impl_->pipelineLayouts.size());
+        generation = 0;
+        impl_->pipelineLayouts.push_back({std::move(layout), generation});
+    }
+
+    return Result<PipelineHandle>::Ok(PipelineHandle(index, generation));
+}
+
+void VulkanDevice::DestroyPipelineLayout(PipelineHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid()) return;
+    if (handle.index >= impl_->pipelineLayouts.size()) return;
+
+    auto& entry = impl_->pipelineLayouts[handle.index];
+    if (entry.generation != handle.generation) return; // stale handle
+
+    entry.layout = VulkanPipelineLayout{}; // destroy the Vulkan pipeline layout
+    ++entry.generation;                    // invalidate old handles
+    impl_->freePipelineLayoutIndices.push_back(handle.index);
+}
+
+VulkanPipelineLayout* VulkanDevice::GetPipelineLayout(PipelineHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid()) return nullptr;
+    if (handle.index >= impl_->pipelineLayouts.size()) return nullptr;
+    auto& entry = impl_->pipelineLayouts[handle.index];
+    if (entry.generation != handle.generation) return nullptr;
+    return entry.layout.IsValid() ? &entry.layout : nullptr;
+}
+
+// ── Graphics pipeline ─────────────────────────────────────────────
+
+auto VulkanDevice::CreateGraphicsPipeline(VkShaderModule vertexShader,
+                                          VkShaderModule fragmentShader,
+                                          PipelineHandle pipelineLayoutHandle,
+                                          VkFormat colorAttachmentFormat,
+                                          std::uint32_t width,
+                                          std::uint32_t height,
+                                          const char* debugName) -> Result<PipelineHandle> {
+    if (!impl_ || impl_->device == VK_NULL_HANDLE) {
+        return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    // Validate pipeline layout handle
+    auto* pipelineLayout = GetPipelineLayout(pipelineLayoutHandle);
+    if (!pipelineLayout) {
+        return Result<PipelineHandle>::Err(ErrorCode::InvalidData, "Invalid pipeline layout handle");
+    }
+
+    VulkanGraphicsPipeline::CreateInfo createInfo{};
+    createInfo.device = impl_->device;
+    createInfo.vertexShader = vertexShader;
+    createInfo.fragmentShader = fragmentShader;
+    createInfo.pipelineLayout = pipelineLayout->GetVkPipelineLayout();
+    createInfo.colorAttachmentFormat = colorAttachmentFormat;
+    createInfo.width = width;
+    createInfo.height = height;
+    createInfo.debugName = debugName;
+
+    auto pipelineResult = VulkanGraphicsPipeline::Create(createInfo);
+    if (pipelineResult.IsErr()) {
+        return Result<PipelineHandle>::Err(pipelineResult.GetError(),
+                                           std::string(pipelineResult.GetMessage()));
+    }
+
+    auto pipeline = std::move(pipelineResult).Unwrap();
+
+    std::uint32_t index;
+    std::uint32_t generation;
+
+    if (!impl_->freePipelineIndices.empty()) {
+        index = impl_->freePipelineIndices.back();
+        impl_->freePipelineIndices.pop_back();
+        generation = ++impl_->pipelines[index].generation;
+        impl_->pipelines[index].pipeline = std::move(pipeline);
+    } else {
+        index = static_cast<std::uint32_t>(impl_->pipelines.size());
+        generation = 0;
+        impl_->pipelines.push_back({std::move(pipeline), generation});
+    }
+
+    return Result<PipelineHandle>::Ok(PipelineHandle(index, generation));
+}
+
+void VulkanDevice::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid()) return;
+    if (handle.index >= impl_->pipelines.size()) return;
+
+    auto& entry = impl_->pipelines[handle.index];
+    if (entry.generation != handle.generation) return; // stale handle
+
+    entry.pipeline = VulkanGraphicsPipeline{}; // destroy the Vulkan pipeline
+    ++entry.generation;                        // invalidate old handles
+    impl_->freePipelineIndices.push_back(handle.index);
+}
+
+VulkanGraphicsPipeline* VulkanDevice::GetGraphicsPipeline(PipelineHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid()) return nullptr;
+    if (handle.index >= impl_->pipelines.size()) return nullptr;
+    auto& entry = impl_->pipelines[handle.index];
+    if (entry.generation != handle.generation) return nullptr;
+    return entry.pipeline.IsValid() ? &entry.pipeline : nullptr;
 }
 
 } // namespace vulkan

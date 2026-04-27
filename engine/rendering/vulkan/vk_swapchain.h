@@ -79,6 +79,8 @@ public:
     [[nodiscard]] std::uint32_t GetMaxFramesInFlight() const noexcept {
         return maxFramesInFlight_;
     }
+    // Per-image render finished semaphore for the currently acquired image.
+    [[nodiscard]] VkSemaphore GetCurrentRenderFinishedSemaphore() const noexcept;
     void AdvanceFrame();
 
 private:
@@ -93,6 +95,7 @@ private:
                     VkExtent2D extent,
                     std::vector<VkImage> images,
                     std::vector<VkImageView> imageViews,
+                    std::vector<VkSemaphore> renderFinishedSemaphores,
                     std::unique_ptr<VulkanFrameData[]> frames,
                     std::uint32_t maxFramesInFlight,
                     PresentMode preferredPresentMode);
@@ -111,6 +114,7 @@ private:
     VkExtent2D extent_{};
     std::vector<VkImage> images_;
     std::vector<VkImageView> imageViews_;
+    std::vector<VkSemaphore> renderFinishedSemaphores_;  // per-image, one per swapchain image
     std::unique_ptr<VulkanFrameData[]> frames_;
     std::uint32_t maxFramesInFlight_ = 2;
     std::uint32_t currentFrame_ = 0;

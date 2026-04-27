@@ -57,15 +57,6 @@ auto CreateFrameData(VkDevice device,
                 BuildVkErrorMessage("vkCreateSemaphore(imageAvailable)", result));
         }
 
-        result = vkCreateSemaphore(device, &semaphoreInfo, nullptr,
-                                   &frames[i].renderFinishedSemaphore);
-        if (result != VK_SUCCESS) {
-            DestroyFrameData(device, frames.get(), count);
-            return Result<std::unique_ptr<VulkanFrameData[]>>::Err(
-                VkResultToErrorCode(result),
-                BuildVkErrorMessage("vkCreateSemaphore(renderFinished)", result));
-        }
-
         VkFenceCreateInfo fenceInfo{};
         fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
@@ -89,10 +80,6 @@ void DestroyFrameData(VkDevice device, VulkanFrameData* frames, std::uint32_t co
         if (frames[i].inFlightFence != VK_NULL_HANDLE) {
             vkDestroyFence(device, frames[i].inFlightFence, nullptr);
             frames[i].inFlightFence = VK_NULL_HANDLE;
-        }
-        if (frames[i].renderFinishedSemaphore != VK_NULL_HANDLE) {
-            vkDestroySemaphore(device, frames[i].renderFinishedSemaphore, nullptr);
-            frames[i].renderFinishedSemaphore = VK_NULL_HANDLE;
         }
         if (frames[i].imageAvailableSemaphore != VK_NULL_HANDLE) {
             vkDestroySemaphore(device, frames[i].imageAvailableSemaphore, nullptr);

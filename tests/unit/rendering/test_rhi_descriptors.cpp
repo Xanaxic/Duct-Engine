@@ -1,0 +1,75 @@
+#include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_rendering.h"
+
+#include <cassert>
+
+namespace {
+
+void TestViewportDefaults() {
+    const duct::rhi::Viewport vp;
+    assert(vp.x == 0.0f);
+    assert(vp.y == 0.0f);
+    assert(vp.width == 0.0f);
+    assert(vp.height == 0.0f);
+    assert(vp.minDepth == 0.0f);
+    assert(vp.maxDepth == 1.0f);
+}
+
+void TestViewportCustom() {
+    const duct::rhi::Viewport vp{100.0f, 200.0f, 800.0f, 600.0f, 0.1f, 0.9f};
+    assert(vp.x == 100.0f);
+    assert(vp.y == 200.0f);
+    assert(vp.width == 800.0f);
+    assert(vp.height == 600.0f);
+    assert(vp.minDepth == 0.1f);
+    assert(vp.maxDepth == 0.9f);
+}
+
+void TestScissorRectDefaults() {
+    const duct::rhi::ScissorRect rect;
+    assert(rect.x == 0);
+    assert(rect.y == 0);
+    assert(rect.width == 0);
+    assert(rect.height == 0);
+}
+
+void TestScissorRectCustom() {
+    const duct::rhi::ScissorRect rect{10, 20, 800, 600};
+    assert(rect.x == 10);
+    assert(rect.y == 20);
+    assert(rect.width == 800);
+    assert(rect.height == 600);
+}
+
+void TestRenderingInfoDefaults() {
+    const duct::rhi::RenderingInfo info;
+    assert(info.renderWidth == 0);
+    assert(info.renderHeight == 0);
+    assert(info.colorAttachment.format == duct::rhi::Format::Undefined);
+}
+
+void TestRenderingInfoCustom() {
+    const duct::rhi::RenderingInfo info{
+        .colorAttachment = {
+            .format = duct::rhi::Format::B8G8R8A8_UNorm,
+            .clearColor = {0.1f, 0.2f, 0.3f, 1.0f},
+        },
+        .renderWidth = 1920,
+        .renderHeight = 1080,
+    };
+    assert(info.renderWidth == 1920);
+    assert(info.renderHeight == 1080);
+    assert(info.colorAttachment.format == duct::rhi::Format::B8G8R8A8_UNorm);
+}
+
+} // namespace
+
+int main() {
+    TestViewportDefaults();
+    TestViewportCustom();
+    TestScissorRectDefaults();
+    TestScissorRectCustom();
+    TestRenderingInfoDefaults();
+    TestRenderingInfoCustom();
+    return 0;
+}

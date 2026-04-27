@@ -1,0 +1,276 @@
+#include "vk_command_list.h"
+
+#include "vk_buffer.h"
+#include "vk_common.h"
+#include "vk_device.h"
+#include "vk_pipeline.h"
+
+#include <vulkan/vulkan.h>
+
+namespace duct {
+namespace rhi {
+namespace vulkan {
+
+VulkanCommandList::VulkanCommandList(VulkanDevice& device,
+                                     VkCommandBuffer commandBuffer,
+                                     VkImage currentImage,
+                                     VkImageView currentImageView,
+                                     VkExtent2D swapchainExtent,
+                                     VkFormat swapchainFormat)
+    : device_(device)
+    , commandBuffer_(commandBuffer)
+    , currentImage_(currentImage)
+    , currentImageView_(currentImageView)
+    , swapchainExtent_(swapchainExtent)
+    , swapchainFormat_(swapchainFormat) {}
+
+// ── Begin / End ──────────────────────────────────────────────────
+
+auto VulkanCommandList::Begin() -> Result<void> {
+    if (isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Command list already recording");
+    }
+
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+
+    VkResult result = vkBeginCommandBuffer(commandBuffer_, &beginInfo);
+    if (result != VK_SUCCESS) {
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkBeginCommandBuffer", result));
+    }
+
+    isRecording_ = true;
+    return Result<void>::Ok();
+}
+
+auto VulkanCommandList::End() -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Command list not recording");
+    }
+    if (isInRendering_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Must call EndRendering before End");
+    }
+
+    VkResult result = vkEndCommandBuffer(commandBuffer_);
+    if (result != VK_SUCCESS) {
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkEndCommandBuffer", result));
+    }
+
+    isRecording_ = false;
+    return Result<void>::Ok();
+}
+
+// ── Rendering ────────────────────────────────────────────────────
+
+auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Command list not recording");
+    }
+    if (isInRendering_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Already in rendering pass");
+    }
+
+    // Transition image from UNDEFINED to COLOR_ATTACHMENT_OPTIMAL.
+    {
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = currentImage_;
+        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier.subresourceRange.baseMipLevel = 0;
+        barrier.subresourceRange.levelCount = 1;
+        barrier.subresourceRange.baseArrayLayer = 0;
+        barrier.subresourceRange.layerCount = 1;
+        barrier.srcAccessMask = 0;
+        barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+        vkCmdPipelineBarrier(
+            commandBuffer_,
+            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            0,
+            0, nullptr,
+            0, nullptr,
+            1, &barrier);
+    }
+
+    // Build color attachment.
+    VkClearValue clearValue{};
+    clearValue.color = {{
+        info.colorAttachment.clearColor.r,
+        info.colorAttachment.clearColor.g,
+        info.colorAttachment.clearColor.b,
+        info.colorAttachment.clearColor.a
+    }};
+
+    VkRenderingAttachmentInfo colorAttachment{};
+    colorAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    colorAttachment.imageView = currentImageView_;
+    colorAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    colorAttachment.clearValue = clearValue;
+
+    // Build rendering info.
+    VkExtent2D renderExtent = swapchainExtent_;
+    if (info.renderWidth > 0 && info.renderHeight > 0) {
+        renderExtent.width = info.renderWidth;
+        renderExtent.height = info.renderHeight;
+    }
+
+    VkRenderingInfo renderingInfo{};
+    renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    renderingInfo.renderArea = {{0, 0}, renderExtent};
+    renderingInfo.layerCount = 1;
+    renderingInfo.colorAttachmentCount = 1;
+    renderingInfo.pColorAttachments = &colorAttachment;
+
+    vkCmdBeginRendering(commandBuffer_, &renderingInfo);
+    isInRendering_ = true;
+    return Result<void>::Ok();
+}
+
+auto VulkanCommandList::EndRendering() -> Result<void> {
+    if (!isInRendering_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Not in rendering pass");
+    }
+
+    vkCmdEndRendering(commandBuffer_);
+
+    // Transition image from COLOR_ATTACHMENT_OPTIMAL to PRESENT_SRC_KHR.
+    {
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = currentImage_;
+        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier.subresourceRange.baseMipLevel = 0;
+        barrier.subresourceRange.levelCount = 1;
+        barrier.subresourceRange.baseArrayLayer = 0;
+        barrier.subresourceRange.layerCount = 1;
+        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        barrier.dstAccessMask = 0;
+
+        vkCmdPipelineBarrier(
+            commandBuffer_,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+            0,
+            0, nullptr,
+            0, nullptr,
+            1, &barrier);
+    }
+
+    isInRendering_ = false;
+    return Result<void>::Ok();
+}
+
+// ── Pipeline ─────────────────────────────────────────────────────
+
+auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Command list not recording");
+    }
+
+    auto* vulkanPipeline = device_.GetGraphicsPipeline(pipeline);
+    if (!vulkanPipeline) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Invalid pipeline handle");
+    }
+
+    vkCmdBindPipeline(commandBuffer_,
+                      VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      vulkanPipeline->GetVkPipeline());
+    return Result<void>::Ok();
+}
+
+// ── Viewport / Scissor ───────────────────────────────────────────
+
+auto VulkanCommandList::SetViewport(const Viewport& viewport) -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Command list not recording");
+    }
+
+    VkViewport vp{};
+    vp.x = viewport.x;
+    vp.y = viewport.y;
+    vp.width = viewport.width;
+    vp.height = viewport.height;
+    vp.minDepth = viewport.minDepth;
+    vp.maxDepth = viewport.maxDepth;
+
+    vkCmdSetViewport(commandBuffer_, 0, 1, &vp);
+    return Result<void>::Ok();
+}
+
+auto VulkanCommandList::SetScissor(const ScissorRect& rect) -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Command list not recording");
+    }
+
+    VkRect2D scissor{};
+    scissor.offset = {rect.x, rect.y};
+    scissor.extent = {rect.width, rect.height};
+
+    vkCmdSetScissor(commandBuffer_, 0, 1, &scissor);
+    return Result<void>::Ok();
+}
+
+// ── Vertex buffer ────────────────────────────────────────────────
+
+auto VulkanCommandList::SetVertexBuffer(BufferHandle buffer,
+                                        std::uint64_t offset) -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Command list not recording");
+    }
+
+    auto* vulkanBuffer = device_.GetBuffer(buffer);
+    if (!vulkanBuffer) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Invalid buffer handle");
+    }
+
+    VkBuffer vkBuf = vulkanBuffer->GetVkBuffer();
+    VkDeviceSize vkOffset = static_cast<VkDeviceSize>(offset);
+    vkCmdBindVertexBuffers(commandBuffer_, 0, 1, &vkBuf, &vkOffset);
+    return Result<void>::Ok();
+}
+
+// ── Draw ─────────────────────────────────────────────────────────
+
+auto VulkanCommandList::Draw(std::uint32_t vertexCount,
+                             std::uint32_t instanceCount,
+                             std::uint32_t firstVertex,
+                             std::uint32_t firstInstance) -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Command list not recording");
+    }
+
+    vkCmdDraw(commandBuffer_, vertexCount, instanceCount,
+              firstVertex, firstInstance);
+    return Result<void>::Ok();
+}
+
+} // namespace vulkan
+} // namespace rhi
+} // namespace duct

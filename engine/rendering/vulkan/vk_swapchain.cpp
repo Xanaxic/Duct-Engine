@@ -117,8 +117,9 @@ VulkanSwapchain::VulkanSwapchain(VkSwapchainKHR swapchain,
                                   VkPresentModeKHR presentMode,
                                   VkExtent2D extent,
                                   std::vector<VkImage> images,
-                                  std::vector<VkImageView> imageViews,
-                                  std::unique_ptr<VulkanFrameData[]> frames,
+                                   std::vector<VkImageView> imageViews,
+                                   std::vector<VkSemaphore> renderFinishedSemaphores,
+                                   std::unique_ptr<VulkanFrameData[]> frames,
                                   std::uint32_t maxFramesInFlight,
                                   PresentMode preferredPresentMode)
     : physicalDevice_(physicalDevice)
@@ -132,6 +133,7 @@ VulkanSwapchain::VulkanSwapchain(VkSwapchainKHR swapchain,
     , extent_(extent)
     , images_(std::move(images))
     , imageViews_(std::move(imageViews))
+    , renderFinishedSemaphores_(std::move(renderFinishedSemaphores))
     , frames_(std::move(frames))
     , maxFramesInFlight_(maxFramesInFlight)
     , preferredPresentMode_(preferredPresentMode) {}
@@ -148,6 +150,7 @@ VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
     , extent_(other.extent_)
     , images_(std::move(other.images_))
     , imageViews_(std::move(other.imageViews_))
+    , renderFinishedSemaphores_(std::move(other.renderFinishedSemaphores_))
     , frames_(std::move(other.frames_))
     , maxFramesInFlight_(other.maxFramesInFlight_)
     , preferredPresentMode_(other.preferredPresentMode_)
@@ -173,6 +176,7 @@ auto VulkanSwapchain::operator=(VulkanSwapchain&& other) noexcept -> VulkanSwapc
         extent_ = other.extent_;
         images_ = std::move(other.images_);
         imageViews_ = std::move(other.imageViews_);
+        renderFinishedSemaphores_ = std::move(other.renderFinishedSemaphores_);
         frames_ = std::move(other.frames_);
         maxFramesInFlight_ = other.maxFramesInFlight_;
         preferredPresentMode_ = other.preferredPresentMode_;
@@ -205,6 +209,13 @@ void VulkanSwapchain::Destroy() {
     }
     imageViews_.clear();
     images_.clear();
+
+    for (auto sem : renderFinishedSemaphores_) {
+        if (sem != VK_NULL_HANDLE) {
+            vkDestroySemaphore(device_, sem, nullptr);
+        }
+    }
+    renderFinishedSemaphores_.clear();
 
     if (swapchain_ != VK_NULL_HANDLE) {
         vkDestroySwapchainKHR(device_, swapchain_, nullptr);
@@ -329,9 +340,35 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice,
         }
     }
 
+    // ── Create per-image render finished semaphores ──────────────
+    std::vector<VkSemaphore> renderFinishedSemaphores(actualImageCount);
+    VkSemaphoreCreateInfo semaphoreInfo{};
+    semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    for (std::uint32_t i = 0; i < actualImageCount; ++i) {
+        const VkResult semResult =
+            vkCreateSemaphore(device, &semaphoreInfo, nullptr, &renderFinishedSemaphores[i]);
+        if (semResult != VK_SUCCESS) {
+            for (std::uint32_t j = 0; j < i; ++j) {
+                vkDestroySemaphore(device, renderFinishedSemaphores[j], nullptr);
+            }
+            for (auto view : imageViews) {
+                vkDestroyImageView(device, view, nullptr);
+            }
+            vkDestroySwapchainKHR(device, swapchain, nullptr);
+            return Result<VulkanSwapchain>::Err(
+                ErrorCode::SwapchainCreationFailed,
+                BuildVkErrorMessage("vkCreateSemaphore(renderFinished per-image)", semResult));
+        }
+    }
+
     // ── Create per-frame resources ──────────────────────────────
     auto framesResult = CreateFrameData(device, graphicsQueueFamily, maxFramesInFlight);
     if (framesResult.IsErr()) {
+        for (auto sem : renderFinishedSemaphores) {
+            if (sem != VK_NULL_HANDLE) {
+                vkDestroySemaphore(device, sem, nullptr);
+            }
+        }
         for (auto view : imageViews) {
             vkDestroyImageView(device, view, nullptr);
         }
@@ -350,6 +387,7 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice,
                 graphicsQueueFamily, presentQueueFamily,
                 surfaceFormat.format, presentMode, extent, std::move(images),
                         std::move(imageViews),
+                        std::move(renderFinishedSemaphores),
                         std::move(framesResult).Unwrap(),
                 maxFramesInFlight, preferredPresentMode));
 }
@@ -450,6 +488,12 @@ const VulkanFrameData& VulkanSwapchain::GetCurrentFrame() const {
 
 void VulkanSwapchain::AdvanceFrame() {
     currentFrame_ = (currentFrame_ + 1) % maxFramesInFlight_;
+}
+
+VkSemaphore VulkanSwapchain::GetCurrentRenderFinishedSemaphore() const noexcept {
+    return currentImageIndex_ < renderFinishedSemaphores_.size()
+               ? renderFinishedSemaphores_[currentImageIndex_]
+               : VK_NULL_HANDLE;
 }
 
 } // namespace vulkan

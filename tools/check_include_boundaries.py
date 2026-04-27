@@ -4,7 +4,9 @@
 Verifies that layer dependencies flow in the correct direction:
   engine/core       -> (no SDL, Vulkan, EnTT in public headers)
   engine/platform   -> (no RHI headers in public headers)
-  engine/rendering/rhi -> (no SDL in public headers)
+    engine/rendering/rhi -> (no SDL or Vulkan in public headers)
+    engine/rendering/frame_graph -> (no Vulkan backend includes)
+    engine/rendering/gpu_bridge -> (no Vulkan backend includes)
   runtime-app       -> (no engine/rendering/vulkan/**)
 
 Usage:
@@ -57,7 +59,7 @@ RULES: List[Rule] = [
         ],
         "engine/platform public headers must not include RHI headers",
     ),
-    # engine/rendering/rhi/** public headers must NOT include SDL
+    # engine/rendering/rhi/** public headers must NOT include SDL or Vulkan
     (
         "engine/rendering/rhi/**/*.h",
         [
@@ -65,8 +67,55 @@ RULES: List[Rule] = [
             r'"SDL3/',
             r"<SDL/",
             r'"SDL/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
         ],
-        "engine/rendering/rhi public headers must not include SDL headers",
+        "engine/rendering/rhi public headers must not include SDL or Vulkan headers",
+    ),
+    # frame_graph must remain backend-agnostic
+    (
+        "engine/rendering/frame_graph/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
+        ],
+        "engine/rendering/frame_graph must not include Vulkan headers",
+    ),
+    # gpu_bridge must stay on top of RHI, not Vulkan internals or higher-level systems
+    (
+        "engine/rendering/gpu_bridge/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/ecs/',
+            r'"engine/resource/',
+            r'"engine/scene/',
+        ],
+        "engine/rendering/gpu_bridge must not include Vulkan or higher-level systems",
+    ),
+    # engine/application/** must not bind directly to Vulkan backend internals
+    (
+        "engine/application/**",
+        [
+            r'"engine/rendering/vulkan/',
+        ],
+        "engine/application must not include engine/rendering/vulkan headers directly",
+    ),
+    # rendering unit tests should not pull in window/GPU-specific implementation headers
+    (
+        "tests/unit/rendering/**",
+        [
+            r"<SDL3/",
+            r'"SDL3/',
+            r'"engine/platform/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
+        ],
+        "tests/unit/rendering must not include platform, SDL, Vulkan, or GPU backend headers",
     ),
     # runtime-app/** must NOT include engine/rendering/vulkan/**
     (

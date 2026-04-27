@@ -1,0 +1,239 @@
+#pragma once
+
+#include "rhi_types.h"
+
+#include "engine/core/error/result.h"
+
+#include <cmath>
+#include <cstdint>
+
+namespace duct {
+namespace rhi {
+
+// ---------------------------------------------------------------------------
+// Buffer usage flags
+// ---------------------------------------------------------------------------
+
+enum class BufferUsage : std::uint32_t {
+    None = 0,
+    Vertex = 1 << 0,
+    Index = 1 << 1,
+    Uniform = 1 << 2,
+    Storage = 1 << 3,
+    Indirect = 1 << 4,
+    TransferSrc = 1 << 5,
+    TransferDst = 1 << 6,
+};
+
+[[nodiscard]] constexpr BufferUsage operator|(BufferUsage a, BufferUsage b) noexcept {
+    return static_cast<BufferUsage>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+
+[[nodiscard]] constexpr BufferUsage operator&(BufferUsage a, BufferUsage b) noexcept {
+    return static_cast<BufferUsage>(static_cast<std::uint32_t>(a) & static_cast<std::uint32_t>(b));
+}
+
+[[nodiscard]] constexpr BufferUsage operator~(BufferUsage v) noexcept {
+    return static_cast<BufferUsage>(~static_cast<std::uint32_t>(v));
+}
+
+[[nodiscard]] constexpr bool HasAnyFlag(BufferUsage value, BufferUsage flag) noexcept {
+    return (value & flag) != BufferUsage::None;
+}
+
+// ---------------------------------------------------------------------------
+// Memory usage hint
+// ---------------------------------------------------------------------------
+
+enum class MemoryUsage : std::uint8_t {
+    GpuOnly,  // Device-local, NOT host-visible
+    CpuToGpu, // Host-visible, optimized for upload (staging)
+    GpuToCpu, // Host-visible, optimized for readback
+};
+
+// ---------------------------------------------------------------------------
+// Buffer descriptor
+// ---------------------------------------------------------------------------
+
+struct BufferDesc {
+    std::uint64_t size = 0;
+    BufferUsage usage = BufferUsage::None;
+    MemoryUsage memoryUsage = MemoryUsage::GpuOnly;
+    const char* debugName = nullptr;
+};
+
+// ---------------------------------------------------------------------------
+// Texture dimension
+// ---------------------------------------------------------------------------
+
+enum class TextureDimension : std::uint8_t {
+    Texture1D,
+    Texture2D,
+    Texture3D,
+    TextureCube,
+};
+
+// ---------------------------------------------------------------------------
+// Texture usage flags
+// ---------------------------------------------------------------------------
+
+enum class TextureUsage : std::uint32_t {
+    None = 0,
+    Sampled = 1 << 0,
+    ColorAttachment = 1 << 1,
+    DepthStencilAttachment = 1 << 2,
+    Storage = 1 << 3,
+    TransferSrc = 1 << 4,
+    TransferDst = 1 << 5,
+};
+
+[[nodiscard]] constexpr TextureUsage operator|(TextureUsage a, TextureUsage b) noexcept {
+    return static_cast<TextureUsage>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+
+[[nodiscard]] constexpr TextureUsage operator&(TextureUsage a, TextureUsage b) noexcept {
+    return static_cast<TextureUsage>(static_cast<std::uint32_t>(a) & static_cast<std::uint32_t>(b));
+}
+
+[[nodiscard]] constexpr TextureUsage operator~(TextureUsage v) noexcept {
+    return static_cast<TextureUsage>(~static_cast<std::uint32_t>(v));
+}
+
+[[nodiscard]] constexpr bool HasAnyFlag(TextureUsage value, TextureUsage flag) noexcept {
+    return (value & flag) != TextureUsage::None;
+}
+
+// ---------------------------------------------------------------------------
+// Texture descriptor
+// ---------------------------------------------------------------------------
+
+struct TextureDesc {
+    std::uint32_t width = 1;
+    std::uint32_t height = 1;
+    std::uint32_t depth = 1;
+    std::uint32_t mipLevels = 1;
+    std::uint32_t arrayLayers = 1;
+    Format format = Format::Undefined;
+    TextureDimension dimension = TextureDimension::Texture2D;
+    TextureUsage usage = TextureUsage::Sampled;
+    std::uint32_t samples = 1;
+    const char* debugName = nullptr;
+};
+
+// ---------------------------------------------------------------------------
+// Sampler types
+// ---------------------------------------------------------------------------
+
+enum class FilterMode : std::uint8_t {
+    Nearest,
+    Linear,
+};
+
+enum class AddressMode : std::uint8_t {
+    Repeat,
+    MirroredRepeat,
+    ClampToEdge,
+    ClampToBorder,
+};
+
+enum class CompareOp : std::uint8_t {
+    Never,
+    Less,
+    Equal,
+    LessOrEqual,
+    Greater,
+    NotEqual,
+    GreaterOrEqual,
+    Always,
+};
+
+struct SamplerDesc {
+    FilterMode minFilter = FilterMode::Nearest;
+    FilterMode magFilter = FilterMode::Nearest;
+    FilterMode mipFilter = FilterMode::Nearest;
+    AddressMode addressU = AddressMode::Repeat;
+    AddressMode addressV = AddressMode::Repeat;
+    AddressMode addressW = AddressMode::Repeat;
+    float mipLodBias = 0.0f;
+    float maxAnisotropy = 1.0f;
+    CompareOp compareOp = CompareOp::Never;
+    bool enableCompare = false;
+    const char* debugName = nullptr;
+};
+
+// ---------------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------------
+
+[[nodiscard]] inline auto Validate(const BufferDesc& desc) -> Result<void> {
+    if (desc.size == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: size must be > 0");
+    }
+    if (desc.usage == BufferUsage::None) {
+        return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: usage must not be None");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto Validate(const TextureDesc& desc) -> Result<void> {
+    if (desc.width == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: width must be > 0");
+    }
+    if (desc.height == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: height must be > 0");
+    }
+    if (desc.depth == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: depth must be > 0");
+    }
+    if (desc.mipLevels == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: mipLevels must be > 0");
+    }
+    if (desc.arrayLayers == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: arrayLayers must be > 0");
+    }
+    if (desc.format == Format::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: format must not be Undefined");
+    }
+    // Dimension-specific constraints
+    if (desc.dimension == TextureDimension::Texture1D) {
+        if (desc.height > 1) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "TextureDesc: Texture1D must have height == 1");
+        }
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Texture1D not yet implemented");
+    }
+    if (desc.dimension == TextureDimension::Texture3D) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Texture3D not yet implemented");
+    }
+    if (desc.dimension == TextureDimension::TextureCube) {
+        if (desc.width != desc.height) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "TextureDesc: TextureCube requires width == height");
+        }
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TextureCube not yet implemented");
+    }
+    // Texture2D: depth > 1 should be Texture3D
+    if (desc.dimension == TextureDimension::Texture2D && desc.depth > 1) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TextureDesc: Texture2D must have depth == 1 (use Texture3D for depth > 1)");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto Validate(const SamplerDesc& desc) -> Result<void> {
+    if (std::isnan(desc.mipLodBias)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SamplerDesc: mipLodBias must not be NaN");
+    }
+    if (desc.maxAnisotropy < 1.0f) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SamplerDesc: maxAnisotropy must be >= 1.0");
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace rhi
+} // namespace duct

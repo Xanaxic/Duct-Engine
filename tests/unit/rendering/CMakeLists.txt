@@ -11,3 +11,60 @@ duct_set_target_warnings(duct_test_rhi_types)
 
 add_test(NAME duct_test_rhi_types COMMAND duct_test_rhi_types)
 set_tests_properties(duct_test_rhi_types PROPERTIES LABELS unit)
+
+add_executable(duct_test_rhi_resource_desc
+    test_rhi_resource_desc.cpp
+)
+
+target_link_libraries(duct_test_rhi_resource_desc PRIVATE
+    duct_core
+    duct_rhi
+)
+
+duct_set_target_warnings(duct_test_rhi_resource_desc)
+
+add_test(NAME duct_test_rhi_resource_desc COMMAND duct_test_rhi_resource_desc)
+set_tests_properties(duct_test_rhi_resource_desc PROPERTIES LABELS unit)
+
+add_executable(duct_test_rhi_descriptors
+    test_rhi_descriptors.cpp
+)
+
+target_link_libraries(duct_test_rhi_descriptors PRIVATE
+    duct_core
+    duct_rhi
+)
+
+duct_set_target_warnings(duct_test_rhi_descriptors)
+
+add_test(NAME duct_test_rhi_descriptors COMMAND duct_test_rhi_descriptors)
+set_tests_properties(duct_test_rhi_descriptors PROPERTIES LABELS unit)
+
+add_executable(duct_test_frame_graph
+    test_frame_graph.cpp
+)
+
+target_link_libraries(duct_test_frame_graph PRIVATE
+    duct_core
+    duct_frame_graph
+)
+
+duct_set_target_warnings(duct_test_frame_graph)
+
+add_test(NAME duct_test_frame_graph COMMAND duct_test_frame_graph)
+set_tests_properties(duct_test_frame_graph PROPERTIES LABELS unit)
+
+add_executable(duct_test_gpu_bridge_types
+    test_gpu_bridge_types.cpp
+)
+
+target_link_libraries(duct_test_gpu_bridge_types PRIVATE
+    duct_core
+    duct_rhi
+    duct_gpu_bridge
+)
+
+duct_set_target_warnings(duct_test_gpu_bridge_types)
+
+add_test(NAME duct_test_gpu_bridge_types COMMAND duct_test_gpu_bridge_types)
+set_tests_properties(duct_test_gpu_bridge_types PROPERTIES LABELS unit)

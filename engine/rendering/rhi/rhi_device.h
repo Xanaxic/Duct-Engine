@@ -1,5 +1,6 @@
 #pragma once
 
+#include "rhi_command_list.h"
 #include "rhi_config.h"
 #include "rhi_types.h"
 
@@ -41,6 +42,11 @@ public:
 
     // Access the swapchain (for querying properties).
     [[nodiscard]] virtual const RHISwapchain* GetSwapchain() const noexcept = 0;
+
+    // Create a command list for the current frame.
+    // The command list borrows the current frame's command buffer.
+    // Only valid for the current frame — must not be stored across frames.
+    [[nodiscard]] virtual auto BeginCommandList() -> Result<RHICommandList*> = 0;
 };
 
 // Factory — creates a platform-appropriate device.

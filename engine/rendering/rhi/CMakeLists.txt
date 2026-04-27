@@ -3,8 +3,16 @@ add_library(duct_rhi STATIC
     rhi_device.h
     rhi_config.h
     rhi_types.h
+    rhi_handles.h
+    rhi_resource_desc.h
+    rhi_rendering.h
+    rhi_command_list.h
     rhi_swapchain.h
     ../vulkan/vk_common.h
+    ../vulkan/vk_buffer.h
+    ../vulkan/vk_buffer.cpp
+    ../vulkan/vk_command_list.h
+    ../vulkan/vk_command_list.cpp
     ../vulkan/vk_device.h
     ../vulkan/vk_device.cpp
     ../vulkan/vk_debug.h
@@ -13,8 +21,12 @@ add_library(duct_rhi STATIC
     ../vulkan/vk_frame.cpp
     ../vulkan/vk_instance.h
     ../vulkan/vk_instance.cpp
+    ../vulkan/vk_pipeline.h
+    ../vulkan/vk_pipeline.cpp
     ../vulkan/vk_physical_device.h
     ../vulkan/vk_physical_device.cpp
+    ../vulkan/vk_shader.h
+    ../vulkan/vk_shader.cpp
     ../vulkan/vk_swapchain.h
     ../vulkan/vk_swapchain.cpp
 )
@@ -35,8 +47,16 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     rhi_device.h
     rhi_config.h
     rhi_types.h
+    rhi_handles.h
+    rhi_resource_desc.h
+    rhi_rendering.h
+    rhi_command_list.h
     rhi_swapchain.h
     ../vulkan/vk_common.h
+    ../vulkan/vk_buffer.h
+    ../vulkan/vk_buffer.cpp
+    ../vulkan/vk_command_list.h
+    ../vulkan/vk_command_list.cpp
     ../vulkan/vk_device.h
     ../vulkan/vk_device.cpp
     ../vulkan/vk_debug.h
@@ -45,8 +65,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     ../vulkan/vk_frame.cpp
     ../vulkan/vk_instance.h
     ../vulkan/vk_instance.cpp
+    ../vulkan/vk_pipeline.h
+    ../vulkan/vk_pipeline.cpp
     ../vulkan/vk_physical_device.h
     ../vulkan/vk_physical_device.cpp
+    ../vulkan/vk_shader.h
+    ../vulkan/vk_shader.cpp
     ../vulkan/vk_swapchain.h
     ../vulkan/vk_swapchain.cpp
 )

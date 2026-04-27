@@ -19,14 +19,12 @@ struct VulkanFrameData {
 
     // Synchronization primitives — one set per frame-in-flight.
     VkSemaphore imageAvailableSemaphore = VK_NULL_HANDLE;
-    VkSemaphore renderFinishedSemaphore = VK_NULL_HANDLE;
     VkFence inFlightFence = VK_NULL_HANDLE;
 
     [[nodiscard]] bool IsValid() const noexcept {
         return commandPool != VK_NULL_HANDLE &&
                commandBuffer != VK_NULL_HANDLE &&
                imageAvailableSemaphore != VK_NULL_HANDLE &&
-               renderFinishedSemaphore != VK_NULL_HANDLE &&
                inFlightFence != VK_NULL_HANDLE;
     }
 };
