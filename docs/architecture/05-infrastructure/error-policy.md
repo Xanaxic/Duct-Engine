@@ -135,61 +135,69 @@ class Result<void> {
 };
 
 // 错误码 — 全引擎共享，禁止模块自定义错误码
+//
+// ⚠️ Phase 0 注意：engine/core/error/error_code.h 当前仅包含 Phase 0 已用到的子集
+// （I/O、GPU、Memory、以及 InvalidPath/AlreadyExists）。
+// 下方为全引擎规划枚举；各 Phase 实现对应模块时同步添加对应错误码。
 enum class ErrorCode : uint32_t {
     Unknown = 0,
 
-    // I/O
+    // I/O（Phase 0 已实现）
     FileNotFound,
-    FileCorrupted,
+    FileCorrupted,   // 也用于配置文件格式错误
     PermissionDenied,
     DiskFull,
+    InvalidPath,     // Phase 0: 路径格式非法
+    AlreadyExists,   // Phase 0: 文件/资源已存在
 
-    // GPU
+    // GPU（Phase 0 已实现）
     DeviceLost,
     OutOfGPUMemory,
     ShaderCompilationFailed,
     PipelineCreationFailed,
     SwapchainCreationFailed,
-    DescriptorPoolExhausted,
+    DescriptorPoolExhausted, // Phase 1+
 
-    // Memory
+    // Memory（Phase 0 已实现）
     OutOfMemory,
     PoolExhausted,
     FrameAllocatorExhausted,
 
-    // Asset
+    // 通用（Phase 0 已实现）
+    InvalidData,
+
+    // Asset（Phase 1+）
     AssetNotFound,
     AssetCorrupted,
     AssetVersionMismatch,
     BundleCorrupted,
 
-    // Network
+    // Network（Phase 7+）
     ConnectionLost,
     Timeout,
     DeserializationFailed,
     PacketCorrupted,
     DesyncDetected,
 
-    // Serialization
+    // Serialization（Phase 2+）
     ComponentTypeNotFound,
     SchemaVersionMismatch,
-    InvalidData,
 
-    // ECS
+    // ECS（Phase 2+）
     EntityNotFound,
     EntityVersionMismatch,
     ComponentRequired,
     ComponentTypeMismatch,
 
-    // Physics
+    // Physics（Phase 3+）
     PhysicsStepFailed,
     CollisionDataOverflow,
 
-    // Audio
+    // Audio（Phase 3+）
     AudioDeviceFailed,
     AudioStreamCorrupted,
 
-    // Script
+    // Script（Phase 4+）
     LuaError,
     ScriptNotFound,
     HotReloadFailed,

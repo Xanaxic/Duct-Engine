@@ -567,11 +567,25 @@ namespace duct::log {
 ### 6. Profiler API
 
 ```cpp
-#define PROFILE_SCOPE(name) ZoneScopedN(name)
-#define PROFILE_PLOT(name, val) TracyPlot(name, val)
-#define PROFILE_ALLOC(ptr, size) TracyAlloc(ptr, size)
-#define PROFILE_GPU_ZONE(cmd, name) TracyVkZone(g_TracyVkCtx, cmd, name)
+namespace duct::profiler {
+    // 初始化 / 关闭（Application 调用；多次调用安全）
+    [[nodiscard]] Result<void> Init();
+    void Shutdown();
+
+    // 帧标记（游戏循环每帧末尾调用）
+    void FrameMark();
+
+    // 编译期查询
+    [[nodiscard]] bool IsEnabled() noexcept;
+}
+
+// 宏接口（禁用时自动退化为 no-op）
+#define DUCT_PROFILE_SCOPE(name)   // Tracy ZoneScopedN(name)
+#define DUCT_PROFILE_FUNCTION()    // Tracy ZoneScoped
+#define DUCT_PROFILE_FRAME()       // 调用 profiler::FrameMark()
 ```
+
+**使用规则**：代码中只允许使用 `DUCT_PROFILE_*` 宏和 `profiler::` 命名空间函数，禁止直接调用 Tracy 原生 API（`ZoneScoped`、`FrameMark` 等），以确保在禁用 Tracy 时零开销。
 
 ### 7. Configuration API
 

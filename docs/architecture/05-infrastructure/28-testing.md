@@ -95,10 +95,34 @@ Benchmark 示例:
 
 ## CI/CD 集成
 
-### 每次 Push 触发
+### Phase 0 实际 CI 配置（已落地）
+
+当前 `.github/workflows/ci.yml` 在 Windows + Linux 矩阵上执行以下步骤：
 
 ```
-CI Pipeline:
+Phase 0 CI Pipeline (每次 push/PR):
+  1. Build  — cmake --preset ci && cmake --build --preset ci
+  2. 依赖边界检查 — python tools/check_include_boundaries.py --root .
+                    （验证 layer 依赖方向：lower-only rule）
+  3. 单元测试      — ctest --preset ci -L unit --output-on-failure
+                    （仅运行标有 LABELS unit 的测试；跳过 gpu/integration/benchmark）
+```
+
+**GPU 测试策略**：需要真实 GPU 的集成测试（如 `duct_test_vulkan_clear`）在 CMakeLists.txt 中标记 `DISABLED TRUE`，CI 不运行。这些测试在有 GPU 的本地机器上用 `ctest --preset debug -L integration` 手动验证。
+
+**测试标签分类**：
+
+| 标签 | 说明 | CI 运行？ |
+|------|------|----------|
+| `unit` | 纯逻辑，无硬件依赖 | ✅ 自动 |
+| `integration` | 多模块协作，无 GPU | ✅ 自动（不含 GPU 子集）|
+| `gpu` | 需要真实 GPU + 显示环境 | ❌ 手动 |
+| `benchmark` | 性能基准，运行慢 | ❌ 手动 |
+
+### 长期目标 CI（每次 Push）
+
+```
+CI Pipeline (目标):
   1. Build (Debug + Release, Windows + Linux)
   2. Unit Tests (全部, headless-norender 模式, 无需 GPU)
   3. Integration Tests (核心流程)
