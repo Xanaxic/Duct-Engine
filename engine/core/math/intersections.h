@@ -78,7 +78,97 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
 
 } // namespace detail
 
-// Ray vs Triangle — Möller-Trumbore algorithm
+[[nodiscard]] inline bool IntersectRayAABB(const Ray& ray, const AABB& aabb, float& tMin,
+                                           float& tMax) {
+    tMin = 0.0F;
+    tMax = std::numeric_limits<float>::max();
+
+    for (int axis = 0; axis < 3; ++axis) {
+        const float origin = axis == 0 ? ray.origin.x : (axis == 1 ? ray.origin.y : ray.origin.z);
+        const float direction =
+            axis == 0 ? ray.direction.x : (axis == 1 ? ray.direction.y : ray.direction.z);
+        const float minBound = axis == 0 ? aabb.min.x : (axis == 1 ? aabb.min.y : aabb.min.z);
+        const float maxBound = axis == 0 ? aabb.max.x : (axis == 1 ? aabb.max.y : aabb.max.z);
+
+        if (std::abs(direction) <= kEpsilon) {
+            if (origin < minBound || origin > maxBound) {
+                return false;
+            }
+            continue;
+        }
+
+        const float invDirection = 1.0F / direction;
+        float axisT0 = (minBound - origin) * invDirection;
+        float axisT1 = (maxBound - origin) * invDirection;
+        if (axisT0 > axisT1) {
+            std::swap(axisT0, axisT1);
+        }
+
+        tMin = std::max(tMin, axisT0);
+        tMax = std::min(tMax, axisT1);
+        if (tMin > tMax) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+[[nodiscard]] inline bool IntersectRaySphere(const Ray& ray, const Sphere& sphere, float& t) {
+    const float3 offset = ray.origin - sphere.center;
+    const float a = Dot(ray.direction, ray.direction);
+    if (a <= kEpsilon) {
+        return false;
+    }
+
+    const float b = Dot(offset, ray.direction);
+    const float c = Dot(offset, offset) - sphere.radius * sphere.radius;
+
+    const float discriminant = b * b - a * c;
+    if (discriminant < 0.0F) {
+        return false;
+    }
+
+    const float sqrtDiscriminant = std::sqrt(discriminant);
+    const float invA = 1.0F / a;
+
+    const float t0 = (-b - sqrtDiscriminant) * invA;
+    const float t1 = (-b + sqrtDiscriminant) * invA;
+
+    if (t1 < 0.0F) {
+        return false;
+    }
+
+    t = t0 >= 0.0F ? t0 : t1;
+    return true;
+}
+
+[[nodiscard]] inline bool IntersectSphereFrustum(const Sphere& sphere, const Frustum& frustum) {
+    for (const Plane& plane : frustum.planes) {
+        if (SignedDistance(plane, sphere.center) < -sphere.radius) {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] inline bool IntersectAABBFrustum(const AABB& aabb, const Frustum& frustum) {
+    for (const Plane& plane : frustum.planes) {
+        const float3 positive{
+            plane.normal.x >= 0.0F ? aabb.max.x : aabb.min.x,
+            plane.normal.y >= 0.0F ? aabb.max.y : aabb.min.y,
+            plane.normal.z >= 0.0F ? aabb.max.z : aabb.min.z,
+        };
+
+        if (SignedDistance(plane, positive) < 0.0F) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Ray vs Triangle — Moller-Trumbore algorithm.
 [[nodiscard]] inline bool IntersectRayTriangle(const Ray& ray, const Triangle& tri, float& t,
                                                float& u, float& v) {
     float3 e1 = tri.v1 - tri.v0;
@@ -86,25 +176,27 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
     float3 pvec = Cross(ray.direction, e2);
     float det = Dot(e1, pvec);
 
-    if (std::abs(det) <= kEpsilon)
+    if (std::abs(det) <= kEpsilon) {
         return false;
+    }
     float invDet = 1.0F / det;
 
     float3 tvec = ray.origin - tri.v0;
     u = Dot(tvec, pvec) * invDet;
-    if (u < 0.0F || u > 1.0F)
+    if (u < 0.0F || u > 1.0F) {
         return false;
+    }
 
     float3 qvec = Cross(tvec, e1);
     v = Dot(ray.direction, qvec) * invDet;
-    if (v < 0.0F || u + v > 1.0F)
+    if (v < 0.0F || u + v > 1.0F) {
         return false;
+    }
 
     t = Dot(e2, qvec) * invDet;
     return t >= 0.0F;
 }
 
-// Ray vs Capsule
 [[nodiscard]] inline bool IntersectRayCapsule(const Ray& ray, const Capsule& capsule, float& t) {
     bool found = false;
     float nearest = std::numeric_limits<float>::max();
@@ -129,7 +221,6 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
     return true;
 }
 
-// Ray vs closed finite cylinder.
 [[nodiscard]] inline bool IntersectRayCylinder(const Ray& ray, const Cylinder& cyl, float& t) {
     const float3 axis = cyl.topCenter - cyl.bottomCenter;
     const float height = Length(axis);
@@ -171,7 +262,6 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
     return true;
 }
 
-// Ray vs closed finite cone.
 [[nodiscard]] inline bool IntersectRayCone(const Ray& ray, const Cone& cone, float& t) {
     const float3 unitDirection = Normalize(cone.direction);
     if (LengthSquared(unitDirection) <= kEpsilon || cone.height <= kEpsilon ||
@@ -244,7 +334,6 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
     return true;
 }
 
-// Sphere vs AABB
 [[nodiscard]] inline bool IntersectSphereAABB(const Sphere& sphere, const AABB& aabb) {
     float3 closest{};
     closest.x = std::max(aabb.min.x, std::min(sphere.center.x, aabb.max.x));
@@ -253,13 +342,11 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
     return LengthSquared(sphere.center - closest) <= sphere.radius * sphere.radius;
 }
 
-// Sphere vs OBB
 [[nodiscard]] inline bool IntersectSphereOBB(const Sphere& sphere, const OBB& obb) {
     float3 closest = obb.ClosestPoint(sphere.center);
     return LengthSquared(sphere.center - closest) <= sphere.radius * sphere.radius;
 }
 
-// Swept AABB (Continuous Collision Detection)
 [[nodiscard]] inline bool IntersectSweptAABB(const AABB& a, const float3& velA, const AABB& b,
                                              const float3& velB, float& tFirst, float& tLast) {
     float3 relVel = velA - velB;
@@ -275,80 +362,36 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
         float relV = axis == 0 ? relVel.x : (axis == 1 ? relVel.y : relVel.z);
 
         if (std::abs(relV) <= kEpsilon) {
-            if (aMax < bMin || aMin > bMax)
+            if (aMax < bMin || aMin > bMax) {
                 return false;
+            }
             continue;
         }
 
         float invV = 1.0F / relV;
         float t0 = (bMin - aMax) * invV;
         float t1 = (bMax - aMin) * invV;
-        if (t0 > t1)
+        if (t0 > t1) {
             std::swap(t0, t1);
+        }
 
-        if (t0 > tFirst)
+        if (t0 > tFirst) {
             tFirst = t0;
-        if (t1 < tLast)
+        }
+        if (t1 < tLast) {
             tLast = t1;
+        }
 
-        if (tFirst > tLast)
+        if (tFirst > tLast) {
             return false;
+        }
     }
 
     return true;
 }
 
-// Extract frustum planes from view-projection matrix
 [[nodiscard]] inline Frustum ExtractFrustumPlanes(const float4x4& viewProj) {
-    Frustum f{};
-
-    // Left plane: row3 + row0
-    f.planes[0].normal.x = viewProj.m[0][3] + viewProj.m[0][0];
-    f.planes[0].normal.y = viewProj.m[1][3] + viewProj.m[1][0];
-    f.planes[0].normal.z = viewProj.m[2][3] + viewProj.m[2][0];
-    f.planes[0].distance = viewProj.m[3][3] + viewProj.m[3][0];
-
-    // Right plane: row3 - row0
-    f.planes[1].normal.x = viewProj.m[0][3] - viewProj.m[0][0];
-    f.planes[1].normal.y = viewProj.m[1][3] - viewProj.m[1][0];
-    f.planes[1].normal.z = viewProj.m[2][3] - viewProj.m[2][0];
-    f.planes[1].distance = viewProj.m[3][3] - viewProj.m[3][0];
-
-    // Bottom plane: row3 + row1
-    f.planes[2].normal.x = viewProj.m[0][3] + viewProj.m[0][1];
-    f.planes[2].normal.y = viewProj.m[1][3] + viewProj.m[1][1];
-    f.planes[2].normal.z = viewProj.m[2][3] + viewProj.m[2][1];
-    f.planes[2].distance = viewProj.m[3][3] + viewProj.m[3][1];
-
-    // Top plane: row3 - row1
-    f.planes[3].normal.x = viewProj.m[0][3] - viewProj.m[0][1];
-    f.planes[3].normal.y = viewProj.m[1][3] - viewProj.m[1][1];
-    f.planes[3].normal.z = viewProj.m[2][3] - viewProj.m[2][1];
-    f.planes[3].distance = viewProj.m[3][3] - viewProj.m[3][1];
-
-    // Vulkan depth uses z in [0, w], so the near plane is row2 rather than row3 + row2.
-    f.planes[4].normal.x = viewProj.m[0][2];
-    f.planes[4].normal.y = viewProj.m[1][2];
-    f.planes[4].normal.z = viewProj.m[2][2];
-    f.planes[4].distance = viewProj.m[3][2];
-
-    // Far plane
-    f.planes[5].normal.x = viewProj.m[0][3] - viewProj.m[0][2];
-    f.planes[5].normal.y = viewProj.m[1][3] - viewProj.m[1][2];
-    f.planes[5].normal.z = viewProj.m[2][3] - viewProj.m[2][2];
-    f.planes[5].distance = viewProj.m[3][3] - viewProj.m[3][2];
-
-    // Normalize each plane
-    for (int i = 0; i < 6; ++i) {
-        float len = Length(f.planes[i].normal);
-        if (len > kEpsilon) {
-            float invLen = 1.0F / len;
-            f.planes[i].normal = f.planes[i].normal * invLen;
-            f.planes[i].distance *= invLen;
-        }
-    }
-
-    return f;
+    return BuildFrustumFromViewProjection(viewProj);
 }
 
 } // namespace math

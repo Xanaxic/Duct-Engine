@@ -17,7 +17,7 @@ add_library(duct_core STATIC
     math/int2.h
     math/int3.h
     math/int4.h
-    math/intersection_tests.h
+    math/intersections.h
     math/mat3.h
     math/mat4.h
     math/math.h
@@ -104,7 +104,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     math/int2.h
     math/int3.h
     math/int4.h
-    math/intersection_tests.h
+    math/intersections.h
     math/math.h
     math/mat3.h
     math/mat4.h

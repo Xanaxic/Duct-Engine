@@ -1,6 +1,7 @@
 #pragma once
 
 #include "geometry.h"
+#include "intersections.h"
 
 #include <algorithm>
 #include <cstdint>

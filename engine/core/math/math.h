@@ -16,7 +16,7 @@
 #include "int2.h"
 #include "int3.h"
 #include "int4.h"
-#include "intersection_tests.h"
+#include "intersections.h"
 #include "large_world.h"
 #include "mat3.h"
 #include "mat4.h"
