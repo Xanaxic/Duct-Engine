@@ -12,8 +12,7 @@ namespace vulkan {
 
 namespace {
 
-[[nodiscard]] auto ChooseSurfaceFormat(VkPhysicalDevice physicalDevice,
-                                        VkSurfaceKHR surface)
+[[nodiscard]] auto ChooseSurfaceFormat(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface)
     -> VkSurfaceFormatKHR {
     std::uint32_t formatCount = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &formatCount, nullptr);
@@ -38,26 +37,25 @@ namespace {
     }
 
     // Any format.
-    return formats.empty() ? VkSurfaceFormatKHR{ VK_FORMAT_B8G8R8A8_UNORM,
-                                                  VK_COLOR_SPACE_SRGB_NONLINEAR_KHR }
-                           : formats[0];
+    return formats.empty()
+               ? VkSurfaceFormatKHR{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}
+               : formats[0];
 }
 
 [[nodiscard]] auto ToVkPresentMode(PresentMode mode) -> VkPresentModeKHR {
     switch (mode) {
-        case PresentMode::Immediate:
-            return VK_PRESENT_MODE_IMMEDIATE_KHR;
-        case PresentMode::Mailbox:
-            return VK_PRESENT_MODE_MAILBOX_KHR;
-        case PresentMode::Fifo:
-        default:
-            return VK_PRESENT_MODE_FIFO_KHR;
+    case PresentMode::Immediate:
+        return VK_PRESENT_MODE_IMMEDIATE_KHR;
+    case PresentMode::Mailbox:
+        return VK_PRESENT_MODE_MAILBOX_KHR;
+    case PresentMode::Fifo:
+    default:
+        return VK_PRESENT_MODE_FIFO_KHR;
     }
 }
 
-[[nodiscard]] auto ChoosePresentMode(VkPhysicalDevice physicalDevice,
-                                      VkSurfaceKHR surface,
-                                      PresentMode preferredMode) -> VkPresentModeKHR {
+[[nodiscard]] auto ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface,
+                                     PresentMode preferredMode) -> VkPresentModeKHR {
     std::uint32_t modeCount = 0;
     vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &modeCount, nullptr);
 
@@ -80,10 +78,9 @@ namespace {
     return VK_PRESENT_MODE_IMMEDIATE_KHR;
 }
 
-[[nodiscard]] auto ChooseExtent(VkPhysicalDevice physicalDevice,
-                                 VkSurfaceKHR surface,
-                                 std::uint32_t preferredWidth,
-                                 std::uint32_t preferredHeight) -> VkExtent2D {
+[[nodiscard]] auto ChooseExtent(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface,
+                                std::uint32_t preferredWidth, std::uint32_t preferredHeight)
+    -> VkExtent2D {
     VkSurfaceCapabilitiesKHR capabilities{};
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &capabilities);
 
@@ -94,11 +91,9 @@ namespace {
 
     // Clamp to surface capabilities.
     VkExtent2D extent;
-    extent.width = std::clamp(preferredWidth,
-                              capabilities.minImageExtent.width,
+    extent.width = std::clamp(preferredWidth, capabilities.minImageExtent.width,
                               capabilities.maxImageExtent.width);
-    extent.height = std::clamp(preferredHeight,
-                               capabilities.minImageExtent.height,
+    extent.height = std::clamp(preferredHeight, capabilities.minImageExtent.height,
                                capabilities.maxImageExtent.height);
     return extent;
 }
@@ -107,58 +102,35 @@ namespace {
 
 // ── VulkanSwapchain ─────────────────────────────────────────────
 
-VulkanSwapchain::VulkanSwapchain(VkSwapchainKHR swapchain,
-                                  VkPhysicalDevice physicalDevice,
-                                  VkDevice device,
-                                  VkSurfaceKHR surface,
-                                  std::uint32_t graphicsQueueFamily,
-                                  std::uint32_t presentQueueFamily,
-                                  VkFormat format,
-                                  VkPresentModeKHR presentMode,
-                                  VkExtent2D extent,
-                                  std::vector<VkImage> images,
-                                   std::vector<VkImageView> imageViews,
-                                   std::vector<VkSemaphore> renderFinishedSemaphores,
-                                   std::unique_ptr<VulkanFrameData[]> frames,
-                                  std::uint32_t maxFramesInFlight,
-                                  PresentMode preferredPresentMode)
-    : physicalDevice_(physicalDevice)
-    , device_(device)
-    , surface_(surface)
-    , graphicsQueueFamily_(graphicsQueueFamily)
-    , presentQueueFamily_(presentQueueFamily)
-    , swapchain_(swapchain)
-    , format_(format)
-    , presentMode_(presentMode)
-    , extent_(extent)
-    , images_(std::move(images))
-    , imageViews_(std::move(imageViews))
-    , renderFinishedSemaphores_(std::move(renderFinishedSemaphores))
-    , frames_(std::move(frames))
-    , maxFramesInFlight_(maxFramesInFlight)
-    , preferredPresentMode_(preferredPresentMode) {}
+VulkanSwapchain::VulkanSwapchain(VkSwapchainKHR swapchain, VkPhysicalDevice physicalDevice,
+                                 VkDevice device, VkSurfaceKHR surface,
+                                 std::uint32_t graphicsQueueFamily,
+                                 std::uint32_t presentQueueFamily, VkFormat format,
+                                 VkPresentModeKHR presentMode, VkExtent2D extent,
+                                 std::vector<VkImage> images, std::vector<VkImageView> imageViews,
+                                 std::vector<VkSemaphore> renderFinishedSemaphores,
+                                 std::unique_ptr<VulkanFrameData[]> frames,
+                                 std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode)
+    : physicalDevice_(physicalDevice), device_(device), surface_(surface),
+      graphicsQueueFamily_(graphicsQueueFamily), presentQueueFamily_(presentQueueFamily),
+      swapchain_(swapchain), format_(format), presentMode_(presentMode),
+      preferredPresentMode_(preferredPresentMode), extent_(extent), images_(std::move(images)),
+      imageViews_(std::move(imageViews)),
+      renderFinishedSemaphores_(std::move(renderFinishedSemaphores)), frames_(std::move(frames)),
+      maxFramesInFlight_(maxFramesInFlight) {}
 
 VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
-    : physicalDevice_(other.physicalDevice_)
-    , device_(other.device_)
-    , surface_(other.surface_)
-    , graphicsQueueFamily_(other.graphicsQueueFamily_)
-    , presentQueueFamily_(other.presentQueueFamily_)
-    , swapchain_(other.swapchain_)
-    , format_(other.format_)
-    , presentMode_(other.presentMode_)
-    , extent_(other.extent_)
-    , images_(std::move(other.images_))
-    , imageViews_(std::move(other.imageViews_))
-    , renderFinishedSemaphores_(std::move(other.renderFinishedSemaphores_))
-    , frames_(std::move(other.frames_))
-    , maxFramesInFlight_(other.maxFramesInFlight_)
-    , preferredPresentMode_(other.preferredPresentMode_)
-    , currentFrame_(other.currentFrame_)
-    , currentImageIndex_(other.currentImageIndex_)
-    , needsRecreation_(other.needsRecreation_)
-    , pendingWidth_(other.pendingWidth_)
-    , pendingHeight_(other.pendingHeight_) {
+    : physicalDevice_(other.physicalDevice_), device_(other.device_), surface_(other.surface_),
+      graphicsQueueFamily_(other.graphicsQueueFamily_),
+      presentQueueFamily_(other.presentQueueFamily_), swapchain_(other.swapchain_),
+      format_(other.format_), presentMode_(other.presentMode_),
+      preferredPresentMode_(other.preferredPresentMode_), extent_(other.extent_),
+      images_(std::move(other.images_)), imageViews_(std::move(other.imageViews_)),
+      renderFinishedSemaphores_(std::move(other.renderFinishedSemaphores_)),
+      frames_(std::move(other.frames_)), maxFramesInFlight_(other.maxFramesInFlight_),
+      currentFrame_(other.currentFrame_), currentImageIndex_(other.currentImageIndex_),
+      needsRecreation_(other.needsRecreation_), pendingWidth_(other.pendingWidth_),
+      pendingHeight_(other.pendingHeight_) {
     other.swapchain_ = VK_NULL_HANDLE;
 }
 
@@ -195,7 +167,8 @@ VulkanSwapchain::~VulkanSwapchain() {
 }
 
 void VulkanSwapchain::Destroy() {
-    if (device_ == VK_NULL_HANDLE) return;
+    if (device_ == VK_NULL_HANDLE)
+        return;
 
     if (frames_) {
         DestroyFrameData(device_, frames_.get(), maxFramesInFlight_);
@@ -225,29 +198,22 @@ void VulkanSwapchain::Destroy() {
 
 // ── VulkanSwapchain::Create ─────────────────────────────────────
 
-auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice,
-                              VkDevice device,
-                              VkSurfaceKHR surface,
-                              std::uint32_t graphicsQueueFamily,
-                              std::uint32_t presentQueueFamily,
-                              std::uint32_t maxFramesInFlight,
-                              PresentMode preferredPresentMode,
-                              std::uint32_t preferredWidth,
-                              std::uint32_t preferredHeight)
+auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, VkSurfaceKHR surface,
+                             std::uint32_t graphicsQueueFamily, std::uint32_t presentQueueFamily,
+                             std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode,
+                             std::uint32_t preferredWidth, std::uint32_t preferredHeight)
     -> Result<VulkanSwapchain> {
 
     // ── Surface queries ─────────────────────────────────────────
-    const VkSurfaceFormatKHR surfaceFormat =
-        ChooseSurfaceFormat(physicalDevice, surface);
+    const VkSurfaceFormatKHR surfaceFormat = ChooseSurfaceFormat(physicalDevice, surface);
     const VkPresentModeKHR presentMode =
         ChoosePresentMode(physicalDevice, surface, preferredPresentMode);
     const VkExtent2D extent =
         ChooseExtent(physicalDevice, surface, preferredWidth, preferredHeight);
 
     if (extent.width == 0 || extent.height == 0) {
-        return Result<VulkanSwapchain>::Err(
-            ErrorCode::SwapchainCreationFailed,
-            "Swapchain extent is 0 (window minimized?)");
+        return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
+                                            "Swapchain extent is 0 (window minimized?)");
     }
 
     VkSurfaceCapabilitiesKHR capabilities{};
@@ -260,11 +226,9 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice,
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"},
-        "Creating swapchain: %dx%d, format=%d, presentMode=%d, images=%u",
-        extent.width, extent.height,
-        static_cast<int>(surfaceFormat.format),
-        static_cast<int>(presentMode),
-        imageCount);
+                  "Creating swapchain: %dx%d, format=%d, presentMode=%d, images=%u", extent.width,
+                  extent.height, static_cast<int>(surfaceFormat.format),
+                  static_cast<int>(presentMode), imageCount);
 
     // ── Swapchain create info ───────────────────────────────────
     VkSwapchainCreateInfoKHR createInfo{};
@@ -277,7 +241,7 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice,
     createInfo.imageArrayLayers = 1;
     createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 
-    std::uint32_t queueFamilyIndices[] = { graphicsQueueFamily, presentQueueFamily };
+    std::uint32_t queueFamilyIndices[] = {graphicsQueueFamily, presentQueueFamily};
 
     if (graphicsQueueFamily != presentQueueFamily) {
         createInfo.imageSharingMode = VK_SHARING_MODE_CONCURRENT;
@@ -297,12 +261,10 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice,
 
     // ── Create swapchain ────────────────────────────────────────
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
-    const VkResult result =
-        vkCreateSwapchainKHR(device, &createInfo, nullptr, &swapchain);
+    const VkResult result = vkCreateSwapchainKHR(device, &createInfo, nullptr, &swapchain);
     if (result != VK_SUCCESS) {
-        return Result<VulkanSwapchain>::Err(
-            ErrorCode::SwapchainCreationFailed,
-            BuildVkErrorMessage("vkCreateSwapchainKHR", result));
+        return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
+                                            BuildVkErrorMessage("vkCreateSwapchainKHR", result));
     }
 
     // ── Get swapchain images ────────────────────────────────────
@@ -326,8 +288,7 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice,
 
     for (std::uint32_t i = 0; i < actualImageCount; ++i) {
         viewInfo.image = images[i];
-        const VkResult viewResult =
-            vkCreateImageView(device, &viewInfo, nullptr, &imageViews[i]);
+        const VkResult viewResult = vkCreateImageView(device, &viewInfo, nullptr, &imageViews[i]);
         if (viewResult != VK_SUCCESS) {
             // Clean up already created views.
             for (std::uint32_t j = 0; j < i; ++j) {
@@ -373,23 +334,18 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice,
             vkDestroyImageView(device, view, nullptr);
         }
         vkDestroySwapchainKHR(device, swapchain, nullptr);
-        return Result<VulkanSwapchain>::Err(
-            ErrorCode::SwapchainCreationFailed,
-            std::string(framesResult.GetMessage()));
+        return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
+                                            std::string(framesResult.GetMessage()));
     }
 
-    DUCT_LOG_INFO(log::Category{"Vulkan"},
-        "Swapchain created: %u images, maxFramesInFlight=%u",
-        actualImageCount, maxFramesInFlight);
+    DUCT_LOG_INFO(log::Category{"Vulkan"}, "Swapchain created: %u images, maxFramesInFlight=%u",
+                  actualImageCount, maxFramesInFlight);
 
-    return Result<VulkanSwapchain>::Ok(
-        VulkanSwapchain(swapchain, physicalDevice, device, surface,
-                graphicsQueueFamily, presentQueueFamily,
-                surfaceFormat.format, presentMode, extent, std::move(images),
-                        std::move(imageViews),
-                        std::move(renderFinishedSemaphores),
-                        std::move(framesResult).Unwrap(),
-                maxFramesInFlight, preferredPresentMode));
+    return Result<VulkanSwapchain>::Ok(VulkanSwapchain(
+        swapchain, physicalDevice, device, surface, graphicsQueueFamily, presentQueueFamily,
+        surfaceFormat.format, presentMode, extent, std::move(images), std::move(imageViews),
+        std::move(renderFinishedSemaphores), std::move(framesResult).Unwrap(), maxFramesInFlight,
+        preferredPresentMode));
 }
 
 // ── VulkanSwapchain::Recreate ───────────────────────────────────
@@ -401,11 +357,12 @@ auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Res
         pendingWidth_ = width;
         pendingHeight_ = height;
         return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
-            "Cannot recreate swapchain with zero-sized framebuffer");
+                                 "Cannot recreate swapchain with zero-sized framebuffer");
     }
 
-    auto recreated = Create(physicalDevice_, device_, surface_, graphicsQueueFamily_,
-        presentQueueFamily_, maxFramesInFlight_, preferredPresentMode_, width, height);
+    auto recreated =
+        Create(physicalDevice_, device_, surface_, graphicsQueueFamily_, presentQueueFamily_,
+               maxFramesInFlight_, preferredPresentMode_, width, height);
     if (recreated.IsErr()) {
         return Result<void>::Err(recreated.GetError(), std::string(recreated.GetMessage()));
     }
@@ -420,24 +377,20 @@ auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Res
 
 // ── VulkanSwapchain::AcquireNextImage ───────────────────────────
 
-auto VulkanSwapchain::AcquireNextImage(VkSemaphore imageAvailableSemaphore,
-                                        VkFence fence) -> Result<std::uint32_t> {
+auto VulkanSwapchain::AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFence fence)
+    -> Result<std::uint32_t> {
     std::uint32_t imageIndex = 0;
-    const VkResult result = vkAcquireNextImageKHR(
-        device_, swapchain_, UINT64_MAX,
-        imageAvailableSemaphore, fence,
-        &imageIndex);
+    const VkResult result = vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX,
+                                                  imageAvailableSemaphore, fence, &imageIndex);
 
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
         needsRecreation_ = true;
         if (result == VK_ERROR_OUT_OF_DATE_KHR) {
-            return Result<std::uint32_t>::Err(
-                ErrorCode::Unknown, "Swapchain out of date");
+            return Result<std::uint32_t>::Err(ErrorCode::Unknown, "Swapchain out of date");
         }
     } else if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
-        return Result<std::uint32_t>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkAcquireNextImageKHR", result));
+        return Result<std::uint32_t>::Err(VkResultToErrorCode(result),
+                                          BuildVkErrorMessage("vkAcquireNextImageKHR", result));
     }
 
     currentImageIndex_ = imageIndex;
@@ -446,14 +399,14 @@ auto VulkanSwapchain::AcquireNextImage(VkSemaphore imageAvailableSemaphore,
 
 // ── VulkanSwapchain::Present ────────────────────────────────────
 
-auto VulkanSwapchain::Present(VkQueue presentQueue,
-                               VkSemaphore renderFinishedSemaphore) -> Result<void> {
+auto VulkanSwapchain::Present(VkQueue presentQueue, VkSemaphore renderFinishedSemaphore)
+    -> Result<void> {
     VkPresentInfoKHR presentInfo{};
     presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
     presentInfo.waitSemaphoreCount = 1;
     presentInfo.pWaitSemaphores = &renderFinishedSemaphore;
 
-    VkSwapchainKHR swapchains[] = { swapchain_ };
+    VkSwapchainKHR swapchains[] = {swapchain_};
     presentInfo.swapchainCount = 1;
     presentInfo.pSwapchains = swapchains;
     presentInfo.pImageIndices = &currentImageIndex_;
@@ -464,13 +417,11 @@ auto VulkanSwapchain::Present(VkQueue presentQueue,
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
         needsRecreation_ = true;
         if (result == VK_ERROR_OUT_OF_DATE_KHR) {
-            return Result<void>::Err(
-                ErrorCode::Unknown, "Swapchain out of date during present");
+            return Result<void>::Err(ErrorCode::Unknown, "Swapchain out of date during present");
         }
     } else if (result != VK_SUCCESS) {
-        return Result<void>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkQueuePresentKHR", result));
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkQueuePresentKHR", result));
     }
 
     return Result<void>::Ok();

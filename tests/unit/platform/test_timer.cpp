@@ -81,7 +81,7 @@ int main() {
     {
         duct::platform::Timer timer;
         timer.Tick(); // first tick = 0
-        float prevSmooth = 0.0f;
+        float lastSmooth = 0.0f;
         for (int i = 0; i < 10; ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             timer.Tick();
@@ -89,8 +89,9 @@ int main() {
             if (timer.GetFrameCount() >= 2) {
                 assert(timer.GetSmoothDeltaTime() > 0.0f);
             }
-            prevSmooth = timer.GetSmoothDeltaTime();
+            lastSmooth = timer.GetSmoothDeltaTime();
         }
+        assert(lastSmooth > 0.0f);
     }
 
     // Test 8: Delta clamped to 0.25s max

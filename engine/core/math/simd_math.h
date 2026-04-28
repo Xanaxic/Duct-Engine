@@ -5,7 +5,8 @@
 #include "vec3.h"
 #include "vec4.h"
 
-#if defined(__SSE4_1__) || (defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86)))
+#if defined(__SSE4_1__) ||                                                                         \
+    (defined(_MSC_VER) && !defined(__clang__) && (defined(_M_X64) || defined(_M_IX86)))
 #include <smmintrin.h>
 #define DUCT_HAS_SSE41 1
 #else
@@ -44,7 +45,7 @@ extern Backend g_SelectedBackend;
     return false;
 }
 
-[[nodiscard]] constexpr Backend ResolveBackend(Backend detectedBackend) {
+[[nodiscard]] constexpr Backend ResolveBackend([[maybe_unused]] Backend detectedBackend) {
 #if DUCT_HAS_SSE41
     if (detectedBackend == Backend::AVX2 || detectedBackend == Backend::SSE4_1) {
         return Backend::SSE4_1;
@@ -82,31 +83,30 @@ namespace scalar {
     float4x4 result{};
     for (int col = 0; col < 4; ++col)
         for (int row = 0; row < 4; ++row)
-            result.m[col][row] =
-                lhs.m[0][row] * rhs.m[col][0] + lhs.m[1][row] * rhs.m[col][1]
-                + lhs.m[2][row] * rhs.m[col][2] + lhs.m[3][row] * rhs.m[col][3];
+            result.m[col][row] = lhs.m[0][row] * rhs.m[col][0] + lhs.m[1][row] * rhs.m[col][1] +
+                                 lhs.m[2][row] * rhs.m[col][2] + lhs.m[3][row] * rhs.m[col][3];
     return result;
 }
 
 [[nodiscard]] inline float4 Mat4Vec4Mul(const float4x4& m, float4 v) {
     return {
-        m.m[0][0]*v.x + m.m[1][0]*v.y + m.m[2][0]*v.z + m.m[3][0]*v.w,
-        m.m[0][1]*v.x + m.m[1][1]*v.y + m.m[2][1]*v.z + m.m[3][1]*v.w,
-        m.m[0][2]*v.x + m.m[1][2]*v.y + m.m[2][2]*v.z + m.m[3][2]*v.w,
-        m.m[0][3]*v.x + m.m[1][3]*v.y + m.m[2][3]*v.z + m.m[3][3]*v.w,
+        m.m[0][0] * v.x + m.m[1][0] * v.y + m.m[2][0] * v.z + m.m[3][0] * v.w,
+        m.m[0][1] * v.x + m.m[1][1] * v.y + m.m[2][1] * v.z + m.m[3][1] * v.w,
+        m.m[0][2] * v.x + m.m[1][2] * v.y + m.m[2][2] * v.z + m.m[3][2] * v.w,
+        m.m[0][3] * v.x + m.m[1][3] * v.y + m.m[2][3] * v.z + m.m[3][3] * v.w,
     };
 }
 
 [[nodiscard]] inline float Vec4Dot(float4 a, float4 b) {
-    return a.x*b.x + a.y*b.y + a.z*b.z + a.w*b.w;
+    return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
 }
 
 [[nodiscard]] inline float Vec3Dot(float3 a, float3 b) {
-    return a.x*b.x + a.y*b.y + a.z*b.z;
+    return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
 [[nodiscard]] inline float3 Vec3Cross(float3 a, float3 b) {
-    return {a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x};
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 } // namespace scalar
 
@@ -127,13 +127,12 @@ namespace sse41 {
     // Compute each result column
     for (int col = 0; col < 4; ++col) {
         __m128 b = _mm_load_ps(&rhs.m[col][0]);
-        __m128 b0 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(0,0,0,0));
-        __m128 b1 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(1,1,1,1));
-        __m128 b2 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(2,2,2,2));
-        __m128 b3 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(3,3,3,3));
-        __m128 res = _mm_add_ps(
-            _mm_add_ps(_mm_mul_ps(b0, l0), _mm_mul_ps(b1, l1)),
-            _mm_add_ps(_mm_mul_ps(b2, l2), _mm_mul_ps(b3, l3)));
+        __m128 b0 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(0, 0, 0, 0));
+        __m128 b1 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(1, 1, 1, 1));
+        __m128 b2 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(2, 2, 2, 2));
+        __m128 b3 = _mm_shuffle_ps(b, b, _MM_SHUFFLE(3, 3, 3, 3));
+        __m128 res = _mm_add_ps(_mm_add_ps(_mm_mul_ps(b0, l0), _mm_mul_ps(b1, l1)),
+                                _mm_add_ps(_mm_mul_ps(b2, l2), _mm_mul_ps(b3, l3)));
         _mm_store_ps(&result.m[col][0], res);
     }
     return result;
@@ -146,10 +145,10 @@ namespace sse41 {
     __m128 c2 = _mm_load_ps(&m.m[2][0]);
     __m128 c3 = _mm_load_ps(&m.m[3][0]);
 
-    __m128 res = _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(0,0,0,0)), c0);
-    res = _mm_add_ps(res, _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(1,1,1,1)), c1));
-    res = _mm_add_ps(res, _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(2,2,2,2)), c2));
-    res = _mm_add_ps(res, _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(3,3,3,3)), c3));
+    __m128 res = _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(0, 0, 0, 0)), c0);
+    res = _mm_add_ps(res, _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(1, 1, 1, 1)), c1));
+    res = _mm_add_ps(res, _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(2, 2, 2, 2)), c2));
+    res = _mm_add_ps(res, _mm_mul_ps(_mm_shuffle_ps(vec, vec, _MM_SHUFFLE(3, 3, 3, 3)), c3));
 
     float4 result;
     _mm_store_ps(&result.x, res);
@@ -173,15 +172,14 @@ namespace sse41 {
 [[nodiscard]] inline float3 Vec3Cross(float3 a, float3 b) {
     __m128 va = _mm_set_ps(0, a.z, a.y, a.x);
     __m128 vb = _mm_set_ps(0, b.z, b.y, b.x);
-    __m128 r = _mm_sub_ps(
-        _mm_mul_ps(_mm_shuffle_ps(va, va, _MM_SHUFFLE(3,0,2,1)),
-                   _mm_shuffle_ps(vb, vb, _MM_SHUFFLE(3,1,0,2))),
-        _mm_mul_ps(_mm_shuffle_ps(va, va, _MM_SHUFFLE(3,1,0,2)),
-                   _mm_shuffle_ps(vb, vb, _MM_SHUFFLE(3,0,2,1))));
+    __m128 r = _mm_sub_ps(_mm_mul_ps(_mm_shuffle_ps(va, va, _MM_SHUFFLE(3, 0, 2, 1)),
+                                     _mm_shuffle_ps(vb, vb, _MM_SHUFFLE(3, 1, 0, 2))),
+                          _mm_mul_ps(_mm_shuffle_ps(va, va, _MM_SHUFFLE(3, 1, 0, 2)),
+                                     _mm_shuffle_ps(vb, vb, _MM_SHUFFLE(3, 0, 2, 1))));
     float3 result;
     _mm_store_ss(&result.x, r);
-    _mm_store_ss(&result.y, _mm_shuffle_ps(r, r, _MM_SHUFFLE(0,3,2,1)));
-    _mm_store_ss(&result.z, _mm_shuffle_ps(r, r, _MM_SHUFFLE(0,3,1,2)));
+    _mm_store_ss(&result.y, _mm_shuffle_ps(r, r, _MM_SHUFFLE(0, 3, 2, 1)));
+    _mm_store_ss(&result.z, _mm_shuffle_ps(r, r, _MM_SHUFFLE(0, 3, 1, 2)));
     return result;
 }
 } // namespace sse41
