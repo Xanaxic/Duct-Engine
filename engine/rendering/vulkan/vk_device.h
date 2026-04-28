@@ -42,10 +42,45 @@ public:
     [[nodiscard]] Backend GetBackend() const noexcept override;
     auto BeginFrame() -> Result<void> override;
     auto ClearAndPresent(const ClearColor& color) -> Result<void> override;
+    auto AbortFrame() noexcept -> void override;
     void WaitIdle() noexcept override;
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
     [[nodiscard]] const RHISwapchain* GetSwapchain() const noexcept override;
     [[nodiscard]] auto BeginCommandList() -> Result<RHICommandList*> override;
+
+    // ── Resource creation ────────────────────────────────────────
+    auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> override;
+    void DestroyBuffer(BufferHandle handle) noexcept override;
+    auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> override;
+    auto WriteBuffer(BufferHandle handle,
+                     std::uint64_t offset,
+                     std::span<const std::byte> data) -> Result<void> override;
+    auto CopyBuffer(BufferHandle src,
+                    BufferHandle dst,
+                    std::uint64_t srcOffset,
+                    std::uint64_t dstOffset,
+                    std::uint64_t size) -> Result<void> override;
+
+    // ── Shader module ────────────────────────────────────────────
+    auto CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> override;
+    void DestroyShaderModule(ShaderHandle handle) noexcept override;
+
+    // ── Pipeline layout ──────────────────────────────────────────
+    auto CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> override;
+    void DestroyPipelineLayout(PipelineHandle handle) noexcept override;
+
+    // ── Graphics pipeline ─────────────────────────────────────────
+    auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) -> Result<PipelineHandle> override;
+    void DestroyGraphicsPipeline(PipelineHandle handle) noexcept override;
+
+    // ── Texture / Sampler ────────────────────────────────────────
+    auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> override;
+    void DestroyTexture(TextureHandle handle) noexcept override;
+    auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> override;
+    void DestroySampler(SamplerHandle handle) noexcept override;
+
+    // ── Submit / Present ─────────────────────────────────────────
+    auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void> override;
 
     // ── Vulkan-specific accessors (internal use) ─────────────────
     [[nodiscard]] VkDevice GetVkDevice() const noexcept;
@@ -54,37 +89,10 @@ public:
     [[nodiscard]] std::uint32_t GetGraphicsQueueFamily() const noexcept;
     [[nodiscard]] VkFormat GetSwapchainFormat() const noexcept;
 
-    // Submit a recorded command list and present the result.
-    // The command list must have been recorded (Begin/End) for the current frame.
-    // After this call, the frame is advanced and the command list is invalidated.
-    auto SubmitAndPresent(VulkanCommandList& cmdList) -> Result<void>;
-
-    // ── Resource creation ────────────────────────────────────────
-    auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle>;
-    void DestroyBuffer(BufferHandle handle) noexcept;
+    // Internal accessors for Vulkan backend classes.
     [[nodiscard]] VulkanBuffer* GetBuffer(BufferHandle handle) noexcept;
-
-    // ── Shader module ────────────────────────────────────────────
-    auto CreateShaderModule(VkShaderStageFlagBits stage,
-                            std::span<const std::byte> spirvBytes,
-                            const char* debugName = nullptr) -> Result<ShaderHandle>;
-    void DestroyShaderModule(ShaderHandle handle) noexcept;
     [[nodiscard]] VulkanShaderModule* GetShaderModule(ShaderHandle handle) noexcept;
-
-    // ── Pipeline layout ──────────────────────────────────────────
-    auto CreatePipelineLayout(const char* debugName = nullptr) -> Result<PipelineHandle>;
-    void DestroyPipelineLayout(PipelineHandle handle) noexcept;
     [[nodiscard]] VulkanPipelineLayout* GetPipelineLayout(PipelineHandle handle) noexcept;
-
-    // ── Graphics pipeline ─────────────────────────────────────────
-    auto CreateGraphicsPipeline(VkShaderModule vertexShader,
-                                VkShaderModule fragmentShader,
-                                PipelineHandle pipelineLayoutHandle,
-                                VkFormat colorAttachmentFormat,
-                                std::uint32_t width,
-                                std::uint32_t height,
-                                const char* debugName = nullptr) -> Result<PipelineHandle>;
-    void DestroyGraphicsPipeline(PipelineHandle handle) noexcept;
     [[nodiscard]] VulkanGraphicsPipeline* GetGraphicsPipeline(PipelineHandle handle) noexcept;
 
 private:

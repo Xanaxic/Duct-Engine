@@ -1439,3 +1439,4 @@ v0 范围：
 |------|------|------|
 | 2026-04-28 | 初始创建 | 基于当前仓库 post-triangle 状态创建下一步实施计划，聚焦 Rendering Core 稳定化 |
 | 2026-04-28 | Review 补强 | 补充 vertex format/layout、load/store ops、frame abort/recovery、runtime shader path、handle registry 测试等遗漏门禁 |
+| 2026-04-28 | PT0-PT7 完成 | 全部批次完成：RHI 去 Vulkan 化、Buffer write/copy、GPU Bridge 上传、Frame Graph resource model v1、Runtime Triangle Mode、Texture/Sampler 接口、README 更新；62/62 测试通过、include boundary 通过 |

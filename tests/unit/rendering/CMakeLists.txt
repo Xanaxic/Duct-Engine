@@ -54,6 +54,20 @@ duct_set_target_warnings(duct_test_frame_graph)
 add_test(NAME duct_test_frame_graph COMMAND duct_test_frame_graph)
 set_tests_properties(duct_test_frame_graph PROPERTIES LABELS unit)
 
+add_executable(duct_test_rhi_shader_pipeline
+    test_rhi_shader_pipeline.cpp
+)
+
+target_link_libraries(duct_test_rhi_shader_pipeline PRIVATE
+    duct_core
+    duct_rhi
+)
+
+duct_set_target_warnings(duct_test_rhi_shader_pipeline)
+
+add_test(NAME duct_test_rhi_shader_pipeline COMMAND duct_test_rhi_shader_pipeline)
+set_tests_properties(duct_test_rhi_shader_pipeline PROPERTIES LABELS unit)
+
 add_executable(duct_test_gpu_bridge_types
     test_gpu_bridge_types.cpp
 )

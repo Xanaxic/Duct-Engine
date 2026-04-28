@@ -56,6 +56,9 @@ public:
         VkShaderModule fragmentShader = VK_NULL_HANDLE;
         VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
         VkFormat colorAttachmentFormat = VK_FORMAT_UNDEFINED;
+        VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        std::vector<VkVertexInputBindingDescription> vertexBindings;
+        std::vector<VkVertexInputAttributeDescription> vertexAttributes;
         std::uint32_t width = 0;
         std::uint32_t height = 0;
         const char* debugName = nullptr;

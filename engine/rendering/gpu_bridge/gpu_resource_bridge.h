@@ -57,6 +57,8 @@ private:
     explicit GPUResourceBridge(rhi::RHIDevice& device);
 
     rhi::RHIDevice* device_ = nullptr;
+    std::uint64_t uploadedBytesThisFrame_ = 0;
+    std::uint64_t uploadCountThisFrame_ = 0;
 };
 
 } // namespace gpu

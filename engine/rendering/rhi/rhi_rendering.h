@@ -31,6 +31,8 @@ struct RenderingColorAttachment {
     Format format = Format::Undefined;
     // Clear color value (used when loadOp is Clear).
     ClearColor clearColor{};
+    LoadOp loadOp = LoadOp::Clear;
+    StoreOp storeOp = StoreOp::Store;
 };
 
 // Rendering info passed to BeginRendering.

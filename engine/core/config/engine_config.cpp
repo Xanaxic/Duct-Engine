@@ -211,6 +211,18 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
                         MakeParseError(lineNumber, key, value));
                 }
                 config.rendering.vsync = std::move(parsed).Unwrap();
+            } else if (key == "mode") {
+                auto parsed = ParseQuotedString(value);
+                if (parsed.IsErr()) {
+                    return Result<EngineConfig>::Err(parsed.GetError(),
+                        MakeParseError(lineNumber, key, value));
+                }
+                std::string mode = ToLowerAscii(std::move(parsed).Unwrap());
+                if (mode != "clear" && mode != "triangle") {
+                    return Result<EngineConfig>::Err(ErrorCode::FileCorrupted,
+                        "Invalid rendering mode: " + mode + " (expected 'clear' or 'triangle')");
+                }
+                config.rendering.mode = std::move(mode);
             } else {
                 DUCT_LOG_DEBUG(kLogCat, "Unknown rendering config key: %s", key.c_str());
             }

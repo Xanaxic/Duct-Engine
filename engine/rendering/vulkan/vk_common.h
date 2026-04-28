@@ -3,6 +3,9 @@
 #include "engine/core/error/result.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
+#include "engine/rendering/rhi/rhi_types.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/rhi/rhi_rendering.h"
 
 #include <vulkan/vulkan.h>
 
@@ -44,6 +47,52 @@ namespace vulkan {
         };
     }
     return std::nullopt;
+}
+
+// ── RHI → Vulkan enum conversions (backend-private) ──────────────
+
+[[nodiscard]] inline VkAttachmentLoadOp ToVkLoadOp(LoadOp op) {
+    switch (op) {
+    case LoadOp::Load:     return VK_ATTACHMENT_LOAD_OP_LOAD;
+    case LoadOp::Clear:    return VK_ATTACHMENT_LOAD_OP_CLEAR;
+    case LoadOp::DontCare: return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    }
+    return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+}
+
+[[nodiscard]] inline VkAttachmentStoreOp ToVkStoreOp(StoreOp op) {
+    switch (op) {
+    case StoreOp::Store:    return VK_ATTACHMENT_STORE_OP_STORE;
+    case StoreOp::DontCare: return VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    }
+    return VK_ATTACHMENT_STORE_OP_STORE;
+}
+
+[[nodiscard]] inline VkFormat ToVkVertexFormat(VertexFormat fmt) {
+    switch (fmt) {
+    case VertexFormat::Float32:   return VK_FORMAT_R32_SFLOAT;
+    case VertexFormat::Float32x2: return VK_FORMAT_R32G32_SFLOAT;
+    case VertexFormat::Float32x3: return VK_FORMAT_R32G32B32_SFLOAT;
+    case VertexFormat::Float32x4: return VK_FORMAT_R32G32B32A32_SFLOAT;
+    default: return VK_FORMAT_UNDEFINED;
+    }
+}
+
+[[nodiscard]] inline VkPrimitiveTopology ToVkTopology(PrimitiveTopology topo) {
+    switch (topo) {
+    case PrimitiveTopology::TriangleList: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    case PrimitiveTopology::LineList:     return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+    }
+    return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+}
+
+[[nodiscard]] inline VkShaderStageFlagBits ToVkShaderStage(ShaderStage stage) {
+    switch (stage) {
+    case ShaderStage::Vertex:   return VK_SHADER_STAGE_VERTEX_BIT;
+    case ShaderStage::Fragment: return VK_SHADER_STAGE_FRAGMENT_BIT;
+    case ShaderStage::Compute:  return VK_SHADER_STAGE_COMPUTE_BIT;
+    }
+    return VK_SHADER_STAGE_VERTEX_BIT;
 }
 
 } // namespace vulkan

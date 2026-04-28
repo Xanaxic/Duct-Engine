@@ -30,6 +30,7 @@ static void TestDefaultConfig() {
     assert(config.window.highDpi == true);
     assert(config.rendering.validation == true);
     assert(config.rendering.vsync == "mailbox");
+    assert(config.rendering.mode == "clear");
 }
 
 // Test 2: Load from a valid TOML file
@@ -46,7 +47,8 @@ static void TestLoadValidConfig() {
         "[rendering]\n"
         "clear_color = [0.2, 0.3, 0.4, 1.0]\n"
         "validation = false\n"
-        "vsync = \"off\"\n";
+        "vsync = \"off\"\n"
+        "mode = \"triangle\"\n";
     WriteFile(path, toml);
 
     auto result = LoadEngineConfig(path.string().c_str());
@@ -61,6 +63,7 @@ static void TestLoadValidConfig() {
 
     assert(config.rendering.validation == false);
     assert(config.rendering.vsync == "off");
+    assert(config.rendering.mode == "triangle");
     assert(config.rendering.clearColor.x == 0.2F);
     assert(config.rendering.clearColor.y == 0.3F);
     assert(config.rendering.clearColor.z == 0.4F);

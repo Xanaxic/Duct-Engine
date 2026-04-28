@@ -13,9 +13,12 @@
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <memory>
+#include <string>
 
 namespace duct {
 namespace app {
+
+class TriangleRenderPath;
 
 struct Application::Impl {
     config::EngineConfig config_;
@@ -24,8 +27,10 @@ struct Application::Impl {
     platform::Input input_;
     platform::Timer timer_;
     std::unique_ptr<rhi::RHIDevice> rhiDevice_;
+    std::unique_ptr<TriangleRenderPath> trianglePath_;
     bool shouldQuit_ = false;
     bool renderingEnabled_ = true;
+    bool useTrianglePath_ = false;
 };
 
 } // namespace app

@@ -17,12 +17,9 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_config.h"
-#include "engine/rendering/vulkan/vk_device.h"
-#include "engine/rendering/vulkan/vk_command_list.h"
-#include "engine/rendering/vulkan/vk_shader.h"
-#include "engine/rendering/vulkan/vk_pipeline.h"
-#include "engine/rendering/vulkan/vk_buffer.h"
-#include "engine/rendering/vulkan/vk_swapchain.h"
+#include "engine/rendering/rhi/rhi_pipeline.h"
+#include "engine/rendering/rhi/rhi_shader.h"
+#include "engine/rendering/rhi/rhi_swapchain.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -348,14 +345,25 @@ int main() {
 
     std::printf("[INFO] RHI device created (backend=Vulkan).\n");
 
-    // ── Get VulkanDevice for internal access ────────────────────────
-    auto& vkDevice = static_cast<duct::rhi::vulkan::VulkanDevice&>(*device);
+    // ── Query swapchain properties ──────────────────────────────────
+    const auto* swapchain = device->GetSwapchain();
+    if (!swapchain) {
+        std::printf("[FAIL] Swapchain is null.\n");
+        duct::log::Shutdown();
+        return 1;
+    }
+    duct::rhi::Format swapchainFormat = swapchain->GetFormat();
+    std::uint32_t fbWidth = swapchain->GetWidth();
+    std::uint32_t fbHeight = swapchain->GetHeight();
+    std::printf("[INFO] Swapchain: %ux%u format=%d\n", fbWidth, fbHeight,
+                static_cast<int>(swapchainFormat));
 
-    // ── Create shader modules ───────────────────────────────────────
-    auto vertShaderResult = vkDevice.CreateShaderModule(
-        VK_SHADER_STAGE_VERTEX_BIT,
-        std::span<const std::byte>(vertSpirv),
-        "triangle_vert");
+    // ── Create shader modules (RHI API) ─────────────────────────────
+    duct::rhi::ShaderModuleDesc vertDesc;
+    vertDesc.stage = duct::rhi::ShaderStage::Vertex;
+    vertDesc.spirv = std::span<const std::byte>(vertSpirv);
+    vertDesc.debugName = "triangle_vert";
+    auto vertShaderResult = device->CreateShaderModule(vertDesc);
     if (vertShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (vertex)", vertShaderResult);
         duct::log::Shutdown();
@@ -363,10 +371,11 @@ int main() {
     }
     auto vertShader = vertShaderResult.Unwrap();
 
-    auto fragShaderResult = vkDevice.CreateShaderModule(
-        VK_SHADER_STAGE_FRAGMENT_BIT,
-        std::span<const std::byte>(fragSpirv),
-        "triangle_frag");
+    duct::rhi::ShaderModuleDesc fragDesc;
+    fragDesc.stage = duct::rhi::ShaderStage::Fragment;
+    fragDesc.spirv = std::span<const std::byte>(fragSpirv);
+    fragDesc.debugName = "triangle_frag";
+    auto fragShaderResult = device->CreateShaderModule(fragDesc);
     if (fragShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (fragment)", fragShaderResult);
         duct::log::Shutdown();
@@ -374,10 +383,12 @@ int main() {
     }
     auto fragShader = fragShaderResult.Unwrap();
 
-    std::printf("[INFO] Shader modules created.\n");
+    std::printf("[INFO] Shader modules created via RHI API.\n");
 
-    // ── Create pipeline layout ──────────────────────────────────────
-    auto layoutResult = vkDevice.CreatePipelineLayout("triangle_layout");
+    // ── Create pipeline layout (RHI API) ─────────────────────────────
+    duct::rhi::PipelineLayoutDesc layoutDesc;
+    layoutDesc.debugName = "triangle_layout";
+    auto layoutResult = device->CreatePipelineLayout(layoutDesc);
     if (layoutResult.IsErr()) {
         PrintResultError("CreatePipelineLayout", layoutResult);
         duct::log::Shutdown();
@@ -385,25 +396,30 @@ int main() {
     }
     auto layoutHandle = layoutResult.Unwrap();
 
-    // ── Get VkShaderModule handles for pipeline creation ────────────
-    auto* vertModule = vkDevice.GetShaderModule(vertShader);
-    auto* fragModule = vkDevice.GetShaderModule(fragShader);
-    if (!vertModule || !fragModule) {
-        std::printf("[FAIL] Could not retrieve shader module handles.\n");
-        duct::log::Shutdown();
-        return 1;
-    }
+    // ── Create graphics pipeline (RHI API) ───────────────────────────
+    // Triangle vertex layout: binding 0, stride 24, location 0 pos (Float32x3),
+    // location 1 color (Float32x3)
+    duct::rhi::VertexAttributeDesc triangleAttrs[]{
+        {.location = 0, .format = duct::rhi::VertexFormat::Float32x3, .offset = 0},
+        {.location = 1, .format = duct::rhi::VertexFormat::Float32x3, .offset = 12},
+    };
+    duct::rhi::VertexBufferLayoutDesc triangleLayout{
+        .binding = 0,
+        .stride = 24,
+        .attributes = std::span<const duct::rhi::VertexAttributeDesc>(triangleAttrs, 2),
+    };
 
-    // ── Create graphics pipeline ────────────────────────────────────
-    // Use the actual swapchain format (not hardcoded).
-    const VkFormat swapchainFmt = vkDevice.GetSwapchainFormat();
-    auto pipelineResult = vkDevice.CreateGraphicsPipeline(
-        vertModule->GetVkShaderModule(),
-        fragModule->GetVkShaderModule(),
-        layoutHandle,
-        swapchainFmt,
-        800, 600,
-        "triangle_pipeline");
+    duct::rhi::GraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.vertexShader = vertShader;
+    pipelineDesc.fragmentShader = fragShader;
+    pipelineDesc.pipelineLayout = layoutHandle;
+    pipelineDesc.colorAttachmentFormat = swapchainFormat;
+    pipelineDesc.topology = duct::rhi::PrimitiveTopology::TriangleList;
+    pipelineDesc.vertexBuffers =
+        std::span<const duct::rhi::VertexBufferLayoutDesc>(&triangleLayout, 1);
+    pipelineDesc.debugName = "triangle_pipeline";
+
+    auto pipelineResult = device->CreateGraphicsPipeline(pipelineDesc);
     if (pipelineResult.IsErr()) {
         PrintResultError("CreateGraphicsPipeline", pipelineResult);
         duct::log::Shutdown();
@@ -411,16 +427,16 @@ int main() {
     }
     auto pipelineHandle = pipelineResult.Unwrap();
 
-    std::printf("[INFO] Graphics pipeline created.\n");
+    std::printf("[INFO] Graphics pipeline created via RHI API.\n");
 
-    // ── Create vertex buffer (host-visible) ─────────────────────────
+    // ── Create vertex buffer (CPU-visible) ───────────────────────────
     duct::rhi::BufferDesc vbDesc;
     vbDesc.size = sizeof(kTriangleVertices);
     vbDesc.usage = duct::rhi::BufferUsage::Vertex;
     vbDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     vbDesc.debugName = "triangle_vb";
 
-    auto vbResult = vkDevice.CreateBuffer(vbDesc);
+    auto vbResult = device->CreateBuffer(vbDesc);
     if (vbResult.IsErr()) {
         PrintResultError("CreateBuffer (vertex)", vbResult);
         duct::log::Shutdown();
@@ -428,24 +444,19 @@ int main() {
     }
     auto vbHandle = vbResult.Unwrap();
 
-    // ── Upload vertex data ──────────────────────────────────────────
-    auto* vb = vkDevice.GetBuffer(vbHandle);
-    if (!vb) {
-        std::printf("[FAIL] Could not retrieve vertex buffer.\n");
+    // ── Upload vertex data via RHI WriteBuffer ───────────────────────
+    auto writeResult = device->WriteBuffer(
+        vbHandle, 0,
+        std::span<const std::byte>(reinterpret_cast<const std::byte*>(kTriangleVertices),
+                                   sizeof(kTriangleVertices)));
+    if (writeResult.IsErr()) {
+        PrintResultError("WriteBuffer", writeResult);
         duct::log::Shutdown();
         return 1;
     }
 
-    auto mapResult = vb->Map();
-    if (mapResult.IsErr()) {
-        PrintResultError("VulkanBuffer::Map", mapResult);
-        duct::log::Shutdown();
-        return 1;
-    }
-    std::memcpy(mapResult.Unwrap(), kTriangleVertices, sizeof(kTriangleVertices));
-    vb->Unmap();
-
-    std::printf("[INFO] Vertex buffer uploaded: %zu bytes\n", sizeof(kTriangleVertices));
+    std::printf("[INFO] Vertex buffer uploaded via RHI WriteBuffer: %zu bytes\n",
+                sizeof(kTriangleVertices));
 
     // ── Render loop: fixed frame count for automated GPU runs ──────
     int framesRendered = 0;
@@ -481,16 +492,17 @@ int main() {
         auto cmdListResult = device->BeginCommandList();
         if (cmdListResult.IsErr()) {
             PrintResultError("BeginCommandList", cmdListResult);
+            device->AbortFrame();
             duct::log::Shutdown();
             return 1;
         }
-        auto* cmdList = static_cast<duct::rhi::vulkan::VulkanCommandList*>(
-            cmdListResult.Unwrap());
+        auto* cmdList = cmdListResult.Unwrap();
 
         // Begin recording.
         auto recBegin = cmdList->Begin();
         if (recBegin.IsErr()) {
             PrintResultError("CommandList::Begin", recBegin);
+            device->AbortFrame();
             duct::log::Shutdown();
             return 1;
         }
@@ -499,47 +511,50 @@ int main() {
         graph.AddPass({
             .name = "triangle",
             .type = duct::frame_graph::PassType::Graphics,
-            .execute = [&](duct::rhi::RHIDevice&) -> duct::Result<void> {
+            .execute = [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
                 duct::rhi::RenderingInfo renderingInfo;
-                renderingInfo.colorAttachment.format = duct::rhi::Format::B8G8R8A8_SRGB;
+                renderingInfo.colorAttachment.format = swapchainFormat;
                 renderingInfo.colorAttachment.clearColor = {0.1f, 0.1f, 0.1f, 1.0f};
-                renderingInfo.renderWidth = 800;
-                renderingInfo.renderHeight = 600;
+                renderingInfo.renderWidth = fbWidth;
+                renderingInfo.renderHeight = fbHeight;
 
-                auto renderBegin = cmdList->BeginRendering(renderingInfo);
+                auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
                 if (renderBegin.IsErr()) return renderBegin;
 
-                auto pipelineSet = cmdList->SetPipeline(pipelineHandle);
+                auto pipelineSet = ctx.commandList.SetPipeline(pipelineHandle);
                 if (pipelineSet.IsErr()) return pipelineSet;
 
-                duct::rhi::Viewport viewport{0.0f, 0.0f, 800.0f, 600.0f, 0.0f, 1.0f};
-                auto vpSet = cmdList->SetViewport(viewport);
+                duct::rhi::Viewport viewport{0.0f, 0.0f, static_cast<float>(fbWidth),
+                                             static_cast<float>(fbHeight), 0.0f, 1.0f};
+                auto vpSet = ctx.commandList.SetViewport(viewport);
                 if (vpSet.IsErr()) return vpSet;
 
-                duct::rhi::ScissorRect scissor{0, 0, 800, 600};
-                auto scSet = cmdList->SetScissor(scissor);
+                duct::rhi::ScissorRect scissor{0, 0, fbWidth, fbHeight};
+                auto scSet = ctx.commandList.SetScissor(scissor);
                 if (scSet.IsErr()) return scSet;
 
-                auto vbSet = cmdList->SetVertexBuffer(vbHandle);
+                auto vbSet = ctx.commandList.SetVertexBuffer(vbHandle);
                 if (vbSet.IsErr()) return vbSet;
 
-                auto drawResult = cmdList->Draw(kVertexCount);
+                auto drawResult = ctx.commandList.Draw(kVertexCount);
                 if (drawResult.IsErr()) return drawResult;
 
-                return cmdList->EndRendering();
+                return ctx.commandList.EndRendering();
             },
         });
 
         auto compileResult = graph.Compile();
         if (compileResult.IsErr()) {
             PrintResultError("FrameGraph::Compile", compileResult);
+            device->AbortFrame();
             duct::log::Shutdown();
             return 1;
         }
 
-        auto executeResult = graph.Execute(*device);
+        auto executeResult = graph.Execute(*device, *cmdList);
         if (executeResult.IsErr()) {
             PrintResultError("FrameGraph::Execute", executeResult);
+            device->AbortFrame();
             duct::log::Shutdown();
             return 1;
         }
@@ -548,12 +563,13 @@ int main() {
         auto recEnd = cmdList->End();
         if (recEnd.IsErr()) {
             PrintResultError("CommandList::End", recEnd);
+            device->AbortFrame();
             duct::log::Shutdown();
             return 1;
         }
 
-        // Submit and present.
-        auto submitResult = vkDevice.SubmitAndPresent(*cmdList);
+        // Submit and present (RHI API).
+        auto submitResult = device->SubmitAndPresent(*cmdList);
         if (submitResult.IsErr()) {
             PrintResultError("SubmitAndPresent", submitResult);
             duct::log::Shutdown();
@@ -561,18 +577,18 @@ int main() {
         }
 
         ++framesRendered;
-        std::printf("[PASS] Frame %d: draw path executed.\n", framesRendered);
+        std::printf("[PASS] Frame %d: draw path executed via RHI API.\n", framesRendered);
     }
 
     // ── Cleanup ─────────────────────────────────────────────────────
     device->WaitIdle();
 
     // Destroy resources in reverse creation order.
-    vkDevice.DestroyBuffer(vbHandle);
-    vkDevice.DestroyGraphicsPipeline(pipelineHandle);
-    vkDevice.DestroyPipelineLayout(layoutHandle);
-    vkDevice.DestroyShaderModule(fragShader);
-    vkDevice.DestroyShaderModule(vertShader);
+    device->DestroyBuffer(vbHandle);
+    device->DestroyGraphicsPipeline(pipelineHandle);
+    device->DestroyPipelineLayout(layoutHandle);
+    device->DestroyShaderModule(fragShader);
+    device->DestroyShaderModule(vertShader);
 
     device.reset();
     // Window and Platform destructors handle cleanup.

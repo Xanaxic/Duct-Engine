@@ -23,6 +23,8 @@ struct RenderingConfig {
     duct::math::float4 clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
     bool validation = true;
     std::string vsync = "mailbox"; // "off", "on", "mailbox", "adaptive"
+    std::string mode = "clear";    // "clear" | "triangle"
+    std::string shaderDir = "shaders"; // relative to working dir or repo root
 };
 
 /// Engine startup configuration.

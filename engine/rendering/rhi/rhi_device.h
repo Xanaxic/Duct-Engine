@@ -2,12 +2,16 @@
 
 #include "rhi_command_list.h"
 #include "rhi_config.h"
+#include "rhi_pipeline.h"
+#include "rhi_resource_desc.h"
+#include "rhi_shader.h"
 #include "rhi_types.h"
 
 #include "engine/core/error/result.h"
 
 #include <cstdint>
 #include <memory>
+#include <span>
 
 namespace duct {
 namespace platform {
@@ -33,6 +37,12 @@ public:
     // Phase 0 temporary clear path. Phase 1 replaces this with Frame Graph execution.
     virtual auto ClearAndPresent(const ClearColor& color) -> Result<void> = 0;
 
+    // Abort the current frame after a successful BeginFrame().
+    // Must be called if BeginFrame() succeeded but SubmitAndPresent() will not happen.
+    // Ensures the frame slot is recovered and the next frame won't deadlock.
+    // Callers must NOT call both AbortFrame() and SubmitAndPresent() on the same frame.
+    virtual auto AbortFrame() noexcept -> void = 0;
+
     // Wait for all GPU work to complete.
     virtual void WaitIdle() noexcept = 0;
 
@@ -47,6 +57,51 @@ public:
     // The command list borrows the current frame's command buffer.
     // Only valid for the current frame — must not be stored across frames.
     [[nodiscard]] virtual auto BeginCommandList() -> Result<RHICommandList*> = 0;
+
+    // ── Resource creation / destruction (RHI public API) ─────────────
+
+    [[nodiscard]] virtual auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> = 0;
+    virtual void DestroyBuffer(BufferHandle handle) noexcept = 0;
+
+    // Query buffer info (size, usage, memory type).
+    [[nodiscard]] virtual auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> = 0;
+
+    // Write data to a CPU-visible buffer. GPU-only buffer write returns an error.
+    [[nodiscard]] virtual auto WriteBuffer(BufferHandle handle,
+                                           std::uint64_t offset,
+                                           std::span<const std::byte> data) -> Result<void> = 0;
+
+    // Copy buffer contents. src must have TransferSrc, dst must have TransferDst.
+    // v0: immediate synchronous copy (submits and waits internally).
+    [[nodiscard]] virtual auto CopyBuffer(BufferHandle src,
+                                          BufferHandle dst,
+                                          std::uint64_t srcOffset,
+                                          std::uint64_t dstOffset,
+                                          std::uint64_t size) -> Result<void> = 0;
+
+    [[nodiscard]] virtual auto CreateShaderModule(const ShaderModuleDesc& desc)
+        -> Result<ShaderHandle> = 0;
+    virtual void DestroyShaderModule(ShaderHandle handle) noexcept = 0;
+
+    [[nodiscard]] virtual auto CreatePipelineLayout(const PipelineLayoutDesc& desc)
+        -> Result<PipelineHandle> = 0;
+    virtual void DestroyPipelineLayout(PipelineHandle handle) noexcept = 0;
+
+    [[nodiscard]] virtual auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
+        -> Result<PipelineHandle> = 0;
+    virtual void DestroyGraphicsPipeline(PipelineHandle handle) noexcept = 0;
+
+    // ── Texture ─────────────────────────────────────────────────────
+    [[nodiscard]] virtual auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> = 0;
+    virtual void DestroyTexture(TextureHandle handle) noexcept = 0;
+
+    // ── Sampler ─────────────────────────────────────────────────────
+    [[nodiscard]] virtual auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> = 0;
+    virtual void DestroySampler(SamplerHandle handle) noexcept = 0;
+
+    // Submit a recorded command list and present.
+    // After this call, the frame is advanced and the command list is invalidated.
+    [[nodiscard]] virtual auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void> = 0;
 };
 
 // Factory — creates a platform-appropriate device.

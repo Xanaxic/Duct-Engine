@@ -125,6 +125,14 @@ RULES: List[Rule] = [
         ],
         "runtime-app must not include engine/rendering/vulkan headers directly",
     ),
+    # Triangle integration test must NOT include Vulkan backend directly
+    (
+        "tests/integration/rendering/test_triangle_frame_graph.cpp",
+        [
+            r'"engine/rendering/vulkan/',
+        ],
+        "test_triangle_frame_graph.cpp must not include Vulkan backend headers",
+    ),
 ]
 
 # Regex to match #include directives

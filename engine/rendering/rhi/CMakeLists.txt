@@ -8,6 +8,8 @@ add_library(duct_rhi STATIC
     rhi_rendering.h
     rhi_command_list.h
     rhi_swapchain.h
+    rhi_shader.h
+    rhi_pipeline.h
     ../vulkan/vk_common.h
     ../vulkan/vk_buffer.h
     ../vulkan/vk_buffer.cpp
@@ -52,6 +54,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     rhi_rendering.h
     rhi_command_list.h
     rhi_swapchain.h
+    rhi_shader.h
+    rhi_pipeline.h
     ../vulkan/vk_common.h
     ../vulkan/vk_buffer.h
     ../vulkan/vk_buffer.cpp

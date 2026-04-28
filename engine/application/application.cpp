@@ -1,6 +1,7 @@
 #include "application.h"
 #include "application_internal.h"
 #include "game_loop.h"
+#include "triangle_render_path.h"
 
 #include "engine/core/config/engine_config.h"
 #include "engine/core/error/error_code.h"
@@ -16,6 +17,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
+
+#ifndef DUCT_SHADER_DIR
+#define DUCT_SHADER_DIR "shaders"
+#endif
 
 namespace duct {
 namespace app {
@@ -115,6 +120,28 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
+    bool useTrianglePath = false;
+    std::unique_ptr<TriangleRenderPath> trianglePath;
+
+    // Create triangle render path if mode is "triangle".
+    if (rhiDevice && config.rendering.mode == "triangle") {
+        std::string shaderDir = config.rendering.shaderDir;
+        if (shaderDir.empty() || shaderDir == "shaders") {
+            shaderDir = DUCT_SHADER_DIR;
+        }
+        auto triangleResult = TriangleRenderPath::Create(*rhiDevice, shaderDir);
+        if (triangleResult.IsErr()) {
+            DUCT_LOG_ERROR(kLogCategory, "Triangle render path creation failed: %s",
+                           std::string(triangleResult.GetMessage()).c_str());
+            return Result<Application>::Err(triangleResult.GetError(),
+                                            "Failed to create triangle render path: " +
+                                                std::string(triangleResult.GetMessage()));
+        }
+        trianglePath = std::move(triangleResult).Unwrap();
+        useTrianglePath = true;
+        DUCT_LOG_INFO(kLogCategory, "Triangle render path created");
+    }
+
     auto impl = std::unique_ptr<Impl>(new Impl{
         std::move(config),
         std::move(plat),
@@ -122,8 +149,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         platform::Input{},
         platform::Timer{},
         std::move(rhiDevice),
+        std::move(trianglePath),
         false,
         desc.enableRendering,
+        useTrianglePath,
     });
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
@@ -152,9 +181,10 @@ Application::~Application() {
     DUCT_LOG_INFO(kLogCategory, "Shutting down application");
 
     // Shutdown order: reverse of init
-    // 1. RHI wait idle + destroy
+    // 1. Wait for GPU work, then destroy resources that borrow the RHI device.
     if (impl_->rhiDevice_) {
         impl_->rhiDevice_->WaitIdle();
+        impl_->trianglePath_.reset();
         impl_->rhiDevice_.reset();
         DUCT_LOG_INFO(kLogCategory, "RHI device shut down");
     }

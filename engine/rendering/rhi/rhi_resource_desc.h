@@ -162,6 +162,30 @@ struct SamplerDesc {
 };
 
 // ---------------------------------------------------------------------------
+// Resource state (for barriers and Frame Graph access declarations)
+// ---------------------------------------------------------------------------
+
+enum class ResourceState : std::uint16_t {
+    Undefined,
+    CopySrc,
+    CopyDst,
+    VertexBuffer,
+    IndexBuffer,
+    ColorAttachment,
+    Present,
+};
+
+// ---------------------------------------------------------------------------
+// Buffer info (queried from device)
+// ---------------------------------------------------------------------------
+
+struct BufferInfo {
+    std::uint64_t size = 0;
+    BufferUsage usage = BufferUsage::None;
+    MemoryUsage memoryUsage = MemoryUsage::GpuOnly;
+};
+
+// ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
 

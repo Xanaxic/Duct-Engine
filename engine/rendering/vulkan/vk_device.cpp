@@ -107,17 +107,20 @@ struct VulkanDevice::Impl {
         buffers_.clear();
         freeBufferIndices_.clear();
 
-        // 5. Destroy swapchain
+        // 5. Destroy transient resources (pool + fence for CopyBuffer)
+        DestroyTransientResources();
+
+        // 6. Destroy swapchain
         rhiSwapchain_.reset();
         swapchain_.reset();
 
-        // 6. Destroy device
+        // 7. Destroy device
         if (device_ != VK_NULL_HANDLE) {
             vkDestroyDevice(device_, nullptr);
             device_ = VK_NULL_HANDLE;
         }
 
-        // 7. Destroy surface
+        // 8. Destroy surface
         if (surface_ != VK_NULL_HANDLE && instance_.Get() != VK_NULL_HANDLE) {
             vkDestroySurfaceKHR(instance_.Get(), surface_, nullptr);
             surface_ = VK_NULL_HANDLE;
@@ -140,6 +143,7 @@ struct VulkanDevice::Impl {
     struct BufferEntry {
         VulkanBuffer buffer;
         std::uint32_t generation = 0;
+        BufferDesc desc;
     };
     std::vector<BufferEntry> buffers_;
     std::vector<std::uint32_t> freeBufferIndices_;
@@ -174,6 +178,50 @@ struct VulkanDevice::Impl {
     std::uint32_t maxFramesInFlight_ = 2;
 
     std::unique_ptr<VulkanCommandList> currentCommandList_;
+
+    // Persistent transient resources for immediate copy operations (v0).
+    VkCommandPool transientCommandPool_ = VK_NULL_HANDLE;
+    VkFence transientFence_ = VK_NULL_HANDLE;
+
+    auto EnsureTransientResources() -> Result<void> {
+        if (transientCommandPool_ != VK_NULL_HANDLE && transientFence_ != VK_NULL_HANDLE) {
+            return Result<void>::Ok();
+        }
+        DestroyTransientResources();
+
+        VkCommandPoolCreateInfo poolInfo{};
+        poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+        poolInfo.queueFamilyIndex = graphicsQueueFamily_;
+        poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+        VkResult result = vkCreateCommandPool(device_, &poolInfo, nullptr, &transientCommandPool_);
+        if (result != VK_SUCCESS) {
+            transientCommandPool_ = VK_NULL_HANDLE;
+            return Result<void>::Err(VkResultToErrorCode(result),
+                                     BuildVkErrorMessage("vkCreateCommandPool", result));
+        }
+
+        VkFenceCreateInfo fenceInfo{};
+        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        result = vkCreateFence(device_, &fenceInfo, nullptr, &transientFence_);
+        if (result != VK_SUCCESS) {
+            DestroyTransientResources();
+            return Result<void>::Err(VkResultToErrorCode(result),
+                                     BuildVkErrorMessage("vkCreateFence", result));
+        }
+
+        return Result<void>::Ok();
+    }
+
+    void DestroyTransientResources() noexcept {
+        if (transientFence_ != VK_NULL_HANDLE) {
+            vkDestroyFence(device_, transientFence_, nullptr);
+            transientFence_ = VK_NULL_HANDLE;
+        }
+        if (transientCommandPool_ != VK_NULL_HANDLE) {
+            vkDestroyCommandPool(device_, transientCommandPool_, nullptr);
+            transientCommandPool_ = VK_NULL_HANDLE;
+        }
+    }
 };
 
 // ── VulkanDevice ────────────────────────────────────────────────
@@ -378,6 +426,112 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
     return Result<void>::Ok();
 }
 
+// ── AbortFrame ──────────────────────────────────────────────────
+
+auto VulkanDevice::AbortFrame() noexcept -> void {
+    if (!impl_ || !impl_->swapchain_) return;
+
+    auto& frameData = impl_->swapchain_->GetCurrentFrame();
+    VkSemaphore renderFinishedSem = impl_->swapchain_->GetCurrentRenderFinishedSemaphore();
+
+    VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
+    VkResult result = VK_SUCCESS;
+
+    auto transientResult = impl_->EnsureTransientResources();
+    if (transientResult.IsErr()) {
+        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame transient setup failed: %.*s",
+                       static_cast<int>(transientResult.GetMessage().size()),
+                       transientResult.GetMessage().data());
+        result = VK_ERROR_INITIALIZATION_FAILED;
+    } else {
+        VkCommandBufferAllocateInfo allocInfo{};
+        allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        allocInfo.commandPool = impl_->transientCommandPool_;
+        allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocInfo.commandBufferCount = 1;
+
+        result = vkAllocateCommandBuffers(impl_->device_, &allocInfo, &cmdBuf);
+    }
+
+    if (result == VK_SUCCESS) {
+        VkCommandBufferBeginInfo beginInfo{};
+        beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+
+        result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
+        if (result == VK_SUCCESS) {
+            VkImageMemoryBarrier barrier{};
+            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.image = impl_->swapchain_->GetCurrentImage();
+            barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            barrier.subresourceRange.baseMipLevel = 0;
+            barrier.subresourceRange.levelCount = 1;
+            barrier.subresourceRange.baseArrayLayer = 0;
+            barrier.subresourceRange.layerCount = 1;
+            barrier.srcAccessMask = 0;
+            barrier.dstAccessMask = 0;
+
+            vkCmdPipelineBarrier(cmdBuf, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                                 VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0,
+                                 nullptr, 1, &barrier);
+
+            result = vkEndCommandBuffer(cmdBuf);
+        }
+    }
+
+    if (result != VK_SUCCESS) {
+        DUCT_LOG_ERROR(log::Category{"Vulkan"},
+                       "AbortFrame failed to record present transition: %s",
+                       BuildVkErrorMessage("AbortFrame", result).c_str());
+    }
+
+    VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
+
+    VkSubmitInfo submitInfo{};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.waitSemaphoreCount = 1;
+    submitInfo.pWaitSemaphores = &frameData.imageAvailableSemaphore;
+    submitInfo.pWaitDstStageMask = waitStages;
+    submitInfo.commandBufferCount = result == VK_SUCCESS ? 1u : 0u;
+    submitInfo.pCommandBuffers = result == VK_SUCCESS ? &cmdBuf : nullptr;
+    submitInfo.signalSemaphoreCount = 1;
+    submitInfo.pSignalSemaphores = &renderFinishedSem;
+
+    const VkResult submitResult =
+        vkQueueSubmit(impl_->graphicsQueue_, 1, &submitInfo, frameData.inFlightFence);
+    if (submitResult != VK_SUCCESS) {
+        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame submit failed: %s",
+                       BuildVkErrorMessage("vkQueueSubmit", submitResult).c_str());
+        if (cmdBuf != VK_NULL_HANDLE) {
+            vkFreeCommandBuffers(impl_->device_, impl_->transientCommandPool_, 1, &cmdBuf);
+        }
+        return;
+    }
+
+    auto presentResult = impl_->swapchain_->Present(impl_->presentQueue_, renderFinishedSem);
+    if (presentResult.IsErr()) {
+        impl_->framebufferResized_ = true;
+        impl_->pendingWidth_ = impl_->swapchain_->GetExtent().width;
+        impl_->pendingHeight_ = impl_->swapchain_->GetExtent().height;
+        DUCT_LOG_WARN(log::Category{"Vulkan"}, "AbortFrame present failed: %.*s",
+                      static_cast<int>(presentResult.GetMessage().size()),
+                      presentResult.GetMessage().data());
+    }
+
+    vkWaitForFences(impl_->device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
+
+    if (cmdBuf != VK_NULL_HANDLE) {
+        vkFreeCommandBuffers(impl_->device_, impl_->transientCommandPool_, 1, &cmdBuf);
+    }
+
+    impl_->currentCommandList_.reset();
+    impl_->swapchain_->AdvanceFrame();
+}
+
 // ── ClearAndPresent ─────────────────────────────────────────────
 
 auto VulkanDevice::ClearAndPresent(const ClearColor& color) -> Result<void> {
@@ -387,14 +541,17 @@ auto VulkanDevice::ClearAndPresent(const ClearColor& color) -> Result<void> {
 
     auto cmdListResult = BeginCommandList();
     if (cmdListResult.IsErr()) {
+        AbortFrame();
         return Result<void>::Err(cmdListResult.GetError(), std::string(cmdListResult.GetMessage()));
     }
-    auto* cmdList = static_cast<VulkanCommandList*>(cmdListResult.Unwrap());
+    auto* cmdList = cmdListResult.Unwrap();
 
     // Begin recording.
     auto beginResult = cmdList->Begin();
-    if (beginResult.IsErr())
+    if (beginResult.IsErr()) {
+        AbortFrame();
         return beginResult;
+    }
 
     // Begin rendering (handles UNDEFINED→COLOR_ATTACHMENT barrier internally).
     RenderingInfo renderingInfo{};
@@ -403,27 +560,41 @@ auto VulkanDevice::ClearAndPresent(const ClearColor& color) -> Result<void> {
     renderingInfo.renderHeight = impl_->swapchain_->GetExtent().height;
 
     auto renderResult = cmdList->BeginRendering(renderingInfo);
-    if (renderResult.IsErr())
+    if (renderResult.IsErr()) {
+        AbortFrame();
         return renderResult;
+    }
 
     auto endRenderResult = cmdList->EndRendering();
-    if (endRenderResult.IsErr())
+    if (endRenderResult.IsErr()) {
+        AbortFrame();
         return endRenderResult;
+    }
 
     // End recording.
     auto endResult = cmdList->End();
-    if (endResult.IsErr())
+    if (endResult.IsErr()) {
+        AbortFrame();
         return endResult;
+    }
 
     return SubmitAndPresent(*cmdList);
 }
 
 // ── SubmitAndPresent ────────────────────────────────────────────
 
-auto VulkanDevice::SubmitAndPresent(VulkanCommandList& cmdList) -> Result<void> {
+auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
     }
+
+    // Verify the command list is the one created by BeginCommandList for the current frame.
+    if (!impl_->currentCommandList_ || &cmdList != impl_->currentCommandList_.get()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SubmitAndPresent: command list not from this device/frame");
+    }
+
+    auto* vkCmdList = impl_->currentCommandList_.get();
 
     // Submit command buffer.
     auto& frameData = impl_->swapchain_->GetCurrentFrame();
@@ -438,7 +609,7 @@ auto VulkanDevice::SubmitAndPresent(VulkanCommandList& cmdList) -> Result<void> 
     submitInfo.pWaitSemaphores = &frameData.imageAvailableSemaphore;
     submitInfo.pWaitDstStageMask = waitStages;
     submitInfo.commandBufferCount = 1;
-    VkCommandBuffer cmdBuf = cmdList.GetVkCommandBuffer();
+    VkCommandBuffer cmdBuf = vkCmdList->GetVkCommandBuffer();
     submitInfo.pCommandBuffers = &cmdBuf;
     submitInfo.signalSemaphoreCount = 1;
     submitInfo.pSignalSemaphores = &renderFinishedSem;
@@ -560,10 +731,11 @@ auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
         impl_->freeBufferIndices_.pop_back();
         generation = ++impl_->buffers_[index].generation;
         impl_->buffers_[index].buffer = std::move(buffer);
+        impl_->buffers_[index].desc = desc;
     } else {
         index = static_cast<std::uint32_t>(impl_->buffers_.size());
         generation = 0;
-        impl_->buffers_.push_back({std::move(buffer), generation});
+        impl_->buffers_.push_back({std::move(buffer), generation, desc});
     }
 
     return Result<BufferHandle>::Ok(BufferHandle(index, generation));
@@ -597,14 +769,21 @@ VulkanBuffer* VulkanDevice::GetBuffer(BufferHandle handle) noexcept {
 
 // ── Shader module ────────────────────────────────────────────────
 
-auto VulkanDevice::CreateShaderModule(VkShaderStageFlagBits stage,
-                                      std::span<const std::byte> spirvBytes, const char* debugName)
-    -> Result<ShaderHandle> {
+auto VulkanDevice::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<ShaderHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
 
-    auto shaderResult = VulkanShaderModule::Create(impl_->device_, stage, spirvBytes, debugName);
+    // Validate descriptor.
+    auto validationResult = rhi::Validate(desc);
+    if (validationResult.IsErr()) {
+        return Result<ShaderHandle>::Err(validationResult.GetError(),
+                                         std::string(validationResult.GetMessage()));
+    }
+
+    VkShaderStageFlagBits vkStage = ToVkShaderStage(desc.stage);
+
+    auto shaderResult = VulkanShaderModule::Create(impl_->device_, vkStage, desc.spirv, desc.debugName);
     if (shaderResult.IsErr()) {
         return Result<ShaderHandle>::Err(shaderResult.GetError(),
                                          std::string(shaderResult.GetMessage()));
@@ -657,12 +836,12 @@ VulkanShaderModule* VulkanDevice::GetShaderModule(ShaderHandle handle) noexcept 
 
 // ── Pipeline layout ──────────────────────────────────────────────
 
-auto VulkanDevice::CreatePipelineLayout(const char* debugName) -> Result<PipelineHandle> {
+auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
 
-    auto layoutResult = VulkanPipelineLayout::Create(impl_->device_, debugName);
+    auto layoutResult = VulkanPipelineLayout::Create(impl_->device_, desc.debugName);
     if (layoutResult.IsErr()) {
         return Result<PipelineHandle>::Err(layoutResult.GetError(),
                                            std::string(layoutResult.GetMessage()));
@@ -715,32 +894,82 @@ VulkanPipelineLayout* VulkanDevice::GetPipelineLayout(PipelineHandle handle) noe
 
 // ── Graphics pipeline ─────────────────────────────────────────────
 
-auto VulkanDevice::CreateGraphicsPipeline(VkShaderModule vertexShader,
-                                          VkShaderModule fragmentShader,
-                                          PipelineHandle pipelineLayoutHandle,
-                                          VkFormat colorAttachmentFormat, std::uint32_t width,
-                                          std::uint32_t height, const char* debugName)
+auto VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     -> Result<PipelineHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
 
-    // Validate pipeline layout handle
-    auto* pipelineLayout = GetPipelineLayout(pipelineLayoutHandle);
-    if (!pipelineLayout) {
+    // Validate descriptor.
+    auto validationResult = rhi::Validate(desc);
+    if (validationResult.IsErr()) {
+        return Result<PipelineHandle>::Err(validationResult.GetError(),
+                                           std::string(validationResult.GetMessage()));
+    }
+
+    // Validate handle ownership — all handles must be from this device.
+    auto* vertModule = GetShaderModule(desc.vertexShader);
+    if (!vertModule || !vertModule->IsValid()) {
         return Result<PipelineHandle>::Err(ErrorCode::InvalidData,
-                                           "Invalid pipeline layout handle");
+                                           "GraphicsPipelineDesc: invalid vertex shader handle");
+    }
+    auto* fragModule = GetShaderModule(desc.fragmentShader);
+    if (!fragModule || !fragModule->IsValid()) {
+        return Result<PipelineHandle>::Err(ErrorCode::InvalidData,
+                                           "GraphicsPipelineDesc: invalid fragment shader handle");
+    }
+    auto* pipelineLayout = GetPipelineLayout(desc.pipelineLayout);
+    if (!pipelineLayout || !pipelineLayout->IsValid()) {
+        return Result<PipelineHandle>::Err(ErrorCode::InvalidData,
+                                           "GraphicsPipelineDesc: invalid pipeline layout handle");
+    }
+
+    // Map RHI format to Vulkan format for the pipeline.
+    VkFormat vkFormat = VK_FORMAT_UNDEFINED;
+    switch (desc.colorAttachmentFormat) {
+    case Format::B8G8R8A8_UNorm: vkFormat = VK_FORMAT_B8G8R8A8_UNORM; break;
+    case Format::R8G8B8A8_UNorm: vkFormat = VK_FORMAT_R8G8B8A8_UNORM; break;
+    case Format::B8G8R8A8_SRGB:  vkFormat = VK_FORMAT_B8G8R8A8_SRGB;  break;
+    case Format::R8G8B8A8_SRGB:  vkFormat = VK_FORMAT_R8G8B8A8_SRGB;  break;
+    default:
+        return Result<PipelineHandle>::Err(ErrorCode::InvalidData,
+                                           "GraphicsPipelineDesc: unsupported color attachment format");
+    }
+
+    // Convert vertex buffer layouts.
+    std::vector<VkVertexInputBindingDescription> vkBindings;
+    std::vector<VkVertexInputAttributeDescription> vkAttrs;
+    for (const auto& vb : desc.vertexBuffers) {
+        VkVertexInputBindingDescription binding{};
+        binding.binding = vb.binding;
+        binding.stride = vb.stride;
+        binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+        vkBindings.push_back(binding);
+        for (const auto& attr : vb.attributes) {
+            VkVertexInputAttributeDescription vkAttr{};
+            vkAttr.location = attr.location;
+            vkAttr.binding = vb.binding;
+            vkAttr.format = ToVkVertexFormat(attr.format);
+            vkAttr.offset = attr.offset;
+            vkAttrs.push_back(vkAttr);
+        }
     }
 
     VulkanGraphicsPipeline::CreateInfo createInfo{};
     createInfo.device = impl_->device_;
-    createInfo.vertexShader = vertexShader;
-    createInfo.fragmentShader = fragmentShader;
+    createInfo.vertexShader = vertModule->GetVkShaderModule();
+    createInfo.fragmentShader = fragModule->GetVkShaderModule();
     createInfo.pipelineLayout = pipelineLayout->GetVkPipelineLayout();
-    createInfo.colorAttachmentFormat = colorAttachmentFormat;
-    createInfo.width = width;
-    createInfo.height = height;
-    createInfo.debugName = debugName;
+    createInfo.colorAttachmentFormat = vkFormat;
+    createInfo.topology = ToVkTopology(desc.topology);
+    createInfo.vertexBindings = std::move(vkBindings);
+    createInfo.vertexAttributes = std::move(vkAttrs);
+    createInfo.debugName = desc.debugName;
+
+    // width/height are not required by the RHI API — scope and viewport are dynamic state.
+    // Use a non-zero dummy for validation (backend requires > 0).
+    createInfo.width = 1;
+    createInfo.height = 1;
 
     auto pipelineResult = VulkanGraphicsPipeline::Create(createInfo);
     if (pipelineResult.IsErr()) {
@@ -792,6 +1021,219 @@ VulkanGraphicsPipeline* VulkanDevice::GetGraphicsPipeline(PipelineHandle handle)
         return nullptr;
     return entry.pipeline.IsValid() ? &entry.pipeline : nullptr;
 }
+
+// ── Buffer info / write / copy ──────────────────────────────────
+
+auto VulkanDevice::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: invalid handle");
+    }
+    if (handle.index >= impl_->buffers_.size()) {
+        return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: handle index out of range");
+    }
+    auto& entry = impl_->buffers_[handle.index];
+    if (entry.generation != handle.generation) {
+        return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: stale handle");
+    }
+
+    BufferInfo info;
+    info.size = entry.desc.size;
+    info.usage = entry.desc.usage;
+    info.memoryUsage = entry.desc.memoryUsage;
+    return Result<BufferInfo>::Ok(info);
+}
+
+auto VulkanDevice::WriteBuffer(BufferHandle handle,
+                                std::uint64_t offset,
+                                std::span<const std::byte> data) -> Result<void> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: invalid handle");
+    }
+    if (handle.index >= impl_->buffers_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: handle index out of range");
+    }
+    auto& entry = impl_->buffers_[handle.index];
+    if (entry.generation != handle.generation) {
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: stale handle");
+    }
+
+    if (data.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: empty data span");
+    }
+
+    // Overflow check.
+    if (offset + data.size() < offset) {
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: offset + size overflow");
+    }
+
+    // Bounds check.
+    if (offset + data.size() > entry.desc.size) {
+        return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: write exceeds buffer size");
+    }
+
+    // Only CPU-visible buffers can be written.
+    if (!entry.buffer.IsMappable()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "WriteBuffer: buffer is GPU-only, use CopyBuffer instead");
+    }
+
+    auto mapResult = entry.buffer.Map();
+    if (mapResult.IsErr()) {
+        return Result<void>::Err(mapResult.GetError(), std::string(mapResult.GetMessage()));
+    }
+
+    auto* mappedPtr = static_cast<std::byte*>(mapResult.Unwrap()) + offset;
+    std::memcpy(mappedPtr, data.data(), data.size());
+    entry.buffer.Unmap();
+
+    return Result<void>::Ok();
+}
+
+auto VulkanDevice::CopyBuffer(BufferHandle src,
+                               BufferHandle dst,
+                               std::uint64_t srcOffset,
+                               std::uint64_t dstOffset,
+                               std::uint64_t size) -> Result<void> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    if (size == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: size must be > 0");
+    }
+
+    // Validate src handle.
+    if (!src.IsValid() || src.index >= impl_->buffers_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: invalid src handle");
+    }
+    auto& srcEntry = impl_->buffers_[src.index];
+    if (srcEntry.generation != src.generation) {
+        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: stale src handle");
+    }
+    if (!HasAnyFlag(srcEntry.desc.usage, BufferUsage::TransferSrc)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: src must have TransferSrc usage");
+    }
+
+    // Validate dst handle.
+    if (!dst.IsValid() || dst.index >= impl_->buffers_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: invalid dst handle");
+    }
+    auto& dstEntry = impl_->buffers_[dst.index];
+    if (dstEntry.generation != dst.generation) {
+        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: stale dst handle");
+    }
+    if (!HasAnyFlag(dstEntry.desc.usage, BufferUsage::TransferDst)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: dst must have TransferDst usage");
+    }
+
+    // Bounds check.
+    if (srcOffset > srcEntry.desc.size || size > srcEntry.desc.size - srcOffset) {
+        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: src range exceeds buffer size");
+    }
+    if (dstOffset > dstEntry.desc.size || size > dstEntry.desc.size - dstOffset) {
+        return Result<void>::Err(ErrorCode::InvalidData, "CopyBuffer: dst range exceeds buffer size");
+    }
+
+    // Ensure persistent transient resources are created (lazy init, reused across calls).
+    auto transientResult = impl_->EnsureTransientResources();
+    if (transientResult.IsErr()) {
+        return Result<void>::Err(transientResult.GetError(),
+                                 std::string(transientResult.GetMessage()));
+    }
+
+    // Allocate a transient command buffer.
+    VkCommandBufferAllocateInfo allocInfo{};
+    allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocInfo.commandPool = impl_->transientCommandPool_;
+    allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocInfo.commandBufferCount = 1;
+
+    VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
+    VkResult result = vkAllocateCommandBuffers(impl_->device_, &allocInfo, &cmdBuf);
+    if (result != VK_SUCCESS) {
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkAllocateCommandBuffers (CopyBuffer)", result));
+    }
+
+    auto freeCommandBuffer = [&]() noexcept {
+        if (cmdBuf != VK_NULL_HANDLE) {
+            vkFreeCommandBuffers(impl_->device_, impl_->transientCommandPool_, 1, &cmdBuf);
+            cmdBuf = VK_NULL_HANDLE;
+        }
+    };
+
+    // Record copy command.
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+
+    result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
+    if (result != VK_SUCCESS) {
+        freeCommandBuffer();
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkBeginCommandBuffer (CopyBuffer)", result));
+    }
+
+    VkBufferCopy copyRegion{};
+    copyRegion.srcOffset = srcOffset;
+    copyRegion.dstOffset = dstOffset;
+    copyRegion.size = size;
+    vkCmdCopyBuffer(cmdBuf, srcEntry.buffer.GetVkBuffer(), dstEntry.buffer.GetVkBuffer(),
+                    1, &copyRegion);
+
+    result = vkEndCommandBuffer(cmdBuf);
+    if (result != VK_SUCCESS) {
+        freeCommandBuffer();
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkEndCommandBuffer (CopyBuffer)", result));
+    }
+
+    // Submit and wait on the persistent fence.
+    VkSubmitInfo submitInfo{};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &cmdBuf;
+
+    result = vkResetFences(impl_->device_, 1, &impl_->transientFence_);
+    if (result != VK_SUCCESS) {
+        freeCommandBuffer();
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkResetFences (CopyBuffer)", result));
+    }
+
+    result = vkQueueSubmit(impl_->graphicsQueue_, 1, &submitInfo, impl_->transientFence_);
+    if (result != VK_SUCCESS) {
+        freeCommandBuffer();
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkQueueSubmit (CopyBuffer)", result));
+    }
+
+    result = vkWaitForFences(impl_->device_, 1, &impl_->transientFence_, VK_TRUE, UINT64_MAX);
+    if (result != VK_SUCCESS) {
+        freeCommandBuffer();
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkWaitForFences (CopyBuffer)", result));
+    }
+
+    // Free the command buffer (pool survives for reuse).
+    freeCommandBuffer();
+
+    return Result<void>::Ok();
+}
+
+// ── Texture / Sampler (v0 stubs) ─────────────────────────────────
+
+auto VulkanDevice::CreateTexture(const TextureDesc&) -> Result<TextureHandle> {
+    return Result<TextureHandle>::Err(ErrorCode::Unknown, "CreateTexture: not implemented yet");
+}
+
+void VulkanDevice::DestroyTexture(TextureHandle) noexcept {}
+
+auto VulkanDevice::CreateSampler(const SamplerDesc&) -> Result<SamplerHandle> {
+    return Result<SamplerHandle>::Err(ErrorCode::Unknown, "CreateSampler: not implemented yet");
+}
+
+void VulkanDevice::DestroySampler(SamplerHandle) noexcept {}
 
 } // namespace vulkan
 } // namespace rhi

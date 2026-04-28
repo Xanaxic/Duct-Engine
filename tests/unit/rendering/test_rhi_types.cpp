@@ -1,6 +1,7 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <cassert>
@@ -145,6 +146,58 @@ void TestHandleTypeSafety() {
     (void)tex;
 }
 
+void TestVertexFormatEnum() {
+    using duct::rhi::VertexFormat;
+    assert(static_cast<int>(VertexFormat::Undefined) == 0);
+    assert(static_cast<int>(VertexFormat::Float32) == 1);
+    assert(static_cast<int>(VertexFormat::Float32x2) == 2);
+    assert(static_cast<int>(VertexFormat::Float32x3) == 3);
+    assert(static_cast<int>(VertexFormat::Float32x4) == 4);
+}
+
+void TestPrimitiveTopologyEnum() {
+    using duct::rhi::PrimitiveTopology;
+    assert(static_cast<int>(PrimitiveTopology::TriangleList) == 0);
+    assert(static_cast<int>(PrimitiveTopology::LineList) == 1);
+}
+
+void TestLoadOpEnum() {
+    using duct::rhi::LoadOp;
+    assert(static_cast<int>(LoadOp::Load) == 0);
+    assert(static_cast<int>(LoadOp::Clear) == 1);
+    assert(static_cast<int>(LoadOp::DontCare) == 2);
+}
+
+void TestStoreOpEnum() {
+    using duct::rhi::StoreOp;
+    assert(static_cast<int>(StoreOp::Store) == 0);
+    assert(static_cast<int>(StoreOp::DontCare) == 1);
+}
+
+void TestShaderStageEnum() {
+    using duct::rhi::ShaderStage;
+    assert(static_cast<int>(ShaderStage::Vertex) == 0);
+    assert(static_cast<int>(ShaderStage::Fragment) == 1);
+    assert(static_cast<int>(ShaderStage::Compute) == 2);
+}
+
+void TestRenderingColorAttachmentDefaults() {
+    const duct::rhi::RenderingColorAttachment a;
+    assert(a.format == duct::rhi::Format::Undefined);
+    assert(a.loadOp == duct::rhi::LoadOp::Clear);
+    assert(a.storeOp == duct::rhi::StoreOp::Store);
+}
+
+void TestRenderingColorAttachmentCustomLoadStore() {
+    duct::rhi::RenderingColorAttachment a;
+    a.loadOp = duct::rhi::LoadOp::Load;
+    a.storeOp = duct::rhi::StoreOp::DontCare;
+    assert(a.loadOp == duct::rhi::LoadOp::Load);
+    assert(a.storeOp == duct::rhi::StoreOp::DontCare);
+    // clearColor defaults should still hold
+    assert(std::fabs(a.clearColor.r - 0.05f) < 0.001f);
+}
+
 } // namespace
 
 int main() {
@@ -156,6 +209,13 @@ int main() {
     TestFormatEnum();
     TestPresentModeEnum();
     TestBackendName();
+    TestVertexFormatEnum();
+    TestPrimitiveTopologyEnum();
+    TestLoadOpEnum();
+    TestStoreOpEnum();
+    TestShaderStageEnum();
+    TestRenderingColorAttachmentDefaults();
+    TestRenderingColorAttachmentCustomLoadStore();
     TestBufferHandle();
     TestTextureHandle();
     TestSamplerHandle();

@@ -97,8 +97,8 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
     colorAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     colorAttachment.imageView = currentImageView_;
     colorAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    colorAttachment.loadOp = ToVkLoadOp(info.colorAttachment.loadOp);
+    colorAttachment.storeOp = ToVkStoreOp(info.colorAttachment.storeOp);
     colorAttachment.clearValue = clearValue;
 
     // Build rendering info.

@@ -24,6 +24,7 @@ public:
     auto ClearAndPresent(const duct::rhi::ClearColor&) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
+    auto AbortFrame() noexcept -> void override {}
     void WaitIdle() noexcept override {}
     void OnFramebufferResize(std::uint32_t, std::uint32_t) override {}
     [[nodiscard]] const duct::rhi::RHISwapchain* GetSwapchain() const noexcept override {
@@ -32,6 +33,51 @@ public:
     auto BeginCommandList() -> duct::Result<duct::rhi::RHICommandList*> override {
         return duct::Result<duct::rhi::RHICommandList*>::Err(duct::ErrorCode::InvalidData,
                                                              "mock: no command list");
+    }
+    auto CreateBuffer(const duct::rhi::BufferDesc&) -> duct::Result<duct::rhi::BufferHandle> override {
+        return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    void DestroyBuffer(duct::rhi::BufferHandle) noexcept override {}
+    auto GetBufferInfo(duct::rhi::BufferHandle) const -> duct::Result<duct::rhi::BufferInfo> override {
+        return duct::Result<duct::rhi::BufferInfo>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    auto WriteBuffer(duct::rhi::BufferHandle, std::uint64_t, std::span<const std::byte>)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    auto CopyBuffer(duct::rhi::BufferHandle, duct::rhi::BufferHandle,
+                    std::uint64_t, std::uint64_t, std::uint64_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    auto CreateShaderModule(const duct::rhi::ShaderModuleDesc&)
+        -> duct::Result<duct::rhi::ShaderHandle> override {
+        return duct::Result<duct::rhi::ShaderHandle>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    void DestroyShaderModule(duct::rhi::ShaderHandle) noexcept override {}
+    auto CreatePipelineLayout(const duct::rhi::PipelineLayoutDesc&)
+        -> duct::Result<duct::rhi::PipelineHandle> override {
+        return duct::Result<duct::rhi::PipelineHandle>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    void DestroyPipelineLayout(duct::rhi::PipelineHandle) noexcept override {}
+    auto CreateGraphicsPipeline(const duct::rhi::GraphicsPipelineDesc&)
+        -> duct::Result<duct::rhi::PipelineHandle> override {
+        return duct::Result<duct::rhi::PipelineHandle>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    void DestroyGraphicsPipeline(duct::rhi::PipelineHandle) noexcept override {}
+    auto CreateTexture(const duct::rhi::TextureDesc&)
+        -> duct::Result<duct::rhi::TextureHandle> override {
+        return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    void DestroyTexture(duct::rhi::TextureHandle) noexcept override {}
+    auto CreateSampler(const duct::rhi::SamplerDesc&)
+        -> duct::Result<duct::rhi::SamplerHandle> override {
+        return duct::Result<duct::rhi::SamplerHandle>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    void DestroySampler(duct::rhi::SamplerHandle) noexcept override {}
+    auto SubmitAndPresent(duct::rhi::RHICommandList&)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
     }
 };
 
@@ -214,7 +260,9 @@ void TestUploadBufferOverflowRejected() {
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestUploadBufferCurrentlyBlocked() {
+void TestUploadBufferRejectedByMockDevice() {
+    // A valid upload request with a handle from the mock device should still fail
+    // because the mock device returns errors for all resource operations.
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
     assert(bridgeResult.IsOk());
@@ -225,8 +273,8 @@ void TestUploadBufferCurrentlyBlocked() {
     req.data = {payload, 2};
 
     auto result = bridgeResult.Unwrap()->UploadBuffer(req);
+    // Mock device returns InvalidData from GetBufferInfo, which the bridge propagates.
     assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::Unknown);
 }
 
 // ---------------------------------------------------------------------------
@@ -295,7 +343,7 @@ int main() {
     TestUploadRequestFromStructArray();
     TestInvalidHandleRejected();
     TestUploadBufferOverflowRejected();
-    TestUploadBufferCurrentlyBlocked();
+    TestUploadBufferRejectedByMockDevice();
     TestMemoryUsageEnum();
     TestBufferDescCpuToGpu();
     TestBufferDescGpuOnly();

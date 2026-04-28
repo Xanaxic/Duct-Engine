@@ -4,6 +4,8 @@ add_library(duct_application STATIC
     application_internal.h
     game_loop.h
     game_loop.cpp
+    triangle_render_path.h
+    triangle_render_path.cpp
 )
 
 target_include_directories(duct_application PUBLIC
@@ -12,10 +14,17 @@ target_include_directories(duct_application PUBLIC
 
 target_compile_features(duct_application PUBLIC cxx_std_20)
 
+# Shader directory for runtime SPIR-V loading.
+target_compile_definitions(duct_application PUBLIC
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+)
+
 target_link_libraries(duct_application PUBLIC
     duct_core
     duct_platform
     duct_rhi
+    duct_frame_graph
+    duct_gpu_bridge
 )
 
 duct_set_target_warnings(duct_application)
@@ -26,4 +35,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     application_internal.h
     game_loop.h
     game_loop.cpp
+    triangle_render_path.h
+    triangle_render_path.cpp
 )

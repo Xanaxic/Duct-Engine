@@ -104,34 +104,6 @@ void VulkanPipelineLayout::Destroy() noexcept {
 
 // ── VulkanGraphicsPipeline helpers ────────────────────────────────
 
-// Vertex layout: vec3 position (offset 0) + vec3 color (offset 12)
-// Total stride: 24 bytes (6 floats = 3 + 3)
-static constexpr std::uint32_t kTriangleVertexStride = 24; // 6 floats * 4 bytes
-
-static auto GetVertexBindingDescription() -> VkVertexInputBindingDescription {
-    VkVertexInputBindingDescription binding{};
-    binding.binding = 0;
-    binding.stride = kTriangleVertexStride;
-    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-    return binding;
-}
-
-static auto GetVertexAttributeDescriptions() -> std::array<VkVertexInputAttributeDescription, 2> {
-    VkVertexInputAttributeDescription posDesc{};
-    posDesc.binding = 0;
-    posDesc.location = 0;
-    posDesc.format = VK_FORMAT_R32G32B32_SFLOAT;
-    posDesc.offset = 0;
-
-    VkVertexInputAttributeDescription colorDesc{};
-    colorDesc.binding = 0;
-    colorDesc.location = 1;
-    colorDesc.format = VK_FORMAT_R32G32B32_SFLOAT;
-    colorDesc.offset = 12; // 3 floats = 12 bytes
-
-    return {posDesc, colorDesc};
-}
-
 static void SetPipelineDebugName(VkDevice device, VkPipeline pipeline, const char* name) {
     if (!name || !device || pipeline == VK_NULL_HANDLE) return;
 
@@ -218,20 +190,21 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     shaderStages[1].pName = "main";
 
     // Vertex input state
-    auto bindingDesc = GetVertexBindingDescription();
-    auto attributeDescs = GetVertexAttributeDescriptions();
-
     VkPipelineVertexInputStateCreateInfo vertexInputInfo{};
     vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vertexInputInfo.vertexBindingDescriptionCount = 1;
-    vertexInputInfo.pVertexBindingDescriptions = &bindingDesc;
-    vertexInputInfo.vertexAttributeDescriptionCount = static_cast<uint32_t>(attributeDescs.size());
-    vertexInputInfo.pVertexAttributeDescriptions = attributeDescs.data();
+    vertexInputInfo.vertexBindingDescriptionCount =
+        static_cast<uint32_t>(info.vertexBindings.size());
+    vertexInputInfo.pVertexBindingDescriptions =
+        info.vertexBindings.empty() ? nullptr : info.vertexBindings.data();
+    vertexInputInfo.vertexAttributeDescriptionCount =
+        static_cast<uint32_t>(info.vertexAttributes.size());
+    vertexInputInfo.pVertexAttributeDescriptions =
+        info.vertexAttributes.empty() ? nullptr : info.vertexAttributes.data();
 
     // Input assembly
     VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
     inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    inputAssembly.topology = info.topology;
     inputAssembly.primitiveRestartEnable = VK_FALSE;
 
     // Dynamic rendering pipeline create info

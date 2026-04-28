@@ -28,5 +28,37 @@ enum class PresentMode : std::uint8_t {
     Mailbox,
 };
 
+// Vertex attribute format — kept separate from Format (texture/render-target format)
+// to avoid semantic confusion.
+enum class VertexFormat : std::uint8_t {
+    Undefined,
+    Float32,
+    Float32x2,
+    Float32x3,
+    Float32x4,
+};
+
+enum class PrimitiveTopology : std::uint8_t {
+    TriangleList,
+    LineList,
+};
+
+enum class LoadOp : std::uint8_t {
+    Load,
+    Clear,
+    DontCare,
+};
+
+enum class StoreOp : std::uint8_t {
+    Store,
+    DontCare,
+};
+
+enum class ShaderStage : std::uint8_t {
+    Vertex,
+    Fragment,
+    Compute,
+};
+
 } // namespace rhi
 } // namespace duct
