@@ -48,6 +48,20 @@
       }
     },
     {
+      "name": "debug-clangcl-vcpkg",
+      "displayName": "Debug with clang-cl + local vcpkg",
+      "inherits": "debug-vcpkg",
+      "binaryDir": "${sourceDir}/build/debug-clangcl",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang-cl",
+        "CMAKE_LINKER": "lld-link",
+        "CMAKE_RC_COMPILER": "llvm-rc"
+      },
+      "environment": {
+        "PATH": "$env{DUCT_LLVM_BIN};$penv{PATH}"
+      }
+    },
+    {
       "name": "clangd",
       "displayName": "clangd (Ninja, for IDE IntelliSense)",
       "generator": "Ninja",
@@ -69,6 +83,14 @@
       "name": "debug-vcpkg-gpu",
       "displayName": "Debug with local vcpkg + GPU tests",
       "inherits": "debug-vcpkg",
+      "cacheVariables": {
+        "DUCT_ENABLE_GPU_TESTS": "ON"
+      }
+    },
+    {
+      "name": "debug-clangcl-vcpkg-gpu",
+      "displayName": "Debug with clang-cl + local vcpkg + GPU tests",
+      "inherits": "debug-clangcl-vcpkg",
       "cacheVariables": {
         "DUCT_ENABLE_GPU_TESTS": "ON"
       }
@@ -101,12 +123,22 @@
       "configuration": "Debug"
     },
     {
+      "name": "debug-clangcl-vcpkg",
+      "configurePreset": "debug-clangcl-vcpkg",
+      "configuration": "Debug"
+    },
+    {
       "name": "ci",
       "configurePreset": "ci"
     },
     {
       "name": "debug-vcpkg-gpu",
       "configurePreset": "debug-vcpkg-gpu",
+      "configuration": "Debug"
+    },
+    {
+      "name": "debug-clangcl-vcpkg-gpu",
+      "configurePreset": "debug-clangcl-vcpkg-gpu",
       "configuration": "Debug"
     }
   ],
@@ -127,8 +159,29 @@
       }
     },
     {
+      "name": "debug-clangcl",
+      "configurePreset": "debug-clangcl-vcpkg",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
       "name": "debug-gpu",
       "configurePreset": "debug-vcpkg-gpu",
+      "configuration": "Debug",
+      "filter": {
+        "include": {
+          "label": "gpu"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-clangcl-gpu",
+      "configurePreset": "debug-clangcl-vcpkg-gpu",
       "configuration": "Debug",
       "filter": {
         "include": {

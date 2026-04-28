@@ -1,0 +1,23 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "LLDB Debug Runtime (clang-cl)",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug-clangcl/runtime-app/duct_runtime.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "build clang-cl debug"
+    },
+    {
+      "name": "LLDB Debug Editor (clang-cl)",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/debug-clangcl/editor-app/duct_editor.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "build clang-cl debug"
+    }
+  ]
+}

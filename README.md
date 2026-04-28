@@ -68,6 +68,28 @@ Windows 普通 PowerShell 环境下，推荐先通过 [tools/with_msvc_env.ps1](
 .\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
 ```
 
+可选：如果你想在 VS Code / Cursor 里改用 `clang-cl` 编译、`lld-link` 链接、`lldb` 调试，可以使用仓库新增的 `debug-clangcl-vcpkg` / `debug-clangcl` preset。
+
+需要注意两点：
+
+1. Windows 上这条链路仍然是 **LLVM 前端 + MSVC ABI**，所以依然需要通过 [tools/with_msvc_env.ps1](tools/with_msvc_env.ps1) 导入 MSVC 头文件、STL 和 Windows SDK 环境。
+2. [tools/with_msvc_env.ps1](tools/with_msvc_env.ps1) 会自动优先检测 `DUCT_LLVM_BIN`、`D:\Compiler\LLVM-x64\bin`、`C:\Program Files\LLVM\bin`。如果你的 LLVM x64 安装在其他位置，请设置 `DUCT_LLVM_BIN` 指向 LLVM 的 `bin` 目录。
+
+```powershell
+$env:DUCT_LLVM_BIN = 'C:\Program Files\LLVM\bin'
+.\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
+.\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
+```
+
+仓库同时提供了 VS Code / Cursor 可直接复用的配置：
+
+- [ .vscode/tasks.json ](.vscode/tasks.json) 中的 `configure clang-cl debug` / `build clang-cl debug` / `test clang-cl debug`
+- [ .vscode/launch.json ](.vscode/launch.json) 中的 `LLDB Debug Runtime (clang-cl)` / `LLDB Debug Editor (clang-cl)`
+- [ .vscode/extensions.json ](.vscode/extensions.json) 中的 CodeLLDB / clangd / CMake Tools 推荐扩展
+
+要使用 LLDB 调试，请安装 CodeLLDB 扩展（`vadimcn.vscode-lldb`）。
+
 GPU/window 集成测试（需要 Vulkan GPU + 显示器）：
 
 ```powershell
@@ -81,6 +103,8 @@ GPU/window 集成测试（需要 Vulkan GPU + 显示器）：
 ```powershell
 .\build\debug\runtime-app\duct_runtime.exe
 .\build\debug\editor-app\duct_editor.exe
+.\build\debug-clangcl\runtime-app\duct_runtime.exe
+.\build\debug-clangcl\editor-app\duct_editor.exe
 ```
 
 ## 依赖说明
