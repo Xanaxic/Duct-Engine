@@ -204,7 +204,7 @@ MyGame/
 
 | Platform | Compiler | C++ Standard |
 |----------|----------|-------------|
-| Windows | MSVC 2022+ (17.x) / Clang 16+ | **C++20** |
+| Windows | MSVC 2022+ (17.x) / clang-cl (LLVM 16+, MSVC ABI) | **C++20** |
 | Linux | GCC 13+ / Clang 16+ | **C++20** |
 
 **Key C++20 features used:** concepts, `std::span`, `constexpr` enhancements, `std::format`, `std::source_location`.
@@ -465,12 +465,14 @@ All presets use the **Ninja** generator for fast, parallel builds. Presets are d
     ┌─────┴──────────────┐
     │  debug-vcpkg       │  local vcpkg toolchain (extern/vcpkg/...)
     │  debug-vcpkg-env   │  external vcpkg via VCPKG_ROOT env var
+    │  debug-clangcl-vcpkg │ clang-cl + lld-link + llvm-rc (build/debug-clangcl)
     │  clangd            │  Debug + local vcpkg, for IDE IntelliSense (build/clangd)
     └────────────────────┘
           │ inherits
     ┌─────┴──────────────┐
     │  ci                │  inherits debug-vcpkg-env, build/ci
     │  debug-vcpkg-gpu   │  inherits debug-vcpkg + DUCT_ENABLE_GPU_TESTS=ON
+    │  debug-clangcl-vcpkg-gpu │ inherits debug-clangcl-vcpkg + DUCT_ENABLE_GPU_TESTS=ON
     └────────────────────┘
 ```
 
@@ -483,8 +485,10 @@ All presets use the **Ninja** generator for fast, parallel builds. Presets are d
 | `release` | `release` | Release |
 | `debug-vcpkg` | `debug-vcpkg` | Debug |
 | `debug-vcpkg-env` | `debug-vcpkg-env` | Debug |
+| `debug-clangcl-vcpkg` | `debug-clangcl-vcpkg` | Debug |
 | `ci` | `ci` | (inherited) |
 | `debug-vcpkg-gpu` | `debug-vcpkg-gpu` | Debug |
+| `debug-clangcl-vcpkg-gpu` | `debug-clangcl-vcpkg-gpu` | Debug |
 
 ### Test Presets
 
@@ -492,7 +496,9 @@ All presets use the **Ninja** generator for fast, parallel builds. Presets are d
 |-------------|-----------------|-------|
 | `debug` | `debug` | All unit + benchmark tests, `--output-on-failure` |
 | `ci` | `ci` | CI test run, `--output-on-failure` |
+| `debug-clangcl` | `debug-clangcl-vcpkg` | All unit + benchmark tests with clang-cl, `--output-on-failure` |
 | `debug-gpu` | `debug-vcpkg-gpu` | GPU tests only (label filter: `gpu`), `--output-on-failure` |
+| `debug-clangcl-gpu` | `debug-clangcl-vcpkg-gpu` | GPU tests only with clang-cl, `--output-on-failure` |
 
 ### Daily Usage
 
@@ -504,6 +510,12 @@ cmake --build --preset debug-vcpkg
 # Alternative: external vcpkg via VCPKG_ROOT
 cmake --preset debug-vcpkg-env
 cmake --build --preset debug-vcpkg-env
+
+# Optional: clang-cl frontend + lld-link on Windows (still needs MSVC STL/Windows SDK)
+# tools/with_msvc_env.ps1 auto-detects common LLVM x64 install paths; set DUCT_LLVM_BIN for custom paths.
+cmake --preset debug-clangcl-vcpkg
+cmake --build --preset debug-clangcl-vcpkg
+ctest --preset debug-clangcl --output-on-failure
 
 # Run all unit + benchmark tests
 ctest --preset debug --output-on-failure
