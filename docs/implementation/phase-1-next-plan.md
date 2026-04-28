@@ -1,7 +1,7 @@
 # Phase 1 下一步实施计划 — RHI 完整化 + Frame Graph + Shader + GPU Bridge + 三角形
 
 > 文档性质：可分发给次级模型执行的任务计划。
-> 当前基线：Phase 0 代码已落地，`cmake --preset debug-vcpkg`、`cmake --build --preset debug-vcpkg`、`ctest --preset debug --output-on-failure` 已在本机通过。CTest 结果为 57/57 启用测试通过，`duct_test_vulkan_clear` 因 `DISABLED TRUE` 未运行。
+> 当前基线：Phase 0 代码已落地，Phase 1 rendering-core work 已启动。`cmake --preset debug-vcpkg`、`cmake --build --preset debug-vcpkg`、`ctest --preset debug --output-on-failure` 是默认验证入口。当前默认 CTest 注册 63 个条目，61 个默认启用，2 个 GPU/window integration tests 需通过 GPU preset 显式启用。
 > 核心目标：从“Vulkan 清屏”推进到“通过 Frame Graph 渲染一个基础三角形”，并形成可维护的 RHI/Shader/GPU Bridge 基础。
 > 约束来源：`.github/copilot-instructions.md`、`docs/engineering/agent-coding-guidelines.md`、`docs/engineering/project-coding-overrides.md`、`docs/architecture/01-core/03a-rendering-rhi.md`、`docs/architecture/01-core/03b-gpu-resource-bridge.md`。
 
@@ -42,7 +42,7 @@ python tools\check_include_boundaries.py --root .
 
 - Configure：通过。
 - Build：通过，Ninja 报告 `no work to do`。
-- CTest：57/57 启用测试通过，1 个 GPU integration test disabled。
+- CTest：63 个条目注册，61 个默认启用；2 个 GPU/window integration tests disabled，需 GPU preset 显式启用。
 - Include boundary check：通过。
 
 ### 0.3 当前风险
