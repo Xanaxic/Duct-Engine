@@ -4,21 +4,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Duct Engine — C++20 3D game engine (PC: Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, ECS (EnTT-based), Jolt Physics, Lua scripting, ImGui editor + runtime UI. Currently in **Phase 0** (foundation skeleton) with Tasks 0-5 completed.
+Duct Engine — C++20 3D game engine (PC: Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, ECS (EnTT-based), Jolt Physics, Lua scripting, ImGui editor + runtime UI. **Phase 0 is complete** (Tasks 0-13); Phase 1 rendering-core work is underway.
 
 ## Build & Test Commands
 
 ```bash
 # Configure + build (preferred — local vcpkg toolchain)
-cmake --preset debug-vcpkg
-cmake --build --preset debug-vcpkg
+.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg
 
 # Alternative (external vcpkg via VCPKG_ROOT env var)
-cmake --preset debug-vcpkg-env
-cmake --build --preset debug-vcpkg-env
+.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-env
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-env
 
 # Run all tests
-ctest --preset debug --output-on-failure
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
+
+# Optional clang-cl workflow used by VS Code tasks
+.\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
+.\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
 
 # Run a single test by name (doctest filter)
 ./build/debug/tests/unit/duct_test_vec3 -tc="*specific_test_name*"
@@ -47,8 +52,10 @@ Platform macros: `DUCT_PLATFORM_WINDOWS` / `DUCT_PLATFORM_LINUX` (set automatica
 engine/
 ├── core/            # duct_core (L1): math, memory, error, log, config/CVar, profiler, VFS, type registry
 ├── platform/        # duct_platform (L0): SDL3 window, input, events, timing
-└── rendering/       # duct_rhi (L2): Vulkan RHI abstractions
+└── rendering/       # duct_rhi / duct_frame_graph / duct_gpu_bridge
     ├── rhi/         #   RHI interface headers
+    ├── frame_graph/ #   Frame Graph v0 target
+    ├── gpu_bridge/  #   GPU Resource Bridge foundation
     └── vulkan/      #   Vulkan backend implementation
 runtime-app/         # duct_runtime executable entry point
 editor-app/          # duct_editor executable entry point
@@ -56,12 +63,12 @@ tests/unit/          # Unit test executables (one per test file)
 config/              # engine.toml (CVar defaults)
 cmake/               # Shared CMake modules (CompilerWarnings, DuctConfig)
 docs/
-├── architecture/    # 37 architecture design docs (authoritative for design decisions)
+├── architecture/    # 39 architecture design docs (authoritative for design decisions)
 ├── engineering/     # Agent coding guidelines (3-layer: copilot → base → overrides)
 └── implementation/  # Phase-0 implementation plan
 ```
 
-**CMake targets**: `duct_core` (deps: fmt) → `duct_platform` (deps: duct_core, SDL3) → `duct_rhi` (deps: duct_core, Vulkan, VMA). Each test executable links one or more engine targets.
+**Current CMake targets**: `duct_core`; `duct_platform` (deps: `duct_core`, SDL3); `duct_rhi` (deps: `duct_core`, `duct_platform`, Vulkan); `duct_frame_graph` (deps: `duct_core`, `duct_rhi`); `duct_gpu_bridge` (deps: `duct_core`, `duct_rhi`); `duct_application`; `duct_runtime`; `duct_editor`. Each test executable links one or more engine targets.
 
 ## Mandatory Pre-Coding Checklist
 
@@ -73,7 +80,7 @@ Before writing any code in this repo, read in order:
 ## Code Conventions (Non-Negotiable)
 
 - **Namespace**: `duct::<module>` (e.g., `duct::math`, `duct::log`, `duct::config`, `duct::memory`)
-- **Naming**: types/functions `PascalCase`, member variables `camelCase_` (trailing underscore), constants `kPascalCase`, macros `ALL_CAPS`, files `snake_case.h/.cpp`
+- **Naming**: types/functions `PascalCase` except math primitives such as `float3`/`float4x4`; private/protected class state `camelCase_`; public pure-data fields `camelCase`; constants `kPascalCase`; macros `ALL_CAPS`; files `snake_case.h/.cpp`
 - **Formatting**: `.clang-format` (BasedOnStyle: LLVM, 4-space indent, 100-col limit, PointerAlignment: Left)
 - **Error handling**: All fallible operations return `duct::Result<T>` / `Result<void>`. Never use bool/nullptr to signal errors. No silent fallbacks.
 - **Layer discipline**: Upper layers depend on lower layers ONLY. Never introduce reverse dependencies. Same-layer modules communicate through interfaces.
@@ -86,7 +93,7 @@ Before writing any code in this repo, read in order:
 ```
 L12: Application          L11: Editor | L10: Blueprint
 L9:  Runtime UI           L8:  Scripting
-L7:  Audio | AI/Nav | Terrain · Ocean · PCG
+L7:  Audio | AI/Nav | Terrain · Ocean · PCG · Weather
 L6:  Physics | Animation | Camera | Save
 L5:  Scene & World | VFX | Scene Renderer
 L4:  Resource & Post-Processing
@@ -96,7 +103,7 @@ L1:  Core Foundation (math, memory, threading, I/O, CVar, TypeRegistry)
 L0:  Platform (SDL3)
 ```
 
-Key: L2a RHI and L3 ECS are **independent** — no dependency between them. L2b depends on L2a only. L4+ depends on both.
+Key: L2a RHI and L3 ECS are **independent** — no dependency between them. L2b depends on L2a plus Core, never on ECS. L4+ depends on the lower layers it needs.
 
 ## Key Design Decisions
 
@@ -114,8 +121,8 @@ Key: L2a RHI and L3 ECS are **independent** — no dependency between them. L2b 
 
 Conventional Commits: `type(scope): subject` (in English). Types: `feat`, `fix`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`.
 
-## Current Phase (0) Status
+## Current Status
 
-**Completed**: Task 0 (build system), Task 1 (error handling / Result<T>), Task 2 (logging), Task 3 (math library), Task 4 (memory allocators), Task 5 (CVar system)
-**Next up**: Task 6 (Tracy profiler), Task 7 (VFS), Task 8 (TypeRegistry), Task 9 (SDL3 window + events)
-**Tests**: 15/15 passing (60+ test cases)
+**Completed**: Phase 0 Tasks 0-13, including build/test infrastructure, core error/log/math/memory/CVar/profiler/VFS/type registry, SDL3 platform, Vulkan device/swapchain clear path, Application loop, Frame Graph v0, and GPU Bridge foundation.
+**Next up**: Phase 1 RHI map/copy/barrier work, shader/upload path completion, and triangle rendering through Frame Graph.
+**Tests**: 63 CTest entries registered in `debug-clangcl`; 61 enabled by default and 2 GPU/window integration tests disabled unless GPU presets are used.

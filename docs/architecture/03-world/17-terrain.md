@@ -12,7 +12,10 @@
 - `04-ecs.md` — Terrain Component
 - `05-scene-world.md` — 空间划分（地形替代全局 Octree 的地面部分）
 - `06-resource.md` — 高度图/材质层作为资源
-- `31-weather.md` — 地面湿润度、积雪覆盖、风 → 植被动画
+
+**集成点（非 CMake target 依赖）**：
+
+- `31-weather.md` — 地形材质和植被系统可消费天气/环境参数（地面湿润度、积雪覆盖、风），但 `duct_terrain` 不直接链接 `duct_weather`。跨模块数据应通过 ECS/Scene 中的共享状态或上层调度参数传递。
 
 ---
 

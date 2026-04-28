@@ -28,8 +28,8 @@
 
 1. 语言标准：C++20。
 2. 命名空间：`duct::<module>`。
-3. 类型与函数：PascalCase。
-4. 成员变量：camelCase + 尾随下划线（如 `entityId_`）。
+3. 类型与函数：PascalCase；数学基础类型例外，沿用 shader/GLM 风格的小写维度名（如 `float3`、`float4x4`）。
+4. 私有/受保护 class 状态：camelCase + 尾随下划线（如 `entityId_`）。公开纯数据字段（`*Desc`、config、event、component/resource 数据结构）使用 camelCase，不加尾随下划线。
 5. 常量：`kPascalCase`。
 6. 文件名：`snake_case.h/.cpp`。
 7. 格式化基线：遵循仓库 `.clang-format`（4 空格缩进，列宽 100，左对齐指针）。

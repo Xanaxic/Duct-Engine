@@ -42,7 +42,7 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 
 ## 依赖
 
-- `03a-rendering-rhi.md` (L2-RHI & Frame Graph) — 提供 RHI 设备、命令录制、Frame Graph 编排与执行、Pass 声明机制
+- `03a-rendering-rhi.md` (L2a-RHI & Frame Graph) — 提供 RHI 设备、命令录制、Frame Graph 编排与执行、Pass 声明机制
 - `03b-gpu-resource-bridge.md` (L2b-GPU Resource Bridge) — 提供 GPU 缓冲区/纹理分配、上传环形缓冲区、Bindless 描述符管理、管线缓存
 - `04-ecs.md` (L3-ECS) — 提供 World、View/Group (ECS Query) 迭代，读取 MeshRenderer/Light/Camera/Transform/VisibilityState 等组件
 - `14-serialization.md` (L3-Serialization) — 材质参数的序列化与反序列化（TOML 格式）

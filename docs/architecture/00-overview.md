@@ -117,7 +117,7 @@
 | **2** | Engine Core | ECS, Serialization, Resource pipeline, Scene Renderer, PBR, Lighting, Post-Processing, Camera (ECS-based) | Full ECS-driven rendering. MeshRenderer components drive draw calls. Material system. Asset pipeline end-to-end. Scene culling. |
 | **3** | Gameplay | Physics, Animation, Audio, Runtime UI, Save System | Jolt integration. Skeletal animation. Spatial audio. ImGui runtime. Save/load. |
 | **4** | Editor & Scripting | Editor, Scripting, CLI tools, Debugging | ImGui editor. Lua scripting. Console commands. Debug draw. Crash reporter. |
-| **5** | World & AI | Terrain, Ocean, AI/Navigation, Localization | Heightfield terrain. FFT ocean. NavMesh pathfinding. i18n strings. |
+| **5** | World & AI | Terrain, Ocean, Weather, AI/Navigation, Localization | Heightfield terrain. FFT ocean. Weather/sky/atmosphere. NavMesh pathfinding. i18n strings. |
 | **6** | Advanced Tooling | Material Editor, Blueprint, Sequencer, PCG | Node-based material editor. Visual scripting. Timeline sequencer. Procedural generation. |
 | **7** | Networking | Networking | Dedicated server, replication, RPC, prediction |
 
@@ -133,13 +133,12 @@
 docs/architecture/
 ├── 00-overview.md              ← 本文件
 │
-├── 01-core/                    ← 引擎核心层 (L0–L3)
+├── 01-core/                    ← 引擎核心/渲染基础设计 (L0–L5 split)
 │   ├── 01-platform.md           SDL3 平台抽象
 │   ├── 02-core-foundation.md    数学/内存/线程/IO/日志
 │   ├── 03a-rendering-rhi.md     L2a: RHI + Frame Graph 核心
 │   ├── 03b-gpu-resource-bridge.md L2b: GPU 资源生命周期
-│   ├── 03c-rendering-scene.md   L4: PBR/光照/场景渲染器
-│   ├── 03-rendering.md          ⚠️ DEPRECATED: 已拆分为 03a/03b/03c，保留作参考
+│   ├── 03c-rendering-scene.md   L5: PBR/光照/场景渲染器
 │   ├── 04-ecs.md                EnTT ECS 核心
 │   └── 14-serialization.md      序列化/反射/版本兼容
 │
@@ -149,6 +148,7 @@ docs/architecture/
 │   ├── 07-physics.md            Jolt 物理
 │   ├── 08-animation.md          骨骼动画
 │   ├── 09-audio.md              音频
+│   ├── vfx-particles.md         GPU Compute 粒子系统
 │   ├── 13-runtime-ui.md         运行时 UI (ImGui)
 │   ├── 16-post-processing.md    后处理管线
 │   ├── 24-camera.md             相机系统
@@ -157,8 +157,9 @@ docs/architecture/
 ├── 03-world/                   ← 世界构建
 │   ├── 17-terrain.md            地形系统
 │   ├── 18-ocean.md              FFT 海洋
-│   ├── 19-pcg.md               程序化内容生成
-│   └── 23-ai-navigation.md      AI/寻路/行为树
+│   ├── 19-pcg.md                程序化内容生成
+│   ├── 23-ai-navigation.md      AI/寻路/行为树
+│   └── 31-weather.md            天气/天空/大气
 │
 ├── 04-editor/                  ← 编辑器与脚本
 │   ├── 10-scripting.md          Lua 脚本
@@ -174,5 +175,9 @@ docs/architecture/
     ├── 27-localization.md      本地化
     ├── 28-testing.md           测试策略
     ├── 29-tools-cli.md          CLI 工具链
-    └── 30-debugging.md         调试/控制台
+    ├── 30-debugging.md         调试/控制台
+    ├── error-policy.md         统一错误处理规范
+    ├── threading-model.md      多线程模型与所有权矩阵
+    ├── gpu-feature-profile.md  GPU 能力分级
+    └── module-registry.md      模块/target/初始化注册表
 ```

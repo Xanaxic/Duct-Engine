@@ -6,13 +6,13 @@ GPU Resource Bridge 是 L2b 层模块，管理 GPU 侧资源生命周期（纹�
 
 **它不是资产系统**——不知道 `.ductbundle` 文件或 GUID。它管理 GPU 对象，不管理游戏概念。
 
-**从 `03-rendering.md` 提取**：原 Section 6（GPU Resource Management）和 Section 26（GPU Memory Budgeting）中的 DescriptorAllocator、PipelineCache、UploadRingBuffer、GPUAllocator、BindlessManager 均属于 L2b 层概念，在此文档中正式独立定义。
+**历史来源**：本模块继承自旧单体 Rendering 设计中的 GPU Resource Management 与 GPU Memory Budgeting 内容。旧单体 Rendering 文档已被 03a/03b/03c 拆分替代，后续实现以当前拆分文档为准。
 
 ---
 
 ## 依赖
 
-- `03a-rendering-rhi.md` (L2-RHI) — 提供 `RHIDevice`、`RHIBuffer`、`RHITexture`、`RHIDescriptorSet`、`RHICommandList`、`RHISemaphore`、`RHIFence` 等底层抽象。GPU Bridge 在 RHI 之上构建，不直接调用 Vulkan API。
+- `03a-rendering-rhi.md` (L2a-RHI) — 提供 `RHIDevice`、`RHIBuffer`、`RHITexture`、`RHIDescriptorSet`、`RHICommandList`、`RHISemaphore`、`RHIFence` 等底层抽象。GPU Bridge 在 RHI 之上构建，不直接调用 Vulkan API。
 - `02-core-foundation.md` (L1) — 提供 `JobSystem`（异步上传任务调度）、`Memory Allocators`（Pool/TLSF 用于内部数据结构）、`Profiler`（Tracy 标记用于上传/分配耗时追踪）。
 
 ---
@@ -193,9 +193,9 @@ public:
 
 ---
 
-## 与 03-rendering.md 的关系
+## 与 Rendering 拆分文档的关系
 
-本模块从 `03-rendering.md` 中提取以下内容并独立定义：
+本模块承接旧单体 Rendering 设计中的以下概念，并在拆分后的 L2b 边界内独立定义：
 
 | 原位置 | 内容 | 本文档对应 |
 |--------|------|-----------|
@@ -206,4 +206,4 @@ public:
 | Section 6.5 BindlessManager | 插槽分配、索引回收、碎片整理 | 模块 3: Bindless Table |
 | Section 26 GPU Memory Budgeting | 预算查询、分级卸载、碎片整理 | 模块 5: GPU Memory Tracker |
 
-`03-rendering.md` 中的 RHI（Section 1）、Frame Graph（Section 2）、GPU-Driven Pipeline（Section 3）、PBR/Lighting/Shader 等仍属于 L2 层，不受本模块影响。RHI 的 `RHIDevice::AllocateDescriptorSet` 是底层原语，本模块的 Descriptor Allocator 在其之上构建池化策略。
+RHI、Frame Graph、Shader System 的底层机制归属 `03a-rendering-rhi.md`；PBR/Lighting/GPU-Driven Pipeline 归属 `03c-rendering-scene.md`。RHI 的 `RHIDevice::AllocateDescriptorSet` 是底层原语，本模块的 Descriptor Allocator 在其之上构建池化策略。

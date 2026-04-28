@@ -107,11 +107,11 @@
 
 ### 构建验证
 
-**最新验证**（57/57 测试通过，1 个 GPU 集成测试 DISABLED）：
+**最新验证**（63 个 CTest 条目注册；61 个默认启用测试通过，2 个 GPU/window 集成测试 DISABLED）：
 ```
 cmake --preset debug-vcpkg
 cmake --build --preset debug-vcpkg  # Result: code 0, all targets built
-ctest --preset debug                # Result: 57/57 passed (vulkan_clear disabled)
+ctest --preset debug                # Result: 61/61 enabled tests passed (2 GPU/window integration tests disabled)
 ctest --preset debug -L unit        # Result: 51/51 unit tests passed (no GPU required)
 python tools/check_include_boundaries.py --root .  # Result: no violations
 ```
@@ -2603,7 +2603,8 @@ Task 0: 构建系统
 | 命名空间 | `duct::<module>` | `duct::math`, `duct::log`, `duct::rhi` |
 | 类/结构体 | PascalCase | `VulkanDevice`, `WindowDesc` |
 | 函数/方法 | PascalCase | `CreateBuffer()`, `GetWindowSize()` |
-| 成员变量 | camelCase 后缀 `_` | `swapchain_`, `graphicsQueue_` |
+| 私有/受保护状态 | camelCase 后缀 `_` | `swapchain_`, `graphicsQueue_` |
+| 公开纯数据字段 | camelCase，无后缀 `_` | `debugName`, `maxFramesInFlight`, `clearColor` |
 | 常量 | kPascalCase | `kMaxFramesInFlight`, `kPi` |
 | 宏 | ALL_CAPS | `DUCT_ASSERT`, `DUCT_LOG_INFO` |
 | 文件名 | snake_case | `vk_device.h`, `vk_device.cpp` |
@@ -2649,4 +2650,4 @@ set VK_ICD_FILENAMES=%VULKAN_SDK%/swiftshader/vk_swiftshader_icd.json
 | 2026-04-26 | Task 3 数学库扩展完成（核心功能） | 新增 `mat3/mat4/quat/color/geometry/simd` 与 `test_mat3/mat4/quat/color/geometry`，其中 SIMD 为 backend 检测 + 标量路径，构建与 CTest 验证通过 |
 | 2026-04-26 | Task 3 数学库语义增强 | `mat3/mat4` 增加 `TryInverse/TryDecompose`，新增 `Xoshiro256Plus`、`Simplex/Worley`、SIMD detected/selected backend 语义与更稳定的 benchmark 输出，单元测试 31/31 通过 |
 | 2026-04-26 | Task 4 内存分配器完成 | 新增 `DefaultAllocator/PoolAllocator/LinearAllocator`、`memory.h/.cpp` 与 `test_allocator`，构建与 CTest 验证通过 |
-| 2026-04-27 | Phase 0 全部完成 | Task 6-13 全部落地；57/57 测试通过（1 GPU 集成测试 DISABLED）；CI 运行依赖边界检查与 unit 标签测试 |
+| 2026-04-27 | Phase 0 全部完成 | Task 6-13 全部落地；后续 Phase 1 基线已扩展到 63 个 CTest 条目注册（61 个默认启用、2 个 GPU/window 集成测试 DISABLED）；CI 运行依赖边界检查与 unit 标签测试 |

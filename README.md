@@ -1,6 +1,6 @@
 # Duct Engine
 
-Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前仓库具备完整的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` 三个静态库 target、`duct_runtime` / `duct_editor` 两个入口程序、Application 游戏循环、Vulkan 清屏渲染，以及 57/57 测试通过。
+Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前仓库具备完整的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` / `duct_frame_graph` / `duct_gpu_bridge` / `duct_application` 等核心 target、`duct_runtime` / `duct_editor` 两个入口程序、Application 游戏循环、Vulkan 清屏渲染，以及默认启用的 61/61 CTest 通过（另有 2 个 GPU/window 集成测试默认禁用）。
 
 ## 当前状态
 
@@ -27,7 +27,7 @@ Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前�
 | 指标 | 状态 |
 | ------ | ------ |
 | 编译 | ✅ 通过（MSBuild result code 0） |
-| 单元测试 | ✅ 57/57 通过（1 GPU 集成测试 DISABLED） |
+| CTest | ✅ 61/61 默认启用测试通过（2 GPU/window 集成测试 DISABLED） |
 | CI | ✅ GitHub Actions Windows + Linux，运行依赖边界检查与 unit 标签测试 |
 | 代码覆盖 | ✅ 数学、Core、CVar、Platform、RHI、benchmark 基线均在 CTest 中验证 |
 | 代码格式 | ✅ .clang-format 规范 |

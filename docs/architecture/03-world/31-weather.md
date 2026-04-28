@@ -11,6 +11,7 @@
 - `04-ecs.md` — WeatherState 单例组件、WeatherSystem
 - `02-core-foundation.md` — Math（噪声函数、曲线插值）、CVar（天气调试开关）
 - `03a-rendering-rhi.md` — 天空/云渲染通过 Frame Graph Pass 集成
+- `06-resource.md` — WeatherProfile 的资产句柄、加载、热重载和版本管理由 Resource System 提供；`duct_weather` 只依赖 Resource 的公开资产 API，不被 Resource 反向依赖
 
 **不依赖**：Ocean、Terrain、VFX、Audio（天气仅产出数据，这些模块消费数据，依赖方向正确——L7 同层通过 ECS 组件解耦）。
 
@@ -335,7 +336,7 @@ Procedural 调度规则（示例）:
 ```
 WeatherProfile Asset (Resource L4)
   ↓ 加载
-WeatherSystem (ECS L3)
+WeatherSystem (L7 system scheduled by ECS)
   ↓ 写入
 WeatherState (Singleton Component)
   ↓ 只读消费
@@ -449,7 +450,7 @@ struct PrecipitationEvent {
 
 | 决策 | 理由 |
 |------|------|
-| **天气是纯数据生产者** | 天气系统写入 WeatherState，不直接控制渲染/音频/VFX。避免 L7 天气系统 → L7 Ocean/Terrain/VFX/Audio 的硬依赖。所有消费方通过 ECS 单例组件解耦 |
+| **天气是纯数据生产者** | 天气系统写入 WeatherState，不直接控制渲染/音频/VFX。避免 Weather 反向调用消费者模块；消费方通过 ECS 单例组件或上层调度传入的环境参数解耦 |
 | **ECS 单例存储天气状态** | WeatherState 作为 Singleton Component，消费方通过 `ctx().get<WeatherState>()` 零开销访问，无需遍历 Query |
 | **WeatherProfile 作为 Resource 资产** | 可版本管理、热重载、编辑器可视化编辑。艺术家可创建天气预设库 |
 | **体积云 + Billboard 双路径** | 高端 GPU 享受 volumetric 视觉效果，低端/CI 有功能回退。与 gpu-feature-profile.md 的 Tier 体系一致 |
@@ -462,9 +463,11 @@ struct PrecipitationEvent {
 
 ---
 
-## 被依赖
+## 被依赖 / 消费者
 
-- `03a-rendering-rhi.md` — SkyPass、VolumetricCloudPass 通过 Frame Graph 集成，读取 WeatherState 参数
+以下条目表示读取天气数据或通过上层调度接收天气参数的集成点，不等同于所有模块都直接链接 `duct_weather`。低层模块不得为了读取 WeatherState 反向依赖 L7 Weather；需要跨层共享的数据应下沉到 ECS/Scene/Resource 等更低层公共类型。
+
+- `03c-rendering-scene.md` — SkyPass、VolumetricCloudPass 通过 Frame Graph 集成，接收天气/大气参数
 - `vfx-particles.md` — 降水粒子系统读取 WeatherState 确定粒子类型/强度/风
 - `18-ocean.md` — 风速 → Tessendorf 波高参数、泡沫强度；天空颜色 → 海水反射
 - `17-terrain.md` — 地面湿润度 → 材质湿润效果；积雪覆盖 → 雪地渲染；风 → 植被动画

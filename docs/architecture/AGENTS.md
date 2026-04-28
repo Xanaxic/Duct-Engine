@@ -1,6 +1,6 @@
 # Duct Engine Architecture Docs
 
-37 documents covering the full engine design. No code — architecture only.
+39 design documents covering the full engine architecture, plus this local guide. No code — architecture only.
 
 ## STRUCTURE
 
@@ -8,13 +8,12 @@
 docs/architecture/
 ├── 00-overview.md              ← START HERE: Layer stack, dependency graph, phases
 │
-├── 01-core/          (8 docs)  ← Engine core (L0-L4)
+├── 01-core/          (7 docs)  ← Engine core (L0-L5 split)
 │   ├── 01-platform.md           SDL3: window, input (ActionMap), events, timing
 │   ├── 02-core-foundation.md    Math, allocators, JobSystem, VFS, logging, profiler, TypeRegistry
-│   ├── 03-rendering.md          [DEPRECATED] Split into 03a/03b/03c — kept for reference
 │   ├── 03a-rendering-rhi.md     NEW L2a: Vulkan RHI abstractions, Frame Graph core, Shader system
 │   ├── 03b-gpu-resource-bridge.md NEW L2b: GPU resource lifecycle, upload queue, descriptors, bindless
-│   ├── 03c-rendering-scene.md   NEW L4: PBR renderer, GPU culling, lighting, post-processing
+│   ├── 03c-rendering-scene.md   NEW L5: PBR renderer, GPU culling, lighting
 │   ├── 04-ecs.md                ECS (EnTT-based): Entity/Component/View/Group/System/Query/World
 │   └── 14-serialization.md      Reflection macros, binary/TOML, schema evolution
 │
@@ -49,7 +48,7 @@ docs/architecture/
     ├── 15-build-system.md       CMake + vcpkg manifest, presets, targets, CI matrix, clang-tidy [code-aligned]
     ├── 26-networking.md         Dedicated server, replication, RPC, prediction, interest mgmt, lag compensation, NAT traversal, security
     ├── 27-localization.md       String tables, plural rules, ICU, text shaping (HarfBuzz), pseudo-localization, translation memory
-    ├── 28-testing.md            Unit/integration/golden image, CI/CD, doctest, benchmarks, 60+ tests [code-aligned]
+    ├── 28-testing.md            Unit/integration/golden image, CI/CD, doctest, benchmarks, 63 registered CTest entries [code-aligned]
     ├── 29-tools-cli.md          Asset cooker, shader compiler, bundle packer, project generator, localization tools, validation, profiling
     ├── 30-debugging.md          In-game console, CVars, debug draw, remote debug, assertions, cheat system, memory tools, GPU markers
     ├── error-policy.md          NEW: Unified Result<T>/Fatal/Assert error handling across all modules
@@ -101,7 +100,7 @@ Key: L2a RHI and L3 ECS are **independent** — RHI can be built before ECS. L2b
 - Phase 2: `04-ecs.md` → `14-serialization.md` → `06-resource.md` → `05-scene-world.md` → `03c-rendering-scene.md` → `16-post-processing.md` → `24-camera.md` → `vfx-particles.md`
 - Phase 3: `07-physics.md` → `08-animation.md` → `09-audio.md` → `13-runtime-ui.md` → `25-save-system.md`
 - Phase 4: `11-editor.md` → `10-scripting.md` → `29-tools-cli.md` → `30-debugging.md`
-- Phase 5: `17-terrain.md` → `18-ocean.md` → `31-weather.md` → `23-ai-navigation.md` → `27-localization.md`
+- Phase 5: `31-weather.md` → `17-terrain.md` → `18-ocean.md` → `23-ai-navigation.md` → `27-localization.md`
 - Phase 6: `20-material-editor.md` → `21-blueprint.md` → `22-sequencer.md` → `19-pcg.md`
 - Phase 7: `26-networking.md`
 

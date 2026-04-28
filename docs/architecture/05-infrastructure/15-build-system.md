@@ -972,7 +972,8 @@ GPU tests require a physical Vulkan-capable GPU and a window system (display ser
 | Namespace | `duct::<module>` (lowercase) | `duct::core`, `duct::math`, `duct::log` |
 | Classes / Structs | PascalCase | `World`, `TransformComponent`, `LinearAllocator` |
 | Functions / Methods | PascalCase | `CreateEntity()`, `GetComponent()`, `Allocate()` |
-| Member Variables | camelCase with trailing `_` | `entityId_`, `poolSize_`, `allocatedBytes_` |
+| Private/Protected State | camelCase with trailing `_` | `entityId_`, `poolSize_`, `allocatedBytes_` |
+| Public Data Fields | camelCase without trailing `_` | `debugName`, `maxFramesInFlight`, `clearColor` |
 | Constants | kPascalCase | `kMaxEntities`, `kDefaultPoolSize` |
 | Macros | ALL_CAPS | `DUCT_REFLECT_BEGIN`, `DUCT_ASSERT` |
 | File Names | snake_case | `transform_component.h`, `pool_allocator.cpp` |
@@ -1012,7 +1013,7 @@ Each public header MUST be self-contained (no implicit includes).
 
 ---
 
-## Current Phase (0) Build Status
+## Current Build Status
 
 **Completed targets:**
 - `duct_core` -- L1 foundation (math, error, log, memory, CVar, profiler, VFS, type registry)
@@ -1024,9 +1025,9 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable
 
-**Test status:** 15 unit test executables passing (60+ test cases), 2 integration test executables (Vulkan clear + triangle frame graph), 5 benchmark executables. GPU tests disabled in CI.
+**Test status:** 63 CTest entries are registered in the default debug configuration; 61 are enabled by default and 2 GPU/window integration tests (Vulkan clear + triangle frame graph) are disabled unless GPU presets are used.
 
-**Next targets (Phase 1+):**
+**Next implementation targets (Phase 1+):**
 - `duct_ecs` -- L3 ECS core (based on EnTT from vcpkg)
 - `duct_resource` -- L4 resource management
 - `duct_scene` -- L5 scene & world

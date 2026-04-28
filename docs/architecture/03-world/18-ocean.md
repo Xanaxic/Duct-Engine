@@ -11,7 +11,10 @@
 - `03a-rendering-rhi.md` — Compute Shader（FFT 波浪计算）、海洋渲染 Pass 通过 Frame Graph 集成
 - `05-scene-world.md` — 空间位置（世界空间对齐）
 - `17-terrain.md` — 海岸线检测（地形边界）
-- `31-weather.md` — 风速→波高参数、天空颜色→海水反射
+
+**集成点（非 CMake target 依赖）**：
+
+- `31-weather.md` — 海洋系统可消费天气/环境参数（风速→波高、天空颜色→反射、降雨→涟漪），但 `duct_ocean` 不直接链接 `duct_weather`。跨模块数据应通过 ECS/Scene 中的共享状态或上层调度参数传递。
 
 ---
 
@@ -1405,6 +1408,6 @@ GetShoreDistance(worldPos: float3) → float
 - `17-terrain.md` — 海岸线检测；地形高度查询（水深计算）；湿沙效果
 - `19-pcg.md` — 水下生物群系驱动PCG植被（珊瑚、海草）；水岸线PCG（芦苇、红树林）
 - `09-audio.md` — 水下音频效果；海浪声源放置
-- `31-weather.md` — 天气参数映射到海洋（风速→波高、降雨→涟漪、风暴→增强）
+- `31-weather.md` — 天气参数映射到海洋（风速→波高、降雨→涟漪、风暴→增强），属于运行时集成点而非 `duct_ocean` 的硬 target 依赖
 - `23-ai-navigation.md` — 水体深度 > AI涉水能力时标记为不可行走区
 - `10-scripting.md` — Lua 脚本查询波浪高度/水流/Buoyancy状态

@@ -166,7 +166,7 @@ namespace duct::math {
 
 ### 7.2 命名规则
 
-- 类型：`PascalCase`（如 `float4x4`, `DualQuat`, `TRSDecomposition`）
+- 类型：多数公共类型使用 `PascalCase`（如 `DualQuat`, `TRSDecomposition`）；向量/矩阵基础类型沿用 shader/GLM 风格的小写维度名（如 `float2`, `float3`, `float4`, `int3`, `float4x4`）
 - 函数：`PascalCase`（如 `Normalize`, `TryInverse`, `NearlyEqual`）
 - 常量：`kPascalCase`（如 `kPi`, `kEpsilon`）
 - 文件：`snake_case.h/.cpp`
