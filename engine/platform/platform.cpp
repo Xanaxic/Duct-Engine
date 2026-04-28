@@ -1,9 +1,9 @@
 #include "platform.h"
 #include "event.h"
+#include "sdl3/sdl3_event_converter.h"
+#include "timer.h"
 #include "vulkan_surface.h"
 #include "window.h"
-#include "timer.h"
-#include "sdl3/sdl3_event_converter.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -14,10 +14,10 @@ namespace platform {
 // ── Platform::Impl ──────────────────────────────────────────────
 
 struct Platform::Impl {
-    bool shouldQuit = false;
-    bool sdlInitialized = false;
-    EventQueue eventQueue{EventQueue::kDefaultCapacity};
-    std::vector<Event> frameEvents;
+    bool shouldQuit_ = false;
+    bool sdlInitialized_ = false;
+    EventQueue eventQueue_{EventQueue::kDefaultCapacity};
+    std::vector<Event> frameEvents_;
 };
 
 // ── Platform ────────────────────────────────────────────────────
@@ -36,7 +36,7 @@ auto Platform::Create(const PlatformInitDesc& desc) -> Result<Platform> {
     }
 
     auto impl = std::make_unique<Impl>();
-    impl->sdlInitialized = true;
+    impl->sdlInitialized_ = true;
     return Result<Platform>::Ok(Platform(std::move(impl)));
 }
 
@@ -52,15 +52,14 @@ auto Platform::operator=(Platform&& other) noexcept -> Platform& {
 }
 
 Platform::~Platform() {
-    if (impl_ && impl_->sdlInitialized) {
+    if (impl_ && impl_->sdlInitialized_) {
         SDL_Quit();
     }
 }
 
 auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
-    if (!impl_ || !impl_->sdlInitialized) {
-        return Result<Window>::Err(ErrorCode::Unknown,
-                                   "Platform not initialized");
+    if (!impl_ || !impl_->sdlInitialized_) {
+        return Result<Window>::Err(ErrorCode::Unknown, "Platform not initialized");
     }
 
     if (desc.width == 0 || desc.height == 0) {
@@ -79,8 +78,7 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
         SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
     }
     if (desc.highDpi) {
-        SDL_SetBooleanProperty(props,
-                               SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
+        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
     }
 
     // Duct Engine is Vulkan-only — always enable Vulkan surface support.
@@ -100,44 +98,44 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
 }
 
 void Platform::PollEvents() {
-    if (!impl_) return;
+    if (!impl_)
+        return;
 
-    impl_->eventQueue.Clear();
+    impl_->eventQueue_.Clear();
 
     SDL_Event sdlEvent;
     while (SDL_PollEvent(&sdlEvent)) {
         Event event{};
         if (sdl3::ConvertEvent(sdlEvent, event)) {
             // Check for quit/close events to set shouldQuit
-            if (event.type == EventType::Quit ||
-                event.type == EventType::WindowClose) {
-                impl_->shouldQuit = true;
+            if (event.type == EventType::Quit || event.type == EventType::WindowClose) {
+                impl_->shouldQuit_ = true;
             }
-            (void)impl_->eventQueue.Push(event);
+            (void)impl_->eventQueue_.Push(event);
         }
     }
 
-    impl_->frameEvents = impl_->eventQueue.Drain();
+    impl_->frameEvents_ = impl_->eventQueue_.Drain();
 }
 
 bool Platform::ShouldQuit() const noexcept {
-    return impl_ ? impl_->shouldQuit : true;
+    return impl_ ? impl_->shouldQuit_ : true;
 }
 
 const std::vector<Event>& Platform::GetEvents() const noexcept {
     static const std::vector<Event> kEmpty;
-    return impl_ ? impl_->frameEvents : kEmpty;
+    return impl_ ? impl_->frameEvents_ : kEmpty;
 }
 
 // ── Window::Impl ────────────────────────────────────────────────
 
 struct Window::Impl {
-    SDL_Window* window = nullptr;
+    SDL_Window* window_ = nullptr;
 
-    explicit Impl(SDL_Window* w) : window(w) {}
+    explicit Impl(SDL_Window* w) : window_(w) {}
     ~Impl() {
-        if (window) {
-            SDL_DestroyWindow(window);
+        if (window_) {
+            SDL_DestroyWindow(window_);
         }
     }
 
@@ -163,51 +161,51 @@ auto Window::operator=(Window&& other) noexcept -> Window& {
 Window::~Window() = default;
 
 auto Window::GetLogicalSize() const -> std::pair<std::uint32_t, std::uint32_t> {
-    if (!impl_ || !impl_->window) return {0, 0};
+    if (!impl_ || !impl_->window_)
+        return {0, 0};
     int w = 0, h = 0;
-    SDL_GetWindowSize(impl_->window, &w, &h);
+    SDL_GetWindowSize(impl_->window_, &w, &h);
     return {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)};
 }
 
 auto Window::GetFramebufferSize() const -> std::pair<std::uint32_t, std::uint32_t> {
-    if (!impl_ || !impl_->window) return {0, 0};
+    if (!impl_ || !impl_->window_)
+        return {0, 0};
     int w = 0, h = 0;
-    SDL_GetWindowSizeInPixels(impl_->window, &w, &h);
+    SDL_GetWindowSizeInPixels(impl_->window_, &w, &h);
     return {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)};
 }
 
 bool Window::IsMinimized() const noexcept {
-    if (!impl_ || !impl_->window) return false;
-    return (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_MINIMIZED) != 0;
+    if (!impl_ || !impl_->window_)
+        return false;
+    return (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MINIMIZED) != 0;
 }
 
 void* Window::GetNativeHandle() const noexcept {
-    if (!impl_ || !impl_->window) return nullptr;
-    return static_cast<void*>(impl_->window);
+    if (!impl_ || !impl_->window_)
+        return nullptr;
+    return static_cast<void*>(impl_->window_);
 }
 
 // ── Vulkan Surface Bridge ────────────────────────────────────────
 
-auto CreateVulkanSurface(VkInstance instance, const Window& window)
-    -> Result<VkSurfaceKHR> {
+auto CreateVulkanSurface(VkInstance instance, const Window& window) -> Result<VkSurfaceKHR> {
     auto* sdlWindow = static_cast<SDL_Window*>(window.GetNativeHandle());
     if (!sdlWindow) {
-        return Result<VkSurfaceKHR>::Err(ErrorCode::Unknown,
-                                         "Window has no native handle");
+        return Result<VkSurfaceKHR>::Err(ErrorCode::Unknown, "Window has no native handle");
     }
 
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     if (!SDL_Vulkan_CreateSurface(sdlWindow, instance, nullptr, &surface)) {
-        return Result<VkSurfaceKHR>::Err(ErrorCode::Unknown,
-                                         std::string("SDL_Vulkan_CreateSurface failed: ") +
-                                             SDL_GetError());
+        return Result<VkSurfaceKHR>::Err(
+            ErrorCode::Unknown, std::string("SDL_Vulkan_CreateSurface failed: ") + SDL_GetError());
     }
 
     return Result<VkSurfaceKHR>::Ok(surface);
 }
 
-auto GetRequiredVulkanInstanceExtensions(const Window& /*window*/)
-    -> std::vector<const char*> {
+auto GetRequiredVulkanInstanceExtensions(const Window& /*window*/) -> std::vector<const char*> {
     std::uint32_t count = 0;
     const char* const* extensions = SDL_Vulkan_GetInstanceExtensions(&count);
 

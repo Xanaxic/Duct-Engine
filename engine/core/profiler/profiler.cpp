@@ -1,7 +1,7 @@
 #include "engine/core/profiler/profiler.h"
 
 #if defined(DUCT_ENABLE_PROFILING) && defined(FrameMark)
-    #undef FrameMark
+#undef FrameMark
 #endif
 
 namespace duct {
@@ -9,27 +9,27 @@ namespace profiler {
 
 #ifdef DUCT_ENABLE_PROFILING
 
-static bool initialized_ = false;
+static bool initialized = false;
 
 Result<void> Init() {
-    if (initialized_) {
+    if (initialized) {
         return Result<void>::Ok();
     }
     // Tracy client initializes itself via global constructors when
     // TRACY_ENABLE is defined. No explicit init call is required,
     // but we track our own state for idempotency.
-    initialized_ = true;
+    initialized = true;
     return Result<void>::Ok();
 }
 
 void Shutdown() {
-    if (!initialized_) {
+    if (!initialized) {
         return;
     }
     // Tracy shuts down via its own static destruction. We only
     // reset our tracking flag so the profiler can be re-initialized
     // if needed (e.g. in test scenarios).
-    initialized_ = false;
+    initialized = false;
 }
 
 void FrameMark() {

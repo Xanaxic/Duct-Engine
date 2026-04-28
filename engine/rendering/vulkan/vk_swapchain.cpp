@@ -385,10 +385,10 @@ auto VulkanSwapchain::AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFe
 
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
         needsRecreation_ = true;
-        if (result == VK_ERROR_OUT_OF_DATE_KHR) {
-            return Result<std::uint32_t>::Err(ErrorCode::Unknown, "Swapchain out of date");
-        }
-    } else if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        const char* message =
+            result == VK_ERROR_OUT_OF_DATE_KHR ? "Swapchain out of date" : "Swapchain suboptimal";
+        return Result<std::uint32_t>::Err(ErrorCode::Unknown, message);
+    } else if (result != VK_SUCCESS) {
         return Result<std::uint32_t>::Err(VkResultToErrorCode(result),
                                           BuildVkErrorMessage("vkAcquireNextImageKHR", result));
     }
@@ -416,9 +416,10 @@ auto VulkanSwapchain::Present(VkQueue presentQueue, VkSemaphore renderFinishedSe
 
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
         needsRecreation_ = true;
-        if (result == VK_ERROR_OUT_OF_DATE_KHR) {
-            return Result<void>::Err(ErrorCode::Unknown, "Swapchain out of date during present");
-        }
+        const char* message = result == VK_ERROR_OUT_OF_DATE_KHR
+                                  ? "Swapchain out of date during present"
+                                  : "Swapchain suboptimal during present";
+        return Result<void>::Err(ErrorCode::Unknown, message);
     } else if (result != VK_SUCCESS) {
         return Result<void>::Err(VkResultToErrorCode(result),
                                  BuildVkErrorMessage("vkQueuePresentKHR", result));

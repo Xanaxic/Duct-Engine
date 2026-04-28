@@ -22,64 +22,63 @@ auto Run(Application& app) -> Result<void> {
 
     DUCT_LOG_INFO(kLogCategory, "Game loop started");
 
-    while (!impl->shouldQuit) {
+    while (!impl->shouldQuit_) {
         DUCT_PROFILE_SCOPE("Frame");
 
         // Poll platform events.
-        impl->platform.PollEvents();
-        impl->input.BeginFrame();
+        impl->platform_.PollEvents();
+        impl->input_.BeginFrame();
 
-        for (const platform::Event& event : impl->platform.GetEvents()) {
-            impl->input.ApplyEvent(event);
+        for (const platform::Event& event : impl->platform_.GetEvents()) {
+            impl->input_.ApplyEvent(event);
 
             if (event.type == platform::EventType::Quit ||
                 event.type == platform::EventType::WindowClose) {
-                impl->shouldQuit = true;
+                impl->shouldQuit_ = true;
             }
 
             // Escape key requests shutdown.
             if (event.type == platform::EventType::KeyDown) {
                 auto keyCode = static_cast<platform::KeyCode>(event.data.key.key);
                 if (keyCode == platform::KeyCode::Escape) {
-                    impl->shouldQuit = true;
+                    impl->shouldQuit_ = true;
                 }
             }
 
             // Notify RHI about framebuffer resize.
-            if (event.type == platform::EventType::WindowFramebufferResize &&
-                impl->rhiDevice) {
+            if (event.type == platform::EventType::WindowFramebufferResize && impl->rhiDevice_) {
                 auto w = event.data.windowFramebufferResize.width;
                 auto h = event.data.windowFramebufferResize.height;
                 if (w > 0 && h > 0) {
-                    impl->rhiDevice->OnFramebufferResize(w, h);
+                    impl->rhiDevice_->OnFramebufferResize(w, h);
                 }
             }
         }
 
-        if (impl->shouldQuit) {
+        if (impl->shouldQuit_) {
             break;
         }
 
         // Advance frame timing.
-        impl->timer.Tick();
+        impl->timer_.Tick();
 
         // Skip rendering while the window is minimized.
-        if (impl->window.IsMinimized()) {
+        if (impl->window_.IsMinimized()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
             continue;
         }
 
         // Render one frame.
-        if (impl->rhiDevice) {
-            auto beginResult = impl->rhiDevice->BeginFrame();
+        if (impl->rhiDevice_) {
+            auto beginResult = impl->rhiDevice_->BeginFrame();
             if (beginResult.IsErr()) {
                 DUCT_LOG_WARN(kLogCategory, "BeginFrame failed - skipping render");
                 continue;
             }
 
-            const auto& cc = impl->config.rendering.clearColor;
+            const auto& cc = impl->config_.rendering.clearColor;
             rhi::ClearColor color{cc.x, cc.y, cc.z, cc.w};
-            auto presentResult = impl->rhiDevice->ClearAndPresent(color);
+            auto presentResult = impl->rhiDevice_->ClearAndPresent(color);
             if (presentResult.IsErr()) {
                 DUCT_LOG_WARN(kLogCategory, "ClearAndPresent failed");
             }

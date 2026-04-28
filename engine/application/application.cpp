@@ -25,15 +25,20 @@ static constexpr log::Category kLogCategory{"Application"};
 namespace {
 
 [[nodiscard]] auto ToPlatformVsync(std::string_view value) -> platform::VsyncMode {
-    if (value == "off") return platform::VsyncMode::Off;
-    if (value == "on") return platform::VsyncMode::On;
-    if (value == "adaptive") return platform::VsyncMode::Adaptive;
+    if (value == "off")
+        return platform::VsyncMode::Off;
+    if (value == "on")
+        return platform::VsyncMode::On;
+    if (value == "adaptive")
+        return platform::VsyncMode::Adaptive;
     return platform::VsyncMode::Mailbox;
 }
 
 [[nodiscard]] auto ToRhiPresentMode(std::string_view value) -> rhi::PresentMode {
-    if (value == "off") return rhi::PresentMode::Immediate;
-    if (value == "on") return rhi::PresentMode::Fifo;
+    if (value == "off")
+        return rhi::PresentMode::Immediate;
+    if (value == "on")
+        return rhi::PresentMode::Fifo;
     return rhi::PresentMode::Mailbox;
 }
 
@@ -44,17 +49,19 @@ namespace {
 auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     DUCT_LOG_INFO(kLogCategory, "Creating application (config: %s)", desc.configPath);
 
-    // 1. Load config. Missing files return defaults from LoadEngineConfig(); malformed files are fatal.
+    // 1. Load config. Missing files return defaults from LoadEngineConfig(); malformed files are
+    // fatal.
     auto configResult = config::LoadEngineConfig(desc.configPath);
     config::EngineConfig config;
     if (configResult.IsOk()) {
         config = std::move(configResult).Unwrap();
         DUCT_LOG_INFO(kLogCategory, "Config loaded from %s", desc.configPath);
     } else {
-        DUCT_LOG_ERROR(kLogCategory, "Failed to load config from %s: %s",
-            desc.configPath, std::string(configResult.GetMessage()).c_str());
+        DUCT_LOG_ERROR(kLogCategory, "Failed to load config from %s: %s", desc.configPath,
+                       std::string(configResult.GetMessage()).c_str());
         return Result<Application>::Err(configResult.GetError(),
-            "Failed to load engine config: " + std::string(configResult.GetMessage()));
+                                        "Failed to load engine config: " +
+                                            std::string(configResult.GetMessage()));
     }
 
     // 2. Init profiler (no-op if disabled at compile time)
@@ -67,9 +74,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     auto platformResult = platform::Platform::Create(
         platform::PlatformInitDesc{.appName = config.window.title.c_str()});
     if (platformResult.IsErr()) {
-        return Result<Application>::Err(
-            platformResult.GetError(),
-            "Failed to create platform");
+        return Result<Application>::Err(platformResult.GetError(), "Failed to create platform");
     }
     auto plat = std::move(platformResult).Unwrap();
 
@@ -83,9 +88,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         .highDpi = config.window.highDpi,
     });
     if (windowResult.IsErr()) {
-        return Result<Application>::Err(
-            windowResult.GetError(),
-            "Failed to create window");
+        return Result<Application>::Err(windowResult.GetError(), "Failed to create window");
     }
     auto window = std::move(windowResult).Unwrap();
 
@@ -105,9 +108,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             DUCT_LOG_INFO(kLogCategory, "RHI device created");
         } else {
             DUCT_LOG_ERROR(kLogCategory, "RHI device creation failed: %s",
-                std::string(deviceResult.GetMessage()).c_str());
+                           std::string(deviceResult.GetMessage()).c_str());
             return Result<Application>::Err(deviceResult.GetError(),
-                "Failed to create RHI device: " + std::string(deviceResult.GetMessage()));
+                                            "Failed to create RHI device: " +
+                                                std::string(deviceResult.GetMessage()));
         }
     }
 
@@ -128,8 +132,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
 // Move operations
 
-Application::Application(Application&& other) noexcept
-    : impl_(std::move(other.impl_)) {}
+Application::Application(Application&& other) noexcept : impl_(std::move(other.impl_)) {}
 
 auto Application::operator=(Application&& other) noexcept -> Application& {
     if (this != &other) {
@@ -140,19 +143,19 @@ auto Application::operator=(Application&& other) noexcept -> Application& {
 
 // Constructor / Destructor
 
-Application::Application(std::unique_ptr<Impl> impl)
-    : impl_(std::move(impl)) {}
+Application::Application(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
 Application::~Application() {
-    if (!impl_) return;
+    if (!impl_)
+        return;
 
     DUCT_LOG_INFO(kLogCategory, "Shutting down application");
 
     // Shutdown order: reverse of init
     // 1. RHI wait idle + destroy
-    if (impl_->rhiDevice) {
-        impl_->rhiDevice->WaitIdle();
-        impl_->rhiDevice.reset();
+    if (impl_->rhiDevice_) {
+        impl_->rhiDevice_->WaitIdle();
+        impl_->rhiDevice_.reset();
         DUCT_LOG_INFO(kLogCategory, "RHI device shut down");
     }
 
@@ -169,8 +172,7 @@ Application::~Application() {
 
 auto Application::Run() -> Result<void> {
     if (!impl_) {
-        return Result<void>::Err(ErrorCode::Unknown,
-                                 "Application not initialized");
+        return Result<void>::Err(ErrorCode::Unknown, "Application not initialized");
     }
     return game_loop::Run(*this);
 }
@@ -179,7 +181,7 @@ auto Application::Run() -> Result<void> {
 
 void Application::RequestQuit() {
     if (impl_) {
-        impl_->shouldQuit = true;
+        impl_->shouldQuit_ = true;
     }
 }
 

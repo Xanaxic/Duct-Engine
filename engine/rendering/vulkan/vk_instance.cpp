@@ -15,7 +15,7 @@ namespace vulkan {
 // ── VulkanInstance::Impl ─────────────────────────────────────────
 
 struct VulkanInstance::Impl {
-    std::unique_ptr<VulkanDebugMessenger> debugMessenger;
+    std::unique_ptr<VulkanDebugMessenger> debugMessenger_;
 };
 
 // ── VulkanInstance ───────────────────────────────────────────────
@@ -67,9 +67,7 @@ static auto CheckValidationLayerSupport() -> bool {
 
 // ── VulkanInstance::Create ───────────────────────────────────────
 
-auto VulkanInstance::Create(const char* appName,
-                            bool enableValidation,
-                            bool enableDebugMessenger,
+auto VulkanInstance::Create(const char* appName, bool enableValidation, bool enableDebugMessenger,
                             const std::vector<const char*>& extraExtensions)
     -> Result<VulkanInstance> {
     using namespace std::string_view_literals;
@@ -90,8 +88,7 @@ auto VulkanInstance::Create(const char* appName,
         layers.push_back("VK_LAYER_KHRONOS_validation");
         DUCT_LOG_INFO(log::Category{"Vulkan"}, "Validation layers enabled");
     } else if (enableValidation) {
-        DUCT_LOG_WARN(log::Category{"Vulkan"},
-            "Validation layers requested but not available");
+        DUCT_LOG_WARN(log::Category{"Vulkan"}, "Validation layers requested but not available");
     }
 
     // ── Extensions ───────────────────────────────────────────────
@@ -120,13 +117,11 @@ auto VulkanInstance::Create(const char* appName,
 
     if (hasDebugExt) {
         debugCreateInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
-        debugCreateInfo.messageSeverity =
-            VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
-            VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-        debugCreateInfo.messageType =
-            VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
-            VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
-            VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+        debugCreateInfo.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                                          VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+        debugCreateInfo.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+                                      VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                                      VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
         debugCreateInfo.pfnUserCallback = VulkanDebugMessenger::DebugCallback;
         debugCreateInfo.pUserData = nullptr;
 
@@ -141,21 +136,20 @@ auto VulkanInstance::Create(const char* appName,
     VkInstance instance = VK_NULL_HANDLE;
     const VkResult result = vkCreateInstance(&createInfo, nullptr, &instance);
     if (result != VK_SUCCESS) {
-        return Result<VulkanInstance>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkCreateInstance", result));
+        return Result<VulkanInstance>::Err(VkResultToErrorCode(result),
+                                           BuildVkErrorMessage("vkCreateInstance", result));
     }
 
     // ── Create debug messenger ───────────────────────────────────
     auto impl = std::make_unique<Impl>();
     if (enableDebugMessenger && hasDebugExt) {
-        impl->debugMessenger = VulkanDebugMessenger::Create(
-            instance,
-            VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
-                VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
-            VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
-                VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
-                VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
+        impl->debugMessenger_ =
+            VulkanDebugMessenger::Create(instance,
+                                         VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                                             VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+                                         VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+                                             VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                                             VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Vulkan 1.3 instance created");

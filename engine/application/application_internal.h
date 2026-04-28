@@ -18,14 +18,14 @@ namespace duct {
 namespace app {
 
 struct Application::Impl {
-    config::EngineConfig config;
-    platform::Platform platform;
-    platform::Window window;
-    platform::Input input;
-    platform::Timer timer;
-    std::unique_ptr<rhi::RHIDevice> rhiDevice;
-    bool shouldQuit = false;
-    bool renderingEnabled = true;
+    config::EngineConfig config_;
+    platform::Platform platform_;
+    platform::Window window_;
+    platform::Input input_;
+    platform::Timer timer_;
+    std::unique_ptr<rhi::RHIDevice> rhiDevice_;
+    bool shouldQuit_ = false;
+    bool renderingEnabled_ = true;
 };
 
 } // namespace app
