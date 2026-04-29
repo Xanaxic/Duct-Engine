@@ -8,7 +8,7 @@ GPU Resource Bridge 是 L2b 层模块，管理 GPU 侧资源生命周期（纹�
 
 **历史来源**：本模块继承自旧单体 Rendering 设计中的 GPU Resource Management 与 GPU Memory Budgeting 内容。旧单体 Rendering 文档已被 03a/03b/03c 拆分替代，后续实现以当前拆分文档为准。
 
-> 当前实现状态（Phase 1 中间态）：代码中的 `GPUResourceBridge` 已落地同步 `UploadBuffer` 路径，CPU-visible Buffer 直接调用 RHI `WriteBuffer`，GPU-only Buffer 使用临时 staging buffer 后调用 RHI `CopyBuffer`。异步 `JobSystem`/`Future` 上传队列、环形 staging、描述符池、Bindless 表、Pipeline Cache 和显存预算追踪仍是本文件定义的目标能力，尚未完全落地。
+> 当前实现状态（Phase 1 Texture/Descriptor 完成）：代码中的 `GPUResourceBridge` 已落地同步 `UploadBuffer` 和 `UploadTexture2D` 路径。CPU-visible Buffer 直接调用 RHI `WriteBuffer`；GPU-only Buffer 使用临时 staging buffer 后调用 RHI `CopyBuffer`；Texture 上传使用 staging buffer + `CopyBufferToTexture`。异步 `JobSystem`/`Future` 上传队列、环形 staging、描述符池、Bindless 表、Pipeline Cache 和显存预算追踪仍是本文件定义的目标能力，尚未完全落地。
 
 ---
 

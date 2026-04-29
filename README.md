@@ -1,20 +1,26 @@
 # Duct Engine
 
-Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前仓库具备完整的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` / `duct_frame_graph` / `duct_gpu_bridge` / `duct_application` 等核心 target、`duct_runtime` / `duct_editor` 两个入口程序、Application 游戏循环、Vulkan 清屏渲染，以及默认启用的 61/61 CTest 通过（另有 2 个 GPU/window 集成测试默认禁用）。
+Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前仓库具备完整的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` / `duct_frame_graph` / `duct_gpu_bridge` / `duct_application` 等核心 target、`duct_runtime` / `duct_editor` 两个入口程序、Application 游戏循环、Vulkan 清屏渲染，以及默认启用的单元测试全部通过（另有 3 个 GPU/window 集成测试默认禁用）。
 
 ## 当前状态
 
 - 架构文档：完整，位于 [docs/architecture](docs/architecture)
-- 实施计划：Phase 0 计划位于 [docs/implementation/phase-0-plan.md](docs/implementation/phase-0-plan.md)
+- 实施计划：Phase 1 Texture/Descriptor 计划位于 [docs/implementation/phase-1-texture-descriptor-plan.md](docs/implementation/phase-1-texture-descriptor-plan.md)
 - 代码状态：
   - ✅ Phase 0：全部 Task 0-13 已落地并验证
-  - ✅ Phase 1 Post-Triangle：Rendering Core 稳定化已完成
+  - ✅ Phase 1 Rendering Core：
     - RHI 公共 API 去 Vulkan 化（Shader/Pipeline/Buffer descriptor、enum、public API）
-    - GPU Bridge 实际上传（CPU-visible + GPU-only staging）
+    - GPU Bridge 上传（CPU-visible + GPU-only staging buffer + Texture Upload）
     - Buffer 写入、Copy、Barrier 能力
     - Frame Graph 资源模型 v1（ResourceHandle、ExecuteContext、Backbuffer）
     - Runtime Triangle Mode（`rendering.mode = "triangle"`）
-    - Texture/Sampler RHI 接口（Vulkan 实现待后续补齐）
+    - **Texture2D / Sampler / Descriptor v0**：完整 Vulkan 后端实现
+      - VulkanTexture / VulkanSampler RAII 封装
+      - CopyBufferToTexture（RHI + Vulkan 后端）
+      - GPU Bridge UploadTexture2D
+      - Descriptor Layout / Set / Pool / Update（UniformBuffer + CombinedImageSampler）
+      - BindDescriptorSet（RHI Command List）
+    - **Textured Quad GPU Integration Test**：全链路验证 shader 采样纹理
     - Include boundary 加固
     - Frame lifecycle failure policy（AbortFrame）
 
@@ -22,10 +28,9 @@ Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前�
 
 | 指标 | 状态 |
 | ------ | ------ |
-| 编译 | ✅ 通过（MSBuild result code 0） |
-| CTest | ✅ 62/62 默认启用测试通过（2 GPU/window 集成测试 DISABLED） |
-| CI | ✅ GitHub Actions Windows + Linux，运行依赖边界检查与 unit 标签测试 |
-| 代码覆盖 | ✅ 数学、Core、CVar、Platform、RHI、FrameGraph、GPUBridge、benchmark 基线均在 CTest 中验证 |
+| 编译 | ✅ 通过 |
+| CTest | ✅ 默认启用测试通过（GPU/window 集成测试 DISABLED） |
+| CI | ✅ GitHub Actions Windows + Linux |
 | 代码格式 | ✅ .clang-format 规范 |
 | Include Boundary | ✅ check_include_boundaries.py 通过 |
 
@@ -38,13 +43,15 @@ Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前�
 # 切换为 triangle mode：编辑 config/engine.toml
 #   [rendering]
 #   mode = "triangle"
+
+# 切换为 textured_quad mode：
+#   mode = "textured_quad"
 ```
 
 ### 已知限制
 
-- GPU/window 集成测试（`duct_test_vulkan_clear`、`duct_test_triangle_frame_graph`）需要 Vulkan GPU + 显示环境。默认 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。CI 不运行 GPU 测试。
-- Triangle integration test 已改为 RHI-only（不再 include Vulkan backend）。
-- Texture/Sampler 的 RHI 公共接口已定义，Vulkan 后端实现为后续 Phase 内容。
+- GPU/window 集成测试（`duct_test_vulkan_clear`、`duct_test_triangle_frame_graph`、`duct_test_textured_quad`）需要 Vulkan GPU + 显示环境。默认 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。CI 不运行 GPU 测试。
+- 所有 GPU 集成测试已改为 RHI-only（不再 include Vulkan backend）。
 - Phase 2（ECS/PBR/Editor）尚未开始。
 
 ## Agent 代码准则

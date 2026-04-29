@@ -332,7 +332,7 @@ Duct Engine 使用 **Vulkan Memory Allocator (VMA)** 进行显存管理.
 
 > **按照 error-policy.md 规范，资源创建、编译、映射等可能失败的操作返回 `Result<T>`。设备状态查询保留原始返回类型。**
 >
-> 当前实现状态（Phase 1 中间态）：代码中的 RHI 公共 API 已采用 handle-based 资源模型（如 `BufferHandle`、`ShaderHandle`、`PipelineHandle`），设备创建入口为 `CreateRHIDevice(config, window) -> Result<std::unique_ptr<RHIDevice>>`，提交/呈现当前合并为 `SubmitAndPresent(RHICommandList&) -> Result<void>`。下方片段保留为目标接口草案，后续实现推进时需与代码同步更新。
+> 当前实现状态（Phase 1 Texture/Descriptor 完成）：RHI 公共 API 已采用 handle-based 资源模型，包含 `BufferHandle`、`TextureHandle`、`SamplerHandle`、`ShaderHandle`、`PipelineHandle`、`DescriptorLayoutHandle`、`DescriptorSetHandle`。设备创建入口为 `CreateRHIDevice(config, window) -> Result<std::unique_ptr<RHIDevice>>`。Texture2D/Sampler/Descriptor v0 的 Vulkan 后端已完整实现：`CopyBufferToTexture`、`UploadTexture2D`、`CreateDescriptorLayout`/`AllocateDescriptorSet`/`UpdateDescriptorSet`/`BindDescriptorSet`。下方片段保留为长期目标接口草案。
 
 ```cpp
 namespace duct::rhi {
