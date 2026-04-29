@@ -168,20 +168,28 @@ auto Window::operator=(Window&& other) noexcept -> Window& {
 
 Window::~Window() = default;
 
-auto Window::GetLogicalSize() const -> std::pair<std::uint32_t, std::uint32_t> {
-    if (!impl_ || !impl_->window_)
-        return {0, 0};
-    int w = 0, h = 0;
+auto Window::GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>> {
+    if (!impl_ || !impl_->window_) {
+        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
+            ErrorCode::InvalidData, "Window is not initialized");
+    }
+    int w = 0;
+    int h = 0;
     SDL_GetWindowSize(impl_->window_, &w, &h);
-    return {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)};
+    return Result<std::pair<std::uint32_t, std::uint32_t>>::Ok(
+        {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)});
 }
 
-auto Window::GetFramebufferSize() const -> std::pair<std::uint32_t, std::uint32_t> {
-    if (!impl_ || !impl_->window_)
-        return {0, 0};
-    int w = 0, h = 0;
+auto Window::GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>> {
+    if (!impl_ || !impl_->window_) {
+        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
+            ErrorCode::InvalidData, "Window is not initialized");
+    }
+    int w = 0;
+    int h = 0;
     SDL_GetWindowSizeInPixels(impl_->window_, &w, &h);
-    return {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)};
+    return Result<std::pair<std::uint32_t, std::uint32_t>>::Ok(
+        {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)});
 }
 
 bool Window::IsMinimized() const noexcept {

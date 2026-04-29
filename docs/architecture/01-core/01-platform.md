@@ -155,8 +155,8 @@ MultiWindowManager:
 
 ```
 // 示例：200% DPI
-window.GetSize()             → (960, 540)   // 逻辑像素
-window.GetFramebufferSize()  → (1920, 1080) // 物理像素
+window.GetLogicalSize().Unwrap()      → (960, 540)   // 逻辑像素
+window.GetFramebufferSize().Unwrap()  → (1920, 1080) // 物理像素
 window.GetDisplayScale()     → 2.0
 
 // Vulkan surface 创建用
@@ -882,8 +882,8 @@ platform.GetFocusedWindow() → Window
 Window:
   // 尺寸与位置
   GetID() → uint32
-  GetSize() → int2                    // 逻辑像素
-  GetFramebufferSize() → int2         // 物理像素
+  GetLogicalSize() → Result<int2>             // 逻辑像素
+  GetFramebufferSize() → Result<int2>         // 物理像素
   GetPosition() → int2
   SetSize(w, h)
   SetPosition(x, y)

@@ -21,8 +21,8 @@ public:
     Window(const Window&) = delete;
     auto operator=(const Window&) -> Window& = delete;
 
-    auto GetLogicalSize() const -> std::pair<std::uint32_t, std::uint32_t>;
-    auto GetFramebufferSize() const -> std::pair<std::uint32_t, std::uint32_t>;
+    auto GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
+    auto GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
     bool IsMinimized() const noexcept;
 
     // Return the native window handle (SDL_Window*) for Vulkan surface creation.

@@ -185,14 +185,15 @@ auto TriangleRenderPath::Create(rhi::RHIDevice& device,
     path->impl_->pipelineLayout = layoutResult.Unwrap();
 
     // Query swapchain for format and dimensions.
-    const auto* swapchain = device.GetSwapchain();
-    if (!swapchain) {
+    auto swapchainResult = device.GetSwapchain();
+    if (swapchainResult.IsErr()) {
         return Result<std::unique_ptr<TriangleRenderPath>>::Err(
-            ErrorCode::Unknown, "Swapchain not available");
+            swapchainResult.GetError(), std::string(swapchainResult.GetMessage()));
     }
-    path->impl_->fbWidth = swapchain->GetWidth();
-    path->impl_->fbHeight = swapchain->GetHeight();
-    path->impl_->fbFormat = swapchain->GetFormat();
+    const auto& swapchain = swapchainResult.Unwrap().get();
+    path->impl_->fbWidth = swapchain.GetWidth();
+    path->impl_->fbHeight = swapchain.GetHeight();
+    path->impl_->fbFormat = swapchain.GetFormat();
 
     // Create graphics pipeline.
     auto pipelineResult = CreateTrianglePipeline(device,
@@ -244,13 +245,16 @@ void TriangleRenderPath::BuildFrameGraph(frame_graph::FrameGraph& graph) {
         .name = "triangle",
         .type = frame_graph::PassType::Graphics,
         .execute = [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
-            const auto* swapchain = ctx.device.GetSwapchain();
-            if (!swapchain) {
-                return Result<void>::Err(ErrorCode::Unknown, "Triangle pass: swapchain not available");
+            auto swapchainResult = ctx.device.GetSwapchain();
+            if (swapchainResult.IsErr()) {
+                return Result<void>::Err(swapchainResult.GetError(),
+                                         "Triangle pass: " +
+                                             std::string(swapchainResult.GetMessage()));
             }
+            const auto& swapchain = swapchainResult.Unwrap().get();
 
-            const auto renderWidth = swapchain->GetWidth();
-            const auto renderHeight = swapchain->GetHeight();
+            const auto renderWidth = swapchain.GetWidth();
+            const auto renderHeight = swapchain.GetHeight();
 
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.format = impl_->fbFormat;

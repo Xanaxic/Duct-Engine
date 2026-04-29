@@ -355,7 +355,10 @@ public:
     }
     void WaitIdle() noexcept override {}
     void OnFramebufferResize(uint32_t, uint32_t) override {}
-    const RHISwapchain* GetSwapchain() const noexcept override { return nullptr; }
+    auto GetSwapchain() const -> Result<std::reference_wrapper<const RHISwapchain>> override {
+        return Result<std::reference_wrapper<const RHISwapchain>>::Err(
+            ErrorCode::InvalidData, "mock: no swapchain");
+    }
     auto BeginCommandList() -> Result<RHICommandList*> override {
         return Result<RHICommandList*>::Err(ErrorCode::InvalidData, "mock: no command list");
     }

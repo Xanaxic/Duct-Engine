@@ -34,7 +34,7 @@ namespace math {
 
 // Convert a float to a 16-bit half-precision value (IEEE 754 binary16).
 [[nodiscard]] inline uint16_t FloatToHalfBits(float value) {
-    uint32_t bits;
+    uint32_t bits = 0;
     std::memcpy(&bits, &value, sizeof(bits));
     uint32_t sign = (bits >> 16) & 0x8000;
     int32_t exponent = static_cast<int32_t>((bits >> 23) & 0xFF) - 127 + 15;
@@ -61,7 +61,7 @@ namespace math {
     uint32_t exponent = (halfBits >> 10) & 0x1F;
     uint32_t mantissa = halfBits & 0x3FF;
 
-    uint32_t result;
+    uint32_t result = 0;
     if (exponent == 0) {
         // Zero or subnormal
         if (mantissa == 0) {
@@ -84,7 +84,7 @@ namespace math {
         result = sign | ((static_cast<uint32_t>(exponent - 15 + 127)) << 23) | (mantissa << 13);
     }
 
-    float value;
+    float value = 0.0F;
     std::memcpy(&value, &result, sizeof(value));
     return value;
 }

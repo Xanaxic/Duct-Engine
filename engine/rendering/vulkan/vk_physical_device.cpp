@@ -130,9 +130,9 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface)
 
     // Evaluate and score each device.
     struct Candidate {
-        VkPhysicalDevice device;
+        VkPhysicalDevice device = VK_NULL_HANDLE;
         PhysicalDeviceInfo info;
-        int score;
+        int score = 0;
     };
 
     std::vector<Candidate> candidates;

@@ -353,7 +353,12 @@ auto VulkanDevice::Create(const RHIConfig& config, const platform::Window& windo
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Logical device created");
 
     // ── Get window framebuffer size ─────────────────────────────
-    auto [fbWidth, fbHeight] = window.GetFramebufferSize();
+    auto framebufferSize = window.GetFramebufferSize();
+    if (framebufferSize.IsErr()) {
+        return Result<std::unique_ptr<VulkanDevice>>::Err(
+            framebufferSize.GetError(), std::string(framebufferSize.GetMessage()));
+    }
+    auto [fbWidth, fbHeight] = framebufferSize.Unwrap();
 
     // ── Create swapchain ────────────────────────────────────────
     auto swapchainResult = VulkanSwapchain::Create(
@@ -657,8 +662,12 @@ void VulkanDevice::OnFramebufferResize(std::uint32_t width, std::uint32_t height
 
 // ── GetSwapchain ────────────────────────────────────────────────
 
-const RHISwapchain* VulkanDevice::GetSwapchain() const noexcept {
-    return impl_ ? impl_->rhiSwapchain_.get() : nullptr;
+auto VulkanDevice::GetSwapchain() const -> Result<std::reference_wrapper<const RHISwapchain>> {
+    if (!impl_ || !impl_->rhiSwapchain_) {
+        return Result<std::reference_wrapper<const RHISwapchain>>::Err(
+            ErrorCode::Unknown, "Swapchain not available");
+    }
+    return Result<std::reference_wrapper<const RHISwapchain>>::Ok(std::cref(*impl_->rhiSwapchain_));
 }
 
 // ── BeginCommandList ──────────────────────────────────────────────
@@ -723,8 +732,8 @@ auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
 
     auto buffer = std::move(bufferResult).Unwrap();
 
-    std::uint32_t index;
-    std::uint32_t generation;
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
 
     if (!impl_->freeBufferIndices_.empty()) {
         index = impl_->freeBufferIndices_.back();
@@ -797,8 +806,8 @@ auto VulkanDevice::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<Sh
 
     auto shader = std::move(shaderResult).Unwrap();
 
-    std::uint32_t index;
-    std::uint32_t generation;
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
 
     if (!impl_->freeShaderIndices_.empty()) {
         index = impl_->freeShaderIndices_.back();
@@ -862,8 +871,8 @@ auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Resul
 
     auto layout = std::move(layoutResult).Unwrap();
 
-    std::uint32_t index;
-    std::uint32_t generation;
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
 
     if (!impl_->freePipelineLayoutIndices_.empty()) {
         index = impl_->freePipelineLayoutIndices_.back();
@@ -1002,8 +1011,8 @@ auto VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
 
     auto pipeline = std::move(pipelineResult).Unwrap();
 
-    std::uint32_t index;
-    std::uint32_t generation;
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
 
     if (!impl_->freePipelineIndices_.empty()) {
         index = impl_->freePipelineIndices_.back();

@@ -49,8 +49,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
     auto AbortFrame() noexcept -> void override {}
     void WaitIdle() noexcept override {}
     void OnFramebufferResize(std::uint32_t, std::uint32_t) override {}
-    [[nodiscard]] const duct::rhi::RHISwapchain* GetSwapchain() const noexcept override {
-        return nullptr;
+    [[nodiscard]] auto GetSwapchain() const
+        -> duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>> override {
+        return duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>>::Err(
+            duct::ErrorCode::InvalidData, "mock: no swapchain");
     }
     auto BeginCommandList() -> duct::Result<duct::rhi::RHICommandList*> override {
         return duct::Result<duct::rhi::RHICommandList*>::Err(duct::ErrorCode::InvalidData,

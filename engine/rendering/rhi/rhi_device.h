@@ -10,6 +10,7 @@
 #include "engine/core/error/result.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 
@@ -51,7 +52,8 @@ public:
     virtual void OnFramebufferResize(std::uint32_t width, std::uint32_t height) = 0;
 
     // Access the swapchain (for querying properties).
-    [[nodiscard]] virtual const RHISwapchain* GetSwapchain() const noexcept = 0;
+    [[nodiscard]] virtual auto GetSwapchain() const
+        -> Result<std::reference_wrapper<const RHISwapchain>> = 0;
 
     // Create a command list for the current frame.
     // The command list borrows the current frame's command buffer.

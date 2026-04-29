@@ -376,15 +376,18 @@ int main() {
     std::printf("[INFO] RHI device created (backend=Vulkan).\n");
 
     // ── Query swapchain properties ──────────────────────────────────
-    const auto* swapchain = device->GetSwapchain();
-    if (!swapchain) {
-        std::printf("[FAIL] Swapchain is null.\n");
+    auto swapchainResult = device->GetSwapchain();
+    if (swapchainResult.IsErr()) {
+        std::printf("[FAIL] Swapchain query failed: %.*s\n",
+                    static_cast<int>(swapchainResult.GetMessage().size()),
+                    swapchainResult.GetMessage().data());
         duct::log::Shutdown();
         return 1;
     }
-    duct::rhi::Format swapchainFormat = swapchain->GetFormat();
-    std::uint32_t fbWidth = swapchain->GetWidth();
-    std::uint32_t fbHeight = swapchain->GetHeight();
+    const auto& swapchain = swapchainResult.Unwrap().get();
+    duct::rhi::Format swapchainFormat = swapchain.GetFormat();
+    std::uint32_t fbWidth = swapchain.GetWidth();
+    std::uint32_t fbHeight = swapchain.GetHeight();
     std::printf("[INFO] Swapchain: %ux%u format=%d\n", fbWidth, fbHeight,
                 static_cast<int>(swapchainFormat));
 

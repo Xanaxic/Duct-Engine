@@ -47,7 +47,8 @@ public:
     auto AbortFrame() noexcept -> void override;
     void WaitIdle() noexcept override;
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
-    [[nodiscard]] const RHISwapchain* GetSwapchain() const noexcept override;
+    [[nodiscard]] auto GetSwapchain() const
+        -> Result<std::reference_wrapper<const RHISwapchain>> override;
     [[nodiscard]] auto BeginCommandList() -> Result<RHICommandList*> override;
 
     // ── Resource creation ────────────────────────────────────────

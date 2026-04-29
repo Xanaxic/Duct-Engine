@@ -110,13 +110,9 @@ int main() {
     // Test 10: Window default is null-like
     {
         duct::platform::Window window;
-        // Default-constructed Window has no impl, so queries return zeros/false
-        auto [w, h] = window.GetLogicalSize();
-        assert(w == 0);
-        assert(h == 0);
-        auto [fw, fh] = window.GetFramebufferSize();
-        assert(fw == 0);
-        assert(fh == 0);
+        // Default-constructed Window has no impl, so failable queries return errors.
+        assert(window.GetLogicalSize().IsErr());
+        assert(window.GetFramebufferSize().IsErr());
         assert(window.IsMinimized() == false);
     }
 
