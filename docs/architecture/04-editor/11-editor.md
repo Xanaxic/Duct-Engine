@@ -1873,9 +1873,15 @@ EditorAPI (传递给插件的接口指针):
 
   PanelCreateFunc:
     void* MyPanelCreate(EditorAPI* api) {
-        auto* panel = new MyPanelState();
+        auto panel = std::make_unique<MyPanelState>();
         // 订阅事件、注册资源等
-        return panel;
+        return panel.release(); // 所有权转交给 Editor，Destroy 回调负责回收
+    }
+
+  PanelDestroyFunc:
+    void MyPanelDestroy(void* state) {
+        std::unique_ptr<MyPanelState> panel(static_cast<MyPanelState*>(state));
+        // 自动退订事件、释放资源
     }
 
   Panel 生命周期回调:

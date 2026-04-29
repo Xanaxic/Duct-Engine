@@ -999,13 +999,17 @@ C++ 侧:
 
 ```
 Lua 内存分配回调:
+  static constexpr std::nullptr_t kLuaAllocationRejected = nullptr;
+
   static void* MemoryLimitAlloc(void* ud, void* ptr,
                                  size_t osize, size_t nsize) {
       auto* ctx = static_cast<AllocContext*>(ud);
       if (nsize > 0) {
           ctx->currentBytes += (nsize - (ptr ? osize : 0));
           if (ctx->limit > 0 && ctx->currentBytes > ctx->limit) {
-              return nullptr;  // 拒绝分配，触发 Lua memory error
+              // Lua C API 规定 allocation failure 通过空指针哨兵通知；
+              // 这是外部 C ABI 约束，不作为 Duct 引擎层错误通道使用。
+              return kLuaAllocationRejected;
           }
           ctx->totalAllocated += nsize;
           ctx->allocationCount++;

@@ -125,7 +125,7 @@ struct Application::Impl {
     platform::Window window;                   // 渲染窗口
     platform::Input input;                     // 每帧输入快照
     platform::Timer timer;                     // 帧计时器（delta time）
-    std::unique_ptr<rhi::RHIDevice> rhiDevice; // Vulkan 设备（enableRendering=false 时为 nullptr）
+    std::unique_ptr<rhi::RHIDevice> rhiDevice; // Vulkan 设备；仅 renderingEnabled=true 时访问
     bool shouldQuit = false;                   // quit 请求标志
     bool renderingEnabled = true;              // 是否启用渲染
 };

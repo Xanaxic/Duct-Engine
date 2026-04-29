@@ -1123,15 +1123,16 @@ AudioCommandQueue (lock-free SPSC):
     if (writeIndex - readIndexCache >= capacity):
       readIndexCache = readIndex.load(acquire)  // 刷新缓存
       if (writeIndex - readIndexCache >= capacity):
-        return false  // 队列满（丢帧时丢弃非关键命令）
+        return Result<void>::Err(AudioCommandQueueFull)  // 队列满（丢帧时丢弃非关键命令）
     commands[writeIndex % capacity] = cmd
     writeIndex.fetch_add(1, release)
+    return Result<void>::Ok()
 
-  音频线程读取 (Pop):
+  音频线程读取 (TryPop):
     if (writeIndexCache == readIndex):
       writeIndexCache = writeIndex.load(acquire)  // 刷新缓存
       if (writeIndexCache == readIndex):
-        return null  // 队列空
+        return std::nullopt  // 队列空，不是错误
     cmd = commands[readIndex % capacity]
     readIndex.fetch_add(1, release)
     return cmd

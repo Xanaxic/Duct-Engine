@@ -857,7 +857,7 @@ engine/core/memory/
 ├── pool_allocator.cpp
 ├── linear_allocator.h              ← 线性/帧分配器
 ├── linear_allocator.cpp
-├── memory.h                        ← 总头文件 + DUCT_NEW/DUCT_DELETE 宏
+├── memory.h                        ← 总头文件 + RAII 对象构造辅助
 └── memory.cpp                      ← GetDefaultAllocator(), GetFrameAllocator()
 
 tests/unit/
@@ -873,7 +873,7 @@ namespace duct::memory {
 class Allocator {
 public:
     virtual ~Allocator() = default;
-    virtual void* Allocate(size_t size, size_t alignment = 16, const char* debugName = nullptr) = 0;
+    virtual Result<void*> Allocate(size_t size, size_t alignment = 16, const char* debugName = nullptr) = 0;
     virtual void Free(void* ptr) = 0;
     virtual size_t GetAllocatedSize(void* ptr) const = 0;
 };
@@ -907,15 +907,15 @@ Allocator& GetDefaultAllocator();
 Allocator& GetFrameAllocator(); // LinearAllocator, 每帧重置
 ```
 
-**4.6 DUCT_NEW / DUCT_DELETE 宏**
+**4.6 RAII 对象构造辅助**
 
 ```cpp
-#define DUCT_NEW(allocator, Type, ...) \
-    new ((allocator).Allocate(sizeof(Type), alignof(Type), #Type)) Type(__VA_ARGS__)
-
-#define DUCT_DELETE(allocator, ptr) \
-    do { if (ptr) { (ptr)->~Type(); (allocator).Free(ptr); } } while(0)
+template <typename T, typename... Args>
+Result<UniqueObject<T>> MakeObject(Allocator& allocator, Args&&... args);
 ```
+
+> 当前代码准则禁止日常代码使用裸 `new`/`delete` 或宏包装对象生命周期。
+> 对象构造应通过 RAII 工厂返回带自定义 deleter 的唯一所有权对象，并显式传播分配失败。
 
 #### 验收标准
 

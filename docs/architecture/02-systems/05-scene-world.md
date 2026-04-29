@@ -903,7 +903,7 @@ TraverseAction 枚举:
 场景图支持类似文件系统的层级路径查找：
 
 ```
-FindByPath(path: string) → Entity?:
+FindByPath(path: string) → std::optional<Entity>:
   路径格式: "/ParentName/ChildName/GrandchildName"
   或相对路径: "./SiblingName"  (从当前上下文查找)
 
@@ -911,9 +911,9 @@ FindByPath(path: string) → Entity?:
     1. 解析路径（按 '/' 分割）
     2. 从根（"/"开头）或当前上下文（"./"开头）开始
     3. 逐级在 Children 中按名称匹配
-    4. 返回最终匹配的 Entity，任一级别匹配失败返回 null
+    4. 返回最终匹配的 Entity，任一级别未匹配返回 std::nullopt
 
-GetChildByName(parent, name) → Entity?:
+GetChildByName(parent, name) → std::optional<Entity>:
   在 parent 的直接 Children 中按名称查找
 
 GetAllChildren(parent) → Entity[]:

@@ -135,7 +135,7 @@
   - `Realloc(ptr, newSize)`：重新调整大小，尽量原地扩展。
 - **内存不足 (OOM) 策略**：
   - **Abort**：默认策略，记录 Fatal 日志并中止程序。
-  - **Return Null**：允许上层逻辑处理分配失败。
+  - **Return Result**：允许上层逻辑通过 `Result<void*>` 显式处理分配失败。
   - **Callback**：触发用户定义的紧急清理回调（如释放缓存）。
 - **对齐保证**：所有分配器必须支持 2 的幂次对齐（最高支持 4KB 页面对齐）。
 
@@ -500,17 +500,18 @@ namespace duct::memory {
     class Allocator {
     public:
         virtual ~Allocator() = default;
-        virtual void* Allocate(size_t size, size_t alignment, const char* debugName = nullptr) = 0;
+        // Low-level allocation primitive. Callers must check for allocation failure.
+        virtual Result<void*> Allocate(size_t size, size_t alignment, const char* debugName = nullptr) = 0;
         virtual void Free(void* ptr) = 0;
-        virtual void* Realloc(void* ptr, size_t newSize) = 0;
         virtual size_t GetAllocatedSize(void* ptr) const = 0;
     };
 
     Allocator& GetDefaultAllocator();
     Allocator& GetFrameAllocator(); // LinearAllocator, 每帧重置
-    
-    #define DUCT_NEW(allocator, Type, ...) new (allocator.Allocate(sizeof(Type), alignof(Type), #Type)) Type(__VA_ARGS__)
-    #define DUCT_DELETE(allocator, ptr) do { if(ptr) { (ptr)->~Type(); allocator.Free(ptr); } } while(0)
+
+    // Object lifetime helpers are RAII factories. Do not expose macro-wrapped raw allocation.
+    template <typename T, typename... Args>
+    Result<UniqueObject<T>> MakeObject(Allocator& allocator, Args&&... args);
 }
 ```
 
