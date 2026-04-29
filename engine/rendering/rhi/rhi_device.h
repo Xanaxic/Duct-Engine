@@ -2,6 +2,7 @@
 
 #include "rhi_command_list.h"
 #include "rhi_config.h"
+#include "rhi_descriptor.h"
 #include "rhi_pipeline.h"
 #include "rhi_resource_desc.h"
 #include "rhi_shader.h"
@@ -81,6 +82,14 @@ public:
                                           std::uint64_t dstOffset,
                                           std::uint64_t size) -> Result<void> = 0;
 
+    // Copy buffer contents to a texture subresource.
+    // src must have TransferSrc, dst must have TransferDst.
+    // v0: immediate synchronous copy (submits and waits internally).
+    [[nodiscard]] virtual auto CopyBufferToTexture(BufferHandle src,
+                                                    TextureHandle dst,
+                                                    const BufferTextureCopyRegion& region)
+        -> Result<void> = 0;
+
     [[nodiscard]] virtual auto CreateShaderModule(const ShaderModuleDesc& desc)
         -> Result<ShaderHandle> = 0;
     virtual void DestroyShaderModule(ShaderHandle handle) noexcept = 0;
@@ -100,6 +109,18 @@ public:
     // ── Sampler ─────────────────────────────────────────────────────
     [[nodiscard]] virtual auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> = 0;
     virtual void DestroySampler(SamplerHandle handle) noexcept = 0;
+
+    // ── Descriptor ───────────────────────────────────────────────────
+    [[nodiscard]] virtual auto CreateDescriptorLayout(const DescriptorLayoutDesc& desc)
+        -> Result<DescriptorLayoutHandle> = 0;
+    virtual void DestroyDescriptorLayout(DescriptorLayoutHandle handle) noexcept = 0;
+
+    [[nodiscard]] virtual auto AllocateDescriptorSet(DescriptorLayoutHandle layout)
+        -> Result<DescriptorSetHandle> = 0;
+    virtual void FreeDescriptorSet(DescriptorSetHandle set) noexcept = 0;
+
+    [[nodiscard]] virtual auto UpdateDescriptorSet(std::span<const DescriptorWrite> writes)
+        -> Result<void> = 0;
 
     // Submit a recorded command list and present.
     // After this call, the frame is advanced and the command list is invalidated.

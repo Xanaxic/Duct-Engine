@@ -4,6 +4,7 @@ add_library(duct_rhi STATIC
     rhi_config.h
     rhi_types.h
     rhi_handles.h
+    rhi_descriptor.h
     rhi_resource_desc.h
     rhi_rendering.h
     rhi_command_list.h
@@ -19,6 +20,8 @@ add_library(duct_rhi STATIC
     ../vulkan/vk_device.cpp
     ../vulkan/vk_debug.h
     ../vulkan/vk_debug.cpp
+    ../vulkan/vk_descriptor.h
+    ../vulkan/vk_descriptor.cpp
     ../vulkan/vk_frame.h
     ../vulkan/vk_frame.cpp
     ../vulkan/vk_instance.h
@@ -31,6 +34,10 @@ add_library(duct_rhi STATIC
     ../vulkan/vk_shader.cpp
     ../vulkan/vk_swapchain.h
     ../vulkan/vk_swapchain.cpp
+    ../vulkan/vk_texture.h
+    ../vulkan/vk_texture.cpp
+    ../vulkan/vk_sampler.h
+    ../vulkan/vk_sampler.cpp
 )
 
 find_package(Vulkan REQUIRED)
@@ -50,6 +57,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     rhi_config.h
     rhi_types.h
     rhi_handles.h
+    rhi_descriptor.h
     rhi_resource_desc.h
     rhi_rendering.h
     rhi_command_list.h
@@ -65,6 +73,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     ../vulkan/vk_device.cpp
     ../vulkan/vk_debug.h
     ../vulkan/vk_debug.cpp
+    ../vulkan/vk_descriptor.h
+    ../vulkan/vk_descriptor.cpp
     ../vulkan/vk_frame.h
     ../vulkan/vk_frame.cpp
     ../vulkan/vk_instance.h
@@ -77,4 +87,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     ../vulkan/vk_shader.cpp
     ../vulkan/vk_swapchain.h
     ../vulkan/vk_swapchain.cpp
+    ../vulkan/vk_texture.h
+    ../vulkan/vk_texture.cpp
+    ../vulkan/vk_sampler.h
+    ../vulkan/vk_sampler.cpp
 )

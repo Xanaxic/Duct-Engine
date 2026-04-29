@@ -14,6 +14,7 @@ namespace duct {
 namespace rhi {
 
 struct PipelineLayoutDesc {
+    std::span<const DescriptorLayoutHandle> descriptorLayouts{};
     const char* debugName = nullptr;
 };
 

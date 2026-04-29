@@ -202,6 +202,53 @@ void TestTextureUsageBitwiseOps() {
     assert(!duct::rhi::HasAnyFlag(combined, TextureUsage::Storage));
 }
 
+// --- BufferTextureCopyRegion validation tests ---
+
+void TestValidBufferTextureCopyRegion() {
+    const duct::rhi::BufferTextureCopyRegion region{
+        .width = 4,
+        .height = 4,
+        .depth = 1,
+    };
+    const auto result = duct::rhi::Validate(region);
+    assert(result.IsOk());
+}
+
+void TestBufferTextureCopyRegionDepthGreaterThanOneFails() {
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.width = 4;
+    region.height = 4;
+    region.depth = 2;
+
+    const auto result = duct::rhi::Validate(region);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestBufferTextureCopyRegionOffsetZGreaterThanZeroFails() {
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.width = 4;
+    region.height = 4;
+    region.depth = 1;
+    region.offsetZ = 1;
+
+    const auto result = duct::rhi::Validate(region);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestBufferTextureCopyRegionUnalignedOffsetFails() {
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.bufferOffset = 2;
+    region.width = 4;
+    region.height = 4;
+    region.depth = 1;
+
+    const auto result = duct::rhi::Validate(region);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
 } // namespace
 
 int main() {
@@ -222,5 +269,9 @@ int main() {
     TestNanMipLodBiasFails();
     TestBufferUsageBitwiseOps();
     TestTextureUsageBitwiseOps();
+    TestValidBufferTextureCopyRegion();
+    TestBufferTextureCopyRegionDepthGreaterThanOneFails();
+    TestBufferTextureCopyRegionOffsetZGreaterThanZeroFails();
+    TestBufferTextureCopyRegionUnalignedOffsetFails();
     return 0;
 }

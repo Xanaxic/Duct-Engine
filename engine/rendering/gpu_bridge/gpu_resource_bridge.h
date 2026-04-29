@@ -26,6 +26,22 @@ struct UploadRequest {
 };
 
 // ---------------------------------------------------------------------------
+// Texture upload request — describes a CPU → GPU texture data transfer.
+// ---------------------------------------------------------------------------
+
+struct TextureUploadRequest {
+    rhi::TextureHandle dst;
+    std::uint32_t mipLevel = 0;
+    std::uint32_t arrayLayer = 0;
+    std::uint32_t offsetX = 0;
+    std::uint32_t offsetY = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t rowPitch = 0; // 0 = tightly packed (4 bytes per pixel for RGBA8)
+    std::span<const std::byte> data;
+};
+
+// ---------------------------------------------------------------------------
 // GPUResourceBridge — mediates CPU → GPU data uploads.
 //
 // v0 defines the upload boundary and validates requests. CPU-visible buffers
@@ -46,6 +62,10 @@ public:
 
     // Upload data to a buffer through the current synchronous RHI path.
     auto UploadBuffer(const UploadRequest& request) -> Result<void>;
+
+    // Upload CPU RGBA8 pixel data to a Texture2D.
+    // v0: tightly packed RGBA8 only, single mip/array layer, synchronous copy.
+    auto UploadTexture2D(const TextureUploadRequest& request) -> Result<void>;
 
     // Frame lifecycle markers (no-op in v0, reserved for future
     // staging-ring and deferred-upload support).

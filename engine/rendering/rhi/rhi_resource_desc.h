@@ -173,6 +173,7 @@ enum class ResourceState : std::uint16_t {
     IndexBuffer,
     ColorAttachment,
     Present,
+    ShaderRead,
 };
 
 // ---------------------------------------------------------------------------
@@ -183,6 +184,28 @@ struct BufferInfo {
     std::uint64_t size = 0;
     BufferUsage usage = BufferUsage::None;
     MemoryUsage memoryUsage = MemoryUsage::GpuOnly;
+};
+
+// ---------------------------------------------------------------------------
+// Texture subresource and buffer-to-texture copy region
+// ---------------------------------------------------------------------------
+
+struct TextureSubresource {
+    std::uint32_t mipLevel = 0;
+    std::uint32_t arrayLayer = 0;
+};
+
+struct BufferTextureCopyRegion {
+    std::uint64_t bufferOffset = 0;
+    std::uint32_t bufferRowLength = 0;   // 0 = tightly packed
+    std::uint32_t bufferImageHeight = 0; // 0 = tightly packed
+    TextureSubresource subresource{};
+    std::uint32_t offsetX = 0;
+    std::uint32_t offsetY = 0;
+    std::uint32_t offsetZ = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t depth = 1;
 };
 
 // ---------------------------------------------------------------------------
@@ -255,6 +278,42 @@ struct BufferInfo {
     if (desc.maxAnisotropy < 1.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SamplerDesc: maxAnisotropy must be >= 1.0");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto Validate(const BufferTextureCopyRegion& region) -> Result<void> {
+    if (region.width == 0 || region.height == 0 || region.depth == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferTextureCopyRegion: width/height/depth must be > 0");
+    }
+    if (region.depth != 1) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferTextureCopyRegion: only depth 1 supported in v0");
+    }
+    if (region.offsetZ != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferTextureCopyRegion: only offsetZ 0 supported in v0");
+    }
+    if (region.subresource.mipLevel != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferTextureCopyRegion: only mipLevel 0 supported in v0");
+    }
+    if (region.subresource.arrayLayer != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferTextureCopyRegion: only arrayLayer 0 supported in v0");
+    }
+    if (region.bufferRowLength != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferTextureCopyRegion: bufferRowLength not supported in v0");
+    }
+    if (region.bufferImageHeight != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferTextureCopyRegion: bufferImageHeight not supported in v0");
+    }
+    if (region.bufferOffset % 4 != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferTextureCopyRegion: bufferOffset must be 4-byte aligned for RGBA8");
     }
     return Result<void>::Ok();
 }

@@ -220,6 +220,32 @@ auto VulkanCommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offse
     return Result<void>::Ok();
 }
 
+// ── Descriptor set ───────────────────────────────────────────────
+
+auto VulkanCommandList::BindDescriptorSet(std::uint32_t setIndex,
+                                          PipelineHandle pipelineLayout,
+                                          DescriptorSetHandle set) -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+    }
+
+    auto vkSet = device_.GetDescriptorSet(set);
+    if (vkSet.IsErr()) {
+        return Result<void>::Err(vkSet.GetError(), std::string(vkSet.GetMessage()));
+    }
+
+    auto layout = device_.GetPipelineLayout(pipelineLayout);
+    if (layout.IsErr()) {
+        return Result<void>::Err(layout.GetError(), std::string(layout.GetMessage()));
+    }
+
+    VkDescriptorSet vkDescSet = vkSet.Unwrap();
+    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            layout.Unwrap().get().GetVkPipelineLayout(),
+                            setIndex, 1, &vkDescSet, 0, nullptr);
+    return Result<void>::Ok();
+}
+
 // ── Draw ─────────────────────────────────────────────────────────
 
 auto VulkanCommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCount,

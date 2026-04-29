@@ -19,6 +19,7 @@ enum class ErrorCode : std::uint32_t {
     SwapchainCreationFailed,
     OutOfMemory,
     PoolExhausted,
+    DescriptorPoolExhausted,
     FrameAllocatorExhausted,
     InvalidPath,
     AlreadyExists,

@@ -122,6 +122,99 @@ auto GPUResourceBridge::UploadBuffer(const UploadRequest& request) -> Result<voi
 }
 
 // ---------------------------------------------------------------------------
+// UploadTexture2D
+// ---------------------------------------------------------------------------
+
+auto GPUResourceBridge::UploadTexture2D(const TextureUploadRequest& request) -> Result<void> {
+    if (!device_) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 "GPUResourceBridge: device is null");
+    }
+
+    // --- Handle validity ---
+    if (!request.dst.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UploadTexture2D: invalid texture handle");
+    }
+
+    // --- Empty data ---
+    if (request.data.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UploadTexture2D: empty data span");
+    }
+
+    // --- Width/height ---
+    if (request.width == 0 || request.height == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UploadTexture2D: width and height must be > 0");
+    }
+
+    // --- Row pitch validation (v0: tightly packed RGBA8 only) ---
+    const std::uint32_t expectedRowPitch = request.width * 4;
+    if (request.rowPitch != 0 && request.rowPitch != expectedRowPitch) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UploadTexture2D: rowPitch must be 0 or width*4 for RGBA8");
+    }
+    const std::uint32_t rowPitch = (request.rowPitch == 0) ? expectedRowPitch : request.rowPitch;
+
+    // --- Data size check ---
+    const std::uint64_t expectedSize = static_cast<std::uint64_t>(rowPitch) * request.height;
+    if (request.data.size() < expectedSize) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UploadTexture2D: data too small for specified dimensions");
+    }
+
+    // --- Create CPU-visible staging buffer ---
+    rhi::BufferDesc stagingDesc{};
+    stagingDesc.size = expectedSize;
+    stagingDesc.usage = rhi::BufferUsage::TransferSrc;
+    stagingDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
+    stagingDesc.debugName = "TextureUploadStaging";
+
+    auto stagingResult = device_->CreateBuffer(stagingDesc);
+    if (stagingResult.IsErr()) {
+        return Result<void>::Err(stagingResult.GetError(),
+                                 "UploadTexture2D: failed to create staging buffer: " +
+                                     std::string(stagingResult.GetMessage()));
+    }
+    auto stagingHandle = std::move(stagingResult).Unwrap();
+
+    // --- Write data to staging buffer ---
+    auto writeResult = device_->WriteBuffer(stagingHandle, 0, request.data.first(expectedSize));
+    if (writeResult.IsErr()) {
+        device_->DestroyBuffer(stagingHandle);
+        return Result<void>::Err(writeResult.GetError(),
+                                 "UploadTexture2D: failed to write staging buffer: " +
+                                     std::string(writeResult.GetMessage()));
+    }
+
+    // --- Copy staging buffer to texture ---
+    rhi::BufferTextureCopyRegion region{};
+    region.bufferOffset = 0;
+    region.subresource.mipLevel = request.mipLevel;
+    region.subresource.arrayLayer = request.arrayLayer;
+    region.offsetX = request.offsetX;
+    region.offsetY = request.offsetY;
+    region.offsetZ = 0;
+    region.width = request.width;
+    region.height = request.height;
+    region.depth = 1;
+
+    auto copyResult = device_->CopyBufferToTexture(stagingHandle, request.dst, region);
+    device_->DestroyBuffer(stagingHandle);
+
+    if (copyResult.IsErr()) {
+        return Result<void>::Err(copyResult.GetError(),
+                                 "UploadTexture2D: " + std::string(copyResult.GetMessage()));
+    }
+
+    uploadedBytesThisFrame_ += expectedSize;
+    ++uploadCountThisFrame_;
+
+    return Result<void>::Ok();
+}
+
+// ---------------------------------------------------------------------------
 // Frame lifecycle
 // ---------------------------------------------------------------------------
 

@@ -7,6 +7,7 @@
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include <span>
 
 namespace duct {
 namespace rhi {
@@ -62,12 +63,12 @@ auto VulkanPipelineLayout::operator=(VulkanPipelineLayout&& other) noexcept -> V
 // ── Create ───────────────────────────────────────────────────────
 
 auto VulkanPipelineLayout::Create(VkDevice device,
+                                  std::span<const VkDescriptorSetLayout> descriptorSetLayouts,
                                   const char* debugName) -> Result<VulkanPipelineLayout> {
-    // Empty pipeline layout — no descriptor sets, no push constants.
     VkPipelineLayoutCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    createInfo.setLayoutCount = 0;
-    createInfo.pSetLayouts = nullptr;
+    createInfo.setLayoutCount = static_cast<std::uint32_t>(descriptorSetLayouts.size());
+    createInfo.pSetLayouts = descriptorSetLayouts.empty() ? nullptr : descriptorSetLayouts.data();
     createInfo.pushConstantRangeCount = 0;
     createInfo.pPushConstantRanges = nullptr;
 

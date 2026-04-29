@@ -50,6 +50,7 @@ DUCT_RHI_HANDLE(SamplerHandle)
 DUCT_RHI_HANDLE(ShaderHandle)
 DUCT_RHI_HANDLE(PipelineHandle)
 DUCT_RHI_HANDLE(DescriptorSetHandle)
+DUCT_RHI_HANDLE(DescriptorLayoutHandle)
 DUCT_RHI_HANDLE(CommandListHandle)
 
 #undef DUCT_RHI_HANDLE

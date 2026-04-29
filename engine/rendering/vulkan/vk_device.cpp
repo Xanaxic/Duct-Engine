@@ -3,12 +3,15 @@
 #include "vk_buffer.h"
 #include "vk_command_list.h"
 #include "vk_common.h"
+#include "vk_descriptor.h"
 #include "vk_frame.h"
 #include "vk_instance.h"
 #include "vk_physical_device.h"
 #include "vk_pipeline.h"
+#include "vk_sampler.h"
 #include "vk_shader.h"
 #include "vk_swapchain.h"
+#include "vk_texture.h"
 
 #include "engine/core/log/log.h"
 #include "engine/platform/vulkan_surface.h"
@@ -93,34 +96,60 @@ struct VulkanDevice::Impl {
         pipelineLayouts_.clear();
         freePipelineLayoutIndices_.clear();
 
-        // 3. Destroy shaders
+        // 3. Destroy descriptor layouts
+        for (auto& entry : descriptorLayouts_) {
+            entry.layout = VulkanDescriptorLayout{};
+        }
+        descriptorLayouts_.clear();
+        freeDescriptorLayoutIndices_.clear();
+
+        // 4. Destroy descriptor pool (frees all allocated descriptor sets)
+        descriptorSets_.clear();
+        freeDescriptorSetIndices_.clear();
+        descriptorPool_ = VulkanDescriptorPool{};
+
+        // 5. Destroy shaders
         for (auto& entry : shaders_) {
             entry.shader = VulkanShaderModule{};
         }
         shaders_.clear();
         freeShaderIndices_.clear();
 
-        // 4. Destroy buffers
+        // 6. Destroy buffers
         for (auto& entry : buffers_) {
             entry.buffer = VulkanBuffer{}; // triggers Destroy → vkDestroyBuffer + vkFreeMemory
         }
         buffers_.clear();
         freeBufferIndices_.clear();
 
-        // 5. Destroy transient resources (pool + fence for CopyBuffer)
+        // 7. Destroy textures
+        for (auto& entry : textures_) {
+            entry.texture = VulkanTexture{}; // triggers Destroy → vkDestroyImageView + vkDestroyImage + vkFreeMemory
+        }
+        textures_.clear();
+        freeTextureIndices_.clear();
+
+        // 8. Destroy samplers
+        for (auto& entry : samplers_) {
+            entry.sampler = VulkanSampler{}; // triggers Destroy → vkDestroySampler
+        }
+        samplers_.clear();
+        freeSamplerIndices_.clear();
+
+        // 9. Destroy transient resources (pool + fence for CopyBuffer)
         DestroyTransientResources();
 
-        // 6. Destroy swapchain
+        // 10. Destroy swapchain
         rhiSwapchain_.reset();
         swapchain_.reset();
 
-        // 7. Destroy device
+        // 11. Destroy device
         if (device_ != VK_NULL_HANDLE) {
             vkDestroyDevice(device_, nullptr);
             device_ = VK_NULL_HANDLE;
         }
 
-        // 8. Destroy surface
+        // 12. Destroy surface
         if (surface_ != VK_NULL_HANDLE && instance_.Get() != VK_NULL_HANDLE) {
             vkDestroySurfaceKHR(instance_.Get(), surface_, nullptr);
             surface_ = VK_NULL_HANDLE;
@@ -171,6 +200,47 @@ struct VulkanDevice::Impl {
     };
     std::vector<PipelineEntry> pipelines_;
     std::vector<std::uint32_t> freePipelineIndices_;
+
+    // Texture registry
+    struct TextureEntry {
+        VulkanTexture texture;
+        std::uint32_t generation = 0;
+        TextureDesc desc;
+        VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        bool inUse = false;
+    };
+    std::vector<TextureEntry> textures_;
+    std::vector<std::uint32_t> freeTextureIndices_;
+
+    // Sampler registry
+    struct SamplerEntry {
+        VulkanSampler sampler;
+        std::uint32_t generation = 0;
+        bool inUse = false;
+    };
+    std::vector<SamplerEntry> samplers_;
+    std::vector<std::uint32_t> freeSamplerIndices_;
+
+    // Descriptor layout registry
+    struct DescriptorLayoutEntry {
+        VulkanDescriptorLayout layout;
+        std::uint32_t generation = 0;
+        bool inUse = false;
+    };
+    std::vector<DescriptorLayoutEntry> descriptorLayouts_;
+    std::vector<std::uint32_t> freeDescriptorLayoutIndices_;
+
+    // Descriptor set registry
+    struct DescriptorSetEntry {
+        VkDescriptorSet vkSet = VK_NULL_HANDLE;
+        std::uint32_t generation = 0;
+        bool inUse = false;
+    };
+    std::vector<DescriptorSetEntry> descriptorSets_;
+    std::vector<std::uint32_t> freeDescriptorSetIndices_;
+
+    // Descriptor pool
+    VulkanDescriptorPool descriptorPool_;
 
     bool framebufferResized_ = false;
     std::uint32_t pendingWidth_ = 0;
@@ -863,7 +933,19 @@ auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Resul
         return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
 
-    auto layoutResult = VulkanPipelineLayout::Create(impl_->device_, desc.debugName);
+    std::vector<VkDescriptorSetLayout> vkLayouts;
+    vkLayouts.reserve(desc.descriptorLayouts.size());
+    for (const auto& descriptorLayout : desc.descriptorLayouts) {
+        auto layoutResult = GetDescriptorLayout(descriptorLayout);
+        if (layoutResult.IsErr()) {
+            return Result<PipelineHandle>::Err(
+                layoutResult.GetError(),
+                "PipelineLayoutDesc: " + std::string(layoutResult.GetMessage()));
+        }
+        vkLayouts.push_back(layoutResult.Unwrap().get().GetVkDescriptorSetLayout());
+    }
+
+    auto layoutResult = VulkanPipelineLayout::Create(impl_->device_, vkLayouts, desc.debugName);
     if (layoutResult.IsErr()) {
         return Result<PipelineHandle>::Err(layoutResult.GetError(),
                                            std::string(layoutResult.GetMessage()));
@@ -1260,19 +1342,662 @@ auto VulkanDevice::CopyBuffer(BufferHandle src,
     return Result<void>::Ok();
 }
 
-// ── Texture / Sampler (v0 stubs) ─────────────────────────────────
+// ── CopyBufferToTexture ────────────────────────────────────────
 
-auto VulkanDevice::CreateTexture(const TextureDesc&) -> Result<TextureHandle> {
-    return Result<TextureHandle>::Err(ErrorCode::Unknown, "CreateTexture: not implemented yet");
+auto VulkanDevice::CopyBufferToTexture(BufferHandle src,
+                                        TextureHandle dst,
+                                        const BufferTextureCopyRegion& region) -> Result<void> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    // Validate region.
+    auto regionResult = rhi::Validate(region);
+    if (regionResult.IsErr()) {
+        return regionResult;
+    }
+
+    // Validate src buffer.
+    auto srcResult = GetBuffer(src);
+    if (srcResult.IsErr()) {
+        return Result<void>::Err(srcResult.GetError(),
+                                 "CopyBufferToTexture: " + std::string(srcResult.GetMessage()));
+    }
+    auto& srcBuffer = srcResult.Unwrap().get();
+
+    // Validate buffer has TransferSrc usage.
+    auto srcInfo = GetBufferInfo(src);
+    if (srcInfo.IsErr()) {
+        return Result<void>::Err(srcInfo.GetError(),
+                                 "CopyBufferToTexture: " + std::string(srcInfo.GetMessage()));
+    }
+    if (!HasAnyFlag(srcInfo.Unwrap().usage, BufferUsage::TransferSrc)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: src buffer must have TransferSrc usage");
+    }
+    const auto srcBufferInfo = srcInfo.Unwrap();
+
+    // Validate dst texture.
+    auto dstResult = GetTexture(dst);
+    if (dstResult.IsErr()) {
+        return Result<void>::Err(dstResult.GetError(),
+                                 "CopyBufferToTexture: " + std::string(dstResult.GetMessage()));
+    }
+    auto& dstTexture = dstResult.Unwrap().get();
+    auto& dstEntry = impl_->textures_[dst.index];
+    if (!HasAnyFlag(dstEntry.desc.usage, TextureUsage::TransferDst)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: dst texture must have TransferDst usage");
+    }
+    if (dstEntry.desc.format != Format::R8G8B8A8_UNorm &&
+        dstEntry.desc.format != Format::R8G8B8A8_SRGB) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: v0 supports only RGBA8 destination textures");
+    }
+
+    // Bounds check: region must fit within texture.
+    if (region.offsetX >= dstTexture.GetWidth() ||
+        region.width > dstTexture.GetWidth() - region.offsetX) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: region width exceeds texture bounds");
+    }
+    if (region.offsetY >= dstTexture.GetHeight() ||
+        region.height > dstTexture.GetHeight() - region.offsetY) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: region height exceeds texture bounds");
+    }
+
+    // Validate buffer size covers the copy region (RGBA8 = 4 bytes per pixel, tightly packed).
+    const std::uint64_t requiredSize = static_cast<std::uint64_t>(region.width) * region.height * 4;
+    if (region.bufferOffset + requiredSize < region.bufferOffset) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: bufferOffset + size overflow");
+    }
+    if (region.bufferOffset > srcBufferInfo.size ||
+        requiredSize > srcBufferInfo.size - region.bufferOffset) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: source range exceeds buffer size");
+    }
+
+    // Ensure transient resources.
+    auto transientResult = impl_->EnsureTransientResources();
+    if (transientResult.IsErr()) {
+        return transientResult;
+    }
+
+    // Allocate transient command buffer.
+    VkCommandBufferAllocateInfo allocInfo{};
+    allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocInfo.commandPool = impl_->transientCommandPool_;
+    allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocInfo.commandBufferCount = 1;
+
+    VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
+    VkResult result = vkAllocateCommandBuffers(impl_->device_, &allocInfo, &cmdBuf);
+    if (result != VK_SUCCESS) {
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkAllocateCommandBuffers (CopyBufferToTexture)", result));
+    }
+
+    auto freeCommandBuffer = [&]() noexcept {
+        if (cmdBuf != VK_NULL_HANDLE) {
+            vkFreeCommandBuffers(impl_->device_, impl_->transientCommandPool_, 1, &cmdBuf);
+            cmdBuf = VK_NULL_HANDLE;
+        }
+    };
+
+    // Begin recording.
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+
+    result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
+    if (result != VK_SUCCESS) {
+        freeCommandBuffer();
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkBeginCommandBuffer (CopyBufferToTexture)", result));
+    }
+
+    // Barrier 1: current layout → TRANSFER_DST_OPTIMAL.
+    const VkImageLayout oldLayout = dstEntry.layout;
+    const VkPipelineStageFlags srcStage = oldLayout == VK_IMAGE_LAYOUT_UNDEFINED
+                                             ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                                             : VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    const VkAccessFlags srcAccess =
+        oldLayout == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_SHADER_READ_BIT;
+    {
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.oldLayout = oldLayout;
+        barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = dstTexture.GetVkImage();
+        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier.subresourceRange.baseMipLevel = 0;
+        barrier.subresourceRange.levelCount = 1;
+        barrier.subresourceRange.baseArrayLayer = 0;
+        barrier.subresourceRange.layerCount = 1;
+        barrier.srcAccessMask = srcAccess;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+
+        vkCmdPipelineBarrier(cmdBuf,
+                             srcStage,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             0,
+                             0, nullptr,
+                             0, nullptr,
+                             1, &barrier);
+    }
+
+    // Copy buffer to image.
+    {
+        VkBufferImageCopy copyRegion{};
+        copyRegion.bufferOffset = region.bufferOffset;
+        copyRegion.bufferRowLength = 0;   // tightly packed
+        copyRegion.bufferImageHeight = 0; // tightly packed
+        copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        copyRegion.imageSubresource.mipLevel = 0;
+        copyRegion.imageSubresource.baseArrayLayer = 0;
+        copyRegion.imageSubresource.layerCount = 1;
+        copyRegion.imageOffset.x = static_cast<std::int32_t>(region.offsetX);
+        copyRegion.imageOffset.y = static_cast<std::int32_t>(region.offsetY);
+        copyRegion.imageOffset.z = static_cast<std::int32_t>(region.offsetZ);
+        copyRegion.imageExtent.width = region.width;
+        copyRegion.imageExtent.height = region.height;
+        copyRegion.imageExtent.depth = region.depth;
+
+        vkCmdCopyBufferToImage(cmdBuf,
+                               srcBuffer.GetVkBuffer(),
+                               dstTexture.GetVkImage(),
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                               1, &copyRegion);
+    }
+
+    // Barrier 2: TRANSFER_DST_OPTIMAL → SHADER_READ_ONLY_OPTIMAL.
+    {
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = dstTexture.GetVkImage();
+        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier.subresourceRange.baseMipLevel = 0;
+        barrier.subresourceRange.levelCount = 1;
+        barrier.subresourceRange.baseArrayLayer = 0;
+        barrier.subresourceRange.layerCount = 1;
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+        vkCmdPipelineBarrier(cmdBuf,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                             0,
+                             0, nullptr,
+                             0, nullptr,
+                             1, &barrier);
+    }
+
+    result = vkEndCommandBuffer(cmdBuf);
+    if (result != VK_SUCCESS) {
+        freeCommandBuffer();
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkEndCommandBuffer (CopyBufferToTexture)", result));
+    }
+
+    // Submit and wait.
+    VkSubmitInfo submitInfo{};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &cmdBuf;
+
+    result = vkResetFences(impl_->device_, 1, &impl_->transientFence_);
+    if (result != VK_SUCCESS) {
+        freeCommandBuffer();
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkResetFences (CopyBufferToTexture)", result));
+    }
+
+    result = vkQueueSubmit(impl_->graphicsQueue_, 1, &submitInfo, impl_->transientFence_);
+    if (result != VK_SUCCESS) {
+        freeCommandBuffer();
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkQueueSubmit (CopyBufferToTexture)", result));
+    }
+
+    result = vkWaitForFences(impl_->device_, 1, &impl_->transientFence_, VK_TRUE, UINT64_MAX);
+    if (result != VK_SUCCESS) {
+        freeCommandBuffer();
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkWaitForFences (CopyBufferToTexture)", result));
+    }
+
+    dstEntry.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    freeCommandBuffer();
+
+    return Result<void>::Ok();
 }
 
-void VulkanDevice::DestroyTexture(TextureHandle) noexcept {}
+// ── Texture ──────────────────────────────────────────────────────
 
-auto VulkanDevice::CreateSampler(const SamplerDesc&) -> Result<SamplerHandle> {
-    return Result<SamplerHandle>::Err(ErrorCode::Unknown, "CreateSampler: not implemented yet");
+auto VulkanDevice::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    auto textureResult = VulkanTexture::Create(impl_->physicalDevice_, impl_->device_, desc);
+    if (textureResult.IsErr()) {
+        return Result<TextureHandle>::Err(textureResult.GetError(),
+                                          std::string(textureResult.GetMessage()));
+    }
+
+    auto texture = std::move(textureResult).Unwrap();
+
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+
+    if (!impl_->freeTextureIndices_.empty()) {
+        index = impl_->freeTextureIndices_.back();
+        impl_->freeTextureIndices_.pop_back();
+        generation = ++impl_->textures_[index].generation;
+        impl_->textures_[index].texture = std::move(texture);
+        impl_->textures_[index].desc = desc;
+        impl_->textures_[index].layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        impl_->textures_[index].inUse = true;
+    } else {
+        index = static_cast<std::uint32_t>(impl_->textures_.size());
+        generation = 0;
+        impl_->textures_.push_back(
+            {std::move(texture), generation, desc, VK_IMAGE_LAYOUT_UNDEFINED, true});
+    }
+
+    return Result<TextureHandle>::Ok(TextureHandle(index, generation));
 }
 
-void VulkanDevice::DestroySampler(SamplerHandle) noexcept {}
+void VulkanDevice::DestroyTexture(TextureHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid())
+        return;
+    if (handle.index >= impl_->textures_.size())
+        return;
+
+    auto& entry = impl_->textures_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse)
+        return; // stale handle
+
+    entry.texture = VulkanTexture{}; // destroy the Vulkan texture
+    entry.desc = TextureDesc{};
+    entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    entry.inUse = false;
+    ++entry.generation;              // invalidate old handles
+    impl_->freeTextureIndices_.push_back(handle.index);
+}
+
+auto VulkanDevice::GetTexture(TextureHandle handle)
+    -> Result<std::reference_wrapper<VulkanTexture>> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<std::reference_wrapper<VulkanTexture>>::Err(
+            ErrorCode::InvalidData, "Invalid texture handle");
+    }
+    if (handle.index >= impl_->textures_.size()) {
+        return Result<std::reference_wrapper<VulkanTexture>>::Err(
+            ErrorCode::InvalidData, "Texture handle index is out of range");
+    }
+    auto& entry = impl_->textures_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse) {
+        return Result<std::reference_wrapper<VulkanTexture>>::Err(
+            ErrorCode::InvalidData, "Texture handle is stale or destroyed");
+    }
+    return Result<std::reference_wrapper<VulkanTexture>>::Ok(std::ref(entry.texture));
+}
+
+// ── Sampler ──────────────────────────────────────────────────────
+
+auto VulkanDevice::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<SamplerHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    auto samplerResult = VulkanSampler::Create(impl_->physicalDevice_, impl_->device_, desc);
+    if (samplerResult.IsErr()) {
+        return Result<SamplerHandle>::Err(samplerResult.GetError(),
+                                           std::string(samplerResult.GetMessage()));
+    }
+
+    auto sampler = std::move(samplerResult).Unwrap();
+
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+
+    if (!impl_->freeSamplerIndices_.empty()) {
+        index = impl_->freeSamplerIndices_.back();
+        impl_->freeSamplerIndices_.pop_back();
+        generation = ++impl_->samplers_[index].generation;
+        impl_->samplers_[index].sampler = std::move(sampler);
+        impl_->samplers_[index].inUse = true;
+    } else {
+        index = static_cast<std::uint32_t>(impl_->samplers_.size());
+        generation = 0;
+        impl_->samplers_.push_back({std::move(sampler), generation, true});
+    }
+
+    return Result<SamplerHandle>::Ok(SamplerHandle(index, generation));
+}
+
+void VulkanDevice::DestroySampler(SamplerHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid())
+        return;
+    if (handle.index >= impl_->samplers_.size())
+        return;
+
+    auto& entry = impl_->samplers_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse)
+        return; // stale handle
+
+    entry.sampler = VulkanSampler{}; // destroy the Vulkan sampler
+    entry.inUse = false;
+    ++entry.generation;              // invalidate old handles
+    impl_->freeSamplerIndices_.push_back(handle.index);
+}
+
+auto VulkanDevice::GetSampler(SamplerHandle handle)
+    -> Result<std::reference_wrapper<VulkanSampler>> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<std::reference_wrapper<VulkanSampler>>::Err(
+            ErrorCode::InvalidData, "Invalid sampler handle");
+    }
+    if (handle.index >= impl_->samplers_.size()) {
+        return Result<std::reference_wrapper<VulkanSampler>>::Err(
+            ErrorCode::InvalidData, "Sampler handle index is out of range");
+    }
+    auto& entry = impl_->samplers_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse) {
+        return Result<std::reference_wrapper<VulkanSampler>>::Err(
+            ErrorCode::InvalidData, "Sampler handle is stale or destroyed");
+    }
+    return Result<std::reference_wrapper<VulkanSampler>>::Ok(std::ref(entry.sampler));
+}
+
+// ── Descriptor layout ────────────────────────────────────────────
+
+auto VulkanDevice::CreateDescriptorLayout(const DescriptorLayoutDesc& desc)
+    -> Result<DescriptorLayoutHandle> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<DescriptorLayoutHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    auto layoutResult = VulkanDescriptorLayout::Create(impl_->device_, desc);
+    if (layoutResult.IsErr()) {
+        return Result<DescriptorLayoutHandle>::Err(layoutResult.GetError(),
+                                                    std::string(layoutResult.GetMessage()));
+    }
+
+    auto layout = std::move(layoutResult).Unwrap();
+
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+
+    if (!impl_->freeDescriptorLayoutIndices_.empty()) {
+        index = impl_->freeDescriptorLayoutIndices_.back();
+        impl_->freeDescriptorLayoutIndices_.pop_back();
+        generation = ++impl_->descriptorLayouts_[index].generation;
+        impl_->descriptorLayouts_[index].layout = std::move(layout);
+        impl_->descriptorLayouts_[index].inUse = true;
+    } else {
+        index = static_cast<std::uint32_t>(impl_->descriptorLayouts_.size());
+        generation = 0;
+        impl_->descriptorLayouts_.push_back({std::move(layout), generation, true});
+    }
+
+    return Result<DescriptorLayoutHandle>::Ok(DescriptorLayoutHandle(index, generation));
+}
+
+void VulkanDevice::DestroyDescriptorLayout(DescriptorLayoutHandle handle) noexcept {
+    if (!impl_ || !handle.IsValid())
+        return;
+    if (handle.index >= impl_->descriptorLayouts_.size())
+        return;
+
+    auto& entry = impl_->descriptorLayouts_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse)
+        return; // stale handle
+
+    entry.layout = VulkanDescriptorLayout{}; // destroy the Vulkan descriptor layout
+    entry.inUse = false;
+    ++entry.generation;                      // invalidate old handles
+    impl_->freeDescriptorLayoutIndices_.push_back(handle.index);
+}
+
+auto VulkanDevice::GetDescriptorLayout(DescriptorLayoutHandle handle)
+    -> Result<std::reference_wrapper<VulkanDescriptorLayout>> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
+            ErrorCode::InvalidData, "Invalid descriptor layout handle");
+    }
+    if (handle.index >= impl_->descriptorLayouts_.size()) {
+        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
+            ErrorCode::InvalidData, "Descriptor layout handle index is out of range");
+    }
+    auto& entry = impl_->descriptorLayouts_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse) {
+        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
+            ErrorCode::InvalidData, "Descriptor layout handle is stale or destroyed");
+    }
+    return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Ok(std::ref(entry.layout));
+}
+
+// ── Descriptor set allocation ─────────────────────────────────────
+
+auto VulkanDevice::AllocateDescriptorSet(DescriptorLayoutHandle layout)
+    -> Result<DescriptorSetHandle> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<DescriptorSetHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    // Validate layout handle.
+    auto layoutResult = GetDescriptorLayout(layout);
+    if (layoutResult.IsErr()) {
+        return Result<DescriptorSetHandle>::Err(layoutResult.GetError(),
+                                                 std::string(layoutResult.GetMessage()));
+    }
+
+    // Lazy-create descriptor pool on first allocation.
+    if (!impl_->descriptorPool_.GetVkDescriptorPool()) {
+        auto poolResult = VulkanDescriptorPool::Create(impl_->device_);
+        if (poolResult.IsErr()) {
+            return Result<DescriptorSetHandle>::Err(poolResult.GetError(),
+                                                     std::string(poolResult.GetMessage()));
+        }
+        impl_->descriptorPool_ = std::move(poolResult).Unwrap();
+    }
+
+    // Allocate descriptor set from pool.
+    VkDescriptorSetLayout vkLayout = layoutResult.Unwrap().get().GetVkDescriptorSetLayout();
+    auto setResult = impl_->descriptorPool_.Allocate(vkLayout);
+    if (setResult.IsErr()) {
+        return Result<DescriptorSetHandle>::Err(setResult.GetError(),
+                                                 std::string(setResult.GetMessage()));
+    }
+
+    auto vkSet = setResult.Unwrap();
+
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+
+    if (!impl_->freeDescriptorSetIndices_.empty()) {
+        index = impl_->freeDescriptorSetIndices_.back();
+        impl_->freeDescriptorSetIndices_.pop_back();
+        generation = ++impl_->descriptorSets_[index].generation;
+        impl_->descriptorSets_[index].vkSet = vkSet;
+        impl_->descriptorSets_[index].inUse = true;
+    } else {
+        index = static_cast<std::uint32_t>(impl_->descriptorSets_.size());
+        generation = 0;
+        impl_->descriptorSets_.push_back({vkSet, generation, true});
+    }
+
+    return Result<DescriptorSetHandle>::Ok(DescriptorSetHandle(index, generation));
+}
+
+void VulkanDevice::FreeDescriptorSet(DescriptorSetHandle set) noexcept {
+    if (!impl_ || !set.IsValid())
+        return;
+    if (set.index >= impl_->descriptorSets_.size())
+        return;
+
+    auto& entry = impl_->descriptorSets_[set.index];
+    if (entry.generation != set.generation || !entry.inUse)
+        return; // stale handle
+
+    impl_->descriptorPool_.Free(entry.vkSet);
+    entry.vkSet = VK_NULL_HANDLE;
+    entry.inUse = false;
+    ++entry.generation; // invalidate old handles
+    impl_->freeDescriptorSetIndices_.push_back(set.index);
+}
+
+auto VulkanDevice::GetDescriptorSet(DescriptorSetHandle handle) -> Result<VkDescriptorSet> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData, "Invalid descriptor set handle");
+    }
+    if (handle.index >= impl_->descriptorSets_.size()) {
+        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
+                                            "Descriptor set handle index is out of range");
+    }
+    auto& entry = impl_->descriptorSets_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse) {
+        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
+                                            "Descriptor set handle is stale or destroyed");
+    }
+    return Result<VkDescriptorSet>::Ok(entry.vkSet);
+}
+
+// ── UpdateDescriptorSet ───────────────────────────────────────────
+
+auto VulkanDevice::UpdateDescriptorSet(std::span<const DescriptorWrite> writes) -> Result<void> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+
+    if (writes.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "UpdateDescriptorSet: writes must not be empty");
+    }
+
+    // Accumulate write structures and keep descriptor infos alive during vkUpdateDescriptorSets.
+    std::vector<VkWriteDescriptorSet> vkWrites;
+    vkWrites.reserve(writes.size());
+
+    std::vector<VkDescriptorBufferInfo> bufferInfos;
+    std::vector<VkDescriptorImageInfo> imageInfos;
+    bufferInfos.reserve(writes.size());
+    imageInfos.reserve(writes.size());
+
+    for (const auto& write : writes) {
+        // Validate descriptor set handle.
+        auto setResult = GetDescriptorSet(write.set);
+        if (setResult.IsErr()) {
+            return Result<void>::Err(setResult.GetError(),
+                                     "UpdateDescriptorSet: " + std::string(setResult.GetMessage()));
+        }
+        VkDescriptorSet vkSet = setResult.Unwrap();
+
+        VkWriteDescriptorSet vkWrite{};
+        vkWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        vkWrite.dstSet = vkSet;
+        vkWrite.dstBinding = write.binding;
+        vkWrite.dstArrayElement = 0;
+        vkWrite.descriptorCount = 1;
+
+        switch (write.type) {
+        case DescriptorType::UniformBuffer: {
+            // Validate buffer handle.
+            auto bufferResult = GetBuffer(write.buffer.buffer);
+            if (bufferResult.IsErr()) {
+                return Result<void>::Err(bufferResult.GetError(),
+                                         "UpdateDescriptorSet: " + std::string(bufferResult.GetMessage()));
+            }
+            auto& buffer = bufferResult.Unwrap().get();
+            auto bufferInfoResult = GetBufferInfo(write.buffer.buffer);
+            if (bufferInfoResult.IsErr()) {
+                return Result<void>::Err(
+                    bufferInfoResult.GetError(),
+                    "UpdateDescriptorSet: " + std::string(bufferInfoResult.GetMessage()));
+            }
+            const auto rhiBufferInfo = bufferInfoResult.Unwrap();
+            if (!HasAnyFlag(rhiBufferInfo.usage, BufferUsage::Uniform)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "UpdateDescriptorSet: uniform buffer write requires Uniform usage");
+            }
+            if (write.buffer.range == 0) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "UpdateDescriptorSet: uniform buffer range must be > 0");
+            }
+            if (write.buffer.offset > rhiBufferInfo.size ||
+                write.buffer.range > rhiBufferInfo.size - write.buffer.offset) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "UpdateDescriptorSet: uniform buffer range exceeds buffer size");
+            }
+
+            VkDescriptorBufferInfo bufferInfo{};
+            bufferInfo.buffer = buffer.GetVkBuffer();
+            bufferInfo.offset = write.buffer.offset;
+            bufferInfo.range = write.buffer.range;
+
+            bufferInfos.push_back(bufferInfo);
+            vkWrite.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            vkWrite.pBufferInfo = &bufferInfos.back();
+            break;
+        }
+        case DescriptorType::CombinedImageSampler: {
+            // Validate texture handle.
+            auto textureResult = GetTexture(write.image.texture);
+            if (textureResult.IsErr()) {
+                return Result<void>::Err(
+                    textureResult.GetError(),
+                    "UpdateDescriptorSet: " + std::string(textureResult.GetMessage()));
+            }
+            auto& texture = textureResult.Unwrap().get();
+            const auto& textureEntry = impl_->textures_[write.image.texture.index];
+            if (!HasAnyFlag(textureEntry.desc.usage, TextureUsage::Sampled)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "UpdateDescriptorSet: sampled image write requires Sampled texture usage");
+            }
+
+            // Validate sampler handle.
+            auto samplerResult = GetSampler(write.image.sampler);
+            if (samplerResult.IsErr()) {
+                return Result<void>::Err(
+                    samplerResult.GetError(),
+                    "UpdateDescriptorSet: " + std::string(samplerResult.GetMessage()));
+            }
+            auto& sampler = samplerResult.Unwrap().get();
+
+            VkDescriptorImageInfo imageInfo{};
+            imageInfo.sampler = sampler.GetVkSampler();
+            imageInfo.imageView = texture.GetVkImageView();
+            imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+            imageInfos.push_back(imageInfo);
+            vkWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            vkWrite.pImageInfo = &imageInfos.back();
+            break;
+        }
+        }
+
+        vkWrites.push_back(vkWrite);
+    }
+
+    // Single vkUpdateDescriptorSets call for all writes.
+    vkUpdateDescriptorSets(impl_->device_, static_cast<std::uint32_t>(vkWrites.size()),
+                           vkWrites.data(), 0, nullptr);
+
+    return Result<void>::Ok();
+}
 
 } // namespace vulkan
 } // namespace rhi

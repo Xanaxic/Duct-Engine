@@ -43,6 +43,11 @@ public:
     // Bind a vertex buffer (v0: single binding, binding=0).
     virtual auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> = 0;
 
+    // Bind a descriptor set (v0: single set at setIndex).
+    virtual auto BindDescriptorSet(std::uint32_t setIndex,
+                                   PipelineHandle pipelineLayout,
+                                   DescriptorSetHandle set) -> Result<void> = 0;
+
     // Draw primitives. v0: non-indexed draw of vertices.
     // vertexCount: number of vertices to draw
     // instanceCount: number of instances (default 1)

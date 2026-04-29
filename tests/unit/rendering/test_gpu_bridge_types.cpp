@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -49,6 +50,25 @@ public:
     }
     auto CopyBuffer(duct::rhi::BufferHandle, duct::rhi::BufferHandle,
                     std::uint64_t, std::uint64_t, std::uint64_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    auto CopyBufferToTexture(duct::rhi::BufferHandle, duct::rhi::TextureHandle,
+                              const duct::rhi::BufferTextureCopyRegion&)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    auto CreateDescriptorLayout(const duct::rhi::DescriptorLayoutDesc&)
+        -> duct::Result<duct::rhi::DescriptorLayoutHandle> override {
+        return duct::Result<duct::rhi::DescriptorLayoutHandle>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    void DestroyDescriptorLayout(duct::rhi::DescriptorLayoutHandle) noexcept override {}
+    auto AllocateDescriptorSet(duct::rhi::DescriptorLayoutHandle)
+        -> duct::Result<duct::rhi::DescriptorSetHandle> override {
+        return duct::Result<duct::rhi::DescriptorSetHandle>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+    void FreeDescriptorSet(duct::rhi::DescriptorSetHandle) noexcept override {}
+    auto UpdateDescriptorSet(std::span<const duct::rhi::DescriptorWrite>)
         -> duct::Result<void> override {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
     }

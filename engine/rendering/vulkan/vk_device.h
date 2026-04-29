@@ -18,11 +18,15 @@ namespace vulkan {
 
 class VulkanBuffer;
 class VulkanCommandList;
+class VulkanDescriptorLayout;
+class VulkanDescriptorPool;
 class VulkanGraphicsPipeline;
 class VulkanInstance;
 class VulkanPipelineLayout;
+class VulkanSampler;
 class VulkanShaderModule;
 class VulkanSwapchain;
+class VulkanTexture;
 
 // Full VulkanDevice implementation.
 // PIMPL — Vulkan types are hidden from the public RHI header.
@@ -63,6 +67,9 @@ public:
                     std::uint64_t srcOffset,
                     std::uint64_t dstOffset,
                     std::uint64_t size) -> Result<void> override;
+    auto CopyBufferToTexture(BufferHandle src,
+                              TextureHandle dst,
+                              const BufferTextureCopyRegion& region) -> Result<void> override;
 
     // ── Shader module ────────────────────────────────────────────
     auto CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> override;
@@ -81,6 +88,15 @@ public:
     void DestroyTexture(TextureHandle handle) noexcept override;
     auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> override;
     void DestroySampler(SamplerHandle handle) noexcept override;
+
+    // ── Descriptor ───────────────────────────────────────────────
+    auto CreateDescriptorLayout(const DescriptorLayoutDesc& desc)
+        -> Result<DescriptorLayoutHandle> override;
+    void DestroyDescriptorLayout(DescriptorLayoutHandle handle) noexcept override;
+    auto AllocateDescriptorSet(DescriptorLayoutHandle layout)
+        -> Result<DescriptorSetHandle> override;
+    void FreeDescriptorSet(DescriptorSetHandle set) noexcept override;
+    auto UpdateDescriptorSet(std::span<const DescriptorWrite> writes) -> Result<void> override;
 
     // ── Submit / Present ─────────────────────────────────────────
     auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void> override;
@@ -101,6 +117,14 @@ public:
         -> Result<std::reference_wrapper<VulkanPipelineLayout>>;
     [[nodiscard]] auto GetGraphicsPipeline(PipelineHandle handle)
         -> Result<std::reference_wrapper<VulkanGraphicsPipeline>>;
+    [[nodiscard]] auto GetTexture(TextureHandle handle)
+        -> Result<std::reference_wrapper<VulkanTexture>>;
+    [[nodiscard]] auto GetSampler(SamplerHandle handle)
+        -> Result<std::reference_wrapper<VulkanSampler>>;
+    [[nodiscard]] auto GetDescriptorLayout(DescriptorLayoutHandle handle)
+        -> Result<std::reference_wrapper<VulkanDescriptorLayout>>;
+    [[nodiscard]] auto GetDescriptorSet(DescriptorSetHandle handle)
+        -> Result<VkDescriptorSet>;
 
 private:
     struct Impl;

@@ -24,6 +24,8 @@ namespace vulkan {
             return ErrorCode::OutOfGPUMemory;
         case VK_ERROR_DEVICE_LOST:
             return ErrorCode::DeviceLost;
+        case VK_ERROR_OUT_OF_POOL_MEMORY:
+            return ErrorCode::DescriptorPoolExhausted;
         default:
             return ErrorCode::Unknown;
     }

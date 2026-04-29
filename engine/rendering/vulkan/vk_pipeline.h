@@ -5,6 +5,7 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
+#include <span>
 
 namespace duct {
 namespace rhi {
@@ -22,8 +23,9 @@ public:
     VulkanPipelineLayout(VulkanPipelineLayout&& other) noexcept;
     auto operator=(VulkanPipelineLayout&& other) noexcept -> VulkanPipelineLayout&;
 
-    // Create an empty pipeline layout (v0 — no descriptor sets).
+    // Create a pipeline layout with descriptor set layouts.
     static auto Create(VkDevice device,
+                       std::span<const VkDescriptorSetLayout> descriptorSetLayouts,
                        const char* debugName = nullptr) -> Result<VulkanPipelineLayout>;
 
     [[nodiscard]] VkPipelineLayout GetVkPipelineLayout() const noexcept { return layout_; }
