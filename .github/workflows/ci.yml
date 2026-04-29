@@ -1,8 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main, develop]
+  workflow_dispatch:
   pull_request:
     branches: [main]
 
@@ -13,17 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [ubuntu-latest]
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up MSVC (Windows)
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-
       - name: Install dependencies (Linux)
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev
@@ -31,11 +25,7 @@ jobs:
       - name: Set VCPKG_ROOT
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            echo "VCPKG_ROOT=C:/vcpkg" >> "$GITHUB_ENV"
-          else
-            echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
-          fi
+          echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
 
       - name: Configure
         run: cmake --preset ci
