@@ -157,7 +157,9 @@
 
 ### 2. Frame Graph
 
-**Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，自动处理资源生命周期、Barrier 插入和内存别名。
+**Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，目标能力是自动处理资源生命周期、Barrier 插入和内存别名。
+
+> 当前实现状态（Phase 1 中间态）：代码中的 `FrameGraph` 已提供 Pass 注册、基础资源声明、编译校验、执行上下文和按添加顺序执行。DAG 构建、拓扑排序、Pass culling、自动 Barrier、瞬时资源分配与内存别名仍是本节描述的 Phase 1 目标能力，尚未完全落地。
 
 #### 2.1 编译流程 (Compilation Process)
 1. **Setup 阶段**：
@@ -329,6 +331,8 @@ Duct Engine 使用 **Vulkan Memory Allocator (VMA)** 进行显存管理.
 ### 14. 详细 RHI 接口定义 (RHI API Detail)
 
 > **按照 error-policy.md 规范，资源创建、编译、映射等可能失败的操作返回 `Result<T>`。设备状态查询保留原始返回类型。**
+>
+> 当前实现状态（Phase 1 中间态）：代码中的 RHI 公共 API 已采用 handle-based 资源模型（如 `BufferHandle`、`ShaderHandle`、`PipelineHandle`），设备创建入口为 `CreateRHIDevice(config, window) -> Result<std::unique_ptr<RHIDevice>>`，提交/呈现当前合并为 `SubmitAndPresent(RHICommandList&) -> Result<void>`。下方片段保留为目标接口草案，后续实现推进时需与代码同步更新。
 
 ```cpp
 namespace duct::rhi {
@@ -466,6 +470,8 @@ public:
 ### 29. 对外接口摘要
 
 > **按照 error-policy.md 规范，资源创建、编译、映射等可能失败的操作返回 `Result<T>`。设备状态查询保留原始返回类型。**
+>
+> 当前代码以 handle-based API 为准；本节摘要描述的是长期目标形态，不应作为当前编译接口直接引用。
 
 ```cpp
 namespace duct::rhi {
