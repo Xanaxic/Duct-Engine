@@ -122,16 +122,12 @@ VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn,
     }
 }
 
-// Global crash handler — installed at program start so that any access
-// violation (e.g. in a driver thread during ICD loading) produces a
-// readable SKIP message and exits with code 0 instead of crashing.
+// Global crash handler — installed at program start so access violations
+// produce a readable failure instead of a modal crash dialog.
 LONG WINAPI VulkanCrashHandler(EXCEPTION_POINTERS* /*info*/) {
-    std::fprintf(stderr, "[SKIP] Vulkan integration test crashed (access violation). "
-                         "No usable GPU/display available.\n");
+    std::fprintf(stderr, "[FAIL] Vulkan integration test crashed (access violation).\n");
     std::fflush(stderr);
-    // Terminate immediately with code 0 (SKIP) — do NOT let the default
-    // handler produce a crash dialog or return the exception code.
-    std::exit(0);
+    std::exit(1);
 }
 #endif
 
@@ -215,9 +211,26 @@ bool HasVulkanCapableGPU() {
 
     // ── Step 4: Check surface extension support ─────────────────────
     std::uint32_t extensionCount = 0;
-    loader.enumerateInstanceExtensionProperties_(nullptr, &extensionCount, nullptr);
+    VkResult extensionResult =
+        loader.enumerateInstanceExtensionProperties_(nullptr, &extensionCount, nullptr);
+    if (extensionResult != VK_SUCCESS) {
+        std::printf("[INFO] HasVulkanCapableGPU: vkEnumerateInstanceExtensionProperties "
+                    "count query failed with VkResult=%d\n",
+                    static_cast<int>(extensionResult));
+        loader.destroyInstance_(instance, nullptr);
+        return false;
+    }
+
     std::vector<VkExtensionProperties> extensions(extensionCount);
-    loader.enumerateInstanceExtensionProperties_(nullptr, &extensionCount, extensions.data());
+    extensionResult =
+        loader.enumerateInstanceExtensionProperties_(nullptr, &extensionCount, extensions.data());
+    if (extensionResult != VK_SUCCESS) {
+        std::printf("[INFO] HasVulkanCapableGPU: vkEnumerateInstanceExtensionProperties "
+                    "data query failed with VkResult=%d\n",
+                    static_cast<int>(extensionResult));
+        loader.destroyInstance_(instance, nullptr);
+        return false;
+    }
 
     bool hasSurfaceExtension = false;
     for (const auto& ext : extensions) {

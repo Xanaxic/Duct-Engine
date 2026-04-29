@@ -42,8 +42,8 @@ int main() {
     Ray ray{{2.25F, 2.25F, -2.0F}, {0, 0, 1}};
     auto rayResult = duct::bench::Measure<8>(500, [&](int iters) {
         double cs = 0.0;
-        float t;
-        uint32_t id;
+        float t = 0.0F;
+        uint32_t id = 0;
         for (int n = 0; n < iters; ++n) {
             if (IntersectRayBVH(ray, nodes, sortedPrims, t, id))
                 cs += t;

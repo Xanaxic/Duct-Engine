@@ -37,24 +37,24 @@ auto EventQueue::operator=(EventQueue&& other) noexcept -> EventQueue& {
     return *this;
 }
 
-bool EventQueue::Push(const Event& event) {
+auto EventQueue::Push(const Event& event) -> Result<void> {
     if (capacity_ == 0 || count_ >= capacity_) {
-        return false;
+        return Result<void>::Err(ErrorCode::PoolExhausted, "EventQueue is full");
     }
     buffer_[tail_] = event;
     tail_ = (tail_ + 1) % capacity_;
     ++count_;
-    return true;
+    return Result<void>::Ok();
 }
 
-bool EventQueue::Push(Event&& event) {
+auto EventQueue::Push(Event&& event) -> Result<void> {
     if (capacity_ == 0 || count_ >= capacity_) {
-        return false;
+        return Result<void>::Err(ErrorCode::PoolExhausted, "EventQueue is full");
     }
     buffer_[tail_] = std::move(event);
     tail_ = (tail_ + 1) % capacity_;
     ++count_;
-    return true;
+    return Result<void>::Ok();
 }
 
 std::vector<Event> EventQueue::Drain() {

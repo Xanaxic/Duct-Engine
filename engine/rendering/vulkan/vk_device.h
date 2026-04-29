@@ -7,6 +7,7 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -31,6 +32,7 @@ public:
     static auto Create(const RHIConfig& config,
                        const platform::Window& window) -> Result<std::unique_ptr<VulkanDevice>>;
 
+    VulkanDevice() noexcept;
     ~VulkanDevice() override;
 
     VulkanDevice(const VulkanDevice&) = delete;
@@ -90,14 +92,16 @@ public:
     [[nodiscard]] VkFormat GetSwapchainFormat() const noexcept;
 
     // Internal accessors for Vulkan backend classes.
-    [[nodiscard]] VulkanBuffer* GetBuffer(BufferHandle handle) noexcept;
-    [[nodiscard]] VulkanShaderModule* GetShaderModule(ShaderHandle handle) noexcept;
-    [[nodiscard]] VulkanPipelineLayout* GetPipelineLayout(PipelineHandle handle) noexcept;
-    [[nodiscard]] VulkanGraphicsPipeline* GetGraphicsPipeline(PipelineHandle handle) noexcept;
+    [[nodiscard]] auto GetBuffer(BufferHandle handle)
+        -> Result<std::reference_wrapper<VulkanBuffer>>;
+    [[nodiscard]] auto GetShaderModule(ShaderHandle handle)
+        -> Result<std::reference_wrapper<VulkanShaderModule>>;
+    [[nodiscard]] auto GetPipelineLayout(PipelineHandle handle)
+        -> Result<std::reference_wrapper<VulkanPipelineLayout>>;
+    [[nodiscard]] auto GetGraphicsPipeline(PipelineHandle handle)
+        -> Result<std::reference_wrapper<VulkanGraphicsPipeline>>;
 
 private:
-    VulkanDevice() noexcept;
-
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

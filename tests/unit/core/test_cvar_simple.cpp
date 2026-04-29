@@ -87,24 +87,24 @@ int main() {
         {
             CVar<int> cv1("registry.test1", 1, "Test 1");
             assert(registry.Count() == initial_count + 1U);
-            assert(registry.Get("registry.test1") != nullptr);
+            assert(registry.Get("registry.test1").IsOk());
         }
         assert(registry.Count() == initial_count);
-        assert(registry.Get("registry.test1") == nullptr);
+        assert(registry.Get("registry.test1").IsErr());
     }
 
     {
         CVar<int> cv("registry.get_test", 42, "Get test");
         auto base = CVarRegistry::Instance().Get("registry.get_test");
-        assert(base != nullptr);
-        assert(std::string(base->GetName()) == "registry.get_test");
+        assert(base.IsOk());
+        assert(std::string(base.Unwrap().get().GetName()) == "registry.get_test");
     }
 
     {
         CVar<int> cv("registry.typed_test", 99, "Typed test");
         auto typed = CVarRegistry::Instance().GetAs<int>("registry.typed_test");
-        assert(typed != nullptr);
-        assert(typed->Get() == 99);
+        assert(typed.IsOk());
+        assert(typed.Unwrap().get().Get() == 99);
     }
 
     {

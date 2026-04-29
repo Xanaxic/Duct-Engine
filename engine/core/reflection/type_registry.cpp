@@ -44,26 +44,31 @@ auto TypeRegistry::RegisterComponent(ComponentTypeDesc desc) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto TypeRegistry::GetComponentType(std::uint64_t typeHash) const -> const ComponentTypeDesc* {
+auto TypeRegistry::GetComponentType(std::uint64_t typeHash) const
+    -> Result<std::reference_wrapper<const ComponentTypeDesc>> {
     auto it = entries_.find(typeHash);
     if (it == entries_.end()) {
-        return nullptr;
+        return Result<std::reference_wrapper<const ComponentTypeDesc>>::Err(
+            ErrorCode::InvalidData, "Component type hash not registered");
     }
-    return &(it->second);
+    return Result<std::reference_wrapper<const ComponentTypeDesc>>::Ok(std::cref(it->second));
 }
 
-auto TypeRegistry::GetComponentType(std::string_view typeName) const -> const ComponentTypeDesc* {
+auto TypeRegistry::GetComponentType(std::string_view typeName) const
+    -> Result<std::reference_wrapper<const ComponentTypeDesc>> {
     auto it = nameIndex_.find(std::string(typeName));
     if (it == nameIndex_.end()) {
-        return nullptr;
+        return Result<std::reference_wrapper<const ComponentTypeDesc>>::Err(
+            ErrorCode::InvalidData, "Component type name not registered");
     }
     auto entryIt = entries_.find(it->second);
     if (entryIt == entries_.end()) {
         // Internal inconsistency — nameIndex points to missing entry
         DUCT_ASSERT(false, "nameIndex references missing typeHash in entries_");
-        return nullptr;
+        return Result<std::reference_wrapper<const ComponentTypeDesc>>::Err(
+            ErrorCode::InvalidData, "Type registry name index references a missing entry");
     }
-    return &(entryIt->second);
+    return Result<std::reference_wrapper<const ComponentTypeDesc>>::Ok(std::cref(entryIt->second));
 }
 
 auto TypeRegistry::Clear() -> void {

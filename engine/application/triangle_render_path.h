@@ -44,9 +44,9 @@ public:
     // Access the GPU bridge for uploads.
     [[nodiscard]] gpu::GPUResourceBridge* GetBridge() noexcept { return bridge_.get(); }
 
-private:
     TriangleRenderPath() noexcept;
 
+private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::unique_ptr<gpu::GPUResourceBridge> bridge_;

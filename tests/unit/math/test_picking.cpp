@@ -27,7 +27,8 @@ int main() {
     // ClosestPointRayRay: intersecting rays
     Ray r1{{0, 0, 0}, {1, 0, 0}};
     Ray r2{{0, 1, 0}, {1, -1, 0}};
-    float t1, t2;
+    float t1 = 0.0F;
+    float t2 = 0.0F;
     ClosestPointRayRay(r1, r2, t1, t2);
     float3 p1 = r1.origin + r1.direction * t1;
     float3 p2 = r2.origin + r2.direction * t2;
@@ -42,7 +43,8 @@ int main() {
     assert(AlmostEqual(Length(p1 - p2), 2.0F, 1e-3F));
 
     // ClosestPointSegmentSegment
-    float tA, tB;
+    float tA = 0.0F;
+    float tB = 0.0F;
     ClosestPointSegmentSegment({0, 0, 0}, {2, 0, 0}, {1, -1, 0}, {1, 1, 0}, tA, tB);
     assert(AlmostEqual(tA, 0.5F));
     assert(AlmostEqual(tB, 0.5F));
@@ -50,7 +52,7 @@ int main() {
     // IntersectRayPlane
     Ray planeRay{{0, 0, -5}, {0, 0, 1}};
     Plane plane{{0, 0, 1}, -1};
-    float t;
+    float t = 0.0F;
     assert(IntersectRayPlane(planeRay, plane, t));
     assert(AlmostEqual(t, 6.0F));
 

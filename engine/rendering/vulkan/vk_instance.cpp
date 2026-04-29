@@ -143,13 +143,20 @@ auto VulkanInstance::Create(const char* appName, bool enableValidation, bool ena
     // ── Create debug messenger ───────────────────────────────────
     auto impl = std::make_unique<Impl>();
     if (enableDebugMessenger && hasDebugExt) {
-        impl->debugMessenger_ =
-            VulkanDebugMessenger::Create(instance,
-                                         VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
-                                             VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
-                                         VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
-                                             VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
-                                             VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
+        auto debugMessenger = VulkanDebugMessenger::Create(
+            instance,
+            VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+            VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
+        if (debugMessenger.IsOk()) {
+            impl->debugMessenger_ = std::move(debugMessenger).Unwrap();
+        } else {
+            DUCT_LOG_WARN(log::Category{"Vulkan"}, "Debug messenger disabled: %.*s",
+                          static_cast<int>(debugMessenger.GetMessage().size()),
+                          debugMessenger.GetMessage().data());
+        }
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Vulkan 1.3 instance created");

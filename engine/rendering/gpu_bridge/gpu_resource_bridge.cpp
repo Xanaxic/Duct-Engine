@@ -16,7 +16,7 @@ namespace gpu {
 auto GPUResourceBridge::Create(rhi::RHIDevice& device)
     -> Result<std::unique_ptr<GPUResourceBridge>> {
     return Result<std::unique_ptr<GPUResourceBridge>>::Ok(
-        std::unique_ptr<GPUResourceBridge>(new GPUResourceBridge(device)));
+        std::make_unique<GPUResourceBridge>(device));
 }
 
 // ---------------------------------------------------------------------------

@@ -82,7 +82,9 @@ int main() {
     // Ray-Triangle
     Ray ray{{0, 0, -1}, {0, 0, 1}};
     Triangle tri2{{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}};
-    float t, u, v;
+    float t = 0.0F;
+    float u = 0.0F;
+    float v = 0.0F;
     assert(IntersectRayTriangle(ray, tri2, t, u, v));
     assert(AlmostEqual(t, 1.0F));
 
@@ -137,7 +139,8 @@ int main() {
     // Swept AABB
     AABB boxA{{0, 0, 0}, {1, 1, 1}};
     AABB boxB{{5, 0, 0}, {6, 1, 1}};
-    float tFirst, tLast;
+    float tFirst = 0.0F;
+    float tLast = 0.0F;
     assert(IntersectSweptAABB(boxA, {4, 0, 0}, boxB, {0, 0, 0}, tFirst, tLast));
 
     // ExtractFrustumPlanes

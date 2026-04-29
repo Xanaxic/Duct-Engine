@@ -27,8 +27,8 @@ int main() {
     {
         EventQueue q(16);
         Event e = MakeKeyDownEvent(65);
-        bool ok = q.Push(e);
-        assert(ok);
+        auto ok = q.Push(e);
+        assert(ok.IsOk());
         assert(!q.IsEmpty());
         assert(q.GetCount() == 1);
 
@@ -41,9 +41,9 @@ int main() {
     // Test 3: Push multiple → Drain returns all in order
     {
         EventQueue q(16);
-        (void)q.Push(MakeKeyDownEvent(1));
-        (void)q.Push(MakeKeyDownEvent(2));
-        (void)q.Push(MakeKeyDownEvent(3));
+        assert(q.Push(MakeKeyDownEvent(1)).IsOk());
+        assert(q.Push(MakeKeyDownEvent(2)).IsOk());
+        assert(q.Push(MakeKeyDownEvent(3)).IsOk());
         assert(q.GetCount() == 3);
 
         auto events = q.Drain();
@@ -56,7 +56,7 @@ int main() {
     // Test 4: Drain clears queue
     {
         EventQueue q(16);
-        (void)q.Push(MakeKeyDownEvent(1));
+        assert(q.Push(MakeKeyDownEvent(1)).IsOk());
         auto first = q.Drain();
         assert(first.size() == 1);
         assert(q.IsEmpty());
@@ -70,15 +70,15 @@ int main() {
         EventQueue q(4);
         assert(q.GetCapacity() == 4);
 
-        assert(q.Push(MakeKeyDownEvent(1)));
-        assert(q.Push(MakeKeyDownEvent(2)));
-        assert(q.Push(MakeKeyDownEvent(3)));
-        assert(q.Push(MakeKeyDownEvent(4)));
+        assert(q.Push(MakeKeyDownEvent(1)).IsOk());
+        assert(q.Push(MakeKeyDownEvent(2)).IsOk());
+        assert(q.Push(MakeKeyDownEvent(3)).IsOk());
+        assert(q.Push(MakeKeyDownEvent(4)).IsOk());
         assert(q.GetCount() == 4);
 
         // 5th push should fail (queue full, reject)
-        bool ok = q.Push(MakeKeyDownEvent(5));
-        assert(!ok);
+        auto ok = q.Push(MakeKeyDownEvent(5));
+        assert(ok.IsErr());
         assert(q.GetCount() == 4);
 
         // Verify the 4 original events are intact
@@ -91,8 +91,8 @@ int main() {
     // Test 6: Clear() empties queue
     {
         EventQueue q(16);
-        (void)q.Push(MakeKeyDownEvent(1));
-        (void)q.Push(MakeKeyDownEvent(2));
+        assert(q.Push(MakeKeyDownEvent(1)).IsOk());
+        assert(q.Push(MakeKeyDownEvent(2)).IsOk());
         assert(q.GetCount() == 2);
 
         q.Clear();
@@ -109,10 +109,10 @@ int main() {
         assert(q.GetCapacity() == 32);
         assert(q.GetCount() == 0);
 
-        (void)q.Push(MakeKeyDownEvent(1));
+        assert(q.Push(MakeKeyDownEvent(1)).IsOk());
         assert(q.GetCount() == 1);
 
-        (void)q.Push(MakeKeyDownEvent(2));
+        assert(q.Push(MakeKeyDownEvent(2)).IsOk());
         assert(q.GetCount() == 2);
 
         (void)q.Drain();
@@ -125,8 +125,8 @@ int main() {
     {
         EventQueue q(16);
         Event e = MakeKeyDownEvent(42);
-        bool ok = q.Push(std::move(e));
-        assert(ok);
+        auto ok = q.Push(std::move(e));
+        assert(ok.IsOk());
         assert(q.GetCount() == 1);
 
         auto events = q.Drain();
@@ -147,8 +147,8 @@ int main() {
         // Fill and drain multiple times to test wrap-around
         for (int cycle = 0; cycle < 5; ++cycle) {
             for (int i = 0; i < 4; ++i) {
-                bool ok = q.Push(MakeKeyDownEvent(cycle * 10 + i));
-                assert(ok);
+                auto ok = q.Push(MakeKeyDownEvent(cycle * 10 + i));
+                assert(ok.IsOk());
             }
             auto events = q.Drain();
             assert(events.size() == 4);

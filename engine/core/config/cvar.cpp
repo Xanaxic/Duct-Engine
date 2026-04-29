@@ -181,22 +181,33 @@ void CVarRegistry::Unregister(CVarBase* cvar) noexcept {
         orderedNames_.end());
 }
 
-CVarBase* CVarRegistry::Get(const char* name) {
-    if (name == nullptr) {
-        return nullptr;
+auto CVarRegistry::Get(std::string_view name) -> Result<std::reference_wrapper<CVarBase>> {
+    if (name.empty()) {
+        return Result<std::reference_wrapper<CVarBase>>::Err(
+            ErrorCode::InvalidData, "CVar lookup requires a name");
     }
 
-    const auto found = cvars_.find(name);
-    return found != cvars_.end() ? found->second : nullptr;
+    const auto found = cvars_.find(std::string(name));
+    if (found == cvars_.end()) {
+        return Result<std::reference_wrapper<CVarBase>>::Err(
+            ErrorCode::InvalidData, "CVar not found: " + std::string(name));
+    }
+    return Result<std::reference_wrapper<CVarBase>>::Ok(std::ref(*found->second));
 }
 
-const CVarBase* CVarRegistry::Get(const char* name) const {
-    if (name == nullptr) {
-        return nullptr;
+auto CVarRegistry::Get(std::string_view name) const
+    -> Result<std::reference_wrapper<const CVarBase>> {
+    if (name.empty()) {
+        return Result<std::reference_wrapper<const CVarBase>>::Err(
+            ErrorCode::InvalidData, "CVar lookup requires a name");
     }
 
-    const auto found = cvars_.find(name);
-    return found != cvars_.end() ? found->second : nullptr;
+    const auto found = cvars_.find(std::string(name));
+    if (found == cvars_.end()) {
+        return Result<std::reference_wrapper<const CVarBase>>::Err(
+            ErrorCode::InvalidData, "CVar not found: " + std::string(name));
+    }
+    return Result<std::reference_wrapper<const CVarBase>>::Ok(std::cref(*found->second));
 }
 
 std::size_t CVarRegistry::Count() const noexcept {
@@ -374,9 +385,9 @@ Result<void> LoadConfigFromTOML(const char* filePath) {
             fullKey += key;
         }
 
-        CVarBase* cvar = CVarRegistry::Instance().Get(fullKey.c_str());
-        if (cvar != nullptr) {
-            Result<void> setResult = cvar->SetFromString(value);
+        auto cvar = CVarRegistry::Instance().Get(fullKey);
+        if (cvar.IsOk()) {
+            Result<void> setResult = cvar.Unwrap().get().SetFromString(value);
             if (setResult.IsErr()) {
                 return Result<void>::Err(setResult.GetError(),
                     BuildConfigError(filePath, lineNumber, setResult.GetMessage()));

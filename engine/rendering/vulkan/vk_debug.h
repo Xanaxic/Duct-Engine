@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/error/result.h"
+
 #include <vulkan/vulkan.h>
 
 #include <memory>
@@ -15,8 +17,9 @@ public:
     static auto Create(VkInstance instance,
                        VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
                        VkDebugUtilsMessageTypeFlagsEXT typeFlags)
-        -> std::unique_ptr<VulkanDebugMessenger>;
+        -> Result<std::unique_ptr<VulkanDebugMessenger>>;
 
+    VulkanDebugMessenger(VkInstance instance, VkDebugUtilsMessengerEXT messenger) noexcept;
     ~VulkanDebugMessenger();
 
     VulkanDebugMessenger(const VulkanDebugMessenger&) = delete;
@@ -30,8 +33,6 @@ public:
         void* pUserData) -> VkBool32;
 
 private:
-    VulkanDebugMessenger() noexcept = default;
-
     VkInstance instance_ = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;
 };

@@ -160,13 +160,13 @@ auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
     }
 
-    auto* vulkanPipeline = device_.GetGraphicsPipeline(pipeline);
-    if (!vulkanPipeline) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Invalid pipeline handle");
+    auto vulkanPipeline = device_.GetGraphicsPipeline(pipeline);
+    if (vulkanPipeline.IsErr()) {
+        return Result<void>::Err(vulkanPipeline.GetError(), std::string(vulkanPipeline.GetMessage()));
     }
 
     vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      vulkanPipeline->GetVkPipeline());
+                      vulkanPipeline.Unwrap().get().GetVkPipeline());
     return Result<void>::Ok();
 }
 
@@ -209,12 +209,12 @@ auto VulkanCommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offse
         return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
     }
 
-    auto* vulkanBuffer = device_.GetBuffer(buffer);
-    if (!vulkanBuffer) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Invalid buffer handle");
+    auto vulkanBuffer = device_.GetBuffer(buffer);
+    if (vulkanBuffer.IsErr()) {
+        return Result<void>::Err(vulkanBuffer.GetError(), std::string(vulkanBuffer.GetMessage()));
     }
 
-    VkBuffer vkBuf = vulkanBuffer->GetVkBuffer();
+    VkBuffer vkBuf = vulkanBuffer.Unwrap().get().GetVkBuffer();
     VkDeviceSize vkOffset = static_cast<VkDeviceSize>(offset);
     vkCmdBindVertexBuffers(commandBuffer_, 0, 1, &vkBuf, &vkOffset);
     return Result<void>::Ok();

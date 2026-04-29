@@ -28,9 +28,8 @@ struct UploadRequest {
 // ---------------------------------------------------------------------------
 // GPUResourceBridge — mediates CPU → GPU data uploads.
 //
-// v0 defines the upload boundary and validates requests. Actual buffer upload
-// is intentionally blocked until RHI exposes map/copy operations; callers must
-// not bypass this bridge by reaching into the Vulkan backend.
+// v0 defines the upload boundary and validates requests. CPU-visible buffers
+// are written directly; GPU-only buffers use a synchronous staging buffer copy.
 // ---------------------------------------------------------------------------
 
 class GPUResourceBridge {
@@ -45,7 +44,7 @@ public:
     GPUResourceBridge(GPUResourceBridge&&) noexcept = default;
     auto operator=(GPUResourceBridge&&) noexcept -> GPUResourceBridge& = default;
 
-    // Upload data to a buffer. Returns an error until RHI map/copy support lands.
+    // Upload data to a buffer through the current synchronous RHI path.
     auto UploadBuffer(const UploadRequest& request) -> Result<void>;
 
     // Frame lifecycle markers (no-op in v0, reserved for future
@@ -53,9 +52,9 @@ public:
     void BeginFrame();
     void EndFrame();
 
-private:
     explicit GPUResourceBridge(rhi::RHIDevice& device);
 
+private:
     rhi::RHIDevice* device_ = nullptr;
     std::uint64_t uploadedBytesThisFrame_ = 0;
     std::uint64_t uploadCountThisFrame_ = 0;

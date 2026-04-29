@@ -28,12 +28,13 @@ static void TestRegisterAndRetrieveByHash() {
     auto result = reg.RegisterComponent(std::move(desc));
     assert(result.IsOk());
 
-    const auto* found = reg.GetComponentType(static_cast<std::uint64_t>(1001));
-    assert(found != nullptr);
-    assert(found->typeHash == 1001);
-    assert(found->typeName == "TestComponent");
-    assert(found->size == 64);
-    assert(found->alignment == 8);
+    auto found = reg.GetComponentType(static_cast<std::uint64_t>(1001));
+    assert(found.IsOk());
+    const auto& type = found.Unwrap().get();
+    assert(type.typeHash == 1001);
+    assert(type.typeName == "TestComponent");
+    assert(type.size == 64);
+    assert(type.alignment == 8);
 }
 
 // Test 2: Register a component type and retrieve by name
@@ -43,10 +44,11 @@ static void TestRegisterAndRetrieveByName() {
     auto result = reg.RegisterComponent(std::move(desc));
     assert(result.IsOk());
 
-    const auto* found = reg.GetComponentType(std::string_view("NamedComponent"));
-    assert(found != nullptr);
-    assert(found->typeHash == 2001);
-    assert(found->typeName == "NamedComponent");
+    auto found = reg.GetComponentType(std::string_view("NamedComponent"));
+    assert(found.IsOk());
+    const auto& type = found.Unwrap().get();
+    assert(type.typeHash == 2001);
+    assert(type.typeName == "NamedComponent");
 }
 
 // Test 3: Duplicate typeHash returns Err with ErrorCode::AlreadyExists
@@ -133,17 +135,18 @@ static void TestRegisterWithProperties() {
     auto result = reg.RegisterComponent(std::move(desc));
     assert(result.IsOk());
 
-    const auto* found = reg.GetComponentType(static_cast<std::uint64_t>(9001));
-    assert(found != nullptr);
-    assert(found->properties.size() == 2);
-    assert(found->properties[0].name == "position");
-    assert(found->properties[0].offset == 0);
-    assert(found->properties[0].size == 12);
-    assert(found->properties[0].typeHash == 9991);
-    assert(found->properties[1].name == "rotation");
-    assert(found->properties[1].offset == 16);
-    assert(found->properties[1].size == 16);
-    assert(found->properties[1].typeHash == 9992);
+    auto found = reg.GetComponentType(static_cast<std::uint64_t>(9001));
+    assert(found.IsOk());
+    const auto& type = found.Unwrap().get();
+    assert(type.properties.size() == 2);
+    assert(type.properties[0].name == "position");
+    assert(type.properties[0].offset == 0);
+    assert(type.properties[0].size == 12);
+    assert(type.properties[0].typeHash == 9991);
+    assert(type.properties[1].name == "rotation");
+    assert(type.properties[1].offset == 16);
+    assert(type.properties[1].size == 16);
+    assert(type.properties[1].typeHash == 9992);
 }
 
 // Test 10: Clear() removes all registered types
@@ -156,10 +159,10 @@ static void TestClear() {
     reg.Clear();
 
     assert(reg.GetCount() == 0);
-    assert(reg.GetComponentType(static_cast<std::uint64_t>(10001)) == nullptr);
-    assert(reg.GetComponentType(std::string_view("A")) == nullptr);
-    assert(reg.GetComponentType(static_cast<std::uint64_t>(10002)) == nullptr);
-    assert(reg.GetComponentType(std::string_view("B")) == nullptr);
+    assert(reg.GetComponentType(static_cast<std::uint64_t>(10001)).IsErr());
+    assert(reg.GetComponentType(std::string_view("A")).IsErr());
+    assert(reg.GetComponentType(static_cast<std::uint64_t>(10002)).IsErr());
+    assert(reg.GetComponentType(std::string_view("B")).IsErr());
 }
 
 // Test 11: GetCount() returns correct count
@@ -177,22 +180,22 @@ static void TestGetCount() {
     assert(reg.GetCount() == 3);
 }
 
-// Test 12: Lookup by non-existent hash returns nullptr
+// Test 12: Lookup by non-existent hash returns Err
 static void TestLookupNonExistentHash() {
     TypeRegistry reg;
     assert(reg.RegisterComponent(MakeValidDesc(12001, "Existing")).IsOk());
 
-    const auto* found = reg.GetComponentType(static_cast<std::uint64_t>(99999));
-    assert(found == nullptr);
+    auto found = reg.GetComponentType(static_cast<std::uint64_t>(99999));
+    assert(found.IsErr());
 }
 
-// Test 13: Lookup by non-existent name returns nullptr
+// Test 13: Lookup by non-existent name returns Err
 static void TestLookupNonExistentName() {
     TypeRegistry reg;
     assert(reg.RegisterComponent(MakeValidDesc(13001, "Existing")).IsOk());
 
-    const auto* found = reg.GetComponentType(std::string_view("NonExistent"));
-    assert(found == nullptr);
+    auto found = reg.GetComponentType(std::string_view("NonExistent"));
+    assert(found.IsErr());
 }
 
 // Test 14: Verify TypeRegistry owns string data (register with a local string
@@ -207,10 +210,11 @@ static void TestStringOwnership() {
     }
 
     // Lookup should still work because TypeRegistry owns its strings
-    const auto* found = reg.GetComponentType(std::string_view("ScopedComponent"));
-    assert(found != nullptr);
-    assert(found->typeName == "ScopedComponent");
-    assert(found->typeHash == 14001);
+    auto found = reg.GetComponentType(std::string_view("ScopedComponent"));
+    assert(found.IsOk());
+    const auto& type = found.Unwrap().get();
+    assert(type.typeName == "ScopedComponent");
+    assert(type.typeHash == 14001);
 }
 
 int main() {

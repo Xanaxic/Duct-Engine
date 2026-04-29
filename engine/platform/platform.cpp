@@ -1,4 +1,7 @@
 #include "platform.h"
+
+#include "engine/core/log/log.h"
+
 #include "event.h"
 #include "sdl3/sdl3_event_converter.h"
 #include "timer.h"
@@ -111,7 +114,12 @@ void Platform::PollEvents() {
             if (event.type == EventType::Quit || event.type == EventType::WindowClose) {
                 impl_->shouldQuit_ = true;
             }
-            (void)impl_->eventQueue_.Push(event);
+            auto pushResult = impl_->eventQueue_.Push(event);
+            if (pushResult.IsErr()) {
+                DUCT_LOG_WARN(log::Category{"Platform"}, "Dropped SDL event: %.*s",
+                              static_cast<int>(pushResult.GetMessage().size()),
+                              pushResult.GetMessage().data());
+            }
         }
     }
 

@@ -21,6 +21,14 @@ namespace app {
 class TriangleRenderPath;
 
 struct Application::Impl {
+    Impl(config::EngineConfig config,
+         platform::Platform platform,
+         platform::Window window,
+         std::unique_ptr<rhi::RHIDevice> rhiDevice,
+         std::unique_ptr<TriangleRenderPath> trianglePath,
+         bool renderingEnabled,
+         bool useTrianglePath);
+
     config::EngineConfig config_;
     platform::Platform platform_;
     platform::Window window_;

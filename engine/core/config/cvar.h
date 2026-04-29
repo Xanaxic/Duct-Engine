@@ -5,9 +5,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -50,19 +52,32 @@ public:
     [[nodiscard]] Result<void> Register(CVarBase* cvar);
     void Unregister(CVarBase* cvar) noexcept;
 
-    [[nodiscard]] CVarBase* Get(const char* name);
-    [[nodiscard]] const CVarBase* Get(const char* name) const;
+    [[nodiscard]] auto Get(std::string_view name) -> Result<std::reference_wrapper<CVarBase>>;
+    [[nodiscard]] auto Get(std::string_view name) const
+        -> Result<std::reference_wrapper<const CVarBase>>;
 
     template <typename T>
-    [[nodiscard]] CVar<T>* GetAs(const char* name) {
-        return dynamic_cast<CVar<T>*>(Get(name));
+    [[nodiscard]] auto GetAs(std::string_view name) -> Result<std::reference_wrapper<CVar<T>>> {
+        auto cvar = Get(name);
+        if (cvar.IsErr()) {
+            return Result<std::reference_wrapper<CVar<T>>>::Err(
+                cvar.GetError(), std::string(cvar.GetMessage()));
+        }
+
+        auto* typed = dynamic_cast<CVar<T>*>(&cvar.Unwrap().get());
+        if (typed == nullptr) {
+            return Result<std::reference_wrapper<CVar<T>>>::Err(
+                ErrorCode::InvalidData, "CVar type mismatch");
+        }
+        return Result<std::reference_wrapper<CVar<T>>>::Ok(std::ref(*typed));
     }
 
     template <typename Func>
     void ForEach(Func&& callback) {
         for (const std::string& name : orderedNames_) {
-            if (CVarBase* cvar = Get(name.c_str())) {
-                callback(cvar);
+            auto cvar = Get(name);
+            if (cvar.IsOk()) {
+                callback(&cvar.Unwrap().get());
             }
         }
     }

@@ -13,6 +13,7 @@
 #include <fstream>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace duct {
@@ -34,15 +35,21 @@ static const TriangleVertex kVertices[] = {
 };
 static constexpr std::uint32_t kVertexCount = 3;
 
-static auto ReadFile(const std::string& path) -> std::vector<std::byte> {
+static auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) return {};
+    if (!file) {
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound, "Failed to open: " + path);
+    }
     auto size = file.tellg();
-    if (size <= 0) return {};
+    if (size <= 0) {
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted, "Empty shader file: " + path);
+    }
     file.seekg(0, std::ios::beg);
     std::vector<std::byte> buffer(static_cast<std::size_t>(size));
-    if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) return {};
-    return buffer;
+    if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) {
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted, "Failed to read: " + path);
+    }
+    return Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
 
 struct TriangleRenderPath::Impl {
@@ -66,12 +73,14 @@ static auto LoadShaderModule(rhi::RHIDevice& device,
                              const char* debugName) -> Result<rhi::ShaderHandle> {
     std::string path = shaderDir + "/triangle/" + filename;
     auto spirv = ReadFile(path);
-    if (spirv.empty()) {
-        return Result<rhi::ShaderHandle>::Err(ErrorCode::FileNotFound, "Failed to read: " + path);
+    if (spirv.IsErr()) {
+        return Result<rhi::ShaderHandle>::Err(spirv.GetError(), std::string(spirv.GetMessage()));
     }
+    auto spirvBytes = std::move(spirv).Unwrap();
+
     rhi::ShaderModuleDesc desc;
     desc.stage = stage;
-    desc.spirv = spirv;
+    desc.spirv = spirvBytes;
     desc.debugName = debugName;
     return device.CreateShaderModule(desc);
 }
@@ -132,7 +141,7 @@ static auto CreateAndUploadVertexBuffer(rhi::RHIDevice& device,
 
 auto TriangleRenderPath::Create(rhi::RHIDevice& device,
                                 const std::string& shaderDir) -> Result<std::unique_ptr<TriangleRenderPath>> {
-    auto path = std::unique_ptr<TriangleRenderPath>(new TriangleRenderPath());
+    auto path = std::make_unique<TriangleRenderPath>();
     path->impl_ = std::make_unique<Impl>();
     path->impl_->device = &device;
 

@@ -1,6 +1,7 @@
 #include "vk_debug.h"
 
 #include "engine/core/log/log.h"
+#include "vk_common.h"
 
 #include <cstdio>
 
@@ -14,7 +15,7 @@ auto VulkanDebugMessenger::Create(
     VkInstance instance,
     VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
     VkDebugUtilsMessageTypeFlagsEXT typeFlags)
-    -> std::unique_ptr<VulkanDebugMessenger> {
+    -> Result<std::unique_ptr<VulkanDebugMessenger>> {
 
     // Load the function pointer
     auto vkCreateDebugUtilsMessengerEXT =
@@ -22,9 +23,8 @@ auto VulkanDebugMessenger::Create(
             vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
 
     if (!vkCreateDebugUtilsMessengerEXT) {
-        DUCT_LOG_WARN(log::Category{"Vulkan"},
-            "vkCreateDebugUtilsMessengerEXT not available");
-        return nullptr;
+        return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(
+            ErrorCode::InvalidData, "vkCreateDebugUtilsMessengerEXT not available");
     }
 
     VkDebugUtilsMessengerCreateInfoEXT createInfo{};
@@ -39,22 +39,20 @@ auto VulkanDebugMessenger::Create(
         vkCreateDebugUtilsMessengerEXT(instance, &createInfo, nullptr, &messenger);
 
     if (result != VK_SUCCESS) {
-        // Log but don't fail — debug messenger is optional.
-        DUCT_LOG_WARN(log::Category{"Vulkan"},
-            "Failed to create debug messenger: VkResult=%d",
-            static_cast<int>(result));
-        return nullptr;
+        return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(
+            VkResultToErrorCode(result), BuildVkErrorMessage("vkCreateDebugUtilsMessengerEXT", result));
     }
 
-    auto obj = std::unique_ptr<VulkanDebugMessenger>(new VulkanDebugMessenger());
-    obj->instance_ = instance;
-    obj->messenger_ = messenger;
-
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Debug messenger registered");
-    return obj;
+    return Result<std::unique_ptr<VulkanDebugMessenger>>::Ok(
+        std::make_unique<VulkanDebugMessenger>(instance, messenger));
 }
 
 // ── VulkanDebugMessenger::~VulkanDebugMessenger ──────────────────
+
+VulkanDebugMessenger::VulkanDebugMessenger(VkInstance instance,
+                                           VkDebugUtilsMessengerEXT messenger) noexcept
+    : instance_(instance), messenger_(messenger) {}
 
 VulkanDebugMessenger::~VulkanDebugMessenger() {
     if (messenger_ != VK_NULL_HANDLE && instance_ != VK_NULL_HANDLE) {

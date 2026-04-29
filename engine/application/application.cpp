@@ -27,6 +27,21 @@ namespace app {
 
 static constexpr log::Category kLogCategory{"Application"};
 
+Application::Impl::Impl(config::EngineConfig config,
+                        platform::Platform platform,
+                        platform::Window window,
+                        std::unique_ptr<rhi::RHIDevice> rhiDevice,
+                        std::unique_ptr<TriangleRenderPath> trianglePath,
+                        bool renderingEnabled,
+                        bool useTrianglePath)
+    : config_(std::move(config)),
+      platform_(std::move(platform)),
+      window_(std::move(window)),
+      rhiDevice_(std::move(rhiDevice)),
+      trianglePath_(std::move(trianglePath)),
+      renderingEnabled_(renderingEnabled),
+      useTrianglePath_(useTrianglePath) {}
+
 namespace {
 
 [[nodiscard]] auto ToPlatformVsync(std::string_view value) -> platform::VsyncMode {
@@ -142,18 +157,13 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         DUCT_LOG_INFO(kLogCategory, "Triangle render path created");
     }
 
-    auto impl = std::unique_ptr<Impl>(new Impl{
-        std::move(config),
-        std::move(plat),
-        std::move(window),
-        platform::Input{},
-        platform::Timer{},
-        std::move(rhiDevice),
-        std::move(trianglePath),
-        false,
-        desc.enableRendering,
-        useTrianglePath,
-    });
+    auto impl = std::make_unique<Impl>(std::move(config),
+                                       std::move(plat),
+                                       std::move(window),
+                                       std::move(rhiDevice),
+                                       std::move(trianglePath),
+                                       desc.enableRendering,
+                                       useTrianglePath);
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
     return Result<Application>::Ok(Application(std::move(impl)));

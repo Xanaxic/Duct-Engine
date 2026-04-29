@@ -23,7 +23,8 @@ int main() {
     assert(std::abs(RadiansToDegrees(DegreesToRadians(45.0F)) - 45.0F) < 1e-4F);
 
     // SinCos
-    float s, c;
+    float s = 0.0F;
+    float c = 0.0F;
     SinCos(0.0F, s, c);
     assert(std::abs(s - 0.0F) < 1e-6F);
     assert(std::abs(c - 1.0F) < 1e-6F);

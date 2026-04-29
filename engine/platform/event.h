@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/error/result.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -76,7 +78,7 @@ struct Event {
 
 // ── Event Queue ────────────────────────────────────────────────────
 // Fixed-capacity ring buffer. Main-thread only (Phase 0).
-// When full, Push rejects the new event and returns false.
+// When full, Push rejects the new event and returns an explicit error.
 
 class EventQueue {
 public:
@@ -90,9 +92,8 @@ public:
     EventQueue(EventQueue&& other) noexcept;
     auto operator=(EventQueue&& other) noexcept -> EventQueue&;
 
-    // Push an event. Returns false if the queue is full (event rejected).
-    [[nodiscard]] bool Push(const Event& event);
-    [[nodiscard]] bool Push(Event&& event);
+    [[nodiscard]] auto Push(const Event& event) -> Result<void>;
+    [[nodiscard]] auto Push(Event&& event) -> Result<void>;
 
     // Drain all events and clear the queue. Returns events in FIFO order.
     [[nodiscard]] std::vector<Event> Drain();

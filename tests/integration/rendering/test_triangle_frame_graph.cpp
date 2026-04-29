@@ -28,6 +28,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -68,15 +69,24 @@ static constexpr std::uint32_t kVertexCount = 3;
 
 // ── SPIR-V file reader ────────────────────────────────────────────────
 
-static auto ReadSpirvFile(const char* path) -> std::vector<std::byte> {
+static auto ReadSpirvFile(const char* path) -> duct::Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) return {};
+    if (!file) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::FileNotFound, std::string("Could not open SPIR-V file: ") + path);
+    }
     auto size = file.tellg();
-    if (size <= 0) return {};
+    if (size <= 0) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::FileCorrupted, std::string("SPIR-V file is empty: ") + path);
+    }
     file.seekg(0, std::ios::beg);
     std::vector<std::byte> buffer(static_cast<std::size_t>(size));
-    if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) return {};
-    return buffer;
+    if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::FileCorrupted, std::string("Could not read SPIR-V file: ") + path);
+    }
+    return duct::Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
 
 // ── GPU availability check (same as test_vulkan_clear.cpp) ────────────
@@ -167,10 +177,9 @@ VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn,
 }
 
 LONG WINAPI VulkanCrashHandler(EXCEPTION_POINTERS* /*info*/) {
-    std::fprintf(stderr, "[SKIP] Vulkan integration test crashed (access violation). "
-                         "No usable GPU/display available.\n");
+    std::fprintf(stderr, "[FAIL] Vulkan integration test crashed (access violation).\n");
     std::fflush(stderr);
-    std::exit(0);
+    std::exit(1);
 }
 #endif
 
@@ -214,7 +223,14 @@ bool HasVulkanCapableGPU() {
     }
 
     std::uint32_t deviceCount = 0;
-    loader.enumeratePhysicalDevices_(instance, &deviceCount, nullptr);
+    VkResult enumResult = loader.enumeratePhysicalDevices_(instance, &deviceCount, nullptr);
+    if (enumResult != VK_SUCCESS) {
+        std::printf("[INFO] HasVulkanCapableGPU: vkEnumeratePhysicalDevices failed with "
+                    "VkResult=%d\n",
+                    static_cast<int>(enumResult));
+        loader.destroyInstance_(instance, nullptr);
+        return false;
+    }
     std::printf("[INFO] HasVulkanCapableGPU: Found %u physical device(s).\n", deviceCount);
 
     loader.destroyInstance_(instance, nullptr);
@@ -268,14 +284,24 @@ int main() {
     const char* vertPath = DUCT_SHADER_DIR "/triangle/triangle.vert.spv";
     const char* fragPath = DUCT_SHADER_DIR "/triangle/triangle.frag.spv";
 
-    auto vertSpirv = ReadSpirvFile(vertPath);
-    auto fragSpirv = ReadSpirvFile(fragPath);
-
-    if (vertSpirv.empty() || fragSpirv.empty()) {
-        std::fprintf(stderr, "[FAIL] Could not read shader files: vert=%s frag=%s\n",
-                     vertPath, fragPath);
+    auto vertSpirvResult = ReadSpirvFile(vertPath);
+    if (vertSpirvResult.IsErr()) {
+        std::fprintf(stderr, "[FAIL] %.*s\n",
+                     static_cast<int>(vertSpirvResult.GetMessage().size()),
+                     vertSpirvResult.GetMessage().data());
         return 2;
     }
+
+    auto fragSpirvResult = ReadSpirvFile(fragPath);
+    if (fragSpirvResult.IsErr()) {
+        std::fprintf(stderr, "[FAIL] %.*s\n",
+                     static_cast<int>(fragSpirvResult.GetMessage().size()),
+                     fragSpirvResult.GetMessage().data());
+        return 2;
+    }
+
+    auto vertSpirv = std::move(vertSpirvResult).Unwrap();
+    auto fragSpirv = std::move(fragSpirvResult).Unwrap();
 
     std::printf("[INFO] SPIR-V loaded: vert=%zu bytes frag=%zu bytes\n",
                 vertSpirv.size(), fragSpirv.size());

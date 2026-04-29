@@ -158,7 +158,8 @@ def check_file(filepath: Path, root: Path) -> List[Tuple[str, int, str, str]]:
     try:
         with open(filepath, "r", encoding="utf-8", errors="replace") as f:
             lines = f.readlines()
-    except (OSError, IOError):
+    except (OSError, IOError) as exc:
+        violations.append((str(rel_path), 0, "<read error>", f"could not read file: {exc}"))
         return violations
 
     for line_num, line in enumerate(lines, start=1):

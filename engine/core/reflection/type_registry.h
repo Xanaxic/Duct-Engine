@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -32,11 +33,11 @@ public:
     // Register a component type. Returns error if typeHash or typeName already exists.
     [[nodiscard]] auto RegisterComponent(ComponentTypeDesc desc) -> Result<void>;
 
-    // Lookup by hash. Returns nullptr if not found.
-    [[nodiscard]] auto GetComponentType(std::uint64_t typeHash) const -> const ComponentTypeDesc*;
+    [[nodiscard]] auto GetComponentType(std::uint64_t typeHash) const
+        -> Result<std::reference_wrapper<const ComponentTypeDesc>>;
 
-    // Lookup by name. Returns nullptr if not found.
-    [[nodiscard]] auto GetComponentType(std::string_view typeName) const -> const ComponentTypeDesc*;
+    [[nodiscard]] auto GetComponentType(std::string_view typeName) const
+        -> Result<std::reference_wrapper<const ComponentTypeDesc>>;
 
     // Remove all registered types.
     auto Clear() -> void;

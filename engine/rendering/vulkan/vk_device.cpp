@@ -370,7 +370,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const platform::Window& windo
     impl->rhiSwapchain_ = std::make_unique<VulkanRHISwapchain>(*impl->swapchain_);
 
     // ── Build the device ────────────────────────────────────────
-    auto device = std::unique_ptr<VulkanDevice>(new VulkanDevice());
+    auto device = std::make_unique<VulkanDevice>();
     device->impl_ = std::move(impl);
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "VulkanDevice initialized successfully");
@@ -756,15 +756,21 @@ void VulkanDevice::DestroyBuffer(BufferHandle handle) noexcept {
     impl_->freeBufferIndices_.push_back(handle.index);
 }
 
-VulkanBuffer* VulkanDevice::GetBuffer(BufferHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return nullptr;
-    if (handle.index >= impl_->buffers_.size())
-        return nullptr;
+auto VulkanDevice::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapper<VulkanBuffer>> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
+            ErrorCode::InvalidData, "Invalid buffer handle");
+    }
+    if (handle.index >= impl_->buffers_.size()) {
+        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
+            ErrorCode::InvalidData, "Buffer handle index is out of range");
+    }
     auto& entry = impl_->buffers_[handle.index];
-    if (entry.generation != handle.generation)
-        return nullptr;
-    return entry.buffer.IsValid() ? &entry.buffer : nullptr;
+    if (entry.generation != handle.generation || !entry.buffer.IsValid()) {
+        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
+            ErrorCode::InvalidData, "Buffer handle is stale or destroyed");
+    }
+    return Result<std::reference_wrapper<VulkanBuffer>>::Ok(std::ref(entry.buffer));
 }
 
 // ── Shader module ────────────────────────────────────────────────
@@ -823,15 +829,22 @@ void VulkanDevice::DestroyShaderModule(ShaderHandle handle) noexcept {
     impl_->freeShaderIndices_.push_back(handle.index);
 }
 
-VulkanShaderModule* VulkanDevice::GetShaderModule(ShaderHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return nullptr;
-    if (handle.index >= impl_->shaders_.size())
-        return nullptr;
+auto VulkanDevice::GetShaderModule(ShaderHandle handle)
+    -> Result<std::reference_wrapper<VulkanShaderModule>> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
+            ErrorCode::InvalidData, "Invalid shader handle");
+    }
+    if (handle.index >= impl_->shaders_.size()) {
+        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
+            ErrorCode::InvalidData, "Shader handle index is out of range");
+    }
     auto& entry = impl_->shaders_[handle.index];
-    if (entry.generation != handle.generation)
-        return nullptr;
-    return entry.shader.IsValid() ? &entry.shader : nullptr;
+    if (entry.generation != handle.generation || !entry.shader.IsValid()) {
+        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
+            ErrorCode::InvalidData, "Shader handle is stale or destroyed");
+    }
+    return Result<std::reference_wrapper<VulkanShaderModule>>::Ok(std::ref(entry.shader));
 }
 
 // ── Pipeline layout ──────────────────────────────────────────────
@@ -881,15 +894,22 @@ void VulkanDevice::DestroyPipelineLayout(PipelineHandle handle) noexcept {
     impl_->freePipelineLayoutIndices_.push_back(handle.index);
 }
 
-VulkanPipelineLayout* VulkanDevice::GetPipelineLayout(PipelineHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return nullptr;
-    if (handle.index >= impl_->pipelineLayouts_.size())
-        return nullptr;
+auto VulkanDevice::GetPipelineLayout(PipelineHandle handle)
+    -> Result<std::reference_wrapper<VulkanPipelineLayout>> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
+            ErrorCode::InvalidData, "Invalid pipeline layout handle");
+    }
+    if (handle.index >= impl_->pipelineLayouts_.size()) {
+        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
+            ErrorCode::InvalidData, "Pipeline layout handle index is out of range");
+    }
     auto& entry = impl_->pipelineLayouts_[handle.index];
-    if (entry.generation != handle.generation)
-        return nullptr;
-    return entry.layout.IsValid() ? &entry.layout : nullptr;
+    if (entry.generation != handle.generation || !entry.layout.IsValid()) {
+        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
+            ErrorCode::InvalidData, "Pipeline layout handle is stale or destroyed");
+    }
+    return Result<std::reference_wrapper<VulkanPipelineLayout>>::Ok(std::ref(entry.layout));
 }
 
 // ── Graphics pipeline ─────────────────────────────────────────────
@@ -908,20 +928,23 @@ auto VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     }
 
     // Validate handle ownership — all handles must be from this device.
-    auto* vertModule = GetShaderModule(desc.vertexShader);
-    if (!vertModule || !vertModule->IsValid()) {
-        return Result<PipelineHandle>::Err(ErrorCode::InvalidData,
-                                           "GraphicsPipelineDesc: invalid vertex shader handle");
+    auto vertModule = GetShaderModule(desc.vertexShader);
+    if (vertModule.IsErr()) {
+        return Result<PipelineHandle>::Err(vertModule.GetError(),
+                                           "GraphicsPipelineDesc: " +
+                                               std::string(vertModule.GetMessage()));
     }
-    auto* fragModule = GetShaderModule(desc.fragmentShader);
-    if (!fragModule || !fragModule->IsValid()) {
-        return Result<PipelineHandle>::Err(ErrorCode::InvalidData,
-                                           "GraphicsPipelineDesc: invalid fragment shader handle");
+    auto fragModule = GetShaderModule(desc.fragmentShader);
+    if (fragModule.IsErr()) {
+        return Result<PipelineHandle>::Err(fragModule.GetError(),
+                                           "GraphicsPipelineDesc: " +
+                                               std::string(fragModule.GetMessage()));
     }
-    auto* pipelineLayout = GetPipelineLayout(desc.pipelineLayout);
-    if (!pipelineLayout || !pipelineLayout->IsValid()) {
-        return Result<PipelineHandle>::Err(ErrorCode::InvalidData,
-                                           "GraphicsPipelineDesc: invalid pipeline layout handle");
+    auto pipelineLayout = GetPipelineLayout(desc.pipelineLayout);
+    if (pipelineLayout.IsErr()) {
+        return Result<PipelineHandle>::Err(pipelineLayout.GetError(),
+                                           "GraphicsPipelineDesc: " +
+                                               std::string(pipelineLayout.GetMessage()));
     }
 
     // Map RHI format to Vulkan format for the pipeline.
@@ -957,9 +980,9 @@ auto VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
 
     VulkanGraphicsPipeline::CreateInfo createInfo{};
     createInfo.device = impl_->device_;
-    createInfo.vertexShader = vertModule->GetVkShaderModule();
-    createInfo.fragmentShader = fragModule->GetVkShaderModule();
-    createInfo.pipelineLayout = pipelineLayout->GetVkPipelineLayout();
+    createInfo.vertexShader = vertModule.Unwrap().get().GetVkShaderModule();
+    createInfo.fragmentShader = fragModule.Unwrap().get().GetVkShaderModule();
+    createInfo.pipelineLayout = pipelineLayout.Unwrap().get().GetVkPipelineLayout();
     createInfo.colorAttachmentFormat = vkFormat;
     createInfo.topology = ToVkTopology(desc.topology);
     createInfo.vertexBindings = std::move(vkBindings);
@@ -1011,15 +1034,22 @@ void VulkanDevice::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
     impl_->freePipelineIndices_.push_back(handle.index);
 }
 
-VulkanGraphicsPipeline* VulkanDevice::GetGraphicsPipeline(PipelineHandle handle) noexcept {
-    if (!impl_ || !handle.IsValid())
-        return nullptr;
-    if (handle.index >= impl_->pipelines_.size())
-        return nullptr;
+auto VulkanDevice::GetGraphicsPipeline(PipelineHandle handle)
+    -> Result<std::reference_wrapper<VulkanGraphicsPipeline>> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
+            ErrorCode::InvalidData, "Invalid graphics pipeline handle");
+    }
+    if (handle.index >= impl_->pipelines_.size()) {
+        return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
+            ErrorCode::InvalidData, "Graphics pipeline handle index is out of range");
+    }
     auto& entry = impl_->pipelines_[handle.index];
-    if (entry.generation != handle.generation)
-        return nullptr;
-    return entry.pipeline.IsValid() ? &entry.pipeline : nullptr;
+    if (entry.generation != handle.generation || !entry.pipeline.IsValid()) {
+        return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
+            ErrorCode::InvalidData, "Graphics pipeline handle is stale or destroyed");
+    }
+    return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Ok(std::ref(entry.pipeline));
 }
 
 // ── Buffer info / write / copy ──────────────────────────────────
