@@ -190,19 +190,22 @@ bool Window::IsMinimized() const noexcept {
     return (SDL_GetWindowFlags(impl_->window_) & SDL_WINDOW_MINIMIZED) != 0;
 }
 
-void* Window::GetNativeHandle() const noexcept {
-    if (!impl_ || !impl_->window_)
-        return nullptr;
-    return static_cast<void*>(impl_->window_);
+auto Window::GetNativeHandle() const -> Result<void*> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void*>::Err(ErrorCode::InvalidData, "Window has no native handle");
+    }
+    return Result<void*>::Ok(static_cast<void*>(impl_->window_));
 }
 
 // ── Vulkan Surface Bridge ────────────────────────────────────────
 
 auto CreateVulkanSurface(VkInstance instance, const Window& window) -> Result<VkSurfaceKHR> {
-    auto* sdlWindow = static_cast<SDL_Window*>(window.GetNativeHandle());
-    if (!sdlWindow) {
-        return Result<VkSurfaceKHR>::Err(ErrorCode::Unknown, "Window has no native handle");
+    auto nativeHandle = window.GetNativeHandle();
+    if (nativeHandle.IsErr()) {
+        return Result<VkSurfaceKHR>::Err(nativeHandle.GetError(),
+                                         std::string(nativeHandle.GetMessage()));
     }
+    auto* sdlWindow = static_cast<SDL_Window*>(nativeHandle.Unwrap());
 
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     if (!SDL_Vulkan_CreateSurface(sdlWindow, instance, nullptr, &surface)) {

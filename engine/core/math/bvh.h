@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
+#include <utility>
 #include <vector>
 
 namespace duct {
@@ -151,7 +153,8 @@ BuildBVH(std::vector<BVHPrimitive> primitives) {
         const BVHNode& node = nodes[nodeIdx];
 
         // Test ray against node bounds
-        float t0, t1;
+        float t0 = 0.0F;
+        float t1 = 0.0F;
         if (!IntersectRayAABB(ray, node.bounds, t0, t1)) continue;
         if (t0 > tMin) continue;
 
@@ -159,7 +162,8 @@ BuildBVH(std::vector<BVHPrimitive> primitives) {
             // Leaf — test all primitives
             for (uint32_t i = 0; i < node.primitiveCount; ++i) {
                 const BVHPrimitive& prim = primitives[node.firstPrimitive + i];
-                float pt0, pt1;
+                float pt0 = 0.0F;
+                float pt1 = 0.0F;
                 if (IntersectRayAABB(ray, prim.bounds, pt0, pt1)) {
                     if (pt0 < tMin) {
                         tMin = pt0;

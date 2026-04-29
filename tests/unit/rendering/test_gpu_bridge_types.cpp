@@ -209,7 +209,9 @@ void TestUploadRequestFromVector() {
 // ---------------------------------------------------------------------------
 
 struct Vec3 {
-    float x, y, z;
+    float x = 0.0F;
+    float y = 0.0F;
+    float z = 0.0F;
 };
 
 void TestUploadRequestFromStructArray() {

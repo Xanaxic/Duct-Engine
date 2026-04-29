@@ -20,14 +20,16 @@ int main() {
     for (uint32_t x : {0u, 1u, 7u, 255u, 1023u}) {
         for (uint32_t y : {0u, 1u, 3u, 127u, 511u}) {
             uint32_t code = Morton2DEncode(x, y);
-            uint32_t rx, ry;
+            uint32_t rx = 0;
+            uint32_t ry = 0;
             Morton2DDecode(code, rx, ry);
             assert(rx == x && ry == y);
         }
     }
 
     uint32_t max2Code = Morton2DEncode(65535U, 65535U);
-    uint32_t max2X, max2Y;
+    uint32_t max2X = 0;
+    uint32_t max2Y = 0;
     Morton2DDecode(max2Code, max2X, max2Y);
     assert(max2X == 65535U && max2Y == 65535U);
     assert(TryMorton2DEncode(65536U, 0U).IsErr());
@@ -37,7 +39,9 @@ int main() {
         for (uint64_t y : {0ULL, 1ULL, 7ULL, 63ULL}) {
             for (uint64_t z : {0ULL, 1ULL, 3ULL, 31ULL}) {
                 uint64_t code = Morton3DEncode(x, y, z);
-                uint64_t rx, ry, rz;
+                uint64_t rx = 0;
+                uint64_t ry = 0;
+                uint64_t rz = 0;
                 Morton3DDecode(code, rx, ry, rz);
                 assert(rx == x && ry == y && rz == z);
             }
@@ -45,7 +49,9 @@ int main() {
     }
 
     uint64_t max3Code = Morton3DEncode(2097151ULL, 2097151ULL, 2097151ULL);
-    uint64_t max3X, max3Y, max3Z;
+    uint64_t max3X = 0;
+    uint64_t max3Y = 0;
+    uint64_t max3Z = 0;
     Morton3DDecode(max3Code, max3X, max3Y, max3Z);
     assert(max3X == 2097151ULL && max3Y == 2097151ULL && max3Z == 2097151ULL);
     assert(TryMorton3DEncode(2097152ULL, 0ULL, 0ULL).IsErr());

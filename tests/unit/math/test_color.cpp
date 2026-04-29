@@ -53,7 +53,9 @@ int main() {
 
     // HSV round-trip
     Color original{0.5F, 0.2F, 0.8F, 1.0F};
-    float h, s, v;
+    float h = 0.0F;
+    float s = 0.0F;
+    float v = 0.0F;
     original.ToHSV(h, s, v);
     Color reconstructed = Color::FromHSV(h, s, v);
     assert(AlmostEqual(reconstructed.r, original.r, 0.01F));

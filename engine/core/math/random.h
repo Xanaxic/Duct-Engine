@@ -200,7 +200,8 @@ template <typename RNG> float2 UniformInDisk(RNG& rng) {
     float v = UniformFloat(rng, -1.0f, 1.0f);
     if (u == 0.0f && v == 0.0f)
         return {0, 0};
-    float r, theta;
+    float r = 0.0F;
+    float theta = 0.0F;
     if (std::abs(u) >= std::abs(v)) {
         r = u;
         theta = (kPi / 4.0f) * (v / u);

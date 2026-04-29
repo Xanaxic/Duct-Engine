@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/error/result.h"
+
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -25,7 +27,7 @@ public:
 
     // Return the native window handle (SDL_Window*) for Vulkan surface creation.
     // This is an opaque pointer — cast to SDL_Window* when using SDL3.
-    [[nodiscard]] void* GetNativeHandle() const noexcept;
+    [[nodiscard]] auto GetNativeHandle() const -> Result<void*>;
 
 private:
     struct Impl;

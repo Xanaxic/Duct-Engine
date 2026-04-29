@@ -101,7 +101,8 @@ int main() {
     uint32_t bruteId = 0xFFFFFFFF;
     bool bruteHit = false;
     for (size_t i = 0; i < randPrims.size(); ++i) {
-        float pt0, pt1;
+        float pt0 = 0.0F;
+        float pt1 = 0.0F;
         if (IntersectRayAABB(testRay, randPrims[i].bounds, pt0, pt1)) {
             if (pt0 < bruteT) {
                 bruteT = pt0;

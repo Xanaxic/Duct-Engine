@@ -907,7 +907,7 @@ Window:
   SetSizeLimits(minW, minH, maxW, maxH)
 
   // Vulkan 关键接口
-  GetNativeHandle() → NativeWindowHandle  // HWND / X11 Window / Wayland Surface
+  GetNativeHandle() → Result<NativeWindowHandle>  // HWND / X11 Window / Wayland Surface
   GetRequiredVulkanExtensions() → string[]   // VK_KHR_surface + 平台扩展
   CreateVulkanSurface(instance: VkInstance) → Result<VkSurfaceKHR>
 

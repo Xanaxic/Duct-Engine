@@ -51,8 +51,12 @@ namespace {
 // ── Vertex data (matches vk_pipeline.h vertex layout: 24 bytes stride) ──
 
 struct TriangleVertex {
-    float posX, posY, posZ;
-    float r, g, b;
+    float posX = 0.0F;
+    float posY = 0.0F;
+    float posZ = 0.0F;
+    float r = 0.0F;
+    float g = 0.0F;
+    float b = 0.0F;
 };
 
 static_assert(sizeof(TriangleVertex) == 24);
