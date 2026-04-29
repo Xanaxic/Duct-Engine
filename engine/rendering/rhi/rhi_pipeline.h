@@ -26,16 +26,16 @@ struct VertexAttributeDesc {
 struct VertexBufferLayoutDesc {
     std::uint32_t binding = 0;
     std::uint32_t stride = 0;
-    std::span<const VertexAttributeDesc> attributes;
+    std::span<const VertexAttributeDesc> attributes{};
 };
 
 struct GraphicsPipelineDesc {
-    ShaderHandle vertexShader;
-    ShaderHandle fragmentShader;
-    PipelineHandle pipelineLayout;
+    ShaderHandle vertexShader{};
+    ShaderHandle fragmentShader{};
+    PipelineHandle pipelineLayout{};
     Format colorAttachmentFormat = Format::Undefined;
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
-    std::span<const VertexBufferLayoutDesc> vertexBuffers;
+    std::span<const VertexBufferLayoutDesc> vertexBuffers{};
     const char* debugName = nullptr;
 };
 

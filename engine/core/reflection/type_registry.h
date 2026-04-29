@@ -14,7 +14,7 @@ namespace duct {
 namespace core {
 
 struct PropertyInfo {
-    std::string name;
+    std::string name{};
     std::size_t offset = 0;      // byte offset within component struct
     std::size_t size = 0;        // size of this property in bytes
     std::uint64_t typeHash = 0;  // hash of property's type
@@ -22,10 +22,10 @@ struct PropertyInfo {
 
 struct ComponentTypeDesc {
     std::uint64_t typeHash = 0;  // hash of the type name
-    std::string typeName;        // e.g., "duct::TransformComponent"
+    std::string typeName{};      // e.g., "duct::TransformComponent"
     std::size_t size = 0;        // sizeof(ComponentType)
     std::size_t alignment = 0;   // alignof(ComponentType)
-    std::vector<PropertyInfo> properties;
+    std::vector<PropertyInfo> properties{};
 };
 
 class TypeRegistry {

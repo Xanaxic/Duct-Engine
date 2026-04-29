@@ -77,12 +77,12 @@ public:
     // ── Internal: query declarations after building ────────────
     struct PassDeclaration {
         std::string name;
-        PassType type;
+        PassType type = PassType::Graphics;
         ExecuteCallback execute;
         // Read/write resource declarations.
         struct ResourceAccess {
-            ResourceHandle resource;
-            rhi::ResourceState state;
+            ResourceHandle resource = kInvalidResourceHandle;
+            rhi::ResourceState state = rhi::ResourceState::Undefined;
         };
         std::vector<ResourceAccess> reads;
         std::vector<ResourceAccess> writes;
@@ -115,7 +115,7 @@ private:
 struct PassDesc {
     std::string name;
     PassType type = PassType::Graphics;
-    ExecuteCallback execute;
+    ExecuteCallback execute{};
 };
 
 // ── FrameGraph ───────────────────────────────────────────────────

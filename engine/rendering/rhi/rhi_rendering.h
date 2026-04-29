@@ -38,7 +38,7 @@ struct RenderingColorAttachment {
 // Rendering info passed to BeginRendering.
 // v0: single color attachment, no depth.
 struct RenderingInfo {
-    RenderingColorAttachment colorAttachment;
+    RenderingColorAttachment colorAttachment{};
     std::uint32_t renderWidth = 0;
     std::uint32_t renderHeight = 0;
 };

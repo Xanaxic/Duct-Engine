@@ -30,8 +30,8 @@ struct RenderingConfig {
 /// Engine startup configuration.
 /// Owns Window and Rendering config. Defaults are safe for Phase 0 clear-color.
 struct EngineConfig {
-    WindowConfig window;
-    RenderingConfig rendering;
+    WindowConfig window{};
+    RenderingConfig rendering{};
 };
 
 /// Load EngineConfig from the Phase 0 TOML-compatible config file.

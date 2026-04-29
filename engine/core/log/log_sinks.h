@@ -12,8 +12,8 @@ namespace log {
 struct LogEntry {
     Level level = Level::Info;
     const char* category = "Default";
-    std::string message;
-    std::chrono::system_clock::time_point timestamp;
+    std::string message{};
+    std::chrono::system_clock::time_point timestamp{};
     const char* file = "";
     int line = 0;
 };
