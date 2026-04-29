@@ -1,6 +1,7 @@
 #include "application.h"
 #include "application_internal.h"
 #include "game_loop.h"
+#include "textured_quad_render_path.h"
 #include "triangle_render_path.h"
 
 #include "engine/core/config/engine_config.h"
@@ -32,15 +33,19 @@ Application::Impl::Impl(config::EngineConfig config,
                         platform::Window window,
                         std::unique_ptr<rhi::RHIDevice> rhiDevice,
                         std::unique_ptr<TriangleRenderPath> trianglePath,
+                        std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath,
                         bool renderingEnabled,
-                        bool useTrianglePath)
+                        bool useTrianglePath,
+                        bool useTexturedQuadPath)
     : config_(std::move(config)),
       platform_(std::move(platform)),
       window_(std::move(window)),
       rhiDevice_(std::move(rhiDevice)),
       trianglePath_(std::move(trianglePath)),
+      texturedQuadPath_(std::move(texturedQuadPath)),
       renderingEnabled_(renderingEnabled),
-      useTrianglePath_(useTrianglePath) {}
+      useTrianglePath_(useTrianglePath),
+      useTexturedQuadPath_(useTexturedQuadPath) {}
 
 namespace {
 
@@ -135,26 +140,44 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
+    // Resolve shader directory.
+    std::string shaderDir = config.rendering.shaderDir;
+    if (shaderDir.empty() || shaderDir == "shaders") {
+        shaderDir = DUCT_SHADER_DIR;
+    }
+
     bool useTrianglePath = false;
     std::unique_ptr<TriangleRenderPath> trianglePath;
+    bool useTexturedQuadPath = false;
+    std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath;
 
-    // Create triangle render path if mode is "triangle".
-    if (rhiDevice && config.rendering.mode == "triangle") {
-        std::string shaderDir = config.rendering.shaderDir;
-        if (shaderDir.empty() || shaderDir == "shaders") {
-            shaderDir = DUCT_SHADER_DIR;
+    // Create render paths based on mode.
+    if (rhiDevice) {
+        if (config.rendering.mode == "triangle") {
+            auto triangleResult = TriangleRenderPath::Create(*rhiDevice, shaderDir);
+            if (triangleResult.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory, "Triangle render path creation failed: %s",
+                               std::string(triangleResult.GetMessage()).c_str());
+                return Result<Application>::Err(triangleResult.GetError(),
+                                                "Failed to create triangle render path: " +
+                                                    std::string(triangleResult.GetMessage()));
+            }
+            trianglePath = std::move(triangleResult).Unwrap();
+            useTrianglePath = true;
+            DUCT_LOG_INFO(kLogCategory, "Triangle render path created");
+        } else if (config.rendering.mode == "textured_quad") {
+            auto quadResult = TexturedQuadRenderPath::Create(*rhiDevice, shaderDir);
+            if (quadResult.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory, "Textured quad render path creation failed: %s",
+                               std::string(quadResult.GetMessage()).c_str());
+                return Result<Application>::Err(quadResult.GetError(),
+                                                "Failed to create textured quad render path: " +
+                                                    std::string(quadResult.GetMessage()));
+            }
+            texturedQuadPath = std::move(quadResult).Unwrap();
+            useTexturedQuadPath = true;
+            DUCT_LOG_INFO(kLogCategory, "Textured quad render path created");
         }
-        auto triangleResult = TriangleRenderPath::Create(*rhiDevice, shaderDir);
-        if (triangleResult.IsErr()) {
-            DUCT_LOG_ERROR(kLogCategory, "Triangle render path creation failed: %s",
-                           std::string(triangleResult.GetMessage()).c_str());
-            return Result<Application>::Err(triangleResult.GetError(),
-                                            "Failed to create triangle render path: " +
-                                                std::string(triangleResult.GetMessage()));
-        }
-        trianglePath = std::move(triangleResult).Unwrap();
-        useTrianglePath = true;
-        DUCT_LOG_INFO(kLogCategory, "Triangle render path created");
     }
 
     auto impl = std::make_unique<Impl>(std::move(config),
@@ -162,8 +185,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                        std::move(window),
                                        std::move(rhiDevice),
                                        std::move(trianglePath),
+                                       std::move(texturedQuadPath),
                                        desc.enableRendering,
-                                       useTrianglePath);
+                                       useTrianglePath,
+                                       useTexturedQuadPath);
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
     return Result<Application>::Ok(Application(std::move(impl)));
@@ -194,6 +219,7 @@ Application::~Application() {
     // 1. Wait for GPU work, then destroy resources that borrow the RHI device.
     if (impl_->rhiDevice_) {
         impl_->rhiDevice_->WaitIdle();
+        impl_->texturedQuadPath_.reset();
         impl_->trianglePath_.reset();
         impl_->rhiDevice_.reset();
         DUCT_LOG_INFO(kLogCategory, "RHI device shut down");

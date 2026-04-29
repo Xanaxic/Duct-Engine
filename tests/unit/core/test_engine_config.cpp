@@ -31,6 +31,7 @@ static void TestDefaultConfig() {
     assert(config.rendering.validation == true);
     assert(config.rendering.vsync == "mailbox");
     assert(config.rendering.mode == "clear");
+    assert(config.rendering.shaderDir == "shaders");
 }
 
 // Test 2: Load from a valid TOML file
@@ -123,6 +124,28 @@ static void TestMalformedValuesReturnError() {
     std::filesystem::remove(path);
 }
 
+static void TestShaderDirParsing() {
+    const auto path = MakeTempPath("duct_engine_config_shader_dir.toml");
+    WriteFile(path,
+        "[rendering]\n"
+        "shader_dir = \"custom_shaders\"\n");
+    auto result = LoadEngineConfig(path.string().c_str());
+    assert(result.IsOk());
+    assert(result.Unwrap().rendering.shaderDir == "custom_shaders");
+    std::filesystem::remove(path);
+}
+
+static void TestEmptyShaderDirReturnsError() {
+    const auto path = MakeTempPath("duct_engine_config_empty_shader_dir.toml");
+    WriteFile(path,
+        "[rendering]\n"
+        "shader_dir = \"\"\n");
+    auto result = LoadEngineConfig(path.string().c_str());
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::FileCorrupted);
+    std::filesystem::remove(path);
+}
+
 static void TestInvalidVsyncReturnsError() {
     const auto path = MakeTempPath("duct_engine_config_bad_vsync.toml");
     WriteFile(path,
@@ -142,6 +165,8 @@ int main() {
     TestClearColorParsing();
     TestMalformedValuesReturnError();
     TestInvalidVsyncReturnsError();
+    TestShaderDirParsing();
+    TestEmptyShaderDirReturnsError();
 
     std::printf("All EngineConfig tests passed.\n");
     return 0;

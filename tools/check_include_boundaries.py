@@ -133,6 +133,23 @@ RULES: List[Rule] = [
         ],
         "test_triangle_frame_graph.cpp must not include Vulkan backend headers",
     ),
+    # Textured quad integration test must NOT include Vulkan backend directly
+    (
+        "tests/integration/rendering/test_textured_quad.cpp",
+        [
+            r'"engine/rendering/vulkan/',
+        ],
+        "test_textured_quad.cpp must not include Vulkan backend headers",
+    ),
+    # GPU integration tests may include <vulkan/vulkan.h> only for GPU probe;
+    # they must NOT include Vulkan backend implementation headers
+    (
+        "tests/integration/**",
+        [
+            r'"engine/rendering/vulkan/',
+        ],
+        "GPU integration tests must not include Vulkan backend headers",
+    ),
 ]
 
 # Regex to match #include directives

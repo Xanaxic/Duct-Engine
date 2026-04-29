@@ -19,6 +19,7 @@ namespace duct {
 namespace app {
 
 class TriangleRenderPath;
+class TexturedQuadRenderPath;
 
 struct Application::Impl {
     Impl(config::EngineConfig config,
@@ -26,8 +27,10 @@ struct Application::Impl {
          platform::Window window,
          std::unique_ptr<rhi::RHIDevice> rhiDevice,
          std::unique_ptr<TriangleRenderPath> trianglePath,
+         std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath,
          bool renderingEnabled,
-         bool useTrianglePath);
+         bool useTrianglePath,
+         bool useTexturedQuadPath);
 
     config::EngineConfig config_;
     platform::Platform platform_;
@@ -36,9 +39,11 @@ struct Application::Impl {
     platform::Timer timer_;
     std::unique_ptr<rhi::RHIDevice> rhiDevice_;
     std::unique_ptr<TriangleRenderPath> trianglePath_;
+    std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath_;
     bool shouldQuit_ = false;
     bool renderingEnabled_ = true;
     bool useTrianglePath_ = false;
+    bool useTexturedQuadPath_ = false;
 };
 
 } // namespace app

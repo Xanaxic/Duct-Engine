@@ -218,11 +218,23 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
                         MakeParseError(lineNumber, key, value));
                 }
                 std::string mode = ToLowerAscii(std::move(parsed).Unwrap());
-                if (mode != "clear" && mode != "triangle") {
+                if (mode != "clear" && mode != "triangle" && mode != "textured_quad") {
                     return Result<EngineConfig>::Err(ErrorCode::FileCorrupted,
-                        "Invalid rendering mode: " + mode + " (expected 'clear' or 'triangle')");
+                        "Invalid rendering mode: " + mode + " (expected 'clear', 'triangle', or 'textured_quad')");
                 }
                 config.rendering.mode = std::move(mode);
+            } else if (key == "shader_dir") {
+                auto parsed = ParseQuotedString(value);
+                if (parsed.IsErr()) {
+                    return Result<EngineConfig>::Err(parsed.GetError(),
+                        MakeParseError(lineNumber, key, value));
+                }
+                std::string dir = std::move(parsed).Unwrap();
+                if (dir.empty()) {
+                    return Result<EngineConfig>::Err(ErrorCode::FileCorrupted,
+                        "shader_dir must not be empty");
+                }
+                config.rendering.shaderDir = std::move(dir);
             } else {
                 DUCT_LOG_DEBUG(kLogCat, "Unknown rendering config key: %s", key.c_str());
             }

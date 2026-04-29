@@ -4,6 +4,8 @@ add_library(duct_application STATIC
     application_internal.h
     game_loop.h
     game_loop.cpp
+    textured_quad_render_path.h
+    textured_quad_render_path.cpp
     triangle_render_path.h
     triangle_render_path.cpp
 )
@@ -35,6 +37,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     application_internal.h
     game_loop.h
     game_loop.cpp
+    textured_quad_render_path.h
+    textured_quad_render_path.cpp
     triangle_render_path.h
     triangle_render_path.cpp
 )

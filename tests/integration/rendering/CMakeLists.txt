@@ -38,3 +38,27 @@ set_tests_properties(duct_test_triangle_frame_graph PROPERTIES
     LABELS "integration;vulkan;gpu;window"
     DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
 )
+
+add_executable(duct_test_textured_quad
+    test_textured_quad.cpp
+)
+
+target_link_libraries(duct_test_textured_quad PRIVATE
+    duct_core
+    duct_platform
+    duct_rhi
+    duct_frame_graph
+    duct_gpu_bridge
+)
+
+duct_set_target_warnings(duct_test_textured_quad)
+
+target_compile_definitions(duct_test_textured_quad PRIVATE
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+)
+
+add_test(NAME duct_test_textured_quad COMMAND duct_test_textured_quad)
+set_tests_properties(duct_test_textured_quad PROPERTIES
+    LABELS "integration;vulkan;gpu;window"
+    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+)
