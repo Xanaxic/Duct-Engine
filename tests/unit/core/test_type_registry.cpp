@@ -217,6 +217,79 @@ static void TestStringOwnership() {
     assert(type.typeHash == 14001);
 }
 
+// Test 15: PropertyInfo new fields have correct defaults
+static void TestPropertyInfoDefaults() {
+    PropertyInfo info;
+    assert(info.name.empty());
+    assert(info.offset == 0);
+    assert(info.size == 0);
+    assert(info.typeHash == 0);
+    assert(info.type == PropertyType::Unknown);
+    assert(info.hints == PropertyHints::None);
+    assert(info.version == 1);
+}
+
+// Test 16: PropertyHints bitwise OR
+static void TestPropertyHintsBitwiseOr() {
+    auto result = PropertyHints::ReadOnly | PropertyHints::Hidden;
+    auto expected = static_cast<PropertyHints>(
+        static_cast<std::uint32_t>(PropertyHints::ReadOnly) |
+        static_cast<std::uint32_t>(PropertyHints::Hidden));
+    assert(result == expected);
+}
+
+// Test 17: PropertyHints bitwise AND
+static void TestPropertyHintsBitwiseAnd() {
+    auto combined = PropertyHints::ReadOnly | PropertyHints::Hidden | PropertyHints::Transient;
+    auto result = combined & PropertyHints::Hidden;
+    assert(result == PropertyHints::Hidden);
+}
+
+// Test 18: PropertyHints |=
+static void TestPropertyHintsOrAssign() {
+    PropertyHints hints = PropertyHints::None;
+    hints |= PropertyHints::ReadOnly;
+    assert((hints & PropertyHints::ReadOnly) == PropertyHints::ReadOnly);
+    hints |= PropertyHints::Hidden;
+    assert((hints & PropertyHints::Hidden) == PropertyHints::Hidden);
+}
+
+// Test 19: PropertyHints &=
+static void TestPropertyHintsAndAssign() {
+    PropertyHints hints = PropertyHints::ReadOnly | PropertyHints::Hidden;
+    hints &= PropertyHints::ReadOnly;
+    assert(hints == PropertyHints::ReadOnly);
+}
+
+// Test 20: ComponentTypeDesc schemaVersion defaults to 1
+static void TestComponentTypeDescSchemaVersionDefault() {
+    ComponentTypeDesc desc;
+    assert(desc.schemaVersion == 1);
+}
+
+// Test 21: ForEachComponent iterates all registered types
+static void TestForEachComponent() {
+    TypeRegistry reg;
+    assert(reg.RegisterComponent(MakeValidDesc(15001, "ForEachA")).IsOk());
+    assert(reg.RegisterComponent(MakeValidDesc(15002, "ForEachB")).IsOk());
+    assert(reg.RegisterComponent(MakeValidDesc(15003, "ForEachC")).IsOk());
+
+    int count = 0;
+    reg.ForEachComponent([&count](const ComponentTypeDesc& desc) {
+        assert(!desc.typeName.empty());
+        ++count;
+    });
+    assert(count == 3);
+}
+
+// Test 22: ForEachComponent on empty registry calls nothing
+static void TestForEachComponentEmpty() {
+    TypeRegistry reg;
+    int count = 0;
+    reg.ForEachComponent([&count](const ComponentTypeDesc&) { ++count; });
+    assert(count == 0);
+}
+
 int main() {
     TestRegisterAndRetrieveByHash();
     TestRegisterAndRetrieveByName();
@@ -232,6 +305,14 @@ int main() {
     TestLookupNonExistentHash();
     TestLookupNonExistentName();
     TestStringOwnership();
+    TestPropertyInfoDefaults();
+    TestPropertyHintsBitwiseOr();
+    TestPropertyHintsBitwiseAnd();
+    TestPropertyHintsOrAssign();
+    TestPropertyHintsAndAssign();
+    TestComponentTypeDescSchemaVersionDefault();
+    TestForEachComponent();
+    TestForEachComponentEmpty();
 
     return 0;
 }
