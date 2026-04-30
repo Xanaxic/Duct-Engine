@@ -1,4 +1,8 @@
-# Duct Engine — Copilot Instructions
+# Duct Engine — Workspace AI Instructions
+
+**Scope:** This file is the **repository-wide** entry policy for any AI coding assistant working in this repo—including **GitHub Copilot**, **Cursor**, **Claude Code**, and others—not Copilot-only.
+
+**Why this path:** The file stays at `.github/copilot-instructions.md` so **GitHub Copilot** can auto-load it. Other tools should still treat it as the same mandatory short ruleset (see also root `AGENTS.md` and `CLAUDE.md`).
 
 ## Mandatory Read Order
 

@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+**Repository-wide policy** (applies to every assistant, not only Claude): read **`.github/copilot-instructions.md`** first for the short mandatory read order and non-negotiable rules, then the engineering docs below.
+
 ## Project Overview
 
 Duct Engine — C++20 3D game engine (PC: Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, ECS (EnTT-based), Jolt Physics, Lua scripting, ImGui editor + runtime UI. **Phase 0 is complete** (Tasks 0-13); Phase 1 rendering-core work is underway.
@@ -64,7 +66,7 @@ config/              # engine.toml (CVar defaults)
 cmake/               # Shared CMake modules (CompilerWarnings, DuctConfig)
 docs/
 ├── architecture/    # 39 architecture design docs (authoritative for design decisions)
-├── engineering/     # Agent coding guidelines (3-layer: copilot → base → overrides)
+├── engineering/     # Agent coding guidelines (3-layer: workspace AI entry → base → overrides)
 └── implementation/  # Phase-0 implementation plan
 ```
 
@@ -73,9 +75,10 @@ docs/
 ## Mandatory Pre-Coding Checklist
 
 Before writing any code in this repo, read in order:
-1. Relevant module doc(s) under `docs/architecture/` — every module has a doc following the template: 职责 → 依赖 → 模块划分 → 接口 → 设计决策
-2. `docs/engineering/agent-coding-guidelines.md` — universal coding rules
-3. `docs/engineering/project-coding-overrides.md` — project-specific overrides (currently none)
+1. `.github/copilot-instructions.md` — workspace AI entry (short mandatory order + non-negotiables; same file for Copilot/Cursor/others)
+2. Relevant module doc(s) under `docs/architecture/` — every module has a doc following the template: 职责 → 依赖 → 模块划分 → 接口 → 设计决策
+3. `docs/engineering/agent-coding-guidelines.md` — universal coding rules
+4. `docs/engineering/project-coding-overrides.md` — project-specific overrides (currently none)
 
 ## Code Conventions (Non-Negotiable)
 

@@ -7,7 +7,7 @@
 
 1. 只写差异，不复制 Base 全文。
 2. 未在本文档声明的规则，默认沿用 Base。
-3. 冲突时遵循优先级：用户要求 > `.github/copilot-instructions.md` > 本覆盖文档 > Base。
+3. 冲突时遵循优先级：用户要求 > 工作区 AI 入口（`.github/copilot-instructions.md`）> 本覆盖文档 > Base。
 4. 所有覆盖项必须写明原因与生效范围。
 
 ## 覆盖项格式

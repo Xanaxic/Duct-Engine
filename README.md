@@ -58,7 +58,7 @@ Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前�
 
 为保证后续多 Agent 协作时风格一致、可审计、可维护，仓库内统一遵循：
 
-- Agent 入口规则：[.github/copilot-instructions.md](.github/copilot-instructions.md)
+- 工作区 AI 入口（各助手共用；路径保留给 GitHub Copilot）：[.github/copilot-instructions.md](.github/copilot-instructions.md)
 - 主规范文档：[docs/engineering/agent-coding-guidelines.md](docs/engineering/agent-coding-guidelines.md)
 - 项目覆盖模板：[docs/engineering/project-coding-overrides.md](docs/engineering/project-coding-overrides.md)
 - 新项目接入清单：[docs/engineering/new-project-agent-setup-checklist.md](docs/engineering/new-project-agent-setup-checklist.md)

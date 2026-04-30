@@ -1,0 +1,8 @@
+---
+description: Duct Engine — mandatory workspace AI policy (same as .github/copilot-instructions.md)
+alwaysApply: true
+---
+
+Before implementing changes, follow the repository **workspace AI entry**: [.github/copilot-instructions.md](.github/copilot-instructions.md) (mandatory read order, non-negotiable rules, build/test baseline). Then `docs/engineering/agent-coding-guidelines.md` and `docs/engineering/project-coding-overrides.md` when applicable.
+
+The `.github/` path is kept for GitHub Copilot auto-discovery; content applies to all assistants.

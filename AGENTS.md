@@ -3,7 +3,7 @@
 > Status Update (2026-04-28)
 >
 > The repository is in active implementation. Phase 0 is complete, and Phase 1 rendering-core work is underway. For all coding tasks, the authoritative agent behavior and code style rules are:
-> - `.github/copilot-instructions.md`
+> - **Workspace AI entry** (all assistants): `.github/copilot-instructions.md` — short mandatory order + rules; path kept for GitHub Copilot discovery
 > - `docs/engineering/agent-coding-guidelines.md`
 > - `docs/engineering/project-coding-overrides.md` (if non-empty)
 >

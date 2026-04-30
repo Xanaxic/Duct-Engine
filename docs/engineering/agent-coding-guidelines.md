@@ -12,7 +12,7 @@
 当规则冲突时，按以下顺序决策：
 
 1. 用户当次明确要求
-2. `.github/copilot-instructions.md`
+2. 工作区 AI 入口：`.github/copilot-instructions.md`（全助手通用；路径保留供 GitHub Copilot 自动发现）
 3. 本文档（`docs/engineering/agent-coding-guidelines.md`）
 4. 对应架构文档（`docs/architecture/`）
 5. 通用语言/工具默认规范
@@ -51,7 +51,10 @@
 
 ### 4.2 C++20 写法取舍（强约束）
 
-Agent 写新代码时必须主动应用本节规则；不要等 `clang-tidy` 提示后才处理。`clang-tidy` 只是发现问题和校验一致性的工具，不是自动重写规范。无论是否运行静态检查，都必须按可读性、安全性、性能和 diff 成本综合判断。
+本节规则在**落笔时**就要遵守，不假设本地或 CI 会运行 `clang-tidy`、也不假设后续有人按诊断逐条“修风格”。**不得以“稍后再跑静态分析”为由**省略本节。有冲突时优先顺序：**安全与 ABI 正确性** → **可读性** → **性能** → **本次 diff 范围与可验证性**（与 §7 一致）。`clang-tidy` 在仓库中用于合并前**复核与一致性**，不能代替你对上述取舍的判断。
+
+- **新写代码**：默认按下列条款执行。
+- **修改已有代码**：只动与任务直接相关的区域；禁止借题全文件/全仓库“现代化”（与条 1、10 同旨）。
 
 1. 禁止为了迎合工具或统一风格而做全仓库迁移；同一次变更只处理与任务相关、收益明确、可验证的代码。
 2. 返回类型写法以可读性为准，不追求全局 trailing return。`int main()`、简单测试函数、短小 getter、数学函数等应保留更自然的返回类型写法；只有模板依赖返回类型、复杂嵌套返回类型或局部一致性明显受益时才使用 trailing return。
@@ -63,9 +66,11 @@ Agent 写新代码时必须主动应用本节规则；不要等 `clang-tidy` 提
    - 二进制布局、外部 ABI、宏/trait 测试、运行时 arena（如 `std::unique_ptr<std::byte[]>`）不要为消警告机械改。
 6. GPU/IO 字节视图优先用 `std::as_bytes(std::span{data})`，避免手写 `reinterpret_cast<const std::byte*>` + `sizeof(...)` 的双重协议。
 7. 裸 `new` / `delete`、无效 `std::move`、可避免的 callback 拷贝、返回值应检查但未 `[[nodiscard]]`、路径/字符串安全判断等，属于优先处理项。
-8. 公共枚举底层类型、handle/flag 类型大小可能影响 ABI、序列化、位运算或调试可读性；不得仅因工具认为“可以更小”就改小底层类型。
-9. 不要通过禁用检查、添加大面积 `NOLINT` 或重排无关代码来“修复”工具提示。确需抑制时，必须在同一行说明为什么该提示在此处不适用。
+8. 公共枚举底层类型、handle/flag 类型大小可能影响 ABI、序列化、位运算或调试可读性；不得仅因工具或诊断认为“可以更小”就改小底层类型。
+9. 不要为消除诊断而禁用检查、堆叠 `NOLINT`、重排无关代码。确需抑制时，必须在同一行说明该规则在此处不适用的原因。
 10. 运行格式化时只格式化本次实际修改的文件；不要为了 modernization 顺手全仓库格式化。
+
+**本节相关改动完成前自检（Agent 宜逐项对照）：** API/ABI 与边界类型是否显式；GPU/字节访问是否优先 `std::as_bytes` + `std::span`；是否误用 `auto` 掩盖宽度或句柄语义；本次变更是否仍限于任务范围、未借机改无关风格；若留下告警抑制，是否单行有据、而非大面积静默。
 
 ## 5. 架构与设计约束（强约束）
 
@@ -138,7 +143,7 @@ Agent 写新代码时必须主动应用本节规则；不要等 `clang-tidy` 提
 
 为避免不同项目风格漂移，建议所有项目统一采用三层文件结构：
 
-1. `.github/copilot-instructions.md`：Agent 启动入口（短规则）
+1. `.github/copilot-instructions.md`：工作区 AI 入口（短规则，Copilot / Cursor / Claude Code 等共用；路径保留供 Copilot 发现）
 2. `docs/engineering/agent-coding-guidelines.md`：通用基线（本文档）
 3. `docs/engineering/project-coding-overrides.md`：项目差异化覆盖（可选）
 
