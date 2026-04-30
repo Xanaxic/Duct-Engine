@@ -150,6 +150,41 @@ RULES: List[Rule] = [
         ],
         "GPU integration tests must not include Vulkan backend headers",
     ),
+    # ECS must NOT depend on Rendering/Platform/Application
+    (
+        "engine/ecs/**",
+        [
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/application/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r"<SDL3/",
+            r'"SDL3/',
+            r"<SDL_",
+            r'"SDL_',
+        ],
+        "engine/ecs must not include rendering, platform, application, SDL, or Vulkan headers",
+    ),
+    # Serialization must NOT depend on ECS/Rendering/Platform/Application
+    (
+        "engine/serialization/**",
+        [
+            r'"engine/ecs/',
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/application/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r"<SDL3/",
+            r'"SDL3/',
+            r"<SDL_",
+            r'"SDL_',
+            r"<entt/",
+            r'"entt/',
+        ],
+        "engine/serialization must not include ECS, rendering, platform, application, SDL, Vulkan, or EnTT headers",
+    ),
 ]
 
 # Regex to match #include directives

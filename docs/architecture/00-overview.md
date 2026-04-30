@@ -125,6 +125,8 @@
 
 > **Note:** Phase 0 uses a handwritten CameraView struct (not ECS Camera component) as a placeholder to enable triangle rendering before ECS is implemented. In Phase 2, this is replaced with the ECS-based Camera system (see 24-camera.md).
 
+> **Phase 2 Batch 1 (2026-04-30):** ECS (`duct_ecs`) and Serialization (`duct_serialization`) targets are implemented. EntityHandle, World, System, ECB, ComponentTraits, reflection macros, BinaryWriter/Reader, and schema evolution all have unit test coverage. 75 CTest entries pass, include boundaries clean.
+
 ---
 
 ## 目录结构

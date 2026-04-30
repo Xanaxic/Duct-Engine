@@ -4,7 +4,7 @@
 
 数据来源：逐个读取 `docs/architecture/` 下所有模块文档的「依赖」章节，结合 `00-overview.md` 层级模型校正。
 
-当前已实现并与 CMake 对齐的库/可执行文件 target：`duct_core`、`duct_platform`、`duct_rhi`、`duct_frame_graph`、`duct_gpu_bridge`、`duct_application`、`duct_runtime`、`duct_editor`。
+当前已实现并与 CMake 对齐的库/可执行文件 target：`duct_core`、`duct_platform`、`duct_rhi`、`duct_frame_graph`、`duct_gpu_bridge`、`duct_ecs`、`duct_serialization`、`duct_application`、`duct_runtime`、`duct_editor`。
 
 > **⚠ 关键变更**：原单体 `duct_renderer` 已拆分为 `duct_rhi` + `duct_frame_graph` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess`。旧引用均无效。见 §7 废弃模块。
 
