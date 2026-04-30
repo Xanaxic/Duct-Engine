@@ -1,21 +1,19 @@
 #pragma once
 
-#include "engine/rendering/rhi/rhi_resource_desc.h"
-#include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
 
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // Vulkan buffer wrapper using raw vkAllocateMemory (no VMA).
 // Move-only. Destructor releases Vulkan resources.
 class VulkanBuffer {
-public:
+  public:
     VulkanBuffer() noexcept = default;
     ~VulkanBuffer();
 
@@ -25,9 +23,8 @@ public:
     auto operator=(VulkanBuffer&& other) noexcept -> VulkanBuffer&;
 
     // Create buffer from RHI descriptor.
-    static auto Create(VkPhysicalDevice physicalDevice,
-                       VkDevice device,
-                       const BufferDesc& desc) -> Result<VulkanBuffer>;
+    static auto Create(VkPhysicalDevice physicalDevice, VkDevice device, const BufferDesc& desc)
+        -> Result<VulkanBuffer>;
 
     // Map CPU-visible memory. Returns pointer valid until Unmap().
     auto Map() -> Result<void*>;
@@ -41,11 +38,8 @@ public:
     [[nodiscard]] bool IsMappable() const noexcept { return isMappable_; }
     [[nodiscard]] bool IsValid() const noexcept { return buffer_ != VK_NULL_HANDLE; }
 
-private:
-    VulkanBuffer(VkDevice device,
-                 VkBuffer buffer,
-                 VkDeviceMemory memory,
-                 VkDeviceSize size,
+  private:
+    VulkanBuffer(VkDevice device, VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize size,
                  bool isMappable);
 
     void Destroy() noexcept;
@@ -59,6 +53,4 @@ private:
     bool mapped_ = false;
 };
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

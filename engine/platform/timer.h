@@ -3,11 +3,10 @@
 #include <chrono>
 #include <cstdint>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
 class Timer {
-public:
+  public:
     Timer() noexcept;
     ~Timer() = default;
 
@@ -23,7 +22,7 @@ public:
     double GetTotalTime() const noexcept;
     std::uint64_t GetFrameCount() const noexcept;
 
-private:
+  private:
     static constexpr float kMaxDeltaTime = 0.25f;
     static constexpr float kSmoothAlpha = 0.05f;
 
@@ -35,5 +34,4 @@ private:
     std::chrono::steady_clock::time_point lastTime_;
 };
 
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform

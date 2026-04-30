@@ -1,8 +1,8 @@
 #pragma once
 
 #include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
 
 #include <vulkan/vulkan.h>
 
@@ -12,9 +12,7 @@
 #include <span>
 #include <vector>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 class VulkanBuffer;
 class VulkanCommandList;
@@ -31,10 +29,10 @@ class VulkanTexture;
 // Full VulkanDevice implementation.
 // PIMPL — Vulkan types are hidden from the public RHI header.
 class VulkanDevice final : public RHIDevice {
-public:
+  public:
     // Factory — creates instance, device, surface, and swapchain.
-    static auto Create(const RHIConfig& config,
-                       const platform::Window& window) -> Result<std::unique_ptr<VulkanDevice>>;
+    static auto Create(const RHIConfig& config, const platform::Window& window)
+        -> Result<std::unique_ptr<VulkanDevice>>;
 
     VulkanDevice() noexcept;
     ~VulkanDevice() override;
@@ -59,17 +57,12 @@ public:
     auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> override;
     void DestroyBuffer(BufferHandle handle) noexcept override;
     auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> override;
-    auto WriteBuffer(BufferHandle handle,
-                     std::uint64_t offset,
-                     std::span<const std::byte> data) -> Result<void> override;
-    auto CopyBuffer(BufferHandle src,
-                    BufferHandle dst,
-                    std::uint64_t srcOffset,
-                    std::uint64_t dstOffset,
-                    std::uint64_t size) -> Result<void> override;
-    auto CopyBufferToTexture(BufferHandle src,
-                              TextureHandle dst,
-                              const BufferTextureCopyRegion& region) -> Result<void> override;
+    auto WriteBuffer(BufferHandle handle, std::uint64_t offset, std::span<const std::byte> data)
+        -> Result<void> override;
+    auto CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
+                    std::uint64_t dstOffset, std::uint64_t size) -> Result<void> override;
+    auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
+                             const BufferTextureCopyRegion& region) -> Result<void> override;
 
     // ── Shader module ────────────────────────────────────────────
     auto CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> override;
@@ -80,7 +73,8 @@ public:
     void DestroyPipelineLayout(PipelineHandle handle) noexcept override;
 
     // ── Graphics pipeline ─────────────────────────────────────────
-    auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) -> Result<PipelineHandle> override;
+    auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
+        -> Result<PipelineHandle> override;
     void DestroyGraphicsPipeline(PipelineHandle handle) noexcept override;
 
     // ── Texture / Sampler ────────────────────────────────────────
@@ -123,14 +117,11 @@ public:
         -> Result<std::reference_wrapper<VulkanSampler>>;
     [[nodiscard]] auto GetDescriptorLayout(DescriptorLayoutHandle handle)
         -> Result<std::reference_wrapper<VulkanDescriptorLayout>>;
-    [[nodiscard]] auto GetDescriptorSet(DescriptorSetHandle handle)
-        -> Result<VkDescriptorSet>;
+    [[nodiscard]] auto GetDescriptorSet(DescriptorSetHandle handle) -> Result<VkDescriptorSet>;
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

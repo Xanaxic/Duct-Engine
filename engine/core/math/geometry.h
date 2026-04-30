@@ -8,8 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct Ray {
     float3 origin{};
@@ -228,5 +227,4 @@ enum class FrustumTest {
     return f;
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

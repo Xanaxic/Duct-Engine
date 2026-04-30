@@ -10,8 +10,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // ---------------------------------------------------------------------------
 // Scalar classification & safe math
@@ -54,10 +53,8 @@ namespace math {
 // ---------------------------------------------------------------------------
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-[[nodiscard]] constexpr bool NearlyEqual(
-    float a, float b,
-    float absEpsilon = kEpsilon,
-    float relEpsilon = kEpsilon) {
+[[nodiscard]] constexpr bool NearlyEqual(float a, float b, float absEpsilon = kEpsilon,
+                                         float relEpsilon = kEpsilon) {
     float diff = a > b ? a - b : b - a;
     if (diff <= absEpsilon) {
         return true;
@@ -69,10 +66,8 @@ namespace math {
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-[[nodiscard]] constexpr bool NearlyEqual(
-    double a, double b,
-    double absEpsilon = kEpsilonD,
-    double relEpsilon = kEpsilonD) {
+[[nodiscard]] constexpr bool NearlyEqual(double a, double b, double absEpsilon = kEpsilonD,
+                                         double relEpsilon = kEpsilonD) {
     double diff = a > b ? a - b : b - a;
     if (diff <= absEpsilon) {
         return true;
@@ -87,41 +82,33 @@ namespace math {
 // Vector epsilon comparison (element-wise)
 // ---------------------------------------------------------------------------
 
-[[nodiscard]] constexpr bool NearlyEqual(
-    float2 a, float2 b,
-    float absEpsilon = kEpsilon,
-    float relEpsilon = kEpsilon) {
-    return NearlyEqual(a.x, b.x, absEpsilon, relEpsilon)
-        && NearlyEqual(a.y, b.y, absEpsilon, relEpsilon);
+[[nodiscard]] constexpr bool NearlyEqual(float2 a, float2 b, float absEpsilon = kEpsilon,
+                                         float relEpsilon = kEpsilon) {
+    return NearlyEqual(a.x, b.x, absEpsilon, relEpsilon) &&
+           NearlyEqual(a.y, b.y, absEpsilon, relEpsilon);
 }
 
-[[nodiscard]] constexpr bool NearlyEqual(
-    float3 a, float3 b,
-    float absEpsilon = kEpsilon,
-    float relEpsilon = kEpsilon) {
-    return NearlyEqual(a.x, b.x, absEpsilon, relEpsilon)
-        && NearlyEqual(a.y, b.y, absEpsilon, relEpsilon)
-        && NearlyEqual(a.z, b.z, absEpsilon, relEpsilon);
+[[nodiscard]] constexpr bool NearlyEqual(float3 a, float3 b, float absEpsilon = kEpsilon,
+                                         float relEpsilon = kEpsilon) {
+    return NearlyEqual(a.x, b.x, absEpsilon, relEpsilon) &&
+           NearlyEqual(a.y, b.y, absEpsilon, relEpsilon) &&
+           NearlyEqual(a.z, b.z, absEpsilon, relEpsilon);
 }
 
-[[nodiscard]] constexpr bool NearlyEqual(
-    float4 a, float4 b,
-    float absEpsilon = kEpsilon,
-    float relEpsilon = kEpsilon) {
-    return NearlyEqual(a.x, b.x, absEpsilon, relEpsilon)
-        && NearlyEqual(a.y, b.y, absEpsilon, relEpsilon)
-        && NearlyEqual(a.z, b.z, absEpsilon, relEpsilon)
-        && NearlyEqual(a.w, b.w, absEpsilon, relEpsilon);
+[[nodiscard]] constexpr bool NearlyEqual(float4 a, float4 b, float absEpsilon = kEpsilon,
+                                         float relEpsilon = kEpsilon) {
+    return NearlyEqual(a.x, b.x, absEpsilon, relEpsilon) &&
+           NearlyEqual(a.y, b.y, absEpsilon, relEpsilon) &&
+           NearlyEqual(a.z, b.z, absEpsilon, relEpsilon) &&
+           NearlyEqual(a.w, b.w, absEpsilon, relEpsilon);
 }
 
 // ---------------------------------------------------------------------------
 // Matrix epsilon comparison (element-wise)
 // ---------------------------------------------------------------------------
 
-[[nodiscard]] constexpr bool NearlyEqual(
-    const float3x3& a, const float3x3& b,
-    float absEpsilon = kEpsilon,
-    float relEpsilon = kEpsilon) {
+[[nodiscard]] constexpr bool NearlyEqual(const float3x3& a, const float3x3& b,
+                                         float absEpsilon = kEpsilon, float relEpsilon = kEpsilon) {
     for (int col = 0; col < 3; ++col) {
         for (int row = 0; row < 3; ++row) {
             if (!NearlyEqual(a.m[col][row], b.m[col][row], absEpsilon, relEpsilon)) {
@@ -132,10 +119,8 @@ namespace math {
     return true;
 }
 
-[[nodiscard]] constexpr bool NearlyEqual(
-    const float4x4& a, const float4x4& b,
-    float absEpsilon = kEpsilon,
-    float relEpsilon = kEpsilon) {
+[[nodiscard]] constexpr bool NearlyEqual(const float4x4& a, const float4x4& b,
+                                         float absEpsilon = kEpsilon, float relEpsilon = kEpsilon) {
     for (int col = 0; col < 4; ++col) {
         for (int row = 0; row < 4; ++row) {
             if (!NearlyEqual(a.m[col][row], b.m[col][row], absEpsilon, relEpsilon)) {
@@ -150,20 +135,19 @@ namespace math {
 // Quaternion epsilon comparison
 // ---------------------------------------------------------------------------
 
-[[nodiscard]] constexpr bool NearlyEqual(
-    Quat a, Quat b,
-    float absEpsilon = kEpsilon,
-    float relEpsilon = kEpsilon) {
+[[nodiscard]] constexpr bool NearlyEqual(Quat a, Quat b, float absEpsilon = kEpsilon,
+                                         float relEpsilon = kEpsilon) {
     // Account for antipodal equivalence: q and -q represent the same rotation.
-    bool direct = NearlyEqual(a.x, b.x, absEpsilon, relEpsilon)
-               && NearlyEqual(a.y, b.y, absEpsilon, relEpsilon)
-               && NearlyEqual(a.z, b.z, absEpsilon, relEpsilon)
-               && NearlyEqual(a.w, b.w, absEpsilon, relEpsilon);
-    if (direct) return true;
-    return NearlyEqual(a.x, -b.x, absEpsilon, relEpsilon)
-        && NearlyEqual(a.y, -b.y, absEpsilon, relEpsilon)
-        && NearlyEqual(a.z, -b.z, absEpsilon, relEpsilon)
-        && NearlyEqual(a.w, -b.w, absEpsilon, relEpsilon);
+    bool direct = NearlyEqual(a.x, b.x, absEpsilon, relEpsilon) &&
+                  NearlyEqual(a.y, b.y, absEpsilon, relEpsilon) &&
+                  NearlyEqual(a.z, b.z, absEpsilon, relEpsilon) &&
+                  NearlyEqual(a.w, b.w, absEpsilon, relEpsilon);
+    if (direct)
+        return true;
+    return NearlyEqual(a.x, -b.x, absEpsilon, relEpsilon) &&
+           NearlyEqual(a.y, -b.y, absEpsilon, relEpsilon) &&
+           NearlyEqual(a.z, -b.z, absEpsilon, relEpsilon) &&
+           NearlyEqual(a.w, -b.w, absEpsilon, relEpsilon);
 }
 
 // ---------------------------------------------------------------------------
@@ -218,5 +202,4 @@ namespace math {
     return NearlyEqual(len2, 1.0F, epsilon);
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

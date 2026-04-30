@@ -7,8 +7,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 namespace detail {
 
@@ -241,5 +240,4 @@ template <typename RNG> float NormalFloat(RNG& rng, float mean = 0.0F, float std
     return mean + stddev * radius * std::cos(theta);
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

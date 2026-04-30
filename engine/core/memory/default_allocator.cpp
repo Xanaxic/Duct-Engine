@@ -9,8 +9,7 @@
 #include <malloc.h>
 #endif
 
-namespace duct {
-namespace memory {
+namespace duct::memory {
 
 namespace {
 
@@ -42,8 +41,10 @@ void FreeAligned(void* pointer) {
 
 } // namespace
 
-void* DefaultAllocator::Allocate(std::size_t size, std::size_t alignment, const char* /*debugName*/) {
-    DUCT_ASSERT(alignment != 0 && (alignment & (alignment - 1U)) == 0, "alignment must be power of two");
+void* DefaultAllocator::Allocate(std::size_t size, std::size_t alignment,
+                                 const char* /*debugName*/) {
+    DUCT_ASSERT(alignment != 0 && (alignment & (alignment - 1U)) == 0,
+                "alignment must be power of two");
 
     void* allocation = AllocateAligned(std::max<std::size_t>(size, 1U), alignment);
     if (allocation == nullptr) {
@@ -59,9 +60,9 @@ void* DefaultAllocator::Allocate(std::size_t size, std::size_t alignment, const 
     allocationCount_.fetch_add(1U, std::memory_order_relaxed);
 
     std::size_t expectedPeak = peakAllocated_.load(std::memory_order_relaxed);
-    while (total > expectedPeak
-           && !peakAllocated_.compare_exchange_weak(
-               expectedPeak, total, std::memory_order_relaxed, std::memory_order_relaxed)) {
+    while (total > expectedPeak &&
+           !peakAllocated_.compare_exchange_weak(expectedPeak, total, std::memory_order_relaxed,
+                                                 std::memory_order_relaxed)) {
     }
 
     return allocation;
@@ -112,5 +113,4 @@ std::size_t DefaultAllocator::GetAllocationCount() const noexcept {
     return allocationCount_.load(std::memory_order_relaxed);
 }
 
-} // namespace memory
-} // namespace duct
+} // namespace duct::memory

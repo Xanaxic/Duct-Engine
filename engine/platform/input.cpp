@@ -3,8 +3,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
 // ── Input ──────────────────────────────────────────────────────────
 
@@ -69,19 +68,22 @@ void Input::ApplyEvent(const Event& event) {
 
 bool Input::IsKeyDown(KeyCode key) const {
     auto idx = KeyIndex(key);
-    if (idx < 0 || idx >= kKeyRange) return false;
+    if (idx < 0 || idx >= kKeyRange)
+        return false;
     return keysDown_[static_cast<std::size_t>(idx)];
 }
 
 bool Input::WasKeyPressed(KeyCode key) const {
     auto idx = KeyIndex(key);
-    if (idx < 0 || idx >= kKeyRange) return false;
+    if (idx < 0 || idx >= kKeyRange)
+        return false;
     return keysPressed_[static_cast<std::size_t>(idx)];
 }
 
 bool Input::WasKeyReleased(KeyCode key) const {
     auto idx = KeyIndex(key);
-    if (idx < 0 || idx >= kKeyRange) return false;
+    if (idx < 0 || idx >= kKeyRange)
+        return false;
     return keysReleased_[static_cast<std::size_t>(idx)];
 }
 
@@ -95,7 +97,8 @@ auto Input::GetMouseDelta() const -> std::pair<float, float> {
 
 bool Input::IsMouseButtonDown(MouseButton button) const {
     auto idx = static_cast<std::uint8_t>(button);
-    if (idx == 0 || idx >= kMouseButtonCount) return false;
+    if (idx == 0 || idx >= kMouseButtonCount)
+        return false;
     return mouseButtonsDown_[idx];
 }
 
@@ -118,5 +121,4 @@ std::int32_t Input::KeyIndex(KeyCode key) noexcept {
     return -1;
 }
 
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform

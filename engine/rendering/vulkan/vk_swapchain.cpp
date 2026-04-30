@@ -6,9 +6,7 @@
 
 #include <algorithm>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 namespace {
 
@@ -109,7 +107,7 @@ VulkanSwapchain::VulkanSwapchain(VkSwapchainKHR swapchain, VkPhysicalDevice phys
                                  VkPresentModeKHR presentMode, VkExtent2D extent,
                                  std::vector<VkImage> images, std::vector<VkImageView> imageViews,
                                  std::vector<VkSemaphore> renderFinishedSemaphores,
-                                 std::unique_ptr<VulkanFrameData[]> frames,
+                                 std::vector<VulkanFrameData> frames,
                                  std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode)
     : physicalDevice_(physicalDevice), device_(device), surface_(surface),
       graphicsQueueFamily_(graphicsQueueFamily), presentQueueFamily_(presentQueueFamily),
@@ -170,9 +168,9 @@ void VulkanSwapchain::Destroy() {
     if (device_ == VK_NULL_HANDLE)
         return;
 
-    if (frames_) {
-        DestroyFrameData(device_, frames_.get(), maxFramesInFlight_);
-        frames_.reset();
+    if (!frames_.empty()) {
+        DestroyFrameData(device_, frames_);
+        frames_.clear();
     }
 
     for (auto view : imageViews_) {
@@ -448,6 +446,4 @@ VkSemaphore VulkanSwapchain::GetCurrentRenderFinishedSemaphore() const noexcept 
                : VK_NULL_HANDLE;
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

@@ -11,14 +11,12 @@
 
 #include <vector>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
 // Create a Vulkan surface for the given window using SDL3.
 // The VkInstance must already exist.
 // The caller is responsible for destroying the surface via vkDestroySurfaceKHR.
-auto CreateVulkanSurface(VkInstance instance, const Window& window)
-    -> Result<VkSurfaceKHR>;
+auto CreateVulkanSurface(VkInstance instance, const Window& window) -> Result<VkSurfaceKHR>;
 
 // Get the required Vulkan instance extensions for SDL3 surface support
 // (e.g. VK_KHR_surface, VK_KHR_win32_surface on Windows).
@@ -26,5 +24,4 @@ auto CreateVulkanSurface(VkInstance instance, const Window& window)
 [[nodiscard]] auto GetRequiredVulkanInstanceExtensions(const Window& window)
     -> std::vector<const char*>;
 
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform

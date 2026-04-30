@@ -4,13 +4,12 @@
 
 #include <cstdint>
 
-namespace duct {
-namespace rhi {
+namespace duct::rhi {
 
 // Abstract swapchain handle.
 // Phase 0: minimal query-only interface.
 class RHISwapchain {
-public:
+  public:
     virtual ~RHISwapchain() = default;
 
     [[nodiscard]] virtual std::uint32_t GetImageCount() const noexcept = 0;
@@ -20,5 +19,4 @@ public:
     [[nodiscard]] virtual PresentMode GetPresentMode() const noexcept = 0;
 };
 
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi

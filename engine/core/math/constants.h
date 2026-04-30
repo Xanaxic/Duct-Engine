@@ -2,8 +2,7 @@
 
 #include <limits>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 constexpr float kPi = 3.14159265358979323846F;
 constexpr float kTwoPi = 2.0F * kPi;
@@ -19,5 +18,4 @@ constexpr double kEpsilonD = 1.0e-12;
 constexpr float kInfinity = std::numeric_limits<float>::infinity();
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

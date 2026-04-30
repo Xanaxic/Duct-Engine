@@ -5,8 +5,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct double4 {
     double x = 0.0;
@@ -116,11 +115,13 @@ constexpr double4& operator/=(double4& lhs, double scalar) {
 }
 
 [[nodiscard]] constexpr double4 Min(double4 a, double4 b) {
-    return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z, a.w < b.w ? a.w : b.w};
+    return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z,
+            a.w < b.w ? a.w : b.w};
 }
 
 [[nodiscard]] constexpr double4 Max(double4 a, double4 b) {
-    return {a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z, a.w > b.w ? a.w : b.w};
+    return {a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z,
+            a.w > b.w ? a.w : b.w};
 }
 
 [[nodiscard]] constexpr double4 Clamp(double4 v, double4 minV, double4 maxV) {
@@ -150,12 +151,13 @@ constexpr double4& operator/=(double4& lhs, double scalar) {
 
 // Conversion
 [[nodiscard]] constexpr float4 ToFloat4(double4 v) {
-    return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z), static_cast<float>(v.w)};
+    return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z),
+            static_cast<float>(v.w)};
 }
 
 [[nodiscard]] constexpr double4 ToDouble4(float4 v) {
-    return {static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z), static_cast<double>(v.w)};
+    return {static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z),
+            static_cast<double>(v.w)};
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

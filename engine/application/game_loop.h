@@ -2,8 +2,7 @@
 
 #include "engine/core/error/result.h"
 
-namespace duct {
-namespace app {
+namespace duct::app {
 
 class Application;
 
@@ -17,5 +16,4 @@ namespace game_loop {
 auto Run(Application& app) -> Result<void>;
 
 } // namespace game_loop
-} // namespace app
-} // namespace duct
+} // namespace duct::app

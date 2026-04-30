@@ -1,9 +1,7 @@
 #pragma once
 
-namespace duct {
-namespace core {
+namespace duct::core {
 
 [[nodiscard]] const char* VersionString() noexcept;
 
-} // namespace core
-} // namespace duct
+} // namespace duct::core

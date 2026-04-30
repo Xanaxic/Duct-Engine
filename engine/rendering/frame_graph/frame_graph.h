@@ -4,22 +4,20 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
-#include "engine/rendering/rhi/rhi_types.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/rhi/rhi_types.h"
 
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
 
-namespace duct {
-
-namespace rhi {
+namespace duct::rhi {
 class RHIDevice;
 class RHICommandList;
-} // namespace rhi
+} // namespace duct::rhi
 
-namespace frame_graph {
+namespace duct::frame_graph {
 
 // Pass type for documentation/logging purposes.
 enum class PassType : std::uint8_t {
@@ -58,7 +56,7 @@ using ExecuteCallback = std::function<Result<void>(ExecuteContext& ctx)>;
 // ── FrameGraphBuilder — declares resources for the graph ─────────
 
 class FrameGraphBuilder {
-public:
+  public:
     // Create a transient texture resource (v1: declared, not allocated).
     auto CreateTexture(const FrameGraphTextureDesc& desc) -> ResourceHandle;
 
@@ -100,7 +98,7 @@ public:
     }
     void Reset();
 
-private:
+  private:
     void Touch() noexcept { ++mutationGeneration_; }
 
     std::vector<PassDeclaration> passes_;
@@ -123,7 +121,7 @@ struct PassDesc {
 // Minimal Frame Graph — v1 adds resource declarations and ExecuteContext.
 // Compile-before-execute pattern is enforced.
 class FrameGraph {
-public:
+  public:
     FrameGraph() = default;
     ~FrameGraph() = default;
 
@@ -152,12 +150,11 @@ public:
     // Clear all passes (for reuse next frame).
     void Reset();
 
-private:
+  private:
     std::vector<PassDesc> passes_;
     FrameGraphBuilder builder_;
     bool compiled_ = false;
     std::uint64_t compiledBuilderGeneration_ = 0;
 };
 
-} // namespace frame_graph
-} // namespace duct
+} // namespace duct::frame_graph

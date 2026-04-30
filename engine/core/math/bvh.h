@@ -9,8 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // A primitive referenced by the BVH — bounds + application-defined ID.
 struct BVHPrimitive {
@@ -34,11 +33,10 @@ struct BVHNode {
 
 namespace detail {
 
-inline int BuildBVHRecursive(
-    std::vector<BVHNode>& nodes,
-    std::vector<BVHPrimitive>& primitives,
-    int first, int count) {
-    if (count <= 0) return -1;
+inline int BuildBVHRecursive(std::vector<BVHNode>& nodes, std::vector<BVHPrimitive>& primitives,
+                             int first, int count) {
+    if (count <= 0)
+        return -1;
 
     // Compute bounding box
     AABB centroidBounds{primitives[first].bounds.min, primitives[first].bounds.min};
@@ -75,14 +73,15 @@ inline int BuildBVHRecursive(
     // Choose split axis (longest extent of centroids)
     float3 extent = centroidBounds.max - centroidBounds.min;
     int axis = 0;
-    if (extent.y > extent.x) axis = 1;
-    if (extent.z > ((axis == 0) ? extent.x : extent.y)) axis = 2;
+    if (extent.y > extent.x)
+        axis = 1;
+    if (extent.z > ((axis == 0) ? extent.x : extent.y))
+        axis = 2;
 
     // Sort primitives by centroid along split axis
     int mid = first + count / 2;
     std::nth_element(
-        primitives.begin() + first, primitives.begin() + mid,
-        primitives.begin() + first + count,
+        primitives.begin() + first, primitives.begin() + mid, primitives.begin() + first + count,
         [axis](const BVHPrimitive& a, const BVHPrimitive& b) {
             float ca = axis == 0 ? Center(a.bounds).x
                                  : (axis == 1 ? Center(a.bounds).y : Center(a.bounds).z);
@@ -133,12 +132,11 @@ BuildBVH(std::vector<BVHPrimitive> primitives) {
 // Intersect a ray against the BVH. Returns true and sets tMin, primitiveId on hit.
 // Stack-based iterative traversal (safe, no recursion).
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-[[nodiscard]] inline bool IntersectRayBVH(
-    const Ray& ray,
-    const std::vector<BVHNode>& nodes,
-    const std::vector<BVHPrimitive>& primitives,
-    float& tMin, uint32_t& primitiveId) {
-    if (nodes.empty()) return false;
+[[nodiscard]] inline bool IntersectRayBVH(const Ray& ray, const std::vector<BVHNode>& nodes,
+                                          const std::vector<BVHPrimitive>& primitives, float& tMin,
+                                          uint32_t& primitiveId) {
+    if (nodes.empty())
+        return false;
 
     tMin = std::numeric_limits<float>::max();
     bool hit = false;
@@ -155,8 +153,10 @@ BuildBVH(std::vector<BVHPrimitive> primitives) {
         // Test ray against node bounds
         float t0 = 0.0F;
         float t1 = 0.0F;
-        if (!IntersectRayAABB(ray, node.bounds, t0, t1)) continue;
-        if (t0 > tMin) continue;
+        if (!IntersectRayAABB(ray, node.bounds, t0, t1))
+            continue;
+        if (t0 > tMin)
+            continue;
 
         if (node.isLeaf) {
             // Leaf — test all primitives
@@ -185,11 +185,11 @@ BuildBVH(std::vector<BVHPrimitive> primitives) {
 // Query all primitives whose bounds intersect the frustum.
 // Calls `callback(primitiveId)` for each visible primitive.
 template <typename Callback>
-inline void QueryFrustumBVH(
-    const std::vector<BVHNode>& nodes,
-    const std::vector<BVHPrimitive>& primitives,
-    const Frustum& frustum, Callback&& callback) {
-    if (nodes.empty()) return;
+inline void QueryFrustumBVH(const std::vector<BVHNode>& nodes,
+                            const std::vector<BVHPrimitive>& primitives, const Frustum& frustum,
+                            Callback&& callback) {
+    if (nodes.empty())
+        return;
 
     std::vector<uint32_t> stack;
     stack.reserve(64);
@@ -201,7 +201,8 @@ inline void QueryFrustumBVH(
         const BVHNode& node = nodes[nodeIdx];
 
         FrustumTest test = ClassifyAABBFrustum(node.bounds, frustum);
-        if (test == FrustumTest::Outside) continue;
+        if (test == FrustumTest::Outside)
+            continue;
 
         if (node.isLeaf) {
             for (uint32_t i = 0; i < node.primitiveCount; ++i) {
@@ -217,5 +218,4 @@ inline void QueryFrustumBVH(
     }
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

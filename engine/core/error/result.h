@@ -16,9 +16,8 @@ struct ErrorInfo {
     std::string message;
 };
 
-template <typename Value>
-class [[nodiscard]] Result {
-public:
+template <typename Value> class [[nodiscard]] Result {
+  public:
     static Result Ok(Value value) { return Result(std::in_place, std::move(value)); }
 
     static Result Err(ErrorCode code, std::string message) {
@@ -29,51 +28,49 @@ public:
     [[nodiscard]] bool IsErr() const noexcept { return !IsOk(); }
     explicit operator bool() const noexcept { return IsOk(); }
 
-    Value& Unwrap() & {
+    [[nodiscard]] Value& Unwrap() & {
         if (IsErr()) {
             Fatal("Result", error_.message);
         }
         return *value_;
     }
 
-    const Value& Unwrap() const& {
+    [[nodiscard]] const Value& Unwrap() const& {
         if (IsErr()) {
             Fatal("Result", error_.message);
         }
         return *value_;
     }
 
-    Value&& Unwrap() && {
+    [[nodiscard]] Value&& Unwrap() && {
         if (IsErr()) {
             Fatal("Result", error_.message);
         }
         return std::move(*value_);
     }
 
-    Value UnwrapOr(Value defaultValue) const& {
+    [[nodiscard]] Value UnwrapOr(Value defaultValue) const& {
         if (IsOk()) {
             return *value_;
         }
         return defaultValue;
     }
 
-    Value UnwrapOr(Value defaultValue) && {
+    [[nodiscard]] Value UnwrapOr(Value defaultValue) && {
         if (IsOk()) {
             return std::move(*value_);
         }
         return defaultValue;
     }
 
-    template <typename FallbackFn>
-    Value UnwrapOrElse(FallbackFn&& fallback) const& {
+    template <typename FallbackFn> [[nodiscard]] Value UnwrapOrElse(FallbackFn&& fallback) const& {
         if (IsOk()) {
             return *value_;
         }
         return std::invoke(std::forward<FallbackFn>(fallback));
     }
 
-    template <typename FallbackFn>
-    Value UnwrapOrElse(FallbackFn&& fallback) && {
+    template <typename FallbackFn> [[nodiscard]] Value UnwrapOrElse(FallbackFn&& fallback) && {
         if (IsOk()) {
             return std::move(*value_);
         }
@@ -94,7 +91,7 @@ public:
         return error_.message;
     }
 
-private:
+  private:
     explicit Result(std::in_place_t, Value value) : value_(std::move(value)) {}
     explicit Result(ErrorInfo error) : error_(std::move(error)) {}
 
@@ -102,9 +99,8 @@ private:
     ErrorInfo error_;
 };
 
-template <>
-class [[nodiscard]] Result<void> {
-public:
+template <> class [[nodiscard]] Result<void> {
+  public:
     static Result Ok() { return Result(); }
 
     static Result Err(ErrorCode code, std::string message) {
@@ -135,7 +131,7 @@ public:
         return error_.message;
     }
 
-private:
+  private:
     Result() = default;
     explicit Result(ErrorInfo error) : hasError_(true), error_(std::move(error)) {}
 

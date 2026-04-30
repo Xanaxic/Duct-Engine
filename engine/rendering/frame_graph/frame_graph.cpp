@@ -7,8 +7,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace duct {
-namespace frame_graph {
+namespace duct::frame_graph {
 
 // ── FrameGraphBuilder ─────────────────────────────────────────────
 
@@ -30,21 +29,23 @@ auto FrameGraphBuilder::ImportBackbuffer(const char* name) -> ResourceHandle {
 }
 
 void FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state) {
-    if (passes_.empty()) return;
+    if (passes_.empty())
+        return;
     passes_.back().reads.push_back({resource, state});
     Touch();
 }
 
 void FrameGraphBuilder::Write(ResourceHandle resource, rhi::ResourceState state) {
-    if (passes_.empty()) return;
+    if (passes_.empty())
+        return;
     passes_.back().writes.push_back({resource, state});
     Touch();
 }
 
-void FrameGraphBuilder::SetColorAttachment(ResourceHandle resource,
-                                           rhi::LoadOp loadOp,
+void FrameGraphBuilder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
                                            rhi::StoreOp storeOp) {
-    if (passes_.empty()) return;
+    if (passes_.empty())
+        return;
     auto& pass = passes_.back();
     pass.hasColorAttachment = true;
     pass.colorAttachment = resource;
@@ -92,22 +93,21 @@ auto FrameGraph::Compile() -> Result<void> {
         const auto& pass = passes_[i];
 
         if (pass.name.empty()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraph::Compile: pass[" + std::to_string(i) +
-                                     "] has empty name");
+            return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: pass[" +
+                                                                 std::to_string(i) +
+                                                                 "] has empty name");
         }
 
         if (nameSet.contains(pass.name)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraph::Compile: duplicate pass name '" +
-                                     pass.name + "'");
+                                     "FrameGraph::Compile: duplicate pass name '" + pass.name +
+                                         "'");
         }
         nameSet.insert(pass.name);
 
         if (!pass.execute) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraph::Compile: pass '" + pass.name +
-                                     "' has null callback");
+            return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: pass '" +
+                                                                 pass.name + "' has null callback");
         }
     }
 
@@ -119,34 +119,32 @@ auto FrameGraph::Compile() -> Result<void> {
         }
         if (nameSet.contains(decl.name)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraph::Compile: duplicate pass name '" +
-                                     decl.name + "'");
+                                     "FrameGraph::Compile: duplicate pass name '" + decl.name +
+                                         "'");
         }
         nameSet.insert(decl.name);
 
         if (!decl.execute) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraph::Compile: builder pass '" + decl.name +
-                                     "' has null callback");
+            return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: builder pass '" +
+                                                                 decl.name + "' has null callback");
         }
 
         // Validate color attachment reference if set.
         if (decl.hasColorAttachment && decl.colorAttachment == kInvalidResourceHandle) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "FrameGraph::Compile: pass '" + decl.name +
-                                     "' references invalid color attachment");
+                                         "' references invalid color attachment");
         }
     }
 
     compiled_ = true;
     compiledBuilderGeneration_ = builder_.GetMutationGeneration();
-    DUCT_LOG_INFO(duct::log::Category{"FrameGraph"},
-                  "Compiled %zu passes", passes_.size() + builder_.GetDeclarations().size());
+    DUCT_LOG_INFO(duct::log::Category{"FrameGraph"}, "Compiled %zu passes",
+                  passes_.size() + builder_.GetDeclarations().size());
     return Result<void>::Ok();
 }
 
-auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList)
-    -> Result<void> {
+auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList) -> Result<void> {
     if (!compiled_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Execute: graph must be compiled before execution");
@@ -160,37 +158,31 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
 
     // Execute legacy passes first.
     for (const auto& pass : passes_) {
-        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"},
-                       "Executing pass: %s", pass.name.c_str());
+        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s", pass.name.c_str());
 
         auto result = pass.execute(ctx);
         if (result.IsErr()) {
-            DUCT_LOG_ERROR(duct::log::Category{"FrameGraph"},
-                           "Pass '%s' failed: %.*s",
-                           pass.name.c_str(),
-                           static_cast<int>(result.GetMessage().size()),
+            DUCT_LOG_ERROR(duct::log::Category{"FrameGraph"}, "Pass '%s' failed: %.*s",
+                           pass.name.c_str(), static_cast<int>(result.GetMessage().size()),
                            result.GetMessage().data());
             return Result<void>::Err(result.GetError(),
-                                     "FrameGraph: pass '" + pass.name + "' failed: " +
-                                     std::string(result.GetMessage()));
+                                     "FrameGraph: pass '" + pass.name +
+                                         "' failed: " + std::string(result.GetMessage()));
         }
     }
 
     // Execute builder-declared passes.
     for (const auto& decl : builder_.GetDeclarations()) {
-        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"},
-                       "Executing pass: %s", decl.name.c_str());
+        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s", decl.name.c_str());
 
         auto result = decl.execute(ctx);
         if (result.IsErr()) {
-            DUCT_LOG_ERROR(duct::log::Category{"FrameGraph"},
-                           "Pass '%s' failed: %.*s",
-                           decl.name.c_str(),
-                           static_cast<int>(result.GetMessage().size()),
+            DUCT_LOG_ERROR(duct::log::Category{"FrameGraph"}, "Pass '%s' failed: %.*s",
+                           decl.name.c_str(), static_cast<int>(result.GetMessage().size()),
                            result.GetMessage().data());
             return Result<void>::Err(result.GetError(),
-                                     "FrameGraph: pass '" + decl.name + "' failed: " +
-                                     std::string(result.GetMessage()));
+                                     "FrameGraph: pass '" + decl.name +
+                                         "' failed: " + std::string(result.GetMessage()));
         }
     }
 
@@ -203,5 +195,4 @@ void FrameGraph::Reset() {
     compiled_ = false;
 }
 
-} // namespace frame_graph
-} // namespace duct
+} // namespace duct::frame_graph

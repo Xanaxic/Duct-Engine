@@ -7,14 +7,12 @@
 #include <cstdint>
 #include <span>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // Vulkan shader module wrapper.
 // Move-only. Destructor releases VkShaderModule.
 class VulkanShaderModule {
-public:
+  public:
     VulkanShaderModule() noexcept = default;
     ~VulkanShaderModule();
 
@@ -25,16 +23,15 @@ public:
 
     // Create from SPIR-V byte span. Validates magic number.
     // stage: VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, etc.
-    static auto Create(VkDevice device,
-                       VkShaderStageFlagBits stage,
-                       std::span<const std::byte> spirvBytes,
-                       const char* debugName = nullptr) -> Result<VulkanShaderModule>;
+    static auto Create(VkDevice device, VkShaderStageFlagBits stage,
+                       std::span<const std::byte> spirvBytes, const char* debugName = nullptr)
+        -> Result<VulkanShaderModule>;
 
     [[nodiscard]] VkShaderModule GetVkShaderModule() const noexcept { return module_; }
     [[nodiscard]] VkShaderStageFlagBits GetStage() const noexcept { return stage_; }
     [[nodiscard]] bool IsValid() const noexcept { return module_ != VK_NULL_HANDLE; }
 
-private:
+  private:
     VulkanShaderModule(VkDevice device, VkShaderModule module, VkShaderStageFlagBits stage);
     void Destroy() noexcept;
 
@@ -43,6 +40,4 @@ private:
     VkShaderStageFlagBits stage_{};
 };
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

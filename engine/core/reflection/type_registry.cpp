@@ -4,8 +4,7 @@
 
 #include <utility>
 
-namespace duct {
-namespace core {
+namespace duct::core {
 
 auto TypeRegistry::RegisterComponent(ComponentTypeDesc desc) -> Result<void> {
     // Validate required fields
@@ -24,14 +23,12 @@ auto TypeRegistry::RegisterComponent(ComponentTypeDesc desc) -> Result<void> {
 
     // Check for duplicate typeHash
     if (entries_.contains(desc.typeHash)) {
-        return Result<void>::Err(ErrorCode::AlreadyExists,
-            "typeHash already registered");
+        return Result<void>::Err(ErrorCode::AlreadyExists, "typeHash already registered");
     }
 
     // Check for duplicate typeName
     if (nameIndex_.contains(desc.typeName)) {
-        return Result<void>::Err(ErrorCode::AlreadyExists,
-            "typeName already registered");
+        return Result<void>::Err(ErrorCode::AlreadyExists, "typeName already registered");
     }
 
     // All validations passed — insert atomically (no partial state on failure above)
@@ -71,7 +68,8 @@ auto TypeRegistry::GetComponentType(std::string_view typeName) const
     return Result<std::reference_wrapper<const ComponentTypeDesc>>::Ok(std::cref(entryIt->second));
 }
 
-void TypeRegistry::ForEachComponent(std::function<void(const ComponentTypeDesc&)> callback) const {
+void TypeRegistry::ForEachComponent(
+    const std::function<void(const ComponentTypeDesc&)>& callback) const {
     if (!callback) {
         DUCT_ASSERT(false, "ForEachComponent callback must not be null");
         return;
@@ -90,5 +88,4 @@ auto TypeRegistry::GetCount() const noexcept -> std::size_t {
     return entries_.size();
 }
 
-} // namespace core
-} // namespace duct
+} // namespace duct::core

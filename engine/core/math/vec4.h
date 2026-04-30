@@ -4,8 +4,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct alignas(16) float4 {
     float x = 0.0F;
@@ -118,11 +117,13 @@ constexpr float4& operator/=(float4& lhs, float scalar) {
 }
 
 [[nodiscard]] constexpr float4 Min(float4 a, float4 b) {
-    return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z, a.w < b.w ? a.w : b.w};
+    return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z,
+            a.w < b.w ? a.w : b.w};
 }
 
 [[nodiscard]] constexpr float4 Max(float4 a, float4 b) {
-    return {a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z, a.w > b.w ? a.w : b.w};
+    return {a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z,
+            a.w > b.w ? a.w : b.w};
 }
 
 [[nodiscard]] constexpr float4 Clamp(float4 v, float4 minV, float4 maxV) {
@@ -150,5 +151,4 @@ constexpr float4& operator/=(float4& lhs, float scalar) {
     return {std::round(v.x), std::round(v.y), std::round(v.z), std::round(v.w)};
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

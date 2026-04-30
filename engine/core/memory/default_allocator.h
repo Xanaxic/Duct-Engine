@@ -4,16 +4,15 @@
 
 #include <atomic>
 #include <cstddef>
-#include <unordered_map>
 #include <mutex>
+#include <unordered_map>
 
-namespace duct {
-namespace memory {
+namespace duct::memory {
 
 class DefaultAllocator final : public Allocator {
-public:
-    void* Allocate(
-        std::size_t size, std::size_t alignment = 16, const char* debugName = nullptr) override;
+  public:
+    void* Allocate(std::size_t size, std::size_t alignment = 16,
+                   const char* debugName = nullptr) override;
     void Free(void* pointer) override;
     [[nodiscard]] std::size_t GetAllocatedSize(void* pointer) const override;
 
@@ -21,7 +20,7 @@ public:
     [[nodiscard]] std::size_t GetPeakAllocated() const noexcept;
     [[nodiscard]] std::size_t GetAllocationCount() const noexcept;
 
-private:
+  private:
     mutable std::mutex allocationsMutex_;
     std::unordered_map<void*, std::size_t> allocations_;
 
@@ -30,5 +29,4 @@ private:
     std::atomic<std::size_t> allocationCount_ = 0;
 };
 
-} // namespace memory
-} // namespace duct
+} // namespace duct::memory

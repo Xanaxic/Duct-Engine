@@ -13,8 +13,7 @@
 #define DUCT_HAS_SSE41 0
 #endif
 
-namespace duct {
-namespace math::simd {
+namespace duct::math::simd {
 
 // Function pointer types for dispatch
 using Mat4MulFunc = float4x4 (*)(const float4x4&, const float4x4&);
@@ -209,5 +208,4 @@ inline void InitSIMD() {
     g_SelectedBackend = Backend::Scalar;
 }
 
-} // namespace math::simd
-} // namespace duct
+} // namespace duct::math::simd

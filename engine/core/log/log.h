@@ -3,8 +3,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace duct {
-namespace log {
+namespace duct::log {
 
 enum class Level : std::uint8_t {
     Verbose,
@@ -32,8 +31,7 @@ void SetCategoryLevel(const char* categoryName, Level level);
 void AddSink(std::unique_ptr<LogSink> sink);
 void Flush();
 
-} // namespace log
-} // namespace duct
+} // namespace duct::log
 
 // NOLINTBEGIN(cppcoreguidelines-macro-usage)
 #define DUCT_LOG_VERBOSE(category, formatText, ...)                                                \

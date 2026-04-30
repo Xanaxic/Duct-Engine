@@ -5,8 +5,7 @@
 
 #include <algorithm>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // Floating-point rectangle (e.g., UV region, normalized coords).
 // Coordinates are half-open [min, max).
@@ -23,8 +22,7 @@ struct Rect {
     [[nodiscard]] constexpr bool IsEmpty() const { return max.x <= min.x || max.y <= min.y; }
 
     [[nodiscard]] bool Contains(float2 point) const {
-        return point.x >= min.x && point.x < max.x &&
-               point.y >= min.y && point.y < max.y;
+        return point.x >= min.x && point.x < max.x && point.y >= min.y && point.y < max.y;
     }
 };
 
@@ -41,8 +39,7 @@ struct IntRect {
     [[nodiscard]] constexpr bool IsEmpty() const { return max.x <= min.x || max.y <= min.y; }
 
     [[nodiscard]] bool Contains(int2 point) const {
-        return point.x >= min.x && point.x < max.x &&
-               point.y >= min.y && point.y < max.y;
+        return point.x >= min.x && point.x < max.x && point.y >= min.y && point.y < max.y;
     }
 };
 
@@ -61,20 +58,18 @@ struct Viewport {
     float minDepth = 0.0F;
     float maxDepth = 1.0F;
 
-    [[nodiscard]] float AspectRatio() const {
-        return height > 0.0F ? width / height : 1.0F;
-    }
+    [[nodiscard]] float AspectRatio() const { return height > 0.0F ? width / height : 1.0F; }
 };
 
 // --- Operations ---
 
 [[nodiscard]] constexpr bool Overlap(const Rect& a, const Rect& b) {
-    return a.min.x < b.max.x && b.min.x < a.max.x &&
-           a.min.y < b.max.y && b.min.y < a.max.y;
+    return a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y;
 }
 
 [[nodiscard]] constexpr Rect Intersection(const Rect& a, const Rect& b) {
-    if (!Overlap(a, b)) return Rect::Empty();
+    if (!Overlap(a, b))
+        return Rect::Empty();
     return Rect{
         float2{std::max(a.min.x, b.min.x), std::max(a.min.y, b.min.y)},
         float2{std::min(a.max.x, b.max.x), std::min(a.max.y, b.max.y)},
@@ -82,8 +77,10 @@ struct Viewport {
 }
 
 [[nodiscard]] constexpr Rect Union(const Rect& a, const Rect& b) {
-    if (a.IsEmpty()) return b;
-    if (b.IsEmpty()) return a;
+    if (a.IsEmpty())
+        return b;
+    if (b.IsEmpty())
+        return a;
     return Rect{
         float2{std::min(a.min.x, b.min.x), std::min(a.min.y, b.min.y)},
         float2{std::max(a.max.x, b.max.x), std::max(a.max.y, b.max.y)},
@@ -97,5 +94,4 @@ struct Viewport {
     };
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

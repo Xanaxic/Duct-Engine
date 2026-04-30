@@ -11,8 +11,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
 // ── Platform::Impl ──────────────────────────────────────────────
 
@@ -170,8 +169,8 @@ Window::~Window() = default;
 
 auto Window::GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>> {
     if (!impl_ || !impl_->window_) {
-        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
-            ErrorCode::InvalidData, "Window is not initialized");
+        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(ErrorCode::InvalidData,
+                                                                    "Window is not initialized");
     }
     int w = 0;
     int h = 0;
@@ -182,8 +181,8 @@ auto Window::GetLogicalSize() const -> Result<std::pair<std::uint32_t, std::uint
 
 auto Window::GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>> {
     if (!impl_ || !impl_->window_) {
-        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(
-            ErrorCode::InvalidData, "Window is not initialized");
+        return Result<std::pair<std::uint32_t, std::uint32_t>>::Err(ErrorCode::InvalidData,
+                                                                    "Window is not initialized");
     }
     int w = 0;
     int h = 0;
@@ -242,5 +241,4 @@ const char* BackendName() noexcept {
     return "SDL3";
 }
 
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform

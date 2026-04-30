@@ -8,8 +8,7 @@
 #include <cmath>
 #include <limits>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 namespace detail {
 
@@ -258,5 +257,4 @@ struct Triangle {
     }
 };
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

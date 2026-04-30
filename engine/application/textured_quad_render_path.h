@@ -7,30 +7,28 @@
 #include <memory>
 #include <string>
 
-namespace duct {
-
-namespace rhi {
+namespace duct::rhi {
 class RHIDevice;
-} // namespace rhi
+} // namespace duct::rhi
 
-namespace gpu {
+namespace duct::gpu {
 class GPUResourceBridge;
-} // namespace gpu
+} // namespace duct::gpu
 
-namespace frame_graph {
+namespace duct::frame_graph {
 class FrameGraph;
-} // namespace frame_graph
+} // namespace duct::frame_graph
 
-namespace app {
+namespace duct::app {
 
 // Owns the rendering resources for the textured_quad mode.
 // Uses only RHI public API — no Vulkan backend includes.
 class TexturedQuadRenderPath {
-public:
+  public:
     // Create the render path. Loads shaders, creates texture/sampler/descriptor,
     // pipeline and vertex buffer.
-    static auto Create(rhi::RHIDevice& device,
-                       const std::string& shaderDir) -> Result<std::unique_ptr<TexturedQuadRenderPath>>;
+    static auto Create(rhi::RHIDevice& device, const std::string& shaderDir)
+        -> Result<std::unique_ptr<TexturedQuadRenderPath>>;
 
     ~TexturedQuadRenderPath();
 
@@ -47,11 +45,10 @@ public:
 
     TexturedQuadRenderPath() noexcept;
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::unique_ptr<gpu::GPUResourceBridge> bridge_;
 };
 
-} // namespace app
-} // namespace duct
+} // namespace duct::app

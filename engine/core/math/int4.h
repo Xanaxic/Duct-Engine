@@ -2,8 +2,7 @@
 
 #include "vec4.h"
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct int4 {
     int x = 0;
@@ -89,11 +88,13 @@ constexpr int4& operator/=(int4& lhs, int scalar) {
 }
 
 [[nodiscard]] constexpr int4 Min(int4 a, int4 b) {
-    return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z, a.w < b.w ? a.w : b.w};
+    return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z,
+            a.w < b.w ? a.w : b.w};
 }
 
 [[nodiscard]] constexpr int4 Max(int4 a, int4 b) {
-    return {a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z, a.w > b.w ? a.w : b.w};
+    return {a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z,
+            a.w > b.w ? a.w : b.w};
 }
 
 [[nodiscard]] constexpr int4 Clamp(int4 v, int4 minV, int4 maxV) {
@@ -110,12 +111,13 @@ constexpr int4& operator/=(int4& lhs, int scalar) {
 }
 
 [[nodiscard]] constexpr float4 ToFloat4(int4 v) {
-    return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z), static_cast<float>(v.w)};
+    return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z),
+            static_cast<float>(v.w)};
 }
 
 [[nodiscard]] constexpr int4 ToInt4(float4 v) {
-    return {static_cast<int>(v.x), static_cast<int>(v.y), static_cast<int>(v.z), static_cast<int>(v.w)};
+    return {static_cast<int>(v.x), static_cast<int>(v.y), static_cast<int>(v.z),
+            static_cast<int>(v.w)};
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

@@ -5,8 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace duct {
-namespace memory {
+namespace duct::memory {
 
 LinearAllocator::LinearAllocator(std::size_t capacityBytes)
     : capacityBytes_(capacityBytes), storage_(std::make_unique<std::byte[]>(capacityBytes_)) {
@@ -14,8 +13,10 @@ LinearAllocator::LinearAllocator(std::size_t capacityBytes)
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-void* LinearAllocator::Allocate(std::size_t size, std::size_t alignment, const char* /*debugName*/) {
-    DUCT_ASSERT(alignment != 0 && (alignment & (alignment - 1U)) == 0, "alignment must be power of two");
+void* LinearAllocator::Allocate(std::size_t size, std::size_t alignment,
+                                const char* /*debugName*/) {
+    DUCT_ASSERT(alignment != 0 && (alignment & (alignment - 1U)) == 0,
+                "alignment must be power of two");
 
     const std::size_t alignedOffset = AlignUp(offsetBytes_, alignment);
     const std::size_t required = alignedOffset + size + sizeof(kGuardPattern);
@@ -43,7 +44,8 @@ std::size_t LinearAllocator::GetAllocatedSize(void* pointer) const {
     }
 
     const auto* bytePointer = static_cast<std::byte*>(pointer);
-    const auto found = std::find_if(allocations_.begin(), allocations_.end(),
+    const auto found = std::find_if(
+        allocations_.begin(), allocations_.end(),
         [bytePointer](const AllocationRecord& record) { return record.pointer == bytePointer; });
     return found != allocations_.end() ? found->size : 0;
 }
@@ -72,5 +74,4 @@ std::size_t LinearAllocator::AlignUp(std::size_t value, std::size_t alignment) {
     return (value + mask) & ~mask;
 }
 
-} // namespace memory
-} // namespace duct
+} // namespace duct::memory

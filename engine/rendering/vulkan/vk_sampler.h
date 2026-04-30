@@ -1,21 +1,19 @@
 #pragma once
 
-#include "engine/rendering/rhi/rhi_resource_desc.h"
-#include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
 
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // Vulkan sampler wrapper.
 // Move-only. Destructor releases Vulkan resources.
 class VulkanSampler {
-public:
+  public:
     VulkanSampler() noexcept = default;
     ~VulkanSampler();
 
@@ -25,15 +23,14 @@ public:
     auto operator=(VulkanSampler&& other) noexcept -> VulkanSampler&;
 
     // Create sampler from RHI descriptor.
-    static auto Create(VkPhysicalDevice physicalDevice,
-                       VkDevice device,
-                       const SamplerDesc& desc) -> Result<VulkanSampler>;
+    static auto Create(VkPhysicalDevice physicalDevice, VkDevice device, const SamplerDesc& desc)
+        -> Result<VulkanSampler>;
 
     // Accessors
     [[nodiscard]] VkSampler GetVkSampler() const noexcept { return sampler_; }
     [[nodiscard]] bool IsValid() const noexcept { return sampler_ != VK_NULL_HANDLE; }
 
-private:
+  private:
     VulkanSampler(VkDevice device, VkSampler sampler);
 
     void Destroy() noexcept;
@@ -42,6 +39,4 @@ private:
     VkSampler sampler_ = VK_NULL_HANDLE;
 };
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

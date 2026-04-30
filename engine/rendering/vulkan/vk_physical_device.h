@@ -8,9 +8,7 @@
 #include <optional>
 #include <vector>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // Result of physical device selection.
 struct PhysicalDeviceInfo {
@@ -36,9 +34,6 @@ struct PhysicalDeviceInfo {
 // Select the best physical device for the given instance and surface.
 // Preference: discrete GPU > integrated GPU > anything else.
 // Returns an error if no suitable device is found.
-auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface)
-    -> Result<PhysicalDeviceInfo>;
+auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<PhysicalDeviceInfo>;
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

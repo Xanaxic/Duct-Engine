@@ -4,8 +4,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct float3 {
     float x = 0.0F;
@@ -13,8 +12,7 @@ struct float3 {
     float z = 0.0F;
 
     constexpr float3() = default;
-    constexpr float3(float xValue, float yValue, float zValue)
-        : x(xValue), y(yValue), z(zValue) {}
+    constexpr float3(float xValue, float yValue, float zValue) : x(xValue), y(yValue), z(zValue) {}
 };
 
 [[nodiscard]] constexpr float3 operator+(float3 lhs, float3 rhs) {
@@ -83,7 +81,7 @@ constexpr float3& operator/=(float3& lhs, float scalar) {
 
 [[nodiscard]] constexpr float3 Cross(float3 lhs, float3 rhs) {
     return {lhs.y * rhs.z - lhs.z * rhs.y, lhs.z * rhs.x - lhs.x * rhs.z,
-        lhs.x * rhs.y - lhs.y * rhs.x};
+            lhs.x * rhs.y - lhs.y * rhs.x};
 }
 
 [[nodiscard]] inline float Length(float3 value) {
@@ -171,5 +169,4 @@ constexpr float3& operator/=(float3& lhs, float scalar) {
     return std::acos(cosTheta);
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

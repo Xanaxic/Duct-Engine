@@ -5,22 +5,18 @@
 
 #include <cstdio>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // ── VulkanDebugMessenger::Create ─────────────────────────────────
 
-auto VulkanDebugMessenger::Create(
-    VkInstance instance,
-    VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
-    VkDebugUtilsMessageTypeFlagsEXT typeFlags)
+auto VulkanDebugMessenger::Create(VkInstance instance,
+                                  VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
+                                  VkDebugUtilsMessageTypeFlagsEXT typeFlags)
     -> Result<std::unique_ptr<VulkanDebugMessenger>> {
 
     // Load the function pointer
-    auto vkCreateDebugUtilsMessengerEXT =
-        reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
-            vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
+    auto vkCreateDebugUtilsMessengerEXT = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
+        vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
 
     if (!vkCreateDebugUtilsMessengerEXT) {
         return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(
@@ -40,7 +36,8 @@ auto VulkanDebugMessenger::Create(
 
     if (result != VK_SUCCESS) {
         return Result<std::unique_ptr<VulkanDebugMessenger>>::Err(
-            VkResultToErrorCode(result), BuildVkErrorMessage("vkCreateDebugUtilsMessengerEXT", result));
+            VkResultToErrorCode(result),
+            BuildVkErrorMessage("vkCreateDebugUtilsMessengerEXT", result));
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Debug messenger registered");
@@ -71,8 +68,7 @@ VulkanDebugMessenger::~VulkanDebugMessenger() {
 auto VKAPI_CALL VulkanDebugMessenger::DebugCallback(
     VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
     VkDebugUtilsMessageTypeFlagsEXT /*messageType*/,
-    const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData,
-    void* /*pUserData*/) -> VkBool32 {
+    const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData, void* /*pUserData*/) -> VkBool32 {
 
     log::Level level = log::Level::Warn;
 
@@ -93,6 +89,4 @@ auto VKAPI_CALL VulkanDebugMessenger::DebugCallback(
     return VK_FALSE; // Don't abort
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

@@ -2,8 +2,7 @@
 
 #include <cstdint>
 
-namespace duct {
-namespace rhi {
+namespace duct::rhi {
 
 // Phase 0 minimal types — extended in later phases.
 
@@ -60,5 +59,4 @@ enum class ShaderStage : std::uint8_t {
     Compute,
 };
 
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi

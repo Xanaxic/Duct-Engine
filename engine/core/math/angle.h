@@ -4,8 +4,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // Convert degrees to radians.
 [[nodiscard]] constexpr float DegreesToRadians(float degrees) {
@@ -24,5 +23,4 @@ inline void SinCos(float radians, float& sinOut, float& cosOut) {
     cosOut = std::cos(radians);
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

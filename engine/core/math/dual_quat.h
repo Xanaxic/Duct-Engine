@@ -9,8 +9,7 @@
 #include <span>
 #include <string>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // Dual Quaternion: rigid transformation (rotation + translation)
 // DQ = q_real + ε * q_dual where ε² = 0
@@ -219,5 +218,4 @@ struct DualQuat {
     return !(lhs == rhs);
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

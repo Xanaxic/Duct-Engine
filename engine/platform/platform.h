@@ -7,8 +7,7 @@
 #include <memory>
 #include <vector>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
 class Window;
 struct Event;
@@ -35,7 +34,7 @@ struct PlatformInitDesc {
 };
 
 class Platform {
-public:
+  public:
     static auto Create(const PlatformInitDesc& desc) -> Result<Platform>;
 
     Platform() noexcept = default;
@@ -53,7 +52,7 @@ public:
     // Returns the events accumulated during the last PollEvents() call.
     [[nodiscard]] const std::vector<Event>& GetEvents() const noexcept;
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 
@@ -62,5 +61,4 @@ private:
 
 [[nodiscard]] const char* BackendName() noexcept;
 
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform

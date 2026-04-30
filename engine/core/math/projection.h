@@ -11,8 +11,7 @@
 #include <limits>
 #include <string>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // Project a world-space point to homogeneous clip space.
 [[nodiscard]] inline float4 ProjectWorldToClip(float3 worldPos, const float4x4& viewProj) {
@@ -21,7 +20,7 @@ namespace math {
 
 // Project a world-space point to NDC (Vulkan: Z in [0,1], Y-down, X in [-1,1]).
 [[nodiscard]] inline Result<float2> TryProjectWorldToNDC(float3 worldPos,
-                                                          const float4x4& viewProj) {
+                                                         const float4x4& viewProj) {
     float4 clip = ProjectWorldToClip(worldPos, viewProj);
     if (std::abs(clip.w) <= kEpsilon) {
         return Result<float2>::Err(ErrorCode::InvalidData,
@@ -37,11 +36,12 @@ namespace math {
 
 // Project a world-space point to pixel screen-space coordinates.
 // Vulkan viewport convention: origin top-left, Y-down.
-[[nodiscard]] inline Result<float2> TryProjectWorldToScreen(
-    float3 worldPos, const float4x4& viewProj, float viewportWidth, float viewportHeight) {
+[[nodiscard]] inline Result<float2> TryProjectWorldToScreen(float3 worldPos,
+                                                            const float4x4& viewProj,
+                                                            float viewportWidth,
+                                                            float viewportHeight) {
     if (viewportWidth <= 0.0F || viewportHeight <= 0.0F) {
-        return Result<float2>::Err(ErrorCode::InvalidData,
-                                   "viewport dimensions must be positive");
+        return Result<float2>::Err(ErrorCode::InvalidData, "viewport dimensions must be positive");
     }
 
     auto ndcResult = TryProjectWorldToNDC(worldPos, viewProj);
@@ -56,18 +56,17 @@ namespace math {
     });
 }
 
-[[nodiscard]] inline float2 ProjectWorldToScreen(
-    float3 worldPos, const float4x4& viewProj,
-    float viewportWidth, float viewportHeight) {
+[[nodiscard]] inline float2 ProjectWorldToScreen(float3 worldPos, const float4x4& viewProj,
+                                                 float viewportWidth, float viewportHeight) {
     return TryProjectWorldToScreen(worldPos, viewProj, viewportWidth, viewportHeight).Unwrap();
 }
 
 // Unproject screen-space coordinates to a world-space ray.
 // Returns a Ray with origin at near plane, direction toward the pixel.
-[[nodiscard]] inline Result<Ray> TryUnprojectScreenToWorldRay(
-    float screenX, float screenY,
-    const float4x4& invViewProj,
-    float viewportWidth, float viewportHeight) {
+[[nodiscard]] inline Result<Ray> TryUnprojectScreenToWorldRay(float screenX, float screenY,
+                                                              const float4x4& invViewProj,
+                                                              float viewportWidth,
+                                                              float viewportHeight) {
     if (viewportWidth <= 0.0F || viewportHeight <= 0.0F) {
         return Result<Ray>::Err(ErrorCode::InvalidData, "viewport dimensions must be positive");
     }
@@ -101,10 +100,9 @@ namespace math {
     return Result<Ray>::Ok(Ray{origin, Normalize(direction)});
 }
 
-[[nodiscard]] inline Ray UnprojectScreenToWorldRay(
-    float screenX, float screenY,
-    const float4x4& invViewProj,
-    float viewportWidth, float viewportHeight) {
+[[nodiscard]] inline Ray UnprojectScreenToWorldRay(float screenX, float screenY,
+                                                   const float4x4& invViewProj, float viewportWidth,
+                                                   float viewportHeight) {
     return TryUnprojectScreenToWorldRay(screenX, screenY, invViewProj, viewportWidth,
                                         viewportHeight)
         .Unwrap();
@@ -112,8 +110,8 @@ namespace math {
 
 // Compute approximate screen-space radius of a sphere (in pixels).
 // Useful for LOD selection.
-[[nodiscard]] inline Result<float> TryComputeScreenRadius(
-    const Sphere& sphere, const float4x4& viewProj, float viewportHeight) {
+[[nodiscard]] inline Result<float>
+TryComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj, float viewportHeight) {
     if (sphere.radius < 0.0F) {
         return Result<float>::Err(ErrorCode::InvalidData, "sphere radius must be non-negative");
     }
@@ -135,37 +133,35 @@ namespace math {
     return Result<float>::Ok(std::abs(ndcX1 - ndcX0) * viewportHeight * 0.5F);
 }
 
-[[nodiscard]] inline float ComputeScreenRadius(
-    const Sphere& sphere, const float4x4& viewProj, float viewportHeight) {
+[[nodiscard]] inline float ComputeScreenRadius(const Sphere& sphere, const float4x4& viewProj,
+                                               float viewportHeight) {
     return TryComputeScreenRadius(sphere, viewProj, viewportHeight).Unwrap();
 }
 
 // Compute a conservative 2D axis-aligned bounding box for an AABB in screen space.
 // Returns an AABB where min/max are in pixel coordinates.
-[[nodiscard]] inline Result<AABB> TryComputeProjectedAABB(
-    const AABB& aabb, const float4x4& viewProj, float viewportWidth, float viewportHeight) {
+[[nodiscard]] inline Result<AABB> TryComputeProjectedAABB(const AABB& aabb,
+                                                          const float4x4& viewProj,
+                                                          float viewportWidth,
+                                                          float viewportHeight) {
     if (viewportWidth <= 0.0F || viewportHeight <= 0.0F) {
         return Result<AABB>::Err(ErrorCode::InvalidData, "viewport dimensions must be positive");
     }
 
     float3 corners[8] = {
-        float3{aabb.min.x, aabb.min.y, aabb.min.z},
-        float3{aabb.min.x, aabb.min.y, aabb.max.z},
-        float3{aabb.min.x, aabb.max.y, aabb.min.z},
-        float3{aabb.min.x, aabb.max.y, aabb.max.z},
-        float3{aabb.max.x, aabb.min.y, aabb.min.z},
-        float3{aabb.max.x, aabb.min.y, aabb.max.z},
-        float3{aabb.max.x, aabb.max.y, aabb.min.z},
-        float3{aabb.max.x, aabb.max.y, aabb.max.z},
+        float3{aabb.min.x, aabb.min.y, aabb.min.z}, float3{aabb.min.x, aabb.min.y, aabb.max.z},
+        float3{aabb.min.x, aabb.max.y, aabb.min.z}, float3{aabb.min.x, aabb.max.y, aabb.max.z},
+        float3{aabb.max.x, aabb.min.y, aabb.min.z}, float3{aabb.max.x, aabb.min.y, aabb.max.z},
+        float3{aabb.max.x, aabb.max.y, aabb.min.z}, float3{aabb.max.x, aabb.max.y, aabb.max.z},
     };
 
-    float3 resultMin{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
-                      0.0F};
+    float3 resultMin{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), 0.0F};
     float3 resultMax{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(),
-                      0.0F};
+                     0.0F};
 
     for (float3 corner : corners) {
-        auto screenResult = TryProjectWorldToScreen(corner, viewProj, viewportWidth, viewportHeight);
+        auto screenResult =
+            TryProjectWorldToScreen(corner, viewProj, viewportWidth, viewportHeight);
         if (screenResult.IsErr()) {
             return Result<AABB>::Err(screenResult.GetError(),
                                      std::string(screenResult.GetMessage()));
@@ -180,9 +176,8 @@ namespace math {
     return Result<AABB>::Ok(AABB{resultMin, resultMax});
 }
 
-[[nodiscard]] inline AABB ComputeProjectedAABB(
-    const AABB& aabb, const float4x4& viewProj,
-    float viewportWidth, float viewportHeight) {
+[[nodiscard]] inline AABB ComputeProjectedAABB(const AABB& aabb, const float4x4& viewProj,
+                                               float viewportWidth, float viewportHeight) {
     return TryComputeProjectedAABB(aabb, viewProj, viewportWidth, viewportHeight).Unwrap();
 }
 
@@ -197,14 +192,14 @@ namespace math {
 
     // NDC corner points (Vulkan: Z near=0, far=1)
     const float ndcCorners[8][3] = {
-        {-1.0F, 1.0F, 0.0F},   // near bottom-left  (Vulkan Y-down)
-        { 1.0F, 1.0F, 0.0F},   // near bottom-right
-        { 1.0F,-1.0F, 0.0F},  // near top-right
-        {-1.0F,-1.0F, 0.0F},  // near top-left
-        {-1.0F, 1.0F, 1.0F},   // far bottom-left
-        { 1.0F, 1.0F, 1.0F},   // far bottom-right
-        { 1.0F,-1.0F, 1.0F},  // far top-right
-        {-1.0F,-1.0F, 1.0F},  // far top-left
+        {-1.0F, 1.0F, 0.0F},  // near bottom-left  (Vulkan Y-down)
+        {1.0F, 1.0F, 0.0F},   // near bottom-right
+        {1.0F, -1.0F, 0.0F},  // near top-right
+        {-1.0F, -1.0F, 0.0F}, // near top-left
+        {-1.0F, 1.0F, 1.0F},  // far bottom-left
+        {1.0F, 1.0F, 1.0F},   // far bottom-right
+        {1.0F, -1.0F, 1.0F},  // far top-right
+        {-1.0F, -1.0F, 1.0F}, // far top-left
     };
 
     for (int i = 0; i < 8; ++i) {
@@ -225,5 +220,4 @@ inline void ExtractFrustumCorners(const float4x4& invViewProj, float3 outCorners
     TryExtractFrustumCorners(invViewProj, outCorners).Unwrap();
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

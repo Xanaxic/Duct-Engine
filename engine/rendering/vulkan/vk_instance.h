@@ -7,14 +7,12 @@
 #include <memory>
 #include <vector>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // Encapsulates a VkInstance and its associated debug messenger.
 // Move-only. Destructor cleans up Vulkan resources.
 class VulkanInstance {
-public:
+  public:
     VulkanInstance() noexcept;
     VulkanInstance(VulkanInstance&& other) noexcept;
     auto operator=(VulkanInstance&& other) noexcept -> VulkanInstance&;
@@ -28,16 +26,13 @@ public:
     // @param enableValidation Whether to enable VK_LAYER_KHRONOS_validation.
     // @param enableDebugMessenger Whether to register a debug messenger callback.
     // @param extraExtensions  Additional required extensions (e.g. surface extensions).
-    static auto Create(const char* appName,
-                       bool enableValidation,
-                       bool enableDebugMessenger,
-                       const std::vector<const char*>& extraExtensions)
-        -> Result<VulkanInstance>;
+    static auto Create(const char* appName, bool enableValidation, bool enableDebugMessenger,
+                       const std::vector<const char*>& extraExtensions) -> Result<VulkanInstance>;
 
     [[nodiscard]] VkInstance Get() const noexcept { return instance_; }
     [[nodiscard]] explicit operator bool() const noexcept { return instance_ != VK_NULL_HANDLE; }
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     VkInstance instance_ = VK_NULL_HANDLE;
@@ -45,6 +40,4 @@ private:
     explicit VulkanInstance(VkInstance instance, std::unique_ptr<Impl> impl);
 };
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

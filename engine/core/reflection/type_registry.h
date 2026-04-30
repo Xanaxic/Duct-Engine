@@ -11,8 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace duct {
-namespace core {
+namespace duct::core {
 
 enum class PropertyType : std::uint8_t {
     Unknown,
@@ -52,15 +51,13 @@ enum class PropertyHints : std::uint32_t {
 };
 
 constexpr PropertyHints operator|(PropertyHints a, PropertyHints b) {
-    return static_cast<PropertyHints>(
-        static_cast<std::underlying_type_t<PropertyHints>>(a) |
-        static_cast<std::underlying_type_t<PropertyHints>>(b));
+    return static_cast<PropertyHints>(static_cast<std::underlying_type_t<PropertyHints>>(a) |
+                                      static_cast<std::underlying_type_t<PropertyHints>>(b));
 }
 
 constexpr PropertyHints operator&(PropertyHints a, PropertyHints b) {
-    return static_cast<PropertyHints>(
-        static_cast<std::underlying_type_t<PropertyHints>>(a) &
-        static_cast<std::underlying_type_t<PropertyHints>>(b));
+    return static_cast<PropertyHints>(static_cast<std::underlying_type_t<PropertyHints>>(a) &
+                                      static_cast<std::underlying_type_t<PropertyHints>>(b));
 }
 
 constexpr PropertyHints& operator|=(PropertyHints& a, PropertyHints b) {
@@ -93,7 +90,7 @@ struct ComponentTypeDesc {
 };
 
 class TypeRegistry {
-public:
+  public:
     [[nodiscard]] auto RegisterComponent(ComponentTypeDesc desc) -> Result<void>;
 
     [[nodiscard]] auto GetComponentType(std::uint64_t typeHash) const
@@ -102,16 +99,15 @@ public:
     [[nodiscard]] auto GetComponentType(std::string_view typeName) const
         -> Result<std::reference_wrapper<const ComponentTypeDesc>>;
 
-    void ForEachComponent(std::function<void(const ComponentTypeDesc&)> callback) const;
+    void ForEachComponent(const std::function<void(const ComponentTypeDesc&)>& callback) const;
 
     auto Clear() -> void;
 
     [[nodiscard]] auto GetCount() const noexcept -> std::size_t;
 
-private:
+  private:
     std::unordered_map<std::uint64_t, ComponentTypeDesc> entries_;
     std::unordered_map<std::string, std::uint64_t> nameIndex_;
 };
 
-} // namespace core
-} // namespace duct
+} // namespace duct::core

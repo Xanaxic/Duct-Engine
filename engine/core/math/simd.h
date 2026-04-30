@@ -6,8 +6,7 @@
 #include <cpuid.h>
 #endif
 
-namespace duct {
-namespace math::simd {
+namespace duct::math::simd {
 
 enum class Backend {
     Scalar,
@@ -110,5 +109,4 @@ namespace detail {
 #endif
 }
 
-} // namespace math::simd
-} // namespace duct
+} // namespace duct::math::simd

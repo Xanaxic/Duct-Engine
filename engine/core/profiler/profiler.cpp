@@ -4,8 +4,7 @@
 #undef FrameMark
 #endif
 
-namespace duct {
-namespace profiler {
+namespace duct::profiler {
 
 #ifdef DUCT_ENABLE_PROFILING
 
@@ -56,5 +55,4 @@ bool IsEnabled() noexcept {
 
 #endif // DUCT_ENABLE_PROFILING
 
-} // namespace profiler
-} // namespace duct
+} // namespace duct::profiler

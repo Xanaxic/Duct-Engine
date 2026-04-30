@@ -4,8 +4,7 @@
 
 #include <cstdint>
 
-namespace duct {
-namespace rhi {
+namespace duct::rhi {
 
 struct RHIConfig {
     bool enableValidation = true;
@@ -14,5 +13,4 @@ struct RHIConfig {
     PresentMode preferredPresentMode = PresentMode::Mailbox;
 };
 
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi

@@ -8,8 +8,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 inline constexpr uint32_t kMorton2DMaxCoordinate = 0xFFFFU;
 inline constexpr uint64_t kMorton3DMaxCoordinate = 0x1FFFFFULL;
@@ -144,5 +143,4 @@ inline void Morton3DDecode(uint64_t code, uint64_t& x, uint64_t& y, uint64_t& z)
     return x ^ y ^ z;
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

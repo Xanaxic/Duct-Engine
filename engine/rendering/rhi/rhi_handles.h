@@ -3,8 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace duct {
-namespace rhi {
+namespace duct::rhi {
 
 // Typed RHI handles with generation+index invalidation.
 // These are lightweight value types — trivially copyable, NOT owning GPU resources.
@@ -57,5 +56,4 @@ DUCT_RHI_HANDLE(CommandListHandle)
 
 // clang-format on
 
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi

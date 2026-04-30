@@ -5,8 +5,7 @@
 
 #include <SDL3/SDL_events.h>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
 struct Event;
 
@@ -18,5 +17,4 @@ namespace sdl3 {
 [[nodiscard]] bool ConvertEvent(const SDL_Event& sdlEvent, Event& outEvent);
 
 } // namespace sdl3
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform

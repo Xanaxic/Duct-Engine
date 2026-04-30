@@ -1,21 +1,19 @@
 #pragma once
 
-#include "engine/rendering/rhi/rhi_resource_desc.h"
-#include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
 
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // Vulkan image wrapper using raw vkAllocateMemory (no VMA).
 // Move-only. Destructor releases Vulkan resources.
 class VulkanTexture {
-public:
+  public:
     VulkanTexture() noexcept = default;
     ~VulkanTexture();
 
@@ -25,9 +23,8 @@ public:
     auto operator=(VulkanTexture&& other) noexcept -> VulkanTexture&;
 
     // Create texture from RHI descriptor.
-    static auto Create(VkPhysicalDevice physicalDevice,
-                       VkDevice device,
-                       const TextureDesc& desc) -> Result<VulkanTexture>;
+    static auto Create(VkPhysicalDevice physicalDevice, VkDevice device, const TextureDesc& desc)
+        -> Result<VulkanTexture>;
 
     // Accessors
     [[nodiscard]] VkImage GetVkImage() const noexcept { return image_; }
@@ -37,14 +34,9 @@ public:
     [[nodiscard]] std::uint32_t GetHeight() const noexcept { return height_; }
     [[nodiscard]] bool IsValid() const noexcept { return image_ != VK_NULL_HANDLE; }
 
-private:
-    VulkanTexture(VkDevice device,
-                  VkImage image,
-                  VkDeviceMemory memory,
-                  VkImageView imageView,
-                  VkFormat format,
-                  std::uint32_t width,
-                  std::uint32_t height);
+  private:
+    VulkanTexture(VkDevice device, VkImage image, VkDeviceMemory memory, VkImageView imageView,
+                  VkFormat format, std::uint32_t width, std::uint32_t height);
 
     void Destroy() noexcept;
 
@@ -57,6 +49,4 @@ private:
     std::uint32_t height_ = 0;
 };
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

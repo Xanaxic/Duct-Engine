@@ -23,29 +23,19 @@
 #define DUCT_SHADER_DIR "shaders"
 #endif
 
-namespace duct {
-namespace app {
+namespace duct::app {
 
 static constexpr log::Category kLogCategory{"Application"};
 
-Application::Impl::Impl(config::EngineConfig config,
-                        platform::Platform platform,
-                        platform::Window window,
-                        std::unique_ptr<rhi::RHIDevice> rhiDevice,
+Application::Impl::Impl(config::EngineConfig config, platform::Platform platform,
+                        platform::Window window, std::unique_ptr<rhi::RHIDevice> rhiDevice,
                         std::unique_ptr<TriangleRenderPath> trianglePath,
                         std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath,
-                        bool renderingEnabled,
-                        bool useTrianglePath,
-                        bool useTexturedQuadPath)
-    : config_(std::move(config)),
-      platform_(std::move(platform)),
-      window_(std::move(window)),
-      rhiDevice_(std::move(rhiDevice)),
-      trianglePath_(std::move(trianglePath)),
-      texturedQuadPath_(std::move(texturedQuadPath)),
-      renderingEnabled_(renderingEnabled),
-      useTrianglePath_(useTrianglePath),
-      useTexturedQuadPath_(useTexturedQuadPath) {}
+                        bool renderingEnabled, bool useTrianglePath, bool useTexturedQuadPath)
+    : config_(std::move(config)), platform_(std::move(platform)), window_(std::move(window)),
+      rhiDevice_(std::move(rhiDevice)), trianglePath_(std::move(trianglePath)),
+      texturedQuadPath_(std::move(texturedQuadPath)), renderingEnabled_(renderingEnabled),
+      useTrianglePath_(useTrianglePath), useTexturedQuadPath_(useTexturedQuadPath) {}
 
 namespace {
 
@@ -180,15 +170,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
-    auto impl = std::make_unique<Impl>(std::move(config),
-                                       std::move(plat),
-                                       std::move(window),
-                                       std::move(rhiDevice),
-                                       std::move(trianglePath),
-                                       std::move(texturedQuadPath),
-                                       desc.enableRendering,
-                                       useTrianglePath,
-                                       useTexturedQuadPath);
+    auto impl = std::make_unique<Impl>(std::move(config), std::move(plat), std::move(window),
+                                       std::move(rhiDevice), std::move(trianglePath),
+                                       std::move(texturedQuadPath), desc.enableRendering,
+                                       useTrianglePath, useTexturedQuadPath);
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
     return Result<Application>::Ok(Application(std::move(impl)));
@@ -251,5 +236,4 @@ void Application::RequestQuit() {
     }
 }
 
-} // namespace app
-} // namespace duct
+} // namespace duct::app

@@ -2,8 +2,7 @@
 
 #include "vec3.h"
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct int3 {
     int x = 0;
@@ -11,8 +10,7 @@ struct int3 {
     int z = 0;
 
     constexpr int3() = default;
-    constexpr int3(int xValue, int yValue, int zValue)
-        : x(xValue), y(yValue), z(zValue) {}
+    constexpr int3(int xValue, int yValue, int zValue) : x(xValue), y(yValue), z(zValue) {}
 };
 
 [[nodiscard]] constexpr int3 operator+(int3 lhs, int3 rhs) {
@@ -111,5 +109,4 @@ constexpr int3& operator/=(int3& lhs, int scalar) {
     return {static_cast<int>(v.x), static_cast<int>(v.y), static_cast<int>(v.z)};
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

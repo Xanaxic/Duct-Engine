@@ -10,8 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace duct {
-namespace rhi {
+namespace duct::rhi {
 
 struct PipelineLayoutDesc {
     std::span<const DescriptorLayoutHandle> descriptorLayouts{};
@@ -42,11 +41,16 @@ struct GraphicsPipelineDesc {
 
 [[nodiscard]] constexpr auto VertexFormatByteSize(VertexFormat format) noexcept -> std::uint32_t {
     switch (format) {
-    case VertexFormat::Float32: return 4;
-    case VertexFormat::Float32x2: return 8;
-    case VertexFormat::Float32x3: return 12;
-    case VertexFormat::Float32x4: return 16;
-    case VertexFormat::Undefined: break;
+    case VertexFormat::Float32:
+        return 4;
+    case VertexFormat::Float32x2:
+        return 8;
+    case VertexFormat::Float32x3:
+        return 12;
+    case VertexFormat::Float32x4:
+        return 16;
+    case VertexFormat::Undefined:
+        break;
     }
     return 0;
 }
@@ -60,8 +64,9 @@ struct GraphicsPipelineDesc {
     }
     for (const auto& attr : desc.attributes) {
         if (attr.format == VertexFormat::Undefined) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "VertexBufferLayoutDesc: attribute format must not be Undefined");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "VertexBufferLayoutDesc: attribute format must not be Undefined");
         }
         if (attr.offset >= desc.stride) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -100,15 +105,16 @@ struct GraphicsPipelineDesc {
                                  "GraphicsPipelineDesc: pipelineLayout handle is invalid");
     }
     if (desc.colorAttachmentFormat == Format::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "GraphicsPipelineDesc: colorAttachmentFormat must not be Undefined");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "GraphicsPipelineDesc: colorAttachmentFormat must not be Undefined");
     }
     for (const auto& vb : desc.vertexBuffers) {
         auto vbResult = Validate(vb);
-        if (vbResult.IsErr()) return vbResult;
+        if (vbResult.IsErr())
+            return vbResult;
     }
     return Result<void>::Ok();
 }
 
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi

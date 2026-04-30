@@ -8,22 +8,27 @@
 
 #include <string>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // ── Helpers ──────────────────────────────────────────────────────
 
 // Convert RHI BufferUsage flags to Vulkan VkBufferUsageFlags.
 [[nodiscard]] static VkBufferUsageFlags ConvertBufferUsage(BufferUsage usage) noexcept {
     VkBufferUsageFlags flags = 0;
-    if (HasAnyFlag(usage, BufferUsage::Vertex))      flags |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-    if (HasAnyFlag(usage, BufferUsage::Index))       flags |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-    if (HasAnyFlag(usage, BufferUsage::Uniform))     flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
-    if (HasAnyFlag(usage, BufferUsage::Storage))     flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    if (HasAnyFlag(usage, BufferUsage::Indirect))    flags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-    if (HasAnyFlag(usage, BufferUsage::TransferSrc)) flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-    if (HasAnyFlag(usage, BufferUsage::TransferDst)) flags |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (HasAnyFlag(usage, BufferUsage::Vertex))
+        flags |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    if (HasAnyFlag(usage, BufferUsage::Index))
+        flags |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    if (HasAnyFlag(usage, BufferUsage::Uniform))
+        flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    if (HasAnyFlag(usage, BufferUsage::Storage))
+        flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (HasAnyFlag(usage, BufferUsage::Indirect))
+        flags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+    if (HasAnyFlag(usage, BufferUsage::TransferSrc))
+        flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    if (HasAnyFlag(usage, BufferUsage::TransferDst))
+        flags |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     return flags;
 }
 
@@ -45,21 +50,20 @@ namespace vulkan {
         }
     }
 
-    return Result<std::uint32_t>::Err(
-        ErrorCode::OutOfGPUMemory,
-        "Failed to find suitable memory type");
+    return Result<std::uint32_t>::Err(ErrorCode::OutOfGPUMemory,
+                                      "Failed to find suitable memory type");
 }
 
 // Best-effort debug object naming via VK_EXT_debug_utils.
-static void SetDebugObjectName(VkDevice device,
-                               VkObjectType objectType,
-                               std::uint64_t objectHandle,
+static void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::uint64_t objectHandle,
                                const char* name) noexcept {
-    if (!name || !device || objectHandle == 0) return;
+    if (!name || !device || objectHandle == 0)
+        return;
 
     auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
         vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func) return;
+    if (!func)
+        return;
 
     VkDebugUtilsObjectNameInfoEXT nameInfo{};
     nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
@@ -71,31 +75,18 @@ static void SetDebugObjectName(VkDevice device,
 
 // ── VulkanBuffer ─────────────────────────────────────────────────
 
-VulkanBuffer::VulkanBuffer(VkDevice device,
-                           VkBuffer buffer,
-                           VkDeviceMemory memory,
-                           VkDeviceSize size,
-                           bool isMappable)
-    : device_(device)
-    , buffer_(buffer)
-    , memory_(memory)
-    , size_(size)
-    , mappedPtr_(nullptr)
-    , isMappable_(isMappable)
-    , mapped_(false) {}
+VulkanBuffer::VulkanBuffer(VkDevice device, VkBuffer buffer, VkDeviceMemory memory,
+                           VkDeviceSize size, bool isMappable)
+    : device_(device), buffer_(buffer), memory_(memory), size_(size), mappedPtr_(nullptr),
+      isMappable_(isMappable), mapped_(false) {}
 
 VulkanBuffer::~VulkanBuffer() {
     Destroy();
 }
 
 VulkanBuffer::VulkanBuffer(VulkanBuffer&& other) noexcept
-    : device_(other.device_)
-    , buffer_(other.buffer_)
-    , memory_(other.memory_)
-    , size_(other.size_)
-    , mappedPtr_(other.mappedPtr_)
-    , isMappable_(other.isMappable_)
-    , mapped_(other.mapped_) {
+    : device_(other.device_), buffer_(other.buffer_), memory_(other.memory_), size_(other.size_),
+      mappedPtr_(other.mappedPtr_), isMappable_(other.isMappable_), mapped_(other.mapped_) {
     other.device_ = VK_NULL_HANDLE;
     other.buffer_ = VK_NULL_HANDLE;
     other.memory_ = VK_NULL_HANDLE;
@@ -128,15 +119,13 @@ auto VulkanBuffer::operator=(VulkanBuffer&& other) noexcept -> VulkanBuffer& {
 
 // ── Create ───────────────────────────────────────────────────────
 
-auto VulkanBuffer::Create(VkPhysicalDevice physicalDevice,
-                          VkDevice device,
-                          const BufferDesc& desc) -> Result<VulkanBuffer> {
+auto VulkanBuffer::Create(VkPhysicalDevice physicalDevice, VkDevice device, const BufferDesc& desc)
+    -> Result<VulkanBuffer> {
     // 1. Validate descriptor
     auto validateResult = Validate(desc);
     if (validateResult.IsErr()) {
-        return Result<VulkanBuffer>::Err(
-            validateResult.GetError(),
-            std::string(validateResult.GetMessage()));
+        return Result<VulkanBuffer>::Err(validateResult.GetError(),
+                                         std::string(validateResult.GetMessage()));
     }
 
     // 2. Create VkBuffer
@@ -147,8 +136,7 @@ auto VulkanBuffer::Create(VkPhysicalDevice physicalDevice,
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
     VkBuffer buffer = VK_NULL_HANDLE;
-    DUCT_VK_CHECK_RET(vkCreateBuffer(device, &bufferInfo, nullptr, &buffer),
-                      VulkanBuffer);
+    DUCT_VK_CHECK_RET(vkCreateBuffer(device, &bufferInfo, nullptr, &buffer), VulkanBuffer);
 
     // 3. Query memory requirements
     VkMemoryRequirements memReqs{};
@@ -158,29 +146,28 @@ auto VulkanBuffer::Create(VkPhysicalDevice physicalDevice,
     VkMemoryPropertyFlags memoryPropertyFlags = 0;
     bool requestMappable = false;
     switch (desc.memoryUsage) {
-        case MemoryUsage::GpuOnly:
-            memoryPropertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-            break;
-        case MemoryUsage::CpuToGpu:
-            memoryPropertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-            requestMappable = true;
-            break;
-        case MemoryUsage::GpuToCpu:
-            memoryPropertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                  VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-            requestMappable = true;
-            break;
+    case MemoryUsage::GpuOnly:
+        memoryPropertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        break;
+    case MemoryUsage::CpuToGpu:
+        memoryPropertyFlags =
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        requestMappable = true;
+        break;
+    case MemoryUsage::GpuToCpu:
+        memoryPropertyFlags =
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        requestMappable = true;
+        break;
     }
 
     // 5. Find suitable memory type
-    auto memTypeResult = FindMemoryType(
-        physicalDevice, memReqs.memoryTypeBits, memoryPropertyFlags);
+    auto memTypeResult =
+        FindMemoryType(physicalDevice, memReqs.memoryTypeBits, memoryPropertyFlags);
     if (memTypeResult.IsErr()) {
         vkDestroyBuffer(device, buffer, nullptr);
-        return Result<VulkanBuffer>::Err(
-            memTypeResult.GetError(),
-            std::string(memTypeResult.GetMessage()));
+        return Result<VulkanBuffer>::Err(memTypeResult.GetError(),
+                                         std::string(memTypeResult.GetMessage()));
     }
 
     // 6. Allocate memory
@@ -194,9 +181,8 @@ auto VulkanBuffer::Create(VkPhysicalDevice physicalDevice,
         const VkResult allocResult = vkAllocateMemory(device, &allocInfo, nullptr, &memory);
         if (allocResult != VK_SUCCESS) {
             vkDestroyBuffer(device, buffer, nullptr);
-            return Result<VulkanBuffer>::Err(
-                VkResultToErrorCode(allocResult),
-                BuildVkErrorMessage("vkAllocateMemory", allocResult));
+            return Result<VulkanBuffer>::Err(VkResultToErrorCode(allocResult),
+                                             BuildVkErrorMessage("vkAllocateMemory", allocResult));
         }
     }
 
@@ -206,9 +192,8 @@ auto VulkanBuffer::Create(VkPhysicalDevice physicalDevice,
         if (bindResult != VK_SUCCESS) {
             vkFreeMemory(device, memory, nullptr);
             vkDestroyBuffer(device, buffer, nullptr);
-            return Result<VulkanBuffer>::Err(
-                VkResultToErrorCode(bindResult),
-                BuildVkErrorMessage("vkBindBufferMemory", bindResult));
+            return Result<VulkanBuffer>::Err(VkResultToErrorCode(bindResult),
+                                             BuildVkErrorMessage("vkBindBufferMemory", bindResult));
         }
     }
 
@@ -226,16 +211,13 @@ auto VulkanBuffer::Create(VkPhysicalDevice physicalDevice,
 
     // 9. Debug naming (best-effort)
     if (desc.debugName) {
-        SetDebugObjectName(device, VK_OBJECT_TYPE_BUFFER,
-                           reinterpret_cast<std::uint64_t>(buffer),
+        SetDebugObjectName(device, VK_OBJECT_TYPE_BUFFER, reinterpret_cast<std::uint64_t>(buffer),
                            desc.debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-        "Buffer created: size=%llu, mappable=%d, name=%s",
-        static_cast<unsigned long long>(desc.size),
-        isMappable ? 1 : 0,
-        desc.debugName ? desc.debugName : "(unnamed)");
+    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Buffer created: size=%llu, mappable=%d, name=%s",
+                   static_cast<unsigned long long>(desc.size), isMappable ? 1 : 0,
+                   desc.debugName ? desc.debugName : "(unnamed)");
 
     return Result<VulkanBuffer>::Ok(
         VulkanBuffer(device, buffer, memory, static_cast<VkDeviceSize>(desc.size), isMappable));
@@ -245,9 +227,7 @@ auto VulkanBuffer::Create(VkPhysicalDevice physicalDevice,
 
 auto VulkanBuffer::Map() -> Result<void*> {
     if (!isMappable_) {
-        return Result<void*>::Err(
-            ErrorCode::InvalidData,
-            "Cannot map non-host-visible buffer");
+        return Result<void*>::Err(ErrorCode::InvalidData, "Cannot map non-host-visible buffer");
     }
     if (mapped_) {
         return Result<void*>::Ok(mappedPtr_);
@@ -256,9 +236,8 @@ auto VulkanBuffer::Map() -> Result<void*> {
     void* pData = nullptr;
     const VkResult result = vkMapMemory(device_, memory_, 0, size_, 0, &pData);
     if (result != VK_SUCCESS) {
-        return Result<void*>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkMapMemory", result));
+        return Result<void*>::Err(VkResultToErrorCode(result),
+                                  BuildVkErrorMessage("vkMapMemory", result));
     }
     mappedPtr_ = pData;
     mapped_ = true;
@@ -294,6 +273,4 @@ void VulkanBuffer::Destroy() noexcept {
     mapped_ = false;
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

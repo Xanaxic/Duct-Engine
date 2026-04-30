@@ -14,9 +14,7 @@
 #include <chrono>
 #include <thread>
 
-namespace duct {
-namespace app {
-namespace game_loop {
+namespace duct::app::game_loop {
 
 static constexpr log::Category kLogCategory{"GameLoop"};
 
@@ -187,6 +185,4 @@ auto Run(Application& app) -> Result<void> {
     return Result<void>::Ok();
 }
 
-} // namespace game_loop
-} // namespace app
-} // namespace duct
+} // namespace duct::app::game_loop

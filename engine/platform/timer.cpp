@@ -1,10 +1,8 @@
 #include "timer.h"
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
-Timer::Timer() noexcept
-    : lastTime_(std::chrono::steady_clock::now()) {}
+Timer::Timer() noexcept : lastTime_(std::chrono::steady_clock::now()) {}
 
 void Timer::Reset() {
     lastTime_ = std::chrono::steady_clock::now();
@@ -20,8 +18,7 @@ float Timer::Tick() {
     const auto duration = now - lastTime_;
     lastTime_ = now;
 
-    const double deltaSeconds =
-        std::chrono::duration<double>(duration).count();
+    const double deltaSeconds = std::chrono::duration<double>(duration).count();
 
     if (firstTick_) {
         firstTick_ = false;
@@ -46,8 +43,7 @@ float Timer::Tick() {
     if (frameCount_ == 1) {
         smoothDeltaTime_ = rawDelta;
     } else {
-        smoothDeltaTime_ =
-            (1.0f - kSmoothAlpha) * smoothDeltaTime_ + kSmoothAlpha * rawDelta;
+        smoothDeltaTime_ = (1.0f - kSmoothAlpha) * smoothDeltaTime_ + kSmoothAlpha * rawDelta;
     }
 
     return deltaTime_;
@@ -69,5 +65,4 @@ std::uint64_t Timer::GetFrameCount() const noexcept {
     return frameCount_;
 }
 
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform

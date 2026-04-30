@@ -4,8 +4,7 @@
 
 #include <memory>
 
-namespace duct {
-namespace app {
+namespace duct::app {
 
 class Application;
 
@@ -23,7 +22,7 @@ auto Run(Application& app) -> Result<void>;
 /// Owns Platform, Window, RHI Device, and drives the game loop.
 /// Move-only — cannot be copied.
 class Application {
-public:
+  public:
     static auto Create(const ApplicationDesc& desc) -> Result<Application>;
 
     Application(Application&& other) noexcept;
@@ -40,7 +39,7 @@ public:
     /// Signal the game loop to exit after the current frame.
     void RequestQuit();
 
-private:
+  private:
     struct Impl;
     explicit Application(std::unique_ptr<Impl> impl);
 
@@ -49,5 +48,4 @@ private:
     friend auto game_loop::Run(Application& app) -> Result<void>;
 };
 
-} // namespace app
-} // namespace duct
+} // namespace duct::app

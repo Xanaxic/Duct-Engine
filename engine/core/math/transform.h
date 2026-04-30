@@ -7,8 +7,7 @@
 
 #include <string>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // High-level TRS transform — safer than raw float4x4 for position/rotation/scale.
 // Does NOT support shear or reflection; use float4x4 directly for those.
@@ -17,9 +16,7 @@ struct Transform {
     Quat rotation = Quat::Identity();
     float3 scale{1.0F, 1.0F, 1.0F};
 
-    [[nodiscard]] static constexpr Transform Identity() {
-        return {};
-    }
+    [[nodiscard]] static constexpr Transform Identity() { return {}; }
 
     [[nodiscard]] inline float4x4 ToMat4() const {
         return float4x4::TRS(position, rotation, scale);
@@ -45,7 +42,7 @@ struct Transform {
     }
 
     [[nodiscard]] static inline Result<Transform> TryCombine(const Transform& parent,
-                                                              const Transform& child) {
+                                                             const Transform& child) {
         // child is applied first, then parent: parent * child
         float4x4 parentMat = parent.ToMat4();
         float4x4 childMat = child.ToMat4();
@@ -53,8 +50,7 @@ struct Transform {
         return TryFromMat4(combined);
     }
 
-    [[nodiscard]] static inline Transform Combine(const Transform& parent,
-                                                   const Transform& child) {
+    [[nodiscard]] static inline Transform Combine(const Transform& parent, const Transform& child) {
         return TryCombine(parent, child).Unwrap();
     }
 
@@ -67,9 +63,7 @@ struct Transform {
         return TryFromMat4(inverseMatrix.Unwrap());
     }
 
-    [[nodiscard]] inline Transform Inverse() const {
-        return TryInverse().Unwrap();
-    }
+    [[nodiscard]] inline Transform Inverse() const { return TryInverse().Unwrap(); }
 
     [[nodiscard]] inline float3 TransformPoint(float3 p) const {
         // p' = R * (s * p) + t
@@ -92,13 +86,11 @@ struct Transform {
 
 // Operators
 [[nodiscard]] constexpr bool operator==(const Transform& lhs, const Transform& rhs) {
-    return lhs.position == rhs.position && lhs.rotation == rhs.rotation &&
-           lhs.scale == rhs.scale;
+    return lhs.position == rhs.position && lhs.rotation == rhs.rotation && lhs.scale == rhs.scale;
 }
 
 [[nodiscard]] constexpr bool operator!=(const Transform& lhs, const Transform& rhs) {
     return !(lhs == rhs);
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

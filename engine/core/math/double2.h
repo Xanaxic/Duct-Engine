@@ -5,8 +5,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct double2 {
     double x = 0.0;
@@ -144,5 +143,4 @@ constexpr double2& operator/=(double2& lhs, double scalar) {
     return {static_cast<double>(v.x), static_cast<double>(v.y)};
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

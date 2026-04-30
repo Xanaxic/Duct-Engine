@@ -6,8 +6,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace duct {
-namespace memory {
+namespace duct::memory {
 
 namespace {
 
@@ -22,10 +21,9 @@ namespace {
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 PoolAllocator::PoolAllocator(std::size_t blockSize, std::size_t maxBlocks)
     : blockSize_(std::max(blockSize, sizeof(void*))),
-    userOffset_(AlignUp(sizeof(void*) + kGuardBytes, alignof(std::max_align_t))),
-    blockStride_(AlignUp(userOffset_ + blockSize_ + kGuardBytes, alignof(std::max_align_t))),
-      maxBlocks_(maxBlocks),
-      storage_(std::make_unique<std::byte[]>(blockStride_ * maxBlocks)) {
+      userOffset_(AlignUp(sizeof(void*) + kGuardBytes, alignof(std::max_align_t))),
+      blockStride_(AlignUp(userOffset_ + blockSize_ + kGuardBytes, alignof(std::max_align_t))),
+      maxBlocks_(maxBlocks), storage_(std::make_unique<std::byte[]>(blockStride_ * maxBlocks)) {
     DUCT_ASSERT(maxBlocks_ > 0, "PoolAllocator requires at least one block");
 
     std::byte* cursor = storage_.get();
@@ -41,9 +39,10 @@ PoolAllocator::PoolAllocator(std::size_t blockSize, std::size_t maxBlocks)
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 void* PoolAllocator::Allocate(std::size_t size, std::size_t alignment, const char* /*debugName*/) {
     DUCT_ASSERT(size <= blockSize_, "PoolAllocator allocation exceeds block size");
-    DUCT_ASSERT(alignment != 0 && (alignment & (alignment - 1U)) == 0, "alignment must be power of two");
-    DUCT_ASSERT(
-        alignment <= alignof(std::max_align_t), "PoolAllocator only supports up to max_align_t");
+    DUCT_ASSERT(alignment != 0 && (alignment & (alignment - 1U)) == 0,
+                "alignment must be power of two");
+    DUCT_ASSERT(alignment <= alignof(std::max_align_t),
+                "PoolAllocator only supports up to max_align_t");
 
     if (freeList_ == nullptr) {
         Fatal("PoolAllocator", "Pool exhausted");
@@ -58,7 +57,7 @@ void* PoolAllocator::Allocate(std::size_t size, std::size_t alignment, const cha
     auto* backGuard = reinterpret_cast<std::uint32_t*>(user + blockSize_);
 
     DUCT_ASSERT(reinterpret_cast<std::uintptr_t>(user) % alignment == 0,
-        "PoolAllocator returned misaligned memory");
+                "PoolAllocator returned misaligned memory");
     *frontGuard = kGuardPattern;
     *backGuard = kGuardPattern;
     ++usedBlocks_;
@@ -77,7 +76,8 @@ void PoolAllocator::Free(void* pointer) {
     const std::size_t byteOffset = static_cast<std::size_t>(block - storage_.get());
     DUCT_ASSERT(byteOffset % blockStride_ == 0, "PoolAllocator::Free pointer is misaligned");
 
-    auto* frontGuard = reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(pointer) - kGuardBytes);
+    auto* frontGuard =
+        reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(pointer) - kGuardBytes);
     auto* backGuard =
         reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(pointer) + blockSize_);
     DUCT_ASSERT(*frontGuard == kGuardPattern, "PoolAllocator front guard corrupted");
@@ -126,5 +126,4 @@ bool PoolAllocator::IsFromPool(const std::byte* block) const {
     return block >= begin && block < end;
 }
 
-} // namespace memory
-} // namespace duct
+} // namespace duct::memory

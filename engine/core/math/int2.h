@@ -2,8 +2,7 @@
 
 #include "vec2.h"
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct int2 {
     int x = 0;
@@ -104,5 +103,4 @@ constexpr int2& operator/=(int2& lhs, int scalar) {
     return {static_cast<int>(v.x), static_cast<int>(v.y)};
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

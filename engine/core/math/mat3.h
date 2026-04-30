@@ -7,8 +7,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct float3x3 {
     float m[3][3] = {};
@@ -26,8 +25,9 @@ struct float3x3 {
     }
 
     [[nodiscard]] constexpr float3x3 Transposed() const {
-        return {{{m[0][0], m[1][0], m[2][0]}, {m[0][1], m[1][1], m[2][1]},
-            {m[0][2], m[1][2], m[2][2]}}};
+        return {{{m[0][0], m[1][0], m[2][0]},
+                 {m[0][1], m[1][1], m[2][1]},
+                 {m[0][2], m[1][2], m[2][2]}}};
     }
 
     [[nodiscard]] constexpr float Determinant() const {
@@ -41,8 +41,8 @@ struct float3x3 {
         const float a21 = m[1][2];
         const float a22 = m[2][2];
 
-        return a00 * (a11 * a22 - a12 * a21) - a01 * (a10 * a22 - a12 * a20)
-               + a02 * (a10 * a21 - a11 * a20);
+        return a00 * (a11 * a22 - a12 * a21) - a01 * (a10 * a22 - a12 * a20) +
+               a02 * (a10 * a21 - a11 * a20);
     }
 
     [[nodiscard]] inline Result<float3x3> TryInverse() const {
@@ -58,8 +58,8 @@ struct float3x3 {
 
         const float det = Determinant();
         if (std::abs(det) <= kEpsilon) {
-            return Result<float3x3>::Err(
-                ErrorCode::InvalidData, "float3x3 is singular and cannot be inverted");
+            return Result<float3x3>::Err(ErrorCode::InvalidData,
+                                         "float3x3 is singular and cannot be inverted");
         }
 
         const float invDet = 1.0F / det;
@@ -80,9 +80,7 @@ struct float3x3 {
             float3x3{{{inv00, inv10, inv20}, {inv01, inv11, inv21}, {inv02, inv12, inv22}}});
     }
 
-    [[nodiscard]] inline float3x3 Inverse() const {
-        return TryInverse().Unwrap();
-    }
+    [[nodiscard]] inline float3x3 Inverse() const { return TryInverse().Unwrap(); }
 };
 
 [[nodiscard]] constexpr float3 operator*(const float3x3& matrix, float3 vector) {
@@ -98,9 +96,9 @@ struct float3x3 {
 
     for (int column = 0; column < 3; ++column) {
         for (int row = 0; row < 3; ++row) {
-            result.m[column][row] = lhs.m[0][row] * rhs.m[column][0]
-                                  + lhs.m[1][row] * rhs.m[column][1]
-                                  + lhs.m[2][row] * rhs.m[column][2];
+            result.m[column][row] = lhs.m[0][row] * rhs.m[column][0] +
+                                    lhs.m[1][row] * rhs.m[column][1] +
+                                    lhs.m[2][row] * rhs.m[column][2];
         }
     }
 
@@ -116,7 +114,8 @@ struct float3x3 {
 [[nodiscard]] constexpr bool operator==(const float3x3& lhs, const float3x3& rhs) {
     for (int c = 0; c < 3; ++c) {
         for (int r = 0; r < 3; ++r) {
-            if (lhs.m[c][r] != rhs.m[c][r]) return false;
+            if (lhs.m[c][r] != rhs.m[c][r])
+                return false;
         }
     }
     return true;
@@ -126,5 +125,4 @@ struct float3x3 {
     return !(lhs == rhs);
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

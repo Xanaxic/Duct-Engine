@@ -8,8 +8,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 namespace detail {
 
@@ -1094,5 +1093,4 @@ struct NoiseSettings {
     return TryDomainWarp3D(x, y, z, warpStrength, seed).Unwrap();
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

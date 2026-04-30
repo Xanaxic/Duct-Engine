@@ -9,20 +9,19 @@
 #include <array>
 #include <span>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // ── Helpers ──────────────────────────────────────────────────────
 
-static void SetPipelineLayoutDebugName(VkDevice device,
-                                       VkPipelineLayout layout,
+static void SetPipelineLayoutDebugName(VkDevice device, VkPipelineLayout layout,
                                        const char* name) noexcept {
-    if (!name || !device || layout == VK_NULL_HANDLE) return;
+    if (!name || !device || layout == VK_NULL_HANDLE)
+        return;
 
     auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
         vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func) return;
+    if (!func)
+        return;
 
     VkDebugUtilsObjectNameInfoEXT nameInfo{};
     nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
@@ -35,21 +34,20 @@ static void SetPipelineLayoutDebugName(VkDevice device,
 // ── VulkanPipelineLayout ─────────────────────────────────────────
 
 VulkanPipelineLayout::VulkanPipelineLayout(VkDevice device, VkPipelineLayout layout)
-    : device_(device)
-    , layout_(layout) {}
+    : device_(device), layout_(layout) {}
 
 VulkanPipelineLayout::~VulkanPipelineLayout() {
     Destroy();
 }
 
 VulkanPipelineLayout::VulkanPipelineLayout(VulkanPipelineLayout&& other) noexcept
-    : device_(other.device_)
-    , layout_(other.layout_) {
+    : device_(other.device_), layout_(other.layout_) {
     other.device_ = VK_NULL_HANDLE;
     other.layout_ = VK_NULL_HANDLE;
 }
 
-auto VulkanPipelineLayout::operator=(VulkanPipelineLayout&& other) noexcept -> VulkanPipelineLayout& {
+auto VulkanPipelineLayout::operator=(VulkanPipelineLayout&& other) noexcept
+    -> VulkanPipelineLayout& {
     if (this != &other) {
         Destroy();
         device_ = other.device_;
@@ -76,8 +74,7 @@ auto VulkanPipelineLayout::Create(VkDevice device,
     const VkResult result = vkCreatePipelineLayout(device, &createInfo, nullptr, &layout);
     if (result != VK_SUCCESS) {
         return Result<VulkanPipelineLayout>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkCreatePipelineLayout", result));
+            VkResultToErrorCode(result), BuildVkErrorMessage("vkCreatePipelineLayout", result));
     }
 
     // Debug naming (best-effort)
@@ -85,12 +82,10 @@ auto VulkanPipelineLayout::Create(VkDevice device,
         SetPipelineLayoutDebugName(device, layout, debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-        "Pipeline layout created: name=%s",
-        debugName ? debugName : "(unnamed)");
+    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Pipeline layout created: name=%s",
+                   debugName ? debugName : "(unnamed)");
 
-    return Result<VulkanPipelineLayout>::Ok(
-        VulkanPipelineLayout(device, layout));
+    return Result<VulkanPipelineLayout>::Ok(VulkanPipelineLayout(device, layout));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────
@@ -106,11 +101,13 @@ void VulkanPipelineLayout::Destroy() noexcept {
 // ── VulkanGraphicsPipeline helpers ────────────────────────────────
 
 static void SetPipelineDebugName(VkDevice device, VkPipeline pipeline, const char* name) {
-    if (!name || !device || pipeline == VK_NULL_HANDLE) return;
+    if (!name || !device || pipeline == VK_NULL_HANDLE)
+        return;
 
     auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
         vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func) return;
+    if (!func)
+        return;
 
     VkDebugUtilsObjectNameInfoEXT info{};
     info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
@@ -123,21 +120,20 @@ static void SetPipelineDebugName(VkDevice device, VkPipeline pipeline, const cha
 // ── VulkanGraphicsPipeline ────────────────────────────────────────
 
 VulkanGraphicsPipeline::VulkanGraphicsPipeline(VkDevice device, VkPipeline pipeline)
-    : device_(device)
-    , pipeline_(pipeline) {}
+    : device_(device), pipeline_(pipeline) {}
 
 VulkanGraphicsPipeline::~VulkanGraphicsPipeline() {
     Destroy();
 }
 
 VulkanGraphicsPipeline::VulkanGraphicsPipeline(VulkanGraphicsPipeline&& other) noexcept
-    : device_(other.device_)
-    , pipeline_(other.pipeline_) {
+    : device_(other.device_), pipeline_(other.pipeline_) {
     other.device_ = VK_NULL_HANDLE;
     other.pipeline_ = VK_NULL_HANDLE;
 }
 
-auto VulkanGraphicsPipeline::operator=(VulkanGraphicsPipeline&& other) noexcept -> VulkanGraphicsPipeline& {
+auto VulkanGraphicsPipeline::operator=(VulkanGraphicsPipeline&& other) noexcept
+    -> VulkanGraphicsPipeline& {
     if (this != &other) {
         Destroy();
         device_ = other.device_;
@@ -170,7 +166,8 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     }
     if (info.colorAttachmentFormat == VK_FORMAT_UNDEFINED) {
         return Result<VulkanGraphicsPipeline>::Err(
-            ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: color attachment format is undefined");
+            ErrorCode::InvalidData,
+            "VulkanGraphicsPipeline::Create: color attachment format is undefined");
     }
     if (info.width == 0 || info.height == 0) {
         return Result<VulkanGraphicsPipeline>::Err(
@@ -281,12 +278,11 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     pipelineInfo.basePipelineIndex = -1;
 
     VkPipeline pipeline = VK_NULL_HANDLE;
-    VkResult result = vkCreateGraphicsPipelines(info.device, VK_NULL_HANDLE, 1,
-                                                &pipelineInfo, nullptr, &pipeline);
+    VkResult result = vkCreateGraphicsPipelines(info.device, VK_NULL_HANDLE, 1, &pipelineInfo,
+                                                nullptr, &pipeline);
     if (result != VK_SUCCESS) {
         return Result<VulkanGraphicsPipeline>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkCreateGraphicsPipelines", result));
+            VkResultToErrorCode(result), BuildVkErrorMessage("vkCreateGraphicsPipelines", result));
     }
 
     // Debug naming (best-effort)
@@ -294,12 +290,10 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
         SetPipelineDebugName(info.device, pipeline, info.debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-        "Graphics pipeline created: name=%s",
-        info.debugName ? info.debugName : "(unnamed)");
+    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Graphics pipeline created: name=%s",
+                   info.debugName ? info.debugName : "(unnamed)");
 
-    return Result<VulkanGraphicsPipeline>::Ok(
-        VulkanGraphicsPipeline(info.device, pipeline));
+    return Result<VulkanGraphicsPipeline>::Ok(VulkanGraphicsPipeline(info.device, pipeline));
 }
 
 // ── Destroy ───────────────────────────────────────────────────────
@@ -312,6 +306,4 @@ void VulkanGraphicsPipeline::Destroy() noexcept {
     pipeline_ = VK_NULL_HANDLE;
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

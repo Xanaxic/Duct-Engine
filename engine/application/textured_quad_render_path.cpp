@@ -19,8 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace duct {
-namespace app {
+namespace duct::app {
 
 static constexpr log::Category kLogCategory{"TexturedQuadRenderPath"};
 
@@ -36,23 +35,24 @@ struct QuadVertex {
 static_assert(sizeof(QuadVertex) == 16);
 
 // Fullscreen quad in Vulkan NDC (Y-down).
-static const QuadVertex kQuadVertices[] = {
+static constexpr std::array<QuadVertex, 6> kQuadVertices{{
     // pos(x,y)     uv(u,v)
-    {-1.0f, 1.0f, 0.0f, 0.0f},  // top-left
-    { 1.0f, 1.0f, 1.0f, 0.0f},  // top-right
-    { 1.0f,-1.0f, 1.0f, 1.0f},  // bottom-right
-    {-1.0f, 1.0f, 0.0f, 0.0f},  // top-left
-    { 1.0f,-1.0f, 1.0f, 1.0f},  // bottom-right
-    {-1.0f,-1.0f, 0.0f, 1.0f},  // bottom-left
-};
-static constexpr std::uint32_t kQuadVertexCount = 6;
+    {.posX = -1.0F, .posY = 1.0F, .u = 0.0F, .v = 0.0F},  // top-left
+    {.posX = 1.0F, .posY = 1.0F, .u = 1.0F, .v = 0.0F},   // top-right
+    {.posX = 1.0F, .posY = -1.0F, .u = 1.0F, .v = 1.0F},  // bottom-right
+    {.posX = -1.0F, .posY = 1.0F, .u = 0.0F, .v = 0.0F},  // top-left
+    {.posX = 1.0F, .posY = -1.0F, .u = 1.0F, .v = 1.0F},  // bottom-right
+    {.posX = -1.0F, .posY = -1.0F, .u = 0.0F, .v = 1.0F}, // bottom-left
+}};
+static constexpr std::uint32_t kQuadVertexCount = static_cast<std::uint32_t>(kQuadVertices.size());
 
 // ── Checkerboard texture data ───────────────────────────────────────
 
 static constexpr std::uint32_t kCheckerTexWidth = 4;
 static constexpr std::uint32_t kCheckerTexHeight = 4;
 
-static auto MakeCheckerboardData() -> std::array<std::byte, kCheckerTexWidth * kCheckerTexHeight * 4> {
+static auto MakeCheckerboardData()
+    -> std::array<std::byte, kCheckerTexWidth * kCheckerTexHeight * 4> {
     std::array<std::byte, kCheckerTexWidth * kCheckerTexHeight * 4> data{};
     for (std::uint32_t y = 0; y < kCheckerTexHeight; ++y) {
         for (std::uint32_t x = 0; x < kCheckerTexWidth; ++x) {
@@ -72,25 +72,26 @@ static auto MakeCheckerboardData() -> std::array<std::byte, kCheckerTexWidth * k
 static auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound, "Failed to open: " + path);
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
+                                                   "Failed to open: " + path);
     }
     auto size = file.tellg();
     if (size <= 0) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted, "Empty shader file: " + path);
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
+                                                   "Empty shader file: " + path);
     }
     file.seekg(0, std::ios::beg);
     std::vector<std::byte> buffer(static_cast<std::size_t>(size));
     if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted, "Failed to read: " + path);
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
+                                                   "Failed to read: " + path);
     }
     return Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
 
-static auto LoadShaderModule(rhi::RHIDevice& device,
-                             const std::string& shaderDir,
-                             const char* filename,
-                             rhi::ShaderStage stage,
-                             const char* debugName) -> Result<rhi::ShaderHandle> {
+static auto LoadShaderModule(rhi::RHIDevice& device, const std::string& shaderDir,
+                             const char* filename, rhi::ShaderStage stage, const char* debugName)
+    -> Result<rhi::ShaderHandle> {
     std::string path = shaderDir + "/textured_quad/" + filename;
     auto spirv = ReadFile(path);
     if (spirv.IsErr()) {
@@ -105,8 +106,8 @@ static auto LoadShaderModule(rhi::RHIDevice& device,
     return device.CreateShaderModule(desc);
 }
 
-static auto CreateTextureAndUpload(rhi::RHIDevice& device,
-                                   gpu::GPUResourceBridge& bridge) -> Result<rhi::TextureHandle> {
+static auto CreateTextureAndUpload(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge)
+    -> Result<rhi::TextureHandle> {
     rhi::TextureDesc texDesc{};
     texDesc.width = kCheckerTexWidth;
     texDesc.height = kCheckerTexHeight;
@@ -116,7 +117,8 @@ static auto CreateTextureAndUpload(rhi::RHIDevice& device,
     texDesc.debugName = "CheckerTexture";
 
     auto texResult = device.CreateTexture(texDesc);
-    if (texResult.IsErr()) return texResult;
+    if (texResult.IsErr())
+        return texResult;
 
     auto handle = texResult.Unwrap();
 
@@ -131,7 +133,7 @@ static auto CreateTextureAndUpload(rhi::RHIDevice& device,
     if (uploadResult.IsErr()) {
         device.DestroyTexture(handle);
         return Result<rhi::TextureHandle>::Err(uploadResult.GetError(),
-                                                std::string(uploadResult.GetMessage()));
+                                               std::string(uploadResult.GetMessage()));
     }
 
     return Result<rhi::TextureHandle>::Ok(handle);
@@ -163,11 +165,11 @@ static auto CreateDescriptorLayout(rhi::RHIDevice& device) -> Result<rhi::Descri
 
 static auto AllocateAndUpdateDescriptorSet(rhi::RHIDevice& device,
                                            rhi::DescriptorLayoutHandle layout,
-                                           rhi::TextureHandle texture,
-                                           rhi::SamplerHandle sampler)
+                                           rhi::TextureHandle texture, rhi::SamplerHandle sampler)
     -> Result<rhi::DescriptorSetHandle> {
     auto setResult = device.AllocateDescriptorSet(layout);
-    if (setResult.IsErr()) return setResult;
+    if (setResult.IsErr())
+        return setResult;
     auto set = setResult.Unwrap();
 
     rhi::DescriptorWrite write{};
@@ -182,17 +184,16 @@ static auto AllocateAndUpdateDescriptorSet(rhi::RHIDevice& device,
     if (updateResult.IsErr()) {
         device.FreeDescriptorSet(set);
         return Result<rhi::DescriptorSetHandle>::Err(updateResult.GetError(),
-                                                      std::string(updateResult.GetMessage()));
+                                                     std::string(updateResult.GetMessage()));
     }
 
     return Result<rhi::DescriptorSetHandle>::Ok(set);
 }
 
-static auto CreateTexturedQuadPipeline(rhi::RHIDevice& device,
-                                       rhi::ShaderHandle vertShader,
+static auto CreateTexturedQuadPipeline(rhi::RHIDevice& device, rhi::ShaderHandle vertShader,
                                        rhi::ShaderHandle fragShader,
-                                       rhi::PipelineHandle pipelineLayout,
-                                       rhi::Format colorFormat) -> Result<rhi::PipelineHandle> {
+                                       rhi::PipelineHandle pipelineLayout, rhi::Format colorFormat)
+    -> Result<rhi::PipelineHandle> {
     rhi::VertexAttributeDesc attrs[]{
         {.location = 0, .format = rhi::VertexFormat::Float32x2, .offset = 0},
         {.location = 1, .format = rhi::VertexFormat::Float32x2, .offset = 8},
@@ -215,9 +216,9 @@ static auto CreateTexturedQuadPipeline(rhi::RHIDevice& device,
     return device.CreateGraphicsPipeline(pipelineDesc);
 }
 
-static auto CreateAndUploadVertexBuffer(rhi::RHIDevice& device,
-                                        gpu::GPUResourceBridge& bridge,
-                                        std::span<const std::byte> data) -> Result<rhi::BufferHandle> {
+static auto CreateAndUploadVertexBuffer(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge,
+                                        std::span<const std::byte> data)
+    -> Result<rhi::BufferHandle> {
     rhi::BufferDesc vbDesc;
     vbDesc.size = data.size();
     vbDesc.usage = rhi::BufferUsage::Vertex;
@@ -225,7 +226,8 @@ static auto CreateAndUploadVertexBuffer(rhi::RHIDevice& device,
     vbDesc.debugName = "textured_quad_vb";
 
     auto vbResult = device.CreateBuffer(vbDesc);
-    if (vbResult.IsErr()) return vbResult;
+    if (vbResult.IsErr())
+        return vbResult;
     auto handle = vbResult.Unwrap();
 
     gpu::UploadRequest uploadReq;
@@ -260,8 +262,7 @@ struct TexturedQuadRenderPath::Impl {
 
 // ── Create ──────────────────────────────────────────────────────────
 
-auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device,
-                                    const std::string& shaderDir)
+auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device, const std::string& shaderDir)
     -> Result<std::unique_ptr<TexturedQuadRenderPath>> {
     auto path = std::make_unique<TexturedQuadRenderPath>();
     path->impl_ = std::make_unique<Impl>();
@@ -276,16 +277,16 @@ auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device,
     path->bridge_ = std::move(bridgeResult).Unwrap();
 
     // Load shader modules.
-    auto vertResult = LoadShaderModule(device, shaderDir,
-                                       "textured_quad.vert.spv", rhi::ShaderStage::Vertex, "textured_quad_vert");
+    auto vertResult = LoadShaderModule(device, shaderDir, "textured_quad.vert.spv",
+                                       rhi::ShaderStage::Vertex, "textured_quad_vert");
     if (vertResult.IsErr()) {
         return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
             vertResult.GetError(), std::string(vertResult.GetMessage()));
     }
     path->impl_->vertShader = vertResult.Unwrap();
 
-    auto fragResult = LoadShaderModule(device, shaderDir,
-                                       "textured_quad.frag.spv", rhi::ShaderStage::Fragment, "textured_quad_frag");
+    auto fragResult = LoadShaderModule(device, shaderDir, "textured_quad.frag.spv",
+                                       rhi::ShaderStage::Fragment, "textured_quad_frag");
     if (fragResult.IsErr()) {
         return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
             fragResult.GetError(), std::string(fragResult.GetMessage()));
@@ -317,8 +318,8 @@ auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device,
     path->impl_->descriptorLayout = descLayoutResult.Unwrap();
 
     // Allocate and update descriptor set.
-    auto descSetResult = AllocateAndUpdateDescriptorSet(
-        device, path->impl_->descriptorLayout, path->impl_->texture, path->impl_->sampler);
+    auto descSetResult = AllocateAndUpdateDescriptorSet(device, path->impl_->descriptorLayout,
+                                                        path->impl_->texture, path->impl_->sampler);
     if (descSetResult.IsErr()) {
         return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
             descSetResult.GetError(), std::string(descSetResult.GetMessage()));
@@ -327,7 +328,8 @@ auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device,
 
     // Create pipeline layout with descriptor layout.
     rhi::PipelineLayoutDesc layoutDesc;
-    layoutDesc.descriptorLayouts = std::span<const rhi::DescriptorLayoutHandle>(&path->impl_->descriptorLayout, 1);
+    layoutDesc.descriptorLayouts =
+        std::span<const rhi::DescriptorLayoutHandle>(&path->impl_->descriptorLayout, 1);
     layoutDesc.debugName = "textured_quad_layout";
     auto layoutResult = device.CreatePipelineLayout(layoutDesc);
     if (layoutResult.IsErr()) {
@@ -348,11 +350,9 @@ auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device,
     path->impl_->fbFormat = swapchain.GetFormat();
 
     // Create graphics pipeline.
-    auto pipelineResult = CreateTexturedQuadPipeline(device,
-                                                     path->impl_->vertShader,
-                                                     path->impl_->fragShader,
-                                                     path->impl_->pipelineLayout,
-                                                     path->impl_->fbFormat);
+    auto pipelineResult =
+        CreateTexturedQuadPipeline(device, path->impl_->vertShader, path->impl_->fragShader,
+                                   path->impl_->pipelineLayout, path->impl_->fbFormat);
     if (pipelineResult.IsErr()) {
         return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
             pipelineResult.GetError(), std::string(pipelineResult.GetMessage()));
@@ -360,8 +360,7 @@ auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device,
     path->impl_->pipeline = pipelineResult.Unwrap();
 
     // Create vertex buffer and upload data.
-    auto vbData = std::span<const std::byte>(
-        reinterpret_cast<const std::byte*>(kQuadVertices), sizeof(kQuadVertices));
+    auto vbData = std::as_bytes(std::span{kQuadVertices});
     auto vbResult = CreateAndUploadVertexBuffer(device, *path->bridge_, vbData);
     if (vbResult.IsErr()) {
         return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
@@ -369,9 +368,10 @@ auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device,
     }
     path->impl_->vertexBuffer = vbResult.Unwrap();
 
-    DUCT_LOG_INFO(kLogCategory, "Textured quad render path created (%ux%u, %zux%zu tex, %zu-byte VB)",
-                  path->impl_->fbWidth, path->impl_->fbHeight,
-                  kCheckerTexWidth, kCheckerTexHeight, sizeof(kQuadVertices));
+    DUCT_LOG_INFO(kLogCategory,
+                  "Textured quad render path created (%ux%u, %zux%zu tex, %zu-byte VB)",
+                  path->impl_->fbWidth, path->impl_->fbHeight, kCheckerTexWidth, kCheckerTexHeight,
+                  vbData.size());
 
     return Result<std::unique_ptr<TexturedQuadRenderPath>>::Ok(std::move(path));
 }
@@ -379,7 +379,8 @@ auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device,
 TexturedQuadRenderPath::TexturedQuadRenderPath() noexcept = default;
 
 TexturedQuadRenderPath::~TexturedQuadRenderPath() {
-    if (!impl_ || !impl_->device) return;
+    if (!impl_ || !impl_->device)
+        return;
 
     auto* device = impl_->device;
     device->DestroyBuffer(impl_->vertexBuffer);
@@ -420,34 +421,41 @@ void TexturedQuadRenderPath::BuildFrameGraph(frame_graph::FrameGraph& graph) {
             renderingInfo.renderHeight = renderHeight;
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
-            if (renderBegin.IsErr()) return renderBegin;
+            if (renderBegin.IsErr())
+                return renderBegin;
 
             auto pipelineSet = ctx.commandList.SetPipeline(impl_->pipeline);
-            if (pipelineSet.IsErr()) return pipelineSet;
+            if (pipelineSet.IsErr())
+                return pipelineSet;
 
-            auto bindDescriptorResult = ctx.commandList.BindDescriptorSet(
-                0, impl_->pipelineLayout, impl_->descriptorSet);
-            if (bindDescriptorResult.IsErr()) return bindDescriptorResult;
+            auto bindDescriptorResult =
+                ctx.commandList.BindDescriptorSet(0, impl_->pipelineLayout, impl_->descriptorSet);
+            if (bindDescriptorResult.IsErr())
+                return bindDescriptorResult;
 
-            rhi::Viewport viewport{0.0f, 0.0f, static_cast<float>(renderWidth),
-                                   static_cast<float>(renderHeight), 0.0f, 1.0f};
+            rhi::Viewport viewport{
+                0.0f, 0.0f, static_cast<float>(renderWidth), static_cast<float>(renderHeight),
+                0.0f, 1.0f};
             auto vpSet = ctx.commandList.SetViewport(viewport);
-            if (vpSet.IsErr()) return vpSet;
+            if (vpSet.IsErr())
+                return vpSet;
 
             rhi::ScissorRect scissor{0, 0, renderWidth, renderHeight};
             auto scSet = ctx.commandList.SetScissor(scissor);
-            if (scSet.IsErr()) return scSet;
+            if (scSet.IsErr())
+                return scSet;
 
             auto vbSet = ctx.commandList.SetVertexBuffer(impl_->vertexBuffer);
-            if (vbSet.IsErr()) return vbSet;
+            if (vbSet.IsErr())
+                return vbSet;
 
             auto drawResult = ctx.commandList.Draw(kQuadVertexCount);
-            if (drawResult.IsErr()) return drawResult;
+            if (drawResult.IsErr())
+                return drawResult;
 
             return ctx.commandList.EndRendering();
         },
     });
 }
 
-} // namespace app
-} // namespace duct
+} // namespace duct::app

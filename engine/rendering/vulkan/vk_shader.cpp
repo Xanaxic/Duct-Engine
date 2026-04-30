@@ -9,9 +9,7 @@
 #include <cstring>
 #include <string>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -33,11 +31,13 @@ static constexpr std::uint32_t kSpirvMagicNumber = 0x07230203;
 }
 
 static void SetShaderDebugName(VkDevice device, VkShaderModule module, const char* name) noexcept {
-    if (!name || !device || module == VK_NULL_HANDLE) return;
+    if (!name || !device || module == VK_NULL_HANDLE)
+        return;
 
     auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
         vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func) return;
+    if (!func)
+        return;
 
     VkDebugUtilsObjectNameInfoEXT nameInfo{};
     nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
@@ -49,21 +49,16 @@ static void SetShaderDebugName(VkDevice device, VkShaderModule module, const cha
 
 // ── VulkanShaderModule ───────────────────────────────────────────
 
-VulkanShaderModule::VulkanShaderModule(VkDevice device,
-                                       VkShaderModule module,
+VulkanShaderModule::VulkanShaderModule(VkDevice device, VkShaderModule module,
                                        VkShaderStageFlagBits stage)
-    : device_(device)
-    , module_(module)
-    , stage_(stage) {}
+    : device_(device), module_(module), stage_(stage) {}
 
 VulkanShaderModule::~VulkanShaderModule() {
     Destroy();
 }
 
 VulkanShaderModule::VulkanShaderModule(VulkanShaderModule&& other) noexcept
-    : device_(other.device_)
-    , module_(other.module_)
-    , stage_(other.stage_) {
+    : device_(other.device_), module_(other.module_), stage_(other.stage_) {
     other.device_ = VK_NULL_HANDLE;
     other.module_ = VK_NULL_HANDLE;
     other.stage_ = {};
@@ -84,16 +79,14 @@ auto VulkanShaderModule::operator=(VulkanShaderModule&& other) noexcept -> Vulka
 
 // ── Create ───────────────────────────────────────────────────────
 
-auto VulkanShaderModule::Create(VkDevice device,
-                                VkShaderStageFlagBits stage,
-                                std::span<const std::byte> spirvBytes,
-                                const char* debugName) -> Result<VulkanShaderModule> {
+auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
+                                std::span<const std::byte> spirvBytes, const char* debugName)
+    -> Result<VulkanShaderModule> {
     // 1. Validate SPIR-V
     auto validateResult = ValidateSpirv(spirvBytes);
     if (validateResult.IsErr()) {
-        return Result<VulkanShaderModule>::Err(
-            validateResult.GetError(),
-            std::string(validateResult.GetMessage()));
+        return Result<VulkanShaderModule>::Err(validateResult.GetError(),
+                                               std::string(validateResult.GetMessage()));
     }
 
     // 2. Create VkShaderModule
@@ -105,9 +98,8 @@ auto VulkanShaderModule::Create(VkDevice device,
     VkShaderModule module = VK_NULL_HANDLE;
     const VkResult result = vkCreateShaderModule(device, &createInfo, nullptr, &module);
     if (result != VK_SUCCESS) {
-        return Result<VulkanShaderModule>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkCreateShaderModule", result));
+        return Result<VulkanShaderModule>::Err(VkResultToErrorCode(result),
+                                               BuildVkErrorMessage("vkCreateShaderModule", result));
     }
 
     // 3. Debug naming (best-effort)
@@ -115,13 +107,10 @@ auto VulkanShaderModule::Create(VkDevice device,
         SetShaderDebugName(device, module, debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-        "Shader module created: stage=%u, name=%s",
-        static_cast<std::uint32_t>(stage),
-        debugName ? debugName : "(unnamed)");
+    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Shader module created: stage=%u, name=%s",
+                   static_cast<std::uint32_t>(stage), debugName ? debugName : "(unnamed)");
 
-    return Result<VulkanShaderModule>::Ok(
-        VulkanShaderModule(device, module, stage));
+    return Result<VulkanShaderModule>::Ok(VulkanShaderModule(device, module, stage));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────
@@ -135,6 +124,4 @@ void VulkanShaderModule::Destroy() noexcept {
     stage_ = {};
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

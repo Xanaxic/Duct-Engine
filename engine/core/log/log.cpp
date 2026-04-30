@@ -11,8 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace duct {
-namespace log {
+namespace duct::log {
 
 namespace {
 
@@ -94,26 +93,33 @@ void Write(Level level, const Category& category, const char* format, ...) {
     const std::string message = VFormatMessage(format, args);
     va_end(args);
 
-    std::lock_guard<std::mutex> lock(gLoggerMutex);
+    std::scoped_lock lock(gLoggerMutex);
     EnsureInitialized();
 
     if (!ShouldWrite(level, category)) {
         return;
     }
 
-    const LogEntry entry{level, category.name, message, std::chrono::system_clock::now(), "", 0};
+    const LogEntry entry{
+        .level = level,
+        .category = category.name,
+        .message = message,
+        .timestamp = std::chrono::system_clock::now(),
+        .file = "",
+        .line = 0,
+    };
     for (const auto& sink : gSinks) {
         sink->Write(entry);
     }
 }
 
 void Init() {
-    std::lock_guard<std::mutex> lock(gLoggerMutex);
+    std::scoped_lock lock(gLoggerMutex);
     EnsureInitialized();
 }
 
 void Shutdown() {
-    std::lock_guard<std::mutex> lock(gLoggerMutex);
+    std::scoped_lock lock(gLoggerMutex);
     for (const auto& sink : gSinks) {
         sink->Flush();
     }
@@ -123,27 +129,26 @@ void Shutdown() {
 }
 
 void SetLevel(Level level) {
-    std::lock_guard<std::mutex> lock(gLoggerMutex);
+    std::scoped_lock lock(gLoggerMutex);
     gGlobalLevel = level;
 }
 
 void SetCategoryLevel(const char* categoryName, Level level) {
-    std::lock_guard<std::mutex> lock(gLoggerMutex);
+    std::scoped_lock lock(gLoggerMutex);
     gCategoryLevels[categoryName] = level;
 }
 
 void AddSink(std::unique_ptr<LogSink> sink) {
-    std::lock_guard<std::mutex> lock(gLoggerMutex);
+    std::scoped_lock lock(gLoggerMutex);
     EnsureInitialized();
     gSinks.emplace_back(std::move(sink));
 }
 
 void Flush() {
-    std::lock_guard<std::mutex> lock(gLoggerMutex);
+    std::scoped_lock lock(gLoggerMutex);
     for (const auto& sink : gSinks) {
         sink->Flush();
     }
 }
 
-} // namespace log
-} // namespace duct
+} // namespace duct::log

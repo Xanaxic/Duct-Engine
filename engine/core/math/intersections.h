@@ -9,8 +9,7 @@
 #include <initializer_list>
 #include <limits>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 namespace detail {
 
@@ -394,5 +393,4 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
     return BuildFrustumFromViewProjection(viewProj);
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

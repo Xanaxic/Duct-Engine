@@ -7,8 +7,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace duct {
-namespace rhi {
+namespace duct::rhi {
 
 // ---------------------------------------------------------------------------
 // Buffer usage flags
@@ -239,7 +238,8 @@ struct BufferTextureCopyRegion {
         return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: arrayLayers must be > 0");
     }
     if (desc.format == Format::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData, "TextureDesc: format must not be Undefined");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TextureDesc: format must not be Undefined");
     }
     // Dimension-specific constraints
     if (desc.dimension == TextureDimension::Texture1D) {
@@ -247,33 +247,30 @@ struct BufferTextureCopyRegion {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "TextureDesc: Texture1D must have height == 1");
         }
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Texture1D not yet implemented");
+        return Result<void>::Err(ErrorCode::InvalidData, "Texture1D not yet implemented");
     }
     if (desc.dimension == TextureDimension::Texture3D) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Texture3D not yet implemented");
+        return Result<void>::Err(ErrorCode::InvalidData, "Texture3D not yet implemented");
     }
     if (desc.dimension == TextureDimension::TextureCube) {
         if (desc.width != desc.height) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "TextureDesc: TextureCube requires width == height");
         }
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TextureCube not yet implemented");
+        return Result<void>::Err(ErrorCode::InvalidData, "TextureCube not yet implemented");
     }
     // Texture2D: depth > 1 should be Texture3D
     if (desc.dimension == TextureDimension::Texture2D && desc.depth > 1) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "TextureDesc: Texture2D must have depth == 1 (use Texture3D for depth > 1)");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "TextureDesc: Texture2D must have depth == 1 (use Texture3D for depth > 1)");
     }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] inline auto Validate(const SamplerDesc& desc) -> Result<void> {
     if (std::isnan(desc.mipLodBias)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SamplerDesc: mipLodBias must not be NaN");
+        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: mipLodBias must not be NaN");
     }
     if (desc.maxAnisotropy < 1.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -312,11 +309,11 @@ struct BufferTextureCopyRegion {
                                  "BufferTextureCopyRegion: bufferImageHeight not supported in v0");
     }
     if (region.bufferOffset % 4 != 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: bufferOffset must be 4-byte aligned for RGBA8");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BufferTextureCopyRegion: bufferOffset must be 4-byte aligned for RGBA8");
     }
     return Result<void>::Ok();
 }
 
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi

@@ -1,13 +1,12 @@
 #include "gpu_resource_bridge.h"
 
+#include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
-#include "engine/core/log/log.h"
 
 #include <cstdint>
 
-namespace duct {
-namespace gpu {
+namespace duct::gpu {
 
 // ---------------------------------------------------------------------------
 // Factory
@@ -20,13 +19,10 @@ auto GPUResourceBridge::Create(rhi::RHIDevice& device)
 }
 
 // ---------------------------------------------------------------------------
-// Construction / destruction
+// Construction
 // ---------------------------------------------------------------------------
 
-GPUResourceBridge::GPUResourceBridge(rhi::RHIDevice& device)
-    : device_(&device) {}
-
-GPUResourceBridge::~GPUResourceBridge() = default;
+GPUResourceBridge::GPUResourceBridge(rhi::RHIDevice& device) : device_(&device) {}
 
 // ---------------------------------------------------------------------------
 // Upload
@@ -35,26 +31,22 @@ GPUResourceBridge::~GPUResourceBridge() = default;
 auto GPUResourceBridge::UploadBuffer(const UploadRequest& request) -> Result<void> {
     // --- Null device guard ---
     if (!device_) {
-        return Result<void>::Err(ErrorCode::Unknown,
-                                 "GPUResourceBridge: device is null");
+        return Result<void>::Err(ErrorCode::Unknown, "GPUResourceBridge: device is null");
     }
 
     // --- Handle validity ---
     if (!request.dst.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UploadBuffer: invalid buffer handle");
+        return Result<void>::Err(ErrorCode::InvalidData, "UploadBuffer: invalid buffer handle");
     }
 
     // --- Empty data ---
     if (request.data.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UploadBuffer: empty data span");
+        return Result<void>::Err(ErrorCode::InvalidData, "UploadBuffer: empty data span");
     }
 
     // --- Offset + size overflow ---
     if (request.dstOffset + request.data.size() < request.dstOffset) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UploadBuffer: offset + size overflow");
+        return Result<void>::Err(ErrorCode::InvalidData, "UploadBuffer: offset + size overflow");
     }
 
     // --- Query buffer info ---
@@ -106,8 +98,7 @@ auto GPUResourceBridge::UploadBuffer(const UploadRequest& request) -> Result<voi
         }
 
         // Copy staging → GPU-only buffer.
-        auto copyResult = device_->CopyBuffer(stagingHandle, request.dst,
-                                              0, request.dstOffset,
+        auto copyResult = device_->CopyBuffer(stagingHandle, request.dst, 0, request.dstOffset,
                                               request.data.size());
         device_->DestroyBuffer(stagingHandle);
         if (copyResult.IsOk()) {
@@ -127,20 +118,17 @@ auto GPUResourceBridge::UploadBuffer(const UploadRequest& request) -> Result<voi
 
 auto GPUResourceBridge::UploadTexture2D(const TextureUploadRequest& request) -> Result<void> {
     if (!device_) {
-        return Result<void>::Err(ErrorCode::Unknown,
-                                 "GPUResourceBridge: device is null");
+        return Result<void>::Err(ErrorCode::Unknown, "GPUResourceBridge: device is null");
     }
 
     // --- Handle validity ---
     if (!request.dst.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UploadTexture2D: invalid texture handle");
+        return Result<void>::Err(ErrorCode::InvalidData, "UploadTexture2D: invalid texture handle");
     }
 
     // --- Empty data ---
     if (request.data.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UploadTexture2D: empty data span");
+        return Result<void>::Err(ErrorCode::InvalidData, "UploadTexture2D: empty data span");
     }
 
     // --- Width/height ---
@@ -228,11 +216,9 @@ void GPUResourceBridge::BeginFrame() {
 }
 
 void GPUResourceBridge::EndFrame() {
-    DUCT_LOG_DEBUG(duct::log::Category{"GPUBridge"},
-                   "EndFrame: %llu bytes in %llu uploads",
+    DUCT_LOG_DEBUG(duct::log::Category{"GPUBridge"}, "EndFrame: %llu bytes in %llu uploads",
                    static_cast<unsigned long long>(uploadedBytesThisFrame_),
                    static_cast<unsigned long long>(uploadCountThisFrame_));
 }
 
-} // namespace gpu
-} // namespace duct
+} // namespace duct::gpu

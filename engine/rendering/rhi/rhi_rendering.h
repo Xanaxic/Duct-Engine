@@ -4,8 +4,7 @@
 
 #include <cstdint>
 
-namespace duct {
-namespace rhi {
+namespace duct::rhi {
 
 // Viewport for rendering (Vulkan-style: origin at top-left, Y-down).
 struct Viewport {
@@ -43,5 +42,4 @@ struct RenderingInfo {
     std::uint32_t renderHeight = 0;
 };
 
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi

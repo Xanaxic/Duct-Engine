@@ -6,8 +6,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
 // KeyCode values match SDL3 SDLK_* constants exactly.
 // This allows trivial conversion: static_cast<KeyCode>(sdlEvent.key.key).
@@ -102,7 +101,7 @@ enum class MouseButton : std::uint8_t {
 // Per-frame input snapshot. Driven ONLY by events (no SDL global state polling).
 // Usage: BeginFrame() → ApplyEvent() for each event → query state.
 class Input {
-public:
+  public:
     Input();
     ~Input() = default;
 
@@ -128,7 +127,7 @@ public:
     [[nodiscard]] auto GetMouseDelta() const -> std::pair<float, float>;
     [[nodiscard]] bool IsMouseButtonDown(MouseButton button) const;
 
-private:
+  private:
     static constexpr std::int32_t kKeyRange = 512;
 
     std::array<bool, kKeyRange> keysDown_{};
@@ -146,5 +145,4 @@ private:
     [[nodiscard]] static std::int32_t KeyIndex(KeyCode key) noexcept;
 };
 
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform

@@ -11,8 +11,7 @@
 #include <cmath>
 #include <utility>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 namespace detail {
 
@@ -444,5 +443,4 @@ static_assert(sizeof(float4x4) == 64);
     return !(lhs == rhs);
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

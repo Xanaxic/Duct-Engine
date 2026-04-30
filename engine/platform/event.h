@@ -6,8 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
 enum class EventType : std::uint8_t {
     Quit,
@@ -81,7 +80,7 @@ struct Event {
 // When full, Push rejects the new event and returns an explicit error.
 
 class EventQueue {
-public:
+  public:
     static constexpr std::size_t kDefaultCapacity = 256;
 
     explicit EventQueue(std::size_t capacity = kDefaultCapacity);
@@ -104,7 +103,7 @@ public:
 
     void Clear();
 
-private:
+  private:
     std::vector<Event> buffer_;
     std::size_t capacity_ = 0;
     std::size_t head_ = 0; // read index
@@ -112,5 +111,4 @@ private:
     std::size_t count_ = 0;
 };
 
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform

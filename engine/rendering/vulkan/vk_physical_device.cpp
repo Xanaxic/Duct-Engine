@@ -7,9 +7,7 @@
 #include <set>
 #include <string>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 namespace {
 
@@ -33,14 +31,13 @@ namespace {
 
 // Check if the device supports the required extensions.
 [[nodiscard]] auto CheckDeviceExtensions(VkPhysicalDevice device,
-                                          const std::vector<const char*>& requiredExtensions)
+                                         const std::vector<const char*>& requiredExtensions)
     -> bool {
     std::uint32_t extCount = 0;
     vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, nullptr);
 
     std::vector<VkExtensionProperties> availableExtensions(extCount);
-    vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount,
-                                         availableExtensions.data());
+    vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, availableExtensions.data());
 
     std::set<std::string> required(requiredExtensions.begin(), requiredExtensions.end());
     for (const auto& ext : availableExtensions) {
@@ -86,7 +83,8 @@ namespace {
 }
 
 // Populate Vulkan 1.3 features struct.
-[[nodiscard]] auto GetVulkan13Features(VkPhysicalDevice device) -> VkPhysicalDeviceVulkan13Features {
+[[nodiscard]] auto GetVulkan13Features(VkPhysicalDevice device)
+    -> VkPhysicalDeviceVulkan13Features {
     VkPhysicalDeviceVulkan13Features features13{};
     features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
 
@@ -103,12 +101,10 @@ namespace {
 
 // ── SelectPhysicalDevice ─────────────────────────────────────────
 
-auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface)
-    -> Result<PhysicalDeviceInfo> {
+auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<PhysicalDeviceInfo> {
 
     std::uint32_t deviceCount = 0;
-    const VkResult enumResult =
-        vkEnumeratePhysicalDevices(instance, &deviceCount, nullptr);
+    const VkResult enumResult = vkEnumeratePhysicalDevices(instance, &deviceCount, nullptr);
     if (enumResult != VK_SUCCESS) {
         return Result<PhysicalDeviceInfo>::Err(
             VkResultToErrorCode(enumResult),
@@ -116,9 +112,8 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface)
     }
 
     if (deviceCount == 0) {
-        return Result<PhysicalDeviceInfo>::Err(
-            ErrorCode::Unknown,
-            "No Vulkan-capable physical devices found");
+        return Result<PhysicalDeviceInfo>::Err(ErrorCode::Unknown,
+                                               "No Vulkan-capable physical devices found");
     }
 
     std::vector<VkPhysicalDevice> devices(deviceCount);
@@ -143,20 +138,19 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface)
 
         // Must support Vulkan 1.3.
         if (props.apiVersion < VK_API_VERSION_1_3) {
-            DUCT_LOG_DEBUG(log::Category{"Vulkan"},
+            DUCT_LOG_DEBUG(
+                log::Category{"Vulkan"},
                 "Device '%s' does not support Vulkan 1.3 (apiVersion=%d.%d.%d), skipping",
-                props.deviceName,
-                VK_API_VERSION_MAJOR(props.apiVersion),
-                VK_API_VERSION_MINOR(props.apiVersion),
-                VK_API_VERSION_PATCH(props.apiVersion));
+                props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion),
+                VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion));
             continue;
         }
 
         // Must support required device extensions.
         if (!CheckDeviceExtensions(device, requiredExtensions)) {
             DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-                "Device '%s' does not support required extensions, skipping",
-                props.deviceName);
+                           "Device '%s' does not support required extensions, skipping",
+                           props.deviceName);
             continue;
         }
 
@@ -164,8 +158,8 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface)
         auto queues = FindQueueFamilies(device, surface);
         if (!queues.has_value()) {
             DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-                "Device '%s' does not have required queue families, skipping",
-                props.deviceName);
+                           "Device '%s' does not have required queue families, skipping",
+                           props.deviceName);
             continue;
         }
 
@@ -179,15 +173,13 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface)
         info.supportsSwapchain = true;
 
         // Check for dynamic rendering (Vulkan 1.3 core, but verify).
-        info.supportsDynamicRendering =
-            (info.features13.dynamicRendering == VK_TRUE);
-        info.supportsSynchronization2 =
-            (info.features13.synchronization2 == VK_TRUE);
+        info.supportsDynamicRendering = (info.features13.dynamicRendering == VK_TRUE);
+        info.supportsSynchronization2 = (info.features13.synchronization2 == VK_TRUE);
 
         if (!info.supportsDynamicRendering || !info.supportsSynchronization2) {
             DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-                "Device '%s' is missing dynamic rendering or synchronization2, skipping",
-                props.deviceName);
+                           "Device '%s' is missing dynamic rendering or synchronization2, skipping",
+                           props.deviceName);
             continue;
         }
 
@@ -217,12 +209,12 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface)
         const int score = ScorePhysicalDevice(props);
         candidates.push_back({device, info, score});
 
-        DUCT_LOG_INFO(log::Category{"Vulkan"},
+        DUCT_LOG_INFO(
+            log::Category{"Vulkan"},
             "Device candidate: '%s' (type=%d, VRAM approx=%d MB, dynamicRendering=%d, score=%d)",
             props.deviceName, static_cast<int>(props.deviceType),
             static_cast<int>(props.limits.maxImageDimension2D / 1024),
-            info.supportsDynamicRendering ? 1 : 0,
-            score);
+            info.supportsDynamicRendering ? 1 : 0, score);
     }
 
     if (candidates.empty()) {
@@ -236,13 +228,10 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface)
               [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
 
     const auto& best = candidates.front();
-    DUCT_LOG_INFO(log::Category{"Vulkan"},
-        "Selected device: '%s' (score=%d)",
-        best.info.properties.deviceName, best.score);
+    DUCT_LOG_INFO(log::Category{"Vulkan"}, "Selected device: '%s' (score=%d)",
+                  best.info.properties.deviceName, best.score);
 
     return Result<PhysicalDeviceInfo>::Ok(best.info);
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

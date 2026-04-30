@@ -8,30 +8,37 @@
 
 #include <string>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // ── Helpers ──────────────────────────────────────────────────────
 
 // Convert RHI Format to Vulkan VkFormat.
 [[nodiscard]] static VkFormat ConvertTextureFormat(Format format) noexcept {
     switch (format) {
-    case Format::R8G8B8A8_UNorm: return VK_FORMAT_R8G8B8A8_UNORM;
-    case Format::R8G8B8A8_SRGB:  return VK_FORMAT_R8G8B8A8_SRGB;
-    case Format::B8G8R8A8_UNorm: return VK_FORMAT_B8G8R8A8_UNORM;
-    case Format::B8G8R8A8_SRGB:  return VK_FORMAT_B8G8R8A8_SRGB;
-    default: return VK_FORMAT_UNDEFINED;
+    case Format::R8G8B8A8_UNorm:
+        return VK_FORMAT_R8G8B8A8_UNORM;
+    case Format::R8G8B8A8_SRGB:
+        return VK_FORMAT_R8G8B8A8_SRGB;
+    case Format::B8G8R8A8_UNorm:
+        return VK_FORMAT_B8G8R8A8_UNORM;
+    case Format::B8G8R8A8_SRGB:
+        return VK_FORMAT_B8G8R8A8_SRGB;
+    default:
+        return VK_FORMAT_UNDEFINED;
     }
 }
 
 // Convert RHI TextureUsage flags to Vulkan VkImageUsageFlags.
 [[nodiscard]] static VkImageUsageFlags ConvertTextureUsage(TextureUsage usage) noexcept {
     VkImageUsageFlags flags = 0;
-    if (HasAnyFlag(usage, TextureUsage::Sampled))         flags |= VK_IMAGE_USAGE_SAMPLED_BIT;
-    if (HasAnyFlag(usage, TextureUsage::TransferDst))     flags |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (HasAnyFlag(usage, TextureUsage::TransferSrc))     flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    if (HasAnyFlag(usage, TextureUsage::ColorAttachment)) flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    if (HasAnyFlag(usage, TextureUsage::Sampled))
+        flags |= VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (HasAnyFlag(usage, TextureUsage::TransferDst))
+        flags |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (HasAnyFlag(usage, TextureUsage::TransferSrc))
+        flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    if (HasAnyFlag(usage, TextureUsage::ColorAttachment))
+        flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     return flags;
 }
 
@@ -53,21 +60,20 @@ namespace vulkan {
         }
     }
 
-    return Result<std::uint32_t>::Err(
-        ErrorCode::OutOfGPUMemory,
-        "Failed to find suitable memory type for texture");
+    return Result<std::uint32_t>::Err(ErrorCode::OutOfGPUMemory,
+                                      "Failed to find suitable memory type for texture");
 }
 
 // Best-effort debug object naming via VK_EXT_debug_utils.
-static void SetDebugObjectName(VkDevice device,
-                               VkObjectType objectType,
-                               std::uint64_t objectHandle,
+static void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::uint64_t objectHandle,
                                const char* name) noexcept {
-    if (!name || !device || objectHandle == 0) return;
+    if (!name || !device || objectHandle == 0)
+        return;
 
     auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
         vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func) return;
+    if (!func)
+        return;
 
     VkDebugUtilsObjectNameInfoEXT nameInfo{};
     nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
@@ -79,33 +85,20 @@ static void SetDebugObjectName(VkDevice device,
 
 // ── VulkanTexture ─────────────────────────────────────────────────
 
-VulkanTexture::VulkanTexture(VkDevice device,
-                             VkImage image,
-                             VkDeviceMemory memory,
-                             VkImageView imageView,
-                             VkFormat format,
-                             std::uint32_t width,
+VulkanTexture::VulkanTexture(VkDevice device, VkImage image, VkDeviceMemory memory,
+                             VkImageView imageView, VkFormat format, std::uint32_t width,
                              std::uint32_t height)
-    : device_(device)
-    , image_(image)
-    , memory_(memory)
-    , imageView_(imageView)
-    , format_(format)
-    , width_(width)
-    , height_(height) {}
+    : device_(device), image_(image), memory_(memory), imageView_(imageView), format_(format),
+      width_(width), height_(height) {}
 
 VulkanTexture::~VulkanTexture() {
     Destroy();
 }
 
 VulkanTexture::VulkanTexture(VulkanTexture&& other) noexcept
-    : device_(other.device_)
-    , image_(other.image_)
-    , memory_(other.memory_)
-    , imageView_(other.imageView_)
-    , format_(other.format_)
-    , width_(other.width_)
-    , height_(other.height_) {
+    : device_(other.device_), image_(other.image_), memory_(other.memory_),
+      imageView_(other.imageView_), format_(other.format_), width_(other.width_),
+      height_(other.height_) {
     other.device_ = VK_NULL_HANDLE;
     other.image_ = VK_NULL_HANDLE;
     other.memory_ = VK_NULL_HANDLE;
@@ -138,63 +131,54 @@ auto VulkanTexture::operator=(VulkanTexture&& other) noexcept -> VulkanTexture& 
 
 // ── Create ───────────────────────────────────────────────────────
 
-auto VulkanTexture::Create(VkPhysicalDevice physicalDevice,
-                           VkDevice device,
+auto VulkanTexture::Create(VkPhysicalDevice physicalDevice, VkDevice device,
                            const TextureDesc& desc) -> Result<VulkanTexture> {
     // 1. Validate descriptor
     auto validateResult = rhi::Validate(desc);
     if (validateResult.IsErr()) {
-        return Result<VulkanTexture>::Err(
-            validateResult.GetError(),
-            std::string(validateResult.GetMessage()));
+        return Result<VulkanTexture>::Err(validateResult.GetError(),
+                                          std::string(validateResult.GetMessage()));
     }
 
     // 2. Only support 2D textures
     if (desc.dimension != TextureDimension::Texture2D) {
-        return Result<VulkanTexture>::Err(
-            ErrorCode::InvalidData,
-            "VulkanTexture: only Texture2D is supported");
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: only Texture2D is supported");
     }
 
     // 3. Only support single mip level, single array layer, single sample
     if (desc.mipLevels != 1) {
-        return Result<VulkanTexture>::Err(
-            ErrorCode::InvalidData,
-            "VulkanTexture: mipLevels must be 1");
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: mipLevels must be 1");
     }
     if (desc.arrayLayers != 1) {
-        return Result<VulkanTexture>::Err(
-            ErrorCode::InvalidData,
-            "VulkanTexture: arrayLayers must be 1");
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: arrayLayers must be 1");
     }
     if (desc.samples != 1) {
-        return Result<VulkanTexture>::Err(
-            ErrorCode::InvalidData,
-            "VulkanTexture: samples must be 1");
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: samples must be 1");
     }
 
     // 4. Convert format
     VkFormat vkFormat = ConvertTextureFormat(desc.format);
     if (vkFormat == VK_FORMAT_UNDEFINED) {
-        return Result<VulkanTexture>::Err(
-            ErrorCode::InvalidData,
-            "VulkanTexture: unsupported format");
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: unsupported format");
     }
 
     // 5. Convert usage flags
     const auto supportedUsage = TextureUsage::Sampled | TextureUsage::TransferDst |
                                 TextureUsage::TransferSrc | TextureUsage::ColorAttachment;
     if ((desc.usage & ~supportedUsage) != TextureUsage::None) {
-        return Result<VulkanTexture>::Err(
-            ErrorCode::InvalidData,
-            "VulkanTexture: unsupported texture usage");
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: unsupported texture usage");
     }
 
     VkImageUsageFlags vkUsage = ConvertTextureUsage(desc.usage);
     if (vkUsage == 0) {
-        return Result<VulkanTexture>::Err(
-            ErrorCode::InvalidData,
-            "VulkanTexture: usage must not be None");
+        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
+                                          "VulkanTexture: usage must not be None");
     }
 
     // 6. Create VkImage
@@ -214,22 +198,19 @@ auto VulkanTexture::Create(VkPhysicalDevice physicalDevice,
     imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
     VkImage image = VK_NULL_HANDLE;
-    DUCT_VK_CHECK_RET(vkCreateImage(device, &imageInfo, nullptr, &image),
-                      VulkanTexture);
+    DUCT_VK_CHECK_RET(vkCreateImage(device, &imageInfo, nullptr, &image), VulkanTexture);
 
     // 7. Query memory requirements
     VkMemoryRequirements memReqs{};
     vkGetImageMemoryRequirements(device, image, &memReqs);
 
     // 8. Find suitable memory type (DEVICE_LOCAL)
-    auto memTypeResult = FindMemoryType(
-        physicalDevice, memReqs.memoryTypeBits,
-        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    auto memTypeResult =
+        FindMemoryType(physicalDevice, memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     if (memTypeResult.IsErr()) {
         vkDestroyImage(device, image, nullptr);
-        return Result<VulkanTexture>::Err(
-            memTypeResult.GetError(),
-            std::string(memTypeResult.GetMessage()));
+        return Result<VulkanTexture>::Err(memTypeResult.GetError(),
+                                          std::string(memTypeResult.GetMessage()));
     }
 
     // 9. Allocate memory
@@ -243,9 +224,8 @@ auto VulkanTexture::Create(VkPhysicalDevice physicalDevice,
         const VkResult allocResult = vkAllocateMemory(device, &allocInfo, nullptr, &memory);
         if (allocResult != VK_SUCCESS) {
             vkDestroyImage(device, image, nullptr);
-            return Result<VulkanTexture>::Err(
-                VkResultToErrorCode(allocResult),
-                BuildVkErrorMessage("vkAllocateMemory", allocResult));
+            return Result<VulkanTexture>::Err(VkResultToErrorCode(allocResult),
+                                              BuildVkErrorMessage("vkAllocateMemory", allocResult));
         }
     }
 
@@ -255,9 +235,8 @@ auto VulkanTexture::Create(VkPhysicalDevice physicalDevice,
         if (bindResult != VK_SUCCESS) {
             vkFreeMemory(device, memory, nullptr);
             vkDestroyImage(device, image, nullptr);
-            return Result<VulkanTexture>::Err(
-                VkResultToErrorCode(bindResult),
-                BuildVkErrorMessage("vkBindImageMemory", bindResult));
+            return Result<VulkanTexture>::Err(VkResultToErrorCode(bindResult),
+                                              BuildVkErrorMessage("vkBindImageMemory", bindResult));
         }
     }
 
@@ -279,30 +258,24 @@ auto VulkanTexture::Create(VkPhysicalDevice physicalDevice,
         if (viewResult != VK_SUCCESS) {
             vkFreeMemory(device, memory, nullptr);
             vkDestroyImage(device, image, nullptr);
-            return Result<VulkanTexture>::Err(
-                VkResultToErrorCode(viewResult),
-                BuildVkErrorMessage("vkCreateImageView", viewResult));
+            return Result<VulkanTexture>::Err(VkResultToErrorCode(viewResult),
+                                              BuildVkErrorMessage("vkCreateImageView", viewResult));
         }
     }
 
     // 12. Debug naming (best-effort, failures must not affect result)
     if (desc.debugName) {
-        SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE,
-                           reinterpret_cast<std::uint64_t>(image),
+        SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(image),
                            desc.debugName);
         SetDebugObjectName(device, VK_OBJECT_TYPE_DEVICE_MEMORY,
-                           reinterpret_cast<std::uint64_t>(memory),
-                           desc.debugName);
+                           reinterpret_cast<std::uint64_t>(memory), desc.debugName);
         SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE_VIEW,
-                           reinterpret_cast<std::uint64_t>(imageView),
-                           desc.debugName);
+                           reinterpret_cast<std::uint64_t>(imageView), desc.debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-        "Texture created: %ux%u, format=%u, name=%s",
-        desc.width, desc.height,
-        static_cast<std::uint32_t>(desc.format),
-        desc.debugName ? desc.debugName : "(unnamed)");
+    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Texture created: %ux%u, format=%u, name=%s",
+                   desc.width, desc.height, static_cast<std::uint32_t>(desc.format),
+                   desc.debugName ? desc.debugName : "(unnamed)");
 
     return Result<VulkanTexture>::Ok(
         VulkanTexture(device, image, memory, imageView, vkFormat, desc.width, desc.height));
@@ -329,6 +302,4 @@ void VulkanTexture::Destroy() noexcept {
     height_ = 0;
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

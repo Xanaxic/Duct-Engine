@@ -4,8 +4,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct float2 {
     float x = 0.0F;
@@ -134,5 +133,4 @@ constexpr float2& operator/=(float2& lhs, float scalar) {
     return {std::round(v.x), std::round(v.y)};
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

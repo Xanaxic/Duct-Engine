@@ -8,9 +8,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // ── VulkanInstance::Impl ─────────────────────────────────────────
 
@@ -26,7 +24,7 @@ VulkanInstance::VulkanInstance(VkInstance instance, std::unique_ptr<Impl> impl)
     : impl_(std::move(impl)), instance_(instance) {}
 
 VulkanInstance::VulkanInstance(VulkanInstance&& other) noexcept
-    : impl_(std::move(other.impl_)), instance_(std::move(other.instance_)) {
+    : impl_(std::move(other.impl_)), instance_(other.instance_) {
     other.instance_ = VK_NULL_HANDLE;
 }
 
@@ -143,13 +141,13 @@ auto VulkanInstance::Create(const char* appName, bool enableValidation, bool ena
     // ── Create debug messenger ───────────────────────────────────
     auto impl = std::make_unique<Impl>();
     if (enableDebugMessenger && hasDebugExt) {
-        auto debugMessenger = VulkanDebugMessenger::Create(
-            instance,
-            VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
-                VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
-            VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
-                VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
-                VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
+        auto debugMessenger =
+            VulkanDebugMessenger::Create(instance,
+                                         VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                                             VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+                                         VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+                                             VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                                             VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT);
         if (debugMessenger.IsOk()) {
             impl->debugMessenger_ = std::move(debugMessenger).Unwrap();
         } else {
@@ -163,6 +161,4 @@ auto VulkanInstance::Create(const char* appName, bool enableValidation, bool ena
     return Result<VulkanInstance>::Ok(VulkanInstance(instance, std::move(impl)));
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

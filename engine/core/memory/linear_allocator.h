@@ -7,15 +7,14 @@
 #include <memory>
 #include <vector>
 
-namespace duct {
-namespace memory {
+namespace duct::memory {
 
 class LinearAllocator final : public Allocator {
-public:
+  public:
     explicit LinearAllocator(std::size_t capacityBytes);
 
-    void* Allocate(
-        std::size_t size, std::size_t alignment = 16, const char* debugName = nullptr) override;
+    void* Allocate(std::size_t size, std::size_t alignment = 16,
+                   const char* debugName = nullptr) override;
     void Free(void* pointer) override;
     [[nodiscard]] std::size_t GetAllocatedSize(void* pointer) const override;
 
@@ -24,7 +23,7 @@ public:
     [[nodiscard]] std::size_t GetCapacity() const noexcept;
     [[nodiscard]] std::size_t GetUsedBytes() const noexcept;
 
-private:
+  private:
     struct AllocationRecord {
         std::byte* pointer = nullptr;
         std::size_t size = 0;
@@ -40,5 +39,4 @@ private:
     std::vector<AllocationRecord> allocations_;
 };
 
-} // namespace memory
-} // namespace duct
+} // namespace duct::memory

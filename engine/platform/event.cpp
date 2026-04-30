@@ -3,8 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
 // ── EventQueue ─────────────────────────────────────────────────────
 
@@ -14,8 +13,8 @@ EventQueue::EventQueue(std::size_t capacity)
 EventQueue::~EventQueue() = default;
 
 EventQueue::EventQueue(EventQueue&& other) noexcept
-    : buffer_(std::move(other.buffer_)), capacity_(other.capacity_),
-      head_(other.head_), tail_(other.tail_), count_(other.count_) {
+    : buffer_(std::move(other.buffer_)), capacity_(other.capacity_), head_(other.head_),
+      tail_(other.tail_), count_(other.count_) {
     other.capacity_ = 0;
     other.head_ = 0;
     other.tail_ = 0;
@@ -68,11 +67,17 @@ std::vector<Event> EventQueue::Drain() {
     return result;
 }
 
-bool EventQueue::IsEmpty() const noexcept { return count_ == 0; }
+bool EventQueue::IsEmpty() const noexcept {
+    return count_ == 0;
+}
 
-std::size_t EventQueue::GetCount() const noexcept { return count_; }
+std::size_t EventQueue::GetCount() const noexcept {
+    return count_;
+}
 
-std::size_t EventQueue::GetCapacity() const noexcept { return capacity_; }
+std::size_t EventQueue::GetCapacity() const noexcept {
+    return capacity_;
+}
 
 void EventQueue::Clear() {
     head_ = 0;
@@ -80,5 +85,4 @@ void EventQueue::Clear() {
     count_ = 0;
 }
 
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform

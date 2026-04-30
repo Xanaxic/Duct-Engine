@@ -7,29 +7,27 @@
 #include <memory>
 #include <string>
 
-namespace duct {
-
-namespace rhi {
+namespace duct::rhi {
 class RHIDevice;
-} // namespace rhi
+} // namespace duct::rhi
 
-namespace gpu {
+namespace duct::gpu {
 class GPUResourceBridge;
-} // namespace gpu
+} // namespace duct::gpu
 
-namespace frame_graph {
+namespace duct::frame_graph {
 class FrameGraph;
-} // namespace frame_graph
+} // namespace duct::frame_graph
 
-namespace app {
+namespace duct::app {
 
 // Owns the rendering resources for the triangle mode.
 // Uses only RHI public API — no Vulkan backend includes.
 class TriangleRenderPath {
-public:
+  public:
     // Create the render path. Loads shaders, creates pipeline and vertex buffer.
-    static auto Create(rhi::RHIDevice& device,
-                       const std::string& shaderDir) -> Result<std::unique_ptr<TriangleRenderPath>>;
+    static auto Create(rhi::RHIDevice& device, const std::string& shaderDir)
+        -> Result<std::unique_ptr<TriangleRenderPath>>;
 
     ~TriangleRenderPath();
 
@@ -46,11 +44,10 @@ public:
 
     TriangleRenderPath() noexcept;
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::unique_ptr<gpu::GPUResourceBridge> bridge_;
 };
 
-} // namespace app
-} // namespace duct
+} // namespace duct::app

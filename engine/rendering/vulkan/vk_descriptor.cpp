@@ -9,20 +9,19 @@
 #include <array>
 #include <vector>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // ── Helpers ──────────────────────────────────────────────────────
 
-static void SetDescriptorSetLayoutDebugName(VkDevice device,
-                                            VkDescriptorSetLayout layout,
+static void SetDescriptorSetLayoutDebugName(VkDevice device, VkDescriptorSetLayout layout,
                                             const char* name) noexcept {
-    if (!name || !device || layout == VK_NULL_HANDLE) return;
+    if (!name || !device || layout == VK_NULL_HANDLE)
+        return;
 
     auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
         vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func) return;
+    if (!func)
+        return;
 
     VkDebugUtilsObjectNameInfoEXT nameInfo{};
     nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
@@ -34,33 +33,36 @@ static void SetDescriptorSetLayoutDebugName(VkDevice device,
 
 static VkDescriptorType ToVkDescriptorType(DescriptorType type) {
     switch (type) {
-    case DescriptorType::UniformBuffer:       return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    case DescriptorType::CombinedImageSampler: return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    case DescriptorType::UniformBuffer:
+        return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    case DescriptorType::CombinedImageSampler:
+        return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     }
     return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 }
 
 static VkShaderStageFlags ToVkShaderStageFlags(ShaderStageMask stages) {
     VkShaderStageFlags flags = 0;
-    if (HasAnyFlag(stages, ShaderStageMask::Vertex))   flags |= VK_SHADER_STAGE_VERTEX_BIT;
-    if (HasAnyFlag(stages, ShaderStageMask::Fragment)) flags |= VK_SHADER_STAGE_FRAGMENT_BIT;
-    if (HasAnyFlag(stages, ShaderStageMask::Compute))  flags |= VK_SHADER_STAGE_COMPUTE_BIT;
+    if (HasAnyFlag(stages, ShaderStageMask::Vertex))
+        flags |= VK_SHADER_STAGE_VERTEX_BIT;
+    if (HasAnyFlag(stages, ShaderStageMask::Fragment))
+        flags |= VK_SHADER_STAGE_FRAGMENT_BIT;
+    if (HasAnyFlag(stages, ShaderStageMask::Compute))
+        flags |= VK_SHADER_STAGE_COMPUTE_BIT;
     return flags;
 }
 
 // ── VulkanDescriptorLayout ───────────────────────────────────────
 
 VulkanDescriptorLayout::VulkanDescriptorLayout(VkDevice device, VkDescriptorSetLayout layout)
-    : device_(device)
-    , layout_(layout) {}
+    : device_(device), layout_(layout) {}
 
 VulkanDescriptorLayout::~VulkanDescriptorLayout() {
     Destroy();
 }
 
 VulkanDescriptorLayout::VulkanDescriptorLayout(VulkanDescriptorLayout&& other) noexcept
-    : device_(other.device_)
-    , layout_(other.layout_) {
+    : device_(other.device_), layout_(other.layout_) {
     other.device_ = VK_NULL_HANDLE;
     other.layout_ = VK_NULL_HANDLE;
 }
@@ -77,14 +79,13 @@ auto VulkanDescriptorLayout::operator=(VulkanDescriptorLayout&& other) noexcept
     return *this;
 }
 
-auto VulkanDescriptorLayout::Create(VkDevice device,
-                                    const DescriptorLayoutDesc& desc)
+auto VulkanDescriptorLayout::Create(VkDevice device, const DescriptorLayoutDesc& desc)
     -> Result<VulkanDescriptorLayout> {
     // Validate descriptor.
     auto validationResult = rhi::Validate(desc);
     if (validationResult.IsErr()) {
         return Result<VulkanDescriptorLayout>::Err(validationResult.GetError(),
-                                                    std::string(validationResult.GetMessage()));
+                                                   std::string(validationResult.GetMessage()));
     }
 
     // Convert bindings to Vulkan types.
@@ -106,8 +107,7 @@ auto VulkanDescriptorLayout::Create(VkDevice device,
     createInfo.pBindings = vkBindings.data();
 
     VkDescriptorSetLayout layout = VK_NULL_HANDLE;
-    const VkResult result =
-        vkCreateDescriptorSetLayout(device, &createInfo, nullptr, &layout);
+    const VkResult result = vkCreateDescriptorSetLayout(device, &createInfo, nullptr, &layout);
     if (result != VK_SUCCESS) {
         return Result<VulkanDescriptorLayout>::Err(
             VkResultToErrorCode(result),
@@ -119,12 +119,10 @@ auto VulkanDescriptorLayout::Create(VkDevice device,
         SetDescriptorSetLayoutDebugName(device, layout, desc.debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-        "Descriptor layout created: name=%s, bindings=%zu",
-        desc.debugName ? desc.debugName : "(unnamed)", vkBindings.size());
+    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Descriptor layout created: name=%s, bindings=%zu",
+                   desc.debugName ? desc.debugName : "(unnamed)", vkBindings.size());
 
-    return Result<VulkanDescriptorLayout>::Ok(
-        VulkanDescriptorLayout(device, layout));
+    return Result<VulkanDescriptorLayout>::Ok(VulkanDescriptorLayout(device, layout));
 }
 
 void VulkanDescriptorLayout::Destroy() noexcept {
@@ -138,16 +136,14 @@ void VulkanDescriptorLayout::Destroy() noexcept {
 // ── VulkanDescriptorPool ─────────────────────────────────────────
 
 VulkanDescriptorPool::VulkanDescriptorPool(VkDevice device, VkDescriptorPool pool)
-    : device_(device)
-    , pool_(pool) {}
+    : device_(device), pool_(pool) {}
 
 VulkanDescriptorPool::~VulkanDescriptorPool() {
     Destroy();
 }
 
 VulkanDescriptorPool::VulkanDescriptorPool(VulkanDescriptorPool&& other) noexcept
-    : device_(other.device_)
-    , pool_(other.pool_) {
+    : device_(other.device_), pool_(other.pool_) {
     other.device_ = VK_NULL_HANDLE;
     other.pool_ = VK_NULL_HANDLE;
 }
@@ -180,12 +176,10 @@ auto VulkanDescriptorPool::Create(VkDevice device) -> Result<VulkanDescriptorPoo
     createInfo.pPoolSizes = poolSizes.data();
 
     VkDescriptorPool pool = VK_NULL_HANDLE;
-    const VkResult result =
-        vkCreateDescriptorPool(device, &createInfo, nullptr, &pool);
+    const VkResult result = vkCreateDescriptorPool(device, &createInfo, nullptr, &pool);
     if (result != VK_SUCCESS) {
         return Result<VulkanDescriptorPool>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkCreateDescriptorPool", result));
+            VkResultToErrorCode(result), BuildVkErrorMessage("vkCreateDescriptorPool", result));
     }
 
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Descriptor pool created");
@@ -216,8 +210,7 @@ auto VulkanDescriptorPool::Allocate(VkDescriptorSetLayout layout) -> Result<VkDe
                                                 "Descriptor pool exhausted");
         }
         return Result<VkDescriptorSet>::Err(
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkAllocateDescriptorSets", result));
+            VkResultToErrorCode(result), BuildVkErrorMessage("vkAllocateDescriptorSets", result));
     }
 
     return Result<VkDescriptorSet>::Ok(set);
@@ -229,6 +222,4 @@ void VulkanDescriptorPool::Free(VkDescriptorSet set) noexcept {
     }
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

@@ -8,14 +8,13 @@
 #include <string_view>
 #include <vector>
 
-namespace duct {
-namespace io {
+namespace duct::io {
 
 /// Describes a single mount point mapping a virtual root to a physical directory.
 struct MountDesc {
-    std::string virtualRoot;             ///< e.g. "/config", "/assets", "/data"
-    std::filesystem::path physicalRoot;  ///< e.g. "D:/project/config", "./assets"
-    int priority = 0;                    ///< Higher = checked first when resolving paths
+    std::string virtualRoot;            ///< e.g. "/config", "/assets", "/data"
+    std::filesystem::path physicalRoot; ///< e.g. "D:/project/config", "./assets"
+    int priority = 0;                   ///< Higher = checked first when resolving paths
 };
 
 /// Virtual File System — Phase 0 physical-directory-only implementation.
@@ -33,7 +32,7 @@ struct MountDesc {
 /// - Path traversal ("..") is rejected — resolved path must stay within mount root.
 /// - Backslash input is normalized to forward slash internally.
 class VFS {
-public:
+  public:
     VFS() = default;
     ~VFS() = default;
 
@@ -63,7 +62,8 @@ public:
     [[nodiscard]] auto ReadText(std::string_view virtualPath) const -> Result<std::string>;
 
     /// Read entire file contents as raw bytes.
-    [[nodiscard]] auto ReadBinary(std::string_view virtualPath) const -> Result<std::vector<std::byte>>;
+    [[nodiscard]] auto ReadBinary(std::string_view virtualPath) const
+        -> Result<std::vector<std::byte>>;
 
     /// Number of currently active mount points.
     [[nodiscard]] auto GetMountCount() const noexcept -> std::size_t;
@@ -71,12 +71,12 @@ public:
     /// Remove all mount points.
     auto Clear() -> void;
 
-private:
+  private:
     struct MountEntry {
-        std::string virtualRoot;             ///< Normalized virtual root (e.g. "/config")
-        std::filesystem::path physicalRoot;  ///< Absolute physical path
-        int priority = 0;                    ///< Higher = checked first
-        std::size_t insertionOrder = 0;      ///< For stable same-priority ordering
+        std::string virtualRoot;            ///< Normalized virtual root (e.g. "/config")
+        std::filesystem::path physicalRoot; ///< Absolute physical path
+        int priority = 0;                   ///< Higher = checked first
+        std::size_t insertionOrder = 0;     ///< For stable same-priority ordering
     };
 
     std::vector<MountEntry> mounts_;
@@ -84,7 +84,8 @@ private:
 
     /// Find all mount entries that match the given normalized virtual path,
     /// in priority order (highest first, then first-mounted for same priority).
-    auto FindMatchingMounts(std::string_view normalizedVirtualPath) const -> std::vector<const MountEntry*>;
+    auto FindMatchingMounts(std::string_view normalizedVirtualPath) const
+        -> std::vector<const MountEntry*>;
 
     /// Normalize a virtual path: backslash to forward slash, ensure leading '/',
     /// remove trailing '/', collapse duplicate slashes.
@@ -92,8 +93,7 @@ private:
 
     /// Check if a resolved physical path escapes the mount's physical root.
     static auto IsPathTraversal(const std::filesystem::path& resolved,
-        const std::filesystem::path& root) -> bool;
+                                const std::filesystem::path& root) -> bool;
 };
 
-} // namespace io
-} // namespace duct
+} // namespace duct::io

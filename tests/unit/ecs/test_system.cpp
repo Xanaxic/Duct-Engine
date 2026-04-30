@@ -2,6 +2,7 @@
 #include "engine/ecs/world.h"
 
 #include <cassert>
+#include <memory>
 
 using namespace duct::ecs;
 
@@ -19,7 +20,7 @@ struct Velocity {
 
 // A simple test system that creates entities and adds components
 class TestCreateSystem : public System {
-public:
+  public:
     using System::System;
 
     void OnUpdate() override {
@@ -30,7 +31,7 @@ public:
 
 // A system that modifies existing components
 class TestMoveSystem : public System {
-public:
+  public:
     using System::System;
 
     void OnUpdate() override {
@@ -98,9 +99,8 @@ static void TestMultipleOnUpdateCalls() {
 // Test 5: Virtual destructor works through base pointer
 static void TestVirtualDestructor() {
     World w;
-    auto* sys = new TestCreateSystem(w);
+    std::unique_ptr<System> sys = std::make_unique<TestCreateSystem>(w);
     sys->OnUpdate();
-    delete sys; // Should not leak
 }
 
 int main() {

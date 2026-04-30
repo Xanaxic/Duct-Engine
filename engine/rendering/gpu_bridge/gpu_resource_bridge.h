@@ -1,27 +1,25 @@
 #pragma once
 
-#include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_handles.h"
 
 #include <cstdint>
 #include <memory>
 #include <span>
 
-namespace duct {
-
-namespace rhi {
+namespace duct::rhi {
 class RHIDevice;
-} // namespace rhi
+} // namespace duct::rhi
 
-namespace gpu {
+namespace duct::gpu {
 
 // ---------------------------------------------------------------------------
 // Upload request — describes a CPU → GPU buffer data transfer.
 // ---------------------------------------------------------------------------
 
 struct UploadRequest {
-    rhi::BufferHandle dst;          // Target buffer (must be valid)
-    std::uint64_t dstOffset = 0;    // Byte offset into the buffer
+    rhi::BufferHandle dst;           // Target buffer (must be valid)
+    std::uint64_t dstOffset = 0;     // Byte offset into the buffer
     std::span<const std::byte> data; // Source data to upload
 };
 
@@ -49,10 +47,10 @@ struct TextureUploadRequest {
 // ---------------------------------------------------------------------------
 
 class GPUResourceBridge {
-public:
+  public:
     static auto Create(rhi::RHIDevice& device) -> Result<std::unique_ptr<GPUResourceBridge>>;
 
-    ~GPUResourceBridge();
+    ~GPUResourceBridge() = default;
 
     GPUResourceBridge(const GPUResourceBridge&) = delete;
     auto operator=(const GPUResourceBridge&) -> GPUResourceBridge& = delete;
@@ -74,11 +72,10 @@ public:
 
     explicit GPUResourceBridge(rhi::RHIDevice& device);
 
-private:
+  private:
     rhi::RHIDevice* device_ = nullptr;
     std::uint64_t uploadedBytesThisFrame_ = 0;
     std::uint64_t uploadCountThisFrame_ = 0;
 };
 
-} // namespace gpu
-} // namespace duct
+} // namespace duct::gpu

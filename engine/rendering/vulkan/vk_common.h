@@ -1,41 +1,39 @@
 #pragma once
 
-#include "engine/core/error/result.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result.h"
 #include "engine/core/log/log.h"
-#include "engine/rendering/rhi/rhi_types.h"
-#include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/rhi/rhi_types.h"
 
 #include <vulkan/vulkan.h>
 
 #include <optional>
 #include <string>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // Convert VkResult to Result-compatible ErrorCode.
 [[nodiscard]] inline auto VkResultToErrorCode(VkResult result) -> ErrorCode {
     switch (result) {
-        case VK_ERROR_OUT_OF_HOST_MEMORY:
-        case VK_ERROR_OUT_OF_DEVICE_MEMORY:
-            return ErrorCode::OutOfGPUMemory;
-        case VK_ERROR_DEVICE_LOST:
-            return ErrorCode::DeviceLost;
-        case VK_ERROR_OUT_OF_POOL_MEMORY:
-            return ErrorCode::DescriptorPoolExhausted;
-        default:
-            return ErrorCode::Unknown;
+    case VK_ERROR_OUT_OF_HOST_MEMORY:
+    case VK_ERROR_OUT_OF_DEVICE_MEMORY:
+        return ErrorCode::OutOfGPUMemory;
+    case VK_ERROR_DEVICE_LOST:
+        return ErrorCode::DeviceLost;
+    case VK_ERROR_OUT_OF_POOL_MEMORY:
+        return ErrorCode::DescriptorPoolExhausted;
+    default:
+        return ErrorCode::Unknown;
     }
 }
 
 // Build an error message for a failed Vulkan call.
 [[nodiscard]] inline auto BuildVkErrorMessage(const char* operation, VkResult result)
     -> std::string {
-    return std::string("[Vulkan] ") + operation + " failed: VkResult=" +
-           std::to_string(static_cast<int>(result));
+    return std::string("[Vulkan] ") + operation +
+           " failed: VkResult=" + std::to_string(static_cast<int>(result));
 }
 
 // Check a VkResult and return an ErrorInfo on failure.
@@ -43,10 +41,7 @@ namespace vulkan {
 [[nodiscard]] inline auto CheckVkResult(VkResult result, const char* operation)
     -> std::optional<ErrorInfo> {
     if (result != VK_SUCCESS) {
-        return ErrorInfo{
-            VkResultToErrorCode(result),
-            BuildVkErrorMessage(operation, result)
-        };
+        return ErrorInfo{VkResultToErrorCode(result), BuildVkErrorMessage(operation, result)};
     }
     return std::nullopt;
 }
@@ -55,51 +50,64 @@ namespace vulkan {
 
 [[nodiscard]] inline VkAttachmentLoadOp ToVkLoadOp(LoadOp op) {
     switch (op) {
-    case LoadOp::Load:     return VK_ATTACHMENT_LOAD_OP_LOAD;
-    case LoadOp::Clear:    return VK_ATTACHMENT_LOAD_OP_CLEAR;
-    case LoadOp::DontCare: return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    case LoadOp::Load:
+        return VK_ATTACHMENT_LOAD_OP_LOAD;
+    case LoadOp::Clear:
+        return VK_ATTACHMENT_LOAD_OP_CLEAR;
+    case LoadOp::DontCare:
+        return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     }
     return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 }
 
 [[nodiscard]] inline VkAttachmentStoreOp ToVkStoreOp(StoreOp op) {
     switch (op) {
-    case StoreOp::Store:    return VK_ATTACHMENT_STORE_OP_STORE;
-    case StoreOp::DontCare: return VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    case StoreOp::Store:
+        return VK_ATTACHMENT_STORE_OP_STORE;
+    case StoreOp::DontCare:
+        return VK_ATTACHMENT_STORE_OP_DONT_CARE;
     }
     return VK_ATTACHMENT_STORE_OP_STORE;
 }
 
 [[nodiscard]] inline VkFormat ToVkVertexFormat(VertexFormat fmt) {
     switch (fmt) {
-    case VertexFormat::Float32:   return VK_FORMAT_R32_SFLOAT;
-    case VertexFormat::Float32x2: return VK_FORMAT_R32G32_SFLOAT;
-    case VertexFormat::Float32x3: return VK_FORMAT_R32G32B32_SFLOAT;
-    case VertexFormat::Float32x4: return VK_FORMAT_R32G32B32A32_SFLOAT;
-    default: return VK_FORMAT_UNDEFINED;
+    case VertexFormat::Float32:
+        return VK_FORMAT_R32_SFLOAT;
+    case VertexFormat::Float32x2:
+        return VK_FORMAT_R32G32_SFLOAT;
+    case VertexFormat::Float32x3:
+        return VK_FORMAT_R32G32B32_SFLOAT;
+    case VertexFormat::Float32x4:
+        return VK_FORMAT_R32G32B32A32_SFLOAT;
+    default:
+        return VK_FORMAT_UNDEFINED;
     }
 }
 
 [[nodiscard]] inline VkPrimitiveTopology ToVkTopology(PrimitiveTopology topo) {
     switch (topo) {
-    case PrimitiveTopology::TriangleList: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    case PrimitiveTopology::LineList:     return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+    case PrimitiveTopology::TriangleList:
+        return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    case PrimitiveTopology::LineList:
+        return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
     }
     return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 }
 
 [[nodiscard]] inline VkShaderStageFlagBits ToVkShaderStage(ShaderStage stage) {
     switch (stage) {
-    case ShaderStage::Vertex:   return VK_SHADER_STAGE_VERTEX_BIT;
-    case ShaderStage::Fragment: return VK_SHADER_STAGE_FRAGMENT_BIT;
-    case ShaderStage::Compute:  return VK_SHADER_STAGE_COMPUTE_BIT;
+    case ShaderStage::Vertex:
+        return VK_SHADER_STAGE_VERTEX_BIT;
+    case ShaderStage::Fragment:
+        return VK_SHADER_STAGE_FRAGMENT_BIT;
+    case ShaderStage::Compute:
+        return VK_SHADER_STAGE_COMPUTE_BIT;
     }
     return VK_SHADER_STAGE_VERTEX_BIT;
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan
 
 // DUCT_VK_CHECK: for functions returning Result<void>.
 // Returns Result<void>::Err on Vulkan error.

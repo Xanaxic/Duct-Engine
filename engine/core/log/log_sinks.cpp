@@ -7,8 +7,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace duct {
-namespace log {
+namespace duct::log {
 
 namespace {
 
@@ -54,7 +53,8 @@ void ConsoleSink::Flush() {
 }
 
 FileSink::FileSink(const std::string& path, bool truncate) {
-    const auto mode = truncate ? (std::ios::out | std::ios::trunc) : (std::ios::out | std::ios::app);
+    const auto mode =
+        truncate ? (std::ios::out | std::ios::trunc) : (std::ios::out | std::ios::app);
     stream_.open(path, mode);
     if (!stream_.is_open()) {
         throw std::runtime_error("Failed to open log file sink");
@@ -69,5 +69,4 @@ void FileSink::Flush() {
     stream_.flush();
 }
 
-} // namespace log
-} // namespace duct
+} // namespace duct::log

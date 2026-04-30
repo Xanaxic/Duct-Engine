@@ -6,8 +6,7 @@
 #include <fstream>
 #include <string>
 
-namespace duct {
-namespace log {
+namespace duct::log {
 
 struct LogEntry {
     Level level = Level::Info;
@@ -19,7 +18,7 @@ struct LogEntry {
 };
 
 class LogSink {
-public:
+  public:
     virtual ~LogSink() = default;
 
     virtual void Write(const LogEntry& entry) = 0;
@@ -27,21 +26,20 @@ public:
 };
 
 class ConsoleSink final : public LogSink {
-public:
+  public:
     void Write(const LogEntry& entry) override;
     void Flush() override;
 };
 
 class FileSink final : public LogSink {
-public:
+  public:
     explicit FileSink(const std::string& path = "duct_engine.log", bool truncate = false);
 
     void Write(const LogEntry& entry) override;
     void Flush() override;
 
-private:
+  private:
     std::ofstream stream_;
 };
 
-} // namespace log
-} // namespace duct
+} // namespace duct::log

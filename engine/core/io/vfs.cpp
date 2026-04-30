@@ -7,8 +7,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace duct {
-namespace io {
+namespace duct::io {
 
 namespace {
 
@@ -69,14 +68,16 @@ auto VFS::Mount(const MountDesc& desc) -> Result<void> {
         absPhysical = std::filesystem::absolute(desc.physicalRoot, ec);
         if (ec) {
             return Result<void>::Err(ErrorCode::InvalidPath,
-                "Cannot resolve physical root: " + desc.physicalRoot.string());
+                                     "Cannot resolve physical root: " + desc.physicalRoot.string());
         }
     }
 
     // Verify physical root exists as a directory
-    if (!std::filesystem::exists(absPhysical, ec) || !std::filesystem::is_directory(absPhysical, ec)) {
+    if (!std::filesystem::exists(absPhysical, ec) ||
+        !std::filesystem::is_directory(absPhysical, ec)) {
         return Result<void>::Err(ErrorCode::InvalidPath,
-            "Physical root does not exist or is not a directory: " + absPhysical.string());
+                                 "Physical root does not exist or is not a directory: " +
+                                     absPhysical.string());
     }
 
     MountEntry entry;
@@ -88,16 +89,15 @@ auto VFS::Mount(const MountDesc& desc) -> Result<void> {
     mounts_.push_back(std::move(entry));
 
     // Sort: highest priority first; same priority → lower insertion order first
-    std::stable_sort(mounts_.begin(), mounts_.end(),
-        [](const MountEntry& a, const MountEntry& b) {
-            if (a.priority != b.priority) {
-                return a.priority > b.priority;
-            }
-            return a.insertionOrder < b.insertionOrder;
-        });
+    std::stable_sort(mounts_.begin(), mounts_.end(), [](const MountEntry& a, const MountEntry& b) {
+        if (a.priority != b.priority) {
+            return a.priority > b.priority;
+        }
+        return a.insertionOrder < b.insertionOrder;
+    });
 
-    DUCT_LOG_INFO(kLogCat, "Mounted '%s' -> '%s' (priority=%d)",
-        mounts_.back().virtualRoot.c_str(), desc.physicalRoot.string().c_str(), desc.priority);
+    DUCT_LOG_INFO(kLogCat, "Mounted '%s' -> '%s' (priority=%d)", mounts_.back().virtualRoot.c_str(),
+                  desc.physicalRoot.string().c_str(), desc.priority);
 
     return Result<void>::Ok();
 }
@@ -105,14 +105,14 @@ auto VFS::Mount(const MountDesc& desc) -> Result<void> {
 auto VFS::Unmount(std::string_view virtualRoot) -> Result<void> {
     std::string normalizedVirtual = NormalizeVirtualPath(virtualRoot);
 
-    auto it = std::find_if(mounts_.begin(), mounts_.end(),
-        [&normalizedVirtual](const MountEntry& entry) {
+    auto it =
+        std::find_if(mounts_.begin(), mounts_.end(), [&normalizedVirtual](const MountEntry& entry) {
             return entry.virtualRoot == normalizedVirtual;
         });
 
     if (it == mounts_.end()) {
         return Result<void>::Err(ErrorCode::FileNotFound,
-            "Virtual root '" + normalizedVirtual + "' is not mounted");
+                                 "Virtual root '" + normalizedVirtual + "' is not mounted");
     }
 
     DUCT_LOG_INFO(kLogCat, "Unmounting '%s'", it->virtualRoot.c_str());
@@ -122,7 +122,8 @@ auto VFS::Unmount(std::string_view virtualRoot) -> Result<void> {
 
 auto VFS::Resolve(std::string_view virtualPath) const -> Result<std::filesystem::path> {
     if (virtualPath.empty()) {
-        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath, "Virtual path must not be empty");
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  "Virtual path must not be empty");
     }
 
     std::string normalized = NormalizeVirtualPath(virtualPath);
@@ -135,7 +136,8 @@ auto VFS::Resolve(std::string_view virtualPath) const -> Result<std::filesystem:
         while (std::getline(segStream, segment, '/')) {
             if (segment == "..") {
                 return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
-                    "Path traversal rejected: '" + std::string(virtualPath) + "'");
+                                                          "Path traversal rejected: '" +
+                                                              std::string(virtualPath) + "'");
             }
         }
     }
@@ -144,7 +146,8 @@ auto VFS::Resolve(std::string_view virtualPath) const -> Result<std::filesystem:
     auto matchingMounts = FindMatchingMounts(normalized);
     if (matchingMounts.empty()) {
         return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
-            "No mount found for virtual path: '" + std::string(virtualPath) + "'");
+                                                  "No mount found for virtual path: '" +
+                                                      std::string(virtualPath) + "'");
     }
 
     // Return the first (highest priority) resolved path
@@ -173,7 +176,8 @@ auto VFS::Resolve(std::string_view virtualPath) const -> Result<std::filesystem:
     // Verify the resolved path stays within the mount's physical root
     if (IsPathTraversal(resolved, mount->physicalRoot)) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
-            "Resolved path escapes mount root: '" + resolved.string() + "'");
+                                                  "Resolved path escapes mount root: '" +
+                                                      resolved.string() + "'");
     }
 
     return Result<std::filesystem::path>::Ok(std::move(resolved));
@@ -226,7 +230,8 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
         while (std::getline(segStream, segment, '/')) {
             if (segment == "..") {
                 return Result<std::string>::Err(ErrorCode::InvalidPath,
-                    "Path traversal rejected: '" + std::string(virtualPath) + "'");
+                                                "Path traversal rejected: '" +
+                                                    std::string(virtualPath) + "'");
             }
         }
     }
@@ -234,7 +239,8 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
     auto matchingMounts = FindMatchingMounts(normalized);
     if (matchingMounts.empty()) {
         return Result<std::string>::Err(ErrorCode::FileNotFound,
-            "No mount found for virtual path: '" + std::string(virtualPath) + "'");
+                                        "No mount found for virtual path: '" +
+                                            std::string(virtualPath) + "'");
     }
 
     // Try each matching mount in priority order
@@ -251,7 +257,8 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
         auto resolved = std::filesystem::weakly_canonical(physicalPath, ec);
         if (!ec && IsPathTraversal(resolved, mount->physicalRoot)) {
             return Result<std::string>::Err(ErrorCode::InvalidPath,
-                "Resolved path escapes mount root: '" + resolved.string() + "'");
+                                            "Resolved path escapes mount root: '" +
+                                                resolved.string() + "'");
         }
 
         // Try to open and read the file
@@ -278,7 +285,8 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
     }
 
     return Result<std::string>::Err(ErrorCode::FileNotFound,
-        "File not found in any matching mount: '" + std::string(virtualPath) + "'");
+                                    "File not found in any matching mount: '" +
+                                        std::string(virtualPath) + "'");
 }
 
 auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<std::byte>> {
@@ -291,7 +299,8 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
         while (std::getline(segStream, segment, '/')) {
             if (segment == "..") {
                 return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidPath,
-                    "Path traversal rejected: '" + std::string(virtualPath) + "'");
+                                                           "Path traversal rejected: '" +
+                                                               std::string(virtualPath) + "'");
             }
         }
     }
@@ -299,7 +308,8 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
     auto matchingMounts = FindMatchingMounts(normalized);
     if (matchingMounts.empty()) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-            "No mount found for virtual path: '" + std::string(virtualPath) + "'");
+                                                   "No mount found for virtual path: '" +
+                                                       std::string(virtualPath) + "'");
     }
 
     // Try each matching mount in priority order
@@ -316,7 +326,8 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
         auto resolved = std::filesystem::weakly_canonical(physicalPath, ec);
         if (!ec && IsPathTraversal(resolved, mount->physicalRoot)) {
             return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidPath,
-                "Resolved path escapes mount root: '" + resolved.string() + "'");
+                                                       "Resolved path escapes mount root: '" +
+                                                           resolved.string() + "'");
         }
 
         // Try to open and read the file
@@ -343,7 +354,8 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
     }
 
     return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-        "File not found in any matching mount: '" + std::string(virtualPath) + "'");
+                                               "File not found in any matching mount: '" +
+                                                   std::string(virtualPath) + "'");
 }
 
 auto VFS::GetMountCount() const noexcept -> std::size_t {
@@ -367,8 +379,7 @@ auto VFS::FindMatchingMounts(std::string_view normalizedVirtualPath) const
 
     for (const auto& entry : mounts_) {
         // Check if the virtual path starts with this mount's virtual root
-        if (normalizedVirtualPath.size() >= entry.virtualRoot.size() &&
-            normalizedVirtualPath.substr(0, entry.virtualRoot.size()) == entry.virtualRoot) {
+        if (normalizedVirtualPath.starts_with(entry.virtualRoot)) {
             // Ensure the character after the virtual root is '/' or end-of-string
             if (normalizedVirtualPath.size() == entry.virtualRoot.size() ||
                 normalizedVirtualPath[entry.virtualRoot.size()] == '/') {
@@ -402,8 +413,8 @@ auto VFS::NormalizeVirtualPath(std::string_view path) -> std::string {
     return result;
 }
 
-auto VFS::IsPathTraversal(const std::filesystem::path& resolved,
-    const std::filesystem::path& root) -> bool {
+auto VFS::IsPathTraversal(const std::filesystem::path& resolved, const std::filesystem::path& root)
+    -> bool {
     // Use lexically_relative to check containment.
     // If resolved is inside root, lexically_relative will not start with ".."
     auto relative = resolved.lexically_relative(root);
@@ -425,5 +436,4 @@ auto VFS::IsPathTraversal(const std::filesystem::path& resolved,
     return false;
 }
 
-} // namespace io
-} // namespace duct
+} // namespace duct::io

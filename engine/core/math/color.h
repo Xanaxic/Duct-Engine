@@ -6,8 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct Color {
     float r = 0.0F;
@@ -212,5 +211,4 @@ struct Color {
     return 0.2627F * rgb.x + 0.6780F * rgb.y + 0.0593F * rgb.z;
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

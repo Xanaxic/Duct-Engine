@@ -6,16 +6,13 @@
 
 #include <memory>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // Debug messenger — registers a VK_EXT_debug_utils callback.
 // Creates/destroys the VkDebugUtilsMessengerEXT.
 class VulkanDebugMessenger {
-public:
-    static auto Create(VkInstance instance,
-                       VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
+  public:
+    static auto Create(VkInstance instance, VkDebugUtilsMessageSeverityFlagsEXT severityFlags,
                        VkDebugUtilsMessageTypeFlagsEXT typeFlags)
         -> Result<std::unique_ptr<VulkanDebugMessenger>>;
 
@@ -26,17 +23,14 @@ public:
     auto operator=(const VulkanDebugMessenger&) -> VulkanDebugMessenger& = delete;
 
     // The Vulkan debug callback — logs validation/diagnostic messages to duct::log.
-    static auto VKAPI_CALL DebugCallback(
-        VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
-        VkDebugUtilsMessageTypeFlagsEXT messageType,
-        const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData,
-        void* pUserData) -> VkBool32;
+    static auto VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
+                                         VkDebugUtilsMessageTypeFlagsEXT messageType,
+                                         const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData,
+                                         void* pUserData) -> VkBool32;
 
-private:
+  private:
     VkInstance instance_ = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;
 };
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

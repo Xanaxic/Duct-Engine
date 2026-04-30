@@ -7,8 +7,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct Quat;
 
@@ -382,5 +381,4 @@ inline void SwingTwistDecompose(Quat q, float3 twistAxis, Quat& swing, Quat& twi
     return 2.0F * std::acos(std::abs(d));
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

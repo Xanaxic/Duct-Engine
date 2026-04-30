@@ -7,9 +7,7 @@
 
 #include <vulkan/vulkan.h>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 VulkanCommandList::VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer,
                                      VkImage currentImage, VkImageView currentImageView,
@@ -162,7 +160,8 @@ auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
 
     auto vulkanPipeline = device_.GetGraphicsPipeline(pipeline);
     if (vulkanPipeline.IsErr()) {
-        return Result<void>::Err(vulkanPipeline.GetError(), std::string(vulkanPipeline.GetMessage()));
+        return Result<void>::Err(vulkanPipeline.GetError(),
+                                 std::string(vulkanPipeline.GetMessage()));
     }
 
     vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -222,8 +221,7 @@ auto VulkanCommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offse
 
 // ── Descriptor set ───────────────────────────────────────────────
 
-auto VulkanCommandList::BindDescriptorSet(std::uint32_t setIndex,
-                                          PipelineHandle pipelineLayout,
+auto VulkanCommandList::BindDescriptorSet(std::uint32_t setIndex, PipelineHandle pipelineLayout,
                                           DescriptorSetHandle set) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
@@ -241,8 +239,8 @@ auto VulkanCommandList::BindDescriptorSet(std::uint32_t setIndex,
 
     VkDescriptorSet vkDescSet = vkSet.Unwrap();
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            layout.Unwrap().get().GetVkPipelineLayout(),
-                            setIndex, 1, &vkDescSet, 0, nullptr);
+                            layout.Unwrap().get().GetVkPipelineLayout(), setIndex, 1, &vkDescSet, 0,
+                            nullptr);
     return Result<void>::Ok();
 }
 
@@ -259,6 +257,4 @@ auto VulkanCommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCo
     return Result<void>::Ok();
 }
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

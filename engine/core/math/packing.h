@@ -5,12 +5,11 @@
 #include "vec3.h"
 #include "vec4.h"
 
-#include <cstdint>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // Pack four normalized floats [0,1] into an 8-bit-per-channel RGBA uint32_t.
 [[nodiscard]] inline uint32_t PackUnorm4x8(float4 rgba) {
@@ -42,7 +41,8 @@ namespace math {
 
     if (exponent <= 0) {
         // Subnormal or zero
-        if (exponent < -10) return static_cast<uint16_t>(sign); // too small → zero
+        if (exponent < -10)
+            return static_cast<uint16_t>(sign); // too small → zero
         mantissa = (mantissa | 0x800000) >> (1 - exponent);
         return static_cast<uint16_t>(sign | (mantissa >> 13));
     }
@@ -74,8 +74,8 @@ namespace math {
                 --normalizedExponent;
             }
             mantissa &= 0x3FF;
-            result = sign | (static_cast<uint32_t>(normalizedExponent + 127) << 23) |
-                     (mantissa << 13);
+            result =
+                sign | (static_cast<uint32_t>(normalizedExponent + 127) << 23) | (mantissa << 13);
         }
     } else if (exponent == 31) {
         // Inf or NaN
@@ -95,7 +95,8 @@ namespace math {
 [[nodiscard]] inline float2 PackNormalOctahedral(float3 normal) {
     float3 n = Normalize(normal);
     float absSum = std::abs(n.x) + std::abs(n.y) + std::abs(n.z);
-    if (absSum <= kEpsilon) return {0.5F, 0.5F};
+    if (absSum <= kEpsilon)
+        return {0.5F, 0.5F};
     float2 oct{n.x / absSum, n.y / absSum};
     if (n.z < 0.0F) {
         float tx = (1.0F - std::abs(oct.y)) * (oct.x >= 0.0F ? 1.0F : -1.0F);
@@ -117,5 +118,4 @@ namespace math {
     return Normalize(n);
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

@@ -7,13 +7,11 @@
 #include <algorithm>
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // Compute the closest points between two rays.
 // Sets t1 and t2 such that ray1(t1) and ray2(t2) are the closest pair.
-inline void ClosestPointRayRay(
-    const Ray& ray1, const Ray& ray2, float& t1, float& t2) {
+inline void ClosestPointRayRay(const Ray& ray1, const Ray& ray2, float& t1, float& t2) {
     const float3 d1 = ray1.direction;
     const float3 d2 = ray2.direction;
     const float3 offset = ray1.origin - ray2.origin;
@@ -38,8 +36,8 @@ inline void ClosestPointRayRay(
 // Compute the closest points between two line segments.
 // Clamps tA to [0,1] on segment (a0, a1), tB similarly for (b0, b1).
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-inline void ClosestPointSegmentSegment(
-    float3 a0, float3 a1, float3 b0, float3 b1, float& tA, float& tB) {
+inline void ClosestPointSegmentSegment(float3 a0, float3 a1, float3 b0, float3 b1, float& tA,
+                                       float& tB) {
     const float3 dA = a1 - a0;
     const float3 dB = b1 - b0;
     const float3 offset = a0 - b0;
@@ -78,8 +76,7 @@ inline void ClosestPointSegmentSegment(
 }
 
 // Ray-Plane intersection. Returns false if ray is parallel to plane.
-[[nodiscard]] inline bool IntersectRayPlane(
-    const Ray& ray, const Plane& plane, float& t) {
+[[nodiscard]] inline bool IntersectRayPlane(const Ray& ray, const Plane& plane, float& t) {
     float denom = Dot(ray.direction, plane.normal);
     if (std::abs(denom) <= kEpsilon) {
         return false;
@@ -89,8 +86,8 @@ inline void ClosestPointSegmentSegment(
 }
 
 // Ray-Disk intersection (disk: center + normal + radius). Returns hit distance t.
-[[nodiscard]] inline bool IntersectRayDisk(
-    const Ray& ray, float3 center, float3 normal, float radius, float& t) {
+[[nodiscard]] inline bool IntersectRayDisk(const Ray& ray, float3 center, float3 normal,
+                                           float radius, float& t) {
     float denom = Dot(ray.direction, normal);
     if (std::abs(denom) <= kEpsilon) {
         return false;
@@ -116,21 +113,17 @@ inline void ClosestPointSegmentSegment(
 
 // Build a world-space picking ray from screen coordinates.
 // Assumes Vulkan viewport: origin top-left, Y-down.
-[[nodiscard]] inline Result<Ray> TryBuildPickingRay(
-    float screenX, float screenY,
-    const float4x4& invViewProj,
-    float viewportWidth, float viewportHeight) {
+[[nodiscard]] inline Result<Ray> TryBuildPickingRay(float screenX, float screenY,
+                                                    const float4x4& invViewProj,
+                                                    float viewportWidth, float viewportHeight) {
     return TryUnprojectScreenToWorldRay(screenX, screenY, invViewProj, viewportWidth,
                                         viewportHeight);
 }
 
-[[nodiscard]] inline Ray BuildPickingRay(
-    float screenX, float screenY,
-    const float4x4& invViewProj,
-    float viewportWidth, float viewportHeight) {
+[[nodiscard]] inline Ray BuildPickingRay(float screenX, float screenY, const float4x4& invViewProj,
+                                         float viewportWidth, float viewportHeight) {
     return TryBuildPickingRay(screenX, screenY, invViewProj, viewportWidth, viewportHeight)
         .Unwrap();
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

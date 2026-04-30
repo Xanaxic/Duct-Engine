@@ -5,8 +5,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 struct double3 {
     double x = 0.0;
@@ -84,7 +83,7 @@ constexpr double3& operator/=(double3& lhs, double scalar) {
 
 [[nodiscard]] constexpr double3 Cross(double3 lhs, double3 rhs) {
     return {lhs.y * rhs.z - lhs.z * rhs.y, lhs.z * rhs.x - lhs.x * rhs.z,
-        lhs.x * rhs.y - lhs.y * rhs.x};
+            lhs.x * rhs.y - lhs.y * rhs.x};
 }
 
 [[nodiscard]] inline double Length(double3 value) {
@@ -181,5 +180,4 @@ constexpr double3& operator/=(double3& lhs, double scalar) {
     return {static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z)};
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

@@ -3,6 +3,8 @@
 // Internal header shared between application.cpp and game_loop.cpp.
 // NOT part of the public API.
 
+#include "application.h"
+
 #include "engine/core/config/engine_config.h"
 #include "engine/core/error/result.h"
 #include "engine/platform/event.h"
@@ -15,22 +17,17 @@
 #include <memory>
 #include <string>
 
-namespace duct {
-namespace app {
+namespace duct::app {
 
 class TriangleRenderPath;
 class TexturedQuadRenderPath;
 
 struct Application::Impl {
-    Impl(config::EngineConfig config,
-         platform::Platform platform,
-         platform::Window window,
+    Impl(config::EngineConfig config, platform::Platform platform, platform::Window window,
          std::unique_ptr<rhi::RHIDevice> rhiDevice,
          std::unique_ptr<TriangleRenderPath> trianglePath,
-         std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath,
-         bool renderingEnabled,
-         bool useTrianglePath,
-         bool useTexturedQuadPath);
+         std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath, bool renderingEnabled,
+         bool useTrianglePath, bool useTexturedQuadPath);
 
     config::EngineConfig config_;
     platform::Platform platform_;
@@ -46,5 +43,4 @@ struct Application::Impl {
     bool useTexturedQuadPath_ = false;
 };
 
-} // namespace app
-} // namespace duct
+} // namespace duct::app

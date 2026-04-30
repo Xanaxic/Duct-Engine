@@ -15,11 +15,11 @@
 #include <memory>
 #include <span>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 class Window;
-} // namespace platform
-namespace rhi {
+} // namespace duct::platform
+
+namespace duct::rhi {
 
 enum class Backend : std::uint8_t {
     Vulkan,
@@ -28,7 +28,7 @@ enum class Backend : std::uint8_t {
 class RHISwapchain;
 
 class RHIDevice {
-public:
+  public:
     virtual ~RHIDevice() = default;
 
     [[nodiscard]] virtual Backend GetBackend() const noexcept = 0;
@@ -70,24 +70,20 @@ public:
     [[nodiscard]] virtual auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> = 0;
 
     // Write data to a CPU-visible buffer. GPU-only buffer write returns an error.
-    [[nodiscard]] virtual auto WriteBuffer(BufferHandle handle,
-                                           std::uint64_t offset,
+    [[nodiscard]] virtual auto WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                            std::span<const std::byte> data) -> Result<void> = 0;
 
     // Copy buffer contents. src must have TransferSrc, dst must have TransferDst.
     // v0: immediate synchronous copy (submits and waits internally).
-    [[nodiscard]] virtual auto CopyBuffer(BufferHandle src,
-                                          BufferHandle dst,
-                                          std::uint64_t srcOffset,
-                                          std::uint64_t dstOffset,
+    [[nodiscard]] virtual auto CopyBuffer(BufferHandle src, BufferHandle dst,
+                                          std::uint64_t srcOffset, std::uint64_t dstOffset,
                                           std::uint64_t size) -> Result<void> = 0;
 
     // Copy buffer contents to a texture subresource.
     // src must have TransferSrc, dst must have TransferDst.
     // v0: immediate synchronous copy (submits and waits internally).
-    [[nodiscard]] virtual auto CopyBufferToTexture(BufferHandle src,
-                                                    TextureHandle dst,
-                                                    const BufferTextureCopyRegion& region)
+    [[nodiscard]] virtual auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
+                                                   const BufferTextureCopyRegion& region)
         -> Result<void> = 0;
 
     [[nodiscard]] virtual auto CreateShaderModule(const ShaderModuleDesc& desc)
@@ -134,5 +130,4 @@ auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
 
 [[nodiscard]] const char* BackendName() noexcept;
 
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi

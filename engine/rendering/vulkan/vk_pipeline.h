@@ -7,14 +7,12 @@
 #include <cstdint>
 #include <span>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 // Vulkan pipeline layout wrapper.
 // Move-only. Destructor releases VkPipelineLayout.
 class VulkanPipelineLayout {
-public:
+  public:
     VulkanPipelineLayout() noexcept = default;
     ~VulkanPipelineLayout();
 
@@ -24,14 +22,13 @@ public:
     auto operator=(VulkanPipelineLayout&& other) noexcept -> VulkanPipelineLayout&;
 
     // Create a pipeline layout with descriptor set layouts.
-    static auto Create(VkDevice device,
-                       std::span<const VkDescriptorSetLayout> descriptorSetLayouts,
+    static auto Create(VkDevice device, std::span<const VkDescriptorSetLayout> descriptorSetLayouts,
                        const char* debugName = nullptr) -> Result<VulkanPipelineLayout>;
 
     [[nodiscard]] VkPipelineLayout GetVkPipelineLayout() const noexcept { return layout_; }
     [[nodiscard]] bool IsValid() const noexcept { return layout_ != VK_NULL_HANDLE; }
 
-private:
+  private:
     VulkanPipelineLayout(VkDevice device, VkPipelineLayout layout);
     void Destroy() noexcept;
 
@@ -43,7 +40,7 @@ private:
 // Uses dynamic rendering (Vulkan 1.3), dynamic viewport/scissor state.
 // v0: single color attachment, no depth, no blending configuration.
 class VulkanGraphicsPipeline {
-public:
+  public:
     VulkanGraphicsPipeline() noexcept = default;
     ~VulkanGraphicsPipeline();
 
@@ -71,7 +68,7 @@ public:
     [[nodiscard]] VkPipeline GetVkPipeline() const noexcept { return pipeline_; }
     [[nodiscard]] bool IsValid() const noexcept { return pipeline_ != VK_NULL_HANDLE; }
 
-private:
+  private:
     VulkanGraphicsPipeline(VkDevice device, VkPipeline pipeline);
     void Destroy() noexcept;
 
@@ -79,6 +76,4 @@ private:
     VkPipeline pipeline_ = VK_NULL_HANDLE;
 };
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

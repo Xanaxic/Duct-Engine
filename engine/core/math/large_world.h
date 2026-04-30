@@ -6,8 +6,7 @@
 
 #include <cmath>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 inline constexpr double kMaxRelativeFloatMagnitude = 16777216.0; // 2^24
 
@@ -87,5 +86,4 @@ struct WorldOrigin {
     return TryRebaseOrigin(newWorldPosition).Unwrap();
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

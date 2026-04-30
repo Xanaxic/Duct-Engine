@@ -6,13 +6,11 @@
 #include <cstdint>
 #include <span>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // Cull an array of AABBs against a frustum. Outputs a visibility mask: outMask[i] & 1 == visible.
 // Scalar reference path — SIMD-accelerated version lives in simd_math.h.
-[[nodiscard]] inline Result<void> TryCullAABBs(std::span<const AABB> aabbs,
-                                               const Frustum& frustum,
+[[nodiscard]] inline Result<void> TryCullAABBs(std::span<const AABB> aabbs, const Frustum& frustum,
                                                std::span<uint8_t> outMask) {
     if (outMask.size() < aabbs.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -70,5 +68,4 @@ inline void CullSpheres(std::span<const Sphere> spheres, const Frustum& frustum,
     TryCullSpheres(spheres, frustum, outMask).Unwrap();
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

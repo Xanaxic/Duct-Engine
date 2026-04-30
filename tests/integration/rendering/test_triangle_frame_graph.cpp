@@ -15,17 +15,19 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/vulkan_surface.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
-#include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_config.h"
+#include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
-#include <cstddef>
 #include <cstring>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,15 +37,15 @@
 #include <vulkan/vulkan.h>
 
 #ifdef DUCT_PLATFORM_WINDOWS
-    #define VK_USE_PLATFORM_WIN32
-    #include <windows.h>
-    #undef GetMessage
-    #undef CreateWindow
+#define VK_USE_PLATFORM_WIN32
+#include <windows.h>
+#undef GetMessage
+#undef CreateWindow
 #endif
 
 // Shader directory — set by CMake via DUCT_SHADER_DIR definition.
 #ifndef DUCT_SHADER_DIR
-    #define DUCT_SHADER_DIR "../../../../shaders"
+#define DUCT_SHADER_DIR "../../../../shaders"
 #endif
 
 namespace {
@@ -63,13 +65,13 @@ static_assert(sizeof(TriangleVertex) == 24);
 static_assert(offsetof(TriangleVertex, posX) == 0);
 static_assert(offsetof(TriangleVertex, r) == 12);
 
-static const TriangleVertex kTriangleVertices[] = {
-    { 0.0f, -0.5f, 0.0f,  1.0f, 0.0f, 0.0f },  // bottom, red
-    { 0.5f,  0.5f, 0.0f,  0.0f, 1.0f, 0.0f },  // top-right, green
-    {-0.5f,  0.5f, 0.0f,  0.0f, 0.0f, 1.0f },  // top-left, blue
-};
+static constexpr std::array<TriangleVertex, 3> kTriangleVertices{{
+    {.posX = 0.0F, .posY = -0.5F, .posZ = 0.0F, .r = 1.0F, .g = 0.0F, .b = 0.0F},
+    {.posX = 0.5F, .posY = 0.5F, .posZ = 0.0F, .r = 0.0F, .g = 1.0F, .b = 0.0F},
+    {.posX = -0.5F, .posY = 0.5F, .posZ = 0.0F, .r = 0.0F, .g = 0.0F, .b = 1.0F},
+}};
 
-static constexpr std::uint32_t kVertexCount = 3;
+static constexpr std::uint32_t kVertexCount = static_cast<std::uint32_t>(kTriangleVertices.size());
 
 // ── SPIR-V file reader ────────────────────────────────────────────────
 
@@ -96,16 +98,12 @@ static auto ReadSpirvFile(const char* path) -> duct::Result<std::vector<std::byt
 // ── GPU availability check (same as test_vulkan_clear.cpp) ────────────
 
 using PFN_vkCreateInstance_Proxy = VkResult(VKAPI_PTR*)(const VkInstanceCreateInfo*,
-                                                          const VkAllocationCallbacks*,
-                                                          VkInstance*);
-using PFN_vkDestroyInstance_Proxy = void(VKAPI_PTR*)(VkInstance,
-                                                      const VkAllocationCallbacks*);
-using PFN_vkEnumeratePhysicalDevices_Proxy = VkResult(VKAPI_PTR*)(VkInstance,
-                                                                   std::uint32_t*,
-                                                                   VkPhysicalDevice*);
-using PFN_vkEnumerateInstanceExtensionProperties_Proxy = VkResult(VKAPI_PTR*)(const char*,
-                                                                              std::uint32_t*,
-                                                                              VkExtensionProperties*);
+                                                        const VkAllocationCallbacks*, VkInstance*);
+using PFN_vkDestroyInstance_Proxy = void(VKAPI_PTR*)(VkInstance, const VkAllocationCallbacks*);
+using PFN_vkEnumeratePhysicalDevices_Proxy = VkResult(VKAPI_PTR*)(VkInstance, std::uint32_t*,
+                                                                  VkPhysicalDevice*);
+using PFN_vkEnumerateInstanceExtensionProperties_Proxy =
+    VkResult(VKAPI_PTR*)(const char*, std::uint32_t*, VkExtensionProperties*);
 
 struct VulkanLoader {
     VulkanLoader() = default;
@@ -133,17 +131,16 @@ struct VulkanLoader {
             return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module_), name));
         };
 #else
-    createInstance_ = &vkCreateInstance;
-    destroyInstance_ = &vkDestroyInstance;
-    enumeratePhysicalDevices_ = &vkEnumeratePhysicalDevices;
-    enumerateInstanceExtensionProperties_ = &vkEnumerateInstanceExtensionProperties;
-    return true;
+        createInstance_ = &vkCreateInstance;
+        destroyInstance_ = &vkDestroyInstance;
+        enumeratePhysicalDevices_ = &vkEnumeratePhysicalDevices;
+        enumerateInstanceExtensionProperties_ = &vkEnumerateInstanceExtensionProperties;
+        return true;
 #endif
 
-        createInstance_ = reinterpret_cast<PFN_vkCreateInstance_Proxy>(
-            getProc("vkCreateInstance"));
-        destroyInstance_ = reinterpret_cast<PFN_vkDestroyInstance_Proxy>(
-            getProc("vkDestroyInstance"));
+        createInstance_ = reinterpret_cast<PFN_vkCreateInstance_Proxy>(getProc("vkCreateInstance"));
+        destroyInstance_ =
+            reinterpret_cast<PFN_vkDestroyInstance_Proxy>(getProc("vkDestroyInstance"));
         enumeratePhysicalDevices_ = reinterpret_cast<PFN_vkEnumeratePhysicalDevices_Proxy>(
             getProc("vkEnumeratePhysicalDevices"));
         enumerateInstanceExtensionProperties_ =
@@ -164,18 +161,17 @@ struct VulkanLoader {
     PFN_vkCreateInstance_Proxy createInstance_ = nullptr;
     PFN_vkDestroyInstance_Proxy destroyInstance_ = nullptr;
     PFN_vkEnumeratePhysicalDevices_Proxy enumeratePhysicalDevices_ = nullptr;
-    PFN_vkEnumerateInstanceExtensionProperties_Proxy enumerateInstanceExtensionProperties_ = nullptr;
+    PFN_vkEnumerateInstanceExtensionProperties_Proxy enumerateInstanceExtensionProperties_ =
+        nullptr;
 };
 
 #ifdef DUCT_PLATFORM_WINDOWS
-VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn,
-                            const VkInstanceCreateInfo* createInfo,
+VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn, const VkInstanceCreateInfo* createInfo,
                             VkInstance* pInstance) {
     __try {
         return fn(createInfo, nullptr, pInstance);
-    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION
-                    ? EXCEPTION_EXECUTE_HANDLER
-                    : EXCEPTION_CONTINUE_SEARCH) {
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
         return static_cast<VkResult>(0x7FFFFFFF);
     }
 }
@@ -246,23 +242,18 @@ bool HasVulkanCapableGPU() {
 void PrintResultError(std::string_view step, const duct::Result<void>& result) {
     auto code = result.GetError();
     auto msg = result.GetMessage();
-    DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s",
-                   step.data(), static_cast<unsigned>(code),
-                   static_cast<int>(msg.size()), msg.data());
-    std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n",
-                step.data(), static_cast<unsigned>(code),
+    DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s", step.data(),
+                   static_cast<unsigned>(code), static_cast<int>(msg.size()), msg.data());
+    std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n", step.data(), static_cast<unsigned>(code),
                 static_cast<int>(msg.size()), msg.data());
 }
 
-template <typename T>
-void PrintResultError(std::string_view step, const duct::Result<T>& result) {
+template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
     auto code = result.GetError();
     auto msg = result.GetMessage();
-    DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s",
-                   step.data(), static_cast<unsigned>(code),
-                   static_cast<int>(msg.size()), msg.data());
-    std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n",
-                step.data(), static_cast<unsigned>(code),
+    DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s", step.data(),
+                   static_cast<unsigned>(code), static_cast<int>(msg.size()), msg.data());
+    std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n", step.data(), static_cast<unsigned>(code),
                 static_cast<int>(msg.size()), msg.data());
 }
 
@@ -290,16 +281,14 @@ int main() {
 
     auto vertSpirvResult = ReadSpirvFile(vertPath);
     if (vertSpirvResult.IsErr()) {
-        std::fprintf(stderr, "[FAIL] %.*s\n",
-                     static_cast<int>(vertSpirvResult.GetMessage().size()),
+        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(vertSpirvResult.GetMessage().size()),
                      vertSpirvResult.GetMessage().data());
         return 2;
     }
 
     auto fragSpirvResult = ReadSpirvFile(fragPath);
     if (fragSpirvResult.IsErr()) {
-        std::fprintf(stderr, "[FAIL] %.*s\n",
-                     static_cast<int>(fragSpirvResult.GetMessage().size()),
+        std::fprintf(stderr, "[FAIL] %.*s\n", static_cast<int>(fragSpirvResult.GetMessage().size()),
                      fragSpirvResult.GetMessage().data());
         return 2;
     }
@@ -307,8 +296,8 @@ int main() {
     auto vertSpirv = std::move(vertSpirvResult).Unwrap();
     auto fragSpirv = std::move(fragSpirvResult).Unwrap();
 
-    std::printf("[INFO] SPIR-V loaded: vert=%zu bytes frag=%zu bytes\n",
-                vertSpirv.size(), fragSpirv.size());
+    std::printf("[INFO] SPIR-V loaded: vert=%zu bytes frag=%zu bytes\n", vertSpirv.size(),
+                fragSpirv.size());
 
     // ── Initialize logging ──────────────────────────────────────────
     duct::log::Init();
@@ -325,8 +314,7 @@ int main() {
         const char* sdlDriver = SDL_GetCurrentVideoDriver();
         const char* sdlError = SDL_GetError();
         std::printf("[SKIP] Platform::Create failed. SDL video driver=%s SDL_GetError=%s\n",
-                    sdlDriver ? sdlDriver : "(null)",
-                    sdlError ? sdlError : "(null)");
+                    sdlDriver ? sdlDriver : "(null)", sdlError ? sdlError : "(null)");
         duct::log::Shutdown();
         return 0;
     }
@@ -356,7 +344,7 @@ int main() {
     // ── Create RHI device ───────────────────────────────────────────
     duct::rhi::RHIConfig rhiConfig;
     rhiConfig.enableValidation = true;
-    rhiConfig.maxFramesInFlight = 2;  // default
+    rhiConfig.maxFramesInFlight = 2; // default
 
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
     if (deviceResult.IsErr()) {
@@ -464,7 +452,9 @@ int main() {
 
     // ── Create vertex buffer (CPU-visible) ───────────────────────────
     duct::rhi::BufferDesc vbDesc;
-    vbDesc.size = sizeof(kTriangleVertices);
+    const auto vertexBytes = std::as_bytes(std::span{kTriangleVertices});
+
+    vbDesc.size = vertexBytes.size();
     vbDesc.usage = duct::rhi::BufferUsage::Vertex;
     vbDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     vbDesc.debugName = "triangle_vb";
@@ -478,10 +468,7 @@ int main() {
     auto vbHandle = vbResult.Unwrap();
 
     // ── Upload vertex data via RHI WriteBuffer ───────────────────────
-    auto writeResult = device->WriteBuffer(
-        vbHandle, 0,
-        std::span<const std::byte>(reinterpret_cast<const std::byte*>(kTriangleVertices),
-                                   sizeof(kTriangleVertices)));
+    auto writeResult = device->WriteBuffer(vbHandle, 0, vertexBytes);
     if (writeResult.IsErr()) {
         PrintResultError("WriteBuffer", writeResult);
         duct::log::Shutdown();
@@ -489,7 +476,7 @@ int main() {
     }
 
     std::printf("[INFO] Vertex buffer uploaded via RHI WriteBuffer: %zu bytes\n",
-                sizeof(kTriangleVertices));
+                vertexBytes.size());
 
     // ── Render loop: fixed frame count for automated GPU runs ──────
     int framesRendered = 0;
@@ -507,14 +494,14 @@ int main() {
             }
         }
 
-        if (skipped) break;
+        if (skipped)
+            break;
         std::printf("[INFO] Frame %d\n", framesRendered + 1);
 
         // Begin frame (acquires swapchain image).
         auto beginResult = device->BeginFrame();
         if (beginResult.IsErr()) {
-            std::printf("[SKIP] BeginFrame (frame %d) failed: %.*s\n",
-                        framesRendered + 1,
+            std::printf("[SKIP] BeginFrame (frame %d) failed: %.*s\n", framesRendered + 1,
                         static_cast<int>(beginResult.GetMessage().size()),
                         beginResult.GetMessage().data());
             skipped = true;
@@ -552,25 +539,32 @@ int main() {
                 renderingInfo.renderHeight = fbHeight;
 
                 auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
-                if (renderBegin.IsErr()) return renderBegin;
+                if (renderBegin.IsErr())
+                    return renderBegin;
 
                 auto pipelineSet = ctx.commandList.SetPipeline(pipelineHandle);
-                if (pipelineSet.IsErr()) return pipelineSet;
+                if (pipelineSet.IsErr())
+                    return pipelineSet;
 
-                duct::rhi::Viewport viewport{0.0f, 0.0f, static_cast<float>(fbWidth),
-                                             static_cast<float>(fbHeight), 0.0f, 1.0f};
+                duct::rhi::Viewport viewport{
+                    0.0f, 0.0f, static_cast<float>(fbWidth), static_cast<float>(fbHeight),
+                    0.0f, 1.0f};
                 auto vpSet = ctx.commandList.SetViewport(viewport);
-                if (vpSet.IsErr()) return vpSet;
+                if (vpSet.IsErr())
+                    return vpSet;
 
                 duct::rhi::ScissorRect scissor{0, 0, fbWidth, fbHeight};
                 auto scSet = ctx.commandList.SetScissor(scissor);
-                if (scSet.IsErr()) return scSet;
+                if (scSet.IsErr())
+                    return scSet;
 
                 auto vbSet = ctx.commandList.SetVertexBuffer(vbHandle);
-                if (vbSet.IsErr()) return vbSet;
+                if (vbSet.IsErr())
+                    return vbSet;
 
                 auto drawResult = ctx.commandList.Draw(kVertexCount);
-                if (drawResult.IsErr()) return drawResult;
+                if (drawResult.IsErr())
+                    return drawResult;
 
                 return ctx.commandList.EndRendering();
             },

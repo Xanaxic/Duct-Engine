@@ -9,8 +9,7 @@
 #include <cstring>
 #include <span>
 
-namespace duct {
-namespace rhi {
+namespace duct::rhi {
 
 struct ShaderModuleDesc {
     ShaderStage stage = ShaderStage::Vertex;
@@ -21,7 +20,8 @@ struct ShaderModuleDesc {
 // Validates SPIR-V: non-empty, 4-byte aligned, magic number.
 [[nodiscard]] inline auto Validate(const ShaderModuleDesc& desc) -> Result<void> {
     if (desc.spirv.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ShaderModuleDesc: spirv must not be empty");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ShaderModuleDesc: spirv must not be empty");
     }
     if (desc.spirv.size() % 4 != 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -42,5 +42,4 @@ struct ShaderModuleDesc {
     return Result<void>::Ok();
 }
 
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi

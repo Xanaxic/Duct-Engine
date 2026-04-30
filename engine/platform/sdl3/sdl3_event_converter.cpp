@@ -3,9 +3,7 @@
 
 #include <SDL3/SDL.h>
 
-namespace duct {
-namespace platform {
-namespace sdl3 {
+namespace duct::platform::sdl3 {
 
 bool ConvertEvent(const SDL_Event& sdlEvent, Event& outEvent) {
     switch (sdlEvent.type) {
@@ -22,10 +20,8 @@ bool ConvertEvent(const SDL_Event& sdlEvent, Event& outEvent) {
     case SDL_EVENT_WINDOW_RESIZED:
         outEvent.type = EventType::WindowResize;
         outEvent.windowId = sdlEvent.window.windowID;
-        outEvent.data.windowResize.width =
-            static_cast<std::uint32_t>(sdlEvent.window.data1);
-        outEvent.data.windowResize.height =
-            static_cast<std::uint32_t>(sdlEvent.window.data2);
+        outEvent.data.windowResize.width = static_cast<std::uint32_t>(sdlEvent.window.data1);
+        outEvent.data.windowResize.height = static_cast<std::uint32_t>(sdlEvent.window.data2);
         return true;
 
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -98,6 +94,4 @@ bool ConvertEvent(const SDL_Event& sdlEvent, Event& outEvent) {
     }
 }
 
-} // namespace sdl3
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform::sdl3

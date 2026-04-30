@@ -9,8 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
 // Catmull-Rom spline interpolation.
 // t in [0,1] interpolates between p1 and p2.
@@ -416,5 +415,4 @@ struct CatmullRomSpline {
     }
 };
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

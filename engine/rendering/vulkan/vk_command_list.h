@@ -5,9 +5,7 @@
 
 #include <vulkan/vulkan.h>
 
-namespace duct {
-namespace rhi {
-namespace vulkan {
+namespace duct::rhi::vulkan {
 
 class VulkanDevice;
 class VulkanBuffer;
@@ -33,8 +31,7 @@ class VulkanCommandList final : public RHICommandList {
     auto SetViewport(const Viewport& viewport) -> Result<void> override;
     auto SetScissor(const ScissorRect& rect) -> Result<void> override;
     auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> override;
-    auto BindDescriptorSet(std::uint32_t setIndex,
-                           PipelineHandle pipelineLayout,
+    auto BindDescriptorSet(std::uint32_t setIndex, PipelineHandle pipelineLayout,
                            DescriptorSetHandle set) -> Result<void> override;
     auto Draw(std::uint32_t vertexCount, std::uint32_t instanceCount = 1,
               std::uint32_t firstVertex = 0, std::uint32_t firstInstance = 0)
@@ -53,6 +50,4 @@ class VulkanCommandList final : public RHICommandList {
     bool isInRendering_ = false;
 };
 
-} // namespace vulkan
-} // namespace rhi
-} // namespace duct
+} // namespace duct::rhi::vulkan

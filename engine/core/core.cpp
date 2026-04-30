@@ -1,11 +1,9 @@
 #include "core.h"
 
-namespace duct {
-namespace core {
+namespace duct::core {
 
 const char* VersionString() noexcept {
     return "0.1.0";
 }
 
-} // namespace core
-} // namespace duct
+} // namespace duct::core

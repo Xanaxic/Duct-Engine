@@ -5,11 +5,9 @@
 #include <cmath>
 #include <cstdint>
 
-namespace duct {
-namespace math {
+namespace duct::math {
 
-template <typename T>
-[[nodiscard]] constexpr T Clamp(T value, T minValue, T maxValue) {
+template <typename T> [[nodiscard]] constexpr T Clamp(T value, T minValue, T maxValue) {
     if (value < minValue) {
         return minValue;
     }
@@ -79,5 +77,4 @@ template <typename T>
     return goingUp ? frac * length : (1.0F - frac) * length;
 }
 
-} // namespace math
-} // namespace duct
+} // namespace duct::math

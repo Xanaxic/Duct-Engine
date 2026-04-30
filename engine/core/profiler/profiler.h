@@ -2,8 +2,7 @@
 
 #include "engine/core/error/result.h"
 
-namespace duct {
-namespace profiler {
+namespace duct::profiler {
 
 /// Initialize the profiler backend.
 /// Safe to call multiple times - subsequent calls after the first are no-ops.
@@ -22,17 +21,16 @@ void FrameMark();
 /// When DUCT_ENABLE_PROFILING is not defined, always returns false.
 [[nodiscard]] bool IsEnabled() noexcept;
 
-} // namespace profiler
-} // namespace duct
+} // namespace duct::profiler
 
 #ifdef DUCT_ENABLE_PROFILING
-    #include <tracy/Tracy.hpp>
+#include <tracy/Tracy.hpp>
 
-    #define DUCT_PROFILE_SCOPE(name)   ZoneScopedN(name)
-    #define DUCT_PROFILE_FUNCTION()    ZoneScoped
-    #define DUCT_PROFILE_FRAME()       ::duct::profiler::FrameMark()
+#define DUCT_PROFILE_SCOPE(name) ZoneScopedN(name)
+#define DUCT_PROFILE_FUNCTION() ZoneScoped
+#define DUCT_PROFILE_FRAME() ::duct::profiler::FrameMark()
 #else
-    #define DUCT_PROFILE_SCOPE(name)   ((void)0)
-    #define DUCT_PROFILE_FUNCTION()    ((void)0)
-    #define DUCT_PROFILE_FRAME()       ((void)0)
+#define DUCT_PROFILE_SCOPE(name) ((void)0)
+#define DUCT_PROFILE_FUNCTION() ((void)0)
+#define DUCT_PROFILE_FRAME() ((void)0)
 #endif

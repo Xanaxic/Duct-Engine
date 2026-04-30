@@ -8,6 +8,7 @@
 #include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <fstream>
@@ -16,8 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace duct {
-namespace app {
+namespace duct::app {
 
 static constexpr log::Category kLogCategory{"TriangleRenderPath"};
 
@@ -32,26 +32,29 @@ struct TriangleVertex {
 };
 static_assert(sizeof(TriangleVertex) == 24);
 
-static const TriangleVertex kVertices[] = {
-    { 0.0f, -0.5f, 0.0f, 1.0f, 0.0f, 0.0f},
-    { 0.5f,  0.5f, 0.0f, 0.0f, 1.0f, 0.0f},
-    {-0.5f,  0.5f, 0.0f, 0.0f, 0.0f, 1.0f},
-};
-static constexpr std::uint32_t kVertexCount = 3;
+static constexpr std::array<TriangleVertex, 3> kVertices{{
+    {.posX = 0.0F, .posY = -0.5F, .posZ = 0.0F, .r = 1.0F, .g = 0.0F, .b = 0.0F},
+    {.posX = 0.5F, .posY = 0.5F, .posZ = 0.0F, .r = 0.0F, .g = 1.0F, .b = 0.0F},
+    {.posX = -0.5F, .posY = 0.5F, .posZ = 0.0F, .r = 0.0F, .g = 0.0F, .b = 1.0F},
+}};
+static constexpr std::uint32_t kVertexCount = static_cast<std::uint32_t>(kVertices.size());
 
 static auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound, "Failed to open: " + path);
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
+                                                   "Failed to open: " + path);
     }
     auto size = file.tellg();
     if (size <= 0) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted, "Empty shader file: " + path);
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
+                                                   "Empty shader file: " + path);
     }
     file.seekg(0, std::ios::beg);
     std::vector<std::byte> buffer(static_cast<std::size_t>(size));
     if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted, "Failed to read: " + path);
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
+                                                   "Failed to read: " + path);
     }
     return Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
@@ -70,11 +73,9 @@ struct TriangleRenderPath::Impl {
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-static auto LoadShaderModule(rhi::RHIDevice& device,
-                             const std::string& shaderDir,
-                             const char* filename,
-                             rhi::ShaderStage stage,
-                             const char* debugName) -> Result<rhi::ShaderHandle> {
+static auto LoadShaderModule(rhi::RHIDevice& device, const std::string& shaderDir,
+                             const char* filename, rhi::ShaderStage stage, const char* debugName)
+    -> Result<rhi::ShaderHandle> {
     std::string path = shaderDir + "/triangle/" + filename;
     auto spirv = ReadFile(path);
     if (spirv.IsErr()) {
@@ -89,10 +90,8 @@ static auto LoadShaderModule(rhi::RHIDevice& device,
     return device.CreateShaderModule(desc);
 }
 
-static auto CreateTrianglePipeline(rhi::RHIDevice& device,
-                                   rhi::ShaderHandle vertShader,
-                                   rhi::ShaderHandle fragShader,
-                                   rhi::PipelineHandle pipelineLayout,
+static auto CreateTrianglePipeline(rhi::RHIDevice& device, rhi::ShaderHandle vertShader,
+                                   rhi::ShaderHandle fragShader, rhi::PipelineHandle pipelineLayout,
                                    rhi::Format colorFormat) -> Result<rhi::PipelineHandle> {
     rhi::VertexAttributeDesc attrs[]{
         {.location = 0, .format = rhi::VertexFormat::Float32x3, .offset = 0},
@@ -116,9 +115,9 @@ static auto CreateTrianglePipeline(rhi::RHIDevice& device,
     return device.CreateGraphicsPipeline(pipelineDesc);
 }
 
-static auto CreateAndUploadVertexBuffer(rhi::RHIDevice& device,
-                                        gpu::GPUResourceBridge& bridge,
-                                        std::span<const std::byte> data) -> Result<rhi::BufferHandle> {
+static auto CreateAndUploadVertexBuffer(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge,
+                                        std::span<const std::byte> data)
+    -> Result<rhi::BufferHandle> {
     rhi::BufferDesc vbDesc;
     vbDesc.size = data.size();
     vbDesc.usage = rhi::BufferUsage::Vertex;
@@ -126,7 +125,8 @@ static auto CreateAndUploadVertexBuffer(rhi::RHIDevice& device,
     vbDesc.debugName = "triangle_vb";
 
     auto vbResult = device.CreateBuffer(vbDesc);
-    if (vbResult.IsErr()) return vbResult;
+    if (vbResult.IsErr())
+        return vbResult;
     auto handle = vbResult.Unwrap();
 
     gpu::UploadRequest uploadReq;
@@ -143,8 +143,8 @@ static auto CreateAndUploadVertexBuffer(rhi::RHIDevice& device,
 
 // ── Create ────────────────────────────────────────────────────────
 
-auto TriangleRenderPath::Create(rhi::RHIDevice& device,
-                                const std::string& shaderDir) -> Result<std::unique_ptr<TriangleRenderPath>> {
+auto TriangleRenderPath::Create(rhi::RHIDevice& device, const std::string& shaderDir)
+    -> Result<std::unique_ptr<TriangleRenderPath>> {
     auto path = std::make_unique<TriangleRenderPath>();
     path->impl_ = std::make_unique<Impl>();
     path->impl_->device = &device;
@@ -158,16 +158,16 @@ auto TriangleRenderPath::Create(rhi::RHIDevice& device,
     path->bridge_ = std::move(bridgeResult).Unwrap();
 
     // Load shader modules.
-    auto vertResult = LoadShaderModule(device, shaderDir,
-                                       "triangle.vert.spv", rhi::ShaderStage::Vertex, "triangle_vert");
+    auto vertResult = LoadShaderModule(device, shaderDir, "triangle.vert.spv",
+                                       rhi::ShaderStage::Vertex, "triangle_vert");
     if (vertResult.IsErr()) {
         return Result<std::unique_ptr<TriangleRenderPath>>::Err(
             vertResult.GetError(), std::string(vertResult.GetMessage()));
     }
     path->impl_->vertShader = vertResult.Unwrap();
 
-    auto fragResult = LoadShaderModule(device, shaderDir,
-                                       "triangle.frag.spv", rhi::ShaderStage::Fragment, "triangle_frag");
+    auto fragResult = LoadShaderModule(device, shaderDir, "triangle.frag.spv",
+                                       rhi::ShaderStage::Fragment, "triangle_frag");
     if (fragResult.IsErr()) {
         return Result<std::unique_ptr<TriangleRenderPath>>::Err(
             fragResult.GetError(), std::string(fragResult.GetMessage()));
@@ -196,11 +196,9 @@ auto TriangleRenderPath::Create(rhi::RHIDevice& device,
     path->impl_->fbFormat = swapchain.GetFormat();
 
     // Create graphics pipeline.
-    auto pipelineResult = CreateTrianglePipeline(device,
-                                                 path->impl_->vertShader,
-                                                 path->impl_->fragShader,
-                                                 path->impl_->pipelineLayout,
-                                                 path->impl_->fbFormat);
+    auto pipelineResult =
+        CreateTrianglePipeline(device, path->impl_->vertShader, path->impl_->fragShader,
+                               path->impl_->pipelineLayout, path->impl_->fbFormat);
     if (pipelineResult.IsErr()) {
         return Result<std::unique_ptr<TriangleRenderPath>>::Err(
             pipelineResult.GetError(), std::string(pipelineResult.GetMessage()));
@@ -208,17 +206,16 @@ auto TriangleRenderPath::Create(rhi::RHIDevice& device,
     path->impl_->pipeline = pipelineResult.Unwrap();
 
     // Create vertex buffer and upload data.
-    auto vbData = std::span<const std::byte>(
-        reinterpret_cast<const std::byte*>(kVertices), sizeof(kVertices));
+    auto vbData = std::as_bytes(std::span{kVertices});
     auto vbResult = CreateAndUploadVertexBuffer(device, *path->bridge_, vbData);
     if (vbResult.IsErr()) {
-        return Result<std::unique_ptr<TriangleRenderPath>>::Err(
-            vbResult.GetError(), std::string(vbResult.GetMessage()));
+        return Result<std::unique_ptr<TriangleRenderPath>>::Err(vbResult.GetError(),
+                                                                std::string(vbResult.GetMessage()));
     }
     path->impl_->vertexBuffer = vbResult.Unwrap();
 
     DUCT_LOG_INFO(kLogCategory, "Triangle render path created (%ux%u, %zu-byte VB)",
-                  path->impl_->fbWidth, path->impl_->fbHeight, sizeof(kVertices));
+                  path->impl_->fbWidth, path->impl_->fbHeight, vbData.size());
 
     return Result<std::unique_ptr<TriangleRenderPath>>::Ok(std::move(path));
 }
@@ -226,7 +223,8 @@ auto TriangleRenderPath::Create(rhi::RHIDevice& device,
 TriangleRenderPath::TriangleRenderPath() noexcept = default;
 
 TriangleRenderPath::~TriangleRenderPath() {
-    if (!impl_ || !impl_->device) return;
+    if (!impl_ || !impl_->device)
+        return;
 
     auto* device = impl_->device;
     device->DestroyBuffer(impl_->vertexBuffer);
@@ -263,30 +261,36 @@ void TriangleRenderPath::BuildFrameGraph(frame_graph::FrameGraph& graph) {
             renderingInfo.renderHeight = renderHeight;
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
-            if (renderBegin.IsErr()) return renderBegin;
+            if (renderBegin.IsErr())
+                return renderBegin;
 
             auto pipelineSet = ctx.commandList.SetPipeline(impl_->pipeline);
-            if (pipelineSet.IsErr()) return pipelineSet;
+            if (pipelineSet.IsErr())
+                return pipelineSet;
 
-            rhi::Viewport viewport{0.0f, 0.0f, static_cast<float>(renderWidth),
-                                   static_cast<float>(renderHeight), 0.0f, 1.0f};
+            rhi::Viewport viewport{
+                0.0f, 0.0f, static_cast<float>(renderWidth), static_cast<float>(renderHeight),
+                0.0f, 1.0f};
             auto vpSet = ctx.commandList.SetViewport(viewport);
-            if (vpSet.IsErr()) return vpSet;
+            if (vpSet.IsErr())
+                return vpSet;
 
             rhi::ScissorRect scissor{0, 0, renderWidth, renderHeight};
             auto scSet = ctx.commandList.SetScissor(scissor);
-            if (scSet.IsErr()) return scSet;
+            if (scSet.IsErr())
+                return scSet;
 
             auto vbSet = ctx.commandList.SetVertexBuffer(impl_->vertexBuffer);
-            if (vbSet.IsErr()) return vbSet;
+            if (vbSet.IsErr())
+                return vbSet;
 
             auto drawResult = ctx.commandList.Draw(kVertexCount);
-            if (drawResult.IsErr()) return drawResult;
+            if (drawResult.IsErr())
+                return drawResult;
 
             return ctx.commandList.EndRendering();
         },
     });
 }
 
-} // namespace app
-} // namespace duct
+} // namespace duct::app

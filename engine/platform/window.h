@@ -6,13 +6,12 @@
 #include <memory>
 #include <utility>
 
-namespace duct {
-namespace platform {
+namespace duct::platform {
 
 class Platform;
 
 class Window {
-public:
+  public:
     Window() noexcept;
     Window(Window&& other) noexcept;
     auto operator=(Window&& other) noexcept -> Window&;
@@ -29,7 +28,7 @@ public:
     // This is an opaque pointer — cast to SDL_Window* when using SDL3.
     [[nodiscard]] auto GetNativeHandle() const -> Result<void*>;
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 
@@ -37,5 +36,4 @@ private:
     explicit Window(std::unique_ptr<Impl> impl);
 };
 
-} // namespace platform
-} // namespace duct
+} // namespace duct::platform
