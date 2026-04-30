@@ -1,0 +1,25 @@
+#include "reflection_registry.h"
+
+#include "engine/core/error/assert.h"
+
+namespace duct::serial {
+
+ReflectionRegistry::ReflectionRegistry(duct::core::TypeRegistry& registry)
+    : registry_(&registry) {
+    DUCT_ASSERT(registry_ != nullptr, "ReflectionRegistry requires non-null TypeRegistry");
+}
+
+auto ReflectionRegistry::Contains(std::uint64_t typeHash) const -> bool {
+    return registry_->GetComponentType(typeHash).IsOk();
+}
+
+auto ReflectionRegistry::Register(duct::core::ComponentTypeDesc desc) -> duct::Result<void> {
+    return registry_->RegisterComponent(std::move(desc));
+}
+
+auto ReflectionRegistry::GetType(std::uint64_t typeHash) const
+    -> duct::Result<std::reference_wrapper<const duct::core::ComponentTypeDesc>> {
+    return registry_->GetComponentType(typeHash);
+}
+
+} // namespace duct::serial

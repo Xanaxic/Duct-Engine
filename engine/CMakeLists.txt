@@ -1,4 +1,6 @@
 add_subdirectory(core)
 add_subdirectory(platform)
 add_subdirectory(rendering)
+add_subdirectory(ecs)
+add_subdirectory(serialization)
 add_subdirectory(application)

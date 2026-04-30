@@ -71,6 +71,16 @@ auto TypeRegistry::GetComponentType(std::string_view typeName) const
     return Result<std::reference_wrapper<const ComponentTypeDesc>>::Ok(std::cref(entryIt->second));
 }
 
+void TypeRegistry::ForEachComponent(std::function<void(const ComponentTypeDesc&)> callback) const {
+    if (!callback) {
+        DUCT_ASSERT(false, "ForEachComponent callback must not be null");
+        return;
+    }
+    for (const auto& [hash, desc] : entries_) {
+        callback(desc);
+    }
+}
+
 auto TypeRegistry::Clear() -> void {
     entries_.clear();
     nameIndex_.clear();

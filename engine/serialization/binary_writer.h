@@ -1,0 +1,54 @@
+#pragma once
+
+#include "engine/core/reflection/type_registry.h"
+#include "engine/core/error/result.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace duct::serial {
+
+inline constexpr std::uint32_t kBinaryFormatVersion = 1;
+inline constexpr std::uint32_t kBinaryMagic = 0x54435544; // "DUCT" (little-endian)
+
+struct BinaryHeader {
+    std::uint32_t magic = kBinaryMagic;
+    std::uint32_t version = kBinaryFormatVersion;
+    std::uint32_t flags = 0;
+    std::byte reserved[20]{};
+};
+
+class BinaryWriter {
+public:
+    explicit BinaryWriter(duct::core::TypeRegistry& registry);
+    ~BinaryWriter();
+
+    void BeginDocument();
+
+    [[nodiscard]] auto WriteObject(const void* object, std::uint64_t typeHash)
+        -> duct::Result<void>;
+
+    [[nodiscard]] auto EndDocument() -> std::vector<std::byte>;
+
+    [[nodiscard]] auto GetLastError() const -> std::optional<duct::ErrorInfo>;
+
+private:
+    void WriteU32(std::uint32_t value);
+    void WriteU64(std::uint64_t value);
+    void WriteU16(std::uint16_t value);
+    void WriteBytes(const void* data, std::size_t size);
+
+    [[nodiscard]] auto WritePropertyValue(const duct::core::PropertyInfo& prop,
+                                           const void* object) -> duct::Result<void>;
+
+    [[nodiscard]] auto EnsureTypeRegistered(std::uint64_t typeHash)
+        -> duct::Result<std::uint16_t>;
+
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace duct::serial

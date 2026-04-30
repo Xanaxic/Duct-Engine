@@ -1,0 +1,160 @@
+#pragma once
+
+#include "engine/core/entity_handle.h"
+#include "engine/core/reflection/type_registry.h"
+#include "engine/core/error/result.h"
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace duct::serial {
+
+namespace detail {
+
+constexpr auto StripLeadingTypeKeyword(std::string_view name) noexcept -> std::string_view {
+    constexpr std::string_view kStructPrefix = "struct ";
+    constexpr std::string_view kClassPrefix = "class ";
+    constexpr std::string_view kEnumPrefix = "enum ";
+
+    if (name.starts_with(kStructPrefix)) {
+        return name.substr(kStructPrefix.size());
+    }
+    if (name.starts_with(kClassPrefix)) {
+        return name.substr(kClassPrefix.size());
+    }
+    if (name.starts_with(kEnumPrefix)) {
+        return name.substr(kEnumPrefix.size());
+    }
+    return name;
+}
+
+template <typename T>
+constexpr auto QualifiedTypeName() noexcept -> std::string_view {
+#if defined(_MSC_VER)
+    constexpr std::string_view signature = __FUNCSIG__;
+    constexpr std::string_view marker = "duct::serial::detail::QualifiedTypeName<";
+    const auto start = signature.find(marker);
+    if (start == std::string_view::npos) {
+        return {};
+    }
+    const auto nameStart = start + marker.size();
+    const auto nameEnd = signature.find(">(void)", nameStart);
+    if (nameEnd == std::string_view::npos) {
+        return {};
+    }
+    return StripLeadingTypeKeyword(signature.substr(nameStart, nameEnd - nameStart));
+#elif defined(__clang__)
+    constexpr std::string_view signature = __PRETTY_FUNCTION__;
+    constexpr std::string_view marker = "T = ";
+    const auto start = signature.find(marker);
+    if (start == std::string_view::npos) {
+        return {};
+    }
+    const auto nameStart = start + marker.size();
+    const auto nameEnd = signature.find(']', nameStart);
+    if (nameEnd == std::string_view::npos) {
+        return {};
+    }
+    return StripLeadingTypeKeyword(signature.substr(nameStart, nameEnd - nameStart));
+#elif defined(__GNUC__)
+    constexpr std::string_view signature = __PRETTY_FUNCTION__;
+    constexpr std::string_view marker = "T = ";
+    const auto start = signature.find(marker);
+    if (start == std::string_view::npos) {
+        return {};
+    }
+    const auto nameStart = start + marker.size();
+    auto nameEnd = signature.find(';', nameStart);
+    if (nameEnd == std::string_view::npos) {
+        nameEnd = signature.find(']', nameStart);
+    }
+    if (nameEnd == std::string_view::npos) {
+        return {};
+    }
+    return StripLeadingTypeKeyword(signature.substr(nameStart, nameEnd - nameStart));
+#else
+    return {};
+#endif
+}
+
+} // namespace detail
+
+// FNV-1a 64-bit constexpr hash for stable type identification.
+constexpr auto StableTypeHash(std::string_view name) noexcept -> std::uint64_t {
+    constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
+    constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
+
+    std::uint64_t hash = kFnvOffsetBasis;
+    for (char c : name) {
+        hash ^= static_cast<std::uint64_t>(static_cast<unsigned char>(c));
+        hash *= kFnvPrime;
+    }
+    return hash;
+}
+
+// DeducePropertyType: maps C++ types to PropertyType at compile time.
+// Unsupported types hit static_assert.
+template <typename T>
+constexpr auto DeducePropertyType() -> duct::core::PropertyType {
+    static_assert(sizeof(T) == 0,
+        "Unsupported type for DeducePropertyType. Add a specialization.");
+    return duct::core::PropertyType::Unknown;
+}
+
+// ── DeducePropertyType specializations for built-in types ──
+
+template <> constexpr auto DeducePropertyType<bool>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Bool;
+}
+template <> constexpr auto DeducePropertyType<std::int8_t>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Int8;
+}
+template <> constexpr auto DeducePropertyType<std::int16_t>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Int16;
+}
+template <> constexpr auto DeducePropertyType<std::int32_t>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Int32;
+}
+template <> constexpr auto DeducePropertyType<std::int64_t>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Int64;
+}
+template <> constexpr auto DeducePropertyType<std::uint8_t>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Uint8;
+}
+template <> constexpr auto DeducePropertyType<std::uint16_t>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Uint16;
+}
+template <> constexpr auto DeducePropertyType<std::uint32_t>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Uint32;
+}
+template <> constexpr auto DeducePropertyType<std::uint64_t>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Uint64;
+}
+template <> constexpr auto DeducePropertyType<float>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Float32;
+}
+template <> constexpr auto DeducePropertyType<double>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Float64;
+}
+template <> constexpr auto DeducePropertyType<std::string>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::String;
+}
+template <> constexpr auto DeducePropertyType<duct::ecs::EntityHandle>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::EntityHandle;
+}
+
+class ReflectionRegistry {
+public:
+    explicit ReflectionRegistry(duct::core::TypeRegistry& registry);
+
+    [[nodiscard]] auto Contains(std::uint64_t typeHash) const -> bool;
+    [[nodiscard]] auto Register(duct::core::ComponentTypeDesc desc) -> duct::Result<void>;
+    [[nodiscard]] auto GetType(std::uint64_t typeHash) const
+        -> duct::Result<std::reference_wrapper<const duct::core::ComponentTypeDesc>>;
+
+private:
+    duct::core::TypeRegistry* registry_ = nullptr;
+};
+
+} // namespace duct::serial

@@ -1,6 +1,7 @@
 add_library(duct_core STATIC
     core.cpp
     core.h
+    entity_handle.h
     error/assert.h
     error/error.cpp
     error/error_code.h
@@ -88,6 +89,7 @@ duct_set_target_warnings(duct_core)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     core.cpp
     core.h
+    entity_handle.h
     error/assert.h
     error/error.cpp
     error/error_code.h
