@@ -23,25 +23,28 @@
 
 ---
 
-## 当前测试现状（Phase 0）
+## 当前测试现状（Phase 2 Batch 2）
 
 ### 测试文件统计
 
 ```
 tests/
-├── unit/                              # ~59 个测试可执行文件
+├── unit/                              # 70 个测试可执行文件
 │   ├── core/       (10 文件)          # smoke, result, assert, log, allocator, cvar, vfs, type_registry, profiler, engine_config
 │   ├── math/       (34 文件)          # vec2/3/4, int2/3/4, double2/3/4, mat3/4, quat, dual_quat, color, geometry, etc.
 │   ├── platform/   (4 文件)           # timer, platform_types, event_queue, input_snapshot
-│   └── rendering/  (5 文件)           # rhi_types, rhi_resource_desc, rhi_descriptors, frame_graph, gpu_bridge_types
-├── integration/                       # ~2 个测试可执行文件
-│   └── rendering/  (2 文件)           # vulkan_clear, triangle_frame_graph
+│   ├── rendering/  (6 文件)           # rhi_types, rhi_resource_desc, rhi_descriptors, frame_graph, shader_pipeline, gpu_bridge_types
+│   ├── ecs/        (5 文件)           # world, system, component_traits, ecb, ecs_serialization
+│   ├── serialization/ (4 文件)        # reflection_macros, binary_writer, binary_reader, schema_evolution
+│   └── scene/      (4 文件)           # components, compute_world_transforms, scene_world, scene_serializer
+├── integration/                       # 3 个测试可执行文件（默认 disabled）
+│   └── rendering/  (3 文件)           # vulkan_clear, triangle_frame_graph, textured_quad
 ├── benchmark/                         # ~6 个测试可执行文件
 │   └── math/       (6 文件)           # mat4, vec3, simd, culling, bvh, noise + bench_utils.h
 └── CMakeLists.txt
 ```
 
-**总计约 61 个测试可执行文件**，每个文件编译为独立的二进制并被 CTest 注册，按标签（`unit`, `integration`, `benchmark`）分组。
+**总计 79 个 CTest entries**，其中 76 个默认启用并通过，3 个 GPU/window integration 测试默认 disabled。每个测试文件编译为独立的二进制并被 CTest 注册，按标签（`unit`, `integration`, `benchmark`, `gpu`, `window`, `vulkan`）分组。
 
 ### 运行模式
 
@@ -52,7 +55,7 @@ tests/
 - 测试标签通过 `set_tests_properties(... LABELS unit|integration|benchmark)` 设置
 - CI 通过 `ctest -L <label>` 按标签选择性运行
 
-当前 Phase 0 测试**尚未使用 doctest `TEST_CASE` 宏**，而是采用原始 `assert()` 的手写测试函数模式。doctest 集成将在 Phase 1 引入。
+当前测试主干**尚未使用 doctest `TEST_CASE` 宏**，而是采用原始 `assert()` 的手写测试函数模式。doctest 已作为依赖保留，后续可按模块逐步迁移。
 
 ---
 
@@ -64,7 +67,7 @@ tests/
 选择 doctest: 单头文件、编译快、与 Catch2 语法兼容
 ```
 
-Phase 0 的测试主干逻辑使用原始 `assert()` 宏，尚未集成 doctest 的 `TEST_CASE`/`SUBCASE` 宏。doctest 框架头文件已纳入工程依赖，Phase 1 将逐步迁移现有测试到 doctest 风格，并获得以下能力：
+当前测试主干逻辑使用原始 `assert()` 宏，尚未集成 doctest 的 `TEST_CASE`/`SUBCASE` 宏。doctest 框架头文件已纳入工程依赖，后续可逐步迁移现有测试到 doctest 风格，并获得以下能力：
 
 1. 自动测试发现（无需手动注册）
 2. `CHECK` 宽松断言（失败继续运行，收集更多失败信息）

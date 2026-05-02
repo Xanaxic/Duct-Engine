@@ -10,6 +10,7 @@
 
 - `04-ecs.md` — 所有数据以 Component 形式存储，通过 System 驱动
 - `02-core-foundation.md` — Math、Job System
+- `14-serialization.md` — Scene v0 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform 与场景元数据；Scene 不拥有序列化格式演进策略
 
 > **Scene 不依赖任何渲染模块。** Scene 负责空间管理、可见性判定、LOD 选择，结果以 ECS Component 形式写入（如 VisibilityState、SelectedLOD），由 Scene Renderer（L5, `03c-rendering-scene.md`）通过 ECS Query 读取。
 

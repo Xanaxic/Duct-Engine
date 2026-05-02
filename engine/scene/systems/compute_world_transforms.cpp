@@ -1,0 +1,186 @@
+#include "compute_world_transforms.h"
+
+#include "engine/core/log/log.h"
+#include "engine/ecs/world.h"
+#include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/transform.h"
+
+#include <algorithm>
+#include <vector>
+
+namespace duct::scene {
+
+namespace {
+
+constexpr duct::log::Category kSceneLog{"Scene"};
+
+auto HasHandle(const std::vector<duct::ecs::EntityHandle>& handles,
+               duct::ecs::EntityHandle entity) -> bool {
+    return std::find(handles.begin(), handles.end(), entity) != handles.end();
+}
+
+void SetIdentityAndClearDirtySubtree(duct::ecs::World& world,
+                                     duct::ecs::EntityHandle entity,
+                                     std::vector<duct::ecs::EntityHandle>& path) {
+    if (!world.IsEntityValid(entity) || HasHandle(path, entity)) {
+        return;
+    }
+
+    path.push_back(entity);
+
+    if (auto* ltw = world.TryGetComponent<LocalToWorld>(entity); ltw != nullptr) {
+        ltw->matrix = duct::math::float4x4::Identity();
+    } else {
+        (void)world.AddComponent<LocalToWorld>(entity, duct::math::float4x4::Identity());
+    }
+
+    if (world.HasComponent<TransformDirty>(entity)) {
+        (void)world.RemoveComponent<TransformDirty>(entity);
+    }
+
+    if (auto* children = world.TryGetComponent<Children>(entity); children != nullptr) {
+        auto childrenCopy = children->entities;
+        for (auto child : childrenCopy) {
+            SetIdentityAndClearDirtySubtree(world, child, path);
+        }
+    }
+
+    path.pop_back();
+}
+
+void UpdateRecursive(duct::ecs::World& world,
+                     duct::ecs::EntityHandle entity,
+                     const duct::math::float4x4& parentWorld,
+                     int depth,
+                     std::vector<duct::ecs::EntityHandle>& path) {
+    if (HasHandle(path, entity)) {
+        DUCT_LOG_ERROR(kSceneLog, "Cycle detected in hierarchy");
+        return;
+    }
+
+    if (depth > ComputeWorldTransforms::kMaxHierarchyDepth) {
+        DUCT_LOG_ERROR(kSceneLog, "Max hierarchy depth %d exceeded at entity",
+                       ComputeWorldTransforms::kMaxHierarchyDepth);
+        SetIdentityAndClearDirtySubtree(world, entity, path);
+        return;
+    }
+
+    auto* transform = world.TryGetComponent<Transform>(entity);
+    if (transform == nullptr) {
+        (void)world.RemoveComponent<TransformDirty>(entity);
+        return;
+    }
+
+    path.push_back(entity);
+
+    auto local = duct::math::float4x4::TRS(transform->position, transform->rotation,
+                                            transform->scale);
+    auto worldMatrix = parentWorld * local;
+
+    auto* ltw = world.TryGetComponent<LocalToWorld>(entity);
+    if (ltw != nullptr) {
+        ltw->matrix = worldMatrix;
+    } else {
+        (void)world.AddComponent<LocalToWorld>(entity, worldMatrix);
+    }
+
+    (void)world.RemoveComponent<TransformDirty>(entity);
+
+    auto* children = world.TryGetComponent<Children>(entity);
+    if (children != nullptr) {
+        // Copy children list before recursing to avoid invalidation
+        auto childrenCopy = children->entities;
+        for (auto child : childrenCopy) {
+            if (world.IsEntityValid(child)) {
+                UpdateRecursive(world, child, worldMatrix, depth + 1, path);
+            }
+        }
+    }
+
+    path.pop_back();
+}
+
+} // namespace
+
+ComputeWorldTransforms::ComputeWorldTransforms(duct::ecs::World& world)
+    : duct::ecs::System(world) {}
+
+void ComputeWorldTransforms::OnUpdate() {
+    // 1. Collect all entities with TransformDirty
+    std::vector<duct::ecs::EntityHandle> dirtyEntities;
+    world_.ForEachEntityWith<TransformDirty>(
+        [&](duct::ecs::EntityHandle entity, TransformDirty& /*d*/) {
+            dirtyEntities.push_back(entity);
+        });
+
+    if (dirtyEntities.empty()) {
+        return;
+    }
+
+    // 2. Find update roots by climbing to topmost dirty ancestor
+    std::vector<duct::ecs::EntityHandle> roots;
+    for (auto entity : dirtyEntities) {
+        std::vector<duct::ecs::EntityHandle> climbPath;
+        auto current = entity;
+        bool cycle = false;
+
+        while (true) {
+            if (HasHandle(climbPath, current)) {
+                DUCT_LOG_ERROR(kSceneLog, "Cycle detected while climbing parent chain");
+                cycle = true;
+                break;
+            }
+            climbPath.push_back(current);
+
+            auto* parent = world_.TryGetComponent<Parent>(current);
+            if (parent == nullptr || parent->entity.IsNull()) {
+                break;
+            }
+
+            auto parentEntity = parent->entity;
+            if (!world_.IsEntityValid(parentEntity)) {
+                break;
+            }
+
+            // Check if parent is also dirty
+            if (!world_.HasComponent<TransformDirty>(parentEntity)) {
+                break;
+            }
+
+            current = parentEntity;
+        }
+
+        if (cycle) {
+            std::vector<duct::ecs::EntityHandle> clearPath;
+            SetIdentityAndClearDirtySubtree(world_, entity, clearPath);
+            continue;
+        }
+
+        // current is now the topmost dirty ancestor
+        if (!HasHandle(roots, current)) {
+            roots.push_back(current);
+        }
+    }
+
+    // 3. For each root, recursively compute world transforms
+    std::vector<duct::ecs::EntityHandle> path;
+    auto identity = duct::math::float4x4::Identity();
+
+    for (auto root : roots) {
+        // Determine parent world matrix for this root
+        auto* parentComp = world_.TryGetComponent<Parent>(root);
+        duct::math::float4x4 parentWorld = identity;
+
+        if (parentComp != nullptr && !parentComp->entity.IsNull()) {
+            auto* parentLtw = world_.TryGetComponent<LocalToWorld>(parentComp->entity);
+            if (parentLtw != nullptr) {
+                parentWorld = parentLtw->matrix;
+            }
+        }
+
+        path.clear();
+        UpdateRecursive(world_, root, parentWorld, 0, path);
+    }
+}
+
+} // namespace duct::scene

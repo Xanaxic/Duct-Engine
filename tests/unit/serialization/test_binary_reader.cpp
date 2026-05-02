@@ -1,3 +1,4 @@
+#include "engine/core/math/quat.h"
 #include "engine/serialization/binary_writer.h"
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/reflection_macros.h"
@@ -37,6 +38,18 @@ struct FooterBoundaryData {
     std::int32_t first = 0;
     std::int32_t second = 0;
 };
+
+struct QuatData {
+    math::Quat rotation{};
+    float scalar = 0.0f;
+
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN(QuatData)
+    DUCT_PROPERTY(rotation, "Rotation")
+    DUCT_PROPERTY(scalar, "Scalar")
+DUCT_REFLECT_END()
 
 namespace {
 
@@ -324,6 +337,35 @@ static void TestObjectPayloadCannotConsumeFooter() {
     assert(res.GetError() == ErrorCode::InvalidData);
 }
 
+// Test 10: Quat binary round-trip preserves x/y/z/w
+static void TestQuatRoundTrip() {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    assert(QuatData::RegisterReflection(refReg).IsOk());
+
+    QuatData original;
+    original.rotation = math::Quat{0.1f, 0.2f, 0.3f, 0.4f};
+    original.scalar = 7.5f;
+
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    assert(writer.WriteObject(&original, QuatData::StaticTypeHash()).IsOk());
+    auto data = writer.EndDocument();
+
+    serial::BinaryReader reader(typeRegistry);
+    assert(reader.BeginDocument(data).IsOk());
+    assert(reader.GetObjectCount() == 1);
+
+    QuatData restored;
+    assert(reader.ReadObject(&restored, QuatData::StaticTypeHash()).IsOk());
+
+    assert(restored.rotation.x == original.rotation.x);
+    assert(restored.rotation.y == original.rotation.y);
+    assert(restored.rotation.z == original.rotation.z);
+    assert(restored.rotation.w == original.rotation.w);
+    assert(restored.scalar == original.scalar);
+}
+
 int main() {
     TestRoundTrip();
     TestChecksumValid();
@@ -334,6 +376,7 @@ int main() {
     TestHugeTypeCountRejected();
     TestTransientPropertySkipped();
     TestObjectPayloadCannotConsumeFooter();
+    TestQuatRoundTrip();
 
     return 0;
 }

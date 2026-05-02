@@ -164,6 +164,8 @@ static void TestDeducePropertyType() {
     assert(DeducePropertyType<double>() == core::PropertyType::Float64);
     assert(DeducePropertyType<std::string>() == core::PropertyType::String);
     assert(DeducePropertyType<ecs::EntityHandle>() == core::PropertyType::EntityHandle);
+    assert(DeducePropertyType<math::float3>() == core::PropertyType::Float3);
+    assert(DeducePropertyType<math::Quat>() == core::PropertyType::Quat);
 }
 
 // Test 5: StableTypeHash produces consistent results

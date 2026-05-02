@@ -35,7 +35,7 @@ class TestMoveSystem : public System {
     using System::System;
 
     void OnUpdate() override {
-        world_.ForEach<Position, const Velocity>(
+        world_.ForEachEntityWith<Position, const Velocity>(
             [](EntityHandle /*e*/, Position& pos, const Velocity& vel) {
                 pos.x += vel.vx;
                 pos.y += vel.vy;

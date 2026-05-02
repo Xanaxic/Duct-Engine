@@ -247,8 +247,8 @@ static void TestGetMissingSingleton() {
     assert(res.GetError() == ErrorCode::ComponentRequired);
 }
 
-// Test 15: ForEach iterates entities with components
-static void TestForEach() {
+// Test 15: ForEachEntityWith iterates entities with components
+static void TestForEachEntityWith() {
     World w;
 
     auto e1 = w.CreateEntity();
@@ -264,7 +264,7 @@ static void TestForEach() {
     (void)w.AddComponent<Position>(e3, 3.0f, 0.0f, 0.0f);
 
     int count = 0;
-    w.ForEach<Position, Velocity>([&count](EntityHandle e, Position& /*pos*/, Velocity& /*vel*/) {
+    w.ForEachEntityWith<Position, Velocity>([&count](EntityHandle e, Position& /*pos*/, Velocity& /*vel*/) {
         assert(!e.IsNull());
         assert(e.index >= 1);
         ++count;
@@ -272,30 +272,30 @@ static void TestForEach() {
     assert(count == 2);
 }
 
-// Test 16: ForEach const version
-static void TestForEachConst() {
+// Test 16: ForEachEntityWith const version
+static void TestForEachEntityWithConst() {
     World w;
     auto e = w.CreateEntity();
     (void)w.AddComponent<Position>(e,1.0f, 2.0f, 3.0f);
 
     const World& cw = w;
     int count = 0;
-    cw.ForEach<const Position>([&count](EntityHandle /*e*/, const Position& pos) {
+    cw.ForEachEntityWith<const Position>([&count](EntityHandle /*e*/, const Position& pos) {
         assert(pos.x == 1.0f);
         ++count;
     });
     assert(count == 1);
 }
 
-// Test 17: ForEach callback receives EntityHandle not entt::entity
-static void TestForEachCallbackReceivesEntityHandle() {
+// Test 17: ForEachEntityWith callback receives EntityHandle not entt::entity
+static void TestForEachEntityWithCallbackReceivesEntityHandle() {
     World w;
     auto e = w.CreateEntity();
     (void)w.AddComponent<Position>(e,5.0f, 0.0f, 0.0f);
 
-    w.ForEach<Position>([](EntityHandle h, Position&) {
+    w.ForEachEntityWith<Position>([](EntityHandle h, Position&) {
         static_assert(std::is_same_v<decltype(h), EntityHandle>,
-            "ForEach callback must receive EntityHandle, not entt::entity");
+            "ForEachEntityWith callback must receive EntityHandle, not entt::entity");
         assert(h.index >= 1);
     });
 }
@@ -403,6 +403,91 @@ static void TestConstGetSingleton() {
     assert(h.hp == 100);
 }
 
+// Test 25: TryGetComponent returns pointer for present component
+static void TestTryGetComponent() {
+    World w;
+    auto e = w.CreateEntity();
+    (void)w.AddComponent<Position>(e, 1.0f, 2.0f, 3.0f);
+
+    auto* pos = w.TryGetComponent<Position>(e);
+    assert(pos != nullptr);
+    assert(pos->x == 1.0f);
+    assert(pos->y == 2.0f);
+    assert(pos->z == 3.0f);
+
+    // Modify through pointer
+    pos->x = 10.0f;
+    auto* pos2 = w.TryGetComponent<Position>(e);
+    assert(pos2->x == 10.0f);
+}
+
+// Test 26: TryGetComponent returns nullptr for missing component
+static void TestTryGetComponentMissing() {
+    World w;
+    auto e = w.CreateEntity();
+
+    auto* pos = w.TryGetComponent<Position>(e);
+    assert(pos == nullptr);
+}
+
+// Test 27: TryGetComponent returns nullptr for null handle
+static void TestTryGetComponentNullHandle() {
+    World w;
+    auto* pos = w.TryGetComponent<Position>(EntityHandle::Null());
+    assert(pos == nullptr);
+}
+
+// Test 28: TryGetComponent returns nullptr for destroyed entity
+static void TestTryGetComponentDestroyed() {
+    World w;
+    auto e = w.CreateEntity();
+    (void)w.AddComponent<Position>(e);
+    (void)w.DestroyEntity(e);
+
+    auto* pos = w.TryGetComponent<Position>(e);
+    assert(pos == nullptr);
+}
+
+// Test 29: Const TryGetComponent returns const pointer
+static void TestConstTryGetComponent() {
+    World w;
+    auto e = w.CreateEntity();
+    (void)w.AddComponent<Position>(e, 1.0f, 2.0f, 3.0f);
+
+    const World& cw = w;
+    const auto* pos = cw.TryGetComponent<Position>(e);
+    assert(pos != nullptr);
+    assert(pos->x == 1.0f);
+}
+
+// Test 30: HasAllComponents returns true when all components present
+static void TestHasAllComponents() {
+    World w;
+    auto e = w.CreateEntity();
+    (void)w.AddComponent<Position>(e);
+    (void)w.AddComponent<Velocity>(e);
+
+    bool hasPosVel = w.HasAllComponents<Position, Velocity>(e);
+    assert(hasPosVel);
+    bool hasPos = w.HasAllComponents<Position>(e);
+    assert(hasPos);
+    bool hasAllThree = w.HasAllComponents<Position, Velocity, Health>(e);
+    assert(!hasAllThree);
+}
+
+// Test 31: HasAllComponents returns false for null/invalid handles
+static void TestHasAllComponentsNullInvalid() {
+    World w;
+    auto e = w.CreateEntity();
+    (void)w.AddComponent<Position>(e);
+    (void)w.DestroyEntity(e);
+
+    bool nullResult = w.HasAllComponents<Position>(EntityHandle::Null());
+    assert(!nullResult);
+    bool destroyedResult = w.HasAllComponents<Position>(e);
+    assert(!destroyedResult);
+}
+
 int main() {
     TestCreateEntity();
     TestEntityValidAfterCreate();
@@ -420,9 +505,9 @@ int main() {
     TestSingleton();
     TestSetSingletonOverwrite();
     TestGetMissingSingleton();
-    TestForEach();
-    TestForEachConst();
-    TestForEachCallbackReceivesEntityHandle();
+    TestForEachEntityWith();
+    TestForEachEntityWithConst();
+    TestForEachEntityWithCallbackReceivesEntityHandle();
     TestClear();
     TestMoveConstruction();
     TestMoveAssignment();
@@ -430,6 +515,13 @@ int main() {
     TestMultipleEntitiesDifferentComponents();
     TestConstGetComponent();
     TestConstGetSingleton();
+    TestTryGetComponent();
+    TestTryGetComponentMissing();
+    TestTryGetComponentNullHandle();
+    TestTryGetComponentDestroyed();
+    TestConstTryGetComponent();
+    TestHasAllComponents();
+    TestHasAllComponentsNullInvalid();
 
     return 0;
 }

@@ -1,0 +1,247 @@
+#include "engine/core/reflection/type_registry.h"
+#include "engine/core/math/epsilon.h"
+#include "engine/ecs/world.h"
+#include "engine/scene/components/transform.h"
+#include "engine/scene/scene_serializer.h"
+#include "engine/scene/scene_world.h"
+
+#include <cassert>
+#include <cstddef>
+#include <initializer_list>
+#include <vector>
+
+using namespace duct;
+
+namespace {
+
+auto FloatEq(float a, float b) -> bool {
+    return math::NearlyEqual(a, b, 0.0001F, 0.0001F);
+}
+
+auto MakeBytes(std::initializer_list<unsigned char> vals) -> std::vector<std::byte> {
+    std::vector<std::byte> result;
+    for (auto v : vals) {
+        result.push_back(static_cast<std::byte>(v));
+    }
+    return result;
+}
+
+} // namespace
+
+static void TestSaveLoadEmptyScene() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto saveResult = serializer.Save(sceneWorld);
+    assert(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    // Load into fresh world
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto loadResult = serializer.Load(sceneWorld2, data);
+    assert(loadResult.IsOk());
+}
+
+static void TestSaveLoadOneEntity() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto e = sceneWorld.CreateEntity();
+    auto& t = world.GetComponent<scene::Transform>(e).Unwrap().get();
+    t.position = math::float3{1.0F, 2.0F, 3.0F};
+
+    auto saveResult = serializer.Save(sceneWorld);
+    assert(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    assert(serializer.Load(sceneWorld2, data).IsOk());
+
+    std::size_t found = 0;
+    world2.ForEachEntityWith<const scene::Transform>(
+        [&](ecs::EntityHandle /*entity*/, const scene::Transform& loaded) {
+            ++found;
+            assert(FloatEq(loaded.position.x, 1.0F));
+            assert(FloatEq(loaded.position.y, 2.0F));
+            assert(FloatEq(loaded.position.z, 3.0F));
+        });
+    assert(found == 1);
+}
+
+static void TestSaveLoadNamedEntity() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto e = sceneWorld.CreateEntity();
+    assert(sceneWorld.SetName(e, "TestEntity").IsOk());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    assert(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    assert(serializer.Load(sceneWorld2, data).IsOk());
+
+    auto names = sceneWorld2.FindByName("TestEntity");
+    assert(names.size() == 1);
+}
+
+static void TestSaveLoadParentChild() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto parent = sceneWorld.CreateEntity();
+    auto child = sceneWorld.CreateEntity();
+    assert(sceneWorld.SetName(parent, "Parent").IsOk());
+    assert(sceneWorld.SetName(child, "Child").IsOk());
+    assert(sceneWorld.SetParent(child, parent).IsOk());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    assert(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    assert(serializer.Load(sceneWorld2, data).IsOk());
+
+    // Verify parent-child relationship survives save/load
+    auto loadedParents = sceneWorld2.FindByName("Parent");
+    assert(loadedParents.size() == 1);
+    auto loadedChildren = sceneWorld2.FindByName("Child");
+    assert(loadedChildren.size() == 1);
+
+    auto loadedParent = loadedParents[0];
+    auto loadedChild = loadedChildren[0];
+
+    auto gotParent = sceneWorld2.GetParent(loadedChild);
+    assert(gotParent.has_value());
+    assert(gotParent.value() == loadedParent);
+
+    auto children = sceneWorld2.GetChildren(loadedParent);
+    assert(children.size() == 1);
+    assert(children[0] == loadedChild);
+}
+
+static void TestSaveLoadTag() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto e = sceneWorld.CreateEntity();
+    assert(sceneWorld.SetTag(e, "MainCamera").IsOk());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    assert(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    assert(serializer.Load(sceneWorld2, data).IsOk());
+
+    auto found = sceneWorld2.FindByTag("MainCamera");
+    assert(found.has_value());
+}
+
+static void TestBadMagicReturnsError() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto data = MakeBytes({0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00,
+                           0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+
+    auto result = serializer.Load(sceneWorld, data);
+    assert(result.IsErr());
+    assert(result.GetError() == ErrorCode::InvalidData);
+}
+
+static void TestNewerVersionReturnsError() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto data = MakeBytes({0x53, 0x43, 0x4E, 0x30, // SCN0
+                           0xFF, 0xFF, 0xFF, 0xFF, // version too new
+                           0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+
+    auto result = serializer.Load(sceneWorld, data);
+    assert(result.IsErr());
+    assert(result.GetError() == ErrorCode::SchemaVersionMismatch);
+}
+
+static void TestTruncatedHeaderReturnsError() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto data = MakeBytes({0x53, 0x43}); // Only 2 bytes
+    auto result = serializer.Load(sceneWorld, data);
+    assert(result.IsErr());
+}
+
+static void TestLoadIntoNonEmptyWorldReturnsError() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    // Add an entity first
+    (void)sceneWorld.CreateEntity();
+
+    // Even with a minimal valid save buffer, should fail because world is non-empty
+    auto data = MakeBytes({0x53, 0x43, 0x4E, 0x30, 0x01, 0x00, 0x00, 0x00,
+                           0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+    auto result = serializer.Load(sceneWorld, data);
+    assert(result.IsErr());
+    assert(result.GetError() == ErrorCode::InvalidData);
+}
+
+static void TestFailedLoadLeavesWorldEmpty() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    (void)sceneWorld.CreateEntity();
+    auto saveResult = serializer.Save(sceneWorld);
+    assert(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+    data.pop_back(); // Remove metadata flags after a valid transform section.
+
+    ecs::World loadWorld;
+    scene::SceneWorld loadSceneWorld(loadWorld);
+    auto result = serializer.Load(loadSceneWorld, data);
+    assert(result.IsErr());
+    assert(loadWorld.GetEntityCount() == 0);
+    assert(loadSceneWorld.GetSceneEntityCount() == 0);
+}
+
+int main() {
+    TestSaveLoadEmptyScene();
+    TestSaveLoadOneEntity();
+    TestSaveLoadNamedEntity();
+    TestSaveLoadParentChild();
+    TestSaveLoadTag();
+    TestBadMagicReturnsError();
+    TestNewerVersionReturnsError();
+    TestTruncatedHeaderReturnsError();
+    TestLoadIntoNonEmptyWorldReturnsError();
+    TestFailedLoadLeavesWorldEmpty();
+
+    return 0;
+}

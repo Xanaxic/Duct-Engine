@@ -1,16 +1,16 @@
 # DUCT ENGINE — Project Knowledge Base
 
-> Status Update (2026-04-28)
+> Status Update (2026-05-02)
 >
-> The repository is in active implementation. Phase 0 is complete, and Phase 1 rendering-core work is underway. For all coding tasks, the authoritative agent behavior and code style rules are:
+> The repository is in active implementation. Phase 0 is complete, Phase 1 rendering-core foundations are in place, and Phase 2 engine-core work has started with ECS, Serialization, and Scene v0. For all coding tasks, the authoritative agent behavior and code style rules are:
 > - **Workspace AI entry** (all assistants): `.github/copilot-instructions.md` — short mandatory order + rules; path kept for GitHub Copilot discovery
 > - `docs/engineering/agent-coding-guidelines.md`
 > - `docs/engineering/project-coding-overrides.md` (if non-empty)
 >
 > If any legacy planning text in this file conflicts with those rules, follow the files above.
 
-**Phase:** Phase 1 — Rendering Core In Progress (Phase 0 complete)
-**Updated:** 2026-04-28
+**Phase:** Phase 2 — Engine Core In Progress (Phase 0 complete; Phase 1 foundations in place)
+**Updated:** 2026-05-02
 **Branch:** main
 
 ## OVERVIEW
@@ -19,9 +19,9 @@ Duct Engine — C++20 3D game engine. PC-only (Windows/Linux). Vulkan 1.3 render
 
 ## CURRENT STATE
 
-Phase 0 is complete. The repository contains the engine foundation targets, app entry points, Application game loop, Vulkan clear path, Frame Graph/GPU Bridge foundations, CI/test infrastructure, and 39 architecture design documents in `docs/architecture/`.
+Phase 0 is complete. The repository contains the engine foundation targets, app entry points, Application game loop, Vulkan clear path, Frame Graph/GPU Bridge foundations, ECS, Serialization, Scene v0 foundations, CI/test infrastructure, and 39 architecture design documents in `docs/architecture/`.
 
-Current default CTest registration: 63 total entries, 61 enabled by default, 2 GPU/window integration tests disabled unless GPU presets are used.
+Current default CTest registration: 79 total entries, 76 enabled by default, 3 GPU/window integration tests disabled unless GPU presets are used.
 
 ## STRUCTURE
 
@@ -63,6 +63,7 @@ Duct Engine/
 | Continue Phase 1 rendering core | `docs/architecture/01-core/03a-rendering-rhi.md` then `03b-gpu-resource-bridge.md` | RHI, Frame Graph, GPU Bridge, shader/upload path |
 | Find a module's design | `docs/architecture/<category>/<nn>-<name>.md` | Each doc:职责→依赖→设计→API→决策 |
 | Understand ECS data model | `docs/architecture/01-core/04-ecs.md` | Entity/Component/View/Group/System/Query/World |
+| Understand Scene data model | `docs/architecture/02-systems/05-scene-world.md` | Transform hierarchy, SceneWorld, spatial/query ownership |
 | Understand rendering (RHI core) | `docs/architecture/01-core/03a-rendering-rhi.md` | L2a: Vulkan RHI, Frame Graph core, shader system |
 | Understand rendering (GPU bridge) | `docs/architecture/01-core/03b-gpu-resource-bridge.md` | L2b: GPU resource lifecycle, upload queue, bindless |
 | Understand rendering (scene) | `docs/architecture/01-core/03c-rendering-scene.md` | L5: PBR, lighting, scene renderer (needs ECS) |

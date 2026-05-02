@@ -166,6 +166,26 @@ RULES: List[Rule] = [
         ],
         "engine/ecs must not include rendering, platform, application, SDL, or Vulkan headers",
     ),
+    # Scene must NOT include rendering, platform, application, SDL, Vulkan, or EnTT headers
+    (
+        "engine/scene/**",
+        [
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/application/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r"<SDL3/",
+            r'"SDL3/',
+            r"<SDL_",
+            r'"SDL_',
+            r"<entt/",
+            r'"entt/',
+            r"<EnTT/",
+            r'"EnTT/',
+        ],
+        "engine/scene must not include rendering, platform, application, SDL, Vulkan, or EnTT headers",
+    ),
     # Serialization must NOT depend on ECS/Rendering/Platform/Application
     (
         "engine/serialization/**",

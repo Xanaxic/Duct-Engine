@@ -1,0 +1,60 @@
+#pragma once
+
+#include "engine/core/entity_handle.h"
+#include "engine/core/error/result.h"
+
+#include <cstddef>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace duct::ecs {
+class World;
+} // namespace duct::ecs
+
+namespace duct::scene {
+
+class SceneWorld {
+public:
+    explicit SceneWorld(duct::ecs::World& world);
+
+    [[nodiscard]] auto GetWorld() noexcept -> duct::ecs::World&;
+    [[nodiscard]] auto GetWorld() const noexcept -> const duct::ecs::World&;
+
+    [[nodiscard]] auto CreateEntity() -> duct::ecs::EntityHandle;
+    [[nodiscard]] auto DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void>;
+
+    [[nodiscard]] auto SetParent(duct::ecs::EntityHandle child,
+                                 duct::ecs::EntityHandle parent) -> duct::Result<void>;
+    [[nodiscard]] auto ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void>;
+    [[nodiscard]] auto GetParent(duct::ecs::EntityHandle entity) const
+        -> std::optional<duct::ecs::EntityHandle>;
+    [[nodiscard]] auto GetChildren(duct::ecs::EntityHandle entity) const
+        -> std::vector<duct::ecs::EntityHandle>;
+
+    [[nodiscard]] auto SetName(duct::ecs::EntityHandle entity, std::string name)
+        -> duct::Result<void>;
+    [[nodiscard]] auto GetName(duct::ecs::EntityHandle entity) const -> std::string;
+    [[nodiscard]] auto FindByName(std::string_view name) const
+        -> std::vector<duct::ecs::EntityHandle>;
+
+    [[nodiscard]] auto SetTag(duct::ecs::EntityHandle entity, std::string tag)
+        -> duct::Result<void>;
+    [[nodiscard]] auto RemoveTag(duct::ecs::EntityHandle entity) -> duct::Result<void>;
+    [[nodiscard]] auto FindByTag(std::string_view tag) const
+        -> std::optional<duct::ecs::EntityHandle>;
+
+    [[nodiscard]] auto RebuildIndices() -> duct::Result<void>;
+    [[nodiscard]] auto GetSceneEntityCount() const -> std::size_t;
+
+private:
+    duct::ecs::World* world_ = nullptr;
+    std::unordered_map<std::string, duct::ecs::EntityHandle,
+                       std::hash<std::string>,
+                       std::equal_to<std::string>> tagIndex_;
+};
+
+} // namespace duct::scene

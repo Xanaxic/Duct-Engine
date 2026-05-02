@@ -48,7 +48,7 @@ docs/architecture/
     ├── 15-build-system.md       CMake + vcpkg manifest, presets, targets, CI matrix, clang-tidy [code-aligned]
     ├── 26-networking.md         Dedicated server, replication, RPC, prediction, interest mgmt, lag compensation, NAT traversal, security
     ├── 27-localization.md       String tables, plural rules, ICU, text shaping (HarfBuzz), pseudo-localization, translation memory
-    ├── 28-testing.md            Unit/integration/golden image, CI/CD, doctest, benchmarks, 75 registered CTest entries [code-aligned]
+    ├── 28-testing.md            Unit/integration/golden image, CI/CD, doctest, benchmarks, 79 registered CTest entries [code-aligned]
     ├── 29-tools-cli.md          Asset cooker, shader compiler, bundle packer, project generator, localization tools, validation, profiling
     ├── 30-debugging.md          In-game console, CVars, debug draw, remote debug, assertions, cheat system, memory tools, GPU markers
     ├── error-policy.md          NEW: Unified Result<T>/Fatal/Assert error handling across all modules
@@ -97,7 +97,7 @@ Key: L2a RHI and L3 ECS are **independent** — RHI can be built before ECS. L2b
 **By phase**:
 - Phase 0: `01-platform.md` → `02-core-foundation.md` → `15-build-system.md` → `28-testing.md`
 - Phase 1: `03a-rendering-rhi.md` → `03b-gpu-resource-bridge.md`
-- Phase 2: `04-ecs.md` → `14-serialization.md` → `06-resource.md` → `05-scene-world.md` → `03c-rendering-scene.md` → `16-post-processing.md` → `24-camera.md` → `vfx-particles.md` *(ECS + Serialization implemented in Batch 1, 2026-04-30)*
+- Phase 2: `04-ecs.md` → `14-serialization.md` → `06-resource.md` → `05-scene-world.md` → `03c-rendering-scene.md` → `16-post-processing.md` → `24-camera.md` → `vfx-particles.md` *(ECS + Serialization + Scene v0 implemented through Batch 2, 2026-05-02)*
 - Phase 3: `07-physics.md` → `08-animation.md` → `09-audio.md` → `13-runtime-ui.md` → `25-save-system.md`
 - Phase 4: `11-editor.md` → `10-scripting.md` → `29-tools-cli.md` → `30-debugging.md`
 - Phase 5: `31-weather.md` → `17-terrain.md` → `18-ocean.md` → `23-ai-navigation.md` → `27-localization.md`

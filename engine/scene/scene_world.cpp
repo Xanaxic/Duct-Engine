@@ -1,0 +1,374 @@
+#include "scene_world.h"
+
+#include "engine/ecs/world.h"
+#include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/transform.h"
+
+#include <algorithm>
+#include <string>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace duct::scene {
+
+namespace {
+
+void EnsureDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity) {
+    if (!world.HasComponent<TransformDirty>(entity)) {
+        (void)world.AddComponent<TransformDirty>(entity);
+    }
+}
+
+void RemoveChildReference(Children& children, duct::ecs::EntityHandle child) {
+    children.entities.erase(
+        std::remove(children.entities.begin(), children.entities.end(), child),
+        children.entities.end());
+}
+
+auto CollectSubtree(duct::ecs::World& world, duct::ecs::EntityHandle root,
+                    std::vector<duct::ecs::EntityHandle>& out,
+                    std::unordered_set<duct::ecs::EntityHandle, duct::ecs::EntityHandle::Hash>& visited)
+    -> void {
+    if (!world.IsEntityValid(root)) return;
+    if (!visited.insert(root).second) return;
+
+    auto* children = world.TryGetComponent<Children>(root);
+    if (children != nullptr) {
+        for (auto child : children->entities) {
+            CollectSubtree(world, child, out, visited);
+        }
+    }
+    out.push_back(root);
+}
+
+auto IsAncestor(duct::ecs::World& world, duct::ecs::EntityHandle entity,
+                duct::ecs::EntityHandle target) -> bool {
+    auto current = entity;
+    std::vector<duct::ecs::EntityHandle> visited;
+
+    while (true) {
+        if (std::find(visited.begin(), visited.end(), current) != visited.end()) {
+            return false; // Cycle in chain
+        }
+        if (current == target) return true;
+        visited.push_back(current);
+
+        auto* parent = world.TryGetComponent<Parent>(current);
+        if (parent == nullptr || parent->entity.IsNull()) break;
+        if (!world.IsEntityValid(parent->entity)) break;
+        current = parent->entity;
+    }
+    return false;
+}
+
+} // namespace
+
+SceneWorld::SceneWorld(duct::ecs::World& world) : world_(&world) {}
+
+auto SceneWorld::GetWorld() noexcept -> duct::ecs::World& {
+    return *world_;
+}
+
+auto SceneWorld::GetWorld() const noexcept -> const duct::ecs::World& {
+    return *world_;
+}
+
+auto SceneWorld::CreateEntity() -> duct::ecs::EntityHandle {
+    auto entity = world_->CreateEntity();
+    (void)world_->AddComponent<Transform>(entity);
+    (void)world_->AddComponent<LocalToWorld>(entity);
+    (void)world_->AddComponent<TransformDirty>(entity);
+    return entity;
+}
+
+auto SceneWorld::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void> {
+    if (!world_->IsEntityValid(entity)) {
+        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
+                                       "Entity not found or invalid");
+    }
+
+    // Collect all descendants (deepest first) with cycle guard
+    std::vector<duct::ecs::EntityHandle> subtree;
+    std::unordered_set<duct::ecs::EntityHandle, duct::ecs::EntityHandle::Hash> visited;
+    CollectSubtree(*world_, entity, subtree, visited);
+
+    // Remove all tags from index for entities being destroyed
+    for (auto e : subtree) {
+        auto* tag = world_->TryGetComponent<Tag>(e);
+        if (tag != nullptr && !tag->value.empty()) {
+            tagIndex_.erase(tag->value);
+        }
+    }
+
+    // Remove from parent's children list
+    auto* parentComp = world_->TryGetComponent<Parent>(entity);
+    if (parentComp != nullptr && !parentComp->entity.IsNull()) {
+        auto* parentChildren = world_->TryGetComponent<Children>(parentComp->entity);
+        if (parentChildren != nullptr) {
+            RemoveChildReference(*parentChildren, entity);
+        }
+    }
+
+    // Destroy entities (deepest first)
+    for (auto e : subtree) {
+        (void)world_->DestroyEntity(e);
+    }
+
+    return duct::Result<void>::Ok();
+}
+
+auto SceneWorld::SetParent(duct::ecs::EntityHandle child, duct::ecs::EntityHandle parent)
+    -> duct::Result<void> {
+    if (!world_->IsEntityValid(child)) {
+        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Child entity not found");
+    }
+
+    if (parent.IsNull()) {
+        return ClearParent(child);
+    }
+
+    if (!world_->IsEntityValid(parent)) {
+        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Parent entity not found");
+    }
+
+    if (child == parent) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Cannot set entity as its own parent");
+    }
+
+    // Reject cycles: check if child is an ancestor of parent
+    if (IsAncestor(*world_, parent, child)) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Cannot create hierarchy cycle");
+    }
+
+    // Remove child from old parent
+    auto* oldParentComp = world_->TryGetComponent<Parent>(child);
+    if (oldParentComp != nullptr && !oldParentComp->entity.IsNull()) {
+        auto* oldChildren = world_->TryGetComponent<Children>(oldParentComp->entity);
+        if (oldChildren != nullptr) {
+            RemoveChildReference(*oldChildren, child);
+        }
+    }
+
+    // Set/replace Parent on child
+    if (oldParentComp != nullptr) {
+        oldParentComp->entity = parent;
+    } else {
+        (void)world_->AddComponent<Parent>(child, parent);
+    }
+
+    // Add Children to parent if missing
+    auto* parentChildren = world_->TryGetComponent<Children>(parent);
+    if (parentChildren == nullptr) {
+        (void)world_->AddComponent<Children>(parent);
+        parentChildren = world_->TryGetComponent<Children>(parent);
+    }
+
+    // Append child only if not already present
+    if (parentChildren != nullptr &&
+        std::find(parentChildren->entities.begin(), parentChildren->entities.end(), child) ==
+            parentChildren->entities.end()) {
+        parentChildren->entities.push_back(child);
+    }
+
+    // Mark child dirty
+    EnsureDirty(*world_, child);
+
+    return duct::Result<void>::Ok();
+}
+
+auto SceneWorld::ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void> {
+    if (!world_->IsEntityValid(child)) {
+        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Child entity not found");
+    }
+
+    auto* parentComp = world_->TryGetComponent<Parent>(child);
+    if (parentComp != nullptr && !parentComp->entity.IsNull()) {
+        // Remove child from old parent's Children
+        auto* oldChildren = world_->TryGetComponent<Children>(parentComp->entity);
+        if (oldChildren != nullptr) {
+            RemoveChildReference(*oldChildren, child);
+        }
+        parentComp->entity = duct::ecs::EntityHandle::Null();
+        EnsureDirty(*world_, child);
+    }
+
+    return duct::Result<void>::Ok();
+}
+
+auto SceneWorld::GetParent(duct::ecs::EntityHandle entity) const
+    -> std::optional<duct::ecs::EntityHandle> {
+    if (!world_->IsEntityValid(entity)) {
+        return std::nullopt;
+    }
+    auto* parent = world_->TryGetComponent<Parent>(entity);
+    if (parent == nullptr || parent->entity.IsNull()) {
+        return std::nullopt;
+    }
+    return parent->entity;
+}
+
+auto SceneWorld::GetChildren(duct::ecs::EntityHandle entity) const
+    -> std::vector<duct::ecs::EntityHandle> {
+    std::vector<duct::ecs::EntityHandle> result;
+    if (!world_->IsEntityValid(entity)) {
+        return result;
+    }
+    auto* children = world_->TryGetComponent<Children>(entity);
+    if (children == nullptr) {
+        return result;
+    }
+    for (auto child : children->entities) {
+        if (world_->IsEntityValid(child)) {
+            result.push_back(child);
+        }
+    }
+    return result;
+}
+
+auto SceneWorld::SetName(duct::ecs::EntityHandle entity, std::string name)
+    -> duct::Result<void> {
+    if (!world_->IsEntityValid(entity)) {
+        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Entity not found");
+    }
+
+    auto* existing = world_->TryGetComponent<Name>(entity);
+    if (existing != nullptr) {
+        existing->value = std::move(name);
+    } else {
+        (void)world_->AddComponent<Name>(entity, std::move(name));
+    }
+    return duct::Result<void>::Ok();
+}
+
+auto SceneWorld::GetName(duct::ecs::EntityHandle entity) const -> std::string {
+    auto* name = world_->TryGetComponent<Name>(entity);
+    if (name == nullptr) {
+        return {};
+    }
+    return name->value;
+}
+
+auto SceneWorld::FindByName(std::string_view name) const
+    -> std::vector<duct::ecs::EntityHandle> {
+    std::vector<duct::ecs::EntityHandle> result;
+    world_->ForEachEntityWith<const Name>(
+        [&](duct::ecs::EntityHandle entity, const Name& n) {
+            if (n.value == name) {
+                result.push_back(entity);
+            }
+        });
+    return result;
+}
+
+auto SceneWorld::SetTag(duct::ecs::EntityHandle entity, std::string tag)
+    -> duct::Result<void> {
+    if (!world_->IsEntityValid(entity)) {
+        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Entity not found");
+    }
+
+    // Empty tag means remove
+    if (tag.empty()) {
+        return RemoveTag(entity);
+    }
+
+    // Check uniqueness
+    auto it = tagIndex_.find(tag);
+    if (it != tagIndex_.end() && it->second != entity) {
+        // Verify the cached holder still has this tag; direct ECS edits can stale the index.
+        auto* indexedTag = world_->TryGetComponent<Tag>(it->second);
+        if (indexedTag != nullptr && indexedTag->value == tag) {
+            return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
+                                           "Tag already exists on another entity");
+        }
+        tagIndex_.erase(it);
+    }
+
+    // Remove old tag from index if present
+    auto* existing = world_->TryGetComponent<Tag>(entity);
+    if (existing != nullptr && !existing->value.empty()) {
+        tagIndex_.erase(existing->value);
+    }
+
+    // Set new tag
+    if (existing != nullptr) {
+        existing->value = tag;
+    } else {
+        (void)world_->AddComponent<Tag>(entity, tag);
+    }
+
+    tagIndex_[tag] = entity;
+    return duct::Result<void>::Ok();
+}
+
+auto SceneWorld::RemoveTag(duct::ecs::EntityHandle entity) -> duct::Result<void> {
+    if (!world_->IsEntityValid(entity)) {
+        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "Entity not found");
+    }
+
+    auto* existing = world_->TryGetComponent<Tag>(entity);
+    if (existing != nullptr) {
+        if (!existing->value.empty()) {
+            tagIndex_.erase(existing->value);
+        }
+        existing->value.clear();
+    }
+    return duct::Result<void>::Ok();
+}
+
+auto SceneWorld::FindByTag(std::string_view tag) const
+    -> std::optional<duct::ecs::EntityHandle> {
+    auto it = tagIndex_.find(std::string(tag));
+    if (it == tagIndex_.end()) {
+        return std::nullopt;
+    }
+    // Verify the entity is still valid
+    if (!world_->IsEntityValid(it->second)) {
+        return std::nullopt;
+    }
+    auto* indexedTag = world_->TryGetComponent<Tag>(it->second);
+    if (indexedTag == nullptr || indexedTag->value != tag) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+auto SceneWorld::RebuildIndices() -> duct::Result<void> {
+    tagIndex_.clear();
+
+    std::vector<duct::ecs::EntityHandle> entitiesWithTag;
+    world_->ForEachEntityWith<const Tag>(
+        [&](duct::ecs::EntityHandle entity, const Tag& /*tag*/) {
+            entitiesWithTag.push_back(entity);
+        });
+
+    for (auto entity : entitiesWithTag) {
+        auto* tag = world_->TryGetComponent<Tag>(entity);
+        if (tag == nullptr || tag->value.empty()) continue;
+
+        if (!world_->IsEntityValid(entity)) continue;
+
+        auto it = tagIndex_.find(tag->value);
+        if (it != tagIndex_.end()) {
+            return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
+                                           "Duplicate tag: " + tag->value);
+        }
+        tagIndex_[tag->value] = entity;
+    }
+
+    return duct::Result<void>::Ok();
+}
+
+auto SceneWorld::GetSceneEntityCount() const -> std::size_t {
+    std::size_t count = 0;
+    world_->ForEachEntityWith<const Transform>(
+        [&count](duct::ecs::EntityHandle /*entity*/, const Transform& /*t*/) {
+            ++count;
+        });
+    return count;
+}
+
+} // namespace duct::scene

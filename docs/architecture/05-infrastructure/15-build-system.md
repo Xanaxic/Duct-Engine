@@ -31,8 +31,8 @@ Duct Engine/
 │   │   ├── vulkan/                       ← L2a: Vulkan backend impl (compiled into duct_rhi)
 │   │   ├── frame_graph/                  ← L2a: Frame Graph (duct_frame_graph)
 │   │   └── gpu_bridge/                   ← L2b: GPU Resource Bridge (duct_gpu_bridge)
-│   ├── ecs/                              ← L3: ECS Core (future)
-│   ├── scene/                            ← L5: Scene & World (future)
+│   ├── ecs/                              ← L3: ECS Core (duct_ecs)
+│   ├── scene/                            ← L5: Scene & World (duct_scene)
 │   ├── resource/                         ← L4: Resource Management (future)
 │   ├── physics/                          ← L6: Physics / Jolt (future)
 │   ├── animation/                        ← L6: Animation (future)
@@ -40,7 +40,7 @@ Duct Engine/
 │   ├── ui/                               ← L9: Runtime UI (future)
 │   ├── scripting/                        ← L8: Scripting / Lua (future)
 │   ├── editor/                           ← L11: Editor Core (future)
-│   ├── serialization/                    ← L3: Reflection & Serialization (future)
+│   ├── serialization/                    ← L3: Reflection & Serialization (duct_serialization)
 │   ├── camera/                           ← L6: Camera (future)
 │   ├── ai/                               ← L7: AI/Navigation (future)
 │   ├── terrain/                          ← L7: Terrain (future)
@@ -65,7 +65,10 @@ Duct Engine/
 │   │   ├── core/                         ← Unit tests for duct_core
 │   │   ├── math/                         ← Unit tests for math types
 │   │   ├── platform/                     ← Unit tests for duct_platform
-│   │   └── rendering/                    ← Unit tests for duct_rhi / duct_frame_graph / duct_gpu_bridge
+│   │   ├── rendering/                    ← Unit tests for duct_rhi / duct_frame_graph / duct_gpu_bridge
+│   │   ├── ecs/                          ← Unit tests for duct_ecs
+│   │   ├── serialization/                ← Unit tests for duct_serialization
+│   │   └── scene/                        ← Unit tests for duct_scene
 │   ├── integration/
 │   │   └── rendering/                    ← GPU integration tests (off by default)
 │   └── benchmark/
@@ -134,6 +137,16 @@ duct_gpu_bridge  (L2b: GPU Resource Bridge)
   |-- duct_core
   |-- duct_rhi
 
+duct_ecs  (L3: ECS)
+  |-- duct_core
+
+duct_serialization  (L3: Reflection & Serialization)
+  |-- duct_core
+
+duct_scene  (L5: Scene & World)
+  |-- duct_ecs
+  |-- duct_serialization
+
 duct_application  (L12: Application shell + game loop)
   |-- duct_core
   |-- duct_platform
@@ -150,8 +163,9 @@ duct_editor  (executable: editor mode, no headless yet)
 
 Key architectural points:
 - `duct_core` has no dependencies on any other engine module.
-- `duct_rhi` (L2a) and the ECS (L3, future) are **independent** -- no dependency between them.
+- `duct_rhi` (L2a) and `duct_ecs` (L3) are **independent** -- no dependency between them.
 - `duct_frame_graph` and `duct_gpu_bridge` each depend on `duct_rhi` but not on each other.
+- `duct_scene` depends on `duct_ecs` and `duct_serialization`, and has no rendering/platform dependency.
 - `duct_application` links `duct_core`, `duct_platform`, and `duct_rhi` -- it is the common shell for both editor and runtime.
 - All targets are `STATIC` libraries except the two executables (`duct_runtime`, `duct_editor`).
 
@@ -570,7 +584,7 @@ Dependencies are declared declaratively in `vcpkg.json` at the project root. The
 | `doctest` | vcpkg baseline | All test targets | Single-header test framework, linked via CMake |
 | `tracy` | vcpkg baseline | `duct_core` (optional) | Profiler client; off by default (`DUCT_ENABLE_PROFILING`) |
 | `zstd` | vcpkg baseline | `duct_core` | Compression for VFS and save system |
-| `entt` | vcpkg baseline | Future ECS module | Header-only; not yet linked to any target (Phase 0) |
+| `entt` | vcpkg baseline | `duct_ecs` | Header-only ECS library |
 
 **Advantages of manifest-mode vcpkg:**
 - Declarative, version-locked via baseline
@@ -1021,16 +1035,19 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_rhi` -- L2a Vulkan RHI (device, swapchain, pipeline, command list, shader, etc.)
 - `duct_frame_graph` -- L2a frame graph (resource handles, passes, barriers)
 - `duct_gpu_bridge` -- L2b GPU resource bridge (typed GPU resource descriptors)
+- `duct_ecs` -- L3 ECS core (EnTT-backed World, System, ECB, component traits)
+- `duct_serialization` -- L3 reflection and binary/schema serialization
+- `duct_scene` -- L5 Scene v0 (Transform hierarchy, SceneWorld, SceneSerializer)
 - `duct_application` -- L12 application shell + game loop
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable
 
-**Test status:** 63 CTest entries are registered in the default debug configuration; 61 are enabled by default and 2 GPU/window integration tests (Vulkan clear + triangle frame graph) are disabled unless GPU presets are used.
+**Test status:** 79 CTest entries are registered in the default debug configuration; 76 are enabled by default and 3 GPU/window integration tests (Vulkan clear + triangle frame graph + textured quad) are disabled unless GPU presets are used.
 
-**Next implementation targets (Phase 1+):**
-- `duct_ecs` -- L3 ECS core (based on EnTT from vcpkg)
+**Next implementation targets (Phase 2+):**
 - `duct_resource` -- L4 resource management
-- `duct_scene` -- L5 scene & world
+- `duct_scene_renderer` -- L5 ECS-driven scene renderer
+- `duct_postprocess` -- L4 post-processing
 
 ---
 

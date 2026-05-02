@@ -1,6 +1,8 @@
 #pragma once
 
 #include "engine/core/entity_handle.h"
+#include "engine/core/math/quat.h"
+#include "engine/core/math/vec3.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/core/error/result.h"
 
@@ -11,6 +13,15 @@
 namespace duct::serial {
 
 namespace detail {
+
+// MSVC issues C4127 ("conditional expression is constant") when constexpr
+// std::string_view locals are used in if/loop conditions below. This is a
+// known false-positive pattern in compile-time string processing functions
+// and does not indicate a bug.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4127)
+#endif
 
 constexpr auto StripLeadingTypeKeyword(std::string_view name) noexcept -> std::string_view {
     constexpr std::string_view kStructPrefix = "struct ";
@@ -78,6 +89,10 @@ constexpr auto QualifiedTypeName() noexcept -> std::string_view {
 #endif
 }
 
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
 } // namespace detail
 
 // FNV-1a 64-bit constexpr hash for stable type identification.
@@ -142,6 +157,14 @@ template <> constexpr auto DeducePropertyType<std::string>() -> duct::core::Prop
 }
 template <> constexpr auto DeducePropertyType<duct::ecs::EntityHandle>() -> duct::core::PropertyType {
     return duct::core::PropertyType::EntityHandle;
+}
+
+template <> constexpr auto DeducePropertyType<duct::math::float3>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Float3;
+}
+
+template <> constexpr auto DeducePropertyType<duct::math::Quat>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Quat;
 }
 
 class ReflectionRegistry {

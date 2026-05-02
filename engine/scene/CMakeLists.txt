@@ -1,0 +1,52 @@
+add_library(duct_scene STATIC
+    scene.cpp
+    components/transform.h
+    components/transform.cpp
+    components/hierarchy.h
+    components/name_tag.h
+    systems/compute_world_transforms.h
+    systems/compute_world_transforms.cpp
+    scene_world.h
+    scene_world.cpp
+    scene_serializer.h
+    scene_serializer.cpp
+)
+
+target_include_directories(duct_scene PUBLIC
+    ${PROJECT_SOURCE_DIR}
+)
+
+target_link_libraries(duct_scene PUBLIC
+    duct_ecs
+    duct_serialization
+)
+
+target_compile_features(duct_scene PUBLIC cxx_std_20)
+
+target_compile_definitions(duct_scene PUBLIC
+    $<$<CONFIG:Debug>:DUCT_DEBUG>
+    $<$<CONFIG:RelWithDebInfo>:DUCT_DEVELOPMENT>
+    $<$<CONFIG:Release>:DUCT_RELEASE>
+)
+
+if(WIN32)
+    target_compile_definitions(duct_scene PUBLIC DUCT_PLATFORM_WINDOWS)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(duct_scene PUBLIC DUCT_PLATFORM_LINUX)
+endif()
+
+duct_set_target_warnings(duct_scene)
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    scene.cpp
+    components/transform.h
+    components/transform.cpp
+    components/hierarchy.h
+    components/name_tag.h
+    systems/compute_world_transforms.h
+    systems/compute_world_transforms.cpp
+    scene_world.h
+    scene_world.cpp
+    scene_serializer.h
+    scene_serializer.cpp
+)

@@ -1,166 +1,766 @@
 # Scene v0 Minimum Core Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
+> Reviewed and revised: 2026-05-02
+>
+> This plan is intended for a secondary coding model. Follow it task-by-task,
+> keep diffs minimal, and verify each task before moving on. Do not paste code
+> from older plan revisions without checking it against the current repository
+> APIs.
 
-**Goal:** Build the minimum Scene & World layer (L5) on top of ECS: Transform hierarchy, name/tag lookup, and scene save/load via binary serialization.
+## Review Verdict
 
-**Architecture:** Pure-ECS design — Scene is a "view" over ECS World. `duct_scene` defines pure-data Components (Transform, LocalToWorld, Parent, Children, Name, Tag), one System (ComputeWorldTransforms), and a `SceneWorld` facade for hierarchy/name/tag operations. Scene serialization uses existing BinaryWriter/Reader.
+The direction is correct: Scene v0 should be a pure ECS-backed L5 module that
+adds transform hierarchy, name/tag lookup, and a minimal scene binary
+save/load layer without depending on rendering/platform/application.
 
-**Tech Stack:** C++20, EnTT (via duct_ecs), duct_serialization, duct::math types
+The previous plan was not safe to execute as-is. The main blockers were:
 
----
+- It used `doctest`, while current unit tests in this repo are standalone
+  `assert`-based executables with `int main()`.
+- It gave an invalid include-boundary rule tuple for
+  `tools/check_include_boundaries.py`; current rules require
+  `(scope_glob, forbidden_patterns, description)`.
+- It missed several real API details in `duct::ecs::World`, `Result<T>`,
+  `System`, and the binary reader/writer implementation.
+- It allowed hierarchy cycles as a caller responsibility, conflicting with
+  `docs/architecture/02-systems/05-scene-world.md`, which requires defensive
+  cycle handling.
+- It did not clearly define facade ownership rules, tag-index rebuild behavior,
+  load preconditions, duplicate-tag failure handling, or partial-load behavior.
+- It serialized only part of the scene but described it as generic component
+  serialization. This revision makes the v0 file format explicit.
 
-## Pre-requisites & Reading
+After the revisions below, the plan is executable.
 
-Before implementing any task, read:
-- `.github/copilot-instructions.md`
-- `docs/engineering/agent-coding-guidelines.md`
-- `docs/engineering/project-coding-overrides.md`
-- `docs/architecture/00-overview.md` (layer stack, dependency graph)
-- `docs/architecture/01-core/04-ecs.md`
-- `docs/architecture/01-core/14-serialization.md`
-- `docs/architecture/02-systems/05-scene-world.md` (reference for full design; v0 scope is subset)
+## Required Reading
 
----
+Read these before coding:
 
-## Scope & Non-Scope
+1. `.github/copilot-instructions.md`
+2. `docs/engineering/agent-coding-guidelines.md`
+3. `docs/engineering/project-coding-overrides.md`
+4. `docs/architecture/00-overview.md`
+5. `docs/architecture/01-core/04-ecs.md`
+6. `docs/architecture/01-core/14-serialization.md`
+7. `docs/architecture/02-systems/05-scene-world.md`
 
-### In scope (v0)
-- `Transform` component (position, rotation, scale) — pure data, with DUCT_REFLECT
-- `LocalToWorld` component (computed float4x4 cache, NOT serialized)
-- `Parent` component (EntityHandle, serialized)
-- `Children` component (std::vector<EntityHandle>, NOT serialized — rebuilt on load)
-- `Name` component (std::string display name)
-- `Tag` component (std::string unique tag, with O(1) lookup index)
-- `TransformDirty` tag component (empty struct, marks entities needing world matrix recompute)
-- `ComputeWorldTransforms` System — dirty propagation + hierarchy traversal
-- `SceneWorld` facade — SetParent/GetParent/GetChildren, SetName/FindByName, SetTag/FindByTag, CreateEntity/DestroyEntity with cascade
-- Scene save/load — serialize all entities and their components to/from binary format
-- `duct_scene` CMake target (depends on `duct_ecs` + `duct_serialization`)
+Current API facts that matter:
 
-### Out of scope (v1+)
-- Loose Octree / spatial index
-- Frustum Culling / LOD selection / VisibilityState
-- Scene streaming / Sector / World Composition / Origin Shifting
-- Scene Variants
-- CollisionLayer / SceneLayer
-- Spatial query interface (Raycast, SphereOverlap)
-- Scene graph utilities (FindByPath, subtree bounds)
-- Multiple scenes per World
-- Prefab /Scene instantiation
+- `duct::ecs::EntityHandle` is declared in `engine/core/entity_handle.h`, but
+  lives in namespace `duct::ecs`.
+- `duct::ecs::World` currently exposes `CreateEntity`, `DestroyEntity`,
+  `IsEntityValid`, `AddComponent`, `RemoveComponent`, `GetComponent`,
+  `HasComponent`, `ForEach`, `Clear`, and `GetEntityCount`.
+- This plan adds a small ECS public query API before Scene systems use it:
+  `TryGetComponent`, `HasAllComponents`, and `ForEachEntityWith`.
+  During that task, migrate existing internal call sites and remove the old
+  `ForEach` API instead of keeping a compatibility alias.
+- `duct::ecs::System` stores protected `world_`; subclasses call
+  `duct::ecs::System(world)` in constructors.
+- Unit tests use `<cassert>` and a custom `main()`, not doctest.
+- `Result<T>::Unwrap()` returns a reference for lvalue results. Do not take the
+  address of `result.Unwrap()` when the value may be a temporary expression.
+- `BinaryWriter`/`BinaryReader` already support `Float2/3/4`, strings, scalar
+  types, and `EntityHandle`; they do not yet support `PropertyType::Quat`.
 
----
+## Scope
 
-## Task 1: Add DeducePropertyType for math types + Quat serialization support
+### In Scope
 
-**Files:**
-- Modify: `engine/serialization/reflection_registry.h`
-- Modify: `engine/serialization/binary_writer.cpp`
-- Modify: `engine/serialization/binary_reader.cpp`
-- Modify: `tests/unit/serialization/test_reflection_macros.cpp`
+- New static library target: `duct_scene`.
+- Pure data components:
+  - `duct::scene::Transform`
+  - `duct::scene::LocalToWorld`
+  - `duct::scene::Parent`
+  - `duct::scene::Children`
+  - `duct::scene::TransformDirty`
+  - `duct::scene::Name`
+  - `duct::scene::Tag`
+- `Transform` reflection and binary round-trip support.
+- `DeducePropertyType<duct::math::float3>()`.
+- `DeducePropertyType<duct::math::Quat>()`.
+- `BinaryWriter` and `BinaryReader` support for `PropertyType::Quat`.
+- ECS public query API foundation in `duct::ecs::World`, without exposing EnTT
+  or `entt::registry` to Scene.
+- `ComputeWorldTransforms` system with dirty-subtree traversal, cycle guard,
+  and max-depth guard.
+- `SceneWorld` facade for scene-owned entity creation/destruction,
+  parent/child management, name lookup, unique tag lookup, and index rebuild.
+- Minimal `.ductscene`-style binary buffer serializer:
+  - Transform payload via existing `BinaryWriter`/`BinaryReader`.
+  - Parent relation, name, and tag stored as scene metadata.
+- Unit tests for each task.
+- Include-boundary rule for `engine/scene/**`.
 
-**Step 1: Add includes and specializations to reflection_registry.h**
+### Out of Scope
 
-In `engine/serialization/reflection_registry.h`, add after the existing `EntityHandle` specialization:
+- Rendering integration, mesh components, cameras, lights, visibility, culling,
+  LOD, octree/spatial queries, streaming sectors, prefabs, editor UI, script
+  bindings, physics integration, and multi-scene composition.
+- Generic ECS world serialization. Scene v0 serializes only scene-owned entities
+  created through `SceneWorld::CreateEntity()` or entities that have
+  `duct::scene::Transform`.
 
-```cpp
-// Include math types for DeducePropertyType specializations
-#include "engine/core/math/vec3.h"
-#include "engine/core/math/quat.h"
+## Global Constraints
 
-// ── DeducePropertyType specializations for math types ──
+- Scene must not include or link rendering, platform, application, SDL, or
+  Vulkan.
+- Scene must not include `<entt/...>` or use `entt::registry` directly. Scene
+  goes through `duct_ecs` public APIs only. If a future hot path needs EnTT
+  internals, add a deliberately named ECS-owned escape hatch with separate
+  review; do not add it in this plan.
+- Components stay pure data. All behavior lives in systems/facades/serializer.
+- Structural ECS changes during iteration must collect entity handles first,
+  then mutate after collection.
+- Scene-owned entities are defined as entities with `duct::scene::Transform`.
+  This matches current `World` API because there is no generic all-entity
+  iterator.
+- `SceneWorld` is the supported mutation path for scene hierarchy/tag state.
+  Direct `World::DestroyEntity` or direct `Tag` mutation can leave facade
+  indexes stale. Add `SceneWorld::RebuildIndices()` for recovery and loading.
+- `SceneSerializer::Load` v0 precondition: target `World` must be empty.
+  Return `Err(InvalidData, ...)` if not empty. On load failure after entities
+  have been created, the caller should discard/clear that world; v0 does not
+  promise rollback.
+- Empty tag string means remove the tag. Duplicate non-empty tags are errors.
+- Empty name string is allowed.
+- `Children` and `LocalToWorld` are runtime/cache components and are not
+  serialized directly. They are rebuilt after load.
+- Scene v0 code should prefer the new ECS public query helpers:
+  - use `ForEachEntityWith<T...>` for iteration;
+  - use `TryGetComponent<T>` for optional component reads/writes;
+  - use `HasAllComponents<T...>` when checking a required component set;
+  - keep `GetComponent<T>` for required access where missing is an error.
 
-template <>
-constexpr auto DeducePropertyType<duct::math::float3>() -> duct::core::PropertyType {
-    return duct::core::PropertyType::Float3;
-}
+## Task 1: Extend Reflection/Binary Serialization for Scene Math
 
-template <>
-constexpr auto DeducePropertyType<duct::math::Quat>() -> duct::core::PropertyType {
-    return duct::core::PropertyType::Quat;
-}
-```
+### Files
 
-**Step 2: Add Quat support to BinaryWriter::WritePropertyValue**
+- Modify `engine/serialization/reflection_registry.h`
+- Modify `engine/serialization/binary_writer.cpp`
+- Modify `engine/serialization/binary_reader.cpp`
+- Modify `tests/unit/serialization/test_reflection_macros.cpp`
+- Prefer adding coverage to `tests/unit/serialization/test_binary_reader.cpp`
+  or `test_binary_writer.cpp` if a more focused round-trip test already fits
+  their patterns.
 
-In `engine/serialization/binary_writer.cpp`, in the `WritePropertyValue` switch, add before the `default:` case:
+### Implementation
 
-```cpp
-    case duct::core::PropertyType::Quat: {
-        auto* f = static_cast<const float*>(data);
-        for (int i = 0; i < 4; ++i) {
-            std::uint32_t bits;
-            std::memcpy(&bits, &f[i], sizeof(float));
-            WriteU32(bits);
-        }
-        break;
-    }
-```
+1. Add math includes to `reflection_registry.h` near existing includes:
+   - `engine/core/math/vec3.h`
+   - `engine/core/math/quat.h`
+2. In namespace `duct::serial`, add `DeducePropertyType` specializations:
+   - `duct::math::float3` -> `duct::core::PropertyType::Float3`
+   - `duct::math::Quat` -> `duct::core::PropertyType::Quat`
+3. Add `PropertyType::Quat` handling in `BinaryWriter::WritePropertyValue`:
+   write four floats as little-endian `u32` bit patterns, exactly like
+   `Float4`.
+4. Add `PropertyType::Quat` handling in `BinaryReader::ReadPropertyValue`:
+   read four `u32` values, store each in a local `std::uint32_t bits`, then
+   `std::memcpy(&f[i], &bits, sizeof(float))`.
+5. Tests must use `assert`, not doctest. Extend
+   `TestDeducePropertyType()` in `test_reflection_macros.cpp` to check
+   `float3` and `Quat`.
+6. Add or extend a binary serialization round-trip test that reflects a local
+   struct containing a `duct::math::Quat` and verifies x/y/z/w survive.
 
-**Step 3: Add Quat support to BinaryReader::ReadPropertyValue**
-
-In `engine/serialization/binary_reader.cpp`, in the `ReadPropertyValue` switch, add before the `default:` case:
-
-```cpp
-    case duct::core::PropertyType::Quat: {
-        auto* f = static_cast<float*>(data);
-        for (int i = 0; i < 4; ++i) {
-            auto bitsResult = ReadU32(offset);
-            if (bitsResult.IsErr()) return AsVoidErr(bitsResult);
-            std::memcpy(&f[i], &bitsResult.Unwrap(), sizeof(float));
-        }
-        break;
-    }
-```
-
-**Step 4: Add test case**
-
-In `tests/unit/serialization/test_reflection_macros.cpp`, add:
-
-```cpp
-#include "engine/core/math/vec3.h"
-#include "engine/core/math/quat.h"
-
-// Test that DeducePropertyType maps math types correctly
-TEST_CASE("DeducePropertyType math types") {
-    CHECK(DeducePropertyType<duct::math::float3>() == duct::core::PropertyType::Float3);
-    CHECK(DeducePropertyType<duct::math::Quat>() == duct::core::PropertyType::Quat);
-}
-```
-
-**Step 5: Build and test**
+### Verification
 
 ```powershell
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_serialization
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_reflection_macros
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_reflection_macros
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R "duct_test_reflection_macros|duct_test_binary"
 ```
 
-**Step 6: Commit**
+## Task 2: Create `duct_scene` Target and Test Directory
 
-```bash
-git add engine/serialization/reflection_registry.h engine/serialization/binary_writer.cpp engine/serialization/binary_reader.cpp tests/unit/serialization/test_reflection_macros.cpp
-git commit -m "feat(serialization): add DeducePropertyType for float3/Quat and Quat serialization support"
+### Files
+
+- Create `engine/scene/CMakeLists.txt`
+- Create `engine/scene/scene.cpp`
+- Modify `engine/CMakeLists.txt`
+- Create `tests/unit/scene/CMakeLists.txt`
+- Modify `tests/unit/CMakeLists.txt`
+
+### Implementation
+
+1. Add `add_subdirectory(scene)` to `engine/CMakeLists.txt` after
+   serialization.
+2. Add `add_subdirectory(scene)` to `tests/unit/CMakeLists.txt` after
+   serialization.
+3. `engine/scene/CMakeLists.txt` creates static library `duct_scene` with
+   `scene.cpp` initially.
+4. `duct_scene` public include directory is `${PROJECT_SOURCE_DIR}`.
+5. `duct_scene` links public:
+   - `duct_ecs`
+   - `duct_serialization`
+6. Match compile features, compile definitions, platform definitions,
+   `duct_set_target_warnings`, and `source_group` style from existing engine
+   targets.
+7. `tests/unit/scene/CMakeLists.txt` may start as an empty placeholder comment.
+
+### Verification
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_scene
 ```
 
----
+## Task 3: Add Scene Components
 
-## Task 2: Create duct_scene target and directory structure
+### Files
 
-**Files:**
-- Create: `engine/scene/CMakeLists.txt`
-- Create: `engine/scene/scene.cpp` (placeholder)
-- Modify: `engine/CMakeLists.txt`
-- Create: `tests/unit/scene/CMakeLists.txt`
-- Modify: `tests/unit/CMakeLists.txt`
+- Create `engine/scene/components/transform.h`
+- Create `engine/scene/components/transform.cpp`
+- Create `engine/scene/components/hierarchy.h`
+- Create `engine/scene/components/name_tag.h`
+- Modify `engine/scene/CMakeLists.txt`
+- Create `tests/unit/scene/test_scene_components.cpp`
+- Modify `tests/unit/scene/CMakeLists.txt`
 
-**Step 1: Create engine/scene/CMakeLists.txt**
+### Component Contracts
+
+`Transform`:
+
+- Namespace `duct::scene`.
+- Fields:
+  - `duct::math::float3 position{}`
+  - `duct::math::Quat rotation = duct::math::Quat::Identity()`
+  - `duct::math::float3 scale{1.0F, 1.0F, 1.0F}`
+- Has `DUCT_REFLECT()`.
+- Reflection properties: `position`, `rotation`, `scale`.
+
+`LocalToWorld`:
+
+- Field: `duct::math::float4x4 matrix = duct::math::float4x4::Identity()`.
+- No reflection in v0.
+
+`Parent`:
+
+- Field: `duct::ecs::EntityHandle entity = duct::ecs::EntityHandle::Null()`.
+- No reflection required for v0 scene file; parent is serialized as a scene
+  metadata parent index.
+
+`Children`:
+
+- Field: `std::vector<duct::ecs::EntityHandle> entities{}`.
+- Runtime only.
+
+`TransformDirty`:
+
+- Empty tag component.
+
+`Name`:
+
+- Field: `std::string value{}`.
+
+`Tag`:
+
+- Field: `std::string value{}`.
+- Uniqueness is enforced by `SceneWorld`, not by the component itself.
+
+### Tests
+
+Use one assert-based executable `duct_test_scene_components`.
+
+Test:
+
+- `Transform` defaults.
+- `LocalToWorld` identity defaults.
+- `Parent` default null.
+- `Children` default empty.
+- `Name` and `Tag` default empty.
+- `Transform` reflection registration succeeds and reports `Float3`, `Quat`,
+  `Float3` properties.
+- `Transform` binary round-trip through `BinaryWriter`/`BinaryReader`,
+  including rotation x/y/z/w.
+
+### Verification
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_scene_components
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_scene_components
+```
+
+## Task 4: Add ECS Public Query API Foundation
+
+### Files
+
+- Modify `engine/ecs/world.h`
+- Modify `tests/unit/ecs/test_world.cpp`
+- Modify `tests/unit/ecs/test_system.cpp`
+- Modify `docs/architecture/01-core/04-ecs.md`
+
+### Purpose
+
+This task prevents Scene from drifting toward direct EnTT usage. `duct_ecs`
+remains the owner of EnTT; Scene and later systems use a small, stable public
+query surface.
+
+Do not expose `entt::registry`, `entt::view`, or `entt::entity` in public
+headers for this task.
+
+### API Contract
+
+Add these public `duct::ecs::World` methods:
+
+```cpp
+template <typename T>
+[[nodiscard]] auto TryGetComponent(EntityHandle entity) noexcept -> T*;
+
+template <typename T>
+[[nodiscard]] auto TryGetComponent(EntityHandle entity) const noexcept -> const T*;
+
+template <typename... T>
+[[nodiscard]] auto HasAllComponents(EntityHandle entity) const noexcept -> bool;
+
+template <typename... Component, typename Fn>
+void ForEachEntityWith(Fn&& func);
+
+template <typename... Component, typename Fn>
+void ForEachEntityWith(Fn&& func) const;
+```
+
+Remove the existing `ForEach` overloads in the same task. This is an intentional
+early API cleanup: new and existing engine code must use `ForEachEntityWith`.
+
+### Semantics
+
+- `TryGetComponent<T>` returns `nullptr` for null, invalid, or missing
+  component. It does not allocate and does not return `Result` because this is
+  for optional/fast-path reads.
+- `HasAllComponents<T...>` returns false for null/invalid handles.
+- `ForEachEntityWith<T...>` callback receives `EntityHandle` first, then
+  component references.
+- Const `ForEachEntityWith<const T...>` must pass const component references.
+- Do not change entity handle conversion semantics.
+- Do not add direct registry accessors.
+- Remove old `ForEach` declarations and template implementations from
+  `engine/ecs/world.h`.
+- Migrate all current `World::ForEach` call sites in the repository to
+  `World::ForEachEntityWith`.
+- Update the ECS architecture doc API section to mention these helpers as the
+  intended public query surface for higher layers.
+
+### Tests
+
+Extend `tests/unit/ecs/test_world.cpp` with assert-based tests:
+
+- `TryGetComponent` returns pointer for present component and nullptr for
+  missing/null/destroyed entities.
+- Const `TryGetComponent` returns const pointer.
+- `HasAllComponents<A, B>` is true only when all components are present.
+- `ForEachEntityWith<A, B>` iterates the expected matching entities.
+- `test_world.cpp` no longer references `ForEach`.
+- `test_system.cpp` uses `world_.ForEachEntityWith`.
+
+### Verification
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_world
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_system
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R "duct_test_world|duct_test_system"
+```
+
+## Task 5: Implement `ComputeWorldTransforms`
+
+### Files
+
+- Create `engine/scene/systems/compute_world_transforms.h`
+- Create `engine/scene/systems/compute_world_transforms.cpp`
+- Modify `engine/scene/CMakeLists.txt`
+- Create `tests/unit/scene/test_compute_world_transforms.cpp`
+- Modify `tests/unit/scene/CMakeLists.txt`
+
+### API Contract
+
+```cpp
+namespace duct::scene {
+
+class ComputeWorldTransforms final : public duct::ecs::System {
+public:
+    explicit ComputeWorldTransforms(duct::ecs::World& world);
+    void OnUpdate() override;
+
+    static constexpr int kMaxHierarchyDepth = 256;
+};
+
+} // namespace duct::scene
+```
+
+Private helpers are allowed. Keep them in the `.cpp` unless tests require
+public access.
+
+### Algorithm
+
+1. Collect all entities with `TransformDirty` into a vector.
+2. For each dirty entity, determine the update root:
+   - climb parent links while the parent is valid and also has
+     `TransformDirty`;
+   - stop at the first clean/invalid/root parent;
+   - detect cycles while climbing and log/skip the branch if found.
+3. Deduplicate update roots.
+4. For each update root, recursively compute:
+   - local matrix = `duct::math::float4x4::TRS(position, rotation, scale)`;
+   - world matrix = parent world matrix * local matrix;
+   - if no parent, world matrix = local matrix;
+   - add `LocalToWorld` if missing, otherwise assign it;
+   - recurse direct children even if they are not dirty, because a dirty parent
+     affects the subtree;
+   - remove `TransformDirty` from updated entities if present.
+5. Maintain a recursion path set to detect cycles. On cycle, log an error with
+   `DUCT_LOG_ERROR` and stop that branch.
+6. Enforce `kMaxHierarchyDepth`. If exceeded, log an error/warn and stop that
+   branch. Do not assert-only; release builds must also avoid infinite
+   recursion.
+
+### Edge Cases
+
+- Parent handle is null: entity is root.
+- Parent handle is invalid/missing `LocalToWorld`: treat entity as root for
+  this update and log a warning/error.
+- Entity has no `Transform`: skip it and clear dirty if present.
+- Entity has `Children` entries that are stale/invalid: skip stale children.
+- Removing `TransformDirty` while iterating is forbidden. Collect first, mutate
+  later/inside recursion after collection.
+
+### Tests
+
+Use assert-based executable `duct_test_scene_compute_world_transforms`.
+
+Test:
+
+- Single root computes translation into `LocalToWorld`.
+- Parent + child world matrix includes parent and child translation.
+- Three-level hierarchy works.
+- Dirty parent updates clean child subtree.
+- Dirty child under clean parent uses parent world matrix.
+- Dirty tags are removed after update.
+- Cycle in `Children` does not hang. Construct the cycle manually if
+  `SceneWorld` later prevents it.
+- Depth > 256 does not hang.
+
+### Verification
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_scene_compute_world_transforms
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_scene_compute_world_transforms
+```
+
+## Task 6: Implement `SceneWorld` Facade
+
+### Files
+
+- Create `engine/scene/scene_world.h`
+- Create `engine/scene/scene_world.cpp`
+- Modify `engine/scene/CMakeLists.txt`
+- Create `tests/unit/scene/test_scene_world.cpp`
+- Modify `tests/unit/scene/CMakeLists.txt`
+
+### API Contract
+
+Use this public shape unless implementation discovers a compile blocker:
+
+```cpp
+namespace duct::scene {
+
+class SceneWorld {
+public:
+    explicit SceneWorld(duct::ecs::World& world);
+
+    [[nodiscard]] auto GetWorld() noexcept -> duct::ecs::World&;
+    [[nodiscard]] auto GetWorld() const noexcept -> const duct::ecs::World&;
+
+    [[nodiscard]] auto CreateEntity() -> duct::ecs::EntityHandle;
+    [[nodiscard]] auto DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void>;
+
+    [[nodiscard]] auto SetParent(duct::ecs::EntityHandle child,
+                                 duct::ecs::EntityHandle parent) -> duct::Result<void>;
+    [[nodiscard]] auto ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void>;
+    [[nodiscard]] auto GetParent(duct::ecs::EntityHandle entity) const
+        -> std::optional<duct::ecs::EntityHandle>;
+    [[nodiscard]] auto GetChildren(duct::ecs::EntityHandle entity) const
+        -> std::vector<duct::ecs::EntityHandle>;
+
+    [[nodiscard]] auto SetName(duct::ecs::EntityHandle entity, std::string name)
+        -> duct::Result<void>;
+    [[nodiscard]] auto GetName(duct::ecs::EntityHandle entity) const -> std::string;
+    [[nodiscard]] auto FindByName(std::string_view name) const
+        -> std::vector<duct::ecs::EntityHandle>;
+
+    [[nodiscard]] auto SetTag(duct::ecs::EntityHandle entity, std::string tag)
+        -> duct::Result<void>;
+    [[nodiscard]] auto RemoveTag(duct::ecs::EntityHandle entity) -> duct::Result<void>;
+    [[nodiscard]] auto FindByTag(std::string_view tag) const
+        -> std::optional<duct::ecs::EntityHandle>;
+
+    [[nodiscard]] auto RebuildIndices() -> duct::Result<void>;
+    [[nodiscard]] auto GetSceneEntityCount() const -> std::size_t;
+
+private:
+    duct::ecs::World* world_ = nullptr;
+    std::unordered_map<std::string, duct::ecs::EntityHandle> tagIndex_;
+};
+
+} // namespace duct::scene
+```
+
+### Behavior Contract
+
+- `CreateEntity()` creates a `World` entity and adds:
+  - `Transform`
+  - `LocalToWorld`
+  - `TransformDirty`
+- `DestroyEntity(entity)`:
+  - validates entity;
+  - recursively destroys descendants;
+  - removes the entity from its parent's `Children`;
+  - removes all affected tags from `tagIndex_`;
+  - avoids infinite recursion with a visited set.
+- `SetParent(child, parent)`:
+  - validates child;
+  - `parent == EntityHandle::Null()` delegates to `ClearParent`;
+  - validates parent when non-null;
+  - rejects self-parent;
+  - rejects cycles by walking ancestors from `parent` toward root;
+  - removes child from old parent's `Children`;
+  - sets/replaces `Parent` on child;
+  - adds `Children` to parent if missing;
+  - appends child only if not already present;
+  - marks child `TransformDirty` if missing.
+- `ClearParent(child)` removes parent relation and old parent child-list entry.
+- `GetChildren(entity)` returns a copy and filters out stale invalid handles.
+- `SetName` adds or updates `Name`.
+- `FindByName` is O(n), scans `Name` components, and may return multiple
+  entities.
+- `SetTag(entity, "")` removes the tag.
+- `SetTag(entity, tag)` rejects duplicates held by a different valid entity.
+- `FindByTag` is O(1) through `tagIndex_`.
+- `RebuildIndices()` scans `Tag` components, clears `tagIndex_`, and returns
+  `Err(AlreadyExists, ...)` on duplicate non-empty tags.
+- All facade methods return explicit `Result` for failures; do not silently
+  ignore failed `World` component operations.
+
+### Tests
+
+Use assert-based executable `duct_test_scene_world`.
+
+Test:
+
+- `CreateEntity` adds expected components.
+- Parent/child set, clear, and reparent update both `Parent` and `Children`.
+- Self-parent and ancestor cycle are rejected.
+- Destroy parent cascades children and removes tags.
+- Destroy child removes it from parent children.
+- Names can duplicate and `FindByName` returns all matches.
+- Unique tag lookup works.
+- Duplicate tag returns `ErrorCode::AlreadyExists`.
+- Empty tag removes tag.
+- `RebuildIndices` detects duplicate tags if components were manually mutated.
+- Invalid/null handles return explicit errors.
+
+### Verification
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_scene_world
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_scene_world
+```
+
+## Task 7: Implement Scene Binary Save/Load
+
+### Files
+
+- Create `engine/scene/scene_serializer.h`
+- Create `engine/scene/scene_serializer.cpp`
+- Modify `engine/scene/CMakeLists.txt`
+- Create `tests/unit/scene/test_scene_serializer.cpp`
+- Modify `tests/unit/scene/CMakeLists.txt`
+
+### API Contract
+
+```cpp
+namespace duct::scene {
+
+class SceneSerializer {
+public:
+    explicit SceneSerializer(duct::core::TypeRegistry& registry);
+
+    [[nodiscard]] auto Save(const SceneWorld& sceneWorld) const
+        -> duct::Result<std::vector<std::byte>>;
+    [[nodiscard]] auto Load(SceneWorld& sceneWorld, std::span<const std::byte> data) const
+        -> duct::Result<void>;
+
+private:
+    duct::core::TypeRegistry* registry_ = nullptr;
+};
+
+} // namespace duct::scene
+```
+
+### File Format v0
+
+All integers are little-endian.
+
+```text
+[SceneHeader]
+  u32 magic              // choose a constant, e.g. "SCN0" little-endian
+  u32 version            // 1
+  u32 entityCount
+  u32 transformSectionSize
+
+[TransformSection]
+  bytes from BinaryWriter containing exactly entityCount Transform objects
+
+[MetadataSection repeated entityCount times]
+  u8 flags
+     bit 0: hasParent
+     bit 1: hasName
+     bit 2: hasTag
+  if hasParent: u32 parentIndex
+  if hasName:   u32 utf8ByteLength + bytes
+  if hasTag:    u32 utf8ByteLength + bytes
+```
+
+Parent indices refer to the saved transform entity order. Do not write raw
+`EntityHandle` values for parent relationships because runtime handles are not
+portable across loads.
+
+### Save Contract
+
+1. Register `Transform` reflection with the provided `TypeRegistry`
+   idempotently.
+2. Collect all entities with `Transform` in a single `World::ForEachEntityWith<Transform>`
+   pass:
+   - entity handle order;
+   - transform component;
+   - optional parent handle;
+   - optional name;
+   - optional tag;
+   - map entity handle -> saved index.
+3. If a non-null parent points to an entity not in the saved set, return
+   `Err(InvalidData, ...)`. Do not write a sentinel for a broken parent.
+4. Serialize exactly one `Transform` object per saved entity using
+   `BinaryWriter`.
+5. Write metadata after the transform section.
+6. Reject counts/sizes that exceed `std::uint32_t` max.
+7. Save empty scenes successfully.
+
+### Load Contract
+
+1. Require target `sceneWorld.GetWorld().GetEntityCount() == 0`.
+2. Validate minimum header size, magic, version, section bounds, and metadata
+   bounds before reading past any data.
+3. Register `Transform` reflection idempotently.
+4. Begin `BinaryReader` on transform section and require
+   `reader.GetObjectCount() == entityCount`.
+5. Create `entityCount` scene entities through `SceneWorld::CreateEntity()`.
+6. Read one `Transform` object per entity and assign it to the created
+   entity's existing `Transform`.
+7. Validate checksum on the transform section.
+8. Parse metadata:
+   - parent index must be `< entityCount`; otherwise return `Err(InvalidData)`;
+   - check every `SetParent`, `SetName`, and `SetTag` result;
+   - duplicate tags during load must fail.
+9. After metadata, require `metaOffset == data.size()` so trailing garbage is
+   rejected.
+10. Call `sceneWorld.RebuildIndices()` before returning success.
+
+### Tests
+
+Use assert-based executable `duct_test_scene_serializer`.
+
+Test:
+
+- Save/load empty scene.
+- Save/load one named entity and verify transform values.
+- Save/load parent-child-grandchild hierarchy and verify restored parent.
+- Save/load duplicate names.
+- Save/load tag and O(1) lookup after load.
+- Bad magic returns error.
+- Newer version returns `SchemaVersionMismatch`.
+- Truncated header, truncated transform section, and truncated metadata return
+  errors.
+- Parent index out of range returns error.
+- Duplicate tag metadata returns error. This may be built by mutating saved
+  bytes or by constructing a manual minimal scene buffer.
+- Loading into non-empty world returns error.
+
+### Verification
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_scene_serializer
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_scene_serializer
+```
+
+## Task 8: Include Boundary Rule
+
+### Files
+
+- Modify `tools/check_include_boundaries.py`
+
+### Implementation
+
+Add this rule to `RULES` near ECS/serialization rules:
+
+```python
+(
+    "engine/scene/**",
+    [
+        r'"engine/rendering/',
+        r'"engine/platform/',
+        r'"engine/application/',
+        r"<vulkan/",
+        r'"vulkan/',
+        r"<SDL3/",
+        r'"SDL3/',
+        r"<SDL_",
+        r'"SDL_',
+        r"<entt/",
+        r'"entt/',
+        r"<EnTT/",
+        r'"EnTT/',
+    ],
+    "engine/scene must not include rendering, platform, application, SDL, Vulkan, or EnTT headers",
+),
+```
+
+Do not forbid `engine/ecs/`, `engine/serialization/`, or `engine/core/` for
+Scene.
+
+### Verification
+
+```powershell
+python tools\check_include_boundaries.py --root .
+```
+
+## Task 9: Final Verification
+
+Run the normal project baseline:
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
+python tools\check_include_boundaries.py --root .
+```
+
+If any command cannot be run, record the exact reason and the last successful
+verification command.
+
+## Detailed Code Skeletons
+
+This section intentionally keeps code detail in the plan, but treats snippets as
+implementation skeletons. The secondary model must still compile against the
+current repository and adjust exact includes/formatting if local files have
+changed.
+
+### `engine/scene/CMakeLists.txt`
+
+Start with this in Task 2, then append new files as later tasks create them:
 
 ```cmake
 add_library(duct_scene STATIC
     scene.cpp
-    # Components added by subsequent tasks
-    # Systems added by subsequent tasks
-    # SceneWorld added by subsequent tasks
 )
 
 target_include_directories(duct_scene PUBLIC
@@ -193,72 +793,35 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
 )
 ```
 
-**Step 2: Create engine/scene/scene.cpp**
-
-```cpp
-// Duct Engine — Scene module placeholder.
-// Components, systems, and SceneWorld are implemented in their own files.
-```
-
-**Step 3: Add scene subdirectory to engine/CMakeLists.txt**
-
-Add line after `add_subdirectory(serialization)`:
-```cmake
-add_subdirectory(scene)
-```
-
-**Step 4: Create tests/unit/scene/CMakeLists.txt**
+By the end of Task 7 the source list should include:
 
 ```cmake
-# Scene unit tests added by subsequent tasks
+    components/transform.h
+    components/transform.cpp
+    components/hierarchy.h
+    components/name_tag.h
+    systems/compute_world_transforms.h
+    systems/compute_world_transforms.cpp
+    scene_world.h
+    scene_world.cpp
+    scene_serializer.h
+    scene_serializer.cpp
 ```
 
-**Step 5: Add scene test subdirectory to tests/unit/CMakeLists.txt**
+### Component Files
 
-Add line after `add_subdirectory(serialization)`:
-```cmake
-add_subdirectory(scene)
-```
-
-**Step 6: Configure and build**
-
-```powershell
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_scene
-```
-
-**Step 7: Commit**
-
-```bash
-git add engine/scene/ engine/CMakeLists.txt tests/unit/scene/ tests/unit/CMakeLists.txt
-git commit -m "feat(scene): create duct_scene target and directory structure"
-```
-
----
-
-## Task 3: Define Scene Components (Transform, LocalToWorld)
-
-**Files:**
-- Create: `engine/scene/components/transform.h`
-- Create: `engine/scene/components/transform.cpp`
-- Modify: `engine/scene/CMakeLists.txt`
-- Create: `tests/unit/scene/test_transform.cpp`
-- Modify: `tests/unit/scene/CMakeLists.txt`
-
-**Step 1: Create engine/scene/components/transform.h**
+`engine/scene/components/transform.h`:
 
 ```cpp
 #pragma once
 
-#include "engine/core/math/vec3.h"
-#include "engine/core/math/quat.h"
 #include "engine/core/math/mat4.h"
+#include "engine/core/math/quat.h"
+#include "engine/core/math/vec3.h"
 #include "engine/serialization/reflection_macros.h"
 
 namespace duct::scene {
 
-// Local transform component — position, rotation, scale.
-// Serialized as part of scene save/load.
 struct Transform {
     duct::math::float3 position{};
     duct::math::Quat rotation = duct::math::Quat::Identity();
@@ -267,8 +830,6 @@ struct Transform {
     DUCT_REFLECT()
 };
 
-// Cached world-space matrix. Computed by ComputeWorldTransforms System.
-// NOT serialized — rebuilt on load.
 struct LocalToWorld {
     duct::math::float4x4 matrix = duct::math::float4x4::Identity();
 };
@@ -276,7 +837,7 @@ struct LocalToWorld {
 } // namespace duct::scene
 ```
 
-**Step 2: Create engine/scene/components/transform.cpp**
+`engine/scene/components/transform.cpp`:
 
 ```cpp
 #include "transform.h"
@@ -288,136 +849,7 @@ DUCT_REFLECT_BEGIN(duct::scene::Transform)
 DUCT_REFLECT_END()
 ```
 
-**Step 3: Update engine/scene/CMakeLists.txt**
-
-Add to `add_library(duct_scene STATIC`:
-```
-    components/transform.h
-    components/transform.cpp
-```
-
-Add to `source_group`:
-```
-    components/transform.h
-    components/transform.cpp
-```
-
-**Step 4: Create tests/unit/scene/test_transform.cpp**
-
-```cpp
-#include "engine/scene/components/transform.h"
-
-#include "engine/serialization/reflection_registry.h"
-#include "engine/serialization/binary_writer.h"
-#include "engine/serialization/binary_reader.h"
-
-#include <doctest/doctest.h>
-
-namespace duct::scene {
-namespace {
-
-TEST_CASE("Transform default values") {
-    Transform t;
-    CHECK(t.position.x == 0.0F);
-    CHECK(t.position.y == 0.0F);
-    CHECK(t.position.z == 0.0F);
-    CHECK(t.rotation.x == 0.0F);
-    CHECK(t.rotation.y == 0.0F);
-    CHECK(t.rotation.z == 0.0F);
-    CHECK(t.rotation.w == 1.0F);
-    CHECK(t.scale.x == 1.0F);
-    CHECK(t.scale.y == 1.0F);
-    CHECK(t.scale.z == 1.0F);
-}
-
-TEST_CASE("LocalToWorld default is identity") {
-    LocalToWorld ltw;
-    CHECK(ltw.matrix.m[0][0] == 1.0F);
-    CHECK(ltw.matrix.m[1][1] == 1.0F);
-    CHECK(ltw.matrix.m[2][2] == 1.0F);
-    CHECK(ltw.matrix.m[3][3] == 1.0F);
-}
-
-TEST_CASE("Transform round-trip through binary serialization") {
-    duct::core::TypeRegistry registry;
-    duct::serial::ReflectionRegistry reflReg(registry);
-    auto regResult = Transform::RegisterReflection(reflReg);
-    REQUIRE(regResult.IsOk());
-
-    Transform original;
-    original.position = duct::math::float3{1.0F, 2.0F, 3.0F};
-    original.rotation = duct::math::Quat{0.0F, 0.0F, 0.0F, 1.0F};
-    original.scale = duct::math::float3{2.0F, 2.0F, 2.0F};
-
-    duct::serial::BinaryWriter writer(registry);
-    writer.BeginDocument();
-    auto writeResult = writer.WriteObject(&original, Transform::StaticTypeHash());
-    REQUIRE(writeResult.IsOk());
-    auto data = writer.EndDocument();
-
-    duct::serial::BinaryReader reader(registry);
-    auto readResult = reader.BeginDocument(data);
-    REQUIRE(readResult.IsOk());
-
-    Transform restored;
-    auto readObjResult = reader.ReadObject(&restored, Transform::StaticTypeHash());
-    REQUIRE(readObjResult.IsOk());
-
-    CHECK(restored.position.x == 1.0F);
-    CHECK(restored.position.y == 2.0F);
-    CHECK(restored.position.z == 3.0F);
-    CHECK(restored.scale.x == 2.0F);
-    CHECK(restored.scale.y == 2.0F);
-    CHECK(restored.scale.z == 2.0F);
-}
-
-} // namespace
-} // namespace duct::scene
-```
-
-**Step 5: Update tests/unit/scene/CMakeLists.txt**
-
-```cmake
-add_executable(duct_test_scene_transform
-    test_transform.cpp
-)
-
-target_link_libraries(duct_test_scene_transform PRIVATE
-    duct_scene
-)
-
-duct_set_target_warnings(duct_test_scene_transform)
-
-add_test(NAME duct_test_scene_transform COMMAND duct_test_scene_transform)
-set_tests_properties(duct_test_scene_transform PROPERTIES LABELS unit)
-```
-
-**Step 6: Build and test**
-
-```powershell
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_scene
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_scene_transform
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_scene_transform
-```
-
-**Step 7: Commit**
-
-```bash
-git add engine/scene/components/ engine/scene/CMakeLists.txt tests/unit/scene/
-git commit -m "feat(scene): add Transform and LocalToWorld components with serialization"
-```
-
----
-
-## Task 4: Define Hierarchy Components (Parent, Children, TransformDirty)
-
-**Files:**
-- Create: `engine/scene/components/hierarchy.h`
-- Modify: `engine/scene/CMakeLists.txt`
-- Create: `tests/unit/scene/test_hierarchy_components.cpp`
-- Modify: `tests/unit/scene/CMakeLists.txt`
-
-**Step 1: Create engine/scene/components/hierarchy.h**
+`engine/scene/components/hierarchy.h`:
 
 ```cpp
 #pragma once
@@ -428,119 +860,20 @@ git commit -m "feat(scene): add Transform and LocalToWorld components with seria
 
 namespace duct::scene {
 
-// Points to parent entity. EntityHandle::Null() means no parent.
-// Serialized. Children vector is rebuilt on load.
 struct Parent {
-    duct::ecs::EntityHandle entity{};
+    duct::ecs::EntityHandle entity = duct::ecs::EntityHandle::Null();
 };
 
-// List of direct child entities.
-// NOT serialized — rebuilt by SceneWorld::SetParent on load.
 struct Children {
     std::vector<duct::ecs::EntityHandle> entities{};
 };
 
-// Empty tag component. If present, ComputeWorldTransforms will
-// recompute this entity's LocalToWorld in the next frame.
 struct TransformDirty {};
 
 } // namespace duct::scene
 ```
 
-**Step 2: Update engine/scene/CMakeLists.txt**
-
-Add to library sources and source_group:
-```
-    components/hierarchy.h
-```
-
-**Step 3: Create tests/unit/scene/test_hierarchy_components.cpp**
-
-```cpp
-#include "engine/scene/components/hierarchy.h"
-
-#include <doctest/doctest.h>
-
-namespace duct::scene {
-namespace {
-
-TEST_CASE("Parent default is null") {
-    Parent p;
-    CHECK(p.entity.IsNull());
-}
-
-TEST_CASE("Children default is empty") {
-    Children c;
-    CHECK(c.entities.empty());
-}
-
-TEST_CASE("Parent can reference an entity") {
-    Parent p;
-    p.entity = duct::ecs::EntityHandle{1, 1};
-    CHECK(!p.entity.IsNull());
-    CHECK(p.entity.index == 1);
-    CHECK(p.entity.generation == 1);
-}
-
-TEST_CASE("Children can hold entity references") {
-    Children c;
-    c.entities.push_back(duct::ecs::EntityHandle{1, 1});
-    c.entities.push_back(duct::ecs::EntityHandle{2, 1});
-    CHECK(c.entities.size() == 2);
-}
-
-TEST_CASE("TransformDirty is empty tag") {
-    TransformDirty td;
-    (void)td; // Compiles and is instantiable
-}
-
-} // namespace
-} // namespace duct::scene
-```
-
-**Step 4: Update tests/unit/scene/CMakeLists.txt**
-
-Add:
-```cmake
-add_executable(duct_test_scene_hierarchy_components
-    test_hierarchy_components.cpp
-)
-
-target_link_libraries(duct_test_scene_hierarchy_components PRIVATE
-    duct_scene
-)
-
-duct_set_target_warnings(duct_test_scene_hierarchy_components)
-
-add_test(NAME duct_test_scene_hierarchy_components COMMAND duct_test_scene_hierarchy_components)
-set_tests_properties(duct_test_scene_hierarchy_components PROPERTIES LABELS unit)
-```
-
-**Step 5: Build and test**
-
-```powershell
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_scene_hierarchy_components
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_scene_hierarchy
-```
-
-**Step 6: Commit**
-
-```bash
-git add engine/scene/components/hierarchy.h engine/scene/CMakeLists.txt tests/unit/scene/
-git commit -m "feat(scene): add Parent, Children, and TransformDirty hierarchy components"
-```
-
----
-
-## Task 5: Define Name and Tag Components
-
-**Files:**
-- Create: `engine/scene/components/name_tag.h`
-- Modify: `engine/scene/CMakeLists.txt`
-- Create: `tests/unit/scene/test_name_tag.cpp`
-- Modify: `tests/unit/scene/CMakeLists.txt`
-
-**Step 1: Create engine/scene/components/name_tag.h**
+`engine/scene/components/name_tag.h`:
 
 ```cpp
 #pragma once
@@ -549,14 +882,10 @@ git commit -m "feat(scene): add Parent, Children, and TransformDirty hierarchy c
 
 namespace duct::scene {
 
-// Display name for the entity (e.g., in editor hierarchy panel).
-// Not required to be unique.
 struct Name {
     std::string value{};
 };
 
-// Globally unique tag string for code-level entity lookup.
-// SceneWorld maintains an O(1) HashMap<Tag, EntityHandle> index.
 struct Tag {
     std::string value{};
 };
@@ -564,93 +893,156 @@ struct Tag {
 } // namespace duct::scene
 ```
 
-**Step 2: Update engine/scene/CMakeLists.txt**
+### Serialization Task Snippets
 
-Add to library sources and source_group:
-```
-    components/name_tag.h
-```
-
-**Step 3: Create tests/unit/scene/test_name_tag.cpp**
+Add these includes to `engine/serialization/reflection_registry.h`:
 
 ```cpp
-#include "engine/scene/components/name_tag.h"
-
-#include <doctest/doctest.h>
-
-namespace duct::scene {
-namespace {
-
-TEST_CASE("Name default is empty string") {
-    Name n;
-    CHECK(n.value.empty());
-}
-
-TEST_CASE("Name can be set") {
-    Name n;
-    n.value = "Player";
-    CHECK(n.value == "Player");
-}
-
-TEST_CASE("Tag default is empty string") {
-    Tag t;
-    CHECK(t.value.empty());
-}
-
-TEST_CASE("Tag can be set") {
-    Tag t;
-    t.value = "MainCamera";
-    CHECK(t.value == "MainCamera");
-}
-
-} // namespace
-} // namespace duct::scene
+#include "engine/core/math/quat.h"
+#include "engine/core/math/vec3.h"
 ```
 
-**Step 4: Update tests/unit/scene/CMakeLists.txt**
+Add specializations after `EntityHandle`:
 
-Add:
-```cmake
-add_executable(duct_test_scene_name_tag
-    test_name_tag.cpp
-)
+```cpp
+template <> constexpr auto DeducePropertyType<duct::math::float3>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Float3;
+}
 
-target_link_libraries(duct_test_scene_name_tag PRIVATE
-    duct_scene
-)
-
-duct_set_target_warnings(duct_test_scene_name_tag)
-
-add_test(NAME duct_test_scene_name_tag COMMAND duct_test_scene_name_tag)
-set_tests_properties(duct_test_scene_name_tag PROPERTIES LABELS unit)
+template <> constexpr auto DeducePropertyType<duct::math::Quat>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Quat;
+}
 ```
 
-**Step 5: Build and test**
+Add `Quat` writer support near the existing `Float2/3/4` case. Either fold it
+into the existing float-vector case as count 4, or add this separate case:
 
-```powershell
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_scene_name_tag
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_scene_name_tag
+```cpp
+case duct::core::PropertyType::Quat: {
+    auto* f = static_cast<const float*>(data);
+    for (int i = 0; i < 4; ++i) {
+        std::uint32_t bits = 0;
+        std::memcpy(&bits, &f[i], sizeof(float));
+        WriteU32(bits);
+    }
+    break;
+}
 ```
 
-**Step 6: Commit**
+Add matching reader support:
 
-```bash
-git add engine/scene/components/name_tag.h engine/scene/CMakeLists.txt tests/unit/scene/
-git commit -m "feat(scene): add Name and Tag components"
+```cpp
+case duct::core::PropertyType::Quat: {
+    auto* f = static_cast<float*>(buffer);
+    for (int i = 0; i < 4; ++i) {
+        auto res = ReadU32(offset);
+        if (res.IsErr()) return AsVoidErr(res);
+        auto bits = res.Unwrap();
+        std::memcpy(&f[i], &bits, sizeof(float));
+    }
+    break;
+}
 ```
 
----
+Do not use `std::memcpy(&f[i], &res.Unwrap(), ...)`; that takes the address of a
+value returned through the `Result` API and is easy to get wrong.
 
-## Task 6: Implement ComputeWorldTransforms System
+### ECS Public Query API Snippets
 
-**Files:**
-- Create: `engine/scene/systems/compute_world_transforms.h`
-- Create: `engine/scene/systems/compute_world_transforms.cpp`
-- Modify: `engine/scene/CMakeLists.txt`
-- Create: `tests/unit/scene/test_compute_world_transforms.cpp`
-- Modify: `tests/unit/scene/CMakeLists.txt`
+Add declarations to the public section of `engine/ecs/world.h` near existing
+component/query operations:
 
-**Step 1: Create engine/scene/systems/compute_world_transforms.h**
+```cpp
+template <typename T>
+[[nodiscard]] auto TryGetComponent(EntityHandle entity) noexcept -> T*;
+
+template <typename T>
+[[nodiscard]] auto TryGetComponent(EntityHandle entity) const noexcept -> const T*;
+
+template <typename... T>
+[[nodiscard]] auto HasAllComponents(EntityHandle entity) const noexcept -> bool;
+
+template <typename... Component, typename Fn>
+void ForEachEntityWith(Fn&& func);
+
+template <typename... Component, typename Fn>
+void ForEachEntityWith(Fn&& func) const;
+```
+
+Template implementation can live in `world.h` alongside the existing
+`AddComponent` templates:
+
+```cpp
+template <typename T>
+auto World::TryGetComponent(EntityHandle entity) noexcept -> T* {
+    if (entity.index == 0) {
+        return nullptr;
+    }
+    auto e = detail::ToEnttEntity(entity);
+    if (!registry_.valid(e)) {
+        return nullptr;
+    }
+    return registry_.try_get<T>(e);
+}
+
+template <typename T>
+auto World::TryGetComponent(EntityHandle entity) const noexcept -> const T* {
+    if (entity.index == 0) {
+        return nullptr;
+    }
+    auto e = detail::ToEnttEntity(entity);
+    if (!registry_.valid(e)) {
+        return nullptr;
+    }
+    return registry_.try_get<T>(e);
+}
+
+template <typename... T>
+auto World::HasAllComponents(EntityHandle entity) const noexcept -> bool {
+    if (entity.index == 0) {
+        return false;
+    }
+    auto e = detail::ToEnttEntity(entity);
+    if (!registry_.valid(e)) {
+        return false;
+    }
+    return registry_.all_of<T...>(e);
+}
+
+template <typename... Component, typename Fn>
+void World::ForEachEntityWith(Fn&& func) {
+    auto view = registry_.view<Component...>();
+    view.each([&func](entt::entity e, Component&... comps) {
+        func(detail::FromEnttEntity(e), comps...);
+    });
+}
+
+template <typename... Component, typename Fn>
+void World::ForEachEntityWith(Fn&& func) const {
+    auto view = registry_.view<Component...>();
+    view.each([&func](entt::entity e, const Component&... comps) {
+        func(detail::FromEnttEntity(e), comps...);
+    });
+}
+```
+
+Delete the old `ForEach` declarations and implementations from `world.h`, then
+migrate existing call sites:
+
+```cpp
+// Before
+world_.ForEach<Position, const Velocity>(...);
+
+// After
+world_.ForEachEntityWith<Position, const Velocity>(...);
+```
+
+This keeps EnTT in `duct_ecs`, gives downstream modules a clearer query
+contract, and avoids carrying a vague compatibility alias in the early API.
+
+### `ComputeWorldTransforms` Structure
+
+`compute_world_transforms.h` should stay small:
 
 ```cpp
 #pragma once
@@ -659,1522 +1051,346 @@ git commit -m "feat(scene): add Name and Tag components"
 
 namespace duct::scene {
 
-// Traverses Transform hierarchy and computes LocalToWorld matrices.
-//
-// Algorithm:
-// 1. Find all entities with TransformDirty tag
-// 2. For each dirty entity, walk UP to find the topmost dirty ancestor
-// 3. For each subtree root:
-//    a. Compute local matrix from Transform (TRS)
-//    b. If has Parent: localToWorld = parent.LocalToWorld * localToWorld
-//    c. Write LocalToWorld component
-//    d. Recursively update children (parent move affects children)
-//    e. Remove TransformDirty tag from each updated entity
-//
-// Only recomputes dirty subtrees — not the full hierarchy every frame.
-//
-// IMPORTANT (v0 limitation): Does NOT detect parent cycles (A->B->A).
-// Caller is responsible for maintaining a DAG hierarchy. A cycle will
-// cause infinite recursion / stack overflow. Max hierarchy depth is 256;
-// deeper trees will assert in debug builds.
-class ComputeWorldTransforms : public duct::ecs::System {
+class ComputeWorldTransforms final : public duct::ecs::System {
 public:
     explicit ComputeWorldTransforms(duct::ecs::World& world);
     void OnUpdate() override;
 
     static constexpr int kMaxHierarchyDepth = 256;
-
-private:
-    void UpdateEntityRecursive(duct::ecs::EntityHandle entity,
-                               const duct::math::float4x4& parentWorldMatrix,
-                               int depth);
-};
-public:
-    explicit ComputeWorldTransforms(duct::ecs::World& world);
-    void OnUpdate() override;
-
-private:
-    void UpdateEntityRecursive(duct::ecs::EntityHandle entity,
-                               const duct::math::float4x4& parentWorldMatrix);
 };
 
 } // namespace duct::scene
 ```
 
-**Step 2: Create engine/scene/systems/compute_world_transforms.cpp**
+Recommended `.cpp` structure:
 
 ```cpp
 #include "compute_world_transforms.h"
 
-#include "engine/scene/components/transform.h"
+#include "engine/core/log/log.h"
 #include "engine/scene/components/hierarchy.h"
-#include "engine/core/error/assert.h"
+#include "engine/scene/components/transform.h"
 
 #include <algorithm>
+#include <string>
+#include <unordered_set>
+#include <vector>
 
 namespace duct::scene {
+namespace {
+
+constexpr duct::log::Category kSceneLog{"Scene"};
+
+[[nodiscard]] auto HasHandle(const std::vector<duct::ecs::EntityHandle>& handles,
+                             duct::ecs::EntityHandle entity) -> bool {
+    return std::find(handles.begin(), handles.end(), entity) != handles.end();
+}
+
+} // namespace
 
 ComputeWorldTransforms::ComputeWorldTransforms(duct::ecs::World& world)
-    : System(world) {}
+    : duct::ecs::System(world) {}
 
 void ComputeWorldTransforms::OnUpdate() {
-    // Collect all entities with TransformDirty before processing, since
-    // we modify components during the recursive walk below.
     std::vector<duct::ecs::EntityHandle> dirtyEntities;
-    world_.ForEach<Transform, TransformDirty>(
-        [&](duct::ecs::EntityHandle e, Transform&, TransformDirty&) {
-            dirtyEntities.push_back(e);
-        });
+    world_.ForEachEntityWith<TransformDirty>([&](duct::ecs::EntityHandle entity, TransformDirty&) {
+        dirtyEntities.push_back(entity);
+    });
 
+    std::vector<duct::ecs::EntityHandle> roots;
     for (auto entity : dirtyEntities) {
-        // May have been cleaned already by a prior recursive subtree walk
-        if (!world_.HasComponent<TransformDirty>(entity)) {
-            continue;
-        }
-
-        // Walk up to find the topmost dirty ancestor so we update the
-        // entire dirty subtree once from the root.
-        auto current = entity;
-        while (true) {
-            auto parentResult = world_.GetComponent<Parent>(current);
-            if (parentResult.IsErr()) break;
-            auto parentHandle = parentResult.Unwrap().get().entity;
-            if (parentHandle.IsNull()) break;
-            if (!world_.IsEntityValid(parentHandle)) break;
-            if (!world_.HasComponent<TransformDirty>(parentHandle)) break;
-            current = parentHandle;
-        }
-
-        // Compute parent's world matrix for the subtree root
-        duct::math::float4x4 parentWorldMatrix = duct::math::float4x4::Identity();
-        auto parentResult = world_.GetComponent<Parent>(current);
-        if (parentResult.IsOk()) {
-            auto parentHandle = parentResult.Unwrap().get().entity;
-            if (!parentHandle.IsNull() && world_.IsEntityValid(parentHandle)) {
-                auto parentLtwResult = world_.GetComponent<LocalToWorld>(parentHandle);
-                if (parentLtwResult.IsOk()) {
-                    parentWorldMatrix = parentLtwResult.Unwrap().get().matrix;
-                }
-            }
-        }
-
-        UpdateEntityRecursive(current, parentWorldMatrix, 0);
-    }
-}
-
-void ComputeWorldTransforms::UpdateEntityRecursive(
-    duct::ecs::EntityHandle entity,
-    const duct::math::float4x4& parentWorldMatrix,
-    int depth) {
-
-    DUCT_ASSERT(depth < kMaxHierarchyDepth,
-        "Transform hierarchy exceeds max depth (possible cycle?)");
-
-    auto transformResult = world_.GetComponent<Transform>(entity);
-    if (transformResult.IsErr()) return;
-
-    const auto& transform = transformResult.Unwrap().get();
-
-    // Compute local matrix: TRS (translation, rotation, scale)
-    duct::math::float4x4 localMatrix = duct::math::float4x4::TRS(
-        transform.position, transform.rotation, transform.scale);
-
-    // World = parentWorld * local (column-major convention: parent applied second)
-    duct::math::float4x4 worldMatrix = parentWorldMatrix * localMatrix;
-
-    // Write or update LocalToWorld
-    if (world_.HasComponent<LocalToWorld>(entity)) {
-        auto ltwResult = world_.GetComponent<LocalToWorld>(entity);
-        if (ltwResult.IsOk()) {
-            ltwResult.Unwrap().get().matrix = worldMatrix;
-        }
-    } else {
-        (void)world_.AddComponent<LocalToWorld>(entity, LocalToWorld{worldMatrix});
+        // Climb to the topmost dirty ancestor. Keep a path set/vector here to
+        // detect cycles. Add only unique roots to roots.
     }
 
-    // Clean dirty flag
-    (void)world_.RemoveComponent<TransformDirty>(entity);
-
-    // Recurse to children (they need to know parent's new world matrix)
-    auto childrenResult = world_.GetComponent<Children>(entity);
-    if (childrenResult.IsOk()) {
-        auto children = childrenResult.Unwrap().get().entities;
-        for (auto child : children) {
-            if (child.IsNull()) continue;
-            if (!world_.IsEntityValid(child)) continue;
-            UpdateEntityRecursive(child, worldMatrix, depth + 1);
-        }
+    for (auto root : roots) {
+        // Recursively compute using Identity parent matrix and an empty path.
     }
 }
 
 } // namespace duct::scene
 ```
 
-**Step 3: Update engine/scene/CMakeLists.txt**
-
-Add to library sources:
-```
-    systems/compute_world_transforms.h
-    systems/compute_world_transforms.cpp
-```
-
-Add to source_group similarly.
-
-**Step 4: Create tests/unit/scene/test_compute_world_transforms.cpp**
+When implementing recursion, prefer a private free function in the `.cpp`:
 
 ```cpp
-#include "engine/ecs/world.h"
-#include "engine/scene/systems/compute_world_transforms.h"
-#include "engine/scene/components/transform.h"
-#include "engine/scene/components/hierarchy.h"
+void UpdateRecursive(duct::ecs::World& world,
+                     duct::ecs::EntityHandle entity,
+                     const duct::math::float4x4& parentWorld,
+                     int depth,
+                     std::vector<duct::ecs::EntityHandle>& path);
+```
 
-#include <doctest/doctest.h>
+Inside it:
 
-namespace duct::scene {
+- Return early if `depth > ComputeWorldTransforms::kMaxHierarchyDepth`.
+- Return early and log if `entity` already exists in `path`.
+- Get `Transform`; if missing, remove dirty if present and return.
+- Compute `local = duct::math::float4x4::TRS(...)`.
+- Write or add `LocalToWorld`.
+- Copy `Children.entities` before recursing so stale or modified lists do not
+  invalidate iteration assumptions.
+- Remove `TransformDirty` only after the entity has been processed.
+
+### `SceneWorld` Implementation Notes
+
+Use these helper patterns in `scene_world.cpp`:
+
+```cpp
 namespace {
 
-TEST_CASE("ComputeWorldTransforms: single entity with identity transform") {
-    duct::ecs::World world;
-    auto e = world.CreateEntity();
-    REQUIRE(!e.IsNull());
-
-    auto addResult = world.AddComponent<Transform>(e);
-    REQUIRE(addResult.IsOk());
-    world.AddComponent<TransformDirty>(e);
-
-    ComputeWorldTransforms system(world);
-    system.OnUpdate();
-
-    auto ltwResult = world.GetComponent<LocalToWorld>(e);
-    REQUIRE(ltwResult.IsOk());
-    const auto& ltw = ltwResult.Unwrap().get();
-    // Should be identity (identity TRS * identity parent)
-    CHECK(ltw.matrix.m[0][0] == 1.0F);
-    CHECK(ltw.matrix.m[3][3] == 1.0F);
-
-    // Dirty flag should be removed
-    CHECK(!world.HasComponent<TransformDirty>(e));
+auto EnsureDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity) -> duct::Result<void> {
+    if (world.HasComponent<TransformDirty>(entity)) {
+        return duct::Result<void>::Ok();
+    }
+    auto result = world.AddComponent<TransformDirty>(entity);
+    if (result.IsErr()) {
+        return duct::Result<void>::Err(result.GetError(), std::string(result.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
 }
 
-TEST_CASE("ComputeWorldTransforms: non-identity position") {
-    duct::ecs::World world;
-    auto e = world.CreateEntity();
-
-    Transform t;
-    t.position = duct::math::float3{5.0F, 0.0F, 0.0F};
-    world.AddComponent<Transform>(e, t);
-    world.AddComponent<TransformDirty>(e);
-
-    ComputeWorldTransforms system(world);
-    system.OnUpdate();
-
-    auto ltwResult = world.GetComponent<LocalToWorld>(e);
-    REQUIRE(ltwResult.IsOk());
-    const auto& ltw = ltwResult.Unwrap().get();
-    // Column-major: column 3 rows 0-2 hold translation
-    CHECK(ltw.matrix.m[3][0] == 5.0F);
-}
-
-TEST_CASE("ComputeWorldTransforms: parent-child hierarchy") {
-    duct::ecs::World world;
-
-    // Create parent at (1,0,0)
-    auto parent = world.CreateEntity();
-    Transform parentTransform;
-    parentTransform.position = duct::math::float3{1.0F, 0.0F, 0.0F};
-    world.AddComponent<Transform>(parent, parentTransform);
-    world.AddComponent<TransformDirty>(parent);
-
-    // Create child at (2,0,0) relative
-    auto child = world.CreateEntity();
-    Transform childTransform;
-    childTransform.position = duct::math::float3{2.0F, 0.0F, 0.0F};
-    world.AddComponent<Transform>(child, childTransform);
-    world.AddComponent<TransformDirty>(child);
-
-    // Set up hierarchy: parent <- child
-    world.AddComponent<Parent>(child, Parent{parent});
-    Children parentChildren;
-    parentChildren.entities.push_back(child);
-    world.AddComponent<Children>(parent, parentChildren);
-
-    ComputeWorldTransforms system(world);
-    system.OnUpdate();
-
-    // Child world position should be parent(1,0,0) + child(2,0,0) = (3,0,0)
-    auto ltwResult = world.GetComponent<LocalToWorld>(child);
-    REQUIRE(ltwResult.IsOk());
-    const auto& ltw = ltwResult.Unwrap().get();
-    CHECK(ltw.matrix.m[3][0] == 3.0F);
-
-    // Both dirty flags removed
-    CHECK(!world.HasComponent<TransformDirty>(parent));
-    CHECK(!world.HasComponent<TransformDirty>(child));
-}
-
-TEST_CASE("ComputeWorldTransforms: entity without dirty flag is skipped") {
-    duct::ecs::World world;
-    auto e = world.CreateEntity();
-    world.AddComponent<Transform>(e);
-    // No TransformDirty added
-
-    ComputeWorldTransforms system(world);
-    system.OnUpdate();
-
-    // Should NOT have LocalToWorld (not dirty, so not computed)
-    CHECK(!world.HasComponent<LocalToWorld>(e));
-}
-
-TEST_CASE("ComputeWorldTransforms: three-level hierarchy (grandparent->parent->child)") {
-    duct::ecs::World world;
-
-    // Grandparent at (1,0,0)
-    auto gp = world.CreateEntity();
-    Transform gpTransform;
-    gpTransform.position = duct::math::float3{1.0F, 0.0F, 0.0F};
-    world.AddComponent<Transform>(gp, gpTransform);
-    world.AddComponent<TransformDirty>(gp);
-
-    // Parent at (2,0,0) relative
-    auto parent = world.CreateEntity();
-    Transform pTransform;
-    pTransform.position = duct::math::float3{2.0F, 0.0F, 0.0F};
-    world.AddComponent<Transform>(parent, pTransform);
-    world.AddComponent<TransformDirty>(parent);
-
-    // Child at (3,0,0) relative
-    auto child = world.CreateEntity();
-    Transform cTransform;
-    cTransform.position = duct::math::float3{3.0F, 0.0F, 0.0F};
-    world.AddComponent<Transform>(child, cTransform);
-    world.AddComponent<TransformDirty>(child);
-
-    // Hierarchy: gp <- parent <- child
-    world.AddComponent<Parent>(parent, Parent{gp});
-    world.AddComponent<Parent>(child, Parent{parent});
-    Children gpChildren;
-    gpChildren.entities.push_back(parent);
-    world.AddComponent<Children>(gp, gpChildren);
-    Children pChildren;
-    pChildren.entities.push_back(child);
-    world.AddComponent<Children>(parent, pChildren);
-
-    ComputeWorldTransforms system(world);
-    system.OnUpdate();
-
-    // Child world position: 1 + 2 + 3 = 6
-    auto ltwResult = world.GetComponent<LocalToWorld>(child);
-    REQUIRE(ltwResult.IsOk());
-    CHECK(ltwResult.Unwrap().get().matrix.m[3][0] == 6.0F);
-
-    // Parent world position: 1 + 2 = 3
-    auto pLtwResult = world.GetComponent<LocalToWorld>(parent);
-    REQUIRE(pLtwResult.IsOk());
-    CHECK(pLtwResult.Unwrap().get().matrix.m[3][0] == 3.0F);
+void RemoveChildReference(Children& children, duct::ecs::EntityHandle child) {
+    children.entities.erase(
+        std::remove(children.entities.begin(), children.entities.end(), child),
+        children.entities.end());
 }
 
 } // namespace
-} // namespace duct::scene
 ```
 
-**Step 5: Update tests/unit/scene/CMakeLists.txt**
-
-Add:
-```cmake
-add_executable(duct_test_scene_compute_world_transforms
-    test_compute_world_transforms.cpp
-)
-
-target_link_libraries(duct_test_scene_compute_world_transforms PRIVATE
-    duct_scene
-)
-
-duct_set_target_warnings(duct_test_scene_compute_world_transforms)
-
-add_test(NAME duct_test_scene_compute_world_transforms COMMAND duct_test_scene_compute_world_transforms)
-set_tests_properties(duct_test_scene_compute_world_transforms PROPERTIES LABELS unit)
-```
-
-**Step 6: Build and test**
-
-```powershell
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_scene
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_scene_compute_world_transforms
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_scene_compute_world_transforms
-```
-
-**Step 7: Commit**
-
-```bash
-git add engine/scene/systems/ engine/scene/CMakeLists.txt tests/unit/scene/
-git commit -m "feat(scene): implement ComputeWorldTransforms system with dirty propagation"
-```
-
----
-
-## Task 7: Implement SceneWorld Facade
-
-**Files:**
-- Create: `engine/scene/scene_world.h`
-- Create: `engine/scene/scene_world.cpp`
-- Modify: `engine/scene/CMakeLists.txt`
-- Create: `tests/unit/scene/test_scene_world.cpp`
-- Modify: `tests/unit/scene/CMakeLists.txt`
-
-**Step 1: Create engine/scene/scene_world.h**
+Constructor and basic accessors:
 
 ```cpp
-#pragma once
+SceneWorld::SceneWorld(duct::ecs::World& world) : world_(&world) {}
 
-#include "engine/ecs/world.h"
-#include "engine/core/entity_handle.h"
-#include "engine/core/error/result.h"
+auto SceneWorld::GetWorld() noexcept -> duct::ecs::World& {
+    return *world_;
+}
 
-#include <optional>
-#include <string>
-#include <string_view>
-#include <unordered_map>
-#include <vector>
-
-namespace duct::scene {
-
-// High-level facade over an ECS World for scene hierarchy and entity lookup.
-//
-// SceneWorld does NOT own the ECS World — it binds to an existing one.
-// It maintains secondary indexes (Tag -> Entity, Name -> Entities) for fast lookup.
-class SceneWorld {
-public:
-    explicit SceneWorld(duct::ecs::World& world);
-
-    // ── Entity lifecycle ──
-    // Creates an entity. Automatically adds Transform, TransformDirty.
-    [[nodiscard]] auto CreateEntity() -> duct::ecs::EntityHandle;
-
-    // Destroys an entity and all its descendants (cascade).
-    [[nodiscard]] auto DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void>;
-
-    // ── Hierarchy operations ──
-    // Set parent-child relationship. Pass EntityHandle::Null() to unparent.
-    [[nodiscard]] auto SetParent(duct::ecs::EntityHandle child,
-                                 duct::ecs::EntityHandle parent) -> duct::Result<void>;
-
-    [[nodiscard]] auto GetParent(duct::ecs::EntityHandle entity) const
-        -> std::optional<duct::ecs::EntityHandle>;
-
-    [[nodiscard]] auto GetChildren(duct::ecs::EntityHandle entity) const
-        -> std::vector<duct::ecs::EntityHandle>;
-
-    // ── Name ──
-    void SetName(duct::ecs::EntityHandle entity, std::string name);
-    [[nodiscard]] auto GetName(duct::ecs::EntityHandle entity) const -> std::string;
-    [[nodiscard]] auto FindByName(std::string_view name) const
-        -> std::vector<duct::ecs::EntityHandle>;
-
-    // ── Tag (globally unique) ──
-    [[nodiscard]] auto SetTag(duct::ecs::EntityHandle entity,
-                              std::string tag) -> duct::Result<void>;
-    void RemoveTag(duct::ecs::EntityHandle entity);
-    [[nodiscard]] auto FindByTag(std::string_view tag) const
-        -> std::optional<duct::ecs::EntityHandle>;
-
-    // ── Accessors ──
-    [[nodiscard]] auto GetWorld() -> duct::ecs::World& { return world_; }
-    [[nodiscard]] auto GetWorld() const -> const duct::ecs::World& { return world_; }
-
-private:
-    void CollectDescendants(duct::ecs::EntityHandle entity,
-                            std::vector<duct::ecs::EntityHandle>& out);
-
-    duct::ecs::World& world_;
-    std::unordered_map<std::string, duct::ecs::EntityHandle> tagIndex_;
-};
-
-} // namespace duct::scene
+auto SceneWorld::GetWorld() const noexcept -> const duct::ecs::World& {
+    return *world_;
+}
 ```
 
-**Step 2: Create engine/scene/scene_world.cpp**
+`CreateEntity()` shape:
 
 ```cpp
-#include "scene_world.h"
-
-#include "engine/scene/components/transform.h"
-#include "engine/scene/components/hierarchy.h"
-#include "engine/scene/components/name_tag.h"
-
-#include <algorithm>
-
-namespace duct::scene {
-
-SceneWorld::SceneWorld(duct::ecs::World& world)
-    : world_(world) {}
-
 auto SceneWorld::CreateEntity() -> duct::ecs::EntityHandle {
-    auto entity = world_.CreateEntity();
-    (void)world_.AddComponent<Transform>(entity);
-    (void)world_.AddComponent<TransformDirty>(entity);
+    auto entity = world_->CreateEntity();
+    (void)world_->AddComponent<Transform>(entity);
+    (void)world_->AddComponent<LocalToWorld>(entity);
+    (void)world_->AddComponent<TransformDirty>(entity);
     return entity;
 }
-
-auto SceneWorld::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void> {
-    if (!world_.IsEntityValid(entity)) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::EntityNotFound, "Entity not found");
-    }
-
-    // Collect all descendants for cascade delete
-    std::vector<duct::ecs::EntityHandle> toDestroy;
-    CollectDescendants(entity, toDestroy);
-    toDestroy.push_back(entity);
-
-    // Remove from indexes
-    for (auto e : toDestroy) {
-        if (world_.HasComponent<Tag>(e)) {
-            RemoveTag(e);
-        }
-    }
-
-    // Unparent from parent first
-    auto parentResult = world_.GetComponent<Parent>(entity);
-    if (parentResult.IsOk()) {
-        auto parentHandle = parentResult.Unwrap().get().entity;
-        if (!parentHandle.IsNull() && world_.IsEntityValid(parentHandle)) {
-            auto childrenResult = world_.GetComponent<Children>(parentHandle);
-            if (childrenResult.IsOk()) {
-                auto& children = childrenResult.Unwrap().get().entities;
-                children.erase(
-                    std::remove(children.begin(), children.end(), entity),
-                    children.end());
-            }
-        }
-    }
-
-    // Destroy all entities (reverse order: children first)
-    for (auto it = toDestroy.rbegin(); it != toDestroy.rend(); ++it) {
-        (void)world_.DestroyEntity(*it);
-    }
-
-    return duct::Result<void>::Ok();
-}
-
-auto SceneWorld::SetParent(duct::ecs::EntityHandle child,
-                           duct::ecs::EntityHandle parent) -> duct::Result<void> {
-    if (!world_.IsEntityValid(child)) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::EntityNotFound, "Child entity not found");
-    }
-    if (!parent.IsNull() && !world_.IsEntityValid(parent)) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::EntityNotFound, "Parent entity not found");
-    }
-
-    // Remove from old parent's Children list
-    auto oldParentResult = world_.GetComponent<Parent>(child);
-    if (oldParentResult.IsOk()) {
-        auto oldParent = oldParentResult.Unwrap().get().entity;
-        if (!oldParent.IsNull() && world_.IsEntityValid(oldParent)) {
-            auto oldChildrenResult = world_.GetComponent<Children>(oldParent);
-            if (oldChildrenResult.IsOk()) {
-                auto& oldChildren = oldChildrenResult.Unwrap().get().entities;
-                oldChildren.erase(
-                    std::remove(oldChildren.begin(), oldChildren.end(), child),
-                    oldChildren.end());
-            }
-        }
-    }
-
-    // Set new parent
-    if (world_.HasComponent<Parent>(child)) {
-        auto pResult = world_.GetComponent<Parent>(child);
-        if (pResult.IsOk()) {
-            pResult.Unwrap().get().entity = parent;
-        }
-    } else {
-        (void)world_.AddComponent<Parent>(child, Parent{parent});
-    }
-
-    // Add to new parent's Children list
-    if (!parent.IsNull()) {
-        if (!world_.HasComponent<Children>(parent)) {
-            (void)world_.AddComponent<Children>(parent);
-        }
-        auto childrenResult = world_.GetComponent<Children>(parent);
-        if (childrenResult.IsOk()) {
-            auto& children = childrenResult.Unwrap().get().entities;
-            if (std::find(children.begin(), children.end(), child) == children.end()) {
-                children.push_back(child);
-            }
-        }
-    }
-
-    // Mark child as dirty
-    if (!world_.HasComponent<TransformDirty>(child)) {
-        (void)world_.AddComponent<TransformDirty>(child);
-    }
-
-    return duct::Result<void>::Ok();
-}
-
-auto SceneWorld::GetParent(duct::ecs::EntityHandle entity) const
-    -> std::optional<duct::ecs::EntityHandle> {
-    if (!world_.IsEntityValid(entity)) return std::nullopt;
-    auto result = world_.GetComponent<Parent>(entity);
-    if (result.IsErr()) return std::nullopt;
-    auto parent = result.Unwrap().get().entity;
-    if (parent.IsNull()) return std::nullopt;
-    return parent;
-}
-
-auto SceneWorld::GetChildren(duct::ecs::EntityHandle entity) const
-    -> std::vector<duct::ecs::EntityHandle> {
-    if (!world_.IsEntityValid(entity)) return {};
-    auto result = world_.GetComponent<Children>(entity);
-    if (result.IsErr()) return {};
-    return result.Unwrap().get().entities;
-}
-
-void SceneWorld::SetName(duct::ecs::EntityHandle entity, std::string name) {
-    if (!world_.IsEntityValid(entity)) return;
-    if (world_.HasComponent<Name>(entity)) {
-        auto nResult = world_.GetComponent<Name>(entity);
-        if (nResult.IsOk()) {
-            nResult.Unwrap().get().value = std::move(name);
-            return;
-        }
-    }
-    (void)world_.AddComponent<Name>(entity, Name{std::move(name)});
-}
-
-auto SceneWorld::GetName(duct::ecs::EntityHandle entity) const -> std::string {
-    if (!world_.IsEntityValid(entity)) return {};
-    auto result = world_.GetComponent<Name>(entity);
-    if (result.IsErr()) return {};
-    return result.Unwrap().get().value;
-}
-
-auto SceneWorld::FindByName(std::string_view name) const
-    -> std::vector<duct::ecs::EntityHandle> {
-    std::vector<duct::ecs::EntityHandle> results;
-    world_.ForEach<const Name>(
-        [&](duct::ecs::EntityHandle e, const Name& n) {
-            if (n.value == name) {
-                results.push_back(e);
-            }
-        });
-    return results;
-}
-
-auto SceneWorld::SetTag(duct::ecs::EntityHandle entity,
-                        std::string tag) -> duct::Result<void> {
-    if (!world_.IsEntityValid(entity)) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::EntityNotFound, "Entity not found");
-    }
-
-    // Check uniqueness
-    auto existing = tagIndex_.find(tag);
-    if (existing != tagIndex_.end() && existing->second != entity) {
-        // Check if the existing entity still holds this tag
-        if (world_.IsEntityValid(existing->second) &&
-            world_.HasComponent<Tag>(existing->second)) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::AlreadyExists, "Tag already in use");
-        }
-    }
-
-    // Remove old tag from index
-    if (world_.HasComponent<Tag>(entity)) {
-        auto oldTagResult = world_.GetComponent<Tag>(entity);
-        if (oldTagResult.IsOk()) {
-            tagIndex_.erase(oldTagResult.Unwrap().get().value);
-        }
-    }
-
-    // Set new tag
-    if (world_.HasComponent<Tag>(entity)) {
-        auto tResult = world_.GetComponent<Tag>(entity);
-        if (tResult.IsOk()) {
-            tResult.Unwrap().get().value = tag;
-        }
-    } else {
-        (void)world_.AddComponent<Tag>(entity, Tag{tag});
-    }
-
-    tagIndex_[std::move(tag)] = entity;
-    return duct::Result<void>::Ok();
-}
-
-void SceneWorld::RemoveTag(duct::ecs::EntityHandle entity) {
-    if (world_.HasComponent<Tag>(entity)) {
-        auto result = world_.GetComponent<Tag>(entity);
-        if (result.IsOk()) {
-            tagIndex_.erase(result.Unwrap().get().value);
-        }
-        (void)world_.RemoveComponent<Tag>(entity);
-    }
-}
-
-auto SceneWorld::FindByTag(std::string_view tag) const
-    -> std::optional<duct::ecs::EntityHandle> {
-    auto it = tagIndex_.find(std::string(tag));
-    if (it == tagIndex_.end()) return std::nullopt;
-    if (!world_.IsEntityValid(it->second)) return std::nullopt;
-    return it->second;
-}
-
-void SceneWorld::CollectDescendants(duct::ecs::EntityHandle entity,
-                                    std::vector<duct::ecs::EntityHandle>& out) {
-    auto childrenResult = world_.GetComponent<Children>(entity);
-    if (childrenResult.IsErr()) return;
-
-    const auto& children = childrenResult.Unwrap().get().entities;
-    for (auto child : children) {
-        if (child.IsNull() || !world_.IsEntityValid(child)) continue;
-        out.push_back(child);
-        CollectDescendants(child, out);
-    }
-}
-
-} // namespace duct::scene
 ```
 
-**Step 3: Update engine/scene/CMakeLists.txt**
+For `SetParent`, the required order is:
 
-Add to library sources:
-```
-    scene_world.h
-    scene_world.cpp
-```
+1. Validate `child`.
+2. Treat null parent as `ClearParent(child)`.
+3. Validate parent and reject `child == parent`.
+4. Walk parent ancestors to reject cycles.
+5. Remove child from previous parent's `Children`.
+6. Add or update `Parent` on child.
+7. Add or update `Children` on new parent.
+8. Mark child dirty.
 
-Add to source_group similarly.
-
-**Step 4: Create tests/unit/scene/test_scene_world.cpp**
+For `DestroyEntity`, collect descendants first, then destroy deepest first:
 
 ```cpp
-#include "engine/scene/scene_world.h"
-#include "engine/scene/components/transform.h"
-#include "engine/scene/components/hierarchy.h"
-#include "engine/scene/components/name_tag.h"
+void CollectSubtree(duct::ecs::World& world,
+                    duct::ecs::EntityHandle root,
+                    std::vector<duct::ecs::EntityHandle>& out,
+                    std::vector<duct::ecs::EntityHandle>& path);
+```
 
-#include <doctest/doctest.h>
+Then remove tags from `tagIndex_` before calling `World::DestroyEntity` for
+each handle. This prevents stale tag lookup after cascade deletion.
 
-namespace duct::scene {
+### `SceneSerializer` Helper Snippets
+
+Use local little-endian helpers in `scene_serializer.cpp` rather than depending
+on private `BinaryReader` helpers:
+
+```cpp
 namespace {
 
-TEST_CASE("SceneWorld: CreateEntity adds Transform and TransformDirty") {
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
+constexpr std::uint32_t kSceneMagic = 0x304E4353; // "SCN0" little-endian
+constexpr std::uint32_t kSceneVersion = 1;
 
-    auto e = sceneWorld.CreateEntity();
-    REQUIRE(!e.IsNull());
-    CHECK(world.HasComponent<Transform>(e));
-    CHECK(world.HasComponent<TransformDirty>(e));
+void AppendU32(std::vector<std::byte>& data, std::uint32_t value) {
+    data.push_back(static_cast<std::byte>(value & 0xFF));
+    data.push_back(static_cast<std::byte>((value >> 8) & 0xFF));
+    data.push_back(static_cast<std::byte>((value >> 16) & 0xFF));
+    data.push_back(static_cast<std::byte>((value >> 24) & 0xFF));
 }
-
-TEST_CASE("SceneWorld: SetParent / GetParent / GetChildren") {
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    auto parent = sceneWorld.CreateEntity();
-    auto child = sceneWorld.CreateEntity();
-
-    auto result = sceneWorld.SetParent(child, parent);
-    REQUIRE(result.IsOk());
-
-    CHECK(sceneWorld.GetParent(child).has_value());
-    CHECK(sceneWorld.GetParent(child).value() == parent);
-    CHECK(sceneWorld.GetChildren(parent).size() == 1);
-    CHECK(sceneWorld.GetChildren(parent)[0] == child);
-}
-
-TEST_CASE("SceneWorld: SetParent marks child dirty") {
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    auto parent = sceneWorld.CreateEntity();
-    auto child = sceneWorld.CreateEntity();
-
-    // Clear child's initial dirty flag
-    world.RemoveComponent<TransformDirty>(child);
-
-    auto result = sceneWorld.SetParent(child, parent);
-    REQUIRE(result.IsOk());
-    CHECK(world.HasComponent<TransformDirty>(child));
-}
-
-TEST_CASE("SceneWorld: DestroyEntity cascade deletes children") {
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    auto parent = sceneWorld.CreateEntity();
-    auto child = sceneWorld.CreateEntity();
-    sceneWorld.SetParent(child, parent);
-
-    auto result = sceneWorld.DestroyEntity(parent);
-    REQUIRE(result.IsOk());
-
-    CHECK(!world.IsEntityValid(parent));
-    CHECK(!world.IsEntityValid(child));
-}
-
-TEST_CASE("SceneWorld: SetName / GetName / FindByName") {
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    auto e = sceneWorld.CreateEntity();
-    sceneWorld.SetName(e, "Player");
-    CHECK(sceneWorld.GetName(e) == "Player");
-    CHECK(sceneWorld.FindByName("Player").size() == 1);
-    CHECK(sceneWorld.FindByName("NotFound").empty());
-}
-
-TEST_CASE("SceneWorld: SetTag / FindByTag uniqueness") {
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    auto e1 = sceneWorld.CreateEntity();
-    auto e2 = sceneWorld.CreateEntity();
-
-    auto r1 = sceneWorld.SetTag(e1, "MainCamera");
-    REQUIRE(r1.IsOk());
-
-    auto found = sceneWorld.FindByTag("MainCamera");
-    REQUIRE(found.has_value());
-    CHECK(found.value() == e1);
-
-    // Duplicate tag should fail
-    auto r2 = sceneWorld.SetTag(e2, "MainCamera");
-    CHECK(r2.IsErr());
-
-    // FindByTag for non-existent tag
-    CHECK(!sceneWorld.FindByTag("Nonexistent").has_value());
-}
-
-TEST_CASE("SceneWorld: RemoveTag") {
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    auto e = sceneWorld.CreateEntity();
-    sceneWorld.SetTag(e, "TempTag");
-
-    sceneWorld.RemoveTag(e);
-    CHECK(!sceneWorld.FindByTag("TempTag").has_value());
-    CHECK(!world.HasComponent<Tag>(e));
-}
-
-TEST_CASE("SceneWorld: Unparenting (SetParent with null)") {
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    auto parent = sceneWorld.CreateEntity();
-    auto child = sceneWorld.CreateEntity();
-    sceneWorld.SetParent(child, parent);
-
-    auto result = sceneWorld.SetParent(child, duct::ecs::EntityHandle::Null());
-    REQUIRE(result.IsOk());
-
-    CHECK(!sceneWorld.GetParent(child).has_value());
-    CHECK(sceneWorld.GetChildren(parent).empty());
-}
-
-} // namespace
-} // namespace duct::scene
-```
-
-**Step 5: Update tests/unit/scene/CMakeLists.txt**
-
-Add:
-```cmake
-add_executable(duct_test_scene_world
-    test_scene_world.cpp
-)
-
-target_link_libraries(duct_test_scene_world PRIVATE
-    duct_scene
-)
-
-duct_set_target_warnings(duct_test_scene_world)
-
-add_test(NAME duct_test_scene_world COMMAND duct_test_scene_world)
-set_tests_properties(duct_test_scene_world PROPERTIES LABELS unit)
-```
-
-**Step 6: Build and test**
-
-```powershell
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_scene
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_scene_world
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_scene_world
-```
-
-**Step 7: Commit**
-
-```bash
-git add engine/scene/scene_world.h engine/scene/scene_world.cpp engine/scene/CMakeLists.txt tests/unit/scene/
-git commit -m "feat(scene): implement SceneWorld facade with hierarchy and name/tag operations"
-```
-
----
-
-## Task 8: Scene Save/Load (Binary Serialization)
-
-**Files:**
-- Create: `engine/scene/scene_serializer.h`
-- Create: `engine/scene/scene_serializer.cpp`
-- Modify: `engine/scene/CMakeLists.txt`
-- Create: `tests/unit/scene/test_scene_serializer.cpp`
-- Modify: `tests/unit/scene/CMakeLists.txt`
-
-### Design: Two-layer scene file format
-
-BinaryWriter/Reader handles complex reflection-based serialization of Transforms.
-A custom lightweight metadata section appended after the BinaryWriter output
-handles parent references, names, and tags (simple types that don't need reflection).
-
-```
-File layout:
-┌─────────────────────────────────────┐
-│ SceneHeader (12 bytes)              │
-│   magic:      u32 = 0x45434E53      │  "SCNE" little-endian
-│   version:    u32 = 1               │
-│   entityCount: u32                  │
-├─────────────────────────────────────┤
-│ BinaryWriter section (variable)     │  ← Complete BinaryWriter output
-│   Header(32) + TypeTable +          │    containing all Transform objects
-│   DataSection + Footer(8)           │    (entityCount objects)
-├─────────────────────────────────────┤
-│ Entity metadata (variable)          │
-│   For each entity:                  │
-│     u8  flags (bit0=hasParent,      │
-│               bit1=hasName,         │
-│               bit2=hasTag)          │
-│     [if hasParent] u32 parentIndex  │  0-based index into entity array
-│     [if hasName]   u32 len + char[] │
-│     [if hasTag]    u32 len + char[] │
-└─────────────────────────────────────┘
-```
-
-**Save flow:**
-1. Collect entity metadata into EntitySaveRecord vector, build entity→index map
-2. Use BinaryWriter to serialize all Transforms → get binary section bytes
-3. Prepend SceneHeader (magic + version + entityCount)
-4. Append metadata section (flags + parent index + name/tag strings)
-
-**Load flow:**
-1. Read SceneHeader → validate magic/version → get entityCount
-2. Create entityCount entities via SceneWorld
-3. Create BinaryReader over the BinaryWriter section → read Transforms
-4. Parse metadata section → call SetParent/SetName/SetTag
-
-### Step 1: Create engine/scene/scene_serializer.h
-
-```cpp
-#pragma once
-
-#include "engine/core/reflection/type_registry.h"
-#include "engine/core/error/result.h"
-
-#include <cstddef>
-#include <cstdint>
-#include <span>
-#include <string>
-#include <vector>
-
-namespace duct::ecs { class World; }
-namespace duct::scene { class SceneWorld; }
-
-namespace duct::scene {
-
-// Scene file format constants
-inline constexpr std::uint32_t kSceneMagic = 0x45434E53;  // "SCNE" little-endian
-inline constexpr std::uint32_t kSceneVersion = 1;
-
-// Saves all entities (Transform, Parent, Name, Tag) to a binary format.
-// LocalToWorld, Children, and TransformDirty are NOT serialized — they
-// are rebuilt on load (Children via SetParent, LocalToWorld via
-// ComputeWorldTransforms, TransformDirty is re-added by CreateEntity).
-class SceneSerializer {
-public:
-    explicit SceneSerializer(duct::core::TypeRegistry& registry);
-
-    [[nodiscard]] auto Save(const SceneWorld& sceneWorld)
-        -> duct::Result<std::vector<std::byte>>;
-
-    [[nodiscard]] auto Load(SceneWorld& sceneWorld, std::span<const std::byte> data)
-        -> duct::Result<void>;
-
-private:
-    duct::core::TypeRegistry& registry_;
-};
-
-} // namespace duct::scene
-```
-
-### Step 2: Create engine/scene/scene_serializer.cpp
-
-```cpp
-#include "scene_serializer.h"
-
-#include "engine/scene/scene_world.h"
-#include "engine/scene/components/transform.h"
-#include "engine/scene/components/hierarchy.h"
-#include "engine/scene/components/name_tag.h"
-#include "engine/serialization/binary_writer.h"
-#include "engine/serialization/binary_reader.h"
-#include "engine/serialization/reflection_registry.h"
-
-#include <algorithm>
-#include <unordered_map>
-#include <vector>
-
-namespace duct::scene {
-
-namespace {
-
-// ── Save helpers ──
-
-struct EntitySaveRecord {
-    duct::ecs::EntityHandle parentHandle{};
-    bool hasParent = false;
-    std::string name{};
-    bool hasName = false;
-    std::string tag{};
-    bool hasTag = false;
-};
-
-void AppendU32(std::vector<std::byte>& buf, std::uint32_t v) {
-    buf.push_back(static_cast<std::byte>(v & 0xFF));
-    buf.push_back(static_cast<std::byte>((v >> 8) & 0xFF));
-    buf.push_back(static_cast<std::byte>((v >> 16) & 0xFF));
-    buf.push_back(static_cast<std::byte>((v >> 24) & 0xFF));
-}
-
-void AppendBytes(std::vector<std::byte>& buf, const void* data, std::size_t size) {
-    auto* bytes = static_cast<const std::byte*>(data);
-    buf.insert(buf.end(), bytes, bytes + size);
-}
-
-// ── Load helpers ──
 
 auto ReadU32(std::span<const std::byte> data, std::size_t& offset)
     -> duct::Result<std::uint32_t> {
-    if (offset + 4 > data.size()) {
+    if (offset + sizeof(std::uint32_t) > data.size()) {
         return duct::Result<std::uint32_t>::Err(
-            duct::ErrorCode::InvalidData, "Scene metadata: unexpected end of data");
+            duct::ErrorCode::InvalidData, "Scene data ended while reading u32");
     }
-    std::uint32_t v = static_cast<std::uint32_t>(data[offset]) |
-                      (static_cast<std::uint32_t>(data[offset + 1]) << 8) |
-                      (static_cast<std::uint32_t>(data[offset + 2]) << 16) |
-                      (static_cast<std::uint32_t>(data[offset + 3]) << 24);
-    offset += 4;
-    return duct::Result<std::uint32_t>::Ok(v);
+    std::uint32_t value = static_cast<std::uint32_t>(data[offset]) |
+                          (static_cast<std::uint32_t>(data[offset + 1]) << 8) |
+                          (static_cast<std::uint32_t>(data[offset + 2]) << 16) |
+                          (static_cast<std::uint32_t>(data[offset + 3]) << 24);
+    offset += sizeof(std::uint32_t);
+    return duct::Result<std::uint32_t>::Ok(value);
 }
 
 auto ReadString(std::span<const std::byte> data, std::size_t& offset)
     -> duct::Result<std::string> {
-    auto lenResult = ReadU32(data, offset);
-    if (lenResult.IsErr()) {
+    auto lengthResult = ReadU32(data, offset);
+    if (lengthResult.IsErr()) {
         return duct::Result<std::string>::Err(
-            lenResult.GetError(), std::string(lenResult.GetMessage()));
+            lengthResult.GetError(), std::string(lengthResult.GetMessage()));
     }
-    auto len = lenResult.Unwrap();
-    if (offset + len > data.size()) {
+    auto length = lengthResult.Unwrap();
+    if (offset + length > data.size()) {
         return duct::Result<std::string>::Err(
-            duct::ErrorCode::InvalidData, "Scene metadata: string exceeds buffer");
+            duct::ErrorCode::InvalidData, "Scene string extends beyond data");
     }
-    std::string s(reinterpret_cast<const char*>(data.data() + offset), len);
-    offset += len;
-    return duct::Result<std::string>::Ok(std::move(s));
+    std::string value(reinterpret_cast<const char*>(data.data() + offset), length);
+    offset += length;
+    return duct::Result<std::string>::Ok(std::move(value));
 }
 
 } // namespace
-
-// ═══════════════════════════════════════════════════════════════════════
-// SceneSerializer
-// ═══════════════════════════════════════════════════════════════════════
-
-SceneSerializer::SceneSerializer(duct::core::TypeRegistry& registry)
-    : registry_(registry) {}
-
-auto SceneSerializer::Save(const SceneWorld& sceneWorld)
-    -> duct::Result<std::vector<std::byte>> {
-
-    // Ensure Transform is registered for reflection (idempotent)
-    duct::serial::ReflectionRegistry reflReg(registry_);
-    auto regResult = Transform::RegisterReflection(reflReg);
-    if (regResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(
-            regResult.GetError(), "Failed to register Transform for serialization");
-    }
-
-    const auto& world = sceneWorld.GetWorld();
-
-    // Single-pass collection: gather metadata, handles, and entity→index map
-    // all in one ForEach to guarantee stable ordering.
-    std::vector<EntitySaveRecord> records;
-    std::vector<duct::ecs::EntityHandle> entityOrder;
-    std::unordered_map<duct::ecs::EntityHandle, std::uint32_t,
-                       duct::ecs::EntityHandle::Hash> entityToIndex;
-
-    world.ForEach<const Transform>(
-        [&](duct::ecs::EntityHandle entity, const Transform&) {
-            std::uint32_t idx = static_cast<std::uint32_t>(records.size());
-            entityToIndex[entity] = idx;
-            entityOrder.push_back(entity);
-
-            EntitySaveRecord rec;
-
-            auto parentResult = world.GetComponent<Parent>(entity);
-            if (parentResult.IsOk()) {
-                auto ph = parentResult.Unwrap().get().entity;
-                if (!ph.IsNull()) {
-                    rec.parentHandle = ph;
-                    rec.hasParent = true;
-                }
-            }
-
-            auto nameResult = world.GetComponent<Name>(entity);
-            if (nameResult.IsOk()) {
-                rec.name = nameResult.Unwrap().get().value;
-                rec.hasName = true;
-            }
-
-            auto tagResult = world.GetComponent<Tag>(entity);
-            if (tagResult.IsOk()) {
-                rec.tag = tagResult.Unwrap().get().value;
-                rec.hasTag = true;
-            }
-
-            records.push_back(std::move(rec));
-        });
-
-    // Phase 1: Serialize all Transforms via BinaryWriter
-    duct::serial::BinaryWriter writer(registry_);
-    writer.BeginDocument();
-
-    for (std::uint32_t i = 0; i < records.size(); ++i) {
-        auto transformResult = world.GetComponent<Transform>(entityOrder[i]);
-        if (transformResult.IsErr()) continue;
-        auto writeResult = writer.WriteObject(
-            &transformResult.Unwrap().get(), Transform::StaticTypeHash());
-        if (writeResult.IsErr()) {
-            return duct::Result<std::vector<std::byte>>::Err(
-                writeResult.GetError(), "Failed to write Transform");
-        }
-    }
-
-    auto binarySection = writer.EndDocument();
-    if (binarySection.empty() && records.size() > 0) {
-        return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::InvalidData, "BinaryWriter failed during Transform serialization");
-    }
-
-    // Phase 2: Build the full scene file
-
-    std::vector<std::byte> buffer;
-    std::uint32_t entityCount = static_cast<std::uint32_t>(records.size());
-
-    // SceneHeader
-    AppendU32(buffer, kSceneMagic);       // magic
-    AppendU32(buffer, kSceneVersion);     // version
-    AppendU32(buffer, entityCount);       // entityCount
-    AppendU32(buffer, static_cast<std::uint32_t>(binarySection.size()));
-
-    // BinaryWriter section
-    buffer.insert(buffer.end(), binarySection.begin(), binarySection.end());
-
-    // Entity metadata section
-    // Re-resolve parent indices (entityToIndex maps handle → index)
-    for (std::uint32_t i = 0; i < entityCount; ++i) {
-        std::uint8_t flags = 0;
-        if (records[i].hasParent) flags |= 0x01;
-        if (records[i].hasName)  flags |= 0x02;
-        if (records[i].hasTag)   flags |= 0x04;
-
-        buffer.push_back(static_cast<std::byte>(flags));
-
-        if (records[i].hasParent) {
-            auto it = entityToIndex.find(records[i].parentHandle);
-            std::uint32_t parentIdx = (it != entityToIndex.end()) ? it->second : 0xFFFFFFFFu;
-            AppendU32(buffer, parentIdx);
-        }
-
-        if (records[i].hasName) {
-            AppendU32(buffer, static_cast<std::uint32_t>(records[i].name.size()));
-            AppendBytes(buffer, records[i].name.data(), records[i].name.size());
-        }
-
-        if (records[i].hasTag) {
-            AppendU32(buffer, static_cast<std::uint32_t>(records[i].tag.size()));
-            AppendBytes(buffer, records[i].tag.data(), records[i].tag.size());
-        }
-    }
-
-    return duct::Result<std::vector<std::byte>>::Ok(std::move(buffer));
-}
-
-auto SceneSerializer::Load(SceneWorld& sceneWorld,
-                           std::span<const std::byte> data) -> duct::Result<void> {
-    if (data.size() < 16) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData,
-            "Scene data too small (min 16 bytes for header)");
-    }
-
-    std::size_t offset = 0;
-
-    // Read SceneHeader
-    auto magicResult = ReadU32(data, offset);
-    if (magicResult.IsErr()) return duct::Result<void>::Err(
-        magicResult.GetError(), std::string(magicResult.GetMessage()));
-    if (magicResult.Unwrap() != kSceneMagic) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData, "Not a valid scene file (bad magic)");
-    }
-
-    auto versionResult = ReadU32(data, offset);
-    if (versionResult.IsErr()) return duct::Result<void>::Err(
-        versionResult.GetError(), std::string(versionResult.GetMessage()));
-    if (versionResult.Unwrap() > kSceneVersion) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::SchemaVersionMismatch,
-            "Scene file version is newer than supported");
-    }
-
-    auto entityCountResult = ReadU32(data, offset);
-    if (entityCountResult.IsErr()) return duct::Result<void>::Err(
-        entityCountResult.GetError(), std::string(entityCountResult.GetMessage()));
-    std::uint32_t entityCount = entityCountResult.Unwrap();
-
-    auto binarySizeResult = ReadU32(data, offset);
-    if (binarySizeResult.IsErr()) return duct::Result<void>::Err(
-        binarySizeResult.GetError(), std::string(binarySizeResult.GetMessage()));
-    std::uint32_t binarySectionSize = binarySizeResult.Unwrap();
-
-    // Validate binary section is within buffer
-    std::size_t binaryStart = offset;
-    if (binaryStart + binarySectionSize > data.size()) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData,
-            "Scene data: binary section extends past end of buffer");
-    }
-
-    // Ensure Transform is registered for reflection
-    duct::serial::ReflectionRegistry reflReg(registry_);
-    auto regResult = Transform::RegisterReflection(reflReg);
-    if (regResult.IsErr()) {
-        return duct::Result<void>::Err(
-            regResult.GetError(), "Failed to register Transform for deserialization");
-    }
-
-    // Phase 1: Create entities and read Transforms
-    std::vector<duct::ecs::EntityHandle> loadedEntities;
-    loadedEntities.reserve(entityCount);
-
-    if (entityCount > 0) {
-        auto binarySpan = data.subspan(binaryStart, binarySectionSize);
-        duct::serial::BinaryReader reader(registry_);
-        auto beginResult = reader.BeginDocument(binarySpan);
-        if (beginResult.IsErr()) {
-            return duct::Result<void>::Err(
-                beginResult.GetError(), "Failed to read scene binary section");
-        }
-
-        for (std::uint32_t i = 0; i < entityCount; ++i) {
-            auto entity = sceneWorld.CreateEntity();
-
-            Transform t;
-            auto readResult = reader.ReadObject(&t, Transform::StaticTypeHash());
-            if (readResult.IsErr()) {
-                return duct::Result<void>::Err(
-                    readResult.GetError(), "Failed to read Transform from scene");
-            }
-
-            auto transformResult = sceneWorld.GetWorld().GetComponent<Transform>(entity);
-            if (transformResult.IsOk()) {
-                transformResult.Unwrap().get() = t;
-            }
-
-            loadedEntities.push_back(entity);
-        }
-
-        auto checksumResult = reader.ValidateChecksum();
-        if (checksumResult.IsErr()) {
-            return duct::Result<void>::Err(
-                checksumResult.GetError(), "Scene binary section checksum mismatch");
-        }
-    }
-
-    // Phase 2: Parse entity metadata
-    std::size_t metaOffset = binaryStart + binarySectionSize;
-
-    for (std::uint32_t i = 0; i < entityCount; ++i) {
-        if (metaOffset >= data.size()) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidData, "Scene metadata: unexpected end");
-        }
-
-        std::uint8_t flags = static_cast<std::uint8_t>(data[metaOffset++]);
-
-        // Parent reference
-        if (flags & 0x01) {
-            auto parentIdxResult = ReadU32(data, metaOffset);
-            if (parentIdxResult.IsErr()) {
-                return duct::Result<void>::Err(
-                    parentIdxResult.GetError(),
-                    std::string(parentIdxResult.GetMessage()));
-            }
-            std::uint32_t parentIdx = parentIdxResult.Unwrap();
-            if (parentIdx < entityCount) {
-                (void)sceneWorld.SetParent(loadedEntities[i], loadedEntities[parentIdx]);
-            }
-        }
-
-        // Name
-        if (flags & 0x02) {
-            auto nameResult = ReadString(data, metaOffset);
-            if (nameResult.IsErr()) {
-                return duct::Result<void>::Err(
-                    nameResult.GetError(), std::string(nameResult.GetMessage()));
-            }
-            sceneWorld.SetName(loadedEntities[i], nameResult.Unwrap());
-        }
-
-        // Tag
-        if (flags & 0x04) {
-            auto tagResult = ReadString(data, metaOffset);
-            if (tagResult.IsErr()) {
-                return duct::Result<void>::Err(
-                    tagResult.GetError(), std::string(tagResult.GetMessage()));
-            }
-            (void)sceneWorld.SetTag(loadedEntities[i], tagResult.Unwrap());
-        }
-    }
-
-    return duct::Result<void>::Ok();
-}
-
-} // namespace duct::scene
 ```
 
-### Step 3: Update engine/scene/CMakeLists.txt
-
-Add to library sources:
-```
-    scene_serializer.h
-    scene_serializer.cpp
-```
-
-### Step 4: Create tests/unit/scene/test_scene_serializer.cpp
+Save record shape:
 
 ```cpp
-#include "engine/scene/scene_serializer.h"
+struct EntitySaveRecord {
+    duct::ecs::EntityHandle entity{};
+    duct::ecs::EntityHandle parent{};
+    std::string name{};
+    std::string tag{};
+    bool hasParent = false;
+    bool hasName = false;
+    bool hasTag = false;
+};
+```
+
+Important: collect records in the same order used to write transform objects.
+Use that same order for metadata. Parent lookup must use the final
+`entity -> index` map.
+
+Load shape:
+
+```cpp
+if (sceneWorld.GetWorld().GetEntityCount() != 0) {
+    return duct::Result<void>::Err(
+        duct::ErrorCode::InvalidData, "Scene load requires an empty world");
+}
+```
+
+After reading transforms:
+
+```cpp
+auto transformResult = sceneWorld.GetWorld().GetComponent<Transform>(entity);
+if (transformResult.IsErr()) {
+    return duct::Result<void>::Err(
+        transformResult.GetError(), std::string(transformResult.GetMessage()));
+}
+transformResult.Unwrap().get() = loadedTransform;
+```
+
+Do not ignore `SetParent`, `SetName`, or `SetTag` results during load. Return
+their error upward with context.
+
+### Test CMake Pattern
+
+Use this pattern for each scene test executable:
+
+```cmake
+add_executable(duct_test_scene_components
+    test_scene_components.cpp
+)
+
+target_link_libraries(duct_test_scene_components PRIVATE
+    duct_scene
+)
+
+duct_set_target_warnings(duct_test_scene_components)
+
+add_test(NAME duct_test_scene_components COMMAND duct_test_scene_components)
+set_tests_properties(duct_test_scene_components PROPERTIES LABELS unit)
+```
+
+Repeat for:
+
+- `duct_test_scene_compute_world_transforms`
+- `duct_test_scene_world`
+- `duct_test_scene_serializer`
+
+### Assert-Based Test Skeleton
+
+Scene tests should look like existing ECS/serialization tests:
+
+```cpp
 #include "engine/scene/scene_world.h"
-#include "engine/scene/components/transform.h"
-#include "engine/scene/components/hierarchy.h"
-#include "engine/scene/components/name_tag.h"
-#include "engine/serialization/reflection_registry.h"
 
-#include <doctest/doctest.h>
+#include <cassert>
 
-namespace duct::scene {
-namespace {
+using namespace duct;
 
-TEST_CASE("SceneSerializer: save and load empty scene") {
-    duct::core::TypeRegistry registry;
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
+static void TestCreateEntityAddsSceneComponents() {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
 
-    SceneSerializer serializer(registry);
-
-    auto saveResult = serializer.Save(sceneWorld);
-    REQUIRE(saveResult.IsOk());
-    auto data = saveResult.Unwrap();
-
-    duct::ecs::World loadWorld;
-    SceneWorld loadSceneWorld(loadWorld);
-
-    auto loadResult = serializer.Load(loadSceneWorld, data);
-    REQUIRE(loadResult.IsOk());
-    CHECK(loadWorld.GetEntityCount() == 0);
+    auto entity = sceneWorld.CreateEntity();
+    assert(world.IsEntityValid(entity));
+    assert(world.HasComponent<scene::Transform>(entity));
+    assert(world.HasComponent<scene::LocalToWorld>(entity));
+    assert(world.HasComponent<scene::TransformDirty>(entity));
 }
 
-TEST_CASE("SceneSerializer: save and load entity with Transform") {
-    duct::core::TypeRegistry registry;
-    duct::serial::ReflectionRegistry reflReg(registry);
-    REQUIRE(Transform::RegisterReflection(reflReg).IsOk());
-
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    auto created = sceneWorld.CreateEntity();
-    auto tResult = world.GetComponent<Transform>(created);
-    REQUIRE(tResult.IsOk());
-    tResult.Unwrap().get().position = duct::math::float3{1.0F, 2.0F, 3.0F};
-    tResult.Unwrap().get().scale = duct::math::float3{2.0F, 2.0F, 2.0F};
-
-    SceneSerializer serializer(registry);
-    auto saveResult = serializer.Save(sceneWorld);
-    REQUIRE(saveResult.IsOk());
-    auto data = saveResult.Unwrap();
-
-    duct::ecs::World loadWorld;
-    SceneWorld loadSceneWorld(loadWorld);
-    auto loadResult = serializer.Load(loadSceneWorld, data);
-    REQUIRE(loadResult.IsOk());
-    CHECK(loadWorld.GetEntityCount() == 1);
-
-    // Verify the loaded transform — first entity in the loaded world
-    auto loadedEntities = loadSceneWorld.GetWorld().GetEntityCount();
-    CHECK(loadedEntities == 1);
+int main() {
+    TestCreateEntityAddsSceneComponents();
+    return 0;
 }
-
-TEST_CASE("SceneSerializer: save and load parent-child hierarchy") {
-    duct::core::TypeRegistry registry;
-    duct::serial::ReflectionRegistry reflReg(registry);
-    REQUIRE(Transform::RegisterReflection(reflReg).IsOk());
-
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    auto parent = sceneWorld.CreateEntity();
-    auto child = sceneWorld.CreateEntity();
-    REQUIRE(sceneWorld.SetParent(child, parent).IsOk());
-    sceneWorld.SetName(parent, "ParentEntity");
-    sceneWorld.SetName(child, "ChildEntity");
-
-    SceneSerializer serializer(registry);
-    auto saveResult = serializer.Save(sceneWorld);
-    REQUIRE(saveResult.IsOk());
-    auto data = saveResult.Unwrap();
-
-    duct::ecs::World loadWorld;
-    SceneWorld loadSceneWorld(loadWorld);
-    auto loadResult = serializer.Load(loadSceneWorld, data);
-    REQUIRE(loadResult.IsOk());
-    CHECK(loadWorld.GetEntityCount() == 2);
-
-    // Verify hierarchy was restored
-    auto loadedByName = loadSceneWorld.FindByName("ChildEntity");
-    REQUIRE(!loadedByName.empty());
-    auto loadedChild = loadedByName[0];
-    auto loadedParent = loadSceneWorld.GetParent(loadedChild);
-    REQUIRE(loadedParent.has_value());
-    CHECK(loadSceneWorld.GetName(loadedParent.value()) == "ParentEntity");
-}
-
-TEST_CASE("SceneSerializer: save and load entity with tag") {
-    duct::core::TypeRegistry registry;
-    duct::serial::ReflectionRegistry reflReg(registry);
-    REQUIRE(Transform::RegisterReflection(reflReg).IsOk());
-
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    auto e = sceneWorld.CreateEntity();
-    REQUIRE(sceneWorld.SetTag(e, "Player").IsOk());
-
-    SceneSerializer serializer(registry);
-    auto saveResult = serializer.Save(sceneWorld);
-    REQUIRE(saveResult.IsOk());
-    auto data = saveResult.Unwrap();
-
-    duct::ecs::World loadWorld;
-    SceneWorld loadSceneWorld(loadWorld);
-    auto loadResult = serializer.Load(loadSceneWorld, data);
-    REQUIRE(loadResult.IsOk());
-
-    auto found = loadSceneWorld.FindByTag("Player");
-    REQUIRE(found.has_value());
-}
-
-TEST_CASE("SceneSerializer: load with bad magic returns error") {
-    duct::core::TypeRegistry registry;
-    duct::ecs::World world;
-    SceneWorld sceneWorld(world);
-
-    SceneSerializer serializer(registry);
-
-    // Create invalid data: wrong magic
-    std::vector<std::byte> badData(16, std::byte{0});
-    // magic is at offset 0, leave it as 0x00000000 (not "SCNE")
-
-    auto loadResult = serializer.Load(sceneWorld, badData);
-    CHECK(loadResult.IsErr());
-}
-
-} // namespace
-} // namespace duct::scene
 ```
 
-### Step 5: Build and test
+## Milestone Checklist
 
-```powershell
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_scene
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_scene_serializer
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_scene_serializer
-```
+- [ ] `duct_scene` target builds.
+- [ ] `duct_test_world` and `duct_test_system` pass after migrating off
+      `World::ForEach`.
+- [ ] Serialization supports `float3` reflection and `Quat` reflection/binary
+      round-trip.
+- [ ] `duct_test_scene_components` passes.
+- [ ] `duct_test_scene_compute_world_transforms` passes.
+- [ ] `duct_test_scene_world` passes.
+- [ ] `duct_test_scene_serializer` passes.
+- [ ] Existing serialization and ECS tests still pass.
+- [ ] Full CTest baseline passes.
+- [ ] Include-boundary checker passes.
+- [ ] `engine/scene/**` has no rendering/platform/application/SDL/Vulkan
+      dependency.
 
-### Step 6: Commit
+## Suggested Commit Slices
 
-```bash
-git add engine/scene/scene_serializer.h engine/scene/scene_serializer.cpp engine/scene/CMakeLists.txt tests/unit/scene/
-git commit -m "feat(scene): implement scene binary save/load with two-layer format"
-```
+Use one commit per completed task group:
 
----
+1. `feat(serialization): add scene math property support`
+2. `feat(scene): add scene target and components`
+3. `feat(ecs): add public query helpers`
+4. `feat(scene): compute world transforms`
+5. `feat(scene): add scene world facade`
+6. `feat(scene): add binary scene save load`
+7. `test(scene): add include boundary coverage`
 
-## Task 9: Include Boundary and Final Verification
-
-**Files:**
-- Modify: `tools/check_include_boundaries.py`
-
-**Step 1: Add Scene boundary rules**
-
-Add to the boundary rules in `tools/check_include_boundaries.py`:
-
-```python
-# Scene does not depend on Rendering/Platform/Application
-("engine/scene/**", ["engine/rendering/", "engine/platform/", "engine/application/",
-                      "<vulkan/", "<SDL3/", "<SDL_"]),
-```
-
-**Step 2: Run full verification**
-
-```powershell
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
-python tools\check_include_boundaries.py --root .
-```
-
-**Step 3: Commit**
-
-```bash
-git add tools/check_include_boundaries.py
-git commit -m "feat(scene): add include boundary rules for duct_scene"
-```
-
----
-
-## Milestone: Scene v0 Complete
-
-**Verification checklist:**
-- [ ] `duct_scene` target builds
-- [ ] `duct_test_scene_transform` passes (Transform serialization round-trip, including Quat fields)
-- [ ] `duct_test_scene_hierarchy_components` passes
-- [ ] `duct_test_scene_name_tag` passes
-- [ ] `duct_test_scene_compute_world_transforms` passes (hierarchy + dirty propagation + 3-level depth)
-- [ ] `duct_test_scene_world` passes (facade operations: parent/name/tag/cascade delete/cycle unparent)
-- [ ] `duct_test_scene_serializer` passes (save/load round-trip including hierarchy, name, tag, bad magic error)
-- [ ] All existing tests still pass (no regression)
-- [ ] Include boundary check passes
-- [ ] `duct_scene` depends on `duct_ecs` + `duct_serialization`, not on Rendering/Platform
-
----
+Keep commits focused. Do not combine unrelated formatting or architecture-doc
+rewrites with implementation commits.
 
 ## Change Tracking
 
 | Date | Change | Description |
 |------|--------|-------------|
-| 2026-04-30 | Initial plan | Scene v0 scope defined: Transform hierarchy, Name/Tag, SceneWorld facade, binary save/load |
-| 2026-05-01 | Review fixes | Added Quat serialization support to BinaryWriter/Reader; rewrote Task 8 with clean two-layer scene format; added 3-level hierarchy test; added depth assert; added missing `<algorithm>` includes; fixed EntityHandle ordering in Save |
+| 2026-04-30 | Initial plan | Scene v0 scope defined |
+| 2026-05-01 | Review fixes | Added Quat serialization and two-layer scene format |
+| 2026-05-02 | Executability review | Rewrote plan against current repo APIs, assert-based tests, boundary checker tuple shape, cycle/depth handling, SceneWorld ownership rules, load/save edge cases, and final DoD |
+| 2026-05-02 | ECS query foundation | Added a required ECS public query API task so Scene stays on `duct_ecs` APIs instead of direct EnTT |

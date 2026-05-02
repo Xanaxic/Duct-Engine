@@ -91,11 +91,20 @@ public:
     [[nodiscard]] auto GetSingleton() const -> Result<std::reference_wrapper<const T>>;
 
     // ── Query ──
-    template <typename... Component, typename Fn>
-    void ForEach(Fn&& func);
+    template <typename T>
+    [[nodiscard]] auto TryGetComponent(EntityHandle entity) noexcept -> T*;
+
+    template <typename T>
+    [[nodiscard]] auto TryGetComponent(EntityHandle entity) const noexcept -> const T*;
+
+    template <typename... T>
+    [[nodiscard]] auto HasAllComponents(EntityHandle entity) const noexcept -> bool;
 
     template <typename... Component, typename Fn>
-    void ForEach(Fn&& func) const;
+    void ForEachEntityWith(Fn&& func);
+
+    template <typename... Component, typename Fn>
+    void ForEachEntityWith(Fn&& func) const;
 
     // ── Bulk operations ──
     void Compact();
@@ -223,8 +232,44 @@ auto World::GetSingleton() const -> Result<std::reference_wrapper<const T>> {
     return Result<std::reference_wrapper<const T>>::Ok(std::cref(*ptr));
 }
 
+template <typename T>
+auto World::TryGetComponent(EntityHandle entity) noexcept -> T* {
+    if (entity.index == 0) {
+        return nullptr;
+    }
+    auto e = detail::ToEnttEntity(entity);
+    if (!registry_.valid(e)) {
+        return nullptr;
+    }
+    return registry_.try_get<T>(e);
+}
+
+template <typename T>
+auto World::TryGetComponent(EntityHandle entity) const noexcept -> const T* {
+    if (entity.index == 0) {
+        return nullptr;
+    }
+    auto e = detail::ToEnttEntity(entity);
+    if (!registry_.valid(e)) {
+        return nullptr;
+    }
+    return registry_.try_get<T>(e);
+}
+
+template <typename... T>
+auto World::HasAllComponents(EntityHandle entity) const noexcept -> bool {
+    if (entity.index == 0) {
+        return false;
+    }
+    auto e = detail::ToEnttEntity(entity);
+    if (!registry_.valid(e)) {
+        return false;
+    }
+    return registry_.all_of<T...>(e);
+}
+
 template <typename... Component, typename Fn>
-void World::ForEach(Fn&& func) {
+void World::ForEachEntityWith(Fn&& func) {
     auto view = registry_.view<Component...>();
     view.each([&func](entt::entity e, Component&... comps) {
         func(detail::FromEnttEntity(e), comps...);
@@ -232,7 +277,7 @@ void World::ForEach(Fn&& func) {
 }
 
 template <typename... Component, typename Fn>
-void World::ForEach(Fn&& func) const {
+void World::ForEachEntityWith(Fn&& func) const {
     auto view = registry_.view<Component...>();
     view.each([&func](entt::entity e, const Component&... comps) {
         func(detail::FromEnttEntity(e), comps...);

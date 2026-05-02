@@ -1,6 +1,6 @@
 # Duct Engine
 
-Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前仓库具备完整的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` / `duct_frame_graph` / `duct_gpu_bridge` / `duct_application` 等核心 target、`duct_runtime` / `duct_editor` 两个入口程序、Application 游戏循环、Vulkan 清屏渲染，以及默认启用的单元测试全部通过（另有 3 个 GPU/window 集成测试默认禁用）。
+Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` / `duct_frame_graph` / `duct_gpu_bridge` / `duct_ecs` / `duct_serialization` / `duct_scene` / `duct_application` 等核心 target、`duct_runtime` / `duct_editor` 两个入口程序、Application 游戏循环、Vulkan 清屏渲染，以及默认启用的测试全部通过（另有 3 个 GPU/window 集成测试默认禁用）。
 
 ## 当前状态
 
@@ -23,13 +23,17 @@ Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前�
     - **Textured Quad GPU Integration Test**：全链路验证 shader 采样纹理
     - Include boundary 加固
     - Frame lifecycle failure policy（AbortFrame）
+  - ✅ Phase 2 Engine Core foundations：
+    - `duct_ecs`：EntityHandle、World、System、ECB、ComponentTraits、public query helpers
+    - `duct_serialization`：TypeRegistry reflection macros、BinaryWriter/Reader、schema evolution、Quat/float3 property support
+    - `duct_scene` v0：Transform/Hierarchy/Name/Tag components、SceneWorld、ComputeWorldTransforms、SceneSerializer
 
 ### 项目验证
 
 | 指标 | 状态 |
 | ------ | ------ |
 | 编译 | ✅ 通过 |
-| CTest | ✅ 默认启用测试通过（GPU/window 集成测试 DISABLED） |
+| CTest | ✅ 79 entries registered；76 默认启用测试通过（3 个 GPU/window 集成测试 DISABLED） |
 | CI | ✅ GitHub Actions Windows + Linux |
 | 代码格式 | ✅ .clang-format 规范 |
 | Include Boundary | ✅ check_include_boundaries.py 通过 |
@@ -52,7 +56,7 @@ Duct Engine 是一个已完成 Phase 0 的 C++20 3D 游戏引擎工程。当前�
 
 - GPU/window 集成测试（`duct_test_vulkan_clear`、`duct_test_triangle_frame_graph`、`duct_test_textured_quad`）需要 Vulkan GPU + 显示环境。默认 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。CI 不运行 GPU 测试。
 - 所有 GPU 集成测试已改为 RHI-only（不再 include Vulkan backend）。
-- Phase 2（ECS/PBR/Editor）尚未开始。
+- Phase 2 剩余 Resource pipeline、Scene Renderer/PBR、Post-Processing、ECS Camera、VFX particles 等尚未落地。
 
 ## Agent 代码准则
 

@@ -371,6 +371,13 @@ namespace duct::ecs {
         template<typename... Owned, typename... Get, typename... Exclude>
         auto View(entt::get_t<Get...> = {}, entt::exclude_t<Exclude...> = {});
 
+        // 公共查询辅助（Phase 2+ — 高层模块不应直接使用 EnTT）
+        template<typename T> [[nodiscard]] auto TryGetComponent(EntityHandle entity) noexcept -> T*;
+        template<typename T> [[nodiscard]] auto TryGetComponent(EntityHandle entity) const noexcept -> const T*;
+        template<typename... T> [[nodiscard]] auto HasAllComponents(EntityHandle entity) const noexcept -> bool;
+        template<typename... Component, typename Fn> void ForEachEntityWith(Fn&& func);
+        template<typename... Component, typename Fn> void ForEachEntityWith(Fn&& func) const;
+
         // 生命周期
         void Tick(float dt);
 

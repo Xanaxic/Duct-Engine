@@ -4,6 +4,7 @@
 #include "engine/core/error/assert.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -244,9 +245,30 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop,
     case duct::core::PropertyType::Float4: {
         int count = (prop.type == duct::core::PropertyType::Float2) ? 2 :
                     (prop.type == duct::core::PropertyType::Float3) ? 3 : 4;
-        auto* f = static_cast<const float*>(data);
+        auto byteCount = sizeof(float) * static_cast<std::size_t>(count);
+        if (prop.size < byteCount) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                "Float vector property size is smaller than serialized width");
+        }
+        std::array<float, 4> f{};
+        std::memcpy(f.data(), data, byteCount);
         for (int i = 0; i < count; ++i) {
             std::uint32_t bits;
+            std::memcpy(&bits, &f[i], sizeof(float));
+            WriteU32(bits);
+        }
+        break;
+    }
+    case duct::core::PropertyType::Quat: {
+        constexpr auto kQuatByteCount = sizeof(float) * 4;
+        if (prop.size < kQuatByteCount) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                "Quat property size is smaller than serialized width");
+        }
+        std::array<float, 4> f{};
+        std::memcpy(f.data(), data, kQuatByteCount);
+        for (int i = 0; i < 4; ++i) {
+            std::uint32_t bits = 0;
             std::memcpy(&bits, &f[i], sizeof(float));
             WriteU32(bits);
         }

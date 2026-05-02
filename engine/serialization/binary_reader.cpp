@@ -4,6 +4,7 @@
 #include "engine/core/entity_handle.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <limits>
 
@@ -353,13 +354,35 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop,
     case duct::core::PropertyType::Float4: {
         int count = (prop.type == duct::core::PropertyType::Float2) ? 2 :
                     (prop.type == duct::core::PropertyType::Float3) ? 3 : 4;
-        auto* f = static_cast<float*>(buffer);
+        auto byteCount = sizeof(float) * static_cast<std::size_t>(count);
+        if (prop.size < byteCount) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                "Float vector property size is smaller than serialized width");
+        }
+        std::array<float, 4> f{};
         for (int i = 0; i < count; ++i) {
             auto res = ReadU32(offset);
             if (res.IsErr()) return AsVoidErr(res);
             auto bits = res.Unwrap();
             std::memcpy(&f[i], &bits, sizeof(float));
         }
+        std::memcpy(buffer, f.data(), byteCount);
+        break;
+    }
+    case duct::core::PropertyType::Quat: {
+        constexpr auto kQuatByteCount = sizeof(float) * 4;
+        if (prop.size < kQuatByteCount) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                "Quat property size is smaller than serialized width");
+        }
+        std::array<float, 4> f{};
+        for (int i = 0; i < 4; ++i) {
+            auto res = ReadU32(offset);
+            if (res.IsErr()) return AsVoidErr(res);
+            auto bits = res.Unwrap();
+            std::memcpy(&f[i], &bits, sizeof(float));
+        }
+        std::memcpy(buffer, f.data(), kQuatByteCount);
         break;
     }
     case duct::core::PropertyType::EntityHandle: {
