@@ -1,4 +1,5 @@
 add_library(duct_core STATIC
+    asset_id.h
     core.cpp
     core.h
     entity_handle.h
@@ -88,6 +89,7 @@ endif()
 duct_set_target_warnings(duct_core)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    asset_id.h
     core.cpp
     core.h
     entity_handle.h
