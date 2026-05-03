@@ -11,8 +11,9 @@
 - `04-ecs.md` — 所有数据以 Component 形式存储，通过 System 驱动
 - `02-core-foundation.md` — Math、Job System
 - `14-serialization.md` — Scene v0 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform 与场景元数据；Scene 不拥有序列化格式演进策略
+- `06-resource.md` — MeshRenderer 组件持有 Mesh/Material 的 `ResourceHandle<T>`；Scene 不负责资源加载、GPU 上传或资源序列化
 
-> **Scene 不依赖任何渲染模块。** Scene 负责空间管理、可见性判定、LOD 选择，结果以 ECS Component 形式写入（如 VisibilityState、SelectedLOD），由 Scene Renderer（L5, `03c-rendering-scene.md`）通过 ECS Query 读取。
+> **Scene 不依赖任何渲染模块。** Scene 负责空间管理、可见性判定、LOD 选择，以及定义渲染输入所需的纯数据 Component（如 MeshRenderer）。渲染执行仍由 Scene Renderer（L5, `03c-rendering-scene.md`）通过 ECS Query 读取。
 
 ---
 
@@ -76,6 +77,18 @@ Component LocalToWorld:
   matrix: float4x4
 
 // 由 System "ComputeWorldTransforms" 写入
+```
+
+### MeshRenderer
+
+```
+Component MeshRenderer:
+  meshHandle: ResourceHandle<MeshResource>
+  materialHandle: ResourceHandle<MaterialResource>
+  visible: bool = true
+
+// Null handle 是合法状态；Scene Renderer 跳过未绑定 mesh/material 的实体。
+// 当前 SceneSerializer v0 不序列化 MeshRenderer，等待 ResourceHandle GUID 序列化契约。
 ```
 
 ### Hierarchy

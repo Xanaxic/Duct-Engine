@@ -12,6 +12,7 @@ Verifies that layer dependencies flow in the correct direction:
   engine/serialization     -> (no ECS/rendering/platform/application/SDL/Vulkan/EnTT)
   engine/resource          -> (no rendering/platform/application/ECS/Scene/Serialization/SDL/Vulkan/EnTT)
   tests/unit/resource      -> (same restrictions as engine/resource)
+  tests/unit/scene         -> (same restrictions as engine/scene)
   runtime-app              -> (no engine/rendering/vulkan/**)
 
 Usage:
@@ -251,6 +252,26 @@ RULES: List[Rule] = [
             r'"entt/',
         ],
         "resource unit tests must not include rendering, platform, application, ECS, Scene, Serialization, SDL, Vulkan, or EnTT headers",
+    ),
+    # Scene unit tests must not bypass module boundaries (Scene may include engine/resource/)
+    (
+        "tests/unit/scene/**",
+        [
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/application/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r"<SDL3/",
+            r'"SDL3/',
+            r"<SDL_",
+            r'"SDL_',
+            r"<entt/",
+            r'"entt/',
+            r"<EnTT/",
+            r'"EnTT/',
+        ],
+        "scene unit tests must not include rendering, platform, application, SDL, Vulkan, or EnTT headers",
     ),
 ]
 

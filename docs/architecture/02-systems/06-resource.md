@@ -113,7 +113,7 @@ Cook 流程:
 
 - **执行环境**：引擎进程（`duct_runtime` / `duct_editor`）
 - **职责**：加载 `.ductbundle` 文件，管理资源生命周期
-- **核心组件**：`ResourceHandle<T>`、`AssetRegistry`、异步加载系统
+- **核心组件**：`ResourceHandle<T>`、`AssetRegistry`、`ResourceRegistry`、异步加载系统
 - **功能**：
   - 通过 VFS 加载 `.ductbundle` 文件
   - 异步加载 + GPU 资源创建（通过 GPU Resource Bridge）
@@ -121,6 +121,8 @@ Cook 流程:
   - 显式错误返回（加载失败时返回 `Err`，不自动回退；编辑器层可选 `UnwrapOr` 回退）
 
 > **注意**：Import 和 Cook 属于离线工具链，不在引擎运行时执行。运行时只消费 .ductbundle。离线工具链的详细设计见 [待创建] tools/asset-pipeline.md。
+
+> **当前 v0 实现状态（2026-05-03）：** `duct_resource` 已实现 CPU-only 的 `ResourceHandle<T>`、`ResourceRegistry`、`ResourceBase`、`ResourceTraits<T>`、`RawData`、`MeshResource` 和 `MaterialResource`。`RawData` 可通过 VFS/Registry 加载字节数据；`MeshResource` 和 `MaterialResource` 仅支持程序化构造，`LoadFromBytes()` 返回 `InvalidData`，等待后续 Asset Import/Cook 批次定义稳定二进制格式。
 
 ---
 
@@ -150,7 +152,8 @@ AssetRegistry:
 ```
 template<typename T>
 ResourceHandle<T> {
-    uint64_t id;  // 内部索引
+    uint32 index;
+    uint32 generation;
 }
 
 // 使用
@@ -163,13 +166,21 @@ ResourceHandle<Texture> brickTexture = resources.Load<Texture>("brick_albedo");
 - Debug 名称：`brick_albedo`（方便识别）
 - 显式错误：`Get<T>(handle)` 返回 `Result<T&>`，失败时返回 `Err(AssetNotFound)` / `Err(AssetCorrupted)` / `Err(AssetNotReady)`，不自动回退
 
+### 当前 v0 资源类型
+
+| 类型 | 目标 | 当前能力 | 暂不支持 |
+|------|------|----------|----------|
+| `RawData` | 验证 VFS + Registry + trait 加载链路 | 从字节流构造资源，保留原始数据 | 类型化解析 |
+| `MeshResource` | Scene Renderer v0 的 CPU mesh 输入 | `StaticPbr` 顶点、`uint32` 索引、AABB、SubMesh、程序化构造 | 文件导入、GPU buffer、LOD、meshlet、skinning |
+| `MaterialResource` | Scene Renderer v0 的 CPU material 输入 | albedo/metallic/roughness/normalScale/emissive 因子、程序化构造 | 纹理槽、材质图、GPU descriptor |
+
 #### Handle 生命周期状态机
 
 每个 ResourceHandle 在运行时经历明确定义的状态转换：
 
 ```
 ResourceHandle 状态机:
-  [Null]          Handle 未初始化（id == InvalidHandle）
+  [Null]          Handle 未初始化（index == 0 && generation == 0）
        │
        ▼
   [Loading]       LoadAsync<T>() 已调用, 资源正在加载

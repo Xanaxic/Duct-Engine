@@ -1,6 +1,6 @@
 # DUCT ENGINE — Project Knowledge Base
 
-> Status Update (2026-05-02)
+> Status Update (2026-05-03)
 >
 > The repository is in active implementation. Phase 0 is complete, Phase 1 rendering-core foundations are in place, and Phase 2 engine-core work has started with ECS, Serialization, and Scene v0. For all coding tasks, the authoritative agent behavior and code style rules are:
 > - **Workspace AI entry** (all assistants): `.github/copilot-instructions.md` — short mandatory order + rules; path kept for GitHub Copilot discovery
@@ -10,7 +10,7 @@
 > If any legacy planning text in this file conflicts with those rules, follow the files above.
 
 **Phase:** Phase 2 — Engine Core In Progress (Phase 0 complete; Phase 1 foundations in place)
-**Updated:** 2026-05-02
+**Updated:** 2026-05-03
 **Branch:** main
 
 ## OVERVIEW
@@ -21,7 +21,7 @@ Duct Engine — C++20 3D game engine. PC-only (Windows/Linux). Vulkan 1.3 render
 
 Phase 0 is complete. The repository contains the engine foundation targets, app entry points, Application game loop, Vulkan clear path, Frame Graph/GPU Bridge foundations, ECS, Serialization, Scene v0 foundations, CI/test infrastructure, and 39 architecture design documents in `docs/architecture/`.
 
-Current default CTest registration: 79 total entries, 76 enabled by default, 3 GPU/window integration tests disabled unless GPU presets are used.
+Current default CTest registration: 85 total entries, 82 enabled by default, 3 GPU/window integration tests disabled unless GPU presets are used.
 
 ## STRUCTURE
 
