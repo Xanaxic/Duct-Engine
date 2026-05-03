@@ -38,6 +38,13 @@ enum class ErrorCode : std::uint32_t {
     AssetNotFound,
     AssetCorrupted,
     AssetVersionMismatch,
+
+    // Resource — runtime handle/registry errors (Phase 2+)
+    // Distinct from Asset* codes which cover pipeline/bundle/file-level errors.
+    // Resource* codes cover handle validation, type-checking, and registry state.
+    ResourceNotFound,
+    ResourceTypeMismatch,
+    ResourceNotLoaded,
 };
 
 } // namespace duct
