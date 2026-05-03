@@ -49,3 +49,16 @@ duct_set_target_warnings(duct_test_scene_serializer)
 
 add_test(NAME duct_test_scene_serializer COMMAND duct_test_scene_serializer)
 set_tests_properties(duct_test_scene_serializer PROPERTIES LABELS unit)
+
+add_executable(duct_test_mesh_renderer_component
+    test_mesh_renderer_component.cpp
+)
+
+target_link_libraries(duct_test_mesh_renderer_component PRIVATE
+    duct_scene
+)
+
+duct_set_target_warnings(duct_test_mesh_renderer_component)
+
+add_test(NAME duct_test_mesh_renderer_component COMMAND duct_test_mesh_renderer_component)
+set_tests_properties(duct_test_mesh_renderer_component PROPERTIES LABELS unit)
