@@ -1,0 +1,124 @@
+#include "engine/resource/resource_registry.h"
+
+#include "engine/core/error/assert.h"
+
+namespace duct::resource {
+
+ResourceRegistry::ResourceRegistry(duct::io::VFS& vfs) : vfs_(&vfs) {}
+
+ResourceRegistry::~ResourceRegistry() = default;
+
+ResourceRegistry::ResourceRegistry(ResourceRegistry&& other) noexcept
+    : vfs_(other.vfs_)
+    , slots_(std::move(other.slots_))
+    , freeList_(std::move(other.freeList_))
+    , pathIndex_(std::move(other.pathIndex_))
+    , loadedCount_(other.loadedCount_) {
+    other.vfs_ = nullptr;
+    other.loadedCount_ = 0;
+}
+
+ResourceRegistry& ResourceRegistry::operator=(ResourceRegistry&& other) noexcept {
+    if (this != &other) {
+        vfs_ = other.vfs_;
+        slots_ = std::move(other.slots_);
+        freeList_ = std::move(other.freeList_);
+        pathIndex_ = std::move(other.pathIndex_);
+        loadedCount_ = other.loadedCount_;
+
+        other.vfs_ = nullptr;
+        other.loadedCount_ = 0;
+    }
+    return *this;
+}
+
+auto ResourceRegistry::GetLoadedCount() const noexcept -> std::size_t { return loadedCount_; }
+
+auto ResourceRegistry::GetSlotCount() const noexcept -> std::size_t {
+    return slots_.size();
+}
+
+auto ResourceRegistry::GetVFS() noexcept -> duct::io::VFS& {
+    DUCT_ASSERT(vfs_ != nullptr, "ResourceRegistry::GetVFS called on moved-from registry");
+    return *vfs_;
+}
+
+auto ResourceRegistry::NormalizeResourcePath(std::string_view path) -> Result<std::string> {
+    if (path.empty()) {
+        return Result<std::string>::Err(ErrorCode::InvalidPath, "Resource path is empty");
+    }
+
+    std::string result;
+    result.reserve(path.size() + 1);
+
+    // Ensure leading '/'
+    if (path[0] != '/') {
+        result.push_back('/');
+    }
+
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        char c = path[i];
+        // Normalize backslash to forward slash.
+        if (c == '\\') {
+            c = '/';
+        }
+
+        // Collapse duplicate slashes.
+        if (c == '/' && !result.empty() && result.back() == '/') {
+            continue;
+        }
+
+        result.push_back(c);
+    }
+
+    // Remove trailing slash unless it's the root.
+    if (result.size() > 1 && result.back() == '/') {
+        result.pop_back();
+    }
+
+    // Reject path traversal.
+    if (result.find("/./") != std::string::npos || result.find("/../") != std::string::npos ||
+        result.ends_with("/.") || result.ends_with("/..") || result == "/" ||
+        result == "/." || result == "/..") {
+        if (result == "/") {
+            return Result<std::string>::Err(ErrorCode::InvalidPath, "Resource path is root '/'");
+        }
+        return Result<std::string>::Err(ErrorCode::InvalidPath,
+                                         std::string("Path traversal not allowed: ") +
+                                             std::string(path));
+    }
+
+    return Result<std::string>::Ok(std::move(result));
+}
+
+auto ResourceRegistry::ToSlotIndex(std::uint32_t handleIndex) noexcept -> std::uint32_t {
+    return handleIndex - 1;
+}
+
+auto ResourceRegistry::ToHandleIndex(std::uint32_t slotIndex) noexcept -> std::uint32_t {
+    return slotIndex + 1;
+}
+
+auto ResourceRegistry::ValidateHandle(std::uint32_t handleIndex,
+                                       std::uint32_t generation) const
+    -> Result<std::uint32_t> {
+    if (handleIndex == 0) {
+        return Result<std::uint32_t>::Err(ErrorCode::ResourceNotFound, "Handle index is zero");
+    }
+
+    std::uint32_t slotIdx = ToSlotIndex(handleIndex);
+    if (slotIdx >= slots_.size()) {
+        return Result<std::uint32_t>::Err(ErrorCode::ResourceNotFound,
+                                           "Handle index out of range");
+    }
+
+    const Slot& slot = slots_[slotIdx];
+    if (slot.generation != generation || slot.base == nullptr) {
+        return Result<std::uint32_t>::Err(ErrorCode::ResourceNotFound,
+                                           "Stale handle: generation mismatch or slot empty");
+    }
+
+    return Result<std::uint32_t>::Ok(slotIdx);
+}
+
+} // namespace duct::resource

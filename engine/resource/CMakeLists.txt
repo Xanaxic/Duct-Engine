@@ -1,0 +1,47 @@
+add_library(duct_resource STATIC
+    resource.cpp
+    resource_base.h
+    resource_base.cpp
+    resource_handle.h
+    resource_registry.h
+    resource_registry.cpp
+    resource_traits.h
+    resource_types/raw_data.h
+    resource_types/raw_data.cpp
+)
+
+target_include_directories(duct_resource PUBLIC
+    ${PROJECT_SOURCE_DIR}
+)
+
+target_link_libraries(duct_resource PUBLIC
+    duct_core
+)
+
+target_compile_features(duct_resource PUBLIC cxx_std_20)
+
+target_compile_definitions(duct_resource PUBLIC
+    $<$<CONFIG:Debug>:DUCT_DEBUG>
+    $<$<CONFIG:RelWithDebInfo>:DUCT_DEVELOPMENT>
+    $<$<CONFIG:Release>:DUCT_RELEASE>
+)
+
+if(WIN32)
+    target_compile_definitions(duct_resource PUBLIC DUCT_PLATFORM_WINDOWS)
+elseif(UNIX AND NOT APPLE)
+    target_compile_definitions(duct_resource PUBLIC DUCT_PLATFORM_LINUX)
+endif()
+
+duct_set_target_warnings(duct_resource)
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    resource.cpp
+    resource_base.h
+    resource_base.cpp
+    resource_handle.h
+    resource_registry.h
+    resource_registry.cpp
+    resource_traits.h
+    resource_types/raw_data.h
+    resource_types/raw_data.cpp
+)
