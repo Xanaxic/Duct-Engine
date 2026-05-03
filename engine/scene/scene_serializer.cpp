@@ -3,9 +3,11 @@
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/serialization/asset_reflection_bridge.h"
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
@@ -24,11 +26,12 @@ namespace duct::scene {
 namespace {
 
 constexpr std::uint32_t kSceneMagic = 0x304E4353; // "SCN0" little-endian
-constexpr std::uint32_t kSceneVersion = 1;
+constexpr std::uint32_t kSceneVersion = 2;
 
 constexpr std::uint8_t kFlagHasParent = 1 << 0;
 constexpr std::uint8_t kFlagHasName = 1 << 1;
 constexpr std::uint8_t kFlagHasTag = 1 << 2;
+constexpr std::uint8_t kFlagHasMeshRenderer = 1 << 3;
 
 void AppendU32(std::vector<std::byte>& data, std::uint32_t value) {
     data.push_back(static_cast<std::byte>(value & 0xFF));
@@ -43,8 +46,8 @@ void AppendU8(std::vector<std::byte>& data, std::uint8_t value) {
 
 auto AppendString(std::vector<std::byte>& data, std::string_view value) -> duct::Result<void> {
     if (value.size() > std::numeric_limits<std::uint32_t>::max()) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData, "Scene metadata string too large for scene save");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Scene metadata string too large for scene save");
     }
 
     auto length = static_cast<std::uint32_t>(value.size());
@@ -54,11 +57,10 @@ auto AppendString(std::vector<std::byte>& data, std::string_view value) -> duct:
     return duct::Result<void>::Ok();
 }
 
-auto ReadU32(std::span<const std::byte> data, std::size_t& offset)
-    -> duct::Result<std::uint32_t> {
+auto ReadU32(std::span<const std::byte> data, std::size_t& offset) -> duct::Result<std::uint32_t> {
     if (offset + sizeof(std::uint32_t) > data.size()) {
-        return duct::Result<std::uint32_t>::Err(
-            duct::ErrorCode::InvalidData, "Scene data ended while reading u32");
+        return duct::Result<std::uint32_t>::Err(duct::ErrorCode::InvalidData,
+                                                "Scene data ended while reading u32");
     }
     std::uint32_t value = static_cast<std::uint32_t>(data[offset]) |
                           (static_cast<std::uint32_t>(data[offset + 1]) << 8) |
@@ -68,26 +70,24 @@ auto ReadU32(std::span<const std::byte> data, std::size_t& offset)
     return duct::Result<std::uint32_t>::Ok(value);
 }
 
-auto ReadU8(std::span<const std::byte> data, std::size_t& offset)
-    -> duct::Result<std::uint8_t> {
+auto ReadU8(std::span<const std::byte> data, std::size_t& offset) -> duct::Result<std::uint8_t> {
     if (offset >= data.size()) {
-        return duct::Result<std::uint8_t>::Err(
-            duct::ErrorCode::InvalidData, "Scene data ended while reading u8");
+        return duct::Result<std::uint8_t>::Err(duct::ErrorCode::InvalidData,
+                                               "Scene data ended while reading u8");
     }
     return duct::Result<std::uint8_t>::Ok(static_cast<std::uint8_t>(data[offset++]));
 }
 
-auto ReadString(std::span<const std::byte> data, std::size_t& offset)
-    -> duct::Result<std::string> {
+auto ReadString(std::span<const std::byte> data, std::size_t& offset) -> duct::Result<std::string> {
     auto lengthResult = ReadU32(data, offset);
     if (lengthResult.IsErr()) {
-        return duct::Result<std::string>::Err(
-            lengthResult.GetError(), std::string(lengthResult.GetMessage()));
+        return duct::Result<std::string>::Err(lengthResult.GetError(),
+                                              std::string(lengthResult.GetMessage()));
     }
     auto length = lengthResult.Unwrap();
     if (offset + length > data.size()) {
-        return duct::Result<std::string>::Err(
-            duct::ErrorCode::InvalidData, "Scene string extends beyond data");
+        return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
+                                              "Scene string extends beyond data");
     }
     std::string value(reinterpret_cast<const char*>(data.data() + offset), length);
     offset += length;
@@ -102,6 +102,7 @@ struct EntitySaveRecord {
     bool hasParent = false;
     bool hasName = false;
     bool hasTag = false;
+    bool hasMeshRenderer = false;
 };
 
 } // namespace
@@ -114,16 +115,16 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     serial::ReflectionRegistry refReg(*registry_);
     auto regResult = Transform::RegisterReflection(refReg);
     if (regResult.IsErr()) {
-        return duct::Result<std::vector<std::byte>>::Err(
-            regResult.GetError(), std::string(regResult.GetMessage()));
+        return duct::Result<std::vector<std::byte>>::Err(regResult.GetError(),
+                                                         std::string(regResult.GetMessage()));
     }
 
     auto& world = sceneWorld.GetWorld();
 
     // Collect entity records in order
     std::vector<EntitySaveRecord> records;
-    std::unordered_map<duct::ecs::EntityHandle, std::uint32_t,
-                       duct::ecs::EntityHandle::Hash> entityToIndex;
+    std::unordered_map<duct::ecs::EntityHandle, std::uint32_t, duct::ecs::EntityHandle::Hash>
+        entityToIndex;
 
     world.ForEachEntityWith<const Transform>(
         [&](duct::ecs::EntityHandle entity, const Transform& /*t*/) {
@@ -152,8 +153,8 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
         });
 
     if (records.size() > std::numeric_limits<std::uint32_t>::max()) {
-        return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::InvalidData, "Too many entities for scene save");
+        return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,
+                                                         "Too many entities for scene save");
     }
     auto entityCount = static_cast<std::uint32_t>(records.size());
 
@@ -173,8 +174,8 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
         }
         auto writeRes = transformWriter.WriteObject(transform, Transform::StaticTypeHash());
         if (writeRes.IsErr()) {
-            return duct::Result<std::vector<std::byte>>::Err(
-                writeRes.GetError(), std::string(writeRes.GetMessage()));
+            return duct::Result<std::vector<std::byte>>::Err(writeRes.GetError(),
+                                                             std::string(writeRes.GetMessage()));
         }
     }
     auto transformData = transformWriter.EndDocument();
@@ -183,14 +184,48 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             duct::ErrorCode::InvalidData, "Transform section too large for scene save");
     }
 
+    // Register MeshRenderer reflection (idempotent)
+    auto meshRegResult = MeshRenderer::RegisterReflection(refReg);
+    if (meshRegResult.IsErr()) {
+        return duct::Result<std::vector<std::byte>>::Err(meshRegResult.GetError(),
+                                                         std::string(meshRegResult.GetMessage()));
+    }
+
+    // Build MeshRenderer section using BinaryWriter
+    serial::BinaryWriter meshWriter(*registry_);
+    meshWriter.BeginDocument();
+    for (auto& rec : records) {
+        auto* meshRenderer = world.TryGetComponent<MeshRenderer>(rec.entity);
+        if (meshRenderer != nullptr) {
+            rec.hasMeshRenderer = true;
+            auto writeRes = meshWriter.WriteObject(meshRenderer, MeshRenderer::StaticTypeHash());
+            if (writeRes.IsErr()) {
+                return duct::Result<std::vector<std::byte>>::Err(
+                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+            }
+        } else {
+            // Write a default MeshRenderer placeholder so we always have entityCount objects.
+            MeshRenderer defaultMR;
+            auto writeRes = meshWriter.WriteObject(&defaultMR, MeshRenderer::StaticTypeHash());
+            if (writeRes.IsErr()) {
+                return duct::Result<std::vector<std::byte>>::Err(
+                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+            }
+        }
+    }
+    auto meshData = meshWriter.EndDocument();
+    if (meshData.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::InvalidData, "MeshRenderer section too large for scene save");
+    }
+
     // Verify parent indices are valid
     for (auto& rec : records) {
         if (rec.hasParent) {
             auto it = entityToIndex.find(rec.parent);
             if (it == entityToIndex.end()) {
                 return duct::Result<std::vector<std::byte>>::Err(
-                    duct::ErrorCode::InvalidData,
-                    "Parent entity not found in save set");
+                    duct::ErrorCode::InvalidData, "Parent entity not found in save set");
             }
         }
     }
@@ -208,12 +243,22 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     // Transform section
     data.insert(data.end(), transformData.begin(), transformData.end());
 
+    // MeshRenderer section
+    auto meshSectionSize = static_cast<std::uint32_t>(meshData.size());
+    AppendU32(data, meshSectionSize);
+    data.insert(data.end(), meshData.begin(), meshData.end());
+
     // Metadata section
     for (auto& rec : records) {
         std::uint8_t flags = 0;
-        if (rec.hasParent) flags |= kFlagHasParent;
-        if (rec.hasName) flags |= kFlagHasName;
-        if (rec.hasTag) flags |= kFlagHasTag;
+        if (rec.hasParent)
+            flags |= kFlagHasParent;
+        if (rec.hasName)
+            flags |= kFlagHasName;
+        if (rec.hasTag)
+            flags |= kFlagHasTag;
+        if (rec.hasMeshRenderer)
+            flags |= kFlagHasMeshRenderer;
         AppendU8(data, flags);
 
         if (rec.hasParent) {
@@ -244,14 +289,14 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
     // Require empty world
     if (world.GetEntityCount() != 0) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData, "Scene load requires an empty world");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Scene load requires an empty world");
     }
 
     // Validate minimum header size
     if (data.size() < 16) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData, "Data too small for scene header");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Data too small for scene header");
     }
 
     std::size_t offset = 0;
@@ -291,16 +336,15 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
     // Validate bounds
     if (offset + transformSectionSize > data.size()) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData, "Transform section extends beyond data");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Transform section extends beyond data");
     }
 
     // Register Transform reflection idempotently
     serial::ReflectionRegistry refReg(*registry_);
     auto regResult = Transform::RegisterReflection(refReg);
     if (regResult.IsErr()) {
-        return duct::Result<void>::Err(
-            regResult.GetError(), std::string(regResult.GetMessage()));
+        return duct::Result<void>::Err(regResult.GetError(), std::string(regResult.GetMessage()));
     }
 
     // Read transform section via BinaryReader
@@ -308,20 +352,75 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     std::span<const std::byte> transformSpan(data.data() + offset, transformSectionSize);
     auto beginRes = transformReader.BeginDocument(transformSpan);
     if (beginRes.IsErr()) {
-        return duct::Result<void>::Err(
-            beginRes.GetError(), std::string(beginRes.GetMessage()));
+        return duct::Result<void>::Err(beginRes.GetError(), std::string(beginRes.GetMessage()));
     }
     if (transformReader.GetObjectCount() != entityCount) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData, "Transform object count mismatch");
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Transform object count mismatch");
     }
     auto checksumRes = transformReader.ValidateChecksum();
     if (checksumRes.IsErr()) {
-        return duct::Result<void>::Err(
-            checksumRes.GetError(), std::string(checksumRes.GetMessage()));
+        return duct::Result<void>::Err(checksumRes.GetError(),
+                                       std::string(checksumRes.GetMessage()));
     }
 
     offset += transformSectionSize;
+
+    // Read MeshRenderer section (v2+)
+    std::vector<MeshRenderer> loadedMeshRenderers;
+    if (version >= 2) {
+        // Register MeshRenderer reflection (idempotent)
+        auto meshRegResult = MeshRenderer::RegisterReflection(refReg);
+        if (meshRegResult.IsErr()) {
+            return duct::Result<void>::Err(meshRegResult.GetError(),
+                                           std::string(meshRegResult.GetMessage()));
+        }
+
+        auto meshSizeRes = ReadU32(data, offset);
+        if (meshSizeRes.IsErr()) {
+            return duct::Result<void>::Err(meshSizeRes.GetError(),
+                                           std::string(meshSizeRes.GetMessage()));
+        }
+        auto meshSectionSize = meshSizeRes.Unwrap();
+
+        if (offset + meshSectionSize > data.size()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "MeshRenderer section extends beyond data");
+        }
+
+        serial::BinaryReader meshReader(*registry_);
+        std::span<const std::byte> meshSpan(data.data() + offset, meshSectionSize);
+        auto meshBeginRes = meshReader.BeginDocument(meshSpan);
+        if (meshBeginRes.IsErr()) {
+            return duct::Result<void>::Err(meshBeginRes.GetError(),
+                                           std::string(meshBeginRes.GetMessage()));
+        }
+        if (meshReader.GetObjectCount() != entityCount) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "MeshRenderer object count mismatch");
+        }
+        auto meshChecksumRes = meshReader.ValidateChecksum();
+        if (meshChecksumRes.IsErr()) {
+            return duct::Result<void>::Err(meshChecksumRes.GetError(),
+                                           std::string(meshChecksumRes.GetMessage()));
+        }
+
+        loadedMeshRenderers.resize(entityCount);
+        for (std::uint32_t i = 0; i < entityCount; ++i) {
+            auto readRes =
+                meshReader.ReadObject(&loadedMeshRenderers[i], MeshRenderer::StaticTypeHash());
+            if (readRes.IsErr()) {
+                return duct::Result<void>::Err(readRes.GetError(),
+                                               std::string(readRes.GetMessage()));
+            }
+        }
+        if (!meshReader.HasReadAllObjects()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "MeshRenderer section contains unread object payload");
+        }
+
+        offset += meshSectionSize;
+    }
 
     auto failAfterMutation = [&](duct::ErrorCode code, std::string message) -> duct::Result<void> {
         world.Clear();
@@ -345,6 +444,10 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
         auto& existingTransform = world.GetComponent<Transform>(entity).Unwrap().get();
         existingTransform = loadedTransform;
+    }
+    if (!transformReader.HasReadAllObjects()) {
+        return failAfterMutation(duct::ErrorCode::InvalidData,
+                                 "Transform section contains unread object payload");
     }
 
     // Read metadata
@@ -400,6 +503,14 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
             auto setTagRes = sceneWorld.SetTag(entity, tagRes.Unwrap());
             if (setTagRes.IsErr()) {
                 return failAfterMutation(setTagRes.GetError(), std::string(setTagRes.GetMessage()));
+            }
+        }
+
+        if ((flags & kFlagHasMeshRenderer) != 0 && !loadedMeshRenderers.empty()) {
+            auto& mr = loadedMeshRenderers[i];
+            auto addResult = world.AddComponent<MeshRenderer>(entity, std::move(mr));
+            if (addResult.IsErr()) {
+                return failAfterMutation(addResult.GetError(), std::string(addResult.GetMessage()));
             }
         }
     }

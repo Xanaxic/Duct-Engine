@@ -4,6 +4,7 @@ add_library(duct_scene STATIC
     components/transform.cpp
     components/hierarchy.h
     components/mesh_renderer.h
+    components/mesh_renderer.cpp
     components/name_tag.h
     systems/compute_world_transforms.h
     systems/compute_world_transforms.cpp
@@ -11,6 +12,7 @@ add_library(duct_scene STATIC
     scene_world.cpp
     scene_serializer.h
     scene_serializer.cpp
+    serialization/asset_reflection_bridge.h
 )
 
 target_include_directories(duct_scene PUBLIC
@@ -45,6 +47,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     components/transform.cpp
     components/hierarchy.h
     components/mesh_renderer.h
+    components/mesh_renderer.cpp
     components/name_tag.h
     systems/compute_world_transforms.h
     systems/compute_world_transforms.cpp
@@ -52,4 +55,5 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     scene_world.cpp
     scene_serializer.h
     scene_serializer.cpp
+    serialization/asset_reflection_bridge.h
 )

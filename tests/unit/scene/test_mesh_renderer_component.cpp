@@ -1,50 +1,56 @@
+#include "engine/core/asset_id.h"
+#include "engine/resource/resource_ref.h"
 #include "engine/scene/components/mesh_renderer.h"
 
 #include <cassert>
 #include <type_traits>
 
+// Forward-declare resource types (full headers not needed for test)
+namespace duct::resource {
+class MeshResource;
+class MaterialResource;
+} // namespace duct::resource
+
 static void TestMeshRendererDefault() {
     duct::scene::MeshRenderer renderer;
 
-    assert(renderer.meshHandle.IsNull());
-    assert(renderer.materialHandle.IsNull());
+    assert(renderer.meshRef.IsNull());
+    assert(renderer.materialRef.IsNull());
     assert(renderer.visible == true);
 }
 
-static void TestMeshRendererHandleAssignment() {
+static void TestMeshRendererRefAssignment() {
     duct::scene::MeshRenderer renderer;
 
-    duct::resource::ResourceHandle<duct::resource::MeshResource> meshH;
-    meshH.index = 42;
-    meshH.generation = 1;
+    duct::resource::ResourceRef<duct::resource::MeshResource> meshRef;
+    meshRef.assetId = duct::core::AssetId{42, 1};
 
-    duct::resource::ResourceHandle<duct::resource::MaterialResource> matH;
-    matH.index = 7;
-    matH.generation = 3;
+    duct::resource::ResourceRef<duct::resource::MaterialResource> matRef;
+    matRef.assetId = duct::core::AssetId{7, 3};
 
-    renderer.meshHandle = meshH;
-    renderer.materialHandle = matH;
+    renderer.meshRef = meshRef;
+    renderer.materialRef = matRef;
 
-    assert(!renderer.meshHandle.IsNull());
-    assert(renderer.meshHandle.index == 42);
-    assert(renderer.meshHandle.generation == 1);
-    assert(!renderer.materialHandle.IsNull());
-    assert(renderer.materialHandle.index == 7);
-    assert(renderer.materialHandle.generation == 3);
+    assert(!renderer.meshRef.IsNull());
+    assert(renderer.meshRef.assetId.hi == 42);
+    assert(renderer.meshRef.assetId.lo == 1);
+    assert(!renderer.materialRef.IsNull());
+    assert(renderer.materialRef.assetId.hi == 7);
+    assert(renderer.materialRef.assetId.lo == 3);
 }
 
-static void TestMeshRendererHandleTypeSafety() {
-    using MeshHandle = duct::resource::ResourceHandle<duct::resource::MeshResource>;
-    using MaterialHandle = duct::resource::ResourceHandle<duct::resource::MaterialResource>;
+static void TestMeshRendererRefTypeSafety() {
+    using MeshRef = duct::resource::ResourceRef<duct::resource::MeshResource>;
+    using MaterialRef = duct::resource::ResourceRef<duct::resource::MaterialResource>;
 
-    static_assert(!std::is_assignable_v<MaterialHandle&, MeshHandle>);
-    static_assert(!std::is_assignable_v<MeshHandle&, MaterialHandle>);
+    static_assert(!std::is_assignable_v<MaterialRef&, MeshRef>);
+    static_assert(!std::is_assignable_v<MeshRef&, MaterialRef>);
 
-    MeshHandle meshH = MeshHandle::Null();
-    MaterialHandle matH = MaterialHandle::Null();
+    MeshRef meshRef = MeshRef::Null();
+    MaterialRef matRef = MaterialRef::Null();
 
-    assert(meshH.IsNull());
-    assert(matH.IsNull());
+    assert(meshRef.IsNull());
+    assert(matRef.IsNull());
 }
 
 static void TestMeshRendererVisible() {
@@ -60,8 +66,8 @@ static void TestMeshRendererVisible() {
 
 int main() {
     TestMeshRendererDefault();
-    TestMeshRendererHandleAssignment();
-    TestMeshRendererHandleTypeSafety();
+    TestMeshRendererRefAssignment();
+    TestMeshRendererRefTypeSafety();
     TestMeshRendererVisible();
     return 0;
 }
