@@ -6,6 +6,7 @@ add_library(duct_core STATIC
     error/error.cpp
     error/error_code.h
     error/result.h
+    hash/stable_type_hash.h
     math/color.h
     math/constants.h
     math/curves.h
@@ -94,6 +95,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     error/error.cpp
     error/error_code.h
     error/result.h
+    hash/stable_type_hash.h
     math/color.h
     math/constants.h
     math/curves.h
