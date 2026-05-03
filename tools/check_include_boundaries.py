@@ -2,12 +2,17 @@
 """Dependency boundary checker for Duct Engine.
 
 Verifies that layer dependencies flow in the correct direction:
-  engine/core       -> (no SDL, Vulkan, EnTT in public headers)
-  engine/platform   -> (no RHI headers in public headers)
-    engine/rendering/rhi -> (no SDL or Vulkan in public headers)
-    engine/rendering/frame_graph -> (no Vulkan backend includes)
-    engine/rendering/gpu_bridge -> (no Vulkan backend includes)
-  runtime-app       -> (no engine/rendering/vulkan/**)
+  engine/core              -> (no SDL, Vulkan, EnTT)
+  engine/platform/*.h      -> (no RHI, Vulkan)
+  engine/rendering/rhi/*.h -> (no SDL or Vulkan)
+  engine/rendering/frame_graph -> (no Vulkan)
+  engine/rendering/gpu_bridge  -> (no Vulkan, ECS, Resource, Scene)
+  engine/ecs               -> (no rendering/platform/application/SDL/Vulkan/EnTT)
+  engine/scene             -> (no rendering/platform/application/SDL/Vulkan/EnTT)
+  engine/serialization     -> (no ECS/rendering/platform/application/SDL/Vulkan/EnTT)
+  engine/resource          -> (no rendering/platform/application/ECS/Scene/Serialization/SDL/Vulkan/EnTT)
+  tests/unit/resource      -> (same restrictions as engine/resource)
+  runtime-app              -> (no engine/rendering/vulkan/**)
 
 Usage:
     python tools/check_include_boundaries.py [--root DIR]
@@ -204,6 +209,48 @@ RULES: List[Rule] = [
             r'"entt/',
         ],
         "engine/serialization must not include ECS, rendering, platform, application, SDL, Vulkan, or EnTT headers",
+    ),
+    # Resource (L4) must NOT include rendering, platform, application, ECS, Scene, or Serialization headers
+    (
+        "engine/resource/**",
+        [
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/application/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/serialization/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r"<SDL3/",
+            r'"SDL3/',
+            r"<SDL_",
+            r'"SDL_',
+            r"<entt/",
+            r'"entt/',
+            r"<EnTT/",
+            r'"EnTT/',
+        ],
+        "engine/resource must not include rendering, platform, application, ECS, Scene, Serialization, SDL, Vulkan, or EnTT headers",
+    ),
+    # Resource unit tests must not bypass module boundaries
+    (
+        "tests/unit/resource/**",
+        [
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/application/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/serialization/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r"<SDL3/",
+            r'"SDL3/',
+            r"<entt/",
+            r'"entt/',
+        ],
+        "resource unit tests must not include rendering, platform, application, ECS, Scene, Serialization, SDL, Vulkan, or EnTT headers",
     ),
 ]
 
