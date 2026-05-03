@@ -20,7 +20,7 @@
 | 4 | GPU Resource Bridge | L2b | `01-core/03b-gpu-resource-bridge.md` | `duct_gpu_bridge` | `duct_core`, `duct_rhi` | GPU 资源生命周期、Upload Queue、Bindless、Pipeline Cache |
 | 5 | ECS (EnTT) | L3 | `01-core/04-ecs.md` | `duct_ecs` | `duct_core` | ECS (EnTT)、System DAG、Query、World、Prefab |
 | 6 | Serialization | L3 | `01-core/14-serialization.md` | `duct_serialization` | `duct_core` | 反射、Binary/TOML 序列化、Schema Evolution |
-| 7 | Resource | L4 | `02-systems/06-resource.md` | `duct_resource` | **v0 当前：** `duct_core`<br>**完整规划：** `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | 资产管线、异步加载、GUID、Bundle。v0 已落地 CPU-only ResourceHandle/ResourceRegistry/RawData/MeshResource/MaterialResource 核心，尚未接入 ECS/GPU Bridge/Serialization |
+| 7 | Resource | L4 | `02-systems/06-resource.md` | `duct_resource` | **v0 当前：** `duct_core`<br>**完整规划：** `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | 资产管线、异步加载、GUID、Bundle。v0 已落地 CPU-only ResourceHandle/ResourceRef/ResourceRegistry/RawData/MeshResource/MaterialResource/TextureResource 核心 + AssetRegistry v0；尚未接入 ECS/GPU Bridge/Serialization |
 | 8 | Post-Processing | L4 | `02-systems/16-post-processing.md` | `duct_postprocess` | `duct_rhi` | Bloom、TAA、DOF、SSAO、SSR、Tonemapping |
 | 9 | Scene | L5 | `02-systems/05-scene-world.md` | `duct_scene` | `duct_ecs`, `duct_serialization`, `duct_resource` | Transform 层级、SceneWorld、Transform 序列化、MeshRenderer；通过依赖项传递获得 Core |
 | 10 | VFX | L5 | `02-systems/vfx-particles.md` | `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | GPU Compute 粒子、Emitter ECS、CPU 回退 |
@@ -106,7 +106,7 @@
 |------|------|
 | **Scene ↛ Scene Renderer** | Scene (L5) 不依赖 Scene Renderer (L5)。两者同层，单向依赖：Scene 写入 VisibilityState，Renderer 通过 ECS Query 只读消费。数据流单向：Scene → Renderer。与 L3 的 ECS/Serialization 同层关系一致 |
 | **ECS ↛ Serialization** | ECS (L3) 不依赖 Serialization (L3)。两者通过 Core Foundation 的 TypeRegistry 解耦——ECS 注册 Component 类型信息，Serialization 读取类型信息实现序列化。同层松耦合 |
-| **Serialization ↛ Resource** | Serialization (L3) 不直接依赖 Resource (L4)。ResourceHandle/GUID 转换通过前向声明和延迟解析实现，不引入编译期依赖 |
+| **Serialization ↛ Resource** | Serialization (L3) 不直接依赖 Resource (L4)。`AssetId` 下沉到 Core；`ResourceRef<T>` 的反射映射由 Scene 层桥接，不引入 Serialization→Resource 编译期依赖 |
 | **RHI 不依赖 ECS/Resource/Scene** | RHI (L2a) 依赖 Core、Platform 和 Vulkan，但不依赖 ECS、Resource、Scene。RHI 可独立于 ECS 先行构建 |
 | **GPU Bridge 不依赖 ECS** | GPU Bridge (L2b) 依赖 Core + RHI，不依赖 ECS/Resource/Scene。L2 层完全独立于 L3 |
 | **Platform/Core 启动边界** | 当前 CMake 中 `duct_platform` 依赖 `duct_core` 以复用 Result/Log/Assert。该例外只允许基础类型复用，不允许 Platform 调用 RHI、ECS、Resource 或更高层功能 |

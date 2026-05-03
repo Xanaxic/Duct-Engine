@@ -9,8 +9,8 @@
 >
 > If any legacy planning text in this file conflicts with those rules, follow the files above.
 
-**Phase:** Phase 2 — Engine Core In Progress (Phase 0 complete; Phase 1 foundations in place)
-**Updated:** 2026-05-03
+**Phase:** Phase 2 — Engine Core In Progress (ECS, Serialization, Scene, Resource v0 with AssetId/ResourceRef/TextureResource)
+**Updated:** 2026-05-04
 **Branch:** main
 
 ## OVERVIEW
@@ -21,7 +21,7 @@ Duct Engine — C++20 3D game engine. PC-only (Windows/Linux). Vulkan 1.3 render
 
 Phase 0 is complete. The repository contains the engine foundation targets, app entry points, Application game loop, Vulkan clear path, Frame Graph/GPU Bridge foundations, ECS, Serialization, Scene v0 foundations, CI/test infrastructure, and 39 architecture design documents in `docs/architecture/`.
 
-Current default CTest registration: 85 total entries, 82 enabled by default, 3 GPU/window integration tests disabled unless GPU presets are used.
+Current default CTest registration: 90 total entries, 87 enabled by default, 3 GPU/window integration tests disabled unless GPU presets are used.
 
 ## STRUCTURE
 

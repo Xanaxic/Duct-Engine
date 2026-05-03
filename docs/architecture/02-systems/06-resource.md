@@ -122,7 +122,7 @@ Cook 流程:
 
 > **注意**：Import 和 Cook 属于离线工具链，不在引擎运行时执行。运行时只消费 .ductbundle。离线工具链的详细设计见 [待创建] tools/asset-pipeline.md。
 
-> **当前 v0 实现状态（2026-05-03）：** `duct_resource` 已实现 CPU-only 的 `ResourceHandle<T>`、`ResourceRegistry`、`ResourceBase`、`ResourceTraits<T>`、`RawData`、`MeshResource` 和 `MaterialResource`。`RawData` 可通过 VFS/Registry 加载字节数据；`MeshResource` 和 `MaterialResource` 仅支持程序化构造，`LoadFromBytes()` 返回 `InvalidData`，等待后续 Asset Import/Cook 批次定义稳定二进制格式。
+> **当前 v0 实现状态（2026-05-04）：** `duct_core` 新增 `AssetId`（128-bit 资源身份类型，含 `AssetIdHash`）。`duct_resource` 已实现：`ResourceHandle<T>`（运行时 handle）、`ResourceRef<T>`（持久 AssetId + 缓存 handle）、`ResourceRegistry`（VFS 路径加载）、`ResourceBase`、`ResourceTraits<T>`、`RawData`、`MeshResource`、`MaterialResource`（含 `MaterialTextureSlots`，通过 `ResourceRef<TextureResource>` 引用纹理）、`AssetRegistry` v0（`AssetId`→path/typeHash 映射，不做自动 Resolve/Load）、`TextureResource`（CPU 侧 byte storage + format enum，RGBA8 UNorm/SRGB）。`RawData` 可通过 VFS/Registry 加载字节数据；`MeshResource` / `MaterialResource` / `TextureResource` 仅支持程序化构造，`LoadFromBytes()` 返回 `InvalidData`，等待后续 Asset Import/Cook 批次定义稳定二进制格式。
 
 ---
 
@@ -173,6 +173,7 @@ ResourceHandle<Texture> brickTexture = resources.Load<Texture>("brick_albedo");
 | `RawData` | 验证 VFS + Registry + trait 加载链路 | 从字节流构造资源，保留原始数据 | 类型化解析 |
 | `MeshResource` | Scene Renderer v0 的 CPU mesh 输入 | `StaticPbr` 顶点、`uint32` 索引、AABB、SubMesh、程序化构造 | 文件导入、GPU buffer、LOD、meshlet、skinning |
 | `MaterialResource` | Scene Renderer v0 的 CPU material 输入 | albedo/metallic/roughness/normalScale/emissive 因子、程序化构造 | 纹理槽、材质图、GPU descriptor |
+| `TextureResource` | GPU 纹理输入 | width/height/format/pixels (CPU byte storage) | GPU upload、streaming、compression |
 
 #### Handle 生命周期状态机
 
@@ -210,9 +211,24 @@ ResourceHandle 状态机:
   handle.GetState() → ResourceState  // 完整枚举
 ```
 
+### ResourceRef vs ResourceHandle 边界
+
+| 类型 | 所属 | 职责 | 序列化 |
+|------|------|------|--------|
+| `ResourceHandle<T>` | Resource L4 | 运行时 handle {index, generation}，由 ResourceRegistry 管理生命周期 | 不可（缺 GUID） |
+| `ResourceRef<T>` | Resource L4 | 持久身份 AssetId + 可选缓存 handle | 可（AssetId 16 bytes，通过 PropertyType::AssetId） |
+| `AssetId` | Core L1 | 128-bit 资源身份（hi/lo uint64_t） | 可（BinaryWriter/Reader 直接支持） |
+
+使用原则：
+- **序列化/持久化场景**（组件字段、场景文件、Asset 引用）→ `ResourceRef<T>`
+- **运行时资源管理场景**（加载、生命周期、缓存查找）→ `ResourceHandle<T>`
+- `ResourceRef<T>` 的 `cachedHandle` 是 mutable 的，允许通过 const getter 填充缓存；序列化时只写入 `assetId`（16 bytes），`cachedHandle` 不参与序列化
+
 ---
 
 ## Asset Registry（资产注册表）
+
+> **v0 状态：** AssetRegistry v0 已实现 Identity→Path 映射（RegisterAsset / IsRegistered / GetPath / Unregister），不做自动 Resolve/Load（属于异步加载批次）。错误语义：null AssetId → InvalidData、empty path → InvalidPath、zero typeHash → InvalidData、重复注册 → AlreadyExists、查询不存在 → AssetNotFound。以下完整设计描述未来 Phase 3+ 目标。
 
 Asset Registry 是资源系统的中心索引，记录所有已知资源的元数据和状态。
 
@@ -471,40 +487,40 @@ Total: 7 resources, 58.7MB CPU, 42.3MB GPU
 
 ## Cross-Resource References（跨资源引用）
 
-资源系统中的引用以 GUID 为核心，而非指针或路径，实现完全解耦的跨资源引用。
+资源系统中的引用以稳定资产身份为核心，而非指针或路径，实现完全解耦的跨资源引用。当前 v0 代码使用 `AssetId` + `ResourceRef<T>`；完整资产管线文档中提到的 GUID 可视为后续 AssetId 的外部表示/导入层语义。
 
-### GUID 引用模型
+### AssetId 引用模型
 
 ```
 引用链条示例:
 
   Scene Entity Component:
-    MeshComponent {
-      meshHandle: ResourceHandle<Mesh>     // → GUID: mesh_001
-    }
+  MeshComponent {
+      meshRef: ResourceRef<Mesh>           // → AssetId: mesh_001
+  }
 
-  Mesh (GUID: mesh_001) 的元数据:
+  Mesh (AssetId: mesh_001) 的元数据:
     materialSlots:
-      - slot "body": GUID mat_body        // → Material
-      - slot "eyes": GUID mat_eyes        // → Material
+      - slot "body": AssetId mat_body     // → Material
+      - slot "eyes": AssetId mat_eyes     // → Material
 
-  Material (GUID: mat_body) 的参数:
+  Material (AssetId: mat_body) 的参数:
     textures:
-      "albedo":   GUID tex_brick_albedo   // → Texture
-      "normal":   GUID tex_brick_normal   // → Texture
-      "roughness": GUID tex_brick_rough   // → Texture
+      "albedo":   AssetId tex_brick_albedo // → Texture
+      "normal":   AssetId tex_brick_normal // → Texture
+      "roughness": AssetId tex_brick_rough // → Texture
 
-  Texture (GUID: tex_brick_albedo):
+  Texture (AssetId: tex_brick_albedo):
     (GPU 资源, 无进一步引用)
 ```
 
 所有引用最终通过 AssetRegistry 解析：
 
 ```cpp
-// 解析 Mesh → Material 引用
-auto& mesh = registry.Get<Mesh>(meshHandle).Unwrap();
+// 解析 Mesh → Material 引用（后续 Resolve/async loading 批次）
+auto& mesh = registry.Get<Mesh>(meshRef.GetCachedHandle()).Unwrap();
 for (auto& slot : mesh.GetMaterialSlots()) {
-    auto materialHandle = registry.Resolve<Material>(slot.materialGuid);
+    auto materialHandle = registry.Resolve<Material>(slot.materialRef.assetId);
     // materialHandle 在首次使用时触发异步加载
 }
 ```
@@ -519,7 +535,7 @@ per-resource 引用计数:
   weakRefs:   atomic<uint32>   // 弱引用：持有者不阻止卸载，但需要收到卸载通知
 
 强引用来源:
-  - ECS Component 中的 ResourceHandle<T> (如 MeshComponent.meshHandle)
+  - ECS Component 中的 ResourceRef<T> / 已解析 ResourceHandle<T> (如 MeshRenderer.meshRef)
   - 其他资源的 Hard 依赖（如 Mesh → Material）
   - 脚本中的资源变量
   - Editor 预览窗口

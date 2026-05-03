@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Duct Engine — C++20 3D game engine (PC: Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, ECS (EnTT-based), Jolt Physics, Lua scripting, ImGui editor + runtime UI. **Phase 0 is complete** (Tasks 0-13); Phase 1 rendering-core work is underway.
+Duct Engine — C++20 3D game engine (PC: Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, ECS (EnTT-based), Jolt Physics, Lua scripting, ImGui editor + runtime UI. **Phase 0 is complete** (Tasks 0-13); Phase 2 engine core work is in progress (ECS, Serialization, Scene, Resource v0).
 
 ## Build & Test Commands
 
@@ -127,5 +127,5 @@ Conventional Commits: `type(scope): subject` (in English). Types: `feat`, `fix`,
 ## Current Status
 
 **Completed**: Phase 0 Tasks 0-13, including build/test infrastructure, core error/log/math/memory/CVar/profiler/VFS/type registry, SDL3 platform, Vulkan device/swapchain clear path, Application loop, Frame Graph v0, and GPU Bridge foundation.
-**Next up**: Phase 1 RHI map/copy/barrier work, shader/upload path completion, and triangle rendering through Frame Graph.
-**Tests**: 63 CTest entries registered in `debug-clangcl`; 61 enabled by default and 2 GPU/window integration tests disabled unless GPU presets are used.
+**Next up**: Phase 2 continued — Scene Renderer, GPU upload path.
+**Tests**: 90 CTest entries registered in `debug-clangcl`; 87 enabled by default and 3 GPU/window integration tests disabled unless GPU presets are used.

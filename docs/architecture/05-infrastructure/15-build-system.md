@@ -230,6 +230,17 @@ The root `CMakeLists.txt` sets up the project-wide configuration and delegates t
 ```cmake
 cmake_minimum_required(VERSION 3.21)
 
+# Use CMake's MSVC debug information abstraction when available.
+# This must be set before project()/enable_language() for CMP0141.
+if(POLICY CMP0141)
+    cmake_policy(SET CMP0141 NEW)
+    set(DUCT_MSVC_EMBED_DEBUG_INFO_VIA_CMAKE ON)
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT
+        "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+else()
+    set(DUCT_MSVC_EMBED_DEBUG_INFO_VIA_CMAKE OFF)
+endif()
+
 # Local vcpkg toolchain auto-detection
 set(DUCT_LOCAL_VCPKG_TOOLCHAIN
     "${CMAKE_CURRENT_LIST_DIR}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake")
@@ -247,6 +258,25 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(MSVC)
+    foreach(config DEBUG RELWITHDEBINFO)
+        foreach(flag_var CMAKE_CXX_FLAGS_${config} CMAKE_C_FLAGS_${config})
+            if(DEFINED ${flag_var})
+                string(REPLACE "/Zi" "" ${flag_var} "${${flag_var}}")
+                string(REPLACE "-Zi" "" ${flag_var} "${${flag_var}}")
+                string(REPLACE "/ZI" "" ${flag_var} "${${flag_var}}")
+                string(REPLACE "-ZI" "" ${flag_var} "${${flag_var}}")
+                if(NOT DUCT_MSVC_EMBED_DEBUG_INFO_VIA_CMAKE AND
+                   NOT "${${flag_var}}" MATCHES "(^| )[/-]Z7($| )")
+                    string(APPEND ${flag_var} " /Z7")
+                endif()
+                set(${flag_var} "${${flag_var}}" CACHE STRING
+                    "MSVC ${config} flags without external compile PDB debug info" FORCE)
+            endif()
+        endforeach()
+    endforeach()
+endif()
 
 # Default to Debug if no build type specified
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
@@ -1021,6 +1051,7 @@ Each public header MUST be self-contained (no implicit includes).
 | Separate engine and game repositories | Engine versioned independently, games do not pollute engine code |
 | Flat directory structure (no deep nesting) | Fast file location, IDE-friendly |
 | Ninja generator (all presets) | Fastest single-config generator, consistent across platforms |
+| MSVC Debug info uses embedded `/Z7` under Ninja | Avoids `mspdbsrv.exe` hangs in local Debug/RelWithDebInfo builds while preserving debuggable symbols; older CMake versions get an explicit `/Z7` fallback |
 | Local vcpkg submodule (default) | Zero host setup required; clangd/IDE Just Works |
 | One executable per test file | Fast parallel test execution, minimal re-link on test change |
 | GPU tests gated behind CMake option | CI can run without GPU; developers opt in when hardware is available |
@@ -1042,7 +1073,7 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable
 
-**Test status:** 79 CTest entries are registered in the default debug configuration; 76 are enabled by default and 3 GPU/window integration tests (Vulkan clear + triangle frame graph + textured quad) are disabled unless GPU presets are used.
+**Test status:** 90 CTest entries are registered in the default debug configuration; 87 are enabled by default and 3 GPU/window integration tests (Vulkan clear + triangle frame graph + textured quad) are disabled unless GPU presets are used.
 
 **Next implementation targets (Phase 2+):**
 - `duct_resource` -- L4 resource management

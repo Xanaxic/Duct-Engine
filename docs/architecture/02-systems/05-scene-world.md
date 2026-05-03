@@ -83,12 +83,12 @@ Component LocalToWorld:
 
 ```
 Component MeshRenderer:
-  meshHandle: ResourceHandle<MeshResource>
-  materialHandle: ResourceHandle<MaterialResource>
+  meshRef: ResourceRef<MeshResource>
+  materialRef: ResourceRef<MaterialResource>
   visible: bool = true
 
-// Null handle 是合法状态；Scene Renderer 跳过未绑定 mesh/material 的实体。
-// 当前 SceneSerializer v0 不序列化 MeshRenderer，等待 ResourceHandle GUID 序列化契约。
+// Null ResourceRef 是合法状态；Scene Renderer 跳过未绑定 mesh/material 的实体。
+// SceneSerializer v2 支持 MeshRenderer 序列化（通过 presence flags + entityCount 个固定占位 blob）；v1 文件（无 MeshRenderer section）可向后兼容加载。
 ```
 
 ### Hierarchy
