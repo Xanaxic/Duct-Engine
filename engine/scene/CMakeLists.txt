@@ -3,6 +3,7 @@ add_library(duct_scene STATIC
     components/transform.h
     components/transform.cpp
     components/hierarchy.h
+    components/mesh_renderer.h
     components/name_tag.h
     systems/compute_world_transforms.h
     systems/compute_world_transforms.cpp
@@ -19,6 +20,7 @@ target_include_directories(duct_scene PUBLIC
 target_link_libraries(duct_scene PUBLIC
     duct_ecs
     duct_serialization
+    duct_resource
 )
 
 target_compile_features(duct_scene PUBLIC cxx_std_20)
@@ -42,6 +44,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     components/transform.h
     components/transform.cpp
     components/hierarchy.h
+    components/mesh_renderer.h
     components/name_tag.h
     systems/compute_world_transforms.h
     systems/compute_world_transforms.cpp
