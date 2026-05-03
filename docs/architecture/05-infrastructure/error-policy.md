@@ -136,8 +136,8 @@ class Result<void> {
 
 // 错误码 — 全引擎共享，禁止模块自定义错误码
 //
-// ⚠️ Phase 0 注意：engine/core/error/error_code.h 当前仅包含 Phase 0 已用到的子集
-// （I/O、GPU、Memory、以及 InvalidPath/AlreadyExists）。
+// ⚠️ Phase 2 注意：engine/core/error/error_code.h 当前包含 Phase 0 已用到的子集
+// （I/O、GPU、Memory、以及 InvalidPath/AlreadyExists）和已落地的 ECS/Serialization/Resource v0 错误码。
 // 下方为全引擎规划枚举；各 Phase 实现对应模块时同步添加对应错误码。
 enum class ErrorCode : uint32_t {
     Unknown = 0,             // 例: Result::Err(Unknown, "Uncategorized failure in module") — 仅用作兜底
@@ -171,6 +171,11 @@ enum class ErrorCode : uint32_t {
     AssetCorrupted,          // 例: 纹理文件头校验和失败 → Result::Err(AssetCorrupted, "Mip level 3 CRC mismatch")
     AssetVersionMismatch,    // 例: Bundle 版本 v5 但引擎期望 v4 → Result::Err(AssetVersionMismatch, "Expected v4, got v5")
     BundleCorrupted,         // 例: Bundle 索引表损坏 → Result::Err(BundleCorrupted, "Index entry count overflow")
+
+    // Resource（Phase 2 Resource v0 已实现）
+    ResourceNotFound,        // 例: ResourceHandle 指向空/过期槽位，或 VFS 文件缺失映射为资源缺失
+    ResourceTypeMismatch,    // 例: 同一路径已按 RawData 加载，再按 Texture 读取
+    ResourceNotLoaded,       // 例: handle 对应槽位未处于 Ready 状态，不能 Get/Unload
 
     // Network（Phase 7+）
     ConnectionLost,          // 例: TCP 套接字关闭/超时 → Result::Err(ConnectionLost) + 切换本地模式

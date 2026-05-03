@@ -97,7 +97,7 @@ Key: L2a RHI and L3 ECS are **independent** — RHI can be built before ECS. L2b
 **By phase**:
 - Phase 0: `01-platform.md` → `02-core-foundation.md` → `15-build-system.md` → `28-testing.md`
 - Phase 1: `03a-rendering-rhi.md` → `03b-gpu-resource-bridge.md`
-- Phase 2: `04-ecs.md` → `14-serialization.md` → `06-resource.md` → `05-scene-world.md` → `03c-rendering-scene.md` → `16-post-processing.md` → `24-camera.md` → `vfx-particles.md` *(ECS + Serialization + Scene v0 implemented through Batch 2, 2026-05-02)*
+- Phase 2: `04-ecs.md` → `14-serialization.md` → `06-resource.md` → `05-scene-world.md` → `03c-rendering-scene.md` → `16-post-processing.md` → `24-camera.md` → `vfx-particles.md` *(ECS + Serialization + Resource v0 + Scene v0 implemented through Batch 3, 2026-05-03)*
 - Phase 3: `07-physics.md` → `08-animation.md` → `09-audio.md` → `13-runtime-ui.md` → `25-save-system.md`
 - Phase 4: `11-editor.md` → `10-scripting.md` → `29-tools-cli.md` → `30-debugging.md`
 - Phase 5: `31-weather.md` → `17-terrain.md` → `18-ocean.md` → `23-ai-navigation.md` → `27-localization.md`

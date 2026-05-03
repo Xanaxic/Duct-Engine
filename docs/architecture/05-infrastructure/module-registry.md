@@ -4,7 +4,7 @@
 
 数据来源：逐个读取 `docs/architecture/` 下所有模块文档的「依赖」章节，结合 `00-overview.md` 层级模型校正。
 
-当前已实现并与 CMake 对齐的库/可执行文件 target：`duct_core`、`duct_platform`、`duct_rhi`、`duct_frame_graph`、`duct_gpu_bridge`、`duct_ecs`、`duct_serialization`、`duct_scene`、`duct_application`、`duct_runtime`、`duct_editor`。
+当前已实现并与 CMake 对齐的库/可执行文件 target：`duct_core`、`duct_platform`、`duct_rhi`、`duct_frame_graph`、`duct_gpu_bridge`、`duct_ecs`、`duct_serialization`、`duct_resource`、`duct_scene`、`duct_application`、`duct_runtime`、`duct_editor`。
 
 > **⚠ 关键变更**：原单体 `duct_renderer` 已拆分为 `duct_rhi` + `duct_frame_graph` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess`。旧引用均无效。见 §7 废弃模块。
 
@@ -20,7 +20,7 @@
 | 4 | GPU Resource Bridge | L2b | `01-core/03b-gpu-resource-bridge.md` | `duct_gpu_bridge` | `duct_core`, `duct_rhi` | GPU 资源生命周期、Upload Queue、Bindless、Pipeline Cache |
 | 5 | ECS (EnTT) | L3 | `01-core/04-ecs.md` | `duct_ecs` | `duct_core` | ECS (EnTT)、System DAG、Query、World、Prefab |
 | 6 | Serialization | L3 | `01-core/14-serialization.md` | `duct_serialization` | `duct_core` | 反射、Binary/TOML 序列化、Schema Evolution |
-| 7 | Resource | L4 | `02-systems/06-resource.md` | `duct_resource` | `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | 资产管线、异步加载、GUID、Bundle |
+| 7 | Resource | L4 | `02-systems/06-resource.md` | `duct_resource` | **v0 当前：** `duct_core`<br>**完整规划：** `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | 资产管线、异步加载、GUID、Bundle。v0 已落地 CPU-only ResourceHandle/ResourceRegistry/RawData 核心，尚未接入 ECS/GPU Bridge/Serialization |
 | 8 | Post-Processing | L4 | `02-systems/16-post-processing.md` | `duct_postprocess` | `duct_rhi` | Bloom、TAA、DOF、SSAO、SSR、Tonemapping |
 | 9 | Scene | L5 | `02-systems/05-scene-world.md` | `duct_scene` | `duct_ecs`, `duct_serialization` | Transform 层级、SceneWorld、Transform 序列化；通过依赖项传递获得 Core |
 | 10 | VFX | L5 | `02-systems/vfx-particles.md` | `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | GPU Compute 粒子、Emitter ECS、CPU 回退 |
@@ -74,7 +74,7 @@
 | GPU Resource Bridge (L2b) | Core、RHI |
 | ECS (L3) | Core |
 | Serialization (L3) | Core |
-| Resource (L4) | Core、ECS、GPU Bridge、Serialization |
+| Resource (L4) | **v0 当前：** Core<br>**完整规划：** Core、ECS、GPU Bridge、Serialization |
 | Post-Processing (L4) | RHI |
 | Scene (L5) | ECS、Serialization |
 | VFX (L5) | RHI、GPU Bridge、ECS、Resource、Scene |
@@ -141,7 +141,7 @@ target_link_libraries(duct_serialization PUBLIC duct_core)
 # ═══════════════════════════════════════════
 # L4: Resource & Post-Processing
 # ═══════════════════════════════════════════
-target_link_libraries(duct_resource PUBLIC duct_core duct_ecs duct_gpu_bridge duct_serialization)
+target_link_libraries(duct_resource PUBLIC duct_core)  # v0: CPU-only core; Phase 3+ 扩展: duct_ecs duct_gpu_bridge duct_serialization
 target_link_libraries(duct_postprocess PUBLIC duct_rhi)
 
 # ═══════════════════════════════════════════
@@ -220,7 +220,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 | `duct_gpu_bridge` | `duct_core`, `duct_rhi` | `duct_platform`, `Vulkan::Vulkan` |
 | `duct_ecs` | `duct_core` | — |
 | `duct_serialization` | `duct_core` | — |
-| `duct_resource` | `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | `duct_rhi`, `duct_platform`, `Vulkan::Vulkan` |
+| `duct_resource` | **v0:** `duct_core`<br>**完整规划:** `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | —（v0 仅 Core 传递，无额外传递） |
 | `duct_scene_renderer` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | `duct_core`, `duct_platform` |
 | `duct_scene` | `duct_ecs`, `duct_serialization` | `duct_core` |
 | `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | `duct_core`, `duct_platform`, `duct_serialization` |
@@ -243,7 +243,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 | 8 | GPU Resource Bridge | Core, RHI | 1-7 | ✓ |
 | 9 | ECS | Core (TypeRegistry, JobSystem, Memory) | 4, 6 | ✓ |
 | 10 | Serialization | Core (TypeRegistry, VFS) | 5, 6 | ✓ |
-| 11 | Resource | Core, ECS, GPU Bridge, Serialization | 5, 9, 8, 10 | ✓ |
+| 11 | Resource | **v0:** Core (VFS)<br>**完整规划:** Core、ECS、GPU Bridge、Serialization | **v0:** 5<br>**完整规划:** 5, 9, 8, 10 | ✓（v0 仅需 VFS 就绪） |
 | 12 | Scene | ECS, Serialization | 9, 10 | ✓ |
 | 13 | Scene Renderer | RHI, GPU Bridge, ECS, Serialization, Resource, Scene | 7, 8, 9, 10, 11, 12 | ✓ |
 | 14 | Post-Processing | RHI | 7 | ✓ |
@@ -400,6 +400,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 
 | 日期 | 变更 | 说明 |
 |------|------|------|
+| 2026-05-03 | Resource v0 落地 | `duct_resource` 从规划 target 变为当前已实现 target，v0 为 CPU-only ResourceHandle/ResourceRegistry/RawData 核心，当前仅链接 `duct_core`；完整 ECS/GPU Bridge/Serialization 依赖留待后续 Mesh/Texture/GPU upload 批次扩展 |
 | 2026-05-02 | Scene v0 落地 | `duct_scene` 从规划 target 变为当前已实现 target；补齐 Scene v0 组件、SceneWorld、Transform 系统、场景序列化和单元测试注册状态 |
 | 2026-04-28 | 校准 | 区分当前已实现 target 与 Phase 2+ 规划 target；同步 `duct_platform`/`duct_rhi`/`duct_frame_graph`/`duct_gpu_bridge` 的真实依赖；补全 Weather 注册；将计划中的编辑器库命名为 `duct_editor_core`，避免与 `duct_editor` 可执行文件冲突；明确 Terrain/Ocean 读取 Weather 数据属于运行时集成点而非硬 target 依赖 |
 | 2026-04-25 | 完全重写 | 拆分单体 `duct_renderer` → `duct_rhi` + `duct_frame_graph` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess`；修正 ECS↔Serialization 循环依赖；修正 Scene↛Scene Renderer；新增 VFX/PostProcess 独立 target；新增 docs-only 模块 |

@@ -125,7 +125,7 @@
 
 > **Note:** Phase 0 uses a handwritten CameraView struct (not ECS Camera component) as a placeholder to enable triangle rendering before ECS is implemented. In Phase 2, this is replaced with the ECS-based Camera system (see 24-camera.md).
 
-> **Phase 2 Batch 1-2 (2026-05-02):** ECS (`duct_ecs`), Serialization (`duct_serialization`), and Scene v0 (`duct_scene`) targets are implemented. EntityHandle, World, System, ECB, ComponentTraits, reflection macros, BinaryWriter/Reader, schema evolution, Transform/Hierarchy components, SceneWorld, ComputeWorldTransforms, and SceneSerializer all have unit test coverage. 79 CTest entries are registered; 76 run by default and pass, with 3 GPU/window integration tests disabled unless GPU presets are used. Include boundaries are clean.
+> **Phase 2 Batch 1-3 (2026-05-03):** ECS (`duct_ecs`), Serialization (`duct_serialization`), Scene v0 (`duct_scene`), and Resource v0 (`duct_resource`) targets are implemented. EntityHandle, World, System, ECB, ComponentTraits, reflection macros, BinaryWriter/Reader, schema evolution, Transform/Hierarchy components, SceneWorld, ComputeWorldTransforms, SceneSerializer, ResourceHandle, ResourceRegistry, ResourceBase, ResourceTraits, stable type hashing, and RawData resource loading have unit test coverage. Resource v0 is intentionally CPU-only and currently links only `duct_core`; ECS/GPU Bridge/Serialization integration remains scoped to later mesh/texture/GPU upload batches. 82 CTest entries are registered; 79 run by default and 3 GPU/window integration tests stay disabled unless GPU presets are used. Include boundaries are clean.
 
 ---
 
