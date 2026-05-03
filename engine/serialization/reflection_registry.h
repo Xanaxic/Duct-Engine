@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/entity_handle.h"
+#include "engine/core/hash/stable_type_hash.h"
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/reflection/type_registry.h"
@@ -95,17 +96,10 @@ constexpr auto QualifiedTypeName() noexcept -> std::string_view {
 
 } // namespace detail
 
-// FNV-1a 64-bit constexpr hash for stable type identification.
-constexpr auto StableTypeHash(std::string_view name) noexcept -> std::uint64_t {
-    constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
-    constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
-
-    std::uint64_t hash = kFnvOffsetBasis;
-    for (char c : name) {
-        hash ^= static_cast<std::uint64_t>(static_cast<unsigned char>(c));
-        hash *= kFnvPrime;
-    }
-    return hash;
+// FNV-1a 64-bit hash for stable type identification.
+// Delegates to the shared L1 implementation so all modules use the same hash function.
+inline constexpr auto StableTypeHash(std::string_view name) noexcept -> std::uint64_t {
+    return duct::core::StableTypeHash(name);
 }
 
 // DeducePropertyType: maps C++ types to PropertyType at compile time.
