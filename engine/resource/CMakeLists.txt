@@ -8,6 +8,10 @@ add_library(duct_resource STATIC
     resource_traits.h
     resource_types/raw_data.h
     resource_types/raw_data.cpp
+    resource_types/material_resource.h
+    resource_types/material_resource.cpp
+    resource_types/mesh_resource.h
+    resource_types/mesh_resource.cpp
 )
 
 target_include_directories(duct_resource PUBLIC
@@ -44,4 +48,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     resource_traits.h
     resource_types/raw_data.h
     resource_types/raw_data.cpp
+    resource_types/material_resource.h
+    resource_types/material_resource.cpp
+    resource_types/mesh_resource.h
+    resource_types/mesh_resource.cpp
 )
