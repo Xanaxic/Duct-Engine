@@ -1,0 +1,63 @@
+#include "engine/resource/asset_registry.h"
+
+#include "engine/core/error/error_code.h"
+
+#include <utility>
+
+namespace duct::resource {
+
+auto AssetRegistry::RegisterAsset(duct::core::AssetId assetId, std::string vfsPath,
+                                  std::uint64_t typeHash) -> duct::Result<void> {
+    if (assetId.IsNull()) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "AssetId must not be null");
+    }
+    if (vfsPath.empty()) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidPath, "VFS path must not be empty");
+    }
+    if (typeHash == 0) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Type hash must not be zero");
+    }
+    if (entries_.contains(assetId)) {
+        return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
+                                       "Asset is already registered");
+    }
+
+    entries_.emplace(assetId, Entry{std::move(vfsPath), typeHash});
+    return duct::Result<void>::Ok();
+}
+
+auto AssetRegistry::IsRegistered(duct::core::AssetId assetId) const noexcept -> bool {
+    return entries_.contains(assetId);
+}
+
+auto AssetRegistry::GetPath(duct::core::AssetId assetId) const -> duct::Result<std::string_view> {
+    if (assetId.IsNull()) {
+        return duct::Result<std::string_view>::Err(duct::ErrorCode::InvalidData,
+                                                   "AssetId must not be null");
+    }
+    auto it = entries_.find(assetId);
+    if (it == entries_.end()) {
+        return duct::Result<std::string_view>::Err(duct::ErrorCode::AssetNotFound,
+                                                   "Asset not found in registry");
+    }
+    // Returned view is valid as long as the entry is not modified or removed.
+    return duct::Result<std::string_view>::Ok(std::string_view(it->second.vfsPath));
+}
+
+auto AssetRegistry::Unregister(duct::core::AssetId assetId) -> duct::Result<void> {
+    if (assetId.IsNull()) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "AssetId must not be null");
+    }
+    if (!entries_.contains(assetId)) {
+        return duct::Result<void>::Err(duct::ErrorCode::AssetNotFound,
+                                       "Asset not found in registry");
+    }
+    entries_.erase(assetId);
+    return duct::Result<void>::Ok();
+}
+
+auto AssetRegistry::GetEntryCount() const noexcept -> std::size_t {
+    return entries_.size();
+}
+
+} // namespace duct::resource

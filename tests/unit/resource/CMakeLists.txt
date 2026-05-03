@@ -62,3 +62,42 @@ duct_set_target_warnings(duct_test_material_resource)
 
 add_test(NAME duct_test_material_resource COMMAND duct_test_material_resource)
 set_tests_properties(duct_test_material_resource PROPERTIES LABELS unit)
+
+add_executable(duct_test_resource_ref
+    test_resource_ref.cpp
+)
+
+target_link_libraries(duct_test_resource_ref PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_resource_ref)
+
+add_test(NAME duct_test_resource_ref COMMAND duct_test_resource_ref)
+set_tests_properties(duct_test_resource_ref PROPERTIES LABELS unit)
+
+add_executable(duct_test_asset_registry
+    test_asset_registry.cpp
+)
+
+target_link_libraries(duct_test_asset_registry PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_asset_registry)
+
+add_test(NAME duct_test_asset_registry COMMAND duct_test_asset_registry)
+set_tests_properties(duct_test_asset_registry PROPERTIES LABELS unit)
+
+add_executable(duct_test_texture_resource
+    test_texture_resource.cpp
+)
+
+target_link_libraries(duct_test_texture_resource PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_texture_resource)
+
+add_test(NAME duct_test_texture_resource COMMAND duct_test_texture_resource)
+set_tests_properties(duct_test_texture_resource PROPERTIES LABELS unit)

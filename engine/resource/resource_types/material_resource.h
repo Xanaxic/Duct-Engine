@@ -3,11 +3,21 @@
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
 #include "engine/resource/resource_base.h"
+#include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_traits.h"
 
 #include <cstddef>
 
 namespace duct::resource {
+
+class TextureResource;
+
+struct MaterialTextureSlots {
+    ResourceRef<TextureResource> albedoMap{};
+    ResourceRef<TextureResource> normalMap{};
+    ResourceRef<TextureResource> metallicRoughnessMap{};
+    ResourceRef<TextureResource> emissiveMap{};
+};
 
 // float4 has alignas(16); containing struct padding is benign by design.
 #if defined(_MSC_VER)
@@ -21,7 +31,8 @@ class MaterialResource : public ResourceBase {
 
     MaterialResource(duct::math::float4 albedoFactor, float metallicFactor, float roughnessFactor,
                      float normalScale = 1.0f,
-                     duct::math::float3 emissiveFactor = {0.0F, 0.0F, 0.0F});
+                     duct::math::float3 emissiveFactor = {0.0F, 0.0F, 0.0F},
+                     MaterialTextureSlots textureSlots = {});
 
     MaterialResource(MaterialResource&&) noexcept = default;
 
@@ -31,12 +42,19 @@ class MaterialResource : public ResourceBase {
     [[nodiscard]] auto GetNormalScale() const noexcept -> float;
     [[nodiscard]] auto GetEmissiveFactor() const noexcept -> const duct::math::float3&;
 
+    [[nodiscard]] auto GetAlbedoMap() const noexcept -> const ResourceRef<TextureResource>&;
+    [[nodiscard]] auto GetNormalMap() const noexcept -> const ResourceRef<TextureResource>&;
+    [[nodiscard]] auto GetMetallicRoughnessMap() const noexcept
+        -> const ResourceRef<TextureResource>&;
+    [[nodiscard]] auto GetEmissiveMap() const noexcept -> const ResourceRef<TextureResource>&;
+
   private:
     duct::math::float4 albedoFactor_ = {1.0f, 1.0f, 1.0f, 1.0f};
     float metallicFactor_ = 0.0f;
     float roughnessFactor_ = 0.5f;
     float normalScale_ = 1.0f;
     duct::math::float3 emissiveFactor_ = {0.0f, 0.0f, 0.0f};
+    MaterialTextureSlots textureSlots_{};
 };
 
 #if defined(_MSC_VER)

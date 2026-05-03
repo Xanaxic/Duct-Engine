@@ -1,6 +1,8 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/core/error/result.h"
 
+#include <utility>
+
 namespace duct::resource {
 
 MaterialResource::MaterialResource()
@@ -8,10 +10,11 @@ MaterialResource::MaterialResource()
 
 MaterialResource::MaterialResource(duct::math::float4 albedoFactor, float metallicFactor,
                                    float roughnessFactor, float normalScale,
-                                   duct::math::float3 emissiveFactor)
+                                   duct::math::float3 emissiveFactor,
+                                   MaterialTextureSlots textureSlots)
     : ResourceBase(ResourceTypeHash("duct.resource.MaterialResource")), albedoFactor_(albedoFactor),
       metallicFactor_(metallicFactor), roughnessFactor_(roughnessFactor), normalScale_(normalScale),
-      emissiveFactor_(emissiveFactor) {}
+      emissiveFactor_(emissiveFactor), textureSlots_(std::move(textureSlots)) {}
 
 auto MaterialResource::GetAlbedoFactor() const noexcept -> const duct::math::float4& {
     return albedoFactor_;
@@ -31,6 +34,23 @@ auto MaterialResource::GetNormalScale() const noexcept -> float {
 
 auto MaterialResource::GetEmissiveFactor() const noexcept -> const duct::math::float3& {
     return emissiveFactor_;
+}
+
+auto MaterialResource::GetAlbedoMap() const noexcept -> const ResourceRef<TextureResource>& {
+    return textureSlots_.albedoMap;
+}
+
+auto MaterialResource::GetNormalMap() const noexcept -> const ResourceRef<TextureResource>& {
+    return textureSlots_.normalMap;
+}
+
+auto MaterialResource::GetMetallicRoughnessMap() const noexcept
+    -> const ResourceRef<TextureResource>& {
+    return textureSlots_.metallicRoughnessMap;
+}
+
+auto MaterialResource::GetEmissiveMap() const noexcept -> const ResourceRef<TextureResource>& {
+    return textureSlots_.emissiveMap;
 }
 
 } // namespace duct::resource

@@ -69,9 +69,10 @@ static void TestSerializeMultiProp() {
     assert(!data.empty());
 
     // Verify header magic
-    auto* header = reinterpret_cast<const serial::BinaryHeader*>(data.data());
-    assert(header->magic == serial::kBinaryMagic);
-    assert(header->version == serial::kBinaryFormatVersion);
+    serial::BinaryHeader header{};
+    std::memcpy(&header, data.data(), sizeof(header));
+    assert(header.magic == serial::kBinaryMagic);
+    assert(header.version == serial::kBinaryFormatVersion);
 }
 
 // Test 3: WriteObject with nullptr returns error
@@ -109,10 +110,11 @@ static void TestEndDocumentHeader() {
     assert(writer.WriteObject(&obj, SimpleComponent::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
-    auto* header = reinterpret_cast<const serial::BinaryHeader*>(data.data());
-    assert(header->magic == serial::kBinaryMagic);
-    assert(header->version == serial::kBinaryFormatVersion);
-    assert(header->flags == 0);
+    serial::BinaryHeader header{};
+    std::memcpy(&header, data.data(), sizeof(header));
+    assert(header.magic == serial::kBinaryMagic);
+    assert(header.version == serial::kBinaryFormatVersion);
+    assert(header.flags == 0);
 }
 
 int main() {

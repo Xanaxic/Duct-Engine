@@ -1,11 +1,12 @@
 #pragma once
 
+#include "engine/core/asset_id.h"
 #include "engine/core/entity_handle.h"
+#include "engine/core/error/result.h"
 #include "engine/core/hash/stable_type_hash.h"
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/reflection/type_registry.h"
-#include "engine/core/error/result.h"
 
 #include <cstdint>
 #include <string>
@@ -41,8 +42,7 @@ constexpr auto StripLeadingTypeKeyword(std::string_view name) noexcept -> std::s
     return name;
 }
 
-template <typename T>
-constexpr auto QualifiedTypeName() noexcept -> std::string_view {
+template <typename T> constexpr auto QualifiedTypeName() noexcept -> std::string_view {
 #if defined(_MSC_VER)
     constexpr std::string_view signature = __FUNCSIG__;
     constexpr std::string_view marker = "duct::serial::detail::QualifiedTypeName<";
@@ -104,10 +104,8 @@ inline constexpr auto StableTypeHash(std::string_view name) noexcept -> std::uin
 
 // DeducePropertyType: maps C++ types to PropertyType at compile time.
 // Unsupported types hit static_assert.
-template <typename T>
-constexpr auto DeducePropertyType() -> duct::core::PropertyType {
-    static_assert(sizeof(T) == 0,
-        "Unsupported type for DeducePropertyType. Add a specialization.");
+template <typename T> constexpr auto DeducePropertyType() -> duct::core::PropertyType {
+    static_assert(sizeof(T) == 0, "Unsupported type for DeducePropertyType. Add a specialization.");
     return duct::core::PropertyType::Unknown;
 }
 
@@ -149,8 +147,13 @@ template <> constexpr auto DeducePropertyType<double>() -> duct::core::PropertyT
 template <> constexpr auto DeducePropertyType<std::string>() -> duct::core::PropertyType {
     return duct::core::PropertyType::String;
 }
-template <> constexpr auto DeducePropertyType<duct::ecs::EntityHandle>() -> duct::core::PropertyType {
+template <>
+constexpr auto DeducePropertyType<duct::ecs::EntityHandle>() -> duct::core::PropertyType {
     return duct::core::PropertyType::EntityHandle;
+}
+
+template <> constexpr auto DeducePropertyType<duct::core::AssetId>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::AssetId;
 }
 
 template <> constexpr auto DeducePropertyType<duct::math::float3>() -> duct::core::PropertyType {
@@ -162,7 +165,7 @@ template <> constexpr auto DeducePropertyType<duct::math::Quat>() -> duct::core:
 }
 
 class ReflectionRegistry {
-public:
+  public:
     explicit ReflectionRegistry(duct::core::TypeRegistry& registry);
 
     [[nodiscard]] auto Contains(std::uint64_t typeHash) const -> bool;
@@ -170,7 +173,7 @@ public:
     [[nodiscard]] auto GetType(std::uint64_t typeHash) const
         -> duct::Result<std::reference_wrapper<const duct::core::ComponentTypeDesc>>;
 
-private:
+  private:
     duct::core::TypeRegistry* registry_ = nullptr;
 };
 

@@ -142,3 +142,16 @@ duct_set_target_warnings(duct_test_entity_handle)
 
 add_test(NAME duct_test_entity_handle COMMAND duct_test_entity_handle)
 set_tests_properties(duct_test_entity_handle PROPERTIES LABELS unit)
+
+add_executable(duct_test_asset_id
+    test_asset_id.cpp
+)
+
+target_link_libraries(duct_test_asset_id PRIVATE
+    duct_core
+)
+
+duct_set_target_warnings(duct_test_asset_id)
+
+add_test(NAME duct_test_asset_id COMMAND duct_test_asset_id)
+set_tests_properties(duct_test_asset_id PROPERTIES LABELS unit)

@@ -1,3 +1,4 @@
+#include "engine/core/asset_id.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/material_resource.h"
 
@@ -65,6 +66,31 @@ static void TestMaterialResourceTraits() {
     assert(name == "duct.resource.MaterialResource");
 }
 
+static void TestMaterialResourceTextureSlots() {
+    // Default slots are null
+    duct::resource::MaterialResource mat;
+    assert(mat.GetAlbedoMap().IsNull());
+    assert(mat.GetNormalMap().IsNull());
+    assert(mat.GetMetallicRoughnessMap().IsNull());
+    assert(mat.GetEmissiveMap().IsNull());
+
+    // Construct with non-null slots
+    duct::resource::MaterialTextureSlots slots;
+    slots.albedoMap.assetId = duct::core::AssetId{1, 0};
+    slots.normalMap.assetId = duct::core::AssetId{2, 0};
+    slots.metallicRoughnessMap.assetId = duct::core::AssetId{3, 0};
+    slots.emissiveMap.assetId = duct::core::AssetId{4, 0};
+
+    duct::resource::MaterialResource mat2(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f,
+                                          1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
+                                          std::move(slots));
+
+    assert((mat2.GetAlbedoMap().assetId == duct::core::AssetId{1, 0}));
+    assert((mat2.GetNormalMap().assetId == duct::core::AssetId{2, 0}));
+    assert((mat2.GetMetallicRoughnessMap().assetId == duct::core::AssetId{3, 0}));
+    assert((mat2.GetEmissiveMap().assetId == duct::core::AssetId{4, 0}));
+}
+
 static void TestMaterialResourceLoadFromBytesError() {
     std::byte dummy[1] = {};
     auto result =
@@ -78,6 +104,7 @@ int main() {
     TestMaterialResourceParameterized();
     TestMaterialResourceMove();
     TestMaterialResourceTraits();
+    TestMaterialResourceTextureSlots();
     TestMaterialResourceLoadFromBytesError();
     return 0;
 }

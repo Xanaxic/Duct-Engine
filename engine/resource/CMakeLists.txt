@@ -1,17 +1,22 @@
 add_library(duct_resource STATIC
+    asset_registry.h
+    asset_registry.cpp
     resource.cpp
     resource_base.h
     resource_base.cpp
     resource_handle.h
+    resource_ref.h
     resource_registry.h
     resource_registry.cpp
     resource_traits.h
-    resource_types/raw_data.h
-    resource_types/raw_data.cpp
     resource_types/material_resource.h
     resource_types/material_resource.cpp
     resource_types/mesh_resource.h
     resource_types/mesh_resource.cpp
+    resource_types/raw_data.h
+    resource_types/raw_data.cpp
+    resource_types/texture_resource.h
+    resource_types/texture_resource.cpp
 )
 
 target_include_directories(duct_resource PUBLIC
@@ -39,17 +44,22 @@ endif()
 duct_set_target_warnings(duct_resource)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    asset_registry.h
+    asset_registry.cpp
     resource.cpp
     resource_base.h
     resource_base.cpp
     resource_handle.h
+    resource_ref.h
     resource_registry.h
     resource_registry.cpp
     resource_traits.h
-    resource_types/raw_data.h
-    resource_types/raw_data.cpp
     resource_types/material_resource.h
     resource_types/material_resource.cpp
     resource_types/mesh_resource.h
     resource_types/mesh_resource.cpp
+    resource_types/raw_data.h
+    resource_types/raw_data.cpp
+    resource_types/texture_resource.h
+    resource_types/texture_resource.cpp
 )

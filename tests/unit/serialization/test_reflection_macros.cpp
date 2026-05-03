@@ -1,3 +1,4 @@
+#include "engine/core/asset_id.h"
 #include "engine/serialization/reflection_macros.h"
 
 #include <cassert>
@@ -17,9 +18,9 @@ struct TestComponentA {
 };
 
 DUCT_REFLECT_BEGIN(TestComponentA)
-    DUCT_PROPERTY(value, "Value")
-    DUCT_PROPERTY(scale, "Scale")
-    DUCT_PROPERTY(name, "Name")
+DUCT_PROPERTY(value, "Value")
+DUCT_PROPERTY(scale, "Scale")
+DUCT_PROPERTY(name, "Name")
 DUCT_REFLECT_END()
 
 struct TestComponentB {
@@ -30,8 +31,8 @@ struct TestComponentB {
 };
 
 DUCT_REFLECT_BEGIN(TestComponentB)
-    DUCT_PROPERTY(id, "ID")
-    DUCT_PROPERTY(weight, "Weight")
+DUCT_PROPERTY(id, "ID")
+DUCT_PROPERTY(weight, "Weight")
 DUCT_REFLECT_END()
 
 namespace NamespaceA {
@@ -43,7 +44,7 @@ struct SharedName {
 };
 
 DUCT_REFLECT_BEGIN(SharedName)
-    DUCT_PROPERTY(value, "Value")
+DUCT_PROPERTY(value, "Value")
 DUCT_REFLECT_END()
 
 } // namespace NamespaceA
@@ -57,7 +58,7 @@ struct SharedName {
 };
 
 DUCT_REFLECT_BEGIN(SharedName)
-    DUCT_PROPERTY(value, "Value")
+DUCT_PROPERTY(value, "Value")
 DUCT_REFLECT_END()
 
 } // namespace NamespaceB
@@ -71,9 +72,9 @@ struct TestComponentVersioned {
 };
 
 DUCT_REFLECT_BEGIN(TestComponentVersioned)
-    DUCT_PROPERTY(oldField, "Old Field")
-    DUCT_VERSION(2)
-    DUCT_PROPERTY(newFieldV2, "New Field V2")
+DUCT_PROPERTY(oldField, "Old Field")
+DUCT_VERSION(2)
+DUCT_PROPERTY(newFieldV2, "New Field V2")
 DUCT_REFLECT_END()
 
 // Base class for inheritance test
@@ -84,7 +85,7 @@ struct BaseComponent {
 };
 
 DUCT_REFLECT_BEGIN(BaseComponent)
-    DUCT_PROPERTY(baseValue, "Base Value")
+DUCT_PROPERTY(baseValue, "Base Value")
 DUCT_REFLECT_END()
 
 // Derived class inheriting from BaseComponent
@@ -95,8 +96,8 @@ struct DerivedComponent : BaseComponent {
 };
 
 DUCT_REFLECT_BEGIN(DerivedComponent)
-    DUCT_BASE_CLASS(BaseComponent)
-    DUCT_PROPERTY(derivedValue, "Derived Value")
+DUCT_BASE_CLASS(BaseComponent)
+DUCT_PROPERTY(derivedValue, "Derived Value")
 DUCT_REFLECT_END()
 
 // ── Tests ──
@@ -166,6 +167,7 @@ static void TestDeducePropertyType() {
     assert(DeducePropertyType<ecs::EntityHandle>() == core::PropertyType::EntityHandle);
     assert(DeducePropertyType<math::float3>() == core::PropertyType::Float3);
     assert(DeducePropertyType<math::Quat>() == core::PropertyType::Quat);
+    assert(DeducePropertyType<core::AssetId>() == core::PropertyType::AssetId);
 }
 
 // Test 5: StableTypeHash produces consistent results

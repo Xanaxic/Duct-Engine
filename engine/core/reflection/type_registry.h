@@ -36,6 +36,7 @@ enum class PropertyType : std::uint8_t {
     Quat,
     EntityHandle,
     ResourceHandle,
+    AssetId,
 };
 
 enum class PropertyHints : std::uint32_t {

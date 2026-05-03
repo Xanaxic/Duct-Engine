@@ -1,5 +1,6 @@
 #include "binary_writer.h"
 
+#include "engine/core/asset_id.h"
 #include "engine/core/entity_handle.h"
 #include "engine/core/error/assert.h"
 
@@ -13,14 +14,13 @@
 namespace duct::serial {
 
 namespace {
-template <typename T>
-auto AsVoidErr(const duct::Result<T>& r) -> duct::Result<void> {
+template <typename T> auto AsVoidErr(const duct::Result<T>& r) -> duct::Result<void> {
     return duct::Result<void>::Err(r.GetError(), std::string(r.GetMessage()));
 }
 } // namespace
 
 class BinaryWriter::Impl {
-public:
+  public:
     duct::core::TypeRegistry& registry;
     std::vector<std::byte> buffer;
     std::unordered_map<std::uint64_t, std::uint16_t> typeIndexMap;
@@ -66,27 +66,27 @@ void BinaryWriter::WriteBytes(const void* data, std::size_t size) {
     impl_->buffer.insert(impl_->buffer.end(), bytes, bytes + size);
 }
 
-auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash)
-    -> duct::Result<void> {
+auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash) -> duct::Result<void> {
     if (object == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-            "WriteObject: object must not be null");
+                                       "WriteObject: object must not be null");
     }
 
     auto typeResult = impl_->registry.GetComponentType(typeHash);
     if (typeResult.IsErr()) {
         return duct::Result<void>::Err(duct::ErrorCode::ComponentTypeNotFound,
-            "WriteObject: typeHash not registered");
+                                       "WriteObject: typeHash not registered");
     }
     const auto& typeDesc = typeResult.Unwrap().get();
 
     auto tiResult = EnsureTypeRegistered(typeHash);
-    if (tiResult.IsErr()) return AsVoidErr(tiResult);
+    if (tiResult.IsErr())
+        return AsVoidErr(tiResult);
     auto typeIndex = tiResult.Unwrap();
 
     if (typeDesc.schemaVersion > std::numeric_limits<std::uint16_t>::max()) {
         return duct::Result<void>::Err(duct::ErrorCode::SchemaVersionMismatch,
-            "WriteObject: schemaVersion exceeds u16 max");
+                                       "WriteObject: schemaVersion exceeds u16 max");
     }
 
     auto payloadStart = impl_->buffer.size();
@@ -122,27 +122,26 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash)
 }
 
 auto BinaryWriter::EndDocument() -> std::vector<std::byte> {
-    auto* headerPtr = reinterpret_cast<BinaryHeader*>(impl_->buffer.data());
-    headerPtr->magic = kBinaryMagic;
-    headerPtr->version = kBinaryFormatVersion;
-    headerPtr->flags = 0;
+    // Avoid potential alignment UB: impl_->buffer is std::vector<std::byte> (byte-aligned).
+    BinaryHeader header{};
+    header.magic = kBinaryMagic;
+    header.version = kBinaryFormatVersion;
+    header.flags = 0;
+    std::memcpy(impl_->buffer.data(), &header, sizeof(header));
 
     auto typeTableStart = impl_->buffer.size();
     WriteU32(static_cast<std::uint32_t>(impl_->typeIndexMap.size()));
 
-    std::vector<std::pair<std::uint64_t, std::string>> typeEntries(
-        impl_->typeIndexMap.size());
+    std::vector<std::pair<std::uint64_t, std::string>> typeEntries(impl_->typeIndexMap.size());
     for (const auto& [hash, index] : impl_->typeIndexMap) {
-        typeEntries[index] = {hash,
-            impl_->registry.GetComponentType(hash).Unwrap().get().typeName};
+        typeEntries[index] = {hash, impl_->registry.GetComponentType(hash).Unwrap().get().typeName};
     }
 
     for (const auto& [hash, name] : typeEntries) {
         WriteU64(hash);
         if (name.length() > std::numeric_limits<std::uint16_t>::max()) {
-            impl_->lastError = duct::ErrorInfo{
-                duct::ErrorCode::InvalidData, "Type name too long for u16"
-            };
+            impl_->lastError =
+                duct::ErrorInfo{duct::ErrorCode::InvalidData, "Type name too long for u16"};
             return {};
         }
         WriteU16(static_cast<std::uint16_t>(name.length()));
@@ -155,14 +154,12 @@ auto BinaryWriter::EndDocument() -> std::vector<std::byte> {
     std::vector<std::byte> tempTypeTable(
         impl_->buffer.begin() + static_cast<std::ptrdiff_t>(typeTableStart),
         impl_->buffer.begin() + static_cast<std::ptrdiff_t>(typeTableEnd));
-    impl_->buffer.erase(
-        impl_->buffer.begin() + static_cast<std::ptrdiff_t>(typeTableStart),
-        impl_->buffer.begin() + static_cast<std::ptrdiff_t>(typeTableEnd));
+    impl_->buffer.erase(impl_->buffer.begin() + static_cast<std::ptrdiff_t>(typeTableStart),
+                        impl_->buffer.begin() + static_cast<std::ptrdiff_t>(typeTableEnd));
 
     auto headerEnd = sizeof(BinaryHeader);
-    impl_->buffer.insert(
-        impl_->buffer.begin() + static_cast<std::ptrdiff_t>(headerEnd),
-        tempTypeTable.begin(), tempTypeTable.end());
+    impl_->buffer.insert(impl_->buffer.begin() + static_cast<std::ptrdiff_t>(headerEnd),
+                         tempTypeTable.begin(), tempTypeTable.end());
 
     auto dataSectionStart = headerEnd + typeTableSize;
     std::byte ocBytes[4];
@@ -171,9 +168,8 @@ auto BinaryWriter::EndDocument() -> std::vector<std::byte> {
     ocBytes[1] = static_cast<std::byte>((oc >> 8) & 0xFF);
     ocBytes[2] = static_cast<std::byte>((oc >> 16) & 0xFF);
     ocBytes[3] = static_cast<std::byte>((oc >> 24) & 0xFF);
-    impl_->buffer.insert(
-        impl_->buffer.begin() + static_cast<std::ptrdiff_t>(dataSectionStart),
-        ocBytes, ocBytes + 4);
+    impl_->buffer.insert(impl_->buffer.begin() + static_cast<std::ptrdiff_t>(dataSectionStart),
+                         ocBytes, ocBytes + 4);
 
     std::uint64_t checksum = 0;
     for (std::size_t i = headerEnd; i < impl_->buffer.size(); ++i) {
@@ -188,8 +184,8 @@ auto BinaryWriter::GetLastError() const -> std::optional<duct::ErrorInfo> {
     return impl_->lastError;
 }
 
-auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop,
-                                       const void* data) -> duct::Result<void> {
+auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, const void* data)
+    -> duct::Result<void> {
     switch (prop.type) {
     case duct::core::PropertyType::Bool:
         impl_->buffer.push_back(*static_cast<const bool*>(data) ? std::byte{1} : std::byte{0});
@@ -234,7 +230,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop,
         auto& str = *static_cast<const std::string*>(data);
         if (str.length() > std::numeric_limits<std::uint32_t>::max()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                "String too long for u32 length");
+                                           "String too long for u32 length");
         }
         WriteU32(static_cast<std::uint32_t>(str.length()));
         WriteBytes(str.data(), str.length());
@@ -243,11 +239,13 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop,
     case duct::core::PropertyType::Float2:
     case duct::core::PropertyType::Float3:
     case duct::core::PropertyType::Float4: {
-        int count = (prop.type == duct::core::PropertyType::Float2) ? 2 :
-                    (prop.type == duct::core::PropertyType::Float3) ? 3 : 4;
+        int count = (prop.type == duct::core::PropertyType::Float2)   ? 2
+                    : (prop.type == duct::core::PropertyType::Float3) ? 3
+                                                                      : 4;
         auto byteCount = sizeof(float) * static_cast<std::size_t>(count);
         if (prop.size < byteCount) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
                 "Float vector property size is smaller than serialized width");
         }
         std::array<float, 4> f{};
@@ -263,7 +261,7 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop,
         constexpr auto kQuatByteCount = sizeof(float) * 4;
         if (prop.size < kQuatByteCount) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                "Quat property size is smaller than serialized width");
+                                           "Quat property size is smaller than serialized width");
         }
         std::array<float, 4> f{};
         std::memcpy(f.data(), data, kQuatByteCount);
@@ -280,15 +278,26 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop,
         WriteU64(val);
         break;
     }
+    case duct::core::PropertyType::AssetId: {
+        if (prop.size < sizeof(duct::core::AssetId)) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "AssetId property size is smaller than serialized width");
+        }
+        duct::core::AssetId id;
+        std::memcpy(&id, data, sizeof(id));
+        WriteU64(id.hi);
+        WriteU64(id.lo);
+        break;
+    }
     default:
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-            "Unsupported PropertyType in WritePropertyValue");
+                                       "Unsupported PropertyType in WritePropertyValue");
     }
     return duct::Result<void>::Ok();
 }
 
-auto BinaryWriter::EnsureTypeRegistered(std::uint64_t typeHash)
-    -> duct::Result<std::uint16_t> {
+auto BinaryWriter::EnsureTypeRegistered(std::uint64_t typeHash) -> duct::Result<std::uint16_t> {
     auto it = impl_->typeIndexMap.find(typeHash);
     if (it != impl_->typeIndexMap.end()) {
         return duct::Result<std::uint16_t>::Ok(it->second);
@@ -296,22 +305,19 @@ auto BinaryWriter::EnsureTypeRegistered(std::uint64_t typeHash)
 
     auto typeResult = impl_->registry.GetComponentType(typeHash);
     if (typeResult.IsErr()) {
-        return duct::Result<std::uint16_t>::Err(
-            duct::ErrorCode::ComponentTypeNotFound,
-            "EnsureTypeRegistered: typeHash not found");
+        return duct::Result<std::uint16_t>::Err(duct::ErrorCode::ComponentTypeNotFound,
+                                                "EnsureTypeRegistered: typeHash not found");
     }
 
     const auto& typeDesc = typeResult.Unwrap().get();
     if (typeDesc.typeName.length() > std::numeric_limits<std::uint16_t>::max()) {
-        return duct::Result<std::uint16_t>::Err(
-            duct::ErrorCode::InvalidData,
-            "Type name too long for u16 length prefix");
+        return duct::Result<std::uint16_t>::Err(duct::ErrorCode::InvalidData,
+                                                "Type name too long for u16 length prefix");
     }
 
     if (impl_->typeIndexMap.size() > std::numeric_limits<std::uint16_t>::max()) {
-        return duct::Result<std::uint16_t>::Err(
-            duct::ErrorCode::InvalidData,
-            "Too many component types for u16 type index");
+        return duct::Result<std::uint16_t>::Err(duct::ErrorCode::InvalidData,
+                                                "Too many component types for u16 type index");
     }
 
     auto index = static_cast<std::uint16_t>(impl_->typeIndexMap.size());

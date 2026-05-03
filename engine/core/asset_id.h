@@ -18,8 +18,8 @@ struct AssetId {
 struct AssetIdHash {
     std::size_t operator()(const AssetId& id) const noexcept {
         auto seed = std::hash<std::uint64_t>{}(id.hi);
-        seed ^= std::hash<std::uint64_t>{}(id.lo) + 0x9e3779b97f4a7c15ULL + (seed << 6U) +
-                (seed >> 2U);
+        seed ^=
+            std::hash<std::uint64_t>{}(id.lo) + 0x9e3779b97f4a7c15ULL + (seed << 6U) + (seed >> 2U);
         return seed;
     }
 };

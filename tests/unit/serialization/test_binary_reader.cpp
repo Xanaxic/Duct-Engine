@@ -1,6 +1,6 @@
 #include "engine/core/math/quat.h"
-#include "engine/serialization/binary_writer.h"
 #include "engine/serialization/binary_reader.h"
+#include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
 
 #include <cassert>
@@ -24,9 +24,9 @@ struct TestData {
 };
 
 DUCT_REFLECT_BEGIN(TestData)
-    DUCT_PROPERTY(id, "ID")
-    DUCT_PROPERTY(value, "Value")
-    DUCT_PROPERTY(name, "Name")
+DUCT_PROPERTY(id, "ID")
+DUCT_PROPERTY(value, "Value")
+DUCT_PROPERTY(name, "Name")
 DUCT_REFLECT_END()
 
 struct TransientData {
@@ -47,8 +47,8 @@ struct QuatData {
 };
 
 DUCT_REFLECT_BEGIN(QuatData)
-    DUCT_PROPERTY(rotation, "Rotation")
-    DUCT_PROPERTY(scalar, "Scalar")
+DUCT_PROPERTY(rotation, "Rotation")
+DUCT_PROPERTY(scalar, "Scalar")
 DUCT_REFLECT_END()
 
 namespace {
@@ -70,6 +70,22 @@ void WriteU32LE(std::vector<std::byte>& data, std::size_t offset, std::uint32_t 
     data[offset + 1] = static_cast<std::byte>((value >> 8) & 0xFF);
     data[offset + 2] = static_cast<std::byte>((value >> 16) & 0xFF);
     data[offset + 3] = static_cast<std::byte>((value >> 24) & 0xFF);
+}
+
+void WriteU64LE(std::vector<std::byte>& data, std::size_t offset, std::uint64_t value) {
+    for (int i = 0; i < 8; ++i) {
+        data[offset + static_cast<std::size_t>(i)] =
+            static_cast<std::byte>((value >> (i * 8)) & 0xFF);
+    }
+}
+
+auto ComputeChecksum(const std::vector<std::byte>& data) -> std::uint64_t {
+    std::uint64_t checksum = 0;
+    const auto footerOffset = data.size() - sizeof(std::uint64_t);
+    for (std::size_t i = sizeof(serial::BinaryHeader); i < footerOffset; ++i) {
+        checksum += static_cast<std::uint64_t>(data[i]);
+    }
+    return checksum;
 }
 
 auto FindFirstObjectDataSizeOffset(const std::vector<std::byte>& data) -> std::size_t {
@@ -114,6 +130,7 @@ static void TestRoundTrip() {
     TestData restored;
     auto readRes = reader.ReadObject(&restored, TestData::StaticTypeHash());
     assert(readRes.IsOk());
+    assert(reader.HasReadAllObjects());
 
     assert(restored.id == original.id);
     assert(restored.value == original.value);
@@ -224,21 +241,17 @@ static void TestMultipleObjects() {
 
 // Test 7: huge typeCount returns error before allocating type table
 static void TestHugeTypeCountRejected() {
-    std::vector<std::byte> data(
-        sizeof(serial::BinaryHeader) + sizeof(std::uint32_t) + sizeof(std::uint32_t) +
-        sizeof(std::uint64_t),
-        std::byte{0});
+    std::vector<std::byte> data(sizeof(serial::BinaryHeader) + sizeof(std::uint32_t) +
+                                    sizeof(std::uint32_t) + sizeof(std::uint64_t),
+                                std::byte{0});
 
-    auto* header = reinterpret_cast<serial::BinaryHeader*>(data.data());
-    header->magic = serial::kBinaryMagic;
-    header->version = serial::kBinaryFormatVersion;
+    WriteU32LE(data, 0, serial::kBinaryMagic);
+    WriteU32LE(data, 4, serial::kBinaryFormatVersion);
+    WriteU32LE(data, 8, 0);
 
     auto offset = sizeof(serial::BinaryHeader);
     const auto typeCount = std::numeric_limits<std::uint32_t>::max();
-    data[offset] = static_cast<std::byte>(typeCount & 0xFF);
-    data[offset + 1] = static_cast<std::byte>((typeCount >> 8) & 0xFF);
-    data[offset + 2] = static_cast<std::byte>((typeCount >> 16) & 0xFF);
-    data[offset + 3] = static_cast<std::byte>((typeCount >> 24) & 0xFF);
+    WriteU32LE(data, offset, typeCount);
 
     core::TypeRegistry typeRegistry;
     serial::BinaryReader reader(typeRegistry);
@@ -366,6 +379,31 @@ static void TestQuatRoundTrip() {
     assert(restored.scalar == original.scalar);
 }
 
+// Test 11: HasReadAllObjects detects unread payload before checksum
+static void TestUnreadPayloadDetected() {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    assert(TestData::RegisterReflection(refReg).IsOk());
+
+    TestData original{7, 8.0f, "Payload"};
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    assert(writer.WriteObject(&original, TestData::StaticTypeHash()).IsOk());
+    auto data = writer.EndDocument();
+
+    const auto checksumOffset = data.size() - sizeof(std::uint64_t);
+    data.insert(data.begin() + static_cast<std::ptrdiff_t>(checksumOffset), std::byte{0xAB});
+    WriteU64LE(data, data.size() - sizeof(std::uint64_t), ComputeChecksum(data));
+
+    serial::BinaryReader reader(typeRegistry);
+    assert(reader.BeginDocument(data).IsOk());
+    assert(reader.ValidateChecksum().IsOk());
+
+    TestData restored;
+    assert(reader.ReadObject(&restored, TestData::StaticTypeHash()).IsOk());
+    assert(!reader.HasReadAllObjects());
+}
+
 int main() {
     TestRoundTrip();
     TestChecksumValid();
@@ -377,6 +415,7 @@ int main() {
     TestTransientPropertySkipped();
     TestObjectPayloadCannotConsumeFooter();
     TestQuatRoundTrip();
+    TestUnreadPayloadDetected();
 
     return 0;
 }

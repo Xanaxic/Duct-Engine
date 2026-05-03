@@ -1,7 +1,7 @@
 #pragma once
 
-#include "engine/core/reflection/type_registry.h"
 #include "engine/core/error/result.h"
+#include "engine/core/reflection/type_registry.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -13,28 +13,30 @@
 namespace duct::serial {
 
 class BinaryReader {
-public:
+  public:
     explicit BinaryReader(duct::core::TypeRegistry& registry);
     ~BinaryReader();
 
     [[nodiscard]] auto BeginDocument(std::span<const std::byte> data) -> duct::Result<void>;
 
-    [[nodiscard]] auto ReadObject(void* objectBuffer,
-                                   std::uint64_t expectedTypeHash) -> duct::Result<void>;
+    [[nodiscard]] auto ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash)
+        -> duct::Result<void>;
 
     [[nodiscard]] auto GetObjectCount() const -> std::uint32_t;
 
     [[nodiscard]] auto ValidateChecksum() const -> duct::Result<void>;
 
-private:
+    [[nodiscard]] auto HasReadAllObjects() const noexcept -> bool;
+
+  private:
     [[nodiscard]] auto ReadU32(std::size_t& offset) const -> duct::Result<std::uint32_t>;
     [[nodiscard]] auto ReadU64(std::size_t& offset) const -> duct::Result<std::uint64_t>;
     [[nodiscard]] auto ReadU16(std::size_t& offset) const -> duct::Result<std::uint16_t>;
     [[nodiscard]] auto ReadByte(std::size_t& offset) const -> duct::Result<std::byte>;
 
-    [[nodiscard]] auto ReadPropertyValue(const duct::core::PropertyInfo& prop,
-                                          void* objectBuffer, std::size_t& offset,
-                                          std::uint32_t storedSchemaVersion) const
+    [[nodiscard]] auto ReadPropertyValue(const duct::core::PropertyInfo& prop, void* objectBuffer,
+                                         std::size_t& offset,
+                                         std::uint32_t storedSchemaVersion) const
         -> duct::Result<void>;
 
     struct TypeEntry {
