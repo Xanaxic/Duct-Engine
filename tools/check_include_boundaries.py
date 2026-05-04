@@ -102,6 +102,20 @@ RULES: List[Rule] = [
         ],
         "engine/rendering/gpu_bridge must not include Vulkan or higher-level systems",
     ),
+    # gpu_upload must stay on top of RHI, GPU Bridge, and Resource; no Vulkan internals or higher systems
+    (
+        "engine/rendering/gpu_upload/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/platform/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/serialization/',
+        ],
+        "engine/rendering/gpu_upload must not include Vulkan, platform, ECS, Scene, or Serialization headers",
+    ),
     # engine/application/** must not bind directly to Vulkan backend internals
     (
         "engine/application/**",

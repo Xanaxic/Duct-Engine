@@ -39,6 +39,27 @@ set_tests_properties(duct_test_triangle_frame_graph PROPERTIES
     DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
 )
 
+add_executable(duct_test_gpu_mesh_upload_integration
+    test_gpu_mesh_upload.cpp
+)
+
+target_link_libraries(duct_test_gpu_mesh_upload_integration PRIVATE
+    duct_core
+    duct_platform
+    duct_rhi
+    duct_gpu_bridge
+    duct_resource
+    duct_gpu_upload
+)
+
+duct_set_target_warnings(duct_test_gpu_mesh_upload_integration)
+
+add_test(NAME duct_test_gpu_mesh_upload_integration COMMAND duct_test_gpu_mesh_upload_integration)
+set_tests_properties(duct_test_gpu_mesh_upload_integration PROPERTIES
+    LABELS "integration;vulkan;gpu;window"
+    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+)
+
 add_executable(duct_test_textured_quad
     test_textured_quad.cpp
 )

@@ -82,3 +82,20 @@ duct_set_target_warnings(duct_test_gpu_bridge_types)
 
 add_test(NAME duct_test_gpu_bridge_types COMMAND duct_test_gpu_bridge_types)
 set_tests_properties(duct_test_gpu_bridge_types PROPERTIES LABELS unit)
+
+add_executable(duct_test_gpu_mesh_upload
+    test_gpu_mesh_upload.cpp
+)
+
+target_link_libraries(duct_test_gpu_mesh_upload PRIVATE
+    duct_core
+    duct_resource
+    duct_rhi
+    duct_gpu_bridge
+    duct_gpu_upload
+)
+
+duct_set_target_warnings(duct_test_gpu_mesh_upload)
+
+add_test(NAME duct_test_gpu_mesh_upload COMMAND duct_test_gpu_mesh_upload)
+set_tests_properties(duct_test_gpu_mesh_upload PROPERTIES LABELS unit)
