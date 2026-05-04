@@ -27,6 +27,7 @@ target_link_libraries(duct_application PUBLIC
     duct_rhi
     duct_frame_graph
     duct_gpu_bridge
+    duct_scene_renderer
 )
 
 duct_set_target_warnings(duct_application)

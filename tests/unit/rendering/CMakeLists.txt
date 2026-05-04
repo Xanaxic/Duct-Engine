@@ -99,3 +99,71 @@ duct_set_target_warnings(duct_test_gpu_mesh_upload)
 
 add_test(NAME duct_test_gpu_mesh_upload COMMAND duct_test_gpu_mesh_upload)
 set_tests_properties(duct_test_gpu_mesh_upload PROPERTIES LABELS unit)
+
+add_executable(duct_test_rhi_indexed_draw
+    test_rhi_indexed_draw.cpp
+)
+
+target_link_libraries(duct_test_rhi_indexed_draw PRIVATE
+    duct_core
+    duct_rhi
+)
+
+duct_set_target_warnings(duct_test_rhi_indexed_draw)
+
+add_test(NAME duct_test_rhi_indexed_draw COMMAND duct_test_rhi_indexed_draw)
+set_tests_properties(duct_test_rhi_indexed_draw PROPERTIES LABELS unit)
+
+add_executable(duct_test_render_camera_system
+    test_render_camera_system.cpp
+)
+
+target_link_libraries(duct_test_render_camera_system PRIVATE
+    duct_core
+    duct_ecs
+    duct_scene
+    duct_scene_renderer
+)
+
+duct_set_target_warnings(duct_test_render_camera_system)
+
+add_test(NAME duct_test_render_camera_system COMMAND duct_test_render_camera_system)
+set_tests_properties(duct_test_render_camera_system PROPERTIES LABELS unit)
+
+add_executable(duct_test_gpu_mesh_cache
+    test_gpu_mesh_cache.cpp
+)
+
+target_link_libraries(duct_test_gpu_mesh_cache PRIVATE
+    duct_core
+    duct_resource
+    duct_rhi
+    duct_gpu_bridge
+    duct_gpu_upload
+    duct_scene_renderer
+)
+
+duct_set_target_warnings(duct_test_gpu_mesh_cache)
+
+add_test(NAME duct_test_gpu_mesh_cache COMMAND duct_test_gpu_mesh_cache)
+set_tests_properties(duct_test_gpu_mesh_cache PROPERTIES LABELS unit)
+
+add_executable(duct_test_scene_renderer_unit
+    test_scene_renderer.cpp
+)
+
+target_link_libraries(duct_test_scene_renderer_unit PRIVATE
+    duct_core
+    duct_resource
+    duct_rhi
+    duct_gpu_bridge
+    duct_gpu_upload
+    duct_ecs
+    duct_scene
+    duct_scene_renderer
+)
+
+duct_set_target_warnings(duct_test_scene_renderer_unit)
+
+add_test(NAME duct_test_scene_renderer_unit COMMAND duct_test_scene_renderer_unit)
+set_tests_properties(duct_test_scene_renderer_unit PROPERTIES LABELS unit)

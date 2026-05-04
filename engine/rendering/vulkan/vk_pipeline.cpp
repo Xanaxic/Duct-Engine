@@ -62,13 +62,17 @@ auto VulkanPipelineLayout::operator=(VulkanPipelineLayout&& other) noexcept
 
 auto VulkanPipelineLayout::Create(VkDevice device,
                                   std::span<const VkDescriptorSetLayout> descriptorSetLayouts,
+                                  std::span<const VkPushConstantRange> pushConstantRanges,
+                                  std::span<const rhi::PushConstantRange> rhiPushConstantRanges,
                                   const char* debugName) -> Result<VulkanPipelineLayout> {
     VkPipelineLayoutCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     createInfo.setLayoutCount = static_cast<std::uint32_t>(descriptorSetLayouts.size());
     createInfo.pSetLayouts = descriptorSetLayouts.empty() ? nullptr : descriptorSetLayouts.data();
-    createInfo.pushConstantRangeCount = 0;
-    createInfo.pPushConstantRanges = nullptr;
+    createInfo.pushConstantRangeCount =
+        static_cast<std::uint32_t>(pushConstantRanges.size());
+    createInfo.pPushConstantRanges =
+        pushConstantRanges.empty() ? nullptr : pushConstantRanges.data();
 
     VkPipelineLayout layout = VK_NULL_HANDLE;
     const VkResult result = vkCreatePipelineLayout(device, &createInfo, nullptr, &layout);
@@ -85,7 +89,11 @@ auto VulkanPipelineLayout::Create(VkDevice device,
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Pipeline layout created: name=%s",
                    debugName ? debugName : "(unnamed)");
 
-    return Result<VulkanPipelineLayout>::Ok(VulkanPipelineLayout(device, layout));
+    auto resultLayout = VulkanPipelineLayout(device, layout);
+    resultLayout.pushConstantRanges_.assign(rhiPushConstantRanges.begin(),
+                                            rhiPushConstantRanges.end());
+
+    return Result<VulkanPipelineLayout>::Ok(std::move(resultLayout));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────

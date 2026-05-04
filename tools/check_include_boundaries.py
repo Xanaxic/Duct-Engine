@@ -116,6 +116,19 @@ RULES: List[Rule] = [
         ],
         "engine/rendering/gpu_upload must not include Vulkan, platform, ECS, Scene, or Serialization headers",
     ),
+    # scene_renderer must not include Vulkan backend, platform, application, or serialization
+    (
+        "engine/rendering/scene_renderer/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/platform/',
+            r'"engine/application/',
+            r'"engine/serialization/',
+        ],
+        "engine/rendering/scene_renderer must not include Vulkan, platform, application, or serialization headers",
+    ),
     # engine/application/** must not bind directly to Vulkan backend internals
     (
         "engine/application/**",

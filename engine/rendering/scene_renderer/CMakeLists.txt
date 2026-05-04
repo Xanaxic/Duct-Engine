@@ -1,0 +1,46 @@
+add_library(duct_scene_renderer STATIC
+    gpu_mesh_cache.h
+    gpu_mesh_cache.cpp
+    render_camera.h
+    render_camera_system.h
+    render_camera_system.cpp
+    draw_command.h
+    loaded_mesh_resolver.h
+    scene_renderer.h
+    scene_renderer.cpp
+    scene_render_path.h
+    scene_render_path.cpp
+)
+
+target_include_directories(duct_scene_renderer PUBLIC
+    ${PROJECT_SOURCE_DIR}
+)
+
+target_compile_features(duct_scene_renderer PUBLIC cxx_std_20)
+
+target_link_libraries(duct_scene_renderer PUBLIC
+    duct_core
+    duct_rhi
+    duct_frame_graph
+    duct_gpu_bridge
+    duct_gpu_upload
+    duct_ecs
+    duct_resource
+    duct_scene
+)
+
+duct_set_target_warnings(duct_scene_renderer)
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    gpu_mesh_cache.h
+    gpu_mesh_cache.cpp
+    render_camera.h
+    render_camera_system.h
+    render_camera_system.cpp
+    draw_command.h
+    loaded_mesh_resolver.h
+    scene_renderer.h
+    scene_renderer.cpp
+    scene_render_path.h
+    scene_render_path.cpp
+)

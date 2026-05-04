@@ -40,6 +40,17 @@ public:
         -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
+    auto SetIndexBuffer(duct::rhi::BufferHandle, std::uint64_t) -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not implemented");
+    }
+    auto DrawIndexed(std::uint32_t, std::uint32_t, std::uint32_t, std::int32_t, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not implemented");
+    }
+    auto PushConstants(duct::rhi::PipelineHandle, duct::rhi::ShaderStageMask, std::uint32_t,
+                       std::span<const std::byte>) -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not implemented");
+    }
 };
 
 // Minimal mock RHIDevice for unit testing (no GPU required).

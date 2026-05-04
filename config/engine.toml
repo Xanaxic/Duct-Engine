@@ -13,7 +13,7 @@ resizable = true
 high_dpi = true
 
 [rendering]
-mode = "clear" # clear | triangle | textured_quad
+mode = "clear" # clear | triangle | textured_quad | scene
 shader_dir = "shaders"
 clear_color = [0.05, 0.08, 0.12, 1.0]
 validation = true

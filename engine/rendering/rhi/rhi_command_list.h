@@ -1,13 +1,84 @@
 #pragma once
 
+#include "rhi_descriptor.h"
 #include "rhi_handles.h"
 #include "rhi_rendering.h"
 
 #include "engine/core/error/result.h"
 
 #include <cstdint>
+#include <limits>
+#include <span>
 
 namespace duct::rhi {
+
+// Maximum push constant size (Vulkan spec minimum guarantee).
+inline constexpr std::uint32_t kMaxPushConstantBytes = 128;
+
+// Validation helpers (free functions, usable without a Vulkan device).
+
+[[nodiscard]] inline auto ValidateDrawIndexedArgs(std::uint32_t indexCount,
+                                                   std::uint32_t instanceCount) -> Result<void> {
+    if (indexCount == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DrawIndexed: indexCount must be > 0");
+    }
+    if (instanceCount == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DrawIndexed: instanceCount must be > 0");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto ValidatePushConstantsArgs(PipelineHandle pipelineLayout,
+                                                     ShaderStageMask stages,
+                                                     std::uint32_t offset,
+                                                     std::span<const std::byte> data,
+                                                     std::uint32_t maxBytes) -> Result<void> {
+    if (!pipelineLayout.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PushConstants: pipelineLayout must be valid");
+    }
+    if (stages == ShaderStageMask::None) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PushConstants: stages must not be None");
+    }
+    if (data.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PushConstants: data must not be empty");
+    }
+    if (offset % 4 != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PushConstants: offset must be 4-byte aligned");
+    }
+    if (data.size() % 4 != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PushConstants: data size must be a multiple of 4");
+    }
+    // Check offset + size does not exceed maxBytes and does not overflow.
+    const auto off = static_cast<std::uint64_t>(offset);
+    const auto sz = static_cast<std::uint64_t>(data.size());
+    const auto max = static_cast<std::uint64_t>(maxBytes);
+    if (off > max || sz > max - off) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PushConstants: offset + size exceeds maxBytes or overflows");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto ValidateIndexBufferBinding(BufferHandle buffer,
+                                                      std::uint64_t offset) -> Result<void> {
+    if (!buffer.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetIndexBuffer: buffer must be valid");
+    }
+    if (offset % 4 != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetIndexBuffer: offset must be 4-byte aligned "
+                                 "(uint32-index only for v0)");
+    }
+    return Result<void>::Ok();
+}
 
 // Abstract command list interface.
 // Commands are recorded in-order. Lifecycle: Initial -> Recording -> Executable -> Submitted.
@@ -43,6 +114,9 @@ class RHICommandList {
     // Bind a vertex buffer (v0: single binding, binding=0).
     virtual auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> = 0;
 
+    // Bind an index buffer (v0: uint32 index type only). Valid while recording.
+    virtual auto SetIndexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> = 0;
+
     // Bind a descriptor set (v0: single set at setIndex).
     virtual auto BindDescriptorSet(std::uint32_t setIndex, PipelineHandle pipelineLayout,
                                    DescriptorSetHandle set) -> Result<void> = 0;
@@ -55,6 +129,17 @@ class RHICommandList {
     virtual auto Draw(std::uint32_t vertexCount, std::uint32_t instanceCount = 1,
                       std::uint32_t firstVertex = 0, std::uint32_t firstInstance = 0)
         -> Result<void> = 0;
+
+    // Draw indexed primitives. Must be called inside an active rendering pass.
+    // v0: uint32 index type only, no base vertex.
+    virtual auto DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount = 1,
+                             std::uint32_t firstIndex = 0, std::int32_t vertexOffset = 0,
+                             std::uint32_t firstInstance = 0) -> Result<void> = 0;
+
+    // Push constants to the pipeline. Valid while recording.
+    virtual auto PushConstants(PipelineHandle pipelineLayout, ShaderStageMask stages,
+                               std::uint32_t offset,
+                               std::span<const std::byte> data) -> Result<void> = 0;
 };
 
 } // namespace duct::rhi

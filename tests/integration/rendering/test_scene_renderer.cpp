@@ -1,0 +1,303 @@
+// Integration test: Scene Renderer v0 through the full render frame path.
+// Platform -> Window -> RHI Device -> SceneRenderPath -> FrameGraph -> Submit -> Present.
+//
+// Return semantics:
+//   0 + SKIP:  environment missing (no GPU or no display/window)
+//   0 + OK:    all passed
+//   1 + FAIL:  engine logic failure
+//   2 + CONFIG: shader files missing or corrupt
+
+#include "engine/core/error/result.h"
+#include "engine/core/log/log.h"
+#include "engine/platform/platform.h"
+#include "engine/platform/window.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/rhi/rhi_config.h"
+#include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/scene_renderer/scene_render_path.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include <SDL3/SDL.h>
+#include <vulkan/vulkan.h>
+
+#ifdef DUCT_PLATFORM_WINDOWS
+#define VK_USE_PLATFORM_WIN32
+#include <windows.h>
+#undef GetMessage
+#undef CreateWindow
+#endif
+
+#ifndef DUCT_SHADER_DIR
+#define DUCT_SHADER_DIR "../../../../shaders"
+#endif
+
+namespace {
+
+using PFN_vkCreateInstance_Proxy = VkResult(VKAPI_PTR*)(const VkInstanceCreateInfo*,
+                                                        const VkAllocationCallbacks*, VkInstance*);
+using PFN_vkDestroyInstance_Proxy = void(VKAPI_PTR*)(VkInstance, const VkAllocationCallbacks*);
+using PFN_vkEnumeratePhysicalDevices_Proxy = VkResult(VKAPI_PTR*)(VkInstance, std::uint32_t*,
+                                                                  VkPhysicalDevice*);
+
+struct VulkanLoader {
+    VulkanLoader() = default;
+    ~VulkanLoader() {
+        if (module_ != nullptr) {
+#ifdef DUCT_PLATFORM_WINDOWS
+            FreeLibrary(static_cast<HMODULE>(module_));
+#endif
+            module_ = nullptr;
+        }
+    }
+
+    VulkanLoader(const VulkanLoader&) = delete;
+    auto operator=(const VulkanLoader&) -> VulkanLoader& = delete;
+
+    [[nodiscard]] bool Load() {
+#ifdef DUCT_PLATFORM_WINDOWS
+        module_ = static_cast<void*>(LoadLibraryA("vulkan-1.dll"));
+        if (module_ == nullptr) {
+            return false;
+        }
+
+        auto getProc = [this](const char* name) -> void* {
+            return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module_), name));
+        };
+#else
+        createInstance_ = &vkCreateInstance;
+        destroyInstance_ = &vkDestroyInstance;
+        enumeratePhysicalDevices_ = &vkEnumeratePhysicalDevices;
+        return true;
+#endif
+
+        createInstance_ = reinterpret_cast<PFN_vkCreateInstance_Proxy>(getProc("vkCreateInstance"));
+        destroyInstance_ =
+            reinterpret_cast<PFN_vkDestroyInstance_Proxy>(getProc("vkDestroyInstance"));
+        enumeratePhysicalDevices_ = reinterpret_cast<PFN_vkEnumeratePhysicalDevices_Proxy>(
+            getProc("vkEnumeratePhysicalDevices"));
+        return createInstance_ != nullptr && destroyInstance_ != nullptr &&
+               enumeratePhysicalDevices_ != nullptr;
+    }
+
+    void* module_ = nullptr;
+    PFN_vkCreateInstance_Proxy createInstance_ = nullptr;
+    PFN_vkDestroyInstance_Proxy destroyInstance_ = nullptr;
+    PFN_vkEnumeratePhysicalDevices_Proxy enumeratePhysicalDevices_ = nullptr;
+};
+
+#ifdef DUCT_PLATFORM_WINDOWS
+VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn, const VkInstanceCreateInfo* createInfo,
+                            VkInstance* instance) {
+    __try {
+        return fn(createInfo, nullptr, instance);
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
+        return static_cast<VkResult>(0x7FFFFFFF);
+    }
+}
+
+LONG WINAPI VulkanCrashHandler(EXCEPTION_POINTERS*) {
+    std::fprintf(stderr, "[FAIL] Scene renderer integration test crashed.\n");
+    std::fflush(stderr);
+    std::exit(1);
+}
+#endif
+
+[[nodiscard]] bool HasVulkanCapableGPU() {
+    VulkanLoader loader;
+    if (!loader.Load()) {
+        std::printf("[INFO] Vulkan loader unavailable.\n");
+        return false;
+    }
+
+    VkApplicationInfo appInfo{};
+    appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    appInfo.pApplicationName = "Duct Test - Scene Renderer GPU Probe";
+    appInfo.apiVersion = VK_API_VERSION_1_3;
+
+    VkInstanceCreateInfo createInfo{};
+    createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    createInfo.pApplicationInfo = &appInfo;
+
+    VkInstance instance = VK_NULL_HANDLE;
+#ifdef DUCT_PLATFORM_WINDOWS
+    const VkResult instanceResult = SafeCreateInstance(loader.createInstance_, &createInfo, &instance);
+    if (instanceResult == static_cast<VkResult>(0x7FFFFFFF)) {
+        return false;
+    }
+#else
+    const VkResult instanceResult = loader.createInstance_(&createInfo, nullptr, &instance);
+#endif
+    if (instanceResult != VK_SUCCESS) {
+        return false;
+    }
+
+    std::uint32_t deviceCount = 0;
+    const VkResult enumResult = loader.enumeratePhysicalDevices_(instance, &deviceCount, nullptr);
+    loader.destroyInstance_(instance, nullptr);
+    return enumResult == VK_SUCCESS && deviceCount > 0;
+}
+
+template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
+    const auto msg = result.GetMessage();
+    std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
+                step.data(), static_cast<unsigned>(result.GetError()), static_cast<int>(msg.size()),
+                msg.data());
+}
+
+void PrintResultError(std::string_view step, const duct::Result<void>& result) {
+    const auto msg = result.GetMessage();
+    std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
+                step.data(), static_cast<unsigned>(result.GetError()), static_cast<int>(msg.size()),
+                msg.data());
+}
+
+[[nodiscard]] bool IsShaderConfigError(duct::ErrorCode code) {
+    return code == duct::ErrorCode::FileNotFound || code == duct::ErrorCode::FileCorrupted;
+}
+
+} // namespace
+
+int main() {
+#ifdef DUCT_PLATFORM_WINDOWS
+    SetUnhandledExceptionFilter(VulkanCrashHandler);
+#endif
+
+    std::printf("[INFO] test_scene_renderer starting.\n");
+
+    if (!HasVulkanCapableGPU()) {
+        std::printf("[SKIP] No Vulkan-capable GPU found. Integration test skipped.\n");
+        return 0;
+    }
+
+    duct::log::Init();
+    duct::log::SetLevel(duct::log::Level::Info);
+
+    duct::platform::PlatformInitDesc platformDesc;
+    platformDesc.appName = "Duct Test - Scene Renderer";
+    auto platformResult = duct::platform::Platform::Create(platformDesc);
+    if (platformResult.IsErr()) {
+        PrintResultError("Platform::Create", platformResult);
+        std::printf("[SKIP] Platform unavailable. SDL_GetError=%s\n", SDL_GetError());
+        duct::log::Shutdown();
+        return 0;
+    }
+    auto platform = std::move(platformResult).Unwrap();
+
+    duct::platform::WindowDesc windowDesc;
+    windowDesc.title = "Scene Renderer Test";
+    windowDesc.width = 800;
+    windowDesc.height = 600;
+    windowDesc.resizable = true;
+    auto windowResult = platform.CreateWindow(windowDesc);
+    if (windowResult.IsErr()) {
+        PrintResultError("Platform::CreateWindow", windowResult);
+        std::printf("[SKIP] Window unavailable. SDL_GetError=%s\n", SDL_GetError());
+        duct::log::Shutdown();
+        return 0;
+    }
+    auto window = std::move(windowResult).Unwrap();
+
+    duct::rhi::RHIConfig rhiConfig;
+    rhiConfig.enableValidation = true;
+    rhiConfig.enableDebugLabels = true;
+    rhiConfig.maxFramesInFlight = 2;
+    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
+    if (deviceResult.IsErr()) {
+        PrintResultError("CreateRHIDevice", deviceResult);
+        duct::log::Shutdown();
+        return 1;
+    }
+    auto device = std::move(deviceResult).Unwrap();
+
+    auto scenePathResult = duct::scene_renderer::SceneRenderPath::Create(*device, DUCT_SHADER_DIR);
+    if (scenePathResult.IsErr()) {
+        PrintResultError("SceneRenderPath::Create", scenePathResult);
+        const int exitCode = IsShaderConfigError(scenePathResult.GetError()) ? 2 : 1;
+        duct::log::Shutdown();
+        return exitCode;
+    }
+    auto scenePath = std::move(scenePathResult).Unwrap();
+
+    for (int frame = 0; frame < 2; ++frame) {
+        platform.PollEvents();
+
+        auto beginResult = device->BeginFrame();
+        if (beginResult.IsErr()) {
+            PrintResultError("RHIDevice::BeginFrame", beginResult);
+            scenePath.reset();
+            duct::log::Shutdown();
+            return 1;
+        }
+
+        auto commandListResult = device->BeginCommandList();
+        if (commandListResult.IsErr()) {
+            PrintResultError("RHIDevice::BeginCommandList", commandListResult);
+            device->AbortFrame();
+            scenePath.reset();
+            duct::log::Shutdown();
+            return 1;
+        }
+        auto* commandList = commandListResult.Unwrap();
+
+        auto recordBegin = commandList->Begin();
+        if (recordBegin.IsErr()) {
+            PrintResultError("RHICommandList::Begin", recordBegin);
+            device->AbortFrame();
+            scenePath.reset();
+            duct::log::Shutdown();
+            return 1;
+        }
+
+        duct::frame_graph::FrameGraph graph;
+        scenePath->BuildFrameGraph(graph);
+
+        auto compileResult = graph.Compile();
+        if (compileResult.IsErr()) {
+            PrintResultError("FrameGraph::Compile", compileResult);
+            device->AbortFrame();
+            scenePath.reset();
+            duct::log::Shutdown();
+            return 1;
+        }
+
+        auto executeResult = graph.Execute(*device, *commandList);
+        if (executeResult.IsErr()) {
+            PrintResultError("FrameGraph::Execute", executeResult);
+            device->AbortFrame();
+            scenePath.reset();
+            duct::log::Shutdown();
+            return 1;
+        }
+
+        auto recordEnd = commandList->End();
+        if (recordEnd.IsErr()) {
+            PrintResultError("RHICommandList::End", recordEnd);
+            device->AbortFrame();
+            scenePath.reset();
+            duct::log::Shutdown();
+            return 1;
+        }
+
+        auto submitResult = device->SubmitAndPresent(*commandList);
+        if (submitResult.IsErr()) {
+            PrintResultError("RHIDevice::SubmitAndPresent", submitResult);
+            scenePath.reset();
+            duct::log::Shutdown();
+            return 1;
+        }
+    }
+
+    device->WaitIdle();
+    scenePath.reset();
+    device.reset();
+    duct::log::Shutdown();
+
+    std::printf("[OK] Scene renderer integration rendered 2 frame(s).\n");
+    return 0;
+}

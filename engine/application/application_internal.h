@@ -17,6 +17,8 @@
 #include <memory>
 #include <string>
 
+namespace duct::scene_renderer { class SceneRenderPath; }
+
 namespace duct::app {
 
 class TriangleRenderPath;
@@ -26,8 +28,9 @@ struct Application::Impl {
     Impl(config::EngineConfig config, platform::Platform platform, platform::Window window,
          std::unique_ptr<rhi::RHIDevice> rhiDevice,
          std::unique_ptr<TriangleRenderPath> trianglePath,
-         std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath, bool renderingEnabled,
-         bool useTrianglePath, bool useTexturedQuadPath);
+         std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath,
+         std::unique_ptr<scene_renderer::SceneRenderPath> scenePath, bool renderingEnabled,
+         bool useTrianglePath, bool useTexturedQuadPath, bool useScenePath);
 
     config::EngineConfig config_;
     platform::Platform platform_;
@@ -37,10 +40,12 @@ struct Application::Impl {
     std::unique_ptr<rhi::RHIDevice> rhiDevice_;
     std::unique_ptr<TriangleRenderPath> trianglePath_;
     std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath_;
+    std::unique_ptr<scene_renderer::SceneRenderPath> scenePath_;
     bool shouldQuit_ = false;
     bool renderingEnabled_ = true;
     bool useTrianglePath_ = false;
     bool useTexturedQuadPath_ = false;
+    bool useScenePath_ = false;
 };
 
 } // namespace duct::app

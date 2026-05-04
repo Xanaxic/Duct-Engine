@@ -1,19 +1,28 @@
 #pragma once
 
+#include "rhi_descriptor.h"
 #include "rhi_handles.h"
 #include "rhi_shader.h"
 #include "rhi_types.h"
 
 #include "engine/core/error/result.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <span>
 #include <vector>
 
 namespace duct::rhi {
 
+struct PushConstantRange {
+    ShaderStageMask stages = ShaderStageMask::None;
+    std::uint32_t offset = 0;
+    std::uint32_t size = 0;
+};
+
 struct PipelineLayoutDesc {
     std::span<const DescriptorLayoutHandle> descriptorLayouts{};
+    std::span<const PushConstantRange> pushConstantRanges{};
     const char* debugName = nullptr;
 };
 
@@ -113,6 +122,50 @@ struct GraphicsPipelineDesc {
         auto vbResult = Validate(vb);
         if (vbResult.IsErr())
             return vbResult;
+    }
+    return Result<void>::Ok();
+}
+
+// Validate pipeline layout descriptor, including push constant ranges.
+[[nodiscard]] inline auto Validate(const PipelineLayoutDesc& desc) -> Result<void> {
+    // Validate each push constant range.
+    for (const auto& range : desc.pushConstantRanges) {
+        if (range.stages == ShaderStageMask::None) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "PipelineLayoutDesc: push constant range stages must not be None");
+        }
+        if (range.size == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "PipelineLayoutDesc: push constant range size must be > 0");
+        }
+        if (range.offset % 4 != 0) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "PipelineLayoutDesc: push constant range offset must be a multiple of 4");
+        }
+        if (range.size % 4 != 0) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "PipelineLayoutDesc: push constant range size must be a multiple of 4");
+        }
+        if (static_cast<std::uint64_t>(range.offset) + range.size > 128) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "PipelineLayoutDesc: push constant range offset + size exceeds 128 bytes");
+        }
+    }
+    // Check for overlapping ranges.
+    for (std::size_t i = 0; i < desc.pushConstantRanges.size(); ++i) {
+        const auto& a = desc.pushConstantRanges[i];
+        const std::uint32_t aEnd = a.offset + a.size;
+        for (std::size_t j = i + 1; j < desc.pushConstantRanges.size(); ++j) {
+            const auto& b = desc.pushConstantRanges[j];
+            const std::uint32_t bEnd = b.offset + b.size;
+            if (a.offset < bEnd && b.offset < aEnd) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "PipelineLayoutDesc: push constant ranges must not overlap");
+            }
+        }
     }
     return Result<void>::Ok();
 }

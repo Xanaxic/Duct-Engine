@@ -934,6 +934,13 @@ auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Resul
         return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
 
+    // Validate push constant ranges.
+    auto pcValidation = rhi::Validate(desc);
+    if (pcValidation.IsErr()) {
+        return Result<PipelineHandle>::Err(pcValidation.GetError(),
+                                           std::string(pcValidation.GetMessage()));
+    }
+
     std::vector<VkDescriptorSetLayout> vkLayouts;
     vkLayouts.reserve(desc.descriptorLayouts.size());
     for (const auto& descriptorLayout : desc.descriptorLayouts) {
@@ -946,7 +953,20 @@ auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Resul
         vkLayouts.push_back(layoutResult.Unwrap().get().GetVkDescriptorSetLayout());
     }
 
-    auto layoutResult = VulkanPipelineLayout::Create(impl_->device_, vkLayouts, desc.debugName);
+    // Convert RHI push constant ranges to Vulkan push constant ranges.
+    std::vector<VkPushConstantRange> vkPushConstantRanges;
+    vkPushConstantRanges.reserve(desc.pushConstantRanges.size());
+    for (const auto& pcRange : desc.pushConstantRanges) {
+        VkPushConstantRange vkRange{};
+        vkRange.stageFlags = ToVkShaderStageFlags(pcRange.stages);
+        vkRange.offset = pcRange.offset;
+        vkRange.size = pcRange.size;
+        vkPushConstantRanges.push_back(vkRange);
+    }
+
+    auto layoutResult = VulkanPipelineLayout::Create(impl_->device_, vkLayouts,
+                                                     vkPushConstantRanges,
+                                                     desc.pushConstantRanges, desc.debugName);
     if (layoutResult.IsErr()) {
         return Result<PipelineHandle>::Err(layoutResult.GetError(),
                                            std::string(layoutResult.GetMessage()));

@@ -7,6 +7,9 @@
 
 #include <vulkan/vulkan.h>
 
+#include <cstdint>
+#include <string>
+
 namespace duct::rhi::vulkan {
 
 VulkanCommandList::VulkanCommandList(VulkanDevice& device, VkCommandBuffer commandBuffer,
@@ -14,6 +17,37 @@ VulkanCommandList::VulkanCommandList(VulkanDevice& device, VkCommandBuffer comma
                                      VkExtent2D swapchainExtent)
     : device_(device), commandBuffer_(commandBuffer), currentImage_(currentImage),
       currentImageView_(currentImageView), swapchainExtent_(swapchainExtent) {}
+
+namespace {
+
+[[nodiscard]] auto StagesCoveredByRange(ShaderStageMask requested,
+                                        ShaderStageMask available) noexcept -> bool {
+    const auto requestedBits = static_cast<std::uint32_t>(requested);
+    const auto availableBits = static_cast<std::uint32_t>(available);
+    return (requestedBits & ~availableBits) == 0;
+}
+
+[[nodiscard]] auto ValidatePushConstantRangeCoverage(
+    const VulkanPipelineLayout& layout,
+    ShaderStageMask stages,
+    std::uint32_t offset,
+    std::span<const std::byte> data) -> Result<void> {
+
+    const auto end = static_cast<std::uint64_t>(offset) + static_cast<std::uint64_t>(data.size());
+    for (const auto& range : layout.GetPushConstantRanges()) {
+        const auto rangeEnd =
+            static_cast<std::uint64_t>(range.offset) + static_cast<std::uint64_t>(range.size);
+        if (offset >= range.offset && end <= rangeEnd && StagesCoveredByRange(stages, range.stages)) {
+            return Result<void>::Ok();
+        }
+    }
+
+    return Result<void>::Err(
+        ErrorCode::InvalidData,
+        "PushConstants: stages/offset/size are not covered by pipeline layout ranges");
+}
+
+} // namespace
 
 // ── Begin / End ──────────────────────────────────────────────────
 
@@ -244,6 +278,30 @@ auto VulkanCommandList::BindDescriptorSet(std::uint32_t setIndex, PipelineHandle
     return Result<void>::Ok();
 }
 
+// ── Index buffer ─────────────────────────────────────────────────
+
+auto VulkanCommandList::SetIndexBuffer(BufferHandle buffer, std::uint64_t offset) -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+    }
+
+    auto validation = ValidateIndexBufferBinding(buffer, offset);
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    auto vulkanBuffer = device_.GetBuffer(buffer);
+    if (vulkanBuffer.IsErr()) {
+        return Result<void>::Err(vulkanBuffer.GetError(), std::string(vulkanBuffer.GetMessage()));
+    }
+
+    // v0: uint32 index type only.
+    VkBuffer vkBuf = vulkanBuffer.Unwrap().get().GetVkBuffer();
+    VkDeviceSize vkOffset = static_cast<VkDeviceSize>(offset);
+    vkCmdBindIndexBuffer(commandBuffer_, vkBuf, vkOffset, VK_INDEX_TYPE_UINT32);
+    return Result<void>::Ok();
+}
+
 // ── Draw ─────────────────────────────────────────────────────────
 
 auto VulkanCommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCount,
@@ -254,6 +312,61 @@ auto VulkanCommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCo
     }
 
     vkCmdDraw(commandBuffer_, vertexCount, instanceCount, firstVertex, firstInstance);
+    return Result<void>::Ok();
+}
+
+// ── Draw indexed ─────────────────────────────────────────────────
+
+auto VulkanCommandList::DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount,
+                                    std::uint32_t firstIndex, std::int32_t vertexOffset,
+                                    std::uint32_t firstInstance) -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+    }
+    if (!isInRendering_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DrawIndexed requires an active rendering pass");
+    }
+
+    auto validation = ValidateDrawIndexedArgs(indexCount, instanceCount);
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    vkCmdDrawIndexed(commandBuffer_, indexCount, instanceCount, firstIndex, vertexOffset,
+                     firstInstance);
+    return Result<void>::Ok();
+}
+
+// ── Push constants ───────────────────────────────────────────────
+
+auto VulkanCommandList::PushConstants(PipelineHandle pipelineLayout, ShaderStageMask stages,
+                                      std::uint32_t offset, std::span<const std::byte> data)
+    -> Result<void> {
+    if (!isRecording_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
+    }
+
+    auto validation =
+        ValidatePushConstantsArgs(pipelineLayout, stages, offset, data, kMaxPushConstantBytes);
+    if (validation.IsErr()) {
+        return validation;
+    }
+
+    auto layout = device_.GetPipelineLayout(pipelineLayout);
+    if (layout.IsErr()) {
+        return Result<void>::Err(layout.GetError(), std::string(layout.GetMessage()));
+    }
+    auto& pipelineLayoutRef = layout.Unwrap().get();
+
+    auto coverage = ValidatePushConstantRangeCoverage(pipelineLayoutRef, stages, offset, data);
+    if (coverage.IsErr()) {
+        return coverage;
+    }
+
+    VkShaderStageFlags vkStages = ToVkShaderStageFlags(stages);
+    vkCmdPushConstants(commandBuffer_, pipelineLayoutRef.GetVkPipelineLayout(), vkStages, offset,
+                       static_cast<std::uint32_t>(data.size()), data.data());
     return Result<void>::Ok();
 }
 

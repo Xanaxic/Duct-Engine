@@ -25,7 +25,7 @@
 | 9 | Post-Processing | L4 | `02-systems/16-post-processing.md` | `duct_postprocess` | `duct_rhi` | Bloom、TAA、DOF、SSAO、SSR、Tonemapping |
 | 10 | Scene | L5 | `02-systems/05-scene-world.md` | `duct_scene` | `duct_ecs`, `duct_serialization`, `duct_resource` | Transform 层级、SceneWorld、Transform 序列化、MeshRenderer；通过依赖项传递获得 Core |
 | 11 | VFX | L5 | `02-systems/vfx-particles.md` | `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | GPU Compute 粒子、Emitter ECS、CPU 回退 |
-| 12 | Scene Renderer | L5 | `01-core/03c-rendering-scene.md` | `duct_scene_renderer` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | PBR、GPU Culling、Lighting、Visibility Buffer |
+| 12 | Scene Renderer | L5 | `01-core/03c-rendering-scene.md` | `duct_scene_renderer` | **v0 当前：** `duct_core`, `duct_rhi`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_resource`, `duct_scene`<br>**完整规划：** `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | PBR、GPU Culling、Lighting、Visibility Buffer。v0 已落地 SceneRenderPath + RenderCameraSystem + GpuMeshCache + SceneRenderer；自身不直接接入 serialization/material descriptors |
 | 13 | Physics | L6 | `02-systems/07-physics.md` | `duct_physics` | `duct_ecs`, `duct_scene`, `duct_core` | Jolt Physics、RigidBody、Collider |
 | 14 | Animation | L6 | `02-systems/08-animation.md` | `duct_animation` | `duct_ecs`, `duct_rhi`, `duct_resource` | 骨骼动画、BlendTree、GPU Skinning |
 | 15 | Camera | L6 | `02-systems/24-camera.md` | `duct_camera` | `duct_ecs`, `duct_scene`, `duct_rhi` | FPS/TPS/Orbit/Cinemachine、Blending |
@@ -80,7 +80,7 @@
 | Post-Processing (L4) | RHI |
 | Scene (L5) | ECS、Serialization、Resource |
 | VFX (L5) | RHI、GPU Bridge、ECS、Resource、Scene |
-| Scene Renderer (L5) | RHI、GPU Bridge、ECS、Serialization、Resource、Scene |
+| Scene Renderer (L5) | **v0 当前：** Core、RHI、Frame Graph、GPU Bridge、GPU Upload、ECS、Resource、Scene<br>**完整规划：** RHI、GPU Bridge、ECS、Serialization、Resource、Scene |
 | Physics (L6) | Core、ECS、Scene |
 | Animation (L6) | ECS、RHI、Resource |
 | Camera (L6) | ECS、Scene、RHI |
@@ -152,7 +152,10 @@ target_link_libraries(duct_postprocess PUBLIC duct_rhi)
 # ═══════════════════════════════════════════
 target_link_libraries(duct_scene PUBLIC duct_ecs duct_serialization duct_resource)
 target_link_libraries(duct_vfx PUBLIC duct_rhi duct_gpu_bridge duct_ecs duct_resource duct_scene)
-target_link_libraries(duct_scene_renderer PUBLIC duct_rhi duct_gpu_bridge duct_ecs duct_serialization duct_resource duct_scene)
+target_link_libraries(duct_scene_renderer PUBLIC
+    duct_core duct_rhi duct_frame_graph duct_gpu_bridge duct_gpu_upload
+    duct_ecs duct_resource duct_scene
+)
 
 # ═══════════════════════════════════════════
 # L6: Physics, Animation, Camera, Save
@@ -224,7 +227,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 | `duct_ecs` | `duct_core` | — |
 | `duct_serialization` | `duct_core` | — |
 | `duct_resource` | **v0:** `duct_core`<br>**完整规划:** `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | —（v0 仅 Core 传递，无额外传递） |
-| `duct_scene_renderer` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | `duct_core`, `duct_platform` |
+| `duct_scene_renderer` | **v0:** `duct_core`, `duct_rhi`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_resource`, `duct_scene`<br>**完整规划:** `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | **v0:** `duct_platform`（经 `duct_rhi` 传递）、`duct_serialization`（经当前 `duct_scene` 传递） |
 | `duct_scene` | `duct_ecs`, `duct_serialization`, `duct_resource` | `duct_core` |
 | `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | `duct_core`, `duct_platform`, `duct_serialization` |
 

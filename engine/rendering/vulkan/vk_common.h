@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/core/log/log.h"
+#include "engine/rendering/rhi/rhi_descriptor.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_types.h"
@@ -105,6 +106,20 @@ namespace duct::rhi::vulkan {
         return VK_SHADER_STAGE_COMPUTE_BIT;
     }
     return VK_SHADER_STAGE_VERTEX_BIT;
+}
+
+[[nodiscard]] inline auto ToVkShaderStageFlags(ShaderStageMask stages) -> VkShaderStageFlags {
+    VkShaderStageFlags flags = 0;
+    if (HasAnyFlag(stages, ShaderStageMask::Vertex)) {
+        flags |= VK_SHADER_STAGE_VERTEX_BIT;
+    }
+    if (HasAnyFlag(stages, ShaderStageMask::Fragment)) {
+        flags |= VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    if (HasAnyFlag(stages, ShaderStageMask::Compute)) {
+        flags |= VK_SHADER_STAGE_COMPUTE_BIT;
+    }
+    return flags;
 }
 
 } // namespace duct::rhi::vulkan

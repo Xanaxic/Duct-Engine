@@ -83,3 +83,27 @@ set_tests_properties(duct_test_textured_quad PROPERTIES
     LABELS "integration;vulkan;gpu;window"
     DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
 )
+
+add_executable(duct_test_scene_renderer_integration
+    test_scene_renderer.cpp
+)
+
+target_link_libraries(duct_test_scene_renderer_integration PRIVATE
+    duct_core
+    duct_platform
+    duct_rhi
+    duct_frame_graph
+    duct_scene_renderer
+)
+
+duct_set_target_warnings(duct_test_scene_renderer_integration)
+
+target_compile_definitions(duct_test_scene_renderer_integration PRIVATE
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+)
+
+add_test(NAME duct_test_scene_renderer_integration COMMAND duct_test_scene_renderer_integration)
+set_tests_properties(duct_test_scene_renderer_integration PROPERTIES
+    LABELS "integration;vulkan;gpu;window"
+    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+)

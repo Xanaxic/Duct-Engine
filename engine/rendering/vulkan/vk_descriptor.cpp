@@ -41,17 +41,6 @@ static VkDescriptorType ToVkDescriptorType(DescriptorType type) {
     return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 }
 
-static VkShaderStageFlags ToVkShaderStageFlags(ShaderStageMask stages) {
-    VkShaderStageFlags flags = 0;
-    if (HasAnyFlag(stages, ShaderStageMask::Vertex))
-        flags |= VK_SHADER_STAGE_VERTEX_BIT;
-    if (HasAnyFlag(stages, ShaderStageMask::Fragment))
-        flags |= VK_SHADER_STAGE_FRAGMENT_BIT;
-    if (HasAnyFlag(stages, ShaderStageMask::Compute))
-        flags |= VK_SHADER_STAGE_COMPUTE_BIT;
-    return flags;
-}
-
 // ── VulkanDescriptorLayout ───────────────────────────────────────
 
 VulkanDescriptorLayout::VulkanDescriptorLayout(VkDevice device, VkDescriptorSetLayout layout)

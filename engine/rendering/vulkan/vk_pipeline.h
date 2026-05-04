@@ -1,11 +1,13 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_pipeline.h"
 
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace duct::rhi::vulkan {
 
@@ -21,12 +23,17 @@ class VulkanPipelineLayout {
     VulkanPipelineLayout(VulkanPipelineLayout&& other) noexcept;
     auto operator=(VulkanPipelineLayout&& other) noexcept -> VulkanPipelineLayout&;
 
-    // Create a pipeline layout with descriptor set layouts.
+    // Create a pipeline layout with descriptor set layouts and push constant ranges.
     static auto Create(VkDevice device, std::span<const VkDescriptorSetLayout> descriptorSetLayouts,
+                       std::span<const VkPushConstantRange> pushConstantRanges,
+                       std::span<const rhi::PushConstantRange> rhiPushConstantRanges,
                        const char* debugName = nullptr) -> Result<VulkanPipelineLayout>;
 
     [[nodiscard]] VkPipelineLayout GetVkPipelineLayout() const noexcept { return layout_; }
     [[nodiscard]] bool IsValid() const noexcept { return layout_ != VK_NULL_HANDLE; }
+    [[nodiscard]] const std::vector<rhi::PushConstantRange>& GetPushConstantRanges() const noexcept {
+        return pushConstantRanges_;
+    }
 
   private:
     VulkanPipelineLayout(VkDevice device, VkPipelineLayout layout);
@@ -34,6 +41,7 @@ class VulkanPipelineLayout {
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkPipelineLayout layout_ = VK_NULL_HANDLE;
+    std::vector<rhi::PushConstantRange> pushConstantRanges_{};
 };
 
 // Vulkan graphics pipeline wrapper.

@@ -3,6 +3,7 @@
 #include "game_loop.h"
 #include "textured_quad_render_path.h"
 #include "triangle_render_path.h"
+#include "engine/rendering/scene_renderer/scene_render_path.h"
 
 #include "engine/core/config/engine_config.h"
 #include "engine/core/error/error_code.h"
@@ -31,11 +32,14 @@ Application::Impl::Impl(config::EngineConfig config, platform::Platform platform
                         platform::Window window, std::unique_ptr<rhi::RHIDevice> rhiDevice,
                         std::unique_ptr<TriangleRenderPath> trianglePath,
                         std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath,
-                        bool renderingEnabled, bool useTrianglePath, bool useTexturedQuadPath)
+                        std::unique_ptr<scene_renderer::SceneRenderPath> scenePath,
+                        bool renderingEnabled, bool useTrianglePath, bool useTexturedQuadPath,
+                        bool useScenePath)
     : config_(std::move(config)), platform_(std::move(platform)), window_(std::move(window)),
       rhiDevice_(std::move(rhiDevice)), trianglePath_(std::move(trianglePath)),
-      texturedQuadPath_(std::move(texturedQuadPath)), renderingEnabled_(renderingEnabled),
-      useTrianglePath_(useTrianglePath), useTexturedQuadPath_(useTexturedQuadPath) {}
+      texturedQuadPath_(std::move(texturedQuadPath)), scenePath_(std::move(scenePath)),
+      renderingEnabled_(renderingEnabled), useTrianglePath_(useTrianglePath),
+      useTexturedQuadPath_(useTexturedQuadPath), useScenePath_(useScenePath) {}
 
 namespace {
 
@@ -140,6 +144,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     std::unique_ptr<TriangleRenderPath> trianglePath;
     bool useTexturedQuadPath = false;
     std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath;
+    bool useScenePath = false;
+    std::unique_ptr<scene_renderer::SceneRenderPath> scenePath;
 
     // Create render paths based on mode.
     if (rhiDevice) {
@@ -167,13 +173,26 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             texturedQuadPath = std::move(quadResult).Unwrap();
             useTexturedQuadPath = true;
             DUCT_LOG_INFO(kLogCategory, "Textured quad render path created");
+        } else if (config.rendering.mode == "scene") {
+            auto sceneResult = scene_renderer::SceneRenderPath::Create(*rhiDevice, shaderDir);
+            if (sceneResult.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory, "Scene render path creation failed: %s",
+                               std::string(sceneResult.GetMessage()).c_str());
+                return Result<Application>::Err(sceneResult.GetError(),
+                                                "Failed to create scene render path: " +
+                                                    std::string(sceneResult.GetMessage()));
+            }
+            scenePath = std::move(sceneResult).Unwrap();
+            useScenePath = true;
+            DUCT_LOG_INFO(kLogCategory, "Scene render path created");
         }
     }
 
     auto impl = std::make_unique<Impl>(std::move(config), std::move(plat), std::move(window),
                                        std::move(rhiDevice), std::move(trianglePath),
-                                       std::move(texturedQuadPath), desc.enableRendering,
-                                       useTrianglePath, useTexturedQuadPath);
+                                       std::move(texturedQuadPath), std::move(scenePath),
+                                       desc.enableRendering, useTrianglePath, useTexturedQuadPath,
+                                       useScenePath);
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
     return Result<Application>::Ok(Application(std::move(impl)));
@@ -206,6 +225,7 @@ Application::~Application() {
         impl_->rhiDevice_->WaitIdle();
         impl_->texturedQuadPath_.reset();
         impl_->trianglePath_.reset();
+        impl_->scenePath_.reset();
         impl_->rhiDevice_.reset();
         DUCT_LOG_INFO(kLogCategory, "RHI device shut down");
     }
