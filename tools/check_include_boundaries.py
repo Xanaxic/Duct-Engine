@@ -300,6 +300,57 @@ RULES: List[Rule] = [
         ],
         "scene unit tests must not include rendering, platform, application, SDL, Vulkan, or EnTT headers",
     ),
+    # Asset importer tools must not pull in runtime/rendering/SDL/Vulkan/ECS/Scene/Application
+    (
+        "tools/asset_importer/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/serialization/',
+            r'"engine/application/',
+            r"<SDL3/",
+            r'"SDL3/',
+        ],
+        "tools/asset_importer must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
+    ),
+    # Importer integration tests must follow the same runtime-free boundary
+    (
+        "tests/integration/tools/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/serialization/',
+            r'"engine/application/',
+            r"<SDL3/",
+            r'"SDL3/',
+        ],
+        "importer integration tests must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
+    ),
+    # Importer unit tests must follow the same runtime-free boundary
+    (
+        "tests/unit/tools/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/serialization/',
+            r'"engine/application/',
+            r"<SDL3/",
+            r'"SDL3/',
+        ],
+        "importer unit tests must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
+    ),
 ]
 
 # Regex to match #include directives

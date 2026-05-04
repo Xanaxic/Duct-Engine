@@ -1,0 +1,15 @@
+#pragma once
+
+// Assimp backend — this header must remain Assimp-free.
+// Assimp headers are included only in assimp_mesh_import.cpp.
+
+#include "mesh_import.h"
+
+#include <filesystem>
+
+namespace duct::asset_importer {
+
+[[nodiscard]] auto ImportMeshAssimp(const std::filesystem::path& path)
+    -> duct::Result<MeshImportResult>;
+
+} // namespace duct::asset_importer

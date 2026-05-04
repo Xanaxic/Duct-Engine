@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace duct::resource {
@@ -26,6 +27,16 @@ struct StaticMeshVertex {
 };
 
 static_assert(sizeof(StaticMeshVertex) == 48, "StaticMeshVertex must be 48 bytes");
+static_assert(std::is_standard_layout_v<StaticMeshVertex>,
+              "StaticMeshVertex must stay standard-layout");
+static_assert(std::is_trivially_copyable_v<StaticMeshVertex>,
+              "StaticMeshVertex must stay trivially copyable");
+static_assert(offsetof(StaticMeshVertex, position) == 0,
+              "StaticMeshVertex position offset changed");
+static_assert(offsetof(StaticMeshVertex, normal) == 12, "StaticMeshVertex normal offset changed");
+static_assert(offsetof(StaticMeshVertex, texCoord0) == 24,
+              "StaticMeshVertex texCoord0 offset changed");
+static_assert(offsetof(StaticMeshVertex, tangent) == 32, "StaticMeshVertex tangent offset changed");
 
 class MeshResource : public ResourceBase {
   public:
@@ -64,6 +75,8 @@ class MeshResource : public ResourceBase {
     duct::math::AABB boundingBox_;
     std::vector<SubMesh> subMeshes_;
 };
+
+[[nodiscard]] auto WriteMeshToBytes(const MeshResource& mesh) -> Result<std::vector<std::byte>>;
 
 } // namespace duct::resource
 

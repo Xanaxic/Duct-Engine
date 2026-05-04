@@ -12,6 +12,7 @@
     "doctest",
     "tracy",
     "zstd",
-    "entt"
+    "entt",
+    "assimp"
   ]
 }

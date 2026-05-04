@@ -1,0 +1,562 @@
+#include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/mesh_resource.h"
+#include "tools/asset_importer/mesh_import.h"
+
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace {
+
+auto GetProcessIdForTempDir() -> int {
+#ifdef _WIN32
+    return _getpid();
+#else
+    return getpid();
+#endif
+}
+
+auto CreateTempDir() -> std::filesystem::path {
+    static std::uint32_t counter = 0;
+    auto dir = std::filesystem::temp_directory_path() /
+               ("duct_test_assimp_" + std::to_string(GetProcessIdForTempDir()) + "_" +
+                std::to_string(counter++));
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir);
+    return dir;
+}
+
+void RemoveTempDir(const std::filesystem::path& dir) {
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
+auto NearlyEqual(float lhs, float rhs, float epsilon = 1.0e-5f) -> bool {
+    return std::abs(lhs - rhs) <= epsilon;
+}
+
+auto Length3(const duct::math::float3& value) -> float {
+    return std::sqrt(value.x * value.x + value.y * value.y + value.z * value.z);
+}
+
+// Write a minimal binary glTF (.glb) for a single triangle
+// This is a hand-crafted minimal .glb file.
+void WriteMinimalGlb(const std::filesystem::path& path) {
+    // glTF 2.0 GLB: 12-byte header + JSON chunk + BIN chunk
+    // JSON:
+    // {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"buffers":[{"byteLength":48}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]}
+    std::string json = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+                       R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":)"
+                       R"({"POSITION":0},"indices":1}]}],"buffers":[{"byteLength":48}],)"
+                       R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+                       R"({"buffer":0,"byteOffset":36,"byteLength":12}],"accessors":)"
+                       R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+                       R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+
+    // Pad JSON chunk to 4-byte alignment with spaces
+    while (json.size() % 4 != 0) {
+        json += ' ';
+    }
+
+    // BIN chunk: 3 vertices (float32 xyz) + 3 indices (uint16)
+    // Vertex 0: 0,0,0; Vertex 1: 1,0,0; Vertex 2: 0,0,1
+    // Indices: 0,1,2
+    std::vector<std::byte> bin(48);
+    std::memset(&bin[0], 0, 12); // v0: 0,0,0
+    float one = 1.0f;
+    std::memcpy(&bin[12], &one, 4); // v1.x = 1
+    std::memset(&bin[16], 0, 8);    // v1.y,z = 0,0
+    std::memset(&bin[24], 0, 4);    // v2.x = 0
+    std::memcpy(&bin[32], &one, 4); // v2.z = 1
+    // rest is zeros for v2.y
+    bin[36] = std::byte{0x00}; // index 0
+    bin[38] = std::byte{0x01}; // index 1
+    bin[40] = std::byte{0x02}; // index 2
+
+    // GLB header
+    std::vector<std::byte> glb;
+    auto writeU32 = [&](std::uint32_t v) {
+        glb.push_back(static_cast<std::byte>(v & 0xFF));
+        glb.push_back(static_cast<std::byte>((v >> 8) & 0xFF));
+        glb.push_back(static_cast<std::byte>((v >> 16) & 0xFF));
+        glb.push_back(static_cast<std::byte>((v >> 24) & 0xFF));
+    };
+
+    std::uint32_t totalSize = 12 + 8 + static_cast<std::uint32_t>(json.size()) + 8 +
+                              static_cast<std::uint32_t>(bin.size());
+    writeU32(0x46546C67); // magic "glTF"
+    writeU32(2);          // version 2
+    writeU32(totalSize);
+
+    // JSON chunk
+    writeU32(static_cast<std::uint32_t>(json.size()));
+    writeU32(0x4E4F534A); // "JSON"
+    for (char c : json) {
+        glb.push_back(static_cast<std::byte>(c));
+    }
+
+    // BIN chunk
+    writeU32(static_cast<std::uint32_t>(bin.size()));
+    writeU32(0x004E4942); // "BIN\0"
+    glb.insert(glb.end(), bin.begin(), bin.end());
+
+    std::ofstream file(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    file.write(reinterpret_cast<const char*>(glb.data()), static_cast<std::streamsize>(glb.size()));
+}
+
+void WriteMinimalGltfWithBin(const std::filesystem::path& path) {
+    auto binPath = path.parent_path() / "triangle.bin";
+
+    std::vector<std::byte> bin(42);
+    std::memset(bin.data(), 0, bin.size());
+    float one = 1.0f;
+    std::memcpy(&bin[12], &one, 4); // v1.x = 1
+    std::memcpy(&bin[32], &one, 4); // v2.z = 1
+    bin[36] = std::byte{0x00};      // index 0
+    bin[38] = std::byte{0x01};      // index 1
+    bin[40] = std::byte{0x02};      // index 2
+
+    std::ofstream binFile(binPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    binFile.write(reinterpret_cast<const char*>(bin.data()),
+                  static_cast<std::streamsize>(bin.size()));
+
+    const std::string json =
+        R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+        R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":)"
+        R"({"POSITION":0},"indices":1}]}],"buffers":[{"uri":"triangle.bin","byteLength":42}],)"
+        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":36,"byteLength":6}],"accessors":)"
+        R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+
+    std::ofstream gltfFile(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    gltfFile.write(json.data(), static_cast<std::streamsize>(json.size()));
+}
+
+void WriteDuplicateNodeGltfWithBin(const std::filesystem::path& path) {
+    auto binPath = path.parent_path() / "duplicate_node.bin";
+
+    std::vector<std::byte> bin(42);
+    std::memset(bin.data(), 0, bin.size());
+    float one = 1.0f;
+    std::memcpy(&bin[12], &one, 4);
+    std::memcpy(&bin[32], &one, 4);
+    bin[36] = std::byte{0x00};
+    bin[38] = std::byte{0x01};
+    bin[40] = std::byte{0x02};
+
+    std::ofstream binFile(binPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    binFile.write(reinterpret_cast<const char*>(bin.data()),
+                  static_cast<std::streamsize>(bin.size()));
+
+    const std::string json =
+        R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],)"
+        R"("nodes":[{"mesh":0},{"mesh":0,"translation":[2,0,0]}],)"
+        R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],)"
+        R"("buffers":[{"uri":"duplicate_node.bin","byteLength":42}],)"
+        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":36,"byteLength":6}],"accessors":)"
+        R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+
+    std::ofstream gltfFile(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    gltfFile.write(json.data(), static_cast<std::streamsize>(json.size()));
+}
+
+void WriteTwoMeshMaterialGltfWithBin(const std::filesystem::path& path) {
+    auto binPath = path.parent_path() / "two_meshes.bin";
+
+    std::vector<std::byte> bin(88);
+    std::memset(bin.data(), 0, bin.size());
+    float one = 1.0f;
+    float ten = 10.0f;
+    float eleven = 11.0f;
+    std::memcpy(&bin[12], &one, 4);
+    std::memcpy(&bin[32], &one, 4);
+    bin[36] = std::byte{0x00};
+    bin[38] = std::byte{0x01};
+    bin[40] = std::byte{0x02};
+
+    std::memcpy(&bin[44], &ten, 4);
+    std::memcpy(&bin[56], &eleven, 4);
+    std::memcpy(&bin[76], &one, 4);
+    bin[80] = std::byte{0x00};
+    bin[82] = std::byte{0x01};
+    bin[84] = std::byte{0x02};
+
+    std::ofstream binFile(binPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    binFile.write(reinterpret_cast<const char*>(bin.data()),
+                  static_cast<std::streamsize>(bin.size()));
+
+    const std::string json =
+        R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],)"
+        R"("nodes":[{"mesh":0},{"mesh":1}],"materials":[{},{}],)"
+        R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]},)"
+        R"({"primitives":[{"attributes":{"POSITION":2},"indices":3,"material":1}]}],)"
+        R"("buffers":[{"uri":"two_meshes.bin","byteLength":88}],)"
+        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":36,"byteLength":6},)"
+        R"({"buffer":0,"byteOffset":44,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":80,"byteLength":6}],"accessors":)"
+        R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"},)"
+        R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+
+    std::ofstream gltfFile(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    gltfFile.write(json.data(), static_cast<std::streamsize>(json.size()));
+}
+
+void WriteAnimatedGltfWithBin(const std::filesystem::path& path) {
+    auto binPath = path.parent_path() / "animated.bin";
+
+    std::vector<std::byte> bin(60);
+    std::memset(bin.data(), 0, bin.size());
+    float one = 1.0f;
+    std::memcpy(&bin[12], &one, 4);
+    std::memcpy(&bin[32], &one, 4);
+    bin[36] = std::byte{0x00};
+    bin[38] = std::byte{0x01};
+    bin[40] = std::byte{0x02};
+    std::memcpy(&bin[48], &one, 4);
+
+    std::ofstream binFile(binPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    binFile.write(reinterpret_cast<const char*>(bin.data()),
+                  static_cast<std::streamsize>(bin.size()));
+
+    const std::string json =
+        R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+        R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],)"
+        R"("animations":[{"samplers":[{"input":2,"output":3,"interpolation":"LINEAR"}],)"
+        R"("channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}]}],)"
+        R"("buffers":[{"uri":"animated.bin","byteLength":60}],)"
+        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":36,"byteLength":6},)"
+        R"({"buffer":0,"byteOffset":44,"byteLength":4},)"
+        R"({"buffer":0,"byteOffset":48,"byteLength":12}],"accessors":)"
+        R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"},)"
+        R"({"bufferView":2,"componentType":5126,"count":1,"type":"SCALAR"},)"
+        R"({"bufferView":3,"componentType":5126,"count":1,"type":"VEC3"}]})";
+
+    std::ofstream gltfFile(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    gltfFile.write(json.data(), static_cast<std::streamsize>(json.size()));
+}
+
+void WriteSkinnedGltfWithBin(const std::filesystem::path& path) {
+    auto binPath = path.parent_path() / "skinned.bin";
+
+    std::vector<std::byte> bin(180);
+    std::memset(bin.data(), 0, bin.size());
+    float one = 1.0f;
+    std::memcpy(&bin[12], &one, 4);
+    std::memcpy(&bin[32], &one, 4);
+    bin[36] = std::byte{0x00};
+    bin[38] = std::byte{0x01};
+    bin[40] = std::byte{0x02};
+    for (std::size_t offset : {68ULL, 84ULL, 100ULL}) {
+        std::memcpy(&bin[offset], &one, 4);
+    }
+    for (int i = 0; i < 4; ++i) {
+        std::memcpy(&bin[116 + i * 20], &one, 4);
+    }
+
+    std::ofstream binFile(binPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    binFile.write(reinterpret_cast<const char*>(bin.data()),
+                  static_cast<std::streamsize>(bin.size()));
+
+    const std::string json =
+        R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],)"
+        R"("nodes":[{"mesh":0,"skin":0},{"name":"joint"}],)"
+        R"("skins":[{"joints":[1],"inverseBindMatrices":4}],)"
+        R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":2,"WEIGHTS_0":3},)"
+        R"("indices":1}]}],"buffers":[{"uri":"skinned.bin","byteLength":180}],)"
+        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":36,"byteLength":6},)"
+        R"({"buffer":0,"byteOffset":44,"byteLength":24},)"
+        R"({"buffer":0,"byteOffset":68,"byteLength":48},)"
+        R"({"buffer":0,"byteOffset":116,"byteLength":64}],"accessors":)"
+        R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"},)"
+        R"({"bufferView":2,"componentType":5123,"count":3,"type":"VEC4"},)"
+        R"({"bufferView":3,"componentType":5126,"count":3,"type":"VEC4"},)"
+        R"({"bufferView":4,"componentType":5126,"count":1,"type":"MAT4"}]})";
+
+    std::ofstream gltfFile(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    gltfFile.write(json.data(), static_cast<std::streamsize>(json.size()));
+}
+
+void WriteMorphTargetGltfWithBin(const std::filesystem::path& path) {
+    auto binPath = path.parent_path() / "morph.bin";
+
+    std::vector<std::byte> bin(80);
+    std::memset(bin.data(), 0, bin.size());
+    float one = 1.0f;
+    std::memcpy(&bin[12], &one, 4);
+    std::memcpy(&bin[32], &one, 4);
+    bin[36] = std::byte{0x00};
+    bin[38] = std::byte{0x01};
+    bin[40] = std::byte{0x02};
+    std::memcpy(&bin[44], &one, 4);
+    std::memcpy(&bin[60], &one, 4);
+    std::memcpy(&bin[76], &one, 4);
+
+    std::ofstream binFile(binPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    binFile.write(reinterpret_cast<const char*>(bin.data()),
+                  static_cast<std::streamsize>(bin.size()));
+
+    const std::string json =
+        R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+        R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},)"
+        R"("indices":1,"targets":[{"POSITION":2}]}]}],)"
+        R"("buffers":[{"uri":"morph.bin","byteLength":80}],)"
+        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":36,"byteLength":6},)"
+        R"({"buffer":0,"byteOffset":44,"byteLength":36}],"accessors":)"
+        R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"},)"
+        R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC3"}]})";
+
+    std::ofstream gltfFile(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    gltfFile.write(json.data(), static_cast<std::streamsize>(json.size()));
+}
+
+void WriteRotatedScaledGltfWithBin(const std::filesystem::path& path) {
+    auto binPath = path.parent_path() / "rotated_scaled.bin";
+
+    std::vector<std::byte> bin(80);
+    std::memset(bin.data(), 0, bin.size());
+    float one = 1.0f;
+    float negativeOne = -1.0f;
+    std::memcpy(&bin[0], &one, 4);
+    std::memcpy(&bin[16], &one, 4);
+    std::memcpy(&bin[32], &one, 4);
+    std::memcpy(&bin[36], &one, 4);
+    std::memcpy(&bin[48], &one, 4);
+    std::memcpy(&bin[60], &negativeOne, 4);
+    bin[72] = std::byte{0x00};
+    bin[74] = std::byte{0x01};
+    bin[76] = std::byte{0x02};
+
+    std::ofstream binFile(binPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    binFile.write(reinterpret_cast<const char*>(bin.data()),
+                  static_cast<std::streamsize>(bin.size()));
+
+    const std::string json =
+        R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+        R"("nodes":[{"mesh":0,"translation":[5,7,0],)"
+        R"("rotation":[0,0,0.70710678118,0.70710678118],"scale":[2,3,4]}],)"
+        R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2}]}],)"
+        R"("buffers":[{"uri":"rotated_scaled.bin","byteLength":80}],)"
+        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":36,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":72,"byteLength":6}],"accessors":)"
+        R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+
+    std::ofstream gltfFile(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    gltfFile.write(json.data(), static_cast<std::streamsize>(json.size()));
+}
+
+void TestImportGlbTriangle() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test.glb";
+    WriteMinimalGlb(glbPath);
+
+    auto result = duct::asset_importer::ImportMesh(glbPath);
+    assert(result.IsOk());
+
+    auto& importData = result.Unwrap();
+    assert(importData.sourceMeshCount == 1);
+    assert(importData.subMeshCount == 1);
+    assert(importData.materialSlotCount == 1);
+    assert(importData.warningCount > 0);
+    assert(importData.mesh.GetVertexCount() == 3);
+    assert(importData.mesh.GetIndexCount() == 3);
+    assert(NearlyEqual(importData.mesh.GetVertices()[0].position.x, 0.0f));
+
+    // Full chain
+    auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
+    assert(writeResult.IsOk());
+    auto loadResult = duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
+        writeResult.Unwrap());
+    assert(loadResult.IsOk());
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportGltfTriangle() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "test.gltf";
+    WriteMinimalGltfWithBin(gltfPath);
+
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsOk());
+
+    auto& importData = result.Unwrap();
+    assert(importData.sourceMeshCount == 1);
+    assert(importData.subMeshCount == 1);
+    assert(importData.materialSlotCount == 1);
+    assert(importData.warningCount > 0);
+    assert(importData.mesh.GetVertexCount() == 3);
+    assert(importData.mesh.GetIndexCount() == 3);
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportMultipleSourceMeshes() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "two_meshes.gltf";
+    WriteTwoMeshMaterialGltfWithBin(gltfPath);
+
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsOk());
+    auto& importData = result.Unwrap();
+    assert(importData.sourceMeshCount == 2);
+    assert(importData.subMeshCount == 2);
+    assert(importData.materialSlotCount == 2);
+    assert(importData.mesh.GetVertexCount() == 6);
+    assert(importData.mesh.GetIndexCount() == 6);
+
+    auto subMeshes = importData.mesh.GetSubMeshes();
+    assert(subMeshes[0].indexOffset == 0);
+    assert(subMeshes[0].indexCount == 3);
+    assert(subMeshes[0].materialSlot == 0);
+    assert(subMeshes[1].indexOffset == 3);
+    assert(subMeshes[1].indexCount == 3);
+    assert(subMeshes[1].materialSlot == 1);
+
+    // Full chain verification
+    auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
+    assert(writeResult.IsOk());
+    auto loadResult = duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
+        writeResult.Unwrap());
+    assert(loadResult.IsOk());
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportDuplicateNodeBakesTransform() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "duplicate_node.gltf";
+    WriteDuplicateNodeGltfWithBin(gltfPath);
+
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsOk());
+    auto& importData = result.Unwrap();
+    assert(importData.sourceMeshCount == 1);
+    assert(importData.subMeshCount == 2);
+    assert(importData.mesh.GetVertexCount() == 6);
+    assert(importData.mesh.GetIndexCount() == 6);
+
+    auto vertices = importData.mesh.GetVertices();
+    assert(NearlyEqual(vertices[0].position.x, 0.0f));
+    assert(NearlyEqual(vertices[1].position.x, 1.0f));
+    assert(NearlyEqual(vertices[3].position.x, 2.0f));
+    assert(NearlyEqual(vertices[4].position.x, 3.0f));
+    assert(NearlyEqual(vertices[5].position.z, 1.0f));
+
+    auto subMeshes = importData.mesh.GetSubMeshes();
+    assert(subMeshes[0].indexOffset == 0);
+    assert(subMeshes[1].indexOffset == 3);
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportRotatedScaledNodeBakesTransform() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "rotated_scaled.gltf";
+    WriteRotatedScaledGltfWithBin(gltfPath);
+
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsOk());
+    auto& importData = result.Unwrap();
+    assert(importData.mesh.GetVertexCount() == 3);
+    assert(importData.mesh.GetIndexCount() == 3);
+
+    auto vertices = importData.mesh.GetVertices();
+    assert(NearlyEqual(vertices[0].position.x, 5.0f));
+    assert(NearlyEqual(vertices[0].position.y, 9.0f));
+    assert(NearlyEqual(vertices[1].position.x, 2.0f));
+    assert(NearlyEqual(vertices[1].position.y, 7.0f));
+    assert(NearlyEqual(vertices[2].position.x, 5.0f));
+    assert(NearlyEqual(vertices[2].position.y, 7.0f));
+    assert(NearlyEqual(vertices[2].position.z, 4.0f));
+
+    for (const auto& vertex : vertices) {
+        assert(NearlyEqual(Length3(vertex.normal), 1.0f));
+    }
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportAnimationRejected() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "animated.gltf";
+    WriteAnimatedGltfWithBin(gltfPath);
+
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportBonesRejected() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "skinned.gltf";
+    WriteSkinnedGltfWithBin(gltfPath);
+
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportMorphTargetsRejected() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "morph.gltf";
+    WriteMorphTargetGltfWithBin(gltfPath);
+
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportNullPath() {
+    // This should return an error, not crash
+    auto result = duct::asset_importer::ImportMesh("");
+    assert(result.IsErr());
+}
+
+} // namespace
+
+auto main() -> int {
+    TestImportGlbTriangle();
+    TestImportGltfTriangle();
+    TestImportMultipleSourceMeshes();
+    TestImportDuplicateNodeBakesTransform();
+    TestImportRotatedScaledNodeBakesTransform();
+    TestImportAnimationRejected();
+    TestImportBonesRejected();
+    TestImportMorphTargetsRejected();
+    TestImportNullPath();
+    return 0;
+}

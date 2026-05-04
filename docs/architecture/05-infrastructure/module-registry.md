@@ -369,6 +369,8 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 | VFX | `02-systems/vfx-particles.md` | `duct_vfx` | L5 | GPU Compute 粒子系统，填补特效能力空白。独立 target，依赖 RHI + GPU Bridge + ECS + Resource + Scene |
 | Post-Processing | `02-systems/16-post-processing.md` | `duct_postprocess` | L4 | 独立 target（仅依赖 RHI），不耦合 Scene Renderer。后处理 Pass 作为 Frame Graph 独立 Pass 组 |
 | Weather | `03-world/31-weather.md` | `duct_weather` | L7 | 天气/天空/风场数据生产者，依赖 Core/RHI/ECS/Resource；Terrain/Ocean 等通过运行时集成数据消费，不强制形成 target 依赖 |
+| Asset Importer (core) | `02-systems/06-resource.md` | `duct_asset_importer_core` | Tool | 离线 mesh 导入器核心（Assimp 后端），ImportMesh() → MeshResource。依赖 `duct_core` + `duct_resource` + `assimp::assimp` (PRIVATE)。Assimp 仅限离线工具，不链接运行时 |
+| Asset Importer (CLI) | `02-systems/06-resource.md` | `duct_asset_importer` | Tool | 离线 CLI 工具，`.gltf`/`.glb` → `.ductmesh`。依赖 `duct_asset_importer_core` |
 
 ### 新增仅文档模块
 
@@ -411,6 +413,8 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 
 | 日期 | 变更 | 说明 |
 |------|------|------|
+| 2026-05-04 | Batch 7 Scene Renderer v0 落地 | 新增 `duct_scene_renderer`（SceneRenderPath、RenderCameraSystem、GpuMeshCache、SceneRenderer），接入 RHI indexed draw / push constants、programmatic mesh scene、`rendering.mode = "scene"`、默认禁用的 scene renderer GPU/window integration test。v0 不直接链接 `duct_serialization`，不接入 material descriptors |
+| 2026-05-04 | Batch 8 Asset Importer v0 落地 | 新增 `duct_asset_importer_core`（STATIC，Assimp 后端 Private Link，ImportMesh() → MeshResource）和 `duct_asset_importer`（CLI executable）。`.ductmesh` v0 二进制格式落地（WriteMeshToBytes/LoadFromBytes），`.gltf`/`.glb` import → `.ductmesh` write → LoadFromBytes roundtrip 已验证。当前 `ctest --preset debug -N` 注册 101 个 CTest entries，96 个默认启用，5 个 GPU/window integration 测试默认 disabled |
 | 2026-05-04 | GPU Upload v0 落地 | `duct_gpu_upload` 新增，Layer L2b：CPU-resource to GPU buffer upload glue（MeshResource → GpuMeshBuffers）。依赖 `duct_core`、`duct_resource`、`duct_gpu_bridge`、`duct_rhi`。提供 `GpuMeshBuffers`、`ValidateMeshForUpload`、`UploadMeshBuffers`、`DestroyMeshBuffers` |
 | 2026-05-03 | Scene 新增 Resource 依赖 | `duct_scene` 新增 `duct_resource` 依赖，支持 MeshRenderer component 持有 ResourceHandle\<MeshResource\> 和 ResourceHandle\<MaterialResource\> |
 | 2026-05-03 | Resource v0 落地 | `duct_resource` 从规划 target 变为当前已实现 target，v0 为 CPU-only ResourceHandle/ResourceRegistry/RawData 核心，当前仅链接 `duct_core`；完整 ECS/GPU Bridge/Serialization 依赖留待后续 Mesh/Texture/GPU upload 批次扩展 |
