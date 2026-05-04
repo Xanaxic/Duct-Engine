@@ -4,7 +4,7 @@
 
 数据来源：逐个读取 `docs/architecture/` 下所有模块文档的「依赖」章节，结合 `00-overview.md` 层级模型校正。
 
-当前已实现并与 CMake 对齐的库/可执行文件 target：`duct_core`、`duct_platform`、`duct_rhi`、`duct_frame_graph`、`duct_gpu_bridge`、`duct_ecs`、`duct_serialization`、`duct_resource`、`duct_scene`、`duct_application`、`duct_runtime`、`duct_editor`。
+当前已实现并与 CMake 对齐的库/可执行文件 target：`duct_core`、`duct_platform`、`duct_rhi`、`duct_frame_graph`、`duct_gpu_bridge`、`duct_gpu_upload`、`duct_ecs`、`duct_serialization`、`duct_resource`、`duct_scene`、`duct_application`、`duct_runtime`、`duct_editor`。
 
 > **⚠ 关键变更**：原单体 `duct_renderer` 已拆分为 `duct_rhi` + `duct_frame_graph` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess`。旧引用均无效。见 §7 废弃模块。
 
@@ -18,33 +18,34 @@
 | 2 | Core Foundation | L1 | `01-core/02-core-foundation.md` | `duct_core` | — | Math、Memory、JobSystem、VFS、Log、Profiler、CVar、TypeRegistry |
 | 3 | Rendering RHI | L2a | `01-core/03a-rendering-rhi.md` | `duct_rhi`, `duct_frame_graph` | `duct_core`, `duct_platform`; `duct_frame_graph` 另依赖 `duct_rhi` | Vulkan 1.3 抽象、Frame Graph 核心、Shader 系统 |
 | 4 | GPU Resource Bridge | L2b | `01-core/03b-gpu-resource-bridge.md` | `duct_gpu_bridge` | `duct_core`, `duct_rhi` | GPU 资源生命周期、Upload Queue、Bindless、Pipeline Cache |
-| 5 | ECS (EnTT) | L3 | `01-core/04-ecs.md` | `duct_ecs` | `duct_core` | ECS (EnTT)、System DAG、Query、World、Prefab |
-| 6 | Serialization | L3 | `01-core/14-serialization.md` | `duct_serialization` | `duct_core` | 反射、Binary/TOML 序列化、Schema Evolution |
-| 7 | Resource | L4 | `02-systems/06-resource.md` | `duct_resource` | **v0 当前：** `duct_core`<br>**完整规划：** `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | 资产管线、异步加载、GUID、Bundle。v0 已落地 CPU-only ResourceHandle/ResourceRef/ResourceRegistry/RawData/MeshResource/MaterialResource/TextureResource 核心 + AssetRegistry v0；尚未接入 ECS/GPU Bridge/Serialization |
-| 8 | Post-Processing | L4 | `02-systems/16-post-processing.md` | `duct_postprocess` | `duct_rhi` | Bloom、TAA、DOF、SSAO、SSR、Tonemapping |
-| 9 | Scene | L5 | `02-systems/05-scene-world.md` | `duct_scene` | `duct_ecs`, `duct_serialization`, `duct_resource` | Transform 层级、SceneWorld、Transform 序列化、MeshRenderer；通过依赖项传递获得 Core |
-| 10 | VFX | L5 | `02-systems/vfx-particles.md` | `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | GPU Compute 粒子、Emitter ECS、CPU 回退 |
-| 11 | Scene Renderer | L5 | `01-core/03c-rendering-scene.md` | `duct_scene_renderer` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | PBR、GPU Culling、Lighting、Visibility Buffer |
-| 12 | Physics | L6 | `02-systems/07-physics.md` | `duct_physics` | `duct_ecs`, `duct_scene`, `duct_core` | Jolt Physics、RigidBody、Collider |
-| 13 | Animation | L6 | `02-systems/08-animation.md` | `duct_animation` | `duct_ecs`, `duct_rhi`, `duct_resource` | 骨骼动画、BlendTree、GPU Skinning |
-| 14 | Camera | L6 | `02-systems/24-camera.md` | `duct_camera` | `duct_ecs`, `duct_scene`, `duct_rhi` | FPS/TPS/Orbit/Cinemachine、Blending |
-| 15 | Save | L6 | `02-systems/25-save-system.md` | `duct_save` | `duct_ecs`, `duct_serialization`, `duct_resource` | World 快照、Checkpoint、版本迁移 |
-| 16 | Audio | L7 | `02-systems/09-audio.md` | `duct_audio` | `duct_ecs`, `duct_resource`, `duct_scene` | miniaudio 3D Spatial、Streaming |
-| 17 | Weather | L7 | `03-world/31-weather.md` | `duct_weather` | `duct_core`, `duct_rhi`, `duct_ecs`, `duct_resource` | Sky/atmosphere, volumetric clouds, precipitation, wind, weather transitions |
-| 18 | Terrain | L7 | `03-world/17-terrain.md` | `duct_terrain` | `duct_rhi`, `duct_ecs`, `duct_scene`, `duct_resource` | Heightfield、CDLOD、材质层、植被；天气为运行时集成输入，不是硬 target 依赖 |
-| 19 | Ocean | L7 | `03-world/18-ocean.md` | `duct_ocean` | `duct_rhi`, `duct_scene`, `duct_terrain` | FFT Tessendorf、Cascades、Foam；天气为运行时集成输入，不是硬 target 依赖 |
-| 20 | PCG | L7 | `03-world/19-pcg.md` | `duct_pcg` | `duct_ecs`, `duct_scene`, `duct_resource`, `duct_terrain` | Node Graph、Noise、Roads、Dungeons |
-| 21 | AI/Navigation | L7 | `03-world/23-ai-navigation.md` | `duct_ai` | `duct_ecs`, `duct_scene`, `duct_physics` | NavMesh、Behavior Tree、Perception |
-| 22 | Scripting | L8 | `04-editor/10-scripting.md` | `duct_scripting` | `duct_ecs`, `duct_core` | Lua + sol2、ECS Binding、Hot Reload |
-| 23 | Runtime UI | L9 | `02-systems/13-runtime-ui.md` | `duct_runtime_ui` | `duct_rhi`, `duct_ecs` | ImGui Runtime UI、HUD、Menus |
-| 24 | Blueprint | L10 | `04-editor/21-blueprint.md` | `duct_blueprint` | `duct_ecs`, `duct_scripting`, `duct_serialization` | Visual Scripting VM、Event Graph |
-| 25 | Material Editor | L10 | `04-editor/20-material-editor.md` | `duct_material_editor` | `duct_scene_renderer`, `duct_rhi`, `duct_ecs`, `duct_resource`, `duct_serialization` | Node Graph → GLSL → SPIR-V |
-| 26 | Editor | L11 | `04-editor/11-editor.md` | `duct_editor_core` (planned library) | `duct_scene_renderer`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_scripting` | ImGui Docking、Panels、Undo/Redo |
-| 27 | Sequencer | L11 | `04-editor/22-sequencer.md` | `duct_sequencer` | `duct_ecs`, `duct_camera`, `duct_animation`, `duct_audio`, `duct_scripting` | Timeline、Tracks、Keyframes |
-| 28 | Networking | L12 | `05-infrastructure/26-networking.md` | `duct_networking` | `duct_ecs`, `duct_serialization` | Dedicated Server、Replication、RPC |
-| 29 | Localization | L12 | `05-infrastructure/27-localization.md` | `duct_localization` | `duct_resource`, `duct_runtime_ui` | String Tables、Fallback Chain |
-| 30 | Debugging | L12 | `05-infrastructure/30-debugging.md` | `duct_debug` | `duct_core`, `duct_rhi`, `duct_runtime_ui`, `duct_platform` | Console、CVar、Debug Draw、Crash Reporter |
-| 31 | Application | L12 | `05-infrastructure/12-application.md` | `duct_application` | All L0–L11 | Game Loop、Lifecycle、Module Registry |
+| 5 | GPU Upload | L2b | `01-core/03b-gpu-resource-bridge.md` | `duct_gpu_upload` | `duct_core`, `duct_resource`, `duct_gpu_bridge`, `duct_rhi` | CPU-resource to GPU buffer upload glue（MeshResource → GpuMeshBuffers）：`GpuMeshBuffers`、`ValidateMeshForUpload`、`UploadMeshBuffers`、`DestroyMeshBuffers` |
+| 6 | ECS (EnTT) | L3 | `01-core/04-ecs.md` | `duct_ecs` | `duct_core` | ECS (EnTT)、System DAG、Query、World、Prefab |
+| 7 | Serialization | L3 | `01-core/14-serialization.md` | `duct_serialization` | `duct_core` | 反射、Binary/TOML 序列化、Schema Evolution |
+| 8 | Resource | L4 | `02-systems/06-resource.md` | `duct_resource` | **v0 当前：** `duct_core`<br>**完整规划：** `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | 资产管线、异步加载、GUID、Bundle。v0 已落地 CPU-only ResourceHandle/ResourceRef/ResourceRegistry/RawData/MeshResource/MaterialResource/TextureResource 核心 + AssetRegistry v0；尚未接入 ECS/GPU Bridge/Serialization |
+| 9 | Post-Processing | L4 | `02-systems/16-post-processing.md` | `duct_postprocess` | `duct_rhi` | Bloom、TAA、DOF、SSAO、SSR、Tonemapping |
+| 10 | Scene | L5 | `02-systems/05-scene-world.md` | `duct_scene` | `duct_ecs`, `duct_serialization`, `duct_resource` | Transform 层级、SceneWorld、Transform 序列化、MeshRenderer；通过依赖项传递获得 Core |
+| 11 | VFX | L5 | `02-systems/vfx-particles.md` | `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | GPU Compute 粒子、Emitter ECS、CPU 回退 |
+| 12 | Scene Renderer | L5 | `01-core/03c-rendering-scene.md` | `duct_scene_renderer` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | PBR、GPU Culling、Lighting、Visibility Buffer |
+| 13 | Physics | L6 | `02-systems/07-physics.md` | `duct_physics` | `duct_ecs`, `duct_scene`, `duct_core` | Jolt Physics、RigidBody、Collider |
+| 14 | Animation | L6 | `02-systems/08-animation.md` | `duct_animation` | `duct_ecs`, `duct_rhi`, `duct_resource` | 骨骼动画、BlendTree、GPU Skinning |
+| 15 | Camera | L6 | `02-systems/24-camera.md` | `duct_camera` | `duct_ecs`, `duct_scene`, `duct_rhi` | FPS/TPS/Orbit/Cinemachine、Blending |
+| 16 | Save | L6 | `02-systems/25-save-system.md` | `duct_save` | `duct_ecs`, `duct_serialization`, `duct_resource` | World 快照、Checkpoint、版本迁移 |
+| 17 | Audio | L7 | `02-systems/09-audio.md` | `duct_audio` | `duct_ecs`, `duct_resource`, `duct_scene` | miniaudio 3D Spatial、Streaming |
+| 18 | Weather | L7 | `03-world/31-weather.md` | `duct_weather` | `duct_core`, `duct_rhi`, `duct_ecs`, `duct_resource` | Sky/atmosphere, volumetric clouds, precipitation, wind, weather transitions |
+| 19 | Terrain | L7 | `03-world/17-terrain.md` | `duct_terrain` | `duct_rhi`, `duct_ecs`, `duct_scene`, `duct_resource` | Heightfield、CDLOD、材质层、植被；天气为运行时集成输入，不是硬 target 依赖 |
+| 20 | Ocean | L7 | `03-world/18-ocean.md` | `duct_ocean` | `duct_rhi`, `duct_scene`, `duct_terrain` | FFT Tessendorf、Cascades、Foam；天气为运行时集成输入，不是硬 target 依赖 |
+| 21 | PCG | L7 | `03-world/19-pcg.md` | `duct_pcg` | `duct_ecs`, `duct_scene`, `duct_resource`, `duct_terrain` | Node Graph、Noise、Roads、Dungeons |
+| 22 | AI/Navigation | L7 | `03-world/23-ai-navigation.md` | `duct_ai` | `duct_ecs`, `duct_scene`, `duct_physics` | NavMesh、Behavior Tree、Perception |
+| 23 | Scripting | L8 | `04-editor/10-scripting.md` | `duct_scripting` | `duct_ecs`, `duct_core` | Lua + sol2、ECS Binding、Hot Reload |
+| 24 | Runtime UI | L9 | `02-systems/13-runtime-ui.md` | `duct_runtime_ui` | `duct_rhi`, `duct_ecs` | ImGui Runtime UI、HUD、Menus |
+| 25 | Blueprint | L10 | `04-editor/21-blueprint.md` | `duct_blueprint` | `duct_ecs`, `duct_scripting`, `duct_serialization` | Visual Scripting VM、Event Graph |
+| 26 | Material Editor | L10 | `04-editor/20-material-editor.md` | `duct_material_editor` | `duct_scene_renderer`, `duct_rhi`, `duct_ecs`, `duct_resource`, `duct_serialization` | Node Graph → GLSL → SPIR-V |
+| 27 | Editor | L11 | `04-editor/11-editor.md` | `duct_editor_core` (planned library) | `duct_scene_renderer`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_scripting` | ImGui Docking、Panels、Undo/Redo |
+| 28 | Sequencer | L11 | `04-editor/22-sequencer.md` | `duct_sequencer` | `duct_ecs`, `duct_camera`, `duct_animation`, `duct_audio`, `duct_scripting` | Timeline、Tracks、Keyframes |
+| 29 | Networking | L12 | `05-infrastructure/26-networking.md` | `duct_networking` | `duct_ecs`, `duct_serialization` | Dedicated Server、Replication、RPC |
+| 30 | Localization | L12 | `05-infrastructure/27-localization.md` | `duct_localization` | `duct_resource`, `duct_runtime_ui` | String Tables、Fallback Chain |
+| 31 | Debugging | L12 | `05-infrastructure/30-debugging.md` | `duct_debug` | `duct_core`, `duct_rhi`, `duct_runtime_ui`, `duct_platform` | Console、CVar、Debug Draw、Crash Reporter |
+| 32 | Application | L12 | `05-infrastructure/12-application.md` | `duct_application` | All L0–L11 | Game Loop、Lifecycle、Module Registry |
 
 ### 仅文档模块（无 CMake Target）
 
@@ -72,6 +73,7 @@
 | Core Foundation (L1) | 外部库（按功能可选：Tracy、zstd、fmt 等）；无内部 engine target |
 | Rendering RHI (L2a) | Core、Platform、Vulkan；`duct_frame_graph` 另依赖 RHI |
 | GPU Resource Bridge (L2b) | Core、RHI |
+| GPU Upload (L2b) | Core、Resource、GPU Bridge、RHI |
 | ECS (L3) | Core |
 | Serialization (L3) | Core |
 | Resource (L4) | **v0 当前：** Core<br>**完整规划：** Core、ECS、GPU Bridge、Serialization |
@@ -131,6 +133,7 @@ target_link_libraries(duct_platform PUBLIC duct_core SDL3::SDL3)
 target_link_libraries(duct_rhi PUBLIC duct_core Vulkan::Vulkan duct_platform)
 target_link_libraries(duct_frame_graph PUBLIC duct_core duct_rhi)
 target_link_libraries(duct_gpu_bridge PUBLIC duct_core duct_rhi)
+target_link_libraries(duct_gpu_upload PUBLIC duct_core duct_resource duct_gpu_bridge duct_rhi)
 
 # ═══════════════════════════════════════════
 # L3: ECS & Serialization (互不依赖)
@@ -194,7 +197,7 @@ target_link_libraries(duct_networking PUBLIC duct_ecs duct_serialization)
 target_link_libraries(duct_localization PUBLIC duct_resource duct_runtime_ui)
 target_link_libraries(duct_debug PUBLIC duct_core duct_rhi duct_runtime_ui duct_platform)
 target_link_libraries(duct_application PUBLIC
-    duct_core duct_platform duct_rhi duct_frame_graph duct_gpu_bridge
+    duct_core duct_platform duct_rhi duct_frame_graph duct_gpu_bridge duct_gpu_upload
     duct_ecs duct_serialization duct_resource duct_scene_renderer duct_postprocess
     duct_scene duct_vfx duct_physics duct_animation duct_camera duct_save
     duct_audio duct_terrain duct_ocean duct_pcg duct_ai
@@ -244,30 +247,31 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 | 9 | ECS | Core (TypeRegistry, JobSystem, Memory) | 4, 6 | ✓ |
 | 10 | Serialization | Core (TypeRegistry, VFS) | 5, 6 | ✓ |
 | 11 | Resource | **v0:** Core (VFS)<br>**完整规划:** Core、ECS、GPU Bridge、Serialization | **v0:** 5<br>**完整规划:** 5, 9, 8, 10 | ✓（v0 仅需 VFS 就绪） |
-| 12 | Scene | ECS, Serialization, Resource | 9, 10, 11 | ✓ |
-| 13 | Scene Renderer | RHI, GPU Bridge, ECS, Serialization, Resource, Scene | 7, 8, 9, 10, 11, 12 | ✓ |
-| 14 | Post-Processing | RHI | 7 | ✓ |
-| 15 | VFX | RHI, GPU Bridge, ECS, Resource, Scene | 7, 8, 9, 11, 12 | ✓ |
-| 16 | Physics | Core, ECS, Scene | 5, 9, 12 | ✓ |
-| 17 | Animation | ECS, RHI, Resource | 9, 7, 11 | ✓ |
-| 18 | Camera | ECS, Scene, RHI | 9, 12, 7 | ✓ |
-| 19 | Save | ECS, Serialization, Resource | 9, 10, 11 | ✓ |
-| 20 | Audio | ECS, Resource, Scene | 9, 11, 12 | ✓ |
-| 21 | Weather | Core, RHI, ECS, Resource | 5, 7, 9, 11 | ✓ |
-| 22 | Terrain | RHI, ECS, Scene, Resource | 7, 9, 12, 11 | ✓ |
-| 23 | Ocean | RHI, Scene, Terrain | 7, 12, 22 | ✓ |
-| 24 | PCG | ECS, Scene, Resource, Terrain | 9, 12, 11, 22 | ✓ |
-| 25 | AI/Nav | ECS, Scene, Physics | 9, 12, 16 | ✓ |
-| 26 | Scripting | ECS, Core | 9, 5 | ✓ |
-| 27 | Runtime UI | RHI, ECS | 7, 9 | ✓ |
-| 28 | Blueprint | ECS, Scripting, Serialization | 9, 26, 10 | ✓ |
-| 29 | Material Editor | Scene Renderer, RHI, ECS, Resource, Serialization | 13, 7, 9, 11, 10 | ✓ |
-| 30 | Editor | Scene Renderer, ECS, Scene, Resource, Scripting | 13, 9, 12, 11, 26 | ✓ |
-| 31 | Sequencer | ECS, Camera, Animation, Audio, Scripting | 9, 18, 17, 20, 26 | ✓ |
-| 32 | Networking | ECS, Serialization | 9, 10 | ✓ |
-| 33 | Localization | Resource, Runtime UI | 11, 27 | ✓ |
-| 34 | Debugging | Core, RHI, Runtime UI, Platform | 5, 7, 27, 3 | ✓ |
-| 35 | Application | All L0–L11 | All above | ✓ |
+| 12 | GPU Upload | Core, Resource, GPU Bridge, RHI | 1-6, 11, 8, 7 | ✓ |
+| 13 | Scene | ECS, Serialization, Resource | 9, 10, 11 | ✓ |
+| 14 | Scene Renderer | RHI, GPU Bridge, ECS, Serialization, Resource, Scene | 7, 8, 9, 10, 11, 13 | ✓ |
+| 15 | Post-Processing | RHI | 7 | ✓ |
+| 16 | VFX | RHI, GPU Bridge, ECS, Resource, Scene | 7, 8, 9, 11, 13 | ✓ |
+| 17 | Physics | Core, ECS, Scene | 5, 9, 13 | ✓ |
+| 18 | Animation | ECS, RHI, Resource | 9, 7, 11 | ✓ |
+| 19 | Camera | ECS, Scene, RHI | 9, 13, 7 | ✓ |
+| 20 | Save | ECS, Serialization, Resource | 9, 10, 11 | ✓ |
+| 21 | Audio | ECS, Resource, Scene | 9, 11, 13 | ✓ |
+| 22 | Weather | Core, RHI, ECS, Resource | 5, 7, 9, 11 | ✓ |
+| 23 | Terrain | RHI, ECS, Scene, Resource | 7, 9, 13, 11 | ✓ |
+| 24 | Ocean | RHI, Scene, Terrain | 7, 13, 23 | ✓ |
+| 25 | PCG | ECS, Scene, Resource, Terrain | 9, 13, 11, 23 | ✓ |
+| 26 | AI/Nav | ECS, Scene, Physics | 9, 13, 17 | ✓ |
+| 27 | Scripting | ECS, Core | 9, 5 | ✓ |
+| 28 | Runtime UI | RHI, ECS | 7, 9 | ✓ |
+| 29 | Blueprint | ECS, Scripting, Serialization | 9, 27, 10 | ✓ |
+| 30 | Material Editor | Scene Renderer, RHI, ECS, Resource, Serialization | 14, 7, 9, 11, 10 | ✓ |
+| 31 | Editor | Scene Renderer, ECS, Scene, Resource, Scripting | 14, 9, 13, 11, 27 | ✓ |
+| 32 | Sequencer | ECS, Camera, Animation, Audio, Scripting | 9, 19, 18, 21, 27 | ✓ |
+| 33 | Networking | ECS, Serialization | 9, 10 | ✓ |
+| 34 | Localization | Resource, Runtime UI | 11, 28 | ✓ |
+| 35 | Debugging | Core, RHI, Runtime UI, Platform | 5, 7, 28, 3 | ✓ |
+| 36 | Application | All L0–L11 | All above | ✓ |
 
 ### 关键初始化约束验证
 
@@ -275,14 +279,15 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 |------|------|---------|:-----:|
 | RHI before GPU Bridge | RHI < GPUB | #7 < #8 | ✓ |
 | ECS before Resource | ECS < Res | #9 < #11 | ✓ |
-| ECS before Scene Renderer | ECS < ScnR | #9 < #13 | ✓ |
-| Scene before Scene Renderer | Scene < ScnR | #12 < #13 | ✓ |
+| ECS before Scene Renderer | ECS < ScnR | #9 < #14 | ✓ |
+| Scene before Scene Renderer | Scene < ScnR | #13 < #14 | ✓ |
 | RHI ∥ ECS (互不依赖) | 顺序无关 | #7, #9 | ✓ |
 | GPU Bridge before Resource | GPUB < Res | #8 < #11 | ✓ |
+| GPU Upload after Resource + GPU Bridge + RHI | Res, GPUB, RHI < GpuUp | #11, #8, #7 < #12 | ✓ |
 | Weather state before consumer update phases | Runtime scheduling constraint | Weather update must run before Terrain/Ocean/VFX passes that consume weather state | ✓ |
-| Scene Renderer after ECS + Resource + Scene | ECS, Res, Scene < ScnR | #9, #11, #12 < #13 | ✓ |
-| PostProcess after RHI only | RHI < PP | #7 < #14 | ✓ |
-| VFX after RHI + ECS + Resource + Scene | All < VFX | #7, #9, #11, #12 < #15 | ✓ |
+| Scene Renderer after ECS + Resource + Scene | ECS, Res, Scene < ScnR | #9, #11, #13 < #14 | ✓ |
+| PostProcess after RHI only | RHI < PP | #7 < #15 | ✓ |
+| VFX after RHI + ECS + Resource + Scene | All < VFX | #7, #9, #11, #13 < #16 | ✓ |
 
 ---
 
@@ -297,11 +302,12 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 ```
 1. 停止接受新帧（Application::StopFrameLoop）
 2. SceneRenderer::Shutdown()          ← 释放渲染 Pass、GPU 场景数据
-3. Resources::Flush()                 ← 等待所有异步加载完成
-4. RHI::WaitIdle()                    ← GPU Fence，确保 GPU 完成
-5. Resources 释放 GPU handles         ← 纹理、Buffer 归还
-6. GPUResourceBridge::Drain() + Shutdown()  ← 延迟删除队列排空
-7. RHI::Shutdown()                    ← Vulkan Device 销毁
+3. 释放 GpuMeshBuffers 持有者          ← 调用 DestroyMeshBuffers() 销毁 RHI Buffer
+4. Resources::Flush()                 ← 等待所有异步加载完成
+5. RHI::WaitIdle()                    ← GPU Fence，确保 GPU 完成
+6. Resources 释放 GPU handles         ← 纹理、Buffer 归还
+7. GPUResourceBridge::Drain() + Shutdown()  ← 延迟删除队列排空
+8. RHI::Shutdown()                    ← Vulkan Device 销毁
 ```
 
 ### 完整关闭顺序
@@ -331,22 +337,23 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 | 21 | VFX | 粒子 GPU 缓冲区释放 |
 | 22 | **Scene Renderer** | **渲染 Pass 销毁、GPU 场景数据释放** |
 | 23 | Post-Processing | 后处理资源释放 |
-| 24 | **Resources::Flush()** | **等待所有异步加载完成** |
-| 25 | **RHI::WaitIdle()** | **GPU Fence — 确保 GPU 完成所有工作** |
-| 26 | **Resources 释放 GPU handles** | **纹理、Buffer 归还 GPU Bridge** |
-| 27 | **GPUResourceBridge::Drain() + Shutdown()** | **延迟删除队列排空 → 描述符回收 → Bindless 表销毁** |
-| 28 | **RHI::Shutdown()** | **Vulkan Device 销毁、Swapchain 销毁** |
-| 29 | Scene | 场景数据释放（纯 CPU，GPU 已关） |
-| 30 | Resource | 资源注册表清空 |
-| 31 | Serialization | 反射表释放 |
-| 32 | ECS | World 销毁、Storage 释放 |
-| 33 | VFS | 挂载点卸载 |
-| 34 | JobSystem | Worker 线程终止 |
-| 35 | Platform | 窗口销毁 + SDL_Quit() |
-| 36 | Config/CVar | 配置持久化 |
-| 37 | Log | 日志系统最后关闭（确保关闭过程可记录） |
+| 24 | **GPU mesh buffer owners** | **调用 `DestroyMeshBuffers()` 释放 `GpuMeshBuffers` 中的 RHI Buffer；`duct_gpu_upload` 本身无全局 Shutdown** |
+| 25 | **Resources::Flush()** | **等待所有异步加载完成** |
+| 26 | **RHI::WaitIdle()** | **GPU Fence — 确保 GPU 完成所有工作** |
+| 27 | **Resources 释放 GPU handles** | **纹理、Buffer 归还 GPU Bridge** |
+| 28 | **GPUResourceBridge::Drain() + Shutdown()** | **延迟删除队列排空 → 描述符回收 → Bindless 表销毁** |
+| 29 | **RHI::Shutdown()** | **Vulkan Device 销毁、Swapchain 销毁** |
+| 30 | Scene | 场景数据释放（纯 CPU，GPU 已关） |
+| 31 | Resource | 资源注册表清空 |
+| 32 | Serialization | 反射表释放 |
+| 33 | ECS | World 销毁、Storage 释放 |
+| 34 | VFS | 挂载点卸载 |
+| 35 | JobSystem | Worker 线程终止 |
+| 36 | Platform | 窗口销毁 + SDL_Quit() |
+| 37 | Config/CVar | 配置持久化 |
+| 38 | Log | 日志系统最后关闭（确保关闭过程可记录） |
 
-> **GPU 安全要点**：步骤 22–28 是 GPU 安全关闭的核心区间。Scene Renderer 必须在 RHI::WaitIdle() 之前关闭（释放渲染 Pass），GPUResourceBridge 必须在 RHI::Shutdown() 之前排空延迟删除队列（否则 Vulkan 对象泄漏）。Resources 释放 GPU handles 必须在 GPUResourceBridge::Drain() 之前（否则 Bridge 持有已释放资源的描述符）。
+> **GPU 安全要点**：步骤 22–29 是 GPU 安全关闭的核心区间。Scene Renderer 以及任何持有 `GpuMeshBuffers` 的 renderer/cache 必须在 RHI::WaitIdle() 之前释放 GPU Buffer；`duct_gpu_upload` 只提供显式销毁函数，不拥有全局生命周期。GPUResourceBridge 必须在 RHI::Shutdown() 之前排空延迟删除队列（否则 Vulkan 对象泄漏）。Resources 释放 GPU handles 必须在 GPUResourceBridge::Drain() 之前（否则 Bridge 持有已释放资源的描述符）。
 
 ---
 
@@ -354,6 +361,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 
 | 模块 | 文档 | CMake Target | Layer | 原因 |
 |------|------|-------------|-------|------|
+| GPU Upload | `01-core/03b-gpu-resource-bridge.md` | `duct_gpu_upload` | L2b | CPU-resource to GPU buffer upload glue 已落地；当前支持 `MeshResource` 上传为 `GpuMeshBuffers`，依赖 `duct_resource`、`duct_gpu_bridge`、`duct_rhi`，但不把 Resource 依赖引入 `duct_gpu_bridge` |
 | Scene | `02-systems/05-scene-world.md` | `duct_scene` | L5 | Scene v0 代码 target 已落地，提供 Transform/Hierarchy/Name/Tag 组件、SceneWorld 门面、ComputeWorldTransforms、SceneSerializer；当前直接依赖 `duct_ecs` + `duct_serialization`（用于 Transform 反射/二进制场景序列化），通过传递依赖获得 `duct_core` |
 | VFX | `02-systems/vfx-particles.md` | `duct_vfx` | L5 | GPU Compute 粒子系统，填补特效能力空白。独立 target，依赖 RHI + GPU Bridge + ECS + Resource + Scene |
 | Post-Processing | `02-systems/16-post-processing.md` | `duct_postprocess` | L4 | 独立 target（仅依赖 RHI），不耦合 Scene Renderer。后处理 Pass 作为 Frame Graph 独立 Pass 组 |
@@ -400,6 +408,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 
 | 日期 | 变更 | 说明 |
 |------|------|------|
+| 2026-05-04 | GPU Upload v0 落地 | `duct_gpu_upload` 新增，Layer L2b：CPU-resource to GPU buffer upload glue（MeshResource → GpuMeshBuffers）。依赖 `duct_core`、`duct_resource`、`duct_gpu_bridge`、`duct_rhi`。提供 `GpuMeshBuffers`、`ValidateMeshForUpload`、`UploadMeshBuffers`、`DestroyMeshBuffers` |
 | 2026-05-03 | Scene 新增 Resource 依赖 | `duct_scene` 新增 `duct_resource` 依赖，支持 MeshRenderer component 持有 ResourceHandle\<MeshResource\> 和 ResourceHandle\<MaterialResource\> |
 | 2026-05-03 | Resource v0 落地 | `duct_resource` 从规划 target 变为当前已实现 target，v0 为 CPU-only ResourceHandle/ResourceRegistry/RawData 核心，当前仅链接 `duct_core`；完整 ECS/GPU Bridge/Serialization 依赖留待后续 Mesh/Texture/GPU upload 批次扩展 |
 | 2026-05-02 | Scene v0 落地 | `duct_scene` 从规划 target 变为当前已实现 target；补齐 Scene v0 组件、SceneWorld、Transform 系统、场景序列化和单元测试注册状态 |

@@ -21,7 +21,7 @@ Duct Engine — C++20 3D game engine. PC-only (Windows/Linux). Vulkan 1.3 render
 
 Phase 0 is complete. The repository contains the engine foundation targets, app entry points, Application game loop, Vulkan clear path, Frame Graph/GPU Bridge foundations, ECS, Serialization, Scene v0 foundations, CI/test infrastructure, and 39 architecture design documents in `docs/architecture/`.
 
-Current default CTest registration: 90 total entries, 87 enabled by default, 3 GPU/window integration tests disabled unless GPU presets are used.
+Current default CTest registration: 93 total entries, 89 enabled by default, 4 GPU/window integration tests disabled unless GPU presets are used.
 
 ## STRUCTURE
 

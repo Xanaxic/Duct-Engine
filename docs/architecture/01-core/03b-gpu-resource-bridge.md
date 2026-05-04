@@ -8,7 +8,7 @@ GPU Resource Bridge 是 L2b 层模块，管理 GPU 侧资源生命周期（纹�
 
 **历史来源**：本模块继承自旧单体 Rendering 设计中的 GPU Resource Management 与 GPU Memory Budgeting 内容。旧单体 Rendering 文档已被 03a/03b/03c 拆分替代，后续实现以当前拆分文档为准。
 
-> 当前实现状态（Phase 1 Texture/Descriptor 完成）：代码中的 `GPUResourceBridge` 已落地同步 `UploadBuffer` 和 `UploadTexture2D` 路径。CPU-visible Buffer 直接调用 RHI `WriteBuffer`；GPU-only Buffer 使用临时 staging buffer 后调用 RHI `CopyBuffer`；Texture 上传使用 staging buffer + `CopyBufferToTexture`。异步 `JobSystem`/`Future` 上传队列、环形 staging、描述符池、Bindless 表、Pipeline Cache 和显存预算追踪仍是本文件定义的目标能力，尚未完全落地。
+> 当前实现状态（Phase 2 Batch 6）：代码中的 `GPUResourceBridge` 已落地同步 `UploadBuffer` 和 `UploadTexture2D` 路径。CPU-visible Buffer 直接调用 RHI `WriteBuffer`；GPU-only Buffer 使用临时 staging buffer 后调用 RHI `CopyBuffer`；Texture 上传使用 staging buffer + `CopyBufferToTexture`。`duct_gpu_upload` 是相邻的 L2b 胶水 target，依赖 Resource + GPU Bridge + RHI，将 `MeshResource` 上传为 `GpuMeshBuffers`，但不把 Resource 依赖引入 `duct_gpu_bridge`。异步 `JobSystem`/`Future` 上传队列、环形 staging、描述符池、Bindless 表、Pipeline Cache 和显存预算追踪仍是本文件定义的目标能力，尚未完全落地。
 
 ---
 
@@ -20,6 +20,15 @@ GPU Resource Bridge 是 L2b 层模块，管理 GPU 侧资源生命周期（纹�
 ---
 
 ## 模块划分
+
+### 0. GPU Upload Glue（当前 v0）
+
+`duct_gpu_upload` 是与 GPU Resource Bridge 相邻的 L2b target，而不是 `duct_gpu_bridge` 内部子系统。它允许同时依赖 `duct_resource`、`duct_gpu_bridge` 和 `duct_rhi`，用于把已经解析好的 CPU resource 转换成 GPU buffer 资源。
+
+- 当前入口：`GpuMeshBuffers`、`ValidateMeshForUpload()`、`UploadMeshBuffers()`、`DestroyMeshBuffers()`
+- 当前范围：只支持 `MeshResource` → vertex/index buffer，不发 draw call，不拥有 Scene/Renderer 生命周期
+- 所有权：`GpuMeshBuffers` 非拷贝、可 move；持有者必须在 RHI shutdown 前调用 `DestroyMeshBuffers()`
+- 边界：`duct_gpu_bridge` 不 include Resource，`duct_resource` 不 include Rendering；两者通过 `duct_gpu_upload` 在上层胶水处汇合
 
 ### 1. Upload Queue（上传队列）
 

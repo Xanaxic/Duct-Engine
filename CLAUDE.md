@@ -54,10 +54,11 @@ Platform macros: `DUCT_PLATFORM_WINDOWS` / `DUCT_PLATFORM_LINUX` (set automatica
 engine/
 ├── core/            # duct_core (L1): math, memory, error, log, config/CVar, profiler, VFS, type registry
 ├── platform/        # duct_platform (L0): SDL3 window, input, events, timing
-└── rendering/       # duct_rhi / duct_frame_graph / duct_gpu_bridge
+└── rendering/       # duct_rhi / duct_frame_graph / duct_gpu_bridge / duct_gpu_upload
     ├── rhi/         #   RHI interface headers
     ├── frame_graph/ #   Frame Graph v0 target
     ├── gpu_bridge/  #   GPU Resource Bridge foundation
+    ├── gpu_upload/  #   GPU upload glue (CPU resource → GPU buffer)
     └── vulkan/      #   Vulkan backend implementation
 runtime-app/         # duct_runtime executable entry point
 editor-app/          # duct_editor executable entry point
@@ -70,7 +71,7 @@ docs/
 └── implementation/  # Phase-0 implementation plan
 ```
 
-**Current CMake targets**: `duct_core`; `duct_platform` (deps: `duct_core`, SDL3); `duct_rhi` (deps: `duct_core`, `duct_platform`, Vulkan); `duct_frame_graph` (deps: `duct_core`, `duct_rhi`); `duct_gpu_bridge` (deps: `duct_core`, `duct_rhi`); `duct_application`; `duct_runtime`; `duct_editor`. Each test executable links one or more engine targets.
+**Current CMake targets**: `duct_core`; `duct_platform` (deps: `duct_core`, SDL3); `duct_rhi` (deps: `duct_core`, `duct_platform`, Vulkan); `duct_frame_graph` (deps: `duct_core`, `duct_rhi`); `duct_gpu_bridge` (deps: `duct_core`, `duct_rhi`); `duct_gpu_upload` (deps: `duct_core`, `duct_resource`, `duct_gpu_bridge`, `duct_rhi`); `duct_application`; `duct_runtime`; `duct_editor`. Each test executable links one or more engine targets.
 
 ## Mandatory Pre-Coding Checklist
 
@@ -128,4 +129,4 @@ Conventional Commits: `type(scope): subject` (in English). Types: `feat`, `fix`,
 
 **Completed**: Phase 0 Tasks 0-13, including build/test infrastructure, core error/log/math/memory/CVar/profiler/VFS/type registry, SDL3 platform, Vulkan device/swapchain clear path, Application loop, Frame Graph v0, and GPU Bridge foundation.
 **Next up**: Phase 2 continued — Scene Renderer, GPU upload path.
-**Tests**: 90 CTest entries registered in `debug-clangcl`; 87 enabled by default and 3 GPU/window integration tests disabled unless GPU presets are used.
+**Tests**: 93 CTest entries registered in `debug-clangcl`; 89 enabled by default and 4 GPU/window integration tests disabled unless GPU presets are used.

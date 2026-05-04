@@ -44,7 +44,7 @@ tests/
 └── CMakeLists.txt
 ```
 
-**总计 90 个 CTest entries**，其中 87 个默认启用并通过，3 个 GPU/window integration 测试默认 disabled。每个测试文件编译为独立的二进制并被 CTest 注册，按标签（`unit`, `integration`, `benchmark`, `gpu`, `window`, `vulkan`）分组。
+**总计 93 个 CTest entries**，其中 89 个默认启用并通过，4 个 GPU/window integration 测试默认 disabled。每个测试文件编译为独立的二进制并被 CTest 注册，按标签（`unit`, `integration`, `benchmark`, `gpu`, `window`, `vulkan`）分组。
 
 ### 运行模式
 

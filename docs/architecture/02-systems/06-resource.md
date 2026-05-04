@@ -122,7 +122,7 @@ Cook 流程:
 
 > **注意**：Import 和 Cook 属于离线工具链，不在引擎运行时执行。运行时只消费 .ductbundle。离线工具链的详细设计见 [待创建] tools/asset-pipeline.md。
 
-> **当前 v0 实现状态（2026-05-04）：** `duct_core` 新增 `AssetId`（128-bit 资源身份类型，含 `AssetIdHash`）。`duct_resource` 已实现：`ResourceHandle<T>`（运行时 handle）、`ResourceRef<T>`（持久 AssetId + 缓存 handle）、`ResourceRegistry`（VFS 路径加载）、`ResourceBase`、`ResourceTraits<T>`、`RawData`、`MeshResource`、`MaterialResource`（含 `MaterialTextureSlots`，通过 `ResourceRef<TextureResource>` 引用纹理）、`AssetRegistry` v0（`AssetId`→path/typeHash 映射，不做自动 Resolve/Load）、`TextureResource`（CPU 侧 byte storage + format enum，RGBA8 UNorm/SRGB）。`RawData` 可通过 VFS/Registry 加载字节数据；`MeshResource` / `MaterialResource` / `TextureResource` 仅支持程序化构造，`LoadFromBytes()` 返回 `InvalidData`，等待后续 Asset Import/Cook 批次定义稳定二进制格式。
+> **当前 v0 实现状态（2026-05-04）：** `duct_core` 新增 `AssetId`（128-bit 资源身份类型，含 `AssetIdHash`）。`duct_resource` 已实现：`ResourceHandle<T>`（运行时 handle）、`ResourceRef<T>`（持久 AssetId + 缓存 handle，`cachedHandle` 为弱运行时缓存不持有强引用）、`ResourceRegistry`（VFS 路径加载、`RegisterLoaded<T>` 程序化注册、`FindLoaded<T>` 弱查找不增引用计数）、`ResourceBase`、`ResourceTraits<T>`、`RawData`、`MeshResource`、`MaterialResource`（含 `MaterialTextureSlots`，通过 `ResourceRef<TextureResource>` 引用纹理）、`AssetRegistry` v0（`AssetId`→path/typeHash 映射含 `GetRegisteredTypeHash`，不做自动 Resolve/Load）、`TextureResource`（CPU 侧 byte storage + format enum，RGBA8 UNorm/SRGB）、`ResolveRef<T>` 自由函数（声明于 `resource_ref_resolve.h`，解析流程：缓存优先 → `FindLoaded` → `Load` 回退）。`duct_gpu_upload` 新增（Layer L2b 胶水，CPU 资源→GPU Buffer 上传：`GpuMeshBuffers`、`ValidateMeshForUpload`、`UploadMeshBuffers`、`DestroyMeshBuffers`）。`RawData` 可通过 VFS/Registry 加载字节数据；`MeshResource` / `MaterialResource` / `TextureResource` 仅支持程序化构造，`LoadFromBytes()` 返回 `InvalidData`，等待后续 Asset Import/Cook 批次定义稳定二进制格式。
 
 ---
 
@@ -171,7 +171,7 @@ ResourceHandle<Texture> brickTexture = resources.Load<Texture>("brick_albedo");
 | 类型 | 目标 | 当前能力 | 暂不支持 |
 |------|------|----------|----------|
 | `RawData` | 验证 VFS + Registry + trait 加载链路 | 从字节流构造资源，保留原始数据 | 类型化解析 |
-| `MeshResource` | Scene Renderer v0 的 CPU mesh 输入 | `StaticPbr` 顶点、`uint32` 索引、AABB、SubMesh、程序化构造 | 文件导入、GPU buffer、LOD、meshlet、skinning |
+| `MeshResource` | Scene Renderer v0 的 CPU mesh 输入 | `StaticPbr` 顶点、`uint32` 索引、AABB、SubMesh、程序化构造；可通过 `duct_gpu_upload` 上传为 `GpuMeshBuffers` | 文件导入、自身持有 GPU buffer、LOD、meshlet、skinning |
 | `MaterialResource` | Scene Renderer v0 的 CPU material 输入 | albedo/metallic/roughness/normalScale/emissive 因子、程序化构造 | 纹理槽、材质图、GPU descriptor |
 | `TextureResource` | GPU 纹理输入 | width/height/format/pixels (CPU byte storage) | GPU upload、streaming、compression |
 
@@ -224,11 +224,50 @@ ResourceHandle 状态机:
 - **运行时资源管理场景**（加载、生命周期、缓存查找）→ `ResourceHandle<T>`
 - `ResourceRef<T>` 的 `cachedHandle` 是 mutable 的，允许通过 const getter 填充缓存；序列化时只写入 `assetId`（16 bytes），`cachedHandle` 不参与序列化
 
+### ResourceRegistry v0 扩展 API
+
+#### RegisterLoaded（程序化资源注册）
+
+`RegisterLoaded<T>(path, resource)` 允许将程序化构造的资源实例注册到 ResourceRegistry，使其拥有与 `Load<T>(path)` 完全相同的 path→handle 映射和 generation 语义。典型场景：代码生成的 fallback 资源（DefaultTexture、ErrorMesh 等），以及 GPU Upload 批次产出的 GPU 侧资源。
+
+- 注册后可通过 `Get<T>(handle)` 获取引用
+- 被注册资源进入 Ready 状态，不触发异步加载
+- 重复注册同一 path 返回 `AlreadyExists`
+
+#### FindLoaded（弱查找）
+
+`FindLoaded<T>(path)` 通过 path 查询 ResourceRegistry 中已加载资源的 handle，但不增加引用计数（不调用 AddRef）。若资源未加载则返回 `Err(ErrorCode::ResourceNotFound)`。
+
+- 与 `Get<T>(handle)` 的区别：`Get` 要求已持有 handle，`FindLoaded` 仅凭 path 查询
+- 弱查找不持有强引用；长期驻留应由 `Load<T>()` / `RegisterLoaded<T>()` 的初始引用或后续 Renderer/Residency 缓存策略负责
+- 典型使用场景：`ResolveRef` 的缓存查找阶段、编辑器资源面板的只读快照
+- 返回的 handle 不代表新增所有权；调用方不得因为 `FindLoaded<T>()` 返回成功就额外调用 `Unload<T>()`
+
+#### ResolveRef<T> 自由函数
+
+声明于 `engine/resource/resource_ref_resolve.h`：
+
+```cpp
+template<typename T>
+auto ResolveRef(ResourceRef<T>& ref,
+                const AssetRegistry& assets,
+                ResourceRegistry& resources) -> Result<ResourceHandle<T>>;
+```
+
+解析流程：
+1. **缓存优先** — 若 `ref.GetCachedHandle()` 非空，先通过 `ResourceRegistry::IsValid<T>(cachedHandle)` 验证其仍然有效（generation 匹配）。有效则直接返回该 handle；失效则清空缓存。
+2. **类型校验 + FindLoaded** — 缓存未命中时，先通过 `AssetRegistry::GetRegisteredTypeHash(ref.assetId)` 校验资源类型，再通过 `assets.GetPath(ref.assetId)` 获取路径，并调用 `resources.FindLoaded<T>(path)` 弱查找。命中表明资源已被其他调用者加载，更新 `ref.cachedHandle` 缓存并返回。
+3. **Load 回退** — 上述两步均未命中时，调用 `resources.Load<T>(path)` 触发同步加载，加载成功后将 handle 缓存到 `ref.cachedHandle`。
+
+> **注意：** `ResourceRef<T>::cachedHandle` 是弱运行时缓存，不持有强引用。缓存的生命周期由 ResourceRegistry 管理——若资源被卸载，缓存的 handle 变为失效（generation 不匹配），下次 ResolveRef 将重新走 FindLoaded → Load 路径。
+>
+> **所有权约束：** `ResolveRef<T>()` 返回的 handle 只表示“当前可访问的资源位置”，不表示调用方获得了一份新的强引用。只有 `Load<T>()` / `RegisterLoaded<T>()` 成功路径会建立 ResourceRegistry refcount 所有权；Renderer/Residency cache 若需要长期驻留，必须显式拥有并释放自己的强引用，不能把 `ResourceRef<T>` 或 `ResolveRef<T>()` 当作 RAII owner 使用。
+
 ---
 
 ## Asset Registry（资产注册表）
 
-> **v0 状态：** AssetRegistry v0 已实现 Identity→Path 映射（RegisterAsset / IsRegistered / GetPath / Unregister），不做自动 Resolve/Load（属于异步加载批次）。错误语义：null AssetId → InvalidData、empty path → InvalidPath、zero typeHash → InvalidData、重复注册 → AlreadyExists、查询不存在 → AssetNotFound。以下完整设计描述未来 Phase 3+ 目标。
+> **v0 状态：** AssetRegistry v0 已实现 Identity→Path 映射（RegisterAsset / IsRegistered / GetPath / GetRegisteredTypeHash / Unregister）。`GetRegisteredTypeHash(AssetId)` 通过 AssetId 查询已注册资源的 typeHash，未注册时返回 `Err(AssetNotFound)`。不做自动 Resolve/Load（属于异步加载批次）。错误语义：null AssetId → InvalidData、empty path → InvalidPath、zero typeHash → InvalidData、重复注册 → AlreadyExists、查询不存在 → AssetNotFound。以下完整设计描述未来 Phase 3+ 目标。
 
 Asset Registry 是资源系统的中心索引，记录所有已知资源的元数据和状态。
 
@@ -524,6 +563,8 @@ for (auto& slot : mesh.GetMaterialSlots()) {
     // materialHandle 在首次使用时触发异步加载
 }
 ```
+
+> **v0 实现：** 当前通过自由函数 `ResolveRef<T>(ref, assets, resources)`（声明于 `resource_ref_resolve.h`）提供引用解析能力。解析采用缓存优先策略：先检查 `ref.cachedHandle`（若有效则直接返回），其次通过 `AssetRegistry::GetPath` + `ResourceRegistry::FindLoaded` 弱查找，最后回退到 `ResourceRegistry::Load` 同步加载。详见 ResourceRegistry v0 扩展 API 节。
 
 ### 引用计数模型
 
@@ -1632,6 +1673,7 @@ Resource Visualizer 面板功能:
 
 - `03c-rendering-scene.md` — 渲染通过 Resource Handle 引用纹理/Mesh
 - `05-scene-world.md` — 场景 Component 持有 Resource Handle
+- `duct_gpu_upload` (L2b) — CPU 资源→GPU Buffer 上传胶水（MeshResource → GpuMeshBuffers），消费已解析/已取得的 CPU 侧资源，不让 Resource 反向依赖 Rendering
 - `07-physics.md` — 物理碰撞 mesh 作为资源
 - `08-animation.md` — 动画数据作为资源
 - `09-audio.md` — 音频作为资源
