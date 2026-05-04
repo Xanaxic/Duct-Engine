@@ -82,6 +82,29 @@ static void TestUnregisterMissing() {
     assert(result.GetError() == duct::ErrorCode::AssetNotFound);
 }
 
+static void TestGetRegisteredTypeHash() {
+    duct::resource::AssetRegistry registry;
+    assert(registry.RegisterAsset(duct::core::AssetId{5, 6}, "/textures/foo.png", 0xBEEFCAFE)
+               .IsOk());
+    auto result = registry.GetRegisteredTypeHash(duct::core::AssetId{5, 6});
+    assert(result.IsOk());
+    assert(result.Unwrap() == 0xBEEFCAFE);
+}
+
+static void TestGetRegisteredTypeHashNullAssetId() {
+    duct::resource::AssetRegistry registry;
+    auto result = registry.GetRegisteredTypeHash(duct::core::AssetId::Null());
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+static void TestGetRegisteredTypeHashMissing() {
+    duct::resource::AssetRegistry registry;
+    auto result = registry.GetRegisteredTypeHash(duct::core::AssetId{99, 99});
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::AssetNotFound);
+}
+
 static void TestUnregisterNullAssetId() {
     duct::resource::AssetRegistry registry;
     auto result = registry.Unregister(duct::core::AssetId::Null());
@@ -98,6 +121,9 @@ int main() {
     TestGetPath();
     TestGetPathMissing();
     TestGetPathNullAssetId();
+    TestGetRegisteredTypeHash();
+    TestGetRegisteredTypeHashNullAssetId();
+    TestGetRegisteredTypeHashMissing();
     TestUnregister();
     TestUnregisterMissing();
     TestUnregisterNullAssetId();

@@ -34,6 +34,13 @@ public:
     [[nodiscard]] auto Load(std::string_view path) -> Result<ResourceHandle<T>>;
 
     template <typename T>
+    [[nodiscard]] auto RegisterLoaded(std::string_view path, T resource)
+        -> Result<ResourceHandle<T>>;
+
+    template <typename T>
+    [[nodiscard]] auto FindLoaded(std::string_view path) const -> Result<ResourceHandle<T>>;
+
+    template <typename T>
     [[nodiscard]] auto Get(ResourceHandle<T> handle) -> Result<std::reference_wrapper<T>>;
 
     template <typename T>
@@ -162,6 +169,105 @@ auto ResourceRegistry::Load(std::string_view path) -> Result<ResourceHandle<T>> 
 
     return Result<ResourceHandle<T>>::Ok(
         ResourceHandle<T>{ToHandleIndex(slotIdx), slot.generation});
+}
+
+template <typename T>
+auto ResourceRegistry::RegisterLoaded(std::string_view path, T resource)
+    -> Result<ResourceHandle<T>> {
+    static_assert(std::is_base_of_v<ResourceBase, T>,
+                  "Resource type T must inherit from ResourceBase");
+    static_assert(std::is_move_constructible_v<T>,
+                  "Resource type T must be move-constructible");
+
+    // Normalize the path.
+    auto normalizedResult = NormalizeResourcePath(path);
+    if (!normalizedResult) {
+        return Result<ResourceHandle<T>>::Err(normalizedResult.GetError(),
+                                               std::string(normalizedResult.GetMessage()));
+    }
+    std::string normalizedPath = std::move(normalizedResult).Unwrap();
+
+    // Verify resource type hash matches traits.
+    if (resource.GetTypeHash() != ResourceTraits<T>::GetTypeHash()) {
+        return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceTypeMismatch,
+                                               "Resource type hash does not match ResourceTraits<T>");
+    }
+
+    // Check if already registered at this path.
+    auto it = pathIndex_.find(normalizedPath);
+    if (it != pathIndex_.end()) {
+        std::uint32_t existingSlotIdx = it->second;
+        Slot& existingSlot = slots_[existingSlotIdx];
+
+        if (existingSlot.base->GetTypeHash() == ResourceTraits<T>::GetTypeHash()) {
+            return Result<ResourceHandle<T>>::Err(ErrorCode::AlreadyExists,
+                                                   std::string("Path '") + normalizedPath +
+                                                       "' is already registered");
+        }
+        return Result<ResourceHandle<T>>::Err(
+            ErrorCode::ResourceTypeMismatch,
+            std::string("Path '") + normalizedPath +
+                "' is already registered with a different type");
+    }
+
+    // Allocate or reuse a slot.
+    std::uint32_t slotIdx;
+    if (!freeList_.empty()) {
+        slotIdx = freeList_.back();
+        freeList_.pop_back();
+    } else {
+        slotIdx = static_cast<std::uint32_t>(slots_.size());
+        slots_.emplace_back();
+    }
+
+    Slot& slot = slots_[slotIdx];
+    slot.base = std::make_unique<T>(std::move(resource));
+    slot.path = normalizedPath;
+    slot.base->SetState(ResourceState::Ready);
+    slot.base->AddRef();
+    pathIndex_[normalizedPath] = slotIdx;
+    ++loadedCount_;
+
+    return Result<ResourceHandle<T>>::Ok(
+        ResourceHandle<T>{ToHandleIndex(slotIdx), slot.generation});
+}
+
+template <typename T>
+auto ResourceRegistry::FindLoaded(std::string_view path) const
+    -> Result<ResourceHandle<T>> {
+    static_assert(std::is_base_of_v<ResourceBase, T>,
+                  "Resource type T must inherit from ResourceBase");
+
+    // Normalize the path.
+    auto normalizedResult = NormalizeResourcePath(path);
+    if (!normalizedResult) {
+        return Result<ResourceHandle<T>>::Err(normalizedResult.GetError(),
+                                               std::string(normalizedResult.GetMessage()));
+    }
+    std::string normalizedPath = std::move(normalizedResult).Unwrap();
+
+    auto it = pathIndex_.find(normalizedPath);
+    if (it == pathIndex_.end()) {
+        return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceNotFound,
+                                               std::string("Resource not found: ") + normalizedPath);
+    }
+
+    const Slot& slot = slots_[it->second];
+
+    if (slot.base->GetTypeHash() != ResourceTraits<T>::GetTypeHash()) {
+        return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceTypeMismatch,
+                                               std::string("Resource at '") + normalizedPath +
+                                                   "' has a different type");
+    }
+
+    if (!slot.base->IsReady()) {
+        return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceNotLoaded,
+                                               std::string("Resource at '") + normalizedPath +
+                                                   "' is not ready");
+    }
+
+    return Result<ResourceHandle<T>>::Ok(
+        ResourceHandle<T>{ToHandleIndex(it->second), slot.generation});
 }
 
 template <typename T>

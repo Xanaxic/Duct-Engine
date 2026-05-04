@@ -1,23 +1,24 @@
 #include "engine/core/io/vfs.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/raw_data.h"
 
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 // --- Test helper types (file scope for DUCT_RESOURCE_TRAITS) ---
 
 struct OtherRawData : public duct::resource::ResourceBase {
-    OtherRawData()
-        : ResourceBase(duct::resource::ResourceTypeHash("test.resource.OtherRawData")) {}
+    OtherRawData() : ResourceBase(duct::resource::ResourceTypeHash("test.resource.OtherRawData")) {}
     explicit OtherRawData(int v)
-        : ResourceBase(duct::resource::ResourceTypeHash("test.resource.OtherRawData")),
-          value(v) {}
+        : ResourceBase(duct::resource::ResourceTypeHash("test.resource.OtherRawData")), value(v) {}
     int value = 0;
 };
 
@@ -40,12 +41,38 @@ auto duct::resource::ResourceTraits<UnrelatedType>::LoadFromBytes(
     return duct::Result<UnrelatedType>::Ok(UnrelatedType());
 }
 
+// Test-only type with deliberately mismatched type hash.
+// ResourceBase constructor uses one hash, ResourceTraits computes a different one.
+struct WrongHashTestResource : public duct::resource::ResourceBase {
+    WrongHashTestResource()
+        : ResourceBase(duct::resource::ResourceTypeHash("test.resource.WrongHashA")) {}
+};
+DUCT_RESOURCE_TRAITS(WrongHashTestResource, "test.resource.WrongHashB")
+auto duct::resource::ResourceTraits<WrongHashTestResource>::LoadFromBytes(
+    std::span<const std::byte> /*data*/) -> duct::Result<WrongHashTestResource> {
+    return duct::Result<WrongHashTestResource>::Ok(WrongHashTestResource());
+}
+
 // --- Helpers ---
 
 static std::filesystem::path CreateTempDir() {
-    auto path = std::filesystem::temp_directory_path() / "duct_test_resource_registry";
-    std::filesystem::create_directories(path);
-    return path;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto discriminator = reinterpret_cast<std::uintptr_t>(&stamp);
+
+    for (std::uint32_t attempt = 0; attempt < 100; ++attempt) {
+        auto path = std::filesystem::temp_directory_path() /
+                    ("duct_test_resource_registry_" + std::to_string(stamp) + "_" +
+                     std::to_string(discriminator) + "_" + std::to_string(attempt));
+        if (std::filesystem::create_directory(path)) {
+            return path;
+        }
+    }
+
+    auto fallback = std::filesystem::temp_directory_path() /
+                    ("duct_test_resource_registry_" + std::to_string(stamp) + "_" +
+                     std::to_string(discriminator) + "_fallback");
+    std::filesystem::create_directories(fallback);
+    return fallback;
 }
 
 static void WriteTestFile(const std::filesystem::path& dir, const std::string& filename,
@@ -269,6 +296,176 @@ static void TestRegistryMoveAssignment() {
     RemoveTempDir(tempDir);
 }
 
+// --- RegisterLoaded tests ---
+
+static void TestRegisterLoadedRawDataSuccess() {
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+    std::vector<std::byte> data{std::byte{'h'}, std::byte{'e'}, std::byte{'l'}, std::byte{'l'},
+                                std::byte{'o'}};
+    duct::resource::RawData rawData(data);
+    auto result =
+        registry.RegisterLoaded<duct::resource::RawData>("/test/loaded.bin", std::move(rawData));
+    assert(result.IsOk());
+    auto handle = std::move(result).Unwrap();
+    assert(!handle.IsNull());
+
+    auto getResult = registry.Get<duct::resource::RawData>(handle);
+    assert(getResult.IsOk());
+    auto& stored = std::move(getResult).Unwrap().get();
+    assert(stored.GetSize() == 5);
+}
+
+static void TestRegisterLoadedMeshResourceSuccess() {
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::MeshResource mesh;
+    auto result =
+        registry.RegisterLoaded<duct::resource::MeshResource>("/test/mesh.mesh", std::move(mesh));
+    assert(result.IsOk());
+    auto handle = std::move(result).Unwrap();
+    assert(!handle.IsNull());
+
+    auto getResult = registry.Get<duct::resource::MeshResource>(handle);
+    assert(getResult.IsOk());
+    auto& stored = std::move(getResult).Unwrap().get();
+    assert(stored.GetVertexCount() == 0);
+}
+
+static void TestRegisterLoadedDuplicateSameType() {
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::RawData rawData1(std::vector<std::byte>{std::byte{'a'}});
+    auto r1 =
+        registry.RegisterLoaded<duct::resource::RawData>("/test/dup.bin", std::move(rawData1));
+    assert(r1.IsOk());
+
+    duct::resource::RawData rawData2(std::vector<std::byte>{std::byte{'b'}});
+    auto r2 =
+        registry.RegisterLoaded<duct::resource::RawData>("/test/dup.bin", std::move(rawData2));
+    assert(r2.IsErr());
+    assert(r2.GetError() == duct::ErrorCode::AlreadyExists);
+}
+
+static void TestRegisterLoadedDuplicateDifferentType() {
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::RawData rawData(std::vector<std::byte>{std::byte{'a'}});
+    auto r1 =
+        registry.RegisterLoaded<duct::resource::RawData>("/test/dup2.bin", std::move(rawData));
+    assert(r1.IsOk());
+
+    OtherRawData other(99);
+    auto r2 = registry.RegisterLoaded<OtherRawData>("/test/dup2.bin", std::move(other));
+    assert(r2.IsErr());
+    assert(r2.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+}
+
+static void TestRegisterLoadedInvalidPath() {
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+    duct::resource::RawData rawData;
+    auto result = registry.RegisterLoaded<duct::resource::RawData>("", std::move(rawData));
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidPath);
+}
+
+static void TestRegisterLoadedWrongTypeHash() {
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+    WrongHashTestResource resource;
+    auto result =
+        registry.RegisterLoaded<WrongHashTestResource>("/test/hash_mismatch", std::move(resource));
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+}
+
+static void TestRegisterLoadedThenFindLoadedNoAddRef() {
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+    std::vector<std::byte> data{std::byte{'x'}};
+    duct::resource::RawData rawData(data);
+    auto loadResult = registry.RegisterLoaded<duct::resource::RawData>("/test/find_loaded.bin",
+                                                                       std::move(rawData));
+    assert(loadResult.IsOk());
+    auto handle = std::move(loadResult).Unwrap();
+    assert(registry.GetLoadedCount() == 1);
+
+    auto findResult = registry.FindLoaded<duct::resource::RawData>("/test/find_loaded.bin");
+    assert(findResult.IsOk());
+    auto foundHandle = std::move(findResult).Unwrap();
+    assert(foundHandle == handle);
+    assert(registry.GetLoadedCount() == 1);
+
+    auto unloadResult = registry.Unload<duct::resource::RawData>(handle);
+    assert(unloadResult.IsOk());
+    assert(registry.GetLoadedCount() == 0);
+}
+
+// --- FindLoaded tests ---
+
+static void TestFindLoadedSuccess() {
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+    std::vector<std::byte> data{std::byte{'z'}};
+    duct::resource::RawData rawData(data);
+    auto loadResult =
+        registry.RegisterLoaded<duct::resource::RawData>("/test/found.bin", std::move(rawData));
+    assert(loadResult.IsOk());
+    auto handle = std::move(loadResult).Unwrap();
+
+    auto findResult = registry.FindLoaded<duct::resource::RawData>("/test/found.bin");
+    assert(findResult.IsOk());
+    auto foundHandle = std::move(findResult).Unwrap();
+    assert(foundHandle == handle);
+}
+
+static void TestFindLoadedMissing() {
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+    auto result = registry.FindLoaded<duct::resource::RawData>("/test/nonexistent.bin");
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::ResourceNotFound);
+}
+
+static void TestFindLoadedWrongType() {
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+    std::vector<std::byte> data{std::byte{'y'}};
+    duct::resource::RawData rawData(data);
+    auto loadResult = registry.RegisterLoaded<duct::resource::RawData>("/test/wrong_type.bin",
+                                                                       std::move(rawData));
+    assert(loadResult.IsOk());
+
+    auto findResult = registry.FindLoaded<OtherRawData>("/test/wrong_type.bin");
+    assert(findResult.IsErr());
+    assert(findResult.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+}
+
+static void TestFindLoadedNoRefCount() {
+    auto tempDir = CreateTempDir();
+    WriteTestFile(tempDir, "count_test.bin", "ref count test data");
+    duct::io::VFS vfs;
+    SetupVFS(vfs, tempDir);
+    duct::resource::ResourceRegistry registry(vfs);
+
+    auto loadResult = registry.Load<duct::resource::RawData>("/test/count_test.bin");
+    assert(loadResult.IsOk());
+    auto handle = std::move(loadResult).Unwrap();
+    assert(registry.GetLoadedCount() == 1);
+
+    auto find1 = registry.FindLoaded<duct::resource::RawData>("/test/count_test.bin");
+    assert(find1.IsOk());
+    auto find2 = registry.FindLoaded<duct::resource::RawData>("/test/count_test.bin");
+    assert(find2.IsOk());
+
+    auto unloadResult = registry.Unload<duct::resource::RawData>(handle);
+    assert(unloadResult.IsOk());
+    assert(registry.GetLoadedCount() == 0);
+
+    RemoveTempDir(tempDir);
+}
+
 static void TestRegistryLoadMissingFile() {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
@@ -379,6 +576,17 @@ int main() {
     TestRegistryGetLoadedCount();
     TestRegistryMoveConstruction();
     TestRegistryMoveAssignment();
+    TestRegisterLoadedRawDataSuccess();
+    TestRegisterLoadedMeshResourceSuccess();
+    TestRegisterLoadedDuplicateSameType();
+    TestRegisterLoadedDuplicateDifferentType();
+    TestRegisterLoadedInvalidPath();
+    TestRegisterLoadedWrongTypeHash();
+    TestRegisterLoadedThenFindLoadedNoAddRef();
+    TestFindLoadedSuccess();
+    TestFindLoadedMissing();
+    TestFindLoadedWrongType();
+    TestFindLoadedNoRefCount();
     TestRegistryLoadMissingFile();
     TestRegistryIsValid();
     TestRegistryUnloadStaleHandleFails();

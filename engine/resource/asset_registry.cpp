@@ -44,6 +44,20 @@ auto AssetRegistry::GetPath(duct::core::AssetId assetId) const -> duct::Result<s
     return duct::Result<std::string_view>::Ok(std::string_view(it->second.vfsPath));
 }
 
+auto AssetRegistry::GetRegisteredTypeHash(duct::core::AssetId assetId) const
+    -> duct::Result<std::uint64_t> {
+    if (assetId.IsNull()) {
+        return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
+                                                 "AssetId must not be null");
+    }
+    auto it = entries_.find(assetId);
+    if (it == entries_.end()) {
+        return duct::Result<std::uint64_t>::Err(duct::ErrorCode::AssetNotFound,
+                                                 "Asset not found in registry");
+    }
+    return duct::Result<std::uint64_t>::Ok(it->second.typeHash);
+}
+
 auto AssetRegistry::Unregister(duct::core::AssetId assetId) -> duct::Result<void> {
     if (assetId.IsNull()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "AssetId must not be null");

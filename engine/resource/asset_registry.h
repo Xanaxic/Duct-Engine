@@ -19,6 +19,8 @@ class AssetRegistry {
         -> duct::Result<void>;
     [[nodiscard]] auto IsRegistered(duct::core::AssetId assetId) const noexcept -> bool;
     auto GetPath(duct::core::AssetId assetId) const -> duct::Result<std::string_view>;
+    [[nodiscard]] auto GetRegisteredTypeHash(duct::core::AssetId assetId) const
+        -> duct::Result<std::uint64_t>;
     auto Unregister(duct::core::AssetId assetId) -> duct::Result<void>;
     [[nodiscard]] auto GetEntryCount() const noexcept -> std::size_t;
 

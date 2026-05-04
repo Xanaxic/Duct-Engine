@@ -89,6 +89,19 @@ duct_set_target_warnings(duct_test_asset_registry)
 add_test(NAME duct_test_asset_registry COMMAND duct_test_asset_registry)
 set_tests_properties(duct_test_asset_registry PROPERTIES LABELS unit)
 
+add_executable(duct_test_resource_ref_resolve
+    test_resource_ref_resolve.cpp
+)
+
+target_link_libraries(duct_test_resource_ref_resolve PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_resource_ref_resolve)
+
+add_test(NAME duct_test_resource_ref_resolve COMMAND duct_test_resource_ref_resolve)
+set_tests_properties(duct_test_resource_ref_resolve PROPERTIES LABELS unit)
+
 add_executable(duct_test_texture_resource
     test_texture_resource.cpp
 )
