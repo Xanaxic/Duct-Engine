@@ -1,3 +1,6 @@
+#include "engine/core/io/vfs.h"
+#include "engine/rendering/gpu_upload/mesh_upload.h"
+#include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tools/asset_importer/mesh_import.h"
@@ -304,6 +307,98 @@ void TestMissingInputPath() {
     RemoveTempDir(tempDir);
 }
 
+// Test B1: Import GLB via CLI → load .ductmesh through ResourceRegistry.
+void TestCliImportedDuctMeshLoadsThroughResourceRegistry() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test.glb";
+    auto outputPath = tempDir / "out.ductmesh";
+    WriteMinimalGlb(glbPath);
+
+    // 1. Run CLI importer.
+    const int exitCode = RunImporter(glbPath, outputPath);
+    assert(exitCode == 0);
+    assert(std::filesystem::exists(outputPath));
+
+    // 2. Create VFS, mount temp dir.
+    duct::io::VFS vfs;
+    {
+        duct::io::MountDesc mount;
+        mount.virtualRoot = "/test/";
+        mount.physicalRoot = tempDir;
+        auto mountResult = vfs.Mount(mount);
+        assert(mountResult.IsOk());
+    }
+
+    // 3. ResourceRegistry::Load<MeshResource>
+    duct::resource::ResourceRegistry registry(vfs);
+    auto loadResult = registry.Load<duct::resource::MeshResource>("/test/out.ductmesh");
+    assert(loadResult.IsOk());
+    auto handle = std::move(loadResult).Unwrap();
+
+    auto getResult = registry.Get<duct::resource::MeshResource>(handle);
+    assert(getResult.IsOk());
+    auto& mesh = std::move(getResult).Unwrap().get();
+
+    // 4. Assert: vertexCount>0, indexCount>0, submeshCount>0, AABB valid.
+    assert(mesh.GetVertexCount() > 0);
+    assert(mesh.GetIndexCount() > 0);
+    assert(mesh.GetSubMeshes().size() > 0);
+    const auto& bb = mesh.GetBoundingBox();
+    assert(bb.min.x <= bb.max.x);
+    assert(bb.min.y <= bb.max.y);
+    assert(bb.min.z <= bb.max.z);
+
+    RemoveTempDir(tempDir);
+}
+
+// Test B2: Same as B1 but also calls ValidateMeshForUpload.
+void TestCliImportedMeshPassesValidateForUpload() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test.glb";
+    auto outputPath = tempDir / "out.ductmesh";
+    WriteMinimalGlb(glbPath);
+
+    // 1. Run CLI importer.
+    const int exitCode = RunImporter(glbPath, outputPath);
+    assert(exitCode == 0);
+    assert(std::filesystem::exists(outputPath));
+
+    // 2. Create VFS, mount temp dir.
+    duct::io::VFS vfs;
+    {
+        duct::io::MountDesc mount;
+        mount.virtualRoot = "/test/";
+        mount.physicalRoot = tempDir;
+        auto mountResult = vfs.Mount(mount);
+        assert(mountResult.IsOk());
+    }
+
+    // 3. ResourceRegistry::Load<MeshResource>
+    duct::resource::ResourceRegistry registry(vfs);
+    auto loadResult = registry.Load<duct::resource::MeshResource>("/test/out.ductmesh");
+    assert(loadResult.IsOk());
+    auto handle = std::move(loadResult).Unwrap();
+
+    auto getResult = registry.Get<duct::resource::MeshResource>(handle);
+    assert(getResult.IsOk());
+    auto& mesh = std::move(getResult).Unwrap().get();
+
+    // 4. ValidateMeshForUpload.
+    auto validateResult = duct::gpu_upload::ValidateMeshForUpload(mesh);
+    assert(validateResult.IsOk());
+
+    // 5. Assert all expected properties.
+    assert(mesh.GetVertexCount() > 0);
+    assert(mesh.GetIndexCount() > 0);
+    assert(mesh.GetSubMeshes().size() > 0);
+    const auto& bb = mesh.GetBoundingBox();
+    assert(bb.min.x <= bb.max.x);
+    assert(bb.min.y <= bb.max.y);
+    assert(bb.min.z <= bb.max.z);
+
+    RemoveTempDir(tempDir);
+}
+
 } // namespace
 
 auto main(int argc, char** argv) -> int {
@@ -320,5 +415,7 @@ auto main(int argc, char** argv) -> int {
     TestMissingValueForInput();
     TestUnsupportedExtension();
     TestMissingInputPath();
+    TestCliImportedDuctMeshLoadsThroughResourceRegistry();
+    TestCliImportedMeshPassesValidateForUpload();
     return 0;
 }

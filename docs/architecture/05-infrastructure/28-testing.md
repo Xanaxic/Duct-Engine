@@ -23,24 +23,24 @@
 
 ---
 
-## 当前测试现状（Phase 2 Batch 9A 后）
+## 当前测试现状（Phase 2 Batch 9B 后）
 
 ### 测试文件统计
 
 ```
 tests/
-├── unit/                              # 88 个测试可执行文件
+├── unit/                              # 89 个测试可执行文件
 │   ├── core/       (12 文件)          # smoke, result, assert, log, allocator, cvar, vfs, type_registry, profiler, engine_config, asset_id
 │   ├── math/       (36 文件)          # vec2/3/4, int2/3/4, double2/3/4, mat3/4, quat, dual_quat, color, geometry, etc.
 │   ├── platform/   (4 文件)           # timer, platform_types, event_queue, input_snapshot
 │   ├── rendering/  (11 文件)          # rhi_types, rhi_resource_desc, rhi_descriptors, frame_graph, shader_pipeline, gpu_bridge_types, gpu_mesh_upload, rhi_indexed_draw, render_camera_system, gpu_mesh_cache, scene_renderer_unit
 │   ├── ecs/        (5 文件)           # world, system, component_traits, ecb, ecs_serialization
 │   ├── serialization/ (4 文件)        # reflection_macros, binary_writer, binary_reader, schema_evolution
-│   ├── resource/   (9 文件)           # handle, registry, raw data, mesh/material/texture resource, refs, asset registry
+│   ├── resource/   (10 文件)          # handle, registry, raw data, mesh/material/texture resource, refs, asset registry, ductmesh_load
 │   ├── scene/      (6 文件)           # components, compute_world_transforms, scene_world, scene_serializer, mesh_renderer
 │   └── tools/      (1 文件)           # mesh import core
-├── integration/                       # 7 个测试可执行文件（其中 5 个 rendering GPU/window 默认 disabled）
-│   ├── rendering/  (5 文件)           # vulkan_clear, triangle_frame_graph, gpu_mesh_upload, textured_quad, scene_renderer
+├── integration/                       # 8 个测试可执行文件（其中 6 个 rendering GPU/window 默认 disabled）
+│   ├── rendering/  (6 文件)           # vulkan_clear, triangle_frame_graph, gpu_mesh_upload, textured_quad, scene_renderer, scene_renderer_e2e
 │   └── tools/      (2 文件)           # mesh_import_assimp, asset_importer_cli
 ├── benchmark/                         # ~6 个测试可执行文件
 │   └── math/       (6 文件)           # mat4, vec3, simd, culling, bvh, noise + bench_utils.h
@@ -48,7 +48,7 @@ tests/
 └── CMakeLists.txt
 ```
 
-**总计 101 个 CTest entries**，其中 96 个默认启用，5 个 rendering GPU/window integration 测试默认 disabled。每个测试文件编译为独立的二进制并被 CTest 注册，按标签（`unit`, `integration`, `benchmark`, `gpu`, `window`, `vulkan`, `tools`）分组。
+**总计 103 个 CTest entries**，其中 97 个默认启用，6 个 rendering GPU/window integration 测试默认 disabled。每个测试文件编译为独立的二进制并被 CTest 注册，按标签（`unit`, `integration`, `benchmark`, `gpu`, `window`, `vulkan`, `tools`）分组。
 
 ### 运行模式
 
@@ -737,7 +737,7 @@ CI preset 的关键差异：
 | 标签 | 说明 | CI 运行？ | 运行方式 |
 |------|------|----------|---------|
 | `unit` | 纯逻辑，无硬件依赖 | 自动 (Windows + Linux) | `ctest -L unit` |
-| `integration` | 多模块协作，无 GPU | 自动（不含 GPU 子集）| `ctest -L integration` |
+| `integration` | 多模块协作 | 自动（排除 GPU/window/Vulkan 子集）| `ctest -L integration -LE "gpu\|window\|vulkan"` |
 | `gpu` | 需要真实 GPU + 显示环境 | 不运行 | 本地 `ctest -L gpu` |
 | `vulkan` | 需要 Vulkan Loader | 不运行 | 本地 `ctest -L vulkan` |
 | `window` | 需要窗口系统 | 不运行 | 本地 `ctest -L window` |

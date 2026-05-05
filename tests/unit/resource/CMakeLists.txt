@@ -114,3 +114,17 @@ duct_set_target_warnings(duct_test_texture_resource)
 
 add_test(NAME duct_test_texture_resource COMMAND duct_test_texture_resource)
 set_tests_properties(duct_test_texture_resource PROPERTIES LABELS unit)
+
+add_executable(duct_test_ductmesh_load
+    test_ductmesh_load.cpp
+)
+
+target_link_libraries(duct_test_ductmesh_load PRIVATE
+    duct_resource
+    duct_gpu_upload
+)
+
+duct_set_target_warnings(duct_test_ductmesh_load)
+
+add_test(NAME duct_test_ductmesh_load COMMAND duct_test_ductmesh_load)
+set_tests_properties(duct_test_ductmesh_load PROPERTIES LABELS unit)

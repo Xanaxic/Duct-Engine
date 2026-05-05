@@ -38,3 +38,6 @@ jobs:
 
       - name: Test (unit only, no GPU)
         run: ctest --preset ci -L unit --output-on-failure
+
+      - name: Test (integration, no GPU)
+        run: ctest --preset ci -L integration -LE "gpu|window|vulkan" --output-on-failure

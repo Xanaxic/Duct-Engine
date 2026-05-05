@@ -17,6 +17,7 @@ add_executable(duct_test_asset_importer_cli
 
 target_link_libraries(duct_test_asset_importer_cli PRIVATE
     duct_asset_importer_core
+    duct_gpu_upload
 )
 
 add_dependencies(duct_test_asset_importer_cli duct_asset_importer)

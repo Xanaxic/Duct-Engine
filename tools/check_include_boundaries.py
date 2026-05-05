@@ -238,7 +238,9 @@ RULES: List[Rule] = [
         ],
         "engine/serialization must not include ECS, rendering, platform, application, SDL, Vulkan, or EnTT headers",
     ),
-    # Resource (L4) must NOT include rendering, platform, application, ECS, Scene, or Serialization headers
+    # Resource (L4) must NOT include rendering, platform, application, ECS, Scene,
+    # or Serialization headers. L2b gpu_upload consumes Resource CPU data; Resource
+    # must not include it back and create a dependency cycle.
     (
         "engine/resource/**",
         [
@@ -261,11 +263,15 @@ RULES: List[Rule] = [
         ],
         "engine/resource must not include rendering, platform, application, ECS, Scene, Serialization, SDL, Vulkan, or EnTT headers",
     ),
-    # Resource unit tests must not bypass module boundaries
+    # Resource unit tests must not bypass module boundaries.
+    # L2b (gpu_bridge, gpu_upload) is below L4 — allowed as downward dependency.
     (
         "tests/unit/resource/**",
         [
-            r'"engine/rendering/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/rendering/rhi/',
+            r'"engine/rendering/frame_graph/',
+            r'"engine/rendering/scene_renderer/',
             r'"engine/platform/',
             r'"engine/application/',
             r'"engine/ecs/',
@@ -278,7 +284,7 @@ RULES: List[Rule] = [
             r"<entt/",
             r'"entt/',
         ],
-        "resource unit tests must not include rendering, platform, application, ECS, Scene, Serialization, SDL, Vulkan, or EnTT headers",
+        "resource unit tests must not include rendering (except L2b), platform, application, ECS, Scene, Serialization, SDL, Vulkan, or EnTT headers",
     ),
     # Scene unit tests must not bypass module boundaries (Scene may include engine/resource/)
     (
@@ -317,13 +323,17 @@ RULES: List[Rule] = [
         ],
         "tools/asset_importer must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
-    # Importer integration tests must follow the same runtime-free boundary
+    # Importer integration tests must follow the same runtime-free boundary.
+    # L2b (gpu_bridge, gpu_upload) is allowed — importer may validate/upload mesh data.
     (
         "tests/integration/tools/**",
         [
             r"<vulkan/",
             r'"vulkan/',
-            r'"engine/rendering/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/rendering/rhi/',
+            r'"engine/rendering/frame_graph/',
+            r'"engine/rendering/scene_renderer/',
             r'"engine/platform/',
             r'"engine/ecs/',
             r'"engine/scene/',
@@ -332,7 +342,7 @@ RULES: List[Rule] = [
             r"<SDL3/",
             r'"SDL3/',
         ],
-        "importer integration tests must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
+        "importer integration tests must not include rendering (except L2b), platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
     # Importer unit tests must follow the same runtime-free boundary
     (
@@ -340,7 +350,10 @@ RULES: List[Rule] = [
         [
             r"<vulkan/",
             r'"vulkan/',
-            r'"engine/rendering/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/rendering/rhi/',
+            r'"engine/rendering/frame_graph/',
+            r'"engine/rendering/scene_renderer/',
             r'"engine/platform/',
             r'"engine/ecs/',
             r'"engine/scene/',
@@ -349,7 +362,7 @@ RULES: List[Rule] = [
             r"<SDL3/",
             r'"SDL3/',
         ],
-        "importer unit tests must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
+        "importer unit tests must not include rendering (except L2b), platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
 ]
 
