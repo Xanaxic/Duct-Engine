@@ -35,6 +35,9 @@ CMakeUserPresets.json
 Testing/
 duct_engine.log
 
+# Worktrees
+.worktrees/
+
 # Local dependency tooling
 extern/vcpkg/
 
