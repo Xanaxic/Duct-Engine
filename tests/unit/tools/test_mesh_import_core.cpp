@@ -104,6 +104,9 @@ void TestImportMeshMinimalGlb() {
     assert(importData.subMeshCount == 1);
     assert(importData.materialSlotCount == 1);
     assert(importData.warningCount > 0);
+    // Minimal GLB has no normals/UVs/tangents, so structured warnings should exist
+    assert(!importData.warnings.empty());
+    assert(importData.warnings.size() == importData.warningCount);
 
     // Full chain: ImportMesh -> WriteMeshToBytes -> LoadFromBytes
     auto writeResult = duct::resource::WriteMeshToBytes(mesh);
@@ -145,6 +148,207 @@ void TestImportMeshExtensionCaseInsensitive() {
     RemoveTempDir(tempDir);
 }
 
+void TestImportVertexCapEnforced() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test.glb";
+    WriteMinimalGlb(glbPath);
+
+    duct::asset_importer::MeshImportOptions options;
+    options.maxVertices = 1;
+    auto result = duct::asset_importer::ImportMesh(glbPath, options);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    auto msg = std::string(result.GetMessage());
+    assert(msg.find("vertex count exceeds cap") != std::string::npos);
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportIndexCapEnforced() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test.glb";
+    WriteMinimalGlb(glbPath);
+
+    duct::asset_importer::MeshImportOptions options;
+    options.maxIndices = 1;
+    auto result = duct::asset_importer::ImportMesh(glbPath, options);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    auto msg = std::string(result.GetMessage());
+    assert(msg.find("index count exceeds cap") != std::string::npos);
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportWarningCapEnforced() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test.glb";
+    WriteMinimalGlb(glbPath);
+
+    duct::asset_importer::MeshImportOptions options;
+    options.maxWarnings = 2;
+    auto result = duct::asset_importer::ImportMesh(glbPath, options);
+    assert(result.IsOk());
+
+    auto& importData = result.Unwrap();
+    assert(importData.warnings.size() <= 2);
+    assert(importData.warnings.size() == importData.warningCount);
+
+    // The last warning should be the suppression message
+    bool hasSuppression = false;
+    for (const auto& w : importData.warnings) {
+        if (w.message.find("suppressed") != std::string::npos) {
+            hasSuppression = true;
+            break;
+        }
+    }
+    assert(hasSuppression);
+
+    RemoveTempDir(tempDir);
+}
+
+void TestImportZeroCapsInvalid() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test.glb";
+    WriteMinimalGlb(glbPath);
+
+    duct::asset_importer::MeshImportOptions options;
+    options.maxVertices = 0;
+    auto result = duct::asset_importer::ImportMesh(glbPath, options);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+
+    RemoveTempDir(tempDir);
+}
+
+void WriteTextFile(const std::filesystem::path& path, const std::string& content) {
+    std::ofstream file(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    file.write(content.data(), static_cast<std::streamsize>(content.size()));
+}
+
+// Test: Draco in extensionsRequired is rejected before Assimp (preflight).
+// The glTF file does not need valid geometry data — the preflight rejects it
+// before Assimp is invoked.
+void TestImportDracoRequiredRejectedGltf() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "draco_required.gltf";
+    std::string json = R"({"asset":{"version":"2.0"},"extensionsRequired":[)"
+                       R"("KHR_draco_mesh_compression"],"scene":0,"scenes":[{"nodes":[0]}],)"
+                       R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":)"
+                       R"({"POSITION":0},"indices":1}]}]})";
+    WriteTextFile(gltfPath, json);
+
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    auto msg = std::string(result.GetMessage());
+    assert(msg.find("KHR_draco_mesh_compression") != std::string::npos);
+    assert(msg.find("Required") != std::string::npos ||
+           msg.find("draco") != std::string::npos);
+
+    RemoveTempDir(tempDir);
+}
+
+// Test: Draco at primitive level is rejected before Assimp (preflight).
+void TestImportDracoPrimitiveRejectedGltf() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "draco_primitive.gltf";
+    std::string json =
+        R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+        R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[)"
+        R"({"attributes":{"POSITION":0},"indices":1,)"
+        R"("extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}},)"
+        R"({"attributes":{"POSITION":0}}]}]})";
+    WriteTextFile(gltfPath, json);
+
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    auto msg = std::string(result.GetMessage());
+    assert(msg.find("KHR_draco_mesh_compression") != std::string::npos);
+
+    RemoveTempDir(tempDir);
+}
+
+// Test: Draco in extensionsUsed only produces a warning, not a failure.
+// This test needs valid geometry since the import continues to Assimp.
+void TestImportDracoUsedOnlyWarnsGltf() {
+    auto tempDir = CreateTempDir();
+    auto binPath = tempDir / "draco_used.bin";
+    std::vector<std::byte> bin(42);
+    std::memset(bin.data(), 0, bin.size());
+    float one = 1.0f;
+    std::memcpy(&bin[12], &one, 4);
+    std::memcpy(&bin[32], &one, 4);
+    bin[36] = std::byte{0x00};
+    bin[38] = std::byte{0x01};
+    bin[40] = std::byte{0x02};
+    {
+        std::ofstream f(binPath, std::ios::out | std::ios::binary | std::ios::trunc);
+        f.write(reinterpret_cast<const char*>(bin.data()),
+                static_cast<std::streamsize>(bin.size()));
+    }
+
+    auto gltfPath = tempDir / "draco_used.gltf";
+    std::string json =
+        R"({"asset":{"version":"2.0"},"extensionsUsed":[)"
+        R"("KHR_draco_mesh_compression"],"scene":0,"scenes":[{"nodes":[0]}],)"
+        R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},)"
+        R"("indices":1}]}],"buffers":[{"uri":"draco_used.bin","byteLength":42}],)"
+        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":36,"byteLength":6}],"accessors":)"
+        R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+    WriteTextFile(gltfPath, json);
+
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    // Import must succeed (only a warning).
+    assert(result.IsOk());
+    auto& importData = result.Unwrap();
+
+    // Verify there's a Draco-related warning.
+    bool foundDracoWarning = false;
+    for (const auto& w : importData.warnings) {
+        if (w.message.find("KHR_draco_mesh_compression") != std::string::npos ||
+            w.message.find("draco") != std::string::npos) {
+            foundDracoWarning = true;
+            break;
+        }
+    }
+    assert(foundDracoWarning);
+
+    RemoveTempDir(tempDir);
+}
+
+// Test: Malformed GLB (bad magic) is rejected before Assimp.
+void TestImportMalformedGlbRejected() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "malformed.glb";
+
+    // Write a .glb with magic=0x00000000
+    std::vector<std::byte> glb;
+    auto w32 = [&](std::uint32_t v) {
+        glb.push_back(static_cast<std::byte>(v & 0xFF));
+        glb.push_back(static_cast<std::byte>((v >> 8) & 0xFF));
+        glb.push_back(static_cast<std::byte>((v >> 16) & 0xFF));
+        glb.push_back(static_cast<std::byte>((v >> 24) & 0xFF));
+    };
+    w32(0x00000000); // bad magic
+    w32(2);
+    w32(20);
+    {
+        std::ofstream f(glbPath, std::ios::out | std::ios::binary | std::ios::trunc);
+        f.write(reinterpret_cast<const char*>(glb.data()),
+                static_cast<std::streamsize>(glb.size()));
+    }
+
+    auto result = duct::asset_importer::ImportMesh(glbPath);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+
+    RemoveTempDir(tempDir);
+}
+
 } // namespace
 
 auto main() -> int {
@@ -152,5 +356,13 @@ auto main() -> int {
     TestImportMeshUnsupportedExtension();
     TestImportMeshFileNotFound();
     TestImportMeshExtensionCaseInsensitive();
+    TestImportVertexCapEnforced();
+    TestImportIndexCapEnforced();
+    TestImportWarningCapEnforced();
+    TestImportZeroCapsInvalid();
+    TestImportDracoRequiredRejectedGltf();
+    TestImportDracoPrimitiveRejectedGltf();
+    TestImportDracoUsedOnlyWarnsGltf();
+    TestImportMalformedGlbRejected();
     return 0;
 }

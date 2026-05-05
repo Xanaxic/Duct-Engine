@@ -23,7 +23,7 @@
 
 ---
 
-## 当前测试现状（Phase 2 Batch 7/8 并行后）
+## 当前测试现状（Phase 2 Batch 9A 后）
 
 ### 测试文件统计
 
@@ -44,6 +44,7 @@ tests/
 │   └── tools/      (2 文件)           # mesh_import_assimp, asset_importer_cli
 ├── benchmark/                         # ~6 个测试可执行文件
 │   └── math/       (6 文件)           # mat4, vec3, simd, culling, bvh, noise + bench_utils.h
+├── data/                              # optional external sample fetch target; no default CTest entries
 └── CMakeLists.txt
 ```
 
@@ -59,6 +60,10 @@ tests/
 - CI 通过 `ctest -L <label>` 按标签选择性运行
 
 当前测试主干**尚未使用 doctest `TEST_CASE` 宏**，而是采用原始 `assert()` 的手写测试函数模式。doctest 已作为依赖保留，后续可按模块逐步迁移。
+
+### Optional External Test Assets
+
+`tests/data` defines `DUCT_FETCH_TEST_ASSETS` and the `duct_fetch_gltf_samples` target for explicitly fetching a pinned subset of Khronos glTF sample assets into `${CMAKE_BINARY_DIR}/test_data/gltf_samples`. The option is `OFF` by default; normal configure, build, and CTest runs must remain offline and reproducible. Tests that depend on downloaded samples must detect missing files, print a skip message, and return success for that optional path.
 
 ---
 

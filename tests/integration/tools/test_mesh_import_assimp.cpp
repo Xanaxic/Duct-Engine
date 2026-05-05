@@ -440,6 +440,11 @@ void TestImportMultipleSourceMeshes() {
     assert(subMeshes[1].indexCount == 3);
     assert(subMeshes[1].materialSlot == 1);
 
+    // Assimp adds a default material in addition to the 2 from glTF
+    assert(importData.materialSlots.size() >= 2);
+    assert(importData.materialSlots[0].materialSlot == 0);
+    assert(importData.materialSlots[1].materialSlot == 1);
+
     // Full chain verification
     auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
     assert(writeResult.IsOk());
@@ -540,6 +545,75 @@ void TestImportMorphTargetsRejected() {
     RemoveTempDir(tempDir);
 }
 
+void WriteMaterialTestGltfWithBin(const std::filesystem::path& path) {
+    auto binPath = path.parent_path() / "material_test.bin";
+    std::vector<std::byte> bin(42);
+    std::memset(bin.data(), 0, bin.size());
+    float one = 1.0f;
+    std::memcpy(&bin[12], &one, 4);
+    std::memcpy(&bin[32], &one, 4);
+    bin[36] = std::byte{0x00};
+    bin[38] = std::byte{0x01};
+    bin[40] = std::byte{0x02};
+    std::ofstream binFile(binPath, std::ios::out | std::ios::binary | std::ios::trunc);
+    binFile.write(reinterpret_cast<const char*>(bin.data()),
+                  static_cast<std::streamsize>(bin.size()));
+
+    const std::string json =
+        R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+        R"("nodes":[{"mesh":0}],"materials":[{"name":"TestMat",)"
+        R"("pbrMetallicRoughness":{"baseColorFactor":[0.8,0.2,0.3,1.0],)"
+        R"("metallicFactor":0.5,"roughnessFactor":0.3},)"
+        R"("alphaMode":"BLEND","alphaCutoff":0.7,"doubleSided":true}],)"
+        R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],)"
+        R"("buffers":[{"uri":"material_test.bin","byteLength":42}],)"
+        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
+        R"({"buffer":0,"byteOffset":36,"byteLength":6}],"accessors":)"
+        R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+        R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+    std::ofstream gltfFile(path, std::ios::out | std::ios::binary | std::ios::trunc);
+    gltfFile.write(json.data(), static_cast<std::streamsize>(json.size()));
+}
+
+void TestImportMaterialMetadata() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "material_test.gltf";
+    WriteMaterialTestGltfWithBin(gltfPath);
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsOk());
+    auto& importData = result.Unwrap();
+    // At minimum the TestMat material (Assimp may add a default at the end)
+    assert(importData.materialSlots.size() >= 1);
+    auto& mat = importData.materialSlots[0];
+    assert(mat.materialSlot == 0);
+    // Default material (appended by Assimp) will have no name; TestMat is slot 0
+    if (!mat.materialName.empty()) {
+        assert(mat.materialName == "TestMat");
+    }
+    assert(NearlyEqual(mat.baseColorFactor[0], 0.8f));
+    assert(NearlyEqual(mat.baseColorFactor[1], 0.2f));
+    assert(NearlyEqual(mat.baseColorFactor[2], 0.3f));
+    assert(NearlyEqual(mat.baseColorFactor[3], 1.0f));
+    assert(NearlyEqual(mat.metallicFactor, 0.5f));
+    assert(NearlyEqual(mat.roughnessFactor, 0.3f));
+    assert(mat.alphaMode == "BLEND");
+    assert(NearlyEqual(mat.alphaCutoff, 0.7f));
+    assert(mat.doubleSided == true);
+    RemoveTempDir(tempDir);
+}
+
+void TestImportMaterialFreeScene() {
+    auto tempDir = CreateTempDir();
+    auto gltfPath = tempDir / "triangle.gltf";
+    WriteMinimalGltfWithBin(gltfPath);
+    auto result = duct::asset_importer::ImportMesh(gltfPath);
+    assert(result.IsOk());
+    auto& importData = result.Unwrap();
+    // No explicit materials in glTF; Assimp may add a single default material
+    assert(importData.materialSlotCount == 1);
+    RemoveTempDir(tempDir);
+}
+
 void TestImportNullPath() {
     // This should return an error, not crash
     auto result = duct::asset_importer::ImportMesh("");
@@ -558,5 +632,7 @@ auto main() -> int {
     TestImportBonesRejected();
     TestImportMorphTargetsRejected();
     TestImportNullPath();
+    TestImportMaterialMetadata();
+    TestImportMaterialFreeScene();
     return 0;
 }

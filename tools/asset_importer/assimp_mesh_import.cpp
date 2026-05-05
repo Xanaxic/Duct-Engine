@@ -1,12 +1,20 @@
 #include "assimp_mesh_import.h"
 
+#include <assimp/DefaultLogger.hpp>
+#include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
+#include <assimp/Logger.hpp>
+#include <assimp/LogStream.hpp>
+#include <assimp/material.h>
+#include <assimp/pbrmaterial.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -67,17 +75,123 @@ auto NormalizeSafe(const aiVector3D& v) -> aiVector3D {
     return {0.0F, 1.0F, 0.0F}; // fallback
 }
 
+class CapturingLogStream final : public Assimp::LogStream {
+public:
+    CapturingLogStream(std::vector<MeshImportWarning>& warnings,
+                       MeshImportWarningSeverity severity,
+                       std::uint32_t maxWarnings)
+        : warnings_(&warnings), severity_(severity), maxWarnings_(maxWarnings) {}
+
+    void write(const char* message) override {
+        if (message == nullptr) return;
+        std::string msg(message);
+        while (!msg.empty() && (msg.back() == '\r' || msg.back() == '\n')) {
+            msg.pop_back();
+        }
+        if (msg.empty()) return;
+        if (warnings_->size() >= maxWarnings_) return;
+        if (warnings_->size() == maxWarnings_ - 1) {
+            warnings_->push_back({MeshImportWarningSeverity::Warn,
+                                  "additional import warnings suppressed"});
+            return;
+        }
+        warnings_->push_back({severity_, std::move(msg)});
+    }
+
+private:
+    std::vector<MeshImportWarning>* warnings_ = nullptr;
+    MeshImportWarningSeverity severity_ = MeshImportWarningSeverity::Warn;
+    std::uint32_t maxWarnings_ = 0;
+};
+
+class AssimpLogCaptureGuard {
+public:
+    explicit AssimpLogCaptureGuard(std::vector<MeshImportWarning>& warnings,
+                                   std::uint32_t maxWarnings)
+        : lock_(GetAssimpLoggerMutex()) {
+        if (Assimp::DefaultLogger::isNullLogger()) {
+            Assimp::DefaultLogger::create("", Assimp::Logger::NORMAL, 0);
+            createdLogger_ = true;
+        }
+
+        AttachStream(warnings, MeshImportWarningSeverity::Warn, maxWarnings, Assimp::Logger::Warn);
+        AttachStream(warnings, MeshImportWarningSeverity::Error, maxWarnings, Assimp::Logger::Err);
+    }
+
+    ~AssimpLogCaptureGuard() {
+        Assimp::Logger* logger = Assimp::DefaultLogger::get();
+        if (logger != nullptr) {
+            for (const auto& attached : attachedStreams_) {
+                if (logger->detachStream(attached.stream, attached.severityMask)) {
+                    std::unique_ptr<Assimp::LogStream> owned(attached.stream);
+                }
+            }
+        }
+        if (createdLogger_) {
+            Assimp::DefaultLogger::kill();
+        }
+    }
+
+    AssimpLogCaptureGuard(const AssimpLogCaptureGuard&) = delete;
+    AssimpLogCaptureGuard& operator=(const AssimpLogCaptureGuard&) = delete;
+    AssimpLogCaptureGuard(AssimpLogCaptureGuard&&) = delete;
+    AssimpLogCaptureGuard& operator=(AssimpLogCaptureGuard&&) = delete;
+
+private:
+    static auto GetAssimpLoggerMutex() -> std::mutex& {
+        static std::mutex mtx;
+        return mtx;
+    }
+
+    void AttachStream(std::vector<MeshImportWarning>& warnings,
+                      MeshImportWarningSeverity severity,
+                      std::uint32_t maxWarnings,
+                      unsigned int severityMask) {
+        auto stream = std::make_unique<CapturingLogStream>(warnings, severity, maxWarnings);
+        Assimp::Logger* logger = Assimp::DefaultLogger::get();
+        if (logger != nullptr && logger->attachStream(stream.get(), severityMask)) {
+            attachedStreams_.push_back({stream.release(), severityMask});
+        }
+    }
+
+    struct AttachedStream {
+        Assimp::LogStream* stream = nullptr;
+        unsigned int severityMask = 0;
+    };
+
+    std::unique_lock<std::mutex> lock_;
+    std::vector<AttachedStream> attachedStreams_;
+    bool createdLogger_ = false;
+};
+
 // Traverse node hierarchy depth-first, accumulating parent transform.
 // For each mesh reference, emit one submesh with baked vertex transforms.
 struct TraverseResult {
     std::vector<duct::resource::StaticMeshVertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<duct::resource::MeshResource::SubMesh> subMeshes;
-    std::uint32_t warningCount = 0;
+    std::vector<MeshImportWarning> warnings;
 };
 
+void AddWarning(std::vector<MeshImportWarning>& warnings,
+                const MeshImportOptions& options,
+                MeshImportWarningSeverity severity,
+                std::string message) {
+    if (warnings.size() >= options.maxWarnings) {
+        return; // already at cap
+    }
+    if (warnings.size() == options.maxWarnings - 1) {
+        // Reserve the last slot for suppression summary.
+        warnings.push_back({MeshImportWarningSeverity::Warn,
+                            "additional import warnings suppressed"});
+        return;
+    }
+    warnings.push_back({severity, std::move(message)});
+}
+
 auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& parentTransform,
-                  TraverseResult& result) -> duct::Result<void> {
+                  TraverseResult& result, const MeshImportOptions& options)
+    -> duct::Result<void> {
     aiMatrix4x4 localTransform = parentTransform * node->mTransformation;
 
     for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
@@ -97,6 +211,12 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
 
         const auto vertexBase64 = static_cast<std::uint64_t>(result.vertices.size());
         const auto newVertexCount = vertexBase64 + srcMesh->mNumVertices;
+        if (newVertexCount > static_cast<std::uint64_t>(options.maxVertices)) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "vertex count exceeds cap (" + std::to_string(options.maxVertices) +
+                    "), got >= " + std::to_string(newVertexCount));
+        }
         if (newVertexCount > std::numeric_limits<std::uint32_t>::max()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "Imported vertex count exceeds uint32_t");
@@ -127,11 +247,13 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
                     dv.normal = {n.x, n.y, n.z};
                 } else {
                     dv.normal = {0.0f, 1.0f, 0.0f};
-                    ++result.warningCount;
+                    AddWarning(result.warnings, options, MeshImportWarningSeverity::Warn,
+                               "normal transform is singular; using default (0,1,0)");
                 }
             } else {
                 dv.normal = {0.0f, 1.0f, 0.0f};
-                ++result.warningCount;
+                AddWarning(result.warnings, options, MeshImportWarningSeverity::Warn,
+                           "mesh has no normals; using default (0,1,0)");
             }
 
             // TexCoord0
@@ -139,11 +261,13 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
                 dv.texCoord0 = {srcMesh->mTextureCoords[0][v].x, srcMesh->mTextureCoords[0][v].y};
                 if (!std::isfinite(dv.texCoord0.x) || !std::isfinite(dv.texCoord0.y)) {
                     dv.texCoord0 = {0.0f, 0.0f};
-                    ++result.warningCount;
+                    AddWarning(result.warnings, options, MeshImportWarningSeverity::Warn,
+                               "mesh has non-finite texture coordinates; clamping to (0,0)");
                 }
             } else {
                 dv.texCoord0 = {0.0f, 0.0f};
-                ++result.warningCount;
+                AddWarning(result.warnings, options, MeshImportWarningSeverity::Warn,
+                           "mesh has no texture coordinates; using (0,0)");
             }
 
             // Tangent
@@ -164,14 +288,28 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
                     dv.tangent = {t.x, t.y, t.z, w};
                 } else {
                     dv.tangent = {1.0f, 0.0f, 0.0f, 1.0f};
-                    ++result.warningCount;
+                    AddWarning(result.warnings, options, MeshImportWarningSeverity::Warn,
+                               "tangent transform failed; using default (1,0,0,1)");
                 }
             } else {
                 dv.tangent = {1.0f, 0.0f, 0.0f, 1.0f};
-                ++result.warningCount;
+                AddWarning(result.warnings, options, MeshImportWarningSeverity::Warn,
+                           "mesh has no tangents; using default (1,0,0,1)");
             }
 
             result.vertices.push_back(dv);
+        }
+
+        // Enforce index cap before appending (mNumFaces counts faces for this mesh reference).
+        const auto indexBase64 = static_cast<std::uint64_t>(result.indices.size());
+        const auto indicesToAdd64 =
+            static_cast<std::uint64_t>(srcMesh->mNumFaces) * static_cast<std::uint64_t>(3);
+        const auto newIndexCount = indexBase64 + indicesToAdd64;
+        if (newIndexCount > static_cast<std::uint64_t>(options.maxIndices)) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "index count exceeds cap (" + std::to_string(options.maxIndices) +
+                    "), got >= " + std::to_string(newIndexCount));
         }
 
         // Append face indices (offset by vertex base)
@@ -205,14 +343,15 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
                                            "Mesh material index is out of range");
         } else {
             sub.materialSlot = 0;
-            ++result.warningCount;
+            AddWarning(result.warnings, options, MeshImportWarningSeverity::Warn,
+                       "scene has no materials; assigning placeholder material slot 0");
         }
         result.subMeshes.push_back(sub);
     }
 
     // Recurse children
     for (unsigned int c = 0; c < node->mNumChildren; ++c) {
-        auto childResult = TraverseNode(scene, node->mChildren[c], localTransform, result);
+        auto childResult = TraverseNode(scene, node->mChildren[c], localTransform, result, options);
         if (childResult.IsErr()) {
             return childResult;
         }
@@ -221,9 +360,126 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
     return duct::Result<void>::Ok();
 }
 
+auto ToString(const aiString& value) -> std::string {
+    return std::string(value.C_Str(), value.length);
+}
+
+auto TryGetTextureUri(const aiMaterial& material, aiTextureType type) -> std::string {
+    aiString path;
+    if (material.GetTexture(type, 0, &path) == AI_SUCCESS && path.length > 0) {
+        return ToString(path);
+    }
+    return {};
+}
+
+auto ExtractMaterialSlotInfo(const aiMaterial& material, std::uint32_t slot,
+                              std::vector<MeshImportWarning>& warnings,
+                              const MeshImportOptions& options) -> MaterialSlotInfo {
+    MaterialSlotInfo info;
+    info.materialSlot = slot;
+
+    aiString name;
+    if (material.Get(AI_MATKEY_NAME, name) == AI_SUCCESS && name.length > 0) {
+        info.materialName = ToString(name);
+    }
+
+    // Albedo texture: BASE_COLOR
+    info.albedoTextureUri = TryGetTextureUri(material, aiTextureType_BASE_COLOR);
+
+    // Metallic-roughness texture
+    info.metallicRoughnessTextureUri =
+        TryGetTextureUri(material, aiTextureType_GLTF_METALLIC_ROUGHNESS);
+
+    info.normalTextureUri = TryGetTextureUri(material, aiTextureType_NORMALS);
+    info.occlusionTextureUri = TryGetTextureUri(material, aiTextureType_LIGHTMAP);
+    info.emissiveTextureUri = TryGetTextureUri(material, aiTextureType_EMISSIVE);
+
+    // Base color factor
+    aiColor4D baseColor;
+    if (material.Get(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_BASE_COLOR_FACTOR, baseColor) ==
+        AI_SUCCESS) {
+        bool finite = true;
+        for (int i = 0; i < 4; ++i) {
+            if (!std::isfinite((&baseColor.r)[i])) {
+                finite = false;
+                break;
+            }
+        }
+        if (finite) {
+            info.baseColorFactor = {baseColor.r, baseColor.g, baseColor.b, baseColor.a};
+        } else {
+            AddWarning(warnings, options, MeshImportWarningSeverity::Warn,
+                       "material baseColorFactor is non-finite; using default");
+        }
+    }
+
+    // Metallic factor
+    float metallic = 1.0f;
+    if (material.Get(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLIC_FACTOR, metallic) ==
+        AI_SUCCESS) {
+        if (std::isfinite(metallic)) {
+            info.metallicFactor = metallic;
+        } else {
+            AddWarning(warnings, options, MeshImportWarningSeverity::Warn,
+                       "material metallicFactor is non-finite; using default");
+        }
+    }
+
+    // Roughness factor
+    float roughness = 1.0f;
+    if (material.Get(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_ROUGHNESS_FACTOR, roughness) ==
+        AI_SUCCESS) {
+        if (std::isfinite(roughness)) {
+            info.roughnessFactor = roughness;
+        } else {
+            AddWarning(warnings, options, MeshImportWarningSeverity::Warn,
+                       "material roughnessFactor is non-finite; using default");
+        }
+    }
+
+    // Alpha mode
+    aiString alphaMode;
+    if (material.Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS && alphaMode.length > 0) {
+        info.alphaMode = ToString(alphaMode);
+    }
+
+    // Alpha cutoff
+    float alphaCutoff = 0.5f;
+    if (material.Get(AI_MATKEY_GLTF_ALPHACUTOFF, alphaCutoff) == AI_SUCCESS) {
+        info.alphaCutoff = std::isfinite(alphaCutoff) ? alphaCutoff : 0.5f;
+    }
+
+    // Double sided
+    int twoSided = 0;
+    if (material.Get(AI_MATKEY_TWOSIDED, twoSided) == AI_SUCCESS) {
+        info.doubleSided = (twoSided != 0);
+    }
+
+    return info;
+}
+
+auto ExtractMaterialSlots(const aiScene& scene,
+                          std::vector<MeshImportWarning>& warnings,
+                          const MeshImportOptions& options) -> std::vector<MaterialSlotInfo> {
+    std::vector<MaterialSlotInfo> slots;
+    slots.reserve(scene.mNumMaterials);
+    for (unsigned int i = 0; i < scene.mNumMaterials; ++i) {
+        const aiMaterial* material = scene.mMaterials[i];
+        if (material != nullptr) {
+            slots.push_back(ExtractMaterialSlotInfo(*material, i, warnings, options));
+        } else {
+            MaterialSlotInfo info;
+            info.materialSlot = i;
+            slots.push_back(std::move(info));
+        }
+    }
+    return slots;
+}
+
 } // namespace
 
-auto ImportMeshAssimp(const std::filesystem::path& path) -> duct::Result<MeshImportResult> {
+auto ImportMeshAssimp(const std::filesystem::path& path,
+                      const MeshImportOptions& options) -> duct::Result<MeshImportResult> {
 
     Assimp::Importer importer;
 
@@ -231,6 +487,8 @@ auto ImportMeshAssimp(const std::filesystem::path& path) -> duct::Result<MeshImp
     unsigned int flags =
         aiProcess_Triangulate | aiProcess_ValidateDataStructure | aiProcess_SortByPType;
 
+    TraverseResult result;
+    AssimpLogCaptureGuard logGuard(result.warnings, options.maxWarnings);
     const aiScene* scene = importer.ReadFile(path.string(), flags);
 
     if (scene == nullptr) {
@@ -254,7 +512,7 @@ auto ImportMeshAssimp(const std::filesystem::path& path) -> duct::Result<MeshImp
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
                                                    "Scene contains animations (" +
                                                        std::to_string(scene->mNumAnimations) +
-                                                       "), which are not supported in Batch 8");
+                                                       "), which are not supported by this importer");
     }
 
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
@@ -287,10 +545,33 @@ auto ImportMeshAssimp(const std::filesystem::path& path) -> duct::Result<MeshImp
         }
     }
 
+    // Enforce vertex/index caps
+    std::uint64_t totalVertices = 0;
+    std::uint64_t totalIndices = 0;
+    for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
+        const aiMesh* mesh = scene->mMeshes[i];
+        if (mesh == nullptr) {
+            continue;
+        }
+        totalVertices += mesh->mNumVertices;
+        totalIndices += static_cast<std::uint64_t>(mesh->mNumFaces) * 3;
+        if (totalVertices > options.maxVertices) {
+            return duct::Result<MeshImportResult>::Err(
+                duct::ErrorCode::InvalidData,
+                "vertex count exceeds cap (" + std::to_string(options.maxVertices) +
+                    "), got >= " + std::to_string(totalVertices));
+        }
+        if (totalIndices > options.maxIndices) {
+            return duct::Result<MeshImportResult>::Err(
+                duct::ErrorCode::InvalidData,
+                "index count exceeds cap (" + std::to_string(options.maxIndices) +
+                    "), got >= " + std::to_string(totalIndices));
+        }
+    }
+
     // Traverse scene graph, bake transforms, collect geometry
-    TraverseResult result;
     aiMatrix4x4 identity;
-    auto traverseResult = TraverseNode(scene, scene->mRootNode, identity, result);
+    auto traverseResult = TraverseNode(scene, scene->mRootNode, identity, result, options);
     if (traverseResult.IsErr()) {
         return duct::Result<MeshImportResult>::Err(traverseResult.GetError(),
                                                    std::string(traverseResult.GetMessage()));
@@ -315,8 +596,12 @@ auto ImportMeshAssimp(const std::filesystem::path& path) -> duct::Result<MeshImp
     duct::resource::MeshResource mesh(std::move(result.vertices), std::move(result.indices), aabb,
                                       std::move(result.subMeshes));
 
-    MeshImportResult importResult{std::move(mesh), static_cast<std::uint32_t>(scene->mNumMeshes), 0,
-                                  0, result.warningCount};
+    // Extract material slots before moving warnings
+    auto materialSlotsVec = ExtractMaterialSlots(*scene, result.warnings, options);
+
+    MeshImportResult importResult{std::move(mesh), static_cast<std::uint32_t>(scene->mNumMeshes)};
+    importResult.warnings = std::move(result.warnings);
+    importResult.materialSlots = std::move(materialSlotsVec);
     importResult.subMeshCount = static_cast<std::uint32_t>(importResult.mesh.GetSubMeshes().size());
     std::uint32_t maxMaterialSlot = 0;
     for (const auto& subMesh : importResult.mesh.GetSubMeshes()) {
@@ -326,6 +611,28 @@ auto ImportMeshAssimp(const std::filesystem::path& path) -> duct::Result<MeshImp
     }
     importResult.materialSlotCount =
         importResult.mesh.GetSubMeshes().empty() ? 0U : maxMaterialSlot + 1U;
+
+    // Scene name from Assimp
+    if (scene->mName.length > 0) {
+        importResult.sceneName = std::string(scene->mName.C_Str(), scene->mName.length);
+    }
+
+    // AI_SCENE_FLAGS_INCOMPLETE check
+    if (scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) {
+        importResult.incompleteScene = true;
+        if (importResult.warnings.size() < options.maxWarnings) {
+            if (importResult.warnings.size() == options.maxWarnings - 1) {
+                importResult.warnings.push_back({MeshImportWarningSeverity::Warn,
+                                                 "additional import warnings suppressed"});
+            } else {
+                importResult.warnings.push_back(
+                    {MeshImportWarningSeverity::Warn,
+                     "Assimp reports AI_SCENE_FLAGS_INCOMPLETE for this scene"});
+            }
+        }
+    }
+
+    importResult.warningCount = static_cast<std::uint32_t>(importResult.warnings.size());
 
     return duct::Result<MeshImportResult>::Ok(std::move(importResult));
 }

@@ -9,7 +9,8 @@
 
 namespace duct::asset_importer {
 
-[[nodiscard]] auto ImportMeshAssimp(const std::filesystem::path& path)
+[[nodiscard]] auto ImportMeshAssimp(const std::filesystem::path& path,
+                                    const MeshImportOptions& options)
     -> duct::Result<MeshImportResult>;
 
 } // namespace duct::asset_importer

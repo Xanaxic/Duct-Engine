@@ -14,6 +14,27 @@
 
 ## 工具清单
 
+### Current v0 Mesh Importer (`duct_asset_importer`)
+
+Phase 2 currently includes a focused offline mesh importer executable, separate from the future full `duct-cook` pipeline:
+
+```powershell
+duct_asset_importer --input model.gltf --output model.ductmesh
+duct_asset_importer -i model.glb -o model.ductmesh --force
+```
+
+Current behavior:
+
+- Supported input: `.gltf`, `.glb` only.
+- Output: `.ductmesh` v0; the runtime mesh binary layout is unchanged by importer reporting.
+- Existing outputs are rejected unless `--force` / `-f` is provided.
+- Output paths must use the `.ductmesh` extension.
+- Import reports include input/output path, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, scene name when available, and structured warnings.
+- Write/finalize failures report Duct error categories where portable filesystem APIs expose them, including `AlreadyExists`, `InvalidPath`, `PermissionDenied`, and `DiskFull`.
+- glTF files using required or primitive-level `KHR_draco_mesh_compression` are rejected before Assimp; `extensionsUsed`-only metadata is reported as a warning.
+
+This tool remains an offline importer. It does not create `MaterialResource`, `TextureResource`, asset registry records, `.ductbundle`, or editor/runtime UI state.
+
 ### 1. Asset Cooker (`duct-cook`)
 
 ```

@@ -1,5 +1,6 @@
 #include "mesh_import.h"
 #include "assimp_mesh_import.h"
+#include "gltf_preflight.h"
 
 #include <algorithm>
 #include <cctype>
@@ -30,7 +31,7 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
     if (!IsSupportedSourceExtension(ext)) {
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidPath,
                                                    "Unsupported source extension: \"" + ext +
-                                                       "\". Batch 8 supports only .gltf and .glb.");
+                                                       "\". Supported extensions: .gltf, .glb.");
     }
 
     // Check file exists
@@ -45,17 +46,78 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
             duct::ErrorCode::InvalidPath, "Input path is not a regular file: " + path.string());
     }
 
+    // Validate caps
+    if (options.maxVertices == 0 || options.maxIndices == 0 || options.maxWarnings == 0) {
+        return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
+                                                   "Import cap values must be non-zero (maxVertices=" +
+                                                       std::to_string(options.maxVertices) +
+                                                       ", maxIndices=" +
+                                                       std::to_string(options.maxIndices) +
+                                                       ", maxWarnings=" +
+                                                       std::to_string(options.maxWarnings) + ")");
+    }
+
+    // Run glTF preflight for Draco detection
+    GltfPreflightReport preflightReport;
+    if (ext == ".gltf" || ext == ".glb") {
+        auto preflightResult = RunGltfPreflight(path);
+        if (preflightResult.IsErr()) {
+            // Malformed container
+            return duct::Result<MeshImportResult>::Err(
+                preflightResult.GetError(),
+                std::string(preflightResult.GetMessage()));
+        }
+        preflightReport = std::move(preflightResult).Unwrap();
+        switch (preflightReport.dracoUsage) {
+        case GltfDracoUsage::Required:
+        case GltfDracoUsage::Primitive:
+            return duct::Result<MeshImportResult>::Err(
+                duct::ErrorCode::InvalidData, preflightReport.message);
+        case GltfDracoUsage::UsedOnly:
+            // Falls through to import with a warning added later.
+            break;
+        case GltfDracoUsage::None:
+            break;
+        }
+    }
+
     // Dispatch to backend
-    auto importResult = [&]() -> duct::Result<MeshImportResult> {
+    auto rawResult = [&]() -> duct::Result<MeshImportResult> {
         switch (options.backend) {
         case MeshImportBackend::Assimp:
-            return ImportMeshAssimp(path);
+            return ImportMeshAssimp(path, options);
         }
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
                                                    "Unknown import backend");
     }();
 
-    return importResult;
+    if (rawResult.IsErr()) {
+        return rawResult;
+    }
+
+    auto importResult = std::move(rawResult).Unwrap();
+
+    // Source identifiers from the glTF asset metadata (best-effort).
+    importResult.sourceGenerator = preflightReport.assetGenerator;
+    importResult.sourceVersion = preflightReport.assetVersion;
+
+    // Add UsedOnly Draco warning after successful import
+    if ((ext == ".gltf" || ext == ".glb") &&
+        preflightReport.dracoUsage == GltfDracoUsage::UsedOnly) {
+        if (importResult.warnings.size() < options.maxWarnings) {
+            if (importResult.warnings.size() == options.maxWarnings - 1) {
+                importResult.warnings.push_back(
+                    {MeshImportWarningSeverity::Warn, "additional import warnings suppressed"});
+            } else {
+                importResult.warnings.push_back(
+                    {MeshImportWarningSeverity::Warn, preflightReport.message});
+            }
+            importResult.warningCount =
+                static_cast<std::uint32_t>(importResult.warnings.size());
+        }
+    }
+
+    return duct::Result<MeshImportResult>::Ok(std::move(importResult));
 }
 
 } // namespace duct::asset_importer

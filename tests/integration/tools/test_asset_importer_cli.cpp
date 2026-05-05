@@ -9,12 +9,14 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
 #include <vector>
 
 #ifdef _WIN32
 #include <process.h>
 #else
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -103,26 +105,58 @@ auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte>
     return bytes;
 }
 
-auto QuotePath(const std::filesystem::path& path) -> std::string {
-    return "\"" + path.string() + "\"";
+// Generalized importer runner that accepts arbitrary arguments (after the
+// executable name). Thin convenience overloads delegate to this.
+auto RunImporter(std::span<const std::string> args) -> int {
+#ifdef _WIN32
+    std::vector<const char*> argv;
+    argv.reserve(args.size() + 2);
+    std::string exeStr = gImporterExe.string();
+    argv.push_back(exeStr.c_str());
+    for (const auto& arg : args) {
+        argv.push_back(arg.c_str());
+    }
+    argv.push_back(nullptr);
+    return static_cast<int>(_spawnv(_P_WAIT, exeStr.c_str(), argv.data()));
+#else
+    std::vector<std::string> storage;
+    storage.reserve(args.size() + 1);
+    storage.push_back(gImporterExe.string());
+    for (const auto& arg : args) {
+        storage.push_back(arg);
+    }
+
+    std::vector<char*> argv;
+    argv.reserve(storage.size() + 1);
+    for (auto& value : storage) {
+        argv.push_back(value.data());
+    }
+    argv.push_back(nullptr);
+
+    const pid_t pid = fork();
+    if (pid < 0) {
+        return -1;
+    }
+    if (pid == 0) {
+        execv(storage[0].c_str(), argv.data());
+        _exit(127);
+    }
+
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) {
+        return -1;
+    }
+    if (WIFEXITED(status)) {
+        return WEXITSTATUS(status);
+    }
+    return status;
+#endif
 }
 
+// Thin wrapper for the common --input/--output case.
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
-#ifdef _WIN32
-    auto exe = gImporterExe.string();
-    auto inputPath = input.string();
-    auto outputPath = output.string();
-    const char* const args[] = {exe.c_str(), "--input",          inputPath.c_str(),
-                                "--output",  outputPath.c_str(), nullptr};
-    return static_cast<int>(_spawnv(_P_WAIT, exe.c_str(), args));
-#else
-    std::string command = QuotePath(gImporterExe);
-    command += " --input ";
-    command += QuotePath(input);
-    command += " --output ";
-    command += QuotePath(output);
-    return std::system(command.c_str());
-#endif
+    return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
+                                                 output.string()});
 }
 
 // Test: execute the CLI, then verify .ductmesh output.
@@ -168,6 +202,78 @@ void TestOverwriteRefusal() {
     RemoveTempDir(tempDir);
 }
 
+// Test: --force overwrites an existing output file.
+void TestForceOverwrite() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test_force.glb";
+    auto outputPath = tempDir / "output_force.ductmesh";
+    WriteMinimalGlb(glbPath);
+
+    // Create a dummy existing file
+    {
+        std::ofstream f(outputPath);
+        f << "existing";
+    }
+
+    const int exitCode = RunImporter(
+        std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string(),
+                                  "--force"});
+    assert(exitCode == 0);
+    assert(std::filesystem::exists(outputPath));
+
+    // Output should now be a valid .ductmesh, not "existing"
+    auto bytes = ReadBinaryFile(outputPath);
+    auto loadResult =
+        duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
+    assert(loadResult.IsOk());
+
+    RemoveTempDir(tempDir);
+}
+
+// Test: --help and -h return 0.
+void TestHelpFlag() {
+    const int exitCodeLong = RunImporter(std::vector<std::string>{"--help"});
+    assert(exitCodeLong == 0);
+
+    const int exitCodeShort = RunImporter(std::vector<std::string>{"-h"});
+    assert(exitCodeShort == 0);
+}
+
+// Test: -i / -o short options still work.
+void TestShortOptions() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test_short.glb";
+    auto outputPath = tempDir / "output_short.ductmesh";
+    WriteMinimalGlb(glbPath);
+
+    const int exitCode = RunImporter(
+        std::vector<std::string>{"-i", glbPath.string(), "-o", outputPath.string()});
+    assert(exitCode == 0);
+    assert(std::filesystem::exists(outputPath));
+
+    RemoveTempDir(tempDir);
+}
+
+// Test: .fbx output extension is rejected.
+void TestWrongOutputExtension() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test_wrong_ext.glb";
+    auto outputPath = tempDir / "output.fbx";
+    WriteMinimalGlb(glbPath);
+
+    const int exitCode = RunImporter(glbPath, outputPath);
+    assert(exitCode != 0);
+    assert(!std::filesystem::exists(outputPath));
+
+    RemoveTempDir(tempDir);
+}
+
+// Test: --input without a following value fails.
+void TestMissingValueForInput() {
+    const int exitCode = RunImporter(std::vector<std::string>{"--input"});
+    assert(exitCode != 0);
+}
+
 // Test: unsupported extension fails through the real CLI.
 void TestUnsupportedExtension() {
     auto tempDir = CreateTempDir();
@@ -207,6 +313,11 @@ auto main(int argc, char** argv) -> int {
 
     TestCliImportThenWriteLoadRoundtrip();
     TestOverwriteRefusal();
+    TestForceOverwrite();
+    TestHelpFlag();
+    TestShortOptions();
+    TestWrongOutputExtension();
+    TestMissingValueForInput();
     TestUnsupportedExtension();
     TestMissingInputPath();
     return 0;

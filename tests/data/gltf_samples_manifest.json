@@ -1,0 +1,11 @@
+{
+  "repository": "KhronosGroup/glTF-Sample-Assets",
+  "commit": "8ea0867004bd62e22abc5a80fc827f5e734a3833",
+  "samples": [
+    {
+      "name": "Box",
+      "path": "Models/Box/glTF-Binary/Box.glb",
+      "sha256": "ed52f7192b8311d700ac0ce80644e3852cd01537e4d62241b9acba023da3d54e"
+    }
+  ]
+}

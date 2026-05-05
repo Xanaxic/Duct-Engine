@@ -5,6 +5,8 @@ add_library(duct_asset_importer_core STATIC
     mesh_import.cpp
     assimp_mesh_import.h
     assimp_mesh_import.cpp
+    gltf_preflight.h
+    gltf_preflight.cpp
 )
 
 target_include_directories(duct_asset_importer_core PUBLIC
@@ -41,6 +43,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     mesh_import.cpp
     assimp_mesh_import.h
     assimp_mesh_import.cpp
+    gltf_preflight.h
+    gltf_preflight.cpp
 )
 
 # duct_asset_importer — CLI executable
