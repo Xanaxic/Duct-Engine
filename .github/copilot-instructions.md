@@ -30,6 +30,17 @@ Use repository presets by default:
 - `cmake --build --preset debug-vcpkg`
 - `ctest --preset debug --output-on-failure`
 
+For agent-driven local verification on Windows, prefer the NMake preset because the local Ninja
+command-execution path can stall before spawning child commands in this Codex/PowerShell
+environment:
+
+- `.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake`
+- `.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake`
+- `.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure`
+
+Wrap long-running local build/test commands with `tools/run_with_watchdog.ps1` so a silent
+process emits heartbeat output and is stopped after the configured no-output timeout.
+
 If a command cannot be run, state exactly why.
 
 ## Commit Message Convention

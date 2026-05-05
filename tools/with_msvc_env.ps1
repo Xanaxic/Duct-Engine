@@ -1,13 +1,28 @@
-param(
-    [Parameter(Mandatory = $true, Position = 0, ValueFromRemainingArguments = $true)]
-    [string[]]$Command,
-
-    [ValidateSet('x64', 'x86', 'arm64')]
-    [string]$Arch = 'x64'
-)
-
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+$Arch = 'x64'
+$__DuctCommandLine = @($args)
+
+if ($__DuctCommandLine.Count -ge 2 -and $__DuctCommandLine[0] -eq '-Arch') {
+    $Arch = $__DuctCommandLine[1]
+    if ($__DuctCommandLine.Count -gt 2) {
+        $__DuctCommandLine = $__DuctCommandLine[2..($__DuctCommandLine.Count - 1)]
+    } else {
+        $__DuctCommandLine = @()
+    }
+} elseif (-not [string]::IsNullOrWhiteSpace($env:DUCT_MSVC_ARCH)) {
+    $Arch = $env:DUCT_MSVC_ARCH
+}
+
+if ($__DuctCommandLine.Count -ge 2 -and $__DuctCommandLine[0] -eq '-CommandArgsJson') {
+    $commandArgsJsonPath = $__DuctCommandLine[1]
+    $__DuctCommandLine = @((Get-Content -LiteralPath $commandArgsJsonPath -Raw | ConvertFrom-Json))
+}
+
+if ($Arch -notin @('x64', 'x86', 'arm64')) {
+    throw "Unsupported MSVC architecture '$Arch'. Expected x64, x86, or arm64."
+}
 
 function Join-DeduplicatedPath {
     param(
@@ -138,21 +153,89 @@ function Get-LlvmBinPath {
     return $null
 }
 
+function Get-ExistingVcpkgToolPaths {
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $toolsRoot = Join-Path $repoRoot 'extern\vcpkg\downloads\tools'
+    if (-not (Test-Path $toolsRoot)) {
+        return @()
+    }
+
+    $paths = [System.Collections.Generic.List[string]]::new()
+
+    $ninja = Get-ChildItem -Path $toolsRoot -Filter ninja.exe -Recurse -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending |
+        Select-Object -First 1
+    if ($null -ne $ninja) {
+        $paths.Add($ninja.DirectoryName)
+    }
+
+    $sevenZip = Get-ChildItem -Path $toolsRoot -Filter 7z.exe -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '7zip-' } |
+        Sort-Object FullName -Descending |
+        Select-Object -First 1
+    if ($null -ne $sevenZip) {
+        $paths.Add($sevenZip.DirectoryName)
+    }
+
+    $cmake = Get-ChildItem -Path $toolsRoot -Filter cmake.exe -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match 'cmake-' -and $_.DirectoryName.EndsWith('\bin') } |
+        Sort-Object FullName -Descending |
+        Select-Object -First 1
+    if ($null -ne $cmake) {
+        $paths.Add($cmake.DirectoryName)
+    }
+
+    return $paths
+}
+
 Set-DeduplicatedProcessPath
 
+$repoRoot = Split-Path -Parent $PSScriptRoot
+[System.Environment]::SetEnvironmentVariable('VSLANG', '1033', 'Process')
+
+if ($__DuctCommandLine.Count -gt 0 -and $__DuctCommandLine[0] -eq '--') {
+    if ($__DuctCommandLine.Count -gt 1) {
+        $__DuctCommandLine = $__DuctCommandLine[1..($__DuctCommandLine.Count - 1)]
+    } else {
+        $__DuctCommandLine = @()
+    }
+}
+
+if ($__DuctCommandLine.Count -eq 0) {
+    throw 'Missing command to run after MSVC environment initialization.'
+}
+
+Write-Host "[msvc-env] locating Visual Studio vcvarsall.bat"
 $vcvarsall = Get-VcVarsAllPath
 $quotedVcVarsAll = '"' + $vcvarsall + '"'
+Write-Host "[msvc-env] initializing MSVC environment arch=$Arch"
 $envDump = & cmd /d /s /c "$quotedVcVarsAll $Arch >nul && set"
 if ($LASTEXITCODE -ne 0) {
     throw "Failed to initialize MSVC environment with $vcvarsall ($Arch)."
 }
 
+$vcVarsPath = $null
 foreach ($line in $envDump) {
     if ($line -match '^(.*?)=(.*)$') {
-        [System.Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+        $name = $matches[1]
+        $value = $matches[2]
+        if ($name -ieq 'Path') {
+            if ($name -ceq 'PATH') {
+                $vcVarsPath = $value
+            }
+            continue
+        }
+
+        [System.Environment]::SetEnvironmentVariable($name, $value, 'Process')
     }
 }
 
+if (-not [string]::IsNullOrWhiteSpace($vcVarsPath)) {
+    [System.Environment]::SetEnvironmentVariable('PATH', $null, 'Process')
+    [System.Environment]::SetEnvironmentVariable('Path', $vcVarsPath, 'Process')
+}
+
+[System.Environment]::SetEnvironmentVariable('VSLANG', '1033', 'Process')
 Set-DeduplicatedProcessPath
 
 $llvmBin = Get-LlvmBinPath
@@ -161,5 +244,27 @@ if (-not [string]::IsNullOrWhiteSpace($llvmBin)) {
     Add-ProcessPathPrefix -PathPrefix $llvmBin
 }
 
-& $Command[0] $Command[1..($Command.Length - 1)]
+$vcpkgToolPaths = Get-ExistingVcpkgToolPaths
+foreach ($toolPath in $vcpkgToolPaths) {
+    Add-ProcessPathPrefix -PathPrefix $toolPath
+}
+
+if ($vcpkgToolPaths.Count -gt 0) {
+    Write-Host "[msvc-env] using local vcpkg tools: $($vcpkgToolPaths -join '; ')"
+}
+
+$localVcpkgRoot = Join-Path $repoRoot 'extern\vcpkg'
+if (Test-Path $localVcpkgRoot) {
+    [System.Environment]::SetEnvironmentVariable('VCPKG_ROOT', $localVcpkgRoot, 'Process')
+    [System.Environment]::SetEnvironmentVariable('VCPKG_FORCE_SYSTEM_BINARIES', '1', 'Process')
+    Write-Host "[msvc-env] using local VCPKG_ROOT: $localVcpkgRoot"
+}
+
+$commandArgs = @()
+if ($__DuctCommandLine.Length -gt 1) {
+    $commandArgs = $__DuctCommandLine[1..($__DuctCommandLine.Length - 1)]
+}
+
+Write-Host "[msvc-env] running: $($__DuctCommandLine -join ' ')"
+& $__DuctCommandLine[0] @commandArgs
 exit $LASTEXITCODE

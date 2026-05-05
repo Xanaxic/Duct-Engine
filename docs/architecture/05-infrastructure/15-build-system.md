@@ -250,6 +250,8 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND EXISTS "${DUCT_LOCAL_VCPKG_TOOLCHAIN}")
         CACHE FILEPATH "Duct Engine vcpkg toolchain")
 endif()
 
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
 project(DuctEngine VERSION 0.1.0 LANGUAGES CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -258,6 +260,20 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    set(CMAKE_CXX17_STANDARD_COMPILE_OPTION "/std:c++17")
+    set(CMAKE_CXX17_EXTENSION_COMPILE_OPTION "/std:c++17")
+    set(CMAKE_CXX20_STANDARD_COMPILE_OPTION "/std:c++20")
+    set(CMAKE_CXX20_EXTENSION_COMPILE_OPTION "/std:c++20")
+
+    foreach(feature cxx_std_17 cxx_std_20)
+        if(NOT "${feature}" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+            list(APPEND CMAKE_CXX_COMPILE_FEATURES ${feature})
+        endif()
+    endforeach()
+endif()
 
 if(MSVC)
     foreach(config DEBUG RELWITHDEBINFO)
@@ -495,7 +511,9 @@ duct_headless (planned) → duct_core + duct_platform (event loop only, no windo
 
 ## CMake Preset System
 
-All presets use the **Ninja** generator for fast, parallel builds. Presets are defined in `CMakePresets.json` (version 3).
+Most presets use the **Ninja** generator for fast, parallel builds. `debug-vcpkg-nmake` intentionally uses
+NMake for Windows local agent verification when Ninja command execution is not reliable. Presets are defined
+in `CMakePresets.json` (version 3).
 
 ### Configure Presets
 
@@ -509,6 +527,7 @@ All presets use the **Ninja** generator for fast, parallel builds. Presets are d
     ┌─────┴──────────────┐
     │  debug-vcpkg       │  local vcpkg toolchain (extern/vcpkg/...)
     │  debug-vcpkg-env   │  external vcpkg via VCPKG_ROOT env var
+    │  debug-vcpkg-nmake │  local Windows agent verification via NMake
     │  debug-clangcl-vcpkg │ clang-cl + lld-link + llvm-rc (build/debug-clangcl)
     │  clangd            │  Debug + local vcpkg, for IDE IntelliSense (build/clangd)
     └────────────────────┘
@@ -529,6 +548,7 @@ All presets use the **Ninja** generator for fast, parallel builds. Presets are d
 | `release` | `release` | Release |
 | `debug-vcpkg` | `debug-vcpkg` | Debug |
 | `debug-vcpkg-env` | `debug-vcpkg-env` | Debug |
+| `debug-vcpkg-nmake` | `debug-vcpkg-nmake` | Debug |
 | `debug-clangcl-vcpkg` | `debug-clangcl-vcpkg` | Debug |
 | `ci` | `ci` | (inherited) |
 | `debug-vcpkg-gpu` | `debug-vcpkg-gpu` | Debug |
@@ -541,6 +561,7 @@ All presets use the **Ninja** generator for fast, parallel builds. Presets are d
 | `debug` | `debug` | All unit + benchmark tests, `--output-on-failure` |
 | `ci` | `ci` | CI test run, `--output-on-failure` |
 | `debug-clangcl` | `debug-clangcl-vcpkg` | All unit + benchmark tests with clang-cl, `--output-on-failure` |
+| `debug-nmake` | `debug-vcpkg-nmake` | Windows local agent tests using NMake, `--output-on-failure` |
 | `debug-gpu` | `debug-vcpkg-gpu` | GPU tests only (label filter: `gpu`), `--output-on-failure` |
 | `debug-clangcl-gpu` | `debug-clangcl-vcpkg-gpu` | GPU tests only with clang-cl, `--output-on-failure` |
 
@@ -550,6 +571,12 @@ All presets use the **Ninja** generator for fast, parallel builds. Presets are d
 # Preferred: local vcpkg (self-contained, no env setup)
 cmake --preset debug-vcpkg
 cmake --build --preset debug-vcpkg
+
+# Windows local agent verification: local vcpkg + NMake.
+# Use this when Ninja command execution is silent or suspected stuck.
+cmake --preset debug-vcpkg-nmake
+cmake --build --preset debug-vcpkg-nmake
+ctest --preset debug-nmake --output-on-failure
 
 # Alternative: external vcpkg via VCPKG_ROOT
 cmake --preset debug-vcpkg-env
@@ -572,6 +599,31 @@ ctest --preset debug-gpu
 # IDE intellisense (build/clangd with compile_commands.json)
 cmake --preset clangd
 ```
+
+### Watchdog for Local Long-Running Commands
+
+Windows local builds can fail in ways that leave `cmake`, `ninja`, `cl`, or `ctest` silent for
+minutes. In the current Codex/PowerShell environment, Ninja can stall before it even spawns the
+first child command; the Windows agent verification path therefore uses `debug-vcpkg-nmake`.
+
+Use `tools/run_with_watchdog.ps1` for agent-driven verification and for any local command where
+silence should be treated as a hang. The wrapper emits heartbeat output, writes stdout/stderr logs
+under `build/watchdog-logs/`, and stops the process tree when the command exceeds either the total
+timeout or the no-output timeout.
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
+
+# Prefer targeted verification while iterating.
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_mesh_import_core
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure -R duct_test_mesh_import_core
+```
+
+Default limits are `TimeoutSeconds=900`, `IdleTimeoutSeconds=90`, and `HeartbeatSeconds=15`.
+Increase `IdleTimeoutSeconds` only for known-slow single commands; do not leave silent builds
+running indefinitely.
 
 ---
 
@@ -1050,8 +1102,10 @@ Each public header MUST be self-contained (no implicit includes).
 | Modular static targets (not one monolith) | Fast incremental builds, explicit dependencies, test isolation |
 | Separate engine and game repositories | Engine versioned independently, games do not pollute engine code |
 | Flat directory structure (no deep nesting) | Fast file location, IDE-friendly |
-| Ninja generator (all presets) | Fastest single-config generator, consistent across platforms |
+| Ninja generator by default, NMake for Windows agent fallback | Ninja remains the standard fast generator; `debug-vcpkg-nmake` is the stable no-silent-hang fallback for local agent verification |
+| Configure-time try-compile uses static libraries | Avoids silent MSVC executable-link probes during CMake compiler detection; real executable links are still verified by normal build targets |
 | MSVC Debug info uses embedded `/Z7` under Ninja | Avoids `mspdbsrv.exe` hangs in local Debug/RelWithDebInfo builds while preserving debuggable symbols; older CMake versions get an explicit `/Z7` fallback |
+| C++20 module scanning disabled | The project uses C++20 language features but not C++20 modules; disabling scanner avoids unnecessary MSVC/Ninja dependency-scan steps and silent local build stalls |
 | Local vcpkg submodule (default) | Zero host setup required; clangd/IDE Just Works |
 | One executable per test file | Fast parallel test execution, minimal re-link on test change |
 | GPU tests gated behind CMake option | CI can run without GPU; developers opt in when hardware is available |

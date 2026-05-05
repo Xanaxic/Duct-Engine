@@ -79,7 +79,17 @@ Windows 普通 PowerShell 环境下，推荐先通过 [tools/with_msvc_env.ps1](
 .\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
 ```
 
-在当前仓库状态下，上述命令已经验证通过。
+如果构建或测试可能长时间运行，使用 [tools/run_with_watchdog.ps1](tools/run_with_watchdog.ps1) 包裹命令。它会打印 heartbeat，超过 no-output timeout 会终止进程树并输出日志尾部，避免静默构建长时间空等。
+
+Windows 本地 agent 验证优先使用 `debug-vcpkg-nmake`。它仍然是 MSVC x64/AMD64 + 本地 vcpkg，但绕开当前 Codex/PowerShell 环境里会静默停住的 Ninja 命令执行路径。
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
+```
+
+在当前仓库状态下，`debug-vcpkg-nmake` 的定向构建与测试已经验证通过。
 
 如果要使用已拉取的本地依赖，优先使用：
 
@@ -130,7 +140,7 @@ GPU/window 集成测试（需要 Vulkan GPU + 显示器）：
 
 ## 依赖说明
 
-当前仓库已经通过本地 [extern/vcpkg](extern) 检出并安装了 [vcpkg.json](vcpkg.json) 中声明的依赖。默认推荐使用 `debug-vcpkg` preset，它会直接指向仓库内的 `extern/vcpkg` 工具链；如果你已经有外部 vcpkg 环境变量，也可以使用 `debug-vcpkg-env`。
+当前仓库已经通过本地 [extern/vcpkg](extern) 检出并安装了 [vcpkg.json](vcpkg.json) 中声明的依赖。默认推荐使用 `debug-vcpkg` preset，它会直接指向仓库内的 `extern/vcpkg` 工具链；Windows 本地 agent 验证推荐 `debug-vcpkg-nmake`；如果你已经有外部 vcpkg 环境变量，也可以使用 `debug-vcpkg-env`。
 
 当前已拉取的顶层依赖包括：SDL3、Vulkan Headers、Vulkan Memory Allocator、fmt、doctest、Tracy、zstd、EnTT。
 

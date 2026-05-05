@@ -36,7 +36,10 @@
       "displayName": "Debug with local vcpkg",
       "inherits": "debug",
       "cacheVariables": {
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake"
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_MANIFEST_INSTALL": "OFF",
+        "CMAKE_CXX_COMPILER_WORKS": "TRUE",
+        "CMAKE_CXX_COMPILER_FORCED": "TRUE"
       }
     },
     {
@@ -45,6 +48,19 @@
       "inherits": "debug",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+      }
+    },
+    {
+      "name": "debug-vcpkg-nmake",
+      "displayName": "Debug with local vcpkg using NMake",
+      "generator": "NMake Makefiles",
+      "binaryDir": "${sourceDir}/build/debug-nmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/debug/vcpkg_installed",
+        "VCPKG_MANIFEST_INSTALL": "OFF"
       }
     },
     {
@@ -123,6 +139,11 @@
       "configuration": "Debug"
     },
     {
+      "name": "debug-vcpkg-nmake",
+      "configurePreset": "debug-vcpkg-nmake",
+      "configuration": "Debug"
+    },
+    {
       "name": "debug-clangcl-vcpkg",
       "configurePreset": "debug-clangcl-vcpkg",
       "configuration": "Debug"
@@ -161,6 +182,14 @@
     {
       "name": "debug-clangcl",
       "configurePreset": "debug-clangcl-vcpkg",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-nmake",
+      "configurePreset": "debug-vcpkg-nmake",
       "configuration": "Debug",
       "output": {
         "outputOnFailure": true
