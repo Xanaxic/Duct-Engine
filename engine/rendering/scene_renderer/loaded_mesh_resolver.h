@@ -13,15 +13,14 @@
 namespace duct::scene_renderer {
 
 template <typename T>
-[[nodiscard]] inline auto FindLoadedMeshResource(
-    const duct::resource::ResourceRef<T>& ref,
-    const duct::resource::AssetRegistry& assets,
-    duct::resource::ResourceRegistry& resources)
+[[nodiscard]] inline auto FindLoadedResourceRef(const duct::resource::ResourceRef<T>& ref,
+                                                const duct::resource::AssetRegistry& assets,
+                                                duct::resource::ResourceRegistry& resources)
     -> duct::Result<duct::resource::ResourceHandle<T>> {
 
     if (ref.IsNull()) {
-        return duct::Result<duct::resource::ResourceHandle<T>>::Err(
-            duct::ErrorCode::InvalidData, "Mesh ref is null");
+        return duct::Result<duct::resource::ResourceHandle<T>>::Err(duct::ErrorCode::InvalidData,
+                                                                    "Resource ref is null");
     }
 
     // Check cached handle.
@@ -59,7 +58,16 @@ template <typename T>
     }
 
     auto handle = std::move(foundResult).Unwrap();
+    ref.CacheHandle(handle);
     return duct::Result<duct::resource::ResourceHandle<T>>::Ok(handle);
+}
+
+template <typename T>
+[[nodiscard]] inline auto FindLoadedMeshResource(const duct::resource::ResourceRef<T>& ref,
+                                                 const duct::resource::AssetRegistry& assets,
+                                                 duct::resource::ResourceRegistry& resources)
+    -> duct::Result<duct::resource::ResourceHandle<T>> {
+    return FindLoadedResourceRef<T>(ref, assets, resources);
 }
 
 } // namespace duct::scene_renderer

@@ -8,6 +8,15 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 
 **不包含**：RHI 核心抽象（见 03a-rendering-rhi.md）、Frame Graph 核心机制（见 03a-rendering-rhi.md）、GPU 资源生命周期管理（见 03b-gpu-resource-bridge.md）、Entity/Component 类型定义（见 04-ecs.md）、Mesh/Texture/Material 资产格式定义（见 06-resource.md）。
 
+### v0 能力边界（2026-05-05）
+
+在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0 先固定最小可验证的数据契约：Scene 中的可见 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 albedo texture，生成 indexed draw 所需的 GPU 绑定数据。Renderer 仍保持只读消费 ECS，不写回 Scene 状态。
+
+- 帧级数据使用 set=0 frame UBO；材质级数据使用 set=1 material UBO + albedo combined image sampler；每次 draw 通过 push constant 提供 model matrix。
+- 材质 v0 仅支持 opaque `baseColorFactor × albedoTexture`。缺失的可选 material 或 albedo texture 使用白色 fallback；类型错误、损坏引用和 GPU/descriptor 失败必须作为错误返回。
+- 材质缓存身份必须同时包含 material 资源身份和实际选中的 albedo texture 身份，避免 fallback 绑定在纹理稍后可用后被错误复用。
+- 不包含 alpha、normal/metallic/roughness/emissive 贴图、bindless、完整 PBR 光照、运行时材质热更新或新的 `.ducttexture` / `.ductmaterial` 资产格式。
+
 ---
 
 ## Scene ↔ Renderer 数据契约

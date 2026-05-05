@@ -25,18 +25,17 @@ namespace duct::scene_renderer {
 
 static constexpr duct::log::Category kLogCategory{"SceneRenderer"};
 
+[[nodiscard]] static auto IsOptionalResourceMissing(duct::ErrorCode code) noexcept -> bool {
+    return code == duct::ErrorCode::ResourceNotFound || code == duct::ErrorCode::ResourceNotLoaded;
+}
+
 SceneRenderer::SceneRenderer(duct::ecs::World& world,
                              duct::resource::ResourceRegistry& resourceRegistry,
                              const duct::resource::AssetRegistry& assetRegistry,
-                             GpuMeshCache& meshCache,
-                             GpuTextureCache& textureCache,
+                             GpuMeshCache& meshCache, GpuTextureCache& textureCache,
                              GpuMaterialCache& materialCache)
-    : world_(&world)
-    , resourceRegistry_(&resourceRegistry)
-    , assetRegistry_(&assetRegistry)
-    , meshCache_(&meshCache)
-    , textureCache_(&textureCache)
-    , materialCache_(&materialCache) {}
+    : world_(&world), resourceRegistry_(&resourceRegistry), assetRegistry_(&assetRegistry),
+      meshCache_(&meshCache), textureCache_(&textureCache), materialCache_(&materialCache) {}
 
 auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     drawCommands_.clear();
@@ -67,17 +66,18 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     auto gpuError = duct::Result<void>::Ok();
 
     world_->ForEachEntityWith<duct::scene::MeshRenderer, duct::scene::LocalToWorld>(
-        [&](duct::ecs::EntityHandle /*entity*/,
-            const duct::scene::MeshRenderer& meshRenderer,
+        [&](duct::ecs::EntityHandle /*entity*/, const duct::scene::MeshRenderer& meshRenderer,
             const duct::scene::LocalToWorld& ltw) {
-
-            if (gpuError.IsErr()) return;
+            if (gpuError.IsErr())
+                return;
 
             // Skip invisible.
-            if (!meshRenderer.visible) return;
+            if (!meshRenderer.visible)
+                return;
 
             // Null mesh refs are valid. Skip quietly.
-            if (meshRenderer.meshRef.IsNull()) return;
+            if (meshRenderer.meshRef.IsNull())
+                return;
 
             // ── Resolve mesh ────────────────────────────────────
 
@@ -85,7 +85,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 meshRenderer.meshRef, *assetRegistry_, *resourceRegistry_);
             if (meshResolve.IsErr()) {
                 DUCT_LOG_WARN(kLogCategory, "Mesh resolve failed: %s",
-                             std::string(meshResolve.GetMessage()).c_str());
+                              std::string(meshResolve.GetMessage()).c_str());
                 return;
             }
             auto meshHandle = std::move(meshResolve).Unwrap();
@@ -93,15 +93,15 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             auto meshGetResult = resourceRegistry_->Get<duct::resource::MeshResource>(meshHandle);
             if (meshGetResult.IsErr()) {
                 DUCT_LOG_WARN(kLogCategory, "Failed to get MeshResource: %s",
-                             std::string(meshGetResult.GetMessage()).c_str());
+                              std::string(meshGetResult.GetMessage()).c_str());
                 return;
             }
             auto& mesh = meshGetResult.Unwrap().get();
 
             auto buffersResult = meshCache_->GetOrUpload(meshHandle, mesh);
             if (buffersResult.IsErr()) {
-                DUCT_LOG_WARN(kLogCategory, "Failed to upload mesh buffers: %s",
-                             std::string(buffersResult.GetMessage()).c_str());
+                gpuError = duct::Result<void>::Err(buffersResult.GetError(),
+                                                   std::string(buffersResult.GetMessage()));
                 return;
             }
             const auto& buffers = buffersResult.Unwrap().get();
@@ -112,12 +112,12 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             const duct::resource::MaterialResource* material = nullptr;
 
             if (!meshRenderer.materialRef.IsNull()) {
-                auto matResolve = FindLoadedMeshResource<duct::resource::MaterialResource>(
+                auto matResolve = FindLoadedResourceRef<duct::resource::MaterialResource>(
                     meshRenderer.materialRef, *assetRegistry_, *resourceRegistry_);
                 if (matResolve.IsOk()) {
                     auto matHandle = std::move(matResolve).Unwrap();
-                    auto matGetResult = resourceRegistry_->Get<duct::resource::MaterialResource>(
-                        matHandle);
+                    auto matGetResult =
+                        resourceRegistry_->Get<duct::resource::MaterialResource>(matHandle);
                     if (matGetResult.IsOk()) {
                         material = &matGetResult.Unwrap().get();
 
@@ -127,7 +127,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                         const auto& albedoRef = material->GetAlbedoMap();
                         if (!albedoRef.IsNull()) {
                             auto texResolve =
-                                FindLoadedMeshResource<duct::resource::TextureResource>(
+                                FindLoadedResourceRef<duct::resource::TextureResource>(
                                     albedoRef, *assetRegistry_, *resourceRegistry_);
                             if (texResolve.IsOk()) {
                                 auto texHandle = std::move(texResolve).Unwrap();
@@ -145,37 +145,53 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                                         return;
                                     }
                                     albedoEntry = &uploadResult.Unwrap().get();
-                                } else {
+                                } else if (IsOptionalResourceMissing(texGetResult.GetError())) {
                                     DUCT_LOG_WARN(kLogCategory,
-                                                 "Albedo texture not found in registry, "
-                                                 "using fallback");
+                                                  "Albedo texture not loaded, using fallback: %s",
+                                                  std::string(texGetResult.GetMessage()).c_str());
+                                } else {
+                                    gpuError = duct::Result<void>::Err(
+                                        texGetResult.GetError(),
+                                        std::string(texGetResult.GetMessage()));
+                                    return;
                                 }
-                            } else {
+                            } else if (IsOptionalResourceMissing(texResolve.GetError())) {
                                 DUCT_LOG_WARN(kLogCategory,
-                                             "Albedo texture resolve failed, using fallback: %s",
-                                             std::string(texResolve.GetMessage()).c_str());
+                                              "Albedo texture resolve failed, using fallback: %s",
+                                              std::string(texResolve.GetMessage()).c_str());
+                            } else {
+                                gpuError = duct::Result<void>::Err(
+                                    texResolve.GetError(), std::string(texResolve.GetMessage()));
+                                return;
                             }
                         }
 
                         // ── Build material GPU entry ───────────
 
-                        auto matUploadResult = materialCache_->GetOrUpload(
-                            matHandle, *material, *albedoEntry);
+                        auto matUploadResult =
+                            materialCache_->GetOrUpload(matHandle, *material, *albedoEntry);
                         if (matUploadResult.IsErr()) {
-                            gpuError = duct::Result<void>::Err(
-                                matUploadResult.GetError(),
-                                std::string(matUploadResult.GetMessage()));
+                            gpuError =
+                                duct::Result<void>::Err(matUploadResult.GetError(),
+                                                        std::string(matUploadResult.GetMessage()));
                             return;
                         }
                         materialEntry = &matUploadResult.Unwrap().get();
+                    } else if (IsOptionalResourceMissing(matGetResult.GetError())) {
+                        DUCT_LOG_WARN(kLogCategory, "Material not loaded, using fallback: %s",
+                                      std::string(matGetResult.GetMessage()).c_str());
                     } else {
-                        DUCT_LOG_WARN(kLogCategory,
-                                     "Material not found in registry, using fallback");
+                        gpuError = duct::Result<void>::Err(matGetResult.GetError(),
+                                                           std::string(matGetResult.GetMessage()));
+                        return;
                     }
+                } else if (IsOptionalResourceMissing(matResolve.GetError())) {
+                    DUCT_LOG_WARN(kLogCategory, "Material resolve failed, using fallback: %s",
+                                  std::string(matResolve.GetMessage()).c_str());
                 } else {
-                    DUCT_LOG_WARN(kLogCategory,
-                                 "Material resolve failed, using fallback: %s",
-                                 std::string(matResolve.GetMessage()).c_str());
+                    gpuError = duct::Result<void>::Err(matResolve.GetError(),
+                                                       std::string(matResolve.GetMessage()));
+                    return;
                 }
             }
 

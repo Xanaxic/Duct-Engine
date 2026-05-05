@@ -9,17 +9,15 @@
 #include "engine/resource/resource_types/material_resource.h"
 
 #include <array>
+#include <span>
 #include <string>
 #include <utility>
 
 namespace duct::scene_renderer {
 
-GpuMaterialCache::GpuMaterialCache(rhi::RHIDevice& device,
-                                   gpu::GPUResourceBridge& bridge,
+GpuMaterialCache::GpuMaterialCache(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge,
                                    rhi::DescriptorLayoutHandle materialDescriptorLayout)
-    : device_(&device)
-    , bridge_(&bridge)
-    , materialDescriptorLayout_(materialDescriptorLayout) {}
+    : device_(&device), bridge_(&bridge), materialDescriptorLayout_(materialDescriptorLayout) {}
 
 GpuMaterialCache::~GpuMaterialCache() {
     DestroyAll();
@@ -75,20 +73,22 @@ auto GpuMaterialCache::CreateEntry(const math::float4& baseColorFactor,
             .set = entry.descriptorSet,
             .binding = 0,
             .type = rhi::DescriptorType::UniformBuffer,
-            .buffer = rhi::DescriptorBufferInfo{
-                .buffer = entry.materialUBO,
-                .offset = 0,
-                .range = sizeof(math::float4),
-            },
+            .buffer =
+                rhi::DescriptorBufferInfo{
+                    .buffer = entry.materialUBO,
+                    .offset = 0,
+                    .range = sizeof(math::float4),
+                },
         },
         rhi::DescriptorWrite{
             .set = entry.descriptorSet,
             .binding = 1,
             .type = rhi::DescriptorType::CombinedImageSampler,
-            .image = rhi::DescriptorImageInfo{
-                .texture = albedoTexture.texture,
-                .sampler = albedoTexture.sampler,
-            },
+            .image =
+                rhi::DescriptorImageInfo{
+                    .texture = albedoTexture.texture,
+                    .sampler = albedoTexture.sampler,
+                },
         },
     }};
 
@@ -103,14 +103,15 @@ auto GpuMaterialCache::CreateEntry(const math::float4& baseColorFactor,
     return Result<GpuMaterialEntry>::Ok(std::move(entry));
 }
 
-auto GpuMaterialCache::GetOrUpload(
-    resource::ResourceHandle<resource::MaterialResource> handle,
-    const resource::MaterialResource& material,
-    const GpuTextureEntry& albedoTexture)
+auto GpuMaterialCache::GetOrUpload(resource::ResourceHandle<resource::MaterialResource> handle,
+                                   const resource::MaterialResource& material,
+                                   const GpuTextureEntry& albedoTexture)
     -> Result<std::reference_wrapper<const GpuMaterialEntry>> {
 
+    const MaterialKey key{.material = handle, .albedoTexture = albedoTexture.resourceHandle};
+
     // Check cache.
-    auto it = cache_.find(handle);
+    auto it = cache_.find(key);
     if (it != cache_.end()) {
         return Result<std::reference_wrapper<const GpuMaterialEntry>>::Ok(std::cref(it->second));
     }
@@ -122,7 +123,7 @@ auto GpuMaterialCache::GetOrUpload(
             entryResult.GetError(), std::string(entryResult.GetMessage()));
     }
 
-    auto [emplacedIt, emplaced] = cache_.emplace(handle, std::move(entryResult).Unwrap());
+    auto [emplacedIt, emplaced] = cache_.emplace(key, std::move(entryResult).Unwrap());
     return Result<std::reference_wrapper<const GpuMaterialEntry>>::Ok(
         std::cref(emplacedIt->second));
 }
@@ -149,7 +150,8 @@ auto GpuMaterialCache::GetFallbackEntry(const GpuTextureEntry& fallbackTexture)
 }
 
 void GpuMaterialCache::DestroyAll() noexcept {
-    if (!device_) return;
+    if (!device_)
+        return;
 
     // Destroy cached entries.
     for (auto& [handle, entry] : cache_) {

@@ -8,6 +8,7 @@
 
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace duct::scene_renderer {
 
@@ -18,9 +19,8 @@ GpuTextureCache::~GpuTextureCache() {
     DestroyAll();
 }
 
-auto GpuTextureCache::GetOrUpload(
-    resource::ResourceHandle<resource::TextureResource> handle,
-    const resource::TextureResource& texture)
+auto GpuTextureCache::GetOrUpload(resource::ResourceHandle<resource::TextureResource> handle,
+                                  const resource::TextureResource& texture)
     -> Result<std::reference_wrapper<const GpuTextureEntry>> {
 
     // Check cache.
@@ -40,8 +40,11 @@ auto GpuTextureCache::GetOrUpload(
         break;
     case resource::TextureFormat::Unknown:
         return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
-            ErrorCode::InvalidData,
-            "GpuTextureCache: unsupported TextureFormat::Unknown");
+            ErrorCode::InvalidData, "GpuTextureCache: unsupported TextureFormat::Unknown");
+    }
+    if (rhiFormat == rhi::Format::Undefined) {
+        return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
+            ErrorCode::InvalidData, "GpuTextureCache: unsupported texture format");
     }
 
     // Create GPU texture.
@@ -95,10 +98,10 @@ auto GpuTextureCache::GetOrUpload(
     GpuTextureEntry entry;
     entry.texture = texHandle;
     entry.sampler = samplerHandle;
+    entry.resourceHandle = handle;
 
     auto [emplacedIt, emplaced] = cache_.emplace(handle, std::move(entry));
-    return Result<std::reference_wrapper<const GpuTextureEntry>>::Ok(
-        std::cref(emplacedIt->second));
+    return Result<std::reference_wrapper<const GpuTextureEntry>>::Ok(std::cref(emplacedIt->second));
 }
 
 auto GpuTextureCache::GetFallbackEntry() -> Result<std::reference_wrapper<const GpuTextureEntry>> {
@@ -167,8 +170,7 @@ auto GpuTextureCache::EnsureFallbackEntry() -> Result<void> {
     if (samplerResult.IsErr()) {
         device_->DestroyTexture(fallbackEntry_.texture);
         fallbackEntry_.texture.Reset();
-        return Result<void>::Err(samplerResult.GetError(),
-                                 std::string(samplerResult.GetMessage()));
+        return Result<void>::Err(samplerResult.GetError(), std::string(samplerResult.GetMessage()));
     }
     fallbackEntry_.sampler = std::move(samplerResult).Unwrap();
     fallbackCreated_ = true;
@@ -177,7 +179,8 @@ auto GpuTextureCache::EnsureFallbackEntry() -> Result<void> {
 }
 
 void GpuTextureCache::DestroyAll() noexcept {
-    if (!device_) return;
+    if (!device_)
+        return;
 
     // Destroy cached entries.
     for (auto& [handle, entry] : cache_) {
@@ -198,6 +201,7 @@ void GpuTextureCache::DestroyAll() noexcept {
         if (fallbackEntry_.sampler.IsValid()) {
             device_->DestroySampler(fallbackEntry_.sampler);
         }
+        fallbackEntry_ = {};
         fallbackCreated_ = false;
     }
 }

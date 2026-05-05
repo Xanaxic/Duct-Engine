@@ -1,4 +1,6 @@
+#include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
+#include "engine/rendering/scene_renderer/gpu_texture_cache.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 
@@ -15,7 +17,9 @@
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
@@ -55,9 +59,28 @@ struct MockBuffer {
     bool destroyed = false;
 };
 
+struct MockTexture {
+    duct::rhi::TextureDesc desc{};
+    bool destroyed = false;
+};
+
+struct MockSampler {
+    duct::rhi::SamplerDesc desc{};
+    bool destroyed = false;
+};
+
+struct MockDescriptorSet {
+    bool freed = false;
+};
+
 class MockDevice final : public duct::rhi::RHIDevice {
-public:
-    MockDevice() { buffers_.emplace_back(); }
+  public:
+    MockDevice() {
+        buffers_.emplace_back();
+        textures_.emplace_back();
+        samplers_.emplace_back();
+        descriptorSets_.emplace_back();
+    }
 
     [[nodiscard]] auto CreateBuffer(const BufferDesc& desc) -> duct::Result<BufferHandle> override {
         ++createCount_;
@@ -132,7 +155,7 @@ public:
     [[nodiscard]] auto CopyBufferToTexture(BufferHandle, duct::rhi::TextureHandle,
                                            const duct::rhi::BufferTextureCopyRegion&)
         -> duct::Result<void> override {
-        return duct::Result<void>::Err(ErrorCode::InvalidData, "mock");
+        return duct::Result<void>::Ok();
     }
 
     // Stubs
@@ -171,14 +194,32 @@ public:
     void DestroyGraphicsPipeline(duct::rhi::PipelineHandle) noexcept override {}
     [[nodiscard]] auto CreateTexture(const duct::rhi::TextureDesc&)
         -> duct::Result<duct::rhi::TextureHandle> override {
-        return duct::Result<duct::rhi::TextureHandle>::Err(ErrorCode::InvalidData, "mock");
+        std::uint32_t idx = nextTextureIndex_++;
+        if (idx >= textures_.size()) {
+            textures_.resize(idx + 1);
+        }
+        textures_[idx] = MockTexture{};
+        return duct::Result<duct::rhi::TextureHandle>::Ok(duct::rhi::TextureHandle(idx, 1));
     }
-    void DestroyTexture(duct::rhi::TextureHandle) noexcept override {}
+    void DestroyTexture(duct::rhi::TextureHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < textures_.size()) {
+            textures_[handle.index].destroyed = true;
+        }
+    }
     [[nodiscard]] auto CreateSampler(const duct::rhi::SamplerDesc&)
         -> duct::Result<duct::rhi::SamplerHandle> override {
-        return duct::Result<duct::rhi::SamplerHandle>::Err(ErrorCode::InvalidData, "mock");
+        std::uint32_t idx = nextSamplerIndex_++;
+        if (idx >= samplers_.size()) {
+            samplers_.resize(idx + 1);
+        }
+        samplers_[idx] = MockSampler{};
+        return duct::Result<duct::rhi::SamplerHandle>::Ok(duct::rhi::SamplerHandle(idx, 1));
     }
-    void DestroySampler(duct::rhi::SamplerHandle) noexcept override {}
+    void DestroySampler(duct::rhi::SamplerHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < samplers_.size()) {
+            samplers_[handle.index].destroyed = true;
+        }
+    }
     [[nodiscard]] auto CreateDescriptorLayout(const duct::rhi::DescriptorLayoutDesc&)
         -> duct::Result<duct::rhi::DescriptorLayoutHandle> override {
         return duct::Result<duct::rhi::DescriptorLayoutHandle>::Err(ErrorCode::InvalidData, "mock");
@@ -186,20 +227,36 @@ public:
     void DestroyDescriptorLayout(duct::rhi::DescriptorLayoutHandle) noexcept override {}
     [[nodiscard]] auto AllocateDescriptorSet(duct::rhi::DescriptorLayoutHandle)
         -> duct::Result<duct::rhi::DescriptorSetHandle> override {
-        return duct::Result<duct::rhi::DescriptorSetHandle>::Err(ErrorCode::InvalidData, "mock");
+        std::uint32_t idx = nextDescriptorSetIndex_++;
+        if (idx >= descriptorSets_.size()) {
+            descriptorSets_.resize(idx + 1);
+        }
+        descriptorSets_[idx] = MockDescriptorSet{};
+        return duct::Result<duct::rhi::DescriptorSetHandle>::Ok(
+            duct::rhi::DescriptorSetHandle(idx, 1));
     }
-    void FreeDescriptorSet(duct::rhi::DescriptorSetHandle) noexcept override {}
+    void FreeDescriptorSet(duct::rhi::DescriptorSetHandle set) noexcept override {
+        if (set.IsValid() && set.index < descriptorSets_.size()) {
+            descriptorSets_[set.index].freed = true;
+        }
+    }
     [[nodiscard]] auto UpdateDescriptorSet(std::span<const duct::rhi::DescriptorWrite>)
         -> duct::Result<void> override {
-        return duct::Result<void>::Err(ErrorCode::InvalidData, "mock");
+        return duct::Result<void>::Ok();
     }
     [[nodiscard]] auto SubmitAndPresent(duct::rhi::RHICommandList&) -> duct::Result<void> override {
         return duct::Result<void>::Err(ErrorCode::InvalidData, "mock");
     }
 
-private:
+  private:
     std::vector<MockBuffer> buffers_{};
+    std::vector<MockTexture> textures_{};
+    std::vector<MockSampler> samplers_{};
+    std::vector<MockDescriptorSet> descriptorSets_{};
     std::uint32_t nextIndex_ = 1;
+    std::uint32_t nextTextureIndex_ = 1;
+    std::uint32_t nextSamplerIndex_ = 1;
+    std::uint32_t nextDescriptorSetIndex_ = 1;
     std::size_t createCount_ = 0;
     bool failNextCreateBuffer_ = false;
 };
@@ -217,8 +274,7 @@ private:
             {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
             {{0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.5f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
         },
-        std::vector<std::uint32_t>{0, 1, 2},
-        std::vector<MeshResource::SubMesh>{{0, 3, 0}});
+        std::vector<std::uint32_t>{0, 1, 2}, std::vector<MeshResource::SubMesh>{{0, 3, 0}});
 }
 
 [[nodiscard]] auto MakeMultiSubmeshMesh() -> MeshResource {
@@ -232,6 +288,16 @@ private:
     std::vector<std::uint32_t> idx = {0, 1, 2, 2, 1, 3};
     std::vector<MeshResource::SubMesh> sm = {{0, 3, 0}, {3, 3, 1}};
     return MeshResource(std::move(verts), std::move(idx), std::move(sm));
+}
+
+[[nodiscard]] auto MakeWhiteTexture() -> duct::resource::TextureResource {
+    std::vector<std::byte> pixels(4);
+    pixels[0] = static_cast<std::byte>(255);
+    pixels[1] = static_cast<std::byte>(255);
+    pixels[2] = static_cast<std::byte>(255);
+    pixels[3] = static_cast<std::byte>(255);
+    return duct::resource::TextureResource(1, 1, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                                           std::move(pixels));
 }
 
 // ===========================================================================
@@ -251,8 +317,8 @@ void TestVisibleMeshEmitsDrawCommands() {
     assert(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
-    auto assetRegResult = assets.RegisterAsset(
-        assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult =
+        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
     assert(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -282,9 +348,13 @@ void TestVisibleMeshEmitsDrawCommands() {
     // Mock device + bridge + cache
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache cache(device, *bridge);
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, cache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
     auto result = renderer.OnUpdate();
     assert(result.IsOk());
 
@@ -310,8 +380,8 @@ void TestInvisibleEntitySkipped() {
     assert(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
-    auto assetRegResult = assets.RegisterAsset(
-        assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult =
+        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
     assert(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -339,9 +409,13 @@ void TestInvisibleEntitySkipped() {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache cache(device, *bridge);
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, cache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
     auto result = renderer.OnUpdate();
     assert(result.IsOk());
 
@@ -366,8 +440,8 @@ void TestEntityMissingLocalToWorldNotIterated() {
     assert(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
-    auto assetRegResult = assets.RegisterAsset(
-        assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult =
+        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
     assert(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -391,9 +465,13 @@ void TestEntityMissingLocalToWorldNotIterated() {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache cache(device, *bridge);
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, cache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
     auto result = renderer.OnUpdate();
     assert(result.IsOk());
 
@@ -438,9 +516,13 @@ void TestNullMeshRefSkipped() {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache cache(device, *bridge);
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, cache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
     auto result = renderer.OnUpdate();
     assert(result.IsOk());
 
@@ -466,8 +548,8 @@ void TestMissingRenderViewDataNoDrawCommands() {
     assert(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
-    auto assetRegResult = assets.RegisterAsset(
-        assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult =
+        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
     assert(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -493,9 +575,13 @@ void TestMissingRenderViewDataNoDrawCommands() {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache cache(device, *bridge);
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, cache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
     auto result = renderer.OnUpdate();
     // Should return Ok() even without RenderViewData
     assert(result.IsOk());
@@ -521,8 +607,8 @@ void TestMultipleSubmeshesProduceMultipleDrawCommands() {
     assert(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
-    auto assetRegResult = assets.RegisterAsset(
-        assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
+    auto assetRegResult =
+        assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
     assert(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
@@ -549,9 +635,13 @@ void TestMultipleSubmeshesProduceMultipleDrawCommands() {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache cache(device, *bridge);
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, cache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
     auto result = renderer.OnUpdate();
     assert(result.IsOk());
 
@@ -562,6 +652,140 @@ void TestMultipleSubmeshesProduceMultipleDrawCommands() {
     assert(drawCommands[0].materialSlot == 0);
     assert(drawCommands[1].indexCount == 3);
     assert(drawCommands[1].materialSlot == 1);
+}
+
+// ===========================================================================
+// Registered material and albedo texture populate draw material fields
+// ===========================================================================
+
+void TestRegisteredMaterialAndAlbedoProduceDrawMaterialData() {
+    duct::ecs::World world;
+
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+
+    const auto meshPath = std::string{"/meshes/material_test"};
+    auto meshRegResult = resources.RegisterLoaded<MeshResource>(meshPath, MakeSingleSubmeshMesh());
+    assert(meshRegResult.IsOk());
+    const auto meshAssetId = duct::core::AssetId{1, 0};
+    auto meshAssetResult =
+        assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
+    assert(meshAssetResult.IsOk());
+
+    const auto texturePath = std::string{"/textures/white"};
+    auto textureRegResult =
+        resources.RegisterLoaded<duct::resource::TextureResource>(texturePath, MakeWhiteTexture());
+    assert(textureRegResult.IsOk());
+    const auto textureAssetId = duct::core::AssetId{2, 0};
+    auto textureAssetResult =
+        assets.RegisterAsset(textureAssetId, texturePath,
+                             ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+    assert(textureAssetResult.IsOk());
+
+    duct::resource::MaterialTextureSlots slots;
+    slots.albedoMap.assetId = textureAssetId;
+    duct::resource::MaterialResource material(duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}, 0.0f,
+                                              0.5f, 1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
+                                              slots);
+
+    const auto materialPath = std::string{"/materials/blue"};
+    auto materialRegResult = resources.RegisterLoaded<duct::resource::MaterialResource>(
+        materialPath, std::move(material));
+    assert(materialRegResult.IsOk());
+    const auto materialAssetId = duct::core::AssetId{3, 0};
+    auto materialAssetResult =
+        assets.RegisterAsset(materialAssetId, materialPath,
+                             ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    assert(materialAssetResult.IsOk());
+
+    auto entity = world.CreateEntity();
+    world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
+        float3{0.0f, 0.0f, 0.0f};
+    auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
+    assert(dirtyResult.IsOk());
+    auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    meshRenderer.visible = true;
+    meshRenderer.meshRef.assetId = meshAssetId;
+    meshRenderer.materialRef.assetId = materialAssetId;
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
+
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{});
+
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
+    auto result = renderer.OnUpdate();
+    assert(result.IsOk());
+
+    const auto& drawCommands = renderer.GetDrawCommands();
+    assert(drawCommands.size() == 1);
+    assert(drawCommands[0].materialDescriptorSet.IsValid());
+    assert((drawCommands[0].baseColorFactor == duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}));
+}
+
+// ===========================================================================
+// Corrupted non-null material refs surface errors instead of fallback
+// ===========================================================================
+
+void TestMaterialTypeMismatchReturnsError() {
+    duct::ecs::World world;
+
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+
+    const auto meshPath = std::string{"/meshes/type_mismatch_test"};
+    auto meshRegResult = resources.RegisterLoaded<MeshResource>(meshPath, MakeSingleSubmeshMesh());
+    assert(meshRegResult.IsOk());
+    const auto meshAssetId = duct::core::AssetId{1, 0};
+    auto meshAssetResult =
+        assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
+    assert(meshAssetResult.IsOk());
+
+    const auto materialAssetId = duct::core::AssetId{4, 0};
+    auto badMaterialAssetResult =
+        assets.RegisterAsset(materialAssetId, "/materials/wrong_type",
+                             ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+    assert(badMaterialAssetResult.IsOk());
+
+    auto entity = world.CreateEntity();
+    world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
+        float3{0.0f, 0.0f, 0.0f};
+    auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
+    assert(dirtyResult.IsOk());
+    auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    meshRenderer.visible = true;
+    meshRenderer.meshRef.assetId = meshAssetId;
+    meshRenderer.materialRef.assetId = materialAssetId;
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
+
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{});
+
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
+    auto result = renderer.OnUpdate();
+    assert(result.IsErr());
+    assert(result.GetError() == ErrorCode::ResourceTypeMismatch);
 }
 
 // ===========================================================================
@@ -577,9 +801,13 @@ void TestSceneRendererFreshDrawCommands() {
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
-    duct::scene_renderer::GpuMeshCache cache(device, *bridge);
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
 
-    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, cache);
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
     const auto& drawCommands = renderer.GetDrawCommands();
     assert(drawCommands.size() == 0);
 }
@@ -593,6 +821,8 @@ int main() {
     TestNullMeshRefSkipped();
     TestMissingRenderViewDataNoDrawCommands();
     TestMultipleSubmeshesProduceMultipleDrawCommands();
+    TestRegisteredMaterialAndAlbedoProduceDrawMaterialData();
+    TestMaterialTypeMismatchReturnsError();
     TestSceneRendererFreshDrawCommands();
     return 0;
 }

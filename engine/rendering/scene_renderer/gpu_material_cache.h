@@ -9,9 +9,16 @@
 #include <functional>
 #include <unordered_map>
 
-namespace duct::rhi { class RHIDevice; }
-namespace duct::gpu { class GPUResourceBridge; }
-namespace duct::resource { class MaterialResource; }
+namespace duct::rhi {
+class RHIDevice;
+}
+namespace duct::gpu {
+class GPUResourceBridge;
+}
+namespace duct::resource {
+class MaterialResource;
+class TextureResource;
+} // namespace duct::resource
 
 namespace duct::scene_renderer {
 
@@ -24,9 +31,8 @@ struct GpuMaterialEntry {
 };
 
 class GpuMaterialCache final {
-public:
-    GpuMaterialCache(rhi::RHIDevice& device,
-                     gpu::GPUResourceBridge& bridge,
+  public:
+    GpuMaterialCache(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge,
                      rhi::DescriptorLayoutHandle materialDescriptorLayout);
     ~GpuMaterialCache();
 
@@ -46,11 +52,23 @@ public:
     void DestroyAll() noexcept;
     [[nodiscard]] auto GetEntryCount() const noexcept -> std::size_t;
 
-private:
-    using KeyType = resource::ResourceHandle<resource::MaterialResource>;
+  private:
+    struct MaterialKey {
+        resource::ResourceHandle<resource::MaterialResource> material{};
+        resource::ResourceHandle<resource::TextureResource> albedoTexture{};
+
+        bool operator==(const MaterialKey&) const = default;
+    };
+
     struct KeyHash {
-        std::size_t operator()(const KeyType& k) const noexcept {
-            return typename KeyType::Hash{}(k);
+        std::size_t operator()(const MaterialKey& k) const noexcept {
+            const std::size_t materialHash =
+                typename resource::ResourceHandle<resource::MaterialResource>::Hash{}(k.material);
+            const std::size_t textureHash =
+                typename resource::ResourceHandle<resource::TextureResource>::Hash{}(
+                    k.albedoTexture);
+            return materialHash ^ (textureHash + 0x9e3779b97f4a7c15ULL + (materialHash << 6U) +
+                                   (materialHash >> 2U));
         }
     };
 
@@ -60,7 +78,7 @@ private:
     rhi::RHIDevice* device_ = nullptr;
     gpu::GPUResourceBridge* bridge_ = nullptr;
     rhi::DescriptorLayoutHandle materialDescriptorLayout_{};
-    std::unordered_map<KeyType, GpuMaterialEntry, KeyHash> cache_;
+    std::unordered_map<MaterialKey, GpuMaterialEntry, KeyHash> cache_;
     bool fallbackCreated_ = false;
     GpuMaterialEntry fallbackEntry_{};
 };

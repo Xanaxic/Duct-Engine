@@ -145,6 +145,10 @@ target_link_libraries(duct_test_textured_material_draw PRIVATE
 
 duct_set_target_warnings(duct_test_textured_material_draw)
 
+target_compile_definitions(duct_test_textured_material_draw PRIVATE
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+)
+
 add_test(NAME duct_test_textured_material_draw COMMAND duct_test_textured_material_draw)
 set_tests_properties(duct_test_textured_material_draw PROPERTIES
     LABELS "integration;vulkan;gpu;window"

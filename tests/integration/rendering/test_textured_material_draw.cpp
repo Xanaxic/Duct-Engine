@@ -33,10 +33,12 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -62,9 +64,9 @@
 namespace {
 
 using duct::ErrorCode;
+using duct::core::AssetId;
 using duct::math::float3;
 using duct::math::float4;
-using duct::core::AssetId;
 
 // ── Vulkan probe ────────────────────────────────────────────────────
 
@@ -77,18 +79,24 @@ using PFN_vkEnumeratePhysicalDevices_Proxy = VkResult(VKAPI_PTR*)(VkInstance, st
 struct VulkanLoader {
     ~VulkanLoader() {
 #ifdef DUCT_PLATFORM_WINDOWS
-        if (module_) FreeLibrary(static_cast<HMODULE>(module_));
+        if (module_)
+            FreeLibrary(static_cast<HMODULE>(module_));
 #endif
     }
 
     [[nodiscard]] bool Load() {
 #ifdef DUCT_PLATFORM_WINDOWS
         module_ = static_cast<void*>(LoadLibraryA("vulkan-1.dll"));
-        if (!module_) return false;
-        auto getProc = [this](const char* n) { return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module_), n)); };
+        if (!module_)
+            return false;
+        auto getProc = [this](const char* n) {
+            return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module_), n));
+        };
         createInstance_ = reinterpret_cast<PFN_vkCreateInstance_Proxy>(getProc("vkCreateInstance"));
-        destroyInstance_ = reinterpret_cast<PFN_vkDestroyInstance_Proxy>(getProc("vkDestroyInstance"));
-        enumeratePhysicalDevices_ = reinterpret_cast<PFN_vkEnumeratePhysicalDevices_Proxy>(getProc("vkEnumeratePhysicalDevices"));
+        destroyInstance_ =
+            reinterpret_cast<PFN_vkDestroyInstance_Proxy>(getProc("vkDestroyInstance"));
+        enumeratePhysicalDevices_ = reinterpret_cast<PFN_vkEnumeratePhysicalDevices_Proxy>(
+            getProc("vkEnumeratePhysicalDevices"));
         return createInstance_ && destroyInstance_ && enumeratePhysicalDevices_;
 #else
         createInstance_ = &vkCreateInstance;
@@ -105,9 +113,12 @@ struct VulkanLoader {
 };
 
 #ifdef DUCT_PLATFORM_WINDOWS
-VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn, const VkInstanceCreateInfo* ci, VkInstance* inst) {
-    __try { return fn(ci, nullptr, inst); }
-    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn, const VkInstanceCreateInfo* ci,
+                            VkInstance* inst) {
+    __try {
+        return fn(ci, nullptr, inst);
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
         return static_cast<VkResult>(0x7FFFFFFF);
     }
 }
@@ -137,12 +148,15 @@ LONG WINAPI VulkanCrashHandler(EXCEPTION_POINTERS*) {
 
     VkInstance instance = VK_NULL_HANDLE;
 #ifdef DUCT_PLATFORM_WINDOWS
-    const VkResult instanceResult = SafeCreateInstance(loader.createInstance_, &createInfo, &instance);
-    if (instanceResult == static_cast<VkResult>(0x7FFFFFFF)) return false;
+    const VkResult instanceResult =
+        SafeCreateInstance(loader.createInstance_, &createInfo, &instance);
+    if (instanceResult == static_cast<VkResult>(0x7FFFFFFF))
+        return false;
 #else
     const VkResult instanceResult = loader.createInstance_(&createInfo, nullptr, &instance);
 #endif
-    if (instanceResult != VK_SUCCESS) return false;
+    if (instanceResult != VK_SUCCESS)
+        return false;
 
     std::uint32_t deviceCount = 0;
     const VkResult enumResult = loader.enumeratePhysicalDevices_(instance, &deviceCount, nullptr);
@@ -153,13 +167,12 @@ LONG WINAPI VulkanCrashHandler(EXCEPTION_POINTERS*) {
 // ── Helpers ─────────────────────────────────────────────────────────
 
 void PrintError(std::string_view step, ErrorCode code, std::string_view message) {
-    std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n",
-                static_cast<int>(step.size()), step.data(),
-                static_cast<unsigned>(code), static_cast<int>(message.size()), message.data());
+    std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
+                step.data(), static_cast<unsigned>(code), static_cast<int>(message.size()),
+                message.data());
 }
 
-template <typename T>
-void PrintResultError(std::string_view step, const duct::Result<T>& r) {
+template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& r) {
     PrintError(step, r.GetError(), r.GetMessage());
 }
 
@@ -177,9 +190,9 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
 
     // Create a mesh.
     std::vector<duct::resource::StaticMeshVertex> verts = {
-        {{-0.5f, -0.5f, 0.0f}, {0,0,1}, {0,0}, {1,0,0,1}},
-        {{ 0.5f, -0.5f, 0.0f}, {0,0,1}, {1,0}, {1,0,0,1}},
-        {{ 0.0f,  0.5f, 0.0f}, {0,0,1}, {0.5f,1}, {1,0,0,1}},
+        {{-0.5f, -0.5f, 0.0f}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+        {{0.5f, -0.5f, 0.0f}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+        {{0.0f, 0.5f, 0.0f}, {0, 0, 1}, {0.5f, 1}, {1, 0, 0, 1}},
     };
     std::vector<std::uint32_t> indices = {0, 1, 2};
     std::vector<duct::resource::MeshResource::SubMesh> subMeshes = {{0, 3, 0}};
@@ -187,32 +200,50 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
 
     const AssetId meshAssetId{100, 0};
     constexpr const char* kMeshPath = "/test/t4_mesh.mesh";
-    assetRegistry.RegisterAsset(meshAssetId, kMeshPath,
+    auto registerMeshAssetResult = assetRegistry.RegisterAsset(
+        meshAssetId, kMeshPath,
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
-    registry.RegisterLoaded<duct::resource::MeshResource>(kMeshPath, std::move(mesh));
+    assert(registerMeshAssetResult.IsOk());
+    auto registerMeshResult =
+        registry.RegisterLoaded<duct::resource::MeshResource>(kMeshPath, std::move(mesh));
+    assert(registerMeshResult.IsOk());
 
     // ECS world
     duct::ecs::World world;
 
     auto entity = world.CreateEntity();
-    world.AddComponent<duct::scene::Transform>(entity, duct::scene::Transform{});
-    world.AddComponent<duct::scene::TransformDirty>(entity, duct::scene::TransformDirty{true});
-    world.AddComponent<duct::scene::LocalToWorld>(entity, duct::scene::LocalToWorld{});
+    auto transformResult =
+        world.AddComponent<duct::scene::Transform>(entity, duct::scene::Transform{});
+    assert(transformResult.IsOk());
+    auto dirtyResult =
+        world.AddComponent<duct::scene::TransformDirty>(entity, duct::scene::TransformDirty{true});
+    assert(dirtyResult.IsOk());
+    auto localToWorldResult =
+        world.AddComponent<duct::scene::LocalToWorld>(entity, duct::scene::LocalToWorld{});
+    assert(localToWorldResult.IsOk());
 
     duct::scene::MeshRenderer mr;
     mr.meshRef.assetId = meshAssetId;
     // materialRef left null — test fallback.
     mr.visible = true;
-    world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
+    auto meshRendererResult = world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
+    assert(meshRendererResult.IsOk());
 
     auto camEntity = world.CreateEntity();
-    world.AddComponent<duct::scene::Transform>(camEntity, duct::scene::Transform{{0,0,5}});
-    world.AddComponent<duct::scene::TransformDirty>(camEntity, duct::scene::TransformDirty{true});
-    world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
+    auto cameraTransformResult =
+        world.AddComponent<duct::scene::Transform>(camEntity, duct::scene::Transform{{0, 0, 5}});
+    assert(cameraTransformResult.IsOk());
+    auto cameraDirtyResult = world.AddComponent<duct::scene::TransformDirty>(
+        camEntity, duct::scene::TransformDirty{true});
+    assert(cameraDirtyResult.IsOk());
+    auto cameraLocalToWorldResult =
+        world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
+    assert(cameraLocalToWorldResult.IsOk());
 
     duct::scene_renderer::RenderCamera cam;
     cam.active = true;
-    world.AddComponent<duct::scene_renderer::RenderCamera>(camEntity, cam);
+    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(camEntity, cam);
+    assert(cameraResult.IsOk());
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -236,15 +267,8 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
 
     duct::scene_renderer::GpuMaterialCache matCache(device, bridge, matLayout);
 
-    // Reset registry (SceneRenderer takes it by ref; our local vfs is fine).
-    duct::io::VFS vfs;
-    duct::resource::ResourceRegistry localRegistry(vfs);
-    // Register the mesh into the local registry that SceneRenderer uses.
-    // Actually SceneRenderer was given external registry — we need to use the same one.
-    // For this test, just use the passed-in registry.
-
-    duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry,
-                                                  meshCache, texCache, matCache);
+    duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry, meshCache,
+                                                 texCache, matCache);
 
     auto result = renderer.OnUpdate();
     assert(result.IsOk());
@@ -254,7 +278,7 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
 
     // The draw command should use fallback material descriptor set.
     assert(cmds[0].materialDescriptorSet.IsValid());
-    assert(cmds[0].baseColorFactor == float4{1, 1, 1, 1});
+    assert((cmds[0].baseColorFactor == float4{1, 1, 1, 1}));
 
     // Destroy in order: material cache first (refs texture), then texture.
     matCache.DestroyAll();
@@ -263,6 +287,280 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     device.DestroyDescriptorLayout(matLayout);
 
     std::printf("[PASS] T4: FallbackMaterialOnNullRef\n");
+}
+
+// ── Test T5: Registered material + albedo texture reaches draw command ─────
+
+void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
+                                    duct::gpu::GPUResourceBridge& bridge,
+                                    duct::resource::ResourceRegistry& registry,
+                                    duct::resource::AssetRegistry& assetRegistry) {
+    std::printf("[TEST] T5: AlbedoTextureInDrawCommand\n");
+
+    std::vector<duct::resource::StaticMeshVertex> verts = {
+        {{-0.5f, -0.5f, 0.0f}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+        {{0.5f, -0.5f, 0.0f}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+        {{0.0f, 0.5f, 0.0f}, {0, 0, 1}, {0.5f, 1}, {1, 0, 0, 1}},
+    };
+    std::vector<std::uint32_t> indices = {0, 1, 2};
+    std::vector<duct::resource::MeshResource::SubMesh> subMeshes = {{0, 3, 0}};
+    duct::resource::MeshResource mesh(std::move(verts), std::move(indices), std::move(subMeshes));
+
+    const AssetId meshAssetId{200, 0};
+    constexpr const char* kMeshPath = "/test/t5_mesh.mesh";
+    auto registerMeshAssetResult = assetRegistry.RegisterAsset(
+        meshAssetId, kMeshPath,
+        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+    assert(registerMeshAssetResult.IsOk());
+    auto registerMeshResult =
+        registry.RegisterLoaded<duct::resource::MeshResource>(kMeshPath, std::move(mesh));
+    assert(registerMeshResult.IsOk());
+
+    std::vector<std::byte> pixels(4 * 4);
+    for (std::size_t i = 0; i < 4; ++i) {
+        pixels[i * 4 + 0] = static_cast<std::byte>(255);
+        pixels[i * 4 + 1] = static_cast<std::byte>(32);
+        pixels[i * 4 + 2] = static_cast<std::byte>(16);
+        pixels[i * 4 + 3] = static_cast<std::byte>(255);
+    }
+    duct::resource::TextureResource texture(2, 2, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                                            std::move(pixels));
+
+    const AssetId textureAssetId{201, 0};
+    constexpr const char* kTexturePath = "/test/t5_albedo.texture";
+    auto registerTextureAssetResult = assetRegistry.RegisterAsset(
+        textureAssetId, kTexturePath,
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+    assert(registerTextureAssetResult.IsOk());
+    auto registerTextureResult =
+        registry.RegisterLoaded<duct::resource::TextureResource>(kTexturePath, std::move(texture));
+    assert(registerTextureResult.IsOk());
+
+    duct::resource::MaterialTextureSlots slots;
+    slots.albedoMap.assetId = textureAssetId;
+    duct::resource::MaterialResource material(float4{0.25f, 0.5f, 0.75f, 1.0f}, 0.0f, 0.5f, 1.0f,
+                                              float3{0.0f, 0.0f, 0.0f}, slots);
+
+    const AssetId materialAssetId{202, 0};
+    constexpr const char* kMaterialPath = "/test/t5_material.material";
+    auto registerMaterialAssetResult = assetRegistry.RegisterAsset(
+        materialAssetId, kMaterialPath,
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    assert(registerMaterialAssetResult.IsOk());
+    auto registerMaterialResult = registry.RegisterLoaded<duct::resource::MaterialResource>(
+        kMaterialPath, std::move(material));
+    assert(registerMaterialResult.IsOk());
+
+    duct::ecs::World world;
+
+    auto entity = world.CreateEntity();
+    auto transformResult =
+        world.AddComponent<duct::scene::Transform>(entity, duct::scene::Transform{});
+    assert(transformResult.IsOk());
+    auto dirtyResult =
+        world.AddComponent<duct::scene::TransformDirty>(entity, duct::scene::TransformDirty{true});
+    assert(dirtyResult.IsOk());
+    auto localToWorldResult =
+        world.AddComponent<duct::scene::LocalToWorld>(entity, duct::scene::LocalToWorld{});
+    assert(localToWorldResult.IsOk());
+
+    duct::scene::MeshRenderer mr;
+    mr.meshRef.assetId = meshAssetId;
+    mr.materialRef.assetId = materialAssetId;
+    mr.visible = true;
+    auto meshRendererResult = world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
+    assert(meshRendererResult.IsOk());
+
+    auto camEntity = world.CreateEntity();
+    auto cameraTransformResult =
+        world.AddComponent<duct::scene::Transform>(camEntity, duct::scene::Transform{{0, 0, 5}});
+    assert(cameraTransformResult.IsOk());
+    auto cameraDirtyResult = world.AddComponent<duct::scene::TransformDirty>(
+        camEntity, duct::scene::TransformDirty{true});
+    assert(cameraDirtyResult.IsOk());
+    auto cameraLocalToWorldResult =
+        world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
+    assert(cameraLocalToWorldResult.IsOk());
+
+    duct::scene_renderer::RenderCamera cam;
+    cam.active = true;
+    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(camEntity, cam);
+    assert(cameraResult.IsOk());
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
+    duct::scene_renderer::RenderCameraSystem camSys(world);
+    camSys.OnUpdate();
+
+    duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
+    duct::scene_renderer::GpuTextureCache texCache(device, bridge);
+
+    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
+        {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+        {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+    }};
+    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    layoutDesc.bindings = bindings;
+    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
+    assert(layoutResult.IsOk());
+    auto matLayout = std::move(layoutResult).Unwrap();
+
+    duct::scene_renderer::GpuMaterialCache matCache(device, bridge, matLayout);
+    duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry, meshCache,
+                                                 texCache, matCache);
+
+    auto result = renderer.OnUpdate();
+    assert(result.IsOk());
+
+    const auto& cmds = renderer.GetDrawCommands();
+    assert(cmds.size() == 1);
+    assert(cmds[0].materialDescriptorSet.IsValid());
+    assert((cmds[0].baseColorFactor == float4{0.25f, 0.5f, 0.75f, 1.0f}));
+
+    matCache.DestroyAll();
+    texCache.DestroyAll();
+    meshCache.DestroyAll();
+    device.DestroyDescriptorLayout(matLayout);
+
+    std::printf("[PASS] T5: AlbedoTextureInDrawCommand\n");
+}
+
+// ── Test T6: Multiple materials produce distinct draw material data ─────────
+
+void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge,
+                           duct::resource::ResourceRegistry& registry,
+                           duct::resource::AssetRegistry& assetRegistry) {
+    std::printf("[TEST] T6: MultiMaterialDraw\n");
+
+    std::vector<duct::resource::StaticMeshVertex> verts = {
+        {{-0.5f, -0.5f, 0.0f}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+        {{0.5f, -0.5f, 0.0f}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+        {{0.0f, 0.5f, 0.0f}, {0, 0, 1}, {0.5f, 1}, {1, 0, 0, 1}},
+    };
+    std::vector<std::uint32_t> indices = {0, 1, 2};
+    std::vector<duct::resource::MeshResource::SubMesh> subMeshes = {{0, 3, 0}};
+    duct::resource::MeshResource mesh(std::move(verts), std::move(indices), std::move(subMeshes));
+
+    const AssetId meshAssetId{300, 0};
+    constexpr const char* kMeshPath = "/test/t6_mesh.mesh";
+    auto registerMeshAssetResult = assetRegistry.RegisterAsset(
+        meshAssetId, kMeshPath,
+        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+    assert(registerMeshAssetResult.IsOk());
+    auto registerMeshResult =
+        registry.RegisterLoaded<duct::resource::MeshResource>(kMeshPath, std::move(mesh));
+    assert(registerMeshResult.IsOk());
+
+    const AssetId redMaterialAssetId{301, 0};
+    constexpr const char* kRedMaterialPath = "/test/t6_red.material";
+    duct::resource::MaterialResource redMaterial(float4{1.0f, 0.0f, 0.0f, 1.0f}, 0.0f, 0.5f);
+    auto registerRedAssetResult = assetRegistry.RegisterAsset(
+        redMaterialAssetId, kRedMaterialPath,
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    assert(registerRedAssetResult.IsOk());
+    auto registerRedResult = registry.RegisterLoaded<duct::resource::MaterialResource>(
+        kRedMaterialPath, std::move(redMaterial));
+    assert(registerRedResult.IsOk());
+
+    const AssetId greenMaterialAssetId{302, 0};
+    constexpr const char* kGreenMaterialPath = "/test/t6_green.material";
+    duct::resource::MaterialResource greenMaterial(float4{0.0f, 1.0f, 0.0f, 1.0f}, 0.0f, 0.5f);
+    auto registerGreenAssetResult = assetRegistry.RegisterAsset(
+        greenMaterialAssetId, kGreenMaterialPath,
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    assert(registerGreenAssetResult.IsOk());
+    auto registerGreenResult = registry.RegisterLoaded<duct::resource::MaterialResource>(
+        kGreenMaterialPath, std::move(greenMaterial));
+    assert(registerGreenResult.IsOk());
+
+    duct::ecs::World world;
+
+    auto addRenderable = [&world, meshAssetId](AssetId materialAssetId, float x) {
+        auto entity = world.CreateEntity();
+        duct::scene::Transform transform;
+        transform.position = float3{x, 0.0f, 0.0f};
+        auto transformResult = world.AddComponent<duct::scene::Transform>(entity, transform);
+        assert(transformResult.IsOk());
+        auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(
+            entity, duct::scene::TransformDirty{true});
+        assert(dirtyResult.IsOk());
+        auto localToWorldResult =
+            world.AddComponent<duct::scene::LocalToWorld>(entity, duct::scene::LocalToWorld{});
+        assert(localToWorldResult.IsOk());
+
+        duct::scene::MeshRenderer mr;
+        mr.meshRef.assetId = meshAssetId;
+        mr.materialRef.assetId = materialAssetId;
+        mr.visible = true;
+        auto meshRendererResult = world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
+        assert(meshRendererResult.IsOk());
+    };
+
+    addRenderable(redMaterialAssetId, -1.0f);
+    addRenderable(greenMaterialAssetId, 1.0f);
+
+    auto camEntity = world.CreateEntity();
+    auto cameraTransformResult =
+        world.AddComponent<duct::scene::Transform>(camEntity, duct::scene::Transform{{0, 0, 5}});
+    assert(cameraTransformResult.IsOk());
+    auto cameraDirtyResult = world.AddComponent<duct::scene::TransformDirty>(
+        camEntity, duct::scene::TransformDirty{true});
+    assert(cameraDirtyResult.IsOk());
+    auto cameraLocalToWorldResult =
+        world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
+    assert(cameraLocalToWorldResult.IsOk());
+
+    duct::scene_renderer::RenderCamera cam;
+    cam.active = true;
+    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(camEntity, cam);
+    assert(cameraResult.IsOk());
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
+    duct::scene_renderer::RenderCameraSystem camSys(world);
+    camSys.OnUpdate();
+
+    duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
+    duct::scene_renderer::GpuTextureCache texCache(device, bridge);
+
+    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
+        {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+        {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+    }};
+    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    layoutDesc.bindings = bindings;
+    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
+    assert(layoutResult.IsOk());
+    auto matLayout = std::move(layoutResult).Unwrap();
+
+    duct::scene_renderer::GpuMaterialCache matCache(device, bridge, matLayout);
+    duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry, meshCache,
+                                                 texCache, matCache);
+
+    auto result = renderer.OnUpdate();
+    assert(result.IsOk());
+
+    const auto& cmds = renderer.GetDrawCommands();
+    assert(cmds.size() == 2);
+    assert(cmds[0].materialDescriptorSet.IsValid());
+    assert(cmds[1].materialDescriptorSet.IsValid());
+    assert(cmds[0].materialDescriptorSet != cmds[1].materialDescriptorSet);
+
+    bool sawRed = false;
+    bool sawGreen = false;
+    for (const auto& cmd : cmds) {
+        sawRed = sawRed || (cmd.baseColorFactor == float4{1.0f, 0.0f, 0.0f, 1.0f});
+        sawGreen = sawGreen || (cmd.baseColorFactor == float4{0.0f, 1.0f, 0.0f, 1.0f});
+    }
+    assert(sawRed);
+    assert(sawGreen);
+
+    matCache.DestroyAll();
+    texCache.DestroyAll();
+    meshCache.DestroyAll();
+    device.DestroyDescriptorLayout(matLayout);
+
+    std::printf("[PASS] T6: MultiMaterialDraw\n");
 }
 
 } // namespace
@@ -344,6 +642,8 @@ int main() {
 
     // ── Run Test ────────────────────────────────────────────────────
     TestFallbackMaterialOnNullRef(*device, *bridge, registry, assetRegistry);
+    TestAlbedoTextureInDrawCommand(*device, *bridge, registry, assetRegistry);
+    TestMultiMaterialDraw(*device, *bridge, registry, assetRegistry);
 
     // ── Cleanup ─────────────────────────────────────────────────────
     device->WaitIdle();

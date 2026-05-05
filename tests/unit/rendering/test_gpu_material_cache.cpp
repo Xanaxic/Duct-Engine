@@ -56,7 +56,7 @@ struct MockDescriptorSet {
 };
 
 class MockDevice final : public duct::rhi::RHIDevice {
-public:
+  public:
     MockDevice() {
         buffers_.emplace_back();
         textures_.emplace_back();
@@ -67,8 +67,10 @@ public:
     [[nodiscard]] auto CreateBuffer(const duct::rhi::BufferDesc& desc)
         -> duct::Result<duct::rhi::BufferHandle> override {
         std::uint32_t idx = nextBufIdx_++;
-        if (idx >= buffers_.size()) buffers_.resize(idx + 1);
-        buffers_[idx] = MockBuffer{desc, std::vector<std::byte>(static_cast<std::size_t>(desc.size)), false};
+        if (idx >= buffers_.size())
+            buffers_.resize(idx + 1);
+        buffers_[idx] =
+            MockBuffer{desc, std::vector<std::byte>(static_cast<std::size_t>(desc.size)), false};
         return duct::Result<duct::rhi::BufferHandle>::Ok(duct::rhi::BufferHandle(idx, 1));
     }
 
@@ -79,7 +81,8 @@ public:
 
     [[nodiscard]] auto GetBufferInfo(duct::rhi::BufferHandle handle) const
         -> duct::Result<duct::rhi::BufferInfo> override {
-        if (!handle.IsValid() || handle.index >= buffers_.size() || buffers_[handle.index].destroyed)
+        if (!handle.IsValid() || handle.index >= buffers_.size() ||
+            buffers_[handle.index].destroyed)
             return duct::Result<duct::rhi::BufferInfo>::Err(ErrorCode::InvalidData, "mock");
         const auto& mb = buffers_[handle.index];
         return duct::Result<duct::rhi::BufferInfo>::Ok(
@@ -88,7 +91,8 @@ public:
 
     [[nodiscard]] auto WriteBuffer(duct::rhi::BufferHandle handle, std::uint64_t offset,
                                    std::span<const std::byte> data) -> duct::Result<void> override {
-        if (!handle.IsValid() || handle.index >= buffers_.size() || buffers_[handle.index].destroyed)
+        if (!handle.IsValid() || handle.index >= buffers_.size() ||
+            buffers_[handle.index].destroyed)
             return duct::Result<void>::Err(ErrorCode::InvalidData, "mock");
         auto& s = buffers_[handle.index].storage;
         if (offset + data.size() > s.size())
@@ -115,7 +119,8 @@ public:
     [[nodiscard]] auto CreateTexture(const duct::rhi::TextureDesc& desc)
         -> duct::Result<duct::rhi::TextureHandle> override {
         std::uint32_t idx = nextTexIdx_++;
-        if (idx >= textures_.size()) textures_.resize(idx + 1);
+        if (idx >= textures_.size())
+            textures_.resize(idx + 1);
         textures_[idx] = MockTexture{desc, false};
         return duct::Result<duct::rhi::TextureHandle>::Ok(duct::rhi::TextureHandle(idx, 1));
     }
@@ -128,7 +133,8 @@ public:
     [[nodiscard]] auto CreateSampler(const duct::rhi::SamplerDesc& desc)
         -> duct::Result<duct::rhi::SamplerHandle> override {
         std::uint32_t idx = nextSamplerIdx_++;
-        if (idx >= samplers_.size()) samplers_.resize(idx + 1);
+        if (idx >= samplers_.size())
+            samplers_.resize(idx + 1);
         samplers_[idx] = MockSampler{desc, false};
         return duct::Result<duct::rhi::SamplerHandle>::Ok(duct::rhi::SamplerHandle(idx, 1));
     }
@@ -151,7 +157,8 @@ public:
         -> duct::Result<duct::rhi::DescriptorSetHandle> override {
         ++allocDescSetCount_;
         std::uint32_t idx = nextDescSetIdx_++;
-        if (idx >= descSets_.size()) descSets_.resize(idx + 1);
+        if (idx >= descSets_.size())
+            descSets_.resize(idx + 1);
         descSets_[idx] = MockDescriptorSet{layout.index, false};
         return duct::Result<duct::rhi::DescriptorSetHandle>::Ok(
             duct::rhi::DescriptorSetHandle(idx, 1));
@@ -212,7 +219,7 @@ public:
         return index < descSets_.size() && descSets_[index].freed;
     }
 
-private:
+  private:
     std::vector<MockBuffer> buffers_{};
     std::vector<MockTexture> textures_{};
     std::vector<MockSampler> samplers_{};
@@ -232,7 +239,9 @@ private:
 // Helper: create a dummy GpuTextureEntry with real GPU handles
 // ===========================================================================
 
-[[nodiscard]] auto MakeTextureEntry(MockDevice& device)
+[[nodiscard]] auto
+MakeTextureEntry(MockDevice& device,
+                 ResourceHandle<TextureResource> resourceHandle = ResourceHandle<TextureResource>{})
     -> GpuTextureEntry {
     GpuTextureEntry entry;
 
@@ -255,6 +264,7 @@ private:
     auto samplerResult = device.CreateSampler(samplerDesc);
     assert(samplerResult.IsOk());
     entry.sampler = std::move(samplerResult).Unwrap();
+    entry.resourceHandle = resourceHandle;
 
     return entry;
 }
@@ -352,9 +362,11 @@ void TestMaterialCacheHit() {
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
     std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
-        {.binding = 0, .type = duct::rhi::DescriptorType::UniformBuffer,
+        {.binding = 0,
+         .type = duct::rhi::DescriptorType::UniformBuffer,
          .stages = duct::rhi::ShaderStageMask::Fragment},
-        {.binding = 1, .type = duct::rhi::DescriptorType::CombinedImageSampler,
+        {.binding = 1,
+         .type = duct::rhi::DescriptorType::CombinedImageSampler,
          .stages = duct::rhi::ShaderStageMask::Fragment},
     }};
     duct::rhi::DescriptorLayoutDesc layoutDesc;
@@ -385,6 +397,52 @@ void TestMaterialCacheHit() {
 }
 
 // ===========================================================================
+// U9: Material cache key includes albedo identity
+// ===========================================================================
+
+void TestMaterialCacheKeyIncludesAlbedoIdentity() {
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+
+    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
+        {.binding = 0,
+         .type = duct::rhi::DescriptorType::UniformBuffer,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+        {.binding = 1,
+         .type = duct::rhi::DescriptorType::CombinedImageSampler,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+    }};
+    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    layoutDesc.bindings = bindings;
+    auto layout = std::move(device.CreateDescriptorLayout(layoutDesc).Unwrap());
+
+    auto fallbackTex = MakeTextureEntry(device);
+    auto uploadedTex = MakeTextureEntry(device, ResourceHandle<TextureResource>{2, 1});
+    duct::scene_renderer::GpuMaterialCache cache(device, *bridge, layout);
+
+    MaterialResource mat({0.3f, 0.4f, 0.5f, 1.0f}, 0.0f, 0.5f);
+    auto materialHandle = ResourceHandle<MaterialResource>{1, 1};
+
+    auto fallbackResult = cache.GetOrUpload(materialHandle, mat, fallbackTex);
+    assert(fallbackResult.IsOk());
+    const auto& fallbackEntry = fallbackResult.Unwrap().get();
+
+    auto uploadedResult = cache.GetOrUpload(materialHandle, mat, uploadedTex);
+    assert(uploadedResult.IsOk());
+    const auto& uploadedEntry = uploadedResult.Unwrap().get();
+
+    assert(fallbackEntry.descriptorSet != uploadedEntry.descriptorSet);
+    assert(fallbackEntry.materialUBO != uploadedEntry.materialUBO);
+    assert(cache.GetEntryCount() == 2);
+
+    const auto allocBefore = device.GetAllocDescSetCount();
+    auto uploadedHit = cache.GetOrUpload(materialHandle, mat, uploadedTex);
+    assert(uploadedHit.IsOk());
+    assert(uploadedHit.Unwrap().get().descriptorSet == uploadedEntry.descriptorSet);
+    assert(device.GetAllocDescSetCount() == allocBefore);
+}
+
+// ===========================================================================
 // Non-copyable / non-movable
 // ===========================================================================
 
@@ -401,6 +459,7 @@ int main() {
     TestFallbackMaterialEntry();
     TestMaterialBindsAlbedoTexture();
     TestMaterialCacheHit();
+    TestMaterialCacheKeyIncludesAlbedoIdentity();
     TestNonCopyableNonMovable();
     return 0;
 }

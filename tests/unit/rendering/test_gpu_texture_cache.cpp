@@ -57,7 +57,7 @@ struct MockDescriptorSet {
 };
 
 class MockDevice final : public duct::rhi::RHIDevice {
-public:
+  public:
     MockDevice() {
         buffers_.emplace_back();
         textures_.emplace_back();
@@ -75,8 +75,10 @@ public:
             return duct::Result<duct::rhi::BufferHandle>::Err(ErrorCode::InvalidData, "mock");
         }
         std::uint32_t idx = nextBufIdx_++;
-        if (idx >= buffers_.size()) buffers_.resize(idx + 1);
-        buffers_[idx] = MockBuffer{desc, std::vector<std::byte>(static_cast<std::size_t>(desc.size)), false};
+        if (idx >= buffers_.size())
+            buffers_.resize(idx + 1);
+        buffers_[idx] =
+            MockBuffer{desc, std::vector<std::byte>(static_cast<std::size_t>(desc.size)), false};
         return duct::Result<duct::rhi::BufferHandle>::Ok(duct::rhi::BufferHandle(idx, 1));
     }
 
@@ -87,7 +89,8 @@ public:
 
     [[nodiscard]] auto GetBufferInfo(duct::rhi::BufferHandle handle) const
         -> duct::Result<duct::rhi::BufferInfo> override {
-        if (!handle.IsValid() || handle.index >= buffers_.size() || buffers_[handle.index].destroyed)
+        if (!handle.IsValid() || handle.index >= buffers_.size() ||
+            buffers_[handle.index].destroyed)
             return duct::Result<duct::rhi::BufferInfo>::Err(ErrorCode::InvalidData, "mock");
         const auto& mb = buffers_[handle.index];
         return duct::Result<duct::rhi::BufferInfo>::Ok(
@@ -96,7 +99,8 @@ public:
 
     [[nodiscard]] auto WriteBuffer(duct::rhi::BufferHandle handle, std::uint64_t offset,
                                    std::span<const std::byte> data) -> duct::Result<void> override {
-        if (!handle.IsValid() || handle.index >= buffers_.size() || buffers_[handle.index].destroyed)
+        if (!handle.IsValid() || handle.index >= buffers_.size() ||
+            buffers_[handle.index].destroyed)
             return duct::Result<void>::Err(ErrorCode::InvalidData, "mock");
         auto& s = buffers_[handle.index].storage;
         if (offset + data.size() > s.size())
@@ -108,7 +112,8 @@ public:
     [[nodiscard]] auto CopyBuffer(duct::rhi::BufferHandle src, duct::rhi::BufferHandle dst,
                                   std::uint64_t srcOff, std::uint64_t dstOff, std::uint64_t size)
         -> duct::Result<void> override {
-        if (!src.IsValid() || !dst.IsValid()) return duct::Result<void>::Err(ErrorCode::InvalidData, "mock");
+        if (!src.IsValid() || !dst.IsValid())
+            return duct::Result<void>::Err(ErrorCode::InvalidData, "mock");
         auto& sS = buffers_[src.index].storage;
         auto& dS = buffers_[dst.index].storage;
         if (srcOff + size > sS.size() || dstOff + size > dS.size())
@@ -127,7 +132,8 @@ public:
             return duct::Result<duct::rhi::TextureHandle>::Err(ErrorCode::InvalidData, "mock");
         }
         std::uint32_t idx = nextTexIdx_++;
-        if (idx >= textures_.size()) textures_.resize(idx + 1);
+        if (idx >= textures_.size())
+            textures_.resize(idx + 1);
         textures_[idx] = MockTexture{desc, {}, false};
         return duct::Result<duct::rhi::TextureHandle>::Ok(duct::rhi::TextureHandle(idx, 1));
     }
@@ -147,7 +153,8 @@ public:
             return duct::Result<duct::rhi::SamplerHandle>::Err(ErrorCode::InvalidData, "mock");
         }
         std::uint32_t idx = nextSamplerIdx_++;
-        if (idx >= samplers_.size()) samplers_.resize(idx + 1);
+        if (idx >= samplers_.size())
+            samplers_.resize(idx + 1);
         samplers_[idx] = MockSampler{desc, false};
         return duct::Result<duct::rhi::SamplerHandle>::Ok(duct::rhi::SamplerHandle(idx, 1));
     }
@@ -159,9 +166,10 @@ public:
 
     // ── CopyBufferToTexture ─────────────────────────────────────────
 
-    [[nodiscard]] auto CopyBufferToTexture(
-        duct::rhi::BufferHandle src, duct::rhi::TextureHandle dst,
-        const duct::rhi::BufferTextureCopyRegion& region) -> duct::Result<void> override {
+    [[nodiscard]] auto CopyBufferToTexture(duct::rhi::BufferHandle src,
+                                           duct::rhi::TextureHandle dst,
+                                           const duct::rhi::BufferTextureCopyRegion& region)
+        -> duct::Result<void> override {
         ++copyToTexCount_;
         if (failNextCopyBufferToTexture_) {
             failNextCopyBufferToTexture_ = false;
@@ -172,9 +180,10 @@ public:
         // Simulate: copy source buffer bytes into texture storage.
         const auto& srcBuf = buffers_[src.index];
         auto& tex = textures_[dst.index];
-        std::size_t copySize = static_cast<std::size_t>(region.width) *
-                               static_cast<std::size_t>(region.height) * 4;
-        if (tex.storage.size() < copySize) tex.storage.resize(copySize);
+        std::size_t copySize =
+            static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height) * 4;
+        if (tex.storage.size() < copySize)
+            tex.storage.resize(copySize);
         std::memcpy(tex.storage.data(), srcBuf.storage.data() + region.bufferOffset, copySize);
         return duct::Result<void>::Ok();
     }
@@ -184,7 +193,8 @@ public:
     [[nodiscard]] auto CreateDescriptorLayout(const duct::rhi::DescriptorLayoutDesc& desc)
         -> duct::Result<duct::rhi::DescriptorLayoutHandle> override {
         std::uint32_t idx = nextLayoutIdx_++;
-        if (idx >= layouts_.size()) layouts_.resize(idx + 1);
+        if (idx >= layouts_.size())
+            layouts_.resize(idx + 1);
         layouts_[idx] = MockDescriptorLayout{desc, false};
         return duct::Result<duct::rhi::DescriptorLayoutHandle>::Ok(
             duct::rhi::DescriptorLayoutHandle(idx, 1));
@@ -200,7 +210,8 @@ public:
     [[nodiscard]] auto AllocateDescriptorSet(duct::rhi::DescriptorLayoutHandle layout)
         -> duct::Result<duct::rhi::DescriptorSetHandle> override {
         std::uint32_t idx = nextDescSetIdx_++;
-        if (idx >= descSets_.size()) descSets_.resize(idx + 1);
+        if (idx >= descSets_.size())
+            descSets_.resize(idx + 1);
         descSets_[idx] = MockDescriptorSet{layout.index, {}, false};
         return duct::Result<duct::rhi::DescriptorSetHandle>::Ok(
             duct::rhi::DescriptorSetHandle(idx, 1));
@@ -280,7 +291,7 @@ public:
         return index < samplers_.size() && samplers_[index].destroyed;
     }
 
-private:
+  private:
     std::vector<MockBuffer> buffers_{};
     std::vector<MockTexture> textures_{};
     std::vector<MockSampler> samplers_{};
@@ -309,8 +320,8 @@ private:
 // ===========================================================================
 
 [[nodiscard]] auto MakeTestTexture(std::uint32_t w, std::uint32_t h,
-                                    duct::resource::TextureFormat fmt,
-                                    std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a)
+                                   duct::resource::TextureFormat fmt, std::uint8_t r,
+                                   std::uint8_t g, std::uint8_t b, std::uint8_t a)
     -> TextureResource {
     std::vector<std::byte> pixels(w * h * 4);
     for (std::uint32_t i = 0; i < w * h; ++i) {
@@ -334,8 +345,7 @@ void TestUploadValidTexture() {
 
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
 
-    auto tex = MakeTestTexture(2, 2, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                                255, 0, 0, 255);
+    auto tex = MakeTestTexture(2, 2, duct::resource::TextureFormat::R8G8B8A8_UNorm, 255, 0, 0, 255);
     auto handle = ResourceHandle<TextureResource>{1, 1};
 
     auto result = cache.GetOrUpload(handle, tex);
@@ -357,8 +367,7 @@ void TestTextureCacheHit() {
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
 
-    auto tex = MakeTestTexture(2, 2, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                                255, 0, 0, 255);
+    auto tex = MakeTestTexture(2, 2, duct::resource::TextureFormat::R8G8B8A8_UNorm, 255, 0, 0, 255);
     auto handle = ResourceHandle<TextureResource>{1, 1};
 
     auto r1 = cache.GetOrUpload(handle, tex);
@@ -408,6 +417,46 @@ void TestFallbackEntryReused() {
 }
 
 // ===========================================================================
+// U4: Upload failure cleans up the partially-created GPU texture
+// ===========================================================================
+
+void TestUploadFailureCleansUpTexture() {
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    duct::scene_renderer::GpuTextureCache cache(device, *bridge);
+
+    auto tex =
+        MakeTestTexture(2, 2, duct::resource::TextureFormat::R8G8B8A8_UNorm, 255, 255, 255, 255);
+    auto handle = ResourceHandle<TextureResource>{1, 1};
+
+    device.SetFailNextCopyBufferToTexture(true);
+
+    auto result = cache.GetOrUpload(handle, tex);
+    assert(result.IsErr());
+    assert(result.GetError() == ErrorCode::InvalidData);
+    assert(device.GetTextureCreateCount() == 1);
+    assert(device.GetTextureDestroyed(1));
+    assert(device.GetSamplerCreateCount() == 0);
+    assert(cache.GetEntryCount() == 0);
+}
+
+void TestUnsupportedTextureFormatRejected() {
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    duct::scene_renderer::GpuTextureCache cache(device, *bridge);
+
+    TextureResource tex;
+    auto handle = ResourceHandle<TextureResource>{1, 1};
+
+    auto result = cache.GetOrUpload(handle, tex);
+    assert(result.IsErr());
+    assert(result.GetError() == ErrorCode::InvalidData);
+    assert(device.GetTextureCreateCount() == 0);
+    assert(device.GetSamplerCreateCount() == 0);
+    assert(cache.GetEntryCount() == 0);
+}
+
+// ===========================================================================
 // Non-copyable / non-movable
 // ===========================================================================
 
@@ -424,6 +473,8 @@ int main() {
     TestUploadValidTexture();
     TestTextureCacheHit();
     TestFallbackEntryReused();
+    TestUploadFailureCleansUpTexture();
+    TestUnsupportedTextureFormatRejected();
     TestNonCopyableNonMovable();
     return 0;
 }

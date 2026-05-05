@@ -4,7 +4,7 @@
 
 数据来源：逐个读取 `docs/architecture/` 下所有模块文档的「依赖」章节，结合 `00-overview.md` 层级模型校正。
 
-当前已实现并与 CMake 对齐的库/可执行文件 target：`duct_core`、`duct_platform`、`duct_rhi`、`duct_frame_graph`、`duct_gpu_bridge`、`duct_gpu_upload`、`duct_ecs`、`duct_serialization`、`duct_resource`、`duct_scene`、`duct_application`、`duct_runtime`、`duct_editor`。
+当前已实现并与 CMake 对齐的库/可执行文件 target：`duct_core`、`duct_platform`、`duct_rhi`、`duct_frame_graph`、`duct_gpu_bridge`、`duct_gpu_upload`、`duct_ecs`、`duct_serialization`、`duct_resource`、`duct_scene`、`duct_scene_renderer`、`duct_application`、`duct_runtime`、`duct_editor`。
 
 > **⚠ 关键变更**：原单体 `duct_renderer` 已拆分为 `duct_rhi` + `duct_frame_graph` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess`。旧引用均无效。见 §7 废弃模块。
 
@@ -25,7 +25,7 @@
 | 9 | Post-Processing | L4 | `02-systems/16-post-processing.md` | `duct_postprocess` | `duct_rhi` | Bloom、TAA、DOF、SSAO、SSR、Tonemapping |
 | 10 | Scene | L5 | `02-systems/05-scene-world.md` | `duct_scene` | `duct_ecs`, `duct_serialization`, `duct_resource` | Transform 层级、SceneWorld、Transform 序列化、MeshRenderer；通过依赖项传递获得 Core |
 | 11 | VFX | L5 | `02-systems/vfx-particles.md` | `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | GPU Compute 粒子、Emitter ECS、CPU 回退 |
-| 12 | Scene Renderer | L5 | `01-core/03c-rendering-scene.md` | `duct_scene_renderer` | **v0 当前：** `duct_core`, `duct_rhi`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_resource`, `duct_scene`<br>**完整规划：** `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | PBR、GPU Culling、Lighting、Visibility Buffer。v0 已落地 SceneRenderPath + RenderCameraSystem + GpuMeshCache + SceneRenderer；自身不直接接入 serialization/material descriptors |
+| 12 | Scene Renderer | L5 | `01-core/03c-rendering-scene.md` | `duct_scene_renderer` | **v0 当前：** `duct_core`, `duct_rhi`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_resource`, `duct_scene`<br>**完整规划：** `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | PBR、GPU Culling、Lighting、Visibility Buffer。v0 已落地 SceneRenderPath + RenderCameraSystem + GpuMeshCache + GpuTextureCache + GpuMaterialCache + SceneRenderer；当前支持 opaque baseColor × albedo texture material descriptors，不直接接入 serialization |
 | 13 | Physics | L6 | `02-systems/07-physics.md` | `duct_physics` | `duct_ecs`, `duct_scene`, `duct_core` | Jolt Physics、RigidBody、Collider |
 | 14 | Animation | L6 | `02-systems/08-animation.md` | `duct_animation` | `duct_ecs`, `duct_rhi`, `duct_resource` | 骨骼动画、BlendTree、GPU Skinning |
 | 15 | Camera | L6 | `02-systems/24-camera.md` | `duct_camera` | `duct_ecs`, `duct_scene`, `duct_rhi` | FPS/TPS/Orbit/Cinemachine、Blending |
@@ -413,6 +413,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 
 | 日期 | 变更 | 说明 |
 |------|------|------|
+| 2026-05-05 | Batch 10 Scene Textured Material v0 落地 | `duct_scene_renderer` 接入 frame UBO、material UBO、albedo combined image sampler、`GpuTextureCache`、`GpuMaterialCache` 和 per-draw material descriptor set；shader 从硬编码颜色改为 `baseColorFactor * albedoTexture`。当前仍为 opaque v0，不新增 `.ducttexture`/`.ductmaterial` 格式，不接入 serialization 或 bindless |
 | 2026-05-04 | Batch 7 Scene Renderer v0 落地 | 新增 `duct_scene_renderer`（SceneRenderPath、RenderCameraSystem、GpuMeshCache、SceneRenderer），接入 RHI indexed draw / push constants、programmatic mesh scene、`rendering.mode = "scene"`、默认禁用的 scene renderer GPU/window integration test。v0 不直接链接 `duct_serialization`，不接入 material descriptors |
 | 2026-05-04 | Batch 8 Asset Importer v0 落地 | 新增 `duct_asset_importer_core`（STATIC，Assimp 后端 Private Link，ImportMesh() → MeshResource）和 `duct_asset_importer`（CLI executable）。`.ductmesh` v0 二进制格式落地（WriteMeshToBytes/LoadFromBytes），`.gltf`/`.glb` import → `.ductmesh` write → LoadFromBytes roundtrip 已验证。当前 `ctest --preset debug -N` 注册 101 个 CTest entries，96 个默认启用，5 个 GPU/window integration 测试默认 disabled |
 | 2026-05-04 | GPU Upload v0 落地 | `duct_gpu_upload` 新增，Layer L2b：CPU-resource to GPU buffer upload glue（MeshResource → GpuMeshBuffers）。依赖 `duct_core`、`duct_resource`、`duct_gpu_bridge`、`duct_rhi`。提供 `GpuMeshBuffers`、`ValidateMeshForUpload`、`UploadMeshBuffers`、`DestroyMeshBuffers` |

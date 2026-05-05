@@ -8,19 +8,26 @@
 #include <functional>
 #include <unordered_map>
 
-namespace duct::rhi { class RHIDevice; }
-namespace duct::gpu { class GPUResourceBridge; }
-namespace duct::resource { class TextureResource; }
+namespace duct::rhi {
+class RHIDevice;
+}
+namespace duct::gpu {
+class GPUResourceBridge;
+}
+namespace duct::resource {
+class TextureResource;
+}
 
 namespace duct::scene_renderer {
 
 struct GpuTextureEntry {
     rhi::TextureHandle texture{};
     rhi::SamplerHandle sampler{};
+    resource::ResourceHandle<resource::TextureResource> resourceHandle{};
 };
 
 class GpuTextureCache final {
-public:
+  public:
     GpuTextureCache(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge);
     ~GpuTextureCache();
 
@@ -38,7 +45,7 @@ public:
     void DestroyAll() noexcept;
     [[nodiscard]] auto GetEntryCount() const noexcept -> std::size_t;
 
-private:
+  private:
     using KeyType = resource::ResourceHandle<resource::TextureResource>;
     struct KeyHash {
         std::size_t operator()(const KeyType& k) const noexcept {

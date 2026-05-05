@@ -24,7 +24,9 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/draw_command.h"
+#include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
+#include "engine/rendering/scene_renderer/gpu_texture_cache.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
@@ -38,6 +40,7 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -73,10 +76,10 @@ using duct::math::float3;
 using duct::math::float4;
 using duct::math::float4x4;
 using duct::math::Quat;
-using duct::rhi::BufferUsage;
-using duct::rhi::MemoryUsage;
 using duct::resource::MeshResource;
 using duct::resource::StaticMeshVertex;
+using duct::rhi::BufferUsage;
+using duct::rhi::MemoryUsage;
 
 // ── Vulkan loader / GPU probe ──────────────────────────────────────
 
@@ -168,7 +171,8 @@ LONG WINAPI VulkanCrashHandler(EXCEPTION_POINTERS*) {
 
     VkInstance instance = VK_NULL_HANDLE;
 #ifdef DUCT_PLATFORM_WINDOWS
-    const VkResult instanceResult = SafeCreateInstance(loader.createInstance_, &createInfo, &instance);
+    const VkResult instanceResult =
+        SafeCreateInstance(loader.createInstance_, &createInfo, &instance);
     if (instanceResult == static_cast<VkResult>(0x7FFFFFFF)) {
         return false;
     }
@@ -193,8 +197,7 @@ void PrintError(std::string_view step, ErrorCode code, std::string_view message)
                 message.data());
 }
 
-template <typename T>
-void PrintResultError(std::string_view step, const duct::Result<T>& result) {
+template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
     PrintError(step, result.GetError(), result.GetMessage());
 }
 
@@ -228,8 +231,7 @@ void RemoveTempDir(const std::filesystem::path& dir) {
     std::filesystem::remove_all(dir, ec);
 }
 
-void WriteBinaryFile(const std::filesystem::path& path,
-                     const std::vector<std::byte>& bytes) {
+void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     assert(file);
     file.write(reinterpret_cast<const char*>(bytes.data()),
@@ -246,9 +248,7 @@ auto MakeMeshWithSubmesh() -> MeshResource {
         {{0.0f, 0.5f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.5f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
     };
     std::vector<std::uint32_t> indices = {0, 1, 2};
-    std::vector<MeshResource::SubMesh> subMeshes = {
-        {0, 3, 0}
-    };
+    std::vector<MeshResource::SubMesh> subMeshes = {{0, 3, 0}};
     return MeshResource(std::move(vertices), std::move(indices), std::move(subMeshes));
 }
 
@@ -279,8 +279,7 @@ struct LoadedMesh {
     duct::resource::ResourceRegistry registry;
     duct::resource::ResourceHandle<duct::resource::MeshResource> handle;
 
-    LoadedMesh(const MeshResource& mesh, const std::string& filename)
-        : registry(vfs) {
+    LoadedMesh(const MeshResource& mesh, const std::string& filename) : registry(vfs) {
         tempDir = CreateTempDir();
 
         auto writeResult = duct::resource::WriteMeshToBytes(mesh);
@@ -294,15 +293,12 @@ struct LoadedMesh {
         auto mountResult = vfs.Mount(mount);
         assert(mountResult.IsOk());
 
-        auto loadResult =
-            registry.Load<duct::resource::MeshResource>("/test/" + filename);
+        auto loadResult = registry.Load<duct::resource::MeshResource>("/test/" + filename);
         assert(loadResult.IsOk());
         handle = std::move(loadResult).Unwrap();
     }
 
-    ~LoadedMesh() {
-        RemoveTempDir(tempDir);
-    }
+    ~LoadedMesh() { RemoveTempDir(tempDir); }
 
     LoadedMesh(const LoadedMesh&) = delete;
     auto operator=(const LoadedMesh&) -> LoadedMesh& = delete;
@@ -310,8 +306,7 @@ struct LoadedMesh {
 
 // ── Test C1: UploadFromLoadedMesh ──────────────────────────────────
 
-void TestUploadFromLoadedMesh(duct::rhi::RHIDevice& device,
-                              duct::gpu::GPUResourceBridge& bridge) {
+void TestUploadFromLoadedMesh(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge) {
     std::printf("[TEST] C1: UploadFromLoadedMesh\n");
 
     auto mesh = MakeMeshWithSubmesh();
@@ -439,8 +434,21 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
 
     // Create GpuMeshCache and SceneRenderer.
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
+
+    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
+        {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+        {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+    }};
+    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    layoutDesc.bindings = bindings;
+    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
+    assert(layoutResult.IsOk());
+    auto materialLayout = std::move(layoutResult).Unwrap();
+
+    duct::scene_renderer::GpuMaterialCache materialCache(device, bridge, materialLayout);
     duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry,
-                                                       meshCache);
+                                                      meshCache, textureCache, materialCache);
 
     auto updateResult = sceneRenderer.OnUpdate();
     assert(updateResult.IsOk());
@@ -456,7 +464,10 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
         assert(cmd.indexCount % 3 == 0);
     }
 
+    materialCache.DestroyAll();
+    textureCache.DestroyAll();
     meshCache.DestroyAll();
+    device.DestroyDescriptorLayout(materialLayout);
 
     std::printf("[PASS] C2: SceneRendererFromLoadedMesh (%zu draw command(s))\n",
                 drawCommands.size());
@@ -554,8 +565,21 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
 
     // Create GpuMeshCache and SceneRenderer.
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
+
+    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
+        {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+        {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+    }};
+    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    layoutDesc.bindings = bindings;
+    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
+    assert(layoutResult.IsOk());
+    auto materialLayout = std::move(layoutResult).Unwrap();
+
+    duct::scene_renderer::GpuMaterialCache materialCache(device, bridge, materialLayout);
     duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry,
-                                                       meshCache);
+                                                      meshCache, textureCache, materialCache);
 
     auto updateResult = sceneRenderer.OnUpdate();
     assert(updateResult.IsOk());
@@ -578,10 +602,12 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
         assert(cmd.indexCount % 3 == 0);
     }
 
+    materialCache.DestroyAll();
+    textureCache.DestroyAll();
     meshCache.DestroyAll();
+    device.DestroyDescriptorLayout(materialLayout);
 
-    std::printf("[PASS] C3: DrawCommandMaterialSlot (%zu draw commands)\n",
-                drawCommands.size());
+    std::printf("[PASS] C3: DrawCommandMaterialSlot (%zu draw commands)\n", drawCommands.size());
 }
 
 } // namespace
