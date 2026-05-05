@@ -1,7 +1,9 @@
 #include "scene_render_path.h"
 
 #include "draw_command.h"
+#include "gpu_material_cache.h"
 #include "gpu_mesh_cache.h"
+#include "gpu_texture_cache.h"
 #include "render_camera.h"
 #include "render_camera_system.h"
 #include "scene_renderer.h"
@@ -17,9 +19,11 @@
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_descriptor.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/rhi/rhi_types.h"
@@ -27,7 +31,9 @@
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
@@ -36,6 +42,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -88,6 +95,11 @@ static auto LoadShaderModule(duct::rhi::RHIDevice& device, const std::string& sh
     return device.CreateShaderModule(desc);
 }
 
+// Frame uniform layout mirrored in scene.vert.glsl set=0 binding=0.
+struct FrameUniforms {
+    duct::math::float4x4 viewProjection = duct::math::float4x4::Identity();
+};
+
 struct SceneRenderPath::Impl {
     duct::rhi::RHIDevice* device = nullptr;
 
@@ -95,9 +107,17 @@ struct SceneRenderPath::Impl {
     duct::rhi::ShaderHandle vertShader;
     duct::rhi::ShaderHandle fragShader;
 
+    // Descriptor layouts
+    duct::rhi::DescriptorLayoutHandle set0DescriptorLayout; // frame UBO
+    duct::rhi::DescriptorLayoutHandle set1DescriptorLayout; // material UBO + sampler
+
     // Pipeline
     duct::rhi::PipelineHandle pipelineLayout;
     duct::rhi::PipelineHandle pipeline;
+
+    // Frame UBO and descriptor set
+    duct::rhi::BufferHandle frameUBO;
+    duct::rhi::DescriptorSetHandle frameDescriptorSet;
 
     // GPU infrastructure
     std::unique_ptr<duct::gpu::GPUResourceBridge> bridge;
@@ -112,10 +132,12 @@ struct SceneRenderPath::Impl {
     std::unique_ptr<duct::scene::SceneWorld> sceneWorld;
     std::unique_ptr<duct::scene::ComputeWorldTransforms> computeTransforms;
 
-    // Renderer systems
+    // Renderer systems (destroy order: renderer → material → mesh → texture)
     std::unique_ptr<RenderCameraSystem> cameraSystem;
-    std::unique_ptr<GpuMeshCache> meshCache;
     std::unique_ptr<SceneRenderer> sceneRenderer;
+    std::unique_ptr<GpuMaterialCache> materialCache;
+    std::unique_ptr<GpuMeshCache> meshCache;
+    std::unique_ptr<GpuTextureCache> textureCache;
 
     // Swapchain info
     std::uint32_t fbWidth = 0;
@@ -160,24 +182,114 @@ auto SceneRenderPath::Create(duct::rhi::RHIDevice& device, const std::string& sh
     }
     impl->fragShader = fragResult.Unwrap();
 
-    // 3. Create pipeline layout with push constant range (one 64-byte vertex-stage range for MVP).
-    duct::rhi::PushConstantRange pcRange;
-    pcRange.stages = duct::rhi::ShaderStageMask::Vertex;
-    pcRange.offset = 0;
-    pcRange.size = 64; // sizeof(float4x4)
+    // 3. Create descriptor layouts.
 
-    std::array<duct::rhi::PushConstantRange, 1> pcRanges{pcRange};
-    duct::rhi::PipelineLayoutDesc layoutDesc;
-    layoutDesc.pushConstantRanges = pcRanges;
-    layoutDesc.debugName = "scene_renderer_layout";
+    // Set 0: Frame UBO (Vertex | Fragment).
+    {
+        std::array<duct::rhi::DescriptorBindingDesc, 1> set0Bindings{{
+            {.binding = 0,
+             .type = duct::rhi::DescriptorType::UniformBuffer,
+             .stages = duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment},
+        }};
+        duct::rhi::DescriptorLayoutDesc set0Desc;
+        set0Desc.bindings = set0Bindings;
+        set0Desc.debugName = "scene_frame_layout";
 
-    auto layoutResult = device.CreatePipelineLayout(layoutDesc);
-    if (layoutResult.IsErr()) {
-        return fail(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
+        auto layoutResult = device.CreateDescriptorLayout(set0Desc);
+        if (layoutResult.IsErr()) {
+            return fail(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
+        }
+        impl->set0DescriptorLayout = std::move(layoutResult).Unwrap();
     }
-    impl->pipelineLayout = layoutResult.Unwrap();
 
-    // 4. Query swapchain.
+    // Set 1: Material UBO (Fragment) + CombinedImageSampler (Fragment).
+    {
+        std::array<duct::rhi::DescriptorBindingDesc, 2> set1Bindings{{
+            {.binding = 0,
+             .type = duct::rhi::DescriptorType::UniformBuffer,
+             .stages = duct::rhi::ShaderStageMask::Fragment},
+            {.binding = 1,
+             .type = duct::rhi::DescriptorType::CombinedImageSampler,
+             .stages = duct::rhi::ShaderStageMask::Fragment},
+        }};
+        duct::rhi::DescriptorLayoutDesc set1Desc;
+        set1Desc.bindings = set1Bindings;
+        set1Desc.debugName = "scene_material_layout";
+
+        auto layoutResult = device.CreateDescriptorLayout(set1Desc);
+        if (layoutResult.IsErr()) {
+            return fail(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
+        }
+        impl->set1DescriptorLayout = std::move(layoutResult).Unwrap();
+    }
+
+    // 4. Create frame UBO.
+    {
+        duct::rhi::BufferDesc uboDesc;
+        uboDesc.size = sizeof(FrameUniforms);
+        uboDesc.usage = duct::rhi::BufferUsage::Uniform;
+        uboDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
+        uboDesc.debugName = "scene_renderer_frame_ubo";
+
+        auto uboResult = device.CreateBuffer(uboDesc);
+        if (uboResult.IsErr()) {
+            return fail(uboResult.GetError(), std::string(uboResult.GetMessage()));
+        }
+        impl->frameUBO = std::move(uboResult).Unwrap();
+    }
+
+    // 5. Allocate and write frame descriptor set (set=0).
+    {
+        auto dsResult = device.AllocateDescriptorSet(impl->set0DescriptorLayout);
+        if (dsResult.IsErr()) {
+            return fail(dsResult.GetError(), std::string(dsResult.GetMessage()));
+        }
+        impl->frameDescriptorSet = std::move(dsResult).Unwrap();
+
+        std::array<duct::rhi::DescriptorWrite, 1> writes{{
+            duct::rhi::DescriptorWrite{
+                .set = impl->frameDescriptorSet,
+                .binding = 0,
+                .type = duct::rhi::DescriptorType::UniformBuffer,
+                .buffer = duct::rhi::DescriptorBufferInfo{
+                    .buffer = impl->frameUBO,
+                    .offset = 0,
+                    .range = sizeof(FrameUniforms),
+                },
+            },
+        }};
+
+        auto updateResult = device.UpdateDescriptorSet(writes);
+        if (updateResult.IsErr()) {
+            return fail(updateResult.GetError(), std::string(updateResult.GetMessage()));
+        }
+    }
+
+    // 6. Create pipeline layout with descriptor layouts + push constant range.
+    {
+        std::array<duct::rhi::DescriptorLayoutHandle, 2> descLayouts{
+            impl->set0DescriptorLayout, impl->set1DescriptorLayout};
+
+        duct::rhi::PushConstantRange pcRange;
+        pcRange.stages = duct::rhi::ShaderStageMask::Vertex;
+        pcRange.offset = 0;
+        pcRange.size = 64; // sizeof(float4x4) model
+
+        std::array<duct::rhi::PushConstantRange, 1> pcRanges{pcRange};
+
+        duct::rhi::PipelineLayoutDesc layoutDesc;
+        layoutDesc.descriptorLayouts = descLayouts;
+        layoutDesc.pushConstantRanges = pcRanges;
+        layoutDesc.debugName = "scene_renderer_layout";
+
+        auto layoutResult = device.CreatePipelineLayout(layoutDesc);
+        if (layoutResult.IsErr()) {
+            return fail(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
+        }
+        impl->pipelineLayout = layoutResult.Unwrap();
+    }
+
+    // 7. Query swapchain.
     auto swapchainResult = device.GetSwapchain();
     if (swapchainResult.IsErr()) {
         return fail(swapchainResult.GetError(), std::string(swapchainResult.GetMessage()));
@@ -187,47 +299,112 @@ auto SceneRenderPath::Create(duct::rhi::RHIDevice& device, const std::string& sh
     impl->fbHeight = swapchain.GetHeight();
     impl->fbFormat = swapchain.GetFormat();
 
-    // 5. Create graphics pipeline.
-    duct::rhi::VertexAttributeDesc attrs[]{
-        {.location = 0, .format = duct::rhi::VertexFormat::Float32x3, .offset = 0},
-    };
-    duct::rhi::VertexBufferLayoutDesc vbLayout{
-        .binding = 0,
-        .stride = duct::resource::MeshResource::GetVertexStride(),
-        .attributes = std::span<const duct::rhi::VertexAttributeDesc>(attrs, 1),
-    };
+    // 8. Create graphics pipeline with 4 vertex attributes.
+    {
+        std::array<duct::rhi::VertexAttributeDesc, 4> attrs{{
+            {.location = 0, .format = duct::rhi::VertexFormat::Float32x3, .offset = 0},
+            {.location = 1, .format = duct::rhi::VertexFormat::Float32x3, .offset = 12},
+            {.location = 2, .format = duct::rhi::VertexFormat::Float32x2, .offset = 24},
+            {.location = 3, .format = duct::rhi::VertexFormat::Float32x4, .offset = 32},
+        }};
 
-    duct::rhi::GraphicsPipelineDesc pipelineDesc;
-    pipelineDesc.vertexShader = impl->vertShader;
-    pipelineDesc.fragmentShader = impl->fragShader;
-    pipelineDesc.pipelineLayout = impl->pipelineLayout;
-    pipelineDesc.colorAttachmentFormat = impl->fbFormat;
-    pipelineDesc.topology = duct::rhi::PrimitiveTopology::TriangleList;
-    pipelineDesc.vertexBuffers = std::span<const duct::rhi::VertexBufferLayoutDesc>(&vbLayout, 1);
-    pipelineDesc.debugName = "scene_renderer_pipeline";
+        duct::rhi::VertexBufferLayoutDesc vbLayout{
+            .binding = 0,
+            .stride = duct::resource::MeshResource::GetVertexStride(),
+            .attributes = std::span<const duct::rhi::VertexAttributeDesc>(attrs),
+        };
 
-    auto pipelineResult = device.CreateGraphicsPipeline(pipelineDesc);
-    if (pipelineResult.IsErr()) {
-        return fail(pipelineResult.GetError(), std::string(pipelineResult.GetMessage()));
+        duct::rhi::GraphicsPipelineDesc pipelineDesc;
+        pipelineDesc.vertexShader = impl->vertShader;
+        pipelineDesc.fragmentShader = impl->fragShader;
+        pipelineDesc.pipelineLayout = impl->pipelineLayout;
+        pipelineDesc.colorAttachmentFormat = impl->fbFormat;
+        pipelineDesc.topology = duct::rhi::PrimitiveTopology::TriangleList;
+        pipelineDesc.vertexBuffers =
+            std::span<const duct::rhi::VertexBufferLayoutDesc>(&vbLayout, 1);
+        pipelineDesc.debugName = "scene_renderer_pipeline";
+
+        auto pipelineResult = device.CreateGraphicsPipeline(pipelineDesc);
+        if (pipelineResult.IsErr()) {
+            return fail(pipelineResult.GetError(), std::string(pipelineResult.GetMessage()));
+        }
+        impl->pipeline = pipelineResult.Unwrap();
     }
-    impl->pipeline = pipelineResult.Unwrap();
 
-    // 6. Initialize resource system.
+    // 9. Initialize resource system.
     impl->resourceRegistry = std::make_unique<duct::resource::ResourceRegistry>(impl->vfs);
 
-    // 7. Create ECS world and scene systems.
+    // 10. Create ECS world and scene systems.
     impl->sceneWorld = std::make_unique<duct::scene::SceneWorld>(impl->world);
     impl->computeTransforms = std::make_unique<duct::scene::ComputeWorldTransforms>(impl->world);
 
-    // 8. Create renderer systems.
+    // 11. Create GPU caches (texture before mesh, material after texture).
+    impl->textureCache = std::make_unique<GpuTextureCache>(device, *impl->bridge);
     impl->meshCache = std::make_unique<GpuMeshCache>(device, *impl->bridge);
+    impl->materialCache = std::make_unique<GpuMaterialCache>(
+        device, *impl->bridge, impl->set1DescriptorLayout);
+
+    // 12. Create renderer systems.
     impl->cameraSystem = std::make_unique<RenderCameraSystem>(impl->world);
     impl->sceneRenderer = std::make_unique<SceneRenderer>(
-        impl->world, *impl->resourceRegistry, impl->assetRegistry, *impl->meshCache);
+        impl->world, *impl->resourceRegistry, impl->assetRegistry,
+        *impl->meshCache, *impl->textureCache, *impl->materialCache);
 
-    // 9. Bootstrap programmatic scene.
+    // 13. Bootstrap programmatic scene with textured material.
     {
-        // 9a. Create a mesh (simple triangle).
+        // 13a. Register white fallback texture.
+        constexpr const char* kWhiteTexturePath = "/generated/scene_renderer_white.texture";
+        const duct::core::AssetId whiteTexAssetId{0xFFFFFFFF00000000ULL, 1};
+
+        std::vector<std::byte> whitePixel(4);
+        whitePixel[0] = static_cast<std::byte>(255);
+        whitePixel[1] = static_cast<std::byte>(255);
+        whitePixel[2] = static_cast<std::byte>(255);
+        whitePixel[3] = static_cast<std::byte>(255);
+
+        duct::resource::TextureResource whiteTex(1, 1,
+                                                  duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                                                  std::move(whitePixel));
+
+        auto texRegResult = impl->assetRegistry.RegisterAsset(
+            whiteTexAssetId, kWhiteTexturePath,
+            duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+        if (texRegResult.IsErr()) {
+            return fail(texRegResult.GetError(), std::string(texRegResult.GetMessage()));
+        }
+
+        auto texLoadResult =
+            impl->resourceRegistry->RegisterLoaded<duct::resource::TextureResource>(
+                kWhiteTexturePath, std::move(whiteTex));
+        if (texLoadResult.IsErr()) {
+            return fail(texLoadResult.GetError(), std::string(texLoadResult.GetMessage()));
+        }
+
+        // 13b. Register default material (white baseColor, albedo → white texture).
+        constexpr const char* kDefaultMaterialPath = "/generated/scene_renderer_default.material";
+        const duct::core::AssetId defaultMatAssetId{0xFFFFFFFF00000000ULL, 2};
+
+        duct::resource::MaterialTextureSlots slots;
+        slots.albedoMap.assetId = whiteTexAssetId;
+
+        duct::resource::MaterialResource defaultMat({1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f, 1.0f,
+                                                    {0.0f, 0.0f, 0.0f}, std::move(slots));
+
+        auto matRegResult = impl->assetRegistry.RegisterAsset(
+            defaultMatAssetId, kDefaultMaterialPath,
+            duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+        if (matRegResult.IsErr()) {
+            return fail(matRegResult.GetError(), std::string(matRegResult.GetMessage()));
+        }
+
+        auto matLoadResult =
+            impl->resourceRegistry->RegisterLoaded<duct::resource::MaterialResource>(
+                kDefaultMaterialPath, std::move(defaultMat));
+        if (matLoadResult.IsErr()) {
+            return fail(matLoadResult.GetError(), std::string(matLoadResult.GetMessage()));
+        }
+
+        // 13c. Create mesh (simple triangle).
         std::vector<duct::resource::StaticMeshVertex> vertices = {
             {{ 0.0F, -0.5F, 0.0F}, {0.0F, 0.0F, 1.0F}, {0.0F, 0.0F}, {1.0F, 0.0F, 0.0F, 1.0F}},
             {{ 0.5F,  0.5F, 0.0F}, {0.0F, 0.0F, 1.0F}, {1.0F, 0.0F}, {1.0F, 0.0F, 0.0F, 1.0F}},
@@ -241,26 +418,24 @@ auto SceneRenderPath::Create(duct::rhi::RHIDevice& device, const std::string& sh
         duct::resource::MeshResource triangleMesh(std::move(vertices), std::move(indices),
                                                   duct::math::AABB{}, std::move(subMeshes));
 
-        // 9b. Create a stable AssetId.
-        duct::core::AssetId meshAssetId{0x0000000000000001ULL, 0x0000000000000000ULL};
+        const duct::core::AssetId meshAssetId{0x0000000000000001ULL, 0x0000000000000000ULL};
+        constexpr const char* kTriangleMeshPath = "generated/scene_renderer_v0_triangle.mesh";
 
-        // 9c. Register asset.
-        auto regResult = impl->assetRegistry.RegisterAsset(
-            meshAssetId, "generated/scene_renderer_v0_triangle.mesh",
+        auto meshRegResult = impl->assetRegistry.RegisterAsset(
+            meshAssetId, kTriangleMeshPath,
             duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
-        if (regResult.IsErr()) {
-            return fail(regResult.GetError(), std::string(regResult.GetMessage()));
-        }
-
-        // 9d. Register loaded mesh resource.
-        auto meshRegResult = impl->resourceRegistry->RegisterLoaded<duct::resource::MeshResource>(
-            "generated/scene_renderer_v0_triangle.mesh", std::move(triangleMesh));
         if (meshRegResult.IsErr()) {
             return fail(meshRegResult.GetError(), std::string(meshRegResult.GetMessage()));
         }
 
-        // 9e. Create mesh entity.
-        // SceneWorld::CreateEntity already adds Transform, LocalToWorld, TransformDirty.
+        auto meshLoadResult =
+            impl->resourceRegistry->RegisterLoaded<duct::resource::MeshResource>(
+                kTriangleMeshPath, std::move(triangleMesh));
+        if (meshLoadResult.IsErr()) {
+            return fail(meshLoadResult.GetError(), std::string(meshLoadResult.GetMessage()));
+        }
+
+        // 13d. Create mesh entity.
         auto meshEntity = impl->sceneWorld->CreateEntity();
         {
             auto transformResult = impl->world.GetComponent<duct::scene::Transform>(meshEntity);
@@ -270,13 +445,13 @@ auto SceneRenderPath::Create(duct::rhi::RHIDevice& device, const std::string& sh
             }
         }
 
-        // Add MeshRenderer.
-        auto& meshRenderer = impl->world.AddComponent<duct::scene::MeshRenderer>(meshEntity).Unwrap().get();
+        auto& meshRenderer =
+            impl->world.AddComponent<duct::scene::MeshRenderer>(meshEntity).Unwrap().get();
         meshRenderer.meshRef.assetId = meshAssetId;
+        meshRenderer.materialRef.assetId = defaultMatAssetId;
         meshRenderer.visible = true;
-        // materialRef is left null for v0 (fragment shader uses hardcoded color).
 
-        // 9f. Create camera entity.
+        // 13e. Create camera entity.
         auto camEntity = impl->sceneWorld->CreateEntity();
         {
             auto camTransformResult = impl->world.GetComponent<duct::scene::Transform>(camEntity);
@@ -286,7 +461,6 @@ auto SceneRenderPath::Create(duct::rhi::RHIDevice& device, const std::string& sh
             }
         }
 
-        // Add RenderCamera component.
         auto& cam = impl->world.AddComponent<RenderCamera>(camEntity).Unwrap().get();
         cam.fovY = duct::math::kPi / 4.0F;
         cam.nearPlane = 0.1F;
@@ -309,32 +483,55 @@ void SceneRenderPath::DestroyImpl(Impl& impl) noexcept {
 
     auto* device = impl.device;
 
-    // 1. Destroy renderer systems (before GPU resources).
+    // Destroy order: renderer → material → mesh → texture → frame → pipeline → shaders → bridge
+    // Descriptor sets must outlive textures they reference.
+
+    // 1. SceneRenderer releases DrawCommand refs to descriptor sets.
     impl.sceneRenderer.reset();
     impl.cameraSystem.reset();
 
-    // 2. Destroy GPU mesh cache.
+    // 2. Material cache destroys descriptor sets (references texture handles).
+    impl.materialCache.reset();
+
+    // 3. Mesh cache destroys GPU mesh buffers.
     impl.meshCache.reset();
 
-    // 3. Destroy pipeline.
+    // 4. Texture cache destroys textures AFTER descriptor sets that reference them.
+    impl.textureCache.reset();
+
+    // 5. Destroy frame descriptor set and UBO.
+    if (impl.frameDescriptorSet.IsValid()) {
+        device->FreeDescriptorSet(impl.frameDescriptorSet);
+    }
+    if (impl.frameUBO.IsValid()) {
+        device->DestroyBuffer(impl.frameUBO);
+    }
+
+    // 6. Destroy pipeline.
     device->DestroyGraphicsPipeline(impl.pipeline);
     impl.pipeline.Reset();
     device->DestroyPipelineLayout(impl.pipelineLayout);
     impl.pipelineLayout.Reset();
 
-    // 4. Destroy shaders.
+    // 7. Destroy descriptor layouts.
+    if (impl.set0DescriptorLayout.IsValid()) {
+        device->DestroyDescriptorLayout(impl.set0DescriptorLayout);
+    }
+    if (impl.set1DescriptorLayout.IsValid()) {
+        device->DestroyDescriptorLayout(impl.set1DescriptorLayout);
+    }
+
+    // 8. Destroy shaders.
     device->DestroyShaderModule(impl.fragShader);
     impl.fragShader.Reset();
     device->DestroyShaderModule(impl.vertShader);
     impl.vertShader.Reset();
 
-    // 5-7. GPU bridge, resource registry, ECS scene systems (in unique_ptr order).
+    // 9. Remaining systems (in destruction order).
     impl.computeTransforms.reset();
     impl.sceneWorld.reset();
-    // bridge reset after meshCache (already done) but before resourceRegistry
     impl.bridge.reset();
     impl.resourceRegistry.reset();
-    // vfs destroyed last via Impl destructor
 }
 
 SceneRenderPath::~SceneRenderPath() {
@@ -376,9 +573,28 @@ void SceneRenderPath::BuildFrameGraph(duct::frame_graph::FrameGraph& graph) {
         return;
     }
 
+    // Upload frame UBO with current viewProjection.
+    {
+        auto viewDataResult = impl_->world.GetSingleton<RenderViewData>();
+        if (viewDataResult.IsOk()) {
+            FrameUniforms frameUniforms;
+            frameUniforms.viewProjection = viewDataResult.Unwrap().get().viewProjectionMatrix;
+
+            auto bytes = std::as_bytes(std::span{&frameUniforms, 1});
+            auto uploadResult = impl_->bridge->UploadBuffer(
+                {.dst = impl_->frameUBO, .dstOffset = 0, .data = bytes});
+            if (uploadResult.IsErr()) {
+                DUCT_LOG_WARN(kLogCategory, "Frame UBO upload failed: %s",
+                             std::string(uploadResult.GetMessage()).c_str());
+                return;
+            }
+        } else {
+            DUCT_LOG_WARN(kLogCategory, "No RenderViewData for frame UBO upload");
+            return;
+        }
+    }
+
     // Add single scene_render pass.
-    // Capture 'this' only — GetDrawCommands() is called inside the lambda to avoid
-    // dangling references to a local variable.
     graph.AddPass({
         .name = "scene_render",
         .type = duct::frame_graph::PassType::Graphics,
@@ -416,6 +632,11 @@ void SceneRenderPath::BuildFrameGraph(duct::frame_graph::FrameGraph& graph) {
             auto scSet = ctx.commandList.SetScissor(scissor);
             if (scSet.IsErr()) return scSet;
 
+            // Bind frame descriptor set once (set=0).
+            auto frameBind = ctx.commandList.BindDescriptorSet(
+                0, impl_->pipelineLayout, impl_->frameDescriptorSet);
+            if (frameBind.IsErr()) return frameBind;
+
             const auto& drawCommands = impl_->sceneRenderer->GetDrawCommands();
 
             for (const auto& draw : drawCommands) {
@@ -425,9 +646,15 @@ void SceneRenderPath::BuildFrameGraph(duct::frame_graph::FrameGraph& graph) {
                 auto ibSet = ctx.commandList.SetIndexBuffer(draw.indexBuffer);
                 if (ibSet.IsErr()) return ibSet;
 
-                auto mvpSpan = std::as_bytes(std::span{&draw.modelViewProjection, 1});
+                // Bind material descriptor set (set=1) per draw.
+                auto matBind = ctx.commandList.BindDescriptorSet(
+                    1, impl_->pipelineLayout, draw.materialDescriptorSet);
+                if (matBind.IsErr()) return matBind;
+
+                // Push model matrix via push constants.
+                auto modelSpan = std::as_bytes(std::span{&draw.model, 1});
                 auto pcResult = ctx.commandList.PushConstants(
-                    impl_->pipelineLayout, duct::rhi::ShaderStageMask::Vertex, 0, mvpSpan);
+                    impl_->pipelineLayout, duct::rhi::ShaderStageMask::Vertex, 0, modelSpan);
                 if (pcResult.IsErr()) return pcResult;
 
                 auto drawResult = ctx.commandList.DrawIndexed(

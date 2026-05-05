@@ -148,6 +148,40 @@ duct_set_target_warnings(duct_test_gpu_mesh_cache)
 add_test(NAME duct_test_gpu_mesh_cache COMMAND duct_test_gpu_mesh_cache)
 set_tests_properties(duct_test_gpu_mesh_cache PROPERTIES LABELS unit)
 
+add_executable(duct_test_gpu_texture_cache
+    test_gpu_texture_cache.cpp
+)
+
+target_link_libraries(duct_test_gpu_texture_cache PRIVATE
+    duct_core
+    duct_resource
+    duct_rhi
+    duct_gpu_bridge
+    duct_scene_renderer
+)
+
+duct_set_target_warnings(duct_test_gpu_texture_cache)
+
+add_test(NAME duct_test_gpu_texture_cache COMMAND duct_test_gpu_texture_cache)
+set_tests_properties(duct_test_gpu_texture_cache PROPERTIES LABELS unit)
+
+add_executable(duct_test_gpu_material_cache
+    test_gpu_material_cache.cpp
+)
+
+target_link_libraries(duct_test_gpu_material_cache PRIVATE
+    duct_core
+    duct_resource
+    duct_rhi
+    duct_gpu_bridge
+    duct_scene_renderer
+)
+
+duct_set_target_warnings(duct_test_gpu_material_cache)
+
+add_test(NAME duct_test_gpu_material_cache COMMAND duct_test_gpu_material_cache)
+set_tests_properties(duct_test_gpu_material_cache PROPERTIES LABELS unit)
+
 add_executable(duct_test_scene_renderer_unit
     test_scene_renderer.cpp
 )

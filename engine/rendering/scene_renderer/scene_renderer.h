@@ -11,18 +11,24 @@ namespace duct::ecs { class World; }
 namespace duct::resource {
     class ResourceRegistry;
     class AssetRegistry;
+    class MaterialResource;
     class MeshResource;
+    class TextureResource;
 }
 namespace duct::scene_renderer {
 
 class GpuMeshCache;
+class GpuTextureCache;
+class GpuMaterialCache;
 
 class SceneRenderer {
 public:
     SceneRenderer(duct::ecs::World& world,
                   duct::resource::ResourceRegistry& resourceRegistry,
                   const duct::resource::AssetRegistry& assetRegistry,
-                  GpuMeshCache& meshCache);
+                  GpuMeshCache& meshCache,
+                  GpuTextureCache& textureCache,
+                  GpuMaterialCache& materialCache);
 
     auto OnUpdate() -> duct::Result<void>;
 
@@ -33,6 +39,8 @@ private:
     duct::resource::ResourceRegistry* resourceRegistry_ = nullptr;
     const duct::resource::AssetRegistry* assetRegistry_ = nullptr;
     GpuMeshCache* meshCache_ = nullptr;
+    GpuTextureCache* textureCache_ = nullptr;
+    GpuMaterialCache* materialCache_ = nullptr;
     std::vector<DrawCommand> drawCommands_;
 };
 

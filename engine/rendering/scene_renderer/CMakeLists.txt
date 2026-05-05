@@ -1,4 +1,8 @@
 add_library(duct_scene_renderer STATIC
+    gpu_texture_cache.h
+    gpu_texture_cache.cpp
+    gpu_material_cache.h
+    gpu_material_cache.cpp
     gpu_mesh_cache.h
     gpu_mesh_cache.cpp
     render_camera.h
@@ -32,6 +36,10 @@ target_link_libraries(duct_scene_renderer PUBLIC
 duct_set_target_warnings(duct_scene_renderer)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    gpu_texture_cache.h
+    gpu_texture_cache.cpp
+    gpu_material_cache.h
+    gpu_material_cache.cpp
     gpu_mesh_cache.h
     gpu_mesh_cache.cpp
     render_camera.h

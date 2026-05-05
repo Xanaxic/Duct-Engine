@@ -129,3 +129,24 @@ set_tests_properties(duct_test_scene_renderer_e2e PROPERTIES
     LABELS "integration;vulkan;gpu;window"
     DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
 )
+
+add_executable(duct_test_textured_material_draw
+    test_textured_material_draw.cpp
+)
+
+target_link_libraries(duct_test_textured_material_draw PRIVATE
+    duct_core
+    duct_platform
+    duct_rhi
+    duct_gpu_bridge
+    duct_resource
+    duct_scene_renderer
+)
+
+duct_set_target_warnings(duct_test_textured_material_draw)
+
+add_test(NAME duct_test_textured_material_draw COMMAND duct_test_textured_material_draw)
+set_tests_properties(duct_test_textured_material_draw PROPERTIES
+    LABELS "integration;vulkan;gpu;window"
+    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+)

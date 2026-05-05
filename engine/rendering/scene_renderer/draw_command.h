@@ -19,8 +19,10 @@ struct DrawCommand {
     std::uint32_t firstIndex = 0;
     std::uint32_t indexCount = 0;
     std::int32_t vertexOffset = 0;
-    duct::math::float4x4 modelViewProjection = duct::math::float4x4::Identity();
+    duct::math::float4x4 model = duct::math::float4x4::Identity();
     std::uint32_t materialSlot = 0;
+    duct::rhi::DescriptorSetHandle materialDescriptorSet{};
+    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
 #if defined(_MSC_VER)
