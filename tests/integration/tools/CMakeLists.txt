@@ -7,6 +7,7 @@ target_link_libraries(duct_test_mesh_import_assimp PRIVATE
 )
 
 duct_set_target_warnings(duct_test_mesh_import_assimp)
+duct_copy_runtime_dlls(duct_test_mesh_import_assimp)
 
 add_test(NAME duct_test_mesh_import_assimp COMMAND duct_test_mesh_import_assimp)
 set_tests_properties(duct_test_mesh_import_assimp PROPERTIES LABELS "integration;tools")
@@ -23,6 +24,7 @@ target_link_libraries(duct_test_asset_importer_cli PRIVATE
 add_dependencies(duct_test_asset_importer_cli duct_asset_importer)
 
 duct_set_target_warnings(duct_test_asset_importer_cli)
+duct_copy_runtime_dlls(duct_test_asset_importer_cli)
 
 add_test(NAME duct_test_asset_importer_cli
     COMMAND duct_test_asset_importer_cli $<TARGET_FILE:duct_asset_importer>
@@ -41,6 +43,7 @@ target_link_libraries(duct_test_importer_textured_material PRIVATE
 add_dependencies(duct_test_importer_textured_material duct_asset_importer)
 
 duct_set_target_warnings(duct_test_importer_textured_material)
+duct_copy_runtime_dlls(duct_test_importer_textured_material)
 
 add_test(NAME duct_test_importer_textured_material
     COMMAND duct_test_importer_textured_material $<TARGET_FILE:duct_asset_importer>

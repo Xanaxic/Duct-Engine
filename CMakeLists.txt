@@ -78,6 +78,7 @@ option(DUCT_ENABLE_TESTS "Build Duct Engine tests" ON)
 option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires Vulkan GPU and display)" OFF)
 
 include(CompilerWarnings)
+include(DuctRuntimeDlls)
 
 if(WIN32)
     enable_language(RC)

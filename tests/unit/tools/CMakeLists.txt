@@ -7,6 +7,7 @@ target_link_libraries(duct_test_mesh_import_core PRIVATE
 )
 
 duct_set_target_warnings(duct_test_mesh_import_core)
+duct_copy_runtime_dlls(duct_test_mesh_import_core)
 
 add_test(NAME duct_test_mesh_import_core COMMAND duct_test_mesh_import_core)
 set_tests_properties(duct_test_mesh_import_core PROPERTIES LABELS unit)
