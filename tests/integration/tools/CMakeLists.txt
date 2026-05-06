@@ -31,6 +31,11 @@ add_test(NAME duct_test_asset_importer_cli
 )
 set_tests_properties(duct_test_asset_importer_cli PROPERTIES LABELS "integration;tools")
 
+add_test(NAME duct_test_asset_importer_launch
+    COMMAND $<TARGET_FILE:duct_asset_importer> --help
+)
+set_tests_properties(duct_test_asset_importer_launch PROPERTIES LABELS "integration;tools;smoke")
+
 add_executable(duct_test_importer_textured_material
     test_importer_textured_material.cpp
 )
