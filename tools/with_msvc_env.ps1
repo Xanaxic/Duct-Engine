@@ -220,9 +220,7 @@ foreach ($line in $envDump) {
         $name = $matches[1]
         $value = $matches[2]
         if ($name -ieq 'Path') {
-            if ($name -ceq 'PATH') {
-                $vcVarsPath = $value
-            }
+            $vcVarsPath = $value
             continue
         }
 

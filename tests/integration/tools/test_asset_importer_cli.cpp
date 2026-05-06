@@ -115,7 +115,8 @@ auto RunImporter(std::span<const std::string> args) -> int {
     std::vector<const char*> argv;
     argv.reserve(args.size() + 2);
     std::string exeStr = gImporterExe.string();
-    argv.push_back(exeStr.c_str());
+    std::string argv0 = "\"" + exeStr + "\"";
+    argv.push_back(argv0.c_str());
     for (const auto& arg : args) {
         argv.push_back(arg.c_str());
     }
