@@ -209,7 +209,7 @@ Write-Host "[msvc-env] locating Visual Studio vcvarsall.bat"
 $vcvarsall = Get-VcVarsAllPath
 $quotedVcVarsAll = '"' + $vcvarsall + '"'
 Write-Host "[msvc-env] initializing MSVC environment arch=$Arch"
-$envDump = & cmd /d /s /c "$quotedVcVarsAll $Arch >nul && set"
+$envDump = & cmd /d /s /c "call $quotedVcVarsAll $Arch >nul && set"
 if ($LASTEXITCODE -ne 0) {
     throw "Failed to initialize MSVC environment with $vcvarsall ($Arch)."
 }
@@ -219,7 +219,7 @@ foreach ($line in $envDump) {
     if ($line -match '^(.*?)=(.*)$') {
         $name = $matches[1]
         $value = $matches[2]
-        if ($name -ieq 'Path') {
+        if ($name -ceq 'PATH') {
             $vcVarsPath = $value
             continue
         }
@@ -229,7 +229,7 @@ foreach ($line in $envDump) {
 }
 
 if (-not [string]::IsNullOrWhiteSpace($vcVarsPath)) {
-    [System.Environment]::SetEnvironmentVariable('PATH', $null, 'Process')
+    [System.Environment]::SetEnvironmentVariable('PATH', $vcVarsPath, 'Process')
     [System.Environment]::SetEnvironmentVariable('Path', $vcVarsPath, 'Process')
 }
 
@@ -242,7 +242,7 @@ if (-not [string]::IsNullOrWhiteSpace($llvmBin)) {
     Add-ProcessPathPrefix -PathPrefix $llvmBin
 }
 
-$vcpkgToolPaths = Get-ExistingVcpkgToolPaths
+$vcpkgToolPaths = @(Get-ExistingVcpkgToolPaths)
 foreach ($toolPath in $vcpkgToolPaths) {
     Add-ProcessPathPrefix -PathPrefix $toolPath
 }
@@ -252,7 +252,8 @@ if ($vcpkgToolPaths.Count -gt 0) {
 }
 
 $localVcpkgRoot = Join-Path $repoRoot 'extern\vcpkg'
-if (Test-Path $localVcpkgRoot) {
+$localVcpkgToolchain = Join-Path $localVcpkgRoot 'scripts\buildsystems\vcpkg.cmake'
+if (Test-Path $localVcpkgToolchain) {
     [System.Environment]::SetEnvironmentVariable('VCPKG_ROOT', $localVcpkgRoot, 'Process')
     [System.Environment]::SetEnvironmentVariable('VCPKG_FORCE_SYSTEM_BINARIES', '1', 'Process')
     Write-Host "[msvc-env] using local VCPKG_ROOT: $localVcpkgRoot"

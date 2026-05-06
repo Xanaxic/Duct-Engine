@@ -12,7 +12,7 @@ else()
 endif()
 
 set(DUCT_LOCAL_VCPKG_TOOLCHAIN
-    "${CMAKE_CURRENT_LIST_DIR}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake")
+    "${CMAKE_CURRENT_LIST_DIR}/cmake/duct_vcpkg_toolchain.cmake")
 
 if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND EXISTS "${DUCT_LOCAL_VCPKG_TOOLCHAIN}")
     set(CMAKE_TOOLCHAIN_FILE "${DUCT_LOCAL_VCPKG_TOOLCHAIN}"

@@ -35,11 +35,13 @@
       "name": "debug-vcpkg",
       "displayName": "Debug with local vcpkg",
       "inherits": "debug",
+      "generator": "NMake Makefiles",
       "cacheVariables": {
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/duct_vcpkg_toolchain.cmake",
         "VCPKG_MANIFEST_INSTALL": "OFF",
-        "CMAKE_CXX_COMPILER_WORKS": "TRUE",
-        "CMAKE_CXX_COMPILER_FORCED": "TRUE"
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/debug/vcpkg_installed",
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "CMAKE_CXX_COMPILER": "cl"
       }
     },
     {
@@ -58,15 +60,18 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/duct_vcpkg_toolchain.cmake",
         "VCPKG_INSTALLED_DIR": "${sourceDir}/build/debug/vcpkg_installed",
-        "VCPKG_MANIFEST_INSTALL": "OFF"
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "VCPKG_MANIFEST_INSTALL": "OFF",
+        "CMAKE_CXX_COMPILER": "cl"
       }
     },
     {
       "name": "debug-clangcl-vcpkg",
       "displayName": "Debug with clang-cl + local vcpkg",
       "inherits": "debug-vcpkg",
+      "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/debug-clangcl",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "clang-cl",
@@ -85,7 +90,10 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake"
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/duct_vcpkg_toolchain.cmake",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/debug/vcpkg_installed",
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "CMAKE_CXX_COMPILER": "cl"
       }
     },
     {

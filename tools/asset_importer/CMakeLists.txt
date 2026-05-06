@@ -92,6 +92,31 @@ endif()
 
 duct_set_target_warnings(duct_asset_importer)
 
+if(WIN32)
+    add_custom_command(TARGET duct_asset_importer POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:duct_asset_importer>
+            $<TARGET_FILE_DIR:duct_asset_importer>
+        COMMAND_EXPAND_LISTS
+    )
+
+    if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+        set(_duct_vcpkg_release_bin
+            "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
+        set(_duct_vcpkg_debug_bin
+            "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/bin")
+        set(_duct_vcpkg_config_bin
+            "$<IF:$<CONFIG:Debug>,${_duct_vcpkg_debug_bin},${_duct_vcpkg_release_bin}>")
+        add_custom_command(TARGET duct_asset_importer POST_BUILD
+            COMMAND ${CMAKE_COMMAND}
+                -D "DUCT_EXECUTABLE=$<TARGET_FILE:duct_asset_importer>"
+                -D "DUCT_SEARCH_DIR=${_duct_vcpkg_config_bin}"
+                -D "DUCT_DEST_DIR=$<TARGET_FILE_DIR:duct_asset_importer>"
+                -P "${PROJECT_SOURCE_DIR}/cmake/copy_vcpkg_runtime_dlls.cmake"
+        )
+    endif()
+endif()
+
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     main.cpp
 )
