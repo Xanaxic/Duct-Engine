@@ -4,12 +4,14 @@
 
 #include <cctype>
 #include <cerrno>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -31,6 +33,13 @@ struct WritePlan {
     std::vector<std::byte> bytes;
     std::string label; // "mesh", "albedo_texture", "material"
     std::uint32_t slot = 0;
+};
+
+struct FinalizeState {
+    std::filesystem::path finalPath;
+    std::filesystem::path backupPath;
+    bool backupPrepared = false;
+    bool finalized = false;
 };
 
 void PrintUsage() {
@@ -130,8 +139,30 @@ auto ErrorCodeName(duct::ErrorCode code) -> const char* {
     }
 }
 
+[[nodiscard]] auto MoveFileNoReplace(const std::filesystem::path& sourcePath,
+                                     const std::filesystem::path& targetPath,
+                                     std::string_view action) -> duct::Result<void> {
+#ifdef _WIN32
+    if (!MoveFileExW(sourcePath.c_str(), targetPath.c_str(), MOVEFILE_WRITE_THROUGH)) {
+        std::error_code moveEc(static_cast<int>(GetLastError()), std::system_category());
+        return duct::Result<void>::Err(MapFileSystemError(moveEc),
+                                       "Failed to " + std::string(action) + ": " +
+                                           moveEc.message());
+    }
+    return duct::Result<void>::Ok();
+#else
+    std::error_code ec;
+    std::filesystem::rename(sourcePath, targetPath, ec);
+    if (ec) {
+        return duct::Result<void>::Err(MapFileSystemError(ec),
+                                       "Failed to " + std::string(action) + ": " + ec.message());
+    }
+    return duct::Result<void>::Ok();
+#endif
+}
+
 [[nodiscard]] auto FinalizeOutputFile(const std::filesystem::path& tempPath,
-                                      const std::filesystem::path& outputPath, bool force)
+                                      const std::filesystem::path& outputPath)
     -> duct::Result<void> {
     std::error_code ec;
     const bool outputExists = std::filesystem::exists(outputPath, ec);
@@ -139,28 +170,53 @@ auto ErrorCodeName(duct::ErrorCode code) -> const char* {
         return duct::Result<void>::Err(MapFileSystemError(ec),
                                        "Failed to inspect output file: " + ec.message());
     }
-    if (outputExists && !force) {
+    if (outputExists) {
         return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
                                        "Output file already exists: " + outputPath.string());
     }
 
-#ifdef _WIN32
-    if (force) {
-        if (!MoveFileExW(tempPath.c_str(), outputPath.c_str(),
-                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            std::error_code moveEc(static_cast<int>(GetLastError()), std::system_category());
-            return duct::Result<void>::Err(MapFileSystemError(moveEc),
-                                           "Failed to finalize output file: " + moveEc.message());
-        }
+    return MoveFileNoReplace(tempPath, outputPath, "finalize output file");
+}
+
+[[nodiscard]] auto MakeBackupPath(const std::filesystem::path& finalPath) -> std::filesystem::path {
+    auto backupPath = finalPath;
+    backupPath += ".bak.tmp";
+    return backupPath;
+}
+
+[[nodiscard]] auto PrepareOutputBackup(FinalizeState& state, bool force) -> duct::Result<void> {
+    if (!force) {
         return duct::Result<void>::Ok();
     }
-#endif
-    std::filesystem::rename(tempPath, outputPath, ec);
+
+    std::error_code ec;
+    const bool outputExists = std::filesystem::exists(state.finalPath, ec);
     if (ec) {
         return duct::Result<void>::Err(MapFileSystemError(ec),
-                                       "Failed to finalize output file: " + ec.message());
+                                       "Failed to inspect output file: " + ec.message());
+    }
+    if (!outputExists) {
+        return duct::Result<void>::Ok();
     }
 
+    state.backupPath = MakeBackupPath(state.finalPath);
+    const bool backupExists = std::filesystem::exists(state.backupPath, ec);
+    if (ec) {
+        return duct::Result<void>::Err(MapFileSystemError(ec),
+                                       "Failed to inspect backup file: " + ec.message());
+    }
+    if (backupExists) {
+        return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
+                                       "Backup output file already exists: " +
+                                           state.backupPath.string());
+    }
+
+    auto backupResult =
+        MoveFileNoReplace(state.finalPath, state.backupPath, "backup existing output file");
+    if (backupResult.IsErr()) {
+        return std::move(backupResult);
+    }
+    state.backupPrepared = true;
     return duct::Result<void>::Ok();
 }
 
@@ -176,6 +232,39 @@ void CleanupTempFiles(const std::vector<WritePlan>& plans) {
     std::error_code ec;
     for (const auto& plan : plans) {
         std::filesystem::remove(plan.tempPath, ec);
+    }
+}
+
+void RollbackFinalizedOutputs(const std::vector<FinalizeState>& states) {
+    for (auto it = states.rbegin(); it != states.rend(); ++it) {
+        const auto& state = *it;
+        if (state.finalized) {
+            std::error_code rmEc;
+            std::filesystem::remove(state.finalPath, rmEc);
+            if (rmEc) {
+                std::fprintf(stderr, "Warning: failed to remove partial output %s: %s\n",
+                             state.finalPath.string().c_str(), rmEc.message().c_str());
+            }
+        }
+
+        if (state.backupPrepared) {
+            auto restoreResult =
+                MoveFileNoReplace(state.backupPath, state.finalPath, "restore backup file");
+            if (restoreResult.IsErr()) {
+                std::fprintf(stderr, "Warning: failed to restore backup %s: %s\n",
+                             state.backupPath.string().c_str(),
+                             std::string(restoreResult.GetMessage()).c_str());
+            }
+        }
+    }
+}
+
+void DiscardOutputBackups(const std::vector<FinalizeState>& states) {
+    std::error_code ec;
+    for (const auto& state : states) {
+        if (state.backupPrepared) {
+            std::filesystem::remove(state.backupPath, ec);
+        }
     }
 }
 
@@ -404,6 +493,20 @@ auto main(int argc, char* argv[]) -> int {
                              plan.tempPath.string().c_str(), ec.message().c_str());
                 return 1;
             }
+            if (force) {
+                const auto backupPath = MakeBackupPath(plan.finalPath);
+                if (std::filesystem::exists(backupPath, ec)) {
+                    std::fprintf(stderr,
+                                 "Error [AlreadyExists]: backup output file already exists: %s\n",
+                                 backupPath.string().c_str());
+                    return 1;
+                }
+                if (ec) {
+                    std::fprintf(stderr, "Error checking backup file %s: %s\n",
+                                 backupPath.string().c_str(), ec.message().c_str());
+                    return 1;
+                }
+            }
         }
     }
 
@@ -431,17 +534,36 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     // --- Finalize all .tmp → final ---
+    std::vector<FinalizeState> finalizeStates;
+    finalizeStates.reserve(allPlans.size());
     for (const auto& plan : allPlans) {
-        if (auto finalizeResult = FinalizeOutputFile(plan.tempPath, plan.finalPath, force);
+        FinalizeState state;
+        state.finalPath = plan.finalPath;
+
+        if (auto backupResult = PrepareOutputBackup(state, force); backupResult.IsErr()) {
+            std::fprintf(stderr, "Error preparing %s [%s]: %s\n",
+                         plan.finalPath.string().c_str(), ErrorCodeName(backupResult.GetError()),
+                         std::string(backupResult.GetMessage()).c_str());
+            RollbackFinalizedOutputs(finalizeStates);
+            CleanupTempFiles(allPlans);
+            return 1;
+        }
+
+        if (auto finalizeResult = FinalizeOutputFile(plan.tempPath, plan.finalPath);
             finalizeResult.IsErr()) {
             std::fprintf(stderr, "Error finalizing %s [%s]: %s\n", plan.finalPath.string().c_str(),
                          ErrorCodeName(finalizeResult.GetError()),
                          std::string(finalizeResult.GetMessage()).c_str());
-            // Clean up remaining temp files
+            finalizeStates.push_back(std::move(state));
+            RollbackFinalizedOutputs(finalizeStates);
             CleanupTempFiles(allPlans);
             return 1;
         }
+
+        state.finalized = true;
+        finalizeStates.push_back(std::move(state));
     }
+    DiscardOutputBackups(finalizeStates);
 
     PrintReport(importData, inputPath, outputPath, sidecarData.assetInfos, sidecarData.warnings);
 

@@ -95,11 +95,6 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidData, "Empty texture URI");
     }
 
-    if (HasUriScheme(uri)) {
-        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
-                                                  "URI schemes are not supported in v0: " + uri);
-    }
-
     if (uri.starts_with("data:")) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
                                                   "data: URIs are not supported in v0: " + uri);
@@ -108,6 +103,11 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
     if (uri.starts_with("*")) {
         return Result<std::filesystem::path>::Err(
             ErrorCode::InvalidData, "Embedded textures are not supported in v0: " + uri);
+    }
+
+    if (HasUriScheme(uri)) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
+                                                  "URI schemes are not supported in v0: " + uri);
     }
 
     if (std::filesystem::path(uri).is_absolute()) {

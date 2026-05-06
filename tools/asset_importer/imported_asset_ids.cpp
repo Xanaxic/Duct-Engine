@@ -19,6 +19,15 @@ static constexpr std::uint64_t kFNV64Prime = 1099511628211ULL;
     return hash;
 }
 
+[[nodiscard]] auto FNV1a64Path(std::string_view sv, std::uint64_t hash) noexcept -> std::uint64_t {
+    for (char c : sv) {
+        const char normalized = c == '\\' ? '/' : c;
+        hash ^= static_cast<std::uint64_t>(static_cast<unsigned char>(normalized));
+        hash *= kFNV64Prime;
+    }
+    return hash;
+}
+
 [[nodiscard]] auto FNV1a64U32(std::uint32_t value, std::uint64_t hash) noexcept -> std::uint64_t {
     for (int i = 0; i < 4; ++i) {
         hash ^= static_cast<std::uint64_t>((value >> (i * 8)) & 0xFF);
@@ -32,7 +41,7 @@ static constexpr std::uint64_t kFNV64Prime = 1099511628211ULL;
 auto MakeImportedAssetId(std::string_view meshOutputPath, std::string_view kind,
                          std::uint32_t slot) noexcept -> duct::core::AssetId {
     std::uint64_t hash = kFNV64OffsetBasis;
-    hash = FNV1a64String(meshOutputPath, hash);
+    hash = FNV1a64Path(meshOutputPath, hash);
     hash = FNV1a64String(kind, hash);
     hash = FNV1a64U32(slot, hash);
 

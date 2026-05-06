@@ -4,6 +4,7 @@
 #include "engine/core/error/result.h"
 #include "tools/asset_importer/mesh_import.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>

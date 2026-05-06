@@ -518,6 +518,13 @@ static void TestI6_AssetRegistryWithDeterministicIds() {
     auto meshId2 = duct::asset_importer::MakeImportedAssetId(meshPathStr, "mesh", 0);
     assert(meshId2 == meshId);
 
+    // Path separators are normalized before hashing so Windows and POSIX-style outputs agree.
+    auto slashPathId =
+        duct::asset_importer::MakeImportedAssetId("assets/model.ductmesh", "mesh", 0);
+    auto backslashPathId =
+        duct::asset_importer::MakeImportedAssetId("assets\\model.ductmesh", "mesh", 0);
+    assert(slashPathId == backslashPathId);
+
     // Type hashes from ResourceTraits.
     auto meshHash = duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash();
     auto texHash = duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash();
@@ -697,6 +704,7 @@ static void TestI9_UriResolutionSafety() {
         auto result =
             duct::asset_importer::ResolveTextureUriToFile(dummyFile, "data:image/png;base64,abc");
         assert(result.IsErr());
+        assert(std::string(result.GetMessage()).find("data: URIs") != std::string::npos);
     }
 
     // Reject embedded texture references (e.g. "*0").
@@ -735,6 +743,47 @@ static void TestI9_UriResolutionSafety() {
     {
         auto result = duct::asset_importer::ResolveTextureUriToFile(dummyFile, "");
         assert(result.IsErr());
+    }
+
+    RemoveTempDir(tempDir);
+}
+
+static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
+    auto tempDir = CreateTempDir();
+    auto inputPath = tempDir / "test.glb";
+    auto meshPath = tempDir / "test.ductmesh";
+
+    for (const auto& uri : {std::string{"data:image/png;base64,abc"}, std::string{"*0"}}) {
+        duct::asset_importer::MeshImportResult importResult{duct::resource::MeshResource(
+            std::vector<duct::resource::StaticMeshVertex>{
+                {{0.0f, 0.0f, 0.0f}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+                {{1.0f, 0.0f, 0.0f}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+                {{0.0f, 1.0f, 0.0f}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}},
+            },
+            std::vector<std::uint32_t>{0, 1, 2},
+            std::vector<duct::resource::MeshResource::SubMesh>{{0, 3, 0}})};
+        importResult.materialSlotCount = 1;
+        duct::asset_importer::MaterialSlotInfo slot;
+        slot.materialSlot = 0;
+        slot.albedoTextureUri = uri;
+        slot.baseColorFactor = {0.25f, 0.5f, 0.75f, 1.0f};
+        importResult.materialSlots.push_back(std::move(slot));
+
+        auto sidecarResult =
+            duct::asset_importer::BuildSidecarOutputs(importResult, inputPath, meshPath);
+        assert(sidecarResult.IsOk());
+        auto sidecars = std::move(sidecarResult).Unwrap();
+        assert(sidecars.plans.size() == 1);
+        assert(sidecars.assetInfos.size() == 1);
+        assert(sidecars.assetInfos[0].kind == "material");
+        assert(!sidecars.warnings.empty());
+
+        auto loadResult =
+            duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(
+                sidecars.plans[0].bytes);
+        assert(loadResult.IsOk());
+        auto material = std::move(loadResult).Unwrap();
+        assert(material.GetAlbedoMap().assetId.IsNull());
     }
 
     RemoveTempDir(tempDir);
@@ -788,5 +837,6 @@ auto main(int argc, char** argv) -> int {
     TestI8_ForceOverwritesAllOutputs();
     TestI9_UriResolutionSafety();
     TestI10_MissingExternalTextureFailsWithoutPartialOutputs();
+    TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial();
     return 0;
 }

@@ -15,6 +15,7 @@ struct DecodedTexture {
     std::vector<std::byte> pixels;
 };
 
-[[nodiscard]] auto DecodeImageFileToRgba8(const std::filesystem::path& path) -> Result<DecodedTexture>;
+[[nodiscard]] auto DecodeImageFileToRgba8(const std::filesystem::path& path)
+    -> Result<DecodedTexture>;
 
 } // namespace duct::asset_importer
