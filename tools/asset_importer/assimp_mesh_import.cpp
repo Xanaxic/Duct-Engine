@@ -11,6 +11,7 @@
 #include <assimp/scene.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -568,6 +569,10 @@ auto ImportMeshAssimp(const std::filesystem::path& path,
                     "), got >= " + std::to_string(totalIndices));
         }
     }
+
+    result.vertices.reserve(static_cast<std::size_t>(totalVertices));
+    result.indices.reserve(static_cast<std::size_t>(totalIndices));
+    result.subMeshes.reserve(scene->mNumMeshes);
 
     // Traverse scene graph, bake transforms, collect geometry
     aiMatrix4x4 identity;
