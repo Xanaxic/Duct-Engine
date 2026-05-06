@@ -29,7 +29,8 @@ void WriteU32LE(std::vector<std::byte>& out, std::uint32_t value) {
 
 std::uint32_t ReadU32LE(const std::byte* data) {
     return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8) |
-           (static_cast<std::uint32_t>(data[2]) << 16) | (static_cast<std::uint32_t>(data[3]) << 24);
+           (static_cast<std::uint32_t>(data[2]) << 16) |
+           (static_cast<std::uint32_t>(data[3]) << 24);
 }
 
 // --- Validation helpers ---
@@ -100,10 +101,13 @@ TextureResource::TextureResource(std::uint32_t width, std::uint32_t height, Text
     const auto bpp = GetTextureFormatBytesPerPixel(format);
     DUCT_ASSERT(bpp != 0, "TextureResource: unsupported texture format");
 
-    const auto expectedByteSize = CheckedMul(CheckedMul(static_cast<std::size_t>(width),
-                                                         static_cast<std::size_t>(height))
-                                                 .value_or(0),
-                                             static_cast<std::size_t>(bpp));
+    const auto pixelCount = CheckedMul(static_cast<std::size_t>(width),
+                                       static_cast<std::size_t>(height));
+    DUCT_ASSERT(pixelCount.has_value(), "TextureResource: pixel count exceeds addressable range");
+
+    const auto expectedByteSize = pixelCount.has_value()
+                                      ? CheckedMul(*pixelCount, static_cast<std::size_t>(bpp))
+                                      : std::optional<std::size_t>{};
     DUCT_ASSERT(expectedByteSize.has_value(),
                 "TextureResource: byte size exceeds addressable range");
     DUCT_ASSERT(pixels_.size() == *expectedByteSize,
@@ -243,17 +247,19 @@ auto duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBy
 
     std::uint32_t reserved = ReadU32LE(ptr);
     if (reserved != 0) {
-        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
-                                                   "Non-zero reserved: " + std::to_string(reserved));
+        return duct::Result<TextureResource>::Err(
+            duct::ErrorCode::InvalidData, "Non-zero reserved: " + std::to_string(reserved));
     }
     ptr += 4;
 
-    const auto pixelCount = CheckedMul(static_cast<std::size_t>(width), static_cast<std::size_t>(height));
+    const auto pixelCount = CheckedMul(static_cast<std::size_t>(width),
+                                       static_cast<std::size_t>(height));
     if (!pixelCount.has_value()) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
                                                    "Texture dimensions overflow");
     }
-    const auto pixelDataSize = CheckedMul(*pixelCount, 4);
+    const auto bytesPerPixel = GetTextureFormatBytesPerPixel(format);
+    const auto pixelDataSize = CheckedMul(*pixelCount, bytesPerPixel);
     if (!pixelDataSize.has_value()) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
                                                    "Texture byte size overflow");

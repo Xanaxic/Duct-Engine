@@ -29,7 +29,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -297,7 +300,32 @@ class MockDevice final : public duct::rhi::RHIDevice {
     pixels[2] = static_cast<std::byte>(255);
     pixels[3] = static_cast<std::byte>(255);
     return duct::resource::TextureResource(1, 1, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                                           std::move(pixels));
+                                            std::move(pixels));
+}
+
+[[nodiscard]] auto CreateTempDir() -> std::filesystem::path {
+    static std::uint32_t counter = 0;
+    auto dir = std::filesystem::temp_directory_path() /
+               ("duct_test_scene_renderer_assets_" +
+                std::to_string(reinterpret_cast<std::uintptr_t>(&counter)) + "_" +
+                std::to_string(counter++));
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir);
+    return dir;
+}
+
+void RemoveTempDir(const std::filesystem::path& dir) {
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
+void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes) {
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    assert(file);
+    file.write(reinterpret_cast<const char*>(bytes.data()),
+               static_cast<std::streamsize>(bytes.size()));
+    assert(file.good());
 }
 
 // ===========================================================================
@@ -789,6 +817,119 @@ void TestMaterialTypeMismatchReturnsError() {
 }
 
 // ===========================================================================
+// Serialized texture/material sidecars load through VFS and reach SceneRenderer
+// ===========================================================================
+
+void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
+    const auto tempDir = CreateTempDir();
+
+    const auto meshAssetId = duct::core::AssetId{100, 10};
+    const auto textureAssetId = duct::core::AssetId{100, 20};
+    const auto materialAssetId = duct::core::AssetId{100, 30};
+
+    {
+        auto meshBytesResult = duct::resource::WriteMeshToBytes(MakeSingleSubmeshMesh());
+        assert(meshBytesResult.IsOk());
+        auto meshBytes = std::move(meshBytesResult).Unwrap();
+        WriteBinaryFile(tempDir / "model.ductmesh", meshBytes);
+    }
+
+    {
+        std::vector<std::byte> pixels(16);
+        for (std::size_t i = 0; i < 4; ++i) {
+            pixels[i * 4 + 0] = std::byte{0x80};
+            pixels[i * 4 + 1] = std::byte{0x40};
+            pixels[i * 4 + 2] = std::byte{0x20};
+            pixels[i * 4 + 3] = std::byte{0xFF};
+        }
+        duct::resource::TextureResource texture(
+            2, 2, duct::resource::TextureFormat::R8G8B8A8_SRGB, std::move(pixels));
+        auto textureBytesResult = duct::resource::WriteTextureToBytes(texture);
+        assert(textureBytesResult.IsOk());
+        auto textureBytes = std::move(textureBytesResult).Unwrap();
+        WriteBinaryFile(tempDir / "model_0.ducttexture", textureBytes);
+    }
+
+    {
+        duct::resource::MaterialTextureSlots slots;
+        slots.albedoMap.assetId = textureAssetId;
+        duct::resource::MaterialResource material(
+            duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.0f, 0.5f, 1.0f,
+            duct::math::float3{0.0f, 0.0f, 0.0f}, slots);
+        auto materialBytesResult = duct::resource::WriteMaterialToBytes(material);
+        assert(materialBytesResult.IsOk());
+        auto materialBytes = std::move(materialBytesResult).Unwrap();
+        WriteBinaryFile(tempDir / "model_0.ductmaterial", materialBytes);
+    }
+
+    duct::io::VFS vfs;
+    duct::io::MountDesc mount;
+    mount.virtualRoot = "/imported/";
+    mount.physicalRoot = tempDir;
+    auto mountResult = vfs.Mount(mount);
+    assert(mountResult.IsOk());
+
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    auto meshAssetResult = assets.RegisterAsset(
+        meshAssetId, "/imported/model.ductmesh", ResourceTraits<MeshResource>::GetTypeHash());
+    assert(meshAssetResult.IsOk());
+    auto textureAssetResult =
+        assets.RegisterAsset(textureAssetId, "/imported/model_0.ducttexture",
+                             ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+    assert(textureAssetResult.IsOk());
+    auto materialAssetResult =
+        assets.RegisterAsset(materialAssetId, "/imported/model_0.ductmaterial",
+                             ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    assert(materialAssetResult.IsOk());
+
+    auto meshLoadResult = resources.Load<MeshResource>("/imported/model.ductmesh");
+    assert(meshLoadResult.IsOk());
+    auto textureLoadResult =
+        resources.Load<duct::resource::TextureResource>("/imported/model_0.ducttexture");
+    assert(textureLoadResult.IsOk());
+    auto materialLoadResult =
+        resources.Load<duct::resource::MaterialResource>("/imported/model_0.ductmaterial");
+    assert(materialLoadResult.IsOk());
+
+    duct::ecs::World world;
+    auto entity = world.CreateEntity();
+    world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
+        float3{0.0f, 0.0f, 0.0f};
+    auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
+    assert(dirtyResult.IsOk());
+    auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    meshRenderer.visible = true;
+    meshRenderer.meshRef.assetId = meshAssetId;
+    meshRenderer.materialRef.assetId = materialAssetId;
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
+
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{});
+
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
+    auto result = renderer.OnUpdate();
+    assert(result.IsOk());
+
+    const auto& drawCommands = renderer.GetDrawCommands();
+    assert(drawCommands.size() == 1);
+    assert(drawCommands[0].materialDescriptorSet.IsValid());
+    assert((drawCommands[0].baseColorFactor == duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}));
+
+    RemoveTempDir(tempDir);
+}
+
+// ===========================================================================
 // SceneRenderer is constructible and GetDrawCommands returns empty on fresh
 // ===========================================================================
 
@@ -823,6 +964,7 @@ int main() {
     TestMultipleSubmeshesProduceMultipleDrawCommands();
     TestRegisteredMaterialAndAlbedoProduceDrawMaterialData();
     TestMaterialTypeMismatchReturnsError();
+    TestSerializedAssetPipelineResourcesProduceDrawMaterialData();
     TestSceneRendererFreshDrawCommands();
     return 0;
 }

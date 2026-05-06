@@ -17,11 +17,6 @@ enum class TextureFormat : std::uint8_t {
     R8G8B8A8_SRGB,
 };
 
-class TextureResource;
-
-[[nodiscard]] auto WriteTextureToBytes(const TextureResource& texture)
-    -> Result<std::vector<std::byte>>;
-
 class TextureResource : public ResourceBase {
   public:
     TextureResource();

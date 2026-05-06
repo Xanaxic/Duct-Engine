@@ -21,11 +21,6 @@ struct MaterialTextureSlots {
     ResourceRef<TextureResource> emissiveMap{};
 };
 
-class MaterialResource;
-
-[[nodiscard]] auto WriteMaterialToBytes(const MaterialResource& material)
-    -> Result<std::vector<std::byte>>;
-
 // float4 has alignas(16); containing struct padding is benign by design.
 #if defined(_MSC_VER)
 #pragma warning(push)
