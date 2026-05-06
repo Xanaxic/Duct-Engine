@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/error/result.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
 #include "engine/resource/resource_base.h"
@@ -7,6 +8,7 @@
 #include "engine/resource/resource_traits.h"
 
 #include <cstddef>
+#include <vector>
 
 namespace duct::resource {
 
@@ -56,6 +58,9 @@ class MaterialResource : public ResourceBase {
     duct::math::float3 emissiveFactor_ = {0.0f, 0.0f, 0.0f};
     MaterialTextureSlots textureSlots_{};
 };
+
+[[nodiscard]] auto WriteMaterialToBytes(const MaterialResource& material)
+    -> Result<std::vector<std::byte>>;
 
 #if defined(_MSC_VER)
 #pragma warning(pop)

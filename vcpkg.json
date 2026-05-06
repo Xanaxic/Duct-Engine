@@ -13,6 +13,7 @@
     "tracy",
     "zstd",
     "entt",
-    "assimp"
+    "assimp",
+    "stb"
   ]
 }

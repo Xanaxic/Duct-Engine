@@ -115,6 +115,32 @@ duct_set_target_warnings(duct_test_texture_resource)
 add_test(NAME duct_test_texture_resource COMMAND duct_test_texture_resource)
 set_tests_properties(duct_test_texture_resource PROPERTIES LABELS unit)
 
+add_executable(duct_test_texture_resource_format
+    test_texture_resource_format.cpp
+)
+
+target_link_libraries(duct_test_texture_resource_format PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_texture_resource_format)
+
+add_test(NAME duct_test_texture_resource_format COMMAND duct_test_texture_resource_format)
+set_tests_properties(duct_test_texture_resource_format PROPERTIES LABELS unit)
+
+add_executable(duct_test_material_resource_format
+    test_material_resource_format.cpp
+)
+
+target_link_libraries(duct_test_material_resource_format PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_material_resource_format)
+
+add_test(NAME duct_test_material_resource_format COMMAND duct_test_material_resource_format)
+set_tests_properties(duct_test_material_resource_format PROPERTIES LABELS unit)
+
 add_executable(duct_test_ductmesh_load
     test_ductmesh_load.cpp
 )

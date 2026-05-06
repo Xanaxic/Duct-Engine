@@ -1,7 +1,9 @@
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "material_asset_output.h"
 #include "mesh_import.h"
 
 #include <cctype>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <cerrno>
@@ -141,6 +143,15 @@ auto ErrorCodeName(duct::ErrorCode code) -> const char* {
         }
         return duct::Result<void>::Ok();
     }
+#else
+    if (force && outputExists) {
+        std::filesystem::remove(outputPath, ec);
+        if (ec) {
+            return duct::Result<void>::Err(MapFileSystemError(ec),
+                                           "Failed to remove existing output file: " +
+                                               ec.message());
+        }
+    }
 #endif
     std::filesystem::rename(tempPath, outputPath, ec);
     if (ec) {
@@ -159,7 +170,85 @@ auto GetOutputExtension(const std::filesystem::path& path) -> std::string {
     return ext;
 }
 
+[[nodiscard]] auto TempPathFor(const std::filesystem::path& outputPath) -> std::filesystem::path {
+    auto tempPath = outputPath;
+    tempPath += ".tmp";
+    return tempPath;
+}
+
+void RemoveFiles(std::span<const std::filesystem::path> paths) {
+    for (const auto& path : paths) {
+        std::error_code rmEc;
+        std::filesystem::remove(path, rmEc);
+    }
+}
+
+[[nodiscard]] auto PreflightOutputs(
+    std::span<const duct::asset_importer::ImportedAssetOutput> outputs, bool force)
+    -> duct::Result<void> {
+    for (const auto& output : outputs) {
+        std::error_code ec;
+        if (std::filesystem::exists(output.path, ec) && !force) {
+            return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
+                                           "Output file already exists: " + output.path.string());
+        }
+        if (ec) {
+            return duct::Result<void>::Err(MapFileSystemError(ec),
+                                           "Failed to inspect output file: " + ec.message());
+        }
+        const auto tempPath = TempPathFor(output.path);
+        if (std::filesystem::exists(tempPath, ec)) {
+            return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
+                                           "Temporary output file already exists: " +
+                                               tempPath.string());
+        }
+        if (ec) {
+            return duct::Result<void>::Err(MapFileSystemError(ec),
+                                           "Failed to inspect temporary output file: " +
+                                               ec.message());
+        }
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto WriteImportedOutputs(
+    std::span<const duct::asset_importer::ImportedAssetOutput> outputs, bool force)
+    -> duct::Result<void> {
+    std::vector<std::filesystem::path> tempPaths;
+    tempPaths.reserve(outputs.size());
+    std::vector<std::filesystem::path> finalizedPaths;
+    finalizedPaths.reserve(outputs.size());
+
+    for (const auto& output : outputs) {
+        const auto tempPath = TempPathFor(output.path);
+        auto writeResult = WriteFile(tempPath, output.bytes);
+        if (writeResult.IsErr()) {
+            RemoveFiles(tempPaths);
+            return writeResult;
+        }
+        tempPaths.push_back(tempPath);
+    }
+
+    for (std::size_t i = 0; i < outputs.size(); ++i) {
+        auto finalizeResult = FinalizeOutputFile(tempPaths[i], outputs[i].path, force);
+        if (finalizeResult.IsErr()) {
+            RemoveFiles(std::span<const std::filesystem::path>(tempPaths).subspan(i));
+            return duct::Result<void>::Err(
+                finalizeResult.GetError(),
+                std::string(finalizeResult.GetMessage()) +
+                    (finalizedPaths.empty()
+                         ? std::string()
+                         : std::string("; outputs already finalized by this invocation: ") +
+                               std::to_string(finalizedPaths.size())));
+        }
+        finalizedPaths.push_back(outputs[i].path);
+    }
+
+    return duct::Result<void>::Ok();
+}
+
 void PrintReport(const duct::asset_importer::MeshImportResult& importData,
+                 const duct::asset_importer::ImportedAssetOutputSet& outputSet,
                  const std::filesystem::path& inputPath,
                  const std::filesystem::path& outputPath) {
     auto& mesh = importData.mesh;
@@ -215,6 +304,14 @@ void PrintReport(const duct::asset_importer::MeshImportResult& importData,
             std::printf("\n");
         }
     }
+    std::printf("  Outputs:\n");
+    for (const auto& output : outputSet.outputs) {
+        std::printf("    kind=%s slot=%u path=%s assetId=(%llu,%llu)\n",
+                    duct::asset_importer::ImportedAssetOutputKindName(output.kind), output.slot,
+                    output.path.string().c_str(),
+                    static_cast<unsigned long long>(output.assetId.hi),
+                    static_cast<unsigned long long>(output.assetId.lo));
+    }
     if (importData.warningCount > 0) {
         std::printf("  Warnings (%u):\n", importData.warningCount);
         for (const auto& w : importData.warnings) {
@@ -225,6 +322,12 @@ void PrintReport(const duct::asset_importer::MeshImportResult& importData,
                 tag = "[INFO]";
             }
             std::printf("    %s %s\n", tag, w.message.c_str());
+        }
+    }
+    if (!outputSet.warnings.empty()) {
+        std::printf("  Sidecar warnings (%zu):\n", outputSet.warnings.size());
+        for (const auto& w : outputSet.warnings) {
+            std::printf("    [WARN] %s\n", w.message.c_str());
         }
     }
 }
@@ -300,39 +403,31 @@ auto main(int argc, char* argv[]) -> int {
 
     auto& importData = importResult.Unwrap();
 
-    // Write .ductmesh
-    auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
-    if (writeResult.IsErr()) {
-        std::fprintf(stderr, "Error writing .ductmesh [%s]: %s\n",
-                     ErrorCodeName(writeResult.GetError()),
-                     std::string(writeResult.GetMessage()).c_str());
+    auto outputSetResult =
+        duct::asset_importer::BuildImportedAssetOutputs(importData, inputPath, outputPath);
+    if (outputSetResult.IsErr()) {
+        std::fprintf(stderr, "Error building imported outputs [%s]: %s\n",
+                     ErrorCodeName(outputSetResult.GetError()),
+                     std::string(outputSetResult.GetMessage()).c_str());
+        return 1;
+    }
+    auto outputSet = std::move(outputSetResult).Unwrap();
+
+    if (auto preflightResult = PreflightOutputs(outputSet.outputs, force);
+        preflightResult.IsErr()) {
+        std::fprintf(stderr, "Error [%s]: %s\n", ErrorCodeName(preflightResult.GetError()),
+                     std::string(preflightResult.GetMessage()).c_str());
         return 1;
     }
 
-    auto& bytes = writeResult.Unwrap();
-
-    // Write to temp file first, then rename
-    auto tempPath = outputPath;
-    tempPath += ".tmp";
-
-    if (auto wfResult = WriteFile(tempPath, bytes); wfResult.IsErr()) {
-        std::fprintf(stderr, "Error [%s]: %s\n", ErrorCodeName(wfResult.GetError()),
-                     std::string(wfResult.GetMessage()).c_str());
-        std::error_code rmEc;
-        std::filesystem::remove(tempPath, rmEc);
+    if (auto writeOutputsResult = WriteImportedOutputs(outputSet.outputs, force);
+        writeOutputsResult.IsErr()) {
+        std::fprintf(stderr, "Error [%s]: %s\n", ErrorCodeName(writeOutputsResult.GetError()),
+                     std::string(writeOutputsResult.GetMessage()).c_str());
         return 1;
     }
 
-    if (auto finalizeResult = FinalizeOutputFile(tempPath, outputPath, force);
-        finalizeResult.IsErr()) {
-        std::fprintf(stderr, "Error [%s]: %s\n", ErrorCodeName(finalizeResult.GetError()),
-                     std::string(finalizeResult.GetMessage()).c_str());
-        std::error_code rmEc;
-        std::filesystem::remove(tempPath, rmEc);
-        return 1;
-    }
-
-    PrintReport(importData, inputPath, outputPath);
+    PrintReport(importData, outputSet, inputPath, outputPath);
 
     return 0;
 }

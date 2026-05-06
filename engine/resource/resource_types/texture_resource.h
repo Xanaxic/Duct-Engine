@@ -37,6 +37,9 @@ class TextureResource : public ResourceBase {
     std::vector<std::byte> pixels_;
 };
 
+[[nodiscard]] auto WriteTextureToBytes(const TextureResource& texture)
+    -> Result<std::vector<std::byte>>;
+
 } // namespace duct::resource
 
 DUCT_RESOURCE_TRAITS(duct::resource::TextureResource, "duct.resource.TextureResource")

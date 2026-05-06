@@ -26,14 +26,16 @@ duct_asset_importer -i model.glb -o model.ductmesh --force
 Current behavior:
 
 - Supported input: `.gltf`, `.glb` only.
-- Output: `.ductmesh` v0; the runtime mesh binary layout is unchanged by importer reporting.
-- Existing outputs are rejected unless `--force` / `-f` is provided.
+- Output: `.ductmesh` v0 plus material sidecars next to the mesh output: `model_0.ductmaterial`, `model_0.ducttexture` when material slot 0 has an external albedo texture, and so on.
+- Existing mesh/material/texture outputs are rejected unless `--force` / `-f` is provided.
 - Output paths must use the `.ductmesh` extension.
-- Import reports include input/output path, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, scene name when available, and structured warnings.
+- Import reports include input/output path, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, produced sidecar paths, deterministic AssetId hi/lo values, scene name when available, and structured warnings.
 - Write/finalize failures report Duct error categories where portable filesystem APIs expose them, including `AlreadyExists`, `InvalidPath`, `PermissionDenied`, and `DiskFull`.
 - glTF files using required or primitive-level `KHR_draco_mesh_compression` are rejected before Assimp; `extensionsUsed`-only metadata is reported as a warning.
+- External albedo texture URIs are resolved relative to the input glTF directory after strict percent-decoding and traversal checks. Embedded (`*0`) and `data:` textures are skipped in v0 with a warning and produce a material with a null albedo reference.
+- Multi-file writes use preflight conflict checks, per-file `.tmp` writes, and finalize/cleanup semantics so predictable failures do not leave partial sidecars.
 
-This tool remains an offline importer. It does not create `MaterialResource`, `TextureResource`, asset registry records, `.ductbundle`, or editor/runtime UI state.
+This tool remains an offline importer. It creates v0 `MaterialResource` and `TextureResource` files, but it does not persist asset registry records, create `.ductbundle`, or touch editor/runtime UI state. Until a registry manifest exists, tests and tools register the printed deterministic AssetIds into an in-memory `AssetRegistry`.
 
 ### 1. Asset Cooker (`duct-cook`)
 

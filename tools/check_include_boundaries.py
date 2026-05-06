@@ -323,6 +323,14 @@ RULES: List[Rule] = [
         ],
         "tools/asset_importer must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
+    (
+        "**",
+        [
+            r"<stb_image\.h>",
+            r'"stb_image\.h"',
+        ],
+        "stb_image.h must only be included from tools/asset_importer",
+    ),
     # Importer integration tests must follow the same runtime-free boundary.
     # L2b (gpu_bridge, gpu_upload) is allowed — importer may validate/upload mesh data.
     (
@@ -403,6 +411,11 @@ def check_file(filepath: Path, root: Path) -> List[Tuple[str, int, str, str]]:
         for scope_glob, forbidden_patterns, description in RULES:
             if not matches_glob(rel_path, scope_glob):
                 continue
+            if (
+                description == "stb_image.h must only be included from tools/asset_importer"
+                and rel_path.as_posix().startswith("tools/asset_importer/")
+            ):
+                continue
 
             for pat in forbidden_patterns:
                 if re.search(pat, include_text):
@@ -415,8 +428,10 @@ def check_file(filepath: Path, root: Path) -> List[Tuple[str, int, str, str]]:
 def find_source_files(root: Path) -> List[Path]:
     """Find all .h, .hpp, .cpp, .c source files under root."""
     extensions = {".h", ".hpp", ".cpp", ".c", ".inl"}
+    ignored_dirs = {"build", ".git", "extern"}
     files = []
-    for dirpath, _dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [dirname for dirname in dirnames if dirname not in ignored_dirs]
         for fname in filenames:
             p = Path(dirpath) / fname
             if p.suffix in extensions:
