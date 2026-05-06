@@ -1,6 +1,7 @@
 #include "tools/asset_importer/material_asset_output.h"
 
 #include "engine/resource/resource_types/material_resource.h"
+#include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "tools/asset_importer/imported_asset_ids.h"
 #include "tools/asset_importer/texture_decode.h"
@@ -286,6 +287,152 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
     }
 
     return Result<SidecarOutputResult>::Ok(std::move(result));
+}
+
+auto MakeManifestOutputPath(const std::filesystem::path& meshOutputPath)
+    -> std::filesystem::path {
+    auto stem = meshOutputPath.stem().string();
+    auto parent = meshOutputPath.parent_path();
+    return parent / (stem + ".ductmanifest");
+}
+
+auto BuildImportManifest(duct::core::AssetId meshAssetId,
+                         const std::vector<ProducedAssetInfo>& sidecarInfos,
+                         const std::filesystem::path& outputMeshPath,
+                         const std::filesystem::path& manifestOutputPath)
+    -> duct::Result<duct::resource::AssetManifest> {
+    using duct::resource::AssetManifest;
+    using duct::resource::ManifestDependency;
+    using duct::resource::ManifestEntry;
+
+    const auto manifestDir = manifestOutputPath.parent_path();
+
+    // Helper to compute manifest-relative path for an asset output
+    auto computeRelativePath =
+        [&manifestDir](const std::filesystem::path& assetOutputPath) -> Result<std::string> {
+        auto relPath = assetOutputPath.lexically_proximate(manifestDir)
+                           .lexically_normal()
+                           .generic_string();
+
+        // Validate the computed relative path
+        if (relPath.empty()) {
+            return Result<std::string>::Err(
+                ErrorCode::InvalidPath,
+                "Manifest-relative path is empty for: " + assetOutputPath.string());
+        }
+        if (relPath.starts_with('/')) {
+            return Result<std::string>::Err(
+                ErrorCode::InvalidPath,
+                "Manifest-relative path is absolute: " + relPath);
+        }
+        if (relPath.find('\\') != std::string::npos) {
+            return Result<std::string>::Err(
+                ErrorCode::InvalidPath,
+                "Manifest-relative path contains backslash: " + relPath);
+        }
+        // Check for ".." components (exact match, not substring)
+        bool hasParentTraversal = false;
+        std::size_t start = 0;
+        while (start < relPath.size()) {
+            auto slashPos = relPath.find('/', start);
+            auto comp = (slashPos == std::string::npos)
+                            ? std::string_view(relPath).substr(start)
+                            : std::string_view(relPath).substr(start, slashPos - start);
+            if (comp == "..") {
+                hasParentTraversal = true;
+                break;
+            }
+            if (slashPos == std::string::npos) {
+                break;
+            }
+            start = slashPos + 1;
+        }
+        if (hasParentTraversal) {
+            return Result<std::string>::Err(
+                ErrorCode::InvalidPath,
+                "Manifest-relative path escapes manifest directory: " + relPath);
+        }
+        return Result<std::string>::Ok(std::move(relPath));
+    };
+
+    AssetManifest manifest;
+    manifest.manifestVersion = 1;
+
+    // 1. Mesh entry
+    {
+        auto meshPathResult = computeRelativePath(outputMeshPath);
+        if (meshPathResult.IsErr()) {
+            return Result<AssetManifest>::Err(meshPathResult.GetError(),
+                                              std::string(meshPathResult.GetMessage()));
+        }
+        ManifestEntry meshEntry;
+        meshEntry.assetId = meshAssetId;
+        meshEntry.typeName =
+            std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        meshEntry.path = std::move(meshPathResult).Unwrap();
+        meshEntry.kind = "mesh";
+        meshEntry.slot = 0;
+        manifest.assets.push_back(std::move(meshEntry));
+    }
+
+    // 2. Sidecar entries
+    for (const auto& info : sidecarInfos) {
+        auto relPathResult = computeRelativePath(info.outputPath);
+        if (relPathResult.IsErr()) {
+            return Result<AssetManifest>::Err(relPathResult.GetError(),
+                                              std::string(relPathResult.GetMessage()));
+        }
+
+        ManifestEntry entry;
+        entry.assetId = info.assetId;
+        entry.path = std::move(relPathResult).Unwrap();
+        entry.kind = info.kind;
+        entry.slot = info.slot;
+
+        // Map kind to typeName using ResourceTraits
+        if (info.kind == "albedo_texture") {
+            entry.typeName = std::string(
+                duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+        } else if (info.kind == "material") {
+            entry.typeName = std::string(
+                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+        } else {
+            return Result<AssetManifest>::Err(
+                ErrorCode::InvalidData,
+                "BuildImportManifest: unsupported ProducedAssetInfo kind: " + info.kind);
+        }
+        manifest.assets.push_back(std::move(entry));
+    }
+
+    // 3. Build dependencies by matching material/texture by slot
+    for (const auto& matEntry : manifest.assets) {
+        if (matEntry.kind != "material") {
+            continue;
+        }
+        // Find texture entry with matching slot
+        for (const auto& texEntry : manifest.assets) {
+            if (texEntry.kind == "albedo_texture" && texEntry.slot == matEntry.slot) {
+                ManifestDependency dep;
+                dep.fromAssetId = matEntry.assetId;
+                dep.toAssetId = texEntry.assetId;
+                dep.usage = "albedo";
+                manifest.dependencies.push_back(dep);
+                break;
+            }
+        }
+    }
+
+    // 4. Set root mesh
+    manifest.rootMeshAssetId = meshAssetId;
+
+    // 5. Validate before returning
+    auto validationResult = duct::resource::ValidateAssetManifest(manifest);
+    if (validationResult.IsErr()) {
+        return Result<AssetManifest>::Err(validationResult.GetError(),
+                                          std::string(validationResult.GetMessage()));
+    }
+
+    return Result<AssetManifest>::Ok(std::move(manifest));
 }
 
 } // namespace duct::asset_importer

@@ -1,3 +1,29 @@
+add_executable(duct_test_asset_manifest_json
+    test_asset_manifest_json.cpp
+)
+
+target_link_libraries(duct_test_asset_manifest_json PRIVATE
+    duct_asset_manifest_io
+)
+
+duct_set_target_warnings(duct_test_asset_manifest_json)
+
+add_test(NAME duct_test_asset_manifest_json COMMAND duct_test_asset_manifest_json)
+set_tests_properties(duct_test_asset_manifest_json PROPERTIES LABELS unit)
+
+add_executable(duct_test_import_manifest_build
+    test_import_manifest_build.cpp
+)
+
+target_link_libraries(duct_test_import_manifest_build PRIVATE
+    duct_asset_importer_core
+)
+
+duct_set_target_warnings(duct_test_import_manifest_build)
+
+add_test(NAME duct_test_import_manifest_build COMMAND duct_test_import_manifest_build)
+set_tests_properties(duct_test_import_manifest_build PROPERTIES LABELS unit)
+
 add_executable(duct_test_mesh_import_core
     test_mesh_import_core.cpp
 )

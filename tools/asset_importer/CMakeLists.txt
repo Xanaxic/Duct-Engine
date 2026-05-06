@@ -74,6 +74,7 @@ target_include_directories(duct_asset_importer PRIVATE
 
 target_link_libraries(duct_asset_importer PRIVATE
     duct_asset_importer_core
+    duct_asset_manifest_io
 )
 
 target_compile_features(duct_asset_importer PRIVATE cxx_std_20)

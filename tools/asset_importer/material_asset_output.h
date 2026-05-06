@@ -2,6 +2,7 @@
 
 #include "engine/core/asset_id.h"
 #include "engine/core/error/result.h"
+#include "engine/resource/asset_manifest.h"
 #include "tools/asset_importer/mesh_import.h"
 
 #include <cstddef>
@@ -51,5 +52,18 @@ struct SidecarOutputResult {
 [[nodiscard]] auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath,
                                          std::uint32_t slot,
                                          std::string_view kind) -> std::filesystem::path;
+
+/// Generate the manifest output path from the mesh output path.
+/// Example: "model.ductmesh" → "model.ductmanifest"
+[[nodiscard]] auto MakeManifestOutputPath(const std::filesystem::path& meshOutputPath)
+    -> std::filesystem::path;
+
+/// Build the AssetManifest from import result and sidecar asset info.
+/// The caller passes the mesh AssetId, sidecar ProducedAssetInfos, and final manifest path.
+[[nodiscard]] auto BuildImportManifest(duct::core::AssetId meshAssetId,
+                                       const std::vector<ProducedAssetInfo>& sidecarInfos,
+                                       const std::filesystem::path& outputMeshPath,
+                                       const std::filesystem::path& manifestOutputPath)
+    -> duct::Result<duct::resource::AssetManifest>;
 
 } // namespace duct::asset_importer

@@ -26,10 +26,10 @@ duct_asset_importer -i model.glb -o model.ductmesh --force
 Current behavior:
 
 - Supported input: `.gltf`, `.glb` only.
-- Output: `.ductmesh` v0 plus material sidecars next to the mesh output: `model_0.ductmaterial`, `model_0.ducttexture` when material slot 0 has an external albedo texture, and so on.
-- Existing mesh/material/texture outputs are rejected unless `--force` / `-f` is provided.
+- Output: `.ductmesh` v0 plus material sidecars next to the mesh output: `model_0.ductmaterial`, `model_0.ducttexture` when material slot 0 has an external albedo texture, and so on. Additionally produces a `.ductmanifest` JSON file alongside the mesh output (e.g., `model.ductmanifest`) recording every generated asset's AssetId, typeName, relative path, kind, slot, and material→texture dependencies.
+- Existing mesh/material/texture/manifest outputs are rejected unless `--force` / `-f` is provided.
 - Output paths must use the `.ductmesh` extension.
-- Import reports include input/output path, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, produced sidecar paths, deterministic AssetId hi/lo values, scene name when available, and structured warnings.
+- Import reports include input/output/manifest paths, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, produced sidecar paths, deterministic AssetId hi/lo values, scene name when available, and structured warnings.
 - Write/finalize failures report Duct error categories where portable filesystem APIs expose them, including `AlreadyExists`, `InvalidPath`, `PermissionDenied`, and `DiskFull`.
 - glTF files using required or primitive-level `KHR_draco_mesh_compression` are rejected before Assimp; `extensionsUsed`-only metadata is reported as a warning.
 - External albedo texture URIs are resolved relative to the input glTF directory after strict percent-decoding and traversal checks. Embedded (`*0`) and `data:` textures are skipped in v0 with a warning and produce a material with a null albedo reference.
@@ -37,7 +37,7 @@ Current behavior:
 - Write/finalize failures report Duct error categories where portable filesystem APIs expose them, including `AlreadyExists`, `InvalidPath`, `PermissionDenied`, and `DiskFull`.
 - glTF files using required or primitive-level `KHR_draco_mesh_compression` are rejected before Assimp; `extensionsUsed`-only metadata is reported as a warning.
 
-This tool remains an offline importer. It does not create `MaterialResource`, `TextureResource`, asset registry records, `.ductbundle`, or editor/runtime UI state.
+This tool remains an offline importer. It serializes `MeshResource`, `MaterialResource`, and `TextureResource` sidecars (`.ductmesh` / `.ductmaterial` / `.ducttexture`), and produces a `.ductmanifest` JSON file recording the imported AssetIds, types, relative paths, and dependencies. It does not create in-memory asset registry records, `.ductbundle`, or editor/runtime UI state.
 
 ### 1. Asset Cooker (`duct-cook`)
 

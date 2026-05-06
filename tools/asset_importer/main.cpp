@@ -1,6 +1,9 @@
+#include "engine/resource/asset_manifest.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "material_asset_output.h"
 #include "mesh_import.h"
+#include "imported_asset_ids.h"
+#include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include <cctype>
 #include <cerrno>
@@ -270,12 +273,14 @@ void DiscardOutputBackups(const std::vector<FinalizeState>& states) {
 
 void PrintReport(const duct::asset_importer::MeshImportResult& importData,
                  const std::filesystem::path& inputPath, const std::filesystem::path& outputPath,
+                 const std::filesystem::path& manifestOutputPath,
                  const std::vector<duct::asset_importer::ProducedAssetInfo>& assetInfos,
                  const std::vector<std::string>& sidecarWarnings) {
     auto& mesh = importData.mesh;
     std::printf("Import report:\n");
     std::printf("  Input:         %s\n", inputPath.string().c_str());
     std::printf("  Output:        %s\n", outputPath.string().c_str());
+    std::printf("  Manifest:      %s\n", manifestOutputPath.string().c_str());
     std::printf("  Vertices:      %u\n", mesh.GetVertexCount());
     std::printf("  Indices:       %u\n", mesh.GetIndexCount());
     std::printf("  Triangles:     %u\n", mesh.GetIndexCount() / 3);
@@ -424,6 +429,28 @@ auto main(int argc, char* argv[]) -> int {
 
     auto& sidecarData = sidecarResult.Unwrap();
 
+    // Build manifest
+    auto meshAssetId = duct::asset_importer::MakeImportedAssetId(outputPath.string(), "mesh", 0);
+    auto manifestPath = duct::asset_importer::MakeManifestOutputPath(outputPath);
+
+    auto manifestResult = duct::asset_importer::BuildImportManifest(
+        meshAssetId, sidecarData.assetInfos, outputPath, manifestPath);
+    if (manifestResult.IsErr()) {
+        std::fprintf(stderr, "Error building manifest [%s]: %s\n",
+                     ErrorCodeName(manifestResult.GetError()),
+                     std::string(manifestResult.GetMessage()).c_str());
+        return 1;
+    }
+    auto manifest = std::move(manifestResult).Unwrap();
+
+    auto manifestJsonResult = duct::asset_manifest_io::WriteManifestToJson(manifest);
+    if (manifestJsonResult.IsErr()) {
+        std::fprintf(stderr, "Error writing manifest [%s]: %s\n",
+                     ErrorCodeName(manifestJsonResult.GetError()),
+                     std::string(manifestJsonResult.GetMessage()).c_str());
+        return 1;
+    }
+
     // Build mesh bytes
     auto meshWriteResult = duct::resource::WriteMeshToBytes(importData.mesh);
     if (meshWriteResult.IsErr()) {
@@ -457,6 +484,18 @@ auto main(int argc, char* argv[]) -> int {
         plan.label = "sidecar";
         plan.slot = 0;
         allPlans.push_back(std::move(plan));
+    }
+
+    // Manifest plan
+    {
+        WritePlan manifestPlan;
+        manifestPlan.tempPath = manifestPath;
+        manifestPlan.tempPath += ".tmp";
+        manifestPlan.finalPath = manifestPath;
+        manifestPlan.bytes = std::move(manifestJsonResult).Unwrap();
+        manifestPlan.label = "manifest";
+        manifestPlan.slot = 0;
+        allPlans.push_back(std::move(manifestPlan));
     }
 
     // --- Preflight: check all final paths ---
@@ -565,7 +604,8 @@ auto main(int argc, char* argv[]) -> int {
     }
     DiscardOutputBackups(finalizeStates);
 
-    PrintReport(importData, inputPath, outputPath, sidecarData.assetInfos, sidecarData.warnings);
+    PrintReport(importData, inputPath, outputPath, manifestPath, sidecarData.assetInfos,
+                sidecarData.warnings);
 
     return 0;
 }

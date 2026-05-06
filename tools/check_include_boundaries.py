@@ -397,6 +397,74 @@ RULES: List[Rule] = [
         ],
         "importer unit tests must not include rendering (except L2b), platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
+    # nlohmann-json must stay tool-only — never appear in engine/, runtime-app/, editor-app/, or tests/
+    (
+        "engine/**",
+        [
+            r"<nlohmann/json\.hpp>",
+            r'"nlohmann/json\.hpp"',
+        ],
+        "nlohmann/json.hpp must never be included from engine/ (tool-only)",
+    ),
+    (
+        "runtime-app/**",
+        [
+            r"<nlohmann/json\.hpp>",
+            r'"nlohmann/json\.hpp"',
+        ],
+        "nlohmann/json.hpp must never be included from runtime-app/ (tool-only)",
+    ),
+    (
+        "editor-app/**",
+        [
+            r"<nlohmann/json\.hpp>",
+            r'"nlohmann/json\.hpp"',
+        ],
+        "nlohmann/json.hpp must never be included from editor-app/ (tool-only)",
+    ),
+    (
+        "tests/**",
+        [
+            r"<nlohmann/json\.hpp>",
+            r'"nlohmann/json\.hpp"',
+        ],
+        "nlohmann/json.hpp must never be included from tests/ (tool-only)",
+    ),
+    # nlohmann/json.hpp must not appear in importer core
+    (
+        "tools/asset_importer/**",
+        [
+            r"<nlohmann/json\.hpp>",
+            r'"nlohmann/json\.hpp"',
+        ],
+        "nlohmann/json.hpp must never be included from asset importer (manifest IO target only)",
+    ),
+    # nlohmann/json.hpp must not appear in any header file
+    (
+        "tools/asset_manifest_io/**/*.h",
+        [
+            r"<nlohmann/json\.hpp>",
+            r'"nlohmann/json\.hpp"',
+        ],
+        "nlohmann/json.hpp must never be included from headers (implementation-only)",
+    ),
+    # tools/asset_manifest_io must not pull in runtime/rendering/SDL/Vulkan/ECS/Scene/Application
+    (
+        "tools/asset_manifest_io/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/serialization/',
+            r'"engine/application/',
+            r"<SDL3/",
+            r'"SDL3/',
+        ],
+        "tools/asset_manifest_io must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
+    ),
 ]
 
 # Regex to match #include directives

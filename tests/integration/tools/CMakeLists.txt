@@ -54,3 +54,23 @@ add_test(NAME duct_test_importer_textured_material
     COMMAND duct_test_importer_textured_material $<TARGET_FILE:duct_asset_importer>
 )
 set_tests_properties(duct_test_importer_textured_material PROPERTIES LABELS "integration;tools")
+
+add_executable(duct_test_importer_manifest
+    test_importer_manifest.cpp
+)
+
+target_link_libraries(duct_test_importer_manifest PRIVATE
+    duct_asset_importer_core
+    duct_asset_manifest_io
+    duct_gpu_upload
+)
+
+add_dependencies(duct_test_importer_manifest duct_asset_importer)
+
+duct_set_target_warnings(duct_test_importer_manifest)
+duct_copy_runtime_dlls(duct_test_importer_manifest)
+
+add_test(NAME duct_test_importer_manifest
+    COMMAND duct_test_importer_manifest $<TARGET_FILE:duct_asset_importer>
+)
+set_tests_properties(duct_test_importer_manifest PROPERTIES LABELS "integration;tools")

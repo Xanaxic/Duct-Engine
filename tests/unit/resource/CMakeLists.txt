@@ -76,6 +76,19 @@ duct_set_target_warnings(duct_test_resource_ref)
 add_test(NAME duct_test_resource_ref COMMAND duct_test_resource_ref)
 set_tests_properties(duct_test_resource_ref PROPERTIES LABELS unit)
 
+add_executable(duct_test_asset_manifest
+    test_asset_manifest.cpp
+)
+
+target_link_libraries(duct_test_asset_manifest PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_asset_manifest)
+
+add_test(NAME duct_test_asset_manifest COMMAND duct_test_asset_manifest)
+set_tests_properties(duct_test_asset_manifest PROPERTIES LABELS unit)
+
 add_executable(duct_test_asset_registry
     test_asset_registry.cpp
 )
