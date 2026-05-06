@@ -33,7 +33,8 @@
     },
     {
       "name": "debug-vcpkg",
-      "displayName": "Debug with local vcpkg",
+      "displayName": "Debug with local vcpkg (legacy NMake alias)",
+      "description": "Legacy local-vcpkg debug preset kept for existing workflows. Prefer debug-vcpkg-nmake for Windows local validation.",
       "inherits": "debug",
       "generator": "NMake Makefiles",
       "cacheVariables": {
@@ -55,6 +56,7 @@
     {
       "name": "debug-vcpkg-nmake",
       "displayName": "Debug with local vcpkg using NMake",
+      "description": "Canonical Windows local validation preset. Uses the repo-local vcpkg installed tree shared by local debug presets.",
       "generator": "NMake Makefiles",
       "binaryDir": "${sourceDir}/build/debug-nmake",
       "cacheVariables": {

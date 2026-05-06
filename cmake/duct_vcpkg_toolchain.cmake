@@ -1,8 +1,11 @@
 set(_DUCT_REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
 set(_DUCT_LOCAL_VCPKG_TOOLCHAIN
     "${_DUCT_REPO_ROOT}/extern/vcpkg/scripts/buildsystems/vcpkg.cmake")
+set(_DUCT_LOCAL_VCPKG_EXE
+    "${_DUCT_REPO_ROOT}/extern/vcpkg/vcpkg.exe")
 
-if(EXISTS "${_DUCT_LOCAL_VCPKG_TOOLCHAIN}")
+if(EXISTS "${_DUCT_LOCAL_VCPKG_TOOLCHAIN}" AND EXISTS "${_DUCT_LOCAL_VCPKG_EXE}")
+    message(STATUS "Duct vcpkg: using local vcpkg toolchain: ${_DUCT_LOCAL_VCPKG_TOOLCHAIN}")
     include("${_DUCT_LOCAL_VCPKG_TOOLCHAIN}")
     return()
 endif()
@@ -33,6 +36,11 @@ if(NOT EXISTS "${_DUCT_VCPKG_PREFIX}")
         "VCPKG_TARGET_TRIPLET.")
 endif()
 
+message(STATUS
+    "Duct vcpkg: complete local vcpkg toolchain not found "
+    "(toolchain=${_DUCT_LOCAL_VCPKG_TOOLCHAIN}, exe=${_DUCT_LOCAL_VCPKG_EXE}); "
+    "using fallback installed prefix: ${_DUCT_VCPKG_PREFIX}")
+
 list(PREPEND CMAKE_PREFIX_PATH "${_DUCT_VCPKG_PREFIX}")
 list(PREPEND CMAKE_MODULE_PATH "${_DUCT_VCPKG_PREFIX}/share/stb")
 
@@ -41,4 +49,5 @@ set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH}" CACHE STRING "CMake module paths" F
 
 unset(_DUCT_REPO_ROOT)
 unset(_DUCT_LOCAL_VCPKG_TOOLCHAIN)
+unset(_DUCT_LOCAL_VCPKG_EXE)
 unset(_DUCT_VCPKG_PREFIX)

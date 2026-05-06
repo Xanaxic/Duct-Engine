@@ -253,10 +253,13 @@ if ($vcpkgToolPaths.Count -gt 0) {
 
 $localVcpkgRoot = Join-Path $repoRoot 'extern\vcpkg'
 $localVcpkgToolchain = Join-Path $localVcpkgRoot 'scripts\buildsystems\vcpkg.cmake'
-if (Test-Path $localVcpkgToolchain) {
+$localVcpkgExe = Join-Path $localVcpkgRoot 'vcpkg.exe'
+if ((Test-Path $localVcpkgToolchain) -and (Test-Path $localVcpkgExe)) {
     [System.Environment]::SetEnvironmentVariable('VCPKG_ROOT', $localVcpkgRoot, 'Process')
     [System.Environment]::SetEnvironmentVariable('VCPKG_FORCE_SYSTEM_BINARIES', '1', 'Process')
     Write-Host "[msvc-env] using local VCPKG_ROOT: $localVcpkgRoot"
+} elseif (Test-Path $localVcpkgToolchain) {
+    Write-Host "[msvc-env] local vcpkg source exists but vcpkg.exe is missing: $localVcpkgRoot"
 }
 
 $commandArgs = @()
