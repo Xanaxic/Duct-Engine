@@ -8,6 +8,7 @@
 
 #include <array>
 #include <span>
+#include <utility>
 
 namespace duct::rhi::vulkan {
 
@@ -41,9 +42,12 @@ VulkanPipelineLayout::~VulkanPipelineLayout() {
 }
 
 VulkanPipelineLayout::VulkanPipelineLayout(VulkanPipelineLayout&& other) noexcept
-    : device_(other.device_), layout_(other.layout_) {
+    : device_(other.device_),
+      layout_(other.layout_),
+      pushConstantRanges_(std::move(other.pushConstantRanges_)) {
     other.device_ = VK_NULL_HANDLE;
     other.layout_ = VK_NULL_HANDLE;
+    other.pushConstantRanges_.clear();
 }
 
 auto VulkanPipelineLayout::operator=(VulkanPipelineLayout&& other) noexcept
@@ -52,8 +56,10 @@ auto VulkanPipelineLayout::operator=(VulkanPipelineLayout&& other) noexcept
         Destroy();
         device_ = other.device_;
         layout_ = other.layout_;
+        pushConstantRanges_ = std::move(other.pushConstantRanges_);
         other.device_ = VK_NULL_HANDLE;
         other.layout_ = VK_NULL_HANDLE;
+        other.pushConstantRanges_.clear();
     }
     return *this;
 }
