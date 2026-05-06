@@ -34,8 +34,10 @@ Current behavior:
 - glTF files using required or primitive-level `KHR_draco_mesh_compression` are rejected before Assimp; `extensionsUsed`-only metadata is reported as a warning.
 - External albedo texture URIs are resolved relative to the input glTF directory after strict percent-decoding and traversal checks. Embedded (`*0`) and `data:` textures are skipped in v0 with a warning and produce a material with a null albedo reference.
 - Multi-file writes use preflight conflict checks, per-file `.tmp` writes, and finalize/cleanup semantics so predictable failures do not leave partial sidecars.
+- Write/finalize failures report Duct error categories where portable filesystem APIs expose them, including `AlreadyExists`, `InvalidPath`, `PermissionDenied`, and `DiskFull`.
+- glTF files using required or primitive-level `KHR_draco_mesh_compression` are rejected before Assimp; `extensionsUsed`-only metadata is reported as a warning.
 
-This tool remains an offline importer. It creates v0 `MaterialResource` and `TextureResource` files, but it does not persist asset registry records, create `.ductbundle`, or touch editor/runtime UI state. Until a registry manifest exists, tests and tools register the printed deterministic AssetIds into an in-memory `AssetRegistry`.
+This tool remains an offline importer. It does not create `MaterialResource`, `TextureResource`, asset registry records, `.ductbundle`, or editor/runtime UI state.
 
 ### 1. Asset Cooker (`duct-cook`)
 

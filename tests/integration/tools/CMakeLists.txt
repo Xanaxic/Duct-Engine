@@ -35,6 +35,7 @@ add_executable(duct_test_importer_textured_material
 
 target_link_libraries(duct_test_importer_textured_material PRIVATE
     duct_asset_importer_core
+    duct_gpu_upload
 )
 
 add_dependencies(duct_test_importer_textured_material duct_asset_importer)

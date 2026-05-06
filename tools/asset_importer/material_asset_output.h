@@ -2,40 +2,53 @@
 
 #include "engine/core/asset_id.h"
 #include "engine/core/error/result.h"
-#include "mesh_import.h"
+#include "tools/asset_importer/mesh_import.h"
 
-#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
 
 namespace duct::asset_importer {
 
-enum class ImportedAssetOutputKind {
-    Mesh,
-    AlbedoTexture,
-    Material,
+struct ProducedAssetInfo {
+    std::string kind;
+    std::uint32_t slot = 0;
+    std::filesystem::path outputPath;
+    duct::core::AssetId assetId{};
 };
 
-struct ImportedAssetOutput {
-    ImportedAssetOutputKind kind = ImportedAssetOutputKind::Mesh;
-    std::uint32_t slot = 0;
-    std::filesystem::path path;
-    duct::core::AssetId assetId{};
+struct SidecarWritePlan {
+    std::filesystem::path tempPath;
+    std::filesystem::path finalPath;
     std::vector<std::byte> bytes;
 };
 
-struct ImportedAssetOutputSet {
-    std::vector<ImportedAssetOutput> outputs;
-    std::vector<MeshImportWarning> warnings;
+struct SidecarOutputResult {
+    std::vector<SidecarWritePlan> plans;
+    std::vector<ProducedAssetInfo> assetInfos;
+    std::vector<std::string> warnings;
 };
 
-[[nodiscard]] auto BuildImportedAssetOutputs(const MeshImportResult& importData,
-                                             const std::filesystem::path& inputPath,
-                                             const std::filesystem::path& meshOutputPath)
-    -> duct::Result<ImportedAssetOutputSet>;
+/// Build texture and material sidecar bytes from MeshImportResult.
+/// Performs URI resolution, stb_image decoding, and format serialization.
+/// Returns write plans (temp path + final path + bytes) and produced AssetId info.
+/// Does NOT write files — the caller handles preflight/temp-write/finalize.
+[[nodiscard]] auto BuildSidecarOutputs(const MeshImportResult& importResult,
+                                       const std::filesystem::path& inputPath,
+                                       const std::filesystem::path& outputMeshPath)
+    -> Result<SidecarOutputResult>;
 
-[[nodiscard]] auto ImportedAssetOutputKindName(ImportedAssetOutputKind kind) noexcept
-    -> const char*;
+/// Resolve a glTF texture URI to an absolute file path.
+/// Strict v0 handling: rejects schemes, absolute paths, path traversal, data: URIs.
+/// Returns the resolved file path or an error.
+[[nodiscard]] auto ResolveTextureUriToFile(const std::filesystem::path& inputFile,
+                                           const std::string& uri) -> Result<std::filesystem::path>;
+
+/// Generate a sidecar output path from the mesh output path.
+/// Example: "model.ductmesh" → "model_0.ducttexture" for slot 0 texture.
+[[nodiscard]] auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath,
+                                         std::uint32_t slot,
+                                         std::string_view kind) -> std::filesystem::path;
 
 } // namespace duct::asset_importer

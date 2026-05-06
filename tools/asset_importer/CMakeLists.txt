@@ -1,5 +1,5 @@
 # duct_asset_importer_core — static library for the backend-neutral import logic
-# Links: duct_core, duct_resource (PUBLIC), assimp::assimp (PRIVATE)
+# Links: duct_core, duct_resource (PUBLIC), assimp::assimp (PRIVATE), Stb_INCLUDE_DIR (PRIVATE)
 add_library(duct_asset_importer_core STATIC
     mesh_import.h
     mesh_import.cpp
@@ -7,10 +7,10 @@ add_library(duct_asset_importer_core STATIC
     assimp_mesh_import.cpp
     gltf_preflight.h
     gltf_preflight.cpp
-    imported_asset_ids.h
-    imported_asset_ids.cpp
     texture_decode.h
     texture_decode.cpp
+    imported_asset_ids.h
+    imported_asset_ids.cpp
     material_asset_output.h
     material_asset_output.cpp
 )
@@ -18,6 +18,10 @@ add_library(duct_asset_importer_core STATIC
 target_include_directories(duct_asset_importer_core PUBLIC
     ${PROJECT_SOURCE_DIR}
 )
+
+# stb_image — importer-private, never link or expose to runtime targets
+find_package(Stb REQUIRED)
+target_include_directories(duct_asset_importer_core PRIVATE ${Stb_INCLUDE_DIR})
 
 target_link_libraries(duct_asset_importer_core PUBLIC
     duct_core
@@ -43,8 +47,6 @@ duct_set_target_warnings(duct_asset_importer_core)
 # Link Assimp privately so public headers don't leak Assimp types
 find_package(assimp CONFIG REQUIRED)
 target_link_libraries(duct_asset_importer_core PRIVATE assimp::assimp)
-find_package(Stb REQUIRED)
-target_include_directories(duct_asset_importer_core PRIVATE ${Stb_INCLUDE_DIR})
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     mesh_import.h
@@ -53,10 +55,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     assimp_mesh_import.cpp
     gltf_preflight.h
     gltf_preflight.cpp
-    imported_asset_ids.h
-    imported_asset_ids.cpp
     texture_decode.h
     texture_decode.cpp
+    imported_asset_ids.h
+    imported_asset_ids.cpp
     material_asset_output.h
     material_asset_output.cpp
 )

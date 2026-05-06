@@ -1,28 +1,21 @@
-#include "material_asset_output.h"
+#include "tools/asset_importer/material_asset_output.h"
 
 #include "engine/resource/resource_types/material_resource.h"
-#include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
-#include "imported_asset_ids.h"
-#include "texture_decode.h"
+#include "tools/asset_importer/imported_asset_ids.h"
+#include "tools/asset_importer/texture_decode.h"
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
-#include <system_error>
+#include <cstdint>
+#include <string>
+#include <utility>
 
 namespace duct::asset_importer {
+
 namespace {
 
-[[nodiscard]] auto SidecarPath(const std::filesystem::path& meshOutputPath, std::uint32_t slot,
-                               const char* extension) -> std::filesystem::path {
-    auto result = meshOutputPath;
-    result.replace_filename(meshOutputPath.stem().string() + "_" + std::to_string(slot) +
-                            extension);
-    return result;
-}
-
-[[nodiscard]] auto HexValue(char c) noexcept -> int {
+[[nodiscard]] auto HexDigitValue(char c) noexcept -> int {
     if (c >= '0' && c <= '9') {
         return c - '0';
     }
@@ -35,28 +28,32 @@ namespace {
     return -1;
 }
 
-[[nodiscard]] auto DecodeUriPercentEscapes(std::string_view uri) -> duct::Result<std::string> {
-    std::string decoded;
-    decoded.reserve(uri.size());
-    for (std::size_t i = 0; i < uri.size(); ++i) {
-        if (uri[i] != '%') {
-            decoded.push_back(uri[i]);
-            continue;
+// Percent-decode a URI string. Invalid/incomplete escapes return error.
+[[nodiscard]] auto PercentDecode(std::string_view input) -> Result<std::string> {
+    std::string result;
+    result.reserve(input.size());
+
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '%') {
+            if (i + 2 >= input.size()) {
+                return Result<std::string>::Err(ErrorCode::InvalidData,
+                                                "Incomplete percent-encoding in URI: " +
+                                                    std::string(input));
+            }
+            int hi = HexDigitValue(input[i + 1]);
+            int lo = HexDigitValue(input[i + 2]);
+            if (hi < 0 || lo < 0) {
+                return Result<std::string>::Err(ErrorCode::InvalidData,
+                                                "Invalid percent-encoding in URI: " +
+                                                    std::string(input));
+            }
+            result.push_back(static_cast<char>((hi << 4) | lo));
+            i += 2;
+        } else {
+            result.push_back(input[i]);
         }
-        if (i + 2 >= uri.size()) {
-            return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
-                                                  "Texture URI has incomplete percent escape");
-        }
-        const int hi = HexValue(uri[i + 1]);
-        const int lo = HexValue(uri[i + 2]);
-        if (hi < 0 || lo < 0) {
-            return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
-                                                  "Texture URI has invalid percent escape");
-        }
-        decoded.push_back(static_cast<char>((hi << 4) | lo));
-        i += 2;
     }
-    return duct::Result<std::string>::Ok(std::move(decoded));
+    return Result<std::string>::Ok(std::move(result));
 }
 
 [[nodiscard]] auto HasUriScheme(std::string_view uri) noexcept -> bool {
@@ -90,140 +87,205 @@ namespace {
     return true;
 }
 
-[[nodiscard]] auto ResolveTextureUriToFile(const std::filesystem::path& inputPath,
-                                           std::string_view uri)
-    -> duct::Result<std::filesystem::path> {
-    if (HasUriScheme(uri)) {
-        return duct::Result<std::filesystem::path>::Err(duct::ErrorCode::InvalidData,
-                                                        "Texture URI schemes are not supported");
-    }
-
-    auto decodedResult = DecodeUriPercentEscapes(uri);
-    if (decodedResult.IsErr()) {
-        return duct::Result<std::filesystem::path>::Err(decodedResult.GetError(),
-                                                        std::string(decodedResult.GetMessage()));
-    }
-    const auto& decoded = decodedResult.Unwrap();
-    const std::filesystem::path decodedPath(decoded);
-    if (decodedPath.is_absolute() || decodedPath.has_root_name() || decodedPath.has_root_directory()) {
-        return duct::Result<std::filesystem::path>::Err(duct::ErrorCode::InvalidPath,
-                                                        "Absolute texture URI is not allowed");
-    }
-    if (ContainsParentTraversal(decodedPath)) {
-        return duct::Result<std::filesystem::path>::Err(duct::ErrorCode::InvalidPath,
-                                                        "Texture URI parent traversal is not allowed");
-    }
-
-    std::error_code ec;
-    const auto inputDir = std::filesystem::weakly_canonical(inputPath.parent_path(), ec);
-    if (ec) {
-        return duct::Result<std::filesystem::path>::Err(duct::ErrorCode::InvalidPath,
-                                                        "Failed to canonicalize input directory: " +
-                                                            ec.message());
-    }
-    const auto candidate = (inputDir / decodedPath).lexically_normal();
-    if (!std::filesystem::exists(candidate, ec)) {
-        return duct::Result<std::filesystem::path>::Err(duct::ErrorCode::FileNotFound,
-                                                        "Texture file not found: " +
-                                                            candidate.string());
-    }
-    if (ec) {
-        return duct::Result<std::filesystem::path>::Err(duct::ErrorCode::InvalidPath,
-                                                        "Failed to inspect texture file: " +
-                                                            ec.message());
-    }
-
-    const auto canonicalCandidate = std::filesystem::weakly_canonical(candidate, ec);
-    if (ec || !PathStartsWith(canonicalCandidate, inputDir)) {
-        return duct::Result<std::filesystem::path>::Err(duct::ErrorCode::InvalidPath,
-                                                        "Texture URI escapes input directory");
-    }
-    return duct::Result<std::filesystem::path>::Ok(canonicalCandidate);
-}
-
 } // namespace
 
-auto ImportedAssetOutputKindName(ImportedAssetOutputKind kind) noexcept -> const char* {
-    switch (kind) {
-    case ImportedAssetOutputKind::Mesh: return "mesh";
-    case ImportedAssetOutputKind::AlbedoTexture: return "albedo_texture";
-    case ImportedAssetOutputKind::Material: return "material";
+auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::string& uri)
+    -> Result<std::filesystem::path> {
+    if (uri.empty()) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData, "Empty texture URI");
     }
-    return "unknown";
+
+    if (HasUriScheme(uri)) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
+                                                  "URI schemes are not supported in v0: " + uri);
+    }
+
+    if (uri.starts_with("data:")) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
+                                                  "data: URIs are not supported in v0: " + uri);
+    }
+
+    if (uri.starts_with("*")) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidData, "Embedded textures are not supported in v0: " + uri);
+    }
+
+    if (std::filesystem::path(uri).is_absolute()) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidData, "Absolute texture paths are not supported: " + uri);
+    }
+
+    // Percent-decode
+    auto decodedResult = PercentDecode(uri);
+    if (decodedResult.IsErr()) {
+        return Result<std::filesystem::path>::Err(decodedResult.GetError(),
+                                                  std::string(decodedResult.GetMessage()));
+    }
+    std::string decoded = std::move(decodedResult).Unwrap();
+
+    std::filesystem::path decodedPath(decoded);
+    if (ContainsParentTraversal(decodedPath)) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
+                                                  "Path traversal detected in texture URI: " + uri);
+    }
+    if (decodedPath.is_absolute()) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
+                                                  "Decoded texture path is absolute: " + decoded);
+    }
+
+    // Canonicalize the input file's parent directory
+    std::error_code ec;
+    const auto inputParent =
+        inputFile.parent_path().empty() ? std::filesystem::path(".") : inputFile.parent_path();
+    auto inputDir = std::filesystem::canonical(inputParent, ec);
+    if (ec) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, "Cannot resolve input file directory: " + ec.message());
+    }
+
+    // Join and normalize
+    auto candidate = (inputDir / decodedPath).lexically_normal();
+
+    // Verify candidate stays within input directory
+    auto weakCanon = std::filesystem::weakly_canonical(candidate, ec);
+    if (ec) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, "Cannot canonicalize texture path: " + ec.message());
+    }
+
+    if (!PathStartsWith(weakCanon, inputDir)) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidData, "Resolved texture path escapes input directory: " + uri);
+    }
+
+    // Verify file exists
+    if (!std::filesystem::exists(weakCanon, ec)) {
+        if (ec) {
+            return Result<std::filesystem::path>::Err(
+                ErrorCode::InvalidPath, "Cannot inspect texture path: " + ec.message());
+        }
+        return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
+                                                  "Texture file not found: " + weakCanon.string());
+    }
+
+    return Result<std::filesystem::path>::Ok(weakCanon);
 }
 
-auto BuildImportedAssetOutputs(const MeshImportResult& importData,
-                               const std::filesystem::path& inputPath,
-                               const std::filesystem::path& meshOutputPath)
-    -> duct::Result<ImportedAssetOutputSet> {
-    ImportedAssetOutputSet set;
-
-    auto meshBytesResult = duct::resource::WriteMeshToBytes(importData.mesh);
-    if (meshBytesResult.IsErr()) {
-        return duct::Result<ImportedAssetOutputSet>::Err(meshBytesResult.GetError(),
-                                                         std::string(meshBytesResult.GetMessage()));
+auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uint32_t slot,
+                           std::string_view kind) -> std::filesystem::path {
+    auto stem = meshOutputPath.stem().string(); // e.g., "model" from "model.ductmesh"
+    auto parent = meshOutputPath.parent_path();
+    std::string ext;
+    if (kind == "texture") {
+        ext = ".ducttexture";
+    } else if (kind == "material") {
+        ext = ".ductmaterial";
+    } else {
+        ext = ".ductasset";
     }
-    set.outputs.push_back(ImportedAssetOutput{ImportedAssetOutputKind::Mesh, 0U, meshOutputPath,
-                                              MakeImportedAssetId(meshOutputPath.generic_string(),
-                                                                  "mesh", 0U),
-                                              std::move(meshBytesResult).Unwrap()});
+    std::string filename = stem + "_" + std::to_string(slot) + ext;
+    return parent / filename;
+}
 
-    for (const auto& slot : importData.materialSlots) {
-        duct::core::AssetId textureAssetId{};
-        if (!slot.albedoTextureUri.empty()) {
-            if (slot.albedoTextureUri[0] == '*' || slot.albedoTextureUri.rfind("data:", 0) == 0) {
-                set.warnings.push_back(
-                    {MeshImportWarningSeverity::Warn,
-                     "Skipping unsupported albedo texture URI for material slot " +
-                         std::to_string(slot.materialSlot) + ": " + slot.albedoTextureUri});
+auto BuildSidecarOutputs(const MeshImportResult& importResult,
+                         const std::filesystem::path& inputPath,
+                         const std::filesystem::path& outputMeshPath)
+    -> Result<SidecarOutputResult> {
+
+    SidecarOutputResult result;
+
+    for (const auto& matSlot : importResult.materialSlots) {
+        const std::uint32_t slot = matSlot.materialSlot;
+
+        // Build material with defaults first
+        duct::math::float4 baseColorFactor{
+            matSlot.baseColorFactor[0],
+            matSlot.baseColorFactor[1],
+            matSlot.baseColorFactor[2],
+            matSlot.baseColorFactor[3],
+        };
+
+        duct::core::AssetId albedoAssetId{};
+
+        // --- Texture processing ---
+        if (!matSlot.albedoTextureUri.empty()) {
+            // Check for unsupported URIs
+            if (matSlot.albedoTextureUri.starts_with("*") ||
+                matSlot.albedoTextureUri.starts_with("data:")) {
+                // Skip with warning
+                result.warnings.push_back(
+                    "Material slot " + std::to_string(slot) +
+                    ": unsupported texture URI in v0: " + matSlot.albedoTextureUri);
             } else {
-                auto texturePathResult = ResolveTextureUriToFile(inputPath, slot.albedoTextureUri);
-                if (texturePathResult.IsErr()) {
-                    return duct::Result<ImportedAssetOutputSet>::Err(
-                        texturePathResult.GetError(), std::string(texturePathResult.GetMessage()));
+                auto resolveResult = ResolveTextureUriToFile(inputPath, matSlot.albedoTextureUri);
+                if (resolveResult.IsErr()) {
+                    return Result<SidecarOutputResult>::Err(
+                        resolveResult.GetError(), std::string(resolveResult.GetMessage()));
                 }
-                auto decodedResult = DecodeImageFileToRgba8(texturePathResult.Unwrap());
-                if (decodedResult.IsErr()) {
-                    return duct::Result<ImportedAssetOutputSet>::Err(
-                        decodedResult.GetError(), std::string(decodedResult.GetMessage()));
+                auto texturePath = std::move(resolveResult).Unwrap();
+                auto decodeResult = DecodeImageFileToRgba8(texturePath);
+                if (decodeResult.IsErr()) {
+                    return Result<SidecarOutputResult>::Err(decodeResult.GetError(),
+                                                            std::string(decodeResult.GetMessage()));
                 }
-                auto decoded = std::move(decodedResult).Unwrap();
-                duct::resource::TextureResource texture(
+                auto decoded = std::move(decodeResult).Unwrap();
+
+                // Albedo textures are always sRGB per glTF spec.
+                duct::resource::TextureResource texResource(
                     decoded.width, decoded.height, duct::resource::TextureFormat::R8G8B8A8_SRGB,
                     std::move(decoded.pixels));
-                auto textureBytesResult = duct::resource::WriteTextureToBytes(texture);
-                if (textureBytesResult.IsErr()) {
-                    return duct::Result<ImportedAssetOutputSet>::Err(
-                        textureBytesResult.GetError(), std::string(textureBytesResult.GetMessage()));
+
+                auto writeResult = duct::resource::WriteTextureToBytes(texResource);
+                if (writeResult.IsErr()) {
+                    return Result<SidecarOutputResult>::Err(writeResult.GetError(),
+                                                            std::string(writeResult.GetMessage()));
                 }
-                textureAssetId = MakeImportedAssetId(meshOutputPath.generic_string(),
-                                                     "albedo_texture", slot.materialSlot);
-                set.outputs.push_back(ImportedAssetOutput{
-                    ImportedAssetOutputKind::AlbedoTexture, slot.materialSlot,
-                    SidecarPath(meshOutputPath, slot.materialSlot, ".ducttexture"), textureAssetId,
-                    std::move(textureBytesResult).Unwrap()});
+                auto texOutputPath = MakeSidecarOutputPath(outputMeshPath, slot, "texture");
+
+                albedoAssetId =
+                    MakeImportedAssetId(outputMeshPath.string(), "albedo_texture", slot);
+
+                SidecarWritePlan texPlan;
+                texPlan.finalPath = texOutputPath;
+                texPlan.tempPath = texOutputPath;
+                texPlan.tempPath += ".tmp";
+                texPlan.bytes = std::move(writeResult).Unwrap();
+                result.plans.push_back(std::move(texPlan));
+
+                result.assetInfos.push_back(
+                    ProducedAssetInfo{"albedo_texture", slot, texOutputPath, albedoAssetId});
             }
         }
 
-        duct::resource::MaterialTextureSlots textureSlots;
-        textureSlots.albedoMap.assetId = textureAssetId;
-        const duct::math::float4 albedo{slot.baseColorFactor[0], slot.baseColorFactor[1],
-                                        slot.baseColorFactor[2], slot.baseColorFactor[3]};
-        duct::resource::MaterialResource material(albedo, 0.0F, 0.5F, 1.0F,
-                                                  {0.0F, 0.0F, 0.0F}, textureSlots);
-        auto materialBytesResult = duct::resource::WriteMaterialToBytes(material);
-        if (materialBytesResult.IsErr()) {
-            return duct::Result<ImportedAssetOutputSet>::Err(
-                materialBytesResult.GetError(), std::string(materialBytesResult.GetMessage()));
+        // --- Material output ---
+        duct::resource::MaterialTextureSlots slots;
+        slots.albedoMap.assetId = albedoAssetId;
+
+        duct::resource::MaterialResource matResource(baseColorFactor, 0.0f, 0.5f, 1.0f,
+                                                     duct::math::float3{0.0f, 0.0f, 0.0f},
+                                                     std::move(slots));
+
+        auto matWriteResult = duct::resource::WriteMaterialToBytes(matResource);
+        if (matWriteResult.IsErr()) {
+            return Result<SidecarOutputResult>::Err(matWriteResult.GetError(),
+                                                    std::string(matWriteResult.GetMessage()));
         }
-        set.outputs.push_back(ImportedAssetOutput{
-            ImportedAssetOutputKind::Material, slot.materialSlot,
-            SidecarPath(meshOutputPath, slot.materialSlot, ".ductmaterial"),
-            MakeImportedAssetId(meshOutputPath.generic_string(), "material", slot.materialSlot),
-            std::move(materialBytesResult).Unwrap()});
+
+        auto matBytes = std::move(matWriteResult).Unwrap();
+        auto matOutputPath = MakeSidecarOutputPath(outputMeshPath, slot, "material");
+        auto matAssetId = MakeImportedAssetId(outputMeshPath.string(), "material", slot);
+
+        SidecarWritePlan matPlan;
+        matPlan.finalPath = matOutputPath;
+        matPlan.tempPath = matOutputPath;
+        matPlan.tempPath += ".tmp";
+        matPlan.bytes = std::move(matBytes);
+        result.plans.push_back(std::move(matPlan));
+
+        result.assetInfos.push_back(ProducedAssetInfo{"material", slot, matOutputPath, matAssetId});
     }
 
-    return duct::Result<ImportedAssetOutputSet>::Ok(std::move(set));
+    return Result<SidecarOutputResult>::Ok(std::move(result));
 }
 
 } // namespace duct::asset_importer
