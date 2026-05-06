@@ -525,7 +525,7 @@ in `CMakePresets.json` (version 3).
 └─────────┬───────────┘
           │ inherits
     ┌─────┴──────────────┐
-    │  debug-vcpkg       │  local vcpkg toolchain (extern/vcpkg/...)
+    │  debug-vcpkg       │  legacy local vcpkg Debug alias (NMake)
     │  debug-vcpkg-env   │  external vcpkg via VCPKG_ROOT env var
     │  debug-vcpkg-nmake │  local Windows agent verification via NMake
     │  debug-clangcl-vcpkg │ clang-cl + lld-link + llvm-rc (build/debug-clangcl)
@@ -567,16 +567,19 @@ in `CMakePresets.json` (version 3).
 
 ### Daily Usage
 
-```bash
-# Preferred: local vcpkg (self-contained, no env setup)
-cmake --preset debug-vcpkg
-cmake --build --preset debug-vcpkg
+```powershell
+# First-time dependency setup on a fresh Windows machine
+.\tools\print_env_report.ps1
+.\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows -AllowClone
+
+# Daily dependency check after extern/vcpkg is already valid
+.\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows
 
 # Windows local agent verification: local vcpkg + NMake.
-# Use this when Ninja command execution is silent or suspected stuck.
-cmake --preset debug-vcpkg-nmake
-cmake --build --preset debug-vcpkg-nmake
-ctest --preset debug-nmake --output-on-failure
+# Use this for local validation; debug-vcpkg remains a legacy NMake alias.
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
 
 # Alternative: external vcpkg via VCPKG_ROOT
 cmake --preset debug-vcpkg-env
@@ -631,7 +634,11 @@ running indefinitely.
 
 ### Scheme: vcpkg (Manifest Mode)
 
-Dependencies are declared declaratively in `vcpkg.json` at the project root. The vcpkg toolchain is provided as a git submodule at `extern/vcpkg/`. This is the **only** supported dependency mechanism for the engine.
+Dependencies are declared declaratively in `vcpkg.json` at the project root. Windows local
+development uses `tools/bootstrap_vcpkg.ps1` to prepare a script-managed `extern/vcpkg/` checkout
+pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
+`build/debug/vcpkg_installed/`. External `VCPKG_ROOT` remains available through the
+`debug-vcpkg-env` preset for CI or explicitly managed environments.
 
 ### Actual vcpkg.json
 
@@ -650,7 +657,9 @@ Dependencies are declared declaratively in `vcpkg.json` at the project root. The
     "doctest",
     "tracy",
     "zstd",
-    "entt"
+    "entt",
+    "assimp",
+    "stb"
   ]
 }
 ```
@@ -667,12 +676,14 @@ Dependencies are declared declaratively in `vcpkg.json` at the project root. The
 | `tracy` | vcpkg baseline | `duct_core` (optional) | Profiler client; off by default (`DUCT_ENABLE_PROFILING`) |
 | `zstd` | vcpkg baseline | `duct_core` | Compression for VFS and save system |
 | `entt` | vcpkg baseline | `duct_ecs` | Header-only ECS library |
+| `assimp` | pinned local vcpkg source + manifest install | `duct_asset_importer_core` | Offline `.gltf/.glb` mesh/material import |
+| `stb` | pinned local vcpkg source + manifest install | `duct_asset_importer_core` | Importer-only image decode for texture sidecars |
 
 **Advantages of manifest-mode vcpkg:**
-- Declarative, version-locked via baseline
+- Declarative dependency list with repo-pinned vcpkg source
 - Cross-platform (Windows + Linux)
 - Native CMake integration (toolchain file)
-- Local submodule = no system-wide install required
+- Local checkout/install tree = no system-wide install required
 - CI-friendly (single command reproducibility)
 
 ### Planned Dependencies (Phased Introduction)
@@ -683,7 +694,6 @@ Dependencies are declared declaratively in `vcpkg.json` at the project root. The
 | `lua` + `sol2` | Scripting runtime | Phase 3+ |
 | `joltphysics` | Physics simulation | Phase 4+ |
 | `miniaudio` | Audio playback | Phase 5+ |
-| `stb` | Image loading (PNG, JPEG, HDR) | Phase 5+ |
 | `cgltf` | glTF model loading | Phase 5+ |
 | `toml11` | TOML config parsing | Phase 5+ (if self-written TOML parser is insufficient) |
 | `DirectXShaderCompiler` | HLSL to SPIR-V compilation | Shader tooling |

@@ -83,6 +83,19 @@ Windows 普通 PowerShell 环境下，推荐先通过 [tools/with_msvc_env.ps1](
 
 Windows 本地 agent 验证优先使用 `debug-vcpkg-nmake`。它仍然是 MSVC x64/AMD64 + 本地 vcpkg，但绕开当前 Codex/PowerShell 环境里会静默停住的 Ninja 命令执行路径。
 
+首次在一台 Windows 机器上配置仓库，或发现 `extern/vcpkg` 为空时，先执行本地依赖 bootstrap。完整说明见 [docs/engineering/local-windows-setup.md](docs/engineering/local-windows-setup.md)。
+
+```powershell
+.\tools\print_env_report.ps1
+.\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows -AllowClone
+```
+
+日常构建前可重复运行 bootstrap；它会复用已 pin 的 `extern/vcpkg` 并确保 manifest 依赖安装到本地 build tree。
+
+```powershell
+.\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows
+```
+
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
@@ -91,7 +104,7 @@ Windows 本地 agent 验证优先使用 `debug-vcpkg-nmake`。它仍然是 MSVC 
 
 在当前仓库状态下，`debug-vcpkg-nmake` 的定向构建与测试已经验证通过。
 
-如果要使用已拉取的本地依赖，优先使用：
+`debug-vcpkg` 仍保留为本地 vcpkg Debug 构建的 legacy NMake alias；新的 Windows 本地验证默认使用 `debug-vcpkg-nmake`。
 
 ```powershell
 .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
@@ -140,9 +153,9 @@ GPU/window 集成测试（需要 Vulkan GPU + 显示器）：
 
 ## 依赖说明
 
-当前仓库已经通过本地 [extern/vcpkg](extern) 检出并安装了 [vcpkg.json](vcpkg.json) 中声明的依赖。默认推荐使用 `debug-vcpkg` preset，它会直接指向仓库内的 `extern/vcpkg` 工具链；Windows 本地 agent 验证推荐 `debug-vcpkg-nmake`；如果你已经有外部 vcpkg 环境变量，也可以使用 `debug-vcpkg-env`。
+当前仓库通过 [tools/bootstrap_vcpkg.ps1](tools/bootstrap_vcpkg.ps1) 准备 [vcpkg.json](vcpkg.json) 中声明的依赖。vcpkg 源码检出位于 `extern/vcpkg`，固定 commit 记录在 [cmake/vcpkg-version.txt](cmake/vcpkg-version.txt)；manifest 依赖默认安装到 `build/debug/vcpkg_installed`。如果你已经有外部 vcpkg 环境变量，也可以使用 `debug-vcpkg-env`。
 
-当前已拉取的顶层依赖包括：SDL3、Vulkan Headers、Vulkan Memory Allocator、fmt、doctest、Tracy、zstd、EnTT。
+当前顶层依赖包括：SDL3、Vulkan Headers、Vulkan Memory Allocator、fmt、doctest、Tracy、zstd、EnTT、Assimp、stb。
 
 Windows 可执行文件图标来自仓库根目录的 [Duct_Engine_logo.svg](Duct_Engine_logo.svg)，生成脚本位于 [tools/generate_windows_icon.ps1](tools/generate_windows_icon.ps1)。
 

@@ -111,10 +111,13 @@ Duct Engine/
 ## COMMANDS
 
 ```powershell
-# Preferred local vcpkg workflow
-.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
+# Preferred Windows local vcpkg workflow
+.\tools\print_env_report.ps1
+# On a fresh machine or empty extern/vcpkg, add -AllowClone once.
+.\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
 
 # Optional clang-cl workflow used by the VS Code tasks
 .\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
