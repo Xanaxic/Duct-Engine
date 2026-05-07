@@ -57,9 +57,8 @@ static auto MakeMaterialEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     return entry;
 }
 
-static auto BuildMeshTexMatManifest(
-    AssetId meshId, AssetId texId, AssetId matId, bool withRoot = true, bool withDep = true)
-    -> AssetManifest {
+static auto BuildMeshTexMatManifest(AssetId meshId, AssetId texId, AssetId matId,
+                                    bool withRoot = true, bool withDep = true) -> AssetManifest {
     AssetManifest manifest;
     manifest.manifestVersion = 1;
     manifest.rootMeshAssetId = withRoot ? meshId : AssetId::Null();
@@ -157,9 +156,9 @@ static void TestConflictDifferentPath() {
 
     // Register manually with one path
     AssetRegistry registry;
-    auto regResult = registry.RegisterAsset(meshId, "/a/model.ductmesh",
-                                            duct::resource::ResourceTraits<
-                                                duct::resource::MeshResource>::GetTypeHash());
+    auto regResult = registry.RegisterAsset(
+        meshId, "/a/model.ductmesh",
+        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
     assert(regResult.IsOk());
 
     // Build manifest that would map to a different path
@@ -470,7 +469,33 @@ static void TestMaxValueAssetId() {
     assert(registry.IsRegistered(meshId));
 }
 
-// MU16: Result contains dependency edges
+// MU16: Different AssetId cannot alias an already registered VFS path
+static void TestDifferentAssetIdSamePathRejected() {
+    auto existingMeshId = MakeTestAssetId(1, 1);
+    auto newMeshId = MakeTestAssetId(2, 2);
+
+    AssetRegistry registry;
+    auto regResult = registry.RegisterAsset(
+        existingMeshId, "/models/model0.ductmesh",
+        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+    assert(regResult.IsOk());
+
+    AssetManifest manifest;
+    manifest.manifestVersion = 1;
+    manifest.rootMeshAssetId = newMeshId;
+    manifest.assets.push_back(MakeMeshEntry(newMeshId, 0));
+
+    ManifestMountDesc desc;
+    desc.virtualRoot = "/models";
+    desc.allowIdempotent = true;
+
+    auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::AlreadyExists);
+    assert(registry.GetEntryCount() == 1);
+}
+
+// MU17: Result contains dependency edges
 static void TestResultContainsDependencyEdges() {
     auto meshId = MakeTestAssetId(1, 1);
     auto texId = MakeTestAssetId(2, 2);
@@ -508,6 +533,7 @@ int main() {
     TestTwoDistinctManifestsSameRegistry();
     TestSameAssetIdDifferentVirtualRootRejected();
     TestMaxValueAssetId();
+    TestDifferentAssetIdSamePathRejected();
     TestResultContainsDependencyEdges();
     return 0;
 }

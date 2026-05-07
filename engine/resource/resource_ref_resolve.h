@@ -14,7 +14,7 @@
 namespace duct::resource {
 
 template <typename T>
-[[nodiscard]] auto ResolveRef(ResourceRef<T>& ref, const AssetRegistry& assets,
+[[nodiscard]] auto ResolveRef(const ResourceRef<T>& ref, const AssetRegistry& assets,
                               ResourceRegistry& resources) -> Result<ResourceHandle<T>> {
     if (ref.IsNull()) {
         return Result<ResourceHandle<T>>::Err(ErrorCode::InvalidData, "Resource ref is null");

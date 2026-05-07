@@ -371,7 +371,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 | Weather | `03-world/31-weather.md` | `duct_weather` | L7 | 天气/天空/风场数据生产者，依赖 Core/RHI/ECS/Resource；Terrain/Ocean 等通过运行时集成数据消费，不强制形成 target 依赖 |
 | Asset Importer (core) | `02-systems/06-resource.md` | `duct_asset_importer_core` | Tool | 离线 mesh/material/texture 导入器核心（Assimp + importer-private stb 后端），ImportMesh() → MeshResource + material/texture sidecar bytes。依赖 `duct_core` + `duct_resource` + `assimp::assimp` (PRIVATE) + `Stb_INCLUDE_DIR` (PRIVATE)。Assimp/stb 仅限离线工具，不链接运行时 |
 | Asset Importer (CLI) | `02-systems/06-resource.md` | `duct_asset_importer` | Tool | 离线 CLI 工具，`.gltf`/`.glb` → `.ductmesh` + `.ductmaterial` + external albedo `.ducttexture` sidecars + `.ductmanifest`。依赖 `duct_asset_importer_core` + `duct_asset_manifest_io` |
-| Asset Manifest IO | `02-systems/06-resource.md` | `duct_asset_manifest_io` | Tool | 工具侧 `.ductmanifest` JSON parse/write（`ParseManifestFromJson` / `WriteManifestToJson`），依赖 `duct_resource` + `nlohmann_json::nlohmann_json` (PRIVATE)。nlohmann-json 仅限此 target，不泄露到 engine/ 或 importer core |
+| Asset Manifest IO | `02-systems/06-resource.md` | `duct_asset_manifest_io` | Tool | 工具侧 `.ductmanifest` JSON parse/write/load-and-mount convenience（`ParseManifestFromJson` / `WriteManifestToJson` / `LoadAndMountManifest`），依赖 `duct_resource` + `nlohmann_json::nlohmann_json` (PRIVATE)。nlohmann-json 仅限此 target，不泄露到 engine/ 或 importer core；runtime 不链接此 target |
 
 ### 新增仅文档模块
 
@@ -414,6 +414,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 
 | 日期 | 变更 | 说明 |
 |------|------|------|
+| 2026-05-07 | Batch 12 Resource Manifest Consumption/Loading v0 落地 | `duct_resource` 新增 `ManifestMountDesc`/`ManifestMountedAsset`/`ManifestMountedDependency`/`ManifestMountResult`、`MountAssetManifest()`、`resource_load_request.h`（`ResourceLoadRequest` + `LoadResourceNow<T>()`）；`duct_asset_manifest_io` 新增 tool/editor/dev-only `LoadAndMountManifest()`，runtime 仍不链接 JSON manifest IO |
 | 2026-05-06 | Batch 11 Asset Manifest v0 落地 | `duct_resource` 新增 `AssetManifest`（`ManifestEntry`/`ManifestDependency`）+ `ValidateAssetManifest()` + `RegisterManifestAssets()`；`duct_asset_manifest_io` 新增（`ParseManifestFromJson`/`WriteManifestToJson`，PRIVATE `nlohmann_json`）；`duct_asset_importer` 自动输出 `.ductmanifest` JSON 文件（AssetId/kind/slot/dependencies），复用 preflight/temp-file/finalize 写入流程；include boundary checker 强制执行 nlohmann-json 仅限 `tools/asset_manifest_io/asset_manifest_json.cpp` |
 | 2026-05-06 | Batch 10BC Texture/Material Asset Pipeline v0 落地 | `duct_resource` 新增 `.ducttexture` / `.ductmaterial` v0 二进制读写；`duct_asset_importer_core` 增加 importer-private stb 解码、确定性 imported AssetId、material/texture sidecar 输出；CLI 使用多文件 preflight + `.tmp` finalize/cleanup |
 | 2026-05-05 | Batch 10 Scene Textured Material v0 落地 | `duct_scene_renderer` 接入 frame UBO、material UBO、albedo combined image sampler、`GpuTextureCache`、`GpuMaterialCache` 和 per-draw material descriptor set；shader 从硬编码颜色改为 `baseColorFactor * albedoTexture`。当前仍为 opaque v0，不新增 `.ducttexture`/`.ductmaterial` 格式，不接入 serialization 或 bindless |

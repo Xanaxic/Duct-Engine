@@ -380,6 +380,16 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
                 "Asset is already registered with different path or type hash");
         }
 
+        auto existingPathOwnerResult = registry.GetAssetIdForPath(vfsPath);
+        if (existingPathOwnerResult.IsOk()) {
+            return Result<std::size_t>::Err(
+                ErrorCode::AlreadyExists, "VFS path is already registered for a different AssetId");
+        }
+        if (existingPathOwnerResult.GetError() != ErrorCode::AssetNotFound) {
+            return Result<std::size_t>::Err(existingPathOwnerResult.GetError(),
+                                            std::string(existingPathOwnerResult.GetMessage()));
+        }
+
         plans.push_back(RegistrationPlan{entry.assetId, std::move(vfsPath), typeHash, true});
     }
 
@@ -440,8 +450,8 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
         std::uint64_t typeHash = std::move(typeHashResult).Unwrap();
         auto vfsPath = JoinVfsPath(desc.virtualRoot, entry.path);
 
-        PlannedEntry plan{entry.assetId, std::move(vfsPath), typeHash, entry.kind, entry.slot,
-                          false};
+        PlannedEntry plan{entry.assetId, std::move(vfsPath), typeHash,
+                          entry.kind,    entry.slot,         false};
 
         if (registry.IsRegistered(entry.assetId)) {
             auto existingPathResult = registry.GetPath(entry.assetId);
@@ -471,6 +481,17 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
                     "Asset is already registered with different path or type hash");
             }
         } else {
+            auto existingPathOwnerResult = registry.GetAssetIdForPath(plan.vfsPath);
+            if (existingPathOwnerResult.IsOk()) {
+                return Result<ManifestMountResult>::Err(
+                    ErrorCode::AlreadyExists,
+                    "VFS path is already registered for a different AssetId");
+            }
+            if (existingPathOwnerResult.GetError() != ErrorCode::AssetNotFound) {
+                return Result<ManifestMountResult>::Err(
+                    existingPathOwnerResult.GetError(),
+                    std::string(existingPathOwnerResult.GetMessage()));
+            }
             plan.newlyRegistered = true;
         }
 
@@ -493,8 +514,8 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
             ++result.alreadyPresentCount;
         }
 
-        result.assets.push_back(ManifestMountedAsset{plan.assetId, plan.kind, plan.slot, plan.typeHash,
-                                                     std::move(vfsPathForResult),
+        result.assets.push_back(ManifestMountedAsset{plan.assetId, plan.kind, plan.slot,
+                                                     plan.typeHash, std::move(vfsPathForResult),
                                                      plan.newlyRegistered});
     }
 
