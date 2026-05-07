@@ -51,6 +51,34 @@ struct AssetManifest {
     std::vector<ManifestDependency> dependencies;
 };
 
+struct ManifestMountDesc {
+    std::string virtualRoot{};
+    bool allowIdempotent = true;
+};
+
+struct ManifestMountedAsset {
+    duct::core::AssetId assetId{};
+    ManifestAssetKind kind = ManifestAssetKind::Unknown;
+    std::uint32_t slot = 0;
+    std::uint64_t typeHash = 0;
+    std::string vfsPath{};
+    bool newlyRegistered = false;
+};
+
+struct ManifestMountedDependency {
+    duct::core::AssetId fromAssetId{};
+    duct::core::AssetId toAssetId{};
+    ManifestDependencyUsage usage = ManifestDependencyUsage::Unknown;
+};
+
+struct ManifestMountResult {
+    std::size_t registeredCount = 0;
+    std::size_t alreadyPresentCount = 0;
+    duct::core::AssetId rootMeshAssetId{};
+    std::vector<ManifestMountedAsset> assets;
+    std::vector<ManifestMountedDependency> dependencies;
+};
+
 class AssetRegistry;
 
 /// Validate manifest structure, v0 kind/typeName pairs, paths, root mesh, and dependency shape.
@@ -64,5 +92,13 @@ class AssetRegistry;
 /// Idempotent: re-registering the same manifest is safe.
 [[nodiscard]] auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& registry,
                                           std::string_view virtualRoot) -> Result<std::size_t>;
+
+/// Mount a validated manifest into an AssetRegistry with full result details.
+/// Validates the virtual root, calls ValidateAssetManifest(), resolves type hashes,
+/// performs conflict detection against the existing registry state respecting allowIdempotent,
+/// and registers new entries. Returns a ManifestMountResult with per-asset and per-dependency
+/// summary data.
+[[nodiscard]] auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
+                                      const ManifestMountDesc& desc) -> Result<ManifestMountResult>;
 
 } // namespace duct::resource

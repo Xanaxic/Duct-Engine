@@ -167,3 +167,16 @@ duct_set_target_warnings(duct_test_ductmesh_load)
 
 add_test(NAME duct_test_ductmesh_load COMMAND duct_test_ductmesh_load)
 set_tests_properties(duct_test_ductmesh_load PROPERTIES LABELS unit)
+
+add_executable(duct_test_asset_manifest_mount
+    test_asset_manifest_mount.cpp
+)
+
+target_link_libraries(duct_test_asset_manifest_mount PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_asset_manifest_mount)
+
+add_test(NAME duct_test_asset_manifest_mount COMMAND duct_test_asset_manifest_mount)
+set_tests_properties(duct_test_asset_manifest_mount PROPERTIES LABELS unit)

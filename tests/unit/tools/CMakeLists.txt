@@ -37,3 +37,16 @@ duct_copy_runtime_dlls(duct_test_mesh_import_core)
 
 add_test(NAME duct_test_mesh_import_core COMMAND duct_test_mesh_import_core)
 set_tests_properties(duct_test_mesh_import_core PROPERTIES LABELS unit)
+
+add_executable(duct_test_manifest_load_and_mount
+    test_manifest_load_and_mount.cpp
+)
+
+target_link_libraries(duct_test_manifest_load_and_mount PRIVATE
+    duct_asset_manifest_io
+)
+
+duct_set_target_warnings(duct_test_manifest_load_and_mount)
+
+add_test(NAME duct_test_manifest_load_and_mount COMMAND duct_test_manifest_load_and_mount)
+set_tests_properties(duct_test_manifest_load_and_mount PROPERTIES LABELS unit)

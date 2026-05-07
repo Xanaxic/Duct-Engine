@@ -400,4 +400,112 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
     return Result<std::size_t>::Ok(newlyRegistered);
 }
 
+auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
+                        const ManifestMountDesc& desc) -> Result<ManifestMountResult> {
+    auto rootResult = ValidateVirtualRoot(desc.virtualRoot);
+    if (rootResult.IsErr()) {
+        return Result<ManifestMountResult>::Err(rootResult.GetError(),
+                                                std::string(rootResult.GetMessage()));
+    }
+
+    auto validationResult = ValidateAssetManifest(manifest);
+    if (validationResult.IsErr()) {
+        return Result<ManifestMountResult>::Err(validationResult.GetError(),
+                                                std::string(validationResult.GetMessage()));
+    }
+
+    ManifestMountResult result;
+    result.rootMeshAssetId = manifest.rootMeshAssetId;
+    result.assets.reserve(manifest.assets.size());
+
+    struct PlannedEntry {
+        duct::core::AssetId assetId{};
+        std::string vfsPath{};
+        std::uint64_t typeHash = 0;
+        ManifestAssetKind kind = ManifestAssetKind::Unknown;
+        std::uint32_t slot = 0;
+        bool newlyRegistered = false;
+    };
+
+    std::vector<PlannedEntry> planned;
+    planned.reserve(manifest.assets.size());
+
+    // Preflight every entry before mutating the registry.
+    for (const auto& entry : manifest.assets) {
+        auto typeHashResult = ResolveManifestTypeHash(entry.kind, entry.typeName);
+        if (typeHashResult.IsErr()) {
+            return Result<ManifestMountResult>::Err(typeHashResult.GetError(),
+                                                    std::string(typeHashResult.GetMessage()));
+        }
+        std::uint64_t typeHash = std::move(typeHashResult).Unwrap();
+        auto vfsPath = JoinVfsPath(desc.virtualRoot, entry.path);
+
+        PlannedEntry plan{entry.assetId, std::move(vfsPath), typeHash, entry.kind, entry.slot,
+                          false};
+
+        if (registry.IsRegistered(entry.assetId)) {
+            auto existingPathResult = registry.GetPath(entry.assetId);
+            auto existingHashResult = registry.GetRegisteredTypeHash(entry.assetId);
+
+            if (existingPathResult.IsErr() || existingHashResult.IsErr()) {
+                return Result<ManifestMountResult>::Err(
+                    ErrorCode::AlreadyExists,
+                    "Failed to inspect existing registration for AssetId");
+            }
+
+            std::string_view existingPath = std::move(existingPathResult).Unwrap();
+            std::uint64_t existingHash = std::move(existingHashResult).Unwrap();
+
+            if (existingPath == plan.vfsPath && existingHash == plan.typeHash) {
+                if (desc.allowIdempotent) {
+                    // Same path and typeHash with allowIdempotent: skip as already present.
+                    plan.newlyRegistered = false;
+                } else {
+                    return Result<ManifestMountResult>::Err(
+                        ErrorCode::AlreadyExists,
+                        "Asset is already registered and allowIdempotent is false");
+                }
+            } else {
+                return Result<ManifestMountResult>::Err(
+                    ErrorCode::AlreadyExists,
+                    "Asset is already registered with different path or type hash");
+            }
+        } else {
+            plan.newlyRegistered = true;
+        }
+
+        planned.push_back(std::move(plan));
+    }
+
+    // Insert planned new entries.
+    for (auto& plan : planned) {
+        auto vfsPathForResult = plan.vfsPath;
+
+        if (plan.newlyRegistered) {
+            auto registerResult =
+                registry.RegisterAsset(plan.assetId, std::move(plan.vfsPath), plan.typeHash);
+            if (registerResult.IsErr()) {
+                return Result<ManifestMountResult>::Err(registerResult.GetError(),
+                                                        std::string(registerResult.GetMessage()));
+            }
+            ++result.registeredCount;
+        } else {
+            ++result.alreadyPresentCount;
+        }
+
+        result.assets.push_back(ManifestMountedAsset{plan.assetId, plan.kind, plan.slot, plan.typeHash,
+                                                     std::move(vfsPathForResult),
+                                                     plan.newlyRegistered});
+    }
+
+    // Populate dependency summary.
+    result.dependencies.reserve(manifest.dependencies.size());
+    for (const auto& dep : manifest.dependencies) {
+        result.dependencies.push_back(
+            ManifestMountedDependency{dep.fromAssetId, dep.toAssetId, dep.usage});
+    }
+
+    return Result<ManifestMountResult>::Ok(std::move(result));
+}
+
 } // namespace duct::resource

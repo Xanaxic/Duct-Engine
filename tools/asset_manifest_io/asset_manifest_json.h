@@ -5,7 +5,16 @@
 
 #include <cstddef>
 #include <span>
+#include <string_view>
 #include <vector>
+
+namespace duct::io {
+class VFS;
+} // namespace duct::io
+
+namespace duct::resource {
+class AssetRegistry;
+} // namespace duct::resource
 
 namespace duct::asset_manifest_io {
 
@@ -18,5 +27,14 @@ namespace duct::asset_manifest_io {
 /// Calls duct::resource::ValidateAssetManifest() before writing.
 [[nodiscard]] auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
     -> duct::Result<std::vector<std::byte>>;
+
+/// Load a .ductmanifest JSON file from the VFS, parse it, and mount it into an AssetRegistry.
+/// Derives virtualRoot from the manifest path unless overrideDesc provides one.
+/// Returns a ManifestMountResult with registration details on success.
+[[nodiscard]] auto LoadAndMountManifest(duct::io::VFS& vfs,
+                                        duct::resource::AssetRegistry& registry,
+                                        std::string_view manifestVfsPath,
+                                        const duct::resource::ManifestMountDesc* overrideDesc = nullptr)
+    -> duct::Result<duct::resource::ManifestMountResult>;
 
 } // namespace duct::asset_manifest_io
