@@ -7,6 +7,7 @@ add_library(duct_resource STATIC
     resource_base.h
     resource_base.cpp
     resource_handle.h
+    resource_load_request.h
     resource_ref.h
     resource_registry.h
     resource_registry.cpp
@@ -54,6 +55,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     resource_base.h
     resource_base.cpp
     resource_handle.h
+    resource_load_request.h
     resource_ref.h
     resource_registry.h
     resource_registry.cpp

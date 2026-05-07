@@ -180,3 +180,16 @@ duct_set_target_warnings(duct_test_asset_manifest_mount)
 
 add_test(NAME duct_test_asset_manifest_mount COMMAND duct_test_asset_manifest_mount)
 set_tests_properties(duct_test_asset_manifest_mount PROPERTIES LABELS unit)
+
+add_executable(duct_test_resource_load_request
+    test_resource_load_request.cpp
+)
+
+target_link_libraries(duct_test_resource_load_request PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_resource_load_request)
+
+add_test(NAME duct_test_resource_load_request COMMAND duct_test_resource_load_request)
+set_tests_properties(duct_test_resource_load_request PROPERTIES LABELS unit)
