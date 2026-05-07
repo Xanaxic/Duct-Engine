@@ -25,7 +25,8 @@ static void TestValidMeshOnlyManifest() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -48,7 +49,8 @@ static void TestValidManifestWithDeps() {
 
     ManifestEntry mesh;
     mesh.assetId = meshId;
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -56,7 +58,8 @@ static void TestValidManifestWithDeps() {
 
     ManifestEntry tex;
     tex.assetId = texId;
-    tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    tex.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttexture";
     tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
@@ -64,7 +67,8 @@ static void TestValidManifestWithDeps() {
 
     ManifestEntry mat;
     mat.assetId = matId;
-    mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mat.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "model_0.ductmaterial";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
@@ -88,7 +92,8 @@ static void TestValidNullRoot() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -106,7 +111,8 @@ static void TestBadVersionRejected() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -115,7 +121,8 @@ static void TestBadVersionRejected() {
     auto result = duct::resource::ValidateAssetManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
-    assert(std::string(result.GetMessage()).find("Unsupported manifest version") != std::string::npos);
+    assert(std::string(result.GetMessage()).find("Unsupported manifest version") !=
+           std::string::npos);
 }
 
 // U5: Empty assets rejected
@@ -139,7 +146,8 @@ static void TestNullAssetIdRejected() {
 
     ManifestEntry mesh;
     mesh.assetId = AssetId::Null();
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -148,7 +156,8 @@ static void TestNullAssetIdRejected() {
     // Also need a valid mesh entry that rootMeshAssetId references
     ManifestEntry validMesh;
     validMesh.assetId = MakeTestAssetId(1, 1);
-    validMesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    validMesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     validMesh.path = "other.ductmesh";
     validMesh.kind = duct::resource::ManifestAssetKind::Mesh;
     validMesh.slot = 0;
@@ -167,7 +176,8 @@ static void TestRootMustExist_ReferencesUnknown() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -188,7 +198,8 @@ static void TestRootMustReferenceMesh() {
 
     ManifestEntry tex;
     tex.assetId = texId;
-    tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    tex.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttexture";
     tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
@@ -210,7 +221,8 @@ static void TestRootMustReferenceMesh_WithWrongTypeName() {
     ManifestEntry mesh;
     mesh.assetId = meshId;
     // Wrong typeName: MaterialResource, not MeshResource
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mesh.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh; // kind is correct, but typeName is wrong
     mesh.slot = 0;
@@ -229,7 +241,8 @@ static void TestDuplicateAssetIdRejected() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -238,7 +251,8 @@ static void TestDuplicateAssetIdRejected() {
     // Duplicate: same AssetId
     ManifestEntry dup;
     dup.assetId = MakeTestAssetId(1, 1);
-    dup.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    dup.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     dup.path = "different.ductmesh";
     dup.kind = duct::resource::ManifestAssetKind::Mesh;
     dup.slot = 1;
@@ -257,7 +271,8 @@ static void TestDuplicatePathRejected() {
 
     ManifestEntry a;
     a.assetId = MakeTestAssetId(1, 1);
-    a.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    a.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     a.path = "model.ductmesh";
     a.kind = duct::resource::ManifestAssetKind::Mesh;
     a.slot = 0;
@@ -265,7 +280,8 @@ static void TestDuplicatePathRejected() {
 
     ManifestEntry b;
     b.assetId = MakeTestAssetId(2, 2);
-    b.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    b.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     b.path = "model.ductmesh"; // Same path
     b.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     b.slot = 0;
@@ -303,7 +319,8 @@ static void TestEmptyPathRejected() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -322,7 +339,8 @@ static void TestAbsolutePathRejected() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "/etc/model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -343,7 +361,8 @@ static void TestPathTraversalRejected() {
 
         ManifestEntry mesh;
         mesh.assetId = MakeTestAssetId(1, 1);
-        mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        mesh.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         mesh.path = "../model.ductmesh";
         mesh.kind = duct::resource::ManifestAssetKind::Mesh;
         mesh.slot = 0;
@@ -361,7 +380,8 @@ static void TestPathTraversalRejected() {
 
         ManifestEntry mesh;
         mesh.assetId = MakeTestAssetId(1, 1);
-        mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        mesh.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         mesh.path = "sub/../model.ductmesh";
         mesh.kind = duct::resource::ManifestAssetKind::Mesh;
         mesh.slot = 0;
@@ -382,7 +402,8 @@ static void TestPathWithDotsNotRejected() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model_v2..0.ductmesh"; // Dots in filename, not ".." component
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -400,7 +421,8 @@ static void TestBackslashRejected() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "sub\\model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -420,7 +442,8 @@ static void TestEmptyPathComponentsRejected() {
 
         ManifestEntry mesh;
         mesh.assetId = MakeTestAssetId(1, 1);
-        mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        mesh.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         mesh.path = "model//mesh.ductmesh";
         mesh.kind = duct::resource::ManifestAssetKind::Mesh;
         mesh.slot = 0;
@@ -437,7 +460,8 @@ static void TestEmptyPathComponentsRejected() {
 
         ManifestEntry mesh;
         mesh.assetId = MakeTestAssetId(1, 1);
-        mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        mesh.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         mesh.path = "model.ductmesh/"; // Trailing slash
         mesh.kind = duct::resource::ManifestAssetKind::Mesh;
         mesh.slot = 0;
@@ -457,7 +481,8 @@ static void TestUnknownKindRejected() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Unknown;
     mesh.slot = 0;
@@ -466,7 +491,8 @@ static void TestUnknownKindRejected() {
     // Also need a valid mesh for the root
     ManifestEntry validMesh;
     validMesh.assetId = MakeTestAssetId(2, 2);
-    validMesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    validMesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     validMesh.path = "valid.ductmesh";
     validMesh.kind = duct::resource::ManifestAssetKind::Mesh;
     validMesh.slot = 0;
@@ -504,9 +530,11 @@ static void TestKindTypeMismatchRejected() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mesh.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = duct::resource::ManifestAssetKind::Mesh; // Wrong: kind==mesh but typeName==MaterialResource
+    mesh.kind =
+        duct::resource::ManifestAssetKind::Mesh; // Wrong: kind==mesh but typeName==MaterialResource
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -523,7 +551,8 @@ static void TestDuplicateKindSlotRejected() {
 
     ManifestEntry a;
     a.assetId = MakeTestAssetId(1, 1);
-    a.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    a.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     a.path = "model_0.ducttexture";
     a.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     a.slot = 0;
@@ -531,7 +560,8 @@ static void TestDuplicateKindSlotRejected() {
 
     ManifestEntry b;
     b.assetId = MakeTestAssetId(2, 2);
-    b.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    b.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     b.path = "model_0_v2.ducttexture";
     b.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     b.slot = 0; // Same kind/slot
@@ -550,7 +580,8 @@ static void TestDepFromNotInAssets() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -558,7 +589,8 @@ static void TestDepFromNotInAssets() {
 
     ManifestEntry tex;
     tex.assetId = MakeTestAssetId(2, 2);
-    tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    tex.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "tex.ducttexture";
     tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
@@ -583,7 +615,8 @@ static void TestDepToNotInAssets() {
 
     ManifestEntry mat;
     mat.assetId = MakeTestAssetId(1, 1);
-    mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mat.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "mat.ductmaterial";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
@@ -608,7 +641,8 @@ static void TestSelfDependencyRejected() {
 
     ManifestEntry mat;
     mat.assetId = MakeTestAssetId(1, 1);
-    mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mat.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "mat.ductmaterial";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
@@ -635,7 +669,8 @@ static void TestUnsupportedUsageRejected() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -643,7 +678,8 @@ static void TestUnsupportedUsageRejected() {
 
     ManifestEntry tex;
     tex.assetId = texId;
-    tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    tex.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "tex.ducttexture";
     tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
@@ -651,7 +687,8 @@ static void TestUnsupportedUsageRejected() {
 
     ManifestEntry mat;
     mat.assetId = MakeTestAssetId(3, 3);
-    mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mat.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "mat.ductmaterial";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
@@ -666,6 +703,11 @@ static void TestUnsupportedUsageRejected() {
     auto result = duct::resource::ValidateAssetManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
+
+    manifest.dependencies[0].usage = static_cast<duct::resource::ManifestDependencyUsage>(42);
+    auto invalidEnumResult = duct::resource::ValidateAssetManifest(manifest);
+    assert(invalidEnumResult.IsErr());
+    assert(invalidEnumResult.GetError() == duct::ErrorCode::InvalidData);
 }
 
 // U24: Invalid dependency shape rejected: mesh -> texture
@@ -676,7 +718,8 @@ static void TestInvalidShape_MeshToTex() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -684,7 +727,8 @@ static void TestInvalidShape_MeshToTex() {
 
     ManifestEntry tex;
     tex.assetId = MakeTestAssetId(2, 2);
-    tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    tex.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "tex.ducttexture";
     tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
@@ -709,7 +753,8 @@ static void TestInvalidShape_MatToMesh() {
 
     ManifestEntry mat;
     mat.assetId = MakeTestAssetId(1, 1);
-    mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mat.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "mat.ductmaterial";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
@@ -717,7 +762,8 @@ static void TestInvalidShape_MatToMesh() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(2, 2);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -748,7 +794,8 @@ static void TestRegisterPopulatesRegistry() {
 
     ManifestEntry mesh;
     mesh.assetId = meshId;
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -756,7 +803,8 @@ static void TestRegisterPopulatesRegistry() {
 
     ManifestEntry tex;
     tex.assetId = texId;
-    tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    tex.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttexture";
     tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
@@ -764,7 +812,8 @@ static void TestRegisterPopulatesRegistry() {
 
     ManifestEntry mat;
     mat.assetId = matId;
-    mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mat.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "model_0.ductmaterial";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
@@ -783,7 +832,8 @@ static void TestRegisterPopulatesRegistry() {
     // Verify type hashes
     auto hashRes = registry.GetRegisteredTypeHash(meshId);
     assert(hashRes.IsOk());
-    assert(hashRes.Unwrap() == duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+    assert(hashRes.Unwrap() ==
+           duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
 }
 
 // U26: Idempotent re-registration
@@ -797,7 +847,8 @@ static void TestIdempotentRegistration() {
 
     ManifestEntry mesh;
     mesh.assetId = meshId;
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -826,7 +877,8 @@ static void TestRegistrationConflict() {
 
     ManifestEntry mesh;
     mesh.assetId = meshId;
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -843,7 +895,8 @@ static void TestRegistrationConflict() {
 
     ManifestEntry mesh2;
     mesh2.assetId = meshId;
-    mesh2.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh2.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh2.path = "model.ductmesh";
     mesh2.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh2.slot = 0;
@@ -865,7 +918,8 @@ static void TestInvalidVirtualRoot() {
 
     ManifestEntry mesh;
     mesh.assetId = meshId;
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -961,8 +1015,8 @@ static void TestRegistrationConflictDoesNotPartiallyRegister() {
 
     ManifestEntry texture;
     texture.assetId = existingId;
-    texture.typeName = std::string(
-        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    texture.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     texture.path = "model_0.ducttexture";
     texture.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     texture.slot = 0;

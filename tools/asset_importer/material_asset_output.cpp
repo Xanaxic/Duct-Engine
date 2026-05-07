@@ -254,9 +254,9 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 texPlan.bytes = std::move(writeResult).Unwrap();
                 result.plans.push_back(std::move(texPlan));
 
-                result.assetInfos.push_back(ProducedAssetInfo{
-                    duct::resource::ManifestAssetKind::AlbedoTexture, slot, texOutputPath,
-                    albedoAssetId});
+                result.assetInfos.push_back(
+                    ProducedAssetInfo{duct::resource::ManifestAssetKind::AlbedoTexture, slot,
+                                      texOutputPath, albedoAssetId});
             }
         }
 
@@ -285,15 +285,14 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
         matPlan.bytes = std::move(matBytes);
         result.plans.push_back(std::move(matPlan));
 
-        result.assetInfos.push_back(ProducedAssetInfo{
-            duct::resource::ManifestAssetKind::Material, slot, matOutputPath, matAssetId});
+        result.assetInfos.push_back(ProducedAssetInfo{duct::resource::ManifestAssetKind::Material,
+                                                      slot, matOutputPath, matAssetId});
     }
 
     return Result<SidecarOutputResult>::Ok(std::move(result));
 }
 
-auto MakeManifestOutputPath(const std::filesystem::path& meshOutputPath)
-    -> std::filesystem::path {
+auto MakeManifestOutputPath(const std::filesystem::path& meshOutputPath) -> std::filesystem::path {
     auto stem = meshOutputPath.stem().string();
     auto parent = meshOutputPath.parent_path();
     return parent / (stem + ".ductmanifest");
@@ -313,25 +312,22 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
     // Helper to compute manifest-relative path for an asset output
     auto computeRelativePath =
         [&manifestDir](const std::filesystem::path& assetOutputPath) -> Result<std::string> {
-        auto relPath = assetOutputPath.lexically_proximate(manifestDir)
-                           .lexically_normal()
-                           .generic_string();
+        auto relPath =
+            assetOutputPath.lexically_proximate(manifestDir).lexically_normal().generic_string();
 
         // Validate the computed relative path
         if (relPath.empty()) {
-            return Result<std::string>::Err(
-                ErrorCode::InvalidPath,
-                "Manifest-relative path is empty for: " + assetOutputPath.string());
+            return Result<std::string>::Err(ErrorCode::InvalidPath,
+                                            "Manifest-relative path is empty for: " +
+                                                assetOutputPath.string());
         }
         if (relPath.starts_with('/')) {
-            return Result<std::string>::Err(
-                ErrorCode::InvalidPath,
-                "Manifest-relative path is absolute: " + relPath);
+            return Result<std::string>::Err(ErrorCode::InvalidPath,
+                                            "Manifest-relative path is absolute: " + relPath);
         }
         if (relPath.find('\\') != std::string::npos) {
             return Result<std::string>::Err(
-                ErrorCode::InvalidPath,
-                "Manifest-relative path contains backslash: " + relPath);
+                ErrorCode::InvalidPath, "Manifest-relative path contains backslash: " + relPath);
         }
         // Check for ".." components (exact match, not substring)
         bool hasParentTraversal = false;
@@ -351,9 +347,9 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
             start = slashPos + 1;
         }
         if (hasParentTraversal) {
-            return Result<std::string>::Err(
-                ErrorCode::InvalidPath,
-                "Manifest-relative path escapes manifest directory: " + relPath);
+            return Result<std::string>::Err(ErrorCode::InvalidPath,
+                                            "Manifest-relative path escapes manifest directory: " +
+                                                relPath);
         }
         return Result<std::string>::Ok(std::move(relPath));
     };
@@ -370,8 +366,8 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
         }
         ManifestEntry meshEntry;
         meshEntry.assetId = meshAssetId;
-        meshEntry.typeName =
-            std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        meshEntry.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         meshEntry.path = std::move(meshPathResult).Unwrap();
         meshEntry.kind = duct::resource::ManifestAssetKind::Mesh;
         meshEntry.slot = 0;

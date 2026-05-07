@@ -12,10 +12,10 @@
 #include <string>
 #include <vector>
 
-using duct::core::AssetId;
 using duct::asset_importer::BuildImportManifest;
 using duct::asset_importer::MakeImportedAssetId;
 using duct::asset_importer::ProducedAssetInfo;
+using duct::core::AssetId;
 using duct::resource::AssetManifest;
 
 static auto MakeTestAssetId(std::uint64_t hi, std::uint64_t lo) -> AssetId {

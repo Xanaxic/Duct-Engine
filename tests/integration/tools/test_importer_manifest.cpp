@@ -126,7 +126,7 @@ auto RunImporter(const std::filesystem::path& input, const std::filesystem::path
 auto RunImporterForce(const std::filesystem::path& input, const std::filesystem::path& output)
     -> int {
     return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                 output.string(), "--force"});
+                                                output.string(), "--force"});
 }
 
 // Minimal BMP writer
@@ -500,7 +500,8 @@ static void TestI6_MaterialAssetIdMatches() {
     assert(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
-    auto expectedMatId = duct::asset_importer::MakeImportedAssetId(meshPath.string(), "material", 0);
+    auto expectedMatId =
+        duct::asset_importer::MakeImportedAssetId(meshPath.string(), "material", 0);
 
     const duct::resource::ManifestEntry* matEntry = nullptr;
     for (const auto& entry : manifest.assets) {

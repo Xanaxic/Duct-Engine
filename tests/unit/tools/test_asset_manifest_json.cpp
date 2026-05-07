@@ -42,7 +42,8 @@ static void TestRoundtripMeshOnly() {
 
     ManifestEntry mesh;
     mesh.assetId = meshId;
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -78,7 +79,8 @@ static void TestRoundtripWithDeps() {
 
     ManifestEntry mesh;
     mesh.assetId = meshId;
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -86,7 +88,8 @@ static void TestRoundtripWithDeps() {
 
     ManifestEntry tex;
     tex.assetId = texId;
-    tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    tex.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttexture";
     tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
@@ -94,7 +97,8 @@ static void TestRoundtripWithDeps() {
 
     ManifestEntry mat;
     mat.assetId = matId;
-    mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mat.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "model_0.ductmaterial";
     mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
@@ -134,7 +138,8 @@ static void TestRoundtripNullRoot() {
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -169,7 +174,8 @@ static void TestEmptyJsonRejected() {
 
 // JU5: Type coercion: string version rejected
 static void TestStringVersionRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":"abc","rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":"abc","rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -177,7 +183,8 @@ static void TestStringVersionRejected() {
 
 // JU6: Type coercion: numeric AssetId rejected
 static void TestNumericAssetIdRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":123,"typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":123,"typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -185,7 +192,8 @@ static void TestNumericAssetIdRejected() {
 
 // JU6b: Missing slot rejected
 static void TestMissingSlotRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh"}]})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh"}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -193,7 +201,8 @@ static void TestMissingSlotRejected() {
 
 // JU6c: Type coercion: slot as string rejected
 static void TestStringSlotRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":"0"}]})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":"0"}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -201,7 +210,8 @@ static void TestStringSlotRejected() {
 
 // JU6d: Negative slot rejected
 static void TestNegativeSlotRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":-1}]})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":-1}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -209,7 +219,8 @@ static void TestNegativeSlotRejected() {
 
 // JU6d-overflow: Slot above uint32_t max rejected
 static void TestSlotAboveUint32MaxRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":4294967296}]})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":4294967296}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -217,7 +228,8 @@ static void TestSlotAboveUint32MaxRejected() {
 
 // JU6d-float: Float slot rejected
 static void TestFloatSlotRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":1.5}]})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":1.5}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -225,7 +237,8 @@ static void TestFloatSlotRejected() {
 
 // JU7: Type coercion: assets as integer rejected
 static void TestAssetsIntegerRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":42})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":42})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -233,7 +246,8 @@ static void TestAssetsIntegerRejected() {
 
 // JU8: Missing version rejected
 static void TestMissingVersionRejected() {
-    auto bytes = MakeBytes(R"({"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
+    auto bytes = MakeBytes(
+        R"({"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -241,7 +255,8 @@ static void TestMissingVersionRejected() {
 
 // JU9: Missing assets rejected
 static void TestMissingAssetsRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001"})");
+    auto bytes =
+        MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001"})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -249,7 +264,8 @@ static void TestMissingAssetsRejected() {
 
 // JU10: Missing dependencies defaults to empty
 static void TestMissingDepsDefaultsEmpty() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsOk());
     auto manifest = std::move(result).Unwrap();
@@ -258,7 +274,8 @@ static void TestMissingDepsDefaultsEmpty() {
 
 // JU11: Malformed hex AssetId (wrong length)
 static void TestWrongLengthAssetIdRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"TOO_SHORT","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"TOO_SHORT","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -266,7 +283,8 @@ static void TestWrongLengthAssetIdRejected() {
 
 // JU11b: Malformed hex AssetId (non-hex character)
 static void TestNonHexAssetIdRejected() {
-    auto bytes = MakeBytes(R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"0000000000000000GGGGGGGGGGGGGGGG","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","assets":[{"assetId":"0000000000000000GGGGGGGGGGGGGGGG","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -282,7 +300,8 @@ static void TestWriterScalarFields() {
 
     ManifestEntry mesh;
     mesh.assetId = meshId;
-    mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
     mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
@@ -308,7 +327,8 @@ static void TestWriterScalarFields() {
 // JU13: Unknown fields ignored
 static void TestUnknownFieldsIgnored() {
     // Extra top-level field, extra asset-entry field, extra dependency-entry field
-    const auto* json = R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","extraTop":"ignored","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0,"extraEntry":42}],"dependencies":[],"anotherExtra":true})";
+    const auto* json =
+        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000000000000000000001","extraTop":"ignored","assets":[{"assetId":"00000000000000000000000000000001","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0,"extraEntry":42}],"dependencies":[],"anotherExtra":true})";
     auto bytes = MakeBytes(json);
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsOk());

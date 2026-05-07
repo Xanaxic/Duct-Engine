@@ -69,8 +69,7 @@ namespace {
     }
     if (ContainsParentTraversal(virtualRoot)) {
         return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "Virtual root must not contain '..': " +
-                                     std::string(virtualRoot));
+                                 "Virtual root must not contain '..': " + std::string(virtualRoot));
     }
     if (HasEmptyPathComponents(virtualRoot.substr(1))) {
         return Result<void>::Err(ErrorCode::InvalidPath,
@@ -97,32 +96,30 @@ namespace {
     -> Result<std::uint64_t> {
     if (kind == ManifestAssetKind::Mesh) {
         if (typeName != ResourceTraits<MeshResource>::GetTypeName()) {
-            return Result<std::uint64_t>::Err(
-                ErrorCode::InvalidData,
-                "typeName does not match kind 'mesh': " + std::string(typeName));
+            return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
+                                              "typeName does not match kind 'mesh': " +
+                                                  std::string(typeName));
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<MeshResource>::GetTypeHash());
     }
     if (kind == ManifestAssetKind::Material) {
         if (typeName != ResourceTraits<MaterialResource>::GetTypeName()) {
-            return Result<std::uint64_t>::Err(
-                ErrorCode::InvalidData,
-                "typeName does not match kind 'material': " + std::string(typeName));
+            return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
+                                              "typeName does not match kind 'material': " +
+                                                  std::string(typeName));
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<MaterialResource>::GetTypeHash());
     }
     if (kind == ManifestAssetKind::AlbedoTexture) {
         if (typeName != ResourceTraits<TextureResource>::GetTypeName()) {
-            return Result<std::uint64_t>::Err(
-                ErrorCode::InvalidData,
-                "typeName does not match kind 'albedo_texture': " +
-                    std::string(typeName));
+            return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
+                                              "typeName does not match kind 'albedo_texture': " +
+                                                  std::string(typeName));
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<TextureResource>::GetTypeHash());
     }
-    return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
-                                      "unknown kind '" +
-                                          std::string(ManifestAssetKindName(kind)) + "'");
+    return Result<std::uint64_t>::Err(
+        ErrorCode::InvalidData, "unknown kind '" + std::string(ManifestAssetKindName(kind)) + "'");
 }
 
 } // namespace
@@ -230,8 +227,7 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
         }
 
         if (entry.path.starts_with('/')) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     entryPrefix + "path must be relative");
+            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "path must be relative");
         }
 
         if (entry.path.find('\\') != std::string::npos) {
@@ -285,10 +281,9 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
                                      "rootMeshAssetId must reference a mesh asset");
         }
         if (rootEntry.typeName != ResourceTraits<MeshResource>::GetTypeName()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "rootMeshAssetId typeName does not match MeshResource: " +
-                    rootEntry.typeName);
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "rootMeshAssetId typeName does not match MeshResource: " +
+                                         rootEntry.typeName);
         }
     }
 
@@ -304,8 +299,7 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
 
         const auto toIt = entriesByAssetId.find(dep.toAssetId);
         if (toIt == entriesByAssetId.end()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     depPrefix + "toAssetId not in assets");
+            return Result<void>::Err(ErrorCode::InvalidData, depPrefix + "toAssetId not in assets");
         }
 
         if (dep.fromAssetId == dep.toAssetId) {
@@ -313,7 +307,7 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
                                      depPrefix + "self-referencing dependency");
         }
 
-        if (dep.usage == ManifestDependencyUsage::Unknown) {
+        if (dep.usage != ManifestDependencyUsage::Albedo) {
             return Result<void>::Err(ErrorCode::InvalidData, depPrefix + "unsupported usage");
         }
 
@@ -377,8 +371,8 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
             std::uint64_t existingHash = std::move(existingHashResult).Unwrap();
 
             if (existingPath == vfsPath && existingHash == typeHash) {
-                plans.push_back(RegistrationPlan{entry.assetId, std::move(vfsPath), typeHash,
-                                                 false});
+                plans.push_back(
+                    RegistrationPlan{entry.assetId, std::move(vfsPath), typeHash, false});
                 continue;
             }
             return Result<std::size_t>::Err(

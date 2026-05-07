@@ -23,8 +23,7 @@ enum class ManifestDependencyUsage : std::uint8_t {
     Albedo,
 };
 
-[[nodiscard]] auto ParseManifestAssetKind(std::string_view kind)
-    -> Result<ManifestAssetKind>;
+[[nodiscard]] auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind>;
 [[nodiscard]] auto ManifestAssetKindName(ManifestAssetKind kind) noexcept -> std::string_view;
 [[nodiscard]] auto ParseManifestDependencyUsage(std::string_view usage)
     -> Result<ManifestDependencyUsage>;
@@ -63,8 +62,7 @@ class AssetRegistry;
 /// Does NOT load resources.
 /// Returns the count of newly registered assets (skips already-registered with same data).
 /// Idempotent: re-registering the same manifest is safe.
-[[nodiscard]] auto RegisterManifestAssets(const AssetManifest& manifest,
-                                          AssetRegistry& registry,
+[[nodiscard]] auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& registry,
                                           std::string_view virtualRoot) -> Result<std::size_t>;
 
 } // namespace duct::resource

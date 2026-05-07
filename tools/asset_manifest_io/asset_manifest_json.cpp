@@ -35,27 +35,26 @@ namespace {
     return -1;
 }
 
-[[nodiscard]] auto ParseAssetIdHex(std::string_view hex)
-    -> duct::Result<duct::core::AssetId> {
+[[nodiscard]] auto ParseAssetIdHex(std::string_view hex) -> duct::Result<duct::core::AssetId> {
     if (hex.size() != 32) {
-        return duct::Result<duct::core::AssetId>::Err(
-            duct::ErrorCode::InvalidData, "AssetId must be 32 hex characters");
+        return duct::Result<duct::core::AssetId>::Err(duct::ErrorCode::InvalidData,
+                                                      "AssetId must be 32 hex characters");
     }
     std::uint64_t hi = 0;
     std::uint64_t lo = 0;
     for (std::size_t i = 0; i < 16; ++i) {
         int val = HexDigitValue(hex[i]);
         if (val < 0) {
-            return duct::Result<duct::core::AssetId>::Err(
-                duct::ErrorCode::InvalidData, "AssetId contains non-hex character");
+            return duct::Result<duct::core::AssetId>::Err(duct::ErrorCode::InvalidData,
+                                                          "AssetId contains non-hex character");
         }
         hi = (hi << 4) | static_cast<std::uint64_t>(val);
     }
     for (std::size_t i = 16; i < 32; ++i) {
         int val = HexDigitValue(hex[i]);
         if (val < 0) {
-            return duct::Result<duct::core::AssetId>::Err(
-                duct::ErrorCode::InvalidData, "AssetId contains non-hex character");
+            return duct::Result<duct::core::AssetId>::Err(duct::ErrorCode::InvalidData,
+                                                          "AssetId contains non-hex character");
         }
         lo = (lo << 4) | static_cast<std::uint64_t>(val);
     }
@@ -102,15 +101,15 @@ namespace {
 
     // path
     if (!jEntry.contains("path") || !jEntry["path"].is_string()) {
-        return duct::Result<duct::resource::ManifestEntry>::Err(
-            duct::ErrorCode::InvalidData, prefix + "path must be non-empty");
+        return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
+                                                                prefix + "path must be non-empty");
     }
     entry.path = jEntry["path"].get<std::string>();
 
     // kind
     if (!jEntry.contains("kind") || !jEntry["kind"].is_string()) {
-        return duct::Result<duct::resource::ManifestEntry>::Err(
-            duct::ErrorCode::InvalidData, prefix + "unknown kind ''");
+        return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
+                                                                prefix + "unknown kind ''");
     }
     auto kindResult = duct::resource::ParseManifestAssetKind(jEntry["kind"].get<std::string>());
     if (kindResult.IsErr()) {
@@ -121,18 +120,18 @@ namespace {
 
     // slot
     if (!jEntry.contains("slot")) {
-        return duct::Result<duct::resource::ManifestEntry>::Err(
-            duct::ErrorCode::InvalidData, prefix + "missing or invalid slot");
+        return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
+                                                                prefix + "missing or invalid slot");
     }
     const auto& jSlot = jEntry["slot"];
     if (!jSlot.is_number_unsigned()) {
-        return duct::Result<duct::resource::ManifestEntry>::Err(
-            duct::ErrorCode::InvalidData, prefix + "missing or invalid slot");
+        return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
+                                                                prefix + "missing or invalid slot");
     }
     std::uint64_t slotVal = jSlot.get<std::uint64_t>();
     if (slotVal > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())) {
-        return duct::Result<duct::resource::ManifestEntry>::Err(
-            duct::ErrorCode::InvalidData, prefix + "missing or invalid slot");
+        return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
+                                                                prefix + "missing or invalid slot");
     }
     entry.slot = static_cast<std::uint32_t>(slotVal);
 
@@ -189,22 +188,20 @@ namespace {
 auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     -> duct::Result<duct::resource::AssetManifest> {
     if (jsonData.empty()) {
-        return duct::Result<duct::resource::AssetManifest>::Err(
-            duct::ErrorCode::InvalidData, "Manifest JSON must not be empty");
+        return duct::Result<duct::resource::AssetManifest>::Err(duct::ErrorCode::InvalidData,
+                                                                "Manifest JSON must not be empty");
     }
 
     nlohmann::json j;
     try {
-        j = nlohmann::json::parse(
-            reinterpret_cast<const char*>(jsonData.data()),
-            reinterpret_cast<const char*>(jsonData.data()) + jsonData.size(),
-            /*callback=*/nullptr,
-            /*allow_exceptions=*/true,
-            /*ignore_comments=*/false);
+        j = nlohmann::json::parse(reinterpret_cast<const char*>(jsonData.data()),
+                                  reinterpret_cast<const char*>(jsonData.data()) + jsonData.size(),
+                                  /*callback=*/nullptr,
+                                  /*allow_exceptions=*/true,
+                                  /*ignore_comments=*/false);
     } catch (const nlohmann::json::parse_error& e) {
         return duct::Result<duct::resource::AssetManifest>::Err(
-            duct::ErrorCode::InvalidData,
-            "Manifest is not valid JSON: " + std::string(e.what()));
+            duct::ErrorCode::InvalidData, "Manifest is not valid JSON: " + std::string(e.what()));
     }
 
     duct::resource::AssetManifest manifest;
@@ -235,8 +232,8 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
 
     // assets
     if (!j.contains("assets") || !j["assets"].is_array()) {
-        return duct::Result<duct::resource::AssetManifest>::Err(
-            duct::ErrorCode::InvalidData, "Missing or invalid assets array");
+        return duct::Result<duct::resource::AssetManifest>::Err(duct::ErrorCode::InvalidData,
+                                                                "Missing or invalid assets array");
     }
     const auto& jAssets = j["assets"];
     for (std::size_t i = 0; i < jAssets.size(); ++i) {

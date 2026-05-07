@@ -1,15 +1,15 @@
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "imported_asset_ids.h"
 #include "material_asset_output.h"
 #include "mesh_import.h"
-#include "imported_asset_ids.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include <cctype>
 #include <cerrno>
-#include <cstring>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -148,9 +148,9 @@ auto ErrorCodeName(duct::ErrorCode code) -> const char* {
 #ifdef _WIN32
     if (!MoveFileExW(sourcePath.c_str(), targetPath.c_str(), MOVEFILE_WRITE_THROUGH)) {
         std::error_code moveEc(static_cast<int>(GetLastError()), std::system_category());
-        return duct::Result<void>::Err(MapFileSystemError(moveEc),
-                                       "Failed to " + std::string(action) + ": " +
-                                           moveEc.message());
+        return duct::Result<void>::Err(MapFileSystemError(moveEc), "Failed to " +
+                                                                       std::string(action) + ": " +
+                                                                       moveEc.message());
     }
     return duct::Result<void>::Ok();
 #else
@@ -582,8 +582,8 @@ auto main(int argc, char* argv[]) -> int {
         state.finalPath = plan.finalPath;
 
         if (auto backupResult = PrepareOutputBackup(state, force); backupResult.IsErr()) {
-            std::fprintf(stderr, "Error preparing %s [%s]: %s\n",
-                         plan.finalPath.string().c_str(), ErrorCodeName(backupResult.GetError()),
+            std::fprintf(stderr, "Error preparing %s [%s]: %s\n", plan.finalPath.string().c_str(),
+                         ErrorCodeName(backupResult.GetError()),
                          std::string(backupResult.GetMessage()).c_str());
             RollbackFinalizedOutputs(finalizeStates);
             CleanupTempFiles(allPlans);
