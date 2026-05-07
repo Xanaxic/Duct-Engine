@@ -69,7 +69,7 @@ auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte>
     return bytes;
 }
 
-// ── Importer runner (same pattern as test_importer_textured_material.cpp) ──
+// Importer runner (same pattern as test_importer_textured_material.cpp)
 
 auto RunImporter(std::span<const std::string> args) -> int {
 #ifdef _WIN32
@@ -129,7 +129,7 @@ auto RunImporterForce(const std::filesystem::path& input, const std::filesystem:
                                                  output.string(), "--force"});
 }
 
-// ── Minimal BMP writer ──
+// Minimal BMP writer
 void WriteMinimalBmp(const std::filesystem::path& path, int w, int h, unsigned char r,
                      unsigned char g, unsigned char b) {
     const int rowPadded = (w * 3 + 3) & ~3;
@@ -189,7 +189,7 @@ void WriteMinimalBmp(const std::filesystem::path& path, int w, int h, unsigned c
     assert(f.good());
 }
 
-// ── Triangle binary buffer ──
+// Triangle binary buffer
 std::vector<std::byte> MakeTriangleBin() {
     std::vector<std::byte> bin(48);
     std::memset(&bin[0], 0, 12);
@@ -204,7 +204,7 @@ std::vector<std::byte> MakeTriangleBin() {
     return bin;
 }
 
-// ── glTF .glb writers ──
+// glTF .glb writers
 
 void WriteGlb(const std::filesystem::path& path, const std::string& json,
               const std::vector<std::byte>& bin) {
@@ -293,13 +293,13 @@ void WriteMinimalGlbNoTexture(const std::filesystem::path& path,
     WriteGlb(path, json, MakeTriangleBin());
 }
 
-// ── Helpers for manifest paths ──
+// Helpers for manifest paths
 
 auto ManifestPathForMesh(const std::filesystem::path& meshPath) -> std::filesystem::path {
     return duct::asset_importer::MakeManifestOutputPath(meshPath);
 }
 
-// ── I1: Importer produces .ductmanifest alongside other outputs ──
+// I1: Importer produces .ductmanifest alongside other outputs
 
 static void TestI1_ImporterProducesManifest() {
     auto tempDir = CreateTempDir();
@@ -329,7 +329,7 @@ static void TestI1_ImporterProducesManifest() {
     RemoveTempDir(tempDir);
 }
 
-// ── I2: Manifest parses successfully via ParseManifestFromJson ──
+// I2: Manifest parses successfully via ParseManifestFromJson
 
 static void TestI2_ManifestParsesSuccessfully() {
     auto tempDir = CreateTempDir();
@@ -354,7 +354,7 @@ static void TestI2_ManifestParsesSuccessfully() {
     RemoveTempDir(tempDir);
 }
 
-// ── I3: Manifest contains expected assets with correct kinds ──
+// I3: Manifest contains expected assets with correct kinds
 
 static void TestI3_ManifestContainsCorrectEntries() {
     auto tempDir = CreateTempDir();
@@ -382,17 +382,17 @@ static void TestI3_ManifestContainsCorrectEntries() {
         assert(!entry.assetId.IsNull());
         assert(!entry.typeName.empty());
         assert(!entry.path.empty());
-        if (entry.kind == "mesh") {
+        if (entry.kind == duct::resource::ManifestAssetKind::Mesh) {
             hasMesh = true;
             assert(entry.slot == 0);
             assert(entry.typeName ==
                    duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
-        } else if (entry.kind == "albedo_texture") {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
             hasTexture = true;
             assert(entry.slot == 0);
             assert(entry.typeName ==
                    duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
-        } else if (entry.kind == "material") {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::Material) {
             assert(entry.typeName ==
                    duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
             if (entry.slot == 0) {
@@ -407,7 +407,7 @@ static void TestI3_ManifestContainsCorrectEntries() {
     RemoveTempDir(tempDir);
 }
 
-// ── I4: Mesh AssetId matches MakeImportedAssetId ──
+// I4: Mesh AssetId matches MakeImportedAssetId
 
 static void TestI4_MeshAssetIdMatches() {
     auto tempDir = CreateTempDir();
@@ -431,7 +431,7 @@ static void TestI4_MeshAssetIdMatches() {
 
     const duct::resource::ManifestEntry* meshEntry = nullptr;
     for (const auto& entry : manifest.assets) {
-        if (entry.kind == "mesh") {
+        if (entry.kind == duct::resource::ManifestAssetKind::Mesh) {
             meshEntry = &entry;
             break;
         }
@@ -443,7 +443,7 @@ static void TestI4_MeshAssetIdMatches() {
     RemoveTempDir(tempDir);
 }
 
-// ── I5: Texture AssetId matches MakeImportedAssetId ──
+// I5: Texture AssetId matches MakeImportedAssetId
 
 static void TestI5_TextureAssetIdMatches() {
     auto tempDir = CreateTempDir();
@@ -468,7 +468,7 @@ static void TestI5_TextureAssetIdMatches() {
 
     const duct::resource::ManifestEntry* texEntry = nullptr;
     for (const auto& entry : manifest.assets) {
-        if (entry.kind == "albedo_texture") {
+        if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
             texEntry = &entry;
             break;
         }
@@ -480,7 +480,7 @@ static void TestI5_TextureAssetIdMatches() {
     RemoveTempDir(tempDir);
 }
 
-// ── I6: Material AssetId matches MakeImportedAssetId ──
+// I6: Material AssetId matches MakeImportedAssetId
 
 static void TestI6_MaterialAssetIdMatches() {
     auto tempDir = CreateTempDir();
@@ -504,7 +504,7 @@ static void TestI6_MaterialAssetIdMatches() {
 
     const duct::resource::ManifestEntry* matEntry = nullptr;
     for (const auto& entry : manifest.assets) {
-        if (entry.kind == "material") {
+        if (entry.kind == duct::resource::ManifestAssetKind::Material) {
             matEntry = &entry;
             break;
         }
@@ -516,7 +516,7 @@ static void TestI6_MaterialAssetIdMatches() {
     RemoveTempDir(tempDir);
 }
 
-// ── I7: All paths are manifest-relative ──
+// I7: All paths are manifest-relative
 
 static void TestI7_AllPathsAreManifestRelative() {
     auto tempDir = CreateTempDir();
@@ -553,7 +553,7 @@ static void TestI7_AllPathsAreManifestRelative() {
     RemoveTempDir(tempDir);
 }
 
-// ── I8: Dependency links material to texture ──
+// I8: Dependency links material to texture
 
 static void TestI8_DependencyLinksMaterialToTexture() {
     auto tempDir = CreateTempDir();
@@ -577,9 +577,9 @@ static void TestI8_DependencyLinksMaterialToTexture() {
     duct::core::AssetId matId{};
     duct::core::AssetId texId{};
     for (const auto& entry : manifest.assets) {
-        if (entry.kind == "material" && entry.slot == 0) {
+        if (entry.kind == duct::resource::ManifestAssetKind::Material && entry.slot == 0) {
             matId = entry.assetId;
-        } else if (entry.kind == "albedo_texture") {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
             texId = entry.assetId;
         }
     }
@@ -592,7 +592,7 @@ static void TestI8_DependencyLinksMaterialToTexture() {
     bool foundDep = false;
     for (const auto& dep : manifest.dependencies) {
         if (dep.fromAssetId == matId && dep.toAssetId == texId) {
-            assert(dep.usage == "albedo");
+            assert(dep.usage == duct::resource::ManifestDependencyUsage::Albedo);
             foundDep = true;
             break;
         }
@@ -602,7 +602,7 @@ static void TestI8_DependencyLinksMaterialToTexture() {
     RemoveTempDir(tempDir);
 }
 
-// ── I9: Manifest dependency matches .ductmaterial albedo AssetId ──
+// I9: Manifest dependency matches .ductmaterial albedo AssetId
 
 static void TestI9_ManifestDepMatchesMaterialSidecar() {
     auto tempDir = CreateTempDir();
@@ -634,7 +634,7 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
     // Find the material entry for slot 0 in the manifest
     duct::core::AssetId matId{};
     for (const auto& entry : manifest.assets) {
-        if (entry.kind == "material" && entry.slot == 0) {
+        if (entry.kind == duct::resource::ManifestAssetKind::Material && entry.slot == 0) {
             matId = entry.assetId;
             break;
         }
@@ -647,7 +647,7 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
     for (const auto& dep : manifest.dependencies) {
         if (dep.fromAssetId == matId) {
             assert(dep.toAssetId == material.GetAlbedoMap().assetId);
-            assert(dep.usage == "albedo");
+            assert(dep.usage == duct::resource::ManifestDependencyUsage::Albedo);
             foundDep = true;
             break;
         }
@@ -657,7 +657,7 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
     RemoveTempDir(tempDir);
 }
 
-// ── I10: Full chain: manifest → RegisterManifestAssets → Load<T> via VFS ──
+// I10: Full chain: manifest -> RegisterManifestAssets -> Load<T> via VFS
 
 static void TestI10_FullChainManifestRegisterLoad() {
     auto tempDir = CreateTempDir();
@@ -702,7 +702,7 @@ static void TestI10_FullChainManifestRegisterLoad() {
         assert(pathResult.IsOk());
         std::string_view vfsPath = std::move(pathResult).Unwrap();
 
-        if (entry.kind == "mesh") {
+        if (entry.kind == duct::resource::ManifestAssetKind::Mesh) {
             auto loadResult = resources.Load<duct::resource::MeshResource>(vfsPath);
             assert(loadResult.IsOk());
             auto handle = std::move(loadResult).Unwrap();
@@ -711,7 +711,7 @@ static void TestI10_FullChainManifestRegisterLoad() {
             auto& mesh = std::move(getResult).Unwrap().get();
             assert(mesh.GetVertexCount() > 0);
             assert(mesh.GetIndexCount() > 0);
-        } else if (entry.kind == "albedo_texture") {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
             auto loadResult = resources.Load<duct::resource::TextureResource>(vfsPath);
             assert(loadResult.IsOk());
             auto handle = std::move(loadResult).Unwrap();
@@ -720,7 +720,7 @@ static void TestI10_FullChainManifestRegisterLoad() {
             auto& tex = std::move(getResult).Unwrap().get();
             assert(tex.GetWidth() > 0);
             assert(tex.GetHeight() > 0);
-        } else if (entry.kind == "material") {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::Material) {
             auto loadResult = resources.Load<duct::resource::MaterialResource>(vfsPath);
             assert(loadResult.IsOk());
             auto handle = std::move(loadResult).Unwrap();
@@ -732,7 +732,7 @@ static void TestI10_FullChainManifestRegisterLoad() {
     RemoveTempDir(tempDir);
 }
 
-// ── I11: No-texture material → no dependency, null texture AssetId ──
+// I11: No-texture material -> no dependency, null texture AssetId
 
 static void TestI11_NoTextureMaterialNoDependency() {
     auto tempDir = CreateTempDir();
@@ -754,13 +754,13 @@ static void TestI11_NoTextureMaterialNoDependency() {
     // Should have mesh + material(s), no texture entry
     bool hasMesh = false, hasMaterial = false, hasTexture = false;
     for (const auto& entry : manifest.assets) {
-        if (entry.kind == "mesh") {
+        if (entry.kind == duct::resource::ManifestAssetKind::Mesh) {
             hasMesh = true;
-        } else if (entry.kind == "material") {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::Material) {
             hasMaterial = true;
             assert(entry.typeName ==
                    duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
-        } else if (entry.kind == "albedo_texture") {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
             hasTexture = true;
         }
     }
@@ -784,7 +784,7 @@ static void TestI11_NoTextureMaterialNoDependency() {
     RemoveTempDir(tempDir);
 }
 
-// ── I12: --force overwrites manifest ──
+// I12: --force overwrites manifest
 
 static void TestI12_ForceOverwritesManifest() {
     auto tempDir = CreateTempDir();
@@ -866,7 +866,7 @@ static void TestI12_ForceOverwritesManifest() {
     RemoveTempDir(tempDir);
 }
 
-// ── I13: Existing manifest rejected without --force ──
+// I13: Existing manifest rejected without --force
 
 static void TestI13_ExistingManifestRejectedWithoutForce() {
     auto tempDir = CreateTempDir();
@@ -913,7 +913,7 @@ static void TestI13_ExistingManifestRejectedWithoutForce() {
     RemoveTempDir(tempDir);
 }
 
-// ── I14: Empty dependencies when no materials ──
+// I14: Empty dependencies when no materials
 
 static void TestI14_EmptyDependenciesWhenNoMaterials() {
     auto tempDir = CreateTempDir();
@@ -951,9 +951,9 @@ static void TestI14_EmptyDependenciesWhenNoMaterials() {
     bool hasMesh = false;
     bool hasTexture = false;
     for (const auto& entry : manifest.assets) {
-        if (entry.kind == "mesh") {
+        if (entry.kind == duct::resource::ManifestAssetKind::Mesh) {
             hasMesh = true;
-        } else if (entry.kind == "albedo_texture") {
+        } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
             hasTexture = true;
         }
     }

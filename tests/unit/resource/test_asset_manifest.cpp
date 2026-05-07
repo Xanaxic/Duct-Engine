@@ -27,7 +27,7 @@ static void TestValidMeshOnlyManifest() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -50,7 +50,7 @@ static void TestValidManifestWithDeps() {
     mesh.assetId = meshId;
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -58,7 +58,7 @@ static void TestValidManifestWithDeps() {
     tex.assetId = texId;
     tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttexture";
-    tex.kind = "albedo_texture";
+    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -66,14 +66,14 @@ static void TestValidManifestWithDeps() {
     mat.assetId = matId;
     mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "model_0.ductmaterial";
-    mat.kind = "material";
+    mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
 
     ManifestDependency dep;
     dep.fromAssetId = matId;
     dep.toAssetId = texId;
-    dep.usage = "albedo";
+    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
     auto result = duct::resource::ValidateAssetManifest(manifest);
@@ -90,7 +90,7 @@ static void TestValidNullRoot() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -108,7 +108,7 @@ static void TestBadVersionRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -141,7 +141,7 @@ static void TestNullAssetIdRejected() {
     mesh.assetId = AssetId::Null();
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -150,7 +150,7 @@ static void TestNullAssetIdRejected() {
     validMesh.assetId = MakeTestAssetId(1, 1);
     validMesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     validMesh.path = "other.ductmesh";
-    validMesh.kind = "mesh";
+    validMesh.kind = duct::resource::ManifestAssetKind::Mesh;
     validMesh.slot = 0;
     manifest.assets.push_back(std::move(validMesh));
 
@@ -169,7 +169,7 @@ static void TestRootMustExist_ReferencesUnknown() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -190,7 +190,7 @@ static void TestRootMustReferenceMesh() {
     tex.assetId = texId;
     tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttexture";
-    tex.kind = "albedo_texture";
+    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -212,7 +212,7 @@ static void TestRootMustReferenceMesh_WithWrongTypeName() {
     // Wrong typeName: MaterialResource, not MeshResource
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh"; // kind is correct, but typeName is wrong
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh; // kind is correct, but typeName is wrong
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -231,16 +231,16 @@ static void TestDuplicateAssetIdRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(mesh);
 
-    // Duplicate — same AssetId
+    // Duplicate: same AssetId
     ManifestEntry dup;
     dup.assetId = MakeTestAssetId(1, 1);
     dup.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     dup.path = "different.ductmesh";
-    dup.kind = "mesh";
+    dup.kind = duct::resource::ManifestAssetKind::Mesh;
     dup.slot = 1;
     manifest.assets.push_back(std::move(dup));
 
@@ -259,7 +259,7 @@ static void TestDuplicatePathRejected() {
     a.assetId = MakeTestAssetId(1, 1);
     a.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     a.path = "model.ductmesh";
-    a.kind = "mesh";
+    a.kind = duct::resource::ManifestAssetKind::Mesh;
     a.slot = 0;
     manifest.assets.push_back(std::move(a));
 
@@ -267,7 +267,7 @@ static void TestDuplicatePathRejected() {
     b.assetId = MakeTestAssetId(2, 2);
     b.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     b.path = "model.ductmesh"; // Same path
-    b.kind = "albedo_texture";
+    b.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     b.slot = 0;
     manifest.assets.push_back(std::move(b));
 
@@ -286,7 +286,7 @@ static void TestEmptyTypeNameRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = "";
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -305,7 +305,7 @@ static void TestEmptyPathRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -324,7 +324,7 @@ static void TestAbsolutePathRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "/etc/model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -345,7 +345,7 @@ static void TestPathTraversalRejected() {
         mesh.assetId = MakeTestAssetId(1, 1);
         mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         mesh.path = "../model.ductmesh";
-        mesh.kind = "mesh";
+        mesh.kind = duct::resource::ManifestAssetKind::Mesh;
         mesh.slot = 0;
         manifest.assets.push_back(std::move(mesh));
 
@@ -363,7 +363,7 @@ static void TestPathTraversalRejected() {
         mesh.assetId = MakeTestAssetId(1, 1);
         mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         mesh.path = "sub/../model.ductmesh";
-        mesh.kind = "mesh";
+        mesh.kind = duct::resource::ManifestAssetKind::Mesh;
         mesh.slot = 0;
         manifest.assets.push_back(std::move(mesh));
 
@@ -384,7 +384,7 @@ static void TestPathWithDotsNotRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model_v2..0.ductmesh"; // Dots in filename, not ".." component
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -402,7 +402,7 @@ static void TestBackslashRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "sub\\model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -422,7 +422,7 @@ static void TestEmptyPathComponentsRejected() {
         mesh.assetId = MakeTestAssetId(1, 1);
         mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         mesh.path = "model//mesh.ductmesh";
-        mesh.kind = "mesh";
+        mesh.kind = duct::resource::ManifestAssetKind::Mesh;
         mesh.slot = 0;
         manifest.assets.push_back(std::move(mesh));
 
@@ -439,7 +439,7 @@ static void TestEmptyPathComponentsRejected() {
         mesh.assetId = MakeTestAssetId(1, 1);
         mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         mesh.path = "model.ductmesh/"; // Trailing slash
-        mesh.kind = "mesh";
+        mesh.kind = duct::resource::ManifestAssetKind::Mesh;
         mesh.slot = 0;
         manifest.assets.push_back(std::move(mesh));
 
@@ -459,7 +459,7 @@ static void TestUnknownKindRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "audio";
+    mesh.kind = duct::resource::ManifestAssetKind::Unknown;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -468,7 +468,7 @@ static void TestUnknownKindRejected() {
     validMesh.assetId = MakeTestAssetId(2, 2);
     validMesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     validMesh.path = "valid.ductmesh";
-    validMesh.kind = "mesh";
+    validMesh.kind = duct::resource::ManifestAssetKind::Mesh;
     validMesh.slot = 0;
     manifest.assets.push_back(std::move(validMesh));
 
@@ -487,7 +487,7 @@ static void TestUnknownTypeNameRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = "duct.resource.UnknownResource";
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -506,7 +506,7 @@ static void TestKindTypeMismatchRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh"; // Wrong: kind==mesh but typeName==MaterialResource
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh; // Wrong: kind==mesh but typeName==MaterialResource
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -525,7 +525,7 @@ static void TestDuplicateKindSlotRejected() {
     a.assetId = MakeTestAssetId(1, 1);
     a.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     a.path = "model_0.ducttexture";
-    a.kind = "albedo_texture";
+    a.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     a.slot = 0;
     manifest.assets.push_back(std::move(a));
 
@@ -533,7 +533,7 @@ static void TestDuplicateKindSlotRejected() {
     b.assetId = MakeTestAssetId(2, 2);
     b.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     b.path = "model_0_v2.ducttexture";
-    b.kind = "albedo_texture";
+    b.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     b.slot = 0; // Same kind/slot
     manifest.assets.push_back(std::move(b));
 
@@ -552,7 +552,7 @@ static void TestDepFromNotInAssets() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -560,14 +560,14 @@ static void TestDepFromNotInAssets() {
     tex.assetId = MakeTestAssetId(2, 2);
     tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "tex.ducttexture";
-    tex.kind = "albedo_texture";
+    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(99, 99); // Not in assets
     dep.toAssetId = MakeTestAssetId(2, 2);
-    dep.usage = "albedo";
+    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
     auto result = duct::resource::ValidateAssetManifest(manifest);
@@ -585,14 +585,14 @@ static void TestDepToNotInAssets() {
     mat.assetId = MakeTestAssetId(1, 1);
     mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "mat.ductmaterial";
-    mat.kind = "material";
+    mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
 
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(1, 1);
     dep.toAssetId = MakeTestAssetId(99, 99); // Not in assets
-    dep.usage = "albedo";
+    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
     auto result = duct::resource::ValidateAssetManifest(manifest);
@@ -610,14 +610,14 @@ static void TestSelfDependencyRejected() {
     mat.assetId = MakeTestAssetId(1, 1);
     mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "mat.ductmaterial";
-    mat.kind = "material";
+    mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
 
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(1, 1);
     dep.toAssetId = MakeTestAssetId(1, 1); // Self
-    dep.usage = "albedo";
+    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
     auto result = duct::resource::ValidateAssetManifest(manifest);
@@ -637,7 +637,7 @@ static void TestUnsupportedUsageRejected() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -645,7 +645,7 @@ static void TestUnsupportedUsageRejected() {
     tex.assetId = texId;
     tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "tex.ducttexture";
-    tex.kind = "albedo_texture";
+    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -653,14 +653,14 @@ static void TestUnsupportedUsageRejected() {
     mat.assetId = MakeTestAssetId(3, 3);
     mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "mat.ductmaterial";
-    mat.kind = "material";
+    mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
 
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(3, 3);
     dep.toAssetId = texId;
-    dep.usage = "normal"; // Not "albedo"
+    dep.usage = duct::resource::ManifestDependencyUsage::Unknown; // Not "albedo"
     manifest.dependencies.push_back(dep);
 
     auto result = duct::resource::ValidateAssetManifest(manifest);
@@ -668,7 +668,7 @@ static void TestUnsupportedUsageRejected() {
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-// U24: Invalid dependency shape rejected — mesh → texture
+// U24: Invalid dependency shape rejected: mesh -> texture
 static void TestInvalidShape_MeshToTex() {
     AssetManifest manifest;
     manifest.manifestVersion = 1;
@@ -678,7 +678,7 @@ static void TestInvalidShape_MeshToTex() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(mesh);
 
@@ -686,14 +686,14 @@ static void TestInvalidShape_MeshToTex() {
     tex.assetId = MakeTestAssetId(2, 2);
     tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "tex.ducttexture";
-    tex.kind = "albedo_texture";
+    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(1, 1); // from mesh
     dep.toAssetId = MakeTestAssetId(2, 2);   // to texture
-    dep.usage = "albedo";
+    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
     auto result = duct::resource::ValidateAssetManifest(manifest);
@@ -701,7 +701,7 @@ static void TestInvalidShape_MeshToTex() {
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-// U24b: Invalid dependency shape rejected — material → mesh
+// U24b: Invalid dependency shape rejected: material -> mesh
 static void TestInvalidShape_MatToMesh() {
     AssetManifest manifest;
     manifest.manifestVersion = 1;
@@ -711,7 +711,7 @@ static void TestInvalidShape_MatToMesh() {
     mat.assetId = MakeTestAssetId(1, 1);
     mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "mat.ductmaterial";
-    mat.kind = "material";
+    mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
 
@@ -719,14 +719,14 @@ static void TestInvalidShape_MatToMesh() {
     mesh.assetId = MakeTestAssetId(2, 2);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
     ManifestDependency dep;
     dep.fromAssetId = MakeTestAssetId(1, 1); // from material
     dep.toAssetId = MakeTestAssetId(2, 2);   // to mesh
-    dep.usage = "albedo";
+    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
     auto result = duct::resource::ValidateAssetManifest(manifest);
@@ -750,7 +750,7 @@ static void TestRegisterPopulatesRegistry() {
     mesh.assetId = meshId;
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -758,7 +758,7 @@ static void TestRegisterPopulatesRegistry() {
     tex.assetId = texId;
     tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttexture";
-    tex.kind = "albedo_texture";
+    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -766,7 +766,7 @@ static void TestRegisterPopulatesRegistry() {
     mat.assetId = matId;
     mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "model_0.ductmaterial";
-    mat.kind = "material";
+    mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
 
@@ -799,7 +799,7 @@ static void TestIdempotentRegistration() {
     mesh.assetId = meshId;
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -808,7 +808,7 @@ static void TestIdempotentRegistration() {
     assert(result1.IsOk());
     assert(result1.Unwrap() == 1);
 
-    // Second registration — idempotent
+    // Second registration: idempotent
     auto result2 = duct::resource::RegisterManifestAssets(manifest, registry, "/assets");
     assert(result2.IsOk());
     assert(result2.Unwrap() == 0); // No new registrations
@@ -828,7 +828,7 @@ static void TestRegistrationConflict() {
     mesh.assetId = meshId;
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -836,7 +836,7 @@ static void TestRegistrationConflict() {
     auto result1 = duct::resource::RegisterManifestAssets(manifest, registry, "/assets");
     assert(result1.IsOk());
 
-    // Try to register same AssetId under different root — should fail
+    // Try to register same AssetId under different root: should fail
     AssetManifest manifest2;
     manifest2.manifestVersion = 1;
     manifest2.rootMeshAssetId = meshId;
@@ -845,7 +845,7 @@ static void TestRegistrationConflict() {
     mesh2.assetId = meshId;
     mesh2.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh2.path = "model.ductmesh";
-    mesh2.kind = "mesh";
+    mesh2.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh2.slot = 0;
     manifest2.assets.push_back(std::move(mesh2));
 
@@ -867,7 +867,7 @@ static void TestInvalidVirtualRoot() {
     mesh.assetId = meshId;
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -900,6 +900,130 @@ static void TestInvalidVirtualRoot() {
         auto result = duct::resource::RegisterManifestAssets(manifest, registry, "/");
         assert(result.IsOk());
     }
+}
+
+// U29: Invalid manifest is rejected before any registry mutation
+static void TestInvalidManifestDoesNotPartiallyRegister() {
+    AssetRegistry registry;
+    AssetManifest manifest;
+    manifest.manifestVersion = 1;
+
+    auto meshId = MakeTestAssetId(1, 1);
+    manifest.rootMeshAssetId = meshId;
+
+    ManifestEntry mesh;
+    mesh.assetId = meshId;
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.path = "model.ductmesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.slot = 0;
+    manifest.assets.push_back(std::move(mesh));
+
+    ManifestEntry badEntry;
+    badEntry.assetId = MakeTestAssetId(2, 2);
+    badEntry.typeName = "duct.resource.UnknownResource";
+    badEntry.path = "bad.ductasset";
+    badEntry.kind = duct::resource::ManifestAssetKind::Unknown;
+    badEntry.slot = 1;
+    manifest.assets.push_back(std::move(badEntry));
+
+    auto result = duct::resource::RegisterManifestAssets(manifest, registry, "/assets");
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    assert(registry.GetEntryCount() == 0);
+}
+
+// U30: Registry conflicts are rejected before any new asset is registered
+static void TestRegistrationConflictDoesNotPartiallyRegister() {
+    AssetRegistry registry;
+
+    const auto existingId = MakeTestAssetId(2, 2);
+    auto existingRegister = registry.RegisterAsset(
+        existingId, "/other/model_0.ducttexture",
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+    assert(existingRegister.IsOk());
+
+    AssetManifest manifest;
+    manifest.manifestVersion = 1;
+
+    const auto meshId = MakeTestAssetId(1, 1);
+    manifest.rootMeshAssetId = meshId;
+
+    ManifestEntry mesh;
+    mesh.assetId = meshId;
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.path = "model.ductmesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.slot = 0;
+    manifest.assets.push_back(std::move(mesh));
+
+    ManifestEntry texture;
+    texture.assetId = existingId;
+    texture.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    texture.path = "model_0.ducttexture";
+    texture.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+    texture.slot = 0;
+    manifest.assets.push_back(std::move(texture));
+
+    auto result = duct::resource::RegisterManifestAssets(manifest, registry, "/assets");
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::AlreadyExists);
+    assert(registry.GetEntryCount() == 1);
+    assert(!registry.IsRegistered(meshId));
+}
+
+// U31: Large manifests validate through indexed AssetId lookups
+static void TestLargeManifestValidationUsesIndexedLookups() {
+    AssetManifest manifest;
+    manifest.manifestVersion = 1;
+
+    const auto meshId = MakeTestAssetId(1, 1);
+    manifest.rootMeshAssetId = meshId;
+
+    ManifestEntry mesh;
+    mesh.assetId = meshId;
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.path = "model.ductmesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.slot = 0;
+    manifest.assets.push_back(std::move(mesh));
+
+    constexpr std::uint32_t kPairCount = 256;
+    for (std::uint32_t slot = 0; slot < kPairCount; ++slot) {
+        const auto textureId = MakeTestAssetId(1000, slot + 1);
+        const auto materialId = MakeTestAssetId(2000, slot + 1);
+
+        ManifestEntry texture;
+        texture.assetId = textureId;
+        texture.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+        texture.path = "textures/model_" + std::to_string(slot) + ".ducttexture";
+        texture.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
+        texture.slot = slot;
+        manifest.assets.push_back(std::move(texture));
+
+        ManifestEntry material;
+        material.assetId = materialId;
+        material.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+        material.path = "materials/model_" + std::to_string(slot) + ".ductmaterial";
+        material.kind = duct::resource::ManifestAssetKind::Material;
+        material.slot = slot;
+        manifest.assets.push_back(std::move(material));
+
+        ManifestDependency dependency;
+        dependency.fromAssetId = materialId;
+        dependency.toAssetId = textureId;
+        dependency.usage = duct::resource::ManifestDependencyUsage::Albedo;
+        manifest.dependencies.push_back(dependency);
+    }
+
+    auto result = duct::resource::ValidateAssetManifest(manifest);
+    assert(result.IsOk());
 }
 
 int main() {
@@ -938,6 +1062,9 @@ int main() {
     TestIdempotentRegistration();
     TestRegistrationConflict();
     TestInvalidVirtualRoot();
+    TestInvalidManifestDoesNotPartiallyRegister();
+    TestRegistrationConflictDoesNotPartiallyRegister();
+    TestLargeManifestValidationUsesIndexedLookups();
 
     return 0;
 }

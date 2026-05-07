@@ -34,7 +34,7 @@ static void TestSiblingOutputs() {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = "albedo_texture";
+        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 0;
         info.outputPath = "model_0.ducttexture";
         info.assetId = texAssetId;
@@ -42,7 +42,7 @@ static void TestSiblingOutputs() {
     }
     {
         ProducedAssetInfo info;
-        info.kind = "material";
+        info.kind = duct::resource::ManifestAssetKind::Material;
         info.slot = 0;
         info.outputPath = "model_0.ductmaterial";
         info.assetId = matAssetId;
@@ -56,14 +56,14 @@ static void TestSiblingOutputs() {
     assert(manifest.assets.size() == 3);
     // Mesh path should be "model.ductmesh"
     assert(manifest.assets[0].path == "model.ductmesh");
-    assert(manifest.assets[0].kind == "mesh");
+    assert(manifest.assets[0].kind == duct::resource::ManifestAssetKind::Mesh);
     assert(manifest.assets[0].slot == 0);
     // Texture path
     assert(manifest.assets[1].path == "model_0.ducttexture");
-    assert(manifest.assets[1].kind == "albedo_texture");
+    assert(manifest.assets[1].kind == duct::resource::ManifestAssetKind::AlbedoTexture);
     // Material path
     assert(manifest.assets[2].path == "model_0.ductmaterial");
-    assert(manifest.assets[2].kind == "material");
+    assert(manifest.assets[2].kind == duct::resource::ManifestAssetKind::Material);
 
     assert(manifest.rootMeshAssetId == meshAssetId);
     assert(manifest.manifestVersion == 1);
@@ -80,7 +80,7 @@ static void TestSubdirectoryPaths() {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = "albedo_texture";
+        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 0;
         info.outputPath = "outdir/textures/model_0.ducttexture";
         info.assetId = texAssetId;
@@ -107,7 +107,7 @@ static void TestEscapingPathsRejected() {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = "albedo_texture";
+        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 0;
         info.outputPath = "outside/model_0.ducttexture"; // Outside manifest dir
         info.assetId = texAssetId;
@@ -131,7 +131,7 @@ static void TestSlotsPropagated() {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = "albedo_texture";
+        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 2; // Non-default slot
         info.outputPath = "model_2.ducttexture";
         info.assetId = texAssetId;
@@ -139,7 +139,7 @@ static void TestSlotsPropagated() {
     }
     {
         ProducedAssetInfo info;
-        info.kind = "material";
+        info.kind = duct::resource::ManifestAssetKind::Material;
         info.slot = 2;
         info.outputPath = "model_2.ductmaterial";
         info.assetId = matAssetId;
@@ -168,7 +168,7 @@ static void TestDepsBySlot() {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = "albedo_texture";
+        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 0;
         info.outputPath = "model_0.ducttexture";
         info.assetId = tex0AssetId;
@@ -176,7 +176,7 @@ static void TestDepsBySlot() {
     }
     {
         ProducedAssetInfo info;
-        info.kind = "material";
+        info.kind = duct::resource::ManifestAssetKind::Material;
         info.slot = 0;
         info.outputPath = "model_0.ductmaterial";
         info.assetId = mat0AssetId;
@@ -184,7 +184,7 @@ static void TestDepsBySlot() {
     }
     {
         ProducedAssetInfo info;
-        info.kind = "albedo_texture";
+        info.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
         info.slot = 1;
         info.outputPath = "model_1.ducttexture";
         info.assetId = tex1AssetId;
@@ -192,7 +192,7 @@ static void TestDepsBySlot() {
     }
     {
         ProducedAssetInfo info;
-        info.kind = "material";
+        info.kind = duct::resource::ManifestAssetKind::Material;
         info.slot = 1;
         info.outputPath = "model_1.ductmaterial";
         info.assetId = mat1AssetId;
@@ -205,15 +205,15 @@ static void TestDepsBySlot() {
 
     assert(manifest.dependencies.size() == 2);
 
-    // Dep 0: material slot 0 → texture slot 0
+    // Dep 0: material slot 0 -> texture slot 0
     assert(manifest.dependencies[0].fromAssetId == mat0AssetId);
     assert(manifest.dependencies[0].toAssetId == tex0AssetId);
-    assert(manifest.dependencies[0].usage == "albedo");
+    assert(manifest.dependencies[0].usage == duct::resource::ManifestDependencyUsage::Albedo);
 
-    // Dep 1: material slot 1 → texture slot 1
+    // Dep 1: material slot 1 -> texture slot 1
     assert(manifest.dependencies[1].fromAssetId == mat1AssetId);
     assert(manifest.dependencies[1].toAssetId == tex1AssetId);
-    assert(manifest.dependencies[1].usage == "albedo");
+    assert(manifest.dependencies[1].usage == duct::resource::ManifestDependencyUsage::Albedo);
 }
 
 // BU6: Validation errors propagate
@@ -228,7 +228,7 @@ static void TestValidationErrorsPropagate() {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = "audio"; // Unsupported
+        info.kind = duct::resource::ManifestAssetKind::Unknown; // Unsupported
         info.slot = 0;
         info.outputPath = "model_0.ductaudio";
         info.assetId = texAssetId;

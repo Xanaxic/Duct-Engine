@@ -264,7 +264,7 @@ RULES: List[Rule] = [
         "engine/resource must not include rendering, platform, application, ECS, Scene, Serialization, SDL, Vulkan, or EnTT headers",
     ),
     # Resource unit tests must not bypass module boundaries.
-    # L2b (gpu_bridge, gpu_upload) is below L4 — allowed as downward dependency.
+    # L2b (gpu_bridge, gpu_upload) is below L4; allowed as downward dependency.
     (
         "tests/unit/resource/**",
         [
@@ -323,7 +323,7 @@ RULES: List[Rule] = [
         ],
         "tools/asset_importer must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
-    # stb_image.h must stay importer-only — never appear in engine/, runtime-app/, editor-app/, or tests/
+    # stb_image.h must stay importer-only; never appear in engine/, runtime-app/, editor-app/, or tests/
     (
         "engine/**",
         [
@@ -357,7 +357,7 @@ RULES: List[Rule] = [
         "stb_image.h must never be included from tests/ (importer-only)",
     ),
     # Importer integration tests must follow the same runtime-free boundary.
-    # L2b (gpu_bridge, gpu_upload) is allowed — importer may validate/upload mesh data.
+    # L2b (gpu_bridge, gpu_upload) is allowed; importer may validate/upload mesh data.
     (
         "tests/integration/tools/**",
         [
@@ -397,7 +397,7 @@ RULES: List[Rule] = [
         ],
         "importer unit tests must not include rendering (except L2b), platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
-    # nlohmann-json must stay tool-only — never appear in engine/, runtime-app/, editor-app/, or tests/
+    # nlohmann-json must stay tool-only; never appear in engine/, runtime-app/, editor-app/, or tests/
     (
         "engine/**",
         [

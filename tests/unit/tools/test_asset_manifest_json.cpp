@@ -44,7 +44,7 @@ static void TestRoundtripMeshOnly() {
     mesh.assetId = meshId;
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -61,7 +61,7 @@ static void TestRoundtripMeshOnly() {
     assert(parsed.rootMeshAssetId == meshId);
     assert(parsed.assets[0].assetId == meshId);
     assert(parsed.assets[0].path == "model.ductmesh");
-    assert(parsed.assets[0].kind == "mesh");
+    assert(parsed.assets[0].kind == duct::resource::ManifestAssetKind::Mesh);
     assert(parsed.assets[0].slot == 0);
 }
 
@@ -80,7 +80,7 @@ static void TestRoundtripWithDeps() {
     mesh.assetId = meshId;
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -88,7 +88,7 @@ static void TestRoundtripWithDeps() {
     tex.assetId = texId;
     tex.typeName = std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttexture";
-    tex.kind = "albedo_texture";
+    tex.kind = duct::resource::ManifestAssetKind::AlbedoTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -96,14 +96,14 @@ static void TestRoundtripWithDeps() {
     mat.assetId = matId;
     mat.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "model_0.ductmaterial";
-    mat.kind = "material";
+    mat.kind = duct::resource::ManifestAssetKind::Material;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
 
     ManifestDependency dep;
     dep.fromAssetId = matId;
     dep.toAssetId = texId;
-    dep.usage = "albedo";
+    dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
     auto writeResult = duct::asset_manifest_io::WriteManifestToJson(manifest);
@@ -118,7 +118,7 @@ static void TestRoundtripWithDeps() {
     assert(parsed.dependencies.size() == 1);
     assert(parsed.dependencies[0].fromAssetId == matId);
     assert(parsed.dependencies[0].toAssetId == texId);
-    assert(parsed.dependencies[0].usage == "albedo");
+    assert(parsed.dependencies[0].usage == duct::resource::ManifestDependencyUsage::Albedo);
 
     // Verify slot values
     assert(parsed.assets[0].slot == 0);
@@ -136,7 +136,7 @@ static void TestRoundtripNullRoot() {
     mesh.assetId = MakeTestAssetId(1, 1);
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -154,6 +154,14 @@ static void TestRoundtripNullRoot() {
 // JU4: Not valid JSON rejected
 static void TestNotValidJson() {
     auto bytes = MakeBytes("not json");
+    auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+// JU4b: Empty JSON rejected without entering parser on a null byte range
+static void TestEmptyJsonRejected() {
+    std::vector<std::byte> bytes;
     auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
@@ -264,7 +272,7 @@ static void TestNonHexAssetIdRejected() {
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-// JU12: Writer emits stable scalar fields — uppercase hex, slot as integer
+// JU12: Writer emits stable scalar fields: uppercase hex, slot as integer
 static void TestWriterScalarFields() {
     AssetManifest manifest;
     manifest.manifestVersion = 1;
@@ -276,7 +284,7 @@ static void TestWriterScalarFields() {
     mesh.assetId = meshId;
     mesh.typeName = std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = "mesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -315,6 +323,7 @@ int main() {
     TestRoundtripWithDeps();
     TestRoundtripNullRoot();
     TestNotValidJson();
+    TestEmptyJsonRejected();
     TestStringVersionRejected();
     TestNumericAssetIdRejected();
     TestMissingSlotRejected();

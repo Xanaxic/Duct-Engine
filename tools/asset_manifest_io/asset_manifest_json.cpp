@@ -1,4 +1,4 @@
-// asset_manifest_json.cpp — Manifest JSON parse/write using nlohmann-json.
+// asset_manifest_json.cpp - Manifest JSON parse/write using nlohmann-json.
 // THIS IS THE ONLY FILE in the repo allowed to include <nlohmann/json.hpp>.
 
 #include "tools/asset_manifest_io/asset_manifest_json.h"
@@ -6,13 +6,11 @@
 #include "engine/core/error/error_code.h"
 #include "engine/resource/asset_manifest.h"
 
-#include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -114,7 +112,12 @@ namespace {
         return duct::Result<duct::resource::ManifestEntry>::Err(
             duct::ErrorCode::InvalidData, prefix + "unknown kind ''");
     }
-    entry.kind = jEntry["kind"].get<std::string>();
+    auto kindResult = duct::resource::ParseManifestAssetKind(jEntry["kind"].get<std::string>());
+    if (kindResult.IsErr()) {
+        return duct::Result<duct::resource::ManifestEntry>::Err(
+            kindResult.GetError(), prefix + std::string(kindResult.GetMessage()));
+    }
+    entry.kind = std::move(kindResult).Unwrap();
 
     // slot
     if (!jEntry.contains("slot")) {
@@ -170,7 +173,13 @@ namespace {
         return duct::Result<duct::resource::ManifestDependency>::Err(
             duct::ErrorCode::InvalidData, prefix + "unsupported usage ''");
     }
-    dep.usage = jDep["usage"].get<std::string>();
+    auto usageResult =
+        duct::resource::ParseManifestDependencyUsage(jDep["usage"].get<std::string>());
+    if (usageResult.IsErr()) {
+        return duct::Result<duct::resource::ManifestDependency>::Err(
+            usageResult.GetError(), prefix + std::string(usageResult.GetMessage()));
+    }
+    dep.usage = std::move(usageResult).Unwrap();
 
     return duct::Result<duct::resource::ManifestDependency>::Ok(std::move(dep));
 }
@@ -179,7 +188,11 @@ namespace {
 
 auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     -> duct::Result<duct::resource::AssetManifest> {
-    // Parse JSON
+    if (jsonData.empty()) {
+        return duct::Result<duct::resource::AssetManifest>::Err(
+            duct::ErrorCode::InvalidData, "Manifest JSON must not be empty");
+    }
+
     nlohmann::json j;
     try {
         j = nlohmann::json::parse(
@@ -285,7 +298,7 @@ auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
         jEntry["assetId"] = FormatAssetIdHex(entry.assetId);
         jEntry["typeName"] = entry.typeName;
         jEntry["path"] = entry.path;
-        jEntry["kind"] = entry.kind;
+        jEntry["kind"] = std::string(duct::resource::ManifestAssetKindName(entry.kind));
         jEntry["slot"] = entry.slot;
         jAssets.push_back(std::move(jEntry));
     }
@@ -296,7 +309,7 @@ auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
         nlohmann::ordered_json jDep;
         jDep["fromAssetId"] = FormatAssetIdHex(dep.fromAssetId);
         jDep["toAssetId"] = FormatAssetIdHex(dep.toAssetId);
-        jDep["usage"] = dep.usage;
+        jDep["usage"] = std::string(duct::resource::ManifestDependencyUsageName(dep.usage));
         jDeps.push_back(std::move(jDep));
     }
 

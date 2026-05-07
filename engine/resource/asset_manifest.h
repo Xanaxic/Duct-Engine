@@ -5,25 +5,44 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace duct::resource {
 
+enum class ManifestAssetKind : std::uint8_t {
+    Unknown = 0,
+    Mesh,
+    Material,
+    AlbedoTexture,
+};
+
+enum class ManifestDependencyUsage : std::uint8_t {
+    Unknown = 0,
+    Albedo,
+};
+
+[[nodiscard]] auto ParseManifestAssetKind(std::string_view kind)
+    -> Result<ManifestAssetKind>;
+[[nodiscard]] auto ManifestAssetKindName(ManifestAssetKind kind) noexcept -> std::string_view;
+[[nodiscard]] auto ParseManifestDependencyUsage(std::string_view usage)
+    -> Result<ManifestDependencyUsage>;
+[[nodiscard]] auto ManifestDependencyUsageName(ManifestDependencyUsage usage) noexcept
+    -> std::string_view;
+
 struct ManifestEntry {
     duct::core::AssetId assetId{};
-    std::string typeName{}; // "duct.resource.MeshResource"
-    std::string path{};     // "model.ductmesh" (relative, forward-slash)
-    std::string kind{};     // "mesh", "material", "albedo_texture"
-    std::uint32_t slot = 0; // kind-specific output slot
+    std::string typeName{};
+    std::string path{};
+    ManifestAssetKind kind = ManifestAssetKind::Unknown;
+    std::uint32_t slot = 0;
 };
 
 struct ManifestDependency {
     duct::core::AssetId fromAssetId{};
     duct::core::AssetId toAssetId{};
-    std::string usage{}; // "albedo"
+    ManifestDependencyUsage usage = ManifestDependencyUsage::Unknown;
 };
 
 struct AssetManifest {

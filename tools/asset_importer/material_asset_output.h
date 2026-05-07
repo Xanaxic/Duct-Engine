@@ -14,7 +14,7 @@
 namespace duct::asset_importer {
 
 struct ProducedAssetInfo {
-    std::string kind;
+    duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
     std::uint32_t slot = 0;
     std::filesystem::path outputPath;
     duct::core::AssetId assetId{};
@@ -35,7 +35,7 @@ struct SidecarOutputResult {
 /// Build texture and material sidecar bytes from MeshImportResult.
 /// Performs URI resolution, stb_image decoding, and format serialization.
 /// Returns write plans (temp path + final path + bytes) and produced AssetId info.
-/// Does NOT write files — the caller handles preflight/temp-write/finalize.
+/// Does NOT write files; the caller handles preflight/temp-write/finalize.
 [[nodiscard]] auto BuildSidecarOutputs(const MeshImportResult& importResult,
                                        const std::filesystem::path& inputPath,
                                        const std::filesystem::path& outputMeshPath)
@@ -48,13 +48,13 @@ struct SidecarOutputResult {
                                            const std::string& uri) -> Result<std::filesystem::path>;
 
 /// Generate a sidecar output path from the mesh output path.
-/// Example: "model.ductmesh" → "model_0.ducttexture" for slot 0 texture.
+/// Example: "model.ductmesh" -> "model_0.ducttexture" for slot 0 texture.
 [[nodiscard]] auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath,
                                          std::uint32_t slot,
                                          std::string_view kind) -> std::filesystem::path;
 
 /// Generate the manifest output path from the mesh output path.
-/// Example: "model.ductmesh" → "model.ductmanifest"
+/// Example: "model.ductmesh" -> "model.ductmanifest"
 [[nodiscard]] auto MakeManifestOutputPath(const std::filesystem::path& meshOutputPath)
     -> std::filesystem::path;
 

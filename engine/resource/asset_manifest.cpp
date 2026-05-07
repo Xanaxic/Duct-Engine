@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -92,11 +93,9 @@ namespace {
     return result;
 }
 
-/// Resolve the registered type hash from a kind/typeName pair using the v0 whitelist.
-/// Returns 0 with error if unknown.
-[[nodiscard]] auto ResolveManifestTypeHash(std::string_view kind, std::string_view typeName)
+[[nodiscard]] auto ResolveManifestTypeHash(ManifestAssetKind kind, std::string_view typeName)
     -> Result<std::uint64_t> {
-    if (kind == "mesh") {
+    if (kind == ManifestAssetKind::Mesh) {
         if (typeName != ResourceTraits<MeshResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(
                 ErrorCode::InvalidData,
@@ -104,7 +103,7 @@ namespace {
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<MeshResource>::GetTypeHash());
     }
-    if (kind == "material") {
+    if (kind == ManifestAssetKind::Material) {
         if (typeName != ResourceTraits<MaterialResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(
                 ErrorCode::InvalidData,
@@ -112,7 +111,7 @@ namespace {
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<MaterialResource>::GetTypeHash());
     }
-    if (kind == "albedo_texture") {
+    if (kind == ManifestAssetKind::AlbedoTexture) {
         if (typeName != ResourceTraits<TextureResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(
                 ErrorCode::InvalidData,
@@ -122,20 +121,57 @@ namespace {
         return Result<std::uint64_t>::Ok(ResourceTraits<TextureResource>::GetTypeHash());
     }
     return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
-                                      "unknown kind '" + std::string(kind) + "'");
-}
-
-[[nodiscard]] auto FindEntryByAssetId(const std::vector<ManifestEntry>& assets,
-                                      duct::core::AssetId id) -> const ManifestEntry* {
-    for (const auto& entry : assets) {
-        if (entry.assetId == id) {
-            return &entry;
-        }
-    }
-    return nullptr;
+                                      "unknown kind '" +
+                                          std::string(ManifestAssetKindName(kind)) + "'");
 }
 
 } // namespace
+
+auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind> {
+    if (kind == "mesh") {
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::Mesh);
+    }
+    if (kind == "material") {
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::Material);
+    }
+    if (kind == "albedo_texture") {
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::AlbedoTexture);
+    }
+    return Result<ManifestAssetKind>::Err(ErrorCode::InvalidData,
+                                          "unknown kind '" + std::string(kind) + "'");
+}
+
+auto ManifestAssetKindName(ManifestAssetKind kind) noexcept -> std::string_view {
+    switch (kind) {
+    case ManifestAssetKind::Mesh:
+        return "mesh";
+    case ManifestAssetKind::Material:
+        return "material";
+    case ManifestAssetKind::AlbedoTexture:
+        return "albedo_texture";
+    case ManifestAssetKind::Unknown:
+    default:
+        return "unknown";
+    }
+}
+
+auto ParseManifestDependencyUsage(std::string_view usage) -> Result<ManifestDependencyUsage> {
+    if (usage == "albedo") {
+        return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::Albedo);
+    }
+    return Result<ManifestDependencyUsage>::Err(ErrorCode::InvalidData,
+                                                "unsupported usage '" + std::string(usage) + "'");
+}
+
+auto ManifestDependencyUsageName(ManifestDependencyUsage usage) noexcept -> std::string_view {
+    switch (usage) {
+    case ManifestDependencyUsage::Albedo:
+        return "albedo";
+    case ManifestDependencyUsage::Unknown:
+    default:
+        return "unknown";
+    }
+}
 
 auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
     // Rule 3: version must be 1
@@ -153,161 +189,138 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
 
     // Structural validation for each asset entry
     struct KindSlotPair {
-        std::string kind;
-        std::uint32_t slot;
+        ManifestAssetKind kind = ManifestAssetKind::Unknown;
+        std::uint32_t slot = 0;
         bool operator==(const KindSlotPair& other) const {
             return kind == other.kind && slot == other.slot;
         }
     };
     struct KindSlotPairHash {
         std::size_t operator()(const KindSlotPair& ksp) const noexcept {
-            return std::hash<std::string>{}(ksp.kind) ^
+            return std::hash<std::uint8_t>{}(static_cast<std::uint8_t>(ksp.kind)) ^
                    (std::hash<std::uint32_t>{}(ksp.slot) << 1);
         }
     };
 
-    // Pass 1: per-entry field validations (rules 6b, 8a-8k)
+    std::unordered_map<duct::core::AssetId, const ManifestEntry*, duct::core::AssetIdHash>
+        entriesByAssetId;
+    entriesByAssetId.reserve(manifest.assets.size());
+    std::unordered_set<std::string> seenPaths;
+    seenPaths.reserve(manifest.assets.size());
+    std::unordered_set<KindSlotPair, KindSlotPairHash> seenKindSlots;
+    seenKindSlots.reserve(manifest.assets.size());
+
     for (std::size_t i = 0; i < manifest.assets.size(); ++i) {
         const auto& entry = manifest.assets[i];
         auto entryPrefix = "Asset entry " + std::to_string(i) + ": ";
 
-        // Rule 6b: AssetId must be non-null
         if (entry.assetId.IsNull()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      entryPrefix + "assetId must not be null");
         }
 
-        // Rule 8c: typeName must be non-empty
         if (entry.typeName.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      entryPrefix + "typeName must be non-empty");
         }
 
-        // Rule 8d: path must be non-empty
         if (entry.path.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      entryPrefix + "path must be non-empty");
         }
 
-        // Rule 8e: path must be relative (no leading /)
         if (entry.path.starts_with('/')) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      entryPrefix + "path must be relative");
         }
 
-        // Rule 8g: no backslashes
         if (entry.path.find('\\') != std::string::npos) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      entryPrefix + "path must use forward slashes");
         }
 
-        // Rule 8f: no ".." traversal (component-level check)
         if (ContainsParentTraversal(entry.path)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      entryPrefix + "path traversal not allowed");
         }
 
-        // Rule 8h: no empty components (consecutive or trailing /)
         if (HasEmptyPathComponents(entry.path)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      entryPrefix + "path must not contain empty components");
         }
 
-        // Rule 8i: kind must be one of the v0 whitelist
-        if (entry.kind != "mesh" && entry.kind != "material" && entry.kind != "albedo_texture") {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     entryPrefix + "unknown kind '" + entry.kind + "'");
+        if (entry.kind == ManifestAssetKind::Unknown) {
+            return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "unknown kind");
         }
 
-        // Rule 8k: typeName must match kind per v0 whitelist
         auto typeHashResult = ResolveManifestTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return Result<void>::Err(typeHashResult.GetError(),
                                      entryPrefix + std::string(typeHashResult.GetMessage()));
         }
-    }
 
-    // Pass 2: duplicate checks (rules 9-11)
-    std::unordered_set<duct::core::AssetId, duct::core::AssetIdHash> seenAssetIds;
-    std::unordered_set<std::string> seenPaths;
-    std::unordered_set<KindSlotPair, KindSlotPairHash> seenKindSlots;
-
-    for (std::size_t i = 0; i < manifest.assets.size(); ++i) {
-        const auto& entry = manifest.assets[i];
-        auto entryPrefix = "Asset entry " + std::to_string(i) + ": ";
-
-        // Rule 9: No duplicate AssetIds
-        if (seenAssetIds.contains(entry.assetId)) {
+        if (!entriesByAssetId.emplace(entry.assetId, &entry).second) {
             return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "duplicate assetId");
         }
-        seenAssetIds.insert(entry.assetId);
 
-        // Rule 10: No duplicate paths
-        if (seenPaths.contains(entry.path)) {
+        if (!seenPaths.insert(entry.path).second) {
             return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "duplicate path");
         }
-        seenPaths.insert(entry.path);
 
-        // Rule 11: No duplicate kind/slot pairs
         KindSlotPair ksp{entry.kind, entry.slot};
-        if (seenKindSlots.contains(ksp)) {
+        if (!seenKindSlots.insert(ksp).second) {
             return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "duplicate kind/slot");
         }
-        seenKindSlots.insert(ksp);
     }
 
-    // Rule 6/7/8: rootMeshAssetId validation
     if (!manifest.rootMeshAssetId.IsNull()) {
-        const auto* rootEntry = FindEntryByAssetId(manifest.assets, manifest.rootMeshAssetId);
-        if (!rootEntry) {
+        const auto rootIt = entriesByAssetId.find(manifest.rootMeshAssetId);
+        if (rootIt == entriesByAssetId.end()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "rootMeshAssetId references unknown asset");
         }
-        if (rootEntry->kind != "mesh") {
+        const auto& rootEntry = *rootIt->second;
+        if (rootEntry.kind != ManifestAssetKind::Mesh) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "rootMeshAssetId must reference a mesh asset");
         }
-        if (rootEntry->typeName != ResourceTraits<MeshResource>::GetTypeName()) {
+        if (rootEntry.typeName != ResourceTraits<MeshResource>::GetTypeName()) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "rootMeshAssetId typeName does not match MeshResource: " +
-                    rootEntry->typeName);
+                    rootEntry.typeName);
         }
     }
 
-    // Dependency validation
     for (std::size_t i = 0; i < manifest.dependencies.size(); ++i) {
         const auto& dep = manifest.dependencies[i];
         auto depPrefix = "Dependency entry " + std::to_string(i) + ": ";
 
-        // Rule 12b: fromAssetId must exist
-        const auto* fromEntry = FindEntryByAssetId(manifest.assets, dep.fromAssetId);
-        if (!fromEntry) {
+        const auto fromIt = entriesByAssetId.find(dep.fromAssetId);
+        if (fromIt == entriesByAssetId.end()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      depPrefix + "fromAssetId not in assets");
         }
 
-        // Rule 12c: toAssetId must exist
-        const auto* toEntry = FindEntryByAssetId(manifest.assets, dep.toAssetId);
-        if (!toEntry) {
+        const auto toIt = entriesByAssetId.find(dep.toAssetId);
+        if (toIt == entriesByAssetId.end()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      depPrefix + "toAssetId not in assets");
         }
 
-        // Rule 12d: no self-referencing
         if (dep.fromAssetId == dep.toAssetId) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      depPrefix + "self-referencing dependency");
         }
 
-        // Rule 12e: usage must be "albedo"
-        if (dep.usage != "albedo") {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     depPrefix + "unsupported usage '" + dep.usage + "'");
+        if (dep.usage == ManifestDependencyUsage::Unknown) {
+            return Result<void>::Err(ErrorCode::InvalidData, depPrefix + "unsupported usage");
         }
 
-        // Rule 12f: shape must be material → albedo_texture
-        if (fromEntry->kind != "material" || toEntry->kind != "albedo_texture") {
+        const auto& fromEntry = *fromIt->second;
+        const auto& toEntry = *toIt->second;
+        if (fromEntry.kind != ManifestAssetKind::Material ||
+            toEntry.kind != ManifestAssetKind::AlbedoTexture) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      depPrefix + "invalid dependency shape");
         }
@@ -318,28 +331,38 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
 
 auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& registry,
                             std::string_view virtualRoot) -> Result<std::size_t> {
-    // Validate virtualRoot
     auto rootResult = ValidateVirtualRoot(virtualRoot);
     if (rootResult.IsErr()) {
         return Result<std::size_t>::Err(rootResult.GetError(),
                                         std::string(rootResult.GetMessage()));
     }
 
-    std::size_t newlyRegistered = 0;
+    auto validationResult = ValidateAssetManifest(manifest);
+    if (validationResult.IsErr()) {
+        return Result<std::size_t>::Err(validationResult.GetError(),
+                                        std::string(validationResult.GetMessage()));
+    }
 
+    struct RegistrationPlan {
+        duct::core::AssetId assetId{};
+        std::string vfsPath{};
+        std::uint64_t typeHash = 0;
+        bool shouldRegister = false;
+    };
+
+    std::vector<RegistrationPlan> plans;
+    plans.reserve(manifest.assets.size());
+
+    // Preflight every entry before mutating the registry so failures leave no partial state.
     for (const auto& entry : manifest.assets) {
-        // Resolve type hash from v0 whitelist
         auto typeHashResult = ResolveManifestTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return Result<std::size_t>::Err(typeHashResult.GetError(),
                                             std::string(typeHashResult.GetMessage()));
         }
         std::uint64_t typeHash = std::move(typeHashResult).Unwrap();
-
-        // Join virtualRoot + entry.path to form VFS key
         auto vfsPath = JoinVfsPath(virtualRoot, entry.path);
 
-        // Check if already registered
         if (registry.IsRegistered(entry.assetId)) {
             auto existingPathResult = registry.GetPath(entry.assetId);
             auto existingHashResult = registry.GetRegisteredTypeHash(entry.assetId);
@@ -354,7 +377,8 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
             std::uint64_t existingHash = std::move(existingHashResult).Unwrap();
 
             if (existingPath == vfsPath && existingHash == typeHash) {
-                // Idempotent: same data, skip
+                plans.push_back(RegistrationPlan{entry.assetId, std::move(vfsPath), typeHash,
+                                                 false});
                 continue;
             }
             return Result<std::size_t>::Err(
@@ -362,8 +386,16 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
                 "Asset is already registered with different path or type hash");
         }
 
-        // Register the asset
-        auto registerResult = registry.RegisterAsset(entry.assetId, std::move(vfsPath), typeHash);
+        plans.push_back(RegistrationPlan{entry.assetId, std::move(vfsPath), typeHash, true});
+    }
+
+    std::size_t newlyRegistered = 0;
+    for (auto& plan : plans) {
+        if (!plan.shouldRegister) {
+            continue;
+        }
+        auto registerResult =
+            registry.RegisterAsset(plan.assetId, std::move(plan.vfsPath), plan.typeHash);
         if (registerResult.IsErr()) {
             return Result<std::size_t>::Err(registerResult.GetError(),
                                             std::string(registerResult.GetMessage()));

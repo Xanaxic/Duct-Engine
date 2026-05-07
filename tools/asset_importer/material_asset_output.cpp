@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace duct::asset_importer {
@@ -253,8 +254,9 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 texPlan.bytes = std::move(writeResult).Unwrap();
                 result.plans.push_back(std::move(texPlan));
 
-                result.assetInfos.push_back(
-                    ProducedAssetInfo{"albedo_texture", slot, texOutputPath, albedoAssetId});
+                result.assetInfos.push_back(ProducedAssetInfo{
+                    duct::resource::ManifestAssetKind::AlbedoTexture, slot, texOutputPath,
+                    albedoAssetId});
             }
         }
 
@@ -283,7 +285,8 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
         matPlan.bytes = std::move(matBytes);
         result.plans.push_back(std::move(matPlan));
 
-        result.assetInfos.push_back(ProducedAssetInfo{"material", slot, matOutputPath, matAssetId});
+        result.assetInfos.push_back(ProducedAssetInfo{
+            duct::resource::ManifestAssetKind::Material, slot, matOutputPath, matAssetId});
     }
 
     return Result<SidecarOutputResult>::Ok(std::move(result));
@@ -370,7 +373,7 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
         meshEntry.typeName =
             std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         meshEntry.path = std::move(meshPathResult).Unwrap();
-        meshEntry.kind = "mesh";
+        meshEntry.kind = duct::resource::ManifestAssetKind::Mesh;
         meshEntry.slot = 0;
         manifest.assets.push_back(std::move(meshEntry));
     }
@@ -389,36 +392,40 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
         entry.kind = info.kind;
         entry.slot = info.slot;
 
-        // Map kind to typeName using ResourceTraits
-        if (info.kind == "albedo_texture") {
+        if (info.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
             entry.typeName = std::string(
                 duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
-        } else if (info.kind == "material") {
+        } else if (info.kind == duct::resource::ManifestAssetKind::Material) {
             entry.typeName = std::string(
                 duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
         } else {
             return Result<AssetManifest>::Err(
                 ErrorCode::InvalidData,
-                "BuildImportManifest: unsupported ProducedAssetInfo kind: " + info.kind);
+                "BuildImportManifest: unsupported ProducedAssetInfo kind: " +
+                    std::string(duct::resource::ManifestAssetKindName(info.kind)));
         }
         manifest.assets.push_back(std::move(entry));
     }
 
-    // 3. Build dependencies by matching material/texture by slot
+    std::unordered_map<std::uint32_t, duct::core::AssetId> albedoTextureBySlot;
+    albedoTextureBySlot.reserve(manifest.assets.size());
+    for (const auto& entry : manifest.assets) {
+        if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+            albedoTextureBySlot.emplace(entry.slot, entry.assetId);
+        }
+    }
+
     for (const auto& matEntry : manifest.assets) {
-        if (matEntry.kind != "material") {
+        if (matEntry.kind != duct::resource::ManifestAssetKind::Material) {
             continue;
         }
-        // Find texture entry with matching slot
-        for (const auto& texEntry : manifest.assets) {
-            if (texEntry.kind == "albedo_texture" && texEntry.slot == matEntry.slot) {
-                ManifestDependency dep;
-                dep.fromAssetId = matEntry.assetId;
-                dep.toAssetId = texEntry.assetId;
-                dep.usage = "albedo";
-                manifest.dependencies.push_back(dep);
-                break;
-            }
+        const auto textureIt = albedoTextureBySlot.find(matEntry.slot);
+        if (textureIt != albedoTextureBySlot.end()) {
+            ManifestDependency dep;
+            dep.fromAssetId = matEntry.assetId;
+            dep.toAssetId = textureIt->second;
+            dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
+            manifest.dependencies.push_back(dep);
         }
     }
 

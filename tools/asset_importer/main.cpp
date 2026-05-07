@@ -333,8 +333,10 @@ void PrintReport(const duct::asset_importer::MeshImportResult& importData,
     if (!assetInfos.empty()) {
         std::printf("  Produced assets:\n");
         for (const auto& info : assetInfos) {
-            std::printf("    %s slot=%u path=%s AssetId=%016llX%016llX\n", info.kind.c_str(),
-                        info.slot, info.outputPath.string().c_str(),
+            const auto kindName = duct::resource::ManifestAssetKindName(info.kind);
+            std::printf("    %.*s slot=%u path=%s AssetId=%016llX%016llX\n",
+                        static_cast<int>(kindName.size()), kindName.data(), info.slot,
+                        info.outputPath.string().c_str(),
                         static_cast<unsigned long long>(info.assetId.hi),
                         static_cast<unsigned long long>(info.assetId.lo));
         }
@@ -572,7 +574,7 @@ auto main(int argc, char* argv[]) -> int {
         writtenIndices.push_back(i);
     }
 
-    // --- Finalize all .tmp → final ---
+    // --- Finalize all .tmp -> final ---
     std::vector<FinalizeState> finalizeStates;
     finalizeStates.reserve(allPlans.size());
     for (const auto& plan : allPlans) {

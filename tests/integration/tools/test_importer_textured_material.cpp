@@ -67,7 +67,7 @@ auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte>
     return bytes;
 }
 
-// ── Importer runner (same pattern as test_asset_importer_cli.cpp) ──
+// Importer runner (same pattern as test_asset_importer_cli.cpp).
 
 auto RunImporter(std::span<const std::string> args) -> int {
 #ifdef _WIN32
@@ -121,7 +121,7 @@ auto RunImporter(const std::filesystem::path& input, const std::filesystem::path
         std::vector<std::string>{"--input", input.string(), "--output", output.string()});
 }
 
-// ── Minimal BMP writer ──
+// Minimal BMP writer.
 // Writes a solid-color 24-bit uncompressed BMP.
 // Pixels are bottom-to-top row order, BGR byte order.
 void WriteMinimalBmp(const std::filesystem::path& path, int w, int h, unsigned char r,
@@ -184,7 +184,7 @@ void WriteMinimalBmp(const std::filesystem::path& path, int w, int h, unsigned c
     assert(f.good());
 }
 
-// ── Triangle binary buffer (shared by glTF writers) ──
+// Triangle binary buffer (shared by glTF writers).
 
 std::vector<std::byte> MakeTriangleBin() {
     std::vector<std::byte> bin(48);
@@ -201,7 +201,7 @@ std::vector<std::byte> MakeTriangleBin() {
     return bin;
 }
 
-// ── glTF .glb writers ──
+// glTF .glb writers.
 
 // Build a .glb from JSON text + binary chunk.
 void WriteGlb(const std::filesystem::path& path, const std::string& json,
@@ -298,7 +298,7 @@ void WriteMinimalGlbNoTexture(const std::filesystem::path& path,
     WriteGlb(path, json, MakeTriangleBin());
 }
 
-// ── I1: Minimal gla with external texture → CLI run → exit 0 → all 3 files exist ──
+// I1: Minimal glb with external texture, CLI exits 0, and all 3 files exist.
 
 static void TestI1_ImportWithTextureProducesSidecars() {
     auto tempDir = CreateTempDir();
@@ -322,7 +322,7 @@ static void TestI1_ImportWithTextureProducesSidecars() {
     RemoveTempDir(tempDir);
 }
 
-// ── I2: .ducttexture is valid → LoadFromBytes succeeds, w/h > 0, format = SRGB ──
+// I2: .ducttexture is valid, LoadFromBytes succeeds, w/h > 0, format = SRGB.
 
 static void TestI2_DuctTextureValid() {
     auto tempDir = CreateTempDir();
@@ -352,7 +352,7 @@ static void TestI2_DuctTextureValid() {
     RemoveTempDir(tempDir);
 }
 
-// ── I3: .ductmaterial is valid → baseColorFactor matches source values ──
+// I3: .ductmaterial is valid and baseColorFactor matches source values.
 
 static void TestI3_DuctMaterialValid() {
     auto tempDir = CreateTempDir();
@@ -385,7 +385,7 @@ static void TestI3_DuctMaterialValid() {
     RemoveTempDir(tempDir);
 }
 
-// ── I4: No texture URI in material → albedo AssetId is null ──
+// I4: No texture URI in material leaves albedo AssetId null.
 
 static void TestI4_NoTextureUriProducesNullAlbedo() {
     auto tempDir = CreateTempDir();
@@ -408,15 +408,14 @@ static void TestI4_NoTextureUriProducesNullAlbedo() {
     assert(loadResult.IsOk());
 
     auto material = std::move(loadResult).Unwrap();
-    // No albedo texture → AssetId should be null.
+    // No albedo texture means AssetId should be null.
     assert(material.GetAlbedoMap().IsNull());
     assert(material.GetAlbedoMap().assetId.IsNull());
 
     RemoveTempDir(tempDir);
 }
 
-// ── I5: ResourceRegistry Load chain → Load<MeshResource> + Load<TextureResource> +
-//       Load<MaterialResource> all succeed ──
+// I5: ResourceRegistry Load chain succeeds for Mesh, Texture, and Material resources.
 
 static void TestI5_ResourceRegistryLoadChain() {
     auto tempDir = CreateTempDir();
@@ -495,8 +494,7 @@ static void TestI5_ResourceRegistryLoadChain() {
     RemoveTempDir(tempDir);
 }
 
-// ── I6: AssetRegistry + deterministic IDs → Register paths with MakeImportedAssetId
-//       → GetPath / GetRegisteredTypeHash work ──
+// I6: AssetRegistry and deterministic IDs support path/type hash lookups.
 
 static void TestI6_AssetRegistryWithDeterministicIds() {
     std::string meshPathStr = "model.ductmesh";
@@ -514,7 +512,7 @@ static void TestI6_AssetRegistryWithDeterministicIds() {
     assert(!(meshId == matId));
     assert(!(texId == matId));
 
-    // Deterministic: same inputs → same IDs.
+    // Deterministic: same inputs produce same IDs.
     auto meshId2 = duct::asset_importer::MakeImportedAssetId(meshPathStr, "mesh", 0);
     assert(meshId2 == meshId);
 
@@ -584,8 +582,7 @@ static void TestI6_AssetRegistryWithDeterministicIds() {
     }
 }
 
-// ── I7: Existing sidecar rejected without --force → pre-create one sidecar,
-//       CLI exits non-zero, no new partial/output files ──
+// I7: Existing sidecar without --force exits non-zero with no partial output.
 
 static void TestI7_ExistingSidecarRejectedWithoutForce() {
     auto tempDir = CreateTempDir();
@@ -631,8 +628,7 @@ static void TestI7_ExistingSidecarRejectedWithoutForce() {
     RemoveTempDir(tempDir);
 }
 
-// ── I8: --force overwrites all outputs → pre-create mesh + all sidecars with junk
-//       content, run importer with --force, all files replaced with valid data ──
+// I8: --force overwrites pre-existing junk outputs with valid data.
 
 static void TestI8_ForceOverwritesAllOutputs() {
     auto tempDir = CreateTempDir();
@@ -688,8 +684,7 @@ static void TestI8_ForceOverwritesAllOutputs() {
     RemoveTempDir(tempDir);
 }
 
-// ── I9: URI scheme / path traversal safety → ResolveTextureUriToFile rejects
-//       malicious URIs ──
+// I9: URI scheme / path traversal safety rejects malicious URIs.
 
 static void TestI9_UriResolutionSafety() {
     auto tempDir = CreateTempDir();
@@ -775,7 +770,7 @@ static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
         auto sidecars = std::move(sidecarResult).Unwrap();
         assert(sidecars.plans.size() == 1);
         assert(sidecars.assetInfos.size() == 1);
-        assert(sidecars.assetInfos[0].kind == "material");
+        assert(sidecars.assetInfos[0].kind == duct::resource::ManifestAssetKind::Material);
         assert(!sidecars.warnings.empty());
 
         auto loadResult =
@@ -789,7 +784,7 @@ static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
     RemoveTempDir(tempDir);
 }
 
-// ── I10: Missing external texture is a hard import failure, not a null-albedo fallback ──
+// I10: Missing external texture is a hard import failure, not a null-albedo fallback.
 
 static void TestI10_MissingExternalTextureFailsWithoutPartialOutputs() {
     auto tempDir = CreateTempDir();
