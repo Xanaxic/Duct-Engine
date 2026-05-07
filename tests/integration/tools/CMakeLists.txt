@@ -74,3 +74,23 @@ add_test(NAME duct_test_importer_manifest
     COMMAND duct_test_importer_manifest $<TARGET_FILE:duct_asset_importer>
 )
 set_tests_properties(duct_test_importer_manifest PROPERTIES LABELS "integration;tools")
+
+add_executable(duct_test_manifest_e2e_load
+    test_manifest_e2e_load.cpp
+)
+
+target_link_libraries(duct_test_manifest_e2e_load PRIVATE
+    duct_asset_importer_core
+    duct_asset_manifest_io
+    duct_gpu_upload
+)
+
+add_dependencies(duct_test_manifest_e2e_load duct_asset_importer)
+
+duct_set_target_warnings(duct_test_manifest_e2e_load)
+duct_copy_runtime_dlls(duct_test_manifest_e2e_load)
+
+add_test(NAME duct_test_manifest_e2e_load
+    COMMAND duct_test_manifest_e2e_load $<TARGET_FILE:duct_asset_importer>
+)
+set_tests_properties(duct_test_manifest_e2e_load PROPERTIES LABELS "integration;tools")
