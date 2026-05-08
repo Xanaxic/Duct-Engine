@@ -182,6 +182,22 @@ duct_set_target_warnings(duct_test_gpu_material_cache)
 add_test(NAME duct_test_gpu_material_cache COMMAND duct_test_gpu_material_cache)
 set_tests_properties(duct_test_gpu_material_cache PROPERTIES LABELS unit)
 
+add_executable(duct_test_postprocess
+    test_postprocess.cpp
+)
+
+target_link_libraries(duct_test_postprocess PRIVATE
+    duct_core
+    duct_rhi
+    duct_frame_graph
+    duct_postprocess
+)
+
+duct_set_target_warnings(duct_test_postprocess)
+
+add_test(NAME duct_test_postprocess COMMAND duct_test_postprocess)
+set_tests_properties(duct_test_postprocess PROPERTIES LABELS unit)
+
 add_executable(duct_test_scene_renderer_unit
     test_scene_renderer.cpp
 )
