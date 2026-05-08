@@ -113,7 +113,8 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 return &fallbackEntry;
             }
             gpuError =
-                duct::Result<void>::Err(texResolve.GetError(), std::string(texResolve.GetMessage()));
+                duct::Result<void>::Err(texResolve.GetError(),
+                                        std::string(texResolve.GetMessage()));
             return nullptr;
         }
 
@@ -126,7 +127,8 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 return &fallbackEntry;
             }
             gpuError =
-                duct::Result<void>::Err(texGetResult.GetError(), std::string(texGetResult.GetMessage()));
+                duct::Result<void>::Err(texGetResult.GetError(),
+                                        std::string(texGetResult.GetMessage()));
             return nullptr;
         }
 
@@ -159,16 +161,28 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             auto meshResolve = FindLoadedMeshResource<duct::resource::MeshResource>(
                 meshRenderer.meshRef, *assetRegistry_, *resourceRegistry_);
             if (meshResolve.IsErr()) {
-                DUCT_LOG_WARN(kLogCategory, "Mesh resolve failed: %s",
-                              std::string(meshResolve.GetMessage()).c_str());
+                if (IsOptionalResourceMissing(meshResolve.GetError())) {
+                    DUCT_LOG_WARN(kLogCategory, "Mesh resolve failed, skipping: %s",
+                                  std::string(meshResolve.GetMessage()).c_str());
+                    return;
+                }
+
+                gpuError = duct::Result<void>::Err(meshResolve.GetError(),
+                                                   std::string(meshResolve.GetMessage()));
                 return;
             }
             auto meshHandle = std::move(meshResolve).Unwrap();
 
             auto meshGetResult = resourceRegistry_->Get<duct::resource::MeshResource>(meshHandle);
             if (meshGetResult.IsErr()) {
-                DUCT_LOG_WARN(kLogCategory, "Failed to get MeshResource: %s",
-                              std::string(meshGetResult.GetMessage()).c_str());
+                if (IsOptionalResourceMissing(meshGetResult.GetError())) {
+                    DUCT_LOG_WARN(kLogCategory, "Mesh not loaded, skipping: %s",
+                                  std::string(meshGetResult.GetMessage()).c_str());
+                    return;
+                }
+
+                gpuError = duct::Result<void>::Err(meshGetResult.GetError(),
+                                                   std::string(meshGetResult.GetMessage()));
                 return;
             }
             auto& mesh = meshGetResult.Unwrap().get();

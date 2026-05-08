@@ -4,17 +4,27 @@
 #include "engine/core/error/result.h"
 
 #include <bit>
+#include <cstddef>
+#include <cstdint>
 #include <cmath>
 #include <cstring>
+#include <iomanip>
+#include <sstream>
 #include <string>
 #include <utility>
 
 namespace {
 
 static_assert(std::endian::native == std::endian::little,
-              "ductmaterial v0 requires little-endian platform");
+              "ductmaterial requires little-endian platform");
 
 // --- Little-endian write helpers ---
+
+[[nodiscard]] auto HexU32(std::uint32_t value) -> std::string {
+    std::ostringstream oss;
+    oss << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << value;
+    return oss.str();
+}
 
 void WriteU32LE(std::vector<std::byte>& out, std::uint32_t value) {
     out.push_back(static_cast<std::byte>(value & 0xFFU));
@@ -51,7 +61,8 @@ void WriteU64LE(std::vector<std::byte>& out, std::uint64_t value) {
 
 std::uint32_t ReadU32LE(const std::byte* data) {
     return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8) |
-           (static_cast<std::uint32_t>(data[2]) << 16) | (static_cast<std::uint32_t>(data[3]) << 24);
+           (static_cast<std::uint32_t>(data[2]) << 16) |
+           (static_cast<std::uint32_t>(data[3]) << 24);
 }
 
 float ReadFloatLE(const std::byte* data) {
@@ -229,8 +240,7 @@ auto duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromB
     if (magic != kMagicDMAT) {
         return duct::Result<MaterialResource>::Err(
             duct::ErrorCode::InvalidData,
-            "Bad magic: expected 0x" + std::to_string(kMagicDMAT) + " (DMAT), got 0x" +
-                std::to_string(magic));
+            "Bad magic: expected 0x" + HexU32(kMagicDMAT) + " (DMAT), got 0x" + HexU32(magic));
     }
     ptr += 4;
 

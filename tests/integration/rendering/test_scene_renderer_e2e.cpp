@@ -8,6 +8,8 @@
 //   0 + OK:    all passed
 //   1 + FAIL:  engine logic failure
 
+#include "engine/camera/camera_component.h"
+#include "engine/camera/camera_system.h"
 #include "engine/core/asset_id.h"
 #include "engine/core/error/result.h"
 #include "engine/core/io/vfs.h"
@@ -27,21 +29,19 @@
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
-#include "engine/camera/camera_component.h"
-#include "engine/camera/camera_system.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
-#include "engine/scene/components/camera_view.h"
-#include "engine/scene/components/viewport.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/scene/components/camera_view.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/components/viewport.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
 #include <array>
@@ -447,9 +447,12 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
 
-    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
+    std::array<duct::rhi::DescriptorBindingDesc, 5> bindings{{
         {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
         {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {2, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {3, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {4, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
     }};
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
@@ -585,9 +588,12 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
 
-    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
+    std::array<duct::rhi::DescriptorBindingDesc, 5> bindings{{
         {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
         {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {2, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {3, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {4, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
     }};
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;

@@ -114,6 +114,7 @@ namespace {
     case MaterialFallbackTexture::Normal:
         return {std::byte{128}, std::byte{128}, std::byte{255}, std::byte{255}};
     case MaterialFallbackTexture::MetallicRoughness:
+        // glTF-style packing: (R=Occlusion), G=Roughness, B=Metallic. Default to O=1, R=1, M=0.
         return {std::byte{255}, std::byte{255}, std::byte{0}, std::byte{255}};
     case MaterialFallbackTexture::Emissive:
         return {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{255}};
@@ -143,6 +144,10 @@ namespace {
     return static_cast<std::size_t>(kind);
 }
 
+[[nodiscard]] auto IsValidFallbackKind(MaterialFallbackTexture kind) -> bool {
+    return FallbackIndex(kind) < FallbackIndex(MaterialFallbackTexture::Count);
+}
+
 } // namespace
 
 auto GpuTextureCache::GetFallbackEntry() -> Result<std::reference_wrapper<const GpuTextureEntry>> {
@@ -161,7 +166,7 @@ auto GpuTextureCache::GetFallbackEntry(MaterialFallbackTexture kind)
 }
 
 auto GpuTextureCache::EnsureFallbackEntry(MaterialFallbackTexture kind) -> Result<void> {
-    if (kind == MaterialFallbackTexture::Count) {
+    if (!IsValidFallbackKind(kind)) {
         return Result<void>::Err(ErrorCode::InvalidData, "GpuTextureCache: invalid fallback kind");
     }
 

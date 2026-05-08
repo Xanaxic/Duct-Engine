@@ -1,6 +1,6 @@
 # Scene Renderer Shaders
 
-Phase 2 v0 scene renderer shaders with textured material support.
+Phase 2 scene renderer shaders with textured material support.
 
 ## Source Files
 
@@ -9,11 +9,11 @@ Phase 2 v0 scene renderer shaders with textured material support.
 
 ## Descriptor Set ABI
 
-| Set | Stage | Binding 0 | Binding 1 | Purpose |
-|-----|-------|-----------|-----------|---------|
-| 0 | Vertex, Fragment | `FrameUniforms { mat4 viewProjection; }` | — | Per-frame camera data |
-| 1 | Fragment | `MaterialUniforms { vec4 baseColorFactor; }` | `sampler2D albedoTexture` | Per-material data |
-| — | Vertex | push constant `ModelPushConstant { mat4 model; }` | — | Per-draw transform |
+| Set | Stage | Binding 0 | Binding 1 | Binding 2 | Binding 3 | Binding 4 | Purpose |
+|-----|-------|-----------|-----------|-----------|-----------|-----------|---------|
+| 0 | Vertex, Fragment | `FrameUniforms { mat4 viewProjection; }` | - | - | - | - | Per-frame camera data |
+| 1 | Fragment | Material UBO: baseColor, emissive, normal scale, metallic, roughness | `sampler2D albedoTexture` | normal sampler | metallic-roughness sampler | emissive sampler | Per-material data |
+| - | Vertex | push constant `ModelPushConstant { mat4 model; }` | - | - | - | - | Per-draw transform |
 
 ## Vertex Attributes
 
@@ -45,5 +45,5 @@ These commands must be run from this directory (`shaders/scene_renderer/`).
 
 - Vulkan GLSL 4.50 (`#version 450`), matching Vulkan 1.3.
 - The vertex shader uses set=0 (frame UBO) and push constants (model matrix) for transform; viewProjection comes from the frame UBO.
-- The fragment shader uses set=1 (material UBO + combined image sampler) for per-material baseColor and albedo texture.
+- The current fragment shader reads only the first material UBO field and binding 1. Bindings 2-4 and the extra UBO fields are part of the CPU/GPU material v1 contract for later PBR shader work.
 - Opaque-only path in v0; no alpha blending, alpha cutoff, or double-sided culling.

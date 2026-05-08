@@ -2,6 +2,7 @@
 
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
+#include "engine/core/math/vec4.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 
 #include <cstdint>

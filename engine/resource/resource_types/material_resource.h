@@ -33,7 +33,7 @@ class MaterialResource : public ResourceBase {
 
     MaterialResource(duct::math::float4 albedoFactor, float metallicFactor, float roughnessFactor,
                      float normalScale = 1.0f,
-                     duct::math::float3 emissiveFactor = {0.0F, 0.0F, 0.0F},
+                     duct::math::float3 emissiveFactor = {0.0f, 0.0f, 0.0f},
                      MaterialTextureSlots textureSlots = {});
 
     MaterialResource(MaterialResource&&) noexcept = default;

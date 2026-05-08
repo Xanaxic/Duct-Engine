@@ -23,6 +23,9 @@ struct MaterialUniforms {
     duct::math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
 };
 
+static_assert(sizeof(MaterialUniforms) == 48);
+static_assert(alignof(MaterialUniforms) == 16);
+
 } // namespace
 
 GpuMaterialCache::GpuMaterialCache(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge,
@@ -183,8 +186,8 @@ auto GpuMaterialCache::GetOrUpload(resource::ResourceHandle<resource::MaterialRe
             validation.GetError(), std::string(validation.GetMessage()));
     }
 
-    auto entryResult =
-        CreateEntry(material, albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture);
+    auto entryResult = CreateEntry(material, albedoTexture, normalTexture, metallicRoughnessTexture,
+                                   emissiveTexture);
     if (entryResult.IsErr()) {
         return Result<std::reference_wrapper<const GpuMaterialEntry>>::Err(
             entryResult.GetError(), std::string(entryResult.GetMessage()));
@@ -243,6 +246,7 @@ void GpuMaterialCache::DestroyAll() noexcept {
         if (fallbackEntry_.materialUBO.IsValid()) {
             device_->DestroyBuffer(fallbackEntry_.materialUBO);
         }
+        fallbackEntry_ = {};
         fallbackCreated_ = false;
     }
 }
