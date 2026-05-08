@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "bocha-search": {
+      "type": "stdio",
+      "command": "python",
+      "args": [
+        "tools/mcp_bocha_search.py"
+      ],
+      "env": {
+        "BOCHA_API_KEY": "x"
+      }
+    }
+  }
+}
