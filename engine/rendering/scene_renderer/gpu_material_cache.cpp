@@ -18,9 +18,9 @@ namespace duct::scene_renderer {
 namespace {
 
 struct MaterialUniforms {
-    math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
-    math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
-    math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
+    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+    duct::math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
+    duct::math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
 };
 
 } // namespace

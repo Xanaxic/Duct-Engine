@@ -28,8 +28,8 @@ struct GpuTextureEntry;
 struct GpuMaterialEntry {
     rhi::BufferHandle materialUBO{};
     rhi::DescriptorSetHandle descriptorSet{};
-    math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
-    math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
+    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+    duct::math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
     float normalScale = 1.0f;
     float metallicFactor = 0.0f;
     float roughnessFactor = 0.5f;
