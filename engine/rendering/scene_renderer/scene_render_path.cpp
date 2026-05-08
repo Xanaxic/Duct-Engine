@@ -11,7 +11,9 @@
 #include "engine/core/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
+#include "engine/core/math/constants.h"
 #include "engine/core/math/geometry.h"
+#include "engine/core/math/mat4.h"
 #include "engine/core/math/vec2.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
@@ -34,8 +36,10 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/camera_view.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/components/viewport.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ecs/world.h"
@@ -99,6 +103,35 @@ static auto LoadShaderModule(duct::rhi::RHIDevice& device, const std::string& sh
 struct FrameUniforms {
     duct::math::float4x4 viewProjection = duct::math::float4x4::Identity();
 };
+
+static auto BuildBootstrapSceneCameraView(float aspectRatio) -> duct::scene::SceneCameraView {
+    constexpr duct::math::float3 kCameraPosition{0.0F, 0.0F, 5.0F};
+    constexpr duct::math::float3 kCameraTarget{0.0F, 0.0F, 0.0F};
+    constexpr duct::math::float3 kCameraUp{0.0F, 1.0F, 0.0F};
+
+    auto viewResult = duct::math::float4x4::TryLookAt(kCameraPosition, kCameraTarget, kCameraUp);
+    if (viewResult.IsErr()) {
+        DUCT_LOG_WARN(kLogCategory, "Bootstrap camera view failed: %s",
+                      std::string(viewResult.GetMessage()).c_str());
+        return {};
+    }
+
+    auto projectionResult = duct::math::float4x4::TryPerspective(
+        duct::math::kPi / 4.0F, aspectRatio, 0.1F, 1000.0F);
+    if (projectionResult.IsErr()) {
+        DUCT_LOG_WARN(kLogCategory, "Bootstrap camera projection failed: %s",
+                      std::string(projectionResult.GetMessage()).c_str());
+        return {};
+    }
+
+    duct::scene::SceneCameraView viewData;
+    viewData.hasActiveCamera = true;
+    viewData.viewMatrix = std::move(viewResult).Unwrap();
+    viewData.projectionMatrix = std::move(projectionResult).Unwrap();
+    viewData.viewProjectionMatrix = viewData.projectionMatrix * viewData.viewMatrix;
+    viewData.cameraPosition = kCameraPosition;
+    return viewData;
+}
 
 struct SceneRenderPath::Impl {
     duct::rhi::RHIDevice* device = nullptr;
@@ -451,21 +484,9 @@ auto SceneRenderPath::Create(duct::rhi::RHIDevice& device, const std::string& sh
         meshRenderer.materialRef.assetId = defaultMatAssetId;
         meshRenderer.visible = true;
 
-        // 13e. Create camera entity.
-        auto camEntity = impl->sceneWorld->CreateEntity();
-        {
-            auto camTransformResult = impl->world.GetComponent<duct::scene::Transform>(camEntity);
-            if (camTransformResult.IsOk()) {
-                auto& camTransform = camTransformResult.Unwrap().get();
-                camTransform.position = duct::math::float3{0.0F, 0.0F, 5.0F};
-            }
-        }
-
-        auto& cam = impl->world.AddComponent<RenderCamera>(camEntity).Unwrap().get();
-        cam.fovY = duct::math::kPi / 4.0F;
-        cam.nearPlane = 0.1F;
-        cam.farPlane = 1000.0F;
-        cam.active = true;
+        // 13e. SceneRenderPath bootstraps a renderer-local SceneCameraView directly.
+        // The full CameraSystem lives in duct_camera, which must remain above
+        // duct_scene_renderer in the layer stack.
     }
 
     DUCT_LOG_INFO(kLogCategory, "Scene render path created (%ux%u)", impl->fbWidth, impl->fbHeight);
@@ -555,11 +576,15 @@ void SceneRenderPath::BuildFrameGraph(duct::frame_graph::FrameGraph& graph) {
                      std::string(swapchainResult.GetMessage()).c_str());
     }
 
-    // Update viewport singleton for camera system.
-    impl_->world.SetSingleton<RenderViewport>(RenderViewport{
-        .aspect = impl_->fbWidth > 0 && impl_->fbHeight > 0
-                      ? static_cast<float>(impl_->fbWidth) / static_cast<float>(impl_->fbHeight)
-                      : 16.0F / 9.0F});
+    // Update the shared scene camera snapshot consumed by RenderCameraSystem.
+    float aspectRatio = 16.0F / 9.0F;
+    if (impl_->fbWidth > 0 && impl_->fbHeight > 0) {
+        aspectRatio = static_cast<float>(impl_->fbWidth) / static_cast<float>(impl_->fbHeight);
+    }
+    impl_->world.SetSingleton<duct::scene::SceneViewport>(
+        duct::scene::SceneViewport{aspectRatio});
+    impl_->world.SetSingleton<duct::scene::SceneCameraView>(
+        BuildBootstrapSceneCameraView(aspectRatio));
 
     // Run ECS systems.
     impl_->computeTransforms->OnUpdate();

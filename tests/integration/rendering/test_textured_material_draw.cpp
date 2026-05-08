@@ -23,8 +23,12 @@
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
+#include "engine/camera/camera_component.h"
+#include "engine/camera/camera_system.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
+#include "engine/scene/components/camera_view.h"
+#include "engine/scene/components/viewport.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_ref.h"
@@ -240,15 +244,18 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
         world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
     assert(cameraLocalToWorldResult.IsOk());
 
-    duct::scene_renderer::RenderCamera cam;
+    duct::camera::CameraComponent cam;
     cam.active = true;
-    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(camEntity, cam);
+    auto cameraResult = world.AddComponent<duct::camera::CameraComponent>(camEntity, cam);
     assert(cameraResult.IsOk());
 
-    duct::scene::ComputeWorldTransforms cwt(world);
-    cwt.OnUpdate();
-    duct::scene_renderer::RenderCameraSystem camSys(world);
+    // Write SceneViewport before camera update.
+    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+
+    duct::camera::CameraSystem camSys(world);
     camSys.OnUpdate();
+    duct::scene_renderer::RenderCameraSystem renderCamSys(world);
+    renderCamSys.OnUpdate();
 
     // Create caches.
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
@@ -382,15 +389,18 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
         world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
     assert(cameraLocalToWorldResult.IsOk());
 
-    duct::scene_renderer::RenderCamera cam;
+    duct::camera::CameraComponent cam;
     cam.active = true;
-    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(camEntity, cam);
+    auto cameraResult = world.AddComponent<duct::camera::CameraComponent>(camEntity, cam);
     assert(cameraResult.IsOk());
 
-    duct::scene::ComputeWorldTransforms cwt(world);
-    cwt.OnUpdate();
-    duct::scene_renderer::RenderCameraSystem camSys(world);
+    // Write SceneViewport before camera update.
+    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+
+    duct::camera::CameraSystem camSys(world);
     camSys.OnUpdate();
+    duct::scene_renderer::RenderCameraSystem renderCamSys(world);
+    renderCamSys.OnUpdate();
 
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
     duct::scene_renderer::GpuTextureCache texCache(device, bridge);
@@ -510,15 +520,18 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
         world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
     assert(cameraLocalToWorldResult.IsOk());
 
-    duct::scene_renderer::RenderCamera cam;
+    duct::camera::CameraComponent cam;
     cam.active = true;
-    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(camEntity, cam);
+    auto cameraResult = world.AddComponent<duct::camera::CameraComponent>(camEntity, cam);
     assert(cameraResult.IsOk());
 
-    duct::scene::ComputeWorldTransforms cwt(world);
-    cwt.OnUpdate();
-    duct::scene_renderer::RenderCameraSystem camSys(world);
+    // Write SceneViewport before camera update.
+    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+
+    duct::camera::CameraSystem camSys(world);
     camSys.OnUpdate();
+    duct::scene_renderer::RenderCameraSystem renderCamSys(world);
+    renderCamSys.OnUpdate();
 
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
     duct::scene_renderer::GpuTextureCache texCache(device, bridge);

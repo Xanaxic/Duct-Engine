@@ -27,8 +27,12 @@
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
+#include "engine/camera/camera_component.h"
+#include "engine/camera/camera_system.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
+#include "engine/scene/components/camera_view.h"
+#include "engine/scene/components/viewport.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_ref.h"
@@ -417,10 +421,10 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
         assert(addResult.IsOk());
     }
     {
-        duct::scene_renderer::RenderCamera renderCamera;
-        renderCamera.active = true;
+        duct::camera::CameraComponent cameraComp;
+        cameraComp.active = true;
         auto addResult =
-            world.AddComponent<duct::scene_renderer::RenderCamera>(cameraEntity, renderCamera);
+            world.AddComponent<duct::camera::CameraComponent>(cameraEntity, cameraComp);
         assert(addResult.IsOk());
     }
 
@@ -428,9 +432,16 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
 
-    // Update camera system.
-    duct::scene_renderer::RenderCameraSystem cameraSystem(world);
-    cameraSystem.OnUpdate();
+    // Write SceneViewport before camera update.
+    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+
+    // Run CameraSystem to populate SceneCameraView.
+    duct::camera::CameraSystem camSys(world);
+    camSys.OnUpdate();
+
+    // Run RenderCameraSystem to convert SceneCameraView to RenderViewData.
+    duct::scene_renderer::RenderCameraSystem renderCamSys(world);
+    renderCamSys.OnUpdate();
 
     // Create GpuMeshCache and SceneRenderer.
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
@@ -548,10 +559,10 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
         assert(addResult.IsOk());
     }
     {
-        duct::scene_renderer::RenderCamera renderCamera;
-        renderCamera.active = true;
+        duct::camera::CameraComponent cameraComp;
+        cameraComp.active = true;
         auto addResult =
-            world.AddComponent<duct::scene_renderer::RenderCamera>(cameraEntity, renderCamera);
+            world.AddComponent<duct::camera::CameraComponent>(cameraEntity, cameraComp);
         assert(addResult.IsOk());
     }
 
@@ -559,9 +570,16 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
 
-    // Update camera system.
-    duct::scene_renderer::RenderCameraSystem cameraSystem(world);
-    cameraSystem.OnUpdate();
+    // Write SceneViewport before camera update.
+    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+
+    // Run CameraSystem to populate SceneCameraView.
+    duct::camera::CameraSystem camSys(world);
+    camSys.OnUpdate();
+
+    // Run RenderCameraSystem to convert SceneCameraView to RenderViewData.
+    duct::scene_renderer::RenderCameraSystem renderCamSys(world);
+    renderCamSys.OnUpdate();
 
     // Create GpuMeshCache and SceneRenderer.
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);

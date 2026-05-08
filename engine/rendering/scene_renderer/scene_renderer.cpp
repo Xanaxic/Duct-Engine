@@ -47,6 +47,12 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
         return duct::Result<void>::Ok();
     }
 
+    // Skip draw command generation if no active camera exists.
+    const auto& renderViewData = viewDataResult.Unwrap().get();
+    if (!renderViewData.hasActiveCamera) {
+        return duct::Result<void>::Ok();
+    }
+
     // Ensure fallback GPU entries once per OnUpdate().
     auto fallbackTexResult = textureCache_->GetFallbackEntry();
     if (fallbackTexResult.IsErr()) {

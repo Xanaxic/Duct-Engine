@@ -371,7 +371,7 @@ void TestVisibleMeshEmitsDrawCommands() {
 
     // Set RenderViewData singleton
     (void)world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     // Mock device + bridge + cache
     MockDevice device;
@@ -433,7 +433,7 @@ void TestInvisibleEntitySkipped() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -489,7 +489,7 @@ void TestEntityMissingLocalToWorldNotIterated() {
     // Do NOT run ComputeWorldTransforms — entity won't have LocalToWorld
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -540,7 +540,7 @@ void TestNullMeshRefSkipped() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -659,7 +659,7 @@ void TestMultipleSubmeshesProduceMultipleDrawCommands() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -741,7 +741,7 @@ void TestRegisteredMaterialAndAlbedoProduceDrawMaterialData() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -800,7 +800,7 @@ void TestMaterialTypeMismatchReturnsError() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -907,7 +907,7 @@ void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());

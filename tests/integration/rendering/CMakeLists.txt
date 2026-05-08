@@ -120,6 +120,7 @@ target_link_libraries(duct_test_scene_renderer_e2e PRIVATE
     duct_resource
     duct_gpu_upload
     duct_scene_renderer
+    duct_camera
 )
 
 duct_set_target_warnings(duct_test_scene_renderer_e2e)
@@ -141,6 +142,7 @@ target_link_libraries(duct_test_textured_material_draw PRIVATE
     duct_gpu_bridge
     duct_resource
     duct_scene_renderer
+    duct_camera
 )
 
 duct_set_target_warnings(duct_test_textured_material_draw)
