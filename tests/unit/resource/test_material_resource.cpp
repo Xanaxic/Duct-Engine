@@ -3,6 +3,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 
 #include <cassert>
+#include <cmath>
 #include <utility>
 
 static void TestMaterialResourceDefaults() {
@@ -99,6 +100,33 @@ static void TestMaterialResourceLoadFromBytesError() {
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
+static void TestValidateMaterialRejectsInvalidFactors() {
+    auto valid = duct::resource::MaterialResource{};
+    auto validResult = duct::resource::ValidateMaterial(valid);
+    assert(validResult.IsOk());
+
+    auto badMetallic = duct::resource::MaterialResource(
+        duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 1.5f, 0.5f);
+    assert(duct::resource::ValidateMaterial(badMetallic).IsErr());
+
+    auto badRoughness = duct::resource::MaterialResource(
+        duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, -0.1f);
+    assert(duct::resource::ValidateMaterial(badRoughness).IsErr());
+
+    auto badNormal = duct::resource::MaterialResource(
+        duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f, 3.0f);
+    assert(duct::resource::ValidateMaterial(badNormal).IsErr());
+
+    auto badEmissive = duct::resource::MaterialResource(
+        duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f, 1.0f,
+        duct::math::float3{-1.0f, 0.0f, 0.0f});
+    assert(duct::resource::ValidateMaterial(badEmissive).IsErr());
+
+    auto badAlbedo = duct::resource::MaterialResource(
+        duct::math::float4{std::nanf(""), 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f);
+    assert(duct::resource::ValidateMaterial(badAlbedo).IsErr());
+}
+
 int main() {
     TestMaterialResourceDefaults();
     TestMaterialResourceParameterized();
@@ -106,5 +134,6 @@ int main() {
     TestMaterialResourceTraits();
     TestMaterialResourceTextureSlots();
     TestMaterialResourceLoadFromBytesError();
+    TestValidateMaterialRejectsInvalidFactors();
     return 0;
 }

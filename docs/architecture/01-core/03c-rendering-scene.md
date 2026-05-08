@@ -10,12 +10,13 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 
 ### v0 能力边界（2026-05-05）
 
-在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0 先固定最小可验证的数据契约：Scene 中的可见 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 albedo texture，生成 indexed draw 所需的 GPU 绑定数据。Renderer 仍保持只读消费 ECS，不写回 Scene 状态。
+在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的可见 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成 indexed draw 所需的 GPU 绑定数据。Renderer 仍保持只读消费 ECS，不写回 Scene 状态。
 
-- 帧级数据使用 set=0 frame UBO；材质级数据使用 set=1 material UBO + albedo combined image sampler；每次 draw 通过 push constant 提供 model matrix。
-- 材质 v0 仅支持 opaque `baseColorFactor × albedoTexture`。缺失的可选 material 或 albedo texture 使用白色 fallback；类型错误、损坏引用和 GPU/descriptor 失败必须作为错误返回。
-- 材质缓存身份必须同时包含 material 资源身份和实际选中的 albedo texture 身份，避免 fallback 绑定在纹理稍后可用后被错误复用。
-- 不包含 alpha、normal/metallic/roughness/emissive 贴图、bindless、完整 PBR 光照、运行时材质热更新或新的 `.ducttexture` / `.ductmaterial` 资产格式。
+- 帧级数据使用 set=0 frame UBO；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；每次 draw 通过 push constant 提供 model matrix。
+- 当前 shader 仍只保证 opaque `baseColorFactor × albedoTexture` 的视觉路径。normal/metallic/roughness/emissive 已进入 CPU/GPU 绑定合同，完整 PBR 光照属于后续 shader batch。
+- 缺失的可选 material 或 texture slot 使用明确 fallback：albedo 白色、normal 平法线、metallic-roughness 默认非金属粗糙、emissive 黑色；类型错误、损坏引用和 GPU/descriptor 失败必须作为错误返回。
+- 材质缓存身份必须同时包含 material 资源身份和实际选中的四类 texture 身份，避免 fallback 绑定在纹理稍后可用后被错误复用。
+- 不包含 alpha、bindless、完整 PBR 光照、运行时材质热更新或 `.ductbundle` runtime 读取。
 
 ---
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/math/mat4.h"
+#include "engine/core/math/vec3.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 
 #include <cstdint>
@@ -23,6 +24,10 @@ struct DrawCommand {
     std::uint32_t materialSlot = 0;
     duct::rhi::DescriptorSetHandle materialDescriptorSet{};
     duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+    duct::math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
+    float normalScale = 1.0f;
+    float metallicFactor = 0.0f;
+    float roughnessFactor = 0.5f;
 };
 
 #if defined(_MSC_VER)

@@ -62,6 +62,8 @@ class MaterialResource : public ResourceBase {
 [[nodiscard]] auto WriteMaterialToBytes(const MaterialResource& material)
     -> Result<std::vector<std::byte>>;
 
+[[nodiscard]] auto ValidateMaterial(const MaterialResource& material) -> Result<void>;
+
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif

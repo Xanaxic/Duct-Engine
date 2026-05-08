@@ -235,13 +235,22 @@ auto SceneRenderPath::Create(duct::rhi::RHIDevice& device, const std::string& sh
         impl->set0DescriptorLayout = std::move(layoutResult).Unwrap();
     }
 
-    // Set 1: Material UBO (Fragment) + CombinedImageSampler (Fragment).
+    // Set 1: material UBO + albedo/normal/metallic-roughness/emissive samplers.
     {
-        std::array<duct::rhi::DescriptorBindingDesc, 2> set1Bindings{{
+        std::array<duct::rhi::DescriptorBindingDesc, 5> set1Bindings{{
             {.binding = 0,
              .type = duct::rhi::DescriptorType::UniformBuffer,
              .stages = duct::rhi::ShaderStageMask::Fragment},
             {.binding = 1,
+             .type = duct::rhi::DescriptorType::CombinedImageSampler,
+             .stages = duct::rhi::ShaderStageMask::Fragment},
+            {.binding = 2,
+             .type = duct::rhi::DescriptorType::CombinedImageSampler,
+             .stages = duct::rhi::ShaderStageMask::Fragment},
+            {.binding = 3,
+             .type = duct::rhi::DescriptorType::CombinedImageSampler,
+             .stages = duct::rhi::ShaderStageMask::Fragment},
+            {.binding = 4,
              .type = duct::rhi::DescriptorType::CombinedImageSampler,
              .stages = duct::rhi::ShaderStageMask::Fragment},
         }};

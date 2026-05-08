@@ -269,6 +269,29 @@ MakeTextureEntry(MockDevice& device,
     return entry;
 }
 
+[[nodiscard]] auto CreateMaterialLayout(MockDevice& device) -> duct::rhi::DescriptorLayoutHandle {
+    std::array<duct::rhi::DescriptorBindingDesc, 5> bindings{{
+        {.binding = 0,
+         .type = duct::rhi::DescriptorType::UniformBuffer,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+        {.binding = 1,
+         .type = duct::rhi::DescriptorType::CombinedImageSampler,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+        {.binding = 2,
+         .type = duct::rhi::DescriptorType::CombinedImageSampler,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+        {.binding = 3,
+         .type = duct::rhi::DescriptorType::CombinedImageSampler,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+        {.binding = 4,
+         .type = duct::rhi::DescriptorType::CombinedImageSampler,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+    }};
+    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    layoutDesc.bindings = bindings;
+    return std::move(device.CreateDescriptorLayout(layoutDesc)).Unwrap();
+}
+
 // ===========================================================================
 // U5: Fallback material entry
 // ===========================================================================
@@ -277,26 +300,13 @@ void TestFallbackMaterialEntry() {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
-    // Create a material descriptor layout (set=1 with 2 bindings).
-    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
-        {.binding = 0,
-         .type = duct::rhi::DescriptorType::UniformBuffer,
-         .stages = duct::rhi::ShaderStageMask::Fragment},
-        {.binding = 1,
-         .type = duct::rhi::DescriptorType::CombinedImageSampler,
-         .stages = duct::rhi::ShaderStageMask::Fragment},
-    }};
-    duct::rhi::DescriptorLayoutDesc layoutDesc;
-    layoutDesc.bindings = bindings;
-    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    assert(layoutResult.IsOk());
-    auto layout = std::move(layoutResult).Unwrap();
+    auto layout = CreateMaterialLayout(device);
 
     auto fallbackTex = MakeTextureEntry(device);
 
     duct::scene_renderer::GpuMaterialCache cache(device, *bridge, layout);
 
-    auto result = cache.GetFallbackEntry(fallbackTex);
+    auto result = cache.GetFallbackEntry(fallbackTex, fallbackTex, fallbackTex, fallbackTex);
     assert(result.IsOk());
     const auto& entry = result.Unwrap().get();
     assert(entry.materialUBO.IsValid());
@@ -308,7 +318,7 @@ void TestFallbackMaterialEntry() {
 
     // Second call reuses same entry.
     const auto descSetCountBefore = device.GetAllocDescSetCount();
-    auto r2 = cache.GetFallbackEntry(fallbackTex);
+    auto r2 = cache.GetFallbackEntry(fallbackTex, fallbackTex, fallbackTex, fallbackTex);
     assert(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
     assert(e2.descriptorSet == entry.descriptorSet);
@@ -323,17 +333,7 @@ void TestMaterialBindsAlbedoTexture() {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
-    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
-        {.binding = 0,
-         .type = duct::rhi::DescriptorType::UniformBuffer,
-         .stages = duct::rhi::ShaderStageMask::Fragment},
-        {.binding = 1,
-         .type = duct::rhi::DescriptorType::CombinedImageSampler,
-         .stages = duct::rhi::ShaderStageMask::Fragment},
-    }};
-    duct::rhi::DescriptorLayoutDesc layoutDesc;
-    layoutDesc.bindings = bindings;
-    auto layout = std::move(device.CreateDescriptorLayout(layoutDesc).Unwrap());
+    auto layout = CreateMaterialLayout(device);
 
     auto texEntry = MakeTextureEntry(device);
 
@@ -342,7 +342,7 @@ void TestMaterialBindsAlbedoTexture() {
     MaterialResource mat({0.5f, 0.2f, 0.8f, 1.0f}, 0.0f, 0.5f, 1.0f, {0.0f, 0.0f, 0.0f});
     auto handle = ResourceHandle<MaterialResource>{1, 1};
 
-    auto result = cache.GetOrUpload(handle, mat, texEntry);
+    auto result = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
     assert(result.IsOk());
     const auto& entry = result.Unwrap().get();
     assert(entry.materialUBO.IsValid());
@@ -361,17 +361,7 @@ void TestMaterialCacheHit() {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
-    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
-        {.binding = 0,
-         .type = duct::rhi::DescriptorType::UniformBuffer,
-         .stages = duct::rhi::ShaderStageMask::Fragment},
-        {.binding = 1,
-         .type = duct::rhi::DescriptorType::CombinedImageSampler,
-         .stages = duct::rhi::ShaderStageMask::Fragment},
-    }};
-    duct::rhi::DescriptorLayoutDesc layoutDesc;
-    layoutDesc.bindings = bindings;
-    auto layout = std::move(device.CreateDescriptorLayout(layoutDesc).Unwrap());
+    auto layout = CreateMaterialLayout(device);
 
     auto texEntry = MakeTextureEntry(device);
     duct::scene_renderer::GpuMaterialCache cache(device, *bridge, layout);
@@ -379,14 +369,14 @@ void TestMaterialCacheHit() {
     MaterialResource mat({1.0f, 0.0f, 0.0f, 1.0f}, 0.0f, 0.5f);
     auto handle = ResourceHandle<MaterialResource>{1, 1};
 
-    auto r1 = cache.GetOrUpload(handle, mat, texEntry);
+    auto r1 = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
     assert(r1.IsOk());
     const auto& e1 = r1.Unwrap().get();
 
     const auto allocBefore = device.GetAllocDescSetCount();
     const auto updateBefore = device.GetUpdateDescCount();
 
-    auto r2 = cache.GetOrUpload(handle, mat, texEntry);
+    auto r2 = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
     assert(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
 
@@ -404,17 +394,7 @@ void TestMaterialCacheKeyIncludesAlbedoIdentity() {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
-    std::array<duct::rhi::DescriptorBindingDesc, 2> bindings{{
-        {.binding = 0,
-         .type = duct::rhi::DescriptorType::UniformBuffer,
-         .stages = duct::rhi::ShaderStageMask::Fragment},
-        {.binding = 1,
-         .type = duct::rhi::DescriptorType::CombinedImageSampler,
-         .stages = duct::rhi::ShaderStageMask::Fragment},
-    }};
-    duct::rhi::DescriptorLayoutDesc layoutDesc;
-    layoutDesc.bindings = bindings;
-    auto layout = std::move(device.CreateDescriptorLayout(layoutDesc).Unwrap());
+    auto layout = CreateMaterialLayout(device);
 
     auto fallbackTex = MakeTextureEntry(device);
     auto uploadedTex = MakeTextureEntry(device, ResourceHandle<TextureResource>{2, 1});
@@ -423,11 +403,13 @@ void TestMaterialCacheKeyIncludesAlbedoIdentity() {
     MaterialResource mat({0.3f, 0.4f, 0.5f, 1.0f}, 0.0f, 0.5f);
     auto materialHandle = ResourceHandle<MaterialResource>{1, 1};
 
-    auto fallbackResult = cache.GetOrUpload(materialHandle, mat, fallbackTex);
+    auto fallbackResult =
+        cache.GetOrUpload(materialHandle, mat, fallbackTex, fallbackTex, fallbackTex, fallbackTex);
     assert(fallbackResult.IsOk());
     const auto& fallbackEntry = fallbackResult.Unwrap().get();
 
-    auto uploadedResult = cache.GetOrUpload(materialHandle, mat, uploadedTex);
+    auto uploadedResult =
+        cache.GetOrUpload(materialHandle, mat, uploadedTex, fallbackTex, fallbackTex, fallbackTex);
     assert(uploadedResult.IsOk());
     const auto& uploadedEntry = uploadedResult.Unwrap().get();
 
@@ -436,7 +418,8 @@ void TestMaterialCacheKeyIncludesAlbedoIdentity() {
     assert(cache.GetEntryCount() == 2);
 
     const auto allocBefore = device.GetAllocDescSetCount();
-    auto uploadedHit = cache.GetOrUpload(materialHandle, mat, uploadedTex);
+    auto uploadedHit =
+        cache.GetOrUpload(materialHandle, mat, uploadedTex, fallbackTex, fallbackTex, fallbackTex);
     assert(uploadedHit.IsOk());
     assert(uploadedHit.Unwrap().get().descriptorSet == uploadedEntry.descriptorSet);
     assert(device.GetAllocDescSetCount() == allocBefore);
