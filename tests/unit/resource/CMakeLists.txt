@@ -193,3 +193,29 @@ duct_set_target_warnings(duct_test_resource_load_request)
 
 add_test(NAME duct_test_resource_load_request COMMAND duct_test_resource_load_request)
 set_tests_properties(duct_test_resource_load_request PROPERTIES LABELS unit)
+
+add_executable(duct_test_resource_load_queue
+    test_resource_load_queue.cpp
+)
+
+target_link_libraries(duct_test_resource_load_queue PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_resource_load_queue)
+
+add_test(NAME duct_test_resource_load_queue COMMAND duct_test_resource_load_queue)
+set_tests_properties(duct_test_resource_load_queue PROPERTIES LABELS unit)
+
+add_executable(duct_test_load_plan
+    test_load_plan.cpp
+)
+
+target_link_libraries(duct_test_load_plan PRIVATE
+    duct_resource
+)
+
+duct_set_target_warnings(duct_test_load_plan)
+
+add_test(NAME duct_test_load_plan COMMAND duct_test_load_plan)
+set_tests_properties(duct_test_load_plan PROPERTIES LABELS unit)

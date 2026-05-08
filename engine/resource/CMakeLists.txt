@@ -3,11 +3,16 @@ add_library(duct_resource STATIC
     asset_manifest.cpp
     asset_registry.h
     asset_registry.cpp
+    load_plan.h
+    load_plan.cpp
     resource.cpp
     resource_base.h
     resource_base.cpp
     resource_handle.h
+    resource_load_queue.cpp
+    resource_load_queue.h
     resource_load_request.h
+    resource_load_status.h
     resource_ref.h
     resource_registry.h
     resource_registry.cpp
@@ -51,11 +56,16 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     asset_manifest.cpp
     asset_registry.h
     asset_registry.cpp
+    load_plan.h
+    load_plan.cpp
     resource.cpp
     resource_base.h
     resource_base.cpp
     resource_handle.h
+    resource_load_queue.cpp
+    resource_load_queue.h
     resource_load_request.h
+    resource_load_status.h
     resource_ref.h
     resource_registry.h
     resource_registry.cpp
