@@ -15,6 +15,19 @@
 
 namespace duct::scene_renderer {
 
+namespace {
+
+struct MaterialUniforms {
+    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+    duct::math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
+    duct::math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
+};
+
+static_assert(sizeof(MaterialUniforms) == 48);
+static_assert(alignof(MaterialUniforms) == 16);
+
+} // namespace
+
 GpuMaterialCache::GpuMaterialCache(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge,
                                    rhi::DescriptorLayoutHandle materialDescriptorLayout)
     : device_(&device), bridge_(&bridge), materialDescriptorLayout_(materialDescriptorLayout) {}
@@ -23,16 +36,30 @@ GpuMaterialCache::~GpuMaterialCache() {
     DestroyAll();
 }
 
-auto GpuMaterialCache::CreateEntry(const math::float4& baseColorFactor,
-                                   const GpuTextureEntry& albedoTexture)
+auto GpuMaterialCache::CreateEntry(const resource::MaterialResource& material,
+                                   const GpuTextureEntry& albedoTexture,
+                                   const GpuTextureEntry& normalTexture,
+                                   const GpuTextureEntry& metallicRoughnessTexture,
+                                   const GpuTextureEntry& emissiveTexture)
     -> Result<GpuMaterialEntry> {
 
     GpuMaterialEntry entry;
-    entry.baseColorFactor = baseColorFactor;
+    entry.baseColorFactor = material.GetAlbedoFactor();
+    entry.emissiveFactor = material.GetEmissiveFactor();
+    entry.normalScale = material.GetNormalScale();
+    entry.metallicFactor = material.GetMetallicFactor();
+    entry.roughnessFactor = material.GetRoughnessFactor();
 
-    // Create material UBO (16 bytes: vec4 baseColorFactor).
+    const MaterialUniforms uniforms{
+        .baseColorFactor = material.GetAlbedoFactor(),
+        .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
+                                   material.GetEmissiveFactor().z, material.GetNormalScale()},
+        .metallicRoughnessPadding = {material.GetMetallicFactor(), material.GetRoughnessFactor(),
+                                     0.0f, 0.0f},
+    };
+
     rhi::BufferDesc uboDesc;
-    uboDesc.size = sizeof(math::float4);
+    uboDesc.size = sizeof(MaterialUniforms);
     uboDesc.usage = rhi::BufferUsage::Uniform;
     uboDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
     uboDesc.debugName = "gpu_material_cache_ubo";
@@ -44,8 +71,7 @@ auto GpuMaterialCache::CreateEntry(const math::float4& baseColorFactor,
     }
     entry.materialUBO = std::move(uboResult).Unwrap();
 
-    // Upload baseColorFactor.
-    auto bytes = std::as_bytes(std::span{&baseColorFactor, 1});
+    auto bytes = std::as_bytes(std::span{&uniforms, 1});
     gpu::UploadRequest uploadReq;
     uploadReq.dst = entry.materialUBO;
     uploadReq.dstOffset = 0;
@@ -67,8 +93,8 @@ auto GpuMaterialCache::CreateEntry(const math::float4& baseColorFactor,
     }
     entry.descriptorSet = std::move(dsResult).Unwrap();
 
-    // Write descriptor bindings: binding 0 = material UBO, binding 1 = albedo texture+sampler.
-    std::array<rhi::DescriptorWrite, 2> writes{{
+    // Bind all material texture roles now; current shaders may still read only binding 1.
+    std::array<rhi::DescriptorWrite, 5> writes{{
         rhi::DescriptorWrite{
             .set = entry.descriptorSet,
             .binding = 0,
@@ -77,7 +103,7 @@ auto GpuMaterialCache::CreateEntry(const math::float4& baseColorFactor,
                 rhi::DescriptorBufferInfo{
                     .buffer = entry.materialUBO,
                     .offset = 0,
-                    .range = sizeof(math::float4),
+                    .range = sizeof(MaterialUniforms),
                 },
         },
         rhi::DescriptorWrite{
@@ -88,6 +114,36 @@ auto GpuMaterialCache::CreateEntry(const math::float4& baseColorFactor,
                 rhi::DescriptorImageInfo{
                     .texture = albedoTexture.texture,
                     .sampler = albedoTexture.sampler,
+                },
+        },
+        rhi::DescriptorWrite{
+            .set = entry.descriptorSet,
+            .binding = 2,
+            .type = rhi::DescriptorType::CombinedImageSampler,
+            .image =
+                rhi::DescriptorImageInfo{
+                    .texture = normalTexture.texture,
+                    .sampler = normalTexture.sampler,
+                },
+        },
+        rhi::DescriptorWrite{
+            .set = entry.descriptorSet,
+            .binding = 3,
+            .type = rhi::DescriptorType::CombinedImageSampler,
+            .image =
+                rhi::DescriptorImageInfo{
+                    .texture = metallicRoughnessTexture.texture,
+                    .sampler = metallicRoughnessTexture.sampler,
+                },
+        },
+        rhi::DescriptorWrite{
+            .set = entry.descriptorSet,
+            .binding = 4,
+            .type = rhi::DescriptorType::CombinedImageSampler,
+            .image =
+                rhi::DescriptorImageInfo{
+                    .texture = emissiveTexture.texture,
+                    .sampler = emissiveTexture.sampler,
                 },
         },
     }};
@@ -105,10 +161,17 @@ auto GpuMaterialCache::CreateEntry(const math::float4& baseColorFactor,
 
 auto GpuMaterialCache::GetOrUpload(resource::ResourceHandle<resource::MaterialResource> handle,
                                    const resource::MaterialResource& material,
-                                   const GpuTextureEntry& albedoTexture)
+                                   const GpuTextureEntry& albedoTexture,
+                                   const GpuTextureEntry& normalTexture,
+                                   const GpuTextureEntry& metallicRoughnessTexture,
+                                   const GpuTextureEntry& emissiveTexture)
     -> Result<std::reference_wrapper<const GpuMaterialEntry>> {
 
-    const MaterialKey key{.material = handle, .albedoTexture = albedoTexture.resourceHandle};
+    const MaterialKey key{.material = handle,
+                          .albedoTexture = albedoTexture.resourceHandle,
+                          .normalTexture = normalTexture.resourceHandle,
+                          .metallicRoughnessTexture = metallicRoughnessTexture.resourceHandle,
+                          .emissiveTexture = emissiveTexture.resourceHandle};
 
     // Check cache.
     auto it = cache_.find(key);
@@ -117,7 +180,14 @@ auto GpuMaterialCache::GetOrUpload(resource::ResourceHandle<resource::MaterialRe
     }
 
     // Create entry.
-    auto entryResult = CreateEntry(material.GetAlbedoFactor(), albedoTexture);
+    auto validation = resource::ValidateMaterial(material);
+    if (validation.IsErr()) {
+        return Result<std::reference_wrapper<const GpuMaterialEntry>>::Err(
+            validation.GetError(), std::string(validation.GetMessage()));
+    }
+
+    auto entryResult = CreateEntry(material, albedoTexture, normalTexture, metallicRoughnessTexture,
+                                   emissiveTexture);
     if (entryResult.IsErr()) {
         return Result<std::reference_wrapper<const GpuMaterialEntry>>::Err(
             entryResult.GetError(), std::string(entryResult.GetMessage()));
@@ -128,7 +198,10 @@ auto GpuMaterialCache::GetOrUpload(resource::ResourceHandle<resource::MaterialRe
         std::cref(emplacedIt->second));
 }
 
-auto GpuMaterialCache::GetFallbackEntry(const GpuTextureEntry& fallbackTexture)
+auto GpuMaterialCache::GetFallbackEntry(const GpuTextureEntry& albedoTexture,
+                                        const GpuTextureEntry& normalTexture,
+                                        const GpuTextureEntry& metallicRoughnessTexture,
+                                        const GpuTextureEntry& emissiveTexture)
     -> Result<std::reference_wrapper<const GpuMaterialEntry>> {
 
     if (fallbackCreated_) {
@@ -136,8 +209,9 @@ auto GpuMaterialCache::GetFallbackEntry(const GpuTextureEntry& fallbackTexture)
             std::cref(fallbackEntry_));
     }
 
-    const math::float4 whiteBaseColor{1.0f, 1.0f, 1.0f, 1.0f};
-    auto entryResult = CreateEntry(whiteBaseColor, fallbackTexture);
+    const resource::MaterialResource fallbackMaterial;
+    auto entryResult = CreateEntry(fallbackMaterial, albedoTexture, normalTexture,
+                                   metallicRoughnessTexture, emissiveTexture);
     if (entryResult.IsErr()) {
         return Result<std::reference_wrapper<const GpuMaterialEntry>>::Err(
             entryResult.GetError(), std::string(entryResult.GetMessage()));
@@ -172,6 +246,7 @@ void GpuMaterialCache::DestroyAll() noexcept {
         if (fallbackEntry_.materialUBO.IsValid()) {
             device_->DestroyBuffer(fallbackEntry_.materialUBO);
         }
+        fallbackEntry_ = {};
         fallbackCreated_ = false;
     }
 }

@@ -290,6 +290,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
     [[nodiscard]] auto GetSamplerDestroyed(std::uint32_t index) const -> bool {
         return index < samplers_.size() && samplers_[index].destroyed;
     }
+    [[nodiscard]] auto GetTextureStorage(duct::rhi::TextureHandle handle) const
+        -> const std::vector<std::byte>& {
+        assert(handle.IsValid());
+        assert(handle.index < textures_.size());
+        return textures_[handle.index].storage;
+    }
 
   private:
     std::vector<MockBuffer> buffers_{};
@@ -416,6 +422,58 @@ void TestFallbackEntryReused() {
     assert(device.GetTextureCreateCount() == texCountBefore);
 }
 
+void TestRoleSpecificFallbackEntries() {
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    duct::scene_renderer::GpuTextureCache cache(device, *bridge);
+
+    auto albedoResult =
+        cache.GetFallbackEntry(duct::scene_renderer::MaterialFallbackTexture::Albedo);
+    auto normalResult =
+        cache.GetFallbackEntry(duct::scene_renderer::MaterialFallbackTexture::Normal);
+    auto mrResult =
+        cache.GetFallbackEntry(duct::scene_renderer::MaterialFallbackTexture::MetallicRoughness);
+    auto emissiveResult =
+        cache.GetFallbackEntry(duct::scene_renderer::MaterialFallbackTexture::Emissive);
+
+    assert(albedoResult.IsOk());
+    assert(normalResult.IsOk());
+    assert(mrResult.IsOk());
+    assert(emissiveResult.IsOk());
+
+    const auto& albedo = albedoResult.Unwrap().get();
+    const auto& normal = normalResult.Unwrap().get();
+    const auto& mr = mrResult.Unwrap().get();
+    const auto& emissive = emissiveResult.Unwrap().get();
+
+    assert(albedo.texture != normal.texture);
+    assert(normal.texture != mr.texture);
+    assert(mr.texture != emissive.texture);
+
+    assert(
+        (device.GetTextureStorage(albedo.texture) ==
+         std::vector<std::byte>{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}}));
+    assert(
+        (device.GetTextureStorage(normal.texture) ==
+         std::vector<std::byte>{std::byte{128}, std::byte{128}, std::byte{255}, std::byte{255}}));
+    assert((device.GetTextureStorage(mr.texture) ==
+            std::vector<std::byte>{std::byte{255}, std::byte{255}, std::byte{0}, std::byte{255}}));
+    assert((device.GetTextureStorage(emissive.texture) ==
+            std::vector<std::byte>{std::byte{0}, std::byte{0}, std::byte{0}, std::byte{255}}));
+}
+
+void TestInvalidFallbackKindRejected() {
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    duct::scene_renderer::GpuTextureCache cache(device, *bridge);
+
+    auto result =
+        cache.GetFallbackEntry(static_cast<duct::scene_renderer::MaterialFallbackTexture>(255));
+    assert(result.IsErr());
+    assert(result.GetError() == ErrorCode::InvalidData);
+    assert(device.GetTextureCreateCount() == 0);
+}
+
 // ===========================================================================
 // U4: Upload failure cleans up the partially-created GPU texture
 // ===========================================================================
@@ -473,6 +531,8 @@ int main() {
     TestUploadValidTexture();
     TestTextureCacheHit();
     TestFallbackEntryReused();
+    TestRoleSpecificFallbackEntries();
+    TestInvalidFallbackKindRejected();
     TestUploadFailureCleansUpTexture();
     TestUnsupportedTextureFormatRejected();
     TestNonCopyableNonMovable();

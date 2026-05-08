@@ -371,7 +371,7 @@ void TestVisibleMeshEmitsDrawCommands() {
 
     // Set RenderViewData singleton
     (void)world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     // Mock device + bridge + cache
     MockDevice device;
@@ -433,7 +433,7 @@ void TestInvisibleEntitySkipped() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -489,7 +489,7 @@ void TestEntityMissingLocalToWorldNotIterated() {
     // Do NOT run ComputeWorldTransforms — entity won't have LocalToWorld
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -540,7 +540,7 @@ void TestNullMeshRefSkipped() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -659,7 +659,7 @@ void TestMultipleSubmeshesProduceMultipleDrawCommands() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -713,8 +713,8 @@ void TestRegisteredMaterialAndAlbedoProduceDrawMaterialData() {
 
     duct::resource::MaterialTextureSlots slots;
     slots.albedoMap.assetId = textureAssetId;
-    duct::resource::MaterialResource material(duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}, 0.0f,
-                                              0.5f, 1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
+    duct::resource::MaterialResource material(duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}, 0.2f,
+                                              0.8f, 1.25f, duct::math::float3{0.1f, 0.2f, 0.3f},
                                               slots);
 
     const auto materialPath = std::string{"/materials/blue"};
@@ -741,7 +741,7 @@ void TestRegisteredMaterialAndAlbedoProduceDrawMaterialData() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -759,6 +759,12 @@ void TestRegisteredMaterialAndAlbedoProduceDrawMaterialData() {
     assert(drawCommands.size() == 1);
     assert(drawCommands[0].materialDescriptorSet.IsValid());
     assert((drawCommands[0].baseColorFactor == duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}));
+    assert(drawCommands[0].metallicFactor == 0.2f);
+    assert(drawCommands[0].roughnessFactor == 0.8f);
+    assert(drawCommands[0].normalScale == 1.25f);
+    assert(drawCommands[0].emissiveFactor.x == 0.1f);
+    assert(drawCommands[0].emissiveFactor.y == 0.2f);
+    assert(drawCommands[0].emissiveFactor.z == 0.3f);
 }
 
 // ===========================================================================
@@ -800,7 +806,7 @@ void TestMaterialTypeMismatchReturnsError() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -854,8 +860,8 @@ void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
         duct::resource::MaterialTextureSlots slots;
         slots.albedoMap.assetId = textureAssetId;
         duct::resource::MaterialResource material(
-            duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.0f, 0.5f, 1.0f,
-            duct::math::float3{0.0f, 0.0f, 0.0f}, slots);
+            duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.4f, 0.6f, 1.5f,
+            duct::math::float3{0.2f, 0.1f, 0.0f}, slots);
         auto materialBytesResult = duct::resource::WriteMaterialToBytes(material);
         assert(materialBytesResult.IsOk());
         auto materialBytes = std::move(materialBytesResult).Unwrap();
@@ -907,7 +913,7 @@ void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
     cwt.OnUpdate();
 
     world.SetSingleton<duct::scene_renderer::RenderViewData>(
-        duct::scene_renderer::RenderViewData{});
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
 
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
@@ -925,6 +931,9 @@ void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
     assert(drawCommands.size() == 1);
     assert(drawCommands[0].materialDescriptorSet.IsValid());
     assert((drawCommands[0].baseColorFactor == duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}));
+    assert(drawCommands[0].metallicFactor == 0.4f);
+    assert(drawCommands[0].roughnessFactor == 0.6f);
+    assert(drawCommands[0].normalScale == 1.5f);
 
     RemoveTempDir(tempDir);
 }

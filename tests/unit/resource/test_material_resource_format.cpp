@@ -66,9 +66,12 @@ void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir) {
 auto MakeMaterialWithAlbedoRef() -> duct::resource::MaterialResource {
     duct::resource::MaterialTextureSlots slots;
     slots.albedoMap.assetId = duct::core::AssetId{0xDEADBEEF, 0xCAFEBABE};
+    slots.normalMap.assetId = duct::core::AssetId{0x11111111, 0x22222222};
+    slots.metallicRoughnessMap.assetId = duct::core::AssetId{0x33333333, 0x44444444};
+    slots.emissiveMap.assetId = duct::core::AssetId{0x55555555, 0x66666666};
     return duct::resource::MaterialResource(
-        duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.3f, 0.7f, 1.0f,
-        duct::math::float3{0.0f, 0.0f, 0.0f}, std::move(slots));
+        duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.3f, 0.7f, 1.5f,
+        duct::math::float3{0.1f, 0.2f, 0.3f}, std::move(slots));
 }
 
 auto MakeMaterialWithoutAlbedoRef() -> duct::resource::MaterialResource {
@@ -87,6 +90,17 @@ auto MakeValidBytesNoRef() -> std::vector<std::byte> {
     auto result = duct::resource::WriteMaterialToBytes(MakeMaterialWithoutAlbedoRef());
     assert(result.IsOk());
     return std::move(result).Unwrap();
+}
+
+auto MakeV0Bytes() -> std::vector<std::byte> {
+    auto bytes = MakeValidBytes();
+    bytes[4] = std::byte{1};
+
+    std::vector<std::byte> v0;
+    v0.reserve(64);
+    v0.insert(v0.end(), bytes.begin(), bytes.begin() + 48);
+    v0.insert(v0.end(), bytes.begin() + 72, bytes.begin() + 88);
+    return v0;
 }
 
 // M1: Roundtrip with albedo ref
@@ -110,6 +124,13 @@ void TestRoundtripWithAlbedoRef() {
 
     assert(loaded.GetAlbedoMap().assetId.hi == 0xDEADBEEF);
     assert(loaded.GetAlbedoMap().assetId.lo == 0xCAFEBABE);
+    assert(loaded.GetMetallicFactor() == 0.3f);
+    assert(loaded.GetRoughnessFactor() == 0.7f);
+    assert(loaded.GetNormalScale() == 1.5f);
+    assert(loaded.GetEmissiveFactor().x == 0.1f);
+    assert(loaded.GetNormalMap().assetId.hi == 0x11111111);
+    assert(loaded.GetMetallicRoughnessMap().assetId.lo == 0x44444444);
+    assert(loaded.GetEmissiveMap().assetId.lo == 0x66666666);
 }
 
 // M2: Roundtrip without albedo ref (null AssetId)
@@ -237,7 +258,7 @@ void TestLoadThroughResourceRegistry() {
 
 // M10: Defaults for non-serialized fields
 void TestDefaultsForNonSerializedFields() {
-    auto bytes = MakeValidBytes();
+    auto bytes = MakeV0Bytes();
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
     assert(loadResult.IsOk());
@@ -259,6 +280,12 @@ void TestDefaultsForNonSerializedFields() {
     assert(loaded.GetEmissiveMap().assetId.IsNull());
 }
 
+void TestWriterProducesV1ByDefault() {
+    auto bytes = MakeValidBytes();
+    assert(bytes.size() == 136);
+    assert(bytes[4] == std::byte{2});
+}
+
 } // namespace
 
 int main() {
@@ -272,5 +299,6 @@ int main() {
     TestSizeMismatch();
     TestLoadThroughResourceRegistry();
     TestDefaultsForNonSerializedFields();
+    TestWriterProducesV1ByDefault();
     return 0;
 }

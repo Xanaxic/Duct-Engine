@@ -1,12 +1,10 @@
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
+#include "engine/scene/components/camera_view.h"
 
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
 #include "engine/ecs/world.h"
-#include "engine/scene/components/hierarchy.h"
-#include "engine/scene/components/transform.h"
-#include "engine/scene/systems/compute_world_transforms.h"
 
 #include <cassert>
 #include <cmath>
@@ -15,254 +13,122 @@ namespace {
 
 using duct::math::float3;
 using duct::math::float4x4;
-using duct::math::kPi;
-using duct::math::Quat;
 
 // ===========================================================================
-// Active camera with LocalToWorld writes correct view/projection to RenderViewData singleton
+// SceneCameraView with hasActiveCamera=true converts to RenderViewData
 // ===========================================================================
 
-void TestActiveCameraWritesViewProjection() {
+void TestActiveCameraConvertsToRenderViewData() {
     duct::ecs::World world;
 
-    // Set up RenderViewport singleton
-    world.SetSingleton<duct::scene_renderer::RenderViewport>(
-        duct::scene_renderer::RenderViewport{16.0F / 9.0F});
+    // Set SceneCameraView with active camera data.
+    duct::scene::SceneCameraView sceneView;
+    sceneView.hasActiveCamera = true;
+    sceneView.cameraPosition = float3{1.0F, 2.0F, 3.0F};
+    world.SetSingleton<duct::scene::SceneCameraView>(sceneView);
 
-    // Create camera entity with Transform, TransformDirty, RenderCamera
-    auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
-
-    auto transformResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(transformResult.IsOk());
-    auto& transform = transformResult.Unwrap().get();
-    transform.position = float3{0.0F, 0.0F, 5.0F};
-
-    auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dirtyResult.IsOk());
-
-    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(entity);
-    assert(cameraResult.IsOk());
-    auto& camera = cameraResult.Unwrap().get();
-    camera.fovY = kPi / 4.0F;
-    camera.nearPlane = 0.1F;
-    camera.farPlane = 1000.0F;
-    camera.active = true;
-
-    // Compute world transforms to get LocalToWorld
-    duct::scene::ComputeWorldTransforms cwt(world);
-    cwt.OnUpdate();
-
-    // Verify LocalToWorld now exists
-    auto ltwResult = world.GetComponent<duct::scene::LocalToWorld>(entity);
-    assert(ltwResult.IsOk());
-
-    // Run render camera system
+    // Run RenderCameraSystem.
     duct::scene_renderer::RenderCameraSystem rcs(world);
     rcs.OnUpdate();
 
-    // Check RenderViewData was written
+    // Check RenderViewData.
     auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
     assert(vdResult.IsOk());
     const auto& vd = vdResult.Unwrap().get();
 
-    // View matrix should not be identity (camera at (0,0,5) looking -Z = center at (0,0,4))
-    assert(!(vd.viewMatrix == float4x4::Identity()));
-    // Projection should not be identity
-    assert(!(vd.projectionMatrix == float4x4::Identity()));
-    // VP should not be identity
-    assert(!(vd.viewProjectionMatrix == float4x4::Identity()));
-    // Camera position should be (0, 0, 5)
-    assert(std::abs(vd.cameraPosition.x - 0.0F) < 0.001F);
-    assert(std::abs(vd.cameraPosition.y - 0.0F) < 0.001F);
-    assert(std::abs(vd.cameraPosition.z - 5.0F) < 0.001F);
+    assert(vd.hasActiveCamera == true);
+    assert(std::abs(vd.cameraPosition.x - 1.0F) < 0.001F);
+    assert(std::abs(vd.cameraPosition.y - 2.0F) < 0.001F);
+    assert(std::abs(vd.cameraPosition.z - 3.0F) < 0.001F);
 }
 
 // ===========================================================================
-// No camera entity -> identity RenderViewData written
+// SceneCameraView with hasActiveCamera=false propagates to RenderViewData
 // ===========================================================================
 
-void TestNoCameraIdentityViewData() {
+void TestInactiveCameraPropagatesToRenderViewData() {
+    duct::ecs::World world;
+
+    // Set SceneCameraView with no active camera.
+    duct::scene::SceneCameraView sceneView;
+    sceneView.hasActiveCamera = false;
+    world.SetSingleton<duct::scene::SceneCameraView>(sceneView);
+
+    duct::scene_renderer::RenderCameraSystem rcs(world);
+    rcs.OnUpdate();
+
+    auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
+    assert(vdResult.IsOk());
+    const auto& vd = vdResult.Unwrap().get();
+    assert(vd.hasActiveCamera == false);
+}
+
+// ===========================================================================
+// Missing SceneCameraView singleton -> default identity RenderViewData
+// ===========================================================================
+
+void TestMissingSceneCameraViewDefaultRenderViewData() {
     duct::ecs::World world;
 
     duct::scene_renderer::RenderCameraSystem rcs(world);
     rcs.OnUpdate();
 
-    // RenderViewData should be set to identity
     auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
     assert(vdResult.IsOk());
     const auto& vd = vdResult.Unwrap().get();
+
+    assert(vd.hasActiveCamera == false);
     assert(vd.viewMatrix == float4x4::Identity());
     assert(vd.projectionMatrix == float4x4::Identity());
     assert(vd.viewProjectionMatrix == float4x4::Identity());
 }
 
 // ===========================================================================
-// Camera with active=false is ignored
+// SceneCameraView matrices are copied correctly to RenderViewData
 // ===========================================================================
 
-void TestInactiveCameraIsIgnored() {
+void TestSceneCameraViewMatricesCopiedToRenderViewData() {
     duct::ecs::World world;
 
-    auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
+    // Create non-identity matrices via a simple camera transform.
+    auto viewResult = float4x4::TryLookAt(
+        float3{0.0F, 0.0F, 5.0F}, float3{0.0F, 0.0F, 0.0F}, float3{0.0F, 1.0F, 0.0F});
+    assert(viewResult.IsOk());
+    auto viewMatrix = std::move(viewResult).Unwrap();
 
-    auto transformResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(transformResult.IsOk());
-    auto& transform = transformResult.Unwrap().get();
-    transform.position = float3{0.0F, 0.0F, 5.0F};
+    auto projResult = float4x4::TryPerspective(
+        duct::math::kPi / 4.0F, 16.0F / 9.0F, 0.1F, 1000.0F);
+    assert(projResult.IsOk());
+    auto projMatrix = std::move(projResult).Unwrap();
 
-    auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dirtyResult.IsOk());
+    duct::scene::SceneCameraView sceneView;
+    sceneView.hasActiveCamera = true;
+    sceneView.viewMatrix = viewMatrix;
+    sceneView.projectionMatrix = projMatrix;
+    sceneView.viewProjectionMatrix = projMatrix * viewMatrix;
+    sceneView.cameraPosition = float3{0.0F, 0.0F, 5.0F};
+    world.SetSingleton<duct::scene::SceneCameraView>(sceneView);
 
-    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(entity);
-    assert(cameraResult.IsOk());
-    auto& camera = cameraResult.Unwrap().get();
-    camera.active = false;
-
-    // Compute transforms
-    duct::scene::ComputeWorldTransforms cwt(world);
-    cwt.OnUpdate();
-
-    // Run render camera system
     duct::scene_renderer::RenderCameraSystem rcs(world);
     rcs.OnUpdate();
 
-    // Should have identity view data since camera is inactive
     auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
     assert(vdResult.IsOk());
     const auto& vd = vdResult.Unwrap().get();
-    assert(vd.viewMatrix == float4x4::Identity());
-    assert(vd.projectionMatrix == float4x4::Identity());
-    assert(vd.viewProjectionMatrix == float4x4::Identity());
-}
 
-// ===========================================================================
-// Camera without LocalToWorld is not found (ForEachEntityWith doesn't iterate it)
-// ===========================================================================
-
-void TestCameraWithoutLocalToWorldNotIterated() {
-    duct::ecs::World world;
-
-    auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
-
-    // Add Transform and RenderCamera, but NOT TransformDirty (so no LocalToWorld)
-    auto transformResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(transformResult.IsOk());
-    auto& transform = transformResult.Unwrap().get();
-    transform.position = float3{0.0F, 0.0F, 5.0F};
-
-    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(entity);
-    assert(cameraResult.IsOk());
-
-    // Do NOT run ComputeWorldTransforms, so no LocalToWorld
-
-    // Run render camera system
-    duct::scene_renderer::RenderCameraSystem rcs(world);
-    rcs.OnUpdate();
-
-    // Since no entity has both RenderCamera AND LocalToWorld, identity is written
-    auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
-    assert(vdResult.IsOk());
-    const auto& vd = vdResult.Unwrap().get();
-    assert(vd.viewMatrix == float4x4::Identity());
-    assert(vd.viewProjectionMatrix == float4x4::Identity());
-}
-
-// ===========================================================================
-// Invalid FOV (0 or >= pi) writes identity
-// ===========================================================================
-
-void TestInvalidFovWritesIdentity() {
-    duct::ecs::World world;
-
-    auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
-
-    auto transformResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(transformResult.IsOk());
-    auto& transform = transformResult.Unwrap().get();
-    transform.position = float3{0.0F, 0.0F, 5.0F};
-
-    auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dirtyResult.IsOk());
-
-    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(entity);
-    assert(cameraResult.IsOk());
-    auto& camera = cameraResult.Unwrap().get();
-    camera.fovY = 0.0F; // Invalid: must be in (0, pi)
-    camera.active = true;
-
-    // Compute transforms
-    duct::scene::ComputeWorldTransforms cwt(world);
-    cwt.OnUpdate();
-
-    // Run render camera system
-    duct::scene_renderer::RenderCameraSystem rcs(world);
-    rcs.OnUpdate();
-
-    // TryPerspective fails for fovY=0, camera skipped, identity written
-    auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
-    assert(vdResult.IsOk());
-    const auto& vd = vdResult.Unwrap().get();
-    assert(vd.viewMatrix == float4x4::Identity());
-    assert(vd.projectionMatrix == float4x4::Identity());
-    assert(vd.viewProjectionMatrix == float4x4::Identity());
-}
-
-// ===========================================================================
-// Missing RenderViewport singleton -> defaults to 16:9 aspect
-// ===========================================================================
-
-void TestMissingViewportDefaultsTo16by9() {
-    duct::ecs::World world;
-
-    auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
-
-    auto transformResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(transformResult.IsOk());
-    auto& transform = transformResult.Unwrap().get();
-    transform.position = float3{0.0F, 0.0F, 5.0F};
-
-    auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dirtyResult.IsOk());
-
-    auto cameraResult = world.AddComponent<duct::scene_renderer::RenderCamera>(entity);
-    assert(cameraResult.IsOk());
-    auto& camera = cameraResult.Unwrap().get();
-    camera.fovY = kPi / 4.0F;
-    camera.active = true;
-
-    // Deliberately do NOT set RenderViewport singleton
-
-    // Compute transforms
-    duct::scene::ComputeWorldTransforms cwt(world);
-    cwt.OnUpdate();
-
-    // Run render camera system
-    duct::scene_renderer::RenderCameraSystem rcs(world);
-    rcs.OnUpdate();
-
-    // Should still produce valid non-identity view/projection using 16:9 default aspect
-    auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
-    assert(vdResult.IsOk());
-    const auto& vd = vdResult.Unwrap().get();
-    assert(!(vd.viewMatrix == float4x4::Identity()));
-    assert(!(vd.projectionMatrix == float4x4::Identity()));
-    assert(!(vd.viewProjectionMatrix == float4x4::Identity()));
+    assert(vd.hasActiveCamera == true);
+    assert(vd.viewMatrix == viewMatrix);
+    assert(vd.projectionMatrix == projMatrix);
+    assert(vd.viewProjectionMatrix == (projMatrix * viewMatrix));
     assert(std::abs(vd.cameraPosition.z - 5.0F) < 0.001F);
 }
 
 } // namespace
 
 int main() {
-    TestActiveCameraWritesViewProjection();
-    TestNoCameraIdentityViewData();
-    TestInactiveCameraIsIgnored();
-    TestCameraWithoutLocalToWorldNotIterated();
-    TestInvalidFovWritesIdentity();
-    TestMissingViewportDefaultsTo16by9();
+    TestActiveCameraConvertsToRenderViewData();
+    TestInactiveCameraPropagatesToRenderViewData();
+    TestMissingSceneCameraViewDefaultRenderViewData();
+    TestSceneCameraViewMatricesCopiedToRenderViewData();
     return 0;
 }

@@ -5,22 +5,20 @@
 
 namespace duct::scene_renderer {
 
-struct RenderCamera {
-    float fovY = duct::math::kPi / 4.0F;
-    float nearPlane = 0.1F;
-    float farPlane = 1000.0F;
-    bool active = true;
-};
-
-struct RenderViewport {
-    float aspect = 16.0F / 9.0F;
-};
-
+// float4x4 has alignas(16); containing struct padding is benign by design.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
 struct RenderViewData {
+    bool hasActiveCamera = false;
     duct::math::float4x4 viewMatrix = duct::math::float4x4::Identity();
     duct::math::float4x4 projectionMatrix = duct::math::float4x4::Identity();
     duct::math::float4x4 viewProjectionMatrix = duct::math::float4x4::Identity();
     duct::math::float3 cameraPosition{};
 };
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 } // namespace duct::scene_renderer

@@ -172,7 +172,7 @@ ResourceHandle<Texture> brickTexture = resources.Load<Texture>("brick_albedo");
 |------|------|----------|----------|
 | `RawData` | 验证 VFS + Registry + trait 加载链路 | 从字节流构造资源，保留原始数据 | 类型化解析 |
 | `MeshResource` | Scene Renderer v0 的 CPU mesh 输入 | `StaticPbr` 顶点、`uint32` 索引、AABB、SubMesh、程序化构造；可通过 `duct_gpu_upload` 上传为 `GpuMeshBuffers` | 文件导入、自身持有 GPU buffer、LOD、meshlet、skinning |
-| `MaterialResource` | Scene Renderer v0 的 CPU material 输入 | albedo/metallic/roughness/normalScale/emissive 因子、程序化构造、`.ductmaterial` v0 二进制读写（baseColorFactor + albedoTextureAssetId） | normal/metallic/roughness/emissive 贴图序列化、材质图、GPU descriptor |
+| `MaterialResource` | Scene Renderer v0/v1 的 CPU material 输入 | albedo/metallic/roughness/normalScale/emissive 因子、程序化构造、`ValidateMaterial()`、`.ductmaterial` v1 二进制写出（所有因子 + albedo/normal/metallic-roughness/emissive AssetId），并严格读取 v0/v1 | 材质图、bindless 材质表、完整 PBR shader |
 | `TextureResource` | GPU 纹理输入 | width/height/format/pixels (CPU byte storage)、`.ducttexture` v0 二进制读写（RGBA8 UNorm/SRGB，28-byte header + pixel data） | GPU upload、streaming、mip/compression |
 
 #### Handle 生命周期状态机
