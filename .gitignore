@@ -19,6 +19,8 @@ CMakeSettings.json
 CMakeUserPresets.json
 
 # Compiler outputs
+__pycache__/
+*.pyc
 *.obj
 *.o
 *.lib
