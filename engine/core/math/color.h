@@ -46,7 +46,7 @@ struct Color {
         if (linear <= 0.0031308F) {
             return linear * 12.92F;
         }
-        return 1.055F * std::pow(linear, 1.0F / 2.4F) - 0.055F;
+        return 1.055F * Pow(linear, 1.0F / 2.4F) - 0.055F;
     }
 
     [[nodiscard]] static inline float SRGBToLinear(float srgb) {
@@ -54,7 +54,7 @@ struct Color {
         if (srgb <= 0.04045F) {
             return srgb / 12.92F;
         }
-        return std::pow((srgb + 0.055F) / 1.055F, 2.4F);
+        return Pow((srgb + 0.055F) / 1.055F, 2.4F);
     }
 
     // Named constructors
@@ -67,12 +67,12 @@ struct Color {
 
     // RGB ↔ HSV
     [[nodiscard]] static inline Color FromHSV(float h, float s, float v, float alpha = 1.0F) {
-        h = h - std::floor(h / 360.0F) * 360.0F;
+        h = h - Floor(h / 360.0F) * 360.0F;
         s = Clamp(s, 0.0F, 1.0F);
         v = Clamp(v, 0.0F, 1.0F);
 
         const float c = v * s;
-        const float x = c * (1.0F - std::abs(std::fmod(h / 60.0F, 2.0F) - 1.0F));
+        const float x = c * (1.0F - std::abs(FMod(h / 60.0F, 2.0F) - 1.0F));
         const float m = v - c;
 
         float r = 0, g = 0, b = 0;
@@ -114,7 +114,7 @@ struct Color {
         s = delta / maxC;
 
         if (maxC == r) {
-            h = 60.0F * std::fmod((g - b) / delta, 6.0F);
+            h = 60.0F * FMod((g - b) / delta, 6.0F);
         } else if (maxC == g) {
             h = 60.0F * ((b - r) / delta + 2.0F);
         } else {
@@ -198,7 +198,7 @@ struct Color {
 // Convert an exposure value (EV, as used in photography) to a linear multiplier.
 // exposure = 0 → multiplier = 1 (no change).
 [[nodiscard]] inline float ExposureToMultiplier(float exposure) {
-    return std::pow(2.0F, exposure);
+    return Exp2(exposure);
 }
 
 // Luminance using ITU-R BT.709 / sRGB primaries.

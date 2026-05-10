@@ -2,6 +2,7 @@
 
 #include "../error/result.h"
 #include "constants.h"
+#include "math_utils.h"
 #include "vec3.h"
 
 #include <algorithm>
@@ -25,9 +26,9 @@ namespace duct::math {
                 (-p0 + 3.0F * p1 - 3.0F * p2 + p3) * t3);
     }
 
-    float d01 = std::pow(std::abs(p1 - p0), alpha);
-    float d12 = std::pow(std::abs(p2 - p1), alpha);
-    float d23 = std::pow(std::abs(p3 - p2), alpha);
+    float d01 = Pow(std::abs(p1 - p0), alpha);
+    float d12 = Pow(std::abs(p2 - p1), alpha);
+    float d23 = Pow(std::abs(p3 - p2), alpha);
 
     if (d01 < kEpsilon)
         d01 = kEpsilon;
@@ -63,9 +64,9 @@ namespace duct::math {
         };
     }
 
-    float d01 = std::pow(Distance(p0, p1), alpha);
-    float d12 = std::pow(Distance(p1, p2), alpha);
-    float d23 = std::pow(Distance(p2, p3), alpha);
+    float d01 = Pow(Distance(p0, p1), alpha);
+    float d12 = Pow(Distance(p1, p2), alpha);
+    float d23 = Pow(Distance(p2, p3), alpha);
 
     if (d01 < kEpsilon)
         d01 = kEpsilon;

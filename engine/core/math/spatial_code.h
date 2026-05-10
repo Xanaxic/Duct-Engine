@@ -2,6 +2,7 @@
 
 #include "../error/result.h"
 #include "int3.h"
+#include "math_utils.h"
 #include "vec3.h"
 
 #include <cmath>
@@ -106,9 +107,9 @@ inline void Morton3DDecode(uint64_t code, uint64_t& x, uint64_t& y, uint64_t& z)
                                  "GridCoordFromWorld requires finite coordinates and cellSize > 0");
     }
 
-    const double gridX = std::floor(static_cast<double>(worldPos.x) / cellSize);
-    const double gridY = std::floor(static_cast<double>(worldPos.y) / cellSize);
-    const double gridZ = std::floor(static_cast<double>(worldPos.z) / cellSize);
+    const double gridX = Floor(static_cast<double>(worldPos.x) / cellSize);
+    const double gridY = Floor(static_cast<double>(worldPos.y) / cellSize);
+    const double gridZ = Floor(static_cast<double>(worldPos.z) / cellSize);
     constexpr double kMinInt = static_cast<double>(std::numeric_limits<int>::min());
     constexpr double kMaxInt = static_cast<double>(std::numeric_limits<int>::max());
 

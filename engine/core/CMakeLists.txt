@@ -8,30 +8,44 @@ add_library(duct_core STATIC
     error/error_code.h
     error/result.h
     hash/stable_type_hash.h
+    math/angle.h
+    math/bvh.h
     math/color.h
     math/constants.h
+    math/culling.h
     math/curves.h
     math/double2.h
     math/double3.h
     math/double4.h
     math/dual_quat.h
+    math/elementary.h
+    math/epsilon.h
+    math/fast_math.h
     math/geometry.h
     math/geometry_primitives.h
     math/int2.h
     math/int3.h
     math/int4.h
     math/intersections.h
+    math/large_world.h
     math/mat3.h
     math/mat4.h
     math/math.h
     math/math_utils.h
     math/noise.h
+    math/packing.h
+    math/picking.h
+    math/projection.h
     math/quat.h
     math/random.h
+    math/rect.h
+    math/sampling.h
     math/simd.h
     math/simd_math.h
     math/simd_math.cpp
+    math/spatial_code.h
     math/swizzle.h
+    math/transform.h
     math/vec2.h
     math/vec3.h
     math/vec4.h
@@ -98,30 +112,44 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     error/error_code.h
     error/result.h
     hash/stable_type_hash.h
+    math/angle.h
+    math/bvh.h
     math/color.h
     math/constants.h
+    math/culling.h
     math/curves.h
     math/double2.h
     math/double3.h
     math/double4.h
     math/dual_quat.h
+    math/elementary.h
+    math/epsilon.h
+    math/fast_math.h
     math/geometry.h
     math/geometry_primitives.h
     math/int2.h
     math/int3.h
     math/int4.h
     math/intersections.h
+    math/large_world.h
     math/math.h
     math/mat3.h
     math/mat4.h
     math/math_utils.h
     math/noise.h
+    math/packing.h
+    math/picking.h
+    math/projection.h
     math/quat.h
     math/random.h
+    math/rect.h
+    math/sampling.h
     math/simd.h
     math/simd_math.h
     math/simd_math.cpp
+    math/spatial_code.h
     math/swizzle.h
+    math/transform.h
     math/vec2.h
     math/vec3.h
     math/vec4.h

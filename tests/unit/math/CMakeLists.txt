@@ -34,6 +34,33 @@ duct_set_target_warnings(duct_test_math_utils)
 add_test(NAME duct_test_math_utils COMMAND duct_test_math_utils)
 set_tests_properties(duct_test_math_utils PROPERTIES LABELS unit)
 
+add_executable(duct_test_math_elementary
+    test_math_elementary.cpp
+)
+
+target_link_libraries(duct_test_math_elementary PRIVATE duct_core)
+duct_set_target_warnings(duct_test_math_elementary)
+add_test(NAME duct_test_math_elementary COMMAND duct_test_math_elementary)
+set_tests_properties(duct_test_math_elementary PROPERTIES LABELS unit)
+
+add_executable(duct_test_sampling
+    test_sampling.cpp
+)
+
+target_link_libraries(duct_test_sampling PRIVATE duct_core)
+duct_set_target_warnings(duct_test_sampling)
+add_test(NAME duct_test_sampling COMMAND duct_test_sampling)
+set_tests_properties(duct_test_sampling PROPERTIES LABELS unit)
+
+add_executable(duct_test_fast_math
+    test_fast_math.cpp
+)
+
+target_link_libraries(duct_test_fast_math PRIVATE duct_core)
+duct_set_target_warnings(duct_test_fast_math)
+add_test(NAME duct_test_fast_math COMMAND duct_test_fast_math)
+set_tests_properties(duct_test_fast_math PROPERTIES LABELS unit)
+
 add_executable(duct_test_mat3
     test_mat3.cpp
 )

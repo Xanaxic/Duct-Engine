@@ -1,0 +1,77 @@
+#include "engine/core/math/epsilon.h"
+#include "engine/core/math/sampling.h"
+
+#include <cassert>
+#include <cstdint>
+#include <limits>
+
+namespace {
+
+void TestLowDiscrepancySequences() {
+    using duct::ErrorCode;
+    using duct::math::float2;
+    using duct::math::Halton2D;
+    using duct::math::Hammersley2D;
+    using duct::math::NearlyEqual;
+    using duct::math::RadicalInverse;
+    using duct::math::RadicalInverseBase2;
+    using duct::math::TryHalton2D;
+    using duct::math::TryHammersley2D;
+    using duct::math::TryRadicalInverse;
+
+    assert(NearlyEqual(RadicalInverseBase2(0U), 0.0F));
+    assert(NearlyEqual(RadicalInverseBase2(1U), 0.5F));
+    assert(NearlyEqual(RadicalInverseBase2(2U), 0.25F));
+    assert(NearlyEqual(RadicalInverse(5U, 3U), 7.0F / 9.0F));
+    assert(RadicalInverseBase2(std::numeric_limits<std::uint32_t>::max()) < 1.0F);
+
+    assert(NearlyEqual(Halton2D(1U), float2{0.5F, 1.0F / 3.0F}));
+    assert(NearlyEqual(Halton2D(2U), float2{0.25F, 2.0F / 3.0F}));
+    assert(TryHalton2D(1U, 1U, 3U).GetError() == ErrorCode::InvalidData);
+
+    assert(NearlyEqual(Hammersley2D(0U, 4U), float2{0.0F, 0.0F}));
+    assert(NearlyEqual(Hammersley2D(1U, 4U), float2{0.25F, 0.5F}));
+    assert(NearlyEqual(Hammersley2D(2U, 4U), float2{0.5F, 0.25F}));
+    assert(NearlyEqual(Hammersley2D(3U, 4U), float2{0.75F, 0.75F}));
+    const std::uint32_t maxCount = std::numeric_limits<std::uint32_t>::max();
+    assert(Hammersley2D(maxCount - 1U, maxCount).x < 1.0F);
+
+    assert(TryRadicalInverse(0U, 1U).GetError() == ErrorCode::InvalidData);
+    assert(TryHammersley2D(4U, 4U).GetError() == ErrorCode::InvalidData);
+    assert(TryHammersley2D(0U, 0U).GetError() == ErrorCode::InvalidData);
+}
+
+void TestGeometricSamples() {
+    using duct::math::float2;
+    using duct::math::float3;
+    using duct::math::NearlyEqual;
+    using duct::math::SampleCosineHemisphere;
+    using duct::math::SampleUniformDiskConcentric;
+    using duct::math::SampleUniformHemisphere;
+    using duct::math::SampleUniformSphere;
+
+    const float2 centerDisk = SampleUniformDiskConcentric(float2{0.5F, 0.5F});
+    assert((centerDisk == float2{0.0F, 0.0F}));
+
+    const float2 disk = SampleUniformDiskConcentric(float2{1.0F, 0.5F});
+    assert(NearlyEqual(duct::math::LengthSquared(disk), 1.0F));
+
+    const float3 cosine = SampleCosineHemisphere(float2{0.5F, 0.5F});
+    assert(NearlyEqual(cosine, float3{0.0F, 0.0F, 1.0F}));
+
+    const float3 sphere = SampleUniformSphere(float2{0.5F, 0.0F});
+    assert(NearlyEqual(duct::math::LengthSquared(sphere), 1.0F));
+    assert(NearlyEqual(sphere.z, 0.0F));
+
+    const float3 hemisphere = SampleUniformHemisphere(float2{1.0F, 0.25F});
+    assert(NearlyEqual(duct::math::LengthSquared(hemisphere), 1.0F));
+    assert(hemisphere.z >= 0.0F);
+}
+
+} // namespace
+
+int main() {
+    TestLowDiscrepancySequences();
+    TestGeometricSamples();
+    return 0;
+}

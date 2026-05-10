@@ -1,8 +1,7 @@
 #pragma once
 
 #include "constants.h"
-
-#include <cmath>
+#include "elementary.h"
 
 namespace duct::math {
 
@@ -89,7 +88,7 @@ constexpr float4& operator/=(float4& lhs, float scalar) {
 }
 
 [[nodiscard]] inline float Length(float4 value) {
-    return std::sqrt(Dot(value, value));
+    return Sqrt(Dot(value, value));
 }
 
 [[nodiscard]] inline float4 Normalize(float4 value) {
@@ -140,15 +139,61 @@ constexpr float4& operator/=(float4& lhs, float scalar) {
 }
 
 [[nodiscard]] inline float4 Floor(float4 v) {
-    return {std::floor(v.x), std::floor(v.y), std::floor(v.z), std::floor(v.w)};
+    return {Floor(v.x), Floor(v.y), Floor(v.z), Floor(v.w)};
 }
 
 [[nodiscard]] inline float4 Ceil(float4 v) {
-    return {std::ceil(v.x), std::ceil(v.y), std::ceil(v.z), std::ceil(v.w)};
+    return {Ceil(v.x), Ceil(v.y), Ceil(v.z), Ceil(v.w)};
 }
 
 [[nodiscard]] inline float4 Round(float4 v) {
-    return {std::round(v.x), std::round(v.y), std::round(v.z), std::round(v.w)};
+    return {Round(v.x), Round(v.y), Round(v.z), Round(v.w)};
+}
+
+[[nodiscard]] inline float4 Sqrt(float4 v) {
+    return {Sqrt(v.x), Sqrt(v.y), Sqrt(v.z), Sqrt(v.w)};
+}
+
+[[nodiscard]] inline float4 Pow(float4 base, float exponent) {
+    return {Pow(base.x, exponent), Pow(base.y, exponent), Pow(base.z, exponent),
+            Pow(base.w, exponent)};
+}
+
+[[nodiscard]] inline float4 Pow(float4 base, float4 exponent) {
+    return {Pow(base.x, exponent.x), Pow(base.y, exponent.y), Pow(base.z, exponent.z),
+            Pow(base.w, exponent.w)};
+}
+
+[[nodiscard]] inline float4 Exp(float4 v) {
+    return {Exp(v.x), Exp(v.y), Exp(v.z), Exp(v.w)};
+}
+
+[[nodiscard]] inline float4 Exp2(float4 v) {
+    return {Exp2(v.x), Exp2(v.y), Exp2(v.z), Exp2(v.w)};
+}
+
+[[nodiscard]] inline float4 Log(float4 v) {
+    return {Log(v.x), Log(v.y), Log(v.z), Log(v.w)};
+}
+
+[[nodiscard]] inline float4 Log2(float4 v) {
+    return {Log2(v.x), Log2(v.y), Log2(v.z), Log2(v.w)};
+}
+
+[[nodiscard]] inline float4 Log10(float4 v) {
+    return {Log10(v.x), Log10(v.y), Log10(v.z), Log10(v.w)};
+}
+
+[[nodiscard]] inline float4 Sin(float4 v) {
+    return {Sin(v.x), Sin(v.y), Sin(v.z), Sin(v.w)};
+}
+
+[[nodiscard]] inline float4 Cos(float4 v) {
+    return {Cos(v.x), Cos(v.y), Cos(v.z), Cos(v.w)};
+}
+
+[[nodiscard]] inline float4 Tan(float4 v) {
+    return {Tan(v.x), Tan(v.y), Tan(v.z), Tan(v.w)};
 }
 
 } // namespace duct::math

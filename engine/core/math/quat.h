@@ -3,6 +3,7 @@
 #include "../error/result.h"
 #include "constants.h"
 #include "mat3.h"
+#include "math_utils.h"
 #include "vec3.h"
 
 #include <cmath>
@@ -28,9 +29,9 @@ struct Quat {
     [[nodiscard]] static inline Quat FromAxisAngle(float3 axis, float angle) {
         const float3 unitAxis = Normalize(axis);
         const float halfAngle = angle * 0.5F;
-        const float sinHalf = std::sin(halfAngle);
+        const float sinHalf = Sin(halfAngle);
         return {unitAxis.x * sinHalf, unitAxis.y * sinHalf, unitAxis.z * sinHalf,
-                std::cos(halfAngle)};
+                Cos(halfAngle)};
     }
 
     [[nodiscard]] static inline Quat FromEuler(float pitch, float yaw, float roll) {
@@ -53,7 +54,7 @@ struct Quat {
 
         const float trace = m00 + m11 + m22;
         if (trace > 0.0F) {
-            const float s = std::sqrt(trace + 1.0F) * 2.0F;
+            const float s = Sqrt(trace + 1.0F) * 2.0F;
             return {
                 (m21 - m12) / s,
                 (m02 - m20) / s,
@@ -63,7 +64,7 @@ struct Quat {
         }
 
         if (m00 > m11 && m00 > m22) {
-            const float s = std::sqrt(1.0F + m00 - m11 - m22) * 2.0F;
+            const float s = Sqrt(1.0F + m00 - m11 - m22) * 2.0F;
             return {
                 0.25F * s,
                 (m01 + m10) / s,
@@ -73,7 +74,7 @@ struct Quat {
         }
 
         if (m11 > m22) {
-            const float s = std::sqrt(1.0F + m11 - m00 - m22) * 2.0F;
+            const float s = Sqrt(1.0F + m11 - m00 - m22) * 2.0F;
             return {
                 (m01 + m10) / s,
                 0.25F * s,
@@ -82,7 +83,7 @@ struct Quat {
             };
         }
 
-        const float s = std::sqrt(1.0F + m22 - m00 - m11) * 2.0F;
+        const float s = Sqrt(1.0F + m22 - m00 - m11) * 2.0F;
         return {
             (m02 + m20) / s,
             (m12 + m21) / s,
@@ -92,7 +93,7 @@ struct Quat {
     }
 
     [[nodiscard]] inline Quat Normalized() const {
-        const float magnitude = std::sqrt(x * x + y * y + z * z + w * w);
+        const float magnitude = Sqrt(x * x + y * y + z * z + w * w);
         if (magnitude <= kEpsilon) {
             return Identity();
         }
@@ -135,12 +136,12 @@ struct Quat {
             return linear.Normalized();
         }
 
-        const float theta0 = std::acos(cosine);
+        const float theta0 = Acos(cosine);
         const float theta = theta0 * t;
-        const float sinTheta = std::sin(theta);
-        const float sinTheta0 = std::sin(theta0);
+        const float sinTheta = Sin(theta);
+        const float sinTheta0 = Sin(theta0);
 
-        const float s0 = std::cos(theta) - cosine * sinTheta / sinTheta0;
+        const float s0 = Cos(theta) - cosine * sinTheta / sinTheta0;
         const float s1 = sinTheta / sinTheta0;
 
         return {
@@ -296,7 +297,7 @@ struct Quat {
     }
 
     float3 axis = Normalize(Cross(f, t));
-    float angle = std::acos(cosTheta);
+    float angle = Acos(cosTheta);
     return Result<Quat>::Ok(Quat::FromAxisAngle(axis, angle).Normalized());
 }
 
@@ -312,15 +313,15 @@ inline void ToEuler(Quat q, float& pitch, float& yaw, float& roll) {
     q = q.Normalized();
     float sinRPitch = 2.0F * (q.w * q.x + q.y * q.z);
     float cosRPitch = 1.0F - 2.0F * (q.x * q.x + q.y * q.y);
-    pitch = std::atan2(sinRPitch, cosRPitch);
+    pitch = Atan2(sinRPitch, cosRPitch);
 
     float sinYaw = 2.0F * (q.w * q.y - q.x * q.z);
     sinYaw = sinYaw < -1.0F ? -1.0F : (sinYaw > 1.0F ? 1.0F : sinYaw);
-    yaw = std::asin(sinYaw);
+    yaw = Asin(sinYaw);
 
     float sinRRoll = 2.0F * (q.w * q.z + q.x * q.y);
     float cosRRoll = 1.0F - 2.0F * (q.y * q.y + q.z * q.z);
-    roll = std::atan2(sinRRoll, cosRRoll);
+    roll = Atan2(sinRRoll, cosRRoll);
 }
 
 // Decompose quaternion into swing (rotation off twist axis) and twist
@@ -361,8 +362,8 @@ inline void SwingTwistDecompose(Quat q, float3 twistAxis, Quat& swing, Quat& twi
         q.w = 1.0F;
     if (q.w < -1.0F)
         q.w = -1.0F;
-    angle = 2.0F * std::acos(q.w);
-    float sinHalf = std::sqrt(1.0F - q.w * q.w);
+    angle = 2.0F * Acos(q.w);
+    float sinHalf = Sqrt(1.0F - q.w * q.w);
     if (sinHalf <= kEpsilon) {
         return {1.0F, 0.0F, 0.0F}; // arbitrary axis for zero rotation
     }
@@ -378,7 +379,7 @@ inline void SwingTwistDecompose(Quat q, float3 twistAxis, Quat& swing, Quat& twi
         d = 1.0F;
     if (d < -1.0F)
         d = -1.0F;
-    return 2.0F * std::acos(std::abs(d));
+    return 2.0F * Acos(std::abs(d));
 }
 
 } // namespace duct::math

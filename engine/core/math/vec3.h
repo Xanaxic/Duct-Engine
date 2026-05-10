@@ -1,8 +1,7 @@
 #pragma once
 
 #include "constants.h"
-
-#include <cmath>
+#include "elementary.h"
 
 namespace duct::math {
 
@@ -85,7 +84,7 @@ constexpr float3& operator/=(float3& lhs, float scalar) {
 }
 
 [[nodiscard]] inline float Length(float3 value) {
-    return std::sqrt(Dot(value, value));
+    return Sqrt(Dot(value, value));
 }
 
 [[nodiscard]] inline float3 Normalize(float3 value) {
@@ -137,15 +136,59 @@ constexpr float3& operator/=(float3& lhs, float scalar) {
 }
 
 [[nodiscard]] inline float3 Floor(float3 v) {
-    return {std::floor(v.x), std::floor(v.y), std::floor(v.z)};
+    return {Floor(v.x), Floor(v.y), Floor(v.z)};
 }
 
 [[nodiscard]] inline float3 Ceil(float3 v) {
-    return {std::ceil(v.x), std::ceil(v.y), std::ceil(v.z)};
+    return {Ceil(v.x), Ceil(v.y), Ceil(v.z)};
 }
 
 [[nodiscard]] inline float3 Round(float3 v) {
-    return {std::round(v.x), std::round(v.y), std::round(v.z)};
+    return {Round(v.x), Round(v.y), Round(v.z)};
+}
+
+[[nodiscard]] inline float3 Sqrt(float3 v) {
+    return {Sqrt(v.x), Sqrt(v.y), Sqrt(v.z)};
+}
+
+[[nodiscard]] inline float3 Pow(float3 base, float exponent) {
+    return {Pow(base.x, exponent), Pow(base.y, exponent), Pow(base.z, exponent)};
+}
+
+[[nodiscard]] inline float3 Pow(float3 base, float3 exponent) {
+    return {Pow(base.x, exponent.x), Pow(base.y, exponent.y), Pow(base.z, exponent.z)};
+}
+
+[[nodiscard]] inline float3 Exp(float3 v) {
+    return {Exp(v.x), Exp(v.y), Exp(v.z)};
+}
+
+[[nodiscard]] inline float3 Exp2(float3 v) {
+    return {Exp2(v.x), Exp2(v.y), Exp2(v.z)};
+}
+
+[[nodiscard]] inline float3 Log(float3 v) {
+    return {Log(v.x), Log(v.y), Log(v.z)};
+}
+
+[[nodiscard]] inline float3 Log2(float3 v) {
+    return {Log2(v.x), Log2(v.y), Log2(v.z)};
+}
+
+[[nodiscard]] inline float3 Log10(float3 v) {
+    return {Log10(v.x), Log10(v.y), Log10(v.z)};
+}
+
+[[nodiscard]] inline float3 Sin(float3 v) {
+    return {Sin(v.x), Sin(v.y), Sin(v.z)};
+}
+
+[[nodiscard]] inline float3 Cos(float3 v) {
+    return {Cos(v.x), Cos(v.y), Cos(v.z)};
+}
+
+[[nodiscard]] inline float3 Tan(float3 v) {
+    return {Tan(v.x), Tan(v.y), Tan(v.z)};
 }
 
 [[nodiscard]] inline bool Refract(float3 i, float3 n, float eta, float3& result) {
@@ -154,7 +197,7 @@ constexpr float3& operator/=(float3& lhs, float scalar) {
     if (sinT2 > 1.0F) {
         return false; // Total internal reflection
     }
-    float cosT = std::sqrt(1.0F - sinT2);
+    float cosT = Sqrt(1.0F - sinT2);
     result = eta * i - (eta * cosI + cosT) * n;
     return true;
 }
@@ -166,7 +209,7 @@ constexpr float3& operator/=(float3& lhs, float scalar) {
     } else if (cosTheta > 1.0F) {
         cosTheta = 1.0F;
     }
-    return std::acos(cosTheta);
+    return Acos(cosTheta);
 }
 
 } // namespace duct::math

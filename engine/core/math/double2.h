@@ -1,9 +1,8 @@
 #pragma once
 
 #include "constants.h"
+#include "elementary.h"
 #include "vec2.h"
-
-#include <cmath>
 
 namespace duct::math {
 
@@ -76,7 +75,7 @@ constexpr double2& operator/=(double2& lhs, double scalar) {
 }
 
 [[nodiscard]] inline double Length(double2 value) {
-    return std::sqrt(Dot(value, value));
+    return Sqrt(Dot(value, value));
 }
 
 [[nodiscard]] inline double2 Normalize(double2 value) {
@@ -123,15 +122,59 @@ constexpr double2& operator/=(double2& lhs, double scalar) {
 }
 
 [[nodiscard]] inline double2 Floor(double2 v) {
-    return {std::floor(v.x), std::floor(v.y)};
+    return {Floor(v.x), Floor(v.y)};
 }
 
 [[nodiscard]] inline double2 Ceil(double2 v) {
-    return {std::ceil(v.x), std::ceil(v.y)};
+    return {Ceil(v.x), Ceil(v.y)};
 }
 
 [[nodiscard]] inline double2 Round(double2 v) {
-    return {std::round(v.x), std::round(v.y)};
+    return {Round(v.x), Round(v.y)};
+}
+
+[[nodiscard]] inline double2 Sqrt(double2 v) {
+    return {Sqrt(v.x), Sqrt(v.y)};
+}
+
+[[nodiscard]] inline double2 Pow(double2 base, double exponent) {
+    return {Pow(base.x, exponent), Pow(base.y, exponent)};
+}
+
+[[nodiscard]] inline double2 Pow(double2 base, double2 exponent) {
+    return {Pow(base.x, exponent.x), Pow(base.y, exponent.y)};
+}
+
+[[nodiscard]] inline double2 Exp(double2 v) {
+    return {Exp(v.x), Exp(v.y)};
+}
+
+[[nodiscard]] inline double2 Exp2(double2 v) {
+    return {Exp2(v.x), Exp2(v.y)};
+}
+
+[[nodiscard]] inline double2 Log(double2 v) {
+    return {Log(v.x), Log(v.y)};
+}
+
+[[nodiscard]] inline double2 Log2(double2 v) {
+    return {Log2(v.x), Log2(v.y)};
+}
+
+[[nodiscard]] inline double2 Log10(double2 v) {
+    return {Log10(v.x), Log10(v.y)};
+}
+
+[[nodiscard]] inline double2 Sin(double2 v) {
+    return {Sin(v.x), Sin(v.y)};
+}
+
+[[nodiscard]] inline double2 Cos(double2 v) {
+    return {Cos(v.x), Cos(v.y)};
+}
+
+[[nodiscard]] inline double2 Tan(double2 v) {
+    return {Tan(v.x), Tan(v.y)};
 }
 
 // Conversion

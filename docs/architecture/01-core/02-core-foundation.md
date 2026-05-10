@@ -35,7 +35,8 @@
 **列主序存储**：实现级约定以 `docs/engineering/math-conventions.md` 为准；当前 C++ 矩阵数组访问为 `m[column][row]`，内存为 `[col0, col1, col2, col3]`。这种布局与 Vulkan/GLSL 保持一致，确保 4×4 矩阵可按列主序直接传递给 GPU，无需在 CPU 端转置。
 
 **基础运算**：
-- 向量：`+ - * /`、`dot`、`cross`、`normalize`、`length`、`lerp`、`reflect`、`refract`、`min/max/clamp`、`abs`、`floor/ceil/round`。
+- 标量：`sqrt/invSqrt`、`pow/exp/log`、`sin/cos/tan`、`asin/acos/atan/atan2`、`floor/ceil/round/trunc/fmod`；默认遵循 `<cmath>` 的 domain 行为，安全 clamp 语义使用显式 `Safe*` API。
+- 向量：`+ - * /`、`dot`、`cross`、`normalize`、`length`、`lerp`、`reflect`、`refract`、`min/max/clamp`、`abs`、`floor/ceil/round`，并提供常用标量 elementary 函数的逐分量 overload。
 - 矩阵：转置 (Transpose)、逆 (Inverse)、行列式 (Determinant)、TRS (Translation, Rotation, Scale) 构造与分解。
 - 投影：针对 Vulkan 的 Y-down 坐标系优化的 `lookAt`、`perspective`、`ortho`。
 
@@ -94,6 +95,7 @@
   - **NEON**：针对 ARM 架构（如移动端、Apple Silicon）优化。
   - **Scalar Fallback**：纯 C++ 备选方案，确保在任何平台都能编译运行。
 - **覆盖范围**：重点优化 4x4 矩阵乘法、大量向量的批量变换、AABB 批量裁剪、视锥剔除计算。
+- **Fast Math**：近似三角函数、近似反平方根等放在显式 `duct::math::fast` 命名空间，不改变默认数学 API 的精确语义。
 - **实现细节**：使用 `alignas(16)` 或 `alignas(32)` 确保内存对齐，利用 `_mm_load_ps` 等指令实现极速加载。
 
 #### 随机数与噪声 (RNG & Noise)
@@ -103,6 +105,7 @@
   - **Xoshiro256+**：用于需要极长周期的场景，如大型程序化世界生成。
   - **特性**：支持种子设定（Seedable）、线程局部状态（Thread-local state），确保多线程下的确定性。
   - **分布函数**：提供均匀分布、正态分布、半球采样（Hemisphere Sampling）、圆盘采样（Disk Sampling）、余弦加权采样。
+  - **低差异采样**：提供 Radical Inverse、Halton、Hammersley 等确定性序列，用于 TAA jitter、环境采样和离线/工具侧采样。
 - **噪声函数**：
   - **Perlin Noise**：经典梯度噪声，用于地形生成。
   - **Simplex Noise**：更高性能、更少方向性伪影的噪声，适合实时生成。

@@ -4,6 +4,7 @@
 
 #include "constants.h"
 #include "mat3.h"
+#include "math_utils.h"
 #include "quat.h"
 #include "vec3.h"
 #include "vec4.h"
@@ -207,7 +208,7 @@ struct alignas(16) float4x4 {
                 "Perspective requires 0 < zNear < zFar for Vulkan depth [0, 1]");
         }
 
-        const float tanHalfFovY = std::tan(fovY * 0.5F);
+        const float tanHalfFovY = Tan(fovY * 0.5F);
 
         float4x4 projection{};
         projection.m[0][0] = 1.0F / (aspect * tanHalfFovY);

@@ -2,6 +2,7 @@
 
 #include "../error/result.h"
 #include "mat4.h"
+#include "math_utils.h"
 #include "quat.h"
 #include "vec3.h"
 
@@ -68,7 +69,7 @@ struct DualQuat {
     }
 
     [[nodiscard]] inline DualQuat Normalized() const {
-        float realLen = std::sqrt(Dot(real, real));
+        float realLen = Sqrt(Dot(real, real));
         if (realLen <= kEpsilon) {
             return Identity();
         }

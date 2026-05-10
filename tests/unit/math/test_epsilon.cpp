@@ -5,18 +5,28 @@
 #include <limits>
 
 int main() {
+    using duct::ErrorCode;
+    using duct::math::double2;
+    using duct::math::double3;
+    using duct::math::double4;
     using duct::math::float2;
     using duct::math::float3;
-    using duct::math::float4;
     using duct::math::float3x3;
+    using duct::math::float4;
     using duct::math::float4x4;
     using duct::math::IsFinite;
+    using duct::math::IsInf;
+    using duct::math::IsNaN;
     using duct::math::IsNormalized;
     using duct::math::NearlyEqual;
+    using duct::math::NormalizeOr;
     using duct::math::Quat;
     using duct::math::SafeAcos;
+    using duct::math::SafeDiv;
+    using duct::math::SafeRcp;
     using duct::math::SafeSqrt;
     using duct::math::Saturate;
+    using duct::math::TryNormalize;
 
     // --- NearlyEqual (scalar) ---
     assert(NearlyEqual(1.0F, 1.0F));
@@ -31,11 +41,25 @@ int main() {
     assert(NearlyEqual(1000.0F, 1000.1F, 1e-6F, 1e-3F));
     assert(!NearlyEqual(1000.0F, 1001.0F, 1e-6F, 1e-4F));
     assert(NearlyEqual(-1000.0F, -1000.1F, 1e-6F, 1e-3F));
+    assert(NearlyEqual(std::numeric_limits<float>::infinity(),
+                       std::numeric_limits<float>::infinity()));
+    assert(NearlyEqual(-std::numeric_limits<float>::infinity(),
+                       -std::numeric_limits<float>::infinity()));
+    assert(!NearlyEqual(std::numeric_limits<float>::infinity(), 1.0F));
+    assert(!NearlyEqual(std::numeric_limits<float>::quiet_NaN(),
+                        std::numeric_limits<float>::quiet_NaN()));
 
     // --- NearlyEqual (double) ---
     assert(NearlyEqual(1.0, 1.0));
     assert(!NearlyEqual(1.0, 1.0 + 1e-5));
     assert(NearlyEqual(1.0, 1.0 + 1e-13));
+    assert(NearlyEqual(std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::infinity()));
+    assert(NearlyEqual(-std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity()));
+    assert(!NearlyEqual(std::numeric_limits<double>::infinity(), 1.0));
+    assert(!NearlyEqual(std::numeric_limits<double>::quiet_NaN(),
+                        std::numeric_limits<double>::quiet_NaN()));
 
     // --- NearlyEqual (vector) ---
     assert(NearlyEqual(float2{1, 2}, float2{1, 2}));
@@ -43,6 +67,9 @@ int main() {
     assert(NearlyEqual(float3{1, 2, 3}, float3{1, 2, 3}));
     assert(!NearlyEqual(float3{1, 2, 3}, float3{1, 2, 4}));
     assert(NearlyEqual(float4{1, 2, 3, 4}, float4{1, 2, 3, 4}));
+    assert(NearlyEqual(double2{1.0, 2.0}, double2{1.0, 2.0 + 1e-13}));
+    assert(NearlyEqual(double3{1.0, 2.0, 3.0}, double3{1.0, 2.0, 3.0}));
+    assert(!NearlyEqual(double4{1.0, 2.0, 3.0, 4.0}, double4{1.0, 2.0, 3.0, 4.1}));
 
     // --- NearlyEqual (matrix) ---
     float3x3 m3a = float3x3::Identity();
@@ -87,6 +114,17 @@ int main() {
     assert(SafeSqrt(4.0F) == 2.0F);
     assert(SafeSqrt(0.0F) == 0.0F);
     assert(SafeSqrt(-1.0F) == 0.0F); // clamped to 0
+    assert(std::isnan(SafeSqrt(std::numeric_limits<float>::quiet_NaN())));
+    assert(std::isnan(SafeSqrt(-std::numeric_limits<float>::infinity())));
+
+    // --- Explicit safe division helpers ---
+    assert(SafeRcp(4.0F) == 0.25F);
+    assert(SafeRcp(0.0F, 7.0F) == 7.0F);
+    assert(SafeRcp(std::numeric_limits<float>::infinity(), 7.0F) == 7.0F);
+    assert(SafeDiv(10.0F, 2.0F) == 5.0F);
+    assert(SafeDiv(10.0F, 0.0F, -1.0F) == -1.0F);
+    assert(SafeDiv(10.0, 2.0) == 5.0);
+    assert(SafeDiv(10.0, 0.0, -2.0) == -2.0);
 
     // --- IsFinite ---
     assert(IsFinite(1.0F));
@@ -103,17 +141,35 @@ int main() {
     assert(!IsFinite(float3{0, std::numeric_limits<float>::quiet_NaN(), 0}));
 
     assert(IsFinite(float4{1, 2, 3, 4}));
+    assert(IsFinite(double2{1.0, 2.0}));
+    assert(!IsFinite(double2{1.0, std::numeric_limits<double>::quiet_NaN()}));
+    assert(IsFinite(double3{1.0, 2.0, 3.0}));
+    assert(!IsFinite(double4{1.0, 2.0, 3.0, std::numeric_limits<double>::infinity()}));
+
+    assert(IsNaN(std::numeric_limits<float>::quiet_NaN()));
+    assert(IsNaN(float3{0, std::numeric_limits<float>::quiet_NaN(), 0}));
+    assert(IsNaN(double4{0.0, 1.0, std::numeric_limits<double>::quiet_NaN(), 2.0}));
+    assert(!IsNaN(float4{1, 2, 3, 4}));
+
+    assert(IsInf(std::numeric_limits<float>::infinity()));
+    assert(IsInf(float2{std::numeric_limits<float>::infinity(), 0}));
+    assert(IsInf(double3{0.0, -std::numeric_limits<double>::infinity(), 0.0}));
+    assert(!IsInf(float3{1, 2, 3}));
 
     assert(IsFinite(Quat::Identity()));
     assert(!IsFinite(Quat{0, 0, std::numeric_limits<float>::infinity(), 1}));
+    assert(IsInf(Quat{0, 0, std::numeric_limits<float>::infinity(), 1}));
+    assert(IsNaN(Quat{0, std::numeric_limits<float>::quiet_NaN(), 0, 1}));
 
     assert(IsFinite(float3x3::Identity()));
     m3a.m[1][2] = std::numeric_limits<float>::quiet_NaN();
     assert(!IsFinite(m3a));
+    assert(IsNaN(m3a));
 
     assert(IsFinite(float4x4::Identity()));
     m4a.m[2][3] = std::numeric_limits<float>::infinity();
     assert(!IsFinite(m4a));
+    assert(IsInf(m4a));
 
     // --- IsNormalized ---
     assert(IsNormalized(float3{1, 0, 0}));
@@ -123,6 +179,31 @@ int main() {
 
     assert(IsNormalized(Quat::Identity()));
     assert(!IsNormalized(Quat{2, 0, 0, 0}));
+
+    // --- Explicit normalization choices ---
+    assert((NormalizeOr(float3{0, 0, 0}, float3{0, 1, 0}) == float3{0, 1, 0}));
+    assert(NearlyEqual(NormalizeOr(float3{0, 3, 0}, float3{1, 0, 0}), float3{0, 1, 0}));
+    assert((NormalizeOr(double2{0.0, 0.0}, double2{1.0, 0.0}) == double2{1.0, 0.0}));
+
+    auto normalized = TryNormalize(float3{0, 0, 5});
+    assert(normalized.IsOk());
+    assert(NearlyEqual(normalized.Unwrap(), float3{0, 0, 1}));
+
+    auto zeroNormalize = TryNormalize(float3{0, 0, 0});
+    assert(zeroNormalize.IsErr());
+    assert(zeroNormalize.GetError() == ErrorCode::InvalidData);
+
+    auto nonFiniteNormalize =
+        TryNormalize(double3{1.0, std::numeric_limits<double>::quiet_NaN(), 0.0});
+    assert(nonFiniteNormalize.IsErr());
+    assert(nonFiniteNormalize.GetError() == ErrorCode::InvalidData);
+
+    const double huge = std::numeric_limits<double>::max();
+    assert(
+        (NormalizeOr(double3{huge, huge, huge}, double3{0.0, 1.0, 0.0}) == double3{0.0, 1.0, 0.0}));
+    auto overflowNormalize = TryNormalize(double3{huge, huge, huge});
+    assert(overflowNormalize.IsErr());
+    assert(overflowNormalize.GetError() == ErrorCode::InvalidData);
 
     return 0;
 }

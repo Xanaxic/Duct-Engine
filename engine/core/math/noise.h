@@ -804,10 +804,10 @@ inline constexpr uint8_t kPerm[512] = {
 
 // Perlin Noise 2D
 [[nodiscard]] inline float PerlinNoise2D(float x, float y, uint32_t seed = 0) {
-    int X = static_cast<int>(std::floor(x)) & 255;
-    int Y = static_cast<int>(std::floor(y)) & 255;
-    x -= std::floor(x);
-    y -= std::floor(y);
+    int X = static_cast<int>(Floor(x)) & 255;
+    int Y = static_cast<int>(Floor(y)) & 255;
+    x -= Floor(x);
+    y -= Floor(y);
     float u = detail::Fade(x);
     float v = detail::Fade(y);
 
@@ -823,12 +823,12 @@ inline constexpr uint8_t kPerm[512] = {
 
 // Perlin Noise 3D
 [[nodiscard]] inline float PerlinNoise3D(float x, float y, float z, uint32_t seed = 0) {
-    int X = static_cast<int>(std::floor(x)) & 255;
-    int Y = static_cast<int>(std::floor(y)) & 255;
-    int Z = static_cast<int>(std::floor(z)) & 255;
-    x -= std::floor(x);
-    y -= std::floor(y);
-    z -= std::floor(z);
+    int X = static_cast<int>(Floor(x)) & 255;
+    int Y = static_cast<int>(Floor(y)) & 255;
+    int Z = static_cast<int>(Floor(z)) & 255;
+    x -= Floor(x);
+    y -= Floor(y);
+    z -= Floor(z);
     float u = detail::Fade(x);
     float v = detail::Fade(y);
     float w = detail::Fade(z);

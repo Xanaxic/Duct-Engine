@@ -1,8 +1,8 @@
 #pragma once
 
 #include "constants.h"
+#include "elementary.h"
 
-#include <cmath>
 #include <cstdint>
 
 namespace duct::math {
@@ -54,11 +54,11 @@ template <typename T>
 }
 
 [[nodiscard]] inline float Fract(float value) {
-    return value - std::floor(value);
+    return value - Floor(value);
 }
 
 [[nodiscard]] inline float Wrap(float value, float max) {
-    return value - max * std::floor(value / max);
+    return value - max * Floor(value / max);
 }
 
 [[nodiscard]] constexpr float MoveTowards(float current, float target, float maxDelta) {
@@ -72,7 +72,7 @@ template <typename T>
 
 [[nodiscard]] inline float PingPong(float t, float length) {
     float cycles = t / length;
-    float frac = cycles - std::floor(cycles);
+    float frac = cycles - Floor(cycles);
     bool goingUp = (static_cast<int>(cycles) % 2) == 0;
     return goingUp ? frac * length : (1.0F - frac) * length;
 }

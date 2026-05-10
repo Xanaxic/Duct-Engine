@@ -3,6 +3,7 @@
 #include "geometry.h"
 #include "geometry_primitives.h"
 #include "mat4.h"
+#include "math_utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,7 +49,7 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
         return false;
     }
 
-    const float sqrtDiscriminant = std::sqrt(discriminant);
+    const float sqrtDiscriminant = Sqrt(discriminant);
     float t0 = (-b - sqrtDiscriminant) / (2.0F * a);
     float t1 = (-b + sqrtDiscriminant) / (2.0F * a);
     if (t0 > t1) {
@@ -128,7 +129,7 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
         return false;
     }
 
-    const float sqrtDiscriminant = std::sqrt(discriminant);
+    const float sqrtDiscriminant = Sqrt(discriminant);
     const float invA = 1.0F / a;
 
     const float t0 = (-b - sqrtDiscriminant) * invA;
@@ -268,7 +269,7 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
         return false;
     }
 
-    const float cosAngle = std::cos(cone.angle);
+    const float cosAngle = Cos(cone.angle);
     const float cosAngleSquared = cosAngle * cosAngle;
     const float3 originOffset = ray.origin - cone.apex;
     const float directionOnAxis = Dot(ray.direction, unitDirection);
@@ -306,14 +307,14 @@ inline void ConsiderForwardHit(float candidate, float& nearest, bool& found) {
                 considerConeSide(-c / (2.0F * bHalf));
             }
         } else {
-            const float sqrtDiscriminant = std::sqrt(discriminant);
+            const float sqrtDiscriminant = Sqrt(discriminant);
             const float invA = 1.0F / a;
             considerConeSide((-bHalf - sqrtDiscriminant) * invA);
             considerConeSide((-bHalf + sqrtDiscriminant) * invA);
         }
     }
 
-    const float capRadius = cone.height * std::tan(cone.angle);
+    const float capRadius = cone.height * Tan(cone.angle);
     if (std::abs(directionOnAxis) > kEpsilon) {
         const float capHit = (cone.height - originOnAxis) / directionOnAxis;
         if (capHit >= 0.0F) {

@@ -16,7 +16,10 @@
 | `OBB`, `Capsule`, `Cylinder`, `Cone`, `Triangle` | `geometry_primitives.h` | 扩展几何基元 |
 | `Color` | `color.h` | 颜色工具 |
 | `Transform` | `transform.h` | TRS 变换 |
-| `NearlyEqual`, `IsFinite`, `IsNormalized` | `epsilon.h` | 数值比较/分类 |
+| Scalar elementary: `Sqrt`, `Pow`, `Exp`, `Log`, `Sin`, etc. | `elementary.h` | 默认 mirror `<cmath>` domain 行为 |
+| Component-wise elementary overloads | `vec*.h`, `double*.h` | float/double 向量逐分量 overload，不包含整数向量 |
+| `NearlyEqual`, `IsFinite`, `IsNaN`, `IsInf`, `IsNormalized` | `epsilon.h` | 数值比较/分类 |
+| `SafeAcos`, `SafeSqrt`, `SafeRcp`, `SafeDiv`, `NormalizeOr`, `TryNormalize` | `epsilon.h` | 显式安全语义，不替代默认 strict API |
 | `Center`, `Extents`, `Union`, `Contains`, `TransformAABB` | `geometry.h` | AABB 工具 |
 | `ClassifyAABBFrustum`, `ClassifySphereFrustum` | `geometry.h` | 视锥分类 |
 | `CullAABBs`, `CullSpheres` | `culling.h` | 批量剔除 |
@@ -28,12 +31,14 @@
 | `PerlinNoise2D/3D`, `SimplexNoise2D/3D`, `FBM2D/3D`, `RidgedNoise2D/3D`, `DomainWarp2D/3D` | `noise.h` | 噪声 |
 | `RGBToXYZ`, `XYZToRGB`, `Luminance709`, `Luminance2020`, `ExposureToMultiplier` | `color.h` | 颜色空间与曝光辅助 |
 | `PCG32`, `Xoshiro256Plus`, `Uniform*` | `random.h` | 随机数/分布 |
+| `RadicalInverse*`, `Halton2D`, `Hammersley2D`, `Sample*` | `sampling.h` | 低差异序列与确定性几何采样 |
 | `PackUnorm4x8`, `FloatToHalfBits`, `PackNormalOctahedral` | `packing.h` | GPU 打包 |
 | `Rect`, `IntRect`, `Viewport` | `rect.h` | 屏幕/UI 区域 |
 | `Morton2D/3DEncode/Decode`, `TryMorton2D/3DEncode` | `spatial_code.h` | 空间编码，坐标位宽已锁定 |
 | `WorldOrigin`, `TryToRelativeFloat`, `TryToWorldDouble` | `large_world.h` | 大世界坐标，offset 过大需 rebase |
 | `DegreesToRadians`, `RadiansToDegrees` | `angle.h` | 角度转换 |
-| Constants: `kPi`, `kEpsilon`, etc. | `constants.h` | 数学常量 |
+| `simd::Multiply`, `simd::Dot*`, `simd::Transform*`, `simd::Normalize3Batch` | `simd_math.h` | 显式 SIMD/scalar dispatch 热路径 |
+| Constants: `kPi`, `kPiD`, `kEpsilon`, `kEpsilonD`, etc. | `constants.h` | float/double 数学常量 |
 
 ## Experimental API
 
@@ -45,6 +50,7 @@
 | `CatmullRomSpline`, `CubicBezierSegment`, `HermiteSegment` | `curves.h` | 曲线对象化，API 可能调整 |
 | `TryBuildArcLengthTable`, `TrySampleByDistanceTable` | `curves.h` | 曲线查表采样，等待 Sequencer/Camera 侧使用反馈 |
 | `BlendNormalized` / `TryBlendNormalized` (span) | `dual_quat.h` | 动画接口，等待实际使用验证 |
+| `fast::*` | `fast_math.h` | 显式近似数学，误差阈值由测试锁定 |
 | `Try*` variants | multiple | 待退化策略统一后转 Stable |
 
 ## Internal Detail
