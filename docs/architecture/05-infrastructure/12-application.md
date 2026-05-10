@@ -9,7 +9,14 @@ Application 层是引擎的顶层生命周期管理器。它负责：
 3. **关闭流程编排**：按初始化的逆序安全销毁所有子系统
 4. **生命周期所有权**：持有 Platform、Window、RHI Device 的实例，控制其生存期
 
-在 Phase 0 中，Application 是粘合 L0（Platform）、L1（Core/Config/Profiler）和 L2a（RHI）的最外层。它尚不涉及 ECS、Physics、Scripting 等上层 —— 这些是 Phase 1+ 的工作。
+> 当前实现补充（2026-05-10）：Phase 2 runtime preview wiring 已收口到 Application。
+> `duct_application` 现在还拥有 ResourceRegistry、ECS World、SceneWorld、CameraSystem、
+> GPUResourceBridge 和 app-level `IRenderPath`。Scene preview sample wiring 位于
+> `engine/application/scene_preview_render_path.*`，不再由 `duct_scene_renderer` 持有。
+
+在 Phase 2 当前实现中，Application 是粘合 L0（Platform）、L1（Core/Config/Profiler）、
+L2 渲染基础设施以及当前 Engine Core runtime preview 系统的最外层。它可以依赖下层
+engine 模块并编排它们，但下层模块不得 include application 头文件或反向持有 Application 状态。
 
 ## 依赖
 
@@ -19,7 +26,15 @@ Application 层是引擎的顶层生命周期管理器。它负责：
 Application
 ├── duct_core        → config (EngineConfig 加载), log (日志), error (Result<T>), profiler (帧标记)
 ├── duct_platform    → Platform (创建/轮询), Window (渲染表面), Input (输入快照), Timer (帧计时), Event (事件类型)
-└── duct_rhi         → RHIDevice (Vulkan 设备), RHIConfig (设备配置), RHICommandList (提交命令)
+├── duct_rhi         → RHIDevice / RHIConfig / RHICommandList backend-neutral API
+├── duct_rhi_vulkan  → concrete Vulkan RHIDevice factory implementation
+├── duct_frame_graph → app render-path frame graph execution
+├── duct_gpu_bridge  → app-owned upload bridge shared by render paths
+├── duct_resource    → app-owned ResourceRegistry / AssetRegistry
+├── duct_ecs         → app-owned World
+├── duct_scene       → app-owned SceneWorld / transform systems / SceneCameraView
+├── duct_camera      → app-owned CameraSystem
+└── duct_scene_renderer → renderer core consumed by app-owned scene preview path
 ```
 
 ### Phase 1+ 规划依赖

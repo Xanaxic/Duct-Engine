@@ -5,6 +5,14 @@ Status: final planning baseline, reviewed against the repository on 2026-05-08.
 This plan continues after Phase 2 Batch 12. Batch 13 is this planning batch. The
 implementation batches below start at B14.
 
+> 2026-05-10 update: architecture-boundary closure landed before these batches.
+> Treat any older `SceneRenderPath` references below as the app-owned
+> `ScenePreviewRenderPath` in `engine/application/scene_preview_render_path.*`.
+> Any old `engine/rendering/scene_renderer/scene_render_path.*` task path now maps
+> to that application-owned preview path. `duct_camera`,
+> `duct_postprocess`, and `duct_rhi_vulkan` are real targets now, and
+> `duct_scene_renderer` no longer owns application scene-preview bootstrap.
+
 ## Objective
 
 Build the first durable Asset-to-Frame path:
@@ -32,6 +40,7 @@ Real targets in the repo today:
 - `duct_core`
 - `duct_platform`
 - `duct_rhi`
+- `duct_rhi_vulkan`
 - `duct_frame_graph`
 - `duct_gpu_bridge`
 - `duct_gpu_upload`
@@ -40,6 +49,8 @@ Real targets in the repo today:
 - `duct_resource`
 - `duct_scene`
 - `duct_scene_renderer`
+- `duct_postprocess`
+- `duct_camera`
 - `duct_application`
 - `duct_runtime`
 - `duct_editor`
@@ -48,8 +59,6 @@ Real targets in the repo today:
 
 Not real targets yet:
 
-- `duct_camera`
-- `duct_postprocess`
 - `duct_vfx`
 - `duct_weather`
 - `duct_physics`
@@ -71,7 +80,9 @@ Relevant landed Resource state:
 
 Relevant landed rendering state:
 
-- Camera is currently embedded in `duct_scene_renderer` as `RenderCamera`.
+- Camera v0 is a real `duct_camera` target; it writes `scene::SceneCameraView`.
+- `duct_scene_renderer` still owns renderer-side `RenderViewData` and
+  `RenderCameraSystem`, but no longer owns application scene-preview bootstrap.
 - `SceneRenderer` consumes `RenderViewData` singleton and emits draw commands.
 - Material GPU cache currently binds one albedo sampler and one material UBO.
 - `MaterialResource` already has factors and four texture refs in memory, but
@@ -459,7 +470,7 @@ duct_scene_renderer (L5)
 - Modify `engine/rendering/scene_renderer/render_camera_system.cpp`
 - Modify `engine/rendering/scene_renderer/render_camera.h`
 - Modify `engine/rendering/scene_renderer/scene_renderer.cpp`
-- Modify `engine/rendering/scene_renderer/scene_render_path.cpp`
+- Modify `engine/application/scene_preview_render_path.cpp`
 - Modify `tests/unit/rendering/test_render_camera_system.cpp`
 - Modify `tests/unit/rendering/test_scene_renderer.cpp`
 
@@ -807,7 +818,7 @@ Make renderer GPU material binding match the richer CPU material contract.
 - Modify `engine/rendering/scene_renderer/gpu_texture_cache.cpp`
 - Modify `engine/rendering/scene_renderer/draw_command.h`
 - Modify `engine/rendering/scene_renderer/scene_renderer.cpp`
-- Modify `engine/rendering/scene_renderer/scene_render_path.cpp`
+- Modify `engine/application/scene_preview_render_path.cpp`
 - Modify `tests/unit/rendering/test_scene_renderer.cpp`
 - Modify `docs/architecture/01-core/03c-rendering-scene.md`
 
@@ -982,8 +993,8 @@ keeping programmatic scene setup as a separate island.
 
 ### Write Scope
 
-- Modify `engine/rendering/scene_renderer/scene_render_path.cpp`
-- Modify `engine/rendering/scene_renderer/scene_render_path.h` if needed
+- Modify `engine/application/scene_preview_render_path.cpp`
+- Modify `engine/application/scene_preview_render_path.h` if needed
 - Modify relevant integration rendering tests
 - Update architecture docs if public setup changes
 

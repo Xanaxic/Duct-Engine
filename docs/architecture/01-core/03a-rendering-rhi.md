@@ -4,9 +4,14 @@
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
+> 当前实现补充（2026-05-10）：公共 RHI API 与 Vulkan backend 已拆为两个 CMake target。
+> `duct_rhi` 只编译 backend-neutral API/helper；`duct_rhi_vulkan` 编译
+> `engine/rendering/vulkan/vk_*` 并定义 `rhi::CreateRHIDevice(config, window)`。
+> 只有 application 和创建真实设备的 GPU/window integration tests 需要链接 `duct_rhi_vulkan`。
+
 ## 依赖
 
-- `01-platform.md` , 获取窗口 native handle 创建 VkSurface，处理窗口事件（Resize）。
+- `01-platform.md` , concrete Vulkan backend 获取窗口 native handle 创建 VkSurface，处理窗口事件（Resize）。
 - `02-core-foundation.md` , 使用 Math 库进行矩阵运算，Memory 库进行内存分配，Profiler 进行性能标记，Threading 进行多线程录制。
 - `05-infrastructure/error-policy.md` , `Result<T>` 返回类型、`ErrorCode` 枚举、错误处理合约。
 
