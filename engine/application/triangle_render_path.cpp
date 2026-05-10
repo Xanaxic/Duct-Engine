@@ -143,19 +143,19 @@ static auto CreateAndUploadVertexBuffer(rhi::RHIDevice& device, gpu::GPUResource
 
 // ── Create ────────────────────────────────────────────────────────
 
-auto TriangleRenderPath::Create(rhi::RHIDevice& device, const std::string& shaderDir)
+auto TriangleRenderPath::Create(EngineContext& context, const std::string& shaderDir)
     -> Result<std::unique_ptr<TriangleRenderPath>> {
+    auto contextResult = ValidateRenderDeviceContext(context);
+    if (contextResult.IsErr()) {
+        return Result<std::unique_ptr<TriangleRenderPath>>::Err(
+            contextResult.GetError(), std::string(contextResult.GetMessage()));
+    }
+
+    auto& device = *context.rhiDevice;
+    auto& bridge = *context.gpuBridge;
     auto path = std::make_unique<TriangleRenderPath>();
     path->impl_ = std::make_unique<Impl>();
     path->impl_->device = &device;
-
-    // Create GPU bridge.
-    auto bridgeResult = gpu::GPUResourceBridge::Create(device);
-    if (bridgeResult.IsErr()) {
-        return Result<std::unique_ptr<TriangleRenderPath>>::Err(
-            bridgeResult.GetError(), std::string(bridgeResult.GetMessage()));
-    }
-    path->bridge_ = std::move(bridgeResult).Unwrap();
 
     // Load shader modules.
     auto vertResult = LoadShaderModule(device, shaderDir, "triangle.vert.spv",
@@ -207,7 +207,7 @@ auto TriangleRenderPath::Create(rhi::RHIDevice& device, const std::string& shade
 
     // Create vertex buffer and upload data.
     auto vbData = std::as_bytes(std::span{kVertices});
-    auto vbResult = CreateAndUploadVertexBuffer(device, *path->bridge_, vbData);
+    auto vbResult = CreateAndUploadVertexBuffer(device, bridge, vbData);
     if (vbResult.IsErr()) {
         return Result<std::unique_ptr<TriangleRenderPath>>::Err(vbResult.GetError(),
                                                                 std::string(vbResult.GetMessage()));
@@ -223,6 +223,10 @@ auto TriangleRenderPath::Create(rhi::RHIDevice& device, const std::string& shade
 TriangleRenderPath::TriangleRenderPath() noexcept = default;
 
 TriangleRenderPath::~TriangleRenderPath() {
+    DestroyImpl();
+}
+
+void TriangleRenderPath::DestroyImpl() noexcept {
     if (!impl_ || !impl_->device)
         return;
 
@@ -232,14 +236,23 @@ TriangleRenderPath::~TriangleRenderPath() {
     device->DestroyPipelineLayout(impl_->pipelineLayout);
     device->DestroyShaderModule(impl_->fragShader);
     device->DestroyShaderModule(impl_->vertShader);
+    impl_->device = nullptr;
 
     DUCT_LOG_INFO(kLogCategory, "Triangle render path destroyed");
 }
 
 // ── BuildFrameGraph ───────────────────────────────────────────────
 
-void TriangleRenderPath::BuildFrameGraph(frame_graph::FrameGraph& graph) {
-    graph.AddPass({
+auto TriangleRenderPath::Name() const noexcept -> std::string_view {
+    return "triangle";
+}
+
+auto TriangleRenderPath::Tick(EngineContext&) -> Result<void> {
+    return Result<void>::Ok();
+}
+
+auto TriangleRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
+    context.frameGraph.AddPass({
         .name = "triangle",
         .type = frame_graph::PassType::Graphics,
         .execute = [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
@@ -291,6 +304,14 @@ void TriangleRenderPath::BuildFrameGraph(frame_graph::FrameGraph& graph) {
             return ctx.commandList.EndRendering();
         },
     });
+    return Result<void>::Ok();
+}
+
+void TriangleRenderPath::OnFramebufferResized(EngineContext&, std::uint32_t,
+                                              std::uint32_t) {}
+
+void TriangleRenderPath::Shutdown(EngineContext&) {
+    DestroyImpl();
 }
 
 } // namespace duct::app

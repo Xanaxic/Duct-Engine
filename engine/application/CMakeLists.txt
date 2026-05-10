@@ -2,8 +2,13 @@ add_library(duct_application STATIC
     application.cpp
     application.h
     application_internal.h
+    engine_context.h
+    engine_context.cpp
     game_loop.h
     game_loop.cpp
+    render_path.h
+    scene_preview_render_path.h
+    scene_preview_render_path.cpp
     textured_quad_render_path.h
     textured_quad_render_path.cpp
     triangle_render_path.h
@@ -25,8 +30,14 @@ target_link_libraries(duct_application PUBLIC
     duct_core
     duct_platform
     duct_rhi
+    duct_rhi_vulkan
     duct_frame_graph
     duct_gpu_bridge
+    duct_gpu_upload
+    duct_ecs
+    duct_resource
+    duct_scene
+    duct_camera
     duct_scene_renderer
 )
 
@@ -36,8 +47,13 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     application.cpp
     application.h
     application_internal.h
+    engine_context.h
+    engine_context.cpp
     game_loop.h
     game_loop.cpp
+    render_path.h
+    scene_preview_render_path.h
+    scene_preview_render_path.cpp
     textured_quad_render_path.h
     textured_quad_render_path.cpp
     triangle_render_path.h

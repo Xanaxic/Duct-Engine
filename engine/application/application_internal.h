@@ -5,32 +5,50 @@
 
 #include "application.h"
 
+#include "engine/application/engine_context.h"
+#include "engine/application/render_path.h"
+#include "engine/camera/camera_system.h"
 #include "engine/core/config/engine_config.h"
 #include "engine/core/error/result.h"
+#include "engine/core/io/vfs.h"
+#include "engine/ecs/world.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/timer.h"
 #include "engine/platform/window.h"
+#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 
 #include <memory>
 #include <string>
 
-namespace duct::scene_renderer { class SceneRenderPath; }
-
 namespace duct::app {
 
-class TriangleRenderPath;
-class TexturedQuadRenderPath;
+struct ApplicationRuntimeState {
+    io::VFS vfs;
+    resource::AssetRegistry assetRegistry;
+    std::unique_ptr<resource::ResourceRegistry> resourceRegistry;
+
+    ecs::World world;
+    std::unique_ptr<scene::SceneWorld> sceneWorld;
+    std::unique_ptr<scene::ComputeWorldTransforms> computeWorldTransforms;
+    std::unique_ptr<camera::CameraSystem> cameraSystem;
+
+    std::unique_ptr<gpu::GPUResourceBridge> gpuBridge;
+};
 
 struct Application::Impl {
     Impl(config::EngineConfig config, platform::Platform platform, platform::Window window,
          std::unique_ptr<rhi::RHIDevice> rhiDevice,
-         std::unique_ptr<TriangleRenderPath> trianglePath,
-         std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath,
-         std::unique_ptr<scene_renderer::SceneRenderPath> scenePath, bool renderingEnabled,
-         bool useTrianglePath, bool useTexturedQuadPath, bool useScenePath);
+         std::unique_ptr<ApplicationRuntimeState> runtimeState,
+         std::unique_ptr<IRenderPath> renderPath);
+
+    [[nodiscard]] auto BuildEngineContext() -> EngineContext;
 
     config::EngineConfig config_;
     platform::Platform platform_;
@@ -38,14 +56,9 @@ struct Application::Impl {
     platform::Input input_;
     platform::Timer timer_;
     std::unique_ptr<rhi::RHIDevice> rhiDevice_;
-    std::unique_ptr<TriangleRenderPath> trianglePath_;
-    std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath_;
-    std::unique_ptr<scene_renderer::SceneRenderPath> scenePath_;
+    std::unique_ptr<ApplicationRuntimeState> runtimeState_;
+    std::unique_ptr<IRenderPath> renderPath_;
     bool shouldQuit_ = false;
-    bool renderingEnabled_ = true;
-    bool useTrianglePath_ = false;
-    bool useTexturedQuadPath_ = false;
-    bool useScenePath_ = false;
 };
 
 } // namespace duct::app

@@ -1,9 +1,9 @@
 #include "application.h"
 #include "application_internal.h"
 #include "game_loop.h"
+#include "scene_preview_render_path.h"
 #include "textured_quad_render_path.h"
 #include "triangle_render_path.h"
-#include "engine/rendering/scene_renderer/scene_render_path.h"
 
 #include "engine/core/config/engine_config.h"
 #include "engine/core/error/error_code.h"
@@ -14,7 +14,11 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/timer.h"
 #include "engine/platform/window.h"
+#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 
 #include <string>
 #include <string_view>
@@ -30,16 +34,26 @@ static constexpr log::Category kLogCategory{"Application"};
 
 Application::Impl::Impl(config::EngineConfig config, platform::Platform platform,
                         platform::Window window, std::unique_ptr<rhi::RHIDevice> rhiDevice,
-                        std::unique_ptr<TriangleRenderPath> trianglePath,
-                        std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath,
-                        std::unique_ptr<scene_renderer::SceneRenderPath> scenePath,
-                        bool renderingEnabled, bool useTrianglePath, bool useTexturedQuadPath,
-                        bool useScenePath)
+                        std::unique_ptr<ApplicationRuntimeState> runtimeState,
+                        std::unique_ptr<IRenderPath> renderPath)
     : config_(std::move(config)), platform_(std::move(platform)), window_(std::move(window)),
-      rhiDevice_(std::move(rhiDevice)), trianglePath_(std::move(trianglePath)),
-      texturedQuadPath_(std::move(texturedQuadPath)), scenePath_(std::move(scenePath)),
-      renderingEnabled_(renderingEnabled), useTrianglePath_(useTrianglePath),
-      useTexturedQuadPath_(useTexturedQuadPath), useScenePath_(useScenePath) {}
+      rhiDevice_(std::move(rhiDevice)), runtimeState_(std::move(runtimeState)),
+      renderPath_(std::move(renderPath)) {}
+
+auto Application::Impl::BuildEngineContext() -> EngineContext {
+    return EngineContext{
+        .window = &window_,
+        .rhiDevice = rhiDevice_.get(),
+        .vfs = &runtimeState_->vfs,
+        .assetRegistry = &runtimeState_->assetRegistry,
+        .resourceRegistry = runtimeState_->resourceRegistry.get(),
+        .world = &runtimeState_->world,
+        .sceneWorld = runtimeState_->sceneWorld.get(),
+        .computeWorldTransforms = runtimeState_->computeWorldTransforms.get(),
+        .cameraSystem = runtimeState_->cameraSystem.get(),
+        .gpuBridge = runtimeState_->gpuBridge.get(),
+    };
+}
 
 namespace {
 
@@ -59,6 +73,35 @@ namespace {
     if (value == "on")
         return rhi::PresentMode::Fifo;
     return rhi::PresentMode::Mailbox;
+}
+
+auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::string& shaderDir)
+    -> Result<std::unique_ptr<IRenderPath>> {
+    if (mode == "triangle") {
+        auto result = TriangleRenderPath::Create(context, shaderDir);
+        if (result.IsErr()) {
+            return Result<std::unique_ptr<IRenderPath>>::Err(result.GetError(),
+                                                            std::string(result.GetMessage()));
+        }
+        return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
+    }
+    if (mode == "textured_quad") {
+        auto result = TexturedQuadRenderPath::Create(context, shaderDir);
+        if (result.IsErr()) {
+            return Result<std::unique_ptr<IRenderPath>>::Err(result.GetError(),
+                                                            std::string(result.GetMessage()));
+        }
+        return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
+    }
+    if (mode == "scene") {
+        auto result = ScenePreviewRenderPath::Create(context, shaderDir);
+        if (result.IsErr()) {
+            return Result<std::unique_ptr<IRenderPath>>::Err(result.GetError(),
+                                                            std::string(result.GetMessage()));
+        }
+        return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
+    }
+    return Result<std::unique_ptr<IRenderPath>>::Ok(nullptr);
 }
 
 } // namespace
@@ -140,59 +183,56 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         shaderDir = DUCT_SHADER_DIR;
     }
 
-    bool useTrianglePath = false;
-    std::unique_ptr<TriangleRenderPath> trianglePath;
-    bool useTexturedQuadPath = false;
-    std::unique_ptr<TexturedQuadRenderPath> texturedQuadPath;
-    bool useScenePath = false;
-    std::unique_ptr<scene_renderer::SceneRenderPath> scenePath;
+    auto runtimeState = std::make_unique<ApplicationRuntimeState>();
+    runtimeState->resourceRegistry =
+        std::make_unique<resource::ResourceRegistry>(runtimeState->vfs);
+    runtimeState->sceneWorld = std::make_unique<scene::SceneWorld>(runtimeState->world);
+    runtimeState->computeWorldTransforms =
+        std::make_unique<scene::ComputeWorldTransforms>(runtimeState->world);
+    runtimeState->cameraSystem = std::make_unique<camera::CameraSystem>(runtimeState->world);
 
-    // Create render paths based on mode.
+    std::unique_ptr<IRenderPath> renderPath;
+
     if (rhiDevice) {
-        if (config.rendering.mode == "triangle") {
-            auto triangleResult = TriangleRenderPath::Create(*rhiDevice, shaderDir);
-            if (triangleResult.IsErr()) {
-                DUCT_LOG_ERROR(kLogCategory, "Triangle render path creation failed: %s",
-                               std::string(triangleResult.GetMessage()).c_str());
-                return Result<Application>::Err(triangleResult.GetError(),
-                                                "Failed to create triangle render path: " +
-                                                    std::string(triangleResult.GetMessage()));
-            }
-            trianglePath = std::move(triangleResult).Unwrap();
-            useTrianglePath = true;
-            DUCT_LOG_INFO(kLogCategory, "Triangle render path created");
-        } else if (config.rendering.mode == "textured_quad") {
-            auto quadResult = TexturedQuadRenderPath::Create(*rhiDevice, shaderDir);
-            if (quadResult.IsErr()) {
-                DUCT_LOG_ERROR(kLogCategory, "Textured quad render path creation failed: %s",
-                               std::string(quadResult.GetMessage()).c_str());
-                return Result<Application>::Err(quadResult.GetError(),
-                                                "Failed to create textured quad render path: " +
-                                                    std::string(quadResult.GetMessage()));
-            }
-            texturedQuadPath = std::move(quadResult).Unwrap();
-            useTexturedQuadPath = true;
-            DUCT_LOG_INFO(kLogCategory, "Textured quad render path created");
-        } else if (config.rendering.mode == "scene") {
-            auto sceneResult = scene_renderer::SceneRenderPath::Create(*rhiDevice, shaderDir);
-            if (sceneResult.IsErr()) {
-                DUCT_LOG_ERROR(kLogCategory, "Scene render path creation failed: %s",
-                               std::string(sceneResult.GetMessage()).c_str());
-                return Result<Application>::Err(sceneResult.GetError(),
-                                                "Failed to create scene render path: " +
-                                                    std::string(sceneResult.GetMessage()));
-            }
-            scenePath = std::move(sceneResult).Unwrap();
-            useScenePath = true;
-            DUCT_LOG_INFO(kLogCategory, "Scene render path created");
+        auto bridgeResult = gpu::GPUResourceBridge::Create(*rhiDevice);
+        if (bridgeResult.IsErr()) {
+            return Result<Application>::Err(bridgeResult.GetError(),
+                                            "Failed to create GPU bridge: " +
+                                                std::string(bridgeResult.GetMessage()));
+        }
+        runtimeState->gpuBridge = std::move(bridgeResult).Unwrap();
+
+        EngineContext context{
+            .window = &window,
+            .rhiDevice = rhiDevice.get(),
+            .vfs = &runtimeState->vfs,
+            .assetRegistry = &runtimeState->assetRegistry,
+            .resourceRegistry = runtimeState->resourceRegistry.get(),
+            .world = &runtimeState->world,
+            .sceneWorld = runtimeState->sceneWorld.get(),
+            .computeWorldTransforms = runtimeState->computeWorldTransforms.get(),
+            .cameraSystem = runtimeState->cameraSystem.get(),
+            .gpuBridge = runtimeState->gpuBridge.get(),
+        };
+
+        auto pathResult = CreateRenderPath(config.rendering.mode, context, shaderDir);
+        if (pathResult.IsErr()) {
+            DUCT_LOG_ERROR(kLogCategory, "Render path creation failed: %s",
+                           std::string(pathResult.GetMessage()).c_str());
+            return Result<Application>::Err(pathResult.GetError(),
+                                            "Failed to create render path: " +
+                                                std::string(pathResult.GetMessage()));
+        }
+        renderPath = std::move(pathResult).Unwrap();
+        if (renderPath) {
+            DUCT_LOG_INFO(kLogCategory, "Render path '%s' created",
+                          std::string(renderPath->Name()).c_str());
         }
     }
 
     auto impl = std::make_unique<Impl>(std::move(config), std::move(plat), std::move(window),
-                                       std::move(rhiDevice), std::move(trianglePath),
-                                       std::move(texturedQuadPath), std::move(scenePath),
-                                       desc.enableRendering, useTrianglePath, useTexturedQuadPath,
-                                       useScenePath);
+                                       std::move(rhiDevice), std::move(runtimeState),
+                                       std::move(renderPath));
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
     return Result<Application>::Ok(Application(std::move(impl)));
@@ -223,9 +263,12 @@ Application::~Application() {
     // 1. Wait for GPU work, then destroy resources that borrow the RHI device.
     if (impl_->rhiDevice_) {
         impl_->rhiDevice_->WaitIdle();
-        impl_->texturedQuadPath_.reset();
-        impl_->trianglePath_.reset();
-        impl_->scenePath_.reset();
+        auto context = impl_->BuildEngineContext();
+        if (impl_->renderPath_) {
+            impl_->renderPath_->Shutdown(context);
+            impl_->renderPath_.reset();
+        }
+        impl_->runtimeState_->gpuBridge.reset();
         impl_->rhiDevice_.reset();
         DUCT_LOG_INFO(kLogCategory, "RHI device shut down");
     }

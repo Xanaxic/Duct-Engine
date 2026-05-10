@@ -12,8 +12,6 @@ add_library(duct_scene_renderer STATIC
     loaded_mesh_resolver.h
     scene_renderer.h
     scene_renderer.cpp
-    scene_render_path.h
-    scene_render_path.cpp
 )
 
 target_include_directories(duct_scene_renderer PUBLIC
@@ -49,6 +47,4 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     loaded_mesh_resolver.h
     scene_renderer.h
     scene_renderer.cpp
-    scene_render_path.h
-    scene_render_path.cpp
 )

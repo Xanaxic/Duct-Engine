@@ -1,0 +1,62 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+
+namespace duct::camera {
+class CameraSystem;
+} // namespace duct::camera
+
+namespace duct::ecs {
+class World;
+} // namespace duct::ecs
+
+namespace duct::gpu {
+class GPUResourceBridge;
+} // namespace duct::gpu
+
+namespace duct::io {
+class VFS;
+} // namespace duct::io
+
+namespace duct::platform {
+class Window;
+} // namespace duct::platform
+
+namespace duct::resource {
+class AssetRegistry;
+class ResourceRegistry;
+} // namespace duct::resource
+
+namespace duct::rhi {
+class RHIDevice;
+} // namespace duct::rhi
+
+namespace duct::scene {
+class ComputeWorldTransforms;
+class SceneWorld;
+} // namespace duct::scene
+
+namespace duct::app {
+
+// Non-owning view over application-owned engine services used by render paths.
+// Application::Impl owns the pointed-to objects and tears paths down first.
+struct EngineContext {
+    platform::Window* window = nullptr;
+    rhi::RHIDevice* rhiDevice = nullptr;
+
+    io::VFS* vfs = nullptr;
+    resource::AssetRegistry* assetRegistry = nullptr;
+    resource::ResourceRegistry* resourceRegistry = nullptr;
+
+    ecs::World* world = nullptr;
+    scene::SceneWorld* sceneWorld = nullptr;
+    scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
+    camera::CameraSystem* cameraSystem = nullptr;
+
+    gpu::GPUResourceBridge* gpuBridge = nullptr;
+};
+
+auto ValidateRenderDeviceContext(const EngineContext& context) -> Result<void>;
+auto ValidateRenderingContext(const EngineContext& context) -> Result<void>;
+
+} // namespace duct::app

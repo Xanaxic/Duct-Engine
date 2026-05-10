@@ -6,6 +6,7 @@ target_link_libraries(duct_test_vulkan_clear PRIVATE
     duct_core
     duct_platform
     duct_rhi
+    duct_rhi_vulkan
 )
 
 duct_set_target_warnings(duct_test_vulkan_clear)
@@ -24,6 +25,7 @@ target_link_libraries(duct_test_triangle_frame_graph PRIVATE
     duct_core
     duct_platform
     duct_rhi
+    duct_rhi_vulkan
     duct_frame_graph
 )
 
@@ -47,6 +49,7 @@ target_link_libraries(duct_test_gpu_mesh_upload_integration PRIVATE
     duct_core
     duct_platform
     duct_rhi
+    duct_rhi_vulkan
     duct_gpu_bridge
     duct_resource
     duct_gpu_upload
@@ -68,6 +71,7 @@ target_link_libraries(duct_test_textured_quad PRIVATE
     duct_core
     duct_platform
     duct_rhi
+    duct_rhi_vulkan
     duct_frame_graph
     duct_gpu_bridge
 )
@@ -90,9 +94,16 @@ add_executable(duct_test_scene_renderer_integration
 
 target_link_libraries(duct_test_scene_renderer_integration PRIVATE
     duct_core
+    duct_application
     duct_platform
     duct_rhi
+    duct_rhi_vulkan
     duct_frame_graph
+    duct_gpu_bridge
+    duct_resource
+    duct_ecs
+    duct_scene
+    duct_camera
     duct_scene_renderer
 )
 
@@ -116,6 +127,7 @@ target_link_libraries(duct_test_scene_renderer_e2e PRIVATE
     duct_core
     duct_platform
     duct_rhi
+    duct_rhi_vulkan
     duct_gpu_bridge
     duct_resource
     duct_gpu_upload
@@ -139,6 +151,7 @@ target_link_libraries(duct_test_textured_material_draw PRIVATE
     duct_core
     duct_platform
     duct_rhi
+    duct_rhi_vulkan
     duct_gpu_bridge
     duct_resource
     duct_scene_renderer

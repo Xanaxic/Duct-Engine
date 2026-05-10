@@ -135,6 +135,17 @@ static void TestShaderDirParsing() {
     std::filesystem::remove(path);
 }
 
+static void TestSceneRenderModeParsing() {
+    const auto path = MakeTempPath("duct_engine_config_scene_mode.toml");
+    WriteFile(path,
+        "[rendering]\n"
+        "mode = \"scene\"\n");
+    auto result = LoadEngineConfig(path.string().c_str());
+    assert(result.IsOk());
+    assert(result.Unwrap().rendering.mode == "scene");
+    std::filesystem::remove(path);
+}
+
 static void TestEmptyShaderDirReturnsError() {
     const auto path = MakeTempPath("duct_engine_config_empty_shader_dir.toml");
     WriteFile(path,
@@ -166,6 +177,7 @@ int main() {
     TestMalformedValuesReturnError();
     TestInvalidVsyncReturnsError();
     TestShaderDirParsing();
+    TestSceneRenderModeParsing();
     TestEmptyShaderDirReturnsError();
 
     std::printf("All EngineConfig tests passed.\n");
