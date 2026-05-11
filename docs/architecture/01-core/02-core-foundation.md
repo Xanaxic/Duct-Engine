@@ -201,6 +201,53 @@
   - 针对 Device Local 内存的异步传输。
   - 支持批量提交传输请求，并在 Job System 中触发完成回调。
 
+### 2.5 Containers and Engine Data Structures
+
+**设计原则**：Duct Engine 不以“替换标准库”为目标。默认代码优先使用 C++ 标准库容器，只有在热路径、生命周期模型、内存追踪或句柄语义确实需要时，才引入引擎专用容器或第三方高性能容器。容器选择必须服从数据布局、分配次数、缓存局部性和 API 边界，而不是简单以 `std` / 非 `std` 划线。
+
+#### 默认容器策略
+
+- **默认使用标准库**：
+  - `std::vector`：普通动态 owning 数组、测试数据、工具链、初始化流程、非热路径批量数据。
+  - `std::string`：普通 owning 字符串。
+  - `std::unordered_map` / `std::map`：非热路径查找表、注册表、构建期或加载期索引。
+  - `std::span` / `std::string_view`：公共 API 的非 owning 视图。
+- **禁止全仓库机械替换**：不得为了“性能感”把所有 `std::vector`、`std::string`、`std::unordered_map` 替换为 EASTL 或自研容器。替换必须有热路径、分配行为、缓存布局或 profiling 依据。
+- **先优化生命周期和布局**：在替换容器前，优先检查 `reserve`、容量复用、帧内 arena、SoA/AoS 布局、批量访问顺序和所有权边界。
+
+#### Public API 边界
+
+- 公共接口应尽量暴露稳定语义，而不是具体 owning 容器实现：
+  - 数组输入/输出优先使用 `std::span<T>` / `std::span<const T>`。
+  - 字符串输入优先使用 `std::string_view`。
+  - 长生命周期对象引用优先使用引擎 handle / ID / `ResourceRef<T>` / `EntityHandle`。
+  - 描述结构 (`*Desc`) 保持纯数据字段，不承诺内部容器存储策略。
+- 除非模块契约本身要求调用方拥有容器，否则避免在跨模块 public API 中直接暴露 `std::vector<T>` 或第三方容器类型。这样后续可以把内部实现切换到 EASTL、自研容器或 allocator-aware 容器，而不破坏 API。
+
+#### 引擎专用数据结构候选
+
+以下结构属于“按需求实现/引入”，不是 Phase 0/1 必须一次性补齐：
+
+| 数据结构 | 典型用途 | 触发条件 |
+|----------|----------|----------|
+| `SlotMap<T>` / `HandlePool<T>` | Resource、Scene、Editor 对象表；generation handle 防悬空引用 | 需要稳定 handle、可复用槽位、检测过期引用 |
+| `FixedVector<T, N>` | 小固定上限数组，如少量 attachments、pass handles、局部批处理 | 上限明确，避免堆分配有实际收益 |
+| `SmallVector<T, N>` | 常见小尺寸、偶发溢出的数组 | profiling 显示小数组堆分配频繁 |
+| `RingBuffer<T>` | 日志缓冲、事件队列、上传队列、frame history | FIFO/环形复用语义清晰 |
+| `FrameVector<T>` / arena-backed array | 每帧临时列表，如 visible instances、render items、临时排序结果 | 数据生命周期严格不跨帧 |
+| `ObjectPool<T>` / `FreeList<T>` | 高频创建/销毁对象，如命令、任务、临时节点 | 分配 churn 成为瓶颈，且对象大小稳定 |
+
+#### EASTL / 第三方容器策略
+
+- EASTL 可以作为未来的候选容器库，但不得作为当前默认全局依赖引入。
+- 若引入 EASTL，必须先完成 `duct::memory::Allocator` 到 EASTL allocator 的 adapter，并保证统计、debugName、profiling 能进入引擎内存追踪体系。
+- EASTL 类型应优先隐藏在 `duct::container` 或 `duct::core` 的别名/薄封装之后，例如 `duct::Vector<T>`、`duct::String`。业务模块不应到处直接写 `eastl::vector`，避免未来替换成本扩散。
+- EASTL 的使用范围应优先限制在：
+  - 渲染命令、Frame Graph 编译结果、GPU upload 批处理等每帧热路径。
+  - Job System 队列、日志 ring buffer、事件分发等低延迟基础设施。
+  - Resource/Scene/Editor 中经 profiling 证明标准容器分配行为不合适的内部表。
+- 未经 profiling 或明确生命周期需求证明，标准库容器是默认选择。
+
 ---
 
 ### 3. Job System
@@ -518,6 +565,41 @@ namespace duct::memory {
 }
 ```
 
+### 2.5 Container API
+
+容器 API 以“稳定语义 + 可替换实现”为目标。当前阶段不要求立刻实现完整自研容器库；如后续引入 EASTL 或自研容器，必须先通过 Core Foundation 的容器封装层和 allocator adapter 进入工程。
+
+```cpp
+namespace duct::container {
+    // Implementation may be std::vector, EASTL, or a custom vector.
+    // Public module APIs should still prefer std::span for borrowed array views.
+    template <typename T>
+    using Vector = /* implementation-defined */;
+
+    template <typename T, size_t InlineCapacity>
+    class SmallVector;
+
+    template <typename T, size_t Capacity>
+    class FixedVector;
+
+    template <typename T>
+    class RingBuffer;
+
+    template <typename T>
+    class SlotMap;
+
+    template <typename T>
+    class ObjectPool;
+}
+```
+
+**使用规则**：
+
+- 新代码默认使用标准库容器，除非该模块已经有明确的 `duct::container` 约定。
+- `duct::container::*` 类型优先用于模块内部热路径，不作为跨层 ABI 承诺。
+- 跨模块数组视图仍优先使用 `std::span`，字符串输入仍优先使用 `std::string_view`。
+- 第三方容器不得绕过 `duct::memory` 分配器体系直接进入热路径。
+
 ### 3. Job System API
 
 ```cpp
@@ -640,6 +722,16 @@ namespace duct::config {
 | **保护带 (Guard Bands)** | 在 Debug 模式下有效检测堆溢出，提升开发效率。 |
 | **GPU 环形缓冲区** | 解决 CPU-GPU 同步瓶颈，实现常量数据的无锁更新。 |
 | **分配器注入** | 强制所有子系统通过接口获取内存，实现 100% 的内存可追踪性。 |
+
+### 2.5 容器与数据结构决策
+
+| 决策 | 理由 |
+|------|------|
+| **标准库作为默认容器** | `std::vector` 等连续容器在普通路径足够可靠，默认使用可降低依赖、调试和维护成本。 |
+| **性能容器按证据引入** | 容器替换必须基于热路径、分配 churn、缓存布局或 profiling 证据，避免把工程成本花在非瓶颈处。 |
+| **公共 API 暴露视图而非容器** | `std::span` / `std::string_view` / handle 能表达调用契约，同时允许内部在 `std`、EASTL、自研容器之间切换。 |
+| **EASTL 需经过封装层和 allocator adapter** | 保证内存统计、profiling、debugName 与未来替换能力，不让第三方类型扩散成全仓库 ABI。 |
+| **引擎专用结构聚焦语义** | `SlotMap`、`RingBuffer`、`FrameVector` 等用于 handle 稳定性、帧生命周期、队列复用等标准库不直接表达的场景。 |
 
 ### 3. 任务系统决策
 
