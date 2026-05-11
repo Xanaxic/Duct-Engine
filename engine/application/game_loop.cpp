@@ -1,9 +1,6 @@
 #include "game_loop.h"
 #include "application.h"
 #include "application_internal.h"
-#include "textured_quad_render_path.h"
-#include "triangle_render_path.h"
-#include "engine/rendering/scene_renderer/scene_render_path.h"
 
 #include "engine/core/log/log.h"
 #include "engine/core/profiler/profiler.h"
@@ -13,6 +10,7 @@
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <chrono>
+#include <string>
 #include <thread>
 
 namespace duct::app::game_loop {
@@ -53,6 +51,10 @@ auto Run(Application& app) -> Result<void> {
                 auto h = event.data.windowFramebufferResize.height;
                 if (w > 0 && h > 0) {
                     impl->rhiDevice_->OnFramebufferResize(w, h);
+                    if (impl->renderPath_) {
+                        auto context = impl->BuildEngineContext();
+                        impl->renderPath_->OnFramebufferResized(context, w, h);
+                    }
                 }
             }
         }
@@ -78,8 +80,17 @@ auto Run(Application& app) -> Result<void> {
                 continue;
             }
 
-            if (impl->useTexturedQuadPath_ && impl->texturedQuadPath_) {
-                // ── Textured quad rendering path ───────────────────
+            if (impl->renderPath_) {
+                auto context = impl->BuildEngineContext();
+                auto tickResult = impl->renderPath_->Tick(context);
+                if (tickResult.IsErr()) {
+                    DUCT_LOG_WARN(kLogCategory, "Render path '%s' tick failed - aborting frame: %s",
+                                  std::string(impl->renderPath_->Name()).c_str(),
+                                  std::string(tickResult.GetMessage()).c_str());
+                    impl->rhiDevice_->AbortFrame();
+                    continue;
+                }
+
                 auto cmdListResult = impl->rhiDevice_->BeginCommandList();
                 if (cmdListResult.IsErr()) {
                     DUCT_LOG_WARN(kLogCategory, "BeginCommandList failed - aborting frame");
@@ -96,97 +107,16 @@ auto Run(Application& app) -> Result<void> {
                 }
 
                 frame_graph::FrameGraph graph;
-                impl->texturedQuadPath_->BuildFrameGraph(graph);
-
-                auto compileResult = graph.Compile();
-                if (compileResult.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "FrameGraph::Compile failed - aborting frame");
+                RenderPathFrameContext frameContext{.engine = context, .frameGraph = graph};
+                auto graphBuildResult = impl->renderPath_->BuildFrameGraph(frameContext);
+                if (graphBuildResult.IsErr()) {
+                    DUCT_LOG_WARN(kLogCategory,
+                                  "Render path '%s' graph build failed - aborting frame: %s",
+                                  std::string(impl->renderPath_->Name()).c_str(),
+                                  std::string(graphBuildResult.GetMessage()).c_str());
                     impl->rhiDevice_->AbortFrame();
                     continue;
                 }
-
-                auto executeResult = graph.Execute(*impl->rhiDevice_, *cmdList);
-                if (executeResult.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "FrameGraph::Execute failed - aborting frame");
-                    impl->rhiDevice_->AbortFrame();
-                    continue;
-                }
-
-                auto recEnd = cmdList->End();
-                if (recEnd.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "CommandList::End failed - aborting frame");
-                    impl->rhiDevice_->AbortFrame();
-                    continue;
-                }
-
-                auto submitResult = impl->rhiDevice_->SubmitAndPresent(*cmdList);
-                if (submitResult.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "SubmitAndPresent failed");
-                }
-            } else if (impl->useTrianglePath_ && impl->trianglePath_) {
-                // ── Triangle rendering path ────────────────────────
-                auto cmdListResult = impl->rhiDevice_->BeginCommandList();
-                if (cmdListResult.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "BeginCommandList failed - aborting frame");
-                    impl->rhiDevice_->AbortFrame();
-                    continue;
-                }
-                auto* cmdList = cmdListResult.Unwrap();
-
-                auto recBegin = cmdList->Begin();
-                if (recBegin.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "CommandList::Begin failed - aborting frame");
-                    impl->rhiDevice_->AbortFrame();
-                    continue;
-                }
-
-                frame_graph::FrameGraph graph;
-                impl->trianglePath_->BuildFrameGraph(graph);
-
-                auto compileResult = graph.Compile();
-                if (compileResult.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "FrameGraph::Compile failed - aborting frame");
-                    impl->rhiDevice_->AbortFrame();
-                    continue;
-                }
-
-                auto executeResult = graph.Execute(*impl->rhiDevice_, *cmdList);
-                if (executeResult.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "FrameGraph::Execute failed - aborting frame");
-                    impl->rhiDevice_->AbortFrame();
-                    continue;
-                }
-
-                auto recEnd = cmdList->End();
-                if (recEnd.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "CommandList::End failed - aborting frame");
-                    impl->rhiDevice_->AbortFrame();
-                    continue;
-                }
-
-                auto submitResult = impl->rhiDevice_->SubmitAndPresent(*cmdList);
-                if (submitResult.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "SubmitAndPresent failed");
-                }
-            } else if (impl->useScenePath_ && impl->scenePath_) {
-                // ── Scene rendering path ────────────────────────
-                auto cmdListResult = impl->rhiDevice_->BeginCommandList();
-                if (cmdListResult.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "BeginCommandList failed - aborting frame");
-                    impl->rhiDevice_->AbortFrame();
-                    continue;
-                }
-                auto* cmdList = cmdListResult.Unwrap();
-
-                auto recBegin = cmdList->Begin();
-                if (recBegin.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "CommandList::Begin failed - aborting frame");
-                    impl->rhiDevice_->AbortFrame();
-                    continue;
-                }
-
-                frame_graph::FrameGraph graph;
-                impl->scenePath_->BuildFrameGraph(graph);
 
                 auto compileResult = graph.Compile();
                 if (compileResult.IsErr()) {

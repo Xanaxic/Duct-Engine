@@ -1,6 +1,7 @@
 #pragma once
 
 #include "constants.h"
+#include "math_utils.h"
 #include "vec2.h"
 #include "vec3.h"
 
@@ -208,7 +209,7 @@ template <typename RNG> float2 UniformInDisk(RNG& rng) {
         r = v;
         theta = (kPi / 2.0f) - (kPi / 4.0f) * (u / v);
     }
-    return {r * std::cos(theta), r * std::sin(theta)};
+    return {r * Cos(theta), r * Sin(theta)};
 }
 
 template <typename RNG> float3 UniformOnHemisphere(RNG& rng, float3 normal) {
@@ -219,7 +220,7 @@ template <typename RNG> float3 UniformOnHemisphere(RNG& rng, float3 normal) {
 template <typename RNG> float3 UniformInHemisphere(RNG& rng, float3 normal) {
     const float2 diskPoint = UniformInDisk(rng);
     const float diskRadiusSquared = LengthSquared(diskPoint);
-    const float z = std::sqrt(diskRadiusSquared < 1.0F ? (1.0F - diskRadiusSquared) : 0.0F);
+    const float z = Sqrt(diskRadiusSquared < 1.0F ? (1.0F - diskRadiusSquared) : 0.0F);
     return detail::TransformFromHemisphereBasis(diskPoint, z, normal);
 }
 
@@ -235,9 +236,9 @@ template <typename RNG> float NormalFloat(RNG& rng, float mean = 0.0F, float std
         u1 = 1.0F - kEpsilon;
     }
     const float u2 = rng.Float();
-    const float radius = std::sqrt(-2.0F * std::log(u1));
+    const float radius = Sqrt(-2.0F * Log(u1));
     const float theta = kTwoPi * u2;
-    return mean + stddev * radius * std::cos(theta);
+    return mean + stddev * radius * Cos(theta);
 }
 
 } // namespace duct::math

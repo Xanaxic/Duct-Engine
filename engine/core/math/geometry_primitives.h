@@ -2,6 +2,7 @@
 
 #include "constants.h"
 #include "geometry.h"
+#include "math_utils.h"
 #include "vec3.h"
 
 #include <algorithm>
@@ -99,7 +100,7 @@ struct Capsule {
             return segmentPoint;
         }
 
-        return segmentPoint + offset * (radius / std::sqrt(distanceSquared));
+        return segmentPoint + offset * (radius / Sqrt(distanceSquared));
     }
 };
 
@@ -119,7 +120,7 @@ struct Cylinder {
             }
             return distanceSquared <= kEpsilon
                        ? bottomCenter
-                       : bottomCenter + offset * (radius / std::sqrt(distanceSquared));
+                       : bottomCenter + offset * (radius / Sqrt(distanceSquared));
         }
 
         const float3 unitAxis = axis / height;
@@ -138,7 +139,7 @@ struct Cylinder {
             return clampedAxisPoint;
         }
 
-        const float radialScale = std::min(radius / std::sqrt(radialLengthSquared), 1.0F);
+        const float radialScale = std::min(radius / Sqrt(radialLengthSquared), 1.0F);
         return clampedAxisPoint + radial * radialScale;
     }
 };
@@ -155,12 +156,12 @@ struct Cone {
             return apex;
         }
 
-        const float capRadius = height * std::tan(angle);
+        const float capRadius = height * Tan(angle);
         const float rawAxisDistance = Dot(point - apex, unitDirection);
         const float3 rawAxisPoint = apex + unitDirection * rawAxisDistance;
         const float3 radial = point - rawAxisPoint;
         const float radialLength = Length(radial);
-        const float coneRadiusAtPoint = rawAxisDistance * std::tan(angle);
+        const float coneRadiusAtPoint = rawAxisDistance * Tan(angle);
 
         if (rawAxisDistance >= 0.0F && rawAxisDistance <= height &&
             radialLength <= coneRadiusAtPoint) {

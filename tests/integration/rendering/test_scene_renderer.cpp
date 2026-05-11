@@ -1,5 +1,5 @@
 // Integration test: Scene Renderer v0 through the full render frame path.
-// Platform -> Window -> RHI Device -> SceneRenderPath -> FrameGraph -> Submit -> Present.
+// Platform -> Window -> RHI Device -> app ScenePreviewRenderPath -> FrameGraph -> Submit -> Present.
 //
 // Return semantics:
 //   0 + SKIP:  environment missing (no GPU or no display/window)
@@ -7,14 +7,23 @@
 //   1 + FAIL:  engine logic failure
 //   2 + CONFIG: shader files missing or corrupt
 
+#include "engine/application/engine_context.h"
+#include "engine/application/scene_preview_render_path.h"
+#include "engine/camera/camera_system.h"
 #include "engine/core/error/result.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
+#include "engine/ecs/world.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "engine/rendering/scene_renderer/scene_render_path.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -215,9 +224,38 @@ int main() {
     }
     auto device = std::move(deviceResult).Unwrap();
 
-    auto scenePathResult = duct::scene_renderer::SceneRenderPath::Create(*device, DUCT_SHADER_DIR);
+    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
+    if (bridgeResult.IsErr()) {
+        PrintResultError("GPUResourceBridge::Create", bridgeResult);
+        duct::log::Shutdown();
+        return 1;
+    }
+    auto bridge = std::move(bridgeResult).Unwrap();
+
+    duct::io::VFS vfs;
+    duct::resource::AssetRegistry assetRegistry;
+    duct::resource::ResourceRegistry resourceRegistry(vfs);
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::ComputeWorldTransforms computeTransforms(world);
+    duct::camera::CameraSystem cameraSystem(world);
+
+    duct::app::EngineContext context{
+        .window = &window,
+        .rhiDevice = device.get(),
+        .vfs = &vfs,
+        .assetRegistry = &assetRegistry,
+        .resourceRegistry = &resourceRegistry,
+        .world = &world,
+        .sceneWorld = &sceneWorld,
+        .computeWorldTransforms = &computeTransforms,
+        .cameraSystem = &cameraSystem,
+        .gpuBridge = bridge.get(),
+    };
+
+    auto scenePathResult = duct::app::ScenePreviewRenderPath::Create(context, DUCT_SHADER_DIR);
     if (scenePathResult.IsErr()) {
-        PrintResultError("SceneRenderPath::Create", scenePathResult);
+        PrintResultError("ScenePreviewRenderPath::Create", scenePathResult);
         const int exitCode = IsShaderConfigError(scenePathResult.GetError()) ? 2 : 1;
         duct::log::Shutdown();
         return exitCode;
@@ -255,7 +293,24 @@ int main() {
         }
 
         duct::frame_graph::FrameGraph graph;
-        scenePath->BuildFrameGraph(graph);
+        auto tickResult = scenePath->Tick(context);
+        if (tickResult.IsErr()) {
+            PrintResultError("ScenePreviewRenderPath::Tick", tickResult);
+            device->AbortFrame();
+            scenePath.reset();
+            duct::log::Shutdown();
+            return 1;
+        }
+
+        duct::app::RenderPathFrameContext frameContext{.engine = context, .frameGraph = graph};
+        auto buildGraphResult = scenePath->BuildFrameGraph(frameContext);
+        if (buildGraphResult.IsErr()) {
+            PrintResultError("ScenePreviewRenderPath::BuildFrameGraph", buildGraphResult);
+            device->AbortFrame();
+            scenePath.reset();
+            duct::log::Shutdown();
+            return 1;
+        }
 
         auto compileResult = graph.Compile();
         if (compileResult.IsErr()) {
@@ -294,7 +349,9 @@ int main() {
     }
 
     device->WaitIdle();
+    scenePath->Shutdown(context);
     scenePath.reset();
+    bridge.reset();
     device.reset();
     duct::log::Shutdown();
 

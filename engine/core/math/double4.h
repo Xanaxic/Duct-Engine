@@ -1,9 +1,8 @@
 #pragma once
 
 #include "constants.h"
+#include "elementary.h"
 #include "vec4.h"
-
-#include <cmath>
 
 namespace duct::math {
 
@@ -87,7 +86,7 @@ constexpr double4& operator/=(double4& lhs, double scalar) {
 }
 
 [[nodiscard]] inline double Length(double4 value) {
-    return std::sqrt(Dot(value, value));
+    return Sqrt(Dot(value, value));
 }
 
 [[nodiscard]] inline double4 Normalize(double4 value) {
@@ -138,15 +137,61 @@ constexpr double4& operator/=(double4& lhs, double scalar) {
 }
 
 [[nodiscard]] inline double4 Floor(double4 v) {
-    return {std::floor(v.x), std::floor(v.y), std::floor(v.z), std::floor(v.w)};
+    return {Floor(v.x), Floor(v.y), Floor(v.z), Floor(v.w)};
 }
 
 [[nodiscard]] inline double4 Ceil(double4 v) {
-    return {std::ceil(v.x), std::ceil(v.y), std::ceil(v.z), std::ceil(v.w)};
+    return {Ceil(v.x), Ceil(v.y), Ceil(v.z), Ceil(v.w)};
 }
 
 [[nodiscard]] inline double4 Round(double4 v) {
-    return {std::round(v.x), std::round(v.y), std::round(v.z), std::round(v.w)};
+    return {Round(v.x), Round(v.y), Round(v.z), Round(v.w)};
+}
+
+[[nodiscard]] inline double4 Sqrt(double4 v) {
+    return {Sqrt(v.x), Sqrt(v.y), Sqrt(v.z), Sqrt(v.w)};
+}
+
+[[nodiscard]] inline double4 Pow(double4 base, double exponent) {
+    return {Pow(base.x, exponent), Pow(base.y, exponent), Pow(base.z, exponent),
+            Pow(base.w, exponent)};
+}
+
+[[nodiscard]] inline double4 Pow(double4 base, double4 exponent) {
+    return {Pow(base.x, exponent.x), Pow(base.y, exponent.y), Pow(base.z, exponent.z),
+            Pow(base.w, exponent.w)};
+}
+
+[[nodiscard]] inline double4 Exp(double4 v) {
+    return {Exp(v.x), Exp(v.y), Exp(v.z), Exp(v.w)};
+}
+
+[[nodiscard]] inline double4 Exp2(double4 v) {
+    return {Exp2(v.x), Exp2(v.y), Exp2(v.z), Exp2(v.w)};
+}
+
+[[nodiscard]] inline double4 Log(double4 v) {
+    return {Log(v.x), Log(v.y), Log(v.z), Log(v.w)};
+}
+
+[[nodiscard]] inline double4 Log2(double4 v) {
+    return {Log2(v.x), Log2(v.y), Log2(v.z), Log2(v.w)};
+}
+
+[[nodiscard]] inline double4 Log10(double4 v) {
+    return {Log10(v.x), Log10(v.y), Log10(v.z), Log10(v.w)};
+}
+
+[[nodiscard]] inline double4 Sin(double4 v) {
+    return {Sin(v.x), Sin(v.y), Sin(v.z), Sin(v.w)};
+}
+
+[[nodiscard]] inline double4 Cos(double4 v) {
+    return {Cos(v.x), Cos(v.y), Cos(v.z), Cos(v.w)};
+}
+
+[[nodiscard]] inline double4 Tan(double4 v) {
+    return {Tan(v.x), Tan(v.y), Tan(v.z), Tan(v.w)};
 }
 
 // Conversion

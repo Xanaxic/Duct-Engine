@@ -124,6 +124,8 @@
 | 操作 | 退化输入 | 行为 |
 |------|---------|------|
 | `Normalize(v)` 零向量 | 返回零向量 |
+| `TryNormalize(v)` 零向量或非有限向量 | 返回 `Result::Err(ErrorCode::InvalidData)` |
+| `NormalizeOr(v, fallback)` 零向量或非有限向量 | 返回调用方显式传入的 `fallback` |
 | `Normalized(q)` 零四元数 | 返回 Identity |
 | `Inverse(m)` 奇异矩阵 | `Unwrap()` 触发断言；使用 `TryInverse()` 获取 `Result` |
 | `LookAt(eye, eye, up)` | `TryLookAt` 返回 `Result::Err`；`LookAt` 通过 `Unwrap()` 暴露调用错误 |
@@ -144,9 +146,17 @@
 ### 6.4 安全数学工具
 
 - `SafeAcos(x)`：clamp `x` 到 `[-1, 1]` 再调用 `std::acos`
-- `SafeSqrt(x)`：`max(x, 0)` 再调用 `std::sqrt`
+- `SafeSqrt(x)`：有限负数 clamp 到 0；非有限输入按 `Sqrt` 语义传播
+- `SafeRcp(x, fallback)` / `SafeDiv(a, b, fallback)`：当除数非有限或接近 0 时返回显式 fallback
+- `NormalizeOr(v, fallback)` / `TryNormalize(v)`：调用方显式选择 fallback 或错误返回
 - `Saturate(x)`：clamp 到 `[0, 1]`
 - `NearlyEqual(a, b)`：组合绝对+相对误差比较
+
+### 6.5 Fast Math
+
+- `duct::math::fast::*` 只用于调用方明确接受近似误差的热路径。
+- 默认 `duct::math::Sin/Cos/Sqrt/...` 不自动替换为 fast 版本。
+- fast API 的误差边界必须由单元测试锁定；新增 fast 标量函数需要同步 benchmark，逐分量 overload 由标量函数与单元测试覆盖。
 
 ## 7. API 命名与稳定性
 

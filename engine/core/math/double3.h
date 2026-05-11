@@ -1,9 +1,8 @@
 #pragma once
 
 #include "constants.h"
+#include "elementary.h"
 #include "vec3.h"
-
-#include <cmath>
 
 namespace duct::math {
 
@@ -87,7 +86,7 @@ constexpr double3& operator/=(double3& lhs, double scalar) {
 }
 
 [[nodiscard]] inline double Length(double3 value) {
-    return std::sqrt(Dot(value, value));
+    return Sqrt(Dot(value, value));
 }
 
 [[nodiscard]] inline double3 Normalize(double3 value) {
@@ -139,15 +138,59 @@ constexpr double3& operator/=(double3& lhs, double scalar) {
 }
 
 [[nodiscard]] inline double3 Floor(double3 v) {
-    return {std::floor(v.x), std::floor(v.y), std::floor(v.z)};
+    return {Floor(v.x), Floor(v.y), Floor(v.z)};
 }
 
 [[nodiscard]] inline double3 Ceil(double3 v) {
-    return {std::ceil(v.x), std::ceil(v.y), std::ceil(v.z)};
+    return {Ceil(v.x), Ceil(v.y), Ceil(v.z)};
 }
 
 [[nodiscard]] inline double3 Round(double3 v) {
-    return {std::round(v.x), std::round(v.y), std::round(v.z)};
+    return {Round(v.x), Round(v.y), Round(v.z)};
+}
+
+[[nodiscard]] inline double3 Sqrt(double3 v) {
+    return {Sqrt(v.x), Sqrt(v.y), Sqrt(v.z)};
+}
+
+[[nodiscard]] inline double3 Pow(double3 base, double exponent) {
+    return {Pow(base.x, exponent), Pow(base.y, exponent), Pow(base.z, exponent)};
+}
+
+[[nodiscard]] inline double3 Pow(double3 base, double3 exponent) {
+    return {Pow(base.x, exponent.x), Pow(base.y, exponent.y), Pow(base.z, exponent.z)};
+}
+
+[[nodiscard]] inline double3 Exp(double3 v) {
+    return {Exp(v.x), Exp(v.y), Exp(v.z)};
+}
+
+[[nodiscard]] inline double3 Exp2(double3 v) {
+    return {Exp2(v.x), Exp2(v.y), Exp2(v.z)};
+}
+
+[[nodiscard]] inline double3 Log(double3 v) {
+    return {Log(v.x), Log(v.y), Log(v.z)};
+}
+
+[[nodiscard]] inline double3 Log2(double3 v) {
+    return {Log2(v.x), Log2(v.y), Log2(v.z)};
+}
+
+[[nodiscard]] inline double3 Log10(double3 v) {
+    return {Log10(v.x), Log10(v.y), Log10(v.z)};
+}
+
+[[nodiscard]] inline double3 Sin(double3 v) {
+    return {Sin(v.x), Sin(v.y), Sin(v.z)};
+}
+
+[[nodiscard]] inline double3 Cos(double3 v) {
+    return {Cos(v.x), Cos(v.y), Cos(v.z)};
+}
+
+[[nodiscard]] inline double3 Tan(double3 v) {
+    return {Tan(v.x), Tan(v.y), Tan(v.z)};
 }
 
 [[nodiscard]] inline bool Refract(double3 i, double3 n, double eta, double3& result) {
@@ -156,7 +199,7 @@ constexpr double3& operator/=(double3& lhs, double scalar) {
     if (sinT2 > 1.0) {
         return false;
     }
-    double cosT = std::sqrt(1.0 - sinT2);
+    double cosT = Sqrt(1.0 - sinT2);
     result = eta * i - (eta * cosI + cosT) * n;
     return true;
 }
@@ -168,7 +211,7 @@ constexpr double3& operator/=(double3& lhs, double scalar) {
     } else if (cosTheta > 1.0) {
         cosTheta = 1.0;
     }
-    return std::acos(cosTheta);
+    return Acos(cosTheta);
 }
 
 // Conversion

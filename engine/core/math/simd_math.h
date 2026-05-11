@@ -1,9 +1,13 @@
 #pragma once
 
+#include "../error/result.h"
 #include "mat4.h"
 #include "simd.h"
 #include "vec3.h"
 #include "vec4.h"
+
+#include <cstdint>
+#include <span>
 
 #if defined(__SSE4_1__) ||                                                                         \
     (defined(_MSC_VER) && !defined(__clang__) && (defined(_M_X64) || defined(_M_IX86)))
@@ -29,6 +33,23 @@ extern Vec4DotFunc g_Vec4Dot;
 extern Vec3DotFunc g_Vec3Dot;
 extern Vec3CrossFunc g_Vec3Cross;
 extern Backend g_SelectedBackend;
+
+namespace detail {
+
+[[nodiscard]] inline bool HasPartialOverlap(std::span<const float3> input,
+                                            std::span<float3> output) {
+    if (input.empty() || output.empty() || input.data() == output.data()) {
+        return false;
+    }
+
+    const auto inputBegin = reinterpret_cast<std::uintptr_t>(input.data());
+    const auto inputEnd = inputBegin + input.size_bytes();
+    const auto outputBegin = reinterpret_cast<std::uintptr_t>(output.data());
+    const auto outputEnd = outputBegin + input.size() * sizeof(float3);
+    return inputBegin < outputEnd && outputBegin < inputEnd;
+}
+
+} // namespace detail
 
 [[nodiscard]] constexpr bool IsBackendImplemented(Backend backend) {
     if (backend == Backend::Scalar) {
@@ -107,6 +128,30 @@ namespace scalar {
 [[nodiscard]] inline float3 Vec3Cross(float3 a, float3 b) {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
+
+inline void TransformPoints(const float4x4& matrix, std::span<const float3> points,
+                            std::span<float3> outPoints) {
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const float4 transformed =
+            Mat4Vec4Mul(matrix, {points[i].x, points[i].y, points[i].z, 1.0F});
+        outPoints[i] = {transformed.x, transformed.y, transformed.z};
+    }
+}
+
+inline void TransformVectors(const float4x4& matrix, std::span<const float3> vectors,
+                             std::span<float3> outVectors) {
+    for (std::size_t i = 0; i < vectors.size(); ++i) {
+        const float4 transformed =
+            Mat4Vec4Mul(matrix, {vectors[i].x, vectors[i].y, vectors[i].z, 0.0F});
+        outVectors[i] = {transformed.x, transformed.y, transformed.z};
+    }
+}
+
+inline void Normalize3Batch(std::span<const float3> values, std::span<float3> outValues) {
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        outValues[i] = Normalize(values[i]);
+    }
+}
 } // namespace scalar
 
 // === SSE4.1 implementations ===
@@ -181,6 +226,53 @@ namespace sse41 {
     _mm_store_ss(&result.z, _mm_shuffle_ps(r, r, _MM_SHUFFLE(0, 3, 1, 2)));
     return result;
 }
+
+[[nodiscard]] inline __m128 TransformXYZ(const float4x4& matrix, float3 value, float w) {
+    const __m128 c0 = _mm_load_ps(&matrix.m[0][0]);
+    const __m128 c1 = _mm_load_ps(&matrix.m[1][0]);
+    const __m128 c2 = _mm_load_ps(&matrix.m[2][0]);
+    const __m128 c3 = _mm_load_ps(&matrix.m[3][0]);
+
+    __m128 result = _mm_mul_ps(_mm_set1_ps(value.x), c0);
+    result = _mm_add_ps(result, _mm_mul_ps(_mm_set1_ps(value.y), c1));
+    result = _mm_add_ps(result, _mm_mul_ps(_mm_set1_ps(value.z), c2));
+    result = _mm_add_ps(result, _mm_mul_ps(_mm_set1_ps(w), c3));
+    return result;
+}
+
+[[nodiscard]] inline float3 StoreXYZ(__m128 value) {
+    alignas(16) float lanes[4] = {};
+    _mm_store_ps(lanes, value);
+    return {lanes[0], lanes[1], lanes[2]};
+}
+
+inline void TransformPoints(const float4x4& matrix, std::span<const float3> points,
+                            std::span<float3> outPoints) {
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        outPoints[i] = StoreXYZ(TransformXYZ(matrix, points[i], 1.0F));
+    }
+}
+
+inline void TransformVectors(const float4x4& matrix, std::span<const float3> vectors,
+                             std::span<float3> outVectors) {
+    for (std::size_t i = 0; i < vectors.size(); ++i) {
+        outVectors[i] = StoreXYZ(TransformXYZ(matrix, vectors[i], 0.0F));
+    }
+}
+
+inline void Normalize3Batch(std::span<const float3> values, std::span<float3> outValues) {
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const __m128 value = _mm_set_ps(0.0F, values[i].z, values[i].y, values[i].x);
+        const __m128 dot = _mm_dp_ps(value, value, 0x77);
+        const float length = _mm_cvtss_f32(_mm_sqrt_ss(dot));
+        if (length <= kEpsilon) {
+            outValues[i] = {};
+            continue;
+        }
+
+        outValues[i] = StoreXYZ(_mm_mul_ps(value, _mm_set1_ps(1.0F / length)));
+    }
+}
 } // namespace sse41
 
 #endif // DUCT_HAS_SSE41
@@ -206,6 +298,90 @@ inline void InitSIMD() {
     g_Vec3Dot = scalar::Vec3Dot;
     g_Vec3Cross = scalar::Vec3Cross;
     g_SelectedBackend = Backend::Scalar;
+}
+
+// Batch transforms are affine/homogeneous xyz helpers; they do not perform perspective divide.
+// Exact in-place spans are allowed; partially overlapping spans are rejected.
+[[nodiscard]] inline Result<void> TryTransformPoints(const float4x4& matrix,
+                                                     std::span<const float3> points,
+                                                     std::span<float3> outPoints) {
+    if (outPoints.size() < points.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransformPoints output span is smaller than input span");
+    }
+    if (detail::HasPartialOverlap(points, outPoints)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransformPoints input/output spans partially overlap");
+    }
+
+#if DUCT_HAS_SSE41
+    if (g_SelectedBackend == Backend::SSE4_1) {
+        sse41::TransformPoints(matrix, points, outPoints);
+        return Result<void>::Ok();
+    }
+#endif
+
+    scalar::TransformPoints(matrix, points, outPoints);
+    return Result<void>::Ok();
+}
+
+inline void TransformPoints(const float4x4& matrix, std::span<const float3> points,
+                            std::span<float3> outPoints) {
+    TryTransformPoints(matrix, points, outPoints).Unwrap();
+}
+
+[[nodiscard]] inline Result<void> TryTransformVectors(const float4x4& matrix,
+                                                      std::span<const float3> vectors,
+                                                      std::span<float3> outVectors) {
+    if (outVectors.size() < vectors.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransformVectors output span is smaller than input span");
+    }
+    if (detail::HasPartialOverlap(vectors, outVectors)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "TransformVectors input/output spans partially overlap");
+    }
+
+#if DUCT_HAS_SSE41
+    if (g_SelectedBackend == Backend::SSE4_1) {
+        sse41::TransformVectors(matrix, vectors, outVectors);
+        return Result<void>::Ok();
+    }
+#endif
+
+    scalar::TransformVectors(matrix, vectors, outVectors);
+    return Result<void>::Ok();
+}
+
+inline void TransformVectors(const float4x4& matrix, std::span<const float3> vectors,
+                             std::span<float3> outVectors) {
+    TryTransformVectors(matrix, vectors, outVectors).Unwrap();
+}
+
+[[nodiscard]] inline Result<void> TryNormalize3Batch(std::span<const float3> values,
+                                                     std::span<float3> outValues) {
+    if (outValues.size() < values.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Normalize3Batch output span is smaller than input span");
+    }
+    if (detail::HasPartialOverlap(values, outValues)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Normalize3Batch input/output spans partially overlap");
+    }
+
+#if DUCT_HAS_SSE41
+    if (g_SelectedBackend == Backend::SSE4_1) {
+        sse41::Normalize3Batch(values, outValues);
+        return Result<void>::Ok();
+    }
+#endif
+
+    scalar::Normalize3Batch(values, outValues);
+    return Result<void>::Ok();
+}
+
+inline void Normalize3Batch(std::span<const float3> values, std::span<float3> outValues) {
+    TryNormalize3Batch(values, outValues).Unwrap();
 }
 
 } // namespace duct::math::simd

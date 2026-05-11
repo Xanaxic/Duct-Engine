@@ -18,6 +18,17 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 - 材质缓存身份必须同时包含 material 资源身份和实际选中的四类 texture 身份，避免 fallback 绑定在纹理稍后可用后被错误复用。
 - 不包含 alpha、bindless、完整 PBR 光照、运行时材质热更新或 `.ductbundle` runtime 读取。
 
+### 当前 ownership 边界（2026-05-10）
+
+`duct_scene_renderer` 不再拥有 application preview path。示例 scene bootstrap、app-owned
+`EngineContext`、`GPUResourceBridge`、`ResourceRegistry`、`World`、`SceneWorld` 和
+`CameraSystem` 位于 `duct_application`。`duct_scene_renderer` 保留 reusable renderer core：
+`SceneRenderer`、`RenderCameraSystem`、`RenderViewData`、draw command 和 GPU cache 类型。
+
+Scene preview 由 `engine/application/scene_preview_render_path.*` 负责，它通过
+`duct_camera::CameraSystem` 写入 `scene::SceneCameraView`，再由
+`scene_renderer::RenderCameraSystem` 转换为 renderer view data。
+
 ---
 
 ## Scene ↔ Renderer 数据契约

@@ -262,19 +262,19 @@ struct TexturedQuadRenderPath::Impl {
 
 // ── Create ──────────────────────────────────────────────────────────
 
-auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device, const std::string& shaderDir)
+auto TexturedQuadRenderPath::Create(EngineContext& context, const std::string& shaderDir)
     -> Result<std::unique_ptr<TexturedQuadRenderPath>> {
+    auto contextResult = ValidateRenderDeviceContext(context);
+    if (contextResult.IsErr()) {
+        return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
+            contextResult.GetError(), std::string(contextResult.GetMessage()));
+    }
+
+    auto& device = *context.rhiDevice;
+    auto& bridge = *context.gpuBridge;
     auto path = std::make_unique<TexturedQuadRenderPath>();
     path->impl_ = std::make_unique<Impl>();
     path->impl_->device = &device;
-
-    // Create GPU bridge.
-    auto bridgeResult = gpu::GPUResourceBridge::Create(device);
-    if (bridgeResult.IsErr()) {
-        return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
-            bridgeResult.GetError(), std::string(bridgeResult.GetMessage()));
-    }
-    path->bridge_ = std::move(bridgeResult).Unwrap();
 
     // Load shader modules.
     auto vertResult = LoadShaderModule(device, shaderDir, "textured_quad.vert.spv",
@@ -294,7 +294,7 @@ auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device, const std::string& s
     path->impl_->fragShader = fragResult.Unwrap();
 
     // Create checkerboard texture.
-    auto texResult = CreateTextureAndUpload(device, *path->bridge_);
+    auto texResult = CreateTextureAndUpload(device, bridge);
     if (texResult.IsErr()) {
         return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
             texResult.GetError(), std::string(texResult.GetMessage()));
@@ -361,7 +361,7 @@ auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device, const std::string& s
 
     // Create vertex buffer and upload data.
     auto vbData = std::as_bytes(std::span{kQuadVertices});
-    auto vbResult = CreateAndUploadVertexBuffer(device, *path->bridge_, vbData);
+    auto vbResult = CreateAndUploadVertexBuffer(device, bridge, vbData);
     if (vbResult.IsErr()) {
         return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
             vbResult.GetError(), std::string(vbResult.GetMessage()));
@@ -379,6 +379,10 @@ auto TexturedQuadRenderPath::Create(rhi::RHIDevice& device, const std::string& s
 TexturedQuadRenderPath::TexturedQuadRenderPath() noexcept = default;
 
 TexturedQuadRenderPath::~TexturedQuadRenderPath() {
+    DestroyImpl();
+}
+
+void TexturedQuadRenderPath::DestroyImpl() noexcept {
     if (!impl_ || !impl_->device)
         return;
 
@@ -392,14 +396,23 @@ TexturedQuadRenderPath::~TexturedQuadRenderPath() {
     device->DestroyTexture(impl_->texture);
     device->DestroyShaderModule(impl_->fragShader);
     device->DestroyShaderModule(impl_->vertShader);
+    impl_->device = nullptr;
 
     DUCT_LOG_INFO(kLogCategory, "Textured quad render path destroyed");
 }
 
 // ── BuildFrameGraph ─────────────────────────────────────────────────
 
-void TexturedQuadRenderPath::BuildFrameGraph(frame_graph::FrameGraph& graph) {
-    graph.AddPass({
+auto TexturedQuadRenderPath::Name() const noexcept -> std::string_view {
+    return "textured_quad";
+}
+
+auto TexturedQuadRenderPath::Tick(EngineContext&) -> Result<void> {
+    return Result<void>::Ok();
+}
+
+auto TexturedQuadRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
+    context.frameGraph.AddPass({
         .name = "textured_quad",
         .type = frame_graph::PassType::Graphics,
         .execute = [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
@@ -456,6 +469,14 @@ void TexturedQuadRenderPath::BuildFrameGraph(frame_graph::FrameGraph& graph) {
             return ctx.commandList.EndRendering();
         },
     });
+    return Result<void>::Ok();
+}
+
+void TexturedQuadRenderPath::OnFramebufferResized(EngineContext&, std::uint32_t,
+                                                  std::uint32_t) {}
+
+void TexturedQuadRenderPath::Shutdown(EngineContext&) {
+    DestroyImpl();
 }
 
 } // namespace duct::app

@@ -1,0 +1,75 @@
+add_library(duct_rhi_vulkan STATIC
+    vk_common.h
+    vk_buffer.h
+    vk_buffer.cpp
+    vk_command_list.h
+    vk_command_list.cpp
+    vk_device.h
+    vk_device.cpp
+    vk_debug.h
+    vk_debug.cpp
+    vk_descriptor.h
+    vk_descriptor.cpp
+    vk_frame.h
+    vk_frame.cpp
+    vk_instance.h
+    vk_instance.cpp
+    vk_pipeline.h
+    vk_pipeline.cpp
+    vk_physical_device.h
+    vk_physical_device.cpp
+    vk_shader.h
+    vk_shader.cpp
+    vk_swapchain.h
+    vk_swapchain.cpp
+    vk_texture.h
+    vk_texture.cpp
+    vk_sampler.h
+    vk_sampler.cpp
+)
+
+find_package(Vulkan REQUIRED)
+
+target_include_directories(duct_rhi_vulkan PUBLIC
+    ${PROJECT_SOURCE_DIR}
+)
+
+target_compile_features(duct_rhi_vulkan PUBLIC cxx_std_20)
+
+target_link_libraries(duct_rhi_vulkan PUBLIC
+    duct_rhi
+    duct_platform
+    Vulkan::Vulkan
+)
+
+duct_set_target_warnings(duct_rhi_vulkan)
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    vk_common.h
+    vk_buffer.h
+    vk_buffer.cpp
+    vk_command_list.h
+    vk_command_list.cpp
+    vk_device.h
+    vk_device.cpp
+    vk_debug.h
+    vk_debug.cpp
+    vk_descriptor.h
+    vk_descriptor.cpp
+    vk_frame.h
+    vk_frame.cpp
+    vk_instance.h
+    vk_instance.cpp
+    vk_pipeline.h
+    vk_pipeline.cpp
+    vk_physical_device.h
+    vk_physical_device.cpp
+    vk_shader.h
+    vk_shader.cpp
+    vk_swapchain.h
+    vk_swapchain.cpp
+    vk_texture.h
+    vk_texture.cpp
+    vk_sampler.h
+    vk_sampler.cpp
+)
