@@ -1,6 +1,6 @@
 # 项目级代码准则覆盖（Template）
 
-更新时间：2026-04-26
+更新时间：2026-05-13
 适用范围：仅覆盖 `docs/engineering/agent-coding-guidelines.md` 中不适合本项目的差异项。
 
 ## 使用原则
@@ -24,6 +24,15 @@
 - Verification: 如何验证该覆盖生效且不破坏质量
 
 ## 覆盖清单
+
+### OVR-000: 正规引擎方案优先，禁止为阶段目标走捷径
+
+- Base Rule: `.github/copilot-instructions.md` Non-Negotiable Rules；Base 第 5 章 架构与设计约束
+- Override: Duct Engine 以正规游戏引擎架构为目标。实现任何 runtime/editor/tooling 功能时，不能因为当前缺少 GUI、Editor、Asset Database、Project System、cook/pack 管线或其他前置能力，就用路径 hash、运行时 handle、硬编码 ID、临时映射、silent fallback、测试专用约定来替代本应存在的稳定概念。缺前置能力时，必须先补正规 foundation、拆 batch，或停止并写可执行计划。
+- Scope: 全仓库，尤其是 `engine/core/**`、`engine/resource/**`、`engine/scene/**`、`tools/asset_importer/**`、序列化/manifest/持久文件格式、跨资源引用、跨场景引用、editor-facing 数据模型
+- Reason: 引擎核心模型一旦被临时捷径污染，后续资源、场景、Prefab、Editor、Cook、Pack、Save、Network 都会继承错误身份和生命周期语义，导致反复返工。
+- Risk: 正规 foundation 可能让单个 batch 变慢、拆分更多；但这是有意取舍，优先避免未来推翻核心契约。
+- Verification: Review 时必须检查新增 public API、持久格式、跨模块引用是否使用正规身份/生命周期/边界模型；若出现 `AssetId`、`EntityHandle`、GUID/UID、path hash、fallback、temporary mapping、test-only ID 等词，必须明确其语义域、生命周期、迁移策略和是否允许进入 public contract。
 
 ### OVR-001: 成员布局与标志位意识
 

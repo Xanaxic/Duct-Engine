@@ -18,9 +18,15 @@ Before implementing any code change, always follow this order:
 1. Keep changes minimal and task-focused; do not refactor unrelated code.
 2. Respect layer dependencies; never introduce reverse dependencies.
 3. Use unified error handling (`Result<T>` / explicit errors), do not hide failures with silent fallback.
-4. Keep naming/style aligned with project conventions and `.clang-format`.
-5. Update docs when public APIs, dependencies, or workflows change.
-6. Verify with build/test commands before claiming completion whenever feasible.
+4. Do not use shortcut architecture to hit a local milestone. If a standard engine concept
+   is required (for example stable GUID/UID identity, asset database ownership, scene
+   entity identity, explicit lifetime ownership, or a real subsystem boundary), implement the
+   proper foundation, plan the missing prerequisite first, or stop and report the gap. Do not
+   substitute path hashes, runtime handles, magic constants, silent fallbacks, or temporary
+   local conventions as if they were final design.
+5. Keep naming/style aligned with project conventions and `.clang-format`.
+6. Update docs when public APIs, dependencies, or workflows change.
+7. Verify with build/test commands before claiming completion whenever feasible.
 
 ## Build/Test Baseline
 

@@ -91,6 +91,7 @@ Duct Engine/
 
 - **NEVER** start coding without reading the relevant architecture doc
 - **NEVER** violate layer dependency direction (upper→lower only)
+- **NEVER** replace standard engine foundations with shortcuts to finish a local milestone. Missing GUID/UID, asset database, editor/project system, cook/pack pipeline, or persistent scene identity means plan or build that foundation first; do not promote path hashes, runtime handles, hardcoded IDs, or test-only mappings into public contracts.
 - **NEVER** suppress type errors (`as any`, `@ts-ignore` equivalents)
 - **NEVER** put logic in Components — Components are pure data
 - **NEVER** skip writing tests — test infrastructure is part of Phase 0

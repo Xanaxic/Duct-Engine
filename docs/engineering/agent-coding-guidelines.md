@@ -1,6 +1,6 @@
 # Agent 代码准则（Base）
 
-更新时间：2026-05-06
+更新时间：2026-05-13
 适用范围：本仓库内所有由 Agent 生成、修改、重构、测试的代码与文档。
 
 ## 1. 目标
@@ -79,6 +79,14 @@
 2. Component 保持纯数据，不放业务逻辑。
 3. 模块接口先于实现，禁止“先写一堆实现再倒推接口”。
 4. 新增模块时必须补齐 CMake target、目录归属与依赖声明。
+5. 禁止用捷径架构替代正规引擎概念。若任务需要稳定 GUID/UID、资产数据库、场景实体持久身份、资源生命周期所有权、真实 subsystem 边界、异步/缓存/序列化契约等基础能力，必须按正规方案补齐前置能力或先写计划收口；不得为了完成当前目标，把路径 hash、运行时 handle、硬编码 ID、magic fallback、临时映射、测试专用约定包装成最终 API。
+6. 如果正规方案依赖尚未存在的 GUI/Editor/Asset Database/Project System 等上层能力，Agent 必须显式指出缺口，并选择以下之一：
+   - 在当前层实现一个可长期保留的最小正规基础；
+   - 把任务拆成前置 foundation batch，再执行功能 batch；
+   - 停止实现并提交 repo-grounded plan。
+   不允许因为上层能力暂缺而把核心数据模型做成未来必然推翻的临时模型。
+7. 临时桥接只能用于清晰隔离的测试、demo 或工具入口，必须命名、注释或文档标明“temporary/imported-output/test-only”语义，并不得泄漏到 public runtime contract、持久文件格式、跨模块引用或后续架构文档中。
+8. 对身份系统尤其严格：运行时 handle 不能当持久 UID；路径或输出文件名 hash 不能当项目资产 GUID；imported-output ID 不能冒充 project-stable asset identity；序列化格式一旦写入持久数据，必须有明确版本、迁移或兼容策略。
 
 ## 6. 错误处理与可观测性（强约束）
 
