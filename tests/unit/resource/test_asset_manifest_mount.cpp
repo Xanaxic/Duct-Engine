@@ -60,7 +60,7 @@ static auto MakeMaterialEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
 static auto BuildMeshTexMatManifest(AssetId meshId, AssetId texId, AssetId matId,
                                     bool withRoot = true, bool withDep = true) -> AssetManifest {
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = withRoot ? meshId : AssetId::Null();
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
     manifest.assets.push_back(MakeTextureEntry(texId, 0));
@@ -163,7 +163,7 @@ static void TestConflictDifferentPath() {
 
     // Build manifest that would map to a different path
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -190,7 +190,7 @@ static void TestConflictDifferentTypeHash() {
 
     // Build manifest using MaterialResource typeHash for the same AssetId
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = AssetId::Null();
     manifest.assets.push_back(MakeMaterialEntry(assetId, 0));
 
@@ -207,7 +207,7 @@ static void TestConflictDifferentTypeHash() {
 static void TestEmptyVirtualRootRejected() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -225,7 +225,7 @@ static void TestEmptyVirtualRootRejected() {
 static void TestInvalidVirtualRootsRejected() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -306,7 +306,7 @@ static void TestResultContainsMountedAssetSummary() {
 static void TestMeshOnlyNoDeps() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -348,7 +348,7 @@ static void TestInvalidManifestPropagated() {
 static void TestVirtualRootSlashAccepted() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -374,7 +374,7 @@ static void TestVirtualRootSlashAccepted() {
 static void TestTrailingSlashVirtualRootRejected() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -427,7 +427,7 @@ static void TestTwoDistinctManifestsSameRegistry() {
 static void TestSameAssetIdDifferentVirtualRootRejected() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -453,7 +453,7 @@ static void TestSameAssetIdDifferentVirtualRootRejected() {
 static void TestMaxValueAssetId() {
     auto meshId = MakeTestAssetId(0xFFFFFFFFFFFFFFFFULL, 0xFFFFFFFFFFFFFFFFULL);
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -481,7 +481,7 @@ static void TestDifferentAssetIdSamePathRejected() {
     assert(regResult.IsOk());
 
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
     manifest.rootMeshAssetId = newMeshId;
     manifest.assets.push_back(MakeMeshEntry(newMeshId, 0));
 

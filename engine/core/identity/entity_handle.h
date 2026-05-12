@@ -11,16 +11,14 @@ struct EntityHandle {
     std::uint32_t generation = 0;
 
     static constexpr auto Null() noexcept -> EntityHandle { return {}; }
-    [[nodiscard]] constexpr bool IsNull() const noexcept {
-        return index == 0 && generation == 0;
-    }
+    [[nodiscard]] constexpr bool IsNull() const noexcept { return index == 0 && generation == 0; }
     bool operator==(const EntityHandle&) const = default;
     bool operator!=(const EntityHandle&) const = default;
 
     struct Hash {
         std::size_t operator()(EntityHandle h) const noexcept {
-            return std::hash<std::uint64_t>{}(
-                (static_cast<std::uint64_t>(h.generation) << 32) | h.index);
+            return std::hash<std::uint64_t>{}((static_cast<std::uint64_t>(h.generation) << 32) |
+                                              h.index);
         }
     };
 };

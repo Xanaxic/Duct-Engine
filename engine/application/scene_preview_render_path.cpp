@@ -2,7 +2,7 @@
 
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/constants.h"
 #include "engine/core/math/geometry.h"

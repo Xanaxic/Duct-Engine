@@ -437,7 +437,7 @@ RULES: List[Rule] = [
             r"<nlohmann/json\.hpp>",
             r'"nlohmann/json\.hpp"',
         ],
-        "nlohmann/json.hpp must never be included from asset importer (manifest IO target only)",
+        "nlohmann/json.hpp must never be included from asset importer (manifest IO or asset database only)",
     ),
     # nlohmann/json.hpp must not appear in any header file
     (
@@ -447,6 +447,31 @@ RULES: List[Rule] = [
             r'"nlohmann/json\.hpp"',
         ],
         "nlohmann/json.hpp must never be included from headers (implementation-only)",
+    ),
+    (
+        "tools/asset_database/**/*.h",
+        [
+            r"<nlohmann/json\.hpp>",
+            r'"nlohmann/json\.hpp"',
+        ],
+        "nlohmann/json.hpp must never be included from headers (implementation-only)",
+    ),
+    # tools/asset_database must not pull in runtime/rendering/SDL/Vulkan/ECS/Scene/Application
+    (
+        "tools/asset_database/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/',
+            r'"engine/platform/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/serialization/',
+            r'"engine/application/',
+            r"<SDL3/",
+            r'"SDL3/',
+        ],
+        "tools/asset_database must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
     # tools/asset_manifest_io must not pull in runtime/rendering/SDL/Vulkan/ECS/Scene/Application
     (

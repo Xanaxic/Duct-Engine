@@ -159,7 +159,7 @@ struct Transform {
 
 模型执行时必须以下述事实为准，不可假设 API：
 
-- `duct::ecs::EntityHandle` 声明在 `engine/core/entity_handle.h`，namespace `duct::ecs`
+- `duct::ecs::EntityHandle` 声明在 `engine/core/identity/entity_handle.h`，namespace `duct::ecs`
 - `duct::ecs::World` 现有 API：`CreateEntity`、`DestroyEntity`、`IsEntityValid`、`AddComponent`、`RemoveComponent`、`GetComponent`、`HasComponent`、`ForEach`、`Clear`、`GetEntityCount`
 - 本计划新增 `TryGetComponent`、`HasAllComponents`、`ForEachEntityWith`，**同时删除旧 `ForEach`**，并迁移所有现有调用点
 - `duct::ecs::System` 存储 protected `world_`；子类构造函数调用 `duct::ecs::System(world)`

@@ -1,8 +1,8 @@
 #include "binary_reader.h"
 #include "binary_writer.h"
 
-#include "engine/core/asset_id.h"
-#include "engine/core/entity_handle.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/entity_handle.h"
 
 #include <algorithm>
 #include <array>

@@ -1,4 +1,4 @@
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
@@ -6,7 +6,6 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
-#include "tools/asset_importer/imported_asset_ids.h"
 #include "tools/asset_importer/material_asset_output.h"
 
 #include <array>
@@ -117,8 +116,10 @@ auto RunImporter(std::span<const std::string> args) -> int {
 }
 
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
-    return RunImporter(
-        std::vector<std::string>{"--input", input.string(), "--output", output.string()});
+    const auto assetDatabasePath = output.parent_path() / "project.ductassets";
+    return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
+                                                output.string(), "--asset-db",
+                                                assetDatabasePath.string()});
 }
 
 // Minimal BMP writer.
@@ -494,15 +495,12 @@ static void TestI5_ResourceRegistryLoadChain() {
     RemoveTempDir(tempDir);
 }
 
-// I6: AssetRegistry and deterministic IDs support path/type hash lookups.
+// I6: AssetRegistry supports stable GUID AssetIds for path/type hash lookups.
 
-static void TestI6_AssetRegistryWithDeterministicIds() {
-    std::string meshPathStr = "model.ductmesh";
-
-    // Compute deterministic AssetIds using MakeImportedAssetId.
-    auto meshId = duct::asset_importer::MakeImportedAssetId(meshPathStr, "mesh", 0);
-    auto texId = duct::asset_importer::MakeImportedAssetId(meshPathStr, "albedo_texture", 0);
-    auto matId = duct::asset_importer::MakeImportedAssetId(meshPathStr, "material", 0);
+static void TestI6_AssetRegistryWithGuidIds() {
+    duct::core::AssetId meshId{0x1000000000000001ULL, 0x2000000000000001ULL};
+    duct::core::AssetId texId{0x1000000000000002ULL, 0x2000000000000002ULL};
+    duct::core::AssetId matId{0x1000000000000003ULL, 0x2000000000000003ULL};
 
     // IDs must be non-null and distinct.
     assert(!meshId.IsNull());
@@ -511,17 +509,6 @@ static void TestI6_AssetRegistryWithDeterministicIds() {
     assert(!(meshId == texId));
     assert(!(meshId == matId));
     assert(!(texId == matId));
-
-    // Deterministic: same inputs produce same IDs.
-    auto meshId2 = duct::asset_importer::MakeImportedAssetId(meshPathStr, "mesh", 0);
-    assert(meshId2 == meshId);
-
-    // Path separators are normalized before hashing so Windows and POSIX-style outputs agree.
-    auto slashPathId =
-        duct::asset_importer::MakeImportedAssetId("assets/model.ductmesh", "mesh", 0);
-    auto backslashPathId =
-        duct::asset_importer::MakeImportedAssetId("assets\\model.ductmesh", "mesh", 0);
-    assert(slashPathId == backslashPathId);
 
     // Type hashes from ResourceTraits.
     auto meshHash = duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash();
@@ -658,7 +645,8 @@ static void TestI8_ForceOverwritesAllOutputs() {
 
     // Run importer with --force.
     const int exitCode = RunImporter(std::vector<std::string>{
-        "--input", glbPath.string(), "--output", meshPath.string(), "--force"});
+        "--input", glbPath.string(), "--output", meshPath.string(), "--asset-db",
+        (tempDir / "project.ductassets").string(), "--force"});
     assert(exitCode == 0);
 
     // All files should now be valid (LoadFromBytes succeeds for each).
@@ -764,8 +752,11 @@ static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
         slot.baseColorFactor = {0.25f, 0.5f, 0.75f, 1.0f};
         importResult.materialSlots.push_back(std::move(slot));
 
-        auto sidecarResult =
-            duct::asset_importer::BuildSidecarOutputs(importResult, inputPath, meshPath);
+        auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
+        assert(assetDatabaseResult.IsOk());
+        auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
+        auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(importResult, inputPath,
+                                                                       meshPath, assetDatabase);
         assert(sidecarResult.IsOk());
         auto sidecars = std::move(sidecarResult).Unwrap();
         assert(sidecars.plans.size() == 1);
@@ -827,7 +818,7 @@ auto main(int argc, char** argv) -> int {
     TestI3_DuctMaterialValid();
     TestI4_NoTextureUriProducesNullAlbedo();
     TestI5_ResourceRegistryLoadChain();
-    TestI6_AssetRegistryWithDeterministicIds();
+    TestI6_AssetRegistryWithGuidIds();
     TestI7_ExistingSidecarRejectedWithoutForce();
     TestI8_ForceOverwritesAllOutputs();
     TestI9_UriResolutionSafety();

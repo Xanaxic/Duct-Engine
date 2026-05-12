@@ -4,7 +4,6 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
-#include "tools/asset_importer/imported_asset_ids.h"
 
 #include <cassert>
 #include <cstdint>
@@ -13,7 +12,6 @@
 #include <vector>
 
 using duct::asset_importer::BuildImportManifest;
-using duct::asset_importer::MakeImportedAssetId;
 using duct::asset_importer::ProducedAssetInfo;
 using duct::core::AssetId;
 using duct::resource::AssetManifest;
@@ -66,7 +64,7 @@ static void TestSiblingOutputs() {
     assert(manifest.assets[2].kind == duct::resource::ManifestAssetKind::Material);
 
     assert(manifest.rootMeshAssetId == meshAssetId);
-    assert(manifest.manifestVersion == 1);
+    assert(manifest.manifestVersion == 2);
 }
 
 // BU2: Subdirectory paths stay manifest-relative

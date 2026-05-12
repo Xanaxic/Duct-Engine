@@ -1,12 +1,11 @@
 // asset_manifest_json.cpp - Manifest JSON parse/write using nlohmann-json.
-// THIS IS THE ONLY FILE in the repo allowed to include <nlohmann/json.hpp>.
+// nlohmann-json stays in tool-side implementation files; runtime targets do not link it.
 
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/core/io/vfs.h"
+#include "engine/core/identity/guid.h"
 #include "engine/resource/asset_manifest.h"
-#include "engine/resource/asset_registry.h"
 
 #include <cstdint>
 #include <cstring>
@@ -23,59 +22,6 @@ namespace duct::asset_manifest_io {
 
 namespace {
 
-// --- AssetId hex helpers ---
-
-[[nodiscard]] auto HexDigitValue(char c) noexcept -> int {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
-
-[[nodiscard]] auto ParseAssetIdHex(std::string_view hex) -> duct::Result<duct::core::AssetId> {
-    if (hex.size() != 32) {
-        return duct::Result<duct::core::AssetId>::Err(duct::ErrorCode::InvalidData,
-                                                      "AssetId must be 32 hex characters");
-    }
-    std::uint64_t hi = 0;
-    std::uint64_t lo = 0;
-    for (std::size_t i = 0; i < 16; ++i) {
-        int val = HexDigitValue(hex[i]);
-        if (val < 0) {
-            return duct::Result<duct::core::AssetId>::Err(duct::ErrorCode::InvalidData,
-                                                          "AssetId contains non-hex character");
-        }
-        hi = (hi << 4) | static_cast<std::uint64_t>(val);
-    }
-    for (std::size_t i = 16; i < 32; ++i) {
-        int val = HexDigitValue(hex[i]);
-        if (val < 0) {
-            return duct::Result<duct::core::AssetId>::Err(duct::ErrorCode::InvalidData,
-                                                          "AssetId contains non-hex character");
-        }
-        lo = (lo << 4) | static_cast<std::uint64_t>(val);
-    }
-    return duct::Result<duct::core::AssetId>::Ok(duct::core::AssetId{hi, lo});
-}
-
-[[nodiscard]] auto FormatAssetIdHex(duct::core::AssetId id) -> std::string {
-    std::string result(32, '0');
-    const char kHexChars[] = "0123456789ABCDEF";
-    for (int i = 15; i >= 0; --i) {
-        result[static_cast<std::size_t>(15 - i)] = kHexChars[(id.hi >> (i * 4)) & 0xF];
-    }
-    for (int i = 15; i >= 0; --i) {
-        result[static_cast<std::size_t>(31 - i)] = kHexChars[(id.lo >> (i * 4)) & 0xF];
-    }
-    return result;
-}
-
 // --- JSON field parsing helpers ---
 
 [[nodiscard]] auto ParseJsonAssetEntry(const nlohmann::json& jEntry, std::size_t index)
@@ -88,7 +34,7 @@ namespace {
         return duct::Result<duct::resource::ManifestEntry>::Err(
             duct::ErrorCode::InvalidData, prefix + "missing or invalid assetId");
     }
-    auto assetIdResult = ParseAssetIdHex(jEntry["assetId"].get<std::string>());
+    auto assetIdResult = duct::core::ParseGuid(jEntry["assetId"].get<std::string>());
     if (assetIdResult.IsErr()) {
         return duct::Result<duct::resource::ManifestEntry>::Err(
             assetIdResult.GetError(), prefix + std::string(assetIdResult.GetMessage()));
@@ -112,7 +58,7 @@ namespace {
     // kind
     if (!jEntry.contains("kind") || !jEntry["kind"].is_string()) {
         return duct::Result<duct::resource::ManifestEntry>::Err(duct::ErrorCode::InvalidData,
-                                                                prefix + "unknown kind ''");
+                                                                prefix + "missing or invalid kind");
     }
     auto kindResult = duct::resource::ParseManifestAssetKind(jEntry["kind"].get<std::string>());
     if (kindResult.IsErr()) {
@@ -149,9 +95,9 @@ namespace {
     // fromAssetId
     if (!jDep.contains("fromAssetId") || !jDep["fromAssetId"].is_string()) {
         return duct::Result<duct::resource::ManifestDependency>::Err(
-            duct::ErrorCode::InvalidData, prefix + "missing or invalid assetId");
+            duct::ErrorCode::InvalidData, prefix + "missing or invalid fromAssetId");
     }
-    auto fromResult = ParseAssetIdHex(jDep["fromAssetId"].get<std::string>());
+    auto fromResult = duct::core::ParseGuid(jDep["fromAssetId"].get<std::string>());
     if (fromResult.IsErr()) {
         return duct::Result<duct::resource::ManifestDependency>::Err(
             fromResult.GetError(), prefix + std::string(fromResult.GetMessage()));
@@ -161,9 +107,9 @@ namespace {
     // toAssetId
     if (!jDep.contains("toAssetId") || !jDep["toAssetId"].is_string()) {
         return duct::Result<duct::resource::ManifestDependency>::Err(
-            duct::ErrorCode::InvalidData, prefix + "missing or invalid assetId");
+            duct::ErrorCode::InvalidData, prefix + "missing or invalid toAssetId");
     }
-    auto toResult = ParseAssetIdHex(jDep["toAssetId"].get<std::string>());
+    auto toResult = duct::core::ParseGuid(jDep["toAssetId"].get<std::string>());
     if (toResult.IsErr()) {
         return duct::Result<duct::resource::ManifestDependency>::Err(
             toResult.GetError(), prefix + std::string(toResult.GetMessage()));
@@ -173,7 +119,7 @@ namespace {
     // usage
     if (!jDep.contains("usage") || !jDep["usage"].is_string()) {
         return duct::Result<duct::resource::ManifestDependency>::Err(
-            duct::ErrorCode::InvalidData, prefix + "unsupported usage ''");
+            duct::ErrorCode::InvalidData, prefix + "missing or invalid usage");
     }
     auto usageResult =
         duct::resource::ParseManifestDependencyUsage(jDep["usage"].get<std::string>());
@@ -220,13 +166,18 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
             duct::ErrorCode::InvalidData, "Missing or invalid manifest version");
     }
     manifest.manifestVersion = static_cast<std::uint32_t>(versionVal);
+    if (manifest.manifestVersion != 2U) {
+        return duct::Result<duct::resource::AssetManifest>::Err(
+            duct::ErrorCode::InvalidData,
+            "Unsupported manifest version: " + std::to_string(manifest.manifestVersion));
+    }
 
     // rootMeshAssetId
     if (!j.contains("rootMeshAssetId") || !j["rootMeshAssetId"].is_string()) {
         return duct::Result<duct::resource::AssetManifest>::Err(
             duct::ErrorCode::InvalidData, "Missing or invalid rootMeshAssetId");
     }
-    auto rootIdResult = ParseAssetIdHex(j["rootMeshAssetId"].get<std::string>());
+    auto rootIdResult = duct::core::ParseGuid(j["rootMeshAssetId"].get<std::string>());
     if (rootIdResult.IsErr()) {
         return duct::Result<duct::resource::AssetManifest>::Err(
             rootIdResult.GetError(), std::string(rootIdResult.GetMessage()));
@@ -289,13 +240,13 @@ auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
     nlohmann::ordered_json j;
 
     j["manifestVersion"] = manifest.manifestVersion;
-    j["rootMeshAssetId"] = FormatAssetIdHex(manifest.rootMeshAssetId);
+    j["rootMeshAssetId"] = duct::core::FormatGuid(manifest.rootMeshAssetId);
 
     auto& jAssets = j["assets"];
     jAssets = nlohmann::ordered_json::array();
     for (const auto& entry : manifest.assets) {
         nlohmann::ordered_json jEntry;
-        jEntry["assetId"] = FormatAssetIdHex(entry.assetId);
+        jEntry["assetId"] = duct::core::FormatGuid(entry.assetId);
         jEntry["typeName"] = entry.typeName;
         jEntry["path"] = entry.path;
         jEntry["kind"] = std::string(duct::resource::ManifestAssetKindName(entry.kind));
@@ -307,8 +258,8 @@ auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
     jDeps = nlohmann::ordered_json::array();
     for (const auto& dep : manifest.dependencies) {
         nlohmann::ordered_json jDep;
-        jDep["fromAssetId"] = FormatAssetIdHex(dep.fromAssetId);
-        jDep["toAssetId"] = FormatAssetIdHex(dep.toAssetId);
+        jDep["fromAssetId"] = duct::core::FormatGuid(dep.fromAssetId);
+        jDep["toAssetId"] = duct::core::FormatGuid(dep.toAssetId);
         jDep["usage"] = std::string(duct::resource::ManifestDependencyUsageName(dep.usage));
         jDeps.push_back(std::move(jDep));
     }
@@ -318,93 +269,6 @@ auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
     result.resize(jsonStr.size());
     std::memcpy(result.data(), jsonStr.data(), jsonStr.size());
     return duct::Result<std::vector<std::byte>>::Ok(std::move(result));
-}
-
-namespace {
-
-[[nodiscard]] auto NormalizeManifestVfsPath(std::string_view rawPath) -> std::string {
-    std::string normalized;
-    normalized.reserve(rawPath.size());
-
-    for (char ch : rawPath) {
-        if (ch == '\\') {
-            normalized.push_back('/');
-        } else {
-            normalized.push_back(ch);
-        }
-    }
-
-    // Ensure leading '/'
-    if (normalized.empty() || normalized.front() != '/') {
-        normalized.insert(normalized.begin(), '/');
-    }
-
-    // Collapse duplicate slashes
-    std::size_t writePos = 1;
-    for (std::size_t readPos = 1; readPos < normalized.size(); ++readPos) {
-        if (normalized[readPos] == '/' && normalized[writePos - 1] == '/') {
-            continue;
-        }
-        normalized[writePos++] = normalized[readPos];
-    }
-    normalized.resize(writePos);
-
-    // Strip trailing slash unless path is just "/"
-    if (normalized.size() > 1 && normalized.back() == '/') {
-        normalized.pop_back();
-    }
-
-    return normalized;
-}
-
-[[nodiscard]] auto DeriveVirtualRootFromManifestPath(std::string_view normalizedPath) -> std::string {
-    auto lastSlash = normalizedPath.rfind('/');
-    if (lastSlash == std::string_view::npos || lastSlash == 0) {
-        return "/";
-    }
-    return std::string(normalizedPath.substr(0, lastSlash));
-}
-
-} // namespace
-
-auto LoadAndMountManifest(duct::io::VFS& vfs, duct::resource::AssetRegistry& registry,
-                          std::string_view manifestVfsPath,
-                          const duct::resource::ManifestMountDesc* overrideDesc)
-    -> duct::Result<duct::resource::ManifestMountResult> {
-    auto normalizedPath = NormalizeManifestVfsPath(manifestVfsPath);
-
-    if (!normalizedPath.ends_with(".ductmanifest")) {
-        return duct::Result<duct::resource::ManifestMountResult>::Err(
-            duct::ErrorCode::InvalidPath,
-            "Manifest path must end with .ductmanifest: " + normalizedPath);
-    }
-
-    auto readResult = vfs.ReadBinary(normalizedPath);
-    if (readResult.IsErr()) {
-        return duct::Result<duct::resource::ManifestMountResult>::Err(
-            readResult.GetError(), std::string(readResult.GetMessage()));
-    }
-
-    auto parseResult =
-        duct::asset_manifest_io::ParseManifestFromJson(std::move(readResult).Unwrap());
-    if (parseResult.IsErr()) {
-        return duct::Result<duct::resource::ManifestMountResult>::Err(
-            parseResult.GetError(), std::string(parseResult.GetMessage()));
-    }
-    auto manifest = std::move(parseResult).Unwrap();
-
-    duct::resource::ManifestMountDesc desc;
-
-    if (overrideDesc != nullptr && !overrideDesc->virtualRoot.empty()) {
-        desc.virtualRoot = overrideDesc->virtualRoot;
-        desc.allowIdempotent = overrideDesc->allowIdempotent;
-    } else {
-        desc.virtualRoot = DeriveVirtualRootFromManifestPath(normalizedPath);
-        desc.allowIdempotent =
-            (overrideDesc != nullptr) ? overrideDesc->allowIdempotent : true;
-    }
-
-    return duct::resource::MountAssetManifest(manifest, registry, desc);
 }
 
 } // namespace duct::asset_manifest_io

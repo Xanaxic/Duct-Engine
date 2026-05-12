@@ -1,5 +1,13 @@
 # Phase 2 Batch 10BC — Texture/Material Asset Pipeline v0 Plan
 
+> **Superseded identity note (2026-05-13):** This historical plan predates the
+> project-stable GUID/asset-database route and is retained only as batch history.
+> Do **not** execute its deterministic `MakeImportedAssetId(outputPath, kind,
+> slot)` / `imported_asset_ids.*` guidance for new work. Current code must use
+> `duct::core::Guid`/`AssetId`, `duct_asset_database`, and `.ductmanifest` v2
+> canonical UUID strings as documented in
+> `docs/architecture/02-systems/06-resource.md`.
+>
 > Created: 2026-05-05
 > Baseline: Batch 10 (Scene Textured Material v0) merged to `main`.
 > Goal: Real v0 resource-file pipeline — `.gltf/.glb` → importer extracts external albedo textures + materials → `.ducttexture`/`.ductmaterial` files → VFS → `Load<T>()` → SceneRenderer textured draw. Persistent AssetRegistry serialization remains out of scope and is called out explicitly below.
@@ -288,7 +296,7 @@ Will output alongside `model.ductmesh`:
 - `model_0.ductmaterial` (material for slot 0)
 - `model_1.ductmaterial` (etc.)
 
-AssetId generation: each produced asset gets a deterministic AssetId from `MakeImportedAssetId(outputMeshPath, kind, slot)`, ensuring reproducibility across import runs for the same output path and slot mapping.
+Historical AssetId generation in this plan used deterministic `MakeImportedAssetId(outputMeshPath, kind, slot)`. Current code uses `duct_asset_database` to assign canonical UUID AssetIds and must not reintroduce `imported_asset_ids.*`.
 
 The CLI report must print each produced sidecar with its kind, slot, output path, and AssetId hi/lo so a user or test can register the outputs in `AssetRegistry` until a persistent registry manifest exists.
 
@@ -302,7 +310,7 @@ The CLI report must print each produced sidecar with its kind, slot, output path
 | `tests/unit/resource/test_material_resource_format.cpp` | .ductmaterial roundtrip, validation, error cases |
 | `tests/integration/tools/test_importer_textured_material.cpp` | Importer E2E: minimal glTF + external PNG → .ductmesh + .ducttexture + .ductmaterial → Load → validate |
 | `tools/asset_importer/texture_decode.h/.cpp` | Importer-private stb_image wrapper |
-| `tools/asset_importer/imported_asset_ids.h/.cpp` | Deterministic imported AssetId helper shared by CLI and tests |
+| `tools/asset_importer/imported_asset_ids.h/.cpp` | Historical only; deleted by the project-stable GUID/asset-database migration |
 | `tools/asset_importer/material_asset_output.h/.cpp` | Builds texture/material sidecar bytes and metadata from `MeshImportResult` |
 
 ### Modified Files
@@ -330,7 +338,7 @@ The CLI report must print each produced sidecar with its kind, slot, output path
 - `engine/resource/resource_registry.*` — no changes (Load path works as-is)
 - `engine/resource/asset_registry.*` — no changes
 - `engine/core/error/error_code.h` — all needed codes exist
-- `engine/core/asset_id.h` — no changes; deterministic importer IDs live in tool code for now
+- `engine/core/identity/asset_id.h` — no changes; deterministic importer IDs live in tool code for now
 - Runtime targets (`duct_runtime`, `duct_editor`) — no importer dependency
 - `shaders/` — no changes
 - Persistent AssetRegistry/manifest format — no changes in this batch

@@ -1,4 +1,5 @@
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/guid.h"
 #include "engine/core/io/vfs.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
@@ -9,7 +10,6 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
-#include "tools/asset_importer/imported_asset_ids.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
@@ -154,8 +154,10 @@ auto RunImporter(std::span<const std::string> args) -> int {
 }
 
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
-    return RunImporter(
-        std::vector<std::string>{"--input", input.string(), "--output", output.string()});
+    const auto assetDatabasePath = output.parent_path() / "project.ductassets";
+    return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
+                                                output.string(), "--asset-db",
+                                                assetDatabasePath.string()});
 }
 
 void WriteMinimalBmp(const std::filesystem::path& path, int width, int height, unsigned char red,
@@ -314,7 +316,7 @@ void WriteMinimalGlbNoTexture(const std::filesystem::path& path,
 auto ImportTexturedGlb(std::string_view name, std::string_view vfsRoot) -> ImportedAssetSet {
     ImportedAssetSet imported;
     imported.inputDir = CreateTempDir();
-    imported.outputDir = CreateTempDir();
+    imported.outputDir = imported.inputDir;
     imported.vfsRoot = std::string(vfsRoot);
 
     const auto bmpPath = imported.inputDir / "tex.bmp";
@@ -331,7 +333,7 @@ auto ImportTexturedGlb(std::string_view name, std::string_view vfsRoot) -> Impor
 auto ImportNoTextureGlb(std::string_view name, std::string_view vfsRoot) -> ImportedAssetSet {
     ImportedAssetSet imported;
     imported.inputDir = CreateTempDir();
-    imported.outputDir = CreateTempDir();
+    imported.outputDir = imported.inputDir;
     imported.vfsRoot = std::string(vfsRoot);
     imported.glbPath = imported.inputDir / (std::string(name) + ".glb");
     imported.meshPath = imported.outputDir / (std::string(name) + ".ductmesh");
@@ -445,8 +447,7 @@ void CorruptManifestDependencyToSecondTexture(const ImportedAssetSet& imported) 
     assert(textureIter != manifest.assets.end());
 
     duct::resource::ManifestEntry secondTexture = *textureIter;
-    secondTexture.assetId =
-        duct::asset_importer::MakeImportedAssetId(imported.meshPath.string(), "albedo_texture", 1);
+    secondTexture.assetId = duct::core::GenerateGuidV4();
     secondTexture.slot = 1;
     secondTexture.path =
         duct::asset_importer::MakeSidecarOutputPath(imported.meshPath, 1, "texture")
@@ -605,8 +606,16 @@ void TestE5_MountIdempotencyUnderLoad() {
 
 void TestE6_DependencyDisagreementDetection() {
     auto imported = ImportTexturedGlb("disagree", "/assets");
-    const auto originalTextureId =
-        duct::asset_importer::MakeImportedAssetId(imported.meshPath.string(), "albedo_texture", 0);
+    const auto manifestPath = duct::asset_importer::MakeManifestOutputPath(imported.meshPath);
+    auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(ReadBinaryFile(manifestPath));
+    assert(parseResult.IsOk());
+    auto manifest = std::move(parseResult).Unwrap();
+    const auto textureIter = std::find_if(
+        manifest.assets.begin(), manifest.assets.end(), [](const duct::resource::ManifestEntry& e) {
+            return e.kind == ManifestAssetKind::AlbedoTexture && e.slot == 0;
+        });
+    assert(textureIter != manifest.assets.end());
+    const auto originalTextureId = textureIter->assetId;
     CorruptManifestDependencyToSecondTexture(imported);
 
     duct::io::VFS vfs;

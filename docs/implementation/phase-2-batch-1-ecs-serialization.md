@@ -182,8 +182,8 @@ struct Entity { uint32_t id; };
 
 | 概念 | C++ 类型名 | 文件 |
 |------|-----------|------|
-| 实体句柄 | `EntityHandle` | `engine/core/entity_handle.h` |
-| 空实体哨兵 | `EntityHandle::Null()` 静态方法 | `entity_handle.h` |
+| 实体句柄 | `EntityHandle` | `engine/core/identity/entity_handle.h` |
+| 空实体哨兵 | `EntityHandle::Null()` 静态方法 | `identity/entity_handle.h` |
 | ECS 世界 | `World` | `world.h` |
 | 系统基类 | `System` | `system.h` |
 | 实体命令缓冲区 | `ECB`（EntityCommandBuffer 缩写） | `ecb.h` |
@@ -445,7 +445,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
 
 **只允许修改**：
 
-- `engine/core/entity_handle.h`（新建）
+- `engine/core/identity/entity_handle.h`（新建）
 - `engine/core/CMakeLists.txt`（修改，添加新文件到 `duct_core` target）
 - `tests/unit/core/test_entity_handle.cpp`（新建）
 - `tests/unit/core/CMakeLists.txt`（修改）
@@ -453,7 +453,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
 **任务**：
 
 ```cpp
-// engine/core/entity_handle.h
+// engine/core/identity/entity_handle.h
 #pragma once
 
 #include <cstddef>
@@ -496,7 +496,7 @@ inline constexpr EntityHandle kNullEntity{};
 - `index == 0 && generation != 0` 是非法 handle；World 操作必须按无效实体处理，不得发生 unsigned underflow
 - 成员变量 `index` 和 `generation` 是公开字段（值类型，符合代码规范中 public pure-data 字段的约定）
 - 不依赖 EnTT、不依赖任何其他模块
-- `duct_core/CMakeLists.txt` 需要在 `add_library(duct_core STATIC ...)` 中添加 `entity_handle.h` 和在 `source_group` 中列出
+- `duct_core/CMakeLists.txt` 需要在 `add_library(duct_core STATIC ...)` 中添加 `identity/entity_handle.h` 和在 `source_group` 中列出
 
 **测试要求**：
 
@@ -521,7 +521,7 @@ inline constexpr EntityHandle kNullEntity{};
 
 - `engine/ecs/world.h`（新建）
 - `engine/ecs/world.cpp`（新建）
-- `engine/core/entity_handle.h`（不修改，仅使用）
+- `engine/core/identity/entity_handle.h`（不修改，仅使用）
 - `engine/ecs/CMakeLists.txt`（修改）
 - `tests/unit/ecs/test_world.cpp`（新建）
 - `tests/unit/ecs/CMakeLists.txt`（修改）
@@ -1081,7 +1081,7 @@ desc.properties.push_back({
   - `std::string` → `String`
   - `duct::ecs::EntityHandle` → `EntityHandle`
   - 等等
-- `DeducePropertyType<duct::ecs::EntityHandle>` 必须 include `engine/core/entity_handle.h`；不要 include `engine/ecs/**`
+- `DeducePropertyType<duct::ecs::EntityHandle>` 必须 include `engine/core/identity/entity_handle.h`；不要 include `engine/ecs/**`
 - 如果类型无法推导，应产生编译错误（`static_assert`）而不是静默 fallback 到 Unknown
 - `DUCT_BASE_CLASS(BaseClass)` 先调用 `BaseClass::RegisterReflection(registry)`，再从 registry 中读取 BaseClass 的 `ComponentTypeDesc` 并把 properties 拷贝到 desc.properties 前部（偏移量保持不变）
 - 宏中使用的 `offsetof` 对非标准布局类型会失败——反射系统只支持标准布局 Component 类型
@@ -1481,7 +1481,7 @@ python tools/check_include_boundaries.py --root .
 
 **只允许修改**：
 
-- `engine/core/entity_handle.h`
+- `engine/core/identity/entity_handle.h`
 - `engine/core/CMakeLists.txt`
 - `tests/unit/core/test_entity_handle.cpp`
 - `tests/unit/core/CMakeLists.txt`
@@ -1490,7 +1490,7 @@ python tools/check_include_boundaries.py --root .
 
 **禁止**：
 
-- 不要在 `engine/core/entity_handle.h` 中 include EnTT
+- 不要在 `engine/core/identity/entity_handle.h` 中 include EnTT
 - 不要实现 World
 
 **验收**：

@@ -1,4 +1,4 @@
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"

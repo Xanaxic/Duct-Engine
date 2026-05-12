@@ -1,7 +1,7 @@
 #pragma once
 
-#include "engine/core/asset_id.h"
-#include "engine/core/entity_handle.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/entity_handle.h"
 #include "engine/core/error/result.h"
 #include "engine/core/hash/stable_type_hash.h"
 #include "engine/core/math/quat.h"

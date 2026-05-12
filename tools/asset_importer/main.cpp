@@ -1,8 +1,9 @@
+#include "engine/core/identity/guid.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/resource_types/mesh_resource.h"
-#include "imported_asset_ids.h"
 #include "material_asset_output.h"
 #include "mesh_import.h"
+#include "tools/asset_database/asset_database.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include <cctype>
@@ -16,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -36,6 +38,7 @@ struct WritePlan {
     std::vector<std::byte> bytes;
     std::string label; // "mesh", "albedo_texture", "material"
     std::uint32_t slot = 0;
+    bool allowOverwrite = false;
 };
 
 struct FinalizeState {
@@ -46,8 +49,9 @@ struct FinalizeState {
 };
 
 void PrintUsage() {
-    std::printf("Usage: duct_asset_importer --input <path> --output <path> [--force]\n");
-    std::printf("       duct_asset_importer -i <path> -o <path> [-f]\n");
+    std::printf(
+        "Usage: duct_asset_importer --input <path> --output <path> --asset-db <path> [--force]\n");
+    std::printf("       duct_asset_importer -i <path> -o <path> --asset-db <path> [-f]\n");
     std::printf("\n");
     std::printf("Supported input formats: .gltf, .glb\n");
     std::printf("Output format: .ductmesh (with .ducttexture / .ductmaterial sidecars)\n");
@@ -55,6 +59,7 @@ void PrintUsage() {
     std::printf("Options:\n");
     std::printf("  --input, -i    Input glTF/GLB file path\n");
     std::printf("  --output, -o   Output .ductmesh file path\n");
+    std::printf("  --asset-db     Project asset database JSON path\n");
     std::printf("  --force, -f    Overwrite existing output files\n");
     std::printf("  --help, -h     Print this help\n");
 }
@@ -140,6 +145,61 @@ auto ErrorCodeName(duct::ErrorCode code) -> const char* {
     default:
         return "Unknown";
     }
+}
+
+[[nodiscard]] auto NormalizeWritePlanPath(const std::filesystem::path& path)
+    -> duct::Result<std::string> {
+    std::error_code ec;
+    auto normalized = std::filesystem::absolute(path, ec);
+    if (ec) {
+        return duct::Result<std::string>::Err(MapFileSystemError(ec),
+                                              "Failed to normalize output path: " + ec.message());
+    }
+    return duct::Result<std::string>::Ok(normalized.lexically_normal().generic_string());
+}
+
+[[nodiscard]] auto MakeBackupPath(const std::filesystem::path& finalPath) -> std::filesystem::path;
+
+[[nodiscard]] auto InsertUniquePlanPath(std::unordered_map<std::string, std::string>& paths,
+                                        const std::filesystem::path& path, std::string_view role)
+    -> duct::Result<void> {
+    auto normalizedPathResult = NormalizeWritePlanPath(path);
+    if (normalizedPathResult.IsErr()) {
+        return duct::Result<void>::Err(normalizedPathResult.GetError(),
+                                       std::string(normalizedPathResult.GetMessage()));
+    }
+
+    auto normalizedPath = std::move(normalizedPathResult).Unwrap();
+    auto [it, inserted] = paths.emplace(normalizedPath, std::string(role));
+    if (!inserted) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidPath,
+                                       "Importer output path overlaps " + it->second + ": " +
+                                           path.string());
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateUniqueWritePlans(const std::vector<WritePlan>& plans)
+    -> duct::Result<void> {
+    std::unordered_map<std::string, std::string> paths;
+
+    for (const auto& plan : plans) {
+        auto finalResult = InsertUniquePlanPath(paths, plan.finalPath, plan.label + " final");
+        if (finalResult.IsErr()) {
+            return finalResult;
+        }
+        auto tempResult = InsertUniquePlanPath(paths, plan.tempPath, plan.label + " temp");
+        if (tempResult.IsErr()) {
+            return tempResult;
+        }
+        auto backupResult =
+            InsertUniquePlanPath(paths, MakeBackupPath(plan.finalPath), plan.label + " backup");
+        if (backupResult.IsErr()) {
+            return backupResult;
+        }
+    }
+
+    return duct::Result<void>::Ok();
 }
 
 [[nodiscard]] auto MoveFileNoReplace(const std::filesystem::path& sourcePath,
@@ -273,6 +333,7 @@ void DiscardOutputBackups(const std::vector<FinalizeState>& states) {
 
 void PrintReport(const duct::asset_importer::MeshImportResult& importData,
                  const std::filesystem::path& inputPath, const std::filesystem::path& outputPath,
+                 const std::filesystem::path& assetDatabasePath,
                  const std::filesystem::path& manifestOutputPath,
                  const std::vector<duct::asset_importer::ProducedAssetInfo>& assetInfos,
                  const std::vector<std::string>& sidecarWarnings) {
@@ -280,6 +341,7 @@ void PrintReport(const duct::asset_importer::MeshImportResult& importData,
     std::printf("Import report:\n");
     std::printf("  Input:         %s\n", inputPath.string().c_str());
     std::printf("  Output:        %s\n", outputPath.string().c_str());
+    std::printf("  Asset DB:      %s\n", assetDatabasePath.string().c_str());
     std::printf("  Manifest:      %s\n", manifestOutputPath.string().c_str());
     std::printf("  Vertices:      %u\n", mesh.GetVertexCount());
     std::printf("  Indices:       %u\n", mesh.GetIndexCount());
@@ -334,11 +396,10 @@ void PrintReport(const duct::asset_importer::MeshImportResult& importData,
         std::printf("  Produced assets:\n");
         for (const auto& info : assetInfos) {
             const auto kindName = duct::resource::ManifestAssetKindName(info.kind);
-            std::printf("    %.*s slot=%u path=%s AssetId=%016llX%016llX\n",
-                        static_cast<int>(kindName.size()), kindName.data(), info.slot,
-                        info.outputPath.string().c_str(),
-                        static_cast<unsigned long long>(info.assetId.hi),
-                        static_cast<unsigned long long>(info.assetId.lo));
+            const std::string assetIdText = duct::core::FormatGuid(info.assetId);
+            std::printf("    %.*s slot=%u path=%s AssetId=%s\n", static_cast<int>(kindName.size()),
+                        kindName.data(), info.slot, info.outputPath.string().c_str(),
+                        assetIdText.c_str());
         }
     }
     if (!sidecarWarnings.empty()) {
@@ -365,6 +426,7 @@ void PrintReport(const duct::asset_importer::MeshImportResult& importData,
 auto main(int argc, char* argv[]) -> int {
     std::filesystem::path inputPath;
     std::filesystem::path outputPath;
+    std::filesystem::path assetDatabasePath;
     bool force = false;
 
     // Parse arguments
@@ -383,6 +445,13 @@ auto main(int argc, char* argv[]) -> int {
                 return 1;
             }
             outputPath = argv[++i];
+        } else if (std::strcmp(argv[i], "--asset-db") == 0) {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "Error: --asset-db requires a value\n");
+                PrintUsage();
+                return 1;
+            }
+            assetDatabasePath = argv[++i];
         } else if (std::strcmp(argv[i], "--force") == 0 || std::strcmp(argv[i], "-f") == 0) {
             force = true;
         } else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
@@ -395,8 +464,8 @@ auto main(int argc, char* argv[]) -> int {
         }
     }
 
-    if (inputPath.empty() || outputPath.empty()) {
-        std::fprintf(stderr, "Error: --input and --output are required\n");
+    if (inputPath.empty() || outputPath.empty() || assetDatabasePath.empty()) {
+        std::fprintf(stderr, "Error: --input, --output, and --asset-db are required\n");
         PrintUsage();
         return 1;
     }
@@ -419,9 +488,30 @@ auto main(int argc, char* argv[]) -> int {
 
     auto& importData = importResult.Unwrap();
 
+    auto assetDatabaseResult = duct::asset_database::LoadOrCreateAssetDatabase(assetDatabasePath);
+    if (assetDatabaseResult.IsErr()) {
+        std::fprintf(stderr, "Error loading asset database [%s]: %s\n",
+                     ErrorCodeName(assetDatabaseResult.GetError()),
+                     std::string(assetDatabaseResult.GetMessage()).c_str());
+        return 1;
+    }
+    auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
+
+    auto meshAssetIdResult = assetDatabase.FindOrCreateAsset(
+        inputPath, duct::resource::ManifestAssetKind::Mesh, 0,
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()),
+        outputPath);
+    if (meshAssetIdResult.IsErr()) {
+        std::fprintf(stderr, "Error assigning mesh AssetId [%s]: %s\n",
+                     ErrorCodeName(meshAssetIdResult.GetError()),
+                     std::string(meshAssetIdResult.GetMessage()).c_str());
+        return 1;
+    }
+    const duct::core::AssetId meshAssetId = meshAssetIdResult.Unwrap();
+
     // Build sidecar outputs (textures + materials)
     auto sidecarResult =
-        duct::asset_importer::BuildSidecarOutputs(importData, inputPath, outputPath);
+        duct::asset_importer::BuildSidecarOutputs(importData, inputPath, outputPath, assetDatabase);
     if (sidecarResult.IsErr()) {
         std::fprintf(stderr, "Error building sidecar outputs [%s]: %s\n",
                      ErrorCodeName(sidecarResult.GetError()),
@@ -432,7 +522,6 @@ auto main(int argc, char* argv[]) -> int {
     auto& sidecarData = sidecarResult.Unwrap();
 
     // Build manifest
-    auto meshAssetId = duct::asset_importer::MakeImportedAssetId(outputPath.string(), "mesh", 0);
     auto manifestPath = duct::asset_importer::MakeManifestOutputPath(outputPath);
 
     auto manifestResult = duct::asset_importer::BuildImportManifest(
@@ -450,6 +539,14 @@ auto main(int argc, char* argv[]) -> int {
         std::fprintf(stderr, "Error writing manifest [%s]: %s\n",
                      ErrorCodeName(manifestJsonResult.GetError()),
                      std::string(manifestJsonResult.GetMessage()).c_str());
+        return 1;
+    }
+
+    auto assetDatabaseJsonResult = duct::asset_database::WriteAssetDatabaseToJson(assetDatabase);
+    if (assetDatabaseJsonResult.IsErr()) {
+        std::fprintf(stderr, "Error writing asset database [%s]: %s\n",
+                     ErrorCodeName(assetDatabaseJsonResult.GetError()),
+                     std::string(assetDatabaseJsonResult.GetMessage()).c_str());
         return 1;
     }
 
@@ -500,10 +597,34 @@ auto main(int argc, char* argv[]) -> int {
         allPlans.push_back(std::move(manifestPlan));
     }
 
+    // Asset database plan. Reimport updates the explicit project database, but never silently
+    // overwrites mesh/material/texture outputs.
+    {
+        WritePlan assetDbPlan;
+        assetDbPlan.tempPath = assetDatabasePath;
+        assetDbPlan.tempPath += ".tmp";
+        assetDbPlan.finalPath = assetDatabasePath;
+        assetDbPlan.bytes = std::move(assetDatabaseJsonResult).Unwrap();
+        assetDbPlan.label = "asset_database";
+        assetDbPlan.allowOverwrite = true;
+        allPlans.push_back(std::move(assetDbPlan));
+    }
+
+    auto uniquePlansResult = ValidateUniqueWritePlans(allPlans);
+    if (uniquePlansResult.IsErr()) {
+        std::fprintf(stderr, "Error validating output paths [%s]: %s\n",
+                     ErrorCodeName(uniquePlansResult.GetError()),
+                     std::string(uniquePlansResult.GetMessage()).c_str());
+        return 1;
+    }
+
     // --- Preflight: check all final paths ---
     if (!force) {
         std::error_code ec;
         for (const auto& plan : allPlans) {
+            if (plan.allowOverwrite) {
+                continue;
+            }
             if (std::filesystem::exists(plan.finalPath, ec)) {
                 std::fprintf(stderr, "Error [AlreadyExists]: output file already exists: %s\n",
                              plan.finalPath.string().c_str());
@@ -534,7 +655,7 @@ auto main(int argc, char* argv[]) -> int {
                              plan.tempPath.string().c_str(), ec.message().c_str());
                 return 1;
             }
-            if (force) {
+            if (force || plan.allowOverwrite) {
                 const auto backupPath = MakeBackupPath(plan.finalPath);
                 if (std::filesystem::exists(backupPath, ec)) {
                     std::fprintf(stderr,
@@ -581,7 +702,8 @@ auto main(int argc, char* argv[]) -> int {
         FinalizeState state;
         state.finalPath = plan.finalPath;
 
-        if (auto backupResult = PrepareOutputBackup(state, force); backupResult.IsErr()) {
+        if (auto backupResult = PrepareOutputBackup(state, force || plan.allowOverwrite);
+            backupResult.IsErr()) {
             std::fprintf(stderr, "Error preparing %s [%s]: %s\n", plan.finalPath.string().c_str(),
                          ErrorCodeName(backupResult.GetError()),
                          std::string(backupResult.GetMessage()).c_str());
@@ -606,8 +728,8 @@ auto main(int argc, char* argv[]) -> int {
     }
     DiscardOutputBackups(finalizeStates);
 
-    PrintReport(importData, inputPath, outputPath, manifestPath, sidecarData.assetInfos,
-                sidecarData.warnings);
+    PrintReport(importData, inputPath, outputPath, assetDatabasePath, manifestPath,
+                sidecarData.assetInfos, sidecarData.warnings);
 
     return 0;
 }

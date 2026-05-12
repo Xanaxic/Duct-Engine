@@ -159,8 +159,10 @@ auto RunImporter(std::span<const std::string> args) -> int {
 
 // Thin wrapper for the common --input/--output case.
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
+    const auto assetDatabasePath = output.parent_path() / "project.ductassets";
     return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                 output.string()});
+                                                output.string(), "--asset-db",
+                                                assetDatabasePath.string()});
 }
 
 // Test: execute the CLI, then verify .ductmesh output.
@@ -173,6 +175,7 @@ void TestCliImportThenWriteLoadRoundtrip() {
     const int exitCode = RunImporter(glbPath, outputPath);
     assert(exitCode == 0);
     assert(std::filesystem::exists(outputPath));
+    assert(std::filesystem::exists(tempDir / "project.ductassets"));
 
     auto bytes = ReadBinaryFile(outputPath);
     auto loadResult =
@@ -219,9 +222,9 @@ void TestForceOverwrite() {
         f << "existing";
     }
 
-    const int exitCode = RunImporter(
-        std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string(),
-                                  "--force"});
+    const int exitCode = RunImporter(std::vector<std::string>{
+        "--input", glbPath.string(), "--output", outputPath.string(), "--asset-db",
+        (tempDir / "project.ductassets").string(), "--force"});
     assert(exitCode == 0);
     assert(std::filesystem::exists(outputPath));
 
@@ -251,7 +254,8 @@ void TestShortOptions() {
     WriteMinimalGlb(glbPath);
 
     const int exitCode = RunImporter(
-        std::vector<std::string>{"-i", glbPath.string(), "-o", outputPath.string()});
+        std::vector<std::string>{"-i", glbPath.string(), "-o", outputPath.string(), "--asset-db",
+                                 (tempDir / "project.ductassets").string()});
     assert(exitCode == 0);
     assert(std::filesystem::exists(outputPath));
 
@@ -276,6 +280,56 @@ void TestWrongOutputExtension() {
 void TestMissingValueForInput() {
     const int exitCode = RunImporter(std::vector<std::string>{"--input"});
     assert(exitCode != 0);
+}
+
+// Test: project asset database is required for stable AssetId assignment.
+void TestMissingAssetDatabasePath() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test_missing_db.glb";
+    auto outputPath = tempDir / "output.ductmesh";
+    WriteMinimalGlb(glbPath);
+
+    const int exitCode = RunImporter(
+        std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string()});
+    assert(exitCode != 0);
+    assert(!std::filesystem::exists(outputPath));
+
+    RemoveTempDir(tempDir);
+}
+
+// Test: the project asset database path must not alias an importer output path.
+void TestAssetDatabaseOutputPathCollision() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test_db_collision.glb";
+    auto outputPath = tempDir / "output.ductmesh";
+    WriteMinimalGlb(glbPath);
+
+    const int exitCode = RunImporter(
+        std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string(),
+                                 "--asset-db", outputPath.string(), "--force"});
+    assert(exitCode != 0);
+    assert(!std::filesystem::exists(outputPath));
+
+    RemoveTempDir(tempDir);
+}
+
+// Test: the project asset database path must not alias importer temp/backup paths.
+void TestAssetDatabaseTempPathCollision() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test_db_temp_collision.glb";
+    auto outputPath = tempDir / "output.ductmesh";
+    auto meshTempPath = outputPath;
+    meshTempPath += ".tmp";
+    WriteMinimalGlb(glbPath);
+
+    const int exitCode = RunImporter(
+        std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string(),
+                                 "--asset-db", meshTempPath.string(), "--force"});
+    assert(exitCode != 0);
+    assert(!std::filesystem::exists(outputPath));
+    assert(!std::filesystem::exists(meshTempPath));
+
+    RemoveTempDir(tempDir);
 }
 
 // Test: unsupported extension fails through the real CLI.
@@ -414,6 +468,9 @@ auto main(int argc, char** argv) -> int {
     TestShortOptions();
     TestWrongOutputExtension();
     TestMissingValueForInput();
+    TestMissingAssetDatabasePath();
+    TestAssetDatabaseOutputPathCollision();
+    TestAssetDatabaseTempPathCollision();
     TestUnsupportedExtension();
     TestMissingInputPath();
     TestCliImportedDuctMeshLoadsThroughResourceRegistry();

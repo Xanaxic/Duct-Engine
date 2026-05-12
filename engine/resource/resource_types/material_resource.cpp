@@ -1,6 +1,6 @@
 #include "engine/resource/resource_types/material_resource.h"
 
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/error/result.h"
 
 #include <bit>

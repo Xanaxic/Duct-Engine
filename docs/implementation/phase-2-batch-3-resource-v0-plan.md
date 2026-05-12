@@ -89,7 +89,7 @@ L4: Resource  ←  本模块
 |----------|----------|
 | Task 1: Error codes | `engine/core/error/error_code.h`（现有枚举和 switch 语句） |
 | Task 2: Target + 目录 | 现有 `engine/scene/CMakeLists.txt`（CMake 模式参考）、`engine/CMakeLists.txt`、`docs/architecture/05-infrastructure/module-registry.md` |
-| Task 3: Handle + Traits + Base | `engine/core/entity_handle.h`（Handle 模式参考）、`engine/serialization/reflection_registry.h`（仅参考 FNV-1a，不 include） |
+| Task 3: Handle + Traits + Base | `engine/core/identity/entity_handle.h`（Handle 模式参考）、`engine/serialization/reflection_registry.h`（仅参考 FNV-1a，不 include） |
 | Task 4: Registry | `engine/core/io/vfs.h`、`engine/core/error/result.h` |
 | Task 5: RawData | `engine/resource/resource_registry.h`（Load 模板实现）、`engine/resource/resource_traits.h` |
 | Task 6: include boundary | `tools/check_include_boundaries.py` |

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/core/entity_handle.h"
+#include "engine/core/identity/entity_handle.h"
 #include "engine/core/error/result.h"
 
 #include <entt/entt.hpp>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/error/result.h"
 
 #include <cstddef>
@@ -45,7 +45,7 @@ struct ManifestDependency {
 };
 
 struct AssetManifest {
-    std::uint32_t manifestVersion = 1;
+    std::uint32_t manifestVersion = 2;
     duct::core::AssetId rootMeshAssetId{}; // null = no root mesh
     std::vector<ManifestEntry> assets;
     std::vector<ManifestDependency> dependencies;

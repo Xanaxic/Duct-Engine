@@ -1,6 +1,7 @@
 add_library(duct_asset_manifest_io STATIC
     asset_manifest_json.h
     asset_manifest_json.cpp
+    asset_manifest_load_mount.cpp
 )
 
 target_include_directories(duct_asset_manifest_io PUBLIC
@@ -36,4 +37,5 @@ duct_set_target_warnings(duct_asset_manifest_io)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     asset_manifest_json.h
     asset_manifest_json.cpp
+    asset_manifest_load_mount.cpp
 )

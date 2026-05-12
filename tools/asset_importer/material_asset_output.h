@@ -1,8 +1,9 @@
 #pragma once
 
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/error/result.h"
 #include "engine/resource/asset_manifest.h"
+#include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/mesh_import.h"
 
 #include <cstddef>
@@ -38,7 +39,8 @@ struct SidecarOutputResult {
 /// Does NOT write files; the caller handles preflight/temp-write/finalize.
 [[nodiscard]] auto BuildSidecarOutputs(const MeshImportResult& importResult,
                                        const std::filesystem::path& inputPath,
-                                       const std::filesystem::path& outputMeshPath)
+                                       const std::filesystem::path& outputMeshPath,
+                                       duct::asset_database::AssetDatabase& assetDatabase)
     -> Result<SidecarOutputResult>;
 
 /// Resolve a glTF texture URI to an absolute file path.

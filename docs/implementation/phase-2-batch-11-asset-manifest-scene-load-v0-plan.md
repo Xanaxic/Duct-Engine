@@ -1,5 +1,13 @@
 # Phase 2 Batch 11 — Asset Manifest / Imported Asset Registration v0 Plan
 
+> **Superseded identity note (2026-05-13):** This historical plan predates the
+> project-stable GUID/asset-database route and is retained only as batch history.
+> Do **not** execute the identity-related body text below: `MakeImportedAssetId`,
+> `imported_asset_ids.*`, imported-output IDs, and 32-hex manifest IDs have been
+> deleted/superseded. Current code must use `duct::core::Guid`/`AssetId`,
+> `duct_asset_database`, and `.ductmanifest` v2 canonical UUID strings as
+> documented in `docs/architecture/02-systems/06-resource.md`.
+>
 > Created: 2026-05-06
 > Baseline: Batch 10BC (Texture/Material Asset Pipeline v0) merged to `main`.
 > Goal: Replace test-side manual AssetId→path→type registration with a `.ductmanifest` file that the importer produces alongside sidecars. Tool/test/editor/cook code parses the file into `AssetManifest`; runtime-facing resource code registers the parsed manifest under a caller-chosen VFS root in one step.
@@ -35,7 +43,7 @@ The `.ductmaterial` file already encodes the material→texture dependency via `
 | **AssetRegistry** | `RegisterAsset(AssetId, vfsPath, typeHash)`, `GetPath`, `GetRegisteredTypeHash`, `GetEntryCount`. In-memory only; no persistence. |
 | **ResourceRegistry** | `Load<T>(path)` reads via VFS, `RegisterLoaded<T>(path, resource)` for pre-built resources. |
 | **Importer** | `main.cpp` writes `.ductmesh` + sidecars via `BuildSidecarOutputs()` → `material_asset_output.cpp`. Uses preflight/temp-file/finalize atomicity. Outputs `ProducedAssetInfo` with AssetId/kind/slot/path. |
-| **MakeImportedAssetId** | Deterministic FNV-1a based on output path string + kind + slot. Path separators normalized before hashing. |
+| **MakeImportedAssetId** | Historical only; superseded by `duct_asset_database` and canonical UUID AssetIds. |
 | **ResourceTraits** | `GetTypeHash()` returns FNV-1a of stable name; `GetTypeName()` returns string like `"duct.resource.MeshResource"`. Both are `static constexpr`. |
 | **ResourceTypeHash** | `inline constexpr` free function in `resource_traits.h`, delegates to `duct::core::StableTypeHash`. |
 | **VFS** | `Mount({virtualRoot, physicalRoot, priority})`, `ReadBinary(virtualPath)`, `Exists`. Path traversal protected. |
@@ -57,7 +65,7 @@ Before editing code, read these files in order:
 6. `docs/architecture/05-infrastructure/module-registry.md`
 7. `docs/architecture/05-infrastructure/28-testing.md`
 8. Build/dependency files: `CMakeLists.txt`, `vcpkg.json`, `CMakePresets.json`, `engine/resource/CMakeLists.txt`, `tools/asset_importer/CMakeLists.txt`, `tools/bootstrap_vcpkg.ps1`
-9. Current implementation files: `engine/resource/asset_registry.h/.cpp`, `engine/resource/resource_traits.h`, `engine/core/asset_id.h`, `tools/asset_importer/main.cpp`, `tools/asset_importer/material_asset_output.h/.cpp`, `tools/asset_importer/imported_asset_ids.h/.cpp`, `tools/check_include_boundaries.py`
+9. Historical baseline files at the time: `engine/resource/asset_registry.h/.cpp`, `engine/resource/resource_traits.h`, `engine/core/identity/asset_id.h`, `tools/asset_importer/main.cpp`, `tools/asset_importer/material_asset_output.h/.cpp`, and `tools/check_include_boundaries.py`. The old `tools/asset_importer/imported_asset_ids.*` files have since been deleted.
 10. Resource type headers for `GetTypeName()` references: `engine/resource/resource_types/mesh_resource.h`, `engine/resource/resource_types/texture_resource.h`, `engine/resource/resource_types/material_resource.h`
 
 Files under `tools/asset_manifest_io/` are new Batch 11 files. Create/read them during implementation, but do not treat them as existing pre-read inputs in a clean checkout.
@@ -138,12 +146,12 @@ The manifest parser enforces relative path hygiene: no absolute paths, no `..` t
 - The manifest parser's job is to reject structurally invalid relative paths. The registration helper's job is to join a valid VFS root and a valid manifest-relative path.
 - 10BC's `ResolveTextureUriToFile` operates on real filesystem paths (it resolves a URI to a physical file to load pixels from it). The manifest operates at the VFS abstraction layer, not the filesystem layer. The security properties are different — and both layers are needed.
 
-### 2.6 AssetId — Reuse MakeImportedAssetId
+### 2.6 AssetId — Historical MakeImportedAssetId Plan
 
-**Decision**: The importer uses the existing `MakeImportedAssetId(outputPath, kind, slot)` to compute AssetIds for all Batch 11 manifest entries. These are **imported-output AssetIds**, not future project-level stable asset IDs. The manifest is the authoritative record of the imported output IDs. The loader does not recompute or cross-check against `MakeImportedAssetId` — it trusts the manifest.
+**Historical decision**: The original Batch 11 plan used `MakeImportedAssetId(outputPath, kind, slot)` to compute imported-output AssetIds. This route is superseded. Current code uses `duct_asset_database` and canonical UUID AssetIds for generated assets.
 
 **Rationale**:
-- `MakeImportedAssetId` is deterministic: same inputs → same IDs. Tests can still compute IDs to verify manifest correctness.
+- Historical only: `MakeImportedAssetId` was deterministic, but it must not be reintroduced for current project-stable identity.
 - The manifest is produced by the importer in the same process, using the same helper function. There is no consistency risk at manifest-write time.
 - Project-managed assets need rename/move-stable identities. A path-derived imported-output ID is acceptable for v0 loose imported files and tests, but it must not be documented as the final project asset identity model.
 - A future Project Asset Database can either adopt an imported-output ID for temporary preview/import-cache entries or allocate a stable ProjectAssetId and rewrite/import-cook references from imported-output IDs to project IDs.
@@ -259,17 +267,17 @@ The manifest parser enforces relative path hygiene: no absolute paths, no `..` t
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `manifestVersion` | uint32 | Yes | Must be 1. Reject unknown versions. |
-| `rootMeshAssetId` | string | Yes | 32-char hex AssetId of the root mesh, or 32 zeroes for future non-mesh manifests. For v0 mesh import, always non-null and must reference a mesh entry. |
+| `manifestVersion` | uint32 | Yes | Historical Batch 11 value was 1; current `.ductmanifest` is v2. Reject unknown versions. |
+| `rootMeshAssetId` | string | Yes | Historical Batch 11 used 32-char hex; current v2 uses canonical UUID strings. For v0 mesh import, this is non-null and must reference a mesh entry. |
 | `assets[]` | array | Yes | Must contain at least 1 entry. |
-| `assets[].assetId` | string | Yes | 32-char hex AssetId. Must be non-null (`00000000000000000000000000000000` rejected). |
+| `assets[].assetId` | string | Yes | Historical Batch 11 used 32-char hex; current v2 uses canonical UUID strings. Must be non-null. |
 | `assets[].typeName` | string | Yes | Stable type name. Must match the v0 `kind` whitelist. |
 | `assets[].path` | string | Yes | Manifest-relative path. Non-empty. Reject absolute paths, `..` segments, backslashes, empty components. |
 | `assets[].kind` | string | Yes | One of: `"mesh"`, `"material"`, `"albedo_texture"`. |
-| `assets[].slot` | uint32 | Yes | Output slot index for this `kind` (the same slot value used for `MakeImportedAssetId(meshOutputPath, kind, slot)`). Reject negative values, floats, and values above `std::numeric_limits<std::uint32_t>::max()`. For v0 mesh import: mesh slot is 0; material/texture slots match the mesh's material-slot numbering. |
+| `assets[].slot` | uint32 | Yes | Output slot index for this `kind`. Reject negative values, floats, and values above `std::numeric_limits<std::uint32_t>::max()`. For v0 mesh import: mesh slot is 0; material/texture slots match the mesh's material-slot numbering. Current identity also keys the generated output path in `duct_asset_database`. |
 | `dependencies[]` | array | No | May be empty. If the JSON field is missing or null, defaults to empty array. |
-| `dependencies[].fromAssetId` | string | Yes | 32-char hex AssetId. Must reference an existing assetId in `assets[]`. |
-| `dependencies[].toAssetId` | string | Yes | 32-char hex AssetId. Must reference an existing assetId in `assets[]`. Must not equal `fromAssetId`. |
+| `dependencies[].fromAssetId` | string | Yes | AssetId string for the active manifest version. Must reference an existing assetId in `assets[]`. |
+| `dependencies[].toAssetId` | string | Yes | AssetId string for the active manifest version. Must reference an existing assetId in `assets[]`. Must not equal `fromAssetId`. |
 | `dependencies[].usage` | string | Yes | Must be `"albedo"` in v0. |
 
 ### 3.3 Validation Rules (ParseManifestFromJson + ValidateAssetManifest)
@@ -280,13 +288,13 @@ Parser note (forward compatibility): ignore unknown object fields at the top lev
 
 1. Input data is valid UTF-8 JSON → `Err(InvalidData, "Manifest is not valid JSON: ...")`
 2. `manifestVersion` field is present and is an unsigned integer → `Err(InvalidData, "Missing or invalid manifest version")`. Reject non-integer types (string, float, boolean, null, array, object).
-3. `manifestVersion` equals 1 → `Err(InvalidData, "Unsupported manifest version: N")`
+3. Historical Batch 11 required `manifestVersion == 1`; current code requires v2 → `Err(InvalidData, "Unsupported manifest version: N")`
 4. `assets` is present and is a JSON array → `Err(InvalidData, "Missing or invalid assets array")`. Reject non-array types.
 5. `assets` is non-empty → `Err(InvalidData, "Manifest must contain at least one asset")`
-6. `rootMeshAssetId` is present and is a 32-char hex AssetId string → `Err(InvalidData, "Missing or invalid rootMeshAssetId")`. If non-null (not all zeroes), it must reference an existing `assets[]` entry whose `kind` is `"mesh"` and whose `typeName` equals `ResourceTraits<MeshResource>::GetTypeName()` → `Err(InvalidData, "rootMeshAssetId must reference a mesh asset")`.
+6. `rootMeshAssetId` is present and is a valid AssetId string for the active manifest version → `Err(InvalidData, "Missing or invalid rootMeshAssetId")`. If non-null, it must reference an existing `assets[]` entry whose `kind` is `"mesh"` and whose `typeName` equals `ResourceTraits<MeshResource>::GetTypeName()` → `Err(InvalidData, "rootMeshAssetId must reference a mesh asset")`.
 7. `dependencies` field: if present and not null, must be a JSON array → `Err(InvalidData, "dependencies must be an array")`. If absent or null, default to empty dependencies.
 8. For each asset entry:
-   a. `assetId` is a 32-character hex string, case-insensitive on parse → `Err(InvalidData, "Asset entry N: missing or invalid assetId")`. Reject numbers, objects, null, wrong length, and non-hex characters.
+   a. Historical Batch 11 expected a 32-character hex `assetId`; current v2 expects a canonical UUID string → `Err(InvalidData, "Asset entry N: missing or invalid assetId")`. Reject numbers, objects, null, wrong length, and malformed characters.
    b. `assetId` is non-null (not all zeroes) → `Err(InvalidData, "Asset entry N: assetId must not be null")`
    c. `typeName` is a non-empty string → `Err(InvalidData, "Asset entry N: typeName must be non-empty")`
    d. `path` is a non-empty string → `Err(InvalidData, "Asset entry N: path must be non-empty")`
@@ -301,7 +309,7 @@ Parser note (forward compatibility): ignore unknown object fields at the top lev
 10. No duplicate `path` across entries → `Err(InvalidData, "Asset entry N: duplicate path")`
 11. No duplicate `(kind, slot)` pairs across entries → `Err(InvalidData, "Asset entry N: duplicate kind/slot")`
 12. For each dependency entry:
-   a. `fromAssetId` and `toAssetId` are valid 32-character hex AssetId strings → `Err(InvalidData, "Dependency entry N: missing or invalid assetId")`
+   a. `fromAssetId` and `toAssetId` are valid AssetId strings for the active manifest version → `Err(InvalidData, "Dependency entry N: missing or invalid assetId")`
    b. `fromAssetId` exists in `assets[]` → `Err(InvalidData, "Dependency entry N: fromAssetId not in assets")`
    c. `toAssetId` exists in `assets[]` → `Err(InvalidData, "Dependency entry N: toAssetId not in assets")`
    d. `fromAssetId != toAssetId` → `Err(InvalidData, "Dependency entry N: self-referencing dependency")`
@@ -310,8 +318,8 @@ Parser note (forward compatibility): ignore unknown object fields at the top lev
 
 ### 3.4 WriteManifestToJson Behavior (Tool-Side)
 
-- Always writes `"manifestVersion": 1`.
-- Every AssetId field (`rootMeshAssetId`, `assets[].assetId`, dependency endpoints) is written as an uppercase 32-character hex string. Null is `"00000000000000000000000000000000"`.
+- Historical Batch 11 wrote `"manifestVersion": 1`; current code writes v2.
+- Historical Batch 11 wrote AssetIds as uppercase 32-character hex strings. Current code writes canonical UUID strings for `rootMeshAssetId`, `assets[].assetId`, and dependency endpoints.
 - Always writes `assets[].slot` as a JSON integer.
 - `assets[]` is never empty; caller is responsible for providing at least one entry.
 - `dependencies[]` is written even if empty (`[]`).
@@ -349,7 +357,7 @@ auto RegisterManifestAssets(const AssetManifest& manifest,
 ```cpp
 #pragma once
 
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/error/result.h"
 
 #include <cstddef>
@@ -366,7 +374,7 @@ struct ManifestEntry {
     std::string typeName{};   // "duct.resource.MeshResource"
     std::string path{};       // "model.ductmesh" (relative, forward-slash)
     std::string kind{};       // "mesh", "material", "albedo_texture"
-    std::uint32_t slot = 0;   // kind-specific output slot (part of MakeImportedAssetId input)
+    std::uint32_t slot = 0;   // kind-specific output slot
 };
 
 struct ManifestDependency {
@@ -376,7 +384,7 @@ struct ManifestDependency {
 };
 
 struct AssetManifest {
-    std::uint32_t manifestVersion = 1;
+    std::uint32_t manifestVersion = 1; // Historical Batch 11 value; current code uses v2.
     duct::core::AssetId rootMeshAssetId{};  // null = no root mesh
     std::vector<ManifestEntry> assets;
     std::vector<ManifestDependency> dependencies;
@@ -439,7 +447,7 @@ namespace duct::asset_manifest_io {
 ```
 
 Implementation notes:
-- `asset_manifest_json.cpp` is the only file allowed to include `<nlohmann/json.hpp>`.
+- Historical Batch 11 allowed `<nlohmann/json.hpp>` only in `asset_manifest_json.cpp`. Current code also allows it in `tools/asset_database/asset_database.cpp`; it remains forbidden in engine/runtime/editor/tests, importer core, and public headers.
 - `ParseManifestFromJson` uses `nlohmann::json::parse()` with error-handling callback. On parse failure, returns `Err(InvalidData, "Manifest is not valid JSON: <what>")`.
 - AssetId parse/write lives in `asset_manifest_json.cpp` as private helpers, for example `ParseAssetIdHex(std::string_view)` and `FormatAssetIdHex(AssetId)`. Parse accepts uppercase or lowercase hex but writer emits uppercase.
 - `WriteManifestToJson` builds `nlohmann::ordered_json` or inserts keys deterministically, then calls `dump()`.
@@ -499,13 +507,13 @@ Implementation sketch:
     - Set `slot = info.slot`
 3. Build dependencies: for each material entry, if there's a texture entry for the same slot, add a dependency: `material.assetId → texture.assetId` with `usage = "albedo"`.
 4. Set `rootMeshAssetId = meshAssetId`.
-5. Set `manifestVersion = 1`.
+5. Historical Batch 11 set `manifestVersion = 1`; current code writes v2.
 6. Call `duct::resource::ValidateAssetManifest(manifest)` before returning; propagate the error if validation fails.
 
 Implementation notes:
 - Paths stored in the manifest are relative to `manifestOutputPath.parent_path()` (e.g., `"model.ductmesh"`, `"model_0.ducttexture"`, or future `"textures/model_0.ducttexture"`). Use purely lexical path operations (`assetOutputPath.lexically_proximate(manifestDirectory).lexically_normal().generic_string()`) and then run the same manifest path validation. Do not call filesystem-touching helpers like `std::filesystem::relative()` because outputs may not exist yet and import should not depend on the filesystem state beyond preflight. If the computed path is empty, absolute, contains backslashes, or escapes through `..`, return `Err(InvalidPath, ...)`.
 - v0 importer outputs mesh, texture, material, and manifest as siblings, so current emitted paths are filenames. That is an implementation outcome, not the format contract.
-- AssetIds come directly from `MakeImportedAssetId` (already computed by `BuildSidecarOutputs`). No new ID scheme.
+- Historical Batch 11 AssetIds came from `MakeImportedAssetId`; current code allocates/reuses UUIDs through `duct_asset_database`.
 - `BuildImportManifest` does NOT include Assimp API types, Vulkan, or rendering headers. It only needs `AssetManifest` and `ProducedAssetInfo` types.
 
 ### 5.3 main.cpp Integration
@@ -514,6 +522,7 @@ In `tools/asset_importer/main.cpp`, after collecting sidecar data and before pre
 
 ```cpp
 // Build manifest
+// Historical only. Current code asks duct_asset_database for the mesh AssetId.
 auto meshAssetId = duct::asset_importer::MakeImportedAssetId(outputPath.string(), "mesh", 0);
 auto manifestPath = duct::asset_importer::MakeManifestOutputPath(outputPath);
 
@@ -580,7 +589,7 @@ The CLI report (`PrintReport`) already prints `ProducedAssetInfo` entries. The m
 | `tests/unit/resource/CMakeLists.txt` | Register `duct_test_asset_manifest` as `unit` |
 | `tests/unit/tools/CMakeLists.txt` | Register `duct_test_asset_manifest_json` and `duct_test_import_manifest_build` as `unit`; link JSON tests to `duct_asset_manifest_io` and builder tests to `duct_asset_importer_core` |
 | `tests/integration/tools/CMakeLists.txt` | Register `duct_test_importer_manifest`, link to `duct_asset_manifest_io`, add dependency on `duct_asset_importer`, pass `$<TARGET_FILE:duct_asset_importer>` |
-| `tools/check_include_boundaries.py` | Add rules that `nlohmann/json.hpp` may appear only in `tools/asset_manifest_io/asset_manifest_json.cpp`; it must not appear in public headers, `engine/**`, importer core, runtime/editor apps, rendering, scene, or tests |
+| `tools/check_include_boundaries.py` | Add rules that `nlohmann/json.hpp` may appear only in allowed tool-side implementation files; current allowed files are `tools/asset_manifest_io/asset_manifest_json.cpp` and `tools/asset_database/asset_database.cpp`. It must not appear in public headers, `engine/**`, importer core, runtime/editor apps, rendering, scene, or tests |
 | `docs/architecture/02-systems/06-resource.md` | Document .ductmanifest v0 format and manifest loader API; fix stale `.ductmaterial` v0 notes to match `MaterialResource::GetAlbedoMap().assetId` naming |
 | `docs/architecture/05-infrastructure/29-tools-cli.md` | Document importer manifest output and `--force` semantics for manifest; fix importer description to reflect it does serialize `MaterialResource`/`TextureResource` sidecars (but still does not create AssetRegistry records, bundles, or UI state) |
 | `docs/architecture/05-infrastructure/module-registry.md` | Document `duct_asset_manifest_io` as a tool-side IO target with PRIVATE nlohmann_json; `duct_resource` and `duct_asset_importer_core` remain JSON-free |
@@ -592,7 +601,7 @@ The CLI report (`PrintReport`) already prints `ProducedAssetInfo` entries. The m
 - `engine/resource/resource_registry.*` — Load path unchanged
 - `engine/resource/resource_traits.h` — type hashing unchanged
 - `engine/resource/resource_types/*` — resource binary formats unchanged
-- `engine/core/asset_id.h` — AssetId unchanged
+- `engine/core/identity/asset_id.h` — AssetId unchanged
 - `engine/core/error/error_code.h` — all needed codes exist
 - `engine/rendering/` — no rendering changes
 - `engine/scene/` — no scene changes
@@ -600,7 +609,7 @@ The CLI report (`PrintReport`) already prints `ProducedAssetInfo` entries. The m
 - `runtime-app/` — no runtime changes
 - `editor-app/` — no editor changes
 - `shaders/` — no shader changes
-- `tools/asset_importer/imported_asset_ids.*` — unchanged
+- `tools/asset_importer/imported_asset_ids.*` — historical only; deleted by the project-stable GUID/asset-database migration
 - `tools/asset_importer/texture_decode.*` — unchanged
 - `tools/asset_importer/mesh_import.*` — unchanged
 
@@ -699,9 +708,9 @@ Reuses test helper patterns from `test_importer_textured_material.cpp`:
 | I1 | **Importer produces manifest** | Run importer on minimal glb with texture → exit 0 → `.ductmanifest` file exists alongside `.ductmesh`/`.ducttexture`/`.ductmaterial` |
 | I2 | **Manifest parses successfully** | Read `.ductmanifest` → `duct::asset_manifest_io::ParseManifestFromJson` → IsOk, version=1 |
 | I3 | **Manifest contains all expected assets** | Parsed manifest has 3 entries (mesh, albedo_texture, material) with correct kinds, required `slot` values, and non-null AssetIds |
-| I4 | **Mesh AssetId matches MakeImportedAssetId** | Mesh entry has `slot == 0`, and AssetId == `MakeImportedAssetId(outputPath, "mesh", 0)` |
-| I5 | **Texture AssetId matches MakeImportedAssetId** | Texture entry has `slot == 0`, and AssetId == `MakeImportedAssetId(outputPath, "albedo_texture", 0)` |
-| I6 | **Material AssetId matches MakeImportedAssetId** | Material entry has `slot == 0`, and AssetId == `MakeImportedAssetId(outputPath, "material", 0)` |
+| I4 | **Mesh AssetId matches project asset database** | Mesh entry has `slot == 0`, and AssetId matches the `duct_asset_database` mesh record |
+| I5 | **Texture AssetId matches project asset database** | Texture entry has `slot == 0`, and AssetId matches the `duct_asset_database` texture record |
+| I6 | **Material AssetId matches project asset database** | Material entry has `slot == 0`, and AssetId matches the `duct_asset_database` material record |
 | I7 | **All paths are manifest-relative** | Every `entry.path` is relative, uses `/`, has no `..`, no `\`, and no empty components. For the current sibling-output importer, entries are plain filenames, but the format allows child subdirectories. |
 | I8 | **Dependency links material to texture** | `dependencies[]` contains exactly 1 entry: fromAssetId == material AssetId, toAssetId == texture AssetId, usage == "albedo" |
 | I9 | **Manifest dependency matches material sidecar** | Read produced `.ductmaterial` bytes → `ResourceTraits<MaterialResource>::LoadFromBytes()` → assert `material.GetAlbedoMap().assetId` equals the manifest dependency `toAssetId` for the matching material entry |
@@ -733,7 +742,7 @@ Reuses test helper patterns from `test_importer_textured_material.cpp`:
 ### Stop 3 — E2E Verification & Docs
 - Importer → manifest → `ParseManifestFromJson` → `RegisterManifestAssets(manifest, assets, "/assets")` → VFS mount `/assets` → `resources.Load<MeshResource>()` + `Load<TextureResource>()` + `Load<MaterialResource>()` all succeed through the registered VFS paths (validated in integration test I10, CPU-only, no SceneRenderer)
 - `tools/check_include_boundaries.py --root .` passes
-- Confirm `rg -n 'nlohmann/json.hpp' engine runtime-app editor-app tests tools` reports only `tools/asset_manifest_io/asset_manifest_json.cpp`
+- Confirm `rg -n 'nlohmann/json.hpp' engine runtime-app editor-app tests tools` reports only allowed tool-side implementation files (`tools/asset_manifest_io/asset_manifest_json.cpp` and `tools/asset_database/asset_database.cpp`)
 - Docs updated
 - CI: `ctest -L unit` and `ctest -L integration -LE "gpu|window|vulkan"` pass
 
@@ -741,12 +750,12 @@ Reuses test helper patterns from `test_importer_textured_material.cpp`:
 
 - If `nlohmann-json` vcpkg port is not found via `find_package(nlohmann_json CONFIG REQUIRED)`, stop and diagnose the port
 - If local `debug-vcpkg` / `debug-vcpkg-nmake` configure cannot find `nlohmann-json`, verify explicit `vcpkg install` step first; do not work around by vendoring the header
-- If `nlohmann/json.hpp` appears anywhere except `tools/asset_manifest_io/asset_manifest_json.cpp` → stop, fix the dependency leak
+- If `nlohmann/json.hpp` appears outside allowed tool-side implementation files (`tools/asset_manifest_io/asset_manifest_json.cpp` and `tools/asset_database/asset_database.cpp`) → stop, fix the dependency leak
 - If `engine/resource/CMakeLists.txt` links `nlohmann_json::nlohmann_json` → stop, JSON leaked into runtime resource code
 - If `tools/asset_importer/CMakeLists.txt` links `duct_asset_importer_core` to `nlohmann_json::nlohmann_json` → stop, JSON leaked into importer core instead of the manifest IO target
 - If `tools/asset_manifest_io/asset_manifest_json.h` includes `<nlohmann/json.hpp>` → stop, the tool JSON dependency leaked into public headers
 - If manifest dependencies cannot be cross-checked against the produced `.ductmaterial` albedo AssetId in integration tests → stop and fix the importer data flow instead of accepting duplicated inconsistent metadata
-- If manifest AssetIds diverge from `MakeImportedAssetId` outputs → stop, they must match
+- Historical Batch 11 required manifest AssetIds to match `MakeImportedAssetId`; current code must instead match the canonical UUIDs allocated by `duct_asset_database`
 - If `BuildImportManifest()` computes paths with `.filename()` instead of manifest-directory-relative paths → stop, the path contract has been narrowed accidentally
 - If an asset output outside the manifest directory is accepted into `assets[].path` with `..` traversal → stop, fix manifest-relative path generation
 - If manifest registration produces paths without a leading `/` or paths that do not resolve under the caller-provided VFS root → stop, fix `RegisterManifestAssets`
@@ -781,7 +790,7 @@ python tools\check_include_boundaries.py --root .
 
 # Confirm nlohmann-json stays tool-only and implementation-only
 rg -n "nlohmann/json\.hpp" engine runtime-app editor-app tests tools
-# Expected: only tools/asset_manifest_io/asset_manifest_json.cpp
+# Expected current code: tools/asset_manifest_io/asset_manifest_json.cpp and tools/asset_database/asset_database.cpp
 
 # Manual smoke
 .\build\debug-nmake\tools\asset_importer\duct_asset_importer.exe --input BoxTextured.gltf --output BoxTextured.ductmesh

@@ -1,4 +1,4 @@
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
@@ -7,7 +7,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
-#include "tools/asset_importer/imported_asset_ids.h"
+#include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
@@ -119,14 +119,18 @@ auto RunImporter(std::span<const std::string> args) -> int {
 }
 
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
-    return RunImporter(
-        std::vector<std::string>{"--input", input.string(), "--output", output.string()});
+    const auto assetDatabasePath = output.parent_path() / "project.ductassets";
+    return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
+                                                output.string(), "--asset-db",
+                                                assetDatabasePath.string()});
 }
 
 auto RunImporterForce(const std::filesystem::path& input, const std::filesystem::path& output)
     -> int {
+    const auto assetDatabasePath = output.parent_path() / "project.ductassets";
     return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                output.string(), "--force"});
+                                                output.string(), "--asset-db",
+                                                assetDatabasePath.string(), "--force"});
 }
 
 // Minimal BMP writer
@@ -299,6 +303,18 @@ auto ManifestPathForMesh(const std::filesystem::path& meshPath) -> std::filesyst
     return duct::asset_importer::MakeManifestOutputPath(meshPath);
 }
 
+auto AssetDatabasePathForMesh(const std::filesystem::path& meshPath) -> std::filesystem::path {
+    return meshPath.parent_path() / "project.ductassets";
+}
+
+auto LoadAssetDatabaseForMesh(const std::filesystem::path& meshPath)
+    -> duct::asset_database::AssetDatabase {
+    auto bytes = ReadBinaryFile(AssetDatabasePathForMesh(meshPath));
+    auto parseResult = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
+    assert(parseResult.IsOk());
+    return std::move(parseResult).Unwrap();
+}
+
 // I1: Importer produces .ductmanifest alongside other outputs
 
 static void TestI1_ImporterProducesManifest() {
@@ -349,7 +365,7 @@ static void TestI2_ManifestParsesSuccessfully() {
     assert(parseResult.IsOk());
 
     auto manifest = std::move(parseResult).Unwrap();
-    assert(manifest.manifestVersion == 1);
+    assert(manifest.manifestVersion == 2);
 
     RemoveTempDir(tempDir);
 }
@@ -407,9 +423,9 @@ static void TestI3_ManifestContainsCorrectEntries() {
     RemoveTempDir(tempDir);
 }
 
-// I4: Mesh AssetId matches MakeImportedAssetId
+// I4: Mesh AssetId comes from the project asset database
 
-static void TestI4_MeshAssetIdMatches() {
+static void TestI4_MeshAssetIdMatchesDatabase() {
     auto tempDir = CreateTempDir();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
@@ -426,8 +442,6 @@ static void TestI4_MeshAssetIdMatches() {
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
     assert(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
-
-    auto expectedMeshId = duct::asset_importer::MakeImportedAssetId(meshPath.string(), "mesh", 0);
 
     const duct::resource::ManifestEntry* meshEntry = nullptr;
     for (const auto& entry : manifest.assets) {
@@ -437,15 +451,24 @@ static void TestI4_MeshAssetIdMatches() {
         }
     }
     assert(meshEntry != nullptr);
-    assert(meshEntry->assetId == expectedMeshId);
     assert(meshEntry->slot == 0);
+
+    auto database = LoadAssetDatabaseForMesh(meshPath);
+    bool foundDatabaseEntry = false;
+    for (const auto& entry : database.GetEntries()) {
+        if (entry.kind == duct::resource::ManifestAssetKind::Mesh && entry.slot == 0) {
+            foundDatabaseEntry = true;
+            assert(entry.assetId == meshEntry->assetId);
+        }
+    }
+    assert(foundDatabaseEntry);
 
     RemoveTempDir(tempDir);
 }
 
-// I5: Texture AssetId matches MakeImportedAssetId
+// I5: Texture AssetId comes from the project asset database
 
-static void TestI5_TextureAssetIdMatches() {
+static void TestI5_TextureAssetIdMatchesDatabase() {
     auto tempDir = CreateTempDir();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
@@ -462,9 +485,6 @@ static void TestI5_TextureAssetIdMatches() {
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
     assert(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
-
-    auto expectedTexId =
-        duct::asset_importer::MakeImportedAssetId(meshPath.string(), "albedo_texture", 0);
 
     const duct::resource::ManifestEntry* texEntry = nullptr;
     for (const auto& entry : manifest.assets) {
@@ -474,15 +494,24 @@ static void TestI5_TextureAssetIdMatches() {
         }
     }
     assert(texEntry != nullptr);
-    assert(texEntry->assetId == expectedTexId);
     assert(texEntry->slot == 0);
+
+    auto database = LoadAssetDatabaseForMesh(meshPath);
+    bool foundDatabaseEntry = false;
+    for (const auto& entry : database.GetEntries()) {
+        if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture && entry.slot == 0) {
+            foundDatabaseEntry = true;
+            assert(entry.assetId == texEntry->assetId);
+        }
+    }
+    assert(foundDatabaseEntry);
 
     RemoveTempDir(tempDir);
 }
 
-// I6: Material AssetId matches MakeImportedAssetId
+// I6: Material AssetId comes from the project asset database
 
-static void TestI6_MaterialAssetIdMatches() {
+static void TestI6_MaterialAssetIdMatchesDatabase() {
     auto tempDir = CreateTempDir();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
@@ -500,9 +529,6 @@ static void TestI6_MaterialAssetIdMatches() {
     assert(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
-    auto expectedMatId =
-        duct::asset_importer::MakeImportedAssetId(meshPath.string(), "material", 0);
-
     const duct::resource::ManifestEntry* matEntry = nullptr;
     for (const auto& entry : manifest.assets) {
         if (entry.kind == duct::resource::ManifestAssetKind::Material) {
@@ -511,8 +537,17 @@ static void TestI6_MaterialAssetIdMatches() {
         }
     }
     assert(matEntry != nullptr);
-    assert(matEntry->assetId == expectedMatId);
     assert(matEntry->slot == 0);
+
+    auto database = LoadAssetDatabaseForMesh(meshPath);
+    bool foundDatabaseEntry = false;
+    for (const auto& entry : database.GetEntries()) {
+        if (entry.kind == duct::resource::ManifestAssetKind::Material && entry.slot == 0) {
+            foundDatabaseEntry = true;
+            assert(entry.assetId == matEntry->assetId);
+        }
+    }
+    assert(foundDatabaseEntry);
 
     RemoveTempDir(tempDir);
 }
@@ -839,7 +874,7 @@ static void TestI12_ForceOverwritesManifest() {
     auto manifest = std::move(parseResult).Unwrap();
 
     // Version should be correct and assets present
-    assert(manifest.manifestVersion == 1);
+    assert(manifest.manifestVersion == 2);
     assert(manifest.assets.size() >= 3);
 
     // All sidecars should also be valid
@@ -977,9 +1012,9 @@ auto main(int argc, char** argv) -> int {
     TestI1_ImporterProducesManifest();
     TestI2_ManifestParsesSuccessfully();
     TestI3_ManifestContainsCorrectEntries();
-    TestI4_MeshAssetIdMatches();
-    TestI5_TextureAssetIdMatches();
-    TestI6_MaterialAssetIdMatches();
+    TestI4_MeshAssetIdMatchesDatabase();
+    TestI5_TextureAssetIdMatchesDatabase();
+    TestI6_MaterialAssetIdMatchesDatabase();
     TestI7_AllPathsAreManifestRelative();
     TestI8_DependencyLinksMaterialToTexture();
     TestI9_ManifestDepMatchesMaterialSidecar();

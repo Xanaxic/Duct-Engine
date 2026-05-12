@@ -1,4 +1,4 @@
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/material_resource.h"
 

@@ -1,6 +1,9 @@
 add_library(duct_resource STATIC
     asset_manifest.h
     asset_manifest.cpp
+    asset_manifest_internal.h
+    asset_manifest_kinds.cpp
+    asset_manifest_mount.cpp
     asset_registry.h
     asset_registry.cpp
     load_plan.h
@@ -54,6 +57,9 @@ duct_set_target_warnings(duct_resource)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     asset_manifest.h
     asset_manifest.cpp
+    asset_manifest_internal.h
+    asset_manifest_kinds.cpp
+    asset_manifest_mount.cpp
     asset_registry.h
     asset_registry.cpp
     load_plan.h

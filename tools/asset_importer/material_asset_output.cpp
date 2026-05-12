@@ -3,7 +3,6 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
-#include "tools/asset_importer/imported_asset_ids.h"
 #include "tools/asset_importer/texture_decode.h"
 
 #include <algorithm>
@@ -191,7 +190,8 @@ auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uin
 
 auto BuildSidecarOutputs(const MeshImportResult& importResult,
                          const std::filesystem::path& inputPath,
-                         const std::filesystem::path& outputMeshPath)
+                         const std::filesystem::path& outputMeshPath,
+                         duct::asset_database::AssetDatabase& assetDatabase)
     -> Result<SidecarOutputResult> {
 
     SidecarOutputResult result;
@@ -244,8 +244,16 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 }
                 auto texOutputPath = MakeSidecarOutputPath(outputMeshPath, slot, "texture");
 
-                albedoAssetId =
-                    MakeImportedAssetId(outputMeshPath.string(), "albedo_texture", slot);
+                auto textureIdResult = assetDatabase.FindOrCreateAsset(
+                    texturePath, duct::resource::ManifestAssetKind::AlbedoTexture, slot,
+                    std::string(duct::resource::ResourceTraits<
+                                duct::resource::TextureResource>::GetTypeName()),
+                    texOutputPath);
+                if (textureIdResult.IsErr()) {
+                    return Result<SidecarOutputResult>::Err(
+                        textureIdResult.GetError(), std::string(textureIdResult.GetMessage()));
+                }
+                albedoAssetId = textureIdResult.Unwrap();
 
                 SidecarWritePlan texPlan;
                 texPlan.finalPath = texOutputPath;
@@ -276,7 +284,16 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
 
         auto matBytes = std::move(matWriteResult).Unwrap();
         auto matOutputPath = MakeSidecarOutputPath(outputMeshPath, slot, "material");
-        auto matAssetId = MakeImportedAssetId(outputMeshPath.string(), "material", slot);
+        auto materialIdResult = assetDatabase.FindOrCreateAsset(
+            inputPath, duct::resource::ManifestAssetKind::Material, slot,
+            std::string(
+                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName()),
+            matOutputPath);
+        if (materialIdResult.IsErr()) {
+            return Result<SidecarOutputResult>::Err(materialIdResult.GetError(),
+                                                    std::string(materialIdResult.GetMessage()));
+        }
+        auto matAssetId = materialIdResult.Unwrap();
 
         SidecarWritePlan matPlan;
         matPlan.finalPath = matOutputPath;
@@ -355,7 +372,7 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
     };
 
     AssetManifest manifest;
-    manifest.manifestVersion = 1;
+    manifest.manifestVersion = 2;
 
     // 1. Mesh entry
     {

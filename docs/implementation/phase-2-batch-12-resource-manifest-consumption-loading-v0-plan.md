@@ -3,6 +3,11 @@
 > Created: 2026-05-07
 > Baseline: Batch 11 (Asset Manifest / Imported Asset Registration v0) merged to `main`.
 > Goal: Build the engine-side consumption boundary for `.ductmanifest` files and a synchronous loading foundation whose API shape can naturally evolve into async without rework.
+>
+> **Current correction (2026-05-13):** this historical plan predates `duct_asset_database`.
+> `nlohmann-json` is now allowed only in tool-side implementation files for
+> `duct_asset_manifest_io` and `duct_asset_database`; it is still forbidden under
+> `engine/**`, runtime/editor apps, tests, and importer core.
 
 ---
 
@@ -285,7 +290,7 @@ New header: `engine/resource/resource_load_request.h`
 ```cpp
 #pragma once
 
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/resource/asset_manifest.h"
@@ -677,7 +682,7 @@ This chain verifies:
 - Material→texture dependency chain verified end-to-end
 - E6 dependency-disagreement fixture includes a second valid texture asset entry and real texture file, not only edited JSON
 - `tools/check_include_boundaries.py --root .` passes
-- Confirm `<nlohmann/json.hpp>` still only appears in `tools/asset_manifest_io/asset_manifest_json.cpp`
+- Confirm `<nlohmann/json.hpp>` only appears in tool-side implementation files for manifest/database JSON IO
 - Docs updated
 - CI: `ctest -L unit` and `ctest -L integration -LE "gpu|window|vulkan"` pass
 
@@ -725,7 +730,7 @@ python tools\check_include_boundaries.py --root .
 
 # Confirm nlohmann-json stays tool-only
 rg -n "nlohmann/json\.hpp" engine runtime-app editor-app tests tools
-# Expected: only tools/asset_manifest_io/asset_manifest_json.cpp
+# Expected current code: tools/asset_manifest_io/asset_manifest_json.cpp and tools/asset_database/asset_database.cpp
 
 # Confirm runtime does not link the JSON manifest IO target
 rg -n "duct_asset_manifest_io" runtime-app engine CMakeLists.txt

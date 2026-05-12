@@ -11,6 +11,19 @@ duct_set_target_warnings(duct_test_asset_manifest_json)
 add_test(NAME duct_test_asset_manifest_json COMMAND duct_test_asset_manifest_json)
 set_tests_properties(duct_test_asset_manifest_json PROPERTIES LABELS unit)
 
+add_executable(duct_test_asset_database
+    test_asset_database.cpp
+)
+
+target_link_libraries(duct_test_asset_database PRIVATE
+    duct_asset_database
+)
+
+duct_set_target_warnings(duct_test_asset_database)
+
+add_test(NAME duct_test_asset_database COMMAND duct_test_asset_database)
+set_tests_properties(duct_test_asset_database PROPERTIES LABELS unit)
+
 add_executable(duct_test_import_manifest_build
     test_import_manifest_build.cpp
 )

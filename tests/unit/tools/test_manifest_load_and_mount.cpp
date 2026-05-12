@@ -1,6 +1,7 @@
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/identity/guid.h"
 #include "engine/core/io/vfs.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
@@ -50,17 +51,9 @@ static void WriteFile(const std::filesystem::path& path, std::span<const std::by
                static_cast<std::streamsize>(data.size()));
 }
 
-// Helper: format AssetId to 32-char hex string
+// Helper: manifests use canonical UUID text, not compact path-hash IDs.
 static auto FormatId(AssetId id) -> std::string {
-    std::string result(32, '0');
-    const char kHexChars[] = "0123456789ABCDEF";
-    for (int i = 15; i >= 0; --i) {
-        result[static_cast<std::size_t>(15 - i)] = kHexChars[(id.hi >> (i * 4)) & 0xF];
-    }
-    for (int i = 15; i >= 0; --i) {
-        result[static_cast<std::size_t>(31 - i)] = kHexChars[(id.lo >> (i * 4)) & 0xF];
-    }
-    return result;
+    return duct::core::FormatGuid(id);
 }
 
 // Helper: replace placeholder in JSON string
@@ -76,7 +69,7 @@ static void ReplaceJsonPlaceholder(std::string& json, const std::string& placeho
 static auto BuildMeshTexMatJson(const AssetId& meshId, const AssetId& texId, const AssetId& matId,
                                 bool withRoot = true) -> std::string {
     std::string json;
-    json = R"({"manifestVersion":1,"rootMeshAssetId":")";
+    json = R"({"manifestVersion":2,"rootMeshAssetId":")";
     json += FormatId(withRoot ? meshId : AssetId::Null());
     json += R"(","assets":[)";
 
@@ -84,7 +77,8 @@ static auto BuildMeshTexMatJson(const AssetId& meshId, const AssetId& texId, con
     json += R"({"assetId":")";
     json += "__MESH__";
     json += R"(","typeName":")";
-    json += std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    json +=
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     json += R"(","path":"model.ductmesh","kind":"mesh","slot":0},)";
 
     // Texture
@@ -196,9 +190,8 @@ static void TestManifestAtRootLevel() {
     auto meshId = MakeTestAssetId(1, 1);
 
     std::string json =
-        R"({"manifestVersion":1,"rootMeshAssetId":")" + FormatId(meshId) +
-        R"(","assets":[{"assetId":")" + FormatId(meshId) +
-        R"(","typeName":")" +
+        R"({"manifestVersion":2,"rootMeshAssetId":")" + FormatId(meshId) +
+        R"(","assets":[{"assetId":")" + FormatId(meshId) + R"(","typeName":")" +
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"root_model.ductmesh","kind":"mesh","slot":0}]})";
 
@@ -245,8 +238,8 @@ static void TestVfsFileNotFound() {
     assert(mountResult.IsOk());
 
     duct::resource::AssetRegistry registry;
-    auto result = duct::asset_manifest_io::LoadAndMountManifest(
-        vfs, registry, "/data/nonexistent.ductmanifest");
+    auto result = duct::asset_manifest_io::LoadAndMountManifest(vfs, registry,
+                                                                "/data/nonexistent.ductmanifest");
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::FileNotFound);
 
@@ -314,7 +307,7 @@ static void TestManifestWithNullRoot() {
 // LU7: Valid JSON, invalid manifest version 99
 static void TestInvalidManifestVersion() {
     std::string json =
-        R"({"manifestVersion":99,"rootMeshAssetId":"00000000000000010000000000000001","assets":[{"assetId":"00000000000000010000000000000001","typeName":")" +
+        R"({"manifestVersion":99,"rootMeshAssetId":"00000000-0000-0001-0000-000000000001","assets":[{"assetId":"00000000-0000-0001-0000-000000000001","typeName":")" +
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"model.ductmesh","kind":"mesh","slot":0}]})";
 
@@ -404,7 +397,7 @@ static void TestOverrideDescInvalidVirtualRoot() {
 // ".ductmanifest" suffix
 static void TestTrailingSlashOnManifestPath() {
     auto jsonBytes = MakeBytes(
-        R"({"manifestVersion":1,"rootMeshAssetId":"00000000000000010000000000000001","assets":[{"assetId":"00000000000000010000000000000001","typeName":")" +
+        R"({"manifestVersion":2,"rootMeshAssetId":"00000000-0000-0001-0000-000000000001","assets":[{"assetId":"00000000-0000-0001-0000-000000000001","typeName":")" +
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"model.ductmesh","kind":"mesh","slot":0}]})");
 
@@ -422,8 +415,7 @@ static void TestTrailingSlashOnManifestPath() {
 
     duct::resource::AssetRegistry registry;
     // Path "/foo/" normalizes to "/foo" which lacks ".ductmanifest"
-    auto result =
-        duct::asset_manifest_io::LoadAndMountManifest(vfs, registry, "/foo/");
+    auto result = duct::asset_manifest_io::LoadAndMountManifest(vfs, registry, "/foo/");
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidPath);
 
@@ -453,8 +445,8 @@ static void TestNestedMultiLevelPath() {
     assert(mountVfsResult.IsOk());
 
     duct::resource::AssetRegistry registry;
-    auto result = duct::asset_manifest_io::LoadAndMountManifest(
-        vfs, registry, "/data/a/b/c/model.ductmanifest");
+    auto result = duct::asset_manifest_io::LoadAndMountManifest(vfs, registry,
+                                                                "/data/a/b/c/model.ductmanifest");
     assert(result.IsOk());
     auto mountInfo = std::move(result).Unwrap();
 
@@ -509,9 +501,8 @@ static void TestNoLeadingSlashNormalized() {
     auto meshId = MakeTestAssetId(1, 1);
 
     std::string json =
-        R"({"manifestVersion":1,"rootMeshAssetId":")" + FormatId(meshId) +
-        R"(","assets":[{"assetId":")" + FormatId(meshId) +
-        R"(","typeName":")" +
+        R"({"manifestVersion":2,"rootMeshAssetId":")" + FormatId(meshId) +
+        R"(","assets":[{"assetId":")" + FormatId(meshId) + R"(","typeName":")" +
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"bare.ductmesh","kind":"mesh","slot":0}]})";
 

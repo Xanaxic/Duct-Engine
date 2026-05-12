@@ -1,8 +1,8 @@
-#include "engine/core/asset_id.h"
+#include "engine/core/identity/asset_id.h"
 
 #include <cassert>
 #include <cstddef>
-#include <functional>
+#include <string>
 
 static void TestAssetIdNull() {
     auto null = duct::core::AssetId::Null();
@@ -39,10 +39,35 @@ static void TestAssetIdSizeof() {
     static_assert(sizeof(duct::core::AssetId) == 16, "AssetId must be 16 bytes");
 }
 
+static void TestAssetIdUuidFormat() {
+    duct::core::AssetId id{0x550E8400E29B41D4ULL, 0xA716446655440000ULL};
+    const std::string text = duct::core::FormatGuid(id);
+    assert(text == "550e8400-e29b-41d4-a716-446655440000");
+
+    auto parseResult = duct::core::ParseGuid(text);
+    assert(parseResult.IsOk());
+    assert(parseResult.Unwrap() == id);
+
+    auto badCompact = duct::core::ParseGuid("550E8400E29B41D4A716446655440000");
+    assert(badCompact.IsErr());
+}
+
+static void TestGeneratedAssetIdIsUuidV4() {
+    const auto id = duct::core::GenerateGuidV4();
+    assert(!id.IsNull());
+
+    const std::string text = duct::core::FormatGuid(id);
+    assert(text.size() == 36);
+    assert(text[14] == '4');
+    assert(text[19] == '8' || text[19] == '9' || text[19] == 'a' || text[19] == 'b');
+}
+
 int main() {
     TestAssetIdNull();
     TestAssetIdEquality();
     TestAssetIdHash();
     TestAssetIdSizeof();
+    TestAssetIdUuidFormat();
+    TestGeneratedAssetIdIsUuidV4();
     return 0;
 }

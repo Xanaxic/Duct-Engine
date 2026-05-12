@@ -1,12 +1,14 @@
 add_library(duct_core STATIC
-    asset_id.h
+    identity/asset_id.h
     core.cpp
     core.h
-    entity_handle.h
+    identity/entity_handle.h
     error/assert.h
     error/error.cpp
     error/error_code.h
     error/result.h
+    identity/guid.cpp
+    identity/guid.h
     hash/stable_type_hash.h
     math/angle.h
     math/bvh.h
@@ -103,14 +105,16 @@ endif()
 duct_set_target_warnings(duct_core)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
-    asset_id.h
+    identity/asset_id.h
     core.cpp
     core.h
-    entity_handle.h
+    identity/entity_handle.h
     error/assert.h
     error/error.cpp
     error/error_code.h
     error/result.h
+    identity/guid.cpp
+    identity/guid.h
     hash/stable_type_hash.h
     math/angle.h
     math/bvh.h

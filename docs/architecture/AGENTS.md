@@ -88,6 +88,8 @@ L0:  Platform (SDL3)
 Rule: upper depends on lower, never reverse. Same-layer modules communicate through interfaces.
 Key: L2a RHI and L3 ECS are **independent** — RHI can be built before ECS. L2b depends on L2a only. L4 depends on L2a + L2b + L3.
 
+Current resource identity note (2026-05-13): persistent resource identity uses `duct::core::Guid`/`AssetId` canonical UUIDs. `duct_asset_database` is a tool-only target that assigns stable generated-asset GUIDs from project-relative `(sourcePath, kind, slot, outputPath)` keys; runtime code consumes `.ductmanifest` v2 UUIDs through `duct_resource`, not through importer path hashes.
+
 ## READING ORDER
 
 **First time**: `00-overview.md` → then follow the Phase Plan.

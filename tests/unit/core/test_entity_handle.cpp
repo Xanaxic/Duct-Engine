@@ -1,4 +1,4 @@
-#include "engine/core/entity_handle.h"
+#include "engine/core/identity/entity_handle.h"
 
 #include <cassert>
 #include <cstdint>

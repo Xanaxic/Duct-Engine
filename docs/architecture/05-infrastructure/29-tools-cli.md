@@ -19,23 +19,24 @@
 Phase 2 currently includes a focused offline mesh importer executable, separate from the future full `duct-cook` pipeline:
 
 ```powershell
-duct_asset_importer --input model.gltf --output model.ductmesh
-duct_asset_importer -i model.glb -o model.ductmesh --force
+duct_asset_importer --input model.gltf --output model.ductmesh --asset-db project.ductassets
+duct_asset_importer -i model.glb -o model.ductmesh --asset-db project.ductassets --force
 ```
 
 Current behavior:
 
 - Supported input: `.gltf`, `.glb` only.
-- Output: `.ductmesh` v0 plus material sidecars next to the mesh output: `model_0.ductmaterial`, `model_0.ducttexture` when material slot 0 has an external albedo texture, and so on. Additionally produces a `.ductmanifest` JSON file alongside the mesh output (e.g., `model.ductmanifest`) recording every generated asset's AssetId, typeName, relative path, kind, slot, and material→texture dependencies.
+- Required project identity input: `--asset-db <path>` points at the project asset database JSON. The importer creates the file when missing, stores source/output paths relative to the asset database directory, reuses existing `(sourcePath, kind, slot, outputPath)` GUIDs on reimport, and writes newly discovered generated assets back atomically.
+- Output: `.ductmesh` v0 plus material sidecars next to the mesh output: `model_0.ductmaterial`, `model_0.ducttexture` when material slot 0 has an external albedo texture, and so on. Additionally produces a `.ductmanifest` v2 JSON file alongside the mesh output (e.g., `model.ductmanifest`) recording every generated asset's canonical UUID AssetId, typeName, relative path, kind, slot, and material→texture dependencies.
 - Existing mesh/material/texture/manifest outputs are rejected unless `--force` / `-f` is provided.
 - Output paths must use the `.ductmesh` extension.
-- Import reports include input/output/manifest paths, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, produced sidecar paths, deterministic AssetId hi/lo values, scene name when available, and structured warnings.
+- Import reports include input/output/asset database/manifest paths, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, produced sidecar paths, canonical UUID AssetIds, scene name when available, and structured warnings.
 - Write/finalize failures report Duct error categories where portable filesystem APIs expose them, including `AlreadyExists`, `InvalidPath`, `PermissionDenied`, and `DiskFull`.
 - glTF files using required or primitive-level `KHR_draco_mesh_compression` are rejected before Assimp; `extensionsUsed`-only metadata is reported as a warning.
 - External albedo texture URIs are resolved relative to the input glTF directory after strict percent-decoding and traversal checks. Embedded (`*0`) and `data:` textures are skipped in v0 with a warning and produce a material with a null albedo reference.
 - Multi-file writes use preflight conflict checks, per-file `.tmp` writes, and finalize/cleanup semantics so predictable failures do not leave partial sidecars.
 
-This tool remains an offline importer. It serializes `MeshResource`, `MaterialResource`, and `TextureResource` sidecars (`.ductmesh` / `.ductmaterial` / `.ducttexture`), and produces a `.ductmanifest` JSON file recording the imported AssetIds, types, relative paths, and dependencies. It does not create in-memory asset registry records, `.ductbundle`, or editor/runtime UI state.
+This tool remains an offline importer. It serializes `MeshResource`, `MaterialResource`, and `TextureResource` sidecars (`.ductmesh` / `.ductmaterial` / `.ducttexture`), maintains project-stable asset identity through `project.ductassets`, and produces a `.ductmanifest` JSON file recording the imported AssetIds, types, relative paths, and dependencies. It does not create in-memory asset registry records, `.ductbundle`, or editor/runtime UI state.
 
 ### 1. Asset Cooker (`duct-cook`)
 

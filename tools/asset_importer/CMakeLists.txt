@@ -9,8 +9,6 @@ add_library(duct_asset_importer_core STATIC
     gltf_preflight.cpp
     texture_decode.h
     texture_decode.cpp
-    imported_asset_ids.h
-    imported_asset_ids.cpp
     material_asset_output.h
     material_asset_output.cpp
 )
@@ -26,6 +24,7 @@ target_include_directories(duct_asset_importer_core PRIVATE ${Stb_INCLUDE_DIR})
 target_link_libraries(duct_asset_importer_core PUBLIC
     duct_core
     duct_resource
+    duct_asset_database
 )
 
 target_compile_features(duct_asset_importer_core PUBLIC cxx_std_20)
@@ -57,8 +56,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     gltf_preflight.cpp
     texture_decode.h
     texture_decode.cpp
-    imported_asset_ids.h
-    imported_asset_ids.cpp
     material_asset_output.h
     material_asset_output.cpp
 )

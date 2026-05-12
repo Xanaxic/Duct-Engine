@@ -87,6 +87,7 @@ endif()
 add_subdirectory(engine)
 add_subdirectory(runtime-app)
 add_subdirectory(editor-app)
+add_subdirectory(tools/asset_database)
 add_subdirectory(tools/asset_manifest_io)
 add_subdirectory(tools/asset_importer)
 

@@ -56,7 +56,7 @@ Serialization  Resource    Scene (L5)
 ### 2.1 AssetId（Core L1）
 
 ```cpp
-// engine/core/asset_id.h
+// engine/core/identity/asset_id.h
 namespace duct::core {
 
 struct AssetId {
@@ -343,18 +343,18 @@ Load 规则：
 ## 5. 任务拆分
 
 ### Task 1: AssetId（Core L1）
-- 创建 `engine/core/asset_id.h`
+- 创建 `engine/core/identity/asset_id.h`
 - 修改 `engine/core/CMakeLists.txt`
-- `asset_id.h` 需要 include `<cstdint>` / `<cstddef>` / `<functional>`，hash 使用 combine，不用简单 `hi ^ lo`
+- `identity/asset_id.h` 需要 include `<cstdint>` / `<cstddef>` / `<functional>`，hash 使用 combine，不用简单 `hi ^ lo`
 
 ### Task 2: PropertyType + DeducePropertyType
 - 修改 `engine/core/reflection/type_registry.h`：PropertyType 枚举新增 `AssetId`
-- 修改 `engine/serialization/reflection_registry.h`：添加 `DeducePropertyType<AssetId>()` 特化，include `asset_id.h`
+- 修改 `engine/serialization/reflection_registry.h`：添加 `DeducePropertyType<AssetId>()` 特化，include `identity/asset_id.h`
 
 ### Task 3: BinaryWriter/Reader AssetId 支持
 - 修改 `engine/serialization/binary_writer.cpp`：WritePropertyValue 新增 AssetId case
 - 修改 `engine/serialization/binary_reader.cpp`：ReadPropertyValue 新增 AssetId case
-- 两者均新增 `#include "engine/core/asset_id.h"`
+- 两者均新增 `#include "engine/core/identity/asset_id.h"`
 - 使用 `std::memcpy` / `std::memset`，不使用 `reinterpret_cast<AssetId*>`
 - 新增 `<cstring>` include
 - 增加 `prop.size` guard
@@ -363,7 +363,7 @@ Load 规则：
 - 创建 `engine/resource/resource_ref.h`
 - 修改 `engine/resource/CMakeLists.txt`
 - 提供 `kResourceRefSerializableLayout<T>` guard，检查 standard-layout、trivially-copyable、`assetId` offset 0
-- `resource_ref.h` 需要 include `<cstddef>` / `<type_traits>`，以及 `engine/core/asset_id.h` 和 `engine/resource/resource_handle.h`
+- `resource_ref.h` 需要 include `<cstddef>` / `<type_traits>`，以及 `engine/core/identity/asset_id.h` 和 `engine/resource/resource_handle.h`
 - `operator==` 只比较 `assetId`，不能比较 `cachedHandle`；测试需覆盖 cache 改变后 equality 仍保持 true
 
 ### Task 5: AssetRegistry v0（Resource L4）
@@ -482,9 +482,9 @@ Task 1 (AssetId) ─────────────────────
 ## 7. 模块依赖变更
 
 ```
-Core (L1) 新增：asset_id.h（无新依赖）
-Serialization (L3)：新增 asset_id.h include（Core→Core，合法）
-Resource (L4) 新增依赖：asset_id.h（Core→Core，合法）
+Core (L1) 新增：identity/asset_id.h（无新依赖）
+Serialization (L3)：新增 identity/asset_id.h include（Core→Core，合法）
+Resource (L4) 新增依赖：identity/asset_id.h（Core→Core，合法）
 Scene (L5)：已依赖 Resource + Serialization，桥接头文件合法
 ```
 
