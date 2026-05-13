@@ -27,6 +27,9 @@ Before implementing any code change, always follow this order:
 5. Keep naming/style aligned with project conventions and `.clang-format`.
 6. Update docs when public APIs, dependencies, or workflows change.
 7. Verify with build/test commands before claiming completion whenever feasible.
+8. Do not add thin wrappers around standard library or existing project APIs unless the wrapper
+   enforces a real domain invariant, error policy, lifetime boundary, or removes meaningful
+   duplication. Prefer direct calls when they are already clear and locally scoped.
 
 ## Build/Test Baseline
 
