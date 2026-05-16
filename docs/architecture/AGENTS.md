@@ -48,7 +48,7 @@ docs/architecture/
     ├── 15-build-system.md       CMake + vcpkg manifest, presets, targets, CI matrix, clang-tidy [code-aligned]
     ├── 26-networking.md         Dedicated server, replication, RPC, prediction, interest mgmt, lag compensation, NAT traversal, security
     ├── 27-localization.md       String tables, plural rules, ICU, text shaping (HarfBuzz), pseudo-localization, translation memory
-    ├── 28-testing.md            Unit/integration/golden image, CI/CD, doctest, benchmarks, 93 registered CTest entries [code-aligned]
+    ├── 28-testing.md            Unit/integration/golden image, CI/CD, doctest, benchmarks, 127 registered CTest entries [code-aligned]
     ├── 29-tools-cli.md          Asset cooker, shader compiler, bundle packer, project generator, localization tools, validation, profiling
     ├── 30-debugging.md          In-game console, CVars, debug draw, remote debug, assertions, cheat system, memory tools, GPU markers
     ├── error-policy.md          NEW: Unified Result<T>/Fatal/Assert error handling across all modules

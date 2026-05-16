@@ -12,6 +12,7 @@
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
 #include "engine/ecs/world.h"
+#include "engine/core/io/vfs.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
@@ -32,6 +33,8 @@
 #include "engine/rendering/scene_renderer/render_camera_system.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/load_plan.h"
+#include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
@@ -47,6 +50,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <span>
@@ -103,6 +107,7 @@ struct FrameUniforms {
 struct ScenePreviewRenderPath::Impl {
     rhi::RHIDevice* device = nullptr;
     gpu::GPUResourceBridge* bridge = nullptr;
+    io::VFS* vfs = nullptr;
     ecs::World* world = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
     resource::ResourceRegistry* resourceRegistry = nullptr;
@@ -129,19 +134,162 @@ struct ScenePreviewRenderPath::Impl {
     std::uint32_t fbHeight = 0;
     rhi::Format fbFormat = rhi::Format::Undefined;
     bool previewBootstrapped = false;
+    bool sampleVfsMounted = false;
+    std::filesystem::path sampleTempDir;
+    core::AssetId sampleMeshAssetId;
+    core::AssetId sampleTextureAssetId;
+    core::AssetId sampleMaterialAssetId;
+    resource::ResourceHandle<resource::MeshResource> sampleMeshHandle;
+    resource::ResourceHandle<resource::TextureResource> sampleTextureHandle;
+    resource::ResourceHandle<resource::MaterialResource> sampleMaterialHandle;
 };
+
+auto MakeSampleTempDir() -> Result<std::filesystem::path> {
+    auto dir = std::filesystem::temp_directory_path() /
+               ("duct_scene_preview_sample_" + core::FormatGuid(core::GenerateGuidV4()));
+    std::error_code ec;
+    if (!std::filesystem::create_directories(dir, ec)) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath,
+            "Failed to create scene preview sample temp directory: " + dir.string());
+    }
+    return Result<std::filesystem::path>::Ok(std::move(dir));
+}
+
+auto WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes)
+    -> Result<void> {
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    if (!file) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "Failed to open sample resource path: " + path.string());
+    }
+    file.write(reinterpret_cast<const char*>(bytes.data()),
+               static_cast<std::streamsize>(bytes.size()));
+    if (!file.good()) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 "Failed to write sample resource path: " + path.string());
+    }
+    return Result<void>::Ok();
+}
+
+auto WriteSampleResources(auto& impl, const resource::MeshResource& mesh,
+                          const resource::TextureResource& texture,
+                          const resource::MaterialResource& material) -> Result<void> {
+    auto tempDirResult = MakeSampleTempDir();
+    if (tempDirResult.IsErr()) {
+        return Result<void>::Err(tempDirResult.GetError(), std::string(tempDirResult.GetMessage()));
+    }
+    impl.sampleTempDir = std::move(tempDirResult).Unwrap();
+
+    auto meshBytesResult = resource::WriteMeshToBytes(mesh);
+    if (meshBytesResult.IsErr()) {
+        return Result<void>::Err(meshBytesResult.GetError(),
+                                 std::string(meshBytesResult.GetMessage()));
+    }
+    auto meshBytes = std::move(meshBytesResult).Unwrap();
+    auto writeMesh = WriteBinaryFile(impl.sampleTempDir / "scene_preview.ductmesh", meshBytes);
+    if (writeMesh.IsErr()) {
+        return writeMesh;
+    }
+
+    auto textureBytesResult = resource::WriteTextureToBytes(texture);
+    if (textureBytesResult.IsErr()) {
+        return Result<void>::Err(textureBytesResult.GetError(),
+                                 std::string(textureBytesResult.GetMessage()));
+    }
+    auto textureBytes = std::move(textureBytesResult).Unwrap();
+    auto writeTexture =
+        WriteBinaryFile(impl.sampleTempDir / "scene_preview_0.ducttexture", textureBytes);
+    if (writeTexture.IsErr()) {
+        return writeTexture;
+    }
+
+    auto materialBytesResult = resource::WriteMaterialToBytes(material);
+    if (materialBytesResult.IsErr()) {
+        return Result<void>::Err(materialBytesResult.GetError(),
+                                 std::string(materialBytesResult.GetMessage()));
+    }
+    auto materialBytes = std::move(materialBytesResult).Unwrap();
+    return WriteBinaryFile(impl.sampleTempDir / "scene_preview_0.ductmaterial", materialBytes);
+}
+
+auto MakeSampleManifest(core::AssetId meshId, core::AssetId textureId, core::AssetId materialId)
+    -> resource::AssetManifest {
+    resource::AssetManifest manifest;
+    manifest.manifestVersion = 2;
+    manifest.rootMeshAssetId = meshId;
+    manifest.assets.push_back(resource::ManifestEntry{
+        .assetId = meshId,
+        .typeName = std::string(resource::ResourceTraits<resource::MeshResource>::GetTypeName()),
+        .path = "scene_preview.ductmesh",
+        .kind = resource::ManifestAssetKind::Mesh,
+        .slot = 0,
+    });
+    manifest.assets.push_back(resource::ManifestEntry{
+        .assetId = textureId,
+        .typeName = std::string(resource::ResourceTraits<resource::TextureResource>::GetTypeName()),
+        .path = "scene_preview_0.ducttexture",
+        .kind = resource::ManifestAssetKind::AlbedoTexture,
+        .slot = 0,
+    });
+    manifest.assets.push_back(resource::ManifestEntry{
+        .assetId = materialId,
+        .typeName =
+            std::string(resource::ResourceTraits<resource::MaterialResource>::GetTypeName()),
+        .path = "scene_preview_0.ductmaterial",
+        .kind = resource::ManifestAssetKind::Material,
+        .slot = 0,
+    });
+    manifest.dependencies.push_back(resource::ManifestDependency{
+        .fromAssetId = materialId,
+        .toAssetId = textureId,
+        .usage = resource::ManifestDependencyUsage::Albedo,
+    });
+    return manifest;
+}
+
+auto LoadSampleResources(auto& impl, const resource::LoadPlan& plan) -> Result<void> {
+    for (const auto& batch : plan.batches) {
+        for (const auto nodeIndex : batch.nodeIndices) {
+            const auto& node = plan.nodes[nodeIndex];
+            if (node.kind == resource::ManifestAssetKind::Mesh) {
+                auto loadResult = resource::LoadResourceNow<resource::MeshResource>(
+                    *impl.resourceRegistry, *impl.assetRegistry, node.request);
+                if (loadResult.IsErr()) {
+                    return Result<void>::Err(loadResult.GetError(),
+                                             std::string(loadResult.GetMessage()));
+                }
+                impl.sampleMeshHandle = std::move(loadResult).Unwrap();
+            } else if (node.kind == resource::ManifestAssetKind::AlbedoTexture) {
+                auto loadResult = resource::LoadResourceNow<resource::TextureResource>(
+                    *impl.resourceRegistry, *impl.assetRegistry, node.request);
+                if (loadResult.IsErr()) {
+                    return Result<void>::Err(loadResult.GetError(),
+                                             std::string(loadResult.GetMessage()));
+                }
+                impl.sampleTextureHandle = std::move(loadResult).Unwrap();
+            } else if (node.kind == resource::ManifestAssetKind::Material) {
+                auto loadResult = resource::LoadResourceNow<resource::MaterialResource>(
+                    *impl.resourceRegistry, *impl.assetRegistry, node.request);
+                if (loadResult.IsErr()) {
+                    return Result<void>::Err(loadResult.GetError(),
+                                             std::string(loadResult.GetMessage()));
+                }
+                impl.sampleMaterialHandle = std::move(loadResult).Unwrap();
+            }
+        }
+    }
+    return Result<void>::Ok();
+}
 
 auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     if (impl.previewBootstrapped) {
         return Result<void>::Ok();
     }
 
-    constexpr const char* kWhiteTexturePath = "/generated/scene_renderer_white.texture";
-    constexpr const char* kDefaultMaterialPath = "/generated/scene_renderer_default.material";
-    constexpr const char* kTriangleMeshPath = "/generated/scene_renderer_v0_triangle.mesh";
-    const core::AssetId whiteTexAssetId{0xFFFFFFFF00000000ULL, 1};
-    const core::AssetId defaultMatAssetId{0xFFFFFFFF00000000ULL, 2};
-    const core::AssetId meshAssetId{0x0000000000000001ULL, 0x0000000000000000ULL};
+    const auto textureAssetId = core::GenerateGuidV4();
+    const auto materialAssetId = core::GenerateGuidV4();
+    const auto meshAssetId = core::GenerateGuidV4();
 
     std::vector<std::byte> whitePixel(4);
     whitePixel[0] = static_cast<std::byte>(255);
@@ -152,39 +300,11 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     resource::TextureResource whiteTex(1, 1, resource::TextureFormat::R8G8B8A8_UNorm,
                                        std::move(whitePixel));
 
-    auto texRegResult = impl.assetRegistry->RegisterAsset(
-        whiteTexAssetId, kWhiteTexturePath,
-        resource::ResourceTraits<resource::TextureResource>::GetTypeHash());
-    if (texRegResult.IsErr()) {
-        return Result<void>::Err(texRegResult.GetError(), std::string(texRegResult.GetMessage()));
-    }
-
-    auto texLoadResult =
-        impl.resourceRegistry->RegisterLoaded<resource::TextureResource>(kWhiteTexturePath,
-                                                                         std::move(whiteTex));
-    if (texLoadResult.IsErr()) {
-        return Result<void>::Err(texLoadResult.GetError(), std::string(texLoadResult.GetMessage()));
-    }
-
     resource::MaterialTextureSlots slots;
-    slots.albedoMap.assetId = whiteTexAssetId;
+    slots.albedoMap.assetId = textureAssetId;
 
     resource::MaterialResource defaultMat({1.0F, 1.0F, 1.0F, 1.0F}, 0.0F, 0.5F, 1.0F,
                                           {0.0F, 0.0F, 0.0F}, std::move(slots));
-
-    auto matRegResult = impl.assetRegistry->RegisterAsset(
-        defaultMatAssetId, kDefaultMaterialPath,
-        resource::ResourceTraits<resource::MaterialResource>::GetTypeHash());
-    if (matRegResult.IsErr()) {
-        return Result<void>::Err(matRegResult.GetError(), std::string(matRegResult.GetMessage()));
-    }
-
-    auto matLoadResult =
-        impl.resourceRegistry->RegisterLoaded<resource::MaterialResource>(kDefaultMaterialPath,
-                                                                          std::move(defaultMat));
-    if (matLoadResult.IsErr()) {
-        return Result<void>::Err(matLoadResult.GetError(), std::string(matLoadResult.GetMessage()));
-    }
 
     std::vector<resource::StaticMeshVertex> vertices = {
         {{0.0F, -0.5F, 0.0F}, {0.0F, 0.0F, 1.0F}, {0.0F, 0.0F}, {1.0F, 0.0F, 0.0F, 1.0F}},
@@ -199,20 +319,40 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     resource::MeshResource triangleMesh(std::move(vertices), std::move(indices), math::AABB{},
                                         std::move(subMeshes));
 
-    auto meshRegResult = impl.assetRegistry->RegisterAsset(
-        meshAssetId, kTriangleMeshPath,
-        resource::ResourceTraits<resource::MeshResource>::GetTypeHash());
-    if (meshRegResult.IsErr()) {
-        return Result<void>::Err(meshRegResult.GetError(),
-                                 std::string(meshRegResult.GetMessage()));
+    auto writeResult = WriteSampleResources(impl, triangleMesh, whiteTex, defaultMat);
+    if (writeResult.IsErr()) {
+        return writeResult;
     }
 
-    auto meshLoadResult =
-        impl.resourceRegistry->RegisterLoaded<resource::MeshResource>(kTriangleMeshPath,
-                                                                      std::move(triangleMesh));
-    if (meshLoadResult.IsErr()) {
-        return Result<void>::Err(meshLoadResult.GetError(),
-                                 std::string(meshLoadResult.GetMessage()));
+    io::MountDesc mountDesc;
+    mountDesc.virtualRoot = "/sample";
+    mountDesc.physicalRoot = impl.sampleTempDir;
+    auto vfsMountResult = impl.vfs->Mount(mountDesc);
+    if (vfsMountResult.IsErr()) {
+        return Result<void>::Err(vfsMountResult.GetError(),
+                                 std::string(vfsMountResult.GetMessage()));
+    }
+    impl.sampleVfsMounted = true;
+
+    auto manifest = MakeSampleManifest(meshAssetId, textureAssetId, materialAssetId);
+    auto mountResult = resource::MountAssetManifest(
+        manifest, *impl.assetRegistry, resource::ManifestMountDesc{.virtualRoot = "/sample"});
+    if (mountResult.IsErr()) {
+        return Result<void>::Err(mountResult.GetError(), std::string(mountResult.GetMessage()));
+    }
+    impl.sampleMeshAssetId = meshAssetId;
+    impl.sampleTextureAssetId = textureAssetId;
+    impl.sampleMaterialAssetId = materialAssetId;
+
+    auto loadPlanResult = resource::BuildLoadPlan(mountResult.Unwrap());
+    if (loadPlanResult.IsErr()) {
+        return Result<void>::Err(loadPlanResult.GetError(),
+                                 std::string(loadPlanResult.GetMessage()));
+    }
+
+    auto loadResult = LoadSampleResources(impl, loadPlanResult.Unwrap());
+    if (loadResult.IsErr()) {
+        return loadResult;
     }
 
     auto meshEntity = impl.sceneWorld->CreateEntity();
@@ -224,7 +364,7 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
 
     auto& meshRenderer = impl.world->AddComponent<scene::MeshRenderer>(meshEntity).Unwrap().get();
     meshRenderer.meshRef.assetId = meshAssetId;
-    meshRenderer.materialRef.assetId = defaultMatAssetId;
+    meshRenderer.materialRef.assetId = materialAssetId;
     meshRenderer.visible = true;
 
     auto cameraEntity = impl.sceneWorld->CreateEntity();
@@ -259,6 +399,7 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     auto impl = std::make_unique<Impl>();
     impl->device = context.rhiDevice;
     impl->bridge = context.gpuBridge;
+    impl->vfs = context.vfs;
     impl->world = context.world;
     impl->assetRegistry = context.assetRegistry;
     impl->resourceRegistry = context.resourceRegistry;
@@ -463,6 +604,43 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     impl_->meshCache.reset();
     impl_->textureCache.reset();
 
+    if (impl_->resourceRegistry) {
+        if (!impl_->sampleMaterialHandle.IsNull()) {
+            (void)impl_->resourceRegistry->Unload<resource::MaterialResource>(
+                impl_->sampleMaterialHandle);
+            impl_->sampleMaterialHandle = {};
+        }
+        if (!impl_->sampleTextureHandle.IsNull()) {
+            (void)impl_->resourceRegistry->Unload<resource::TextureResource>(
+                impl_->sampleTextureHandle);
+            impl_->sampleTextureHandle = {};
+        }
+        if (!impl_->sampleMeshHandle.IsNull()) {
+            (void)impl_->resourceRegistry->Unload<resource::MeshResource>(impl_->sampleMeshHandle);
+            impl_->sampleMeshHandle = {};
+        }
+    }
+
+    if (impl_->assetRegistry) {
+        if (!impl_->sampleMaterialAssetId.IsNull()) {
+            (void)impl_->assetRegistry->Unregister(impl_->sampleMaterialAssetId);
+            impl_->sampleMaterialAssetId = {};
+        }
+        if (!impl_->sampleTextureAssetId.IsNull()) {
+            (void)impl_->assetRegistry->Unregister(impl_->sampleTextureAssetId);
+            impl_->sampleTextureAssetId = {};
+        }
+        if (!impl_->sampleMeshAssetId.IsNull()) {
+            (void)impl_->assetRegistry->Unregister(impl_->sampleMeshAssetId);
+            impl_->sampleMeshAssetId = {};
+        }
+    }
+
+    if (impl_->vfs && impl_->sampleVfsMounted) {
+        (void)impl_->vfs->Unmount("/sample");
+        impl_->sampleVfsMounted = false;
+    }
+
     if (impl_->frameDescriptorSet.IsValid()) {
         device->FreeDescriptorSet(impl_->frameDescriptorSet);
     }
@@ -488,6 +666,11 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     impl_->vertShader.Reset();
 
     impl_->device = nullptr;
+    if (!impl_->sampleTempDir.empty()) {
+        std::error_code ec;
+        std::filesystem::remove_all(impl_->sampleTempDir, ec);
+        impl_->sampleTempDir.clear();
+    }
     DUCT_LOG_INFO(kLogCategory, "Scene preview render path destroyed");
 }
 

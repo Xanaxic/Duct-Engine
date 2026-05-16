@@ -158,6 +158,44 @@ static void TestDiamondDependency() {
     assert(plan.batches[2].nodeIndices[0] == 3);
 }
 
+static void TestLargeLayeredDependencyPlan() {
+    ManifestMountResult mountResult;
+
+    constexpr std::uint32_t kTextureCount = 512;
+    constexpr std::uint32_t kMaterialCount = 256;
+    constexpr std::uint32_t kMeshCount = 256;
+
+    for (std::uint32_t i = 0; i < kTextureCount; ++i) {
+        mountResult.assets.push_back(MakeMountedAsset(MakeTestAssetId(1000, i + 1),
+                                                      ManifestAssetKind::AlbedoTexture, i, 100,
+                                                      "/test/tex"));
+    }
+    for (std::uint32_t i = 0; i < kMaterialCount; ++i) {
+        const auto matId = MakeTestAssetId(2000, i + 1);
+        mountResult.assets.push_back(
+            MakeMountedAsset(matId, ManifestAssetKind::Material, i, 200, "/test/mat"));
+        mountResult.dependencies.push_back(
+            MakeDependency(matId, MakeTestAssetId(1000, i + 1), ManifestDependencyUsage::Albedo));
+    }
+    for (std::uint32_t i = 0; i < kMeshCount; ++i) {
+        const auto meshId = MakeTestAssetId(3000, i + 1);
+        mountResult.assets.push_back(
+            MakeMountedAsset(meshId, ManifestAssetKind::Mesh, i, 300, "/test/mesh"));
+        mountResult.dependencies.push_back(MakeDependency(meshId, MakeTestAssetId(2000, i + 1)));
+    }
+    mountResult.rootMeshAssetId = MakeTestAssetId(3000, 1);
+
+    auto result = BuildLoadPlan(mountResult);
+    assert(result.IsOk());
+    auto& plan = result.Unwrap();
+
+    assert(plan.nodes.size() == 1024);
+    assert(plan.batches.size() == 3);
+    assert(plan.batches[0].nodeIndices.size() == kTextureCount);
+    assert(plan.batches[1].nodeIndices.size() == kMaterialCount);
+    assert(plan.batches[2].nodeIndices.size() == kMeshCount);
+}
+
 static void TestDanglingFromAssetId() {
     ManifestMountResult mountResult;
     auto idA = MakeTestAssetId(1, 0);
@@ -231,6 +269,7 @@ int main() {
     TestTwoIndependentAssets();
     TestLinearChain();
     TestDiamondDependency();
+    TestLargeLayeredDependencyPlan();
     TestDanglingFromAssetId();
     TestDanglingToAssetId();
     TestDuplicateMountedAsset();

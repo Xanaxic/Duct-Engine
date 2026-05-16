@@ -2,12 +2,14 @@
 
 > Created: 2026-05-13
 > Baseline: `main` at `387990a` (`refactor(resource): use project-stable asset identity`).
-> Working tree: clean. Branch tracks `origin/main`.
+> Baseline working tree at plan creation: clean. Branch tracked `origin/main`.
 > Scope: 收口 `docs/implementation/2026-05-08-asset-to-frame-v1-parallel.md`
 > 中尚未完成的 B18 / B21 / B22 / B23，并消化最近一次身份系统
 > 重构（`AssetId = core::Guid`、`.ductmanifest` v2、tool-side
 > `duct_asset_database`）带来的端到端验证缺口。
 > 不引入新功能，不改动渲染算法，不开 Phase 3。
+
+> Completion update (2026-05-16): closure implementation pass landed for the runtime identity wiring path. Slot A/B shared test fixtures were added, the target rendering unit tests now use the shared `MockDevice`, Slot C CPU Asset-to-Frame E2E was registered, Slot D ScenePreview now boots through manifest mount + LoadPlan + synchronous resource load, and Slot E regression/docs gates were refreshed against `debug-nmake` (`127` CTest entries, `120` enabled by default, `7` GPU/window disabled).
 
 ---
 

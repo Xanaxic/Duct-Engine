@@ -2,6 +2,7 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <cassert>
 #include <span>
@@ -53,95 +54,9 @@ public:
     }
 };
 
-// Minimal mock RHIDevice for unit testing (no GPU required).
-class MockDevice final : public duct::rhi::RHIDevice {
-  public:
-    [[nodiscard]] duct::rhi::Backend GetBackend() const noexcept override {
-        return duct::rhi::Backend::Vulkan;
-    }
-    auto BeginFrame() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
-    auto ClearAndPresent(const duct::rhi::ClearColor&) -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto AbortFrame() noexcept -> void override {}
-    void WaitIdle() noexcept override {}
-    void OnFramebufferResize(std::uint32_t, std::uint32_t) override {}
-    [[nodiscard]] auto GetSwapchain() const
-        -> duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>> override {
-        return duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>>::Err(
-            duct::ErrorCode::InvalidData, "mock: no swapchain");
-    }
-    auto BeginCommandList() -> duct::Result<duct::rhi::RHICommandList*> override {
-        return duct::Result<duct::rhi::RHICommandList*>::Err(duct::ErrorCode::InvalidData,
-                                                             "mock: no command list");
-    }
-    auto CreateBuffer(const duct::rhi::BufferDesc&) -> duct::Result<duct::rhi::BufferHandle> override {
-        return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    void DestroyBuffer(duct::rhi::BufferHandle) noexcept override {}
-    auto GetBufferInfo(duct::rhi::BufferHandle) const -> duct::Result<duct::rhi::BufferInfo> override {
-        return duct::Result<duct::rhi::BufferInfo>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    auto WriteBuffer(duct::rhi::BufferHandle, std::uint64_t, std::span<const std::byte>)
-        -> duct::Result<void> override {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    auto CopyBuffer(duct::rhi::BufferHandle, duct::rhi::BufferHandle,
-                    std::uint64_t, std::uint64_t, std::uint64_t)
-        -> duct::Result<void> override {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    auto CopyBufferToTexture(duct::rhi::BufferHandle, duct::rhi::TextureHandle,
-                              const duct::rhi::BufferTextureCopyRegion&)
-        -> duct::Result<void> override {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    auto CreateDescriptorLayout(const duct::rhi::DescriptorLayoutDesc&)
-        -> duct::Result<duct::rhi::DescriptorLayoutHandle> override {
-        return duct::Result<duct::rhi::DescriptorLayoutHandle>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    void DestroyDescriptorLayout(duct::rhi::DescriptorLayoutHandle) noexcept override {}
-    auto AllocateDescriptorSet(duct::rhi::DescriptorLayoutHandle)
-        -> duct::Result<duct::rhi::DescriptorSetHandle> override {
-        return duct::Result<duct::rhi::DescriptorSetHandle>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    void FreeDescriptorSet(duct::rhi::DescriptorSetHandle) noexcept override {}
-    auto UpdateDescriptorSet(std::span<const duct::rhi::DescriptorWrite>)
-        -> duct::Result<void> override {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    auto CreateShaderModule(const duct::rhi::ShaderModuleDesc&)
-        -> duct::Result<duct::rhi::ShaderHandle> override {
-        return duct::Result<duct::rhi::ShaderHandle>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    void DestroyShaderModule(duct::rhi::ShaderHandle) noexcept override {}
-    auto CreatePipelineLayout(const duct::rhi::PipelineLayoutDesc&)
-        -> duct::Result<duct::rhi::PipelineHandle> override {
-        return duct::Result<duct::rhi::PipelineHandle>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    void DestroyPipelineLayout(duct::rhi::PipelineHandle) noexcept override {}
-    auto CreateGraphicsPipeline(const duct::rhi::GraphicsPipelineDesc&)
-        -> duct::Result<duct::rhi::PipelineHandle> override {
-        return duct::Result<duct::rhi::PipelineHandle>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    void DestroyGraphicsPipeline(duct::rhi::PipelineHandle) noexcept override {}
-    auto CreateTexture(const duct::rhi::TextureDesc&)
-        -> duct::Result<duct::rhi::TextureHandle> override {
-        return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    void DestroyTexture(duct::rhi::TextureHandle) noexcept override {}
-    auto CreateSampler(const duct::rhi::SamplerDesc&)
-        -> duct::Result<duct::rhi::SamplerHandle> override {
-        return duct::Result<duct::rhi::SamplerHandle>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-    void DestroySampler(duct::rhi::SamplerHandle) noexcept override {}
-    auto SubmitAndPresent(duct::rhi::RHICommandList&)
-        -> duct::Result<void> override {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
-    }
-};
 
 using duct::frame_graph::ExecuteContext;
+using duct::tests::rendering::MockDevice;
 
 // --- Tests ---
 

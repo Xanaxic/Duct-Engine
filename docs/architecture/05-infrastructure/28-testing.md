@@ -23,32 +23,34 @@
 
 ---
 
-## 当前测试现状（Phase 2 Batch 9B 后）
+## 当前测试现状（Phase 2 Asset-to-Frame v1 closure 后）
 
 ### 测试文件统计
 
 ```
 tests/
-├── unit/                              # 91 个测试可执行文件
+├── unit/                              # 107 个默认启用的 CTest entries
 │   ├── core/       (12 文件)          # smoke, result, assert, log, allocator, cvar, vfs, type_registry, profiler, engine_config, asset_id
-│   ├── math/       (36 文件)          # vec2/3/4, int2/3/4, double2/3/4, mat3/4, quat, dual_quat, color, geometry, etc.
+│   ├── math/       (39 文件)          # vec2/3/4, int2/3/4, double2/3/4, mat3/4, quat, dual_quat, color, geometry, etc.
 │   ├── platform/   (4 文件)           # timer, platform_types, event_queue, input_snapshot
-│   ├── rendering/  (13 文件)          # rhi_types, rhi_resource_desc, rhi_descriptors, frame_graph, shader_pipeline, gpu_bridge_types, gpu_mesh_upload, rhi_indexed_draw, render_camera_system, gpu_mesh_cache, gpu_texture_cache, gpu_material_cache, scene_renderer_unit
+│   ├── rendering/  (14 文件)          # rhi_types, rhi_resource_desc, rhi_descriptors, frame_graph, shader_pipeline, gpu_bridge_types, gpu_mesh_upload, rhi_indexed_draw, render_camera_system, gpu_mesh_cache, gpu_texture_cache, gpu_material_cache, postprocess, scene_renderer_unit
 │   ├── ecs/        (5 文件)           # world, system, component_traits, ecb, ecs_serialization
 │   ├── serialization/ (4 文件)        # reflection_macros, binary_writer, binary_reader, schema_evolution
-│   ├── resource/   (10 文件)          # handle, registry, raw data, mesh/material/texture resource, refs, asset registry, ductmesh_load
+│   ├── resource/   (17 文件)          # handle, registry, raw data, mesh/material/texture resource, refs, asset manifest/mount, load request/queue/plan
 │   ├── scene/      (6 文件)           # components, compute_world_transforms, scene_world, scene_serializer, mesh_renderer
-│   └── tools/      (1 文件)           # mesh import core
-├── integration/                       # 9 个测试可执行文件（其中 7 个 rendering GPU/window 默认 disabled）
+│   ├── camera/     (1 文件)           # camera system
+│   └── tools/      (5 文件)           # manifest JSON/database/import manifest/load-and-mount, mesh import core
+├── integration/                       # 14 个 CTest entries（其中 7 个 rendering GPU/window 默认 disabled）
 │   ├── rendering/  (7 文件)           # vulkan_clear, triangle_frame_graph, gpu_mesh_upload, textured_quad, scene_renderer, scene_renderer_e2e, textured_material_draw
-│   └── tools/      (2 文件)           # mesh_import_assimp, asset_importer_cli
+│   ├── tools/      (6 entries)        # mesh_import_assimp, asset_importer_cli/launch, textured_material, manifest, manifest_e2e_load
+│   └── asset_to_frame/ (1 文件)       # CPU asset-to-frame E2E
 ├── benchmark/                         # ~6 个测试可执行文件
 │   └── math/       (6 文件)           # mat4, vec3, simd, culling, bvh, noise + bench_utils.h
 ├── data/                              # optional external sample fetch target; no default CTest entries
 └── CMakeLists.txt
 ```
 
-**总计 106 个 CTest entries**，其中 99 个默认启用，7 个 rendering GPU/window integration 测试默认 disabled。每个测试文件编译为独立的二进制并被 CTest 注册，按标签（`unit`, `integration`, `benchmark`, `gpu`, `window`, `vulkan`, `tools`）分组。
+**总计 127 个 CTest entries**，其中 120 个默认启用，7 个 rendering GPU/window integration 测试默认 disabled。每个测试文件编译为独立的二进制并被 CTest 注册，按标签（`unit`, `integration`, `benchmark`, `gpu`, `window`, `vulkan`, `tools`, `asset_to_frame`）分组。
 
 ### 运行模式
 

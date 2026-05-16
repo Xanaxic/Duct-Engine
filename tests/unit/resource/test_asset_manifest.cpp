@@ -1082,6 +1082,21 @@ static void TestLargeManifestValidationUsesIndexedLookups() {
     assert(result.IsOk());
 }
 
+// U32: Dependency usage enum surface stays explicit.
+static void TestManifestDependencyUsageEnumSet() {
+    using duct::resource::ManifestDependencyUsage;
+
+    assert(static_cast<std::uint8_t>(ManifestDependencyUsage::Unknown) == 0);
+    assert(static_cast<std::uint8_t>(ManifestDependencyUsage::Albedo) == 1);
+    assert(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::Unknown) ==
+           "unknown");
+    assert(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::Albedo) ==
+           "albedo");
+    assert(duct::resource::ParseManifestDependencyUsage("albedo").Unwrap() ==
+           ManifestDependencyUsage::Albedo);
+    assert(duct::resource::ParseManifestDependencyUsage("unknown").IsErr());
+}
+
 int main() {
     // Validation tests
     TestValidMeshOnlyManifest();
@@ -1121,6 +1136,7 @@ int main() {
     TestInvalidManifestDoesNotPartiallyRegister();
     TestRegistrationConflictDoesNotPartiallyRegister();
     TestLargeManifestValidationUsesIndexedLookups();
+    TestManifestDependencyUsageEnumSet();
 
     return 0;
 }

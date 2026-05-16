@@ -1,0 +1,442 @@
+#pragma once
+
+#include "engine/core/error/error_code.h"
+#include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_pipeline.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/rhi/rhi_shader.h"
+#include "engine/rendering/rhi/rhi_swapchain.h"
+#include "engine/rendering/rhi/rhi_types.h"
+
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace duct::tests::rendering {
+
+struct MockBuffer {
+    duct::rhi::BufferDesc desc{};
+    std::vector<std::byte> storage{};
+    bool destroyed = false;
+};
+
+struct MockTexture {
+    duct::rhi::TextureDesc desc{};
+    std::vector<std::byte> storage{};
+    bool destroyed = false;
+};
+
+struct MockSampler {
+    duct::rhi::SamplerDesc desc{};
+    bool destroyed = false;
+};
+
+struct MockDescriptorLayout {
+    duct::rhi::DescriptorLayoutDesc desc{};
+    bool destroyed = false;
+};
+
+struct MockDescriptorSet {
+    std::uint32_t layoutIndex = 0;
+    std::vector<duct::rhi::DescriptorWrite> writes{};
+    bool freed = false;
+};
+
+class MockDevice final : public duct::rhi::RHIDevice {
+  public:
+    MockDevice() {
+        buffers_.emplace_back();
+        textures_.emplace_back();
+        samplers_.emplace_back();
+        layouts_.emplace_back();
+        descriptorSets_.emplace_back();
+    }
+
+    [[nodiscard]] auto GetBackend() const noexcept -> duct::rhi::Backend override {
+        return duct::rhi::Backend::Vulkan;
+    }
+
+    auto BeginFrame() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+
+    auto ClearAndPresent(const duct::rhi::ClearColor&) -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+
+    auto AbortFrame() noexcept -> void override {}
+    void WaitIdle() noexcept override {}
+    void OnFramebufferResize(std::uint32_t, std::uint32_t) override {}
+
+    [[nodiscard]] auto GetSwapchain() const
+        -> duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>> override {
+        return duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>>::Err(
+            duct::ErrorCode::InvalidData, "mock: no swapchain");
+    }
+
+    [[nodiscard]] auto BeginCommandList() -> duct::Result<duct::rhi::RHICommandList*> override {
+        return duct::Result<duct::rhi::RHICommandList*>::Err(duct::ErrorCode::InvalidData,
+                                                             "mock: no command list");
+    }
+
+    [[nodiscard]] auto CreateBuffer(const duct::rhi::BufferDesc& desc)
+        -> duct::Result<duct::rhi::BufferHandle> override {
+        ++createCount_;
+        if (failNextCreateBuffer_) {
+            failNextCreateBuffer_ = false;
+            return duct::Result<duct::rhi::BufferHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: create buffer failure");
+        }
+        if (failCreateOnCall_ > 0 && createCount_ == failCreateOnCall_) {
+            return duct::Result<duct::rhi::BufferHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: create buffer failure on call");
+        }
+        const std::uint32_t index = nextBufferIndex_++;
+        if (index >= buffers_.size()) {
+            buffers_.resize(index + 1);
+        }
+        buffers_[index] =
+            MockBuffer{desc, std::vector<std::byte>(static_cast<std::size_t>(desc.size)), false};
+        return duct::Result<duct::rhi::BufferHandle>::Ok(duct::rhi::BufferHandle(index, 1));
+    }
+
+    void DestroyBuffer(duct::rhi::BufferHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < buffers_.size()) {
+            buffers_[handle.index].destroyed = true;
+        }
+    }
+
+    [[nodiscard]] auto GetBufferInfo(duct::rhi::BufferHandle handle) const
+        -> duct::Result<duct::rhi::BufferInfo> override {
+        if (!handle.IsValid() || handle.index >= buffers_.size() ||
+            buffers_[handle.index].destroyed) {
+            return duct::Result<duct::rhi::BufferInfo>::Err(duct::ErrorCode::InvalidData,
+                                                            "mock: invalid or destroyed buffer");
+        }
+        const auto& buffer = buffers_[handle.index];
+        return duct::Result<duct::rhi::BufferInfo>::Ok(
+            duct::rhi::BufferInfo{buffer.desc.size, buffer.desc.usage, buffer.desc.memoryUsage});
+    }
+
+    [[nodiscard]] auto WriteBuffer(duct::rhi::BufferHandle handle, std::uint64_t offset,
+                                   std::span<const std::byte> data) -> duct::Result<void> override {
+        ++writeCount_;
+        if (failNextWriteBuffer_) {
+            failNextWriteBuffer_ = false;
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: write buffer failure");
+        }
+        if (failWriteOnCall_ > 0 && writeCount_ == failWriteOnCall_) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: write buffer failure on call");
+        }
+        if (!handle.IsValid() || handle.index >= buffers_.size() ||
+            buffers_[handle.index].destroyed) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: invalid or destroyed buffer");
+        }
+        auto& storage = buffers_[handle.index].storage;
+        if (offset + data.size() > storage.size()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: write exceeds buffer size");
+        }
+        std::memcpy(storage.data() + offset, data.data(), data.size());
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto CopyBuffer(duct::rhi::BufferHandle src, duct::rhi::BufferHandle dst,
+                                  std::uint64_t srcOffset, std::uint64_t dstOffset,
+                                  std::uint64_t size) -> duct::Result<void> override {
+        ++copyCount_;
+        if (failNextCopyBuffer_) {
+            failNextCopyBuffer_ = false;
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: copy buffer failure");
+        }
+        if (failCopyOnCall_ > 0 && copyCount_ == failCopyOnCall_) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: copy buffer failure on call");
+        }
+        if (!src.IsValid() || src.index >= buffers_.size() || buffers_[src.index].destroyed) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock: invalid src");
+        }
+        if (!dst.IsValid() || dst.index >= buffers_.size() || buffers_[dst.index].destroyed) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock: invalid dst");
+        }
+        const auto& srcStorage = buffers_[src.index].storage;
+        auto& dstStorage = buffers_[dst.index].storage;
+        if (srcOffset + size > srcStorage.size() || dstOffset + size > dstStorage.size()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock: copy bounds");
+        }
+        std::memcpy(dstStorage.data() + dstOffset, srcStorage.data() + srcOffset, size);
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto CopyBufferToTexture(duct::rhi::BufferHandle src,
+                                           duct::rhi::TextureHandle dst,
+                                           const duct::rhi::BufferTextureCopyRegion& region)
+        -> duct::Result<void> override {
+        ++copyToTextureCount_;
+        if (failNextCopyBufferToTexture_) {
+            failNextCopyBufferToTexture_ = false;
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: copy buffer to texture failure");
+        }
+        if (!src.IsValid() || src.index >= buffers_.size() || buffers_[src.index].destroyed ||
+            !dst.IsValid() || dst.index >= textures_.size() || textures_[dst.index].destroyed) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: invalid copy buffer to texture handles");
+        }
+        const auto copySize =
+            static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height) * 4U;
+        const auto& srcStorage = buffers_[src.index].storage;
+        if (region.bufferOffset > srcStorage.size() ||
+            copySize > srcStorage.size() - static_cast<std::size_t>(region.bufferOffset)) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: copy buffer to texture bounds");
+        }
+        auto& texture = textures_[dst.index];
+        if (texture.storage.size() < copySize) {
+            texture.storage.resize(copySize);
+        }
+        std::memcpy(texture.storage.data(),
+                    srcStorage.data() + static_cast<std::size_t>(region.bufferOffset), copySize);
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto CreateTexture(const duct::rhi::TextureDesc& desc)
+        -> duct::Result<duct::rhi::TextureHandle> override {
+        ++textureCreateCount_;
+        if (failNextCreateTexture_) {
+            failNextCreateTexture_ = false;
+            return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData,
+                                                               "mock");
+        }
+        const std::uint32_t index = nextTextureIndex_++;
+        if (index >= textures_.size()) {
+            textures_.resize(index + 1);
+        }
+        textures_[index] = MockTexture{desc, {}, false};
+        return duct::Result<duct::rhi::TextureHandle>::Ok(duct::rhi::TextureHandle(index, 1));
+    }
+
+    void DestroyTexture(duct::rhi::TextureHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < textures_.size()) {
+            textures_[handle.index].destroyed = true;
+        }
+    }
+
+    [[nodiscard]] auto CreateSampler(const duct::rhi::SamplerDesc& desc)
+        -> duct::Result<duct::rhi::SamplerHandle> override {
+        ++samplerCreateCount_;
+        if (failNextCreateSampler_) {
+            failNextCreateSampler_ = false;
+            return duct::Result<duct::rhi::SamplerHandle>::Err(duct::ErrorCode::InvalidData,
+                                                               "mock");
+        }
+        const std::uint32_t index = nextSamplerIndex_++;
+        if (index >= samplers_.size()) {
+            samplers_.resize(index + 1);
+        }
+        samplers_[index] = MockSampler{desc, false};
+        return duct::Result<duct::rhi::SamplerHandle>::Ok(duct::rhi::SamplerHandle(index, 1));
+    }
+
+    void DestroySampler(duct::rhi::SamplerHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < samplers_.size()) {
+            samplers_[handle.index].destroyed = true;
+        }
+    }
+
+    [[nodiscard]] auto CreateDescriptorLayout(const duct::rhi::DescriptorLayoutDesc& desc)
+        -> duct::Result<duct::rhi::DescriptorLayoutHandle> override {
+        const std::uint32_t index = nextLayoutIndex_++;
+        if (index >= layouts_.size()) {
+            layouts_.resize(index + 1);
+        }
+        layouts_[index] = MockDescriptorLayout{desc, false};
+        return duct::Result<duct::rhi::DescriptorLayoutHandle>::Ok(
+            duct::rhi::DescriptorLayoutHandle(index, 1));
+    }
+
+    void DestroyDescriptorLayout(duct::rhi::DescriptorLayoutHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < layouts_.size()) {
+            layouts_[handle.index].destroyed = true;
+        }
+    }
+
+    [[nodiscard]] auto AllocateDescriptorSet(duct::rhi::DescriptorLayoutHandle layout)
+        -> duct::Result<duct::rhi::DescriptorSetHandle> override {
+        ++allocateDescriptorSetCount_;
+        const std::uint32_t index = nextDescriptorSetIndex_++;
+        if (index >= descriptorSets_.size()) {
+            descriptorSets_.resize(index + 1);
+        }
+        descriptorSets_[index] = MockDescriptorSet{layout.index, {}, false};
+        return duct::Result<duct::rhi::DescriptorSetHandle>::Ok(
+            duct::rhi::DescriptorSetHandle(index, 1));
+    }
+
+    void FreeDescriptorSet(duct::rhi::DescriptorSetHandle set) noexcept override {
+        if (set.IsValid() && set.index < descriptorSets_.size()) {
+            descriptorSets_[set.index].freed = true;
+        }
+    }
+
+    [[nodiscard]] auto UpdateDescriptorSet(std::span<const duct::rhi::DescriptorWrite> writes)
+        -> duct::Result<void> override {
+        ++updateDescriptorSetCount_;
+        for (const auto& write : writes) {
+            if (write.set.IsValid() && write.set.index < descriptorSets_.size()) {
+                descriptorSets_[write.set.index].writes.push_back(write);
+            }
+        }
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto CreateShaderModule(const duct::rhi::ShaderModuleDesc&)
+        -> duct::Result<duct::rhi::ShaderHandle> override {
+        const std::uint32_t index = nextShaderIndex_++;
+        return duct::Result<duct::rhi::ShaderHandle>::Ok(duct::rhi::ShaderHandle(index, 1));
+    }
+
+    void DestroyShaderModule(duct::rhi::ShaderHandle) noexcept override {}
+
+    [[nodiscard]] auto CreatePipelineLayout(const duct::rhi::PipelineLayoutDesc&)
+        -> duct::Result<duct::rhi::PipelineHandle> override {
+        const std::uint32_t index = nextPipelineIndex_++;
+        return duct::Result<duct::rhi::PipelineHandle>::Ok(duct::rhi::PipelineHandle(index, 1));
+    }
+
+    void DestroyPipelineLayout(duct::rhi::PipelineHandle) noexcept override {}
+
+    [[nodiscard]] auto CreateGraphicsPipeline(const duct::rhi::GraphicsPipelineDesc&)
+        -> duct::Result<duct::rhi::PipelineHandle> override {
+        const std::uint32_t index = nextPipelineIndex_++;
+        return duct::Result<duct::rhi::PipelineHandle>::Ok(duct::rhi::PipelineHandle(index, 1));
+    }
+
+    void DestroyGraphicsPipeline(duct::rhi::PipelineHandle) noexcept override {}
+
+    [[nodiscard]] auto SubmitAndPresent(duct::rhi::RHICommandList&) -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
+    }
+
+    [[nodiscard]] auto GetMockBuffer(duct::rhi::BufferHandle handle) -> MockBuffer& {
+        assert(handle.IsValid());
+        return buffers_.at(handle.index);
+    }
+
+    [[nodiscard]] auto GetMockBufferCount() const -> std::size_t {
+        return buffers_.empty() ? 0 : buffers_.size() - 1;
+    }
+
+    [[nodiscard]] auto GetDestroyedCount() const -> std::size_t {
+        std::size_t count = 0;
+        for (std::size_t i = 1; i < buffers_.size(); ++i) {
+            if (buffers_[i].destroyed) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    [[nodiscard]] auto GetTextureCreateCount() const -> std::size_t {
+        return textureCreateCount_;
+    }
+
+    [[nodiscard]] auto GetSamplerCreateCount() const -> std::size_t {
+        return samplerCreateCount_;
+    }
+
+    [[nodiscard]] auto GetCopyToTexCount() const -> std::size_t {
+        return copyToTextureCount_;
+    }
+
+    [[nodiscard]] auto GetUpdateDescCount() const -> std::size_t {
+        return updateDescriptorSetCount_;
+    }
+
+    [[nodiscard]] auto GetAllocDescSetCount() const -> std::size_t {
+        return allocateDescriptorSetCount_;
+    }
+
+    [[nodiscard]] auto GetDescSetFreed(std::uint32_t index) const -> bool {
+        return index < descriptorSets_.size() && descriptorSets_[index].freed;
+    }
+
+    [[nodiscard]] auto GetDescSetWrites(duct::rhi::DescriptorSetHandle set) const
+        -> const std::vector<duct::rhi::DescriptorWrite>& {
+        assert(set.IsValid());
+        assert(set.index < descriptorSets_.size());
+        return descriptorSets_[set.index].writes;
+    }
+
+    [[nodiscard]] auto GetTextureDestroyed(std::uint32_t index) const -> bool {
+        return index < textures_.size() && textures_[index].destroyed;
+    }
+
+    [[nodiscard]] auto GetSamplerDestroyed(std::uint32_t index) const -> bool {
+        return index < samplers_.size() && samplers_[index].destroyed;
+    }
+
+    [[nodiscard]] auto GetTextureStorage(duct::rhi::TextureHandle handle) const
+        -> const std::vector<std::byte>& {
+        assert(handle.IsValid());
+        assert(handle.index < textures_.size());
+        return textures_[handle.index].storage;
+    }
+
+    void SetFailNextCreateBuffer(bool value) { failNextCreateBuffer_ = value; }
+    void SetFailNextWriteBuffer(bool value) { failNextWriteBuffer_ = value; }
+    void SetFailNextCopyBuffer(bool value) { failNextCopyBuffer_ = value; }
+    void SetFailNextCreateTexture(bool value) { failNextCreateTexture_ = value; }
+    void SetFailNextCreateSampler(bool value) { failNextCreateSampler_ = value; }
+    void SetFailNextCopyBufferToTexture(bool value) { failNextCopyBufferToTexture_ = value; }
+    void SetFailCreateOnCall(std::size_t index) { failCreateOnCall_ = index; }
+    void SetFailWriteOnCall(std::size_t index) { failWriteOnCall_ = index; }
+    void SetFailCopyOnCall(std::size_t index) { failCopyOnCall_ = index; }
+
+  private:
+    std::vector<MockBuffer> buffers_{};
+    std::vector<MockTexture> textures_{};
+    std::vector<MockSampler> samplers_{};
+    std::vector<MockDescriptorLayout> layouts_{};
+    std::vector<MockDescriptorSet> descriptorSets_{};
+
+    std::uint32_t nextBufferIndex_ = 1;
+    std::uint32_t nextTextureIndex_ = 1;
+    std::uint32_t nextSamplerIndex_ = 1;
+    std::uint32_t nextLayoutIndex_ = 1;
+    std::uint32_t nextDescriptorSetIndex_ = 1;
+    std::uint32_t nextShaderIndex_ = 1;
+    std::uint32_t nextPipelineIndex_ = 1;
+
+    bool failNextCreateBuffer_ = false;
+    bool failNextWriteBuffer_ = false;
+    bool failNextCopyBuffer_ = false;
+    bool failNextCreateTexture_ = false;
+    bool failNextCreateSampler_ = false;
+    bool failNextCopyBufferToTexture_ = false;
+
+    std::size_t createCount_ = 0;
+    std::size_t writeCount_ = 0;
+    std::size_t copyCount_ = 0;
+    std::size_t failCreateOnCall_ = 0;
+    std::size_t failWriteOnCall_ = 0;
+    std::size_t failCopyOnCall_ = 0;
+    std::size_t textureCreateCount_ = 0;
+    std::size_t samplerCreateCount_ = 0;
+    std::size_t copyToTextureCount_ = 0;
+    std::size_t updateDescriptorSetCount_ = 0;
+    std::size_t allocateDescriptorSetCount_ = 0;
+};
+
+} // namespace duct::tests::rendering

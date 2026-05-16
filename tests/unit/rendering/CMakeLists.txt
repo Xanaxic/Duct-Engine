@@ -47,6 +47,7 @@ add_executable(duct_test_frame_graph
 target_link_libraries(duct_test_frame_graph PRIVATE
     duct_core
     duct_frame_graph
+    duct_test_shared
 )
 
 duct_set_target_warnings(duct_test_frame_graph)
@@ -76,6 +77,7 @@ target_link_libraries(duct_test_gpu_bridge_types PRIVATE
     duct_core
     duct_rhi
     duct_gpu_bridge
+    duct_test_shared
 )
 
 duct_set_target_warnings(duct_test_gpu_bridge_types)
@@ -93,6 +95,7 @@ target_link_libraries(duct_test_gpu_mesh_upload PRIVATE
     duct_rhi
     duct_gpu_bridge
     duct_gpu_upload
+    duct_test_shared
 )
 
 duct_set_target_warnings(duct_test_gpu_mesh_upload)
@@ -141,6 +144,7 @@ target_link_libraries(duct_test_gpu_mesh_cache PRIVATE
     duct_gpu_bridge
     duct_gpu_upload
     duct_scene_renderer
+    duct_test_shared
 )
 
 duct_set_target_warnings(duct_test_gpu_mesh_cache)
@@ -158,6 +162,7 @@ target_link_libraries(duct_test_gpu_texture_cache PRIVATE
     duct_rhi
     duct_gpu_bridge
     duct_scene_renderer
+    duct_test_shared
 )
 
 duct_set_target_warnings(duct_test_gpu_texture_cache)
@@ -175,6 +180,7 @@ target_link_libraries(duct_test_gpu_material_cache PRIVATE
     duct_rhi
     duct_gpu_bridge
     duct_scene_renderer
+    duct_test_shared
 )
 
 duct_set_target_warnings(duct_test_gpu_material_cache)
@@ -211,6 +217,7 @@ target_link_libraries(duct_test_scene_renderer_unit PRIVATE
     duct_ecs
     duct_scene
     duct_scene_renderer
+    duct_test_shared
 )
 
 duct_set_target_warnings(duct_test_scene_renderer_unit)

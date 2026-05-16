@@ -12,6 +12,7 @@
 #include "engine/resource/resource_types/texture_resource.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
+#include "tests/shared/temp_dir.h"
 
 #include <algorithm>
 #include <array>
@@ -21,6 +22,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -43,6 +45,7 @@ using TextureType = duct::resource::TextureResource;
 std::filesystem::path gImporterExe;
 
 struct ImportedAssetSet {
+    std::optional<duct::tests::TempDir> tempDir;
     std::filesystem::path inputDir;
     std::filesystem::path outputDir;
     std::filesystem::path glbPath;
@@ -57,33 +60,10 @@ struct LoadedResourceSet {
     duct::resource::ResourceHandle<MaterialType> material;
 };
 
-auto GetProcessIdForTempDir() -> int {
-#ifdef _WIN32
-    return _getpid();
-#else
-    return getpid();
-#endif
-}
-
-auto CreateTempDir() -> std::filesystem::path {
-    static std::uint32_t counter = 0;
-    auto dir = std::filesystem::temp_directory_path() /
-               ("duct_test_e2eload_" + std::to_string(GetProcessIdForTempDir()) + "_" +
-                std::to_string(counter++));
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
-
-void RemoveTempDir(const std::filesystem::path& dir) {
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-}
-
-void RemoveImportedAssetSet(const ImportedAssetSet& imported) {
-    RemoveTempDir(imported.inputDir);
-    RemoveTempDir(imported.outputDir);
+auto CreateTempDir() -> duct::tests::TempDir {
+    auto result = duct::tests::TempDir::Create("e2eload");
+    assert(result.IsOk());
+    return std::move(result).Unwrap();
 }
 
 auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
@@ -315,7 +295,8 @@ void WriteMinimalGlbNoTexture(const std::filesystem::path& path,
 
 auto ImportTexturedGlb(std::string_view name, std::string_view vfsRoot) -> ImportedAssetSet {
     ImportedAssetSet imported;
-    imported.inputDir = CreateTempDir();
+    imported.tempDir = CreateTempDir();
+    imported.inputDir = imported.tempDir->Path();
     imported.outputDir = imported.inputDir;
     imported.vfsRoot = std::string(vfsRoot);
 
@@ -332,7 +313,8 @@ auto ImportTexturedGlb(std::string_view name, std::string_view vfsRoot) -> Impor
 
 auto ImportNoTextureGlb(std::string_view name, std::string_view vfsRoot) -> ImportedAssetSet {
     ImportedAssetSet imported;
-    imported.inputDir = CreateTempDir();
+    imported.tempDir = CreateTempDir();
+    imported.inputDir = imported.tempDir->Path();
     imported.outputDir = imported.inputDir;
     imported.vfsRoot = std::string(vfsRoot);
     imported.glbPath = imported.inputDir / (std::string(name) + ".glb");
@@ -496,7 +478,6 @@ void TestE1_FullPipelineImporterManifestMountLoad() {
     auto loaded = LoadAllTexturedResources(resources, assets, mountInfo);
     VerifyTexturedResourceData(resources, loaded, textureAsset->assetId);
 
-    RemoveImportedAssetSet(imported);
 }
 
 void TestE2_MaterialTextureDependencyChain() {
@@ -523,7 +504,6 @@ void TestE2_MaterialTextureDependencyChain() {
     const auto& material = std::move(materialResult).Unwrap().get();
     assert(material.GetAlbedoMap().assetId == dependency->toAssetId);
 
-    RemoveImportedAssetSet(imported);
 }
 
 void TestE3_ResolveRefFromLoadedMaterial() {
@@ -548,7 +528,6 @@ void TestE3_ResolveRefFromLoadedMaterial() {
     assert(resolvedHandle == loaded.texture);
     assert(albedoRef.GetCachedHandle() == loaded.texture);
 
-    RemoveImportedAssetSet(imported);
 }
 
 void TestE4_NoTextureMaterial() {
@@ -573,7 +552,6 @@ void TestE4_NoTextureMaterial() {
     assert(material.GetAlbedoMap().IsNull());
     assert(material.GetAlbedoMap().assetId.IsNull());
 
-    RemoveImportedAssetSet(imported);
 }
 
 void TestE5_MountIdempotencyUnderLoad() {
@@ -601,7 +579,6 @@ void TestE5_MountIdempotencyUnderLoad() {
     assert(resources.IsValid<TextureType>(loaded.texture));
     assert(resources.IsValid<MaterialType>(loaded.material));
 
-    RemoveImportedAssetSet(imported);
 }
 
 void TestE6_DependencyDisagreementDetection() {
@@ -637,7 +614,6 @@ void TestE6_DependencyDisagreementDetection() {
     assert(material.GetAlbedoMap().assetId == originalTextureId);
     assert(material.GetAlbedoMap().assetId != dependency->toAssetId);
 
-    RemoveImportedAssetSet(imported);
 }
 
 void TestE7_FullLifecycle() {
@@ -666,7 +642,6 @@ void TestE7_FullLifecycle() {
     assert(textureAsset != nullptr);
     VerifyTexturedResourceData(resources, secondLoaded, textureAsset->assetId);
 
-    RemoveImportedAssetSet(imported);
 }
 
 void TestE8_TwoManifestsInOneRegistry() {
@@ -696,8 +671,6 @@ void TestE8_TwoManifestsInOneRegistry() {
     VerifyTexturedResourceData(resources, loadedA, textureA->assetId);
     VerifyTexturedResourceData(resources, loadedB, textureB->assetId);
 
-    RemoveImportedAssetSet(importedA);
-    RemoveImportedAssetSet(importedB);
 }
 
 } // namespace

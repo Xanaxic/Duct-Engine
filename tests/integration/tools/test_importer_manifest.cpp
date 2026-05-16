@@ -10,6 +10,7 @@
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
+#include "tests/shared/temp_dir.h"
 
 #include <array>
 #include <cassert>
@@ -33,28 +34,10 @@ namespace {
 
 std::filesystem::path gImporterExe;
 
-auto GetProcessIdForTempDir() -> int {
-#ifdef _WIN32
-    return _getpid();
-#else
-    return getpid();
-#endif
-}
-
-auto CreateTempDir() -> std::filesystem::path {
-    static std::uint32_t counter = 0;
-    auto dir = std::filesystem::temp_directory_path() /
-               ("duct_test_mfest_" + std::to_string(GetProcessIdForTempDir()) + "_" +
-                std::to_string(counter++));
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
-
-void RemoveTempDir(const std::filesystem::path& dir) {
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
+auto CreateTempDir() -> duct::tests::TempDir {
+    auto result = duct::tests::TempDir::Create("mfest");
+    assert(result.IsOk());
+    return std::move(result).Unwrap();
 }
 
 auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
@@ -319,9 +302,9 @@ auto LoadAssetDatabaseForMesh(const std::filesystem::path& meshPath)
 
 static void TestI1_ImporterProducesManifest() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -342,16 +325,15 @@ static void TestI1_ImporterProducesManifest() {
     auto manifestBytes = ReadBinaryFile(manifestPath);
     assert(!manifestBytes.empty());
 
-    RemoveTempDir(tempDir);
 }
 
 // I2: Manifest parses successfully via ParseManifestFromJson
 
 static void TestI2_ManifestParsesSuccessfully() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -367,16 +349,15 @@ static void TestI2_ManifestParsesSuccessfully() {
     auto manifest = std::move(parseResult).Unwrap();
     assert(manifest.manifestVersion == 2);
 
-    RemoveTempDir(tempDir);
 }
 
 // I3: Manifest contains expected assets with correct kinds
 
 static void TestI3_ManifestContainsCorrectEntries() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -420,16 +401,15 @@ static void TestI3_ManifestContainsCorrectEntries() {
     assert(hasTexture);
     assert(hasMaterialSlot0);
 
-    RemoveTempDir(tempDir);
 }
 
 // I4: Mesh AssetId comes from the project asset database
 
 static void TestI4_MeshAssetIdMatchesDatabase() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -463,16 +443,15 @@ static void TestI4_MeshAssetIdMatchesDatabase() {
     }
     assert(foundDatabaseEntry);
 
-    RemoveTempDir(tempDir);
 }
 
 // I5: Texture AssetId comes from the project asset database
 
 static void TestI5_TextureAssetIdMatchesDatabase() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -506,16 +485,15 @@ static void TestI5_TextureAssetIdMatchesDatabase() {
     }
     assert(foundDatabaseEntry);
 
-    RemoveTempDir(tempDir);
 }
 
 // I6: Material AssetId comes from the project asset database
 
 static void TestI6_MaterialAssetIdMatchesDatabase() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -549,16 +527,15 @@ static void TestI6_MaterialAssetIdMatchesDatabase() {
     }
     assert(foundDatabaseEntry);
 
-    RemoveTempDir(tempDir);
 }
 
 // I7: All paths are manifest-relative
 
 static void TestI7_AllPathsAreManifestRelative() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -586,16 +563,15 @@ static void TestI7_AllPathsAreManifestRelative() {
         assert(!entry.path.empty());
     }
 
-    RemoveTempDir(tempDir);
 }
 
 // I8: Dependency links material to texture
 
 static void TestI8_DependencyLinksMaterialToTexture() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -635,16 +611,15 @@ static void TestI8_DependencyLinksMaterialToTexture() {
     }
     assert(foundDep);
 
-    RemoveTempDir(tempDir);
 }
 
 // I9: Manifest dependency matches .ductmaterial albedo AssetId
 
 static void TestI9_ManifestDepMatchesMaterialSidecar() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -690,16 +665,15 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
     }
     assert(foundDep);
 
-    RemoveTempDir(tempDir);
 }
 
 // I10: Full chain: manifest -> RegisterManifestAssets -> Load<T> via VFS
 
 static void TestI10_FullChainManifestRegisterLoad() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -725,7 +699,7 @@ static void TestI10_FullChainManifestRegisterLoad() {
     {
         duct::io::MountDesc mount;
         mount.virtualRoot = "/assets/";
-        mount.physicalRoot = tempDir;
+        mount.physicalRoot = tempDir.Path();
         auto mountResult = vfs.Mount(mount);
         assert(mountResult.IsOk());
     }
@@ -765,15 +739,14 @@ static void TestI10_FullChainManifestRegisterLoad() {
         }
     }
 
-    RemoveTempDir(tempDir);
 }
 
 // I11: No-texture material -> no dependency, null texture AssetId
 
 static void TestI11_NoTextureMaterialNoDependency() {
     auto tempDir = CreateTempDir();
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalGlbNoTexture(glbPath, {0.5f, 0.5f, 0.5f, 1.0f});
 
@@ -817,16 +790,15 @@ static void TestI11_NoTextureMaterialNoDependency() {
     assert(material.GetAlbedoMap().IsNull());
     assert(material.GetAlbedoMap().assetId.IsNull());
 
-    RemoveTempDir(tempDir);
 }
 
 // I12: --force overwrites manifest
 
 static void TestI12_ForceOverwritesManifest() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -899,16 +871,15 @@ static void TestI12_ForceOverwritesManifest() {
         assert(result.IsOk());
     }
 
-    RemoveTempDir(tempDir);
 }
 
 // I13: Existing manifest rejected without --force
 
 static void TestI13_ExistingManifestRejectedWithoutForce() {
     auto tempDir = CreateTempDir();
-    auto bmpPath = tempDir / "tex.bmp";
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "output.ductmesh";
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "output.ductmesh";
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
@@ -946,15 +917,14 @@ static void TestI13_ExistingManifestRejectedWithoutForce() {
     assert(!std::filesystem::exists(tempMeshPath));
     assert(!std::filesystem::exists(tempManifestPath));
 
-    RemoveTempDir(tempDir);
 }
 
 // I14: Empty dependencies when no materials
 
 static void TestI14_EmptyDependenciesWhenNoMaterials() {
     auto tempDir = CreateTempDir();
-    auto glbPath = tempDir / "test.glb";
-    auto meshPath = tempDir / "test.ductmesh";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
 
     // Minimal .glb with triangle mesh, no materials at all
     {
@@ -999,7 +969,6 @@ static void TestI14_EmptyDependenciesWhenNoMaterials() {
     // Dependencies should be empty (no textures to depend on)
     assert(manifest.dependencies.empty());
 
-    RemoveTempDir(tempDir);
 }
 
 } // namespace

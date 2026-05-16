@@ -63,6 +63,7 @@ target_link_libraries(duct_test_importer_manifest PRIVATE
     duct_asset_importer_core
     duct_asset_manifest_io
     duct_gpu_upload
+    duct_test_shared
 )
 
 add_dependencies(duct_test_importer_manifest duct_asset_importer)
@@ -83,6 +84,7 @@ target_link_libraries(duct_test_manifest_e2e_load PRIVATE
     duct_asset_importer_core
     duct_asset_manifest_io
     duct_gpu_upload
+    duct_test_shared
 )
 
 add_dependencies(duct_test_manifest_e2e_load duct_asset_importer)
