@@ -15,6 +15,15 @@ Before implementing any code change, always follow this order:
 
 ## Non-Negotiable Rules
 
+### Core Philosophy: Industrial-Grade Engine
+
+**Duct Engine is built to industrial, production-quality standards — not prototype or demo quality.**
+Every subsystem, interface, and data model must be engineered to last: correct by construction,
+explicit in ownership, versioned where persistent, and replaceable without full rewrites.
+"Engineering" (工程化) describes the process discipline; "industrialization" (工业化) is the
+quality bar — the output must meet the standard a shipping game engine demands, not just
+"good enough to unblock the next task". When in doubt, build the real thing.
+
 1. Keep changes minimal and task-focused; do not refactor unrelated code.
 2. Respect layer dependencies; never introduce reverse dependencies.
 3. Use unified error handling (`Result<T>` / explicit errors), do not hide failures with silent fallback.
