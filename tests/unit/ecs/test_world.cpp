@@ -352,6 +352,7 @@ static void TestGetEntityCount() {
 
     auto e2 = w.CreateEntity();
     assert(w.GetEntityCount() == 2);
+    assert(w.IsEntityValid(e2));
 
     (void)w.DestroyEntity(e1);
     assert(w.GetEntityCount() == 1);

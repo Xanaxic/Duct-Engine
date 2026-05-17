@@ -530,6 +530,8 @@ in `CMakePresets.json` (version 3).
     │  debug-vcpkg-nmake │  local Windows agent verification via NMake
     │  debug-clangcl-vcpkg │ clang-cl + lld-link + llvm-rc (build/debug-clangcl)
     │  clangd            │  Debug + local vcpkg, for IDE IntelliSense (build/clangd)
+    │  linux-gcc-vcpkg-env │ Linux GCC + external VCPKG_ROOT (build/linux-gcc)
+    │  linux-clang-vcpkg-env │ Linux Clang + external VCPKG_ROOT (build/linux-clang)
     └────────────────────┘
           │ inherits
     ┌─────┴──────────────┐
@@ -550,6 +552,8 @@ in `CMakePresets.json` (version 3).
 | `debug-vcpkg-env` | `debug-vcpkg-env` | Debug |
 | `debug-vcpkg-nmake` | `debug-vcpkg-nmake` | Debug |
 | `debug-clangcl-vcpkg` | `debug-clangcl-vcpkg` | Debug |
+| `linux-gcc-vcpkg-env` | `linux-gcc-vcpkg-env` | Debug |
+| `linux-clang-vcpkg-env` | `linux-clang-vcpkg-env` | Debug |
 | `ci` | `ci` | (inherited) |
 | `debug-vcpkg-gpu` | `debug-vcpkg-gpu` | Debug |
 | `debug-clangcl-vcpkg-gpu` | `debug-clangcl-vcpkg-gpu` | Debug |
@@ -562,6 +566,8 @@ in `CMakePresets.json` (version 3).
 | `ci` | `ci` | CI test run, `--output-on-failure` |
 | `debug-clangcl` | `debug-clangcl-vcpkg` | All unit + benchmark tests with clang-cl, `--output-on-failure` |
 | `debug-nmake` | `debug-vcpkg-nmake` | Windows local agent tests using NMake, `--output-on-failure` |
+| `linux-gcc` | `linux-gcc-vcpkg-env` | Linux GCC portability tests, `--output-on-failure` |
+| `linux-clang` | `linux-clang-vcpkg-env` | Linux Clang portability tests, `--output-on-failure` |
 | `debug-gpu` | `debug-vcpkg-gpu` | GPU tests only (label filter: `gpu`), `--output-on-failure` |
 | `debug-clangcl-gpu` | `debug-clangcl-vcpkg-gpu` | GPU tests only with clang-cl, `--output-on-failure` |
 
@@ -590,6 +596,10 @@ cmake --build --preset debug-vcpkg-env
 cmake --preset debug-clangcl-vcpkg
 cmake --build --preset debug-clangcl-vcpkg
 ctest --preset debug-clangcl --output-on-failure
+
+# Optional: Linux portability verification from Windows through WSL.
+# Requires a WSL distro plus Linux cmake/ninja/gcc/clang/python3, Vulkan/SDL host dev packages, and VCPKG_ROOT.
+.\tools\run_wsl_linux_verification.ps1 -Compiler both
 
 # Run all unit + benchmark tests
 ctest --preset debug --output-on-failure
@@ -649,7 +659,15 @@ pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
   "dependencies": [
     {
       "name": "sdl3",
-      "features": ["vulkan"]
+      "default-features": false,
+      "features": ["vulkan"],
+      "platform": "windows"
+    },
+    {
+      "name": "sdl3",
+      "default-features": false,
+      "features": ["vulkan", "x11", "wayland"],
+      "platform": "linux"
     },
     "vulkan-headers",
     "vulkan-memory-allocator",
@@ -668,7 +686,7 @@ pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
 
 | Package | Version Strategy | Used By | Notes |
 |---------|-----------------|---------|-------|
-| `sdl3` + `[vulkan]` | vcpkg baseline | `duct_platform`, `duct_rhi` | Vulkan feature flag required for `SDL_Window` with `VkSurfaceKHR` |
+| `sdl3` + `[vulkan]` (Windows), `[vulkan,x11,wayland]` (Linux) | vcpkg baseline | `duct_platform`, `duct_rhi` | Default features are disabled so Linux static SDL does not pull unused IME backends; Vulkan feature flag required for `SDL_Window` with `VkSurfaceKHR` |
 | `vulkan-headers` | vcpkg baseline | `duct_rhi` | Header-only; Vulkan 1.3 required |
 | `vulkan-memory-allocator` | vcpkg baseline | `duct_rhi` | Header-only; GPU memory allocation |
 | `fmt` | vcpkg baseline | `duct_core` | Compile-time format strings, used by logging + type system |
@@ -1032,19 +1050,18 @@ target_link_libraries(duct_application PUBLIC
 
 | OS | Compiler | Build Config | vcpkg Mode | Tests |
 |----|----------|-------------|-----------|-------|
-| Windows Server 2022 | MSVC 2022 (19.x) | Debug, Release | `VCPKG_ROOT` env | Unit only |
-| Windows Server 2022 | Clang 17 | Debug | `VCPKG_ROOT` env | Unit only |
-| Ubuntu 24.04 | GCC 14 | Debug, Release | `VCPKG_ROOT` env | Unit only |
-| Ubuntu 24.04 | Clang 18 | Debug | `VCPKG_ROOT` env | Unit only |
+| Ubuntu latest | GCC | Debug | `VCPKG_ROOT` env, `x64-linux` | Unit + non-GPU/window/Vulkan integration |
+| Ubuntu latest | Clang | Debug | `VCPKG_ROOT` env, `x64-linux` | Unit + non-GPU/window/Vulkan integration |
 
 ### What CI Does
 
 For each matrix entry:
-1. Restore vcpkg packages (`vcpkg install --triplet <triplet>`).
-2. Configure with `cmake --preset ci` (which sets `CMAKE_TOOLCHAIN_FILE=$env{VCPKG_ROOT}`).
-3. Build with `cmake --build --preset ci`.
-4. Run `ctest --preset ci --output-on-failure` (unit + benchmark tests only; no GPU).
-5. (Planned) Run `clang-format --dry-run -Werror` format check.
+1. Install Linux host packages for Ninja, GCC/Clang, Vulkan loader development files, SDL window headers, and Wayland/X11 headers.
+2. Configure with the compiler-specific Linux preset (`linux-gcc-vcpkg-env` or `linux-clang-vcpkg-env`).
+3. Build with the matching build preset.
+4. Run `tools/check_include_boundaries.py --root .`.
+5. Run unit tests plus non-GPU/window/Vulkan integration tests with the matching Linux test preset.
+6. (Planned) Run `clang-format --dry-run -Werror` format check.
 
 ### Why No GPU Tests in CI
 

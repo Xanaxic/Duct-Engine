@@ -56,6 +56,10 @@ environment:
 - `.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake`
 - `.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure`
 
+For Linux portability checks from a Windows machine with WSL, use:
+
+- `.\tools\run_wsl_linux_verification.ps1 -Compiler both`
+
 Wrap long-running local build/test commands with `tools/run_with_watchdog.ps1` so a silent
 process emits heartbeat output and is stopped after the configured no-output timeout.
 

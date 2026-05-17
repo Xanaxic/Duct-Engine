@@ -180,7 +180,7 @@ template <typename T> void PrintResultError(std::string_view step, const duct::R
     PrintError(step, r.GetError(), r.GetMessage());
 }
 
-void PrintResultError(std::string_view step, const duct::Result<void>& r) {
+[[maybe_unused]] void PrintResultError(std::string_view step, const duct::Result<void>& r) {
     PrintError(step, r.GetError(), r.GetMessage());
 }
 

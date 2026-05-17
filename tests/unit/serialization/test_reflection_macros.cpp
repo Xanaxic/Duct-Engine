@@ -2,6 +2,7 @@
 #include "engine/serialization/reflection_macros.h"
 
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -243,12 +244,17 @@ static void TestBaseClassInheritance() {
     // Should have base properties + derived properties = 2
     assert(desc.properties.size() == 2);
 
+    DUCT_DETAIL_BEGIN_OFFSETOF();
+    const std::size_t baseOffset = offsetof(DerivedComponent, baseValue);
+    const std::size_t derivedOffset = offsetof(DerivedComponent, derivedValue);
+    DUCT_DETAIL_END_OFFSETOF();
+
     // Base properties come first (inserted at beginning)
     assert(desc.properties[0].name == "baseValue");
-    assert(desc.properties[0].offset == offsetof(DerivedComponent, baseValue));
+    assert(desc.properties[0].offset == baseOffset);
 
     assert(desc.properties[1].name == "derivedValue");
-    assert(desc.properties[1].offset == offsetof(DerivedComponent, derivedValue));
+    assert(desc.properties[1].offset == derivedOffset);
 }
 
 // Test 9: DUCT_VERSION sets property version

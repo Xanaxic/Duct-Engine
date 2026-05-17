@@ -35,20 +35,20 @@ void Flush();
 
 // NOLINTBEGIN(cppcoreguidelines-macro-usage)
 #define DUCT_LOG_VERBOSE(category, formatText, ...)                                                \
-    ::duct::log::Write(::duct::log::Level::Verbose, category, formatText, ##__VA_ARGS__)
+    ::duct::log::Write(::duct::log::Level::Verbose, category, formatText __VA_OPT__(, ) __VA_ARGS__)
 
 #define DUCT_LOG_DEBUG(category, formatText, ...)                                                  \
-    ::duct::log::Write(::duct::log::Level::Debug, category, formatText, ##__VA_ARGS__)
+    ::duct::log::Write(::duct::log::Level::Debug, category, formatText __VA_OPT__(, ) __VA_ARGS__)
 
 #define DUCT_LOG_INFO(category, formatText, ...)                                                   \
-    ::duct::log::Write(::duct::log::Level::Info, category, formatText, ##__VA_ARGS__)
+    ::duct::log::Write(::duct::log::Level::Info, category, formatText __VA_OPT__(, ) __VA_ARGS__)
 
 #define DUCT_LOG_WARN(category, formatText, ...)                                                   \
-    ::duct::log::Write(::duct::log::Level::Warn, category, formatText, ##__VA_ARGS__)
+    ::duct::log::Write(::duct::log::Level::Warn, category, formatText __VA_OPT__(, ) __VA_ARGS__)
 
 #define DUCT_LOG_ERROR(category, formatText, ...)                                                  \
-    ::duct::log::Write(::duct::log::Level::Error, category, formatText, ##__VA_ARGS__)
+    ::duct::log::Write(::duct::log::Level::Error, category, formatText __VA_OPT__(, ) __VA_ARGS__)
 
 #define DUCT_LOG_FATAL(category, formatText, ...)                                                  \
-    ::duct::log::Write(::duct::log::Level::Fatal, category, formatText, ##__VA_ARGS__)
+    ::duct::log::Write(::duct::log::Level::Fatal, category, formatText __VA_OPT__(, ) __VA_ARGS__)
 // NOLINTEND(cppcoreguidelines-macro-usage)

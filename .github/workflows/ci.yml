@@ -7,12 +7,22 @@ on:
 
 jobs:
   build:
-    name: Build (${{ matrix.os }})
+    name: Build (${{ matrix.os }}, ${{ matrix.compiler }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        include:
+          - os: ubuntu-latest
+            compiler: gcc
+            configure_preset: linux-gcc-vcpkg-env
+            build_preset: linux-gcc-vcpkg-env
+            test_preset: linux-gcc
+          - os: ubuntu-latest
+            compiler: clang
+            configure_preset: linux-clang-vcpkg-env
+            build_preset: linux-clang-vcpkg-env
+            test_preset: linux-clang
 
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +30,12 @@ jobs:
       - name: Install dependencies (Linux)
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev
+          sudo apt-get install -y \
+            ninja-build gcc g++ clang \
+            libvulkan-dev \
+            libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
+            libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev
 
       - name: Set VCPKG_ROOT
         shell: bash
@@ -28,16 +43,16 @@ jobs:
           echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
 
       - name: Configure
-        run: cmake --preset ci
+        run: cmake --preset ${{ matrix.configure_preset }}
 
       - name: Build
-        run: cmake --build --preset ci
+        run: cmake --build --preset ${{ matrix.build_preset }}
 
       - name: Check dependency boundaries
-        run: python tools/check_include_boundaries.py --root .
+        run: python3 tools/check_include_boundaries.py --root .
 
       - name: Test (unit only, no GPU)
-        run: ctest --preset ci -L unit --output-on-failure
+        run: ctest --preset ${{ matrix.test_preset }} -L unit --output-on-failure
 
       - name: Test (integration, no GPU)
-        run: ctest --preset ci -L integration -LE "gpu|window|vulkan" --output-on-failure
+        run: ctest --preset ${{ matrix.test_preset }} -L integration -LE "gpu|window|vulkan" --output-on-failure

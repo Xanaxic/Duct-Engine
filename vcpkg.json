@@ -4,7 +4,15 @@
   "dependencies": [
     {
       "name": "sdl3",
-      "features": ["vulkan"]
+      "default-features": false,
+      "features": ["vulkan"],
+      "platform": "windows"
+    },
+    {
+      "name": "sdl3",
+      "default-features": false,
+      "features": ["vulkan", "x11", "wayland"],
+      "platform": "linux"
     },
     "vulkan-headers",
     "vulkan-memory-allocator",

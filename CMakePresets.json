@@ -99,6 +99,40 @@
       }
     },
     {
+      "name": "linux-gcc-vcpkg-env",
+      "displayName": "Linux GCC with VCPKG_ROOT",
+      "inherits": "debug-vcpkg-env",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-gcc",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-linux",
+        "CMAKE_CXX_COMPILER": "g++",
+        "Vulkan_LIBRARY": "/usr/lib/x86_64-linux-gnu/libvulkan.so"
+      }
+    },
+    {
+      "name": "linux-clang-vcpkg-env",
+      "displayName": "Linux Clang with VCPKG_ROOT",
+      "inherits": "debug-vcpkg-env",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-clang",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-linux",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "Vulkan_LIBRARY": "/usr/lib/x86_64-linux-gnu/libvulkan.so"
+      }
+    },
+    {
       "name": "ci",
       "displayName": "CI",
       "inherits": "debug-vcpkg-env",
@@ -159,6 +193,26 @@
       "configuration": "Debug"
     },
     {
+      "name": "linux-gcc-vcpkg-env",
+      "configurePreset": "linux-gcc-vcpkg-env",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    },
+    {
+      "name": "linux-clang-vcpkg-env",
+      "configurePreset": "linux-clang-vcpkg-env",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    },
+    {
       "name": "ci",
       "configurePreset": "ci"
     },
@@ -201,6 +255,32 @@
       "name": "debug-nmake",
       "configurePreset": "debug-vcpkg-nmake",
       "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-gcc",
+      "configurePreset": "linux-gcc-vcpkg-env",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-clang",
+      "configurePreset": "linux-clang-vcpkg-env",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
       "output": {
         "outputOnFailure": true
       }

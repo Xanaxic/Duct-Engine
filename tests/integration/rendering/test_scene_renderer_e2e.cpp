@@ -117,13 +117,6 @@ struct VulkanLoader {
         auto getProc = [this](const char* name) -> void* {
             return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module_), name));
         };
-#else
-        createInstance_ = &vkCreateInstance;
-        destroyInstance_ = &vkDestroyInstance;
-        enumeratePhysicalDevices_ = &vkEnumeratePhysicalDevices;
-        return true;
-#endif
-
         createInstance_ = reinterpret_cast<PFN_vkCreateInstance_Proxy>(getProc("vkCreateInstance"));
         destroyInstance_ =
             reinterpret_cast<PFN_vkDestroyInstance_Proxy>(getProc("vkDestroyInstance"));
@@ -131,6 +124,12 @@ struct VulkanLoader {
             getProc("vkEnumeratePhysicalDevices"));
         return createInstance_ != nullptr && destroyInstance_ != nullptr &&
                enumeratePhysicalDevices_ != nullptr;
+#else
+        createInstance_ = &vkCreateInstance;
+        destroyInstance_ = &vkDestroyInstance;
+        enumeratePhysicalDevices_ = &vkEnumeratePhysicalDevices;
+        return true;
+#endif
     }
 
     void* module_ = nullptr;
@@ -205,7 +204,7 @@ template <typename T> void PrintResultError(std::string_view step, const duct::R
     PrintError(step, result.GetError(), result.GetMessage());
 }
 
-void PrintResultError(std::string_view step, const duct::Result<void>& result) {
+[[maybe_unused]] void PrintResultError(std::string_view step, const duct::Result<void>& result) {
     PrintError(step, result.GetError(), result.GetMessage());
 }
 

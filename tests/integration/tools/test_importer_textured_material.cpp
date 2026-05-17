@@ -737,14 +737,14 @@ static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
     auto meshPath = tempDir / "test.ductmesh";
 
     for (const auto& uri : {std::string{"data:image/png;base64,abc"}, std::string{"*0"}}) {
-        duct::asset_importer::MeshImportResult importResult{duct::resource::MeshResource(
+        duct::asset_importer::MeshImportResult importResult(duct::resource::MeshResource(
             std::vector<duct::resource::StaticMeshVertex>{
                 {{0.0f, 0.0f, 0.0f}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
                 {{1.0f, 0.0f, 0.0f}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
                 {{0.0f, 1.0f, 0.0f}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}},
             },
             std::vector<std::uint32_t>{0, 1, 2},
-            std::vector<duct::resource::MeshResource::SubMesh>{{0, 3, 0}})};
+            std::vector<duct::resource::MeshResource::SubMesh>{{0, 3, 0}}));
         importResult.materialSlotCount = 1;
         duct::asset_importer::MaterialSlotInfo slot;
         slot.materialSlot = 0;

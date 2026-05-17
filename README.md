@@ -126,6 +126,12 @@ $env:DUCT_LLVM_BIN = 'C:\Program Files\LLVM\bin'
 .\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
 ```
 
+Linux/GCC/Clang 可移植性验证通过 CI 的 Ubuntu matrix 覆盖；Windows 本机可通过 WSL 复跑同一类非 GPU 验证。WSL 里需要可运行的 Linux 发行版、CMake/Ninja/GCC/Clang/Python3、Vulkan loader 开发包、SDL3 所需的 X11/Wayland 开发包，以及可用的 Linux `VCPKG_ROOT`。
+
+```powershell
+.\tools\run_wsl_linux_verification.ps1 -Compiler both
+```
+
 仓库同时提供了 VS Code / Cursor 可直接复用的配置：
 
 - [ .vscode/tasks.json ](.vscode/tasks.json) 中的 `configure clang-cl debug` / `build clang-cl debug` / `test clang-cl debug`

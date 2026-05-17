@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,12 +65,25 @@ private:                                                                        
 // ── Register a property ──
 // DisplayName is reserved for future editor metadata; unused in v0.
 
+#if defined(__clang__) || defined(__GNUC__)
+#define DUCT_DETAIL_BEGIN_OFFSETOF()                                                        \
+    _Pragma("GCC diagnostic push")                                                           \
+    _Pragma("GCC diagnostic ignored \"-Winvalid-offsetof\"")
+#define DUCT_DETAIL_END_OFFSETOF() _Pragma("GCC diagnostic pop")
+#else
+#define DUCT_DETAIL_BEGIN_OFFSETOF()
+#define DUCT_DETAIL_END_OFFSETOF()
+#endif
+
 #define DUCT_PROPERTY(FieldName, DisplayName)                                                \
     do {                                                                                     \
         (void)sizeof(DisplayName);                                                           \
+        DUCT_DETAIL_BEGIN_OFFSETOF();                                                        \
+        const std::size_t _ductPropertyOffset = offsetof(_DuctType, FieldName);              \
+        DUCT_DETAIL_END_OFFSETOF();                                                          \
         desc.properties.push_back({                                                          \
             .name = #FieldName,                                                              \
-            .offset = offsetof(_DuctType, FieldName),                                        \
+            .offset = _ductPropertyOffset,                                                   \
             .size = sizeof(_DuctType::FieldName),                                            \
             .type = duct::serial::DeducePropertyType<decltype(_DuctType::FieldName)>(),      \
             .hints = duct::core::PropertyHints::None,                                        \

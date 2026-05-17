@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace duct::asset_importer {
@@ -50,6 +51,11 @@ struct MeshImportOptions {
 };
 
 struct MeshImportResult {
+    MeshImportResult() = default;
+    explicit MeshImportResult(duct::resource::MeshResource meshResource,
+                              std::uint32_t sourceMeshCountValue = 0)
+        : mesh(std::move(meshResource)), sourceMeshCount(sourceMeshCountValue) {}
+
     duct::resource::MeshResource mesh;
     std::uint32_t sourceMeshCount = 0;
     std::uint32_t subMeshCount = 0;

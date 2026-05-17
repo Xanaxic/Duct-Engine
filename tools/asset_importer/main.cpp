@@ -277,7 +277,7 @@ auto ErrorCodeName(duct::ErrorCode code) -> const char* {
     auto backupResult =
         MoveFileNoReplace(state.finalPath, state.backupPath, "backup existing output file");
     if (backupResult.IsErr()) {
-        return std::move(backupResult);
+        return backupResult;
     }
     state.backupPrepared = true;
     return duct::Result<void>::Ok();

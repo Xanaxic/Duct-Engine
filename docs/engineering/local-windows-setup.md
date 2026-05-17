@@ -10,6 +10,7 @@ them.
 - Visual Studio Build Tools or Visual Studio with the MSVC C++ workload.
 - CMake available on `PATH`.
 - Git available on `PATH`.
+- Optional: WSL with a Linux distro for GCC/Clang portability verification.
 - Network access is needed only the first time `extern/vcpkg` is cloned or when the pinned vcpkg
   commit is not present locally.
 
@@ -48,6 +49,37 @@ The direct importer smoke is useful after dependency or CMake changes:
 .\build\debug-nmake\tools\asset_importer\duct_asset_importer.exe --help
 ```
 
+## Optional WSL Linux Portability Verification
+
+Use this when a Windows machine needs to prove the code is not only MSVC/clang-cl clean. The script
+runs the Linux GCC and/or Clang presets inside WSL, then runs the include-boundary checker plus
+unit and non-GPU integration tests.
+
+```powershell
+.\tools\run_wsl_linux_verification.ps1 -Compiler both
+```
+
+If WSL is present but no distro is installed, install one first:
+
+```powershell
+wsl.exe --install Ubuntu
+```
+
+Inside the WSL distro, install the expected toolchain packages and provide a Linux vcpkg checkout:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y cmake ninja-build gcc g++ clang python3 git curl zip unzip tar pkg-config \
+  libvulkan-dev \
+  libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
+  libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
+  libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev
+export VCPKG_ROOT=/usr/local/share/vcpkg
+```
+
+If you point `VCPKG_ROOT` at the repo-local `extern/vcpkg` checkout from WSL, bootstrap the Linux
+binary once with `./bootstrap-vcpkg.sh`.
+
 ## Dependency Layout
 
 | Path | Purpose |
@@ -64,6 +96,8 @@ Generated dependencies and copied DLLs are build artifacts and must not be commi
 - `debug-vcpkg` is kept as a legacy local-vcpkg debug preset for existing workflows.
 - `debug-vcpkg-env` uses an externally provided `VCPKG_ROOT` and is primarily useful for CI or
   explicitly managed external environments.
+- `linux-gcc-vcpkg-env` and `linux-clang-vcpkg-env` are WSL/Linux portability presets using
+  `VCPKG_ROOT` and `x64-linux`.
 
 ## Troubleshooting
 
@@ -75,6 +109,8 @@ Generated dependencies and copied DLLs are build artifacts and must not be commi
 | CMake cannot find `assimp` or `stb` | Run `.\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows` and check `build/debug/vcpkg_installed/x64-windows/share`. |
 | `duct_asset_importer.exe` reports a missing DLL | Rebuild `duct_asset_importer` and check the exe directory for vcpkg DLLs. |
 | CMake keeps using stale paths | Reconfigure or delete the affected build tree after checking `CMakeCache.txt`. |
+| WSL script says no Linux distro can run | Install a distro, for example `wsl.exe --install Ubuntu`. |
+| WSL script says Linux `vcpkg` is missing | Run `./bootstrap-vcpkg.sh` inside the WSL vcpkg checkout or set `VCPKG_ROOT` to a Linux vcpkg install. |
 
 ## Cleaning Generated State
 

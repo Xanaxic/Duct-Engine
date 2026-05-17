@@ -1,0 +1,159 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('gcc', 'clang', 'both')]
+    [string]$Compiler = 'both',
+
+    [string]$Distro = ''
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2.0
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
+if ($null -eq $wsl) {
+    throw 'wsl.exe was not found. Enable Windows Subsystem for Linux before running Linux verification.'
+}
+
+$wslArgs = @()
+if (-not [string]::IsNullOrWhiteSpace($Distro)) {
+    $wslArgs += @('-d', $Distro)
+}
+
+& $wsl.Source @wslArgs -e sh -lc 'printf wsl-ready' | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw 'WSL is available, but no Linux distro can run. Install one first, for example: wsl.exe --install Ubuntu'
+}
+
+$repoWslOutput = & $wsl.Source @wslArgs -e wslpath -a $repoRoot
+if ($LASTEXITCODE -ne 0 -or $null -eq $repoWslOutput) {
+    throw "Failed to convert repository path for WSL: $repoRoot"
+}
+
+$repoWsl = ($repoWslOutput | Select-Object -First 1).Trim()
+if ([string]::IsNullOrWhiteSpace($repoWsl)) {
+    throw "Failed to convert repository path for WSL: $repoRoot"
+}
+if ($repoWsl.Contains("'")) {
+    throw "Repository path contains a single quote, which this script does not support: $repoWsl"
+}
+
+$repoWslQuoted = "'$repoWsl'"
+$scriptOutDir = Join-Path $repoRoot 'build\wsl-verification'
+New-Item -ItemType Directory -Path $scriptOutDir -Force | Out-Null
+$utf8NoBom = New-Object System.Text.UTF8Encoding $false
+
+function New-LinuxVerificationScript {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Repo,
+
+        [Parameter(Mandatory = $true)]
+        [string]$BuildDir,
+
+        [Parameter(Mandatory = $true)]
+        [string]$CompilerExe,
+
+        [Parameter(Mandatory = $true)]
+        [string]$ConfigurePreset,
+
+        [Parameter(Mandatory = $true)]
+        [string]$TestPreset
+    )
+
+    $template = @'
+set -euo pipefail
+cd __REPO__
+
+missing=0
+for tool in cmake ninja python3 __COMPILER_EXE__; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "[wsl-linux] missing required tool: $tool" >&2
+        missing=1
+    fi
+done
+if [ "$missing" -ne 0 ]; then
+    echo "[wsl-linux] install prerequisites, for example: sudo apt-get install -y cmake ninja-build gcc g++ clang python3 libvulkan-dev libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev" >&2
+    exit 2
+fi
+
+if [ -z "${VCPKG_ROOT:-}" ]; then
+    if [ -d /usr/local/share/vcpkg ]; then
+        export VCPKG_ROOT=/usr/local/share/vcpkg
+    elif [ -f "$PWD/extern/vcpkg/scripts/buildsystems/vcpkg.cmake" ]; then
+        export VCPKG_ROOT="$PWD/extern/vcpkg"
+    else
+        echo "[wsl-linux] VCPKG_ROOT is not set and no local extern/vcpkg checkout was found." >&2
+        exit 2
+    fi
+fi
+
+if [ ! -f "$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" ]; then
+    echo "[wsl-linux] VCPKG_ROOT does not point to a vcpkg checkout: $VCPKG_ROOT" >&2
+    exit 2
+fi
+
+if [ ! -x "$VCPKG_ROOT/vcpkg" ]; then
+    echo "[wsl-linux] vcpkg Linux binary is missing at $VCPKG_ROOT/vcpkg." >&2
+    echo "[wsl-linux] Run inside WSL: cd \"$VCPKG_ROOT\" && ./bootstrap-vcpkg.sh" >&2
+    exit 2
+fi
+
+echo "[wsl-linux] compiler=__COMPILER_EXE__ preset=__CONFIGURE_PRESET__ VCPKG_ROOT=$VCPKG_ROOT"
+rm -f __BUILD_DIR__/CMakeCache.txt
+rm -rf __BUILD_DIR__/CMakeFiles
+cmake --preset __CONFIGURE_PRESET__
+cmake --build --preset __CONFIGURE_PRESET__
+python3 tools/check_include_boundaries.py --root .
+ctest --preset __TEST_PRESET__ -L unit --output-on-failure
+ctest --preset __TEST_PRESET__ -L integration -LE 'gpu|window|vulkan' --output-on-failure
+'@
+
+    return $template.Replace('__REPO__', $Repo).
+        Replace('__BUILD_DIR__', $BuildDir).
+        Replace('__COMPILER_EXE__', $CompilerExe).
+        Replace('__CONFIGURE_PRESET__', $ConfigurePreset).
+        Replace('__TEST_PRESET__', $TestPreset)
+}
+
+$runs = @()
+if ($Compiler -eq 'gcc' -or $Compiler -eq 'both') {
+    $runs += [pscustomobject]@{
+        Name = 'gcc'
+        BuildDir = 'build/linux-gcc'
+        CompilerExe = 'g++'
+        ConfigurePreset = 'linux-gcc-vcpkg-env'
+        TestPreset = 'linux-gcc'
+    }
+}
+if ($Compiler -eq 'clang' -or $Compiler -eq 'both') {
+    $runs += [pscustomobject]@{
+        Name = 'clang'
+        BuildDir = 'build/linux-clang'
+        CompilerExe = 'clang++'
+        ConfigurePreset = 'linux-clang-vcpkg-env'
+        TestPreset = 'linux-clang'
+    }
+}
+
+foreach ($run in $runs) {
+    $script = New-LinuxVerificationScript -Repo $repoWslQuoted `
+        -BuildDir $run.BuildDir `
+        -CompilerExe $run.CompilerExe `
+        -ConfigurePreset $run.ConfigurePreset `
+        -TestPreset $run.TestPreset
+
+    $scriptPath = Join-Path $scriptOutDir "$($run.Name)-verify.sh"
+    [System.IO.File]::WriteAllText($scriptPath, $script, $utf8NoBom)
+
+    $scriptPathWslOutput = & $wsl.Source @wslArgs -e wslpath -a $scriptPath
+    if ($LASTEXITCODE -ne 0 -or $null -eq $scriptPathWslOutput) {
+        throw "Failed to convert verification script path for WSL: $scriptPath"
+    }
+    $scriptPathWsl = ($scriptPathWslOutput | Select-Object -First 1).Trim()
+
+    & $wsl.Source @wslArgs -e bash $scriptPathWsl
+    if ($LASTEXITCODE -ne 0) {
+        throw "WSL Linux verification failed for $($run.CompilerExe)."
+    }
+}

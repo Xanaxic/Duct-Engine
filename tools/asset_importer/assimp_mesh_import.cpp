@@ -6,7 +6,6 @@
 #include <assimp/Logger.hpp>
 #include <assimp/LogStream.hpp>
 #include <assimp/material.h>
-#include <assimp/pbrmaterial.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
@@ -397,8 +396,7 @@ auto ExtractMaterialSlotInfo(const aiMaterial& material, std::uint32_t slot,
 
     // Base color factor
     aiColor4D baseColor;
-    if (material.Get(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_BASE_COLOR_FACTOR, baseColor) ==
-        AI_SUCCESS) {
+    if (material.Get(AI_MATKEY_BASE_COLOR, baseColor) == AI_SUCCESS) {
         bool finite = true;
         for (int i = 0; i < 4; ++i) {
             if (!std::isfinite((&baseColor.r)[i])) {
@@ -416,8 +414,7 @@ auto ExtractMaterialSlotInfo(const aiMaterial& material, std::uint32_t slot,
 
     // Metallic factor
     float metallic = 1.0f;
-    if (material.Get(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLIC_FACTOR, metallic) ==
-        AI_SUCCESS) {
+    if (material.Get(AI_MATKEY_METALLIC_FACTOR, metallic) == AI_SUCCESS) {
         if (std::isfinite(metallic)) {
             info.metallicFactor = metallic;
         } else {
@@ -428,8 +425,7 @@ auto ExtractMaterialSlotInfo(const aiMaterial& material, std::uint32_t slot,
 
     // Roughness factor
     float roughness = 1.0f;
-    if (material.Get(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_ROUGHNESS_FACTOR, roughness) ==
-        AI_SUCCESS) {
+    if (material.Get(AI_MATKEY_ROUGHNESS_FACTOR, roughness) == AI_SUCCESS) {
         if (std::isfinite(roughness)) {
             info.roughnessFactor = roughness;
         } else {
@@ -604,7 +600,7 @@ auto ImportMeshAssimp(const std::filesystem::path& path,
     // Extract material slots before moving warnings
     auto materialSlotsVec = ExtractMaterialSlots(*scene, result.warnings, options);
 
-    MeshImportResult importResult{std::move(mesh), static_cast<std::uint32_t>(scene->mNumMeshes)};
+    MeshImportResult importResult(std::move(mesh), static_cast<std::uint32_t>(scene->mNumMeshes));
     importResult.warnings = std::move(result.warnings);
     importResult.materialSlots = std::move(materialSlotsVec);
     importResult.subMeshCount = static_cast<std::uint32_t>(importResult.mesh.GetSubMeshes().size());
