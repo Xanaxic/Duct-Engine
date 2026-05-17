@@ -1,0 +1,4 @@
+interface:
+  display_name: "Duct Engine Plan"
+  short_description: "Draft industrial Duct execution plans."
+  default_prompt: "Use $duct-engine-plan to write a repo-grounded Duct-Engine implementation plan."

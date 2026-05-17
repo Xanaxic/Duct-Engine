@@ -1,0 +1,4 @@
+interface:
+  display_name: "Duct Plan Review"
+  short_description: "Review Duct plans for drift and shortcuts."
+  default_prompt: "Use $duct-engine-plan-review to review this Duct-Engine plan for drift, shortcuts, and missing constraints."

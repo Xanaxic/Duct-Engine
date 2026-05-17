@@ -1,0 +1,4 @@
+interface:
+  display_name: "Duct Review Chain"
+  short_description: "Run Duct-Engine multi-agent engineering reviews."
+  default_prompt: "Review the current Duct-Engine changes with the staged subagent review chain."
