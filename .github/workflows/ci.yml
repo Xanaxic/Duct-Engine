@@ -31,7 +31,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            ninja-build gcc g++ clang \
+            ninja-build gcc g++ clang glslang-tools spirv-tools \
             libvulkan-dev \
             libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
             libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
@@ -43,7 +43,7 @@ jobs:
           echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
 
       - name: Configure
-        run: cmake --preset ${{ matrix.configure_preset }}
+        run: cmake --preset ${{ matrix.configure_preset }} -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
 
       - name: Build
         run: cmake --build --preset ${{ matrix.build_preset }}

@@ -11,13 +11,23 @@ Phase 1 textured quad shaders. Vertex outputs position + UV, fragment samples a 
 
 The `.spv` files are compiled from the `.glsl` sources above. They are included in the repository so Phase 1 can load shaders without a compiler toolchain.
 
-## Regenerate
+## Validate And Regenerate
 
-Requires Vulkan SDK 1.4+ with `glslangValidator` on PATH.
+Requires Vulkan SDK 1.3+ with `glslangValidator`, `spirv-val`, and `spirv-dis` on PATH.
+
+Preferred project validation entrypoint:
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_validate_shaders
+```
+
+Manual regeneration from this directory:
 
 ```powershell
 glslangValidator -V textured_quad.vert.glsl -o textured_quad.vert.spv
 glslangValidator -V textured_quad.frag.glsl -o textured_quad.frag.spv
+spirv-val textured_quad.vert.spv
+spirv-val textured_quad.frag.spv
 ```
 
 These commands must be run from this directory (`shaders/textured_quad/`).

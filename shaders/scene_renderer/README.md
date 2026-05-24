@@ -30,9 +30,17 @@ Stride: 48 bytes, matching `StaticMeshVertex`.
 
 The `.spv` files are compiled from the `.glsl` sources above. They are included in the repository so the engine can load shaders without a compiler toolchain.
 
-## Regenerate
+## Validate And Regenerate
 
 Requires Vulkan SDK 1.3+ with `glslangValidator`, `spirv-val`, and `spirv-dis` on PATH.
+
+Preferred project validation entrypoint:
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_validate_shaders
+```
+
+Manual regeneration from this directory:
 
 ```powershell
 Get-Command glslangValidator

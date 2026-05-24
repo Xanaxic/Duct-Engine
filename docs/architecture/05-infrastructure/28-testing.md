@@ -701,10 +701,10 @@ Phase 0 CI Pipeline (每次 push/PR):
 
   1. Setup Environment
      ├── Windows: msvc-dev-cmd (ilammy/msvc-dev-cmd@v1)
-     ├── Linux: apt-get install ninja-build libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev
+     ├── Linux: apt-get install ninja-build glslang-tools spirv-tools libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev
      └── VCPKG_ROOT env var: Windows=C:/vcpkg, Linux=/usr/local/share/vcpkg
 
-  2. Configure  — cmake --preset ci
+  2. Configure  — cmake --preset ci -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
   3. Build      — cmake --build --preset ci
 
   4. Dependency Boundary Check
@@ -712,7 +712,7 @@ Phase 0 CI Pipeline (每次 push/PR):
          （验证 layer 依赖方向：lower-only rule）
 
   5. Unit Tests  — ctest --preset ci -L unit --output-on-failure
-     （仅运行标有 LABELS unit 的测试；跳过 gpu/integration/benchmark）
+     （包含 duct_validate_shaders；跳过 gpu/integration/benchmark）
 ```
 
 **矩阵**: `fail-fast: false`，Windows → ubuntu 独立运行，一个平台失败不取消另一个。
@@ -744,6 +744,10 @@ CI preset 的关键差异：
 | `vulkan` | 需要 Vulkan Loader | 不运行 | 本地 `ctest -L vulkan` |
 | `window` | 需要窗口系统 | 不运行 | 本地 `ctest -L window` |
 | `benchmark` | 性能基准，运行慢 | 不运行 | 本地 `ctest -L benchmark` |
+
+`duct_validate_shaders` 标记为 `unit;tools`。它编译 `shaders/**/*.glsl` 到临时 build 目录，
+校验提交的 `.spv`，并用 `spirv-dis --no-header` 比较再生成 SPIR-V 与提交版本，防止
+shader 源码和二进制资产漂移。
 
 **GPU 测试策略**：需要真实 GPU 的集成测试通过 `DISABLED` 属性 + `DUCT_ENABLE_GPU_TESTS` 编译开关控制：
 

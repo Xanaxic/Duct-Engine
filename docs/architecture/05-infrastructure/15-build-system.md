@@ -306,6 +306,7 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 option(DUCT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(DUCT_ENABLE_TESTS "Build Duct Engine tests" ON)
 option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires Vulkan GPU and display)" OFF)
+option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS "Require GLSL/SPIR-V validation tools during configure" OFF)
 
 include(CompilerWarnings)
 
@@ -314,13 +315,20 @@ if(WIN32)
     enable_language(RC)
 endif()
 
+if(DUCT_ENABLE_TESTS)
+    enable_testing()
+endif()
+
 # Subdirectories
 add_subdirectory(engine)
 add_subdirectory(runtime-app)
 add_subdirectory(editor-app)
+add_subdirectory(tools/asset_database)
+add_subdirectory(tools/asset_manifest_io)
+add_subdirectory(tools/asset_importer)
+add_subdirectory(shaders)
 
 if(DUCT_ENABLE_TESTS)
-    enable_testing()
     add_subdirectory(tests)
 endif()
 ```
@@ -1057,11 +1065,11 @@ target_link_libraries(duct_application PUBLIC
 ### What CI Does
 
 For each matrix entry:
-1. Install Linux host packages for Ninja, GCC/Clang, Vulkan loader development files, SDL window headers, and Wayland/X11 headers.
-2. Configure with the compiler-specific Linux preset (`linux-gcc-vcpkg-env` or `linux-clang-vcpkg-env`).
+1. Install Linux host packages for Ninja, GCC/Clang, Vulkan loader development files, SDL window headers, Wayland/X11 headers, `glslangValidator`, and SPIR-V tools.
+2. Configure with the compiler-specific Linux preset (`linux-gcc-vcpkg-env` or `linux-clang-vcpkg-env`) and `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON`.
 3. Build with the matching build preset.
 4. Run `tools/check_include_boundaries.py --root .`.
-5. Run unit tests plus non-GPU/window/Vulkan integration tests with the matching Linux test preset.
+5. Run unit tests, including `duct_validate_shaders`, plus non-GPU/window/Vulkan integration tests with the matching Linux test preset.
 6. (Planned) Run `clang-format --dry-run -Werror` format check.
 
 ### Why No GPU Tests in CI

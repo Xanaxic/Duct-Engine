@@ -77,6 +77,8 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 option(DUCT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(DUCT_ENABLE_TESTS "Build Duct Engine tests" ON)
 option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires Vulkan GPU and display)" OFF)
+option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS
+    "Require GLSL/SPIR-V validation tools during configure" OFF)
 
 include(CompilerWarnings)
 include(DuctRuntimeDlls)
@@ -85,14 +87,18 @@ if(WIN32)
     enable_language(RC)
 endif()
 
+if(DUCT_ENABLE_TESTS)
+    enable_testing()
+endif()
+
 add_subdirectory(engine)
 add_subdirectory(runtime-app)
 add_subdirectory(editor-app)
 add_subdirectory(tools/asset_database)
 add_subdirectory(tools/asset_manifest_io)
 add_subdirectory(tools/asset_importer)
+add_subdirectory(shaders)
 
 if(DUCT_ENABLE_TESTS)
-    enable_testing()
     add_subdirectory(tests)
 endif()
