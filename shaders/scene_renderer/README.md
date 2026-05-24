@@ -1,18 +1,18 @@
 # Scene Renderer Shaders
 
-Phase 2 scene renderer shaders with textured material support.
+Phase 2 scene renderer shaders with opaque direct-light PBR v1 support.
 
 ## Source Files
 
-- `scene.vert.glsl` -- Vertex shader: reads frame UBO (set=0) for `viewProjection`, reads push constant `model` matrix, outputs `vUV` to fragment shader
-- `scene.frag.glsl` -- Fragment shader: reads material UBO `baseColorFactor` (set=1, binding=0) and `albedoTexture` sampler (set=1, binding=1), outputs `texColor * baseColorFactor`
+- `scene.vert.glsl` -- Vertex shader: reads `SceneFrameUniforms` (set=0), reads push constant `model` matrix, computes world position, transforms normals/tangents for normal mapping, and forwards PBR inputs to the fragment shader.
+- `scene.frag.glsl` -- Fragment shader: reads the full material UBO and albedo/normal/metallic-roughness/emissive samplers, then evaluates Cook-Torrance GGX direct lighting for one directional light plus ambient and emissive contribution.
 
 ## Descriptor Set ABI
 
 | Set | Stage | Binding 0 | Binding 1 | Binding 2 | Binding 3 | Binding 4 | Purpose |
 |-----|-------|-----------|-----------|-----------|-----------|-----------|---------|
-| 0 | Vertex, Fragment | `FrameUniforms { mat4 viewProjection; }` | - | - | - | - | Per-frame camera data |
-| 1 | Fragment | Material UBO: baseColor, emissive, normal scale, metallic, roughness | `sampler2D albedoTexture` | normal sampler | metallic-roughness sampler | emissive sampler | Per-material data |
+| 0 | Vertex, Fragment | `SceneFrameUniforms { mat4 viewProjection; vec4 cameraPosition; vec4 lightDirectionIntensity; vec4 lightColorAmbient; }` | - | - | - | - | Per-frame camera and directional light data |
+| 1 | Fragment | `MaterialUniforms { vec4 baseColorFactor; vec4 emissiveAndNormalScale; vec4 metallicRoughnessPadding; }` | `sampler2D albedoTexture` | `sampler2D normalTexture` | `sampler2D metallicRoughnessTexture` | `sampler2D emissiveTexture` | Per-material PBR data |
 | - | Vertex | push constant `ModelPushConstant { mat4 model; }` | - | - | - | - | Per-draw transform |
 
 ## Vertex Attributes
@@ -32,18 +32,26 @@ The `.spv` files are compiled from the `.glsl` sources above. They are included 
 
 ## Regenerate
 
-Requires Vulkan SDK 1.3+ with `glslangValidator` on PATH.
+Requires Vulkan SDK 1.3+ with `glslangValidator`, `spirv-val`, and `spirv-dis` on PATH.
 
 ```powershell
+Get-Command glslangValidator
+Get-Command spirv-val
+Get-Command spirv-dis
 glslangValidator -V scene.vert.glsl -o scene.vert.spv
 glslangValidator -V scene.frag.glsl -o scene.frag.spv
+spirv-val scene.vert.spv
+spirv-val scene.frag.spv
+spirv-dis scene.vert.spv -o scene.vert.spvasm
+spirv-dis scene.frag.spv -o scene.frag.spvasm
 ```
 
-These commands must be run from this directory (`shaders/scene_renderer/`).
+These commands must be run from this directory (`shaders/scene_renderer/`). The `.spvasm` files are temporary inspection artifacts and are not committed.
 
 ## Notes
 
 - Vulkan GLSL 4.50 (`#version 450`), matching Vulkan 1.3.
-- The vertex shader uses set=0 (frame UBO) and push constants (model matrix) for transform; viewProjection comes from the frame UBO.
-- The current fragment shader reads only the first material UBO field and binding 1. Bindings 2-4 and the extra UBO fields are part of the CPU/GPU material v1 contract for later PBR shader work.
-- Opaque-only path in v0; no alpha blending, alpha cutoff, or double-sided culling.
+- The vertex shader uses set=0 frame data and push constants for transform; normals use the inverse-transpose model basis, tangents use the model linear basis, are re-orthogonalized, and fall back to a stable tangent when degenerate, so non-uniform scale is supported for the B24 path.
+- Directional lighting is disabled by setting `lightDirectionIntensity.w` to zero; there is no separate shader-side `hasLight` flag in B24.
+- Metallic-roughness textures follow glTF ORM convention: roughness in G, metallic in B. Occlusion in R is reserved for a later batch.
+- Emissive contributes self-illumination only. Bloom/glow, HDR render targets, tonemapping, IBL, shadows, point/spot lights, alpha blending, alpha cutoff, and double-sided materials are deferred.

@@ -267,6 +267,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     set(CMAKE_CXX17_EXTENSION_COMPILE_OPTION "/std:c++17")
     set(CMAKE_CXX20_STANDARD_COMPILE_OPTION "/std:c++20")
     set(CMAKE_CXX20_EXTENSION_COMPILE_OPTION "/std:c++20")
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>")
 
     foreach(feature cxx_std_17 cxx_std_20)
         if(NOT "${feature}" IN_LIST CMAKE_CXX_COMPILE_FEATURES)

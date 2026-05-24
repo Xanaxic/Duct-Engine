@@ -133,6 +133,36 @@ duct_set_target_warnings(duct_test_render_camera_system)
 add_test(NAME duct_test_render_camera_system COMMAND duct_test_render_camera_system)
 set_tests_properties(duct_test_render_camera_system PROPERTIES LABELS unit)
 
+add_executable(duct_test_scene_frame_uniforms
+    test_scene_frame_uniforms.cpp
+)
+
+target_link_libraries(duct_test_scene_frame_uniforms PRIVATE
+    duct_core
+    duct_scene_renderer
+)
+
+duct_set_target_warnings(duct_test_scene_frame_uniforms)
+
+add_test(NAME duct_test_scene_frame_uniforms COMMAND duct_test_scene_frame_uniforms)
+set_tests_properties(duct_test_scene_frame_uniforms PROPERTIES LABELS unit)
+
+add_executable(duct_test_render_lighting_system
+    test_render_lighting_system.cpp
+)
+
+target_link_libraries(duct_test_render_lighting_system PRIVATE
+    duct_core
+    duct_ecs
+    duct_scene
+    duct_scene_renderer
+)
+
+duct_set_target_warnings(duct_test_render_lighting_system)
+
+add_test(NAME duct_test_render_lighting_system COMMAND duct_test_render_lighting_system)
+set_tests_properties(duct_test_render_lighting_system PROPERTIES LABELS unit)
+
 add_executable(duct_test_gpu_mesh_cache
     test_gpu_mesh_cache.cpp
 )

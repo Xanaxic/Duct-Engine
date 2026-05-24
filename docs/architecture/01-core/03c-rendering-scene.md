@@ -8,22 +8,24 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 
 **不包含**：RHI 核心抽象（见 03a-rendering-rhi.md）、Frame Graph 核心机制（见 03a-rendering-rhi.md）、GPU 资源生命周期管理（见 03b-gpu-resource-bridge.md）、Entity/Component 类型定义（见 04-ecs.md）、Mesh/Texture/Material 资产格式定义（见 06-resource.md）。
 
-### v0 能力边界（2026-05-05）
+### v0/v1 能力边界（2026-05-25）
 
 在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的可见 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成 indexed draw 所需的 GPU 绑定数据。Renderer 仍保持只读消费 ECS，不写回 Scene 状态。
 
-- 帧级数据使用 set=0 frame UBO；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；每次 draw 通过 push constant 提供 model matrix。
-- 当前 shader 仍只保证 opaque `baseColorFactor × albedoTexture` 的视觉路径。normal/metallic/roughness/emissive 已进入 CPU/GPU 绑定合同，完整 PBR 光照属于后续 shader batch。
+- 帧级数据使用 set=0 `SceneFrameUniforms` UBO，包含 view-projection、camera position、单个 directional light 和 ambient 参数；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；每次 draw 通过 push constant 提供 model matrix。
+- 当前 shader 支持 opaque direct-light PBR v1：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive，以及单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光。
 - 缺失的可选 material 或 texture slot 使用明确 fallback：albedo 白色、normal 平法线、metallic-roughness 默认非金属粗糙、emissive 黑色；类型错误、损坏引用和 GPU/descriptor 失败必须作为错误返回。
 - 材质缓存身份必须同时包含 material 资源身份和实际选中的四类 texture 身份，避免 fallback 绑定在纹理稍后可用后被错误复用。
-- 不包含 alpha、bindless、完整 PBR 光照、运行时材质热更新或 `.ductbundle` runtime 读取。
+- `RenderLightingSystem` 只读 ECS `DirectionalLight`，写入 renderer-owned singleton `RenderLightingData`；多 directional light、非有限输入和退化方向必须被显式标记为无效而不是隐式选第一个。
+- 不包含 alpha、bindless、IBL、shadow map、HDR/tonemapping、post-processing、运行时材质热更新或 `.ductbundle` runtime 读取。
 
 ### 当前 ownership 边界（2026-05-10）
 
 `duct_scene_renderer` 不再拥有 application preview path。示例 scene bootstrap、app-owned
 `EngineContext`、`GPUResourceBridge`、`ResourceRegistry`、`World`、`SceneWorld` 和
 `CameraSystem` 位于 `duct_application`。`duct_scene_renderer` 保留 reusable renderer core：
-`SceneRenderer`、`RenderCameraSystem`、`RenderViewData`、draw command 和 GPU cache 类型。
+`SceneRenderer`、`RenderCameraSystem`、`RenderLightingSystem`、`RenderViewData`、
+`RenderLightingData`、`SceneFrameUniforms`、draw command 和 GPU cache 类型。
 
 Scene preview 由 `engine/application/scene_preview_render_path.*` 负责，它通过
 `duct_camera::CameraSystem` 写入 `scene::SceneCameraView`，再由

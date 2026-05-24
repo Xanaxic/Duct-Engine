@@ -3,6 +3,8 @@ add_library(duct_scene STATIC
     components/transform.h
     components/transform.cpp
     components/hierarchy.h
+    components/light.h
+    components/light.cpp
     components/mesh_renderer.h
     components/mesh_renderer.cpp
     components/name_tag.h
@@ -48,6 +50,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     components/transform.h
     components/transform.cpp
     components/hierarchy.h
+    components/light.h
+    components/light.cpp
     components/mesh_renderer.h
     components/mesh_renderer.cpp
     components/name_tag.h

@@ -2,6 +2,7 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
@@ -304,6 +305,76 @@ static void TestSaveLoadMixedMeshRendererPresence() {
     assert(noMR == nullptr);
 }
 
+static void TestSaveLoadDirectionalLightRoundtrip() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto e = sceneWorld.CreateEntity();
+    auto addResult = world.AddComponent<scene::DirectionalLight>(e);
+    assert(addResult.IsOk());
+    auto& light = addResult.Unwrap().get();
+    light.directionTowardLight = math::float3{0.0F, -1.0F, 0.25F};
+    light.color = math::float3{0.7F, 0.8F, 1.0F};
+    light.intensity = 2.5F;
+    light.ambientStrength = 0.05F;
+
+    auto saveResult = serializer.Save(sceneWorld);
+    assert(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    assert(serializer.Load(sceneWorld2, data).IsOk());
+
+    std::size_t found = 0;
+    world2.ForEachEntityWith<const scene::DirectionalLight>(
+        [&](ecs::EntityHandle, const scene::DirectionalLight& loaded) {
+            ++found;
+            assert(math::NearlyEqual(loaded.directionTowardLight, light.directionTowardLight));
+            assert(math::NearlyEqual(loaded.color, light.color));
+            assert(FloatEq(loaded.intensity, light.intensity));
+            assert(FloatEq(loaded.ambientStrength, light.ambientStrength));
+        });
+    assert(found == 1);
+}
+
+static void TestSaveLoadMixedDirectionalLightPresence() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto e1 = sceneWorld.CreateEntity();
+    assert(sceneWorld.SetName(e1, "WithLight").IsOk());
+    auto addResult = world.AddComponent<scene::DirectionalLight>(e1);
+    assert(addResult.IsOk());
+    addResult.Unwrap().get().intensity = 4.0F;
+
+    auto e2 = sceneWorld.CreateEntity();
+    assert(sceneWorld.SetName(e2, "WithoutLight").IsOk());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    assert(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    assert(serializer.Load(sceneWorld2, data).IsOk());
+
+    auto with = sceneWorld2.FindByName("WithLight");
+    assert(with.size() == 1);
+    auto* loadedLight = world2.TryGetComponent<scene::DirectionalLight>(with[0]);
+    assert(loadedLight != nullptr);
+    assert(FloatEq(loadedLight->intensity, 4.0F));
+
+    auto without = sceneWorld2.FindByName("WithoutLight");
+    assert(without.size() == 1);
+    auto* noLight = world2.TryGetComponent<scene::DirectionalLight>(without[0]);
+    assert(noLight == nullptr);
+}
+
 static void TestV1FileLoadsWithoutMeshRenderer() {
     core::TypeRegistry typeRegistry;
     ecs::World world;
@@ -336,6 +407,56 @@ static void TestV1FileLoadsWithoutMeshRenderer() {
     assert(serializer.Load(sceneWorld, data).IsOk());
 }
 
+static void TestV2FileLoadsWithoutDirectionalLight() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto e = sceneWorld.CreateEntity();
+    auto addResult = world.AddComponent<scene::MeshRenderer>(e);
+    assert(addResult.IsOk());
+    addResult.Unwrap().get().meshRef.assetId = core::AssetId{11, 22};
+
+    auto saveResult = serializer.Save(sceneWorld);
+    assert(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+    assert(data.size() >= 8);
+    data[4] = static_cast<std::byte>(2);
+    data[5] = static_cast<std::byte>(0);
+    data[6] = static_cast<std::byte>(0);
+    data[7] = static_cast<std::byte>(0);
+
+    std::size_t offset = 8; // after magic + version
+    auto readU32 = [&](std::size_t at) -> std::uint32_t {
+        return static_cast<std::uint32_t>(data[at]) |
+               (static_cast<std::uint32_t>(data[at + 1]) << 8) |
+               (static_cast<std::uint32_t>(data[at + 2]) << 16) |
+               (static_cast<std::uint32_t>(data[at + 3]) << 24);
+    };
+
+    const std::uint32_t entityCount = readU32(offset);
+    offset += sizeof(std::uint32_t);
+    const std::uint32_t transformSize = readU32(offset);
+    offset += sizeof(std::uint32_t) + transformSize;
+    const std::uint32_t meshSize = readU32(offset);
+    offset += sizeof(std::uint32_t) + meshSize;
+    const std::uint32_t lightSize = readU32(offset);
+    offset += sizeof(std::uint32_t) + lightSize;
+    (void)entityCount;
+    data.erase(data.begin() + static_cast<std::ptrdiff_t>(offset - lightSize - sizeof(std::uint32_t)),
+               data.begin() + static_cast<std::ptrdiff_t>(offset));
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    assert(serializer.Load(sceneWorld2, data).IsOk());
+
+    std::size_t lightCount = 0;
+    world2.ForEachEntityWith<const scene::DirectionalLight>(
+        [&](ecs::EntityHandle, const scene::DirectionalLight&) { ++lightCount; });
+    assert(lightCount == 0);
+}
+
 static void TestCorruptedMeshSectionCleansUp() {
     core::TypeRegistry typeRegistry;
     ecs::World world;
@@ -361,6 +482,29 @@ static void TestCorruptedMeshSectionCleansUp() {
     assert(loadSceneWorld.GetSceneEntityCount() == 0);
 }
 
+static void TestCorruptedDirectionalLightSectionReturnsError() {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto e = sceneWorld.CreateEntity();
+    auto addResult = world.AddComponent<scene::DirectionalLight>(e);
+    assert(addResult.IsOk());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    assert(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+    data.resize(data.size() - 8);
+
+    ecs::World loadWorld;
+    scene::SceneWorld loadSceneWorld(loadWorld);
+    auto result = serializer.Load(loadSceneWorld, data);
+    assert(result.IsErr());
+    assert(loadWorld.GetEntityCount() == 0);
+    assert(loadSceneWorld.GetSceneEntityCount() == 0);
+}
+
 int main() {
     TestSaveLoadEmptyScene();
     TestSaveLoadOneEntity();
@@ -374,8 +518,12 @@ int main() {
     TestFailedLoadLeavesWorldEmpty();
     TestSaveLoadMeshRendererRoundtrip();
     TestSaveLoadMixedMeshRendererPresence();
+    TestSaveLoadDirectionalLightRoundtrip();
+    TestSaveLoadMixedDirectionalLightPresence();
     TestV1FileLoadsWithoutMeshRenderer();
+    TestV2FileLoadsWithoutDirectionalLight();
     TestCorruptedMeshSectionCleansUp();
+    TestCorruptedDirectionalLightSectionReturnsError();
 
     return 0;
 }

@@ -3,6 +3,7 @@
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/transform.h"
@@ -26,12 +27,13 @@ namespace duct::scene {
 namespace {
 
 constexpr std::uint32_t kSceneMagic = 0x304E4353; // "SCN0" little-endian
-constexpr std::uint32_t kSceneVersion = 2;
+constexpr std::uint32_t kSceneVersion = 3;
 
 constexpr std::uint8_t kFlagHasParent = 1 << 0;
 constexpr std::uint8_t kFlagHasName = 1 << 1;
 constexpr std::uint8_t kFlagHasTag = 1 << 2;
 constexpr std::uint8_t kFlagHasMeshRenderer = 1 << 3;
+constexpr std::uint8_t kFlagHasDirectionalLight = 1 << 4;
 
 void AppendU32(std::vector<std::byte>& data, std::uint32_t value) {
     data.push_back(static_cast<std::byte>(value & 0xFF));
@@ -103,6 +105,7 @@ struct EntitySaveRecord {
     bool hasName = false;
     bool hasTag = false;
     bool hasMeshRenderer = false;
+    bool hasDirectionalLight = false;
 };
 
 } // namespace
@@ -219,6 +222,42 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             duct::ErrorCode::InvalidData, "MeshRenderer section too large for scene save");
     }
 
+    // Register DirectionalLight reflection (idempotent)
+    auto lightRegResult = DirectionalLight::RegisterReflection(refReg);
+    if (lightRegResult.IsErr()) {
+        return duct::Result<std::vector<std::byte>>::Err(lightRegResult.GetError(),
+                                                         std::string(lightRegResult.GetMessage()));
+    }
+
+    // Build DirectionalLight section using BinaryWriter. Like MeshRenderer, write one
+    // placeholder per entity so section object count always matches entityCount.
+    serial::BinaryWriter lightWriter(*registry_);
+    lightWriter.BeginDocument();
+    for (auto& rec : records) {
+        auto* light = world.TryGetComponent<DirectionalLight>(rec.entity);
+        if (light != nullptr) {
+            rec.hasDirectionalLight = true;
+            auto writeRes = lightWriter.WriteObject(light, DirectionalLight::StaticTypeHash());
+            if (writeRes.IsErr()) {
+                return duct::Result<std::vector<std::byte>>::Err(
+                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+            }
+        } else {
+            DirectionalLight defaultLight;
+            auto writeRes =
+                lightWriter.WriteObject(&defaultLight, DirectionalLight::StaticTypeHash());
+            if (writeRes.IsErr()) {
+                return duct::Result<std::vector<std::byte>>::Err(
+                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+            }
+        }
+    }
+    auto lightData = lightWriter.EndDocument();
+    if (lightData.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::InvalidData, "DirectionalLight section too large for scene save");
+    }
+
     // Verify parent indices are valid
     for (auto& rec : records) {
         if (rec.hasParent) {
@@ -248,6 +287,11 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     AppendU32(data, meshSectionSize);
     data.insert(data.end(), meshData.begin(), meshData.end());
 
+    // DirectionalLight section
+    auto lightSectionSize = static_cast<std::uint32_t>(lightData.size());
+    AppendU32(data, lightSectionSize);
+    data.insert(data.end(), lightData.begin(), lightData.end());
+
     // Metadata section
     for (auto& rec : records) {
         std::uint8_t flags = 0;
@@ -259,6 +303,8 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             flags |= kFlagHasTag;
         if (rec.hasMeshRenderer)
             flags |= kFlagHasMeshRenderer;
+        if (rec.hasDirectionalLight)
+            flags |= kFlagHasDirectionalLight;
         AppendU8(data, flags);
 
         if (rec.hasParent) {
@@ -422,6 +468,62 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         offset += meshSectionSize;
     }
 
+    // Read DirectionalLight section (v3+)
+    std::vector<DirectionalLight> loadedDirectionalLights;
+    if (version >= 3) {
+        auto lightRegResult = DirectionalLight::RegisterReflection(refReg);
+        if (lightRegResult.IsErr()) {
+            return duct::Result<void>::Err(lightRegResult.GetError(),
+                                           std::string(lightRegResult.GetMessage()));
+        }
+
+        auto lightSizeRes = ReadU32(data, offset);
+        if (lightSizeRes.IsErr()) {
+            return duct::Result<void>::Err(lightSizeRes.GetError(),
+                                           std::string(lightSizeRes.GetMessage()));
+        }
+        auto lightSectionSize = lightSizeRes.Unwrap();
+
+        if (offset + lightSectionSize > data.size()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "DirectionalLight section extends beyond data");
+        }
+
+        serial::BinaryReader lightReader(*registry_);
+        std::span<const std::byte> lightSpan(data.data() + offset, lightSectionSize);
+        auto lightBeginRes = lightReader.BeginDocument(lightSpan);
+        if (lightBeginRes.IsErr()) {
+            return duct::Result<void>::Err(lightBeginRes.GetError(),
+                                           std::string(lightBeginRes.GetMessage()));
+        }
+        if (lightReader.GetObjectCount() != entityCount) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "DirectionalLight object count mismatch");
+        }
+        auto lightChecksumRes = lightReader.ValidateChecksum();
+        if (lightChecksumRes.IsErr()) {
+            return duct::Result<void>::Err(lightChecksumRes.GetError(),
+                                           std::string(lightChecksumRes.GetMessage()));
+        }
+
+        loadedDirectionalLights.resize(entityCount);
+        for (std::uint32_t i = 0; i < entityCount; ++i) {
+            auto readRes = lightReader.ReadObject(&loadedDirectionalLights[i],
+                                                  DirectionalLight::StaticTypeHash());
+            if (readRes.IsErr()) {
+                return duct::Result<void>::Err(readRes.GetError(),
+                                               std::string(readRes.GetMessage()));
+            }
+        }
+        if (!lightReader.HasReadAllObjects()) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "DirectionalLight section contains unread object payload");
+        }
+
+        offset += lightSectionSize;
+    }
+
     auto failAfterMutation = [&](duct::ErrorCode code, std::string message) -> duct::Result<void> {
         world.Clear();
         (void)sceneWorld.RebuildIndices();
@@ -509,6 +611,14 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         if ((flags & kFlagHasMeshRenderer) != 0 && !loadedMeshRenderers.empty()) {
             auto& mr = loadedMeshRenderers[i];
             auto addResult = world.AddComponent<MeshRenderer>(entity, std::move(mr));
+            if (addResult.IsErr()) {
+                return failAfterMutation(addResult.GetError(), std::string(addResult.GetMessage()));
+            }
+        }
+
+        if ((flags & kFlagHasDirectionalLight) != 0 && !loadedDirectionalLights.empty()) {
+            auto& light = loadedDirectionalLights[i];
+            auto addResult = world.AddComponent<DirectionalLight>(entity, std::move(light));
             if (addResult.IsErr()) {
                 return failAfterMutation(addResult.GetError(), std::string(addResult.GetMessage()));
             }

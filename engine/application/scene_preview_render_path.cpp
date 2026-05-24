@@ -31,6 +31,9 @@
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
+#include "engine/rendering/scene_renderer/render_lighting.h"
+#include "engine/rendering/scene_renderer/render_lighting_system.h"
+#include "engine/rendering/scene_renderer/scene_frame_uniforms.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/load_plan.h"
@@ -41,6 +44,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/viewport.h"
@@ -99,11 +103,6 @@ static auto LoadShaderModule(rhi::RHIDevice& device, const std::string& shaderDi
     return device.CreateShaderModule(desc);
 }
 
-// Frame uniform layout mirrored in scene.vert.glsl set=0 binding=0.
-struct FrameUniforms {
-    math::float4x4 viewProjection = math::float4x4::Identity();
-};
-
 struct ScenePreviewRenderPath::Impl {
     rhi::RHIDevice* device = nullptr;
     gpu::GPUResourceBridge* bridge = nullptr;
@@ -129,7 +128,11 @@ struct ScenePreviewRenderPath::Impl {
     std::unique_ptr<scene_renderer::GpuMaterialCache> materialCache;
     std::unique_ptr<scene_renderer::GpuMeshCache> meshCache;
     std::unique_ptr<scene_renderer::GpuTextureCache> textureCache;
+    std::unique_ptr<scene_renderer::RenderLightingSystem> renderLightingSystem;
 
+    ecs::EntityHandle previewMeshEntity = ecs::EntityHandle::Null();
+    ecs::EntityHandle previewCameraEntity = ecs::EntityHandle::Null();
+    ecs::EntityHandle previewLightEntity = ecs::EntityHandle::Null();
     std::uint32_t fbWidth = 0;
     std::uint32_t fbHeight = 0;
     rhi::Format fbFormat = rhi::Format::Undefined;
@@ -282,6 +285,20 @@ auto LoadSampleResources(auto& impl, const resource::LoadPlan& plan) -> Result<v
     return Result<void>::Ok();
 }
 
+void DestroyPreviewEntity(scene::SceneWorld* sceneWorld, ecs::EntityHandle& entity) noexcept {
+    if (sceneWorld != nullptr && !entity.IsNull()) {
+        (void)sceneWorld->DestroyEntity(entity);
+    }
+    entity = ecs::EntityHandle::Null();
+}
+
+void DestroyPreviewSceneEntities(auto& impl) noexcept {
+    DestroyPreviewEntity(impl.sceneWorld, impl.previewLightEntity);
+    DestroyPreviewEntity(impl.sceneWorld, impl.previewCameraEntity);
+    DestroyPreviewEntity(impl.sceneWorld, impl.previewMeshEntity);
+    impl.previewBootstrapped = false;
+}
+
 auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     if (impl.previewBootstrapped) {
         return Result<void>::Ok();
@@ -356,6 +373,7 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     }
 
     auto meshEntity = impl.sceneWorld->CreateEntity();
+    impl.previewMeshEntity = meshEntity;
     auto transformResult = impl.world->GetComponent<scene::Transform>(meshEntity);
     if (transformResult.IsOk()) {
         auto& transform = transformResult.Unwrap().get();
@@ -368,6 +386,7 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     meshRenderer.visible = true;
 
     auto cameraEntity = impl.sceneWorld->CreateEntity();
+    impl.previewCameraEntity = cameraEntity;
     auto cameraTransformResult = impl.world->GetComponent<scene::Transform>(cameraEntity);
     if (cameraTransformResult.IsOk()) {
         auto& transform = cameraTransformResult.Unwrap().get();
@@ -382,6 +401,14 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     camera.farPlane = 1000.0F;
     camera.priority = 0;
     camera.active = true;
+
+    auto lightEntity = impl.sceneWorld->CreateEntity();
+    impl.previewLightEntity = lightEntity;
+    auto& light = impl.world->AddComponent<scene::DirectionalLight>(lightEntity).Unwrap().get();
+    light.directionTowardLight = math::float3{-0.35F, -0.8F, 0.45F};
+    light.color = math::float3{1.0F, 0.96F, 0.9F};
+    light.intensity = 3.0F;
+    light.ambientStrength = 0.04F;
 
     impl.previewBootstrapped = true;
     return Result<void>::Ok();
@@ -477,7 +504,7 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     }
 
     rhi::BufferDesc uboDesc;
-    uboDesc.size = sizeof(FrameUniforms);
+    uboDesc.size = sizeof(scene_renderer::SceneFrameUniforms);
     uboDesc.usage = rhi::BufferUsage::Uniform;
     uboDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
     uboDesc.debugName = "scene_renderer_frame_ubo";
@@ -501,7 +528,7 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
             .buffer = rhi::DescriptorBufferInfo{
                 .buffer = impl->frameUBO,
                 .offset = 0,
-                .range = sizeof(FrameUniforms),
+                .range = sizeof(scene_renderer::SceneFrameUniforms),
             },
         },
     }};
@@ -570,6 +597,8 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         device, *impl->bridge, impl->set1DescriptorLayout);
     impl->renderCameraSystem =
         std::make_unique<scene_renderer::RenderCameraSystem>(*impl->world);
+    impl->renderLightingSystem =
+        std::make_unique<scene_renderer::RenderLightingSystem>(*impl->world);
     impl->sceneRenderer = std::make_unique<scene_renderer::SceneRenderer>(
         *impl->world, *impl->resourceRegistry, *impl->assetRegistry, *impl->meshCache,
         *impl->textureCache, *impl->materialCache);
@@ -579,8 +608,8 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         return fail(bootstrapResult.GetError(), std::string(bootstrapResult.GetMessage()));
     }
 
-    DUCT_LOG_INFO(kLogCategory, "Scene preview render path created (%ux%u)", impl->fbWidth,
-                  impl->fbHeight);
+    log::Write(log::Level::Info, kLogCategory, "Scene preview render path created (%ux%u)",
+               impl->fbWidth, impl->fbHeight);
 
     path->impl_ = std::move(impl);
     return Result<std::unique_ptr<ScenePreviewRenderPath>>::Ok(std::move(path));
@@ -599,10 +628,12 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
 
     auto* device = impl_->device;
     impl_->sceneRenderer.reset();
+    impl_->renderLightingSystem.reset();
     impl_->renderCameraSystem.reset();
     impl_->materialCache.reset();
     impl_->meshCache.reset();
     impl_->textureCache.reset();
+    DestroyPreviewSceneEntities(*impl_);
 
     if (impl_->resourceRegistry) {
         if (!impl_->sampleMaterialHandle.IsNull()) {
@@ -671,7 +702,7 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
         std::filesystem::remove_all(impl_->sampleTempDir, ec);
         impl_->sampleTempDir.clear();
     }
-    DUCT_LOG_INFO(kLogCategory, "Scene preview render path destroyed");
+    log::Write(log::Level::Info, kLogCategory, "Scene preview render path destroyed");
 }
 
 auto ScenePreviewRenderPath::Name() const noexcept -> std::string_view {
@@ -705,6 +736,7 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
     impl_->computeTransforms->OnUpdate();
     impl_->cameraSystem->OnUpdate();
     impl_->renderCameraSystem->OnUpdate();
+    impl_->renderLightingSystem->OnUpdate();
 
     auto renderResult = impl_->sceneRenderer->OnUpdate();
     if (renderResult.IsErr()) {
@@ -716,8 +748,14 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
         return Result<void>::Err(viewDataResult.GetError(), "Scene preview missing RenderViewData");
     }
 
-    FrameUniforms frameUniforms;
-    frameUniforms.viewProjection = viewDataResult.Unwrap().get().viewProjectionMatrix;
+    auto lightingDataResult = impl_->world->GetSingleton<scene_renderer::RenderLightingData>();
+    if (lightingDataResult.IsErr()) {
+        return Result<void>::Err(lightingDataResult.GetError(),
+                                 "Scene preview missing RenderLightingData");
+    }
+
+    const auto frameUniforms = scene_renderer::BuildSceneFrameUniforms(
+        viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get());
     auto bytes = std::as_bytes(std::span{&frameUniforms, 1});
     auto uploadResult =
         impl_->bridge->UploadBuffer({.dst = impl_->frameUBO, .dstOffset = 0, .data = bytes});

@@ -8,6 +8,11 @@ add_library(duct_scene_renderer STATIC
     render_camera.h
     render_camera_system.h
     render_camera_system.cpp
+    render_lighting.h
+    render_lighting_system.h
+    render_lighting_system.cpp
+    scene_frame_uniforms.h
+    scene_frame_uniforms.cpp
     draw_command.h
     loaded_mesh_resolver.h
     scene_renderer.h
@@ -43,6 +48,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_camera.h
     render_camera_system.h
     render_camera_system.cpp
+    render_lighting.h
+    render_lighting_system.h
+    render_lighting_system.cpp
+    scene_frame_uniforms.h
+    scene_frame_uniforms.cpp
     draw_command.h
     loaded_mesh_resolver.h
     scene_renderer.h

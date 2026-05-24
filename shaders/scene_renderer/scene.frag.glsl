@@ -1,17 +1,120 @@
 #version 450
 
-// Material uniform buffer (set=1, binding=0)
+layout(set = 0, binding = 0) uniform SceneFrameUniforms {
+    mat4 viewProjection;
+    vec4 cameraPosition;
+    vec4 lightDirectionIntensity;
+    vec4 lightColorAmbient;
+} frame;
+
 layout(set = 1, binding = 0) uniform MaterialUniforms {
     vec4 baseColorFactor;
+    vec4 emissiveAndNormalScale;
+    vec4 metallicRoughnessPadding;
 } material;
 
-// Albedo texture sampler (set=1, binding=1)
 layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
+layout(set = 1, binding = 2) uniform sampler2D normalTexture;
+layout(set = 1, binding = 3) uniform sampler2D metallicRoughnessTexture;
+layout(set = 1, binding = 4) uniform sampler2D emissiveTexture;
 
-layout(location = 0) in vec2 vUV;
+layout(location = 0) in vec3 vWorldPosition;
+layout(location = 1) in vec3 vWorldNormal;
+layout(location = 2) in vec2 vUV;
+layout(location = 3) in vec3 vWorldTangent;
+layout(location = 4) in vec3 vWorldBitangent;
+
 layout(location = 0) out vec4 outColor;
 
+const float kPi = 3.14159265359;
+const float kEpsilon = 0.0001;
+const float kVectorEpsilon = 0.000001;
+const float kMinRoughness = 0.045;
+
+float DistributionGGX(vec3 normal, vec3 halfVector, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float nDotH = max(dot(normal, halfVector), 0.0);
+    float nDotH2 = nDotH * nDotH;
+    float denom = (nDotH2 * (a2 - 1.0) + 1.0);
+    return a2 / max(kPi * denom * denom, kEpsilon);
+}
+
+float GeometrySchlickGGX(float nDotV, float roughness) {
+    float r = roughness + 1.0;
+    float k = (r * r) / 8.0;
+    return nDotV / max(nDotV * (1.0 - k) + k, kEpsilon);
+}
+
+float GeometrySmith(vec3 normal, vec3 viewDir, vec3 lightDir, float roughness) {
+    float nDotV = max(dot(normal, viewDir), 0.0);
+    float nDotL = max(dot(normal, lightDir), 0.0);
+    float ggxV = GeometrySchlickGGX(nDotV, roughness);
+    float ggxL = GeometrySchlickGGX(nDotL, roughness);
+    return ggxV * ggxL;
+}
+
+vec3 FresnelSchlick(float cosTheta, vec3 f0) {
+    return f0 + (1.0 - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
 void main() {
-    vec4 texColor = texture(albedoTexture, vUV);
-    outColor = texColor * material.baseColorFactor;
+    vec4 albedoSample = texture(albedoTexture, vUV);
+    vec3 albedo = albedoSample.rgb * material.baseColorFactor.rgb;
+    float alpha = albedoSample.a * material.baseColorFactor.a;
+
+    vec3 normalSample = texture(normalTexture, vUV).xyz * 2.0 - 1.0;
+    normalSample.xy *= material.emissiveAndNormalScale.w;
+    normalSample = normalize(normalSample);
+
+    mat3 tbn = mat3(normalize(vWorldTangent), normalize(vWorldBitangent), normalize(vWorldNormal));
+    vec3 normal = normalize(tbn * normalSample);
+
+    vec4 mr = texture(metallicRoughnessTexture, vUV);
+    float metallic = clamp(mr.b * material.metallicRoughnessPadding.x, 0.0, 1.0);
+    float roughness = clamp(mr.g * material.metallicRoughnessPadding.y, kMinRoughness, 1.0);
+
+    vec3 emissiveSample = texture(emissiveTexture, vUV).rgb;
+    vec3 emissive = emissiveSample * material.emissiveAndNormalScale.rgb;
+
+    vec3 viewVector = frame.cameraPosition.xyz - vWorldPosition;
+    vec3 lightVector = frame.lightDirectionIntensity.xyz;
+    float viewLengthSq = dot(viewVector, viewVector);
+    float lightLengthSq = dot(lightVector, lightVector);
+    vec3 viewDir = viewVector * inversesqrt(max(viewLengthSq, kVectorEpsilon));
+    vec3 lightDir = lightVector * inversesqrt(max(lightLengthSq, kVectorEpsilon));
+    vec3 lightColor = max(frame.lightColorAmbient.rgb, vec3(0.0));
+    float lightIntensity = max(frame.lightDirectionIntensity.w, 0.0);
+    float ambientStrength = max(frame.lightColorAmbient.w, 0.0);
+
+    float nDotL = max(dot(normal, lightDir), 0.0);
+    float nDotV = max(dot(normal, viewDir), 0.0);
+    vec3 direct = vec3(0.0);
+
+    if (viewLengthSq > kVectorEpsilon && lightLengthSq > kVectorEpsilon &&
+        lightIntensity > 0.0 && nDotL > 0.0 && nDotV > 0.0) {
+        vec3 halfVectorRaw = viewDir + lightDir;
+        float halfLengthSq = dot(halfVectorRaw, halfVectorRaw);
+        if (halfLengthSq > kVectorEpsilon) {
+            vec3 halfVector = halfVectorRaw * inversesqrt(halfLengthSq);
+            vec3 f0 = mix(vec3(0.04), albedo, metallic);
+            float hDotV = max(dot(halfVector, viewDir), 0.0);
+
+            float d = DistributionGGX(normal, halfVector, roughness);
+            float g = GeometrySmith(normal, viewDir, lightDir, roughness);
+            vec3 f = FresnelSchlick(hDotV, f0);
+
+            vec3 numerator = d * g * f;
+            float denominator = max(4.0 * nDotV * nDotL, kEpsilon);
+            vec3 specular = numerator / denominator;
+
+            vec3 kS = f;
+            vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
+            direct = (kD * albedo / kPi + specular) * lightColor * lightIntensity * nDotL;
+        }
+    }
+    vec3 ambient = albedo * ambientStrength;
+
+    vec3 color = ambient + direct + emissive;
+    outColor = vec4(max(color, vec3(0.0)), alpha);
 }

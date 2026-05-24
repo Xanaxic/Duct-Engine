@@ -11,6 +11,19 @@ duct_set_target_warnings(duct_test_scene_components)
 add_test(NAME duct_test_scene_components COMMAND duct_test_scene_components)
 set_tests_properties(duct_test_scene_components PROPERTIES LABELS unit)
 
+add_executable(duct_test_directional_light_component
+    test_directional_light_component.cpp
+)
+
+target_link_libraries(duct_test_directional_light_component PRIVATE
+    duct_scene
+)
+
+duct_set_target_warnings(duct_test_directional_light_component)
+
+add_test(NAME duct_test_directional_light_component COMMAND duct_test_directional_light_component)
+set_tests_properties(duct_test_directional_light_component PROPERTIES LABELS unit)
+
 add_executable(duct_test_scene_compute_world_transforms
     test_compute_world_transforms.cpp
 )

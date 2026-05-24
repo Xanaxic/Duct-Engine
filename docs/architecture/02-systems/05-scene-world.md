@@ -91,6 +91,19 @@ Component MeshRenderer:
 // SceneSerializer v2 支持 MeshRenderer 序列化（通过 presence flags + entityCount 个固定占位 blob）；v1 文件（无 MeshRenderer section）可向后兼容加载。
 ```
 
+### DirectionalLight
+
+```
+Component DirectionalLight:
+  directionTowardLight: float3 = (0, 1, 0)
+  color: float3 = (1, 1, 1)
+  intensity: float = 1
+  ambientStrength: float = 0.03
+
+// 纯数据 Component。Scene 只定义可序列化输入；光照校验、归一化和 renderer singleton 输出由 Scene Renderer 负责。
+// SceneSerializer v3 支持 DirectionalLight 序列化（通过 presence flags + entityCount 个固定占位 blob）；v1/v2 文件（无 DirectionalLight section）可向后兼容加载。
+```
+
 ### Hierarchy
 
 ```
