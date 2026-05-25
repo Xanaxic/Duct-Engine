@@ -119,6 +119,18 @@ struct TextureDesc {
     const char* debugName = nullptr;
 };
 
+struct TextureInfo {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint32_t depth = 0;
+    std::uint32_t mipLevels = 0;
+    std::uint32_t arrayLayers = 0;
+    Format format = Format::Undefined;
+    TextureDimension dimension = TextureDimension::Texture2D;
+    TextureUsage usage = TextureUsage::None;
+    std::uint32_t samples = 1;
+};
+
 // ---------------------------------------------------------------------------
 // Sampler types
 // ---------------------------------------------------------------------------

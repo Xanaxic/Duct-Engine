@@ -84,6 +84,7 @@
         - `GPU_TO_CPU`：用于回读数据（如截图、计算结果）。
 - **RHITexture 详细参数**：
     - `Format`：`R8G8B8A8_UNORM`, `R16G16B16A16_SFLOAT`, `D32_SFLOAT` 等。
+    - 当前代码契约包含 `R16G16B16A16_SFloat`，用于 HDR SceneColor 等中间渲染目标。
     - `Type`：`TYPE_1D`, `TYPE_2D`, `TYPE_3D`, `TYPE_CUBE`, `TYPE_2D_ARRAY`。
     - `Samples`：支持 MSAA (1x, 2x, 4x, 8x)。
     - `InitialData`：支持在创建时传入数据指针，RHI 内部自动处理 Staging 和 Copy。
@@ -228,6 +229,9 @@
 - **动态渲染集成**：
     - 使用 `vkCmdBeginRendering` 替代复杂的 RenderPass 对象。
     - Frame Graph 自动填充 `VkRenderingInfo` 结构体。
+    - 当前 dynamic rendering v0 支持单 color attachment，attachment target 可为 swapchain
+      backbuffer 或显式 `TextureHandle`。Texture target 必须声明目标纹理、匹配格式和
+      非 Present 的最终状态，例如 SceneColor 渲染后转为 `ShaderRead` 供 tonemap 采样。
 - **命令流顺序**：
     - 按拓扑排序后的顺序调用 Pass 的执行回调。
 

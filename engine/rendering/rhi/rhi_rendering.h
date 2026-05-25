@@ -1,5 +1,7 @@
 #pragma once
 
+#include "rhi_handles.h"
+#include "rhi_resource_desc.h"
 #include "rhi_types.h"
 
 #include <cstdint>
@@ -24,14 +26,26 @@ struct ScissorRect {
     std::uint32_t height = 0;
 };
 
+enum class RenderingAttachmentTargetKind : std::uint8_t {
+    Swapchain,
+    Texture,
+};
+
+struct RenderingAttachmentTarget {
+    RenderingAttachmentTargetKind kind = RenderingAttachmentTargetKind::Swapchain;
+    TextureHandle texture{};
+};
+
 // Color attachment for dynamic rendering.
 struct RenderingColorAttachment {
+    RenderingAttachmentTarget target{};
     // Format of the attachment (must match the image/pipeline format).
     Format format = Format::Undefined;
     // Clear color value (used when loadOp is Clear).
     ClearColor clearColor{};
     LoadOp loadOp = LoadOp::Clear;
     StoreOp storeOp = StoreOp::Store;
+    ResourceState finalState = ResourceState::Present;
 };
 
 // Rendering info passed to BeginRendering.

@@ -80,6 +80,7 @@ class VulkanDevice final : public RHIDevice {
     // ── Texture / Sampler ────────────────────────────────────────
     auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> override;
     void DestroyTexture(TextureHandle handle) noexcept override;
+    auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> override;
     auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> override;
     void DestroySampler(SamplerHandle handle) noexcept override;
 
@@ -113,6 +114,8 @@ class VulkanDevice final : public RHIDevice {
         -> Result<std::reference_wrapper<VulkanGraphicsPipeline>>;
     [[nodiscard]] auto GetTexture(TextureHandle handle)
         -> Result<std::reference_wrapper<VulkanTexture>>;
+    [[nodiscard]] auto GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout>;
+    void SetTextureLayout(TextureHandle handle, VkImageLayout layout) noexcept;
     [[nodiscard]] auto GetSampler(SamplerHandle handle)
         -> Result<std::reference_wrapper<VulkanSampler>>;
     [[nodiscard]] auto GetDescriptorLayout(DescriptorLayoutHandle handle)

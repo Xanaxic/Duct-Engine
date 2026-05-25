@@ -39,6 +39,7 @@ target_link_libraries(duct_application PUBLIC
     duct_scene
     duct_camera
     duct_scene_renderer
+    duct_postprocess
 )
 
 duct_set_target_warnings(duct_application)

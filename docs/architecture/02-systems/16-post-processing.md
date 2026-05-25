@@ -28,6 +28,19 @@
 
 ## 模块划分
 
+### 当前 v0 实现边界（2026-05-25）
+
+`duct_postprocess` 当前落地了 texture-backed tonemap pass：
+
+- 输入 `PostProcessImage` 必须包含有效 `rhi::TextureHandle`、非零尺寸和已定义 HDR format。
+- 输出 `PostProcessImage` 描述 swapchain 目标尺寸与格式；tonemap pass 通过 graphics pipeline
+  采样 HDR SceneColor，并以 fullscreen triangle 写回 swapchain。
+- `TonemapPassResources` 持有 shader modules、descriptor layout/set、sampler、pipeline layout
+  和 pipeline。创建/销毁由调用方显式管理；输入 texture descriptor 必须在 pass 注册/执行
+  前绑定，pass 执行时只录制 rendering、push exposure、bind descriptor set 和 draw。
+- v0 不提供 bloom/TAA/SSR/DOF、post-process volume、Frame Graph transient allocation 或
+  自动资源别名化；这些仍是后续目标能力。
+
 ### 1. Motion Vector Pass
 
 Motion Vector 是 TAA、Motion Blur、DLSS/FSR 等多项后处理技术的共同基础输入。它描述了每个像素从上一帧到当前帧的屏幕空间位移。

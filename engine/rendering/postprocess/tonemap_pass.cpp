@@ -1,6 +1,14 @@
 #include "tonemap_pass.h"
 
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_rendering.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
+
+#include <array>
+#include <string>
+#include <utility>
 
 namespace duct::postprocess {
 
@@ -10,64 +18,281 @@ namespace {
     return format != rhi::Format::Undefined;
 }
 
-} // namespace
-
-auto AddTonemapPass(frame_graph::FrameGraph& graph,
-                    const TonemapPassDesc& desc) -> Result<PostProcessImage> {
-    // Validate hdrInput resource handle.
-    if (desc.hdrInput.resource == frame_graph::kInvalidResourceHandle) {
-        return Result<PostProcessImage>::Err(
-            ErrorCode::InvalidData,
-            "AddTonemapPass: hdrInput resource is invalid");
+[[nodiscard]] auto ValidateTonemapInput(const TonemapPassDesc& desc) -> Result<void> {
+    if (!desc.hdrInput.texture.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "AddTonemapPass: hdrInput texture is invalid");
     }
-
-    // Validate ldrOutput resource handle.
-    if (desc.ldrOutput.resource == frame_graph::kInvalidResourceHandle) {
-        return Result<PostProcessImage>::Err(
-            ErrorCode::InvalidData,
-            "AddTonemapPass: ldrOutput resource is invalid");
-    }
-
-    // Validate hdrInput dimensions.
     if (desc.hdrInput.width == 0 || desc.hdrInput.height == 0) {
-        return Result<PostProcessImage>::Err(
-            ErrorCode::InvalidData,
-            "AddTonemapPass: hdrInput dimensions are zero");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "AddTonemapPass: hdrInput dimensions are zero");
     }
-
-    // Validate ldrOutput dimensions.
     if (desc.ldrOutput.width == 0 || desc.ldrOutput.height == 0) {
-        return Result<PostProcessImage>::Err(
-            ErrorCode::InvalidData,
-            "AddTonemapPass: ldrOutput dimensions are zero");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "AddTonemapPass: ldrOutput dimensions are zero");
     }
-
     if (desc.hdrInput.width != desc.ldrOutput.width ||
         desc.hdrInput.height != desc.ldrOutput.height) {
-        return Result<PostProcessImage>::Err(
-            ErrorCode::InvalidData,
-            "AddTonemapPass: input and output dimensions must match");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "AddTonemapPass: input and output dimensions must match");
     }
-
     if (!IsDefinedFormat(desc.hdrInput.format)) {
-        return Result<PostProcessImage>::Err(
-            ErrorCode::InvalidData,
-            "AddTonemapPass: hdrInput format is undefined");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "AddTonemapPass: hdrInput format is undefined");
     }
-
     if (!IsDefinedFormat(desc.ldrOutput.format)) {
-        return Result<PostProcessImage>::Err(
-            ErrorCode::InvalidData,
-            "AddTonemapPass: ldrOutput format is undefined");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "AddTonemapPass: ldrOutput format is undefined");
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateDesc& desc)
+    -> Result<TonemapPassResources> {
+    if (desc.outputFormat == rhi::Format::Undefined) {
+        return Result<TonemapPassResources>::Err(
+            ErrorCode::InvalidData, "CreateTonemapPassResources: output format is undefined");
     }
 
-    // Add a named FrameGraph pass with an empty implementation (placeholder).
+    TonemapPassResources resources;
+    resources.outputFormat = desc.outputFormat;
+
+    rhi::ShaderModuleDesc vertexShaderDesc;
+    vertexShaderDesc.stage = rhi::ShaderStage::Vertex;
+    vertexShaderDesc.spirv = desc.vertexShaderSpirv;
+    vertexShaderDesc.debugName = "tonemap_vert";
+    auto vertexShader = device.CreateShaderModule(vertexShaderDesc);
+    if (vertexShader.IsErr()) {
+        return Result<TonemapPassResources>::Err(vertexShader.GetError(),
+                                                 std::string(vertexShader.GetMessage()));
+    }
+    resources.vertexShader = vertexShader.Unwrap();
+
+    auto fail = [&device, &resources](ErrorCode error,
+                                      std::string message) -> Result<TonemapPassResources> {
+        DestroyTonemapPassResources(device, resources);
+        return Result<TonemapPassResources>::Err(error, std::move(message));
+    };
+
+    rhi::ShaderModuleDesc fragmentShaderDesc;
+    fragmentShaderDesc.stage = rhi::ShaderStage::Fragment;
+    fragmentShaderDesc.spirv = desc.fragmentShaderSpirv;
+    fragmentShaderDesc.debugName = "tonemap_frag";
+    auto fragmentShader = device.CreateShaderModule(fragmentShaderDesc);
+    if (fragmentShader.IsErr()) {
+        return fail(fragmentShader.GetError(), std::string(fragmentShader.GetMessage()));
+    }
+    resources.fragmentShader = fragmentShader.Unwrap();
+
+    std::array<rhi::DescriptorBindingDesc, 1> bindings{{
+        {.binding = 0,
+         .type = rhi::DescriptorType::CombinedImageSampler,
+         .stages = rhi::ShaderStageMask::Fragment},
+    }};
+    rhi::DescriptorLayoutDesc descriptorLayoutDesc;
+    descriptorLayoutDesc.bindings = bindings;
+    descriptorLayoutDesc.debugName = "tonemap_descriptor_layout";
+    auto descriptorLayout = device.CreateDescriptorLayout(descriptorLayoutDesc);
+    if (descriptorLayout.IsErr()) {
+        return fail(descriptorLayout.GetError(), std::string(descriptorLayout.GetMessage()));
+    }
+    resources.descriptorLayout = descriptorLayout.Unwrap();
+
+    auto descriptorSet = device.AllocateDescriptorSet(resources.descriptorLayout);
+    if (descriptorSet.IsErr()) {
+        return fail(descriptorSet.GetError(), std::string(descriptorSet.GetMessage()));
+    }
+    resources.descriptorSet = descriptorSet.Unwrap();
+
+    rhi::SamplerDesc samplerDesc;
+    samplerDesc.minFilter = rhi::FilterMode::Linear;
+    samplerDesc.magFilter = rhi::FilterMode::Linear;
+    samplerDesc.addressU = rhi::AddressMode::ClampToEdge;
+    samplerDesc.addressV = rhi::AddressMode::ClampToEdge;
+    samplerDesc.addressW = rhi::AddressMode::ClampToEdge;
+    samplerDesc.debugName = "tonemap_scene_color_sampler";
+    auto sampler = device.CreateSampler(samplerDesc);
+    if (sampler.IsErr()) {
+        return fail(sampler.GetError(), std::string(sampler.GetMessage()));
+    }
+    resources.sceneColorSampler = sampler.Unwrap();
+
+    std::array<rhi::DescriptorLayoutHandle, 1> descriptorLayouts{resources.descriptorLayout};
+    rhi::PushConstantRange exposureRange;
+    exposureRange.stages = rhi::ShaderStageMask::Fragment;
+    exposureRange.offset = 0;
+    exposureRange.size = sizeof(float);
+    std::array<rhi::PushConstantRange, 1> pushConstants{exposureRange};
+
+    rhi::PipelineLayoutDesc pipelineLayoutDesc;
+    pipelineLayoutDesc.descriptorLayouts = descriptorLayouts;
+    pipelineLayoutDesc.pushConstantRanges = pushConstants;
+    pipelineLayoutDesc.debugName = "tonemap_pipeline_layout";
+    auto pipelineLayout = device.CreatePipelineLayout(pipelineLayoutDesc);
+    if (pipelineLayout.IsErr()) {
+        return fail(pipelineLayout.GetError(), std::string(pipelineLayout.GetMessage()));
+    }
+    resources.pipelineLayout = pipelineLayout.Unwrap();
+
+    rhi::GraphicsPipelineDesc pipelineDesc;
+    pipelineDesc.vertexShader = resources.vertexShader;
+    pipelineDesc.fragmentShader = resources.fragmentShader;
+    pipelineDesc.pipelineLayout = resources.pipelineLayout;
+    pipelineDesc.colorAttachmentFormat = desc.outputFormat;
+    pipelineDesc.topology = rhi::PrimitiveTopology::TriangleList;
+    pipelineDesc.debugName = "tonemap_pipeline";
+    auto pipeline = device.CreateGraphicsPipeline(pipelineDesc);
+    if (pipeline.IsErr()) {
+        return fail(pipeline.GetError(), std::string(pipeline.GetMessage()));
+    }
+    resources.pipeline = pipeline.Unwrap();
+
+    return Result<TonemapPassResources>::Ok(resources);
+}
+
+auto BindTonemapPassInput(rhi::RHIDevice& device, TonemapPassResources& resources,
+                          rhi::TextureHandle sceneColor) -> Result<void> {
+    if (!sceneColor.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BindTonemapPassInput: sceneColor texture is invalid");
+    }
+    if (!resources.descriptorSet.IsValid() || !resources.sceneColorSampler.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BindTonemapPassInput: tonemap resources are invalid");
+    }
+    if (resources.boundSceneColor == sceneColor) {
+        return Result<void>::Ok();
+    }
+
+    std::array<rhi::DescriptorWrite, 1> writes{{
+        rhi::DescriptorWrite{
+            .set = resources.descriptorSet,
+            .binding = 0,
+            .type = rhi::DescriptorType::CombinedImageSampler,
+            .image = rhi::DescriptorImageInfo{
+                .texture = sceneColor,
+                .sampler = resources.sceneColorSampler,
+            },
+        },
+    }};
+    auto updateResult = device.UpdateDescriptorSet(writes);
+    if (updateResult.IsErr()) {
+        return updateResult;
+    }
+    resources.boundSceneColor = sceneColor;
+    return Result<void>::Ok();
+}
+
+void DestroyTonemapPassResources(rhi::RHIDevice& device, TonemapPassResources& resources) noexcept {
+    if (resources.pipeline.IsValid()) {
+        device.DestroyGraphicsPipeline(resources.pipeline);
+        resources.pipeline.Reset();
+    }
+    if (resources.pipelineLayout.IsValid()) {
+        device.DestroyPipelineLayout(resources.pipelineLayout);
+        resources.pipelineLayout.Reset();
+    }
+    if (resources.sceneColorSampler.IsValid()) {
+        device.DestroySampler(resources.sceneColorSampler);
+        resources.sceneColorSampler.Reset();
+    }
+    resources.boundSceneColor.Reset();
+    if (resources.descriptorSet.IsValid()) {
+        device.FreeDescriptorSet(resources.descriptorSet);
+        resources.descriptorSet.Reset();
+    }
+    if (resources.descriptorLayout.IsValid()) {
+        device.DestroyDescriptorLayout(resources.descriptorLayout);
+        resources.descriptorLayout.Reset();
+    }
+    if (resources.fragmentShader.IsValid()) {
+        device.DestroyShaderModule(resources.fragmentShader);
+        resources.fragmentShader.Reset();
+    }
+    if (resources.vertexShader.IsValid()) {
+        device.DestroyShaderModule(resources.vertexShader);
+        resources.vertexShader.Reset();
+    }
+    resources.outputFormat = rhi::Format::Undefined;
+}
+
+auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resources,
+                    const TonemapPassDesc& desc) -> Result<PostProcessImage> {
+    auto validation = ValidateTonemapInput(desc);
+    if (validation.IsErr()) {
+        return Result<PostProcessImage>::Err(validation.GetError(),
+                                             std::string(validation.GetMessage()));
+    }
+    if (!resources.pipeline.IsValid() || !resources.pipelineLayout.IsValid() ||
+        !resources.descriptorSet.IsValid() || !resources.sceneColorSampler.IsValid()) {
+        return Result<PostProcessImage>::Err(ErrorCode::InvalidData,
+                                             "AddTonemapPass: tonemap resources are invalid");
+    }
+    if (resources.boundSceneColor != desc.hdrInput.texture) {
+        return Result<PostProcessImage>::Err(ErrorCode::InvalidData,
+                                             "AddTonemapPass: hdrInput texture is not bound");
+    }
+    if (resources.outputFormat != desc.ldrOutput.format) {
+        return Result<PostProcessImage>::Err(
+            ErrorCode::InvalidData,
+            "AddTonemapPass: tonemap output format does not match resource pipeline format");
+    }
+
     graph.AddPass(frame_graph::PassDesc{
-        .name = "Tonemap",
-        .type = frame_graph::PassType::Compute,
-        .execute = [](frame_graph::ExecuteContext&) -> Result<void> {
-            // Placeholder: no visual tonemapping yet.
-            return Result<void>::Ok();
+        .name = "tonemap",
+        .type = frame_graph::PassType::Graphics,
+        .execute = [&resources, desc](frame_graph::ExecuteContext& ctx) -> Result<void> {
+            rhi::RenderingInfo renderingInfo;
+            renderingInfo.colorAttachment.format = desc.ldrOutput.format;
+            renderingInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
+            renderingInfo.colorAttachment.loadOp = rhi::LoadOp::DontCare;
+            renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
+            renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
+            renderingInfo.renderWidth = desc.ldrOutput.width;
+            renderingInfo.renderHeight = desc.ldrOutput.height;
+
+            auto begin = ctx.commandList.BeginRendering(renderingInfo);
+            if (begin.IsErr()) {
+                return begin;
+            }
+            auto pipeline = ctx.commandList.SetPipeline(resources.pipeline);
+            if (pipeline.IsErr()) {
+                return pipeline;
+            }
+            rhi::Viewport viewport{0.0F,
+                                   0.0F,
+                                   static_cast<float>(desc.ldrOutput.width),
+                                   static_cast<float>(desc.ldrOutput.height),
+                                   0.0F,
+                                   1.0F};
+            auto viewportResult = ctx.commandList.SetViewport(viewport);
+            if (viewportResult.IsErr()) {
+                return viewportResult;
+            }
+            rhi::ScissorRect scissor{0, 0, desc.ldrOutput.width, desc.ldrOutput.height};
+            auto scissorResult = ctx.commandList.SetScissor(scissor);
+            if (scissorResult.IsErr()) {
+                return scissorResult;
+            }
+            const float exposure = desc.exposure;
+            auto exposureBytes = std::as_bytes(std::span{&exposure, 1});
+            auto pushResult = ctx.commandList.PushConstants(
+                resources.pipelineLayout, rhi::ShaderStageMask::Fragment, 0, exposureBytes);
+            if (pushResult.IsErr()) {
+                return pushResult;
+            }
+            auto bindResult =
+                ctx.commandList.BindDescriptorSet(0, resources.pipelineLayout, resources.descriptorSet);
+            if (bindResult.IsErr()) {
+                return bindResult;
+            }
+            auto drawResult = ctx.commandList.Draw(3);
+            if (drawResult.IsErr()) {
+                return drawResult;
+            }
+            return ctx.commandList.EndRendering();
         },
     });
 

@@ -4,6 +4,7 @@
 #include "vk_common.h"
 #include "vk_device.h"
 #include "vk_pipeline.h"
+#include "vk_texture.h"
 
 #include <vulkan/vulkan.h>
 
@@ -47,6 +48,49 @@ namespace {
         "PushConstants: stages/offset/size are not covered by pipeline layout ranges");
 }
 
+[[nodiscard]] auto ValidateRenderingInfo(const RenderingInfo& info) -> Result<void> {
+    if (info.colorAttachment.format == Format::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: color attachment format is undefined");
+    }
+    if (info.renderWidth == 0 || info.renderHeight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: render extent must be non-zero");
+    }
+    if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture &&
+        info.colorAttachment.finalState == ResourceState::Present) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: texture target finalState must not be Present");
+    }
+    return Result<void>::Ok();
+}
+
+static void RecordImageTransition(VkCommandBuffer commandBuffer, VkImage image,
+                                  VkImageLayout oldLayout, VkImageLayout newLayout) noexcept {
+    if (oldLayout == newLayout) {
+        return;
+    }
+
+    VkImageMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.oldLayout = oldLayout;
+    barrier.newLayout = newLayout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.baseMipLevel = 0;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.baseArrayLayer = 0;
+    barrier.subresourceRange.layerCount = 1;
+    barrier.srcAccessMask = AccessMaskForLayout(oldLayout);
+    barrier.dstAccessMask = AccessMaskForLayout(newLayout);
+
+    vkCmdPipelineBarrier(commandBuffer, PipelineStageForLayout(oldLayout),
+                         PipelineStageForLayout(newLayout), 0, 0, nullptr, 0, nullptr, 1,
+                         &barrier);
+}
+
 } // namespace
 
 // ── Begin / End ──────────────────────────────────────────────────
@@ -55,6 +99,8 @@ auto VulkanCommandList::Begin() -> Result<void> {
     if (isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Command list already recording");
     }
+
+    pendingTextureLayouts_.clear();
 
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -97,28 +143,85 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
     if (isInRendering_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Already in rendering pass");
     }
-
-    // Transition image from UNDEFINED to COLOR_ATTACHMENT_OPTIMAL.
-    {
-        VkImageMemoryBarrier barrier{};
-        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.image = currentImage_;
-        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        barrier.subresourceRange.baseMipLevel = 0;
-        barrier.subresourceRange.levelCount = 1;
-        barrier.subresourceRange.baseArrayLayer = 0;
-        barrier.subresourceRange.layerCount = 1;
-        barrier.srcAccessMask = 0;
-        barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-
-        vkCmdPipelineBarrier(commandBuffer_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0,
-                             nullptr, 1, &barrier);
+    auto validation = ValidateRenderingInfo(info);
+    if (validation.IsErr()) {
+        return validation;
     }
+
+    VkImage targetImage = currentImage_;
+    VkImageView targetImageView = currentImageView_;
+    VkExtent2D renderExtent{info.renderWidth, info.renderHeight};
+    VkImageLayout oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImageLayout finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    activeTargetKind_ = ActiveTargetKind::Swapchain;
+    activeTexture_.Reset();
+
+    if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture) {
+        const TextureHandle textureHandle = info.colorAttachment.target.texture;
+        auto textureInfo = device_.GetTextureInfo(textureHandle);
+        if (textureInfo.IsErr()) {
+            return Result<void>::Err(textureInfo.GetError(),
+                                     "BeginRendering: " +
+                                         std::string(textureInfo.GetMessage()));
+        }
+        const TextureInfo infoValue = textureInfo.Unwrap();
+        if (!HasAnyFlag(infoValue.usage, TextureUsage::ColorAttachment)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "BeginRendering: texture target must have ColorAttachment usage");
+        }
+        if (infoValue.format != info.colorAttachment.format) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "BeginRendering: texture target format does not match attachment format");
+        }
+        if (info.renderWidth > infoValue.width || info.renderHeight > infoValue.height) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: render extent exceeds texture extent");
+        }
+
+        auto textureResult = device_.GetTexture(textureHandle);
+        if (textureResult.IsErr()) {
+            return Result<void>::Err(textureResult.GetError(),
+                                     "BeginRendering: " +
+                                         std::string(textureResult.GetMessage()));
+        }
+        if (auto pendingLayout =
+                detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, textureHandle);
+            pendingLayout.has_value()) {
+            oldLayout = *pendingLayout;
+        } else {
+            auto layoutResult = device_.GetTextureLayout(textureHandle);
+            if (layoutResult.IsErr()) {
+                return Result<void>::Err(layoutResult.GetError(),
+                                         "BeginRendering: " +
+                                             std::string(layoutResult.GetMessage()));
+            }
+            oldLayout = layoutResult.Unwrap();
+        }
+        auto& texture = textureResult.Unwrap().get();
+        targetImage = texture.GetVkImage();
+        targetImageView = texture.GetVkImageView();
+        finalLayout = ToVkImageLayout(info.colorAttachment.finalState);
+        if (finalLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: unsupported texture finalState");
+        }
+        activeTargetKind_ = ActiveTargetKind::Texture;
+        activeTexture_ = textureHandle;
+    } else {
+        if (info.colorAttachment.finalState != ResourceState::Present) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: swapchain target must end in Present");
+        }
+        if (info.renderWidth > swapchainExtent_.width || info.renderHeight > swapchainExtent_.height) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: render extent exceeds swapchain extent");
+        }
+    }
+
+    RecordImageTransition(commandBuffer_, targetImage, oldLayout,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
     // Build color attachment.
     VkClearValue clearValue{};
@@ -127,18 +230,11 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
 
     VkRenderingAttachmentInfo colorAttachment{};
     colorAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    colorAttachment.imageView = currentImageView_;
+    colorAttachment.imageView = targetImageView;
     colorAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     colorAttachment.loadOp = ToVkLoadOp(info.colorAttachment.loadOp);
     colorAttachment.storeOp = ToVkStoreOp(info.colorAttachment.storeOp);
     colorAttachment.clearValue = clearValue;
-
-    // Build rendering info.
-    VkExtent2D renderExtent = swapchainExtent_;
-    if (info.renderWidth > 0 && info.renderHeight > 0) {
-        renderExtent.width = info.renderWidth;
-        renderExtent.height = info.renderHeight;
-    }
 
     VkRenderingInfo renderingInfo{};
     renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
@@ -148,6 +244,8 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
     renderingInfo.pColorAttachments = &colorAttachment;
 
     vkCmdBeginRendering(commandBuffer_, &renderingInfo);
+    activeImage_ = targetImage;
+    activeFinalLayout_ = finalLayout;
     isInRendering_ = true;
     return Result<void>::Ok();
 }
@@ -159,28 +257,16 @@ auto VulkanCommandList::EndRendering() -> Result<void> {
 
     vkCmdEndRendering(commandBuffer_);
 
-    // Transition image from COLOR_ATTACHMENT_OPTIMAL to PRESENT_SRC_KHR.
-    {
-        VkImageMemoryBarrier barrier{};
-        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.image = currentImage_;
-        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        barrier.subresourceRange.baseMipLevel = 0;
-        barrier.subresourceRange.levelCount = 1;
-        barrier.subresourceRange.baseArrayLayer = 0;
-        barrier.subresourceRange.layerCount = 1;
-        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        barrier.dstAccessMask = 0;
-
-        vkCmdPipelineBarrier(commandBuffer_, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1,
-                             &barrier);
+    RecordImageTransition(commandBuffer_, activeImage_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          activeFinalLayout_);
+    if (activeTargetKind_ == ActiveTargetKind::Texture) {
+        pendingTextureLayouts_.push_back({activeTexture_, activeFinalLayout_});
     }
 
+    activeTargetKind_ = ActiveTargetKind::None;
+    activeTexture_.Reset();
+    activeImage_ = VK_NULL_HANDLE;
+    activeFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
     isInRendering_ = false;
     return Result<void>::Ok();
 }

@@ -17,7 +17,10 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 - 缺失的可选 material 或 texture slot 使用明确 fallback：albedo 白色、normal 平法线、metallic-roughness 默认非金属粗糙、emissive 黑色；类型错误、损坏引用和 GPU/descriptor 失败必须作为错误返回。
 - 材质缓存身份必须同时包含 material 资源身份和实际选中的四类 texture 身份，避免 fallback 绑定在纹理稍后可用后被错误复用。
 - `RenderLightingSystem` 只读 ECS `DirectionalLight`，写入 renderer-owned singleton `RenderLightingData`；多 directional light、非有限输入和退化方向必须被显式标记为无效而不是隐式选第一个。
-- 不包含 alpha、bindless、IBL、shadow map、HDR/tonemapping、post-processing、运行时材质热更新或 `.ductbundle` runtime 读取。
+- Scene Renderer core 不拥有 alpha、bindless、IBL、shadow map、运行时材质热更新或
+  `.ductbundle` runtime 读取。HDR/tonemapping/post-processing 作为 application/render-path
+  级组合接入：Scene pass 可渲染到 HDR SceneColor texture，随后由 `duct_postprocess`
+  tonemap pass 输出到 swapchain。
 
 ### 当前 ownership 边界（2026-05-10）
 
@@ -30,6 +33,11 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 Scene preview 由 `engine/application/scene_preview_render_path.*` 负责，它通过
 `duct_camera::CameraSystem` 写入 `scene::SceneCameraView`，再由
 `scene_renderer::RenderCameraSystem` 转换为 renderer view data。
+
+Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneColor texture
+(`R16G16B16A16_SFloat`) -> `tonemap` graphics pass -> swapchain。Scene Renderer 仍只负责
+生成 scene draw data 和执行 scene draw；tonemap shader、descriptor/sampler、swapchain 输出
+由 `duct_postprocess` 和 application render path 组合负责。
 
 ---
 

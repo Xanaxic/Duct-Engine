@@ -24,6 +24,23 @@
 
 namespace duct::rhi::vulkan {
 
+[[nodiscard]] auto FromVkSwapchainFormat(VkFormat format) noexcept -> Format {
+    switch (format) {
+    case VK_FORMAT_B8G8R8A8_UNORM:
+        return Format::B8G8R8A8_UNorm;
+    case VK_FORMAT_R8G8B8A8_UNORM:
+        return Format::R8G8B8A8_UNorm;
+    case VK_FORMAT_B8G8R8A8_SRGB:
+        return Format::B8G8R8A8_SRGB;
+    case VK_FORMAT_R8G8B8A8_SRGB:
+        return Format::R8G8B8A8_SRGB;
+    case VK_FORMAT_R16G16B16A16_SFLOAT:
+        return Format::R16G16B16A16_SFloat;
+    default:
+        return Format::Undefined;
+    }
+}
+
 // ── Vulkan RHISwapchain wrapper (maps to VulkanSwapchain) ──────
 
 class VulkanRHISwapchain final : public RHISwapchain {
@@ -40,19 +57,7 @@ class VulkanRHISwapchain final : public RHISwapchain {
         return swapchain_->GetExtent().height;
     }
     [[nodiscard]] Format GetFormat() const noexcept override {
-        // Map Vulkan format to RHI format.
-        switch (swapchain_->GetFormat()) {
-        case VK_FORMAT_B8G8R8A8_UNORM:
-            return Format::B8G8R8A8_UNorm;
-        case VK_FORMAT_R8G8B8A8_UNORM:
-            return Format::R8G8B8A8_UNorm;
-        case VK_FORMAT_B8G8R8A8_SRGB:
-            return Format::B8G8R8A8_SRGB;
-        case VK_FORMAT_R8G8B8A8_SRGB:
-            return Format::R8G8B8A8_SRGB;
-        default:
-            return Format::Undefined;
-        }
+        return FromVkSwapchainFormat(swapchain_->GetFormat());
     }
     [[nodiscard]] PresentMode GetPresentMode() const noexcept override {
         switch (swapchain_->GetPresentMode()) {
@@ -630,6 +635,7 @@ auto VulkanDevice::ClearAndPresent(const ClearColor& color) -> Result<void> {
 
     // Begin rendering (handles UNDEFINED→COLOR_ATTACHMENT barrier internally).
     RenderingInfo renderingInfo{};
+    renderingInfo.colorAttachment.format = FromVkSwapchainFormat(impl_->swapchain_->GetFormat());
     renderingInfo.colorAttachment.clearColor = color;
     renderingInfo.renderWidth = impl_->swapchain_->GetExtent().width;
     renderingInfo.renderHeight = impl_->swapchain_->GetExtent().height;
@@ -694,6 +700,9 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     if (submitResult != VK_SUCCESS) {
         return Result<void>::Err(VkResultToErrorCode(submitResult),
                                  BuildVkErrorMessage("vkQueueSubmit", submitResult));
+    }
+    for (const auto& pending : vkCmdList->GetPendingTextureLayouts()) {
+        SetTextureLayout(pending.first, pending.second);
     }
 
     // Present.
@@ -1058,21 +1067,8 @@ auto VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     }
 
     // Map RHI format to Vulkan format for the pipeline.
-    VkFormat vkFormat = VK_FORMAT_UNDEFINED;
-    switch (desc.colorAttachmentFormat) {
-    case Format::B8G8R8A8_UNorm:
-        vkFormat = VK_FORMAT_B8G8R8A8_UNORM;
-        break;
-    case Format::R8G8B8A8_UNorm:
-        vkFormat = VK_FORMAT_R8G8B8A8_UNORM;
-        break;
-    case Format::B8G8R8A8_SRGB:
-        vkFormat = VK_FORMAT_B8G8R8A8_SRGB;
-        break;
-    case Format::R8G8B8A8_SRGB:
-        vkFormat = VK_FORMAT_R8G8B8A8_SRGB;
-        break;
-    default:
+    VkFormat vkFormat = ToVkFormat(desc.colorAttachmentFormat);
+    if (vkFormat == VK_FORMAT_UNDEFINED) {
         return Result<PipelineHandle>::Err(
             ErrorCode::InvalidData, "GraphicsPipelineDesc: unsupported color attachment format");
     }
@@ -1657,6 +1653,34 @@ void VulkanDevice::DestroyTexture(TextureHandle handle) noexcept {
     impl_->freeTextureIndices_.push_back(handle.index);
 }
 
+auto VulkanDevice::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<TextureInfo>::Err(ErrorCode::InvalidData, "GetTextureInfo: invalid handle");
+    }
+    if (handle.index >= impl_->textures_.size()) {
+        return Result<TextureInfo>::Err(ErrorCode::InvalidData,
+                                        "GetTextureInfo: handle index out of range");
+    }
+
+    const auto& entry = impl_->textures_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse) {
+        return Result<TextureInfo>::Err(ErrorCode::InvalidData,
+                                        "GetTextureInfo: stale or destroyed handle");
+    }
+
+    TextureInfo info;
+    info.width = entry.desc.width;
+    info.height = entry.desc.height;
+    info.depth = entry.desc.depth;
+    info.mipLevels = entry.desc.mipLevels;
+    info.arrayLayers = entry.desc.arrayLayers;
+    info.format = entry.desc.format;
+    info.dimension = entry.desc.dimension;
+    info.usage = entry.desc.usage;
+    info.samples = entry.desc.samples;
+    return Result<TextureInfo>::Ok(info);
+}
+
 auto VulkanDevice::GetTexture(TextureHandle handle)
     -> Result<std::reference_wrapper<VulkanTexture>> {
     if (!impl_ || !handle.IsValid()) {
@@ -1673,6 +1697,35 @@ auto VulkanDevice::GetTexture(TextureHandle handle)
             ErrorCode::InvalidData, "Texture handle is stale or destroyed");
     }
     return Result<std::reference_wrapper<VulkanTexture>>::Ok(std::ref(entry.texture));
+}
+
+auto VulkanDevice::GetTextureLayout(TextureHandle handle) const -> Result<VkImageLayout> {
+    if (!impl_ || !handle.IsValid()) {
+        return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
+                                          "GetTextureLayout: invalid handle");
+    }
+    if (handle.index >= impl_->textures_.size()) {
+        return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
+                                          "GetTextureLayout: handle index out of range");
+    }
+
+    const auto& entry = impl_->textures_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse) {
+        return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
+                                          "GetTextureLayout: stale or destroyed handle");
+    }
+    return Result<VkImageLayout>::Ok(entry.layout);
+}
+
+void VulkanDevice::SetTextureLayout(TextureHandle handle, VkImageLayout layout) noexcept {
+    if (!impl_ || !handle.IsValid() || handle.index >= impl_->textures_.size()) {
+        return;
+    }
+    auto& entry = impl_->textures_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse) {
+        return;
+    }
+    entry.layout = layout;
 }
 
 // ── Sampler ──────────────────────────────────────────────────────

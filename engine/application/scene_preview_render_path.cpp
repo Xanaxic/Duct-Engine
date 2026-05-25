@@ -16,6 +16,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
+#include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_descriptor.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -65,6 +66,7 @@
 namespace duct::app {
 
 static constexpr log::Category kLogCategory{"ScenePreviewRenderPath"};
+static constexpr rhi::Format kSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
 
 static auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -103,6 +105,11 @@ static auto LoadShaderModule(rhi::RHIDevice& device, const std::string& shaderDi
     return device.CreateShaderModule(desc);
 }
 
+static auto ReadShaderBytes(const std::string& shaderDir, const char* subdir, const char* filename)
+    -> Result<std::vector<std::byte>> {
+    return ReadFile(shaderDir + "/" + subdir + "/" + filename);
+}
+
 struct ScenePreviewRenderPath::Impl {
     rhi::RHIDevice* device = nullptr;
     gpu::GPUResourceBridge* bridge = nullptr;
@@ -122,6 +129,10 @@ struct ScenePreviewRenderPath::Impl {
     rhi::PipelineHandle pipeline;
     rhi::BufferHandle frameUBO;
     rhi::DescriptorSetHandle frameDescriptorSet;
+    rhi::TextureHandle sceneColor;
+    postprocess::TonemapPassResources tonemapResources;
+    std::vector<std::byte> tonemapVertSpirv;
+    std::vector<std::byte> tonemapFragSpirv;
 
     std::unique_ptr<scene_renderer::RenderCameraSystem> renderCameraSystem;
     std::unique_ptr<scene_renderer::SceneRenderer> sceneRenderer;
@@ -136,6 +147,9 @@ struct ScenePreviewRenderPath::Impl {
     std::uint32_t fbWidth = 0;
     std::uint32_t fbHeight = 0;
     rhi::Format fbFormat = rhi::Format::Undefined;
+    std::uint32_t sceneColorWidth = 0;
+    std::uint32_t sceneColorHeight = 0;
+    rhi::Format sceneColorFormat = kSceneColorFormat;
     bool previewBootstrapped = false;
     bool sampleVfsMounted = false;
     std::filesystem::path sampleTempDir;
@@ -414,6 +428,83 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     return Result<void>::Ok();
 }
 
+void DestroySceneColor(auto& impl) noexcept {
+    if (impl.device != nullptr && impl.sceneColor.IsValid()) {
+        impl.device->DestroyTexture(impl.sceneColor);
+        impl.sceneColor.Reset();
+    }
+    impl.sceneColorWidth = 0;
+    impl.sceneColorHeight = 0;
+}
+
+auto EnsureSceneColor(auto& impl) -> Result<void> {
+    if (impl.fbWidth == 0 || impl.fbHeight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SceneColor: swapchain extent must be non-zero");
+    }
+    if (impl.sceneColor.IsValid() && impl.sceneColorWidth == impl.fbWidth &&
+        impl.sceneColorHeight == impl.fbHeight && impl.sceneColorFormat == kSceneColorFormat) {
+        return Result<void>::Ok();
+    }
+
+    if (impl.sceneColor.IsValid()) {
+        impl.device->WaitIdle();
+        DestroySceneColor(impl);
+    }
+
+    rhi::TextureDesc desc;
+    desc.width = impl.fbWidth;
+    desc.height = impl.fbHeight;
+    desc.format = kSceneColorFormat;
+    desc.dimension = rhi::TextureDimension::Texture2D;
+    desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
+    desc.debugName = "scene_preview_scene_color";
+
+    auto textureResult = impl.device->CreateTexture(desc);
+    if (textureResult.IsErr()) {
+        return Result<void>::Err(textureResult.GetError(),
+                                 "SceneColor: " + std::string(textureResult.GetMessage()));
+    }
+    impl.sceneColor = textureResult.Unwrap();
+    impl.sceneColorWidth = impl.fbWidth;
+    impl.sceneColorHeight = impl.fbHeight;
+    impl.sceneColorFormat = kSceneColorFormat;
+    return Result<void>::Ok();
+}
+
+auto RecreateTonemapResources(auto& impl) -> Result<void> {
+    if (impl.tonemapResources.outputFormat == impl.fbFormat &&
+        impl.tonemapResources.pipeline.IsValid()) {
+        return Result<void>::Ok();
+    }
+    if (impl.tonemapResources.pipeline.IsValid()) {
+        impl.device->WaitIdle();
+    }
+    postprocess::DestroyTonemapPassResources(*impl.device, impl.tonemapResources);
+
+    postprocess::TonemapPassCreateDesc desc;
+    desc.vertexShaderSpirv = impl.tonemapVertSpirv;
+    desc.fragmentShaderSpirv = impl.tonemapFragSpirv;
+    desc.outputFormat = impl.fbFormat;
+    auto resources = postprocess::CreateTonemapPassResources(*impl.device, desc);
+    if (resources.IsErr()) {
+        return Result<void>::Err(resources.GetError(),
+                                 "Tonemap resources: " + std::string(resources.GetMessage()));
+    }
+    impl.tonemapResources = resources.Unwrap();
+    return Result<void>::Ok();
+}
+
+auto BindTonemapInput(auto& impl) -> Result<void> {
+    auto bindResult =
+        postprocess::BindTonemapPassInput(*impl.device, impl.tonemapResources, impl.sceneColor);
+    if (bindResult.IsErr()) {
+        return Result<void>::Err(bindResult.GetError(),
+                                 "Tonemap input: " + std::string(bindResult.GetMessage()));
+    }
+    return Result<void>::Ok();
+}
+
 auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& shaderDir)
     -> Result<std::unique_ptr<ScenePreviewRenderPath>> {
     auto contextResult = ValidateRenderingContext(context);
@@ -456,6 +547,18 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         return fail(fragResult.GetError(), std::string(fragResult.GetMessage()));
     }
     impl->fragShader = fragResult.Unwrap();
+
+    auto tonemapVert = ReadShaderBytes(shaderDir, "postprocess", "tonemap.vert.spv");
+    if (tonemapVert.IsErr()) {
+        return fail(tonemapVert.GetError(), std::string(tonemapVert.GetMessage()));
+    }
+    impl->tonemapVertSpirv = std::move(tonemapVert).Unwrap();
+
+    auto tonemapFrag = ReadShaderBytes(shaderDir, "postprocess", "tonemap.frag.spv");
+    if (tonemapFrag.IsErr()) {
+        return fail(tonemapFrag.GetError(), std::string(tonemapFrag.GetMessage()));
+    }
+    impl->tonemapFragSpirv = std::move(tonemapFrag).Unwrap();
 
     {
         std::array<rhi::DescriptorBindingDesc, 1> set0Bindings{{
@@ -564,6 +667,11 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->fbHeight = swapchain.GetHeight();
     impl->fbFormat = swapchain.GetFormat();
 
+    auto sceneColorResult = EnsureSceneColor(*impl);
+    if (sceneColorResult.IsErr()) {
+        return fail(sceneColorResult.GetError(), std::string(sceneColorResult.GetMessage()));
+    }
+
     std::array<rhi::VertexAttributeDesc, 4> attrs{{
         {.location = 0, .format = rhi::VertexFormat::Float32x3, .offset = 0},
         {.location = 1, .format = rhi::VertexFormat::Float32x3, .offset = 12},
@@ -579,7 +687,7 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     pipelineDesc.vertexShader = impl->vertShader;
     pipelineDesc.fragmentShader = impl->fragShader;
     pipelineDesc.pipelineLayout = impl->pipelineLayout;
-    pipelineDesc.colorAttachmentFormat = impl->fbFormat;
+    pipelineDesc.colorAttachmentFormat = kSceneColorFormat;
     pipelineDesc.topology = rhi::PrimitiveTopology::TriangleList;
     pipelineDesc.vertexBuffers = std::span<const rhi::VertexBufferLayoutDesc>(&vbLayout, 1);
     pipelineDesc.debugName = "scene_renderer_pipeline";
@@ -589,6 +697,15 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         return fail(pipelineResult.GetError(), std::string(pipelineResult.GetMessage()));
     }
     impl->pipeline = pipelineResult.Unwrap();
+
+    auto tonemapResources = RecreateTonemapResources(*impl);
+    if (tonemapResources.IsErr()) {
+        return fail(tonemapResources.GetError(), std::string(tonemapResources.GetMessage()));
+    }
+    auto tonemapInput = BindTonemapInput(*impl);
+    if (tonemapInput.IsErr()) {
+        return fail(tonemapInput.GetError(), std::string(tonemapInput.GetMessage()));
+    }
 
     impl->textureCache =
         std::make_unique<scene_renderer::GpuTextureCache>(device, *impl->bridge);
@@ -627,6 +744,7 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     }
 
     auto* device = impl_->device;
+    device->WaitIdle();
     impl_->sceneRenderer.reset();
     impl_->renderLightingSystem.reset();
     impl_->renderCameraSystem.reset();
@@ -679,6 +797,9 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
         device->DestroyBuffer(impl_->frameUBO);
     }
 
+    postprocess::DestroyTonemapPassResources(*device, impl_->tonemapResources);
+    DestroySceneColor(*impl_);
+
     device->DestroyGraphicsPipeline(impl_->pipeline);
     impl_->pipeline.Reset();
     device->DestroyPipelineLayout(impl_->pipelineLayout);
@@ -727,6 +848,19 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
                                      std::string(swapchainResult.GetMessage()));
     }
 
+    auto sceneColorResult = EnsureSceneColor(*impl_);
+    if (sceneColorResult.IsErr()) {
+        return sceneColorResult;
+    }
+    auto tonemapResult = RecreateTonemapResources(*impl_);
+    if (tonemapResult.IsErr()) {
+        return tonemapResult;
+    }
+    auto tonemapInput = BindTonemapInput(*impl_);
+    if (tonemapInput.IsErr()) {
+        return tonemapInput;
+    }
+
     float aspectRatio = 16.0F / 9.0F;
     if (impl_->fbWidth > 0 && impl_->fbHeight > 0) {
         aspectRatio = static_cast<float>(impl_->fbWidth) / static_cast<float>(impl_->fbHeight);
@@ -767,23 +901,18 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
 
 auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
     context.frameGraph.AddPass({
-        .name = "scene_render",
+        .name = "scene_color",
         .type = frame_graph::PassType::Graphics,
         .execute = [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
-            auto swapchainResult = ctx.device.GetSwapchain();
-            if (swapchainResult.IsErr()) {
-                return Result<void>::Err(swapchainResult.GetError(),
-                                         "Scene pass: " +
-                                             std::string(swapchainResult.GetMessage()));
-            }
-            const auto& swapchain = swapchainResult.Unwrap().get();
-
-            const auto renderWidth = swapchain.GetWidth();
-            const auto renderHeight = swapchain.GetHeight();
+            const auto renderWidth = impl_->sceneColorWidth;
+            const auto renderHeight = impl_->sceneColorHeight;
 
             rhi::RenderingInfo renderingInfo;
-            renderingInfo.colorAttachment.format = impl_->fbFormat;
+            renderingInfo.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+            renderingInfo.colorAttachment.target.texture = impl_->sceneColor;
+            renderingInfo.colorAttachment.format = kSceneColorFormat;
             renderingInfo.colorAttachment.clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
+            renderingInfo.colorAttachment.finalState = rhi::ResourceState::ShaderRead;
             renderingInfo.renderWidth = renderWidth;
             renderingInfo.renderHeight = renderHeight;
 
@@ -833,6 +962,26 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
             return ctx.commandList.EndRendering();
         },
     });
+
+    postprocess::TonemapPassDesc tonemapDesc;
+    tonemapDesc.hdrInput = postprocess::PostProcessImage{
+        .texture = impl_->sceneColor,
+        .width = impl_->sceneColorWidth,
+        .height = impl_->sceneColorHeight,
+        .format = kSceneColorFormat,
+    };
+    tonemapDesc.ldrOutput = postprocess::PostProcessImage{
+        .width = impl_->fbWidth,
+        .height = impl_->fbHeight,
+        .format = impl_->fbFormat,
+    };
+    tonemapDesc.exposure = 1.0F;
+    auto tonemapResult =
+        postprocess::AddTonemapPass(context.frameGraph, impl_->tonemapResources, tonemapDesc);
+    if (tonemapResult.IsErr()) {
+        return Result<void>::Err(tonemapResult.GetError(),
+                                 std::string(tonemapResult.GetMessage()));
+    }
     return Result<void>::Ok();
 }
 

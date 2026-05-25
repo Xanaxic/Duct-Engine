@@ -71,6 +71,78 @@ namespace duct::rhi::vulkan {
     return VK_ATTACHMENT_STORE_OP_STORE;
 }
 
+[[nodiscard]] inline VkFormat ToVkFormat(Format format) noexcept {
+    switch (format) {
+    case Format::B8G8R8A8_UNorm:
+        return VK_FORMAT_B8G8R8A8_UNORM;
+    case Format::R8G8B8A8_UNorm:
+        return VK_FORMAT_R8G8B8A8_UNORM;
+    case Format::B8G8R8A8_SRGB:
+        return VK_FORMAT_B8G8R8A8_SRGB;
+    case Format::R8G8B8A8_SRGB:
+        return VK_FORMAT_R8G8B8A8_SRGB;
+    case Format::R16G16B16A16_SFloat:
+        return VK_FORMAT_R16G16B16A16_SFLOAT;
+    case Format::Undefined:
+        break;
+    }
+    return VK_FORMAT_UNDEFINED;
+}
+
+[[nodiscard]] inline VkImageLayout ToVkImageLayout(ResourceState state) noexcept {
+    switch (state) {
+    case ResourceState::Undefined:
+        return VK_IMAGE_LAYOUT_UNDEFINED;
+    case ResourceState::CopySrc:
+        return VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    case ResourceState::CopyDst:
+        return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    case ResourceState::ColorAttachment:
+        return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    case ResourceState::ShaderRead:
+        return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    case ResourceState::Present:
+        return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    case ResourceState::VertexBuffer:
+    case ResourceState::IndexBuffer:
+        break;
+    }
+    return VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+[[nodiscard]] inline VkPipelineStageFlags PipelineStageForLayout(VkImageLayout layout) noexcept {
+    switch (layout) {
+    case VK_IMAGE_LAYOUT_UNDEFINED:
+        return VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+        return VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+        return VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+        return VK_PIPELINE_STAGE_TRANSFER_BIT;
+    case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
+        return VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+    default:
+        return VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    }
+}
+
+[[nodiscard]] inline VkAccessFlags AccessMaskForLayout(VkImageLayout layout) noexcept {
+    switch (layout) {
+    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+        return VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+        return VK_ACCESS_SHADER_READ_BIT;
+    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+        return VK_ACCESS_TRANSFER_WRITE_BIT;
+    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+        return VK_ACCESS_TRANSFER_READ_BIT;
+    default:
+        return 0;
+    }
+}
+
 [[nodiscard]] inline VkFormat ToVkVertexFormat(VertexFormat fmt) {
     switch (fmt) {
     case VertexFormat::Float32:

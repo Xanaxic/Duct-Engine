@@ -233,6 +233,27 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
     }
 
+    [[nodiscard]] auto GetTextureInfo(duct::rhi::TextureHandle handle) const
+        -> duct::Result<duct::rhi::TextureInfo> override {
+        if (!handle.IsValid() || handle.index >= textures_.size() ||
+            textures_[handle.index].destroyed) {
+            return duct::Result<duct::rhi::TextureInfo>::Err(duct::ErrorCode::InvalidData,
+                                                             "mock: invalid or destroyed texture");
+        }
+        const auto& desc = textures_[handle.index].desc;
+        return duct::Result<duct::rhi::TextureInfo>::Ok(duct::rhi::TextureInfo{
+            desc.width,
+            desc.height,
+            desc.depth,
+            desc.mipLevels,
+            desc.arrayLayers,
+            desc.format,
+            desc.dimension,
+            desc.usage,
+            desc.samples,
+        });
+    }
+
     [[nodiscard]] auto CreateSampler(const duct::rhi::SamplerDesc& desc)
         -> duct::Result<duct::rhi::SamplerHandle> override {
         ++samplerCreateCount_;

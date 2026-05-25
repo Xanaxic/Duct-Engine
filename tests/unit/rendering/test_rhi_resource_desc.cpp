@@ -144,6 +144,23 @@ void TestTextureDebugNameNullptrIsValid() {
     assert(result.IsOk());
 }
 
+void TestHdrSceneColorTextureDescIsValid() {
+    const duct::rhi::TextureDesc desc{
+        .width = 1920,
+        .height = 1080,
+        .depth = 1,
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .format = duct::rhi::Format::R16G16B16A16_SFloat,
+        .dimension = duct::rhi::TextureDimension::Texture2D,
+        .usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::Sampled,
+        .samples = 1,
+        .debugName = "scene_color",
+    };
+    const auto result = duct::rhi::Validate(desc);
+    assert(result.IsOk());
+}
+
 // --- SamplerDesc validation tests ---
 
 void TestValidSamplerDesc() {
@@ -264,6 +281,7 @@ int main() {
     TestTextureCubeNotYetImplemented();
     TestTexture2DDepthGreaterThanOneFails();
     TestTextureDebugNameNullptrIsValid();
+    TestHdrSceneColorTextureDescIsValid();
     TestValidSamplerDesc();
     TestNegativeAnisotropyFails();
     TestNanMipLodBiasFails();

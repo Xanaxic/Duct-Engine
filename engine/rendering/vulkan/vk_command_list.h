@@ -5,10 +5,30 @@
 
 #include <vulkan/vulkan.h>
 
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
 namespace duct::rhi::vulkan {
 
 class VulkanDevice;
 class VulkanBuffer;
+
+namespace detail {
+
+[[nodiscard]] inline auto FindLatestPendingTextureLayout(
+    std::span<const std::pair<TextureHandle, VkImageLayout>> layouts,
+    TextureHandle texture) noexcept -> std::optional<VkImageLayout> {
+    for (auto it = layouts.rbegin(); it != layouts.rend(); ++it) {
+        if (it->first == texture) {
+            return it->second;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace detail
 
 // Vulkan implementation of RHICommandList.
 // Borrows the current frame's VkCommandBuffer from the device/frame.
@@ -45,13 +65,28 @@ class VulkanCommandList final : public RHICommandList {
 
     // Direct access for submit (internal use).
     [[nodiscard]] VkCommandBuffer GetVkCommandBuffer() const noexcept { return commandBuffer_; }
+    [[nodiscard]] const std::vector<std::pair<TextureHandle, VkImageLayout>>&
+    GetPendingTextureLayouts() const noexcept {
+        return pendingTextureLayouts_;
+    }
 
   private:
+    enum class ActiveTargetKind : std::uint8_t {
+        None,
+        Swapchain,
+        Texture,
+    };
+
     VulkanDevice& device_;
     VkCommandBuffer commandBuffer_ = VK_NULL_HANDLE;
     VkImage currentImage_ = VK_NULL_HANDLE;
     VkImageView currentImageView_ = VK_NULL_HANDLE;
     VkExtent2D swapchainExtent_{};
+    ActiveTargetKind activeTargetKind_ = ActiveTargetKind::None;
+    TextureHandle activeTexture_{};
+    VkImage activeImage_ = VK_NULL_HANDLE;
+    VkImageLayout activeFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+    std::vector<std::pair<TextureHandle, VkImageLayout>> pendingTextureLayouts_;
     bool isRecording_ = false;
     bool isInRendering_ = false;
 };

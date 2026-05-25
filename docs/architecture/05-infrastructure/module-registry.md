@@ -22,10 +22,10 @@
 | 6 | ECS (EnTT) | L3 | `01-core/04-ecs.md` | `duct_ecs` | `duct_core` | ECS (EnTT)、System DAG、Query、World、Prefab |
 | 7 | Serialization | L3 | `01-core/14-serialization.md` | `duct_serialization` | `duct_core` | 反射、Binary/TOML 序列化、Schema Evolution |
 | 8 | Resource | L4 | `02-systems/06-resource.md` | `duct_resource` | **v0 当前：** `duct_core`<br>**完整规划：** `duct_core`, `duct_ecs`, `duct_gpu_bridge`, `duct_serialization` | 资产管线、异步加载、GUID、Bundle。v0 已落地 CPU-only ResourceHandle/ResourceRef/ResourceRegistry/RawData/MeshResource/MaterialResource/TextureResource 核心 + AssetRegistry v0；尚未接入 ECS/GPU Bridge/Serialization |
-| 9 | Post-Processing | L4 | `02-systems/16-post-processing.md` | `duct_postprocess` | `duct_rhi` | Bloom、TAA、DOF、SSAO、SSR、Tonemapping |
+| 9 | Post-Processing | L4 | `02-systems/16-post-processing.md` | `duct_postprocess` | `duct_core`, `duct_rhi`, `duct_frame_graph` | Tonemapping v0（texture-backed HDR SceneColor -> swapchain fullscreen pass）；Bloom、TAA、DOF、SSAO、SSR planned |
 | 10 | Scene | L5 | `02-systems/05-scene-world.md` | `duct_scene` | `duct_ecs`, `duct_serialization`, `duct_resource` | Transform 层级、SceneWorld、Transform/MeshRenderer/DirectionalLight 序列化；通过依赖项传递获得 Core |
 | 11 | VFX | L5 | `02-systems/vfx-particles.md` | `duct_vfx` | `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_resource`, `duct_scene` | GPU Compute 粒子、Emitter ECS、CPU 回退 |
-| 12 | Scene Renderer | L5 | `01-core/03c-rendering-scene.md` | `duct_scene_renderer` | **v0 当前：** `duct_core`, `duct_rhi`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_resource`, `duct_scene`<br>**完整规划：** `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | PBR、GPU Culling、Lighting、Visibility Buffer。v1 已落地 RenderCameraSystem + RenderLightingSystem + SceneFrameUniforms + opaque direct-light PBR shader + GpuMeshCache/GpuTextureCache/GpuMaterialCache + SceneRenderer；application-owned `ScenePreviewRenderPath` 承担 sample scene wiring，Scene Renderer 不拥有 app/bootstrap 状态 |
+| 12 | Scene Renderer | L5 | `01-core/03c-rendering-scene.md` | `duct_scene_renderer` | **v0 当前：** `duct_core`, `duct_rhi`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_resource`, `duct_scene`<br>**完整规划：** `duct_rhi`, `duct_gpu_bridge`, `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_scene` | PBR、GPU Culling、Lighting、Visibility Buffer。v1 已落地 RenderCameraSystem + RenderLightingSystem + SceneFrameUniforms + opaque direct-light PBR shader + GpuMeshCache/GpuTextureCache/GpuMaterialCache + SceneRenderer；application-owned `ScenePreviewRenderPath` 承担 sample scene wiring，并将 scene pass 输出到 HDR SceneColor 后调用 `duct_postprocess` tonemap 到 swapchain。Scene Renderer 不拥有 app/bootstrap/postprocess 状态 |
 | 13 | Physics | L6 | `02-systems/07-physics.md` | `duct_physics` | `duct_ecs`, `duct_scene`, `duct_core` | Jolt Physics、RigidBody、Collider |
 | 14 | Animation | L6 | `02-systems/08-animation.md` | `duct_animation` | `duct_ecs`, `duct_rhi`, `duct_resource` | 骨骼动画、BlendTree、GPU Skinning |
 | 15 | Camera | L6 | `02-systems/24-camera.md` | `duct_camera` | `duct_core`, `duct_ecs`, `duct_scene` | FPS/TPS/Orbit/Cinemachine、Blending；当前 v0 写入 `scene::SceneCameraView`，不依赖 Scene Renderer |
@@ -77,7 +77,7 @@
 | ECS (L3) | Core |
 | Serialization (L3) | Core |
 | Resource (L4) | **v0 当前：** Core<br>**完整规划：** Core、ECS、GPU Bridge、Serialization |
-| Post-Processing (L4) | RHI |
+| Post-Processing (L4) | Core、RHI、Frame Graph |
 | Scene (L5) | ECS、Serialization、Resource |
 | VFX (L5) | RHI、GPU Bridge、ECS、Resource、Scene |
 | Scene Renderer (L5) | **v0 当前：** Core、RHI、Frame Graph、GPU Bridge、GPU Upload、ECS、Resource、Scene<br>**完整规划：** RHI、GPU Bridge、ECS、Serialization、Resource、Scene |
@@ -100,7 +100,7 @@
 | Networking (L12) | ECS、Serialization |
 | Localization (L12) | Resource、Runtime UI |
 | Debugging (L12) | Core、RHI、Runtime UI、Platform |
-| Application (L12) | 当前：Core、Platform、RHI、RHI Vulkan backend、Frame Graph、GPU Bridge、GPU Upload、ECS、Resource、Scene、Camera、Scene Renderer。Phase 2+：All L0–L11 modules |
+| Application (L12) | 当前：Core、Platform、RHI、RHI Vulkan backend、Frame Graph、GPU Bridge、GPU Upload、ECS、Resource、Scene、Camera、Scene Renderer、Post-Processing。Phase 2+：All L0–L11 modules |
 
 ### 依赖关键规则
 
@@ -113,7 +113,7 @@
 | **GPU Bridge 不依赖 ECS** | GPU Bridge (L2b) 依赖 Core + RHI，不依赖 ECS/Resource/Scene。L2 层完全独立于 L3 |
 | **Platform/Core 启动边界** | 当前 CMake 中 `duct_platform` 依赖 `duct_core` 以复用 Result/Log/Assert。该例外只允许基础类型复用，不允许 Platform 调用 RHI、ECS、Resource 或更高层功能 |
 | **无功能层 L(n) → L(n+1) 依赖** | 除上述 Platform/Core 启动边界外，任何功能模块不依赖更高层模块。上层依赖下层，严格单向 |
-| **PostProcess 仅依赖 RHI** | Post-Processing (L4) 仅依赖 RHI (L2a)，不耦合 Scene Renderer。作为独立 Frame Graph Pass 组实现 |
+| **PostProcess 不依赖 Scene Renderer** | Post-Processing (L4) 依赖 RHI + Frame Graph，不耦合 Scene Renderer。作为独立 Frame Graph Pass 组实现，由上层 render path 组合 SceneColor 输入与 swapchain 输出 |
 | **Weather 消费关系不是 target 依赖** | Weather 写入天气/环境状态；Terrain、Ocean、VFX、Scene Renderer 等读取这些数据或由上层调度接收参数。除非共享类型被下沉到 ECS/Scene/Resource，否则消费者不得为了读取天气参数直接反向扩大 `duct_weather` 的硬依赖面 |
 
 ---
@@ -146,7 +146,7 @@ target_link_libraries(duct_serialization PUBLIC duct_core)
 # L4: Resource & Post-Processing
 # ═══════════════════════════════════════════
 target_link_libraries(duct_resource PUBLIC duct_core)  # v0: CPU-only core; Phase 3+ 扩展: duct_ecs duct_gpu_bridge duct_serialization
-target_link_libraries(duct_postprocess PUBLIC duct_rhi)
+target_link_libraries(duct_postprocess PUBLIC duct_core duct_rhi duct_frame_graph)
 
 # ═══════════════════════════════════════════
 # L5: Scene, VFX & Scene Renderer
@@ -366,7 +366,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 | GPU Upload | `01-core/03b-gpu-resource-bridge.md` | `duct_gpu_upload` | L2b | CPU-resource to GPU buffer upload glue 已落地；当前支持 `MeshResource` 上传为 `GpuMeshBuffers`，依赖 `duct_resource`、`duct_gpu_bridge`、`duct_rhi`，但不把 Resource 依赖引入 `duct_gpu_bridge` |
 | Scene | `02-systems/05-scene-world.md` | `duct_scene` | L5 | Scene v0 代码 target 已落地，提供 Transform/Hierarchy/Name/Tag 组件、SceneWorld 门面、ComputeWorldTransforms、SceneSerializer；当前直接依赖 `duct_ecs` + `duct_serialization`（用于 Transform 反射/二进制场景序列化），通过传递依赖获得 `duct_core` |
 | VFX | `02-systems/vfx-particles.md` | `duct_vfx` | L5 | GPU Compute 粒子系统，填补特效能力空白。独立 target，依赖 RHI + GPU Bridge + ECS + Resource + Scene |
-| Post-Processing | `02-systems/16-post-processing.md` | `duct_postprocess` | L4 | 独立 target（仅依赖 RHI），不耦合 Scene Renderer。后处理 Pass 作为 Frame Graph 独立 Pass 组 |
+| Post-Processing | `02-systems/16-post-processing.md` | `duct_postprocess` | L4 | 独立 target（依赖 RHI + Frame Graph），不耦合 Scene Renderer。后处理 Pass 作为 Frame Graph 独立 Pass 组 |
 | Weather | `03-world/31-weather.md` | `duct_weather` | L7 | 天气/天空/风场数据生产者，依赖 Core/RHI/ECS/Resource；Terrain/Ocean 等通过运行时集成数据消费，不强制形成 target 依赖 |
 | Asset Database | `02-systems/06-resource.md` | `duct_asset_database` | Tool | 工具侧项目资产数据库 JSON parse/write 与稳定 AssetId 分配，按项目相对 `(sourcePath, kind, slot, outputPath)` 复用 GUID，避免机器绝对路径和不同输出工件共享同一 AssetId。依赖 `duct_resource` + `nlohmann_json::nlohmann_json` (PRIVATE)。runtime 不链接此 target |
 | Asset Importer (core) | `02-systems/06-resource.md` | `duct_asset_importer_core` | Tool | 离线 mesh/material/texture 导入器核心（Assimp + importer-private stb 后端），ImportMesh() → MeshResource + material/texture sidecar bytes，并通过 `duct_asset_database` 获取 project-stable AssetId。依赖 `duct_core` + `duct_resource` + `duct_asset_database` + `assimp::assimp` (PRIVATE) + `Stb_INCLUDE_DIR` (PRIVATE)。Assimp/stb/nlohmann-json 仅限离线工具，不链接运行时 |
@@ -388,7 +388,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 
 | 旧名称 | 旧 Layer | 新名称 | 新 Layer | 原因 |
 |--------|---------|--------|---------|------|
-| `duct_renderer` | L2 (单体) | `duct_rhi` + `duct_rhi_vulkan` + `duct_frame_graph` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess` | L2a + backend + L2a + L2b + L5 + L4 | **依赖环修复**：原单体 Renderer 依赖 ECS (L3) 和 Resource (L4)，违反 L2→L3/L4 层级规则。拆分后 `duct_rhi` 只依赖 Core，`duct_rhi_vulkan` 持有 Platform/Vulkan backend 实现，Frame Graph 依赖 RHI，GPU Bridge 依赖 Core+RHI，Scene Renderer 正确依赖 L2a+L2b+L3+L4，PostProcess 仅依赖 RHI |
+| `duct_renderer` | L2 (单体) | `duct_rhi` + `duct_rhi_vulkan` + `duct_frame_graph` + `duct_gpu_bridge` + `duct_scene_renderer` + `duct_postprocess` | L2a + backend + L2a + L2b + L5 + L4 | **依赖环修复**：原单体 Renderer 依赖 ECS (L3) 和 Resource (L4)，违反 L2→L3/L4 层级规则。拆分后 `duct_rhi` 只依赖 Core，`duct_rhi_vulkan` 持有 Platform/Vulkan backend 实现，Frame Graph 依赖 RHI，GPU Bridge 依赖 Core+RHI，Scene Renderer 正确依赖 L2a+L2b+L3+L4，PostProcess 仅依赖 RHI + Frame Graph |
 
 ### 拆分对照表
 
@@ -406,7 +406,7 @@ target_link_libraries(duct_headless PRIVATE duct_application)      # DUCT_HEADLE
 | GPU-Driven Pipeline (VisBuffer, Mesh Shading) | L5 Scene Renderer | `duct_scene_renderer` | GPU Culling、间接绘制 |
 | Lighting (CSM, IBL, Probes, Atmosphere) | L5 Scene Renderer | `duct_scene_renderer` | 光照计算 |
 | Shadow Atlas | L5 Scene Renderer | `duct_scene_renderer` | 阴影贴图打包 |
-| Bloom, TAA, DOF, SSAO, SSR, Tonemapping | L4 Post-Processing | `duct_postprocess` | 独立 target，仅依赖 RHI |
+| Bloom, TAA, DOF, SSAO, SSR, Tonemapping | L4 Post-Processing | `duct_postprocess` | 独立 target，依赖 RHI + Frame Graph |
 
 ---
 

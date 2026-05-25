@@ -101,6 +101,7 @@ class RHIDevice {
     // ── Texture ─────────────────────────────────────────────────────
     [[nodiscard]] virtual auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> = 0;
     virtual void DestroyTexture(TextureHandle handle) noexcept = 0;
+    [[nodiscard]] virtual auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> = 0;
 
     // ── Sampler ─────────────────────────────────────────────────────
     [[nodiscard]] virtual auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> = 0;

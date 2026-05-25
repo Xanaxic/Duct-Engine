@@ -45,7 +45,11 @@ void TestRenderingInfoDefaults() {
     const duct::rhi::RenderingInfo info;
     assert(info.renderWidth == 0);
     assert(info.renderHeight == 0);
+    assert(info.colorAttachment.target.kind ==
+           duct::rhi::RenderingAttachmentTargetKind::Swapchain);
+    assert(!info.colorAttachment.target.texture.IsValid());
     assert(info.colorAttachment.format == duct::rhi::Format::Undefined);
+    assert(info.colorAttachment.finalState == duct::rhi::ResourceState::Present);
 }
 
 void TestRenderingInfoCustom() {
@@ -62,6 +66,24 @@ void TestRenderingInfoCustom() {
     assert(info.colorAttachment.format == duct::rhi::Format::B8G8R8A8_UNorm);
 }
 
+void TestRenderingInfoTextureTarget() {
+    const duct::rhi::TextureHandle texture{4, 1};
+    const duct::rhi::RenderingInfo info{
+        .colorAttachment = {
+            .target = {.kind = duct::rhi::RenderingAttachmentTargetKind::Texture,
+                       .texture = texture},
+            .format = duct::rhi::Format::R16G16B16A16_SFloat,
+            .finalState = duct::rhi::ResourceState::ShaderRead,
+        },
+        .renderWidth = 1280,
+        .renderHeight = 720,
+    };
+    assert(info.colorAttachment.target.kind == duct::rhi::RenderingAttachmentTargetKind::Texture);
+    assert(info.colorAttachment.target.texture == texture);
+    assert(info.colorAttachment.finalState == duct::rhi::ResourceState::ShaderRead);
+    assert(info.colorAttachment.format == duct::rhi::Format::R16G16B16A16_SFloat);
+}
+
 } // namespace
 
 int main() {
@@ -71,5 +93,6 @@ int main() {
     TestScissorRectCustom();
     TestRenderingInfoDefaults();
     TestRenderingInfoCustom();
+    TestRenderingInfoTextureTarget();
     return 0;
 }

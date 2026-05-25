@@ -14,18 +14,7 @@ namespace duct::rhi::vulkan {
 
 // Convert RHI Format to Vulkan VkFormat.
 [[nodiscard]] static VkFormat ConvertTextureFormat(Format format) noexcept {
-    switch (format) {
-    case Format::R8G8B8A8_UNorm:
-        return VK_FORMAT_R8G8B8A8_UNORM;
-    case Format::R8G8B8A8_SRGB:
-        return VK_FORMAT_R8G8B8A8_SRGB;
-    case Format::B8G8R8A8_UNorm:
-        return VK_FORMAT_B8G8R8A8_UNORM;
-    case Format::B8G8R8A8_SRGB:
-        return VK_FORMAT_B8G8R8A8_SRGB;
-    default:
-        return VK_FORMAT_UNDEFINED;
-    }
+    return ToVkFormat(format);
 }
 
 // Convert RHI TextureUsage flags to Vulkan VkImageUsageFlags.
