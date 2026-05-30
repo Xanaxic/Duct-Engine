@@ -1,39 +1,56 @@
 # Duct Engine
 
-Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` / `duct_frame_graph` / `duct_gpu_bridge` / `duct_ecs` / `duct_serialization` / `duct_scene` / `duct_application` 等核心 target、`duct_runtime` / `duct_editor` 两个入口程序、Application 游戏循环、Vulkan 清屏渲染，以及默认启用的测试全部通过（另有 3 个 GPU/window 集成测试默认禁用）。
+> **项目状态**：早期引擎地基阶段。核心子系统（ECS、序列化、场景、资源、渲染 RHI）已有 v0 骨架实现；渲染功能尚浅（清屏 + 三角形 + 纹理四边形），游戏层功能（物理、音频、脚本、编辑器工具）尚未实现。
+
+Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` / `duct_frame_graph` / `duct_gpu_bridge` / `duct_ecs` / `duct_serialization` / `duct_scene` / `duct_application` 等核心 target、`duct_runtime` / `duct_editor` 两个入口程序、Application 游戏循环、Vulkan 清屏渲染，以及默认启用的测试全部通过（另有少量 GPU/window 集成测试默认禁用）。
 
 ## 当前状态
 
-- 架构文档：完整，位于 [docs/architecture](docs/architecture)
-- 实施计划：Phase 1 Texture/Descriptor 计划位于 [docs/implementation/phase-1-texture-descriptor-plan.md](docs/implementation/phase-1-texture-descriptor-plan.md)
-- 代码状态：
-  - ✅ Phase 0：全部 Task 0-13 已落地并验证
-  - ✅ Phase 1 Rendering Core：
-    - RHI 公共 API 去 Vulkan 化（Shader/Pipeline/Buffer descriptor、enum、public API）
-    - GPU Bridge 上传（CPU-visible + GPU-only staging buffer + Texture Upload）
-    - Buffer 写入、Copy、Barrier 能力
-    - Frame Graph 资源模型 v1（ResourceHandle、ExecuteContext、Backbuffer）
-    - Runtime Triangle Mode（`rendering.mode = "triangle"`）
-    - **Texture2D / Sampler / Descriptor v0**：完整 Vulkan 后端实现
-      - VulkanTexture / VulkanSampler RAII 封装
-      - CopyBufferToTexture（RHI + Vulkan 后端）
-      - GPU Bridge UploadTexture2D
-      - Descriptor Layout / Set / Pool / Update（UniformBuffer + CombinedImageSampler）
-      - BindDescriptorSet（RHI Command List）
-    - **Textured Quad GPU Integration Test**：全链路验证 shader 采样纹理
-    - Include boundary 加固
-    - Frame lifecycle failure policy（AbortFrame）
-  - ✅ Phase 2 Engine Core foundations：
-    - `duct_ecs`：EntityHandle、World、System、ECB、ComponentTraits、public query helpers
-    - `duct_serialization`：TypeRegistry reflection macros、BinaryWriter/Reader、schema evolution、Quat/float3 property support
-    - `duct_scene` v0：Transform/Hierarchy/Name/Tag components、SceneWorld、ComputeWorldTransforms、SceneSerializer
+### 已实现（v0 骨架）
+
+- ✅ Phase 0：全部 Task 0-13 已落地并验证
+- ✅ Phase 1 Rendering Core：
+  - RHI 公共 API 去 Vulkan 化（Shader/Pipeline/Buffer descriptor、enum、public API）
+  - GPU Bridge 上传（CPU-visible + GPU-only staging buffer + Texture Upload）
+  - Buffer 写入、Copy、Barrier 能力
+  - Frame Graph 资源模型 v1（ResourceHandle、ExecuteContext、Backbuffer）
+  - Runtime Triangle Mode（`rendering.mode = "triangle"`）
+  - **Texture2D / Sampler / Descriptor v0**：完整 Vulkan 后端实现
+    - VulkanTexture / VulkanSampler RAII 封装
+    - CopyBufferToTexture（RHI + Vulkan 后端）
+    - GPU Bridge UploadTexture2D
+    - Descriptor Layout / Set / Pool / Update（UniformBuffer + CombinedImageSampler）
+    - BindDescriptorSet（RHI Command List）
+  - **Textured Quad GPU Integration Test**：全链路验证 shader 采样纹理
+  - Include boundary 加固
+  - Frame lifecycle failure policy（AbortFrame）
+- ✅ Phase 2 Engine Core foundations（v0 骨架）：
+  - `duct_ecs`：EntityHandle、World、System、ECB、ComponentTraits、public query helpers
+  - `duct_serialization`：TypeRegistry reflection macros、BinaryWriter/Reader、schema evolution、Quat/float3 property support
+  - `duct_scene` v0：Transform/Hierarchy/Name/Tag components、SceneWorld、ComputeWorldTransforms、SceneSerializer
+  - `duct_resource` v0：ResourceRegistry、ResourceLoadQueue（同步加载）、AssetRegistry
+  - `duct_scene_renderer` v0：PBR 光照骨架、场景输出管线
+  - `duct_postprocess` v0：后处理管线骨架
+  - `duct_camera` v0：ECS Camera 组件与系统
+
+### 计划中（尚未实现）
+
+- ⚪ 物理（Jolt Physics 集成）
+- ⚪ 音频
+- ⚪ Lua 脚本
+- ⚪ ImGui 编辑器工具
+- ⚪ 异步 / 流式资源加载、热重载
+- ⚪ Timeline 信号量 / 帧在飞机制重构
+- ⚪ Frame Graph 图编译器（自动 barrier、资源 aliasing、pass 剔除）
+- ⚪ Bindless 描述符
+- ⚪ VFX / 粒子系统
 
 ### 项目验证
 
 | 指标 | 状态 |
 | ------ | ------ |
 | 编译 | ✅ 通过 |
-| CTest | ✅ 79 entries registered；76 默认启用测试通过（3 个 GPU/window 集成测试 DISABLED） |
+| CTest | ✅ 默认启用测试全部通过（少量 GPU/window 集成测试 DISABLED，见 `ctest -N`） |
 | CI | ✅ GitHub Actions Windows + Linux |
 | 代码格式 | ✅ .clang-format 规范 |
 | Include Boundary | ✅ check_include_boundaries.py 通过 |
@@ -56,7 +73,10 @@ Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的�
 
 - GPU/window 集成测试（`duct_test_vulkan_clear`、`duct_test_triangle_frame_graph`、`duct_test_textured_quad`）需要 Vulkan GPU + 显示环境。默认 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。CI 不运行 GPU 测试。
 - 所有 GPU 集成测试已改为 RHI-only（不再 include Vulkan backend）。
-- Phase 2 剩余 Resource pipeline、Scene Renderer/PBR、Post-Processing、ECS Camera、VFX particles 等尚未落地。
+- Vulkan Synchronization2 已迁移到 submit2/barrier2；Timeline 信号量未实现。
+- 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
+- 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
+- 序列化 type hash 仍依赖编译器字符串格式（已有编译期护栏，尚未引入显式稳定名宏）；二进制格式 v2 已使用 CRC-32 校验并拒绝 v1 additive 文件。详见 `docs/maintenance/tech-debt-remediation-plan.md`。
 
 ## Agent 代码准则
 
@@ -179,4 +199,4 @@ docs/          架构与实施文档
 
 ## 下一步
 
-Phase 0 已完成。下一阶段继续按架构文档推进 Phase 1，重点是补齐 RHI map/copy/barrier 能力、完善 GPU Resource Bridge 上传路径，并把三角形路径从集成测试推进到 runtime 可配置渲染模式。
+Phase 0 和 Phase 2 核心骨架已完成。下一阶段重点：技术债清理（见 `docs/maintenance/tech-debt-remediation-plan.md`），以及继续推进 Scene Renderer、资源管线、编辑器工具等上层功能。

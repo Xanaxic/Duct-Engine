@@ -14,24 +14,6 @@ namespace duct::rhi::vulkan {
 
 // ── Helpers ──────────────────────────────────────────────────────
 
-static void SetPipelineLayoutDebugName(VkDevice device, VkPipelineLayout layout,
-                                       const char* name) noexcept {
-    if (!name || !device || layout == VK_NULL_HANDLE)
-        return;
-
-    auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
-        vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func)
-        return;
-
-    VkDebugUtilsObjectNameInfoEXT nameInfo{};
-    nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
-    nameInfo.objectType = VK_OBJECT_TYPE_PIPELINE_LAYOUT;
-    nameInfo.objectHandle = reinterpret_cast<std::uint64_t>(layout);
-    nameInfo.pObjectName = name;
-    func(device, &nameInfo);
-}
-
 // ── VulkanPipelineLayout ─────────────────────────────────────────
 
 VulkanPipelineLayout::VulkanPipelineLayout(VkDevice device, VkPipelineLayout layout)
@@ -89,7 +71,8 @@ auto VulkanPipelineLayout::Create(VkDevice device,
 
     // Debug naming (best-effort)
     if (debugName) {
-        SetPipelineLayoutDebugName(device, layout, debugName);
+        SetDebugObjectName(device, VK_OBJECT_TYPE_PIPELINE_LAYOUT,
+                           reinterpret_cast<std::uint64_t>(layout), debugName);
     }
 
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Pipeline layout created: name=%s",
@@ -113,23 +96,6 @@ void VulkanPipelineLayout::Destroy() noexcept {
 }
 
 // ── VulkanGraphicsPipeline helpers ────────────────────────────────
-
-static void SetPipelineDebugName(VkDevice device, VkPipeline pipeline, const char* name) {
-    if (!name || !device || pipeline == VK_NULL_HANDLE)
-        return;
-
-    auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
-        vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func)
-        return;
-
-    VkDebugUtilsObjectNameInfoEXT info{};
-    info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
-    info.objectType = VK_OBJECT_TYPE_PIPELINE;
-    info.objectHandle = reinterpret_cast<std::uint64_t>(pipeline);
-    info.pObjectName = name;
-    func(device, &info);
-}
 
 // ── VulkanGraphicsPipeline ────────────────────────────────────────
 
@@ -301,7 +267,8 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
 
     // Debug naming (best-effort)
     if (info.debugName) {
-        SetPipelineDebugName(info.device, pipeline, info.debugName);
+        SetDebugObjectName(info.device, VK_OBJECT_TYPE_PIPELINE,
+                           reinterpret_cast<std::uint64_t>(pipeline), info.debugName);
     }
 
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Graphics pipeline created: name=%s",

@@ -49,3 +49,32 @@ duct_set_target_warnings(duct_test_schema_evolution)
 
 add_test(NAME duct_test_schema_evolution COMMAND duct_test_schema_evolution)
 set_tests_properties(duct_test_schema_evolution PROPERTIES LABELS unit)
+
+# A2: CRC-32 checksum integrity and binary format version enforcement tests.
+add_executable(duct_test_checksum_and_version
+    test_checksum_and_version.cpp
+)
+
+target_link_libraries(duct_test_checksum_and_version PRIVATE
+    duct_serialization
+)
+
+duct_set_target_warnings(duct_test_checksum_and_version)
+
+add_test(NAME duct_test_checksum_and_version COMMAND duct_test_checksum_and_version)
+set_tests_properties(duct_test_checksum_and_version PROPERTIES LABELS unit)
+
+# A1: Compile-time type-name stability checks + runtime golden-bytes hash test.
+# Links duct_scene to access the known persisted types (Transform, MeshRenderer).
+add_executable(duct_test_type_name_stability
+    test_type_name_stability.cpp
+)
+
+target_link_libraries(duct_test_type_name_stability PRIVATE
+    duct_scene
+)
+
+duct_set_target_warnings(duct_test_type_name_stability)
+
+add_test(NAME duct_test_type_name_stability COMMAND duct_test_type_name_stability)
+set_tests_properties(duct_test_type_name_stability PROPERTIES LABELS unit)

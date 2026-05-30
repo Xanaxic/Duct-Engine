@@ -8,6 +8,27 @@
 
 namespace duct::resource {
 
+// ResourceRef<T> — a serializable reference to a resource asset.
+//
+// Layout contract (enforced by kResourceRefSerializableLayout below):
+//   - assetId is at offset 0 and is the ONLY field persisted to disk.
+//   - cachedHandle is a transient runtime cache populated by ResolveRef().
+//     It is NOT serialized: the binary reader zeroes the entire ResourceRef
+//     buffer (memset) before writing back the AssetId, so cachedHandle is
+//     always null after deserialization.
+//
+// Thread-safety contract:
+//   - cachedHandle is mutable and is written by CacheHandle() / InvalidateCache()
+//     which are called from ResolveRef().  These operations are NOT thread-safe.
+//   - Concurrent calls to ResolveRef() on the same ResourceRef instance require
+//     external synchronisation (e.g. a mutex or single-threaded access guarantee).
+//   - assetId is plain data; read-only access after publication is safe, but concurrent
+//     mutation of the same ResourceRef instance also requires external synchronisation.
+//
+// Future work: splitting ResourceRef into a pure-data AssetRef (assetId only,
+// serializable) and a resolved handle type is tracked as a DEFER item in the
+// tech-debt plan (docs/maintenance/tech-debt-remediation-plan.md §A3).
+
 template <typename T> struct ResourceRef {
     duct::core::AssetId assetId{};
     mutable ResourceHandle<T> cachedHandle{};

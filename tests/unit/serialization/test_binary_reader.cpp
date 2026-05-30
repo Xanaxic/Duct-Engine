@@ -1,3 +1,4 @@
+#include "engine/core/hash/crc32.h"
 #include "engine/core/math/quat.h"
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/binary_writer.h"
@@ -79,13 +80,13 @@ void WriteU64LE(std::vector<std::byte>& data, std::size_t offset, std::uint64_t 
     }
 }
 
+// Recompute the CRC-32/ISO-HDLC checksum as the writer would, for test helpers that
+// need to patch a blob and then fix up the footer.
 auto ComputeChecksum(const std::vector<std::byte>& data) -> std::uint64_t {
-    std::uint64_t checksum = 0;
     const auto footerOffset = data.size() - sizeof(std::uint64_t);
-    for (std::size_t i = sizeof(serial::BinaryHeader); i < footerOffset; ++i) {
-        checksum += static_cast<std::uint64_t>(data[i]);
-    }
-    return checksum;
+    const auto crc = duct::core::Crc32(data.data() + sizeof(serial::BinaryHeader),
+                                        footerOffset - sizeof(serial::BinaryHeader));
+    return static_cast<std::uint64_t>(crc);
 }
 
 auto FindFirstObjectDataSizeOffset(const std::vector<std::byte>& data) -> std::size_t {

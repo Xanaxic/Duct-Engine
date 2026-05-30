@@ -7,7 +7,8 @@
 #include "engine/resource/resource_types/raw_data.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
-#include <cassert>
+#include "engine/core/error/assert.h"
+
 #include <utility>
 
 namespace duct::resource {
@@ -163,8 +164,8 @@ auto ResourceLoadQueue::LoadPendingRequest(StoredRequest& stored) -> Result<void
 
 void ResourceLoadQueue::CheckOwnerThread() const {
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
-    assert(std::this_thread::get_id() == ownerThread_ &&
-           "ResourceLoadQueue: cross-thread access detected");
+    DUCT_ASSERT(std::this_thread::get_id() == ownerThread_,
+                "ResourceLoadQueue: cross-thread access detected");
 #else
     (void)this;
 #endif

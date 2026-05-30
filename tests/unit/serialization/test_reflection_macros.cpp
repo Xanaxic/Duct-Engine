@@ -8,6 +8,13 @@
 
 using namespace duct;
 
+template <typename T, typename Member>
+static auto RuntimeMemberOffset(const T& object, const Member& member) -> std::size_t {
+    const auto* objectBytes = reinterpret_cast<const char*>(&object);
+    const auto* memberBytes = reinterpret_cast<const char*>(&member);
+    return static_cast<std::size_t>(memberBytes - objectBytes);
+}
+
 // ── Test component definitions ──
 
 struct TestComponentA {
@@ -140,15 +147,16 @@ static void TestPropertiesCorrect() {
     const auto& desc = typeRes.Unwrap().get();
 
     assert(desc.properties.size() == 3);
+    const TestComponentA sample{};
 
     // Properties should be sorted by offset
     assert(desc.properties[0].name == "value");
-    assert(desc.properties[0].offset == offsetof(TestComponentA, value));
+    assert(desc.properties[0].offset == RuntimeMemberOffset(sample, sample.value));
     assert(desc.properties[0].size == sizeof(int));
     assert(desc.properties[0].type == core::PropertyType::Int32);
 
     assert(desc.properties[1].name == "scale");
-    assert(desc.properties[1].offset == offsetof(TestComponentA, scale));
+    assert(desc.properties[1].offset == RuntimeMemberOffset(sample, sample.scale));
     assert(desc.properties[1].type == core::PropertyType::Float32);
 
     assert(desc.properties[2].name == "name");

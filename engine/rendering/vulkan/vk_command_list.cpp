@@ -2,6 +2,7 @@
 
 #include "vk_buffer.h"
 #include "vk_common.h"
+#include "vk_sync.h"
 #include "vk_device.h"
 #include "vk_pipeline.h"
 #include "vk_texture.h"
@@ -71,24 +72,12 @@ static void RecordImageTransition(VkCommandBuffer commandBuffer, VkImage image,
         return;
     }
 
-    VkImageMemoryBarrier barrier{};
-    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    barrier.oldLayout = oldLayout;
-    barrier.newLayout = newLayout;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = image;
-    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    barrier.subresourceRange.baseMipLevel = 0;
-    barrier.subresourceRange.levelCount = 1;
-    barrier.subresourceRange.baseArrayLayer = 0;
-    barrier.subresourceRange.layerCount = 1;
-    barrier.srcAccessMask = AccessMaskForLayout(oldLayout);
-    barrier.dstAccessMask = AccessMaskForLayout(newLayout);
-
-    vkCmdPipelineBarrier(commandBuffer, PipelineStageForLayout(oldLayout),
-                         PipelineStageForLayout(newLayout), 0, 0, nullptr, 0, nullptr, 1,
-                         &barrier);
+    const VkImageMemoryBarrier2 barrier =
+        MakeImageBarrier2(image, oldLayout, newLayout,
+                          PipelineStageForLayout2(oldLayout), AccessMaskForLayout2(oldLayout),
+                          PipelineStageForLayout2(newLayout), AccessMaskForLayout2(newLayout),
+                          ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
+    CmdImageBarrier2(commandBuffer, barrier);
 }
 
 } // namespace

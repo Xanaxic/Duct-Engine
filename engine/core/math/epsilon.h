@@ -107,7 +107,7 @@ namespace duct::math {
 // Uniform epsilon comparison (absolute + relative)
 // ---------------------------------------------------------------------------
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: (a, b, absEpsilon, relEpsilon) are semantically distinct; absEpsilon/relEpsilon have different default values and units
 [[nodiscard]] constexpr bool NearlyEqual(float a, float b, float absEpsilon = kEpsilon,
                                          float relEpsilon = kEpsilon) {
     if (a == b) {
@@ -127,7 +127,7 @@ namespace duct::math {
     return diff <= relEpsilon * maxAbs;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: same as float overload; double absEpsilon/relEpsilon are semantically distinct epsilon roles
 [[nodiscard]] constexpr bool NearlyEqual(double a, double b, double absEpsilon = kEpsilonD,
                                          double relEpsilon = kEpsilonD) {
     if (a == b) {

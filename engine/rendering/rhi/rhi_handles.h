@@ -9,7 +9,7 @@ namespace duct::rhi {
 // These are lightweight value types — trivially copyable, NOT owning GPU resources.
 // The backend registry increments generation on destroy; stale handles are rejected on lookup.
 
-// clang-format off
+// clang-format off -- reason: DUCT_RHI_HANDLE macro body uses aligned backslash continuation; clang-format would collapse the alignment and make the macro unreadable
 
 #define DUCT_RHI_HANDLE(Type)                                                       \
     struct Type {                                                                   \

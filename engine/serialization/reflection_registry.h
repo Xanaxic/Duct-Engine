@@ -43,20 +43,7 @@ constexpr auto StripLeadingTypeKeyword(std::string_view name) noexcept -> std::s
 }
 
 template <typename T> constexpr auto QualifiedTypeName() noexcept -> std::string_view {
-#if defined(_MSC_VER)
-    constexpr std::string_view signature = __FUNCSIG__;
-    constexpr std::string_view marker = "duct::serial::detail::QualifiedTypeName<";
-    const auto start = signature.find(marker);
-    if (start == std::string_view::npos) {
-        return {};
-    }
-    const auto nameStart = start + marker.size();
-    const auto nameEnd = signature.find(">(void)", nameStart);
-    if (nameEnd == std::string_view::npos) {
-        return {};
-    }
-    return StripLeadingTypeKeyword(signature.substr(nameStart, nameEnd - nameStart));
-#elif defined(__clang__)
+#if defined(__clang__)
     constexpr std::string_view signature = __PRETTY_FUNCTION__;
     constexpr std::string_view marker = "T = ";
     const auto start = signature.find(marker);
@@ -65,6 +52,19 @@ template <typename T> constexpr auto QualifiedTypeName() noexcept -> std::string
     }
     const auto nameStart = start + marker.size();
     const auto nameEnd = signature.find(']', nameStart);
+    if (nameEnd == std::string_view::npos) {
+        return {};
+    }
+    return StripLeadingTypeKeyword(signature.substr(nameStart, nameEnd - nameStart));
+#elif defined(_MSC_VER)
+    constexpr std::string_view signature = __FUNCSIG__;
+    constexpr std::string_view marker = "duct::serial::detail::QualifiedTypeName<";
+    const auto start = signature.find(marker);
+    if (start == std::string_view::npos) {
+        return {};
+    }
+    const auto nameStart = start + marker.size();
+    const auto nameEnd = signature.find(">(void)", nameStart);
     if (nameEnd == std::string_view::npos) {
         return {};
     }
@@ -89,6 +89,37 @@ template <typename T> constexpr auto QualifiedTypeName() noexcept -> std::string
     return {};
 #endif
 }
+
+// ── Serialization type-hash stability contract ──────────────────────────────
+//
+// QualifiedTypeName<T>() parses the compiler's __FUNCSIG__ / __PRETTY_FUNCTION__
+// signature string at compile time to extract a fully-qualified C++ type name.
+// StripLeadingTypeKeyword() normalises away "struct "/"class "/"enum " prefixes
+// so that MSVC and Clang/GCC produce the same output for the same type.
+//
+// The resulting name is the ONLY input to StableTypeHash(), which is written into
+// every binary asset file as the type identity key.  If the name changes — because
+// a compiler upgrade alters the signature format, or because a type is renamed —
+// the on-disk hash changes and all existing asset files become unreadable.
+//
+// Stability rules:
+//   1. Types whose data is persisted to disk MUST have a stable, human-readable
+//      qualified name (e.g. "duct::scene::Transform").  Renaming such a type is a
+//      breaking format change and requires bumping kBinaryFormatVersion.
+//   2. Compile-time self-checks in tests/unit/serialization/test_type_name_stability.cpp
+//      lock the parser output for the known persisted types via static_assert.  If a
+//      compiler upgrade changes the signature format, the build goes red there instead
+//      of silently shifting the on-disk hash.
+//   3. Only extend StripLeadingTypeKeyword() when a test exposes a real cross-
+//      compiler difference.  Do NOT add a second string-slicing path.
+//   4. Types not yet persisted to disk (test-only, transient) may use the default
+//      QualifiedTypeName<T>() without a stability annotation.
+//
+// Future work: a DUCT_REFLECT_BEGIN_STABLE(Type, "duct::x::Y") macro variant that
+// hard-codes the stable name literal and makes the hash independent of the parser.
+// Deferred until the macro can be proven to keep every existing type's on-disk hash
+// byte-identical (the literal must equal the current QualifiedTypeName<T>() result).
+// ────────────────────────────────────────────────────────────────────────────
 
 #if defined(_MSC_VER)
 #pragma warning(pop)

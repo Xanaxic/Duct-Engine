@@ -10,6 +10,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -45,6 +46,52 @@ namespace duct::rhi::vulkan {
         return ErrorInfo{VkResultToErrorCode(result), BuildVkErrorMessage(operation, result)};
     }
     return std::nullopt;
+}
+
+// ── Memory ───────────────────────────────────────────────────────
+
+// Find a memory type index that supports memoryTypeBits AND has ALL requiredProperties.
+// Shared by vk_buffer.cpp and vk_texture.cpp.
+[[nodiscard]] inline auto FindMemoryType(VkPhysicalDevice physicalDevice,
+                                         std::uint32_t memoryTypeBits,
+                                         VkMemoryPropertyFlags requiredProperties)
+    -> Result<std::uint32_t> {
+    VkPhysicalDeviceMemoryProperties memProperties{};
+    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
+
+    for (std::uint32_t i = 0; i < memProperties.memoryTypeCount; ++i) {
+        const bool bitsMatch = (memoryTypeBits & (1u << i)) != 0;
+        const bool propsMatch =
+            (memProperties.memoryTypes[i].propertyFlags & requiredProperties) == requiredProperties;
+        if (bitsMatch && propsMatch) {
+            return Result<std::uint32_t>::Ok(i);
+        }
+    }
+
+    return Result<std::uint32_t>::Err(ErrorCode::OutOfGPUMemory,
+                                      "Failed to find suitable memory type");
+}
+
+// ── Debug naming ─────────────────────────────────────────────────
+
+// Best-effort debug object naming via VK_EXT_debug_utils.
+// Shared by vk_buffer, vk_texture, vk_sampler, vk_pipeline, vk_shader, vk_descriptor.
+inline void SetDebugObjectName(VkDevice device, VkObjectType objectType,
+                               std::uint64_t objectHandle, const char* name) noexcept {
+    if (!name || !device || objectHandle == 0)
+        return;
+
+    auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
+        vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
+    if (!func)
+        return;
+
+    VkDebugUtilsObjectNameInfoEXT nameInfo{};
+    nameInfo.sType        = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
+    nameInfo.objectType   = objectType;
+    nameInfo.objectHandle = objectHandle;
+    nameInfo.pObjectName  = name;
+    func(device, &nameInfo);
 }
 
 // ── RHI → Vulkan enum conversions (backend-private) ──────────────
@@ -110,6 +157,48 @@ namespace duct::rhi::vulkan {
     return VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
+// synchronization2 stage mask for a given image layout.
+// 1:1 semantic equivalent of PipelineStageForLayout using VkPipelineStageFlags2.
+[[nodiscard]] inline VkPipelineStageFlags2
+PipelineStageForLayout2(VkImageLayout layout) noexcept {
+    switch (layout) {
+    case VK_IMAGE_LAYOUT_UNDEFINED:
+        return VK_PIPELINE_STAGE_2_NONE;
+    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+        return VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+        return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+        // Strict 1:1 of classic VK_PIPELINE_STAGE_TRANSFER_BIT (= copy+blit+resolve+clear).
+        // Could be tightened to VK_PIPELINE_STAGE_2_COPY_BIT once all transfer paths are
+        // confirmed copy-only, but the layout key alone does not guarantee that.
+        return VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+    case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
+        return VK_PIPELINE_STAGE_2_NONE;
+    default:
+        return VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    }
+}
+
+// synchronization2 access mask for a given image layout.
+// 1:1 semantic equivalent of AccessMaskForLayout using VkAccessFlags2.
+[[nodiscard]] inline VkAccessFlags2 AccessMaskForLayout2(VkImageLayout layout) noexcept {
+    switch (layout) {
+    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+        return VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+        return VK_ACCESS_2_SHADER_READ_BIT;
+    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+        return VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+        return VK_ACCESS_2_TRANSFER_READ_BIT;
+    default:
+        return VK_ACCESS_2_NONE;
+    }
+}
+
+// Classic (pre-sync2) helpers — kept for reference; not used by backend barriers.
 [[nodiscard]] inline VkPipelineStageFlags PipelineStageForLayout(VkImageLayout layout) noexcept {
     switch (layout) {
     case VK_IMAGE_LAYOUT_UNDEFINED:

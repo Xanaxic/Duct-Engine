@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Duct Engine — C++20 3D game engine (PC: Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, ECS (EnTT-based), Jolt Physics, Lua scripting, ImGui editor + runtime UI. **Phase 0 is complete** (Tasks 0-13); Phase 2 engine core work is in progress (ECS, Serialization, Scene, Resource v0).
+Duct Engine — C++20 3D game engine (PC: Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, ECS (EnTT-based), Jolt Physics, Lua scripting, ImGui editor + runtime UI. **Phase 0 is complete** (Tasks 0-13); Phase 2 engine core is substantially underway — ECS, Serialization, Scene, Resource, Scene Renderer, GPU Upload, Post-Processing, and Camera all have v0 implementations in place.
 
 ## Command Execution Rules
 
@@ -133,7 +133,7 @@ docs/
 └── implementation/  # Phase-0 implementation plan
 ```
 
-**Current CMake targets**: `duct_core`; `duct_platform` (deps: `duct_core`, SDL3); `duct_rhi` (deps: `duct_core`, `duct_platform`, Vulkan); `duct_frame_graph` (deps: `duct_core`, `duct_rhi`); `duct_gpu_bridge` (deps: `duct_core`, `duct_rhi`); `duct_gpu_upload` (deps: `duct_core`, `duct_resource`, `duct_gpu_bridge`, `duct_rhi`); `duct_application`; `duct_runtime`; `duct_editor`. Each test executable links one or more engine targets.
+**Current CMake targets** (engine static libs): `duct_core`; `duct_platform` (deps: `duct_core`, SDL3); `duct_rhi` (deps: `duct_core`, `duct_platform`, Vulkan); `duct_rhi_vulkan` (Vulkan backend, deps: `duct_rhi`); `duct_frame_graph` (deps: `duct_core`, `duct_rhi`); `duct_gpu_bridge` (deps: `duct_core`, `duct_rhi`); `duct_gpu_upload` (deps: `duct_core`, `duct_resource`, `duct_gpu_bridge`, `duct_rhi`); `duct_ecs` (deps: `duct_core`, EnTT); `duct_serialization` (deps: `duct_core`); `duct_resource` (deps: `duct_core`, `duct_serialization`); `duct_scene` (deps: `duct_core`, `duct_ecs`, `duct_serialization`); `duct_scene_renderer` (deps: `duct_core`, `duct_rhi`, `duct_scene`); `duct_postprocess` (deps: `duct_core`, `duct_rhi`); `duct_camera` (deps: `duct_core`, `duct_ecs`); `duct_application`. Tool targets: `duct_asset_database`; `duct_asset_manifest_io`; `duct_asset_importer_core`; `duct_asset_importer` (executable). Entry points: `duct_runtime`; `duct_editor`. Each test executable links one or more engine targets.
 
 ## Mandatory Pre-Coding Checklist
 
@@ -173,7 +173,7 @@ Key: L2a RHI and L3 ECS are **independent** — no dependency between them. L2b 
 
 ## Key Design Decisions
 
-- **Vulkan 1.3 only** (no 1.2 fallback) — Dynamic Rendering, Timeline Semaphores, Synchronization2
+- **Vulkan 1.3 only** (no 1.2 fallback) — Dynamic Rendering is used; Synchronization2 is now fully in use (all submits use `vkQueueSubmit2`, all barriers use `vkCmdPipelineBarrier2` + `VkImageMemoryBarrier2`); Timeline Semaphores are not implemented (future direction)
 - **SDL3** (not GLFW) — better gamepad, SDL_GPU future compatibility
 - **EnTT-based ECS** — MIT license, header-only, dense storage
 - **Jolt Physics** — MIT, production-proven (Horizon Forbidden West)
@@ -190,5 +190,5 @@ Conventional Commits: `type(scope): subject` (in English). Types: `feat`, `fix`,
 ## Current Status
 
 **Completed**: Phase 0 Tasks 0-13, including build/test infrastructure, core error/log/math/memory/CVar/profiler/VFS/type registry, SDL3 platform, Vulkan device/swapchain clear path, Application loop, Frame Graph v0, and GPU Bridge foundation.
-**Next up**: Phase 2 continued — Scene Renderer, GPU upload path.
-**Tests**: 93 CTest entries registered in `debug-clangcl`; 89 enabled by default and 4 GPU/window integration tests disabled unless GPU presets are used.
+**Next up**: Phase 2 continued — Resource pipeline hardening, remaining Scene Renderer follow-up, VFX particles, and editor/tooling foundations.
+**Tests**: See CI or run `ctest -N` for the current count; a small number of GPU/window integration tests are disabled unless GPU presets are used.

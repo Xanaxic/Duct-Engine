@@ -1,6 +1,7 @@
 #include "binary_reader.h"
 #include "binary_writer.h"
 
+#include "engine/core/hash/crc32.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/entity_handle.h"
 
@@ -58,9 +59,11 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
     if (header.magic != kBinaryMagic) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Invalid magic number");
     }
-    if (header.version > kBinaryFormatVersion) {
+    // Only accept the current format version. v1 used an additive checksum (weak, cannot detect
+    // reordering); v2+ uses CRC-32/ISO-HDLC. A v1 file must not silently pass CRC validation.
+    if (header.version != kBinaryFormatVersion) {
         return duct::Result<void>::Err(duct::ErrorCode::SchemaVersionMismatch,
-                                       "Binary format version is newer than supported");
+                                       "Binary format version mismatch: only v2 is supported");
     }
 
     std::size_t offset = sizeof(BinaryHeader);
@@ -213,10 +216,11 @@ auto BinaryReader::ValidateChecksum() const -> duct::Result<void> {
         storedChecksum |= static_cast<std::uint64_t>(impl_->data[footerOffset + i]) << (i * 8);
     }
 
-    std::uint64_t computedChecksum = 0;
-    for (std::size_t i = sizeof(BinaryHeader); i < footerOffset; ++i) {
-        computedChecksum += static_cast<std::uint64_t>(impl_->data[i]);
-    }
+    // CRC-32/ISO-HDLC over all bytes after the header (type table + object count + object data).
+    // Stored as uint64 with high 32 bits zero; only the low 32 bits carry the CRC value.
+    const auto computedCrc = duct::core::Crc32(impl_->data.data() + sizeof(BinaryHeader),
+                                                footerOffset - sizeof(BinaryHeader));
+    const std::uint64_t computedChecksum = static_cast<std::uint64_t>(computedCrc);
 
     if (computedChecksum != storedChecksum) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Checksum validation failed");

@@ -14,14 +14,14 @@ namespace duct::memory {
 namespace {
 
 #if !defined(_WIN32)
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: size/alignment are distinct allocation parameters; swapping them would produce misaligned memory
 [[nodiscard]] std::size_t AlignSize(std::size_t size, std::size_t alignment) {
     const std::size_t mask = alignment - 1U;
     return (size + mask) & ~mask;
 }
 #endif
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: size/alignment are distinct allocation parameters; same rationale as AlignSize above
 [[nodiscard]] void* AllocateAligned(std::size_t size, std::size_t alignment) {
 #if defined(_WIN32)
     return _aligned_malloc(size, alignment);

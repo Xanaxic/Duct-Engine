@@ -33,7 +33,7 @@ void Flush();
 
 } // namespace duct::log
 
-// NOLINTBEGIN(cppcoreguidelines-macro-usage)
+// NOLINTBEGIN(cppcoreguidelines-macro-usage) -- reason: logging macros are intentional; function wrappers cannot capture __FILE__/__LINE__ at call site
 #define DUCT_LOG_VERBOSE(category, formatText, ...)                                                \
     ::duct::log::Write(::duct::log::Level::Verbose, category, formatText __VA_OPT__(, ) __VA_ARGS__)
 

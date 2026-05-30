@@ -149,7 +149,7 @@ struct alignas(16) float4x4 {
         return transform;
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: eye/center/up are named camera-space roles; swapping any pair produces a visually wrong but type-valid result — the names are the guard
     [[nodiscard]] static inline Result<float4x4> TryLookAt(float3 eye, float3 center, float3 up) {
         if (LengthSquared(center - eye) <= kEpsilon) {
             return Result<float4x4>::Err(ErrorCode::InvalidData,
@@ -185,12 +185,12 @@ struct alignas(16) float4x4 {
         return Result<float4x4>::Ok(view);
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: same as TryLookAt; thin wrapper
     [[nodiscard]] static inline float4x4 LookAt(float3 eye, float3 center, float3 up) {
         return TryLookAt(eye, center, up).Unwrap();
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: fovY/aspect/zNear/zFar are distinct projection parameters; validated at runtime (fovY in (0,pi), aspect>0, 0<zNear<zFar)
     [[nodiscard]] static inline Result<float4x4>
     TryPerspective(float fovY, float aspect, float zNear,
                    float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
@@ -219,14 +219,14 @@ struct alignas(16) float4x4 {
         return Result<float4x4>::Ok(projection);
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: thin wrapper for TryPerspective; same rationale
     [[nodiscard]] static inline float4x4
     Perspective(float fovY, float aspect, float zNear,
                 float zFar) { // NOLINT(bugprone-easily-swappable-parameters)
         return TryPerspective(fovY, aspect, zNear, zFar).Unwrap();
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: left/right/bottom/top/zNear/zFar are named orthographic frustum planes; swapping any pair inverts the projection axis
     [[nodiscard]] static inline float4x4
     Ortho(float left, float right, float bottom, float top, float zNear,
           float zFar) { // NOLINT(bugprone-easily-swappable-parameters)

@@ -347,7 +347,7 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
         {.indexOffset = 0, .indexCount = 3, .materialSlot = 0},
     };
 
-    resource::MeshResource triangleMesh(std::move(vertices), std::move(indices), math::AABB{},
+    resource::MeshResource triangleMesh(std::move(vertices), std::move(indices),
                                         std::move(subMeshes));
 
     auto writeResult = WriteSampleResources(impl, triangleMesh, whiteTex, defaultMat);

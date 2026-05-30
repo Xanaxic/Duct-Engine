@@ -22,6 +22,7 @@ add_library(duct_rhi_vulkan STATIC
     vk_shader.cpp
     vk_swapchain.h
     vk_swapchain.cpp
+    vk_sync.h
     vk_texture.h
     vk_texture.cpp
     vk_sampler.h
@@ -68,6 +69,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_shader.cpp
     vk_swapchain.h
     vk_swapchain.cpp
+    vk_sync.h
     vk_texture.h
     vk_texture.cpp
     vk_sampler.h

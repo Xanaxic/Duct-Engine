@@ -30,23 +30,6 @@ static constexpr std::uint32_t kSpirvMagicNumber = 0x07230203;
     return Result<void>::Ok();
 }
 
-static void SetShaderDebugName(VkDevice device, VkShaderModule module, const char* name) noexcept {
-    if (!name || !device || module == VK_NULL_HANDLE)
-        return;
-
-    auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
-        vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func)
-        return;
-
-    VkDebugUtilsObjectNameInfoEXT nameInfo{};
-    nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
-    nameInfo.objectType = VK_OBJECT_TYPE_SHADER_MODULE;
-    nameInfo.objectHandle = reinterpret_cast<std::uint64_t>(module);
-    nameInfo.pObjectName = name;
-    func(device, &nameInfo);
-}
-
 // ── VulkanShaderModule ───────────────────────────────────────────
 
 VulkanShaderModule::VulkanShaderModule(VkDevice device, VkShaderModule module,
@@ -104,7 +87,8 @@ auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
 
     // 3. Debug naming (best-effort)
     if (debugName) {
-        SetShaderDebugName(device, module, debugName);
+        SetDebugObjectName(device, VK_OBJECT_TYPE_SHADER_MODULE,
+                           reinterpret_cast<std::uint64_t>(module), debugName);
     }
 
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Shader module created: stage=%u, name=%s",

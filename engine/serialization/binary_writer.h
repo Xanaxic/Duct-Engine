@@ -11,7 +11,11 @@
 
 namespace duct::serial {
 
-inline constexpr std::uint32_t kBinaryFormatVersion = 1;
+// Binary format version history:
+//   v1 — initial format; checksum = additive byte sum (weak, cannot detect reordering).
+//   v2 — checksum upgraded to CRC-32/ISO-HDLC stored as uint64 (high 32 bits zero).
+//         v1 files are explicitly rejected by the reader with ErrorCode::SchemaVersionMismatch.
+inline constexpr std::uint32_t kBinaryFormatVersion = 2;
 inline constexpr std::uint32_t kBinaryMagic = 0x54435544; // "DUCT" (little-endian)
 
 struct BinaryHeader {

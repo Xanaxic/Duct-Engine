@@ -21,7 +21,7 @@ template <typename T> inline void Delete(Allocator& allocator, T*& pointer) {
 
 } // namespace duct::memory
 
-// NOLINTBEGIN(cppcoreguidelines-macro-usage)
+// NOLINTBEGIN(cppcoreguidelines-macro-usage) -- reason: placement-new macros must capture allocator and type at call site; cannot be replaced by a function template without losing the #Type debug name
 #define DUCT_NEW(allocator, Type, ...)                                                             \
     new ((allocator).Allocate(sizeof(Type), alignof(Type), #Type)) Type(__VA_ARGS__)
 

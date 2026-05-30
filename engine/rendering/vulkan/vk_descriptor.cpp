@@ -13,24 +13,6 @@ namespace duct::rhi::vulkan {
 
 // ── Helpers ──────────────────────────────────────────────────────
 
-static void SetDescriptorSetLayoutDebugName(VkDevice device, VkDescriptorSetLayout layout,
-                                            const char* name) noexcept {
-    if (!name || !device || layout == VK_NULL_HANDLE)
-        return;
-
-    auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
-        vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func)
-        return;
-
-    VkDebugUtilsObjectNameInfoEXT nameInfo{};
-    nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
-    nameInfo.objectType = VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT;
-    nameInfo.objectHandle = reinterpret_cast<std::uint64_t>(layout);
-    nameInfo.pObjectName = name;
-    func(device, &nameInfo);
-}
-
 static VkDescriptorType ToVkDescriptorType(DescriptorType type) {
     switch (type) {
     case DescriptorType::UniformBuffer:
@@ -105,7 +87,8 @@ auto VulkanDescriptorLayout::Create(VkDevice device, const DescriptorLayoutDesc&
 
     // Debug naming (best-effort).
     if (desc.debugName) {
-        SetDescriptorSetLayoutDebugName(device, layout, desc.debugName);
+        SetDebugObjectName(device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT,
+                           reinterpret_cast<std::uint64_t>(layout), desc.debugName);
     }
 
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Descriptor layout created: name=%s, bindings=%zu",
@@ -149,20 +132,28 @@ auto VulkanDescriptorPool::operator=(VulkanDescriptorPool&& other) noexcept
     return *this;
 }
 
+// ── v0 descriptor pool limits ────────────────────────────────────
+// These are conservative fixed limits for the v0 single-pool implementation.
+// Planned: replace with a growable multi-pool or bindless strategy.
+// See docs/architecture/IMPLEMENTATION_STATUS.md — Descriptor Management.
+static constexpr std::uint32_t kMaxUniformBuffersV0       = 64;
+static constexpr std::uint32_t kMaxCombinedImageSamplersV0 = 64;
+static constexpr std::uint32_t kMaxDescriptorSetsV0        = 64;
+
 auto VulkanDescriptorPool::Create(VkDevice device) -> Result<VulkanDescriptorPool> {
-    // v0: conservative pool sizes.
+    // v0: conservative fixed pool sizes — see constants above.
     std::array<VkDescriptorPoolSize, 2> poolSizes{};
-    poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    poolSizes[0].descriptorCount = 64;
-    poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSizes[1].descriptorCount = 64;
+    poolSizes[0].type            = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    poolSizes[0].descriptorCount = kMaxUniformBuffersV0;
+    poolSizes[1].type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    poolSizes[1].descriptorCount = kMaxCombinedImageSamplersV0;
 
     VkDescriptorPoolCreateInfo createInfo{};
-    createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    createInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    createInfo.maxSets = 64;
+    createInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    createInfo.flags         = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    createInfo.maxSets       = kMaxDescriptorSetsV0;
     createInfo.poolSizeCount = static_cast<std::uint32_t>(poolSizes.size());
-    createInfo.pPoolSizes = poolSizes.data();
+    createInfo.pPoolSizes    = poolSizes.data();
 
     VkDescriptorPool pool = VK_NULL_HANDLE;
     const VkResult result = vkCreateDescriptorPool(device, &createInfo, nullptr, &pool);

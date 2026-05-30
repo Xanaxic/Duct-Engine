@@ -10,7 +10,7 @@ namespace duct::memory {
 
 namespace {
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: value/alignment are distinct; AlignUp(alignment, value) would produce a wrong result
 [[nodiscard]] std::size_t AlignUp(std::size_t value, std::size_t alignment) {
     const std::size_t mask = alignment - 1U;
     return (value + mask) & ~mask;
@@ -18,7 +18,7 @@ namespace {
 
 } // namespace
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: blockSize/maxBlocks are distinct pool parameters; swapping them would produce a pool with wrong block size and capacity
 PoolAllocator::PoolAllocator(std::size_t blockSize, std::size_t maxBlocks)
     : blockSize_(std::max(blockSize, sizeof(void*))),
       userOffset_(AlignUp(sizeof(void*) + kGuardBytes, alignof(std::max_align_t))),
@@ -36,7 +36,7 @@ PoolAllocator::PoolAllocator(std::size_t blockSize, std::size_t maxBlocks)
     freeList_ = storage_.get();
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: size/alignment are distinct allocation parameters; same rationale as AlignUp above
 void* PoolAllocator::Allocate(std::size_t size, std::size_t alignment, const char* /*debugName*/) {
     DUCT_ASSERT(size <= blockSize_, "PoolAllocator allocation exceeds block size");
     DUCT_ASSERT(alignment != 0 && (alignment & (alignment - 1U)) == 0,

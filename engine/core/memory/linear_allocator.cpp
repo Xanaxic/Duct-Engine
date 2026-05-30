@@ -12,7 +12,7 @@ LinearAllocator::LinearAllocator(std::size_t capacityBytes)
     DUCT_ASSERT(capacityBytes_ > sizeof(kGuardPattern), "LinearAllocator capacity too small");
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: size/alignment are distinct allocation parameters; swapping them would produce misaligned memory
 void* LinearAllocator::Allocate(std::size_t size, std::size_t alignment,
                                 const char* /*debugName*/) {
     DUCT_ASSERT(alignment != 0 && (alignment & (alignment - 1U)) == 0,
@@ -68,7 +68,7 @@ std::size_t LinearAllocator::GetUsedBytes() const noexcept {
     return offsetBytes_;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: value/alignment are distinct; AlignUp(alignment, value) would produce a wrong result
 std::size_t LinearAllocator::AlignUp(std::size_t value, std::size_t alignment) {
     const std::size_t mask = alignment - 1U;
     return (value + mask) & ~mask;

@@ -31,47 +31,6 @@ namespace duct::rhi::vulkan {
     return flags;
 }
 
-// Find a memory type index that supports memoryTypeBits AND has ALL requiredProperties.
-[[nodiscard]] static auto FindMemoryType(VkPhysicalDevice physicalDevice,
-                                         std::uint32_t memoryTypeBits,
-                                         VkMemoryPropertyFlags requiredProperties)
-    -> Result<std::uint32_t> {
-
-    VkPhysicalDeviceMemoryProperties memProperties{};
-    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
-
-    for (std::uint32_t i = 0; i < memProperties.memoryTypeCount; ++i) {
-        const bool bitsMatch = (memoryTypeBits & (1u << i)) != 0;
-        const bool propsMatch =
-            (memProperties.memoryTypes[i].propertyFlags & requiredProperties) == requiredProperties;
-        if (bitsMatch && propsMatch) {
-            return Result<std::uint32_t>::Ok(i);
-        }
-    }
-
-    return Result<std::uint32_t>::Err(ErrorCode::OutOfGPUMemory,
-                                      "Failed to find suitable memory type for texture");
-}
-
-// Best-effort debug object naming via VK_EXT_debug_utils.
-static void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::uint64_t objectHandle,
-                               const char* name) noexcept {
-    if (!name || !device || objectHandle == 0)
-        return;
-
-    auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
-        vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func)
-        return;
-
-    VkDebugUtilsObjectNameInfoEXT nameInfo{};
-    nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
-    nameInfo.objectType = objectType;
-    nameInfo.objectHandle = objectHandle;
-    nameInfo.pObjectName = name;
-    func(device, &nameInfo);
-}
-
 // ── VulkanTexture ─────────────────────────────────────────────────
 
 VulkanTexture::VulkanTexture(VkDevice device, VkImage image, VkDeviceMemory memory,

@@ -57,7 +57,9 @@ using ExecuteCallback = std::function<Result<void>(ExecuteContext& ctx)>;
 
 class FrameGraphBuilder {
   public:
-    // Create a transient texture resource (v1: declared, not allocated).
+    // Create a transient texture resource.
+    // Current: resource is declared but not yet allocated (allocation is a no-op in v0).
+    // Planned: full transient allocation with aliasing support.
     auto CreateTexture(const FrameGraphTextureDesc& desc) -> ResourceHandle;
 
     // Import the swapchain backbuffer as an external resource.
@@ -118,8 +120,10 @@ struct PassDesc {
 
 // ── FrameGraph ───────────────────────────────────────────────────
 
-// Minimal Frame Graph — v1 adds resource declarations and ExecuteContext.
-// Compile-before-execute pattern is enforced.
+// Minimal Frame Graph (current implementation).
+// Passes execute in declaration order; no automatic barrier insertion,
+// no resource aliasing, no dead-pass culling.
+// Planned: resource declarations, ExecuteContext, and compile-time graph optimization.
 class FrameGraph {
   public:
     FrameGraph() = default;

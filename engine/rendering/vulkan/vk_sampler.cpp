@@ -72,25 +72,6 @@ namespace duct::rhi::vulkan {
     return VK_COMPARE_OP_NEVER;
 }
 
-// Best-effort debug object naming via VK_EXT_debug_utils.
-static void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::uint64_t objectHandle,
-                               const char* name) noexcept {
-    if (!name || !device || objectHandle == 0)
-        return;
-
-    auto func = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
-        vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
-    if (!func)
-        return;
-
-    VkDebugUtilsObjectNameInfoEXT nameInfo{};
-    nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
-    nameInfo.objectType = objectType;
-    nameInfo.objectHandle = objectHandle;
-    nameInfo.pObjectName = name;
-    func(device, &nameInfo);
-}
-
 // ── VulkanSampler ─────────────────────────────────────────────────
 
 VulkanSampler::VulkanSampler(VkDevice device, VkSampler sampler)

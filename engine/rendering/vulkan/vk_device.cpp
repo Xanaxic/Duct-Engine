@@ -11,6 +11,7 @@
 #include "vk_sampler.h"
 #include "vk_shader.h"
 #include "vk_swapchain.h"
+#include "vk_sync.h"
 #include "vk_texture.h"
 
 #include "engine/core/log/log.h"
@@ -540,24 +541,17 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
 
         result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
         if (result == VK_SUCCESS) {
-            VkImageMemoryBarrier barrier{};
-            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-            barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.image = impl_->swapchain_->GetCurrentImage();
-            barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            barrier.subresourceRange.baseMipLevel = 0;
-            barrier.subresourceRange.levelCount = 1;
-            barrier.subresourceRange.baseArrayLayer = 0;
-            barrier.subresourceRange.layerCount = 1;
-            barrier.srcAccessMask = 0;
-            barrier.dstAccessMask = 0;
-
-            vkCmdPipelineBarrier(cmdBuf, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                                 VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1,
-                                 &barrier);
+            // Barrier: UNDEFINED → PRESENT_SRC_KHR.
+            // srcStage/Access = NONE (image just acquired, no prior writes to wait for).
+            // dstStage/Access = NONE (present engine reads the image, no memory dependency needed).
+            const VkImageMemoryBarrier2 barrier =
+                MakeImageBarrier2(impl_->swapchain_->GetCurrentImage(),
+                                  VK_IMAGE_LAYOUT_UNDEFINED,
+                                  VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                                  VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                                  VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                                  ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
+            CmdImageBarrier2(cmdBuf, barrier);
 
             result = vkEndCommandBuffer(cmdBuf);
         }
@@ -569,23 +563,35 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
                        BuildVkErrorMessage("AbortFrame", result).c_str());
     }
 
-    VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT};
+    // Submit: wait on imageAvailableSemaphore before TOP_OF_PIPE, signal renderFinishedSem.
+    VkSemaphoreSubmitInfo waitSemInfo{};
+    waitSemInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    waitSemInfo.semaphore = frameData.imageAvailableSemaphore;
+    waitSemInfo.stageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
 
-    VkSubmitInfo submitInfo{};
-    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submitInfo.waitSemaphoreCount = 1;
-    submitInfo.pWaitSemaphores = &frameData.imageAvailableSemaphore;
-    submitInfo.pWaitDstStageMask = waitStages;
-    submitInfo.commandBufferCount = result == VK_SUCCESS ? 1u : 0u;
-    submitInfo.pCommandBuffers = result == VK_SUCCESS ? &cmdBuf : nullptr;
-    submitInfo.signalSemaphoreCount = 1;
-    submitInfo.pSignalSemaphores = &renderFinishedSem;
+    VkSemaphoreSubmitInfo signalSemInfo{};
+    signalSemInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    signalSemInfo.semaphore = renderFinishedSem;
+    signalSemInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+    VkCommandBufferSubmitInfo cmdBufInfo{};
+    cmdBufInfo.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cmdBufInfo.commandBuffer = result == VK_SUCCESS ? cmdBuf : VK_NULL_HANDLE;
+
+    VkSubmitInfo2 submitInfo2{};
+    submitInfo2.sType                    = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submitInfo2.waitSemaphoreInfoCount   = 1;
+    submitInfo2.pWaitSemaphoreInfos      = &waitSemInfo;
+    submitInfo2.commandBufferInfoCount   = result == VK_SUCCESS ? 1u : 0u;
+    submitInfo2.pCommandBufferInfos      = result == VK_SUCCESS ? &cmdBufInfo : nullptr;
+    submitInfo2.signalSemaphoreInfoCount = 1;
+    submitInfo2.pSignalSemaphoreInfos    = &signalSemInfo;
 
     const VkResult submitResult =
-        vkQueueSubmit(impl_->graphicsQueue_, 1, &submitInfo, frameData.inFlightFence);
+        vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
     if (submitResult != VK_SUCCESS) {
         DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame submit failed: %s",
-                       BuildVkErrorMessage("vkQueueSubmit", submitResult).c_str());
+                       BuildVkErrorMessage("vkQueueSubmit2", submitResult).c_str());
         if (cmdBuf != VK_NULL_HANDLE) {
             vkFreeCommandBuffers(impl_->device_, impl_->transientCommandPool_, 1, &cmdBuf);
         }
@@ -680,26 +686,38 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     // Submit command buffer.
     auto& frameData = impl_->swapchain_->GetCurrentFrame();
 
-    VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
-
     VkSemaphore renderFinishedSem = impl_->swapchain_->GetCurrentRenderFinishedSemaphore();
-
-    VkSubmitInfo submitInfo{};
-    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submitInfo.waitSemaphoreCount = 1;
-    submitInfo.pWaitSemaphores = &frameData.imageAvailableSemaphore;
-    submitInfo.pWaitDstStageMask = waitStages;
-    submitInfo.commandBufferCount = 1;
     VkCommandBuffer cmdBuf = vkCmdList->GetVkCommandBuffer();
-    submitInfo.pCommandBuffers = &cmdBuf;
-    submitInfo.signalSemaphoreCount = 1;
-    submitInfo.pSignalSemaphores = &renderFinishedSem;
+
+    // Submit: wait on imageAvailableSemaphore before COLOR_ATTACHMENT_OUTPUT, signal renderFinishedSem.
+    VkSemaphoreSubmitInfo waitSemInfo{};
+    waitSemInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    waitSemInfo.semaphore = frameData.imageAvailableSemaphore;
+    waitSemInfo.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+
+    VkSemaphoreSubmitInfo signalSemInfo{};
+    signalSemInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    signalSemInfo.semaphore = renderFinishedSem;
+    signalSemInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+    VkCommandBufferSubmitInfo cmdBufInfo{};
+    cmdBufInfo.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cmdBufInfo.commandBuffer = cmdBuf;
+
+    VkSubmitInfo2 submitInfo2{};
+    submitInfo2.sType                    = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submitInfo2.waitSemaphoreInfoCount   = 1;
+    submitInfo2.pWaitSemaphoreInfos      = &waitSemInfo;
+    submitInfo2.commandBufferInfoCount   = 1;
+    submitInfo2.pCommandBufferInfos      = &cmdBufInfo;
+    submitInfo2.signalSemaphoreInfoCount = 1;
+    submitInfo2.pSignalSemaphoreInfos    = &signalSemInfo;
 
     const VkResult submitResult =
-        vkQueueSubmit(impl_->graphicsQueue_, 1, &submitInfo, frameData.inFlightFence);
+        vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
     if (submitResult != VK_SUCCESS) {
         return Result<void>::Err(VkResultToErrorCode(submitResult),
-                                 BuildVkErrorMessage("vkQueueSubmit", submitResult));
+                                 BuildVkErrorMessage("vkQueueSubmit2", submitResult));
     }
     for (const auto& pending : vkCmdList->GetPendingTextureLayouts()) {
         SetTextureLayout(pending.first, pending.second);
@@ -1334,11 +1352,15 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
                                  BuildVkErrorMessage("vkEndCommandBuffer (CopyBuffer)", result));
     }
 
-    // Submit and wait on the persistent fence.
-    VkSubmitInfo submitInfo{};
-    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers = &cmdBuf;
+    // Submit and wait on the persistent fence (no semaphores — immediate synchronous copy).
+    VkCommandBufferSubmitInfo cmdBufInfo{};
+    cmdBufInfo.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cmdBufInfo.commandBuffer = cmdBuf;
+
+    VkSubmitInfo2 submitInfo2{};
+    submitInfo2.sType                  = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submitInfo2.commandBufferInfoCount = 1;
+    submitInfo2.pCommandBufferInfos    = &cmdBufInfo;
 
     result = vkResetFences(impl_->device_, 1, &impl_->transientFence_);
     if (result != VK_SUCCESS) {
@@ -1347,11 +1369,11 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
                                  BuildVkErrorMessage("vkResetFences (CopyBuffer)", result));
     }
 
-    result = vkQueueSubmit(impl_->graphicsQueue_, 1, &submitInfo, impl_->transientFence_);
+    result = vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, impl_->transientFence_);
     if (result != VK_SUCCESS) {
         freeCommandBuffer();
         return Result<void>::Err(VkResultToErrorCode(result),
-                                 BuildVkErrorMessage("vkQueueSubmit (CopyBuffer)", result));
+                                 BuildVkErrorMessage("vkQueueSubmit2 (CopyBuffer)", result));
     }
 
     result = vkWaitForFences(impl_->device_, 1, &impl_->transientFence_, VK_TRUE, UINT64_MAX);
@@ -1486,30 +1508,22 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     }
 
     // Barrier 1: current layout → TRANSFER_DST_OPTIMAL.
+    // If oldLayout is UNDEFINED: srcStage=NONE/srcAccess=NONE (no prior writes to wait for).
+    // If oldLayout is SHADER_READ_ONLY: srcStage=FRAGMENT_SHADER/srcAccess=SHADER_READ.
     const VkImageLayout oldLayout = dstEntry.layout;
-    const VkPipelineStageFlags srcStage = oldLayout == VK_IMAGE_LAYOUT_UNDEFINED
-                                              ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
-                                              : VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-    const VkAccessFlags srcAccess =
-        oldLayout == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_SHADER_READ_BIT;
+    const VkPipelineStageFlags2 srcStage2 = oldLayout == VK_IMAGE_LAYOUT_UNDEFINED
+                                                ? VK_PIPELINE_STAGE_2_NONE
+                                                : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    const VkAccessFlags2 srcAccess2 =
+        oldLayout == VK_IMAGE_LAYOUT_UNDEFINED ? VK_ACCESS_2_NONE : VK_ACCESS_2_SHADER_READ_BIT;
     {
-        VkImageMemoryBarrier barrier{};
-        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        barrier.oldLayout = oldLayout;
-        barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.image = dstTexture.GetVkImage();
-        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        barrier.subresourceRange.baseMipLevel = 0;
-        barrier.subresourceRange.levelCount = 1;
-        barrier.subresourceRange.baseArrayLayer = 0;
-        barrier.subresourceRange.layerCount = 1;
-        barrier.srcAccessMask = srcAccess;
-        barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-
-        vkCmdPipelineBarrier(cmdBuf, srcStage, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
-                             nullptr, 1, &barrier);
+        const VkImageMemoryBarrier2 barrier =
+            MakeImageBarrier2(dstTexture.GetVkImage(),
+                              oldLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              srcStage2,                       srcAccess2,
+                              VK_PIPELINE_STAGE_2_COPY_BIT,   VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                              ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
+        CmdImageBarrier2(cmdBuf, barrier);
     }
 
     // Copy buffer to image.
@@ -1535,24 +1549,14 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     // Barrier 2: TRANSFER_DST_OPTIMAL → SHADER_READ_ONLY_OPTIMAL.
     {
-        VkImageMemoryBarrier barrier{};
-        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.image = dstTexture.GetVkImage();
-        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        barrier.subresourceRange.baseMipLevel = 0;
-        barrier.subresourceRange.levelCount = 1;
-        barrier.subresourceRange.baseArrayLayer = 0;
-        barrier.subresourceRange.layerCount = 1;
-        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-
-        vkCmdPipelineBarrier(cmdBuf, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1,
-                             &barrier);
+        const VkImageMemoryBarrier2 barrier =
+            MakeImageBarrier2(dstTexture.GetVkImage(),
+                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                              VK_PIPELINE_STAGE_2_COPY_BIT,            VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                              VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT,
+                              ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
+        CmdImageBarrier2(cmdBuf, barrier);
     }
 
     result = vkEndCommandBuffer(cmdBuf);
@@ -1563,11 +1567,15 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
             BuildVkErrorMessage("vkEndCommandBuffer (CopyBufferToTexture)", result));
     }
 
-    // Submit and wait.
-    VkSubmitInfo submitInfo{};
-    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers = &cmdBuf;
+    // Submit and wait (no semaphores — immediate synchronous copy).
+    VkCommandBufferSubmitInfo cmdBufInfo2{};
+    cmdBufInfo2.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cmdBufInfo2.commandBuffer = cmdBuf;
+
+    VkSubmitInfo2 submitInfo2{};
+    submitInfo2.sType                  = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submitInfo2.commandBufferInfoCount = 1;
+    submitInfo2.pCommandBufferInfos    = &cmdBufInfo2;
 
     result = vkResetFences(impl_->device_, 1, &impl_->transientFence_);
     if (result != VK_SUCCESS) {
@@ -1577,12 +1585,12 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
             BuildVkErrorMessage("vkResetFences (CopyBufferToTexture)", result));
     }
 
-    result = vkQueueSubmit(impl_->graphicsQueue_, 1, &submitInfo, impl_->transientFence_);
+    result = vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, impl_->transientFence_);
     if (result != VK_SUCCESS) {
         freeCommandBuffer();
         return Result<void>::Err(
             VkResultToErrorCode(result),
-            BuildVkErrorMessage("vkQueueSubmit (CopyBufferToTexture)", result));
+            BuildVkErrorMessage("vkQueueSubmit2 (CopyBufferToTexture)", result));
     }
 
     result = vkWaitForFences(impl_->device_, 1, &impl_->transientFence_, VK_TRUE, UINT64_MAX);

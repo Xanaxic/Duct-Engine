@@ -47,7 +47,9 @@ static void TestMeshRendererCacheNotSerialized() {
 
     duct::scene::MeshRenderer original;
     original.meshRef.assetId = duct::core::AssetId{1, 1};
-    original.meshRef.CacheHandle({42, 5}); // set cache
+    original.meshRef.CacheHandle({42, 5}); // set cache on meshRef
+    original.materialRef.assetId = duct::core::AssetId{2, 2};
+    original.materialRef.CacheHandle({99, 7}); // set cache on materialRef too
 
     duct::serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
@@ -59,9 +61,11 @@ static void TestMeshRendererCacheNotSerialized() {
     duct::scene::MeshRenderer loaded;
     assert(reader.ReadObject(&loaded, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
 
-    // AssetId should survive, but cache should be null (cleared by memset in ReadPropertyValue)
+    // AssetIds should survive, but both caches must be null (cleared by memset in ReadPropertyValue)
     assert((loaded.meshRef.assetId == duct::core::AssetId{1, 1}));
     assert(loaded.meshRef.GetCachedHandle().IsNull());
+    assert((loaded.materialRef.assetId == duct::core::AssetId{2, 2}));
+    assert(loaded.materialRef.GetCachedHandle().IsNull());
 }
 
 static void TestSceneSaveLoadWithMeshRenderer() {

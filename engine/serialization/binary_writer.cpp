@@ -1,5 +1,6 @@
 #include "binary_writer.h"
 
+#include "engine/core/hash/crc32.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/error/assert.h"
@@ -171,11 +172,11 @@ auto BinaryWriter::EndDocument() -> std::vector<std::byte> {
     impl_->buffer.insert(impl_->buffer.begin() + static_cast<std::ptrdiff_t>(dataSectionStart),
                          ocBytes, ocBytes + 4);
 
-    std::uint64_t checksum = 0;
-    for (std::size_t i = headerEnd; i < impl_->buffer.size(); ++i) {
-        checksum += static_cast<std::uint64_t>(impl_->buffer[i]);
-    }
-    WriteU64(checksum);
+    // CRC-32/ISO-HDLC over all bytes after the header (type table + object count + object data).
+    // Stored as uint64 with high 32 bits zero to keep the 8-byte footer width unchanged.
+    const auto crc = duct::core::Crc32(impl_->buffer.data() + headerEnd,
+                                        impl_->buffer.size() - headerEnd);
+    WriteU64(static_cast<std::uint64_t>(crc));
 
     return std::move(impl_->buffer);
 }
