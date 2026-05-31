@@ -49,29 +49,6 @@ namespace duct::rhi::vulkan {
     return VK_SAMPLER_ADDRESS_MODE_REPEAT;
 }
 
-// Convert RHI CompareOp to Vulkan VkCompareOp.
-[[nodiscard]] static VkCompareOp ConvertCompareOp(CompareOp op) noexcept {
-    switch (op) {
-    case CompareOp::Never:
-        return VK_COMPARE_OP_NEVER;
-    case CompareOp::Less:
-        return VK_COMPARE_OP_LESS;
-    case CompareOp::Equal:
-        return VK_COMPARE_OP_EQUAL;
-    case CompareOp::LessOrEqual:
-        return VK_COMPARE_OP_LESS_OR_EQUAL;
-    case CompareOp::Greater:
-        return VK_COMPARE_OP_GREATER;
-    case CompareOp::NotEqual:
-        return VK_COMPARE_OP_NOT_EQUAL;
-    case CompareOp::GreaterOrEqual:
-        return VK_COMPARE_OP_GREATER_OR_EQUAL;
-    case CompareOp::Always:
-        return VK_COMPARE_OP_ALWAYS;
-    }
-    return VK_COMPARE_OP_NEVER;
-}
-
 // ── VulkanSampler ─────────────────────────────────────────────────
 
 VulkanSampler::VulkanSampler(VkDevice device, VkSampler sampler)

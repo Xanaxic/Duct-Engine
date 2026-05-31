@@ -130,6 +130,8 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType,
         return VK_FORMAT_R8G8B8A8_SRGB;
     case Format::R16G16B16A16_SFloat:
         return VK_FORMAT_R16G16B16A16_SFLOAT;
+    case Format::D32_SFloat:
+        return VK_FORMAT_D32_SFLOAT;
     case Format::Undefined:
         break;
     }
@@ -150,6 +152,8 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType,
         return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     case ResourceState::Present:
         return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    case ResourceState::DepthAttachment:
+        return VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     case ResourceState::VertexBuffer:
     case ResourceState::IndexBuffer:
         break;
@@ -176,6 +180,9 @@ PipelineStageForLayout2(VkImageLayout layout) noexcept {
         return VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
     case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
         return VK_PIPELINE_STAGE_2_NONE;
+    case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
+        return VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+               VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     default:
         return VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     }
@@ -193,6 +200,9 @@ PipelineStageForLayout2(VkImageLayout layout) noexcept {
         return VK_ACCESS_2_TRANSFER_WRITE_BIT;
     case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
         return VK_ACCESS_2_TRANSFER_READ_BIT;
+    case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
+        return VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+               VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     default:
         return VK_ACCESS_2_NONE;
     }
@@ -281,6 +291,30 @@ PipelineStageForLayout2(VkImageLayout layout) noexcept {
         flags |= VK_SHADER_STAGE_COMPUTE_BIT;
     }
     return flags;
+}
+
+// Convert RHI CompareOp to Vulkan VkCompareOp.
+// Shared by vk_sampler.cpp and the depth pipeline path.
+[[nodiscard]] inline VkCompareOp ConvertCompareOp(CompareOp op) noexcept {
+    switch (op) {
+    case CompareOp::Never:
+        return VK_COMPARE_OP_NEVER;
+    case CompareOp::Less:
+        return VK_COMPARE_OP_LESS;
+    case CompareOp::Equal:
+        return VK_COMPARE_OP_EQUAL;
+    case CompareOp::LessOrEqual:
+        return VK_COMPARE_OP_LESS_OR_EQUAL;
+    case CompareOp::Greater:
+        return VK_COMPARE_OP_GREATER;
+    case CompareOp::NotEqual:
+        return VK_COMPARE_OP_NOT_EQUAL;
+    case CompareOp::GreaterOrEqual:
+        return VK_COMPARE_OP_GREATER_OR_EQUAL;
+    case CompareOp::Always:
+        return VK_COMPARE_OP_ALWAYS;
+    }
+    return VK_COMPARE_OP_NEVER;
 }
 
 } // namespace duct::rhi::vulkan

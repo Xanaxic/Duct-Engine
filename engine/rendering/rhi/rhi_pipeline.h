@@ -38,6 +38,13 @@ struct VertexBufferLayoutDesc {
     std::span<const VertexAttributeDesc> attributes{};
 };
 
+struct DepthStencilState {
+    bool depthTestEnable = false;
+    bool depthWriteEnable = false;
+    CompareOp depthCompareOp = CompareOp::Less;
+    Format depthAttachmentFormat = Format::Undefined;
+};
+
 struct GraphicsPipelineDesc {
     ShaderHandle vertexShader{};
     ShaderHandle fragmentShader{};
@@ -45,6 +52,7 @@ struct GraphicsPipelineDesc {
     Format colorAttachmentFormat = Format::Undefined;
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
     std::span<const VertexBufferLayoutDesc> vertexBuffers{};
+    DepthStencilState depthStencil{};
     const char* debugName = nullptr;
 };
 
@@ -118,10 +126,31 @@ struct GraphicsPipelineDesc {
             ErrorCode::InvalidData,
             "GraphicsPipelineDesc: colorAttachmentFormat must not be Undefined");
     }
+    if (IsDepthFormat(desc.colorAttachmentFormat)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "GraphicsPipelineDesc: colorAttachmentFormat must be a color "
+                                 "format");
+    }
     for (const auto& vb : desc.vertexBuffers) {
         auto vbResult = Validate(vb);
         if (vbResult.IsErr())
             return vbResult;
+    }
+    // Depth-stencil state validation.
+    if (desc.depthStencil.depthTestEnable || desc.depthStencil.depthWriteEnable) {
+        if (!IsDepthFormat(desc.depthStencil.depthAttachmentFormat)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "GraphicsPipelineDesc: depthTestEnable/depthWriteEnable requires a depth "
+                "depthAttachmentFormat");
+        }
+    }
+    if (desc.depthStencil.depthAttachmentFormat != Format::Undefined) {
+        if (!IsDepthFormat(desc.depthStencil.depthAttachmentFormat)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "GraphicsPipelineDesc: depthAttachmentFormat must be a depth format or Undefined");
+        }
     }
     return Result<void>::Ok();
 }

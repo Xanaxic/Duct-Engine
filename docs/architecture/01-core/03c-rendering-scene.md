@@ -35,9 +35,12 @@ Scene preview 由 `engine/application/scene_preview_render_path.*` 负责，它�
 `scene_renderer::RenderCameraSystem` 转换为 renderer view data。
 
 Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneColor texture
-(`R16G16B16A16_SFloat`) -> `tonemap` graphics pass -> swapchain。Scene Renderer 仍只负责
-生成 scene draw data 和执行 scene draw；tonemap shader、descriptor/sampler、swapchain 输出
-由 `duct_postprocess` 和 application render path 组合负责。
+(`R16G16B16A16_SFloat`) -> `tonemap` graphics pass -> swapchain。`scene_color` pass 同时
+绑定一个 `D32_SFloat` SceneDepth texture（由 `ScenePreviewRenderPath` 拥有，与 SceneColor
+同步创建/销毁/重建），启用 depth test + depth write（`CompareOp::Less`，clear depth = 1.0，
+store = DontCare）。Scene Renderer 仍只负责生成 scene draw data 和执行 scene draw；
+tonemap shader、descriptor/sampler、swapchain 输出由 `duct_postprocess` 和 application
+render path 组合负责。Tonemap pass 保持 color-only，不受 depth 影响。
 
 ---
 

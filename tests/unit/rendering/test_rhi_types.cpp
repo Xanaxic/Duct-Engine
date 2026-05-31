@@ -55,6 +55,20 @@ void TestFormatEnum() {
     assert(static_cast<int>(Format::R8G8B8A8_SRGB) == 4);
 }
 
+void TestIsDepthFormat() {
+    using duct::rhi::Format;
+    using duct::rhi::IsDepthFormat;
+    // D32_SFloat is the only depth format.
+    assert(IsDepthFormat(Format::D32_SFloat));
+    // Color formats are not depth.
+    assert(!IsDepthFormat(Format::Undefined));
+    assert(!IsDepthFormat(Format::B8G8R8A8_UNorm));
+    assert(!IsDepthFormat(Format::R8G8B8A8_UNorm));
+    assert(!IsDepthFormat(Format::B8G8R8A8_SRGB));
+    assert(!IsDepthFormat(Format::R8G8B8A8_SRGB));
+    assert(!IsDepthFormat(Format::R16G16B16A16_SFloat));
+}
+
 void TestPresentModeEnum() {
     using duct::rhi::PresentMode;
     assert(static_cast<int>(PresentMode::Immediate) == 0);
@@ -207,6 +221,7 @@ int main() {
     TestRHIConfigCustom();
     TestBackendEnum();
     TestFormatEnum();
+    TestIsDepthFormat();
     TestPresentModeEnum();
     TestBackendName();
     TestVertexFormatEnum();

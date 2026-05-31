@@ -48,10 +48,23 @@ struct RenderingColorAttachment {
     ResourceState finalState = ResourceState::Present;
 };
 
+// Depth attachment for dynamic rendering.
+// target.kind must be Texture; Swapchain is invalid for depth.
+struct RenderingDepthAttachment {
+    RenderingAttachmentTarget target{};
+    Format format = Format::Undefined;
+    float clearDepth = 1.0f;
+    LoadOp loadOp = LoadOp::Clear;
+    StoreOp storeOp = StoreOp::DontCare;
+    ResourceState finalState = ResourceState::DepthAttachment;
+};
+
 // Rendering info passed to BeginRendering.
-// v0: single color attachment, no depth.
+// hasDepth = false keeps the exact current color-only behavior.
 struct RenderingInfo {
     RenderingColorAttachment colorAttachment{};
+    bool hasDepth = false;
+    RenderingDepthAttachment depthAttachment{};
     std::uint32_t renderWidth = 0;
     std::uint32_t renderHeight = 0;
 };

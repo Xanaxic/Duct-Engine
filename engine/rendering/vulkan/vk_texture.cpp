@@ -28,6 +28,8 @@ namespace duct::rhi::vulkan {
         flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if (HasAnyFlag(usage, TextureUsage::ColorAttachment))
         flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    if (HasAnyFlag(usage, TextureUsage::DepthStencilAttachment))
+        flags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     return flags;
 }
 
@@ -117,7 +119,8 @@ auto VulkanTexture::Create(VkPhysicalDevice physicalDevice, VkDevice device,
 
     // 5. Convert usage flags
     const auto supportedUsage = TextureUsage::Sampled | TextureUsage::TransferDst |
-                                TextureUsage::TransferSrc | TextureUsage::ColorAttachment;
+                                TextureUsage::TransferSrc | TextureUsage::ColorAttachment |
+                                TextureUsage::DepthStencilAttachment;
     if ((desc.usage & ~supportedUsage) != TextureUsage::None) {
         return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
                                           "VulkanTexture: unsupported texture usage");
@@ -194,7 +197,8 @@ auto VulkanTexture::Create(VkPhysicalDevice physicalDevice, VkDevice device,
     viewInfo.image = image;
     viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
     viewInfo.format = vkFormat;
-    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    viewInfo.subresourceRange.aspectMask =
+        IsDepthFormat(desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
     viewInfo.subresourceRange.baseMipLevel = 0;
     viewInfo.subresourceRange.levelCount = 1;
     viewInfo.subresourceRange.baseArrayLayer = 0;

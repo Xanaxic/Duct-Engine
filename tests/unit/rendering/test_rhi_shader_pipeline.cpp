@@ -214,6 +214,18 @@ void TestGraphicsPipelineDescUndefinedFormat() {
     assert(result.IsErr());
 }
 
+void TestGraphicsPipelineDescDepthFormatAsColorFails() {
+    duct::rhi::GraphicsPipelineDesc desc{
+        .vertexShader = duct::rhi::ShaderHandle(0, 0),
+        .fragmentShader = duct::rhi::ShaderHandle(1, 0),
+        .pipelineLayout = duct::rhi::PipelineHandle(0, 0),
+        .colorAttachmentFormat = duct::rhi::Format::D32_SFloat,
+    };
+    auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
 void TestGraphicsPipelineDescDefaultTopology() {
     duct::rhi::GraphicsPipelineDesc desc;
     assert(desc.topology == duct::rhi::PrimitiveTopology::TriangleList);
@@ -222,6 +234,94 @@ void TestGraphicsPipelineDescDefaultTopology() {
 void TestPipelineLayoutDescDefaults() {
     duct::rhi::PipelineLayoutDesc desc;
     assert(desc.debugName == nullptr);
+}
+
+// ── DepthStencilState / GraphicsPipelineDesc depth tests ────────────
+
+void TestDepthStencilStateDefaults() {
+    const duct::rhi::DepthStencilState ds;
+    assert(!ds.depthTestEnable);
+    assert(!ds.depthWriteEnable);
+    assert(ds.depthCompareOp == duct::rhi::CompareOp::Less);
+    assert(ds.depthAttachmentFormat == duct::rhi::Format::Undefined);
+}
+
+void TestGraphicsPipelineDescDefaultDepthOff() {
+    // Default desc has depth off; depthAttachmentFormat is Undefined.
+    const duct::rhi::GraphicsPipelineDesc desc;
+    assert(!desc.depthStencil.depthTestEnable);
+    assert(!desc.depthStencil.depthWriteEnable);
+    assert(desc.depthStencil.depthAttachmentFormat == duct::rhi::Format::Undefined);
+}
+
+void TestDepthTestEnabledWithUndefinedFormatFails() {
+    duct::rhi::GraphicsPipelineDesc desc{
+        .vertexShader = duct::rhi::ShaderHandle(0, 0),
+        .fragmentShader = duct::rhi::ShaderHandle(1, 0),
+        .pipelineLayout = duct::rhi::PipelineHandle(0, 0),
+        .colorAttachmentFormat = duct::rhi::Format::B8G8R8A8_UNorm,
+    };
+    desc.depthStencil.depthTestEnable = true;
+    // depthAttachmentFormat stays Undefined
+    auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestDepthTestEnabledWithColorFormatFails() {
+    duct::rhi::GraphicsPipelineDesc desc{
+        .vertexShader = duct::rhi::ShaderHandle(0, 0),
+        .fragmentShader = duct::rhi::ShaderHandle(1, 0),
+        .pipelineLayout = duct::rhi::PipelineHandle(0, 0),
+        .colorAttachmentFormat = duct::rhi::Format::B8G8R8A8_UNorm,
+    };
+    desc.depthStencil.depthTestEnable = true;
+    desc.depthStencil.depthAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm;
+    auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestDepthWriteEnabledWithUndefinedFormatFails() {
+    duct::rhi::GraphicsPipelineDesc desc{
+        .vertexShader = duct::rhi::ShaderHandle(0, 0),
+        .fragmentShader = duct::rhi::ShaderHandle(1, 0),
+        .pipelineLayout = duct::rhi::PipelineHandle(0, 0),
+        .colorAttachmentFormat = duct::rhi::Format::B8G8R8A8_UNorm,
+    };
+    desc.depthStencil.depthWriteEnable = true;
+    auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestDepthTestAndWriteWithD32SFloatIsValid() {
+    duct::rhi::GraphicsPipelineDesc desc{
+        .vertexShader = duct::rhi::ShaderHandle(0, 0),
+        .fragmentShader = duct::rhi::ShaderHandle(1, 0),
+        .pipelineLayout = duct::rhi::PipelineHandle(0, 0),
+        .colorAttachmentFormat = duct::rhi::Format::R16G16B16A16_SFloat,
+    };
+    desc.depthStencil.depthTestEnable = true;
+    desc.depthStencil.depthWriteEnable = true;
+    desc.depthStencil.depthCompareOp = duct::rhi::CompareOp::Less;
+    desc.depthStencil.depthAttachmentFormat = duct::rhi::Format::D32_SFloat;
+    auto result = duct::rhi::Validate(desc);
+    assert(result.IsOk());
+}
+
+void TestDepthAttachmentFormatColorFormatFails() {
+    // depthAttachmentFormat set to a color format (not Undefined, not depth) must fail.
+    duct::rhi::GraphicsPipelineDesc desc{
+        .vertexShader = duct::rhi::ShaderHandle(0, 0),
+        .fragmentShader = duct::rhi::ShaderHandle(1, 0),
+        .pipelineLayout = duct::rhi::PipelineHandle(0, 0),
+        .colorAttachmentFormat = duct::rhi::Format::B8G8R8A8_UNorm,
+    };
+    desc.depthStencil.depthAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm;
+    auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 } // namespace
@@ -245,7 +345,15 @@ int main() {
     TestGraphicsPipelineDescValid();
     TestGraphicsPipelineDescInvalidShader();
     TestGraphicsPipelineDescUndefinedFormat();
+    TestGraphicsPipelineDescDepthFormatAsColorFails();
     TestGraphicsPipelineDescDefaultTopology();
     TestPipelineLayoutDescDefaults();
+    TestDepthStencilStateDefaults();
+    TestGraphicsPipelineDescDefaultDepthOff();
+    TestDepthTestEnabledWithUndefinedFormatFails();
+    TestDepthTestEnabledWithColorFormatFails();
+    TestDepthWriteEnabledWithUndefinedFormatFails();
+    TestDepthTestAndWriteWithD32SFloatIsValid();
+    TestDepthAttachmentFormatColorFormatFails();
     return 0;
 }

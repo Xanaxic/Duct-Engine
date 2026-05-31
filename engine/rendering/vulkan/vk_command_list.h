@@ -2,9 +2,13 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_rendering.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/rhi/rhi_types.h"
 
 #include <vulkan/vulkan.h>
 
+#include <cmath>
 #include <optional>
 #include <span>
 #include <utility>
@@ -26,6 +30,118 @@ namespace detail {
         }
     }
     return std::nullopt;
+}
+
+// Returns VK_IMAGE_ASPECT_DEPTH_BIT for depth formats, VK_IMAGE_ASPECT_COLOR_BIT otherwise.
+[[nodiscard]] inline VkImageAspectFlags DepthAspectForFormat(Format format) noexcept {
+    return IsDepthFormat(format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+}
+
+[[nodiscard]] inline auto ValidateRenderingInfo(const RenderingInfo& info) -> Result<void> {
+    if (info.colorAttachment.format == Format::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: color attachment format is undefined");
+    }
+    if (IsDepthFormat(info.colorAttachment.format)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: color attachment format must be a color format");
+    }
+    if (info.renderWidth == 0 || info.renderHeight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: render extent must be non-zero");
+    }
+    if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture &&
+        info.colorAttachment.finalState == ResourceState::Present) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: texture target finalState must not be Present");
+    }
+    if (info.colorAttachment.finalState == ResourceState::DepthAttachment) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: color attachment finalState must not be "
+                                 "DepthAttachment");
+    }
+    return Result<void>::Ok();
+}
+
+// Validate the depth attachment fields against an already-fetched TextureInfo.
+// Does NOT require a live device — all checks are pure data comparisons.
+[[nodiscard]] inline auto ValidateDepthAttachment(const RenderingInfo& info,
+                                                  const TextureInfo& depthTextureInfo)
+    -> Result<void> {
+    // target.kind must be Texture (Swapchain rejected).
+    if (info.depthAttachment.target.kind != RenderingAttachmentTargetKind::Texture) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: depth attachment target must be Texture, "
+                                 "not Swapchain");
+    }
+    // depthAttachment.format must be a depth format.
+    if (!IsDepthFormat(info.depthAttachment.format)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: depth attachment format must be a depth format");
+    }
+    // depthTextureInfo.usage must be exactly DepthStencilAttachment in B26.
+    if (depthTextureInfo.usage != TextureUsage::DepthStencilAttachment) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BeginRendering: depth texture usage must be exactly DepthStencilAttachment");
+    }
+    // depthTextureInfo.format must equal depthAttachment.format.
+    if (depthTextureInfo.format != info.depthAttachment.format) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BeginRendering: depth texture format does not match depth attachment format");
+    }
+    // renderWidth <= depthTextureInfo.width AND renderHeight <= depthTextureInfo.height.
+    if (info.renderWidth > depthTextureInfo.width || info.renderHeight > depthTextureInfo.height) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: render extent exceeds depth texture extent");
+    }
+    // clearDepth must be finite and in [0.0, 1.0].
+    if (!std::isfinite(info.depthAttachment.clearDepth)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: clearDepth must be finite");
+    }
+    if (info.depthAttachment.clearDepth < 0.0f || info.depthAttachment.clearDepth > 1.0f) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: clearDepth must be in [0.0, 1.0]");
+    }
+    // finalState must be exactly ResourceState::DepthAttachment.
+    if (info.depthAttachment.finalState != ResourceState::DepthAttachment) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BeginRendering: depth attachment finalState must be DepthAttachment");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto ValidateRenderingPipelineCompatibility(
+    VkFormat renderingColorFormat,
+    bool renderingHasDepth,
+    VkFormat renderingDepthFormat,
+    VkFormat pipelineColorFormat,
+    VkFormat pipelineDepthFormat) -> Result<void> {
+    if (renderingColorFormat != pipelineColorFormat) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetPipeline: pipeline color attachment format does not match active rendering");
+    }
+    if (renderingHasDepth) {
+        if (pipelineDepthFormat == VK_FORMAT_UNDEFINED) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "SetPipeline: active rendering has depth but pipeline has no depth format");
+        }
+        if (renderingDepthFormat != pipelineDepthFormat) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "SetPipeline: pipeline depth attachment format does not match active rendering");
+        }
+    } else if (pipelineDepthFormat != VK_FORMAT_UNDEFINED) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetPipeline: pipeline declares depth but active rendering has no depth attachment");
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace detail
@@ -82,13 +198,26 @@ class VulkanCommandList final : public RHICommandList {
     VkImage currentImage_ = VK_NULL_HANDLE;
     VkImageView currentImageView_ = VK_NULL_HANDLE;
     VkExtent2D swapchainExtent_{};
+    // Color active target
     ActiveTargetKind activeTargetKind_ = ActiveTargetKind::None;
     TextureHandle activeTexture_{};
     VkImage activeImage_ = VK_NULL_HANDLE;
     VkImageLayout activeFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+    // Depth active target (independent of color)
+    bool activeHasDepth_ = false;
+    VkImage activeDepthImage_ = VK_NULL_HANDLE;
+    TextureHandle activeDepthTexture_{};
+    VkImageLayout activeDepthFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
     std::vector<std::pair<TextureHandle, VkImageLayout>> pendingTextureLayouts_;
+    VkFormat activeColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    VkFormat activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    bool hasBoundGraphicsPipeline_ = false;
+    VkFormat boundPipelineColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    VkFormat boundPipelineDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     bool isRecording_ = false;
     bool isInRendering_ = false;
+
+    [[nodiscard]] auto ValidateBoundGraphicsPipelineForActiveRendering() const -> Result<void>;
 };
 
 } // namespace duct::rhi::vulkan

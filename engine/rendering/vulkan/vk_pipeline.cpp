@@ -99,17 +99,27 @@ void VulkanPipelineLayout::Destroy() noexcept {
 
 // ── VulkanGraphicsPipeline ────────────────────────────────────────
 
-VulkanGraphicsPipeline::VulkanGraphicsPipeline(VkDevice device, VkPipeline pipeline)
-    : device_(device), pipeline_(pipeline) {}
+VulkanGraphicsPipeline::VulkanGraphicsPipeline(VkDevice device, VkPipeline pipeline,
+                                               VkFormat colorAttachmentFormat,
+                                               VkFormat depthAttachmentFormat)
+    : device_(device),
+      pipeline_(pipeline),
+      colorAttachmentFormat_(colorAttachmentFormat),
+      depthAttachmentFormat_(depthAttachmentFormat) {}
 
 VulkanGraphicsPipeline::~VulkanGraphicsPipeline() {
     Destroy();
 }
 
 VulkanGraphicsPipeline::VulkanGraphicsPipeline(VulkanGraphicsPipeline&& other) noexcept
-    : device_(other.device_), pipeline_(other.pipeline_) {
+    : device_(other.device_),
+      pipeline_(other.pipeline_),
+      colorAttachmentFormat_(other.colorAttachmentFormat_),
+      depthAttachmentFormat_(other.depthAttachmentFormat_) {
     other.device_ = VK_NULL_HANDLE;
     other.pipeline_ = VK_NULL_HANDLE;
+    other.colorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    other.depthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
 }
 
 auto VulkanGraphicsPipeline::operator=(VulkanGraphicsPipeline&& other) noexcept
@@ -118,8 +128,12 @@ auto VulkanGraphicsPipeline::operator=(VulkanGraphicsPipeline&& other) noexcept
         Destroy();
         device_ = other.device_;
         pipeline_ = other.pipeline_;
+        colorAttachmentFormat_ = other.colorAttachmentFormat_;
+        depthAttachmentFormat_ = other.depthAttachmentFormat_;
         other.device_ = VK_NULL_HANDLE;
         other.pipeline_ = VK_NULL_HANDLE;
+        other.colorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+        other.depthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     }
     return *this;
 }
@@ -190,6 +204,9 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     renderingInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     renderingInfo.colorAttachmentCount = 1;
     renderingInfo.pColorAttachmentFormats = &info.colorAttachmentFormat;
+    if (info.depthAttachmentFormat != VK_FORMAT_UNDEFINED) {
+        renderingInfo.depthAttachmentFormat = info.depthAttachmentFormat;
+    }
 
     // Dynamic state (viewport + scissor)
     std::array<VkDynamicState, 2> dynamicStates = {
@@ -225,6 +242,17 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     multisampling.sampleShadingEnable = VK_FALSE;
 
+    // Depth-stencil state (optional — only when depthAttachmentFormat is set).
+    VkPipelineDepthStencilStateCreateInfo depthStencil{};
+    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = info.depthTestEnable ? VK_TRUE : VK_FALSE;
+    depthStencil.depthWriteEnable = info.depthWriteEnable ? VK_TRUE : VK_FALSE;
+    depthStencil.depthCompareOp = info.depthCompareOp;
+    depthStencil.depthBoundsTestEnable = VK_FALSE;
+    depthStencil.stencilTestEnable = VK_FALSE;
+    depthStencil.minDepthBounds = 0.0f;
+    depthStencil.maxDepthBounds = 1.0f;
+
     // Color blend state (single attachment, no blending)
     VkPipelineColorBlendAttachmentState colorBlendAttachment{};
     colorBlendAttachment.blendEnable = VK_FALSE;
@@ -248,7 +276,8 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     pipelineInfo.pViewportState = &viewportState;
     pipelineInfo.pRasterizationState = &rasterizer;
     pipelineInfo.pMultisampleState = &multisampling;
-    pipelineInfo.pDepthStencilState = nullptr; // No depth for v0
+    pipelineInfo.pDepthStencilState =
+        (info.depthAttachmentFormat != VK_FORMAT_UNDEFINED) ? &depthStencil : nullptr;
     pipelineInfo.pColorBlendState = &colorBlending;
     pipelineInfo.pDynamicState = &dynamicState;
     pipelineInfo.layout = info.pipelineLayout;
@@ -274,7 +303,8 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Graphics pipeline created: name=%s",
                    info.debugName ? info.debugName : "(unnamed)");
 
-    return Result<VulkanGraphicsPipeline>::Ok(VulkanGraphicsPipeline(info.device, pipeline));
+    return Result<VulkanGraphicsPipeline>::Ok(VulkanGraphicsPipeline(
+        info.device, pipeline, info.colorAttachmentFormat, info.depthAttachmentFormat));
 }
 
 // ── Destroy ───────────────────────────────────────────────────────
@@ -285,6 +315,8 @@ void VulkanGraphicsPipeline::Destroy() noexcept {
     }
     device_ = VK_NULL_HANDLE;
     pipeline_ = VK_NULL_HANDLE;
+    colorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    depthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
 }
 
 } // namespace duct::rhi::vulkan

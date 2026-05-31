@@ -161,6 +161,96 @@ void TestHdrSceneColorTextureDescIsValid() {
     assert(result.IsOk());
 }
 
+// --- Depth TextureDesc validation tests ---
+
+void TestDepthFormatExactlyDepthStencilAttachmentIsValid() {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 1920;
+    desc.height = 1080;
+    desc.format = duct::rhi::Format::D32_SFloat;
+    desc.usage = duct::rhi::TextureUsage::DepthStencilAttachment;
+    const auto result = duct::rhi::Validate(desc);
+    assert(result.IsOk());
+}
+
+void TestDepthFormatWithColorAttachmentFails() {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 1920;
+    desc.height = 1080;
+    desc.format = duct::rhi::Format::D32_SFloat;
+    desc.usage = duct::rhi::TextureUsage::ColorAttachment;
+    const auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestDepthFormatWithDepthAndSampledFails() {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 1920;
+    desc.height = 1080;
+    desc.format = duct::rhi::Format::D32_SFloat;
+    desc.usage =
+        duct::rhi::TextureUsage::DepthStencilAttachment | duct::rhi::TextureUsage::Sampled;
+    const auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestDepthFormatWithSampledOnlyFails() {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 1920;
+    desc.height = 1080;
+    desc.format = duct::rhi::Format::D32_SFloat;
+    desc.usage = duct::rhi::TextureUsage::Sampled;
+    const auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestDepthFormatWithTransferSrcFails() {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 1920;
+    desc.height = 1080;
+    desc.format = duct::rhi::Format::D32_SFloat;
+    desc.usage = duct::rhi::TextureUsage::TransferSrc;
+    const auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestDepthFormatWithTransferDstFails() {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 1920;
+    desc.height = 1080;
+    desc.format = duct::rhi::Format::D32_SFloat;
+    desc.usage = duct::rhi::TextureUsage::TransferDst;
+    const auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestDepthFormatWithStorageFails() {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 1920;
+    desc.height = 1080;
+    desc.format = duct::rhi::Format::D32_SFloat;
+    desc.usage = duct::rhi::TextureUsage::Storage;
+    const auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+void TestColorFormatWithDepthStencilAttachmentFails() {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 1920;
+    desc.height = 1080;
+    desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    desc.usage = duct::rhi::TextureUsage::DepthStencilAttachment;
+    const auto result = duct::rhi::Validate(desc);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
 // --- SamplerDesc validation tests ---
 
 void TestValidSamplerDesc() {
@@ -282,6 +372,14 @@ int main() {
     TestTexture2DDepthGreaterThanOneFails();
     TestTextureDebugNameNullptrIsValid();
     TestHdrSceneColorTextureDescIsValid();
+    TestDepthFormatExactlyDepthStencilAttachmentIsValid();
+    TestDepthFormatWithColorAttachmentFails();
+    TestDepthFormatWithDepthAndSampledFails();
+    TestDepthFormatWithSampledOnlyFails();
+    TestDepthFormatWithTransferSrcFails();
+    TestDepthFormatWithTransferDstFails();
+    TestDepthFormatWithStorageFails();
+    TestColorFormatWithDepthStencilAttachmentFails();
     TestValidSamplerDesc();
     TestNegativeAnisotropyFails();
     TestNanMipLodBiasFails();

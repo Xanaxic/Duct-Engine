@@ -84,6 +84,27 @@ void TestRenderingInfoTextureTarget() {
     assert(info.colorAttachment.format == duct::rhi::Format::R16G16B16A16_SFloat);
 }
 
+void TestRenderingDepthAttachmentDefaults() {
+    const duct::rhi::RenderingDepthAttachment depth;
+    assert(depth.format == duct::rhi::Format::Undefined);
+    assert(depth.clearDepth == 1.0f);
+    assert(depth.loadOp == duct::rhi::LoadOp::Clear);
+    assert(depth.storeOp == duct::rhi::StoreOp::DontCare);
+    assert(depth.finalState == duct::rhi::ResourceState::DepthAttachment);
+}
+
+void TestRenderingInfoHasDepthDefaultsFalse() {
+    const duct::rhi::RenderingInfo info;
+    assert(!info.hasDepth);
+    // Existing color defaults preserved.
+    assert(info.renderWidth == 0);
+    assert(info.renderHeight == 0);
+    assert(info.colorAttachment.target.kind ==
+           duct::rhi::RenderingAttachmentTargetKind::Swapchain);
+    assert(info.colorAttachment.format == duct::rhi::Format::Undefined);
+    assert(info.colorAttachment.finalState == duct::rhi::ResourceState::Present);
+}
+
 } // namespace
 
 int main() {
@@ -94,5 +115,7 @@ int main() {
     TestRenderingInfoDefaults();
     TestRenderingInfoCustom();
     TestRenderingInfoTextureTarget();
+    TestRenderingDepthAttachmentDefaults();
+    TestRenderingInfoHasDepthDefaultsFalse();
     return 0;
 }

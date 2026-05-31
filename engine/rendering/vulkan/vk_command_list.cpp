@@ -49,25 +49,9 @@ namespace {
         "PushConstants: stages/offset/size are not covered by pipeline layout ranges");
 }
 
-[[nodiscard]] auto ValidateRenderingInfo(const RenderingInfo& info) -> Result<void> {
-    if (info.colorAttachment.format == Format::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: color attachment format is undefined");
-    }
-    if (info.renderWidth == 0 || info.renderHeight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: render extent must be non-zero");
-    }
-    if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture &&
-        info.colorAttachment.finalState == ResourceState::Present) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: texture target finalState must not be Present");
-    }
-    return Result<void>::Ok();
-}
-
 static void RecordImageTransition(VkCommandBuffer commandBuffer, VkImage image,
-                                  VkImageLayout oldLayout, VkImageLayout newLayout) noexcept {
+                                  VkImageLayout oldLayout, VkImageLayout newLayout,
+                                  VkImageAspectFlags aspect) noexcept {
     if (oldLayout == newLayout) {
         return;
     }
@@ -76,7 +60,7 @@ static void RecordImageTransition(VkCommandBuffer commandBuffer, VkImage image,
         MakeImageBarrier2(image, oldLayout, newLayout,
                           PipelineStageForLayout2(oldLayout), AccessMaskForLayout2(oldLayout),
                           PipelineStageForLayout2(newLayout), AccessMaskForLayout2(newLayout),
-                          ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
+                          ImageSubresourceRange(aspect));
     CmdImageBarrier2(commandBuffer, barrier);
 }
 
@@ -90,6 +74,19 @@ auto VulkanCommandList::Begin() -> Result<void> {
     }
 
     pendingTextureLayouts_.clear();
+    activeTargetKind_ = ActiveTargetKind::None;
+    activeTexture_.Reset();
+    activeImage_ = VK_NULL_HANDLE;
+    activeFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+    activeHasDepth_ = false;
+    activeDepthImage_ = VK_NULL_HANDLE;
+    activeDepthTexture_.Reset();
+    activeDepthFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+    activeColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    hasBoundGraphicsPipeline_ = false;
+    boundPipelineColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    boundPipelineDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
 
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -132,7 +129,7 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
     if (isInRendering_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Already in rendering pass");
     }
-    auto validation = ValidateRenderingInfo(info);
+    auto validation = detail::ValidateRenderingInfo(info);
     if (validation.IsErr()) {
         return validation;
     }
@@ -142,8 +139,8 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
     VkExtent2D renderExtent{info.renderWidth, info.renderHeight};
     VkImageLayout oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VkImageLayout finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    activeTargetKind_ = ActiveTargetKind::Swapchain;
-    activeTexture_.Reset();
+    ActiveTargetKind targetKind = ActiveTargetKind::Swapchain;
+    TextureHandle targetTexture{};
 
     if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture) {
         const TextureHandle textureHandle = info.colorAttachment.target.texture;
@@ -196,8 +193,8 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "BeginRendering: unsupported texture finalState");
         }
-        activeTargetKind_ = ActiveTargetKind::Texture;
-        activeTexture_ = textureHandle;
+        targetKind = ActiveTargetKind::Texture;
+        targetTexture = textureHandle;
     } else {
         if (info.colorAttachment.finalState != ResourceState::Present) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -209,8 +206,64 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
         }
     }
 
-    RecordImageTransition(commandBuffer_, targetImage, oldLayout,
-                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    bool hasDepth = false;
+    VkImage depthImage = VK_NULL_HANDLE;
+    VkImageView depthImageView = VK_NULL_HANDLE;
+    TextureHandle depthTexture{};
+    VkImageLayout depthOldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImageLayout depthFinalLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    if (info.hasDepth) {
+        if (info.depthAttachment.target.kind != RenderingAttachmentTargetKind::Texture) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: depth attachment target must be Texture");
+        }
+        const TextureHandle depthHandle = info.depthAttachment.target.texture;
+
+        auto depthInfoResult = device_.GetTextureInfo(depthHandle);
+        if (depthInfoResult.IsErr()) {
+            return Result<void>::Err(depthInfoResult.GetError(),
+                                     "BeginRendering: " +
+                                         std::string(depthInfoResult.GetMessage()));
+        }
+        const TextureInfo depthInfo = depthInfoResult.Unwrap();
+        auto depthValidation = detail::ValidateDepthAttachment(info, depthInfo);
+        if (depthValidation.IsErr()) {
+            return depthValidation;
+        }
+
+        auto depthTextureResult = device_.GetTexture(depthHandle);
+        if (depthTextureResult.IsErr()) {
+            return Result<void>::Err(depthTextureResult.GetError(),
+                                     "BeginRendering: " +
+                                         std::string(depthTextureResult.GetMessage()));
+        }
+        auto& depthTextureRef = depthTextureResult.Unwrap().get();
+
+        if (auto pendingLayout =
+                detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, depthHandle);
+            pendingLayout.has_value()) {
+            depthOldLayout = *pendingLayout;
+        } else {
+            auto layoutResult = device_.GetTextureLayout(depthHandle);
+            if (layoutResult.IsErr()) {
+                return Result<void>::Err(layoutResult.GetError(),
+                                         "BeginRendering: " +
+                                             std::string(layoutResult.GetMessage()));
+            }
+            depthOldLayout = layoutResult.Unwrap();
+        }
+
+        depthFinalLayout = ToVkImageLayout(info.depthAttachment.finalState);
+        if (depthFinalLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: unsupported depth finalState");
+        }
+        hasDepth = true;
+        depthImage = depthTextureRef.GetVkImage();
+        depthImageView = depthTextureRef.GetVkImageView();
+        depthTexture = depthHandle;
+    }
 
     // Build color attachment.
     VkClearValue clearValue{};
@@ -232,9 +285,41 @@ auto VulkanCommandList::BeginRendering(const RenderingInfo& info) -> Result<void
     renderingInfo.colorAttachmentCount = 1;
     renderingInfo.pColorAttachments = &colorAttachment;
 
+    VkRenderingAttachmentInfo depthAttachmentInfo{};
+    VkClearValue depthClearValue{};
+
+    RecordImageTransition(commandBuffer_, targetImage, oldLayout,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+
+    if (hasDepth) {
+        RecordImageTransition(commandBuffer_, depthImage, depthOldLayout,
+                              VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                              VK_IMAGE_ASPECT_DEPTH_BIT);
+
+        depthClearValue.depthStencil.depth = info.depthAttachment.clearDepth;
+
+        depthAttachmentInfo.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        depthAttachmentInfo.imageView = depthImageView;
+        depthAttachmentInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        depthAttachmentInfo.loadOp = ToVkLoadOp(info.depthAttachment.loadOp);
+        depthAttachmentInfo.storeOp = ToVkStoreOp(info.depthAttachment.storeOp);
+        depthAttachmentInfo.clearValue = depthClearValue;
+
+        renderingInfo.pDepthAttachment = &depthAttachmentInfo;
+    }
+
     vkCmdBeginRendering(commandBuffer_, &renderingInfo);
+    activeTargetKind_ = targetKind;
+    activeTexture_ = targetTexture;
     activeImage_ = targetImage;
     activeFinalLayout_ = finalLayout;
+    activeHasDepth_ = hasDepth;
+    activeDepthImage_ = depthImage;
+    activeDepthTexture_ = depthTexture;
+    activeDepthFinalLayout_ = depthFinalLayout;
+    activeColorAttachmentFormat_ = ToVkFormat(info.colorAttachment.format);
+    activeDepthAttachmentFormat_ =
+        hasDepth ? ToVkFormat(info.depthAttachment.format) : VK_FORMAT_UNDEFINED;
     isInRendering_ = true;
     return Result<void>::Ok();
 }
@@ -247,20 +332,44 @@ auto VulkanCommandList::EndRendering() -> Result<void> {
     vkCmdEndRendering(commandBuffer_);
 
     RecordImageTransition(commandBuffer_, activeImage_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                          activeFinalLayout_);
+                          activeFinalLayout_, VK_IMAGE_ASPECT_COLOR_BIT);
     if (activeTargetKind_ == ActiveTargetKind::Texture) {
         pendingTextureLayouts_.push_back({activeTexture_, activeFinalLayout_});
+    }
+
+    // Depth target transition and pending layout recording.
+    if (activeHasDepth_) {
+        RecordImageTransition(commandBuffer_, activeDepthImage_,
+                              VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                              activeDepthFinalLayout_, VK_IMAGE_ASPECT_DEPTH_BIT);
+        pendingTextureLayouts_.push_back({activeDepthTexture_, activeDepthFinalLayout_});
     }
 
     activeTargetKind_ = ActiveTargetKind::None;
     activeTexture_.Reset();
     activeImage_ = VK_NULL_HANDLE;
     activeFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+    activeHasDepth_ = false;
+    activeDepthImage_ = VK_NULL_HANDLE;
+    activeDepthTexture_.Reset();
+    activeDepthFinalLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+    activeColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     isInRendering_ = false;
     return Result<void>::Ok();
 }
 
 // ── Pipeline ─────────────────────────────────────────────────────
+
+auto VulkanCommandList::ValidateBoundGraphicsPipelineForActiveRendering() const -> Result<void> {
+    if (!hasBoundGraphicsPipeline_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Draw requires a graphics pipeline bound");
+    }
+    return detail::ValidateRenderingPipelineCompatibility(
+        activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
+        boundPipelineColorAttachmentFormat_, boundPipelineDepthAttachmentFormat_);
+}
 
 auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     if (!isRecording_) {
@@ -272,9 +381,22 @@ auto VulkanCommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
         return Result<void>::Err(vulkanPipeline.GetError(),
                                  std::string(vulkanPipeline.GetMessage()));
     }
+    auto& pipelineRef = vulkanPipeline.Unwrap().get();
+
+    if (isInRendering_) {
+        auto compatibility = detail::ValidateRenderingPipelineCompatibility(
+            activeColorAttachmentFormat_, activeHasDepth_, activeDepthAttachmentFormat_,
+            pipelineRef.GetColorAttachmentFormat(), pipelineRef.GetDepthAttachmentFormat());
+        if (compatibility.IsErr()) {
+            return compatibility;
+        }
+    }
 
     vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      vulkanPipeline.Unwrap().get().GetVkPipeline());
+                      pipelineRef.GetVkPipeline());
+    hasBoundGraphicsPipeline_ = true;
+    boundPipelineColorAttachmentFormat_ = pipelineRef.GetColorAttachmentFormat();
+    boundPipelineDepthAttachmentFormat_ = pipelineRef.GetDepthAttachmentFormat();
     return Result<void>::Ok();
 }
 
@@ -385,6 +507,13 @@ auto VulkanCommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCo
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
     }
+    if (!isInRendering_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Draw requires an active rendering pass");
+    }
+    auto compatibility = ValidateBoundGraphicsPipelineForActiveRendering();
+    if (compatibility.IsErr()) {
+        return compatibility;
+    }
 
     vkCmdDraw(commandBuffer_, vertexCount, instanceCount, firstVertex, firstInstance);
     return Result<void>::Ok();
@@ -401,6 +530,10 @@ auto VulkanCommandList::DrawIndexed(std::uint32_t indexCount, std::uint32_t inst
     if (!isInRendering_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DrawIndexed requires an active rendering pass");
+    }
+    auto compatibility = ValidateBoundGraphicsPipelineForActiveRendering();
+    if (compatibility.IsErr()) {
+        return compatibility;
     }
 
     auto validation = ValidateDrawIndexedArgs(indexCount, instanceCount);

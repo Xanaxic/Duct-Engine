@@ -27,9 +27,19 @@ struct PhysicalDeviceInfo {
     bool supportsSwapchain = false;
     bool supportsDynamicRendering = false;
     bool supportsSynchronization2 = false;
+    bool supportsDepthFormat = false;
 
     [[nodiscard]] bool IsValid() const noexcept { return device != VK_NULL_HANDLE; }
 };
+
+namespace detail {
+
+[[nodiscard]] inline auto SupportsD32SFloatDepthAttachment(
+    VkFormatFeatureFlags optimalTilingFeatures) noexcept -> bool {
+    return (optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
+}
+
+} // namespace detail
 
 // Select the best physical device for the given instance and surface.
 // Preference: discrete GPU > integrated GPU > anything else.

@@ -147,17 +147,6 @@ enum class AddressMode : std::uint8_t {
     ClampToBorder,
 };
 
-enum class CompareOp : std::uint8_t {
-    Never,
-    Less,
-    Equal,
-    LessOrEqual,
-    Greater,
-    NotEqual,
-    GreaterOrEqual,
-    Always,
-};
-
 struct SamplerDesc {
     FilterMode minFilter = FilterMode::Nearest;
     FilterMode magFilter = FilterMode::Nearest;
@@ -185,6 +174,7 @@ enum class ResourceState : std::uint16_t {
     ColorAttachment,
     Present,
     ShaderRead,
+    DepthAttachment,
 };
 
 // ---------------------------------------------------------------------------
@@ -276,6 +266,20 @@ struct BufferTextureCopyRegion {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "TextureDesc: Texture2D must have depth == 1 (use Texture3D for depth > 1)");
+    }
+    // Depth format usage constraints.
+    if (IsDepthFormat(desc.format)) {
+        if (desc.usage != TextureUsage::DepthStencilAttachment) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "TextureDesc: depth format requires usage to be exactly DepthStencilAttachment");
+        }
+    } else {
+        if (HasAnyFlag(desc.usage, TextureUsage::DepthStencilAttachment)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "TextureDesc: color format must not use DepthStencilAttachment usage");
+        }
     }
     return Result<void>::Ok();
 }

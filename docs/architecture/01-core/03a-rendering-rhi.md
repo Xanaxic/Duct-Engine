@@ -229,9 +229,19 @@
 - **动态渲染集成**：
     - 使用 `vkCmdBeginRendering` 替代复杂的 RenderPass 对象。
     - Frame Graph 自动填充 `VkRenderingInfo` 结构体。
-    - 当前 dynamic rendering v0 支持单 color attachment，attachment target 可为 swapchain
-      backbuffer 或显式 `TextureHandle`。Texture target 必须声明目标纹理、匹配格式和
-      非 Present 的最终状态，例如 SceneColor 渲染后转为 `ShaderRead` 供 tonemap 采样。
+    - 当前 dynamic rendering v0 支持单 color attachment 加可选 depth attachment。Color
+      attachment target 可为 swapchain backbuffer 或显式 `TextureHandle`；depth attachment
+      target 仅支持 `TextureHandle`（swapchain 无 depth image）。Texture target 必须声明目标
+      纹理、匹配格式和非 Present 的最终状态，例如 SceneColor 渲染后转为 `ShaderRead` 供
+      tonemap 采样，SceneDepth 渲染后转为 `DepthAttachment`。
+    - `RenderingInfo::hasDepth = false` 保持与 B26 前完全相同的 color-only 行为；所有现有
+      triangle / textured-quad / tonemap pass 不受影响。
+    - `GraphicsPipelineDesc` 携带 `DepthStencilState`（默认关闭），现有 color-only pipeline
+      无需修改描述符即可继续工作。
+    - RHI 公共 API 暴露 `Format::D32_SFloat`、`ResourceState::DepthAttachment` 和
+      `IsDepthFormat(Format)` 分类器；无 Vulkan 类型泄漏到公共 RHI 头文件。
+    - Depth image layout 转换使用 depth aspect，通过与 color texture 相同的 per-submit
+      layout-commit 机制提交。
 - **命令流顺序**：
     - 按拓扑排序后的顺序调用 Pass 的执行回调。
 

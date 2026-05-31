@@ -67,6 +67,7 @@ namespace duct::app {
 
 static constexpr log::Category kLogCategory{"ScenePreviewRenderPath"};
 static constexpr rhi::Format kSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
+static constexpr rhi::Format kSceneDepthFormat = rhi::Format::D32_SFloat;
 
 static auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -130,6 +131,7 @@ struct ScenePreviewRenderPath::Impl {
     rhi::BufferHandle frameUBO;
     rhi::DescriptorSetHandle frameDescriptorSet;
     rhi::TextureHandle sceneColor;
+    rhi::TextureHandle sceneDepth;
     postprocess::TonemapPassResources tonemapResources;
     std::vector<std::byte> tonemapVertSpirv;
     std::vector<std::byte> tonemapFragSpirv;
@@ -150,6 +152,8 @@ struct ScenePreviewRenderPath::Impl {
     std::uint32_t sceneColorWidth = 0;
     std::uint32_t sceneColorHeight = 0;
     rhi::Format sceneColorFormat = kSceneColorFormat;
+    std::uint32_t sceneDepthWidth = 0;
+    std::uint32_t sceneDepthHeight = 0;
     bool previewBootstrapped = false;
     bool sampleVfsMounted = false;
     std::filesystem::path sampleTempDir;
@@ -437,6 +441,15 @@ void DestroySceneColor(auto& impl) noexcept {
     impl.sceneColorHeight = 0;
 }
 
+void DestroySceneDepth(auto& impl) noexcept {
+    if (impl.device != nullptr && impl.sceneDepth.IsValid()) {
+        impl.device->DestroyTexture(impl.sceneDepth);
+        impl.sceneDepth.Reset();
+    }
+    impl.sceneDepthWidth = 0;
+    impl.sceneDepthHeight = 0;
+}
+
 auto EnsureSceneColor(auto& impl) -> Result<void> {
     if (impl.fbWidth == 0 || impl.fbHeight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -469,6 +482,40 @@ auto EnsureSceneColor(auto& impl) -> Result<void> {
     impl.sceneColorWidth = impl.fbWidth;
     impl.sceneColorHeight = impl.fbHeight;
     impl.sceneColorFormat = kSceneColorFormat;
+    return Result<void>::Ok();
+}
+
+auto EnsureSceneDepth(auto& impl) -> Result<void> {
+    if (impl.fbWidth == 0 || impl.fbHeight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SceneDepth: swapchain extent must be non-zero");
+    }
+    if (impl.sceneDepth.IsValid() && impl.sceneDepthWidth == impl.fbWidth &&
+        impl.sceneDepthHeight == impl.fbHeight) {
+        return Result<void>::Ok();
+    }
+
+    if (impl.sceneDepth.IsValid()) {
+        impl.device->WaitIdle();
+        DestroySceneDepth(impl);
+    }
+
+    rhi::TextureDesc desc;
+    desc.width = impl.fbWidth;
+    desc.height = impl.fbHeight;
+    desc.format = kSceneDepthFormat;
+    desc.dimension = rhi::TextureDimension::Texture2D;
+    desc.usage = rhi::TextureUsage::DepthStencilAttachment;
+    desc.debugName = "scene_preview_scene_depth";
+
+    auto textureResult = impl.device->CreateTexture(desc);
+    if (textureResult.IsErr()) {
+        return Result<void>::Err(textureResult.GetError(),
+                                 "SceneDepth: " + std::string(textureResult.GetMessage()));
+    }
+    impl.sceneDepth = textureResult.Unwrap();
+    impl.sceneDepthWidth = impl.fbWidth;
+    impl.sceneDepthHeight = impl.fbHeight;
     return Result<void>::Ok();
 }
 
@@ -672,6 +719,11 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         return fail(sceneColorResult.GetError(), std::string(sceneColorResult.GetMessage()));
     }
 
+    auto sceneDepthResult = EnsureSceneDepth(*impl);
+    if (sceneDepthResult.IsErr()) {
+        return fail(sceneDepthResult.GetError(), std::string(sceneDepthResult.GetMessage()));
+    }
+
     std::array<rhi::VertexAttributeDesc, 4> attrs{{
         {.location = 0, .format = rhi::VertexFormat::Float32x3, .offset = 0},
         {.location = 1, .format = rhi::VertexFormat::Float32x3, .offset = 12},
@@ -690,6 +742,10 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     pipelineDesc.colorAttachmentFormat = kSceneColorFormat;
     pipelineDesc.topology = rhi::PrimitiveTopology::TriangleList;
     pipelineDesc.vertexBuffers = std::span<const rhi::VertexBufferLayoutDesc>(&vbLayout, 1);
+    pipelineDesc.depthStencil.depthTestEnable = true;
+    pipelineDesc.depthStencil.depthWriteEnable = true;
+    pipelineDesc.depthStencil.depthCompareOp = rhi::CompareOp::Less;
+    pipelineDesc.depthStencil.depthAttachmentFormat = kSceneDepthFormat;
     pipelineDesc.debugName = "scene_renderer_pipeline";
 
     auto pipelineResult = device.CreateGraphicsPipeline(pipelineDesc);
@@ -799,6 +855,7 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
 
     postprocess::DestroyTonemapPassResources(*device, impl_->tonemapResources);
     DestroySceneColor(*impl_);
+    DestroySceneDepth(*impl_);
 
     device->DestroyGraphicsPipeline(impl_->pipeline);
     impl_->pipeline.Reset();
@@ -851,6 +908,10 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
     auto sceneColorResult = EnsureSceneColor(*impl_);
     if (sceneColorResult.IsErr()) {
         return sceneColorResult;
+    }
+    auto sceneDepthResult = EnsureSceneDepth(*impl_);
+    if (sceneDepthResult.IsErr()) {
+        return sceneDepthResult;
     }
     auto tonemapResult = RecreateTonemapResources(*impl_);
     if (tonemapResult.IsErr()) {
@@ -915,6 +976,14 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
             renderingInfo.colorAttachment.finalState = rhi::ResourceState::ShaderRead;
             renderingInfo.renderWidth = renderWidth;
             renderingInfo.renderHeight = renderHeight;
+            renderingInfo.hasDepth = true;
+            renderingInfo.depthAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+            renderingInfo.depthAttachment.target.texture = impl_->sceneDepth;
+            renderingInfo.depthAttachment.format = kSceneDepthFormat;
+            renderingInfo.depthAttachment.clearDepth = 1.0F;
+            renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Clear;
+            renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;
+            renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthAttachment;
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
             if (renderBegin.IsErr()) return renderBegin;

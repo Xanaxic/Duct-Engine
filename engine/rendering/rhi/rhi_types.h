@@ -20,7 +20,12 @@ enum class Format : std::uint32_t {
     B8G8R8A8_SRGB,
     R8G8B8A8_SRGB,
     R16G16B16A16_SFloat,
+    D32_SFloat,
 };
+
+[[nodiscard]] constexpr auto IsDepthFormat(Format format) noexcept -> bool {
+    return format == Format::D32_SFloat;
+}
 
 enum class PresentMode : std::uint8_t {
     Immediate,
@@ -58,6 +63,18 @@ enum class ShaderStage : std::uint8_t {
     Vertex,
     Fragment,
     Compute,
+};
+
+// Comparison function used by samplers and depth testing.
+enum class CompareOp : std::uint8_t {
+    Never,
+    Less,
+    Equal,
+    LessOrEqual,
+    Greater,
+    NotEqual,
+    GreaterOrEqual,
+    Always,
 };
 
 } // namespace duct::rhi

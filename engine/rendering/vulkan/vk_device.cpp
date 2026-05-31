@@ -1120,6 +1120,11 @@ auto VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     createInfo.vertexBindings = std::move(vkBindings);
     createInfo.vertexAttributes = std::move(vkAttrs);
     createInfo.debugName = desc.debugName;
+    // Translate depth-stencil state from RHI desc.
+    createInfo.depthTestEnable = desc.depthStencil.depthTestEnable;
+    createInfo.depthWriteEnable = desc.depthStencil.depthWriteEnable;
+    createInfo.depthCompareOp = ConvertCompareOp(desc.depthStencil.depthCompareOp);
+    createInfo.depthAttachmentFormat = ToVkFormat(desc.depthStencil.depthAttachmentFormat);
 
     // width/height are not required by the RHI API — scope and viewport are dynamic state.
     // Use a non-zero dummy for validation (backend requires > 0).

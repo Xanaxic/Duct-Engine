@@ -183,6 +183,20 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<P
             continue;
         }
 
+        // Probe D32_SFLOAT depth-stencil attachment support.
+        {
+            VkFormatProperties depthProps{};
+            vkGetPhysicalDeviceFormatProperties(device, VK_FORMAT_D32_SFLOAT, &depthProps);
+            info.supportsDepthFormat =
+                detail::SupportsD32SFloatDepthAttachment(depthProps.optimalTilingFeatures);
+            if (!info.supportsDepthFormat) {
+                DUCT_LOG_WARN(log::Category{"Vulkan"},
+                              "Device '%s' does not support D32_SFLOAT depth attachments; "
+                              "color-only rendering remains available",
+                              props.deviceName);
+            }
+        }
+
         // Check for optional dedicated queues.
         {
             std::uint32_t qfCount = 0;
@@ -211,10 +225,11 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<P
 
         DUCT_LOG_INFO(
             log::Category{"Vulkan"},
-            "Device candidate: '%s' (type=%d, VRAM approx=%d MB, dynamicRendering=%d, score=%d)",
+            "Device candidate: '%s' (type=%d, VRAM approx=%d MB, dynamicRendering=%d, "
+            "D32Depth=%d, score=%d)",
             props.deviceName, static_cast<int>(props.deviceType),
             static_cast<int>(props.limits.maxImageDimension2D / 1024),
-            info.supportsDynamicRendering ? 1 : 0, score);
+            info.supportsDynamicRendering ? 1 : 0, info.supportsDepthFormat ? 1 : 0, score);
     }
 
     if (candidates.empty()) {

@@ -29,8 +29,11 @@ Run reviewers serially in this order:
 |---|---|---|---|
 | 1 | `gpt-5.5` | `high` | Broad first-pass review |
 | 2 | `gpt-5.5` | `xhigh` | Deep review after round 1 fixes |
-| 3 | `gpt-5.4` | `xhigh` | Deep review with a different frontier model; replaces one former `gpt-5.2 xhigh` pass to reduce timeout risk |
-| 4 | `gpt-5.2` | `xhigh` | Final independent deep review |
+| 3 | `gpt-5.4` | `xhigh` | Deep review with a different frontier model |
+| 4 | `gpt-5.3-codex-spark` | `xhigh` | Final independent coding-focused deep review |
+
+Do not use `gpt-5.2 xhigh` in the default chain. It has been too timeout-prone for this workflow
+and should only be used again if the user explicitly requests it for a specific task.
 
 Do not run later rounds until findings from the current round have been evaluated and any confirmed fixes have been applied and verified.
 

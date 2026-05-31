@@ -46,7 +46,7 @@ class VulkanPipelineLayout {
 
 // Vulkan graphics pipeline wrapper.
 // Uses dynamic rendering (Vulkan 1.3), dynamic viewport/scissor state.
-// v0: single color attachment, no depth, no blending configuration.
+// v0: single color attachment, optional depth attachment, no blending configuration.
 class VulkanGraphicsPipeline {
   public:
     VulkanGraphicsPipeline() noexcept = default;
@@ -68,20 +68,34 @@ class VulkanGraphicsPipeline {
         std::vector<VkVertexInputAttributeDescription> vertexAttributes;
         std::uint32_t width = 0;
         std::uint32_t height = 0;
+        // Depth state — all defaulted to depth-off.
+        bool depthTestEnable = false;
+        bool depthWriteEnable = false;
+        VkCompareOp depthCompareOp = VK_COMPARE_OP_LESS;
+        VkFormat depthAttachmentFormat = VK_FORMAT_UNDEFINED;
         const char* debugName = nullptr;
     };
 
     static auto Create(const CreateInfo& info) -> Result<VulkanGraphicsPipeline>;
 
     [[nodiscard]] VkPipeline GetVkPipeline() const noexcept { return pipeline_; }
+    [[nodiscard]] VkFormat GetColorAttachmentFormat() const noexcept {
+        return colorAttachmentFormat_;
+    }
+    [[nodiscard]] VkFormat GetDepthAttachmentFormat() const noexcept {
+        return depthAttachmentFormat_;
+    }
     [[nodiscard]] bool IsValid() const noexcept { return pipeline_ != VK_NULL_HANDLE; }
 
   private:
-    VulkanGraphicsPipeline(VkDevice device, VkPipeline pipeline);
+    VulkanGraphicsPipeline(VkDevice device, VkPipeline pipeline, VkFormat colorAttachmentFormat,
+                           VkFormat depthAttachmentFormat);
     void Destroy() noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
+    VkFormat colorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
+    VkFormat depthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
 };
 
 } // namespace duct::rhi::vulkan
