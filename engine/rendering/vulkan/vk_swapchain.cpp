@@ -199,7 +199,8 @@ void VulkanSwapchain::Destroy() {
 auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, VkSurfaceKHR surface,
                              std::uint32_t graphicsQueueFamily, std::uint32_t presentQueueFamily,
                              std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode,
-                             std::uint32_t preferredWidth, std::uint32_t preferredHeight)
+                             std::uint32_t preferredWidth, std::uint32_t preferredHeight,
+                             VkSwapchainKHR oldSwapchain)
     -> Result<VulkanSwapchain> {
 
     // ── Surface queries ─────────────────────────────────────────
@@ -255,7 +256,7 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     createInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     createInfo.presentMode = presentMode;
     createInfo.clipped = VK_TRUE;
-    createInfo.oldSwapchain = VK_NULL_HANDLE;
+    createInfo.oldSwapchain = oldSwapchain;
 
     // ── Create swapchain ────────────────────────────────────────
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
@@ -360,7 +361,7 @@ auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Res
 
     auto recreated =
         Create(physicalDevice_, device_, surface_, graphicsQueueFamily_, presentQueueFamily_,
-               maxFramesInFlight_, preferredPresentMode_, width, height);
+               maxFramesInFlight_, preferredPresentMode_, width, height, swapchain_);
     if (recreated.IsErr()) {
         return Result<void>::Err(recreated.GetError(), std::string(recreated.GetMessage()));
     }

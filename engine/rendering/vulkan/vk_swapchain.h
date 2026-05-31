@@ -30,7 +30,8 @@ class VulkanSwapchain {
     static auto Create(VkPhysicalDevice physicalDevice, VkDevice device, VkSurfaceKHR surface,
                        std::uint32_t graphicsQueueFamily, std::uint32_t presentQueueFamily,
                        std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode,
-                       std::uint32_t preferredWidth, std::uint32_t preferredHeight)
+                       std::uint32_t preferredWidth, std::uint32_t preferredHeight,
+                       VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE)
         -> Result<VulkanSwapchain>;
 
     // Rebuild the swapchain (e.g. after window resize).

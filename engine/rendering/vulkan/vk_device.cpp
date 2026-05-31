@@ -86,6 +86,8 @@ struct VulkanDevice::Impl {
             vkDeviceWaitIdle(device_);
         }
 
+        currentCommandList_.reset();
+
         // 1. Destroy pipelines BEFORE pipeline layouts
         for (auto& entry : pipelines_) {
             entry.pipeline = VulkanGraphicsPipeline{};
@@ -476,6 +478,7 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
 
         // Wait for device to be idle before destroying old swapchain.
         vkDeviceWaitIdle(impl_->device_);
+        impl_->currentCommandList_.reset();
 
         auto recreateResult = swapchain.Recreate(newWidth, newHeight);
         if (recreateResult.IsErr()) {
@@ -729,8 +732,11 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
         impl_->framebufferResized_ = true;
         impl_->pendingWidth_ = impl_->swapchain_->GetExtent().width;
         impl_->pendingHeight_ = impl_->swapchain_->GetExtent().height;
+        impl_->currentCommandList_.reset();
         return presentResult;
     }
+
+    impl_->currentCommandList_.reset();
 
     // Advance to the next frame slot.
     impl_->swapchain_->AdvanceFrame();

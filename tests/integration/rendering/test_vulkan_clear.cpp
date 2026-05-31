@@ -483,9 +483,8 @@ int main() {
     device.reset();
     // Window and Platform destructors handle cleanup.
 
-    duct::log::Shutdown();
-
     std::printf("[OK] All Vulkan clear tests passed.\n");
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "All Vulkan clear tests passed.");
+    duct::log::Shutdown();
     return 0;
 }
