@@ -33,6 +33,16 @@ class RHIDevice {
 
     [[nodiscard]] virtual Backend GetBackend() const noexcept = 0;
 
+    // Device capability queries.
+    // Returns the negotiated depth attachment format for this device, ordered by
+    // kPreferredDepthFormats. Format::Undefined means no preferred depth format was reported;
+    // depth-capable callers must fail explicitly.
+    [[nodiscard]] virtual auto GetPreferredDepthFormat() const noexcept -> Format = 0;
+
+    // Whether the given format is usable as a depth attachment on this device.
+    // Non-depth formats always return false.
+    [[nodiscard]] virtual auto IsDepthFormatSupported(Format format) const noexcept -> bool = 0;
+
     // Begin a new frame — acquire the next swapchain image.
     virtual auto BeginFrame() -> Result<void> = 0;
 

@@ -21,10 +21,12 @@ enum class Format : std::uint32_t {
     R8G8B8A8_SRGB,
     R16G16B16A16_SFloat,
     D32_SFloat,
+    D16_UNorm,
 };
 
+// Depth-only formats (no stencil aspect). They share the RHI depth attachment path.
 [[nodiscard]] constexpr auto IsDepthFormat(Format format) noexcept -> bool {
-    return format == Format::D32_SFloat;
+    return format == Format::D32_SFloat || format == Format::D16_UNorm;
 }
 
 enum class PresentMode : std::uint8_t {

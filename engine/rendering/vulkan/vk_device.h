@@ -44,6 +44,8 @@ class VulkanDevice final : public RHIDevice {
 
     // ── RHIDevice overrides ──────────────────────────────────────
     [[nodiscard]] Backend GetBackend() const noexcept override;
+    [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> Format override;
+    [[nodiscard]] auto IsDepthFormatSupported(Format format) const noexcept -> bool override;
     auto BeginFrame() -> Result<void> override;
     auto ClearAndPresent(const ClearColor& color) -> Result<void> override;
     auto AbortFrame() noexcept -> void override;

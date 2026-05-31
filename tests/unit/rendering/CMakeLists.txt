@@ -254,3 +254,17 @@ duct_set_target_warnings(duct_test_scene_renderer_unit)
 
 add_test(NAME duct_test_scene_renderer_unit COMMAND duct_test_scene_renderer_unit)
 set_tests_properties(duct_test_scene_renderer_unit PROPERTIES LABELS unit)
+
+add_executable(duct_test_depth_format_selection
+    test_depth_format_selection.cpp
+)
+
+target_link_libraries(duct_test_depth_format_selection PRIVATE
+    duct_core
+    duct_rhi
+)
+
+duct_set_target_warnings(duct_test_depth_format_selection)
+
+add_test(NAME duct_test_depth_format_selection COMMAND duct_test_depth_format_selection)
+set_tests_properties(duct_test_depth_format_selection PROPERTIES LABELS unit)

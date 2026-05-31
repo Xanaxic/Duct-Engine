@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_types.h"
 
 #include <vulkan/vulkan.h>
 
@@ -27,17 +28,26 @@ struct PhysicalDeviceInfo {
     bool supportsSwapchain = false;
     bool supportsDynamicRendering = false;
     bool supportsSynchronization2 = false;
-    bool supportsDepthFormat = false;
+
+    // Preferred depth attachment format selected during device probing.
+    // Format::Undefined keeps color-only paths available.
+    Format preferredDepthFormat = Format::Undefined;
 
     [[nodiscard]] bool IsValid() const noexcept { return device != VK_NULL_HANDLE; }
 };
 
 namespace detail {
 
-[[nodiscard]] inline auto SupportsD32SFloatDepthAttachment(
+// True if the format-feature flags include depth-stencil attachment support.
+// Format-agnostic: the caller selects which format's properties to pass.
+[[nodiscard]] inline auto SupportsDepthStencilAttachment(
     VkFormatFeatureFlags optimalTilingFeatures) noexcept -> bool {
     return (optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
 }
+
+// Probe whether the device can use `format` as an optimal-tiling depth attachment.
+[[nodiscard]] auto ProbeDepthAttachmentSupport(VkPhysicalDevice device, Format format) noexcept
+    -> bool;
 
 } // namespace detail
 

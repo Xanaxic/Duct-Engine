@@ -58,8 +58,9 @@ void TestFormatEnum() {
 void TestIsDepthFormat() {
     using duct::rhi::Format;
     using duct::rhi::IsDepthFormat;
-    // D32_SFloat is the only depth format.
+    // Depth formats (both depth-only, no stencil aspect).
     assert(IsDepthFormat(Format::D32_SFloat));
+    assert(IsDepthFormat(Format::D16_UNorm));
     // Color formats are not depth.
     assert(!IsDepthFormat(Format::Undefined));
     assert(!IsDepthFormat(Format::B8G8R8A8_UNorm));

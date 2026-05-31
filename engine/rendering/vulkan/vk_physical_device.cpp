@@ -2,12 +2,27 @@
 #include "vk_common.h"
 
 #include "engine/core/log/log.h"
+#include "engine/rendering/rhi/rhi_depth_format.h"
 
 #include <algorithm>
 #include <set>
 #include <string>
 
 namespace duct::rhi::vulkan {
+
+namespace detail {
+
+auto ProbeDepthAttachmentSupport(VkPhysicalDevice device, Format format) noexcept -> bool {
+    const VkFormat vkFormat = ToVkFormat(format);
+    if (vkFormat == VK_FORMAT_UNDEFINED) {
+        return false;
+    }
+    VkFormatProperties props{};
+    vkGetPhysicalDeviceFormatProperties(device, vkFormat, &props);
+    return SupportsDepthStencilAttachment(props.optimalTilingFeatures);
+}
+
+} // namespace detail
 
 namespace {
 
@@ -183,15 +198,14 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<P
             continue;
         }
 
-        // Probe D32_SFLOAT depth-stencil attachment support.
+        // Select the preferred depth attachment format without gating color-only devices.
         {
-            VkFormatProperties depthProps{};
-            vkGetPhysicalDeviceFormatProperties(device, VK_FORMAT_D32_SFLOAT, &depthProps);
-            info.supportsDepthFormat =
-                detail::SupportsD32SFloatDepthAttachment(depthProps.optimalTilingFeatures);
-            if (!info.supportsDepthFormat) {
+            info.preferredDepthFormat = SelectDepthFormat([device](Format format) {
+                return detail::ProbeDepthAttachmentSupport(device, format);
+            });
+            if (info.preferredDepthFormat == Format::Undefined) {
                 DUCT_LOG_WARN(log::Category{"Vulkan"},
-                              "Device '%s' does not support D32_SFLOAT depth attachments; "
+                              "Device '%s' supports no preferred depth attachment format; "
                               "color-only rendering remains available",
                               props.deviceName);
             }
@@ -226,10 +240,11 @@ auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<P
         DUCT_LOG_INFO(
             log::Category{"Vulkan"},
             "Device candidate: '%s' (type=%d, VRAM approx=%d MB, dynamicRendering=%d, "
-            "D32Depth=%d, score=%d)",
+            "preferredDepthFormat=%d, score=%d)",
             props.deviceName, static_cast<int>(props.deviceType),
             static_cast<int>(props.limits.maxImageDimension2D / 1024),
-            info.supportsDynamicRendering ? 1 : 0, info.supportsDepthFormat ? 1 : 0, score);
+            info.supportsDynamicRendering ? 1 : 0,
+            static_cast<int>(info.preferredDepthFormat), score);
     }
 
     if (candidates.empty()) {

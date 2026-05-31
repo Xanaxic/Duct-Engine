@@ -3,6 +3,7 @@ add_library(duct_rhi STATIC
     rhi_device.h
     rhi_config.h
     rhi_types.h
+    rhi_depth_format.h
     rhi_handles.h
     rhi_descriptor.h
     rhi_resource_desc.h
@@ -27,6 +28,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     rhi_device.h
     rhi_config.h
     rhi_types.h
+    rhi_depth_format.h
     rhi_handles.h
     rhi_descriptor.h
     rhi_resource_desc.h

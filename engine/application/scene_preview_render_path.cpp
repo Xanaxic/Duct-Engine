@@ -67,7 +67,6 @@ namespace duct::app {
 
 static constexpr log::Category kLogCategory{"ScenePreviewRenderPath"};
 static constexpr rhi::Format kSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
-static constexpr rhi::Format kSceneDepthFormat = rhi::Format::D32_SFloat;
 
 static auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -152,6 +151,7 @@ struct ScenePreviewRenderPath::Impl {
     std::uint32_t sceneColorWidth = 0;
     std::uint32_t sceneColorHeight = 0;
     rhi::Format sceneColorFormat = kSceneColorFormat;
+    rhi::Format sceneDepthFormat = rhi::Format::Undefined;
     std::uint32_t sceneDepthWidth = 0;
     std::uint32_t sceneDepthHeight = 0;
     bool previewBootstrapped = false;
@@ -503,7 +503,7 @@ auto EnsureSceneDepth(auto& impl) -> Result<void> {
     rhi::TextureDesc desc;
     desc.width = impl.fbWidth;
     desc.height = impl.fbHeight;
-    desc.format = kSceneDepthFormat;
+    desc.format = impl.sceneDepthFormat;
     desc.dimension = rhi::TextureDimension::Texture2D;
     desc.usage = rhi::TextureUsage::DepthStencilAttachment;
     desc.debugName = "scene_preview_scene_depth";
@@ -580,6 +580,14 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     };
 
     auto& device = *impl->device;
+
+    // Scene preview always renders with depth, so it requires a negotiated format.
+    impl->sceneDepthFormat = device.GetPreferredDepthFormat();
+    if (impl->sceneDepthFormat == rhi::Format::Undefined) {
+        return fail(ErrorCode::InvalidData,
+                    "ScenePreviewRenderPath requires a depth attachment format, but the device "
+                    "supports none of the preferred depth formats");
+    }
 
     auto vertResult = LoadShaderModule(device, shaderDir, "scene.vert.spv", rhi::ShaderStage::Vertex,
                                        "scene_vert");
@@ -745,7 +753,7 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     pipelineDesc.depthStencil.depthTestEnable = true;
     pipelineDesc.depthStencil.depthWriteEnable = true;
     pipelineDesc.depthStencil.depthCompareOp = rhi::CompareOp::Less;
-    pipelineDesc.depthStencil.depthAttachmentFormat = kSceneDepthFormat;
+    pipelineDesc.depthStencil.depthAttachmentFormat = impl->sceneDepthFormat;
     pipelineDesc.debugName = "scene_renderer_pipeline";
 
     auto pipelineResult = device.CreateGraphicsPipeline(pipelineDesc);
@@ -979,7 +987,7 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
             renderingInfo.hasDepth = true;
             renderingInfo.depthAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
             renderingInfo.depthAttachment.target.texture = impl_->sceneDepth;
-            renderingInfo.depthAttachment.format = kSceneDepthFormat;
+            renderingInfo.depthAttachment.format = impl_->sceneDepthFormat;
             renderingInfo.depthAttachment.clearDepth = 1.0F;
             renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Clear;
             renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;

@@ -172,6 +172,9 @@ struct VulkanDevice::Impl {
     std::uint32_t presentQueueFamily_ = 0;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
 
+    // Depth attachment format selected during physical device probing.
+    Format preferredDepthFormat_ = Format::Undefined;
+
     std::unique_ptr<VulkanSwapchain> swapchain_;
     std::unique_ptr<VulkanRHISwapchain> rhiSwapchain_;
 
@@ -322,6 +325,17 @@ Backend VulkanDevice::GetBackend() const noexcept {
     return Backend::Vulkan;
 }
 
+auto VulkanDevice::GetPreferredDepthFormat() const noexcept -> Format {
+    return impl_ ? impl_->preferredDepthFormat_ : Format::Undefined;
+}
+
+auto VulkanDevice::IsDepthFormatSupported(Format format) const noexcept -> bool {
+    if (!impl_ || impl_->physicalDevice_ == VK_NULL_HANDLE || !IsDepthFormat(format)) {
+        return false;
+    }
+    return detail::ProbeDepthAttachmentSupport(impl_->physicalDevice_, format);
+}
+
 // ── VulkanDevice::Create ────────────────────────────────────────
 
 auto VulkanDevice::Create(const RHIConfig& config, const platform::Window& window)
@@ -364,6 +378,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const platform::Window& windo
     impl->physicalDevice_ = physicalInfo.device;
     impl->graphicsQueueFamily_ = physicalInfo.graphicsQueueFamily;
     impl->presentQueueFamily_ = physicalInfo.presentQueueFamily;
+    impl->preferredDepthFormat_ = physicalInfo.preferredDepthFormat;
 
     DUCT_LOG_INFO(log::Category{"Vulkan"},
                   "Physical device: '%s', graphicsQueue=%u, presentQueue=%u, dynamicRendering=%d",

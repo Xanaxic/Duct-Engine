@@ -132,6 +132,8 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType,
         return VK_FORMAT_R16G16B16A16_SFLOAT;
     case Format::D32_SFloat:
         return VK_FORMAT_D32_SFLOAT;
+    case Format::D16_UNorm:
+        return VK_FORMAT_D16_UNORM;
     case Format::Undefined:
         break;
     }

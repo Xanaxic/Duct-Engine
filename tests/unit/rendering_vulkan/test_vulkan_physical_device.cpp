@@ -4,30 +4,30 @@
 
 namespace {
 
-using duct::rhi::vulkan::detail::SupportsD32SFloatDepthAttachment;
+using duct::rhi::vulkan::detail::SupportsDepthStencilAttachment;
 
-void TestD32DepthAttachmentSupportAcceptsDepthStencilFeature() {
+void TestDepthStencilAttachmentSupportAcceptsDepthStencilFeature() {
     const VkFormatFeatureFlags features = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
-    assert(SupportsD32SFloatDepthAttachment(features));
+    assert(SupportsDepthStencilAttachment(features));
 }
 
-void TestD32DepthAttachmentSupportIgnoresUnrelatedFeatures() {
+void TestDepthStencilAttachmentSupportIgnoresUnrelatedFeatures() {
     const VkFormatFeatureFlags features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
                                           VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-    assert(!SupportsD32SFloatDepthAttachment(features));
+    assert(!SupportsDepthStencilAttachment(features));
 }
 
-void TestD32DepthAttachmentSupportAcceptsMixedFeatures() {
+void TestDepthStencilAttachmentSupportAcceptsMixedFeatures() {
     const VkFormatFeatureFlags features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
                                           VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
-    assert(SupportsD32SFloatDepthAttachment(features));
+    assert(SupportsDepthStencilAttachment(features));
 }
 
 } // namespace
 
 int main() {
-    TestD32DepthAttachmentSupportAcceptsDepthStencilFeature();
-    TestD32DepthAttachmentSupportIgnoresUnrelatedFeatures();
-    TestD32DepthAttachmentSupportAcceptsMixedFeatures();
+    TestDepthStencilAttachmentSupportAcceptsDepthStencilFeature();
+    TestDepthStencilAttachmentSupportIgnoresUnrelatedFeatures();
+    TestDepthStencilAttachmentSupportAcceptsMixedFeatures();
     return 0;
 }

@@ -65,6 +65,30 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return duct::rhi::Backend::Vulkan;
     }
 
+    [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> duct::rhi::Format override {
+        return preferredDepthFormat_;
+    }
+
+    [[nodiscard]] auto IsDepthFormatSupported(duct::rhi::Format format) const noexcept
+        -> bool override {
+        if (!duct::rhi::IsDepthFormat(format)) {
+            return false;
+        }
+        for (const auto supported : supportedDepthFormats_) {
+            if (supported == format) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Test configuration: override the negotiated depth-format capability.
+    void SetDepthFormatSupport(duct::rhi::Format preferred,
+                               std::vector<duct::rhi::Format> supported) {
+        preferredDepthFormat_ = preferred;
+        supportedDepthFormats_ = std::move(supported);
+    }
+
     auto BeginFrame() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
 
     auto ClearAndPresent(const duct::rhi::ClearColor&) -> duct::Result<void> override {
@@ -446,6 +470,11 @@ class MockDevice final : public duct::rhi::RHIDevice {
     bool failNextCreateTexture_ = false;
     bool failNextCreateSampler_ = false;
     bool failNextCopyBufferToTexture_ = false;
+
+    // Depth-format capability — defaults match a typical desktop GPU (D32 preferred).
+    duct::rhi::Format preferredDepthFormat_ = duct::rhi::Format::D32_SFloat;
+    std::vector<duct::rhi::Format> supportedDepthFormats_ = {duct::rhi::Format::D32_SFloat,
+                                                             duct::rhi::Format::D16_UNorm};
 
     std::size_t createCount_ = 0;
     std::size_t writeCount_ = 0;
