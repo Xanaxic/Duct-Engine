@@ -31,7 +31,7 @@ GitHub Actions currently runs on Ubuntu only:
 
 | Gate | Source | Current behavior |
 |---|---|---|
-| ArchMap tooling | `.github/workflows/ci.yml` | installs `tools/archmap[test]`, runs pytest and fixture validation |
+| ArchMap tooling | `.github/workflows/ci.yml` | installs `tools/archmap[test]`, runs `archmap check`, regenerates outputs, verifies generated freshness, runs pytest and fixture validation |
 | Linux GCC | `.github/workflows/ci.yml`, `CMakePresets.json` | configure/build with `linux-gcc-vcpkg-env`, test preset `linux-gcc` |
 | Linux Clang | `.github/workflows/ci.yml`, `CMakePresets.json` | configure/build with `linux-clang-vcpkg-env`, test preset `linux-clang` |
 | Include boundaries | `tools/check_include_boundaries.py` | CI failure on invalid include direction |

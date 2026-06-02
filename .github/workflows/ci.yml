@@ -20,6 +20,15 @@ jobs:
       - name: Install ArchMap
         run: python -m pip install -e tools/archmap[test]
 
+      - name: Check architecture map
+        run: archmap check
+
+      - name: Regenerate architecture map
+        run: archmap generate
+
+      - name: Check generated architecture outputs
+        run: archmap check --generated
+
       - name: Test ArchMap
         run: pytest tools/archmap/tests
 
