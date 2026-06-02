@@ -40,6 +40,23 @@ quality bar — the output must meet the standard a shipping game engine demands
    enforces a real domain invariant, error policy, lifetime boundary, or removes meaningful
    duplication. Prefer direct calls when they are already clear and locally scoped.
 
+## Architecture Doc Changes
+
+Architecture front-matter is the source of truth for module status, layer, dependencies, CMake
+target ownership, and standards declarations. When changing `docs/architecture/**/*.md`, module
+front-matter, dependency/status markers, standards declarations, or architecture-visible CMake
+targets:
+
+- update the relevant front-matter instead of only changing prose
+- do not hand-edit generated outputs as source; regenerate them
+- run `archmap check`, `archmap generate`, `archmap check --generated`,
+  `pytest tools/archmap/tests`, and `git diff --check`
+- if `archmap` is not installed as a console script, use `python -m archmap.cli ...`
+
+For `status: planned` / future-line docs, treat the document as design intent, not an executable
+implementation spec. Before coding from it, revalidate current code, generated ArchMap outputs,
+foundation contracts, and update the doc/plan if they disagree.
+
 ## Build/Test Baseline
 
 Use repository presets by default:

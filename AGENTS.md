@@ -19,9 +19,15 @@ Duct Engine — C++20 3D game engine. PC-only (Windows/Linux). Vulkan 1.3 render
 
 ## CURRENT STATE
 
-Phase 0 is complete. The repository contains the engine foundation targets, app entry points, Application game loop, Vulkan clear path, Frame Graph/GPU Bridge foundations, ECS, Serialization, Scene v0 foundations, CI/test infrastructure, and 39 architecture design documents in `docs/architecture/`.
+Phase 0 is complete. The repository contains the engine foundation targets, app entry points,
+Application game loop, Vulkan clear path, Frame Graph/GPU Bridge foundations, ECS, Serialization,
+Scene v0 foundations, Resource v0, and CI/test infrastructure.
 
-Current default CTest registration: 93 total entries, 89 enabled by default, 4 GPU/window integration tests disabled unless GPU presets are used.
+For current architecture document count, module status, dependency graph, target ownership, and
+CTest/gate truth, use `docs/architecture/AGENTS.md`, `docs/architecture/MAP.md`,
+`docs/architecture/architecture.json`, `docs/architecture/05-infrastructure/module-registry.md`,
+and `docs/architecture/05-infrastructure/testing-gates.md`. Do not rely on stale hardcoded totals
+in older prose.
 
 ## STRUCTURE
 
@@ -132,5 +138,11 @@ Duct Engine/
 - Editor is a **separate executable** from runtime — `duct_editor` vs `duct_runtime`
 - The editor is itself an ECS World — editor Camera, Gizmo, Selection are Entities with Components
 - Phase 0 is the only phase without an explicit dependency on any other phase
-- The architecture docs are active design documents; after adding or renaming a module, update `00-overview.md`, `docs/architecture/AGENTS.md`, and `05-infrastructure/module-registry.md` together
+- The architecture docs are active design documents. Module status, layer, dependencies, CMake
+  targets, and standards declarations live in YAML front-matter. Do not hand-edit generated
+  `MAP.md`, `architecture.json`, or `05-infrastructure/module-registry.md` as source; run
+  `archmap generate`.
+- `status: planned` / future-line docs are design intent. Before implementation, revalidate them
+  against current code, generated ArchMap outputs, and foundation contracts, then revise docs or
+  write a plan before coding.
 - Phase 0 uses a handwritten CameraView struct (not ECS Camera component) as a placeholder to enable triangle rendering before ECS is implemented. In Phase 2, this is replaced with the ECS-based Camera system (see 24-camera.md)
