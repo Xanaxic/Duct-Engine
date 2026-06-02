@@ -1,3 +1,19 @@
+---
+id: terrain
+layer: 7
+title: Terrain
+status: planned
+group: world
+cmake_targets: []
+depends_on: [rendering-rhi, ecs, scene, resource]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L7: Terrain System
 
 ## 职责

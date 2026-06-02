@@ -1,3 +1,19 @@
+---
+id: physics
+layer: 6
+title: Physics
+status: planned
+group: runtime
+cmake_targets: []
+depends_on: [core, ecs, scene]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: implements
+---
+
 # L6: Physics (Jolt)
 
 ## 职责

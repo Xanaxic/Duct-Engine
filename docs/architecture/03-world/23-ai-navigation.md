@@ -1,3 +1,19 @@
+---
+id: ai-navigation
+layer: 7
+title: AI Navigation
+status: planned
+group: world
+cmake_targets: []
+depends_on: [ecs, scene, physics]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L7: AI & Navigation
 
 ## 职责

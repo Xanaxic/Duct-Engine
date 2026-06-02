@@ -1,0 +1,129 @@
+---
+id: testing-gates
+layer: 12
+title: Testing Gates
+status: v0
+group: infrastructure
+cmake_targets: []
+depends_on: [build-system, testing]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
+# Testing Gates
+
+## Responsibility
+
+Define which validation commands are real gates today, which are optional local gates, and which
+future gates are not yet implemented. This document is the gate contract; `28-testing.md` remains
+the broad testing strategy.
+
+Do not hardcode total CTest counts here. Use `ctest -N` against the configured build tree when a
+fresh count matters.
+
+## Current CI Gates
+
+GitHub Actions currently runs on Ubuntu only:
+
+| Gate | Source | Current behavior |
+|---|---|---|
+| ArchMap tooling | `.github/workflows/ci.yml` | installs `tools/archmap[test]`, runs pytest and fixture validation |
+| Linux GCC | `.github/workflows/ci.yml`, `CMakePresets.json` | configure/build with `linux-gcc-vcpkg-env`, test preset `linux-gcc` |
+| Linux Clang | `.github/workflows/ci.yml`, `CMakePresets.json` | configure/build with `linux-clang-vcpkg-env`, test preset `linux-clang` |
+| Include boundaries | `tools/check_include_boundaries.py` | CI failure on invalid include direction |
+| Target freshness | `tools/check_claude_md_targets.py` | CI failure on stale target lists in `CLAUDE.md` |
+| Unit tests | `.github/workflows/ci.yml` | `ctest -L unit --output-on-failure` |
+| Non-GPU integration | `.github/workflows/ci.yml` | `ctest -L integration -LE "gpu|window|vulkan" --output-on-failure` |
+
+CI does not currently run Windows MSVC, Windows clang-cl, GPU/window tests, benchmarks, golden image
+tests, or performance thresholds.
+
+## Current Local Gates
+
+Windows local verification should prefer the NMake preset in this Codex/PowerShell environment:
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
+```
+
+Compiler-sensitivity checks can use clang-cl:
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
+.\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
+```
+
+Linux portability from Windows uses:
+
+```powershell
+.\tools\run_wsl_linux_verification.ps1 -Compiler both
+```
+
+## GPU And Window Gates
+
+GPU/window rendering tests are opt-in:
+
+- Configure with `DUCT_ENABLE_GPU_TESTS=ON` through `debug-vcpkg-gpu` or `debug-clangcl-vcpkg-gpu`.
+- Run with `ctest --preset debug-gpu --output-on-failure` or
+  `ctest --preset debug-clangcl-gpu --output-on-failure`.
+- These tests require a Vulkan-capable GPU and window/display environment.
+
+Current GPU/window tests are smoke and integration gates. They are not golden image correctness
+gates unless a test explicitly captures and compares pixels.
+
+## Golden Image Gates
+
+Status: planned.
+
+Golden image tests require all of the following before they can be treated as gates:
+
+- deterministic scene setup and camera state
+- explicit GPU/backend profile used for the baseline
+- pixel capture path with fixed color space and tolerance policy
+- baseline artifact storage and review workflow
+- clear skip policy for unsupported GPU/driver environments
+- non-zero failure signal when the gate is enabled and output differs
+
+Skipping a GPU/window test is not a rendering correctness pass.
+
+## Performance Gates
+
+Status: planned.
+
+Current benchmark executables are developer diagnostics. They are not CI gates until the repo has:
+
+- fixed runner hardware or a controlled self-hosted runner
+- baseline artifacts committed or stored by the gate
+- threshold policy per benchmark
+- noise handling rules
+- machine-readable result collection
+- a review workflow for intentional baseline updates
+
+Benchmark output alone must not be used as a merge gate.
+
+## Gate Selection Rules
+
+| Change type | Minimum gate |
+|---|---|
+| Docs-only ArchMap/front-matter/status change | update front-matter/status markers, `archmap check`, `archmap generate`, `archmap check --generated`, `pytest tools/archmap/tests`, `git diff --check` |
+| Core/Platform/Resource/ECS source change | Windows local configure/build/ctest or equivalent CI/Linux gate, plus targeted tests |
+| Rendering RHI/Vulkan/GPU upload change | targeted rendering unit tests, non-GPU integration, and GPU preset when hardware is available |
+| Serialization/persistent format change | unit tests for binary reader/writer/schema evolution plus explicit migration/version review |
+| Asset importer/tooling change | unit tools tests plus relevant integration tools tests |
+| Public module dependency change | `archmap check`, include-boundary check, CMake configure/build |
+
+## Anti-Shortcut Rules
+
+- Do not cite stale hardcoded CTest totals as proof of coverage.
+- Do not treat skipped GPU/window tests as rendering correctness.
+- Do not treat benchmark output as a performance gate without a baseline and threshold.
+- Do not call Windows verification a CI gate until GitHub Actions actually runs it.
+- Do not hide flaky tests by removing labels or broadening skip conditions.
+- Do not allow optional downloaded assets to become required for default configure/build/CTest.

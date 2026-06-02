@@ -1,3 +1,19 @@
+---
+id: animation
+layer: 6
+title: Animation
+status: planned
+group: runtime
+cmake_targets: []
+depends_on: [ecs, rendering-rhi, resource]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: implements
+---
+
 # L6: Animation
 
 ## 职责

@@ -1,3 +1,19 @@
+---
+id: pcg
+layer: 7
+title: PCG
+status: planned
+group: world
+cmake_targets: []
+depends_on: [ecs, scene, resource, terrain]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L7: Procedural Content Generation
 
 ## 职责

@@ -1,0 +1,94 @@
+---
+id: import-graph
+layer: 4
+title: Import Graph
+status: v0
+path: tools/asset_importer/
+group: tooling
+cmake_targets: []
+depends_on: [core, resource, asset-identity-database]
+depends_on_planned: [serialization]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: implements
+  versioned-persistent-format: implements
+  components-pure-data: n/a
+---
+
+# Import Graph
+
+## 职责
+
+定义源资产、导入设置、生成工件和依赖边之间的离线图模型。Import Graph 用于决定
+reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
+
+## Current v0
+
+- `duct_asset_importer` 支持 `.gltf` / `.glb` mesh import。
+- 导入输出 `.ductmesh`，并可生成 `.ductmaterial`、`.ducttexture` sidecar。
+- `project.ductassets` 为生成工件分配并复用 `AssetId`。
+- `.ductmanifest` v2 记录本次导入产生的 assets、typeName、relative path、kind、slot，
+  以及当前 material -> albedo texture dependency。
+- 多文件输出有 preflight、`.tmp`、backup/finalize/cleanup 语义， predictable failure 不应留下
+  已知 partial sidecar。
+
+## Planned Graph Model
+
+Import Graph 节点：
+
+| 节点 | 说明 |
+|---|---|
+| SourceAsset | 项目源文件或 editor-authored asset |
+| ImportSettings | importer 版本、用户设置、platform-independent 选项 |
+| ImportedArtifact | `.ductmesh`、`.ductmaterial`、`.ducttexture` 等中间产物 |
+| ExternalDependency | 源文件引用的纹理、shader、skeleton、include、embedded data |
+
+Import Graph 边：
+
+| 边 | 说明 |
+|---|---|
+| source -> settings | 哪组设置生成输出 |
+| source -> external dependency | glTF/FBX/material/shader include 等源依赖 |
+| source/settings -> artifact | 导入输出及其 artifact identity |
+| artifact -> artifact | material -> texture、mesh -> material 等导入后依赖 |
+
+## Change Detection
+
+每次 import 必须比较：
+
+- source content hash，而不是只依赖 mtime。
+- importer/schema version。
+- import settings hash。
+- external dependency hash。
+- 上一次 artifact manifest 和输出完整性。
+
+当源文件 moved/renamed 时，project database 迁移 `sourcePath` 并保留 source `AssetId`。
+当源文件 missing/deleted 时，graph 保留旧身份和依赖记录，直到 editor/tool transaction 明确清理。
+
+## Manifest Role
+
+`.ductmanifest` 的职责仅限 import-output metadata：
+
+- 描述一次导入输出的 artifact set。
+- 允许 dev/editor 工具把输出注册进 `AssetRegistry` 做预览或测试。
+- 记录有限的 artifact dependency 供后续 cook/pack 消费。
+
+它不是：
+
+- 项目资产数据库。
+- runtime shipping bundle manifest。
+- 完整 import graph 数据库。
+- stable source identity 的唯一来源。
+
+## Runtime/Tooling Boundary
+
+- Import Graph 由 editor/import/cook 工具维护。
+- Runtime 不解析源格式，不运行 Assimp，不读项目数据库，不执行 reimport。
+- Runtime 可以消费 cook 后 pack manifest 或 dev-only mounted import manifest。
+
+## Anti-Shortcut Constraints
+
+- 不得把当前 v0 material albedo dependency 称为完整依赖图。
+- 不得用 artifact path 或 sidecar 文件名代替 source asset identity。
+- 不得在 runtime public contract 中泄漏 importer-only metadata。

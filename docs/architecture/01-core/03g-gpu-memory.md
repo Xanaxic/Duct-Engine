@@ -1,0 +1,117 @@
+---
+id: gpu-memory
+layer: 2
+title: GPU Memory
+status: planned
+group: renderer
+cmake_targets: []
+depends_on: [core, rendering-rhi, gpu-feature-profile]
+depends_on_planned: [gpu-resource-bridge]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
+# L2: GPU Memory
+
+## 职责
+
+定义 GPU allocation domain、VMA 迁移目标、显存预算、OOM/pressure 策略、资源销毁延迟与 Frame Graph aliasing 的前置边界。
+
+本文档只覆盖 GPU memory ownership，不覆盖 CPU allocator、资产流式策略或场景可见性策略。
+
+## 依赖
+
+- `03a-rendering-rhi.md` — 提供 buffer/texture 创建、memory usage hint 和 resource state。
+- `03b-gpu-resource-bridge.md` — 未来承载 GPU memory tracker 与上层驱逐信号。
+- `gpu-feature-profile.md` — 提供 memory budget extension、heap 分类和 Tier 预算约束。
+
+---
+
+## 当前状态
+
+| 范围 | 当前事实 |
+|------|----------|
+| Buffer memory | Vulkan buffer wrapper 使用 raw memory allocation；按 `MemoryUsage` 查找 memory type。 |
+| Texture memory | Vulkan texture wrapper 使用 raw memory allocation；当前 texture image 直接绑定独立 allocation。 |
+| VMA | 未集成 VMA。 |
+| Budget tracking | 未实现 per-heap budget query、pressure level、allocation stats 或 eviction signal。 |
+| Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |
+| Upload staging | GPU Bridge v0 每次上传创建临时 staging buffer，同步 copy 后立即销毁。 |
+
+---
+
+## 计划合约
+
+### 1. Allocation Domains
+
+| Domain | 用途 | Owner | 回收时机 |
+|--------|------|-------|----------|
+| DeviceLocal | 长生命周期 GPU-only buffer/texture | RHI/GPU Bridge registry | 显式销毁后延迟到 GPU retired。 |
+| Upload | CPU-to-GPU staging ring/chunks | GPU Upload / GPU Bridge | timeline/fence retired 后复用。 |
+| Readback | GPU-to-CPU readback buffers | RHI/GPU Bridge | caller consumed + GPU retired 后复用。 |
+| TransientFrame | Frame Graph 临时 render targets/buffers | Frame Graph compiler + GPU allocator | 单帧生命周期，retired 后可 alias/reuse。 |
+| BackendPrivate | swapchain、backend scratch、driver-required objects | Vulkan backend | backend shutdown 或 swapchain rebuild。 |
+
+### 2. VMA 迁移目标
+
+VMA 是 Vulkan backend-private allocator，不进入 RHI public API。
+
+- Public RHI 继续使用 `BufferDesc`、`TextureDesc`、`MemoryUsage` 等 backend-neutral 类型。
+- Backend 将 `MemoryUsage` 和 domain 映射到 VMA usage、allocation flags 和 memory priority。
+- 每个 allocation 必须记录 debug name、size、domain、heap type、resource handle、creation frame。
+- Dedicated allocation 只用于 backend 判断为必要或显著收益的资源；默认走 pool/suballocation。
+
+### 3. Budget 与 Pressure
+
+GPU memory tracker 每帧或按节流周期采样 heap budget：
+
+| Pressure | 条件 | 行为 |
+|----------|------|------|
+| Normal | 低于 warning threshold | 只记录 stats。 |
+| Warning | 接近预算 | 发出协作式 eviction signal；上层可降低 mip/LOD。 |
+| Critical | 接近硬预算或 allocation 失败风险高 | 发出 critical signal；Frame Graph transient budget 可收缩。 |
+| OOM | allocation 失败 | 创建 API 返回 `Result` 错误；不得创建占位资源。 |
+
+L2 只发出 memory pressure signal，不选择要卸载的资产；具体资源驱逐由 Resource/Scene 等上层根据稳定资产身份和可见性决定。
+
+### 4. Destroy 与 GPU Retirement
+
+GPU resource CPU-side destroy 不得立即释放仍可能被 GPU 使用的 memory。
+
+- 每个待释放 allocation 记录 retire fence/timeline value。
+- GPU retired 后，allocator 才能释放或复用 memory。
+- swapchain resize、texture reload、bindless slot recycle 都必须走相同退休规则。
+- `WaitIdle()` 可作为 shutdown 或少数 resize/debug 路径的强同步手段，不能作为常规资源生命周期策略。
+
+### 5. Frame Graph Aliasing 前置条件
+
+Frame Graph aliasing 只有在以下能力存在后才能启用：
+
+- transient resource lifetime analysis。
+- resource hazard/barrier model。
+- allocator 支持 alignment、heap compatibility、aliasing metadata。
+- pass 编译结果能证明 aliased resources 生命周期不重叠。
+- alias transition 产生明确 barrier，并由 sync contract 验证。
+
+---
+
+## 反捷径约束
+
+- 不得在没有 budget/tracking 的情况下继续把 raw allocation 扩展成长期资源管理方案。
+- 不得在资源 destroy 时直接释放 GPU memory，除非已证明 GPU 不可能再访问。
+- 不得让 L2 allocator 直接卸载资产或理解 `AssetId`；驱逐只能通过信号交给上层。
+- 不得启用 Frame Graph aliasing，直到 hazard model、lifetime analysis 和 allocator metadata 同时存在。
+- 不得用 `WaitIdle()` 作为常规 streaming/upload/destruction 的同步方案。
+
+---
+
+## 被依赖
+
+- `03b-gpu-resource-bridge.md` — 上传、descriptor、bindless、pipeline cache 都依赖统一 retirement 与 budget。
+- `03h-frame-resources-sync.md` — frame resources 的复用条件依赖本 memory retirement 规则。
+- `03c-rendering-scene.md` — render target、GBuffer、shadow atlas、streamed mesh/texture memory 依赖本合约。
+- `06-resource.md` — 上层资源 streaming/eviction 监听 memory pressure，但不反向进入 L2。

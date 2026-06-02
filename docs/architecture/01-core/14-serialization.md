@@ -1,3 +1,20 @@
+---
+id: serialization
+layer: 3
+title: Serialization
+status: v0
+path: engine/serialization/
+group: runtime
+cmake_targets: [duct_serialization]
+depends_on: [core]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: implements
+  components-pure-data: n/a
+---
+
 # L3: Serialization & Reflection
 
 ## 职责

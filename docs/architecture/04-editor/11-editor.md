@@ -1,3 +1,19 @@
+---
+id: editor
+layer: 11
+title: Editor
+status: planned
+group: tools
+cmake_targets: []
+depends_on: [scene-renderer, ecs, scene, resource, scripting]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L11: Editor
 
 ## 职责

@@ -1,0 +1,124 @@
+---
+id: pipeline-cache
+layer: 2
+title: Pipeline Cache
+status: planned
+group: renderer
+cmake_targets: []
+depends_on: [core, rendering-rhi, gpu-feature-profile]
+depends_on_planned: [descriptor-bindless, gpu-resource-bridge]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: implements
+  components-pure-data: n/a
+---
+
+# L2: Pipeline Cache
+
+## 职责
+
+定义 pipeline layout、graphics/compute pipeline 的 cache key、版本化、磁盘缓存兼容性和 shader reflection 边界。
+
+Pipeline cache 是 backend/runtime 内部性能缓存，不是资产数据库、不是 shader source 管理器，也不是用户可编辑格式。
+
+## 依赖
+
+- `03a-rendering-rhi.md` — 提供 shader module、pipeline layout、graphics pipeline 的 RHI-native 描述。
+- `03e-descriptor-bindless.md` — descriptor layout 与 push constant contract 会进入 pipeline layout key。
+- `gpu-feature-profile.md` — device/driver/capability profile 决定 cache 兼容性。
+- `shaders/README.md` — 当前运行时只加载已提交 `.spv`，不要求 runtime shader compiler。
+
+---
+
+## 当前状态
+
+| 范围 | 当前事实 |
+|------|----------|
+| Pipeline API | RHI 支持 shader module、pipeline layout、graphics pipeline handle。 |
+| Graphics pipeline | Vulkan backend 使用 dynamic rendering；当前状态较小：vertex/fragment shader、单 color attachment、可选 depth attachment、动态 viewport/scissor、无 blending 配置。 |
+| Pipeline cache | 未实现 runtime pipeline cache、磁盘持久化、prewarm 或 cache stats。 |
+| Shader module | 只校验 SPIR-V magic、4-byte alignment 并创建 shader module。 |
+| Reflection | 未实现 descriptor/push constant reflection；layout 由调用方显式创建。 |
+| Runtime shader compiler | 不存在；运行时消费已提交 `.spv`。 |
+
+---
+
+## 计划合约
+
+### 1. Pipeline Key
+
+Pipeline key 必须完全描述会影响 pipeline binary 的输入。key 只引用稳定内容 hash 或 RHI-native enum，不引用裸指针、
+runtime handle 地址或 backend object。
+
+| Key 字段 | 来源 |
+|----------|------|
+| shader bytecode hash | SPIR-V bytes 内容 hash；每个 stage 独立记录。 |
+| shader entry point | stage + entry name。 |
+| reflection layout hash | descriptor sets、bindings、array counts、push constants、stage visibility。 |
+| render target formats | color/depth/stencil attachment format、sample count、dynamic rendering contract。 |
+| fixed function state | topology、rasterization、depth/stencil、blend、multisample、vertex layout。 |
+| feature profile | mesh/vertex path、descriptor indexing mode、scalar layout 等 capability flags。 |
+| engine ABI version | RHI pipeline key schema version 与 engine cache version。 |
+
+`PipelineHandle` 不是 key 的一部分；它只是当前 device registry 的运行时 handle。
+
+### 2. 版本化磁盘格式
+
+Pipeline cache 文件必须有独立 header：
+
+| 字段 | 用途 |
+|------|------|
+| magic | 识别 Duct pipeline cache 文件。 |
+| formatVersion | cache 文件 schema 版本。 |
+| engineVersion | engine/RHI cache ABI 版本。 |
+| backend | Vulkan 等 backend id。 |
+| deviceVendorId/deviceId | 防止跨 GPU 误用。 |
+| driverVersion | 防止跨 driver binary 误用。 |
+| pipelineKeyHash | 与条目 payload 对应。 |
+| shaderCompilerVersion | 离线 shader 编译器版本；运行时不编译但必须验证产物来源。 |
+| payloadChecksum | 防损坏校验。 |
+
+版本或设备不兼容时，必须丢弃对应条目并返回可诊断状态；禁止尝试解释未知格式或 silent fallback 成“命中”。
+
+### 3. 创建与查找流程
+
+1. 调用方提交 `GraphicsPipelineDesc` 或未来 `ComputePipelineDesc`。
+2. RHI/GPU Bridge 计算 deterministic key。
+3. 查找内存 cache；命中则返回现有 runtime pipeline handle。
+4. 未命中则创建 backend pipeline，并把结果注册到 runtime registry。
+5. 如果 backend 提供 driver pipeline cache blob，shutdown 或明确 flush 时写入 versioned cache 文件。
+6. 下一次启动只加载兼容条目；不兼容条目记录诊断并跳过。
+
+### 4. Shader Reflection Ownership
+
+计划中，shader reflection 是 pipeline layout contract 的 owner：
+
+- descriptor layout 和 push constant ranges 由 reflection 生成或验证。
+- 手写 layout 只能作为 v0/test/sample 路径；进入 scene renderer 前必须被 reflection contract 替代。
+- reflection 输出也进入 pipeline key，避免 shader 修改后复用旧 pipeline layout。
+
+### 5. Prewarm 与错误策略
+
+- Prewarm 只创建已知频繁 pipeline，不阻塞关键帧；失败记录为明确错误，不写入成功 cache。
+- Cache miss 不是错误；cache 文件损坏、版本不兼容、device 不兼容是可诊断事件。
+- Pipeline 创建失败必须返回 `Result<PipelineHandle>` 错误，不允许返回默认 pipeline。
+
+---
+
+## 反捷径约束
+
+- 不得用 `GraphicsPipelineDesc` 指针、handle 数值或文件路径字符串作为 cache key。
+- 不得把 driver-specific cache blob 当作跨设备、跨 driver、跨平台稳定数据。
+- 不得在 shader bytecode 或 reflection contract 改变后复用旧 pipeline。
+- 不得把 runtime pipeline cache 写进资产包或项目资产数据库。
+- 不得宣称 shader/pipeline system 完整，直到 reflection 拥有 layout/push constant contract。
+
+---
+
+## 被依赖
+
+- `03b-gpu-resource-bridge.md` — 未来承载 cache manager、prewarm 与 stats。
+- `03c-rendering-scene.md` — PBR、post-process、GPU-driven path 的 pipeline 创建依赖本合约。
+- `30-debugging.md` — cache hit/miss、prewarm、compile stall 诊断依赖本合约。

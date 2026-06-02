@@ -1,3 +1,20 @@
+---
+id: rendering-rhi
+layer: 2
+title: Rendering RHI
+status: v0
+path: engine/rendering/rhi/
+group: renderer
+cmake_targets: [duct_rhi, duct_rhi_vulkan, duct_frame_graph]
+depends_on: [core, platform]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L2a: Rendering RHI & Frame Graph
 
 ## 职责
@@ -9,6 +26,12 @@
 > `engine/rendering/vulkan/vk_*` 并定义 `rhi::CreateRHIDevice(config, window)`。
 > 只有 application 和创建真实设备的 GPU/window integration tests 需要链接 `duct_rhi_vulkan`。
 
+> 现代化边界（2026-06-02）：本文保留 L2a 的 RHI/Frame Graph 总览，但 descriptor/bindless、pipeline
+> cache、GPU memory、frame-resource sync 的细化合约分别以 `03e-descriptor-bindless.md`、
+> `03f-pipeline-cache.md`、`03g-gpu-memory.md`、`03h-frame-resources-sync.md` 为准。本文中的
+> VMA、自动 barrier、shader reflection、磁盘 pipeline cache、timeline retirement 和 bindless table
+> 描述为计划目标，不能解读为当前 v0 已完成能力。
+
 ## 依赖
 
 - `01-platform.md` , concrete Vulkan backend 获取窗口 native handle 创建 VkSurface，处理窗口事件（Resize）。
@@ -19,6 +42,18 @@
 
 ## 模块划分
 
+## 当前 v0 与计划合约边界
+
+| 范围 | 当前 v0 | 计划合约来源 |
+|------|---------|--------------|
+| RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
+| FrameGraph | 支持 pass 注册、基础资源声明、编译校验、执行上下文和按添加顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
+| Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
+| Descriptor | 当前是小规模显式 layout/set API；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
+| Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
+| GPU memory | 当前 Vulkan backend 直接分配 buffer/texture memory；未集成 VMA、budget tracking、deferred destroy 或 alias allocator。 | `03g-gpu-memory.md` |
+| Shader system | 运行时消费已提交 `.spv`；reflection、热重载、variant 编译和 layout contract 是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
+
 ### 1. RHI (Rendering Hardware Interface)
 
 **RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。Duct Engine 的 RHI 旨在屏蔽底层 API 的复杂性，同时保留 Vulkan 的高性能特性。
@@ -28,8 +63,8 @@
 | RHI 概念 | 设计 | 对应 Vulkan |
 |----------|------|------------|
 | `RHIDevice` | 物理设备+逻辑设备+Queue 族 | VkPhysicalDevice + VkDevice |
-| `RHIBuffer` | 线性数据缓冲区（含 staging） | VkBuffer + VMA |
-| `RHITexture` | 1D/2D/3D/Cube 纹理（含 image view） | VkImage + VkImageView |
+| `RHIBuffer` | 线性数据缓冲区（含 staging） | VkBuffer + backend allocation；VMA 为计划迁移目标 |
+| `RHITexture` | 1D/2D/3D/Cube 纹理（含 image view） | VkImage + VkImageView + backend allocation |
 | `RHISampler` | 采样器状态 | VkSampler |
 | `RHIShader` | 编译后的着色器模块 | VkShaderModule |
 | `RHIPipeline` | 图形/计算管线状态对象 | VkPipeline (PSO) |
@@ -90,30 +125,24 @@
     - `InitialData`：支持在创建时传入数据指针，RHI 内部自动处理 Staging 和 Copy。
 
 #### 1.4 资源转换与屏障 (Resource Transitions & Barriers)
-- **自动状态管理**：
-    - RHI 内部维护 `ResourceState` 结构体，记录每个资源的 `Layout` 和 `AccessMask`。
-    - 当 `RHICommandList` 录制时，如果发现资源当前状态与所需状态不符，自动插入 `PipelineBarrier`。
-- **屏障批处理 (Barrier Batching)**：
-    - 避免频繁调用 `vkCmdPipelineBarrier`。在 Pass 开始前，将所有需要的转换收集到一个数组中一次性提交。
-    - 减少了驱动程序的上下文切换开销。
-- **RAW 危险检测**：
-    - 针对 Storage Buffer 的读写操作，自动插入 `VK_ACCESS_SHADER_WRITE_BIT` 到 `VK_ACCESS_SHADER_READ_BIT` 的屏障。
-    - 确保计算着色器的写入结果对后续读取可见。
+- **当前 v0**：
+    - 公共 API 使用 backend-neutral `ResourceState` 表达目标状态。
+    - Vulkan backend 通过 synchronization2 helper 和 per-submit layout commit 处理已知 texture layout 转换。
+    - 手写/local barrier 仅适用于 v0 RHI helper、上传和测试路径。
+- **计划目标**：
+    - Frame Graph compiler 基于 pass 读写声明统一生成 image/buffer barrier、RAW/WAW/WAR hazard 和 queue ownership transfer。
+    - barrier batching、layout 合并和 async compute/transfer 同步必须依赖 `03h-frame-resources-sync.md` 的 timeline retirement 合约。
+    - 在 DAG hazard model 落地前，不得把自动 barrier 描述为当前 FrameGraph 已完成能力。
 
 #### 1.5 描述符管理 (Descriptor Management)
-- **布局缓存 (Layout Cache)**：
-    - 使用 `std::unordered_map` 存储 `VkDescriptorSetLayout`，Key 为 Shader 反射出的绑定信息。
-    - 避免重复创建相同的布局对象。
-- **池化分配策略**：
-    - `DescriptorAllocator` 维护多个 `VkDescriptorPool`。
-    - 每个池预分配一定数量的描述符集。
-    - 每一帧开始时，重置用于动态数据的池，实现零分配开销。
-- **无绑定设计 (Bindless)**：
-    - 利用 `VK_EXT_descriptor_indexing` 扩展。
-    - 预分配一个巨大的 `DescriptorSet`（如 100,000 个插槽）。
-    - 使用 `VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT` 允许插槽为空。
-    - 纹理注册后，在全局表中分配一个索引，Shader 通过该索引直接访问。
-    - 极大地简化了纹理绑定流程，消除了每物体绑定纹理的开销。
+- **当前 v0**：
+    - 显式创建 descriptor layout/set，当前类型范围较小，layout 由调用方传入。
+    - Vulkan backend 使用 device-owned fixed descriptor pool；没有 global/frame/transient pool 分层。
+- **计划目标**：
+    - Descriptor layout/push constant contract 由 shader reflection 生成或验证。
+    - Frame descriptor pool、global descriptor pool、bindless table 和 slot retirement 由 GPU Resource Bridge 管理。
+    - `BindlessSlot` 是运行时 GPU descriptor table 引用，不是 `AssetId`，不可序列化。
+    - 详见 `03e-descriptor-bindless.md`；本文不重复定义 bindless slot 生命周期。
 
 #### 1.6 管线状态对象 (PSO)
 - **PSO 状态封装**：
@@ -124,9 +153,11 @@
 - **特化常量 (Specialization Constants)**：
     - 允许在创建管线时注入常量值（如最大光源数、是否开启阴影）。
     - 驱动程序在编译时根据常量值进行分支优化 and 死代码剔除。
-- **管线缓存序列化**：
-    - 引擎关闭时，调用 `vkGetPipelineCacheData` 将二进制数据存入磁盘。
-    - 下次启动时加载，显著缩短 Shader 编译时间，减少游戏启动时的卡顿。
+- **管线缓存边界**：
+    - 当前 v0 尚未实现 runtime pipeline cache、磁盘持久化、prewarm 或 cache stats。
+    - 未来 cache key 必须包含 shader bytecode hash、reflection layout hash、render target formats、fixed function state、feature profile 和 engine ABI version。
+    - Driver pipeline cache blob 只作为 backend/runtime 性能缓存，不是资产数据库或跨设备稳定数据。
+    - 详见 `03f-pipeline-cache.md`。
 
 #### 1.7 命令录制 (Command Recording)
 - **命令池管理**：
@@ -166,6 +197,8 @@
 **Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，目标能力是自动处理资源生命周期、Barrier 插入和内存别名。
 
 > 当前实现状态（Phase 1 中间态）：代码中的 `FrameGraph` 已提供 Pass 注册、基础资源声明、编译校验、执行上下文和按添加顺序执行。DAG 构建、拓扑排序、Pass culling、自动 Barrier、瞬时资源分配与内存别名仍是本节描述的 Phase 1 目标能力，尚未完全落地。
+>
+> 合同边界：FrameGraph handle 是帧图编译期/执行期的虚拟资源引用，不是 RHI persistent resource handle，也不是可落盘 ID。所有 transient resource 分配、aliasing 和 delayed destroy 都必须等待 `03g-gpu-memory.md` 与 `03h-frame-resources-sync.md` 的 allocator/retirement 前置能力。
 
 #### 2.1 编译流程 (Compilation Process)
 1. **Setup 阶段**：
@@ -208,6 +241,9 @@
     - 标记 Pass 是否可以在 Compute Queue 上异步执行。
 
 #### 2.4 内存别名算法 (Memory Aliasing)
+- 当前 v0 不分配真实 transient resources，也不执行 memory aliasing。
+- 下列算法是长期目标，启用前必须满足 `03g-gpu-memory.md` 中的 lifetime analysis、hazard/barrier model、allocator metadata 和 alias transition 验证条件。
+
 - **区间图着色算法**：
     - 将资源视为节点，如果两个资源的生命周期重叠，则在它们之间连线。
     - 目标是给节点着色（分配内存块），使得相邻节点颜色不同。
@@ -217,6 +253,7 @@
     - 利用 VMA 的虚拟分配功能，在大的物理内存块上进行子分配。
 
 #### 2.5 屏障自动生成 (Automatic Barrier Generation)
+- 当前 v0 不具备完整 FrameGraph 自动屏障生成；本节为计划目标。
 - **状态机跟踪**：
     - Frame Graph 维护每个资源的全局状态。
     - 在 Pass 切换时，对比当前状态与 Pass 所需状态，自动生成 `VkImageMemoryBarrier`。
@@ -255,6 +292,8 @@
 ---
 
 ### 7. Shader System
+
+> 当前边界：运行时只加载已提交 `.spv`，不提供 runtime shader compiler，也不使用 reflection 生成 descriptor layout。以下编译、反射、热重载和 variant 控制为计划目标；进入 Scene Renderer 长期路径前，descriptor layout 与 push constant contract 必须由 reflection 生成或验证。
 
 #### 7.1 编译管线 (Compilation Pipeline)
 1. **源码处理**：
@@ -333,7 +372,7 @@
 
 ### 11. 内存管理策略 (Memory Management)
 
-Duct Engine 使用 **Vulkan Memory Allocator (VMA)** 进行显存管理.
+Duct Engine 的长期目标是使用 **Vulkan Memory Allocator (VMA)** 进行显存管理；当前 Vulkan backend 仍是 raw allocation v0。VMA、budget tracking、pressure signal、deferred destruction 和 transient aliasing 的权威合约见 `03g-gpu-memory.md`。
 
 #### 1.1 内存池划分
 - **Default Pool**：用于长生命周期的资源（如持久纹理、缓冲区）.
@@ -464,7 +503,7 @@ public:
 
 ### 26. GPU 显存预算管理 (GPU Memory Budgeting)
 
-引擎通过以下机制确保显存不溢出：
+以下为计划目标；当前 v0 未实现 per-heap budget query、pressure level、allocation stats 或 eviction signal。L2 只负责报告 memory pressure，不选择要卸载的资产；具体驱逐由 Resource/Scene 等上层根据稳定资产身份和可见性决定。
 
 - **预算查询**：每帧调用 `vkGetPhysicalDeviceMemoryProperties2` 获取当前可用显存.
 - **分级卸载**：当显存占用超过 90% 时，按优先级卸载低优先级资源.

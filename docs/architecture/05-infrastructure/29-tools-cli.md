@@ -1,18 +1,53 @@
+---
+id: tools-cli
+layer: 12
+title: Tools CLI
+status: v0
+group: infrastructure
+cmake_targets: [duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer]
+depends_on: [core, resource]
+depends_on_planned: [asset-identity-database, import-graph, runtime-resource-resolution, serialization, cook-pack-pipeline, gpu-resource-bridge]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: implements
+  versioned-persistent-format: implements
+  components-pure-data: n/a
+---
+
 # CLI Tools
 
 ## 职责
 
-提供命令行工具链，支持资产处理、批量操作、自动化构建。脱离编辑器独立运行，适合 CI/CD 和大型项目批处理。
+提供命令行工具链，支持离线资产处理、批量操作、自动化构建和未来发布流水线。
+工具可以脱离编辑器独立运行，适合 CI/CD 和大型项目批处理，但本文必须区分当前 v0
+已实现 importer/dev 支撑能力与 planned cook/pack/project/editor 工作流。
 
 ## 依赖
 
-- `06-resource.md` — Asset Pipeline
-- `15-build-system.md` — CMake 构建
-- `03a-rendering-rhi.md` — Shader 编译
+- `06-resource.md` - runtime resource registry/load/ref boundary。
+- `06a-asset-identity-database.md` - 当前 importer-side artifact identity 与未来 source asset database。
+- `06b-import-graph.md` - 当前 `.ductmanifest` v2 与未来完整 import graph。
+- `06c-cook-pack-pipeline.md` - planned cook cache、platform profile、bundle/pack。
+- `06d-runtime-resource-resolution.md` - dev manifest mount、future pack mount、hot reload boundary。
+- `15-build-system.md` - CMake 构建。
+- `03a-rendering-rhi.md` - future shader 编译与 reflection 目标。
 
 ---
 
 ## 工具清单
+
+| Tool / area | Status | Owns now | Must not be treated as |
+|---|---|---|---|
+| `duct_asset_importer` | Current v0 | glTF/glb mesh import, material/texture sidecars, `.ductmanifest` v2, importer-side artifact `AssetId` reuse | full cook pipeline, editor UI, project generator |
+| `duct_asset_database` | Current v0 | JSON schema v1 for generated artifact identity used by importer | complete project source asset database |
+| `duct_asset_manifest_io` | Current v0/dev | JSON read/write and dev `LoadAndMountManifest()` convenience | shipping pack manifest loader |
+| `duct-cook` / `duct-pack` | Planned | deterministic cook, platform profiles, bundle/chunk manifests | currently available CLI targets |
+| `duct-project`, editor orchestration, validation, profiler CLI | Planned | project scaffolding/build/package, editor-facing workflows, CI reports | implemented tooling |
+
+Current v0 tools produce dev/runtime resource files and metadata that can be mounted for tests,
+preview, and early runtime work. Shipping build flows must wait for the planned cook/pack contract
+in `06c-cook-pack-pipeline.md`; `.ductmanifest` is import-output metadata, not a bundle manifest.
 
 ### Current v0 Mesh Importer (`duct_asset_importer`)
 
@@ -26,7 +61,7 @@ duct_asset_importer -i model.glb -o model.ductmesh --asset-db project.ductassets
 Current behavior:
 
 - Supported input: `.gltf`, `.glb` only.
-- Required project identity input: `--asset-db <path>` points at the project asset database JSON. The importer creates the file when missing, stores source/output paths relative to the asset database directory, reuses existing `(sourcePath, kind, slot, outputPath)` GUIDs on reimport, and writes newly discovered generated assets back atomically.
+- Required artifact identity input: `--asset-db <path>` points at the current importer-side asset database JSON. The importer creates the file when missing, stores source/output paths relative to the asset database directory, reuses existing `(sourcePath, kind, slot, outputPath)` artifact `AssetId`s on reimport, and writes newly discovered generated assets back atomically. This is not the planned project-owned source asset database from `06a-asset-identity-database.md`.
 - Output: `.ductmesh` v0 plus material sidecars next to the mesh output: `model_0.ductmaterial`, `model_0.ducttexture` when material slot 0 has an external albedo texture, and so on. Additionally produces a `.ductmanifest` v2 JSON file alongside the mesh output (e.g., `model.ductmanifest`) recording every generated asset's canonical UUID AssetId, typeName, relative path, kind, slot, and material→texture dependencies.
 - Existing mesh/material/texture/manifest outputs are rejected unless `--force` / `-f` is provided.
 - Output paths must use the `.ductmesh` extension.
@@ -36,14 +71,18 @@ Current behavior:
 - External albedo texture URIs are resolved relative to the input glTF directory after strict percent-decoding and traversal checks. Embedded (`*0`) and `data:` textures are skipped in v0 with a warning and produce a material with a null albedo reference.
 - Multi-file writes use preflight conflict checks, per-file `.tmp` writes, and finalize/cleanup semantics so predictable failures do not leave partial sidecars.
 
-This tool remains an offline importer. It serializes `MeshResource`, `MaterialResource`, and `TextureResource` sidecars (`.ductmesh` / `.ductmaterial` / `.ducttexture`), maintains project-stable asset identity through `project.ductassets`, and produces a `.ductmanifest` JSON file recording the imported AssetIds, types, relative paths, and dependencies. It does not create in-memory asset registry records, `.ductbundle`, or editor/runtime UI state.
+This tool remains an offline importer. It serializes `MeshResource`, `MaterialResource`, and `TextureResource` sidecars (`.ductmesh` / `.ductmaterial` / `.ducttexture`), maintains stable generated artifact identity through the current `project.ductassets` schema, and produces a `.ductmanifest` JSON file recording the imported AssetIds, types, relative paths, and limited dependencies. It does not create in-memory asset registry records, a complete source asset database, `.ductbundle`, or editor/runtime UI state.
 
-### 1. Asset Cooker (`duct-cook`)
+### Planned Asset Cooker (`duct-cook`)
+
+Status: planned. The current repository has no `duct-cook` target, no cook cache, no platform
+profile database, and no deterministic cook gate. The design below describes the future tool once
+`06c-cook-pack-pipeline.md` is implemented.
 
 ```
 duct-cook
   输入: 源资产目录 (assets/)
-  输出: Cooked 资产 Bundle (cooked/)
+  输出: Cooked 资产目录或中间工件 (cooked/)
 
 用法:
   duct-cook --input ./assets --output ./cooked
@@ -59,7 +98,8 @@ duct-cook
 - `.ductmat` → 编译 Shader Variant → SPIR-V
 - `.ductlang` → 编译字符串表
 
-**增量模式**：对比源文件修改时间，只 cook 变更的资产。
+**增量模式**：planned cook 必须使用 source hash、import settings hash、tool/schema version、
+external dependency hash 和上一次输出完整性；mtime 只能作为快速预检，不能作为长期缓存键。
 
 #### 1.1 资产处理详细流程
 
@@ -209,7 +249,7 @@ duct-cook
        use_ao_map = true
   
   2. 纹理引用解析:
-     - albedo/normal/roughness → AssetRegistry 查找 GUID
+     - albedo/normal/roughness → project asset database/import graph 查找 source AssetId
      - 验证纹理类型匹配 (albedo→RGBA, normal→BC5, roughness→BC4)
      - 建立 Hard 依赖: Material → 每个使用的 Texture
   
@@ -220,8 +260,8 @@ duct-cook
   
   4. 输出 .ductmat (编译后):
      - 编译后的参数值 (C++ struct 直接映射到 GPU Constant Buffer)
-     - 纹理 GUID 引用列表
-     - Shader Variant 引用 (GUID → SPIR-V)
+     - 纹理 AssetId 引用列表
+     - Shader Variant 引用 (AssetId → SPIR-V)
      - Pipeline 特征描述 (Blend Mode, Depth Write, Cull Mode 等)
 ```
 
@@ -323,7 +363,7 @@ Asset Cooker 使用 Job System 并行处理多个资产，最大化利用多核 
     当纹理 brick_albedo.png 变化时:
       1. 重新 Cook brick_albedo.png
       2. 检查反向依赖索引 → brick_wall.ductmat 依赖 brick_albedo
-      3. 重新 Cook brick_wall.ductmat (材质参数可能没变, 但纹理 GUID 或哈希更新了)
+      3. 重新 Cook brick_wall.ductmat (材质参数可能没变, 但 texture AssetId、artifact 或哈希更新了)
       4. 检查依赖 brick_wall 的 Mesh → 重新 Cook
       5. 递归传播至所有受影响资产
 
@@ -393,7 +433,10 @@ Watch 模式实现:
 
 ---
 
-### 2. Shader Compiler (`duct-shaderc`)
+### Planned Shader Compiler (`duct-shaderc`)
+
+Status: planned. Shader compilation currently remains a future CLI/editor workflow; no
+`duct-shaderc` target exists in the repository.
 
 ```
 duct-shaderc
@@ -619,7 +662,10 @@ Include Dependency Graph (IncludeGraph):
 
 ---
 
-### 3. Scene Batcher (`duct-scene`)
+### Planned Scene Batcher (`duct-scene`)
+
+Status: planned. Scene batching, scene-file validation, lightmap bake orchestration, and NavMesh
+generation are future editor/tooling workflows.
 
 ```
 duct-scene
@@ -639,7 +685,11 @@ duct-scene
 
 ---
 
-### 4. Bundle Packer (`duct-pack`)
+### Planned Bundle Packer (`duct-pack`)
+
+Status: planned. The current repository has no `duct-pack` target, no `.ductbundle` format, and no
+shipping bundle mount path. The only current manifest is `.ductmanifest` v2 from import output; it
+must not be treated as the pack manifest described here.
 
 ```
 duct-pack
@@ -673,8 +723,8 @@ Bundle 打包流程:
        Textures: 按文件大小降序 (大纹理先写, 小纹理填缝)
        Meshes:   按文件大小降序
        Audio:    按文件大小降序 + 流式/非流式分组
-       Materials: 按 GUID 字典序 (无特殊排列需求)
-       Shaders:  按 GUID 字典序
+       Materials: 按 AssetId 字典序 (无特殊排列需求)
+       Shaders:  按 AssetId 字典序
     
     排序目的:
       - 大块数据对齐到 Bundle 文件系统页面边界 (4KB)
@@ -735,10 +785,10 @@ Bundle 打包流程:
     
     Bundle 内部索引:
       nameIndex: HashMap<FNV-1a Hash, ResourceTableIndex>
-        通过资产名称哈希 O(1) 查找资源
+        通过 bundle-local debug/display name hash O(1) 查找资源；不得作为持久身份
     
-      guidIndex: HashMap<UUID, ResourceTableIndex>
-        通过 GUID O(1) 查找资源
+      assetIdIndex: HashMap<AssetId, ResourceTableIndex>
+        通过 source AssetId 或 resolved runtime artifact entry O(1) 查找资源
     
       typeIndex: MultiMap<ResourceType, ResourceTableIndex[]>
         按类型快速枚举: "Bundle 中所有 Texture"
@@ -749,7 +799,7 @@ Bundle 打包流程:
       ├─────────────────────────────────┤
       │  Name Index (Hash→Offset)       │  ← O(1) 查找
       ├─────────────────────────────────┤
-      │  GUID Index (UUID→Offset)       │  ← O(1) 查找
+      │  AssetId Index (UUID→Offset)    │  ← O(1) 查找
       ├─────────────────────────────────┤
       │  Type Index (Type→Offset[])     │  ← 类型枚举
       ├─────────────────────────────────┤
@@ -808,7 +858,7 @@ Bundle 打包流程:
     优点:
       - 单文件分发: 减小文件数, 加速网络传输
       - 内存映射 (mmap): 零拷贝读取, 无系统调用开销
-      - O(1) 索引查找: 通过 Name Hash 或 GUID 瞬间定位
+      - O(1) 索引查找: 通过 AssetId 或 bundle-local debug name hash 瞬间定位
       - 压缩: 整体文件更小
     缺点:
       - 修改需重新打包全 Bundle (或增量补丁)
@@ -837,7 +887,10 @@ Bundle 打包流程:
 
 ---
 
-### 5. Project Generator (`duct-project`)
+### Planned Project Generator (`duct-project`)
+
+Status: planned. Game projects remain separate repositories that link the engine; this section is
+a future CLI contract for scaffolding, building, and packaging those external projects.
 
 ```
 duct-project
@@ -1016,8 +1069,8 @@ duct-project build:
 duct-project package:
   发布打包:
     1. duct-project build --config release  (先构建)
-    2. duct-cook --input assets/ --output cooked/ --profile release
-    3. duct-pack --input cooked/ --output package/data.bundle
+    2. duct-cook --input assets/ --output cooked/ --profile release  (planned)
+    3. duct-pack --input cooked/ --output package/data.bundle       (planned)
     4. 复制可执行文件 + bundle 到 package/
     5. 可选: 创建安装程序 (NSIS / AppImage / Flatpak)
     
@@ -1037,7 +1090,9 @@ duct-project clean:
 
 ---
 
-### 6. Localization Tool (`duct-loc`)
+### Planned Localization Tool (`duct-loc`)
+
+Status: planned. Localization extraction/import/validation is not implemented as a CLI target yet.
 
 ```
 duct-loc
@@ -1227,7 +1282,11 @@ duct-loc tm-export / tm-import:
 
 ---
 
-### 7. Asset Validator (`duct-validate`)
+### Planned Asset Validator (`duct-validate`)
+
+Status: planned. Current validation coverage lives in tests and resource/importer checks. A
+standalone `duct-validate` CLI remains future work and must consume the project asset database,
+import graph, cook outputs, or pack manifest according to their respective contracts.
 
 ```
 duct-validate
@@ -1248,12 +1307,12 @@ duct-validate
 ```
 完整验证检查列表:
 
-  1. GUID 完整性检查:
-     - 所有资源 GUID 不为空、不重复
-     - GUID 格式合法 (标准 UUID v4)
-     - 交叉引用: 所有依赖 GUID 都存在于 AssetRegistry 中
-     - 悬垂引用: 引用已删除或不存在资源的 GUID → ERROR
-       示例: Material "brick_wall" 引用 Texture GUID "xxx-yyy"
+  1. AssetId 完整性检查:
+     - 所有资源 AssetId 不为空、不重复
+     - AssetId 格式合法 (canonical UUID)
+     - 交叉引用: 所有依赖 AssetId 都存在于 project asset database/import graph 或 pack manifest 中
+     - 悬垂引用: 引用已删除或不存在资源的 AssetId → ERROR
+       示例: Material "brick_wall" 引用 Texture AssetId "xxx-yyy"
              但 Texture "xxx-yyy" 不存在 → ERROR: Dangling reference
   
   2. 材质完整性检查:
@@ -1269,7 +1328,7 @@ duct-validate
   3. 网格完整性检查:
      - 顶点数据完整: Position 必需, Normal/UV/Tangent 按需
      - 索引范围有效: 所有索引 < vertexCount
-     - 材质槽引用有效: 所有 Material GUID 存在
+     - 材质槽引用有效: 所有 Material AssetId 存在
      - 包围体合理: AABB 不退化 (min < max), Sphere 半径 > 0
      - LOD 链连续: LOD0 > LOD1 > LOD2 (三角形数递减)
      - Meshlet 数据有效 (若使用): 所有 meshlet 的 vertex/primitive 索引有效
@@ -1319,11 +1378,11 @@ duct-validate
   
   Errors:
   ────────
-  [E001] Material "enemy_wall.ductmat" references missing Texture GUID: 550e8400-xxxx
+  [E001] Material "enemy_wall.ductmat" references missing Texture AssetId: 550e8400-xxxx
          File: assets/materials/enemy_wall.ductmat:12 (albedo slot)
   
   [E002] Mesh "broken_building.fbx" has 18 indices exceeding vertexCount (index 1042 >= 1024)
-         File: assets/models/broken_building.fbx (processed as GUID: 550e8400-yyyy)
+         File: assets/models/broken_building.fbx (processed as AssetId: 550e8400-yyyy)
   
   [E003] Circular dependency detected:
          A.ductmat → B.ductmat → C.ductmat → A.ductmat
@@ -1368,7 +1427,7 @@ duct-validate
         "severity": "error",
         "code": "E001",
         "category": "dependency",
-        "message": "Material references missing Texture GUID",
+        "message": "Material references missing Texture AssetId",
         "file": "assets/materials/enemy_wall.ductmat",
         "line": 12,
         "detail": {
@@ -1384,7 +1443,9 @@ duct-validate
 
 ---
 
-### 8. Performance Profiler Tool (`duct-profile-replay`)
+### Planned Performance Profiler Tool (`duct-profile-replay`)
+
+Status: planned. Tracy capture analysis and regression reports are future tooling.
 
 ```
 duct-profile-replay
@@ -1524,10 +1585,14 @@ duct-profile-replay --input capture.tracy --summary:
 
 ## 通用设计
 
+This section is a planned shared CLI contract unless a tool-specific current v0 section says
+otherwise. Current `duct_asset_importer` has its own implemented argument set and reporting
+behavior above.
+
 ### CLI 框架
 
 ```
-所有工具共享:
+Planned shared options:
   --help          帮助信息
   --verbose       详细输出
   --quiet         静默模式
@@ -1539,7 +1604,7 @@ duct-profile-replay --input capture.tracy --summary:
 ### 错误处理
 
 ```
-退出码:
+Planned shared exit codes:
   0: 成功
   1: 一般错误（参数错误、文件未找到）
   2: 资产处理错误（格式不支持、损坏）
@@ -1551,13 +1616,15 @@ duct-profile-replay --input capture.tracy --summary:
 
 ### 并行处理
 
-Asset Cooker 利用 Job System 并行处理多个资产（每文件一个 Job）。
+Planned Asset Cooker 利用 future Job System 并行处理多个资产（每文件一个 Job）。当前
+`duct_asset_importer` 不是完整 cook scheduler。
 
 ### 工具配置
 
 #### 共享工具配置 (`.duct-tool.toml`)
 
-所有 CLI 工具共享统一的配置文件，避免重复指定相同参数。
+Planned CLI 工具共享统一的配置文件，避免重复指定相同参数。当前 v0 importer 不要求
+`.duct-tool.toml`。
 
 ```
 .duct-tool.toml (项目根目录或 ~/.config/duct/tools.toml):
@@ -1653,6 +1720,11 @@ Asset Cooker 利用 Job System 并行处理多个资产（每文件一个 Job）
 ## CI/CD 集成
 
 ### 完整 CI 流水线
+
+Status: planned example. Current CI/build integration should continue to use repository CMake/CTest
+presets and the implemented importer/test targets. The example below becomes valid only after
+`duct-validate`、`duct-project`、`duct-shaderc`、`duct-cook`、`duct-pack` and
+`duct-profile-replay` exist.
 
 ```yaml
 # GitHub Actions 完整流水线
@@ -1804,6 +1876,8 @@ jobs:
 
 ### 退出码约定
 
+Planned shared exit-code policy:
+
 | 退出码 | 含义 | CI 行为 |
 |--------|------|--------|
 | 0 | 成功完成 | 继续 |
@@ -1814,6 +1888,8 @@ jobs:
 | 5 | 性能回归检测到 (duct-profile-replay --check-regression) | 可选失败 |
 
 ### CI 并行执行策略
+
+Planned CI strategy:
 
 ```
 CI 中工具链的并行执行:
@@ -1847,6 +1923,8 @@ CI 中工具链的并行执行:
 
 ### CI 输出格式
 
+Planned output policy:
+
 ```
 所有工具支持两种输出格式:
 
@@ -1877,12 +1955,13 @@ CI 中工具链的并行执行:
 
 | 决策 | 理由 |
 |------|------|
+| Keep current importer/dev tooling separate from cook/pack/project tooling | Current v0 produces import sidecars and `.ductmanifest` metadata; shipping bundles and project workflows need the planned contracts in 06a-06d. |
 | CLI 工具而非 GUI | CI/CD 友好、可脚本化、可远程执行 |
 | 增量 Cook | 大型项目全量 Cook 可能数小时 |
 | 统一错误码 | 脚本化判断成功/失败 |
 | 独立于编辑器 | 编辑器依赖 CLI，而非反向 |
 | 资产级并行 Cook (Job System) | 多核 CPU 利用率最大化；拓扑排序处理依赖链 |
-| 双层增量检测 (mtime + SHA-256) | mtime 快速但不可靠 (git checkout 改变 mtime 而内容不变)；SHA-256 绝对可靠 |
+| 多输入增量检测 | mtime 只适合快速预检；source hash、settings hash、tool/schema version、external dependency hash 和输出完整性共同决定是否重 cook |
 | 取消与恢复支持 | 数小时级 Cook 不能因中断而全部重来；保存进度到 Cook Cache |
 | Watch 模式 + Debounce | 编辑器频繁保存，合并事件避免多余的 Cook 触发 |
 | shaderc + DXC 双前端 | GLSL 用 shaderc (Google 官方, 成熟)；HLSL 用 DXC (Microsoft 官方, HLSL 2021 支持) |
@@ -1890,14 +1969,14 @@ CI 中工具链的并行执行:
 | Include 依赖图 + 增量 Shader 编译 | 修改 1 个共有头文件只重编译受影响的 Shader (3 个而非 150 个) |
 | 逐资源独立压缩 (非整 Bundle) | 运行时按需解压单个资源；内存映射友好 (Blob 边界已知) |
 | 类型+大小排序 (Bundle) | 大块对齐；同类型集中 → 按需加载某类型时 I/O 连续 |
-| Bundle 内建 O(1) 索引 | Name Hash 和 GUID 都需要即时查找；避免线性扫描 Resource Table |
+| Bundle 内建 O(1) 索引 | Source AssetId/runtime artifact entry 需要即时查找；debug name hash 只能作为辅助索引，避免路径/名称成为持久身份 |
 | VFS 透明切换 (Loose vs Bundle) | 开发阶段用 Loose Files (迭代快)；发布阶段用 Bundle (分发好)；引擎无感知 |
 | 模板系统 (FPS/TPS/RTS/Blank) | 新项目立即可用；模板包含预设的 System、Component、目录结构 |
 | .duct-tool.toml 统一配置 | 避免每个命令重复指定相同参数 (路径、平台、压缩选项等) |
 | 配置加载优先级链 | 默认 < 全局 < 项目 < --config < 环境变量 < CLI 参数；灵活且可覆盖 |
 | AST 级字符串提取 (非正则) | C++ 宏/模板/拼接无法用正则可靠匹配；Clang AST Matcher 保证提取完整和正确 |
 | 翻译记忆 (TM) + 模糊匹配 | 减少重复翻译工作；字符串修改后有相似度匹配提示 |
-| duct-validate 资产验证 | 在 Cook/Pack 之前发现 GUID 悬垂、格式错误、循环依赖；CI 中提前失败 |
+| duct-validate 资产验证 | 在 Cook/Pack 之前发现 AssetId 悬垂、格式错误、循环依赖；CI 中提前失败 |
 | duct-profile-replay 离线分析 | Tracy 实时捕获 + 离线分析分离；HTML 报告可存档和分享；对比模式检测性能回归 |
 | CI 管道分阶段 (Validate→Build→Test→Package) | 快速失败：验证阶段发现错误就不再执行后续阶段；节省 CI 时间 |
 | 机器可读 + 人类可读双输出 | CI 使用 JSON 自动化解析；开发者终端使用彩色表格 |

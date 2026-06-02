@@ -1,0 +1,25 @@
+---
+id: gpu-upload
+layer: 4
+title: GPU Upload
+status: v0
+path: engine/rendering/gpu_upload/
+group: renderer
+cmake_targets: [duct_gpu_upload]
+depends_on: [core, rendering-rhi, gpu-resource-bridge, resource]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
+# GPU Upload
+
+GPU Upload owns the CPU-resource to GPU-buffer glue used by the renderer.
+
+The broader GPU resource lifecycle design remains in
+[`03b-gpu-resource-bridge.md`](03b-gpu-resource-bridge.md). This node exists so
+ArchMap can model the current `duct_gpu_upload` target without forcing the lower
+L2 GPU Bridge module to depend on the L4 Resource module.

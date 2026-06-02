@@ -1,3 +1,20 @@
+---
+id: camera
+layer: 6
+title: Camera
+status: v0
+path: engine/camera/
+group: runtime
+cmake_targets: [duct_camera]
+depends_on: [core, ecs, scene]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: implements
+---
+
 # L6: Camera System
 
 ## 职责

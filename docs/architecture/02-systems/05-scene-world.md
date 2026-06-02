@@ -1,3 +1,20 @@
+---
+id: scene
+layer: 5
+title: Scene World
+status: v0
+path: engine/scene/
+group: runtime
+cmake_targets: [duct_scene]
+depends_on: [ecs, serialization, resource]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: implements
+  versioned-persistent-format: implements
+  components-pure-data: implements
+---
+
 # L5: Scene & World
 
 ## 职责
@@ -10,12 +27,28 @@
 
 - `04-ecs.md` — 所有数据以 Component 形式存储，通过 System 驱动
 - `02-core-foundation.md` — Math、Job System
-- `14-serialization.md` — Scene v0 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform 与场景元数据；Scene 不拥有序列化格式演进策略
-- `06-resource.md` — MeshRenderer 组件持有 Mesh/Material 的 `ResourceHandle<T>`；Scene 不负责资源加载、GPU 上传或资源序列化
+- `14-serialization.md` — Scene v0 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform 与场景元数据；Scene 不拥有全局序列化格式演进策略
+- `06-resource.md` — MeshRenderer 组件持有 Mesh/Material 的 `ResourceRef<T>`；Scene 不负责资源加载、GPU 上传或资源序列化
+- `identity-handles.md` — 区分 runtime `EntityHandle`、`ResourceHandle<T>` 与可落盘 persistent ID
+- `scene-identity-prefab.md` — 计划中的 `SceneEntityId`、Prefab、override 和 save-delta 身份边界
 
 > **Scene 不依赖任何渲染模块。** Scene 负责空间管理、可见性判定、LOD 选择，以及定义渲染输入所需的纯数据 Component（如 MeshRenderer）。渲染执行仍由 Scene Renderer（L5, `03c-rendering-scene.md`）通过 ECS Query 读取。
 
 ---
+
+## 当前 v0 与计划身份边界
+
+| 范围 | 当前 v0 | 计划合约 |
+|------|---------|----------|
+| Runtime entity | 使用 `ecs::EntityHandle` 访问当前 `ecs::World` 中的实体。 | 仍只作为 runtime handle，不可作为持久身份。 |
+| SceneSerializer | 以 traversal/record 顺序写入 scene records，父子关系以 record index 重建。 | v0 兼容格式；record index 不能升级为 stable ID。 |
+| Scene entity identity | 尚无 `SceneEntityId`、跨场景引用、Prefab instance ID 或 save-delta identity。 | 引入 `SceneEntityId`，用于 scene、prefab、save delta 和 editor 引用。 |
+| Resource references | `ResourceRef<T>` 可落盘部分仅为 `AssetId`；`cachedHandle` 反序列化后必须重新 resolve。 | 长期可考虑纯 `AssetRef<T>` 与 runtime resolved ref 分离。 |
+| Name/Tag | Name/Tag 是 lookup/editor metadata。 | 不得用作 persistent scene identity 或 prefab override path。 |
+| Prefab | 尚无 prefab asset、instance、variant、nested prefab 或 override path 格式。 | 以 `scene-identity-prefab.md` 为准。 |
+
+Scene v0 的序列化能力只保证当前版本 Transform/MeshRenderer/DirectionalLight 等数据的加载兼容。它不保证 record order、
+runtime `EntityHandle`、Name、Tag 或 hierarchy path 在编辑器会话、存档、Prefab override、跨场景引用中稳定。
 
 ## 核心设计原则
 
@@ -24,6 +57,7 @@
 | **Scene 是 View，不是 World 封装** | Scene 不包装 ECS World，而是定义一组用于空间管理的 System 和 Component。所有数据仍在 ECS 中 |
 | **数据驱动可见性** | 可见性结果写入 ECS Component，渲染层通过 Query 读取，无中间 CPU 列表拷贝或 GPU Buffer 传递 |
 | **不依赖渲染模块** | Scene 判定可见性、选择 LOD、管理空间索引，但不执行任何渲染操作。渲染数据通过 ECS 反向查询 |
+| **持久身份与 runtime handle 分离** | Scene 内部可使用 `ecs::EntityHandle`，但 scene/save/prefab/editor 持久引用必须使用 `SceneEntityId` 等 persistent ID |
 | **统一空间查询入口** | 所有模块（物理、AI、音频、脚本）通过 Scene 门面进行空间查询，内部委托到对应子系统，调用方无需知道查询由谁处理 |
 | **Component 纯数据** | Scene 定义的 Component 不含任何逻辑，所有行为在 System 中执行 |
 | **松散八叉树** | 扩大节点包围盒减少物体跨节点概率；线性存储（Morton Code 排序）优化 Cache 局部性 |
@@ -88,6 +122,7 @@ Component MeshRenderer:
   visible: bool = true
 
 // Null ResourceRef 是合法状态；Scene Renderer 跳过未绑定 mesh/material 的实体。
+// SceneSerializer 只保存 ResourceRef 的 AssetId；cached ResourceHandle 是 runtime cache，反序列化后必须重新 resolve。
 // SceneSerializer v2 支持 MeshRenderer 序列化（通过 presence flags + entityCount 个固定占位 blob）；v1 文件（无 MeshRenderer section）可向后兼容加载。
 ```
 
@@ -108,10 +143,10 @@ Component DirectionalLight:
 
 ```
 Component Parent:
-  entity: Entity  // 父 Entity ID
+  entity: Entity  // runtime 父 EntityHandle；v0 scene 文件用 record index 重建，不是 stable persistent ID
 
 Component Children:
-  entities: Entity[]  // 子 Entity ID 列表
+  entities: Entity[]  // runtime 子 EntityHandle 列表；不落盘为持久身份
 ```
 
 **脏标记**：当 `LocalTransform` 被修改时，设置 `TransformDirty` Tag。`ComputeWorldTransforms` 只处理有脏标记的子树。
@@ -128,6 +163,7 @@ Component Tag:
 **Tag 与 Name 的区别**：
 - `Tag`：全局唯一的标识标签，用于代码中查找特定 Entity（如 "Player", "MainCamera"）。应类似 enum 值，数量有限
 - `Name`：显示名称，可重复，用于场景层级面板和脚本引用。可以有重名
+- 两者都不是 `SceneEntityId`，不能作为 Prefab override、save delta 或跨场景引用的持久主键
 
 ### CollisionLayer
 

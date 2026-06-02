@@ -1,3 +1,19 @@
+---
+id: debugging
+layer: 12
+title: Debugging
+status: planned
+group: infrastructure
+cmake_targets: []
+depends_on: [core, rendering-rhi, runtime-ui, platform]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L12: Debugging & Development Console
 
 ## 职责

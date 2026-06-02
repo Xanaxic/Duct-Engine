@@ -1,3 +1,20 @@
+---
+id: platform
+layer: 1
+title: Platform
+status: v0
+path: engine/platform/
+group: core
+cmake_targets: [duct_platform]
+depends_on: [core]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L0: Platform Layer (SDL3)
 
 ## 职责

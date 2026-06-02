@@ -1,3 +1,19 @@
+---
+id: error-policy
+layer: 0
+title: Error Policy
+status: v0
+group: infrastructure
+cmake_targets: []
+depends_on: [core]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # Error Policy — 统一错误处理、断言与日志策略
 
 ## 职责

@@ -1,0 +1,98 @@
+---
+id: identity-handles
+layer: 0
+title: Identity And Handles
+status: v0
+path: engine/core/identity/
+group: core
+cmake_targets: []
+depends_on: [core, foundation-lifetime]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: implements
+  versioned-persistent-format: implements
+  components-pure-data: n/a
+---
+
+# Identity And Handles
+
+## 职责
+
+定义 Duct Engine 中 persistent ID、runtime handle、cached reference 和 serialization boundary 的统一规则。
+本文约束所有跨模块身份语义：什么能落盘，什么只能在当前进程和当前 owner registry 生命周期内使用。
+
+## 依赖
+
+- `foundation-lifetime.md` - owner、borrowed、cached、persistent 的生命周期词汇。
+- `02-core-foundation.md` - Core identity types 当前归属。
+- `14-serialization.md` - 持久格式必须版本化，runtime-only 状态不得写入长期数据。
+- `docs/standards/stable-guid-identity.md` - 落盘身份必须使用稳定 GUID/UID。
+- `docs/standards/versioned-persistent-format.md` - 持久数据必须有版本和兼容策略。
+
+## 身份分类
+
+| 类别 | 当前类型 | 生命周期 | 可落盘 | 用途 |
+|---|---|---|---:|---|
+| Persistent ID | `core::Guid`, `core::AssetId` | 跨进程、跨版本 | 是 | 资产、长期引用、未来项目数据库 |
+| Future persistent ID | `SceneEntityId` | 场景/Prefab/Save 生命周期 | 是 | 未来稳定场景实体身份 |
+| Runtime handle | `ecs::EntityHandle`, `resource::ResourceHandle<T>`, RHI handles | 当前 owner registry | 否 | 快速访问运行时槽位 |
+| Cached reference | `resource::ResourceRef<T>` v0 的 `cachedHandle` | 可丢弃缓存 | 否 | 加速 `AssetId -> ResourceHandle<T>` 解析 |
+| Borrowed pointer/view | raw pointer, reference, `span`, `string_view` | 调用方或 owner 保证 | 否 | API 传参和短期访问 |
+
+## 当前 v0
+
+- `core::Guid` 是 128-bit 值类型，`Guid::Null()` 为 `{0, 0}`，支持生成、解析和格式化。
+- `core::AssetId` 当前是 `Guid` alias，用于资源 manifest、asset registry 和 resource references。
+- `ecs::EntityHandle` 是 `{index, generation}` runtime handle，`{0, 0}` 为空值。
+- `resource::ResourceHandle<T>` 是 `{index, generation}` runtime handle，`{0, 0}` 为空值。`ResourceRegistry`
+  复用 slot 时递增 generation，跳过 0，stale handle 会在 lookup 中失败。
+- RHI handles 是 backend registry 的 `{index, generation}` runtime handle，invalid index 为 `0xFFFFFFFF`。
+  它们是轻量值类型，不拥有 GPU 资源。
+- `resource::ResourceRef<T>` 当前包含 `assetId` 和 mutable `cachedHandle`。序列化契约要求 `assetId` 位于
+  offset 0，只有 `assetId` 落盘；反序列化后 `cachedHandle` 必须为空并可重新 resolve。
+- 当前 binary property serializer 具备 `EntityHandle` 读写能力。这是技术能力，不是长期持久身份许可；
+  scene/save/prefab 公共格式不得把 runtime `EntityHandle` 作为稳定引用。
+
+## 计划目标
+
+- 引入纯数据 `AssetRef<T>`：只包含 `AssetId`，作为长期可序列化资源引用。
+- 保留或替换 `ResourceRef<T>` 为 runtime resolved reference：可包含 cached handle，但不直接作为持久格式核心。
+- 引入 `SceneEntityId`：稳定场景实体身份，用于 scene、prefab、save delta 和跨场景引用。
+- 所有 persistent IDs 必须明确生成方、所有者、迁移策略和格式版本；runtime registries 只负责当前进程解析。
+
+## 失效模型
+
+| 类型 | 空值 | Stale 判定 | Owner |
+|---|---|---|---|
+| `Guid` / `AssetId` | `{0, 0}` | 不适用；缺失由 registry/database 报错 | 项目资产数据库或持久格式 |
+| `EntityHandle` | `{0, 0}` | index 越界、generation 不匹配或 entity 已销毁 | `ecs::World` |
+| `ResourceHandle<T>` | `{0, 0}` | index 越界、generation 不匹配、slot 空或类型不匹配 | `ResourceRegistry` |
+| RHI handles | `index == 0xFFFFFFFF` | index 越界、generation 不匹配或 backend slot 已释放 | `RHIDevice` backend registry |
+| `ResourceRef<T>` cache | null cached handle | cache stale 时重新 resolve 或返回显式错误 | `AssetRegistry` + `ResourceRegistry` |
+
+Runtime handles 必须通过 owner registry 查询后使用。调用方不得通过字段拆解、保存 slot index 或推断 registry
+布局来访问对象。
+
+## 序列化边界
+
+1. 长期持久格式只能保存 persistent IDs、纯数据字段、schema/format version 和校验信息。
+2. `Guid` / `AssetId` 可以落盘，但必须属于有版本的 manifest、scene、resource 或 project database。
+3. Runtime handles、borrowed pointers、backend-native handles、cached handles、record index 和 frame-local 地址不得落盘。
+4. `ResourceRef<T>` v0 只允许保存 `assetId` 字段；`cachedHandle` 反序列化后必须为空并重新 resolve。
+5. 场景层需要引用实体时，必须使用未来 `SceneEntityId` 或明确标注为当前进程临时映射；不得把
+   `EntityHandle` 作为 scene/save/prefab 的 public persistent identity。
+6. 若 legacy 或测试格式暂时写入 runtime handle，必须隔离在测试/临时输入中，不能进入项目文件或 shipping 数据。
+
+## 反捷径约束
+
+- 不得用 path hash、filename hash、VFS path、record index、entity creation order、runtime handle 或测试映射生成稳定身份。
+- 不得把 imported-output ID 或 manifest slot 伪装成 project-stable asset identity。
+- 不得把 RHI handle、Vulkan/SDL/native object 指针或 descriptor slot 写入持久格式。
+- 不得通过 silent fallback 创建新 ID 来掩盖缺失资产、重复 ID 或版本不兼容；必须返回显式错误。
+
+## 被依赖
+
+- Resource pipeline docs - 资产数据库、import graph、cook/pack 必须遵守 `AssetId` 边界。
+- Scene identity docs - `SceneEntityId` 与 runtime `EntityHandle` remap 必须遵守本文。
+- Save/prefab/editor docs - 用户数据只能保存 persistent IDs 和版本化数据。

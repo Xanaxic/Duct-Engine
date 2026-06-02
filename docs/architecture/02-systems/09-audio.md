@@ -1,3 +1,19 @@
+---
+id: audio
+layer: 7
+title: Audio
+status: planned
+group: runtime
+cmake_targets: []
+depends_on: [ecs, resource, scene]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L7: Audio
 
 ## 职责

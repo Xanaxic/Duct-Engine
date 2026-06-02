@@ -1,3 +1,19 @@
+---
+id: save
+layer: 6
+title: Save System
+status: planned
+group: runtime
+cmake_targets: []
+depends_on: [ecs, serialization, resource, scene]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: implements
+  versioned-persistent-format: implements
+  components-pure-data: implements
+---
+
 # L6: Save & Load System
 
 ## 职责
@@ -11,11 +27,26 @@
 - `14-serialization.md` — Entity/Component 序列化、反射系统
 - `04-ecs.md` — World 序列化、Entity 遍历、Singleton 管理
 - `06-resource.md` — VFS（存档文件存储、路径抽象）
+- `identity-handles.md` — 区分可落盘 persistent ID 与 runtime handle/cache
+- `scene-identity-prefab.md` — `SceneEntityId`、Prefab instance、override path 和 save-delta 身份边界
 - `02-core-foundation.md` — File I/O、压缩（zstd）、加密（AES-256-GCM）、异步任务
 - `01-platform.md` — Timer（游戏时间跟踪）、Clipboard（调试用）
 - 外部依赖：OpenSSL / libsodium（加密）、zstd（压缩）
 
 ---
+
+## 当前状态与身份边界
+
+| 范围 | 当前事实 | Save planned 合同 |
+|------|----------|-------------------|
+| Save System | 本文档为 planned；当前没有独立 `duct_save` target 或完整存档运行时。 | 实现时必须先满足版本化格式、原子写入、校验和身份边界。 |
+| Scene v0 输入 | `SceneSerializer` 当前通过 record order 与 parent record index 加载 scene records。 | Save 不得把 record index 视作长期实体 ID。 |
+| Runtime entity | `ecs::EntityHandle` 只在一个 `ecs::World` 生命周期内有效。 | Save 文件、delta、checkpoint、cross-entity reference 不得保存 runtime handle。 |
+| Persistent scene identity | 当前尚无 `SceneEntityId`。 | Save delta、Prefab override、动态实体恢复必须以 `SceneEntityId`、`PrefabInstanceId` 或 save-owned dynamic persistent ID 为主键。 |
+| Resource reference | `ResourceRef<T>` 的 `AssetId` 可落盘；`cachedHandle` 是 runtime cache。 | 存档只保存 `AssetId`/asset reference 和版本化数据，不保存 `ResourceHandle<T>`、bindless slot 或 RHI handle。 |
+
+因此，本文件描述的是未来 Save 合同，而不是当前 Scene v0 serializer 的直接扩展。缺少 `SceneEntityId` 前，增量存档、Prefab
+override 和跨加载会话实体引用必须保持 planned，不得用 runtime handle、record order、Name、Tag、VFS path 或 path hash 临时代替。
 
 ## 核心设计原则
 
@@ -24,6 +55,7 @@
 | **数据不丢失** | 任何边缘情况（崩溃、磁盘满、版本不兼容）下优先保留旧数据，写入新文件后原子替换 |
 | **异步优先** | 序列化、压缩、加密、磁盘写入全在后台线程，主线程仅做快照捕获 |
 | **版本可追溯** | 每个存档有独立的 Schema Version，迁移规则可注册、可链式组合、可用金文件测试 |
+| **持久身份优先** | 存档引用实体、Prefab、资源和动态对象时只保存 persistent ID；runtime handle/cache 只在加载时重建 |
 | **安全默认** | 默认启用 AES-256-GCM 加密、HMAC 完整性校验、结构级校验防止损坏 |
 | **分层保存** | 全量存档 / 增量差分 / 检查点 / 自动存档，各层职责清晰，互不干扰 |
 | **玩家配置分离** | 游戏存档与玩家配置（设置、键位、元数据）独立存储，支持多配置切换 |
@@ -41,7 +73,7 @@
 | World State | 所有 Entity + Component（Transform、Health、Inventory...） |
 | Singleton State | 全局状态（GameTime、Weather、QuestProgress） |
 | Player State | 玩家位置、装备、技能 |
-| Dynamic Resources | 运行时生成/修改的资源（如 PCG 生成的 Entity） |
+| Dynamic Entities / Resources | 运行时生成/修改的数据；必须有明确持久策略：transient、save-owned dynamic ID，或 promoted scene entity |
 | Meta | 存档时间、截图缩略图、游戏版本 |
 
 #### 不存档的内容
@@ -88,6 +120,28 @@ SaveFile:
     checksum: uint64          // 整个文件（header + body）的 XXH64 校验和
     hmac: byte[32]            // HMAC-SHA256 签名（加密时使用）
 ```
+
+#### WorldData 身份规则
+
+```
+WorldData:
+  PersistentEntityId = SceneEntityId | PrefabInstanceId+PrefabLocalEntityId | SaveDynamicEntityId
+
+  entities:
+    sceneEntityId: SceneEntityId?        // 关卡/Prefab 中已有实体
+    prefabInstanceId: PrefabInstanceId?  // Prefab 实例范围，若实体属于 Prefab instance
+    dynamicEntityId: SaveDynamicEntityId? // 存档拥有的运行时生成实体
+    components: ComponentData[]
+
+  references:
+    entityRef: PersistentEntityId
+    assetRef: AssetId
+```
+
+- `ecs::EntityHandle`、`ResourceHandle<T>`、RHI handle、bindless slot、record index、array index 和 pointer 不得写入 SaveFile。
+- v0 scene 文件没有 `SceneEntityId` 时，Save 只能做全量快照草案或测试隔离；不能声明支持跨版本 delta/Prefab override。
+- Runtime-only spawned entity 必须由游戏或 Scene 明确标注为 transient、save-owned dynamic entity，或提升为 scene-authored entity。
+- 缺失 persistent ID、重复 ID、版本不兼容或无法 resolve 的 asset/entity reference 必须产生显式验证错误。
 
 #### 文件格式版本演进
 
@@ -404,13 +458,13 @@ DeltaSave:
     schemaVersion: uint32      // 与基底存档的 schemaVersion 一致
     timestamp: uint64          // 差分时间
     entityCountDelta: int32    // 实体数量变化（新增 - 删除）
-    changedEntityIds: uint64[] // 变更的 Entity ID 列表
+    changedEntityIds: PersistentEntityId[] // 变更的持久实体 ID 列表
 
   body:
     addedEntities: EntityData[]        // 新增的完整 Entity
-    removedEntityIds: uint64[]         // 删除的 Entity ID
+    removedEntityIds: PersistentEntityId[] // 删除的持久实体 ID
     changedComponents: {               // 变更的 Component
-      entityId: uint64:
+      entityId: PersistentEntityId:
         componentTypeId: uint32:
           serializedData: Blob         // 该 Component 的完整最新数据
     }
@@ -432,9 +486,9 @@ SaveDelta(baseSlot: int, deltaSlot: int):
   2. 加载基底存档的 Entity ID 索引（不含 Component 数据，轻量级）
   3. 快照当前 World（同全量存档的快照机制）
   4. 对比快照与基底索引:
-     - 新增 Entity → addedEntities
-     - 删除 Entity → removedEntityIds
-     - 修改 Component → changedComponents（全量覆盖，不做字段级 diff）
+     - 新增持久 Entity → addedEntities（带 SceneEntityId 或 SaveDynamicEntityId）
+     - 删除持久 Entity → removedEntityIds
+     - 修改 Component → changedComponents（以 persistent entity ID 为键，全量覆盖，不做字段级 diff）
   5. 序列化差分数据
   6. 压缩、加密、写入（同全量存档流程）
   7. 如果无变更 → 记录为"空差分"（标记与基底相同，不写文件）
@@ -868,7 +922,8 @@ EntityConsistencyCheck:
   1. 引用完整性:
      - 所有 Component 的 Entity 引用是否指向存在的 Entity
      - 父-子 Entity 关系是否有效
-     - 检查重复 Entity ID
+     - 检查重复 persistent Entity ID
+     - 确认没有 runtime EntityHandle、record index 或 cached handle 泄漏进持久数据
   
   2. 组件完整性:
      - 必需的 Component 是否存在（如每个 Entity 必须有 Transform）

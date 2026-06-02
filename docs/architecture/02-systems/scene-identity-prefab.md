@@ -1,0 +1,128 @@
+---
+id: scene-identity-prefab
+layer: 5
+title: Scene Identity And Prefab Boundary
+status: planned
+group: runtime
+cmake_targets: []
+depends_on: [scene, ecs, serialization, resource]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: implements
+  versioned-persistent-format: implements
+  components-pure-data: implements
+---
+
+# Scene Identity And Prefab Boundary
+
+## Responsibility
+
+This document defines the planned persistent identity contract for scene
+entities, prefab assets, prefab instances, editor-authored overrides, and save
+deltas. It closes the boundary between runtime ECS handles and data that may be
+stored on disk.
+
+## Current State
+
+- `SceneWorld` wraps an existing `ecs::World` and manages Transform,
+  LocalToWorld, dirty tags, parent/children links, names, and unique tags.
+- `SceneSerializer` currently writes scene records in traversal order and stores
+  parent links as record indices.
+- Load creates new runtime entities and remaps parents through the
+  `createdEntities[index]` table.
+- There is no current `SceneEntityId`, prefab asset format, prefab instance ID,
+  override path format, cross-scene reference model, or save-delta identity
+  model.
+- Names and tags are useful lookup/editor metadata, not stable persistent
+  identity.
+
+## Persistent Identities
+
+| Identity | Lifetime | Stored where | Notes |
+|---|---|---|---|
+| `SceneEntityId` | Stable within a scene asset across loads, editor sessions, and saves. | Scene files, prefab overrides, save deltas, cross-entity references. | Planned GUID/UID type; not a runtime `EntityHandle`. |
+| `PrefabAssetId` | Stable project asset identity. | Resource/project asset database and prefab references. | Uses `AssetId` once project asset identity is available. |
+| `PrefabInstanceId` | Stable identity of one prefab instance in a scene. | Scene files and save deltas. | Distinguishes multiple instances of the same prefab asset. |
+| Runtime `EntityHandle` | Valid only inside one loaded `ecs::World` lifetime. | Runtime remap tables only. | Never serialized as persistent identity. |
+
+## Runtime Remap Contract
+
+Loading a scene builds a per-loaded-scene remap:
+
+```text
+SceneEntityId -> EntityHandle
+EntityHandle  -> SceneEntityId
+```
+
+The remap is owned by Scene, rebuilt on load, and invalidated when the scene is
+unloaded or the owning World is cleared. Runtime systems may use
+`EntityHandle`; serialization, save, editor references, and prefab overrides
+must use persistent IDs.
+
+## Prefab Boundary
+
+| Concept | Contract |
+|---|---|
+| Prefab asset | Versioned asset containing a root entity tree, component defaults, child `SceneEntityId` values local to the prefab asset, and asset dependencies. |
+| Prefab instance | Scene entity or entity subtree with `PrefabAssetId`, `PrefabInstanceId`, and a map from prefab-local entity IDs to scene entity IDs. |
+| Variant | Asset-level inheritance of prefab defaults; resolved before instance overrides. |
+| Nested prefab | Allowed only when each nested instance has its own `PrefabInstanceId` and remap scope. |
+| Runtime entity | Created from prefab data through Scene/ECS; runtime handles are not written back as identity. |
+
+## Override Paths
+
+Overrides address persistent data, not runtime storage addresses:
+
+```text
+PrefabInstanceId / SceneEntityId / ComponentTypeId / property.path
+```
+
+Rules:
+
+- `ComponentTypeId` must come from the serialization/type registry contract.
+- `property.path` is a versioned reflected field path, not a byte offset.
+- Array/list overrides need stable element keys or explicit indexed semantics in
+  the component schema.
+- Removing a component, adding a component, changing a field, and reparenting an
+  entity are distinct override operations.
+- Override application returns explicit errors for missing entity IDs,
+  incompatible component schema versions, or invalid property paths.
+
+## Save And Editor Boundary
+
+- Scene files store scene-authored persistent IDs and prefab instance metadata.
+- Prefab files store prefab-local persistent IDs and component defaults.
+- Save files store changed `SceneEntityId` or `PrefabInstanceId` data, not
+  runtime handles or record indices.
+- Editor selection, hierarchy panels, undo/redo, and inspector edits must be
+  able to resolve through persistent IDs after reload.
+- Runtime-only spawned entities need an explicit persistence policy:
+  nonpersistent transient, save-owned dynamic ID, or promoted scene entity.
+
+## Versioning
+
+Scene identity and prefab formats must be versioned independently from the
+current scene serializer version. A future migration path must handle:
+
+- v0 scenes without `SceneEntityId` by generating IDs in an editor/import
+  migration step, not by treating record order as stable.
+- Prefab asset moves/renames through `AssetId`, not path-derived identity.
+- Component field renames through serialization migration metadata.
+
+## Anti-Shortcut Constraints
+
+- Do not use entity name, tag, parent index, record order, array index, runtime
+  `EntityHandle`, or VFS path as persistent scene identity.
+- Do not serialize parent/child references by runtime handle in public formats.
+- Do not let prefab override paths depend on C++ member offsets or container
+  iteration order.
+- Do not use imported-output or test-only IDs as project-stable scene or prefab
+  identity.
+
+## Depended On By
+
+- Scene serialization migrations and future prefab import/load code.
+- Save deltas and checkpoint restoration.
+- Editor hierarchy, selection, undo/redo, prefab editing, and cross-scene
+  reference tools.

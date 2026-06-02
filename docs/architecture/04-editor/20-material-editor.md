@@ -1,3 +1,19 @@
+---
+id: material-editor
+layer: 10
+title: Material Editor
+status: planned
+group: tools
+cmake_targets: []
+depends_on: [scene-renderer, rendering-rhi, ecs, resource, serialization]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L10: Material & Shader Editor
 
 ## 职责

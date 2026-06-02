@@ -1,3 +1,19 @@
+---
+id: ocean
+layer: 7
+title: Ocean
+status: planned
+group: world
+cmake_targets: []
+depends_on: [rendering-rhi, scene, terrain]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L7: Ocean System
 
 ## 职责

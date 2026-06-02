@@ -1,3 +1,19 @@
+---
+id: weather
+layer: 7
+title: Weather
+status: planned
+group: world
+cmake_targets: []
+depends_on: [core, rendering-rhi, ecs, resource]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L7: Weather System — 天气系统
 
 ## 职责

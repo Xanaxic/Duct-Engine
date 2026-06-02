@@ -1,3 +1,19 @@
+---
+id: vfx
+layer: 5
+title: VFX Particles
+status: planned
+group: renderer
+cmake_targets: []
+depends_on: [rendering-rhi, gpu-resource-bridge, ecs, resource, scene]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: implements
+---
+
 # L5: VFX — Particle System 粒子特效系统
 
 ## 职责

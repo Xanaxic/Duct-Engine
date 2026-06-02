@@ -1,3 +1,19 @@
+---
+id: scripting
+layer: 8
+title: Scripting
+status: planned
+group: tools
+cmake_targets: []
+depends_on: [core, ecs]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L8: Scripting
 
 ## 职责

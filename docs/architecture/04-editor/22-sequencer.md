@@ -1,3 +1,19 @@
+---
+id: sequencer
+layer: 11
+title: Sequencer
+status: planned
+group: tools
+cmake_targets: []
+depends_on: [ecs, camera, animation, audio, scripting]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L11: Sequencer (Cinematic & Timeline)
 
 ## 职责

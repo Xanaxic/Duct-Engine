@@ -1,3 +1,19 @@
+---
+id: build-system
+layer: 12
+title: Build System
+status: v0
+group: infrastructure
+cmake_targets: []
+depends_on: []
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # Build System & Project Organization
 
 ## 职责

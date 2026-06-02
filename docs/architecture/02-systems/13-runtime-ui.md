@@ -1,3 +1,19 @@
+---
+id: runtime-ui
+layer: 9
+title: Runtime UI
+status: planned
+group: runtime
+cmake_targets: []
+depends_on: [rendering-rhi, ecs]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L9: Runtime UI System (ImGui)
 
 ## 职责

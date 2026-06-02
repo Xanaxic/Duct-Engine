@@ -1,3 +1,20 @@
+---
+id: post-processing
+layer: 4
+title: Post-Processing
+status: v0
+path: engine/rendering/postprocess/
+group: renderer
+cmake_targets: [duct_postprocess]
+depends_on: [core, rendering-rhi]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L4: Post-Processing Pipeline
 
 ## 职责

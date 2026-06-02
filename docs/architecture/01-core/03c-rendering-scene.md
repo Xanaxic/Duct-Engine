@@ -1,3 +1,21 @@
+---
+id: scene-renderer
+layer: 5
+title: Scene Renderer
+status: v1
+path: engine/rendering/scene_renderer/
+group: renderer
+cmake_targets: [duct_scene_renderer]
+depends_on: [core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, resource, scene]
+depends_on_planned: [serialization]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L5: Rendering — Scene Renderer
 
 > 本模块使用 ECS Query 从 Scene 模块读取可见实体数据，生成 Frame Graph 的渲染 Pass。它不写回 ECS 数据，仅读取。

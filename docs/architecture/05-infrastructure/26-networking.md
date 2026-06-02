@@ -1,3 +1,19 @@
+---
+id: networking
+layer: 12
+title: Networking
+status: planned
+group: infrastructure
+cmake_targets: []
+depends_on: [ecs, serialization]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L12: Networking
 
 ## 职责

@@ -1,3 +1,19 @@
+---
+id: gpu-feature-profile
+layer: 2
+title: GPU Feature Profile
+status: v0
+group: infrastructure
+cmake_targets: []
+depends_on: [rendering-rhi]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # GPU Feature Profile — 硬件能力基线、Vulkan 特性等级与 CI 策略
 
 ## 职责

@@ -15,100 +15,58 @@
 
 ## 层栈（Layer Stack）
 
-### Layer Stack (底层 → 高层)
+本仓库的模块层级、直接依赖、CMake target 归属和标准声明以各模块文档顶部 YAML
+front-matter 为唯一事实源。生成入口：
 
-| Layer | Name | Module(s) | Core Responsibility |
-|-------|------|-----------|---------------------|
-| L0 | Platform | 01-platform | SDL3 window, input, events, timing, clipboard |
-| L1 | Core Foundation | 02-core-foundation | Math, memory allocators, JobSystem, VFS, logging, profiler, CVar, TypeRegistry |
-| L2a | Rendering RHI | 03a-rendering-rhi | Vulkan 1.3 abstractions, Frame Graph core, shader system |
-| L2b | GPU Resource Bridge + Upload | 03b-gpu-resource-bridge | GPU resource lifecycle, upload queue, descriptor allocation, bindless table; CPU-to-GPU buffer upload glue (MeshResource → GpuMeshBuffers) |
-| L3 | ECS & Serialization | 04-ecs, 14-serialization | EnTT-based ECS, System DAG, component reflection, binary/TOML serialization |
-| L4 | Resource & Post-Processing | 06-resource, 16-post-processing | Asset pipeline, async loading, GUID; Bloom, TAA, DOF, SSAO, tonemapping |
-| L5 | Scene, VFX & Scene Renderer | 05-scene-world, vfx-particles, 03c-rendering-scene | Transform hierarchy, spatial queries, visibility, LOD; GPU compute particles; PBR rendering, GPU culling, lighting |
-| L6 | Physics, Animation, Camera, Save | 07-physics, 08-animation, 24-camera, 25-save-system | Jolt physics, skeletal animation, camera system, save/load |
-| L7 | Audio & World Building | 09-audio, 17-terrain, 18-ocean, 19-pcg, 23-ai-navigation, 31-weather | 3D spatial audio, terrain, ocean, PCG, AI navmesh, weather/sky/atmosphere |
-| L8 | Scripting | 10-scripting | Lua scripting, hot reload, World API |
-| L9 | Runtime UI | 13-runtime-ui | ImGui runtime UI, HUD, menus |
-| L10 | Blueprint & Material Editor | 21-blueprint, 20-material-editor | Visual scripting, node graph; material & shader editor |
-| L11 | Editor & Sequencer | 11-editor, 22-sequencer | ImGui docking editor, panels, undo/redo; cinematic timeline |
-| L12 | Application & Infrastructure | 12-application, 26-networking, 27-localization, 30-debugging | Game loop, module lifecycle; networking; localization; debugging tools |
+- `MAP.md`：人类可读依赖图与模块索引
+- `architecture.json`：agent / tooling 机读架构索引
+- `05-infrastructure/module-registry.md`：生成版模块注册表、初始化顺序、target link tree
+
+状态、依赖、target 或 standards 变化必须同步 front-matter，并通过 ArchMap 重新生成上述索引。
+
+### Layer Stack (底层 → 高层，摘要)
+
+| Layer | Scope | Representative modules |
+|-------|-------|------------------------|
+| L0 | Core policy and foundation | Core Foundation, Error Policy, Foundation Lifetime, Identity and Handles |
+| L1 | Platform and threading boundary | Platform, Threading Model, Job System |
+| L2 | Rendering device foundations | Rendering RHI, GPU Resource Bridge, Descriptor/Bindless, Pipeline Cache, GPU Memory, Frame Sync, GPU Feature Profile |
+| L3 | Runtime data foundations | ECS, ECS Command Buffer, ECS Scheduler, Serialization |
+| L4 | Resource and frame output glue | Resource, Asset DB, Import Graph, Cook/Pack, Runtime Resource Resolution, GPU Upload, Post-Processing |
+| L5 | Scene and scene-facing rendering | Scene World, Scene Identity/Prefab, Scene Renderer, VFX |
+| L6 | Gameplay-facing runtime systems | Physics, Animation, Camera, Save |
+| L7 | World/audio systems | Audio, Terrain, Ocean, PCG, AI Navigation, Weather |
+| L8-L11 | Scripting and editor tooling | Scripting, Runtime UI, Blueprint, Material Editor, Editor, Sequencer |
+| L12 | Application and infrastructure | Application, Build System, Debugging, Networking, Localization, Testing, Tools CLI |
 
 **层级原则**：
 - 上层依赖下层，下层不知上层
 - 同层模块松耦合（通过接口通信）
-- L0–L3 为**引擎核心**，L4–L12 为**引擎功能**
-- L2a RHI 与 L3 ECS/Serialization **互不依赖**——RHI 可独立于 ECS 先行构建
-- L2b GPU Bridge 依赖 L2a RHI，但不依赖 L3 ECS
+- L0–L3 为**引擎核心数据与设备基础**，L4–L12 为**引擎功能与工具**
+- RHI 与 ECS/Serialization **互不依赖**——RHI 可独立于 ECS 先行构建
+- GPU Resource Bridge 依赖 RHI，但不依赖 ECS/Resource/Scene
+- GPU Upload 是 L4 glue target，允许依赖 Resource 与 GPU Bridge；不要把它并回 L2 GPU Bridge
 - L5 Scene Renderer 依赖同层的 L5 Scene——同层单向依赖，类似 L3 的 ECS/Serialization 关系
 
 ---
 
 ## 模块依赖图
 
-```
-                           ┌──────────────┐
-                           │    Editor    │
-                           └──────┬───────┘
-            ┌─────────────────────┼─────────────────────┐
-     ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
-     │ Blueprint  │ │ Sequencer · MaterialEd │ │   Debug/CLI   │
-     └──────┬─────┘ │ PCG · Terrain · Ocean  │ └───────┬───────┘
-     ┌──────┴──────┐ └───────────┬───────────┘ ┌───────┴───────┐
-     │ Scripting  │              │              │  Localization │
-     └──────┬─────┘              │              └───────┬───────┘
-     ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
-     │    App      │ │    Runtime UI          │ │   Save System │
-     └──────┬──────┘ └───────────┬───────────┘ └───────┬───────┘
-            │                    │                      │
-     ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
-     │   Physics  │ │     Animation         │ │    Audio      │
-     └──────┬─────┘ └───────────┬───────────┘ └───────┬───────┘
-     ┌──────┴──────┐ ┌───────────┴───────────┐ ┌───────┴───────┐
-     │  AI/Nav     │ │     Camera            │ │  Networking   │
-     └──────┬─────┘ └───────────┬───────────┘ └───────┬───────┘
-            └───────────────────┼──────────────────────┘
-                         ┌──────┴──────┐
-                         │   Scene     │
-                         └──────┬──────┘
-              ┌─────────────────┼─────────────────┐
-       ┌──────┴──────┐  ┌──────┴──────┐  ┌───────┴───────┐
-       │Scene Renderer│  │  Resource   │  │Serialization  │
-       │  (03c) L5   │  │   L4        │  │    L3         │
-       └──────┬──────┘  └──────┬──────┘  └───────┬───────┘
-              │                │                  │
-              │    ┌───────────┼──────────────────┘
-              │    │     ┌─────┴─────┐
-              │    │     │   ECS     │
-              │    │     └─────┬─────┘
-       ┌──────┴──────┐        │
-       │  GPU Bridge │        │
-       │  (03b) L2b  │        │
-       └──────┬──────┘        │
-       ┌──────┴──────┐  ┌─────┴─────┐
-       │    RHI      │  │   Core    │
-       │  (03a) L2a  │  │   L1      │
-       └──────┬──────┘  └─────┬─────┘
-              └───────────┬───┘
-                    ┌─────┴─────┐
-                    │ Platform  │
-                    │    L0     │
-                    └───────────┘
-```
+不要在本文件手写依赖图。查看生成版：
 
-**关键依赖关系**：
-- L2a RHI 仅依赖 L0–L1（不依赖 ECS）
-- L2b GPU Bridge 依赖 L2a RHI + L1 Core（不依赖 ECS）
-- L3 ECS/Serialization 仅依赖 L1 Core（不依赖 L2）
-- L4 Resource 依赖 L2b GPU Bridge + L3 ECS + L3 Serialization
-- L5 Scene Renderer 依赖 L2a RHI + L2b GPU Bridge + L3 ECS + L4 Resource + L5 Scene（同层单向依赖）
-- L5 Scene 依赖 L3 ECS（用于 transform hierarchy、空间结构）
+- `MAP.md`
+- `architecture.json`
+- `05-infrastructure/module-registry.md`
 
 ---
 
 ## 开发阶段（Phase Plan）
 
 ### Development Phases (revised after rendering split)
+
+Phase Plan 是路线图，不是跳过当前基础直接执行未来模块的许可。`status: planned`、Phase 5-7
+以及 advanced tooling 文档属于 future-line design intent；执行前必须重新校验当前代码、ArchMap
+索引、基础身份/生命周期/线程/GPU/资源契约，并先修订文档或写实现计划。
 
 | Phase | Scope | Modules | Description |
 |-------|-------|---------|-------------|
@@ -138,19 +96,37 @@
 ```
 docs/architecture/
 ├── 00-overview.md              ← 本文件
+├── MAP.md                      ← 【生成】架构依赖图与模块索引
+├── architecture.json           ← 【生成】agent / tooling 机读索引
+├── ARCHITECTURE_GAP_AUDIT.md   ← 基础骨架缺口审计与后续拆分清单
 │
 ├── 01-core/                    ← 引擎核心/渲染基础设计 (L0–L5 split)
 │   ├── 01-platform.md           SDL3 平台抽象
 │   ├── 02-core-foundation.md    数学/内存/线程/IO/日志
+│   ├── foundation-lifetime.md   L0: ownership / borrowed view / shutdown contract
+│   ├── identity-handles.md      L0: persistent IDs vs runtime handles
 │   ├── 03a-rendering-rhi.md     L2a: RHI + Frame Graph 核心
 │   ├── 03b-gpu-resource-bridge.md L2b: GPU 资源生命周期
+│   ├── 03d-gpu-upload.md        L4: CPU resource → GPU buffer upload glue
+│   ├── 03e-descriptor-bindless.md L2: descriptor pools / bindless slots
+│   ├── 03f-pipeline-cache.md    L2: pipeline layout/cache contract
+│   ├── 03g-gpu-memory.md        L2: allocation / budget / residency contract
+│   ├── 03h-frame-resources-sync.md L2: frame resources / fence retirement
 │   ├── 03c-rendering-scene.md   L5: PBR/光照/场景渲染器
 │   ├── 04-ecs.md                EnTT ECS 核心
+│   ├── ecs-command-buffer.md    L3: structural mutation queue contract
+│   ├── ecs-scheduler.md         L3: planned system DAG / sync points
+│   ├── job-system.md            L1: planned worker/job execution foundation
 │   └── 14-serialization.md      序列化/反射/版本兼容
 │
 ├── 02-systems/                 ← 功能系统 (L4–L9)
 │   ├── 05-scene-world.md        场景/空间/剔除/LOD
+│   ├── scene-identity-prefab.md 场景持久身份 / Prefab 边界
 │   ├── 06-resource.md           资源管线/异步加载
+│   ├── 06a-asset-identity-database.md 项目资产身份数据库
+│   ├── 06b-import-graph.md      Import dependency graph / reimport contract
+│   ├── 06c-cook-pack-pipeline.md Cook cache / pack bundle / platform profile
+│   ├── 06d-runtime-resource-resolution.md Runtime mount / resolve / hot reload
 │   ├── 07-physics.md            Jolt 物理
 │   ├── 08-animation.md          骨骼动画
 │   ├── 09-audio.md              音频
@@ -185,5 +161,6 @@ docs/architecture/
     ├── error-policy.md         统一错误处理规范
     ├── threading-model.md      多线程模型与所有权矩阵
     ├── gpu-feature-profile.md  GPU 能力分级
-    └── module-registry.md      模块/target/初始化注册表
+    ├── testing-gates.md        当前/计划验证门槛
+    └── module-registry.md      【生成】模块/target/初始化注册表
 ```

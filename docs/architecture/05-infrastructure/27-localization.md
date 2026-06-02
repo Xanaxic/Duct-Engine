@@ -1,3 +1,19 @@
+---
+id: localization
+layer: 12
+title: Localization
+status: planned
+group: infrastructure
+cmake_targets: []
+depends_on: [resource, runtime-ui]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
 # L12: Localization (i18n)
 
 ## 职责

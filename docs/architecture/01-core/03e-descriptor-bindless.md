@@ -1,0 +1,114 @@
+---
+id: descriptor-bindless
+layer: 2
+title: Descriptor And Bindless
+status: planned
+group: renderer
+cmake_targets: []
+depends_on: [core, rendering-rhi, gpu-feature-profile]
+depends_on_planned: [gpu-resource-bridge]
+standards:
+  layer-discipline: implements
+  result-error-handling: implements
+  stable-guid-identity: n/a
+  versioned-persistent-format: n/a
+  components-pure-data: n/a
+---
+
+# L2: Descriptor And Bindless
+
+## 职责
+
+定义 RHI descriptor layout/set 的所有权、瞬时与全局 descriptor 分配策略，以及未来 bindless 表的 slot 生命周期。
+
+本文档只定义 GPU descriptor 合约，不定义资产身份、材质语义或 shader 编译流程。上层资源可以持有 bindless slot 值，
+但不能让 L2 反向依赖 Resource、Scene 或 Editor。
+
+## 依赖
+
+- `03a-rendering-rhi.md` — 提供 backend-neutral descriptor handle、layout、write 和 bind 原语。
+- `03b-gpu-resource-bridge.md` — 未来承载 descriptor allocator 与 bindless table 的运行时 owner。
+- `gpu-feature-profile.md` — 提供 descriptor indexing 能力、slot 上限和 Tier 策略。
+
+---
+
+## 当前状态
+
+| 范围 | 当前事实 |
+|------|----------|
+| RHI descriptor API | `DescriptorType` 仅支持 `UniformBuffer` 与 `CombinedImageSampler`；binding `count > 1` 会失败。 |
+| Vulkan backend | 只有一个 device-owned fixed descriptor pool，最多 64 sets / 64 uniform buffers / 64 combined image samplers。 |
+| handle 安全 | `DescriptorLayoutHandle` 与 `DescriptorSetHandle` 是 index + generation 运行时 handle，stale handle 查询返回 `Result` 错误。 |
+| pool 生命周期 | 当前没有 global/transient/frame pool 拆分，也没有 per-frame reset。 |
+| bindless | 未实现 bindless table、slot allocator、update-after-bind 或 partially-bound 语义。 |
+| shader layout | 当前运行时加载已提交 `.spv`；descriptor layout 由调用方显式传入，不由 shader reflection 统一生成。 |
+
+---
+
+## 计划合约
+
+### 1. Descriptor 所有权
+
+| 类型 | Owner | 生命周期 | 释放规则 |
+|------|-------|----------|----------|
+| Descriptor layout | RHI device registry | 跨帧，可被 pipeline layout 引用 | pipeline layout 销毁后才能销毁相关 layout。 |
+| Global descriptor set | GPU Resource Bridge | 长生命周期，用于材质、bindless 表、常驻系统资源 | 必须显式释放；释放进入延迟回收，直到 GPU 不再引用。 |
+| Frame descriptor set | GPU Resource Bridge frame pool | 单 frame-in-flight | 对应 frame fence/timeline retired 后 reset pool。 |
+| Transient descriptor write | 调用方临时数据 | 单次 update 调用 | backend 必须在调用内复制必要信息，不保留悬空指针。 |
+
+RHI public API 只暴露 RHI-native descriptor 类型。Vulkan descriptor pool、set layout flags 和 update-after-bind flags
+属于 backend-private 映射细节，不能进入 public RHI header。
+
+### 2. Pool 分层
+
+- **Global pool**：不可按帧 reset；用于 bindless table、长期材质 set、系统常驻 set。
+- **Frame pool**：每个 frame slot 一组；只服务 dynamic UBO、per-pass/per-frame 临时 set。
+- **Transient pool**：只在一次 command recording scope 内有效；必须在 frame retirement 后统一回收。
+- **Exhaustion policy**：descriptor pool 耗尽必须返回 `Result` 错误或触发有上限的 growable-pool 创建；禁止静默扩大固定池并掩盖预算问题。
+
+### 3. Bindless Slot 生命周期
+
+`BindlessSlot` 是运行时 GPU descriptor table 引用，不是资产 ID，不可序列化。
+
+| 状态 | 含义 | 允许操作 |
+|------|------|----------|
+| Free | slot 未绑定有效资源 | allocate |
+| Allocated | slot 持有 index + generation，但 descriptor 可尚未写入 | update, free |
+| Resident | descriptor 指向当前 GPU resource，可被 shader 读取 | update, retire, free |
+| Retired | CPU 已释放 slot，但旧 descriptor 可能仍被已提交 command buffer 使用 | 等待 GPU timeline/fence |
+| Recycled | retired 完成，generation 递增，可重新分配 | allocate |
+
+Slot handle 必须包含 `index + generation + type`。shader 只接收 `index`；CPU 侧所有 update/free/validate 必须检查 generation。
+
+### 4. Stale Descriptor Safety
+
+- 释放纹理、buffer 或 sampler 前，所有引用它的 global/bindless descriptor 必须先进入 retired 状态。
+- descriptor table slot 复用前必须等待对应 GPU timeline/fence retired，防止同一 index 指向新资源而被旧 command buffer 读取。
+- bindless table 允许 partially-bound slot，但空 slot 必须在 debug/validation 模式下可诊断，不能 silent fallback 到默认纹理。
+- 上层可以显式提供 editor/debug fallback 资源；core RHI/GPU Bridge 不做静默替换。
+
+### 5. Shader Reflection 边界
+
+计划中的 shader reflection 是 descriptor layout 与 push constant contract 的来源：
+
+- shader 变体反射输出 descriptor sets、bindings、types、array counts、stage visibility、push constants。
+- pipeline layout 创建必须验证调用方传入 layout 与 reflection contract 一致。
+- hand-written descriptor layout 只允许用于测试、clear path 或明确定义的 v0 sample path，不能成为 L5 renderer 的长期契约。
+
+---
+
+## 反捷径约束
+
+- 不得继续扩大 v0 fixed descriptor pool 来承载材质/场景规模。
+- 不得把 bindless slot index 当作 `AssetId`、资源持久引用或序列化字段。
+- 不得在 descriptor 失效时 silent fallback 到默认纹理；错误必须显式返回或由上层显式选择 fallback。
+- 不得让 Resource/Scene 直接拥有 Vulkan descriptor 对象；它们最多持有 RHI/GPU Bridge 返回的运行时引用。
+- 不得宣称 shader system 完整，直到 reflection 成为 layout 和 push constant contract 的来源。
+
+---
+
+## 被依赖
+
+- `03b-gpu-resource-bridge.md` — 未来实现 descriptor allocator 与 bindless table。
+- `03c-rendering-scene.md` — 材质、纹理数组和场景常量绑定依赖本合约。
+- `06-resource.md` — 资源驻留状态可缓存 bindless runtime slot，但持久资源引用仍使用 `AssetId`。

@@ -1,0 +1,2204 @@
+{
+  "generated_by": "tools/archmap",
+  "schema_version": 1,
+  "modules": [
+    {
+      "id": "core",
+      "layer": 0,
+      "title": "Core Foundation",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_core"
+      ],
+      "doc": "01-core/02-core-foundation.md",
+      "depends_on": [],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "error-policy",
+      "layer": 0,
+      "title": "Error Policy",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "05-infrastructure/error-policy.md",
+      "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "foundation-lifetime",
+      "layer": 0,
+      "title": "Foundation Lifetime",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "01-core/foundation-lifetime.md",
+      "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "identity-handles",
+      "layer": 0,
+      "title": "Identity And Handles",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "01-core/identity-handles.md",
+      "depends_on": [
+        "core",
+        "foundation-lifetime"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "job-system",
+      "layer": 1,
+      "title": "Job System",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "01-core/job-system.md",
+      "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "platform",
+      "layer": 1,
+      "title": "Platform",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_platform"
+      ],
+      "doc": "01-core/01-platform.md",
+      "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "threading-model",
+      "layer": 1,
+      "title": "Threading Model",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "05-infrastructure/threading-model.md",
+      "depends_on": [
+        "core",
+        "foundation-lifetime",
+        "job-system"
+      ],
+      "depends_on_planned": [
+        "ecs-scheduler"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "descriptor-bindless",
+      "layer": 2,
+      "title": "Descriptor And Bindless",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "01-core/03e-descriptor-bindless.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi",
+        "gpu-feature-profile"
+      ],
+      "depends_on_planned": [
+        "gpu-resource-bridge"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "frame-resources-sync",
+      "layer": 2,
+      "title": "Frame Resources And Sync",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "01-core/03h-frame-resources-sync.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi",
+        "gpu-feature-profile"
+      ],
+      "depends_on_planned": [
+        "descriptor-bindless",
+        "gpu-memory",
+        "gpu-resource-bridge"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "gpu-feature-profile",
+      "layer": 2,
+      "title": "GPU Feature Profile",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "05-infrastructure/gpu-feature-profile.md",
+      "depends_on": [
+        "rendering-rhi"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "gpu-memory",
+      "layer": 2,
+      "title": "GPU Memory",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "01-core/03g-gpu-memory.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi",
+        "gpu-feature-profile"
+      ],
+      "depends_on_planned": [
+        "gpu-resource-bridge"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "gpu-resource-bridge",
+      "layer": 2,
+      "title": "GPU Resource Bridge",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_gpu_bridge"
+      ],
+      "doc": "01-core/03b-gpu-resource-bridge.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "pipeline-cache",
+      "layer": 2,
+      "title": "Pipeline Cache",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "01-core/03f-pipeline-cache.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi",
+        "gpu-feature-profile"
+      ],
+      "depends_on_planned": [
+        "descriptor-bindless",
+        "gpu-resource-bridge"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "rendering-rhi",
+      "layer": 2,
+      "title": "Rendering RHI",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_rhi",
+        "duct_rhi_vulkan",
+        "duct_frame_graph"
+      ],
+      "doc": "01-core/03a-rendering-rhi.md",
+      "depends_on": [
+        "core",
+        "platform"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "ecs",
+      "layer": 3,
+      "title": "ECS",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_ecs"
+      ],
+      "doc": "01-core/04-ecs.md",
+      "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "implements"
+      }
+    },
+    {
+      "id": "ecs-command-buffer",
+      "layer": 3,
+      "title": "ECS Command Buffer",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "01-core/ecs-command-buffer.md",
+      "depends_on": [
+        "ecs"
+      ],
+      "depends_on_planned": [
+        "job-system"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "implements"
+      }
+    },
+    {
+      "id": "ecs-scheduler",
+      "layer": 3,
+      "title": "ECS Scheduler",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "01-core/ecs-scheduler.md",
+      "depends_on": [
+        "ecs",
+        "ecs-command-buffer"
+      ],
+      "depends_on_planned": [
+        "job-system"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "implements"
+      }
+    },
+    {
+      "id": "serialization",
+      "layer": 3,
+      "title": "Serialization",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_serialization"
+      ],
+      "doc": "01-core/14-serialization.md",
+      "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "asset-identity-database",
+      "layer": 4,
+      "title": "Asset Identity Database",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "02-systems/06a-asset-identity-database.md",
+      "depends_on": [
+        "core",
+        "resource"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "cook-pack-pipeline",
+      "layer": 4,
+      "title": "Cook Pack Pipeline",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "02-systems/06c-cook-pack-pipeline.md",
+      "depends_on": [
+        "core",
+        "resource",
+        "asset-identity-database",
+        "import-graph"
+      ],
+      "depends_on_planned": [
+        "gpu-resource-bridge",
+        "serialization"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "gpu-upload",
+      "layer": 4,
+      "title": "GPU Upload",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_gpu_upload"
+      ],
+      "doc": "01-core/03d-gpu-upload.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi",
+        "gpu-resource-bridge",
+        "resource"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "import-graph",
+      "layer": 4,
+      "title": "Import Graph",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "02-systems/06b-import-graph.md",
+      "depends_on": [
+        "core",
+        "resource",
+        "asset-identity-database"
+      ],
+      "depends_on_planned": [
+        "serialization"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "post-processing",
+      "layer": 4,
+      "title": "Post-Processing",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_postprocess"
+      ],
+      "doc": "02-systems/16-post-processing.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "resource",
+      "layer": 4,
+      "title": "Resource",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_resource"
+      ],
+      "doc": "02-systems/06-resource.md",
+      "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [
+        "ecs",
+        "gpu-resource-bridge",
+        "serialization"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "runtime-resource-resolution",
+      "layer": 4,
+      "title": "Runtime Resource Resolution",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "02-systems/06d-runtime-resource-resolution.md",
+      "depends_on": [
+        "core",
+        "resource"
+      ],
+      "depends_on_planned": [
+        "gpu-resource-bridge",
+        "cook-pack-pipeline"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "scene",
+      "layer": 5,
+      "title": "Scene World",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_scene"
+      ],
+      "doc": "02-systems/05-scene-world.md",
+      "depends_on": [
+        "ecs",
+        "serialization",
+        "resource"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "implements"
+      }
+    },
+    {
+      "id": "scene-identity-prefab",
+      "layer": 5,
+      "title": "Scene Identity And Prefab Boundary",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "02-systems/scene-identity-prefab.md",
+      "depends_on": [
+        "scene",
+        "ecs",
+        "serialization",
+        "resource"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "implements"
+      }
+    },
+    {
+      "id": "scene-renderer",
+      "layer": 5,
+      "title": "Scene Renderer",
+      "status": "v1",
+      "cmake_targets": [
+        "duct_scene_renderer"
+      ],
+      "doc": "01-core/03c-rendering-scene.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi",
+        "gpu-resource-bridge",
+        "gpu-upload",
+        "ecs",
+        "resource",
+        "scene"
+      ],
+      "depends_on_planned": [
+        "serialization"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "vfx",
+      "layer": 5,
+      "title": "VFX Particles",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "02-systems/vfx-particles.md",
+      "depends_on": [
+        "rendering-rhi",
+        "gpu-resource-bridge",
+        "ecs",
+        "resource",
+        "scene"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "implements"
+      }
+    },
+    {
+      "id": "animation",
+      "layer": 6,
+      "title": "Animation",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "02-systems/08-animation.md",
+      "depends_on": [
+        "ecs",
+        "rendering-rhi",
+        "resource"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "implements"
+      }
+    },
+    {
+      "id": "camera",
+      "layer": 6,
+      "title": "Camera",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_camera"
+      ],
+      "doc": "02-systems/24-camera.md",
+      "depends_on": [
+        "core",
+        "ecs",
+        "scene"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "implements"
+      }
+    },
+    {
+      "id": "physics",
+      "layer": 6,
+      "title": "Physics",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "02-systems/07-physics.md",
+      "depends_on": [
+        "core",
+        "ecs",
+        "scene"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "implements"
+      }
+    },
+    {
+      "id": "save",
+      "layer": 6,
+      "title": "Save System",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "02-systems/25-save-system.md",
+      "depends_on": [
+        "ecs",
+        "serialization",
+        "resource",
+        "scene"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "implements"
+      }
+    },
+    {
+      "id": "ai-navigation",
+      "layer": 7,
+      "title": "AI Navigation",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "03-world/23-ai-navigation.md",
+      "depends_on": [
+        "ecs",
+        "scene",
+        "physics"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "audio",
+      "layer": 7,
+      "title": "Audio",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "02-systems/09-audio.md",
+      "depends_on": [
+        "ecs",
+        "resource",
+        "scene"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "ocean",
+      "layer": 7,
+      "title": "Ocean",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "03-world/18-ocean.md",
+      "depends_on": [
+        "rendering-rhi",
+        "scene",
+        "terrain"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "pcg",
+      "layer": 7,
+      "title": "PCG",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "03-world/19-pcg.md",
+      "depends_on": [
+        "ecs",
+        "scene",
+        "resource",
+        "terrain"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "terrain",
+      "layer": 7,
+      "title": "Terrain",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "03-world/17-terrain.md",
+      "depends_on": [
+        "rendering-rhi",
+        "ecs",
+        "scene",
+        "resource"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "weather",
+      "layer": 7,
+      "title": "Weather",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "03-world/31-weather.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi",
+        "ecs",
+        "resource"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "scripting",
+      "layer": 8,
+      "title": "Scripting",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "04-editor/10-scripting.md",
+      "depends_on": [
+        "core",
+        "ecs"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "runtime-ui",
+      "layer": 9,
+      "title": "Runtime UI",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "02-systems/13-runtime-ui.md",
+      "depends_on": [
+        "rendering-rhi",
+        "ecs"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "blueprint",
+      "layer": 10,
+      "title": "Blueprint",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "04-editor/21-blueprint.md",
+      "depends_on": [
+        "ecs",
+        "scripting",
+        "serialization"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "material-editor",
+      "layer": 10,
+      "title": "Material Editor",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "04-editor/20-material-editor.md",
+      "depends_on": [
+        "scene-renderer",
+        "rendering-rhi",
+        "ecs",
+        "resource",
+        "serialization"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "editor",
+      "layer": 11,
+      "title": "Editor",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "04-editor/11-editor.md",
+      "depends_on": [
+        "scene-renderer",
+        "ecs",
+        "scene",
+        "resource",
+        "scripting"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "sequencer",
+      "layer": 11,
+      "title": "Sequencer",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "04-editor/22-sequencer.md",
+      "depends_on": [
+        "ecs",
+        "camera",
+        "animation",
+        "audio",
+        "scripting"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "application",
+      "layer": 12,
+      "title": "Application",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_application"
+      ],
+      "doc": "05-infrastructure/12-application.md",
+      "depends_on": [
+        "core",
+        "platform",
+        "rendering-rhi",
+        "gpu-resource-bridge",
+        "gpu-upload",
+        "resource",
+        "ecs",
+        "scene",
+        "camera",
+        "scene-renderer",
+        "post-processing"
+      ],
+      "depends_on_planned": [
+        "foundation-lifetime",
+        "threading-model",
+        "job-system",
+        "ecs-scheduler"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "build-system",
+      "layer": 12,
+      "title": "Build System",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "05-infrastructure/15-build-system.md",
+      "depends_on": [],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "debugging",
+      "layer": 12,
+      "title": "Debugging",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "05-infrastructure/30-debugging.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi",
+        "runtime-ui",
+        "platform"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "localization",
+      "layer": 12,
+      "title": "Localization",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "05-infrastructure/27-localization.md",
+      "depends_on": [
+        "resource",
+        "runtime-ui"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "networking",
+      "layer": 12,
+      "title": "Networking",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "05-infrastructure/26-networking.md",
+      "depends_on": [
+        "ecs",
+        "serialization"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "testing",
+      "layer": 12,
+      "title": "Testing",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "05-infrastructure/28-testing.md",
+      "depends_on": [
+        "build-system"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "testing-gates",
+      "layer": 12,
+      "title": "Testing Gates",
+      "status": "v0",
+      "cmake_targets": [],
+      "doc": "05-infrastructure/testing-gates.md",
+      "depends_on": [
+        "build-system",
+        "testing"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "tools-cli",
+      "layer": 12,
+      "title": "Tools CLI",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_asset_database",
+        "duct_asset_manifest_io",
+        "duct_asset_importer_core",
+        "duct_asset_importer"
+      ],
+      "doc": "05-infrastructure/29-tools-cli.md",
+      "depends_on": [
+        "core",
+        "resource"
+      ],
+      "depends_on_planned": [
+        "asset-identity-database",
+        "import-graph",
+        "runtime-resource-resolution",
+        "serialization",
+        "cook-pack-pipeline",
+        "gpu-resource-bridge"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "error-policy",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "foundation-lifetime",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "identity-handles",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "identity-handles",
+      "to": "foundation-lifetime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "job-system",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "platform",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "threading-model",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "threading-model",
+      "to": "foundation-lifetime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "threading-model",
+      "to": "job-system",
+      "kind": "depends_on"
+    },
+    {
+      "from": "threading-model",
+      "to": "ecs-scheduler",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "descriptor-bindless",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "descriptor-bindless",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "descriptor-bindless",
+      "to": "gpu-feature-profile",
+      "kind": "depends_on"
+    },
+    {
+      "from": "descriptor-bindless",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "frame-resources-sync",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "frame-resources-sync",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "frame-resources-sync",
+      "to": "gpu-feature-profile",
+      "kind": "depends_on"
+    },
+    {
+      "from": "frame-resources-sync",
+      "to": "descriptor-bindless",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "frame-resources-sync",
+      "to": "gpu-memory",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "frame-resources-sync",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "gpu-feature-profile",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "gpu-memory",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "gpu-memory",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "gpu-memory",
+      "to": "gpu-feature-profile",
+      "kind": "depends_on"
+    },
+    {
+      "from": "gpu-memory",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "gpu-resource-bridge",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "gpu-resource-bridge",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pipeline-cache",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pipeline-cache",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pipeline-cache",
+      "to": "gpu-feature-profile",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pipeline-cache",
+      "to": "descriptor-bindless",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "pipeline-cache",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "rendering-rhi",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "rendering-rhi",
+      "to": "platform",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ecs",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ecs-command-buffer",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ecs-command-buffer",
+      "to": "job-system",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "ecs-scheduler",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ecs-scheduler",
+      "to": "ecs-command-buffer",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ecs-scheduler",
+      "to": "job-system",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "serialization",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "asset-identity-database",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "asset-identity-database",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "cook-pack-pipeline",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "cook-pack-pipeline",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "cook-pack-pipeline",
+      "to": "asset-identity-database",
+      "kind": "depends_on"
+    },
+    {
+      "from": "cook-pack-pipeline",
+      "to": "import-graph",
+      "kind": "depends_on"
+    },
+    {
+      "from": "cook-pack-pipeline",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "cook-pack-pipeline",
+      "to": "serialization",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "gpu-upload",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "gpu-upload",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "gpu-upload",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on"
+    },
+    {
+      "from": "gpu-upload",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "import-graph",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "import-graph",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "import-graph",
+      "to": "asset-identity-database",
+      "kind": "depends_on"
+    },
+    {
+      "from": "import-graph",
+      "to": "serialization",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "post-processing",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "post-processing",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "resource",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "resource",
+      "to": "ecs",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "resource",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "resource",
+      "to": "serialization",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "runtime-resource-resolution",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "runtime-resource-resolution",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "runtime-resource-resolution",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "runtime-resource-resolution",
+      "to": "cook-pack-pipeline",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "scene",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene",
+      "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-identity-prefab",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-identity-prefab",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-identity-prefab",
+      "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-identity-prefab",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-renderer",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-renderer",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-renderer",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-renderer",
+      "to": "gpu-upload",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-renderer",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-renderer",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-renderer",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-renderer",
+      "to": "serialization",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "vfx",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "vfx",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on"
+    },
+    {
+      "from": "vfx",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "vfx",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "vfx",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "animation",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "animation",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "animation",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "camera",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "camera",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "camera",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "physics",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "physics",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "physics",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "save",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "save",
+      "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
+      "from": "save",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "save",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ai-navigation",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ai-navigation",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ai-navigation",
+      "to": "physics",
+      "kind": "depends_on"
+    },
+    {
+      "from": "audio",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "audio",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "audio",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ocean",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ocean",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ocean",
+      "to": "terrain",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pcg",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pcg",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pcg",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "pcg",
+      "to": "terrain",
+      "kind": "depends_on"
+    },
+    {
+      "from": "terrain",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "terrain",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "terrain",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "terrain",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "weather",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "weather",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "weather",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "weather",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scripting",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scripting",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "runtime-ui",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "runtime-ui",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "blueprint",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "blueprint",
+      "to": "scripting",
+      "kind": "depends_on"
+    },
+    {
+      "from": "blueprint",
+      "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
+      "from": "material-editor",
+      "to": "scene-renderer",
+      "kind": "depends_on"
+    },
+    {
+      "from": "material-editor",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "material-editor",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "material-editor",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "material-editor",
+      "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "scene-renderer",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "scripting",
+      "kind": "depends_on"
+    },
+    {
+      "from": "sequencer",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "sequencer",
+      "to": "camera",
+      "kind": "depends_on"
+    },
+    {
+      "from": "sequencer",
+      "to": "animation",
+      "kind": "depends_on"
+    },
+    {
+      "from": "sequencer",
+      "to": "audio",
+      "kind": "depends_on"
+    },
+    {
+      "from": "sequencer",
+      "to": "scripting",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "platform",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "gpu-upload",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "camera",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "scene-renderer",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "post-processing",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "foundation-lifetime",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "application",
+      "to": "threading-model",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "application",
+      "to": "job-system",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "application",
+      "to": "ecs-scheduler",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "debugging",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "debugging",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "debugging",
+      "to": "runtime-ui",
+      "kind": "depends_on"
+    },
+    {
+      "from": "debugging",
+      "to": "platform",
+      "kind": "depends_on"
+    },
+    {
+      "from": "localization",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "localization",
+      "to": "runtime-ui",
+      "kind": "depends_on"
+    },
+    {
+      "from": "networking",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "networking",
+      "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
+      "from": "testing",
+      "to": "build-system",
+      "kind": "depends_on"
+    },
+    {
+      "from": "testing-gates",
+      "to": "build-system",
+      "kind": "depends_on"
+    },
+    {
+      "from": "testing-gates",
+      "to": "testing",
+      "kind": "depends_on"
+    },
+    {
+      "from": "tools-cli",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "tools-cli",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "tools-cli",
+      "to": "asset-identity-database",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "tools-cli",
+      "to": "import-graph",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "tools-cli",
+      "to": "runtime-resource-resolution",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "tools-cli",
+      "to": "serialization",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "tools-cli",
+      "to": "cook-pack-pipeline",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "tools-cli",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on_planned"
+    }
+  ],
+  "layers": {
+    "0": [
+      "core",
+      "error-policy",
+      "foundation-lifetime",
+      "identity-handles"
+    ],
+    "1": [
+      "job-system",
+      "platform",
+      "threading-model"
+    ],
+    "2": [
+      "descriptor-bindless",
+      "frame-resources-sync",
+      "gpu-feature-profile",
+      "gpu-memory",
+      "gpu-resource-bridge",
+      "pipeline-cache",
+      "rendering-rhi"
+    ],
+    "3": [
+      "ecs",
+      "ecs-command-buffer",
+      "ecs-scheduler",
+      "serialization"
+    ],
+    "4": [
+      "asset-identity-database",
+      "cook-pack-pipeline",
+      "gpu-upload",
+      "import-graph",
+      "post-processing",
+      "resource",
+      "runtime-resource-resolution"
+    ],
+    "5": [
+      "scene",
+      "scene-identity-prefab",
+      "scene-renderer",
+      "vfx"
+    ],
+    "6": [
+      "animation",
+      "camera",
+      "physics",
+      "save"
+    ],
+    "7": [
+      "ai-navigation",
+      "audio",
+      "ocean",
+      "pcg",
+      "terrain",
+      "weather"
+    ],
+    "8": [
+      "scripting"
+    ],
+    "9": [
+      "runtime-ui"
+    ],
+    "10": [
+      "blueprint",
+      "material-editor"
+    ],
+    "11": [
+      "editor",
+      "sequencer"
+    ],
+    "12": [
+      "application",
+      "build-system",
+      "debugging",
+      "localization",
+      "networking",
+      "testing",
+      "testing-gates",
+      "tools-cli"
+    ]
+  },
+  "violations_at_generation": []
+}
