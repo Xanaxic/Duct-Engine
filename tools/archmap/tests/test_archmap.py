@@ -64,6 +64,23 @@ def test_generated_markdown_outputs_are_not_reparsed(tmp_path: Path) -> None:
     assert errors == []
 
 
+def test_non_module_architecture_docs_are_not_reparsed(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    create_good_fixture(root)
+    architecture = root / "docs" / "architecture"
+    (architecture / "00-overview.md").write_text("# Overview\n", encoding="utf-8")
+    (architecture / "AGENTS.md").write_text("# Instructions\n", encoding="utf-8")
+    (architecture / "ARCHITECTURE_GAP_AUDIT.md").write_text("# Audit\n", encoding="utf-8")
+    (architecture / "IMPLEMENTATION_STATUS.md").write_text("# Status\n", encoding="utf-8")
+    (architecture / "05-infrastructure").mkdir(exist_ok=True)
+    (architecture / "05-infrastructure" / "module-registry.md").write_text("# Registry\n", encoding="utf-8")
+
+    graph = parse_docs(root / "docs", repo_root=root)
+    errors = [violation for violation in run_checks(graph, cmake_root=root) if violation.severity == "error"]
+
+    assert errors == []
+
+
 def test_generated_check_does_not_write_when_docs_are_invalid(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     create_bad_fixture(root, "undeclared-standard")
