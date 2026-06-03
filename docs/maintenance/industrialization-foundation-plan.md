@@ -51,15 +51,16 @@
 - 参见 `docs/standards/versioned-persistent-format.md`。
 
 ### S2 身份（identity）—— 两类 ID，永不混用
-- **`AssetId` = source/project asset 身份**：稳定、持久，供 scene / prefab / editor / save 跨边界引用。**只由源资产身份决定**，**不含** importer profile / content hash / platform / output path —— 改导入设置、改源内容、换平台都**不能**改变 `AssetId`（否则 scene/prefab 的引用会断）。
+- **`AssetId` = source/project asset 身份**：稳定、持久，供 scene / prefab / editor / save 跨边界引用。**权威持久在源文件旁的 meta sidecar（`<source>.ductmeta`），随文件一起移动/提交**（对标 Unity `.meta`）；首次铸一次随机 v4 写入 sidecar，之后读 sidecar 复用——随机 v4 在此**正确**（被持久化）。**绝不由 path 派生**（"path hash 作 AssetId" 是 `stable-guid-identity.md` 点名的反面教材、违反 OVR-000）；path 是 mutable locator，asset database 退化为可重建的索引。**不含** importer profile / content hash / platform —— 改导入设置、改源内容、换平台、**移动/改名**都**不能**改变 `AssetId`。
 - **subasset key 单独定标准**（不要一刀切）：
-  - 若 subasset 是**可持久引用的源子资产**（如源文件里有名字、scene/prefab 要稳定引用的某个 mesh/material），它有**自己的 `AssetId`**，由 `父 sourceAssetId + subassetKey` 派生 —— subasset key 在这里参与的是*该子资产自己的* AssetId，而非父资产的。
+  - 若 subasset 是**可持久引用的源子资产**（如源文件里有名字、scene/prefab 要稳定引用的某个 mesh/material），它在工程资产记录里有**自己的持久 `AssetId`**（locator = `父 source + semanticSubassetKey`，**不用**输出文件名）。
   - 否则（subasset 只是 cook 期的产物切分），subasset key **只进 `ArtifactId`**，不产生持久 `AssetId`。
-- **`ArtifactId` = cook 产物身份**（本计划引入的概念，与 `AssetId` 解耦）：由 `sourceAssetId + sourceContentHash + importerProfile + subassetKey + platform/format` 确定性派生。换了导入设置/内容/平台 → `ArtifactId` 变；但同一 source 的 `AssetId` 不变。
+- **`ArtifactId` = cook 产物身份**（本计划引入的概念，与 `AssetId` 解耦）：由结构化字节输入 `sourceAssetId + sourceContentHash + importerProfile + subassetKey + platform/format` 确定性派生（不用分隔符拼字符串）。换了导入设置/内容/平台 → `ArtifactId` 变；但同一 source 的 `AssetId` 不变。
 - **`latestOutputPath` 永远只是 mutable metadata**，绝不参与任何 identity key（IG-001/020）。路径、输出文件名、记录下标都不是身份（IG-002/033）。
 - 跨磁盘/编辑器/工程边界只允许 GUID 类持久 ID；运行期句柄（`EntityHandle`/`ResourceHandle`/RHI handle）永不落盘、不作稳定身份（IG-003/019）。
-- 确定性是硬要求：同一输入 → 同一 ID，可复现烘焙（IG-057/021）。随机 v4 仅限临时/编辑器会话身份，且集中到 allowlist。
-- 参见 `docs/standards/stable-guid-identity.md`。
+- **确定性的适用对象是 `ArtifactId`（可复现烘焙），不是 `AssetId`**：`ArtifactId` 同一输入 → 同一 ID（跨机器可复现）；`AssetId` 是持久化复用、不是内容派生（IG-057/021）。随机 v4 仅限 (a) source 记录首次铸 ID、(b) 临时/编辑器会话身份，集中到 allowlist。
+- **`AssetId` 与 `ArtifactId` 必须是强类型，编译期不可互换**（不得双双 `= Guid`）。
+- 参见 `docs/standards/stable-guid-identity.md`、`docs/engineering/project-coding-overrides.md` (OVR-000)。
 
 ### S3 内存安全（memory safety）
 - 所有分配器的 size/offset 运算用**checked arithmetic**，溢出在分配/写入前拒绝（IG-062）。
@@ -91,10 +92,12 @@
 
 每个 wave：**目标 → 范围(IG) → 改动 → 验收 → 锁定门禁 → 退出条件**。强烈建议每 wave 一个独立分支/PR，便于回滚。
 
+> **每个 Wave 的 file:line 级可执行拆解见 [`foundation-batches/`](foundation-batches/README.md)**（Batch 0/1/2/3/3b/4）。本节是概览与顺序；具体改哪一行、改成什么、配什么测试，去对应 batch 文档。
+
 > 本仓库构建/测试入口（与 tech-debt-plan 一致）：
 > `\.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake`
 > `\.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure -L unit`
-> 跨编译器/Linux 侧（sanitizer 在此跑最顺）：`.\tools\run_wsl_linux_verification.ps1 -Compiler both` 或 CI 等价矩阵。
+> 跨编译器/Linux 侧：普通 GCC/Clang 用 `.\tools\run_wsl_linux_verification.ps1 -Compiler both`；sanitizer 用 Batch 0 扩展后的 `.\tools\run_wsl_linux_verification.ps1 -Compiler clang -Sanitizer asan-ubsan|tsan` 或 CI 等价 job。
 
 > **门禁会"红"的不是预期失败，而是契约违反。** 不要设"当前代码注定挂、但已 required"的门禁——那种门禁让本轮 PR 无法单独合并。规则：**新加的 required gate 必须在它合并的那个 PR 里就是绿的**。所以 sanitizer 的 required 状态和"修好它要抓的 bug"必须同一批落地（见 Wave 0/1）。
 
@@ -102,16 +105,17 @@
 **类别 HARDEN｜范围 IG-068 / IG-069 / IG-053 / IG-039｜先做这一个，让后续所有 wave 的门禁有处可落。本 wave 不把任何 sanitizer 设为 required。**
 
 - 改动：
-  1. 新增 sanitizer CMake 预设（Linux clang/gcc）：`asan-ubsan`（`-fsanitize=address,undefined -fno-sanitize-recover=all`）与 `tsan`（`-fsanitize=thread`）。Windows 侧保持现有 nmake/clangcl 预设不变。
-  2. CI 新增 sanitizer job，但**先全部 non-blocking（`continue-on-error`）**。运行集合用精确命令，避免被弱执行者跑成全量 GPU：
+  1. 新增 sanitizer CMake 预设（Linux clang）：`asan-ubsan`（`-fsanitize=address,undefined -fno-sanitize-recover=all`）与 `tsan`（`-fsanitize=thread`）。Windows 侧保持现有 nmake/clangcl 预设不变。
+  2. 扩展 `tools/run_wsl_linux_verification.ps1`，增加显式 sanitizer 选择（如 `-Sanitizer asan-ubsan|tsan|none`），让本地 WSL 命令能真正跑新增 preset，而不是仍跑普通 `linux-clang`。
+  3. CI 新增 **ASan+UBSan** 与 **TSan** 两个独立 job，但**先全部 non-blocking（`continue-on-error`）**。分 job 是为了 Wave 1 只翻 ASan+UBSan，Wave 3 只翻 TSan。运行集合用精确命令，避免被弱执行者跑成全量 GPU：
      ```powershell
      ctest --preset <san-preset> -L unit --output-on-failure
      ctest --preset <san-preset> -L integration -LE "gpu|window|vulkan" --output-on-failure
      ```
      （GPU/window/vulkan 集成测试也带 `integration` label，必须用 `-LE "gpu|window|vulkan"` 排除，与现有 `ci.yml` 一致。）
-  3. 引入 risk label 体系（S6），先给 persistence / asset-identity / serialization / memory 相关测试打标。
-  4. 统一 `temp_dir.h`，清掉 `std::rand()` 临时路径（IG-039）。
-  5. （可选、non-blocking）coverage 预设 + 高风险模块报告；fuzz 目标骨架（`binary_reader` / 场景加载 / manifest-json / 路径规范化）留待 Wave 2 末尾接入。
+  4. 引入 risk label 体系（S6），先给 persistence / asset-identity / serialization / memory 相关测试打标。
+  5. 统一 `temp_dir.h`，清掉 `std::rand()` 临时路径（IG-039）。
+  6. （可选、non-blocking）coverage 预设 + 高风险模块报告；fuzz 目标骨架（`binary_reader` / 场景加载 / manifest-json / 路径规范化）留待 Wave 2 末尾接入。
 - 验收：sanitizer job 能在 CI 跑起来并产出报告（此时**可能是红的——没关系，它是 non-blocking**，正好暴露 Wave 1 要修的目标）；label 可定向筛选；无 `std::rand()` 临时路径。
 - 锁定门禁：本 wave 只交付"能跑"的 non-blocking job；**不**设 required（required 在 Wave 1/3 才落）。
 - 退出：CI 能在 ASan/UBSan/TSan 下跑非 GPU 测试集；本 PR 自身全绿（因为 sanitizer non-blocking）。
@@ -134,17 +138,17 @@
 - 改动：
   1. **身份契约重定（IG-001/020/021）**：按 S2 落地 `AssetId`（source/project 身份）与 `ArtifactId`（cook 产物身份）的分离。
      - 从 `EntryKey(...)`（`asset_database.cpp:266`）里**移除 `latestOutputPath`**，它降级为 mutable metadata。
-     - sidecar cook 产物身份不再依赖输出文件名/mesh layout（IG-020）；`ArtifactId` 由 `sourceAssetId + sourceContentHash + importerProfile + semanticSubassetKey + platform/format` 派生。
-     - 若 sidecar 对应可持久引用的源子资产，先由 `parentSourceAssetId + subassetKey` 派生该源子资产自己的 `AssetId`；cook 输出再由该 `AssetId` 派生 `ArtifactId`。
+     - source asset / 可持久引用的 source subasset 的 `AssetId` 权威在 `.ductmeta` sidecar：首次铸随机 v4 后持久化复用，随源文件移动/提交；**不从 path、content、profile、platform 或输出名派生**。
+     - sidecar cook 产物身份不再依赖输出文件名/mesh layout（IG-020）；`ArtifactId` 由结构化输入 `sourceAssetId + sourceContentHash + importerProfile + semanticSubassetKey + platform/format` 确定性派生。
      - `importerProfile` / `sourceContentHash` / `platform` 不得进入 `AssetId` 输入；它们只影响 `ArtifactId`（IG-021）。
-  2. **确定性派生（IG-057）**：`AssetId` 按 source/project identity 确定性派生，`ArtifactId` 按 cook/import 产物 identity 确定性派生；随机 v4 仅限临时身份并集中到 allowlist。
+  2. **确定性范围（IG-057）**：`ArtifactId` 按 cook/import 产物 identity 确定性派生；`AssetId` 靠 `.ductmeta` 持久复用而稳定。随机 v4 仅限 source/subasset sidecar 首次铸 ID 与临时身份，并集中到 allowlist。
   3. **过渡格式（IG-027 方向，最小化）**：asset database 现 schema 视为过渡；本轮 bump schema，新 schema **不**向后双读旧的错误身份契约，旧格式**明确报错**即可（不造迁移引擎）。
   4. **字节序不变量（IG-058）**：`binary_writer` / `scene_serializer` 加 `static_assert(std::endian::native == std::endian::little)` + 文档写清（按 S1，不做双模式）。
   5. **type hash 防碰撞（IG-059）**：注册期检测两个不同类型名碰撞同一 64-bit hash → 硬错误；读取期用 on-disk 已存的 name 校验注册名一致。**name 已落盘，只是没被用来校验**——本轮是"用起来"，不改格式。
 - 验收（必须锁住最终契约，不保留 v0）：
   - 同一 source asset **改 output path → `AssetId` 不变**。
   - **改 importer settings / 源内容 / platform → 只影响 `ArtifactId`，`AssetId` 不变**（注意：subasset key 不在此列——它要么决定某个源子资产自己的 `AssetId`，要么只进 `ArtifactId`，按 S2）。
-  - 同一 fixture 重复导入 → ID 完全相同（可复现）。
+  - 同一 fixture 重复导入（保留 `.ductmeta`）→ `AssetId` 相同；同一 cook 输入 → `ArtifactId` 完全相同（可复现）。
   - 合成 type-hash 碰撞触发硬错误；name/hash 不一致样本被拒。
 - 锁定门禁：`asset-identity` / `persistence` label 用例 + 金样本回读；编译期断言。
 - 退出：**删除 / 改写 `test_asset_database.cpp:70` 的 `TestDifferentOutputPathGetsDifferentIds`（IG-033）**——它锁定的是被废弃的错误契约；改成断言"output path 变化不 churn `AssetId`"。旧错误身份契约在代码与测试里都不再存在。
@@ -156,8 +160,8 @@
   1. `ResourceRegistry` 写明线程模型 + load-in-progress 状态（防同路径重入双计数）；按选择内部同步或单线程断言（IG-060）。
   2. VFS 读路径同步或线程归属断言，消除"注释说不安全但无强制"（IG-067）。
   3. **GPU 缓存（IG-061）本轮只做 memory accounting + budget 告警**——按 S7，没有 retirement 队列就**不许 eviction**（直接 destroy 在飞对象 = use-after-free）。真正的 bounded eviction **defer 到最小 retirement 队列（IG-025）落地之后**，单独成项。本轮交付：每类缓存的驻留计数 / 字节数统计 + 超预算日志告警。
-- 验收：TSan 下并发 `Load`/`FindLoaded`/`Unload` 与并发 VFS 读零竞争；缓存统计/告警可用；**无为 eviction 新增的直接 destroy**。已有的 shutdown direct destroy（如 `gpu_material_cache.cpp` / `gpu_texture_cache.cpp` 的 `DestroyAll`）允许保留，但必须限定在 `WaitIdle()`/idle invariant 下，或留给 Wave 3.5 retirement 收口（按 S7）。
-- 锁定门禁：`concurrency` label 的 TSan 用例（修完并发契约后 **TSan 转 required**）；缓存"不直接 destroy"的断言/审查。
+- 验收：本 wave 选定 `ResourceRegistry` / VFS 为**单线程归属**标准，TSan 正向用例只跑合法单线程工作流并零报；跨线程访问用 debug 断言/死亡测试锁住，不写"并发零竞争"用例。缓存统计/告警可用；**无为 eviction 新增的直接 destroy**。已有的 shutdown direct destroy（如 `gpu_material_cache.cpp` / `gpu_texture_cache.cpp` 的 `DestroyAll`）允许保留，但必须限定在 `WaitIdle()`/idle invariant 下，或留给 Wave 3.5 retirement 收口（按 S7）。
+- 锁定门禁：`concurrency` label 的 TSan 单线程契约用例 + 跨线程断言/死亡测试（修完并发契约后 **TSan 转 required**）；缓存"不直接 destroy"的断言/审查。
 - 退出：TSan required 且本 PR 绿；缓存代码无为 eviction 而做的直接 RHI destroy。
 
 ### Wave 3.5（前置于真正 eviction）— 最小 GPU retirement 队列
@@ -198,7 +202,7 @@
 - [ ] 各 wave 独立 PR 合并；每步按上方命令完成 build/test，代码 wave 至少 NMake build + unit 全绿。**新加的 required gate 在其合并 PR 里就是绿的**（无"预期红但 required"的门禁）。
 - [ ] ASan+UBSan job 在 Wave 1 末转 required（memory/resource/io PR 必跑）；TSan job 在 Wave 3 末转 required；二者转 required 前为 non-blocking。
 - [ ] 分配器 size/offset 全部 checked arithmetic；ASan/UBSan 下 memory 模块零报错。
-- [ ] 身份契约：`latestOutputPath` 已移出 identity key；`AssetId`（source/project）与 `ArtifactId`（cook 产物）分离；改 output path → `AssetId` 不变；同一 fixture 重复导入 ID 完全一致；随机 v4 仅限 allowlist。
+- [ ] 身份契约：`latestOutputPath` 已移出 identity key；`AssetId`（source/project）与 `ArtifactId`（cook 产物）分离且强类型不可互换；`AssetId` 权威在 `.ductmeta`，移动/改名/改 output path/删 DB 保留 sidecar 都不变；同一 cook 输入的 `ArtifactId` 完全一致；随机 v4 仅限 sidecar 首次铸 ID 与临时身份 allowlist。
 - [ ] **IG-033 的 `TestDifferentOutputPathGetsDifferentIds` 已删除/改写**，不再锁定被废弃的 output-path 身份契约。
 - [ ] 持久化格式有 `static_assert` 小端不变量 + 金样本；type hash 注册期防碰撞、读取期校验 name；旧错误 schema 明确报错（不双读）。
 - [ ] `ResourceRegistry` / VFS 有明确并发契约且有强制（同步或断言）。

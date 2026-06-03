@@ -48,15 +48,15 @@
 - Problem: material/texture sidecar output names are derived from mesh output stem plus slot, then passed into asset database identity lookup.
 - Evidence: `tools/asset_importer/material_asset_output.cpp` builds `model_<slot>.ducttexture/.ductmaterial` paths and passes those output paths to `FindOrCreateAsset`.
 - Risk: changing output layout or naming policy can churn AssetIds even when source asset and subasset identity did not change.
-- Required direction: sidecar output path is artifact metadata; subasset identity must come from source asset, importer profile, material/texture semantic, and stable subasset key.
+- Required direction: sidecar output path is artifact metadata. If the sidecar represents a persistently referenceable source subasset, its `AssetId` is stored in the parent `.ductmeta` under a semantic subasset key and does **not** include importer profile, source content hash, platform, or output filename. Cook output identity is a separate `ArtifactId` derived from source `AssetId` + content/profile/platform/subasset key.
 
 ### IG-057 Asset and artifact identity generation is non-deterministic
 
-- Problem: `GenerateGuidV4` seeds a thread-local Mersenne Twister from `std::random_device`, so source/project `AssetId`s and cook/import artifact identities can be minted randomly per run unless the caller already reuses an existing database entry. There is no content-addressed or namespace (UUIDv5-style) derivation path.
-- Evidence: `engine/core/identity/guid.cpp:34-42` uses `static thread_local std::mt19937_64 rng{std::random_device{}()}`; importer and asset database mint identity through random GUIDs, not source-hash-derived IDs.
+- Problem: `GenerateGuidV4` seeds a thread-local Mersenne Twister from `std::random_device`; today the importer/asset database can mint source/project `AssetId`s randomly per run unless an existing DB entry is reused, and cook/import artifact identity has no deterministic derivation path.
+- Evidence: `engine/core/identity/guid.cpp:34-42` uses `static thread_local std::mt19937_64 rng{std::random_device{}()}`; importer and asset database mint identity through random GUIDs in the DB path instead of a persistent source sidecar, and artifact IDs are not content/profile/platform-derived.
 - Risk: reimporting the same source or rebuilding the same cook output can produce different IDs; builds are not reproducible; two machines/cooks cannot agree on identity; diffs and caches churn.
-- Required direction: provide deterministic derivation for both identity classes: `AssetId` from source/project identity, and `ArtifactId` from `sourceAssetId + sourceContentHash + importerProfile + subassetKey + platform/format`. Keep random v4 only for transient/editor-session identity. Couples to IG-021/IG-001.
-- Locking gate: tests that import/cook the same fixture twice and assert identical `AssetId`/`ArtifactId` values; random v4 confined to a documented allowlist.
+- Required direction: separate two identity classes. `AssetId` (source/project identity) is **persisted once in a per-source meta sidecar (`<source>.ductmeta`) that travels with the file** (Unity `.meta` model) — a random v4 is fine because it is stored and reused; it must **never be derived from path** (path-as-identity is the anti-pattern in `docs/standards/stable-guid-identity.md`; path is mutable locator and the asset database degrades to a rebuildable index). `ArtifactId` (cook output) is **deterministically derived** from `AssetId + sourceContentHash + importerProfile + subassetKey + platform/format` (reproducible bake). `AssetId` and `ArtifactId` must be distinct compile-time types (no implicit conversion). Couples to IG-021/IG-001; governed by OVR-000.
+- Locking gate: a move-stability test (move source + its `.ductmeta` → same `AssetId`); a DB-rebuild test (delete DB, keep sidecars → same `AssetId`); a duplicate-`assetId` hard-error test; a re-cook test asserting identical `ArtifactId`; a `static_assert` that `ArtifactId` is not convertible to `AssetId`; random v4 confined to a documented allowlist.
 
 ### IG-058 Persistent binary formats have no endianness contract
 
