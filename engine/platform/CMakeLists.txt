@@ -23,6 +23,7 @@ target_compile_features(duct_platform PUBLIC cxx_std_20)
 target_link_libraries(duct_platform PUBLIC duct_core SDL3::SDL3)
 
 duct_set_target_warnings(duct_platform)
+duct_target_precompiled_headers(duct_platform)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     platform.cpp

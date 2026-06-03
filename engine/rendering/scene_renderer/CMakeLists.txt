@@ -37,6 +37,7 @@ target_link_libraries(duct_scene_renderer PUBLIC
 )
 
 duct_set_target_warnings(duct_scene_renderer)
+duct_target_precompiled_headers(duct_scene_renderer)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     gpu_texture_cache.h

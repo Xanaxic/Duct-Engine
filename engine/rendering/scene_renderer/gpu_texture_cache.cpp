@@ -7,6 +7,7 @@
 #include "engine/resource/resource_types/texture_resource.h"
 
 #include <array>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>

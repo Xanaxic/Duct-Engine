@@ -43,6 +43,7 @@ target_link_libraries(duct_application PUBLIC
 )
 
 duct_set_target_warnings(duct_application)
+duct_target_precompiled_headers(duct_application)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     application.cpp

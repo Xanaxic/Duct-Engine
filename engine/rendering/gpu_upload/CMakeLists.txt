@@ -14,6 +14,7 @@ target_link_libraries(duct_gpu_upload PUBLIC
 )
 
 duct_set_target_warnings(duct_gpu_upload)
+duct_target_precompiled_headers(duct_gpu_upload)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     gpu_upload.cpp

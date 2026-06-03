@@ -20,6 +20,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <functional>
 #include <set>
 #include <string>
 

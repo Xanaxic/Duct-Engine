@@ -31,6 +31,7 @@ elseif(UNIX AND NOT APPLE)
 endif()
 
 duct_set_target_warnings(duct_camera)
+duct_target_precompiled_headers(duct_camera)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     camera_component.h

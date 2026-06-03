@@ -11,6 +11,7 @@ target_compile_features(duct_frame_graph PUBLIC cxx_std_20)
 target_link_libraries(duct_frame_graph PUBLIC duct_core duct_rhi)
 
 duct_set_target_warnings(duct_frame_graph)
+duct_target_precompiled_headers(duct_frame_graph)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     frame_graph.h

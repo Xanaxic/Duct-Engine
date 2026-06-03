@@ -44,6 +44,7 @@ target_link_libraries(duct_rhi_vulkan PUBLIC
 )
 
 duct_set_target_warnings(duct_rhi_vulkan)
+duct_target_precompiled_headers(duct_rhi_vulkan)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_common.h

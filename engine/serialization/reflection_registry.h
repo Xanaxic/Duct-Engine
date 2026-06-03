@@ -9,6 +9,7 @@
 #include "engine/core/reflection/type_registry.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 

@@ -22,6 +22,7 @@ target_compile_features(duct_rhi PUBLIC cxx_std_20)
 target_link_libraries(duct_rhi PUBLIC duct_core)
 
 duct_set_target_warnings(duct_rhi)
+duct_target_precompiled_headers(duct_rhi)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     rhi.cpp

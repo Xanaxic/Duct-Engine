@@ -2,6 +2,8 @@
 
 #include "engine/core/error/assert.h"
 
+#include <functional>
+
 namespace duct::serial {
 
 ReflectionRegistry::ReflectionRegistry(duct::core::TypeRegistry& registry)

@@ -9,6 +9,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 
 #include <array>
+#include <functional>
 #include <span>
 #include <string>
 #include <utility>

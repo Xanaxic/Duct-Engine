@@ -4,6 +4,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 
+#include <functional>
 #include <string>
 
 namespace duct::scene_renderer {

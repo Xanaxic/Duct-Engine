@@ -3,7 +3,6 @@
 #include "assert.h"
 #include "error_code.h"
 
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -67,14 +66,14 @@ template <typename Value> class [[nodiscard]] Result {
         if (IsOk()) {
             return *value_;
         }
-        return std::invoke(std::forward<FallbackFn>(fallback));
+        return std::forward<FallbackFn>(fallback)();
     }
 
     template <typename FallbackFn> [[nodiscard]] Value UnwrapOrElse(FallbackFn&& fallback) && {
         if (IsOk()) {
             return std::move(*value_);
         }
-        return std::invoke(std::forward<FallbackFn>(fallback));
+        return std::forward<FallbackFn>(fallback)();
     }
 
     [[nodiscard]] ErrorCode GetError() const {

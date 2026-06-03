@@ -117,6 +117,7 @@ option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS
     "Require GLSL/SPIR-V validation tools during configure" OFF)
 
 include(CompilerWarnings)
+include(DuctPrecompiledHeaders)
 include(DuctRuntimeDlls)
 
 if(WIN32)

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 
+#include <functional>
 #include <utility>
 
 namespace duct::core {

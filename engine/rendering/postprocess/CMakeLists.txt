@@ -29,6 +29,7 @@ elseif(UNIX AND NOT APPLE)
 endif()
 
 duct_set_target_warnings(duct_postprocess)
+duct_target_precompiled_headers(duct_postprocess)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     postprocess_types.h

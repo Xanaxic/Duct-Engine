@@ -36,6 +36,7 @@ elseif(UNIX AND NOT APPLE)
 endif()
 
 duct_set_target_warnings(duct_ecs)
+duct_target_precompiled_headers(duct_ecs)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     ecs.cpp
