@@ -88,3 +88,73 @@ jobs:
 
       - name: Test (integration, no GPU)
         run: ctest --preset ${{ matrix.test_preset }} -L integration -LE "gpu|window|vulkan" --output-on-failure
+
+  asan-ubsan:
+    name: ASan+UBSan
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ninja-build gcc g++ clang glslang-tools spirv-tools \
+            libvulkan-dev \
+            libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
+            libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev
+
+      - name: Set VCPKG_ROOT
+        shell: bash
+        run: |
+          echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: cmake --preset linux-clang-asan-ubsan -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
+
+      - name: Build
+        run: cmake --build --preset linux-clang-asan-ubsan
+
+      - name: Test (unit)
+        run: ctest --preset linux-clang-asan -L unit --output-on-failure
+
+      - name: Test (integration, no GPU)
+        run: ctest --preset linux-clang-asan -L integration -LE "gpu|window|vulkan" --output-on-failure
+
+  tsan:
+    name: TSan
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ninja-build gcc g++ clang glslang-tools spirv-tools \
+            libvulkan-dev \
+            libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
+            libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev
+
+      - name: Set VCPKG_ROOT
+        shell: bash
+        run: |
+          echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: cmake --preset linux-clang-tsan -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
+
+      - name: Build
+        run: cmake --build --preset linux-clang-tsan
+
+      - name: Test (unit)
+        run: ctest --preset linux-clang-tsan -L unit --output-on-failure
+
+      - name: Test (integration, no GPU)
+        run: ctest --preset linux-clang-tsan -L integration -LE "gpu|window|vulkan" --output-on-failure

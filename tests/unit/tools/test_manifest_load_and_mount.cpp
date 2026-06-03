@@ -1,5 +1,7 @@
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
+#include "tests/shared/temp_dir.h"
+
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/guid.h"
 #include "engine/core/io/vfs.h"
@@ -13,7 +15,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -113,15 +114,15 @@ static void TestFullPipelineExplicitVirtualRoot() {
     auto jsonStr = BuildMeshTexMatJson(meshId, texId, matId, true);
     auto jsonBytes = MakeBytes(jsonStr);
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu1_" + std::to_string(std::rand()));
-    std::filesystem::create_directories(tempDir);
-    WriteFile(tempDir / "model.ductmanifest", jsonBytes);
+    auto tdResult = duct::tests::TempDir::Create("lu1");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    WriteFile(dir.Subpath("model.ductmanifest"), jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountResult = vfs.Mount(mountDesc);
     assert(mountResult.IsOk());
 
@@ -143,8 +144,6 @@ static void TestFullPipelineExplicitVirtualRoot() {
     auto pathResult = registry.GetPath(meshId);
     assert(pathResult.IsOk());
     assert(std::move(pathResult).Unwrap() == "/game/models/model.ductmesh");
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU2: Auto-derived virtualRoot — manifest at "/data/assets/models/model.ductmanifest"
@@ -156,16 +155,16 @@ static void TestAutoDerivedVirtualRoot() {
     auto jsonStr = BuildMeshTexMatJson(meshId, texId, matId, true);
     auto jsonBytes = MakeBytes(jsonStr);
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu2_" + std::to_string(std::rand()));
-    auto modelDir = tempDir / "assets" / "models";
-    std::filesystem::create_directories(modelDir);
+    auto tdResult = duct::tests::TempDir::Create("lu2");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    auto modelDir = dir.Subpath("assets/models");
     WriteFile(modelDir / "model.ductmanifest", jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountResult = vfs.Mount(mountDesc);
     assert(mountResult.IsOk());
 
@@ -181,8 +180,6 @@ static void TestAutoDerivedVirtualRoot() {
     auto pathResult = registry.GetPath(meshId);
     assert(pathResult.IsOk());
     assert(std::move(pathResult).Unwrap() == "/data/assets/models/model.ductmesh");
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU3: Manifest at mount root level — "/data/model.ductmanifest"
@@ -197,15 +194,15 @@ static void TestManifestAtRootLevel() {
 
     auto jsonBytes = MakeBytes(json);
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu3_" + std::to_string(std::rand()));
-    std::filesystem::create_directories(tempDir);
-    WriteFile(tempDir / "model.ductmanifest", jsonBytes);
+    auto tdResult = duct::tests::TempDir::Create("lu3");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    WriteFile(dir.Subpath("model.ductmanifest"), jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountResult = vfs.Mount(mountDesc);
     assert(mountResult.IsOk());
 
@@ -220,20 +217,18 @@ static void TestManifestAtRootLevel() {
     auto pathResult = registry.GetPath(meshId);
     assert(pathResult.IsOk());
     assert(std::move(pathResult).Unwrap() == "/data/root_model.ductmesh");
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU4: VFS FileNotFound
 static void TestVfsFileNotFound() {
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu4_" + std::to_string(std::rand()));
-    std::filesystem::create_directories(tempDir);
+    auto tdResult = duct::tests::TempDir::Create("lu4");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountResult = vfs.Mount(mountDesc);
     assert(mountResult.IsOk());
 
@@ -242,23 +237,21 @@ static void TestVfsFileNotFound() {
                                                                 "/data/nonexistent.ductmanifest");
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::FileNotFound);
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU5: Invalid JSON in VFS
 static void TestInvalidJsonInVfs() {
     auto jsonBytes = MakeBytes("this is not json at all");
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu5_" + std::to_string(std::rand()));
-    std::filesystem::create_directories(tempDir);
-    WriteFile(tempDir / "bad.ductmanifest", jsonBytes);
+    auto tdResult = duct::tests::TempDir::Create("lu5");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    WriteFile(dir.Subpath("bad.ductmanifest"), jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountResult = vfs.Mount(mountDesc);
     assert(mountResult.IsOk());
 
@@ -267,8 +260,6 @@ static void TestInvalidJsonInVfs() {
         duct::asset_manifest_io::LoadAndMountManifest(vfs, registry, "/data/bad.ductmanifest");
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU6: Manifest with null rootMeshAssetId
@@ -280,15 +271,15 @@ static void TestManifestWithNullRoot() {
     auto jsonStr = BuildMeshTexMatJson(meshId, texId, matId, false); // withRoot=false
     auto jsonBytes = MakeBytes(jsonStr);
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu6_" + std::to_string(std::rand()));
-    std::filesystem::create_directories(tempDir);
-    WriteFile(tempDir / "model.ductmanifest", jsonBytes);
+    auto tdResult = duct::tests::TempDir::Create("lu6");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    WriteFile(dir.Subpath("model.ductmanifest"), jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountResult = vfs.Mount(mountDesc);
     assert(mountResult.IsOk());
 
@@ -300,8 +291,6 @@ static void TestManifestWithNullRoot() {
 
     assert(mountInfo.rootMeshAssetId.IsNull());
     assert(mountInfo.registeredCount == 3);
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU7: Valid JSON, invalid manifest version 99
@@ -313,15 +302,15 @@ static void TestInvalidManifestVersion() {
 
     auto jsonBytes = MakeBytes(json);
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu7_" + std::to_string(std::rand()));
-    std::filesystem::create_directories(tempDir);
-    WriteFile(tempDir / "model.ductmanifest", jsonBytes);
+    auto tdResult = duct::tests::TempDir::Create("lu7");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    WriteFile(dir.Subpath("model.ductmanifest"), jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountResult = vfs.Mount(mountDesc);
     assert(mountResult.IsOk());
 
@@ -330,23 +319,21 @@ static void TestInvalidManifestVersion() {
         duct::asset_manifest_io::LoadAndMountManifest(vfs, registry, "/data/model.ductmanifest");
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU8: Empty manifest file (0 bytes)
 static void TestEmptyManifestFile() {
     std::vector<std::byte> emptyBytes;
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu8_" + std::to_string(std::rand()));
-    std::filesystem::create_directories(tempDir);
-    WriteFile(tempDir / "empty.ductmanifest", emptyBytes);
+    auto tdResult = duct::tests::TempDir::Create("lu8");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    WriteFile(dir.Subpath("empty.ductmanifest"), emptyBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountResult = vfs.Mount(mountDesc);
     assert(mountResult.IsOk());
 
@@ -355,8 +342,6 @@ static void TestEmptyManifestFile() {
         duct::asset_manifest_io::LoadAndMountManifest(vfs, registry, "/data/empty.ductmanifest");
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU9: Override desc with invalid explicit virtualRoot
@@ -368,15 +353,15 @@ static void TestOverrideDescInvalidVirtualRoot() {
     auto jsonStr = BuildMeshTexMatJson(meshId, texId, matId, true);
     auto jsonBytes = MakeBytes(jsonStr);
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu9_" + std::to_string(std::rand()));
-    std::filesystem::create_directories(tempDir);
-    WriteFile(tempDir / "model.ductmanifest", jsonBytes);
+    auto tdResult = duct::tests::TempDir::Create("lu9");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    WriteFile(dir.Subpath("model.ductmanifest"), jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountVfsResult = vfs.Mount(mountDesc);
     assert(mountVfsResult.IsOk());
 
@@ -389,8 +374,6 @@ static void TestOverrideDescInvalidVirtualRoot() {
         vfs, registry, "/data/model.ductmanifest", &overrideDesc);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidPath);
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU10: Trailing slash on manifest path — rejected because normalized path lacks
@@ -401,15 +384,15 @@ static void TestTrailingSlashOnManifestPath() {
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"model.ductmesh","kind":"mesh","slot":0}]})");
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu10_" + std::to_string(std::rand()));
-    std::filesystem::create_directories(tempDir);
-    WriteFile(tempDir / "model.ductmanifest", jsonBytes);
+    auto tdResult = duct::tests::TempDir::Create("lu10");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    WriteFile(dir.Subpath("model.ductmanifest"), jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountVfsResult = vfs.Mount(mountDesc);
     assert(mountVfsResult.IsOk());
 
@@ -418,8 +401,6 @@ static void TestTrailingSlashOnManifestPath() {
     auto result = duct::asset_manifest_io::LoadAndMountManifest(vfs, registry, "/foo/");
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidPath);
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU11: Nested multi-level manifest path "/data/a/b/c/model.ductmanifest"
@@ -431,16 +412,16 @@ static void TestNestedMultiLevelPath() {
     auto jsonStr = BuildMeshTexMatJson(meshId, texId, matId, true);
     auto jsonBytes = MakeBytes(jsonStr);
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu11_" + std::to_string(std::rand()));
-    auto deepDir = tempDir / "a" / "b" / "c";
-    std::filesystem::create_directories(deepDir);
+    auto tdResult = duct::tests::TempDir::Create("lu11");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    auto deepDir = dir.Subpath("a/b/c");
     WriteFile(deepDir / "model.ductmanifest", jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountVfsResult = vfs.Mount(mountDesc);
     assert(mountVfsResult.IsOk());
 
@@ -454,8 +435,6 @@ static void TestNestedMultiLevelPath() {
     auto pathResult = registry.GetPath(meshId);
     assert(pathResult.IsOk());
     assert(std::move(pathResult).Unwrap() == "/data/a/b/c/model.ductmesh");
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU12: Backslash in VFS path argument normalized
@@ -467,16 +446,16 @@ static void TestBackslashNormalized() {
     auto jsonStr = BuildMeshTexMatJson(meshId, texId, matId, true);
     auto jsonBytes = MakeBytes(jsonStr);
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu12_" + std::to_string(std::rand()));
-    auto modelDir = tempDir / "assets" / "models";
-    std::filesystem::create_directories(modelDir);
+    auto tdResult = duct::tests::TempDir::Create("lu12");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    auto modelDir = dir.Subpath("assets/models");
     WriteFile(modelDir / "model.ductmanifest", jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountVfsResult = vfs.Mount(mountDesc);
     assert(mountVfsResult.IsOk());
 
@@ -491,8 +470,6 @@ static void TestBackslashNormalized() {
     auto pathResult = registry.GetPath(meshId);
     assert(pathResult.IsOk());
     assert(std::move(pathResult).Unwrap() == "/data/assets/models/model.ductmesh");
-
-    std::filesystem::remove_all(tempDir);
 }
 
 // LU13: Path without leading slash — "data/model.ductmanifest" normalized to
@@ -508,15 +485,15 @@ static void TestNoLeadingSlashNormalized() {
 
     auto jsonBytes = MakeBytes(json);
 
-    auto tempDir =
-        std::filesystem::temp_directory_path() / ("duct_test_lu13_" + std::to_string(std::rand()));
-    std::filesystem::create_directories(tempDir);
-    WriteFile(tempDir / "model.ductmanifest", jsonBytes);
+    auto tdResult = duct::tests::TempDir::Create("lu13");
+    assert(tdResult.IsOk());
+    duct::tests::TempDir dir = std::move(tdResult).Unwrap();
+    WriteFile(dir.Subpath("model.ductmanifest"), jsonBytes);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/data";
-    mountDesc.physicalRoot = tempDir;
+    mountDesc.physicalRoot = dir.Path();
     auto mountVfsResult = vfs.Mount(mountDesc);
     assert(mountVfsResult.IsOk());
 
@@ -532,8 +509,6 @@ static void TestNoLeadingSlashNormalized() {
     auto pathResult = registry.GetPath(meshId);
     assert(pathResult.IsOk());
     assert(std::move(pathResult).Unwrap() == "/data/bare.ductmesh");
-
-    std::filesystem::remove_all(tempDir);
 }
 
 int main() {

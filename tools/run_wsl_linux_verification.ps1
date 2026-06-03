@@ -3,6 +3,9 @@ param(
     [ValidateSet('gcc', 'clang', 'both')]
     [string]$Compiler = 'both',
 
+    [ValidateSet('none', 'asan-ubsan', 'tsan')]
+    [string]$Sanitizer = 'none',
+
     [string]$Distro = ''
 )
 
@@ -39,6 +42,17 @@ if ($repoWsl.Contains("'")) {
 }
 
 $repoWslQuoted = "'$repoWsl'"
+
+if ($Sanitizer -ne 'none') {
+    if ($Compiler -eq 'gcc') {
+        throw 'Sanitizer mode requires -Compiler clang (or both, which runs clang only in sanitizer mode).'
+    }
+    if ($Compiler -eq 'both') {
+        Write-Host '[wsl-linux] Sanitizer mode: running clang only (gcc skipped).'
+        $Compiler = 'clang'
+    }
+}
+
 $scriptOutDir = Join-Path $repoRoot 'build\wsl-verification'
 New-Item -ItemType Directory -Path $scriptOutDir -Force | Out-Null
 $utf8NoBom = New-Object System.Text.UTF8Encoding $false
@@ -117,22 +131,40 @@ ctest --preset __TEST_PRESET__ -L integration -LE 'gpu|window|vulkan' --output-o
 }
 
 $runs = @()
-if ($Compiler -eq 'gcc' -or $Compiler -eq 'both') {
+if ($Sanitizer -eq 'asan-ubsan') {
     $runs += [pscustomobject]@{
-        Name = 'gcc'
-        BuildDir = 'build/linux-gcc'
-        CompilerExe = 'g++'
-        ConfigurePreset = 'linux-gcc-vcpkg-env'
-        TestPreset = 'linux-gcc'
-    }
-}
-if ($Compiler -eq 'clang' -or $Compiler -eq 'both') {
-    $runs += [pscustomobject]@{
-        Name = 'clang'
-        BuildDir = 'build/linux-clang'
+        Name = 'clang-asan-ubsan'
+        BuildDir = 'build/linux-clang-asan'
         CompilerExe = 'clang++'
-        ConfigurePreset = 'linux-clang-vcpkg-env'
-        TestPreset = 'linux-clang'
+        ConfigurePreset = 'linux-clang-asan-ubsan'
+        TestPreset = 'linux-clang-asan'
+    }
+} elseif ($Sanitizer -eq 'tsan') {
+    $runs += [pscustomobject]@{
+        Name = 'clang-tsan'
+        BuildDir = 'build/linux-clang-tsan'
+        CompilerExe = 'clang++'
+        ConfigurePreset = 'linux-clang-tsan'
+        TestPreset = 'linux-clang-tsan'
+    }
+} else {
+    if ($Compiler -eq 'gcc' -or $Compiler -eq 'both') {
+        $runs += [pscustomobject]@{
+            Name = 'gcc'
+            BuildDir = 'build/linux-gcc'
+            CompilerExe = 'g++'
+            ConfigurePreset = 'linux-gcc-vcpkg-env'
+            TestPreset = 'linux-gcc'
+        }
+    }
+    if ($Compiler -eq 'clang' -or $Compiler -eq 'both') {
+        $runs += [pscustomobject]@{
+            Name = 'clang'
+            BuildDir = 'build/linux-clang'
+            CompilerExe = 'clang++'
+            ConfigurePreset = 'linux-clang-vcpkg-env'
+            TestPreset = 'linux-clang'
+        }
     }
 }
 
@@ -144,7 +176,8 @@ foreach ($run in $runs) {
         -TestPreset $run.TestPreset
 
     $scriptPath = Join-Path $scriptOutDir "$($run.Name)-verify.sh"
-    [System.IO.File]::WriteAllText($scriptPath, $script, $utf8NoBom)
+    $scriptLf = $script -replace "`r`n", "`n"
+    [System.IO.File]::WriteAllText($scriptPath, $scriptLf, $utf8NoBom)
 
     $scriptPathWslOutput = & $wsl.Source @wslArgs -e wslpath -a $scriptPath
     if ($LASTEXITCODE -ne 0 -or $null -eq $scriptPathWslOutput) {

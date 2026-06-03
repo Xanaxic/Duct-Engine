@@ -63,7 +63,7 @@ target_link_libraries(duct_test_allocator PRIVATE
 duct_set_target_warnings(duct_test_allocator)
 
 add_test(NAME duct_test_allocator COMMAND duct_test_allocator)
-set_tests_properties(duct_test_allocator PROPERTIES LABELS unit)
+set_tests_properties(duct_test_allocator PROPERTIES LABELS "unit;memory-safety")
 
 add_executable(duct_test_cvar
     test_cvar_simple.cpp
