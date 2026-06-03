@@ -5,10 +5,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+#include <thread>
+#endif
 #include <vector>
 
 namespace duct::memory {
 
+// Not thread-safe by design; single-thread-owned (typical per-frame use). Use DefaultAllocator
+// (mutex-guarded) for shared allocation across threads.
 class LinearAllocator final : public Allocator {
   public:
     explicit LinearAllocator(std::size_t capacityBytes);
@@ -31,12 +36,15 @@ class LinearAllocator final : public Allocator {
 
     static constexpr std::uint32_t kGuardPattern = 0xDEADBEEFU;
 
-    [[nodiscard]] static std::size_t AlignUp(std::size_t value, std::size_t alignment);
+    void CheckOwnerThread() const noexcept;
 
     std::size_t capacityBytes_ = 0;
     std::size_t offsetBytes_ = 0;
     std::unique_ptr<std::byte[]> storage_;
     std::vector<AllocationRecord> allocations_;
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+    std::thread::id ownerThread_;
+#endif
 };
 
 } // namespace duct::memory

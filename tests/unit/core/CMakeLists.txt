@@ -65,6 +65,19 @@ duct_set_target_warnings(duct_test_allocator)
 add_test(NAME duct_test_allocator COMMAND duct_test_allocator)
 set_tests_properties(duct_test_allocator PROPERTIES LABELS "unit;memory-safety")
 
+add_executable(duct_test_allocator_overflow
+    test_allocator_overflow.cpp
+)
+
+target_link_libraries(duct_test_allocator_overflow PRIVATE
+    duct_core
+)
+
+duct_set_target_warnings(duct_test_allocator_overflow)
+
+add_test(NAME duct_test_allocator_overflow COMMAND duct_test_allocator_overflow)
+set_tests_properties(duct_test_allocator_overflow PROPERTIES LABELS "unit;memory-safety")
+
 add_executable(duct_test_cvar
     test_cvar_simple.cpp
 )

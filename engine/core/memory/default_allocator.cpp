@@ -1,5 +1,6 @@
 #include "default_allocator.h"
 
+#include "checked_math.h"
 #include "engine/core/error/assert.h"
 
 #include <algorithm>
@@ -16,8 +17,11 @@ namespace {
 #if !defined(_WIN32)
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: size/alignment are distinct allocation parameters; swapping them would produce misaligned memory
 [[nodiscard]] std::size_t AlignSize(std::size_t size, std::size_t alignment) {
-    const std::size_t mask = alignment - 1U;
-    return (size + mask) & ~mask;
+    std::size_t alignedSize = 0;
+    if (!CheckedAlignUp(size, alignment, alignedSize)) {
+        Fatal("DefaultAllocator", "allocation size overflow");
+    }
+    return alignedSize;
 }
 #endif
 
@@ -43,8 +47,9 @@ void FreeAligned(void* pointer) {
 
 void* DefaultAllocator::Allocate(std::size_t size, std::size_t alignment,
                                  const char* /*debugName*/) {
-    DUCT_ASSERT(alignment != 0 && (alignment & (alignment - 1U)) == 0,
-                "alignment must be power of two");
+    if (alignment == 0 || (alignment & (alignment - 1U)) != 0) {
+        Fatal("DefaultAllocator", "alignment must be power of two");
+    }
 
     void* allocation = AllocateAligned(std::max<std::size_t>(size, 1U), alignment);
     if (allocation == nullptr) {
@@ -77,7 +82,9 @@ void DefaultAllocator::Free(void* pointer) {
     {
         const std::lock_guard<std::mutex> lock(allocationsMutex_);
         const auto found = allocations_.find(pointer);
-        DUCT_ASSERT(found != allocations_.end(), "Free called with unknown pointer");
+        if (found == allocations_.end()) {
+            Fatal("DefaultAllocator", "Free called with unknown pointer");
+        }
         allocationSize = found->second;
         allocations_.erase(found);
     }

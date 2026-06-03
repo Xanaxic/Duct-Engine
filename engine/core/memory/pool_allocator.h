@@ -5,9 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+#include <thread>
+#endif
 
 namespace duct::memory {
 
+// Not thread-safe by design; single-thread-owned. Use DefaultAllocator (mutex-guarded) for
+// shared allocation across threads.
 class PoolAllocator final : public Allocator {
   public:
     PoolAllocator(std::size_t blockSize, std::size_t maxBlocks);
@@ -24,8 +29,8 @@ class PoolAllocator final : public Allocator {
     static constexpr std::uint32_t kGuardPattern = 0xDEADBEEFU;
     static constexpr std::size_t kGuardBytes = sizeof(std::uint32_t);
 
-    [[nodiscard]] std::byte* ToBlock(void* userPointer) const;
-    [[nodiscard]] bool IsFromPool(const std::byte* block) const;
+    [[nodiscard]] bool TryGetBlock(void* userPointer, std::byte*& outBlock) const noexcept;
+    void CheckOwnerThread() const noexcept;
 
     std::size_t blockSize_ = 0;
     std::size_t userOffset_ = 0;
@@ -35,6 +40,9 @@ class PoolAllocator final : public Allocator {
 
     std::unique_ptr<std::byte[]> storage_;
     void* freeList_ = nullptr;
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+    std::thread::id ownerThread_;
+#endif
 };
 
 } // namespace duct::memory
