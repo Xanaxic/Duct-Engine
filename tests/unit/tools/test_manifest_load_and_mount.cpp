@@ -3,6 +3,7 @@
 #include "tests/shared/temp_dir.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/core/identity/guid.h"
 #include "engine/core/io/vfs.h"
 #include "engine/resource/asset_manifest.h"
@@ -21,9 +22,12 @@
 #include <fstream>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using duct::core::AssetId;
+using duct::core::ArtifactId;
 using duct::resource::AssetManifest;
 using duct::resource::AssetRegistry;
 using duct::resource::ManifestAssetKind;
@@ -78,6 +82,10 @@ static auto MakeTestAssetId(std::uint64_t hi, std::uint64_t lo) -> AssetId {
     return AssetId{hi, lo};
 }
 
+static auto MakeTestArtifactId(std::uint64_t hi, std::uint64_t lo) -> ArtifactId {
+    return ArtifactId{hi, lo};
+}
+
 static auto MakeBytes(std::string_view sv) -> std::vector<std::byte> {
     std::vector<std::byte> result(sv.size());
     std::memcpy(result.data(), sv.data(), sv.size());
@@ -100,6 +108,10 @@ static auto FormatId(AssetId id) -> std::string {
     return duct::core::FormatGuid(id);
 }
 
+static auto FormatArtifactId(ArtifactId id) -> std::string {
+    return duct::core::FormatGuid(id);
+}
+
 // Helper: replace placeholder in JSON string
 static void ReplaceJsonPlaceholder(std::string& json, const std::string& placeholder,
                                    const std::string& replacement) {
@@ -113,13 +125,15 @@ static void ReplaceJsonPlaceholder(std::string& json, const std::string& placeho
 static auto BuildMeshTexMatJson(const AssetId& meshId, const AssetId& texId, const AssetId& matId,
                                 bool withRoot = true) -> std::string {
     std::string json;
-    json = R"({"manifestVersion":2,"rootMeshAssetId":")";
+    json = R"({"manifestVersion":3,"rootMeshAssetId":")";
     json += FormatId(withRoot ? meshId : AssetId::Null());
     json += R"(","assets":[)";
 
     // Mesh
     json += R"({"assetId":")";
     json += "__MESH__";
+    json += R"(","artifactId":")";
+    json += FormatArtifactId(MakeTestArtifactId(0x5000000000000000ULL, 1ULL));
     json += R"(","typeName":")";
     json +=
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
@@ -128,6 +142,8 @@ static auto BuildMeshTexMatJson(const AssetId& meshId, const AssetId& texId, con
     // Texture
     json += R"({"assetId":")";
     json += "__TEX__";
+    json += R"(","artifactId":")";
+    json += FormatArtifactId(MakeTestArtifactId(0x5000000000000000ULL, 2ULL));
     json += R"(","typeName":")";
     json +=
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
@@ -136,6 +152,8 @@ static auto BuildMeshTexMatJson(const AssetId& meshId, const AssetId& texId, con
     // Material
     json += R"({"assetId":")";
     json += "__MAT__";
+    json += R"(","artifactId":")";
+    json += FormatArtifactId(MakeTestArtifactId(0x5000000000000000ULL, 3ULL));
     json += R"(","typeName":")";
     json += std::string(
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
@@ -230,8 +248,10 @@ static void TestManifestAtRootLevel() {
     auto meshId = MakeTestAssetId(1, 1);
 
     std::string json =
-        R"({"manifestVersion":2,"rootMeshAssetId":")" + FormatId(meshId) +
-        R"(","assets":[{"assetId":")" + FormatId(meshId) + R"(","typeName":")" +
+        R"({"manifestVersion":3,"rootMeshAssetId":")" + FormatId(meshId) +
+        R"(","assets":[{"assetId":")" + FormatId(meshId) + R"(","artifactId":")" +
+        FormatArtifactId(MakeTestArtifactId(0x5000000000000000ULL, 4ULL)) +
+        R"(","typeName":")" +
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"root_model.ductmesh","kind":"mesh","slot":0}]})";
 
@@ -339,7 +359,7 @@ static void TestManifestWithNullRoot() {
 // LU7: Valid JSON, invalid manifest version 99
 static void TestInvalidManifestVersion() {
     std::string json =
-        R"({"manifestVersion":99,"rootMeshAssetId":"00000000-0000-0001-0000-000000000001","assets":[{"assetId":"00000000-0000-0001-0000-000000000001","typeName":")" +
+        R"({"manifestVersion":99,"rootMeshAssetId":"00000000-0000-0001-0000-000000000001","assets":[{"assetId":"00000000-0000-0001-0000-000000000001","artifactId":"50000000-0000-0000-0000-000000000005","typeName":")" +
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"model.ductmesh","kind":"mesh","slot":0}]})";
 
@@ -423,7 +443,7 @@ static void TestOverrideDescInvalidVirtualRoot() {
 // ".ductmanifest" suffix
 static void TestTrailingSlashOnManifestPath() {
     auto jsonBytes = MakeBytes(
-        R"({"manifestVersion":2,"rootMeshAssetId":"00000000-0000-0001-0000-000000000001","assets":[{"assetId":"00000000-0000-0001-0000-000000000001","typeName":")" +
+        R"({"manifestVersion":3,"rootMeshAssetId":"00000000-0000-0001-0000-000000000001","assets":[{"assetId":"00000000-0000-0001-0000-000000000001","artifactId":"50000000-0000-0000-0000-000000000006","typeName":")" +
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"model.ductmesh","kind":"mesh","slot":0}]})");
 
@@ -521,8 +541,10 @@ static void TestNoLeadingSlashNormalized() {
     auto meshId = MakeTestAssetId(1, 1);
 
     std::string json =
-        R"({"manifestVersion":2,"rootMeshAssetId":")" + FormatId(meshId) +
-        R"(","assets":[{"assetId":")" + FormatId(meshId) + R"(","typeName":")" +
+        R"({"manifestVersion":3,"rootMeshAssetId":")" + FormatId(meshId) +
+        R"(","assets":[{"assetId":")" + FormatId(meshId) + R"(","artifactId":")" +
+        FormatArtifactId(MakeTestArtifactId(0x5000000000000000ULL, 7ULL)) +
+        R"(","typeName":")" +
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()) +
         R"(","path":"bare.ductmesh","kind":"mesh","slot":0}]})";
 

@@ -1,11 +1,15 @@
 #include "engine/resource/asset_manifest.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
 #include <cassert>
+#include <cstddef>
 #include <string>
+#include <string_view>
+#include <utility>
 
 using duct::core::AssetId;
 using duct::resource::AssetManifest;
@@ -17,10 +21,34 @@ static auto MakeTestAssetId(std::uint64_t hi, std::uint64_t lo) -> AssetId {
     return AssetId{hi, lo};
 }
 
+static auto MakeTestArtifactId(std::size_t index) -> duct::core::ArtifactId {
+    return duct::core::ArtifactId{0x2000000000000000ULL,
+                                  static_cast<std::uint64_t>(index + 1U)};
+}
+
+static void AssignMissingArtifactIds(AssetManifest& manifest) {
+    for (std::size_t i = 0; i < manifest.assets.size(); ++i) {
+        if (manifest.assets[i].artifactId.IsNull()) {
+            manifest.assets[i].artifactId = MakeTestArtifactId(i);
+        }
+    }
+}
+
+static auto ValidateTestManifest(AssetManifest& manifest) -> duct::Result<void> {
+    AssignMissingArtifactIds(manifest);
+    return duct::resource::ValidateAssetManifest(manifest);
+}
+
+static auto RegisterTestManifestAssets(AssetManifest& manifest, AssetRegistry& registry,
+                                       std::string_view virtualRoot) -> duct::Result<std::size_t> {
+    AssignMissingArtifactIds(manifest);
+    return duct::resource::RegisterManifestAssets(manifest, registry, virtualRoot);
+}
+
 // U1: Valid mesh-only manifest
 static void TestValidMeshOnlyManifest() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -32,14 +60,14 @@ static void TestValidMeshOnlyManifest() {
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsOk());
 }
 
 // U2: Valid manifest with dependencies
 static void TestValidManifestWithDeps() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     auto meshId = MakeTestAssetId(1, 1);
     auto texId = MakeTestAssetId(2, 2);
@@ -80,14 +108,14 @@ static void TestValidManifestWithDeps() {
     dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsOk());
 }
 
 // U3: Valid null root
 static void TestValidNullRoot() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = AssetId::Null();
 
     ManifestEntry mesh;
@@ -99,7 +127,7 @@ static void TestValidNullRoot() {
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsOk());
 }
 
@@ -118,7 +146,7 @@ static void TestBadVersionRejected() {
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
     assert(std::string(result.GetMessage()).find("Unsupported manifest version") !=
@@ -128,11 +156,11 @@ static void TestBadVersionRejected() {
 // U5: Empty assets rejected
 static void TestEmptyAssetsRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = AssetId::Null();
     // assets left empty
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
     assert(std::string(result.GetMessage()).find("at least one asset") != std::string::npos);
@@ -141,7 +169,7 @@ static void TestEmptyAssetsRejected() {
 // U6: Null AssetId rejected
 static void TestNullAssetIdRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -163,16 +191,16 @@ static void TestNullAssetIdRejected() {
     validMesh.slot = 0;
     manifest.assets.push_back(std::move(validMesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-// U7: Root must exist
-static void TestRootMustExist_ReferencesUnknown() {
+// U6b: Manifest v3 entries must carry artifactId.
+static void TestMissingArtifactIdRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
-    manifest.rootMeshAssetId = MakeTestAssetId(99, 99); // Not in assets
+    manifest.manifestVersion = 3;
+    manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
     mesh.assetId = MakeTestAssetId(1, 1);
@@ -186,12 +214,33 @@ static void TestRootMustExist_ReferencesUnknown() {
     auto result = duct::resource::ValidateAssetManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
+    assert(std::string(result.GetMessage()).find("artifactId") != std::string::npos);
+}
+
+// U7: Root must exist
+static void TestRootMustExist_ReferencesUnknown() {
+    AssetManifest manifest;
+    manifest.manifestVersion = 3;
+    manifest.rootMeshAssetId = MakeTestAssetId(99, 99); // Not in assets
+
+    ManifestEntry mesh;
+    mesh.assetId = MakeTestAssetId(1, 1);
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.path = "model.ductmesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.slot = 0;
+    manifest.assets.push_back(std::move(mesh));
+
+    auto result = ValidateTestManifest(manifest);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 // U8: Root must reference mesh
 static void TestRootMustReferenceMesh() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     auto texId = MakeTestAssetId(1, 1);
     manifest.rootMeshAssetId = texId;
@@ -205,7 +254,7 @@ static void TestRootMustReferenceMesh() {
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -213,7 +262,7 @@ static void TestRootMustReferenceMesh() {
 // U8b: Root mesh AssetId must have correct typeName (kind match is not enough)
 static void TestRootMustReferenceMesh_WithWrongTypeName() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     auto meshId = MakeTestAssetId(1, 1);
     manifest.rootMeshAssetId = meshId;
@@ -228,7 +277,7 @@ static void TestRootMustReferenceMesh_WithWrongTypeName() {
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -236,7 +285,7 @@ static void TestRootMustReferenceMesh_WithWrongTypeName() {
 // U9: Duplicate AssetId rejected
 static void TestDuplicateAssetIdRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -258,7 +307,7 @@ static void TestDuplicateAssetIdRejected() {
     dup.slot = 1;
     manifest.assets.push_back(std::move(dup));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -266,7 +315,7 @@ static void TestDuplicateAssetIdRejected() {
 // U10: Duplicate path rejected
 static void TestDuplicatePathRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry a;
@@ -287,7 +336,7 @@ static void TestDuplicatePathRejected() {
     b.slot = 0;
     manifest.assets.push_back(std::move(b));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -295,7 +344,7 @@ static void TestDuplicatePathRejected() {
 // U11: Empty typeName rejected
 static void TestEmptyTypeNameRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -306,7 +355,7 @@ static void TestEmptyTypeNameRejected() {
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -314,7 +363,7 @@ static void TestEmptyTypeNameRejected() {
 // U12: Empty path rejected
 static void TestEmptyPathRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -326,7 +375,7 @@ static void TestEmptyPathRejected() {
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -335,7 +384,7 @@ static void TestEmptyPathRejected() {
 static void TestAbsolutePathRejected() {
     for (const auto* path : {"/etc/model.ductmesh", "C:/tmp/model.ductmesh"}) {
         AssetManifest manifest;
-        manifest.manifestVersion = 2;
+        manifest.manifestVersion = 3;
         manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
         ManifestEntry mesh;
@@ -347,7 +396,7 @@ static void TestAbsolutePathRejected() {
         mesh.slot = 0;
         manifest.assets.push_back(std::move(mesh));
 
-        auto result = duct::resource::ValidateAssetManifest(manifest);
+        auto result = ValidateTestManifest(manifest);
         assert(result.IsErr());
         assert(result.GetError() == duct::ErrorCode::InvalidData);
         assert(std::string(result.GetMessage()).find("relative") != std::string::npos);
@@ -358,7 +407,7 @@ static void TestAbsolutePathRejected() {
 static void TestPathTraversalRejected() {
     {
         AssetManifest manifest;
-        manifest.manifestVersion = 2;
+        manifest.manifestVersion = 3;
         manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
         ManifestEntry mesh;
@@ -370,14 +419,14 @@ static void TestPathTraversalRejected() {
         mesh.slot = 0;
         manifest.assets.push_back(std::move(mesh));
 
-        auto result = duct::resource::ValidateAssetManifest(manifest);
+        auto result = ValidateTestManifest(manifest);
         assert(result.IsErr());
         assert(result.GetError() == duct::ErrorCode::InvalidData);
         assert(std::string(result.GetMessage()).find("traversal") != std::string::npos);
     }
     {
         AssetManifest manifest;
-        manifest.manifestVersion = 2;
+        manifest.manifestVersion = 3;
         manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
         ManifestEntry mesh;
@@ -389,7 +438,7 @@ static void TestPathTraversalRejected() {
         mesh.slot = 0;
         manifest.assets.push_back(std::move(mesh));
 
-        auto result = duct::resource::ValidateAssetManifest(manifest);
+        auto result = ValidateTestManifest(manifest);
         assert(result.IsErr());
         assert(result.GetError() == duct::ErrorCode::InvalidData);
         assert(std::string(result.GetMessage()).find("traversal") != std::string::npos);
@@ -399,7 +448,7 @@ static void TestPathTraversalRejected() {
 // U14b: Path with dots in filename is NOT falsely rejected
 static void TestPathWithDotsNotRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -411,14 +460,14 @@ static void TestPathWithDotsNotRejected() {
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsOk());
 }
 
 // U15: Backslash in path rejected
 static void TestBackslashRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -430,7 +479,7 @@ static void TestBackslashRejected() {
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -439,7 +488,7 @@ static void TestBackslashRejected() {
 static void TestEmptyPathComponentsRejected() {
     {
         AssetManifest manifest;
-        manifest.manifestVersion = 2;
+        manifest.manifestVersion = 3;
         manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
         ManifestEntry mesh;
@@ -451,13 +500,13 @@ static void TestEmptyPathComponentsRejected() {
         mesh.slot = 0;
         manifest.assets.push_back(std::move(mesh));
 
-        auto result = duct::resource::ValidateAssetManifest(manifest);
+        auto result = ValidateTestManifest(manifest);
         assert(result.IsErr());
         assert(result.GetError() == duct::ErrorCode::InvalidData);
     }
     {
         AssetManifest manifest;
-        manifest.manifestVersion = 2;
+        manifest.manifestVersion = 3;
         manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
         ManifestEntry mesh;
@@ -469,7 +518,7 @@ static void TestEmptyPathComponentsRejected() {
         mesh.slot = 0;
         manifest.assets.push_back(std::move(mesh));
 
-        auto result = duct::resource::ValidateAssetManifest(manifest);
+        auto result = ValidateTestManifest(manifest);
         assert(result.IsErr());
         assert(result.GetError() == duct::ErrorCode::InvalidData);
     }
@@ -478,7 +527,7 @@ static void TestEmptyPathComponentsRejected() {
 // U17: Unknown kind rejected
 static void TestUnknownKindRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -500,7 +549,7 @@ static void TestUnknownKindRejected() {
     validMesh.slot = 0;
     manifest.assets.push_back(std::move(validMesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -508,7 +557,7 @@ static void TestUnknownKindRejected() {
 // U18: Unknown typeName rejected
 static void TestUnknownTypeNameRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -519,7 +568,7 @@ static void TestUnknownTypeNameRejected() {
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -527,7 +576,7 @@ static void TestUnknownTypeNameRejected() {
 // U19: Kind/type mismatch rejected
 static void TestKindTypeMismatchRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -540,7 +589,7 @@ static void TestKindTypeMismatchRejected() {
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -548,7 +597,7 @@ static void TestKindTypeMismatchRejected() {
 // U19b: Duplicate kind/slot rejected
 static void TestDuplicateKindSlotRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry a;
@@ -569,7 +618,7 @@ static void TestDuplicateKindSlotRejected() {
     b.slot = 0; // Same kind/slot
     manifest.assets.push_back(std::move(b));
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -577,7 +626,7 @@ static void TestDuplicateKindSlotRejected() {
 // U20: Dependency fromAssetId not in assets
 static void TestDepFromNotInAssets() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -604,7 +653,7 @@ static void TestDepFromNotInAssets() {
     dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -612,7 +661,7 @@ static void TestDepFromNotInAssets() {
 // U21: Dependency toAssetId not in assets
 static void TestDepToNotInAssets() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mat;
@@ -630,7 +679,7 @@ static void TestDepToNotInAssets() {
     dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -638,7 +687,7 @@ static void TestDepToNotInAssets() {
 // U22: Self-dependency rejected
 static void TestSelfDependencyRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mat;
@@ -656,7 +705,7 @@ static void TestSelfDependencyRejected() {
     dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -664,7 +713,7 @@ static void TestSelfDependencyRejected() {
 // U23: Unsupported dependency usage rejected
 static void TestUnsupportedUsageRejected() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     auto texId = MakeTestAssetId(2, 2);
@@ -702,12 +751,12 @@ static void TestUnsupportedUsageRejected() {
     dep.usage = duct::resource::ManifestDependencyUsage::Unknown; // Not "albedo"
     manifest.dependencies.push_back(dep);
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 
     manifest.dependencies[0].usage = static_cast<duct::resource::ManifestDependencyUsage>(42);
-    auto invalidEnumResult = duct::resource::ValidateAssetManifest(manifest);
+    auto invalidEnumResult = ValidateTestManifest(manifest);
     assert(invalidEnumResult.IsErr());
     assert(invalidEnumResult.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -715,7 +764,7 @@ static void TestUnsupportedUsageRejected() {
 // U24: Invalid dependency shape rejected: mesh -> texture
 static void TestInvalidShape_MeshToTex() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(1, 1);
 
     ManifestEntry mesh;
@@ -742,7 +791,7 @@ static void TestInvalidShape_MeshToTex() {
     dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -750,7 +799,7 @@ static void TestInvalidShape_MeshToTex() {
 // U24b: Invalid dependency shape rejected: material -> mesh
 static void TestInvalidShape_MatToMesh() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = MakeTestAssetId(2, 2);
 
     ManifestEntry mat;
@@ -777,7 +826,7 @@ static void TestInvalidShape_MatToMesh() {
     dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
     manifest.dependencies.push_back(dep);
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
@@ -786,7 +835,7 @@ static void TestInvalidShape_MatToMesh() {
 static void TestRegisterPopulatesRegistry() {
     AssetRegistry registry;
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     auto meshId = MakeTestAssetId(1, 1);
     auto texId = MakeTestAssetId(2, 2);
@@ -821,7 +870,7 @@ static void TestRegisterPopulatesRegistry() {
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
 
-    auto result = duct::resource::RegisterManifestAssets(manifest, registry, "/assets");
+    auto result = RegisterTestManifestAssets(manifest, registry, "/assets");
     assert(result.IsOk());
     assert(result.Unwrap() == 3);
     assert(registry.GetEntryCount() == 3);
@@ -842,7 +891,7 @@ static void TestRegisterPopulatesRegistry() {
 static void TestIdempotentRegistration() {
     AssetRegistry registry;
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     auto meshId = MakeTestAssetId(1, 1);
     manifest.rootMeshAssetId = meshId;
@@ -857,12 +906,12 @@ static void TestIdempotentRegistration() {
     manifest.assets.push_back(std::move(mesh));
 
     // First registration
-    auto result1 = duct::resource::RegisterManifestAssets(manifest, registry, "/assets");
+    auto result1 = RegisterTestManifestAssets(manifest, registry, "/assets");
     assert(result1.IsOk());
     assert(result1.Unwrap() == 1);
 
     // Second registration: idempotent
-    auto result2 = duct::resource::RegisterManifestAssets(manifest, registry, "/assets");
+    auto result2 = RegisterTestManifestAssets(manifest, registry, "/assets");
     assert(result2.IsOk());
     assert(result2.Unwrap() == 0); // No new registrations
     assert(registry.GetEntryCount() == 1);
@@ -872,7 +921,7 @@ static void TestIdempotentRegistration() {
 static void TestRegistrationConflict() {
     AssetRegistry registry;
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     auto meshId = MakeTestAssetId(1, 1);
     manifest.rootMeshAssetId = meshId;
@@ -887,12 +936,12 @@ static void TestRegistrationConflict() {
     manifest.assets.push_back(std::move(mesh));
 
     // Register under /assets
-    auto result1 = duct::resource::RegisterManifestAssets(manifest, registry, "/assets");
+    auto result1 = RegisterTestManifestAssets(manifest, registry, "/assets");
     assert(result1.IsOk());
 
     // Try to register same AssetId under different root: should fail
     AssetManifest manifest2;
-    manifest2.manifestVersion = 2;
+    manifest2.manifestVersion = 3;
     manifest2.rootMeshAssetId = meshId;
 
     ManifestEntry mesh2;
@@ -904,7 +953,7 @@ static void TestRegistrationConflict() {
     mesh2.slot = 0;
     manifest2.assets.push_back(std::move(mesh2));
 
-    auto result2 = duct::resource::RegisterManifestAssets(manifest2, registry, "/other");
+    auto result2 = RegisterTestManifestAssets(manifest2, registry, "/other");
     assert(result2.IsErr());
     assert(result2.GetError() == duct::ErrorCode::AlreadyExists);
 }
@@ -913,7 +962,7 @@ static void TestRegistrationConflict() {
 static void TestInvalidVirtualRoot() {
     AssetRegistry registry;
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     auto meshId = MakeTestAssetId(1, 1);
     manifest.rootMeshAssetId = meshId;
@@ -929,31 +978,31 @@ static void TestInvalidVirtualRoot() {
 
     // Empty root
     {
-        auto result = duct::resource::RegisterManifestAssets(manifest, registry, "");
+        auto result = RegisterTestManifestAssets(manifest, registry, "");
         assert(result.IsErr());
         assert(result.GetError() == duct::ErrorCode::InvalidPath);
     }
     // Missing leading /
     {
-        auto result = duct::resource::RegisterManifestAssets(manifest, registry, "assets");
+        auto result = RegisterTestManifestAssets(manifest, registry, "assets");
         assert(result.IsErr());
         assert(result.GetError() == duct::ErrorCode::InvalidPath);
     }
     // Path traversal
     {
-        auto result = duct::resource::RegisterManifestAssets(manifest, registry, "/assets/../x");
+        auto result = RegisterTestManifestAssets(manifest, registry, "/assets/../x");
         assert(result.IsErr());
         assert(result.GetError() == duct::ErrorCode::InvalidPath);
     }
     // Empty components
     {
-        auto result = duct::resource::RegisterManifestAssets(manifest, registry, "/assets//x");
+        auto result = RegisterTestManifestAssets(manifest, registry, "/assets//x");
         assert(result.IsErr());
         assert(result.GetError() == duct::ErrorCode::InvalidPath);
     }
     // Root "/" alone is OK
     {
-        auto result = duct::resource::RegisterManifestAssets(manifest, registry, "/");
+        auto result = RegisterTestManifestAssets(manifest, registry, "/");
         assert(result.IsOk());
     }
 }
@@ -962,7 +1011,7 @@ static void TestInvalidVirtualRoot() {
 static void TestInvalidManifestDoesNotPartiallyRegister() {
     AssetRegistry registry;
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     auto meshId = MakeTestAssetId(1, 1);
     manifest.rootMeshAssetId = meshId;
@@ -984,7 +1033,7 @@ static void TestInvalidManifestDoesNotPartiallyRegister() {
     badEntry.slot = 1;
     manifest.assets.push_back(std::move(badEntry));
 
-    auto result = duct::resource::RegisterManifestAssets(manifest, registry, "/assets");
+    auto result = RegisterTestManifestAssets(manifest, registry, "/assets");
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
     assert(registry.GetEntryCount() == 0);
@@ -1001,7 +1050,7 @@ static void TestRegistrationConflictDoesNotPartiallyRegister() {
     assert(existingRegister.IsOk());
 
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     const auto meshId = MakeTestAssetId(1, 1);
     manifest.rootMeshAssetId = meshId;
@@ -1024,7 +1073,7 @@ static void TestRegistrationConflictDoesNotPartiallyRegister() {
     texture.slot = 0;
     manifest.assets.push_back(std::move(texture));
 
-    auto result = duct::resource::RegisterManifestAssets(manifest, registry, "/assets");
+    auto result = RegisterTestManifestAssets(manifest, registry, "/assets");
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::AlreadyExists);
     assert(registry.GetEntryCount() == 1);
@@ -1034,7 +1083,7 @@ static void TestRegistrationConflictDoesNotPartiallyRegister() {
 // U31: Large manifests validate through indexed AssetId lookups
 static void TestLargeManifestValidationUsesIndexedLookups() {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     const auto meshId = MakeTestAssetId(1, 1);
     manifest.rootMeshAssetId = meshId;
@@ -1078,7 +1127,7 @@ static void TestLargeManifestValidationUsesIndexedLookups() {
         manifest.dependencies.push_back(dependency);
     }
 
-    auto result = duct::resource::ValidateAssetManifest(manifest);
+    auto result = ValidateTestManifest(manifest);
     assert(result.IsOk());
 }
 
@@ -1105,6 +1154,7 @@ int main() {
     TestBadVersionRejected();
     TestEmptyAssetsRejected();
     TestNullAssetIdRejected();
+    TestMissingArtifactIdRejected();
     TestRootMustExist_ReferencesUnknown();
     TestRootMustReferenceMesh();
     TestRootMustReferenceMesh_WithWrongTypeName();

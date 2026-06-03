@@ -1,10 +1,31 @@
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/artifact_id.h"
+#include "engine/core/hash/sha256.h"
 
 #include <cassert>
 #include <cstddef>
+#include <cstring>
+#include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace {
+
+[[nodiscard]] auto Bytes(std::string_view text) -> std::vector<std::byte> {
+    std::vector<std::byte> bytes(text.size());
+    std::memcpy(bytes.data(), text.data(), text.size());
+    return bytes;
+}
+
+[[nodiscard]] auto Sha256Text(std::string_view text) -> duct::core::Sha256Digest {
+    const auto bytes = Bytes(text);
+    return duct::core::Sha256(std::span<const std::byte>{bytes.data(), bytes.size()});
+}
+
+} // namespace
 
 static void TestAssetIdNull() {
     auto null = duct::core::AssetId::Null();
@@ -69,6 +90,47 @@ static void TestGeneratedAssetIdIsUuidV4() {
     assert(text[19] == '8' || text[19] == '9' || text[19] == 'a' || text[19] == 'b');
 }
 
+static void TestArtifactIdDerivationGoldenAndSensitivity() {
+    auto assetResult = duct::core::ParseAssetId("01234567-89ab-cdef-1122-334455667788");
+    assert(assetResult.IsOk());
+    const auto assetId = std::move(assetResult).Unwrap();
+
+    const auto sourceHash = Sha256Text("source");
+    const auto artifactId = duct::core::DeriveArtifactId(duct::core::ArtifactIdentityInput{
+        .assetId = assetId,
+        .sourceContentHash = sourceHash,
+        .importerProfile = "gltf-default-v1",
+        .subassetKey = "",
+        .platform = "pc",
+        .format = "ductmesh.v1",
+    });
+
+    assert(duct::core::FormatGuid(artifactId) == "8e9feac2-12c7-8c5b-ae95-ca4816793ac1");
+    const std::string text = duct::core::FormatGuid(artifactId);
+    assert(text[14] == '8');
+    assert(text[19] == '8' || text[19] == '9' || text[19] == 'a' || text[19] == 'b');
+
+    const auto changedProfile = duct::core::DeriveArtifactId(duct::core::ArtifactIdentityInput{
+        .assetId = assetId,
+        .sourceContentHash = sourceHash,
+        .importerProfile = "custom",
+        .subassetKey = "",
+        .platform = "pc",
+        .format = "ductmesh.v1",
+    });
+    const auto changedSource = duct::core::DeriveArtifactId(duct::core::ArtifactIdentityInput{
+        .assetId = assetId,
+        .sourceContentHash = Sha256Text("source2"),
+        .importerProfile = "gltf-default-v1",
+        .subassetKey = "",
+        .platform = "pc",
+        .format = "ductmesh.v1",
+    });
+
+    assert(changedProfile != artifactId);
+    assert(changedSource != artifactId);
+}
+
 int main() {
     TestAssetIdNull();
     TestAssetIdEquality();
@@ -76,5 +138,6 @@ int main() {
     TestAssetIdSizeof();
     TestAssetIdUuidFormat();
     TestGeneratedAssetIdIsUuidV4();
+    TestArtifactIdDerivationGoldenAndSensitivity();
     return 0;
 }

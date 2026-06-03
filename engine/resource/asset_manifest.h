@@ -47,7 +47,7 @@ struct ManifestDependency {
 };
 
 struct AssetManifest {
-    std::uint32_t manifestVersion = 2;
+    std::uint32_t manifestVersion = 3;
     duct::core::AssetId rootMeshAssetId{}; // null = no root mesh
     std::vector<ManifestEntry> assets;
     std::vector<ManifestDependency> dependencies;
@@ -83,7 +83,8 @@ struct ManifestMountResult {
 
 class AssetRegistry;
 
-/// Validate manifest structure, v0 kind/typeName pairs, paths, root mesh, and dependency shape.
+/// Validate manifest v3 structure, artifact IDs, kind/typeName pairs, paths, root mesh, and
+/// dependency shape.
 /// Does not parse JSON and does not read binary resource files.
 [[nodiscard]] auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void>;
 

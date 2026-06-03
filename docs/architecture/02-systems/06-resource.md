@@ -50,7 +50,7 @@ standards:
 | Resource storage | `ResourceRegistry` 支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`。 |
 | Resolve | `ResolveRef<T>()` 顺序为 cache validation -> type/path lookup -> weak loaded lookup -> load fallback。 |
 | Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`。 |
-| Manifest consumption | `AssetManifest` v2、`ValidateAssetManifest()`、`RegisterManifestAssets()`、`MountAssetManifest()`。 |
+| Manifest consumption | `AssetManifest` v3 records import artifact IDs; runtime validation/mount still consumes `AssetId`/path/typeHash. |
 | Load request | `ResourceLoadRequest`、`LoadResourceNow<T>()`、`ResourceLoadQueue`/load-plan v0。 |
 | Tool boundary | `duct_asset_manifest_io`、`duct_asset_database`、`duct_asset_importer` 不属于 shipping runtime dependency。 |
 
@@ -71,7 +71,7 @@ standards:
 
 | Doc | Owns |
 |---|---|
-| `06a-asset-identity-database.md` | Project-owned source identity, generated artifact identity, move/delete/migration rules. |
+| `06a-asset-identity-database.md` | Source `AssetId`, import/cook `ArtifactId`, asset DB fields, move/delete/migration rules. |
 | `06b-import-graph.md` | Source hash, import settings, output artifacts, dependency graph, reimport invalidation. |
 | `06c-cook-pack-pipeline.md` | Deterministic cook cache, platform profile, bundle manifest, interrupted run recovery. |
 | `06d-runtime-resource-resolution.md` | Mount semantics, load request lifecycle, hot reload transaction, runtime error policy. |
@@ -85,7 +85,8 @@ standards:
 3. Runtime loading failures return explicit `Result<T>` errors. Core runtime must not silently substitute default assets.
 4. Editor/debug fallback resources must be chosen by editor/debug layers, not hidden inside `duct_resource`.
 5. Import/cook tool targets cannot be public dependencies of shipping runtime targets.
-6. `.ductmanifest` can register current import outputs, but cannot stand in for the project asset database.
+6. `.ductmanifest` v3 can register current import outputs and carry `ArtifactId`, but runtime
+   registry/mount semantics remain `AssetId`/path/typeHash and cannot stand in for the project asset database.
 7. Bundle/cook formats must be versioned before they become persistent project or shipping artifacts.
 
 ## Planned Work

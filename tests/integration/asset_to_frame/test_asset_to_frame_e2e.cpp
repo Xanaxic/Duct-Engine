@@ -1,6 +1,7 @@
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/math/constants.h"
 #include "engine/core/math/geometry.h"
@@ -110,11 +111,12 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
 [[nodiscard]] auto MakeManifest(duct::core::AssetId meshId, duct::core::AssetId textureId,
                                 duct::core::AssetId materialId) -> duct::resource::AssetManifest {
     duct::resource::AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = meshId;
 
     manifest.assets.push_back(duct::resource::ManifestEntry{
         .assetId = meshId,
+        .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000001ULL},
         .typeName = std::string(ResourceTraits<MeshResource>::GetTypeName()),
         .path = "model.ductmesh",
         .kind = ManifestAssetKind::Mesh,
@@ -122,6 +124,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
     });
     manifest.assets.push_back(duct::resource::ManifestEntry{
         .assetId = textureId,
+        .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000002ULL},
         .typeName = std::string(ResourceTraits<TextureResource>::GetTypeName()),
         .path = "model_0.ducttexture",
         .kind = ManifestAssetKind::AlbedoTexture,
@@ -129,6 +132,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
     });
     manifest.assets.push_back(duct::resource::ManifestEntry{
         .assetId = materialId,
+        .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000003ULL},
         .typeName = std::string(ResourceTraits<MaterialResource>::GetTypeName()),
         .path = "model_0.ductmaterial",
         .kind = ManifestAssetKind::Material,

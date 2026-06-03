@@ -25,8 +25,7 @@ namespace {
 
 // --- JSON field parsing helpers ---
 
-[[nodiscard]] auto ParseJsonAssetEntry(const nlohmann::json& jEntry, std::size_t index,
-                                       std::uint32_t manifestVersion)
+[[nodiscard]] auto ParseJsonAssetEntry(const nlohmann::json& jEntry, std::size_t index)
     -> duct::Result<duct::resource::ManifestEntry> {
     duct::resource::ManifestEntry entry;
     auto prefix = "Asset entry " + std::to_string(index) + ": ";
@@ -43,27 +42,17 @@ namespace {
     }
     entry.assetId = std::move(assetIdResult).Unwrap();
 
-    if (manifestVersion >= 3U) {
-        if (!jEntry.contains("artifactId") || !jEntry["artifactId"].is_string()) {
-            return duct::Result<duct::resource::ManifestEntry>::Err(
-                duct::ErrorCode::InvalidData, prefix + "missing or invalid artifactId");
-        }
-        auto artifactIdResult =
-            duct::core::ParseArtifactId(jEntry["artifactId"].get<std::string>());
-        if (artifactIdResult.IsErr()) {
-            return duct::Result<duct::resource::ManifestEntry>::Err(
-                artifactIdResult.GetError(), prefix + std::string(artifactIdResult.GetMessage()));
-        }
-        entry.artifactId = std::move(artifactIdResult).Unwrap();
-    } else if (jEntry.contains("artifactId") && jEntry["artifactId"].is_string()) {
-        auto artifactIdResult =
-            duct::core::ParseArtifactId(jEntry["artifactId"].get<std::string>());
-        if (artifactIdResult.IsErr()) {
-            return duct::Result<duct::resource::ManifestEntry>::Err(
-                artifactIdResult.GetError(), prefix + std::string(artifactIdResult.GetMessage()));
-        }
-        entry.artifactId = std::move(artifactIdResult).Unwrap();
+    if (!jEntry.contains("artifactId") || !jEntry["artifactId"].is_string()) {
+        return duct::Result<duct::resource::ManifestEntry>::Err(
+            duct::ErrorCode::InvalidData, prefix + "missing or invalid artifactId");
     }
+    auto artifactIdResult =
+        duct::core::ParseArtifactId(jEntry["artifactId"].get<std::string>());
+    if (artifactIdResult.IsErr()) {
+        return duct::Result<duct::resource::ManifestEntry>::Err(
+            artifactIdResult.GetError(), prefix + std::string(artifactIdResult.GetMessage()));
+    }
+    entry.artifactId = std::move(artifactIdResult).Unwrap();
 
     // typeName
     if (!jEntry.contains("typeName") || !jEntry["typeName"].is_string()) {
@@ -190,7 +179,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
             duct::ErrorCode::InvalidData, "Missing or invalid manifest version");
     }
     manifest.manifestVersion = static_cast<std::uint32_t>(versionVal);
-    if (manifest.manifestVersion != 2U && manifest.manifestVersion != 3U) {
+    if (manifest.manifestVersion != 3U) {
         return duct::Result<duct::resource::AssetManifest>::Err(
             duct::ErrorCode::InvalidData,
             "Unsupported manifest version: " + std::to_string(manifest.manifestVersion));
@@ -215,7 +204,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     }
     const auto& jAssets = j["assets"];
     for (std::size_t i = 0; i < jAssets.size(); ++i) {
-        auto entryResult = ParseJsonAssetEntry(jAssets[i], i, manifest.manifestVersion);
+        auto entryResult = ParseJsonAssetEntry(jAssets[i], i);
         if (entryResult.IsErr()) {
             return duct::Result<duct::resource::AssetManifest>::Err(
                 entryResult.GetError(), std::string(entryResult.GetMessage()));
@@ -271,9 +260,7 @@ auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
     for (const auto& entry : manifest.assets) {
         nlohmann::ordered_json jEntry;
         jEntry["assetId"] = duct::core::FormatGuid(entry.assetId);
-        if (manifest.manifestVersion >= 3U || !entry.artifactId.IsNull()) {
-            jEntry["artifactId"] = duct::core::FormatGuid(entry.artifactId);
-        }
+        jEntry["artifactId"] = duct::core::FormatGuid(entry.artifactId);
         jEntry["typeName"] = entry.typeName;
         jEntry["path"] = entry.path;
         jEntry["kind"] = std::string(duct::resource::ManifestAssetKindName(entry.kind));

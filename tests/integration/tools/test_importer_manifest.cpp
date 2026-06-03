@@ -1,4 +1,5 @@
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
@@ -347,7 +348,7 @@ static void TestI2_ManifestParsesSuccessfully() {
     assert(parseResult.IsOk());
 
     auto manifest = std::move(parseResult).Unwrap();
-    assert(manifest.manifestVersion == 2);
+    assert(manifest.manifestVersion == 3);
 
 }
 
@@ -377,6 +378,7 @@ static void TestI3_ManifestContainsCorrectEntries() {
     bool hasMesh = false, hasTexture = false, hasMaterialSlot0 = false;
     for (const auto& entry : manifest.assets) {
         assert(!entry.assetId.IsNull());
+        assert(!entry.artifactId.IsNull());
         assert(!entry.typeName.empty());
         assert(!entry.path.empty());
         if (entry.kind == duct::resource::ManifestAssetKind::Mesh) {
@@ -846,7 +848,7 @@ static void TestI12_ForceOverwritesManifest() {
     auto manifest = std::move(parseResult).Unwrap();
 
     // Version should be correct and assets present
-    assert(manifest.manifestVersion == 2);
+    assert(manifest.manifestVersion == 3);
     assert(manifest.assets.size() >= 3);
 
     // All sidecars should also be valid
@@ -971,6 +973,74 @@ static void TestI14_EmptyDependenciesWhenNoMaterials() {
 
 }
 
+// I15: External texture bytes affect only the texture ArtifactId, not stable AssetIds.
+
+static void TestI15_TextureArtifactChangesWhenTextureSourceChanges() {
+    auto tempDir = CreateTempDir();
+    auto bmpPath = tempDir.Path() / "tex.bmp";
+    auto glbPath = tempDir.Path() / "test.glb";
+    auto meshPath = tempDir.Path() / "test.ductmesh";
+
+    WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
+    WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
+
+    const int firstExitCode = RunImporter(glbPath, meshPath);
+    assert(firstExitCode == 0);
+
+    auto firstManifestBytes = ReadBinaryFile(ManifestPathForMesh(meshPath));
+    auto firstParseResult = duct::asset_manifest_io::ParseManifestFromJson(firstManifestBytes);
+    assert(firstParseResult.IsOk());
+    auto firstManifest = std::move(firstParseResult).Unwrap();
+
+    duct::core::AssetId firstTextureAssetId{};
+    duct::core::ArtifactId firstTextureArtifactId{};
+    duct::core::ArtifactId firstMeshArtifactId{};
+    duct::core::ArtifactId firstMaterialArtifactId{};
+    for (const auto& entry : firstManifest.assets) {
+        if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture && entry.slot == 0) {
+            firstTextureAssetId = entry.assetId;
+            firstTextureArtifactId = entry.artifactId;
+        } else if (entry.kind == duct::resource::ManifestAssetKind::Mesh && entry.slot == 0) {
+            firstMeshArtifactId = entry.artifactId;
+        } else if (entry.kind == duct::resource::ManifestAssetKind::Material && entry.slot == 0) {
+            firstMaterialArtifactId = entry.artifactId;
+        }
+    }
+    assert(!firstTextureAssetId.IsNull());
+    assert(!firstTextureArtifactId.IsNull());
+    assert(!firstMeshArtifactId.IsNull());
+    assert(!firstMaterialArtifactId.IsNull());
+
+    WriteMinimalBmp(bmpPath, 2, 2, 20, 220, 80);
+    const int secondExitCode = RunImporterForce(glbPath, meshPath);
+    assert(secondExitCode == 0);
+
+    auto secondManifestBytes = ReadBinaryFile(ManifestPathForMesh(meshPath));
+    auto secondParseResult = duct::asset_manifest_io::ParseManifestFromJson(secondManifestBytes);
+    assert(secondParseResult.IsOk());
+    auto secondManifest = std::move(secondParseResult).Unwrap();
+
+    duct::core::AssetId secondTextureAssetId{};
+    duct::core::ArtifactId secondTextureArtifactId{};
+    duct::core::ArtifactId secondMeshArtifactId{};
+    duct::core::ArtifactId secondMaterialArtifactId{};
+    for (const auto& entry : secondManifest.assets) {
+        if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture && entry.slot == 0) {
+            secondTextureAssetId = entry.assetId;
+            secondTextureArtifactId = entry.artifactId;
+        } else if (entry.kind == duct::resource::ManifestAssetKind::Mesh && entry.slot == 0) {
+            secondMeshArtifactId = entry.artifactId;
+        } else if (entry.kind == duct::resource::ManifestAssetKind::Material && entry.slot == 0) {
+            secondMaterialArtifactId = entry.artifactId;
+        }
+    }
+
+    assert(secondTextureAssetId == firstTextureAssetId);
+    assert(secondTextureArtifactId != firstTextureArtifactId);
+    assert(secondMeshArtifactId == firstMeshArtifactId);
+    assert(secondMaterialArtifactId == firstMaterialArtifactId);
+}
+
 } // namespace
 
 auto main(int argc, char** argv) -> int {
@@ -992,5 +1062,6 @@ auto main(int argc, char** argv) -> int {
     TestI12_ForceOverwritesManifest();
     TestI13_ExistingManifestRejectedWithoutForce();
     TestI14_EmptyDependenciesWhenNoMaterials();
+    TestI15_TextureArtifactChangesWhenTextureSourceChanges();
     return 0;
 }

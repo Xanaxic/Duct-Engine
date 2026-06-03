@@ -167,4 +167,17 @@ target_link_libraries(duct_test_asset_id PRIVATE
 duct_set_target_warnings(duct_test_asset_id)
 
 add_test(NAME duct_test_asset_id COMMAND duct_test_asset_id)
-set_tests_properties(duct_test_asset_id PROPERTIES LABELS unit)
+set_tests_properties(duct_test_asset_id PROPERTIES LABELS "unit;asset-identity")
+
+add_executable(duct_test_sha256
+    test_sha256.cpp
+)
+
+target_link_libraries(duct_test_sha256 PRIVATE
+    duct_core
+)
+
+duct_set_target_warnings(duct_test_sha256)
+
+add_test(NAME duct_test_sha256 COMMAND duct_test_sha256)
+set_tests_properties(duct_test_sha256 PROPERTIES LABELS "unit;asset-identity")

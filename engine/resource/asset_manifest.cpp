@@ -21,8 +21,7 @@ namespace {
 } // namespace
 
 auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
-    // Manifest v2 stores stable project AssetIds. Manifest v3 also requires cook ArtifactIds.
-    if (manifest.manifestVersion != 2 && manifest.manifestVersion != 3) {
+    if (manifest.manifestVersion != 3) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Unsupported manifest version: " +
                                      std::to_string(manifest.manifestVersion));
@@ -64,7 +63,7 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
                                      entryPrefix + "assetId must not be null");
         }
 
-        if (manifest.manifestVersion >= 3 && entry.artifactId.IsNull()) {
+        if (entry.artifactId.IsNull()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      entryPrefix + "artifactId must not be null");
         }

@@ -3,6 +3,7 @@
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/constants.h"
 #include "engine/core/math/geometry.h"
@@ -237,10 +238,11 @@ auto WriteSampleResources(auto& impl, const resource::MeshResource& mesh,
 auto MakeSampleManifest(core::AssetId meshId, core::AssetId textureId, core::AssetId materialId)
     -> resource::AssetManifest {
     resource::AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(resource::ManifestEntry{
         .assetId = meshId,
+        .artifactId = core::ArtifactId{0x1000000000000000ULL, 0x0000000000000001ULL},
         .typeName = std::string(resource::ResourceTraits<resource::MeshResource>::GetTypeName()),
         .path = "scene_preview.ductmesh",
         .kind = resource::ManifestAssetKind::Mesh,
@@ -248,6 +250,7 @@ auto MakeSampleManifest(core::AssetId meshId, core::AssetId textureId, core::Ass
     });
     manifest.assets.push_back(resource::ManifestEntry{
         .assetId = textureId,
+        .artifactId = core::ArtifactId{0x1000000000000000ULL, 0x0000000000000002ULL},
         .typeName = std::string(resource::ResourceTraits<resource::TextureResource>::GetTypeName()),
         .path = "scene_preview_0.ducttexture",
         .kind = resource::ManifestAssetKind::AlbedoTexture,
@@ -255,6 +258,7 @@ auto MakeSampleManifest(core::AssetId meshId, core::AssetId textureId, core::Ass
     });
     manifest.assets.push_back(resource::ManifestEntry{
         .assetId = materialId,
+        .artifactId = core::ArtifactId{0x1000000000000000ULL, 0x0000000000000003ULL},
         .typeName =
             std::string(resource::ResourceTraits<resource::MaterialResource>::GetTypeName()),
         .path = "scene_preview_0.ductmaterial",

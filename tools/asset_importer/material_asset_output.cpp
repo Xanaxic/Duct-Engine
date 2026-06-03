@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <fstream>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -15,18 +16,6 @@
 namespace duct::asset_importer {
 
 namespace {
-
-constexpr std::string_view kImporterProfile = "duct.asset_importer.gltf-assimp.v1";
-
-[[nodiscard]] auto ImporterPlatformName() noexcept -> std::string_view {
-#if defined(DUCT_PLATFORM_WINDOWS)
-    return "windows";
-#elif defined(DUCT_PLATFORM_LINUX)
-    return "linux";
-#else
-    return "unknown";
-#endif
-}
 
 [[nodiscard]] auto ArtifactFormatName(duct::resource::ManifestAssetKind kind)
     -> std::string_view {
@@ -41,21 +30,6 @@ constexpr std::string_view kImporterProfile = "duct.asset_importer.gltf-assimp.v
         break;
     }
     return "unknown";
-}
-
-[[nodiscard]] auto ArtifactSubassetKey(duct::resource::ManifestAssetKind kind,
-                                       std::uint32_t slot) -> std::string {
-    switch (kind) {
-    case duct::resource::ManifestAssetKind::Mesh:
-        return {};
-    case duct::resource::ManifestAssetKind::Material:
-        return "material:" + std::to_string(slot);
-    case duct::resource::ManifestAssetKind::AlbedoTexture:
-        return "albedo:" + std::to_string(slot);
-    case duct::resource::ManifestAssetKind::Unknown:
-        break;
-    }
-    return "unknown:" + std::to_string(slot);
 }
 
 [[nodiscard]] auto HexDigitValue(char c) noexcept -> int {
@@ -130,22 +104,37 @@ constexpr std::string_view kImporterProfile = "duct.asset_importer.gltf-assimp.v
     return true;
 }
 
-} // namespace
+[[nodiscard]] auto ReadSourceContentHash(const std::filesystem::path& path)
+    -> Result<duct::core::Sha256Digest> {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        return Result<duct::core::Sha256Digest>::Err(ErrorCode::FileNotFound,
+                                                     "Source dependency file not found: " +
+                                                         path.string());
+    }
 
-auto BuildImporterArtifactId(duct::core::AssetId assetId,
-                             std::span<const std::byte> artifactBytes,
-                             duct::resource::ManifestAssetKind kind,
-                             std::uint32_t slot) -> duct::core::ArtifactId {
-    const auto subassetKey = ArtifactSubassetKey(kind, slot);
-    return duct::core::DeriveArtifactId(duct::core::ArtifactIdentityInput{
-        .assetId = assetId,
-        .contentHash = duct::core::ComputeArtifactContentHash(artifactBytes),
-        .importerProfile = kImporterProfile,
-        .subassetKey = subassetKey,
-        .platform = ImporterPlatformName(),
-        .format = ArtifactFormatName(kind),
-    });
+    const auto size = file.tellg();
+    if (size < 0) {
+        return Result<duct::core::Sha256Digest>::Err(ErrorCode::InvalidData,
+                                                     "Failed to read source dependency size: " +
+                                                         path.string());
+    }
+
+    const auto byteCount = static_cast<std::size_t>(size);
+    std::vector<std::byte> bytes(byteCount);
+    file.seekg(0);
+    file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(byteCount));
+    if (!file.good() && !file.eof()) {
+        return Result<duct::core::Sha256Digest>::Err(ErrorCode::InvalidData,
+                                                     "Failed to read source dependency bytes: " +
+                                                         path.string());
+    }
+
+    return Result<duct::core::Sha256Digest>::Ok(
+        duct::core::Sha256(std::span<const std::byte>{bytes.data(), bytes.size()}));
 }
+
+} // namespace
 
 auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::string& uri)
     -> Result<std::filesystem::path> {
@@ -248,6 +237,8 @@ auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uin
 auto BuildSidecarOutputs(const MeshImportResult& importResult,
                          const std::filesystem::path& inputPath,
                          const std::filesystem::path& outputMeshPath,
+                         const duct::core::Sha256Digest& sourceContentHash,
+                         std::string_view importerProfile,
                          duct::asset_database::AssetDatabase& assetDatabase)
     -> Result<SidecarOutputResult> {
 
@@ -282,6 +273,14 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                         resolveResult.GetError(), std::string(resolveResult.GetMessage()));
                 }
                 auto texturePath = std::move(resolveResult).Unwrap();
+                auto textureSourceHashResult = ReadSourceContentHash(texturePath);
+                if (textureSourceHashResult.IsErr()) {
+                    return Result<SidecarOutputResult>::Err(
+                        textureSourceHashResult.GetError(),
+                        std::string(textureSourceHashResult.GetMessage()));
+                }
+                const auto textureSourceHash = std::move(textureSourceHashResult).Unwrap();
+
                 auto decodeResult = DecodeImageFileToRgba8(texturePath);
                 if (decodeResult.IsErr()) {
                     return Result<SidecarOutputResult>::Err(decodeResult.GetError(),
@@ -313,9 +312,16 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 albedoAssetId = textureIdResult.Unwrap();
 
                 auto texBytes = std::move(writeResult).Unwrap();
-                auto texArtifactId = BuildImporterArtifactId(
-                    albedoAssetId, std::span<const std::byte>{texBytes.data(), texBytes.size()},
-                    duct::resource::ManifestAssetKind::AlbedoTexture, slot);
+                auto texArtifactResult = assetDatabase.RecordArtifact(
+                    albedoAssetId, textureSourceHash, std::string(importerProfile),
+                    std::string(kImporterPlatform),
+                    std::string(ArtifactFormatName(duct::resource::ManifestAssetKind::AlbedoTexture)),
+                    texOutputPath);
+                if (texArtifactResult.IsErr()) {
+                    return Result<SidecarOutputResult>::Err(
+                        texArtifactResult.GetError(), std::string(texArtifactResult.GetMessage()));
+                }
+                auto texArtifactId = std::move(texArtifactResult).Unwrap();
 
                 SidecarWritePlan texPlan;
                 texPlan.finalPath = texOutputPath;
@@ -356,9 +362,16 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                                                     std::string(materialIdResult.GetMessage()));
         }
         auto matAssetId = materialIdResult.Unwrap();
-        auto matArtifactId = BuildImporterArtifactId(
-            matAssetId, std::span<const std::byte>{matBytes.data(), matBytes.size()},
-            duct::resource::ManifestAssetKind::Material, slot);
+        auto matArtifactResult = assetDatabase.RecordArtifact(
+            matAssetId, sourceContentHash, std::string(importerProfile),
+            std::string(kImporterPlatform),
+            std::string(ArtifactFormatName(duct::resource::ManifestAssetKind::Material)),
+            matOutputPath);
+        if (matArtifactResult.IsErr()) {
+            return Result<SidecarOutputResult>::Err(matArtifactResult.GetError(),
+                                                    std::string(matArtifactResult.GetMessage()));
+        }
+        auto matArtifactId = std::move(matArtifactResult).Unwrap();
 
         SidecarWritePlan matPlan;
         matPlan.finalPath = matOutputPath;

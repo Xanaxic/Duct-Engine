@@ -1,4 +1,5 @@
 #include "engine/resource/asset_manifest.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 using duct::core::AssetId;
 using duct::resource::AssetManifest;
@@ -24,9 +26,14 @@ static auto MakeTestAssetId(std::uint64_t hi, std::uint64_t lo) -> AssetId {
     return AssetId{hi, lo};
 }
 
+static auto MakeTestArtifactId(std::uint64_t hi, std::uint64_t lo) -> duct::core::ArtifactId {
+    return duct::core::ArtifactId{hi, lo};
+}
+
 static auto MakeMeshEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     ManifestEntry entry;
     entry.assetId = id;
+    entry.artifactId = MakeTestArtifactId(0x3000000000000000ULL, slot + 1ULL);
     entry.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     entry.path = "model" + std::to_string(slot) + ".ductmesh";
@@ -38,6 +45,7 @@ static auto MakeMeshEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
 static auto MakeTextureEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     ManifestEntry entry;
     entry.assetId = id;
+    entry.artifactId = MakeTestArtifactId(0x3000000000000001ULL, slot + 1ULL);
     entry.typeName =
         std::string(duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
     entry.path = "model_" + std::to_string(slot) + ".ducttexture";
@@ -49,6 +57,7 @@ static auto MakeTextureEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
 static auto MakeMaterialEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     ManifestEntry entry;
     entry.assetId = id;
+    entry.artifactId = MakeTestArtifactId(0x3000000000000002ULL, slot + 1ULL);
     entry.typeName = std::string(
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
     entry.path = "model_" + std::to_string(slot) + ".ductmaterial";
@@ -60,7 +69,7 @@ static auto MakeMaterialEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
 static auto BuildMeshTexMatManifest(AssetId meshId, AssetId texId, AssetId matId,
                                     bool withRoot = true, bool withDep = true) -> AssetManifest {
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = withRoot ? meshId : AssetId::Null();
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
     manifest.assets.push_back(MakeTextureEntry(texId, 0));
@@ -163,7 +172,7 @@ static void TestConflictDifferentPath() {
 
     // Build manifest that would map to a different path
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -190,7 +199,7 @@ static void TestConflictDifferentTypeHash() {
 
     // Build manifest using MaterialResource typeHash for the same AssetId
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = AssetId::Null();
     manifest.assets.push_back(MakeMaterialEntry(assetId, 0));
 
@@ -207,7 +216,7 @@ static void TestConflictDifferentTypeHash() {
 static void TestEmptyVirtualRootRejected() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -225,7 +234,7 @@ static void TestEmptyVirtualRootRejected() {
 static void TestInvalidVirtualRootsRejected() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -306,7 +315,7 @@ static void TestResultContainsMountedAssetSummary() {
 static void TestMeshOnlyNoDeps() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -348,7 +357,7 @@ static void TestInvalidManifestPropagated() {
 static void TestVirtualRootSlashAccepted() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -374,7 +383,7 @@ static void TestVirtualRootSlashAccepted() {
 static void TestTrailingSlashVirtualRootRejected() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -427,7 +436,7 @@ static void TestTwoDistinctManifestsSameRegistry() {
 static void TestSameAssetIdDifferentVirtualRootRejected() {
     auto meshId = MakeTestAssetId(1, 1);
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -453,7 +462,7 @@ static void TestSameAssetIdDifferentVirtualRootRejected() {
 static void TestMaxValueAssetId() {
     auto meshId = MakeTestAssetId(0xFFFFFFFFFFFFFFFFULL, 0xFFFFFFFFFFFFFFFFULL);
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = meshId;
     manifest.assets.push_back(MakeMeshEntry(meshId, 0));
 
@@ -481,7 +490,7 @@ static void TestDifferentAssetIdSamePathRejected() {
     assert(regResult.IsOk());
 
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
     manifest.rootMeshAssetId = newMeshId;
     manifest.assets.push_back(MakeMeshEntry(newMeshId, 0));
 

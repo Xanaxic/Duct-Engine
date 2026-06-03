@@ -27,9 +27,11 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
 
 - `duct_asset_importer` 支持 `.gltf` / `.glb` mesh import。
 - 导入输出 `.ductmesh`，并可生成 `.ductmaterial`、`.ducttexture` sidecar。
-- `project.ductassets` 为生成工件分配并复用 `AssetId`。
-- `.ductmanifest` v2 记录本次导入产生的 assets、typeName、relative path、kind、slot，
-  以及当前 material -> albedo texture dependency。
+- `<source>.ductmeta` 为 source asset/subasset 提供稳定 `AssetId`；`project.ductassets`
+  schema 3 是可重建索引，并记录最近一次 import 的 `ArtifactId`、有效源 SHA-256、
+  importer profile、platform、format 和 latest output path。
+- `.ductmanifest` v3 记录本次导入产生的 assets、artifactId、typeName、relative path、
+  kind、slot，以及当前 material -> albedo texture dependency。
 - 多文件输出有 preflight、`.tmp`、backup/finalize/cleanup 语义， predictable failure 不应留下
   已知 partial sidecar。
 
@@ -63,7 +65,8 @@ Import Graph 边：
 - external dependency hash。
 - 上一次 artifact manifest 和输出完整性。
 
-当源文件 moved/renamed 时，project database 迁移 `sourcePath` 并保留 source `AssetId`。
+当源文件 moved/renamed 时，源文件旁 `.ductmeta` 随文件移动，project database 迁移
+`sourcePath` 并保留 source `AssetId`。
 当源文件 missing/deleted 时，graph 保留旧身份和依赖记录，直到 editor/tool transaction 明确清理。
 
 ## Manifest Role

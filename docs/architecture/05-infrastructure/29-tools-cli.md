@@ -26,8 +26,8 @@ standards:
 ## 依赖
 
 - `06-resource.md` - runtime resource registry/load/ref boundary。
-- `06a-asset-identity-database.md` - 当前 importer-side artifact identity 与未来 source asset database。
-- `06b-import-graph.md` - 当前 `.ductmanifest` v2 与未来完整 import graph。
+- `06a-asset-identity-database.md` - source `AssetId` sidecar、asset DB 索引和 import artifact `ArtifactId`。
+- `06b-import-graph.md` - 当前 `.ductmanifest` v3 与未来完整 import graph。
 - `06c-cook-pack-pipeline.md` - planned cook cache、platform profile、bundle/pack。
 - `06d-runtime-resource-resolution.md` - dev manifest mount、future pack mount、hot reload boundary。
 - `15-build-system.md` - CMake 构建。
@@ -39,8 +39,8 @@ standards:
 
 | Tool / area | Status | Owns now | Must not be treated as |
 |---|---|---|---|
-| `duct_asset_importer` | Current v0 | glTF/glb mesh import, material/texture sidecars, `.ductmanifest` v2, importer-side artifact `AssetId` reuse | full cook pipeline, editor UI, project generator |
-| `duct_asset_database` | Current v0 | JSON schema v1 for generated artifact identity used by importer | complete project source asset database |
+| `duct_asset_importer` | Current v0 | glTF/glb mesh import, material/texture sidecars, `.ductmanifest` v3, `.ductmeta` source `AssetId`, SHA-256 based `ArtifactId` | full cook pipeline, editor UI, project generator |
+| `duct_asset_database` | Current v0 | JSON schema v3 rebuildable index with source locator and latest artifact fields | complete project source asset database |
 | `duct_asset_manifest_io` | Current v0/dev | JSON read/write and dev `LoadAndMountManifest()` convenience | shipping pack manifest loader |
 | `duct-cook` / `duct-pack` | Planned | deterministic cook, platform profiles, bundle/chunk manifests | currently available CLI targets |
 | `duct-project`, editor orchestration, validation, profiler CLI | Planned | project scaffolding/build/package, editor-facing workflows, CI reports | implemented tooling |
@@ -61,8 +61,15 @@ duct_asset_importer -i model.glb -o model.ductmesh --asset-db project.ductassets
 Current behavior:
 
 - Supported input: `.gltf`, `.glb` only.
-- Required artifact identity input: `--asset-db <path>` points at the current importer-side asset database JSON. The importer creates the file when missing, stores source/output paths relative to the asset database directory, reuses existing `(sourcePath, kind, slot, outputPath)` artifact `AssetId`s on reimport, and writes newly discovered generated assets back atomically. This is not the planned project-owned source asset database from `06a-asset-identity-database.md`.
-- Output: `.ductmesh` v0 plus material sidecars next to the mesh output: `model_0.ductmaterial`, `model_0.ducttexture` when material slot 0 has an external albedo texture, and so on. Additionally produces a `.ductmanifest` v2 JSON file alongside the mesh output (e.g., `model.ductmanifest`) recording every generated asset's canonical UUID AssetId, typeName, relative path, kind, slot, and material→texture dependencies.
+- Required identity/index input: `--asset-db <path>` points at the current asset database JSON. The
+  importer creates the file when missing, resolves source/subasset `AssetId` from `<source>.ductmeta`,
+  stores source/output paths relative to the database directory, records latest artifact fields
+  (`artifactId`, SHA-256 `sourceContentHash`, `importerProfile`, `platform`, `format`), and writes
+  newly discovered records back atomically. `latestOutputPath` is metadata only.
+- Importer profile: optional `--importer-profile <name>`, default `gltf-default-v1`. Current platform
+  identity input is fixed to `"pc"` for this PC-only asset contract, so Windows/Linux importer runs
+  do not fork IDs for the same PC asset.
+- Output: `.ductmesh` v0 plus material sidecars next to the mesh output: `model_0.ductmaterial`, `model_0.ducttexture` when material slot 0 has an external albedo texture, and so on. Additionally produces a `.ductmanifest` v3 JSON file alongside the mesh output (e.g., `model.ductmanifest`) recording every generated asset's canonical UUID `AssetId`, deterministic `ArtifactId`, typeName, relative path, kind, slot, and material→texture dependencies.
 - Existing mesh/material/texture/manifest outputs are rejected unless `--force` / `-f` is provided.
 - Output paths must use the `.ductmesh` extension.
 - Import reports include input/output/asset database/manifest paths, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, produced sidecar paths, canonical UUID AssetIds, scene name when available, and structured warnings.
@@ -688,7 +695,7 @@ duct-scene
 ### Planned Bundle Packer (`duct-pack`)
 
 Status: planned. The current repository has no `duct-pack` target, no `.ductbundle` format, and no
-shipping bundle mount path. The only current manifest is `.ductmanifest` v2 from import output; it
+shipping bundle mount path. The only current manifest is `.ductmanifest` v3 from import output; it
 must not be treated as the pack manifest described here.
 
 ```

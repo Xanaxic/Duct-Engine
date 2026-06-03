@@ -755,8 +755,10 @@ static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
         auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
         assert(assetDatabaseResult.IsOk());
         auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
-        auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(importResult, inputPath,
-                                                                       meshPath, assetDatabase);
+        const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
+        auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
+            importResult, inputPath, meshPath, sourceHash,
+            duct::asset_importer::kDefaultImporterProfile, assetDatabase);
         assert(sidecarResult.IsOk());
         auto sidecars = std::move(sidecarResult).Unwrap();
         assert(sidecars.plans.size() == 1);

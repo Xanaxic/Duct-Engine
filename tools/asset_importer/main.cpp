@@ -51,8 +51,9 @@ struct FinalizeState {
 
 void PrintUsage() {
     std::printf(
-        "Usage: duct_asset_importer --input <path> --output <path> --asset-db <path> [--force]\n");
-    std::printf("       duct_asset_importer -i <path> -o <path> --asset-db <path> [-f]\n");
+        "Usage: duct_asset_importer --input <path> --output <path> --asset-db <path> [--force] [--importer-profile <name>]\n");
+    std::printf(
+        "       duct_asset_importer -i <path> -o <path> --asset-db <path> [-f] [--importer-profile <name>]\n");
     std::printf("\n");
     std::printf("Supported input formats: .gltf, .glb\n");
     std::printf("Output format: .ductmesh (with .ducttexture / .ductmaterial sidecars)\n");
@@ -61,6 +62,7 @@ void PrintUsage() {
     std::printf("  --input, -i    Input glTF/GLB file path\n");
     std::printf("  --output, -o   Output .ductmesh file path\n");
     std::printf("  --asset-db     Project asset database JSON path\n");
+    std::printf("  --importer-profile Importer profile name (default: gltf-default-v1)\n");
     std::printf("  --force, -f    Overwrite existing output files\n");
     std::printf("  --help, -h     Print this help\n");
 }
@@ -107,6 +109,33 @@ auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode;
                                                  " (" + detail + ")");
     }
     return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto ReadFileBytes(const std::filesystem::path& path)
+    -> duct::Result<std::vector<std::byte>> {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::FileNotFound,
+                                                         "Source file not found: " +
+                                                             path.string());
+    }
+
+    const auto size = file.tellg();
+    if (size < 0) {
+        return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,
+                                                         "Failed to read source file size: " +
+                                                             path.string());
+    }
+
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+    file.seekg(0);
+    file.read(reinterpret_cast<char*>(bytes.data()), size);
+    if (!file.good() && !file.eof()) {
+        return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,
+                                                         "Failed to read source file bytes: " +
+                                                             path.string());
+    }
+    return duct::Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 
 auto MapFileSystemError(std::error_code ec) -> duct::ErrorCode {
@@ -428,6 +457,7 @@ auto main(int argc, char* argv[]) -> int {
     std::filesystem::path inputPath;
     std::filesystem::path outputPath;
     std::filesystem::path assetDatabasePath;
+    std::string importerProfile(duct::asset_importer::kDefaultImporterProfile);
     bool force = false;
 
     // Parse arguments
@@ -453,6 +483,17 @@ auto main(int argc, char* argv[]) -> int {
                 return 1;
             }
             assetDatabasePath = argv[++i];
+        } else if (std::strcmp(argv[i], "--importer-profile") == 0) {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "Error: --importer-profile requires a value\n");
+                PrintUsage();
+                return 1;
+            }
+            importerProfile = argv[++i];
+            if (importerProfile.empty()) {
+                std::fprintf(stderr, "Error: --importer-profile must not be empty\n");
+                return 1;
+            }
         } else if (std::strcmp(argv[i], "--force") == 0 || std::strcmp(argv[i], "-f") == 0) {
             force = true;
         } else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
@@ -477,6 +518,17 @@ auto main(int argc, char* argv[]) -> int {
                      GetOutputExtension(outputPath).c_str());
         return 1;
     }
+
+    auto sourceBytesResult = ReadFileBytes(inputPath);
+    if (sourceBytesResult.IsErr()) {
+        std::fprintf(stderr, "Error hashing source [%s]: %s\n",
+                     ErrorCodeName(sourceBytesResult.GetError()),
+                     std::string(sourceBytesResult.GetMessage()).c_str());
+        return 1;
+    }
+    const auto sourceBytes = std::move(sourceBytesResult).Unwrap();
+    const auto sourceContentHash =
+        duct::core::Sha256(std::span<const std::byte>{sourceBytes.data(), sourceBytes.size()});
 
     // Import
     auto importResult = duct::asset_importer::ImportMesh(inputPath);
@@ -511,8 +563,8 @@ auto main(int argc, char* argv[]) -> int {
     const duct::core::AssetId meshAssetId = meshAssetIdResult.Unwrap();
 
     // Build sidecar outputs (textures + materials)
-    auto sidecarResult =
-        duct::asset_importer::BuildSidecarOutputs(importData, inputPath, outputPath, assetDatabase);
+    auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
+        importData, inputPath, outputPath, sourceContentHash, importerProfile, assetDatabase);
     if (sidecarResult.IsErr()) {
         std::fprintf(stderr, "Error building sidecar outputs [%s]: %s\n",
                      ErrorCodeName(sidecarResult.GetError()),
@@ -521,14 +573,6 @@ auto main(int argc, char* argv[]) -> int {
     }
 
     auto& sidecarData = sidecarResult.Unwrap();
-
-    auto assetDatabaseJsonResult = duct::asset_database::WriteAssetDatabaseToJson(assetDatabase);
-    if (assetDatabaseJsonResult.IsErr()) {
-        std::fprintf(stderr, "Error writing asset database [%s]: %s\n",
-                     ErrorCodeName(assetDatabaseJsonResult.GetError()),
-                     std::string(assetDatabaseJsonResult.GetMessage()).c_str());
-        return 1;
-    }
 
     // Build mesh bytes
     auto meshWriteResult = duct::resource::WriteMeshToBytes(importData.mesh);
@@ -539,11 +583,26 @@ auto main(int argc, char* argv[]) -> int {
         return 1;
     }
     auto meshBytes = std::move(meshWriteResult).Unwrap();
-    const auto meshArtifactId = duct::asset_importer::BuildImporterArtifactId(
-        meshAssetId, std::span<const std::byte>{meshBytes.data(), meshBytes.size()},
-        duct::resource::ManifestAssetKind::Mesh, 0);
+    auto meshArtifactResult = assetDatabase.RecordArtifact(
+        meshAssetId, sourceContentHash, importerProfile,
+        std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v1", outputPath);
+    if (meshArtifactResult.IsErr()) {
+        std::fprintf(stderr, "Error assigning mesh ArtifactId [%s]: %s\n",
+                     ErrorCodeName(meshArtifactResult.GetError()),
+                     std::string(meshArtifactResult.GetMessage()).c_str());
+        return 1;
+    }
+    const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
 
-    // Build manifest after mesh bytes are available so ArtifactId is derived from content.
+    auto assetDatabaseJsonResult = duct::asset_database::WriteAssetDatabaseToJson(assetDatabase);
+    if (assetDatabaseJsonResult.IsErr()) {
+        std::fprintf(stderr, "Error writing asset database [%s]: %s\n",
+                     ErrorCodeName(assetDatabaseJsonResult.GetError()),
+                     std::string(assetDatabaseJsonResult.GetMessage()).c_str());
+        return 1;
+    }
+
+    // Build manifest after the mesh artifact record is available.
     auto manifestPath = duct::asset_importer::MakeManifestOutputPath(outputPath);
 
     auto manifestResult = duct::asset_importer::BuildImportManifest(

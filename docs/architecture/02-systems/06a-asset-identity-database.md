@@ -19,18 +19,23 @@ standards:
 
 ## 职责
 
-定义项目级资产身份的来源、落盘格式和边界。当前 v0 只为 import 生成工件分配稳定
-`AssetId`；planned 合同会把 source asset identity 提升为项目数据库的一等概念。
-运行时只消费已注册的 `AssetId` 到 VFS path/type 的映射。
+定义项目级资产身份的来源、落盘格式和边界。当前 v0 已把 source/project 身份与
+import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sidecar，`ArtifactId`
+由源内容 SHA-256、importer profile、subasset key、platform/format 等结构化输入确定性派生。
+运行时仍只消费已注册的 `AssetId` 到 VFS path/type 的映射。
 
 ## Current v0
 
-- `duct_asset_database` 是离线工具侧数据库，当前由 `duct_asset_importer --asset-db`
-  使用；它保存 import 输出工件身份，不是完整 source asset database。
-- 数据库 JSON schemaVersion 为 `1`，路径相对数据库文件目录保存，不写机器绝对路径。
-- 当前身份键为 `(sourcePath, kind, slot, latestOutputPath)`，命中时复用原 artifact
-  `AssetId`；新组合分配新的 UUID v4 `AssetId`。
-- 当前支持的 kind 范围跟 `.ductmanifest` v2 一致：mesh、material、albedo_texture。
+- `duct_asset_database` 是离线工具侧可重建索引，当前由 `duct_asset_importer --asset-db`
+  使用；身份权威不在 DB 铸造。
+- 源身份保存在 `<source>.ductmeta`：`metaVersion: 1`、source `assetId`、可持久引用
+  subasset `AssetId` 表和 CRC32 checksum。源文件与 `.ductmeta` 一起移动/改名时，
+  `AssetId` 不变。
+- 数据库 JSON schemaVersion 为 `3`，路径相对数据库文件目录保存，不写机器绝对路径。
+  schema 3 记录 `assetId/sourcePath/kind/slot/subassetKey/typeName/latestOutputPath` 以及
+  `artifactId/sourceContentHash/importerProfile/platform/format`。旧 schema 明确报错，不双读。
+- `latestOutputPath` 是 mutable metadata，不参与任何 source 或 artifact identity key。
+- 当前支持的 kind 范围跟 `.ductmanifest` v3 一致：mesh、material、albedo_texture。
 - `duct_resource::AssetRegistry` 是运行时注册表，只保存 `AssetId -> VFS path/typeHash`；
   它不是项目数据库，不负责扫描源文件、分配 GUID、迁移或 cook 决策。
 
@@ -50,25 +55,26 @@ standards:
 | `sourcePath` | 项目相对源路径，可随 move/rename 迁移 |
 | `assetKind` | 源资产或子资产种类 |
 | `importSettingsId` | 导入设置身份或版本 |
-| `artifactIds` | 最近一次 import/cook 生成的 artifact 身份集合 |
+| `artifactIds` | 最近一次 import/cook 生成的 `ArtifactId` 集合 |
 | `state` | active、moved、deleted、missing、conflict |
 
 ## Source Asset vs Artifact Identity
 
 | 身份 | 所属 | 生命周期 | 可持久引用 |
 |---|---|---|---|
-| Source `AssetId` | 项目数据库 | 随源资产保留，move/rename 不变 | 是 |
-| Artifact `AssetId` | import/cook 输出 | 随输出格式、平台 profile、settings、内容 hash 变化 | 只限 manifest/bundle 内部 |
+| Source `AssetId` | `.ductmeta` + 项目数据库索引 | 随源资产保留，move/rename 不变 | 是 |
+| `ArtifactId` | import/cook 输出 | 随输出格式、platform/profile/settings/source hash 变化 | 只限 manifest/bundle 内部 |
 | Runtime `ResourceHandle<T>` | `ResourceRegistry` | 进程内、generation/index 有效期 | 否 |
 
 组件、场景、prefab、save 和 editor 选择状态最终必须引用 source `AssetId` 或专用持久
-ID，不得引用 artifact 文件名、VFS path、record index 或 runtime handle。v0 import/dev
-sidecar 可以在 manifest 内引用 artifact `AssetId`，但不得把它升级成 authored scene/save
-的长期身份合同。
+ID，不得引用 artifact 文件名、VFS path、record index、`ArtifactId` 或 runtime handle。v0
+import/dev manifest 可以记录 `ArtifactId`，但它是 import/cook artifact identity，不能升级成
+authored scene/save 的长期身份合同。
 
 ## Move/Delete/Migration Rules
 
-- Move/rename 由 editor/tool transaction 更新 `sourcePath`，保留 source `AssetId`。
+- Move/rename 时源文件与 `.ductmeta` 一起移动；tool/editor transaction 更新 DB `sourcePath`，
+  保留 source `AssetId`。
 - 删除源文件不自动删除身份；记录为 `deleted` 或 `missing`，等待 editor 确认清理引用。
 - 不同源资产不得合并到同一个 source `AssetId`，除非执行显式迁移并写入迁移记录。
 - 数据库 schema 升级必须有版本号、迁移路径和失败回滚策略。
@@ -82,5 +88,8 @@ sidecar 可以在 manifest 内引用 artifact `AssetId`，但不得把它升级�
 ## Anti-Shortcut Constraints
 
 - 不得用路径 hash、文件名 hash、导入输出名或 VFS path 生成项目稳定 `AssetId`。
+- 不得用输出 artifact bytes、输出 path 或平台宏生成 `ArtifactId`；当前 importer 使用有效源
+  SHA-256、默认 `gltf-default-v1` profile 和固定 PC platform `"pc"`。mesh/material 使用根
+  glTF/GLB 内容 hash；外部 albedo texture sidecar 使用被引用贴图文件的内容 hash。
 - 不得把 `ResourceHandle<T>`、RHI handle、entity handle 或测试映射写入持久资产引用。
 - 不得把 `.ductmanifest` 当成项目资产数据库的替代品。

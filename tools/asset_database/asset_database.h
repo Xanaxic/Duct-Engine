@@ -1,6 +1,8 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/hash/sha256.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/resource/asset_manifest.h"
 
@@ -15,7 +17,7 @@
 
 namespace duct::asset_database {
 
-inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 2;
+inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 3;
 inline constexpr std::uint32_t kSourceMetaVersion = 1;
 
 struct SourceMeta {
@@ -31,6 +33,11 @@ struct AssetDatabaseEntry {
     std::string subassetKey{};
     std::string typeName{};
     std::string latestOutputPath{};
+    duct::core::ArtifactId artifactId{};
+    duct::core::Sha256Digest sourceContentHash{};
+    std::string importerProfile{};
+    std::string platform{};
+    std::string format{};
 };
 
 class AssetDatabase {
@@ -44,6 +51,13 @@ class AssetDatabase {
                                          std::string typeName,
                                          const std::filesystem::path& latestOutputPath)
         -> Result<duct::core::AssetId>;
+
+    [[nodiscard]] auto RecordArtifact(duct::core::AssetId assetId,
+                                      const duct::core::Sha256Digest& sourceContentHash,
+                                      std::string importerProfile, std::string platform,
+                                      std::string format,
+                                      const std::filesystem::path& latestOutputPath)
+        -> Result<duct::core::ArtifactId>;
 
     [[nodiscard]] auto GetEntries() const noexcept -> const std::vector<AssetDatabaseEntry>& {
         return entries_;

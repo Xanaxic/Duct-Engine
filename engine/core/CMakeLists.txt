@@ -11,6 +11,8 @@ add_library(duct_core STATIC
     error/result.h
     identity/guid.cpp
     identity/guid.h
+    hash/sha256.cpp
+    hash/sha256.h
     hash/stable_type_hash.h
     math/angle.h
     math/bvh.h
@@ -120,6 +122,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     error/result.h
     identity/guid.cpp
     identity/guid.h
+    hash/sha256.cpp
+    hash/sha256.h
     hash/stable_type_hash.h
     math/angle.h
     math/bvh.h

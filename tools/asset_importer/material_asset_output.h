@@ -1,8 +1,9 @@
 #pragma once
 
+#include "engine/core/error/result.h"
+#include "engine/core/hash/sha256.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/artifact_id.h"
-#include "engine/core/error/result.h"
 #include "engine/resource/asset_manifest.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/mesh_import.h"
@@ -11,9 +12,13 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace duct::asset_importer {
+
+inline constexpr std::string_view kDefaultImporterProfile = "gltf-default-v1";
+inline constexpr std::string_view kImporterPlatform = "pc";
 
 struct ProducedAssetInfo {
     duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
@@ -42,6 +47,8 @@ struct SidecarOutputResult {
 [[nodiscard]] auto BuildSidecarOutputs(const MeshImportResult& importResult,
                                        const std::filesystem::path& inputPath,
                                        const std::filesystem::path& outputMeshPath,
+                                       const duct::core::Sha256Digest& sourceContentHash,
+                                       std::string_view importerProfile,
                                        duct::asset_database::AssetDatabase& assetDatabase)
     -> Result<SidecarOutputResult>;
 
@@ -70,10 +77,5 @@ struct SidecarOutputResult {
                                        const std::filesystem::path& outputMeshPath,
                                        const std::filesystem::path& manifestOutputPath)
     -> duct::Result<duct::resource::AssetManifest>;
-
-[[nodiscard]] auto BuildImporterArtifactId(duct::core::AssetId assetId,
-                                           std::span<const std::byte> artifactBytes,
-                                           duct::resource::ManifestAssetKind kind,
-                                           std::uint32_t slot) -> duct::core::ArtifactId;
 
 } // namespace duct::asset_importer

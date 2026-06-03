@@ -255,6 +255,34 @@ namespace {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Asset database entry has invalid latestOutputPath");
         }
+        if (entry.artifactId.IsNull()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Asset database entry has null artifactId");
+        }
+        if (entry.importerProfile.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Asset database entry has empty importerProfile");
+        }
+        if (entry.platform.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Asset database entry has empty platform");
+        }
+        if (entry.format.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Asset database entry has empty format");
+        }
+        const auto expectedArtifactId = duct::core::DeriveArtifactId(
+            duct::core::ArtifactIdentityInput{.assetId = entry.assetId,
+                                              .sourceContentHash = entry.sourceContentHash,
+                                              .importerProfile = entry.importerProfile,
+                                              .subassetKey = entry.subassetKey,
+                                              .platform = entry.platform,
+                                              .format = entry.format});
+        if (entry.artifactId != expectedArtifactId) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Asset database entry artifactId does not match identity fields");
+        }
         if (!ids.insert(entry.assetId).second) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Asset database contains duplicate assetId");
@@ -555,12 +583,13 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
 
     for (auto& entry : entries_) {
         if (entry.assetId == assetId) {
-            if (entry.sourcePath != normalizedSource || entry.subassetKey != subassetKey ||
-                entry.kind != kind || entry.slot != slot || entry.typeName != typeName) {
+            if (entry.subassetKey != subassetKey || entry.kind != kind || entry.slot != slot ||
+                entry.typeName != typeName) {
                 return Result<duct::core::AssetId>::Err(
                     ErrorCode::InvalidData,
                     "Asset database entry does not match source meta identity record");
             }
+            entry.sourcePath = std::move(normalizedSource);
             entry.latestOutputPath = std::move(normalizedOutput);
             return Result<duct::core::AssetId>::Ok(assetId);
         }
@@ -576,6 +605,67 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
     entry.latestOutputPath = std::move(normalizedOutput);
     entries_.push_back(std::move(entry));
     return Result<duct::core::AssetId>::Ok(assetId);
+}
+
+auto AssetDatabase::RecordArtifact(duct::core::AssetId assetId,
+                                   const duct::core::Sha256Digest& sourceContentHash,
+                                   std::string importerProfile, std::string platform,
+                                   std::string format,
+                                   const std::filesystem::path& latestOutputPath)
+    -> Result<duct::core::ArtifactId> {
+    if (projectRoot_.empty()) {
+        return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidPath,
+                                                   "Asset database project root is required");
+    }
+    if (assetId.IsNull()) {
+        return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidData,
+                                                   "Artifact assetId must not be null");
+    }
+    if (importerProfile.empty()) {
+        return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidData,
+                                                   "Artifact importerProfile is empty");
+    }
+    if (platform.empty()) {
+        return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidData,
+                                                   "Artifact platform is empty");
+    }
+    if (format.empty()) {
+        return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidData,
+                                                   "Artifact format is empty");
+    }
+
+    auto normalizedOutputResult = NormalizePathForDatabase(projectRoot_, latestOutputPath);
+    if (normalizedOutputResult.IsErr()) {
+        return Result<duct::core::ArtifactId>::Err(normalizedOutputResult.GetError(),
+                                                   std::string(normalizedOutputResult.GetMessage()));
+    }
+    auto normalizedOutput = std::move(normalizedOutputResult).Unwrap();
+
+    for (auto& entry : entries_) {
+        if (entry.assetId != assetId) {
+            continue;
+        }
+
+        const auto artifactId = duct::core::DeriveArtifactId(duct::core::ArtifactIdentityInput{
+            .assetId = assetId,
+            .sourceContentHash = sourceContentHash,
+            .importerProfile = importerProfile,
+            .subassetKey = entry.subassetKey,
+            .platform = platform,
+            .format = format,
+        });
+
+        entry.latestOutputPath = std::move(normalizedOutput);
+        entry.artifactId = artifactId;
+        entry.sourceContentHash = sourceContentHash;
+        entry.importerProfile = std::move(importerProfile);
+        entry.platform = std::move(platform);
+        entry.format = std::move(format);
+        return Result<duct::core::ArtifactId>::Ok(artifactId);
+    }
+
+    return Result<duct::core::ArtifactId>::Err(ErrorCode::InvalidData,
+                                               "Artifact assetId is not present in database");
 }
 
 auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<AssetDatabase> {
@@ -647,7 +737,12 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
             !item["slot"].is_number_unsigned() || !item.contains("subassetKey") ||
             !item["subassetKey"].is_string() || !item.contains("typeName") ||
             !item["typeName"].is_string() || !item.contains("latestOutputPath") ||
-            !item["latestOutputPath"].is_string()) {
+            !item["latestOutputPath"].is_string() || !item.contains("artifactId") ||
+            !item["artifactId"].is_string() || !item.contains("sourceContentHash") ||
+            !item["sourceContentHash"].is_string() || !item.contains("importerProfile") ||
+            !item["importerProfile"].is_string() || !item.contains("platform") ||
+            !item["platform"].is_string() || !item.contains("format") ||
+            !item["format"].is_string()) {
             return Result<AssetDatabase>::Err(ErrorCode::InvalidData,
                                               "Asset database entry has invalid fields");
         }
@@ -659,6 +754,18 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
         auto kindResult = ParseAssetDatabaseKind(item["kind"].get<std::string>());
         if (kindResult.IsErr()) {
             return Result<AssetDatabase>::Err(kindResult.GetError(), std::string(kindResult.GetMessage()));
+        }
+        auto artifactIdResult =
+            duct::core::ParseArtifactId(item["artifactId"].get<std::string>());
+        if (artifactIdResult.IsErr()) {
+            return Result<AssetDatabase>::Err(artifactIdResult.GetError(),
+                                              std::string(artifactIdResult.GetMessage()));
+        }
+        auto sourceContentHashResult =
+            duct::core::ParseSha256Hex(item["sourceContentHash"].get<std::string>());
+        if (sourceContentHashResult.IsErr()) {
+            return Result<AssetDatabase>::Err(sourceContentHashResult.GetError(),
+                                              std::string(sourceContentHashResult.GetMessage()));
         }
         const auto slotValue = item["slot"].get<std::uint64_t>();
         if (slotValue > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())) {
@@ -674,6 +781,11 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
         entry.subassetKey = item["subassetKey"].get<std::string>();
         entry.typeName = item["typeName"].get<std::string>();
         entry.latestOutputPath = item["latestOutputPath"].get<std::string>();
+        entry.artifactId = std::move(artifactIdResult).Unwrap();
+        entry.sourceContentHash = std::move(sourceContentHashResult).Unwrap();
+        entry.importerProfile = item["importerProfile"].get<std::string>();
+        entry.platform = item["platform"].get<std::string>();
+        entry.format = item["format"].get<std::string>();
         entries.push_back(std::move(entry));
     }
 
@@ -708,6 +820,11 @@ auto WriteAssetDatabaseToJson(const AssetDatabase& database) -> Result<std::vect
         item["subassetKey"] = entry.subassetKey;
         item["typeName"] = entry.typeName;
         item["latestOutputPath"] = entry.latestOutputPath;
+        item["artifactId"] = duct::core::FormatGuid(entry.artifactId);
+        item["sourceContentHash"] = duct::core::FormatSha256Hex(entry.sourceContentHash);
+        item["importerProfile"] = entry.importerProfile;
+        item["platform"] = entry.platform;
+        item["format"] = entry.format;
         json["assets"].push_back(std::move(item));
     }
 

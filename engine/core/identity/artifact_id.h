@@ -1,14 +1,17 @@
 #pragma once
 
+#include "engine/core/hash/sha256.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/typed_guid.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace duct::core {
 
@@ -18,7 +21,7 @@ using ArtifactIdHash = TypedGuidHash<ArtifactIdTag>;
 
 struct ArtifactIdentityInput {
     AssetId assetId{};
-    std::uint64_t contentHash = 0;
+    Sha256Digest sourceContentHash{};
     std::string_view importerProfile{};
     std::string_view subassetKey{};
     std::string_view platform{};
@@ -27,64 +30,73 @@ struct ArtifactIdentityInput {
 
 namespace detail {
 
-inline constexpr std::uint64_t kFnv64Offset = 14695981039346656037ULL;
-inline constexpr std::uint64_t kFnv64Prime = 1099511628211ULL;
+inline constexpr std::string_view kArtifactIdentityDomain = "duct.artifact-id.sha256.v1";
 
-[[nodiscard]] constexpr auto Fnva64Update(std::uint64_t hash, std::byte byte) noexcept
-    -> std::uint64_t {
-    hash ^= static_cast<std::uint64_t>(static_cast<unsigned char>(byte));
-    hash *= kFnv64Prime;
-    return hash;
+inline auto AppendLe32(std::vector<std::byte>& bytes, std::uint32_t value) -> void {
+    bytes.push_back(static_cast<std::byte>(value & 0xFFU));
+    bytes.push_back(static_cast<std::byte>((value >> 8U) & 0xFFU));
+    bytes.push_back(static_cast<std::byte>((value >> 16U) & 0xFFU));
+    bytes.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
 }
 
-[[nodiscard]] constexpr auto Fnva64UpdateUint64(std::uint64_t hash, std::uint64_t value) noexcept
-    -> std::uint64_t {
+inline auto AppendGuidPayload(std::vector<std::byte>& bytes, AssetId id) -> void {
     for (int shift = 56; shift >= 0; shift -= 8) {
-        hash = Fnva64Update(hash, static_cast<std::byte>((value >> shift) & 0xFFULL));
+        bytes.push_back(static_cast<std::byte>((id.hi >> shift) & 0xFFULL));
     }
-    return hash;
+    for (int shift = 56; shift >= 0; shift -= 8) {
+        bytes.push_back(static_cast<std::byte>((id.lo >> shift) & 0xFFULL));
+    }
 }
 
-[[nodiscard]] constexpr auto Fnva64UpdateString(std::uint64_t hash,
-                                                std::string_view value) noexcept
-    -> std::uint64_t {
-    hash = Fnva64UpdateUint64(hash, static_cast<std::uint64_t>(value.size()));
-    for (char c : value) {
-        hash = Fnva64Update(hash, static_cast<std::byte>(static_cast<unsigned char>(c)));
-    }
-    return hash;
+inline auto AppendField(std::vector<std::byte>& bytes, std::uint8_t tag,
+                        std::span<const std::byte> payload) -> void {
+    bytes.push_back(static_cast<std::byte>(tag));
+    AppendLe32(bytes, static_cast<std::uint32_t>(payload.size()));
+    bytes.insert(bytes.end(), payload.begin(), payload.end());
+}
+
+inline auto AppendStringField(std::vector<std::byte>& bytes, std::uint8_t tag,
+                              std::string_view payload) -> void {
+    AppendField(bytes, tag,
+                std::as_bytes(std::span{payload.data(), static_cast<std::size_t>(payload.size())}));
 }
 
 } // namespace detail
 
-[[nodiscard]] inline constexpr auto ComputeArtifactContentHash(
-    std::span<const std::byte> bytes) noexcept -> std::uint64_t {
-    std::uint64_t hash = detail::kFnv64Offset;
-    for (std::byte byte : bytes) {
-        hash = detail::Fnva64Update(hash, byte);
-    }
-    return hash;
-}
-
-[[nodiscard]] inline constexpr auto DeriveArtifactId(const ArtifactIdentityInput& input) noexcept
+[[nodiscard]] inline auto DeriveArtifactId(const ArtifactIdentityInput& input)
     -> ArtifactId {
-    std::uint64_t hi = detail::Fnva64UpdateString(detail::kFnv64Offset, "duct.artifact.v1.hi");
-    hi = detail::Fnva64UpdateUint64(hi, input.assetId.hi);
-    hi = detail::Fnva64UpdateUint64(hi, input.assetId.lo);
-    hi = detail::Fnva64UpdateUint64(hi, input.contentHash);
-    hi = detail::Fnva64UpdateString(hi, input.importerProfile);
-    hi = detail::Fnva64UpdateString(hi, input.subassetKey);
-    hi = detail::Fnva64UpdateString(hi, input.platform);
-    hi = detail::Fnva64UpdateString(hi, input.format);
+    std::vector<std::byte> bytes;
+    bytes.reserve(160);
+    detail::AppendStringField(bytes, 0x00U, detail::kArtifactIdentityDomain);
 
-    std::uint64_t lo = detail::Fnva64UpdateString(detail::kFnv64Offset, "duct.artifact.v1.lo");
-    lo = detail::Fnva64UpdateString(lo, input.format);
-    lo = detail::Fnva64UpdateString(lo, input.platform);
-    lo = detail::Fnva64UpdateString(lo, input.subassetKey);
-    lo = detail::Fnva64UpdateString(lo, input.importerProfile);
-    lo = detail::Fnva64UpdateUint64(lo, input.contentHash);
-    lo = detail::Fnva64UpdateUint64(lo, input.assetId.lo);
-    lo = detail::Fnva64UpdateUint64(lo, input.assetId.hi);
+    std::vector<std::byte> assetIdPayload;
+    assetIdPayload.reserve(16);
+    detail::AppendGuidPayload(assetIdPayload, input.assetId);
+    detail::AppendField(bytes, 0x01U,
+                        std::span<const std::byte>{assetIdPayload.data(), assetIdPayload.size()});
+
+    detail::AppendField(bytes, 0x02U,
+                        std::span<const std::byte>{input.sourceContentHash.bytes.data(),
+                                                   input.sourceContentHash.bytes.size()});
+    detail::AppendStringField(bytes, 0x03U, input.importerProfile);
+    detail::AppendStringField(bytes, 0x04U, input.subassetKey);
+    detail::AppendStringField(bytes, 0x05U, input.platform);
+    detail::AppendStringField(bytes, 0x06U, input.format);
+
+    const auto digest = Sha256(bytes);
+
+    std::uint64_t hi = 0;
+    std::uint64_t lo = 0;
+    for (std::size_t i = 0; i < 8; ++i) {
+        hi = (hi << 8U) | static_cast<std::uint64_t>(static_cast<unsigned char>(digest.bytes[i]));
+    }
+    for (std::size_t i = 8; i < 16; ++i) {
+        lo = (lo << 8U) | static_cast<std::uint64_t>(static_cast<unsigned char>(digest.bytes[i]));
+    }
+
+    // Duct custom deterministic UUID: SHA-256 truncated to 128 bits, RFC variant, version 8.
+    hi = (hi & 0xFFFFFFFFFFFF0FFFULL) | 0x0000000000008000ULL;
+    lo = (lo & 0x3FFFFFFFFFFFFFFFULL) | 0x8000000000000000ULL;
 
     if (hi == 0 && lo == 0) {
         lo = 1;
