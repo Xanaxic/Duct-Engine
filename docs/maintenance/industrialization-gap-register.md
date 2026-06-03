@@ -1,8 +1,9 @@
 # Duct Engine Industrialization Gap Register
 
-> Status: rolling scan, first pass started 2026-06-03.
+> Status: rolling scan. First pass 2026-06-03; second pass 2026-06-03 added IG-057–IG-069 (memory-safety, determinism, concurrency, swapchain robustness, and verification-infra gaps found by a code-grounded re-audit).
 > Purpose: record global industrialization gaps before writing implementation plans.
-> Rule: this is not an implementation plan. Add findings here first; write focused plans later.
+> Rule: this is not an implementation plan. Add findings here first; write focused plans later. The ordered remediation is in `industrialization-foundation-plan.md`.
+> Convention (IG-057+): every entry carries a `Locking gate` — the test/CI gate that must land with the fix so a later change cannot silently revert it or re-freeze v0 behavior (see IG-033/034/035 for why). Backfill older entries opportunistically.
 
 ## Reading Order For Agents
 
@@ -48,6 +49,30 @@
 - Evidence: `tools/asset_importer/material_asset_output.cpp` builds `model_<slot>.ducttexture/.ductmaterial` paths and passes those output paths to `FindOrCreateAsset`.
 - Risk: changing output layout or naming policy can churn AssetIds even when source asset and subasset identity did not change.
 - Required direction: sidecar output path is artifact metadata; subasset identity must come from source asset, importer profile, material/texture semantic, and stable subasset key.
+
+### IG-057 Asset and artifact identity generation is non-deterministic
+
+- Problem: `GenerateGuidV4` seeds a thread-local Mersenne Twister from `std::random_device`, so source/project `AssetId`s and cook/import artifact identities can be minted randomly per run unless the caller already reuses an existing database entry. There is no content-addressed or namespace (UUIDv5-style) derivation path.
+- Evidence: `engine/core/identity/guid.cpp:34-42` uses `static thread_local std::mt19937_64 rng{std::random_device{}()}`; importer and asset database mint identity through random GUIDs, not source-hash-derived IDs.
+- Risk: reimporting the same source or rebuilding the same cook output can produce different IDs; builds are not reproducible; two machines/cooks cannot agree on identity; diffs and caches churn.
+- Required direction: provide deterministic derivation for both identity classes: `AssetId` from source/project identity, and `ArtifactId` from `sourceAssetId + sourceContentHash + importerProfile + subassetKey + platform/format`. Keep random v4 only for transient/editor-session identity. Couples to IG-021/IG-001.
+- Locking gate: tests that import/cook the same fixture twice and assert identical `AssetId`/`ArtifactId` values; random v4 confined to a documented allowlist.
+
+### IG-058 Persistent binary formats have no endianness contract
+
+- Problem: scene and reflected-binary writers emit native-endian integers with no endianness tag, byte-order normalization, or compile-time guard.
+- Evidence: `engine/serialization/binary_writer.cpp` `WriteU32/WriteU64` copy native bytes; `engine/scene/scene_serializer.cpp` hardcodes a little-endian magic; there is no `static_assert(std::endian::native == std::endian::little)` and no per-field swap.
+- Risk: files written on a little-endian host silently misread on a big-endian target/tool; the format claims a portability it does not have.
+- Required direction: this engine is PC-only (Windows/Linux, both little-endian), so mandate little-endian as a documented format invariant via `static_assert(std::endian::native == std::endian::little)` in writer/reader. Do not build a dual-mode endianness-tag + runtime-swap path; revisit only if a big-endian target ever becomes real.
+- Locking gate: the compile-time endianness assertion plus a committed golden-blob round-trip test.
+
+### IG-059 On-disk type hash has no collision detection
+
+- Problem: reflected serialization keys both the type registry and the on-disk type table by a 64-bit `StableTypeHash`; two distinct type names that collide are conflated, and the type name that is stored on disk is never cross-checked on read.
+- Evidence: `engine/serialization/reflection_macros.h:54` registers via `registry.Contains(StaticTypeHash())` (cannot distinguish a real duplicate from a collision); `binary_writer.cpp:137,325` key `typeIndexMap` by hash; the reader resolves purely by hash at `binary_reader.cpp:148` (`GetComponentType(typeHash)`) and ignores the stored name read at `:103-105`.
+- Risk: a future type-name collision, or a change in the hashing scheme, is undetectable even though the name needed to detect it is already on disk.
+- Required direction: detect hash collisions at registration (reject two distinct names with the same hash) and verify the on-disk stored name against the registered name on load. Complements the compile-time name-stability guard already planned for type hashing (tech-debt A1).
+- Locking gate: a registration test that forces a synthetic collision and asserts a hard error; a load test that rejects a name/hash mismatch.
 
 ## P1 - Resource Lifetime And Asset Runtime
 
@@ -121,6 +146,22 @@
 - Risk: once projects rely on these files, schema evolution can only break loading unless migration/compatibility rules exist.
 - Required direction: define migration policy, compatibility window, diagnostic behavior, and rollback expectations for persistent asset metadata.
 
+### IG-060 ResourceRegistry has no concurrency or reentrancy contract
+
+- Problem: `ResourceRegistry` mutates `pathIndex_`, `slots_`, `freeList_`, and refcounts with no lock/atomic, and a same-path `Load` issued during an in-flight load can double-count.
+- Evidence: `engine/resource/resource_registry.h:79-83` declares plain containers; `Load/FindLoaded/Unload` mutate them unguarded; no load-in-progress state separates the first load from a concurrent same-path load (`:109-124`).
+- Risk: once async loading, streaming, or editor previews touch the registry from more than one thread, the index/slot vectors race and refcounts corrupt.
+- Required direction: define and enforce the registry's threading model (single-thread-owned vs internally synchronized) and a load-in-progress state; do not let async features assume thread-safety that is not present.
+- Locking gate: a documented thread-safety contract plus a TSan test exercising concurrent `Load`/`FindLoaded`/`Unload`, or an assertion that rejects cross-thread use.
+
+### IG-061 GPU caches are unbounded with no eviction
+
+- Problem: mesh/texture/material GPU caches grow without a capacity bound or eviction policy; the only removal is `DestroyAll`.
+- Evidence: `engine/rendering/scene_renderer/gpu_mesh_cache.h`, `gpu_texture_cache.h`, and `gpu_material_cache.h` hold unbounded `unordered_map`s cleared only en masse.
+- Risk: long editor/runtime sessions with streaming or churn grow GPU memory monotonically. Distinct from IG-006 (keying/invalidation) — this is the absence of a budget/eviction policy.
+- Required direction: eviction is downstream of GPU retirement (IG-025) — destroying a cached GPU object mid-session without a fence-gated retirement queue is a use-after-free. Until that queue exists, caches may only do memory accounting + budget warnings, never direct destroy for eviction. Real bounded eviction (LRU or budget-driven) lands only after a minimal retirement queue.
+- Locking gate: first, an audit/assertion that cache code issues no direct RHI destroy for eviction; later (post-retirement) a test that churns N > capacity resources and asserts bounded residency.
+
 ## P2 - Memory, Allocation, And GPU Memory
 
 ### IG-008 Allocators exist but do not define engine allocation policy
@@ -164,6 +205,22 @@
 - Evidence: allocator implementations ignore debug names; no domain-level memory report ties allocations to asset, system, frame, or resource owner.
 - Risk: memory spikes and OOM failures will not point to an owner.
 - Required direction: add tagged allocation accounting, domain reports, and leak/peak diagnostics before relying on memory telemetry.
+
+### IG-062 CPU allocator size math has no overflow guard
+
+- Problem: pool and linear allocators compute allocation sizes and offsets with unchecked arithmetic; overflow silently under-allocates or bypasses the capacity check.
+- Evidence: `engine/core/memory/pool_allocator.cpp:26` allocates `blockStride_ * maxBlocks` with no overflow check; `engine/core/memory/linear_allocator.cpp:22-25` computes `required = alignedOffset + size + sizeof(kGuardPattern)` then tests `required > capacityBytes_`, so a wrapped `required` passes the check and the subsequent write overruns the buffer.
+- Risk: data- or caller-controlled sizes turn into heap corruption / out-of-bounds writes. This is a real latent memory-safety bug, not a v0 design gap.
+- Required direction: use checked arithmetic that rejects on overflow before allocating or writing, in all allocator size/offset math.
+- Locking gate: unit tests passing near-`SIZE_MAX` sizes that must fail cleanly, run under ASan/UBSan (IG-068).
+
+### IG-063 Pool and linear allocators have no thread-safety contract
+
+- Problem: `DefaultAllocator` is mutex-guarded, but `PoolAllocator` and `LinearAllocator` mutate their free list / offset with no synchronization and no documented single-thread ownership.
+- Evidence: `pool_allocator.cpp:51-63` and `linear_allocator.cpp:21-33` mutate `freeList_`/`usedBlocks_`/`offsetBytes_` unguarded; the headers state no threading contract while `default_allocator` does lock.
+- Risk: the inconsistency (one allocator locks, the others do not) invites silent data races when these back per-system or frame storage shared across threads.
+- Required direction: state each allocator's threading contract explicitly; either make them internally synchronized or assert/own a single thread.
+- Locking gate: documented contract plus a TSan test, or a thread-affinity assertion.
 
 ## P3 - Rendering Industrialization
 
@@ -236,6 +293,30 @@
 - Evidence: GPU integration tests use idle-before-cleanup patterns; unit tests cover only narrow handle lookup cases.
 - Risk: tests can normalize a "just WaitIdle" mental model and miss real frame-lifetime bugs.
 - Required direction: add lifecycle stress tests for no-idle teardown boundaries, in-flight retirement, descriptor churn, and stale-handle rejection.
+
+### IG-064 Swapchain treats SUBOPTIMAL as out-of-date
+
+- Problem: acquire/present collapse `VK_SUBOPTIMAL_KHR` into the `VK_ERROR_OUT_OF_DATE_KHR` recreate-and-skip path.
+- Evidence: `engine/rendering/vulkan/vk_swapchain.cpp` acquire/present treat both results identically, forcing recreation and skipping the frame.
+- Risk: a still-usable swapchain (for example, a window moved between monitors) causes an unnecessary recreate and a visible hitch instead of presenting the current frame.
+- Required direction: present the current frame on SUBOPTIMAL and defer recreation to the next frame boundary; reserve immediate recreate for OUT_OF_DATE.
+- Locking gate: documented handling; where testable, a resize/headless test asserting no frame is dropped on SUBOPTIMAL.
+
+### IG-065 Present-mode fallback assumes IMMEDIATE is available
+
+- Problem: present-mode selection falls back to `VK_PRESENT_MODE_IMMEDIATE_KHR` as a last resort, but only FIFO is guaranteed by the Vulkan spec.
+- Evidence: `engine/rendering/vulkan/vk_swapchain.cpp:43-76` returns IMMEDIATE after the FIFO check instead of always landing on the guaranteed FIFO.
+- Risk: on a device that does not expose IMMEDIATE, swapchain creation fails on the fallback path.
+- Required direction: the final fallback must be FIFO (guaranteed present); IMMEDIATE/MAILBOX only when actually advertised.
+- Locking gate: a unit test over a present-mode list lacking IMMEDIATE that asserts FIFO is chosen.
+
+### IG-066 Swapchain image count and frames-in-flight are unreconciled
+
+- Problem: the swapchain image count is chosen independently of `maxFramesInFlight`, with no reconciliation of per-frame vs per-image sync objects.
+- Evidence: `engine/rendering/vulkan/vk_swapchain.cpp:220-225` clamps image count to surface caps without relating it to the frames-in-flight used for command pools/fences/semaphores.
+- Risk: a platform returning fewer images than frames-in-flight (or vice versa) can mismatch per-image semaphores against per-frame resources.
+- Required direction: reconcile image count and frames-in-flight explicitly; size per-image and per-frame sync objects from the reconciled counts.
+- Locking gate: an assertion/test covering an image-count vs frames-in-flight mismatch.
 
 ## P4 - Execution, Policy, And Tooling
 
@@ -330,6 +411,14 @@
 - Risk: module boundaries can look real in code but remain weak in product builds, agent workflows, CI slices, and downstream game-project consumption.
 - Required direction: define build partitions such as engine-core, rendering, tools, editor, runtime, tests, and package/export targets before considering repository splits.
 
+### IG-067 VFS has no enforced concurrency contract
+
+- Problem: the VFS documents itself as not thread-safe but provides no enforcement; mount state is shared mutable.
+- Evidence: `engine/core/io/vfs.h:26` states "NOT thread-safe; caller must synchronize"; `vfs.cpp` reads `mounts_` without guards while resolve/read paths mutate transient state.
+- Risk: resource loading or tools reaching the VFS from multiple threads race silently on mounts; the contract is comment-only and easy to violate.
+- Required direction: either make the VFS internally synchronized for read paths or enforce single-thread ownership with an assertion; close the gap between documented and enforced behavior. Couples to IG-060.
+- Locking gate: a thread-affinity assertion or a TSan test over concurrent reads.
+
 ## P5 - Verification And Test Industrialization
 
 ### IG-033 Tests freeze output-path-based asset identity
@@ -415,6 +504,22 @@
 - Evidence: importer CLI integration tests exercise happy and overwrite paths; VFS tests cover normal priority fallback.
 - Risk: the riskiest tool IO and recovery behavior remains unprotected.
 - Required direction: add fault-injection tests for tmp write failure, finalize failure, stale backup/temp recovery, DB-last crash windows, Windows/Linux path aliasing, and VFS corruption/error fallback.
+
+### IG-068 No sanitizer build or CI gate
+
+- Problem: there is no ASan/UBSan/TSan preset or CI job; memory-safety and data-race bugs (IG-060, IG-062, IG-063, IG-067) cannot surface in automated runs.
+- Evidence: `CMakePresets.json` and `CMakeLists.txt` define no `-fsanitize` configuration; `.github/workflows/ci.yml` builds plain Debug on Linux GCC/Clang only.
+- Risk: the exact class of shortcut bugs this register worries about stays invisible; fixes for them cannot be proven or kept.
+- Required direction: add ASan+UBSan (and a TSan variant for the concurrency contracts) Linux presets and a CI job running the unit/integration labels under them.
+- Locking gate: the sanitizer CI job is required on PRs touching memory/resource/io.
+
+### IG-069 No coverage measurement or input fuzzing
+
+- Problem: there is no line/branch coverage instrumentation, and binary/scene deserialization, manifest/JSON parsing, and path normalization are exercised only by fixed cases.
+- Evidence: no `--coverage`/gcov/lcov configuration in CMake or CI; `tests/` contain no libFuzzer/AFL harness and negative cases are hand-crafted single inputs.
+- Risk: untested paths in persistence, identity, and allocator code are invisible, and the untrusted-input surface (malformed/adversarial files and paths) is under-tested precisely where corruption is most damaging.
+- Required direction: add an opt-in coverage preset and a non-blocking report focused first on persistence/identity/memory; add fuzz harnesses for `binary_reader`, the scene loader, manifest/JSON parsing, and path normalization, seeded from committed corpora.
+- Locking gate: coverage report produced in CI for high-risk modules; fuzz targets build in CI and run a short smoke iteration on PRs.
 
 ## Suggested Sweep Order
 
