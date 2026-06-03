@@ -17,6 +17,7 @@ add_executable(duct_test_asset_database
 
 target_link_libraries(duct_test_asset_database PRIVATE
     duct_asset_database
+    duct_test_shared
 )
 
 duct_set_target_warnings(duct_test_asset_database)

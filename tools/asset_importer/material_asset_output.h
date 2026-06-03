@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/core/error/result.h"
 #include "engine/resource/asset_manifest.h"
 #include "tools/asset_database/asset_database.h"
@@ -19,6 +20,7 @@ struct ProducedAssetInfo {
     std::uint32_t slot = 0;
     std::filesystem::path outputPath;
     duct::core::AssetId assetId{};
+    duct::core::ArtifactId artifactId{};
 };
 
 struct SidecarWritePlan {
@@ -63,9 +65,15 @@ struct SidecarOutputResult {
 /// Build the AssetManifest from import result and sidecar asset info.
 /// The caller passes the mesh AssetId, sidecar ProducedAssetInfos, and final manifest path.
 [[nodiscard]] auto BuildImportManifest(duct::core::AssetId meshAssetId,
+                                       duct::core::ArtifactId meshArtifactId,
                                        const std::vector<ProducedAssetInfo>& sidecarInfos,
                                        const std::filesystem::path& outputMeshPath,
                                        const std::filesystem::path& manifestOutputPath)
     -> duct::Result<duct::resource::AssetManifest>;
+
+[[nodiscard]] auto BuildImporterArtifactId(duct::core::AssetId assetId,
+                                           std::span<const std::byte> artifactBytes,
+                                           duct::resource::ManifestAssetKind kind,
+                                           std::uint32_t slot) -> duct::core::ArtifactId;
 
 } // namespace duct::asset_importer

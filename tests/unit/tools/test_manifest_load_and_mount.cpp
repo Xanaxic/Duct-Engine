@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -30,6 +31,48 @@ using duct::resource::ManifestDependency;
 using duct::resource::ManifestDependencyUsage;
 using duct::resource::ManifestEntry;
 using duct::resource::ManifestMountDesc;
+
+namespace {
+
+[[noreturn]] void FailCheck(const char* expression, const char* file, int line) {
+    std::fprintf(stderr, "Check failed: %s (%s:%d)\n", expression, file, line);
+    std::exit(1);
+}
+
+void Check(bool condition, const char* expression, const char* file, int line) {
+    if (!condition) {
+        FailCheck(expression, file, line);
+    }
+}
+
+template <typename T>
+void CheckOk(const duct::Result<T>& result, const char* expression, const char* file, int line) {
+    if (result.IsErr()) {
+        std::fprintf(stderr, "Check failed: %s (%s:%d): %s\n", expression, file, line,
+                     std::string(result.GetMessage()).c_str());
+        std::exit(1);
+    }
+}
+
+void CheckOk(const duct::Result<void>& result, const char* expression, const char* file, int line) {
+    if (result.IsErr()) {
+        std::fprintf(stderr, "Check failed: %s (%s:%d): %s\n", expression, file, line,
+                     std::string(result.GetMessage()).c_str());
+        std::exit(1);
+    }
+}
+
+void RunTest(const char* name, void (*test)()) {
+    std::fprintf(stderr, "[manifest-load-mount] %s\n", name);
+    test();
+}
+
+} // namespace
+
+#define DUCT_TEST_CHECK(expression) Check((expression), #expression, __FILE__, __LINE__)
+#define DUCT_TEST_CHECK_OK(result) CheckOk((result), #result, __FILE__, __LINE__)
+#undef assert
+#define assert(expression) DUCT_TEST_CHECK(expression)
 
 static auto MakeTestAssetId(std::uint64_t hi, std::uint64_t lo) -> AssetId {
     return AssetId{hi, lo};
@@ -133,7 +176,7 @@ static void TestFullPipelineExplicitVirtualRoot() {
 
     auto result = duct::asset_manifest_io::LoadAndMountManifest(
         vfs, registry, "/data/model.ductmanifest", &overrideDesc);
-    assert(result.IsOk());
+    DUCT_TEST_CHECK_OK(result);
     auto mountInfo = std::move(result).Unwrap();
 
     assert(mountInfo.registeredCount == 3);
@@ -512,18 +555,18 @@ static void TestNoLeadingSlashNormalized() {
 }
 
 int main() {
-    TestFullPipelineExplicitVirtualRoot();
-    TestAutoDerivedVirtualRoot();
-    TestManifestAtRootLevel();
-    TestVfsFileNotFound();
-    TestInvalidJsonInVfs();
-    TestManifestWithNullRoot();
-    TestInvalidManifestVersion();
-    TestEmptyManifestFile();
-    TestOverrideDescInvalidVirtualRoot();
-    TestTrailingSlashOnManifestPath();
-    TestNestedMultiLevelPath();
-    TestBackslashNormalized();
-    TestNoLeadingSlashNormalized();
+    RunTest("TestFullPipelineExplicitVirtualRoot", TestFullPipelineExplicitVirtualRoot);
+    RunTest("TestAutoDerivedVirtualRoot", TestAutoDerivedVirtualRoot);
+    RunTest("TestManifestAtRootLevel", TestManifestAtRootLevel);
+    RunTest("TestVfsFileNotFound", TestVfsFileNotFound);
+    RunTest("TestInvalidJsonInVfs", TestInvalidJsonInVfs);
+    RunTest("TestManifestWithNullRoot", TestManifestWithNullRoot);
+    RunTest("TestInvalidManifestVersion", TestInvalidManifestVersion);
+    RunTest("TestEmptyManifestFile", TestEmptyManifestFile);
+    RunTest("TestOverrideDescInvalidVirtualRoot", TestOverrideDescInvalidVirtualRoot);
+    RunTest("TestTrailingSlashOnManifestPath", TestTrailingSlashOnManifestPath);
+    RunTest("TestNestedMultiLevelPath", TestNestedMultiLevelPath);
+    RunTest("TestBackslashNormalized", TestBackslashNormalized);
+    RunTest("TestNoLeadingSlashNormalized", TestNoLeadingSlashNormalized);
     return 0;
 }

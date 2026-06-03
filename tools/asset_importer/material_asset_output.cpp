@@ -16,6 +16,48 @@ namespace duct::asset_importer {
 
 namespace {
 
+constexpr std::string_view kImporterProfile = "duct.asset_importer.gltf-assimp.v1";
+
+[[nodiscard]] auto ImporterPlatformName() noexcept -> std::string_view {
+#if defined(DUCT_PLATFORM_WINDOWS)
+    return "windows";
+#elif defined(DUCT_PLATFORM_LINUX)
+    return "linux";
+#else
+    return "unknown";
+#endif
+}
+
+[[nodiscard]] auto ArtifactFormatName(duct::resource::ManifestAssetKind kind)
+    -> std::string_view {
+    switch (kind) {
+    case duct::resource::ManifestAssetKind::Mesh:
+        return "ductmesh.v1";
+    case duct::resource::ManifestAssetKind::Material:
+        return "ductmaterial.v1";
+    case duct::resource::ManifestAssetKind::AlbedoTexture:
+        return "ducttexture.v1";
+    case duct::resource::ManifestAssetKind::Unknown:
+        break;
+    }
+    return "unknown";
+}
+
+[[nodiscard]] auto ArtifactSubassetKey(duct::resource::ManifestAssetKind kind,
+                                       std::uint32_t slot) -> std::string {
+    switch (kind) {
+    case duct::resource::ManifestAssetKind::Mesh:
+        return {};
+    case duct::resource::ManifestAssetKind::Material:
+        return "material:" + std::to_string(slot);
+    case duct::resource::ManifestAssetKind::AlbedoTexture:
+        return "albedo:" + std::to_string(slot);
+    case duct::resource::ManifestAssetKind::Unknown:
+        break;
+    }
+    return "unknown:" + std::to_string(slot);
+}
+
 [[nodiscard]] auto HexDigitValue(char c) noexcept -> int {
     if (c >= '0' && c <= '9') {
         return c - '0';
@@ -89,6 +131,21 @@ namespace {
 }
 
 } // namespace
+
+auto BuildImporterArtifactId(duct::core::AssetId assetId,
+                             std::span<const std::byte> artifactBytes,
+                             duct::resource::ManifestAssetKind kind,
+                             std::uint32_t slot) -> duct::core::ArtifactId {
+    const auto subassetKey = ArtifactSubassetKey(kind, slot);
+    return duct::core::DeriveArtifactId(duct::core::ArtifactIdentityInput{
+        .assetId = assetId,
+        .contentHash = duct::core::ComputeArtifactContentHash(artifactBytes),
+        .importerProfile = kImporterProfile,
+        .subassetKey = subassetKey,
+        .platform = ImporterPlatformName(),
+        .format = ArtifactFormatName(kind),
+    });
+}
 
 auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::string& uri)
     -> Result<std::filesystem::path> {
@@ -245,7 +302,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 auto texOutputPath = MakeSidecarOutputPath(outputMeshPath, slot, "texture");
 
                 auto textureIdResult = assetDatabase.FindOrCreateAsset(
-                    texturePath, duct::resource::ManifestAssetKind::AlbedoTexture, slot,
+                    inputPath, duct::resource::ManifestAssetKind::AlbedoTexture, slot,
                     std::string(duct::resource::ResourceTraits<
                                 duct::resource::TextureResource>::GetTypeName()),
                     texOutputPath);
@@ -255,16 +312,21 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 }
                 albedoAssetId = textureIdResult.Unwrap();
 
+                auto texBytes = std::move(writeResult).Unwrap();
+                auto texArtifactId = BuildImporterArtifactId(
+                    albedoAssetId, std::span<const std::byte>{texBytes.data(), texBytes.size()},
+                    duct::resource::ManifestAssetKind::AlbedoTexture, slot);
+
                 SidecarWritePlan texPlan;
                 texPlan.finalPath = texOutputPath;
                 texPlan.tempPath = texOutputPath;
                 texPlan.tempPath += ".tmp";
-                texPlan.bytes = std::move(writeResult).Unwrap();
+                texPlan.bytes = std::move(texBytes);
                 result.plans.push_back(std::move(texPlan));
 
                 result.assetInfos.push_back(
                     ProducedAssetInfo{duct::resource::ManifestAssetKind::AlbedoTexture, slot,
-                                      texOutputPath, albedoAssetId});
+                                      texOutputPath, albedoAssetId, texArtifactId});
             }
         }
 
@@ -294,6 +356,9 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                                                     std::string(materialIdResult.GetMessage()));
         }
         auto matAssetId = materialIdResult.Unwrap();
+        auto matArtifactId = BuildImporterArtifactId(
+            matAssetId, std::span<const std::byte>{matBytes.data(), matBytes.size()},
+            duct::resource::ManifestAssetKind::Material, slot);
 
         SidecarWritePlan matPlan;
         matPlan.finalPath = matOutputPath;
@@ -303,7 +368,8 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
         result.plans.push_back(std::move(matPlan));
 
         result.assetInfos.push_back(ProducedAssetInfo{duct::resource::ManifestAssetKind::Material,
-                                                      slot, matOutputPath, matAssetId});
+                                                      slot, matOutputPath, matAssetId,
+                                                      matArtifactId});
     }
 
     return Result<SidecarOutputResult>::Ok(std::move(result));
@@ -316,6 +382,7 @@ auto MakeManifestOutputPath(const std::filesystem::path& meshOutputPath) -> std:
 }
 
 auto BuildImportManifest(duct::core::AssetId meshAssetId,
+                         duct::core::ArtifactId meshArtifactId,
                          const std::vector<ProducedAssetInfo>& sidecarInfos,
                          const std::filesystem::path& outputMeshPath,
                          const std::filesystem::path& manifestOutputPath)
@@ -372,7 +439,7 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
     };
 
     AssetManifest manifest;
-    manifest.manifestVersion = 2;
+    manifest.manifestVersion = 3;
 
     // 1. Mesh entry
     {
@@ -383,6 +450,7 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
         }
         ManifestEntry meshEntry;
         meshEntry.assetId = meshAssetId;
+        meshEntry.artifactId = meshArtifactId;
         meshEntry.typeName = std::string(
             duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         meshEntry.path = std::move(meshPathResult).Unwrap();
@@ -401,6 +469,7 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
 
         ManifestEntry entry;
         entry.assetId = info.assetId;
+        entry.artifactId = info.artifactId;
         entry.path = std::move(relPathResult).Unwrap();
         entry.kind = info.kind;
         entry.slot = info.slot;

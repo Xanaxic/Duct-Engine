@@ -1,4 +1,5 @@
-#include "engine/core/identity/guid.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "material_asset_output.h"
@@ -521,27 +522,6 @@ auto main(int argc, char* argv[]) -> int {
 
     auto& sidecarData = sidecarResult.Unwrap();
 
-    // Build manifest
-    auto manifestPath = duct::asset_importer::MakeManifestOutputPath(outputPath);
-
-    auto manifestResult = duct::asset_importer::BuildImportManifest(
-        meshAssetId, sidecarData.assetInfos, outputPath, manifestPath);
-    if (manifestResult.IsErr()) {
-        std::fprintf(stderr, "Error building manifest [%s]: %s\n",
-                     ErrorCodeName(manifestResult.GetError()),
-                     std::string(manifestResult.GetMessage()).c_str());
-        return 1;
-    }
-    auto manifest = std::move(manifestResult).Unwrap();
-
-    auto manifestJsonResult = duct::asset_manifest_io::WriteManifestToJson(manifest);
-    if (manifestJsonResult.IsErr()) {
-        std::fprintf(stderr, "Error writing manifest [%s]: %s\n",
-                     ErrorCodeName(manifestJsonResult.GetError()),
-                     std::string(manifestJsonResult.GetMessage()).c_str());
-        return 1;
-    }
-
     auto assetDatabaseJsonResult = duct::asset_database::WriteAssetDatabaseToJson(assetDatabase);
     if (assetDatabaseJsonResult.IsErr()) {
         std::fprintf(stderr, "Error writing asset database [%s]: %s\n",
@@ -558,6 +538,31 @@ auto main(int argc, char* argv[]) -> int {
                      std::string(meshWriteResult.GetMessage()).c_str());
         return 1;
     }
+    auto meshBytes = std::move(meshWriteResult).Unwrap();
+    const auto meshArtifactId = duct::asset_importer::BuildImporterArtifactId(
+        meshAssetId, std::span<const std::byte>{meshBytes.data(), meshBytes.size()},
+        duct::resource::ManifestAssetKind::Mesh, 0);
+
+    // Build manifest after mesh bytes are available so ArtifactId is derived from content.
+    auto manifestPath = duct::asset_importer::MakeManifestOutputPath(outputPath);
+
+    auto manifestResult = duct::asset_importer::BuildImportManifest(
+        meshAssetId, meshArtifactId, sidecarData.assetInfos, outputPath, manifestPath);
+    if (manifestResult.IsErr()) {
+        std::fprintf(stderr, "Error building manifest [%s]: %s\n",
+                     ErrorCodeName(manifestResult.GetError()),
+                     std::string(manifestResult.GetMessage()).c_str());
+        return 1;
+    }
+    auto manifest = std::move(manifestResult).Unwrap();
+
+    auto manifestJsonResult = duct::asset_manifest_io::WriteManifestToJson(manifest);
+    if (manifestJsonResult.IsErr()) {
+        std::fprintf(stderr, "Error writing manifest [%s]: %s\n",
+                     ErrorCodeName(manifestJsonResult.GetError()),
+                     std::string(manifestJsonResult.GetMessage()).c_str());
+        return 1;
+    }
 
     // Collect all write plans
     std::vector<WritePlan> allPlans;
@@ -568,7 +573,7 @@ auto main(int argc, char* argv[]) -> int {
         meshPlan.tempPath = outputPath;
         meshPlan.tempPath += ".tmp";
         meshPlan.finalPath = outputPath;
-        meshPlan.bytes = std::move(meshWriteResult).Unwrap();
+        meshPlan.bytes = std::move(meshBytes);
         meshPlan.label = "mesh";
         meshPlan.slot = 0;
         allPlans.push_back(std::move(meshPlan));

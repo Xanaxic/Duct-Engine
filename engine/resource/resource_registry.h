@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
@@ -75,18 +76,22 @@ private:
     [[nodiscard]] auto ValidateHandle(std::uint32_t handleIndex,
                                        std::uint32_t generation) const
         -> Result<std::uint32_t>;
+    void CheckOwnerThread() const noexcept;
 
     duct::io::VFS* vfs_ = nullptr;
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> freeList_;
     std::unordered_map<std::string, std::uint32_t> pathIndex_;
     std::size_t loadedCount_ = 0;
+    std::thread::id ownerThread_;
 };
 
 // ── Template implementations ──
 
 template <typename T>
 auto ResourceRegistry::Load(std::string_view path) -> Result<ResourceHandle<T>> {
+    CheckOwnerThread();
+
     static_assert(std::is_base_of_v<ResourceBase, T>,
                   "Resource type T must inherit from ResourceBase");
     static_assert(std::is_move_constructible_v<T>,
@@ -174,6 +179,8 @@ auto ResourceRegistry::Load(std::string_view path) -> Result<ResourceHandle<T>> 
 template <typename T>
 auto ResourceRegistry::RegisterLoaded(std::string_view path, T resource)
     -> Result<ResourceHandle<T>> {
+    CheckOwnerThread();
+
     static_assert(std::is_base_of_v<ResourceBase, T>,
                   "Resource type T must inherit from ResourceBase");
     static_assert(std::is_move_constructible_v<T>,
@@ -235,6 +242,8 @@ auto ResourceRegistry::RegisterLoaded(std::string_view path, T resource)
 template <typename T>
 auto ResourceRegistry::FindLoaded(std::string_view path) const
     -> Result<ResourceHandle<T>> {
+    CheckOwnerThread();
+
     static_assert(std::is_base_of_v<ResourceBase, T>,
                   "Resource type T must inherit from ResourceBase");
 
@@ -272,6 +281,8 @@ auto ResourceRegistry::FindLoaded(std::string_view path) const
 
 template <typename T>
 auto ResourceRegistry::Get(ResourceHandle<T> handle) -> Result<std::reference_wrapper<T>> {
+    CheckOwnerThread();
+
     static_assert(std::is_base_of_v<ResourceBase, T>,
                   "Resource type T must inherit from ResourceBase");
 
@@ -306,6 +317,8 @@ auto ResourceRegistry::Get(ResourceHandle<T> handle) -> Result<std::reference_wr
 template <typename T>
 auto ResourceRegistry::Get(ResourceHandle<T> handle) const
     -> Result<std::reference_wrapper<const T>> {
+    CheckOwnerThread();
+
     static_assert(std::is_base_of_v<ResourceBase, T>,
                   "Resource type T must inherit from ResourceBase");
 
@@ -339,6 +352,8 @@ auto ResourceRegistry::Get(ResourceHandle<T> handle) const
 
 template <typename T>
 auto ResourceRegistry::IsValid(ResourceHandle<T> handle) const noexcept -> bool {
+    CheckOwnerThread();
+
     if (handle.IsNull()) {
         return false;
     }
@@ -358,6 +373,8 @@ auto ResourceRegistry::IsValid(ResourceHandle<T> handle) const noexcept -> bool 
 
 template <typename T>
 auto ResourceRegistry::Unload(ResourceHandle<T> handle) -> Result<void> {
+    CheckOwnerThread();
+
     static_assert(std::is_base_of_v<ResourceBase, T>,
                   "Resource type T must inherit from ResourceBase");
 

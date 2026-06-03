@@ -1,8 +1,10 @@
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/artifact_id.h"
 
 #include <cassert>
 #include <cstddef>
 #include <string>
+#include <type_traits>
 
 static void TestAssetIdNull() {
     auto null = duct::core::AssetId::Null();
@@ -37,6 +39,11 @@ static void TestAssetIdHash() {
 
 static void TestAssetIdSizeof() {
     static_assert(sizeof(duct::core::AssetId) == 16, "AssetId must be 16 bytes");
+    static_assert(sizeof(duct::core::ArtifactId) == 16, "ArtifactId must be 16 bytes");
+    static_assert(!std::is_convertible_v<duct::core::ArtifactId, duct::core::AssetId>,
+                  "ArtifactId must not be implicitly convertible to AssetId");
+    static_assert(!std::is_convertible_v<duct::core::AssetId, duct::core::ArtifactId>,
+                  "AssetId must not be implicitly convertible to ArtifactId");
 }
 
 static void TestAssetIdUuidFormat() {
@@ -44,16 +51,16 @@ static void TestAssetIdUuidFormat() {
     const std::string text = duct::core::FormatGuid(id);
     assert(text == "550e8400-e29b-41d4-a716-446655440000");
 
-    auto parseResult = duct::core::ParseGuid(text);
+    auto parseResult = duct::core::ParseAssetId(text);
     assert(parseResult.IsOk());
     assert(parseResult.Unwrap() == id);
 
-    auto badCompact = duct::core::ParseGuid("550E8400E29B41D4A716446655440000");
+    auto badCompact = duct::core::ParseAssetId("550E8400E29B41D4A716446655440000");
     assert(badCompact.IsErr());
 }
 
 static void TestGeneratedAssetIdIsUuidV4() {
-    const auto id = duct::core::GenerateGuidV4();
+    const auto id = duct::core::GenerateAssetIdV4();
     assert(!id.IsNull());
 
     const std::string text = duct::core::FormatGuid(id);

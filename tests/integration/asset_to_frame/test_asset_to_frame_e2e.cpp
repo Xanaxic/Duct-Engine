@@ -222,9 +222,9 @@ void TestAssetToFrameCpuE2E() {
     assert(tempDirResult.IsOk());
     auto tempDir = std::move(tempDirResult).Unwrap();
 
-    const auto meshId = duct::core::GenerateGuidV4();
-    const auto textureId = duct::core::GenerateGuidV4();
-    const auto materialId = duct::core::GenerateGuidV4();
+    const auto meshId = duct::core::GenerateAssetIdV4();
+    const auto textureId = duct::core::GenerateAssetIdV4();
+    const auto materialId = duct::core::GenerateAssetIdV4();
 
     auto mesh = MakeTriangleMesh();
     auto texture = MakeTexture();

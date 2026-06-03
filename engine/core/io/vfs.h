@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace duct::io {
@@ -33,13 +35,29 @@ struct MountDesc {
 /// - Backslash input is normalized to forward slash internally.
 class VFS {
   public:
-    VFS() = default;
+    VFS() : ownerThread_(std::this_thread::get_id()) {}
     ~VFS() = default;
 
     VFS(const VFS&) = delete;
     VFS& operator=(const VFS&) = delete;
-    VFS(VFS&&) = default;
-    VFS& operator=(VFS&&) = default;
+    VFS(VFS&& other) noexcept
+        : mounts_(std::move(other.mounts_))
+        , nextInsertionOrder_(other.nextInsertionOrder_)
+        , ownerThread_(std::this_thread::get_id()) {
+        other.nextInsertionOrder_ = 0;
+        other.ownerThread_ = std::this_thread::get_id();
+    }
+    VFS& operator=(VFS&& other) noexcept {
+        if (this != &other) {
+            mounts_ = std::move(other.mounts_);
+            nextInsertionOrder_ = other.nextInsertionOrder_;
+            ownerThread_ = std::this_thread::get_id();
+
+            other.nextInsertionOrder_ = 0;
+            other.ownerThread_ = std::this_thread::get_id();
+        }
+        return *this;
+    }
 
     /// Mount a physical directory at a virtual root.
     /// Multiple mounts may share the same virtualRoot; they are resolved by priority.
@@ -81,6 +99,9 @@ class VFS {
 
     std::vector<MountEntry> mounts_;
     std::size_t nextInsertionOrder_ = 0;
+    std::thread::id ownerThread_;
+
+    void CheckOwnerThread() const noexcept;
 
     /// Find all mount entries that match the given normalized virtual path,
     /// in priority order (highest first, then first-mounted for same priority).

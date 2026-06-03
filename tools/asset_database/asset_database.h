@@ -9,18 +9,26 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace duct::asset_database {
 
-inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 1;
+inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 2;
+inline constexpr std::uint32_t kSourceMetaVersion = 1;
+
+struct SourceMeta {
+    duct::core::AssetId assetId{};
+    std::unordered_map<std::string, duct::core::AssetId> subassets;
+};
 
 struct AssetDatabaseEntry {
     duct::core::AssetId assetId{};
     std::string sourcePath{};
     duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
     std::uint32_t slot = 0;
+    std::string subassetKey{};
     std::string typeName{};
     std::string latestOutputPath{};
 };
@@ -29,6 +37,8 @@ class AssetDatabase {
   public:
     AssetDatabase() = default;
 
+    /// Resolve a project-stable AssetId from <source>.ductmeta and record this DB as a rebuildable
+    /// index. latestOutputPath is mutable metadata and never participates in identity.
     [[nodiscard]] auto FindOrCreateAsset(const std::filesystem::path& sourcePath,
                                          duct::resource::ManifestAssetKind kind, std::uint32_t slot,
                                          std::string typeName,
@@ -54,5 +64,13 @@ class AssetDatabase {
     -> Result<AssetDatabase>;
 [[nodiscard]] auto WriteAssetDatabaseToJson(const AssetDatabase& database)
     -> Result<std::vector<std::byte>>;
+
+[[nodiscard]] auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMeta>;
+[[nodiscard]] auto WriteSourceMeta(const std::filesystem::path& sourcePath, const SourceMeta& meta)
+    -> Result<void>;
+[[nodiscard]] auto LoadOrCreateSourceMeta(const std::filesystem::path& sourcePath)
+    -> Result<SourceMeta>;
+[[nodiscard]] auto SourceMetaPathFor(const std::filesystem::path& sourcePath)
+    -> std::filesystem::path;
 
 } // namespace duct::asset_database

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/core/error/result.h"
 
 #include <cstddef>
@@ -32,6 +33,7 @@ enum class ManifestDependencyUsage : std::uint8_t {
 
 struct ManifestEntry {
     duct::core::AssetId assetId{};
+    duct::core::ArtifactId artifactId{};
     std::string typeName{};
     std::string path{};
     ManifestAssetKind kind = ManifestAssetKind::Unknown;

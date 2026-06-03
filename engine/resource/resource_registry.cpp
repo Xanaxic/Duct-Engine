@@ -4,7 +4,8 @@
 
 namespace duct::resource {
 
-ResourceRegistry::ResourceRegistry(duct::io::VFS& vfs) : vfs_(&vfs) {}
+ResourceRegistry::ResourceRegistry(duct::io::VFS& vfs)
+    : vfs_(&vfs), ownerThread_(std::this_thread::get_id()) {}
 
 ResourceRegistry::~ResourceRegistry() = default;
 
@@ -13,9 +14,11 @@ ResourceRegistry::ResourceRegistry(ResourceRegistry&& other) noexcept
     , slots_(std::move(other.slots_))
     , freeList_(std::move(other.freeList_))
     , pathIndex_(std::move(other.pathIndex_))
-    , loadedCount_(other.loadedCount_) {
+    , loadedCount_(other.loadedCount_)
+    , ownerThread_(std::this_thread::get_id()) {
     other.vfs_ = nullptr;
     other.loadedCount_ = 0;
+    other.ownerThread_ = std::this_thread::get_id();
 }
 
 ResourceRegistry& ResourceRegistry::operator=(ResourceRegistry&& other) noexcept {
@@ -25,20 +28,27 @@ ResourceRegistry& ResourceRegistry::operator=(ResourceRegistry&& other) noexcept
         freeList_ = std::move(other.freeList_);
         pathIndex_ = std::move(other.pathIndex_);
         loadedCount_ = other.loadedCount_;
+        ownerThread_ = std::this_thread::get_id();
 
         other.vfs_ = nullptr;
         other.loadedCount_ = 0;
+        other.ownerThread_ = std::this_thread::get_id();
     }
     return *this;
 }
 
-auto ResourceRegistry::GetLoadedCount() const noexcept -> std::size_t { return loadedCount_; }
+auto ResourceRegistry::GetLoadedCount() const noexcept -> std::size_t {
+    CheckOwnerThread();
+    return loadedCount_;
+}
 
 auto ResourceRegistry::GetSlotCount() const noexcept -> std::size_t {
+    CheckOwnerThread();
     return slots_.size();
 }
 
 auto ResourceRegistry::GetVFS() noexcept -> duct::io::VFS& {
+    CheckOwnerThread();
     DUCT_ASSERT(vfs_ != nullptr, "ResourceRegistry::GetVFS called on moved-from registry");
     return *vfs_;
 }
@@ -119,6 +129,11 @@ auto ResourceRegistry::ValidateHandle(std::uint32_t handleIndex,
     }
 
     return Result<std::uint32_t>::Ok(slotIdx);
+}
+
+void ResourceRegistry::CheckOwnerThread() const noexcept {
+    DUCT_ASSERT(std::this_thread::get_id() == ownerThread_,
+                "ResourceRegistry: cross-thread access detected");
 }
 
 } // namespace duct::resource

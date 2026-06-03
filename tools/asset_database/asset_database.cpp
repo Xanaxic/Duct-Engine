@@ -1,13 +1,16 @@
 #include "tools/asset_database/asset_database.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/core/identity/guid.h"
+#include "engine/core/hash/crc32.h"
 #include "engine/resource/asset_manifest_internal.h"
 
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 #include <limits>
+#include <map>
+#include <sstream>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -78,18 +81,19 @@ namespace {
     return Result<std::string>::Ok(relative.generic_string());
 }
 
-[[nodiscard]] auto ReadFileBytes(const std::filesystem::path& path)
+[[nodiscard]] auto ReadFileBytes(const std::filesystem::path& path, std::string_view label)
     -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-                                                   "Asset database file not found");
+                                                   std::string(label) + " file not found");
     }
 
     const auto size = file.tellg();
     if (size < 0) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Failed to read asset database size");
+                                                   "Failed to read " + std::string(label) +
+                                                       " size");
     }
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
@@ -97,9 +101,51 @@ namespace {
     file.read(reinterpret_cast<char*>(bytes.data()), size);
     if (!file.good() && !file.eof()) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Failed to read asset database bytes");
+                                                   "Failed to read " + std::string(label) +
+                                                       " bytes");
     }
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
+}
+
+[[nodiscard]] auto WriteFileBytes(const std::filesystem::path& path, std::span<const std::byte> bytes)
+    -> Result<void> {
+    const auto parent = path.parent_path();
+    std::error_code ec;
+    if (!parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+        if (ec) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "Failed to create sidecar directory: " + ec.message());
+        }
+    }
+
+    auto tempPath = path;
+    tempPath += ".tmp";
+    {
+        std::ofstream file(tempPath, std::ios::binary | std::ios::trunc);
+        if (!file) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "Failed to open sidecar temp file: " + tempPath.string());
+        }
+        file.write(reinterpret_cast<const char*>(bytes.data()),
+                   static_cast<std::streamsize>(bytes.size()));
+        if (!file.good()) {
+            return Result<void>::Err(ErrorCode::Unknown,
+                                     "Failed to write sidecar temp file: " + tempPath.string());
+        }
+    }
+
+    std::filesystem::rename(tempPath, path, ec);
+    if (ec) {
+        std::filesystem::remove(path, ec);
+        ec.clear();
+        std::filesystem::rename(tempPath, path, ec);
+        if (ec) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "Failed to finalize sidecar file: " + ec.message());
+        }
+    }
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto ParseAssetDatabaseKind(std::string_view kind)
@@ -135,10 +181,24 @@ namespace {
     }
 }
 
-[[nodiscard]] auto EntryKey(const std::string& sourcePath, duct::resource::ManifestAssetKind kind,
-                            std::uint32_t slot, const std::string& outputPath) -> std::string {
-    return sourcePath + "|" + std::string(AssetDatabaseKindName(kind)) + "|" +
-           std::to_string(slot) + "|" + outputPath;
+[[nodiscard]] auto SemanticSubassetKey(duct::resource::ManifestAssetKind kind, std::uint32_t slot)
+    -> std::string {
+    switch (kind) {
+    case duct::resource::ManifestAssetKind::Mesh:
+        return {};
+    case duct::resource::ManifestAssetKind::Material:
+        return "material:" + std::to_string(slot);
+    case duct::resource::ManifestAssetKind::AlbedoTexture:
+        return "albedo:" + std::to_string(slot);
+    case duct::resource::ManifestAssetKind::Unknown:
+    default:
+        return "unknown:" + std::to_string(slot);
+    }
+}
+
+[[nodiscard]] auto EntryKey(const std::string& sourcePath, const std::string& subassetKey)
+    -> std::string {
+    return sourcePath + "|" + subassetKey;
 }
 
 [[nodiscard]] auto DatabaseRootForFile(const std::filesystem::path& databasePath)
@@ -152,6 +212,11 @@ namespace {
         return false;
     }
     return IsRelativeProjectPath(std::filesystem::path(path).lexically_normal());
+}
+
+[[nodiscard]] auto IsValidSubassetKey(std::string_view key) -> bool {
+    return key.find('|') == std::string_view::npos && key.find('\\') == std::string_view::npos &&
+           key.find('/') == std::string_view::npos;
 }
 
 [[nodiscard]] auto ValidateEntries(const std::vector<AssetDatabaseEntry>& entries) -> Result<void> {
@@ -170,6 +235,10 @@ namespace {
         if (entry.kind == duct::resource::ManifestAssetKind::Unknown) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Asset database entry has unknown kind");
+        }
+        if (!IsValidSubassetKey(entry.subassetKey)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Asset database entry has invalid subassetKey");
         }
         if (entry.typeName.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -190,18 +259,207 @@ namespace {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Asset database contains duplicate assetId");
         }
-        if (!keys.insert(EntryKey(entry.sourcePath, entry.kind, entry.slot, entry.latestOutputPath))
-                 .second) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Asset database contains duplicate source/kind/slot/output key");
+        if (!keys.insert(EntryKey(entry.sourcePath, entry.subassetKey)).second) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Asset database contains duplicate source/subasset key");
         }
     }
 
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto HexCrc32(std::uint32_t crc) -> std::string {
+    std::ostringstream out;
+    out << "crc32:" << std::hex << std::nouppercase << std::setw(8) << std::setfill('0') << crc;
+    return out.str();
+}
+
+[[nodiscard]] auto JsonBytes(std::string_view text) -> std::vector<std::byte> {
+    std::vector<std::byte> bytes(text.size());
+    std::memcpy(bytes.data(), text.data(), text.size());
+    return bytes;
+}
+
+[[nodiscard]] auto BuildSourceMetaPayload(const SourceMeta& meta) -> nlohmann::ordered_json {
+    nlohmann::ordered_json payload;
+    payload["metaVersion"] = kSourceMetaVersion;
+    payload["assetId"] = duct::core::FormatGuid(meta.assetId);
+    nlohmann::ordered_json subassets = nlohmann::ordered_json::object();
+
+    std::map<std::string, duct::core::AssetId> sorted(meta.subassets.begin(), meta.subassets.end());
+    for (const auto& [key, id] : sorted) {
+        subassets[key] = duct::core::FormatGuid(id);
+    }
+    payload["subassets"] = std::move(subassets);
+    return payload;
+}
+
+[[nodiscard]] auto SourceMetaChecksum(const SourceMeta& meta) -> std::string {
+    const auto payloadText = BuildSourceMetaPayload(meta).dump();
+    const auto payloadBytes = std::as_bytes(std::span{payloadText.data(), payloadText.size()});
+    return HexCrc32(duct::core::Crc32(payloadBytes));
+}
+
+[[nodiscard]] auto ParseSourceMetaFromJson(std::span<const std::byte> bytes) -> Result<SourceMeta> {
+    if (bytes.empty()) {
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Source meta JSON is empty");
+    }
+
+    nlohmann::json json;
+    try {
+        json = nlohmann::json::parse(reinterpret_cast<const char*>(bytes.data()),
+                                     reinterpret_cast<const char*>(bytes.data() + bytes.size()));
+    } catch (const nlohmann::json::parse_error& e) {
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                       "Invalid source meta JSON: " + std::string(e.what()));
+    }
+
+    if (!json.is_object() || !json.contains("metaVersion") ||
+        !json["metaVersion"].is_number_unsigned()) {
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                       "Unsupported source metaVersion");
+    }
+    if (json["metaVersion"].get<std::uint64_t>() != kSourceMetaVersion) {
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                       "Unsupported source metaVersion");
+    }
+    if (!json.contains("assetId") || !json["assetId"].is_string() ||
+        !json.contains("subassets") || !json["subassets"].is_object() ||
+        !json.contains("checksum") || !json["checksum"].is_string()) {
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                       "Source meta entry has invalid fields");
+    }
+
+    auto idResult = duct::core::ParseAssetId(json["assetId"].get<std::string>());
+    if (idResult.IsErr()) {
+        return Result<SourceMeta>::Err(idResult.GetError(), std::string(idResult.GetMessage()));
+    }
+
+    SourceMeta meta;
+    meta.assetId = std::move(idResult).Unwrap();
+    if (meta.assetId.IsNull()) {
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Source meta assetId is null");
+    }
+
+    for (auto it = json["subassets"].begin(); it != json["subassets"].end(); ++it) {
+        if (!it.value().is_string() || !IsValidSubassetKey(it.key())) {
+            return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                           "Source meta subasset entry is invalid");
+        }
+        auto subassetIdResult = duct::core::ParseAssetId(it.value().get<std::string>());
+        if (subassetIdResult.IsErr()) {
+            return Result<SourceMeta>::Err(subassetIdResult.GetError(),
+                                           std::string(subassetIdResult.GetMessage()));
+        }
+        auto subassetId = std::move(subassetIdResult).Unwrap();
+        if (subassetId.IsNull()) {
+            return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                           "Source meta subasset assetId is null");
+        }
+        meta.subassets.emplace(it.key(), subassetId);
+    }
+
+    if (json["checksum"].get<std::string>() != SourceMetaChecksum(meta)) {
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                       "Source meta checksum mismatch");
+    }
+    return Result<SourceMeta>::Ok(std::move(meta));
+}
+
+[[nodiscard]] auto ValidateNoDuplicateSidecarId(const std::filesystem::path& projectRoot,
+                                                const std::filesystem::path& sourcePath,
+                                                duct::core::AssetId assetId) -> Result<void> {
+    std::error_code ec;
+    const auto sourceMetaPath = std::filesystem::weakly_canonical(SourceMetaPathFor(sourcePath), ec);
+    ec.clear();
+
+    for (std::filesystem::recursive_directory_iterator it(projectRoot, ec), end; it != end;
+         it.increment(ec)) {
+        if (ec) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "Failed to scan source meta sidecars: " + ec.message());
+        }
+        if (!it->is_regular_file(ec) || it->path().extension() != ".ductmeta") {
+            continue;
+        }
+        const auto currentMetaPath = std::filesystem::weakly_canonical(it->path(), ec);
+        if (!ec && currentMetaPath == sourceMetaPath) {
+            continue;
+        }
+        ec.clear();
+
+        auto metaSourcePath = it->path();
+        metaSourcePath.replace_extension();
+        auto metaResult = LoadSourceMeta(metaSourcePath);
+        if (metaResult.IsErr()) {
+            return Result<void>::Err(metaResult.GetError(), std::string(metaResult.GetMessage()));
+        }
+        const auto& meta = metaResult.Unwrap();
+        if (meta.assetId == assetId) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Duplicate source meta assetId detected: " +
+                                         SourceMetaPathFor(sourcePath).string() + " and " +
+                                         it->path().string());
+        }
+        for (const auto& [key, subassetId] : meta.subassets) {
+            if (subassetId == assetId) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Duplicate source meta subasset assetId detected: " +
+                                             SourceMetaPathFor(sourcePath).string() + " and " +
+                                             it->path().string() + " key " + key);
+            }
+        }
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
+
+auto SourceMetaPathFor(const std::filesystem::path& sourcePath) -> std::filesystem::path {
+    auto metaPath = sourcePath;
+    metaPath += ".ductmeta";
+    return metaPath;
+}
+
+auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMeta> {
+    auto bytesResult = ReadFileBytes(SourceMetaPathFor(sourcePath), "Source meta");
+    if (bytesResult.IsErr()) {
+        return Result<SourceMeta>::Err(bytesResult.GetError(), std::string(bytesResult.GetMessage()));
+    }
+    return ParseSourceMetaFromJson(std::move(bytesResult).Unwrap());
+}
+
+auto WriteSourceMeta(const std::filesystem::path& sourcePath, const SourceMeta& meta)
+    -> Result<void> {
+    if (meta.assetId.IsNull()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Source meta assetId must not be null");
+    }
+    nlohmann::ordered_json json = BuildSourceMetaPayload(meta);
+    json["checksum"] = SourceMetaChecksum(meta);
+    const auto text = json.dump(2);
+    const auto bytes = JsonBytes(text);
+    return WriteFileBytes(SourceMetaPathFor(sourcePath), bytes);
+}
+
+auto LoadOrCreateSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMeta> {
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(SourceMetaPathFor(sourcePath), ec);
+    if (ec) {
+        return Result<SourceMeta>::Err(ErrorCode::InvalidPath,
+                                       "Failed to inspect source meta path: " + ec.message());
+    }
+    if (exists) {
+        return LoadSourceMeta(sourcePath);
+    }
+
+    SourceMeta meta;
+    meta.assetId = duct::core::GenerateAssetIdV4();
+    auto writeResult = WriteSourceMeta(sourcePath, meta);
+    if (writeResult.IsErr()) {
+        return Result<SourceMeta>::Err(writeResult.GetError(), std::string(writeResult.GetMessage()));
+    }
+    return Result<SourceMeta>::Ok(std::move(meta));
+}
 
 auto AssetDatabase::SetProjectRoot(std::filesystem::path projectRoot) -> Result<void> {
     auto normalizedRootResult = NormalizeProjectRoot(projectRoot);
@@ -218,8 +476,7 @@ auto CreateAssetDatabase(std::filesystem::path projectRoot) -> Result<AssetDatab
     AssetDatabase database;
     auto rootResult = database.SetProjectRoot(std::move(projectRoot));
     if (rootResult.IsErr()) {
-        return Result<AssetDatabase>::Err(rootResult.GetError(),
-                                          std::string(rootResult.GetMessage()));
+        return Result<AssetDatabase>::Err(rootResult.GetError(), std::string(rootResult.GetMessage()));
     }
     return Result<AssetDatabase>::Ok(std::move(database));
 }
@@ -259,30 +516,64 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
                                                 std::string(normalizedOutputResult.GetMessage()));
     }
 
+    const auto absoluteSource = sourcePath.is_absolute() ? sourcePath : (projectRoot_ / sourcePath);
+    auto metaResult = LoadOrCreateSourceMeta(absoluteSource);
+    if (metaResult.IsErr()) {
+        return Result<duct::core::AssetId>::Err(metaResult.GetError(),
+                                                std::string(metaResult.GetMessage()));
+    }
+    auto meta = std::move(metaResult).Unwrap();
+
+    const std::string subassetKey = SemanticSubassetKey(kind, slot);
+    duct::core::AssetId assetId = meta.assetId;
+    bool metaChanged = false;
+    if (!subassetKey.empty()) {
+        auto [it, inserted] = meta.subassets.emplace(subassetKey, duct::core::AssetId{});
+        if (inserted || it->second.IsNull()) {
+            it->second = duct::core::GenerateAssetIdV4();
+            metaChanged = true;
+        }
+        assetId = it->second;
+    }
+
+    if (metaChanged) {
+        auto writeMetaResult = WriteSourceMeta(absoluteSource, meta);
+        if (writeMetaResult.IsErr()) {
+            return Result<duct::core::AssetId>::Err(writeMetaResult.GetError(),
+                                                    std::string(writeMetaResult.GetMessage()));
+        }
+    }
+
+    auto duplicateResult = ValidateNoDuplicateSidecarId(projectRoot_, absoluteSource, assetId);
+    if (duplicateResult.IsErr()) {
+        return Result<duct::core::AssetId>::Err(duplicateResult.GetError(),
+                                                std::string(duplicateResult.GetMessage()));
+    }
+
     std::string normalizedSource = std::move(normalizedSourceResult).Unwrap();
     std::string normalizedOutput = std::move(normalizedOutputResult).Unwrap();
 
     for (auto& entry : entries_) {
-        if (entry.sourcePath == normalizedSource && entry.kind == kind && entry.slot == slot &&
-            entry.latestOutputPath == normalizedOutput) {
-            if (entry.typeName != typeName) {
+        if (entry.assetId == assetId) {
+            if (entry.sourcePath != normalizedSource || entry.subassetKey != subassetKey ||
+                entry.kind != kind || entry.slot != slot || entry.typeName != typeName) {
                 return Result<duct::core::AssetId>::Err(
                     ErrorCode::InvalidData,
-                    "Asset database entry typeName does not match existing identity record");
+                    "Asset database entry does not match source meta identity record");
             }
-            return Result<duct::core::AssetId>::Ok(entry.assetId);
+            entry.latestOutputPath = std::move(normalizedOutput);
+            return Result<duct::core::AssetId>::Ok(assetId);
         }
     }
 
     AssetDatabaseEntry entry;
-    entry.assetId = duct::core::GenerateGuidV4();
+    entry.assetId = assetId;
     entry.sourcePath = std::move(normalizedSource);
     entry.kind = kind;
     entry.slot = slot;
+    entry.subassetKey = subassetKey;
     entry.typeName = std::move(typeName);
     entry.latestOutputPath = std::move(normalizedOutput);
-
-    const duct::core::AssetId assetId = entry.assetId;
     entries_.push_back(std::move(entry));
     return Result<duct::core::AssetId>::Ok(assetId);
 }
@@ -303,10 +594,9 @@ auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<Asse
         return CreateAssetDatabase(DatabaseRootForFile(path));
     }
 
-    auto bytesResult = ReadFileBytes(path);
+    auto bytesResult = ReadFileBytes(path, "Asset database");
     if (bytesResult.IsErr()) {
-        return Result<AssetDatabase>::Err(bytesResult.GetError(),
-                                          std::string(bytesResult.GetMessage()));
+        return Result<AssetDatabase>::Err(bytesResult.GetError(), std::string(bytesResult.GetMessage()));
     }
     auto parseResult = ParseAssetDatabaseFromJson(std::move(bytesResult).Unwrap());
     if (parseResult.IsErr()) {
@@ -315,8 +605,7 @@ auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<Asse
     auto database = std::move(parseResult).Unwrap();
     auto rootResult = database.SetProjectRoot(DatabaseRootForFile(path));
     if (rootResult.IsErr()) {
-        return Result<AssetDatabase>::Err(rootResult.GetError(),
-                                          std::string(rootResult.GetMessage()));
+        return Result<AssetDatabase>::Err(rootResult.GetError(), std::string(rootResult.GetMessage()));
     }
     return Result<AssetDatabase>::Ok(std::move(database));
 }
@@ -355,22 +644,21 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
         if (!item.is_object() || !item.contains("assetId") || !item["assetId"].is_string() ||
             !item.contains("sourcePath") || !item["sourcePath"].is_string() ||
             !item.contains("kind") || !item["kind"].is_string() || !item.contains("slot") ||
-            !item["slot"].is_number_unsigned() || !item.contains("typeName") ||
+            !item["slot"].is_number_unsigned() || !item.contains("subassetKey") ||
+            !item["subassetKey"].is_string() || !item.contains("typeName") ||
             !item["typeName"].is_string() || !item.contains("latestOutputPath") ||
             !item["latestOutputPath"].is_string()) {
             return Result<AssetDatabase>::Err(ErrorCode::InvalidData,
                                               "Asset database entry has invalid fields");
         }
 
-        auto idResult = duct::core::ParseGuid(item["assetId"].get<std::string>());
+        auto idResult = duct::core::ParseAssetId(item["assetId"].get<std::string>());
         if (idResult.IsErr()) {
-            return Result<AssetDatabase>::Err(idResult.GetError(),
-                                              std::string(idResult.GetMessage()));
+            return Result<AssetDatabase>::Err(idResult.GetError(), std::string(idResult.GetMessage()));
         }
         auto kindResult = ParseAssetDatabaseKind(item["kind"].get<std::string>());
         if (kindResult.IsErr()) {
-            return Result<AssetDatabase>::Err(kindResult.GetError(),
-                                              std::string(kindResult.GetMessage()));
+            return Result<AssetDatabase>::Err(kindResult.GetError(), std::string(kindResult.GetMessage()));
         }
         const auto slotValue = item["slot"].get<std::uint64_t>();
         if (slotValue > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())) {
@@ -383,6 +671,7 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
         entry.sourcePath = item["sourcePath"].get<std::string>();
         entry.kind = std::move(kindResult).Unwrap();
         entry.slot = static_cast<std::uint32_t>(slotValue);
+        entry.subassetKey = item["subassetKey"].get<std::string>();
         entry.typeName = item["typeName"].get<std::string>();
         entry.latestOutputPath = item["latestOutputPath"].get<std::string>();
         entries.push_back(std::move(entry));
@@ -406,25 +695,23 @@ auto WriteAssetDatabaseToJson(const AssetDatabase& database) -> Result<std::vect
                                                    std::string(validationResult.GetMessage()));
     }
 
-    nlohmann::json json;
+    nlohmann::ordered_json json;
     json["schemaVersion"] = kAssetDatabaseSchemaVersion;
-    json["assets"] = nlohmann::json::array();
+    json["assets"] = nlohmann::ordered_json::array();
 
     for (const auto& entry : database.GetEntries()) {
-        nlohmann::json item;
+        nlohmann::ordered_json item;
         item["assetId"] = duct::core::FormatGuid(entry.assetId);
         item["sourcePath"] = entry.sourcePath;
         item["kind"] = std::string(AssetDatabaseKindName(entry.kind));
         item["slot"] = entry.slot;
+        item["subassetKey"] = entry.subassetKey;
         item["typeName"] = entry.typeName;
         item["latestOutputPath"] = entry.latestOutputPath;
         json["assets"].push_back(std::move(item));
     }
 
-    const std::string text = json.dump(2);
-    std::vector<std::byte> bytes(text.size());
-    std::memcpy(bytes.data(), text.data(), text.size());
-    return Result<std::vector<std::byte>>::Ok(std::move(bytes));
+    return Result<std::vector<std::byte>>::Ok(JsonBytes(json.dump(2)));
 }
 
 } // namespace duct::asset_database

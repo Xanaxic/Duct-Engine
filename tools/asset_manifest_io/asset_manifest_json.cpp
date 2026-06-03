@@ -4,7 +4,8 @@
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/core/identity/guid.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/resource/asset_manifest.h"
 
 #include <cstdint>
@@ -24,7 +25,8 @@ namespace {
 
 // --- JSON field parsing helpers ---
 
-[[nodiscard]] auto ParseJsonAssetEntry(const nlohmann::json& jEntry, std::size_t index)
+[[nodiscard]] auto ParseJsonAssetEntry(const nlohmann::json& jEntry, std::size_t index,
+                                       std::uint32_t manifestVersion)
     -> duct::Result<duct::resource::ManifestEntry> {
     duct::resource::ManifestEntry entry;
     auto prefix = "Asset entry " + std::to_string(index) + ": ";
@@ -34,12 +36,34 @@ namespace {
         return duct::Result<duct::resource::ManifestEntry>::Err(
             duct::ErrorCode::InvalidData, prefix + "missing or invalid assetId");
     }
-    auto assetIdResult = duct::core::ParseGuid(jEntry["assetId"].get<std::string>());
+    auto assetIdResult = duct::core::ParseAssetId(jEntry["assetId"].get<std::string>());
     if (assetIdResult.IsErr()) {
         return duct::Result<duct::resource::ManifestEntry>::Err(
             assetIdResult.GetError(), prefix + std::string(assetIdResult.GetMessage()));
     }
     entry.assetId = std::move(assetIdResult).Unwrap();
+
+    if (manifestVersion >= 3U) {
+        if (!jEntry.contains("artifactId") || !jEntry["artifactId"].is_string()) {
+            return duct::Result<duct::resource::ManifestEntry>::Err(
+                duct::ErrorCode::InvalidData, prefix + "missing or invalid artifactId");
+        }
+        auto artifactIdResult =
+            duct::core::ParseArtifactId(jEntry["artifactId"].get<std::string>());
+        if (artifactIdResult.IsErr()) {
+            return duct::Result<duct::resource::ManifestEntry>::Err(
+                artifactIdResult.GetError(), prefix + std::string(artifactIdResult.GetMessage()));
+        }
+        entry.artifactId = std::move(artifactIdResult).Unwrap();
+    } else if (jEntry.contains("artifactId") && jEntry["artifactId"].is_string()) {
+        auto artifactIdResult =
+            duct::core::ParseArtifactId(jEntry["artifactId"].get<std::string>());
+        if (artifactIdResult.IsErr()) {
+            return duct::Result<duct::resource::ManifestEntry>::Err(
+                artifactIdResult.GetError(), prefix + std::string(artifactIdResult.GetMessage()));
+        }
+        entry.artifactId = std::move(artifactIdResult).Unwrap();
+    }
 
     // typeName
     if (!jEntry.contains("typeName") || !jEntry["typeName"].is_string()) {
@@ -97,7 +121,7 @@ namespace {
         return duct::Result<duct::resource::ManifestDependency>::Err(
             duct::ErrorCode::InvalidData, prefix + "missing or invalid fromAssetId");
     }
-    auto fromResult = duct::core::ParseGuid(jDep["fromAssetId"].get<std::string>());
+    auto fromResult = duct::core::ParseAssetId(jDep["fromAssetId"].get<std::string>());
     if (fromResult.IsErr()) {
         return duct::Result<duct::resource::ManifestDependency>::Err(
             fromResult.GetError(), prefix + std::string(fromResult.GetMessage()));
@@ -109,7 +133,7 @@ namespace {
         return duct::Result<duct::resource::ManifestDependency>::Err(
             duct::ErrorCode::InvalidData, prefix + "missing or invalid toAssetId");
     }
-    auto toResult = duct::core::ParseGuid(jDep["toAssetId"].get<std::string>());
+    auto toResult = duct::core::ParseAssetId(jDep["toAssetId"].get<std::string>());
     if (toResult.IsErr()) {
         return duct::Result<duct::resource::ManifestDependency>::Err(
             toResult.GetError(), prefix + std::string(toResult.GetMessage()));
@@ -166,7 +190,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
             duct::ErrorCode::InvalidData, "Missing or invalid manifest version");
     }
     manifest.manifestVersion = static_cast<std::uint32_t>(versionVal);
-    if (manifest.manifestVersion != 2U) {
+    if (manifest.manifestVersion != 2U && manifest.manifestVersion != 3U) {
         return duct::Result<duct::resource::AssetManifest>::Err(
             duct::ErrorCode::InvalidData,
             "Unsupported manifest version: " + std::to_string(manifest.manifestVersion));
@@ -177,7 +201,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
         return duct::Result<duct::resource::AssetManifest>::Err(
             duct::ErrorCode::InvalidData, "Missing or invalid rootMeshAssetId");
     }
-    auto rootIdResult = duct::core::ParseGuid(j["rootMeshAssetId"].get<std::string>());
+    auto rootIdResult = duct::core::ParseAssetId(j["rootMeshAssetId"].get<std::string>());
     if (rootIdResult.IsErr()) {
         return duct::Result<duct::resource::AssetManifest>::Err(
             rootIdResult.GetError(), std::string(rootIdResult.GetMessage()));
@@ -191,7 +215,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     }
     const auto& jAssets = j["assets"];
     for (std::size_t i = 0; i < jAssets.size(); ++i) {
-        auto entryResult = ParseJsonAssetEntry(jAssets[i], i);
+        auto entryResult = ParseJsonAssetEntry(jAssets[i], i, manifest.manifestVersion);
         if (entryResult.IsErr()) {
             return duct::Result<duct::resource::AssetManifest>::Err(
                 entryResult.GetError(), std::string(entryResult.GetMessage()));
@@ -247,6 +271,9 @@ auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
     for (const auto& entry : manifest.assets) {
         nlohmann::ordered_json jEntry;
         jEntry["assetId"] = duct::core::FormatGuid(entry.assetId);
+        if (manifest.manifestVersion >= 3U || !entry.artifactId.IsNull()) {
+            jEntry["artifactId"] = duct::core::FormatGuid(entry.artifactId);
+        }
         jEntry["typeName"] = entry.typeName;
         jEntry["path"] = entry.path;
         jEntry["kind"] = std::string(duct::resource::ManifestAssetKindName(entry.kind));

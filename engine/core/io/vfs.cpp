@@ -45,6 +45,8 @@ auto CollapseDuplicateSlashes(std::string& path) -> void {
 // ---------------------------------------------------------------------------
 
 auto VFS::Mount(const MountDesc& desc) -> Result<void> {
+    CheckOwnerThread();
+
     // Validate virtual root
     if (desc.virtualRoot.empty()) {
         return Result<void>::Err(ErrorCode::InvalidPath, "Virtual root must not be empty");
@@ -103,6 +105,8 @@ auto VFS::Mount(const MountDesc& desc) -> Result<void> {
 }
 
 auto VFS::Unmount(std::string_view virtualRoot) -> Result<void> {
+    CheckOwnerThread();
+
     std::string normalizedVirtual = NormalizeVirtualPath(virtualRoot);
 
     auto it =
@@ -121,6 +125,8 @@ auto VFS::Unmount(std::string_view virtualRoot) -> Result<void> {
 }
 
 auto VFS::Resolve(std::string_view virtualPath) const -> Result<std::filesystem::path> {
+    CheckOwnerThread();
+
     if (virtualPath.empty()) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
                                                   "Virtual path must not be empty");
@@ -184,6 +190,8 @@ auto VFS::Resolve(std::string_view virtualPath) const -> Result<std::filesystem:
 }
 
 auto VFS::Exists(std::string_view virtualPath) const -> bool {
+    CheckOwnerThread();
+
     std::string normalized = NormalizeVirtualPath(virtualPath);
 
     // Reject ".." path traversal
@@ -221,6 +229,8 @@ auto VFS::Exists(std::string_view virtualPath) const -> bool {
 }
 
 auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
+    CheckOwnerThread();
+
     std::string normalized = NormalizeVirtualPath(virtualPath);
 
     // Reject ".." path traversal
@@ -290,6 +300,8 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
 }
 
 auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<std::byte>> {
+    CheckOwnerThread();
+
     std::string normalized = NormalizeVirtualPath(virtualPath);
 
     // Reject ".." path traversal
@@ -359,10 +371,13 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
 }
 
 auto VFS::GetMountCount() const noexcept -> std::size_t {
+    CheckOwnerThread();
     return mounts_.size();
 }
 
 auto VFS::Clear() -> void {
+    CheckOwnerThread();
+
     mounts_.clear();
     DUCT_LOG_INFO(kLogCat, "All mounts cleared");
 }
@@ -389,6 +404,11 @@ auto VFS::FindMatchingMounts(std::string_view normalizedVirtualPath) const
     }
 
     return result;
+}
+
+void VFS::CheckOwnerThread() const noexcept {
+    DUCT_ASSERT(std::this_thread::get_id() == ownerThread_,
+                "VFS: cross-thread access detected");
 }
 
 auto VFS::NormalizeVirtualPath(std::string_view path) -> std::string {

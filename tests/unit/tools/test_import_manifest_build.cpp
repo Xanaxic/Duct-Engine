@@ -20,9 +20,14 @@ static auto MakeTestAssetId(std::uint64_t hi, std::uint64_t lo) -> AssetId {
     return AssetId{hi, lo};
 }
 
+static auto MakeTestArtifactId(std::uint64_t hi, std::uint64_t lo) -> duct::core::ArtifactId {
+    return duct::core::ArtifactId{hi, lo};
+}
+
 // BU1: Sibling outputs become filenames
 static void TestSiblingOutputs() {
     auto meshAssetId = MakeTestAssetId(1, 1);
+    auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto texAssetId = MakeTestAssetId(2, 2);
     auto matAssetId = MakeTestAssetId(3, 3);
 
@@ -36,6 +41,7 @@ static void TestSiblingOutputs() {
         info.slot = 0;
         info.outputPath = "model_0.ducttexture";
         info.assetId = texAssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
     {
@@ -44,10 +50,11 @@ static void TestSiblingOutputs() {
         info.slot = 0;
         info.outputPath = "model_0.ductmaterial";
         info.assetId = matAssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, sidecarInfos, outputMeshPath, manifestPath);
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
     assert(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
@@ -64,12 +71,13 @@ static void TestSiblingOutputs() {
     assert(manifest.assets[2].kind == duct::resource::ManifestAssetKind::Material);
 
     assert(manifest.rootMeshAssetId == meshAssetId);
-    assert(manifest.manifestVersion == 2);
+    assert(manifest.manifestVersion == 3);
 }
 
 // BU2: Subdirectory paths stay manifest-relative
 static void TestSubdirectoryPaths() {
     auto meshAssetId = MakeTestAssetId(1, 1);
+    auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto texAssetId = MakeTestAssetId(2, 2);
 
     std::filesystem::path outputMeshPath = "outdir/model.ductmesh";
@@ -82,10 +90,11 @@ static void TestSubdirectoryPaths() {
         info.slot = 0;
         info.outputPath = "outdir/textures/model_0.ducttexture";
         info.assetId = texAssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, sidecarInfos, outputMeshPath, manifestPath);
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
     assert(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
@@ -97,6 +106,7 @@ static void TestSubdirectoryPaths() {
 // BU3: Escaping paths rejected
 static void TestEscapingPathsRejected() {
     auto meshAssetId = MakeTestAssetId(1, 1);
+    auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto texAssetId = MakeTestAssetId(2, 2);
 
     std::filesystem::path outputMeshPath = "outdir/model.ductmesh";
@@ -109,10 +119,11 @@ static void TestEscapingPathsRejected() {
         info.slot = 0;
         info.outputPath = "outside/model_0.ducttexture"; // Outside manifest dir
         info.assetId = texAssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, sidecarInfos, outputMeshPath, manifestPath);
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidPath);
 }
@@ -120,6 +131,7 @@ static void TestEscapingPathsRejected() {
 // BU4: Slots propagated to entries
 static void TestSlotsPropagated() {
     auto meshAssetId = MakeTestAssetId(1, 1);
+    auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto texAssetId = MakeTestAssetId(2, 2);
     auto matAssetId = MakeTestAssetId(3, 3);
 
@@ -133,6 +145,7 @@ static void TestSlotsPropagated() {
         info.slot = 2; // Non-default slot
         info.outputPath = "model_2.ducttexture";
         info.assetId = texAssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
     {
@@ -141,10 +154,11 @@ static void TestSlotsPropagated() {
         info.slot = 2;
         info.outputPath = "model_2.ductmaterial";
         info.assetId = matAssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, sidecarInfos, outputMeshPath, manifestPath);
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
     assert(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
@@ -155,6 +169,7 @@ static void TestSlotsPropagated() {
 // BU5: Dependencies assembled by matching slots
 static void TestDepsBySlot() {
     auto meshAssetId = MakeTestAssetId(1, 1);
+    auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto tex0AssetId = MakeTestAssetId(2, 2);
     auto mat0AssetId = MakeTestAssetId(3, 3);
     auto tex1AssetId = MakeTestAssetId(4, 4);
@@ -170,6 +185,7 @@ static void TestDepsBySlot() {
         info.slot = 0;
         info.outputPath = "model_0.ducttexture";
         info.assetId = tex0AssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
     {
@@ -178,6 +194,7 @@ static void TestDepsBySlot() {
         info.slot = 0;
         info.outputPath = "model_0.ductmaterial";
         info.assetId = mat0AssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
     {
@@ -186,6 +203,7 @@ static void TestDepsBySlot() {
         info.slot = 1;
         info.outputPath = "model_1.ducttexture";
         info.assetId = tex1AssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
     {
@@ -194,10 +212,11 @@ static void TestDepsBySlot() {
         info.slot = 1;
         info.outputPath = "model_1.ductmaterial";
         info.assetId = mat1AssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, sidecarInfos, outputMeshPath, manifestPath);
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
     assert(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
@@ -217,6 +236,7 @@ static void TestDepsBySlot() {
 // BU6: Validation errors propagate
 static void TestValidationErrorsPropagate() {
     auto meshAssetId = MakeTestAssetId(1, 1);
+    auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto texAssetId = MakeTestAssetId(2, 2);
 
     std::filesystem::path outputMeshPath = "model.ductmesh";
@@ -230,10 +250,11 @@ static void TestValidationErrorsPropagate() {
         info.slot = 0;
         info.outputPath = "model_0.ductaudio";
         info.assetId = texAssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, sidecarInfos, outputMeshPath, manifestPath);
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
     assert(result.IsErr());
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }

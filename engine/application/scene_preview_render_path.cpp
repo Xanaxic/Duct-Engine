@@ -167,7 +167,7 @@ struct ScenePreviewRenderPath::Impl {
 
 auto MakeSampleTempDir() -> Result<std::filesystem::path> {
     auto dir = std::filesystem::temp_directory_path() /
-               ("duct_scene_preview_sample_" + core::FormatGuid(core::GenerateGuidV4()));
+               ("duct_scene_preview_sample_" + core::FormatGuid(core::GenerateAssetIdV4()));
     std::error_code ec;
     if (!std::filesystem::create_directories(dir, ec)) {
         return Result<std::filesystem::path>::Err(
@@ -322,9 +322,9 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
         return Result<void>::Ok();
     }
 
-    const auto textureAssetId = core::GenerateGuidV4();
-    const auto materialAssetId = core::GenerateGuidV4();
-    const auto meshAssetId = core::GenerateGuidV4();
+    const auto textureAssetId = core::GenerateAssetIdV4();
+    const auto materialAssetId = core::GenerateAssetIdV4();
+    const auto meshAssetId = core::GenerateAssetIdV4();
 
     std::vector<std::byte> whitePixel(4);
     whitePixel[0] = static_cast<std::byte>(255);

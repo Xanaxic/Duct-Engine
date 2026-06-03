@@ -429,7 +429,7 @@ void CorruptManifestDependencyToSecondTexture(const ImportedAssetSet& imported) 
     assert(textureIter != manifest.assets.end());
 
     duct::resource::ManifestEntry secondTexture = *textureIter;
-    secondTexture.assetId = duct::core::GenerateGuidV4();
+    secondTexture.assetId = duct::core::GenerateAssetIdV4();
     secondTexture.slot = 1;
     secondTexture.path =
         duct::asset_importer::MakeSidecarOutputPath(imported.meshPath, 1, "texture")

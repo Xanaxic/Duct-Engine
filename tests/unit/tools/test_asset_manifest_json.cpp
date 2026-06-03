@@ -1,6 +1,6 @@
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
-#include "engine/core/identity/guid.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
@@ -16,6 +16,7 @@
 #include <vector>
 
 using duct::core::AssetId;
+using duct::core::ArtifactId;
 using duct::resource::AssetManifest;
 using duct::resource::ManifestDependency;
 using duct::resource::ManifestEntry;
@@ -30,10 +31,50 @@ constexpr auto kMaterialIdText = "00000000-0000-0003-0000-000000000003";
     return AssetId{hi, lo};
 }
 
+[[nodiscard]] auto MakeTestArtifactId(std::uint64_t hi, std::uint64_t lo) -> ArtifactId {
+    return ArtifactId{hi, lo};
+}
+
 [[nodiscard]] auto ParseTestAssetId(std::string_view text) -> AssetId {
-    auto result = duct::core::ParseGuid(text);
+    auto result = duct::core::ParseAssetId(text);
     assert(result.IsOk());
     return std::move(result).Unwrap();
+}
+
+// JU2b: Manifest v3 requires and preserves artifactId.
+static void TestRoundtripV3ArtifactIds() {
+    AssetManifest manifest;
+    manifest.manifestVersion = 3;
+
+    auto meshId = ParseTestAssetId(kMeshIdText);
+    auto meshArtifactId = MakeTestArtifactId(0xABCDEF0123456789ULL, 0x9876543210FEDCBAULL);
+    manifest.rootMeshAssetId = meshId;
+
+    ManifestEntry mesh;
+    mesh.assetId = meshId;
+    mesh.artifactId = meshArtifactId;
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.path = "model.ductmesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.slot = 0;
+    manifest.assets.push_back(std::move(mesh));
+
+    auto writeResult = duct::asset_manifest_io::WriteManifestToJson(manifest);
+    assert(writeResult.IsOk());
+    auto jsonBytes = std::move(writeResult).Unwrap();
+    auto jsonText =
+        std::string(reinterpret_cast<const char*>(jsonBytes.data()), jsonBytes.size());
+    assert(jsonText.find("\"artifactId\"") != std::string::npos);
+
+    auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(jsonBytes);
+    assert(parseResult.IsOk());
+    auto parsed = std::move(parseResult).Unwrap();
+
+    assert(parsed.manifestVersion == 3);
+    assert(parsed.assets.size() == 1);
+    assert(parsed.assets[0].assetId == meshId);
+    assert(parsed.assets[0].artifactId == meshArtifactId);
 }
 
 [[nodiscard]] auto MakeBytes(std::string_view sv) -> std::vector<std::byte> {
@@ -198,6 +239,15 @@ static void TestV1Rejected() {
     assert(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
+// JU5c: Manifest v3 rejects entries without artifactId.
+static void TestV3MissingArtifactIdRejected() {
+    auto bytes = MakeBytes(
+        R"({"manifestVersion":3,"rootMeshAssetId":"01234567-89ab-cdef-1122-334455667788","assets":[{"assetId":"01234567-89ab-cdef-1122-334455667788","typeName":"duct.resource.MeshResource","path":"model.ductmesh","kind":"mesh","slot":0}]})");
+    auto result = duct::asset_manifest_io::ParseManifestFromJson(bytes);
+    assert(result.IsErr());
+    assert(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
 // JU6: Type coercion: numeric AssetId rejected
 static void TestNumericAssetIdRejected() {
     auto bytes = MakeBytes(
@@ -349,11 +399,13 @@ static void TestUnknownFieldsIgnored() {
 int main() {
     TestRoundtripMeshOnly();
     TestRoundtripWithDeps();
+    TestRoundtripV3ArtifactIds();
     TestRoundtripNullRoot();
     TestNotValidJson();
     TestEmptyJsonRejected();
     TestStringVersionRejected();
     TestV1Rejected();
+    TestV3MissingArtifactIdRejected();
     TestNumericAssetIdRejected();
     TestMissingSlotRejected();
     TestStringSlotRejected();
