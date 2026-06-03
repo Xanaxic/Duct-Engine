@@ -617,7 +617,8 @@ cmake --preset debug-vcpkg-env
 cmake --build --preset debug-vcpkg-env
 
 # Optional: clang-cl frontend + lld-link on Windows (still needs MSVC STL/Windows SDK)
-# tools/with_msvc_env.ps1 auto-detects common LLVM x64 install paths; set DUCT_LLVM_BIN for custom paths.
+# Root CMake and tools/with_msvc_env.ps1 auto-detect common LLVM x64 install paths.
+# Set DUCT_LLVM_BIN for custom LLVM bin directories.
 cmake --preset debug-clangcl-vcpkg
 cmake --build --preset debug-clangcl-vcpkg
 ctest --preset debug-clangcl --output-on-failure

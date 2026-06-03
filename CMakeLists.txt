@@ -21,6 +21,40 @@ endif()
 
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
+if(CMAKE_HOST_WIN32 AND CMAKE_CXX_COMPILER MATCHES "^(clang-cl|clang-cl\\.exe)$")
+    set(DUCT_LLVM_TOOL_HINTS
+        "$ENV{DUCT_LLVM_BIN}"
+        "D:/Compiler/LLVM-x64/bin"
+        "C:/Program Files/LLVM/bin"
+        "C:/Program Files (x86)/LLVM/bin")
+
+    find_program(DUCT_CLANG_CL_COMPILER clang-cl.exe HINTS ${DUCT_LLVM_TOOL_HINTS})
+    if(DUCT_CLANG_CL_COMPILER)
+        set(CMAKE_CXX_COMPILER "${DUCT_CLANG_CL_COMPILER}"
+            CACHE FILEPATH "Resolved clang-cl compiler path" FORCE)
+    endif()
+
+    find_program(DUCT_LLD_LINKER lld-link.exe HINTS ${DUCT_LLVM_TOOL_HINTS})
+    if(DUCT_LLD_LINKER AND CMAKE_LINKER MATCHES "^(lld-link|lld-link\\.exe)$")
+        set(CMAKE_LINKER "${DUCT_LLD_LINKER}"
+            CACHE FILEPATH "Resolved lld-link path" FORCE)
+    endif()
+
+    find_program(DUCT_LLVM_RC_COMPILER llvm-rc.exe HINTS ${DUCT_LLVM_TOOL_HINTS})
+    if(DUCT_LLVM_RC_COMPILER AND CMAKE_RC_COMPILER MATCHES "^(llvm-rc|llvm-rc\\.exe)$")
+        set(CMAKE_RC_COMPILER "${DUCT_LLVM_RC_COMPILER}"
+            CACHE FILEPATH "Resolved llvm-rc path" FORCE)
+    endif()
+
+    find_program(DUCT_LLVM_OBJDUMP llvm-objdump.exe HINTS ${DUCT_LLVM_TOOL_HINTS})
+    if(DUCT_LLVM_OBJDUMP)
+        set(DUCT_RUNTIME_DEPENDENCIES_TOOL "objdump"
+            CACHE STRING "Runtime dependency scanner tool")
+        set(DUCT_RUNTIME_DEPENDENCIES_COMMAND "${DUCT_LLVM_OBJDUMP}"
+            CACHE FILEPATH "Runtime dependency scanner command")
+    endif()
+endif()
+
 project(DuctEngine VERSION 0.1.0 LANGUAGES CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -46,6 +80,8 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
 endif()
 
 if(MSVC OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/EHsc>")
+
     foreach(config DEBUG RELWITHDEBINFO)
         foreach(flag_var CMAKE_CXX_FLAGS_${config} CMAKE_C_FLAGS_${config})
             if(DEFINED ${flag_var})

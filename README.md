@@ -137,7 +137,7 @@ Windows 本地 agent 验证优先使用 `debug-vcpkg-nmake`。它仍然是 MSVC 
 需要注意两点：
 
 1. Windows 上这条链路仍然是 **LLVM 前端 + MSVC ABI**，所以依然需要通过 [tools/with_msvc_env.ps1](tools/with_msvc_env.ps1) 导入 MSVC 头文件、STL 和 Windows SDK 环境。
-2. [tools/with_msvc_env.ps1](tools/with_msvc_env.ps1) 会自动优先检测 `DUCT_LLVM_BIN`、`D:\Compiler\LLVM-x64\bin`、`C:\Program Files\LLVM\bin`。如果你的 LLVM x64 安装在其他位置，请设置 `DUCT_LLVM_BIN` 指向 LLVM 的 `bin` 目录。
+2. 根 CMake 与 [tools/with_msvc_env.ps1](tools/with_msvc_env.ps1) 会自动优先检测 `DUCT_LLVM_BIN`、`D:\Compiler\LLVM-x64\bin`、`C:\Program Files\LLVM\bin`。如果你的 LLVM x64 安装在其他位置，请设置 `DUCT_LLVM_BIN` 指向 LLVM 的 `bin` 目录。
 
 ```powershell
 $env:DUCT_LLVM_BIN = 'C:\Program Files\LLVM\bin'

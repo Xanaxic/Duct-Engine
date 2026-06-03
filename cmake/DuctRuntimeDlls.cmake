@@ -17,8 +17,16 @@ function(duct_copy_runtime_dlls target)
             "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/bin")
         set(_duct_vcpkg_config_bin
             "$<IF:$<CONFIG:Debug>,${_duct_vcpkg_debug_bin},${_duct_vcpkg_release_bin}>")
+        set(_duct_runtime_dependency_tool_args)
+        if(DEFINED DUCT_RUNTIME_DEPENDENCIES_TOOL AND
+           DEFINED DUCT_RUNTIME_DEPENDENCIES_COMMAND)
+            list(APPEND _duct_runtime_dependency_tool_args
+                -D "CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL=${DUCT_RUNTIME_DEPENDENCIES_TOOL}"
+                -D "CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND=${DUCT_RUNTIME_DEPENDENCIES_COMMAND}")
+        endif()
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND}
+                ${_duct_runtime_dependency_tool_args}
                 -D "DUCT_EXECUTABLE=$<TARGET_FILE:${target}>"
                 -D "DUCT_SEARCH_DIR=${_duct_vcpkg_config_bin}"
                 -D "DUCT_DEST_DIR=$<TARGET_FILE_DIR:${target}>"

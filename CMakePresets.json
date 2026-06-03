@@ -81,7 +81,7 @@
         "CMAKE_RC_COMPILER": "llvm-rc"
       },
       "environment": {
-        "PATH": "$env{DUCT_LLVM_BIN};$penv{PATH}"
+        "PATH": "$env{DUCT_LLVM_BIN};D:\\Compiler\\LLVM-x64\\bin;C:\\Program Files\\LLVM\\bin;C:\\Program Files (x86)\\LLVM\\bin;$penv{PATH}"
       }
     },
     {
