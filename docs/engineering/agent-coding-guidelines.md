@@ -12,7 +12,7 @@
 当规则冲突时，按以下顺序决策：
 
 1. 用户当次明确要求
-2. 工作区 AI 入口：`.github/copilot-instructions.md`（全助手通用；路径保留供 GitHub Copilot 自动发现）
+2. 工作区 AI 入口：`AGENTS.md`（仓库根，IDE 中立，全助手通用唯一真身）
 3. 本文档（`docs/engineering/agent-coding-guidelines.md`）
 4. 对应架构文档（`docs/architecture/`）
 5. 通用语言/工具默认规范
@@ -166,7 +166,7 @@ Agent 在 Windows 本地执行构建/测试时，优先使用 `debug-vcpkg-nmake
 
 为避免不同项目风格漂移，建议所有项目统一采用三层文件结构：
 
-1. `.github/copilot-instructions.md`：工作区 AI 入口（短规则，Copilot / Cursor / Claude Code 等共用；路径保留供 Copilot 发现）
+1. `AGENTS.md`：工作区 AI 入口（仓库根，IDE 中立，短规则，所有助手共用唯一真身；`CLAUDE.md`、`.cursor/rules/*` 等为指向它的转发牌）
 2. `docs/engineering/agent-coding-guidelines.md`：通用基线（本文档）
 3. `docs/engineering/project-coding-overrides.md`：项目差异化覆盖（可选）
 

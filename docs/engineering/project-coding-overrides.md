@@ -7,7 +7,7 @@
 
 1. 只写差异，不复制 Base 全文。
 2. 未在本文档声明的规则，默认沿用 Base。
-3. 冲突时遵循优先级：用户要求 > 工作区 AI 入口（`.github/copilot-instructions.md`）> 本覆盖文档 > Base。
+3. 冲突时遵循优先级：用户要求 > 工作区 AI 入口（`AGENTS.md`）> 本覆盖文档 > Base。
 4. 所有覆盖项必须写明原因与生效范围。
 
 ## 覆盖项格式
@@ -27,7 +27,7 @@
 
 ### OVR-000: 正规引擎方案优先，禁止为阶段目标走捷径
 
-- Base Rule: `.github/copilot-instructions.md` Non-Negotiable Rules；Base 第 5 章 架构与设计约束
+- Base Rule: `AGENTS.md` Non-Negotiable Rules；Base 第 5 章 架构与设计约束
 - Override: Duct Engine 以正规游戏引擎架构为目标。实现任何 runtime/editor/tooling 功能时，不能因为当前缺少 GUI、Editor、Asset Database、Project System、cook/pack 管线或其他前置能力，就用路径 hash、运行时 handle、硬编码 ID、临时映射、silent fallback、测试专用约定来替代本应存在的稳定概念。缺前置能力时，必须先补正规 foundation、拆 batch，或停止并写可执行计划。
 - Scope: 全仓库，尤其是 `engine/core/**`、`engine/resource/**`、`engine/scene/**`、`tools/asset_importer/**`、序列化/manifest/持久文件格式、跨资源引用、跨场景引用、editor-facing 数据模型
 - Reason: 引擎核心模型一旦被临时捷径污染，后续资源、场景、Prefab、Editor、Cook、Pack、Save、Network 都会继承错误身份和生命周期语义，导致反复返工。

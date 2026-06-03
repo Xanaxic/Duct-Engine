@@ -1,148 +1,175 @@
-# DUCT ENGINE — Project Knowledge Base
+# AGENTS.md — Duct Engine Workspace AI Entry
 
-> Status Update (2026-05-03)
+> **This is the single source of truth for AI assistant behavior in this repo.**
+> It is IDE-neutral (the `agents.md` convention). `CLAUDE.md`, `.cursor/rules/*`, and any other
+> per-tool file are thin forwarders that point here — do not duplicate rules into them.
 >
-> The repository is in active implementation. Phase 0 is complete, Phase 1 rendering-core foundations are in place, and Phase 2 engine-core work has started with ECS, Serialization, and Scene v0. For all coding tasks, the authoritative agent behavior and code style rules are:
-> - **Workspace AI entry** (all assistants): `.github/copilot-instructions.md` — short mandatory order + rules; path kept for GitHub Copilot discovery
-> - `docs/engineering/agent-coding-guidelines.md`
-> - `docs/engineering/project-coding-overrides.md` (if non-empty)
->
-> If any legacy planning text in this file conflicts with those rules, follow the files above.
+> For the **current codebase reality** (what actually exists vs doc-only), read
+> `docs/architecture/CODEBASE_REALITY.md`. Do not trust phase/feature claims in prose as
+> implemented contract.
 
-**Phase:** Phase 2 — Engine Core In Progress (ECS, Serialization, Scene, Resource v0 with AssetId/ResourceRef/TextureResource)
-**Updated:** 2026-05-04
-**Branch:** main
+## Project Overview
 
-## OVERVIEW
+Duct Engine — C++20 3D game engine (PC: Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer,
+ECS (EnTT-based). Other subsystems (physics, scripting, audio, editor UI, etc.) are design-stage —
+see `docs/architecture/CODEBASE_REALITY.md` for the authoritative real-vs-planned split.
 
-Duct Engine — C++20 3D game engine. PC-only (Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer, ECS (EnTT-based), Jolt Physics, Lua scripting, ImGui editor + runtime UI.
+## Mandatory Pre-Coding Checklist
 
-## CURRENT STATE
+Before writing any code in this repo, read in order:
+1. This file (`AGENTS.md`) — short mandatory order + non-negotiable rules
+2. `docs/architecture/CODEBASE_REALITY.md` — what is real vs doc-only (kills the planned-as-implemented trap)
+3. Relevant module doc(s) under `docs/architecture/` — template: 职责 → 依赖 → 模块划分 → 接口 → 设计决策
+4. `docs/engineering/agent-coding-guidelines.md` — universal coding rules
+5. `docs/engineering/project-coding-overrides.md` — project-specific overrides (if non-empty)
 
-Phase 0 is complete. The repository contains the engine foundation targets, app entry points,
-Application game loop, Vulkan clear path, Frame Graph/GPU Bridge foundations, ECS, Serialization,
-Scene v0 foundations, Resource v0, and CI/test infrastructure.
+## Command Execution Rules
 
-For current architecture document count, module status, dependency graph, target ownership, and
-CTest/gate truth, use `docs/architecture/AGENTS.md`, `docs/architecture/MAP.md`,
-`docs/architecture/architecture.json`, `docs/architecture/05-infrastructure/module-registry.md`,
-and `docs/architecture/05-infrastructure/testing-gates.md`. Do not rely on stale hardcoded totals
-in older prose.
+This repo is developed on Windows (PowerShell) and Linux (Bash). Before running any command,
+match the command syntax to the actual active shell shown by the tool/environment.
 
-## STRUCTURE
+- In PowerShell, use PowerShell cmdlets and syntax: `Get-ChildItem`, `Select-Object`,
+  `Where-Object`, `.\tools\script.ps1`, `$env:NAME`.
+- In Bash, use POSIX/GNU commands and syntax: `find`, `ls`, `grep`, `sed`, `./tools/script.sh`,
+  `NAME=value`.
+- Never paste PowerShell pipelines into Bash, or Bash pipelines into PowerShell.
+- If a command fails with `command not found`, stop and translate the command to the active shell
+  instead of retrying the same syntax.
+- Prefer cross-shell tools already used in this repo: `rg`, `cmake`, `ctest`, and `tools/` scripts.
 
-```
-Duct Engine/
-├── docs/
-│   └── architecture/          ← ALL project knowledge lives here
-│       ├── 00-overview.md      ← Start here. Layer stack, dependency graph, 7-phase plan
-│       ├── 01-core/            ← Engine foundation/design (L0-L5): Platform, Core, RHI, GPU Bridge, ECS, Serialization, Scene Renderer
-│       ├── 02-systems/         ← Functional systems: Scene, Resource, VFX, Physics, Animation, Audio, UI, Camera, Save
-│       ├── 03-world/           ← World building: Terrain, Ocean, Weather, PCG, AI/Navigation
-│       ├── 04-editor/          ← Editor + tools: Scripting, Editor, Material Editor, Blueprint, Sequencer
-│       └── 05-infrastructure/  ← Infrastructure: App, Build, Networking, Localization, Testing, CLI, Debug, Strategy docs
-└── Duct_Engine_logo.svg
-```
+## Tool Calling Rules
 
-## TECH STACK
+When calling tools, follow these rules strictly. They override conflicting habits from chat
+training.
 
-| Layer | Technology | Notes |
-|-------|-----------|-------|
-| Language | C++20 | concepts, span, format, constexpr |
-| Build | CMake 3.21+ + vcpkg | Static lib engine, separate game projects |
-| Platform | SDL3 | Window, input (ActionMap), events |
-| Rendering | Vulkan 1.3 | RHI abstraction, Frame Graph, PBR, Bindless |
-| ECS | EnTT (header-only, MIT) | Sparse Set storage, View/Group queries, System DAG, JobSystem parallel |
-| Physics | Jolt Physics | MIT, Horizon Forbidden West proven |
-| Audio | miniaudio | MIT, 3D spatial |
-| Scripting | Lua + LuaJIT | sol2 binding |
-| UI | Dear ImGui (Docking) | Both editor + runtime UI |
-| Compression | zstd | Asset bundles, save files |
-| Profiling | Tracy | CPU + GPU sync markers |
+### Argument Formatting
 
-## WHERE TO LOOK
+1. Omit optional fields you do not need. Do not send `null`, empty strings, empty objects, or empty
+   arrays as placeholders. If an optional field has no value, leave it out of the JSON entirely.
+2. Match the container type exactly:
+   - Array fields take JSON arrays, such as `["a", "b"]`; never a stringified array, object, or bare
+     string.
+   - Single-element arrays still need brackets, such as `["foo"]`, not `"foo"`.
+   - Object fields take JSON objects, not arrays or strings.
+3. Strings are raw strings. Do not wrap values in extra quotes, code fences, or Markdown.
+4. Numbers and booleans are unquoted: `30`, not `"30"`; `true`, not `"true"`.
 
-| Task | Location | Notes |
-|------|----------|-------|
-| Understand the whole thing | `docs/architecture/00-overview.md` | Layer stack, dependency graph, phase plan |
-| Figure out what to build first | `docs/architecture/05-infrastructure/15-build-system.md` | CMake, vcpkg, directory structure |
-| Continue Phase 1 rendering core | `docs/architecture/01-core/03a-rendering-rhi.md` then `03b-gpu-resource-bridge.md` | RHI, Frame Graph, GPU Bridge, shader/upload path |
-| Find a module's design | `docs/architecture/<category>/<nn>-<name>.md` | Each doc:职责→依赖→设计→API→决策 |
-| Understand ECS data model | `docs/architecture/01-core/04-ecs.md` | Entity/Component/View/Group/System/Query/World |
-| Understand Scene data model | `docs/architecture/02-systems/05-scene-world.md` | Transform hierarchy, SceneWorld, spatial/query ownership |
-| Understand rendering (RHI core) | `docs/architecture/01-core/03a-rendering-rhi.md` | L2a: Vulkan RHI, Frame Graph core, shader system |
-| Understand rendering (GPU bridge) | `docs/architecture/01-core/03b-gpu-resource-bridge.md` | L2b: GPU resource lifecycle, upload queue, bindless |
-| Understand rendering (scene) | `docs/architecture/01-core/03c-rendering-scene.md` | L5: PBR, lighting, scene renderer (needs ECS) |
-| Understand module targets | `docs/architecture/05-infrastructure/module-registry.md` | Current targets vs Phase 2+ planned targets |
-| Add a new module design | Follow existing doc template (see conventions below) | Same structure as other docs |
+### Paths and Identifiers
 
-## CONVENTIONS
+5. File paths, URLs, IDs, and similar fields passed to tools must be plain raw values. Never format
+   them as Markdown links, never wrap them in backticks, and never add explanatory parentheses.
+6. If a tool description says "path", treat the field as input to a filesystem call. Use no
+   formatting or decoration.
 
-### Architecture Docs
-- Every doc: **职责 → 依赖 → 模块划分 → 接口 → 设计决策 → 被谁依赖**
-- Dependencies explicit: "依赖" lists upstream, "被依赖" lists downstream
-- All design decisions have rationale ("决策 | 理由" table)
-- Component definitions use pseudo-code, not real C++
-- No implementation details — architecture only
+### Related Parameters
 
-### Code Conventions
-- Namespace: `duct::<module>` (e.g. `duct::ecs`)
-- Classes/functions PascalCase, except math primitives such as `float3`/`float4x4`
-- Private/protected class state uses `camelCase_`; public pure-data fields use `camelCase`
-- File names: `snake_case.h` / `snake_case.cpp`
-- Build variants: `DUCT_DEBUG`, `DUCT_DEVELOPMENT`, `DUCT_RELEASE`
-- Allocators injectable, ECS uses Pool/Linear internally
+7. When a tool has paired parameters, such as `offset` + `limit`, `start` + `end`, or `from` + `to`,
+   provide both or neither. Read the description; half of a pair often produces an error.
 
-## ANTI-PATTERNS (THIS PROJECT)
+### Recovery
 
-- **NEVER** start coding without reading the relevant architecture doc
-- **NEVER** violate layer dependency direction (upper→lower only)
-- **NEVER** replace standard engine foundations with shortcuts to finish a local milestone. Missing GUID/UID, asset database, editor/project system, cook/pack pipeline, or persistent scene identity means plan or build that foundation first; do not promote path hashes, runtime handles, hardcoded IDs, or test-only mappings into public contracts.
-- **NEVER** suppress type errors (`as any`, `@ts-ignore` equivalents)
-- **NEVER** put logic in Components — Components are pure data
-- **NEVER** skip writing tests — test infrastructure is part of Phase 0
+8. If a tool returns a validation error, read the error message carefully and fix only what it
+   complains about. Do not rewrite the whole call. Do not retry the same arguments.
+9. If a tool returns a "Note:" with a defaulted value, treat it as informational, not an error.
 
-## DEVELOPMENT PHASES
+### Tool Selection
 
-| Phase | Scope | Docs |
-|-------|-------|------|
-| 0 | Build system, SDL3 window, Vulkan swapchain (clear-color), RHI Device init, math, logging, tests | 01-platform, 02-core-foundation, 15-build-system, 28-testing |
-| 1 | RHI (full), Frame Graph, GPU Resource Bridge, Shader System, basic triangle (handwritten CameraView) | 03a-rendering-rhi, 03b-gpu-resource-bridge |
-| 2 | ECS, Serialization, Resource pipeline, Scene Renderer, PBR, Lighting, Post-Processing, Camera (ECS-based), VFX particles | 04-ecs, 14-serialization, 05-scene-world, 06-resource, 03c-rendering-scene, 16-post-processing, 24-camera, vfx-particles |
-| 3 | Physics, animation, audio, runtime UI, save system | 07-physics, 08-animation, 09-audio, 13-runtime-ui, 25-save-system |
-| 4 | Editor, scripting, CLI tools, debugging | 11-editor, 10-scripting, 29-tools-cli, 30-debugging |
-| 5 | Weather, terrain, ocean, AI, localization | 31-weather, 17-terrain, 18-ocean, 23-ai-navigation, 27-localization |
-| 6 | Material editor, blueprint, sequencer, PCG | 20-material-editor, 21-blueprint, 22-sequencer, 19-pcg |
-| 7 | Networking | 26-networking |
+10. Use the tool whose description matches your intent most specifically. Do not reach for a shell
+    command if a dedicated tool exists.
 
-## COMMANDS
+## Build & Test Commands
 
 ```powershell
-# Preferred Windows local vcpkg workflow
-.\tools\print_env_report.ps1
-# On a fresh machine or empty extern/vcpkg, add -AllowClone once.
-.\tools\bootstrap_vcpkg.ps1 -Triplet x64-windows
+# Configure + build (preferred — local vcpkg toolchain)
+.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg
+
+# Windows local agent verification (NMake, avoids Ninja stalls), watchdog-wrapped
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
 
-# Optional clang-cl workflow used by the VS Code tasks
-.\tools\with_msvc_env.ps1 cmake --preset debug-clangcl-vcpkg
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-clangcl-vcpkg
-.\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
+# Run all tests
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
+
+# Run a single test by name (doctest filter)
+./build/debug/tests/unit/duct_test_vec3 -tc="*specific_test_name*"
+
+# Run tests filtered by label
+ctest --test-dir build/debug -L unit --output-on-failure
+
+# Linux portability check from Windows via WSL
+.\tools\run_wsl_linux_verification.ps1 -Compiler both
 ```
 
-## NOTES
+Wrap long-running local build/test commands with `tools/run_with_watchdog.ps1` so a silent process
+emits heartbeat output and is stopped after the configured no-output timeout. If a command cannot be
+run, state exactly why.
 
-- Game projects are **separate repositories** — engine is a static library they link against
-- Editor is a **separate executable** from runtime — `duct_editor` vs `duct_runtime`
-- The editor is itself an ECS World — editor Camera, Gizmo, Selection are Entities with Components
-- Phase 0 is the only phase without an explicit dependency on any other phase
-- The architecture docs are active design documents. Module status, layer, dependencies, CMake
-  targets, and standards declarations live in YAML front-matter. Do not hand-edit generated
-  `MAP.md`, `architecture.json`, or `05-infrastructure/module-registry.md` as source; run
-  `archmap generate`.
-- `status: planned` / future-line docs are design intent. Before implementation, revalidate them
-  against current code, generated ArchMap outputs, and foundation contracts, then revise docs or
-  write a plan before coding.
-- Phase 0 uses a handwritten CameraView struct (not ECS Camera component) as a placeholder to enable triangle rendering before ECS is implemented. In Phase 2, this is replaced with the ECS-based Camera system (see 24-camera.md)
+## Build Variants & Defines
+
+| CMake Preset | Config | Macro | Optimization |
+|-------------|--------|-------|-------------|
+| `debug-vcpkg` | Debug | `DUCT_DEBUG` | -O0, asserts enabled |
+| `development` | RelWithDebInfo | `DUCT_DEVELOPMENT` | -O2, asserts enabled |
+| `release` | Release | `DUCT_RELEASE` | -O3, asserts compiled out |
+
+Platform macros: `DUCT_PLATFORM_WINDOWS` / `DUCT_PLATFORM_LINUX` (set automatically).
+
+## Core Philosophy: Industrial-Grade Engine
+
+Duct Engine is built to industrial, production-quality standards — not prototype or demo quality.
+Every subsystem, interface, and data model must be engineered to last: correct by construction,
+explicit in ownership, versioned where persistent, and replaceable without full rewrites. When in
+doubt, build the real thing.
+
+## Non-Negotiable Rules
+
+1. Keep changes minimal and task-focused; do not refactor unrelated code.
+2. Respect layer dependencies; never introduce reverse dependencies.
+3. Use unified error handling (`Result<T>` / explicit errors); do not hide failures with silent fallback.
+4. Do not use shortcut architecture to hit a local milestone. If a standard engine concept is
+   required (stable GUID/UID identity, asset database ownership, scene entity identity, explicit
+   lifetime ownership, a real subsystem boundary), implement the proper foundation, plan the missing
+   prerequisite first, or stop and report the gap. Do not substitute path hashes, runtime handles,
+   magic constants, silent fallbacks, or temporary local conventions as if they were final design.
+5. Keep naming/style aligned with project conventions and `.clang-format`.
+6. Update docs when public APIs, dependencies, or workflows change.
+7. Verify with build/test commands before claiming completion whenever feasible.
+8. Do not add thin wrappers around standard library or existing project APIs unless the wrapper
+   enforces a real domain invariant, error policy, lifetime boundary, or removes meaningful
+   duplication.
+
+## Code Conventions (Non-Negotiable)
+
+- **Namespace**: `duct::<module>` (e.g., `duct::math`, `duct::log`, `duct::memory`)
+- **Naming**: types/functions `PascalCase` except math primitives such as `float3`/`float4x4`;
+  private/protected class state `camelCase_`; public pure-data fields `camelCase`; constants
+  `kPascalCase`; macros `ALL_CAPS`; files `snake_case.h/.cpp`
+- **Formatting**: `.clang-format` (BasedOnStyle: LLVM, 4-space indent, 100-col limit, PointerAlignment: Left)
+- **Error handling**: All fallible operations return `duct::Result<T>` / `Result<void>`. Never use
+  bool/nullptr to signal errors. No silent fallbacks.
+- **Layer discipline**: Upper layers depend on lower layers ONLY. Never introduce reverse
+  dependencies. Same-layer modules communicate through interfaces.
+- **Components are pure data**: No logic in ECS components.
+- **Public headers must be self-contained**: No implicit includes.
+
+## Architecture Doc Changes (archmap)
+
+Architecture front-matter is the source of truth for module status, layer, dependencies, CMake
+target ownership, and standards declarations. When changing `docs/architecture/**/*.md` front-matter,
+dependency/status markers, standards declarations, or architecture-visible CMake targets:
+
+- update the relevant front-matter instead of only changing prose
+- do not hand-edit generated outputs (`MAP.md`, `architecture.json`, `module-registry.md`) as source; regenerate them
+- run `archmap check`, `archmap generate`, `archmap check --generated`, `pytest tools/archmap/tests`, `git diff --check`
+- if `archmap` is not installed as a console script, use `python -m archmap.cli ...`
+
+For `status: planned` / future-line docs, treat the document as design intent, not an executable
+implementation spec. Before coding from it, revalidate current code, generated ArchMap outputs, and
+foundation contracts, and update the doc/plan if they disagree.
+
+## Commit Convention
+
+Conventional Commits: `type(scope): subject` (subject in English). Types: `feat`, `fix`, `refactor`,
+`docs`, `test`, `build`, `ci`, `chore`.

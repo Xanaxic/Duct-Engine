@@ -1,6 +1,6 @@
 ---
 name: duct-engine-task-executor
-description: Execute approved Duct-Engine implementation tasks from a plan while following project docs and coding constraints. Use when the user asks to implement a plan, complete a batch, write code according to a Markdown spec, fix verified review findings, run builds/tests, or commit task work while respecting Duct architecture, copilot-instructions, agent-coding-guidelines, and project overrides.
+description: Execute approved Duct-Engine implementation tasks from a plan while following project docs and coding constraints. Use when the user asks to implement a plan, complete a batch, write code according to a Markdown spec, fix verified review findings, run builds/tests, or commit task work while respecting Duct architecture, AGENTS.md, agent-coding-guidelines, and project overrides.
 ---
 
 # Duct Engine Task Executor
@@ -14,7 +14,7 @@ Implement Duct-Engine tasks according to the approved plan and project rules. Do
 Before editing code, read:
 
 1. The approved plan or issue/task text
-2. `.github/copilot-instructions.md`
+2. `AGENTS.md`
 3. Relevant `docs/architecture/**` docs
 4. `docs/engineering/agent-coding-guidelines.md`
 5. `docs/engineering/project-coding-overrides.md` if non-empty
@@ -47,7 +47,7 @@ If no plan exists and the task has architectural risk, stop and write or request
 
 ## Verification Defaults
 
-For Windows local verification, prefer watchdog-wrapped NMake commands from `.github/copilot-instructions.md`:
+For Windows local verification, prefer watchdog-wrapped NMake commands from `AGENTS.md`:
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake

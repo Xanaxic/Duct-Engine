@@ -1,6 +1,6 @@
 ---
 name: duct-engine-plan-review
-description: Review Duct-Engine implementation plans for architectural drift, shortcut design, missing constraints, repo-truth errors, weak handoff quality, and violations of copilot-instructions or agent-coding-guidelines. Use when the user asks to review a plan, review plan direction, check whether a plan went off track, validate critiques before editing, harden a Markdown plan, or do multi-round plan review.
+description: Review Duct-Engine implementation plans for architectural drift, shortcut design, missing constraints, repo-truth errors, weak handoff quality, and violations of AGENTS.md or agent-coding-guidelines. Use when the user asks to review a plan, review plan direction, check whether a plan went off track, validate critiques before editing, harden a Markdown plan, or do multi-round plan review.
 ---
 
 # Duct Engine Plan Review
@@ -14,7 +14,7 @@ Review Duct-Engine plans as engineering gates. The job is to catch drift before 
 Before judging the plan, read:
 
 1. The target plan Markdown
-2. `.github/copilot-instructions.md`
+2. `AGENTS.md`
 3. Relevant `docs/architecture/**` docs
 4. `docs/engineering/agent-coding-guidelines.md`
 5. `docs/engineering/project-coding-overrides.md` if non-empty
@@ -35,7 +35,7 @@ Use repo evidence, not the plan's claims, as the source of truth.
 
 Check whether the plan:
 
-- Obeys `.github/copilot-instructions.md`, `agent-coding-guidelines.md`, and project overrides.
+- Obeys `AGENTS.md`, `agent-coding-guidelines.md`, and project overrides.
 - Respects layer direction and module boundaries.
 - Avoids shortcut architecture: path hashes as GUIDs, runtime handles as persistent IDs, magic fallbacks, test-only mappings, fake ownership, or public contracts that must later be replaced.
 - Uses exact existing APIs, targets, CMake wiring, test labels, and checker scripts.

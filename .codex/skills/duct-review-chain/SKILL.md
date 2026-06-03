@@ -1,6 +1,6 @@
 ---
 name: duct-review-chain
-description: Run a staged Duct-Engine multi-agent engineering review chain for current code changes. Use when the user asks for multi-round subagent review, industrial/production-quality review, engineering-quality hardening, Duct-Engine review with model sequence control, or review that must validate findings before editing. Especially relevant for current working-tree diffs in D:\Projects\Duct-Engine and requests mentioning copilot-instructions, agent-coding-guidelines, industrialization, engineering quality, GCC/Clang/Linux portability, or avoiding over-defensive/redundant code.
+description: Run a staged Duct-Engine multi-agent engineering review chain for current code changes. Use when the user asks for multi-round subagent review, industrial/production-quality review, engineering-quality hardening, Duct-Engine review with model sequence control, or review that must validate findings before editing. Especially relevant for current working-tree diffs in D:\Projects\Duct-Engine and requests mentioning AGENTS.md, agent-coding-guidelines, industrialization, engineering quality, GCC/Clang/Linux portability, or avoiding over-defensive/redundant code.
 ---
 
 # Duct Review Chain
@@ -13,13 +13,13 @@ Run a disciplined multi-agent review chain for Duct-Engine changes. Subagents re
 
 Before spawning reviewers, read:
 
-1. `.github/copilot-instructions.md`
+1. `AGENTS.md`
 2. `docs/engineering/agent-coding-guidelines.md`
 3. `docs/engineering/project-coding-overrides.md` if non-empty
 4. Relevant touched architecture/engineering docs, especially files under `docs/architecture/` and `docs/engineering/`
 5. `git status --short` and a scoped `git diff`
 
-Each subagent prompt must explicitly require reading `.github/copilot-instructions.md` and `docs/engineering/agent-coding-guidelines.md` before reviewing.
+Each subagent prompt must explicitly require reading `AGENTS.md` and `docs/engineering/agent-coding-guidelines.md` before reviewing.
 
 ## Review Sequence
 
@@ -52,7 +52,7 @@ Tell every reviewer:
 Use a prompt shaped like:
 
 ```text
-You are review round <N> for Duct-Engine current uncommitted changes in D:\Projects\Duct-Engine. Do not edit files. First read and follow .github/copilot-instructions.md and docs/engineering/agent-coding-guidelines.md; also inspect relevant docs touched by the diff.
+You are review round <N> for Duct-Engine current uncommitted changes in D:\Projects\Duct-Engine. Do not edit files. First read and follow AGENTS.md and docs/engineering/agent-coding-guidelines.md; also inspect relevant docs touched by the diff.
 
 Review for industrial/production-quality engine standards, cross-platform C++20 portability, build/CI correctness, minimality, and absence of over-defensive/redundant code.
 
@@ -85,7 +85,7 @@ Choose verification proportional to the touched surface:
 .\tools\run_wsl_linux_verification.ps1 -Compiler both -Distro Ubuntu-Duct
 ```
 
-- For Windows-local runtime/build-sensitive changes, prefer watchdog-wrapped NMake commands from `.github/copilot-instructions.md`.
+- For Windows-local runtime/build-sensitive changes, prefer watchdog-wrapped NMake commands from `AGENTS.md`.
 - If verification cannot run, state exactly why and keep the residual risk explicit.
 
 ## Timeout Policy

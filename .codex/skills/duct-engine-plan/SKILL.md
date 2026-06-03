@@ -13,7 +13,7 @@ Produce executable Duct-Engine plans. Treat planning as a hard engineering deliv
 
 Before writing or editing a plan, read:
 
-1. `.github/copilot-instructions.md`
+1. `AGENTS.md`
 2. Relevant `docs/architecture/**` docs for the subsystem
 3. `docs/engineering/agent-coding-guidelines.md`
 4. `docs/engineering/project-coding-overrides.md` if non-empty

@@ -5,7 +5,7 @@
 
 ## 必备文件
 
-1. `.github/copilot-instructions.md`（工作区 AI 短规则；各助手共用，路径保留给 GitHub Copilot）
+1. `AGENTS.md`（仓库根，IDE 中立的工作区 AI 短规则；各助手共用唯一真身，`CLAUDE.md`/`.cursor` 等为转发牌）
 2. `docs/engineering/agent-coding-guidelines.md`
 3. `docs/engineering/project-coding-overrides.md`
 
