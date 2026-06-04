@@ -11,7 +11,7 @@
   "cmake.defaultBuildPreset": "debug-vcpkg",
   "cmake.defaultTestPreset": "debug",
   "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
-  "C_Cpp.default.compileCommands": "${workspaceFolder}/build/debug/compile_commands.json",
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build/clangd/compile_commands.json",
   "C_Cpp.default.cppStandard": "c++20",
   "C_Cpp.intelliSenseEngine": "Disabled",
   "clangd.path": "C:\\Users\\Administrator\\AppData\\Local\\Microsoft\\WinGet\\Links\\clangd.exe",
@@ -22,7 +22,7 @@
     "--header-insertion=iwyu",
     "--pch-storage=memory",
     "--log=error",
-    "--compile-commands-dir=${workspaceFolder}/build/debug"
+    "--compile-commands-dir=${workspaceFolder}/build/clangd"
   ],
   "clangd.fallbackFlags": [
     "-std=c++20"
