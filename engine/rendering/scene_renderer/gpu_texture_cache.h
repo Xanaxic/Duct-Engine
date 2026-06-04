@@ -55,8 +55,11 @@ class GpuTextureCache final {
     [[nodiscard]] auto GetFallbackEntry(MaterialFallbackTexture kind)
         -> Result<std::reference_wrapper<const GpuTextureEntry>>;
 
+    /// Idle/shutdown-only cleanup path. Not a runtime eviction API.
     void DestroyAll() noexcept;
     [[nodiscard]] auto GetEntryCount() const noexcept -> std::size_t;
+    [[nodiscard]] auto GetResidentCount() const noexcept -> std::size_t;
+    [[nodiscard]] auto GetResidentBytes() const noexcept -> std::size_t;
 
   private:
     using KeyType = resource::ResourceHandle<resource::TextureResource>;
@@ -74,6 +77,8 @@ class GpuTextureCache final {
     std::array<bool, static_cast<std::size_t>(MaterialFallbackTexture::Count)> fallbackCreated_{};
     std::array<GpuTextureEntry, static_cast<std::size_t>(MaterialFallbackTexture::Count)>
         fallbackEntries_{};
+    std::size_t residentCount_ = 0;
+    std::size_t residentBytes_ = 0;
 };
 
 } // namespace duct::scene_renderer

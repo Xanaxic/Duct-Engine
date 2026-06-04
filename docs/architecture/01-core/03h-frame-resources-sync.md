@@ -42,7 +42,7 @@ standards:
 | Submit/present | 当前使用 fence 等待 frame slot，binary semaphores 做 acquire/present，同步提交使用 synchronization2。 |
 | Timeline semaphore | feature profile 要求 Vulkan 1.3 timeline，但当前 frame lifecycle 仍以 fences/binary semaphores 为主。 |
 | Transient copy | `CopyBuffer` / `CopyBufferToTexture` 使用 transient command buffer + transient fence，并同步等待完成。 |
-| Frame pools | 没有 per-frame descriptor reset、dynamic UBO ring、upload chunk ring 或 deferred destruction queue。 |
+| Frame pools | 当前已有基于 per-frame fence 的最小 deferred destruction queue（buffer / texture / sampler）；但仍没有 per-frame descriptor reset、dynamic UBO ring 或 upload chunk ring。 |
 
 ---
 
@@ -72,7 +72,8 @@ Frame-local 指针、descriptor set、mapped slice 和 command list 都不能跨
 - 每次 submit 分配一个 signal value；frame slot、upload chunk、descriptor reset、deferred destroy 都记录该 value。
 - CPU 只在需要复用资源或限制 frames-in-flight 时等待 timeline/fence。
 
-当前 fence-based path 可以保留为 v0，但所有新资源生命周期文档应以 timeline retirement 为长期目标。
+当前 fence-based path 可以保留为 v0；最小 deferred destruction 已经可用，并解锁后续 cache eviction
+实现，但所有新资源生命周期文档仍应以 timeline retirement 为长期目标。
 
 ### 3. Frame 生命周期
 

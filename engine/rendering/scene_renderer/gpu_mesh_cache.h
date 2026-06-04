@@ -28,8 +28,11 @@ public:
                                    const duct::resource::MeshResource& mesh)
         -> duct::Result<std::reference_wrapper<const duct::gpu_upload::GpuMeshBuffers>>;
 
+    /// Idle/shutdown-only cleanup path. Not a runtime eviction API.
     void DestroyAll() noexcept;
     [[nodiscard]] auto GetEntryCount() const noexcept -> std::size_t;
+    [[nodiscard]] auto GetResidentCount() const noexcept -> std::size_t;
+    [[nodiscard]] auto GetResidentBytes() const noexcept -> std::size_t;
     [[nodiscard]] auto HasEntry(duct::resource::ResourceHandle<duct::resource::MeshResource> handle) const noexcept -> bool;
 
 private:
@@ -44,6 +47,8 @@ private:
     duct::rhi::RHIDevice* device_ = nullptr;
     duct::gpu::GPUResourceBridge* bridge_ = nullptr;
     std::unordered_map<KeyType, duct::gpu_upload::GpuMeshBuffers, KeyHash> cache_;
+    std::size_t residentCount_ = 0;
+    std::size_t residentBytes_ = 0;
 };
 
 } // namespace duct::scene_renderer

@@ -85,9 +85,12 @@ struct VulkanDevice::Impl {
     void Destroy() noexcept {
         if (device_ != VK_NULL_HANDLE) {
             vkDeviceWaitIdle(device_);
+            gpuIdle_ = true;
         }
 
         currentCommandList_.reset();
+        frameInProgress_ = false;
+        FlushAllRetiredObjects();
 
         // 1. Destroy pipelines BEFORE pipeline layouts
         for (auto& entry : pipelines_) {
@@ -123,26 +126,26 @@ struct VulkanDevice::Impl {
         freeShaderIndices_.clear();
 
         // 6. Destroy buffers
-        for (auto& entry : buffers_) {
-            entry.buffer = VulkanBuffer{}; // triggers Destroy → vkDestroyBuffer + vkFreeMemory
+        for (std::uint32_t index = 0; index < buffers_.size(); ++index) {
+            DestroyBufferNow(index);
         }
         buffers_.clear();
         freeBufferIndices_.clear();
 
         // 7. Destroy textures
-        for (auto& entry : textures_) {
-            entry.texture = VulkanTexture{}; // triggers Destroy → vkDestroyImageView +
-                                             // vkDestroyImage + vkFreeMemory
+        for (std::uint32_t index = 0; index < textures_.size(); ++index) {
+            DestroyTextureNow(index);
         }
         textures_.clear();
         freeTextureIndices_.clear();
 
         // 8. Destroy samplers
-        for (auto& entry : samplers_) {
-            entry.sampler = VulkanSampler{}; // triggers Destroy → vkDestroySampler
+        for (std::uint32_t index = 0; index < samplers_.size(); ++index) {
+            DestroySamplerNow(index);
         }
         samplers_.clear();
         freeSamplerIndices_.clear();
+        retirementBuckets_.clear();
 
         // 9. Destroy transient resources (pool + fence for CopyBuffer)
         DestroyTransientResources();
@@ -184,6 +187,8 @@ struct VulkanDevice::Impl {
         VulkanBuffer buffer;
         std::uint32_t generation = 0;
         BufferDesc desc;
+        bool inUse = false;
+        bool retiring = false;
     };
     std::vector<BufferEntry> buffers_;
     std::vector<std::uint32_t> freeBufferIndices_;
@@ -219,6 +224,7 @@ struct VulkanDevice::Impl {
         TextureDesc desc;
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
         bool inUse = false;
+        bool retiring = false;
     };
     std::vector<TextureEntry> textures_;
     std::vector<std::uint32_t> freeTextureIndices_;
@@ -228,6 +234,7 @@ struct VulkanDevice::Impl {
         VulkanSampler sampler;
         std::uint32_t generation = 0;
         bool inUse = false;
+        bool retiring = false;
     };
     std::vector<SamplerEntry> samplers_;
     std::vector<std::uint32_t> freeSamplerIndices_;
@@ -257,8 +264,25 @@ struct VulkanDevice::Impl {
     std::uint32_t pendingWidth_ = 0;
     std::uint32_t pendingHeight_ = 0;
     std::uint32_t maxFramesInFlight_ = 2;
+    std::uint32_t currentFrameSlot_ = 0;
+    std::uint32_t lastSubmittedFrameSlot_ = 0;
+    bool frameInProgress_ = false;
+    bool gpuIdle_ = true;
 
     std::unique_ptr<VulkanCommandList> currentCommandList_;
+
+    enum class RetiredObjectKind : std::uint8_t {
+        Buffer,
+        Texture,
+        Sampler,
+    };
+
+    struct RetiredObject {
+        RetiredObjectKind kind = RetiredObjectKind::Buffer;
+        std::uint32_t index = 0;
+    };
+
+    std::vector<std::vector<RetiredObject>> retirementBuckets_;
 
     // Persistent transient resources for immediate copy operations (v0).
     VkCommandPool transientCommandPool_ = VK_NULL_HANDLE;
@@ -303,6 +327,125 @@ struct VulkanDevice::Impl {
             transientCommandPool_ = VK_NULL_HANDLE;
         }
     }
+
+    [[nodiscard]] auto CanDestroyImmediately() const noexcept -> bool {
+        return gpuIdle_ && !frameInProgress_;
+    }
+
+    [[nodiscard]] auto GetRetirementSlot() const noexcept -> std::uint32_t {
+        if (retirementBuckets_.empty()) {
+            return 0;
+        }
+        const std::uint32_t slot = frameInProgress_ ? currentFrameSlot_ : lastSubmittedFrameSlot_;
+        return slot % static_cast<std::uint32_t>(retirementBuckets_.size());
+    }
+
+    auto AdvanceFrameSlot() -> void {
+        if (retirementBuckets_.empty()) {
+            currentFrameSlot_ = 0;
+            return;
+        }
+        currentFrameSlot_ =
+            (currentFrameSlot_ + 1U) % static_cast<std::uint32_t>(retirementBuckets_.size());
+    }
+
+    auto DestroyBufferNow(std::uint32_t index) -> void {
+        if (index >= buffers_.size()) {
+            return;
+        }
+
+        auto& entry = buffers_[index];
+        if (!entry.inUse && !entry.buffer.IsValid()) {
+            return;
+        }
+
+        entry.buffer = VulkanBuffer{};
+        entry.desc = BufferDesc{};
+        entry.inUse = false;
+        entry.retiring = false;
+        freeBufferIndices_.push_back(index);
+    }
+
+    auto DestroyTextureNow(std::uint32_t index) -> void {
+        if (index >= textures_.size()) {
+            return;
+        }
+
+        auto& entry = textures_[index];
+        if (!entry.inUse && !entry.texture.IsValid()) {
+            return;
+        }
+
+        entry.texture = VulkanTexture{};
+        entry.desc = TextureDesc{};
+        entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        entry.inUse = false;
+        entry.retiring = false;
+        freeTextureIndices_.push_back(index);
+    }
+
+    auto DestroySamplerNow(std::uint32_t index) -> void {
+        if (index >= samplers_.size()) {
+            return;
+        }
+
+        auto& entry = samplers_[index];
+        if (!entry.inUse && !entry.sampler.IsValid()) {
+            return;
+        }
+
+        entry.sampler = VulkanSampler{};
+        entry.inUse = false;
+        entry.retiring = false;
+        freeSamplerIndices_.push_back(index);
+    }
+
+    auto QueueRetiredObject(RetiredObjectKind kind, std::uint32_t index) -> void {
+        if (retirementBuckets_.empty()) {
+            switch (kind) {
+            case RetiredObjectKind::Buffer:
+                DestroyBufferNow(index);
+                return;
+            case RetiredObjectKind::Texture:
+                DestroyTextureNow(index);
+                return;
+            case RetiredObjectKind::Sampler:
+                DestroySamplerNow(index);
+                return;
+            }
+        }
+
+        retirementBuckets_[GetRetirementSlot()].push_back({kind, index});
+    }
+
+    auto FlushRetirementBucket(std::uint32_t slot) -> void {
+        if (slot >= retirementBuckets_.size() || retirementBuckets_[slot].empty()) {
+            return;
+        }
+
+        std::vector<RetiredObject> retired = std::move(retirementBuckets_[slot]);
+        retirementBuckets_[slot].clear();
+
+        for (const auto& object : retired) {
+            switch (object.kind) {
+            case RetiredObjectKind::Buffer:
+                DestroyBufferNow(object.index);
+                break;
+            case RetiredObjectKind::Texture:
+                DestroyTextureNow(object.index);
+                break;
+            case RetiredObjectKind::Sampler:
+                DestroySamplerNow(object.index);
+                break;
+            }
+        }
+    }
+
+    auto FlushAllRetiredObjects() -> void {
+        for (std::uint32_t slot = 0; slot < retirementBuckets_.size(); ++slot) {
+            FlushRetirementBucket(slot);
+        }
+    }
 };
 
 // ── VulkanDevice ────────────────────────────────────────────────
@@ -344,6 +487,10 @@ auto VulkanDevice::Create(const RHIConfig& config, const platform::Window& windo
 
     auto impl = std::make_unique<Impl>();
     impl->maxFramesInFlight_ = config.maxFramesInFlight;
+    if (impl->maxFramesInFlight_ == 0) {
+        impl->maxFramesInFlight_ = 1;
+    }
+    impl->retirementBuckets_.resize(impl->maxFramesInFlight_);
 
     // ── Get surface extensions from platform ────────────────────
     const auto surfaceExtensions = platform::GetRequiredVulkanInstanceExtensions(window);
@@ -494,17 +641,22 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
 
         // Wait for device to be idle before destroying old swapchain.
         vkDeviceWaitIdle(impl_->device_);
+        impl_->gpuIdle_ = true;
+        impl_->FlushAllRetiredObjects();
         impl_->currentCommandList_.reset();
 
         auto recreateResult = swapchain.Recreate(newWidth, newHeight);
         if (recreateResult.IsErr()) {
             return recreateResult;
         }
+        impl_->currentFrameSlot_ = 0;
+        impl_->lastSubmittedFrameSlot_ = 0;
     }
 
     // Wait for current frame fence (prevents CPU from getting too far ahead of GPU).
     auto& frameData = swapchain.GetCurrentFrame();
     vkWaitForFences(impl_->device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
+    impl_->FlushRetirementBucket(impl_->currentFrameSlot_);
 
     // Acquire next image.
     auto acquireResult =
@@ -521,6 +673,7 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
     // Reset only after acquire succeeds. If acquire reports out-of-date, the previous
     // signaled fence must remain signaled so the next frame cannot deadlock.
     vkResetFences(impl_->device_, 1, &frameData.inFlightFence);
+    impl_->frameInProgress_ = true;
 
     return Result<void>::Ok();
 }
@@ -609,6 +762,7 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
     const VkResult submitResult =
         vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
     if (submitResult != VK_SUCCESS) {
+        impl_->frameInProgress_ = false;
         DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame submit failed: %s",
                        BuildVkErrorMessage("vkQueueSubmit2", submitResult).c_str());
         if (cmdBuf != VK_NULL_HANDLE) {
@@ -616,6 +770,9 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
         }
         return;
     }
+    impl_->gpuIdle_ = false;
+    impl_->frameInProgress_ = false;
+    impl_->lastSubmittedFrameSlot_ = impl_->currentFrameSlot_;
 
     auto presentResult = impl_->swapchain_->Present(impl_->presentQueue_, renderFinishedSem);
     if (presentResult.IsErr()) {
@@ -634,6 +791,7 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
     }
 
     impl_->currentCommandList_.reset();
+    impl_->AdvanceFrameSlot();
     impl_->swapchain_->AdvanceFrame();
 }
 
@@ -735,9 +893,13 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     const VkResult submitResult =
         vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
     if (submitResult != VK_SUCCESS) {
+        impl_->frameInProgress_ = false;
         return Result<void>::Err(VkResultToErrorCode(submitResult),
                                  BuildVkErrorMessage("vkQueueSubmit2", submitResult));
     }
+    impl_->gpuIdle_ = false;
+    impl_->frameInProgress_ = false;
+    impl_->lastSubmittedFrameSlot_ = impl_->currentFrameSlot_;
     for (const auto& pending : vkCmdList->GetPendingTextureLayouts()) {
         SetTextureLayout(pending.first, pending.second);
     }
@@ -755,6 +917,7 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     impl_->currentCommandList_.reset();
 
     // Advance to the next frame slot.
+    impl_->AdvanceFrameSlot();
     impl_->swapchain_->AdvanceFrame();
 
     return Result<void>::Ok();
@@ -765,6 +928,8 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
 void VulkanDevice::WaitIdle() noexcept {
     if (impl_ && impl_->device_ != VK_NULL_HANDLE) {
         vkDeviceWaitIdle(impl_->device_);
+        impl_->gpuIdle_ = true;
+        impl_->FlushAllRetiredObjects();
     }
 }
 
@@ -860,10 +1025,12 @@ auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
         generation = ++impl_->buffers_[index].generation;
         impl_->buffers_[index].buffer = std::move(buffer);
         impl_->buffers_[index].desc = desc;
+        impl_->buffers_[index].inUse = true;
+        impl_->buffers_[index].retiring = false;
     } else {
         index = static_cast<std::uint32_t>(impl_->buffers_.size());
         generation = 0;
-        impl_->buffers_.push_back({std::move(buffer), generation, desc});
+        impl_->buffers_.push_back({std::move(buffer), generation, desc, true, false});
     }
 
     return Result<BufferHandle>::Ok(BufferHandle(index, generation));
@@ -876,12 +1043,18 @@ void VulkanDevice::DestroyBuffer(BufferHandle handle) noexcept {
         return;
 
     auto& entry = impl_->buffers_[handle.index];
-    if (entry.generation != handle.generation)
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring)
         return; // stale handle
 
-    entry.buffer = VulkanBuffer{}; // destroy the Vulkan buffer
-    ++entry.generation;            // invalidate old handles
-    impl_->freeBufferIndices_.push_back(handle.index);
+    ++entry.generation; // invalidate old handles immediately
+    entry.retiring = true;
+
+    if (impl_->CanDestroyImmediately()) {
+        impl_->DestroyBufferNow(handle.index);
+        return;
+    }
+
+    impl_->QueueRetiredObject(Impl::RetiredObjectKind::Buffer, handle.index);
 }
 
 auto VulkanDevice::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapper<VulkanBuffer>> {
@@ -894,7 +1067,8 @@ auto VulkanDevice::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapp
             ErrorCode::InvalidData, "Buffer handle index is out of range");
     }
     auto& entry = impl_->buffers_[handle.index];
-    if (entry.generation != handle.generation || !entry.buffer.IsValid()) {
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring ||
+        !entry.buffer.IsValid()) {
         return Result<std::reference_wrapper<VulkanBuffer>>::Err(
             ErrorCode::InvalidData, "Buffer handle is stale or destroyed");
     }
@@ -1221,8 +1395,8 @@ auto VulkanDevice::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo
         return Result<BufferInfo>::Err(ErrorCode::InvalidData,
                                        "GetBufferInfo: handle index out of range");
     }
-    auto& entry = impl_->buffers_[handle.index];
-    if (entry.generation != handle.generation) {
+    const auto& entry = impl_->buffers_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
         return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: stale handle");
     }
 
@@ -1660,11 +1834,12 @@ auto VulkanDevice::CreateTexture(const TextureDesc& desc) -> Result<TextureHandl
         impl_->textures_[index].desc = desc;
         impl_->textures_[index].layout = VK_IMAGE_LAYOUT_UNDEFINED;
         impl_->textures_[index].inUse = true;
+        impl_->textures_[index].retiring = false;
     } else {
         index = static_cast<std::uint32_t>(impl_->textures_.size());
         generation = 0;
         impl_->textures_.push_back(
-            {std::move(texture), generation, desc, VK_IMAGE_LAYOUT_UNDEFINED, true});
+            {std::move(texture), generation, desc, VK_IMAGE_LAYOUT_UNDEFINED, true, false});
     }
 
     return Result<TextureHandle>::Ok(TextureHandle(index, generation));
@@ -1677,15 +1852,18 @@ void VulkanDevice::DestroyTexture(TextureHandle handle) noexcept {
         return;
 
     auto& entry = impl_->textures_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse)
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring)
         return; // stale handle
 
-    entry.texture = VulkanTexture{}; // destroy the Vulkan texture
-    entry.desc = TextureDesc{};
-    entry.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    entry.inUse = false;
     ++entry.generation; // invalidate old handles
-    impl_->freeTextureIndices_.push_back(handle.index);
+    entry.retiring = true;
+
+    if (impl_->CanDestroyImmediately()) {
+        impl_->DestroyTextureNow(handle.index);
+        return;
+    }
+
+    impl_->QueueRetiredObject(Impl::RetiredObjectKind::Texture, handle.index);
 }
 
 auto VulkanDevice::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
@@ -1698,7 +1876,7 @@ auto VulkanDevice::GetTextureInfo(TextureHandle handle) const -> Result<TextureI
     }
 
     const auto& entry = impl_->textures_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse) {
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
         return Result<TextureInfo>::Err(ErrorCode::InvalidData,
                                         "GetTextureInfo: stale or destroyed handle");
     }
@@ -1727,7 +1905,7 @@ auto VulkanDevice::GetTexture(TextureHandle handle)
             ErrorCode::InvalidData, "Texture handle index is out of range");
     }
     auto& entry = impl_->textures_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse) {
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
         return Result<std::reference_wrapper<VulkanTexture>>::Err(
             ErrorCode::InvalidData, "Texture handle is stale or destroyed");
     }
@@ -1745,7 +1923,7 @@ auto VulkanDevice::GetTextureLayout(TextureHandle handle) const -> Result<VkImag
     }
 
     const auto& entry = impl_->textures_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse) {
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
         return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
                                           "GetTextureLayout: stale or destroyed handle");
     }
@@ -1757,7 +1935,7 @@ void VulkanDevice::SetTextureLayout(TextureHandle handle, VkImageLayout layout) 
         return;
     }
     auto& entry = impl_->textures_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse) {
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
         return;
     }
     entry.layout = layout;
@@ -1787,10 +1965,11 @@ auto VulkanDevice::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandl
         generation = ++impl_->samplers_[index].generation;
         impl_->samplers_[index].sampler = std::move(sampler);
         impl_->samplers_[index].inUse = true;
+        impl_->samplers_[index].retiring = false;
     } else {
         index = static_cast<std::uint32_t>(impl_->samplers_.size());
         generation = 0;
-        impl_->samplers_.push_back({std::move(sampler), generation, true});
+        impl_->samplers_.push_back({std::move(sampler), generation, true, false});
     }
 
     return Result<SamplerHandle>::Ok(SamplerHandle(index, generation));
@@ -1803,13 +1982,18 @@ void VulkanDevice::DestroySampler(SamplerHandle handle) noexcept {
         return;
 
     auto& entry = impl_->samplers_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse)
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring)
         return; // stale handle
 
-    entry.sampler = VulkanSampler{}; // destroy the Vulkan sampler
-    entry.inUse = false;
     ++entry.generation; // invalidate old handles
-    impl_->freeSamplerIndices_.push_back(handle.index);
+    entry.retiring = true;
+
+    if (impl_->CanDestroyImmediately()) {
+        impl_->DestroySamplerNow(handle.index);
+        return;
+    }
+
+    impl_->QueueRetiredObject(Impl::RetiredObjectKind::Sampler, handle.index);
 }
 
 auto VulkanDevice::GetSampler(SamplerHandle handle)
@@ -1823,7 +2007,7 @@ auto VulkanDevice::GetSampler(SamplerHandle handle)
             ErrorCode::InvalidData, "Sampler handle index is out of range");
     }
     auto& entry = impl_->samplers_[handle.index];
-    if (entry.generation != handle.generation || !entry.inUse) {
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
         return Result<std::reference_wrapper<VulkanSampler>>::Err(
             ErrorCode::InvalidData, "Sampler handle is stale or destroyed");
     }

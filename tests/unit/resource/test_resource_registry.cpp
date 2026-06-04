@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -51,6 +52,25 @@ DUCT_RESOURCE_TRAITS(WrongHashTestResource, "test.resource.WrongHashB")
 auto duct::resource::ResourceTraits<WrongHashTestResource>::LoadFromBytes(
     std::span<const std::byte> /*data*/) -> duct::Result<WrongHashTestResource> {
     return duct::Result<WrongHashTestResource>::Ok(WrongHashTestResource());
+}
+
+duct::resource::ResourceRegistry* gReentrantRegistry = nullptr;
+std::string gReentrantPath;
+
+struct ReentrantLoadResource : public duct::resource::ResourceBase {
+    ReentrantLoadResource()
+        : ResourceBase(duct::resource::ResourceTypeHash("test.resource.ReentrantLoadResource")) {}
+};
+
+DUCT_RESOURCE_TRAITS(ReentrantLoadResource, "test.resource.ReentrantLoadResource")
+
+auto duct::resource::ResourceTraits<ReentrantLoadResource>::LoadFromBytes(
+    std::span<const std::byte> /*data*/) -> duct::Result<ReentrantLoadResource> {
+    if (gReentrantRegistry != nullptr && !gReentrantPath.empty()) {
+        auto nestedLoad = gReentrantRegistry->Load<ReentrantLoadResource>(gReentrantPath);
+        (void)nestedLoad;
+    }
+    return duct::Result<ReentrantLoadResource>::Ok(ReentrantLoadResource());
 }
 
 // --- Helpers ---
@@ -565,3 +585,39 @@ TEST(ResourceRegistry, RegistryLoadInvalidPaths) {
     ASSERT_TRUE(r3.IsErr());
     EXPECT_TRUE(r3.GetError() == duct::ErrorCode::InvalidPath);
 }
+
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+TEST(ResourceRegistry, CrossThreadAccessAsserts) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry registry(vfs);
+
+    EXPECT_DEATH(
+        {
+            std::thread worker([&registry]() { (void)registry.GetLoadedCount(); });
+            worker.join();
+        },
+        "cross-thread access detected");
+}
+
+TEST(ResourceRegistry, ReentrantSamePathLoadAsserts) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+    auto tempDir = CreateTempDir();
+    WriteTestFile(tempDir, "reentrant.bin", "reentrant");
+
+    duct::io::VFS vfs;
+    SetupVFS(vfs, tempDir);
+
+    duct::resource::ResourceRegistry registry(vfs);
+    gReentrantRegistry = &registry;
+    gReentrantPath = "/test/reentrant.bin";
+
+    EXPECT_DEATH((void)registry.Load<ReentrantLoadResource>(gReentrantPath), "already loading");
+
+    gReentrantRegistry = nullptr;
+    gReentrantPath.clear();
+    RemoveTempDir(tempDir);
+}
+#endif

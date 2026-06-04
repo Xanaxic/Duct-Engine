@@ -32,6 +32,8 @@ using duct::resource::TextureResource;
 using duct::scene_renderer::GpuTextureEntry;
 using duct::tests::rendering::MockDevice;
 
+constexpr std::size_t kMaterialResidentBytesPerEntry = 48;
+
 // ===========================================================================
 // Helper: create a dummy GpuTextureEntry with real GPU handles
 // ===========================================================================
@@ -119,6 +121,8 @@ TEST(GpuMaterialCache, FallbackMaterialEntry) {
     EXPECT_TRUE(device.GetAllocDescSetCount() >= 1);
     EXPECT_TRUE(device.GetUpdateDescCount() >= 1);
     EXPECT_TRUE(device.GetDescSetWrites(entry.descriptorSet).size() == 5);
+    EXPECT_TRUE(cache.GetResidentCount() == 0);
+    EXPECT_TRUE(cache.GetResidentBytes() == 0);
 
     // Second call reuses same entry.
     const auto descSetCountBefore = device.GetAllocDescSetCount();
@@ -155,6 +159,8 @@ TEST(GpuMaterialCache, MaterialBindsAlbedoTexture) {
     EXPECT_TRUE(entry.baseColorFactor == expectedColor);
     EXPECT_TRUE(device.GetAllocDescSetCount() >= 1);
     EXPECT_TRUE(device.GetUpdateDescCount() >= 1);
+    EXPECT_TRUE(cache.GetResidentCount() == 1);
+    EXPECT_TRUE(cache.GetResidentBytes() == kMaterialResidentBytesPerEntry);
 
     const auto& writes = device.GetDescSetWrites(entry.descriptorSet);
     EXPECT_TRUE(writes.size() == 5);
@@ -188,6 +194,8 @@ TEST(GpuMaterialCache, MaterialCacheHit) {
     auto r1 = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
     ASSERT_TRUE(r1.IsOk());
     const auto& e1 = r1.Unwrap().get();
+    const auto residentCountBefore = cache.GetResidentCount();
+    const auto residentBytesBefore = cache.GetResidentBytes();
 
     const auto allocBefore = device.GetAllocDescSetCount();
     const auto updateBefore = device.GetUpdateDescCount();
@@ -200,6 +208,8 @@ TEST(GpuMaterialCache, MaterialCacheHit) {
     EXPECT_TRUE(e2.materialUBO == e1.materialUBO);
     EXPECT_TRUE(device.GetAllocDescSetCount() == allocBefore);
     EXPECT_TRUE(device.GetUpdateDescCount() == updateBefore);
+    EXPECT_TRUE(cache.GetResidentCount() == residentCountBefore);
+    EXPECT_TRUE(cache.GetResidentBytes() == residentBytesBefore);
 }
 
 // ===========================================================================
@@ -232,6 +242,8 @@ TEST(GpuMaterialCache, MaterialCacheKeyIncludesAlbedoIdentity) {
     EXPECT_TRUE(fallbackEntry.descriptorSet != uploadedEntry.descriptorSet);
     EXPECT_TRUE(fallbackEntry.materialUBO != uploadedEntry.materialUBO);
     EXPECT_TRUE(cache.GetEntryCount() == 2);
+    EXPECT_TRUE(cache.GetResidentCount() == 2);
+    EXPECT_TRUE(cache.GetResidentBytes() == 2 * kMaterialResidentBytesPerEntry);
 
     const auto allocBefore = device.GetAllocDescSetCount();
     auto uploadedHit =
@@ -267,6 +279,8 @@ TEST(GpuMaterialCache, MaterialCacheKeyIncludesAllTextureIdentities) {
 
     EXPECT_TRUE(firstEntry.descriptorSet != secondEntry.descriptorSet);
     EXPECT_TRUE(cache.GetEntryCount() == 2);
+    EXPECT_TRUE(cache.GetResidentCount() == 2);
+    EXPECT_TRUE(cache.GetResidentBytes() == 2 * kMaterialResidentBytesPerEntry);
 }
 
 TEST(GpuMaterialCache, InvalidMaterialValidationFailurePropagates) {
@@ -285,6 +299,8 @@ TEST(GpuMaterialCache, InvalidMaterialValidationFailurePropagates) {
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
     EXPECT_TRUE(device.GetAllocDescSetCount() == 0);
     EXPECT_TRUE(cache.GetEntryCount() == 0);
+    EXPECT_TRUE(cache.GetResidentCount() == 0);
+    EXPECT_TRUE(cache.GetResidentBytes() == 0);
 }
 
 // ===========================================================================

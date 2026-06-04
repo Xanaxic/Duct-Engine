@@ -7,7 +7,7 @@ duct_add_gtest(duct_test_resource_handle
 duct_add_gtest(duct_test_resource_registry
     SOURCES test_resource_registry.cpp
     LIBS duct_resource
-    LABELS "unit;resource"
+    LABELS "unit;resource;concurrency"
 )
 
 duct_add_gtest(duct_test_raw_data_resource

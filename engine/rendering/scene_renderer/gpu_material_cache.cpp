@@ -2,6 +2,7 @@
 
 #include "gpu_texture_cache.h"
 
+#include "engine/core/log/log.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_descriptor.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -26,6 +27,18 @@ struct MaterialUniforms {
 
 static_assert(sizeof(MaterialUniforms) == 48);
 static_assert(alignof(MaterialUniforms) == 16);
+
+static const duct::log::Category kLogCat{"GpuMaterialCache", duct::log::Level::Verbose};
+constexpr std::size_t kResidentBudgetBytes = 4U * 1024U * 1024U;
+
+auto WarnIfBudgetExceeded(std::size_t previousBytes, std::size_t residentBytes,
+                          std::size_t residentCount) -> void {
+    if (previousBytes <= kResidentBudgetBytes && residentBytes > kResidentBudgetBytes) {
+        DUCT_LOG_WARN(kLogCat,
+                      "Resident material cache budget exceeded: bytes=%zu budget=%zu count=%zu",
+                      residentBytes, kResidentBudgetBytes, residentCount);
+    }
+}
 
 } // namespace
 
@@ -194,7 +207,13 @@ auto GpuMaterialCache::GetOrUpload(resource::ResourceHandle<resource::MaterialRe
             entryResult.GetError(), std::string(entryResult.GetMessage()));
     }
 
+    const std::size_t previousBytes = residentBytes_;
     auto [emplacedIt, emplaced] = cache_.emplace(key, std::move(entryResult).Unwrap());
+    if (emplaced) {
+        ++residentCount_;
+        residentBytes_ += sizeof(MaterialUniforms);
+        WarnIfBudgetExceeded(previousBytes, residentBytes_, residentCount_);
+    }
     return Result<std::reference_wrapper<const GpuMaterialEntry>>::Ok(
         std::cref(emplacedIt->second));
 }
@@ -238,6 +257,8 @@ void GpuMaterialCache::DestroyAll() noexcept {
         }
     }
     cache_.clear();
+    residentCount_ = 0;
+    residentBytes_ = 0;
 
     // Destroy fallback entry.
     if (fallbackCreated_) {
@@ -253,7 +274,15 @@ void GpuMaterialCache::DestroyAll() noexcept {
 }
 
 auto GpuMaterialCache::GetEntryCount() const noexcept -> std::size_t {
-    return cache_.size();
+    return residentCount_;
+}
+
+auto GpuMaterialCache::GetResidentCount() const noexcept -> std::size_t {
+    return residentCount_;
+}
+
+auto GpuMaterialCache::GetResidentBytes() const noexcept -> std::size_t {
+    return residentBytes_;
 }
 
 } // namespace duct::scene_renderer

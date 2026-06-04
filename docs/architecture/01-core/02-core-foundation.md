@@ -44,7 +44,7 @@ execution are split into dedicated docs so this file stays readable.
 | Identity | `Guid`, `AssetId`, `EntityHandle` value types and stable UUID parsing/formatting. |
 | Hash | Stable type hash and CRC helpers. |
 | Reflection | `TypeRegistry` for component/resource metadata used by serialization-facing code. |
-| I/O | VFS path/mount/read helpers used by resource and tooling paths. |
+| I/O | VFS path/mount/read helpers used by resource and tooling paths. 当前 VFS 是 owner-thread v0，无内部同步。 |
 | Logging | Basic log API/sinks. |
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |
 | Config | Engine config and simple CVar support. |
@@ -69,6 +69,7 @@ execution are split into dedicated docs so this file stays readable.
 5. Runtime handles are allowed as value types but cannot imply persistent identity.
 6. Allocation/lifetime ownership is explicit; borrowed views use `span`, `string_view`, pointers, or references only within owner lifetime.
 7. Core wrappers must enforce real invariants or cross-platform/error-policy boundaries; do not wrap standard library calls just for naming.
+8. VFS 在 v0 中是单线程归属。除非上层自己提供同步，否则不得假设共享读访问是安全的。
 
 ## Public Surface Summary
 

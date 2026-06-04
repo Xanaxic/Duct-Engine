@@ -47,7 +47,7 @@ standards:
 | Registry | `AssetRegistry` 保存 `AssetId -> VFS path/typeHash`，并维护 path index 防止不同 `AssetId` 复用同一路径。 |
 | Runtime handles | `ResourceHandle<T>` 是进程内 generation/index handle，不可序列化。 |
 | Persistent refs | `ResourceRef<T>` 只序列化 `AssetId`；`cachedHandle` 是弱运行时缓存。 |
-| Resource storage | `ResourceRegistry` 支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`。 |
+| Resource storage | `ResourceRegistry` 是 owner-thread v0（无内部同步），会拒绝同路径 loading 中的重入加载，并支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`。 |
 | Resolve | `ResolveRef<T>()` 顺序为 cache validation -> type/path lookup -> weak loaded lookup -> load fallback。 |
 | Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`。 |
 | Manifest consumption | `AssetManifest` v3 records import artifact IDs; runtime validation/mount still consumes `AssetId`/path/typeHash. |
@@ -84,10 +84,11 @@ standards:
 2. `ResourceRef<T>` may be serialized only through its `AssetId`; cached handle state is ignored.
 3. Runtime loading failures return explicit `Result<T>` errors. Core runtime must not silently substitute default assets.
 4. Editor/debug fallback resources must be chosen by editor/debug layers, not hidden inside `duct_resource`.
-5. Import/cook tool targets cannot be public dependencies of shipping runtime targets.
-6. `.ductmanifest` v3 can register current import outputs and carry `ArtifactId`, but runtime
+5. `ResourceRegistry` 在 v0 中是单线程归属；异步/流式调用方在未来同步版落地前必须自行串行化访问。
+6. Import/cook tool targets cannot be public dependencies of shipping runtime targets.
+7. `.ductmanifest` v3 can register current import outputs and carry `ArtifactId`, but runtime
    registry/mount semantics remain `AssetId`/path/typeHash and cannot stand in for the project asset database.
-7. Bundle/cook formats must be versioned before they become persistent project or shipping artifacts.
+8. Bundle/cook formats must be versioned before they become persistent project or shipping artifacts.
 
 ## Planned Work
 

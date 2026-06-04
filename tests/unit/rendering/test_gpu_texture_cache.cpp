@@ -44,6 +44,10 @@ using duct::tests::rendering::MockDevice;
     return TextureResource(w, h, fmt, std::move(pixels));
 }
 
+[[nodiscard]] auto TextureResidentBytes(const TextureResource& texture) -> std::size_t {
+    return texture.GetData().size();
+}
+
 // ===========================================================================
 // U1: Upload valid RGBA8 UNorm texture
 // ===========================================================================
@@ -67,6 +71,8 @@ TEST(GpuTextureCache, UploadValidTexture) {
     EXPECT_TRUE(device.GetTextureCreateCount() >= 1);
     EXPECT_TRUE(device.GetSamplerCreateCount() >= 1);
     EXPECT_TRUE(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(cache.GetResidentCount() == 1);
+    EXPECT_TRUE(cache.GetResidentBytes() == TextureResidentBytes(tex));
 }
 
 // ===========================================================================
@@ -84,6 +90,8 @@ TEST(GpuTextureCache, TextureCacheHit) {
     auto r1 = cache.GetOrUpload(handle, tex);
     ASSERT_TRUE(r1.IsOk());
     const auto& e1 = r1.Unwrap().get();
+    const auto residentCountBefore = cache.GetResidentCount();
+    const auto residentBytesBefore = cache.GetResidentBytes();
 
     const auto texCountBefore = device.GetTextureCreateCount();
     const auto samplerCountBefore = device.GetSamplerCreateCount();
@@ -98,6 +106,8 @@ TEST(GpuTextureCache, TextureCacheHit) {
     EXPECT_TRUE(device.GetTextureCreateCount() == texCountBefore);
     EXPECT_TRUE(device.GetSamplerCreateCount() == samplerCountBefore);
     EXPECT_TRUE(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(cache.GetResidentCount() == residentCountBefore);
+    EXPECT_TRUE(cache.GetResidentBytes() == residentBytesBefore);
 }
 
 // ===========================================================================
@@ -125,6 +135,8 @@ TEST(GpuTextureCache, FallbackEntryReused) {
     EXPECT_TRUE(e2.texture == e1.texture);
     EXPECT_TRUE(e2.sampler == e1.sampler);
     EXPECT_TRUE(device.GetTextureCreateCount() == texCountBefore);
+    EXPECT_TRUE(cache.GetResidentCount() == 0);
+    EXPECT_TRUE(cache.GetResidentBytes() == 0);
 }
 
 TEST(GpuTextureCache, RoleSpecificFallbackEntries) {
@@ -178,6 +190,8 @@ TEST(GpuTextureCache, InvalidFallbackKindRejected) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
     EXPECT_TRUE(device.GetTextureCreateCount() == 0);
+    EXPECT_TRUE(cache.GetResidentCount() == 0);
+    EXPECT_TRUE(cache.GetResidentBytes() == 0);
 }
 
 // ===========================================================================
@@ -202,6 +216,8 @@ TEST(GpuTextureCache, UploadFailureCleansUpTexture) {
     EXPECT_TRUE(device.GetTextureDestroyed(1));
     EXPECT_TRUE(device.GetSamplerCreateCount() == 0);
     EXPECT_TRUE(cache.GetEntryCount() == 0);
+    EXPECT_TRUE(cache.GetResidentCount() == 0);
+    EXPECT_TRUE(cache.GetResidentBytes() == 0);
 }
 
 TEST(GpuTextureCache, UnsupportedTextureFormatRejected) {
@@ -218,6 +234,8 @@ TEST(GpuTextureCache, UnsupportedTextureFormatRejected) {
     EXPECT_TRUE(device.GetTextureCreateCount() == 0);
     EXPECT_TRUE(device.GetSamplerCreateCount() == 0);
     EXPECT_TRUE(cache.GetEntryCount() == 0);
+    EXPECT_TRUE(cache.GetResidentCount() == 0);
+    EXPECT_TRUE(cache.GetResidentBytes() == 0);
 }
 
 // ===========================================================================

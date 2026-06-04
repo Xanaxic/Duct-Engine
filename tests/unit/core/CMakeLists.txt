@@ -53,7 +53,7 @@ duct_add_gtest(duct_test_vfs
     SOURCES test_vfs.cpp
     LIBS
     duct_core
-    LABELS unit
+    LABELS "unit;core;concurrency"
 )
 
 duct_add_gtest(duct_test_type_registry

@@ -60,8 +60,11 @@ class GpuMaterialCache final {
                                         const GpuTextureEntry& emissiveTexture)
         -> Result<std::reference_wrapper<const GpuMaterialEntry>>;
 
+    /// Idle/shutdown-only cleanup path. Not a runtime eviction API.
     void DestroyAll() noexcept;
     [[nodiscard]] auto GetEntryCount() const noexcept -> std::size_t;
+    [[nodiscard]] auto GetResidentCount() const noexcept -> std::size_t;
+    [[nodiscard]] auto GetResidentBytes() const noexcept -> std::size_t;
 
   private:
     struct MaterialKey {
@@ -110,6 +113,8 @@ class GpuMaterialCache final {
     std::unordered_map<MaterialKey, GpuMaterialEntry, KeyHash> cache_;
     bool fallbackCreated_ = false;
     GpuMaterialEntry fallbackEntry_{};
+    std::size_t residentCount_ = 0;
+    std::size_t residentBytes_ = 0;
 };
 
 } // namespace duct::scene_renderer

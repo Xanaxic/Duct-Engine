@@ -1,5 +1,6 @@
 #include "gpu_texture_cache.h"
 
+#include "engine/core/log/log.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -13,6 +14,26 @@
 #include <vector>
 
 namespace duct::scene_renderer {
+
+namespace {
+
+static const duct::log::Category kLogCat{"GpuTextureCache", duct::log::Level::Verbose};
+constexpr std::size_t kResidentBudgetBytes = 256U * 1024U * 1024U;
+
+[[nodiscard]] auto CalculateResidentBytes(const resource::TextureResource& texture) -> std::size_t {
+    return texture.GetData().size();
+}
+
+auto WarnIfBudgetExceeded(std::size_t previousBytes, std::size_t residentBytes,
+                          std::size_t residentCount) -> void {
+    if (previousBytes <= kResidentBudgetBytes && residentBytes > kResidentBudgetBytes) {
+        DUCT_LOG_WARN(kLogCat,
+                      "Resident texture cache budget exceeded: bytes=%zu budget=%zu count=%zu",
+                      residentBytes, kResidentBudgetBytes, residentCount);
+    }
+}
+
+} // namespace
 
 GpuTextureCache::GpuTextureCache(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge)
     : device_(&device), bridge_(&bridge) {}
@@ -102,7 +123,14 @@ auto GpuTextureCache::GetOrUpload(resource::ResourceHandle<resource::TextureReso
     entry.sampler = samplerHandle;
     entry.resourceHandle = handle;
 
+    const std::size_t entryBytes = CalculateResidentBytes(texture);
+    const std::size_t previousBytes = residentBytes_;
     auto [emplacedIt, emplaced] = cache_.emplace(handle, std::move(entry));
+    if (emplaced) {
+        ++residentCount_;
+        residentBytes_ += entryBytes;
+        WarnIfBudgetExceeded(previousBytes, residentBytes_, residentCount_);
+    }
     return Result<std::reference_wrapper<const GpuTextureEntry>>::Ok(std::cref(emplacedIt->second));
 }
 
@@ -249,6 +277,8 @@ void GpuTextureCache::DestroyAll() noexcept {
         }
     }
     cache_.clear();
+    residentCount_ = 0;
+    residentBytes_ = 0;
 
     for (std::size_t i = 0; i < fallbackEntries_.size(); ++i) {
         auto& entry = fallbackEntries_[i];
@@ -264,7 +294,15 @@ void GpuTextureCache::DestroyAll() noexcept {
 }
 
 auto GpuTextureCache::GetEntryCount() const noexcept -> std::size_t {
-    return cache_.size();
+    return residentCount_;
+}
+
+auto GpuTextureCache::GetResidentCount() const noexcept -> std::size_t {
+    return residentCount_;
+}
+
+auto GpuTextureCache::GetResidentBytes() const noexcept -> std::size_t {
+    return residentBytes_;
 }
 
 } // namespace duct::scene_renderer

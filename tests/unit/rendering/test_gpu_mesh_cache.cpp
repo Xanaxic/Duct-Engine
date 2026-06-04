@@ -46,6 +46,11 @@ using duct::tests::rendering::MockDevice;
         std::vector<std::uint32_t>{0, 1, 2});
 }
 
+[[nodiscard]] auto MeshResidentBytes(const MeshResource& mesh) -> std::size_t {
+    return mesh.GetVertexCount() * sizeof(StaticMeshVertex) +
+           mesh.GetIndexCount() * sizeof(std::uint32_t);
+}
+
 // ===========================================================================
 // Cache miss calls UploadMeshBuffers and stores result
 // ===========================================================================
@@ -72,6 +77,8 @@ TEST(GpuMeshCache, CacheMissCallsUpload) {
     EXPECT_TRUE(buffers.vertexCount == mesh.GetVertexCount());
     EXPECT_TRUE(buffers.indexCount == mesh.GetIndexCount());
     EXPECT_TRUE(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(cache.GetResidentCount() == 1);
+    EXPECT_TRUE(cache.GetResidentBytes() == MeshResidentBytes(mesh));
     EXPECT_TRUE(cache.HasEntry(handle));
 }
 
@@ -92,6 +99,8 @@ TEST(GpuMeshCache, CacheHitDoesNotUploadAgain) {
     const auto& buf1 = r1.Unwrap().get();
     auto vbuf1 = buf1.vertexBuffer;
     auto ibuf1 = buf1.indexBuffer;
+    const auto residentCountBefore = cache.GetResidentCount();
+    const auto residentBytesBefore = cache.GetResidentBytes();
 
     // Same mesh handle again — should be cache hit
     auto r2 = cache.GetOrUpload(handle, mesh);
@@ -102,6 +111,8 @@ TEST(GpuMeshCache, CacheHitDoesNotUploadAgain) {
     EXPECT_TRUE(buf2.vertexBuffer == vbuf1);
     EXPECT_TRUE(buf2.indexBuffer == ibuf1);
     EXPECT_TRUE(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(cache.GetResidentCount() == residentCountBefore);
+    EXPECT_TRUE(cache.GetResidentBytes() == residentBytesBefore);
 }
 
 // ===========================================================================
@@ -119,6 +130,8 @@ TEST(GpuMeshCache, UploadFailureLeavesCacheUnchanged) {
     auto r1 = cache.GetOrUpload(handle1, mesh1);
     EXPECT_TRUE(r1.IsOk());
     EXPECT_TRUE(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(cache.GetResidentCount() == 1);
+    EXPECT_TRUE(cache.GetResidentBytes() == MeshResidentBytes(mesh1));
 
     // Now cause upload failure for a second mesh
     // Fail the first create buffer call so no buffers are created
@@ -131,6 +144,8 @@ TEST(GpuMeshCache, UploadFailureLeavesCacheUnchanged) {
 
     // Cache should still have only 1 entry (the failed upload didn't add anything)
     EXPECT_TRUE(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(cache.GetResidentCount() == 1);
+    EXPECT_TRUE(cache.GetResidentBytes() == MeshResidentBytes(mesh1));
     EXPECT_TRUE(cache.HasEntry(handle1));
     EXPECT_TRUE(!cache.HasEntry(handle2));
     // handle1 should still be usable
@@ -162,6 +177,8 @@ TEST(GpuMeshCache, DestroyAllDestroysAllBuffers) {
     // Check that buffers were destroyed
     EXPECT_TRUE(device.GetDestroyedCount() >= 2);
     EXPECT_TRUE(cache.GetEntryCount() == 0);
+    EXPECT_TRUE(cache.GetResidentCount() == 0);
+    EXPECT_TRUE(cache.GetResidentBytes() == 0);
     EXPECT_TRUE(!cache.HasEntry(handle1));
     EXPECT_TRUE(!cache.HasEntry(handle2));
 }

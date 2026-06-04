@@ -407,8 +407,12 @@ auto VFS::FindMatchingMounts(std::string_view normalizedVirtualPath) const
 }
 
 void VFS::CheckOwnerThread() const noexcept {
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     DUCT_ASSERT(std::this_thread::get_id() == ownerThread_,
                 "VFS: cross-thread access detected");
+#else
+    (void)this;
+#endif
 }
 
 auto VFS::NormalizeVirtualPath(std::string_view path) -> std::string {

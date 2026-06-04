@@ -5,7 +5,11 @@
 namespace duct::resource {
 
 ResourceRegistry::ResourceRegistry(duct::io::VFS& vfs)
-    : vfs_(&vfs), ownerThread_(std::this_thread::get_id()) {}
+    : vfs_(&vfs)
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+    , ownerThread_(std::this_thread::get_id())
+#endif
+{}
 
 ResourceRegistry::~ResourceRegistry() = default;
 
@@ -15,10 +19,15 @@ ResourceRegistry::ResourceRegistry(ResourceRegistry&& other) noexcept
     , freeList_(std::move(other.freeList_))
     , pathIndex_(std::move(other.pathIndex_))
     , loadedCount_(other.loadedCount_)
-    , ownerThread_(std::this_thread::get_id()) {
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+    , ownerThread_(std::this_thread::get_id())
+#endif
+{
     other.vfs_ = nullptr;
     other.loadedCount_ = 0;
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     other.ownerThread_ = std::this_thread::get_id();
+#endif
 }
 
 ResourceRegistry& ResourceRegistry::operator=(ResourceRegistry&& other) noexcept {
@@ -28,11 +37,15 @@ ResourceRegistry& ResourceRegistry::operator=(ResourceRegistry&& other) noexcept
         freeList_ = std::move(other.freeList_);
         pathIndex_ = std::move(other.pathIndex_);
         loadedCount_ = other.loadedCount_;
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
         ownerThread_ = std::this_thread::get_id();
+#endif
 
         other.vfs_ = nullptr;
         other.loadedCount_ = 0;
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
         other.ownerThread_ = std::this_thread::get_id();
+#endif
     }
     return *this;
 }
@@ -132,8 +145,12 @@ auto ResourceRegistry::ValidateHandle(std::uint32_t handleIndex,
 }
 
 void ResourceRegistry::CheckOwnerThread() const noexcept {
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     DUCT_ASSERT(std::this_thread::get_id() == ownerThread_,
                 "ResourceRegistry: cross-thread access detected");
+#else
+    (void)this;
+#endif
 }
 
 } // namespace duct::resource

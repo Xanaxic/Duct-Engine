@@ -6,9 +6,12 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
+
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+#include <thread>
+#endif
 
 namespace duct::io {
 
@@ -25,7 +28,8 @@ struct MountDesc {
 /// via mount points. Supports priority-based resolution, path traversal prevention,
 /// and backslash normalization.
 ///
-/// Thread safety: NOT thread-safe. Caller must synchronize if sharing across threads.
+/// Thread safety: single-thread-owned; not internally synchronized.
+/// Debug/development builds assert owner-thread access.
 ///
 /// Design decisions:
 /// - Multiple mounts may share the same virtualRoot — they are resolved by priority
@@ -35,7 +39,11 @@ struct MountDesc {
 /// - Backslash input is normalized to forward slash internally.
 class VFS {
   public:
-    VFS() : ownerThread_(std::this_thread::get_id()) {}
+    VFS()
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+        : ownerThread_(std::this_thread::get_id())
+#endif
+    {}
     ~VFS() = default;
 
     VFS(const VFS&) = delete;
@@ -43,18 +51,27 @@ class VFS {
     VFS(VFS&& other) noexcept
         : mounts_(std::move(other.mounts_))
         , nextInsertionOrder_(other.nextInsertionOrder_)
-        , ownerThread_(std::this_thread::get_id()) {
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+        , ownerThread_(std::this_thread::get_id())
+#endif
+    {
         other.nextInsertionOrder_ = 0;
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
         other.ownerThread_ = std::this_thread::get_id();
+#endif
     }
     VFS& operator=(VFS&& other) noexcept {
         if (this != &other) {
             mounts_ = std::move(other.mounts_);
             nextInsertionOrder_ = other.nextInsertionOrder_;
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
             ownerThread_ = std::this_thread::get_id();
+#endif
 
             other.nextInsertionOrder_ = 0;
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
             other.ownerThread_ = std::this_thread::get_id();
+#endif
         }
         return *this;
     }
@@ -99,7 +116,9 @@ class VFS {
 
     std::vector<MountEntry> mounts_;
     std::size_t nextInsertionOrder_ = 0;
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     std::thread::id ownerThread_;
+#endif
 
     void CheckOwnerThread() const noexcept;
 

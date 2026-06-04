@@ -55,7 +55,11 @@ standards:
 - Render paths 当前通过 `Shutdown(EngineContext&)` 和自身析构释放持有的 RHI 资源；需要释放 GPU
   资源的路径必须先确保相关 GPU work 已完成。当前 `Application::~Application()` 在销毁 render path
   和 `GPUResourceBridge` 前调用 `RHIDevice::WaitIdle()`。
-- 当前没有统一 Module registry、phase guard、JobSystem shutdown 或 deferred GPU retirement API。
+- Vulkan backend 当前已对 buffer / texture / sampler 落地最小 fence-gated retirement：public
+  `Destroy*` 立即逻辑失效 handle，物理销毁延迟到对应 frame slot fence 退休后；`WaitIdle()` /
+  shutdown 路径会直接 flush 这些退役对象。
+- 当前仍没有统一 Module registry、phase guard、JobSystem shutdown，descriptor/upload 级 retirement
+  也还未统一。
 
 ## 计划目标
 

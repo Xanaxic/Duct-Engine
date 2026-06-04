@@ -12,13 +12,18 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
 
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+#include <thread>
+#endif
+
 namespace duct::resource {
 
+/// Single-thread-owned registry for CPU-side resources.
+/// This type is not internally synchronized; async/streaming callers must serialize access.
 class ResourceRegistry {
 public:
     /// Construct a registry that reads files through the given VFS.
@@ -64,7 +69,9 @@ private:
     struct Slot {
         std::unique_ptr<ResourceBase> base;
         std::string path;
+        std::uint64_t typeHash = 0;
         std::uint32_t generation = 1;
+        bool loading = false;
     };
 
     [[nodiscard]] static auto NormalizeResourcePath(std::string_view path)
@@ -83,7 +90,9 @@ private:
     std::vector<std::uint32_t> freeList_;
     std::unordered_map<std::string, std::uint32_t> pathIndex_;
     std::size_t loadedCount_ = 0;
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     std::thread::id ownerThread_;
+#endif
 };
 
 // ── Template implementations ──
@@ -96,6 +105,7 @@ auto ResourceRegistry::Load(std::string_view path) -> Result<ResourceHandle<T>> 
                   "Resource type T must inherit from ResourceBase");
     static_assert(std::is_move_constructible_v<T>,
                   "Resource type T must be move-constructible");
+    const std::uint64_t requestedTypeHash = ResourceTraits<T>::GetTypeHash();
 
     // Normalize the path.
     auto normalizedResult = NormalizeResourcePath(path);
@@ -116,8 +126,16 @@ auto ResourceRegistry::Load(std::string_view path) -> Result<ResourceHandle<T>> 
         std::uint32_t slotIdx = it->second;
         Slot& slot = slots_[slotIdx];
 
+        if (slot.loading) {
+            DUCT_ASSERT(false,
+                        "ResourceRegistry::Load re-entered for a path that is already loading");
+            return Result<ResourceHandle<T>>::Err(
+                ErrorCode::InvalidData,
+                std::string("Resource load already in progress: ") + normalizedPath);
+        }
+
         // Same path, different type → mismatch.
-        if (slot.base->GetTypeHash() != ResourceTraits<T>::GetTypeHash()) {
+        if (slot.typeHash != requestedTypeHash) {
             return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceTypeMismatch,
                                                    std::string("Path '") + normalizedPath +
                                                        "' already loaded with different type");
@@ -129,10 +147,45 @@ auto ResourceRegistry::Load(std::string_view path) -> Result<ResourceHandle<T>> 
             ResourceHandle<T>{ToHandleIndex(slotIdx), slot.generation});
     }
 
+    // Reserve a loading slot before reading bytes so re-entrant same-path loads are rejected.
+    std::uint32_t slotIdx = 0;
+    const bool reusedFreeSlot = !freeList_.empty();
+    if (reusedFreeSlot) {
+        slotIdx = freeList_.back();
+        freeList_.pop_back();
+    } else {
+        slotIdx = static_cast<std::uint32_t>(slots_.size());
+        slots_.emplace_back();
+    }
+
+    {
+        Slot& slot = slots_[slotIdx];
+        slot.base.reset();
+        slot.path = normalizedPath;
+        slot.typeHash = requestedTypeHash;
+        slot.loading = true;
+    }
+    pathIndex_.emplace(normalizedPath, slotIdx);
+
+    const auto rollbackLoadingSlot = [&]() {
+        pathIndex_.erase(normalizedPath);
+        if (reusedFreeSlot) {
+            Slot& slot = slots_[slotIdx];
+            slot.base.reset();
+            slot.path.clear();
+            slot.typeHash = 0;
+            slot.loading = false;
+            freeList_.push_back(slotIdx);
+            return;
+        }
+        slots_.pop_back();
+    };
+
     // Read file via VFS.
     auto fileResult = vfs_->ReadBinary(normalizedPath);
     if (!fileResult) {
         ErrorCode code = fileResult.GetError();
+        rollbackLoadingSlot();
         if (code == ErrorCode::FileNotFound) {
             return Result<ResourceHandle<T>>::Err(
                 ErrorCode::ResourceNotFound,
@@ -148,28 +201,19 @@ auto ResourceRegistry::Load(std::string_view path) -> Result<ResourceHandle<T>> 
     auto resourceResult = ResourceTraits<T>::LoadFromBytes(
         std::span<const std::byte>{fileBytes.data(), fileBytes.size()});
     if (!resourceResult) {
+        rollbackLoadingSlot();
         return Result<ResourceHandle<T>>::Err(resourceResult.GetError(),
                                                std::string(resourceResult.GetMessage()));
     }
 
     T resource = std::move(resourceResult).Unwrap();
 
-    // Allocate or reuse a slot.
-    std::uint32_t slotIdx;
-    if (!freeList_.empty()) {
-        slotIdx = freeList_.back();
-        freeList_.pop_back();
-    } else {
-        slotIdx = static_cast<std::uint32_t>(slots_.size());
-        slots_.emplace_back();
-    }
-
     Slot& slot = slots_[slotIdx];
     slot.base = std::make_unique<T>(std::move(resource));
-    slot.path = normalizedPath;
+    slot.typeHash = requestedTypeHash;
     slot.base->SetState(ResourceState::Ready);
     slot.base->AddRef(); // First handle reference.
-    pathIndex_[normalizedPath] = slotIdx;
+    slot.loading = false;
     ++loadedCount_;
 
     return Result<ResourceHandle<T>>::Ok(
@@ -185,6 +229,7 @@ auto ResourceRegistry::RegisterLoaded(std::string_view path, T resource)
                   "Resource type T must inherit from ResourceBase");
     static_assert(std::is_move_constructible_v<T>,
                   "Resource type T must be move-constructible");
+    const std::uint64_t requestedTypeHash = ResourceTraits<T>::GetTypeHash();
 
     // Normalize the path.
     auto normalizedResult = NormalizeResourcePath(path);
@@ -195,7 +240,7 @@ auto ResourceRegistry::RegisterLoaded(std::string_view path, T resource)
     std::string normalizedPath = std::move(normalizedResult).Unwrap();
 
     // Verify resource type hash matches traits.
-    if (resource.GetTypeHash() != ResourceTraits<T>::GetTypeHash()) {
+    if (resource.GetTypeHash() != requestedTypeHash) {
         return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceTypeMismatch,
                                                "Resource type hash does not match ResourceTraits<T>");
     }
@@ -206,7 +251,14 @@ auto ResourceRegistry::RegisterLoaded(std::string_view path, T resource)
         std::uint32_t existingSlotIdx = it->second;
         Slot& existingSlot = slots_[existingSlotIdx];
 
-        if (existingSlot.base->GetTypeHash() == ResourceTraits<T>::GetTypeHash()) {
+        if (existingSlot.loading) {
+            DUCT_ASSERT(false, "ResourceRegistry::RegisterLoaded collided with an in-progress load");
+            return Result<ResourceHandle<T>>::Err(
+                ErrorCode::InvalidData,
+                std::string("Resource load already in progress: ") + normalizedPath);
+        }
+
+        if (existingSlot.typeHash == requestedTypeHash) {
             return Result<ResourceHandle<T>>::Err(ErrorCode::AlreadyExists,
                                                    std::string("Path '") + normalizedPath +
                                                        "' is already registered");
@@ -230,8 +282,10 @@ auto ResourceRegistry::RegisterLoaded(std::string_view path, T resource)
     Slot& slot = slots_[slotIdx];
     slot.base = std::make_unique<T>(std::move(resource));
     slot.path = normalizedPath;
+    slot.typeHash = requestedTypeHash;
     slot.base->SetState(ResourceState::Ready);
     slot.base->AddRef();
+    slot.loading = false;
     pathIndex_[normalizedPath] = slotIdx;
     ++loadedCount_;
 
@@ -263,7 +317,13 @@ auto ResourceRegistry::FindLoaded(std::string_view path) const
 
     const Slot& slot = slots_[it->second];
 
-    if (slot.base->GetTypeHash() != ResourceTraits<T>::GetTypeHash()) {
+    if (slot.loading) {
+        return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceNotLoaded,
+                                               std::string("Resource at '") + normalizedPath +
+                                                   "' is still loading");
+    }
+
+    if (slot.typeHash != ResourceTraits<T>::GetTypeHash()) {
         return Result<ResourceHandle<T>>::Err(ErrorCode::ResourceTypeMismatch,
                                                std::string("Resource at '") + normalizedPath +
                                                    "' has a different type");
@@ -408,6 +468,8 @@ auto ResourceRegistry::Unload(ResourceHandle<T> handle) -> Result<void> {
         pathIndex_.erase(slot.path);
         slot.base.reset();
         slot.path.clear();
+        slot.typeHash = 0;
+        slot.loading = false;
         // Increment generation; skip 0 to keep {0,0} as null sentinel.
         ++slot.generation;
         if (slot.generation == 0) {

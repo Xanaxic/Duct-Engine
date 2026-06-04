@@ -5,6 +5,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace duct::io;
@@ -287,3 +288,17 @@ TEST(Vfs, SamePriorityFirstMountedWins) {
     RemoveTempDir(dir1);
     RemoveTempDir(dir2);
 }
+
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+TEST(Vfs, CrossThreadAccessAsserts) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+    VFS vfs;
+    EXPECT_DEATH(
+        {
+            std::thread worker([&vfs]() { (void)vfs.GetMountCount(); });
+            worker.join();
+        },
+        "cross-thread access detected");
+}
+#endif
