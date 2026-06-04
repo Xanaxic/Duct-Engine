@@ -20,6 +20,7 @@ add_library(duct_rhi_vulkan STATIC
     vk_physical_device.cpp
     vk_shader.h
     vk_shader.cpp
+    vk_swapchain_policy.h
     vk_swapchain.h
     vk_swapchain.cpp
     vk_swapchain_status.h
@@ -69,6 +70,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_physical_device.cpp
     vk_shader.h
     vk_shader.cpp
+    vk_swapchain_policy.h
     vk_swapchain.h
     vk_swapchain.cpp
     vk_swapchain_status.h

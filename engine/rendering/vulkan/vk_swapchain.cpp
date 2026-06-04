@@ -1,8 +1,10 @@
 #include "vk_swapchain.h"
 #include "vk_common.h"
 #include "vk_frame.h"
+#include "vk_swapchain_policy.h"
 #include "vk_swapchain_status.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
@@ -41,18 +43,6 @@ namespace {
                : formats[0];
 }
 
-[[nodiscard]] auto ToVkPresentMode(PresentMode mode) -> VkPresentModeKHR {
-    switch (mode) {
-    case PresentMode::Immediate:
-        return VK_PRESENT_MODE_IMMEDIATE_KHR;
-    case PresentMode::Mailbox:
-        return VK_PRESENT_MODE_MAILBOX_KHR;
-    case PresentMode::Fifo:
-    default:
-        return VK_PRESENT_MODE_FIFO_KHR;
-    }
-}
-
 [[nodiscard]] auto ChoosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface,
                                      PresentMode preferredMode) -> VkPresentModeKHR {
     std::uint32_t modeCount = 0;
@@ -61,20 +51,7 @@ namespace {
     std::vector<VkPresentModeKHR> modes(modeCount);
     vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &modeCount, modes.data());
 
-    const VkPresentModeKHR requestedMode = ToVkPresentMode(preferredMode);
-    if (std::find(modes.begin(), modes.end(), requestedMode) != modes.end()) {
-        return requestedMode;
-    }
-
-    // FIFO is guaranteed by Vulkan and is the safest fallback.
-    for (const auto mode : modes) {
-        if (mode == VK_PRESENT_MODE_FIFO_KHR) {
-            return mode;
-        }
-    }
-
-    // Last resort: immediate.
-    return VK_PRESENT_MODE_IMMEDIATE_KHR;
+    return detail::ChooseSwapchainPresentMode(modes, preferredMode);
 }
 
 [[nodiscard]] auto ChooseExtent(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface,
@@ -109,13 +86,16 @@ VulkanSwapchain::VulkanSwapchain(VkSwapchainKHR swapchain, VkPhysicalDevice phys
                                  std::vector<VkImage> images, std::vector<VkImageView> imageViews,
                                  std::vector<VkSemaphore> renderFinishedSemaphores,
                                  std::vector<VulkanFrameData> frames,
-                                 std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode)
+                                 std::uint32_t maxFramesInFlight,
+                                 std::uint32_t requestedMaxFramesInFlight,
+                                 PresentMode preferredPresentMode)
     : physicalDevice_(physicalDevice), device_(device), surface_(surface),
       graphicsQueueFamily_(graphicsQueueFamily), presentQueueFamily_(presentQueueFamily),
       swapchain_(swapchain), format_(format), presentMode_(presentMode),
       preferredPresentMode_(preferredPresentMode), extent_(extent), images_(std::move(images)),
       imageViews_(std::move(imageViews)),
       renderFinishedSemaphores_(std::move(renderFinishedSemaphores)), frames_(std::move(frames)),
+      requestedMaxFramesInFlight_(requestedMaxFramesInFlight),
       maxFramesInFlight_(maxFramesInFlight) {}
 
 VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
@@ -126,9 +106,11 @@ VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
       preferredPresentMode_(other.preferredPresentMode_), extent_(other.extent_),
       images_(std::move(other.images_)), imageViews_(std::move(other.imageViews_)),
       renderFinishedSemaphores_(std::move(other.renderFinishedSemaphores_)),
-      frames_(std::move(other.frames_)), maxFramesInFlight_(other.maxFramesInFlight_),
-      currentFrame_(other.currentFrame_), currentImageIndex_(other.currentImageIndex_),
-      needsRecreation_(other.needsRecreation_), pendingWidth_(other.pendingWidth_),
+      frames_(std::move(other.frames_)),
+      requestedMaxFramesInFlight_(other.requestedMaxFramesInFlight_),
+      maxFramesInFlight_(other.maxFramesInFlight_), currentFrame_(other.currentFrame_),
+      currentImageIndex_(other.currentImageIndex_), needsRecreation_(other.needsRecreation_),
+      pendingWidth_(other.pendingWidth_),
       pendingHeight_(other.pendingHeight_) {
     other.swapchain_ = VK_NULL_HANDLE;
 }
@@ -149,6 +131,7 @@ auto VulkanSwapchain::operator=(VulkanSwapchain&& other) noexcept -> VulkanSwapc
         imageViews_ = std::move(other.imageViews_);
         renderFinishedSemaphores_ = std::move(other.renderFinishedSemaphores_);
         frames_ = std::move(other.frames_);
+        requestedMaxFramesInFlight_ = other.requestedMaxFramesInFlight_;
         maxFramesInFlight_ = other.maxFramesInFlight_;
         preferredPresentMode_ = other.preferredPresentMode_;
         currentFrame_ = other.currentFrame_;
@@ -219,11 +202,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     VkSurfaceCapabilitiesKHR capabilities{};
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &capabilities);
 
-    // Prefer triple buffering (3 images minimum).
-    std::uint32_t imageCount = std::max(capabilities.minImageCount, 3u);
-    if (capabilities.maxImageCount > 0) {
-        imageCount = std::min(imageCount, capabilities.maxImageCount);
-    }
+    const std::uint32_t imageCount =
+        detail::ChooseSwapchainRequestedImageCount(capabilities, maxFramesInFlight);
 
     DUCT_LOG_INFO(log::Category{"Vulkan"},
                   "Creating swapchain: %dx%d, format=%d, presentMode=%d, images=%u", extent.width,
@@ -270,9 +250,28 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     // ── Get swapchain images ────────────────────────────────────
     std::uint32_t actualImageCount = 0;
     vkGetSwapchainImagesKHR(device, swapchain, &actualImageCount, nullptr);
+    if (actualImageCount == 0) {
+        vkDestroySwapchainKHR(device, swapchain, nullptr);
+        return Result<VulkanSwapchain>::Err(ErrorCode::SwapchainCreationFailed,
+                                            "Swapchain exposed zero images");
+    }
 
     std::vector<VkImage> images(actualImageCount);
     vkGetSwapchainImagesKHR(device, swapchain, &actualImageCount, images.data());
+
+    const std::uint32_t frameSlotCount =
+        detail::ResolveSwapchainFrameSlotCount(actualImageCount, maxFramesInFlight);
+    if (frameSlotCount == 0) {
+        vkDestroySwapchainKHR(device, swapchain, nullptr);
+        return Result<VulkanSwapchain>::Err(
+            ErrorCode::SwapchainCreationFailed,
+            "Swapchain frame slot count resolved to zero after image-count validation");
+    }
+    if (frameSlotCount < maxFramesInFlight) {
+        DUCT_LOG_WARN(log::Category{"Vulkan"},
+                      "Clamping frames in flight from %u to %u because swapchain exposes %u images",
+                      maxFramesInFlight, frameSlotCount, actualImageCount);
+    }
 
     // ── Create image views ──────────────────────────────────────
     std::vector<VkImageView> imageViews(actualImageCount);
@@ -323,7 +322,7 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     }
 
     // ── Create per-frame resources ──────────────────────────────
-    auto framesResult = CreateFrameData(device, graphicsQueueFamily, maxFramesInFlight);
+    auto framesResult = CreateFrameData(device, graphicsQueueFamily, frameSlotCount);
     if (framesResult.IsErr()) {
         for (auto sem : renderFinishedSemaphores) {
             if (sem != VK_NULL_HANDLE) {
@@ -338,14 +337,15 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
                                             std::string(framesResult.GetMessage()));
     }
 
-    DUCT_LOG_INFO(log::Category{"Vulkan"}, "Swapchain created: %u images, maxFramesInFlight=%u",
-                  actualImageCount, maxFramesInFlight);
+    DUCT_LOG_INFO(log::Category{"Vulkan"},
+                  "Swapchain created: %u images, frameSlots=%u (requested=%u)",
+                  actualImageCount, frameSlotCount, maxFramesInFlight);
 
     return Result<VulkanSwapchain>::Ok(VulkanSwapchain(
         swapchain, physicalDevice, device, surface, graphicsQueueFamily, presentQueueFamily,
         surfaceFormat.format, presentMode, extent, std::move(images), std::move(imageViews),
-        std::move(renderFinishedSemaphores), std::move(framesResult).Unwrap(), maxFramesInFlight,
-        preferredPresentMode));
+        std::move(renderFinishedSemaphores), std::move(framesResult).Unwrap(), frameSlotCount,
+        maxFramesInFlight, preferredPresentMode));
 }
 
 // ── VulkanSwapchain::Recreate ───────────────────────────────────
@@ -362,7 +362,7 @@ auto VulkanSwapchain::Recreate(std::uint32_t width, std::uint32_t height) -> Res
 
     auto recreated =
         Create(physicalDevice_, device_, surface_, graphicsQueueFamily_, presentQueueFamily_,
-               maxFramesInFlight_, preferredPresentMode_, width, height, swapchain_);
+               requestedMaxFramesInFlight_, preferredPresentMode_, width, height, swapchain_);
     if (recreated.IsErr()) {
         return Result<void>::Err(recreated.GetError(), std::string(recreated.GetMessage()));
     }
@@ -396,6 +396,10 @@ auto VulkanSwapchain::AcquireNextImage(VkSemaphore imageAvailableSemaphore, VkFe
     }
 
     currentImageIndex_ = imageIndex;
+    DUCT_ASSERT(currentImageIndex_ < images_.size(),
+                "Acquired swapchain image index must refer to a real swapchain image");
+    DUCT_ASSERT(currentImageIndex_ < renderFinishedSemaphores_.size(),
+                "Per-image render-finished semaphores must match swapchain image count");
     return Result<std::uint32_t>::Ok(imageIndex);
 }
 
@@ -437,18 +441,34 @@ auto VulkanSwapchain::Present(VkQueue presentQueue, VkSemaphore renderFinishedSe
 // ── VulkanSwapchain::Frame Management ───────────────────────────
 
 VulkanFrameData& VulkanSwapchain::GetCurrentFrame() {
-    return frames_[currentFrame_ % maxFramesInFlight_];
+    DUCT_ASSERT(!frames_.empty(), "Swapchain must own at least one frame slot");
+    DUCT_ASSERT(frames_.size() == maxFramesInFlight_,
+                "Per-frame resources must match the resolved frame-slot count");
+    const auto frameCount = static_cast<std::uint32_t>(frames_.size());
+    return frames_[currentFrame_ % frameCount];
 }
 
 const VulkanFrameData& VulkanSwapchain::GetCurrentFrame() const {
-    return frames_[currentFrame_ % maxFramesInFlight_];
+    DUCT_ASSERT(!frames_.empty(), "Swapchain must own at least one frame slot");
+    DUCT_ASSERT(frames_.size() == maxFramesInFlight_,
+                "Per-frame resources must match the resolved frame-slot count");
+    const auto frameCount = static_cast<std::uint32_t>(frames_.size());
+    return frames_[currentFrame_ % frameCount];
 }
 
 void VulkanSwapchain::AdvanceFrame() {
-    currentFrame_ = (currentFrame_ + 1) % maxFramesInFlight_;
+    DUCT_ASSERT(!frames_.empty(), "Swapchain must own at least one frame slot");
+    DUCT_ASSERT(frames_.size() == maxFramesInFlight_,
+                "Per-frame resources must match the resolved frame-slot count");
+    const auto frameCount = static_cast<std::uint32_t>(frames_.size());
+    currentFrame_ = (currentFrame_ + 1) % frameCount;
 }
 
 VkSemaphore VulkanSwapchain::GetCurrentRenderFinishedSemaphore() const noexcept {
+    DUCT_ASSERT(renderFinishedSemaphores_.size() == images_.size(),
+                "Per-image render-finished semaphores must match swapchain image count");
+    DUCT_ASSERT(currentImageIndex_ < renderFinishedSemaphores_.size(),
+                "Current swapchain image index must stay within the per-image semaphore array");
     return currentImageIndex_ < renderFinishedSemaphores_.size()
                ? renderFinishedSemaphores_[currentImageIndex_]
                : VK_NULL_HANDLE;

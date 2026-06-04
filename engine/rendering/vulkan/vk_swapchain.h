@@ -85,6 +85,7 @@ class VulkanSwapchain {
                     std::vector<VkImageView> imageViews,
                     std::vector<VkSemaphore> renderFinishedSemaphores,
                     std::vector<VulkanFrameData> frames, std::uint32_t maxFramesInFlight,
+                    std::uint32_t requestedMaxFramesInFlight,
                     PresentMode preferredPresentMode);
 
     void Destroy();
@@ -103,6 +104,7 @@ class VulkanSwapchain {
     std::vector<VkImageView> imageViews_;
     std::vector<VkSemaphore> renderFinishedSemaphores_; // per-image, one per swapchain image
     std::vector<VulkanFrameData> frames_;
+    std::uint32_t requestedMaxFramesInFlight_ = 2;
     std::uint32_t maxFramesInFlight_ = 2;
     std::uint32_t currentFrame_ = 0;
     std::uint32_t currentImageIndex_ = 0;

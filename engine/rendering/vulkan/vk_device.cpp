@@ -629,6 +629,8 @@ auto VulkanDevice::Create(const RHIConfig& config, const platform::Window& windo
     }
 
     impl->swapchain_ = std::make_unique<VulkanSwapchain>(std::move(swapchainResult).Unwrap());
+    impl->maxFramesInFlight_ = impl->swapchain_->GetMaxFramesInFlight();
+    impl->retirementBuckets_.assign(impl->maxFramesInFlight_, {});
     impl->rhiSwapchain_ = std::make_unique<VulkanRHISwapchain>(*impl->swapchain_);
 
     // ── Build the device ────────────────────────────────────────
@@ -677,6 +679,8 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
         if (recreateResult.IsErr()) {
             return recreateResult;
         }
+        impl_->maxFramesInFlight_ = swapchain.GetMaxFramesInFlight();
+        impl_->retirementBuckets_.assign(impl_->maxFramesInFlight_, {});
         impl_->framebufferResized_ = false;
         impl_->pendingWidth_ = 0;
         impl_->pendingHeight_ = 0;

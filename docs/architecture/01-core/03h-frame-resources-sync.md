@@ -37,8 +37,8 @@ standards:
 
 | 范围 | 当前事实 |
 |------|----------|
-| Frames in flight | swapchain 创建 per-frame `VulkanFrameData`，默认 `maxFramesInFlight = 2`。 |
-| Per-frame resources | 每个 frame slot 有 command pool、primary command buffer、image-available semaphore、in-flight fence。 |
+| Frames in flight | swapchain 创建 per-frame `VulkanFrameData`；默认请求 `maxFramesInFlight = 2`，实际 frame slot 数会 clamp 到 swapchain 实际 image count，避免 frame slot 数超过 backbuffer 数。 |
+| Per-frame resources | 每个 frame slot 有 command pool、primary command buffer、image-available semaphore、in-flight fence；每个 swapchain image 另有独立的 render-finished semaphore。frame slot 只按 frame index 取 fence/command pool，render-finished semaphore 只按 acquired image index 取用。 |
 | Submit/present | 当前使用 fence 等待 frame slot，binary semaphores 做 acquire/present，同步提交使用 synchronization2；`VK_SUBOPTIMAL_KHR` 允许当前帧继续并在下一帧边界重建 swapchain，`VK_ERROR_OUT_OF_DATE_KHR` 请求重建。 |
 | Timeline semaphore | feature profile 要求 Vulkan 1.3 timeline，但当前 frame lifecycle 仍以 fences/binary semaphores 为主。 |
 | Transient copy | `CopyBuffer` / `CopyBufferToTexture` 使用 transient command buffer + transient fence，并同步等待完成。 |
