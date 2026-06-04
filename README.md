@@ -22,6 +22,10 @@ Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的�
     - Descriptor Layout / Set / Pool / Update（UniformBuffer + CombinedImageSampler）
     - BindDescriptorSet（RHI Command List）
   - **Textured Quad GPU Integration Test**：全链路验证 shader 采样纹理
+  - **Swapchain robustness / Foundation Batch 4**：
+    - `VK_SUBOPTIMAL_KHR` 当帧继续渲染/呈现，并把重建延到下一帧边界
+    - present mode 最终兜底固定为 Vulkan 保证可用的 FIFO
+    - swapchain image count、frame slot、per-image semaphore / per-frame fence 的索引域已显式对账
   - Include boundary 加固
   - Frame lifecycle failure policy（AbortFrame）
 - ✅ Phase 2 Engine Core foundations（v0 骨架）：
@@ -32,6 +36,10 @@ Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的�
   - `duct_scene_renderer` v0：PBR 光照骨架、场景输出管线
   - `duct_postprocess` v0：后处理管线骨架
   - `duct_camera` v0：ECS Camera 组件与系统
+- ✅ Foundation industrialization batches（见 `docs/maintenance/foundation-batches/`）：
+  - Batch 0-2：验证基础设施、内存安全门禁、身份地基
+  - Batch 3 / 3b：资源与并发契约、最小 GPU deferred retirement
+  - Batch 4：交换链鲁棒性（SUBOPTIMAL / FIFO fallback / frame-slot 对账）
 
 ### 计划中（尚未实现）
 
@@ -73,10 +81,10 @@ Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的�
 
 - GPU/window 集成测试（`duct_test_vulkan_clear`、`duct_test_triangle_frame_graph`、`duct_test_textured_quad`）需要 Vulkan GPU + 显示环境。默认 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。CI 不运行 GPU 测试。
 - 所有 GPU 集成测试已改为 RHI-only（不再 include Vulkan backend）。
-- Vulkan Synchronization2 已迁移到 submit2/barrier2；Timeline 信号量未实现。
+- Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
-- 序列化 type hash 仍依赖编译器字符串格式（已有编译期护栏，尚未引入显式稳定名宏）；二进制格式 v2 已使用 CRC-32 校验并拒绝 v1 additive 文件。详见 `docs/maintenance/tech-debt-remediation-plan.md`。
+- 序列化 type hash 仍依赖编译器字符串格式（已有编译期护栏，尚未引入显式稳定名宏）；二进制格式 v2 已使用 CRC-32 校验并拒绝 v1 additive 文件。当前限制见 `docs/architecture/IMPLEMENTATION_STATUS.md`，后续缺口以 `docs/maintenance/industrialization-gap-register.md` 为准。
 
 ## Agent 代码准则
 
@@ -199,4 +207,4 @@ docs/          架构与实施文档
 
 ## 下一步
 
-Phase 0 和 Phase 2 核心骨架已完成。下一阶段重点：技术债清理（见 `docs/maintenance/tech-debt-remediation-plan.md`），以及继续推进 Scene Renderer、资源管线、编辑器工具等上层功能。
+Phase 0、Phase 2 核心骨架和 foundation batches 0-4 已完成主要地基加固。下一阶段重点：补跑 GPU/window validation，并按 `docs/maintenance/industrialization-gap-register.md` 继续推进后续架构缺口（Frame Graph 编译器、异步资源、bindless / descriptor、GPU 上传 / allocator 等）和 Scene Renderer、资源管线、编辑器工具等上层功能。

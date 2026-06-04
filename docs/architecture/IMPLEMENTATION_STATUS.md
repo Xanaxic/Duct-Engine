@@ -36,10 +36,10 @@
 
 以下限制均为 v0 有意妥协，不是 bug，但需在推进相关功能前解决：
 
-1. **序列化 type hash 稳定性**：依赖编译器字符串格式，跨编译器 / 编译器升级可能产生不同 hash，导致旧文件不兼容。修复方案见 tech-debt A1。
+1. **序列化 type hash 稳定性**：依赖编译器字符串格式，跨编译器 / 编译器升级可能产生不同 hash，导致旧文件不兼容。短期编译期护栏已落地；后续完整稳定名 / 迁移策略以 `docs/maintenance/industrialization-gap-register.md` 为准。
 2. **序列化格式兼容性**：二进制格式已升级到 v2 + CRC-32，并明确拒绝 v1 additive 文件；当前没有 v1→v2 迁移 reader。若未来出现需保留的 v1 资产，应新增显式迁移工具或兼容读取路径。
 3. **Vulkan Synchronization2 已迁移（batch 3）**：`vkQueueSubmit2` + `vkCmdPipelineBarrier2` 已全面替换经典 API。Timeline 信号量仍未实现（未来方向）。
-4. **描述符池固定上限**：超限返回错误，无自动增长。修复方案见 tech-debt B3。
+4. **描述符池固定上限**：超限返回错误，无自动增长。后续 descriptor / bindless / 池增长能力以 `docs/maintenance/industrialization-gap-register.md` 为准。
 5. **GPU 上传立即同步**：每次 copy 都 submit + wait，无 staging ring。属 DEFER（未来方向）。
 6. **资源加载同步**：无异步加载、无热重载、无依赖卸载追踪。属 DEFER（未来方向）。
 7. **Frame Graph 无图编译器**：无自动 barrier、无 aliasing、无 pass 剔除。属 DEFER（未来方向）。
