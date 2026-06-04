@@ -94,7 +94,7 @@ TEST(MeshImportCore, ImportMeshMinimalGlb) {
     if (result.IsErr()) {
         std::fprintf(stderr, "Import error: %s\n", std::string(result.GetMessage()).c_str());
     }
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
 
     auto& importData = result.Unwrap();
     auto& mesh = importData.mesh;
@@ -110,7 +110,7 @@ TEST(MeshImportCore, ImportMeshMinimalGlb) {
 
     // Full chain: ImportMesh -> WriteMeshToBytes -> LoadFromBytes
     auto writeResult = duct::resource::WriteMeshToBytes(mesh);
-    EXPECT_TRUE(writeResult.IsOk());
+    ASSERT_TRUE(writeResult.IsOk());
     auto& bytes = writeResult.Unwrap();
 
     auto loadResult =
@@ -122,13 +122,13 @@ TEST(MeshImportCore, ImportMeshMinimalGlb) {
 
 TEST(MeshImportCore, ImportMeshUnsupportedExtension) {
     auto result = duct::asset_importer::ImportMesh("test.fbx");
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
 }
 
 TEST(MeshImportCore, ImportMeshFileNotFound) {
     auto result = duct::asset_importer::ImportMesh("nonexistent_file.gltf");
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileNotFound);
 }
 
@@ -156,7 +156,7 @@ TEST(MeshImportCore, ImportVertexCapEnforced) {
     duct::asset_importer::MeshImportOptions options;
     options.maxVertices = 1;
     auto result = duct::asset_importer::ImportMesh(glbPath, options);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     auto msg = std::string(result.GetMessage());
     EXPECT_TRUE(msg.find("vertex count exceeds cap") != std::string::npos);
@@ -172,7 +172,7 @@ TEST(MeshImportCore, ImportIndexCapEnforced) {
     duct::asset_importer::MeshImportOptions options;
     options.maxIndices = 1;
     auto result = duct::asset_importer::ImportMesh(glbPath, options);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     auto msg = std::string(result.GetMessage());
     EXPECT_TRUE(msg.find("index count exceeds cap") != std::string::npos);
@@ -188,7 +188,7 @@ TEST(MeshImportCore, ImportWarningCapEnforced) {
     duct::asset_importer::MeshImportOptions options;
     options.maxWarnings = 2;
     auto result = duct::asset_importer::ImportMesh(glbPath, options);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
 
     auto& importData = result.Unwrap();
     EXPECT_TRUE(importData.warnings.size() <= 2);
@@ -215,7 +215,7 @@ TEST(MeshImportCore, ImportZeroCapsInvalid) {
     duct::asset_importer::MeshImportOptions options;
     options.maxVertices = 0;
     auto result = duct::asset_importer::ImportMesh(glbPath, options);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
@@ -239,7 +239,7 @@ TEST(MeshImportCore, ImportDracoRequiredRejectedGltf) {
     WriteTextFile(gltfPath, json);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     auto msg = std::string(result.GetMessage());
     EXPECT_TRUE(msg.find("KHR_draco_mesh_compression") != std::string::npos);
@@ -262,7 +262,7 @@ TEST(MeshImportCore, ImportDracoPrimitiveRejectedGltf) {
     WriteTextFile(gltfPath, json);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     auto msg = std::string(result.GetMessage());
     EXPECT_TRUE(msg.find("KHR_draco_mesh_compression") != std::string::npos);
@@ -303,7 +303,7 @@ TEST(MeshImportCore, ImportDracoUsedOnlyWarnsGltf) {
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
     // Import must succeed (only a warning).
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto& importData = result.Unwrap();
 
     // Verify there's a Draco-related warning.
@@ -343,7 +343,7 @@ TEST(MeshImportCore, ImportMalformedGlbRejected) {
     }
 
     auto result = duct::asset_importer::ImportMesh(glbPath);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);

@@ -50,7 +50,7 @@ TEST(EngineConfig, LoadValidConfig) {
     WriteFile(path, toml);
 
     auto result = LoadEngineConfig(path.string().c_str());
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto& config = result.Unwrap();
 
     EXPECT_TRUE(config.window.title == "Test Window");
@@ -71,7 +71,7 @@ TEST(EngineConfig, LoadValidConfig) {
 // Test 3: Missing file returns Ok with defaults
 TEST(EngineConfig, MissingFile) {
     auto result = LoadEngineConfig("/nonexistent/path/duct_config_test.toml");
-    EXPECT_TRUE(result.IsOk()); // Returns defaults, not an error
+    ASSERT_TRUE(result.IsOk()); // Returns defaults, not an error
     auto& config = result.Unwrap();
     EXPECT_TRUE(config.window.title == "Duct Engine");
     EXPECT_TRUE(config.window.width == 1280);
@@ -86,7 +86,7 @@ TEST(EngineConfig, UnknownKeysIgnored) {
                     "[some_other_section]\n"
                     "foo = \"bar\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap().window.width == 800); // known key still parsed
     std::filesystem::remove(path);
 }
@@ -97,7 +97,7 @@ TEST(EngineConfig, ClearColorParsing) {
     WriteFile(path, "[rendering]\n"
                     "clear_color = [1.0, 0.0, 0.0, 1.0]\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto& config = result.Unwrap();
     EXPECT_TRUE(config.rendering.clearColor.x == 1.0F);
     EXPECT_TRUE(config.rendering.clearColor.y == 0.0F);
@@ -111,7 +111,7 @@ TEST(EngineConfig, MalformedValuesReturnError) {
     WriteFile(path, "[window]\n"
                     "width = nope\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
@@ -121,7 +121,7 @@ TEST(EngineConfig, ShaderDirParsing) {
     WriteFile(path, "[rendering]\n"
                     "shader_dir = \"custom_shaders\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap().rendering.shaderDir == "custom_shaders");
     std::filesystem::remove(path);
 }
@@ -131,7 +131,7 @@ TEST(EngineConfig, SceneRenderModeParsing) {
     WriteFile(path, "[rendering]\n"
                     "mode = \"scene\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap().rendering.mode == "scene");
     std::filesystem::remove(path);
 }
@@ -141,7 +141,7 @@ TEST(EngineConfig, EmptyShaderDirReturnsError) {
     WriteFile(path, "[rendering]\n"
                     "shader_dir = \"\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
@@ -151,7 +151,7 @@ TEST(EngineConfig, InvalidVsyncReturnsError) {
     WriteFile(path, "[rendering]\n"
                     "vsync = \"banana\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }

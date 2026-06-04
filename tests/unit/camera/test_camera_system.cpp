@@ -49,14 +49,14 @@ TEST(CameraSystem, ActivePerspectiveCameraWritesValidView) {
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
     auto transformResult = world.AddComponent<duct::scene::Transform>(entity);
-    EXPECT_TRUE(transformResult.IsOk());
+    ASSERT_TRUE(transformResult.IsOk());
     auto& transform = transformResult.Unwrap().get();
     transform.position = float3{0.0F, 0.0F, 5.0F};
 
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dirtyResult.IsOk());
     auto camResult = world.AddComponent<duct::camera::CameraComponent>(entity);
-    EXPECT_TRUE(camResult.IsOk());
+    ASSERT_TRUE(camResult.IsOk());
     auto& cam = camResult.Unwrap().get();
     cam.fovY = kPi / 4.0F;
     cam.nearPlane = 0.1F;
@@ -73,7 +73,7 @@ TEST(CameraSystem, ActivePerspectiveCameraWritesValidView) {
 
     // Check SceneCameraView was written.
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
 
     EXPECT_TRUE(view.hasActiveCamera == true);
@@ -95,14 +95,14 @@ TEST(CameraSystem, InactiveCameraNoActiveCamera) {
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
     auto transformResult = world.AddComponent<duct::scene::Transform>(entity);
-    EXPECT_TRUE(transformResult.IsOk());
+    ASSERT_TRUE(transformResult.IsOk());
     auto& transform = transformResult.Unwrap().get();
     transform.position = float3{0.0F, 0.0F, 5.0F};
 
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dirtyResult.IsOk());
     auto camResult = world.AddComponent<duct::camera::CameraComponent>(entity);
-    EXPECT_TRUE(camResult.IsOk());
+    ASSERT_TRUE(camResult.IsOk());
     auto& cam = camResult.Unwrap().get();
     cam.active = false;
 
@@ -113,7 +113,7 @@ TEST(CameraSystem, InactiveCameraNoActiveCamera) {
     cs.OnUpdate();
 
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == false);
 }
@@ -129,7 +129,7 @@ TEST(CameraSystem, NoCameraEntityHasNoActiveCamera) {
     cs.OnUpdate();
 
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == false);
     EXPECT_TRUE(view.viewMatrix == float4x4::Identity());
@@ -147,14 +147,14 @@ TEST(CameraSystem, InvalidFovSkipsCamera) {
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
     auto transformResult = world.AddComponent<duct::scene::Transform>(entity);
-    EXPECT_TRUE(transformResult.IsOk());
+    ASSERT_TRUE(transformResult.IsOk());
     auto& transform = transformResult.Unwrap().get();
     transform.position = float3{0.0F, 0.0F, 5.0F};
 
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dirtyResult.IsOk());
     auto camResult = world.AddComponent<duct::camera::CameraComponent>(entity);
-    EXPECT_TRUE(camResult.IsOk());
+    ASSERT_TRUE(camResult.IsOk());
     auto& cam = camResult.Unwrap().get();
     cam.fovY = 0.0F; // Invalid: must be in (0, pi)
     cam.active = true;
@@ -166,7 +166,7 @@ TEST(CameraSystem, InvalidFovSkipsCamera) {
     cs.OnUpdate();
 
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == false);
 }
@@ -183,12 +183,12 @@ TEST(CameraSystem, HighestPriorityWins) {
     EXPECT_TRUE(!entity1.IsNull());
     {
         auto tResult = world.AddComponent<duct::scene::Transform>(entity1);
-        EXPECT_TRUE(tResult.IsOk());
+        ASSERT_TRUE(tResult.IsOk());
         tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
         auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity1);
         EXPECT_TRUE(dResult.IsOk());
         auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity1);
-        EXPECT_TRUE(cResult.IsOk());
+        ASSERT_TRUE(cResult.IsOk());
         auto& cam = cResult.Unwrap().get();
         cam.priority = 0;
         cam.active = true;
@@ -199,12 +199,12 @@ TEST(CameraSystem, HighestPriorityWins) {
     EXPECT_TRUE(!entity2.IsNull());
     {
         auto tResult = world.AddComponent<duct::scene::Transform>(entity2);
-        EXPECT_TRUE(tResult.IsOk());
+        ASSERT_TRUE(tResult.IsOk());
         tResult.Unwrap().get().position = float3{10.0F, 0.0F, 5.0F};
         auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity2);
         EXPECT_TRUE(dResult.IsOk());
         auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity2);
-        EXPECT_TRUE(cResult.IsOk());
+        ASSERT_TRUE(cResult.IsOk());
         auto& cam = cResult.Unwrap().get();
         cam.priority = 10;
         cam.active = true;
@@ -217,7 +217,7 @@ TEST(CameraSystem, HighestPriorityWins) {
     cs.OnUpdate();
 
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == true);
     // Should be at entity2's position (higher priority)
@@ -235,12 +235,12 @@ TEST(CameraSystem, PriorityTieResolvedByLowerIndex) {
     auto entity1 = world.CreateEntity();
     {
         auto tResult = world.AddComponent<duct::scene::Transform>(entity1);
-        EXPECT_TRUE(tResult.IsOk());
+        ASSERT_TRUE(tResult.IsOk());
         tResult.Unwrap().get().position = float3{1.0F, 0.0F, 5.0F};
         auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity1);
         EXPECT_TRUE(dResult.IsOk());
         auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity1);
-        EXPECT_TRUE(cResult.IsOk());
+        ASSERT_TRUE(cResult.IsOk());
         auto& cam = cResult.Unwrap().get();
         cam.priority = 5;
         cam.active = true;
@@ -250,12 +250,12 @@ TEST(CameraSystem, PriorityTieResolvedByLowerIndex) {
     auto entity2 = world.CreateEntity();
     {
         auto tResult = world.AddComponent<duct::scene::Transform>(entity2);
-        EXPECT_TRUE(tResult.IsOk());
+        ASSERT_TRUE(tResult.IsOk());
         tResult.Unwrap().get().position = float3{2.0F, 0.0F, 5.0F};
         auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity2);
         EXPECT_TRUE(dResult.IsOk());
         auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity2);
-        EXPECT_TRUE(cResult.IsOk());
+        ASSERT_TRUE(cResult.IsOk());
         auto& cam = cResult.Unwrap().get();
         cam.priority = 5;
         cam.active = true;
@@ -268,7 +268,7 @@ TEST(CameraSystem, PriorityTieResolvedByLowerIndex) {
     cs.OnUpdate();
 
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == true);
     // Lower index entity1 should win the tie
@@ -287,13 +287,13 @@ TEST(CameraSystem, OrthographicProjectionSucceeds) {
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    EXPECT_TRUE(tResult.IsOk());
+    ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
 
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
     auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity);
-    EXPECT_TRUE(cResult.IsOk());
+    ASSERT_TRUE(cResult.IsOk());
     auto& cam = cResult.Unwrap().get();
     cam.projection = duct::camera::ProjectionType::Orthographic;
     cam.orthoSize = 10.0F;
@@ -308,7 +308,7 @@ TEST(CameraSystem, OrthographicProjectionSucceeds) {
     cs.OnUpdate();
 
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == true);
     EXPECT_TRUE(!(view.viewMatrix == float4x4::Identity()));
@@ -330,13 +330,13 @@ TEST(CameraSystem, ViewportAspectChangeReflected) {
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    EXPECT_TRUE(tResult.IsOk());
+    ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
 
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
     auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity);
-    EXPECT_TRUE(cResult.IsOk());
+    ASSERT_TRUE(cResult.IsOk());
     auto& cam = cResult.Unwrap().get();
     cam.fovY = kPi / 4.0F;
     cam.active = true;
@@ -348,7 +348,7 @@ TEST(CameraSystem, ViewportAspectChangeReflected) {
     cs.OnUpdate();
 
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == true);
     EXPECT_TRUE(!(view.projectionMatrix == float4x4::Identity()));
@@ -362,7 +362,7 @@ TEST(CameraSystem, ViewportAspectChangeReflected) {
     cs.OnUpdate();
 
     auto viewResult2 = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult2.IsOk());
+    ASSERT_TRUE(viewResult2.IsOk());
     const auto& view2 = viewResult2.Unwrap().get();
     EXPECT_TRUE(view2.hasActiveCamera == true);
     EXPECT_TRUE(!(view2.projectionMatrix == float4x4::Identity()));
@@ -381,12 +381,12 @@ TEST(CameraSystem, WritesEveryFrameNoStaleData) {
     {
         auto entity = world.CreateEntity();
         auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-        EXPECT_TRUE(tResult.IsOk());
+        ASSERT_TRUE(tResult.IsOk());
         tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
         auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
         EXPECT_TRUE(dResult.IsOk());
         auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity);
-        EXPECT_TRUE(cResult.IsOk());
+        ASSERT_TRUE(cResult.IsOk());
         auto& cam = cResult.Unwrap().get();
         cam.active = true;
 
@@ -397,7 +397,7 @@ TEST(CameraSystem, WritesEveryFrameNoStaleData) {
         cs.OnUpdate();
 
         auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-        EXPECT_TRUE(viewResult.IsOk());
+        ASSERT_TRUE(viewResult.IsOk());
         EXPECT_TRUE(viewResult.Unwrap().get().hasActiveCamera == true);
     }
 
@@ -413,7 +413,7 @@ TEST(CameraSystem, WritesEveryFrameNoStaleData) {
         cs.OnUpdate();
 
         auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-        EXPECT_TRUE(viewResult.IsOk());
+        ASSERT_TRUE(viewResult.IsOk());
         EXPECT_TRUE(viewResult.Unwrap().get().hasActiveCamera == false);
     }
 }
@@ -428,13 +428,13 @@ TEST(CameraSystem, MissingViewportDefaultsTo16by9) {
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    EXPECT_TRUE(tResult.IsOk());
+    ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
 
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
     auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity);
-    EXPECT_TRUE(cResult.IsOk());
+    ASSERT_TRUE(cResult.IsOk());
     auto& cam = cResult.Unwrap().get();
     cam.fovY = kPi / 4.0F;
     cam.active = true;
@@ -448,7 +448,7 @@ TEST(CameraSystem, MissingViewportDefaultsTo16by9) {
     cs.OnUpdate();
 
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == true);
     EXPECT_TRUE(!(view.projectionMatrix == float4x4::Identity()));
@@ -467,7 +467,7 @@ TEST(CameraSystem, InvalidViewportAspectWritesInvalidView) {
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    EXPECT_TRUE(tResult.IsOk());
+    ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
 
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
@@ -481,7 +481,7 @@ TEST(CameraSystem, InvalidViewportAspectWritesInvalidView) {
     cs.OnUpdate();
 
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == false);
     EXPECT_TRUE(view.viewProjectionMatrix == float4x4::Identity());
@@ -497,7 +497,7 @@ TEST(CameraSystem, CameraWithoutLocalToWorldNotIterated) {
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    EXPECT_TRUE(tResult.IsOk());
+    ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
 
     auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity);
@@ -508,7 +508,7 @@ TEST(CameraSystem, CameraWithoutLocalToWorldNotIterated) {
     cs.OnUpdate();
 
     auto viewResult = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     EXPECT_TRUE(viewResult.Unwrap().get().hasActiveCamera == false);
 }
 

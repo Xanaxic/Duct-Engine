@@ -89,7 +89,7 @@ TEST(DuctMeshLoad, LoadFromVfsThenValidateForUpload) {
 
     // 2. WriteMeshToBytes → write to temp file.
     auto writeResult = duct::resource::WriteMeshToBytes(mesh);
-    EXPECT_TRUE(writeResult.IsOk());
+    ASSERT_TRUE(writeResult.IsOk());
     auto bytes = std::move(writeResult).Unwrap();
     WriteBinaryFile(tempDir / "mesh.ductmesh", bytes);
 
@@ -100,11 +100,11 @@ TEST(DuctMeshLoad, LoadFromVfsThenValidateForUpload) {
     // 4. ResourceRegistry::Load<MeshResource>
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::MeshResource>("/test/mesh.ductmesh");
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     auto getResult = registry.Get<duct::resource::MeshResource>(handle);
-    EXPECT_TRUE(getResult.IsOk());
+    ASSERT_TRUE(getResult.IsOk());
     auto& loadedMesh = std::move(getResult).Unwrap().get();
 
     // 5. ValidateMeshForUpload(loadedMesh)

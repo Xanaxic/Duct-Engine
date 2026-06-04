@@ -66,7 +66,7 @@ TEST(ResourceRefResolve, ResolveRefNullRef) {
 
     auto ref = duct::resource::ResourceRef<duct::resource::RawData>::Null();
     auto result = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -79,7 +79,7 @@ TEST(ResourceRefResolve, ResolveRefMissingAssetId) {
     ref.assetId = duct::core::AssetId{42, 42};
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::AssetNotFound);
 }
 
@@ -96,7 +96,7 @@ TEST(ResourceRefResolve, ResolveRefTypeMismatch) {
     ref.assetId = duct::core::AssetId{1, 1};
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
@@ -117,7 +117,7 @@ TEST(ResourceRefResolve, ResolveRefRawDataFromVFS) {
     ref.assetId = duct::core::AssetId{10, 20};
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
     EXPECT_TRUE(!handle.IsNull());
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
@@ -142,14 +142,14 @@ TEST(ResourceRefResolve, ResolveRefMeshResourceViaRegisterLoaded) {
     duct::resource::MeshResource mesh;
     auto regResult = resources.RegisterLoaded<duct::resource::MeshResource>("/test/preg_mesh.mesh",
                                                                             std::move(mesh));
-    EXPECT_TRUE(regResult.IsOk());
+    ASSERT_TRUE(regResult.IsOk());
     auto regHandle = std::move(regResult).Unwrap();
 
     duct::resource::ResourceRef<duct::resource::MeshResource> ref;
     ref.assetId = duct::core::AssetId{30, 40};
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
     EXPECT_TRUE(handle == regHandle);
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
@@ -172,12 +172,12 @@ TEST(ResourceRefResolve, ResolveRefRepeatHitsCache) {
     ref.assetId = duct::core::AssetId{50, 60};
 
     auto r1 = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(r1.IsOk());
+    ASSERT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
 
     auto r2 = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk());
     auto h2 = std::move(r2).Unwrap();
     EXPECT_TRUE(h2 == h1);
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
@@ -208,12 +208,12 @@ TEST(ResourceRefResolve, ResolveRefTwoRefsSameNoMultiply) {
     ref2.assetId = duct::core::AssetId{70, 80};
 
     auto r1 = duct::resource::ResolveRef(ref1, assets, resources);
-    EXPECT_TRUE(r1.IsOk());
+    ASSERT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
 
     auto r2 = duct::resource::ResolveRef(ref2, assets, resources);
-    EXPECT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk());
     auto h2 = std::move(r2).Unwrap();
     EXPECT_TRUE(h2 == h1);
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
@@ -242,7 +242,7 @@ TEST(ResourceRefResolve, ResolveRefCopiedCacheInvalidates) {
     ref.assetId = duct::core::AssetId{90, 100};
 
     auto r1 = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(r1.IsOk());
+    ASSERT_TRUE(r1.IsOk());
     auto handle = std::move(r1).Unwrap();
 
     // Copy the ref (shares the cached handle).
@@ -257,7 +257,7 @@ TEST(ResourceRefResolve, ResolveRefCopiedCacheInvalidates) {
 
     // Resolve the copy — should invalidate stale cache and re-resolve.
     auto r2 = duct::resource::ResolveRef(refCopy, assets, resources);
-    EXPECT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk());
     auto handle2 = std::move(r2).Unwrap();
     EXPECT_TRUE(!handle2.IsNull());
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
@@ -282,7 +282,7 @@ TEST(ResourceRefResolve, ResolveRefStaleCacheReResolves) {
     ref.assetId = duct::core::AssetId{110, 120};
 
     auto r1 = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(r1.IsOk());
+    ASSERT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
 
@@ -293,7 +293,7 @@ TEST(ResourceRefResolve, ResolveRefStaleCacheReResolves) {
 
     // Re-resolve — should Load again, get a new generation handle.
     auto r2 = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk());
     auto h2 = std::move(r2).Unwrap();
     EXPECT_TRUE(!h2.IsNull());
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
@@ -322,7 +322,7 @@ TEST(ResourceRefResolve, ResolveRefMeshResourceLoadFails) {
     ref.assetId = duct::core::AssetId{130, 140};
 
     auto result = duct::resource::ResolveRef(ref, assets, resources);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);

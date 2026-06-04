@@ -146,7 +146,7 @@ TEST(AssetManifest, BadVersionRejected) {
     manifest.assets.push_back(std::move(mesh));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(std::string(result.GetMessage()).find("Unsupported manifest version") !=
                 std::string::npos);
@@ -160,7 +160,7 @@ TEST(AssetManifest, EmptyAssetsRejected) {
     // assets left empty
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(std::string(result.GetMessage()).find("at least one asset") != std::string::npos);
 }
@@ -191,7 +191,7 @@ TEST(AssetManifest, NullAssetIdRejected) {
     manifest.assets.push_back(std::move(validMesh));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -211,7 +211,7 @@ TEST(AssetManifest, MissingArtifactIdRejected) {
     manifest.assets.push_back(std::move(mesh));
 
     auto result = duct::resource::ValidateAssetManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(std::string(result.GetMessage()).find("artifactId") != std::string::npos);
 }
@@ -232,7 +232,7 @@ TEST(AssetManifest, RootMustExist_ReferencesUnknown) {
     manifest.assets.push_back(std::move(mesh));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -254,7 +254,7 @@ TEST(AssetManifest, RootMustReferenceMesh) {
     manifest.assets.push_back(std::move(tex));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -277,7 +277,7 @@ TEST(AssetManifest, RootMustReferenceMesh_WithWrongTypeName) {
     manifest.assets.push_back(std::move(mesh));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -307,7 +307,7 @@ TEST(AssetManifest, DuplicateAssetIdRejected) {
     manifest.assets.push_back(std::move(dup));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -336,7 +336,7 @@ TEST(AssetManifest, DuplicatePathRejected) {
     manifest.assets.push_back(std::move(b));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -355,7 +355,7 @@ TEST(AssetManifest, EmptyTypeNameRejected) {
     manifest.assets.push_back(std::move(mesh));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -375,7 +375,7 @@ TEST(AssetManifest, EmptyPathRejected) {
     manifest.assets.push_back(std::move(mesh));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -396,7 +396,7 @@ TEST(AssetManifest, AbsolutePathRejected) {
         manifest.assets.push_back(std::move(mesh));
 
         auto result = ValidateTestManifest(manifest);
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
         EXPECT_TRUE(std::string(result.GetMessage()).find("relative") != std::string::npos);
     }
@@ -419,7 +419,7 @@ TEST(AssetManifest, PathTraversalRejected) {
         manifest.assets.push_back(std::move(mesh));
 
         auto result = ValidateTestManifest(manifest);
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
         EXPECT_TRUE(std::string(result.GetMessage()).find("traversal") != std::string::npos);
     }
@@ -438,7 +438,7 @@ TEST(AssetManifest, PathTraversalRejected) {
         manifest.assets.push_back(std::move(mesh));
 
         auto result = ValidateTestManifest(manifest);
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
         EXPECT_TRUE(std::string(result.GetMessage()).find("traversal") != std::string::npos);
     }
@@ -479,7 +479,7 @@ TEST(AssetManifest, BackslashRejected) {
     manifest.assets.push_back(std::move(mesh));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -500,7 +500,7 @@ TEST(AssetManifest, EmptyPathComponentsRejected) {
         manifest.assets.push_back(std::move(mesh));
 
         auto result = ValidateTestManifest(manifest);
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     }
     {
@@ -518,7 +518,7 @@ TEST(AssetManifest, EmptyPathComponentsRejected) {
         manifest.assets.push_back(std::move(mesh));
 
         auto result = ValidateTestManifest(manifest);
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     }
 }
@@ -549,7 +549,7 @@ TEST(AssetManifest, UnknownKindRejected) {
     manifest.assets.push_back(std::move(validMesh));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -568,7 +568,7 @@ TEST(AssetManifest, UnknownTypeNameRejected) {
     manifest.assets.push_back(std::move(mesh));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -589,7 +589,7 @@ TEST(AssetManifest, KindTypeMismatchRejected) {
     manifest.assets.push_back(std::move(mesh));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -618,7 +618,7 @@ TEST(AssetManifest, DuplicateKindSlotRejected) {
     manifest.assets.push_back(std::move(b));
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -653,7 +653,7 @@ TEST(AssetManifest, DepFromNotInAssets) {
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -679,7 +679,7 @@ TEST(AssetManifest, DepToNotInAssets) {
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -705,7 +705,7 @@ TEST(AssetManifest, SelfDependencyRejected) {
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -751,12 +751,12 @@ TEST(AssetManifest, UnsupportedUsageRejected) {
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     manifest.dependencies[0].usage = static_cast<duct::resource::ManifestDependencyUsage>(42);
     auto invalidEnumResult = ValidateTestManifest(manifest);
-    EXPECT_TRUE(invalidEnumResult.IsErr());
+    ASSERT_TRUE(invalidEnumResult.IsErr());
     EXPECT_TRUE(invalidEnumResult.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -791,7 +791,7 @@ TEST(AssetManifest, InvalidShape_MeshToTex) {
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -826,7 +826,7 @@ TEST(AssetManifest, InvalidShape_MatToMesh) {
     manifest.dependencies.push_back(dep);
 
     auto result = ValidateTestManifest(manifest);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -870,18 +870,18 @@ TEST(AssetManifest, RegisterPopulatesRegistry) {
     manifest.assets.push_back(std::move(mat));
 
     auto result = RegisterTestManifestAssets(manifest, registry, "/assets");
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap() == 3);
     EXPECT_TRUE(registry.GetEntryCount() == 3);
 
     // Verify paths
     auto pathRes = registry.GetPath(meshId);
-    EXPECT_TRUE(pathRes.IsOk());
+    ASSERT_TRUE(pathRes.IsOk());
     EXPECT_TRUE(pathRes.Unwrap() == "/assets/model.ductmesh");
 
     // Verify type hashes
     auto hashRes = registry.GetRegisteredTypeHash(meshId);
-    EXPECT_TRUE(hashRes.IsOk());
+    ASSERT_TRUE(hashRes.IsOk());
     EXPECT_TRUE(hashRes.Unwrap() ==
                 duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
 }
@@ -906,12 +906,12 @@ TEST(AssetManifest, IdempotentRegistration) {
 
     // First registration
     auto result1 = RegisterTestManifestAssets(manifest, registry, "/assets");
-    EXPECT_TRUE(result1.IsOk());
+    ASSERT_TRUE(result1.IsOk());
     EXPECT_TRUE(result1.Unwrap() == 1);
 
     // Second registration: idempotent
     auto result2 = RegisterTestManifestAssets(manifest, registry, "/assets");
-    EXPECT_TRUE(result2.IsOk());
+    ASSERT_TRUE(result2.IsOk());
     EXPECT_TRUE(result2.Unwrap() == 0); // No new registrations
     EXPECT_TRUE(registry.GetEntryCount() == 1);
 }
@@ -953,7 +953,7 @@ TEST(AssetManifest, RegistrationConflict) {
     manifest2.assets.push_back(std::move(mesh2));
 
     auto result2 = RegisterTestManifestAssets(manifest2, registry, "/other");
-    EXPECT_TRUE(result2.IsErr());
+    ASSERT_TRUE(result2.IsErr());
     EXPECT_TRUE(result2.GetError() == duct::ErrorCode::AlreadyExists);
 }
 
@@ -978,25 +978,25 @@ TEST(AssetManifest, InvalidVirtualRoot) {
     // Empty root
     {
         auto result = RegisterTestManifestAssets(manifest, registry, "");
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
     }
     // Missing leading /
     {
         auto result = RegisterTestManifestAssets(manifest, registry, "assets");
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
     }
     // Path traversal
     {
         auto result = RegisterTestManifestAssets(manifest, registry, "/assets/../x");
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
     }
     // Empty components
     {
         auto result = RegisterTestManifestAssets(manifest, registry, "/assets//x");
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
     }
     // Root "/" alone is OK
@@ -1033,7 +1033,7 @@ TEST(AssetManifest, InvalidManifestDoesNotPartiallyRegister) {
     manifest.assets.push_back(std::move(badEntry));
 
     auto result = RegisterTestManifestAssets(manifest, registry, "/assets");
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(registry.GetEntryCount() == 0);
 }
@@ -1073,7 +1073,7 @@ TEST(AssetManifest, RegistrationConflictDoesNotPartiallyRegister) {
     manifest.assets.push_back(std::move(texture));
 
     auto result = RegisterTestManifestAssets(manifest, registry, "/assets");
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
     EXPECT_TRUE(registry.GetEntryCount() == 1);
     EXPECT_TRUE(!registry.IsRegistered(meshId));

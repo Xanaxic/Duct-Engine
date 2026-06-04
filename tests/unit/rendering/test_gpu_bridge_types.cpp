@@ -172,7 +172,7 @@ TEST(GpuBridgeTypes, UploadRequestFromStructArray) {
 TEST(GpuBridgeTypes, InvalidHandleRejected) {
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    EXPECT_TRUE(bridgeResult.IsOk());
+    ASSERT_TRUE(bridgeResult.IsOk());
 
     duct::rhi::BufferHandle invalid;
     duct::gpu::UploadRequest req;
@@ -180,14 +180,14 @@ TEST(GpuBridgeTypes, InvalidHandleRejected) {
     req.data = {reinterpret_cast<const std::byte*>("test"), 4};
 
     auto result = bridgeResult.Unwrap()->UploadBuffer(req);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 TEST(GpuBridgeTypes, UploadBufferOverflowRejected) {
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    EXPECT_TRUE(bridgeResult.IsOk());
+    ASSERT_TRUE(bridgeResult.IsOk());
 
     const std::byte payload[]{std::byte{0x00}};
     duct::gpu::UploadRequest req;
@@ -196,7 +196,7 @@ TEST(GpuBridgeTypes, UploadBufferOverflowRejected) {
     req.data = {payload, 1};
 
     auto result = bridgeResult.Unwrap()->UploadBuffer(req);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -205,7 +205,7 @@ TEST(GpuBridgeTypes, UploadBufferRejectedByMockDevice) {
     // because the mock device returns errors for all resource operations.
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    EXPECT_TRUE(bridgeResult.IsOk());
+    ASSERT_TRUE(bridgeResult.IsOk());
 
     const std::byte payload[]{std::byte{0x01}, std::byte{0x02}};
     duct::gpu::UploadRequest req;

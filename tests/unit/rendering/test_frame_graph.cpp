@@ -107,7 +107,7 @@ TEST(FrameGraph, CompileDuplicateNameFails) {
     graph.AddPass(
         {.name = "duplicate", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
     auto result = graph.Compile();
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -116,7 +116,7 @@ TEST(FrameGraph, CompileEmptyNameFails) {
     graph.AddPass(
         {.name = "", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
     auto result = graph.Compile();
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -124,7 +124,7 @@ TEST(FrameGraph, CompileNullCallbackFails) {
     duct::frame_graph::FrameGraph graph;
     graph.AddPass({.name = "no_callback", .execute = nullptr});
     auto result = graph.Compile();
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -136,7 +136,7 @@ TEST(FrameGraph, ExecuteWithoutCompileFails) {
     MockDevice device;
     MockCommandList cmdList;
     auto result = graph.Execute(device, cmdList);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -204,7 +204,7 @@ TEST(FrameGraph, ExecuteStopsAtFirstFailure) {
     MockDevice device;
     MockCommandList cmdList;
     auto result = graph.Execute(device, cmdList);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::DeviceLost);
     EXPECT_TRUE(!secondExecuted);
     auto msg = std::string(result.GetMessage());
@@ -338,7 +338,7 @@ TEST(FrameGraph, FrameGraphBuilderInvalidColorAttachmentFailsCompile) {
     builder.SetColorAttachment(duct::frame_graph::kInvalidResourceHandle, duct::rhi::LoadOp::Clear,
                                duct::rhi::StoreOp::Store);
     auto result = graph.Compile();
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -355,7 +355,7 @@ TEST(FrameGraph, FrameGraphBuilderMutationAfterCompileRequiresRecompile) {
     MockDevice device;
     MockCommandList cmdList;
     auto result = graph.Execute(device, cmdList);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 

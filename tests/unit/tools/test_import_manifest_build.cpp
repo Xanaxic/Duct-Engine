@@ -56,7 +56,7 @@ TEST(ImportManifestBuild, SiblingOutputs) {
 
     auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
                                       manifestPath);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
     EXPECT_TRUE(manifest.assets.size() == 3);
@@ -97,7 +97,7 @@ TEST(ImportManifestBuild, SubdirectoryPaths) {
 
     auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
                                       manifestPath);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
     EXPECT_TRUE(manifest.assets.size() == 2);
@@ -127,7 +127,7 @@ TEST(ImportManifestBuild, EscapingPathsRejected) {
 
     auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
                                       manifestPath);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
 }
 
@@ -163,7 +163,7 @@ TEST(ImportManifestBuild, SlotsPropagated) {
 
     auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
                                       manifestPath);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
     EXPECT_TRUE(manifest.assets[1].slot == 2);
@@ -222,7 +222,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
 
     auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
                                       manifestPath);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
     EXPECT_TRUE(manifest.dependencies.size() == 2);
@@ -261,6 +261,6 @@ TEST(ImportManifestBuild, ValidationErrorsPropagate) {
 
     auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
                                       manifestPath);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }

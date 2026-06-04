@@ -92,7 +92,10 @@ auto MakeSrgbTexture() -> duct::resource::TextureResource {
 
 auto MakeValidBytes() -> std::vector<std::byte> {
     auto result = duct::resource::WriteTextureToBytes(MakeUnormTexture());
-    EXPECT_TRUE(result.IsOk());
+    if (result.IsErr()) {
+        ADD_FAILURE() << result.GetMessage();
+        return {};
+    }
     return std::move(result).Unwrap();
 }
 
@@ -100,12 +103,12 @@ auto MakeValidBytes() -> std::vector<std::byte> {
 TEST(TextureResourceFormat, RoundtripUnorm) {
     auto original = MakeUnormTexture();
     auto writeResult = duct::resource::WriteTextureToBytes(original);
-    EXPECT_TRUE(writeResult.IsOk());
+    ASSERT_TRUE(writeResult.IsOk());
     auto& bytes = writeResult.Unwrap();
 
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
     auto& loaded = loadResult.Unwrap();
 
     EXPECT_TRUE(loaded.GetWidth() == 2);
@@ -126,12 +129,12 @@ TEST(TextureResourceFormat, RoundtripUnorm) {
 TEST(TextureResourceFormat, RoundtripSrgb) {
     auto original = MakeSrgbTexture();
     auto writeResult = duct::resource::WriteTextureToBytes(original);
-    EXPECT_TRUE(writeResult.IsOk());
+    ASSERT_TRUE(writeResult.IsOk());
     auto& bytes = writeResult.Unwrap();
 
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
     auto& loaded = loadResult.Unwrap();
 
     EXPECT_TRUE(loaded.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
@@ -145,7 +148,7 @@ TEST(TextureResourceFormat, BadMagic) {
     bytes[0] = std::byte{0xFF};
     auto result =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -155,7 +158,7 @@ TEST(TextureResourceFormat, BadVersion) {
     bytes[4] = std::byte{99};
     auto result =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -165,7 +168,7 @@ TEST(TextureResourceFormat, BadFlags) {
     bytes[8] = std::byte{0x01};
     auto result =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -176,7 +179,7 @@ TEST(TextureResourceFormat, ZeroDimensions) {
     bytes[12] = std::byte{0x00};
     auto result =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -186,7 +189,7 @@ TEST(TextureResourceFormat, BadFormat) {
     bytes[20] = std::byte{99};
     auto result =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -196,7 +199,7 @@ TEST(TextureResourceFormat, NonZeroReserved) {
     bytes[24] = std::byte{0x01};
     auto result =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -210,7 +213,7 @@ TEST(TextureResourceFormat, SizeMismatch) {
         auto result =
             duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(
                 truncated);
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     }
 
@@ -219,7 +222,7 @@ TEST(TextureResourceFormat, SizeMismatch) {
         bytes.push_back(std::byte{0x00});
         auto result =
             duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     }
 }
@@ -235,11 +238,11 @@ TEST(TextureResourceFormat, LoadThroughResourceRegistry) {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::TextureResource>("/test/test.ducttexture");
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     auto getResult = registry.Get<duct::resource::TextureResource>(handle);
-    EXPECT_TRUE(getResult.IsOk());
+    ASSERT_TRUE(getResult.IsOk());
     auto& tex = std::move(getResult).Unwrap().get();
     EXPECT_TRUE(tex.GetWidth() == 2);
     EXPECT_TRUE(tex.GetHeight() == 2);
@@ -252,7 +255,7 @@ TEST(TextureResourceFormat, LoadThroughResourceRegistry) {
 TEST(TextureResourceFormat, WriteRejectsDefaultTexture) {
     duct::resource::TextureResource def;
     auto result = duct::resource::WriteTextureToBytes(def);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 

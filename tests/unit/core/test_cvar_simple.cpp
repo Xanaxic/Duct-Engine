@@ -79,14 +79,14 @@ TEST(CVar, MigratedCases) {
     {
         CVar<int> cv("registry.get_test", 42, "Get test");
         auto base = CVarRegistry::Instance().Get("registry.get_test");
-        EXPECT_TRUE(base.IsOk());
+        ASSERT_TRUE(base.IsOk());
         EXPECT_TRUE(std::string(base.Unwrap().get().GetName()) == "registry.get_test");
     }
 
     {
         CVar<int> cv("registry.typed_test", 99, "Typed test");
         auto typed = CVarRegistry::Instance().GetAs<int>("registry.typed_test");
-        EXPECT_TRUE(typed.IsOk());
+        ASSERT_TRUE(typed.IsOk());
         EXPECT_TRUE(typed.Unwrap().get().Get() == 99);
     }
 

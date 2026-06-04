@@ -99,17 +99,17 @@ void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byt
 void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource& mesh,
                         const TextureResource& texture, const MaterialResource& material) {
     auto meshBytes = duct::resource::WriteMeshToBytes(mesh);
-    EXPECT_TRUE(meshBytes.IsOk());
+    ASSERT_TRUE(meshBytes.IsOk());
     auto meshData = std::move(meshBytes).Unwrap();
     WriteBinaryFile(tempDir.Subpath("model.ductmesh"), meshData);
 
     auto textureBytes = duct::resource::WriteTextureToBytes(texture);
-    EXPECT_TRUE(textureBytes.IsOk());
+    ASSERT_TRUE(textureBytes.IsOk());
     auto textureData = std::move(textureBytes).Unwrap();
     WriteBinaryFile(tempDir.Subpath("model_0.ducttexture"), textureData);
 
     auto materialBytes = duct::resource::WriteMaterialToBytes(material);
-    EXPECT_TRUE(materialBytes.IsOk());
+    ASSERT_TRUE(materialBytes.IsOk());
     auto materialData = std::move(materialBytes).Unwrap();
     WriteBinaryFile(tempDir.Subpath("model_0.ductmaterial"), materialData);
 }
@@ -193,21 +193,30 @@ struct LoadedSet {
                             ResourceTraits<MeshResource>::GetTypeHash());
                 auto result =
                     duct::resource::LoadResourceNow<MeshResource>(resources, assets, node.request);
-                EXPECT_TRUE(result.IsOk());
+                if (result.IsErr()) {
+                    ADD_FAILURE() << result.GetMessage();
+                    return loaded;
+                }
                 loaded.mesh = std::move(result).Unwrap();
             } else if (node.kind == ManifestAssetKind::AlbedoTexture) {
                 EXPECT_TRUE(node.request.expectedTypeHash ==
                             ResourceTraits<TextureResource>::GetTypeHash());
                 auto result = duct::resource::LoadResourceNow<TextureResource>(resources, assets,
                                                                                node.request);
-                EXPECT_TRUE(result.IsOk());
+                if (result.IsErr()) {
+                    ADD_FAILURE() << result.GetMessage();
+                    return loaded;
+                }
                 loaded.texture = std::move(result).Unwrap();
             } else if (node.kind == ManifestAssetKind::Material) {
                 EXPECT_TRUE(node.request.expectedTypeHash ==
                             ResourceTraits<MaterialResource>::GetTypeHash());
                 auto result = duct::resource::LoadResourceNow<MaterialResource>(resources, assets,
                                                                                 node.request);
-                EXPECT_TRUE(result.IsOk());
+                if (result.IsErr()) {
+                    ADD_FAILURE() << result.GetMessage();
+                    return loaded;
+                }
                 loaded.material = std::move(result).Unwrap();
             }
         }
@@ -230,7 +239,7 @@ struct LoadedSet {
 
 void TestAssetToFrameCpuE2E() {
     auto tempDirResult = duct::tests::TempDir::Create("a2f");
-    EXPECT_TRUE(tempDirResult.IsOk());
+    ASSERT_TRUE(tempDirResult.IsOk());
     auto tempDir = std::move(tempDirResult).Unwrap();
 
     const auto meshId = duct::core::GenerateAssetIdV4();
@@ -257,13 +266,13 @@ void TestAssetToFrameCpuE2E() {
     EXPECT_TRUE(validateResult.IsOk());
     auto mountResult = duct::resource::MountAssetManifest(
         manifest, assets, duct::resource::ManifestMountDesc{.virtualRoot = "/asset_to_frame"});
-    EXPECT_TRUE(mountResult.IsOk());
+    ASSERT_TRUE(mountResult.IsOk());
     auto mountInfo = std::move(mountResult).Unwrap();
     EXPECT_TRUE(mountInfo.registeredCount == 3);
     EXPECT_TRUE(mountInfo.rootMeshAssetId == meshId);
 
     auto planResult = duct::resource::BuildLoadPlan(mountInfo);
-    EXPECT_TRUE(planResult.IsOk());
+    ASSERT_TRUE(planResult.IsOk());
     auto plan = std::move(planResult).Unwrap();
     EXPECT_TRUE(plan.nodes.size() == 3);
     EXPECT_TRUE(plan.batches.size() >= 2);
@@ -273,7 +282,7 @@ void TestAssetToFrameCpuE2E() {
     auto loaded = LoadInPlanOrder(resources, assets, plan);
 
     auto loadedMaterial = resources.Get<MaterialResource>(loaded.material);
-    EXPECT_TRUE(loadedMaterial.IsOk());
+    ASSERT_TRUE(loadedMaterial.IsOk());
     EXPECT_TRUE(loadedMaterial.Unwrap().get().GetAlbedoMap().assetId == textureId);
 
     duct::ecs::World world;
@@ -306,7 +315,7 @@ void TestAssetToFrameCpuE2E() {
     computeTransforms.OnUpdate();
     cameraSystem.OnUpdate();
     auto cameraView = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(cameraView.IsOk());
+    ASSERT_TRUE(cameraView.IsOk());
     EXPECT_TRUE(cameraView.Unwrap().get().hasActiveCamera);
     EXPECT_TRUE(AllFinite(cameraView.Unwrap().get().viewProjectionMatrix));
     renderCameraSystem.OnUpdate();
@@ -325,7 +334,7 @@ void TestAssetToFrameCpuE2E() {
     const auto& drawCommands = renderer.GetDrawCommands();
     EXPECT_TRUE(drawCommands.size() == 1);
     auto loadedMesh = resources.Get<MeshResource>(loaded.mesh);
-    EXPECT_TRUE(loadedMesh.IsOk());
+    ASSERT_TRUE(loadedMesh.IsOk());
     EXPECT_TRUE(drawCommands[0].indexCount == loadedMesh.Unwrap().get().GetIndexCount());
     EXPECT_TRUE((drawCommands[0].baseColorFactor == expectedBaseColor));
 
@@ -333,7 +342,7 @@ void TestAssetToFrameCpuE2E() {
     computeTransforms.OnUpdate();
     cameraSystem.OnUpdate();
     auto inactiveView = world.GetSingleton<duct::scene::SceneCameraView>();
-    EXPECT_TRUE(inactiveView.IsOk());
+    ASSERT_TRUE(inactiveView.IsOk());
     EXPECT_TRUE(!inactiveView.Unwrap().get().hasActiveCamera);
     renderCameraSystem.OnUpdate();
     auto noCameraRenderResult = renderer.OnUpdate();
@@ -342,17 +351,17 @@ void TestAssetToFrameCpuE2E() {
 
     auto remountResult = duct::resource::MountAssetManifest(
         manifest, assets, duct::resource::ManifestMountDesc{.virtualRoot = "/asset_to_frame"});
-    EXPECT_TRUE(remountResult.IsOk());
+    ASSERT_TRUE(remountResult.IsOk());
     auto remountInfo = std::move(remountResult).Unwrap();
     EXPECT_TRUE(remountInfo.registeredCount == 0);
     EXPECT_TRUE(remountInfo.alreadyPresentCount == 3);
 
     auto secondMesh = duct::resource::LoadResourceNow<MeshResource>(
         resources, assets, duct::resource::ResourceLoadRequest::For<MeshResource>(meshId));
-    EXPECT_TRUE(secondMesh.IsOk());
+    ASSERT_TRUE(secondMesh.IsOk());
     EXPECT_TRUE(secondMesh.Unwrap() == loaded.mesh);
     auto meshAfterSecondLoad = resources.Get<MeshResource>(loaded.mesh);
-    EXPECT_TRUE(meshAfterSecondLoad.IsOk());
+    ASSERT_TRUE(meshAfterSecondLoad.IsOk());
     EXPECT_TRUE(meshAfterSecondLoad.Unwrap().get().GetIndexCount() == mesh.GetIndexCount());
 }
 

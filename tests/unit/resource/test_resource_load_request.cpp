@@ -84,7 +84,7 @@ using MaterialType = duct::resource::MaterialResource;
 TEST(ResourceLoadRequest, ValidLoadViaRequest) {
     auto tempDir = CreateTempDir();
     auto meshBytes = duct::resource::WriteMeshToBytes(MakeSimpleMesh());
-    EXPECT_TRUE(meshBytes.IsOk());
+    ASSERT_TRUE(meshBytes.IsOk());
     WriteBinaryFile(tempDir / "model.ductmesh", std::move(meshBytes).Unwrap());
 
     duct::io::VFS vfs;
@@ -99,7 +99,7 @@ TEST(ResourceLoadRequest, ValidLoadViaRequest) {
 
     auto result = duct::resource::LoadResourceNow<MeshType>(
         resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
     EXPECT_TRUE(!handle.IsNull());
 
@@ -117,7 +117,7 @@ TEST(ResourceLoadRequest, NullAssetIdRejected) {
 
     auto result = duct::resource::LoadResourceNow<MeshType>(
         resources, assets, ResourceLoadRequest::For<MeshType>(duct::core::AssetId::Null()));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -133,7 +133,7 @@ TEST(ResourceLoadRequest, TypeHashMismatchRequestVsT) {
     req.expectedTypeHash = duct::resource::ResourceTraits<TextureType>::GetTypeHash();
 
     auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets, req);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
@@ -146,7 +146,7 @@ TEST(ResourceLoadRequest, AssetIdNotInRegistry) {
     auto meshId = duct::core::AssetId{1, 1};
     auto result = duct::resource::LoadResourceNow<MeshType>(
         resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::AssetNotFound);
 }
 
@@ -154,7 +154,7 @@ TEST(ResourceLoadRequest, AssetIdNotInRegistry) {
 TEST(ResourceLoadRequest, RegisteredTypeHashMismatch) {
     auto tempDir = CreateTempDir();
     auto meshBytes = duct::resource::WriteMeshToBytes(MakeSimpleMesh());
-    EXPECT_TRUE(meshBytes.IsOk());
+    ASSERT_TRUE(meshBytes.IsOk());
     WriteBinaryFile(tempDir / "model.ductmesh", std::move(meshBytes).Unwrap());
 
     duct::io::VFS vfs;
@@ -170,7 +170,7 @@ TEST(ResourceLoadRequest, RegisteredTypeHashMismatch) {
 
     auto result = duct::resource::LoadResourceNow<MeshType>(
         resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
 
     RemoveTempDir(tempDir);
@@ -192,7 +192,7 @@ TEST(ResourceLoadRequest, FileNotFoundAtVfsPath) {
 
     auto result = duct::resource::LoadResourceNow<MeshType>(
         resources, assets, ResourceLoadRequest::For<MeshType>(meshId));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
@@ -228,15 +228,15 @@ TEST(ResourceLoadRequest, LoadAllThreeResourceTypes) {
     auto tempDir = CreateTempDir();
 
     auto meshBytes = duct::resource::WriteMeshToBytes(MakeSimpleMesh());
-    EXPECT_TRUE(meshBytes.IsOk());
+    ASSERT_TRUE(meshBytes.IsOk());
     WriteBinaryFile(tempDir / "model.ductmesh", std::move(meshBytes).Unwrap());
 
     auto texBytes = duct::resource::WriteTextureToBytes(MakeSimpleTexture());
-    EXPECT_TRUE(texBytes.IsOk());
+    ASSERT_TRUE(texBytes.IsOk());
     WriteBinaryFile(tempDir / "model_0.ducttexture", std::move(texBytes).Unwrap());
 
     auto matBytes = duct::resource::WriteMaterialToBytes(MakeSimpleMaterial());
-    EXPECT_TRUE(matBytes.IsOk());
+    ASSERT_TRUE(matBytes.IsOk());
     WriteBinaryFile(tempDir / "model_0.ductmaterial", std::move(matBytes).Unwrap());
 
     duct::io::VFS vfs;
@@ -286,7 +286,7 @@ TEST(ResourceLoadRequest, ZeroTypeHashRejected) {
     ResourceLoadRequest req{meshId, 0};
 
     auto result = duct::resource::LoadResourceNow<MeshType>(resources, assets, req);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
@@ -311,7 +311,7 @@ TEST(ResourceLoadRequest, ForFactoryCorrectTypeHash) {
 TEST(ResourceLoadRequest, AlreadyLoadedRefcountBump) {
     auto tempDir = CreateTempDir();
     auto meshBytes = duct::resource::WriteMeshToBytes(MakeSimpleMesh());
-    EXPECT_TRUE(meshBytes.IsOk());
+    ASSERT_TRUE(meshBytes.IsOk());
     WriteBinaryFile(tempDir / "model.ductmesh", std::move(meshBytes).Unwrap());
 
     duct::io::VFS vfs;
@@ -327,13 +327,13 @@ TEST(ResourceLoadRequest, AlreadyLoadedRefcountBump) {
     // First load
     auto r1 = duct::resource::LoadResourceNow<MeshType>(resources, assets,
                                                         ResourceLoadRequest::For<MeshType>(meshId));
-    EXPECT_TRUE(r1.IsOk());
+    ASSERT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
 
     // Second load — same resource, should bump refcount
     auto r2 = duct::resource::LoadResourceNow<MeshType>(resources, assets,
                                                         ResourceLoadRequest::For<MeshType>(meshId));
-    EXPECT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk());
     auto h2 = std::move(r2).Unwrap();
 
     EXPECT_TRUE(!h1.IsNull());

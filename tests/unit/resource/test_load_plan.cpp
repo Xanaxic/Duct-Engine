@@ -48,7 +48,7 @@ TEST(LoadPlan, EmptyManifest) {
     mountResult.rootMeshAssetId = MakeTestAssetId(100, 0);
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto& plan = result.Unwrap();
     EXPECT_TRUE(plan.rootMeshAssetId == MakeTestAssetId(100, 0));
     EXPECT_TRUE(plan.nodes.empty());
@@ -62,7 +62,7 @@ TEST(LoadPlan, SingleAsset) {
         MakeMountedAsset(id, ManifestAssetKind::Mesh, 0, 100, "/test/mesh"));
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto& plan = result.Unwrap();
     EXPECT_TRUE(plan.nodes.size() == 1);
     EXPECT_TRUE(plan.batches.size() == 1);
@@ -86,7 +86,7 @@ TEST(LoadPlan, TwoIndependentAssets) {
         MakeMountedAsset(idB, ManifestAssetKind::AlbedoTexture, 0, 200, "/test/tex_b"));
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto& plan = result.Unwrap();
     EXPECT_TRUE(plan.nodes.size() == 2);
     EXPECT_TRUE(plan.batches.size() == 1);
@@ -106,7 +106,7 @@ TEST(LoadPlan, LinearChain) {
     mountResult.dependencies.push_back(MakeDependency(matId, texId));
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto& plan = result.Unwrap();
     EXPECT_TRUE(plan.nodes.size() == 2);
     EXPECT_TRUE(plan.batches.size() == 2);
@@ -141,7 +141,7 @@ TEST(LoadPlan, DiamondDependency) {
     mountResult.dependencies.push_back(MakeDependency(idD, idC));
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto& plan = result.Unwrap();
     EXPECT_TRUE(plan.nodes.size() == 4);
     EXPECT_TRUE(plan.batches.size() == 3);
@@ -184,7 +184,7 @@ TEST(LoadPlan, LargeLayeredDependencyPlan) {
     mountResult.rootMeshAssetId = MakeTestAssetId(3000, 1);
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto& plan = result.Unwrap();
 
     EXPECT_TRUE(plan.nodes.size() == 1024);
@@ -201,7 +201,7 @@ TEST(LoadPlan, DanglingFromAssetId) {
     mountResult.dependencies.push_back(MakeDependency(MakeTestAssetId(99, 0), idA));
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -212,7 +212,7 @@ TEST(LoadPlan, DanglingToAssetId) {
     mountResult.dependencies.push_back(MakeDependency(idA, MakeTestAssetId(99, 0)));
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -224,7 +224,7 @@ TEST(LoadPlan, DuplicateMountedAsset) {
         MakeMountedAsset(idA, ManifestAssetKind::AlbedoTexture, 0, 200, "/test/b"));
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -235,7 +235,7 @@ TEST(LoadPlan, SelfLoop) {
     mountResult.dependencies.push_back(MakeDependency(idA, idA));
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -250,6 +250,6 @@ TEST(LoadPlan, Cycle) {
     mountResult.dependencies.push_back(MakeDependency(idB, idA));
 
     auto result = BuildLoadPlan(mountResult);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }

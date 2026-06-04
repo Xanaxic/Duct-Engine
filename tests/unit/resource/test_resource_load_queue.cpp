@@ -69,7 +69,7 @@ TEST(ResourceLoadQueue, SubmitValidRequestReturnsNonZeroTicket) {
 
     ResourceLoadQueue queue(resources, assets);
     auto result = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto ticket = std::move(result).Unwrap();
     EXPECT_TRUE(ticket.id != 0);
 
@@ -94,7 +94,7 @@ TEST(ResourceLoadQueue, GetReadyHandleReachesReadyState) {
 
     ResourceLoadQueue queue(resources, assets);
     auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    EXPECT_TRUE(submitResult.IsOk());
+    ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
@@ -105,7 +105,7 @@ TEST(ResourceLoadQueue, GetReadyHandleReachesReadyState) {
 
     // Verify the request moved to Ready
     auto progressResult = queue.GetProgress(ticket);
-    EXPECT_TRUE(progressResult.IsOk());
+    ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
     EXPECT_TRUE(progress.state == ResourceLoadState::Ready);
 
@@ -130,20 +130,20 @@ TEST(ResourceLoadQueue, GetReadyHandleReturnsLoadedHandle) {
 
     ResourceLoadQueue queue(resources, assets);
     auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    EXPECT_TRUE(submitResult.IsOk());
+    ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
     EXPECT_TRUE(drainResult.IsOk());
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    EXPECT_TRUE(handleResult.IsOk());
+    ASSERT_TRUE(handleResult.IsOk());
     auto handle = std::move(handleResult).Unwrap();
     EXPECT_TRUE(!handle.IsNull());
 
     // Verify the resource data matches
     auto getResult = resources.Get<RawData>(handle);
-    EXPECT_TRUE(getResult.IsOk());
+    ASSERT_TRUE(getResult.IsOk());
     const auto& rawData = std::move(getResult).Unwrap().get();
     EXPECT_TRUE(rawData.GetSize() == rawBytes.size());
 
@@ -168,7 +168,7 @@ TEST(ResourceLoadQueue, GetReadyHandleRejectsMismatchedType) {
 
     ResourceLoadQueue queue(resources, assets);
     auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    EXPECT_TRUE(submitResult.IsOk());
+    ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
@@ -176,7 +176,7 @@ TEST(ResourceLoadQueue, GetReadyHandleRejectsMismatchedType) {
 
     // Request with RawData typeHash but try to GetReadyHandle<MeshResource>
     auto wrongResult = queue.GetReadyHandle<duct::resource::MeshResource>(ticket);
-    EXPECT_TRUE(wrongResult.IsErr());
+    ASSERT_TRUE(wrongResult.IsErr());
     EXPECT_TRUE(wrongResult.GetError() == duct::ErrorCode::ResourceTypeMismatch);
 
     RemoveTempDir(tempDir);
@@ -194,7 +194,7 @@ TEST(ResourceLoadQueue, GetProgressInvalidTicket) {
     ResourceLoadQueue queue(resources, assets);
     ResourceLoadTicket bogus{999999};
     auto result = queue.GetProgress(bogus);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
@@ -218,14 +218,14 @@ TEST(ResourceLoadQueue, CancelPendingTicket) {
 
     ResourceLoadQueue queue(resources, assets);
     auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    EXPECT_TRUE(submitResult.IsOk());
+    ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto cancelResult = queue.Cancel(ticket);
     EXPECT_TRUE(cancelResult.IsOk());
 
     auto progressResult = queue.GetProgress(ticket);
-    EXPECT_TRUE(progressResult.IsOk());
+    ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
     EXPECT_TRUE(progress.state == ResourceLoadState::Cancelled);
 
@@ -250,11 +250,11 @@ TEST(ResourceLoadQueue, GetReadyHandlePendingTicketReturnsError) {
 
     ResourceLoadQueue queue(resources, assets);
     auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    EXPECT_TRUE(submitResult.IsOk());
+    ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    EXPECT_TRUE(handleResult.IsErr());
+    ASSERT_TRUE(handleResult.IsErr());
     EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
@@ -278,7 +278,7 @@ TEST(ResourceLoadQueue, CancelReadyTicketIsNoop) {
 
     ResourceLoadQueue queue(resources, assets);
     auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    EXPECT_TRUE(submitResult.IsOk());
+    ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
@@ -290,7 +290,7 @@ TEST(ResourceLoadQueue, CancelReadyTicketIsNoop) {
 
     // State should still be Ready
     auto progressResult = queue.GetProgress(ticket);
-    EXPECT_TRUE(progressResult.IsOk());
+    ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
     EXPECT_TRUE(progress.state == ResourceLoadState::Ready);
 
@@ -314,19 +314,19 @@ TEST(ResourceLoadQueue, FailedLoadPreservesErrorAndMessage) {
 
     ResourceLoadQueue queue(resources, assets);
     auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    EXPECT_TRUE(submitResult.IsOk());
+    ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
     EXPECT_TRUE(drainResult.IsOk());
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    EXPECT_TRUE(handleResult.IsErr());
+    ASSERT_TRUE(handleResult.IsErr());
     EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::ResourceNotFound);
 
     // Progress should reflect Failed state with preserved error
     auto progressResult = queue.GetProgress(ticket);
-    EXPECT_TRUE(progressResult.IsOk());
+    ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
     EXPECT_TRUE(progress.state == ResourceLoadState::Failed);
     EXPECT_TRUE(progress.error.has_value());
@@ -335,7 +335,7 @@ TEST(ResourceLoadQueue, FailedLoadPreservesErrorAndMessage) {
 
     // A second GetReadyHandle should return the same error
     auto handleResult2 = queue.GetReadyHandle<RawData>(ticket);
-    EXPECT_TRUE(handleResult2.IsErr());
+    ASSERT_TRUE(handleResult2.IsErr());
     EXPECT_TRUE(handleResult2.GetError() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
@@ -405,7 +405,7 @@ TEST(ResourceLoadQueue, GetReadyHandleOnCancelledTicketReturnsError) {
 
     ResourceLoadQueue queue(resources, assets);
     auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    EXPECT_TRUE(submitResult.IsOk());
+    ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     // Cancel before loading
@@ -414,7 +414,7 @@ TEST(ResourceLoadQueue, GetReadyHandleOnCancelledTicketReturnsError) {
 
     // GetReadyHandle should reject cancelled request
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    EXPECT_TRUE(handleResult.IsErr());
+    ASSERT_TRUE(handleResult.IsErr());
     EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
@@ -437,19 +437,19 @@ TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
 
     ResourceLoadQueue queue(resources, assets);
     auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    EXPECT_TRUE(submitResult.IsOk());
+    ASSERT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
     EXPECT_TRUE(drainResult.IsOk());
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    EXPECT_TRUE(handleResult.IsErr());
+    ASSERT_TRUE(handleResult.IsErr());
     EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::ResourceNotFound);
 
     // Verify state is Failed
     auto progressResult = queue.GetProgress(ticket);
-    EXPECT_TRUE(progressResult.IsOk());
+    ASSERT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
     EXPECT_TRUE(progress.state == ResourceLoadState::Failed);
     EXPECT_TRUE(progress.error.has_value());
@@ -461,7 +461,7 @@ TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
 
     // Verify Failed state is preserved (not overwritten with Cancelled)
     auto progressResult2 = queue.GetProgress(ticket);
-    EXPECT_TRUE(progressResult2.IsOk());
+    ASSERT_TRUE(progressResult2.IsOk());
     auto progress2 = std::move(progressResult2).Unwrap();
     EXPECT_TRUE(progress2.state == ResourceLoadState::Failed);
     EXPECT_TRUE(progress2.error.has_value());

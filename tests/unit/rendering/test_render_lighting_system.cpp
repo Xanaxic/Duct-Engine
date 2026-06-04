@@ -11,7 +11,10 @@ using namespace duct;
 
 static auto GetLightingData(ecs::World& world) -> scene_renderer::RenderLightingData {
     auto result = world.GetSingleton<scene_renderer::RenderLightingData>();
-    EXPECT_TRUE(result.IsOk());
+    if (result.IsErr()) {
+        ADD_FAILURE() << result.GetMessage();
+        return {};
+    }
     return result.Unwrap().get();
 }
 
@@ -31,7 +34,7 @@ TEST(RenderLightingSystem, OneValidLightNormalizesData) {
     ecs::World world;
     auto entity = world.CreateEntity();
     auto addResult = world.AddComponent<scene::DirectionalLight>(entity);
-    EXPECT_TRUE(addResult.IsOk());
+    ASSERT_TRUE(addResult.IsOk());
     auto& light = addResult.Unwrap().get();
     light.directionTowardLight = math::float3{0.0F, -2.0F, 0.0F};
     light.color = math::float3{0.7F, 0.8F, 1.0F};

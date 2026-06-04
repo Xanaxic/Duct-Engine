@@ -51,7 +51,7 @@ TEST(Vfs, BasicMountAndReadText) {
     auto mountResult = vfs.Mount({"/data", dir, 0});
     EXPECT_TRUE(mountResult.IsOk());
     auto readResult = vfs.ReadText("/data/hello.txt");
-    EXPECT_TRUE(readResult.IsOk());
+    ASSERT_TRUE(readResult.IsOk());
     EXPECT_TRUE(readResult.Unwrap() == "Hello, VFS!");
     RemoveTempDir(dir);
 }
@@ -82,11 +82,11 @@ TEST(Vfs, PathTraversal) {
     EXPECT_TRUE(vfs.Mount({"/config", dir, 0}).IsOk());
     // Direct ".." traversal
     auto result1 = vfs.Resolve("/config/../secret.txt");
-    EXPECT_TRUE(result1.IsErr());
+    ASSERT_TRUE(result1.IsErr());
     EXPECT_TRUE(result1.GetError() == ErrorCode::InvalidPath);
     // Deeper traversal
     auto result2 = vfs.Resolve("/config/foo/../../etc/passwd");
-    EXPECT_TRUE(result2.IsErr());
+    ASSERT_TRUE(result2.IsErr());
     EXPECT_TRUE(result2.GetError() == ErrorCode::InvalidPath);
     // Traversal at root level
     auto result3 = vfs.Resolve("/../../../etc/passwd");
@@ -113,11 +113,11 @@ TEST(Vfs, PriorityOrdering) {
     EXPECT_TRUE(vfs.Mount({"/assets", dirHigh, 10}).IsOk());
     // High priority mount should win for shared files
     auto readResult = vfs.ReadText("/assets/shared.txt");
-    EXPECT_TRUE(readResult.IsOk());
+    ASSERT_TRUE(readResult.IsOk());
     EXPECT_TRUE(readResult.Unwrap() == "from_high");
     // Low priority mount should still be accessible for unique files
     auto lowResult = vfs.ReadText("/assets/low_only.txt");
-    EXPECT_TRUE(lowResult.IsOk());
+    ASSERT_TRUE(lowResult.IsOk());
     EXPECT_TRUE(lowResult.Unwrap() == "only_in_low");
     RemoveTempDir(dirHigh);
     RemoveTempDir(dirLow);
@@ -133,7 +133,7 @@ TEST(Vfs, Resolve) {
     VFS vfs;
     EXPECT_TRUE(vfs.Mount({"/config", dir, 0}).IsOk());
     auto result = vfs.Resolve("/config/test.txt");
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto expected = std::filesystem::weakly_canonical(dir / "test.txt");
     EXPECT_TRUE(result.Unwrap() == expected);
     RemoveTempDir(dir);
@@ -151,13 +151,13 @@ TEST(Vfs, BackslashNormalization) {
 #ifdef DUCT_PLATFORM_WINDOWS
     // On Windows, backslash input should be normalized to forward slash
     auto result = vfs.ReadText("\\data\\file.txt");
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap() == "backslash content");
 #else
     // On non-Windows, backslash is a valid filename character — skip this test.
     // Instead, verify that forward-slash paths work correctly.
     auto result = vfs.ReadText("/data/file.txt");
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap() == "backslash content");
 #endif
 
@@ -184,7 +184,7 @@ TEST(Vfs, Unmount) {
     EXPECT_TRUE(vfs.Exists("/temp/gone.txt") == false);
     // Unmounting again should return error
     auto unmountAgain = vfs.Unmount("/temp");
-    EXPECT_TRUE(unmountAgain.IsErr());
+    ASSERT_TRUE(unmountAgain.IsErr());
     EXPECT_TRUE(unmountAgain.GetError() == ErrorCode::FileNotFound);
     RemoveTempDir(dir);
 }
@@ -201,7 +201,7 @@ TEST(Vfs, ReadBinary) {
     VFS vfs;
     EXPECT_TRUE(vfs.Mount({"/assets", dir, 0}).IsOk());
     auto result = vfs.ReadBinary("/assets/binary.dat");
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     const auto& bytes = result.Unwrap();
     EXPECT_TRUE(bytes.size() == rawData.size());
     for (std::size_t i = 0; i < rawData.size(); ++i) {
@@ -239,15 +239,15 @@ TEST(Vfs, InvalidMount) {
 
     // Empty virtual root
     auto result1 = vfs.Mount({"", "/some/path", 0});
-    EXPECT_TRUE(result1.IsErr());
+    ASSERT_TRUE(result1.IsErr());
     EXPECT_TRUE(result1.GetError() == ErrorCode::InvalidPath);
     // Empty physical root
     auto result2 = vfs.Mount({"/config", "", 0});
-    EXPECT_TRUE(result2.IsErr());
+    ASSERT_TRUE(result2.IsErr());
     EXPECT_TRUE(result2.GetError() == ErrorCode::InvalidPath);
     // Non-existent physical root
     auto result3 = vfs.Mount({"/config", "/nonexistent_dir_that_does_not_exist_12345", 0});
-    EXPECT_TRUE(result3.IsErr());
+    ASSERT_TRUE(result3.IsErr());
     EXPECT_TRUE(result3.GetError() == ErrorCode::InvalidPath);
 }
 
@@ -262,7 +262,7 @@ TEST(Vfs, SubdirectoryResolution) {
     VFS vfs;
     EXPECT_TRUE(vfs.Mount({"/assets", dir, 0}).IsOk());
     auto result = vfs.ReadText("/assets/sub/nested.txt");
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap() == "nested content");
     RemoveTempDir(dir);
 }
@@ -282,7 +282,7 @@ TEST(Vfs, SamePriorityFirstMountedWins) {
     EXPECT_TRUE(vfs.Mount({"/data", dir2, 5}).IsOk());
     // Same priority: first-mounted should win
     auto result = vfs.ReadText("/data/file.txt");
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap() == "first");
     RemoveTempDir(dir1);
     RemoveTempDir(dir2);

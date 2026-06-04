@@ -81,13 +81,19 @@ auto MakeMaterialWithoutAlbedoRef() -> duct::resource::MaterialResource {
 
 auto MakeValidBytes() -> std::vector<std::byte> {
     auto result = duct::resource::WriteMaterialToBytes(MakeMaterialWithAlbedoRef());
-    EXPECT_TRUE(result.IsOk());
+    if (result.IsErr()) {
+        ADD_FAILURE() << result.GetMessage();
+        return {};
+    }
     return std::move(result).Unwrap();
 }
 
 auto MakeValidBytesNoRef() -> std::vector<std::byte> {
     auto result = duct::resource::WriteMaterialToBytes(MakeMaterialWithoutAlbedoRef());
-    EXPECT_TRUE(result.IsOk());
+    if (result.IsErr()) {
+        ADD_FAILURE() << result.GetMessage();
+        return {};
+    }
     return std::move(result).Unwrap();
 }
 
@@ -106,12 +112,12 @@ auto MakeV0Bytes() -> std::vector<std::byte> {
 TEST(MaterialResourceFormat, RoundtripWithAlbedoRef) {
     auto original = MakeMaterialWithAlbedoRef();
     auto writeResult = duct::resource::WriteMaterialToBytes(original);
-    EXPECT_TRUE(writeResult.IsOk());
+    ASSERT_TRUE(writeResult.IsOk());
     auto& bytes = writeResult.Unwrap();
 
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
     auto& loaded = loadResult.Unwrap();
 
     const auto& origFactor = original.GetAlbedoFactor();
@@ -137,7 +143,7 @@ TEST(MaterialResourceFormat, RoundtripWithoutAlbedoRef) {
     auto bytes = MakeValidBytesNoRef();
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
     auto& loaded = loadResult.Unwrap();
 
     EXPECT_TRUE(loaded.GetAlbedoMap().assetId.IsNull());
@@ -151,7 +157,7 @@ TEST(MaterialResourceFormat, BadMagic) {
     bytes[0] = std::byte{0xFF};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -161,7 +167,7 @@ TEST(MaterialResourceFormat, BadVersion) {
     bytes[4] = std::byte{99};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -171,7 +177,7 @@ TEST(MaterialResourceFormat, NonZeroFlags) {
     bytes[8] = std::byte{0x01};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -181,7 +187,7 @@ TEST(MaterialResourceFormat, NonZeroReserved) {
     bytes[12] = std::byte{0x01}; // reserved0
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -193,7 +199,7 @@ TEST(MaterialResourceFormat, NonFiniteFactor) {
                                          0.5f, 1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
                                          std::move(slots));
     auto result = duct::resource::WriteMaterialToBytes(mat);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     // Also test loading a file with NaN written by manually corrupting
@@ -205,7 +211,7 @@ TEST(MaterialResourceFormat, NonFiniteFactor) {
     bytes[35] = std::byte{0x7F};
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(loadResult.IsErr());
+    ASSERT_TRUE(loadResult.IsErr());
     EXPECT_TRUE(loadResult.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -218,7 +224,7 @@ TEST(MaterialResourceFormat, SizeMismatch) {
         auto small = std::span<const std::byte>(bytes.data(), 32);
         auto result =
             duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(small);
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     }
 
@@ -227,7 +233,7 @@ TEST(MaterialResourceFormat, SizeMismatch) {
         bytes.push_back(std::byte{0x00});
         auto result =
             duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     }
 }
@@ -243,11 +249,11 @@ TEST(MaterialResourceFormat, LoadThroughResourceRegistry) {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::MaterialResource>("/test/test.ductmaterial");
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     auto getResult = registry.Get<duct::resource::MaterialResource>(handle);
-    EXPECT_TRUE(getResult.IsOk());
+    ASSERT_TRUE(getResult.IsOk());
     auto& mat = std::move(getResult).Unwrap().get();
     EXPECT_TRUE(mat.GetAlbedoFactor().x == 0.8f);
     EXPECT_TRUE(mat.GetAlbedoMap().assetId.hi == 0xDEADBEEF);
@@ -260,7 +266,7 @@ TEST(MaterialResourceFormat, DefaultsForNonSerializedFields) {
     auto bytes = MakeV0Bytes();
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
     auto& loaded = loadResult.Unwrap();
 
     // Only baseColorFactor and albedoMap are serialized in v0.

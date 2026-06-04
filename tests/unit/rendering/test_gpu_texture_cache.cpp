@@ -51,7 +51,7 @@ using duct::tests::rendering::MockDevice;
 TEST(GpuTextureCache, UploadValidTexture) {
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    EXPECT_TRUE(bridgeResult.IsOk());
+    ASSERT_TRUE(bridgeResult.IsOk());
     auto bridge = std::move(bridgeResult).Unwrap();
 
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
@@ -60,7 +60,7 @@ TEST(GpuTextureCache, UploadValidTexture) {
     auto handle = ResourceHandle<TextureResource>{1, 1};
 
     auto result = cache.GetOrUpload(handle, tex);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     const auto& entry = result.Unwrap().get();
     EXPECT_TRUE(entry.texture.IsValid());
     EXPECT_TRUE(entry.sampler.IsValid());
@@ -82,14 +82,14 @@ TEST(GpuTextureCache, TextureCacheHit) {
     auto handle = ResourceHandle<TextureResource>{1, 1};
 
     auto r1 = cache.GetOrUpload(handle, tex);
-    EXPECT_TRUE(r1.IsOk());
+    ASSERT_TRUE(r1.IsOk());
     const auto& e1 = r1.Unwrap().get();
 
     const auto texCountBefore = device.GetTextureCreateCount();
     const auto samplerCountBefore = device.GetSamplerCreateCount();
 
     auto r2 = cache.GetOrUpload(handle, tex);
-    EXPECT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
 
     // Same entry, no new GPU objects.
@@ -110,7 +110,7 @@ TEST(GpuTextureCache, FallbackEntryReused) {
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
 
     auto r1 = cache.GetFallbackEntry();
-    EXPECT_TRUE(r1.IsOk());
+    ASSERT_TRUE(r1.IsOk());
     const auto& e1 = r1.Unwrap().get();
     EXPECT_TRUE(e1.texture.IsValid());
     EXPECT_TRUE(e1.sampler.IsValid());
@@ -118,7 +118,7 @@ TEST(GpuTextureCache, FallbackEntryReused) {
     const auto texCountBefore = device.GetTextureCreateCount();
 
     auto r2 = cache.GetFallbackEntry();
-    EXPECT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
 
     // Same entry, no new GPU objects.
@@ -141,10 +141,10 @@ TEST(GpuTextureCache, RoleSpecificFallbackEntries) {
     auto emissiveResult =
         cache.GetFallbackEntry(duct::scene_renderer::MaterialFallbackTexture::Emissive);
 
-    EXPECT_TRUE(albedoResult.IsOk());
-    EXPECT_TRUE(normalResult.IsOk());
-    EXPECT_TRUE(mrResult.IsOk());
-    EXPECT_TRUE(emissiveResult.IsOk());
+    ASSERT_TRUE(albedoResult.IsOk());
+    ASSERT_TRUE(normalResult.IsOk());
+    ASSERT_TRUE(mrResult.IsOk());
+    ASSERT_TRUE(emissiveResult.IsOk());
 
     const auto& albedo = albedoResult.Unwrap().get();
     const auto& normal = normalResult.Unwrap().get();
@@ -175,7 +175,7 @@ TEST(GpuTextureCache, InvalidFallbackKindRejected) {
 
     auto result =
         cache.GetFallbackEntry(static_cast<duct::scene_renderer::MaterialFallbackTexture>(255));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
     EXPECT_TRUE(device.GetTextureCreateCount() == 0);
 }
@@ -196,7 +196,7 @@ TEST(GpuTextureCache, UploadFailureCleansUpTexture) {
     device.SetFailNextCopyBufferToTexture(true);
 
     auto result = cache.GetOrUpload(handle, tex);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
     EXPECT_TRUE(device.GetTextureCreateCount() == 1);
     EXPECT_TRUE(device.GetTextureDestroyed(1));
@@ -213,7 +213,7 @@ TEST(GpuTextureCache, UnsupportedTextureFormatRejected) {
     auto handle = ResourceHandle<TextureResource>{1, 1};
 
     auto result = cache.GetOrUpload(handle, tex);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
     EXPECT_TRUE(device.GetTextureCreateCount() == 0);
     EXPECT_TRUE(device.GetSamplerCreateCount() == 0);

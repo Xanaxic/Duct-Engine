@@ -43,11 +43,11 @@ TEST(RawDataResource, RawDataLoadAndVerifyContent) {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto result = registry.Load<duct::resource::RawData>("/test/hello.txt");
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
 
     auto getResult = registry.Get<duct::resource::RawData>(handle);
-    EXPECT_TRUE(getResult.IsOk());
+    ASSERT_TRUE(getResult.IsOk());
     auto& rawData = std::move(getResult).Unwrap().get();
 
     std::string content(reinterpret_cast<const char*>(rawData.GetData().data()), rawData.GetSize());
@@ -67,7 +67,7 @@ TEST(RawDataResource, RawDataLoadUnloadReload) {
 
     // First load.
     auto r1 = registry.Load<duct::resource::RawData>("/test/reload.bin");
-    EXPECT_TRUE(r1.IsOk());
+    ASSERT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
 
     auto g1 = registry.Get<duct::resource::RawData>(h1);
@@ -79,11 +79,11 @@ TEST(RawDataResource, RawDataLoadUnloadReload) {
 
     // Reload same path — should work (slot reuse).
     auto r2 = registry.Load<duct::resource::RawData>("/test/reload.bin");
-    EXPECT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk());
     auto h2 = std::move(r2).Unwrap();
 
     auto g2 = registry.Get<duct::resource::RawData>(h2);
-    EXPECT_TRUE(g2.IsOk());
+    ASSERT_TRUE(g2.IsOk());
     auto& rawData = std::move(g2).Unwrap().get();
     std::string content(reinterpret_cast<const char*>(rawData.GetData().data()), rawData.GetSize());
     EXPECT_TRUE(content == "data for reload");
@@ -96,7 +96,7 @@ TEST(RawDataResource, RawDataLoadMissingFile) {
     duct::resource::ResourceRegistry registry(vfs);
 
     auto result = registry.Load<duct::resource::RawData>("/no/such/file.bin");
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
 }
 

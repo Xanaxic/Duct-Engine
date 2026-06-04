@@ -98,12 +98,12 @@ TEST(Curves, CoversBehavior) {
     EXPECT_TRUE(spline.ApproximateLength(8) > 0.0F);
     EXPECT_TRUE(spline.TrySampleByDistance(1.0F, 0).IsErr());
     auto splineStart = spline.TrySampleByDistance(-1.0F, 8);
-    EXPECT_TRUE(splineStart.IsOk());
+    ASSERT_TRUE(splineStart.IsOk());
     EXPECT_TRUE(AlmostEqual(splineStart.Unwrap().position.x, 1.0F));
 
     EXPECT_TRUE(spline.TryBuildArcLengthTable(0).IsErr());
     auto tableResult = spline.TryBuildArcLengthTable(32);
-    EXPECT_TRUE(tableResult.IsOk());
+    ASSERT_TRUE(tableResult.IsOk());
     std::vector<float> table = tableResult.Unwrap();
     EXPECT_TRUE(table.size() == 33);
     EXPECT_TRUE(table.front() == 0.0F);
@@ -114,9 +114,9 @@ TEST(Curves, CoversBehavior) {
     std::vector<float> shiftedTable{100.0F, 101.0F};
     EXPECT_TRUE(spline.TrySampleByDistanceTable(0.5F, shiftedTable).IsErr());
     auto tableSample = spline.TrySampleByDistanceTable(1.0F, table);
-    EXPECT_TRUE(tableSample.IsOk());
+    ASSERT_TRUE(tableSample.IsOk());
     auto directSample = spline.TrySampleByDistance(1.0F, 32);
-    EXPECT_TRUE(directSample.IsOk());
+    ASSERT_TRUE(directSample.IsOk());
     EXPECT_TRUE(Distance(tableSample.Unwrap().position, directSample.Unwrap().position) < 0.1F);
 
     CatmullRomSpline invalidSpline{{float3{0, 0, 0}, float3{1, 0, 0}, float3{2, 0, 0}}};

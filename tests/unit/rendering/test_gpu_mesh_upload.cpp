@@ -130,12 +130,12 @@ TEST(GpuMeshUpload, ValidateMeshEmptySubmeshesOk) {
 TEST(GpuMeshUpload, UploadSuccess) {
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    EXPECT_TRUE(bridgeResult.IsOk());
+    ASSERT_TRUE(bridgeResult.IsOk());
     auto bridge = std::move(bridgeResult).Unwrap();
 
     auto mesh = MakeTriangleMesh();
     auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, mesh);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto buffers = std::move(result).Unwrap();
 
     EXPECT_TRUE(buffers.vertexBuffer.IsValid());
@@ -161,7 +161,7 @@ TEST(GpuMeshUpload, UploadVertexBufferUsage) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, MakeTriangleMesh());
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto buffers = std::move(result).Unwrap();
     auto vbUsage = device.GetMockBuffer(buffers.vertexBuffer).desc.usage;
     EXPECT_TRUE(duct::rhi::HasAnyFlag(vbUsage, BufferUsage::Vertex));
@@ -173,7 +173,7 @@ TEST(GpuMeshUpload, UploadIndexBufferUsage) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, MakeTriangleMesh());
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto buffers = std::move(result).Unwrap();
     auto ibUsage = device.GetMockBuffer(buffers.indexBuffer).desc.usage;
     EXPECT_TRUE(duct::rhi::HasAnyFlag(ibUsage, BufferUsage::Index));
@@ -215,7 +215,7 @@ TEST(GpuMeshUpload, UploadEmptySubmeshesSynthesizesFullRange) {
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     auto mesh = MakeTriangleMesh();
     auto result = duct::gpu_upload::UploadMeshBuffers(device, *bridge, mesh);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto buffers = std::move(result).Unwrap();
     EXPECT_TRUE(buffers.subMeshes.size() == 1);
     EXPECT_TRUE(buffers.subMeshes[0].indexOffset == 0);

@@ -374,7 +374,7 @@ static void TestI2_DuctTextureValid() {
     auto texBytes = ReadBinaryFile(texPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(texBytes);
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
 
     auto texture = std::move(loadResult).Unwrap();
     EXPECT_TRUE(texture.GetWidth() > 0);
@@ -405,7 +405,7 @@ static void TestI3_DuctMaterialValid() {
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
 
     auto material = std::move(loadResult).Unwrap();
     const auto& albedo = material.GetAlbedoFactor();
@@ -437,7 +437,7 @@ static void TestI4_NoTextureUriProducesNullAlbedo() {
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
-    EXPECT_TRUE(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
 
     auto material = std::move(loadResult).Unwrap();
     // No albedo texture means AssetId should be null.
@@ -481,10 +481,10 @@ static void TestI5_ResourceRegistryLoadChain() {
     // Load MeshResource.
     {
         auto loadResult = registry.Load<duct::resource::MeshResource>("/test/test.ductmesh");
-        EXPECT_TRUE(loadResult.IsOk());
+        ASSERT_TRUE(loadResult.IsOk());
         auto handle = std::move(loadResult).Unwrap();
         auto getResult = registry.Get<duct::resource::MeshResource>(handle);
-        EXPECT_TRUE(getResult.IsOk());
+        ASSERT_TRUE(getResult.IsOk());
         auto& mesh = std::move(getResult).Unwrap().get();
         EXPECT_TRUE(mesh.GetVertexCount() > 0);
         EXPECT_TRUE(mesh.GetIndexCount() > 0);
@@ -499,10 +499,10 @@ static void TestI5_ResourceRegistryLoadChain() {
                 c = '/';
         }
         auto loadResult = registry.Load<duct::resource::TextureResource>(vfsTexPath);
-        EXPECT_TRUE(loadResult.IsOk());
+        ASSERT_TRUE(loadResult.IsOk());
         auto handle = std::move(loadResult).Unwrap();
         auto getResult = registry.Get<duct::resource::TextureResource>(handle);
-        EXPECT_TRUE(getResult.IsOk());
+        ASSERT_TRUE(getResult.IsOk());
         auto& tex = std::move(getResult).Unwrap().get();
         EXPECT_TRUE(tex.GetWidth() > 0);
         EXPECT_TRUE(tex.GetHeight() > 0);
@@ -517,7 +517,7 @@ static void TestI5_ResourceRegistryLoadChain() {
                 c = '/';
         }
         auto loadResult = registry.Load<duct::resource::MaterialResource>(vfsMatPath);
-        EXPECT_TRUE(loadResult.IsOk());
+        ASSERT_TRUE(loadResult.IsOk());
         auto handle = std::move(loadResult).Unwrap();
         auto getResult = registry.Get<duct::resource::MaterialResource>(handle);
         EXPECT_TRUE(getResult.IsOk());
@@ -565,19 +565,19 @@ static void TestI6_AssetRegistryWithGuidIds() {
     // Verify GetPath returns correct paths.
     {
         auto pathResult = registry.GetPath(meshId);
-        EXPECT_TRUE(pathResult.IsOk());
+        ASSERT_TRUE(pathResult.IsOk());
         std::string_view p = std::move(pathResult).Unwrap();
         EXPECT_TRUE(p == "/assets/model.ductmesh");
     }
     {
         auto pathResult = registry.GetPath(texId);
-        EXPECT_TRUE(pathResult.IsOk());
+        ASSERT_TRUE(pathResult.IsOk());
         std::string_view p = std::move(pathResult).Unwrap();
         EXPECT_TRUE(p == "/assets/model_0.ducttexture");
     }
     {
         auto pathResult = registry.GetPath(matId);
-        EXPECT_TRUE(pathResult.IsOk());
+        ASSERT_TRUE(pathResult.IsOk());
         std::string_view p = std::move(pathResult).Unwrap();
         EXPECT_TRUE(p == "/assets/model_0.ductmaterial");
     }
@@ -585,17 +585,17 @@ static void TestI6_AssetRegistryWithGuidIds() {
     // Verify GetRegisteredTypeHash returns correct type hashes.
     {
         auto hashResult = registry.GetRegisteredTypeHash(meshId);
-        EXPECT_TRUE(hashResult.IsOk());
+        ASSERT_TRUE(hashResult.IsOk());
         EXPECT_TRUE(std::move(hashResult).Unwrap() == meshHash);
     }
     {
         auto hashResult = registry.GetRegisteredTypeHash(texId);
-        EXPECT_TRUE(hashResult.IsOk());
+        ASSERT_TRUE(hashResult.IsOk());
         EXPECT_TRUE(std::move(hashResult).Unwrap() == texHash);
     }
     {
         auto hashResult = registry.GetRegisteredTypeHash(matId);
-        EXPECT_TRUE(hashResult.IsOk());
+        ASSERT_TRUE(hashResult.IsOk());
         EXPECT_TRUE(std::move(hashResult).Unwrap() == matHash);
     }
 }
@@ -784,13 +784,13 @@ static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
         importResult.materialSlots.push_back(std::move(slot));
 
         auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
-        EXPECT_TRUE(assetDatabaseResult.IsOk());
+        ASSERT_TRUE(assetDatabaseResult.IsOk());
         auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
         const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
         auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
             importResult, inputPath, meshPath, sourceHash,
             duct::asset_importer::kDefaultImporterProfile, assetDatabase);
-        EXPECT_TRUE(sidecarResult.IsOk());
+        ASSERT_TRUE(sidecarResult.IsOk());
         auto sidecars = std::move(sidecarResult).Unwrap();
         EXPECT_TRUE(sidecars.plans.size() == 1);
         EXPECT_TRUE(sidecars.assetInfos.size() == 1);
@@ -800,7 +800,7 @@ static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
         auto loadResult =
             duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(
                 sidecars.plans[0].bytes);
-        EXPECT_TRUE(loadResult.IsOk());
+        ASSERT_TRUE(loadResult.IsOk());
         auto material = std::move(loadResult).Unwrap();
         EXPECT_TRUE(material.GetAlbedoMap().assetId.IsNull());
     }

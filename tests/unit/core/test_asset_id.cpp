@@ -70,7 +70,7 @@ TEST(AssetId, AssetIdUuidFormat) {
     const std::string text = duct::core::FormatGuid(id);
     EXPECT_TRUE(text == "550e8400-e29b-41d4-a716-446655440000");
     auto parseResult = duct::core::ParseAssetId(text);
-    EXPECT_TRUE(parseResult.IsOk());
+    ASSERT_TRUE(parseResult.IsOk());
     EXPECT_TRUE(parseResult.Unwrap() == id);
     auto badCompact = duct::core::ParseAssetId("550E8400E29B41D4A716446655440000");
     EXPECT_TRUE(badCompact.IsErr());
@@ -87,7 +87,7 @@ TEST(AssetId, GeneratedAssetIdIsUuidV4) {
 
 TEST(AssetId, ArtifactIdDerivationGoldenAndSensitivity) {
     auto assetResult = duct::core::ParseAssetId("01234567-89ab-cdef-1122-334455667788");
-    EXPECT_TRUE(assetResult.IsOk());
+    ASSERT_TRUE(assetResult.IsOk());
     const auto assetId = std::move(assetResult).Unwrap();
 
     const auto sourceHash = Sha256Text("source");

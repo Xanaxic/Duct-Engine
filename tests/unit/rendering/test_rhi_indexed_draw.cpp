@@ -23,18 +23,18 @@ using duct::rhi::ShaderStageMask;
 
 TEST(RhiIndexedDraw, ValidateDrawIndexedArgsValid) {
     auto r = duct::rhi::ValidateDrawIndexedArgs(3, 1);
-    EXPECT_TRUE(r.IsOk());
+    ASSERT_TRUE(r.IsOk());
 }
 
 TEST(RhiIndexedDraw, ValidateDrawIndexedArgsZeroIndexCount) {
     auto r = duct::rhi::ValidateDrawIndexedArgs(0, 1);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
 TEST(RhiIndexedDraw, ValidateDrawIndexedArgsZeroInstanceCount) {
     auto r = duct::rhi::ValidateDrawIndexedArgs(3, 0);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -55,7 +55,7 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsInvalidLayout) {
     std::byte data[4]{};
     auto r = duct::rhi::ValidatePushConstantsArgs(
         layout, ShaderStageMask::Vertex, 0, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -64,7 +64,7 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsNoneStages) {
     std::byte data[4]{};
     auto r = duct::rhi::ValidatePushConstantsArgs(
         layout, ShaderStageMask::None, 0, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -73,7 +73,7 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsEmptyData) {
     std::span<const std::byte> empty{};
     auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0, empty,
                                                   kMaxPushConstantBytes);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -82,7 +82,7 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsOffsetNotAligned) {
     std::byte data[4]{};
     auto r = duct::rhi::ValidatePushConstantsArgs(
         layout, ShaderStageMask::Vertex, 1, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -91,7 +91,7 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsSizeNotAligned) {
     std::byte data[3]{};
     auto r = duct::rhi::ValidatePushConstantsArgs(
         layout, ShaderStageMask::Vertex, 0, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -100,7 +100,7 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsMaxBytesExceeded) {
     std::byte data[128]{};
     auto r = duct::rhi::ValidatePushConstantsArgs(
         layout, ShaderStageMask::Vertex, 1, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -111,7 +111,7 @@ TEST(RhiIndexedDraw, ValidatePushConstantsArgsOverflow) {
     auto r =
         duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0xFFFFFFFC,
                                              std::as_bytes(std::span{data}), kMaxPushConstantBytes);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -128,14 +128,14 @@ TEST(RhiIndexedDraw, ValidateIndexBufferBindingValid) {
 TEST(RhiIndexedDraw, ValidateIndexBufferBindingInvalid) {
     BufferHandle buffer{}; // invalid
     auto r = duct::rhi::ValidateIndexBufferBinding(buffer, 0);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
 TEST(RhiIndexedDraw, ValidateIndexBufferBindingUnalignedOffset) {
     BufferHandle buffer(1, 1);
     auto r = duct::rhi::ValidateIndexBufferBinding(buffer, 2);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -162,7 +162,7 @@ TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeNoneStages) {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -176,7 +176,7 @@ TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeZeroSize) {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -190,7 +190,7 @@ TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeUnalignedOffset) {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -204,7 +204,7 @@ TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeUnalignedSize) {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -223,7 +223,7 @@ TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeOverlapping) {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
@@ -237,7 +237,7 @@ TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeExceeds128) {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    EXPECT_TRUE(r.IsErr());
+    ASSERT_TRUE(r.IsErr());
     EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 

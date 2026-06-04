@@ -97,7 +97,7 @@ TEST(AssetManifestMount, BasicMount) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto mountResult = std::move(result).Unwrap();
 
     EXPECT_TRUE(mountResult.registeredCount == 3);
@@ -121,13 +121,13 @@ TEST(AssetManifestMount, IdempotentRemount) {
     desc.allowIdempotent = true;
 
     auto result1 = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result1.IsOk());
+    ASSERT_TRUE(result1.IsOk());
     auto mount1 = std::move(result1).Unwrap();
     EXPECT_TRUE(mount1.registeredCount == 3);
     EXPECT_TRUE(mount1.alreadyPresentCount == 0);
 
     auto result2 = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result2.IsOk());
+    ASSERT_TRUE(result2.IsOk());
     auto mount2 = std::move(result2).Unwrap();
     EXPECT_TRUE(mount2.registeredCount == 0);
     EXPECT_TRUE(mount2.alreadyPresentCount == 3);
@@ -148,13 +148,13 @@ TEST(AssetManifestMount, AllowIdempotentFalseRejection) {
     desc.allowIdempotent = true;
 
     auto result1 = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result1.IsOk());
+    ASSERT_TRUE(result1.IsOk());
     auto mount1 = std::move(result1).Unwrap();
     EXPECT_TRUE(mount1.registeredCount == 3);
 
     desc.allowIdempotent = false;
     auto result2 = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result2.IsErr());
+    ASSERT_TRUE(result2.IsErr());
     EXPECT_TRUE(result2.GetError() == duct::ErrorCode::AlreadyExists);
 }
 
@@ -181,7 +181,7 @@ TEST(AssetManifestMount, ConflictDifferentPath) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
 }
 
@@ -208,7 +208,7 @@ TEST(AssetManifestMount, ConflictDifferentTypeHash) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
 }
 
@@ -226,7 +226,7 @@ TEST(AssetManifestMount, EmptyVirtualRootRejected) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
 }
 
@@ -251,7 +251,7 @@ TEST(AssetManifestMount, InvalidVirtualRootsRejected) {
         desc.virtualRoot = std::string(root);
         desc.allowIdempotent = true;
         auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-        EXPECT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
     }
 }
@@ -269,7 +269,7 @@ TEST(AssetManifestMount, ResultContainsMountedAssetSummary) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto mountResult = std::move(result).Unwrap();
 
     EXPECT_TRUE(mountResult.assets.size() == 3);
@@ -325,7 +325,7 @@ TEST(AssetManifestMount, MeshOnlyNoDeps) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto mountResult = std::move(result).Unwrap();
 
     EXPECT_TRUE(mountResult.registeredCount == 1);
@@ -349,7 +349,7 @@ TEST(AssetManifestMount, InvalidManifestPropagated) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -367,7 +367,7 @@ TEST(AssetManifestMount, VirtualRootSlashAccepted) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto mountResult = std::move(result).Unwrap();
 
     EXPECT_TRUE(mountResult.registeredCount == 1);
@@ -375,7 +375,7 @@ TEST(AssetManifestMount, VirtualRootSlashAccepted) {
     EXPECT_TRUE(registry.IsRegistered(meshId));
 
     auto pathResult = registry.GetPath(meshId);
-    EXPECT_TRUE(pathResult.IsOk());
+    ASSERT_TRUE(pathResult.IsOk());
     EXPECT_TRUE(std::move(pathResult).Unwrap() == "/model0.ductmesh");
 }
 
@@ -393,7 +393,7 @@ TEST(AssetManifestMount, TrailingSlashVirtualRootRejected) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
 }
 
@@ -416,7 +416,7 @@ TEST(AssetManifestMount, TwoDistinctManifestsSameRegistry) {
     descA.allowIdempotent = true;
 
     auto resultA = duct::resource::MountAssetManifest(manifestA, registry, descA);
-    EXPECT_TRUE(resultA.IsOk());
+    ASSERT_TRUE(resultA.IsOk());
     auto mountA = std::move(resultA).Unwrap();
     EXPECT_TRUE(mountA.registeredCount == 3);
 
@@ -425,7 +425,7 @@ TEST(AssetManifestMount, TwoDistinctManifestsSameRegistry) {
     descB.allowIdempotent = true;
 
     auto resultB = duct::resource::MountAssetManifest(manifestB, registry, descB);
-    EXPECT_TRUE(resultB.IsOk());
+    ASSERT_TRUE(resultB.IsOk());
     auto mountB = std::move(resultB).Unwrap();
     EXPECT_TRUE(mountB.registeredCount == 3);
 
@@ -454,7 +454,7 @@ TEST(AssetManifestMount, SameAssetIdDifferentVirtualRootRejected) {
     descB.allowIdempotent = true;
 
     auto resultB = duct::resource::MountAssetManifest(manifest, registry, descB);
-    EXPECT_TRUE(resultB.IsErr());
+    ASSERT_TRUE(resultB.IsErr());
     EXPECT_TRUE(resultB.GetError() == duct::ErrorCode::AlreadyExists);
 }
 
@@ -472,7 +472,7 @@ TEST(AssetManifestMount, MaxValueAssetId) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto mountResult = std::move(result).Unwrap();
     EXPECT_TRUE(mountResult.registeredCount == 1);
     EXPECT_TRUE(registry.IsRegistered(meshId));
@@ -499,7 +499,7 @@ TEST(AssetManifestMount, DifferentAssetIdSamePathRejected) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
     EXPECT_TRUE(registry.GetEntryCount() == 1);
 }
@@ -517,7 +517,7 @@ TEST(AssetManifestMount, ResultContainsDependencyEdges) {
     desc.allowIdempotent = true;
 
     auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto mountResult = std::move(result).Unwrap();
 
     EXPECT_TRUE(mountResult.dependencies.size() == 1);

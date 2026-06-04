@@ -96,7 +96,7 @@ TEST(MaterialResource, MaterialResourceLoadFromBytesError) {
     std::byte dummy[1] = {};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(dummy);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 

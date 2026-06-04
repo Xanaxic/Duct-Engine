@@ -285,7 +285,7 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
     auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    EXPECT_TRUE(layoutResult.IsOk());
+    ASSERT_TRUE(layoutResult.IsOk());
     auto matLayout = std::move(layoutResult).Unwrap();
 
     duct::scene_renderer::GpuMaterialCache matCache(device, bridge, matLayout);
@@ -431,7 +431,7 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
     auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    EXPECT_TRUE(layoutResult.IsOk());
+    ASSERT_TRUE(layoutResult.IsOk());
     auto matLayout = std::move(layoutResult).Unwrap();
 
     duct::scene_renderer::GpuMaterialCache matCache(device, bridge, matLayout);
@@ -565,7 +565,7 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
     auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    EXPECT_TRUE(layoutResult.IsOk());
+    ASSERT_TRUE(layoutResult.IsOk());
     auto matLayout = std::move(layoutResult).Unwrap();
 
     duct::scene_renderer::GpuMaterialCache matCache(device, bridge, matLayout);

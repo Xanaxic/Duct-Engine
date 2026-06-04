@@ -7,7 +7,7 @@
 TEST(Result, StoresOkValue) {
     auto okResult = duct::Result<int>::Ok(42);
 
-    EXPECT_TRUE(okResult.IsOk());
+    ASSERT_TRUE(okResult.IsOk());
     EXPECT_FALSE(okResult.IsErr());
     EXPECT_EQ(okResult.Unwrap(), 42);
     EXPECT_EQ(okResult.UnwrapOr(7), 42);
@@ -29,7 +29,7 @@ TEST(Result, DoesNotCallFallbackForOkValue) {
 TEST(Result, StoresErrorCodeAndMessage) {
     auto errorResult = duct::Result<int>::Err(duct::ErrorCode::OutOfMemory, "out of memory");
 
-    EXPECT_TRUE(errorResult.IsErr());
+    ASSERT_TRUE(errorResult.IsErr());
     EXPECT_FALSE(errorResult.IsOk());
     EXPECT_EQ(errorResult.GetError(), duct::ErrorCode::OutOfMemory);
     EXPECT_EQ(errorResult.GetMessage(), std::string_view("out of memory"));
@@ -52,14 +52,14 @@ TEST(Result, CallsFallbackForErrorValue) {
 TEST(ResultVoid, StoresOkState) {
     auto okVoid = duct::Result<void>::Ok();
 
-    EXPECT_TRUE(okVoid.IsOk());
+    ASSERT_TRUE(okVoid.IsOk());
     okVoid.Unwrap();
 }
 
 TEST(ResultVoid, StoresErrorCodeAndMessage) {
     auto errorVoid = duct::Result<void>::Err(duct::ErrorCode::FileNotFound, "missing");
 
-    EXPECT_TRUE(errorVoid.IsErr());
+    ASSERT_TRUE(errorVoid.IsErr());
     EXPECT_EQ(errorVoid.GetError(), duct::ErrorCode::FileNotFound);
     EXPECT_EQ(errorVoid.GetMessage(), std::string_view("missing"));
 }

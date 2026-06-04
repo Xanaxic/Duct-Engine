@@ -49,7 +49,10 @@ MakeTextureEntry(MockDevice& device,
     texDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
 
     auto texResult = device.CreateTexture(texDesc);
-    EXPECT_TRUE(texResult.IsOk());
+    if (texResult.IsErr()) {
+        ADD_FAILURE() << texResult.GetMessage();
+        return {};
+    }
     entry.texture = std::move(texResult).Unwrap();
 
     duct::rhi::SamplerDesc samplerDesc;
@@ -59,7 +62,10 @@ MakeTextureEntry(MockDevice& device,
     samplerDesc.addressV = duct::rhi::AddressMode::Repeat;
 
     auto samplerResult = device.CreateSampler(samplerDesc);
-    EXPECT_TRUE(samplerResult.IsOk());
+    if (samplerResult.IsErr()) {
+        ADD_FAILURE() << samplerResult.GetMessage();
+        return {};
+    }
     entry.sampler = std::move(samplerResult).Unwrap();
     entry.resourceHandle = resourceHandle;
 
@@ -104,7 +110,7 @@ TEST(GpuMaterialCache, FallbackMaterialEntry) {
     duct::scene_renderer::GpuMaterialCache cache(device, *bridge, layout);
 
     auto result = cache.GetFallbackEntry(fallbackTex, fallbackTex, fallbackTex, fallbackTex);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     const auto& entry = result.Unwrap().get();
     EXPECT_TRUE(entry.materialUBO.IsValid());
     EXPECT_TRUE(entry.descriptorSet.IsValid());
@@ -117,7 +123,7 @@ TEST(GpuMaterialCache, FallbackMaterialEntry) {
     // Second call reuses same entry.
     const auto descSetCountBefore = device.GetAllocDescSetCount();
     auto r2 = cache.GetFallbackEntry(fallbackTex, fallbackTex, fallbackTex, fallbackTex);
-    EXPECT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
     EXPECT_TRUE(e2.descriptorSet == entry.descriptorSet);
     EXPECT_TRUE(device.GetAllocDescSetCount() == descSetCountBefore);
@@ -141,7 +147,7 @@ TEST(GpuMaterialCache, MaterialBindsAlbedoTexture) {
     auto handle = ResourceHandle<MaterialResource>{1, 1};
 
     auto result = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     const auto& entry = result.Unwrap().get();
     EXPECT_TRUE(entry.materialUBO.IsValid());
     EXPECT_TRUE(entry.descriptorSet.IsValid());
@@ -180,14 +186,14 @@ TEST(GpuMaterialCache, MaterialCacheHit) {
     auto handle = ResourceHandle<MaterialResource>{1, 1};
 
     auto r1 = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
-    EXPECT_TRUE(r1.IsOk());
+    ASSERT_TRUE(r1.IsOk());
     const auto& e1 = r1.Unwrap().get();
 
     const auto allocBefore = device.GetAllocDescSetCount();
     const auto updateBefore = device.GetUpdateDescCount();
 
     auto r2 = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
-    EXPECT_TRUE(r2.IsOk());
+    ASSERT_TRUE(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
 
     EXPECT_TRUE(e2.descriptorSet == e1.descriptorSet);
@@ -215,12 +221,12 @@ TEST(GpuMaterialCache, MaterialCacheKeyIncludesAlbedoIdentity) {
 
     auto fallbackResult =
         cache.GetOrUpload(materialHandle, mat, fallbackTex, fallbackTex, fallbackTex, fallbackTex);
-    EXPECT_TRUE(fallbackResult.IsOk());
+    ASSERT_TRUE(fallbackResult.IsOk());
     const auto& fallbackEntry = fallbackResult.Unwrap().get();
 
     auto uploadedResult =
         cache.GetOrUpload(materialHandle, mat, uploadedTex, fallbackTex, fallbackTex, fallbackTex);
-    EXPECT_TRUE(uploadedResult.IsOk());
+    ASSERT_TRUE(uploadedResult.IsOk());
     const auto& uploadedEntry = uploadedResult.Unwrap().get();
 
     EXPECT_TRUE(fallbackEntry.descriptorSet != uploadedEntry.descriptorSet);
@@ -230,7 +236,7 @@ TEST(GpuMaterialCache, MaterialCacheKeyIncludesAlbedoIdentity) {
     const auto allocBefore = device.GetAllocDescSetCount();
     auto uploadedHit =
         cache.GetOrUpload(materialHandle, mat, uploadedTex, fallbackTex, fallbackTex, fallbackTex);
-    EXPECT_TRUE(uploadedHit.IsOk());
+    ASSERT_TRUE(uploadedHit.IsOk());
     EXPECT_TRUE(uploadedHit.Unwrap().get().descriptorSet == uploadedEntry.descriptorSet);
     EXPECT_TRUE(device.GetAllocDescSetCount() == allocBefore);
 }
@@ -252,11 +258,11 @@ TEST(GpuMaterialCache, MaterialCacheKeyIncludesAllTextureIdentities) {
     auto materialHandle = ResourceHandle<MaterialResource>{1, 1};
 
     auto first = cache.GetOrUpload(materialHandle, mat, albedo, normalA, mr, emissive);
-    EXPECT_TRUE(first.IsOk());
+    ASSERT_TRUE(first.IsOk());
     const auto& firstEntry = first.Unwrap().get();
 
     auto second = cache.GetOrUpload(materialHandle, mat, albedo, normalB, mr, emissive);
-    EXPECT_TRUE(second.IsOk());
+    ASSERT_TRUE(second.IsOk());
     const auto& secondEntry = second.Unwrap().get();
 
     EXPECT_TRUE(firstEntry.descriptorSet != secondEntry.descriptorSet);
@@ -275,7 +281,7 @@ TEST(GpuMaterialCache, InvalidMaterialValidationFailurePropagates) {
     auto handle = ResourceHandle<MaterialResource>{1, 1};
 
     auto result = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
     EXPECT_TRUE(device.GetAllocDescSetCount() == 0);
     EXPECT_TRUE(cache.GetEntryCount() == 0);

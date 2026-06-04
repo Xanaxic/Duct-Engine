@@ -25,7 +25,7 @@ TEST(RhiResourceDesc, ZeroSizeBufferFails) {
         .usage = duct::rhi::BufferUsage::Vertex,
     };
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -35,7 +35,7 @@ TEST(RhiResourceDesc, NoneUsageBufferFails) {
         .usage = duct::rhi::BufferUsage::None,
     };
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -74,7 +74,7 @@ TEST(RhiResourceDesc, ZeroWidthTextureFails) {
     desc.height = 1;
     desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -84,7 +84,7 @@ TEST(RhiResourceDesc, UndefinedFormatTextureFails) {
     desc.height = 64;
     desc.format = duct::rhi::Format::Undefined;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -133,7 +133,7 @@ TEST(RhiResourceDesc, Texture2DDepthGreaterThanOneFails) {
     desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
     desc.dimension = duct::rhi::TextureDimension::Texture2D;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -183,7 +183,7 @@ TEST(RhiResourceDesc, DepthFormatWithColorAttachmentFails) {
     desc.format = duct::rhi::Format::D32_SFloat;
     desc.usage = duct::rhi::TextureUsage::ColorAttachment;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -194,7 +194,7 @@ TEST(RhiResourceDesc, DepthFormatWithDepthAndSampledFails) {
     desc.format = duct::rhi::Format::D32_SFloat;
     desc.usage = duct::rhi::TextureUsage::DepthStencilAttachment | duct::rhi::TextureUsage::Sampled;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -205,7 +205,7 @@ TEST(RhiResourceDesc, DepthFormatWithSampledOnlyFails) {
     desc.format = duct::rhi::Format::D32_SFloat;
     desc.usage = duct::rhi::TextureUsage::Sampled;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -216,7 +216,7 @@ TEST(RhiResourceDesc, DepthFormatWithTransferSrcFails) {
     desc.format = duct::rhi::Format::D32_SFloat;
     desc.usage = duct::rhi::TextureUsage::TransferSrc;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -227,7 +227,7 @@ TEST(RhiResourceDesc, DepthFormatWithTransferDstFails) {
     desc.format = duct::rhi::Format::D32_SFloat;
     desc.usage = duct::rhi::TextureUsage::TransferDst;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -238,7 +238,7 @@ TEST(RhiResourceDesc, DepthFormatWithStorageFails) {
     desc.format = duct::rhi::Format::D32_SFloat;
     desc.usage = duct::rhi::TextureUsage::Storage;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -249,7 +249,7 @@ TEST(RhiResourceDesc, ColorFormatWithDepthStencilAttachmentFails) {
     desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
     desc.usage = duct::rhi::TextureUsage::DepthStencilAttachment;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -277,7 +277,7 @@ TEST(RhiResourceDesc, NegativeAnisotropyFails) {
     duct::rhi::SamplerDesc desc{};
     desc.maxAnisotropy = -1.0f;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -285,7 +285,7 @@ TEST(RhiResourceDesc, NanMipLodBiasFails) {
     duct::rhi::SamplerDesc desc{};
     desc.mipLodBias = std::nanf("");
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -330,7 +330,7 @@ TEST(RhiResourceDesc, BufferTextureCopyRegionDepthGreaterThanOneFails) {
     region.depth = 2;
 
     const auto result = duct::rhi::Validate(region);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -342,7 +342,7 @@ TEST(RhiResourceDesc, BufferTextureCopyRegionOffsetZGreaterThanZeroFails) {
     region.offsetZ = 1;
 
     const auto result = duct::rhi::Validate(region);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -354,7 +354,7 @@ TEST(RhiResourceDesc, BufferTextureCopyRegionUnalignedOffsetFails) {
     region.depth = 1;
 
     const auto result = duct::rhi::Validate(region);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 

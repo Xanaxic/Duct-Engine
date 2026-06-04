@@ -32,7 +32,7 @@ TEST(Mat3, CoversBehavior) {
     EXPECT_TRUE(AlmostEqual(product.m[2][2], 1.0F));
 
     const auto tryScaleInverse = scale.TryInverse();
-    EXPECT_TRUE(tryScaleInverse.IsOk());
+    ASSERT_TRUE(tryScaleInverse.IsOk());
     EXPECT_TRUE(AlmostEqual(tryScaleInverse.Unwrap().m[0][0], 0.5F));
 
     const float3x3 singular = float3x3::FromColumns(

@@ -222,7 +222,7 @@ TEST(RhiShaderPipeline, GraphicsPipelineDescDepthFormatAsColorFails) {
         .colorAttachmentFormat = duct::rhi::Format::D32_SFloat,
     };
     auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -264,7 +264,7 @@ TEST(RhiShaderPipeline, DepthTestEnabledWithUndefinedFormatFails) {
     desc.depthStencil.depthTestEnable = true;
     // depthAttachmentFormat stays Undefined
     auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -278,7 +278,7 @@ TEST(RhiShaderPipeline, DepthTestEnabledWithColorFormatFails) {
     desc.depthStencil.depthTestEnable = true;
     desc.depthStencil.depthAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm;
     auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -291,7 +291,7 @@ TEST(RhiShaderPipeline, DepthWriteEnabledWithUndefinedFormatFails) {
     };
     desc.depthStencil.depthWriteEnable = true;
     auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -320,7 +320,7 @@ TEST(RhiShaderPipeline, DepthAttachmentFormatColorFormatFails) {
     };
     desc.depthStencil.depthAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm;
     auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 

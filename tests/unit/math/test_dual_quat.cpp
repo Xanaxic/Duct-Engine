@@ -83,7 +83,7 @@ TEST(DualQuat, CoversBehavior) {
     EXPECT_TRUE(
         DualQuat::TryFromTRS(float3{5, 0, 0}, Quat::Identity(), float3{2, 1, 0.5F}).IsErr());
     auto dqUnitScale = DualQuat::TryFromTRS(float3{5, 0, 0}, Quat::Identity(), float3{1, 1, 1});
-    EXPECT_TRUE(dqUnitScale.IsOk());
+    ASSERT_TRUE(dqUnitScale.IsOk());
     float3 sp = dqUnitScale.Unwrap().TransformPoint(float3{1, 0, 0});
     EXPECT_TRUE(AlmostEqual(sp.x, 6.0F) && AlmostEqual(sp.y, 0.0F) && AlmostEqual(sp.z, 0.0F));
 

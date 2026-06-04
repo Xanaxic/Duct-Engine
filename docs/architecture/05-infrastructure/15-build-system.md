@@ -325,6 +325,11 @@ option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires 
 option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS "Require GLSL/SPIR-V validation tools during configure" OFF)
 
 include(CompilerWarnings)
+include(DuctPrecompiledHeaders)
+include(DuctRuntimeDlls)
+if(DUCT_ENABLE_TESTS)
+    include(DuctTests)
+endif()
 
 # Platform-specific
 if(WIN32)
@@ -861,7 +866,9 @@ tests/
 
 ### Test Labeling System
 
-Each test is registered with one or more labels via `set_tests_properties()`:
+Each GoogleTest executable is declared with one or more labels through the `LABELS` argument of
+`duct_add_gtest()`. The helper forwards those labels to `gtest_discover_tests()` so the discovered
+GoogleTest cases stay visible to CTest label filters:
 
 | Label | Meaning | Example Tests |
 |-------|---------|--------------|
@@ -887,12 +894,20 @@ ctest --test-dir build/debug -L gpu --output-on-failure
 
 ### GPU Test Gating
 
-GPU/integration tests are **disabled by default** through CMake generator expressions:
+GPU/integration tests are **disabled by default** by passing CTest properties through
+`duct_add_gtest()`:
 
 ```cmake
-set_tests_properties(duct_test_vulkan_clear PROPERTIES
+duct_add_gtest(duct_test_vulkan_clear
+    SOURCES test_vulkan_clear.cpp
+    LIBS
+        duct_core
+        duct_platform
+        duct_rhi
+        duct_rhi_vulkan
     LABELS "integration;vulkan;gpu;window"
-    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+    PROPERTIES
+        DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
 )
 ```
 
@@ -1182,7 +1197,9 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable
 
-**Test status:** 90 CTest entries are registered in the default debug configuration; 87 are enabled by default and 3 GPU/window integration tests (Vulkan clear + triangle frame graph + textured quad) are disabled unless GPU presets are used.
+**Test status:** 877 GoogleTest cases are registered through CTest in the default debug
+configuration; 870 are enabled by default and 7 GPU/window integration tests are disabled unless
+GPU presets are used.
 
 **Next implementation targets (Phase 2+):**
 - `duct_resource` -- L4 resource management

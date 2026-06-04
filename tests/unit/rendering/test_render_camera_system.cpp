@@ -33,7 +33,7 @@ TEST(RenderCameraSystem, ActiveCameraConvertsToRenderViewData) {
 
     // Check RenderViewData.
     auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
-    EXPECT_TRUE(vdResult.IsOk());
+    ASSERT_TRUE(vdResult.IsOk());
     const auto& vd = vdResult.Unwrap().get();
 
     EXPECT_TRUE(vd.hasActiveCamera == true);
@@ -58,7 +58,7 @@ TEST(RenderCameraSystem, InactiveCameraPropagatesToRenderViewData) {
     rcs.OnUpdate();
 
     auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
-    EXPECT_TRUE(vdResult.IsOk());
+    ASSERT_TRUE(vdResult.IsOk());
     const auto& vd = vdResult.Unwrap().get();
     EXPECT_TRUE(vd.hasActiveCamera == false);
 }
@@ -74,7 +74,7 @@ TEST(RenderCameraSystem, MissingSceneCameraViewDefaultRenderViewData) {
     rcs.OnUpdate();
 
     auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
-    EXPECT_TRUE(vdResult.IsOk());
+    ASSERT_TRUE(vdResult.IsOk());
     const auto& vd = vdResult.Unwrap().get();
 
     EXPECT_TRUE(vd.hasActiveCamera == false);
@@ -93,11 +93,11 @@ TEST(RenderCameraSystem, SceneCameraViewMatricesCopiedToRenderViewData) {
     // Create non-identity matrices via a simple camera transform.
     auto viewResult = float4x4::TryLookAt(float3{0.0F, 0.0F, 5.0F}, float3{0.0F, 0.0F, 0.0F},
                                           float3{0.0F, 1.0F, 0.0F});
-    EXPECT_TRUE(viewResult.IsOk());
+    ASSERT_TRUE(viewResult.IsOk());
     auto viewMatrix = std::move(viewResult).Unwrap();
 
     auto projResult = float4x4::TryPerspective(duct::math::kPi / 4.0F, 16.0F / 9.0F, 0.1F, 1000.0F);
-    EXPECT_TRUE(projResult.IsOk());
+    ASSERT_TRUE(projResult.IsOk());
     auto projMatrix = std::move(projResult).Unwrap();
 
     duct::scene::SceneCameraView sceneView;
@@ -112,7 +112,7 @@ TEST(RenderCameraSystem, SceneCameraViewMatricesCopiedToRenderViewData) {
     rcs.OnUpdate();
 
     auto vdResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
-    EXPECT_TRUE(vdResult.IsOk());
+    ASSERT_TRUE(vdResult.IsOk());
     const auto& vd = vdResult.Unwrap().get();
 
     EXPECT_TRUE(vd.hasActiveCamera == true);

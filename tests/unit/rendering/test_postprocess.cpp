@@ -162,7 +162,7 @@ TEST(Postprocess, ValidDescAddsPass) {
     auto desc = MakeDesc();
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
     auto output = result.Unwrap();
     EXPECT_TRUE(output.resource == desc.ldrOutput.resource);
     EXPECT_TRUE(output.width == desc.ldrOutput.width);
@@ -181,7 +181,7 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     createDesc.fragmentShaderSpirv = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
     auto resourceResult = CreateTonemapPassResources(device, createDesc);
-    EXPECT_TRUE(resourceResult.IsOk());
+    ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc();
     desc.exposure = 0.5F;
@@ -225,7 +225,7 @@ TEST(Postprocess, InvalidHdrTextureFails) {
     auto desc = MakeDesc(TextureHandle{});
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -235,7 +235,7 @@ TEST(Postprocess, InvalidResourcesFail) {
     auto desc = MakeDesc();
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -245,7 +245,7 @@ TEST(Postprocess, UnboundInputFails) {
     auto desc = MakeDesc();
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -255,7 +255,7 @@ TEST(Postprocess, OutputFormatMismatchFails) {
     auto desc = MakeDesc(TextureHandle{1, 1}, Format::B8G8R8A8_SRGB);
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -266,7 +266,7 @@ TEST(Postprocess, ZeroHdrInputWidthFails) {
     desc.hdrInput.width = 0;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -277,7 +277,7 @@ TEST(Postprocess, ZeroHdrInputHeightFails) {
     desc.hdrInput.height = 0;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -288,7 +288,7 @@ TEST(Postprocess, ZeroLdrOutputWidthFails) {
     desc.ldrOutput.width = 0;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -299,7 +299,7 @@ TEST(Postprocess, ZeroLdrOutputHeightFails) {
     desc.ldrOutput.height = 0;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -310,7 +310,7 @@ TEST(Postprocess, MismatchedDimensionsFail) {
     desc.ldrOutput.width = 1280;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -321,7 +321,7 @@ TEST(Postprocess, UndefinedHdrInputFormatFails) {
     desc.hdrInput.format = Format::Undefined;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -332,7 +332,7 @@ TEST(Postprocess, UndefinedLdrOutputFormatFails) {
     desc.ldrOutput.format = Format::Undefined;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
@@ -377,7 +377,7 @@ TEST(Postprocess, CreateAndDestroyResources) {
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
 
     auto createResult = CreateTonemapPassResources(device, createDesc);
-    EXPECT_TRUE(createResult.IsOk());
+    ASSERT_TRUE(createResult.IsOk());
     auto resources = createResult.Unwrap();
     EXPECT_TRUE(resources.pipeline.IsValid());
     EXPECT_TRUE(resources.pipelineLayout.IsValid());
@@ -410,7 +410,7 @@ TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
 
     auto createResult = CreateTonemapPassResources(device, createDesc);
-    EXPECT_TRUE(createResult.IsOk());
+    ASSERT_TRUE(createResult.IsOk());
     auto resources = createResult.Unwrap();
     const TextureHandle texture{9, 1};
 
@@ -430,7 +430,7 @@ TEST(Postprocess, CreateResourcesRejectsUndefinedOutputFormat) {
     MockDevice device;
     TonemapPassCreateDesc createDesc;
     auto createResult = CreateTonemapPassResources(device, createDesc);
-    EXPECT_TRUE(createResult.IsErr());
+    ASSERT_TRUE(createResult.IsErr());
     EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
 }
 

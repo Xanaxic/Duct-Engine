@@ -300,7 +300,10 @@ struct LoadedMesh {
         tempDir = CreateTempDir();
 
         auto writeResult = duct::resource::WriteMeshToBytes(mesh);
-        EXPECT_TRUE(writeResult.IsOk());
+        if (writeResult.IsErr()) {
+            ADD_FAILURE() << writeResult.GetMessage();
+            return;
+        }
         auto bytes = std::move(writeResult).Unwrap();
         WriteBinaryFile(tempDir / filename, bytes);
 
@@ -308,10 +311,16 @@ struct LoadedMesh {
         mount.virtualRoot = "/test/";
         mount.physicalRoot = tempDir;
         auto mountResult = vfs.Mount(mount);
-        EXPECT_TRUE(mountResult.IsOk());
+        if (mountResult.IsErr()) {
+            ADD_FAILURE() << mountResult.GetMessage();
+            return;
+        }
 
         auto loadResult = registry.Load<duct::resource::MeshResource>("/test/" + filename);
-        EXPECT_TRUE(loadResult.IsOk());
+        if (loadResult.IsErr()) {
+            ADD_FAILURE() << loadResult.GetMessage();
+            return;
+        }
         handle = std::move(loadResult).Unwrap();
     }
 
@@ -333,7 +342,7 @@ void TestUploadFromLoadedMesh(duct::rhi::RHIDevice& device, duct::gpu::GPUResour
     LoadedMesh loaded(mesh, "c1_mesh.ductmesh");
 
     auto getResult = loaded.registry.Get<duct::resource::MeshResource>(loaded.handle);
-    EXPECT_TRUE(getResult.IsOk());
+    ASSERT_TRUE(getResult.IsOk());
     auto& loadedMesh = std::move(getResult).Unwrap().get();
 
     // Validate first.
@@ -342,7 +351,7 @@ void TestUploadFromLoadedMesh(duct::rhi::RHIDevice& device, duct::gpu::GPUResour
 
     // Upload.
     auto uploadResult = duct::gpu_upload::UploadMeshBuffers(device, bridge, loadedMesh);
-    EXPECT_TRUE(uploadResult.IsOk());
+    ASSERT_TRUE(uploadResult.IsOk());
     auto buffers = std::move(uploadResult).Unwrap();
 
     // Verify handles valid.
@@ -368,7 +377,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     LoadedMesh loaded(mesh, "c2_mesh.ductmesh");
 
     auto getResult = loaded.registry.Get<duct::resource::MeshResource>(loaded.handle);
-    EXPECT_TRUE(getResult.IsOk());
+    ASSERT_TRUE(getResult.IsOk());
     auto& loadedMesh = std::move(getResult).Unwrap().get();
 
     // Verify loaded mesh properties.
@@ -470,7 +479,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
     auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    EXPECT_TRUE(layoutResult.IsOk());
+    ASSERT_TRUE(layoutResult.IsOk());
     auto materialLayout = std::move(layoutResult).Unwrap();
 
     duct::scene_renderer::GpuMaterialCache materialCache(device, bridge, materialLayout);
@@ -510,7 +519,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     LoadedMesh loaded(mesh, "c3_mesh.ductmesh");
 
     auto getResult = loaded.registry.Get<duct::resource::MeshResource>(loaded.handle);
-    EXPECT_TRUE(getResult.IsOk());
+    ASSERT_TRUE(getResult.IsOk());
     auto& loadedMesh = std::move(getResult).Unwrap().get();
 
     // Verify source mesh has 2 submeshes with different material slots.
@@ -611,7 +620,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
     auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    EXPECT_TRUE(layoutResult.IsOk());
+    ASSERT_TRUE(layoutResult.IsOk());
     auto materialLayout = std::move(layoutResult).Unwrap();
 
     duct::scene_renderer::GpuMaterialCache materialCache(device, bridge, materialLayout);

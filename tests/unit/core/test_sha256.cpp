@@ -20,7 +20,7 @@ void ExpectSha256(std::string_view text, std::string_view expectedHex) {
     const auto digest = duct::core::Sha256(std::span<const std::byte>{bytes.data(), bytes.size()});
     EXPECT_TRUE(duct::core::FormatSha256Hex(digest) == expectedHex);
     auto parseResult = duct::core::ParseSha256Hex(expectedHex);
-    EXPECT_TRUE(parseResult.IsOk());
+    ASSERT_TRUE(parseResult.IsOk());
     EXPECT_TRUE(std::move(parseResult).Unwrap() == digest);
 }
 

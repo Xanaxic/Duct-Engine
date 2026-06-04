@@ -12,7 +12,7 @@ TEST(Smoke, MigratedCases) {
     EXPECT_TRUE(std::string_view(duct::platform::BackendName()) == "SDL3");
     EXPECT_TRUE(std::string_view(duct::rhi::BackendName()) == "Vulkan");
     auto okResult = duct::Result<int>::Ok(42);
-    EXPECT_TRUE(okResult.IsOk());
+    ASSERT_TRUE(okResult.IsOk());
     EXPECT_TRUE(okResult.Unwrap() == 42);
     auto errorResult = duct::Result<std::string>::Err(duct::ErrorCode::Unknown, "expected");
     EXPECT_TRUE(errorResult.IsErr());

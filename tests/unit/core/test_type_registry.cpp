@@ -26,7 +26,7 @@ TEST(TypeRegistry, RegisterAndRetrieveByHash) {
     auto result = reg.RegisterComponent(std::move(desc));
     EXPECT_TRUE(result.IsOk());
     auto found = reg.GetComponentType(static_cast<std::uint64_t>(1001));
-    EXPECT_TRUE(found.IsOk());
+    ASSERT_TRUE(found.IsOk());
     const auto& type = found.Unwrap().get();
     EXPECT_TRUE(type.typeHash == 1001);
     EXPECT_TRUE(type.typeName == "TestComponent");
@@ -41,7 +41,7 @@ TEST(TypeRegistry, RegisterAndRetrieveByName) {
     auto result = reg.RegisterComponent(std::move(desc));
     EXPECT_TRUE(result.IsOk());
     auto found = reg.GetComponentType(std::string_view("NamedComponent"));
-    EXPECT_TRUE(found.IsOk());
+    ASSERT_TRUE(found.IsOk());
     const auto& type = found.Unwrap().get();
     EXPECT_TRUE(type.typeHash == 2001);
     EXPECT_TRUE(type.typeName == "NamedComponent");
@@ -54,7 +54,7 @@ TEST(TypeRegistry, DuplicateTypeHash) {
     auto desc2 = MakeValidDesc(3001, "ComponentB"); // same hash, different name
     EXPECT_TRUE(reg.RegisterComponent(std::move(desc1)).IsOk());
     auto result = reg.RegisterComponent(std::move(desc2));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
 }
 
@@ -65,7 +65,7 @@ TEST(TypeRegistry, DuplicateTypeName) {
     auto desc2 = MakeValidDesc(4002, "SameName"); // different hash, same name
     EXPECT_TRUE(reg.RegisterComponent(std::move(desc1)).IsOk());
     auto result = reg.RegisterComponent(std::move(desc2));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
 }
 
@@ -74,7 +74,7 @@ TEST(TypeRegistry, EmptyTypeName) {
     TypeRegistry reg;
     auto desc = MakeValidDesc(5001, "");
     auto result = reg.RegisterComponent(std::move(desc));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -83,7 +83,7 @@ TEST(TypeRegistry, ZeroSize) {
     TypeRegistry reg;
     auto desc = MakeValidDesc(6001, "ZeroSizeComponent", 0, 8);
     auto result = reg.RegisterComponent(std::move(desc));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -92,7 +92,7 @@ TEST(TypeRegistry, ZeroAlignment) {
     TypeRegistry reg;
     auto desc = MakeValidDesc(7001, "ZeroAlignComponent", 64, 0);
     auto result = reg.RegisterComponent(std::move(desc));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -101,7 +101,7 @@ TEST(TypeRegistry, ZeroTypeHash) {
     TypeRegistry reg;
     auto desc = MakeValidDesc(0, "ZeroHashComponent");
     auto result = reg.RegisterComponent(std::move(desc));
-    EXPECT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
@@ -129,7 +129,7 @@ TEST(TypeRegistry, RegisterWithProperties) {
     auto result = reg.RegisterComponent(std::move(desc));
     EXPECT_TRUE(result.IsOk());
     auto found = reg.GetComponentType(static_cast<std::uint64_t>(9001));
-    EXPECT_TRUE(found.IsOk());
+    ASSERT_TRUE(found.IsOk());
     const auto& type = found.Unwrap().get();
     EXPECT_TRUE(type.properties.size() == 2);
     EXPECT_TRUE(type.properties[0].name == "position");
@@ -198,7 +198,7 @@ TEST(TypeRegistry, StringOwnership) {
 
     // Lookup should still work because TypeRegistry owns its strings
     auto found = reg.GetComponentType(std::string_view("ScopedComponent"));
-    EXPECT_TRUE(found.IsOk());
+    ASSERT_TRUE(found.IsOk());
     const auto& type = found.Unwrap().get();
     EXPECT_TRUE(type.typeName == "ScopedComponent");
     EXPECT_TRUE(type.typeHash == 14001);

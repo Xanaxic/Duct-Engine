@@ -45,7 +45,7 @@ TEST(Mat4, CoversBehavior) {
     EXPECT_TRUE(AlmostEqual(identityFromInverse.m[3][3], 1.0F));
 
     const auto tryInverse = trs.TryInverse();
-    EXPECT_TRUE(tryInverse.IsOk());
+    ASSERT_TRUE(tryInverse.IsOk());
     EXPECT_TRUE(AlmostEqual((trs * tryInverse.Unwrap()).m[0][0], 1.0F));
 
     float4x4 singular = float4x4::Identity();
@@ -97,7 +97,7 @@ TEST(Mat4, CoversBehavior) {
     const float4x4 mirrored =
         float4x4::TRS(float3{1.0F, 2.0F, 3.0F}, Quat::Identity(), float3{-2.0F, 3.0F, 4.0F});
     const auto mirroredDecomp = mirrored.TryDecompose();
-    EXPECT_TRUE(mirroredDecomp.IsOk());
+    ASSERT_TRUE(mirroredDecomp.IsOk());
     EXPECT_TRUE(mirroredDecomp.Unwrap().hasReflection);
     EXPECT_TRUE(AlmostEqual(std::abs(mirroredDecomp.Unwrap().scale.x), 2.0F));
 
@@ -120,7 +120,7 @@ TEST(Mat4, CoversBehavior) {
         float4{shearBasis.m[2][0], shearBasis.m[2][1], shearBasis.m[2][2], 0.0F},
         float4{3.0F, 4.0F, 5.0F, 1.0F});
     const auto shearedDecomp = sheared.TryDecompose();
-    EXPECT_TRUE(shearedDecomp.IsOk());
+    ASSERT_TRUE(shearedDecomp.IsOk());
     EXPECT_TRUE(shearedDecomp.Unwrap().hasShear);
     EXPECT_TRUE(AlmostEqual(shearedDecomp.Unwrap().shear.x, shear.x, 1.0e-3F));
     EXPECT_TRUE(AlmostEqual(shearedDecomp.Unwrap().shear.y, shear.y, 1.0e-3F));

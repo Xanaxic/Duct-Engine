@@ -52,7 +52,7 @@ TEST(Transform, CoversBehavior) {
     original.scale = float3{2, 2, 2};
     float4x4 mat = original.ToMat4();
     auto roundTrip = Transform::TryFromMat4(mat);
-    EXPECT_TRUE(roundTrip.IsOk());
+    ASSERT_TRUE(roundTrip.IsOk());
     Transform rt = roundTrip.Unwrap();
     // Uniform scale + rotation: should recover
     EXPECT_TRUE(AlmostEqual(rt.position.x, 5.0F, 1e-3F));
