@@ -67,6 +67,32 @@ auto CreateFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint3
     return Result<std::vector<VulkanFrameData>>::Ok(std::move(frames));
 }
 
+auto RecreateFrameFenceSignaled(VkDevice device, VulkanFrameData& frame) -> Result<void> {
+    if (device == VK_NULL_HANDLE) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RecreateFrameFenceSignaled: device is null");
+    }
+
+    VkFenceCreateInfo fenceInfo{};
+    fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+
+    VkFence replacementFence = VK_NULL_HANDLE;
+    const VkResult result = vkCreateFence(device, &fenceInfo, nullptr, &replacementFence);
+    if (result != VK_SUCCESS) {
+        return Result<void>::Err(VkResultToErrorCode(result),
+                                 BuildVkErrorMessage("vkCreateFence(signaled frame recovery)",
+                                                     result));
+    }
+
+    if (frame.inFlightFence != VK_NULL_HANDLE) {
+        vkDestroyFence(device, frame.inFlightFence, nullptr);
+    }
+    frame.inFlightFence = replacementFence;
+
+    return Result<void>::Ok();
+}
+
 void DestroyFrameData(VkDevice device, std::span<VulkanFrameData> frames) {
     if (frames.empty() || device == VK_NULL_HANDLE)
         return;

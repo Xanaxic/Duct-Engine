@@ -39,10 +39,10 @@ standards:
 |------|----------|
 | Frames in flight | swapchain 创建 per-frame `VulkanFrameData`，默认 `maxFramesInFlight = 2`。 |
 | Per-frame resources | 每个 frame slot 有 command pool、primary command buffer、image-available semaphore、in-flight fence。 |
-| Submit/present | 当前使用 fence 等待 frame slot，binary semaphores 做 acquire/present，同步提交使用 synchronization2。 |
+| Submit/present | 当前使用 fence 等待 frame slot，binary semaphores 做 acquire/present，同步提交使用 synchronization2；`VK_SUBOPTIMAL_KHR` 允许当前帧继续并在下一帧边界重建 swapchain，`VK_ERROR_OUT_OF_DATE_KHR` 请求重建。 |
 | Timeline semaphore | feature profile 要求 Vulkan 1.3 timeline，但当前 frame lifecycle 仍以 fences/binary semaphores 为主。 |
 | Transient copy | `CopyBuffer` / `CopyBufferToTexture` 使用 transient command buffer + transient fence，并同步等待完成。 |
-| Frame pools | 当前已有基于 per-frame fence 的最小 deferred destruction queue（buffer / texture / sampler）；但仍没有 per-frame descriptor reset、dynamic UBO ring 或 upload chunk ring。 |
+| Frame pools | 当前已有基于 per-frame fence 的最小 deferred destruction queue（buffer / texture / sampler）；submit 失败且 fence 未交给 GPU 时会恢复 signaled fence，避免帧槽卡死；但仍没有 per-frame descriptor reset、dynamic UBO ring 或 upload chunk ring。 |
 
 ---
 
@@ -88,6 +88,17 @@ Frame-local 指针、descriptor set、mapped slice 和 command list 都不能跨
 9. advance frame index。
 
 如果 `BeginFrame()` 成功但 frame 无法 submit，调用方必须 abort/recover frame slot，避免 fence/timeline 状态丢失。
+
+当前 fence-based v0 的 swapchain 结果策略：
+
+- acquire/present 返回 `VK_SUBOPTIMAL_KHR` 时，当前 frame 仍可继续；backend 只记录
+  swapchain 需要在下一次 `BeginFrame()` 的 frame boundary 重建。
+- acquire 返回 `VK_ERROR_OUT_OF_DATE_KHR` 时，当前 frame 不开始，保留已 signaled 的 frame
+  fence，并请求下一次 `BeginFrame()` 重建。
+- submit 已成功后 present 返回 `VK_ERROR_OUT_OF_DATE_KHR` 时，该 frame 已经交给 GPU，backend
+  必须清理当前 command list 并推进 frame slot / swapchain frame，再把错误返回给上层。
+- `vkQueueSubmit2` 在 fence 交给 GPU 前失败时，backend 必须把该 frame slot 的 in-flight
+  fence 恢复为 signaled 状态，并显式返回/记录原始 submit 错误。
 
 ### 4. Upload 与 WaitingForGpuUpload
 

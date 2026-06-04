@@ -62,6 +62,12 @@ class VulkanSwapchain {
     }
     [[nodiscard]] VkPresentModeKHR GetPresentMode() const noexcept { return presentMode_; }
     [[nodiscard]] bool IsValid() const noexcept { return swapchain_ != VK_NULL_HANDLE; }
+    [[nodiscard]] bool NeedsRecreation() const noexcept { return needsRecreation_; }
+    void ClearRecreationRequest() noexcept {
+        needsRecreation_ = false;
+        pendingWidth_ = 0;
+        pendingHeight_ = 0;
+    }
 
     // Per-frame resources access.
     [[nodiscard]] VulkanFrameData& GetCurrentFrame();
@@ -101,7 +107,7 @@ class VulkanSwapchain {
     std::uint32_t currentFrame_ = 0;
     std::uint32_t currentImageIndex_ = 0;
 
-    // Dirty flag: swapchain needs recreation due to resize.
+    // Dirty flag: swapchain needs recreation due to resize/out-of-date/suboptimal status.
     bool needsRecreation_ = false;
     std::uint32_t pendingWidth_ = 0;
     std::uint32_t pendingHeight_ = 0;

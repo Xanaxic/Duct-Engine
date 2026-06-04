@@ -349,6 +349,23 @@ struct VulkanDevice::Impl {
             (currentFrameSlot_ + 1U) % static_cast<std::uint32_t>(retirementBuckets_.size());
     }
 
+    auto RequestSwapchainRecreationFromCurrentExtent() noexcept -> void {
+        if (!swapchain_) {
+            return;
+        }
+        framebufferResized_ = true;
+        pendingWidth_ = swapchain_->GetExtent().width;
+        pendingHeight_ = swapchain_->GetExtent().height;
+    }
+
+    auto FinishSubmittedFrame() -> void {
+        currentCommandList_.reset();
+        AdvanceFrameSlot();
+        if (swapchain_) {
+            swapchain_->AdvanceFrame();
+        }
+    }
+
     auto DestroyBufferNow(std::uint32_t index) -> void {
         if (index >= buffers_.size()) {
             return;
@@ -631,16 +648,27 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
 
     auto& swapchain = *impl_->swapchain_;
 
-    // Handle pending resize.
-    if (impl_->framebufferResized_) {
-        impl_->framebufferResized_ = false;
-        const std::uint32_t newWidth = impl_->pendingWidth_;
-        const std::uint32_t newHeight = impl_->pendingHeight_;
+    // Handle explicit resize and deferred suboptimal/out-of-date recreation at the frame boundary.
+    if (impl_->framebufferResized_ || swapchain.NeedsRecreation()) {
+        const bool explicitResize = impl_->framebufferResized_;
+        const std::uint32_t newWidth =
+            explicitResize ? impl_->pendingWidth_ : swapchain.GetExtent().width;
+        const std::uint32_t newHeight =
+            explicitResize ? impl_->pendingHeight_ : swapchain.GetExtent().height;
+
+        if (newWidth == 0 || newHeight == 0) {
+            return Result<void>::Err(ErrorCode::SwapchainCreationFailed,
+                                     "Cannot recreate swapchain with zero-sized framebuffer");
+        }
 
         DUCT_LOG_INFO(log::Category{"Vulkan"}, "Recreating swapchain: %ux%u", newWidth, newHeight);
 
         // Wait for device to be idle before destroying old swapchain.
-        vkDeviceWaitIdle(impl_->device_);
+        const VkResult waitIdleResult = vkDeviceWaitIdle(impl_->device_);
+        if (waitIdleResult != VK_SUCCESS) {
+            return Result<void>::Err(VkResultToErrorCode(waitIdleResult),
+                                     BuildVkErrorMessage("vkDeviceWaitIdle", waitIdleResult));
+        }
         impl_->gpuIdle_ = true;
         impl_->FlushAllRetiredObjects();
         impl_->currentCommandList_.reset();
@@ -649,13 +677,21 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
         if (recreateResult.IsErr()) {
             return recreateResult;
         }
+        impl_->framebufferResized_ = false;
+        impl_->pendingWidth_ = 0;
+        impl_->pendingHeight_ = 0;
         impl_->currentFrameSlot_ = 0;
         impl_->lastSubmittedFrameSlot_ = 0;
     }
 
     // Wait for current frame fence (prevents CPU from getting too far ahead of GPU).
     auto& frameData = swapchain.GetCurrentFrame();
-    vkWaitForFences(impl_->device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
+    const VkResult waitResult =
+        vkWaitForFences(impl_->device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
+    if (waitResult != VK_SUCCESS) {
+        return Result<void>::Err(VkResultToErrorCode(waitResult),
+                                 BuildVkErrorMessage("vkWaitForFences", waitResult));
+    }
     impl_->FlushRetirementBucket(impl_->currentFrameSlot_);
 
     // Acquire next image.
@@ -664,9 +700,9 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
 
     if (acquireResult.IsErr()) {
         // Swapchain out of date — flag for recreation next frame.
-        impl_->framebufferResized_ = true;
-        impl_->pendingWidth_ = swapchain.GetExtent().width;
-        impl_->pendingHeight_ = swapchain.GetExtent().height;
+        if (swapchain.NeedsRecreation()) {
+            impl_->RequestSwapchainRecreationFromCurrentExtent();
+        }
         return Result<void>::Err(acquireResult.GetError(), std::string(acquireResult.GetMessage()));
     }
 
@@ -763,8 +799,15 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
         vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
     if (submitResult != VK_SUCCESS) {
         impl_->frameInProgress_ = false;
+        impl_->currentCommandList_.reset();
         DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame submit failed: %s",
                        BuildVkErrorMessage("vkQueueSubmit2", submitResult).c_str());
+        auto fenceRecoveryResult = RecreateFrameFenceSignaled(impl_->device_, frameData);
+        if (fenceRecoveryResult.IsErr()) {
+            DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame fence recovery failed: %.*s",
+                           static_cast<int>(fenceRecoveryResult.GetMessage().size()),
+                           fenceRecoveryResult.GetMessage().data());
+        }
         if (cmdBuf != VK_NULL_HANDLE) {
             vkFreeCommandBuffers(impl_->device_, impl_->transientCommandPool_, 1, &cmdBuf);
         }
@@ -776,9 +819,9 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
 
     auto presentResult = impl_->swapchain_->Present(impl_->presentQueue_, renderFinishedSem);
     if (presentResult.IsErr()) {
-        impl_->framebufferResized_ = true;
-        impl_->pendingWidth_ = impl_->swapchain_->GetExtent().width;
-        impl_->pendingHeight_ = impl_->swapchain_->GetExtent().height;
+        if (impl_->swapchain_->NeedsRecreation()) {
+            impl_->RequestSwapchainRecreationFromCurrentExtent();
+        }
         DUCT_LOG_WARN(log::Category{"Vulkan"}, "AbortFrame present failed: %.*s",
                       static_cast<int>(presentResult.GetMessage().size()),
                       presentResult.GetMessage().data());
@@ -894,6 +937,15 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
         vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
     if (submitResult != VK_SUCCESS) {
         impl_->frameInProgress_ = false;
+        impl_->currentCommandList_.reset();
+        auto fenceRecoveryResult = RecreateFrameFenceSignaled(impl_->device_, frameData);
+        if (fenceRecoveryResult.IsErr()) {
+            return Result<void>::Err(
+                fenceRecoveryResult.GetError(),
+                BuildVkErrorMessage("vkQueueSubmit2", submitResult) +
+                    "; frame fence recovery failed: " +
+                    std::string(fenceRecoveryResult.GetMessage()));
+        }
         return Result<void>::Err(VkResultToErrorCode(submitResult),
                                  BuildVkErrorMessage("vkQueueSubmit2", submitResult));
     }
@@ -907,18 +959,14 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     // Present.
     auto presentResult = impl_->swapchain_->Present(impl_->presentQueue_, renderFinishedSem);
     if (presentResult.IsErr()) {
-        impl_->framebufferResized_ = true;
-        impl_->pendingWidth_ = impl_->swapchain_->GetExtent().width;
-        impl_->pendingHeight_ = impl_->swapchain_->GetExtent().height;
-        impl_->currentCommandList_.reset();
+        if (impl_->swapchain_->NeedsRecreation()) {
+            impl_->RequestSwapchainRecreationFromCurrentExtent();
+        }
+        impl_->FinishSubmittedFrame();
         return presentResult;
     }
 
-    impl_->currentCommandList_.reset();
-
-    // Advance to the next frame slot.
-    impl_->AdvanceFrameSlot();
-    impl_->swapchain_->AdvanceFrame();
+    impl_->FinishSubmittedFrame();
 
     return Result<void>::Ok();
 }

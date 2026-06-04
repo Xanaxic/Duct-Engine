@@ -30,6 +30,9 @@ struct VulkanFrameData {
 auto CreateFrameData(VkDevice device, std::uint32_t queueFamilyIndex, std::uint32_t count)
     -> Result<std::vector<VulkanFrameData>>;
 
+// Restore an unsubmitted frame slot to the same fence state as a fresh frame.
+auto RecreateFrameFenceSignaled(VkDevice device, VulkanFrameData& frame) -> Result<void>;
+
 // Destroy per-frame resources.
 void DestroyFrameData(VkDevice device, std::span<VulkanFrameData> frames);
 

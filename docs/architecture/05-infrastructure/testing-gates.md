@@ -75,6 +75,10 @@ Sanitizer verification from Windows uses:
 .\tools\run_wsl_linux_verification.ps1 -Compiler clang -Sanitizer tsan
 ```
 
+WSL sanitizer verification requires the Linux environment to provide the configured compiler and
+build tools (`cmake`, `ninja`, `clang++` for the clang sanitizer presets). Missing prerequisites are
+an environment blocker, not a passing sanitizer result.
+
 ## GPU And Window Gates
 
 GPU/window rendering tests are opt-in:
