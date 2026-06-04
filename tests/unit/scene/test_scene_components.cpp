@@ -4,72 +4,72 @@
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/binary_writer.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 
 using namespace duct;
 
-static void TestTransformDefaults() {
+TEST(SceneComponents, TransformDefaults) {
     scene::Transform t;
-    assert(t.position.x == 0.0F);
-    assert(t.position.y == 0.0F);
-    assert(t.position.z == 0.0F);
-    assert(t.rotation.x == 0.0F);
-    assert(t.rotation.y == 0.0F);
-    assert(t.rotation.z == 0.0F);
-    assert(t.rotation.w == 1.0F);
-    assert(t.scale.x == 1.0F);
-    assert(t.scale.y == 1.0F);
-    assert(t.scale.z == 1.0F);
+    ASSERT_TRUE(t.position.x == 0.0F);
+    ASSERT_TRUE(t.position.y == 0.0F);
+    ASSERT_TRUE(t.position.z == 0.0F);
+    ASSERT_TRUE(t.rotation.x == 0.0F);
+    ASSERT_TRUE(t.rotation.y == 0.0F);
+    ASSERT_TRUE(t.rotation.z == 0.0F);
+    ASSERT_TRUE(t.rotation.w == 1.0F);
+    ASSERT_TRUE(t.scale.x == 1.0F);
+    ASSERT_TRUE(t.scale.y == 1.0F);
+    ASSERT_TRUE(t.scale.z == 1.0F);
 }
 
-static void TestLocalToWorldDefaults() {
+TEST(SceneComponents, LocalToWorldDefaults) {
     scene::LocalToWorld ltw;
     auto identity = math::float4x4::Identity();
-    assert(ltw.matrix == identity);
+    ASSERT_TRUE(ltw.matrix == identity);
 }
 
-static void TestParentDefaults() {
+TEST(SceneComponents, ParentDefaults) {
     scene::Parent p;
-    assert(p.entity.IsNull());
+    ASSERT_TRUE(p.entity.IsNull());
 }
 
-static void TestChildrenDefaults() {
+TEST(SceneComponents, ChildrenDefaults) {
     scene::Children c;
-    assert(c.entities.empty());
+    ASSERT_TRUE(c.entities.empty());
 }
 
-static void TestNameDefaults() {
+TEST(SceneComponents, NameDefaults) {
     scene::Name n;
-    assert(n.value.empty());
+    ASSERT_TRUE(n.value.empty());
 }
 
-static void TestTagDefaults() {
+TEST(SceneComponents, TagDefaults) {
     scene::Tag t;
-    assert(t.value.empty());
+    ASSERT_TRUE(t.value.empty());
 }
 
-static void TestTransformReflection() {
+TEST(SceneComponents, TransformReflection) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry registry(typeRegistry);
-    assert(scene::Transform::RegisterReflection(registry).IsOk());
+    ASSERT_TRUE(scene::Transform::RegisterReflection(registry).IsOk());
 
     auto typeRes = registry.GetType(scene::Transform::StaticTypeHash());
-    assert(typeRes.IsOk());
+    ASSERT_TRUE(typeRes.IsOk());
     const auto& desc = typeRes.Unwrap().get();
 
-    assert(desc.properties.size() == 3);
-    assert(desc.properties[0].name == "position");
-    assert(desc.properties[0].type == core::PropertyType::Float3);
-    assert(desc.properties[1].name == "rotation");
-    assert(desc.properties[1].type == core::PropertyType::Quat);
-    assert(desc.properties[2].name == "scale");
-    assert(desc.properties[2].type == core::PropertyType::Float3);
+    ASSERT_TRUE(desc.properties.size() == 3);
+    ASSERT_TRUE(desc.properties[0].name == "position");
+    ASSERT_TRUE(desc.properties[0].type == core::PropertyType::Float3);
+    ASSERT_TRUE(desc.properties[1].name == "rotation");
+    ASSERT_TRUE(desc.properties[1].type == core::PropertyType::Quat);
+    ASSERT_TRUE(desc.properties[2].name == "scale");
+    ASSERT_TRUE(desc.properties[2].type == core::PropertyType::Float3);
 }
 
-static void TestTransformBinaryRoundTrip() {
+TEST(SceneComponents, TransformBinaryRoundTrip) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry registry(typeRegistry);
-    assert(scene::Transform::RegisterReflection(registry).IsOk());
+    ASSERT_TRUE(scene::Transform::RegisterReflection(registry).IsOk());
 
     scene::Transform original;
     original.position = math::float3{1.0F, 2.0F, 3.0F};
@@ -78,36 +78,23 @@ static void TestTransformBinaryRoundTrip() {
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&original, scene::Transform::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&original, scene::Transform::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     serial::BinaryReader reader(typeRegistry);
-    assert(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
 
     scene::Transform restored;
-    assert(reader.ReadObject(&restored, scene::Transform::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&restored, scene::Transform::StaticTypeHash()).IsOk());
 
-    assert(restored.position.x == original.position.x);
-    assert(restored.position.y == original.position.y);
-    assert(restored.position.z == original.position.z);
-    assert(restored.rotation.x == original.rotation.x);
-    assert(restored.rotation.y == original.rotation.y);
-    assert(restored.rotation.z == original.rotation.z);
-    assert(restored.rotation.w == original.rotation.w);
-    assert(restored.scale.x == original.scale.x);
-    assert(restored.scale.y == original.scale.y);
-    assert(restored.scale.z == original.scale.z);
-}
-
-int main() {
-    TestTransformDefaults();
-    TestLocalToWorldDefaults();
-    TestParentDefaults();
-    TestChildrenDefaults();
-    TestNameDefaults();
-    TestTagDefaults();
-    TestTransformReflection();
-    TestTransformBinaryRoundTrip();
-
-    return 0;
+    ASSERT_TRUE(restored.position.x == original.position.x);
+    ASSERT_TRUE(restored.position.y == original.position.y);
+    ASSERT_TRUE(restored.position.z == original.position.z);
+    ASSERT_TRUE(restored.rotation.x == original.rotation.x);
+    ASSERT_TRUE(restored.rotation.y == original.rotation.y);
+    ASSERT_TRUE(restored.rotation.z == original.rotation.z);
+    ASSERT_TRUE(restored.rotation.w == original.rotation.w);
+    ASSERT_TRUE(restored.scale.x == original.scale.x);
+    ASSERT_TRUE(restored.scale.y == original.scale.y);
+    ASSERT_TRUE(restored.scale.z == original.scale.z);
 }

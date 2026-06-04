@@ -4,46 +4,46 @@
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/binary_writer.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 
 using namespace duct;
 
-static void TestDirectionalLightDefaults() {
+TEST(DirectionalLightComponent, DirectionalLightDefaults) {
     scene::DirectionalLight light;
-    assert(light.directionTowardLight.x == 0.0F);
-    assert(light.directionTowardLight.y == 1.0F);
-    assert(light.directionTowardLight.z == 0.0F);
-    assert(light.color.x == 1.0F);
-    assert(light.color.y == 1.0F);
-    assert(light.color.z == 1.0F);
-    assert(light.intensity == 1.0F);
-    assert(math::NearlyEqual(light.ambientStrength, 0.03F));
+    ASSERT_TRUE(light.directionTowardLight.x == 0.0F);
+    ASSERT_TRUE(light.directionTowardLight.y == 1.0F);
+    ASSERT_TRUE(light.directionTowardLight.z == 0.0F);
+    ASSERT_TRUE(light.color.x == 1.0F);
+    ASSERT_TRUE(light.color.y == 1.0F);
+    ASSERT_TRUE(light.color.z == 1.0F);
+    ASSERT_TRUE(light.intensity == 1.0F);
+    ASSERT_TRUE(math::NearlyEqual(light.ambientStrength, 0.03F));
 }
 
-static void TestDirectionalLightReflection() {
+TEST(DirectionalLightComponent, DirectionalLightReflection) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry registry(typeRegistry);
-    assert(scene::DirectionalLight::RegisterReflection(registry).IsOk());
+    ASSERT_TRUE(scene::DirectionalLight::RegisterReflection(registry).IsOk());
 
     auto typeRes = registry.GetType(scene::DirectionalLight::StaticTypeHash());
-    assert(typeRes.IsOk());
+    ASSERT_TRUE(typeRes.IsOk());
     const auto& desc = typeRes.Unwrap().get();
 
-    assert(desc.properties.size() == 4);
-    assert(desc.properties[0].name == "directionTowardLight");
-    assert(desc.properties[0].type == core::PropertyType::Float3);
-    assert(desc.properties[1].name == "color");
-    assert(desc.properties[1].type == core::PropertyType::Float3);
-    assert(desc.properties[2].name == "intensity");
-    assert(desc.properties[2].type == core::PropertyType::Float32);
-    assert(desc.properties[3].name == "ambientStrength");
-    assert(desc.properties[3].type == core::PropertyType::Float32);
+    ASSERT_TRUE(desc.properties.size() == 4);
+    ASSERT_TRUE(desc.properties[0].name == "directionTowardLight");
+    ASSERT_TRUE(desc.properties[0].type == core::PropertyType::Float3);
+    ASSERT_TRUE(desc.properties[1].name == "color");
+    ASSERT_TRUE(desc.properties[1].type == core::PropertyType::Float3);
+    ASSERT_TRUE(desc.properties[2].name == "intensity");
+    ASSERT_TRUE(desc.properties[2].type == core::PropertyType::Float32);
+    ASSERT_TRUE(desc.properties[3].name == "ambientStrength");
+    ASSERT_TRUE(desc.properties[3].type == core::PropertyType::Float32);
 }
 
-static void TestDirectionalLightBinaryRoundTrip() {
+TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry registry(typeRegistry);
-    assert(scene::DirectionalLight::RegisterReflection(registry).IsOk());
+    ASSERT_TRUE(scene::DirectionalLight::RegisterReflection(registry).IsOk());
 
     scene::DirectionalLight original;
     original.directionTowardLight = math::float3{0.0F, -1.0F, 0.5F};
@@ -53,25 +53,18 @@ static void TestDirectionalLightBinaryRoundTrip() {
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&original, scene::DirectionalLight::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&original, scene::DirectionalLight::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     serial::BinaryReader reader(typeRegistry);
-    assert(reader.BeginDocument(data).IsOk());
-    assert(reader.ValidateChecksum().IsOk());
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.ValidateChecksum().IsOk());
 
     scene::DirectionalLight restored;
-    assert(reader.ReadObject(&restored, scene::DirectionalLight::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&restored, scene::DirectionalLight::StaticTypeHash()).IsOk());
 
-    assert(math::NearlyEqual(restored.directionTowardLight, original.directionTowardLight));
-    assert(math::NearlyEqual(restored.color, original.color));
-    assert(math::NearlyEqual(restored.intensity, original.intensity));
-    assert(math::NearlyEqual(restored.ambientStrength, original.ambientStrength));
-}
-
-int main() {
-    TestDirectionalLightDefaults();
-    TestDirectionalLightReflection();
-    TestDirectionalLightBinaryRoundTrip();
-    return 0;
+    ASSERT_TRUE(math::NearlyEqual(restored.directionTowardLight, original.directionTowardLight));
+    ASSERT_TRUE(math::NearlyEqual(restored.color, original.color));
+    ASSERT_TRUE(math::NearlyEqual(restored.intensity, original.intensity));
+    ASSERT_TRUE(math::NearlyEqual(restored.ambientStrength, original.ambientStrength));
 }

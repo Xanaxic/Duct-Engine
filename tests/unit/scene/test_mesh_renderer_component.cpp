@@ -2,7 +2,7 @@
 #include "engine/resource/resource_ref.h"
 #include "engine/scene/components/mesh_renderer.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 #include <type_traits>
 
 // Forward-declare resource types (full headers not needed for test)
@@ -11,15 +11,15 @@ class MeshResource;
 class MaterialResource;
 } // namespace duct::resource
 
-static void TestMeshRendererDefault() {
+TEST(MeshRendererComponent, MeshRendererDefault) {
     duct::scene::MeshRenderer renderer;
 
-    assert(renderer.meshRef.IsNull());
-    assert(renderer.materialRef.IsNull());
-    assert(renderer.visible == true);
+    ASSERT_TRUE(renderer.meshRef.IsNull());
+    ASSERT_TRUE(renderer.materialRef.IsNull());
+    ASSERT_TRUE(renderer.visible == true);
 }
 
-static void TestMeshRendererRefAssignment() {
+TEST(MeshRendererComponent, MeshRendererRefAssignment) {
     duct::scene::MeshRenderer renderer;
 
     duct::resource::ResourceRef<duct::resource::MeshResource> meshRef;
@@ -31,15 +31,15 @@ static void TestMeshRendererRefAssignment() {
     renderer.meshRef = meshRef;
     renderer.materialRef = matRef;
 
-    assert(!renderer.meshRef.IsNull());
-    assert(renderer.meshRef.assetId.hi == 42);
-    assert(renderer.meshRef.assetId.lo == 1);
-    assert(!renderer.materialRef.IsNull());
-    assert(renderer.materialRef.assetId.hi == 7);
-    assert(renderer.materialRef.assetId.lo == 3);
+    ASSERT_TRUE(!renderer.meshRef.IsNull());
+    ASSERT_TRUE(renderer.meshRef.assetId.hi == 42);
+    ASSERT_TRUE(renderer.meshRef.assetId.lo == 1);
+    ASSERT_TRUE(!renderer.materialRef.IsNull());
+    ASSERT_TRUE(renderer.materialRef.assetId.hi == 7);
+    ASSERT_TRUE(renderer.materialRef.assetId.lo == 3);
 }
 
-static void TestMeshRendererRefTypeSafety() {
+TEST(MeshRendererComponent, MeshRendererRefTypeSafety) {
     using MeshRef = duct::resource::ResourceRef<duct::resource::MeshResource>;
     using MaterialRef = duct::resource::ResourceRef<duct::resource::MaterialResource>;
 
@@ -49,25 +49,17 @@ static void TestMeshRendererRefTypeSafety() {
     MeshRef meshRef = MeshRef::Null();
     MaterialRef matRef = MaterialRef::Null();
 
-    assert(meshRef.IsNull());
-    assert(matRef.IsNull());
+    ASSERT_TRUE(meshRef.IsNull());
+    ASSERT_TRUE(matRef.IsNull());
 }
 
-static void TestMeshRendererVisible() {
+TEST(MeshRendererComponent, MeshRendererVisible) {
     duct::scene::MeshRenderer renderer;
-    assert(renderer.visible == true);
+    ASSERT_TRUE(renderer.visible == true);
 
     renderer.visible = false;
-    assert(renderer.visible == false);
+    ASSERT_TRUE(renderer.visible == false);
 
     renderer.visible = true;
-    assert(renderer.visible == true);
-}
-
-int main() {
-    TestMeshRendererDefault();
-    TestMeshRendererRefAssignment();
-    TestMeshRendererRefTypeSafety();
-    TestMeshRendererVisible();
-    return 0;
+    ASSERT_TRUE(renderer.visible == true);
 }

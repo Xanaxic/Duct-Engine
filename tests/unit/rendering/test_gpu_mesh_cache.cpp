@@ -9,10 +9,10 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -32,7 +32,6 @@ using duct::rhi::BufferUsage;
 using duct::rhi::MemoryUsage;
 using duct::tests::rendering::MockDevice;
 
-
 // ===========================================================================
 // Helper: create a small triangle mesh
 // ===========================================================================
@@ -51,10 +50,10 @@ using duct::tests::rendering::MockDevice;
 // Cache miss calls UploadMeshBuffers and stores result
 // ===========================================================================
 
-void TestCacheMissCallsUpload() {
+TEST(GpuMeshCache, CacheMissCallsUpload) {
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    assert(bridgeResult.IsOk());
+    EXPECT_TRUE(bridgeResult.IsOk());
     auto bridge = std::move(bridgeResult).Unwrap();
 
     duct::scene_renderer::GpuMeshCache cache(device, *bridge);
@@ -62,25 +61,25 @@ void TestCacheMissCallsUpload() {
     auto mesh = MakeTriangleMesh();
     auto handle = ResourceHandle<MeshResource>{1, 1};
 
-    assert(cache.GetEntryCount() == 0);
-    assert(!cache.HasEntry(handle));
+    EXPECT_TRUE(cache.GetEntryCount() == 0);
+    EXPECT_TRUE(!cache.HasEntry(handle));
 
     auto result = cache.GetOrUpload(handle, mesh);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     const auto& buffers = result.Unwrap().get();
-    assert(buffers.vertexBuffer.IsValid());
-    assert(buffers.indexBuffer.IsValid());
-    assert(buffers.vertexCount == mesh.GetVertexCount());
-    assert(buffers.indexCount == mesh.GetIndexCount());
-    assert(cache.GetEntryCount() == 1);
-    assert(cache.HasEntry(handle));
+    EXPECT_TRUE(buffers.vertexBuffer.IsValid());
+    EXPECT_TRUE(buffers.indexBuffer.IsValid());
+    EXPECT_TRUE(buffers.vertexCount == mesh.GetVertexCount());
+    EXPECT_TRUE(buffers.indexCount == mesh.GetIndexCount());
+    EXPECT_TRUE(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(cache.HasEntry(handle));
 }
 
 // ===========================================================================
 // Cache hit does not call UploadMeshBuffers again
 // ===========================================================================
 
-void TestCacheHitDoesNotUploadAgain() {
+TEST(GpuMeshCache, CacheHitDoesNotUploadAgain) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuMeshCache cache(device, *bridge);
@@ -89,27 +88,27 @@ void TestCacheHitDoesNotUploadAgain() {
     auto handle = ResourceHandle<MeshResource>{1, 1};
 
     auto r1 = cache.GetOrUpload(handle, mesh);
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
     const auto& buf1 = r1.Unwrap().get();
     auto vbuf1 = buf1.vertexBuffer;
     auto ibuf1 = buf1.indexBuffer;
 
     // Same mesh handle again — should be cache hit
     auto r2 = cache.GetOrUpload(handle, mesh);
-    assert(r2.IsOk());
+    EXPECT_TRUE(r2.IsOk());
     const auto& buf2 = r2.Unwrap().get();
 
     // Should return the same buffers (same handle values)
-    assert(buf2.vertexBuffer == vbuf1);
-    assert(buf2.indexBuffer == ibuf1);
-    assert(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(buf2.vertexBuffer == vbuf1);
+    EXPECT_TRUE(buf2.indexBuffer == ibuf1);
+    EXPECT_TRUE(cache.GetEntryCount() == 1);
 }
 
 // ===========================================================================
 // Upload failure leaves cache unchanged (no entry added)
 // ===========================================================================
 
-void TestUploadFailureLeavesCacheUnchanged() {
+TEST(GpuMeshCache, UploadFailureLeavesCacheUnchanged) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuMeshCache cache(device, *bridge);
@@ -118,8 +117,8 @@ void TestUploadFailureLeavesCacheUnchanged() {
     auto mesh1 = MakeTriangleMesh();
     auto handle1 = ResourceHandle<MeshResource>{1, 1};
     auto r1 = cache.GetOrUpload(handle1, mesh1);
-    assert(r1.IsOk());
-    assert(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(r1.IsOk());
+    EXPECT_TRUE(cache.GetEntryCount() == 1);
 
     // Now cause upload failure for a second mesh
     // Fail the first create buffer call so no buffers are created
@@ -128,22 +127,22 @@ void TestUploadFailureLeavesCacheUnchanged() {
     auto mesh2 = MakeTriangleMesh();
     auto handle2 = ResourceHandle<MeshResource>{2, 1};
     auto r2 = cache.GetOrUpload(handle2, mesh2);
-    assert(r2.IsErr());
+    EXPECT_TRUE(r2.IsErr());
 
     // Cache should still have only 1 entry (the failed upload didn't add anything)
-    assert(cache.GetEntryCount() == 1);
-    assert(cache.HasEntry(handle1));
-    assert(!cache.HasEntry(handle2));
+    EXPECT_TRUE(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(cache.HasEntry(handle1));
+    EXPECT_TRUE(!cache.HasEntry(handle2));
     // handle1 should still be usable
     auto r3 = cache.GetOrUpload(handle1, mesh1);
-    assert(r3.IsOk());
+    EXPECT_TRUE(r3.IsOk());
 }
 
 // ===========================================================================
 // DestroyAll destroys all buffers
 // ===========================================================================
 
-void TestDestroyAllDestroysAllBuffers() {
+TEST(GpuMeshCache, DestroyAllDestroysAllBuffers) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuMeshCache cache(device, *bridge);
@@ -153,77 +152,77 @@ void TestDestroyAllDestroysAllBuffers() {
     auto handle2 = ResourceHandle<MeshResource>{2, 1};
 
     auto r1 = cache.GetOrUpload(handle1, mesh);
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
     auto r2 = cache.GetOrUpload(handle2, mesh);
-    assert(r2.IsOk());
-    assert(cache.GetEntryCount() == 2);
+    EXPECT_TRUE(r2.IsOk());
+    EXPECT_TRUE(cache.GetEntryCount() == 2);
 
     cache.DestroyAll();
 
     // Check that buffers were destroyed
-    assert(device.GetDestroyedCount() >= 2);
-    assert(cache.GetEntryCount() == 0);
-    assert(!cache.HasEntry(handle1));
-    assert(!cache.HasEntry(handle2));
+    EXPECT_TRUE(device.GetDestroyedCount() >= 2);
+    EXPECT_TRUE(cache.GetEntryCount() == 0);
+    EXPECT_TRUE(!cache.HasEntry(handle1));
+    EXPECT_TRUE(!cache.HasEntry(handle2));
 }
 
 // ===========================================================================
 // HasEntry returns correct results
 // ===========================================================================
 
-void TestHasEntryCorrectness() {
+TEST(GpuMeshCache, HasEntryCorrectness) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuMeshCache cache(device, *bridge);
 
     auto handle = ResourceHandle<MeshResource>{1, 1};
-    assert(!cache.HasEntry(handle));
+    EXPECT_TRUE(!cache.HasEntry(handle));
 
     auto mesh = MakeTriangleMesh();
     auto r = cache.GetOrUpload(handle, mesh);
-    assert(r.IsOk());
-    assert(cache.HasEntry(handle));
+    EXPECT_TRUE(r.IsOk());
+    EXPECT_TRUE(cache.HasEntry(handle));
 
     // Different handle should not be found
     auto otherHandle = ResourceHandle<MeshResource>{2, 1};
-    assert(!cache.HasEntry(otherHandle));
+    EXPECT_TRUE(!cache.HasEntry(otherHandle));
 
     // Handle with same index but different generation
     auto diffGenHandle = ResourceHandle<MeshResource>{1, 2};
-    assert(!cache.HasEntry(diffGenHandle));
+    EXPECT_TRUE(!cache.HasEntry(diffGenHandle));
 }
 
 // ===========================================================================
 // GetEntryCount returns correct count
 // ===========================================================================
 
-void TestGetEntryCount() {
+TEST(GpuMeshCache, GetEntryCount) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuMeshCache cache(device, *bridge);
 
-    assert(cache.GetEntryCount() == 0);
+    EXPECT_TRUE(cache.GetEntryCount() == 0);
 
     auto mesh = MakeTriangleMesh();
 
     auto r1 = cache.GetOrUpload(ResourceHandle<MeshResource>{1, 1}, mesh);
-    assert(r1.IsOk());
-    assert(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(r1.IsOk());
+    EXPECT_TRUE(cache.GetEntryCount() == 1);
 
     auto r2 = cache.GetOrUpload(ResourceHandle<MeshResource>{2, 1}, mesh);
-    assert(r2.IsOk());
-    assert(cache.GetEntryCount() == 2);
+    EXPECT_TRUE(r2.IsOk());
+    EXPECT_TRUE(cache.GetEntryCount() == 2);
 
     auto r3 = cache.GetOrUpload(ResourceHandle<MeshResource>{3, 1}, mesh);
-    assert(r3.IsOk());
-    assert(cache.GetEntryCount() == 3);
+    EXPECT_TRUE(r3.IsOk());
+    EXPECT_TRUE(cache.GetEntryCount() == 3);
 }
 
 // ===========================================================================
 // GpuMeshCache is non-copyable, non-movable
 // ===========================================================================
 
-void TestGpuMeshCacheNonCopyableNonMovable() {
+TEST(GpuMeshCache, GpuMeshCacheNonCopyableNonMovable) {
     static_assert(!std::is_copy_constructible_v<duct::scene_renderer::GpuMeshCache>);
     static_assert(!std::is_copy_assignable_v<duct::scene_renderer::GpuMeshCache>);
     static_assert(!std::is_move_constructible_v<duct::scene_renderer::GpuMeshCache>);
@@ -231,14 +230,3 @@ void TestGpuMeshCacheNonCopyableNonMovable() {
 }
 
 } // namespace
-
-int main() {
-    TestCacheMissCallsUpload();
-    TestCacheHitDoesNotUploadAgain();
-    TestUploadFailureLeavesCacheUnchanged();
-    TestDestroyAllDestroysAllBuffers();
-    TestHasEntryCorrectness();
-    TestGetEntryCount();
-    TestGpuMeshCacheNonCopyableNonMovable();
-    return 0;
-}

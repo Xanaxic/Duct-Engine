@@ -8,27 +8,58 @@
 #include "engine/resource/resource_types/texture_resource.h"
 #include "tools/asset_importer/material_asset_output.h"
 
+#include <gtest/gtest.h>
+
 #include <array>
-#include <cassert>
+
 #include <cstdint>
+
 #include <cstdio>
+
+#include <cstdlib>
+
 #include <cstring>
+
 #include <filesystem>
+
 #include <fstream>
+
 #include <span>
+
 #include <string>
+
 #include <vector>
 
 #ifdef _WIN32
+
 #include <process.h>
 #else
+
 #include <sys/wait.h>
+
 #include <unistd.h>
 #endif
 
 namespace {
 
 std::filesystem::path gImporterExe;
+
+auto ReadImporterExeEnv() -> std::string {
+#ifdef _WIN32
+    char* value = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&value, &length, "DUCT_TEST_IMPORTER_EXE") != 0 || value == nullptr) {
+        return {};
+    }
+
+    std::string result(value, length > 0 ? length - 1 : 0);
+    std::free(value);
+    return result;
+#else
+    const char* value = std::getenv("DUCT_TEST_IMPORTER_EXE");
+    return value != nullptr ? std::string(value) : std::string{};
+#endif
+}
 
 auto GetProcessIdForTempDir() -> int {
 #ifdef _WIN32
@@ -56,13 +87,13 @@ void RemoveTempDir(const std::filesystem::path& dir) {
 
 auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
-    assert(file);
+    EXPECT_TRUE(file);
     const auto size = file.tellg();
-    assert(size >= 0);
+    EXPECT_TRUE(size >= 0);
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
     file.seekg(0);
     file.read(reinterpret_cast<char*>(bytes.data()), size);
-    assert(file.good());
+    EXPECT_TRUE(file.good());
     return bytes;
 }
 
@@ -180,9 +211,9 @@ void WriteMinimalBmp(const std::filesystem::path& path, int w, int h, unsigned c
     }
 
     std::ofstream f(path, std::ios::out | std::ios::binary | std::ios::trunc);
-    assert(f);
+    EXPECT_TRUE(f);
     f.write(reinterpret_cast<const char*>(bmp.data()), static_cast<std::streamsize>(bmp.size()));
-    assert(f.good());
+    EXPECT_TRUE(f.good());
 }
 
 // Triangle binary buffer (shared by glTF writers).
@@ -243,9 +274,9 @@ void WriteGlb(const std::filesystem::path& path, const std::string& json,
     glb.insert(glb.end(), bin.begin(), bin.end());
 
     std::ofstream f(path, std::ios::out | std::ios::binary | std::ios::trunc);
-    assert(f);
+    EXPECT_TRUE(f);
     f.write(reinterpret_cast<const char*>(glb.data()), static_cast<std::streamsize>(glb.size()));
-    assert(f.good());
+    EXPECT_TRUE(f.good());
 }
 
 // Minimal .glb with a triangle mesh, one material, and a texture reference.
@@ -311,14 +342,14 @@ static void TestI1_ImportWithTextureProducesSidecars() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     // All three output files must exist.
-    assert(std::filesystem::exists(meshPath));
+    EXPECT_TRUE(std::filesystem::exists(meshPath));
     auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
-    assert(std::filesystem::exists(texPath));
-    assert(std::filesystem::exists(matPath));
+    EXPECT_TRUE(std::filesystem::exists(texPath));
+    EXPECT_TRUE(std::filesystem::exists(matPath));
 
     RemoveTempDir(tempDir);
 }
@@ -335,20 +366,20 @@ static void TestI2_DuctTextureValid() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.5f, 0.5f, 0.5f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
-    assert(std::filesystem::exists(texPath));
+    EXPECT_TRUE(std::filesystem::exists(texPath));
 
     auto texBytes = ReadBinaryFile(texPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(texBytes);
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
 
     auto texture = std::move(loadResult).Unwrap();
-    assert(texture.GetWidth() > 0);
-    assert(texture.GetHeight() > 0);
-    assert(texture.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
+    EXPECT_TRUE(texture.GetWidth() > 0);
+    EXPECT_TRUE(texture.GetHeight() > 0);
+    EXPECT_TRUE(texture.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
 
     RemoveTempDir(tempDir);
 }
@@ -366,22 +397,22 @@ static void TestI3_DuctMaterialValid() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", factor);
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
-    assert(std::filesystem::exists(matPath));
+    EXPECT_TRUE(std::filesystem::exists(matPath));
 
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
 
     auto material = std::move(loadResult).Unwrap();
     const auto& albedo = material.GetAlbedoFactor();
-    assert(albedo.x == factor[0]);
-    assert(albedo.y == factor[1]);
-    assert(albedo.z == factor[2]);
-    assert(albedo.w == factor[3]);
+    EXPECT_TRUE(albedo.x == factor[0]);
+    EXPECT_TRUE(albedo.y == factor[1]);
+    EXPECT_TRUE(albedo.z == factor[2]);
+    EXPECT_TRUE(albedo.w == factor[3]);
 
     RemoveTempDir(tempDir);
 }
@@ -397,21 +428,21 @@ static void TestI4_NoTextureUriProducesNullAlbedo() {
     WriteMinimalGlbNoTexture(glbPath, {0.5f, 0.5f, 0.5f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
-    assert(std::filesystem::exists(meshPath));
+    EXPECT_TRUE(std::filesystem::exists(meshPath));
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
-    assert(std::filesystem::exists(matPath));
+    EXPECT_TRUE(std::filesystem::exists(matPath));
 
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
 
     auto material = std::move(loadResult).Unwrap();
     // No albedo texture means AssetId should be null.
-    assert(material.GetAlbedoMap().IsNull());
-    assert(material.GetAlbedoMap().assetId.IsNull());
+    EXPECT_TRUE(material.GetAlbedoMap().IsNull());
+    EXPECT_TRUE(material.GetAlbedoMap().assetId.IsNull());
 
     RemoveTempDir(tempDir);
 }
@@ -428,12 +459,12 @@ static void TestI5_ResourceRegistryLoadChain() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
-    assert(std::filesystem::exists(texPath));
-    assert(std::filesystem::exists(matPath));
+    EXPECT_TRUE(std::filesystem::exists(texPath));
+    EXPECT_TRUE(std::filesystem::exists(matPath));
 
     // Setup VFS.
     duct::io::VFS vfs;
@@ -442,7 +473,7 @@ static void TestI5_ResourceRegistryLoadChain() {
         mount.virtualRoot = "/test/";
         mount.physicalRoot = tempDir;
         auto mountResult = vfs.Mount(mount);
-        assert(mountResult.IsOk());
+        EXPECT_TRUE(mountResult.IsOk());
     }
 
     duct::resource::ResourceRegistry registry(vfs);
@@ -450,13 +481,13 @@ static void TestI5_ResourceRegistryLoadChain() {
     // Load MeshResource.
     {
         auto loadResult = registry.Load<duct::resource::MeshResource>("/test/test.ductmesh");
-        assert(loadResult.IsOk());
+        EXPECT_TRUE(loadResult.IsOk());
         auto handle = std::move(loadResult).Unwrap();
         auto getResult = registry.Get<duct::resource::MeshResource>(handle);
-        assert(getResult.IsOk());
+        EXPECT_TRUE(getResult.IsOk());
         auto& mesh = std::move(getResult).Unwrap().get();
-        assert(mesh.GetVertexCount() > 0);
-        assert(mesh.GetIndexCount() > 0);
+        EXPECT_TRUE(mesh.GetVertexCount() > 0);
+        EXPECT_TRUE(mesh.GetIndexCount() > 0);
     }
 
     // Determine relative sidecar paths (on Windows, relative() may produce backslashes).
@@ -468,13 +499,13 @@ static void TestI5_ResourceRegistryLoadChain() {
                 c = '/';
         }
         auto loadResult = registry.Load<duct::resource::TextureResource>(vfsTexPath);
-        assert(loadResult.IsOk());
+        EXPECT_TRUE(loadResult.IsOk());
         auto handle = std::move(loadResult).Unwrap();
         auto getResult = registry.Get<duct::resource::TextureResource>(handle);
-        assert(getResult.IsOk());
+        EXPECT_TRUE(getResult.IsOk());
         auto& tex = std::move(getResult).Unwrap().get();
-        assert(tex.GetWidth() > 0);
-        assert(tex.GetHeight() > 0);
+        EXPECT_TRUE(tex.GetWidth() > 0);
+        EXPECT_TRUE(tex.GetHeight() > 0);
     }
 
     // Load MaterialResource.
@@ -486,10 +517,10 @@ static void TestI5_ResourceRegistryLoadChain() {
                 c = '/';
         }
         auto loadResult = registry.Load<duct::resource::MaterialResource>(vfsMatPath);
-        assert(loadResult.IsOk());
+        EXPECT_TRUE(loadResult.IsOk());
         auto handle = std::move(loadResult).Unwrap();
         auto getResult = registry.Get<duct::resource::MaterialResource>(handle);
-        assert(getResult.IsOk());
+        EXPECT_TRUE(getResult.IsOk());
     }
 
     RemoveTempDir(tempDir);
@@ -503,12 +534,12 @@ static void TestI6_AssetRegistryWithGuidIds() {
     duct::core::AssetId matId{0x1000000000000003ULL, 0x2000000000000003ULL};
 
     // IDs must be non-null and distinct.
-    assert(!meshId.IsNull());
-    assert(!texId.IsNull());
-    assert(!matId.IsNull());
-    assert(!(meshId == texId));
-    assert(!(meshId == matId));
-    assert(!(texId == matId));
+    EXPECT_TRUE(!meshId.IsNull());
+    EXPECT_TRUE(!texId.IsNull());
+    EXPECT_TRUE(!matId.IsNull());
+    EXPECT_TRUE(!(meshId == texId));
+    EXPECT_TRUE(!(meshId == matId));
+    EXPECT_TRUE(!(texId == matId));
 
     // Type hashes from ResourceTraits.
     auto meshHash = duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash();
@@ -519,53 +550,53 @@ static void TestI6_AssetRegistryWithGuidIds() {
     duct::resource::AssetRegistry registry;
     {
         auto r = registry.RegisterAsset(meshId, "/assets/model.ductmesh", meshHash);
-        assert(r.IsOk());
+        EXPECT_TRUE(r.IsOk());
     }
     {
         auto r = registry.RegisterAsset(texId, "/assets/model_0.ducttexture", texHash);
-        assert(r.IsOk());
+        EXPECT_TRUE(r.IsOk());
     }
     {
         auto r = registry.RegisterAsset(matId, "/assets/model_0.ductmaterial", matHash);
-        assert(r.IsOk());
+        EXPECT_TRUE(r.IsOk());
     }
-    assert(registry.GetEntryCount() == 3);
+    EXPECT_TRUE(registry.GetEntryCount() == 3);
 
     // Verify GetPath returns correct paths.
     {
         auto pathResult = registry.GetPath(meshId);
-        assert(pathResult.IsOk());
+        EXPECT_TRUE(pathResult.IsOk());
         std::string_view p = std::move(pathResult).Unwrap();
-        assert(p == "/assets/model.ductmesh");
+        EXPECT_TRUE(p == "/assets/model.ductmesh");
     }
     {
         auto pathResult = registry.GetPath(texId);
-        assert(pathResult.IsOk());
+        EXPECT_TRUE(pathResult.IsOk());
         std::string_view p = std::move(pathResult).Unwrap();
-        assert(p == "/assets/model_0.ducttexture");
+        EXPECT_TRUE(p == "/assets/model_0.ducttexture");
     }
     {
         auto pathResult = registry.GetPath(matId);
-        assert(pathResult.IsOk());
+        EXPECT_TRUE(pathResult.IsOk());
         std::string_view p = std::move(pathResult).Unwrap();
-        assert(p == "/assets/model_0.ductmaterial");
+        EXPECT_TRUE(p == "/assets/model_0.ductmaterial");
     }
 
     // Verify GetRegisteredTypeHash returns correct type hashes.
     {
         auto hashResult = registry.GetRegisteredTypeHash(meshId);
-        assert(hashResult.IsOk());
-        assert(std::move(hashResult).Unwrap() == meshHash);
+        EXPECT_TRUE(hashResult.IsOk());
+        EXPECT_TRUE(std::move(hashResult).Unwrap() == meshHash);
     }
     {
         auto hashResult = registry.GetRegisteredTypeHash(texId);
-        assert(hashResult.IsOk());
-        assert(std::move(hashResult).Unwrap() == texHash);
+        EXPECT_TRUE(hashResult.IsOk());
+        EXPECT_TRUE(std::move(hashResult).Unwrap() == texHash);
     }
     {
         auto hashResult = registry.GetRegisteredTypeHash(matId);
-        assert(hashResult.IsOk());
-        assert(std::move(hashResult).Unwrap() == matHash);
+        EXPECT_TRUE(hashResult.IsOk());
+        EXPECT_TRUE(std::move(hashResult).Unwrap() == matHash);
     }
 }
 
@@ -588,18 +619,18 @@ static void TestI7_ExistingSidecarRejectedWithoutForce() {
     }
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode != 0);
+    EXPECT_TRUE(exitCode != 0);
 
     // Sidecar should still contain junk (not overwritten).
     {
         std::ifstream existing(texPath);
         std::string content;
         existing >> content;
-        assert(content == "existing_sidecar");
+        EXPECT_TRUE(content == "existing_sidecar");
     }
 
     // Mesh output should not exist (importer exited non-zero before writing).
-    assert(!std::filesystem::exists(meshPath));
+    EXPECT_TRUE(!std::filesystem::exists(meshPath));
 
     // No .tmp files left behind.
     auto tempMeshPath = meshPath;
@@ -608,9 +639,9 @@ static void TestI7_ExistingSidecarRejectedWithoutForce() {
     tempTexPath += ".tmp";
     auto tempMatPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
     tempMatPath += ".tmp";
-    assert(!std::filesystem::exists(tempMeshPath));
-    assert(!std::filesystem::exists(tempTexPath));
-    assert(!std::filesystem::exists(tempMatPath));
+    EXPECT_TRUE(!std::filesystem::exists(tempMeshPath));
+    EXPECT_TRUE(!std::filesystem::exists(tempTexPath));
+    EXPECT_TRUE(!std::filesystem::exists(tempMatPath));
 
     RemoveTempDir(tempDir);
 }
@@ -647,26 +678,26 @@ static void TestI8_ForceOverwritesAllOutputs() {
     const int exitCode = RunImporter(std::vector<std::string>{
         "--input", glbPath.string(), "--output", meshPath.string(), "--asset-db",
         (tempDir / "project.ductassets").string(), "--force"});
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     // All files should now be valid (LoadFromBytes succeeds for each).
     {
         auto bytes = ReadBinaryFile(meshPath);
         auto result =
             duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
-        assert(result.IsOk());
+        EXPECT_TRUE(result.IsOk());
     }
     {
         auto bytes = ReadBinaryFile(texPath);
         auto result =
             duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-        assert(result.IsOk());
+        EXPECT_TRUE(result.IsOk());
     }
     {
         auto bytes = ReadBinaryFile(matPath);
         auto result =
             duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-        assert(result.IsOk());
+        EXPECT_TRUE(result.IsOk());
     }
 
     RemoveTempDir(tempDir);
@@ -686,46 +717,46 @@ static void TestI9_UriResolutionSafety() {
     {
         auto result =
             duct::asset_importer::ResolveTextureUriToFile(dummyFile, "data:image/png;base64,abc");
-        assert(result.IsErr());
-        assert(std::string(result.GetMessage()).find("data: URIs") != std::string::npos);
+        EXPECT_TRUE(result.IsErr());
+        EXPECT_TRUE(std::string(result.GetMessage()).find("data: URIs") != std::string::npos);
     }
 
     // Reject embedded texture references (e.g. "*0").
     {
         auto result = duct::asset_importer::ResolveTextureUriToFile(dummyFile, "*0");
-        assert(result.IsErr());
+        EXPECT_TRUE(result.IsErr());
     }
 
     // Reject absolute paths.
     {
         auto result = duct::asset_importer::ResolveTextureUriToFile(dummyFile, "/etc/passwd");
-        assert(result.IsErr());
+        EXPECT_TRUE(result.IsErr());
     }
 
     // Reject path traversal.
     {
         auto result = duct::asset_importer::ResolveTextureUriToFile(dummyFile, "../outside.bmp");
-        assert(result.IsErr());
+        EXPECT_TRUE(result.IsErr());
     }
 
     // Reject percent-encoded traversal.
     {
         auto result =
             duct::asset_importer::ResolveTextureUriToFile(dummyFile, "%2e%2e/outside.bmp");
-        assert(result.IsErr());
+        EXPECT_TRUE(result.IsErr());
     }
 
     // Reject URI schemes like http://.
     {
         auto result =
             duct::asset_importer::ResolveTextureUriToFile(dummyFile, "http://evil.com/texture.png");
-        assert(result.IsErr());
+        EXPECT_TRUE(result.IsErr());
     }
 
     // Reject empty URI.
     {
         auto result = duct::asset_importer::ResolveTextureUriToFile(dummyFile, "");
-        assert(result.IsErr());
+        EXPECT_TRUE(result.IsErr());
     }
 
     RemoveTempDir(tempDir);
@@ -753,25 +784,25 @@ static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
         importResult.materialSlots.push_back(std::move(slot));
 
         auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
-        assert(assetDatabaseResult.IsOk());
+        EXPECT_TRUE(assetDatabaseResult.IsOk());
         auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
         const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
         auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
             importResult, inputPath, meshPath, sourceHash,
             duct::asset_importer::kDefaultImporterProfile, assetDatabase);
-        assert(sidecarResult.IsOk());
+        EXPECT_TRUE(sidecarResult.IsOk());
         auto sidecars = std::move(sidecarResult).Unwrap();
-        assert(sidecars.plans.size() == 1);
-        assert(sidecars.assetInfos.size() == 1);
-        assert(sidecars.assetInfos[0].kind == duct::resource::ManifestAssetKind::Material);
-        assert(!sidecars.warnings.empty());
+        EXPECT_TRUE(sidecars.plans.size() == 1);
+        EXPECT_TRUE(sidecars.assetInfos.size() == 1);
+        EXPECT_TRUE(sidecars.assetInfos[0].kind == duct::resource::ManifestAssetKind::Material);
+        EXPECT_TRUE(!sidecars.warnings.empty());
 
         auto loadResult =
             duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(
                 sidecars.plans[0].bytes);
-        assert(loadResult.IsOk());
+        EXPECT_TRUE(loadResult.IsOk());
         auto material = std::move(loadResult).Unwrap();
-        assert(material.GetAlbedoMap().assetId.IsNull());
+        EXPECT_TRUE(material.GetAlbedoMap().assetId.IsNull());
     }
 
     RemoveTempDir(tempDir);
@@ -787,13 +818,13 @@ static void TestI10_MissingExternalTextureFailsWithoutPartialOutputs() {
     WriteMinimalGlbWithTexture(glbPath, "missing.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode != 0);
+    EXPECT_TRUE(exitCode != 0);
 
     auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
-    assert(!std::filesystem::exists(meshPath));
-    assert(!std::filesystem::exists(texPath));
-    assert(!std::filesystem::exists(matPath));
+    EXPECT_TRUE(!std::filesystem::exists(meshPath));
+    EXPECT_TRUE(!std::filesystem::exists(texPath));
+    EXPECT_TRUE(!std::filesystem::exists(matPath));
 
     auto tempMeshPath = meshPath;
     tempMeshPath += ".tmp";
@@ -801,19 +832,20 @@ static void TestI10_MissingExternalTextureFailsWithoutPartialOutputs() {
     tempTexPath += ".tmp";
     auto tempMatPath = matPath;
     tempMatPath += ".tmp";
-    assert(!std::filesystem::exists(tempMeshPath));
-    assert(!std::filesystem::exists(tempTexPath));
-    assert(!std::filesystem::exists(tempMatPath));
+    EXPECT_TRUE(!std::filesystem::exists(tempMeshPath));
+    EXPECT_TRUE(!std::filesystem::exists(tempTexPath));
+    EXPECT_TRUE(!std::filesystem::exists(tempMatPath));
 
     RemoveTempDir(tempDir);
 }
 
 } // namespace
 
-auto main(int argc, char** argv) -> int {
-    assert(argc == 2);
-    gImporterExe = argv[1];
-    assert(std::filesystem::exists(gImporterExe));
+TEST(ImporterTexturedMaterialIntegration, RunsAllCases) {
+    const std::string importerExe = ReadImporterExeEnv();
+    ASSERT_FALSE(importerExe.empty()) << "DUCT_TEST_IMPORTER_EXE must point to duct_asset_importer";
+    gImporterExe = importerExe;
+    ASSERT_TRUE(std::filesystem::exists(gImporterExe)) << gImporterExe.string();
 
     TestI1_ImportWithTextureProducesSidecars();
     TestI2_DuctTextureValid();
@@ -826,5 +858,4 @@ auto main(int argc, char** argv) -> int {
     TestI9_UriResolutionSafety();
     TestI10_MissingExternalTextureFailsWithoutPartialOutputs();
     TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial();
-    return 0;
 }

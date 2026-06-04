@@ -1,12 +1,12 @@
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_sinks.h"
 
-#include <cassert>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <string>
 
-int main() {
+TEST(Log, MigratedCases) {
     const std::string testLogPath = "duct_engine_test.log";
 
     duct::log::Shutdown();
@@ -25,16 +25,13 @@ int main() {
     duct::log::Shutdown();
 
     std::ifstream stream(testLogPath);
-    assert(stream.is_open());
-
+    EXPECT_TRUE(stream.is_open());
     const std::string content((std::istreambuf_iterator<char>(stream)),
-        std::istreambuf_iterator<char>());
+                              std::istreambuf_iterator<char>());
 
-    assert(content.find("Hello Duct") != std::string::npos);
-    assert(content.find("Visible 2") != std::string::npos);
-    assert(content.find("Hidden 1") == std::string::npos);
-
+    EXPECT_TRUE(content.find("Hello Duct") != std::string::npos);
+    EXPECT_TRUE(content.find("Visible 2") != std::string::npos);
+    EXPECT_TRUE(content.find("Hidden 1") == std::string::npos);
     stream.close();
     std::filesystem::remove(testLogPath);
-    return 0;
 }

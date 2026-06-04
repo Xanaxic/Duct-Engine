@@ -4,23 +4,23 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 #include <string>
 
 using namespace duct;
 
-static void TestCreateEntityAddsSceneComponents() {
+TEST(SceneWorld, CreateEntityAddsSceneComponents) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto entity = sceneWorld.CreateEntity();
-    assert(world.IsEntityValid(entity));
-    assert(world.HasComponent<scene::Transform>(entity));
-    assert(world.HasComponent<scene::LocalToWorld>(entity));
-    assert(world.HasComponent<scene::TransformDirty>(entity));
+    ASSERT_TRUE(world.IsEntityValid(entity));
+    ASSERT_TRUE(world.HasComponent<scene::Transform>(entity));
+    ASSERT_TRUE(world.HasComponent<scene::LocalToWorld>(entity));
+    ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(entity));
 }
 
-static void TestSetParentAndGetParent() {
+TEST(SceneWorld, SetParentAndGetParent) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
@@ -28,59 +28,59 @@ static void TestSetParentAndGetParent() {
     auto child = sceneWorld.CreateEntity();
 
     auto result = sceneWorld.SetParent(child, parent);
-    assert(result.IsOk());
+    ASSERT_TRUE(result.IsOk());
 
     auto gotParent = sceneWorld.GetParent(child);
-    assert(gotParent.has_value());
-    assert(gotParent.value() == parent);
+    ASSERT_TRUE(gotParent.has_value());
+    ASSERT_TRUE(gotParent.value() == parent);
 
     auto children = sceneWorld.GetChildren(parent);
-    assert(children.size() == 1);
-    assert(children[0] == child);
+    ASSERT_TRUE(children.size() == 1);
+    ASSERT_TRUE(children[0] == child);
 }
 
-static void TestClearParent() {
+TEST(SceneWorld, ClearParent) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity();
     auto child = sceneWorld.CreateEntity();
 
-    assert(sceneWorld.SetParent(child, parent).IsOk());
-    assert(sceneWorld.ClearParent(child).IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(sceneWorld.ClearParent(child).IsOk());
 
     auto gotParent = sceneWorld.GetParent(child);
-    assert(!gotParent.has_value());
+    ASSERT_TRUE(!gotParent.has_value());
 
     auto children = sceneWorld.GetChildren(parent);
-    assert(children.empty());
+    ASSERT_TRUE(children.empty());
 }
 
-static void TestClearParentMarksChildDirty() {
+TEST(SceneWorld, ClearParentMarksChildDirty) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity();
     auto child = sceneWorld.CreateEntity();
 
-    assert(sceneWorld.SetParent(child, parent).IsOk());
-    assert(world.RemoveComponent<scene::TransformDirty>(child).IsOk());
-    assert(!world.HasComponent<scene::TransformDirty>(child));
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(world.RemoveComponent<scene::TransformDirty>(child).IsOk());
+    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(child));
 
-    assert(sceneWorld.ClearParent(child).IsOk());
-    assert(world.HasComponent<scene::TransformDirty>(child));
+    ASSERT_TRUE(sceneWorld.ClearParent(child).IsOk());
+    ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(child));
 }
 
-static void TestSelfParentRejected() {
+TEST(SceneWorld, SelfParentRejected) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto e = sceneWorld.CreateEntity();
     auto result = sceneWorld.SetParent(e, e);
-    assert(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
 }
 
-static void TestAncestorCycleRejected() {
+TEST(SceneWorld, AncestorCycleRejected) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
@@ -88,57 +88,57 @@ static void TestAncestorCycleRejected() {
     auto parent = sceneWorld.CreateEntity();
     auto child = sceneWorld.CreateEntity();
 
-    assert(sceneWorld.SetParent(parent, grandparent).IsOk());
-    assert(sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(parent, grandparent).IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
 
     // grandparent as child of child should fail
     auto result = sceneWorld.SetParent(grandparent, child);
-    assert(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
 }
 
-static void TestDestroyCascadesChildren() {
+TEST(SceneWorld, DestroyCascadesChildren) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity();
     auto child = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
 
-    assert(sceneWorld.DestroyEntity(parent).IsOk());
-    assert(!world.IsEntityValid(parent));
-    assert(!world.IsEntityValid(child));
+    ASSERT_TRUE(sceneWorld.DestroyEntity(parent).IsOk());
+    ASSERT_TRUE(!world.IsEntityValid(parent));
+    ASSERT_TRUE(!world.IsEntityValid(child));
 }
 
-static void TestDestroyRemovesChildFromParent() {
+TEST(SceneWorld, DestroyRemovesChildFromParent) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto parent = sceneWorld.CreateEntity();
     auto child = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
 
-    assert(sceneWorld.DestroyEntity(child).IsOk());
-    assert(world.IsEntityValid(parent));
-    assert(!world.IsEntityValid(child));
+    ASSERT_TRUE(sceneWorld.DestroyEntity(child).IsOk());
+    ASSERT_TRUE(world.IsEntityValid(parent));
+    ASSERT_TRUE(!world.IsEntityValid(child));
 
     auto children = sceneWorld.GetChildren(parent);
-    assert(children.empty());
+    ASSERT_TRUE(children.empty());
 }
 
-static void TestSetNameAndGetName() {
+TEST(SceneWorld, SetNameAndGetName) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto e = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetName(e, "TestEntity").IsOk());
-    assert(sceneWorld.GetName(e) == "TestEntity");
+    ASSERT_TRUE(sceneWorld.SetName(e, "TestEntity").IsOk());
+    ASSERT_TRUE(sceneWorld.GetName(e) == "TestEntity");
 
     // Update name
-    assert(sceneWorld.SetName(e, "Renamed").IsOk());
-    assert(sceneWorld.GetName(e) == "Renamed");
+    ASSERT_TRUE(sceneWorld.SetName(e, "Renamed").IsOk());
+    ASSERT_TRUE(sceneWorld.GetName(e) == "Renamed");
 }
 
-static void TestFindByName() {
+TEST(SceneWorld, FindByName) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
@@ -146,92 +146,92 @@ static void TestFindByName() {
     auto e2 = sceneWorld.CreateEntity();
     auto e3 = sceneWorld.CreateEntity();
 
-    assert(sceneWorld.SetName(e1, "SharedName").IsOk());
-    assert(sceneWorld.SetName(e2, "SharedName").IsOk());
-    assert(sceneWorld.SetName(e3, "UniqueName").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(e1, "SharedName").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(e2, "SharedName").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(e3, "UniqueName").IsOk());
 
     auto matches = sceneWorld.FindByName("SharedName");
-    assert(matches.size() == 2);
+    ASSERT_TRUE(matches.size() == 2);
 
     auto unique = sceneWorld.FindByName("UniqueName");
-    assert(unique.size() == 1);
-    assert(unique[0] == e3);
+    ASSERT_TRUE(unique.size() == 1);
+    ASSERT_TRUE(unique[0] == e3);
 
     auto none = sceneWorld.FindByName("NonExistent");
-    assert(none.empty());
+    ASSERT_TRUE(none.empty());
 }
 
-static void TestTagSetAndFind() {
+TEST(SceneWorld, TagSetAndFind) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto e = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetTag(e, "Player").IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(e, "Player").IsOk());
 
     auto found = sceneWorld.FindByTag("Player");
-    assert(found.has_value());
-    assert(found.value() == e);
+    ASSERT_TRUE(found.has_value());
+    ASSERT_TRUE(found.value() == e);
 }
 
-static void TestTagDuplicateRejected() {
+TEST(SceneWorld, TagDuplicateRejected) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto e1 = sceneWorld.CreateEntity();
     auto e2 = sceneWorld.CreateEntity();
 
-    assert(sceneWorld.SetTag(e1, "UniqueTag").IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(e1, "UniqueTag").IsOk());
     auto result = sceneWorld.SetTag(e2, "UniqueTag");
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::AlreadyExists);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == ErrorCode::AlreadyExists);
 }
 
-static void TestStaleTagIndexAfterDirectRemove() {
+TEST(SceneWorld, StaleTagIndexAfterDirectRemove) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto oldEntity = sceneWorld.CreateEntity();
     auto newEntity = sceneWorld.CreateEntity();
 
-    assert(sceneWorld.SetTag(oldEntity, "ReusableTag").IsOk());
-    assert(world.RemoveComponent<scene::Tag>(oldEntity).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(oldEntity, "ReusableTag").IsOk());
+    ASSERT_TRUE(world.RemoveComponent<scene::Tag>(oldEntity).IsOk());
 
-    assert(!sceneWorld.FindByTag("ReusableTag").has_value());
-    assert(sceneWorld.SetTag(newEntity, "ReusableTag").IsOk());
+    ASSERT_TRUE(!sceneWorld.FindByTag("ReusableTag").has_value());
+    ASSERT_TRUE(sceneWorld.SetTag(newEntity, "ReusableTag").IsOk());
 
     auto found = sceneWorld.FindByTag("ReusableTag");
-    assert(found.has_value());
-    assert(found.value() == newEntity);
+    ASSERT_TRUE(found.has_value());
+    ASSERT_TRUE(found.value() == newEntity);
 }
 
-static void TestStaleTagIndexAfterDirectMutation() {
+TEST(SceneWorld, StaleTagIndexAfterDirectMutation) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto oldEntity = sceneWorld.CreateEntity();
     auto newEntity = sceneWorld.CreateEntity();
 
-    assert(sceneWorld.SetTag(oldEntity, "OriginalTag").IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(oldEntity, "OriginalTag").IsOk());
     auto& tag = world.GetComponent<scene::Tag>(oldEntity).Unwrap().get();
     tag.value = "MutatedTag";
 
-    assert(!sceneWorld.FindByTag("OriginalTag").has_value());
-    assert(sceneWorld.SetTag(newEntity, "OriginalTag").IsOk());
+    ASSERT_TRUE(!sceneWorld.FindByTag("OriginalTag").has_value());
+    ASSERT_TRUE(sceneWorld.SetTag(newEntity, "OriginalTag").IsOk());
 }
 
-static void TestTagEmptyStringRemovesTag() {
+TEST(SceneWorld, TagEmptyStringRemovesTag) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto e = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetTag(e, "TempTag").IsOk());
-    assert(sceneWorld.FindByTag("TempTag").has_value());
+    ASSERT_TRUE(sceneWorld.SetTag(e, "TempTag").IsOk());
+    ASSERT_TRUE(sceneWorld.FindByTag("TempTag").has_value());
 
-    assert(sceneWorld.SetTag(e, "").IsOk());
-    assert(!sceneWorld.FindByTag("TempTag").has_value());
+    ASSERT_TRUE(sceneWorld.SetTag(e, "").IsOk());
+    ASSERT_TRUE(!sceneWorld.FindByTag("TempTag").has_value());
 }
 
-static void TestRebuildIndicesDetectsDuplicates() {
+TEST(SceneWorld, RebuildIndicesDetectsDuplicates) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
@@ -239,8 +239,8 @@ static void TestRebuildIndicesDetectsDuplicates() {
     auto e2 = sceneWorld.CreateEntity();
 
     // Set tags through facade
-    assert(sceneWorld.SetTag(e1, "TagA").IsOk());
-    assert(sceneWorld.SetTag(e2, "TagB").IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(e1, "TagA").IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(e2, "TagB").IsOk());
 
     // Manually mutate Tag component to create duplicate
     auto& tagComp = world.GetComponent<scene::Tag>(e2).Unwrap().get();
@@ -248,39 +248,17 @@ static void TestRebuildIndicesDetectsDuplicates() {
 
     // RebuildIndices should detect the duplicate
     auto result = sceneWorld.RebuildIndices();
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::AlreadyExists);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == ErrorCode::AlreadyExists);
 }
 
-static void TestInvalidHandleReturnsError() {
+TEST(SceneWorld, InvalidHandleReturnsError) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
     auto nullH = ecs::EntityHandle::Null();
-    assert(sceneWorld.DestroyEntity(nullH).IsErr());
-    assert(sceneWorld.SetParent(nullH, nullH).IsErr());
-    assert(sceneWorld.SetName(nullH, "test").IsErr());
-    assert(sceneWorld.SetTag(nullH, "test").IsErr());
-}
-
-int main() {
-    TestCreateEntityAddsSceneComponents();
-    TestSetParentAndGetParent();
-    TestClearParent();
-    TestClearParentMarksChildDirty();
-    TestSelfParentRejected();
-    TestAncestorCycleRejected();
-    TestDestroyCascadesChildren();
-    TestDestroyRemovesChildFromParent();
-    TestSetNameAndGetName();
-    TestFindByName();
-    TestTagSetAndFind();
-    TestTagDuplicateRejected();
-    TestStaleTagIndexAfterDirectRemove();
-    TestStaleTagIndexAfterDirectMutation();
-    TestTagEmptyStringRemovesTag();
-    TestRebuildIndicesDetectsDuplicates();
-    TestInvalidHandleReturnsError();
-
-    return 0;
+    ASSERT_TRUE(sceneWorld.DestroyEntity(nullH).IsErr());
+    ASSERT_TRUE(sceneWorld.SetParent(nullH, nullH).IsErr());
+    ASSERT_TRUE(sceneWorld.SetName(nullH, "test").IsErr());
+    ASSERT_TRUE(sceneWorld.SetTag(nullH, "test").IsErr());
 }

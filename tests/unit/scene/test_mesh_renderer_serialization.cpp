@@ -8,13 +8,13 @@
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/binary_writer.h"
 
-#include <cassert>
 #include <cstddef>
+#include <gtest/gtest.h>
 
-static void TestMeshRendererBinaryRoundtrip() {
+TEST(MeshRendererSerialization, MeshRendererBinaryRoundtrip) {
     duct::core::TypeRegistry typeRegistry;
     duct::serial::ReflectionRegistry refReg(typeRegistry);
-    assert(duct::scene::MeshRenderer::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(duct::scene::MeshRenderer::RegisterReflection(refReg).IsOk());
 
     duct::scene::MeshRenderer original;
     original.meshRef.assetId = duct::core::AssetId{100, 200};
@@ -24,26 +24,26 @@ static void TestMeshRendererBinaryRoundtrip() {
     // Write
     duct::serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&original, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&original, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
     auto blob = writer.EndDocument();
-    assert(!blob.empty());
+    ASSERT_TRUE(!blob.empty());
 
     // Read
     duct::serial::BinaryReader reader(typeRegistry);
-    assert(reader.BeginDocument(blob).IsOk());
+    ASSERT_TRUE(reader.BeginDocument(blob).IsOk());
     duct::scene::MeshRenderer loaded;
-    assert(reader.ReadObject(&loaded, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
-    assert(reader.ValidateChecksum().IsOk());
+    ASSERT_TRUE(reader.ReadObject(&loaded, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(reader.ValidateChecksum().IsOk());
 
-    assert((loaded.meshRef.assetId == duct::core::AssetId{100, 200}));
-    assert((loaded.materialRef.assetId == duct::core::AssetId{300, 400}));
-    assert(loaded.visible == false);
+    ASSERT_TRUE((loaded.meshRef.assetId == duct::core::AssetId{100, 200}));
+    ASSERT_TRUE((loaded.materialRef.assetId == duct::core::AssetId{300, 400}));
+    ASSERT_TRUE(loaded.visible == false);
 }
 
-static void TestMeshRendererCacheNotSerialized() {
+TEST(MeshRendererSerialization, MeshRendererCacheNotSerialized) {
     duct::core::TypeRegistry typeRegistry;
     duct::serial::ReflectionRegistry refReg(typeRegistry);
-    assert(duct::scene::MeshRenderer::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(duct::scene::MeshRenderer::RegisterReflection(refReg).IsOk());
 
     duct::scene::MeshRenderer original;
     original.meshRef.assetId = duct::core::AssetId{1, 1};
@@ -53,22 +53,23 @@ static void TestMeshRendererCacheNotSerialized() {
 
     duct::serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&original, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&original, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
     auto blob = writer.EndDocument();
 
     duct::serial::BinaryReader reader(typeRegistry);
-    assert(reader.BeginDocument(blob).IsOk());
+    ASSERT_TRUE(reader.BeginDocument(blob).IsOk());
     duct::scene::MeshRenderer loaded;
-    assert(reader.ReadObject(&loaded, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&loaded, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
 
-    // AssetIds should survive, but both caches must be null (cleared by memset in ReadPropertyValue)
-    assert((loaded.meshRef.assetId == duct::core::AssetId{1, 1}));
-    assert(loaded.meshRef.GetCachedHandle().IsNull());
-    assert((loaded.materialRef.assetId == duct::core::AssetId{2, 2}));
-    assert(loaded.materialRef.GetCachedHandle().IsNull());
+    // AssetIds should survive, but both caches must be null (cleared by memset in
+    // ReadPropertyValue)
+    ASSERT_TRUE((loaded.meshRef.assetId == duct::core::AssetId{1, 1}));
+    ASSERT_TRUE(loaded.meshRef.GetCachedHandle().IsNull());
+    ASSERT_TRUE((loaded.materialRef.assetId == duct::core::AssetId{2, 2}));
+    ASSERT_TRUE(loaded.materialRef.GetCachedHandle().IsNull());
 }
 
-static void TestSceneSaveLoadWithMeshRenderer() {
+TEST(MeshRendererSerialization, SceneSaveLoadWithMeshRenderer) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
@@ -79,41 +80,41 @@ static void TestSceneSaveLoadWithMeshRenderer() {
     t.position = duct::math::float3{1.0f, 2.0f, 3.0f};
 
     auto addResult = world.AddComponent<duct::scene::MeshRenderer>(e);
-    assert(addResult.IsOk());
+    ASSERT_TRUE(addResult.IsOk());
     auto& mr = addResult.Unwrap().get();
     mr.meshRef.assetId = duct::core::AssetId{10, 20};
     mr.materialRef.assetId = duct::core::AssetId{30, 40};
     mr.visible = false;
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     duct::ecs::World world2;
     duct::scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     std::size_t found = 0;
     world2.ForEachEntityWith<const duct::scene::Transform>(
         [&](duct::ecs::EntityHandle entity, const duct::scene::Transform& loaded) {
             ++found;
-            assert(loaded.position.x == 1.0f);
-            assert(loaded.position.y == 2.0f);
-            assert(loaded.position.z == 3.0f);
+            ASSERT_TRUE(loaded.position.x == 1.0f);
+            ASSERT_TRUE(loaded.position.y == 2.0f);
+            ASSERT_TRUE(loaded.position.z == 3.0f);
 
             auto* loadedMR = world2.TryGetComponent<duct::scene::MeshRenderer>(entity);
-            assert(loadedMR != nullptr);
-            assert((loadedMR->meshRef.assetId == duct::core::AssetId{10, 20}));
-            assert((loadedMR->materialRef.assetId == duct::core::AssetId{30, 40}));
-            assert(loadedMR->visible == false);
+            ASSERT_TRUE(loadedMR != nullptr);
+            ASSERT_TRUE((loadedMR->meshRef.assetId == duct::core::AssetId{10, 20}));
+            ASSERT_TRUE((loadedMR->materialRef.assetId == duct::core::AssetId{30, 40}));
+            ASSERT_TRUE(loadedMR->visible == false);
             // Cache should be null after deserialization
-            assert(loadedMR->meshRef.GetCachedHandle().IsNull());
-            assert(loadedMR->materialRef.GetCachedHandle().IsNull());
+            ASSERT_TRUE(loadedMR->meshRef.GetCachedHandle().IsNull());
+            ASSERT_TRUE(loadedMR->materialRef.GetCachedHandle().IsNull());
         });
-    assert(found == 1);
+    ASSERT_TRUE(found == 1);
 }
 
-static void TestSceneSaveLoadMixedEntities() {
+TEST(MeshRendererSerialization, SceneSaveLoadMixedEntities) {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
@@ -122,43 +123,43 @@ static void TestSceneSaveLoadMixedEntities() {
     // Entity 1: has MeshRenderer
     auto e1 = sceneWorld.CreateEntity();
     auto addResult = world.AddComponent<duct::scene::MeshRenderer>(e1);
-    assert(addResult.IsOk());
+    ASSERT_TRUE(addResult.IsOk());
     addResult.Unwrap().get().meshRef.assetId = duct::core::AssetId{1, 0};
 
     // Entity 2: no MeshRenderer
     auto e2 = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetName(e2, "NoRenderer").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(e2, "NoRenderer").IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     duct::ecs::World world2;
     duct::scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     // Verify
     auto names = sceneWorld2.FindByName("NoRenderer");
-    assert(names.size() == 1);
+    ASSERT_TRUE(names.size() == 1);
     auto* mr2 = world2.TryGetComponent<duct::scene::MeshRenderer>(names[0]);
-    assert(mr2 == nullptr); // should NOT have MeshRenderer
+    ASSERT_TRUE(mr2 == nullptr); // should NOT have MeshRenderer
 
     // Count MeshRenderers
     std::size_t mrCount = 0;
     world2.ForEachEntityWith<const duct::scene::MeshRenderer>(
         [&](duct::ecs::EntityHandle, const duct::scene::MeshRenderer& loadedMR) {
             ++mrCount;
-            assert((loadedMR.meshRef.assetId == duct::core::AssetId{1, 0}));
+            ASSERT_TRUE((loadedMR.meshRef.assetId == duct::core::AssetId{1, 0}));
         });
-    assert(mrCount == 1);
+    ASSERT_TRUE(mrCount == 1);
 }
 
-static void TestV1LoadSkipsMeshRenderer() {
+TEST(MeshRendererSerialization, V1LoadSkipsMeshRenderer) {
     duct::core::TypeRegistry typeRegistry;
 
     // Register Transform reflection for BinaryWriter.
     duct::serial::ReflectionRegistry refReg(typeRegistry);
-    assert(duct::scene::Transform::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(duct::scene::Transform::RegisterReflection(refReg).IsOk());
 
     // Produce a valid BinaryWriter blob for an empty transform section.
     duct::serial::BinaryWriter transformWriter(typeRegistry);
@@ -184,14 +185,5 @@ static void TestV1LoadSkipsMeshRenderer() {
     duct::scene::SceneSerializer serializer(typeRegistry);
 
     auto result = serializer.Load(sceneWorld, data);
-    assert(result.IsOk()); // v1 should load fine
-}
-
-int main() {
-    TestMeshRendererBinaryRoundtrip();
-    TestMeshRendererCacheNotSerialized();
-    TestSceneSaveLoadWithMeshRenderer();
-    TestSceneSaveLoadMixedEntities();
-    TestV1LoadSkipsMeshRenderer();
-    return 0;
+    ASSERT_TRUE(result.IsOk()); // v1 should load fine
 }

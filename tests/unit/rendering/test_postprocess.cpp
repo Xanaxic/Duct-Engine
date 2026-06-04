@@ -4,8 +4,8 @@
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <array>
-#include <cassert>
 #include <cstddef>
+#include <gtest/gtest.h>
 #include <span>
 
 namespace {
@@ -24,8 +24,8 @@ using duct::postprocess::TonemapPassResources;
 using duct::rhi::DescriptorSetHandle;
 using duct::rhi::Format;
 using duct::rhi::PipelineHandle;
-using duct::rhi::RHICommandList;
 using duct::rhi::RenderingInfo;
+using duct::rhi::RHICommandList;
 using duct::rhi::SamplerHandle;
 using duct::rhi::ShaderStageMask;
 using duct::rhi::TextureHandle;
@@ -87,8 +87,8 @@ class RecordingCommandList final : public RHICommandList {
         return duct::Result<void>::Ok();
     }
 
-    auto DrawIndexed(std::uint32_t, std::uint32_t, std::uint32_t, std::int32_t,
-                     std::uint32_t) -> duct::Result<void> override {
+    auto DrawIndexed(std::uint32_t, std::uint32_t, std::uint32_t, std::int32_t, std::uint32_t)
+        -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
 
@@ -156,22 +156,22 @@ class RecordingCommandList final : public RHICommandList {
     return desc;
 }
 
-void TestValidDescAddsPass() {
+TEST(Postprocess, ValidDescAddsPass) {
     FrameGraph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto output = result.Unwrap();
-    assert(output.resource == desc.ldrOutput.resource);
-    assert(output.width == desc.ldrOutput.width);
-    assert(output.height == desc.ldrOutput.height);
-    assert(output.format == desc.ldrOutput.format);
-    assert(graph.Compile().IsOk());
+    EXPECT_TRUE(output.resource == desc.ldrOutput.resource);
+    EXPECT_TRUE(output.width == desc.ldrOutput.width);
+    EXPECT_TRUE(output.height == desc.ldrOutput.height);
+    EXPECT_TRUE(output.format == desc.ldrOutput.format);
+    EXPECT_TRUE(graph.Compile().IsOk());
 }
 
-void TestTonemapPassExecutesGraphicsCommands() {
+TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     MockDevice device;
     RecordingCommandList commandList;
     FrameGraph graph;
@@ -181,171 +181,171 @@ void TestTonemapPassExecutesGraphicsCommands() {
     createDesc.fragmentShaderSpirv = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
     auto resourceResult = CreateTonemapPassResources(device, createDesc);
-    assert(resourceResult.IsOk());
+    EXPECT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
     auto desc = MakeDesc();
     desc.exposure = 0.5F;
     auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
-    assert(bindResult.IsOk());
+    EXPECT_TRUE(bindResult.IsOk());
 
     auto addResult = AddTonemapPass(graph, resources, desc);
-    assert(addResult.IsOk());
-    assert(graph.Compile().IsOk());
+    EXPECT_TRUE(addResult.IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
     auto executeResult = graph.Execute(device, commandList);
-    assert(executeResult.IsOk());
+    EXPECT_TRUE(executeResult.IsOk());
 
-    assert(device.GetUpdateDescCount() == 1);
+    EXPECT_TRUE(device.GetUpdateDescCount() == 1);
     const auto& writes = device.GetDescSetWrites(resources.descriptorSet);
-    assert(writes.size() == 1);
-    assert(writes[0].image.texture == desc.hdrInput.texture);
-    assert(writes[0].image.sampler == resources.sceneColorSampler);
-    assert(commandList.beginRenderingCount == 1);
-    assert(commandList.endRenderingCount == 1);
-    assert(commandList.lastRenderingInfo.colorAttachment.format == desc.ldrOutput.format);
-    assert(commandList.lastRenderingInfo.renderWidth == desc.ldrOutput.width);
-    assert(commandList.lastRenderingInfo.renderHeight == desc.ldrOutput.height);
-    assert(commandList.lastPipeline == resources.pipeline);
-    assert(commandList.viewportCount == 1);
-    assert(commandList.scissorCount == 1);
-    assert(commandList.lastDescriptorSet == resources.descriptorSet);
-    assert(commandList.lastDescriptorSetIndex == 0);
-    assert(commandList.lastPushPipelineLayout == resources.pipelineLayout);
-    assert(commandList.lastPushStages == ShaderStageMask::Fragment);
-    assert(commandList.lastPushOffset == 0);
-    assert(commandList.lastPushSize == sizeof(float));
-    assert(commandList.lastVertexCount == 3);
-    assert(commandList.lastInstanceCount == 1);
+    EXPECT_TRUE(writes.size() == 1);
+    EXPECT_TRUE(writes[0].image.texture == desc.hdrInput.texture);
+    EXPECT_TRUE(writes[0].image.sampler == resources.sceneColorSampler);
+    EXPECT_TRUE(commandList.beginRenderingCount == 1);
+    EXPECT_TRUE(commandList.endRenderingCount == 1);
+    EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.format == desc.ldrOutput.format);
+    EXPECT_TRUE(commandList.lastRenderingInfo.renderWidth == desc.ldrOutput.width);
+    EXPECT_TRUE(commandList.lastRenderingInfo.renderHeight == desc.ldrOutput.height);
+    EXPECT_TRUE(commandList.lastPipeline == resources.pipeline);
+    EXPECT_TRUE(commandList.viewportCount == 1);
+    EXPECT_TRUE(commandList.scissorCount == 1);
+    EXPECT_TRUE(commandList.lastDescriptorSet == resources.descriptorSet);
+    EXPECT_TRUE(commandList.lastDescriptorSetIndex == 0);
+    EXPECT_TRUE(commandList.lastPushPipelineLayout == resources.pipelineLayout);
+    EXPECT_TRUE(commandList.lastPushStages == ShaderStageMask::Fragment);
+    EXPECT_TRUE(commandList.lastPushOffset == 0);
+    EXPECT_TRUE(commandList.lastPushSize == sizeof(float));
+    EXPECT_TRUE(commandList.lastVertexCount == 3);
+    EXPECT_TRUE(commandList.lastInstanceCount == 1);
 
     DestroyTonemapPassResources(device, resources);
 }
 
-void TestInvalidHdrTextureFails() {
+TEST(Postprocess, InvalidHdrTextureFails) {
     FrameGraph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc(TextureHandle{});
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestInvalidResourcesFail() {
+TEST(Postprocess, InvalidResourcesFail) {
     FrameGraph graph;
     TonemapPassResources resources;
     auto desc = MakeDesc();
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestUnboundInputFails() {
+TEST(Postprocess, UnboundInputFails) {
     FrameGraph graph;
     auto resources = MakeResources(Format::B8G8R8A8_SRGB, TextureHandle{});
     auto desc = MakeDesc();
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestOutputFormatMismatchFails() {
+TEST(Postprocess, OutputFormatMismatchFails) {
     FrameGraph graph;
     auto resources = MakeResources(Format::R8G8B8A8_UNorm);
     auto desc = MakeDesc(TextureHandle{1, 1}, Format::B8G8R8A8_SRGB);
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestZeroHdrInputWidthFails() {
+TEST(Postprocess, ZeroHdrInputWidthFails) {
     FrameGraph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.hdrInput.width = 0;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestZeroHdrInputHeightFails() {
+TEST(Postprocess, ZeroHdrInputHeightFails) {
     FrameGraph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.hdrInput.height = 0;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestZeroLdrOutputWidthFails() {
+TEST(Postprocess, ZeroLdrOutputWidthFails) {
     FrameGraph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.ldrOutput.width = 0;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestZeroLdrOutputHeightFails() {
+TEST(Postprocess, ZeroLdrOutputHeightFails) {
     FrameGraph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.ldrOutput.height = 0;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestMismatchedDimensionsFail() {
+TEST(Postprocess, MismatchedDimensionsFail) {
     FrameGraph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.ldrOutput.width = 1280;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestUndefinedHdrInputFormatFails() {
+TEST(Postprocess, UndefinedHdrInputFormatFails) {
     FrameGraph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.hdrInput.format = Format::Undefined;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestUndefinedLdrOutputFormatFails() {
+TEST(Postprocess, UndefinedLdrOutputFormatFails) {
     FrameGraph graph;
     auto resources = MakeResources();
     auto desc = MakeDesc();
     desc.ldrOutput.format = Format::Undefined;
 
     auto result = AddTonemapPass(graph, resources, desc);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-void TestPostProcessImageDefaults() {
+TEST(Postprocess, PostProcessImageDefaults) {
     PostProcessImage img;
-    assert(!img.texture.IsValid());
-    assert(img.resource == kInvalidResourceHandle);
-    assert(img.width == 0);
-    assert(img.height == 0);
-    assert(img.format == Format::Undefined);
+    EXPECT_TRUE(!img.texture.IsValid());
+    EXPECT_TRUE(img.resource == kInvalidResourceHandle);
+    EXPECT_TRUE(img.width == 0);
+    EXPECT_TRUE(img.height == 0);
+    EXPECT_TRUE(img.format == Format::Undefined);
 }
 
-void TestPostProcessImageExplicitInit() {
+TEST(Postprocess, PostProcessImageExplicitInit) {
     PostProcessImage img{
         .texture = TextureHandle{42, 7},
         .resource = 99,
@@ -353,22 +353,22 @@ void TestPostProcessImageExplicitInit() {
         .height = 1080,
         .format = Format::B8G8R8A8_SRGB,
     };
-    assert(img.texture == TextureHandle(42, 7));
-    assert(img.resource == 99);
-    assert(img.width == 1920);
-    assert(img.height == 1080);
-    assert(img.format == Format::B8G8R8A8_SRGB);
+    EXPECT_TRUE(img.texture == TextureHandle(42, 7));
+    EXPECT_TRUE(img.resource == 99);
+    EXPECT_TRUE(img.width == 1920);
+    EXPECT_TRUE(img.height == 1080);
+    EXPECT_TRUE(img.format == Format::B8G8R8A8_SRGB);
 }
 
-void TestTonemapPassDescDefaults() {
+TEST(Postprocess, TonemapPassDescDefaults) {
     TonemapPassDesc desc;
-    assert(!desc.hdrInput.texture.IsValid());
-    assert(desc.hdrInput.resource == kInvalidResourceHandle);
-    assert(desc.ldrOutput.resource == kInvalidResourceHandle);
-    assert(desc.exposure == 1.0F);
+    EXPECT_TRUE(!desc.hdrInput.texture.IsValid());
+    EXPECT_TRUE(desc.hdrInput.resource == kInvalidResourceHandle);
+    EXPECT_TRUE(desc.ldrOutput.resource == kInvalidResourceHandle);
+    EXPECT_TRUE(desc.exposure == 1.0F);
 }
 
-void TestCreateAndDestroyResources() {
+TEST(Postprocess, CreateAndDestroyResources) {
     MockDevice device;
     const std::array<std::byte, 4> shaderBytes{};
     TonemapPassCreateDesc createDesc;
@@ -377,31 +377,31 @@ void TestCreateAndDestroyResources() {
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
 
     auto createResult = CreateTonemapPassResources(device, createDesc);
-    assert(createResult.IsOk());
+    EXPECT_TRUE(createResult.IsOk());
     auto resources = createResult.Unwrap();
-    assert(resources.pipeline.IsValid());
-    assert(resources.pipelineLayout.IsValid());
-    assert(resources.descriptorSet.IsValid());
-    assert(resources.sceneColorSampler.IsValid());
-    assert(!resources.boundSceneColor.IsValid());
-    assert(resources.outputFormat == Format::B8G8R8A8_SRGB);
-    assert(device.GetAllocDescSetCount() == 1);
-    assert(device.GetSamplerCreateCount() == 1);
+    EXPECT_TRUE(resources.pipeline.IsValid());
+    EXPECT_TRUE(resources.pipelineLayout.IsValid());
+    EXPECT_TRUE(resources.descriptorSet.IsValid());
+    EXPECT_TRUE(resources.sceneColorSampler.IsValid());
+    EXPECT_TRUE(!resources.boundSceneColor.IsValid());
+    EXPECT_TRUE(resources.outputFormat == Format::B8G8R8A8_SRGB);
+    EXPECT_TRUE(device.GetAllocDescSetCount() == 1);
+    EXPECT_TRUE(device.GetSamplerCreateCount() == 1);
 
     const auto descriptorSetIndex = resources.descriptorSet.index;
     const auto samplerIndex = resources.sceneColorSampler.index;
     DestroyTonemapPassResources(device, resources);
-    assert(!resources.pipeline.IsValid());
-    assert(!resources.pipelineLayout.IsValid());
-    assert(!resources.descriptorSet.IsValid());
-    assert(!resources.sceneColorSampler.IsValid());
-    assert(!resources.boundSceneColor.IsValid());
-    assert(resources.outputFormat == Format::Undefined);
-    assert(device.GetDescSetFreed(descriptorSetIndex));
-    assert(device.GetSamplerDestroyed(samplerIndex));
+    EXPECT_TRUE(!resources.pipeline.IsValid());
+    EXPECT_TRUE(!resources.pipelineLayout.IsValid());
+    EXPECT_TRUE(!resources.descriptorSet.IsValid());
+    EXPECT_TRUE(!resources.sceneColorSampler.IsValid());
+    EXPECT_TRUE(!resources.boundSceneColor.IsValid());
+    EXPECT_TRUE(resources.outputFormat == Format::Undefined);
+    EXPECT_TRUE(device.GetDescSetFreed(descriptorSetIndex));
+    EXPECT_TRUE(device.GetSamplerDestroyed(samplerIndex));
 }
 
-void TestBindTonemapPassInputSkipsStableTextureUpdate() {
+TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
     MockDevice device;
     const std::array<std::byte, 4> shaderBytes{};
     TonemapPassCreateDesc createDesc;
@@ -410,51 +410,28 @@ void TestBindTonemapPassInputSkipsStableTextureUpdate() {
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
 
     auto createResult = CreateTonemapPassResources(device, createDesc);
-    assert(createResult.IsOk());
+    EXPECT_TRUE(createResult.IsOk());
     auto resources = createResult.Unwrap();
     const TextureHandle texture{9, 1};
 
     auto firstBind = BindTonemapPassInput(device, resources, texture);
-    assert(firstBind.IsOk());
-    assert(resources.boundSceneColor == texture);
-    assert(device.GetUpdateDescCount() == 1);
+    EXPECT_TRUE(firstBind.IsOk());
+    EXPECT_TRUE(resources.boundSceneColor == texture);
+    EXPECT_TRUE(device.GetUpdateDescCount() == 1);
 
     auto secondBind = BindTonemapPassInput(device, resources, texture);
-    assert(secondBind.IsOk());
-    assert(device.GetUpdateDescCount() == 1);
+    EXPECT_TRUE(secondBind.IsOk());
+    EXPECT_TRUE(device.GetUpdateDescCount() == 1);
 
     DestroyTonemapPassResources(device, resources);
 }
 
-void TestCreateResourcesRejectsUndefinedOutputFormat() {
+TEST(Postprocess, CreateResourcesRejectsUndefinedOutputFormat) {
     MockDevice device;
     TonemapPassCreateDesc createDesc;
     auto createResult = CreateTonemapPassResources(device, createDesc);
-    assert(createResult.IsErr());
-    assert(createResult.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(createResult.IsErr());
+    EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
 }
 
 } // namespace
-
-int main() {
-    TestValidDescAddsPass();
-    TestTonemapPassExecutesGraphicsCommands();
-    TestInvalidHdrTextureFails();
-    TestInvalidResourcesFail();
-    TestUnboundInputFails();
-    TestOutputFormatMismatchFails();
-    TestZeroHdrInputWidthFails();
-    TestZeroHdrInputHeightFails();
-    TestZeroLdrOutputWidthFails();
-    TestZeroLdrOutputHeightFails();
-    TestMismatchedDimensionsFail();
-    TestUndefinedHdrInputFormatFails();
-    TestUndefinedLdrOutputFormatFails();
-    TestPostProcessImageDefaults();
-    TestPostProcessImageExplicitInit();
-    TestTonemapPassDescDefaults();
-    TestCreateAndDestroyResources();
-    TestBindTonemapPassInputSkipsStableTextureUpdate();
-    TestCreateResourcesRejectsUndefinedOutputFormat();
-    return 0;
-}

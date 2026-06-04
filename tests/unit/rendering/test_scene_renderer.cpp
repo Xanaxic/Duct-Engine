@@ -26,12 +26,12 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <span>
 #include <string>
 #include <utility>
@@ -53,7 +53,6 @@ using duct::rhi::BufferInfo;
 using duct::rhi::BufferUsage;
 using duct::rhi::MemoryUsage;
 using duct::tests::rendering::MockDevice;
-
 
 // ===========================================================================
 // Helper: create a triangle mesh with submeshes
@@ -91,7 +90,7 @@ using duct::tests::rendering::MockDevice;
     pixels[2] = static_cast<std::byte>(255);
     pixels[3] = static_cast<std::byte>(255);
     return duct::resource::TextureResource(1, 1, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                                            std::move(pixels));
+                                           std::move(pixels));
 }
 
 [[nodiscard]] auto CreateTempDir() -> std::filesystem::path {
@@ -113,17 +112,17 @@ void RemoveTempDir(const std::filesystem::path& dir) {
 
 void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    assert(file);
+    EXPECT_TRUE(file);
     file.write(reinterpret_cast<const char*>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));
-    assert(file.good());
+    EXPECT_TRUE(file.good());
 }
 
 // ===========================================================================
 // Visible mesh entity with MeshRenderer + LocalToWorld emits draw commands
 // ===========================================================================
 
-void TestVisibleMeshEmitsDrawCommands() {
+TEST(SceneRenderer, VisibleMeshEmitsDrawCommands) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -133,25 +132,25 @@ void TestVisibleMeshEmitsDrawCommands() {
     auto mesh = MakeSingleSubmeshMesh();
     const auto path = std::string{"/meshes/test"};
     auto regResult = resources.RegisterLoaded<MeshResource>(path, std::move(mesh));
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
     auto assetRegResult =
         assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
-    assert(assetRegResult.IsOk());
+    EXPECT_TRUE(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
+    EXPECT_TRUE(!entity.IsNull());
 
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(tResult.IsOk());
+    EXPECT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dResult.IsOk());
+    EXPECT_TRUE(dResult.IsOk());
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
-    assert(mrResult.IsOk());
+    EXPECT_TRUE(mrResult.IsOk());
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
@@ -175,18 +174,18 @@ void TestVisibleMeshEmitsDrawCommands() {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     auto result = renderer.OnUpdate();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     const auto& drawCommands = renderer.GetDrawCommands();
-    assert(drawCommands.size() == 1);
-    assert(drawCommands[0].indexCount == 3);
+    EXPECT_TRUE(drawCommands.size() == 1);
+    EXPECT_TRUE(drawCommands[0].indexCount == 3);
 }
 
 // ===========================================================================
 // Invisible entity (visible=false) is skipped
 // ===========================================================================
 
-void TestInvisibleEntitySkipped() {
+TEST(SceneRenderer, InvisibleEntitySkipped) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -196,25 +195,25 @@ void TestInvisibleEntitySkipped() {
     auto mesh = MakeSingleSubmeshMesh();
     const auto path = std::string{"/meshes/test"};
     auto regResult = resources.RegisterLoaded<MeshResource>(path, std::move(mesh));
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
     auto assetRegResult =
         assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
-    assert(assetRegResult.IsOk());
+    EXPECT_TRUE(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
+    EXPECT_TRUE(!entity.IsNull());
 
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(tResult.IsOk());
+    EXPECT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dResult.IsOk());
+    EXPECT_TRUE(dResult.IsOk());
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
-    assert(mrResult.IsOk());
+    EXPECT_TRUE(mrResult.IsOk());
     auto& mr = mrResult.Unwrap().get();
     mr.visible = false; // Invisible!
     mr.meshRef.assetId = assetId;
@@ -236,17 +235,17 @@ void TestInvisibleEntitySkipped() {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     auto result = renderer.OnUpdate();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     const auto& drawCommands = renderer.GetDrawCommands();
-    assert(drawCommands.size() == 0);
+    EXPECT_TRUE(drawCommands.size() == 0);
 }
 
 // ===========================================================================
 // Entity missing LocalToWorld is not iterated (ForEachEntityWith won't match)
 // ===========================================================================
 
-void TestEntityMissingLocalToWorldNotIterated() {
+TEST(SceneRenderer, EntityMissingLocalToWorldNotIterated) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -256,23 +255,23 @@ void TestEntityMissingLocalToWorldNotIterated() {
     auto mesh = MakeSingleSubmeshMesh();
     const auto path = std::string{"/meshes/test"};
     auto regResult = resources.RegisterLoaded<MeshResource>(path, std::move(mesh));
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
     auto assetRegResult =
         assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
-    assert(assetRegResult.IsOk());
+    EXPECT_TRUE(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
+    EXPECT_TRUE(!entity.IsNull());
 
     // Add Transform and MeshRenderer but NO TransformDirty (so no LocalToWorld computed)
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(tResult.IsOk());
+    EXPECT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
-    assert(mrResult.IsOk());
+    EXPECT_TRUE(mrResult.IsOk());
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
@@ -292,18 +291,18 @@ void TestEntityMissingLocalToWorldNotIterated() {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     auto result = renderer.OnUpdate();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     // No entity matched ForEachEntityWith<MeshRenderer, LocalToWorld>
     const auto& drawCommands = renderer.GetDrawCommands();
-    assert(drawCommands.size() == 0);
+    EXPECT_TRUE(drawCommands.size() == 0);
 }
 
 // ===========================================================================
 // Entity with null meshRef is skipped
 // ===========================================================================
 
-void TestNullMeshRefSkipped() {
+TEST(SceneRenderer, NullMeshRefSkipped) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -311,17 +310,17 @@ void TestNullMeshRefSkipped() {
     duct::resource::AssetRegistry assets;
 
     auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
+    EXPECT_TRUE(!entity.IsNull());
 
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(tResult.IsOk());
+    EXPECT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dResult.IsOk());
+    EXPECT_TRUE(dResult.IsOk());
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
-    assert(mrResult.IsOk());
+    EXPECT_TRUE(mrResult.IsOk());
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     // Leave meshRef as default null (assetId = {0, 0})
@@ -343,18 +342,18 @@ void TestNullMeshRefSkipped() {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     auto result = renderer.OnUpdate();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     // Null meshRef is a valid state; entity skipped, zero draw commands
     const auto& drawCommands = renderer.GetDrawCommands();
-    assert(drawCommands.size() == 0);
+    EXPECT_TRUE(drawCommands.size() == 0);
 }
 
 // ===========================================================================
 // Missing RenderViewData singleton produces zero draw commands, no crash
 // ===========================================================================
 
-void TestMissingRenderViewDataNoDrawCommands() {
+TEST(SceneRenderer, MissingRenderViewDataNoDrawCommands) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -364,25 +363,25 @@ void TestMissingRenderViewDataNoDrawCommands() {
     auto mesh = MakeSingleSubmeshMesh();
     const auto path = std::string{"/meshes/test"};
     auto regResult = resources.RegisterLoaded<MeshResource>(path, std::move(mesh));
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
     auto assetRegResult =
         assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
-    assert(assetRegResult.IsOk());
+    EXPECT_TRUE(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
+    EXPECT_TRUE(!entity.IsNull());
 
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(tResult.IsOk());
+    EXPECT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dResult.IsOk());
+    EXPECT_TRUE(dResult.IsOk());
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
-    assert(mrResult.IsOk());
+    EXPECT_TRUE(mrResult.IsOk());
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
@@ -403,17 +402,17 @@ void TestMissingRenderViewDataNoDrawCommands() {
                                                  materialCache);
     auto result = renderer.OnUpdate();
     // Should return Ok() even without RenderViewData
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     const auto& drawCommands = renderer.GetDrawCommands();
-    assert(drawCommands.size() == 0);
+    EXPECT_TRUE(drawCommands.size() == 0);
 }
 
 // ===========================================================================
 // Multiple submeshes produce multiple draw commands
 // ===========================================================================
 
-void TestMultipleSubmeshesProduceMultipleDrawCommands() {
+TEST(SceneRenderer, MultipleSubmeshesProduceMultipleDrawCommands) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -423,25 +422,25 @@ void TestMultipleSubmeshesProduceMultipleDrawCommands() {
     auto mesh = MakeMultiSubmeshMesh();
     const auto path = std::string{"/meshes/test"};
     auto regResult = resources.RegisterLoaded<MeshResource>(path, std::move(mesh));
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     auto assetId = duct::core::AssetId{1, 0};
     auto assetRegResult =
         assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
-    assert(assetRegResult.IsOk());
+    EXPECT_TRUE(assetRegResult.IsOk());
 
     auto entity = world.CreateEntity();
-    assert(!entity.IsNull());
+    EXPECT_TRUE(!entity.IsNull());
 
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
-    assert(tResult.IsOk());
+    EXPECT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dResult.IsOk());
+    EXPECT_TRUE(dResult.IsOk());
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
-    assert(mrResult.IsOk());
+    EXPECT_TRUE(mrResult.IsOk());
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
@@ -462,22 +461,22 @@ void TestMultipleSubmeshesProduceMultipleDrawCommands() {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     auto result = renderer.OnUpdate();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     const auto& drawCommands = renderer.GetDrawCommands();
     // Two submeshes should produce two draw commands
-    assert(drawCommands.size() == 2);
-    assert(drawCommands[0].indexCount == 3);
-    assert(drawCommands[0].materialSlot == 0);
-    assert(drawCommands[1].indexCount == 3);
-    assert(drawCommands[1].materialSlot == 1);
+    EXPECT_TRUE(drawCommands.size() == 2);
+    EXPECT_TRUE(drawCommands[0].indexCount == 3);
+    EXPECT_TRUE(drawCommands[0].materialSlot == 0);
+    EXPECT_TRUE(drawCommands[1].indexCount == 3);
+    EXPECT_TRUE(drawCommands[1].materialSlot == 1);
 }
 
 // ===========================================================================
 // Registered material and albedo texture populate draw material fields
 // ===========================================================================
 
-void TestRegisteredMaterialAndAlbedoProduceDrawMaterialData() {
+TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -486,21 +485,21 @@ void TestRegisteredMaterialAndAlbedoProduceDrawMaterialData() {
 
     const auto meshPath = std::string{"/meshes/material_test"};
     auto meshRegResult = resources.RegisterLoaded<MeshResource>(meshPath, MakeSingleSubmeshMesh());
-    assert(meshRegResult.IsOk());
+    EXPECT_TRUE(meshRegResult.IsOk());
     const auto meshAssetId = duct::core::AssetId{1, 0};
     auto meshAssetResult =
         assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
-    assert(meshAssetResult.IsOk());
+    EXPECT_TRUE(meshAssetResult.IsOk());
 
     const auto texturePath = std::string{"/textures/white"};
     auto textureRegResult =
         resources.RegisterLoaded<duct::resource::TextureResource>(texturePath, MakeWhiteTexture());
-    assert(textureRegResult.IsOk());
+    EXPECT_TRUE(textureRegResult.IsOk());
     const auto textureAssetId = duct::core::AssetId{2, 0};
     auto textureAssetResult =
         assets.RegisterAsset(textureAssetId, texturePath,
                              ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
-    assert(textureAssetResult.IsOk());
+    EXPECT_TRUE(textureAssetResult.IsOk());
 
     duct::resource::MaterialTextureSlots slots;
     slots.albedoMap.assetId = textureAssetId;
@@ -511,18 +510,18 @@ void TestRegisteredMaterialAndAlbedoProduceDrawMaterialData() {
     const auto materialPath = std::string{"/materials/blue"};
     auto materialRegResult = resources.RegisterLoaded<duct::resource::MaterialResource>(
         materialPath, std::move(material));
-    assert(materialRegResult.IsOk());
+    EXPECT_TRUE(materialRegResult.IsOk());
     const auto materialAssetId = duct::core::AssetId{3, 0};
     auto materialAssetResult =
         assets.RegisterAsset(materialAssetId, materialPath,
                              ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
-    assert(materialAssetResult.IsOk());
+    EXPECT_TRUE(materialAssetResult.IsOk());
 
     auto entity = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
         float3{0.0f, 0.0f, 0.0f};
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dirtyResult.IsOk());
+    EXPECT_TRUE(dirtyResult.IsOk());
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
@@ -544,25 +543,25 @@ void TestRegisteredMaterialAndAlbedoProduceDrawMaterialData() {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     auto result = renderer.OnUpdate();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     const auto& drawCommands = renderer.GetDrawCommands();
-    assert(drawCommands.size() == 1);
-    assert(drawCommands[0].materialDescriptorSet.IsValid());
-    assert((drawCommands[0].baseColorFactor == duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}));
-    assert(drawCommands[0].metallicFactor == 0.2f);
-    assert(drawCommands[0].roughnessFactor == 0.8f);
-    assert(drawCommands[0].normalScale == 1.25f);
-    assert(drawCommands[0].emissiveFactor.x == 0.1f);
-    assert(drawCommands[0].emissiveFactor.y == 0.2f);
-    assert(drawCommands[0].emissiveFactor.z == 0.3f);
+    EXPECT_TRUE(drawCommands.size() == 1);
+    EXPECT_TRUE(drawCommands[0].materialDescriptorSet.IsValid());
+    EXPECT_TRUE((drawCommands[0].baseColorFactor == duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}));
+    EXPECT_TRUE(drawCommands[0].metallicFactor == 0.2f);
+    EXPECT_TRUE(drawCommands[0].roughnessFactor == 0.8f);
+    EXPECT_TRUE(drawCommands[0].normalScale == 1.25f);
+    EXPECT_TRUE(drawCommands[0].emissiveFactor.x == 0.1f);
+    EXPECT_TRUE(drawCommands[0].emissiveFactor.y == 0.2f);
+    EXPECT_TRUE(drawCommands[0].emissiveFactor.z == 0.3f);
 }
 
 // ===========================================================================
 // Corrupted non-null material refs surface errors instead of fallback
 // ===========================================================================
 
-void TestMaterialTypeMismatchReturnsError() {
+TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -571,23 +570,23 @@ void TestMaterialTypeMismatchReturnsError() {
 
     const auto meshPath = std::string{"/meshes/type_mismatch_test"};
     auto meshRegResult = resources.RegisterLoaded<MeshResource>(meshPath, MakeSingleSubmeshMesh());
-    assert(meshRegResult.IsOk());
+    EXPECT_TRUE(meshRegResult.IsOk());
     const auto meshAssetId = duct::core::AssetId{1, 0};
     auto meshAssetResult =
         assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
-    assert(meshAssetResult.IsOk());
+    EXPECT_TRUE(meshAssetResult.IsOk());
 
     const auto materialAssetId = duct::core::AssetId{4, 0};
     auto badMaterialAssetResult =
         assets.RegisterAsset(materialAssetId, "/materials/wrong_type",
                              ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
-    assert(badMaterialAssetResult.IsOk());
+    EXPECT_TRUE(badMaterialAssetResult.IsOk());
 
     auto entity = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
         float3{0.0f, 0.0f, 0.0f};
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dirtyResult.IsOk());
+    EXPECT_TRUE(dirtyResult.IsOk());
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
@@ -609,15 +608,15 @@ void TestMaterialTypeMismatchReturnsError() {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     auto result = renderer.OnUpdate();
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::ResourceTypeMismatch);
 }
 
 // ===========================================================================
 // Serialized texture/material sidecars load through VFS and reach SceneRenderer
 // ===========================================================================
 
-void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
+TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
     const auto tempDir = CreateTempDir();
 
     const auto meshAssetId = duct::core::AssetId{100, 10};
@@ -626,7 +625,7 @@ void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
 
     {
         auto meshBytesResult = duct::resource::WriteMeshToBytes(MakeSingleSubmeshMesh());
-        assert(meshBytesResult.IsOk());
+        EXPECT_TRUE(meshBytesResult.IsOk());
         auto meshBytes = std::move(meshBytesResult).Unwrap();
         WriteBinaryFile(tempDir / "model.ductmesh", meshBytes);
     }
@@ -639,10 +638,10 @@ void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
             pixels[i * 4 + 2] = std::byte{0x20};
             pixels[i * 4 + 3] = std::byte{0xFF};
         }
-        duct::resource::TextureResource texture(
-            2, 2, duct::resource::TextureFormat::R8G8B8A8_SRGB, std::move(pixels));
+        duct::resource::TextureResource texture(2, 2, duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                                                std::move(pixels));
         auto textureBytesResult = duct::resource::WriteTextureToBytes(texture);
-        assert(textureBytesResult.IsOk());
+        EXPECT_TRUE(textureBytesResult.IsOk());
         auto textureBytes = std::move(textureBytesResult).Unwrap();
         WriteBinaryFile(tempDir / "model_0.ducttexture", textureBytes);
     }
@@ -650,11 +649,11 @@ void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
     {
         duct::resource::MaterialTextureSlots slots;
         slots.albedoMap.assetId = textureAssetId;
-        duct::resource::MaterialResource material(
-            duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.4f, 0.6f, 1.5f,
-            duct::math::float3{0.2f, 0.1f, 0.0f}, slots);
+        duct::resource::MaterialResource material(duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.4f,
+                                                  0.6f, 1.5f, duct::math::float3{0.2f, 0.1f, 0.0f},
+                                                  slots);
         auto materialBytesResult = duct::resource::WriteMaterialToBytes(material);
-        assert(materialBytesResult.IsOk());
+        EXPECT_TRUE(materialBytesResult.IsOk());
         auto materialBytes = std::move(materialBytesResult).Unwrap();
         WriteBinaryFile(tempDir / "model_0.ductmaterial", materialBytes);
     }
@@ -664,37 +663,37 @@ void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
     mount.virtualRoot = "/imported/";
     mount.physicalRoot = tempDir;
     auto mountResult = vfs.Mount(mount);
-    assert(mountResult.IsOk());
+    EXPECT_TRUE(mountResult.IsOk());
 
     duct::resource::ResourceRegistry resources(vfs);
     duct::resource::AssetRegistry assets;
-    auto meshAssetResult = assets.RegisterAsset(
-        meshAssetId, "/imported/model.ductmesh", ResourceTraits<MeshResource>::GetTypeHash());
-    assert(meshAssetResult.IsOk());
+    auto meshAssetResult = assets.RegisterAsset(meshAssetId, "/imported/model.ductmesh",
+                                                ResourceTraits<MeshResource>::GetTypeHash());
+    EXPECT_TRUE(meshAssetResult.IsOk());
     auto textureAssetResult =
         assets.RegisterAsset(textureAssetId, "/imported/model_0.ducttexture",
                              ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
-    assert(textureAssetResult.IsOk());
+    EXPECT_TRUE(textureAssetResult.IsOk());
     auto materialAssetResult =
         assets.RegisterAsset(materialAssetId, "/imported/model_0.ductmaterial",
                              ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
-    assert(materialAssetResult.IsOk());
+    EXPECT_TRUE(materialAssetResult.IsOk());
 
     auto meshLoadResult = resources.Load<MeshResource>("/imported/model.ductmesh");
-    assert(meshLoadResult.IsOk());
+    EXPECT_TRUE(meshLoadResult.IsOk());
     auto textureLoadResult =
         resources.Load<duct::resource::TextureResource>("/imported/model_0.ducttexture");
-    assert(textureLoadResult.IsOk());
+    EXPECT_TRUE(textureLoadResult.IsOk());
     auto materialLoadResult =
         resources.Load<duct::resource::MaterialResource>("/imported/model_0.ductmaterial");
-    assert(materialLoadResult.IsOk());
+    EXPECT_TRUE(materialLoadResult.IsOk());
 
     duct::ecs::World world;
     auto entity = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
         float3{0.0f, 0.0f, 0.0f};
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    assert(dirtyResult.IsOk());
+    EXPECT_TRUE(dirtyResult.IsOk());
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
@@ -716,15 +715,15 @@ void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     auto result = renderer.OnUpdate();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     const auto& drawCommands = renderer.GetDrawCommands();
-    assert(drawCommands.size() == 1);
-    assert(drawCommands[0].materialDescriptorSet.IsValid());
-    assert((drawCommands[0].baseColorFactor == duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}));
-    assert(drawCommands[0].metallicFactor == 0.4f);
-    assert(drawCommands[0].roughnessFactor == 0.6f);
-    assert(drawCommands[0].normalScale == 1.5f);
+    EXPECT_TRUE(drawCommands.size() == 1);
+    EXPECT_TRUE(drawCommands[0].materialDescriptorSet.IsValid());
+    EXPECT_TRUE((drawCommands[0].baseColorFactor == duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}));
+    EXPECT_TRUE(drawCommands[0].metallicFactor == 0.4f);
+    EXPECT_TRUE(drawCommands[0].roughnessFactor == 0.6f);
+    EXPECT_TRUE(drawCommands[0].normalScale == 1.5f);
 
     RemoveTempDir(tempDir);
 }
@@ -733,7 +732,7 @@ void TestSerializedAssetPipelineResourcesProduceDrawMaterialData() {
 // SceneRenderer is constructible and GetDrawCommands returns empty on fresh
 // ===========================================================================
 
-void TestSceneRendererFreshDrawCommands() {
+TEST(SceneRenderer, SceneRendererFreshDrawCommands) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -750,21 +749,7 @@ void TestSceneRendererFreshDrawCommands() {
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
     const auto& drawCommands = renderer.GetDrawCommands();
-    assert(drawCommands.size() == 0);
+    EXPECT_TRUE(drawCommands.size() == 0);
 }
 
 } // namespace
-
-int main() {
-    TestVisibleMeshEmitsDrawCommands();
-    TestInvisibleEntitySkipped();
-    TestEntityMissingLocalToWorldNotIterated();
-    TestNullMeshRefSkipped();
-    TestMissingRenderViewDataNoDrawCommands();
-    TestMultipleSubmeshesProduceMultipleDrawCommands();
-    TestRegisteredMaterialAndAlbedoProduceDrawMaterialData();
-    TestMaterialTypeMismatchReturnsError();
-    TestSerializedAssetPipelineResourcesProduceDrawMaterialData();
-    TestSceneRendererFreshDrawCommands();
-    return 0;
-}

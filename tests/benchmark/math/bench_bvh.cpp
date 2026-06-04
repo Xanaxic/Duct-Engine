@@ -2,9 +2,11 @@
 
 #include "engine/core/math/math.h"
 
+#include <gtest/gtest.h>
+
 #include <vector>
 
-int main() {
+TEST(BvhBenchmark, PrintsTiming) {
     using duct::math::AABB;
     using duct::math::BuildBVH;
     using duct::math::BVHPrimitive;
@@ -71,6 +73,4 @@ int main() {
         return cs;
     });
     duct::bench::PrintResult("BVH FrustumQuery", frustumResult);
-
-    return 0;
 }

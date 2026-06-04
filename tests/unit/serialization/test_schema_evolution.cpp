@@ -1,9 +1,9 @@
-#include "engine/serialization/binary_writer.h"
 #include "engine/serialization/binary_reader.h"
+#include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
 
-#include <cassert>
 #include <cstdint>
+#include <gtest/gtest.h>
 #include <string>
 
 using namespace duct;
@@ -19,18 +19,18 @@ struct EvolvedComponent {
 };
 
 DUCT_REFLECT_BEGIN(EvolvedComponent)
-    DUCT_PROPERTY(fieldA, "Field A")
-    DUCT_PROPERTY(fieldB, "Field B")
-    DUCT_VERSION(2)
-    DUCT_PROPERTY(fieldC_v2, "Field C V2")
+DUCT_PROPERTY(fieldA, "Field A")
+DUCT_PROPERTY(fieldB, "Field B")
+DUCT_VERSION(2)
+DUCT_PROPERTY(fieldC_v2, "Field C V2")
 DUCT_REFLECT_END()
 
 // Test: Write with v1 schema (first 2 props), read with v2 schema (all 3 props)
-static void TestSchemaEvolution() {
+TEST(SchemaEvolution, SchemaEvolution) {
     // ---- Setup writer registry with "v1" description ----
     core::TypeRegistry writerRegistry;
     serial::ReflectionRegistry writerRefReg(writerRegistry);
-    assert(EvolvedComponent::RegisterReflection(writerRefReg).IsOk());
+    ASSERT_TRUE(EvolvedComponent::RegisterReflection(writerRefReg).IsOk());
 
     // Write an object — it has all 3 fields but the schema version says v2
     // We want to simulate writing with v1, so manually create a v1 description
@@ -57,7 +57,7 @@ static void TestSchemaEvolution() {
         .hints = core::PropertyHints::None,
         .version = 1,
     });
-    assert(v1Registry.RegisterComponent(std::move(v1Desc)).IsOk());
+    ASSERT_TRUE(v1Registry.RegisterComponent(std::move(v1Desc)).IsOk());
 
     // Write with v1 registry
     EvolvedComponent original;
@@ -67,17 +67,17 @@ static void TestSchemaEvolution() {
 
     serial::BinaryWriter writer(v1Registry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&original, EvolvedComponent::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&original, EvolvedComponent::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     // ---- Read with v2 registry ----
     core::TypeRegistry readerRegistry;
     serial::ReflectionRegistry readerRefReg(readerRegistry);
-    assert(EvolvedComponent::RegisterReflection(readerRefReg).IsOk());
+    ASSERT_TRUE(EvolvedComponent::RegisterReflection(readerRefReg).IsOk());
 
     serial::BinaryReader reader(readerRegistry);
-    assert(reader.BeginDocument(data).IsOk());
-    assert(reader.GetObjectCount() == 1);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.GetObjectCount() == 1);
 
     EvolvedComponent restored;
     restored.fieldA = 0;
@@ -85,16 +85,11 @@ static void TestSchemaEvolution() {
     restored.fieldC_v2 = 999; // Default that should survive (v1 didn't write fieldC_v2)
 
     auto readRes = reader.ReadObject(&restored, EvolvedComponent::StaticTypeHash());
-    assert(readRes.IsOk());
+    ASSERT_TRUE(readRes.IsOk());
 
     // v1 fields should be restored
-    assert(restored.fieldA == 100);
-    assert(restored.fieldB == 200.0f);
+    ASSERT_TRUE(restored.fieldA == 100);
+    ASSERT_TRUE(restored.fieldB == 200.0f);
     // v2-only field should keep its default (not overwritten since it wasn't in v1 data)
-    assert(restored.fieldC_v2 == 999);
-}
-
-int main() {
-    TestSchemaEvolution();
-    return 0;
+    ASSERT_TRUE(restored.fieldC_v2 == 999);
 }

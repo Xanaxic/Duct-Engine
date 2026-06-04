@@ -3,11 +3,11 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
-#include <cassert>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <span>
 #include <string>
 #include <utility>
@@ -47,10 +47,10 @@ void RemoveTempDir(const std::filesystem::path& dir) {
 
 void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    assert(file);
+    EXPECT_TRUE(file);
     file.write(reinterpret_cast<const char*>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));
-    assert(file.good());
+    EXPECT_TRUE(file.good());
 }
 
 void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir) {
@@ -58,7 +58,7 @@ void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir) {
     mount.virtualRoot = "/test/";
     mount.physicalRoot = tempDir;
     auto result = vfs.Mount(mount);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
 auto MakeUnormTexture() -> duct::resource::TextureResource {
@@ -92,119 +92,126 @@ auto MakeSrgbTexture() -> duct::resource::TextureResource {
 
 auto MakeValidBytes() -> std::vector<std::byte> {
     auto result = duct::resource::WriteTextureToBytes(MakeUnormTexture());
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     return std::move(result).Unwrap();
 }
 
 // T1: Roundtrip UNorm
-void TestRoundtripUnorm() {
+TEST(TextureResourceFormat, RoundtripUnorm) {
     auto original = MakeUnormTexture();
     auto writeResult = duct::resource::WriteTextureToBytes(original);
-    assert(writeResult.IsOk());
+    EXPECT_TRUE(writeResult.IsOk());
     auto& bytes = writeResult.Unwrap();
 
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto& loaded = loadResult.Unwrap();
 
-    assert(loaded.GetWidth() == 2);
-    assert(loaded.GetHeight() == 2);
-    assert(loaded.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_UNorm);
-    assert(loaded.GetByteSize() == 16);
-    assert(loaded.GetBytesPerPixel() == 4);
+    EXPECT_TRUE(loaded.GetWidth() == 2);
+    EXPECT_TRUE(loaded.GetHeight() == 2);
+    EXPECT_TRUE(loaded.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_UNorm);
+    EXPECT_TRUE(loaded.GetByteSize() == 16);
+    EXPECT_TRUE(loaded.GetBytesPerPixel() == 4);
 
     auto origData = original.GetData();
     auto loadData = loaded.GetData();
-    assert(origData.size() == loadData.size());
+    EXPECT_TRUE(origData.size() == loadData.size());
     for (std::size_t i = 0; i < origData.size(); ++i) {
-        assert(origData[i] == loadData[i]);
+        EXPECT_TRUE(origData[i] == loadData[i]);
     }
 }
 
 // T2: Roundtrip SRGB
-void TestRoundtripSrgb() {
+TEST(TextureResourceFormat, RoundtripSrgb) {
     auto original = MakeSrgbTexture();
     auto writeResult = duct::resource::WriteTextureToBytes(original);
-    assert(writeResult.IsOk());
+    EXPECT_TRUE(writeResult.IsOk());
     auto& bytes = writeResult.Unwrap();
 
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto& loaded = loadResult.Unwrap();
 
-    assert(loaded.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
-    assert(loaded.GetWidth() == 4);
-    assert(loaded.GetHeight() == 4);
+    EXPECT_TRUE(loaded.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
+    EXPECT_TRUE(loaded.GetWidth() == 4);
+    EXPECT_TRUE(loaded.GetHeight() == 4);
 }
 
 // T3: Bad magic rejected
-void TestBadMagic() {
+TEST(TextureResourceFormat, BadMagic) {
     auto bytes = MakeValidBytes();
     bytes[0] = std::byte{0xFF};
-    auto result = duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    auto result =
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 // T4: Bad version rejected
-void TestBadVersion() {
+TEST(TextureResourceFormat, BadVersion) {
     auto bytes = MakeValidBytes();
     bytes[4] = std::byte{99};
-    auto result = duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    auto result =
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 // T5: Bad flags rejected
-void TestBadFlags() {
+TEST(TextureResourceFormat, BadFlags) {
     auto bytes = MakeValidBytes();
     bytes[8] = std::byte{0x01};
-    auto result = duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    auto result =
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 // T6: Zero dimensions rejected
-void TestZeroDimensions() {
+TEST(TextureResourceFormat, ZeroDimensions) {
     auto bytes = MakeValidBytes();
     // Zero width
     bytes[12] = std::byte{0x00};
-    auto result = duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    auto result =
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 // T7: Bad format rejected
-void TestBadFormat() {
+TEST(TextureResourceFormat, BadFormat) {
     auto bytes = MakeValidBytes();
     bytes[20] = std::byte{99};
-    auto result = duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    auto result =
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 // T8: Non-zero reserved rejected
-void TestNonZeroReserved() {
+TEST(TextureResourceFormat, NonZeroReserved) {
     auto bytes = MakeValidBytes();
     bytes[24] = std::byte{0x01};
-    auto result = duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    auto result =
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 // T9: Size mismatch rejected (truncated + trailing)
-void TestSizeMismatch() {
+TEST(TextureResourceFormat, SizeMismatch) {
     auto bytes = MakeValidBytes();
 
     // Truncated
     {
         auto truncated = std::span<const std::byte>(bytes.data(), bytes.size() / 2);
         auto result =
-            duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(truncated);
-        assert(result.IsErr());
-        assert(result.GetError() == duct::ErrorCode::InvalidData);
+            duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(
+                truncated);
+        EXPECT_TRUE(result.IsErr());
+        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     }
 
     // Extra trailing bytes
@@ -212,13 +219,13 @@ void TestSizeMismatch() {
         bytes.push_back(std::byte{0x00});
         auto result =
             duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-        assert(result.IsErr());
-        assert(result.GetError() == duct::ErrorCode::InvalidData);
+        EXPECT_TRUE(result.IsErr());
+        EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     }
 }
 
 // T10: Load through ResourceRegistry
-void TestLoadThroughResourceRegistry() {
+TEST(TextureResourceFormat, LoadThroughResourceRegistry) {
     auto tempDir = CreateTempDir();
     auto bytes = MakeValidBytes();
     WriteBinaryFile(tempDir / "test.ducttexture", bytes);
@@ -228,40 +235,25 @@ void TestLoadThroughResourceRegistry() {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::TextureResource>("/test/test.ducttexture");
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     auto getResult = registry.Get<duct::resource::TextureResource>(handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
     auto& tex = std::move(getResult).Unwrap().get();
-    assert(tex.GetWidth() == 2);
-    assert(tex.GetHeight() == 2);
-    assert(tex.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_UNorm);
+    EXPECT_TRUE(tex.GetWidth() == 2);
+    EXPECT_TRUE(tex.GetHeight() == 2);
+    EXPECT_TRUE(tex.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_UNorm);
 
     RemoveTempDir(tempDir);
 }
 
 // Additional: WriteTextureToBytes rejects empty/default textures
-void TestWriteRejectsDefaultTexture() {
+TEST(TextureResourceFormat, WriteRejectsDefaultTexture) {
     duct::resource::TextureResource def;
     auto result = duct::resource::WriteTextureToBytes(def);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 } // namespace
-
-int main() {
-    TestRoundtripUnorm();
-    TestRoundtripSrgb();
-    TestBadMagic();
-    TestBadVersion();
-    TestBadFlags();
-    TestZeroDimensions();
-    TestBadFormat();
-    TestNonZeroReserved();
-    TestSizeMismatch();
-    TestLoadThroughResourceRegistry();
-    TestWriteRejectsDefaultTexture();
-    return 0;
-}

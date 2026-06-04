@@ -4,7 +4,7 @@
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 #include <span>
 #include <string>
 #include <vector>
@@ -13,7 +13,7 @@ namespace {
 
 // Minimal mock RHICommandList for unit testing.
 class MockCommandList final : public duct::rhi::RHICommandList {
-public:
+  public:
     auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
     auto End() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
     auto BeginRendering(const duct::rhi::RenderingInfo&) -> duct::Result<void> override {
@@ -32,9 +32,8 @@ public:
     auto SetVertexBuffer(duct::rhi::BufferHandle, std::uint64_t) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
-    auto BindDescriptorSet(std::uint32_t,
-                           duct::rhi::PipelineHandle,
-                           duct::rhi::DescriptorSetHandle) -> duct::Result<void> override {
+    auto BindDescriptorSet(std::uint32_t, duct::rhi::PipelineHandle, duct::rhi::DescriptorSetHandle)
+        -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
     auto Draw(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t)
@@ -54,13 +53,12 @@ public:
     }
 };
 
-
 using duct::frame_graph::ExecuteContext;
 using duct::tests::rendering::MockDevice;
 
 // --- Tests ---
 
-void TestAddPassReturnsIncreasingHandle() {
+TEST(FrameGraph, AddPassReturnsIncreasingHandle) {
     duct::frame_graph::FrameGraph graph;
     auto h0 = graph.AddPass(
         {.name = "pass0", .type = duct::frame_graph::PassType::Graphics, .execute = nullptr});
@@ -68,26 +66,26 @@ void TestAddPassReturnsIncreasingHandle() {
         {.name = "pass1", .type = duct::frame_graph::PassType::Compute, .execute = nullptr});
     auto h2 = graph.AddPass(
         {.name = "pass2", .type = duct::frame_graph::PassType::Copy, .execute = nullptr});
-    assert(h0 == 0);
-    assert(h1 == 1);
-    assert(h2 == 2);
+    EXPECT_TRUE(h0 == 0);
+    EXPECT_TRUE(h1 == 1);
+    EXPECT_TRUE(h2 == 2);
 }
 
-void TestCompileEmptyGraph() {
+TEST(FrameGraph, CompileEmptyGraph) {
     duct::frame_graph::FrameGraph graph;
     auto result = graph.Compile();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
-void TestCompileSinglePass() {
+TEST(FrameGraph, CompileSinglePass) {
     duct::frame_graph::FrameGraph graph;
-    graph.AddPass({.name = "single",
-                   .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
+    graph.AddPass(
+        {.name = "single", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
     auto result = graph.Compile();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
-void TestCompileMultiplePasses() {
+TEST(FrameGraph, CompileMultiplePasses) {
     duct::frame_graph::FrameGraph graph;
     graph.AddPass({.name = "gbuffer",
                    .type = duct::frame_graph::PassType::Graphics,
@@ -99,75 +97,75 @@ void TestCompileMultiplePasses() {
                    .type = duct::frame_graph::PassType::Graphics,
                    .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
     auto result = graph.Compile();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
-void TestCompileDuplicateNameFails() {
+TEST(FrameGraph, CompileDuplicateNameFails) {
     duct::frame_graph::FrameGraph graph;
-    graph.AddPass({.name = "duplicate",
-                   .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
-    graph.AddPass({.name = "duplicate",
-                   .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
+    graph.AddPass(
+        {.name = "duplicate", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
+    graph.AddPass(
+        {.name = "duplicate", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
     auto result = graph.Compile();
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestCompileEmptyNameFails() {
+TEST(FrameGraph, CompileEmptyNameFails) {
     duct::frame_graph::FrameGraph graph;
     graph.AddPass(
         {.name = "", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
     auto result = graph.Compile();
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestCompileNullCallbackFails() {
+TEST(FrameGraph, CompileNullCallbackFails) {
     duct::frame_graph::FrameGraph graph;
     graph.AddPass({.name = "no_callback", .execute = nullptr});
     auto result = graph.Compile();
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestExecuteWithoutCompileFails() {
+TEST(FrameGraph, ExecuteWithoutCompileFails) {
     duct::frame_graph::FrameGraph graph;
-    graph.AddPass({.name = "test",
-                   .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
+    graph.AddPass(
+        {.name = "test", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
     // Did NOT call Compile()
     MockDevice device;
     MockCommandList cmdList;
     auto result = graph.Execute(device, cmdList);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestExecuteCompiledEmptyGraph() {
+TEST(FrameGraph, ExecuteCompiledEmptyGraph) {
     duct::frame_graph::FrameGraph graph;
     auto compileResult = graph.Compile();
-    assert(compileResult.IsOk());
+    EXPECT_TRUE(compileResult.IsOk());
     MockDevice device;
     MockCommandList cmdList;
     auto result = graph.Execute(device, cmdList);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
-void TestExecuteSinglePass() {
+TEST(FrameGraph, ExecuteSinglePass) {
     duct::frame_graph::FrameGraph graph;
     bool executed = false;
     graph.AddPass({.name = "test_pass", .execute = [&](ExecuteContext& ctx) {
                        executed = true;
-                       assert(ctx.device.GetBackend() == duct::rhi::Backend::Vulkan);
+                       EXPECT_TRUE(ctx.device.GetBackend() == duct::rhi::Backend::Vulkan);
                        return duct::Result<void>::Ok();
                    }});
-    assert(graph.Compile().IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
     MockDevice device;
     MockCommandList cmdList;
-    assert(graph.Execute(device, cmdList).IsOk());
-    assert(executed);
+    EXPECT_TRUE(graph.Execute(device, cmdList).IsOk());
+    EXPECT_TRUE(executed);
 }
 
-void TestExecuteMultiplePassesInOrder() {
+TEST(FrameGraph, ExecuteMultiplePassesInOrder) {
     duct::frame_graph::FrameGraph graph;
     std::vector<int> order;
     graph.AddPass({.name = "first", .execute = [&](ExecuteContext&) {
@@ -182,17 +180,17 @@ void TestExecuteMultiplePassesInOrder() {
                        order.push_back(3);
                        return duct::Result<void>::Ok();
                    }});
-    assert(graph.Compile().IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
     MockDevice device;
     MockCommandList cmdList;
-    assert(graph.Execute(device, cmdList).IsOk());
-    assert(order.size() == 3);
-    assert(order[0] == 1);
-    assert(order[1] == 2);
-    assert(order[2] == 3);
+    EXPECT_TRUE(graph.Execute(device, cmdList).IsOk());
+    EXPECT_TRUE(order.size() == 3);
+    EXPECT_TRUE(order[0] == 1);
+    EXPECT_TRUE(order[1] == 2);
+    EXPECT_TRUE(order[2] == 3);
 }
 
-void TestExecuteStopsAtFirstFailure() {
+TEST(FrameGraph, ExecuteStopsAtFirstFailure) {
     duct::frame_graph::FrameGraph graph;
     bool secondExecuted = false;
     graph.AddPass({.name = "fail_pass", .execute = [](ExecuteContext&) {
@@ -202,91 +200,92 @@ void TestExecuteStopsAtFirstFailure() {
                        secondExecuted = true;
                        return duct::Result<void>::Ok();
                    }});
-    assert(graph.Compile().IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
     MockDevice device;
     MockCommandList cmdList;
     auto result = graph.Execute(device, cmdList);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::DeviceLost);
-    assert(!secondExecuted);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::DeviceLost);
+    EXPECT_TRUE(!secondExecuted);
     auto msg = std::string(result.GetMessage());
-    assert(msg.find("fail_pass") != std::string::npos);
+    EXPECT_TRUE(msg.find("fail_pass") != std::string::npos);
 }
 
-void TestCompileThenResetThenCompile() {
+TEST(FrameGraph, CompileThenResetThenCompile) {
     duct::frame_graph::FrameGraph graph;
-    graph.AddPass({.name = "pass1",
-                   .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
+    graph.AddPass(
+        {.name = "pass1", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
     auto r1 = graph.Compile();
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
 
     graph.Reset();
     auto r2 = graph.Compile();
-    assert(r2.IsOk());
+    EXPECT_TRUE(r2.IsOk());
 }
 
-void TestResetClearsCompiledFlag() {
+TEST(FrameGraph, ResetClearsCompiledFlag) {
     duct::frame_graph::FrameGraph graph;
-    graph.AddPass({.name = "test",
-                   .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
-    assert(graph.Compile().IsOk());
+    graph.AddPass(
+        {.name = "test", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
+    EXPECT_TRUE(graph.Compile().IsOk());
     graph.Reset();
     MockDevice device;
     MockCommandList cmdList;
     auto result = graph.Execute(device, cmdList);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
-void TestAddPassAfterCompileInvalidatesCompiledFlag() {
+TEST(FrameGraph, AddPassAfterCompileInvalidatesCompiledFlag) {
     duct::frame_graph::FrameGraph graph;
-    graph.AddPass({.name = "first",
-                   .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
-    assert(graph.Compile().IsOk());
-    graph.AddPass({.name = "second",
-                   .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
+    graph.AddPass(
+        {.name = "first", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
+    EXPECT_TRUE(graph.Compile().IsOk());
+    graph.AddPass(
+        {.name = "second", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
     MockDevice device;
     MockCommandList cmdList;
     auto result = graph.Execute(device, cmdList);
-    assert(result.IsErr()); // Not re-compiled
+    EXPECT_TRUE(result.IsErr()); // Not re-compiled
 }
 
-void TestRecompileAfterAddingPass() {
+TEST(FrameGraph, RecompileAfterAddingPass) {
     duct::frame_graph::FrameGraph graph;
-    graph.AddPass({.name = "first",
-                   .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
-    assert(graph.Compile().IsOk());
-    graph.AddPass({.name = "second",
-                   .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
-    assert(graph.Compile().IsOk());
+    graph.AddPass(
+        {.name = "first", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
+    EXPECT_TRUE(graph.Compile().IsOk());
+    graph.AddPass(
+        {.name = "second", .execute = [](ExecuteContext&) { return duct::Result<void>::Ok(); }});
+    EXPECT_TRUE(graph.Compile().IsOk());
     MockDevice device;
     MockCommandList cmdList;
-    assert(graph.Execute(device, cmdList).IsOk());
+    EXPECT_TRUE(graph.Execute(device, cmdList).IsOk());
 }
 
-void TestPassHandleInvalidConstant() {
-    assert(duct::frame_graph::kInvalidPassHandle == 0xFFFFFFFF);
+TEST(FrameGraph, PassHandleInvalidConstant) {
+    EXPECT_TRUE(duct::frame_graph::kInvalidPassHandle == 0xFFFFFFFF);
 }
 
-void TestFrameGraphBuilderCreateTexture() {
+TEST(FrameGraph, FrameGraphBuilderCreateTexture) {
     duct::frame_graph::FrameGraphBuilder builder;
     duct::frame_graph::FrameGraphTextureDesc desc{
-        .width = 1280, .height = 720,
+        .width = 1280,
+        .height = 720,
         .format = duct::rhi::Format::B8G8R8A8_SRGB,
     };
     auto handle = builder.CreateTexture(desc);
     // Texture handles start at 1; 0 is reserved for backbuffer.
-    assert(handle == 1);
+    EXPECT_TRUE(handle == 1);
     auto handle2 = builder.CreateTexture(desc);
-    assert(handle2 == 2);
+    EXPECT_TRUE(handle2 == 2);
 }
 
-void TestFrameGraphBuilderImportBackbuffer() {
+TEST(FrameGraph, FrameGraphBuilderImportBackbuffer) {
     duct::frame_graph::FrameGraphBuilder builder;
     auto handle = builder.ImportBackbuffer("backbuffer");
-    assert(handle == 0);
+    EXPECT_TRUE(handle == 0);
 }
 
-void TestFrameGraphBuilderReadWrite() {
+TEST(FrameGraph, FrameGraphBuilderReadWrite) {
     duct::frame_graph::FrameGraphBuilder builder;
     builder.BeginPass("test", duct::frame_graph::PassType::Graphics,
                       [](ExecuteContext&) { return duct::Result<void>::Ok(); });
@@ -296,29 +295,29 @@ void TestFrameGraphBuilderReadWrite() {
     builder.Write(1, duct::rhi::ResourceState::ColorAttachment);
 
     const auto& decls = builder.GetDeclarations();
-    assert(decls.size() == 1);
-    assert(decls[0].reads.size() == 1);
-    assert(decls[0].writes.size() == 1);
-    assert(decls[0].reads[0].resource == 0);
-    assert(decls[0].reads[0].state == duct::rhi::ResourceState::ColorAttachment);
-    assert(decls[0].writes[0].state == duct::rhi::ResourceState::ColorAttachment);
+    EXPECT_TRUE(decls.size() == 1);
+    EXPECT_TRUE(decls[0].reads.size() == 1);
+    EXPECT_TRUE(decls[0].writes.size() == 1);
+    EXPECT_TRUE(decls[0].reads[0].resource == 0);
+    EXPECT_TRUE(decls[0].reads[0].state == duct::rhi::ResourceState::ColorAttachment);
+    EXPECT_TRUE(decls[0].writes[0].state == duct::rhi::ResourceState::ColorAttachment);
 }
 
-void TestFrameGraphBuilderSetColorAttachment() {
+TEST(FrameGraph, FrameGraphBuilderSetColorAttachment) {
     duct::frame_graph::FrameGraphBuilder builder;
     builder.BeginPass("test", duct::frame_graph::PassType::Graphics,
                       [](ExecuteContext&) { return duct::Result<void>::Ok(); });
     builder.SetColorAttachment(0, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
 
     const auto& decls = builder.GetDeclarations();
-    assert(decls.size() == 1);
-    assert(decls[0].hasColorAttachment);
-    assert(decls[0].colorAttachment == 0);
-    assert(decls[0].colorLoadOp == duct::rhi::LoadOp::Clear);
-    assert(decls[0].colorStoreOp == duct::rhi::StoreOp::Store);
+    EXPECT_TRUE(decls.size() == 1);
+    EXPECT_TRUE(decls[0].hasColorAttachment);
+    EXPECT_TRUE(decls[0].colorAttachment == 0);
+    EXPECT_TRUE(decls[0].colorLoadOp == duct::rhi::LoadOp::Clear);
+    EXPECT_TRUE(decls[0].colorStoreOp == duct::rhi::StoreOp::Store);
 }
 
-void TestFrameGraphBuilderColorAttachmentCompilesWithBackbuffer() {
+TEST(FrameGraph, FrameGraphBuilderColorAttachmentCompilesWithBackbuffer) {
     // Verify that setting a color attachment to the backbuffer handle (0)
     // passes Compile() validation.
     duct::frame_graph::FrameGraph graph;
@@ -327,28 +326,28 @@ void TestFrameGraphBuilderColorAttachmentCompilesWithBackbuffer() {
                       [](ExecuteContext&) { return duct::Result<void>::Ok(); });
     builder.SetColorAttachment(0, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
     auto result = graph.Compile();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
-void TestFrameGraphBuilderInvalidColorAttachmentFailsCompile() {
+TEST(FrameGraph, FrameGraphBuilderInvalidColorAttachmentFailsCompile) {
     // Verify that an invalid color attachment handle fails Compile().
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     builder.BeginPass("test", duct::frame_graph::PassType::Graphics,
                       [](ExecuteContext&) { return duct::Result<void>::Ok(); });
-    builder.SetColorAttachment(duct::frame_graph::kInvalidResourceHandle,
-                               duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
+    builder.SetColorAttachment(duct::frame_graph::kInvalidResourceHandle, duct::rhi::LoadOp::Clear,
+                               duct::rhi::StoreOp::Store);
     auto result = graph.Compile();
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestFrameGraphBuilderMutationAfterCompileRequiresRecompile() {
+TEST(FrameGraph, FrameGraphBuilderMutationAfterCompileRequiresRecompile) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();
     builder.BeginPass("first", duct::frame_graph::PassType::Graphics,
                       [](ExecuteContext&) { return duct::Result<void>::Ok(); });
-    assert(graph.Compile().IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
 
     builder.BeginPass("second", duct::frame_graph::PassType::Graphics,
                       [](ExecuteContext&) { return duct::Result<void>::Ok(); });
@@ -356,41 +355,12 @@ void TestFrameGraphBuilderMutationAfterCompileRequiresRecompile() {
     MockDevice device;
     MockCommandList cmdList;
     auto result = graph.Execute(device, cmdList);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestResourceHandleConstants() {
-    assert(duct::frame_graph::kInvalidResourceHandle == 0xFFFFFFFF);
+TEST(FrameGraph, ResourceHandleConstants) {
+    EXPECT_TRUE(duct::frame_graph::kInvalidResourceHandle == 0xFFFFFFFF);
 }
 
 } // namespace
-
-int main() {
-    TestAddPassReturnsIncreasingHandle();
-    TestCompileEmptyGraph();
-    TestCompileSinglePass();
-    TestCompileMultiplePasses();
-    TestCompileDuplicateNameFails();
-    TestCompileEmptyNameFails();
-    TestCompileNullCallbackFails();
-    TestExecuteWithoutCompileFails();
-    TestExecuteCompiledEmptyGraph();
-    TestExecuteSinglePass();
-    TestExecuteMultiplePassesInOrder();
-    TestExecuteStopsAtFirstFailure();
-    TestCompileThenResetThenCompile();
-    TestResetClearsCompiledFlag();
-    TestAddPassAfterCompileInvalidatesCompiledFlag();
-    TestRecompileAfterAddingPass();
-    TestPassHandleInvalidConstant();
-    TestFrameGraphBuilderCreateTexture();
-    TestFrameGraphBuilderImportBackbuffer();
-    TestFrameGraphBuilderReadWrite();
-    TestFrameGraphBuilderSetColorAttachment();
-    TestFrameGraphBuilderColorAttachmentCompilesWithBackbuffer();
-    TestFrameGraphBuilderInvalidColorAttachmentFailsCompile();
-    TestFrameGraphBuilderMutationAfterCompileRequiresRecompile();
-    TestResourceHandleConstants();
-    return 0;
-}

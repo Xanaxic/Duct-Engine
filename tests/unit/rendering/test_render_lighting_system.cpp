@@ -4,34 +4,34 @@
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/scene/components/light.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 #include <limits>
 
 using namespace duct;
 
 static auto GetLightingData(ecs::World& world) -> scene_renderer::RenderLightingData {
     auto result = world.GetSingleton<scene_renderer::RenderLightingData>();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     return result.Unwrap().get();
 }
 
-static void TestNoLightWritesNoLightData() {
+TEST(RenderLightingSystem, NoLightWritesNoLightData) {
     ecs::World world;
     scene_renderer::RenderLightingSystem system(world);
     system.OnUpdate();
 
     const auto data = GetLightingData(world);
-    assert(!data.hasDirectionalLight);
-    assert(data.status == scene_renderer::RenderLightingStatus::NoLight);
-    assert(data.directionalLightCount == 0);
-    assert(data.intensity == 0.0F);
+    EXPECT_TRUE(!data.hasDirectionalLight);
+    EXPECT_TRUE(data.status == scene_renderer::RenderLightingStatus::NoLight);
+    EXPECT_TRUE(data.directionalLightCount == 0);
+    EXPECT_TRUE(data.intensity == 0.0F);
 }
 
-static void TestOneValidLightNormalizesData() {
+TEST(RenderLightingSystem, OneValidLightNormalizesData) {
     ecs::World world;
     auto entity = world.CreateEntity();
     auto addResult = world.AddComponent<scene::DirectionalLight>(entity);
-    assert(addResult.IsOk());
+    EXPECT_TRUE(addResult.IsOk());
     auto& light = addResult.Unwrap().get();
     light.directionTowardLight = math::float3{0.0F, -2.0F, 0.0F};
     light.color = math::float3{0.7F, 0.8F, 1.0F};
@@ -42,17 +42,17 @@ static void TestOneValidLightNormalizesData() {
     system.OnUpdate();
 
     const auto data = GetLightingData(world);
-    assert(data.hasDirectionalLight);
-    assert(data.status == scene_renderer::RenderLightingStatus::Valid);
-    assert(data.directionalLightCount == 1);
+    EXPECT_TRUE(data.hasDirectionalLight);
+    EXPECT_TRUE(data.status == scene_renderer::RenderLightingStatus::Valid);
+    EXPECT_TRUE(data.directionalLightCount == 1);
     const math::float3 expectedDirection{0.0F, -1.0F, 0.0F};
-    assert(math::NearlyEqual(data.directionTowardLight, expectedDirection));
-    assert(math::NearlyEqual(data.color, light.color));
-    assert(math::NearlyEqual(data.intensity, 4.0F));
-    assert(math::NearlyEqual(data.ambientStrength, 0.1F));
+    EXPECT_TRUE(math::NearlyEqual(data.directionTowardLight, expectedDirection));
+    EXPECT_TRUE(math::NearlyEqual(data.color, light.color));
+    EXPECT_TRUE(math::NearlyEqual(data.intensity, 4.0F));
+    EXPECT_TRUE(math::NearlyEqual(data.ambientStrength, 0.1F));
 }
 
-static void TestNegativeFiniteFieldsClampAndFlagInvalid() {
+TEST(RenderLightingSystem, NegativeFiniteFieldsClampAndFlagInvalid) {
     ecs::World world;
     auto entity = world.CreateEntity();
     auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
@@ -65,15 +65,15 @@ static void TestNegativeFiniteFieldsClampAndFlagInvalid() {
     system.OnUpdate();
 
     const auto data = GetLightingData(world);
-    assert(data.hasDirectionalLight);
-    assert(data.status == scene_renderer::RenderLightingStatus::InvalidLightData);
+    EXPECT_TRUE(data.hasDirectionalLight);
+    EXPECT_TRUE(data.status == scene_renderer::RenderLightingStatus::InvalidLightData);
     const math::float3 expectedColor{0.0F, 0.5F, 0.0F};
-    assert(data.color == expectedColor);
-    assert(data.intensity == 0.0F);
-    assert(data.ambientStrength == 0.0F);
+    EXPECT_TRUE(data.color == expectedColor);
+    EXPECT_TRUE(data.intensity == 0.0F);
+    EXPECT_TRUE(data.ambientStrength == 0.0F);
 }
 
-static void TestNonFiniteFieldsDisableLighting() {
+TEST(RenderLightingSystem, NonFiniteFieldsDisableLighting) {
     ecs::World world;
     auto entity = world.CreateEntity();
     auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
@@ -84,13 +84,13 @@ static void TestNonFiniteFieldsDisableLighting() {
     system.OnUpdate();
 
     const auto data = GetLightingData(world);
-    assert(!data.hasDirectionalLight);
-    assert(data.status == scene_renderer::RenderLightingStatus::InvalidLightData);
-    assert(data.directionalLightCount == 1);
-    assert(data.intensity == 0.0F);
+    EXPECT_TRUE(!data.hasDirectionalLight);
+    EXPECT_TRUE(data.status == scene_renderer::RenderLightingStatus::InvalidLightData);
+    EXPECT_TRUE(data.directionalLightCount == 1);
+    EXPECT_TRUE(data.intensity == 0.0F);
 }
 
-static void TestDegenerateDirectionDisablesLighting() {
+TEST(RenderLightingSystem, DegenerateDirectionDisablesLighting) {
     ecs::World world;
     auto entity = world.CreateEntity();
     auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
@@ -100,34 +100,24 @@ static void TestDegenerateDirectionDisablesLighting() {
     system.OnUpdate();
 
     const auto data = GetLightingData(world);
-    assert(!data.hasDirectionalLight);
-    assert(data.status == scene_renderer::RenderLightingStatus::InvalidLightData);
-    assert(data.directionalLightCount == 1);
+    EXPECT_TRUE(!data.hasDirectionalLight);
+    EXPECT_TRUE(data.status == scene_renderer::RenderLightingStatus::InvalidLightData);
+    EXPECT_TRUE(data.directionalLightCount == 1);
 }
 
-static void TestMultipleLightsDisableLighting() {
+TEST(RenderLightingSystem, MultipleLightsDisableLighting) {
     ecs::World world;
     auto entityA = world.CreateEntity();
     auto entityB = world.CreateEntity();
-    assert(world.AddComponent<scene::DirectionalLight>(entityA).IsOk());
-    assert(world.AddComponent<scene::DirectionalLight>(entityB).IsOk());
+    EXPECT_TRUE(world.AddComponent<scene::DirectionalLight>(entityA).IsOk());
+    EXPECT_TRUE(world.AddComponent<scene::DirectionalLight>(entityB).IsOk());
 
     scene_renderer::RenderLightingSystem system(world);
     system.OnUpdate();
 
     const auto data = GetLightingData(world);
-    assert(!data.hasDirectionalLight);
-    assert(data.status == scene_renderer::RenderLightingStatus::MultipleDirectionalLights);
-    assert(data.directionalLightCount == 2);
-    assert(data.intensity == 0.0F);
-}
-
-int main() {
-    TestNoLightWritesNoLightData();
-    TestOneValidLightNormalizesData();
-    TestNegativeFiniteFieldsClampAndFlagInvalid();
-    TestNonFiniteFieldsDisableLighting();
-    TestDegenerateDirectionDisablesLighting();
-    TestMultipleLightsDisableLighting();
-    return 0;
+    EXPECT_TRUE(!data.hasDirectionalLight);
+    EXPECT_TRUE(data.status == scene_renderer::RenderLightingStatus::MultipleDirectionalLights);
+    EXPECT_TRUE(data.directionalLightCount == 2);
+    EXPECT_TRUE(data.intensity == 0.0F);
 }

@@ -15,6 +15,7 @@ NON_MODULE_ARCHITECTURE_DOCS = {
     "00-overview.md",
     "AGENTS.md",
     "ARCHITECTURE_GAP_AUDIT.md",
+    "CODEBASE_REALITY.md",
     "IMPLEMENTATION_STATUS.md",
     "05-infrastructure/module-registry.md",
 }

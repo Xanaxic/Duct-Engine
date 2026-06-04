@@ -14,10 +14,10 @@
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <array>
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -31,7 +31,6 @@ using duct::resource::ResourceHandle;
 using duct::resource::TextureResource;
 using duct::scene_renderer::GpuTextureEntry;
 using duct::tests::rendering::MockDevice;
-
 
 // ===========================================================================
 // Helper: create a dummy GpuTextureEntry with real GPU handles
@@ -50,7 +49,7 @@ MakeTextureEntry(MockDevice& device,
     texDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
 
     auto texResult = device.CreateTexture(texDesc);
-    assert(texResult.IsOk());
+    EXPECT_TRUE(texResult.IsOk());
     entry.texture = std::move(texResult).Unwrap();
 
     duct::rhi::SamplerDesc samplerDesc;
@@ -60,7 +59,7 @@ MakeTextureEntry(MockDevice& device,
     samplerDesc.addressV = duct::rhi::AddressMode::Repeat;
 
     auto samplerResult = device.CreateSampler(samplerDesc);
-    assert(samplerResult.IsOk());
+    EXPECT_TRUE(samplerResult.IsOk());
     entry.sampler = std::move(samplerResult).Unwrap();
     entry.resourceHandle = resourceHandle;
 
@@ -94,7 +93,7 @@ MakeTextureEntry(MockDevice& device,
 // U5: Fallback material entry
 // ===========================================================================
 
-void TestFallbackMaterialEntry() {
+TEST(GpuMaterialCache, FallbackMaterialEntry) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
@@ -105,30 +104,30 @@ void TestFallbackMaterialEntry() {
     duct::scene_renderer::GpuMaterialCache cache(device, *bridge, layout);
 
     auto result = cache.GetFallbackEntry(fallbackTex, fallbackTex, fallbackTex, fallbackTex);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     const auto& entry = result.Unwrap().get();
-    assert(entry.materialUBO.IsValid());
-    assert(entry.descriptorSet.IsValid());
+    EXPECT_TRUE(entry.materialUBO.IsValid());
+    EXPECT_TRUE(entry.descriptorSet.IsValid());
     const auto white = duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f};
-    assert(entry.baseColorFactor == white);
-    assert(device.GetAllocDescSetCount() >= 1);
-    assert(device.GetUpdateDescCount() >= 1);
-    assert(device.GetDescSetWrites(entry.descriptorSet).size() == 5);
+    EXPECT_TRUE(entry.baseColorFactor == white);
+    EXPECT_TRUE(device.GetAllocDescSetCount() >= 1);
+    EXPECT_TRUE(device.GetUpdateDescCount() >= 1);
+    EXPECT_TRUE(device.GetDescSetWrites(entry.descriptorSet).size() == 5);
 
     // Second call reuses same entry.
     const auto descSetCountBefore = device.GetAllocDescSetCount();
     auto r2 = cache.GetFallbackEntry(fallbackTex, fallbackTex, fallbackTex, fallbackTex);
-    assert(r2.IsOk());
+    EXPECT_TRUE(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
-    assert(e2.descriptorSet == entry.descriptorSet);
-    assert(device.GetAllocDescSetCount() == descSetCountBefore);
+    EXPECT_TRUE(e2.descriptorSet == entry.descriptorSet);
+    EXPECT_TRUE(device.GetAllocDescSetCount() == descSetCountBefore);
 }
 
 // ===========================================================================
 // U6: Material binds albedo texture
 // ===========================================================================
 
-void TestMaterialBindsAlbedoTexture() {
+TEST(GpuMaterialCache, MaterialBindsAlbedoTexture) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
@@ -142,25 +141,25 @@ void TestMaterialBindsAlbedoTexture() {
     auto handle = ResourceHandle<MaterialResource>{1, 1};
 
     auto result = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     const auto& entry = result.Unwrap().get();
-    assert(entry.materialUBO.IsValid());
-    assert(entry.descriptorSet.IsValid());
+    EXPECT_TRUE(entry.materialUBO.IsValid());
+    EXPECT_TRUE(entry.descriptorSet.IsValid());
     const auto expectedColor = duct::math::float4{0.5f, 0.2f, 0.8f, 1.0f};
-    assert(entry.baseColorFactor == expectedColor);
-    assert(device.GetAllocDescSetCount() >= 1);
-    assert(device.GetUpdateDescCount() >= 1);
+    EXPECT_TRUE(entry.baseColorFactor == expectedColor);
+    EXPECT_TRUE(device.GetAllocDescSetCount() >= 1);
+    EXPECT_TRUE(device.GetUpdateDescCount() >= 1);
 
     const auto& writes = device.GetDescSetWrites(entry.descriptorSet);
-    assert(writes.size() == 5);
-    assert(writes[0].binding == 0);
-    assert(writes[0].type == duct::rhi::DescriptorType::UniformBuffer);
-    assert(writes[0].buffer.buffer == entry.materialUBO);
+    EXPECT_TRUE(writes.size() == 5);
+    EXPECT_TRUE(writes[0].binding == 0);
+    EXPECT_TRUE(writes[0].type == duct::rhi::DescriptorType::UniformBuffer);
+    EXPECT_TRUE(writes[0].buffer.buffer == entry.materialUBO);
     for (std::uint32_t binding = 1; binding <= 4; ++binding) {
-        assert(writes[binding].binding == binding);
-        assert(writes[binding].type == duct::rhi::DescriptorType::CombinedImageSampler);
-        assert(writes[binding].image.texture == texEntry.texture);
-        assert(writes[binding].image.sampler == texEntry.sampler);
+        EXPECT_TRUE(writes[binding].binding == binding);
+        EXPECT_TRUE(writes[binding].type == duct::rhi::DescriptorType::CombinedImageSampler);
+        EXPECT_TRUE(writes[binding].image.texture == texEntry.texture);
+        EXPECT_TRUE(writes[binding].image.sampler == texEntry.sampler);
     }
 }
 
@@ -168,7 +167,7 @@ void TestMaterialBindsAlbedoTexture() {
 // U7: Material cache hit
 // ===========================================================================
 
-void TestMaterialCacheHit() {
+TEST(GpuMaterialCache, MaterialCacheHit) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
@@ -181,27 +180,27 @@ void TestMaterialCacheHit() {
     auto handle = ResourceHandle<MaterialResource>{1, 1};
 
     auto r1 = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
     const auto& e1 = r1.Unwrap().get();
 
     const auto allocBefore = device.GetAllocDescSetCount();
     const auto updateBefore = device.GetUpdateDescCount();
 
     auto r2 = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
-    assert(r2.IsOk());
+    EXPECT_TRUE(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
 
-    assert(e2.descriptorSet == e1.descriptorSet);
-    assert(e2.materialUBO == e1.materialUBO);
-    assert(device.GetAllocDescSetCount() == allocBefore);
-    assert(device.GetUpdateDescCount() == updateBefore);
+    EXPECT_TRUE(e2.descriptorSet == e1.descriptorSet);
+    EXPECT_TRUE(e2.materialUBO == e1.materialUBO);
+    EXPECT_TRUE(device.GetAllocDescSetCount() == allocBefore);
+    EXPECT_TRUE(device.GetUpdateDescCount() == updateBefore);
 }
 
 // ===========================================================================
 // U9: Material cache key includes albedo identity
 // ===========================================================================
 
-void TestMaterialCacheKeyIncludesAlbedoIdentity() {
+TEST(GpuMaterialCache, MaterialCacheKeyIncludesAlbedoIdentity) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
@@ -216,27 +215,27 @@ void TestMaterialCacheKeyIncludesAlbedoIdentity() {
 
     auto fallbackResult =
         cache.GetOrUpload(materialHandle, mat, fallbackTex, fallbackTex, fallbackTex, fallbackTex);
-    assert(fallbackResult.IsOk());
+    EXPECT_TRUE(fallbackResult.IsOk());
     const auto& fallbackEntry = fallbackResult.Unwrap().get();
 
     auto uploadedResult =
         cache.GetOrUpload(materialHandle, mat, uploadedTex, fallbackTex, fallbackTex, fallbackTex);
-    assert(uploadedResult.IsOk());
+    EXPECT_TRUE(uploadedResult.IsOk());
     const auto& uploadedEntry = uploadedResult.Unwrap().get();
 
-    assert(fallbackEntry.descriptorSet != uploadedEntry.descriptorSet);
-    assert(fallbackEntry.materialUBO != uploadedEntry.materialUBO);
-    assert(cache.GetEntryCount() == 2);
+    EXPECT_TRUE(fallbackEntry.descriptorSet != uploadedEntry.descriptorSet);
+    EXPECT_TRUE(fallbackEntry.materialUBO != uploadedEntry.materialUBO);
+    EXPECT_TRUE(cache.GetEntryCount() == 2);
 
     const auto allocBefore = device.GetAllocDescSetCount();
     auto uploadedHit =
         cache.GetOrUpload(materialHandle, mat, uploadedTex, fallbackTex, fallbackTex, fallbackTex);
-    assert(uploadedHit.IsOk());
-    assert(uploadedHit.Unwrap().get().descriptorSet == uploadedEntry.descriptorSet);
-    assert(device.GetAllocDescSetCount() == allocBefore);
+    EXPECT_TRUE(uploadedHit.IsOk());
+    EXPECT_TRUE(uploadedHit.Unwrap().get().descriptorSet == uploadedEntry.descriptorSet);
+    EXPECT_TRUE(device.GetAllocDescSetCount() == allocBefore);
 }
 
-void TestMaterialCacheKeyIncludesAllTextureIdentities() {
+TEST(GpuMaterialCache, MaterialCacheKeyIncludesAllTextureIdentities) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
@@ -253,18 +252,18 @@ void TestMaterialCacheKeyIncludesAllTextureIdentities() {
     auto materialHandle = ResourceHandle<MaterialResource>{1, 1};
 
     auto first = cache.GetOrUpload(materialHandle, mat, albedo, normalA, mr, emissive);
-    assert(first.IsOk());
+    EXPECT_TRUE(first.IsOk());
     const auto& firstEntry = first.Unwrap().get();
 
     auto second = cache.GetOrUpload(materialHandle, mat, albedo, normalB, mr, emissive);
-    assert(second.IsOk());
+    EXPECT_TRUE(second.IsOk());
     const auto& secondEntry = second.Unwrap().get();
 
-    assert(firstEntry.descriptorSet != secondEntry.descriptorSet);
-    assert(cache.GetEntryCount() == 2);
+    EXPECT_TRUE(firstEntry.descriptorSet != secondEntry.descriptorSet);
+    EXPECT_TRUE(cache.GetEntryCount() == 2);
 }
 
-void TestInvalidMaterialValidationFailurePropagates() {
+TEST(GpuMaterialCache, InvalidMaterialValidationFailurePropagates) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
 
@@ -276,17 +275,17 @@ void TestInvalidMaterialValidationFailurePropagates() {
     auto handle = ResourceHandle<MaterialResource>{1, 1};
 
     auto result = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
-    assert(device.GetAllocDescSetCount() == 0);
-    assert(cache.GetEntryCount() == 0);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(device.GetAllocDescSetCount() == 0);
+    EXPECT_TRUE(cache.GetEntryCount() == 0);
 }
 
 // ===========================================================================
 // Non-copyable / non-movable
 // ===========================================================================
 
-void TestNonCopyableNonMovable() {
+TEST(GpuMaterialCache, NonCopyableNonMovable) {
     static_assert(!std::is_copy_constructible_v<duct::scene_renderer::GpuMaterialCache>);
     static_assert(!std::is_copy_assignable_v<duct::scene_renderer::GpuMaterialCache>);
     static_assert(!std::is_move_constructible_v<duct::scene_renderer::GpuMaterialCache>);
@@ -294,14 +293,3 @@ void TestNonCopyableNonMovable() {
 }
 
 } // namespace
-
-int main() {
-    TestFallbackMaterialEntry();
-    TestMaterialBindsAlbedoTexture();
-    TestMaterialCacheHit();
-    TestMaterialCacheKeyIncludesAlbedoIdentity();
-    TestMaterialCacheKeyIncludesAllTextureIdentities();
-    TestInvalidMaterialValidationFailurePropagates();
-    TestNonCopyableNonMovable();
-    return 0;
-}

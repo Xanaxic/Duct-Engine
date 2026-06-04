@@ -1,33 +1,26 @@
 #include "engine/rendering/vulkan/vk_physical_device.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 
 namespace {
 
 using duct::rhi::vulkan::detail::SupportsDepthStencilAttachment;
 
-void TestDepthStencilAttachmentSupportAcceptsDepthStencilFeature() {
+TEST(VulkanPhysicalDevice, DepthStencilAttachmentSupportAcceptsDepthStencilFeature) {
     const VkFormatFeatureFlags features = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
-    assert(SupportsDepthStencilAttachment(features));
+    EXPECT_TRUE(SupportsDepthStencilAttachment(features));
 }
 
-void TestDepthStencilAttachmentSupportIgnoresUnrelatedFeatures() {
-    const VkFormatFeatureFlags features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-                                          VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-    assert(!SupportsDepthStencilAttachment(features));
+TEST(VulkanPhysicalDevice, DepthStencilAttachmentSupportIgnoresUnrelatedFeatures) {
+    const VkFormatFeatureFlags features =
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    EXPECT_TRUE(!SupportsDepthStencilAttachment(features));
 }
 
-void TestDepthStencilAttachmentSupportAcceptsMixedFeatures() {
-    const VkFormatFeatureFlags features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-                                          VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
-    assert(SupportsDepthStencilAttachment(features));
+TEST(VulkanPhysicalDevice, DepthStencilAttachmentSupportAcceptsMixedFeatures) {
+    const VkFormatFeatureFlags features =
+        VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    EXPECT_TRUE(SupportsDepthStencilAttachment(features));
 }
 
 } // namespace
-
-int main() {
-    TestDepthStencilAttachmentSupportAcceptsDepthStencilFeature();
-    TestDepthStencilAttachmentSupportIgnoresUnrelatedFeatures();
-    TestDepthStencilAttachmentSupportAcceptsMixedFeatures();
-    return 0;
-}

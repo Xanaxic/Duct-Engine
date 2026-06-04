@@ -5,9 +5,9 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
-#include <cassert>
 #include <cstdint>
 #include <filesystem>
+#include <gtest/gtest.h>
 #include <string>
 #include <vector>
 
@@ -25,7 +25,7 @@ static auto MakeTestArtifactId(std::uint64_t hi, std::uint64_t lo) -> duct::core
 }
 
 // BU1: Sibling outputs become filenames
-static void TestSiblingOutputs() {
+TEST(ImportManifestBuild, SiblingOutputs) {
     auto meshAssetId = MakeTestAssetId(1, 1);
     auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto texAssetId = MakeTestAssetId(2, 2);
@@ -54,28 +54,29 @@ static void TestSiblingOutputs() {
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
-    assert(result.IsOk());
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
+                                      manifestPath);
+    EXPECT_TRUE(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
-    assert(manifest.assets.size() == 3);
+    EXPECT_TRUE(manifest.assets.size() == 3);
     // Mesh path should be "model.ductmesh"
-    assert(manifest.assets[0].path == "model.ductmesh");
-    assert(manifest.assets[0].kind == duct::resource::ManifestAssetKind::Mesh);
-    assert(manifest.assets[0].slot == 0);
+    EXPECT_TRUE(manifest.assets[0].path == "model.ductmesh");
+    EXPECT_TRUE(manifest.assets[0].kind == duct::resource::ManifestAssetKind::Mesh);
+    EXPECT_TRUE(manifest.assets[0].slot == 0);
     // Texture path
-    assert(manifest.assets[1].path == "model_0.ducttexture");
-    assert(manifest.assets[1].kind == duct::resource::ManifestAssetKind::AlbedoTexture);
+    EXPECT_TRUE(manifest.assets[1].path == "model_0.ducttexture");
+    EXPECT_TRUE(manifest.assets[1].kind == duct::resource::ManifestAssetKind::AlbedoTexture);
     // Material path
-    assert(manifest.assets[2].path == "model_0.ductmaterial");
-    assert(manifest.assets[2].kind == duct::resource::ManifestAssetKind::Material);
+    EXPECT_TRUE(manifest.assets[2].path == "model_0.ductmaterial");
+    EXPECT_TRUE(manifest.assets[2].kind == duct::resource::ManifestAssetKind::Material);
 
-    assert(manifest.rootMeshAssetId == meshAssetId);
-    assert(manifest.manifestVersion == 3);
+    EXPECT_TRUE(manifest.rootMeshAssetId == meshAssetId);
+    EXPECT_TRUE(manifest.manifestVersion == 3);
 }
 
 // BU2: Subdirectory paths stay manifest-relative
-static void TestSubdirectoryPaths() {
+TEST(ImportManifestBuild, SubdirectoryPaths) {
     auto meshAssetId = MakeTestAssetId(1, 1);
     auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto texAssetId = MakeTestAssetId(2, 2);
@@ -94,17 +95,18 @@ static void TestSubdirectoryPaths() {
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
-    assert(result.IsOk());
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
+                                      manifestPath);
+    EXPECT_TRUE(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
-    assert(manifest.assets.size() == 2);
-    assert(manifest.assets[0].path == "model.ductmesh");
-    assert(manifest.assets[1].path == "textures/model_0.ducttexture");
+    EXPECT_TRUE(manifest.assets.size() == 2);
+    EXPECT_TRUE(manifest.assets[0].path == "model.ductmesh");
+    EXPECT_TRUE(manifest.assets[1].path == "textures/model_0.ducttexture");
 }
 
 // BU3: Escaping paths rejected
-static void TestEscapingPathsRejected() {
+TEST(ImportManifestBuild, EscapingPathsRejected) {
     auto meshAssetId = MakeTestAssetId(1, 1);
     auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto texAssetId = MakeTestAssetId(2, 2);
@@ -123,13 +125,14 @@ static void TestEscapingPathsRejected() {
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidPath);
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
+                                      manifestPath);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
 }
 
 // BU4: Slots propagated to entries
-static void TestSlotsPropagated() {
+TEST(ImportManifestBuild, SlotsPropagated) {
     auto meshAssetId = MakeTestAssetId(1, 1);
     auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto texAssetId = MakeTestAssetId(2, 2);
@@ -158,16 +161,17 @@ static void TestSlotsPropagated() {
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
-    assert(result.IsOk());
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
+                                      manifestPath);
+    EXPECT_TRUE(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
-    assert(manifest.assets[1].slot == 2);
-    assert(manifest.assets[2].slot == 2);
+    EXPECT_TRUE(manifest.assets[1].slot == 2);
+    EXPECT_TRUE(manifest.assets[2].slot == 2);
 }
 
 // BU5: Dependencies assembled by matching slots
-static void TestDepsBySlot() {
+TEST(ImportManifestBuild, DepsBySlot) {
     auto meshAssetId = MakeTestAssetId(1, 1);
     auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto tex0AssetId = MakeTestAssetId(2, 2);
@@ -216,25 +220,26 @@ static void TestDepsBySlot() {
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
-    assert(result.IsOk());
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
+                                      manifestPath);
+    EXPECT_TRUE(result.IsOk());
     auto manifest = std::move(result).Unwrap();
 
-    assert(manifest.dependencies.size() == 2);
+    EXPECT_TRUE(manifest.dependencies.size() == 2);
 
     // Dep 0: material slot 0 -> texture slot 0
-    assert(manifest.dependencies[0].fromAssetId == mat0AssetId);
-    assert(manifest.dependencies[0].toAssetId == tex0AssetId);
-    assert(manifest.dependencies[0].usage == duct::resource::ManifestDependencyUsage::Albedo);
+    EXPECT_TRUE(manifest.dependencies[0].fromAssetId == mat0AssetId);
+    EXPECT_TRUE(manifest.dependencies[0].toAssetId == tex0AssetId);
+    EXPECT_TRUE(manifest.dependencies[0].usage == duct::resource::ManifestDependencyUsage::Albedo);
 
     // Dep 1: material slot 1 -> texture slot 1
-    assert(manifest.dependencies[1].fromAssetId == mat1AssetId);
-    assert(manifest.dependencies[1].toAssetId == tex1AssetId);
-    assert(manifest.dependencies[1].usage == duct::resource::ManifestDependencyUsage::Albedo);
+    EXPECT_TRUE(manifest.dependencies[1].fromAssetId == mat1AssetId);
+    EXPECT_TRUE(manifest.dependencies[1].toAssetId == tex1AssetId);
+    EXPECT_TRUE(manifest.dependencies[1].usage == duct::resource::ManifestDependencyUsage::Albedo);
 }
 
 // BU6: Validation errors propagate
-static void TestValidationErrorsPropagate() {
+TEST(ImportManifestBuild, ValidationErrorsPropagate) {
     auto meshAssetId = MakeTestAssetId(1, 1);
     auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
     auto texAssetId = MakeTestAssetId(2, 2);
@@ -254,17 +259,8 @@ static void TestValidationErrorsPropagate() {
         sidecarInfos.push_back(info);
     }
 
-    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath, manifestPath);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
-}
-
-int main() {
-    TestSiblingOutputs();
-    TestSubdirectoryPaths();
-    TestEscapingPathsRejected();
-    TestSlotsPropagated();
-    TestDepsBySlot();
-    TestValidationErrorsPropagate();
-    return 0;
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
+                                      manifestPath);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }

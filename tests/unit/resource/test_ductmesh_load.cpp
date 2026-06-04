@@ -7,10 +7,10 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 
-#include <cassert>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <string>
 #include <utility>
 #include <vector>
@@ -47,13 +47,12 @@ void RemoveTempDir(const std::filesystem::path& dir) {
     std::filesystem::remove_all(dir, ec);
 }
 
-void WriteBinaryFile(const std::filesystem::path& path,
-                     const std::vector<std::byte>& bytes) {
+void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    assert(file);
+    EXPECT_TRUE(file);
     file.write(reinterpret_cast<const char*>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));
-    assert(file.good());
+    EXPECT_TRUE(file.good());
 }
 
 void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir) {
@@ -61,7 +60,7 @@ void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir) {
     mount.virtualRoot = "/test/";
     mount.physicalRoot = tempDir;
     auto result = vfs.Mount(mount);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
 // Helper: construct a mesh with a single submesh covering all indices.
@@ -82,7 +81,7 @@ auto MakeMeshWithSubmesh() -> duct::resource::MeshResource {
 // Test A1: Construct mesh with submesh → WriteMeshToBytes → write to temp file →
 // VFS mount → ResourceRegistry::Load<MeshResource> →
 // ValidateMeshForUpload → assert all checks pass.
-void TestLoadFromVfsThenValidateForUpload() {
+TEST(DuctMeshLoad, LoadFromVfsThenValidateForUpload) {
     auto tempDir = CreateTempDir();
 
     // 1. Construct mesh with explicit single submesh.
@@ -90,7 +89,7 @@ void TestLoadFromVfsThenValidateForUpload() {
 
     // 2. WriteMeshToBytes → write to temp file.
     auto writeResult = duct::resource::WriteMeshToBytes(mesh);
-    assert(writeResult.IsOk());
+    EXPECT_TRUE(writeResult.IsOk());
     auto bytes = std::move(writeResult).Unwrap();
     WriteBinaryFile(tempDir / "mesh.ductmesh", bytes);
 
@@ -101,34 +100,29 @@ void TestLoadFromVfsThenValidateForUpload() {
     // 4. ResourceRegistry::Load<MeshResource>
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::MeshResource>("/test/mesh.ductmesh");
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     auto getResult = registry.Get<duct::resource::MeshResource>(handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
     auto& loadedMesh = std::move(getResult).Unwrap().get();
 
     // 5. ValidateMeshForUpload(loadedMesh)
     auto validateResult = duct::gpu_upload::ValidateMeshForUpload(loadedMesh);
-    assert(validateResult.IsOk());
+    EXPECT_TRUE(validateResult.IsOk());
 
     // 6. Assert: vertexCount>0, indexCount>0, submeshCount>0
-    assert(loadedMesh.GetVertexCount() > 0);
-    assert(loadedMesh.GetIndexCount() > 0);
-    assert(loadedMesh.GetSubMeshes().size() > 0);
+    EXPECT_TRUE(loadedMesh.GetVertexCount() > 0);
+    EXPECT_TRUE(loadedMesh.GetIndexCount() > 0);
+    EXPECT_TRUE(loadedMesh.GetSubMeshes().size() > 0);
 
     // AABB should be valid (min <= max)
     const auto& bb = loadedMesh.GetBoundingBox();
-    assert(bb.min.x <= bb.max.x);
-    assert(bb.min.y <= bb.max.y);
-    assert(bb.min.z <= bb.max.z);
+    EXPECT_TRUE(bb.min.x <= bb.max.x);
+    EXPECT_TRUE(bb.min.y <= bb.max.y);
+    EXPECT_TRUE(bb.min.z <= bb.max.z);
 
     RemoveTempDir(tempDir);
 }
 
 } // namespace
-
-int main() {
-    TestLoadFromVfsThenValidateForUpload();
-    return 0;
-}

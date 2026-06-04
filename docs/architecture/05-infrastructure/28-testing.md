@@ -41,7 +41,8 @@ semantics, golden image requirements, and perf gate policy live in `testing-gate
 ## Current Repo Shape
 
 - Tests are independent executable targets registered with CTest.
-- Most existing tests use hand-written `main()`/assert-style helpers; doctest is available but not the active universal style.
+- GoogleTest is the long-term test framework for new and migrated tests.
+- Some legacy tests still use hand-written `main()`/`assert()` style during migration; do not use that style for new tests.
 - Tests are grouped under `tests/unit/`, `tests/integration/`, `tests/benchmark/`, and optional `tests/data/`.
 - GPU/window/Vulkan integration tests are disabled by default unless GPU test options/presets enable them.
 - CI currently runs unit tests and non-GPU integration tests through CTest label selection.
@@ -62,15 +63,11 @@ Avoid hardcoding total CTest counts in this file. Counts drift as modules are ad
 Minimal CMake pattern:
 
 ```cmake
-add_executable(duct_test_some_feature
-    test_some_feature.cpp
+duct_add_gtest(duct_test_some_feature
+    SOURCES test_some_feature.cpp
+    LIBS duct_core
+    LABELS "unit;core"
 )
-target_link_libraries(duct_test_some_feature PRIVATE
-    duct_core
-)
-duct_set_target_warnings(duct_test_some_feature)
-add_test(NAME duct_test_some_feature COMMAND duct_test_some_feature)
-set_tests_properties(duct_test_some_feature PROPERTIES LABELS unit)
 ```
 
 Rules:
@@ -106,7 +103,8 @@ git diff --check
 - Use real temporary directories for VFS/file tests; clean them with RAII-style helpers.
 - Mock engine interfaces only at public boundaries; do not mock internals that the test is supposed to verify.
 - Keep helper code in headers or local anonymous namespaces unless there is a clear shared-test-library need.
-- Tests that validate `Result<T>` paths should assert both success/failure and meaningful error category.
+- Tests that validate `Result<T>` paths should check both success/failure and meaningful error category.
+- New tests must use GoogleTest assertions; legacy `assert()` tests are migration debt.
 - Rendering smoke tests are not pixel correctness. Pixel correctness requires golden image gates.
 
 ## What `testing-gates.md` Owns
@@ -124,6 +122,7 @@ git diff --check
 | 决策 | 理由 |
 |---|---|
 | Independent test executables | Isolates failures and keeps incremental builds focused. |
+| GoogleTest for new/migrated tests | Provides non-`NDEBUG` assertions, discoverable named cases, and better failure diagnostics without custom local runners. |
 | CTest labels | Lets CI/local workflows select unit, integration, GPU, tool, and benchmark subsets. |
 | Keep exact gates in `testing-gates.md` | Prevents this strategy doc from becoming stale every time counts or CI commands change. |
 | GPU tests opt-in by default | Most CI runners do not provide a reliable Vulkan GPU/window environment. |

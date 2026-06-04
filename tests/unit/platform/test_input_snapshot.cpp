@@ -1,8 +1,8 @@
-#include "engine/platform/input.h"
 #include "engine/platform/event.h"
+#include "engine/platform/input.h"
 
-#include <cassert>
 #include <cstdint>
+#include <gtest/gtest.h>
 #include <utility>
 
 using namespace duct::platform;
@@ -52,16 +52,16 @@ static Event MakeMouseButtonUp(std::uint8_t button) {
     return e;
 }
 
-int main() {
+TEST(InputSnapshot, MigratedCases) {
     // Test 1: KeyDown event → IsKeyDown true, WasKeyPressed true
     {
         Input input;
         input.BeginFrame();
         input.ApplyEvent(MakeKeyDown(static_cast<std::int32_t>(KeyCode::A)));
 
-        assert(input.IsKeyDown(KeyCode::A));
-        assert(input.WasKeyPressed(KeyCode::A));
-        assert(!input.WasKeyReleased(KeyCode::A));
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::A));
+        EXPECT_TRUE(input.WasKeyPressed(KeyCode::A));
+        EXPECT_TRUE(!input.WasKeyReleased(KeyCode::A));
     }
 
     // Test 2: Same frame, same key → WasKeyPressed false, IsKeyDown still true
@@ -71,17 +71,16 @@ int main() {
         input.ApplyEvent(MakeKeyDown(static_cast<std::int32_t>(KeyCode::A)));
 
         // Key is down, pressed this frame
-        assert(input.IsKeyDown(KeyCode::A));
-        assert(input.WasKeyPressed(KeyCode::A));
-
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::A));
+        EXPECT_TRUE(input.WasKeyPressed(KeyCode::A));
         // Second KeyDown for same key (e.g. repeat) — pressed should not re-trigger
         Event repeatEvent = MakeKeyDown(static_cast<std::int32_t>(KeyCode::A));
         repeatEvent.data.key.repeat = true;
         input.ApplyEvent(repeatEvent);
 
-        assert(input.IsKeyDown(KeyCode::A));
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::A));
         // WasKeyPressed was set on first press, still true
-        assert(input.WasKeyPressed(KeyCode::A));
+        EXPECT_TRUE(input.WasKeyPressed(KeyCode::A));
     }
 
     // Test 3: BeginFrame → WasKeyPressed/Released cleared
@@ -89,13 +88,12 @@ int main() {
         Input input;
         input.BeginFrame();
         input.ApplyEvent(MakeKeyDown(static_cast<std::int32_t>(KeyCode::A)));
-        assert(input.WasKeyPressed(KeyCode::A));
-
+        EXPECT_TRUE(input.WasKeyPressed(KeyCode::A));
         // New frame
         input.BeginFrame();
-        assert(input.IsKeyDown(KeyCode::A)); // still held
-        assert(!input.WasKeyPressed(KeyCode::A)); // cleared
-        assert(!input.WasKeyReleased(KeyCode::A)); // cleared
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::A));       // still held
+        EXPECT_TRUE(!input.WasKeyPressed(KeyCode::A));  // cleared
+        EXPECT_TRUE(!input.WasKeyReleased(KeyCode::A)); // cleared
     }
 
     // Test 4: KeyUp → IsKeyDown false, WasKeyReleased true
@@ -103,14 +101,13 @@ int main() {
         Input input;
         input.BeginFrame();
         input.ApplyEvent(MakeKeyDown(static_cast<std::int32_t>(KeyCode::Space)));
-        assert(input.IsKeyDown(KeyCode::Space));
-
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::Space));
         input.BeginFrame();
         input.ApplyEvent(MakeKeyUp(static_cast<std::int32_t>(KeyCode::Space)));
 
-        assert(!input.IsKeyDown(KeyCode::Space));
-        assert(input.WasKeyReleased(KeyCode::Space));
-        assert(!input.WasKeyPressed(KeyCode::Space));
+        EXPECT_TRUE(!input.IsKeyDown(KeyCode::Space));
+        EXPECT_TRUE(input.WasKeyReleased(KeyCode::Space));
+        EXPECT_TRUE(!input.WasKeyPressed(KeyCode::Space));
     }
 
     // Test 5: MouseMove → GetMousePosition updated
@@ -120,12 +117,11 @@ int main() {
         input.ApplyEvent(MakeMouseMove(100.0f, 200.0f, 5.0f, -3.0f));
 
         auto [x, y] = input.GetMousePosition();
-        assert(x == 100.0f);
-        assert(y == 200.0f);
-
+        EXPECT_TRUE(x == 100.0f);
+        EXPECT_TRUE(y == 200.0f);
         auto [dx, dy] = input.GetMouseDelta();
-        assert(dx == 5.0f);
-        assert(dy == -3.0f);
+        EXPECT_TRUE(dx == 5.0f);
+        EXPECT_TRUE(dy == -3.0f);
     }
 
     // Test 6: MouseButton down/up → IsMouseButtonDown transitions
@@ -135,16 +131,14 @@ int main() {
 
         // Press left button
         input.ApplyEvent(MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left)));
-        assert(input.IsMouseButtonDown(MouseButton::Left));
-        assert(!input.IsMouseButtonDown(MouseButton::Right));
-
+        EXPECT_TRUE(input.IsMouseButtonDown(MouseButton::Left));
+        EXPECT_TRUE(!input.IsMouseButtonDown(MouseButton::Right));
         // Release left button
         input.ApplyEvent(MakeMouseButtonUp(static_cast<std::uint8_t>(MouseButton::Left)));
-        assert(!input.IsMouseButtonDown(MouseButton::Left));
-
+        EXPECT_TRUE(!input.IsMouseButtonDown(MouseButton::Left));
         // Press right button
         input.ApplyEvent(MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Right)));
-        assert(input.IsMouseButtonDown(MouseButton::Right));
+        EXPECT_TRUE(input.IsMouseButtonDown(MouseButton::Right));
     }
 
     // Test 7: BeginFrame → mouse delta zeroed
@@ -154,19 +148,17 @@ int main() {
         input.ApplyEvent(MakeMouseMove(100.0f, 200.0f, 5.0f, -3.0f));
 
         auto [dx1, dy1] = input.GetMouseDelta();
-        assert(dx1 == 5.0f);
-        assert(dy1 == -3.0f);
-
+        EXPECT_TRUE(dx1 == 5.0f);
+        EXPECT_TRUE(dy1 == -3.0f);
         // New frame — delta should be zeroed
         input.BeginFrame();
         auto [dx2, dy2] = input.GetMouseDelta();
-        assert(dx2 == 0.0f);
-        assert(dy2 == 0.0f);
-
+        EXPECT_TRUE(dx2 == 0.0f);
+        EXPECT_TRUE(dy2 == 0.0f);
         // Position persists across frames
         auto [x, y] = input.GetMousePosition();
-        assert(x == 100.0f);
-        assert(y == 200.0f);
+        EXPECT_TRUE(x == 100.0f);
+        EXPECT_TRUE(y == 200.0f);
     }
 
     // Test 8: Multiple mouse moves accumulate delta
@@ -177,12 +169,11 @@ int main() {
         input.ApplyEvent(MakeMouseMove(15.0f, 25.0f, 5.0f, 5.0f));
 
         auto [dx, dy] = input.GetMouseDelta();
-        assert(dx == 7.0f); // 2 + 5
-        assert(dy == 8.0f); // 3 + 5
-
+        EXPECT_TRUE(dx == 7.0f); // 2 + 5
+        EXPECT_TRUE(dy == 8.0f); // 3 + 5
         auto [x, y] = input.GetMousePosition();
-        assert(x == 15.0f); // last position
-        assert(y == 25.0f);
+        EXPECT_TRUE(x == 15.0f); // last position
+        EXPECT_TRUE(y == 25.0f);
     }
 
     // Test 9: Full key press/release cycle across frames
@@ -192,37 +183,34 @@ int main() {
         // Frame 1: Press A
         input.BeginFrame();
         input.ApplyEvent(MakeKeyDown(static_cast<std::int32_t>(KeyCode::A)));
-        assert(input.IsKeyDown(KeyCode::A));
-        assert(input.WasKeyPressed(KeyCode::A));
-        assert(!input.WasKeyReleased(KeyCode::A));
-
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::A));
+        EXPECT_TRUE(input.WasKeyPressed(KeyCode::A));
+        EXPECT_TRUE(!input.WasKeyReleased(KeyCode::A));
         // Frame 2: A is held
         input.BeginFrame();
-        assert(input.IsKeyDown(KeyCode::A));
-        assert(!input.WasKeyPressed(KeyCode::A));
-        assert(!input.WasKeyReleased(KeyCode::A));
-
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::A));
+        EXPECT_TRUE(!input.WasKeyPressed(KeyCode::A));
+        EXPECT_TRUE(!input.WasKeyReleased(KeyCode::A));
         // Frame 3: Release A
         input.BeginFrame();
         input.ApplyEvent(MakeKeyUp(static_cast<std::int32_t>(KeyCode::A)));
-        assert(!input.IsKeyDown(KeyCode::A));
-        assert(!input.WasKeyPressed(KeyCode::A));
-        assert(input.WasKeyReleased(KeyCode::A));
-
+        EXPECT_TRUE(!input.IsKeyDown(KeyCode::A));
+        EXPECT_TRUE(!input.WasKeyPressed(KeyCode::A));
+        EXPECT_TRUE(input.WasKeyReleased(KeyCode::A));
         // Frame 4: Everything cleared
         input.BeginFrame();
-        assert(!input.IsKeyDown(KeyCode::A));
-        assert(!input.WasKeyPressed(KeyCode::A));
-        assert(!input.WasKeyReleased(KeyCode::A));
+        EXPECT_TRUE(!input.IsKeyDown(KeyCode::A));
+        EXPECT_TRUE(!input.WasKeyPressed(KeyCode::A));
+        EXPECT_TRUE(!input.WasKeyReleased(KeyCode::A));
     }
 
     // Test 10: Unknown key code returns false
     {
         Input input;
         input.BeginFrame();
-        assert(!input.IsKeyDown(KeyCode::Unknown));
-        assert(!input.WasKeyPressed(KeyCode::Unknown));
-        assert(!input.WasKeyReleased(KeyCode::Unknown));
+        EXPECT_TRUE(!input.IsKeyDown(KeyCode::Unknown));
+        EXPECT_TRUE(!input.WasKeyPressed(KeyCode::Unknown));
+        EXPECT_TRUE(!input.WasKeyReleased(KeyCode::Unknown));
     }
 
     // Test 11: Multiple keys simultaneously
@@ -234,13 +222,11 @@ int main() {
         input.ApplyEvent(MakeKeyDown(static_cast<std::int32_t>(KeyCode::S)));
         input.ApplyEvent(MakeKeyDown(static_cast<std::int32_t>(KeyCode::D)));
 
-        assert(input.IsKeyDown(KeyCode::W));
-        assert(input.IsKeyDown(KeyCode::A));
-        assert(input.IsKeyDown(KeyCode::S));
-        assert(input.IsKeyDown(KeyCode::D));
-        assert(input.WasKeyPressed(KeyCode::W));
-        assert(input.WasKeyPressed(KeyCode::D));
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::W));
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::A));
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::S));
+        EXPECT_TRUE(input.IsKeyDown(KeyCode::D));
+        EXPECT_TRUE(input.WasKeyPressed(KeyCode::W));
+        EXPECT_TRUE(input.WasKeyPressed(KeyCode::D));
     }
-
-    return 0;
 }

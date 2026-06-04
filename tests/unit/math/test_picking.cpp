@@ -1,7 +1,7 @@
 #include "engine/core/math/math.h"
 
-#include <cassert>
 #include <cmath>
+#include <gtest/gtest.h>
 
 namespace {
 bool AlmostEqual(float a, float b, float epsilon = 1.0e-4F) {
@@ -9,7 +9,7 @@ bool AlmostEqual(float a, float b, float epsilon = 1.0e-4F) {
 }
 } // namespace
 
-int main() {
+TEST(Picking, CoversBehavior) {
     using duct::math::BuildPickingRay;
     using duct::math::ClosestPointRayRay;
     using duct::math::ClosestPointSegmentSegment;
@@ -32,7 +32,7 @@ int main() {
     ClosestPointRayRay(r1, r2, t1, t2);
     float3 p1 = r1.origin + r1.direction * t1;
     float3 p2 = r2.origin + r2.direction * t2;
-    assert(AlmostEqual(Length(p1 - p2), 0.0F, 1e-3F));
+    EXPECT_TRUE(AlmostEqual(Length(p1 - p2), 0.0F, 1e-3F));
 
     // ClosestPointRayRay: parallel rays
     Ray r3{{0, 0, 0}, {1, 0, 0}};
@@ -40,36 +40,36 @@ int main() {
     ClosestPointRayRay(r3, r4, t1, t2);
     p1 = r3.origin + r3.direction * t1;
     p2 = r4.origin + r4.direction * t2;
-    assert(AlmostEqual(Length(p1 - p2), 2.0F, 1e-3F));
+    EXPECT_TRUE(AlmostEqual(Length(p1 - p2), 2.0F, 1e-3F));
 
     // ClosestPointSegmentSegment
     float tA = 0.0F;
     float tB = 0.0F;
     ClosestPointSegmentSegment({0, 0, 0}, {2, 0, 0}, {1, -1, 0}, {1, 1, 0}, tA, tB);
-    assert(AlmostEqual(tA, 0.5F));
-    assert(AlmostEqual(tB, 0.5F));
+    EXPECT_TRUE(AlmostEqual(tA, 0.5F));
+    EXPECT_TRUE(AlmostEqual(tB, 0.5F));
 
     // IntersectRayPlane
     Ray planeRay{{0, 0, -5}, {0, 0, 1}};
     Plane plane{{0, 0, 1}, -1};
     float t = 0.0F;
-    assert(IntersectRayPlane(planeRay, plane, t));
-    assert(AlmostEqual(t, 6.0F));
+    EXPECT_TRUE(IntersectRayPlane(planeRay, plane, t));
+    EXPECT_TRUE(AlmostEqual(t, 6.0F));
 
     // IntersectRayDisk
     Ray diskRay{{0, 0, -5}, {0, 0, 1}};
     float3 diskCenter{0, 0, 0};
     float3 diskNormal{0, 0, 1};
-    assert(IntersectRayDisk(diskRay, diskCenter, diskNormal, 0.5F, t));
-    assert(AlmostEqual(t, 5.0F));
+    EXPECT_TRUE(IntersectRayDisk(diskRay, diskCenter, diskNormal, 0.5F, t));
+    EXPECT_TRUE(AlmostEqual(t, 5.0F));
 
     // Miss disk (outside radius)
     Ray missDiskRay{{2, 0, -5}, {0, 0, 1}};
-    assert(!IntersectRayDisk(missDiskRay, diskCenter, diskNormal, 0.5F, t));
+    EXPECT_TRUE(!IntersectRayDisk(missDiskRay, diskCenter, diskNormal, 0.5F, t));
 
     // DistancePointRay
     float dist = DistancePointRay(float3{0, 2, 0}, Ray{{0, 0, 0}, {1, 0, 0}});
-    assert(AlmostEqual(dist, 2.0F));
+    EXPECT_TRUE(AlmostEqual(dist, 2.0F));
 
     // BuildPickingRay
     float4x4 proj = float4x4::Perspective(kHalfPi, 1.0F, 0.1F, 100.0F);
@@ -77,12 +77,10 @@ int main() {
     float4x4 invVP = (proj * view).Inverse();
     Ray pickRay = BuildPickingRay(960, 540, invVP, 1920, 1080);
     // Should point roughly toward -Z
-    assert(pickRay.direction.z < 0.0F);
+    EXPECT_TRUE(pickRay.direction.z < 0.0F);
 
     Ray topRay = BuildPickingRay(960, 0, invVP, 1920, 1080);
     Ray bottomRay = BuildPickingRay(960, 1080, invVP, 1920, 1080);
-    assert(topRay.direction.y > bottomRay.direction.y);
-    assert(TryBuildPickingRay(960, 540, invVP, 0.0F, 1080.0F).IsErr());
-
-    return 0;
+    EXPECT_TRUE(topRay.direction.y > bottomRay.direction.y);
+    EXPECT_TRUE(TryBuildPickingRay(960, 540, invVP, 0.0F, 1080.0F).IsErr());
 }

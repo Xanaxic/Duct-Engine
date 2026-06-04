@@ -1,7 +1,7 @@
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
-#include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/artifact_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/math/constants.h"
 #include "engine/core/math/geometry.h"
@@ -31,14 +31,22 @@
 #include "tests/shared/rendering/mock_rhi_device.h"
 #include "tests/shared/temp_dir.h"
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
-#include <cassert>
+
 #include <cmath>
+
 #include <cstddef>
+
 #include <filesystem>
+
 #include <fstream>
+
 #include <span>
+
 #include <string>
+
 #include <vector>
 
 namespace {
@@ -54,10 +62,10 @@ using duct::tests::rendering::MockDevice;
 
 void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    assert(file);
+    EXPECT_TRUE(file);
     file.write(reinterpret_cast<const char*>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));
-    assert(file.good());
+    EXPECT_TRUE(file.good());
 }
 
 [[nodiscard]] auto MakeTriangleMesh() -> MeshResource {
@@ -67,8 +75,7 @@ void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byt
             {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
             {{0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.5f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
         },
-        std::vector<std::uint32_t>{0, 1, 2},
-        std::vector<MeshResource::SubMesh>{{0, 3, 0}});
+        std::vector<std::uint32_t>{0, 1, 2}, std::vector<MeshResource::SubMesh>{{0, 3, 0}});
 }
 
 [[nodiscard]] auto MakeTexture() -> TextureResource {
@@ -79,8 +86,7 @@ void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byt
         pixels[i * 4 + 2] = std::byte{0x20};
         pixels[i * 4 + 3] = std::byte{0xFF};
     }
-    return TextureResource(2, 2, duct::resource::TextureFormat::R8G8B8A8_SRGB,
-                           std::move(pixels));
+    return TextureResource(2, 2, duct::resource::TextureFormat::R8G8B8A8_SRGB, std::move(pixels));
 }
 
 [[nodiscard]] auto MakeMaterial(duct::core::AssetId textureId) -> MaterialResource {
@@ -93,17 +99,17 @@ void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byt
 void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource& mesh,
                         const TextureResource& texture, const MaterialResource& material) {
     auto meshBytes = duct::resource::WriteMeshToBytes(mesh);
-    assert(meshBytes.IsOk());
+    EXPECT_TRUE(meshBytes.IsOk());
     auto meshData = std::move(meshBytes).Unwrap();
     WriteBinaryFile(tempDir.Subpath("model.ductmesh"), meshData);
 
     auto textureBytes = duct::resource::WriteTextureToBytes(texture);
-    assert(textureBytes.IsOk());
+    EXPECT_TRUE(textureBytes.IsOk());
     auto textureData = std::move(textureBytes).Unwrap();
     WriteBinaryFile(tempDir.Subpath("model_0.ducttexture"), textureData);
 
     auto materialBytes = duct::resource::WriteMaterialToBytes(material);
-    assert(materialBytes.IsOk());
+    EXPECT_TRUE(materialBytes.IsOk());
     auto materialData = std::move(materialBytes).Unwrap();
     WriteBinaryFile(tempDir.Subpath("model_0.ductmaterial"), materialData);
 }
@@ -146,26 +152,26 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
     return manifest;
 }
 
-[[nodiscard]] auto FindNodeIndex(const duct::resource::LoadPlan& plan,
-                                 duct::core::AssetId assetId) -> std::size_t {
+[[nodiscard]] auto FindNodeIndex(const duct::resource::LoadPlan& plan, duct::core::AssetId assetId)
+    -> std::size_t {
     for (std::size_t i = 0; i < plan.nodes.size(); ++i) {
         if (plan.nodes[i].request.assetId == assetId) {
             return i;
         }
     }
-    assert(false);
+    EXPECT_TRUE(false);
     return 0;
 }
 
-[[nodiscard]] auto FindBatchIndex(const duct::resource::LoadPlan& plan,
-                                  std::size_t nodeIndex) -> std::size_t {
+[[nodiscard]] auto FindBatchIndex(const duct::resource::LoadPlan& plan, std::size_t nodeIndex)
+    -> std::size_t {
     for (std::size_t batch = 0; batch < plan.batches.size(); ++batch) {
         const auto& indices = plan.batches[batch].nodeIndices;
         if (std::find(indices.begin(), indices.end(), nodeIndex) != indices.end()) {
             return batch;
         }
     }
-    assert(false);
+    EXPECT_TRUE(false);
     return 0;
 }
 
@@ -183,31 +189,32 @@ struct LoadedSet {
         for (auto nodeIndex : batch.nodeIndices) {
             const auto& node = plan.nodes[nodeIndex];
             if (node.kind == ManifestAssetKind::Mesh) {
-                assert(node.request.expectedTypeHash == ResourceTraits<MeshResource>::GetTypeHash());
-                auto result = duct::resource::LoadResourceNow<MeshResource>(
-                    resources, assets, node.request);
-                assert(result.IsOk());
+                EXPECT_TRUE(node.request.expectedTypeHash ==
+                            ResourceTraits<MeshResource>::GetTypeHash());
+                auto result =
+                    duct::resource::LoadResourceNow<MeshResource>(resources, assets, node.request);
+                EXPECT_TRUE(result.IsOk());
                 loaded.mesh = std::move(result).Unwrap();
             } else if (node.kind == ManifestAssetKind::AlbedoTexture) {
-                assert(node.request.expectedTypeHash ==
-                       ResourceTraits<TextureResource>::GetTypeHash());
-                auto result = duct::resource::LoadResourceNow<TextureResource>(
-                    resources, assets, node.request);
-                assert(result.IsOk());
+                EXPECT_TRUE(node.request.expectedTypeHash ==
+                            ResourceTraits<TextureResource>::GetTypeHash());
+                auto result = duct::resource::LoadResourceNow<TextureResource>(resources, assets,
+                                                                               node.request);
+                EXPECT_TRUE(result.IsOk());
                 loaded.texture = std::move(result).Unwrap();
             } else if (node.kind == ManifestAssetKind::Material) {
-                assert(node.request.expectedTypeHash ==
-                       ResourceTraits<MaterialResource>::GetTypeHash());
-                auto result = duct::resource::LoadResourceNow<MaterialResource>(
-                    resources, assets, node.request);
-                assert(result.IsOk());
+                EXPECT_TRUE(node.request.expectedTypeHash ==
+                            ResourceTraits<MaterialResource>::GetTypeHash());
+                auto result = duct::resource::LoadResourceNow<MaterialResource>(resources, assets,
+                                                                                node.request);
+                EXPECT_TRUE(result.IsOk());
                 loaded.material = std::move(result).Unwrap();
             }
         }
     }
-    assert(!loaded.mesh.IsNull());
-    assert(!loaded.texture.IsNull());
-    assert(!loaded.material.IsNull());
+    EXPECT_TRUE(!loaded.mesh.IsNull());
+    EXPECT_TRUE(!loaded.texture.IsNull());
+    EXPECT_TRUE(!loaded.material.IsNull());
     return loaded;
 }
 
@@ -223,7 +230,7 @@ struct LoadedSet {
 
 void TestAssetToFrameCpuE2E() {
     auto tempDirResult = duct::tests::TempDir::Create("a2f");
-    assert(tempDirResult.IsOk());
+    EXPECT_TRUE(tempDirResult.IsOk());
     auto tempDir = std::move(tempDirResult).Unwrap();
 
     const auto meshId = duct::core::GenerateAssetIdV4();
@@ -240,34 +247,34 @@ void TestAssetToFrameCpuE2E() {
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/asset_to_frame";
     mountDesc.physicalRoot = tempDir.Path();
-    assert(vfs.Mount(mountDesc).IsOk());
+    EXPECT_TRUE(vfs.Mount(mountDesc).IsOk());
 
     duct::resource::AssetRegistry assets;
     duct::resource::ResourceRegistry resources(vfs);
     auto manifest = MakeManifest(meshId, textureId, materialId);
 
     auto validateResult = duct::resource::ValidateAssetManifest(manifest);
-    assert(validateResult.IsOk());
+    EXPECT_TRUE(validateResult.IsOk());
     auto mountResult = duct::resource::MountAssetManifest(
         manifest, assets, duct::resource::ManifestMountDesc{.virtualRoot = "/asset_to_frame"});
-    assert(mountResult.IsOk());
+    EXPECT_TRUE(mountResult.IsOk());
     auto mountInfo = std::move(mountResult).Unwrap();
-    assert(mountInfo.registeredCount == 3);
-    assert(mountInfo.rootMeshAssetId == meshId);
+    EXPECT_TRUE(mountInfo.registeredCount == 3);
+    EXPECT_TRUE(mountInfo.rootMeshAssetId == meshId);
 
     auto planResult = duct::resource::BuildLoadPlan(mountInfo);
-    assert(planResult.IsOk());
+    EXPECT_TRUE(planResult.IsOk());
     auto plan = std::move(planResult).Unwrap();
-    assert(plan.nodes.size() == 3);
-    assert(plan.batches.size() >= 2);
-    assert(FindBatchIndex(plan, FindNodeIndex(plan, textureId)) <
-           FindBatchIndex(plan, FindNodeIndex(plan, materialId)));
+    EXPECT_TRUE(plan.nodes.size() == 3);
+    EXPECT_TRUE(plan.batches.size() >= 2);
+    EXPECT_TRUE(FindBatchIndex(plan, FindNodeIndex(plan, textureId)) <
+                FindBatchIndex(plan, FindNodeIndex(plan, materialId)));
 
     auto loaded = LoadInPlanOrder(resources, assets, plan);
 
     auto loadedMaterial = resources.Get<MaterialResource>(loaded.material);
-    assert(loadedMaterial.IsOk());
-    assert(loadedMaterial.Unwrap().get().GetAlbedoMap().assetId == textureId);
+    EXPECT_TRUE(loadedMaterial.IsOk());
+    EXPECT_TRUE(loadedMaterial.Unwrap().get().GetAlbedoMap().assetId == textureId);
 
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
@@ -286,9 +293,8 @@ void TestAssetToFrameCpuE2E() {
     auto cameraEntity = sceneWorld.CreateEntity();
     auto& cameraTransform = world.GetComponent<duct::scene::Transform>(cameraEntity).Unwrap().get();
     cameraTransform.position = duct::math::float3{0.0f, 0.0f, 5.0f};
-    cameraTransform.rotation =
-        duct::math::LookRotation(duct::math::float3{0.0f, 0.0f, -1.0f},
-                                 duct::math::float3{0.0f, 1.0f, 0.0f});
+    cameraTransform.rotation = duct::math::LookRotation(duct::math::float3{0.0f, 0.0f, -1.0f},
+                                                        duct::math::float3{0.0f, 1.0f, 0.0f});
     auto& camera = world.AddComponent<duct::camera::CameraComponent>(cameraEntity).Unwrap().get();
     camera.active = true;
     camera.projection = duct::camera::ProjectionType::Perspective;
@@ -300,9 +306,9 @@ void TestAssetToFrameCpuE2E() {
     computeTransforms.OnUpdate();
     cameraSystem.OnUpdate();
     auto cameraView = world.GetSingleton<duct::scene::SceneCameraView>();
-    assert(cameraView.IsOk());
-    assert(cameraView.Unwrap().get().hasActiveCamera);
-    assert(AllFinite(cameraView.Unwrap().get().viewProjectionMatrix));
+    EXPECT_TRUE(cameraView.IsOk());
+    EXPECT_TRUE(cameraView.Unwrap().get().hasActiveCamera);
+    EXPECT_TRUE(AllFinite(cameraView.Unwrap().get().viewProjectionMatrix));
     renderCameraSystem.OnUpdate();
 
     MockDevice device;
@@ -315,44 +321,43 @@ void TestAssetToFrameCpuE2E() {
                                                  materialCache);
 
     auto renderResult = renderer.OnUpdate();
-    assert(renderResult.IsOk());
+    EXPECT_TRUE(renderResult.IsOk());
     const auto& drawCommands = renderer.GetDrawCommands();
-    assert(drawCommands.size() == 1);
+    EXPECT_TRUE(drawCommands.size() == 1);
     auto loadedMesh = resources.Get<MeshResource>(loaded.mesh);
-    assert(loadedMesh.IsOk());
-    assert(drawCommands[0].indexCount == loadedMesh.Unwrap().get().GetIndexCount());
-    assert((drawCommands[0].baseColorFactor == expectedBaseColor));
+    EXPECT_TRUE(loadedMesh.IsOk());
+    EXPECT_TRUE(drawCommands[0].indexCount == loadedMesh.Unwrap().get().GetIndexCount());
+    EXPECT_TRUE((drawCommands[0].baseColorFactor == expectedBaseColor));
 
     camera.active = false;
     computeTransforms.OnUpdate();
     cameraSystem.OnUpdate();
     auto inactiveView = world.GetSingleton<duct::scene::SceneCameraView>();
-    assert(inactiveView.IsOk());
-    assert(!inactiveView.Unwrap().get().hasActiveCamera);
+    EXPECT_TRUE(inactiveView.IsOk());
+    EXPECT_TRUE(!inactiveView.Unwrap().get().hasActiveCamera);
     renderCameraSystem.OnUpdate();
     auto noCameraRenderResult = renderer.OnUpdate();
-    assert(noCameraRenderResult.IsOk());
-    assert(renderer.GetDrawCommands().empty());
+    EXPECT_TRUE(noCameraRenderResult.IsOk());
+    EXPECT_TRUE(renderer.GetDrawCommands().empty());
 
     auto remountResult = duct::resource::MountAssetManifest(
         manifest, assets, duct::resource::ManifestMountDesc{.virtualRoot = "/asset_to_frame"});
-    assert(remountResult.IsOk());
+    EXPECT_TRUE(remountResult.IsOk());
     auto remountInfo = std::move(remountResult).Unwrap();
-    assert(remountInfo.registeredCount == 0);
-    assert(remountInfo.alreadyPresentCount == 3);
+    EXPECT_TRUE(remountInfo.registeredCount == 0);
+    EXPECT_TRUE(remountInfo.alreadyPresentCount == 3);
 
     auto secondMesh = duct::resource::LoadResourceNow<MeshResource>(
         resources, assets, duct::resource::ResourceLoadRequest::For<MeshResource>(meshId));
-    assert(secondMesh.IsOk());
-    assert(secondMesh.Unwrap() == loaded.mesh);
+    EXPECT_TRUE(secondMesh.IsOk());
+    EXPECT_TRUE(secondMesh.Unwrap() == loaded.mesh);
     auto meshAfterSecondLoad = resources.Get<MeshResource>(loaded.mesh);
-    assert(meshAfterSecondLoad.IsOk());
-    assert(meshAfterSecondLoad.Unwrap().get().GetIndexCount() == mesh.GetIndexCount());
+    EXPECT_TRUE(meshAfterSecondLoad.IsOk());
+    EXPECT_TRUE(meshAfterSecondLoad.Unwrap().get().GetIndexCount() == mesh.GetIndexCount());
 }
 
 } // namespace
 
-int main() {
+TEST(AssetToFrameIntegration, CpuPipelineE2E) {
     TestAssetToFrameCpuE2E();
-    return 0;
 }

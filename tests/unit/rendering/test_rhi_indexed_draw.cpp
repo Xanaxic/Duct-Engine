@@ -3,9 +3,9 @@
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <gtest/gtest.h>
 #include <span>
 #include <vector>
 
@@ -21,145 +21,138 @@ using duct::rhi::ShaderStageMask;
 // ValidateDrawIndexedArgs
 // ===========================================================================
 
-void TestValidateDrawIndexedArgsValid() {
+TEST(RhiIndexedDraw, ValidateDrawIndexedArgsValid) {
     auto r = duct::rhi::ValidateDrawIndexedArgs(3, 1);
-    assert(r.IsOk());
+    EXPECT_TRUE(r.IsOk());
 }
 
-void TestValidateDrawIndexedArgsZeroIndexCount() {
+TEST(RhiIndexedDraw, ValidateDrawIndexedArgsZeroIndexCount) {
     auto r = duct::rhi::ValidateDrawIndexedArgs(0, 1);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestValidateDrawIndexedArgsZeroInstanceCount() {
+TEST(RhiIndexedDraw, ValidateDrawIndexedArgsZeroInstanceCount) {
     auto r = duct::rhi::ValidateDrawIndexedArgs(3, 0);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
 // ===========================================================================
 // ValidatePushConstantsArgs
 // ===========================================================================
 
-void TestValidatePushConstantsArgsValid() {
+TEST(RhiIndexedDraw, ValidatePushConstantsArgsValid) {
     PipelineHandle layout(1, 1);
     std::byte data[4]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0,
-                                                  std::as_bytes(std::span{data}),
-                                                  kMaxPushConstantBytes);
-    assert(r.IsOk());
+    auto r = duct::rhi::ValidatePushConstantsArgs(
+        layout, ShaderStageMask::Vertex, 0, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
+    EXPECT_TRUE(r.IsOk());
 }
 
-void TestValidatePushConstantsArgsInvalidLayout() {
+TEST(RhiIndexedDraw, ValidatePushConstantsArgsInvalidLayout) {
     PipelineHandle layout{}; // invalid
     std::byte data[4]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0,
-                                                  std::as_bytes(std::span{data}),
-                                                  kMaxPushConstantBytes);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    auto r = duct::rhi::ValidatePushConstantsArgs(
+        layout, ShaderStageMask::Vertex, 0, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestValidatePushConstantsArgsNoneStages() {
+TEST(RhiIndexedDraw, ValidatePushConstantsArgsNoneStages) {
     PipelineHandle layout(1, 1);
     std::byte data[4]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::None, 0,
-                                                  std::as_bytes(std::span{data}),
-                                                  kMaxPushConstantBytes);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    auto r = duct::rhi::ValidatePushConstantsArgs(
+        layout, ShaderStageMask::None, 0, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestValidatePushConstantsArgsEmptyData() {
+TEST(RhiIndexedDraw, ValidatePushConstantsArgsEmptyData) {
     PipelineHandle layout(1, 1);
     std::span<const std::byte> empty{};
     auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0, empty,
                                                   kMaxPushConstantBytes);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestValidatePushConstantsArgsOffsetNotAligned() {
+TEST(RhiIndexedDraw, ValidatePushConstantsArgsOffsetNotAligned) {
     PipelineHandle layout(1, 1);
     std::byte data[4]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 1,
-                                                  std::as_bytes(std::span{data}),
-                                                  kMaxPushConstantBytes);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    auto r = duct::rhi::ValidatePushConstantsArgs(
+        layout, ShaderStageMask::Vertex, 1, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestValidatePushConstantsArgsSizeNotAligned() {
+TEST(RhiIndexedDraw, ValidatePushConstantsArgsSizeNotAligned) {
     PipelineHandle layout(1, 1);
     std::byte data[3]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0,
-                                                  std::as_bytes(std::span{data}),
-                                                  kMaxPushConstantBytes);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    auto r = duct::rhi::ValidatePushConstantsArgs(
+        layout, ShaderStageMask::Vertex, 0, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestValidatePushConstantsArgsMaxBytesExceeded() {
+TEST(RhiIndexedDraw, ValidatePushConstantsArgsMaxBytesExceeded) {
     PipelineHandle layout(1, 1);
     std::byte data[128]{};
-    auto r = duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 1,
-                                                  std::as_bytes(std::span{data}),
-                                                  kMaxPushConstantBytes);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    auto r = duct::rhi::ValidatePushConstantsArgs(
+        layout, ShaderStageMask::Vertex, 1, std::as_bytes(std::span{data}), kMaxPushConstantBytes);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestValidatePushConstantsArgsOverflow() {
+TEST(RhiIndexedDraw, ValidatePushConstantsArgsOverflow) {
     PipelineHandle layout(1, 1);
     std::byte data[128]{};
     // offset near max plus large size overflows
-    auto r = duct::rhi::ValidatePushConstantsArgs(
-        layout, ShaderStageMask::Vertex, 0xFFFFFFFC,
-        std::as_bytes(std::span{data}),
-        kMaxPushConstantBytes);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    auto r =
+        duct::rhi::ValidatePushConstantsArgs(layout, ShaderStageMask::Vertex, 0xFFFFFFFC,
+                                             std::as_bytes(std::span{data}), kMaxPushConstantBytes);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
 // ===========================================================================
 // ValidateIndexBufferBinding
 // ===========================================================================
 
-void TestValidateIndexBufferBindingValid() {
+TEST(RhiIndexedDraw, ValidateIndexBufferBindingValid) {
     BufferHandle buffer(1, 1);
     auto r = duct::rhi::ValidateIndexBufferBinding(buffer, 0);
-    assert(r.IsOk());
+    EXPECT_TRUE(r.IsOk());
 }
 
-void TestValidateIndexBufferBindingInvalid() {
+TEST(RhiIndexedDraw, ValidateIndexBufferBindingInvalid) {
     BufferHandle buffer{}; // invalid
     auto r = duct::rhi::ValidateIndexBufferBinding(buffer, 0);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestValidateIndexBufferBindingUnalignedOffset() {
+TEST(RhiIndexedDraw, ValidateIndexBufferBindingUnalignedOffset) {
     BufferHandle buffer(1, 1);
     auto r = duct::rhi::ValidateIndexBufferBinding(buffer, 2);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
 // ===========================================================================
 // PipelineLayoutDesc validation
 // ===========================================================================
 
-void TestPipelineLayoutDescEmptyPushConstantRanges() {
+TEST(RhiIndexedDraw, PipelineLayoutDescEmptyPushConstantRanges) {
     // Empty push constant ranges should be valid (no error).
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = {};
     desc.descriptorLayouts = {};
     auto r = duct::rhi::Validate(desc);
-    assert(r.IsOk());
+    EXPECT_TRUE(r.IsOk());
 }
 
-void TestPipelineLayoutDescPushConstantRangeNoneStages() {
+TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeNoneStages) {
     duct::rhi::PushConstantRange range{};
     range.stages = ShaderStageMask::None;
     range.offset = 0;
@@ -169,11 +162,11 @@ void TestPipelineLayoutDescPushConstantRangeNoneStages() {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestPipelineLayoutDescPushConstantRangeZeroSize() {
+TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeZeroSize) {
     duct::rhi::PushConstantRange range{};
     range.stages = ShaderStageMask::Vertex;
     range.offset = 0;
@@ -183,11 +176,11 @@ void TestPipelineLayoutDescPushConstantRangeZeroSize() {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestPipelineLayoutDescPushConstantRangeUnalignedOffset() {
+TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeUnalignedOffset) {
     duct::rhi::PushConstantRange range{};
     range.stages = ShaderStageMask::Vertex;
     range.offset = 1;
@@ -197,11 +190,11 @@ void TestPipelineLayoutDescPushConstantRangeUnalignedOffset() {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestPipelineLayoutDescPushConstantRangeUnalignedSize() {
+TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeUnalignedSize) {
     duct::rhi::PushConstantRange range{};
     range.stages = ShaderStageMask::Vertex;
     range.offset = 0;
@@ -211,11 +204,11 @@ void TestPipelineLayoutDescPushConstantRangeUnalignedSize() {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestPipelineLayoutDescPushConstantRangeOverlapping() {
+TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeOverlapping) {
     duct::rhi::PushConstantRange range1{};
     range1.stages = ShaderStageMask::Vertex;
     range1.offset = 0;
@@ -230,11 +223,11 @@ void TestPipelineLayoutDescPushConstantRangeOverlapping() {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
-void TestPipelineLayoutDescPushConstantRangeExceeds128() {
+TEST(RhiIndexedDraw, PipelineLayoutDescPushConstantRangeExceeds128) {
     duct::rhi::PushConstantRange range{};
     range.stages = ShaderStageMask::Vertex;
     range.offset = 120;
@@ -244,37 +237,8 @@ void TestPipelineLayoutDescPushConstantRangeExceeds128() {
     duct::rhi::PipelineLayoutDesc desc{};
     desc.pushConstantRanges = ranges;
     auto r = duct::rhi::Validate(desc);
-    assert(r.IsErr());
-    assert(r.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(r.IsErr());
+    EXPECT_TRUE(r.GetError() == ErrorCode::InvalidData);
 }
 
 } // namespace
-
-int main() {
-    TestValidateDrawIndexedArgsValid();
-    TestValidateDrawIndexedArgsZeroIndexCount();
-    TestValidateDrawIndexedArgsZeroInstanceCount();
-
-    TestValidatePushConstantsArgsValid();
-    TestValidatePushConstantsArgsInvalidLayout();
-    TestValidatePushConstantsArgsNoneStages();
-    TestValidatePushConstantsArgsEmptyData();
-    TestValidatePushConstantsArgsOffsetNotAligned();
-    TestValidatePushConstantsArgsSizeNotAligned();
-    TestValidatePushConstantsArgsMaxBytesExceeded();
-    TestValidatePushConstantsArgsOverflow();
-
-    TestValidateIndexBufferBindingValid();
-    TestValidateIndexBufferBindingInvalid();
-    TestValidateIndexBufferBindingUnalignedOffset();
-
-    TestPipelineLayoutDescEmptyPushConstantRanges();
-    TestPipelineLayoutDescPushConstantRangeNoneStages();
-    TestPipelineLayoutDescPushConstantRangeZeroSize();
-    TestPipelineLayoutDescPushConstantRangeUnalignedOffset();
-    TestPipelineLayoutDescPushConstantRangeUnalignedSize();
-    TestPipelineLayoutDescPushConstantRangeOverlapping();
-    TestPipelineLayoutDescPushConstantRangeExceeds128();
-
-    return 0;
-}

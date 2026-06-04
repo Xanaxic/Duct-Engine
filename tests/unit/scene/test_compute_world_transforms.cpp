@@ -1,11 +1,11 @@
-#include "engine/ecs/world.h"
 #include "engine/core/math/epsilon.h"
+#include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
-#include <cassert>
 #include <cstddef>
+#include <gtest/gtest.h>
 #include <vector>
 
 using namespace duct;
@@ -18,12 +18,11 @@ auto FloatEq(float a, float b) -> bool {
 
 } // namespace
 
-static void TestSingleRootTranslation() {
+TEST(SceneComputeWorldTransforms, SingleRootTranslation) {
     ecs::World world;
     auto e = world.CreateEntity();
-    (void)world.AddComponent<scene::Transform>(e, math::float3{1.0F, 2.0F, 3.0F},
-                                               math::Quat::Identity(),
-                                               math::float3{1.0F, 1.0F, 1.0F});
+    (void)world.AddComponent<scene::Transform>(
+        e, math::float3{1.0F, 2.0F, 3.0F}, math::Quat::Identity(), math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(e);
     (void)world.AddComponent<scene::TransformDirty>(e);
 
@@ -31,25 +30,25 @@ static void TestSingleRootTranslation() {
     sys.OnUpdate();
 
     auto& ltw = world.GetComponent<scene::LocalToWorld>(e).Unwrap().get();
-    assert(FloatEq(ltw.matrix.m[3][0], 1.0F));
-    assert(FloatEq(ltw.matrix.m[3][1], 2.0F));
-    assert(FloatEq(ltw.matrix.m[3][2], 3.0F));
+    ASSERT_TRUE(FloatEq(ltw.matrix.m[3][0], 1.0F));
+    ASSERT_TRUE(FloatEq(ltw.matrix.m[3][1], 2.0F));
+    ASSERT_TRUE(FloatEq(ltw.matrix.m[3][2], 3.0F));
 }
 
-static void TestParentChildHierarchy() {
+TEST(SceneComputeWorldTransforms, ParentChildHierarchy) {
     ecs::World world;
 
     auto parent = world.CreateEntity();
     (void)world.AddComponent<scene::Transform>(parent, math::float3{10.0F, 0.0F, 0.0F},
-                                                math::Quat::Identity(),
-                                                math::float3{1.0F, 1.0F, 1.0F});
+                                               math::Quat::Identity(),
+                                               math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(parent);
     (void)world.AddComponent<scene::TransformDirty>(parent);
 
     auto child = world.CreateEntity();
     (void)world.AddComponent<scene::Transform>(child, math::float3{5.0F, 0.0F, 0.0F},
-                                                math::Quat::Identity(),
-                                                math::float3{1.0F, 1.0F, 1.0F});
+                                               math::Quat::Identity(),
+                                               math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(child);
     (void)world.AddComponent<scene::TransformDirty>(child);
     (void)world.AddComponent<scene::Parent>(child, parent);
@@ -63,27 +62,27 @@ static void TestParentChildHierarchy() {
     sys.OnUpdate();
 
     auto& parentLtw = world.GetComponent<scene::LocalToWorld>(parent).Unwrap().get();
-    assert(FloatEq(parentLtw.matrix.m[3][0], 10.0F));
+    ASSERT_TRUE(FloatEq(parentLtw.matrix.m[3][0], 10.0F));
 
     auto& childLtw = world.GetComponent<scene::LocalToWorld>(child).Unwrap().get();
-    assert(FloatEq(childLtw.matrix.m[3][0], 15.0F));
+    ASSERT_TRUE(FloatEq(childLtw.matrix.m[3][0], 15.0F));
 }
 
-static void TestThreeLevelHierarchy() {
+TEST(SceneComputeWorldTransforms, ThreeLevelHierarchy) {
     ecs::World world;
 
     auto root = world.CreateEntity();
     (void)world.AddComponent<scene::Transform>(root, math::float3{0.0F, 1.0F, 0.0F},
-                                                math::Quat::Identity(),
-                                                math::float3{1.0F, 1.0F, 1.0F});
+                                               math::Quat::Identity(),
+                                               math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(root);
     (void)world.AddComponent<scene::TransformDirty>(root);
     (void)world.AddComponent<scene::Children>(root);
 
     auto mid = world.CreateEntity();
     (void)world.AddComponent<scene::Transform>(mid, math::float3{0.0F, 1.0F, 0.0F},
-                                                math::Quat::Identity(),
-                                                math::float3{1.0F, 1.0F, 1.0F});
+                                               math::Quat::Identity(),
+                                               math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(mid);
     (void)world.AddComponent<scene::TransformDirty>(mid);
     (void)world.AddComponent<scene::Parent>(mid, root);
@@ -91,8 +90,8 @@ static void TestThreeLevelHierarchy() {
 
     auto leaf = world.CreateEntity();
     (void)world.AddComponent<scene::Transform>(leaf, math::float3{0.0F, 1.0F, 0.0F},
-                                                math::Quat::Identity(),
-                                                math::float3{1.0F, 1.0F, 1.0F});
+                                               math::Quat::Identity(),
+                                               math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(leaf);
     (void)world.AddComponent<scene::TransformDirty>(leaf);
     (void)world.AddComponent<scene::Parent>(leaf, mid);
@@ -105,24 +104,24 @@ static void TestThreeLevelHierarchy() {
     sys.OnUpdate();
 
     auto& leafLtw = world.GetComponent<scene::LocalToWorld>(leaf).Unwrap().get();
-    assert(FloatEq(leafLtw.matrix.m[3][1], 3.0F)); // 1+1+1
+    ASSERT_TRUE(FloatEq(leafLtw.matrix.m[3][1], 3.0F)); // 1+1+1
 }
 
-static void TestDirtyParentUpdatesCleanChild() {
+TEST(SceneComputeWorldTransforms, DirtyParentUpdatesCleanChild) {
     ecs::World world;
 
     auto parent = world.CreateEntity();
     (void)world.AddComponent<scene::Transform>(parent, math::float3{2.0F, 0.0F, 0.0F},
-                                                math::Quat::Identity(),
-                                                math::float3{1.0F, 1.0F, 1.0F});
+                                               math::Quat::Identity(),
+                                               math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(parent);
     (void)world.AddComponent<scene::TransformDirty>(parent);
     (void)world.AddComponent<scene::Children>(parent);
 
     auto child = world.CreateEntity();
     (void)world.AddComponent<scene::Transform>(child, math::float3{3.0F, 0.0F, 0.0F},
-                                                math::Quat::Identity(),
-                                                math::float3{1.0F, 1.0F, 1.0F});
+                                               math::Quat::Identity(),
+                                               math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(child);
     // Child is NOT dirty
     (void)world.AddComponent<scene::Parent>(child, parent);
@@ -133,10 +132,10 @@ static void TestDirtyParentUpdatesCleanChild() {
     sys.OnUpdate();
 
     auto& childLtw = world.GetComponent<scene::LocalToWorld>(child).Unwrap().get();
-    assert(FloatEq(childLtw.matrix.m[3][0], 5.0F)); // 2+3
+    ASSERT_TRUE(FloatEq(childLtw.matrix.m[3][0], 5.0F)); // 2+3
 }
 
-static void TestDirtyFlagRemovedAfterUpdate() {
+TEST(SceneComputeWorldTransforms, DirtyFlagRemovedAfterUpdate) {
     ecs::World world;
 
     auto e = world.CreateEntity();
@@ -144,15 +143,15 @@ static void TestDirtyFlagRemovedAfterUpdate() {
     (void)world.AddComponent<scene::LocalToWorld>(e);
     (void)world.AddComponent<scene::TransformDirty>(e);
 
-    assert(world.HasComponent<scene::TransformDirty>(e));
+    ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(e));
 
     scene::ComputeWorldTransforms sys(world);
     sys.OnUpdate();
 
-    assert(!world.HasComponent<scene::TransformDirty>(e));
+    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(e));
 }
 
-static void TestCycleDoesNotHang() {
+TEST(SceneComputeWorldTransforms, CycleDoesNotHang) {
     ecs::World world;
 
     auto e1 = world.CreateEntity();
@@ -176,7 +175,7 @@ static void TestCycleDoesNotHang() {
     sys.OnUpdate(); // Must not hang
 }
 
-static void TestParentCycleClearsDirty() {
+TEST(SceneComputeWorldTransforms, ParentCycleClearsDirty) {
     ecs::World world;
 
     auto e1 = world.CreateEntity();
@@ -196,11 +195,11 @@ static void TestParentCycleClearsDirty() {
     scene::ComputeWorldTransforms sys(world);
     sys.OnUpdate();
 
-    assert(!world.HasComponent<scene::TransformDirty>(e1));
-    assert(!world.HasComponent<scene::TransformDirty>(e2));
+    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(e1));
+    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(e2));
 }
 
-static void TestMaxDepthDoesNotHang() {
+TEST(SceneComputeWorldTransforms, MaxDepthDoesNotHang) {
     ecs::World world;
     std::vector<ecs::EntityHandle> entities;
 
@@ -226,24 +225,11 @@ static void TestMaxDepthDoesNotHang() {
     scene::ComputeWorldTransforms sys(world);
     sys.OnUpdate(); // Must not hang
 
-    auto overLimit = entities[static_cast<std::size_t>(
-        scene::ComputeWorldTransforms::kMaxHierarchyDepth + 1)];
-    assert(!world.HasComponent<scene::TransformDirty>(overLimit));
+    auto overLimit =
+        entities[static_cast<std::size_t>(scene::ComputeWorldTransforms::kMaxHierarchyDepth + 1)];
+    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(overLimit));
     auto& overLimitLtw = world.GetComponent<scene::LocalToWorld>(overLimit).Unwrap().get();
-    assert(overLimitLtw.matrix == math::float4x4::Identity());
+    ASSERT_TRUE(overLimitLtw.matrix == math::float4x4::Identity());
 
-    assert(!world.HasComponent<scene::TransformDirty>(prev));
-}
-
-int main() {
-    TestSingleRootTranslation();
-    TestParentChildHierarchy();
-    TestThreeLevelHierarchy();
-    TestDirtyParentUpdatesCleanChild();
-    TestDirtyFlagRemovedAfterUpdate();
-    TestCycleDoesNotHang();
-    TestParentCycleClearsDirty();
-    TestMaxDepthDoesNotHang();
-
-    return 0;
+    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(prev));
 }

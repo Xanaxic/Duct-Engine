@@ -1,350 +1,233 @@
-add_executable(duct_test_vec2
-    test_vec2.cpp
+duct_add_gtest(duct_test_vec2
+    SOURCES test_vec2.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_vec2 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_vec2)
-add_test(NAME duct_test_vec2 COMMAND duct_test_vec2)
-set_tests_properties(duct_test_vec2 PROPERTIES LABELS unit)
-
-add_executable(duct_test_vec3
-    test_vec3.cpp
+duct_add_gtest(duct_test_vec3
+    SOURCES test_vec3.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_vec3 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_vec3)
-add_test(NAME duct_test_vec3 COMMAND duct_test_vec3)
-set_tests_properties(duct_test_vec3 PROPERTIES LABELS unit)
-
-add_executable(duct_test_vec4
-    test_vec4.cpp
+duct_add_gtest(duct_test_vec4
+    SOURCES test_vec4.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_vec4 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_vec4)
-add_test(NAME duct_test_vec4 COMMAND duct_test_vec4)
-set_tests_properties(duct_test_vec4 PROPERTIES LABELS unit)
-
-add_executable(duct_test_math_utils
-    test_math_utils.cpp
+duct_add_gtest(duct_test_math_utils
+    SOURCES test_math_utils.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_math_utils PRIVATE duct_core)
-duct_set_target_warnings(duct_test_math_utils)
-add_test(NAME duct_test_math_utils COMMAND duct_test_math_utils)
-set_tests_properties(duct_test_math_utils PROPERTIES LABELS unit)
-
-add_executable(duct_test_math_elementary
-    test_math_elementary.cpp
+duct_add_gtest(duct_test_math_elementary
+    SOURCES test_math_elementary.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_math_elementary PRIVATE duct_core)
-duct_set_target_warnings(duct_test_math_elementary)
-add_test(NAME duct_test_math_elementary COMMAND duct_test_math_elementary)
-set_tests_properties(duct_test_math_elementary PROPERTIES LABELS unit)
-
-add_executable(duct_test_sampling
-    test_sampling.cpp
+duct_add_gtest(duct_test_sampling
+    SOURCES test_sampling.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_sampling PRIVATE duct_core)
-duct_set_target_warnings(duct_test_sampling)
-add_test(NAME duct_test_sampling COMMAND duct_test_sampling)
-set_tests_properties(duct_test_sampling PROPERTIES LABELS unit)
-
-add_executable(duct_test_fast_math
-    test_fast_math.cpp
+duct_add_gtest(duct_test_fast_math
+    SOURCES test_fast_math.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_fast_math PRIVATE duct_core)
-duct_set_target_warnings(duct_test_fast_math)
-add_test(NAME duct_test_fast_math COMMAND duct_test_fast_math)
-set_tests_properties(duct_test_fast_math PROPERTIES LABELS unit)
-
-add_executable(duct_test_mat3
-    test_mat3.cpp
+duct_add_gtest(duct_test_mat3
+    SOURCES test_mat3.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_mat3 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_mat3)
-add_test(NAME duct_test_mat3 COMMAND duct_test_mat3)
-set_tests_properties(duct_test_mat3 PROPERTIES LABELS unit)
-
-add_executable(duct_test_mat4
-    test_mat4.cpp
+duct_add_gtest(duct_test_mat4
+    SOURCES test_mat4.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_mat4 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_mat4)
-add_test(NAME duct_test_mat4 COMMAND duct_test_mat4)
-set_tests_properties(duct_test_mat4 PROPERTIES LABELS unit)
-
-add_executable(duct_test_quat
-    test_quat.cpp
+duct_add_gtest(duct_test_quat
+    SOURCES test_quat.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_quat PRIVATE duct_core)
-duct_set_target_warnings(duct_test_quat)
-add_test(NAME duct_test_quat COMMAND duct_test_quat)
-set_tests_properties(duct_test_quat PROPERTIES LABELS unit)
-
-add_executable(duct_test_color
-    test_color.cpp
+duct_add_gtest(duct_test_color
+    SOURCES test_color.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_color PRIVATE duct_core)
-duct_set_target_warnings(duct_test_color)
-add_test(NAME duct_test_color COMMAND duct_test_color)
-set_tests_properties(duct_test_color PROPERTIES LABELS unit)
-
-add_executable(duct_test_geometry
-    test_geometry.cpp
+duct_add_gtest(duct_test_geometry
+    SOURCES test_geometry.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_geometry PRIVATE duct_core)
-duct_set_target_warnings(duct_test_geometry)
-add_test(NAME duct_test_geometry COMMAND duct_test_geometry)
-set_tests_properties(duct_test_geometry PROPERTIES LABELS unit)
-
-add_executable(duct_test_int2
-    test_int2.cpp
+duct_add_gtest(duct_test_int2
+    SOURCES test_int2.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_int2 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_int2)
-add_test(NAME duct_test_int2 COMMAND duct_test_int2)
-set_tests_properties(duct_test_int2 PROPERTIES LABELS unit)
-
-add_executable(duct_test_int3
-    test_int3.cpp
+duct_add_gtest(duct_test_int3
+    SOURCES test_int3.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_int3 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_int3)
-add_test(NAME duct_test_int3 COMMAND duct_test_int3)
-set_tests_properties(duct_test_int3 PROPERTIES LABELS unit)
-
-add_executable(duct_test_int4
-    test_int4.cpp
+duct_add_gtest(duct_test_int4
+    SOURCES test_int4.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_int4 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_int4)
-add_test(NAME duct_test_int4 COMMAND duct_test_int4)
-set_tests_properties(duct_test_int4 PROPERTIES LABELS unit)
-
-add_executable(duct_test_double2
-    test_double2.cpp
+duct_add_gtest(duct_test_double2
+    SOURCES test_double2.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_double2 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_double2)
-add_test(NAME duct_test_double2 COMMAND duct_test_double2)
-set_tests_properties(duct_test_double2 PROPERTIES LABELS unit)
-
-add_executable(duct_test_double3
-    test_double3.cpp
+duct_add_gtest(duct_test_double3
+    SOURCES test_double3.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_double3 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_double3)
-add_test(NAME duct_test_double3 COMMAND duct_test_double3)
-set_tests_properties(duct_test_double3 PROPERTIES LABELS unit)
-
-add_executable(duct_test_double4
-    test_double4.cpp
+duct_add_gtest(duct_test_double4
+    SOURCES test_double4.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_double4 PRIVATE duct_core)
-duct_set_target_warnings(duct_test_double4)
-add_test(NAME duct_test_double4 COMMAND duct_test_double4)
-set_tests_properties(duct_test_double4 PROPERTIES LABELS unit)
-
-add_executable(duct_test_dual_quat
-    test_dual_quat.cpp
+duct_add_gtest(duct_test_dual_quat
+    SOURCES test_dual_quat.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_dual_quat PRIVATE duct_core)
-duct_set_target_warnings(duct_test_dual_quat)
-add_test(NAME duct_test_dual_quat COMMAND duct_test_dual_quat)
-set_tests_properties(duct_test_dual_quat PROPERTIES LABELS unit)
-
-add_executable(duct_test_geometry_primitives
-    test_geometry_primitives.cpp
+duct_add_gtest(duct_test_geometry_primitives
+    SOURCES test_geometry_primitives.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_geometry_primitives PRIVATE duct_core)
-duct_set_target_warnings(duct_test_geometry_primitives)
-add_test(NAME duct_test_geometry_primitives COMMAND duct_test_geometry_primitives)
-set_tests_properties(duct_test_geometry_primitives PROPERTIES LABELS unit)
-
-add_executable(duct_test_random
-    test_random.cpp
+duct_add_gtest(duct_test_random
+    SOURCES test_random.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_random PRIVATE duct_core)
-duct_set_target_warnings(duct_test_random)
-add_test(NAME duct_test_random COMMAND duct_test_random)
-set_tests_properties(duct_test_random PROPERTIES LABELS unit)
-
-add_executable(duct_test_curves
-    test_curves.cpp
+duct_add_gtest(duct_test_curves
+    SOURCES test_curves.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_curves PRIVATE duct_core)
-duct_set_target_warnings(duct_test_curves)
-add_test(NAME duct_test_curves COMMAND duct_test_curves)
-set_tests_properties(duct_test_curves PROPERTIES LABELS unit)
-
-add_executable(duct_test_noise
-    test_noise.cpp
+duct_add_gtest(duct_test_noise
+    SOURCES test_noise.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_noise PRIVATE duct_core)
-duct_set_target_warnings(duct_test_noise)
-add_test(NAME duct_test_noise COMMAND duct_test_noise)
-set_tests_properties(duct_test_noise PROPERTIES LABELS unit)
-
-add_executable(duct_test_simd
-    test_simd.cpp
+duct_add_gtest(duct_test_simd
+    SOURCES test_simd.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_simd PRIVATE duct_core)
-duct_set_target_warnings(duct_test_simd)
-add_test(NAME duct_test_simd COMMAND duct_test_simd)
-set_tests_properties(duct_test_simd PROPERTIES LABELS unit)
-
-add_executable(duct_test_swizzle
-    test_swizzle.cpp
+duct_add_gtest(duct_test_swizzle
+    SOURCES test_swizzle.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_swizzle PRIVATE duct_core)
-duct_set_target_warnings(duct_test_swizzle)
-add_test(NAME duct_test_swizzle COMMAND duct_test_swizzle)
-set_tests_properties(duct_test_swizzle PROPERTIES LABELS unit)
-
-add_executable(duct_test_epsilon
-    test_epsilon.cpp
+duct_add_gtest(duct_test_epsilon
+    SOURCES test_epsilon.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_epsilon PRIVATE duct_core)
-duct_set_target_warnings(duct_test_epsilon)
-add_test(NAME duct_test_epsilon COMMAND duct_test_epsilon)
-set_tests_properties(duct_test_epsilon PROPERTIES LABELS unit)
-
-add_executable(duct_test_math_layout
-    test_math_layout.cpp
+duct_add_gtest(duct_test_math_layout
+    SOURCES test_math_layout.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_math_layout PRIVATE duct_core)
-duct_set_target_warnings(duct_test_math_layout)
-add_test(NAME duct_test_math_layout COMMAND duct_test_math_layout)
-set_tests_properties(duct_test_math_layout PROPERTIES LABELS unit)
-
-add_executable(duct_test_transform
-    test_transform.cpp
+duct_add_gtest(duct_test_transform
+    SOURCES test_transform.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_transform PRIVATE duct_core)
-duct_set_target_warnings(duct_test_transform)
-add_test(NAME duct_test_transform COMMAND duct_test_transform)
-set_tests_properties(duct_test_transform PROPERTIES LABELS unit)
-
-add_executable(duct_test_projection
-    test_projection.cpp
+duct_add_gtest(duct_test_projection
+    SOURCES test_projection.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_projection PRIVATE duct_core)
-duct_set_target_warnings(duct_test_projection)
-add_test(NAME duct_test_projection COMMAND duct_test_projection)
-set_tests_properties(duct_test_projection PROPERTIES LABELS unit)
-
-add_executable(duct_test_picking
-    test_picking.cpp
+duct_add_gtest(duct_test_picking
+    SOURCES test_picking.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_picking PRIVATE duct_core)
-duct_set_target_warnings(duct_test_picking)
-add_test(NAME duct_test_picking COMMAND duct_test_picking)
-set_tests_properties(duct_test_picking PROPERTIES LABELS unit)
-
-add_executable(duct_test_angle
-    test_angle.cpp
+duct_add_gtest(duct_test_angle
+    SOURCES test_angle.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_angle PRIVATE duct_core)
-duct_set_target_warnings(duct_test_angle)
-add_test(NAME duct_test_angle COMMAND duct_test_angle)
-set_tests_properties(duct_test_angle PROPERTIES LABELS unit)
-
-add_executable(duct_test_culling
-    test_culling.cpp
+duct_add_gtest(duct_test_culling
+    SOURCES test_culling.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_culling PRIVATE duct_core)
-duct_set_target_warnings(duct_test_culling)
-add_test(NAME duct_test_culling COMMAND duct_test_culling)
-set_tests_properties(duct_test_culling PROPERTIES LABELS unit)
-
-add_executable(duct_test_frustum
-    test_frustum.cpp
+duct_add_gtest(duct_test_frustum
+    SOURCES test_frustum.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_frustum PRIVATE duct_core)
-duct_set_target_warnings(duct_test_frustum)
-add_test(NAME duct_test_frustum COMMAND duct_test_frustum)
-set_tests_properties(duct_test_frustum PROPERTIES LABELS unit)
-
-add_executable(duct_test_bvh
-    test_bvh.cpp
+duct_add_gtest(duct_test_bvh
+    SOURCES test_bvh.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_bvh PRIVATE duct_core)
-duct_set_target_warnings(duct_test_bvh)
-add_test(NAME duct_test_bvh COMMAND duct_test_bvh)
-set_tests_properties(duct_test_bvh PROPERTIES LABELS unit)
-
-add_executable(duct_test_rect
-    test_rect.cpp
+duct_add_gtest(duct_test_rect
+    SOURCES test_rect.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_rect PRIVATE duct_core)
-duct_set_target_warnings(duct_test_rect)
-add_test(NAME duct_test_rect COMMAND duct_test_rect)
-set_tests_properties(duct_test_rect PROPERTIES LABELS unit)
-
-add_executable(duct_test_packing
-    test_packing.cpp
+duct_add_gtest(duct_test_packing
+    SOURCES test_packing.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_packing PRIVATE duct_core)
-duct_set_target_warnings(duct_test_packing)
-add_test(NAME duct_test_packing COMMAND duct_test_packing)
-set_tests_properties(duct_test_packing PROPERTIES LABELS unit)
-
-add_executable(duct_test_spatial_code
-    test_spatial_code.cpp
+duct_add_gtest(duct_test_spatial_code
+    SOURCES test_spatial_code.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_spatial_code PRIVATE duct_core)
-duct_set_target_warnings(duct_test_spatial_code)
-add_test(NAME duct_test_spatial_code COMMAND duct_test_spatial_code)
-set_tests_properties(duct_test_spatial_code PROPERTIES LABELS unit)
-
-add_executable(duct_test_large_world
-    test_large_world.cpp
+duct_add_gtest(duct_test_large_world
+    SOURCES test_large_world.cpp
+    LIBS duct_core
+    LABELS unit
 )
 
-target_link_libraries(duct_test_large_world PRIVATE duct_core)
-duct_set_target_warnings(duct_test_large_world)
-add_test(NAME duct_test_large_world COMMAND duct_test_large_world)
-set_tests_properties(duct_test_large_world PROPERTIES LABELS unit)
-
-add_executable(duct_test_math_properties
-    test_math_properties.cpp
+duct_add_gtest(duct_test_math_properties
+    SOURCES test_math_properties.cpp
+    LIBS duct_core
+    LABELS unit
 )
-
-target_link_libraries(duct_test_math_properties PRIVATE duct_core)
-duct_set_target_warnings(duct_test_math_properties)
-add_test(NAME duct_test_math_properties COMMAND duct_test_math_properties)
-set_tests_properties(duct_test_math_properties PROPERTIES LABELS unit)

@@ -2,78 +2,78 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/material_resource.h"
 
-#include <cassert>
 #include <cmath>
+#include <gtest/gtest.h>
 #include <utility>
 
-static void TestMaterialResourceDefaults() {
+TEST(MaterialResource, MaterialResourceDefaults) {
     duct::resource::MaterialResource mat;
 
     const auto& albedo = mat.GetAlbedoFactor();
-    assert(albedo.x == 1.0f);
-    assert(albedo.y == 1.0f);
-    assert(albedo.z == 1.0f);
-    assert(albedo.w == 1.0f);
-    assert(mat.GetMetallicFactor() == 0.0f);
-    assert(mat.GetRoughnessFactor() == 0.5f);
-    assert(mat.GetNormalScale() == 1.0f);
+    EXPECT_TRUE(albedo.x == 1.0f);
+    EXPECT_TRUE(albedo.y == 1.0f);
+    EXPECT_TRUE(albedo.z == 1.0f);
+    EXPECT_TRUE(albedo.w == 1.0f);
+    EXPECT_TRUE(mat.GetMetallicFactor() == 0.0f);
+    EXPECT_TRUE(mat.GetRoughnessFactor() == 0.5f);
+    EXPECT_TRUE(mat.GetNormalScale() == 1.0f);
 
     const auto& emissive = mat.GetEmissiveFactor();
-    assert(emissive.x == 0.0f);
-    assert(emissive.y == 0.0f);
-    assert(emissive.z == 0.0f);
+    EXPECT_TRUE(emissive.x == 0.0f);
+    EXPECT_TRUE(emissive.y == 0.0f);
+    EXPECT_TRUE(emissive.z == 0.0f);
 }
 
-static void TestMaterialResourceParameterized() {
+TEST(MaterialResource, MaterialResourceParameterized) {
     duct::math::float4 albedo{0.5f, 0.5f, 0.5f, 1.0f};
     duct::math::float3 emissive{1.0f, 0.0f, 0.0f};
     duct::resource::MaterialResource mat(albedo, 0.8f, 0.3f, 2.0f, emissive);
 
     const auto& a = mat.GetAlbedoFactor();
-    assert(a.x == 0.5f);
-    assert(a.y == 0.5f);
-    assert(a.z == 0.5f);
-    assert(a.w == 1.0f);
-    assert(mat.GetMetallicFactor() == 0.8f);
-    assert(mat.GetRoughnessFactor() == 0.3f);
-    assert(mat.GetNormalScale() == 2.0f);
+    EXPECT_TRUE(a.x == 0.5f);
+    EXPECT_TRUE(a.y == 0.5f);
+    EXPECT_TRUE(a.z == 0.5f);
+    EXPECT_TRUE(a.w == 1.0f);
+    EXPECT_TRUE(mat.GetMetallicFactor() == 0.8f);
+    EXPECT_TRUE(mat.GetRoughnessFactor() == 0.3f);
+    EXPECT_TRUE(mat.GetNormalScale() == 2.0f);
 
     const auto& e = mat.GetEmissiveFactor();
-    assert(e.x == 1.0f);
-    assert(e.y == 0.0f);
-    assert(e.z == 0.0f);
+    EXPECT_TRUE(e.x == 1.0f);
+    EXPECT_TRUE(e.y == 0.0f);
+    EXPECT_TRUE(e.z == 0.0f);
 }
 
-static void TestMaterialResourceMove() {
+TEST(MaterialResource, MaterialResourceMove) {
     duct::math::float4 albedo{0.2f, 0.3f, 0.4f, 1.0f};
     duct::resource::MaterialResource original(albedo, 0.5f, 0.6f);
     duct::resource::MaterialResource moved(std::move(original));
 
     const auto& a = moved.GetAlbedoFactor();
-    assert(a.x == 0.2f);
-    assert(a.y == 0.3f);
-    assert(a.z == 0.4f);
-    assert(moved.GetMetallicFactor() == 0.5f);
-    assert(moved.GetRoughnessFactor() == 0.6f);
-    assert(moved.GetState() == duct::resource::ResourceState::NotLoaded);
-    assert(moved.GetRefCount() == 0);
+    EXPECT_TRUE(a.x == 0.2f);
+    EXPECT_TRUE(a.y == 0.3f);
+    EXPECT_TRUE(a.z == 0.4f);
+    EXPECT_TRUE(moved.GetMetallicFactor() == 0.5f);
+    EXPECT_TRUE(moved.GetRoughnessFactor() == 0.6f);
+    EXPECT_TRUE(moved.GetState() == duct::resource::ResourceState::NotLoaded);
+    EXPECT_TRUE(moved.GetRefCount() == 0);
 }
 
-static void TestMaterialResourceTraits() {
+TEST(MaterialResource, MaterialResourceTraits) {
     auto hash = duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash();
-    assert(hash == duct::resource::ResourceTypeHash("duct.resource.MaterialResource"));
+    EXPECT_TRUE(hash == duct::resource::ResourceTypeHash("duct.resource.MaterialResource"));
 
     auto name = duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName();
-    assert(name == "duct.resource.MaterialResource");
+    EXPECT_TRUE(name == "duct.resource.MaterialResource");
 }
 
-static void TestMaterialResourceTextureSlots() {
+TEST(MaterialResource, MaterialResourceTextureSlots) {
     // Default slots are null
     duct::resource::MaterialResource mat;
-    assert(mat.GetAlbedoMap().IsNull());
-    assert(mat.GetNormalMap().IsNull());
-    assert(mat.GetMetallicRoughnessMap().IsNull());
-    assert(mat.GetEmissiveMap().IsNull());
+    EXPECT_TRUE(mat.GetAlbedoMap().IsNull());
+    EXPECT_TRUE(mat.GetNormalMap().IsNull());
+    EXPECT_TRUE(mat.GetMetallicRoughnessMap().IsNull());
+    EXPECT_TRUE(mat.GetEmissiveMap().IsNull());
 
     // Construct with non-null slots
     duct::resource::MaterialTextureSlots slots;
@@ -86,54 +86,43 @@ static void TestMaterialResourceTextureSlots() {
                                           1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
                                           std::move(slots));
 
-    assert((mat2.GetAlbedoMap().assetId == duct::core::AssetId{1, 0}));
-    assert((mat2.GetNormalMap().assetId == duct::core::AssetId{2, 0}));
-    assert((mat2.GetMetallicRoughnessMap().assetId == duct::core::AssetId{3, 0}));
-    assert((mat2.GetEmissiveMap().assetId == duct::core::AssetId{4, 0}));
+    EXPECT_TRUE((mat2.GetAlbedoMap().assetId == duct::core::AssetId{1, 0}));
+    EXPECT_TRUE((mat2.GetNormalMap().assetId == duct::core::AssetId{2, 0}));
+    EXPECT_TRUE((mat2.GetMetallicRoughnessMap().assetId == duct::core::AssetId{3, 0}));
+    EXPECT_TRUE((mat2.GetEmissiveMap().assetId == duct::core::AssetId{4, 0}));
 }
 
-static void TestMaterialResourceLoadFromBytesError() {
+TEST(MaterialResource, MaterialResourceLoadFromBytesError) {
     std::byte dummy[1] = {};
     auto result =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(dummy);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-static void TestValidateMaterialRejectsInvalidFactors() {
+TEST(MaterialResource, ValidateMaterialRejectsInvalidFactors) {
     auto valid = duct::resource::MaterialResource{};
     auto validResult = duct::resource::ValidateMaterial(valid);
-    assert(validResult.IsOk());
+    EXPECT_TRUE(validResult.IsOk());
 
-    auto badMetallic = duct::resource::MaterialResource(
-        duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 1.5f, 0.5f);
-    assert(duct::resource::ValidateMaterial(badMetallic).IsErr());
+    auto badMetallic =
+        duct::resource::MaterialResource(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 1.5f, 0.5f);
+    EXPECT_TRUE(duct::resource::ValidateMaterial(badMetallic).IsErr());
 
-    auto badRoughness = duct::resource::MaterialResource(
-        duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, -0.1f);
-    assert(duct::resource::ValidateMaterial(badRoughness).IsErr());
+    auto badRoughness =
+        duct::resource::MaterialResource(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, -0.1f);
+    EXPECT_TRUE(duct::resource::ValidateMaterial(badRoughness).IsErr());
 
-    auto badNormal = duct::resource::MaterialResource(
-        duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f, 3.0f);
-    assert(duct::resource::ValidateMaterial(badNormal).IsErr());
+    auto badNormal = duct::resource::MaterialResource(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f},
+                                                      0.0f, 0.5f, 3.0f);
+    EXPECT_TRUE(duct::resource::ValidateMaterial(badNormal).IsErr());
 
-    auto badEmissive = duct::resource::MaterialResource(
-        duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f, 1.0f,
-        duct::math::float3{-1.0f, 0.0f, 0.0f});
-    assert(duct::resource::ValidateMaterial(badEmissive).IsErr());
+    auto badEmissive =
+        duct::resource::MaterialResource(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f,
+                                         1.0f, duct::math::float3{-1.0f, 0.0f, 0.0f});
+    EXPECT_TRUE(duct::resource::ValidateMaterial(badEmissive).IsErr());
 
     auto badAlbedo = duct::resource::MaterialResource(
         duct::math::float4{std::nanf(""), 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f);
-    assert(duct::resource::ValidateMaterial(badAlbedo).IsErr());
-}
-
-int main() {
-    TestMaterialResourceDefaults();
-    TestMaterialResourceParameterized();
-    TestMaterialResourceMove();
-    TestMaterialResourceTraits();
-    TestMaterialResourceTextureSlots();
-    TestMaterialResourceLoadFromBytesError();
-    TestValidateMaterialRejectsInvalidFactors();
-    return 0;
+    EXPECT_TRUE(duct::resource::ValidateMaterial(badAlbedo).IsErr());
 }

@@ -1,29 +1,29 @@
 #include "engine/core/profiler/profiler.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 
-int main() {
+TEST(Profiler, MigratedCases) {
     using namespace duct::profiler;
 
     // Init returns Ok and is safe to call
     {
         auto result = Init();
-        assert(result.IsOk());
+        EXPECT_TRUE(result.IsOk());
     }
 
     // Init is idempotent — calling again is safe
     {
         auto result = Init();
-        assert(result.IsOk());
+        EXPECT_TRUE(result.IsOk());
     }
 
     // IsEnabled returns false when DUCT_ENABLE_PROFILING is not defined
     {
         bool enabled = IsEnabled();
 #ifdef DUCT_ENABLE_PROFILING
-        assert(enabled == true);
+        EXPECT_TRUE(enabled == true);
 #else
-        assert(enabled == false);
+        EXPECT_TRUE(enabled == false);
 #endif
     }
 
@@ -60,9 +60,7 @@ int main() {
     // Init can be called again after Shutdown
     {
         auto result = Init();
-        assert(result.IsOk());
+        EXPECT_TRUE(result.IsOk());
         Shutdown();
     }
-
-    return 0;
 }

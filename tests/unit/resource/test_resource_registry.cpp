@@ -3,11 +3,11 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/raw_data.h"
 
-#include <cassert>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <span>
 #include <string>
 #include <utility>
@@ -92,12 +92,12 @@ static void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir) {
     mount.virtualRoot = "/test/";
     mount.physicalRoot = tempDir;
     auto result = vfs.Mount(mount);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
 // --- Tests ---
 
-static void TestRegistryLoadAndGet() {
+TEST(ResourceRegistry, RegistryLoadAndGet) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "test_data.bin", "hello resource");
 
@@ -106,22 +106,22 @@ static void TestRegistryLoadAndGet() {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto result = registry.Load<duct::resource::RawData>("/test/test_data.bin");
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
-    assert(!handle.IsNull());
-    assert(handle.index == 1);
+    EXPECT_TRUE(!handle.IsNull());
+    EXPECT_TRUE(handle.index == 1);
 
     auto getResult = registry.Get<duct::resource::RawData>(handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
     auto& rawData = std::move(getResult).Unwrap().get();
-    assert(rawData.GetSize() == 14);
-    assert(std::string(reinterpret_cast<const char*>(rawData.GetData().data()),
-                       rawData.GetSize()) == "hello resource");
+    EXPECT_TRUE(rawData.GetSize() == 14);
+    EXPECT_TRUE(std::string(reinterpret_cast<const char*>(rawData.GetData().data()),
+                            rawData.GetSize()) == "hello resource");
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryLoadSamePathReturnsSameHandle() {
+TEST(ResourceRegistry, RegistryLoadSamePathReturnsSameHandle) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "test_data.bin", "hello");
 
@@ -130,19 +130,19 @@ static void TestRegistryLoadSamePathReturnsSameHandle() {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto r1 = registry.Load<duct::resource::RawData>("/test/test_data.bin");
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
 
     auto r2 = registry.Load<duct::resource::RawData>("/test/test_data.bin");
-    assert(r2.IsOk());
+    EXPECT_TRUE(r2.IsOk());
     auto h2 = std::move(r2).Unwrap();
 
-    assert(h1 == h2);
+    EXPECT_TRUE(h1 == h2);
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryLoadSamePathDifferentType() {
+TEST(ResourceRegistry, RegistryLoadSamePathDifferentType) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "test.bin", "data");
 
@@ -151,26 +151,26 @@ static void TestRegistryLoadSamePathDifferentType() {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto r1 = registry.Load<duct::resource::RawData>("/test/test.bin");
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
 
     auto r2 = registry.Load<OtherRawData>("/test/test.bin");
-    assert(r2.IsErr());
-    assert(r2.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(r2.IsErr());
+    EXPECT_TRUE(r2.GetError() == duct::ErrorCode::ResourceTypeMismatch);
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryGetNullHandle() {
+TEST(ResourceRegistry, RegistryGetNullHandle) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
 
     auto result = registry.Get<duct::resource::RawData>(
         duct::resource::ResourceHandle<duct::resource::RawData>::Null());
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
 }
 
-static void TestRegistryGetStaleHandle() {
+TEST(ResourceRegistry, RegistryGetStaleHandle) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "stale.bin", "data");
 
@@ -179,20 +179,20 @@ static void TestRegistryGetStaleHandle() {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::RawData>("/test/stale.bin");
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     auto unloadResult = registry.Unload<duct::resource::RawData>(handle);
-    assert(unloadResult.IsOk());
+    EXPECT_TRUE(unloadResult.IsOk());
 
     auto getResult = registry.Get<duct::resource::RawData>(handle);
-    assert(getResult.IsErr());
-    assert(getResult.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(getResult.IsErr());
+    EXPECT_TRUE(getResult.GetError() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryUnloadDecRefThenDestroy() {
+TEST(ResourceRegistry, RegistryUnloadDecRefThenDestroy) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "ref_test.bin", "ref count test");
 
@@ -201,26 +201,26 @@ static void TestRegistryUnloadDecRefThenDestroy() {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto r1 = registry.Load<duct::resource::RawData>("/test/ref_test.bin");
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
 
     auto r2 = registry.Load<duct::resource::RawData>("/test/ref_test.bin");
-    assert(r2.IsOk());
+    EXPECT_TRUE(r2.IsOk());
 
-    assert(registry.GetLoadedCount() == 1);
+    EXPECT_TRUE(registry.GetLoadedCount() == 1);
 
     auto unload1 = registry.Unload<duct::resource::RawData>(h1);
-    assert(unload1.IsOk());
-    assert(registry.GetLoadedCount() == 1);
+    EXPECT_TRUE(unload1.IsOk());
+    EXPECT_TRUE(registry.GetLoadedCount() == 1);
 
     auto unload2 = registry.Unload<duct::resource::RawData>(h1);
-    assert(unload2.IsOk());
-    assert(registry.GetLoadedCount() == 0);
+    EXPECT_TRUE(unload2.IsOk());
+    EXPECT_TRUE(registry.GetLoadedCount() == 0);
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryGetLoadedCount() {
+TEST(ResourceRegistry, RegistryGetLoadedCount) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "count1.bin", "a");
     WriteTestFile(tempDir, "count2.bin", "b");
@@ -229,26 +229,26 @@ static void TestRegistryGetLoadedCount() {
     SetupVFS(vfs, tempDir);
 
     duct::resource::ResourceRegistry registry(vfs);
-    assert(registry.GetLoadedCount() == 0);
-    assert(registry.GetSlotCount() == 0);
+    EXPECT_TRUE(registry.GetLoadedCount() == 0);
+    EXPECT_TRUE(registry.GetSlotCount() == 0);
 
     auto r1 = registry.Load<duct::resource::RawData>("/test/count1.bin");
-    assert(r1.IsOk());
-    assert(registry.GetLoadedCount() == 1);
+    EXPECT_TRUE(r1.IsOk());
+    EXPECT_TRUE(registry.GetLoadedCount() == 1);
 
     auto r2 = registry.Load<duct::resource::RawData>("/test/count2.bin");
-    assert(r2.IsOk());
-    assert(registry.GetLoadedCount() == 2);
+    EXPECT_TRUE(r2.IsOk());
+    EXPECT_TRUE(registry.GetLoadedCount() == 2);
 
     auto h2 = std::move(r2).Unwrap();
     auto u2 = registry.Unload<duct::resource::RawData>(h2);
-    assert(u2.IsOk());
-    assert(registry.GetLoadedCount() == 1);
+    EXPECT_TRUE(u2.IsOk());
+    EXPECT_TRUE(registry.GetLoadedCount() == 1);
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryMoveConstruction() {
+TEST(ResourceRegistry, RegistryMoveConstruction) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "move_test.bin", "move");
 
@@ -257,21 +257,21 @@ static void TestRegistryMoveConstruction() {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::RawData>("/test/move_test.bin");
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
-    assert(registry.GetLoadedCount() == 1);
+    EXPECT_TRUE(registry.GetLoadedCount() == 1);
 
     duct::resource::ResourceRegistry moved(std::move(registry));
-    assert(moved.GetLoadedCount() == 1);
-    assert(registry.GetLoadedCount() == 0);
+    EXPECT_TRUE(moved.GetLoadedCount() == 1);
+    EXPECT_TRUE(registry.GetLoadedCount() == 0);
 
     auto getResult = moved.Get<duct::resource::RawData>(handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryMoveAssignment() {
+TEST(ResourceRegistry, RegistryMoveAssignment) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "move_assign.bin", "move assign");
 
@@ -280,25 +280,25 @@ static void TestRegistryMoveAssignment() {
 
     duct::resource::ResourceRegistry registry1(vfs1);
     auto loadResult = registry1.Load<duct::resource::RawData>("/test/move_assign.bin");
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto h1 = std::move(loadResult).Unwrap();
 
     duct::io::VFS vfs2;
     duct::resource::ResourceRegistry registry2(vfs2);
 
     registry2 = std::move(registry1);
-    assert(registry2.GetLoadedCount() == 1);
-    assert(registry1.GetLoadedCount() == 0);
+    EXPECT_TRUE(registry2.GetLoadedCount() == 1);
+    EXPECT_TRUE(registry1.GetLoadedCount() == 0);
 
     auto getResult = registry2.Get<duct::resource::RawData>(h1);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
 
     RemoveTempDir(tempDir);
 }
 
 // --- RegisterLoaded tests ---
 
-static void TestRegisterLoadedRawDataSuccess() {
+TEST(ResourceRegistry, RegisterLoadedRawDataSuccess) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
     std::vector<std::byte> data{std::byte{'h'}, std::byte{'e'}, std::byte{'l'}, std::byte{'l'},
@@ -306,143 +306,143 @@ static void TestRegisterLoadedRawDataSuccess() {
     duct::resource::RawData rawData(data);
     auto result =
         registry.RegisterLoaded<duct::resource::RawData>("/test/loaded.bin", std::move(rawData));
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
-    assert(!handle.IsNull());
+    EXPECT_TRUE(!handle.IsNull());
 
     auto getResult = registry.Get<duct::resource::RawData>(handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
     auto& stored = std::move(getResult).Unwrap().get();
-    assert(stored.GetSize() == 5);
+    EXPECT_TRUE(stored.GetSize() == 5);
 }
 
-static void TestRegisterLoadedMeshResourceSuccess() {
+TEST(ResourceRegistry, RegisterLoadedMeshResourceSuccess) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
     duct::resource::MeshResource mesh;
     auto result =
         registry.RegisterLoaded<duct::resource::MeshResource>("/test/mesh.mesh", std::move(mesh));
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
-    assert(!handle.IsNull());
+    EXPECT_TRUE(!handle.IsNull());
 
     auto getResult = registry.Get<duct::resource::MeshResource>(handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
     auto& stored = std::move(getResult).Unwrap().get();
-    assert(stored.GetVertexCount() == 0);
+    EXPECT_TRUE(stored.GetVertexCount() == 0);
 }
 
-static void TestRegisterLoadedDuplicateSameType() {
+TEST(ResourceRegistry, RegisterLoadedDuplicateSameType) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
     duct::resource::RawData rawData1(std::vector<std::byte>{std::byte{'a'}});
     auto r1 =
         registry.RegisterLoaded<duct::resource::RawData>("/test/dup.bin", std::move(rawData1));
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
 
     duct::resource::RawData rawData2(std::vector<std::byte>{std::byte{'b'}});
     auto r2 =
         registry.RegisterLoaded<duct::resource::RawData>("/test/dup.bin", std::move(rawData2));
-    assert(r2.IsErr());
-    assert(r2.GetError() == duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(r2.IsErr());
+    EXPECT_TRUE(r2.GetError() == duct::ErrorCode::AlreadyExists);
 }
 
-static void TestRegisterLoadedDuplicateDifferentType() {
+TEST(ResourceRegistry, RegisterLoadedDuplicateDifferentType) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
     duct::resource::RawData rawData(std::vector<std::byte>{std::byte{'a'}});
     auto r1 =
         registry.RegisterLoaded<duct::resource::RawData>("/test/dup2.bin", std::move(rawData));
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
 
     OtherRawData other(99);
     auto r2 = registry.RegisterLoaded<OtherRawData>("/test/dup2.bin", std::move(other));
-    assert(r2.IsErr());
-    assert(r2.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(r2.IsErr());
+    EXPECT_TRUE(r2.GetError() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
-static void TestRegisterLoadedInvalidPath() {
+TEST(ResourceRegistry, RegisterLoadedInvalidPath) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
     duct::resource::RawData rawData;
     auto result = registry.RegisterLoaded<duct::resource::RawData>("", std::move(rawData));
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
 }
 
-static void TestRegisterLoadedWrongTypeHash() {
+TEST(ResourceRegistry, RegisterLoadedWrongTypeHash) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
     WrongHashTestResource resource;
     auto result =
         registry.RegisterLoaded<WrongHashTestResource>("/test/hash_mismatch", std::move(resource));
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
-static void TestRegisterLoadedThenFindLoadedNoAddRef() {
+TEST(ResourceRegistry, RegisterLoadedThenFindLoadedNoAddRef) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
     std::vector<std::byte> data{std::byte{'x'}};
     duct::resource::RawData rawData(data);
     auto loadResult = registry.RegisterLoaded<duct::resource::RawData>("/test/find_loaded.bin",
                                                                        std::move(rawData));
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
-    assert(registry.GetLoadedCount() == 1);
+    EXPECT_TRUE(registry.GetLoadedCount() == 1);
 
     auto findResult = registry.FindLoaded<duct::resource::RawData>("/test/find_loaded.bin");
-    assert(findResult.IsOk());
+    EXPECT_TRUE(findResult.IsOk());
     auto foundHandle = std::move(findResult).Unwrap();
-    assert(foundHandle == handle);
-    assert(registry.GetLoadedCount() == 1);
+    EXPECT_TRUE(foundHandle == handle);
+    EXPECT_TRUE(registry.GetLoadedCount() == 1);
 
     auto unloadResult = registry.Unload<duct::resource::RawData>(handle);
-    assert(unloadResult.IsOk());
-    assert(registry.GetLoadedCount() == 0);
+    EXPECT_TRUE(unloadResult.IsOk());
+    EXPECT_TRUE(registry.GetLoadedCount() == 0);
 }
 
 // --- FindLoaded tests ---
 
-static void TestFindLoadedSuccess() {
+TEST(ResourceRegistry, FindLoadedSuccess) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
     std::vector<std::byte> data{std::byte{'z'}};
     duct::resource::RawData rawData(data);
     auto loadResult =
         registry.RegisterLoaded<duct::resource::RawData>("/test/found.bin", std::move(rawData));
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     auto findResult = registry.FindLoaded<duct::resource::RawData>("/test/found.bin");
-    assert(findResult.IsOk());
+    EXPECT_TRUE(findResult.IsOk());
     auto foundHandle = std::move(findResult).Unwrap();
-    assert(foundHandle == handle);
+    EXPECT_TRUE(foundHandle == handle);
 }
 
-static void TestFindLoadedMissing() {
+TEST(ResourceRegistry, FindLoadedMissing) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
     auto result = registry.FindLoaded<duct::resource::RawData>("/test/nonexistent.bin");
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
 }
 
-static void TestFindLoadedWrongType() {
+TEST(ResourceRegistry, FindLoadedWrongType) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
     std::vector<std::byte> data{std::byte{'y'}};
     duct::resource::RawData rawData(data);
     auto loadResult = registry.RegisterLoaded<duct::resource::RawData>("/test/wrong_type.bin",
                                                                        std::move(rawData));
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
 
     auto findResult = registry.FindLoaded<OtherRawData>("/test/wrong_type.bin");
-    assert(findResult.IsErr());
-    assert(findResult.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(findResult.IsErr());
+    EXPECT_TRUE(findResult.GetError() == duct::ErrorCode::ResourceTypeMismatch);
 }
 
-static void TestFindLoadedNoRefCount() {
+TEST(ResourceRegistry, FindLoadedNoRefCount) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "count_test.bin", "ref count test data");
     duct::io::VFS vfs;
@@ -450,32 +450,32 @@ static void TestFindLoadedNoRefCount() {
     duct::resource::ResourceRegistry registry(vfs);
 
     auto loadResult = registry.Load<duct::resource::RawData>("/test/count_test.bin");
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
-    assert(registry.GetLoadedCount() == 1);
+    EXPECT_TRUE(registry.GetLoadedCount() == 1);
 
     auto find1 = registry.FindLoaded<duct::resource::RawData>("/test/count_test.bin");
-    assert(find1.IsOk());
+    EXPECT_TRUE(find1.IsOk());
     auto find2 = registry.FindLoaded<duct::resource::RawData>("/test/count_test.bin");
-    assert(find2.IsOk());
+    EXPECT_TRUE(find2.IsOk());
 
     auto unloadResult = registry.Unload<duct::resource::RawData>(handle);
-    assert(unloadResult.IsOk());
-    assert(registry.GetLoadedCount() == 0);
+    EXPECT_TRUE(unloadResult.IsOk());
+    EXPECT_TRUE(registry.GetLoadedCount() == 0);
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryLoadMissingFile() {
+TEST(ResourceRegistry, RegistryLoadMissingFile) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
 
     auto result = registry.Load<duct::resource::RawData>("/nonexistent/file.bin");
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
 }
 
-static void TestRegistryIsValid() {
+TEST(ResourceRegistry, RegistryIsValid) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "valid_test.bin", "data");
 
@@ -484,21 +484,21 @@ static void TestRegistryIsValid() {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::RawData>("/test/valid_test.bin");
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
-    assert(registry.IsValid<duct::resource::RawData>(handle));
-    assert(!registry.IsValid<duct::resource::RawData>(
+    EXPECT_TRUE(registry.IsValid<duct::resource::RawData>(handle));
+    EXPECT_TRUE(!registry.IsValid<duct::resource::RawData>(
         duct::resource::ResourceHandle<duct::resource::RawData>::Null()));
 
     auto unloadResult = registry.Unload<duct::resource::RawData>(handle);
-    assert(unloadResult.IsOk());
-    assert(!registry.IsValid<duct::resource::RawData>(handle));
+    EXPECT_TRUE(unloadResult.IsOk());
+    EXPECT_TRUE(!registry.IsValid<duct::resource::RawData>(handle));
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryUnloadStaleHandleFails() {
+TEST(ResourceRegistry, RegistryUnloadStaleHandleFails) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "unload_stale.bin", "data");
 
@@ -507,20 +507,20 @@ static void TestRegistryUnloadStaleHandleFails() {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::RawData>("/test/unload_stale.bin");
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     auto unload1 = registry.Unload<duct::resource::RawData>(handle);
-    assert(unload1.IsOk());
+    EXPECT_TRUE(unload1.IsOk());
 
     auto unload2 = registry.Unload<duct::resource::RawData>(handle);
-    assert(unload2.IsErr());
-    assert(unload2.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(unload2.IsErr());
+    EXPECT_TRUE(unload2.GetError() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryNormalizedPathCache() {
+TEST(ResourceRegistry, RegistryNormalizedPathCache) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "path_test.bin", "normalize test");
 
@@ -530,68 +530,38 @@ static void TestRegistryNormalizedPathCache() {
     duct::resource::ResourceRegistry registry(vfs);
 
     auto r1 = registry.Load<duct::resource::RawData>("/test/path_test.bin");
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
 
     auto r2 = registry.Load<duct::resource::RawData>("test/path_test.bin");
-    assert(r2.IsOk());
+    EXPECT_TRUE(r2.IsOk());
     auto h2 = std::move(r2).Unwrap();
 
-    assert(h1 == h2);
+    EXPECT_TRUE(h1 == h2);
 
 #ifdef DUCT_PLATFORM_WINDOWS
     auto r3 = registry.Load<duct::resource::RawData>("test\\path_test.bin");
-    assert(r3.IsOk());
+    EXPECT_TRUE(r3.IsOk());
     auto h3 = std::move(r3).Unwrap();
-    assert(h1 == h3);
+    EXPECT_TRUE(h1 == h3);
 #endif
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRegistryLoadInvalidPaths() {
+TEST(ResourceRegistry, RegistryLoadInvalidPaths) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
 
     auto r1 = registry.Load<duct::resource::RawData>("");
-    assert(r1.IsErr());
-    assert(r1.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(r1.IsErr());
+    EXPECT_TRUE(r1.GetError() == duct::ErrorCode::InvalidPath);
 
     auto r2 = registry.Load<duct::resource::RawData>("/");
-    assert(r2.IsErr());
-    assert(r2.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(r2.IsErr());
+    EXPECT_TRUE(r2.GetError() == duct::ErrorCode::InvalidPath);
 
     auto r3 = registry.Load<duct::resource::RawData>("/test/../escape.bin");
-    assert(r3.IsErr());
-    assert(r3.GetError() == duct::ErrorCode::InvalidPath);
-}
-
-int main() {
-    TestRegistryLoadAndGet();
-    TestRegistryLoadSamePathReturnsSameHandle();
-    TestRegistryLoadSamePathDifferentType();
-    TestRegistryGetNullHandle();
-    TestRegistryGetStaleHandle();
-    TestRegistryUnloadDecRefThenDestroy();
-    TestRegistryGetLoadedCount();
-    TestRegistryMoveConstruction();
-    TestRegistryMoveAssignment();
-    TestRegisterLoadedRawDataSuccess();
-    TestRegisterLoadedMeshResourceSuccess();
-    TestRegisterLoadedDuplicateSameType();
-    TestRegisterLoadedDuplicateDifferentType();
-    TestRegisterLoadedInvalidPath();
-    TestRegisterLoadedWrongTypeHash();
-    TestRegisterLoadedThenFindLoadedNoAddRef();
-    TestFindLoadedSuccess();
-    TestFindLoadedMissing();
-    TestFindLoadedWrongType();
-    TestFindLoadedNoRefCount();
-    TestRegistryLoadMissingFile();
-    TestRegistryIsValid();
-    TestRegistryUnloadStaleHandleFails();
-    TestRegistryNormalizedPathCache();
-    TestRegistryLoadInvalidPaths();
-
-    return 0;
+    EXPECT_TRUE(r3.IsErr());
+    EXPECT_TRUE(r3.GetError() == duct::ErrorCode::InvalidPath);
 }

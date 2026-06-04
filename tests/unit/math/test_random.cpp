@@ -1,9 +1,9 @@
 #include "engine/core/math/random.h"
 
-#include <cassert>
 #include <cmath>
+#include <gtest/gtest.h>
 
-int main() {
+TEST(Random, CoversBehavior) {
     using duct::math::Dot;
     using duct::math::float3;
     using duct::math::NormalFloat;
@@ -19,14 +19,14 @@ int main() {
     // Determinism: same seed → same sequence
     PCG32 rng1(42);
     PCG32 rng2(42);
-    assert(rng1() == rng2());
-    assert(rng1() == rng2());
+    EXPECT_TRUE(rng1() == rng2());
+    EXPECT_TRUE(rng1() == rng2());
 
     // Golden sequence: locks PCG32 algorithm changes across platforms.
     PCG32 goldenPcg(42);
     const uint32_t pcgExpected[] = {1085446021U, 176895750U, 789123591U, 1684778745U, 4229066268U};
     for (uint32_t expected : pcgExpected) {
-        assert(goldenPcg() == expected);
+        EXPECT_TRUE(goldenPcg() == expected);
     }
 
     // Float output in [0, 1)
@@ -37,14 +37,14 @@ int main() {
         if (f < 0.0f || f >= 1.0f)
             allInRange = false;
     }
-    assert(allInRange);
+    EXPECT_TRUE(allInRange);
 
     float mean = 0.0F;
     for (int i = 0; i < 100000; ++i) {
         mean += rng.Float();
     }
     mean /= 100000.0F;
-    assert(mean > 0.49F && mean < 0.51F);
+    EXPECT_TRUE(mean > 0.49F && mean < 0.51F);
 
     // Float(min, max) range
     allInRange = true;
@@ -53,11 +53,11 @@ int main() {
         if (f < 5.0f || f > 10.0f)
             allInRange = false;
     }
-    assert(allInRange);
+    EXPECT_TRUE(allInRange);
 
     // UniformFloat helper
     float u = UniformFloat(rng, -1.0f, 1.0f);
-    assert(u >= -1.0f && u <= 1.0f);
+    EXPECT_TRUE(u >= -1.0f && u <= 1.0f);
 
     // UniformInSphere: all points inside unit sphere
     bool allInside = true;
@@ -66,7 +66,7 @@ int main() {
         if (duct::math::LengthSquared(p) > 1.0f)
             allInside = false;
     }
-    assert(allInside);
+    EXPECT_TRUE(allInside);
 
     // UniformOnSphere: all points on unit sphere surface
     bool allOnSurface = true;
@@ -76,7 +76,7 @@ int main() {
         if (len2 < 0.99f || len2 > 1.01f)
             allOnSurface = false;
     }
-    assert(allOnSurface);
+    EXPECT_TRUE(allOnSurface);
 
     // UniformInHemisphere: all point up relative to normal
     float3 up{0, 1, 0};
@@ -86,7 +86,7 @@ int main() {
         if (Dot(dir, up) < 0.0f)
             allUp = false;
     }
-    assert(allUp);
+    EXPECT_TRUE(allUp);
 
     bool allOnHemisphere = true;
     for (int i = 0; i < 1000; ++i) {
@@ -96,7 +96,7 @@ int main() {
             allOnHemisphere = false;
         }
     }
-    assert(allOnHemisphere);
+    EXPECT_TRUE(allOnHemisphere);
 
     // UniformInDisk: all in unit disk
     bool allInDisk = true;
@@ -105,14 +105,14 @@ int main() {
         if (p.x * p.x + p.y * p.y > 1.0f)
             allInDisk = false;
     }
-    assert(allInDisk);
+    EXPECT_TRUE(allInDisk);
 
     float normalMean = 0.0F;
     for (int i = 0; i < 10000; ++i) {
         normalMean += NormalFloat(rng);
     }
     normalMean /= 10000.0F;
-    assert(std::abs(normalMean) < 0.05F);
+    EXPECT_TRUE(std::abs(normalMean) < 0.05F);
 
     // Different seeds → different sequences
     PCG32 rng3(1);
@@ -122,26 +122,26 @@ int main() {
         if (rng3() != rng4())
             different = true;
     }
-    assert(different);
+    EXPECT_TRUE(different);
 
     Xoshiro256Plus xoshiro1(42);
     Xoshiro256Plus xoshiro2(42);
-    assert(xoshiro1() == xoshiro2());
-    assert(std::abs(xoshiro1.Double() - xoshiro2.Double()) < 1.0e-12);
+    EXPECT_TRUE(xoshiro1() == xoshiro2());
+    EXPECT_TRUE(std::abs(xoshiro1.Double() - xoshiro2.Double()) < 1.0e-12);
 
     Xoshiro256Plus goldenXoshiro(42);
     const uint64_t xoshiroExpected[] = {1581911519303979561ULL, 5726079574540882823ULL,
                                         1154208747244521758ULL, 5653213587482834094ULL,
                                         792451082057025ULL};
     for (uint64_t expected : xoshiroExpected) {
-        assert(goldenXoshiro() == expected);
+        EXPECT_TRUE(goldenXoshiro() == expected);
     }
 
     Xoshiro256Plus jumped(42);
     const uint64_t beforeJump = jumped();
     jumped.Jump();
     const uint64_t afterJump = jumped();
-    assert(beforeJump != afterJump);
+    EXPECT_TRUE(beforeJump != afterJump);
 
     // PCG32 Advance: advancing n steps = calling operator() n times
     PCG32 rngA(42);
@@ -149,21 +149,21 @@ int main() {
     rngB.Advance(100);
     for (int i = 0; i < 100; ++i)
         rngA();
-    assert(rngA() == rngB());
+    EXPECT_TRUE(rngA() == rngB());
 
     // Advance by 0 is a no-op
     PCG32 rngC(42);
     PCG32 rngD(42);
     rngC.Advance(0);
-    assert(rngC() == rngD());
+    EXPECT_TRUE(rngC() == rngD());
 
     // Determinism: two PCG32 seeded identically produce identical long sequences
     {
         PCG32 a(42);
         PCG32 b(42);
         for (int i = 0; i < 1000; ++i) {
-            assert(a() == b());
-            assert(a.Float() == b.Float());
+            EXPECT_TRUE(a() == b());
+            EXPECT_TRUE(a.Float() == b.Float());
         }
     }
 
@@ -172,7 +172,7 @@ int main() {
         Xoshiro256Plus a(12345);
         Xoshiro256Plus b(12345);
         for (int i = 0; i < 500; ++i) {
-            assert(a() == b());
+            EXPECT_TRUE(a() == b());
         }
     }
 
@@ -180,8 +180,6 @@ int main() {
     {
         PCG32 pcg(42);
         Xoshiro256Plus xoshiro(42);
-        assert(pcg() != static_cast<uint32_t>(xoshiro()));
+        EXPECT_TRUE(pcg() != static_cast<uint32_t>(xoshiro()));
     }
-
-    return 0;
 }

@@ -1,8 +1,8 @@
 #include "engine/core/error/assert.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 
-int main() {
+TEST(Assert, VerifyFalseReportsButKeepsExecutionAlive) {
     DUCT_ASSERT(true, "assert true should not fail");
 
     int progress = 0;
@@ -13,6 +13,5 @@ int main() {
     DUCT_VERIFY(false, "verify false should not abort");
     progress = 2;
 
-    assert(progress == 2);
-    return 0;
+    EXPECT_EQ(progress, 2);
 }

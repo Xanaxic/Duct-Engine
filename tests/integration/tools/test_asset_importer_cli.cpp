@@ -5,21 +5,33 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tools/asset_importer/mesh_import.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
+
 #include <cstdint>
+
 #include <cstdio>
+
 #include <cstdlib>
+
 #include <cstring>
+
 #include <filesystem>
+
 #include <fstream>
+
 #include <span>
+
 #include <string>
+
 #include <vector>
 
 #ifdef _WIN32
+
 #include <process.h>
 #else
+
 #include <sys/wait.h>
+
 #include <unistd.h>
 #endif
 
@@ -98,13 +110,22 @@ void WriteMinimalGlb(const std::filesystem::path& path) {
 
 auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
-    assert(file);
+    if (!file) {
+        ADD_FAILURE() << "Failed to open " << path.string();
+        return {};
+    }
     const auto size = file.tellg();
-    assert(size >= 0);
+    if (size < 0) {
+        ADD_FAILURE() << "Invalid file size for " << path.string();
+        return {};
+    }
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
     file.seekg(0);
     file.read(reinterpret_cast<char*>(bytes.data()), size);
-    assert(file.good());
+    if (!file.good()) {
+        ADD_FAILURE() << "Failed to read " << path.string();
+        return {};
+    }
     return bytes;
 }
 
@@ -165,28 +186,57 @@ auto RunImporter(const std::filesystem::path& input, const std::filesystem::path
                                                 assetDatabasePath.string()});
 }
 
+auto ReadImporterExeEnv() -> std::string {
+#ifdef _WIN32
+    char* value = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&value, &length, "DUCT_TEST_IMPORTER_EXE") != 0 || value == nullptr) {
+        return {};
+    }
+
+    std::string result(value, length > 0 ? length - 1 : 0);
+    std::free(value);
+    return result;
+#else
+    const char* value = std::getenv("DUCT_TEST_IMPORTER_EXE");
+    return value != nullptr ? std::string(value) : std::string{};
+#endif
+}
+
+class AssetImporterCli : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        const std::string importerExe = ReadImporterExeEnv();
+        ASSERT_FALSE(importerExe.empty())
+            << "DUCT_TEST_IMPORTER_EXE must point to duct_asset_importer";
+
+        gImporterExe = importerExe;
+        ASSERT_TRUE(std::filesystem::exists(gImporterExe)) << gImporterExe.string();
+    }
+};
+
 // Test: execute the CLI, then verify .ductmesh output.
-void TestCliImportThenWriteLoadRoundtrip() {
+TEST_F(AssetImporterCli, CliImportThenWriteLoadRoundtrip) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     auto outputPath = tempDir / "test.ductmesh";
     WriteMinimalGlb(glbPath);
 
     const int exitCode = RunImporter(glbPath, outputPath);
-    assert(exitCode == 0);
-    assert(std::filesystem::exists(outputPath));
-    assert(std::filesystem::exists(tempDir / "project.ductassets"));
+    ASSERT_TRUE(exitCode == 0);
+    ASSERT_TRUE(std::filesystem::exists(outputPath));
+    ASSERT_TRUE(std::filesystem::exists(tempDir / "project.ductassets"));
 
     auto bytes = ReadBinaryFile(outputPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
-    assert(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
 
     RemoveTempDir(tempDir);
 }
 
 // Test: output overwrite refusal through the real CLI.
-void TestOverwriteRefusal() {
+TEST_F(AssetImporterCli, OverwriteRefusal) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     auto outputPath = tempDir / "output.ductmesh";
@@ -199,18 +249,18 @@ void TestOverwriteRefusal() {
     }
 
     const int exitCode = RunImporter(glbPath, outputPath);
-    assert(exitCode != 0);
+    ASSERT_TRUE(exitCode != 0);
 
     std::ifstream existing(outputPath);
     std::string content;
     existing >> content;
-    assert(content == "existing");
+    ASSERT_TRUE(content == "existing");
 
     RemoveTempDir(tempDir);
 }
 
 // Test: --force overwrites an existing output file.
-void TestForceOverwrite() {
+TEST_F(AssetImporterCli, ForceOverwrite) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test_force.glb";
     auto outputPath = tempDir / "output_force.ductmesh";
@@ -225,29 +275,29 @@ void TestForceOverwrite() {
     const int exitCode = RunImporter(std::vector<std::string>{
         "--input", glbPath.string(), "--output", outputPath.string(), "--asset-db",
         (tempDir / "project.ductassets").string(), "--force"});
-    assert(exitCode == 0);
-    assert(std::filesystem::exists(outputPath));
+    ASSERT_TRUE(exitCode == 0);
+    ASSERT_TRUE(std::filesystem::exists(outputPath));
 
     // Output should now be a valid .ductmesh, not "existing"
     auto bytes = ReadBinaryFile(outputPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
-    assert(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
 
     RemoveTempDir(tempDir);
 }
 
 // Test: --help and -h return 0.
-void TestHelpFlag() {
+TEST_F(AssetImporterCli, HelpFlag) {
     const int exitCodeLong = RunImporter(std::vector<std::string>{"--help"});
-    assert(exitCodeLong == 0);
+    ASSERT_TRUE(exitCodeLong == 0);
 
     const int exitCodeShort = RunImporter(std::vector<std::string>{"-h"});
-    assert(exitCodeShort == 0);
+    ASSERT_TRUE(exitCodeShort == 0);
 }
 
 // Test: -i / -o short options still work.
-void TestShortOptions() {
+TEST_F(AssetImporterCli, ShortOptions) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test_short.glb";
     auto outputPath = tempDir / "output_short.ductmesh";
@@ -256,34 +306,34 @@ void TestShortOptions() {
     const int exitCode = RunImporter(
         std::vector<std::string>{"-i", glbPath.string(), "-o", outputPath.string(), "--asset-db",
                                  (tempDir / "project.ductassets").string()});
-    assert(exitCode == 0);
-    assert(std::filesystem::exists(outputPath));
+    ASSERT_TRUE(exitCode == 0);
+    ASSERT_TRUE(std::filesystem::exists(outputPath));
 
     RemoveTempDir(tempDir);
 }
 
 // Test: .fbx output extension is rejected.
-void TestWrongOutputExtension() {
+TEST_F(AssetImporterCli, WrongOutputExtension) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test_wrong_ext.glb";
     auto outputPath = tempDir / "output.fbx";
     WriteMinimalGlb(glbPath);
 
     const int exitCode = RunImporter(glbPath, outputPath);
-    assert(exitCode != 0);
-    assert(!std::filesystem::exists(outputPath));
+    ASSERT_TRUE(exitCode != 0);
+    ASSERT_TRUE(!std::filesystem::exists(outputPath));
 
     RemoveTempDir(tempDir);
 }
 
 // Test: --input without a following value fails.
-void TestMissingValueForInput() {
+TEST_F(AssetImporterCli, MissingValueForInput) {
     const int exitCode = RunImporter(std::vector<std::string>{"--input"});
-    assert(exitCode != 0);
+    ASSERT_TRUE(exitCode != 0);
 }
 
 // Test: project asset database is required for stable AssetId assignment.
-void TestMissingAssetDatabasePath() {
+TEST_F(AssetImporterCli, MissingAssetDatabasePath) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test_missing_db.glb";
     auto outputPath = tempDir / "output.ductmesh";
@@ -291,14 +341,14 @@ void TestMissingAssetDatabasePath() {
 
     const int exitCode = RunImporter(
         std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string()});
-    assert(exitCode != 0);
-    assert(!std::filesystem::exists(outputPath));
+    ASSERT_TRUE(exitCode != 0);
+    ASSERT_TRUE(!std::filesystem::exists(outputPath));
 
     RemoveTempDir(tempDir);
 }
 
 // Test: the project asset database path must not alias an importer output path.
-void TestAssetDatabaseOutputPathCollision() {
+TEST_F(AssetImporterCli, AssetDatabaseOutputPathCollision) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test_db_collision.glb";
     auto outputPath = tempDir / "output.ductmesh";
@@ -307,14 +357,14 @@ void TestAssetDatabaseOutputPathCollision() {
     const int exitCode = RunImporter(
         std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string(),
                                  "--asset-db", outputPath.string(), "--force"});
-    assert(exitCode != 0);
-    assert(!std::filesystem::exists(outputPath));
+    ASSERT_TRUE(exitCode != 0);
+    ASSERT_TRUE(!std::filesystem::exists(outputPath));
 
     RemoveTempDir(tempDir);
 }
 
 // Test: the project asset database path must not alias importer temp/backup paths.
-void TestAssetDatabaseTempPathCollision() {
+TEST_F(AssetImporterCli, AssetDatabaseTempPathCollision) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test_db_temp_collision.glb";
     auto outputPath = tempDir / "output.ductmesh";
@@ -325,15 +375,15 @@ void TestAssetDatabaseTempPathCollision() {
     const int exitCode = RunImporter(
         std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string(),
                                  "--asset-db", meshTempPath.string(), "--force"});
-    assert(exitCode != 0);
-    assert(!std::filesystem::exists(outputPath));
-    assert(!std::filesystem::exists(meshTempPath));
+    ASSERT_TRUE(exitCode != 0);
+    ASSERT_TRUE(!std::filesystem::exists(outputPath));
+    ASSERT_TRUE(!std::filesystem::exists(meshTempPath));
 
     RemoveTempDir(tempDir);
 }
 
 // Test: unsupported extension fails through the real CLI.
-void TestUnsupportedExtension() {
+TEST_F(AssetImporterCli, UnsupportedExtension) {
     auto tempDir = CreateTempDir();
     auto inputPath = tempDir / "test.fbx";
     auto outputPath = tempDir / "output.ductmesh";
@@ -343,27 +393,27 @@ void TestUnsupportedExtension() {
     }
 
     const int exitCode = RunImporter(inputPath, outputPath);
-    assert(exitCode != 0);
-    assert(!std::filesystem::exists(outputPath));
+    ASSERT_TRUE(exitCode != 0);
+    ASSERT_TRUE(!std::filesystem::exists(outputPath));
 
     RemoveTempDir(tempDir);
 }
 
 // Test: missing input path fails through the real CLI.
-void TestMissingInputPath() {
+TEST_F(AssetImporterCli, MissingInputPath) {
     auto tempDir = CreateTempDir();
     auto inputPath = tempDir / "missing.gltf";
     auto outputPath = tempDir / "output.ductmesh";
 
     const int exitCode = RunImporter(inputPath, outputPath);
-    assert(exitCode != 0);
-    assert(!std::filesystem::exists(outputPath));
+    ASSERT_TRUE(exitCode != 0);
+    ASSERT_TRUE(!std::filesystem::exists(outputPath));
 
     RemoveTempDir(tempDir);
 }
 
 // Test B1: Import GLB via CLI → load .ductmesh through ResourceRegistry.
-void TestCliImportedDuctMeshLoadsThroughResourceRegistry() {
+TEST_F(AssetImporterCli, CliImportedDuctMeshLoadsThroughResourceRegistry) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     auto outputPath = tempDir / "out.ductmesh";
@@ -371,8 +421,8 @@ void TestCliImportedDuctMeshLoadsThroughResourceRegistry() {
 
     // 1. Run CLI importer.
     const int exitCode = RunImporter(glbPath, outputPath);
-    assert(exitCode == 0);
-    assert(std::filesystem::exists(outputPath));
+    ASSERT_TRUE(exitCode == 0);
+    ASSERT_TRUE(std::filesystem::exists(outputPath));
 
     // 2. Create VFS, mount temp dir.
     duct::io::VFS vfs;
@@ -381,33 +431,33 @@ void TestCliImportedDuctMeshLoadsThroughResourceRegistry() {
         mount.virtualRoot = "/test/";
         mount.physicalRoot = tempDir;
         auto mountResult = vfs.Mount(mount);
-        assert(mountResult.IsOk());
+        ASSERT_TRUE(mountResult.IsOk());
     }
 
     // 3. ResourceRegistry::Load<MeshResource>
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::MeshResource>("/test/out.ductmesh");
-    assert(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     auto getResult = registry.Get<duct::resource::MeshResource>(handle);
-    assert(getResult.IsOk());
+    ASSERT_TRUE(getResult.IsOk());
     auto& mesh = std::move(getResult).Unwrap().get();
 
     // 4. Assert: vertexCount>0, indexCount>0, submeshCount>0, AABB valid.
-    assert(mesh.GetVertexCount() > 0);
-    assert(mesh.GetIndexCount() > 0);
-    assert(mesh.GetSubMeshes().size() > 0);
+    ASSERT_TRUE(mesh.GetVertexCount() > 0);
+    ASSERT_TRUE(mesh.GetIndexCount() > 0);
+    ASSERT_TRUE(mesh.GetSubMeshes().size() > 0);
     const auto& bb = mesh.GetBoundingBox();
-    assert(bb.min.x <= bb.max.x);
-    assert(bb.min.y <= bb.max.y);
-    assert(bb.min.z <= bb.max.z);
+    ASSERT_TRUE(bb.min.x <= bb.max.x);
+    ASSERT_TRUE(bb.min.y <= bb.max.y);
+    ASSERT_TRUE(bb.min.z <= bb.max.z);
 
     RemoveTempDir(tempDir);
 }
 
 // Test B2: Same as B1 but also calls ValidateMeshForUpload.
-void TestCliImportedMeshPassesValidateForUpload() {
+TEST_F(AssetImporterCli, CliImportedMeshPassesValidateForUpload) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     auto outputPath = tempDir / "out.ductmesh";
@@ -415,8 +465,8 @@ void TestCliImportedMeshPassesValidateForUpload() {
 
     // 1. Run CLI importer.
     const int exitCode = RunImporter(glbPath, outputPath);
-    assert(exitCode == 0);
-    assert(std::filesystem::exists(outputPath));
+    ASSERT_TRUE(exitCode == 0);
+    ASSERT_TRUE(std::filesystem::exists(outputPath));
 
     // 2. Create VFS, mount temp dir.
     duct::io::VFS vfs;
@@ -425,55 +475,33 @@ void TestCliImportedMeshPassesValidateForUpload() {
         mount.virtualRoot = "/test/";
         mount.physicalRoot = tempDir;
         auto mountResult = vfs.Mount(mount);
-        assert(mountResult.IsOk());
+        ASSERT_TRUE(mountResult.IsOk());
     }
 
     // 3. ResourceRegistry::Load<MeshResource>
     duct::resource::ResourceRegistry registry(vfs);
     auto loadResult = registry.Load<duct::resource::MeshResource>("/test/out.ductmesh");
-    assert(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
 
     auto getResult = registry.Get<duct::resource::MeshResource>(handle);
-    assert(getResult.IsOk());
+    ASSERT_TRUE(getResult.IsOk());
     auto& mesh = std::move(getResult).Unwrap().get();
 
     // 4. ValidateMeshForUpload.
     auto validateResult = duct::gpu_upload::ValidateMeshForUpload(mesh);
-    assert(validateResult.IsOk());
+    ASSERT_TRUE(validateResult.IsOk());
 
     // 5. Assert all expected properties.
-    assert(mesh.GetVertexCount() > 0);
-    assert(mesh.GetIndexCount() > 0);
-    assert(mesh.GetSubMeshes().size() > 0);
+    ASSERT_TRUE(mesh.GetVertexCount() > 0);
+    ASSERT_TRUE(mesh.GetIndexCount() > 0);
+    ASSERT_TRUE(mesh.GetSubMeshes().size() > 0);
     const auto& bb = mesh.GetBoundingBox();
-    assert(bb.min.x <= bb.max.x);
-    assert(bb.min.y <= bb.max.y);
-    assert(bb.min.z <= bb.max.z);
+    ASSERT_TRUE(bb.min.x <= bb.max.x);
+    ASSERT_TRUE(bb.min.y <= bb.max.y);
+    ASSERT_TRUE(bb.min.z <= bb.max.z);
 
     RemoveTempDir(tempDir);
 }
 
 } // namespace
-
-auto main(int argc, char** argv) -> int {
-    assert(argc == 2);
-    gImporterExe = argv[1];
-    assert(std::filesystem::exists(gImporterExe));
-
-    TestCliImportThenWriteLoadRoundtrip();
-    TestOverwriteRefusal();
-    TestForceOverwrite();
-    TestHelpFlag();
-    TestShortOptions();
-    TestWrongOutputExtension();
-    TestMissingValueForInput();
-    TestMissingAssetDatabasePath();
-    TestAssetDatabaseOutputPathCollision();
-    TestAssetDatabaseTempPathCollision();
-    TestUnsupportedExtension();
-    TestMissingInputPath();
-    TestCliImportedDuctMeshLoadsThroughResourceRegistry();
-    TestCliImportedMeshPassesValidateForUpload();
-    return 0;
-}

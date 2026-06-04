@@ -2,8 +2,8 @@
 #include "engine/core/memory/linear_allocator.h"
 #include "engine/core/memory/pool_allocator.h"
 
-#include <cassert>
 #include <cstddef>
+#include <gtest/gtest.h>
 #include <limits>
 
 namespace {
@@ -35,32 +35,29 @@ static_assert(CheckedMulSucceedsAtCompileTime(), "CheckedMul must accept non-ove
 
 } // namespace
 
-int main() {
+TEST(AllocatorOverflow, MigratedCases) {
     std::size_t product = 0;
-    assert(!duct::memory::CheckedMul(std::numeric_limits<std::size_t>::max(), 2U, product));
-
+    EXPECT_TRUE(!duct::memory::CheckedMul(std::numeric_limits<std::size_t>::max(), 2U, product));
     std::size_t sum = 0;
-    assert(!duct::memory::CheckedAdd(std::numeric_limits<std::size_t>::max(), 1U, sum));
-
+    EXPECT_TRUE(!duct::memory::CheckedAdd(std::numeric_limits<std::size_t>::max(), 1U, sum));
     std::size_t aligned = 0;
-    assert(!duct::memory::CheckedAlignUp(std::numeric_limits<std::size_t>::max(), 16U, aligned));
-    assert(!duct::memory::CheckedAlignUp(128U, 0U, aligned));
-    assert(!duct::memory::CheckedAlignUp(128U, 24U, aligned));
-
-    assert(duct::memory::CheckedMul(64U, 4U, product));
-    assert(product == 256U);
-    assert(duct::memory::CheckedAdd(100U, 200U, sum));
-    assert(sum == 300U);
-    assert(duct::memory::CheckedAlignUp(17U, 16U, aligned));
-    assert(aligned == 32U);
-
+    EXPECT_TRUE(
+        !duct::memory::CheckedAlignUp(std::numeric_limits<std::size_t>::max(), 16U, aligned));
+    EXPECT_TRUE(!duct::memory::CheckedAlignUp(128U, 0U, aligned));
+    EXPECT_TRUE(!duct::memory::CheckedAlignUp(128U, 24U, aligned));
+    EXPECT_TRUE(duct::memory::CheckedMul(64U, 4U, product));
+    EXPECT_TRUE(product == 256U);
+    EXPECT_TRUE(duct::memory::CheckedAdd(100U, 200U, sum));
+    EXPECT_TRUE(sum == 300U);
+    EXPECT_TRUE(duct::memory::CheckedAlignUp(17U, 16U, aligned));
+    EXPECT_TRUE(aligned == 32U);
     // Near-boundary legal pool: small stride * modest block count must succeed.
     {
         duct::memory::PoolAllocator pool(32U, 4U);
         void* block = pool.Allocate(32U, alignof(std::max_align_t));
-        assert(block != nullptr);
+        EXPECT_TRUE(block != nullptr);
         pool.Free(block);
-        assert(pool.GetUsedBlocks() == 0U);
+        EXPECT_TRUE(pool.GetUsedBlocks() == 0U);
     }
 
     // Near-boundary legal linear: multiple allocations below capacity.
@@ -68,15 +65,13 @@ int main() {
         duct::memory::LinearAllocator linear(1024U);
         void* first = linear.Allocate(512U, 16U);
         void* second = linear.Allocate(256U, 16U);
-        assert(first != nullptr);
-        assert(second != nullptr);
-        assert(linear.GetUsedBytes() > 0U);
+        EXPECT_TRUE(first != nullptr);
+        EXPECT_TRUE(second != nullptr);
+        EXPECT_TRUE(linear.GetUsedBytes() > 0U);
         linear.Reset();
-        assert(linear.GetUsedBytes() == 0U);
+        EXPECT_TRUE(linear.GetUsedBytes() == 0U);
     }
 
     // PoolAllocator capacity overflow (blockStride_ * maxBlocks_) is Fatal at construction;
     // validated under ASan/UBSan CI — not exercised here (no death-test harness).
-
-    return 0;
 }

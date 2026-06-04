@@ -1,11 +1,9 @@
 #include "engine/core/config/engine_config.h"
 #include "engine/core/error/result.h"
 
-#include <cassert>
-#include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 
 using namespace duct::config;
 
@@ -21,165 +19,139 @@ void WriteFile(const std::filesystem::path& path, const std::string& content) {
 } // namespace
 
 // Test 1: Default config is safe (all defaults populated)
-static void TestDefaultConfig() {
+TEST(EngineConfig, DefaultConfig) {
     EngineConfig config;
-    assert(config.window.title == "Duct Engine");
-    assert(config.window.width == 1280);
-    assert(config.window.height == 720);
-    assert(config.window.resizable == true);
-    assert(config.window.highDpi == true);
-    assert(config.rendering.validation == true);
-    assert(config.rendering.vsync == "mailbox");
-    assert(config.rendering.mode == "clear");
-    assert(config.rendering.shaderDir == "shaders");
+    EXPECT_TRUE(config.window.title == "Duct Engine");
+    EXPECT_TRUE(config.window.width == 1280);
+    EXPECT_TRUE(config.window.height == 720);
+    EXPECT_TRUE(config.window.resizable == true);
+    EXPECT_TRUE(config.window.highDpi == true);
+    EXPECT_TRUE(config.rendering.validation == true);
+    EXPECT_TRUE(config.rendering.vsync == "mailbox");
+    EXPECT_TRUE(config.rendering.mode == "clear");
+    EXPECT_TRUE(config.rendering.shaderDir == "shaders");
 }
 
 // Test 2: Load from a valid TOML file
-static void TestLoadValidConfig() {
+TEST(EngineConfig, LoadValidConfig) {
     const auto path = MakeTempPath("duct_engine_config_test.toml");
-    const char* toml =
-        "[window]\n"
-        "title = \"Test Window\"\n"
-        "width = 1920\n"
-        "height = 1080\n"
-        "resizable = false\n"
-        "high_dpi = false\n"
-        "\n"
-        "[rendering]\n"
-        "clear_color = [0.2, 0.3, 0.4, 1.0]\n"
-        "validation = false\n"
-        "vsync = \"off\"\n"
-        "mode = \"triangle\"\n";
+    const char* toml = "[window]\n"
+                       "title = \"Test Window\"\n"
+                       "width = 1920\n"
+                       "height = 1080\n"
+                       "resizable = false\n"
+                       "high_dpi = false\n"
+                       "\n"
+                       "[rendering]\n"
+                       "clear_color = [0.2, 0.3, 0.4, 1.0]\n"
+                       "validation = false\n"
+                       "vsync = \"off\"\n"
+                       "mode = \"triangle\"\n";
     WriteFile(path, toml);
 
     auto result = LoadEngineConfig(path.string().c_str());
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto& config = result.Unwrap();
 
-    assert(config.window.title == "Test Window");
-    assert(config.window.width == 1920);
-    assert(config.window.height == 1080);
-    assert(config.window.resizable == false);
-    assert(config.window.highDpi == false);
-
-    assert(config.rendering.validation == false);
-    assert(config.rendering.vsync == "off");
-    assert(config.rendering.mode == "triangle");
-    assert(config.rendering.clearColor.x == 0.2F);
-    assert(config.rendering.clearColor.y == 0.3F);
-    assert(config.rendering.clearColor.z == 0.4F);
-    assert(config.rendering.clearColor.w == 1.0F);
-
+    EXPECT_TRUE(config.window.title == "Test Window");
+    EXPECT_TRUE(config.window.width == 1920);
+    EXPECT_TRUE(config.window.height == 1080);
+    EXPECT_TRUE(config.window.resizable == false);
+    EXPECT_TRUE(config.window.highDpi == false);
+    EXPECT_TRUE(config.rendering.validation == false);
+    EXPECT_TRUE(config.rendering.vsync == "off");
+    EXPECT_TRUE(config.rendering.mode == "triangle");
+    EXPECT_TRUE(config.rendering.clearColor.x == 0.2F);
+    EXPECT_TRUE(config.rendering.clearColor.y == 0.3F);
+    EXPECT_TRUE(config.rendering.clearColor.z == 0.4F);
+    EXPECT_TRUE(config.rendering.clearColor.w == 1.0F);
     std::filesystem::remove(path);
 }
 
 // Test 3: Missing file returns Ok with defaults
-static void TestMissingFile() {
+TEST(EngineConfig, MissingFile) {
     auto result = LoadEngineConfig("/nonexistent/path/duct_config_test.toml");
-    assert(result.IsOk()); // Returns defaults, not an error
+    EXPECT_TRUE(result.IsOk()); // Returns defaults, not an error
     auto& config = result.Unwrap();
-    assert(config.window.title == "Duct Engine");
-    assert(config.window.width == 1280);
+    EXPECT_TRUE(config.window.title == "Duct Engine");
+    EXPECT_TRUE(config.window.width == 1280);
 }
 
 // Test 4: Unknown keys are silently ignored
-static void TestUnknownKeysIgnored() {
+TEST(EngineConfig, UnknownKeysIgnored) {
     const auto path = MakeTempPath("duct_engine_config_unknown.toml");
-    WriteFile(path,
-        "[window]\n"
-        "unknown_key = 42\n"
-        "width = 800\n"
-        "[some_other_section]\n"
-        "foo = \"bar\"\n");
+    WriteFile(path, "[window]\n"
+                    "unknown_key = 42\n"
+                    "width = 800\n"
+                    "[some_other_section]\n"
+                    "foo = \"bar\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    assert(result.IsOk());
-    assert(result.Unwrap().window.width == 800); // known key still parsed
+    EXPECT_TRUE(result.IsOk());
+    EXPECT_TRUE(result.Unwrap().window.width == 800); // known key still parsed
     std::filesystem::remove(path);
 }
 
 // Test 5: Clear color parsing
-static void TestClearColorParsing() {
+TEST(EngineConfig, ClearColorParsing) {
     const auto path = MakeTempPath("duct_engine_config_color.toml");
-    WriteFile(path,
-        "[rendering]\n"
-        "clear_color = [1.0, 0.0, 0.0, 1.0]\n");
+    WriteFile(path, "[rendering]\n"
+                    "clear_color = [1.0, 0.0, 0.0, 1.0]\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto& config = result.Unwrap();
-    assert(config.rendering.clearColor.x == 1.0F);
-    assert(config.rendering.clearColor.y == 0.0F);
-    assert(config.rendering.clearColor.z == 0.0F);
-    assert(config.rendering.clearColor.w == 1.0F);
+    EXPECT_TRUE(config.rendering.clearColor.x == 1.0F);
+    EXPECT_TRUE(config.rendering.clearColor.y == 0.0F);
+    EXPECT_TRUE(config.rendering.clearColor.z == 0.0F);
+    EXPECT_TRUE(config.rendering.clearColor.w == 1.0F);
     std::filesystem::remove(path);
 }
 
-static void TestMalformedValuesReturnError() {
+TEST(EngineConfig, MalformedValuesReturnError) {
     const auto path = MakeTempPath("duct_engine_config_malformed.toml");
-    WriteFile(path,
-        "[window]\n"
-        "width = nope\n");
+    WriteFile(path, "[window]\n"
+                    "width = nope\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::FileCorrupted);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
 
-static void TestShaderDirParsing() {
+TEST(EngineConfig, ShaderDirParsing) {
     const auto path = MakeTempPath("duct_engine_config_shader_dir.toml");
-    WriteFile(path,
-        "[rendering]\n"
-        "shader_dir = \"custom_shaders\"\n");
+    WriteFile(path, "[rendering]\n"
+                    "shader_dir = \"custom_shaders\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    assert(result.IsOk());
-    assert(result.Unwrap().rendering.shaderDir == "custom_shaders");
+    EXPECT_TRUE(result.IsOk());
+    EXPECT_TRUE(result.Unwrap().rendering.shaderDir == "custom_shaders");
     std::filesystem::remove(path);
 }
 
-static void TestSceneRenderModeParsing() {
+TEST(EngineConfig, SceneRenderModeParsing) {
     const auto path = MakeTempPath("duct_engine_config_scene_mode.toml");
-    WriteFile(path,
-        "[rendering]\n"
-        "mode = \"scene\"\n");
+    WriteFile(path, "[rendering]\n"
+                    "mode = \"scene\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    assert(result.IsOk());
-    assert(result.Unwrap().rendering.mode == "scene");
+    EXPECT_TRUE(result.IsOk());
+    EXPECT_TRUE(result.Unwrap().rendering.mode == "scene");
     std::filesystem::remove(path);
 }
 
-static void TestEmptyShaderDirReturnsError() {
+TEST(EngineConfig, EmptyShaderDirReturnsError) {
     const auto path = MakeTempPath("duct_engine_config_empty_shader_dir.toml");
-    WriteFile(path,
-        "[rendering]\n"
-        "shader_dir = \"\"\n");
+    WriteFile(path, "[rendering]\n"
+                    "shader_dir = \"\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::FileCorrupted);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
 
-static void TestInvalidVsyncReturnsError() {
+TEST(EngineConfig, InvalidVsyncReturnsError) {
     const auto path = MakeTempPath("duct_engine_config_bad_vsync.toml");
-    WriteFile(path,
-        "[rendering]\n"
-        "vsync = \"banana\"\n");
+    WriteFile(path, "[rendering]\n"
+                    "vsync = \"banana\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::FileCorrupted);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
-}
-
-int main() {
-    TestDefaultConfig();
-    TestLoadValidConfig();
-    TestMissingFile();
-    TestUnknownKeysIgnored();
-    TestClearColorParsing();
-    TestMalformedValuesReturnError();
-    TestInvalidVsyncReturnsError();
-    TestShaderDirParsing();
-    TestSceneRenderModeParsing();
-    TestEmptyShaderDirReturnsError();
-
-    std::printf("All EngineConfig tests passed.\n");
-    return 0;
 }

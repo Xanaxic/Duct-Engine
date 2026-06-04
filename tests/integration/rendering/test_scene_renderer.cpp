@@ -1,5 +1,6 @@
 // Integration test: Scene Renderer v0 through the full render frame path.
-// Platform -> Window -> RHI Device -> app ScenePreviewRenderPath -> FrameGraph -> Submit -> Present.
+// Platform -> Window -> RHI Device -> app ScenePreviewRenderPath -> FrameGraph -> Submit ->
+// Present.
 //
 // Return semantics:
 //   0 + SKIP:  environment missing (no GPU or no display/window)
@@ -25,17 +26,25 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <gtest/gtest.h>
+
 #include <cstdio>
+
 #include <cstdlib>
+
 #include <string>
+
 #include <string_view>
+
 #include <utility>
 
 #include <SDL3/SDL.h>
+
 #include <vulkan/vulkan.h>
 
 #ifdef DUCT_PLATFORM_WINDOWS
 #define VK_USE_PLATFORM_WIN32
+
 #include <windows.h>
 #undef GetMessage
 #undef CreateWindow
@@ -134,7 +143,8 @@ LONG WINAPI VulkanCrashHandler(EXCEPTION_POINTERS*) {
 
     VkInstance instance = VK_NULL_HANDLE;
 #ifdef DUCT_PLATFORM_WINDOWS
-    const VkResult instanceResult = SafeCreateInstance(loader.createInstance_, &createInfo, &instance);
+    const VkResult instanceResult =
+        SafeCreateInstance(loader.createInstance_, &createInfo, &instance);
     if (instanceResult == static_cast<VkResult>(0x7FFFFFFF)) {
         return false;
     }
@@ -171,7 +181,7 @@ void PrintResultError(std::string_view step, const duct::Result<void>& result) {
 
 } // namespace
 
-int main() {
+auto RunSceneRendererIntegration() -> int {
 #ifdef DUCT_PLATFORM_WINDOWS
     SetUnhandledExceptionFilter(VulkanCrashHandler);
 #endif
@@ -356,4 +366,8 @@ int main() {
 
     std::printf("[OK] Scene renderer integration rendered 2 frame(s).\n");
     return 0;
+}
+
+TEST(SceneRendererIntegration, RendersScenePreviewFrames) {
+    EXPECT_EQ(RunSceneRendererIntegration(), 0);
 }

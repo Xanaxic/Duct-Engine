@@ -1,16 +1,16 @@
+#include "engine/core/error/result.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
-#include "engine/core/error/result.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -19,23 +19,22 @@ namespace {
 
 using duct::tests::rendering::MockDevice;
 
-
 // ---------------------------------------------------------------------------
 // UploadRequest — default construction
 // ---------------------------------------------------------------------------
 
-void TestUploadRequestDefaults() {
+TEST(GpuBridgeTypes, UploadRequestDefaults) {
     const duct::gpu::UploadRequest req;
-    assert(!req.dst.IsValid());
-    assert(req.dstOffset == 0);
-    assert(req.data.empty());
+    EXPECT_TRUE(!req.dst.IsValid());
+    EXPECT_TRUE(req.dstOffset == 0);
+    EXPECT_TRUE(req.data.empty());
 }
 
 // ---------------------------------------------------------------------------
 // UploadRequest — populated fields
 // ---------------------------------------------------------------------------
 
-void TestUploadRequestPopulated() {
+TEST(GpuBridgeTypes, UploadRequestPopulated) {
     const std::byte payload[]{std::byte{0x01}, std::byte{0x02}, std::byte{0x03}};
 
     duct::rhi::BufferHandle handle(7, 1);
@@ -44,33 +43,33 @@ void TestUploadRequestPopulated() {
     req.dstOffset = 256;
     req.data = {payload, 3};
 
-    assert(req.dst.IsValid());
-    assert(req.dst.index == 7);
-    assert(req.dst.generation == 1);
-    assert(req.dstOffset == 256);
-    assert(req.data.size() == 3);
-    assert(req.data[0] == std::byte{0x01});
+    EXPECT_TRUE(req.dst.IsValid());
+    EXPECT_TRUE(req.dst.index == 7);
+    EXPECT_TRUE(req.dst.generation == 1);
+    EXPECT_TRUE(req.dstOffset == 256);
+    EXPECT_TRUE(req.data.size() == 3);
+    EXPECT_TRUE(req.data[0] == std::byte{0x01});
 }
 
 // ---------------------------------------------------------------------------
 // UploadRequest — zero-length data span
 // ---------------------------------------------------------------------------
 
-void TestUploadRequestEmptyData() {
+TEST(GpuBridgeTypes, UploadRequestEmptyData) {
     duct::rhi::BufferHandle handle(1, 0);
     duct::gpu::UploadRequest req;
     req.dst = handle;
     req.data = {};
 
-    assert(req.dst.IsValid());
-    assert(req.data.empty());
+    EXPECT_TRUE(req.dst.IsValid());
+    EXPECT_TRUE(req.data.empty());
 }
 
 // ---------------------------------------------------------------------------
 // UploadRequest — large offset (no overflow)
 // ---------------------------------------------------------------------------
 
-void TestUploadRequestLargeOffset() {
+TEST(GpuBridgeTypes, UploadRequestLargeOffset) {
     const std::byte payload[]{std::byte{0xFF}};
 
     duct::rhi::BufferHandle handle(10, 2);
@@ -79,16 +78,16 @@ void TestUploadRequestLargeOffset() {
     req.dstOffset = 1024;
     req.data = {payload, 1};
 
-    assert(req.dst.IsValid());
-    assert(req.dstOffset == 1024);
-    assert(req.data.size() == 1);
+    EXPECT_TRUE(req.dst.IsValid());
+    EXPECT_TRUE(req.dstOffset == 1024);
+    EXPECT_TRUE(req.data.size() == 1);
 }
 
 // ---------------------------------------------------------------------------
 // UploadRequest — overflow detection
 // ---------------------------------------------------------------------------
 
-void TestUploadRequestOverflow() {
+TEST(GpuBridgeTypes, UploadRequestOverflow) {
     // offset + size wraps around — this is the validation the bridge checks
     const std::byte payload[]{std::byte{0x00}};
 
@@ -96,12 +95,12 @@ void TestUploadRequestOverflow() {
     duct::gpu::UploadRequest req;
     req.dst = handle;
     req.dstOffset = std::uint64_t(-1); // max uint64
-    req.data = {payload, 1};            // offset + 1 overflows
+    req.data = {payload, 1};           // offset + 1 overflows
 
     // The request struct itself doesn't validate — that's the bridge's job.
     // Verify the overflow condition is detectable:
     const bool overflows = (req.dstOffset + req.data.size() < req.dstOffset);
-    assert(overflows);
+    EXPECT_TRUE(overflows);
 }
 
 // ---------------------------------------------------------------------------
@@ -109,7 +108,7 @@ void TestUploadRequestOverflow() {
 // (We test the type system and error paths only, no GPU needed.)
 // ---------------------------------------------------------------------------
 
-void TestGPUResourceBridgeMoveSemantics() {
+TEST(GpuBridgeTypes, GPUResourceBridgeMoveSemantics) {
     // Verify that GPUResourceBridge is move-constructible and
     // move-assignable (required by the unique_ptr factory pattern).
     static_assert(std::is_move_constructible_v<duct::gpu::GPUResourceBridge>,
@@ -128,7 +127,7 @@ void TestGPUResourceBridgeMoveSemantics() {
 // UploadRequest — span from vector
 // ---------------------------------------------------------------------------
 
-void TestUploadRequestFromVector() {
+TEST(GpuBridgeTypes, UploadRequestFromVector) {
     std::vector<std::byte> buffer(64, std::byte{0xAB});
 
     duct::rhi::BufferHandle handle(3, 1);
@@ -137,10 +136,10 @@ void TestUploadRequestFromVector() {
     req.dstOffset = 0;
     req.data = {buffer.data(), buffer.size()};
 
-    assert(req.dst.IsValid());
-    assert(req.data.size() == 64);
-    assert(req.data[0] == std::byte{0xAB});
-    assert(req.data[63] == std::byte{0xAB});
+    EXPECT_TRUE(req.dst.IsValid());
+    EXPECT_TRUE(req.data.size() == 64);
+    EXPECT_TRUE(req.data[0] == std::byte{0xAB});
+    EXPECT_TRUE(req.data[63] == std::byte{0xAB});
 }
 
 // ---------------------------------------------------------------------------
@@ -153,7 +152,7 @@ struct Vec3 {
     float z = 0.0F;
 };
 
-void TestUploadRequestFromStructArray() {
+TEST(GpuBridgeTypes, UploadRequestFromStructArray) {
     alignas(Vec3) const std::byte data[sizeof(Vec3) * 3]{};
 
     duct::rhi::BufferHandle handle(5, 0);
@@ -162,18 +161,18 @@ void TestUploadRequestFromStructArray() {
     req.dstOffset = 0;
     req.data = {data, sizeof(data)};
 
-    assert(req.data.size() == sizeof(Vec3) * 3);
-    assert(req.data.size() == 36); // 3 * 12 bytes
+    EXPECT_TRUE(req.data.size() == sizeof(Vec3) * 3);
+    EXPECT_TRUE(req.data.size() == 36); // 3 * 12 bytes
 }
 
 // ---------------------------------------------------------------------------
 // BufferHandle interaction — invalid handle rejected by bridge
 // ---------------------------------------------------------------------------
 
-void TestInvalidHandleRejected() {
+TEST(GpuBridgeTypes, InvalidHandleRejected) {
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    assert(bridgeResult.IsOk());
+    EXPECT_TRUE(bridgeResult.IsOk());
 
     duct::rhi::BufferHandle invalid;
     duct::gpu::UploadRequest req;
@@ -181,14 +180,14 @@ void TestInvalidHandleRejected() {
     req.data = {reinterpret_cast<const std::byte*>("test"), 4};
 
     auto result = bridgeResult.Unwrap()->UploadBuffer(req);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestUploadBufferOverflowRejected() {
+TEST(GpuBridgeTypes, UploadBufferOverflowRejected) {
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    assert(bridgeResult.IsOk());
+    EXPECT_TRUE(bridgeResult.IsOk());
 
     const std::byte payload[]{std::byte{0x00}};
     duct::gpu::UploadRequest req;
@@ -197,16 +196,16 @@ void TestUploadBufferOverflowRejected() {
     req.data = {payload, 1};
 
     auto result = bridgeResult.Unwrap()->UploadBuffer(req);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestUploadBufferRejectedByMockDevice() {
+TEST(GpuBridgeTypes, UploadBufferRejectedByMockDevice) {
     // A valid upload request with a handle from the mock device should still fail
     // because the mock device returns errors for all resource operations.
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    assert(bridgeResult.IsOk());
+    EXPECT_TRUE(bridgeResult.IsOk());
 
     const std::byte payload[]{std::byte{0x01}, std::byte{0x02}};
     duct::gpu::UploadRequest req;
@@ -215,20 +214,20 @@ void TestUploadBufferRejectedByMockDevice() {
 
     auto result = bridgeResult.Unwrap()->UploadBuffer(req);
     // Mock device returns InvalidData from GetBufferInfo, which the bridge propagates.
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
 // ---------------------------------------------------------------------------
 // MemoryUsage enum — host-visible types
 // ---------------------------------------------------------------------------
 
-void TestMemoryUsageEnum() {
+TEST(GpuBridgeTypes, MemoryUsageEnum) {
     using duct::rhi::MemoryUsage;
 
     // Verify enum values exist and are distinct
-    assert(MemoryUsage::GpuOnly != MemoryUsage::CpuToGpu);
-    assert(MemoryUsage::GpuOnly != MemoryUsage::GpuToCpu);
-    assert(MemoryUsage::CpuToGpu != MemoryUsage::GpuToCpu);
+    EXPECT_TRUE(MemoryUsage::GpuOnly != MemoryUsage::CpuToGpu);
+    EXPECT_TRUE(MemoryUsage::GpuOnly != MemoryUsage::GpuToCpu);
+    EXPECT_TRUE(MemoryUsage::CpuToGpu != MemoryUsage::GpuToCpu);
 
     // Verify the underlying type is uint8_t (compact)
     static_assert(std::is_same_v<std::underlying_type_t<MemoryUsage>, std::uint8_t>,
@@ -239,54 +238,36 @@ void TestMemoryUsageEnum() {
 // BufferDesc — CpuToGpu buffer description
 // ---------------------------------------------------------------------------
 
-void TestBufferDescCpuToGpu() {
+TEST(GpuBridgeTypes, BufferDescCpuToGpu) {
     duct::rhi::BufferDesc desc;
     desc.size = 1024;
     desc.usage = duct::rhi::BufferUsage::Vertex;
     desc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
     desc.debugName = "test_vertex_buffer";
 
-    assert(desc.size == 1024);
-    assert(desc.memoryUsage == duct::rhi::MemoryUsage::CpuToGpu);
-    assert(duct::rhi::HasAnyFlag(desc.usage, duct::rhi::BufferUsage::Vertex));
+    EXPECT_TRUE(desc.size == 1024);
+    EXPECT_TRUE(desc.memoryUsage == duct::rhi::MemoryUsage::CpuToGpu);
+    EXPECT_TRUE(duct::rhi::HasAnyFlag(desc.usage, duct::rhi::BufferUsage::Vertex));
 
     // Validate should pass
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
 // ---------------------------------------------------------------------------
 // BufferDesc — GpuOnly buffer description
 // ---------------------------------------------------------------------------
 
-void TestBufferDescGpuOnly() {
+TEST(GpuBridgeTypes, BufferDescGpuOnly) {
     duct::rhi::BufferDesc desc;
     desc.size = 2048;
     desc.usage = duct::rhi::BufferUsage::Storage;
     desc.memoryUsage = duct::rhi::MemoryUsage::GpuOnly;
 
-    assert(desc.memoryUsage == duct::rhi::MemoryUsage::GpuOnly);
+    EXPECT_TRUE(desc.memoryUsage == duct::rhi::MemoryUsage::GpuOnly);
 
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
 } // namespace
-
-int main() {
-    TestUploadRequestDefaults();
-    TestUploadRequestPopulated();
-    TestUploadRequestEmptyData();
-    TestUploadRequestLargeOffset();
-    TestUploadRequestOverflow();
-    TestGPUResourceBridgeMoveSemantics();
-    TestUploadRequestFromVector();
-    TestUploadRequestFromStructArray();
-    TestInvalidHandleRejected();
-    TestUploadBufferOverflowRejected();
-    TestUploadBufferRejectedByMockDevice();
-    TestMemoryUsageEnum();
-    TestBufferDescCpuToGpu();
-    TestBufferDescGpuOnly();
-    return 0;
-}

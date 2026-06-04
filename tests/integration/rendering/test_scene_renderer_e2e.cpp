@@ -10,8 +10,8 @@
 
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
-#include "engine/core/identity/asset_id.h"
 #include "engine/core/error/result.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/geometry.h"
@@ -44,31 +44,45 @@
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <gtest/gtest.h>
+
 #include <array>
-#include <cassert>
+
 #include <cstdint>
+
 #include <cstdio>
+
 #include <cstdlib>
+
 #include <filesystem>
+
 #include <fstream>
+
 #include <string>
+
 #include <string_view>
+
 #include <utility>
+
 #include <vector>
 
 #include <SDL3/SDL.h>
+
 #include <vulkan/vulkan.h>
 
 #ifdef DUCT_PLATFORM_WINDOWS
 #define VK_USE_PLATFORM_WIN32
+
 #include <windows.h>
 #undef GetMessage
 #undef CreateWindow
 #endif
 
 #ifdef _WIN32
+
 #include <process.h>
 #else
+
 #include <unistd.h>
 #endif
 
@@ -236,10 +250,10 @@ void RemoveTempDir(const std::filesystem::path& dir) {
 
 void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    assert(file);
+    EXPECT_TRUE(file);
     file.write(reinterpret_cast<const char*>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));
-    assert(file.good());
+    EXPECT_TRUE(file.good());
 }
 
 // ── Mesh construction helpers ──────────────────────────────────────
@@ -286,7 +300,7 @@ struct LoadedMesh {
         tempDir = CreateTempDir();
 
         auto writeResult = duct::resource::WriteMeshToBytes(mesh);
-        assert(writeResult.IsOk());
+        EXPECT_TRUE(writeResult.IsOk());
         auto bytes = std::move(writeResult).Unwrap();
         WriteBinaryFile(tempDir / filename, bytes);
 
@@ -294,10 +308,10 @@ struct LoadedMesh {
         mount.virtualRoot = "/test/";
         mount.physicalRoot = tempDir;
         auto mountResult = vfs.Mount(mount);
-        assert(mountResult.IsOk());
+        EXPECT_TRUE(mountResult.IsOk());
 
         auto loadResult = registry.Load<duct::resource::MeshResource>("/test/" + filename);
-        assert(loadResult.IsOk());
+        EXPECT_TRUE(loadResult.IsOk());
         handle = std::move(loadResult).Unwrap();
     }
 
@@ -319,25 +333,25 @@ void TestUploadFromLoadedMesh(duct::rhi::RHIDevice& device, duct::gpu::GPUResour
     LoadedMesh loaded(mesh, "c1_mesh.ductmesh");
 
     auto getResult = loaded.registry.Get<duct::resource::MeshResource>(loaded.handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
     auto& loadedMesh = std::move(getResult).Unwrap().get();
 
     // Validate first.
     auto validation = duct::gpu_upload::ValidateMeshForUpload(loadedMesh);
-    assert(validation.IsOk());
+    EXPECT_TRUE(validation.IsOk());
 
     // Upload.
     auto uploadResult = duct::gpu_upload::UploadMeshBuffers(device, bridge, loadedMesh);
-    assert(uploadResult.IsOk());
+    EXPECT_TRUE(uploadResult.IsOk());
     auto buffers = std::move(uploadResult).Unwrap();
 
     // Verify handles valid.
-    assert(buffers.vertexBuffer.IsValid());
-    assert(buffers.indexBuffer.IsValid());
+    EXPECT_TRUE(buffers.vertexBuffer.IsValid());
+    EXPECT_TRUE(buffers.indexBuffer.IsValid());
 
     // Verify counts match.
-    assert(buffers.vertexCount == expectedVerts);
-    assert(buffers.indexCount == expectedIndices);
+    EXPECT_TRUE(buffers.vertexCount == expectedVerts);
+    EXPECT_TRUE(buffers.indexCount == expectedIndices);
 
     duct::gpu_upload::DestroyMeshBuffers(device, buffers);
 
@@ -354,13 +368,13 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     LoadedMesh loaded(mesh, "c2_mesh.ductmesh");
 
     auto getResult = loaded.registry.Get<duct::resource::MeshResource>(loaded.handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
     auto& loadedMesh = std::move(getResult).Unwrap().get();
 
     // Verify loaded mesh properties.
-    assert(loadedMesh.GetVertexCount() > 0);
-    assert(loadedMesh.GetIndexCount() > 0);
-    assert(loadedMesh.GetSubMeshes().size() > 0);
+    EXPECT_TRUE(loadedMesh.GetVertexCount() > 0);
+    EXPECT_TRUE(loadedMesh.GetIndexCount() > 0);
+    EXPECT_TRUE(loadedMesh.GetSubMeshes().size() > 0);
 
     // Set up AssetRegistry.
     duct::resource::AssetRegistry assetRegistry;
@@ -369,7 +383,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     auto regResult = assetRegistry.RegisterAsset(
         assetId, vfsPath,
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     // Create ECS World.
     duct::ecs::World world;
@@ -380,17 +394,17 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
         duct::scene::Transform transform;
         transform.position = {0.0f, 0.0f, 0.0f};
         auto addResult = world.AddComponent<duct::scene::Transform>(renderableEntity, transform);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::scene::TransformDirty dirty{true};
         auto addResult = world.AddComponent<duct::scene::TransformDirty>(renderableEntity, dirty);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::scene::LocalToWorld ltw;
         auto addResult = world.AddComponent<duct::scene::LocalToWorld>(renderableEntity, ltw);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::scene::MeshRenderer meshRenderer;
@@ -398,7 +412,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
         meshRenderer.visible = true;
         auto addResult =
             world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
 
     // Create camera entity.
@@ -407,24 +421,24 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
         duct::scene::Transform camTransform;
         camTransform.position = {0.0f, 0.0f, 5.0f};
         auto addResult = world.AddComponent<duct::scene::Transform>(cameraEntity, camTransform);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::scene::TransformDirty dirty{true};
         auto addResult = world.AddComponent<duct::scene::TransformDirty>(cameraEntity, dirty);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::scene::LocalToWorld camLtw;
         auto addResult = world.AddComponent<duct::scene::LocalToWorld>(cameraEntity, camLtw);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::camera::CameraComponent cameraComp;
         cameraComp.active = true;
         auto addResult =
             world.AddComponent<duct::camera::CameraComponent>(cameraEntity, cameraComp);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
 
     // Compute world transforms.
@@ -456,7 +470,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
     auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    assert(layoutResult.IsOk());
+    EXPECT_TRUE(layoutResult.IsOk());
     auto materialLayout = std::move(layoutResult).Unwrap();
 
     duct::scene_renderer::GpuMaterialCache materialCache(device, bridge, materialLayout);
@@ -464,17 +478,17 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
                                                       meshCache, textureCache, materialCache);
 
     auto updateResult = sceneRenderer.OnUpdate();
-    assert(updateResult.IsOk());
+    EXPECT_TRUE(updateResult.IsOk());
 
     // Verify draw commands.
     const auto& drawCommands = sceneRenderer.GetDrawCommands();
-    assert(!drawCommands.empty());
+    EXPECT_TRUE(!drawCommands.empty());
 
     for (const auto& cmd : drawCommands) {
-        assert(cmd.vertexBuffer.IsValid());
-        assert(cmd.indexBuffer.IsValid());
-        assert(cmd.indexCount > 0);
-        assert(cmd.indexCount % 3 == 0);
+        EXPECT_TRUE(cmd.vertexBuffer.IsValid());
+        EXPECT_TRUE(cmd.indexBuffer.IsValid());
+        EXPECT_TRUE(cmd.indexCount > 0);
+        EXPECT_TRUE(cmd.indexCount % 3 == 0);
     }
 
     materialCache.DestroyAll();
@@ -496,13 +510,13 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     LoadedMesh loaded(mesh, "c3_mesh.ductmesh");
 
     auto getResult = loaded.registry.Get<duct::resource::MeshResource>(loaded.handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
     auto& loadedMesh = std::move(getResult).Unwrap().get();
 
     // Verify source mesh has 2 submeshes with different material slots.
-    assert(loadedMesh.GetSubMeshes().size() == 2);
-    assert(loadedMesh.GetSubMeshes()[0].materialSlot == 0);
-    assert(loadedMesh.GetSubMeshes()[1].materialSlot == 1);
+    EXPECT_TRUE(loadedMesh.GetSubMeshes().size() == 2);
+    EXPECT_TRUE(loadedMesh.GetSubMeshes()[0].materialSlot == 0);
+    EXPECT_TRUE(loadedMesh.GetSubMeshes()[1].materialSlot == 1);
 
     // Set up AssetRegistry.
     duct::resource::AssetRegistry assetRegistry;
@@ -511,7 +525,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     auto regResult = assetRegistry.RegisterAsset(
         assetId, vfsPath,
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     // Create ECS World.
     duct::ecs::World world;
@@ -521,17 +535,17 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     {
         duct::scene::Transform transform;
         auto addResult = world.AddComponent<duct::scene::Transform>(renderableEntity, transform);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::scene::TransformDirty dirty{true};
         auto addResult = world.AddComponent<duct::scene::TransformDirty>(renderableEntity, dirty);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::scene::LocalToWorld ltw;
         auto addResult = world.AddComponent<duct::scene::LocalToWorld>(renderableEntity, ltw);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::scene::MeshRenderer meshRenderer;
@@ -539,7 +553,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
         meshRenderer.visible = true;
         auto addResult =
             world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
 
     // Create camera entity.
@@ -548,24 +562,24 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
         duct::scene::Transform camTransform;
         camTransform.position = {0.0f, 0.0f, 5.0f};
         auto addResult = world.AddComponent<duct::scene::Transform>(cameraEntity, camTransform);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::scene::TransformDirty dirty{true};
         auto addResult = world.AddComponent<duct::scene::TransformDirty>(cameraEntity, dirty);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::scene::LocalToWorld camLtw;
         auto addResult = world.AddComponent<duct::scene::LocalToWorld>(cameraEntity, camLtw);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
     {
         duct::camera::CameraComponent cameraComp;
         cameraComp.active = true;
         auto addResult =
             world.AddComponent<duct::camera::CameraComponent>(cameraEntity, cameraComp);
-        assert(addResult.IsOk());
+        EXPECT_TRUE(addResult.IsOk());
     }
 
     // Compute world transforms.
@@ -597,7 +611,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
     auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    assert(layoutResult.IsOk());
+    EXPECT_TRUE(layoutResult.IsOk());
     auto materialLayout = std::move(layoutResult).Unwrap();
 
     duct::scene_renderer::GpuMaterialCache materialCache(device, bridge, materialLayout);
@@ -605,24 +619,24 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
                                                       meshCache, textureCache, materialCache);
 
     auto updateResult = sceneRenderer.OnUpdate();
-    assert(updateResult.IsOk());
+    EXPECT_TRUE(updateResult.IsOk());
 
     // Verify draw commands.
     const auto& drawCommands = sceneRenderer.GetDrawCommands();
-    assert(drawCommands.size() == 2);
+    EXPECT_TRUE(drawCommands.size() == 2);
 
     // First draw command should have materialSlot 0.
-    assert(drawCommands[0].materialSlot == 0);
+    EXPECT_TRUE(drawCommands[0].materialSlot == 0);
 
     // Second draw command should have materialSlot 1.
-    assert(drawCommands[1].materialSlot == 1);
+    EXPECT_TRUE(drawCommands[1].materialSlot == 1);
 
     // Both draw commands should have valid buffer handles.
     for (const auto& cmd : drawCommands) {
-        assert(cmd.vertexBuffer.IsValid());
-        assert(cmd.indexBuffer.IsValid());
-        assert(cmd.indexCount > 0);
-        assert(cmd.indexCount % 3 == 0);
+        EXPECT_TRUE(cmd.vertexBuffer.IsValid());
+        EXPECT_TRUE(cmd.indexBuffer.IsValid());
+        EXPECT_TRUE(cmd.indexCount > 0);
+        EXPECT_TRUE(cmd.indexCount % 3 == 0);
     }
 
     materialCache.DestroyAll();
@@ -635,7 +649,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
 
 } // namespace
 
-int main() {
+auto RunSceneRendererE2EIntegration() -> int {
 #ifdef DUCT_PLATFORM_WINDOWS
     SetUnhandledExceptionFilter(VulkanCrashHandler);
 #endif
@@ -731,4 +745,8 @@ int main() {
 
     std::printf("[OK] All Scene Renderer E2E tests passed.\n");
     return 0;
+}
+
+TEST(SceneRendererE2EIntegration, BuildsSceneRendererResources) {
+    EXPECT_EQ(RunSceneRendererE2EIntegration(), 0);
 }

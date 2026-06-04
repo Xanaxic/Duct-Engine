@@ -1,40 +1,40 @@
-#include "engine/platform/platform.h"
 #include "engine/platform/event.h"
-#include "engine/platform/window.h"
+#include "engine/platform/platform.h"
 #include "engine/platform/timer.h"
+#include "engine/platform/window.h"
 
-#include <cassert>
 #include <cstdint>
+#include <gtest/gtest.h>
 #include <string>
 #include <string_view>
 
-int main() {
+TEST(PlatformTypes, MigratedCases) {
     // Test 1: VsyncMode values
     {
-        assert(duct::platform::VsyncMode::Off == duct::platform::VsyncMode::Off);
-        assert(duct::platform::VsyncMode::On == duct::platform::VsyncMode::On);
-        assert(duct::platform::VsyncMode::Mailbox == duct::platform::VsyncMode::Mailbox);
-        assert(duct::platform::VsyncMode::Adaptive == duct::platform::VsyncMode::Adaptive);
+        EXPECT_TRUE(duct::platform::VsyncMode::Off == duct::platform::VsyncMode::Off);
+        EXPECT_TRUE(duct::platform::VsyncMode::On == duct::platform::VsyncMode::On);
+        EXPECT_TRUE(duct::platform::VsyncMode::Mailbox == duct::platform::VsyncMode::Mailbox);
+        EXPECT_TRUE(duct::platform::VsyncMode::Adaptive == duct::platform::VsyncMode::Adaptive);
     }
 
     // Test 2: WindowDesc defaults
     {
         duct::platform::WindowDesc desc;
-        assert(desc.title != nullptr);
-        assert(std::string(desc.title) == "Duct Engine");
-        assert(desc.width == 1280);
-        assert(desc.height == 720);
-        assert(desc.vsync == duct::platform::VsyncMode::Mailbox);
-        assert(desc.resizable == true);
-        assert(desc.highDpi == true);
+        EXPECT_TRUE(desc.title != nullptr);
+        EXPECT_TRUE(std::string(desc.title) == "Duct Engine");
+        EXPECT_TRUE(desc.width == 1280);
+        EXPECT_TRUE(desc.height == 720);
+        EXPECT_TRUE(desc.vsync == duct::platform::VsyncMode::Mailbox);
+        EXPECT_TRUE(desc.resizable == true);
+        EXPECT_TRUE(desc.highDpi == true);
     }
 
     // Test 3: PlatformInitDesc defaults
     {
         duct::platform::PlatformInitDesc desc;
-        assert(desc.appName != nullptr);
-        assert(std::string(desc.appName) == "Duct Engine");
-        assert(desc.enableGamepad == false);
+        EXPECT_TRUE(desc.appName != nullptr);
+        EXPECT_TRUE(std::string(desc.appName) == "Duct Engine");
+        EXPECT_TRUE(desc.enableGamepad == false);
     }
 
     // Test 4: EventType enum values
@@ -66,7 +66,7 @@ int main() {
     // Test 5: Event struct default initialization
     {
         duct::platform::Event event;
-        assert(event.windowId == 0);
+        EXPECT_TRUE(event.windowId == 0);
     }
 
     // Test 6: Event with WindowResizeData
@@ -76,8 +76,8 @@ int main() {
         event.windowId = 1;
         event.data.windowResize.width = 1920;
         event.data.windowResize.height = 1080;
-        assert(event.data.windowResize.width == 1920);
-        assert(event.data.windowResize.height == 1080);
+        EXPECT_TRUE(event.data.windowResize.width == 1920);
+        EXPECT_TRUE(event.data.windowResize.height == 1080);
     }
 
     // Test 7: Event with KeyData
@@ -87,7 +87,7 @@ int main() {
         event.data.key.key = 65; // 'A'
         event.data.key.mods = 0;
         event.data.key.repeat = false;
-        assert(event.data.key.key == 65);
+        EXPECT_TRUE(event.data.key.key == 65);
     }
 
     // Test 8: Event with MouseMoveData
@@ -98,23 +98,21 @@ int main() {
         event.data.mouseMove.y = 200.0f;
         event.data.mouseMove.dx = 5.0f;
         event.data.mouseMove.dy = -3.0f;
-        assert(event.data.mouseMove.x == 100.0f);
-        assert(event.data.mouseMove.dx == 5.0f);
+        EXPECT_TRUE(event.data.mouseMove.x == 100.0f);
+        EXPECT_TRUE(event.data.mouseMove.dx == 5.0f);
     }
 
     // Test 9: BackendName
     {
-        assert(std::string_view(duct::platform::BackendName()) == "SDL3");
+        EXPECT_TRUE(std::string_view(duct::platform::BackendName()) == "SDL3");
     }
 
     // Test 10: Window default is null-like
     {
         duct::platform::Window window;
         // Default-constructed Window has no impl, so failable queries return errors.
-        assert(window.GetLogicalSize().IsErr());
-        assert(window.GetFramebufferSize().IsErr());
-        assert(window.IsMinimized() == false);
+        EXPECT_TRUE(window.GetLogicalSize().IsErr());
+        EXPECT_TRUE(window.GetFramebufferSize().IsErr());
+        EXPECT_TRUE(window.IsMinimized() == false);
     }
-
-    return 0;
 }

@@ -10,40 +10,43 @@
 #include "engine/core/log/log.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/vulkan_surface.h"
-#include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_config.h"
+#include "engine/rendering/rhi/rhi_device.h"
+
+#include <gtest/gtest.h>
 
 #include <cstdio>
+
 #include <cstdlib>
+
 #include <string>
+
 #include <string_view>
+
 #include <vector>
 
 #include <SDL3/SDL.h>
+
 #include <vulkan/vulkan.h>
 
 #ifdef DUCT_PLATFORM_WINDOWS
-    #define VK_USE_PLATFORM_WIN32
-    #include <windows.h>
-    // Windows.h defines macros that conflict with our method names.
-    #undef GetMessage
-    #undef CreateWindow
+#define VK_USE_PLATFORM_WIN32
+#include <windows.h>
+// Windows.h defines macros that conflict with our method names.
+#undef GetMessage
+#undef CreateWindow
 #endif
 
 namespace {
 
 // Dynamically loaded Vulkan function pointer types.
 using PFN_vkCreateInstance_Proxy = VkResult(VKAPI_PTR*)(const VkInstanceCreateInfo*,
-                                                          const VkAllocationCallbacks*,
-                                                          VkInstance*);
-using PFN_vkDestroyInstance_Proxy = void(VKAPI_PTR*)(VkInstance,
-                                                      const VkAllocationCallbacks*);
-using PFN_vkEnumeratePhysicalDevices_Proxy = VkResult(VKAPI_PTR*)(VkInstance,
-                                                                   std::uint32_t*,
-                                                                   VkPhysicalDevice*);
-using PFN_vkEnumerateInstanceExtensionProperties_Proxy = VkResult(VKAPI_PTR*)(const char*,
-                                                                              std::uint32_t*,
-                                                                              VkExtensionProperties*);
+                                                        const VkAllocationCallbacks*, VkInstance*);
+using PFN_vkDestroyInstance_Proxy = void(VKAPI_PTR*)(VkInstance, const VkAllocationCallbacks*);
+using PFN_vkEnumeratePhysicalDevices_Proxy = VkResult(VKAPI_PTR*)(VkInstance, std::uint32_t*,
+                                                                  VkPhysicalDevice*);
+using PFN_vkEnumerateInstanceExtensionProperties_Proxy =
+    VkResult(VKAPI_PTR*)(const char*, std::uint32_t*, VkExtensionProperties*);
 
 // RAII wrapper for dynamically loaded vulkan-1.dll.
 struct VulkanLoader {
@@ -71,10 +74,9 @@ struct VulkanLoader {
         auto getProc = [this](const char* name) -> void* {
             return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module_), name));
         };
-        createInstance_ = reinterpret_cast<PFN_vkCreateInstance_Proxy>(
-            getProc("vkCreateInstance"));
-        destroyInstance_ = reinterpret_cast<PFN_vkDestroyInstance_Proxy>(
-            getProc("vkDestroyInstance"));
+        createInstance_ = reinterpret_cast<PFN_vkCreateInstance_Proxy>(getProc("vkCreateInstance"));
+        destroyInstance_ =
+            reinterpret_cast<PFN_vkDestroyInstance_Proxy>(getProc("vkDestroyInstance"));
         enumeratePhysicalDevices_ = reinterpret_cast<PFN_vkEnumeratePhysicalDevices_Proxy>(
             getProc("vkEnumeratePhysicalDevices"));
         enumerateInstanceExtensionProperties_ =
@@ -102,21 +104,20 @@ struct VulkanLoader {
     PFN_vkCreateInstance_Proxy createInstance_ = nullptr;
     PFN_vkDestroyInstance_Proxy destroyInstance_ = nullptr;
     PFN_vkEnumeratePhysicalDevices_Proxy enumeratePhysicalDevices_ = nullptr;
-    PFN_vkEnumerateInstanceExtensionProperties_Proxy enumerateInstanceExtensionProperties_ = nullptr;
+    PFN_vkEnumerateInstanceExtensionProperties_Proxy enumerateInstanceExtensionProperties_ =
+        nullptr;
 };
 
 #ifdef DUCT_PLATFORM_WINDOWS
 // SEH guard for vkCreateInstance — must be in a function with no C++
 // objects that have destructors (requirement for __try/__except).
 // Returns VK_SUCCESS on success, or a sentinel value on access violation.
-VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn,
-                            const VkInstanceCreateInfo* createInfo,
+VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn, const VkInstanceCreateInfo* createInfo,
                             VkInstance* pInstance) {
     __try {
         return fn(createInfo, nullptr, pInstance);
-    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION
-                    ? EXCEPTION_EXECUTE_HANDLER
-                    : EXCEPTION_CONTINUE_SEARCH) {
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
         return static_cast<VkResult>(0x7FFFFFFF); // sentinel: access violation
     }
 }
@@ -172,13 +173,16 @@ bool HasVulkanCapableGPU() {
 #endif
 
     if (instanceResult == VK_ERROR_INCOMPATIBLE_DRIVER) {
-        std::printf("[INFO] HasVulkanCapableGPU: Vulkan loader found, but no ICD supports Vulkan 1.3.\n");
+        std::printf(
+            "[INFO] HasVulkanCapableGPU: Vulkan loader found, but no ICD supports Vulkan 1.3.\n");
         return false;
     }
 
-    if (instanceResult == VK_ERROR_LAYER_NOT_PRESENT || instanceResult == VK_ERROR_EXTENSION_NOT_PRESENT) {
-        std::printf("[INFO] HasVulkanCapableGPU: Instance creation failed (layer/extension missing): %d\n",
-                    static_cast<int>(instanceResult));
+    if (instanceResult == VK_ERROR_LAYER_NOT_PRESENT ||
+        instanceResult == VK_ERROR_EXTENSION_NOT_PRESENT) {
+        std::printf(
+            "[INFO] HasVulkanCapableGPU: Instance creation failed (layer/extension missing): %d\n",
+            static_cast<int>(instanceResult));
         return false;
     }
 
@@ -195,8 +199,9 @@ bool HasVulkanCapableGPU() {
     VkResult enumResult = loader.enumeratePhysicalDevices_(instance, &deviceCount, nullptr);
 
     if (enumResult != VK_SUCCESS) {
-        std::printf("[INFO] HasVulkanCapableGPU: vkEnumeratePhysicalDevices failed with VkResult=%d\n",
-                    static_cast<int>(enumResult));
+        std::printf(
+            "[INFO] HasVulkanCapableGPU: vkEnumeratePhysicalDevices failed with VkResult=%d\n",
+            static_cast<int>(enumResult));
         loader.destroyInstance_(instance, nullptr);
         return false;
     }
@@ -254,30 +259,25 @@ bool HasVulkanCapableGPU() {
 void PrintResultError(std::string_view step, const duct::Result<void>& result) {
     auto code = result.GetError();
     auto msg = result.GetMessage();
-    DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s",
-                   step.data(), static_cast<unsigned>(code),
-                   static_cast<int>(msg.size()), msg.data());
-    std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n",
-                step.data(), static_cast<unsigned>(code),
+    DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s", step.data(),
+                   static_cast<unsigned>(code), static_cast<int>(msg.size()), msg.data());
+    std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n", step.data(), static_cast<unsigned>(code),
                 static_cast<int>(msg.size()), msg.data());
 }
 
 // Overload for Result<T> — same idea, different type.
-template <typename T>
-void PrintResultError(std::string_view step, const duct::Result<T>& result) {
+template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
     auto code = result.GetError();
     auto msg = result.GetMessage();
-    DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s",
-                   step.data(), static_cast<unsigned>(code),
-                   static_cast<int>(msg.size()), msg.data());
-    std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n",
-                step.data(), static_cast<unsigned>(code),
+    DUCT_LOG_ERROR(duct::log::Category{"Test"}, "%s failed: ErrorCode=%u message=%.*s", step.data(),
+                   static_cast<unsigned>(code), static_cast<int>(msg.size()), msg.data());
+    std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n", step.data(), static_cast<unsigned>(code),
                 static_cast<int>(msg.size()), msg.data());
 }
 
 } // namespace
 
-int main() {
+TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     // ── Install crash handler (Windows) ─────────────────────────────
     // Must be the very first thing — before any Vulkan calls that might
     // crash in a driver thread during ICD loading.
@@ -301,7 +301,7 @@ int main() {
     // ── Check GPU availability ──────────────────────────────────────
     if (!HasVulkanCapableGPU()) {
         std::printf("[SKIP] No Vulkan-capable GPU found. Integration test skipped.\n");
-        return 0;
+        GTEST_SKIP() << "No Vulkan-capable GPU found.";
     }
 
     std::printf("[INFO] Vulkan GPU detected. Starting integration test...\n");
@@ -322,10 +322,9 @@ int main() {
         const char* sdlDriver = SDL_GetCurrentVideoDriver();
         const char* sdlError = SDL_GetError();
         std::printf("[SKIP] Platform::Create failed. SDL video driver=%s SDL_GetError=%s\n",
-                    sdlDriver ? sdlDriver : "(null)",
-                    sdlError ? sdlError : "(null)");
+                    sdlDriver ? sdlDriver : "(null)", sdlError ? sdlError : "(null)");
         duct::log::Shutdown();
-        return 0;
+        GTEST_SKIP() << "Platform::Create failed.";
     }
 
     auto platform = std::move(platformResult).Unwrap();
@@ -353,7 +352,7 @@ int main() {
         std::printf("[SKIP] CreateWindow failed. SDL_GetError=%s\n",
                     sdlError ? sdlError : "(null)");
         duct::log::Shutdown();
-        return 0;
+        GTEST_SKIP() << "Platform::CreateWindow failed.";
     }
 
     auto window = std::move(windowResult).Unwrap();
@@ -372,7 +371,7 @@ int main() {
         // CreateRHIDevice failure is a real engine failure, not an
         // environment skip — we already confirmed Vulkan is available.
         duct::log::Shutdown();
-        return 1;
+        FAIL() << "CreateRHIDevice failed.";
     }
 
     auto device = std::move(deviceResult).Unwrap();
@@ -381,7 +380,7 @@ int main() {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");
         DUCT_LOG_ERROR(duct::log::Category{"Test"}, "RHI device backend is not Vulkan");
         duct::log::Shutdown();
-        return 1;
+        FAIL() << "RHI device backend is not Vulkan.";
     }
 
     std::printf("[INFO] RHI device created (backend=Vulkan).\n");
@@ -397,7 +396,7 @@ int main() {
                           "BeginFrame failed — window may be minimized");
             std::printf("[WARN] BeginFrame (frame 1) failed (window may be minimized).\n");
             duct::log::Shutdown();
-            return 0;
+            GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
         }
 
         const duct::rhi::ClearColor color1{0.0f, 0.0f, 0.3f, 1.0f};
@@ -405,7 +404,7 @@ int main() {
         if (presentResult.IsErr()) {
             PrintResultError("ClearAndPresent (frame 1)", presentResult);
             duct::log::Shutdown();
-            return 1;
+            FAIL() << "ClearAndPresent failed for frame 1.";
         }
         std::printf("[PASS] Frame 1 cleared (dark blue).\n");
     }
@@ -419,7 +418,7 @@ int main() {
                           "BeginFrame failed — window may be minimized");
             std::printf("[WARN] BeginFrame (frame 2) failed (window may be minimized).\n");
             duct::log::Shutdown();
-            return 0;
+            GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
         }
 
         const duct::rhi::ClearColor color2{0.3f, 0.0f, 0.0f, 1.0f};
@@ -427,7 +426,7 @@ int main() {
         if (presentResult.IsErr()) {
             PrintResultError("ClearAndPresent (frame 2)", presentResult);
             duct::log::Shutdown();
-            return 1;
+            FAIL() << "ClearAndPresent failed for frame 2.";
         }
         std::printf("[PASS] Frame 2 cleared (dark red).\n");
     }
@@ -441,7 +440,7 @@ int main() {
                           "BeginFrame failed — window may be minimized");
             std::printf("[WARN] BeginFrame (frame 3) failed (window may be minimized).\n");
             duct::log::Shutdown();
-            return 0;
+            GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
         }
 
         const duct::rhi::ClearColor color3{0.0f, 0.3f, 0.0f, 1.0f};
@@ -449,7 +448,7 @@ int main() {
         if (presentResult.IsErr()) {
             PrintResultError("ClearAndPresent (frame 3)", presentResult);
             duct::log::Shutdown();
-            return 1;
+            FAIL() << "ClearAndPresent failed for frame 3.";
         }
         std::printf("[PASS] Frame 3 cleared (dark green).\n");
     }
@@ -467,7 +466,7 @@ int main() {
             if (presentResult.IsErr()) {
                 PrintResultError("ClearAndPresent (resize frame)", presentResult);
                 duct::log::Shutdown();
-                return 1;
+                FAIL() << "ClearAndPresent failed for resize frame.";
             }
             std::printf("[PASS] Frame after resize cleared.\n");
         } else {
@@ -486,5 +485,4 @@ int main() {
     std::printf("[OK] All Vulkan clear tests passed.\n");
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "All Vulkan clear tests passed.");
     duct::log::Shutdown();
-    return 0;
 }

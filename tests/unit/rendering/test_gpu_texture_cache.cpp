@@ -10,10 +10,10 @@
 #include "engine/resource/resource_types/texture_resource.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -25,7 +25,6 @@ using duct::ErrorCode;
 using duct::resource::ResourceHandle;
 using duct::resource::TextureResource;
 using duct::tests::rendering::MockDevice;
-
 
 // ===========================================================================
 // Helper: create a small test texture
@@ -49,10 +48,10 @@ using duct::tests::rendering::MockDevice;
 // U1: Upload valid RGBA8 UNorm texture
 // ===========================================================================
 
-void TestUploadValidTexture() {
+TEST(GpuTextureCache, UploadValidTexture) {
     MockDevice device;
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
-    assert(bridgeResult.IsOk());
+    EXPECT_TRUE(bridgeResult.IsOk());
     auto bridge = std::move(bridgeResult).Unwrap();
 
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
@@ -61,20 +60,20 @@ void TestUploadValidTexture() {
     auto handle = ResourceHandle<TextureResource>{1, 1};
 
     auto result = cache.GetOrUpload(handle, tex);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     const auto& entry = result.Unwrap().get();
-    assert(entry.texture.IsValid());
-    assert(entry.sampler.IsValid());
-    assert(device.GetTextureCreateCount() >= 1);
-    assert(device.GetSamplerCreateCount() >= 1);
-    assert(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(entry.texture.IsValid());
+    EXPECT_TRUE(entry.sampler.IsValid());
+    EXPECT_TRUE(device.GetTextureCreateCount() >= 1);
+    EXPECT_TRUE(device.GetSamplerCreateCount() >= 1);
+    EXPECT_TRUE(cache.GetEntryCount() == 1);
 }
 
 // ===========================================================================
 // U2: Cache hit
 // ===========================================================================
 
-void TestTextureCacheHit() {
+TEST(GpuTextureCache, TextureCacheHit) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
@@ -83,52 +82,52 @@ void TestTextureCacheHit() {
     auto handle = ResourceHandle<TextureResource>{1, 1};
 
     auto r1 = cache.GetOrUpload(handle, tex);
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
     const auto& e1 = r1.Unwrap().get();
 
     const auto texCountBefore = device.GetTextureCreateCount();
     const auto samplerCountBefore = device.GetSamplerCreateCount();
 
     auto r2 = cache.GetOrUpload(handle, tex);
-    assert(r2.IsOk());
+    EXPECT_TRUE(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
 
     // Same entry, no new GPU objects.
-    assert(e2.texture == e1.texture);
-    assert(e2.sampler == e1.sampler);
-    assert(device.GetTextureCreateCount() == texCountBefore);
-    assert(device.GetSamplerCreateCount() == samplerCountBefore);
-    assert(cache.GetEntryCount() == 1);
+    EXPECT_TRUE(e2.texture == e1.texture);
+    EXPECT_TRUE(e2.sampler == e1.sampler);
+    EXPECT_TRUE(device.GetTextureCreateCount() == texCountBefore);
+    EXPECT_TRUE(device.GetSamplerCreateCount() == samplerCountBefore);
+    EXPECT_TRUE(cache.GetEntryCount() == 1);
 }
 
 // ===========================================================================
 // U3: Fallback entry reused
 // ===========================================================================
 
-void TestFallbackEntryReused() {
+TEST(GpuTextureCache, FallbackEntryReused) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
 
     auto r1 = cache.GetFallbackEntry();
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
     const auto& e1 = r1.Unwrap().get();
-    assert(e1.texture.IsValid());
-    assert(e1.sampler.IsValid());
+    EXPECT_TRUE(e1.texture.IsValid());
+    EXPECT_TRUE(e1.sampler.IsValid());
 
     const auto texCountBefore = device.GetTextureCreateCount();
 
     auto r2 = cache.GetFallbackEntry();
-    assert(r2.IsOk());
+    EXPECT_TRUE(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
 
     // Same entry, no new GPU objects.
-    assert(e2.texture == e1.texture);
-    assert(e2.sampler == e1.sampler);
-    assert(device.GetTextureCreateCount() == texCountBefore);
+    EXPECT_TRUE(e2.texture == e1.texture);
+    EXPECT_TRUE(e2.sampler == e1.sampler);
+    EXPECT_TRUE(device.GetTextureCreateCount() == texCountBefore);
 }
 
-void TestRoleSpecificFallbackEntries() {
+TEST(GpuTextureCache, RoleSpecificFallbackEntries) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
@@ -142,49 +141,50 @@ void TestRoleSpecificFallbackEntries() {
     auto emissiveResult =
         cache.GetFallbackEntry(duct::scene_renderer::MaterialFallbackTexture::Emissive);
 
-    assert(albedoResult.IsOk());
-    assert(normalResult.IsOk());
-    assert(mrResult.IsOk());
-    assert(emissiveResult.IsOk());
+    EXPECT_TRUE(albedoResult.IsOk());
+    EXPECT_TRUE(normalResult.IsOk());
+    EXPECT_TRUE(mrResult.IsOk());
+    EXPECT_TRUE(emissiveResult.IsOk());
 
     const auto& albedo = albedoResult.Unwrap().get();
     const auto& normal = normalResult.Unwrap().get();
     const auto& mr = mrResult.Unwrap().get();
     const auto& emissive = emissiveResult.Unwrap().get();
 
-    assert(albedo.texture != normal.texture);
-    assert(normal.texture != mr.texture);
-    assert(mr.texture != emissive.texture);
+    EXPECT_TRUE(albedo.texture != normal.texture);
+    EXPECT_TRUE(normal.texture != mr.texture);
+    EXPECT_TRUE(mr.texture != emissive.texture);
 
-    assert(
+    EXPECT_TRUE(
         (device.GetTextureStorage(albedo.texture) ==
          std::vector<std::byte>{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}}));
-    assert(
+    EXPECT_TRUE(
         (device.GetTextureStorage(normal.texture) ==
          std::vector<std::byte>{std::byte{128}, std::byte{128}, std::byte{255}, std::byte{255}}));
-    assert((device.GetTextureStorage(mr.texture) ==
-            std::vector<std::byte>{std::byte{255}, std::byte{255}, std::byte{0}, std::byte{255}}));
-    assert((device.GetTextureStorage(emissive.texture) ==
-            std::vector<std::byte>{std::byte{0}, std::byte{0}, std::byte{0}, std::byte{255}}));
+    EXPECT_TRUE(
+        (device.GetTextureStorage(mr.texture) ==
+         std::vector<std::byte>{std::byte{255}, std::byte{255}, std::byte{0}, std::byte{255}}));
+    EXPECT_TRUE((device.GetTextureStorage(emissive.texture) ==
+                 std::vector<std::byte>{std::byte{0}, std::byte{0}, std::byte{0}, std::byte{255}}));
 }
 
-void TestInvalidFallbackKindRejected() {
+TEST(GpuTextureCache, InvalidFallbackKindRejected) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
 
     auto result =
         cache.GetFallbackEntry(static_cast<duct::scene_renderer::MaterialFallbackTexture>(255));
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
-    assert(device.GetTextureCreateCount() == 0);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(device.GetTextureCreateCount() == 0);
 }
 
 // ===========================================================================
 // U4: Upload failure cleans up the partially-created GPU texture
 // ===========================================================================
 
-void TestUploadFailureCleansUpTexture() {
+TEST(GpuTextureCache, UploadFailureCleansUpTexture) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
@@ -196,15 +196,15 @@ void TestUploadFailureCleansUpTexture() {
     device.SetFailNextCopyBufferToTexture(true);
 
     auto result = cache.GetOrUpload(handle, tex);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
-    assert(device.GetTextureCreateCount() == 1);
-    assert(device.GetTextureDestroyed(1));
-    assert(device.GetSamplerCreateCount() == 0);
-    assert(cache.GetEntryCount() == 0);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(device.GetTextureCreateCount() == 1);
+    EXPECT_TRUE(device.GetTextureDestroyed(1));
+    EXPECT_TRUE(device.GetSamplerCreateCount() == 0);
+    EXPECT_TRUE(cache.GetEntryCount() == 0);
 }
 
-void TestUnsupportedTextureFormatRejected() {
+TEST(GpuTextureCache, UnsupportedTextureFormatRejected) {
     MockDevice device;
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuTextureCache cache(device, *bridge);
@@ -213,18 +213,18 @@ void TestUnsupportedTextureFormatRejected() {
     auto handle = ResourceHandle<TextureResource>{1, 1};
 
     auto result = cache.GetOrUpload(handle, tex);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
-    assert(device.GetTextureCreateCount() == 0);
-    assert(device.GetSamplerCreateCount() == 0);
-    assert(cache.GetEntryCount() == 0);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    EXPECT_TRUE(device.GetTextureCreateCount() == 0);
+    EXPECT_TRUE(device.GetSamplerCreateCount() == 0);
+    EXPECT_TRUE(cache.GetEntryCount() == 0);
 }
 
 // ===========================================================================
 // Non-copyable / non-movable
 // ===========================================================================
 
-void TestNonCopyableNonMovable() {
+TEST(GpuTextureCache, NonCopyableNonMovable) {
     static_assert(!std::is_copy_constructible_v<duct::scene_renderer::GpuTextureCache>);
     static_assert(!std::is_copy_assignable_v<duct::scene_renderer::GpuTextureCache>);
     static_assert(!std::is_move_constructible_v<duct::scene_renderer::GpuTextureCache>);
@@ -232,15 +232,3 @@ void TestNonCopyableNonMovable() {
 }
 
 } // namespace
-
-int main() {
-    TestUploadValidTexture();
-    TestTextureCacheHit();
-    TestFallbackEntryReused();
-    TestRoleSpecificFallbackEntries();
-    TestInvalidFallbackKindRejected();
-    TestUploadFailureCleansUpTexture();
-    TestUnsupportedTextureFormatRejected();
-    TestNonCopyableNonMovable();
-    return 0;
-}

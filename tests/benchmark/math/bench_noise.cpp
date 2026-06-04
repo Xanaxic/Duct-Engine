@@ -2,7 +2,9 @@
 
 #include "engine/core/math/math.h"
 
-int main() {
+#include <gtest/gtest.h>
+
+TEST(NoiseBenchmark, PrintsTiming) {
     using duct::math::DomainWarp2D;
     using duct::math::DomainWarp3D;
     using duct::math::FBM2D;
@@ -103,6 +105,4 @@ int main() {
         return checksum;
     });
     duct::bench::PrintResult("DomainWarp3D", domainWarp3DResult);
-
-    return 0;
 }

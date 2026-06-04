@@ -7,8 +7,8 @@
 
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
-#include "engine/core/identity/asset_id.h"
 #include "engine/core/error/result.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/geometry.h"
@@ -42,24 +42,37 @@
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <gtest/gtest.h>
+
 #include <array>
-#include <cassert>
+
 #include <cstdint>
+
 #include <cstdio>
+
 #include <cstdlib>
+
 #include <filesystem>
+
 #include <fstream>
+
 #include <memory>
+
 #include <string>
+
 #include <string_view>
+
 #include <utility>
+
 #include <vector>
 
 #include <SDL3/SDL.h>
+
 #include <vulkan/vulkan.h>
 
 #ifdef DUCT_PLATFORM_WINDOWS
 #define VK_USE_PLATFORM_WIN32
+
 #include <windows.h>
 #undef GetMessage
 #undef CreateWindow
@@ -207,10 +220,10 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     auto registerMeshAssetResult = assetRegistry.RegisterAsset(
         meshAssetId, kMeshPath,
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
-    assert(registerMeshAssetResult.IsOk());
+    EXPECT_TRUE(registerMeshAssetResult.IsOk());
     auto registerMeshResult =
         registry.RegisterLoaded<duct::resource::MeshResource>(kMeshPath, std::move(mesh));
-    assert(registerMeshResult.IsOk());
+    EXPECT_TRUE(registerMeshResult.IsOk());
 
     // ECS world
     duct::ecs::World world;
@@ -218,36 +231,36 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     auto entity = world.CreateEntity();
     auto transformResult =
         world.AddComponent<duct::scene::Transform>(entity, duct::scene::Transform{});
-    assert(transformResult.IsOk());
+    EXPECT_TRUE(transformResult.IsOk());
     auto dirtyResult =
         world.AddComponent<duct::scene::TransformDirty>(entity, duct::scene::TransformDirty{true});
-    assert(dirtyResult.IsOk());
+    EXPECT_TRUE(dirtyResult.IsOk());
     auto localToWorldResult =
         world.AddComponent<duct::scene::LocalToWorld>(entity, duct::scene::LocalToWorld{});
-    assert(localToWorldResult.IsOk());
+    EXPECT_TRUE(localToWorldResult.IsOk());
 
     duct::scene::MeshRenderer mr;
     mr.meshRef.assetId = meshAssetId;
     // materialRef left null — test fallback.
     mr.visible = true;
     auto meshRendererResult = world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
-    assert(meshRendererResult.IsOk());
+    EXPECT_TRUE(meshRendererResult.IsOk());
 
     auto camEntity = world.CreateEntity();
     auto cameraTransformResult =
         world.AddComponent<duct::scene::Transform>(camEntity, duct::scene::Transform{{0, 0, 5}});
-    assert(cameraTransformResult.IsOk());
+    EXPECT_TRUE(cameraTransformResult.IsOk());
     auto cameraDirtyResult = world.AddComponent<duct::scene::TransformDirty>(
         camEntity, duct::scene::TransformDirty{true});
-    assert(cameraDirtyResult.IsOk());
+    EXPECT_TRUE(cameraDirtyResult.IsOk());
     auto cameraLocalToWorldResult =
         world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
-    assert(cameraLocalToWorldResult.IsOk());
+    EXPECT_TRUE(cameraLocalToWorldResult.IsOk());
 
     duct::camera::CameraComponent cam;
     cam.active = true;
     auto cameraResult = world.AddComponent<duct::camera::CameraComponent>(camEntity, cam);
-    assert(cameraResult.IsOk());
+    EXPECT_TRUE(cameraResult.IsOk());
 
     // Write SceneViewport before camera update.
     world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
@@ -272,7 +285,7 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
     auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    assert(layoutResult.IsOk());
+    EXPECT_TRUE(layoutResult.IsOk());
     auto matLayout = std::move(layoutResult).Unwrap();
 
     duct::scene_renderer::GpuMaterialCache matCache(device, bridge, matLayout);
@@ -281,14 +294,14 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
                                                  texCache, matCache);
 
     auto result = renderer.OnUpdate();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     const auto& cmds = renderer.GetDrawCommands();
-    assert(!cmds.empty());
+    EXPECT_TRUE(!cmds.empty());
 
     // The draw command should use fallback material descriptor set.
-    assert(cmds[0].materialDescriptorSet.IsValid());
-    assert((cmds[0].baseColorFactor == float4{1, 1, 1, 1}));
+    EXPECT_TRUE(cmds[0].materialDescriptorSet.IsValid());
+    EXPECT_TRUE((cmds[0].baseColorFactor == float4{1, 1, 1, 1}));
 
     // Destroy in order: material cache first (refs texture), then texture.
     matCache.DestroyAll();
@@ -321,10 +334,10 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
     auto registerMeshAssetResult = assetRegistry.RegisterAsset(
         meshAssetId, kMeshPath,
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
-    assert(registerMeshAssetResult.IsOk());
+    EXPECT_TRUE(registerMeshAssetResult.IsOk());
     auto registerMeshResult =
         registry.RegisterLoaded<duct::resource::MeshResource>(kMeshPath, std::move(mesh));
-    assert(registerMeshResult.IsOk());
+    EXPECT_TRUE(registerMeshResult.IsOk());
 
     std::vector<std::byte> pixels(4 * 4);
     for (std::size_t i = 0; i < 4; ++i) {
@@ -341,10 +354,10 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
     auto registerTextureAssetResult = assetRegistry.RegisterAsset(
         textureAssetId, kTexturePath,
         duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
-    assert(registerTextureAssetResult.IsOk());
+    EXPECT_TRUE(registerTextureAssetResult.IsOk());
     auto registerTextureResult =
         registry.RegisterLoaded<duct::resource::TextureResource>(kTexturePath, std::move(texture));
-    assert(registerTextureResult.IsOk());
+    EXPECT_TRUE(registerTextureResult.IsOk());
 
     duct::resource::MaterialTextureSlots slots;
     slots.albedoMap.assetId = textureAssetId;
@@ -356,46 +369,46 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
     auto registerMaterialAssetResult = assetRegistry.RegisterAsset(
         materialAssetId, kMaterialPath,
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
-    assert(registerMaterialAssetResult.IsOk());
+    EXPECT_TRUE(registerMaterialAssetResult.IsOk());
     auto registerMaterialResult = registry.RegisterLoaded<duct::resource::MaterialResource>(
         kMaterialPath, std::move(material));
-    assert(registerMaterialResult.IsOk());
+    EXPECT_TRUE(registerMaterialResult.IsOk());
 
     duct::ecs::World world;
 
     auto entity = world.CreateEntity();
     auto transformResult =
         world.AddComponent<duct::scene::Transform>(entity, duct::scene::Transform{});
-    assert(transformResult.IsOk());
+    EXPECT_TRUE(transformResult.IsOk());
     auto dirtyResult =
         world.AddComponent<duct::scene::TransformDirty>(entity, duct::scene::TransformDirty{true});
-    assert(dirtyResult.IsOk());
+    EXPECT_TRUE(dirtyResult.IsOk());
     auto localToWorldResult =
         world.AddComponent<duct::scene::LocalToWorld>(entity, duct::scene::LocalToWorld{});
-    assert(localToWorldResult.IsOk());
+    EXPECT_TRUE(localToWorldResult.IsOk());
 
     duct::scene::MeshRenderer mr;
     mr.meshRef.assetId = meshAssetId;
     mr.materialRef.assetId = materialAssetId;
     mr.visible = true;
     auto meshRendererResult = world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
-    assert(meshRendererResult.IsOk());
+    EXPECT_TRUE(meshRendererResult.IsOk());
 
     auto camEntity = world.CreateEntity();
     auto cameraTransformResult =
         world.AddComponent<duct::scene::Transform>(camEntity, duct::scene::Transform{{0, 0, 5}});
-    assert(cameraTransformResult.IsOk());
+    EXPECT_TRUE(cameraTransformResult.IsOk());
     auto cameraDirtyResult = world.AddComponent<duct::scene::TransformDirty>(
         camEntity, duct::scene::TransformDirty{true});
-    assert(cameraDirtyResult.IsOk());
+    EXPECT_TRUE(cameraDirtyResult.IsOk());
     auto cameraLocalToWorldResult =
         world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
-    assert(cameraLocalToWorldResult.IsOk());
+    EXPECT_TRUE(cameraLocalToWorldResult.IsOk());
 
     duct::camera::CameraComponent cam;
     cam.active = true;
     auto cameraResult = world.AddComponent<duct::camera::CameraComponent>(camEntity, cam);
-    assert(cameraResult.IsOk());
+    EXPECT_TRUE(cameraResult.IsOk());
 
     // Write SceneViewport before camera update.
     world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
@@ -418,7 +431,7 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
     auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    assert(layoutResult.IsOk());
+    EXPECT_TRUE(layoutResult.IsOk());
     auto matLayout = std::move(layoutResult).Unwrap();
 
     duct::scene_renderer::GpuMaterialCache matCache(device, bridge, matLayout);
@@ -426,12 +439,12 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
                                                  texCache, matCache);
 
     auto result = renderer.OnUpdate();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     const auto& cmds = renderer.GetDrawCommands();
-    assert(cmds.size() == 1);
-    assert(cmds[0].materialDescriptorSet.IsValid());
-    assert((cmds[0].baseColorFactor == float4{0.25f, 0.5f, 0.75f, 1.0f}));
+    EXPECT_TRUE(cmds.size() == 1);
+    EXPECT_TRUE(cmds[0].materialDescriptorSet.IsValid());
+    EXPECT_TRUE((cmds[0].baseColorFactor == float4{0.25f, 0.5f, 0.75f, 1.0f}));
 
     matCache.DestroyAll();
     texCache.DestroyAll();
@@ -462,10 +475,10 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     auto registerMeshAssetResult = assetRegistry.RegisterAsset(
         meshAssetId, kMeshPath,
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
-    assert(registerMeshAssetResult.IsOk());
+    EXPECT_TRUE(registerMeshAssetResult.IsOk());
     auto registerMeshResult =
         registry.RegisterLoaded<duct::resource::MeshResource>(kMeshPath, std::move(mesh));
-    assert(registerMeshResult.IsOk());
+    EXPECT_TRUE(registerMeshResult.IsOk());
 
     const AssetId redMaterialAssetId{301, 0};
     constexpr const char* kRedMaterialPath = "/test/t6_red.material";
@@ -473,10 +486,10 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     auto registerRedAssetResult = assetRegistry.RegisterAsset(
         redMaterialAssetId, kRedMaterialPath,
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
-    assert(registerRedAssetResult.IsOk());
+    EXPECT_TRUE(registerRedAssetResult.IsOk());
     auto registerRedResult = registry.RegisterLoaded<duct::resource::MaterialResource>(
         kRedMaterialPath, std::move(redMaterial));
-    assert(registerRedResult.IsOk());
+    EXPECT_TRUE(registerRedResult.IsOk());
 
     const AssetId greenMaterialAssetId{302, 0};
     constexpr const char* kGreenMaterialPath = "/test/t6_green.material";
@@ -484,10 +497,10 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     auto registerGreenAssetResult = assetRegistry.RegisterAsset(
         greenMaterialAssetId, kGreenMaterialPath,
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
-    assert(registerGreenAssetResult.IsOk());
+    EXPECT_TRUE(registerGreenAssetResult.IsOk());
     auto registerGreenResult = registry.RegisterLoaded<duct::resource::MaterialResource>(
         kGreenMaterialPath, std::move(greenMaterial));
-    assert(registerGreenResult.IsOk());
+    EXPECT_TRUE(registerGreenResult.IsOk());
 
     duct::ecs::World world;
 
@@ -496,20 +509,20 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
         duct::scene::Transform transform;
         transform.position = float3{x, 0.0f, 0.0f};
         auto transformResult = world.AddComponent<duct::scene::Transform>(entity, transform);
-        assert(transformResult.IsOk());
+        EXPECT_TRUE(transformResult.IsOk());
         auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(
             entity, duct::scene::TransformDirty{true});
-        assert(dirtyResult.IsOk());
+        EXPECT_TRUE(dirtyResult.IsOk());
         auto localToWorldResult =
             world.AddComponent<duct::scene::LocalToWorld>(entity, duct::scene::LocalToWorld{});
-        assert(localToWorldResult.IsOk());
+        EXPECT_TRUE(localToWorldResult.IsOk());
 
         duct::scene::MeshRenderer mr;
         mr.meshRef.assetId = meshAssetId;
         mr.materialRef.assetId = materialAssetId;
         mr.visible = true;
         auto meshRendererResult = world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
-        assert(meshRendererResult.IsOk());
+        EXPECT_TRUE(meshRendererResult.IsOk());
     };
 
     addRenderable(redMaterialAssetId, -1.0f);
@@ -518,18 +531,18 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     auto camEntity = world.CreateEntity();
     auto cameraTransformResult =
         world.AddComponent<duct::scene::Transform>(camEntity, duct::scene::Transform{{0, 0, 5}});
-    assert(cameraTransformResult.IsOk());
+    EXPECT_TRUE(cameraTransformResult.IsOk());
     auto cameraDirtyResult = world.AddComponent<duct::scene::TransformDirty>(
         camEntity, duct::scene::TransformDirty{true});
-    assert(cameraDirtyResult.IsOk());
+    EXPECT_TRUE(cameraDirtyResult.IsOk());
     auto cameraLocalToWorldResult =
         world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
-    assert(cameraLocalToWorldResult.IsOk());
+    EXPECT_TRUE(cameraLocalToWorldResult.IsOk());
 
     duct::camera::CameraComponent cam;
     cam.active = true;
     auto cameraResult = world.AddComponent<duct::camera::CameraComponent>(camEntity, cam);
-    assert(cameraResult.IsOk());
+    EXPECT_TRUE(cameraResult.IsOk());
 
     // Write SceneViewport before camera update.
     world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
@@ -552,7 +565,7 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     duct::rhi::DescriptorLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
     auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
-    assert(layoutResult.IsOk());
+    EXPECT_TRUE(layoutResult.IsOk());
     auto matLayout = std::move(layoutResult).Unwrap();
 
     duct::scene_renderer::GpuMaterialCache matCache(device, bridge, matLayout);
@@ -560,13 +573,13 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
                                                  texCache, matCache);
 
     auto result = renderer.OnUpdate();
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     const auto& cmds = renderer.GetDrawCommands();
-    assert(cmds.size() == 2);
-    assert(cmds[0].materialDescriptorSet.IsValid());
-    assert(cmds[1].materialDescriptorSet.IsValid());
-    assert(cmds[0].materialDescriptorSet != cmds[1].materialDescriptorSet);
+    EXPECT_TRUE(cmds.size() == 2);
+    EXPECT_TRUE(cmds[0].materialDescriptorSet.IsValid());
+    EXPECT_TRUE(cmds[1].materialDescriptorSet.IsValid());
+    EXPECT_TRUE(cmds[0].materialDescriptorSet != cmds[1].materialDescriptorSet);
 
     bool sawRed = false;
     bool sawGreen = false;
@@ -574,8 +587,8 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
         sawRed = sawRed || (cmd.baseColorFactor == float4{1.0f, 0.0f, 0.0f, 1.0f});
         sawGreen = sawGreen || (cmd.baseColorFactor == float4{0.0f, 1.0f, 0.0f, 1.0f});
     }
-    assert(sawRed);
-    assert(sawGreen);
+    EXPECT_TRUE(sawRed);
+    EXPECT_TRUE(sawGreen);
 
     matCache.DestroyAll();
     texCache.DestroyAll();
@@ -587,7 +600,7 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
 
 } // namespace
 
-int main() {
+auto RunTexturedMaterialDrawIntegration() -> int {
 #ifdef DUCT_PLATFORM_WINDOWS
     SetUnhandledExceptionFilter(VulkanCrashHandler);
 #endif
@@ -676,4 +689,8 @@ int main() {
 
     std::printf("[OK] All textured material draw tests passed.\n");
     return 0;
+}
+
+TEST(TexturedMaterialDrawIntegration, EmitsMaterialDescriptorDraws) {
+    EXPECT_EQ(RunTexturedMaterialDrawIntegration(), 0);
 }

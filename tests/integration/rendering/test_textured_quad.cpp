@@ -24,23 +24,37 @@
 #include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 
+#include <gtest/gtest.h>
+
 #include <array>
+
 #include <cstddef>
+
 #include <cstdio>
+
 #include <cstdlib>
+
 #include <cstring>
+
 #include <fstream>
+
 #include <span>
+
 #include <string>
+
 #include <string_view>
+
 #include <utility>
+
 #include <vector>
 
 #include <SDL3/SDL.h>
+
 #include <vulkan/vulkan.h>
 
 #ifdef DUCT_PLATFORM_WINDOWS
 #define VK_USE_PLATFORM_WIN32
+
 #include <windows.h>
 #undef GetMessage
 #undef CreateWindow
@@ -238,7 +252,7 @@ template <typename T> void PrintResultError(std::string_view step, const duct::R
 
 } // namespace
 
-int main() {
+auto RunTexturedQuadIntegration() -> int {
     // ── Install crash handler (Windows) ─────────────────────────────
 #ifdef DUCT_PLATFORM_WINDOWS
     SetUnhandledExceptionFilter(VulkanCrashHandler);
@@ -775,4 +789,8 @@ int main() {
 
     std::printf("[OK] Textured quad rendered %d frames through FrameGraph.\n", framesRendered);
     return 0;
+}
+
+TEST(TexturedQuadIntegration, RendersTexturedQuad) {
+    EXPECT_EQ(RunTexturedQuadIntegration(), 0);
 }

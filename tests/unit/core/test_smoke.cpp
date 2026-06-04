@@ -3,22 +3,18 @@
 #include "engine/platform/platform.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 #include <string>
 #include <string_view>
 
-int main() {
-    assert(std::string_view(duct::core::VersionString()) == "0.1.0");
-    assert(std::string_view(duct::platform::BackendName()) == "SDL3");
-    assert(std::string_view(duct::rhi::BackendName()) == "Vulkan");
-
+TEST(Smoke, MigratedCases) {
+    EXPECT_TRUE(std::string_view(duct::core::VersionString()) == "0.1.0");
+    EXPECT_TRUE(std::string_view(duct::platform::BackendName()) == "SDL3");
+    EXPECT_TRUE(std::string_view(duct::rhi::BackendName()) == "Vulkan");
     auto okResult = duct::Result<int>::Ok(42);
-    assert(okResult.IsOk());
-    assert(okResult.Unwrap() == 42);
-
+    EXPECT_TRUE(okResult.IsOk());
+    EXPECT_TRUE(okResult.Unwrap() == 42);
     auto errorResult = duct::Result<std::string>::Err(duct::ErrorCode::Unknown, "expected");
-    assert(errorResult.IsErr());
-    assert(errorResult.GetMessage() == "expected");
-
-    return 0;
+    EXPECT_TRUE(errorResult.IsErr());
+    EXPECT_TRUE(errorResult.GetMessage() == "expected");
 }

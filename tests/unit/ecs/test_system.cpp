@@ -1,7 +1,7 @@
 #include "engine/ecs/system.h"
 #include "engine/ecs/world.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 #include <memory>
 
 using namespace duct::ecs;
@@ -45,7 +45,7 @@ class TestMoveSystem : public System {
 };
 
 // Test 1: System can be constructed with a World reference
-static void TestSystemConstruction() {
+TEST(System, SystemConstruction) {
     World w;
     TestCreateSystem sys(w);
     // Just verify construction doesn't crash
@@ -53,17 +53,17 @@ static void TestSystemConstruction() {
 }
 
 // Test 2: System can access World and create entities
-static void TestSystemCreatesEntity() {
+TEST(System, SystemCreatesEntity) {
     World w;
     TestCreateSystem sys(w);
 
-    assert(w.GetEntityCount() == 0);
+    ASSERT_TRUE(w.GetEntityCount() == 0);
     sys.OnUpdate();
-    assert(w.GetEntityCount() == 1);
+    ASSERT_TRUE(w.GetEntityCount() == 1);
 }
 
 // Test 3: System can modify components through ForEach
-static void TestSystemModifiesComponents() {
+TEST(System, SystemModifiesComponents) {
     World w;
 
     auto e = w.CreateEntity();
@@ -74,13 +74,13 @@ static void TestSystemModifiesComponents() {
     sys.OnUpdate();
 
     auto pos = w.GetComponent<Position>(e).Unwrap().get();
-    assert(pos.x == 1.0f);
-    assert(pos.y == 2.0f);
-    assert(pos.z == 3.0f);
+    ASSERT_TRUE(pos.x == 1.0f);
+    ASSERT_TRUE(pos.y == 2.0f);
+    ASSERT_TRUE(pos.z == 3.0f);
 }
 
 // Test 4: Multiple OnUpdate calls
-static void TestMultipleOnUpdateCalls() {
+TEST(System, MultipleOnUpdateCalls) {
     World w;
 
     auto e = w.CreateEntity();
@@ -93,22 +93,12 @@ static void TestMultipleOnUpdateCalls() {
     sys.OnUpdate();
 
     auto pos = w.GetComponent<Position>(e).Unwrap().get();
-    assert(pos.x == 3.0f);
+    ASSERT_TRUE(pos.x == 3.0f);
 }
 
 // Test 5: Virtual destructor works through base pointer
-static void TestVirtualDestructor() {
+TEST(System, VirtualDestructor) {
     World w;
     std::unique_ptr<System> sys = std::make_unique<TestCreateSystem>(w);
     sys->OnUpdate();
-}
-
-int main() {
-    TestSystemConstruction();
-    TestSystemCreatesEntity();
-    TestSystemModifiesComponents();
-    TestMultipleOnUpdateCalls();
-    TestVirtualDestructor();
-
-    return 0;
 }

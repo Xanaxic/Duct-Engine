@@ -2,10 +2,12 @@
 
 #include "bench_utils.h"
 
+#include <gtest/gtest.h>
+
 #include <cstdio>
 #include <vector>
 
-int main() {
+TEST(SimdBenchmark, PrintsTiming) {
     using duct::math::float3;
     using duct::math::float4;
     using duct::math::float4x4;
@@ -223,6 +225,4 @@ int main() {
             }
             return checksum;
         }));
-
-    return 0;
 }

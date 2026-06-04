@@ -698,12 +698,13 @@ pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
     "vulkan-headers",
     "vulkan-memory-allocator",
     "fmt",
-    "doctest",
+    "gtest",
     "tracy",
     "zstd",
     "entt",
     "assimp",
-    "stb"
+    "stb",
+    "nlohmann-json"
   ]
 }
 ```
@@ -716,12 +717,13 @@ pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
 | `vulkan-headers` | vcpkg baseline | `duct_rhi` | Header-only; Vulkan 1.3 required |
 | `vulkan-memory-allocator` | vcpkg baseline | `duct_rhi` | Header-only; GPU memory allocation |
 | `fmt` | vcpkg baseline | `duct_core` | Compile-time format strings, used by logging + type system |
-| `doctest` | vcpkg baseline | All test targets | Single-header test framework, linked via CMake |
+| `gtest` | vcpkg baseline | New and migrated test targets | GoogleTest framework, registered through `duct_add_gtest()` and CTest |
 | `tracy` | vcpkg baseline | `duct_core` (optional) | Profiler client; off by default (`DUCT_ENABLE_PROFILING`) |
 | `zstd` | vcpkg baseline | `duct_core` | Compression for VFS and save system |
 | `entt` | vcpkg baseline | `duct_ecs` | Header-only ECS library |
 | `assimp` | pinned local vcpkg source + manifest install | `duct_asset_importer_core` | Offline `.gltf/.glb` mesh/material import |
 | `stb` | pinned local vcpkg source + manifest install | `duct_asset_importer_core` | Importer-only image decode for texture sidecars |
+| `nlohmann-json` | pinned local vcpkg source + manifest install | `duct_asset_database`, `duct_asset_manifest_io` | Tooling JSON serialization |
 
 **Advantages of manifest-mode vcpkg:**
 - Declarative dependency list with repo-pinned vcpkg source
@@ -837,7 +839,10 @@ find engine -name '*.cpp' -o -name '*.h' | xargs clang-format --dry-run --Werror
 
 ### Test Framework
 
-All tests use **doctest** (vcpkg dependency). It is a single-header, C++17-compatible, lightweight test framework selected for fast compilation and minimal overhead.
+New and migrated tests use **GoogleTest** through the vcpkg `gtest` package. Tests are still
+registered with CTest so local and CI workflows keep using CTest presets and labels. Some legacy
+tests still use hand-written `main()`/`assert()` style during migration; do not use that style for
+new tests.
 
 ### Test Organization
 
@@ -903,13 +908,13 @@ ctest --preset debug-gpu
 
 - **One executable per test file** -- e.g., `test_vec3.cpp` produces `duct_test_vec3`.
 - Each executable links **only** the engine libraries it needs (not all of them).
-- Pattern:
+- New GoogleTest pattern:
   ```cmake
-  add_executable(duct_test_vec3 test_vec3.cpp)
-  target_link_libraries(duct_test_vec3 PRIVATE duct_core)
-  duct_set_target_warnings(duct_test_vec3)
-  add_test(NAME duct_test_vec3 COMMAND duct_test_vec3)
-  set_tests_properties(duct_test_vec3 PROPERTIES LABELS unit)
+  duct_add_gtest(duct_test_vec3
+      SOURCES test_vec3.cpp
+      LIBS duct_core
+      LABELS "unit;math"
+  )
   ```
 
 ---
@@ -1012,16 +1017,13 @@ tests/unit/physics/
 
 ```cmake
 # tests/unit/physics/CMakeLists.txt
-add_executable(duct_test_physics_world
-    test_physics_world.cpp
+duct_add_gtest(duct_test_physics_world
+    SOURCES test_physics_world.cpp
+    LIBS
+        duct_core
+        duct_physics
+    LABELS "unit;physics"
 )
-target_link_libraries(duct_test_physics_world PRIVATE
-    duct_core
-    duct_physics
-)
-duct_set_target_warnings(duct_test_physics_world)
-add_test(NAME duct_test_physics_world COMMAND duct_test_physics_world)
-set_tests_properties(duct_test_physics_world PROPERTIES LABELS unit)
 ```
 
 Register the test subdirectory in `tests/unit/CMakeLists.txt`:

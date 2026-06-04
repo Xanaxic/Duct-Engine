@@ -3,10 +3,10 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/raw_data.h"
 
-#include <cassert>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <string>
 #include <utility>
 #include <vector>
@@ -48,11 +48,11 @@ static void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir,
     mount.virtualRoot = virtualRoot;
     mount.physicalRoot = tempDir;
     auto result = vfs.Mount(mount);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
 // LQ1: Submit valid request returns non-zero ticket
-static void TestSubmitValidRequestReturnsNonZeroTicket() {
+TEST(ResourceLoadQueue, SubmitValidRequestReturnsNonZeroTicket) {
     auto tempDir = CreateTempDir();
     std::vector<std::byte> rawBytes{std::byte{0x01}, std::byte{0x02}, std::byte{0x03}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
@@ -65,20 +65,19 @@ static void TestSubmitValidRequestReturnsNonZeroTicket() {
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
                                           duct::resource::ResourceTraits<RawData>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     ResourceLoadQueue queue(resources, assets);
-    auto result = queue.Submit(
-        duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    assert(result.IsOk());
+    auto result = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    EXPECT_TRUE(result.IsOk());
     auto ticket = std::move(result).Unwrap();
-    assert(ticket.id != 0);
+    EXPECT_TRUE(ticket.id != 0);
 
     RemoveTempDir(tempDir);
 }
 
 // LQ2: GetReadyHandle reaches Ready state (synchronous v0)
-static void TestGetReadyHandleReachesReadyState() {
+TEST(ResourceLoadQueue, GetReadyHandleReachesReadyState) {
     auto tempDir = CreateTempDir();
     std::vector<std::byte> rawBytes{std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
@@ -91,31 +90,30 @@ static void TestGetReadyHandleReachesReadyState() {
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
                                           duct::resource::ResourceTraits<RawData>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(
-        duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    assert(submitResult.IsOk());
+    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    EXPECT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
-    assert(drainResult.IsOk());
+    EXPECT_TRUE(drainResult.IsOk());
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    assert(handleResult.IsOk());
+    EXPECT_TRUE(handleResult.IsOk());
 
     // Verify the request moved to Ready
     auto progressResult = queue.GetProgress(ticket);
-    assert(progressResult.IsOk());
+    EXPECT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
-    assert(progress.state == ResourceLoadState::Ready);
+    EXPECT_TRUE(progress.state == ResourceLoadState::Ready);
 
     RemoveTempDir(tempDir);
 }
 
 // LQ3: GetReadyHandle<T> returns the loaded handle with correct data
-static void TestGetReadyHandleReturnsLoadedHandle() {
+TEST(ResourceLoadQueue, GetReadyHandleReturnsLoadedHandle) {
     auto tempDir = CreateTempDir();
     std::vector<std::byte> rawBytes{std::byte{0x10}, std::byte{0x20}, std::byte{0x30}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
@@ -128,33 +126,32 @@ static void TestGetReadyHandleReturnsLoadedHandle() {
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
                                           duct::resource::ResourceTraits<RawData>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(
-        duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    assert(submitResult.IsOk());
+    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    EXPECT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
-    assert(drainResult.IsOk());
+    EXPECT_TRUE(drainResult.IsOk());
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    assert(handleResult.IsOk());
+    EXPECT_TRUE(handleResult.IsOk());
     auto handle = std::move(handleResult).Unwrap();
-    assert(!handle.IsNull());
+    EXPECT_TRUE(!handle.IsNull());
 
     // Verify the resource data matches
     auto getResult = resources.Get<RawData>(handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
     const auto& rawData = std::move(getResult).Unwrap().get();
-    assert(rawData.GetSize() == rawBytes.size());
+    EXPECT_TRUE(rawData.GetSize() == rawBytes.size());
 
     RemoveTempDir(tempDir);
 }
 
 // LQ4: GetReadyHandle<T> rejects mismatched type
-static void TestGetReadyHandleRejectsMismatchedType() {
+TEST(ResourceLoadQueue, GetReadyHandleRejectsMismatchedType) {
     auto tempDir = CreateTempDir();
     std::vector<std::byte> rawBytes{std::byte{0xAA}, std::byte{0xBB}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
@@ -167,27 +164,26 @@ static void TestGetReadyHandleRejectsMismatchedType() {
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
                                           duct::resource::ResourceTraits<RawData>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(
-        duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    assert(submitResult.IsOk());
+    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    EXPECT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
-    assert(drainResult.IsOk());
+    EXPECT_TRUE(drainResult.IsOk());
 
     // Request with RawData typeHash but try to GetReadyHandle<MeshResource>
     auto wrongResult = queue.GetReadyHandle<duct::resource::MeshResource>(ticket);
-    assert(wrongResult.IsErr());
-    assert(wrongResult.GetError() == duct::ErrorCode::ResourceTypeMismatch);
+    EXPECT_TRUE(wrongResult.IsErr());
+    EXPECT_TRUE(wrongResult.GetError() == duct::ErrorCode::ResourceTypeMismatch);
 
     RemoveTempDir(tempDir);
 }
 
 // LQ5: GetProgress on invalid ticket returns InvalidData
-static void TestGetProgressInvalidTicket() {
+TEST(ResourceLoadQueue, GetProgressInvalidTicket) {
     auto tempDir = CreateTempDir();
 
     duct::io::VFS vfs;
@@ -198,14 +194,14 @@ static void TestGetProgressInvalidTicket() {
     ResourceLoadQueue queue(resources, assets);
     ResourceLoadTicket bogus{999999};
     auto result = queue.GetProgress(bogus);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
 
 // LQ6: Cancel on pending ticket transitions to Cancelled
-static void TestCancelPendingTicket() {
+TEST(ResourceLoadQueue, CancelPendingTicket) {
     auto tempDir = CreateTempDir();
     std::vector<std::byte> rawBytes{std::byte{0x01}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
@@ -218,27 +214,26 @@ static void TestCancelPendingTicket() {
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
                                           duct::resource::ResourceTraits<RawData>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(
-        duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    assert(submitResult.IsOk());
+    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    EXPECT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto cancelResult = queue.Cancel(ticket);
-    assert(cancelResult.IsOk());
+    EXPECT_TRUE(cancelResult.IsOk());
 
     auto progressResult = queue.GetProgress(ticket);
-    assert(progressResult.IsOk());
+    EXPECT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
-    assert(progress.state == ResourceLoadState::Cancelled);
+    EXPECT_TRUE(progress.state == ResourceLoadState::Cancelled);
 
     RemoveTempDir(tempDir);
 }
 
 // LQ7: GetReadyHandle on pending ticket returns InvalidData
-static void TestGetReadyHandlePendingTicketReturnsError() {
+TEST(ResourceLoadQueue, GetReadyHandlePendingTicketReturnsError) {
     auto tempDir = CreateTempDir();
     std::vector<std::byte> rawBytes{std::byte{0x01}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
@@ -251,23 +246,22 @@ static void TestGetReadyHandlePendingTicketReturnsError() {
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
                                           duct::resource::ResourceTraits<RawData>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(
-        duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    assert(submitResult.IsOk());
+    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    EXPECT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    assert(handleResult.IsErr());
-    assert(handleResult.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(handleResult.IsErr());
+    EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
 
 // LQ8: Cancel on ready ticket is no-op
-static void TestCancelReadyTicketIsNoop() {
+TEST(ResourceLoadQueue, CancelReadyTicketIsNoop) {
     auto tempDir = CreateTempDir();
     std::vector<std::byte> rawBytes{std::byte{0xA0}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
@@ -280,32 +274,31 @@ static void TestCancelReadyTicketIsNoop() {
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
                                           duct::resource::ResourceTraits<RawData>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(
-        duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    assert(submitResult.IsOk());
+    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    EXPECT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
-    assert(drainResult.IsOk());
+    EXPECT_TRUE(drainResult.IsOk());
 
     // Cancel on ready should succeed silently (no-op)
     auto cancelResult = queue.Cancel(ticket);
-    assert(cancelResult.IsOk());
+    EXPECT_TRUE(cancelResult.IsOk());
 
     // State should still be Ready
     auto progressResult = queue.GetProgress(ticket);
-    assert(progressResult.IsOk());
+    EXPECT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
-    assert(progress.state == ResourceLoadState::Ready);
+    EXPECT_TRUE(progress.state == ResourceLoadState::Ready);
 
     RemoveTempDir(tempDir);
 }
 
 // LQ9: Failed load preserves ErrorCode and message
-static void TestFailedLoadPreservesErrorAndMessage() {
+TEST(ResourceLoadQueue, FailedLoadPreservesErrorAndMessage) {
     auto tempDir = CreateTempDir();
     // Do NOT write a file — the path is registered but doesn't exist on disk.
 
@@ -317,40 +310,39 @@ static void TestFailedLoadPreservesErrorAndMessage() {
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/nonexistent.raw",
                                           duct::resource::ResourceTraits<RawData>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(
-        duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    assert(submitResult.IsOk());
+    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    EXPECT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
-    assert(drainResult.IsOk());
+    EXPECT_TRUE(drainResult.IsOk());
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    assert(handleResult.IsErr());
-    assert(handleResult.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(handleResult.IsErr());
+    EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::ResourceNotFound);
 
     // Progress should reflect Failed state with preserved error
     auto progressResult = queue.GetProgress(ticket);
-    assert(progressResult.IsOk());
+    EXPECT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
-    assert(progress.state == ResourceLoadState::Failed);
-    assert(progress.error.has_value());
-    assert(progress.error.value() == duct::ErrorCode::ResourceNotFound);
-    assert(!progress.message.empty());
+    EXPECT_TRUE(progress.state == ResourceLoadState::Failed);
+    EXPECT_TRUE(progress.error.has_value());
+    EXPECT_TRUE(progress.error.value() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(!progress.message.empty());
 
     // A second GetReadyHandle should return the same error
     auto handleResult2 = queue.GetReadyHandle<RawData>(ticket);
-    assert(handleResult2.IsErr());
-    assert(handleResult2.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(handleResult2.IsErr());
+    EXPECT_TRUE(handleResult2.GetError() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
 }
 
 // LQ10: Multiple submits create unique tickets
-static void TestMultipleSubmitsUniqueTickets() {
+TEST(ResourceLoadQueue, MultipleSubmitsUniqueTickets) {
     auto tempDir = CreateTempDir();
     std::vector<std::byte> rawBytes{std::byte{0x01}};
     WriteBinaryFile(tempDir / "a.raw", rawBytes);
@@ -365,32 +357,38 @@ static void TestMultipleSubmitsUniqueTickets() {
     auto id1 = duct::core::AssetId{1, 1};
     auto id2 = duct::core::AssetId{2, 2};
     auto id3 = duct::core::AssetId{3, 3};
-    assert(assets.RegisterAsset(id1, "/test/a.raw",
-                                duct::resource::ResourceTraits<RawData>::GetTypeHash()).IsOk());
-    assert(assets.RegisterAsset(id2, "/test/b.raw",
-                                duct::resource::ResourceTraits<RawData>::GetTypeHash()).IsOk());
-    assert(assets.RegisterAsset(id3, "/test/c.raw",
-                                duct::resource::ResourceTraits<RawData>::GetTypeHash()).IsOk());
+    EXPECT_TRUE(assets
+                    .RegisterAsset(id1, "/test/a.raw",
+                                   duct::resource::ResourceTraits<RawData>::GetTypeHash())
+                    .IsOk());
+    EXPECT_TRUE(assets
+                    .RegisterAsset(id2, "/test/b.raw",
+                                   duct::resource::ResourceTraits<RawData>::GetTypeHash())
+                    .IsOk());
+    EXPECT_TRUE(assets
+                    .RegisterAsset(id3, "/test/c.raw",
+                                   duct::resource::ResourceTraits<RawData>::GetTypeHash())
+                    .IsOk());
 
     ResourceLoadQueue queue(resources, assets);
 
     auto r1 = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(id1));
     auto r2 = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(id2));
     auto r3 = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(id3));
-    assert(r1.IsOk() && r2.IsOk() && r3.IsOk());
+    EXPECT_TRUE(r1.IsOk() && r2.IsOk() && r3.IsOk());
 
     auto t1 = std::move(r1).Unwrap();
     auto t2 = std::move(r2).Unwrap();
     auto t3 = std::move(r3).Unwrap();
-    assert(t1.id != t2.id);
-    assert(t1.id != t3.id);
-    assert(t2.id != t3.id);
+    EXPECT_TRUE(t1.id != t2.id);
+    EXPECT_TRUE(t1.id != t3.id);
+    EXPECT_TRUE(t2.id != t3.id);
 
     RemoveTempDir(tempDir);
 }
 
 // LQ11: GetReadyHandle on cancelled ticket returns error
-static void TestGetReadyHandleOnCancelledTicketReturnsError() {
+TEST(ResourceLoadQueue, GetReadyHandleOnCancelledTicketReturnsError) {
     auto tempDir = CreateTempDir();
     std::vector<std::byte> rawBytes{std::byte{0xCC}};
     WriteBinaryFile(tempDir / "data.raw", rawBytes);
@@ -403,28 +401,27 @@ static void TestGetReadyHandleOnCancelledTicketReturnsError() {
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/data.raw",
                                           duct::resource::ResourceTraits<RawData>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(
-        duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    assert(submitResult.IsOk());
+    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    EXPECT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     // Cancel before loading
     auto cancelResult = queue.Cancel(ticket);
-    assert(cancelResult.IsOk());
+    EXPECT_TRUE(cancelResult.IsOk());
 
     // GetReadyHandle should reject cancelled request
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    assert(handleResult.IsErr());
-    assert(handleResult.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(handleResult.IsErr());
+    EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
 
 // LQ12: Cancel on Failed ticket preserves Failed state and error diagnostics
-static void TestCancelOnFailedPreservesState() {
+TEST(ResourceLoadQueue, CancelOnFailedPreservesState) {
     auto tempDir = CreateTempDir();
     // Do NOT write a file — the path is registered but doesn't exist on disk.
 
@@ -436,56 +433,39 @@ static void TestCancelOnFailedPreservesState() {
     auto rawId = duct::core::AssetId{1, 1};
     auto regResult = assets.RegisterAsset(rawId, "/test/nonexistent.raw",
                                           duct::resource::ResourceTraits<RawData>::GetTypeHash());
-    assert(regResult.IsOk());
+    EXPECT_TRUE(regResult.IsOk());
 
     ResourceLoadQueue queue(resources, assets);
-    auto submitResult = queue.Submit(
-        duct::resource::ResourceLoadRequest::For<RawData>(rawId));
-    assert(submitResult.IsOk());
+    auto submitResult = queue.Submit(duct::resource::ResourceLoadRequest::For<RawData>(rawId));
+    EXPECT_TRUE(submitResult.IsOk());
     auto ticket = std::move(submitResult).Unwrap();
 
     auto drainResult = queue.DrainReady();
-    assert(drainResult.IsOk());
+    EXPECT_TRUE(drainResult.IsOk());
 
     auto handleResult = queue.GetReadyHandle<RawData>(ticket);
-    assert(handleResult.IsErr());
-    assert(handleResult.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(handleResult.IsErr());
+    EXPECT_TRUE(handleResult.GetError() == duct::ErrorCode::ResourceNotFound);
 
     // Verify state is Failed
     auto progressResult = queue.GetProgress(ticket);
-    assert(progressResult.IsOk());
+    EXPECT_TRUE(progressResult.IsOk());
     auto progress = std::move(progressResult).Unwrap();
-    assert(progress.state == ResourceLoadState::Failed);
-    assert(progress.error.has_value());
-    assert(progress.error.value() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(progress.state == ResourceLoadState::Failed);
+    EXPECT_TRUE(progress.error.has_value());
+    EXPECT_TRUE(progress.error.value() == duct::ErrorCode::ResourceNotFound);
 
     // Cancel on failed ticket should be a no-op
     auto cancelResult = queue.Cancel(ticket);
-    assert(cancelResult.IsOk());
+    EXPECT_TRUE(cancelResult.IsOk());
 
     // Verify Failed state is preserved (not overwritten with Cancelled)
     auto progressResult2 = queue.GetProgress(ticket);
-    assert(progressResult2.IsOk());
+    EXPECT_TRUE(progressResult2.IsOk());
     auto progress2 = std::move(progressResult2).Unwrap();
-    assert(progress2.state == ResourceLoadState::Failed);
-    assert(progress2.error.has_value());
-    assert(progress2.error.value() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(progress2.state == ResourceLoadState::Failed);
+    EXPECT_TRUE(progress2.error.has_value());
+    EXPECT_TRUE(progress2.error.value() == duct::ErrorCode::ResourceNotFound);
 
     RemoveTempDir(tempDir);
-}
-
-int main() {
-    TestSubmitValidRequestReturnsNonZeroTicket();
-    TestGetReadyHandleReachesReadyState();
-    TestGetReadyHandleReturnsLoadedHandle();
-    TestGetReadyHandleRejectsMismatchedType();
-    TestGetProgressInvalidTicket();
-    TestCancelPendingTicket();
-    TestGetReadyHandlePendingTicketReturnsError();
-    TestCancelReadyTicketIsNoop();
-    TestFailedLoadPreservesErrorAndMessage();
-    TestMultipleSubmitsUniqueTickets();
-    TestGetReadyHandleOnCancelledTicketReturnsError();
-    TestCancelOnFailedPreservesState();
-    return 0;
 }

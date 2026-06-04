@@ -1,9 +1,9 @@
 #include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
 
-#include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <string>
 
 using namespace duct;
@@ -16,7 +16,7 @@ struct SimpleComponent {
 };
 
 DUCT_REFLECT_BEGIN(SimpleComponent)
-    DUCT_PROPERTY(value, "Value")
+DUCT_PROPERTY(value, "Value")
 DUCT_REFLECT_END()
 
 struct MultiPropComponent {
@@ -27,16 +27,16 @@ struct MultiPropComponent {
 };
 
 DUCT_REFLECT_BEGIN(MultiPropComponent)
-    DUCT_PROPERTY(id, "ID")
-    DUCT_PROPERTY(score, "Score")
-    DUCT_PROPERTY(name, "Name")
+DUCT_PROPERTY(id, "ID")
+DUCT_PROPERTY(score, "Score")
+DUCT_PROPERTY(name, "Name")
 DUCT_REFLECT_END()
 
 // Test 1: Serialize a simple component (one float property)
-static void TestSerializeSimpleComponent() {
+TEST(BinaryWriter, SerializeSimpleComponent) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(SimpleComponent::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(SimpleComponent::RegisterReflection(refReg).IsOk());
 
     SimpleComponent obj;
     obj.value = 3.14f;
@@ -44,18 +44,18 @@ static void TestSerializeSimpleComponent() {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     auto writeRes = writer.WriteObject(&obj, SimpleComponent::StaticTypeHash());
-    assert(writeRes.IsOk());
+    ASSERT_TRUE(writeRes.IsOk());
 
     auto data = writer.EndDocument();
     // Header(32) + typeTable(u32 + u64 + u16 + name + ...) + objectCount(u32) + object fields
-    assert(data.size() > sizeof(serial::BinaryHeader) + 8); // at minimum
+    ASSERT_TRUE(data.size() > sizeof(serial::BinaryHeader) + 8); // at minimum
 }
 
 // Test 2: Serialize a component with multiple property types
-static void TestSerializeMultiProp() {
+TEST(BinaryWriter, SerializeMultiProp) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(MultiPropComponent::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(MultiPropComponent::RegisterReflection(refReg).IsOk());
 
     MultiPropComponent obj;
     obj.id = 42;
@@ -64,65 +64,55 @@ static void TestSerializeMultiProp() {
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&obj, MultiPropComponent::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&obj, MultiPropComponent::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
-    assert(!data.empty());
+    ASSERT_TRUE(!data.empty());
 
     // Verify header magic
     serial::BinaryHeader header{};
     std::memcpy(&header, data.data(), sizeof(header));
-    assert(header.magic == serial::kBinaryMagic);
-    assert(header.version == serial::kBinaryFormatVersion);
+    ASSERT_TRUE(header.magic == serial::kBinaryMagic);
+    ASSERT_TRUE(header.version == serial::kBinaryFormatVersion);
 }
 
 // Test 3: WriteObject with nullptr returns error
-static void TestWriteNullObject() {
+TEST(BinaryWriter, WriteNullObject) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(SimpleComponent::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(SimpleComponent::RegisterReflection(refReg).IsOk());
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     auto res = writer.WriteObject(nullptr, SimpleComponent::StaticTypeHash());
-    assert(res.IsErr());
-    assert(res.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(res.IsErr());
+    ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
 }
 
 // Test 4: WriteObject with unregistered typeHash returns error
-static void TestWriteUnregisteredType() {
+TEST(BinaryWriter, WriteUnregisteredType) {
     core::TypeRegistry typeRegistry;
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     auto res = writer.WriteObject(&typeRegistry, 0xDEADBEEF);
-    assert(res.IsErr());
-    assert(res.GetError() == ErrorCode::ComponentTypeNotFound);
+    ASSERT_TRUE(res.IsErr());
+    ASSERT_TRUE(res.GetError() == ErrorCode::ComponentTypeNotFound);
 }
 
 // Test 5: Verify EndDocument produces valid header
-static void TestEndDocumentHeader() {
+TEST(BinaryWriter, EndDocumentHeader) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(SimpleComponent::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(SimpleComponent::RegisterReflection(refReg).IsOk());
 
     SimpleComponent obj{42.0f};
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&obj, SimpleComponent::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&obj, SimpleComponent::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     serial::BinaryHeader header{};
     std::memcpy(&header, data.data(), sizeof(header));
-    assert(header.magic == serial::kBinaryMagic);
-    assert(header.version == serial::kBinaryFormatVersion);
-    assert(header.flags == 0);
-}
-
-int main() {
-    TestSerializeSimpleComponent();
-    TestSerializeMultiProp();
-    TestWriteNullObject();
-    TestWriteUnregisteredType();
-    TestEndDocumentHeader();
-
-    return 0;
+    ASSERT_TRUE(header.magic == serial::kBinaryMagic);
+    ASSERT_TRUE(header.version == serial::kBinaryFormatVersion);
+    ASSERT_TRUE(header.flags == 0);
 }

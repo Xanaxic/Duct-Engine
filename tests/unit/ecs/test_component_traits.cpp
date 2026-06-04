@@ -1,6 +1,6 @@
 #include "engine/ecs/component_traits.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 #include <string>
 
 using namespace duct::ecs;
@@ -19,62 +19,52 @@ struct NonTrivialComponent {
 };
 
 // Test 1: POD types have correct default traits
-static void TestPodTraits() {
+TEST(ComponentTraits, PodTraits) {
     using T = ComponentTraits<PodComponent>;
-    assert(!T::IsZeroable);
-    assert(T::IsTrivial);
-    assert(T::IsBlittable);
-    assert(!T::HasDestructor);
-    assert(!T::IsTag);
+    ASSERT_TRUE(!T::IsZeroable);
+    ASSERT_TRUE(T::IsTrivial);
+    ASSERT_TRUE(T::IsBlittable);
+    ASSERT_TRUE(!T::HasDestructor);
+    ASSERT_TRUE(!T::IsTag);
 }
 
 // Test 2: Non-trivial types detect HasDestructor
-static void TestNonTrivialTraits() {
+TEST(ComponentTraits, NonTrivialTraits) {
     using T = ComponentTraits<NonTrivialComponent>;
-    assert(!T::IsZeroable);
-    assert(!T::IsTrivial); // std::string is not trivially copyable
-    assert(!T::IsBlittable);
-    assert(T::HasDestructor);
-    assert(!T::IsTag);
+    ASSERT_TRUE(!T::IsZeroable);
+    ASSERT_TRUE(!T::IsTrivial); // std::string is not trivially copyable
+    ASSERT_TRUE(!T::IsBlittable);
+    ASSERT_TRUE(T::HasDestructor);
+    ASSERT_TRUE(!T::IsTag);
 }
 
 // Test 3: Int types have correct traits
-static void TestIntTraits() {
+TEST(ComponentTraits, IntTraits) {
     using T = ComponentTraits<int>;
-    assert(!T::IsZeroable);
-    assert(T::IsTrivial);
-    assert(T::IsBlittable);
-    assert(!T::HasDestructor);
-    assert(!T::IsTag);
+    ASSERT_TRUE(!T::IsZeroable);
+    ASSERT_TRUE(T::IsTrivial);
+    ASSERT_TRUE(T::IsBlittable);
+    ASSERT_TRUE(!T::HasDestructor);
+    ASSERT_TRUE(!T::IsTag);
 }
 
 // Test 4: Float types have correct traits
-static void TestFloatTraits() {
+TEST(ComponentTraits, FloatTraits) {
     using T = ComponentTraits<float>;
-    assert(!T::IsZeroable);
-    assert(T::IsTrivial);
-    assert(T::IsBlittable);
-    assert(!T::HasDestructor);
-    assert(!T::IsTag);
+    ASSERT_TRUE(!T::IsZeroable);
+    ASSERT_TRUE(T::IsTrivial);
+    ASSERT_TRUE(T::IsBlittable);
+    ASSERT_TRUE(!T::HasDestructor);
+    ASSERT_TRUE(!T::IsTag);
 }
 
 // Test 5: Array types
-static void TestArrayTraits() {
+TEST(ComponentTraits, ArrayTraits) {
     using T = ComponentTraits<float[4]>;
-    assert(!T::IsZeroable);
+    ASSERT_TRUE(!T::IsZeroable);
     // float[4] is trivially copyable in C++20
-    assert(T::IsTrivial);
-    assert(T::IsBlittable);
-    assert(!T::HasDestructor);
-    assert(!T::IsTag);
-}
-
-int main() {
-    TestPodTraits();
-    TestNonTrivialTraits();
-    TestIntTraits();
-    TestFloatTraits();
-    TestArrayTraits();
-
-    return 0;
+    ASSERT_TRUE(T::IsTrivial);
+    ASSERT_TRUE(T::IsBlittable);
+    ASSERT_TRUE(!T::HasDestructor);
+    ASSERT_TRUE(!T::IsTag);
 }

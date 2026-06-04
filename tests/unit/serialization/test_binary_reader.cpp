@@ -4,10 +4,10 @@
 #include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <limits>
 #include <string>
 #include <vector>
@@ -85,7 +85,7 @@ void WriteU64LE(std::vector<std::byte>& data, std::size_t offset, std::uint64_t 
 auto ComputeChecksum(const std::vector<std::byte>& data) -> std::uint64_t {
     const auto footerOffset = data.size() - sizeof(std::uint64_t);
     const auto crc = duct::core::Crc32(data.data() + sizeof(serial::BinaryHeader),
-                                        footerOffset - sizeof(serial::BinaryHeader));
+                                       footerOffset - sizeof(serial::BinaryHeader));
     return static_cast<std::uint64_t>(crc);
 }
 
@@ -109,10 +109,10 @@ auto FindFirstObjectDataSizeOffset(const std::vector<std::byte>& data) -> std::s
 } // namespace
 
 // Test 1: Round-trip — write then read
-static void TestRoundTrip() {
+TEST(BinaryReader, RoundTrip) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(TestData::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(TestData::RegisterReflection(refReg).IsOk());
 
     TestData original;
     original.id = 123;
@@ -121,50 +121,50 @@ static void TestRoundTrip() {
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&original, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&original, TestData::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     serial::BinaryReader reader(typeRegistry);
-    assert(reader.BeginDocument(data).IsOk());
-    assert(reader.GetObjectCount() == 1);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.GetObjectCount() == 1);
 
     TestData restored;
     auto readRes = reader.ReadObject(&restored, TestData::StaticTypeHash());
-    assert(readRes.IsOk());
-    assert(reader.HasReadAllObjects());
+    ASSERT_TRUE(readRes.IsOk());
+    ASSERT_TRUE(reader.HasReadAllObjects());
 
-    assert(restored.id == original.id);
-    assert(restored.value == original.value);
-    assert(restored.name == original.name);
+    ASSERT_TRUE(restored.id == original.id);
+    ASSERT_TRUE(restored.value == original.value);
+    ASSERT_TRUE(restored.name == original.name);
 }
 
 // Test 2: Checksum validation passes for valid data
-static void TestChecksumValid() {
+TEST(BinaryReader, ChecksumValid) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(TestData::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(TestData::RegisterReflection(refReg).IsOk());
 
     TestData obj{42, 3.14f, "test"};
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     serial::BinaryReader reader(typeRegistry);
-    assert(reader.BeginDocument(data).IsOk());
-    assert(reader.ValidateChecksum().IsOk());
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.ValidateChecksum().IsOk());
 }
 
 // Test 3: magic mismatch returns error
-static void TestMagicMismatch() {
+TEST(BinaryReader, MagicMismatch) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(TestData::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(TestData::RegisterReflection(refReg).IsOk());
 
     TestData obj{};
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     // Corrupt magic
@@ -172,47 +172,47 @@ static void TestMagicMismatch() {
 
     serial::BinaryReader reader(typeRegistry);
     auto res = reader.BeginDocument(data);
-    assert(res.IsErr());
-    assert(res.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(res.IsErr());
+    ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
 }
 
 // Test 4: typeHash not registered returns error
-static void TestTypeHashNotRegistered() {
+TEST(BinaryReader, TypeHashNotRegistered) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(TestData::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(TestData::RegisterReflection(refReg).IsOk());
 
     TestData obj{};
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     // Create a fresh TypeRegistry without registering TestData
     core::TypeRegistry emptyRegistry;
     serial::BinaryReader reader(emptyRegistry);
-    assert(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
 
     TestData restored;
     auto res = reader.ReadObject(&restored, TestData::StaticTypeHash());
-    assert(res.IsErr());
-    assert(res.GetError() == ErrorCode::ComponentTypeNotFound);
+    ASSERT_TRUE(res.IsErr());
+    ASSERT_TRUE(res.GetError() == ErrorCode::ComponentTypeNotFound);
 }
 
 // Test 5: Empty data returns error
-static void TestEmptyData() {
+TEST(BinaryReader, EmptyData) {
     core::TypeRegistry typeRegistry;
     serial::BinaryReader reader(typeRegistry);
     std::vector<std::byte> empty;
     auto res = reader.BeginDocument(empty);
-    assert(res.IsErr());
+    ASSERT_TRUE(res.IsErr());
 }
 
 // Test 6: Multiple objects round-trip
-static void TestMultipleObjects() {
+TEST(BinaryReader, MultipleObjects) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(TestData::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(TestData::RegisterReflection(refReg).IsOk());
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
@@ -221,27 +221,27 @@ static void TestMultipleObjects() {
     TestData obj2{2, 2.0f, "Second"};
     TestData obj3{3, 3.0f, "Third"};
 
-    assert(writer.WriteObject(&obj1, TestData::StaticTypeHash()).IsOk());
-    assert(writer.WriteObject(&obj2, TestData::StaticTypeHash()).IsOk());
-    assert(writer.WriteObject(&obj3, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&obj1, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&obj2, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&obj3, TestData::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     serial::BinaryReader reader(typeRegistry);
-    assert(reader.BeginDocument(data).IsOk());
-    assert(reader.GetObjectCount() == 3);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.GetObjectCount() == 3);
 
     TestData r1, r2, r3;
-    assert(reader.ReadObject(&r1, TestData::StaticTypeHash()).IsOk());
-    assert(reader.ReadObject(&r2, TestData::StaticTypeHash()).IsOk());
-    assert(reader.ReadObject(&r3, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&r1, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&r2, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&r3, TestData::StaticTypeHash()).IsOk());
 
-    assert(r1.id == 1 && r1.name == "First");
-    assert(r2.id == 2 && r2.name == "Second");
-    assert(r3.id == 3 && r3.name == "Third");
+    ASSERT_TRUE(r1.id == 1 && r1.name == "First");
+    ASSERT_TRUE(r2.id == 2 && r2.name == "Second");
+    ASSERT_TRUE(r3.id == 3 && r3.name == "Third");
 }
 
 // Test 7: huge typeCount returns error before allocating type table
-static void TestHugeTypeCountRejected() {
+TEST(BinaryReader, HugeTypeCountRejected) {
     std::vector<std::byte> data(sizeof(serial::BinaryHeader) + sizeof(std::uint32_t) +
                                     sizeof(std::uint32_t) + sizeof(std::uint64_t),
                                 std::byte{0});
@@ -257,12 +257,12 @@ static void TestHugeTypeCountRejected() {
     core::TypeRegistry typeRegistry;
     serial::BinaryReader reader(typeRegistry);
     auto res = reader.BeginDocument(data);
-    assert(res.IsErr());
-    assert(res.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(res.IsErr());
+    ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
 }
 
 // Test 8: Transient properties are not serialized and keep caller defaults
-static void TestTransientPropertySkipped() {
+TEST(BinaryReader, TransientPropertySkipped) {
     constexpr std::uint64_t kTransientTypeHash = 0x544553545452414EULL;
 
     core::TypeRegistry typeRegistry;
@@ -287,25 +287,25 @@ static void TestTransientPropertySkipped() {
         .hints = core::PropertyHints::Transient,
         .version = 1,
     });
-    assert(typeRegistry.RegisterComponent(desc).IsOk());
+    ASSERT_TRUE(typeRegistry.RegisterComponent(desc).IsOk());
 
     TransientData original{.persisted = 42, .runtimeOnly = 777};
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&original, kTransientTypeHash).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&original, kTransientTypeHash).IsOk());
     auto data = writer.EndDocument();
 
     TransientData restored{.persisted = 0, .runtimeOnly = 1234};
     serial::BinaryReader reader(typeRegistry);
-    assert(reader.BeginDocument(data).IsOk());
-    assert(reader.ReadObject(&restored, kTransientTypeHash).IsOk());
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&restored, kTransientTypeHash).IsOk());
 
-    assert(restored.persisted == 42);
-    assert(restored.runtimeOnly == 1234);
+    ASSERT_TRUE(restored.persisted == 42);
+    ASSERT_TRUE(restored.runtimeOnly == 1234);
 }
 
 // Test 9: Object payload must not be allowed to consume checksum bytes
-static void TestObjectPayloadCannotConsumeFooter() {
+TEST(BinaryReader, ObjectPayloadCannotConsumeFooter) {
     constexpr std::uint64_t kFooterBoundaryTypeHash = 0x464F4F5445524244ULL;
 
     core::TypeRegistry writerRegistry;
@@ -322,12 +322,12 @@ static void TestObjectPayloadCannotConsumeFooter() {
         .hints = core::PropertyHints::None,
         .version = 1,
     });
-    assert(writerRegistry.RegisterComponent(writerDesc).IsOk());
+    ASSERT_TRUE(writerRegistry.RegisterComponent(writerDesc).IsOk());
 
     FooterBoundaryData original{.first = 17, .second = 29};
     serial::BinaryWriter writer(writerRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&original, kFooterBoundaryTypeHash).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&original, kFooterBoundaryTypeHash).IsOk());
     auto data = writer.EndDocument();
     WriteU32LE(data, FindFirstObjectDataSizeOffset(data), sizeof(std::int32_t) * 2U);
 
@@ -341,21 +341,21 @@ static void TestObjectPayloadCannotConsumeFooter() {
         .hints = core::PropertyHints::None,
         .version = 1,
     });
-    assert(readerRegistry.RegisterComponent(readerDesc).IsOk());
+    ASSERT_TRUE(readerRegistry.RegisterComponent(readerDesc).IsOk());
 
     FooterBoundaryData restored;
     serial::BinaryReader reader(readerRegistry);
-    assert(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
     auto res = reader.ReadObject(&restored, kFooterBoundaryTypeHash);
-    assert(res.IsErr());
-    assert(res.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(res.IsErr());
+    ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
 }
 
 // Test 10: Quat binary round-trip preserves x/y/z/w
-static void TestQuatRoundTrip() {
+TEST(BinaryReader, QuatRoundTrip) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(QuatData::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(QuatData::RegisterReflection(refReg).IsOk());
 
     QuatData original;
     original.rotation = math::Quat{0.1f, 0.2f, 0.3f, 0.4f};
@@ -363,33 +363,33 @@ static void TestQuatRoundTrip() {
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&original, QuatData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&original, QuatData::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     serial::BinaryReader reader(typeRegistry);
-    assert(reader.BeginDocument(data).IsOk());
-    assert(reader.GetObjectCount() == 1);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.GetObjectCount() == 1);
 
     QuatData restored;
-    assert(reader.ReadObject(&restored, QuatData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&restored, QuatData::StaticTypeHash()).IsOk());
 
-    assert(restored.rotation.x == original.rotation.x);
-    assert(restored.rotation.y == original.rotation.y);
-    assert(restored.rotation.z == original.rotation.z);
-    assert(restored.rotation.w == original.rotation.w);
-    assert(restored.scalar == original.scalar);
+    ASSERT_TRUE(restored.rotation.x == original.rotation.x);
+    ASSERT_TRUE(restored.rotation.y == original.rotation.y);
+    ASSERT_TRUE(restored.rotation.z == original.rotation.z);
+    ASSERT_TRUE(restored.rotation.w == original.rotation.w);
+    ASSERT_TRUE(restored.scalar == original.scalar);
 }
 
 // Test 11: HasReadAllObjects detects unread payload before checksum
-static void TestUnreadPayloadDetected() {
+TEST(BinaryReader, UnreadPayloadDetected) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(TestData::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(TestData::RegisterReflection(refReg).IsOk());
 
     TestData original{7, 8.0f, "Payload"};
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    assert(writer.WriteObject(&original, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(writer.WriteObject(&original, TestData::StaticTypeHash()).IsOk());
     auto data = writer.EndDocument();
 
     const auto checksumOffset = data.size() - sizeof(std::uint64_t);
@@ -397,26 +397,10 @@ static void TestUnreadPayloadDetected() {
     WriteU64LE(data, data.size() - sizeof(std::uint64_t), ComputeChecksum(data));
 
     serial::BinaryReader reader(typeRegistry);
-    assert(reader.BeginDocument(data).IsOk());
-    assert(reader.ValidateChecksum().IsOk());
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.ValidateChecksum().IsOk());
 
     TestData restored;
-    assert(reader.ReadObject(&restored, TestData::StaticTypeHash()).IsOk());
-    assert(!reader.HasReadAllObjects());
-}
-
-int main() {
-    TestRoundTrip();
-    TestChecksumValid();
-    TestMagicMismatch();
-    TestTypeHashNotRegistered();
-    TestEmptyData();
-    TestMultipleObjects();
-    TestHugeTypeCountRejected();
-    TestTransientPropertySkipped();
-    TestObjectPayloadCannotConsumeFooter();
-    TestQuatRoundTrip();
-    TestUnreadPayloadDetected();
-
-    return 0;
+    ASSERT_TRUE(reader.ReadObject(&restored, TestData::StaticTypeHash()).IsOk());
+    ASSERT_TRUE(!reader.HasReadAllObjects());
 }

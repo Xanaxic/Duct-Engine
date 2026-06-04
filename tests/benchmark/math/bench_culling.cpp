@@ -2,10 +2,12 @@
 
 #include "engine/core/math/math.h"
 
+#include <gtest/gtest.h>
+
 #include <cstdint>
 #include <vector>
 
-int main() {
+TEST(CullingBenchmark, PrintsTiming) {
     using duct::math::AABB;
     using duct::math::CullAABBs;
     using duct::math::CullSpheres;
@@ -64,6 +66,4 @@ int main() {
         return cs;
     });
     duct::bench::PrintResult("CullSpheres 10K", sphereResult);
-
-    return 0;
 }

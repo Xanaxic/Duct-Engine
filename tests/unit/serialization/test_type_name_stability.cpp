@@ -14,13 +14,13 @@
 // value for the same types as hardcoded integer literals, so that drift in the
 // hash FUNCTION itself (not just the name string) is caught.
 
-#include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
 #include "engine/serialization/reflection_registry.h"
 
-#include <cassert>
 #include <cstdint>
+#include <gtest/gtest.h>
 #include <string_view>
 
 // ── Compile-time name stability checks ──────────────────────────────────────
@@ -60,14 +60,16 @@ static_assert(
 //   duct::serial::StableTypeHash("new::qualified::Name")
 // and update the constant below.
 
-static void TestTypeHashGoldenBytes() {
+TEST(TypeNameStability, TypeHashGoldenBytes) {
     // Hardcoded FNV-1a 64-bit golden values for the stable type names. These are
     // literals on purpose: if the hash FUNCTION changes, StaticTypeHash() shifts
     // but these constants do not, so the assert fails — which is the point.
     // To update after an intentional rename (+ kBinaryFormatVersion bump), run:
     //   python tools/... or compute FNV-1a of the new name and paste the literal.
-    constexpr std::uint64_t kExpectedTransformHash    = 0x703AF49461C4D735ULL; // "duct::scene::Transform"
-    constexpr std::uint64_t kExpectedMeshRendererHash = 0x0794458E134074DDULL; // "duct::scene::MeshRenderer"
+    constexpr std::uint64_t kExpectedTransformHash =
+        0x703AF49461C4D735ULL; // "duct::scene::Transform"
+    constexpr std::uint64_t kExpectedMeshRendererHash =
+        0x0794458E134074DDULL; // "duct::scene::MeshRenderer"
     constexpr std::uint64_t kExpectedDirectionalLightHash =
         0x48D47C4D111C5CABULL; // "duct::scene::DirectionalLight"
 
@@ -80,25 +82,20 @@ static void TestTypeHashGoldenBytes() {
                   duct::serial::StableTypeHash("duct::scene::DirectionalLight"));
 
     // Verify the runtime hash matches the hardcoded expectation.
-    assert(duct::scene::Transform::StaticTypeHash() == kExpectedTransformHash);
-    assert(duct::scene::MeshRenderer::StaticTypeHash() == kExpectedMeshRendererHash);
-    assert(duct::scene::DirectionalLight::StaticTypeHash() == kExpectedDirectionalLightHash);
+    ASSERT_TRUE(duct::scene::Transform::StaticTypeHash() == kExpectedTransformHash);
+    ASSERT_TRUE(duct::scene::MeshRenderer::StaticTypeHash() == kExpectedMeshRendererHash);
+    ASSERT_TRUE(duct::scene::DirectionalLight::StaticTypeHash() == kExpectedDirectionalLightHash);
 
     // Verify the name strings themselves are stable.
-    assert(duct::scene::Transform::StaticTypeName() == "duct::scene::Transform");
-    assert(duct::scene::MeshRenderer::StaticTypeName() == "duct::scene::MeshRenderer");
-    assert(duct::scene::DirectionalLight::StaticTypeName() == "duct::scene::DirectionalLight");
+    ASSERT_TRUE(duct::scene::Transform::StaticTypeName() == "duct::scene::Transform");
+    ASSERT_TRUE(duct::scene::MeshRenderer::StaticTypeName() == "duct::scene::MeshRenderer");
+    ASSERT_TRUE(duct::scene::DirectionalLight::StaticTypeName() == "duct::scene::DirectionalLight");
 
     // Verify hashes are non-zero and distinct.
-    assert(kExpectedTransformHash != 0);
-    assert(kExpectedMeshRendererHash != 0);
-    assert(kExpectedDirectionalLightHash != 0);
-    assert(kExpectedTransformHash != kExpectedMeshRendererHash);
-    assert(kExpectedTransformHash != kExpectedDirectionalLightHash);
-    assert(kExpectedMeshRendererHash != kExpectedDirectionalLightHash);
-}
-
-int main() {
-    TestTypeHashGoldenBytes();
-    return 0;
+    ASSERT_TRUE(kExpectedTransformHash != 0);
+    ASSERT_TRUE(kExpectedMeshRendererHash != 0);
+    ASSERT_TRUE(kExpectedDirectionalLightHash != 0);
+    ASSERT_TRUE(kExpectedTransformHash != kExpectedMeshRendererHash);
+    ASSERT_TRUE(kExpectedTransformHash != kExpectedDirectionalLightHash);
+    ASSERT_TRUE(kExpectedMeshRendererHash != kExpectedDirectionalLightHash);
 }

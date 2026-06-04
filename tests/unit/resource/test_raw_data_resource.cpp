@@ -2,9 +2,9 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/raw_data.h"
 
-#include <cassert>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <string>
 #include <utility>
 
@@ -31,10 +31,10 @@ static void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir) {
     mount.virtualRoot = "/test/";
     mount.physicalRoot = tempDir;
     auto result = vfs.Mount(mount);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
-static void TestRawDataLoadAndVerifyContent() {
+TEST(RawDataResource, RawDataLoadAndVerifyContent) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "hello.txt", "Hello, RawData!");
 
@@ -43,21 +43,20 @@ static void TestRawDataLoadAndVerifyContent() {
 
     duct::resource::ResourceRegistry registry(vfs);
     auto result = registry.Load<duct::resource::RawData>("/test/hello.txt");
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto handle = std::move(result).Unwrap();
 
     auto getResult = registry.Get<duct::resource::RawData>(handle);
-    assert(getResult.IsOk());
+    EXPECT_TRUE(getResult.IsOk());
     auto& rawData = std::move(getResult).Unwrap().get();
 
-    std::string content(reinterpret_cast<const char*>(rawData.GetData().data()),
-                        rawData.GetSize());
-    assert(content == "Hello, RawData!");
+    std::string content(reinterpret_cast<const char*>(rawData.GetData().data()), rawData.GetSize());
+    EXPECT_TRUE(content == "Hello, RawData!");
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRawDataLoadUnloadReload() {
+TEST(RawDataResource, RawDataLoadUnloadReload) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "reload.bin", "data for reload");
 
@@ -68,53 +67,43 @@ static void TestRawDataLoadUnloadReload() {
 
     // First load.
     auto r1 = registry.Load<duct::resource::RawData>("/test/reload.bin");
-    assert(r1.IsOk());
+    EXPECT_TRUE(r1.IsOk());
     auto h1 = std::move(r1).Unwrap();
 
     auto g1 = registry.Get<duct::resource::RawData>(h1);
-    assert(g1.IsOk());
+    EXPECT_TRUE(g1.IsOk());
 
     // Unload.
     auto u1 = registry.Unload<duct::resource::RawData>(h1);
-    assert(u1.IsOk());
+    EXPECT_TRUE(u1.IsOk());
 
     // Reload same path — should work (slot reuse).
     auto r2 = registry.Load<duct::resource::RawData>("/test/reload.bin");
-    assert(r2.IsOk());
+    EXPECT_TRUE(r2.IsOk());
     auto h2 = std::move(r2).Unwrap();
 
     auto g2 = registry.Get<duct::resource::RawData>(h2);
-    assert(g2.IsOk());
+    EXPECT_TRUE(g2.IsOk());
     auto& rawData = std::move(g2).Unwrap().get();
-    std::string content(reinterpret_cast<const char*>(rawData.GetData().data()),
-                        rawData.GetSize());
-    assert(content == "data for reload");
+    std::string content(reinterpret_cast<const char*>(rawData.GetData().data()), rawData.GetSize());
+    EXPECT_TRUE(content == "data for reload");
 
     RemoveTempDir(tempDir);
 }
 
-static void TestRawDataLoadMissingFile() {
+TEST(RawDataResource, RawDataLoadMissingFile) {
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry(vfs);
 
     auto result = registry.Load<duct::resource::RawData>("/no/such/file.bin");
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::ResourceNotFound);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::ResourceNotFound);
 }
 
-static void TestRawDataTraits() {
+TEST(RawDataResource, RawDataTraits) {
     auto hash = duct::resource::ResourceTraits<duct::resource::RawData>::GetTypeHash();
-    assert(hash == duct::resource::ResourceTypeHash("duct.resource.RawData"));
+    EXPECT_TRUE(hash == duct::resource::ResourceTypeHash("duct.resource.RawData"));
 
     auto name = duct::resource::ResourceTraits<duct::resource::RawData>::GetTypeName();
-    assert(name == "duct.resource.RawData");
-}
-
-int main() {
-    TestRawDataLoadAndVerifyContent();
-    TestRawDataLoadUnloadReload();
-    TestRawDataLoadMissingFile();
-    TestRawDataTraits();
-
-    return 0;
+    EXPECT_TRUE(name == "duct.resource.RawData");
 }

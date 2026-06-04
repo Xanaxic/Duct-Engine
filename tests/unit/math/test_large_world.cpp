@@ -1,10 +1,10 @@
 #include "engine/core/math/math.h"
 
-#include <cassert>
 #include <cmath>
+#include <gtest/gtest.h>
 #include <limits>
 
-int main() {
+TEST(LargeWorld, CoversBehavior) {
     using duct::math::double3;
     using duct::math::RebaseOrigin;
     using duct::math::ToRelativeFloat;
@@ -20,25 +20,26 @@ int main() {
     // World → relative → world round-trip
     double3 world{1000000.5, 50.0, 1000000.25};
     auto relative = ToRelativeFloat(world, origin);
-    assert(std::abs(relative.x - 0.5F) < 1e-4F);
-    assert(std::abs(relative.y - 50.0F) < 1e-4F);
-    assert(std::abs(relative.z - 0.25F) < 1e-4F);
+    EXPECT_TRUE(std::abs(relative.x - 0.5F) < 1e-4F);
+    EXPECT_TRUE(std::abs(relative.y - 50.0F) < 1e-4F);
+    EXPECT_TRUE(std::abs(relative.z - 0.25F) < 1e-4F);
 
     auto roundTrip = ToWorldDouble(relative, origin);
-    assert(std::abs(roundTrip.x - world.x) < 1e-3);
-    assert(std::abs(roundTrip.y - world.y) < 1e-3);
-    assert(std::abs(roundTrip.z - world.z) < 1e-3);
+    EXPECT_TRUE(std::abs(roundTrip.x - world.x) < 1e-3);
+    EXPECT_TRUE(std::abs(roundTrip.y - world.y) < 1e-3);
+    EXPECT_TRUE(std::abs(roundTrip.z - world.z) < 1e-3);
 
     // RebaseOrigin
     auto newOrigin = RebaseOrigin({2000000.0, 0.0, 2000000.0});
     auto relocated = ToRelativeFloat(world, newOrigin);
-    assert(relocated.x < 0.0F); // now relative to a further origin
+    EXPECT_TRUE(relocated.x < 0.0F); // now relative to a further origin
 
-    assert(TryToRelativeFloat(double3{50000000.0, 0.0, 0.0}, WorldOrigin{}).IsErr());
-    assert(TryToRelativeFloat(double3{std::numeric_limits<double>::infinity(), 0.0, 0.0}, origin)
-               .IsErr());
-    assert(TryToWorldDouble({std::numeric_limits<float>::infinity(), 0.0F, 0.0F}, origin).IsErr());
-    assert(TryRebaseOrigin(double3{0.0, std::numeric_limits<double>::quiet_NaN(), 0.0}).IsErr());
-
-    return 0;
+    EXPECT_TRUE(TryToRelativeFloat(double3{50000000.0, 0.0, 0.0}, WorldOrigin{}).IsErr());
+    EXPECT_TRUE(
+        TryToRelativeFloat(double3{std::numeric_limits<double>::infinity(), 0.0, 0.0}, origin)
+            .IsErr());
+    EXPECT_TRUE(
+        TryToWorldDouble({std::numeric_limits<float>::infinity(), 0.0F, 0.0F}, origin).IsErr());
+    EXPECT_TRUE(
+        TryRebaseOrigin(double3{0.0, std::numeric_limits<double>::quiet_NaN(), 0.0}).IsErr());
 }

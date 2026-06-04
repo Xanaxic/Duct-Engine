@@ -9,10 +9,10 @@
 #include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
 
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <vector>
 
 using namespace duct;
@@ -33,48 +33,48 @@ namespace {
 // Build a valid v2 blob for one CsumTestData object.
 auto MakeValidBlob(core::TypeRegistry& reg) -> std::vector<std::byte> {
     serial::ReflectionRegistry refReg(reg);
-    assert(CsumTestData::RegisterReflection(refReg).IsOk());
+    EXPECT_TRUE(CsumTestData::RegisterReflection(refReg).IsOk());
 
     CsumTestData obj;
     obj.value = 0x12345678;
 
     serial::BinaryWriter writer(reg);
     writer.BeginDocument();
-    assert(writer.WriteObject(&obj, CsumTestData::StaticTypeHash()).IsOk());
+    EXPECT_TRUE(writer.WriteObject(&obj, CsumTestData::StaticTypeHash()).IsOk());
     auto blob = writer.EndDocument();
-    assert(!blob.empty());
+    EXPECT_TRUE(!blob.empty());
     return blob;
 }
 
 } // namespace
 
 // Test A2-a: Flipping one byte in the payload must cause CRC validation to fail.
-static void TestCrcRejectsBitFlip() {
+TEST(ChecksumAndVersion, CrcRejectsBitFlip) {
     core::TypeRegistry reg;
     auto blob = MakeValidBlob(reg);
 
     // Sanity: unmodified blob passes.
     {
         serial::BinaryReader reader(reg);
-        assert(reader.BeginDocument(blob).IsOk());
-        assert(reader.ValidateChecksum().IsOk());
+        ASSERT_TRUE(reader.BeginDocument(blob).IsOk());
+        ASSERT_TRUE(reader.ValidateChecksum().IsOk());
     }
 
     // Flip one byte in the middle of the payload (well past the header).
     const std::size_t flipOffset = sizeof(serial::BinaryHeader) + 4;
-    assert(flipOffset < blob.size() - 8); // must be inside payload, not footer
+    ASSERT_TRUE(flipOffset < blob.size() - 8); // must be inside payload, not footer
     blob[flipOffset] ^= std::byte{0x01};
 
     serial::BinaryReader reader(reg);
-    assert(reader.BeginDocument(blob).IsOk()); // header is still valid
+    ASSERT_TRUE(reader.BeginDocument(blob).IsOk()); // header is still valid
     auto res = reader.ValidateChecksum();
-    assert(res.IsErr());
-    assert(res.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(res.IsErr());
+    ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
 }
 
 // Test A2-b: A file with version field != kBinaryFormatVersion must return
 // SchemaVersionMismatch from BeginDocument(), not fall through to CRC validation.
-static void TestVersionMismatchReturnsSchemaError() {
+TEST(ChecksumAndVersion, VersionMismatchReturnsSchemaError) {
     core::TypeRegistry reg;
     auto blob = MakeValidBlob(reg);
 
@@ -87,12 +87,12 @@ static void TestVersionMismatchReturnsSchemaError() {
 
     serial::BinaryReader reader(reg);
     auto res = reader.BeginDocument(blob);
-    assert(res.IsErr());
-    assert(res.GetError() == ErrorCode::SchemaVersionMismatch);
+    ASSERT_TRUE(res.IsErr());
+    ASSERT_TRUE(res.GetError() == ErrorCode::SchemaVersionMismatch);
 }
 
 // Test A2-c: A file with a future version also returns SchemaVersionMismatch.
-static void TestFutureVersionReturnsSchemaError() {
+TEST(ChecksumAndVersion, FutureVersionReturnsSchemaError) {
     core::TypeRegistry reg;
     auto blob = MakeValidBlob(reg);
 
@@ -104,13 +104,6 @@ static void TestFutureVersionReturnsSchemaError() {
 
     serial::BinaryReader reader(reg);
     auto res = reader.BeginDocument(blob);
-    assert(res.IsErr());
-    assert(res.GetError() == ErrorCode::SchemaVersionMismatch);
-}
-
-int main() {
-    TestCrcRejectsBitFlip();
-    TestVersionMismatchReturnsSchemaError();
-    TestFutureVersionReturnsSchemaError();
-    return 0;
+    ASSERT_TRUE(res.IsErr());
+    ASSERT_TRUE(res.GetError() == ErrorCode::SchemaVersionMismatch);
 }

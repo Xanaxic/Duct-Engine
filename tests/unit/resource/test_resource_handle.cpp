@@ -1,59 +1,59 @@
-#include "engine/resource/resource_handle.h"
 #include "engine/resource/resource_base.h"
+#include "engine/resource/resource_handle.h"
 #include "engine/resource/resource_traits.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 #include <utility>
 
 // --- ResourceHandle tests ---
 
-static void TestResourceHandleNull() {
+TEST(ResourceHandle, ResourceHandleNull) {
     duct::resource::ResourceHandle<int> h;
-    assert(h.IsNull());
-    assert(h.index == 0);
-    assert(h.generation == 0);
+    EXPECT_TRUE(h.IsNull());
+    EXPECT_TRUE(h.index == 0);
+    EXPECT_TRUE(h.generation == 0);
 }
 
-static void TestResourceHandleNullStatic() {
+TEST(ResourceHandle, ResourceHandleNullStatic) {
     auto h = duct::resource::ResourceHandle<int>::Null();
-    assert(h.IsNull());
-    assert(h.index == 0);
-    assert(h.generation == 0);
+    EXPECT_TRUE(h.IsNull());
+    EXPECT_TRUE(h.index == 0);
+    EXPECT_TRUE(h.generation == 0);
 }
 
-static void TestResourceHandleEquality() {
+TEST(ResourceHandle, ResourceHandleEquality) {
     duct::resource::ResourceHandle<int> a{1, 2};
     duct::resource::ResourceHandle<int> b{1, 2};
     duct::resource::ResourceHandle<int> c{1, 3};
     duct::resource::ResourceHandle<int> d{2, 2};
 
-    assert(a == b);
-    assert(a != c);
-    assert(a != d);
-    assert(!(a != b));
+    EXPECT_TRUE(a == b);
+    EXPECT_TRUE(a != c);
+    EXPECT_TRUE(a != d);
+    EXPECT_TRUE(!(a != b));
 }
 
-static void TestResourceHandleTypeSafety() {
+TEST(ResourceHandle, ResourceHandleTypeSafety) {
     duct::resource::ResourceHandle<int> hi{1, 1};
     duct::resource::ResourceHandle<float> hf{1, 1};
 
-    assert(hi.index == hf.index);
-    assert(hi.generation == hf.generation);
+    EXPECT_TRUE(hi.index == hf.index);
+    EXPECT_TRUE(hi.generation == hf.generation);
     (void)hi;
     (void)hf;
 }
 
-static void TestResourceHandleHash() {
+TEST(ResourceHandle, ResourceHandleHash) {
     duct::resource::ResourceHandle<int> a{1, 2};
     duct::resource::ResourceHandle<int> b{1, 3};
     duct::resource::ResourceHandle<int> c{2, 2};
     duct::resource::ResourceHandle<int> d{3, 5};
 
     duct::resource::ResourceHandle<int>::Hash hasher;
-    assert(hasher(a) != hasher(b));
-    assert(hasher(a) != hasher(c));
-    assert(hasher(b) != hasher(c));
-    assert(hasher(c) != hasher(d));
+    EXPECT_TRUE(hasher(a) != hasher(b));
+    EXPECT_TRUE(hasher(a) != hasher(c));
+    EXPECT_TRUE(hasher(b) != hasher(c));
+    EXPECT_TRUE(hasher(c) != hasher(d));
 }
 
 // --- Test resource type for ResourceTraits ---
@@ -79,76 +79,53 @@ auto duct::resource::ResourceTraits<TestResource>::LoadFromBytes(
 
 // --- ResourceBase tests (public API only) ---
 
-static void TestResourceBaseTypeHash() {
+TEST(ResourceHandle, ResourceBaseTypeHash) {
     TestResource r;
-    assert(r.GetTypeHash() ==
-           duct::resource::ResourceTraits<TestResource>::GetTypeHash());
-    assert(r.GetTypeHash() ==
-           duct::resource::ResourceTypeHash("test.resource.TestResource"));
-    assert(r.GetTypeHash() !=
-           duct::resource::ResourceTypeHash("test.resource.OtherType"));
+    EXPECT_TRUE(r.GetTypeHash() == duct::resource::ResourceTraits<TestResource>::GetTypeHash());
+    EXPECT_TRUE(r.GetTypeHash() == duct::resource::ResourceTypeHash("test.resource.TestResource"));
+    EXPECT_TRUE(r.GetTypeHash() != duct::resource::ResourceTypeHash("test.resource.OtherType"));
 }
 
-static void TestResourceBaseDefaultState() {
+TEST(ResourceHandle, ResourceBaseDefaultState) {
     TestResource r;
-    assert(r.GetState() == duct::resource::ResourceState::NotLoaded);
-    assert(r.GetRefCount() == 0);
-    assert(!r.IsReady());
+    EXPECT_TRUE(r.GetState() == duct::resource::ResourceState::NotLoaded);
+    EXPECT_TRUE(r.GetRefCount() == 0);
+    EXPECT_TRUE(!r.IsReady());
 }
 
-static void TestResourceBaseMoveConstruction() {
+TEST(ResourceHandle, ResourceBaseMoveConstruction) {
     TestResource original(42);
-    assert(original.value == 42);
+    EXPECT_TRUE(original.value == 42);
 
     TestResource moved(std::move(original));
-    assert(moved.GetTypeHash() ==
-           duct::resource::ResourceTraits<TestResource>::GetTypeHash());
-    assert(moved.GetState() == duct::resource::ResourceState::NotLoaded);
-    assert(moved.GetRefCount() == 0);
-    assert(!moved.IsReady());
-    assert(moved.value == 42);
+    EXPECT_TRUE(moved.GetTypeHash() == duct::resource::ResourceTraits<TestResource>::GetTypeHash());
+    EXPECT_TRUE(moved.GetState() == duct::resource::ResourceState::NotLoaded);
+    EXPECT_TRUE(moved.GetRefCount() == 0);
+    EXPECT_TRUE(!moved.IsReady());
+    EXPECT_TRUE(moved.value == 42);
 }
 
-static void TestResourceBaseNoCopy() {
+TEST(ResourceHandle, ResourceBaseNoCopy) {
     TestResource r;
     (void)r;
 }
 
 // --- ResourceTraits tests ---
 
-static void TestResourceTraitsTypeHash() {
+TEST(ResourceHandle, ResourceTraitsTypeHash) {
     auto hash1 = duct::resource::ResourceTraits<TestResource>::GetTypeHash();
     auto hash2 = duct::resource::ResourceTraits<TestResource>::GetTypeHash();
-    assert(hash1 == hash2);
-    assert(hash1 != 0);
+    EXPECT_TRUE(hash1 == hash2);
+    EXPECT_TRUE(hash1 != 0);
 }
 
-static void TestResourceTraitsTypeName() {
+TEST(ResourceHandle, ResourceTraitsTypeName) {
     auto name = duct::resource::ResourceTraits<TestResource>::GetTypeName();
-    assert(name == "test.resource.TestResource");
+    EXPECT_TRUE(name == "test.resource.TestResource");
 }
 
-static void TestResourceTypeHashConsistency() {
+TEST(ResourceHandle, ResourceTypeHashConsistency) {
     auto fromTraits = duct::resource::ResourceTraits<TestResource>::GetTypeHash();
     auto fromFn = duct::resource::ResourceTypeHash("test.resource.TestResource");
-    assert(fromTraits == fromFn);
-}
-
-int main() {
-    TestResourceHandleNull();
-    TestResourceHandleNullStatic();
-    TestResourceHandleEquality();
-    TestResourceHandleTypeSafety();
-    TestResourceHandleHash();
-
-    TestResourceBaseTypeHash();
-    TestResourceBaseDefaultState();
-    TestResourceBaseMoveConstruction();
-    TestResourceBaseNoCopy();
-
-    TestResourceTraitsTypeHash();
-    TestResourceTraitsTypeName();
-    TestResourceTypeHashConsistency();
-
-    return 0;
+    EXPECT_TRUE(fromTraits == fromFn);
 }

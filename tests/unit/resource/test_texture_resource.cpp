@@ -1,56 +1,48 @@
 #include "engine/resource/resource_types/texture_resource.h"
 
-#include <cassert>
 #include <cstddef>
+#include <gtest/gtest.h>
 #include <utility>
 #include <vector>
 
-static void TestTextureDefault() {
+TEST(TextureResource, TextureDefault) {
     duct::resource::TextureResource tex;
-    assert(tex.GetWidth() == 0);
-    assert(tex.GetHeight() == 0);
-    assert(tex.GetFormat() == duct::resource::TextureFormat::Unknown);
-    assert(tex.GetData().empty());
-    assert(tex.GetByteSize() == 0);
-    assert(tex.GetBytesPerPixel() == 0);
+    EXPECT_TRUE(tex.GetWidth() == 0);
+    EXPECT_TRUE(tex.GetHeight() == 0);
+    EXPECT_TRUE(tex.GetFormat() == duct::resource::TextureFormat::Unknown);
+    EXPECT_TRUE(tex.GetData().empty());
+    EXPECT_TRUE(tex.GetByteSize() == 0);
+    EXPECT_TRUE(tex.GetBytesPerPixel() == 0);
 }
 
-static void TestTextureParameterized() {
+TEST(TextureResource, TextureParameterized) {
     // 2x2 RGBA8 texture: 2 * 2 * 4 = 16 bytes
     std::vector<std::byte> pixels(16, std::byte{0xFF});
     duct::resource::TextureResource tex(2, 2, duct::resource::TextureFormat::R8G8B8A8_UNorm,
                                         std::move(pixels));
 
-    assert(tex.GetWidth() == 2);
-    assert(tex.GetHeight() == 2);
-    assert(tex.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_UNorm);
-    assert(tex.GetByteSize() == 16);
-    assert(tex.GetBytesPerPixel() == 4);
-    assert(tex.GetData().size() == 16);
+    EXPECT_TRUE(tex.GetWidth() == 2);
+    EXPECT_TRUE(tex.GetHeight() == 2);
+    EXPECT_TRUE(tex.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_UNorm);
+    EXPECT_TRUE(tex.GetByteSize() == 16);
+    EXPECT_TRUE(tex.GetBytesPerPixel() == 4);
+    EXPECT_TRUE(tex.GetData().size() == 16);
 }
 
-static void TestTextureSRGB() {
+TEST(TextureResource, TextureSRGB) {
     std::vector<std::byte> pixels(64, std::byte{0x80}); // 4x4 * 4 = 64
     duct::resource::TextureResource tex(4, 4, duct::resource::TextureFormat::R8G8B8A8_SRGB,
                                         std::move(pixels));
 
-    assert(tex.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
-    assert(tex.GetBytesPerPixel() == 4);
-    assert(tex.GetByteSize() == 64);
+    EXPECT_TRUE(tex.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
+    EXPECT_TRUE(tex.GetBytesPerPixel() == 4);
+    EXPECT_TRUE(tex.GetByteSize() == 64);
 }
 
-static void TestTextureLoadFromBytesError() {
+TEST(TextureResource, TextureLoadFromBytesError) {
     std::byte dummy[1] = {};
     auto result =
         duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(dummy);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
-}
-
-int main() {
-    TestTextureDefault();
-    TestTextureParameterized();
-    TestTextureSRGB();
-    TestTextureLoadFromBytesError();
-    return 0;
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }

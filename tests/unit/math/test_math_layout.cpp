@@ -1,12 +1,12 @@
 #include "engine/core/math/math.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 #include <type_traits>
 
-#define STATIC_ASSERT_LAYOUT(T, expectedSize, expectedAlign) \
-    static_assert(sizeof(T) == (expectedSize), "sizeof(" #T ") mismatch"); \
-    static_assert(alignof(T) == (expectedAlign), "alignof(" #T ") mismatch"); \
-    static_assert(std::is_standard_layout_v<T>, #T " must be standard_layout"); \
+#define STATIC_ASSERT_LAYOUT(T, expectedSize, expectedAlign)                                       \
+    static_assert(sizeof(T) == (expectedSize), "sizeof(" #T ") mismatch");                         \
+    static_assert(alignof(T) == (expectedAlign), "alignof(" #T ") mismatch");                      \
+    static_assert(std::is_standard_layout_v<T>, #T " must be standard_layout");                    \
     static_assert(std::is_trivially_copyable_v<T>, #T " must be trivially_copyable")
 
 // clang-format off
@@ -46,9 +46,8 @@ STATIC_ASSERT_LAYOUT(duct::math::TRSDecomposition, 56, 4);
 
 // clang-format on
 
-int main() {
+TEST(MathLayout, CoversBehavior) {
     // Runtime verification that static_asserts don't drift.
     // If any static_assert above fires, this test won't compile.
     // If sizes change, update the expected values above.
-    return 0;
 }

@@ -119,6 +119,9 @@ option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS
 include(CompilerWarnings)
 include(DuctPrecompiledHeaders)
 include(DuctRuntimeDlls)
+if(DUCT_ENABLE_TESTS)
+    include(DuctTests)
+endif()
 
 if(WIN32)
     enable_language(RC)

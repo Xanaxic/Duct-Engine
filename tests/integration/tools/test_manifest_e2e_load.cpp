@@ -10,28 +10,45 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "tests/shared/temp_dir.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
-#include "tests/shared/temp_dir.h"
+
+#include <gtest/gtest.h>
 
 #include <algorithm>
+
 #include <array>
-#include <cassert>
+
 #include <cstdint>
+
 #include <cstdio>
+
+#include <cstdlib>
+
 #include <cstring>
+
 #include <filesystem>
+
 #include <fstream>
+
 #include <optional>
+
 #include <span>
+
 #include <string>
+
 #include <utility>
+
 #include <vector>
 
 #ifdef _WIN32
+
 #include <process.h>
 #else
+
 #include <sys/wait.h>
+
 #include <unistd.h>
 #endif
 
@@ -43,6 +60,23 @@ using MeshType = duct::resource::MeshResource;
 using TextureType = duct::resource::TextureResource;
 
 std::filesystem::path gImporterExe;
+
+auto ReadImporterExeEnv() -> std::string {
+#ifdef _WIN32
+    char* value = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&value, &length, "DUCT_TEST_IMPORTER_EXE") != 0 || value == nullptr) {
+        return {};
+    }
+
+    std::string result(value, length > 0 ? length - 1 : 0);
+    std::free(value);
+    return result;
+#else
+    const char* value = std::getenv("DUCT_TEST_IMPORTER_EXE");
+    return value != nullptr ? std::string(value) : std::string{};
+#endif
+}
 
 struct ImportedAssetSet {
     std::optional<duct::tests::TempDir> tempDir;
@@ -62,28 +96,28 @@ struct LoadedResourceSet {
 
 auto CreateTempDir() -> duct::tests::TempDir {
     auto result = duct::tests::TempDir::Create("e2eload");
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     return std::move(result).Unwrap();
 }
 
 auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
-    assert(file);
+    EXPECT_TRUE(file);
     const auto size = file.tellg();
-    assert(size >= 0);
+    EXPECT_TRUE(size >= 0);
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
     file.seekg(0);
     file.read(reinterpret_cast<char*>(bytes.data()), size);
-    assert(file.good());
+    EXPECT_TRUE(file.good());
     return bytes;
 }
 
 void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    assert(file);
+    EXPECT_TRUE(file);
     file.write(reinterpret_cast<const char*>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));
-    assert(file.good());
+    EXPECT_TRUE(file.good());
 }
 
 auto RunImporter(std::span<const std::string> args) -> int {
@@ -190,9 +224,9 @@ void WriteMinimalBmp(const std::filesystem::path& path, int width, int height, u
     }
 
     std::ofstream file(path, std::ios::out | std::ios::binary | std::ios::trunc);
-    assert(file);
+    EXPECT_TRUE(file);
     file.write(reinterpret_cast<const char*>(bmp.data()), static_cast<std::streamsize>(bmp.size()));
-    assert(file.good());
+    EXPECT_TRUE(file.good());
 }
 
 auto MakeTriangleBin() -> std::vector<std::byte> {
@@ -307,7 +341,7 @@ auto ImportTexturedGlb(std::string_view name, std::string_view vfsRoot) -> Impor
 
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(imported.glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
-    assert(RunImporter(imported.glbPath, imported.meshPath) == 0);
+    EXPECT_TRUE(RunImporter(imported.glbPath, imported.meshPath) == 0);
     return imported;
 }
 
@@ -322,7 +356,7 @@ auto ImportNoTextureGlb(std::string_view name, std::string_view vfsRoot) -> Impo
     imported.manifestVfsPath = imported.vfsRoot + "/" + std::string(name) + ".ductmanifest";
 
     WriteMinimalGlbNoTexture(imported.glbPath, {0.5f, 0.5f, 0.5f, 1.0f});
-    assert(RunImporter(imported.glbPath, imported.meshPath) == 0);
+    EXPECT_TRUE(RunImporter(imported.glbPath, imported.meshPath) == 0);
     return imported;
 }
 
@@ -330,14 +364,14 @@ void MountOutputDir(duct::io::VFS& vfs, const ImportedAssetSet& imported) {
     duct::io::MountDesc mountDesc;
     mountDesc.virtualRoot = imported.vfsRoot;
     mountDesc.physicalRoot = imported.outputDir;
-    assert(vfs.Mount(mountDesc).IsOk());
+    EXPECT_TRUE(vfs.Mount(mountDesc).IsOk());
 }
 
 auto LoadAndMount(const ImportedAssetSet& imported, duct::io::VFS& vfs,
                   duct::resource::AssetRegistry& assets) -> duct::resource::ManifestMountResult {
     auto mountResult =
         duct::asset_manifest_io::LoadAndMountManifest(vfs, assets, imported.manifestVfsPath);
-    assert(mountResult.IsOk());
+    EXPECT_TRUE(mountResult.IsOk());
     return std::move(mountResult).Unwrap();
 }
 
@@ -369,9 +403,9 @@ auto LoadMountedResource(duct::resource::ResourceRegistry& resources,
     -> duct::resource::ResourceHandle<T> {
     auto loadResult = duct::resource::LoadResourceNow<T>(
         resources, assets, duct::resource::ResourceLoadRequest::FromMountedAsset(mountedAsset));
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto handle = std::move(loadResult).Unwrap();
-    assert(!handle.IsNull());
+    EXPECT_TRUE(!handle.IsNull());
     return handle;
 }
 
@@ -382,9 +416,9 @@ auto LoadAllTexturedResources(duct::resource::ResourceRegistry& resources,
     const auto* meshAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Mesh, 0);
     const auto* textureAsset = FindMountedAsset(mountInfo, ManifestAssetKind::AlbedoTexture, 0);
     const auto* materialAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Material, 0);
-    assert(meshAsset != nullptr);
-    assert(textureAsset != nullptr);
-    assert(materialAsset != nullptr);
+    EXPECT_TRUE(meshAsset != nullptr);
+    EXPECT_TRUE(textureAsset != nullptr);
+    EXPECT_TRUE(materialAsset != nullptr);
 
     LoadedResourceSet loaded;
     loaded.mesh = LoadMountedResource<MeshType>(resources, assets, *meshAsset);
@@ -397,36 +431,36 @@ void VerifyTexturedResourceData(duct::resource::ResourceRegistry& resources,
                                 const LoadedResourceSet& loaded,
                                 duct::core::AssetId expectedTextureId) {
     auto meshResult = resources.Get<MeshType>(loaded.mesh);
-    assert(meshResult.IsOk());
+    EXPECT_TRUE(meshResult.IsOk());
     const auto& mesh = std::move(meshResult).Unwrap().get();
-    assert(mesh.GetVertexCount() >= 3);
-    assert(mesh.GetIndexCount() >= 3);
+    EXPECT_TRUE(mesh.GetVertexCount() >= 3);
+    EXPECT_TRUE(mesh.GetIndexCount() >= 3);
 
     auto textureResult = resources.Get<TextureType>(loaded.texture);
-    assert(textureResult.IsOk());
+    EXPECT_TRUE(textureResult.IsOk());
     const auto& texture = std::move(textureResult).Unwrap().get();
-    assert(texture.GetWidth() == 2);
-    assert(texture.GetHeight() == 2);
-    assert(texture.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
-    assert(texture.GetByteSize() > 0);
+    EXPECT_TRUE(texture.GetWidth() == 2);
+    EXPECT_TRUE(texture.GetHeight() == 2);
+    EXPECT_TRUE(texture.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
+    EXPECT_TRUE(texture.GetByteSize() > 0);
 
     auto materialResult = resources.Get<MaterialType>(loaded.material);
-    assert(materialResult.IsOk());
+    EXPECT_TRUE(materialResult.IsOk());
     const auto& material = std::move(materialResult).Unwrap().get();
-    assert(material.GetAlbedoMap().assetId == expectedTextureId);
+    EXPECT_TRUE(material.GetAlbedoMap().assetId == expectedTextureId);
 }
 
 void CorruptManifestDependencyToSecondTexture(const ImportedAssetSet& imported) {
     const auto manifestPath = duct::asset_importer::MakeManifestOutputPath(imported.meshPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(ReadBinaryFile(manifestPath));
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     auto textureIter = std::find_if(
         manifest.assets.begin(), manifest.assets.end(), [](const duct::resource::ManifestEntry& e) {
             return e.kind == ManifestAssetKind::AlbedoTexture && e.slot == 0;
         });
-    assert(textureIter != manifest.assets.end());
+    EXPECT_TRUE(textureIter != manifest.assets.end());
 
     duct::resource::ManifestEntry secondTexture = *textureIter;
     secondTexture.assetId = duct::core::GenerateAssetIdV4();
@@ -450,12 +484,12 @@ void CorruptManifestDependencyToSecondTexture(const ImportedAssetSet& imported) 
             break;
         }
     }
-    assert(rewiredDependency);
+    EXPECT_TRUE(rewiredDependency);
 
     manifest.assets.push_back(std::move(secondTexture));
 
     auto writeResult = duct::asset_manifest_io::WriteManifestToJson(manifest);
-    assert(writeResult.IsOk());
+    EXPECT_TRUE(writeResult.IsOk());
     auto bytes = std::move(writeResult).Unwrap();
     WriteBinaryFile(manifestPath, std::span<const std::byte>{bytes.data(), bytes.size()});
 }
@@ -469,15 +503,14 @@ void TestE1_FullPipelineImporterManifestMountLoad() {
     duct::resource::ResourceRegistry resources(vfs);
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
-    assert(mountInfo.registeredCount >= 3);
-    assert(mountInfo.assets.size() >= 3);
-    assert(!mountInfo.dependencies.empty());
+    EXPECT_TRUE(mountInfo.registeredCount >= 3);
+    EXPECT_TRUE(mountInfo.assets.size() >= 3);
+    EXPECT_TRUE(!mountInfo.dependencies.empty());
 
     const auto* textureAsset = FindMountedAsset(mountInfo, ManifestAssetKind::AlbedoTexture, 0);
-    assert(textureAsset != nullptr);
+    EXPECT_TRUE(textureAsset != nullptr);
     auto loaded = LoadAllTexturedResources(resources, assets, mountInfo);
     VerifyTexturedResourceData(resources, loaded, textureAsset->assetId);
-
 }
 
 void TestE2_MaterialTextureDependencyChain() {
@@ -491,19 +524,18 @@ void TestE2_MaterialTextureDependencyChain() {
     auto mountInfo = LoadAndMount(imported, vfs, assets);
     const auto* materialAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Material, 0);
     const auto* textureAsset = FindMountedAsset(mountInfo, ManifestAssetKind::AlbedoTexture, 0);
-    assert(materialAsset != nullptr);
-    assert(textureAsset != nullptr);
+    EXPECT_TRUE(materialAsset != nullptr);
+    EXPECT_TRUE(textureAsset != nullptr);
 
     const auto* dependency = FindAlbedoDependency(mountInfo, materialAsset->assetId);
-    assert(dependency != nullptr);
-    assert(dependency->toAssetId == textureAsset->assetId);
+    EXPECT_TRUE(dependency != nullptr);
+    EXPECT_TRUE(dependency->toAssetId == textureAsset->assetId);
 
     auto materialHandle = LoadMountedResource<MaterialType>(resources, assets, *materialAsset);
     auto materialResult = resources.Get<MaterialType>(materialHandle);
-    assert(materialResult.IsOk());
+    EXPECT_TRUE(materialResult.IsOk());
     const auto& material = std::move(materialResult).Unwrap().get();
-    assert(material.GetAlbedoMap().assetId == dependency->toAssetId);
-
+    EXPECT_TRUE(material.GetAlbedoMap().assetId == dependency->toAssetId);
 }
 
 void TestE3_ResolveRefFromLoadedMaterial() {
@@ -518,16 +550,15 @@ void TestE3_ResolveRefFromLoadedMaterial() {
     auto loaded = LoadAllTexturedResources(resources, assets, mountInfo);
 
     auto materialResult = resources.Get<MaterialType>(loaded.material);
-    assert(materialResult.IsOk());
+    EXPECT_TRUE(materialResult.IsOk());
     const auto& material = std::move(materialResult).Unwrap().get();
 
     const auto& albedoRef = material.GetAlbedoMap();
     auto resolveResult = duct::resource::ResolveRef<TextureType>(albedoRef, assets, resources);
-    assert(resolveResult.IsOk());
+    EXPECT_TRUE(resolveResult.IsOk());
     auto resolvedHandle = std::move(resolveResult).Unwrap();
-    assert(resolvedHandle == loaded.texture);
-    assert(albedoRef.GetCachedHandle() == loaded.texture);
-
+    EXPECT_TRUE(resolvedHandle == loaded.texture);
+    EXPECT_TRUE(albedoRef.GetCachedHandle() == loaded.texture);
 }
 
 void TestE4_NoTextureMaterial() {
@@ -539,19 +570,18 @@ void TestE4_NoTextureMaterial() {
     duct::resource::ResourceRegistry resources(vfs);
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
-    assert(FindMountedAsset(mountInfo, ManifestAssetKind::AlbedoTexture, 0) == nullptr);
-    assert(mountInfo.dependencies.empty());
+    EXPECT_TRUE(FindMountedAsset(mountInfo, ManifestAssetKind::AlbedoTexture, 0) == nullptr);
+    EXPECT_TRUE(mountInfo.dependencies.empty());
 
     const auto* materialAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Material, 0);
-    assert(materialAsset != nullptr);
+    EXPECT_TRUE(materialAsset != nullptr);
 
     auto materialHandle = LoadMountedResource<MaterialType>(resources, assets, *materialAsset);
     auto materialResult = resources.Get<MaterialType>(materialHandle);
-    assert(materialResult.IsOk());
+    EXPECT_TRUE(materialResult.IsOk());
     const auto& material = std::move(materialResult).Unwrap().get();
-    assert(material.GetAlbedoMap().IsNull());
-    assert(material.GetAlbedoMap().assetId.IsNull());
-
+    EXPECT_TRUE(material.GetAlbedoMap().IsNull());
+    EXPECT_TRUE(material.GetAlbedoMap().assetId.IsNull());
 }
 
 void TestE5_MountIdempotencyUnderLoad() {
@@ -564,34 +594,33 @@ void TestE5_MountIdempotencyUnderLoad() {
 
     auto firstMount = LoadAndMount(imported, vfs, assets);
     auto loaded = LoadAllTexturedResources(resources, assets, firstMount);
-    assert(resources.GetLoadedCount() == 3);
+    EXPECT_TRUE(resources.GetLoadedCount() == 3);
 
     auto secondMount = LoadAndMount(imported, vfs, assets);
-    assert(secondMount.registeredCount == 0);
-    assert(secondMount.alreadyPresentCount == firstMount.assets.size());
-    assert(secondMount.assets.size() == firstMount.assets.size());
+    EXPECT_TRUE(secondMount.registeredCount == 0);
+    EXPECT_TRUE(secondMount.alreadyPresentCount == firstMount.assets.size());
+    EXPECT_TRUE(secondMount.assets.size() == firstMount.assets.size());
 
     auto secondLoaded = LoadAllTexturedResources(resources, assets, secondMount);
-    assert(!secondLoaded.mesh.IsNull());
-    assert(!secondLoaded.texture.IsNull());
-    assert(!secondLoaded.material.IsNull());
-    assert(resources.IsValid<MeshType>(loaded.mesh));
-    assert(resources.IsValid<TextureType>(loaded.texture));
-    assert(resources.IsValid<MaterialType>(loaded.material));
-
+    EXPECT_TRUE(!secondLoaded.mesh.IsNull());
+    EXPECT_TRUE(!secondLoaded.texture.IsNull());
+    EXPECT_TRUE(!secondLoaded.material.IsNull());
+    EXPECT_TRUE(resources.IsValid<MeshType>(loaded.mesh));
+    EXPECT_TRUE(resources.IsValid<TextureType>(loaded.texture));
+    EXPECT_TRUE(resources.IsValid<MaterialType>(loaded.material));
 }
 
 void TestE6_DependencyDisagreementDetection() {
     auto imported = ImportTexturedGlb("disagree", "/assets");
     const auto manifestPath = duct::asset_importer::MakeManifestOutputPath(imported.meshPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(ReadBinaryFile(manifestPath));
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
     const auto textureIter = std::find_if(
         manifest.assets.begin(), manifest.assets.end(), [](const duct::resource::ManifestEntry& e) {
             return e.kind == ManifestAssetKind::AlbedoTexture && e.slot == 0;
         });
-    assert(textureIter != manifest.assets.end());
+    EXPECT_TRUE(textureIter != manifest.assets.end());
     const auto originalTextureId = textureIter->assetId;
     CorruptManifestDependencyToSecondTexture(imported);
 
@@ -602,18 +631,17 @@ void TestE6_DependencyDisagreementDetection() {
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
     const auto* materialAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Material, 0);
-    assert(materialAsset != nullptr);
+    EXPECT_TRUE(materialAsset != nullptr);
     const auto* dependency = FindAlbedoDependency(mountInfo, materialAsset->assetId);
-    assert(dependency != nullptr);
-    assert(dependency->toAssetId != originalTextureId);
+    EXPECT_TRUE(dependency != nullptr);
+    EXPECT_TRUE(dependency->toAssetId != originalTextureId);
 
     auto materialHandle = LoadMountedResource<MaterialType>(resources, assets, *materialAsset);
     auto materialResult = resources.Get<MaterialType>(materialHandle);
-    assert(materialResult.IsOk());
+    EXPECT_TRUE(materialResult.IsOk());
     const auto& material = std::move(materialResult).Unwrap().get();
-    assert(material.GetAlbedoMap().assetId == originalTextureId);
-    assert(material.GetAlbedoMap().assetId != dependency->toAssetId);
-
+    EXPECT_TRUE(material.GetAlbedoMap().assetId == originalTextureId);
+    EXPECT_TRUE(material.GetAlbedoMap().assetId != dependency->toAssetId);
 }
 
 void TestE7_FullLifecycle() {
@@ -626,22 +654,21 @@ void TestE7_FullLifecycle() {
 
     auto firstMount = LoadAndMount(imported, vfs, assets);
     auto loaded = LoadAllTexturedResources(resources, assets, firstMount);
-    assert(resources.GetLoadedCount() == 3);
+    EXPECT_TRUE(resources.GetLoadedCount() == 3);
 
-    assert(resources.Unload<MeshType>(loaded.mesh).IsOk());
-    assert(resources.Unload<TextureType>(loaded.texture).IsOk());
-    assert(resources.Unload<MaterialType>(loaded.material).IsOk());
-    assert(resources.GetLoadedCount() == 0);
+    EXPECT_TRUE(resources.Unload<MeshType>(loaded.mesh).IsOk());
+    EXPECT_TRUE(resources.Unload<TextureType>(loaded.texture).IsOk());
+    EXPECT_TRUE(resources.Unload<MaterialType>(loaded.material).IsOk());
+    EXPECT_TRUE(resources.GetLoadedCount() == 0);
 
     auto secondMount = LoadAndMount(imported, vfs, assets);
-    assert(secondMount.registeredCount == 0);
-    assert(secondMount.alreadyPresentCount == firstMount.assets.size());
+    EXPECT_TRUE(secondMount.registeredCount == 0);
+    EXPECT_TRUE(secondMount.alreadyPresentCount == firstMount.assets.size());
 
     auto secondLoaded = LoadAllTexturedResources(resources, assets, secondMount);
     const auto* textureAsset = FindMountedAsset(secondMount, ManifestAssetKind::AlbedoTexture, 0);
-    assert(textureAsset != nullptr);
+    EXPECT_TRUE(textureAsset != nullptr);
     VerifyTexturedResourceData(resources, secondLoaded, textureAsset->assetId);
-
 }
 
 void TestE8_TwoManifestsInOneRegistry() {
@@ -656,35 +683,33 @@ void TestE8_TwoManifestsInOneRegistry() {
 
     auto mountA = LoadAndMount(importedA, vfs, assets);
     auto mountB = LoadAndMount(importedB, vfs, assets);
-    assert(assets.GetEntryCount() == mountA.assets.size() + mountB.assets.size());
+    EXPECT_TRUE(assets.GetEntryCount() == mountA.assets.size() + mountB.assets.size());
 
     auto loadedA = LoadAllTexturedResources(resources, assets, mountA);
     auto loadedB = LoadAllTexturedResources(resources, assets, mountB);
-    assert(loadedA.mesh != loadedB.mesh);
-    assert(loadedA.texture != loadedB.texture);
-    assert(loadedA.material != loadedB.material);
+    EXPECT_TRUE(loadedA.mesh != loadedB.mesh);
+    EXPECT_TRUE(loadedA.texture != loadedB.texture);
+    EXPECT_TRUE(loadedA.material != loadedB.material);
 
     const auto* textureA = FindMountedAsset(mountA, ManifestAssetKind::AlbedoTexture, 0);
     const auto* textureB = FindMountedAsset(mountB, ManifestAssetKind::AlbedoTexture, 0);
-    assert(textureA != nullptr);
-    assert(textureB != nullptr);
+    EXPECT_TRUE(textureA != nullptr);
+    EXPECT_TRUE(textureB != nullptr);
     VerifyTexturedResourceData(resources, loadedA, textureA->assetId);
     VerifyTexturedResourceData(resources, loadedB, textureB->assetId);
-
 }
 
 } // namespace
 
-int main(int argc, char* argv[]) {
-    if (argc >= 2) {
-        gImporterExe = std::filesystem::path(argv[1]);
-        if (!std::filesystem::exists(gImporterExe)) {
-            std::printf("[SKIP] Importer binary not found: %s\n", argv[1]);
-            return 0;
-        }
-    } else {
-        std::printf("[SKIP] No importer binary provided (pass as argv[1])\n");
-        return 0;
+TEST(ManifestE2ELoadIntegration, LoadsImportedManifestResources) {
+    const std::string importerExe = ReadImporterExeEnv();
+    if (importerExe.empty()) {
+        GTEST_SKIP() << "DUCT_TEST_IMPORTER_EXE is not set";
+    }
+
+    gImporterExe = std::filesystem::path(importerExe);
+    if (!std::filesystem::exists(gImporterExe)) {
+        GTEST_SKIP() << "Importer binary not found: " << importerExe;
     }
 
     TestE1_FullPipelineImporterManifestMountLoad();
@@ -697,5 +722,4 @@ int main(int argc, char* argv[]) {
     TestE8_TwoManifestsInOneRegistry();
 
     std::printf("All manifest E2E load tests passed\n");
-    return 0;
 }

@@ -1,5 +1,5 @@
-#include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/artifact_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
@@ -8,26 +8,40 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
-#include "tests/shared/temp_dir.h"
+
+#include <gtest/gtest.h>
 
 #include <array>
-#include <cassert>
+
 #include <cstdint>
+
 #include <cstdio>
+
+#include <cstdlib>
+
 #include <cstring>
+
 #include <filesystem>
+
 #include <fstream>
+
 #include <span>
+
 #include <string>
+
 #include <vector>
 
 #ifdef _WIN32
+
 #include <process.h>
 #else
+
 #include <sys/wait.h>
+
 #include <unistd.h>
 #endif
 
@@ -35,21 +49,38 @@ namespace {
 
 std::filesystem::path gImporterExe;
 
+auto ReadImporterExeEnv() -> std::string {
+#ifdef _WIN32
+    char* value = nullptr;
+    std::size_t length = 0;
+    if (_dupenv_s(&value, &length, "DUCT_TEST_IMPORTER_EXE") != 0 || value == nullptr) {
+        return {};
+    }
+
+    std::string result(value, length > 0 ? length - 1 : 0);
+    std::free(value);
+    return result;
+#else
+    const char* value = std::getenv("DUCT_TEST_IMPORTER_EXE");
+    return value != nullptr ? std::string(value) : std::string{};
+#endif
+}
+
 auto CreateTempDir() -> duct::tests::TempDir {
     auto result = duct::tests::TempDir::Create("mfest");
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     return std::move(result).Unwrap();
 }
 
 auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
-    assert(file);
+    EXPECT_TRUE(file);
     const auto size = file.tellg();
-    assert(size >= 0);
+    EXPECT_TRUE(size >= 0);
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
     file.seekg(0);
     file.read(reinterpret_cast<char*>(bytes.data()), size);
-    assert(file.good());
+    EXPECT_TRUE(file.good());
     return bytes;
 }
 
@@ -172,9 +203,9 @@ void WriteMinimalBmp(const std::filesystem::path& path, int w, int h, unsigned c
     }
 
     std::ofstream f(path, std::ios::out | std::ios::binary | std::ios::trunc);
-    assert(f);
+    EXPECT_TRUE(f);
     f.write(reinterpret_cast<const char*>(bmp.data()), static_cast<std::streamsize>(bmp.size()));
-    assert(f.good());
+    EXPECT_TRUE(f.good());
 }
 
 // Triangle binary buffer
@@ -228,9 +259,9 @@ void WriteGlb(const std::filesystem::path& path, const std::string& json,
     glb.insert(glb.end(), bin.begin(), bin.end());
 
     std::ofstream f(path, std::ios::out | std::ios::binary | std::ios::trunc);
-    assert(f);
+    EXPECT_TRUE(f);
     f.write(reinterpret_cast<const char*>(glb.data()), static_cast<std::streamsize>(glb.size()));
-    assert(f.good());
+    EXPECT_TRUE(f.good());
 }
 
 void WriteMinimalGlbWithTexture(const std::filesystem::path& path, const std::string& textureUri,
@@ -295,7 +326,7 @@ auto LoadAssetDatabaseForMesh(const std::filesystem::path& meshPath)
     -> duct::asset_database::AssetDatabase {
     auto bytes = ReadBinaryFile(AssetDatabasePathForMesh(meshPath));
     auto parseResult = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     return std::move(parseResult).Unwrap();
 }
 
@@ -311,21 +342,20 @@ static void TestI1_ImporterProducesManifest() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     // All four output files must exist.
-    assert(std::filesystem::exists(meshPath));
+    EXPECT_TRUE(std::filesystem::exists(meshPath));
     auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
     auto manifestPath = ManifestPathForMesh(meshPath);
-    assert(std::filesystem::exists(texPath));
-    assert(std::filesystem::exists(matPath));
-    assert(std::filesystem::exists(manifestPath));
+    EXPECT_TRUE(std::filesystem::exists(texPath));
+    EXPECT_TRUE(std::filesystem::exists(matPath));
+    EXPECT_TRUE(std::filesystem::exists(manifestPath));
 
     // Manifest should be non-empty.
     auto manifestBytes = ReadBinaryFile(manifestPath);
-    assert(!manifestBytes.empty());
-
+    EXPECT_TRUE(!manifestBytes.empty());
 }
 
 // I2: Manifest parses successfully via ParseManifestFromJson
@@ -340,16 +370,15 @@ static void TestI2_ManifestParsesSuccessfully() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     auto manifestPath = ManifestPathForMesh(meshPath);
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
 
     auto manifest = std::move(parseResult).Unwrap();
-    assert(manifest.manifestVersion == 3);
-
+    EXPECT_TRUE(manifest.manifestVersion == 3);
 }
 
 // I3: Manifest contains expected assets with correct kinds
@@ -364,45 +393,47 @@ static void TestI3_ManifestContainsCorrectEntries() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     auto manifestPath = ManifestPathForMesh(meshPath);
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     // Must have at least mesh, texture, and one material.
-    assert(manifest.assets.size() >= 3);
+    EXPECT_TRUE(manifest.assets.size() >= 3);
 
     bool hasMesh = false, hasTexture = false, hasMaterialSlot0 = false;
     for (const auto& entry : manifest.assets) {
-        assert(!entry.assetId.IsNull());
-        assert(!entry.artifactId.IsNull());
-        assert(!entry.typeName.empty());
-        assert(!entry.path.empty());
+        EXPECT_TRUE(!entry.assetId.IsNull());
+        EXPECT_TRUE(!entry.artifactId.IsNull());
+        EXPECT_TRUE(!entry.typeName.empty());
+        EXPECT_TRUE(!entry.path.empty());
         if (entry.kind == duct::resource::ManifestAssetKind::Mesh) {
             hasMesh = true;
-            assert(entry.slot == 0);
-            assert(entry.typeName ==
-                   duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+            EXPECT_TRUE(entry.slot == 0);
+            EXPECT_TRUE(
+                entry.typeName ==
+                duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
         } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
             hasTexture = true;
-            assert(entry.slot == 0);
-            assert(entry.typeName ==
-                   duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+            EXPECT_TRUE(entry.slot == 0);
+            EXPECT_TRUE(
+                entry.typeName ==
+                duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
         } else if (entry.kind == duct::resource::ManifestAssetKind::Material) {
-            assert(entry.typeName ==
-                   duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+            EXPECT_TRUE(
+                entry.typeName ==
+                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
             if (entry.slot == 0) {
                 hasMaterialSlot0 = true;
             }
         }
     }
-    assert(hasMesh);
-    assert(hasTexture);
-    assert(hasMaterialSlot0);
-
+    EXPECT_TRUE(hasMesh);
+    EXPECT_TRUE(hasTexture);
+    EXPECT_TRUE(hasMaterialSlot0);
 }
 
 // I4: Mesh AssetId comes from the project asset database
@@ -417,12 +448,12 @@ static void TestI4_MeshAssetIdMatchesDatabase() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     auto manifestPath = ManifestPathForMesh(meshPath);
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     const duct::resource::ManifestEntry* meshEntry = nullptr;
@@ -432,19 +463,18 @@ static void TestI4_MeshAssetIdMatchesDatabase() {
             break;
         }
     }
-    assert(meshEntry != nullptr);
-    assert(meshEntry->slot == 0);
+    EXPECT_TRUE(meshEntry != nullptr);
+    EXPECT_TRUE(meshEntry->slot == 0);
 
     auto database = LoadAssetDatabaseForMesh(meshPath);
     bool foundDatabaseEntry = false;
     for (const auto& entry : database.GetEntries()) {
         if (entry.kind == duct::resource::ManifestAssetKind::Mesh && entry.slot == 0) {
             foundDatabaseEntry = true;
-            assert(entry.assetId == meshEntry->assetId);
+            EXPECT_TRUE(entry.assetId == meshEntry->assetId);
         }
     }
-    assert(foundDatabaseEntry);
-
+    EXPECT_TRUE(foundDatabaseEntry);
 }
 
 // I5: Texture AssetId comes from the project asset database
@@ -459,12 +489,12 @@ static void TestI5_TextureAssetIdMatchesDatabase() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     auto manifestPath = ManifestPathForMesh(meshPath);
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     const duct::resource::ManifestEntry* texEntry = nullptr;
@@ -474,19 +504,18 @@ static void TestI5_TextureAssetIdMatchesDatabase() {
             break;
         }
     }
-    assert(texEntry != nullptr);
-    assert(texEntry->slot == 0);
+    EXPECT_TRUE(texEntry != nullptr);
+    EXPECT_TRUE(texEntry->slot == 0);
 
     auto database = LoadAssetDatabaseForMesh(meshPath);
     bool foundDatabaseEntry = false;
     for (const auto& entry : database.GetEntries()) {
         if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture && entry.slot == 0) {
             foundDatabaseEntry = true;
-            assert(entry.assetId == texEntry->assetId);
+            EXPECT_TRUE(entry.assetId == texEntry->assetId);
         }
     }
-    assert(foundDatabaseEntry);
-
+    EXPECT_TRUE(foundDatabaseEntry);
 }
 
 // I6: Material AssetId comes from the project asset database
@@ -501,12 +530,12 @@ static void TestI6_MaterialAssetIdMatchesDatabase() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     auto manifestPath = ManifestPathForMesh(meshPath);
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     const duct::resource::ManifestEntry* matEntry = nullptr;
@@ -516,19 +545,18 @@ static void TestI6_MaterialAssetIdMatchesDatabase() {
             break;
         }
     }
-    assert(matEntry != nullptr);
-    assert(matEntry->slot == 0);
+    EXPECT_TRUE(matEntry != nullptr);
+    EXPECT_TRUE(matEntry->slot == 0);
 
     auto database = LoadAssetDatabaseForMesh(meshPath);
     bool foundDatabaseEntry = false;
     for (const auto& entry : database.GetEntries()) {
         if (entry.kind == duct::resource::ManifestAssetKind::Material && entry.slot == 0) {
             foundDatabaseEntry = true;
-            assert(entry.assetId == matEntry->assetId);
+            EXPECT_TRUE(entry.assetId == matEntry->assetId);
         }
     }
-    assert(foundDatabaseEntry);
-
+    EXPECT_TRUE(foundDatabaseEntry);
 }
 
 // I7: All paths are manifest-relative
@@ -543,28 +571,27 @@ static void TestI7_AllPathsAreManifestRelative() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     auto manifestPath = ManifestPathForMesh(meshPath);
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     for (const auto& entry : manifest.assets) {
         // Must be relative (no leading /)
-        assert(!entry.path.starts_with('/'));
+        EXPECT_TRUE(!entry.path.starts_with('/'));
         // Must use forward slashes only
-        assert(entry.path.find('\\') == std::string::npos);
+        EXPECT_TRUE(entry.path.find('\\') == std::string::npos);
         // Must not contain ..
-        assert(entry.path.find("..") == std::string::npos);
+        EXPECT_TRUE(entry.path.find("..") == std::string::npos);
         // Must not contain empty components
-        assert(entry.path.find("//") == std::string::npos);
-        assert(!entry.path.ends_with('/'));
+        EXPECT_TRUE(entry.path.find("//") == std::string::npos);
+        EXPECT_TRUE(!entry.path.ends_with('/'));
         // Must be non-empty
-        assert(!entry.path.empty());
+        EXPECT_TRUE(!entry.path.empty());
     }
-
 }
 
 // I8: Dependency links material to texture
@@ -579,12 +606,12 @@ static void TestI8_DependencyLinksMaterialToTexture() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     auto manifestPath = ManifestPathForMesh(meshPath);
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     // Find material (slot 0) and texture AssetIds from entries
@@ -597,22 +624,21 @@ static void TestI8_DependencyLinksMaterialToTexture() {
             texId = entry.assetId;
         }
     }
-    assert(!matId.IsNull());
-    assert(!texId.IsNull());
+    EXPECT_TRUE(!matId.IsNull());
+    EXPECT_TRUE(!texId.IsNull());
 
     // There should be exactly 1 dependency from material (slot 0) to texture
-    assert(manifest.dependencies.size() >= 1);
+    EXPECT_TRUE(manifest.dependencies.size() >= 1);
     // Find the dependency that links slot 0 material to texture
     bool foundDep = false;
     for (const auto& dep : manifest.dependencies) {
         if (dep.fromAssetId == matId && dep.toAssetId == texId) {
-            assert(dep.usage == duct::resource::ManifestDependencyUsage::Albedo);
+            EXPECT_TRUE(dep.usage == duct::resource::ManifestDependencyUsage::Albedo);
             foundDep = true;
             break;
         }
     }
-    assert(foundDep);
-
+    EXPECT_TRUE(foundDep);
 }
 
 // I9: Manifest dependency matches .ductmaterial albedo AssetId
@@ -627,13 +653,13 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     // Parse manifest
     auto manifestPath = ManifestPathForMesh(meshPath);
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     // Load .ductmaterial
@@ -641,7 +667,7 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto material = std::move(loadResult).Unwrap();
 
     // Find the material entry for slot 0 in the manifest
@@ -652,21 +678,20 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
             break;
         }
     }
-    assert(!matId.IsNull());
+    EXPECT_TRUE(!matId.IsNull());
 
     // The manifest dependency from slot 0 material must have toAssetId equal
     // to material's albedo AssetId
     bool foundDep = false;
     for (const auto& dep : manifest.dependencies) {
         if (dep.fromAssetId == matId) {
-            assert(dep.toAssetId == material.GetAlbedoMap().assetId);
-            assert(dep.usage == duct::resource::ManifestDependencyUsage::Albedo);
+            EXPECT_TRUE(dep.toAssetId == material.GetAlbedoMap().assetId);
+            EXPECT_TRUE(dep.usage == duct::resource::ManifestDependencyUsage::Albedo);
             foundDep = true;
             break;
         }
     }
-    assert(foundDep);
-
+    EXPECT_TRUE(foundDep);
 }
 
 // I10: Full chain: manifest -> RegisterManifestAssets -> Load<T> via VFS
@@ -681,20 +706,20 @@ static void TestI10_FullChainManifestRegisterLoad() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     // Parse manifest
     auto manifestPath = ManifestPathForMesh(meshPath);
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     // Register assets
     duct::resource::AssetRegistry assetRegistry;
     auto regResult = duct::resource::RegisterManifestAssets(manifest, assetRegistry, "/assets");
-    assert(regResult.IsOk());
-    assert(std::move(regResult).Unwrap() == manifest.assets.size());
+    EXPECT_TRUE(regResult.IsOk());
+    EXPECT_TRUE(std::move(regResult).Unwrap() == manifest.assets.size());
 
     // Set up VFS
     duct::io::VFS vfs;
@@ -703,7 +728,7 @@ static void TestI10_FullChainManifestRegisterLoad() {
         mount.virtualRoot = "/assets/";
         mount.physicalRoot = tempDir.Path();
         auto mountResult = vfs.Mount(mount);
-        assert(mountResult.IsOk());
+        EXPECT_TRUE(mountResult.IsOk());
     }
 
     duct::resource::ResourceRegistry resources(vfs);
@@ -711,36 +736,35 @@ static void TestI10_FullChainManifestRegisterLoad() {
     // Load MeshResource via registered path
     for (const auto& entry : manifest.assets) {
         auto pathResult = assetRegistry.GetPath(entry.assetId);
-        assert(pathResult.IsOk());
+        EXPECT_TRUE(pathResult.IsOk());
         std::string_view vfsPath = std::move(pathResult).Unwrap();
 
         if (entry.kind == duct::resource::ManifestAssetKind::Mesh) {
             auto loadResult = resources.Load<duct::resource::MeshResource>(vfsPath);
-            assert(loadResult.IsOk());
+            EXPECT_TRUE(loadResult.IsOk());
             auto handle = std::move(loadResult).Unwrap();
             auto getResult = resources.Get<duct::resource::MeshResource>(handle);
-            assert(getResult.IsOk());
+            EXPECT_TRUE(getResult.IsOk());
             auto& mesh = std::move(getResult).Unwrap().get();
-            assert(mesh.GetVertexCount() > 0);
-            assert(mesh.GetIndexCount() > 0);
+            EXPECT_TRUE(mesh.GetVertexCount() > 0);
+            EXPECT_TRUE(mesh.GetIndexCount() > 0);
         } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
             auto loadResult = resources.Load<duct::resource::TextureResource>(vfsPath);
-            assert(loadResult.IsOk());
+            EXPECT_TRUE(loadResult.IsOk());
             auto handle = std::move(loadResult).Unwrap();
             auto getResult = resources.Get<duct::resource::TextureResource>(handle);
-            assert(getResult.IsOk());
+            EXPECT_TRUE(getResult.IsOk());
             auto& tex = std::move(getResult).Unwrap().get();
-            assert(tex.GetWidth() > 0);
-            assert(tex.GetHeight() > 0);
+            EXPECT_TRUE(tex.GetWidth() > 0);
+            EXPECT_TRUE(tex.GetHeight() > 0);
         } else if (entry.kind == duct::resource::ManifestAssetKind::Material) {
             auto loadResult = resources.Load<duct::resource::MaterialResource>(vfsPath);
-            assert(loadResult.IsOk());
+            EXPECT_TRUE(loadResult.IsOk());
             auto handle = std::move(loadResult).Unwrap();
             auto getResult = resources.Get<duct::resource::MaterialResource>(handle);
-            assert(getResult.IsOk());
+            EXPECT_TRUE(getResult.IsOk());
         }
     }
-
 }
 
 // I11: No-texture material -> no dependency, null texture AssetId
@@ -753,13 +777,13 @@ static void TestI11_NoTextureMaterialNoDependency() {
     WriteMinimalGlbNoTexture(glbPath, {0.5f, 0.5f, 0.5f, 1.0f});
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     // Parse manifest
     auto manifestPath = ManifestPathForMesh(meshPath);
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     // Should have mesh + material(s), no texture entry
@@ -769,29 +793,29 @@ static void TestI11_NoTextureMaterialNoDependency() {
             hasMesh = true;
         } else if (entry.kind == duct::resource::ManifestAssetKind::Material) {
             hasMaterial = true;
-            assert(entry.typeName ==
-                   duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+            EXPECT_TRUE(
+                entry.typeName ==
+                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
         } else if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
             hasTexture = true;
         }
     }
-    assert(hasMesh);
-    assert(hasMaterial);
-    assert(!hasTexture);
+    EXPECT_TRUE(hasMesh);
+    EXPECT_TRUE(hasMaterial);
+    EXPECT_TRUE(!hasTexture);
 
     // Dependencies should be empty
-    assert(manifest.dependencies.empty());
+    EXPECT_TRUE(manifest.dependencies.empty());
 
     // The material sidecar should have a null albedo AssetId
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
     auto material = std::move(loadResult).Unwrap();
-    assert(material.GetAlbedoMap().IsNull());
-    assert(material.GetAlbedoMap().assetId.IsNull());
-
+    EXPECT_TRUE(material.GetAlbedoMap().IsNull());
+    EXPECT_TRUE(material.GetAlbedoMap().assetId.IsNull());
 }
 
 // I12: --force overwrites manifest
@@ -808,11 +832,11 @@ static void TestI12_ForceOverwritesManifest() {
     // Run importer once to produce initial outputs
     {
         const int exitCode = RunImporter(glbPath, meshPath);
-        assert(exitCode == 0);
+        EXPECT_TRUE(exitCode == 0);
     }
 
     auto manifestPath = ManifestPathForMesh(meshPath);
-    assert(std::filesystem::exists(manifestPath));
+    EXPECT_TRUE(std::filesystem::exists(manifestPath));
 
     // Read original manifest bytes
     auto originalBytes = ReadBinaryFile(manifestPath);
@@ -839,40 +863,39 @@ static void TestI12_ForceOverwritesManifest() {
 
     // Run importer with --force
     const int exitCode = RunImporterForce(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     // Manifest should now be valid JSON (not junk)
     auto newManifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(newManifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     // Version should be correct and assets present
-    assert(manifest.manifestVersion == 3);
-    assert(manifest.assets.size() >= 3);
+    EXPECT_TRUE(manifest.manifestVersion == 3);
+    EXPECT_TRUE(manifest.assets.size() >= 3);
 
     // All sidecars should also be valid
     {
         auto bytes = ReadBinaryFile(meshPath);
         auto result =
             duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
-        assert(result.IsOk());
+        EXPECT_TRUE(result.IsOk());
     }
     {
         auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
         auto bytes = ReadBinaryFile(texPath);
         auto result =
             duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
-        assert(result.IsOk());
+        EXPECT_TRUE(result.IsOk());
     }
     {
         auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
         auto bytes = ReadBinaryFile(matPath);
         auto result =
             duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
-        assert(result.IsOk());
+        EXPECT_TRUE(result.IsOk());
     }
-
 }
 
 // I13: Existing manifest rejected without --force
@@ -894,31 +917,30 @@ static void TestI13_ExistingManifestRejectedWithoutForce() {
     }
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode != 0);
+    EXPECT_TRUE(exitCode != 0);
 
     // Manifest should still contain junk (not overwritten)
     {
         std::ifstream existing(manifestPath);
         std::string content;
         existing >> content;
-        assert(content == "existing_junk_manifest");
+        EXPECT_TRUE(content == "existing_junk_manifest");
     }
 
     // No output files should exist
-    assert(!std::filesystem::exists(meshPath));
+    EXPECT_TRUE(!std::filesystem::exists(meshPath));
     auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
-    assert(!std::filesystem::exists(texPath));
-    assert(!std::filesystem::exists(matPath));
+    EXPECT_TRUE(!std::filesystem::exists(texPath));
+    EXPECT_TRUE(!std::filesystem::exists(matPath));
 
     // No .tmp files left behind
     auto tempMeshPath = meshPath;
     tempMeshPath += ".tmp";
     auto tempManifestPath = manifestPath;
     tempManifestPath += ".tmp";
-    assert(!std::filesystem::exists(tempMeshPath));
-    assert(!std::filesystem::exists(tempManifestPath));
-
+    EXPECT_TRUE(!std::filesystem::exists(tempMeshPath));
+    EXPECT_TRUE(!std::filesystem::exists(tempManifestPath));
 }
 
 // I14: Empty dependencies when no materials
@@ -944,15 +966,15 @@ static void TestI14_EmptyDependenciesWhenNoMaterials() {
     }
 
     const int exitCode = RunImporter(glbPath, meshPath);
-    assert(exitCode == 0);
+    EXPECT_TRUE(exitCode == 0);
 
     // Parse manifest
     auto manifestPath = ManifestPathForMesh(meshPath);
-    assert(std::filesystem::exists(manifestPath));
+    EXPECT_TRUE(std::filesystem::exists(manifestPath));
 
     auto manifestBytes = ReadBinaryFile(manifestPath);
     auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
-    assert(parseResult.IsOk());
+    EXPECT_TRUE(parseResult.IsOk());
     auto manifest = std::move(parseResult).Unwrap();
 
     // Must have a mesh entry; no texture entries
@@ -965,12 +987,11 @@ static void TestI14_EmptyDependenciesWhenNoMaterials() {
             hasTexture = true;
         }
     }
-    assert(hasMesh);
-    assert(!hasTexture);
+    EXPECT_TRUE(hasMesh);
+    EXPECT_TRUE(!hasTexture);
 
     // Dependencies should be empty (no textures to depend on)
-    assert(manifest.dependencies.empty());
-
+    EXPECT_TRUE(manifest.dependencies.empty());
 }
 
 // I15: External texture bytes affect only the texture ArtifactId, not stable AssetIds.
@@ -985,11 +1006,11 @@ static void TestI15_TextureArtifactChangesWhenTextureSourceChanges() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     const int firstExitCode = RunImporter(glbPath, meshPath);
-    assert(firstExitCode == 0);
+    EXPECT_TRUE(firstExitCode == 0);
 
     auto firstManifestBytes = ReadBinaryFile(ManifestPathForMesh(meshPath));
     auto firstParseResult = duct::asset_manifest_io::ParseManifestFromJson(firstManifestBytes);
-    assert(firstParseResult.IsOk());
+    EXPECT_TRUE(firstParseResult.IsOk());
     auto firstManifest = std::move(firstParseResult).Unwrap();
 
     duct::core::AssetId firstTextureAssetId{};
@@ -1006,18 +1027,18 @@ static void TestI15_TextureArtifactChangesWhenTextureSourceChanges() {
             firstMaterialArtifactId = entry.artifactId;
         }
     }
-    assert(!firstTextureAssetId.IsNull());
-    assert(!firstTextureArtifactId.IsNull());
-    assert(!firstMeshArtifactId.IsNull());
-    assert(!firstMaterialArtifactId.IsNull());
+    EXPECT_TRUE(!firstTextureAssetId.IsNull());
+    EXPECT_TRUE(!firstTextureArtifactId.IsNull());
+    EXPECT_TRUE(!firstMeshArtifactId.IsNull());
+    EXPECT_TRUE(!firstMaterialArtifactId.IsNull());
 
     WriteMinimalBmp(bmpPath, 2, 2, 20, 220, 80);
     const int secondExitCode = RunImporterForce(glbPath, meshPath);
-    assert(secondExitCode == 0);
+    EXPECT_TRUE(secondExitCode == 0);
 
     auto secondManifestBytes = ReadBinaryFile(ManifestPathForMesh(meshPath));
     auto secondParseResult = duct::asset_manifest_io::ParseManifestFromJson(secondManifestBytes);
-    assert(secondParseResult.IsOk());
+    EXPECT_TRUE(secondParseResult.IsOk());
     auto secondManifest = std::move(secondParseResult).Unwrap();
 
     duct::core::AssetId secondTextureAssetId{};
@@ -1035,18 +1056,19 @@ static void TestI15_TextureArtifactChangesWhenTextureSourceChanges() {
         }
     }
 
-    assert(secondTextureAssetId == firstTextureAssetId);
-    assert(secondTextureArtifactId != firstTextureArtifactId);
-    assert(secondMeshArtifactId == firstMeshArtifactId);
-    assert(secondMaterialArtifactId == firstMaterialArtifactId);
+    EXPECT_TRUE(secondTextureAssetId == firstTextureAssetId);
+    EXPECT_TRUE(secondTextureArtifactId != firstTextureArtifactId);
+    EXPECT_TRUE(secondMeshArtifactId == firstMeshArtifactId);
+    EXPECT_TRUE(secondMaterialArtifactId == firstMaterialArtifactId);
 }
 
 } // namespace
 
-auto main(int argc, char** argv) -> int {
-    assert(argc == 2);
-    gImporterExe = argv[1];
-    assert(std::filesystem::exists(gImporterExe));
+TEST(ImporterManifestIntegration, RunsAllCases) {
+    const std::string importerExe = ReadImporterExeEnv();
+    ASSERT_FALSE(importerExe.empty()) << "DUCT_TEST_IMPORTER_EXE must point to duct_asset_importer";
+    gImporterExe = importerExe;
+    ASSERT_TRUE(std::filesystem::exists(gImporterExe)) << gImporterExe.string();
 
     TestI1_ImporterProducesManifest();
     TestI2_ManifestParsesSuccessfully();
@@ -1063,5 +1085,4 @@ auto main(int argc, char** argv) -> int {
     TestI13_ExistingManifestRejectedWithoutForce();
     TestI14_EmptyDependenciesWhenNoMaterials();
     TestI15_TextureArtifactChangesWhenTextureSourceChanges();
-    return 0;
 }

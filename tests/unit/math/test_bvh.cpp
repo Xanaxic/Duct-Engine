@@ -1,10 +1,10 @@
 #include "engine/core/math/math.h"
 
-#include <cassert>
 #include <cmath>
+#include <gtest/gtest.h>
 #include <vector>
 
-int main() {
+TEST(Bvh, CoversBehavior) {
     using duct::math::AABB;
     using duct::math::BuildBVH;
     using duct::math::BVHPrimitive;
@@ -33,38 +33,38 @@ int main() {
     }
 
     auto [nodes, sortedPrims] = BuildBVH(std::move(prims));
-    assert(!nodes.empty());
-    assert(sortedPrims.size() == 8);
-        assert(nodes[0].bounds.min.x <= 0.0F && nodes[0].bounds.min.y <= 0.0F &&
-            nodes[0].bounds.min.z <= 0.0F);
-        assert(nodes[0].bounds.max.x >= 2.0F && nodes[0].bounds.max.y >= 2.0F &&
-            nodes[0].bounds.max.z >= 2.0F);
+    EXPECT_TRUE(!nodes.empty());
+    EXPECT_TRUE(sortedPrims.size() == 8);
+    EXPECT_TRUE(nodes[0].bounds.min.x <= 0.0F && nodes[0].bounds.min.y <= 0.0F &&
+                nodes[0].bounds.min.z <= 0.0F);
+    EXPECT_TRUE(nodes[0].bounds.max.x >= 2.0F && nodes[0].bounds.max.y >= 2.0F &&
+                nodes[0].bounds.max.z >= 2.0F);
 
     // Ray query: shoot a ray through the center of the grid
     Ray ray{{0.5F, 0.5F, -1.0F}, {0.0F, 0.0F, 1.0F}};
     float t = 0;
     uint32_t id = 0xFFFFFFFF;
     bool hit = IntersectRayBVH(ray, nodes, sortedPrims, t, id);
-    assert(hit);
-    assert(t >= 1.0F); // first box at z=0, ray starts at z=-1
-    assert(id < 8);
+    EXPECT_TRUE(hit);
+    EXPECT_TRUE(t >= 1.0F); // first box at z=0, ray starts at z=-1
+    EXPECT_TRUE(id < 8);
 
     // Ray miss: shoot upward from below
     Ray missRay{{0.5F, 0.5F, -1.0F}, {1.0F, 0.0F, 0.0F}};
-    assert(!IntersectRayBVH(missRay, nodes, sortedPrims, t, id));
+    EXPECT_TRUE(!IntersectRayBVH(missRay, nodes, sortedPrims, t, id));
 
     // Frustum query: box frustum covering [0.5, 1.5]³ (should see ~8 boxes)
     Frustum f{};
-    f.planes[0] = {{ 1,  0,  0}, 0.5F};  // Left:   x >= -0.5
-    f.planes[1] = {{-1,  0,  0}, 1.5F};  // Right:  x <=  1.5
-    f.planes[2] = {{ 0,  1,  0}, 0.5F};  // Bottom: y >= -0.5
-    f.planes[3] = {{ 0, -1,  0}, 1.5F};  // Top:    y <=  1.5
-    f.planes[4] = {{ 0,  0,  1}, 0.5F};  // Near:   z >= -0.5
-    f.planes[5] = {{ 0,  0, -1}, 1.5F};  // Far:    z <=  1.5
+    f.planes[0] = {{1, 0, 0}, 0.5F};  // Left:   x >= -0.5
+    f.planes[1] = {{-1, 0, 0}, 1.5F}; // Right:  x <=  1.5
+    f.planes[2] = {{0, 1, 0}, 0.5F};  // Bottom: y >= -0.5
+    f.planes[3] = {{0, -1, 0}, 1.5F}; // Top:    y <=  1.5
+    f.planes[4] = {{0, 0, 1}, 0.5F};  // Near:   z >= -0.5
+    f.planes[5] = {{0, 0, -1}, 1.5F}; // Far:    z <=  1.5
 
     uint32_t visibleCount = 0;
     QueryFrustumBVH(nodes, sortedPrims, f, [&](uint32_t) { ++visibleCount; });
-    assert(visibleCount > 0 && visibleCount <= 8);
+    EXPECT_TRUE(visibleCount > 0 && visibleCount <= 8);
 
     uint32_t bruteVisibleCount = 0;
     for (const BVHPrimitive& prim : sortedPrims) {
@@ -72,24 +72,25 @@ int main() {
             ++bruteVisibleCount;
         }
     }
-    assert(visibleCount == bruteVisibleCount);
+    EXPECT_TRUE(visibleCount == bruteVisibleCount);
 
     // Empty BVH
     auto [emptyNodes, emptyPrims] = BuildBVH({});
-    assert(emptyNodes.empty());
+    EXPECT_TRUE(emptyNodes.empty());
 
     // Single primitive BVH
     std::vector<BVHPrimitive> single = {{{AABB{{0, 0, 0}, {1, 1, 1}}}, 42}};
     auto [sn, sp] = BuildBVH(std::move(single));
-    assert(!sn.empty());
-    assert(sn[0].isLeaf && sn[0].primitiveCount == 1);
+    EXPECT_TRUE(!sn.empty());
+    EXPECT_TRUE(sn[0].isLeaf && sn[0].primitiveCount == 1);
 
     // Verify brute-force equivalence: BVH ray query should match exhaustive search
     std::vector<BVHPrimitive> randomPrims;
     for (int i = 0; i < 50; ++i) {
         float cx = static_cast<float>(i % 10) * 0.5F;
         float cy = static_cast<float>((i / 10) % 10) * 0.5F;
-        randomPrims.push_back({AABB{{cx, cy, -3}, {cx + 0.4F, cy + 0.4F, 0}}, static_cast<uint32_t>(i)});
+        randomPrims.push_back(
+            {AABB{{cx, cy, -3}, {cx + 0.4F, cy + 0.4F, 0}}, static_cast<uint32_t>(i)});
     }
     auto [randNodes, randPrims] = BuildBVH(std::move(randomPrims));
     Ray testRay{{1, 1, -10}, {0, 0, 1}};
@@ -111,11 +112,9 @@ int main() {
             }
         }
     }
-    assert(bvhHit == bruteHit);
+    EXPECT_TRUE(bvhHit == bruteHit);
     if (bvhHit) {
-        assert(bvhId == bruteId);
-        assert(std::abs(bvhT - bruteT) < 1e-4F);
+        EXPECT_TRUE(bvhId == bruteId);
+        EXPECT_TRUE(std::abs(bvhT - bruteT) < 1e-4F);
     }
-
-    return 0;
 }

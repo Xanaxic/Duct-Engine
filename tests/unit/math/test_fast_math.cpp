@@ -1,8 +1,8 @@
 #include "engine/core/math/math.h"
 
 #include <algorithm>
-#include <cassert>
 #include <cmath>
+#include <gtest/gtest.h>
 #include <limits>
 
 namespace {
@@ -26,33 +26,33 @@ void TestFastTrigonometry() {
 
     for (int i = -64; i <= 64; ++i) {
         const float radians = static_cast<float>(i) * kTwoPi / 32.0F;
-        assert(AlmostEqual(FastSin(radians), std::sin(radians), 1.5e-3F));
-        assert(AlmostEqual(FastCos(radians), std::cos(radians), 1.5e-3F));
+        EXPECT_TRUE(AlmostEqual(FastSin(radians), std::sin(radians), 1.5e-3F));
+        EXPECT_TRUE(AlmostEqual(FastCos(radians), std::cos(radians), 1.5e-3F));
 
         float sinValue = 0.0F;
         float cosValue = 0.0F;
         FastSinCos(radians, sinValue, cosValue);
-        assert(AlmostEqual(sinValue, FastSin(radians), 1.0e-6F));
-        assert(AlmostEqual(cosValue, FastCos(radians), 1.0e-6F));
+        EXPECT_TRUE(AlmostEqual(sinValue, FastSin(radians), 1.0e-6F));
+        EXPECT_TRUE(AlmostEqual(cosValue, FastCos(radians), 1.0e-6F));
     }
 
     for (int i = -12; i <= 12; ++i) {
         const float radians = static_cast<float>(i) * 0.1F;
-        assert(AlmostEqual(FastTan(radians), std::tan(radians), 6.0e-3F));
+        EXPECT_TRUE(AlmostEqual(FastTan(radians), std::tan(radians), 6.0e-3F));
     }
-    assert(FastTan(std::nextafter(kHalfPi, 0.0F)) > 0.0F);
-    assert(FastTan(std::nextafter(kHalfPi, kPi)) < 0.0F);
+    EXPECT_TRUE(FastTan(std::nextafter(kHalfPi, 0.0F)) > 0.0F);
+    EXPECT_TRUE(FastTan(std::nextafter(kHalfPi, kPi)) < 0.0F);
 
     for (int i = -16; i <= 16; ++i) {
         const float value = static_cast<float>(i) / 16.0F;
-        assert(AlmostEqual(FastAtan(value), std::atan(value), 4.0e-3F));
-        assert(AlmostEqual(FastAsin(value), std::asin(value), 5.0e-3F));
-        assert(AlmostEqual(FastAcos(value), std::acos(value), 5.0e-3F));
+        EXPECT_TRUE(AlmostEqual(FastAtan(value), std::atan(value), 4.0e-3F));
+        EXPECT_TRUE(AlmostEqual(FastAsin(value), std::asin(value), 5.0e-3F));
+        EXPECT_TRUE(AlmostEqual(FastAcos(value), std::acos(value), 5.0e-3F));
     }
 
-    assert(AlmostEqual(FastAtan2(1.0F, -1.0F), std::atan2(1.0F, -1.0F), 4.0e-3F));
-    assert(AlmostEqual(FastAtan2(-1.0F, -1.0F), std::atan2(-1.0F, -1.0F), 4.0e-3F));
-    assert(AlmostEqual(FastSin(kPi), 0.0F, 1.5e-3F));
+    EXPECT_TRUE(AlmostEqual(FastAtan2(1.0F, -1.0F), std::atan2(1.0F, -1.0F), 4.0e-3F));
+    EXPECT_TRUE(AlmostEqual(FastAtan2(-1.0F, -1.0F), std::atan2(-1.0F, -1.0F), 4.0e-3F));
+    EXPECT_TRUE(AlmostEqual(FastSin(kPi), 0.0F, 1.5e-3F));
 }
 
 void TestFastRootsAndVectors() {
@@ -65,29 +65,29 @@ void TestFastRootsAndVectors() {
     using duct::math::fast::FastSin;
     using duct::math::fast::FastSqrt;
 
-    assert(AlmostEqual(FastInvSqrt(4.0F), 0.5F, 1.0e-3F));
-    assert(FastInvSqrt(0.0F) == duct::math::kInfinity);
-    assert(FastInvSqrt(duct::math::kInfinity) == 0.0F);
-    assert(std::isnan(FastInvSqrt(std::numeric_limits<float>::quiet_NaN())));
-    assert(AlmostEqual(FastSqrt(9.0F), 3.0F, 6.0e-3F));
-    assert(FastSqrt(0.0F) == 0.0F);
-    assert(FastSqrt(duct::math::kInfinity) == duct::math::kInfinity);
-    assert(std::isnan(FastSqrt(std::numeric_limits<float>::quiet_NaN())));
-    assert(std::isnan(FastInvSqrt(-1.0F)));
-    assert(std::isnan(FastSqrt(-1.0F)));
+    EXPECT_TRUE(AlmostEqual(FastInvSqrt(4.0F), 0.5F, 1.0e-3F));
+    EXPECT_TRUE(FastInvSqrt(0.0F) == duct::math::kInfinity);
+    EXPECT_TRUE(FastInvSqrt(duct::math::kInfinity) == 0.0F);
+    EXPECT_TRUE(std::isnan(FastInvSqrt(std::numeric_limits<float>::quiet_NaN())));
+    EXPECT_TRUE(AlmostEqual(FastSqrt(9.0F), 3.0F, 6.0e-3F));
+    EXPECT_TRUE(FastSqrt(0.0F) == 0.0F);
+    EXPECT_TRUE(FastSqrt(duct::math::kInfinity) == duct::math::kInfinity);
+    EXPECT_TRUE(std::isnan(FastSqrt(std::numeric_limits<float>::quiet_NaN())));
+    EXPECT_TRUE(std::isnan(FastInvSqrt(-1.0F)));
+    EXPECT_TRUE(std::isnan(FastSqrt(-1.0F)));
 
     const float3 normalized = FastNormalize(float3{0.0F, 3.0F, 4.0F});
-    assert(AlmostEqual(duct::math::Length(normalized), 1.0F, 2.0e-3F));
-    assert((FastNormalize(float3{}) == float3{}));
+    EXPECT_TRUE(AlmostEqual(duct::math::Length(normalized), 1.0F, 2.0e-3F));
+    EXPECT_TRUE((FastNormalize(float3{}) == float3{}));
 
     const float3 smallNormalized = FastNormalize(float3{1.0e-4F, 0.0F, 0.0F});
-    assert(AlmostEqual(duct::math::Length(smallNormalized), 1.0F, 2.0e-3F));
+    EXPECT_TRUE(AlmostEqual(duct::math::Length(smallNormalized), 1.0F, 2.0e-3F));
 
     const float3 sinValues = FastSin(float3{0.0F, duct::math::kHalfPi, duct::math::kPi});
-    assert(NearlyEqual(sinValues, float3{0.0F, 1.0F, 0.0F}, 1.5e-3F, 1.5e-3F));
+    EXPECT_TRUE(NearlyEqual(sinValues, float3{0.0F, 1.0F, 0.0F}, 1.5e-3F, 1.5e-3F));
 
     const float4 cosValues = FastCos(float4{0.0F, duct::math::kHalfPi, duct::math::kPi, 0.0F});
-    assert(NearlyEqual(cosValues, float4{1.0F, 0.0F, -1.0F, 1.0F}, 1.5e-3F, 1.5e-3F));
+    EXPECT_TRUE(NearlyEqual(cosValues, float4{1.0F, 0.0F, -1.0F, 1.0F}, 1.5e-3F, 1.5e-3F));
 }
 
 void TestFastErrorSweep() {
@@ -104,8 +104,8 @@ void TestFastErrorSweep() {
         maxSinError = std::max(maxSinError, std::abs(FastSin(radians) - std::sin(radians)));
         maxCosError = std::max(maxCosError, std::abs(FastCos(radians) - std::cos(radians)));
     }
-    assert(maxSinError <= 1.6e-3F);
-    assert(maxCosError <= 1.6e-3F);
+    EXPECT_TRUE(maxSinError <= 1.6e-3F);
+    EXPECT_TRUE(maxCosError <= 1.6e-3F);
 
     float maxAtanError = 0.0F;
     float maxAsinError = 0.0F;
@@ -118,16 +118,15 @@ void TestFastErrorSweep() {
         maxAsinError = std::max(maxAsinError, std::abs(FastAsin(unitValue) - std::asin(unitValue)));
         maxAcosError = std::max(maxAcosError, std::abs(FastAcos(unitValue) - std::acos(unitValue)));
     }
-    assert(maxAtanError <= 4.0e-3F);
-    assert(maxAsinError <= 5.0e-3F);
-    assert(maxAcosError <= 5.0e-3F);
+    EXPECT_TRUE(maxAtanError <= 4.0e-3F);
+    EXPECT_TRUE(maxAsinError <= 5.0e-3F);
+    EXPECT_TRUE(maxAcosError <= 5.0e-3F);
 }
 
 } // namespace
 
-int main() {
+TEST(FastMath, CoversBehavior) {
     TestFastTrigonometry();
     TestFastRootsAndVectors();
     TestFastErrorSweep();
-    return 0;
 }

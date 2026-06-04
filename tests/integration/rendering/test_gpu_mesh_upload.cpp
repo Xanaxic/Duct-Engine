@@ -21,15 +21,21 @@
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 
+#include <gtest/gtest.h>
+
 #include <cstdio>
+
 #include <cstdlib>
+
 #include <string>
+
 #include <string_view>
 
 #include <SDL3/SDL.h>
 
 #ifdef DUCT_PLATFORM_WINDOWS
 #define VK_USE_PLATFORM_WIN32
+
 #include <windows.h>
 // Windows.h defines macros that conflict with our method names.
 #undef GetMessage
@@ -42,19 +48,18 @@ using duct::ErrorCode;
 using duct::math::float2;
 using duct::math::float3;
 using duct::math::float4;
-using duct::rhi::BufferUsage;
-using duct::rhi::MemoryUsage;
 using duct::resource::MeshResource;
 using duct::resource::StaticMeshVertex;
+using duct::rhi::BufferUsage;
+using duct::rhi::MemoryUsage;
 
 // Helper: print a Result error to stdout.
 void PrintError(std::string_view step, ErrorCode code, std::string_view message) {
-    std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n", step.data(),
-                static_cast<unsigned>(code), static_cast<int>(message.size()), message.data());
+    std::printf("[FAIL] %s: ErrorCode=%u message=%.*s\n", step.data(), static_cast<unsigned>(code),
+                static_cast<int>(message.size()), message.data());
 }
 
-template <typename T>
-void PrintResultError(std::string_view step, const duct::Result<T>& result) {
+template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
     PrintError(step, result.GetError(), result.GetMessage());
 }
 
@@ -71,7 +76,7 @@ void PrintResultError(std::string_view step, const duct::Result<T>& result) {
 
 } // namespace
 
-int main() {
+auto RunGpuMeshUploadIntegration() -> int {
     std::printf("[INFO] test_gpu_mesh_upload starting.\n");
 
     // ── Initialize logging ──────────────────────────────────────────
@@ -146,8 +151,8 @@ int main() {
 
     // ── Construct mesh and upload ───────────────────────────────────
     auto mesh = MakeTriangleMesh();
-    std::printf("[INFO] Mesh: %u vertices, %u indices.\n",
-                mesh.GetVertexCount(), mesh.GetIndexCount());
+    std::printf("[INFO] Mesh: %u vertices, %u indices.\n", mesh.GetVertexCount(),
+                mesh.GetIndexCount());
 
     // Validate first.
     auto validation = duct::gpu_upload::ValidateMeshForUpload(mesh);
@@ -258,8 +263,8 @@ int main() {
 
     // Verify vertex/index counts.
     if (buffers.vertexCount != mesh.GetVertexCount()) {
-        std::printf("[FAIL] Vertex count mismatch: %u vs %u.\n",
-                    buffers.vertexCount, mesh.GetVertexCount());
+        std::printf("[FAIL] Vertex count mismatch: %u vs %u.\n", buffers.vertexCount,
+                    mesh.GetVertexCount());
         duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
         device->WaitIdle();
         duct::log::Shutdown();
@@ -268,8 +273,8 @@ int main() {
     std::printf("[PASS] Vertex count correct: %u.\n", buffers.vertexCount);
 
     if (buffers.indexCount != mesh.GetIndexCount()) {
-        std::printf("[FAIL] Index count mismatch: %u vs %u.\n",
-                    buffers.indexCount, mesh.GetIndexCount());
+        std::printf("[FAIL] Index count mismatch: %u vs %u.\n", buffers.indexCount,
+                    mesh.GetIndexCount());
         duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
         device->WaitIdle();
         duct::log::Shutdown();
@@ -279,8 +284,7 @@ int main() {
 
     // Verify submeshes (empty -> synthesized full range).
     if (buffers.subMeshes.size() != 1) {
-        std::printf("[FAIL] Submesh count: expected 1, got %zu.\n",
-                    buffers.subMeshes.size());
+        std::printf("[FAIL] Submesh count: expected 1, got %zu.\n", buffers.subMeshes.size());
         duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
         device->WaitIdle();
         duct::log::Shutdown();
@@ -303,9 +307,9 @@ int main() {
     {
         const auto& meshBb = mesh.GetBoundingBox();
         const auto& gpuBb = buffers.boundingBox;
-        if (meshBb.min.x != gpuBb.min.x || meshBb.min.y != gpuBb.min.y
-            || meshBb.min.z != gpuBb.min.z || meshBb.max.x != gpuBb.max.x
-            || meshBb.max.y != gpuBb.max.y || meshBb.max.z != gpuBb.max.z) {
+        if (meshBb.min.x != gpuBb.min.x || meshBb.min.y != gpuBb.min.y ||
+            meshBb.min.z != gpuBb.min.z || meshBb.max.x != gpuBb.max.x ||
+            meshBb.max.y != gpuBb.max.y || meshBb.max.z != gpuBb.max.z) {
             std::printf("[FAIL] Bounding box mismatch.\n");
             duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
             device->WaitIdle();
@@ -333,4 +337,8 @@ int main() {
 
     std::printf("[OK] All GPU mesh upload tests passed.\n");
     return 0;
+}
+
+TEST(GpuMeshUploadIntegration, UploadsMeshWithRealDevice) {
+    EXPECT_EQ(RunGpuMeshUploadIntegration(), 0);
 }

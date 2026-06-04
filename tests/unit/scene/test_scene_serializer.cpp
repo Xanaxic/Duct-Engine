@@ -9,8 +9,8 @@
 #include "engine/scene/scene_world.h"
 #include "engine/serialization/binary_writer.h"
 
-#include <cassert>
 #include <cstddef>
+#include <gtest/gtest.h>
 #include <initializer_list>
 #include <vector>
 
@@ -32,24 +32,24 @@ auto MakeBytes(std::initializer_list<unsigned char> vals) -> std::vector<std::by
 
 } // namespace
 
-static void TestSaveLoadEmptyScene() {
+TEST(SceneSerializer, SaveLoadEmptyScene) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     // Load into fresh world
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
     auto loadResult = serializer.Load(sceneWorld2, data);
-    assert(loadResult.IsOk());
+    ASSERT_TRUE(loadResult.IsOk());
 }
 
-static void TestSaveLoadOneEntity() {
+TEST(SceneSerializer, SaveLoadOneEntity) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -60,46 +60,46 @@ static void TestSaveLoadOneEntity() {
     t.position = math::float3{1.0F, 2.0F, 3.0F};
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     std::size_t found = 0;
     world2.ForEachEntityWith<const scene::Transform>(
         [&](ecs::EntityHandle /*entity*/, const scene::Transform& loaded) {
             ++found;
-            assert(FloatEq(loaded.position.x, 1.0F));
-            assert(FloatEq(loaded.position.y, 2.0F));
-            assert(FloatEq(loaded.position.z, 3.0F));
+            ASSERT_TRUE(FloatEq(loaded.position.x, 1.0F));
+            ASSERT_TRUE(FloatEq(loaded.position.y, 2.0F));
+            ASSERT_TRUE(FloatEq(loaded.position.z, 3.0F));
         });
-    assert(found == 1);
+    ASSERT_TRUE(found == 1);
 }
 
-static void TestSaveLoadNamedEntity() {
+TEST(SceneSerializer, SaveLoadNamedEntity) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
     auto e = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetName(e, "TestEntity").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(e, "TestEntity").IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     auto names = sceneWorld2.FindByName("TestEntity");
-    assert(names.size() == 1);
+    ASSERT_TRUE(names.size() == 1);
 }
 
-static void TestSaveLoadParentChild() {
+TEST(SceneSerializer, SaveLoadParentChild) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -107,58 +107,58 @@ static void TestSaveLoadParentChild() {
 
     auto parent = sceneWorld.CreateEntity();
     auto child = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetName(parent, "Parent").IsOk());
-    assert(sceneWorld.SetName(child, "Child").IsOk());
-    assert(sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(parent, "Parent").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(child, "Child").IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     // Verify parent-child relationship survives save/load
     auto loadedParents = sceneWorld2.FindByName("Parent");
-    assert(loadedParents.size() == 1);
+    ASSERT_TRUE(loadedParents.size() == 1);
     auto loadedChildren = sceneWorld2.FindByName("Child");
-    assert(loadedChildren.size() == 1);
+    ASSERT_TRUE(loadedChildren.size() == 1);
 
     auto loadedParent = loadedParents[0];
     auto loadedChild = loadedChildren[0];
 
     auto gotParent = sceneWorld2.GetParent(loadedChild);
-    assert(gotParent.has_value());
-    assert(gotParent.value() == loadedParent);
+    ASSERT_TRUE(gotParent.has_value());
+    ASSERT_TRUE(gotParent.value() == loadedParent);
 
     auto children = sceneWorld2.GetChildren(loadedParent);
-    assert(children.size() == 1);
-    assert(children[0] == loadedChild);
+    ASSERT_TRUE(children.size() == 1);
+    ASSERT_TRUE(children[0] == loadedChild);
 }
 
-static void TestSaveLoadTag() {
+TEST(SceneSerializer, SaveLoadTag) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
     auto e = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetTag(e, "MainCamera").IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(e, "MainCamera").IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     auto found = sceneWorld2.FindByTag("MainCamera");
-    assert(found.has_value());
+    ASSERT_TRUE(found.has_value());
 }
 
-static void TestBadMagicReturnsError() {
+TEST(SceneSerializer, BadMagicReturnsError) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -168,11 +168,11 @@ static void TestBadMagicReturnsError() {
                            0x00, 0x00, 0x00, 0x00});
 
     auto result = serializer.Load(sceneWorld, data);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-static void TestNewerVersionReturnsError() {
+TEST(SceneSerializer, NewerVersionReturnsError) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -183,11 +183,11 @@ static void TestNewerVersionReturnsError() {
                            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
 
     auto result = serializer.Load(sceneWorld, data);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::SchemaVersionMismatch);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == ErrorCode::SchemaVersionMismatch);
 }
 
-static void TestTruncatedHeaderReturnsError() {
+TEST(SceneSerializer, TruncatedHeaderReturnsError) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -195,10 +195,10 @@ static void TestTruncatedHeaderReturnsError() {
 
     auto data = MakeBytes({0x53, 0x43}); // Only 2 bytes
     auto result = serializer.Load(sceneWorld, data);
-    assert(result.IsErr());
+    ASSERT_TRUE(result.IsErr());
 }
 
-static void TestLoadIntoNonEmptyWorldReturnsError() {
+TEST(SceneSerializer, LoadIntoNonEmptyWorldReturnsError) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -211,11 +211,11 @@ static void TestLoadIntoNonEmptyWorldReturnsError() {
     auto data = MakeBytes({0x53, 0x43, 0x4E, 0x30, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                            0x00, 0x00, 0x00, 0x00});
     auto result = serializer.Load(sceneWorld, data);
-    assert(result.IsErr());
-    assert(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
-static void TestFailedLoadLeavesWorldEmpty() {
+TEST(SceneSerializer, FailedLoadLeavesWorldEmpty) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -223,19 +223,19 @@ static void TestFailedLoadLeavesWorldEmpty() {
 
     (void)sceneWorld.CreateEntity();
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
     data.pop_back(); // Remove metadata flags after a valid transform section.
 
     ecs::World loadWorld;
     scene::SceneWorld loadSceneWorld(loadWorld);
     auto result = serializer.Load(loadSceneWorld, data);
-    assert(result.IsErr());
-    assert(loadWorld.GetEntityCount() == 0);
-    assert(loadSceneWorld.GetSceneEntityCount() == 0);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(loadWorld.GetEntityCount() == 0);
+    ASSERT_TRUE(loadSceneWorld.GetSceneEntityCount() == 0);
 }
 
-static void TestSaveLoadMeshRendererRoundtrip() {
+TEST(SceneSerializer, SaveLoadMeshRendererRoundtrip) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -243,69 +243,69 @@ static void TestSaveLoadMeshRendererRoundtrip() {
 
     auto e = sceneWorld.CreateEntity();
     auto addResult = world.AddComponent<scene::MeshRenderer>(e);
-    assert(addResult.IsOk());
+    ASSERT_TRUE(addResult.IsOk());
     auto& mr = addResult.Unwrap().get();
     mr.meshRef.assetId = core::AssetId{100, 200};
     mr.materialRef.assetId = core::AssetId{300, 400};
     mr.visible = false;
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     std::size_t found = 0;
     world2.ForEachEntityWith<const scene::MeshRenderer>(
         [&](ecs::EntityHandle, const scene::MeshRenderer& loaded) {
             ++found;
-            assert((loaded.meshRef.assetId == core::AssetId{100, 200}));
-            assert((loaded.materialRef.assetId == core::AssetId{300, 400}));
-            assert(loaded.visible == false);
-            assert(loaded.meshRef.GetCachedHandle().IsNull());
+            ASSERT_TRUE((loaded.meshRef.assetId == core::AssetId{100, 200}));
+            ASSERT_TRUE((loaded.materialRef.assetId == core::AssetId{300, 400}));
+            ASSERT_TRUE(loaded.visible == false);
+            ASSERT_TRUE(loaded.meshRef.GetCachedHandle().IsNull());
         });
-    assert(found == 1);
+    ASSERT_TRUE(found == 1);
 }
 
-static void TestSaveLoadMixedMeshRendererPresence() {
+TEST(SceneSerializer, SaveLoadMixedMeshRendererPresence) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
     auto e1 = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetName(e1, "WithMR").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(e1, "WithMR").IsOk());
     auto addResult = world.AddComponent<scene::MeshRenderer>(e1);
-    assert(addResult.IsOk());
+    ASSERT_TRUE(addResult.IsOk());
     addResult.Unwrap().get().meshRef.assetId = core::AssetId{7, 7};
 
     auto e2 = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetName(e2, "WithoutMR").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(e2, "WithoutMR").IsOk());
     // No MeshRenderer
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     auto with = sceneWorld2.FindByName("WithMR");
-    assert(with.size() == 1);
+    ASSERT_TRUE(with.size() == 1);
     auto* mr = world2.TryGetComponent<scene::MeshRenderer>(with[0]);
-    assert(mr != nullptr);
-    assert((mr->meshRef.assetId == core::AssetId{7, 7}));
+    ASSERT_TRUE(mr != nullptr);
+    ASSERT_TRUE((mr->meshRef.assetId == core::AssetId{7, 7}));
 
     auto without = sceneWorld2.FindByName("WithoutMR");
-    assert(without.size() == 1);
+    ASSERT_TRUE(without.size() == 1);
     auto* noMR = world2.TryGetComponent<scene::MeshRenderer>(without[0]);
-    assert(noMR == nullptr);
+    ASSERT_TRUE(noMR == nullptr);
 }
 
-static void TestSaveLoadDirectionalLightRoundtrip() {
+TEST(SceneSerializer, SaveLoadDirectionalLightRoundtrip) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -313,7 +313,7 @@ static void TestSaveLoadDirectionalLightRoundtrip() {
 
     auto e = sceneWorld.CreateEntity();
     auto addResult = world.AddComponent<scene::DirectionalLight>(e);
-    assert(addResult.IsOk());
+    ASSERT_TRUE(addResult.IsOk());
     auto& light = addResult.Unwrap().get();
     light.directionTowardLight = math::float3{0.0F, -1.0F, 0.25F};
     light.color = math::float3{0.7F, 0.8F, 1.0F};
@@ -321,61 +321,61 @@ static void TestSaveLoadDirectionalLightRoundtrip() {
     light.ambientStrength = 0.05F;
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     std::size_t found = 0;
     world2.ForEachEntityWith<const scene::DirectionalLight>(
         [&](ecs::EntityHandle, const scene::DirectionalLight& loaded) {
             ++found;
-            assert(math::NearlyEqual(loaded.directionTowardLight, light.directionTowardLight));
-            assert(math::NearlyEqual(loaded.color, light.color));
-            assert(FloatEq(loaded.intensity, light.intensity));
-            assert(FloatEq(loaded.ambientStrength, light.ambientStrength));
+            ASSERT_TRUE(math::NearlyEqual(loaded.directionTowardLight, light.directionTowardLight));
+            ASSERT_TRUE(math::NearlyEqual(loaded.color, light.color));
+            ASSERT_TRUE(FloatEq(loaded.intensity, light.intensity));
+            ASSERT_TRUE(FloatEq(loaded.ambientStrength, light.ambientStrength));
         });
-    assert(found == 1);
+    ASSERT_TRUE(found == 1);
 }
 
-static void TestSaveLoadMixedDirectionalLightPresence() {
+TEST(SceneSerializer, SaveLoadMixedDirectionalLightPresence) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
     auto e1 = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetName(e1, "WithLight").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(e1, "WithLight").IsOk());
     auto addResult = world.AddComponent<scene::DirectionalLight>(e1);
-    assert(addResult.IsOk());
+    ASSERT_TRUE(addResult.IsOk());
     addResult.Unwrap().get().intensity = 4.0F;
 
     auto e2 = sceneWorld.CreateEntity();
-    assert(sceneWorld.SetName(e2, "WithoutLight").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(e2, "WithoutLight").IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     auto with = sceneWorld2.FindByName("WithLight");
-    assert(with.size() == 1);
+    ASSERT_TRUE(with.size() == 1);
     auto* loadedLight = world2.TryGetComponent<scene::DirectionalLight>(with[0]);
-    assert(loadedLight != nullptr);
-    assert(FloatEq(loadedLight->intensity, 4.0F));
+    ASSERT_TRUE(loadedLight != nullptr);
+    ASSERT_TRUE(FloatEq(loadedLight->intensity, 4.0F));
 
     auto without = sceneWorld2.FindByName("WithoutLight");
-    assert(without.size() == 1);
+    ASSERT_TRUE(without.size() == 1);
     auto* noLight = world2.TryGetComponent<scene::DirectionalLight>(without[0]);
-    assert(noLight == nullptr);
+    ASSERT_TRUE(noLight == nullptr);
 }
 
-static void TestV1FileLoadsWithoutMeshRenderer() {
+TEST(SceneSerializer, V1FileLoadsWithoutMeshRenderer) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -383,7 +383,7 @@ static void TestV1FileLoadsWithoutMeshRenderer() {
 
     // Register Transform reflection so BinaryWriter can serialize properly.
     serial::ReflectionRegistry refReg(typeRegistry);
-    assert(scene::Transform::RegisterReflection(refReg).IsOk());
+    ASSERT_TRUE(scene::Transform::RegisterReflection(refReg).IsOk());
 
     // Produce a valid BinaryWriter blob for an empty transform section.
     serial::BinaryWriter transformWriter(typeRegistry);
@@ -404,10 +404,10 @@ static void TestV1FileLoadsWithoutMeshRenderer() {
     pushU32(static_cast<std::uint32_t>(transformData.size())); // transformSectionSize
     data.insert(data.end(), transformData.begin(), transformData.end());
 
-    assert(serializer.Load(sceneWorld, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld, data).IsOk());
 }
 
-static void TestV2FileLoadsWithoutDirectionalLight() {
+TEST(SceneSerializer, V2FileLoadsWithoutDirectionalLight) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -415,13 +415,13 @@ static void TestV2FileLoadsWithoutDirectionalLight() {
 
     auto e = sceneWorld.CreateEntity();
     auto addResult = world.AddComponent<scene::MeshRenderer>(e);
-    assert(addResult.IsOk());
+    ASSERT_TRUE(addResult.IsOk());
     addResult.Unwrap().get().meshRef.assetId = core::AssetId{11, 22};
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
-    assert(data.size() >= 8);
+    ASSERT_TRUE(data.size() >= 8);
     data[4] = static_cast<std::byte>(2);
     data[5] = static_cast<std::byte>(0);
     data[6] = static_cast<std::byte>(0);
@@ -444,20 +444,21 @@ static void TestV2FileLoadsWithoutDirectionalLight() {
     const std::uint32_t lightSize = readU32(offset);
     offset += sizeof(std::uint32_t) + lightSize;
     (void)entityCount;
-    data.erase(data.begin() + static_cast<std::ptrdiff_t>(offset - lightSize - sizeof(std::uint32_t)),
+    data.erase(data.begin() +
+                   static_cast<std::ptrdiff_t>(offset - lightSize - sizeof(std::uint32_t)),
                data.begin() + static_cast<std::ptrdiff_t>(offset));
 
     ecs::World world2;
     scene::SceneWorld sceneWorld2(world2);
-    assert(serializer.Load(sceneWorld2, data).IsOk());
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
     std::size_t lightCount = 0;
     world2.ForEachEntityWith<const scene::DirectionalLight>(
         [&](ecs::EntityHandle, const scene::DirectionalLight&) { ++lightCount; });
-    assert(lightCount == 0);
+    ASSERT_TRUE(lightCount == 0);
 }
 
-static void TestCorruptedMeshSectionCleansUp() {
+TEST(SceneSerializer, CorruptedMeshSectionCleansUp) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -465,10 +466,10 @@ static void TestCorruptedMeshSectionCleansUp() {
 
     auto e = sceneWorld.CreateEntity();
     auto addResult = world.AddComponent<scene::MeshRenderer>(e);
-    assert(addResult.IsOk());
+    ASSERT_TRUE(addResult.IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
 
     // Truncate the data so the mesh section is incomplete
@@ -477,12 +478,12 @@ static void TestCorruptedMeshSectionCleansUp() {
     ecs::World loadWorld;
     scene::SceneWorld loadSceneWorld(loadWorld);
     auto result = serializer.Load(loadSceneWorld, data);
-    assert(result.IsErr());
-    assert(loadWorld.GetEntityCount() == 0); // cleanup worked
-    assert(loadSceneWorld.GetSceneEntityCount() == 0);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(loadWorld.GetEntityCount() == 0); // cleanup worked
+    ASSERT_TRUE(loadSceneWorld.GetSceneEntityCount() == 0);
 }
 
-static void TestCorruptedDirectionalLightSectionReturnsError() {
+TEST(SceneSerializer, CorruptedDirectionalLightSectionReturnsError) {
     core::TypeRegistry typeRegistry;
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -490,40 +491,17 @@ static void TestCorruptedDirectionalLightSectionReturnsError() {
 
     auto e = sceneWorld.CreateEntity();
     auto addResult = world.AddComponent<scene::DirectionalLight>(e);
-    assert(addResult.IsOk());
+    ASSERT_TRUE(addResult.IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);
-    assert(saveResult.IsOk());
+    ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
     data.resize(data.size() - 8);
 
     ecs::World loadWorld;
     scene::SceneWorld loadSceneWorld(loadWorld);
     auto result = serializer.Load(loadSceneWorld, data);
-    assert(result.IsErr());
-    assert(loadWorld.GetEntityCount() == 0);
-    assert(loadSceneWorld.GetSceneEntityCount() == 0);
-}
-
-int main() {
-    TestSaveLoadEmptyScene();
-    TestSaveLoadOneEntity();
-    TestSaveLoadNamedEntity();
-    TestSaveLoadParentChild();
-    TestSaveLoadTag();
-    TestBadMagicReturnsError();
-    TestNewerVersionReturnsError();
-    TestTruncatedHeaderReturnsError();
-    TestLoadIntoNonEmptyWorldReturnsError();
-    TestFailedLoadLeavesWorldEmpty();
-    TestSaveLoadMeshRendererRoundtrip();
-    TestSaveLoadMixedMeshRendererPresence();
-    TestSaveLoadDirectionalLightRoundtrip();
-    TestSaveLoadMixedDirectionalLightPresence();
-    TestV1FileLoadsWithoutMeshRenderer();
-    TestV2FileLoadsWithoutDirectionalLight();
-    TestCorruptedMeshSectionCleansUp();
-    TestCorruptedDirectionalLightSectionReturnsError();
-
-    return 0;
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(loadWorld.GetEntityCount() == 0);
+    ASSERT_TRUE(loadSceneWorld.GetSceneEntityCount() == 0);
 }

@@ -2,19 +2,29 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tools/asset_importer/mesh_import.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
+
 #include <cmath>
+
 #include <cstdint>
+
 #include <cstdio>
+
 #include <cstring>
+
 #include <filesystem>
+
 #include <fstream>
+
 #include <string>
+
 #include <vector>
 
 #ifdef _WIN32
+
 #include <process.h>
 #else
+
 #include <unistd.h>
 #endif
 
@@ -378,23 +388,23 @@ void TestImportGlbTriangle() {
     WriteMinimalGlb(glbPath);
 
     auto result = duct::asset_importer::ImportMesh(glbPath);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     auto& importData = result.Unwrap();
-    assert(importData.sourceMeshCount == 1);
-    assert(importData.subMeshCount == 1);
-    assert(importData.materialSlotCount == 1);
-    assert(importData.warningCount > 0);
-    assert(importData.mesh.GetVertexCount() == 3);
-    assert(importData.mesh.GetIndexCount() == 3);
-    assert(NearlyEqual(importData.mesh.GetVertices()[0].position.x, 0.0f));
+    EXPECT_TRUE(importData.sourceMeshCount == 1);
+    EXPECT_TRUE(importData.subMeshCount == 1);
+    EXPECT_TRUE(importData.materialSlotCount == 1);
+    EXPECT_TRUE(importData.warningCount > 0);
+    EXPECT_TRUE(importData.mesh.GetVertexCount() == 3);
+    EXPECT_TRUE(importData.mesh.GetIndexCount() == 3);
+    EXPECT_TRUE(NearlyEqual(importData.mesh.GetVertices()[0].position.x, 0.0f));
 
     // Full chain
     auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
-    assert(writeResult.IsOk());
+    EXPECT_TRUE(writeResult.IsOk());
     auto loadResult = duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
         writeResult.Unwrap());
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
 
     RemoveTempDir(tempDir);
 }
@@ -405,15 +415,15 @@ void TestImportGltfTriangle() {
     WriteMinimalGltfWithBin(gltfPath);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     auto& importData = result.Unwrap();
-    assert(importData.sourceMeshCount == 1);
-    assert(importData.subMeshCount == 1);
-    assert(importData.materialSlotCount == 1);
-    assert(importData.warningCount > 0);
-    assert(importData.mesh.GetVertexCount() == 3);
-    assert(importData.mesh.GetIndexCount() == 3);
+    EXPECT_TRUE(importData.sourceMeshCount == 1);
+    EXPECT_TRUE(importData.subMeshCount == 1);
+    EXPECT_TRUE(importData.materialSlotCount == 1);
+    EXPECT_TRUE(importData.warningCount > 0);
+    EXPECT_TRUE(importData.mesh.GetVertexCount() == 3);
+    EXPECT_TRUE(importData.mesh.GetIndexCount() == 3);
 
     RemoveTempDir(tempDir);
 }
@@ -424,33 +434,33 @@ void TestImportMultipleSourceMeshes() {
     WriteTwoMeshMaterialGltfWithBin(gltfPath);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto& importData = result.Unwrap();
-    assert(importData.sourceMeshCount == 2);
-    assert(importData.subMeshCount == 2);
-    assert(importData.materialSlotCount == 2);
-    assert(importData.mesh.GetVertexCount() == 6);
-    assert(importData.mesh.GetIndexCount() == 6);
+    EXPECT_TRUE(importData.sourceMeshCount == 2);
+    EXPECT_TRUE(importData.subMeshCount == 2);
+    EXPECT_TRUE(importData.materialSlotCount == 2);
+    EXPECT_TRUE(importData.mesh.GetVertexCount() == 6);
+    EXPECT_TRUE(importData.mesh.GetIndexCount() == 6);
 
     auto subMeshes = importData.mesh.GetSubMeshes();
-    assert(subMeshes[0].indexOffset == 0);
-    assert(subMeshes[0].indexCount == 3);
-    assert(subMeshes[0].materialSlot == 0);
-    assert(subMeshes[1].indexOffset == 3);
-    assert(subMeshes[1].indexCount == 3);
-    assert(subMeshes[1].materialSlot == 1);
+    EXPECT_TRUE(subMeshes[0].indexOffset == 0);
+    EXPECT_TRUE(subMeshes[0].indexCount == 3);
+    EXPECT_TRUE(subMeshes[0].materialSlot == 0);
+    EXPECT_TRUE(subMeshes[1].indexOffset == 3);
+    EXPECT_TRUE(subMeshes[1].indexCount == 3);
+    EXPECT_TRUE(subMeshes[1].materialSlot == 1);
 
     // Assimp adds a default material in addition to the 2 from glTF
-    assert(importData.materialSlots.size() >= 2);
-    assert(importData.materialSlots[0].materialSlot == 0);
-    assert(importData.materialSlots[1].materialSlot == 1);
+    EXPECT_TRUE(importData.materialSlots.size() >= 2);
+    EXPECT_TRUE(importData.materialSlots[0].materialSlot == 0);
+    EXPECT_TRUE(importData.materialSlots[1].materialSlot == 1);
 
     // Full chain verification
     auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
-    assert(writeResult.IsOk());
+    EXPECT_TRUE(writeResult.IsOk());
     auto loadResult = duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(
         writeResult.Unwrap());
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
 
     RemoveTempDir(tempDir);
 }
@@ -461,23 +471,23 @@ void TestImportDuplicateNodeBakesTransform() {
     WriteDuplicateNodeGltfWithBin(gltfPath);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto& importData = result.Unwrap();
-    assert(importData.sourceMeshCount == 1);
-    assert(importData.subMeshCount == 2);
-    assert(importData.mesh.GetVertexCount() == 6);
-    assert(importData.mesh.GetIndexCount() == 6);
+    EXPECT_TRUE(importData.sourceMeshCount == 1);
+    EXPECT_TRUE(importData.subMeshCount == 2);
+    EXPECT_TRUE(importData.mesh.GetVertexCount() == 6);
+    EXPECT_TRUE(importData.mesh.GetIndexCount() == 6);
 
     auto vertices = importData.mesh.GetVertices();
-    assert(NearlyEqual(vertices[0].position.x, 0.0f));
-    assert(NearlyEqual(vertices[1].position.x, 1.0f));
-    assert(NearlyEqual(vertices[3].position.x, 2.0f));
-    assert(NearlyEqual(vertices[4].position.x, 3.0f));
-    assert(NearlyEqual(vertices[5].position.z, 1.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[0].position.x, 0.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[1].position.x, 1.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[3].position.x, 2.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[4].position.x, 3.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[5].position.z, 1.0f));
 
     auto subMeshes = importData.mesh.GetSubMeshes();
-    assert(subMeshes[0].indexOffset == 0);
-    assert(subMeshes[1].indexOffset == 3);
+    EXPECT_TRUE(subMeshes[0].indexOffset == 0);
+    EXPECT_TRUE(subMeshes[1].indexOffset == 3);
 
     RemoveTempDir(tempDir);
 }
@@ -488,22 +498,22 @@ void TestImportRotatedScaledNodeBakesTransform() {
     WriteRotatedScaledGltfWithBin(gltfPath);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto& importData = result.Unwrap();
-    assert(importData.mesh.GetVertexCount() == 3);
-    assert(importData.mesh.GetIndexCount() == 3);
+    EXPECT_TRUE(importData.mesh.GetVertexCount() == 3);
+    EXPECT_TRUE(importData.mesh.GetIndexCount() == 3);
 
     auto vertices = importData.mesh.GetVertices();
-    assert(NearlyEqual(vertices[0].position.x, 5.0f));
-    assert(NearlyEqual(vertices[0].position.y, 9.0f));
-    assert(NearlyEqual(vertices[1].position.x, 2.0f));
-    assert(NearlyEqual(vertices[1].position.y, 7.0f));
-    assert(NearlyEqual(vertices[2].position.x, 5.0f));
-    assert(NearlyEqual(vertices[2].position.y, 7.0f));
-    assert(NearlyEqual(vertices[2].position.z, 4.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[0].position.x, 5.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[0].position.y, 9.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[1].position.x, 2.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[1].position.y, 7.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[2].position.x, 5.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[2].position.y, 7.0f));
+    EXPECT_TRUE(NearlyEqual(vertices[2].position.z, 4.0f));
 
     for (const auto& vertex : vertices) {
-        assert(NearlyEqual(Length3(vertex.normal), 1.0f));
+        EXPECT_TRUE(NearlyEqual(Length3(vertex.normal), 1.0f));
     }
 
     RemoveTempDir(tempDir);
@@ -515,8 +525,8 @@ void TestImportAnimationRejected() {
     WriteAnimatedGltfWithBin(gltfPath);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
@@ -527,8 +537,8 @@ void TestImportBonesRejected() {
     WriteSkinnedGltfWithBin(gltfPath);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
@@ -539,8 +549,8 @@ void TestImportMorphTargetsRejected() {
     WriteMorphTargetGltfWithBin(gltfPath);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
@@ -580,25 +590,25 @@ void TestImportMaterialMetadata() {
     auto gltfPath = tempDir / "material_test.gltf";
     WriteMaterialTestGltfWithBin(gltfPath);
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto& importData = result.Unwrap();
     // At minimum the TestMat material (Assimp may add a default at the end)
-    assert(importData.materialSlots.size() >= 1);
+    EXPECT_TRUE(importData.materialSlots.size() >= 1);
     auto& mat = importData.materialSlots[0];
-    assert(mat.materialSlot == 0);
+    EXPECT_TRUE(mat.materialSlot == 0);
     // Default material (appended by Assimp) will have no name; TestMat is slot 0
     if (!mat.materialName.empty()) {
-        assert(mat.materialName == "TestMat");
+        EXPECT_TRUE(mat.materialName == "TestMat");
     }
-    assert(NearlyEqual(mat.baseColorFactor[0], 0.8f));
-    assert(NearlyEqual(mat.baseColorFactor[1], 0.2f));
-    assert(NearlyEqual(mat.baseColorFactor[2], 0.3f));
-    assert(NearlyEqual(mat.baseColorFactor[3], 1.0f));
-    assert(NearlyEqual(mat.metallicFactor, 0.5f));
-    assert(NearlyEqual(mat.roughnessFactor, 0.3f));
-    assert(mat.alphaMode == "BLEND");
-    assert(NearlyEqual(mat.alphaCutoff, 0.7f));
-    assert(mat.doubleSided == true);
+    EXPECT_TRUE(NearlyEqual(mat.baseColorFactor[0], 0.8f));
+    EXPECT_TRUE(NearlyEqual(mat.baseColorFactor[1], 0.2f));
+    EXPECT_TRUE(NearlyEqual(mat.baseColorFactor[2], 0.3f));
+    EXPECT_TRUE(NearlyEqual(mat.baseColorFactor[3], 1.0f));
+    EXPECT_TRUE(NearlyEqual(mat.metallicFactor, 0.5f));
+    EXPECT_TRUE(NearlyEqual(mat.roughnessFactor, 0.3f));
+    EXPECT_TRUE(mat.alphaMode == "BLEND");
+    EXPECT_TRUE(NearlyEqual(mat.alphaCutoff, 0.7f));
+    EXPECT_TRUE(mat.doubleSided == true);
     RemoveTempDir(tempDir);
 }
 
@@ -607,22 +617,22 @@ void TestImportMaterialFreeScene() {
     auto gltfPath = tempDir / "triangle.gltf";
     WriteMinimalGltfWithBin(gltfPath);
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto& importData = result.Unwrap();
     // No explicit materials in glTF; Assimp may add a single default material
-    assert(importData.materialSlotCount == 1);
+    EXPECT_TRUE(importData.materialSlotCount == 1);
     RemoveTempDir(tempDir);
 }
 
 void TestImportNullPath() {
     // This should return an error, not crash
     auto result = duct::asset_importer::ImportMesh("");
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
 } // namespace
 
-auto main() -> int {
+TEST(MeshImportAssimpIntegration, ImportsSupportedGltfShapes) {
     TestImportGlbTriangle();
     TestImportGltfTriangle();
     TestImportMultipleSourceMeshes();
@@ -634,5 +644,4 @@ auto main() -> int {
     TestImportNullPath();
     TestImportMaterialMetadata();
     TestImportMaterialFreeScene();
-    return 0;
 }

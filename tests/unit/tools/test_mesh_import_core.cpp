@@ -1,12 +1,12 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tools/asset_importer/mesh_import.h"
 
-#include <cassert>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <string>
 #include <vector>
 
@@ -85,7 +85,7 @@ void WriteMinimalGlb(const std::filesystem::path& path) {
     file.write(reinterpret_cast<const char*>(glb.data()), static_cast<std::streamsize>(glb.size()));
 }
 
-void TestImportMeshMinimalGlb() {
+TEST(MeshImportCore, ImportMeshMinimalGlb) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     WriteMinimalGlb(glbPath);
@@ -94,45 +94,45 @@ void TestImportMeshMinimalGlb() {
     if (result.IsErr()) {
         std::fprintf(stderr, "Import error: %s\n", std::string(result.GetMessage()).c_str());
     }
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     auto& importData = result.Unwrap();
     auto& mesh = importData.mesh;
 
-    assert(mesh.GetVertexCount() == 3);
-    assert(importData.sourceMeshCount == 1);
-    assert(importData.subMeshCount == 1);
-    assert(importData.materialSlotCount == 1);
-    assert(importData.warningCount > 0);
+    EXPECT_TRUE(mesh.GetVertexCount() == 3);
+    EXPECT_TRUE(importData.sourceMeshCount == 1);
+    EXPECT_TRUE(importData.subMeshCount == 1);
+    EXPECT_TRUE(importData.materialSlotCount == 1);
+    EXPECT_TRUE(importData.warningCount > 0);
     // Minimal GLB has no normals/UVs/tangents, so structured warnings should exist
-    assert(!importData.warnings.empty());
-    assert(importData.warnings.size() == importData.warningCount);
+    EXPECT_TRUE(!importData.warnings.empty());
+    EXPECT_TRUE(importData.warnings.size() == importData.warningCount);
 
     // Full chain: ImportMesh -> WriteMeshToBytes -> LoadFromBytes
     auto writeResult = duct::resource::WriteMeshToBytes(mesh);
-    assert(writeResult.IsOk());
+    EXPECT_TRUE(writeResult.IsOk());
     auto& bytes = writeResult.Unwrap();
 
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MeshResource>::LoadFromBytes(bytes);
-    assert(loadResult.IsOk());
+    EXPECT_TRUE(loadResult.IsOk());
 
     RemoveTempDir(tempDir);
 }
 
-void TestImportMeshUnsupportedExtension() {
+TEST(MeshImportCore, ImportMeshUnsupportedExtension) {
     auto result = duct::asset_importer::ImportMesh("test.fbx");
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidPath);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidPath);
 }
 
-void TestImportMeshFileNotFound() {
+TEST(MeshImportCore, ImportMeshFileNotFound) {
     auto result = duct::asset_importer::ImportMesh("nonexistent_file.gltf");
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::FileNotFound);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileNotFound);
 }
 
-void TestImportMeshExtensionCaseInsensitive() {
+TEST(MeshImportCore, ImportMeshExtensionCaseInsensitive) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.GLB";
     WriteMinimalGlb(glbPath);
@@ -142,13 +142,13 @@ void TestImportMeshExtensionCaseInsensitive() {
     if (result.IsErr()) {
         // Must NOT be "Unsupported source extension"
         auto msg = std::string(result.GetMessage());
-        assert(msg.find("Unsupported source extension") == std::string::npos);
+        EXPECT_TRUE(msg.find("Unsupported source extension") == std::string::npos);
     }
 
     RemoveTempDir(tempDir);
 }
 
-void TestImportVertexCapEnforced() {
+TEST(MeshImportCore, ImportVertexCapEnforced) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     WriteMinimalGlb(glbPath);
@@ -156,15 +156,15 @@ void TestImportVertexCapEnforced() {
     duct::asset_importer::MeshImportOptions options;
     options.maxVertices = 1;
     auto result = duct::asset_importer::ImportMesh(glbPath, options);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     auto msg = std::string(result.GetMessage());
-    assert(msg.find("vertex count exceeds cap") != std::string::npos);
+    EXPECT_TRUE(msg.find("vertex count exceeds cap") != std::string::npos);
 
     RemoveTempDir(tempDir);
 }
 
-void TestImportIndexCapEnforced() {
+TEST(MeshImportCore, ImportIndexCapEnforced) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     WriteMinimalGlb(glbPath);
@@ -172,15 +172,15 @@ void TestImportIndexCapEnforced() {
     duct::asset_importer::MeshImportOptions options;
     options.maxIndices = 1;
     auto result = duct::asset_importer::ImportMesh(glbPath, options);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     auto msg = std::string(result.GetMessage());
-    assert(msg.find("index count exceeds cap") != std::string::npos);
+    EXPECT_TRUE(msg.find("index count exceeds cap") != std::string::npos);
 
     RemoveTempDir(tempDir);
 }
 
-void TestImportWarningCapEnforced() {
+TEST(MeshImportCore, ImportWarningCapEnforced) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     WriteMinimalGlb(glbPath);
@@ -188,11 +188,11 @@ void TestImportWarningCapEnforced() {
     duct::asset_importer::MeshImportOptions options;
     options.maxWarnings = 2;
     auto result = duct::asset_importer::ImportMesh(glbPath, options);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 
     auto& importData = result.Unwrap();
-    assert(importData.warnings.size() <= 2);
-    assert(importData.warnings.size() == importData.warningCount);
+    EXPECT_TRUE(importData.warnings.size() <= 2);
+    EXPECT_TRUE(importData.warnings.size() == importData.warningCount);
 
     // The last warning should be the suppression message
     bool hasSuppression = false;
@@ -202,12 +202,12 @@ void TestImportWarningCapEnforced() {
             break;
         }
     }
-    assert(hasSuppression);
+    EXPECT_TRUE(hasSuppression);
 
     RemoveTempDir(tempDir);
 }
 
-void TestImportZeroCapsInvalid() {
+TEST(MeshImportCore, ImportZeroCapsInvalid) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "test.glb";
     WriteMinimalGlb(glbPath);
@@ -215,8 +215,8 @@ void TestImportZeroCapsInvalid() {
     duct::asset_importer::MeshImportOptions options;
     options.maxVertices = 0;
     auto result = duct::asset_importer::ImportMesh(glbPath, options);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
@@ -229,7 +229,7 @@ void WriteTextFile(const std::filesystem::path& path, const std::string& content
 // Test: Draco in extensionsRequired is rejected before Assimp (preflight).
 // The glTF file does not need valid geometry data — the preflight rejects it
 // before Assimp is invoked.
-void TestImportDracoRequiredRejectedGltf() {
+TEST(MeshImportCore, ImportDracoRequiredRejectedGltf) {
     auto tempDir = CreateTempDir();
     auto gltfPath = tempDir / "draco_required.gltf";
     std::string json = R"({"asset":{"version":"2.0"},"extensionsRequired":[)"
@@ -239,18 +239,18 @@ void TestImportDracoRequiredRejectedGltf() {
     WriteTextFile(gltfPath, json);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     auto msg = std::string(result.GetMessage());
-    assert(msg.find("KHR_draco_mesh_compression") != std::string::npos);
-    assert(msg.find("Required") != std::string::npos ||
-           msg.find("draco") != std::string::npos);
+    EXPECT_TRUE(msg.find("KHR_draco_mesh_compression") != std::string::npos);
+    EXPECT_TRUE(msg.find("Required") != std::string::npos ||
+                msg.find("draco") != std::string::npos);
 
     RemoveTempDir(tempDir);
 }
 
 // Test: Draco at primitive level is rejected before Assimp (preflight).
-void TestImportDracoPrimitiveRejectedGltf() {
+TEST(MeshImportCore, ImportDracoPrimitiveRejectedGltf) {
     auto tempDir = CreateTempDir();
     auto gltfPath = tempDir / "draco_primitive.gltf";
     std::string json =
@@ -262,17 +262,17 @@ void TestImportDracoPrimitiveRejectedGltf() {
     WriteTextFile(gltfPath, json);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     auto msg = std::string(result.GetMessage());
-    assert(msg.find("KHR_draco_mesh_compression") != std::string::npos);
+    EXPECT_TRUE(msg.find("KHR_draco_mesh_compression") != std::string::npos);
 
     RemoveTempDir(tempDir);
 }
 
 // Test: Draco in extensionsUsed only produces a warning, not a failure.
 // This test needs valid geometry since the import continues to Assimp.
-void TestImportDracoUsedOnlyWarnsGltf() {
+TEST(MeshImportCore, ImportDracoUsedOnlyWarnsGltf) {
     auto tempDir = CreateTempDir();
     auto binPath = tempDir / "draco_used.bin";
     std::vector<std::byte> bin(42);
@@ -303,7 +303,7 @@ void TestImportDracoUsedOnlyWarnsGltf() {
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
     // Import must succeed (only a warning).
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
     auto& importData = result.Unwrap();
 
     // Verify there's a Draco-related warning.
@@ -315,13 +315,13 @@ void TestImportDracoUsedOnlyWarnsGltf() {
             break;
         }
     }
-    assert(foundDracoWarning);
+    EXPECT_TRUE(foundDracoWarning);
 
     RemoveTempDir(tempDir);
 }
 
 // Test: Malformed GLB (bad magic) is rejected before Assimp.
-void TestImportMalformedGlbRejected() {
+TEST(MeshImportCore, ImportMalformedGlbRejected) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "malformed.glb";
 
@@ -343,26 +343,10 @@ void TestImportMalformedGlbRejected() {
     }
 
     auto result = duct::asset_importer::ImportMesh(glbPath);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 
     RemoveTempDir(tempDir);
 }
 
 } // namespace
-
-auto main() -> int {
-    TestImportMeshMinimalGlb();
-    TestImportMeshUnsupportedExtension();
-    TestImportMeshFileNotFound();
-    TestImportMeshExtensionCaseInsensitive();
-    TestImportVertexCapEnforced();
-    TestImportIndexCapEnforced();
-    TestImportWarningCapEnforced();
-    TestImportZeroCapsInvalid();
-    TestImportDracoRequiredRejectedGltf();
-    TestImportDracoPrimitiveRejectedGltf();
-    TestImportDracoUsedOnlyWarnsGltf();
-    TestImportMalformedGlbRejected();
-    return 0;
-}

@@ -92,8 +92,8 @@ training.
 # Run all tests
 .\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
 
-# Run a single test by name (doctest filter)
-./build/debug/tests/unit/duct_test_vec3 -tc="*specific_test_name*"
+# Run a single CTest test by target/name filter
+ctest --preset debug --output-on-failure -R duct_test_vec3
 
 # Run tests filtered by label
 ctest --test-dir build/debug -L unit --output-on-failure

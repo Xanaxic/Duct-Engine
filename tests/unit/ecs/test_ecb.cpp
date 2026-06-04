@@ -1,7 +1,7 @@
 #include "engine/ecs/ecb.h"
 #include "engine/ecs/world.h"
 
-#include <cassert>
+#include <gtest/gtest.h>
 
 using namespace duct::ecs;
 
@@ -16,36 +16,36 @@ struct Health {
 };
 
 // Test 1: CreateEntity via ECB
-static void TestEcbCreateEntity() {
+TEST(Ecb, EcbCreateEntity) {
     World w;
     ECB ecb(w);
 
-    assert(ecb.IsEmpty());
+    ASSERT_TRUE(ecb.IsEmpty());
     ecb.CreateEntity();
-    assert(!ecb.IsEmpty());
+    ASSERT_TRUE(!ecb.IsEmpty());
 
-    assert(w.GetEntityCount() == 0);
+    ASSERT_TRUE(w.GetEntityCount() == 0);
     ecb.Playback();
-    assert(w.GetEntityCount() == 1);
-    assert(ecb.IsEmpty());
+    ASSERT_TRUE(w.GetEntityCount() == 1);
+    ASSERT_TRUE(ecb.IsEmpty());
 }
 
 // Test 2: DestroyEntity via ECB
-static void TestEcbDestroyEntity() {
+TEST(Ecb, EcbDestroyEntity) {
     World w;
     auto e = w.CreateEntity();
-    assert(w.IsEntityValid(e));
+    ASSERT_TRUE(w.IsEntityValid(e));
 
     ECB ecb(w);
     ecb.DestroyEntity(e);
     ecb.Playback();
 
-    assert(!w.IsEntityValid(e));
-    assert(w.GetEntityCount() == 0);
+    ASSERT_TRUE(!w.IsEntityValid(e));
+    ASSERT_TRUE(w.GetEntityCount() == 0);
 }
 
 // Test 3: AddComponent via ECB
-static void TestEcbAddComponent() {
+TEST(Ecb, EcbAddComponent) {
     World w;
     auto e = w.CreateEntity();
 
@@ -53,30 +53,30 @@ static void TestEcbAddComponent() {
     ecb.AddComponent<Position>(e, Position{1.0f, 2.0f, 3.0f});
     ecb.Playback();
 
-    assert(w.HasComponent<Position>(e));
+    ASSERT_TRUE(w.HasComponent<Position>(e));
     auto pos = w.GetComponent<Position>(e).Unwrap().get();
-    assert(pos.x == 1.0f);
-    assert(pos.y == 2.0f);
-    assert(pos.z == 3.0f);
+    ASSERT_TRUE(pos.x == 1.0f);
+    ASSERT_TRUE(pos.y == 2.0f);
+    ASSERT_TRUE(pos.z == 3.0f);
 }
 
 // Test 4: RemoveComponent via ECB
-static void TestEcbRemoveComponent() {
+TEST(Ecb, EcbRemoveComponent) {
     World w;
     auto e = w.CreateEntity();
     (void)w.AddComponent<Position>(e);
 
-    assert(w.HasComponent<Position>(e));
+    ASSERT_TRUE(w.HasComponent<Position>(e));
 
     ECB ecb(w);
     ecb.RemoveComponent<Position>(e);
     ecb.Playback();
 
-    assert(!w.HasComponent<Position>(e));
+    ASSERT_TRUE(!w.HasComponent<Position>(e));
 }
 
 // Test 5: Multiple commands in one ECB
-static void TestEcbMultipleCommands() {
+TEST(Ecb, EcbMultipleCommands) {
     World w;
     auto e1 = w.CreateEntity();
     auto e2 = w.CreateEntity();
@@ -89,44 +89,44 @@ static void TestEcbMultipleCommands() {
     ecb.CreateEntity();
     ecb.Playback();
 
-    assert(w.HasComponent<Health>(e1));
-    assert(!w.HasComponent<Position>(e2));
-    assert(w.GetEntityCount() == 3); // 2 original + 1 created via ECB
+    ASSERT_TRUE(w.HasComponent<Health>(e1));
+    ASSERT_TRUE(!w.HasComponent<Position>(e2));
+    ASSERT_TRUE(w.GetEntityCount() == 3); // 2 original + 1 created via ECB
 }
 
 // Test 6: Clear discards all commands
-static void TestEcbClear() {
+TEST(Ecb, EcbClear) {
     World w;
     ECB ecb(w);
 
     ecb.CreateEntity();
     ecb.CreateEntity();
-    assert(!ecb.IsEmpty());
+    ASSERT_TRUE(!ecb.IsEmpty());
 
     ecb.Clear();
-    assert(ecb.IsEmpty());
+    ASSERT_TRUE(ecb.IsEmpty());
 
     ecb.Playback();
-    assert(w.GetEntityCount() == 0);
+    ASSERT_TRUE(w.GetEntityCount() == 0);
 }
 
 // Test 7: Playback clears the queue
-static void TestEcbPlaybackClearsQueue() {
+TEST(Ecb, EcbPlaybackClearsQueue) {
     World w;
     ECB ecb(w);
 
     ecb.CreateEntity();
     ecb.Playback();
-    assert(ecb.IsEmpty());
-    assert(w.GetEntityCount() == 1);
+    ASSERT_TRUE(ecb.IsEmpty());
+    ASSERT_TRUE(w.GetEntityCount() == 1);
 
     // Second playback should be a no-op
     ecb.Playback();
-    assert(w.GetEntityCount() == 1);
+    ASSERT_TRUE(w.GetEntityCount() == 1);
 }
 
 // Test 8: AddComponent captures data by value (rvalue)
-static void TestEcbAddComponentCapturesByValue() {
+TEST(Ecb, EcbAddComponentCapturesByValue) {
     World w;
     auto e = w.CreateEntity();
 
@@ -137,13 +137,13 @@ static void TestEcbAddComponentCapturesByValue() {
     ecb.Playback();
 
     auto pos = w.GetComponent<Position>(e).Unwrap().get();
-    assert(pos.x == 10.0f);
-    assert(pos.y == 20.0f);
-    assert(pos.z == 30.0f);
+    ASSERT_TRUE(pos.x == 10.0f);
+    ASSERT_TRUE(pos.y == 20.0f);
+    ASSERT_TRUE(pos.z == 30.0f);
 }
 
 // Test 9: DestroyEntity during playback handles already-destroyed entity
-static void TestEcbDestroyAlreadyDestroyed() {
+TEST(Ecb, EcbDestroyAlreadyDestroyed) {
     World w;
     auto e = w.CreateEntity();
     (void)w.DestroyEntity(e);
@@ -156,29 +156,14 @@ static void TestEcbDestroyAlreadyDestroyed() {
 }
 
 // Test 10: IsEmpty reflects queue state
-static void TestEcbIsEmpty() {
+TEST(Ecb, EcbIsEmpty) {
     World w;
     ECB ecb(w);
-    assert(ecb.IsEmpty());
+    ASSERT_TRUE(ecb.IsEmpty());
 
     ecb.CreateEntity();
-    assert(!ecb.IsEmpty());
+    ASSERT_TRUE(!ecb.IsEmpty());
 
     ecb.Playback();
-    assert(ecb.IsEmpty());
-}
-
-int main() {
-    TestEcbCreateEntity();
-    TestEcbDestroyEntity();
-    TestEcbAddComponent();
-    TestEcbRemoveComponent();
-    TestEcbMultipleCommands();
-    TestEcbClear();
-    TestEcbPlaybackClearsQueue();
-    TestEcbAddComponentCapturesByValue();
-    TestEcbDestroyAlreadyDestroyed();
-    TestEcbIsEmpty();
-
-    return 0;
+    ASSERT_TRUE(ecb.IsEmpty());
 }

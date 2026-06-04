@@ -1,60 +1,60 @@
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_shader.h"
 
-#include <cassert>
 #include <cstddef>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <span>
 
 namespace {
 
 // ── ShaderModuleDesc tests ──────────────────────────────────────────
 
-void TestShaderModuleDescDefaults() {
+TEST(RhiShaderPipeline, ShaderModuleDescDefaults) {
     const duct::rhi::ShaderModuleDesc desc;
-    assert(desc.stage == duct::rhi::ShaderStage::Vertex);
-    assert(desc.spirv.empty());
-    assert(desc.debugName == nullptr);
+    EXPECT_TRUE(desc.stage == duct::rhi::ShaderStage::Vertex);
+    EXPECT_TRUE(desc.spirv.empty());
+    EXPECT_TRUE(desc.debugName == nullptr);
 }
 
-void TestShaderModuleDescCustomStage() {
+TEST(RhiShaderPipeline, ShaderModuleDescCustomStage) {
     duct::rhi::ShaderModuleDesc desc;
     desc.stage = duct::rhi::ShaderStage::Fragment;
-    assert(desc.stage == duct::rhi::ShaderStage::Fragment);
+    EXPECT_TRUE(desc.stage == duct::rhi::ShaderStage::Fragment);
 }
 
-void TestValidateSpirvEmpty() {
+TEST(RhiShaderPipeline, ValidateSpirvEmpty) {
     duct::rhi::ShaderModuleDesc desc;
     desc.spirv = {};
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
-void TestValidateSpirvNot4ByteAligned() {
+TEST(RhiShaderPipeline, ValidateSpirvNot4ByteAligned) {
     std::byte data[5]{};
     duct::rhi::ShaderModuleDesc desc;
     desc.spirv = std::span<const std::byte>(data, 5);
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
-void TestValidateSpirvTooSmall() {
+TEST(RhiShaderPipeline, ValidateSpirvTooSmall) {
     std::byte data[3]{};
     duct::rhi::ShaderModuleDesc desc;
     desc.spirv = std::span<const std::byte>(data, 3);
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
-void TestValidateSpirvBadMagic() {
+TEST(RhiShaderPipeline, ValidateSpirvBadMagic) {
     std::byte data[12]{};
     duct::rhi::ShaderModuleDesc desc;
     desc.spirv = std::span<const std::byte>(data, 12);
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
-void TestValidateSpirvValidMagic() {
+TEST(RhiShaderPipeline, ValidateSpirvValidMagic) {
     // Valid SPIR-V magic: 0x07230203
     std::byte data[4];
     const std::uint32_t magic = 0x07230203;
@@ -62,18 +62,18 @@ void TestValidateSpirvValidMagic() {
     duct::rhi::ShaderModuleDesc desc;
     desc.spirv = std::span<const std::byte>(data, 4);
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
 // ── VertexBufferLayoutDesc tests ────────────────────────────────────
 
-void TestVertexBufferLayoutDefaultInvalid() {
+TEST(RhiShaderPipeline, VertexBufferLayoutDefaultInvalid) {
     duct::rhi::VertexBufferLayoutDesc desc;
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr()); // stride == 0
+    EXPECT_TRUE(result.IsErr()); // stride == 0
 }
 
-void TestVertexBufferLayoutValid() {
+TEST(RhiShaderPipeline, VertexBufferLayoutValid) {
     duct::rhi::VertexAttributeDesc attr{
         .location = 0,
         .format = duct::rhi::VertexFormat::Float32x3,
@@ -85,10 +85,10 @@ void TestVertexBufferLayoutValid() {
         .attributes = std::span<const duct::rhi::VertexAttributeDesc>(&attr, 1),
     };
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
-void TestVertexBufferLayoutAttributeUndefinedFormat() {
+TEST(RhiShaderPipeline, VertexBufferLayoutAttributeUndefinedFormat) {
     duct::rhi::VertexAttributeDesc attr{
         .location = 0,
         .format = duct::rhi::VertexFormat::Undefined,
@@ -100,10 +100,10 @@ void TestVertexBufferLayoutAttributeUndefinedFormat() {
         .attributes = std::span<const duct::rhi::VertexAttributeDesc>(&attr, 1),
     };
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
-void TestVertexBufferLayoutOffsetExceedsStride() {
+TEST(RhiShaderPipeline, VertexBufferLayoutOffsetExceedsStride) {
     duct::rhi::VertexAttributeDesc attr{
         .location = 0,
         .format = duct::rhi::VertexFormat::Float32x3,
@@ -115,10 +115,10 @@ void TestVertexBufferLayoutOffsetExceedsStride() {
         .attributes = std::span<const duct::rhi::VertexAttributeDesc>(&attr, 1),
     };
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
-void TestVertexBufferLayoutAttributeExtendsPastStride() {
+TEST(RhiShaderPipeline, VertexBufferLayoutAttributeExtendsPastStride) {
     duct::rhi::VertexAttributeDesc attr{
         .location = 0,
         .format = duct::rhi::VertexFormat::Float32x4,
@@ -130,10 +130,10 @@ void TestVertexBufferLayoutAttributeExtendsPastStride() {
         .attributes = std::span<const duct::rhi::VertexAttributeDesc>(&attr, 1),
     };
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
-void TestVertexBufferLayoutDuplicateLocation() {
+TEST(RhiShaderPipeline, VertexBufferLayoutDuplicateLocation) {
     duct::rhi::VertexAttributeDesc attrs[2]{
         {.location = 0, .format = duct::rhi::VertexFormat::Float32x3, .offset = 0},
         {.location = 0, .format = duct::rhi::VertexFormat::Float32x3, .offset = 12},
@@ -144,11 +144,11 @@ void TestVertexBufferLayoutDuplicateLocation() {
         .attributes = std::span<const duct::rhi::VertexAttributeDesc>(attrs, 2),
     };
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
 // Triangle vertex layout: binding 0, stride 24, location 0 Float32x3, location 1 Float32x3
-void TestTriangleVertexLayout() {
+TEST(RhiShaderPipeline, TriangleVertexLayout) {
     duct::rhi::VertexAttributeDesc attrs[2]{
         {.location = 0, .format = duct::rhi::VertexFormat::Float32x3, .offset = 0},
         {.location = 1, .format = duct::rhi::VertexFormat::Float32x3, .offset = 12},
@@ -159,18 +159,18 @@ void TestTriangleVertexLayout() {
         .attributes = std::span<const duct::rhi::VertexAttributeDesc>(attrs, 2),
     };
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
 // ── GraphicsPipelineDesc tests ──────────────────────────────────────
 
-void TestGraphicsPipelineDescDefaultsInvalid() {
+TEST(RhiShaderPipeline, GraphicsPipelineDescDefaultsInvalid) {
     duct::rhi::GraphicsPipelineDesc desc;
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr()); // invalid shader/pipeline handles
+    EXPECT_TRUE(result.IsErr()); // invalid shader/pipeline handles
 }
 
-void TestGraphicsPipelineDescValid() {
+TEST(RhiShaderPipeline, GraphicsPipelineDescValid) {
     duct::rhi::VertexAttributeDesc attrs[2]{
         {.location = 0, .format = duct::rhi::VertexFormat::Float32x3, .offset = 0},
         {.location = 1, .format = duct::rhi::VertexFormat::Float32x3, .offset = 12},
@@ -189,10 +189,10 @@ void TestGraphicsPipelineDescValid() {
         .vertexBuffers = std::span<const duct::rhi::VertexBufferLayoutDesc>(&vb, 1),
     };
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
-void TestGraphicsPipelineDescInvalidShader() {
+TEST(RhiShaderPipeline, GraphicsPipelineDescInvalidShader) {
     duct::rhi::GraphicsPipelineDesc desc{
         .vertexShader = duct::rhi::ShaderHandle(),
         .fragmentShader = duct::rhi::ShaderHandle(1, 0),
@@ -200,10 +200,10 @@ void TestGraphicsPipelineDescInvalidShader() {
         .colorAttachmentFormat = duct::rhi::Format::B8G8R8A8_UNorm,
     };
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
-void TestGraphicsPipelineDescUndefinedFormat() {
+TEST(RhiShaderPipeline, GraphicsPipelineDescUndefinedFormat) {
     duct::rhi::GraphicsPipelineDesc desc{
         .vertexShader = duct::rhi::ShaderHandle(0, 0),
         .fragmentShader = duct::rhi::ShaderHandle(1, 0),
@@ -211,10 +211,10 @@ void TestGraphicsPipelineDescUndefinedFormat() {
         .colorAttachmentFormat = duct::rhi::Format::Undefined,
     };
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
+    EXPECT_TRUE(result.IsErr());
 }
 
-void TestGraphicsPipelineDescDepthFormatAsColorFails() {
+TEST(RhiShaderPipeline, GraphicsPipelineDescDepthFormatAsColorFails) {
     duct::rhi::GraphicsPipelineDesc desc{
         .vertexShader = duct::rhi::ShaderHandle(0, 0),
         .fragmentShader = duct::rhi::ShaderHandle(1, 0),
@@ -222,39 +222,39 @@ void TestGraphicsPipelineDescDepthFormatAsColorFails() {
         .colorAttachmentFormat = duct::rhi::Format::D32_SFloat,
     };
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestGraphicsPipelineDescDefaultTopology() {
+TEST(RhiShaderPipeline, GraphicsPipelineDescDefaultTopology) {
     duct::rhi::GraphicsPipelineDesc desc;
-    assert(desc.topology == duct::rhi::PrimitiveTopology::TriangleList);
+    EXPECT_TRUE(desc.topology == duct::rhi::PrimitiveTopology::TriangleList);
 }
 
-void TestPipelineLayoutDescDefaults() {
+TEST(RhiShaderPipeline, PipelineLayoutDescDefaults) {
     duct::rhi::PipelineLayoutDesc desc;
-    assert(desc.debugName == nullptr);
+    EXPECT_TRUE(desc.debugName == nullptr);
 }
 
 // ── DepthStencilState / GraphicsPipelineDesc depth tests ────────────
 
-void TestDepthStencilStateDefaults() {
+TEST(RhiShaderPipeline, DepthStencilStateDefaults) {
     const duct::rhi::DepthStencilState ds;
-    assert(!ds.depthTestEnable);
-    assert(!ds.depthWriteEnable);
-    assert(ds.depthCompareOp == duct::rhi::CompareOp::Less);
-    assert(ds.depthAttachmentFormat == duct::rhi::Format::Undefined);
+    EXPECT_TRUE(!ds.depthTestEnable);
+    EXPECT_TRUE(!ds.depthWriteEnable);
+    EXPECT_TRUE(ds.depthCompareOp == duct::rhi::CompareOp::Less);
+    EXPECT_TRUE(ds.depthAttachmentFormat == duct::rhi::Format::Undefined);
 }
 
-void TestGraphicsPipelineDescDefaultDepthOff() {
+TEST(RhiShaderPipeline, GraphicsPipelineDescDefaultDepthOff) {
     // Default desc has depth off; depthAttachmentFormat is Undefined.
     const duct::rhi::GraphicsPipelineDesc desc;
-    assert(!desc.depthStencil.depthTestEnable);
-    assert(!desc.depthStencil.depthWriteEnable);
-    assert(desc.depthStencil.depthAttachmentFormat == duct::rhi::Format::Undefined);
+    EXPECT_TRUE(!desc.depthStencil.depthTestEnable);
+    EXPECT_TRUE(!desc.depthStencil.depthWriteEnable);
+    EXPECT_TRUE(desc.depthStencil.depthAttachmentFormat == duct::rhi::Format::Undefined);
 }
 
-void TestDepthTestEnabledWithUndefinedFormatFails() {
+TEST(RhiShaderPipeline, DepthTestEnabledWithUndefinedFormatFails) {
     duct::rhi::GraphicsPipelineDesc desc{
         .vertexShader = duct::rhi::ShaderHandle(0, 0),
         .fragmentShader = duct::rhi::ShaderHandle(1, 0),
@@ -264,11 +264,11 @@ void TestDepthTestEnabledWithUndefinedFormatFails() {
     desc.depthStencil.depthTestEnable = true;
     // depthAttachmentFormat stays Undefined
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestDepthTestEnabledWithColorFormatFails() {
+TEST(RhiShaderPipeline, DepthTestEnabledWithColorFormatFails) {
     duct::rhi::GraphicsPipelineDesc desc{
         .vertexShader = duct::rhi::ShaderHandle(0, 0),
         .fragmentShader = duct::rhi::ShaderHandle(1, 0),
@@ -278,11 +278,11 @@ void TestDepthTestEnabledWithColorFormatFails() {
     desc.depthStencil.depthTestEnable = true;
     desc.depthStencil.depthAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm;
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestDepthWriteEnabledWithUndefinedFormatFails() {
+TEST(RhiShaderPipeline, DepthWriteEnabledWithUndefinedFormatFails) {
     duct::rhi::GraphicsPipelineDesc desc{
         .vertexShader = duct::rhi::ShaderHandle(0, 0),
         .fragmentShader = duct::rhi::ShaderHandle(1, 0),
@@ -291,11 +291,11 @@ void TestDepthWriteEnabledWithUndefinedFormatFails() {
     };
     desc.depthStencil.depthWriteEnable = true;
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
-void TestDepthTestAndWriteWithD32SFloatIsValid() {
+TEST(RhiShaderPipeline, DepthTestAndWriteWithD32SFloatIsValid) {
     duct::rhi::GraphicsPipelineDesc desc{
         .vertexShader = duct::rhi::ShaderHandle(0, 0),
         .fragmentShader = duct::rhi::ShaderHandle(1, 0),
@@ -307,10 +307,10 @@ void TestDepthTestAndWriteWithD32SFloatIsValid() {
     desc.depthStencil.depthCompareOp = duct::rhi::CompareOp::Less;
     desc.depthStencil.depthAttachmentFormat = duct::rhi::Format::D32_SFloat;
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsOk());
+    EXPECT_TRUE(result.IsOk());
 }
 
-void TestDepthAttachmentFormatColorFormatFails() {
+TEST(RhiShaderPipeline, DepthAttachmentFormatColorFormatFails) {
     // depthAttachmentFormat set to a color format (not Undefined, not depth) must fail.
     duct::rhi::GraphicsPipelineDesc desc{
         .vertexShader = duct::rhi::ShaderHandle(0, 0),
@@ -320,40 +320,8 @@ void TestDepthAttachmentFormatColorFormatFails() {
     };
     desc.depthStencil.depthAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm;
     auto result = duct::rhi::Validate(desc);
-    assert(result.IsErr());
-    assert(result.GetError() == duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
 } // namespace
-
-int main() {
-    TestShaderModuleDescDefaults();
-    TestShaderModuleDescCustomStage();
-    TestValidateSpirvEmpty();
-    TestValidateSpirvNot4ByteAligned();
-    TestValidateSpirvTooSmall();
-    TestValidateSpirvBadMagic();
-    TestValidateSpirvValidMagic();
-    TestVertexBufferLayoutDefaultInvalid();
-    TestVertexBufferLayoutValid();
-    TestVertexBufferLayoutAttributeUndefinedFormat();
-    TestVertexBufferLayoutOffsetExceedsStride();
-    TestVertexBufferLayoutAttributeExtendsPastStride();
-    TestVertexBufferLayoutDuplicateLocation();
-    TestTriangleVertexLayout();
-    TestGraphicsPipelineDescDefaultsInvalid();
-    TestGraphicsPipelineDescValid();
-    TestGraphicsPipelineDescInvalidShader();
-    TestGraphicsPipelineDescUndefinedFormat();
-    TestGraphicsPipelineDescDepthFormatAsColorFails();
-    TestGraphicsPipelineDescDefaultTopology();
-    TestPipelineLayoutDescDefaults();
-    TestDepthStencilStateDefaults();
-    TestGraphicsPipelineDescDefaultDepthOff();
-    TestDepthTestEnabledWithUndefinedFormatFails();
-    TestDepthTestEnabledWithColorFormatFails();
-    TestDepthWriteEnabledWithUndefinedFormatFails();
-    TestDepthTestAndWriteWithD32SFloatIsValid();
-    TestDepthAttachmentFormatColorFormatFails();
-    return 0;
-}
