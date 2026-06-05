@@ -88,7 +88,9 @@
       "layer": 1,
       "title": "Job System",
       "status": "planned",
-      "cmake_targets": [],
+      "cmake_targets": [
+        "duct_jobs"
+      ],
       "doc": "01-core/job-system.md",
       "depends_on": [
         "core"

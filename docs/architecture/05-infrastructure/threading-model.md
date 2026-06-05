@@ -41,7 +41,7 @@ standards:
 | 区域 | 当前事实 | 不能声称 |
 |---|---|---|
 | Application loop | 单主线程驱动事件、输入、计时、render path tick、FrameGraph build/execute、present。 | 不能声称已有独立 Render 线程或 Main/Render 双线程管线。 |
-| JobSystem | 没有 `duct_job_system` target、worker pool、job counter、fiber 或 `ParallelFor` API。 | 不能把 `std::async`、detached thread 或 ad hoc pool 当作 engine JobSystem。 |
+| JobSystem | `duct_jobs` / `engine/jobs/` 已落地，提供 `JobSystem` facade、job counter、`ParallelFor`、single-thread mode 和 pinned main-thread job 支持。它当前只是独立 L1 模块，`Application` 还没有创建/拥有它，ECS 也还没有消费它。 | 不能声称 runtime 已由 `Application` 启动/拥有 Job Workers，也不能把 `std::async`、detached thread 或 ad hoc pool 当作 engine JobSystem。 |
 | ECS execution | `System::OnUpdate()` 仍是直接调用形态；当前 ECB 是顺序队列。 | 不能声称 System DAG、parallel bucket、access metadata 或 thread-local ECB 已实现。 |
 | Resource loading | 当前 runtime state 拥有 VFS、AssetRegistry、ResourceRegistry；异步加载线程 contract 仍未落地。 | 不能声称资源加载已运行在 workers 或 fiber 上。 |
 | GPU work | RHI device、GPUResourceBridge、render path 由 Application 拥有/借用；关闭路径使用 `WaitIdle()` 作为 v0 简化。 | 不能把 `WaitIdle()` 当作长期每帧释放策略。 |
@@ -66,7 +66,7 @@ standards:
 |---|---|---|---|
 | Main | v0 | `12-application.md` | Game loop, platform events, input snapshots, frame timing, current render path execution, future scheduler owner sync points. |
 | Render | planned | RHI / scene renderer docs + this document | Future frame graph execution, command recording coordination, submit/present ownership. |
-| Job Workers | planned | `job-system.md` | CPU parallel work: ECS buckets, asset preparation, shader/tooling jobs, renderer helper work. |
+| Job Workers | Batch 1 foundation only | `job-system.md` | `duct_jobs` can create worker threads when instantiated directly, but no runtime `Application` owner or ECS scheduler integration exists yet. CPU parallel work remains a future consumer path. |
 | ECS Scheduler buckets | planned | `ecs-scheduler.md` | Deterministic stage DAG execution and ECB sync point ownership. |
 | Transfer / upload | planned | GPU bridge/upload docs | Future upload queue and GPU resource transfer coordination. |
 | Audio realtime callback | planned module contract | Audio docs | OS/device callback with no locks, no allocation, no blocking. |
@@ -77,7 +77,8 @@ standards:
 
 The detailed planned contract lives in `01-core/job-system.md`. Threading-facing rules are:
 
-- Application owns exactly one JobSystem instance once the module exists.
+- Batch 1 only lands the module and facade; Application ownership is still future work.
+- Once runtime ownership lands, Application owns exactly one JobSystem instance.
 - Worker count is configurable and has a deterministic single-thread mode for tests.
 - Jobs use explicit counters; waits are allowed only at declared sync points or worker-safe wait paths.
 - Shutdown rejects new work, drains or cancels according to policy, joins workers, and reports unfinished non-cancelable work.

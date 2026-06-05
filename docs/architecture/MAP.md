@@ -380,7 +380,7 @@ flowchart TB
 | error-policy | L0 | Error Policy | v0 |  | [05-infrastructure/error-policy.md](05-infrastructure/error-policy.md) | core |
 | foundation-lifetime | L0 | Foundation Lifetime | v0 |  | [01-core/foundation-lifetime.md](01-core/foundation-lifetime.md) | core |
 | identity-handles | L0 | Identity And Handles | v0 |  | [01-core/identity-handles.md](01-core/identity-handles.md) | core, foundation-lifetime |
-| job-system | L1 | Job System | planned |  | [01-core/job-system.md](01-core/job-system.md) | core |
+| job-system | L1 | Job System | planned | duct_jobs | [01-core/job-system.md](01-core/job-system.md) | core |
 | platform | L1 | Platform | v0 | duct_platform | [01-core/01-platform.md](01-core/01-platform.md) | core |
 | threading-model | L1 | Threading Model | v0 |  | [05-infrastructure/threading-model.md](05-infrastructure/threading-model.md) | core, foundation-lifetime, job-system |
 | descriptor-bindless | L2 | Descriptor And Bindless | planned |  | [01-core/03e-descriptor-bindless.md](01-core/03e-descriptor-bindless.md) | core, rendering-rhi, gpu-feature-profile |

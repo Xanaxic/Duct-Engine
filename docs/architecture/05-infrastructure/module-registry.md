@@ -10,7 +10,7 @@
 | 2 | error-policy | L0 | v0 |  | core |
 | 3 | foundation-lifetime | L0 | v0 |  | core |
 | 4 | identity-handles | L0 | v0 |  | core, foundation-lifetime |
-| 5 | job-system | L1 | planned |  | core |
+| 5 | job-system | L1 | planned | duct_jobs | core |
 | 6 | platform | L1 | v0 | duct_platform | core |
 | 7 | threading-model | L1 | v0 |  | core, foundation-lifetime, job-system |
 | 8 | rendering-rhi | L2 | v0 | duct_rhi, duct_rhi_vulkan, duct_frame_graph | core, platform |
@@ -175,6 +175,7 @@
 ## Target Link Tree
 
 - `duct_core` -> (none)
+- `duct_jobs` -> `duct_core`
 - `duct_platform` -> `duct_core`
 - `duct_gpu_bridge` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`
 - `duct_rhi` -> `duct_core`, `duct_platform`

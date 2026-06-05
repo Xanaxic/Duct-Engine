@@ -3,8 +3,9 @@ id: job-system
 layer: 1
 title: Job System
 status: planned
+path: engine/jobs/
 group: infrastructure
-cmake_targets: []
+cmake_targets: [duct_jobs]
 depends_on: [core]
 standards:
   layer-discipline: implements
@@ -24,53 +25,77 @@ and future renderer command recording helpers.
 
 ## Current State
 
-- There is no current `duct_job_system` CMake target.
-- There is no public JobSystem API, worker pool, job counter, `ParallelFor`, or
-  shutdown contract in code.
-- Existing ECS code runs through direct `System::OnUpdate()` calls and the v0
-  `ECB` is a sequential `std::function<void(World&)>` queue.
-- Existing threading docs describe target behavior; this document is the
-  contract for the missing module, not evidence that it exists.
+- `engine/jobs/` now exists and builds as `duct_jobs`.
+- Public facade symbols exist in `duct::jobs`: `JobSystem`, `JobSystemDesc`,
+  `JobContext`, `JobDesc`, `ParallelForDesc`, `JobCounter`, `Submit`,
+  `ParallelFor`, `Wait`, `IsComplete`, `Initialize`, `Shutdown`,
+  `WorkerCount`, and `IsInitialized`.
+- The v0 facade is backed by PRIVATE-linked **enkiTS** and keeps enkiTS types
+  out of public headers.
+- The module has focused unit tests for lifecycle, pre-init rejection,
+  shutdown rejection/drain behavior, `ParallelFor` correctness, and
+  single-thread determinism.
+- `Application`, ECS scheduler, renderer, and resource/tool consumers do
+  **not** own or call this module yet. Runtime ECS execution is still direct
+  `System::OnUpdate()` calls and the v0 `ECB` remains a sequential
+  `std::function<void(World&)>` queue.
 
-## Target Contract
+## Current v0 subset
+
+Front-matter remains `planned` because the current ArchMap status enum has no
+`partial` value; code reality is the documented Batch 1 subset below.
+
+| Area | Current v0 subset |
+|---|---|
+| Ownership | `duct_jobs` is a self-contained L1 module only. `Application` does not own it yet. |
+| Workers | `JobSystem::Initialize()` creates an enkiTS scheduler when `singleThread == false`; `WorkerCount()` reports total task threads including the owner thread. |
+| Single-thread mode | `singleThread = true` runs jobs synchronously on the caller thread and returns completed counters for deterministic tests. |
+| Submission | `Submit(JobDesc)` accepts regular jobs and `mainThreadOnly` jobs; the latter map to enkiTS pinned tasks on the owning thread. |
+| Range work | `ParallelFor(ParallelForDesc)` submits dense-range work with caller-controlled `grainSize` or enkiTS default partitioning when `grainSize == 0`. |
+| Counters | `JobCounter` is an 8-byte pure value handle `{index, generation}`. Completion is resolved by `JobSystem`, not by the handle itself. Null or stale counters are treated as already complete. |
+| Scratch allocator | Every job body receives `JobContext { workerIndex, scratchAllocator }`; v0 uses the default allocator and does not yet provide per-worker linear allocators. |
+| Shutdown | `Shutdown()` flips the system into submit-rejecting mode, waits for accepted work to drain, and returns an error if unfinished non-cancelable work remains. |
+| Errors | Public failures use `Result<T>` and Batch 1 job-specific `ErrorCode` values (`JobSystemNotInitialized`, `JobSystemAlreadyInitialized`, `JobSystemShuttingDown`, `JobSubmitFailed`, `JobWaitFailed`). |
+
+## Future target
 
 | Area | Contract |
 |---|---|
 | Ownership | `Application` owns one JobSystem instance after core services initialize and shuts it down before services it may touch are destroyed. |
-| Workers | Worker count is configurable, defaults to hardware concurrency minus reserved main/render capacity, and has a deterministic single-thread mode for tests. |
-| Submission | Jobs are explicit callable units with optional debug names, priority, dependency counter, and cancellation token for discardable background work. |
+| Workers | Worker count remains configurable and coordinated with reserved main/render capacity once runtime ownership exists. |
+| Submission | Jobs are explicit callable units with optional debug names, priority, dependency counter, and cancellation token for discardable background work. Batch 1 does **not** implement priority, dependency counters, or cancellation tokens yet. |
 | Counters | A `JobCounter` tracks unfinished work; waiting is allowed only at declared sync points or from worker-safe wait paths. |
-| `ParallelFor` | Splits dense ranges into chunks; chunk size is explicit or auto-tuned, and the caller declares whether the body is read-only or write-partitioned. |
+| `ParallelFor` | Splits dense ranges into chunks; future scheduler/resource consumers may also declare read-only vs write-partitioned access metadata. |
 | Shutdown | `Shutdown()` rejects new submissions, drains or cancels queued work according to job policy, joins workers, and reports unfinished non-cancelable work as an error. |
-| Debug hooks | Debug builds expose worker names, job names, dependency counters, queue depth, blocked waits, and long-running job diagnostics. |
+| Debug hooks | Debug builds expose worker names, job names, dependency counters, queue depth, blocked waits, and long-running job diagnostics. Batch 1 does **not** expose these hooks yet. |
 
 ## Substrate
 
-The planned implementation does **not** hand-roll a work-stealing scheduler. The execution
-substrate is the third-party library **enkiTS** (`enkits`, zlib license), linked PRIVATE behind the
-`duct::jobs` facade so no enkiTS type appears in any public header.
+The implementation does **not** hand-roll a work-stealing scheduler. The execution substrate is the
+third-party library **enkiTS** (`enkits`, zlib license), linked PRIVATE behind the `duct::jobs`
+facade so no enkiTS type appears in any public header.
 
 Rationale:
 
 - Native **pinned task** support maps directly to `main_thread_only` and render/transfer thread
   affinity requirements; hand-rolled and many alternative pools lack this.
-- Small, explicit API surface keeps the `Result<T>`-converting facade thin while still guarding real
-  invariants (thread ownership, pinned policy, shutdown drain) — consistent with the wrapper
-  boundary rule in `AGENTS.md`.
+- Small, explicit API surface keeps the `Result<T>`-converting facade thin while still guarding
+  real invariants (thread ownership, pinned policy, counter ownership model, shutdown drain) —
+  consistent with the wrapper boundary rule in `AGENTS.md`.
 - DAG expressiveness is intentionally **not** required from the substrate: the system-level DAG is
   derived in `ecs-scheduler.md` from declared component access, so a general task-graph framework
   (e.g. Taskflow) would be redundant capability.
 - Fiber-based substrates (e.g. marl) are out of scope: the engine has no "block inside a task"
   requirement that would justify fiber stacks and platform-specific context-switch assembly.
 
-This section records the decision only. `status` remains `planned` and `cmake_targets` remains empty
-until `duct_jobs` actually lands. The phased adoption sequence (substrate → facade → Application
-ownership → ECS scheduler foundation → opt-in parallelism) lives in
-`docs/implementation/job-system-scheduler-foundation-plan.md`.
+This section records both the substrate decision and the current isolation boundary:
+`duct_jobs` exists, but runtime ownership and real consumers still land in later batches. The
+phased adoption sequence (substrate → facade → Application ownership → ECS scheduler foundation →
+opt-in parallelism) lives in `docs/implementation/job-system-scheduler-foundation-plan.md`.
 
 ## API Shape
 
-Planned API names are contractual placeholders, not implemented symbols:
+Batch 1 public API shape:
 
 ```cpp
 namespace duct::jobs {
@@ -79,10 +104,13 @@ class JobSystem {
 public:
     auto Initialize(const JobSystemDesc&) -> Result<void>;
     auto Shutdown() -> Result<void>;
+    [[nodiscard]] bool IsInitialized() const noexcept;
+    [[nodiscard]] std::uint32_t WorkerCount() const noexcept;
 
     auto Submit(JobDesc desc) -> Result<JobCounter>;
     auto ParallelFor(ParallelForDesc desc) -> Result<JobCounter>;
     auto Wait(JobCounter counter) -> Result<void>;
+    [[nodiscard]] bool IsComplete(const JobCounter& counter) const noexcept;
 };
 
 } // namespace duct::jobs
@@ -113,7 +141,8 @@ public:
 - `core` provides `Result<T>`, diagnostics, memory primitives, atomics, and
   platform utilities.
 - `threading-model.md` remains the global owner/thread matrix; this document
-  defines the missing JobSystem module contract used by that matrix.
+  records the current `duct_jobs` subset and the remaining ownership/runtime
+  gaps used by that matrix.
 
 ## Depended On By
 
