@@ -29,7 +29,7 @@
 
 - ❌ 不碰 `engine/ecs/`、`engine/scene/`、`engine/rendering/`、`engine/application/`、`tools/`。
 - ❌ 不实现真正的 per-worker `LinearAllocator`（Batch 1 只定 `JobContext` 形状，`scratchAllocator` 指 default）。
-- ❌ 不实现 thread-local ECB、ECS scheduler、DAG（属 Batch 4）。
+- ❌ 不实现 multi-stream ECB、ECS scheduler、DAG（属 Batch 4）。
 - ❌ 不接任何真实消费者（asset_importer 是 Batch 3）。
 - ❌ 不引入 enkiTS 以外的第三方库。
 - ❌ 不用 `std::async`/裸 `std::thread`/异常/RTTI。
@@ -347,7 +347,7 @@ duct_target_precompiled_headers(duct_jobs)
 - [ ] `vcpkg.json` 含 `enkits`；configure 时 enkiTS 被解析。
 - [ ] `duct_jobs` 在 `debug-vcpkg-nmake` 下 build 通过（Windows）。
 - [ ] `rg -i 'enki' engine/jobs/*.h`（仅 .h）**无输出** —— public header 零泄漏。
-- [ ] `JobContext` 含 `workerIndex` + `scratchAllocator`；`JobCounter` 是 `alignas(64)`。
+- [ ] `JobContext` 含 `workerIndex` + `scratchAllocator`；`JobCounter` 是 8 字节纯值句柄，Impl slot 条目 `alignas(64)`。
 - [ ] `ParallelFor` 求和测试 == 顺序求和；`singleThread` 模式结果一致且可重复 10 次。
 - [ ] Shutdown 后 Submit 返回 `Err(JobSystemShuttingDown)`；shutdown 无死锁、无残留 worker。
 - [ ] 所有 jobs 单测在 `ctest -R jobs` 全绿。

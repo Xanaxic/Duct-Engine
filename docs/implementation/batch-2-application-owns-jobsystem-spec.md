@@ -20,7 +20,8 @@
   在反向 shutdown 序列中先于它可能触碰的服务 `Shutdown`。
 - `EngineContext` 暴露 `jobs::JobSystem*`（非拥有、borrowed）。
 - `duct_application` 链接 `duct_jobs`。
-- worker 数从 `EngineConfig`/CVar 读取（默认 `hardware_concurrency - 1`，0 表示自动）。
+- worker 数从显式 `EngineConfig::jobs.workerCount` 启动配置读取（默认 0，表示自动
+  `hardware_concurrency - 1`）。
 - 启停生命周期测试 + 文档同步。
 
 ### 0.2 范围外
@@ -28,7 +29,7 @@
 - ❌ 不接 ECS（`World`/`System` 不改）。
 - ❌ 不在 game loop 里调 `Submit`/`ParallelFor`（除一个可选的 smoke 自检，见 Task 4）。
 - ❌ 不改 render path 渲染逻辑。
-- ❌ 不做 per-worker allocator、thread-local ECB。
+- ❌ 不做 per-worker allocator、multi-stream ECB。
 
 ---
 
@@ -41,13 +42,14 @@
 3. `docs/architecture/05-infrastructure/threading-model.md`（当前 v0 owner 表）
 4. `docs/implementation/batch-1-duct-jobs-v0-spec.md`（`JobSystem` API）
 5. 现有代码：`engine/application/application.cpp`、`application_internal.h`、`engine_context.h`、`engine_context.cpp`
-6. 本文档
+6. 配置代码：`engine/core/config/engine_config.{h,cpp}`、`tests/unit/core/test_engine_config.cpp`
+7. 本文档
 
 ### 1.2 完成后报告：同 Batch 1 §1.2。
 
 ### 1.3 必须停止升级
 
-- 发现需要在 system 执行里调 JobSystem（那是 Batch 4）→ 停。
+- 发现需要在 system 执行里调 JobSystem（那是 Batch 5 ECS 并行，不是本批次）→ 停。
 - shutdown 顺序与 `foundation-lifetime.md` 冲突且无法调和 → 停，上报。
 - `EngineContext` 的现有传递方式不允许加非拥有指针 → 停，上报实际结构。
 
@@ -61,6 +63,9 @@
 - shutdown 已是"reverse of init"序列（`application.cpp` 注释 `// Shutdown order: reverse of init`）。
 - `EngineContext` 是 borrowed view，**只在 Tick/BuildFrameGraph/resize/Shutdown 调用期间有效**
   （见 `threading-model.md`：不得缓存 context 指针）。JobSystem 指针遵守同样规则。
+- 当前 `EngineConfig` 只有 `WindowConfig window{}` 与 `RenderingConfig rendering{}`；parser 只识别
+  `[window]` / `[rendering]`，`ParseInt()` 只接受正整数。因此本批次必须显式新增 `[jobs]`
+  与非负整数解析，不能假设已有 worker 配置字段或用隐藏 CVar 兜底。
 - ⚠️ **创建期顺序陷阱（已核实，必须处理）**：`Application::Create()` 在 `application.cpp` 里
   **先**构造一个临时 `EngineContext`（约 line 205）并调 `CreateRenderPath(...)`（约 line 218），
   **之后**才 `make_unique<Impl>(...)`（约 line 233）。也就是说 **render path 创建发生在 Impl 存在之前**——
@@ -94,11 +99,17 @@
 
 ### Task 2 — worker 数配置
 
-- worker 数来源：`EngineConfig`（若有 TOML 字段）或一个 CVar `jobs.worker_count`（默认 0=自动）。
-  照 `engine/core/config/` 现有 CVar 模式加，不要硬编码。
-- `JobSystemDesc{ workerCount = <config>, singleThread = false }`。
+- 在 `engine/core/config/engine_config.h` 增加 `JobsConfig jobs{}`，字段为
+  `std::uint32_t workerCount = 0`（0=自动，自动策略由 `duct_jobs` 统一解释为
+  `hardware_concurrency - reserved`）。
+- 在配置解析里增加 `[jobs] worker_count = <non-negative integer>`。当前 `ParseInt()` 只接受正整数；
+  本任务应补一个非负整数解析 helper（或等价实现）并保持窗口宽高继续使用正整数规则。
+- `Application::Create()` 构造 `JobSystemDesc{ workerCount = config.jobs.workerCount, singleThread = false }`。
+- runtime CVar/live tuning 不在本批次；需要动态调 worker 数时另开计划，不能把启动配置和运行时调参混在一起。
 
-验证：改配置能改 worker 数（日志打印 `WorkerCount()` 确认）。
+验证：改配置能改 worker 数（日志打印 `WorkerCount()` 确认）；`worker_count = 0` 走自动策略。
+新增/更新 `tests/unit/core/test_engine_config.cpp` 覆盖默认值、`[jobs] worker_count = 0`、
+正整数值、负数/非数字返回 `FileCorrupted`。
 
 ### Task 3 — EngineContext 暴露（borrowed）
 
@@ -137,6 +148,7 @@
 
 - [ ] `duct_application` 链接 `duct_jobs`，编译通过。
 - [ ] 引擎启动时 JobSystem `Initialize` 成功，worker 数符合配置。
+- [ ] `EngineConfig` 支持 `[jobs] worker_count`；默认 0、显式 0、正整数和非法值测试覆盖。
 - [ ] `EngineContext` 暴露非拥有 `jobSystem`，render path 可见。
 - [ ] 引擎正常退出：JobSystem 在依赖它的服务销毁前 `Shutdown`，**无残留 worker、无死锁、无 use-after-free**。
 - [ ] 关闭路径在 Debug 下无 ASan/校验报错。
