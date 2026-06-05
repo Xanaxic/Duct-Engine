@@ -21,6 +21,7 @@
     "tracy",
     "zstd",
     "entt",
+    "enkits",
     "assimp",
     "stb",
     "nlohmann-json"

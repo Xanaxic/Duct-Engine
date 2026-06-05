@@ -1,6 +1,7 @@
 add_subdirectory(core)
 add_subdirectory(math)
 add_subdirectory(platform)
+add_subdirectory(jobs)
 add_subdirectory(rendering)
 add_subdirectory(rendering_vulkan)
 add_subdirectory(ecs)

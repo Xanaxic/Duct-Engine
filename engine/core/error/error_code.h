@@ -45,6 +45,13 @@ enum class ErrorCode : std::uint32_t {
     ResourceNotFound,
     ResourceTypeMismatch,
     ResourceNotLoaded,
+
+    // Jobs (Batch 1+)
+    JobSystemNotInitialized,
+    JobSystemAlreadyInitialized,
+    JobSystemShuttingDown,
+    JobSubmitFailed,
+    JobWaitFailed,
 };
 
 } // namespace duct
