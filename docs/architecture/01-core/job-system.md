@@ -44,6 +44,30 @@ and future renderer command recording helpers.
 | Shutdown | `Shutdown()` rejects new submissions, drains or cancels queued work according to job policy, joins workers, and reports unfinished non-cancelable work as an error. |
 | Debug hooks | Debug builds expose worker names, job names, dependency counters, queue depth, blocked waits, and long-running job diagnostics. |
 
+## Substrate
+
+The planned implementation does **not** hand-roll a work-stealing scheduler. The execution
+substrate is the third-party library **enkiTS** (`enkits`, zlib license), linked PRIVATE behind the
+`duct::jobs` facade so no enkiTS type appears in any public header.
+
+Rationale:
+
+- Native **pinned task** support maps directly to `main_thread_only` and render/transfer thread
+  affinity requirements; hand-rolled and many alternative pools lack this.
+- Small, explicit API surface keeps the `Result<T>`-converting facade thin while still guarding real
+  invariants (thread ownership, pinned policy, shutdown drain) — consistent with the wrapper
+  boundary rule in `AGENTS.md`.
+- DAG expressiveness is intentionally **not** required from the substrate: the system-level DAG is
+  derived in `ecs-scheduler.md` from declared component access, so a general task-graph framework
+  (e.g. Taskflow) would be redundant capability.
+- Fiber-based substrates (e.g. marl) are out of scope: the engine has no "block inside a task"
+  requirement that would justify fiber stacks and platform-specific context-switch assembly.
+
+This section records the decision only. `status` remains `planned` and `cmake_targets` remains empty
+until `duct_jobs` actually lands. The phased adoption sequence (substrate → facade → Application
+ownership → ECS scheduler foundation → opt-in parallelism) lives in
+`docs/implementation/job-system-scheduler-foundation-plan.md`.
+
 ## API Shape
 
 Planned API names are contractual placeholders, not implemented symbols:
