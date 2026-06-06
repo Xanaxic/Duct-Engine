@@ -56,6 +56,7 @@ Front-matter remains `planned` because the current ArchMap status enum has no
 | Counters | `JobCounter` is an 8-byte pure value handle `{index, generation}`. Completion is resolved by `JobSystem`, not by the handle itself. Null or stale counters are treated as already complete. |
 | Scratch allocator | Every job body receives `JobContext { workerIndex, scratchAllocator }`; v0 uses the default allocator and does not yet provide per-worker linear allocators. |
 | Shutdown | `Shutdown()` flips the system into submit-rejecting mode, waits for accepted work plus active `Wait()` / pump calls to drain, and returns an error if unfinished non-cancelable work remains. Single-thread inline work is counted as active accepted work until the body exits. |
+| Destructor | `~JobSystem()` is last-resort cleanup only. Call explicit `Shutdown()` on the owning thread and check its `Result`; if destructor-driven shutdown would require the owner thread or reports failure, the facade terminates instead of silently destroying scheduler state. |
 | Execution failure | Job bodies should not throw. If a body does throw, the facade catches the exception, records the slot as failed, and reports `JobExecutionFailed` from `Submit`/`ParallelFor` inline paths, `Wait()`, or `Shutdown()` when unobserved failed work remains. |
 | Errors | Public failures use `Result<T>` and Batch 1 job-specific `ErrorCode` values (`JobSystemNotInitialized`, `JobSystemAlreadyInitialized`, `JobSystemShuttingDown`, `JobSubmitFailed`, `JobWaitFailed`, `JobExecutionFailed`). |
 

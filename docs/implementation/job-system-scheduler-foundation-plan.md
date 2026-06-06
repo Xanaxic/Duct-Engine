@@ -179,6 +179,8 @@ facade 必须落实的不变量（这些就是 wrapper 存在的理由）：
 - **错误转换**：enkiTS 的失败/非法状态 → `Result<T>` + 合适 `ErrorCode`，绝不静默。
 - **shutdown 契约**：拒绝新提交、按策略 drain 或 cancel、join workers、
   **残留不可取消任务报 error 而非静默丢弃**（`job-system.md` 反捷径条款）。
+- **析构兜底契约**：`~JobSystem()` 不得吞掉隐式 shutdown 失败；若对象仍需 owner-thread
+  shutdown 或 `Shutdown()` 返回 `Err`，析构必须 fatal/terminate，让生命周期错误暴露在发生点。
 - **counter 所有权解析**：`JobCounter` 是纯值句柄 `{index,generation}`，不持有 task 指针、
   不自查询完成状态；完成状态只能由 owner `JobSystem::IsComplete(counter)` / `Wait(counter)` 解析。
   空句柄或 generation 失配的过期副本按"已完成"安全处理，绝不悬垂。

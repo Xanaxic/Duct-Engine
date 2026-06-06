@@ -166,6 +166,8 @@ namespace duct::jobs {
 class JobSystem {
 public:
     JobSystem();
+    // 析构只做兜底清理；正常路径必须显式 Shutdown() 并检查 Result。
+    // 若隐式 Shutdown 失败或需要 owner-thread shutdown，析构必须 fatal。
     ~JobSystem();
     JobSystem(const JobSystem&) = delete;
     JobSystem& operator=(const JobSystem&) = delete;
@@ -198,6 +200,7 @@ private:
 | 未 `Initialize` 就 `Submit` | 返回 `Err(...)`，不 crash。 |
 | `Shutdown` 后 `Submit` | 返回 `Err(...)`（拒绝新提交）。 |
 | `Shutdown` 残留不可取消任务 | 报 `Err`，**不静默丢弃**（AGENTS 反捷径）。 |
+| 隐式析构清理失败 | `~JobSystem()` 只能作为兜底；若对象仍需要 owner-thread shutdown，或隐式 `Shutdown()` 返回 `Err`，必须 fatal/terminate，不能吞掉错误后继续析构 scheduler。 |
 | `singleThread = true` | 普通 `Submit`/`ParallelFor` body 在调用线程内同步执行完毕；`Wait` 立即 Ok；`WorkerCount()==1`。结果必须与多线程逐位一致。`mainThreadOnly` 不被 single-thread 模式降级，非 owner 提交必须失败。 |
 | `mainThreadOnly` job | 映射 enkiTS pinned task，钉在 scheduler owner 线程；single-thread 模式也保留 owner-thread 语义。 |
 | `PumpMainThreadJobs` | 只能由 `Initialize()` 所在线程调用；非 owner 线程不能 pump pinned work。若刚执行的 pinned job 失败，返回 `JobExecutionFailed`，但保留 slot failure 供后续 `Wait()` 观察。 |

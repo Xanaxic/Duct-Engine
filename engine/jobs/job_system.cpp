@@ -1,5 +1,6 @@
 #include "engine/jobs/job_system.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/memory/memory.h"
 
 #include <TaskScheduler.h>
@@ -80,6 +81,7 @@ class JobSystem::Impl {
     auto Shutdown() -> Result<void>;
 
     [[nodiscard]] bool IsInitialized() const noexcept;
+    [[nodiscard]] bool RequiresOwnerThreadShutdown() const noexcept;
     [[nodiscard]] std::uint32_t WorkerCount() const noexcept;
 
     auto Submit(JobDesc desc) -> Result<JobCounter>;
@@ -469,6 +471,17 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
 bool JobSystem::Impl::IsInitialized() const noexcept {
     std::lock_guard lock(mutex_);
     return state_ == LifecycleState::Running;
+}
+
+bool JobSystem::Impl::RequiresOwnerThreadShutdown() const noexcept {
+    std::lock_guard lock(mutex_);
+    if (!schedulerInitialized_) {
+        return false;
+    }
+    if (state_ == LifecycleState::Uninitialized || state_ == LifecycleState::ShutdownComplete) {
+        return false;
+    }
+    return !IsOwnerThreadUnlocked();
 }
 
 std::uint32_t JobSystem::Impl::WorkerCount() const noexcept {
@@ -1086,8 +1099,20 @@ void JobSystem::Impl::FinishInlineJob(std::size_t slotIndex, std::uint32_t gener
 JobSystem::JobSystem() : impl_(std::make_unique<Impl>()) {}
 
 JobSystem::~JobSystem() {
-    if (impl_ != nullptr) {
-        (void)impl_->Shutdown();
+    if (impl_ == nullptr) {
+        return;
+    }
+
+    if (impl_->RequiresOwnerThreadShutdown()) {
+        Fatal("JobSystem",
+              "JobSystem destructor requires explicit Shutdown() on the owning thread");
+    }
+
+    auto shutdownResult = impl_->Shutdown();
+    if (shutdownResult.IsErr()) {
+        std::string message = "JobSystem destructor implicit Shutdown() failed: ";
+        message += shutdownResult.GetMessage();
+        Fatal("JobSystem", message);
     }
 }
 

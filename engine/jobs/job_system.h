@@ -9,6 +9,8 @@ namespace duct::jobs {
 class JobSystem {
   public:
     JobSystem();
+    // Last-resort cleanup only. Call Shutdown() explicitly on the owning thread and check the
+    // Result; implicit destructor shutdown terminates on failure.
     ~JobSystem();
 
     JobSystem(const JobSystem&) = delete;

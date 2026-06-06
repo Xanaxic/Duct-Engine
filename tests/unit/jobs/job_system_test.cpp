@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -49,6 +50,38 @@ TEST(JobSystem, SubmitBeforeInitializeReturnsNotInitialized) {
     auto result = system.Submit(JobDesc{.body = [](JobContext&) {}});
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::JobSystemNotInitialized);
+}
+
+TEST(JobSystem, DestructorFromNonOwnerTerminatesWhenSchedulerIsInitialized) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+    EXPECT_DEATH(
+        {
+            auto system = std::make_unique<JobSystem>();
+            ASSERT_TRUE(system->Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+            std::thread destroyThread([system = std::move(system)]() mutable { system.reset(); });
+            destroyThread.join();
+        },
+        "owning thread");
+}
+
+TEST(JobSystem, DestructorTerminatesWhenImplicitShutdownReportsFailure) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+    EXPECT_DEATH(
+        {
+            JobSystem system;
+            ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+            auto submitResult = system.Submit(JobDesc{
+                .body = [](JobContext&) { throw std::runtime_error("implicit shutdown failure"); },
+                .debugName = "implicit-shutdown-failing-job",
+                .mainThreadOnly = true,
+            });
+            ASSERT_TRUE(submitResult.IsOk());
+        },
+        "implicit Shutdown\\(\\) failed");
 }
 
 TEST(JobSystem, MainThreadOnlyRunsOnOwningThreadAndProvidesScratchAllocator) {

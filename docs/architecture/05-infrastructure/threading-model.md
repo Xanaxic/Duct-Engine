@@ -82,7 +82,7 @@ The detailed planned contract lives in `01-core/job-system.md`. Threading-facing
 - Worker count is configurable and has a deterministic single-thread mode for tests.
 - Jobs use explicit counters; waits are allowed only at declared sync points or worker-safe wait paths.
 - `mainThreadOnly` jobs are pumped only by the owning thread through `PumpMainThreadJobs()` or by waiting the pinned counter itself; owner waits for regular jobs must not implicitly run unrelated pinned work.
-- Shutdown rejects new work, drains or cancels according to policy, joins workers, and reports unfinished non-cancelable work.
+- Shutdown rejects new work, drains or cancels according to policy, joins workers, and reports unfinished non-cancelable work. Application ownership must call explicit `Shutdown()` on the JobSystem owner thread before destruction.
 - Jobs must not retain frame-local pointers, borrowed `EngineContext` pointers, or runtime handles beyond their declared lifetime.
 - GPU backend work must be marshalled to the owning render/transfer domain; workers do not call backend APIs directly.
 
