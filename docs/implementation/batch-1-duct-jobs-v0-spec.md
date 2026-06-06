@@ -121,7 +121,7 @@ struct JobContext {
 
 struct JobSystemDesc {
     std::uint32_t workerCount = 0;     // 0 = hardware_concurrency - 1（保留主线程）
-    bool          singleThread = false; // true = 确定性测试模式：任务调用线程内同步跑完
+    bool          singleThread = false; // true = 确定性测试模式：普通任务在调用线程内同步跑完
 };
 
 struct JobDesc {
@@ -133,7 +133,7 @@ struct JobDesc {
 struct ParallelForDesc {
     std::uint32_t                                       count = 0;
     std::function<void(JobContext&, std::uint32_t /*begin*/, std::uint32_t /*end*/)> body;
-    std::uint32_t                                       grainSize = 0; // 0 = enkiTS 自动分块
+    std::uint32_t                                       grainSize = 0; // 0 = 实现默认分块
     const char*                                         debugName = nullptr;
 };
 
@@ -198,9 +198,9 @@ private:
 | 未 `Initialize` 就 `Submit` | 返回 `Err(...)`，不 crash。 |
 | `Shutdown` 后 `Submit` | 返回 `Err(...)`（拒绝新提交）。 |
 | `Shutdown` 残留不可取消任务 | 报 `Err`，**不静默丢弃**（AGENTS 反捷径）。 |
-| `singleThread = true` | `Submit`/`ParallelFor` body 在调用线程内同步执行完毕；`Wait` 立即 Ok；`WorkerCount()==1`。结果必须与多线程逐位一致。 |
-| `mainThreadOnly` job | 映射 enkiTS pinned task，钉在 scheduler owner 线程。 |
-| `PumpMainThreadJobs` | 只能由 `Initialize()` 所在线程调用；非 owner 线程不能 pump pinned work。 |
+| `singleThread = true` | 普通 `Submit`/`ParallelFor` body 在调用线程内同步执行完毕；`Wait` 立即 Ok；`WorkerCount()==1`。结果必须与多线程逐位一致。`mainThreadOnly` 不被 single-thread 模式降级，非 owner 提交必须失败。 |
+| `mainThreadOnly` job | 映射 enkiTS pinned task，钉在 scheduler owner 线程；single-thread 模式也保留 owner-thread 语义。 |
+| `PumpMainThreadJobs` | 只能由 `Initialize()` 所在线程调用；非 owner 线程不能 pump pinned work。若刚执行的 pinned job 失败，返回 `JobExecutionFailed`，但保留 slot failure 供后续 `Wait()` 观察。 |
 | 非 owner 等待 pinned job | 若 unfinished `mainThreadOnly` job 需要 owner pump，`Wait()` 返回 `Err(JobWaitFailed, ...)`，不得在错误线程执行。 |
 | `JobContext::scratchAllocator` | v0 永不为 null：指向一个有效 default allocator（`memory::DefaultAllocator` 或等价）。 |
 | job body 抛异常 | facade 捕获并记录 failed slot；inline path 返回 `JobExecutionFailed`，worker path 由 `Wait()`/`Shutdown()` 返回 `JobExecutionFailed`。 |
@@ -286,14 +286,17 @@ duct_target_precompiled_headers(duct_jobs)
   在 task 执行体里构造 `JobContext{ workerIndex=threadnum, scratchAllocator=defaultAlloc_ }` 传给 body。
   `singleThread` 模式直接同步调用 body。**在 slot 表里分配一个 slot**（见下"生命周期"），
   返回 `JobCounter{ index=slot+1, generation=slot 当前 generation }`。
-- **`ParallelFor`**：用 `enki::ITaskSet`，`SetSize=count`、`MinRange=grainSize`（0 交给 enkiTS 默认）。
+- **`ParallelFor`**：用 `enki::ITaskSet`，`SetSize=count`、`MinRange=grainSize`（0 表示实现默认分区）。
   enkiTS 回调签名是 `(TaskSetPartition range, uint32_t threadnum)` → 转成 `body(ctx, range.start, range.end)`。
   同样分配 slot、返回值 counter。
 - **`PumpMainThreadJobs()`**：显式 owner-thread pump。只有调用 `Initialize()` 的线程能执行它；
-  非 owner 调用返回 `JobWaitFailed`，不得执行 pinned queue。
+  非 owner 调用返回 `JobWaitFailed`，不得执行 pinned queue。若 pump 执行的 pinned job 抛异常，
+  返回 `JobExecutionFailed`，slot failure 仍保留给后续 `Wait()` / `Shutdown()` 观察。
 - **`Wait(counter)`**：owner 解析 counter——`counter.IsNull()` 或 generation 与 slot 不匹配（已回收）→ 立即 `Ok`；
-  否则取该 slot 的 enkiTS task 指针。owner-thread `Wait()` 可以 pump pinned work；非 owner 线程等待
-  unfinished `mainThreadOnly` job 必须返回 `JobWaitFailed`，不得调用 `RunPinnedTasks()`。`singleThread` 模式恒立即 `Ok`。
+  否则取该 slot 的 enkiTS task 指针。owner-thread `Wait()` 只有在等待的 counter 本身是 unfinished
+  `mainThreadOnly` job 时才可以 pump pinned work；等待普通 job 不得顺手执行 unrelated pinned queue。
+  非 owner 线程等待 unfinished `mainThreadOnly` job 必须返回 `JobWaitFailed`，不得调用 `RunPinnedTasks()`。
+  `singleThread` 模式下 regular job 已同步完成；`mainThreadOnly` 非 owner 提交在 `Submit()` 阶段失败。
 - **`IsComplete(counter)`**：同样 owner 解析——空/过期 generation → `true`；否则查 slot 对应 task 的完成标志。
 - **`Shutdown`**：置 shuttingDown 标志（之后 `Submit` 返 `Err(JobSystemShuttingDown)`）→ 等待/取消在飞任务 →
   `scheduler_.WaitforAll()` + 析构 → 残留不可取消任务返回 `Err`。
@@ -324,7 +327,7 @@ duct_target_precompiled_headers(duct_jobs)
 | 测试文件 | 用例 |
 |---|---|
 | `job_system_test.cpp` | Initialize/Shutdown 正常；二次 Initialize 报错；未 init 时 Submit 报错；`WorkerCount()>=1`。 |
-| `parallel_for_test.cpp` | `ParallelFor` 对 100000 元素数组求和，结果 == 顺序求和；单线程模式结果一致；grainSize=0 与显式值结果一致。 |
+| `parallel_for_test.cpp` | `ParallelFor` 对 100000 元素数组求和，结果 == 顺序求和；单线程模式结果一致；grainSize=0 覆盖完整 range 且无重叠/漏段。 |
 | `shutdown_test.cpp` | Shutdown 后 Submit 返回 `Err(JobSystemShuttingDown)`；提交一批任务后 Shutdown 能 join 完成，无残留 worker、无死锁。 |
 
 > 并行正确性测试用**原子累加或分块求和**，不要用裸 `+=`（那本身就是 data race，测不出东西）。

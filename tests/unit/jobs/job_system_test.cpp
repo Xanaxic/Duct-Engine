@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <stdexcept>
@@ -10,6 +11,7 @@
 
 using duct::ErrorCode;
 using duct::jobs::JobContext;
+using duct::jobs::JobCounter;
 using duct::jobs::JobDesc;
 using duct::jobs::JobSystem;
 using duct::jobs::JobSystemDesc;
@@ -123,6 +125,154 @@ TEST(JobSystem, MainThreadOnlyWaitFromNonOwnerDoesNotRunPinnedWork) {
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
 
+TEST(JobSystem, PumpMainThreadJobsFromNonOwnerReturnsJobWaitFailed) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    std::atomic<ErrorCode> pumpError = ErrorCode::Unknown;
+    std::thread pumpThread([&] {
+        auto pumpResult = system.PumpMainThreadJobs();
+        if (pumpResult.IsErr()) {
+            pumpError.store(pumpResult.GetError(), std::memory_order_release);
+        }
+    });
+    pumpThread.join();
+
+    EXPECT_TRUE(pumpError.load(std::memory_order_acquire) == ErrorCode::JobWaitFailed);
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, MainThreadOnlySubmittedFromWorkerRunsWhenOwnerPumps) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    const auto ownerThreadId = std::this_thread::get_id();
+    std::thread::id executionThreadId;
+    std::atomic<bool> ran = false;
+    std::atomic<bool> submitOk = false;
+    std::atomic<ErrorCode> submitError = ErrorCode::Unknown;
+    JobCounter counter;
+
+    std::thread submitThread([&] {
+        auto submitResult = system.Submit(JobDesc{
+            .body =
+                [&](JobContext&) {
+                    executionThreadId = std::this_thread::get_id();
+                    ran.store(true, std::memory_order_release);
+                },
+            .debugName = "worker-submitted-main-thread-only",
+            .mainThreadOnly = true,
+        });
+        if (submitResult.IsOk()) {
+            counter = std::move(submitResult).Unwrap();
+            submitOk.store(true, std::memory_order_release);
+        } else {
+            submitError.store(submitResult.GetError(), std::memory_order_release);
+        }
+    });
+    submitThread.join();
+
+    ASSERT_TRUE(submitOk.load(std::memory_order_acquire));
+    EXPECT_TRUE(submitError.load(std::memory_order_acquire) == ErrorCode::Unknown);
+    EXPECT_FALSE(ran.load(std::memory_order_acquire));
+
+    ASSERT_TRUE(system.PumpMainThreadJobs().IsOk());
+    ASSERT_TRUE(system.Wait(counter).IsOk());
+    EXPECT_TRUE(ran.load(std::memory_order_acquire));
+    EXPECT_TRUE(executionThreadId == ownerThreadId);
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, OwnerWaitForRegularJobDoesNotPumpUnrelatedPinnedWork) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool regularStarted = false;
+    bool allowRegularExit = false;
+    std::atomic<bool> pinnedRan = false;
+    std::atomic<bool> pinnedRanBeforeRegularRelease = false;
+
+    auto pinnedSubmit = system.Submit(JobDesc{
+        .body = [&](JobContext&) { pinnedRan.store(true, std::memory_order_release); },
+        .debugName = "unrelated-pinned-job",
+        .mainThreadOnly = true,
+    });
+    ASSERT_TRUE(pinnedSubmit.IsOk());
+    auto pinnedCounter = std::move(pinnedSubmit).Unwrap();
+
+    auto regularSubmit = system.Submit(JobDesc{
+        .body =
+            [&](JobContext&) {
+                {
+                    std::lock_guard lock(mutex);
+                    regularStarted = true;
+                }
+                cv.notify_all();
+
+                std::unique_lock lock(mutex);
+                cv.wait(lock, [&] { return allowRegularExit; });
+            },
+        .debugName = "regular-blocking-job",
+    });
+    ASSERT_TRUE(regularSubmit.IsOk());
+    auto regularCounter = std::move(regularSubmit).Unwrap();
+
+    {
+        std::unique_lock lock(mutex);
+        cv.wait(lock, [&] { return regularStarted; });
+    }
+
+    std::thread releaseThread([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        pinnedRanBeforeRegularRelease.store(pinnedRan.load(std::memory_order_acquire),
+                                            std::memory_order_release);
+        {
+            std::lock_guard lock(mutex);
+            allowRegularExit = true;
+        }
+        cv.notify_all();
+    });
+
+    auto waitResult = system.Wait(regularCounter);
+    releaseThread.join();
+
+    ASSERT_TRUE(waitResult.IsOk());
+    EXPECT_FALSE(pinnedRanBeforeRegularRelease.load(std::memory_order_acquire));
+    EXPECT_FALSE(pinnedRan.load(std::memory_order_acquire));
+
+    ASSERT_TRUE(system.PumpMainThreadJobs().IsOk());
+    ASSERT_TRUE(system.Wait(pinnedCounter).IsOk());
+    EXPECT_TRUE(pinnedRan.load(std::memory_order_acquire));
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, PinnedBodyExceptionIsReportedByPumpAndWait) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    auto submitResult = system.Submit(JobDesc{
+        .body = [](JobContext&) { throw std::runtime_error("pinned job failed"); },
+        .debugName = "throwing-pinned-job",
+        .mainThreadOnly = true,
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+    auto counter = std::move(submitResult).Unwrap();
+
+    auto pumpResult = system.PumpMainThreadJobs();
+    ASSERT_TRUE(pumpResult.IsErr());
+    EXPECT_TRUE(pumpResult.GetError() == ErrorCode::JobExecutionFailed);
+
+    auto waitResult = system.Wait(counter);
+    ASSERT_TRUE(waitResult.IsErr());
+    EXPECT_TRUE(waitResult.GetError() == ErrorCode::JobExecutionFailed);
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
 TEST(JobSystem, SingleThreadModeCompletesInline) {
     JobSystem system;
     ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
@@ -148,6 +298,27 @@ TEST(JobSystem, SingleThreadModeCompletesInline) {
     EXPECT_TRUE(system.IsComplete(counter));
     EXPECT_TRUE(system.Wait(counter).IsOk());
 
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, SingleThreadMainThreadOnlySubmitFromNonOwnerIsRejected) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
+
+    std::atomic<ErrorCode> submitError = ErrorCode::Unknown;
+    std::thread submitThread([&] {
+        auto submitResult = system.Submit(JobDesc{
+            .body = [](JobContext&) {},
+            .debugName = "single-thread-main-thread-only-from-non-owner",
+            .mainThreadOnly = true,
+        });
+        if (submitResult.IsErr()) {
+            submitError.store(submitResult.GetError(), std::memory_order_release);
+        }
+    });
+    submitThread.join();
+
+    EXPECT_TRUE(submitError.load(std::memory_order_acquire) == ErrorCode::JobSubmitFailed);
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
 

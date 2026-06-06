@@ -155,7 +155,7 @@ struct JobDesc {
 struct ParallelForDesc {
     std::uint32_t count = 0;
     std::function<void(JobContext&, std::uint32_t /*begin*/, std::uint32_t /*end*/)> body;
-    std::uint32_t grainSize = 0; // 0 = auto
+    std::uint32_t grainSize = 0; // 0 = implementation default
     const char*   debugName = nullptr;
 };
 
@@ -183,8 +183,10 @@ facade 必须落实的不变量（这些就是 wrapper 存在的理由）：
   不自查询完成状态；完成状态只能由 owner `JobSystem::IsComplete(counter)` / `Wait(counter)` 解析。
   空句柄或 generation 失配的过期副本按"已完成"安全处理，绝不悬垂。
 - **pinned/main-thread 提交**：`mainThreadOnly` 与 pinned worker 映射到 enkiTS pinned task；
-  pinned work 只能由 owner-thread `PumpMainThreadJobs()` 或 owner-thread `Wait()` 驱动。
-- **确定性单线程模式**：`singleThread=true` 时任务在调用线程内同步跑完，供测试用。
+  pinned work 只能由 owner-thread `PumpMainThreadJobs()` 或等待该 pinned counter 本身的
+  owner-thread `Wait()` 驱动。owner 等待 regular job 不得隐式执行 unrelated pinned queue。
+- **确定性单线程模式**：`singleThread=true` 时 regular 任务在调用线程内同步跑完，供测试用；
+  `mainThreadOnly` 仍表示 owner-thread 语义，非 owner single-thread 提交必须失败。
 
 > **热路径分配警告**：`std::function` 在提交路径会堆分配。v0 facade 先用它换清晰度，
 > 但**接口必须留出无分配路径**（小缓冲 inline 存储 / 函数指针 + void* arg），

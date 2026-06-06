@@ -49,13 +49,13 @@ Front-matter remains `planned` because the current ArchMap status enum has no
 |---|---|
 | Ownership | `duct_jobs` is a self-contained L1 module only. `Application` does not own it yet. |
 | Workers | `JobSystem::Initialize()` creates an enkiTS scheduler when `singleThread == false`; `WorkerCount()` reports total task threads including the owner thread. |
-| Single-thread mode | `singleThread = true` runs jobs synchronously on the caller thread and returns completed counters for deterministic tests. |
+| Single-thread mode | `singleThread = true` runs regular jobs synchronously on the caller thread and returns completed counters for deterministic tests. `mainThreadOnly` still means owner-thread-only; non-owner single-thread submissions are rejected. |
 | Submission | `Submit(JobDesc)` accepts regular jobs and `mainThreadOnly` jobs; the latter map to enkiTS pinned tasks on the owning thread. |
-| Main-thread pump | `PumpMainThreadJobs()` is the explicit owner-thread pump for pinned work. `Wait()` may pump pinned work only when called from the thread that initialized the `JobSystem`; non-owner waits on unfinished `mainThreadOnly` jobs return an error instead of executing them on the wrong thread. |
-| Range work | `ParallelFor(ParallelForDesc)` submits dense-range work with caller-controlled `grainSize` or enkiTS default partitioning when `grainSize == 0`. |
+| Main-thread pump | `PumpMainThreadJobs()` is the explicit owner-thread pump for pinned work. `Wait()` pumps pinned work only when the waited counter itself requires owner-thread pump; owner waits for regular jobs do not implicitly execute unrelated pinned work. Non-owner waits on unfinished `mainThreadOnly` jobs return an error instead of executing them on the wrong thread. |
+| Range work | `ParallelFor(ParallelForDesc)` submits dense-range work with caller-controlled `grainSize` or implementation-default partitioning when `grainSize == 0`. The contract is full coverage without overlap; callback chunk count is not stable API. |
 | Counters | `JobCounter` is an 8-byte pure value handle `{index, generation}`. Completion is resolved by `JobSystem`, not by the handle itself. Null or stale counters are treated as already complete. |
 | Scratch allocator | Every job body receives `JobContext { workerIndex, scratchAllocator }`; v0 uses the default allocator and does not yet provide per-worker linear allocators. |
-| Shutdown | `Shutdown()` flips the system into submit-rejecting mode, waits for accepted work to drain, and returns an error if unfinished non-cancelable work remains. Single-thread inline work is counted as active accepted work until the body exits. |
+| Shutdown | `Shutdown()` flips the system into submit-rejecting mode, waits for accepted work plus active `Wait()` / pump calls to drain, and returns an error if unfinished non-cancelable work remains. Single-thread inline work is counted as active accepted work until the body exits. |
 | Execution failure | Job bodies should not throw. If a body does throw, the facade catches the exception, records the slot as failed, and reports `JobExecutionFailed` from `Submit`/`ParallelFor` inline paths, `Wait()`, or `Shutdown()` when unobserved failed work remains. |
 | Errors | Public failures use `Result<T>` and Batch 1 job-specific `ErrorCode` values (`JobSystemNotInitialized`, `JobSystemAlreadyInitialized`, `JobSystemShuttingDown`, `JobSubmitFailed`, `JobWaitFailed`, `JobExecutionFailed`). |
 
@@ -123,8 +123,8 @@ public:
 
 - Main-thread frame code may wait only at named frame sync points.
 - Main-thread-only jobs progress only when the owning thread calls
-  `PumpMainThreadJobs()` or owner-thread `Wait()`; other threads must not pump
-  pinned work.
+  `PumpMainThreadJobs()` or waits the pinned counter itself; owner waits for
+  regular jobs must not implicitly pump unrelated pinned work.
 - Worker jobs must not wait while holding locks or owning mutable ECS/scene
   access.
 - Jobs that touch GPU resources must marshal backend work to the owning render

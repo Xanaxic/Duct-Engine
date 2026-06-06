@@ -3,9 +3,12 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <numeric>
 #include <stdexcept>
+#include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -55,6 +58,39 @@ TEST(JobSystemParallelFor, ParallelSumMatchesSequentialForAutoAndExplicitGrainSi
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
 
+TEST(JobSystemParallelFor, AutoGrainCoversEveryIndexExactlyOnce) {
+    constexpr std::uint32_t kCount = 4096;
+
+    duct::jobs::JobSystem system;
+    ASSERT_TRUE(system.Initialize(duct::jobs::JobSystemDesc{.workerCount = 2}).IsOk());
+
+    std::vector<std::atomic<std::uint32_t>> hits(kCount);
+    for (auto& hit : hits) {
+        hit.store(0, std::memory_order_relaxed);
+    }
+
+    auto submitResult = system.ParallelFor(duct::jobs::ParallelForDesc{
+        .count = kCount,
+        .body =
+            [&](duct::jobs::JobContext&, std::uint32_t begin, std::uint32_t end) {
+                for (std::uint32_t index = begin; index < end; ++index) {
+                    hits[index].fetch_add(1, std::memory_order_relaxed);
+                }
+            },
+        .grainSize = 0,
+        .debugName = "auto-grain-coverage",
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+
+    auto counter = std::move(submitResult).Unwrap();
+    ASSERT_TRUE(system.Wait(counter).IsOk());
+    for (const auto& hit : hits) {
+        EXPECT_TRUE(hit.load(std::memory_order_relaxed) == 1);
+    }
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
 TEST(JobSystemParallelFor, SingleThreadModeIsDeterministicAcrossRuns) {
     std::vector<std::uint32_t> values(100000);
     std::iota(values.begin(), values.end(), 1U);
@@ -67,6 +103,42 @@ TEST(JobSystemParallelFor, SingleThreadModeIsDeterministicAcrossRuns) {
         EXPECT_TRUE(SumWithParallelFor(system, values, 0) == expected);
         EXPECT_TRUE(SumWithParallelFor(system, values, 333) == expected);
     }
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystemParallelFor, ParallelForBodyExceptionPreservesFirstFailure) {
+    duct::jobs::JobSystem system;
+    ASSERT_TRUE(system.Initialize(duct::jobs::JobSystemDesc{.workerCount = 2}).IsOk());
+
+    std::atomic<bool> firstFailureRecorded = false;
+
+    auto submitResult = system.ParallelFor(duct::jobs::ParallelForDesc{
+        .count = 2,
+        .body =
+            [&](duct::jobs::JobContext&, std::uint32_t begin, std::uint32_t) {
+                if (begin == 0) {
+                    firstFailureRecorded.store(true, std::memory_order_release);
+                    throw std::runtime_error("first partition failed");
+                }
+
+                while (!firstFailureRecorded.load(std::memory_order_acquire)) {
+                    std::this_thread::yield();
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                throw std::runtime_error("second partition failed");
+            },
+        .grainSize = 1,
+        .debugName = "multi-throwing-parallel-for",
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+
+    auto counter = std::move(submitResult).Unwrap();
+    auto waitResult = system.Wait(counter);
+    ASSERT_TRUE(waitResult.IsErr());
+    EXPECT_TRUE(waitResult.GetError() == duct::ErrorCode::JobExecutionFailed);
+    EXPECT_TRUE(std::string(waitResult.GetMessage()).find("first partition failed") !=
+                std::string::npos);
 
     EXPECT_TRUE(system.Shutdown().IsOk());
 }

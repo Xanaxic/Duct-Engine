@@ -5,6 +5,7 @@
 #include <TaskScheduler.h>
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -89,7 +90,11 @@ class JobSystem::Impl {
 
   private:
     class TaskRecord;
+    class SchedulerUse;
+    class ActiveWait;
     void MarkTaskFailed(TaskRecord* task, std::exception_ptr failure);
+    void FinishSchedulerUse() noexcept;
+    void FinishWait() noexcept;
 
     enum class LifecycleState : std::uint8_t {
         Uninitialized,
@@ -107,6 +112,73 @@ class JobSystem::Impl {
         [[nodiscard]] virtual bool RequiresOwnerThreadPump() const noexcept { return false; }
 
         [[nodiscard]] bool IsComplete() const noexcept { return GetCompletable()->GetIsComplete(); }
+    };
+
+    class SchedulerUse final {
+      public:
+        SchedulerUse() noexcept = default;
+        explicit SchedulerUse(Impl& owner) noexcept : owner_(&owner) {}
+
+        SchedulerUse(const SchedulerUse&) = delete;
+        auto operator=(const SchedulerUse&) -> SchedulerUse& = delete;
+
+        SchedulerUse(SchedulerUse&& other) noexcept
+            : owner_(std::exchange(other.owner_, nullptr)) {}
+
+        auto operator=(SchedulerUse&& other) noexcept -> SchedulerUse& {
+            if (this != &other) {
+                Reset();
+                owner_ = std::exchange(other.owner_, nullptr);
+            }
+            return *this;
+        }
+
+        ~SchedulerUse() { Reset(); }
+
+        explicit operator bool() const noexcept { return owner_ != nullptr; }
+
+        void Reset() noexcept {
+            if (owner_ != nullptr) {
+                owner_->FinishSchedulerUse();
+                owner_ = nullptr;
+            }
+        }
+
+      private:
+        Impl* owner_ = nullptr;
+    };
+
+    class ActiveWait final {
+      public:
+        ActiveWait() noexcept = default;
+        explicit ActiveWait(Impl& owner) noexcept : owner_(&owner) {}
+
+        ActiveWait(const ActiveWait&) = delete;
+        auto operator=(const ActiveWait&) -> ActiveWait& = delete;
+
+        ActiveWait(ActiveWait&& other) noexcept : owner_(std::exchange(other.owner_, nullptr)) {}
+
+        auto operator=(ActiveWait&& other) noexcept -> ActiveWait& {
+            if (this != &other) {
+                Reset();
+                owner_ = std::exchange(other.owner_, nullptr);
+            }
+            return *this;
+        }
+
+        ~ActiveWait() { Reset(); }
+
+        explicit operator bool() const noexcept { return owner_ != nullptr; }
+
+        void Reset() noexcept {
+            if (owner_ != nullptr) {
+                owner_->FinishWait();
+                owner_ = nullptr;
+            }
+        }
+
+      private:
+        Impl* owner_ = nullptr;
     };
 
     class FunctionTask final : public TaskRecord,
@@ -132,6 +204,7 @@ class JobSystem::Impl {
             } catch (...) {
                 owner_.MarkTaskFailed(this, std::current_exception());
             }
+            owner_.NotifyTaskProgress();
         }
 
       private:
@@ -164,6 +237,7 @@ class JobSystem::Impl {
             } catch (...) {
                 owner_.MarkTaskFailed(this, std::current_exception());
             }
+            owner_.NotifyTaskProgress();
         }
 
       private:
@@ -199,6 +273,7 @@ class JobSystem::Impl {
             } catch (...) {
                 owner_.MarkTaskFailed(this, std::current_exception());
             }
+            owner_.NotifyTaskProgress();
         }
 
       private:
@@ -245,12 +320,17 @@ class JobSystem::Impl {
                                      std::exception_ptr failure);
     [[nodiscard]] auto CountIncompleteSlotsUnlocked() const -> std::size_t;
     [[nodiscard]] auto CountFailedSlotsUnlocked() const -> std::size_t;
+    [[nodiscard]] auto FindFailedOwnerThreadJobUnlocked() const -> std::exception_ptr;
+    [[nodiscard]] auto BeginSchedulerUseUnlocked() -> SchedulerUse;
+    [[nodiscard]] auto BeginWaitUnlocked() -> ActiveWait;
+    [[nodiscard]] bool IsResolvedCounterCompleteUnlocked(const JobCounter& counter) const;
+    void NotifyTaskProgress() noexcept;
     void RunInlineParallelFor(const ParallelForDesc& desc);
     void FinishInlineJob(std::size_t slotIndex, std::uint32_t generation,
                          std::exception_ptr failure);
 
     mutable std::mutex mutex_;
-    std::condition_variable submitCv_;
+    std::condition_variable idleCv_;
     enki::TaskScheduler scheduler_;
     LifecycleState state_ = LifecycleState::Uninitialized;
     bool singleThread_ = false;
@@ -260,6 +340,8 @@ class JobSystem::Impl {
     memory::Allocator* scratchAllocator_ = &memory::GetDefaultAllocator();
     std::size_t pendingEnqueues_ = 0;
     std::size_t activeInlineJobs_ = 0;
+    std::size_t activeWaits_ = 0;
+    std::size_t activeSchedulerUsers_ = 0;
     std::vector<Slot> slots_;
     std::vector<std::size_t> freeSlots_;
 };
@@ -275,6 +357,8 @@ auto JobSystem::Impl::Initialize(const JobSystemDesc& desc) -> Result<void> {
     freeSlots_.clear();
     pendingEnqueues_ = 0;
     activeInlineJobs_ = 0;
+    activeWaits_ = 0;
+    activeSchedulerUsers_ = 0;
     singleThread_ = desc.singleThread;
     ownerThreadId_ = std::this_thread::get_id();
 
@@ -313,6 +397,8 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
             workerCount_ = 0;
             pendingEnqueues_ = 0;
             activeInlineJobs_ = 0;
+            activeWaits_ = 0;
+            activeSchedulerUsers_ = 0;
             ownerThreadId_ = std::thread::id{};
             slots_.clear();
             freeSlots_.clear();
@@ -326,7 +412,10 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
 
         state_ = LifecycleState::ShuttingDown;
         schedulerWasInitialized = schedulerInitialized_;
-        submitCv_.wait(lock, [&] { return pendingEnqueues_ == 0 && activeInlineJobs_ == 0; });
+        idleCv_.wait(lock, [&] {
+            return pendingEnqueues_ == 0 && activeInlineJobs_ == 0 && activeWaits_ == 0 &&
+                   activeSchedulerUsers_ == 0;
+        });
     }
 
     if (schedulerWasInitialized) {
@@ -357,6 +446,8 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
         workerCount_ = 0;
         pendingEnqueues_ = 0;
         activeInlineJobs_ = 0;
+        activeWaits_ = 0;
+        activeSchedulerUsers_ = 0;
         ownerThreadId_ = std::thread::id{};
         state_ = LifecycleState::ShutdownComplete;
     }
@@ -410,6 +501,12 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
         if (state_ != LifecycleState::Running) {
             return Result<JobCounter>::Err(ErrorCode::JobSystemShuttingDown,
                                            "JobSystem is shutting down and rejects new jobs");
+        }
+        if (singleThread_ && desc.mainThreadOnly && !IsOwnerThreadUnlocked()) {
+            return Result<JobCounter>::Err(
+                ErrorCode::JobSubmitFailed,
+                "mainThreadOnly jobs must be submitted from the owning thread in single-thread "
+                "mode");
         }
 
         slotIndex = AcquireSlotUnlocked();
@@ -474,7 +571,7 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
             RecycleSlotUnlocked(slotIndex);
             --pendingEnqueues_;
         }
-        submitCv_.notify_all();
+        idleCv_.notify_all();
         return Result<JobCounter>::Err(
             ErrorCode::JobSubmitFailed,
             MakeJobFailureMessage("Failed to enqueue job task", std::current_exception()));
@@ -484,7 +581,7 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
         std::lock_guard lock(mutex_);
         --pendingEnqueues_;
     }
-    submitCv_.notify_all();
+    idleCv_.notify_all();
 
     return Result<JobCounter>::Ok(counter);
 }
@@ -562,7 +659,7 @@ auto JobSystem::Impl::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {
             RecycleSlotUnlocked(slotIndex);
             --pendingEnqueues_;
         }
-        submitCv_.notify_all();
+        idleCv_.notify_all();
         return Result<JobCounter>::Err(
             ErrorCode::JobSubmitFailed,
             MakeJobFailureMessage("Failed to enqueue parallel job task", std::current_exception()));
@@ -572,28 +669,46 @@ auto JobSystem::Impl::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {
         std::lock_guard lock(mutex_);
         --pendingEnqueues_;
     }
-    submitCv_.notify_all();
+    idleCv_.notify_all();
 
     return Result<JobCounter>::Ok(counter);
 }
 
 auto JobSystem::Impl::PumpMainThreadJobs() -> Result<void> {
+    SchedulerUse schedulerUse;
     {
         std::lock_guard lock(mutex_);
         if (state_ == LifecycleState::Uninitialized) {
             return MakeLifecycleError(ErrorCode::JobSystemNotInitialized,
                                       "JobSystem must be initialized before PumpMainThreadJobs");
         }
-        if (!schedulerInitialized_) {
-            return Result<void>::Ok();
+        if (state_ != LifecycleState::Running) {
+            return MakeLifecycleError(
+                ErrorCode::JobSystemShuttingDown,
+                "JobSystem is shutting down and cannot pump main-thread jobs");
         }
         if (!IsOwnerThreadUnlocked()) {
             return MakeLifecycleError(ErrorCode::JobWaitFailed,
                                       "Only the owning thread may pump main-thread jobs");
         }
+
+        schedulerUse = BeginSchedulerUseUnlocked();
     }
 
-    scheduler_.RunPinnedTasks();
+    if (schedulerUse) {
+        scheduler_.RunPinnedTasks();
+    }
+
+    std::exception_ptr failure;
+    {
+        std::lock_guard lock(mutex_);
+        failure = FindFailedOwnerThreadJobUnlocked();
+    }
+    if (failure != nullptr) {
+        return Result<void>::Err(ErrorCode::JobExecutionFailed,
+                                 MakeJobFailureMessage("Main-thread job failed", failure));
+    }
+
     return Result<void>::Ok();
 }
 
@@ -605,6 +720,8 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
     std::shared_ptr<TaskRecord> task;
     std::exception_ptr failure;
     bool waitOnOwnerThread = false;
+    bool shouldPumpPinned = false;
+    ActiveWait activeWait;
     {
         std::lock_guard lock(mutex_);
         if (state_ == LifecycleState::Uninitialized) {
@@ -638,24 +755,41 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
             }
             return Result<void>::Ok();
         }
+        if (state_ == LifecycleState::ShuttingDown) {
+            return Result<void>::Err(ErrorCode::JobSystemShuttingDown,
+                                     "JobSystem is shutting down and cannot start a new wait");
+        }
 
         task = slot->task;
         waitOnOwnerThread = IsOwnerThreadUnlocked();
-        if (task->RequiresOwnerThreadPump() && !waitOnOwnerThread) {
+        const bool requiresOwnerThreadPump = task->RequiresOwnerThreadPump();
+        if (requiresOwnerThreadPump && !waitOnOwnerThread) {
             return Result<void>::Err(
                 ErrorCode::JobWaitFailed,
                 "Main-thread-only job must be waited or pumped from the owning thread");
         }
+        shouldPumpPinned = waitOnOwnerThread && requiresOwnerThreadPump;
+        activeWait = BeginWaitUnlocked();
     }
 
-    if (schedulerInitialized_) {
-        if (waitOnOwnerThread) {
-            scheduler_.RunPinnedTasks();
+    while (true) {
+        if (shouldPumpPinned) {
+            SchedulerUse schedulerUse;
+            {
+                std::lock_guard lock(mutex_);
+                schedulerUse = BeginSchedulerUseUnlocked();
+            }
+            if (schedulerUse) {
+                scheduler_.RunPinnedTasks();
+                schedulerUse.Reset();
+            }
         }
-        scheduler_.WaitforTask(task->GetCompletable());
-        if (waitOnOwnerThread) {
-            scheduler_.RunPinnedTasks();
+
+        std::unique_lock lock(mutex_);
+        if (IsResolvedCounterCompleteUnlocked(counter)) {
+            break;
         }
+        idleCv_.wait_for(lock, std::chrono::milliseconds(1));
     }
 
     {
@@ -824,7 +958,9 @@ void JobSystem::Impl::MarkTaskFailed(TaskRecord* task, std::exception_ptr failur
         if (!slot.inUse || slot.task.get() != task) {
             continue;
         }
-        slot.failure = failure;
+        if (slot.failure == nullptr) {
+            slot.failure = failure;
+        }
         return;
     }
 }
@@ -855,6 +991,68 @@ auto JobSystem::Impl::CountFailedSlotsUnlocked() const -> std::size_t {
     return count;
 }
 
+auto JobSystem::Impl::FindFailedOwnerThreadJobUnlocked() const -> std::exception_ptr {
+    for (const auto& slot : slots_) {
+        if (!slot.inUse || slot.failure == nullptr || slot.task == nullptr) {
+            continue;
+        }
+        if (slot.task->RequiresOwnerThreadPump() && slot.task->IsComplete()) {
+            return slot.failure;
+        }
+    }
+
+    return nullptr;
+}
+
+auto JobSystem::Impl::BeginSchedulerUseUnlocked() -> SchedulerUse {
+    if (!schedulerInitialized_) {
+        return SchedulerUse{};
+    }
+
+    ++activeSchedulerUsers_;
+    return SchedulerUse(*this);
+}
+
+void JobSystem::Impl::FinishSchedulerUse() noexcept {
+    {
+        std::lock_guard lock(mutex_);
+        if (activeSchedulerUsers_ != 0) {
+            --activeSchedulerUsers_;
+        }
+    }
+    idleCv_.notify_all();
+}
+
+auto JobSystem::Impl::BeginWaitUnlocked() -> ActiveWait {
+    ++activeWaits_;
+    return ActiveWait(*this);
+}
+
+bool JobSystem::Impl::IsResolvedCounterCompleteUnlocked(const JobCounter& counter) const {
+    const auto* slot = ResolveSlotUnlocked(counter);
+    if (slot == nullptr) {
+        return true;
+    }
+    if (slot->inlineComplete || slot->task == nullptr) {
+        return true;
+    }
+    return slot->task->IsComplete();
+}
+
+void JobSystem::Impl::FinishWait() noexcept {
+    {
+        std::lock_guard lock(mutex_);
+        if (activeWaits_ != 0) {
+            --activeWaits_;
+        }
+    }
+    idleCv_.notify_all();
+}
+
+void JobSystem::Impl::NotifyTaskProgress() noexcept {
+    idleCv_.notify_all();
+}
+
 void JobSystem::Impl::RunInlineParallelFor(const ParallelForDesc& desc) {
     if (desc.count == 0) {
         return;
@@ -882,7 +1080,7 @@ void JobSystem::Impl::FinishInlineJob(std::size_t slotIndex, std::uint32_t gener
         }
         --activeInlineJobs_;
     }
-    submitCv_.notify_all();
+    idleCv_.notify_all();
 }
 
 JobSystem::JobSystem() : impl_(std::make_unique<Impl>()) {}
