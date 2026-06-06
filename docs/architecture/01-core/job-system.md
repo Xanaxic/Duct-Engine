@@ -28,8 +28,8 @@ and future renderer command recording helpers.
 - `engine/jobs/` now exists and builds as `duct_jobs`.
 - Public facade symbols exist in `duct::jobs`: `JobSystem`, `JobSystemDesc`,
   `JobContext`, `JobDesc`, `ParallelForDesc`, `JobCounter`, `Submit`,
-  `ParallelFor`, `Wait`, `IsComplete`, `Initialize`, `Shutdown`,
-  `WorkerCount`, and `IsInitialized`.
+  `ParallelFor`, `PumpMainThreadJobs`, `Wait`, `IsComplete`, `Initialize`,
+  `Shutdown`, `WorkerCount`, and `IsInitialized`.
 - The v0 facade is backed by PRIVATE-linked **enkiTS** and keeps enkiTS types
   out of public headers.
 - The module has focused unit tests for lifecycle, pre-init rejection,
@@ -51,11 +51,13 @@ Front-matter remains `planned` because the current ArchMap status enum has no
 | Workers | `JobSystem::Initialize()` creates an enkiTS scheduler when `singleThread == false`; `WorkerCount()` reports total task threads including the owner thread. |
 | Single-thread mode | `singleThread = true` runs jobs synchronously on the caller thread and returns completed counters for deterministic tests. |
 | Submission | `Submit(JobDesc)` accepts regular jobs and `mainThreadOnly` jobs; the latter map to enkiTS pinned tasks on the owning thread. |
+| Main-thread pump | `PumpMainThreadJobs()` is the explicit owner-thread pump for pinned work. `Wait()` may pump pinned work only when called from the thread that initialized the `JobSystem`; non-owner waits on unfinished `mainThreadOnly` jobs return an error instead of executing them on the wrong thread. |
 | Range work | `ParallelFor(ParallelForDesc)` submits dense-range work with caller-controlled `grainSize` or enkiTS default partitioning when `grainSize == 0`. |
 | Counters | `JobCounter` is an 8-byte pure value handle `{index, generation}`. Completion is resolved by `JobSystem`, not by the handle itself. Null or stale counters are treated as already complete. |
 | Scratch allocator | Every job body receives `JobContext { workerIndex, scratchAllocator }`; v0 uses the default allocator and does not yet provide per-worker linear allocators. |
-| Shutdown | `Shutdown()` flips the system into submit-rejecting mode, waits for accepted work to drain, and returns an error if unfinished non-cancelable work remains. |
-| Errors | Public failures use `Result<T>` and Batch 1 job-specific `ErrorCode` values (`JobSystemNotInitialized`, `JobSystemAlreadyInitialized`, `JobSystemShuttingDown`, `JobSubmitFailed`, `JobWaitFailed`). |
+| Shutdown | `Shutdown()` flips the system into submit-rejecting mode, waits for accepted work to drain, and returns an error if unfinished non-cancelable work remains. Single-thread inline work is counted as active accepted work until the body exits. |
+| Execution failure | Job bodies should not throw. If a body does throw, the facade catches the exception, records the slot as failed, and reports `JobExecutionFailed` from `Submit`/`ParallelFor` inline paths, `Wait()`, or `Shutdown()` when unobserved failed work remains. |
+| Errors | Public failures use `Result<T>` and Batch 1 job-specific `ErrorCode` values (`JobSystemNotInitialized`, `JobSystemAlreadyInitialized`, `JobSystemShuttingDown`, `JobSubmitFailed`, `JobWaitFailed`, `JobExecutionFailed`). |
 
 ## Future target
 
@@ -109,6 +111,7 @@ public:
 
     auto Submit(JobDesc desc) -> Result<JobCounter>;
     auto ParallelFor(ParallelForDesc desc) -> Result<JobCounter>;
+    auto PumpMainThreadJobs() -> Result<void>;
     auto Wait(JobCounter counter) -> Result<void>;
     [[nodiscard]] bool IsComplete(const JobCounter& counter) const noexcept;
 };
@@ -119,6 +122,9 @@ public:
 ## Synchronization Rules
 
 - Main-thread frame code may wait only at named frame sync points.
+- Main-thread-only jobs progress only when the owning thread calls
+  `PumpMainThreadJobs()` or owner-thread `Wait()`; other threads must not pump
+  pinned work.
 - Worker jobs must not wait while holding locks or owning mutable ECS/scene
   access.
 - Jobs that touch GPU resources must marshal backend work to the owning render

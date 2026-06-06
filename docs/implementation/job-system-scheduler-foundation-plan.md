@@ -42,7 +42,7 @@
 - 新增 static library target `duct_jobs`（命名空间 `duct::jobs`），层级 **L1**，只依赖
   `duct_core`。这是把 `job-system.md` 契约**落地为代码**的目标，enkiTS 藏在实现里。
 - `duct::jobs` facade：`JobSystem` 生命周期（Initialize/Shutdown）、`Submit`、`ParallelFor`、
-  `JobCounter`、`Wait`、`main_thread`/pinned 提交、确定性单线程测试模式。
+  `JobCounter`、`PumpMainThreadJobs`、`Wait`、`main_thread`/pinned 提交、确定性单线程测试模式。
 - `Application` 拥有唯一 `JobSystem` 实例，按 `foundation-lifetime.md` 的 owner/shutdown 顺序装配。
 - `duct_jobs` 的完整单元测试 + 确定性单线程模式测试 + shutdown 契约测试。
 - **ECS scheduler 地基（v0，非并行）**：把 `System` 升级为可携带 access 元数据、可注册、
@@ -166,6 +166,7 @@ public:
 
     auto Submit(JobDesc) -> Result<JobCounter>;
     auto ParallelFor(ParallelForDesc) -> Result<JobCounter>;
+    auto PumpMainThreadJobs() -> Result<void>;
     auto Wait(const JobCounter&) -> Result<void>; // owner 解析 counter；只在声明的 sync point 使用
     [[nodiscard]] bool IsComplete(const JobCounter&) const noexcept;
 };
@@ -181,7 +182,8 @@ facade 必须落实的不变量（这些就是 wrapper 存在的理由）：
 - **counter 所有权解析**：`JobCounter` 是纯值句柄 `{index,generation}`，不持有 task 指针、
   不自查询完成状态；完成状态只能由 owner `JobSystem::IsComplete(counter)` / `Wait(counter)` 解析。
   空句柄或 generation 失配的过期副本按"已完成"安全处理，绝不悬垂。
-- **pinned/main-thread 提交**：`mainThreadOnly` 与 pinned worker 映射到 enkiTS pinned task。
+- **pinned/main-thread 提交**：`mainThreadOnly` 与 pinned worker 映射到 enkiTS pinned task；
+  pinned work 只能由 owner-thread `PumpMainThreadJobs()` 或 owner-thread `Wait()` 驱动。
 - **确定性单线程模式**：`singleThread=true` 时任务在调用线程内同步跑完，供测试用。
 
 > **热路径分配警告**：`std::function` 在提交路径会堆分配。v0 facade 先用它换清晰度，
@@ -249,7 +251,7 @@ ECS bucket 并行仍是 Batch 5。sync point 播放时机和多流确定性合�
 交付物：
 
 - vcpkg 加 `enkits`；新增 `engine/jobs/` + `duct_jobs` target（L1，`PUBLIC duct_core` / `PRIVATE enkiTS`）。
-- facade：`JobSystem::Initialize/Shutdown`、`Submit`、`ParallelFor`、`JobCounter`、`Wait`。
+- facade：`JobSystem::Initialize/Shutdown`、`Submit`、`ParallelFor`、`JobCounter`、`PumpMainThreadJobs`、`Wait`。
 - `JobContext { workerIndex; scratchAllocator* }` 形状到位（§4.5.1），`scratchAllocator` v0 指 default allocator。
 - `JobCounter` 是 owner-resolved 纯值句柄；Impl slot 条目 `alignas(64)`（§4.5.1）。
 - `singleThread` 确定性模式。

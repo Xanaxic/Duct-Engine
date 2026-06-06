@@ -19,7 +19,8 @@ TEST(JobSystemShutdown, SubmitAfterShutdownReturnsShuttingDown) {
     ASSERT_TRUE(system.Initialize(JobSystemDesc{}).IsOk());
     ASSERT_TRUE(system.Shutdown().IsOk());
 
-    auto submitResult = system.Submit(JobDesc{.body = [](JobContext&) {}, .debugName = "after-shutdown"});
+    auto submitResult =
+        system.Submit(JobDesc{.body = [](JobContext&) {}, .debugName = "after-shutdown"});
     ASSERT_TRUE(submitResult.IsErr());
     EXPECT_TRUE(submitResult.GetError() == ErrorCode::JobSystemShuttingDown);
 }
@@ -69,5 +70,65 @@ TEST(JobSystemShutdown, ShutdownWaitsForPendingJobsWithoutDeadlock) {
     releaseThread.join();
 
     ASSERT_TRUE(shutdownResult.IsOk());
+    EXPECT_TRUE(finished.load(std::memory_order_acquire));
+}
+
+TEST(JobSystemShutdown, SingleThreadShutdownWaitsForActiveInlineJob) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool started = false;
+    bool allowExit = false;
+    std::atomic<bool> finished = false;
+    std::atomic<bool> shutdownReturned = false;
+    std::atomic<bool> submitOk = false;
+    std::atomic<bool> shutdownOk = false;
+
+    std::thread submitThread([&] {
+        auto submitResult = system.Submit(JobDesc{
+            .body =
+                [&](JobContext&) {
+                    {
+                        std::lock_guard lock(mutex);
+                        started = true;
+                    }
+                    cv.notify_all();
+
+                    std::unique_lock lock(mutex);
+                    cv.wait(lock, [&] { return allowExit; });
+                    finished.store(true, std::memory_order_release);
+                },
+            .debugName = "blocking-inline-job",
+        });
+        submitOk.store(submitResult.IsOk(), std::memory_order_release);
+    });
+
+    {
+        std::unique_lock lock(mutex);
+        cv.wait(lock, [&] { return started; });
+    }
+
+    std::thread shutdownThread([&] {
+        auto shutdownResult = system.Shutdown();
+        shutdownOk.store(shutdownResult.IsOk(), std::memory_order_release);
+        shutdownReturned.store(true, std::memory_order_release);
+    });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    EXPECT_FALSE(shutdownReturned.load(std::memory_order_acquire));
+
+    {
+        std::lock_guard lock(mutex);
+        allowExit = true;
+    }
+    cv.notify_all();
+
+    submitThread.join();
+    shutdownThread.join();
+
+    EXPECT_TRUE(submitOk.load(std::memory_order_acquire));
+    EXPECT_TRUE(shutdownOk.load(std::memory_order_acquire));
     EXPECT_TRUE(finished.load(std::memory_order_acquire));
 }

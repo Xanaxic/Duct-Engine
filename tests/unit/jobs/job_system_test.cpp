@@ -3,6 +3,9 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <stdexcept>
 #include <thread>
 
 using duct::ErrorCode;
@@ -77,6 +80,49 @@ TEST(JobSystem, MainThreadOnlyRunsOnOwningThreadAndProvidesScratchAllocator) {
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
 
+TEST(JobSystem, MainThreadOnlyWaitFromNonOwnerDoesNotRunPinnedWork) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    const auto ownerThreadId = std::this_thread::get_id();
+    std::thread::id executionThreadId;
+    std::atomic<bool> ran = false;
+
+    auto submitResult = system.Submit(JobDesc{
+        .body =
+            [&](JobContext&) {
+                executionThreadId = std::this_thread::get_id();
+                ran.store(true, std::memory_order_release);
+            },
+        .debugName = "main-thread-only-non-owner-wait",
+        .mainThreadOnly = true,
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+    auto counter = std::move(submitResult).Unwrap();
+
+    std::atomic<bool> waitReturned = false;
+    std::atomic<ErrorCode> waitError = ErrorCode::Unknown;
+    std::thread waiter([&] {
+        auto waitResult = system.Wait(counter);
+        if (waitResult.IsErr()) {
+            waitError.store(waitResult.GetError(), std::memory_order_release);
+        }
+        waitReturned.store(true, std::memory_order_release);
+    });
+    waiter.join();
+
+    EXPECT_TRUE(waitReturned.load(std::memory_order_acquire));
+    EXPECT_TRUE(waitError.load(std::memory_order_acquire) == ErrorCode::JobWaitFailed);
+    EXPECT_FALSE(ran.load(std::memory_order_acquire));
+
+    ASSERT_TRUE(system.PumpMainThreadJobs().IsOk());
+    ASSERT_TRUE(system.Wait(counter).IsOk());
+    EXPECT_TRUE(ran.load(std::memory_order_acquire));
+    EXPECT_TRUE(executionThreadId == ownerThreadId);
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
 TEST(JobSystem, SingleThreadModeCompletesInline) {
     JobSystem system;
     ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
@@ -102,5 +148,36 @@ TEST(JobSystem, SingleThreadModeCompletesInline) {
     EXPECT_TRUE(system.IsComplete(counter));
     EXPECT_TRUE(system.Wait(counter).IsOk());
 
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, SingleThreadBodyExceptionReturnsExecutionFailureAndKeepsShutdownClean) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
+
+    auto submitResult = system.Submit(JobDesc{
+        .body = [](JobContext&) { throw std::runtime_error("inline job failed"); },
+        .debugName = "single-thread-throwing-job",
+    });
+
+    ASSERT_TRUE(submitResult.IsErr());
+    EXPECT_TRUE(submitResult.GetError() == ErrorCode::JobExecutionFailed);
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, WorkerBodyExceptionIsReportedByWait) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    auto submitResult = system.Submit(JobDesc{
+        .body = [](JobContext&) { throw std::runtime_error("worker job failed"); },
+        .debugName = "throwing-worker-job",
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+
+    auto counter = std::move(submitResult).Unwrap();
+    auto waitResult = system.Wait(counter);
+    ASSERT_TRUE(waitResult.IsErr());
+    EXPECT_TRUE(waitResult.GetError() == ErrorCode::JobExecutionFailed);
     EXPECT_TRUE(system.Shutdown().IsOk());
 }

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <numeric>
+#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -41,8 +42,7 @@ auto SumWithParallelFor(duct::jobs::JobSystem& system, const std::vector<std::ui
 TEST(JobSystemParallelFor, ParallelSumMatchesSequentialForAutoAndExplicitGrainSizes) {
     std::vector<std::uint32_t> values(100000);
     std::iota(values.begin(), values.end(), 1U);
-    const auto expected =
-        std::accumulate(values.begin(), values.end(), std::uint64_t{0});
+    const auto expected = std::accumulate(values.begin(), values.end(), std::uint64_t{0});
 
     duct::jobs::JobSystem system;
     ASSERT_TRUE(system.Initialize(duct::jobs::JobSystemDesc{.workerCount = 2}).IsOk());
@@ -58,8 +58,7 @@ TEST(JobSystemParallelFor, ParallelSumMatchesSequentialForAutoAndExplicitGrainSi
 TEST(JobSystemParallelFor, SingleThreadModeIsDeterministicAcrossRuns) {
     std::vector<std::uint32_t> values(100000);
     std::iota(values.begin(), values.end(), 1U);
-    const auto expected =
-        std::accumulate(values.begin(), values.end(), std::uint64_t{0});
+    const auto expected = std::accumulate(values.begin(), values.end(), std::uint64_t{0});
 
     duct::jobs::JobSystem system;
     ASSERT_TRUE(system.Initialize(duct::jobs::JobSystemDesc{.singleThread = true}).IsOk());
@@ -69,5 +68,25 @@ TEST(JobSystemParallelFor, SingleThreadModeIsDeterministicAcrossRuns) {
         EXPECT_TRUE(SumWithParallelFor(system, values, 333) == expected);
     }
 
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystemParallelFor, ParallelForBodyExceptionReturnsExecutionFailure) {
+    duct::jobs::JobSystem system;
+    ASSERT_TRUE(system.Initialize(duct::jobs::JobSystemDesc{.workerCount = 2}).IsOk());
+
+    auto submitResult = system.ParallelFor(duct::jobs::ParallelForDesc{
+        .count = 4,
+        .body = [](duct::jobs::JobContext&, std::uint32_t,
+                   std::uint32_t) { throw std::runtime_error("parallel range failed"); },
+        .grainSize = 4,
+        .debugName = "throwing-parallel-for",
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+
+    auto counter = std::move(submitResult).Unwrap();
+    auto waitResult = system.Wait(counter);
+    ASSERT_TRUE(waitResult.IsErr());
+    EXPECT_TRUE(waitResult.GetError() == duct::ErrorCode::JobExecutionFailed);
     EXPECT_TRUE(system.Shutdown().IsOk());
 }

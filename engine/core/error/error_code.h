@@ -4,7 +4,8 @@
 
 namespace duct {
 
-// NOLINTNEXTLINE(performance-enum-size) -- reason: uint32_t is the stable on-disk type; shrinking to uint8_t would break binary serialization format
+// uint32_t is the stable on-disk type; shrinking to uint8_t would break binary serialization.
+// NOLINTNEXTLINE(performance-enum-size)
 enum class ErrorCode : std::uint32_t {
     Unknown = 0,
     FileNotFound,
@@ -52,6 +53,7 @@ enum class ErrorCode : std::uint32_t {
     JobSystemShuttingDown,
     JobSubmitFailed,
     JobWaitFailed,
+    JobExecutionFailed,
 };
 
 } // namespace duct

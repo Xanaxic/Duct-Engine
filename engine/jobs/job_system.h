@@ -24,6 +24,8 @@ class JobSystem {
 
     auto Submit(JobDesc desc) -> Result<JobCounter>;
     auto ParallelFor(ParallelForDesc desc) -> Result<JobCounter>;
+    // Drives owner-thread-only pinned work. Only the thread that called Initialize may pump it.
+    auto PumpMainThreadJobs() -> Result<void>;
     auto Wait(const JobCounter& counter) -> Result<void>;
     [[nodiscard]] bool IsComplete(const JobCounter& counter) const noexcept;
 

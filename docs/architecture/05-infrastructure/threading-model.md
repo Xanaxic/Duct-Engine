@@ -41,7 +41,7 @@ standards:
 | 区域 | 当前事实 | 不能声称 |
 |---|---|---|
 | Application loop | 单主线程驱动事件、输入、计时、render path tick、FrameGraph build/execute、present。 | 不能声称已有独立 Render 线程或 Main/Render 双线程管线。 |
-| JobSystem | `duct_jobs` / `engine/jobs/` 已落地，提供 `JobSystem` facade、job counter、`ParallelFor`、single-thread mode 和 pinned main-thread job 支持。它当前只是独立 L1 模块，`Application` 还没有创建/拥有它，ECS 也还没有消费它。 | 不能声称 runtime 已由 `Application` 启动/拥有 Job Workers，也不能把 `std::async`、detached thread 或 ad hoc pool 当作 engine JobSystem。 |
+| JobSystem | `duct_jobs` / `engine/jobs/` 已落地，提供 `JobSystem` facade、job counter、`ParallelFor`、single-thread mode、`PumpMainThreadJobs()` 和 pinned main-thread job 支持。它当前只是独立 L1 模块，`Application` 还没有创建/拥有它，ECS 也还没有消费它。 | 不能声称 runtime 已由 `Application` 启动/拥有 Job Workers，也不能把 `std::async`、detached thread 或 ad hoc pool 当作 engine JobSystem。 |
 | ECS execution | `System::OnUpdate()` 仍是直接调用形态；当前 ECB 是顺序队列。 | 不能声称 System DAG、parallel bucket、access metadata 或 thread-local ECB 已实现。 |
 | Resource loading | 当前 runtime state 拥有 VFS、AssetRegistry、ResourceRegistry；异步加载线程 contract 仍未落地。 | 不能声称资源加载已运行在 workers 或 fiber 上。 |
 | GPU work | RHI device、GPUResourceBridge、render path 由 Application 拥有/借用；关闭路径使用 `WaitIdle()` 作为 v0 简化。 | 不能把 `WaitIdle()` 当作长期每帧释放策略。 |
@@ -81,6 +81,7 @@ The detailed planned contract lives in `01-core/job-system.md`. Threading-facing
 - Once runtime ownership lands, Application owns exactly one JobSystem instance.
 - Worker count is configurable and has a deterministic single-thread mode for tests.
 - Jobs use explicit counters; waits are allowed only at declared sync points or worker-safe wait paths.
+- `mainThreadOnly` jobs are pumped only by the owning thread through `PumpMainThreadJobs()` or owner-thread `Wait()`.
 - Shutdown rejects new work, drains or cancels according to policy, joins workers, and reports unfinished non-cancelable work.
 - Jobs must not retain frame-local pointers, borrowed `EngineContext` pointers, or runtime handles beyond their declared lifetime.
 - GPU backend work must be marshalled to the owning render/transfer domain; workers do not call backend APIs directly.

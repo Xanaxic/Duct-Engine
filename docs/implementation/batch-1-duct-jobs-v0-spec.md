@@ -18,7 +18,8 @@
 
 - vcpkg.json 加 `enkits` 依赖。
 - 新增 `engine/jobs/` 目录 + `duct_jobs` static library target（L1，`PUBLIC duct_core` / `PRIVATE enkiTS::enkiTS`）。
-- `duct::jobs` facade：`JobSystem`（`Initialize`/`Shutdown`/`Submit`/`ParallelFor`/`Wait`）、`JobCounter`、
+- `duct::jobs` facade：`JobSystem`（`Initialize`/`Shutdown`/`Submit`/`ParallelFor`/
+  `PumpMainThreadJobs`/`Wait`）、`JobCounter`、
   `JobContext`、`JobDesc`、`ParallelForDesc`、`JobSystemDesc`。
 - `singleThread` 确定性模式（任务在调用线程内同步跑完）。
 - 新增 error codes（见 Task 1）。
@@ -176,6 +177,7 @@ public:
 
     auto Submit(JobDesc desc) -> Result<JobCounter>;
     auto ParallelFor(ParallelForDesc desc) -> Result<JobCounter>;
+    auto PumpMainThreadJobs() -> Result<void>; // owner-thread-only pinned work pump
     auto Wait(const JobCounter& counter) -> Result<void>; // owner 解析 counter；singleThread 立即 Ok
     // 完成查询由 owner 做（counter 是纯值，不自查询）。空/过期 generation → true（已完成）。
     [[nodiscard]] bool IsComplete(const JobCounter& counter) const noexcept;
@@ -198,7 +200,10 @@ private:
 | `Shutdown` 残留不可取消任务 | 报 `Err`，**不静默丢弃**（AGENTS 反捷径）。 |
 | `singleThread = true` | `Submit`/`ParallelFor` body 在调用线程内同步执行完毕；`Wait` 立即 Ok；`WorkerCount()==1`。结果必须与多线程逐位一致。 |
 | `mainThreadOnly` job | 映射 enkiTS pinned task，钉在 scheduler owner 线程。 |
+| `PumpMainThreadJobs` | 只能由 `Initialize()` 所在线程调用；非 owner 线程不能 pump pinned work。 |
+| 非 owner 等待 pinned job | 若 unfinished `mainThreadOnly` job 需要 owner pump，`Wait()` 返回 `Err(JobWaitFailed, ...)`，不得在错误线程执行。 |
 | `JobContext::scratchAllocator` | v0 永不为 null：指向一个有效 default allocator（`memory::DefaultAllocator` 或等价）。 |
+| job body 抛异常 | facade 捕获并记录 failed slot；inline path 返回 `JobExecutionFailed`，worker path 由 `Wait()`/`Shutdown()` 返回 `JobExecutionFailed`。 |
 
 ---
 
@@ -215,6 +220,7 @@ private:
     JobSystemShuttingDown,
     JobSubmitFailed,
     JobWaitFailed,
+    JobExecutionFailed,
 ```
 
 若 `error_code.cpp` 有 `ErrorCode → string` 的 switch，必须同步加这 5 个分支（漏了会编译警告/失败）。
@@ -283,8 +289,11 @@ duct_target_precompiled_headers(duct_jobs)
 - **`ParallelFor`**：用 `enki::ITaskSet`，`SetSize=count`、`MinRange=grainSize`（0 交给 enkiTS 默认）。
   enkiTS 回调签名是 `(TaskSetPartition range, uint32_t threadnum)` → 转成 `body(ctx, range.start, range.end)`。
   同样分配 slot、返回值 counter。
+- **`PumpMainThreadJobs()`**：显式 owner-thread pump。只有调用 `Initialize()` 的线程能执行它；
+  非 owner 调用返回 `JobWaitFailed`，不得执行 pinned queue。
 - **`Wait(counter)`**：owner 解析 counter——`counter.IsNull()` 或 generation 与 slot 不匹配（已回收）→ 立即 `Ok`；
-  否则取该 slot 的 enkiTS task 指针 `scheduler_.WaitforTask(taskPtr)`。`singleThread` 模式恒立即 `Ok`。
+  否则取该 slot 的 enkiTS task 指针。owner-thread `Wait()` 可以 pump pinned work；非 owner 线程等待
+  unfinished `mainThreadOnly` job 必须返回 `JobWaitFailed`，不得调用 `RunPinnedTasks()`。`singleThread` 模式恒立即 `Ok`。
 - **`IsComplete(counter)`**：同样 owner 解析——空/过期 generation → `true`；否则查 slot 对应 task 的完成标志。
 - **`Shutdown`**：置 shuttingDown 标志（之后 `Submit` 返 `Err(JobSystemShuttingDown)`）→ 等待/取消在飞任务 →
   `scheduler_.WaitforAll()` + 析构 → 残留不可取消任务返回 `Err`。
@@ -331,8 +340,8 @@ duct_target_precompiled_headers(duct_jobs)
      当前 Target Contract 还承诺 priority、dependency counter、cancellation token、access 声明、debug hooks——
      Batch 1 **都没实现**。诚实做法（避免 planned-as-implemented 陷阱，AGENTS 第 4 条）：
      - front-matter 用 `status: partial`（或保留 `planned` 并在正文标注已落地子集），`cmake_targets: [] → [duct_jobs]`，加 `path: engine/jobs/`。
-     - 正文拆成两节：**"Current v0 subset"**（明确只有 Initialize/Shutdown/Submit/ParallelFor/Wait/JobCounter/
-       singleThread/mainThreadOnly + shutdown 残留报告）和 **"Future target"**（priority/cancellation/
+     - 正文拆成两节：**"Current v0 subset"**（明确只有 Initialize/Shutdown/Submit/ParallelFor/
+       PumpMainThreadJobs/Wait/JobCounter/singleThread/mainThreadOnly + shutdown 残留报告）和 **"Future target"**（priority/cancellation/
        dependency counter/access 声明/debug hooks 仍未实现）。
      - 新增 **Substrate** 小节：底座 = enkiTS（vcpkg `enkits`, Zlib），facade 隔离，public header 零泄漏。
    - `docs/architecture/05-infrastructure/threading-model.md`：JobSystem 状态行从"无 target"
