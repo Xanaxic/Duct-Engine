@@ -41,14 +41,15 @@ standards:
 | 范围 | 当前 v0 | 计划合约 |
 |------|---------|----------|
 | Runtime entity | 使用 `ecs::EntityHandle` 访问当前 `ecs::World` 中的实体。 | 仍只作为 runtime handle，不可作为持久身份。 |
-| SceneSerializer | 以 traversal/record 顺序写入 scene records，父子关系以 record index 重建。 | v0 兼容格式；record index 不能升级为 stable ID。 |
-| Scene entity identity | 尚无 `SceneEntityId`、跨场景引用、Prefab instance ID 或 save-delta identity。 | 引入 `SceneEntityId`，用于 scene、prefab、save delta 和 editor 引用。 |
+| SceneSerializer | v4 格式写入 `SceneEntityId` table；父子关系以 `SceneEntityId` 重建。pre-v4 record-order 格式硬拒绝，不做兼容读取。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
+| Scene entity identity | 已实现 `SceneEntityId` + `SceneId` 纯数据 Component；`SceneWorld` 维护 `SceneEntityId <-> EntityHandle` runtime remap。 | Prefab instance ID、override path、cross-scene reference、save-delta identity 仍 planned。 |
 | Resource references | `ResourceRef<T>` 可落盘部分仅为 `AssetId`；`cachedHandle` 反序列化后必须重新 resolve。 | 长期可考虑纯 `AssetRef<T>` 与 runtime resolved ref 分离。 |
 | Name/Tag | Name/Tag 是 lookup/editor metadata。 | 不得用作 persistent scene identity 或 prefab override path。 |
 | Prefab | 尚无 prefab asset、instance、variant、nested prefab 或 override path 格式。 | 以 `scene-identity-prefab.md` 为准。 |
 
-Scene v0 的序列化能力只保证当前版本 Transform/MeshRenderer/DirectionalLight 等数据的加载兼容。它不保证 record order、
-runtime `EntityHandle`、Name、Tag 或 hierarchy path 在编辑器会话、存档、Prefab override、跨场景引用中稳定。
+Scene v0 的序列化能力保证当前 v4 格式中的 Transform/MeshRenderer/DirectionalLight 数据与 `SceneEntityId`
+稳定保存/加载。它不保证 record order、runtime `EntityHandle`、Name、Tag 或 hierarchy path 在编辑器会话、
+存档、Prefab override、跨场景引用中稳定。
 
 ## 核心设计原则
 
@@ -123,7 +124,7 @@ Component MeshRenderer:
 
 // Null ResourceRef 是合法状态；Scene Renderer 跳过未绑定 mesh/material 的实体。
 // SceneSerializer 只保存 ResourceRef 的 AssetId；cached ResourceHandle 是 runtime cache，反序列化后必须重新 resolve。
-// SceneSerializer v2 支持 MeshRenderer 序列化（通过 presence flags + entityCount 个固定占位 blob）；v1 文件（无 MeshRenderer section）可向后兼容加载。
+// SceneSerializer v4 固定包含 MeshRenderer section（通过 presence flags + entityCount 个固定占位 blob）；pre-v4 文件不兼容加载。
 ```
 
 ### DirectionalLight
@@ -136,14 +137,14 @@ Component DirectionalLight:
   ambientStrength: float = 0.03
 
 // 纯数据 Component。Scene 只定义可序列化输入；光照校验、归一化和 renderer singleton 输出由 Scene Renderer 负责。
-// SceneSerializer v3 支持 DirectionalLight 序列化（通过 presence flags + entityCount 个固定占位 blob）；v1/v2 文件（无 DirectionalLight section）可向后兼容加载。
+// SceneSerializer v4 固定包含 DirectionalLight section（通过 presence flags + entityCount 个固定占位 blob）；pre-v4 文件不兼容加载。
 ```
 
 ### Hierarchy
 
 ```
 Component Parent:
-  entity: Entity  // runtime 父 EntityHandle；v0 scene 文件用 record index 重建，不是 stable persistent ID
+  entity: Entity  // runtime 父 EntityHandle；scene 文件保存 parent SceneEntityId，不保存 runtime handle 或 record index
 
 Component Children:
   entities: Entity[]  // runtime 子 EntityHandle 列表；不落盘为持久身份

@@ -5,6 +5,7 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -553,6 +554,51 @@ TEST(SceneSerializer, DuplicateSceneIdRejected) {
     ASSERT_TRUE(result.IsErr());
     ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
     ASSERT_TRUE(world2.GetEntityCount() == 0);
+}
+
+TEST(SceneSerializer, SaveRejectsDuplicateSceneIds) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto first = sceneWorld.CreateEntity();
+    auto second = sceneWorld.CreateEntity();
+    auto firstId = sceneWorld.GetSceneId(first);
+    ASSERT_TRUE(firstId.has_value());
+
+    auto& secondSceneId = world.GetComponent<scene::SceneId>(second).Unwrap().get();
+    secondSceneId.value = firstId.value();
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsErr());
+    ASSERT_TRUE(saveResult.GetError() == ErrorCode::AlreadyExists);
+}
+
+TEST(SceneSerializer, LoadRebuildsStaleIndicesAfterDirectWorldClear) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity();
+    auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    world.Clear();
+    ASSERT_TRUE(world.GetEntityCount() == 0);
+    ASSERT_TRUE(!sceneWorld.FindBySceneId(id.value()).has_value());
+
+    auto loadResult = serializer.Load(sceneWorld, data);
+    ASSERT_TRUE(loadResult.IsOk());
+
+    auto loaded = sceneWorld.FindBySceneId(id.value());
+    ASSERT_TRUE(loaded.has_value());
+    ASSERT_TRUE(world.IsEntityValid(loaded.value()));
 }
 
 TEST(SceneSerializer, GoldenV4LayoutRoundtrip) {

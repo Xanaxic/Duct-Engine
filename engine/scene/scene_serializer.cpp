@@ -181,6 +181,10 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     // Collect entity records in order
     std::vector<EntitySaveRecord> records;
     bool missingSceneId = false;
+    bool duplicateSceneId = false;
+    std::unordered_map<duct::core::SceneEntityId, duct::ecs::EntityHandle,
+                       duct::core::SceneEntityIdHash>
+        sceneIdOwners;
 
     world.ForEachEntityWith<const Transform>(
         [&](duct::ecs::EntityHandle entity, const Transform& /*t*/) {
@@ -193,6 +197,10 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
                 return;
             }
             rec.sceneId = sceneId->value;
+            if (!sceneIdOwners.emplace(rec.sceneId, entity).second) {
+                duplicateSceneId = true;
+                return;
+            }
 
             auto* parent = world.TryGetComponent<Parent>(entity);
             if (parent != nullptr && !parent->entity.IsNull()) {
@@ -219,6 +227,10 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
         return duct::Result<std::vector<std::byte>>::Err(
             duct::ErrorCode::InvalidData,
             "Entity missing SceneId during save; create entities through SceneWorld");
+    }
+    if (duplicateSceneId) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::AlreadyExists, "Duplicate SceneEntityId during save");
     }
 
     if (records.size() > std::numeric_limits<std::uint32_t>::max()) {
@@ -411,6 +423,11 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     if (world.GetEntityCount() != 0) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Scene load requires an empty world");
+    }
+    auto initialRebuildRes = sceneWorld.RebuildIndices();
+    if (initialRebuildRes.IsErr()) {
+        return duct::Result<void>::Err(initialRebuildRes.GetError(),
+                                       std::string(initialRebuildRes.GetMessage()));
     }
 
     // Validate minimum header size
@@ -713,7 +730,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
             }
         }
 
-        if ((flags & kFlagHasMeshRenderer) != 0 && !loadedMeshRenderers.empty()) {
+        if ((flags & kFlagHasMeshRenderer) != 0) {
             auto& mr = loadedMeshRenderers[i];
             auto addResult = world.AddComponent<MeshRenderer>(entity, std::move(mr));
             if (addResult.IsErr()) {
@@ -721,7 +738,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
             }
         }
 
-        if ((flags & kFlagHasDirectionalLight) != 0 && !loadedDirectionalLights.empty()) {
+        if ((flags & kFlagHasDirectionalLight) != 0) {
             auto& light = loadedDirectionalLights[i];
             auto addResult = world.AddComponent<DirectionalLight>(entity, std::move(light));
             if (addResult.IsErr()) {
