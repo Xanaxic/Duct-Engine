@@ -1,3 +1,4 @@
+#include "engine/rendering/scene_renderer/culling_types.h"
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
@@ -82,12 +83,26 @@ struct SceneRendererVisFixture {
     }
 };
 
+// Simulates what CullingSystem does: stamp a generation on the component and publish
+// the matching CullingFrameState singleton so SceneRenderer trusts the result.
+void StampCullingGeneration(duct::ecs::World& world, duct::ecs::EntityHandle entity,
+                            bool visibleThisFrame, std::uint64_t generation = 1) {
+    auto* vis = world.TryGetComponent<duct::scene::RenderVisibility>(entity);
+    if (vis == nullptr) {
+        vis = &world.AddComponent<duct::scene::RenderVisibility>(entity).Unwrap().get();
+    }
+    vis->visibleThisFrame = visibleThisFrame;
+    vis->cullingGeneration = generation;
+    world.SetSingleton<duct::scene_renderer::CullingFrameState>(
+        duct::scene_renderer::CullingFrameState{.currentGeneration = generation});
+}
+
 // ---------------------------------------------------------------------------
 
 TEST(SceneRendererVisibility, RenderVisibilityFalseSkipsDrawCommand) {
     SceneRendererVisFixture f;
-    f.world.AddComponent<duct::scene::RenderVisibility>(f.entity).Unwrap().get().visibleThisFrame =
-        false;
+    // Simulate CullingSystem stamping entity as invisible with a fresh generation.
+    StampCullingGeneration(f.world, f.entity, /*visibleThisFrame=*/false);
 
     duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
                                                   f.textureCache, f.materialCache);
@@ -97,7 +112,7 @@ TEST(SceneRendererVisibility, RenderVisibilityFalseSkipsDrawCommand) {
 
 TEST(SceneRendererVisibility, MissingRenderVisibilityRendersByDefault) {
     SceneRendererVisFixture f;
-    // Do NOT add RenderVisibility — missing component means default visible.
+    // No RenderVisibility component at all: renderer must conservatively render the entity.
 
     duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
                                                   f.textureCache, f.materialCache);
@@ -105,12 +120,27 @@ TEST(SceneRendererVisibility, MissingRenderVisibilityRendersByDefault) {
     EXPECT_EQ(renderer.GetDrawCommands().size(), 1u);
 }
 
+TEST(SceneRendererVisibility, StaleRenderVisibilityRendersByDefault) {
+    SceneRendererVisFixture f;
+    // Set visibleThisFrame=false with generation=1, but CullingFrameState has generation=2.
+    // The mismatch means the component is stale and the renderer must conservatively render.
+    f.world.AddComponent<duct::scene::RenderVisibility>(f.entity).Unwrap().get().visibleThisFrame =
+        false;
+    // cullingGeneration stays 0 (default), but we advance the world singleton to generation=2.
+    f.world.SetSingleton<duct::scene_renderer::CullingFrameState>(
+        duct::scene_renderer::CullingFrameState{.currentGeneration = 2});
+
+    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
+                                                  f.textureCache, f.materialCache);
+    EXPECT_TRUE(renderer.OnUpdate().IsOk());
+    EXPECT_EQ(renderer.GetDrawCommands().size(), 1u); // Stale = conservative = render.
+}
+
 TEST(SceneRendererVisibility, MeshRendererVisibleFalseStillSkips) {
     SceneRendererVisFixture f;
-    // visible=false AND visibleThisFrame=true: author toggle wins.
+    // visible=false on MeshRenderer: author toggle wins regardless of culling result.
     f.world.GetComponent<duct::scene::MeshRenderer>(f.entity).Unwrap().get().visible = false;
-    f.world.AddComponent<duct::scene::RenderVisibility>(f.entity).Unwrap().get().visibleThisFrame =
-        true;
+    StampCullingGeneration(f.world, f.entity, /*visibleThisFrame=*/true);
 
     duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets, f.meshCache,
                                                   f.textureCache, f.materialCache);

@@ -1,5 +1,6 @@
 #include "culling_system.h"
 
+#include "culling_types.h"
 #include "loaded_mesh_resolver.h"
 #include "loaded_resource_policy.h"
 #include "render_camera.h"
@@ -46,7 +47,10 @@ CullingSystem::CullingSystem(duct::ecs::World& world,
       jobSystem_(&jobSystem) {}
 
 auto CullingSystem::Run() -> duct::Result<void> {
-    // Phase 0 (main thread): reset all MeshRenderer entities to visible=true.
+    // Advance generation so stale RenderVisibility from prior frames can be detected.
+    ++generation_;
+
+    // Phase 0 (main thread): reset all MeshRenderer entities to visible=true for this frame.
     duct::Result<void> resetError = duct::Result<void>::Ok();
     world_->ForEachEntityWith<scene::MeshRenderer>(
         [&](ecs::EntityHandle e, scene::MeshRenderer&) {
@@ -64,6 +68,7 @@ auto CullingSystem::Run() -> duct::Result<void> {
             }
             if (vis != nullptr) {
                 vis->visibleThisFrame = true;
+                vis->cullingGeneration = generation_;
             }
         });
     if (resetError.IsErr()) {
@@ -150,15 +155,18 @@ auto CullingSystem::Run() -> duct::Result<void> {
     }
 
     // Phase 5 (main thread): write visibility results back to components.
+    // The cullingGeneration field was already stamped in phase 0; only update visibleThisFrame here.
     for (std::size_t i = 0; i < entities.size(); ++i) {
         auto* vis = world_->TryGetComponent<scene::RenderVisibility>(entities[i]);
         if (vis != nullptr) {
             vis->visibleThisFrame = (mask[i] != 0);
         }
     }
+
+    // Publish the current generation so SceneRenderer can validate component freshness.
+    world_->SetSingleton<CullingFrameState>(CullingFrameState{.currentGeneration = generation_});
+
     return duct::Result<void>::Ok();
 }
 
 } // namespace duct::scene_renderer
-
-

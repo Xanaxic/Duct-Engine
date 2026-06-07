@@ -316,4 +316,3 @@ TEST(CullingSystem, SingleThreadMatchesMultiThread) {
 }
 
 } // namespace
-

@@ -2,6 +2,8 @@
 
 #include "engine/core/error/result.h"
 
+#include <cstdint>
+
 namespace duct::ecs {
 class World;
 } // namespace duct::ecs
@@ -36,6 +38,7 @@ class CullingSystem {
     const duct::resource::AssetRegistry* assetRegistry_ = nullptr;
     duct::resource::ResourceRegistry* resourceRegistry_ = nullptr;
     duct::jobs::JobSystem* jobSystem_ = nullptr;
+    std::uint64_t generation_ = 0; // Incremented each Run(); stamped into every written component.
 };
 
 } // namespace duct::scene_renderer
