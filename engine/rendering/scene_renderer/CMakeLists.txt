@@ -15,6 +15,9 @@ add_library(duct_scene_renderer STATIC
     scene_frame_uniforms.cpp
     draw_command.h
     loaded_mesh_resolver.h
+    loaded_resource_policy.h
+    culling_system.h
+    culling_system.cpp
     scene_renderer.h
     scene_renderer.cpp
 )
@@ -32,6 +35,7 @@ target_link_libraries(duct_scene_renderer PUBLIC
     duct_gpu_bridge
     duct_gpu_upload
     duct_ecs
+    duct_jobs
     duct_resource
     duct_scene
 )
@@ -56,6 +60,9 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     scene_frame_uniforms.cpp
     draw_command.h
     loaded_mesh_resolver.h
+    loaded_resource_policy.h
+    culling_system.h
+    culling_system.cpp
     scene_renderer.h
     scene_renderer.cpp
 )

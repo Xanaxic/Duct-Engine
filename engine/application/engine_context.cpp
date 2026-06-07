@@ -28,6 +28,9 @@ auto ValidateRenderingContext(const EngineContext& context) -> Result<void> {
         !context.cameraSystem) {
         return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing scene services");
     }
+    if (!context.jobSystem) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing JobSystem");
+    }
     return Result<void>::Ok();
 }
 

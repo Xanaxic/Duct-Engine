@@ -12,6 +12,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/io/vfs.h"
 #include "engine/ecs/world.h"
+#include "engine/jobs/job_system.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/platform/platform.h"
@@ -30,6 +31,8 @@
 namespace duct::app {
 
 struct ApplicationRuntimeState {
+    jobs::JobSystem jobSystem;   // Declared first so it is destroyed last, after all services that may submit jobs.
+
     io::VFS vfs;
     resource::AssetRegistry assetRegistry;
     std::unique_ptr<resource::ResourceRegistry> resourceRegistry;

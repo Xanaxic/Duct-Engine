@@ -7,6 +7,7 @@ add_library(duct_scene STATIC
     components/light.cpp
     components/mesh_renderer.h
     components/mesh_renderer.cpp
+    components/render_visibility.h
     components/name_tag.h
     components/camera_view.h
     components/viewport.h
@@ -55,6 +56,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     components/light.cpp
     components/mesh_renderer.h
     components/mesh_renderer.cpp
+    components/render_visibility.h
     components/name_tag.h
     components/camera_view.h
     components/viewport.h

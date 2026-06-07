@@ -159,3 +159,29 @@ duct_add_gtest(duct_test_depth_format_selection
         duct_rhi
     LABELS unit
 )
+
+duct_add_gtest(duct_test_culling_system
+    SOURCES test_culling_system.cpp
+    LIBS
+        duct_core
+        duct_ecs
+        duct_scene
+        duct_scene_renderer
+        duct_resource
+        duct_jobs
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_scene_renderer_visibility
+    SOURCES test_scene_renderer_visibility.cpp
+    LIBS
+        duct_core
+        duct_resource
+        duct_rhi
+        duct_gpu_bridge
+        duct_gpu_upload
+        duct_ecs
+        duct_scene
+        duct_scene_renderer
+    LABELS unit
+)

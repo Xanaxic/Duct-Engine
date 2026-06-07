@@ -5,6 +5,7 @@
 #include "gpu_mesh_cache.h"
 #include "gpu_texture_cache.h"
 #include "loaded_mesh_resolver.h"
+#include "loaded_resource_policy.h"
 #include "render_camera.h"
 
 #include "engine/core/log/log.h"
@@ -16,6 +17,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/render_visibility.h"
 #include "engine/scene/components/transform.h"
 
 #include <string>
@@ -24,10 +26,6 @@
 namespace duct::scene_renderer {
 
 static constexpr duct::log::Category kLogCategory{"SceneRenderer"};
-
-[[nodiscard]] static auto IsOptionalResourceMissing(duct::ErrorCode code) noexcept -> bool {
-    return code == duct::ErrorCode::ResourceNotFound || code == duct::ErrorCode::ResourceNotLoaded;
-}
 
 SceneRenderer::SceneRenderer(duct::ecs::World& world,
                              duct::resource::ResourceRegistry& resourceRegistry,
@@ -143,7 +141,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     };
 
     world_->ForEachEntityWith<duct::scene::MeshRenderer, duct::scene::LocalToWorld>(
-        [&](duct::ecs::EntityHandle /*entity*/, const duct::scene::MeshRenderer& meshRenderer,
+        [&](duct::ecs::EntityHandle entity, const duct::scene::MeshRenderer& meshRenderer,
             const duct::scene::LocalToWorld& ltw) {
             if (gpuError.IsErr())
                 return;
@@ -151,6 +149,11 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             // Skip invisible.
             if (!meshRenderer.visible)
                 return;
+
+            auto* visibility = world_->TryGetComponent<duct::scene::RenderVisibility>(entity);
+            if (visibility != nullptr && !visibility->visibleThisFrame) {
+                return;
+            }
 
             // Null mesh refs are valid. Skip quietly.
             if (meshRenderer.meshRef.IsNull())
