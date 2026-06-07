@@ -129,8 +129,8 @@ Phase-oriented reading:
   specs. Before coding from them, revalidate current source/CMake/tests, `MAP.md` or
   `architecture.json`, and the relevant foundation docs. If the plan is stale, revise the doc or
   write an implementation plan before coding.
-- Persistent identity means `Guid`, `AssetId`, future `SceneEntityId`, or another versioned persistent
-  ID. Runtime handles, path hashes, record order, names, and VFS paths are not stable identity.
+- Persistent identity means `Guid`, `AssetId`, `SceneEntityId`, or another versioned persistent ID.
+  Runtime handles, path hashes, record order, names, and VFS paths are not stable identity.
 - Components are pure data. ECS execution, scheduling, and structural mutation rules live in
   `ecs-command-buffer.md` and `ecs-scheduler.md`.
 - Runtime code must not depend on importer/database/Assimp/JSON tool targets to load shipping assets.

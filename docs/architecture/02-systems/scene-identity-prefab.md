@@ -18,10 +18,10 @@ standards:
 
 ## Responsibility
 
-This document defines the planned persistent identity contract for scene
-entities, prefab assets, prefab instances, editor-authored overrides, and save
-deltas. It closes the boundary between runtime ECS handles and data that may be
-stored on disk.
+This document defines the persistent identity contract for scene entities and
+the planned boundary for prefab assets, prefab instances, editor-authored
+overrides, and save deltas. It closes the boundary between runtime ECS handles
+and data that may be stored on disk.
 
 ## Current State
 
@@ -55,7 +55,7 @@ Not yet implemented (still `planned`):
 
 | Identity | Lifetime | Stored where | Notes |
 |---|---|---|---|
-| `SceneEntityId` | Stable within a scene asset across loads, editor sessions, and saves. | Scene files, prefab overrides, save deltas, cross-entity references. | Planned GUID/UID type; not a runtime `EntityHandle`. |
+| `SceneEntityId` | Stable within a scene asset across loads, editor sessions, and saves. | Scene files, prefab overrides, save deltas, cross-entity references. | Implemented 128-bit typed GUID; not a runtime `EntityHandle`. |
 | `PrefabAssetId` | Stable project asset identity. | Resource/project asset database and prefab references. | Uses `AssetId` once project asset identity is available. |
 | `PrefabInstanceId` | Stable identity of one prefab instance in a scene. | Scene files and save deltas. | Distinguishes multiple instances of the same prefab asset. |
 | Runtime `EntityHandle` | Valid only inside one loaded `ecs::World` lifetime. | Runtime remap tables only. | Never serialized as persistent identity. |
@@ -116,10 +116,10 @@ Rules:
 
 ## Versioning
 
-Scene identity and prefab formats must be versioned independently from the
-current scene serializer version. A future migration path must handle:
+Scene identity and prefab formats must remain versioned independently from the
+scene serializer's current v4 file layout. Future migration paths must handle:
 
-- v0 scenes without `SceneEntityId` by generating IDs in an editor/import
+- pre-v4 scenes without `SceneEntityId` by generating IDs in an editor/import
   migration step, not by treating record order as stable.
 - Prefab asset moves/renames through `AssetId`, not path-derived identity.
 - Component field renames through serialization migration metadata.

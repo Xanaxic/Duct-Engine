@@ -97,9 +97,9 @@ auto SceneWorld::CreateEntityWithId(duct::core::SceneEntityId id)
         return duct::Result<duct::ecs::EntityHandle>::Err(duct::ErrorCode::InvalidData,
                                                           "SceneEntityId must not be null");
     }
-    if (idToEntity_.find(id) != idToEntity_.end()) {
-        return duct::Result<duct::ecs::EntityHandle>::Err(
-            duct::ErrorCode::AlreadyExists, "SceneEntityId already present in scene");
+    if (FindBySceneId(id).has_value()) {
+        return duct::Result<duct::ecs::EntityHandle>::Err(duct::ErrorCode::AlreadyExists,
+                                                          "SceneEntityId already present in scene");
     }
 
     auto entity = world_->CreateEntity();
@@ -131,6 +131,10 @@ auto SceneWorld::FindBySceneId(duct::core::SceneEntityId id) const
         return std::nullopt;
     }
     if (!world_->IsEntityValid(it->second)) {
+        return std::nullopt;
+    }
+    auto* sceneId = world_->TryGetComponent<SceneId>(it->second);
+    if (sceneId == nullptr || sceneId->value != id) {
         return std::nullopt;
     }
     return it->second;

@@ -27,18 +27,18 @@ standards:
 
 - `04-ecs.md` — 所有数据以 Component 形式存储，通过 System 驱动
 - `02-core-foundation.md` — Math、Job System
-- `14-serialization.md` — Scene v0 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform 与场景元数据；Scene 不拥有全局序列化格式演进策略
+- `14-serialization.md` — Scene v4 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform、可选渲染组件与场景元数据；Scene 不拥有全局序列化格式演进策略
 - `06-resource.md` — MeshRenderer 组件持有 Mesh/Material 的 `ResourceRef<T>`；Scene 不负责资源加载、GPU 上传或资源序列化
 - `identity-handles.md` — 区分 runtime `EntityHandle`、`ResourceHandle<T>` 与可落盘 persistent ID
-- `scene-identity-prefab.md` — 计划中的 `SceneEntityId`、Prefab、override 和 save-delta 身份边界
+- `scene-identity-prefab.md` — 已落地的 `SceneEntityId` foundation，以及 planned Prefab、override 和 save-delta 身份边界
 
 > **Scene 不依赖任何渲染模块。** Scene 负责空间管理、可见性判定、LOD 选择，以及定义渲染输入所需的纯数据 Component（如 MeshRenderer）。渲染执行仍由 Scene Renderer（L5, `03c-rendering-scene.md`）通过 ECS Query 读取。
 
 ---
 
-## 当前 v0 与计划身份边界
+## 当前事实与计划身份边界
 
-| 范围 | 当前 v0 | 计划合约 |
+| 范围 | 当前事实 | 计划合约 |
 |------|---------|----------|
 | Runtime entity | 使用 `ecs::EntityHandle` 访问当前 `ecs::World` 中的实体。 | 仍只作为 runtime handle，不可作为持久身份。 |
 | SceneSerializer | v4 格式写入 `SceneEntityId` table；父子关系以 `SceneEntityId` 重建。pre-v4 record-order 格式硬拒绝，不做兼容读取。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
@@ -47,7 +47,7 @@ standards:
 | Name/Tag | Name/Tag 是 lookup/editor metadata。 | 不得用作 persistent scene identity 或 prefab override path。 |
 | Prefab | 尚无 prefab asset、instance、variant、nested prefab 或 override path 格式。 | 以 `scene-identity-prefab.md` 为准。 |
 
-Scene v0 的序列化能力保证当前 v4 格式中的 Transform/MeshRenderer/DirectionalLight 数据与 `SceneEntityId`
+Scene v4 的序列化能力保证 Transform/MeshRenderer/DirectionalLight 数据与 `SceneEntityId`
 稳定保存/加载。它不保证 record order、runtime `EntityHandle`、Name、Tag 或 hierarchy path 在编辑器会话、
 存档、Prefab override、跨场景引用中稳定。
 

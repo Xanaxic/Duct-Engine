@@ -12,6 +12,7 @@
 #include "engine/serialization/binary_writer.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <gtest/gtest.h>
 #include <initializer_list>
 #include <vector>
@@ -30,6 +31,24 @@ auto MakeBytes(std::initializer_list<unsigned char> vals) -> std::vector<std::by
         result.push_back(static_cast<std::byte>(v));
     }
     return result;
+}
+
+auto ReadU32Le(const std::vector<std::byte>& data, std::size_t at) -> std::uint32_t {
+    return static_cast<std::uint32_t>(data[at]) | (static_cast<std::uint32_t>(data[at + 1]) << 8) |
+           (static_cast<std::uint32_t>(data[at + 2]) << 16) |
+           (static_cast<std::uint32_t>(data[at + 3]) << 24);
+}
+
+auto FindMetadataOffset(const std::vector<std::byte>& data) -> std::size_t {
+    const auto entityCount = static_cast<std::size_t>(ReadU32Le(data, 8));
+    const auto transformSectionSize = static_cast<std::size_t>(ReadU32Le(data, 12));
+
+    std::size_t offset = 16 + entityCount * 16 + transformSectionSize;
+    const auto meshSectionSize = static_cast<std::size_t>(ReadU32Le(data, offset));
+    offset += sizeof(std::uint32_t) + meshSectionSize;
+    const auto lightSectionSize = static_cast<std::size_t>(ReadU32Le(data, offset));
+    offset += sizeof(std::uint32_t) + lightSectionSize;
+    return offset;
 }
 
 } // namespace
@@ -198,6 +217,23 @@ TEST(SceneSerializer, TruncatedHeaderReturnsError) {
     auto data = MakeBytes({0x53, 0x43}); // Only 2 bytes
     auto result = serializer.Load(sceneWorld, data);
     ASSERT_TRUE(result.IsErr());
+}
+
+TEST(SceneSerializer, TruncatedSceneIdTableReturnsError) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto data = MakeBytes({0x53, 0x43, 0x4E, 0x30, // SCN0
+                           0x04, 0x00, 0x00, 0x00, // v4
+                           0xFF, 0xFF, 0xFF, 0xFF, // impossible id-table count
+                           0x00, 0x00, 0x00, 0x00});
+
+    auto result = serializer.Load(sceneWorld, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(world.GetEntityCount() == 0);
 }
 
 TEST(SceneSerializer, LoadIntoNonEmptyWorldReturnsError) {
@@ -599,6 +635,30 @@ TEST(SceneSerializer, LoadRebuildsStaleIndicesAfterDirectWorldClear) {
     auto loaded = sceneWorld.FindBySceneId(id.value());
     ASSERT_TRUE(loaded.has_value());
     ASSERT_TRUE(world.IsEntityValid(loaded.value()));
+}
+
+TEST(SceneSerializer, UnknownMetadataFlagRejected) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    (void)sceneWorld.CreateEntity();
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    auto metadataOffset = FindMetadataOffset(data);
+    ASSERT_TRUE(metadataOffset < data.size());
+    data[metadataOffset] = static_cast<std::byte>(0x80);
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto result = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(world2.GetEntityCount() == 0);
+    ASSERT_TRUE(sceneWorld2.GetSceneEntityCount() == 0);
 }
 
 TEST(SceneSerializer, GoldenV4LayoutRoundtrip) {

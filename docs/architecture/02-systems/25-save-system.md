@@ -40,13 +40,14 @@ standards:
 | 范围 | 当前事实 | Save planned 合同 |
 |------|----------|-------------------|
 | Save System | 本文档为 planned；当前没有独立 `duct_save` target 或完整存档运行时。 | 实现时必须先满足版本化格式、原子写入、校验和身份边界。 |
-| Scene v0 输入 | `SceneSerializer` 当前通过 record order 与 parent record index 加载 scene records。 | Save 不得把 record index 视作长期实体 ID。 |
+| Scene 输入 | `SceneSerializer` 当前写入并读取 v4：`SceneEntityId` table + parent `SceneEntityId`，pre-v4 record-order scene hard reject。 | Save 不得把 record index 视作长期实体 ID。 |
 | Runtime entity | `ecs::EntityHandle` 只在一个 `ecs::World` 生命周期内有效。 | Save 文件、delta、checkpoint、cross-entity reference 不得保存 runtime handle。 |
-| Persistent scene identity | 当前尚无 `SceneEntityId`。 | Save delta、Prefab override、动态实体恢复必须以 `SceneEntityId`、`PrefabInstanceId` 或 save-owned dynamic persistent ID 为主键。 |
+| Persistent scene identity | `core::SceneEntityId` 与 `scene::SceneId` 已落地，SceneWorld 维护 `SceneEntityId <-> EntityHandle` runtime remap。 | Save delta、Prefab override、动态实体恢复必须以 `SceneEntityId`、`PrefabInstanceId` 或 save-owned dynamic persistent ID 为主键。 |
 | Resource reference | `ResourceRef<T>` 的 `AssetId` 可落盘；`cachedHandle` 是 runtime cache。 | 存档只保存 `AssetId`/asset reference 和版本化数据，不保存 `ResourceHandle<T>`、bindless slot 或 RHI handle。 |
 
-因此，本文件描述的是未来 Save 合同，而不是当前 Scene v0 serializer 的直接扩展。缺少 `SceneEntityId` 前，增量存档、Prefab
-override 和跨加载会话实体引用必须保持 planned，不得用 runtime handle、record order、Name、Tag、VFS path 或 path hash 临时代替。
+因此，本文件描述的是未来 Save 合同，而不是当前 Scene v4 serializer 的直接扩展。虽然 SceneEntityId foundation
+已落地，增量存档、Prefab override 和跨加载会话实体引用仍必须保持 planned，直到 save/prefab 拥有自己的版本化格式和
+恢复策略；不得用 runtime handle、record order、Name、Tag、VFS path 或 path hash 临时代替。
 
 ## 核心设计原则
 
@@ -139,7 +140,7 @@ WorldData:
 ```
 
 - `ecs::EntityHandle`、`ResourceHandle<T>`、RHI handle、bindless slot、record index、array index 和 pointer 不得写入 SaveFile。
-- v0 scene 文件没有 `SceneEntityId` 时，Save 只能做全量快照草案或测试隔离；不能声明支持跨版本 delta/Prefab override。
+- Save/Prefab 上层格式落地前，即使 scene 文件已有 `SceneEntityId`，Save 仍只能做全量快照草案或测试隔离；不能声明支持跨版本 delta/Prefab override。
 - Runtime-only spawned entity 必须由游戏或 Scene 明确标注为 transient、save-owned dynamic entity，或提升为 scene-authored entity。
 - 缺失 persistent ID、重复 ID、版本不兼容或无法 resolve 的 asset/entity reference 必须产生显式验证错误。
 

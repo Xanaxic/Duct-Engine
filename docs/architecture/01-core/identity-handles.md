@@ -35,7 +35,7 @@ standards:
 | 类别 | 当前类型 | 生命周期 | 可落盘 | 用途 |
 |---|---|---|---:|---|
 | Persistent ID | `core::Guid`, `core::AssetId` | 跨进程、跨版本 | 是 | 资产、长期引用、未来项目数据库 |
-| Future persistent ID | `SceneEntityId` | 场景/Prefab/Save 生命周期 | 是 | 未来稳定场景实体身份 |
+| Persistent scene ID | `core::SceneEntityId` | 场景/Prefab/Save 生命周期 | 是 | 稳定场景实体身份 |
 | Runtime handle | `ecs::EntityHandle`, `resource::ResourceHandle<T>`, RHI handles | 当前 owner registry | 否 | 快速访问运行时槽位 |
 | Cached reference | `resource::ResourceRef<T>` v0 的 `cachedHandle` | 可丢弃缓存 | 否 | 加速 `AssetId -> ResourceHandle<T>` 解析 |
 | Borrowed pointer/view | raw pointer, reference, `span`, `string_view` | 调用方或 owner 保证 | 否 | API 传参和短期访问 |
@@ -44,6 +44,8 @@ standards:
 
 - `core::Guid` 是 128-bit 值类型，`Guid::Null()` 为 `{0, 0}`，支持生成、解析和格式化。
 - `core::AssetId` 当前是 `Guid` alias，用于资源 manifest、asset registry 和 resource references。
+- `core::SceneEntityId` 是 128-bit typed GUID，用于 scene v4 的实体身份表、父链和后续 prefab/save
+  identity 边界；它不等同于 runtime `EntityHandle`。
 - `ecs::EntityHandle` 是 `{index, generation}` runtime handle，`{0, 0}` 为空值。
 - `resource::ResourceHandle<T>` 是 `{index, generation}` runtime handle，`{0, 0}` 为空值。`ResourceRegistry`
   复用 slot 时递增 generation，跳过 0，stale handle 会在 lookup 中失败。
@@ -58,7 +60,7 @@ standards:
 
 - 引入纯数据 `AssetRef<T>`：只包含 `AssetId`，作为长期可序列化资源引用。
 - 保留或替换 `ResourceRef<T>` 为 runtime resolved reference：可包含 cached handle，但不直接作为持久格式核心。
-- 引入 `SceneEntityId`：稳定场景实体身份，用于 scene、prefab、save delta 和跨场景引用。
+- 将已落地的 `SceneEntityId` 扩展到 prefab、save delta 和跨场景引用的上层格式。
 - 所有 persistent IDs 必须明确生成方、所有者、迁移策略和格式版本；runtime registries 只负责当前进程解析。
 
 ## 失效模型
@@ -80,7 +82,7 @@ Runtime handles 必须通过 owner registry 查询后使用。调用方不得通
 2. `Guid` / `AssetId` 可以落盘，但必须属于有版本的 manifest、scene、resource 或 project database。
 3. Runtime handles、borrowed pointers、backend-native handles、cached handles、record index 和 frame-local 地址不得落盘。
 4. `ResourceRef<T>` v0 只允许保存 `assetId` 字段；`cachedHandle` 反序列化后必须为空并重新 resolve。
-5. 场景层需要引用实体时，必须使用未来 `SceneEntityId` 或明确标注为当前进程临时映射；不得把
+5. 场景层需要引用实体时，必须使用 `SceneEntityId` 或明确标注为当前进程临时映射；不得把
    `EntityHandle` 作为 scene/save/prefab 的 public persistent identity。
 6. 若 legacy 或测试格式暂时写入 runtime handle，必须隔离在测试/临时输入中，不能进入项目文件或 shipping 数据。
 

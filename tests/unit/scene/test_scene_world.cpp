@@ -63,6 +63,35 @@ TEST(SceneWorld, DestroyEntityRemovesFromIdIndex) {
     ASSERT_FALSE(sceneWorld.FindBySceneId(id).has_value());
 }
 
+TEST(SceneWorld, StaleSceneIdIndexAfterDirectRemove) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto entity = sceneWorld.CreateEntity();
+    auto id = sceneWorld.GetSceneId(entity).value();
+    ASSERT_TRUE(world.RemoveComponent<scene::SceneId>(entity).IsOk());
+
+    ASSERT_FALSE(sceneWorld.FindBySceneId(id).has_value());
+    auto recreate = sceneWorld.CreateEntityWithId(id);
+    ASSERT_TRUE(recreate.IsOk());
+    ASSERT_TRUE(sceneWorld.FindBySceneId(id) == recreate.Unwrap());
+}
+
+TEST(SceneWorld, StaleSceneIdIndexAfterDirectMutation) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto entity = sceneWorld.CreateEntity();
+    auto oldId = sceneWorld.GetSceneId(entity).value();
+    auto& sceneId = world.GetComponent<scene::SceneId>(entity).Unwrap().get();
+    sceneId.value = core::SceneEntityId{42, 99};
+
+    ASSERT_FALSE(sceneWorld.FindBySceneId(oldId).has_value());
+    auto recreate = sceneWorld.CreateEntityWithId(oldId);
+    ASSERT_TRUE(recreate.IsOk());
+    ASSERT_TRUE(sceneWorld.FindBySceneId(oldId) == recreate.Unwrap());
+}
+
 TEST(SceneWorld, SetParentAndGetParent) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);

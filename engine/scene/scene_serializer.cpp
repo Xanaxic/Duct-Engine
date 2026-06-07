@@ -45,6 +45,9 @@ constexpr std::uint8_t kFlagHasName = 1 << 1;
 constexpr std::uint8_t kFlagHasTag = 1 << 2;
 constexpr std::uint8_t kFlagHasMeshRenderer = 1 << 3;
 constexpr std::uint8_t kFlagHasDirectionalLight = 1 << 4;
+constexpr std::uint8_t kKnownMetadataFlags =
+    kFlagHasParent | kFlagHasName | kFlagHasTag | kFlagHasMeshRenderer | kFlagHasDirectionalLight;
+constexpr std::size_t kSceneEntityIdSerializedSize = sizeof(std::uint64_t) * 2;
 
 void AppendU32(std::vector<std::byte>& data, std::uint32_t value) {
     data.push_back(static_cast<std::byte>(value & 0xFF));
@@ -473,8 +476,16 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     }
     auto transformSectionSize = transformSizeRes.Unwrap();
 
-    // Read the SceneEntityId table (entityCount * 16 bytes). Validate no null and
-    // no duplicate ids before touching the world.
+    // Read the SceneEntityId table. Validate the full table range before reserving
+    // storage so malformed counts return Result errors instead of allocator failures.
+    const std::size_t remainingIdTableBytes = data.size() - offset;
+    if (static_cast<std::size_t>(entityCount) >
+        remainingIdTableBytes / kSceneEntityIdSerializedSize) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "SceneEntityId table extends beyond data");
+    }
+
+    // Validate no null and no duplicate ids before touching the world.
     std::vector<duct::core::SceneEntityId> sceneIds;
     sceneIds.reserve(entityCount);
     std::unordered_map<duct::core::SceneEntityId, std::uint32_t, duct::core::SceneEntityIdHash>
@@ -683,6 +694,9 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
             return failAfterMutation(flagsRes.GetError(), std::string(flagsRes.GetMessage()));
         }
         auto flags = flagsRes.Unwrap();
+        if ((flags & static_cast<std::uint8_t>(~kKnownMetadataFlags)) != 0) {
+            return failAfterMutation(duct::ErrorCode::InvalidData, "Unknown scene metadata flags");
+        }
 
         auto entity = createdEntities[i];
 
