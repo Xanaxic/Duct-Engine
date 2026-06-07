@@ -6,7 +6,7 @@ status: v1
 path: engine/rendering/scene_renderer/
 group: renderer
 cmake_targets: [duct_scene_renderer]
-depends_on: [core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, resource, scene]
+depends_on: [core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, scene]
 depends_on_planned: [serialization]
 standards:
   layer-discipline: implements
@@ -18,7 +18,7 @@ standards:
 
 # L5: Rendering — Scene Renderer
 
-> 本模块使用 ECS Query 从 Scene 模块读取可见实体数据，生成 Frame Graph 的渲染 Pass。它不写回 ECS 数据，仅读取。
+> 本模块使用 ECS Query 从 Scene 模块读取渲染实体数据，生成 Frame Graph 的渲染 Pass。当前 v0 视锥剔除会写入 renderer-owned transient `RenderVisibility`，其他 Scene 状态保持只读。
 
 ## 职责
 
@@ -28,13 +28,14 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 
 ### v0/v1 能力边界（2026-05-25）
 
-在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的可见 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成 indexed draw 所需的 GPU 绑定数据。Renderer 仍保持只读消费 ECS，不写回 Scene 状态。
+在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成 indexed draw 所需的 GPU 绑定数据。Renderer 仍只读消费 Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene::RenderVisibility` 和 `scene_renderer::CullingFrameState`，用于本帧 CPU 视锥剔除结果，不代表持久 Scene 状态、序列化身份或未来 Scene-owned `VisibilityState`。
 
 - 帧级数据使用 set=0 `SceneFrameUniforms` UBO，包含 view-projection、camera position、单个 directional light 和 ambient 参数；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；每次 draw 通过 push constant 提供 model matrix。
 - 当前 shader 支持 opaque direct-light PBR v1：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive，以及单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光。
 - 缺失的可选 material 或 texture slot 使用明确 fallback：albedo 白色、normal 平法线、metallic-roughness 默认非金属粗糙、emissive 黑色；类型错误、损坏引用和 GPU/descriptor 失败必须作为错误返回。
 - 材质缓存身份必须同时包含 material 资源身份和实际选中的四类 texture 身份，避免 fallback 绑定在纹理稍后可用后被错误复用。
 - `RenderLightingSystem` 只读 ECS `DirectionalLight`，写入 renderer-owned singleton `RenderLightingData`；多 directional light、非有限输入和退化方向必须被显式标记为无效而不是隐式选第一个。
+- `CullingSystem` 当前提供 CPU AABB 视锥剔除 v0：主线程收集 `MeshRenderer` + `LocalToWorld` + loaded mesh bounds，通过 `JobSystem::ParallelFor` 并行测试 AABB，随后只在主线程写回 `RenderVisibility`。没有 active camera、mesh 尚未加载或 stale generation 时保持 visible conservative policy。
 - Scene Renderer core 不拥有 alpha、bindless、IBL、shadow map、运行时材质热更新或
   `.ductbundle` runtime 读取。HDR/tonemapping/post-processing 作为 application/render-path
   级组合接入：Scene pass 可渲染到 HDR SceneColor texture，随后由 `duct_postprocess`
@@ -75,11 +76,12 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 | ECS Query | `Camera` 组件（view/proj 矩阵、FOV、near/far） | `Query<Read<Camera>>` |
 | ECS Query | `LocalToWorld` 组件（世界变换矩阵） | `Query<Read<LocalToWorld>>` |
 | ECS Query | `Material` 组件（材质参数、纹理索引） | `Query<Read<Material>>` |
-| ECS Query | `VisibilityState` 组件（可见/剔除/仅阴影投射） | `Query<Read<VisibilityState>>` |
-| ECS Query | `SelectedLOD` 组件（当前 LOD 级别、屏幕占比） | `Query<Read<SelectedLOD>>` |
-| Loose Octree | 视锥体剔除后的可见候选实体集 | 通过 ECS Query 间接消费（VisibilityState 已由 Scene 写入） |
+| ECS Query | `RenderVisibility` 组件（renderer-owned transient，本帧视锥剔除结果） | `SceneRenderer` 读取；`CullingSystem` 写入 |
+| ECS Query | `VisibilityState` 组件（future Scene-owned 可见/剔除/仅阴影投射） | 计划由 Scene `CullObjects` 写入后读取 |
+| ECS Query | `SelectedLOD` 组件（future LOD 级别、屏幕占比） | 计划由 Scene LOD system 写入后读取 |
+| Loose Octree | future Scene-owned 视锥体剔除候选实体集 | 未来通过 `VisibilityState` / spatial query 间接消费 |
 
-### Renderer 生成（不写回 ECS）
+### Renderer 生成
 
 | 输出 | 描述 |
 |------|------|
@@ -87,8 +89,9 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 | GPU Scene Data | 光源列表、材质参数缓冲区、实例数据缓冲区 |
 | GPU Camera Data | View/Projection 矩阵、Frustum 参数、级联分割 |
 | Frame Graph Passes | 声明并执行几何、阴影、光照、后处理等渲染 Pass |
+| `RenderVisibility` / `CullingFrameState` | renderer-owned transient ECS 数据；只表达当前 culling pass 的可见性与 generation |
 
-**关键约束**：Renderer 对 ECS 数据的访问严格为 READ-ONLY。它从不写回 Transform、VisibilityState 或任何其他 ECS 组件。Scene 的 `CullObjects` System 写入 `VisibilityState`，Renderer 仅读取。
+**关键约束**：Renderer 不写回 Scene-owned 状态。它不得写 `Transform`、future `VisibilityState`、`SelectedLOD` 或任何持久 Scene 语义组件。当前唯一允许的 ECS 写入是 `CullingSystem` 对 renderer-owned transient `RenderVisibility` / `CullingFrameState` 的主线程写入；并行 job 体只处理 POD 数组，不访问 ECS、ResourceRegistry 或 RHI。
 
 ---
 
@@ -96,10 +99,11 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 
 - `03a-rendering-rhi.md` (L2a-RHI & Frame Graph) — 提供 RHI 设备、命令录制、Frame Graph 编排与执行、Pass 声明机制
 - `03b-gpu-resource-bridge.md` (L2b-GPU Resource Bridge) — 提供 GPU 缓冲区/纹理分配、上传环形缓冲区、Bindless 描述符管理、管线缓存
-- `04-ecs.md` (L3-ECS) — 提供 World、View/Group (ECS Query) 迭代，读取 MeshRenderer/Light/Camera/Transform/VisibilityState 等组件
+- `04-ecs.md` (L3-ECS) — 提供 World、View/Group (ECS Query) 迭代，读取 MeshRenderer/Light/Camera/Transform 等组件，并存放 renderer-owned `RenderVisibility`
+- `01-core/job-system.md` (L1-Job System) — `CullingSystem` 使用 `ParallelFor` 对收集后的 AABB 数组并行剔除
 - `14-serialization.md` (L3-Serialization) — 材质参数的序列化与反序列化（TOML 格式）
 - `06-resource.md` (L4-Resource) — 提供 Mesh、Texture、Material 资产的加载与句柄，通过 GPU Resource Bridge 创建 GPU 资源
-- `05-scene-world.md` (L5-Scene，同层单向依赖) — 提供可见性剔除结果（VisibilityState）、LOD 选择（SelectedLOD）、空间查询
+- `05-scene-world.md` (L5-Scene，同层单向依赖) — 提供 Transform、MeshRenderer、Light 等 Scene components；Scene-owned `VisibilityState`、LOD 和空间查询仍是 future 方向
 
 **不依赖**：L6-Physics、L7-Audio、L8-Animation、L9-AI/Nav、L10-Scripting、L11-Editor 等上层模块。
 
@@ -307,8 +311,9 @@ struct GPU_MaterialData {
 为了清晰描述 Scene Renderer 各子系统如何协作，以下是单帧渲染的数据流向：
 
 1. **场景采集 (Scene Gathering)**：
-    - Scene 模块（L5，同层，见 05-scene-world.md）的 `CullObjects` System 遍历八叉树，根据相机视锥体将剔除结果写入 `VisibilityState` 组件。
-    - Renderer 通过 ECS Query（L3，见 04-ecs.md）读取 `VisibilityState`、`MeshRenderer`、`Light`、`Camera`、`LocalToWorld`、`SelectedLOD` 等组件。
+    - 当前 v0：`CullingSystem` 从 `RenderViewData` 构造 frustum，主线程收集 `MeshRenderer`、`LocalToWorld` 和 loaded mesh AABB，通过 `JobSystem::ParallelFor` 并行测试，随后主线程写入 renderer-owned `RenderVisibility`。
+    - Renderer 通过 ECS Query（L3，见 04-ecs.md）读取 `MeshRenderer`、`Light`、`Camera`、`LocalToWorld` 和当前 generation 的 `RenderVisibility`。
+    - Future Scene path：Scene 模块（L5，同层，见 05-scene-world.md）的 `CullObjects` / LOD 系统将写入 Scene-owned `VisibilityState` / `SelectedLOD`，Renderer 再消费这些结果。
     - 提取光源信息（Directional, Point, Spot）。
 2. **GPU 剔除 (GPU Culling)**：
     - 将可见列表上传至 GPU（通过 GPU Resource Bridge 的上传环形缓冲区，见 03b-gpu-resource-bridge.md）。
@@ -558,11 +563,12 @@ struct CameraView {
 Scene Renderer 通过以下 ECS Query（L3，见 04-ecs.md）读取场景数据：
 
 ```cpp
-// 可见渲染实体
-auto renderables = world.Query<Read<LocalToWorld>,
-                               Read<MeshRenderer>,
-                               Read<VisibilityState>,
-                               Read<SelectedLOD>>();
+// 当前 v0 渲染实体；RenderVisibility 是 renderer-owned transient culling result.
+world.ForEachEntityWith<MeshRenderer, LocalToWorld>(
+    [&](EntityHandle entity, const MeshRenderer& meshRenderer, const LocalToWorld& ltw) {
+        auto* visibility = world.TryGetComponent<RenderVisibility>(entity);
+        // stale or missing RenderVisibility remains conservatively visible.
+    });
 
 // 光源
 auto lights = world.Query<Read<Light>, Read<LocalToWorld>>();
@@ -580,7 +586,7 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 | **GPU-Driven Pipeline** | 现代渲染趋势，极大提升海量物体渲染效率。CPU 仅上传场景数据，剔除和绘制由 GPU 自主完成。 |
 | **Visibility Buffer** | 相比 G-Buffer 显著降低带宽压力，适合高分辨率渲染。材质计算推迟到解析阶段，减少 Overdraw。 |
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Resource Bridge（L2b）管理全局纹理表。 |
-| **ECS Query 只读** | Renderer 不写回 ECS 数据，保持 Scene 与 Renderer 的单向数据流。Scene 写入 VisibilityState，Renderer 仅消费。 |
+| **Renderer-owned culling state** | Scene-owned Transform/MeshRenderer/Light 保持只读；CPU culling 只写 transient `RenderVisibility` / `CullingFrameState`，避免把 v0 renderer 剔除状态误当作持久 Scene 状态。 |
 | **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明，由 Frame Graph（L2）自动管理资源生命周期和屏障。 |
 | **Mesh Shading** | 替代传统顶点管线，支持更高效的几何剔除。Task Shader 执行逐 Meshlet 剔除，Mesh Shader 生成顶点。 |
 | **Cook-Torrance PBR** | 业界标准，与 glTF 兼容，物理正确且艺术家友好。 |

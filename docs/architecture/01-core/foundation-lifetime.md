@@ -48,8 +48,8 @@ standards:
 
 - `Application::Impl` 是当前最外层 runtime owner：持有 `Platform`、`Window`、`Input`、`Timer`、
   `RHIDevice`、`ApplicationRuntimeState` 和 app-level `IRenderPath`。
-- `ApplicationRuntimeState` 当前拥有 `VFS`、`AssetRegistry`、`ResourceRegistry`、`World`、
-  `SceneWorld`、`ComputeWorldTransforms`、`CameraSystem` 和 `GPUResourceBridge`。
+- `ApplicationRuntimeState` 当前拥有 `JobSystem`、`VFS`、`AssetRegistry`、`ResourceRegistry`、
+  `World`、`SceneWorld`、`ComputeWorldTransforms`、`CameraSystem` 和 `GPUResourceBridge`。
 - `EngineContext` 是 `Application::Impl::BuildEngineContext()` 生成的非 owning 服务视图。它的字段是
   borrowed 指针，供 render path 当前调用使用。
 - Render paths 当前通过 `Shutdown(EngineContext&)` 和自身析构释放持有的 RHI 资源；需要释放 GPU
@@ -58,8 +58,8 @@ standards:
 - Vulkan backend 当前已对 buffer / texture / sampler 落地最小 fence-gated retirement：public
   `Destroy*` 立即逻辑失效 handle，物理销毁延迟到对应 frame slot fence 退休后；`WaitIdle()` /
   shutdown 路径会直接 flush 这些退役对象。
-- 当前仍没有统一 Module registry、phase guard、JobSystem shutdown，descriptor/upload 级 retirement
-  也还未统一。
+- 当前仍没有统一 Module registry、phase guard、scheduler-stage shutdown 规则或 descriptor/upload 级
+  retirement；JobSystem 已由 Application 显式初始化和 shutdown。
 
 ## 计划目标
 
@@ -74,6 +74,7 @@ standards:
 | 服务类别 | 当前 owner | 借用方 | 关闭规则 |
 |---|---|---|---|
 | Core 值类型与错误工具 | 调用方或静态无状态 API | 所有模块 | 无全局关闭要求 |
+| JobSystem | `ApplicationRuntimeState` | Renderer CPU culling; future scheduler/resource consumers | Initialize before render path creation; `Shutdown()` after render path/culling systems are gone and before remaining services destruct |
 | VFS / AssetRegistry / ResourceRegistry | `ApplicationRuntimeState` | Resource load path, render paths | 先停止资源加载和 render path，再销毁 registry |
 | ECS / Scene / Camera runtime | `ApplicationRuntimeState` | Scene preview, systems | 先停止系统更新，再销毁 scene-facing 服务，最后销毁 `World` |
 | RHI device | `Application::Impl` | GPU bridge, render paths, caches | 先停止提交，等待 GPU 完成，再释放借用 RHI 的对象，最后销毁 device |

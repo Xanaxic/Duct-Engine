@@ -6,8 +6,8 @@ status: v0
 path: engine/application/
 group: infrastructure
 cmake_targets: [duct_application]
-depends_on: [core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, resource, ecs, scene, camera, scene-renderer, post-processing]
-depends_on_planned: [foundation-lifetime, threading-model, job-system, ecs-scheduler]
+depends_on: [core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing]
+depends_on_planned: [foundation-lifetime, threading-model, ecs-scheduler]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -41,6 +41,7 @@ Application
 ├── duct_rhi_vulkan  -> concrete Vulkan RHIDevice factory
 ├── duct_frame_graph -> app render-path frame graph build/compile/execute
 ├── duct_gpu_bridge  -> app-owned GPUResourceBridge
+├── duct_jobs        -> app-owned JobSystem for renderer CPU parallel work
 ├── duct_resource    -> VFS, AssetRegistry, ResourceRegistry
 ├── duct_ecs         -> app-owned World
 ├── duct_scene       -> SceneWorld, ComputeWorldTransforms, SceneCameraView
@@ -52,7 +53,7 @@ Application
 
 - `01-core/foundation-lifetime.md` - owner/borrowed/frame-local/shutdown vocabulary and `EngineContext` borrowing rules.
 - `05-infrastructure/threading-model.md` - current v0 sequential threading boundary and planned Main/Render/Worker split.
-- `01-core/job-system.md` - planned JobSystem only; no current `duct_job_system` target exists.
+- `01-core/job-system.md` - current `duct_jobs` facade; `ApplicationRuntimeState` owns and explicitly shuts down one `JobSystem`.
 - `01-core/ecs-scheduler.md` - planned ECS scheduler only; current ECS execution is not parallel scheduler-driven.
 - `05-infrastructure/error-policy.md` - initialization, runtime failure, and shutdown error handling policy.
 
@@ -74,7 +75,6 @@ These are architecture targets, not current code facts:
 
 - Engine module registry (`Engine.RegisterModule(...)`).
 - Runtime topological module initialization.
-- JobSystem worker pool and job counters.
 - ECS Scheduler stage/DAG execution and parallel buckets.
 - Dedicated Render thread.
 - Full headless server/headless render initialization variants.
@@ -149,6 +149,8 @@ struct Application::Impl {
 
 ```cpp
 struct ApplicationRuntimeState {
+    jobs::JobSystem jobSystem;
+
     io::VFS vfs;
     resource::AssetRegistry assetRegistry;
     std::unique_ptr<resource::ResourceRegistry> resourceRegistry;
@@ -187,6 +189,8 @@ Application::Create(desc)
   5. Create RHI Device when rendering is enabled
   6. Resolve shader directory
   7. Create ApplicationRuntimeState
+  8. Initialize JobSystem
+  9. Create runtime services
      - VFS
      - AssetRegistry
      - ResourceRegistry
@@ -194,9 +198,9 @@ Application::Create(desc)
      - SceneWorld
      - ComputeWorldTransforms
      - CameraSystem
-  8. Create GPUResourceBridge when RHI exists
-  9. Build temporary EngineContext and create configured render path
- 10. Assemble Application::Impl and return Ok
+ 10. Create GPUResourceBridge when RHI exists
+ 11. Build temporary EngineContext and create configured render path
+ 12. Assemble Application::Impl and return Ok
 ```
 
 Initialization failures return `Result<Application>::Err` and rely on RAII to clean already-created values.
@@ -214,8 +218,9 @@ Application::~Application()
      - reset renderPath
      - reset GPUResourceBridge
      - reset RHIDevice
-  4. Let remaining runtime state, Window, Platform, and config values destruct by ownership.
-  5. Shutdown profiler.
+  4. `JobSystem::Shutdown()` unconditionally, after render path / culling systems are gone.
+  5. Let remaining runtime state, Window, Platform, and config values destruct by ownership.
+  6. Shutdown profiler.
 ```
 
 This v0 path intentionally uses `WaitIdle()` during shutdown before releasing render path and GPU bridge resources. Long-term GPU retirement should move to fence/timeline-managed release queues as described by `foundation-lifetime.md`; `WaitIdle()` should remain a shutdown/resize/simplification tool, not normal per-frame resource retirement.
@@ -264,14 +269,14 @@ while (!shouldQuit) {
 | Render path tick/build | Implemented, Main-owned. | Future render thread may own execution once contract exists. |
 | FrameGraph compile/execute | Implemented in loop for current render paths. | Future render domain. |
 | ECS systems | Not scheduler-driven in Application loop. | `ecs-scheduler.md`. |
-| Job workers | Not present. | `job-system.md`. |
+| Job workers | `ApplicationRuntimeState` owns one initialized `JobSystem`; scene preview culling uses `ParallelFor`. | Broader ECS/resource consumers remain future. |
 | Dedicated Render thread | Not present. | `threading-model.md` target. |
 | Async resource callbacks | Not integrated as a frame stage. | Resource + JobSystem contracts. |
 | Physics fixed timestep | Not integrated. | Physics module + scheduler stages. |
 
 ## Planned Loop Direction
 
-The target architecture remains a staged engine loop, but it is gated on JobSystem and ECS Scheduler implementation:
+The target architecture remains a staged engine loop, but full loop parallelism is gated on ECS Scheduler and render-thread ownership:
 
 ```text
 Main:
@@ -290,13 +295,13 @@ Job Workers:
   execute ECS buckets and background CPU jobs through JobSystem counters
 ```
 
-Until those modules exist, documentation must mark this as planned and must not claim current parallel ECS execution, worker-backed resource loading, or independent render-thread ownership.
+Until those modules exist, documentation must mark this as planned and must not claim current parallel ECS execution, worker-backed resource loading, or independent render-thread ownership. The current `JobSystem` is available as an Application-owned service, but only opt-in renderer culling consumes it.
 
 ## Error Handling
 
 ### `Create()`
 
-- Config parse, Platform, Window, RHI, GPU bridge, and render path creation failures return `Err`.
+- Config parse, Platform, Window, JobSystem, RHI, GPU bridge, and render path creation failures return `Err`.
 - Profiler initialization failure is non-fatal and logs `WARN`.
 - No initialization step should silently substitute a half-initialized service.
 
@@ -313,7 +318,7 @@ Future system-stage failures should use explicit `Result<void>` contracts; curre
 
 ## Headless Status
 
-`ApplicationDesc::enableRendering = false` currently skips RHI/render path creation. It does not yet implement full headless server, headless render, CLI asset cook, networking, or offscreen render initialization.
+`ApplicationDesc::enableRendering = false` currently skips RHI/render path creation. It still creates core runtime services, including the app-owned `JobSystem`. It does not yet implement full headless server, headless render, CLI asset cook, networking, or offscreen render initialization.
 
 Planned headless modes must define:
 
@@ -335,8 +340,9 @@ Planned module/system docs may describe dependency ordering, but Application mus
 | Application remains the current top-level runtime owner | The engine has no separate module runtime owner yet; keeping ownership explicit avoids service locator drift. |
 | `EngineContext` is borrowed and callback-scoped | Render paths need service access without reversing dependencies or extending lifetimes. |
 | v0 shutdown waits idle before releasing render path/GPU bridge | It is simple and correct for current in-flight GPU lifetime; future per-frame retirement should use fences/timelines. |
+| Application owns the v0 JobSystem | Renderer CPU culling needs a real engine job substrate; ownership and explicit shutdown belong at the top-level runtime owner, not inside render paths. |
 | Current loop is documented as single-threaded | Prevents stale Main/Render/Worker claims from leaking into current contracts. |
-| JobSystem/ECS Scheduler are referenced as planned prerequisites | Keeps modern engine direction while distinguishing missing implementation from active API. |
+| ECS Scheduler remains a planned prerequisite | Keeps modern engine direction while distinguishing missing scheduler implementation from the active JobSystem API. |
 | No runtime module registry in v0 | CMake and explicit C++ initialization are the current source of truth. |
 
 ## 被依赖
@@ -344,17 +350,17 @@ Planned module/system docs may describe dependency ordering, but Application mus
 - Runtime and editor executable entry points.
 - Render path implementations.
 - `foundation-lifetime.md` for current runtime ownership examples.
-- Future JobSystem/ECS Scheduler/Application integration plans.
+- Future ECS Scheduler/Application integration plans.
 
 ## CMake 目标
 
-`duct_application` is a static library. It exposes the public Application API and privately wires platform, RHI, frame graph, GPU bridge, resource, ECS, scene, camera, and render-path dependencies according to the current CMake target graph.
+`duct_application` is a static library. It exposes the public Application API and privately wires platform, RHI, frame graph, GPU bridge, JobSystem, resource, ECS, scene, camera, and render-path dependencies according to the current CMake target graph.
 
 ## 当前限制与后续计划
 
 | Gap | Current v0 | Required before claiming final contract |
 |---|---|---|
-| JobSystem | Missing target/API. | Implement `job-system.md` contract and shutdown tests. |
+| JobSystem consumers | Application owns `duct_jobs`; scene preview culling uses it. ECS/resource/background consumers are not yet integrated. | Connect consumers through explicit scheduler/resource contracts, not ad hoc worker use. |
 | ECS Scheduler | Missing stage DAG/access metadata integration. | Implement `ecs-scheduler.md` and connect Application stages. |
 | Dedicated Render thread | Not present. | Define ownership, frame snapshot, resize, and shutdown synchronization. |
 | Async resource loading | Not a frame-stage contract. | JobSystem-backed load pipeline and explicit callback budget. |

@@ -2,7 +2,7 @@
 id: job-system
 layer: 1
 title: Job System
-status: planned
+status: v0
 path: engine/jobs/
 group: infrastructure
 cmake_targets: [duct_jobs]
@@ -19,9 +19,11 @@ standards:
 
 ## Responsibility
 
-Job System is the planned low-level execution substrate for CPU parallel work:
-ECS systems, asset preparation, shader compilation, background tooling tasks,
-and future renderer command recording helpers.
+Job System is the current v0 low-level execution substrate for CPU parallel
+work. It already provides the engine-owned worker facade used by renderer CPU
+culling, and remains the planned substrate for ECS systems, asset preparation,
+shader compilation, background tooling tasks, and future renderer command
+recording helpers.
 
 ## Current State
 
@@ -35,19 +37,22 @@ and future renderer command recording helpers.
 - The module has focused unit tests for lifecycle, pre-init rejection,
   shutdown rejection/drain behavior, `ParallelFor` correctness, and
   single-thread determinism.
-- `Application`, ECS scheduler, renderer, and resource/tool consumers do
-  **not** own or call this module yet. Runtime ECS execution is still direct
+- `ApplicationRuntimeState` owns one `JobSystem`, initializes it during
+  `Application::Create()`, exposes it through borrowed `EngineContext`, and
+  explicitly calls `Shutdown()` after render paths are shut down.
+- `scene_renderer::CullingSystem` is the first runtime consumer: it uses
+  `JobSystem::ParallelFor` over collected AABB arrays, then writes
+  renderer-owned `RenderVisibility` on the main thread.
+- ECS scheduler, resource loading, and tool consumers do **not** consume the
+  Application-owned instance yet. Runtime ECS execution is still direct
   `System::OnUpdate()` calls and the v0 `ECB` remains a sequential
   `std::function<void(World&)>` queue.
 
 ## Current v0 subset
 
-Front-matter remains `planned` because the current ArchMap status enum has no
-`partial` value; code reality is the documented Batch 1 subset below.
-
 | Area | Current v0 subset |
 |---|---|
-| Ownership | `duct_jobs` is a self-contained L1 module only. `Application` does not own it yet. |
+| Ownership | `ApplicationRuntimeState` owns one `JobSystem`, initializes it before render path creation, lends it through `EngineContext`, and calls explicit `Shutdown()` after render path / culling systems are gone. Direct tests and tools may still instantiate their own local `JobSystem`. |
 | Workers | `JobSystem::Initialize()` creates an enkiTS scheduler when `singleThread == false`; `WorkerCount()` reports total task threads including the owner thread. |
 | Single-thread mode | `singleThread = true` runs regular jobs synchronously on the caller thread and returns completed counters for deterministic tests. `mainThreadOnly` still means owner-thread-only; non-owner single-thread submissions are rejected. |
 | Submission | `Submit(JobDesc)` accepts regular jobs and `mainThreadOnly` jobs; the latter map to enkiTS pinned tasks on the owning thread. |
@@ -64,8 +69,8 @@ Front-matter remains `planned` because the current ArchMap status enum has no
 
 | Area | Contract |
 |---|---|
-| Ownership | `Application` owns one JobSystem instance after core services initialize and shuts it down before services it may touch are destroyed. |
-| Workers | Worker count remains configurable and coordinated with reserved main/render capacity once runtime ownership exists. |
+| Ownership | Broader runtime policy still needs integration with module registry, phase guards, and scheduler sync points. |
+| Workers | Worker count remains configurable and coordinated with reserved main/render capacity once scheduler/render-thread ownership exists. |
 | Submission | Jobs are explicit callable units with optional debug names, priority, dependency counter, and cancellation token for discardable background work. Batch 1 does **not** implement priority, dependency counters, or cancellation tokens yet. |
 | Counters | A `JobCounter` tracks unfinished work; waiting is allowed only at declared sync points or from worker-safe wait paths. |
 | `ParallelFor` | Splits dense ranges into chunks; future scheduler/resource consumers may also declare read-only vs write-partitioned access metadata. |
@@ -92,9 +97,10 @@ Rationale:
   requirement that would justify fiber stacks and platform-specific context-switch assembly.
 
 This section records both the substrate decision and the current isolation boundary:
-`duct_jobs` exists, but runtime ownership and real consumers still land in later batches. The
-phased adoption sequence (substrate → facade → Application ownership → ECS scheduler foundation →
-opt-in parallelism) lives in `docs/implementation/job-system-scheduler-foundation-plan.md`.
+`duct_jobs` exists, Application ownership has landed, and renderer CPU culling is the first runtime
+consumer. ECS scheduler/resource/tool consumers still land in later batches. The phased adoption
+sequence (substrate → facade → Application ownership → ECS scheduler foundation → opt-in
+parallelism) lives in `docs/implementation/job-system-scheduler-foundation-plan.md`.
 
 ## API Shape
 
@@ -137,8 +143,8 @@ public:
 
 - Do not treat `std::async`, detached `std::thread`, or ad hoc thread pools as
   the engine JobSystem contract.
-- Do not call current ECS or ECB code parallel-safe until this module exists and
-  ECS access rules are enforced by scheduler metadata.
+- Do not call current ECS or ECB code parallel-safe just because `duct_jobs`
+  exists. ECS access rules still require scheduler metadata and sync points.
 - Do not allow shutdown to silently drop non-cancelable jobs.
 - Do not let job code persist runtime handles, pointers, or frame-local storage
   as long-lived state.
@@ -148,11 +154,13 @@ public:
 - `core` provides `Result<T>`, diagnostics, memory primitives, atomics, and
   platform utilities.
 - `threading-model.md` remains the global owner/thread matrix; this document
-  records the current `duct_jobs` subset and the remaining ownership/runtime
+  records the current `duct_jobs` subset and the remaining scheduler/runtime
   gaps used by that matrix.
 
 ## Depended On By
 
+- `12-application.md` owns and shuts down the runtime `JobSystem`.
+- `03c-rendering-scene.md` uses `ParallelFor` in renderer CPU culling.
 - `ecs-scheduler.md` for system-level and range-level parallel execution.
-- Resource, rendering, editor, and tooling docs may depend on this module once a
-  real target/API exists.
+- Resource, editor, and tooling docs may depend on this module when their
+  concrete consumer contracts land.

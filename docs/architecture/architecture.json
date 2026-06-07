@@ -87,7 +87,7 @@
       "id": "job-system",
       "layer": 1,
       "title": "Job System",
-      "status": "planned",
+      "status": "v0",
       "cmake_targets": [
         "duct_jobs"
       ],
@@ -638,6 +638,7 @@
         "gpu-resource-bridge",
         "gpu-upload",
         "ecs",
+        "job-system",
         "resource",
         "scene"
       ],
@@ -1054,6 +1055,7 @@
         "rendering-rhi",
         "gpu-resource-bridge",
         "gpu-upload",
+        "job-system",
         "resource",
         "ecs",
         "scene",
@@ -1064,7 +1066,6 @@
       "depends_on_planned": [
         "foundation-lifetime",
         "threading-model",
-        "job-system",
         "ecs-scheduler"
       ],
       "peer_of": [],
@@ -1632,6 +1633,11 @@
     },
     {
       "from": "scene-renderer",
+      "to": "job-system",
+      "kind": "depends_on"
+    },
+    {
+      "from": "scene-renderer",
       "to": "resource",
       "kind": "depends_on"
     },
@@ -1977,6 +1983,11 @@
     },
     {
       "from": "application",
+      "to": "job-system",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
       "to": "resource",
       "kind": "depends_on"
     },
@@ -2013,11 +2024,6 @@
     {
       "from": "application",
       "to": "threading-model",
-      "kind": "depends_on_planned"
-    },
-    {
-      "from": "application",
-      "to": "job-system",
       "kind": "depends_on_planned"
     },
     {

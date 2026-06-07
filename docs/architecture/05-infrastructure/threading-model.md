@@ -23,14 +23,14 @@ standards:
 
 本文不再重复定义 JobSystem 或 ECS Scheduler 的完整 contract：
 
-- `01-core/job-system.md` 是 planned CPU job substrate 的权威 contract。
+- `01-core/job-system.md` 是当前 v0 CPU job substrate 的权威 contract。
 - `01-core/ecs-scheduler.md` 是 planned ECS stage/DAG/ECB sync point 的权威 contract。
 - `01-core/foundation-lifetime.md` 是 owner、borrowed、frame-local、shutdown 词汇的权威来源。
 
 ## 依赖
 
 - `01-core/foundation-lifetime.md` - 服务 owner、borrowed context、shutdown 和 GPU retirement 规则。
-- `01-core/job-system.md` - planned worker pool、job counter、`ParallelFor`、shutdown contract。
+- `01-core/job-system.md` - current worker pool、job counter、`ParallelFor`、shutdown contract。
 - `01-core/ecs-scheduler.md` - planned ECS stage DAG、access metadata、ECB sync point contract。
 - `03a-rendering-rhi.md` / `03b-gpu-resource-bridge.md` - RHI/GPU bridge ownership and synchronization.
 - `05-infrastructure/12-application.md` - 当前 v0 runtime owner 和 game loop。
@@ -41,7 +41,7 @@ standards:
 | 区域 | 当前事实 | 不能声称 |
 |---|---|---|
 | Application loop | 单主线程驱动事件、输入、计时、render path tick、FrameGraph build/execute、present。 | 不能声称已有独立 Render 线程或 Main/Render 双线程管线。 |
-| JobSystem | `duct_jobs` / `engine/jobs/` 已落地，提供 `JobSystem` facade、job counter、`ParallelFor`、single-thread mode、`PumpMainThreadJobs()` 和 pinned main-thread job 支持。它当前只是独立 L1 模块，`Application` 还没有创建/拥有它，ECS 也还没有消费它。 | 不能声称 runtime 已由 `Application` 启动/拥有 Job Workers，也不能把 `std::async`、detached thread 或 ad hoc pool 当作 engine JobSystem。 |
+| JobSystem | `duct_jobs` / `engine/jobs/` 已落地，提供 `JobSystem` facade、job counter、`ParallelFor`、single-thread mode、`PumpMainThreadJobs()` 和 pinned main-thread job 支持。`ApplicationRuntimeState` 当前拥有并启动一个 `JobSystem`，scene preview culling 是第一个 runtime consumer。 | 不能声称 ECS Scheduler、parallel ECS buckets、worker-backed resource loading 或 independent render-thread ownership 已实现，也不能把 `std::async`、detached thread 或 ad hoc pool 当作 engine JobSystem。 |
 | ECS execution | `System::OnUpdate()` 仍是直接调用形态；当前 ECB 是顺序队列。 | 不能声称 System DAG、parallel bucket、access metadata 或 thread-local ECB 已实现。 |
 | Resource loading | 当前 runtime state 拥有 VFS、AssetRegistry、ResourceRegistry；异步加载线程 contract 仍未落地。 | 不能声称资源加载已运行在 workers 或 fiber 上。 |
 | GPU work | RHI device、GPUResourceBridge、render path 由 Application 拥有/借用；关闭路径使用 `WaitIdle()` 作为 v0 简化。 | 不能把 `WaitIdle()` 当作长期每帧释放策略。 |
@@ -52,9 +52,10 @@ standards:
 | Object / Service | Owner thread | Access rule | Notes |
 |---|---|---|---|
 | `Application::Impl` | Main | Main only | 当前最外层 runtime owner。 |
-| `ApplicationRuntimeState` | Main | Main only | 拥有 VFS、asset/resource registries、ECS World、SceneWorld、CameraSystem、GPUResourceBridge。 |
+| `ApplicationRuntimeState` | Main | Main only | 拥有 JobSystem、VFS、asset/resource registries、ECS World、SceneWorld、CameraSystem、GPUResourceBridge。 |
 | `EngineContext` | Main callback scope | Borrowed only | 只在 `Tick()`、`BuildFrameGraph()`、resize callback、`Shutdown()` 调用期间有效；不得缓存 context 指针。 |
 | Platform / Window / Input / Timer | Main | Main only | 事件和输入快照由 game loop 顺序更新。 |
+| JobSystem | Main owner; workers execute submitted jobs | Owner thread initializes, pumps main-thread jobs, waits at explicit sync points, and calls `Shutdown()` | Current runtime consumer is scene preview culling; worker jobs must not touch ECS/resource/RHI directly unless a module contract says so. |
 | ECS World / SceneWorld | Main | Main only in v0 | planned parallel scheduler 之前不提供跨线程 component access contract。 |
 | RHI Device | Main in v0 | Access through Application/render path call sequence | 当前没有独立 Render 线程；GPU backend-private 对象仍只能通过 RHI API 管理。 |
 | GPUResourceBridge | Main in v0 | Borrowed by render paths through `EngineContext` | 销毁前必须满足 GPU work 已完成；v0 关闭路径使用 `RHIDevice::WaitIdle()`。 |
@@ -66,19 +67,18 @@ standards:
 |---|---|---|---|
 | Main | v0 | `12-application.md` | Game loop, platform events, input snapshots, frame timing, current render path execution, future scheduler owner sync points. |
 | Render | planned | RHI / scene renderer docs + this document | Future frame graph execution, command recording coordination, submit/present ownership. |
-| Job Workers | Batch 1 foundation only | `job-system.md` | `duct_jobs` can create worker threads when instantiated directly, but no runtime `Application` owner or ECS scheduler integration exists yet. CPU parallel work remains a future consumer path. |
+| Job Workers | v0 Application-owned substrate | `job-system.md` + `12-application.md` | `duct_jobs` can create worker threads and is owned by Application; scene preview culling uses `ParallelFor`. ECS scheduler/resource consumers remain future. |
 | ECS Scheduler buckets | planned | `ecs-scheduler.md` | Deterministic stage DAG execution and ECB sync point ownership. |
 | Transfer / upload | planned | GPU bridge/upload docs | Future upload queue and GPU resource transfer coordination. |
 | Audio realtime callback | planned module contract | Audio docs | OS/device callback with no locks, no allocation, no blocking. |
 | Network | planned module contract | Networking docs | Packet I/O and replicated-state handoff to Main. |
 | Physics dedicated thread | planned optional mode | Physics docs | Later high-load fixed-step simulation; v0/future initial mode remains inline. |
 
-## Planned JobSystem contract summary
+## JobSystem contract summary
 
-The detailed planned contract lives in `01-core/job-system.md`. Threading-facing rules are:
+The detailed current/future contract lives in `01-core/job-system.md`. Threading-facing rules are:
 
-- Batch 1 only lands the module and facade; Application ownership is still future work.
-- Once runtime ownership lands, Application owns exactly one JobSystem instance.
+- Application owns exactly one runtime `JobSystem` instance through `ApplicationRuntimeState`.
 - Worker count is configurable and has a deterministic single-thread mode for tests.
 - Jobs use explicit counters; waits are allowed only at declared sync points or worker-safe wait paths.
 - `mainThreadOnly` jobs are pumped only by the owning thread through `PumpMainThreadJobs()` or by waiting the pinned counter itself; owner waits for regular jobs must not implicitly run unrelated pinned work.
@@ -130,7 +130,7 @@ Job Workers:
   ECS buckets, asset preparation, shader/tool jobs, optional command helpers
 ```
 
-This planned diagram is valid only after JobSystem, ECS Scheduler, and render-thread ownership are implemented.
+This planned diagram is valid only after ECS Scheduler and render-thread ownership are implemented. The JobSystem substrate already exists, but it does not by itself imply parallel ECS execution or render-thread ownership.
 
 ## Synchronization rules
 
@@ -147,7 +147,7 @@ This planned diagram is valid only after JobSystem, ECS Scheduler, and render-th
 
 | 反模式 | 理由 | 正确做法 |
 |---|---|---|
-| 将 planned JobSystem 文档当作当前代码事实 | 会误导资源、ECS、render path 并发设计。 | 在实现前标注 planned，并引用 `job-system.md`。 |
+| 把 JobSystem v0 当作完整 scheduler | 会误导资源、ECS、render path 并发设计。 | 区分当前 `duct_jobs` substrate / Application ownership 与未来 ECS Scheduler、resource async、render-thread contracts。 |
 | 将 current sequential ECB 称为 parallel/thread-local ECB | 当前代码没有 scheduler metadata 和 worker ownership。 | 只把 parallel ECB 描述为 `ecs-scheduler.md` 的目标 contract。 |
 | 在 async job 中缓存 `EngineContext` 或其中服务指针 | `EngineContext` 是 borrowed callback view，不延长生命周期。 | 保存 owner registry 能验证的 handle/cache，并声明失效策略。 |
 | 用 `std::thread` 临时补一个 subsystem worker | 绕过 JobSystem shutdown、diagnostics、deterministic test mode。 | 先实现或计划 JobSystem 前置能力。 |
@@ -158,7 +158,7 @@ This planned diagram is valid only after JobSystem, ECS Scheduler, and render-th
 
 | 决策 | 理由 |
 |---|---|
-| 本文作为线程索引和边界文档，而非 JobSystem/ECS Scheduler 细节文档 | 避免三个文档互相复制后漂移；planned module contract 由对应文档负责。 |
+| 本文作为线程索引和边界文档，而非 JobSystem/ECS Scheduler 细节文档 | 避免三个文档互相复制后漂移；module contract 由对应文档负责。 |
 | 当前 v0 明确为 Main-owned sequential runtime | 防止旧文档把 planned 双线程、worker、DAG、ECB 合并描述成已实现。 |
 | 保留 planned Main/Render/Worker 方向 | 该方向仍符合现代 engine 架构，但必须以 JobSystem、scheduler metadata 和 lifetime contract 为前置。 |
 | GPU release 规则回链 `foundation-lifetime.md` | GPU in-flight lifetime 是资源安全边界，不属于普通 CPU 线程同步。 |
@@ -166,6 +166,6 @@ This planned diagram is valid only after JobSystem, ECS Scheduler, and render-th
 ## 被依赖
 
 - `12-application.md` - game loop and Application ownership reference.
-- `job-system.md` - planned worker execution substrate.
+- `job-system.md` - current worker execution substrate.
 - `ecs-scheduler.md` - planned ECS parallel execution.
 - Rendering, resource, physics, audio, networking docs - module-specific threading contracts must cite this boundary document.
