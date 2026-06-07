@@ -6,6 +6,7 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 namespace duct::log {
 
@@ -29,10 +30,25 @@ std::string FormatTime(std::chrono::system_clock::time_point timestamp) {
     return stream.str();
 }
 
+std::string BaseName(const char* path) {
+    if (path == nullptr) {
+        return {};
+    }
+    std::string_view view{path};
+    const auto slash = view.find_last_of("/\\");
+    if (slash != std::string_view::npos) {
+        view.remove_prefix(slash + 1);
+    }
+    return std::string{view};
+}
+
 std::string FormatEntry(const LogEntry& entry) {
     std::ostringstream stream;
     stream << '[' << FormatTime(entry.timestamp) << "] [" << ToString(entry.level) << "] ["
            << entry.category << "] " << entry.message;
+    if (entry.file != nullptr && entry.file[0] != '\0') {
+        stream << " (" << BaseName(entry.file) << ':' << entry.line << ')';
+    }
     return stream.str();
 }
 

@@ -67,6 +67,30 @@ void EnsureInitialized() {
     gInitialized = true;
 }
 
+void WriteEntry(Level level, const Category& category, const char* file, int line,
+                const char* format, va_list args) {
+    const std::string message = VFormatMessage(format, args);
+
+    std::scoped_lock lock(gLoggerMutex);
+    EnsureInitialized();
+
+    if (!ShouldWrite(level, category)) {
+        return;
+    }
+
+    const LogEntry entry{
+        .level = level,
+        .category = category.name,
+        .message = message,
+        .timestamp = std::chrono::system_clock::now(),
+        .file = file,
+        .line = line,
+    };
+    for (const auto& sink : gSinks) {
+        sink->Write(entry);
+    }
+}
+
 } // namespace
 
 const char* ToString(Level level) noexcept {
@@ -90,27 +114,16 @@ const char* ToString(Level level) noexcept {
 void Write(Level level, const Category& category, const char* format, ...) {
     va_list args;
     va_start(args, format);
-    const std::string message = VFormatMessage(format, args);
+    WriteEntry(level, category, "", 0, format, args);
     va_end(args);
+}
 
-    std::scoped_lock lock(gLoggerMutex);
-    EnsureInitialized();
-
-    if (!ShouldWrite(level, category)) {
-        return;
-    }
-
-    const LogEntry entry{
-        .level = level,
-        .category = category.name,
-        .message = message,
-        .timestamp = std::chrono::system_clock::now(),
-        .file = "",
-        .line = 0,
-    };
-    for (const auto& sink : gSinks) {
-        sink->Write(entry);
-    }
+void WriteAt(Level level, const Category& category, const char* file, int line, const char* format,
+             ...) {
+    va_list args;
+    va_start(args, format);
+    WriteEntry(level, category, file, line, format, args);
+    va_end(args);
 }
 
 void Init() {
