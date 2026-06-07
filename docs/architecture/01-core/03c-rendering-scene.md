@@ -6,7 +6,7 @@ status: v1
 path: engine/rendering/scene_renderer/
 group: renderer
 cmake_targets: [duct_scene_renderer]
-depends_on: [core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, resource, scene]
+depends_on: [core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, resource, scene, job-system]
 depends_on_planned: [serialization]
 standards:
   layer-discipline: implements
@@ -88,7 +88,7 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 | GPU Camera Data | View/Projection 矩阵、Frustum 参数、级联分割 |
 | Frame Graph Passes | 声明并执行几何、阴影、光照、后处理等渲染 Pass |
 
-**关键约束**：Renderer 对 ECS 数据的访问严格为 READ-ONLY。它从不写回 Transform、VisibilityState 或任何其他 ECS 组件。Scene 的 `CullObjects` System 写入 `VisibilityState`，Renderer 仅读取。
+**关键约束**：`SceneRenderer` 对 ECS 数据的访问严格为 READ-ONLY。它从不写回 Transform 或任何其他 ECS 组件。`CullingSystem`（同属 `duct_scene_renderer`，由 application render-path 调用）负责写入 `scene::RenderVisibility` 和 `CullingFrameState` singleton，`SceneRenderer` 只读这两个结构。`SceneRenderer` 通过 generation 字段验证 `RenderVisibility` 是否为当前帧结果；stale 或缺失的组件按默认可见处理（保守正确性）。
 
 ---
 
@@ -580,7 +580,7 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 | **GPU-Driven Pipeline** | 现代渲染趋势，极大提升海量物体渲染效率。CPU 仅上传场景数据，剔除和绘制由 GPU 自主完成。 |
 | **Visibility Buffer** | 相比 G-Buffer 显著降低带宽压力，适合高分辨率渲染。材质计算推迟到解析阶段，减少 Overdraw。 |
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Resource Bridge（L2b）管理全局纹理表。 |
-| **ECS Query 只读** | Renderer 不写回 ECS 数据，保持 Scene 与 Renderer 的单向数据流。Scene 写入 VisibilityState，Renderer 仅消费。 |
+| **ECS Query 只读** | `SceneRenderer` 不写回 ECS 数据，保持 Scene 与 Renderer 的单向数据流。`CullingSystem` 写入 `RenderVisibility`（含 generation 字段），`SceneRenderer` 只读；generation 不匹配时保守可见。 |
 | **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明，由 Frame Graph（L2）自动管理资源生命周期和屏障。 |
 | **Mesh Shading** | 替代传统顶点管线，支持更高效的几何剔除。Task Shader 执行逐 Meshlet 剔除，Mesh Shader 生成顶点。 |
 | **Cook-Torrance PBR** | 业界标准，与 glTF 兼容，物理正确且艺术家友好。 |
