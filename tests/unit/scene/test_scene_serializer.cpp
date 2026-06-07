@@ -1,4 +1,5 @@
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
@@ -375,87 +376,23 @@ TEST(SceneSerializer, SaveLoadMixedDirectionalLightPresence) {
     ASSERT_TRUE(noLight == nullptr);
 }
 
-TEST(SceneSerializer, V1FileLoadsWithoutMeshRenderer) {
+TEST(SceneSerializer, RejectsPreV4Versions) {
     core::TypeRegistry typeRegistry;
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    // Register Transform reflection so BinaryWriter can serialize properly.
-    serial::ReflectionRegistry refReg(typeRegistry);
-    ASSERT_TRUE(scene::Transform::RegisterReflection(refReg).IsOk());
-
-    // Produce a valid BinaryWriter blob for an empty transform section.
-    serial::BinaryWriter transformWriter(typeRegistry);
-    transformWriter.BeginDocument();
-    auto transformData = transformWriter.EndDocument();
-
-    // Craft a v1 file: header + valid transform blob, no MeshRenderer section.
-    std::vector<std::byte> data;
-    auto pushU32 = [&](std::uint32_t v) {
-        data.push_back(static_cast<std::byte>(v & 0xFF));
-        data.push_back(static_cast<std::byte>((v >> 8) & 0xFF));
-        data.push_back(static_cast<std::byte>((v >> 16) & 0xFF));
-        data.push_back(static_cast<std::byte>((v >> 24) & 0xFF));
-    };
-    pushU32(0x304E4353);                                       // magic "SCN0"
-    pushU32(1);                                                // version = 1
-    pushU32(0);                                                // entityCount = 0
-    pushU32(static_cast<std::uint32_t>(transformData.size())); // transformSectionSize
-    data.insert(data.end(), transformData.begin(), transformData.end());
-
-    ASSERT_TRUE(serializer.Load(sceneWorld, data).IsOk());
-}
-
-TEST(SceneSerializer, V2FileLoadsWithoutDirectionalLight) {
-    core::TypeRegistry typeRegistry;
-    ecs::World world;
-    scene::SceneWorld sceneWorld(world);
-    scene::SceneSerializer serializer(typeRegistry);
-
-    auto e = sceneWorld.CreateEntity();
-    auto addResult = world.AddComponent<scene::MeshRenderer>(e);
-    ASSERT_TRUE(addResult.IsOk());
-    addResult.Unwrap().get().meshRef.assetId = core::AssetId{11, 22};
-
-    auto saveResult = serializer.Save(sceneWorld);
-    ASSERT_TRUE(saveResult.IsOk());
-    auto data = saveResult.Unwrap();
-    ASSERT_TRUE(data.size() >= 8);
-    data[4] = static_cast<std::byte>(2);
-    data[5] = static_cast<std::byte>(0);
-    data[6] = static_cast<std::byte>(0);
-    data[7] = static_cast<std::byte>(0);
-
-    std::size_t offset = 8; // after magic + version
-    auto readU32 = [&](std::size_t at) -> std::uint32_t {
-        return static_cast<std::uint32_t>(data[at]) |
-               (static_cast<std::uint32_t>(data[at + 1]) << 8) |
-               (static_cast<std::uint32_t>(data[at + 2]) << 16) |
-               (static_cast<std::uint32_t>(data[at + 3]) << 24);
-    };
-
-    const std::uint32_t entityCount = readU32(offset);
-    offset += sizeof(std::uint32_t);
-    const std::uint32_t transformSize = readU32(offset);
-    offset += sizeof(std::uint32_t) + transformSize;
-    const std::uint32_t meshSize = readU32(offset);
-    offset += sizeof(std::uint32_t) + meshSize;
-    const std::uint32_t lightSize = readU32(offset);
-    offset += sizeof(std::uint32_t) + lightSize;
-    (void)entityCount;
-    data.erase(data.begin() +
-                   static_cast<std::ptrdiff_t>(offset - lightSize - sizeof(std::uint32_t)),
-               data.begin() + static_cast<std::ptrdiff_t>(offset));
-
-    ecs::World world2;
-    scene::SceneWorld sceneWorld2(world2);
-    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
-
-    std::size_t lightCount = 0;
-    world2.ForEachEntityWith<const scene::DirectionalLight>(
-        [&](ecs::EntityHandle, const scene::DirectionalLight&) { ++lightCount; });
-    ASSERT_TRUE(lightCount == 0);
+    // v4 is a clean break: pre-v4 scenes used record-order identity with no
+    // stable SceneEntityId and must be rejected, not silently migrated.
+    for (unsigned char version : {static_cast<unsigned char>(1), static_cast<unsigned char>(2),
+                                  static_cast<unsigned char>(3)}) {
+        ecs::World world;
+        scene::SceneWorld sceneWorld(world);
+        auto data = MakeBytes({0x53, 0x43, 0x4E, 0x30, // magic "SCN0"
+                               version, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                               0x00});
+        auto result = serializer.Load(sceneWorld, data);
+        ASSERT_TRUE(result.IsErr());
+        ASSERT_TRUE(result.GetError() == ErrorCode::SchemaVersionMismatch);
+    }
 }
 
 TEST(SceneSerializer, CorruptedMeshSectionCleansUp) {
@@ -504,4 +441,178 @@ TEST(SceneSerializer, CorruptedDirectionalLightSectionReturnsError) {
     ASSERT_TRUE(result.IsErr());
     ASSERT_TRUE(loadWorld.GetEntityCount() == 0);
     ASSERT_TRUE(loadSceneWorld.GetSceneEntityCount() == 0);
+}
+
+TEST(SceneSerializer, SceneEntityIdStableAcrossSaveLoad) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto e1 = sceneWorld.CreateEntity();
+    auto e2 = sceneWorld.CreateEntity();
+    auto id1 = sceneWorld.GetSceneId(e1);
+    auto id2 = sceneWorld.GetSceneId(e2);
+    ASSERT_TRUE(id1.has_value());
+    ASSERT_TRUE(id2.has_value());
+    ASSERT_TRUE(id1.value() != id2.value());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
+
+    // The persistent ids survive the round trip and resolve to live entities.
+    auto found1 = sceneWorld2.FindBySceneId(id1.value());
+    auto found2 = sceneWorld2.FindBySceneId(id2.value());
+    ASSERT_TRUE(found1.has_value());
+    ASSERT_TRUE(found2.has_value());
+    ASSERT_TRUE(sceneWorld2.GetSceneId(found1.value()).value() == id1.value());
+    ASSERT_TRUE(sceneWorld2.GetSceneId(found2.value()).value() == id2.value());
+}
+
+TEST(SceneSerializer, ParentLinkResolvesBySceneId) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto parent = sceneWorld.CreateEntity();
+    auto child = sceneWorld.CreateEntity();
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
+    auto parentId = sceneWorld.GetSceneId(parent).value();
+    auto childId = sceneWorld.GetSceneId(child).value();
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
+
+    // The child's resolved parent has the parent's persistent id, regardless of
+    // record/creation order.
+    auto loadedChild = sceneWorld2.FindBySceneId(childId);
+    ASSERT_TRUE(loadedChild.has_value());
+    auto gotParent = sceneWorld2.GetParent(loadedChild.value());
+    ASSERT_TRUE(gotParent.has_value());
+    ASSERT_TRUE(sceneWorld2.GetSceneId(gotParent.value()).value() == parentId);
+}
+
+TEST(SceneSerializer, NullSceneIdRejected) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    (void)sceneWorld.CreateEntity();
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    // The id table starts right after the 16-byte header. Zero the first id.
+    ASSERT_TRUE(data.size() >= 32);
+    for (std::size_t i = 16; i < 32; ++i) {
+        data[i] = static_cast<std::byte>(0);
+    }
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto result = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(world2.GetEntityCount() == 0);
+}
+
+TEST(SceneSerializer, DuplicateSceneIdRejected) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    (void)sceneWorld.CreateEntity();
+    (void)sceneWorld.CreateEntity();
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    // Two entities => two 16-byte ids after the header. Copy the first id over
+    // the second to force a duplicate.
+    ASSERT_TRUE(data.size() >= 48);
+    for (std::size_t i = 0; i < 16; ++i) {
+        data[32 + i] = data[16 + i];
+    }
+
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    auto result = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(world2.GetEntityCount() == 0);
+}
+
+TEST(SceneSerializer, GoldenV4LayoutRoundtrip) {
+    core::TypeRegistry typeRegistry;
+    scene::SceneSerializer serializer(typeRegistry);
+
+    // A fixed SceneEntityId so the on-disk layout is fully deterministic. This
+    // golden locks the v4 header + id-table layout against silent drift.
+    const core::SceneEntityId kFixedId{0x0011223344556677ULL, 0x8899AABBCCDDEEFFULL};
+
+    // Build a 1-entity v4 buffer, then overwrite the random id table with the
+    // fixed id (id table is the 16 bytes right after the 16-byte header).
+    std::vector<std::byte> seed;
+    {
+        ecs::World world;
+        scene::SceneWorld sceneWorld(world);
+        (void)sceneWorld.CreateEntity();
+        auto saveResult = serializer.Save(sceneWorld);
+        ASSERT_TRUE(saveResult.IsOk());
+        seed = saveResult.Unwrap();
+    }
+    ASSERT_TRUE(seed.size() >= 32);
+    auto writeU64 = [&](std::size_t at, std::uint64_t v) {
+        for (int i = 0; i < 8; ++i) {
+            seed[at + static_cast<std::size_t>(i)] =
+                static_cast<std::byte>((v >> (i * 8)) & 0xFFULL);
+        }
+    };
+    writeU64(16, kFixedId.hi);
+    writeU64(24, kFixedId.lo);
+
+    // Load the fixed-id scene, then re-save: the round trip must preserve the id.
+    ecs::World world2;
+    scene::SceneWorld sceneWorld2(world2);
+    ASSERT_TRUE(serializer.Load(sceneWorld2, seed).IsOk());
+    ASSERT_TRUE(sceneWorld2.FindBySceneId(kFixedId).has_value());
+
+    auto reSaveResult = serializer.Save(sceneWorld2);
+    ASSERT_TRUE(reSaveResult.IsOk());
+    auto golden = reSaveResult.Unwrap();
+    ASSERT_TRUE(golden.size() >= 32);
+
+    auto byteAt = [&](std::size_t at) { return static_cast<unsigned char>(golden[at]); };
+    auto readU32 = [&](std::size_t at) -> std::uint32_t {
+        return static_cast<std::uint32_t>(byteAt(at)) |
+               (static_cast<std::uint32_t>(byteAt(at + 1)) << 8) |
+               (static_cast<std::uint32_t>(byteAt(at + 2)) << 16) |
+               (static_cast<std::uint32_t>(byteAt(at + 3)) << 24);
+    };
+
+    // Header layout: magic "SCN0", version 4, entityCount 1.
+    ASSERT_TRUE(readU32(0) == 0x304E4353U);
+    ASSERT_TRUE(readU32(4) == 4U);
+    ASSERT_TRUE(readU32(8) == 1U);
+
+    // Id table: the fixed id, little-endian hi then lo, at offset 16.
+    for (int i = 0; i < 8; ++i) {
+        ASSERT_TRUE(byteAt(16 + static_cast<std::size_t>(i)) ==
+                    static_cast<unsigned char>((kFixedId.hi >> (i * 8)) & 0xFFULL));
+        ASSERT_TRUE(byteAt(24 + static_cast<std::size_t>(i)) ==
+                    static_cast<unsigned char>((kFixedId.lo >> (i * 8)) & 0xFFULL));
+    }
 }

@@ -1,11 +1,13 @@
 #include "scene_serializer.h"
 
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/serialization/asset_reflection_bridge.h"
@@ -13,6 +15,7 @@
 #include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
 
+#include <bit>
 #include <cstring>
 #include <limits>
 #include <span>
@@ -26,8 +29,16 @@ namespace duct::scene {
 
 namespace {
 
+// Persistent scene format is little-endian by invariant (PC-only: Windows/Linux
+// both little-endian). All multi-byte fields are written with explicit shifts so
+// the on-disk bytes are endian-agnostic, and this guard documents the contract.
+static_assert(std::endian::native == std::endian::little,
+              "Duct scene format requires a little-endian host");
+
 constexpr std::uint32_t kSceneMagic = 0x304E4353; // "SCN0" little-endian
-constexpr std::uint32_t kSceneVersion = 3;
+// v4: persistent SceneEntityId table + parent links stored by SceneEntityId
+// instead of record index. Pre-v4 files (record-order identity) are rejected.
+constexpr std::uint32_t kSceneVersion = 4;
 
 constexpr std::uint8_t kFlagHasParent = 1 << 0;
 constexpr std::uint8_t kFlagHasName = 1 << 1;
@@ -44,6 +55,17 @@ void AppendU32(std::vector<std::byte>& data, std::uint32_t value) {
 
 void AppendU8(std::vector<std::byte>& data, std::uint8_t value) {
     data.push_back(static_cast<std::byte>(value));
+}
+
+void AppendU64(std::vector<std::byte>& data, std::uint64_t value) {
+    for (int shift = 0; shift < 64; shift += 8) {
+        data.push_back(static_cast<std::byte>((value >> shift) & 0xFFULL));
+    }
+}
+
+void AppendSceneEntityId(std::vector<std::byte>& data, duct::core::SceneEntityId id) {
+    AppendU64(data, id.hi);
+    AppendU64(data, id.lo);
 }
 
 auto AppendString(std::vector<std::byte>& data, std::string_view value) -> duct::Result<void> {
@@ -80,6 +102,36 @@ auto ReadU8(std::span<const std::byte> data, std::size_t& offset) -> duct::Resul
     return duct::Result<std::uint8_t>::Ok(static_cast<std::uint8_t>(data[offset++]));
 }
 
+auto ReadU64(std::span<const std::byte> data, std::size_t& offset) -> duct::Result<std::uint64_t> {
+    if (offset + sizeof(std::uint64_t) > data.size()) {
+        return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
+                                                "Scene data ended while reading u64");
+    }
+    std::uint64_t value = 0;
+    for (int i = 0; i < 8; ++i) {
+        value |= static_cast<std::uint64_t>(data[offset + static_cast<std::size_t>(i)])
+                 << (i * 8);
+    }
+    offset += sizeof(std::uint64_t);
+    return duct::Result<std::uint64_t>::Ok(value);
+}
+
+auto ReadSceneEntityId(std::span<const std::byte> data, std::size_t& offset)
+    -> duct::Result<duct::core::SceneEntityId> {
+    auto hiRes = ReadU64(data, offset);
+    if (hiRes.IsErr()) {
+        return duct::Result<duct::core::SceneEntityId>::Err(hiRes.GetError(),
+                                                            std::string(hiRes.GetMessage()));
+    }
+    auto loRes = ReadU64(data, offset);
+    if (loRes.IsErr()) {
+        return duct::Result<duct::core::SceneEntityId>::Err(loRes.GetError(),
+                                                            std::string(loRes.GetMessage()));
+    }
+    return duct::Result<duct::core::SceneEntityId>::Ok(
+        duct::core::SceneEntityId{hiRes.Unwrap(), loRes.Unwrap()});
+}
+
 auto ReadString(std::span<const std::byte> data, std::size_t& offset) -> duct::Result<std::string> {
     auto lengthResult = ReadU32(data, offset);
     if (lengthResult.IsErr()) {
@@ -98,7 +150,9 @@ auto ReadString(std::span<const std::byte> data, std::size_t& offset) -> duct::R
 
 struct EntitySaveRecord {
     duct::ecs::EntityHandle entity{};
+    duct::core::SceneEntityId sceneId{};
     duct::ecs::EntityHandle parent{};
+    duct::core::SceneEntityId parentSceneId{};
     std::string name{};
     std::string tag{};
     bool hasParent = false;
@@ -126,13 +180,19 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
 
     // Collect entity records in order
     std::vector<EntitySaveRecord> records;
-    std::unordered_map<duct::ecs::EntityHandle, std::uint32_t, duct::ecs::EntityHandle::Hash>
-        entityToIndex;
+    bool missingSceneId = false;
 
     world.ForEachEntityWith<const Transform>(
         [&](duct::ecs::EntityHandle entity, const Transform& /*t*/) {
             EntitySaveRecord rec;
             rec.entity = entity;
+
+            auto* sceneId = world.TryGetComponent<SceneId>(entity);
+            if (sceneId == nullptr || sceneId->value.IsNull()) {
+                missingSceneId = true;
+                return;
+            }
+            rec.sceneId = sceneId->value;
 
             auto* parent = world.TryGetComponent<Parent>(entity);
             if (parent != nullptr && !parent->entity.IsNull()) {
@@ -155,15 +215,34 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             records.push_back(std::move(rec));
         });
 
+    if (missingSceneId) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::InvalidData,
+            "Entity missing SceneId during save; create entities through SceneWorld");
+    }
+
     if (records.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::InvalidData,
                                                          "Too many entities for scene save");
     }
     auto entityCount = static_cast<std::uint32_t>(records.size());
 
-    // Build entity -> index map
-    for (std::uint32_t i = 0; i < entityCount; ++i) {
-        entityToIndex[records[i].entity] = i;
+    // Resolve each parent handle to its persistent SceneEntityId.
+    std::unordered_map<duct::ecs::EntityHandle, duct::core::SceneEntityId,
+                       duct::ecs::EntityHandle::Hash>
+        entityToSceneId;
+    for (auto& rec : records) {
+        entityToSceneId[rec.entity] = rec.sceneId;
+    }
+    for (auto& rec : records) {
+        if (rec.hasParent) {
+            auto it = entityToSceneId.find(rec.parent);
+            if (it == entityToSceneId.end()) {
+                return duct::Result<std::vector<std::byte>>::Err(
+                    duct::ErrorCode::InvalidData, "Parent entity not found in save set");
+            }
+            rec.parentSceneId = it->second;
+        }
     }
 
     // Build transform section using BinaryWriter
@@ -258,17 +337,6 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             duct::ErrorCode::InvalidData, "DirectionalLight section too large for scene save");
     }
 
-    // Verify parent indices are valid
-    for (auto& rec : records) {
-        if (rec.hasParent) {
-            auto it = entityToIndex.find(rec.parent);
-            if (it == entityToIndex.end()) {
-                return duct::Result<std::vector<std::byte>>::Err(
-                    duct::ErrorCode::InvalidData, "Parent entity not found in save set");
-            }
-        }
-    }
-
     // Build scene buffer
     std::vector<std::byte> data;
 
@@ -278,6 +346,12 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     AppendU32(data, entityCount);
     auto transformSectionSize = static_cast<std::uint32_t>(transformData.size());
     AppendU32(data, transformSectionSize);
+
+    // SceneEntityId table: entityCount * 16 bytes, in record order. This is the
+    // persistent identity of each entity; record order is layout only, never id.
+    for (auto& rec : records) {
+        AppendSceneEntityId(data, rec.sceneId);
+    }
 
     // Transform section
     data.insert(data.end(), transformData.begin(), transformData.end());
@@ -308,7 +382,7 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
         AppendU8(data, flags);
 
         if (rec.hasParent) {
-            AppendU32(data, entityToIndex[rec.parent]);
+            AppendSceneEntityId(data, rec.parentSceneId);
         }
         if (rec.hasName) {
             auto appendResult = AppendString(data, rec.name);
@@ -361,9 +435,11 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         return duct::Result<void>::Err(versionRes.GetError(), std::string(versionRes.GetMessage()));
     }
     auto version = versionRes.Unwrap();
-    if (version > kSceneVersion) {
+    // v4 is a clean break: pre-v4 scenes used record-order identity (no stable
+    // SceneEntityId) and are intentionally not loadable. Reject anything but v4.
+    if (version != kSceneVersion) {
         return duct::Result<void>::Err(duct::ErrorCode::SchemaVersionMismatch,
-                                       "Scene version is newer than supported");
+                                       "Unsupported scene version; only v4 is supported");
     }
 
     auto entityCountRes = ReadU32(data, offset);
@@ -379,6 +455,29 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
                                        std::string(transformSizeRes.GetMessage()));
     }
     auto transformSectionSize = transformSizeRes.Unwrap();
+
+    // Read the SceneEntityId table (entityCount * 16 bytes). Validate no null and
+    // no duplicate ids before touching the world.
+    std::vector<duct::core::SceneEntityId> sceneIds;
+    sceneIds.reserve(entityCount);
+    std::unordered_map<duct::core::SceneEntityId, std::uint32_t, duct::core::SceneEntityIdHash>
+        idToRecord;
+    for (std::uint32_t i = 0; i < entityCount; ++i) {
+        auto idRes = ReadSceneEntityId(data, offset);
+        if (idRes.IsErr()) {
+            return duct::Result<void>::Err(idRes.GetError(), std::string(idRes.GetMessage()));
+        }
+        auto id = idRes.Unwrap();
+        if (id.IsNull()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Null SceneEntityId in scene id table");
+        }
+        if (!idToRecord.emplace(id, i).second) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Duplicate SceneEntityId in scene id table");
+        }
+        sceneIds.push_back(id);
+    }
 
     // Validate bounds
     if (offset + transformSectionSize > data.size()) {
@@ -412,9 +511,9 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
     offset += transformSectionSize;
 
-    // Read MeshRenderer section (v2+)
+    // Read MeshRenderer section (mandatory in v4)
     std::vector<MeshRenderer> loadedMeshRenderers;
-    if (version >= 2) {
+    {
         // Register MeshRenderer reflection (idempotent)
         auto meshRegResult = MeshRenderer::RegisterReflection(refReg);
         if (meshRegResult.IsErr()) {
@@ -468,9 +567,9 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         offset += meshSectionSize;
     }
 
-    // Read DirectionalLight section (v3+)
+    // Read DirectionalLight section (mandatory in v4)
     std::vector<DirectionalLight> loadedDirectionalLights;
-    if (version >= 3) {
+    {
         auto lightRegResult = DirectionalLight::RegisterReflection(refReg);
         if (lightRegResult.IsErr()) {
             return duct::Result<void>::Err(lightRegResult.GetError(),
@@ -535,7 +634,11 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
     createdEntities.reserve(entityCount);
 
     for (std::uint32_t i = 0; i < entityCount; ++i) {
-        auto entity = sceneWorld.CreateEntity();
+        auto entityRes = sceneWorld.CreateEntityWithId(sceneIds[i]);
+        if (entityRes.IsErr()) {
+            return failAfterMutation(entityRes.GetError(), std::string(entityRes.GetMessage()));
+        }
+        auto entity = entityRes.Unwrap();
         createdEntities.push_back(entity);
 
         Transform loadedTransform;
@@ -567,18 +670,20 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         auto entity = createdEntities[i];
 
         if ((flags & kFlagHasParent) != 0) {
-            auto parentIdxRes = ReadU32(data, offset);
-            if (parentIdxRes.IsErr()) {
-                return failAfterMutation(parentIdxRes.GetError(),
-                                         std::string(parentIdxRes.GetMessage()));
+            auto parentIdRes = ReadSceneEntityId(data, offset);
+            if (parentIdRes.IsErr()) {
+                return failAfterMutation(parentIdRes.GetError(),
+                                         std::string(parentIdRes.GetMessage()));
             }
-            auto parentIdx = parentIdxRes.Unwrap();
+            auto parentId = parentIdRes.Unwrap();
 
-            if (parentIdx >= entityCount) {
-                return failAfterMutation(duct::ErrorCode::InvalidData, "Parent index out of range");
+            auto it = idToRecord.find(parentId);
+            if (it == idToRecord.end()) {
+                return failAfterMutation(duct::ErrorCode::InvalidData,
+                                         "Parent SceneEntityId not found in scene");
             }
 
-            auto setParentRes = sceneWorld.SetParent(entity, createdEntities[parentIdx]);
+            auto setParentRes = sceneWorld.SetParent(entity, createdEntities[it->second]);
             if (setParentRes.IsErr()) {
                 return failAfterMutation(setParentRes.GetError(),
                                          std::string(setParentRes.GetMessage()));

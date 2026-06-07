@@ -5,6 +5,7 @@ add_library(duct_core STATIC
     core.cpp
     core.h
     identity/entity_handle.h
+    identity/scene_entity_id.h
     error/assert.h
     error/error.cpp
     error/error_code.h
@@ -117,6 +118,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     core.cpp
     core.h
     identity/entity_handle.h
+    identity/scene_entity_id.h
     error/assert.h
     error/error.cpp
     error/error_code.h

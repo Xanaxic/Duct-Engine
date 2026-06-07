@@ -32,7 +32,7 @@
 | 24 | post-processing | L4 | v0 | duct_postprocess | core, rendering-rhi |
 | 25 | runtime-resource-resolution | L4 | v0 |  | core, resource |
 | 26 | scene | L5 | v0 | duct_scene | ecs, serialization, resource |
-| 27 | scene-identity-prefab | L5 | planned |  | scene, ecs, serialization, resource |
+| 27 | scene-identity-prefab | L5 | v0 |  | scene, ecs, serialization, resource |
 | 28 | scene-renderer | L5 | v1 | duct_scene_renderer | core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, scene |
 | 29 | vfx | L5 | planned |  | rendering-rhi, gpu-resource-bridge, ecs, resource, scene |
 | 30 | animation | L6 | planned |  | ecs, rendering-rhi, resource |

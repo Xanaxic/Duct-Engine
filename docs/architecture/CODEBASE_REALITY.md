@@ -69,7 +69,7 @@ L0  平台            🟢 platform 1082 (SDL3)
 | **resource** | 🟢 | 3648 | 17 | 资源加载、AssetRegistry、ResourceRegistry、handle、mesh/material/texture 资源类型 | 同步加载为主;无热重载、无异步、无依赖卸载追踪 |
 | **application** | 🟢 | 2752 | — | 主循环(能跑)、game loop、EngineContext、render path、服务装配、Application-owned JobSystem | 无 phase guard、无完整服务生命周期矩阵;ECS Scheduler 未接 |
 | **rendering/scene_renderer** | 🟢 v1 | 1625 | 24render | ECS驱动收集 draw command、PBR光照v0、GPU mesh/texture/material cache、CPU AABB 视锥剔除 v0 | 无 Scene-owned VisibilityState/LOD、无 instancing、无 GPU culling |
-| **scene** | 🟢 | 1496 | 7 | Transform 层级、SceneWorld、SceneSerializer | **按记录顺序 remap 实体(无稳定 SceneEntityId)** — 做 prefab/save 会咬你 |
+| **scene** | 🟢 | 1496 | 7 | Transform 层级、SceneWorld、SceneSerializer、稳定 SceneEntityId | **SceneEntityId 已落地**(v4 格式:id 表 + 父链按 id;SceneWorld 持双向 remap);prefab/override/save-delta 仍 planned |
 | **rendering/rhi** | 🟢 | 1269 | 24 | RHI 接口抽象(device/resource/handle 描述符) | 部分 Vk* 概念可能漏到接口;无 shader reflection |
 | **serialization** | 🟢 | 1267 | 6 | 二进制读写(format v2)、反射注册、CRC-32、类型表 | 跨编译器 hash 稳定性(同 core);无 v1→v2 迁移 reader |
 | **platform** | 🟢 | 1082 | 4 | SDL3 窗口、事件、输入、计时 | — (相对完整) |
@@ -118,7 +118,7 @@ L0  平台            🟢 platform 1082 (SDL3)
 
 | 缺口 | 在哪 | 什么信号出现时必须补 |
 |------|------|---------------------|
-| **稳定场景实体身份 SceneEntityId** | scene 按记录顺序 remap | 你要做 prefab、save、跨场景引用时 |
+| **稳定场景实体身份 SceneEntityId** | ✅ 已补(scene v4:SceneEntityId + 双向 remap + 父链按 id) | ~~prefab/save/跨场景引用~~ → 上层 prefab/override/save-delta 仍 planned |
 | **ECS 调度器 / 线程所有权** | ecs 只有 OnUpdate | system 变多且有读写冲突、或要并行时 |
 | **ECS Scheduler / JobSystem 广泛接入** | jobs v0 已有且 Application-owned；ECS 仍只有 OnUpdate | system 变多且有读写冲突、或要把资源/物理/粒子接入 workers 时 |
 | **Frame Graph 真正的图编译器** | frame_graph 只顺序执行 | 要自动 barrier、资源复用、多 pass 时 |

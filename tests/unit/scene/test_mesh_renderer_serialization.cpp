@@ -154,7 +154,7 @@ TEST(MeshRendererSerialization, SceneSaveLoadMixedEntities) {
     ASSERT_TRUE(mrCount == 1);
 }
 
-TEST(MeshRendererSerialization, V1LoadSkipsMeshRenderer) {
+TEST(MeshRendererSerialization, V1LoadRejected) {
     duct::core::TypeRegistry typeRegistry;
 
     // Register Transform reflection for BinaryWriter.
@@ -184,6 +184,8 @@ TEST(MeshRendererSerialization, V1LoadSkipsMeshRenderer) {
     duct::scene::SceneWorld sceneWorld(world);
     duct::scene::SceneSerializer serializer(typeRegistry);
 
+    // v4 is a clean break: pre-v4 scenes (no stable SceneEntityId) are rejected.
     auto result = serializer.Load(sceneWorld, data);
-    ASSERT_TRUE(result.IsOk()); // v1 should load fine
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == duct::ErrorCode::SchemaVersionMismatch);
 }

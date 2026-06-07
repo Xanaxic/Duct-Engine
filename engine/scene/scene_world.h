@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/identity/entity_handle.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/error/result.h"
 
 #include <cstddef>
@@ -25,7 +26,19 @@ public:
     [[nodiscard]] auto GetWorld() const noexcept -> const duct::ecs::World&;
 
     [[nodiscard]] auto CreateEntity() -> duct::ecs::EntityHandle;
+
+    // Creates an entity bound to an existing persistent identity (load path).
+    // Fails if the id is null or already present in this scene.
+    [[nodiscard]] auto CreateEntityWithId(duct::core::SceneEntityId id)
+        -> duct::Result<duct::ecs::EntityHandle>;
+
     [[nodiscard]] auto DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void>;
+
+    // ── Persistent identity ──
+    [[nodiscard]] auto GetSceneId(duct::ecs::EntityHandle entity) const
+        -> std::optional<duct::core::SceneEntityId>;
+    [[nodiscard]] auto FindBySceneId(duct::core::SceneEntityId id) const
+        -> std::optional<duct::ecs::EntityHandle>;
 
     [[nodiscard]] auto SetParent(duct::ecs::EntityHandle child,
                                  duct::ecs::EntityHandle parent) -> duct::Result<void>;
@@ -55,6 +68,8 @@ private:
     std::unordered_map<std::string, duct::ecs::EntityHandle,
                        std::hash<std::string>,
                        std::equal_to<std::string>> tagIndex_;
+    std::unordered_map<duct::core::SceneEntityId, duct::ecs::EntityHandle,
+                       duct::core::SceneEntityIdHash> idToEntity_;
 };
 
 } // namespace duct::scene

@@ -2,7 +2,7 @@
 id: scene-identity-prefab
 layer: 5
 title: Scene Identity And Prefab Boundary
-status: planned
+status: v0
 group: runtime
 cmake_targets: []
 depends_on: [scene, ecs, serialization, resource]
@@ -25,17 +25,31 @@ stored on disk.
 
 ## Current State
 
-- `SceneWorld` wraps an existing `ecs::World` and manages Transform,
-  LocalToWorld, dirty tags, parent/children links, names, and unique tags.
-- `SceneSerializer` currently writes scene records in traversal order and stores
-  parent links as record indices.
-- Load creates new runtime entities and remaps parents through the
-  `createdEntities[index]` table.
-- There is no current `SceneEntityId`, prefab asset format, prefab instance ID,
-  override path format, cross-scene reference model, or save-delta identity
-  model.
-- Names and tags are useful lookup/editor metadata, not stable persistent
-  identity.
+Implemented (v0 — scene entity identity foundation):
+
+- `core::SceneEntityId` is a strong-typed 128-bit GUID (`TypedGuid<SceneEntityIdTag>`),
+  not convertible to `AssetId`, `ArtifactId`, or a raw `Guid`. A random v4 GUID
+  is minted once per entity and persisted; it is never derived from path,
+  content, or record order.
+- `scene::SceneId` is a pure-data component carrying the entity's
+  `SceneEntityId`. `SceneWorld::CreateEntity` mints one automatically;
+  `CreateEntityWithId` binds an existing id on load (rejecting null/duplicate).
+- `SceneWorld` owns a bidirectional `SceneEntityId <-> EntityHandle` remap
+  (`FindBySceneId` / `GetSceneId`) rebuilt by `RebuildIndices` and invalidated on
+  `Clear`/unload. This is the Runtime Remap Contract below.
+- `SceneSerializer` writes scene format **v4**: a `SceneEntityId` table replaces
+  record-order identity, and parent links are stored by `SceneEntityId` rather
+  than record index. The id table is validated (no null, no duplicate) before
+  the world is touched.
+- v4 is a clean break: pre-v4 files (record-order identity) are hard-rejected
+  with `SchemaVersionMismatch`. There is no pre-v4 migration path because no real
+  assets exist yet.
+
+Not yet implemented (still `planned`):
+
+- Prefab asset format, prefab instance id, editor-authored overrides, override
+  paths, cross-scene references, and save-delta identity. Names and tags remain
+  lookup/editor metadata, not stable persistent identity.
 
 ## Persistent Identities
 

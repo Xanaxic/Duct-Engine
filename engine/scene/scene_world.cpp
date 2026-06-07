@@ -3,6 +3,7 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 
 #include <algorithm>
@@ -80,7 +81,59 @@ auto SceneWorld::CreateEntity() -> duct::ecs::EntityHandle {
     (void)world_->AddComponent<Transform>(entity);
     (void)world_->AddComponent<LocalToWorld>(entity);
     (void)world_->AddComponent<TransformDirty>(entity);
+
+    // Mint a fresh persistent identity. A random v4 GUID is correct here: it is
+    // persisted on save and reused on load, never derived from path or order.
+    auto id = duct::core::GenerateSceneEntityIdV4();
+    (void)world_->AddComponent<SceneId>(entity, SceneId{id});
+    idToEntity_[id] = entity;
+
     return entity;
+}
+
+auto SceneWorld::CreateEntityWithId(duct::core::SceneEntityId id)
+    -> duct::Result<duct::ecs::EntityHandle> {
+    if (id.IsNull()) {
+        return duct::Result<duct::ecs::EntityHandle>::Err(duct::ErrorCode::InvalidData,
+                                                          "SceneEntityId must not be null");
+    }
+    if (idToEntity_.find(id) != idToEntity_.end()) {
+        return duct::Result<duct::ecs::EntityHandle>::Err(
+            duct::ErrorCode::AlreadyExists, "SceneEntityId already present in scene");
+    }
+
+    auto entity = world_->CreateEntity();
+    (void)world_->AddComponent<Transform>(entity);
+    (void)world_->AddComponent<LocalToWorld>(entity);
+    (void)world_->AddComponent<TransformDirty>(entity);
+    (void)world_->AddComponent<SceneId>(entity, SceneId{id});
+    idToEntity_[id] = entity;
+
+    return duct::Result<duct::ecs::EntityHandle>::Ok(entity);
+}
+
+auto SceneWorld::GetSceneId(duct::ecs::EntityHandle entity) const
+    -> std::optional<duct::core::SceneEntityId> {
+    auto* sceneId = world_->TryGetComponent<SceneId>(entity);
+    if (sceneId == nullptr || sceneId->value.IsNull()) {
+        return std::nullopt;
+    }
+    return sceneId->value;
+}
+
+auto SceneWorld::FindBySceneId(duct::core::SceneEntityId id) const
+    -> std::optional<duct::ecs::EntityHandle> {
+    if (id.IsNull()) {
+        return std::nullopt;
+    }
+    auto it = idToEntity_.find(id);
+    if (it == idToEntity_.end()) {
+        return std::nullopt;
+    }
+    if (!world_->IsEntityValid(it->second)) {
+        return std::nullopt;
+    }
+    return it->second;
 }
 
 auto SceneWorld::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void> {
@@ -94,11 +147,15 @@ auto SceneWorld::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<v
     std::unordered_set<duct::ecs::EntityHandle, duct::ecs::EntityHandle::Hash> visited;
     CollectSubtree(*world_, entity, subtree, visited);
 
-    // Remove all tags from index for entities being destroyed
+    // Remove all tags and persistent ids from indices for entities being destroyed
     for (auto e : subtree) {
         auto* tag = world_->TryGetComponent<Tag>(e);
         if (tag != nullptr && !tag->value.empty()) {
             tagIndex_.erase(tag->value);
+        }
+        auto* sceneId = world_->TryGetComponent<SceneId>(e);
+        if (sceneId != nullptr && !sceneId->value.IsNull()) {
+            idToEntity_.erase(sceneId->value);
         }
     }
 
@@ -338,6 +395,29 @@ auto SceneWorld::FindByTag(std::string_view tag) const
 
 auto SceneWorld::RebuildIndices() -> duct::Result<void> {
     tagIndex_.clear();
+    idToEntity_.clear();
+
+    std::vector<duct::ecs::EntityHandle> entitiesWithId;
+    world_->ForEachEntityWith<const SceneId>(
+        [&](duct::ecs::EntityHandle entity, const SceneId& /*id*/) {
+            entitiesWithId.push_back(entity);
+        });
+
+    for (auto entity : entitiesWithId) {
+        auto* sceneId = world_->TryGetComponent<SceneId>(entity);
+        if (sceneId == nullptr || sceneId->value.IsNull()) {
+            continue;
+        }
+        if (!world_->IsEntityValid(entity)) {
+            continue;
+        }
+        auto it = idToEntity_.find(sceneId->value);
+        if (it != idToEntity_.end()) {
+            return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
+                                           "Duplicate SceneEntityId in scene");
+        }
+        idToEntity_[sceneId->value] = entity;
+    }
 
     std::vector<duct::ecs::EntityHandle> entitiesWithTag;
     world_->ForEachEntityWith<const Tag>(

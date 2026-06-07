@@ -28,6 +28,8 @@
 - Evidence: `engine/scene/scene_serializer.cpp` uses `unordered_map<EntityHandle, uint32_t>` and writes parent index metadata.
 - Risk: record order and runtime handles cannot support prefab overrides, editor diffs, save deltas, or cross-scene references.
 - Required direction: introduce persistent `SceneEntityId` and load-time remap to runtime `EntityHandle`.
+- Resolution (2026-06-07): added `core::SceneEntityId` (strong-typed 128-bit GUID), a `SceneId` pure-data component, and a SceneWorld-owned bidirectional `SceneEntityId <-> EntityHandle` remap rebuilt on load/`RebuildIndices`. Scene format bumped to v4: a SceneEntityId table replaces record-order identity and parent links are stored by `SceneEntityId`, not record index. v4 is a clean break — pre-v4 files are hard-rejected with `SchemaVersionMismatch` (no real assets to migrate). Prefab asset/instance/override/save-delta layers remain `planned` in `scene-identity-prefab.md`.
+- Locking gate: `SceneEntityIdStableAcrossSaveLoad`, `ParentLinkResolvesBySceneId`, `NullSceneIdRejected`, `DuplicateSceneIdRejected`, `RejectsPreV4Versions`, and `GoldenV4LayoutRoundtrip` (committed golden header + id-table layout) in `tests/unit/scene/test_scene_serializer.cpp`, plus a `static_assert(std::endian::native == std::endian::little)` on the format; labeled `persistence;asset-identity`.
 
 ### IG-003 Runtime handles still need a stricter public-boundary audit
 

@@ -30,7 +30,7 @@ duct_add_gtest(duct_test_scene_serializer
     SOURCES test_scene_serializer.cpp
     LIBS
     duct_scene
-    LABELS unit
+    LABELS "unit;persistence;asset-identity"
 )
 
 duct_add_gtest(duct_test_mesh_renderer_component

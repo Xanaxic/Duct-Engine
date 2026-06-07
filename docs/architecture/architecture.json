@@ -604,7 +604,7 @@
       "id": "scene-identity-prefab",
       "layer": 5,
       "title": "Scene Identity And Prefab Boundary",
-      "status": "planned",
+      "status": "v0",
       "cmake_targets": [],
       "doc": "02-systems/scene-identity-prefab.md",
       "depends_on": [

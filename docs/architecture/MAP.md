@@ -317,7 +317,7 @@ flowchart TB
   click m_runtime_resource_resolution "02-systems/06d-runtime-resource-resolution.md" "Runtime Resource Resolution"
   class m_scene v0
   click m_scene "02-systems/05-scene-world.md" "Scene World"
-  class m_scene_identity_prefab planned
+  class m_scene_identity_prefab v0
   click m_scene_identity_prefab "02-systems/scene-identity-prefab.md" "Scene Identity And Prefab Boundary"
   class m_scene_renderer v1
   click m_scene_renderer "01-core/03c-rendering-scene.md" "Scene Renderer"
@@ -403,7 +403,7 @@ flowchart TB
 | resource | L4 | Resource | v0 | duct_resource | [02-systems/06-resource.md](02-systems/06-resource.md) | core |
 | runtime-resource-resolution | L4 | Runtime Resource Resolution | v0 |  | [02-systems/06d-runtime-resource-resolution.md](02-systems/06d-runtime-resource-resolution.md) | core, resource |
 | scene | L5 | Scene World | v0 | duct_scene | [02-systems/05-scene-world.md](02-systems/05-scene-world.md) | ecs, serialization, resource |
-| scene-identity-prefab | L5 | Scene Identity And Prefab Boundary | planned |  | [02-systems/scene-identity-prefab.md](02-systems/scene-identity-prefab.md) | scene, ecs, serialization, resource |
+| scene-identity-prefab | L5 | Scene Identity And Prefab Boundary | v0 |  | [02-systems/scene-identity-prefab.md](02-systems/scene-identity-prefab.md) | scene, ecs, serialization, resource |
 | scene-renderer | L5 | Scene Renderer | v1 | duct_scene_renderer | [01-core/03c-rendering-scene.md](01-core/03c-rendering-scene.md) | core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, scene |
 | vfx | L5 | VFX Particles | planned |  | [02-systems/vfx-particles.md](02-systems/vfx-particles.md) | rendering-rhi, gpu-resource-bridge, ecs, resource, scene |
 | animation | L6 | Animation | planned |  | [02-systems/08-animation.md](02-systems/08-animation.md) | ecs, rendering-rhi, resource |

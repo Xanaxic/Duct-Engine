@@ -1,6 +1,7 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 
@@ -18,6 +19,48 @@ TEST(SceneWorld, CreateEntityAddsSceneComponents) {
     ASSERT_TRUE(world.HasComponent<scene::Transform>(entity));
     ASSERT_TRUE(world.HasComponent<scene::LocalToWorld>(entity));
     ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(entity));
+    ASSERT_TRUE(world.HasComponent<scene::SceneId>(entity));
+
+    // A persistent identity is minted and resolvable through the remap.
+    auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+    ASSERT_FALSE(id.value().IsNull());
+    ASSERT_TRUE(sceneWorld.FindBySceneId(id.value()) == entity);
+}
+
+TEST(SceneWorld, CreateEntityMintsUniqueIds) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto a = sceneWorld.CreateEntity();
+    auto b = sceneWorld.CreateEntity();
+    ASSERT_TRUE(sceneWorld.GetSceneId(a).value() != sceneWorld.GetSceneId(b).value());
+}
+
+TEST(SceneWorld, CreateEntityWithIdRejectsNullAndDuplicate) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto nullRes = sceneWorld.CreateEntityWithId(core::SceneEntityId::Null());
+    ASSERT_TRUE(nullRes.IsErr());
+
+    core::SceneEntityId id{42, 99};
+    auto first = sceneWorld.CreateEntityWithId(id);
+    ASSERT_TRUE(first.IsOk());
+    ASSERT_TRUE(sceneWorld.FindBySceneId(id) == first.Unwrap());
+
+    auto dup = sceneWorld.CreateEntityWithId(id);
+    ASSERT_TRUE(dup.IsErr());
+}
+
+TEST(SceneWorld, DestroyEntityRemovesFromIdIndex) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto entity = sceneWorld.CreateEntity();
+    auto id = sceneWorld.GetSceneId(entity).value();
+    ASSERT_TRUE(sceneWorld.DestroyEntity(entity).IsOk());
+    ASSERT_FALSE(sceneWorld.FindBySceneId(id).has_value());
 }
 
 TEST(SceneWorld, SetParentAndGetParent) {
