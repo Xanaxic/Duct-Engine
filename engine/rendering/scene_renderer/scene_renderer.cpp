@@ -1,10 +1,12 @@
 #include "scene_renderer.h"
 
+#include "culling_types.h"
 #include "draw_command.h"
 #include "gpu_material_cache.h"
 #include "gpu_mesh_cache.h"
 #include "gpu_texture_cache.h"
 #include "loaded_mesh_resolver.h"
+#include "loaded_resource_policy.h"
 #include "render_camera.h"
 
 #include "engine/core/log/log.h"
@@ -16,6 +18,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/render_visibility.h"
 #include "engine/scene/components/transform.h"
 
 #include <string>
@@ -24,10 +27,6 @@
 namespace duct::scene_renderer {
 
 static constexpr duct::log::Category kLogCategory{"SceneRenderer"};
-
-[[nodiscard]] static auto IsOptionalResourceMissing(duct::ErrorCode code) noexcept -> bool {
-    return code == duct::ErrorCode::ResourceNotFound || code == duct::ErrorCode::ResourceNotLoaded;
-}
 
 SceneRenderer::SceneRenderer(duct::ecs::World& world,
                              duct::resource::ResourceRegistry& resourceRegistry,
@@ -94,6 +93,19 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     }
     const auto& fallbackMatEntry = fallbackMatResult.Unwrap().get();
 
+    // Read the current culling generation so we can validate RenderVisibility freshness.
+    // If the singleton is absent (culling never ran), currentCullingGen stays 0 and all
+    // RenderVisibility components with cullingGeneration==0 would appear "fresh" — that
+    // is intentional: CullingSystem stamps generation starting from 1 (it increments before
+    // writing), so 0 is the sentinel "never written by culling".
+    std::uint64_t currentCullingGen = 0;
+    {
+        auto cullStateResult = world_->GetSingleton<CullingFrameState>();
+        if (cullStateResult.IsOk()) {
+            currentCullingGen = cullStateResult.Unwrap().get().currentGeneration;
+        }
+    }
+
     // Error accumulator for GPU/descriptor failures inside the lambda.
     auto gpuError = duct::Result<void>::Ok();
 
@@ -143,7 +155,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
     };
 
     world_->ForEachEntityWith<duct::scene::MeshRenderer, duct::scene::LocalToWorld>(
-        [&](duct::ecs::EntityHandle /*entity*/, const duct::scene::MeshRenderer& meshRenderer,
+        [&](duct::ecs::EntityHandle entity, const duct::scene::MeshRenderer& meshRenderer,
             const duct::scene::LocalToWorld& ltw) {
             if (gpuError.IsErr())
                 return;
@@ -151,6 +163,17 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
             // Skip invisible.
             if (!meshRenderer.visible)
                 return;
+
+            auto* visibility = world_->TryGetComponent<duct::scene::RenderVisibility>(entity);
+            // Only trust visibleThisFrame if it was stamped in the current culling pass.
+            // Stale components (culling skipped, render-path swap, or generation mismatch) are
+            // treated as visible (conservative default).
+            if (visibility != nullptr &&
+                visibility->cullingGeneration == currentCullingGen &&
+                currentCullingGen != 0 &&
+                !visibility->visibleThisFrame) {
+                return;
+            }
 
             // Null mesh refs are valid. Skip quietly.
             if (meshRenderer.meshRef.IsNull())

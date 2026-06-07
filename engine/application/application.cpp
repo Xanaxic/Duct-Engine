@@ -9,6 +9,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/core/profiler/profiler.h"
+#include "engine/jobs/job_system.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/platform/platform.h"
@@ -52,6 +53,7 @@ auto Application::Impl::BuildEngineContext() -> EngineContext {
         .computeWorldTransforms = runtimeState_->computeWorldTransforms.get(),
         .cameraSystem = runtimeState_->cameraSystem.get(),
         .gpuBridge = runtimeState_->gpuBridge.get(),
+        .jobSystem = &runtimeState_->jobSystem,
     };
 }
 
@@ -184,6 +186,12 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
 
     auto runtimeState = std::make_unique<ApplicationRuntimeState>();
+    auto jobInitResult = runtimeState->jobSystem.Initialize(jobs::JobSystemDesc{});
+    if (jobInitResult.IsErr()) {
+        return Result<Application>::Err(jobInitResult.GetError(),
+                                        "Failed to initialize JobSystem: " +
+                                            std::string(jobInitResult.GetMessage()));
+    }
     runtimeState->resourceRegistry =
         std::make_unique<resource::ResourceRegistry>(runtimeState->vfs);
     runtimeState->sceneWorld = std::make_unique<scene::SceneWorld>(runtimeState->world);
@@ -213,6 +221,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .computeWorldTransforms = runtimeState->computeWorldTransforms.get(),
             .cameraSystem = runtimeState->cameraSystem.get(),
             .gpuBridge = runtimeState->gpuBridge.get(),
+            .jobSystem = &runtimeState->jobSystem,
         };
 
         auto pathResult = CreateRenderPath(config.rendering.mode, context, shaderDir);
@@ -271,6 +280,14 @@ Application::~Application() {
         impl_->runtimeState_->gpuBridge.reset();
         impl_->rhiDevice_.reset();
         DUCT_LOG_INFO(kLogCategory, "RHI device shut down");
+    }
+
+    // Shut down JobSystem unconditionally: it is initialized before the RHI block,
+    // so it must be shut down after the render path (and any CullingSystem) is gone.
+    auto jobShutdownResult = impl_->runtimeState_->jobSystem.Shutdown();
+    if (jobShutdownResult.IsErr()) {
+        DUCT_LOG_ERROR(kLogCategory, "JobSystem shutdown reported error: %s",
+                       std::string(jobShutdownResult.GetMessage()).c_str());
     }
 
     // 2. Window + Platform destroyed via unique_ptr members

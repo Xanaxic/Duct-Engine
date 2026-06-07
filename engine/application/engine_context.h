@@ -36,6 +36,10 @@ class ComputeWorldTransforms;
 class SceneWorld;
 } // namespace duct::scene
 
+namespace duct::jobs {
+class JobSystem;
+} // namespace duct::jobs
+
 namespace duct::app {
 
 // Non-owning view over application-owned engine services used by render paths.
@@ -54,6 +58,7 @@ struct EngineContext {
     camera::CameraSystem* cameraSystem = nullptr;
 
     gpu::GPUResourceBridge* gpuBridge = nullptr;
+    jobs::JobSystem* jobSystem = nullptr;
 };
 
 auto ValidateRenderDeviceContext(const EngineContext& context) -> Result<void>;

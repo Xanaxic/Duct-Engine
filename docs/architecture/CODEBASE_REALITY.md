@@ -1,6 +1,7 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
 > 生成日期：2026-06-04
+> 局部勘误：2026-06-07 修正 JobSystem v0、Application ownership、Scene Renderer CPU culling 事实；LOC / 文件数仍为原快照。
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让你（仓库所有者）一眼看清"现在到底有什么、什么是真的、什么是壳子、什么完全不存在"。
 > 与 `MAP.md`（给 AI 看的依赖图）不同，本文件是给人看的现状清单。
@@ -9,7 +10,7 @@
 
 ## 一句话总结
 
-引擎有 **33,823 行**自己写的代码、**15 个有真实实现的静态库** + 4 个工具目标 + 2 个可执行入口，
+引擎有 **33,823 行**自己写的代码、**16 个有真实实现的静态库** + 4 个工具目标 + 2 个可执行入口，
 只有 **4 处未完成标记**（其中 2 处还只是 CMake 占位）。**这不是壳子，是有纪律的真实工程**，
 只是功能覆盖还停在"能渲染场景"的早期阶段。最大的认知陷阱是：设计文档画了 **26+ 个模块**，
 其中 **16 个在 `engine/` 下一行代码都没有**（幽灵目录）。
@@ -48,7 +49,7 @@ L4  资源/后处理       🟢 resource 3648  🟡 postprocess 372  🟡 gpu_up
 L3  ECS/序列化        🟡 ecs 503       🟢 serialization 1267
 L2b GPU桥接          🟡 gpu_bridge 305
 L2a 渲染RHI          🟢 rhi 1269 + 🟢 vulkan后端 6477   🟡 frame_graph 362
-L1  核心地基         🟢 core 12153    ← 占全引擎 1/3，最厚实
+L1  核心地基         🟢 core 12153    🟡 jobs 1069
 L0  平台            🟢 platform 1082 (SDL3)
 ```
 
@@ -57,7 +58,7 @@ L0  平台            🟢 platform 1082 (SDL3)
 
 ---
 
-## 第二部分：15 个真实模块逐个定性（保证不漏）
+## 第二部分：16 个真实模块逐个定性（保证不漏）
 
 按代码量排序。"需要改"列是基于代码/IMPLEMENTATION_STATUS 的已知点，不是凭感觉。
 
@@ -66,12 +67,13 @@ L0  平台            🟢 platform 1082 (SDL3)
 | **core** | 🟢 | 12153 | 14+45math | 数学库(自研,SIMD)、内存分配器、Result错误、日志、CVar、VFS、类型注册、身份(Guid/AssetId/ArtifactId)、SHA256 | 分配器无 allocation domain/泄漏报告;type hash 依赖编译器字符串格式(跨编译器可能不稳) |
 | **rendering/vulkan** | 🟢 | 6477 | 2+GPU | Vulkan 1.3 后端:device、swapchain、command list、pipeline、descriptor、buffer/texture、Sync2 | 描述符池固定上限(64);GPU上传每次同步submit+wait,无staging ring;无pipeline cache |
 | **resource** | 🟢 | 3648 | 17 | 资源加载、AssetRegistry、ResourceRegistry、handle、mesh/material/texture 资源类型 | 同步加载为主;无热重载、无异步、无依赖卸载追踪 |
-| **application** | 🟢 | 2752 | — | 主循环(能跑)、game loop、EngineContext、render path、服务装配 | 无 phase guard、无服务生命周期矩阵;planned 依赖 job/scheduler 未接 |
-| **rendering/scene_renderer** | 🟢 v1 | 1625 | 24render | ECS驱动收集 draw command、PBR光照v0、GPU mesh/texture/material cache | 无 LOD、无视锥剔除、无 instancing |
+| **application** | 🟢 | 2752 | — | 主循环(能跑)、game loop、EngineContext、render path、服务装配、Application-owned JobSystem | 无 phase guard、无完整服务生命周期矩阵;ECS Scheduler 未接 |
+| **rendering/scene_renderer** | 🟢 v1 | 1625 | 24render | ECS驱动收集 draw command、PBR光照v0、GPU mesh/texture/material cache、CPU AABB 视锥剔除 v0 | 无 Scene-owned VisibilityState/LOD、无 instancing、无 GPU culling |
 | **scene** | 🟢 | 1496 | 7 | Transform 层级、SceneWorld、SceneSerializer | **按记录顺序 remap 实体(无稳定 SceneEntityId)** — 做 prefab/save 会咬你 |
 | **rendering/rhi** | 🟢 | 1269 | 24 | RHI 接口抽象(device/resource/handle 描述符) | 部分 Vk* 概念可能漏到接口;无 shader reflection |
 | **serialization** | 🟢 | 1267 | 6 | 二进制读写(format v2)、反射注册、CRC-32、类型表 | 跨编译器 hash 稳定性(同 core);无 v1→v2 迁移 reader |
 | **platform** | 🟢 | 1082 | 4 | SDL3 窗口、事件、输入、计时 | — (相对完整) |
+| **jobs** | 🟡 v0 | 1069 | 3 | enkiTS-backed JobSystem facade、job counters、ParallelFor、main-thread pinned jobs、显式 shutdown | 已由 Application 拥有，scene renderer culling 已消费；ECS Scheduler/resource async 未接 |
 | **ecs** | 🟡 | 503 | 5 | EnTT 封装的 World、System::OnUpdate、ECB v0、组件 trait | **无 scheduler/DAG、无 job 集成、无线程所有权守卫**;ECB 是简单顺序队列 |
 | **rendering/postprocess** | 🟡 | 372 | 含render | 仅 Reinhard tonemap pass | 无 bloom、SSAO、TAA |
 | **rendering/frame_graph** | 🟡 | 362 | 含render | 按声明顺序执行 passes,名称/依赖校验 | **无自动 barrier、无资源 aliasing、无 pass 剔除**(不是真正的图编译器) |
@@ -118,7 +120,7 @@ L0  平台            🟢 platform 1082 (SDL3)
 |------|------|---------------------|
 | **稳定场景实体身份 SceneEntityId** | scene 按记录顺序 remap | 你要做 prefab、save、跨场景引用时 |
 | **ECS 调度器 / 线程所有权** | ecs 只有 OnUpdate | system 变多且有读写冲突、或要并行时 |
-| **Job System** | 完全没有(幽灵) | 单帧出现明显可并行重活(culling/粒子/物理) |
+| **ECS Scheduler / JobSystem 广泛接入** | jobs v0 已有且 Application-owned；ECS 仍只有 OnUpdate | system 变多且有读写冲突、或要把资源/物理/粒子接入 workers 时 |
 | **Frame Graph 真正的图编译器** | frame_graph 只顺序执行 | 要自动 barrier、资源复用、多 pass 时 |
 | **GPU 内存分配器(VMA边界)** | vulkan 裸分配 | 资源量大、要 aliasing/residency 时 |
 | **跨编译器稳定 type hash** | serialization/core | 换编译器或要长期保存的资产格式时 |
@@ -129,7 +131,7 @@ L0  平台            🟢 platform 1082 (SDL3)
 ## 第四部分：数据快照（客观，可复核）
 
 - 引擎自写代码：**33,823 LOC**，261 个 .h/.cpp 文件
-- 真实静态库：**15 个** + 4 个工具目标 + 2 个可执行
+- 真实静态库：**16 个** + 4 个工具目标 + 2 个可执行
 - 测试文件：**163 个**（测试/源码 ≈ 0.62，远高于典型 vibe-coding 项目）
 - 未完成标记：**4 处**（2 处是 CMake 占位文件，2 处是 scene serializer 真实简化）
 - 幽灵目录：**16 个**（文档有、代码 0 行）

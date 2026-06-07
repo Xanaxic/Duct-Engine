@@ -162,6 +162,7 @@ flowchart TB
   m_scene_renderer --> m_gpu_resource_bridge
   m_scene_renderer --> m_gpu_upload
   m_scene_renderer --> m_ecs
+  m_scene_renderer --> m_job_system
   m_scene_renderer --> m_resource
   m_scene_renderer --> m_scene
   m_scene_renderer -. planned .-> m_serialization
@@ -231,6 +232,7 @@ flowchart TB
   m_application --> m_rendering_rhi
   m_application --> m_gpu_resource_bridge
   m_application --> m_gpu_upload
+  m_application --> m_job_system
   m_application --> m_resource
   m_application --> m_ecs
   m_application --> m_scene
@@ -239,7 +241,6 @@ flowchart TB
   m_application --> m_post_processing
   m_application -. planned .-> m_foundation_lifetime
   m_application -. planned .-> m_threading_model
-  m_application -. planned .-> m_job_system
   m_application -. planned .-> m_ecs_scheduler
   m_debugging --> m_core
   m_debugging --> m_rendering_rhi
@@ -272,7 +273,7 @@ flowchart TB
   click m_foundation_lifetime "01-core/foundation-lifetime.md" "Foundation Lifetime"
   class m_identity_handles v0
   click m_identity_handles "01-core/identity-handles.md" "Identity And Handles"
-  class m_job_system planned
+  class m_job_system v0
   click m_job_system "01-core/job-system.md" "Job System"
   class m_platform v0
   click m_platform "01-core/01-platform.md" "Platform"
@@ -380,7 +381,7 @@ flowchart TB
 | error-policy | L0 | Error Policy | v0 |  | [05-infrastructure/error-policy.md](05-infrastructure/error-policy.md) | core |
 | foundation-lifetime | L0 | Foundation Lifetime | v0 |  | [01-core/foundation-lifetime.md](01-core/foundation-lifetime.md) | core |
 | identity-handles | L0 | Identity And Handles | v0 |  | [01-core/identity-handles.md](01-core/identity-handles.md) | core, foundation-lifetime |
-| job-system | L1 | Job System | planned | duct_jobs | [01-core/job-system.md](01-core/job-system.md) | core |
+| job-system | L1 | Job System | v0 | duct_jobs | [01-core/job-system.md](01-core/job-system.md) | core |
 | platform | L1 | Platform | v0 | duct_platform | [01-core/01-platform.md](01-core/01-platform.md) | core |
 | threading-model | L1 | Threading Model | v0 |  | [05-infrastructure/threading-model.md](05-infrastructure/threading-model.md) | core, foundation-lifetime, job-system |
 | descriptor-bindless | L2 | Descriptor And Bindless | planned |  | [01-core/03e-descriptor-bindless.md](01-core/03e-descriptor-bindless.md) | core, rendering-rhi, gpu-feature-profile |
@@ -403,7 +404,7 @@ flowchart TB
 | runtime-resource-resolution | L4 | Runtime Resource Resolution | v0 |  | [02-systems/06d-runtime-resource-resolution.md](02-systems/06d-runtime-resource-resolution.md) | core, resource |
 | scene | L5 | Scene World | v0 | duct_scene | [02-systems/05-scene-world.md](02-systems/05-scene-world.md) | ecs, serialization, resource |
 | scene-identity-prefab | L5 | Scene Identity And Prefab Boundary | planned |  | [02-systems/scene-identity-prefab.md](02-systems/scene-identity-prefab.md) | scene, ecs, serialization, resource |
-| scene-renderer | L5 | Scene Renderer | v1 | duct_scene_renderer | [01-core/03c-rendering-scene.md](01-core/03c-rendering-scene.md) | core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, resource, scene |
+| scene-renderer | L5 | Scene Renderer | v1 | duct_scene_renderer | [01-core/03c-rendering-scene.md](01-core/03c-rendering-scene.md) | core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, scene |
 | vfx | L5 | VFX Particles | planned |  | [02-systems/vfx-particles.md](02-systems/vfx-particles.md) | rendering-rhi, gpu-resource-bridge, ecs, resource, scene |
 | animation | L6 | Animation | planned |  | [02-systems/08-animation.md](02-systems/08-animation.md) | ecs, rendering-rhi, resource |
 | camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene |
@@ -421,7 +422,7 @@ flowchart TB
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
 | editor | L11 | Editor | planned |  | [04-editor/11-editor.md](04-editor/11-editor.md) | scene-renderer, ecs, scene, resource, scripting |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
-| application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, resource, ecs, scene, camera, scene-renderer, post-processing |
+| application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |

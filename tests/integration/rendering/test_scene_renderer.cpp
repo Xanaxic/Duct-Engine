@@ -15,6 +15,7 @@
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
+#include "engine/jobs/job_system.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
@@ -249,6 +250,14 @@ auto RunSceneRendererIntegration() -> int {
     duct::scene::ComputeWorldTransforms computeTransforms(world);
     duct::camera::CameraSystem cameraSystem(world);
 
+    duct::jobs::JobSystem jobSystem;
+    auto jobInitResult = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
+    if (jobInitResult.IsErr()) {
+        PrintResultError("JobSystem::Initialize", jobInitResult);
+        duct::log::Shutdown();
+        return 1;
+    }
+
     duct::app::EngineContext context{
         .window = &window,
         .rhiDevice = device.get(),
@@ -260,6 +269,7 @@ auto RunSceneRendererIntegration() -> int {
         .computeWorldTransforms = &computeTransforms,
         .cameraSystem = &cameraSystem,
         .gpuBridge = bridge.get(),
+        .jobSystem = &jobSystem,
     };
 
     auto scenePathResult = duct::app::ScenePreviewRenderPath::Create(context, DUCT_SHADER_DIR);
@@ -362,6 +372,14 @@ auto RunSceneRendererIntegration() -> int {
     scenePath.reset();
     bridge.reset();
     device.reset();
+
+    auto jobShutdownResult = jobSystem.Shutdown();
+    if (jobShutdownResult.IsErr()) {
+        PrintResultError("JobSystem::Shutdown", jobShutdownResult);
+        duct::log::Shutdown();
+        return 1;
+    }
+
     duct::log::Shutdown();
 
     std::printf("[OK] Scene renderer integration rendered 2 frame(s).\n");

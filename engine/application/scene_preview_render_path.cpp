@@ -27,6 +27,7 @@
 #include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/rhi/rhi_types.h"
+#include "engine/rendering/scene_renderer/culling_system.h"
 #include "engine/rendering/scene_renderer/draw_command.h"
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
@@ -118,6 +119,7 @@ struct ScenePreviewRenderPath::Impl {
     ecs::World* world = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
     resource::ResourceRegistry* resourceRegistry = nullptr;
+    jobs::JobSystem* jobSystem = nullptr;
     scene::SceneWorld* sceneWorld = nullptr;
     scene::ComputeWorldTransforms* computeTransforms = nullptr;
     camera::CameraSystem* cameraSystem = nullptr;
@@ -137,6 +139,7 @@ struct ScenePreviewRenderPath::Impl {
     std::vector<std::byte> tonemapFragSpirv;
 
     std::unique_ptr<scene_renderer::RenderCameraSystem> renderCameraSystem;
+    std::unique_ptr<scene_renderer::CullingSystem> cullingSystem;
     std::unique_ptr<scene_renderer::SceneRenderer> sceneRenderer;
     std::unique_ptr<scene_renderer::GpuMaterialCache> materialCache;
     std::unique_ptr<scene_renderer::GpuMeshCache> meshCache;
@@ -572,6 +575,7 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->world = context.world;
     impl->assetRegistry = context.assetRegistry;
     impl->resourceRegistry = context.resourceRegistry;
+    impl->jobSystem = context.jobSystem;
     impl->sceneWorld = context.sceneWorld;
     impl->computeTransforms = context.computeWorldTransforms;
     impl->cameraSystem = context.cameraSystem;
@@ -787,6 +791,8 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->sceneRenderer = std::make_unique<scene_renderer::SceneRenderer>(
         *impl->world, *impl->resourceRegistry, *impl->assetRegistry, *impl->meshCache,
         *impl->textureCache, *impl->materialCache);
+    impl->cullingSystem = std::make_unique<scene_renderer::CullingSystem>(
+        *impl->world, *impl->assetRegistry, *impl->resourceRegistry, *impl->jobSystem);
 
     auto bootstrapResult = RegisterPreviewScene(*impl);
     if (bootstrapResult.IsErr()) {
@@ -814,6 +820,7 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     auto* device = impl_->device;
     device->WaitIdle();
     impl_->sceneRenderer.reset();
+    impl_->cullingSystem.reset();
     impl_->renderLightingSystem.reset();
     impl_->renderCameraSystem.reset();
     impl_->materialCache.reset();
@@ -944,6 +951,11 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
     impl_->cameraSystem->OnUpdate();
     impl_->renderCameraSystem->OnUpdate();
     impl_->renderLightingSystem->OnUpdate();
+
+    auto cullResult = impl_->cullingSystem->Run();
+    if (cullResult.IsErr()) {
+        return Result<void>::Err(cullResult.GetError(), std::string(cullResult.GetMessage()));
+    }
 
     auto renderResult = impl_->sceneRenderer->OnUpdate();
     if (renderResult.IsErr()) {

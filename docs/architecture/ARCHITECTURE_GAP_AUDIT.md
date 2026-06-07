@@ -24,7 +24,7 @@ scene identity, GPU memory/sync, frame resources, testing gates, and current-vs-
 | Memory | Default/linear/pool allocators exist | No allocation domain, container adapter, leak report, OOM policy alignment | `engine/core/memory/*`, `tests/unit/core/test_allocator.cpp`, `docs/architecture/01-core/02-core-foundation.md` |
 | Application ownership | `Application` owns services; `EngineContext` is non-owning | No phase guard, service lifetime matrix, borrowed-pointer rules | `engine/application/application_internal.h`, `engine/application/engine_context.h`, `engine/application/application.cpp` |
 | Resource pipeline | AssetId, manifest v2, importer-side asset DB, mount/load chain exist | No project asset DB, import graph, cook/pack, hot reload, migration policy | `engine/resource/*`, `tools/asset_database/*`, `tools/asset_importer/*`, `tools/asset_manifest_io/*` |
-| ECS | `World`, `System::OnUpdate`, ECB v0, pure data components exist | No JobSystem, scheduler DAG, sync stages, thread ownership guards | `engine/ecs/world.h`, `engine/ecs/system.h`, `engine/ecs/ecb.cpp` |
+| ECS | `World`, `System::OnUpdate`, ECB v0, pure data components exist; `duct_jobs` exists separately and is Application-owned | No scheduler DAG, sync stages, ECS job integration, or thread ownership guards | `engine/ecs/world.h`, `engine/ecs/system.h`, `engine/ecs/ecb.cpp`, `engine/jobs/job_system.h` |
 | Scene persistence | Scene serializer exists | No persistent `SceneEntityId`; load remaps by record order/runtime handles | `engine/scene/scene_serializer.cpp`, `docs/architecture/02-systems/25-save-system.md` |
 | Rendering | Vulkan 1.3, swapchain, dynamic rendering, Sync2, descriptors v0, depth v0 exist | No GPU allocator/VMA contract, FrameGraph compiler/barriers/aliasing, pipeline cache, shader reflection, frame resource lifetime | `engine/rendering/**`, `docs/architecture/01-core/03a-rendering-rhi.md`, `docs/architecture/01-core/03b-gpu-resource-bridge.md` |
 | Testing | Many unit/integration/GPU labels exist | Testing doc count is stale; no golden image/perf baseline gate | `tests/**/CMakeLists.txt`, `.github/workflows/ci.yml`, `docs/architecture/05-infrastructure/28-testing.md` |
@@ -97,8 +97,10 @@ Runtime must not link importer/database/JSON/Assimp targets to load shipping ass
 ### 4. JobSystem, ECS Scheduler, And ECB Semantics
 
 Problem:
-Docs promise a System DAG, JobSystem integration, and thread-local ECBs, but code has only
-`System::OnUpdate()` and a simple sequential ECB queue.
+Docs promise a System DAG, broad JobSystem integration, and thread-local ECBs, but current ECS code
+still has only `System::OnUpdate()` and a simple sequential ECB queue. `duct_jobs` v0 and
+Application ownership now exist, and renderer culling is the first runtime consumer; ECS scheduling
+is still not job-backed.
 
 Required docs:
 - `docs/architecture/01-core/job-system.md`
@@ -106,7 +108,8 @@ Required docs:
 - `docs/architecture/01-core/ecs-command-buffer.md`
 
 Must define:
-- as-built state: no current JobSystem target/API
+- as-built state: current `duct_jobs` target/API, Application ownership, and renderer culling consumer
+- remaining gap: no ECS Scheduler integration, no scheduler-declared component access metadata, no thread-local ECB
 - job API, worker model, counters, shutdown, `ParallelFor`, debug hooks
 - system metadata: stage, read/write component access, resource access, ordering constraints
 - scheduler DAG build, cycle errors, parallel buckets, sync points

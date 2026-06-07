@@ -35,6 +35,7 @@ target_link_libraries(duct_application PUBLIC
     duct_gpu_bridge
     duct_gpu_upload
     duct_ecs
+    duct_jobs
     duct_resource
     duct_scene
     duct_camera
