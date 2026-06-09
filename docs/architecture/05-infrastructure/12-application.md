@@ -63,7 +63,7 @@ Application
 |---|---|---|
 | `engine/application/application.h` | `duct::app` | Public `Application` / `ApplicationDesc` API and move-only owner type. |
 | `engine/application/application.cpp` | `duct::app` | `Create()`, move operations, destructor, `Run()`, `RequestQuit()`, render path creation. |
-| `engine/application/application_internal.h` | `duct::app` | Internal `Application::Impl`, `ApplicationRuntimeState`, and `BuildEngineContext()`. |
+| `engine/application/internal/application_internal.h` | `duct::app` | Internal `Application::Impl`, `ApplicationRuntimeState`, and `BuildEngineContext()`. |
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
 | `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown). |
 | `engine/application/game_loop.h/.cpp` | `duct::app::game_loop` | Current single-thread game loop. |

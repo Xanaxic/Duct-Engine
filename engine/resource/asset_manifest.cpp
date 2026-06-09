@@ -1,7 +1,7 @@
 #include "engine/resource/asset_manifest.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/resource/asset_manifest_internal.h"
+#include "engine/resource/internal/asset_manifest_internal.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 
 #include <cstdint>
@@ -105,7 +105,7 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
             return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "unknown kind");
         }
 
-        auto typeHashResult = detail::ResolveManifestTypeHash(entry.kind, entry.typeName);
+        auto typeHashResult = ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return Result<void>::Err(typeHashResult.GetError(),
                                      entryPrefix + std::string(typeHashResult.GetMessage()));

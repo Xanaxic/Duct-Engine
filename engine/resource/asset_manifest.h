@@ -30,6 +30,8 @@ enum class ManifestDependencyUsage : std::uint8_t {
     -> Result<ManifestDependencyUsage>;
 [[nodiscard]] auto ManifestDependencyUsageName(ManifestDependencyUsage usage) noexcept
     -> std::string_view;
+[[nodiscard]] auto ResolveManifestAssetTypeHash(ManifestAssetKind kind, std::string_view typeName)
+    -> Result<std::uint64_t>;
 
 struct ManifestEntry {
     duct::core::AssetId assetId{};

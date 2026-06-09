@@ -1,7 +1,7 @@
 #include "engine/resource/asset_manifest.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/resource/asset_manifest_internal.h"
+#include "engine/resource/internal/asset_manifest_internal.h"
 #include "engine/resource/asset_registry.h"
 
 #include <cstdint>
@@ -38,7 +38,7 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
 
     // Preflight every entry before mutating the registry so failures leave no partial state.
     for (const auto& entry : manifest.assets) {
-        auto typeHashResult = detail::ResolveManifestTypeHash(entry.kind, entry.typeName);
+        auto typeHashResult = ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return Result<std::size_t>::Err(typeHashResult.GetError(),
                                             std::string(typeHashResult.GetMessage()));
@@ -131,7 +131,7 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
 
     // Preflight every entry before mutating the registry.
     for (const auto& entry : manifest.assets) {
-        auto typeHashResult = detail::ResolveManifestTypeHash(entry.kind, entry.typeName);
+        auto typeHashResult = ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return Result<ManifestMountResult>::Err(typeHashResult.GetError(),
                                                     std::string(typeHashResult.GetMessage()));

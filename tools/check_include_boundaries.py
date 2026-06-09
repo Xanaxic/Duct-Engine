@@ -14,6 +14,9 @@ Verifies that layer dependencies flow in the correct direction:
   tests/unit/resource      -> (same restrictions as engine/resource)
   tests/unit/scene         -> (same restrictions as engine/scene)
   runtime-app              -> (no engine/rendering/vulkan/**)
+  engine/**/internal       -> owner module implementation only
+  engine/rendering/vulkan  -> Vulkan backend implementation and backend unit tests only
+  engine/platform/sdl3     -> SDL3 backend implementation and backend unit tests only
 
 Usage:
     python tools/check_include_boundaries.py [--root DIR]
@@ -31,6 +34,13 @@ from typing import List, Tuple
 # Patterns that indicate a dependency violation when found in #include directives
 # Each rule: (scope_glob, forbidden_include_patterns, description)
 Rule = Tuple[str, List[str], str]
+
+SKIP_DIR_NAMES = {
+    ".git",
+    "build",
+    "Testing",
+    "extern",
+}
 
 RULES: List[Rule] = [
     # engine/core/** must NOT include SDL, Vulkan, or EnTT headers
@@ -553,6 +563,51 @@ RULES: List[Rule] = [
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s+([<"][^>"]+[>"])')
 
 
+def quoted_include_path(include_text: str) -> str:
+    """Return the raw path for quoted includes, or empty for system includes."""
+    if include_text.startswith('"') and include_text.endswith('"'):
+        return include_text[1:-1].replace("\\", "/")
+    return ""
+
+
+def private_include_violation(rel_path: Path, include_text: str) -> str:
+    """Check global private include contracts that depend on source location."""
+    include_path = quoted_include_path(include_text)
+    if not include_path:
+        return ""
+
+    rel = rel_path.as_posix()
+    parts = include_path.split("/")
+
+    if include_path.startswith("engine/") and "internal" in parts:
+        internal_index = parts.index("internal")
+        owner_prefix = "/".join(parts[:internal_index])
+        if not rel.startswith(owner_prefix + "/"):
+            return "engine internal headers may only be included by their owning module"
+
+    if include_path.startswith("engine/rendering/vulkan/"):
+        if not (
+            rel.startswith("engine/rendering/vulkan/")
+            or rel.startswith("tests/unit/rendering_vulkan/")
+        ):
+            return (
+                "engine/rendering/vulkan headers are backend-private; only the Vulkan backend "
+                "and rendering_vulkan unit tests may include them"
+            )
+
+    if include_path.startswith("engine/platform/sdl3/"):
+        if not (
+            rel.startswith("engine/platform/")
+            or rel.startswith("tests/unit/platform_sdl3/")
+        ):
+            return (
+                "engine/platform/sdl3 headers are backend-private; only the platform backend "
+                "and platform_sdl3 unit tests may include them"
+            )
+
+    return ""
+
+
 def matches_glob(path: Path, pattern: str) -> bool:
     """Simple glob matching against a path relative to root."""
     import fnmatch
@@ -583,6 +638,10 @@ def check_file(filepath: Path, root: Path) -> List[Tuple[str, int, str, str]]:
 
         include_text = m.group(1)
 
+        private_violation = private_include_violation(rel_path, include_text)
+        if private_violation:
+            violations.append((str(rel_path), line_num, include_text, private_violation))
+
         for scope_glob, forbidden_patterns, description in RULES:
             if not matches_glob(rel_path, scope_glob):
                 continue
@@ -599,7 +658,8 @@ def find_source_files(root: Path) -> List[Path]:
     """Find all .h, .hpp, .cpp, .c source files under root."""
     extensions = {".h", ".hpp", ".cpp", ".c", ".inl"}
     files = []
-    for dirpath, _dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name not in SKIP_DIR_NAMES]
         for fname in filenames:
             p = Path(dirpath) / fname
             if p.suffix in extensions:

@@ -2,7 +2,6 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/hash/crc32.h"
-#include "engine/resource/asset_manifest_internal.h"
 
 #include <algorithm>
 #include <cstring>
@@ -245,7 +244,7 @@ namespace {
                                      "Asset database entry has empty typeName");
         }
         auto typeHashResult =
-            duct::resource::detail::ResolveManifestTypeHash(entry.kind, entry.typeName);
+            duct::resource::ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return Result<void>::Err(typeHashResult.GetError(),
                                      "Asset database entry " +
@@ -526,7 +525,7 @@ auto AssetDatabase::FindOrCreateAsset(const std::filesystem::path& sourcePath,
         return Result<duct::core::AssetId>::Err(ErrorCode::InvalidData,
                                                 "Asset database typeName is empty");
     }
-    auto typeHashResult = duct::resource::detail::ResolveManifestTypeHash(kind, typeName);
+    auto typeHashResult = duct::resource::ResolveManifestAssetTypeHash(kind, typeName);
     if (typeHashResult.IsErr()) {
         return Result<duct::core::AssetId>::Err(typeHashResult.GetError(),
                                                 "Asset database " +

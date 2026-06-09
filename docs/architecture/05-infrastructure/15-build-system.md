@@ -414,7 +414,11 @@ endif()
 duct_set_target_warnings(duct_core)
 ```
 
-Public include root: `${PROJECT_SOURCE_DIR}` -- all headers are included as `engine/core/math/vec3.h`, etc.
+Public include root: `${PROJECT_SOURCE_DIR}` -- headers are included as
+`engine/core/math/vec3.h`, etc. This include root is a path convention, not a statement that every
+header under `engine/` is public API. Headers under `internal/` directories and concrete backend
+directories such as `engine/rendering/vulkan/` and `engine/platform/sdl3/` are implementation
+headers unless a module document explicitly says otherwise.
 
 #### duct_platform (L0: Platform / SDL3)
 
@@ -430,7 +434,8 @@ add_library(duct_platform STATIC
 find_package(SDL3 CONFIG REQUIRED)
 target_include_directories(duct_platform PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_platform PUBLIC cxx_std_20)
-target_link_libraries(duct_platform PUBLIC duct_core SDL3::SDL3)
+target_link_libraries(duct_platform PUBLIC duct_core)
+target_link_libraries(duct_platform PRIVATE SDL3::SDL3)
 duct_set_target_warnings(duct_platform)
 ```
 
@@ -481,13 +486,14 @@ duct_set_target_warnings(duct_gpu_bridge)
 
 ```cmake
 add_library(duct_application STATIC
-    application.cpp application.h application_internal.h
+    application.cpp application.h internal/application_internal.h
     game_loop.h game_loop.cpp
 )
 
 target_include_directories(duct_application PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_application PUBLIC cxx_std_20)
-target_link_libraries(duct_application PUBLIC duct_core duct_platform duct_rhi)
+target_link_libraries(duct_application PUBLIC duct_core)
+target_link_libraries(duct_application PRIVATE duct_platform duct_rhi duct_rhi_vulkan)
 duct_set_target_warnings(duct_application)
 ```
 
@@ -506,7 +512,9 @@ target_compile_definitions(duct_editor PRIVATE DUCT_EDITOR)
 ```
 
 **Difference between runtime and editor:**
-- `duct_runtime` links `duct_application` (which brings in `duct_core` + `duct_platform` + `duct_rhi`) and defines `DUCT_RUNTIME`. It is the stripped-down player shipped to end users.
+- `duct_runtime` links `duct_application` and defines `DUCT_RUNTIME`. `duct_application` exposes
+  only public API dependencies while keeping platform/RHI/backend implementation dependencies
+  private. It is the stripped-down player shipped to end users.
 - `duct_editor` links engine libraries **directly** (`duct_core`, `duct_platform`, `duct_rhi`) and defines `DUCT_EDITOR`. It will eventually also link editor-specific libraries (`duct_editor_core`, ImGui, etc.) -- this direct linkage gives the editor explicit control over its dependency surface.
 
 A **headless** variant (`duct_headless`) is planned for dedicated server, CI testing, and asset cooking scenarios. It will exclude all rendering and windowing dependencies:
@@ -980,9 +988,11 @@ target_include_directories(duct_physics PUBLIC
 
 target_compile_features(duct_physics PUBLIC cxx_std_20)
 
-# Dependencies: duct_core always, plus any other engine modules and external libs
+# Dependencies: expose only what public headers require; keep implementation-only deps PRIVATE.
 target_link_libraries(duct_physics PUBLIC
     duct_core
+)
+target_link_libraries(duct_physics PRIVATE
     duct_platform
     JoltPhysics::JoltPhysics
 )
@@ -1001,10 +1011,13 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
 
 **Rules for module CMakeLists.txt:**
 1. **Include root** is always `${PROJECT_SOURCE_DIR}` -- never relative or `${CMAKE_CURRENT_SOURCE_DIR}`.
-2. **Always PUBLIC** for `target_include_directories` and `target_link_libraries` -- consumers need transitive access.
-3. **Always call `duct_set_target_warnings()`** on the target.
-4. **Use `cxx_std_20`** via `target_compile_features` for toolchain-agnostic C++20 enforcement.
-5. **Use `source_group(TREE ...)`** for clean IDE folder display (maps source files to their directory tree).
+2. **`target_include_directories` remains PUBLIC** for the project-root include convention, but this
+   does not make `internal/` or backend headers public API.
+3. **`target_link_libraries` scope follows public header exposure**: dependencies required by public
+   headers are `PUBLIC`; implementation-only engine modules and third-party libraries are `PRIVATE`.
+4. **Always call `duct_set_target_warnings()`** on the target.
+5. **Use `cxx_std_20`** via `target_compile_features` for toolchain-agnostic C++20 enforcement.
+6. **Use `source_group(TREE ...)`** for clean IDE folder display (maps source files to their directory tree).
 
 ### Step 4: Register in the Engine CMakeLists.txt
 
@@ -1076,6 +1089,8 @@ If the new module should be available in the runtime or editor executable, add i
 # engine/application/CMakeLists.txt
 target_link_libraries(duct_application PUBLIC
     duct_core
+)
+target_link_libraries(duct_application PRIVATE
     duct_platform
     duct_rhi
     duct_physics       # <-- added

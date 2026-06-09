@@ -1,6 +1,6 @@
 #include "application.h"
-#include "application_internal.h"
 #include "game_loop.h"
+#include "engine/application/internal/application_internal.h"
 #include "scene_preview_render_path.h"
 #include "textured_quad_render_path.h"
 #include "triangle_render_path.h"

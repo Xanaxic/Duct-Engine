@@ -1,8 +1,11 @@
+find_package(SDL3 CONFIG REQUIRED)
+
 duct_add_gtest(duct_test_vulkan_clear
     SOURCES test_vulkan_clear.cpp
     LIBS
     duct_core
     duct_platform
+    SDL3::SDL3
     duct_rhi
     duct_rhi_vulkan
     LABELS "integration;vulkan;gpu;window"
@@ -15,6 +18,7 @@ duct_add_gtest(duct_test_triangle_frame_graph
     LIBS
     duct_core
     duct_platform
+    SDL3::SDL3
     duct_rhi
     duct_rhi_vulkan
     duct_frame_graph
@@ -32,6 +36,7 @@ duct_add_gtest(duct_test_gpu_mesh_upload_integration
     LIBS
     duct_core
     duct_platform
+    SDL3::SDL3
     duct_rhi
     duct_rhi_vulkan
     duct_gpu_bridge
@@ -47,6 +52,7 @@ duct_add_gtest(duct_test_textured_quad
     LIBS
     duct_core
     duct_platform
+    SDL3::SDL3
     duct_rhi
     duct_rhi_vulkan
     duct_frame_graph
@@ -66,6 +72,7 @@ duct_add_gtest(duct_test_scene_renderer_integration
     duct_core
     duct_application
     duct_platform
+    SDL3::SDL3
     duct_rhi
     duct_rhi_vulkan
     duct_frame_graph
@@ -89,6 +96,7 @@ duct_add_gtest(duct_test_scene_renderer_e2e
     LIBS
     duct_core
     duct_platform
+    SDL3::SDL3
     duct_rhi
     duct_rhi_vulkan
     duct_gpu_bridge
@@ -106,6 +114,7 @@ duct_add_gtest(duct_test_textured_material_draw
     LIBS
     duct_core
     duct_platform
+    SDL3::SDL3
     duct_rhi
     duct_rhi_vulkan
     duct_gpu_bridge

@@ -1,6 +1,6 @@
 #include "game_loop.h"
 #include "application.h"
-#include "application_internal.h"
+#include "engine/application/internal/application_internal.h"
 
 #include "engine/core/log/log.h"
 #include "engine/core/profiler/profiler.h"

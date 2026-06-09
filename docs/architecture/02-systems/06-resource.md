@@ -51,6 +51,7 @@ standards:
 | Resolve | `ResolveRef<T>()` 顺序为 cache validation -> type/path lookup -> weak loaded lookup -> load fallback。 |
 | Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`。 |
 | Manifest consumption | `AssetManifest` v3 records import artifact IDs; runtime validation/mount still consumes `AssetId`/path/typeHash. |
+| Manifest type contract | `ResolveManifestAssetTypeHash()` is the public kind/typeName -> resource type hash contract shared by runtime manifest mount and offline tools. |
 | Load request | `ResourceLoadRequest`、`LoadResourceNow<T>()`、`ResourceLoadQueue`/load-plan v0。 |
 | Tool boundary | `duct_asset_manifest_io`、`duct_asset_database`、`duct_asset_importer` 不属于 shipping runtime dependency。 |
 
@@ -88,7 +89,9 @@ standards:
 6. Import/cook tool targets cannot be public dependencies of shipping runtime targets.
 7. `.ductmanifest` v3 can register current import outputs and carry `ArtifactId`, but runtime
    registry/mount semantics remain `AssetId`/path/typeHash and cannot stand in for the project asset database.
-8. Bundle/cook formats must be versioned before they become persistent project or shipping artifacts.
+8. Manifest kind/typeName validation and type-hash resolution must go through the public
+   `ResolveManifestAssetTypeHash()` API; tools must not include resource `internal/` headers.
+9. Bundle/cook formats must be versioned before they become persistent project or shipping artifacts.
 
 ## Planned Work
 

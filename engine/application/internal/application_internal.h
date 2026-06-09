@@ -3,7 +3,7 @@
 // Internal header shared between application.cpp and game_loop.cpp.
 // NOT part of the public API.
 
-#include "application.h"
+#include "engine/application/application.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/render_path.h"
@@ -31,7 +31,7 @@
 namespace duct::app {
 
 struct ApplicationRuntimeState {
-    jobs::JobSystem jobSystem;   // Declared first so it is destroyed last, after all services that may submit jobs.
+    jobs::JobSystem jobSystem; // Destroyed last, after services that may submit jobs.
 
     io::VFS vfs;
     resource::AssetRegistry assetRegistry;

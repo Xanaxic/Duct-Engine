@@ -44,6 +44,49 @@ static auto RegisterTestManifestAssets(AssetManifest& manifest, AssetRegistry& r
     return duct::resource::RegisterManifestAssets(manifest, registry, virtualRoot);
 }
 
+TEST(AssetManifest, ResolveManifestAssetTypeHashReturnsExpectedHashes) {
+    auto meshResult = duct::resource::ResolveManifestAssetTypeHash(
+        duct::resource::ManifestAssetKind::Mesh,
+        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    ASSERT_TRUE(meshResult.IsOk());
+    EXPECT_TRUE(meshResult.Unwrap() ==
+                duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
+
+    auto materialResult = duct::resource::ResolveManifestAssetTypeHash(
+        duct::resource::ManifestAssetKind::Material,
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    ASSERT_TRUE(materialResult.IsOk());
+    EXPECT_TRUE(materialResult.Unwrap() ==
+                duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+
+    auto textureResult = duct::resource::ResolveManifestAssetTypeHash(
+        duct::resource::ManifestAssetKind::AlbedoTexture,
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    ASSERT_TRUE(textureResult.IsOk());
+    EXPECT_TRUE(textureResult.Unwrap() ==
+                duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+}
+
+TEST(AssetManifest, ResolveManifestAssetTypeHashRejectsMismatchedKindAndTypeName) {
+    auto meshMismatch = duct::resource::ResolveManifestAssetTypeHash(
+        duct::resource::ManifestAssetKind::Mesh,
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    ASSERT_TRUE(meshMismatch.IsErr());
+    EXPECT_TRUE(meshMismatch.GetError() == duct::ErrorCode::InvalidData);
+
+    auto materialMismatch = duct::resource::ResolveManifestAssetTypeHash(
+        duct::resource::ManifestAssetKind::Material,
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    ASSERT_TRUE(materialMismatch.IsErr());
+    EXPECT_TRUE(materialMismatch.GetError() == duct::ErrorCode::InvalidData);
+
+    auto textureMismatch = duct::resource::ResolveManifestAssetTypeHash(
+        duct::resource::ManifestAssetKind::AlbedoTexture,
+        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    ASSERT_TRUE(textureMismatch.IsErr());
+    EXPECT_TRUE(textureMismatch.GetError() == duct::ErrorCode::InvalidData);
+}
+
 // U1: Valid mesh-only manifest
 TEST(AssetManifest, ValidMeshOnlyManifest) {
     AssetManifest manifest;
