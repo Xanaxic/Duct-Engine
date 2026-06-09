@@ -2,6 +2,8 @@
 
 #include "event_routing.h"
 
+#include "engine/platform/input.h"
+
 namespace duct::app {
 
 auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath,

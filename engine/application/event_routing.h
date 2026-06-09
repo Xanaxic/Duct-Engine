@@ -16,7 +16,6 @@
 #include "engine/application/engine_context.h"
 #include "engine/application/render_path.h"
 #include "engine/platform/event.h"
-#include "engine/platform/input.h"
 
 namespace duct::app {
 
