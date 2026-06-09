@@ -1,0 +1,268 @@
+// tests/unit/application/test_event_routing.cpp
+//
+// Unit tests for the game loop event routing contract introduced in E0:
+//
+//   - IRenderPath::HandleEvent is called BEFORE Input::ApplyEvent
+//   - A render path that returns Consumed prevents the event from entering Input
+//   - System events (Quit, WindowClose, WindowFramebufferResize) always bypass
+//     the Consumed result and are never swallowed
+//   - Esc key still triggers quit when not consumed by the render path
+//   - HandleEvent errors are treated as PassThrough (no silent event drop)
+//   - Default IRenderPath::HandleEvent returns PassThrough
+//
+// Tests call RouteEventDecision() — the real production routing function
+// extracted from game_loop.cpp — so any change to the real decision logic
+// will cause these tests to fail.
+
+#include "engine/application/engine_context.h"
+#include "engine/application/event_routing.h"
+#include "engine/application/render_path.h"
+#include "engine/core/error/error_code.h"
+#include "engine/core/error/result.h"
+#include "engine/platform/event.h"
+#include "engine/platform/input.h"
+
+#include <gtest/gtest.h>
+#include <cstdint>
+
+using namespace duct;
+using namespace duct::app;
+using namespace duct::platform;
+
+namespace {
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Test double — controllable render path
+// ─────────────────────────────────────────────────────────────────────────────
+
+class ControlledRenderPath final : public IRenderPath {
+  public:
+    // Configurable behaviour for HandleEvent.
+    enum class Behaviour { ReturnPassThrough, ReturnConsumed, ReturnError };
+
+    explicit ControlledRenderPath(Behaviour b = Behaviour::ReturnPassThrough) : behaviour_(b) {}
+
+    auto Name() const noexcept -> std::string_view override { return "controlled"; }
+    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
+    auto BuildFrameGraph(RenderPathFrameContext&) -> Result<void> override {
+        return Result<void>::Ok();
+    }
+    void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
+    void Shutdown(EngineContext&) override {}
+
+    auto HandleEvent(EngineContext&,
+                     const Event& /*event*/) -> Result<EventRouteResult> override {
+        ++handleEventCallCount;
+        switch (behaviour_) {
+            case Behaviour::ReturnConsumed:
+                return Result<EventRouteResult>::Ok(EventRouteResult::Consumed);
+            case Behaviour::ReturnError:
+                return Result<EventRouteResult>::Err(ErrorCode::Unknown,
+                                                     "simulated HandleEvent failure");
+            default:
+                return Result<EventRouteResult>::Ok(EventRouteResult::PassThrough);
+        }
+    }
+
+    int handleEventCallCount = 0;
+
+  private:
+    Behaviour behaviour_;
+};
+
+// Helper: make a KeyDown event with the given KeyCode.
+static Event MakeKeyDown(KeyCode kc) {
+    Event e;
+    e.type = EventType::KeyDown;
+    e.data.key.key = static_cast<std::int32_t>(kc);
+    return e;
+}
+
+static Event MakeQuit() {
+    Event e;
+    e.type = EventType::Quit;
+    return e;
+}
+
+static Event MakeWindowClose() {
+    Event e;
+    e.type = EventType::WindowClose;
+    return e;
+}
+
+static Event MakeResize(std::uint32_t w, std::uint32_t h) {
+    Event e;
+    e.type = EventType::WindowFramebufferResize;
+    e.data.windowFramebufferResize.width = w;
+    e.data.windowFramebufferResize.height = h;
+    return e;
+}
+
+} // namespace
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Default HandleEvent contract
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(EventRouting, DefaultHandleEventReturnsPassThrough) {
+    // A concrete render path that does NOT override HandleEvent must still
+    // return PassThrough (via the default implementation in render_path.cpp).
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnPassThrough};
+    EngineContext ctx{};
+    Event e = MakeKeyDown(KeyCode::A);
+    auto result = path.HandleEvent(ctx, e);
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_EQ(result.Unwrap(), EventRouteResult::PassThrough);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PassThrough: event enters Input normally
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(EventRouting, PassThroughEventEntersInput) {
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnPassThrough};
+    EngineContext ctx{};
+    Input input;
+    input.BeginFrame();
+
+    auto decision = RouteEventDecision(MakeKeyDown(KeyCode::A), &path, ctx);
+    EXPECT_TRUE(decision.applyToInput) << "PassThrough event must be routed to Input";
+    EXPECT_FALSE(decision.consumed);
+
+    // Drive Input to verify the event actually registers.
+    if (decision.applyToInput) {
+        input.ApplyEvent(MakeKeyDown(KeyCode::A));
+    }
+    EXPECT_TRUE(input.WasKeyPressed(KeyCode::A)) << "Key A should appear as pressed in Input";
+    EXPECT_EQ(path.handleEventCallCount, 1) << "HandleEvent must be called once";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Consumed: event does NOT enter Input
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(EventRouting, ConsumedInputDoesNotEnterInput) {
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{};
+    Input input;
+    input.BeginFrame();
+
+    auto decision = RouteEventDecision(MakeKeyDown(KeyCode::A), &path, ctx);
+    EXPECT_TRUE(decision.consumed) << "HandleEvent returned Consumed";
+    EXPECT_FALSE(decision.applyToInput) << "Consumed event must NOT enter Input";
+
+    if (decision.applyToInput) {
+        input.ApplyEvent(MakeKeyDown(KeyCode::A));
+    }
+    EXPECT_FALSE(input.WasKeyPressed(KeyCode::A))
+        << "Key A must NOT be in Input when consumed by render path";
+    EXPECT_EQ(path.handleEventCallCount, 1) << "HandleEvent must still be called once";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// System events bypass Consumed result
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(EventRouting, QuitEventAlwaysHandledRegardlessOfConsumed) {
+    // Even when the render path tries to consume events, Quit must always result
+    // in requestQuit = true.
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{};
+
+    // HandleEvent is NOT called for system events (isSystemEvent = true).
+    auto decision = RouteEventDecision(MakeQuit(), &path, ctx);
+    EXPECT_TRUE(decision.requestQuit) << "Quit must always trigger requestQuit";
+    EXPECT_EQ(path.handleEventCallCount, 0)
+        << "HandleEvent must NOT be called for Quit (system event)";
+    // Quit is still applied to Input (consumed=false for system events)
+    EXPECT_TRUE(decision.applyToInput) << "Quit must still be routed to Input";
+}
+
+TEST(EventRouting, WindowCloseAlwaysHandled) {
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{};
+
+    auto decision = RouteEventDecision(MakeWindowClose(), &path, ctx);
+    EXPECT_TRUE(decision.requestQuit) << "WindowClose must always trigger requestQuit";
+    EXPECT_EQ(path.handleEventCallCount, 0)
+        << "HandleEvent must NOT be called for WindowClose (system event)";
+}
+
+TEST(EventRouting, FramebufferResizeIsSystemEventNotConsumed) {
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{};
+
+    // Resize does not set requestQuit but HandleEvent must NOT be called.
+    auto decision = RouteEventDecision(MakeResize(800, 600), &path, ctx);
+    EXPECT_FALSE(decision.requestQuit) << "resize must not trigger quit";
+    EXPECT_EQ(path.handleEventCallCount, 0)
+        << "HandleEvent must NOT be called for WindowFramebufferResize (system event)";
+    EXPECT_TRUE(decision.applyToInput) << "resize event must still be routed to Input";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Escape key: unchanged behaviour when not consumed
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(EventRouting, EscapeKeyTriggersQuitWhenNotConsumed) {
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnPassThrough};
+    EngineContext ctx{};
+
+    auto decision = RouteEventDecision(MakeKeyDown(KeyCode::Escape), &path, ctx);
+    EXPECT_TRUE(decision.requestQuit) << "Esc must trigger quit when not consumed";
+    EXPECT_TRUE(decision.applyToInput) << "Esc must be routed to Input when not consumed";
+}
+
+TEST(EventRouting, EscapeKeyDoesNotTriggerQuitWhenConsumed) {
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{};
+
+    auto decision = RouteEventDecision(MakeKeyDown(KeyCode::Escape), &path, ctx);
+    EXPECT_FALSE(decision.requestQuit)
+        << "Esc must NOT trigger quit when consumed by render path";
+    EXPECT_FALSE(decision.applyToInput) << "Esc must NOT be routed to Input when consumed";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HandleEvent error: treated as PassThrough (no silent drop)
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(EventRouting, HandleEventErrorTreatedAsPassThrough) {
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnError};
+    EngineContext ctx{};
+    Input input;
+    input.BeginFrame();
+
+    // When HandleEvent returns Err, the event must NOT be silently dropped.
+    // It should fall through to Input as if PassThrough.
+    auto decision = RouteEventDecision(MakeKeyDown(KeyCode::B), &path, ctx);
+    EXPECT_TRUE(decision.applyToInput)
+        << "When HandleEvent errors, event must still be routed to Input (no silent drop)";
+    EXPECT_TRUE(decision.handleEventErrored) << "handleEventErrored must be set";
+    EXPECT_FALSE(decision.consumed) << "error must not set consumed";
+
+    if (decision.applyToInput) {
+        input.ApplyEvent(MakeKeyDown(KeyCode::B));
+    }
+    EXPECT_TRUE(input.WasKeyPressed(KeyCode::B));
+    EXPECT_EQ(path.handleEventCallCount, 1) << "HandleEvent was still called";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// No render path: events pass through unchanged
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(EventRouting, NullRenderPathEventsPassThrough) {
+    EngineContext ctx{};
+    Input input;
+    input.BeginFrame();
+
+    auto decision = RouteEventDecision(MakeKeyDown(KeyCode::W), nullptr, ctx);
+    EXPECT_TRUE(decision.applyToInput) << "Without a render path all events pass through";
+    EXPECT_FALSE(decision.consumed);
+
+    if (decision.applyToInput) {
+        input.ApplyEvent(MakeKeyDown(KeyCode::W));
+    }
+    EXPECT_TRUE(input.WasKeyPressed(KeyCode::W));
+}

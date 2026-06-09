@@ -112,7 +112,8 @@
       "cacheVariables": {
         "VCPKG_TARGET_TRIPLET": "x64-linux",
         "CMAKE_CXX_COMPILER": "g++",
-        "Vulkan_LIBRARY": "/usr/lib/x86_64-linux-gnu/libvulkan.so"
+        "Vulkan_LIBRARY": "/usr/lib/x86_64-linux-gnu/libvulkan.so",
+        "DUCT_REQUIRE_SHADER_VALIDATION_TOOLS": "ON"
       }
     },
     {
@@ -129,7 +130,8 @@
       "cacheVariables": {
         "VCPKG_TARGET_TRIPLET": "x64-linux",
         "CMAKE_CXX_COMPILER": "clang++",
-        "Vulkan_LIBRARY": "/usr/lib/x86_64-linux-gnu/libvulkan.so"
+        "Vulkan_LIBRARY": "/usr/lib/x86_64-linux-gnu/libvulkan.so",
+        "DUCT_REQUIRE_SHADER_VALIDATION_TOOLS": "ON"
       }
     },
     {

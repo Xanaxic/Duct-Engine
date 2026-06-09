@@ -1,0 +1,26 @@
+add_library(duct_editor_app STATIC
+    editor_app.h
+    editor_app.cpp
+)
+
+target_include_directories(duct_editor_app PUBLIC
+    ${PROJECT_SOURCE_DIR}
+)
+
+target_compile_features(duct_editor_app PUBLIC cxx_std_20)
+
+# duct_editor_app is the only library in the editor stack that may depend on
+# duct_application.  All other editor libs (panels, widgets, etc.) must NOT.
+target_link_libraries(duct_editor_app
+    PUBLIC  duct_application
+            duct_editor_panels
+    PRIVATE duct_core
+)
+
+duct_set_target_warnings(duct_editor_app)
+duct_target_precompiled_headers(duct_editor_app)
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    editor_app.h
+    editor_app.cpp
+)

@@ -1,4 +1,5 @@
 #include "application.h"
+#include "create_render_path.h"
 #include "game_loop.h"
 #include "engine/application/internal/application_internal.h"
 #include "scene_preview_render_path.h"
@@ -77,8 +78,14 @@ namespace {
     return rhi::PresentMode::Mailbox;
 }
 
+} // namespace
+
 auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::string& shaderDir)
     -> Result<std::unique_ptr<IRenderPath>> {
+    if (mode == "clear") {
+        // Explicit clear-only mode: returns nullptr so the game loop uses ClearAndPresent.
+        return Result<std::unique_ptr<IRenderPath>>::Ok(nullptr);
+    }
     if (mode == "triangle") {
         auto result = TriangleRenderPath::Create(context, shaderDir);
         if (result.IsErr()) {
@@ -103,12 +110,36 @@ auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::
         }
         return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
     }
-    return Result<std::unique_ptr<IRenderPath>>::Ok(nullptr);
+    // Unknown mode is an explicit error — no silent clear-only fallback.
+    return Result<std::unique_ptr<IRenderPath>>::Err(
+        ErrorCode::InvalidData,
+        "Unknown render path mode '" + std::string(mode) +
+            "'. Valid built-in modes: clear, triangle, textured_quad, scene.");
 }
 
-} // namespace
-
-// Factory
+auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builtinMode,
+                       EngineContext& ctx, const std::string& shaderDir)
+    -> Result<std::unique_ptr<IRenderPath>> {
+    if (factory) {
+        // External factory: caller is responsible for providing a valid render path.
+        auto factoryResult = factory(ctx, shaderDir);
+        if (factoryResult.IsErr()) {
+            return Result<std::unique_ptr<IRenderPath>>::Err(factoryResult.GetError(),
+                                                             std::string(factoryResult.GetMessage()));
+        }
+        auto path = std::move(factoryResult).Unwrap();
+        if (!path) {
+            // Ok(nullptr) from external factory is an explicit configuration error.
+            return Result<std::unique_ptr<IRenderPath>>::Err(
+                ErrorCode::InvalidData,
+                "Render path factory returned Ok(nullptr). "
+                "External factories must return a valid render path or Err.");
+        }
+        return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(path));
+    }
+    // No external factory: use built-in config-driven mode.
+    return CreateRenderPath(builtinMode, ctx, shaderDir);
+}
 
 auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     DUCT_LOG_INFO(kLogCategory, "Creating application (config: %s)", desc.configPath);
@@ -224,7 +255,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .jobSystem = &runtimeState->jobSystem,
         };
 
-        auto pathResult = CreateRenderPath(config.rendering.mode, context, shaderDir);
+        auto pathResult = ResolveRenderPath(desc.renderPathFactory, config.rendering.mode,
+                                             context, shaderDir);
         if (pathResult.IsErr()) {
             DUCT_LOG_ERROR(kLogCategory, "Render path creation failed: %s",
                            std::string(pathResult.GetMessage()).c_str());

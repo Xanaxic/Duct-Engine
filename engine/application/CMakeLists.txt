@@ -1,12 +1,16 @@
 add_library(duct_application STATIC
     application.cpp
     application.h
+    create_render_path.h
+    event_routing.h
+    event_routing.cpp
     internal/application_internal.h
     engine_context.h
     engine_context.cpp
     game_loop.h
     game_loop.cpp
     render_path.h
+    render_path.cpp
     scene_preview_render_path.h
     scene_preview_render_path.cpp
     textured_quad_render_path.h
@@ -52,12 +56,16 @@ duct_target_precompiled_headers(duct_application)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     application.cpp
     application.h
+    create_render_path.h
+    event_routing.h
+    event_routing.cpp
     internal/application_internal.h
     engine_context.h
     engine_context.cpp
     game_loop.h
     game_loop.cpp
     render_path.h
+    render_path.cpp
     scene_preview_render_path.h
     scene_preview_render_path.cpp
     textured_quad_render_path.h

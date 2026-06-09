@@ -54,19 +54,23 @@ flowchart TB
   subgraph L7[L7]
     m_ai_navigation["AI Navigation"]
     m_audio["Audio"]
+    m_imgui_backend["ImGui Backend"]
     m_ocean["Ocean"]
     m_pcg["PCG"]
     m_terrain["Terrain"]
     m_weather["Weather"]
   end
   subgraph L8[L8]
+    m_editor_widgets["Editor Widgets"]
     m_scripting["Scripting"]
   end
   subgraph L9[L9]
+    m_editor_ui["Editor UI"]
     m_runtime_ui["Runtime UI"]
   end
   subgraph L10[L10]
     m_blueprint["Blueprint"]
+    m_editor_framework["Editor Framework"]
     m_material_editor["Material Editor"]
   end
   subgraph L11[L11]
@@ -77,6 +81,7 @@ flowchart TB
     m_application["Application"]
     m_build_system["Build System"]
     m_debugging["Debugging"]
+    m_editor_app["Editor App"]
     m_localization["Localization"]
     m_networking["Networking"]
     m_testing["Testing"]
@@ -190,6 +195,9 @@ flowchart TB
   m_audio --> m_ecs
   m_audio --> m_resource
   m_audio --> m_scene
+  m_imgui_backend --> m_core
+  m_imgui_backend --> m_rendering_rhi
+  m_imgui_backend --> m_platform
   m_ocean --> m_rendering_rhi
   m_ocean --> m_scene
   m_ocean --> m_terrain
@@ -205,23 +213,31 @@ flowchart TB
   m_weather --> m_rendering_rhi
   m_weather --> m_ecs
   m_weather --> m_resource
+  m_editor_widgets --> m_core
+  m_editor_widgets --> m_imgui_backend
   m_scripting --> m_core
   m_scripting --> m_ecs
+  m_editor_ui --> m_core
+  m_editor_ui --> m_editor_widgets
   m_runtime_ui --> m_rendering_rhi
   m_runtime_ui --> m_ecs
   m_blueprint --> m_ecs
   m_blueprint --> m_scripting
   m_blueprint --> m_serialization
+  m_editor_framework --> m_core
+  m_editor_framework --> m_editor_ui
+  m_editor_framework --> m_ecs
+  m_editor_framework --> m_scene
+  m_editor_framework --> m_resource
   m_material_editor --> m_scene_renderer
   m_material_editor --> m_rendering_rhi
   m_material_editor --> m_ecs
   m_material_editor --> m_resource
   m_material_editor --> m_serialization
-  m_editor --> m_scene_renderer
-  m_editor --> m_ecs
-  m_editor --> m_scene
-  m_editor --> m_resource
-  m_editor --> m_scripting
+  m_editor --> m_core
+  m_editor --> m_camera
+  m_editor --> m_editor_framework
+  m_editor -. planned .-> m_scripting
   m_sequencer --> m_ecs
   m_sequencer --> m_camera
   m_sequencer --> m_animation
@@ -246,6 +262,9 @@ flowchart TB
   m_debugging --> m_rendering_rhi
   m_debugging --> m_runtime_ui
   m_debugging --> m_platform
+  m_editor_app --> m_core
+  m_editor_app --> m_application
+  m_editor_app --> m_editor
   m_localization --> m_resource
   m_localization --> m_runtime_ui
   m_networking --> m_ecs
@@ -335,6 +354,8 @@ flowchart TB
   click m_ai_navigation "03-world/23-ai-navigation.md" "AI Navigation"
   class m_audio planned
   click m_audio "02-systems/09-audio.md" "Audio"
+  class m_imgui_backend v0
+  click m_imgui_backend "05-infrastructure/imgui-backend.md" "ImGui Backend"
   class m_ocean planned
   click m_ocean "03-world/18-ocean.md" "Ocean"
   class m_pcg planned
@@ -343,15 +364,21 @@ flowchart TB
   click m_terrain "03-world/17-terrain.md" "Terrain"
   class m_weather planned
   click m_weather "03-world/31-weather.md" "Weather"
+  class m_editor_widgets v0
+  click m_editor_widgets "05-infrastructure/editor-widgets.md" "Editor Widgets"
   class m_scripting planned
   click m_scripting "04-editor/10-scripting.md" "Scripting"
+  class m_editor_ui v0
+  click m_editor_ui "05-infrastructure/editor-ui.md" "Editor UI"
   class m_runtime_ui planned
   click m_runtime_ui "02-systems/13-runtime-ui.md" "Runtime UI"
   class m_blueprint planned
   click m_blueprint "04-editor/21-blueprint.md" "Blueprint"
+  class m_editor_framework v0
+  click m_editor_framework "05-infrastructure/editor-framework.md" "Editor Framework"
   class m_material_editor planned
   click m_material_editor "04-editor/20-material-editor.md" "Material Editor"
-  class m_editor planned
+  class m_editor v0
   click m_editor "04-editor/11-editor.md" "Editor"
   class m_sequencer planned
   click m_sequencer "04-editor/22-sequencer.md" "Sequencer"
@@ -361,6 +388,8 @@ flowchart TB
   click m_build_system "05-infrastructure/15-build-system.md" "Build System"
   class m_debugging planned
   click m_debugging "05-infrastructure/30-debugging.md" "Debugging"
+  class m_editor_app v0
+  click m_editor_app "05-infrastructure/editor-app.md" "Editor App"
   class m_localization planned
   click m_localization "05-infrastructure/27-localization.md" "Localization"
   class m_networking planned
@@ -412,19 +441,24 @@ flowchart TB
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
 | audio | L7 | Audio | planned |  | [02-systems/09-audio.md](02-systems/09-audio.md) | ecs, resource, scene |
+| imgui-backend | L7 | ImGui Backend | v0 | duct_imgui_backend | [05-infrastructure/imgui-backend.md](05-infrastructure/imgui-backend.md) | core, rendering-rhi, platform |
 | ocean | L7 | Ocean | planned |  | [03-world/18-ocean.md](03-world/18-ocean.md) | rendering-rhi, scene, terrain |
 | pcg | L7 | PCG | planned |  | [03-world/19-pcg.md](03-world/19-pcg.md) | ecs, scene, resource, terrain |
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |
 | weather | L7 | Weather | planned |  | [03-world/31-weather.md](03-world/31-weather.md) | core, rendering-rhi, ecs, resource |
+| editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [05-infrastructure/editor-widgets.md](05-infrastructure/editor-widgets.md) | core, imgui-backend |
 | scripting | L8 | Scripting | planned |  | [04-editor/10-scripting.md](04-editor/10-scripting.md) | core, ecs |
+| editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [05-infrastructure/editor-ui.md](05-infrastructure/editor-ui.md) | core, editor-widgets |
 | runtime-ui | L9 | Runtime UI | planned |  | [02-systems/13-runtime-ui.md](02-systems/13-runtime-ui.md) | rendering-rhi, ecs |
 | blueprint | L10 | Blueprint | planned |  | [04-editor/21-blueprint.md](04-editor/21-blueprint.md) | ecs, scripting, serialization |
+| editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [05-infrastructure/editor-framework.md](05-infrastructure/editor-framework.md) | core, editor-ui, ecs, scene, resource |
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
-| editor | L11 | Editor | planned |  | [04-editor/11-editor.md](04-editor/11-editor.md) | scene-renderer, ecs, scene, resource, scripting |
+| editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
+| editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | planned |  | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | ecs, serialization |
 | testing | L12 | Testing | v0 |  | [05-infrastructure/28-testing.md](05-infrastructure/28-testing.md) | build-system |

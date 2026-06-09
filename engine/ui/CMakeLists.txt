@@ -1,0 +1,18 @@
+# engine/ui — UI sub-system libraries
+#
+# Dependency chain (each depends on the one above it):
+#   duct_imgui_backend  (~L7)  — Dear ImGui integration: consumes platform events/window
+#                               through the platform abstraction and renders through the
+#                               RHI abstraction; never includes SDL3 or Vulkan headers.
+#   duct_editor_widgets (~L8)  — Stateless reusable widget helpers
+#   duct_editor_ui      (~L9)  — Layout composition (dockspace, menus)
+#   duct_editor_framework (~L10) — Cross-cutting editor infrastructure
+#   duct_editor_panels  (L11)  — Concrete editor panels
+#
+# duct_editor_app (L12) lives in editor-app/app/ and is NOT added here.
+
+add_subdirectory(imgui_backend)
+add_subdirectory(editor_widgets)
+add_subdirectory(editor_ui)
+add_subdirectory(editor_framework)
+add_subdirectory(editor_panels)

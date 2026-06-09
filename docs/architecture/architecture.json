@@ -814,6 +814,30 @@
       }
     },
     {
+      "id": "imgui-backend",
+      "layer": 7,
+      "title": "ImGui Backend",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_imgui_backend"
+      ],
+      "doc": "05-infrastructure/imgui-backend.md",
+      "depends_on": [
+        "core",
+        "rendering-rhi",
+        "platform"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "ocean",
       "layer": 7,
       "title": "Ocean",
@@ -905,6 +929,29 @@
       }
     },
     {
+      "id": "editor-widgets",
+      "layer": 8,
+      "title": "Editor Widgets",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_editor_widgets"
+      ],
+      "doc": "05-infrastructure/editor-widgets.md",
+      "depends_on": [
+        "core",
+        "imgui-backend"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "scripting",
       "layer": 8,
       "title": "Scripting",
@@ -914,6 +961,29 @@
       "depends_on": [
         "core",
         "ecs"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "editor-ui",
+      "layer": 9,
+      "title": "Editor UI",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_editor_ui"
+      ],
+      "doc": "05-infrastructure/editor-ui.md",
+      "depends_on": [
+        "core",
+        "editor-widgets"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -969,6 +1039,32 @@
       }
     },
     {
+      "id": "editor-framework",
+      "layer": 10,
+      "title": "Editor Framework",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_editor_framework"
+      ],
+      "doc": "05-infrastructure/editor-framework.md",
+      "depends_on": [
+        "core",
+        "editor-ui",
+        "ecs",
+        "scene",
+        "resource"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "material-editor",
       "layer": 10,
       "title": "Material Editor",
@@ -996,17 +1092,19 @@
       "id": "editor",
       "layer": 11,
       "title": "Editor",
-      "status": "planned",
-      "cmake_targets": [],
+      "status": "v0",
+      "cmake_targets": [
+        "duct_editor_panels"
+      ],
       "doc": "04-editor/11-editor.md",
       "depends_on": [
-        "scene-renderer",
-        "ecs",
-        "scene",
-        "resource",
+        "core",
+        "camera",
+        "editor-framework"
+      ],
+      "depends_on_planned": [
         "scripting"
       ],
-      "depends_on_planned": [],
       "peer_of": [],
       "standards": {
         "layer-discipline": "implements",
@@ -1107,6 +1205,30 @@
         "rendering-rhi",
         "runtime-ui",
         "platform"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "editor-app",
+      "layer": 12,
+      "title": "Editor App",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_editor_app"
+      ],
+      "doc": "05-infrastructure/editor-app.md",
+      "depends_on": [
+        "core",
+        "application",
+        "editor"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1772,6 +1894,21 @@
       "kind": "depends_on"
     },
     {
+      "from": "imgui-backend",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "imgui-backend",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "imgui-backend",
+      "to": "platform",
+      "kind": "depends_on"
+    },
+    {
       "from": "ocean",
       "to": "rendering-rhi",
       "kind": "depends_on"
@@ -1847,6 +1984,16 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-widgets",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-widgets",
+      "to": "imgui-backend",
+      "kind": "depends_on"
+    },
+    {
       "from": "scripting",
       "to": "core",
       "kind": "depends_on"
@@ -1857,6 +2004,16 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-ui",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-ui",
+      "to": "editor-widgets",
+      "kind": "depends_on"
+    },
+    {
       "from": "runtime-ui",
       "to": "rendering-rhi",
       "kind": "depends_on"
@@ -1882,54 +2039,74 @@
       "kind": "depends_on"
     },
     {
-      "from": "material-editor",
-      "to": "scene-renderer",
+      "from": "editor-framework",
+      "to": "core",
       "kind": "depends_on"
     },
     {
-      "from": "material-editor",
-      "to": "rendering-rhi",
+      "from": "editor-framework",
+      "to": "editor-ui",
       "kind": "depends_on"
     },
     {
-      "from": "material-editor",
+      "from": "editor-framework",
       "to": "ecs",
       "kind": "depends_on"
     },
     {
-      "from": "material-editor",
-      "to": "resource",
-      "kind": "depends_on"
-    },
-    {
-      "from": "material-editor",
-      "to": "serialization",
-      "kind": "depends_on"
-    },
-    {
-      "from": "editor",
-      "to": "scene-renderer",
-      "kind": "depends_on"
-    },
-    {
-      "from": "editor",
-      "to": "ecs",
-      "kind": "depends_on"
-    },
-    {
-      "from": "editor",
+      "from": "editor-framework",
       "to": "scene",
       "kind": "depends_on"
     },
     {
-      "from": "editor",
+      "from": "editor-framework",
       "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "material-editor",
+      "to": "scene-renderer",
+      "kind": "depends_on"
+    },
+    {
+      "from": "material-editor",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "material-editor",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "material-editor",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "material-editor",
+      "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "camera",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "editor-framework",
       "kind": "depends_on"
     },
     {
       "from": "editor",
       "to": "scripting",
-      "kind": "depends_on"
+      "kind": "depends_on_planned"
     },
     {
       "from": "sequencer",
@@ -2049,6 +2226,21 @@
     {
       "from": "debugging",
       "to": "platform",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "application",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "editor",
       "kind": "depends_on"
     },
     {
@@ -2178,19 +2370,23 @@
     "7": [
       "ai-navigation",
       "audio",
+      "imgui-backend",
       "ocean",
       "pcg",
       "terrain",
       "weather"
     ],
     "8": [
+      "editor-widgets",
       "scripting"
     ],
     "9": [
+      "editor-ui",
       "runtime-ui"
     ],
     "10": [
       "blueprint",
+      "editor-framework",
       "material-editor"
     ],
     "11": [
@@ -2201,6 +2397,7 @@
       "application",
       "build-system",
       "debugging",
+      "editor-app",
       "localization",
       "networking",
       "testing",

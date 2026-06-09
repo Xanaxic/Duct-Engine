@@ -2,16 +2,40 @@
 
 #include "engine/core/error/result.h"
 
+#include <functional>
 #include <memory>
 
 namespace duct::app {
 
+struct EngineContext;
+class IRenderPath;
+
 class Application;
+
+/// Optional factory for injecting a custom render path from outside
+/// duct_application.  When set, Application::Create calls the factory with
+/// a borrowed EngineContext and the resolved shader directory.
+///
+/// Semantics:
+///   - factory returns Err  -> Application::Create propagates the error; init
+///                             fails visibly.
+///   - factory returns Ok(nullptr) -> Application::Create returns InvalidData;
+///                             no silent fallback to a clear-only window.
+///   - factory is empty (default) -> built-in config-driven mode selection
+///             (clear/triangle/textured_quad/scene).  Unknown modes return an
+///             explicit error; they no longer silently fall back to nullptr.
+///   - "clear" remains a valid explicit built-in mode when factory is empty.
+using RenderPathFactory = std::function<Result<std::unique_ptr<IRenderPath>>(
+    EngineContext& context, const std::string& shaderDir)>;
 
 /// Descriptor for Application creation.
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
     bool enableRendering = true;
+
+    /// Optional render-path factory injected by the caller.
+    /// When null the built-in config-driven mode is used.
+    RenderPathFactory renderPathFactory;
 };
 
 namespace game_loop {

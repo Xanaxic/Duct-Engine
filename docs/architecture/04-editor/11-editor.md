@@ -2,10 +2,11 @@
 id: editor
 layer: 11
 title: Editor
-status: planned
+status: v0
 group: tools
-cmake_targets: []
-depends_on: [scene-renderer, ecs, scene, resource, scripting]
+cmake_targets: [duct_editor_panels]
+depends_on: [core, camera, editor-framework]
+depends_on_planned: [scripting]
 standards:
   layer-discipline: implements
   result-error-handling: implements

@@ -22,6 +22,11 @@
     "zstd",
     "entt",
     "enkits",
+    {
+      "name": "imgui",
+      "default-features": false,
+      "features": ["freetype", "docking-experimental"]
+    },
     "assimp",
     "stb",
     "nlohmann-json"

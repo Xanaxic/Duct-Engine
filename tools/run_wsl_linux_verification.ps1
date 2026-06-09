@@ -116,8 +116,11 @@ fi
 echo "[wsl-linux] compiler=__COMPILER_EXE__ preset=__CONFIGURE_PRESET__ VCPKG_ROOT=$VCPKG_ROOT"
 rm -f __BUILD_DIR__/CMakeCache.txt
 rm -rf __BUILD_DIR__/CMakeFiles
-cmake --preset __CONFIGURE_PRESET__
+cmake --preset __CONFIGURE_PRESET__ -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON
 cmake --build --preset __CONFIGURE_PRESET__
+# Explicitly build and run shader validation as a gate before any ctest.
+# If glslangValidator or spirv-val are missing the build step will fail here.
+cmake --build --preset __CONFIGURE_PRESET__ --target duct_validate_shaders
 python3 tools/check_include_boundaries.py --root .
 ctest --preset __TEST_PRESET__ -L unit --output-on-failure
 ctest --preset __TEST_PRESET__ -L integration -LE 'gpu|window|vulkan' --output-on-failure

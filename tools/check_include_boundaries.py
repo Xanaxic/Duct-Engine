@@ -557,6 +557,81 @@ RULES: List[Rule] = [
         ],
         "tools/asset_manifest_io must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
+    # ── E0 UI / Editor layer boundary rules ─────────────────────────────────
+    #
+    # duct_imgui_backend (~L7): pure glue between Dear ImGui and the platform /
+    # RHI.  It must NOT reach into the Vulkan backend internals or SDL3 platform
+    # internals — it only uses the RHI abstraction and the platform event/window
+    # surface abstraction.
+    (
+        "engine/ui/imgui_backend/**",
+        [
+            r'"engine/rendering/vulkan/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/platform/sdl3/',
+            r"<SDL3/",
+            r'"SDL3/',
+            r"<SDL/",
+            r'"SDL/',
+        ],
+        "engine/ui/imgui_backend must not include Vulkan backend internals or SDL3 platform internals",
+    ),
+    # duct_editor_widgets (~L8): stateless widget helpers — no engine application
+    # state, no ECS, no Scene.
+    (
+        "engine/ui/editor_widgets/**",
+        [
+            r'"engine/application/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/rendering/vulkan/',
+        ],
+        "engine/ui/editor_widgets must not include application, ECS, scene, or Vulkan backend headers",
+    ),
+    # duct_editor_ui (~L9): layout helpers — same restrictions as editor_widgets.
+    (
+        "engine/ui/editor_ui/**",
+        [
+            r'"engine/application/',
+            r'"engine/ecs/',
+            r'"engine/scene/',
+            r'"engine/rendering/vulkan/',
+        ],
+        "engine/ui/editor_ui must not include application, ECS, scene, or Vulkan backend headers",
+    ),
+    # duct_editor_panels (L11): concrete panels — must NOT depend on
+    # any engine/application/ header (L12).  Panels reach engine state only through
+    # EngineContext/services injected by duct_editor_app.
+    (
+        "engine/ui/editor_panels/**",
+        [
+            r'"engine/application/',
+        ],
+        "engine/ui/editor_panels must not include any engine/application (L12) headers",
+    ),
+    # editor-app/** (duct_editor_app, L12): allowed to depend on
+    # duct_application, but must NEVER reach into the internal implementation
+    # header which is reserved for application.cpp and game_loop.cpp only.
+    (
+        "editor-app/**",
+        [
+            r'"engine/application/internal/',
+            r'"engine/application/application_internal\.h"',
+        ],
+        "editor-app must not include engine/application internal headers (application_internal.h is forbidden)",
+    ),
+    # engine/application/** must NOT include any editor or UI headers.
+    # The application layer is lower than the editor layer; reverse
+    # dependencies are forbidden.
+    (
+        "engine/application/**",
+        [
+            r'"engine/ui/',
+            r'"editor-app/',
+        ],
+        "engine/application must not include engine/ui or editor-app headers (no reverse dependency on editor)",
+    ),
 ]
 
 # Regex to match #include directives

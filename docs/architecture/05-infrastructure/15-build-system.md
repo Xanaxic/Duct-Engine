@@ -323,7 +323,16 @@ option(DUCT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(DUCT_ENABLE_TESTS "Build Duct Engine tests" ON)
 option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires Vulkan GPU and display)" OFF)
 option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS "Require GLSL/SPIR-V validation tools during configure" OFF)
+```
 
+`DUCT_REQUIRE_SHADER_VALIDATION_TOOLS` defaults to `OFF` for local Windows development where `glslangValidator` / `spirv-val` may not be installed. It is forced **`ON`** in:
+
+- All Linux CMake presets (`linux-gcc-vcpkg-env`, `linux-clang-vcpkg-env`, and sanitizer variants that inherit from them)
+- The WSL local verification script (`tools/run_wsl_linux_verification.ps1`)
+
+When `ON`, missing shader validation tools are a **configure-time fatal error**. The `duct_validate_shaders` target is also explicitly built and run before CTest in the WSL verification script.
+
+```cmake
 include(CompilerWarnings)
 include(DuctPrecompiledHeaders)
 include(DuctRuntimeDlls)
@@ -745,11 +754,18 @@ pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
 - Local checkout/install tree = no system-wide install required
 - CI-friendly (single command reproducibility)
 
+### Current Dependencies (Active in vcpkg.json)
+
+| Library | Purpose | vcpkg features |
+|---------|---------|---------------|
+| `imgui` | Editor UI (Dear ImGui, docking layout) | `freetype`, `docking-experimental` |
+
+Note: `sdl3-binding` and `vulkan-binding` ImGui features are intentionally **not** enabled. The engine provides its own RHI-level integration.
+
 ### Planned Dependencies (Phased Introduction)
 
 | Library | Purpose | Phase |
 |---------|---------|-------|
-| `imgui[docking-experimental]` | Editor UI, runtime debug UI | Phase 2+ |
 | `lua` + `sol2` | Scripting runtime | Phase 3+ |
 | `joltphysics` | Physics simulation | Phase 4+ |
 | `miniaudio` | Audio playback | Phase 5+ |

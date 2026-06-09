@@ -1,3 +1,5 @@
+add_subdirectory(app)
+
 add_executable(duct_editor
     main.cpp
 )
@@ -8,10 +10,11 @@ if(WIN32)
     )
 endif()
 
+# duct_editor links ONLY through duct_editor_app (L12).  Do NOT add
+# duct_core, duct_platform, or duct_rhi here — they are reachable
+# transitively and keeping them absent enforces the layer boundary.
 target_link_libraries(duct_editor PRIVATE
-    duct_core
-    duct_platform
-    duct_rhi
+    duct_editor_app
 )
 
 target_compile_definitions(duct_editor PRIVATE DUCT_EDITOR)

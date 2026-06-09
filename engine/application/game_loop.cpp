@@ -1,5 +1,6 @@
 #include "game_loop.h"
 #include "application.h"
+#include "event_routing.h"
 #include "engine/application/internal/application_internal.h"
 
 #include "engine/core/log/log.h"
@@ -30,29 +31,29 @@ auto Run(Application& app) -> Result<void> {
         impl->input_.BeginFrame();
 
         for (const platform::Event& event : impl->platform_.GetEvents()) {
-            impl->input_.ApplyEvent(event);
+            auto context = impl->BuildEngineContext();
+            auto decision = RouteEventDecision(event, impl->renderPath_.get(), context);
 
-            if (event.type == platform::EventType::Quit ||
-                event.type == platform::EventType::WindowClose) {
+            if (decision.handleEventErrored) {
+                DUCT_LOG_WARN(kLogCategory, "HandleEvent failed — treating as PassThrough");
+            }
+
+            // Only propagate to the global Input system when not consumed.
+            if (decision.applyToInput) {
+                impl->input_.ApplyEvent(event);
+            }
+
+            if (decision.requestQuit) {
                 impl->shouldQuit_ = true;
             }
 
-            // Escape key requests shutdown.
-            if (event.type == platform::EventType::KeyDown) {
-                auto keyCode = static_cast<platform::KeyCode>(event.data.key.key);
-                if (keyCode == platform::KeyCode::Escape) {
-                    impl->shouldQuit_ = true;
-                }
-            }
-
-            // Notify RHI about framebuffer resize.
+            // Notify RHI about framebuffer resize — always, regardless of consumed flag.
             if (event.type == platform::EventType::WindowFramebufferResize && impl->rhiDevice_) {
                 auto w = event.data.windowFramebufferResize.width;
                 auto h = event.data.windowFramebufferResize.height;
                 if (w > 0 && h > 0) {
                     impl->rhiDevice_->OnFramebufferResize(w, h);
                     if (impl->renderPath_) {
-                        auto context = impl->BuildEngineContext();
                         impl->renderPath_->OnFramebufferResized(context, w, h);
                     }
                 }

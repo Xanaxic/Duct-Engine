@@ -85,14 +85,71 @@ These are architecture targets, not current code facts:
 ### ApplicationDesc
 
 ```cpp
+using RenderPathFactory = std::function<Result<std::unique_ptr<IRenderPath>>(
+    EngineContext& context, const std::string& shaderDir)>;
+
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
     bool enableRendering = true;
+
+    /// Optional render-path factory injected by the caller.
+    /// When null, the built-in config-driven mode is used.
+    RenderPathFactory renderPathFactory;
 };
 ```
 
 - `configPath`: TOML config path. Missing files use defaults; malformed files make `Create()` return `Err`.
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
+- `renderPathFactory`: optional injection point for a custom render path. See **RenderPathFactory contract** below.
+
+### RenderPathFactory Contract
+
+When `renderPathFactory` is set on `ApplicationDesc`, `Application::Create` calls it instead of the built-in mode selection. The contract is strict — no silent fallbacks:
+
+| Factory return | Application::Create result |
+|---|---|
+| `Err(code, msg)` | Propagated as init failure — application creation fails visibly |
+| `Ok(nullptr)` | Converted to `Err(InvalidData)` — external factories must return a valid path or Err |
+| `Ok(ptr)` | Path accepted and owned by Application |
+
+When `renderPathFactory` is **not** set (null), the built-in config-driven mode selection is used:
+
+| Config mode | Result |
+|---|---|
+| `"clear"` | `Ok(nullptr)` — explicit clear-only rendering (game loop uses `ClearAndPresent`) |
+| `"triangle"` | `Ok(TriangleRenderPath)` |
+| `"textured_quad"` | `Ok(TexturedQuadRenderPath)` |
+| `"scene"` | `Ok(ScenePreviewRenderPath)` |
+| anything else | `Err(InvalidData, "Unknown render path mode '...'")` — **no silent clear-only fallback** |
+
+The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
+
+### IRenderPath and EventRouteResult
+
+```cpp
+enum class EventRouteResult : std::uint8_t {
+    PassThrough = 0,
+    Consumed = 1,
+};
+
+class IRenderPath {
+  public:
+    // ... existing interface ...
+
+    /// Route a platform event BEFORE it reaches Input::ApplyEvent.
+    /// Return Consumed to prevent the event entering the global Input system.
+    /// Return PassThrough (or Err) to let normal processing continue.
+    ///
+    /// System events (Quit, WindowClose, WindowFramebufferResize) are NEVER
+    /// passed to HandleEvent — the game loop bypasses Consumed for those.
+    ///
+    /// Default implementation returns PassThrough.
+    virtual auto HandleEvent(EngineContext& engine,
+                             const platform::Event& event) -> Result<EventRouteResult>;
+};
+```
+
+HandleEvent error handling: errors are logged as WARN and treated as PassThrough — the event is never silently dropped.
 
 ### Application
 
@@ -233,7 +290,24 @@ Current `game_loop::Run()` is single-threaded:
 while (!shouldQuit) {
   PollEvents()
   Input.BeginFrame()
-  Apply events and quit/resize handling
+
+  for each event:
+    isSystemEvent = (Quit | WindowClose | WindowFramebufferResize)
+
+    if not isSystemEvent and renderPath exists:
+      result = renderPath.HandleEvent(context, event)
+      if result.IsErr()  → log WARN, treat as PassThrough (no silent drop)
+      if result == Consumed → skip Input.ApplyEvent for this event
+
+    if not consumed:
+      Input.ApplyEvent(event)
+
+    if Quit or WindowClose → shouldQuit = true
+    if not consumed and KeyDown(Escape) → shouldQuit = true
+
+    // Resize always fires regardless of consumed flag:
+    if WindowFramebufferResize → RHI.OnFramebufferResize + renderPath.OnFramebufferResized
+
   Timer.Tick()
 
   if window minimized:
@@ -260,6 +334,14 @@ while (!shouldQuit) {
   DUCT_PROFILE_FRAME()
 }
 ```
+
+### Event Routing Rules
+
+- `HandleEvent` is called **before** `Input.ApplyEvent` for all non-system events.
+- System events (`Quit`, `WindowClose`, `WindowFramebufferResize`) bypass `HandleEvent`; the application always processes them.
+- A `Consumed` result prevents the event from entering the `Input` system and from triggering the `Escape` quit shortcut.
+- `Consumed` cannot suppress `Quit`, `WindowClose`, or `WindowFramebufferResize` — those are unconditional.
+- `HandleEvent` errors are non-fatal: they log at WARN level and fall through to PassThrough.
 
 ### Current loop status
 
