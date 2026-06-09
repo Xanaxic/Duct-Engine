@@ -288,8 +288,9 @@ editor，也不让 editor app 使用 `engine/application/internal/application_in
 
 contract 必须明确：
 
-- `Quit` / `WindowClose` / `WindowFramebufferResize` 是系统事件，Application 必须继续处理；render path 可观察，
-  但不能吞掉关闭与 RHI resize 通知。
+- `Quit` / `WindowClose` / `WindowFramebufferResize` 是系统事件，Application 直接处理，不传给
+  `HandleEvent`；`WindowFramebufferResize` 通过 `IRenderPath::OnFramebufferResized` 通知 render path。
+  关闭事件不走 editor routing，不能被 editor/ImGui 捕获。
 - `KeyDown(Escape)` 只是默认 runtime shortcut。default router 保留现有 Esc 退出行为；editor router 在
   ImGui `WantCaptureKeyboard` 或文本输入焦点为真时可消费 Esc，避免关闭窗口。
 - 对 mouse/key/wheel/text/content-scale 等输入事件，router 在 `Input.ApplyEvent()` 前返回是否 `Consumed`；
