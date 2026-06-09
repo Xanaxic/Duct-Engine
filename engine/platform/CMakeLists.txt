@@ -1,16 +1,25 @@
-add_library(duct_platform STATIC
+set(DUCT_PLATFORM_SOURCES
     platform.cpp
     timer.cpp
     event.cpp
     input.cpp
     sdl3/sdl3_event_converter.cpp
+)
+
+set(DUCT_PLATFORM_HEADERS
     platform.h
     event.h
     window.h
+    vulkan_surface.h
     timer.h
     input.h
     sdl3/sdl3_platform.h
     sdl3/sdl3_event_converter.h
+)
+
+add_library(duct_platform STATIC
+    ${DUCT_PLATFORM_SOURCES}
+    ${DUCT_PLATFORM_HEADERS}
 )
 
 find_package(SDL3 CONFIG REQUIRED)
@@ -26,17 +35,12 @@ target_link_libraries(duct_platform PRIVATE SDL3::SDL3)
 duct_set_target_warnings(duct_platform)
 duct_target_precompiled_headers(duct_platform)
 
+duct_sources_depend_on_headers(
+    SOURCES ${DUCT_PLATFORM_SOURCES}
+    HEADERS ${DUCT_PLATFORM_ABI_HEADERS}
+)
+
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
-    platform.cpp
-    timer.cpp
-    event.cpp
-    input.cpp
-    sdl3/sdl3_event_converter.cpp
-    platform.h
-    event.h
-    window.h
-    timer.h
-    input.h
-    sdl3/sdl3_platform.h
-    sdl3/sdl3_event_converter.h
+    ${DUCT_PLATFORM_SOURCES}
+    ${DUCT_PLATFORM_HEADERS}
 )

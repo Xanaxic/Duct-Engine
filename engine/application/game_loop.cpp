@@ -27,7 +27,12 @@ auto Run(Application& app) -> Result<void> {
         DUCT_PROFILE_SCOPE("Frame");
 
         // Poll platform events.
-        impl->platform_.PollEvents();
+        auto pollResult = impl->platform_.PollEvents();
+        if (pollResult.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory, "PollEvents error: %.*s",
+                          static_cast<int>(pollResult.GetMessage().size()),
+                          pollResult.GetMessage().data());
+        }
         impl->input_.BeginFrame();
 
         for (const platform::Event& event : impl->platform_.GetEvents()) {

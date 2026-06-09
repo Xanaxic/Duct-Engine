@@ -1,22 +1,30 @@
-add_library(duct_application STATIC
+set(DUCT_APPLICATION_SOURCES
     application.cpp
+    event_routing.cpp
+    engine_context.cpp
+    game_loop.cpp
+    render_path.cpp
+    scene_preview_render_path.cpp
+    textured_quad_render_path.cpp
+    triangle_render_path.cpp
+)
+
+set(DUCT_APPLICATION_HEADERS
     application.h
     create_render_path.h
     event_routing.h
-    event_routing.cpp
     internal/application_internal.h
     engine_context.h
-    engine_context.cpp
     game_loop.h
-    game_loop.cpp
     render_path.h
-    render_path.cpp
     scene_preview_render_path.h
-    scene_preview_render_path.cpp
     textured_quad_render_path.h
-    textured_quad_render_path.cpp
     triangle_render_path.h
-    triangle_render_path.cpp
+)
+
+add_library(duct_application STATIC
+    ${DUCT_APPLICATION_SOURCES}
+    ${DUCT_APPLICATION_HEADERS}
 )
 
 target_include_directories(duct_application PUBLIC
@@ -53,23 +61,12 @@ target_link_libraries(duct_application PRIVATE
 duct_set_target_warnings(duct_application)
 duct_target_precompiled_headers(duct_application)
 
+duct_sources_depend_on_headers(
+    SOURCES ${DUCT_APPLICATION_SOURCES}
+    HEADERS ${DUCT_PLATFORM_ABI_HEADERS}
+)
+
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
-    application.cpp
-    application.h
-    create_render_path.h
-    event_routing.h
-    event_routing.cpp
-    internal/application_internal.h
-    engine_context.h
-    engine_context.cpp
-    game_loop.h
-    game_loop.cpp
-    render_path.h
-    render_path.cpp
-    scene_preview_render_path.h
-    scene_preview_render_path.cpp
-    textured_quad_render_path.h
-    textured_quad_render_path.cpp
-    triangle_render_path.h
-    triangle_render_path.cpp
+    ${DUCT_APPLICATION_SOURCES}
+    ${DUCT_APPLICATION_HEADERS}
 )

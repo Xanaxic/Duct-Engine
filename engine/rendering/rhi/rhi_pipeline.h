@@ -45,6 +45,56 @@ struct DepthStencilState {
     Format depthAttachmentFormat = Format::Undefined;
 };
 
+// Blend factor for color/alpha blend equations.
+enum class BlendFactor : std::uint8_t {
+    Zero,
+    One,
+    SrcAlpha,
+    OneMinusSrcAlpha,
+    DstAlpha,
+    OneMinusDstAlpha,
+    SrcColor,
+    OneMinusSrcColor,
+    DstColor,
+    OneMinusDstColor,
+};
+
+// Blend operation for color/alpha blend equations.
+enum class BlendOp : std::uint8_t {
+    Add,
+    Subtract,
+    ReverseSubtract,
+    Min,
+    Max,
+};
+
+// Per-attachment color blend state.
+// Default: blendEnable = false (no blending, same behavior as before this field was added).
+struct ColorBlendState {
+    bool blendEnable = false;
+    BlendFactor srcColorBlendFactor = BlendFactor::One;
+    BlendFactor dstColorBlendFactor = BlendFactor::Zero;
+    BlendOp colorBlendOp = BlendOp::Add;
+    BlendFactor srcAlphaBlendFactor = BlendFactor::One;
+    BlendFactor dstAlphaBlendFactor = BlendFactor::Zero;
+    BlendOp alphaBlendOp = BlendOp::Add;
+
+    // Standard alpha blend preset:
+    //   srcColor = SrcAlpha, dstColor = OneMinusSrcAlpha, colorOp = Add
+    //   srcAlpha = One,      dstAlpha = OneMinusSrcAlpha, alphaOp  = Add
+    [[nodiscard]] static constexpr ColorBlendState AlphaBlend() noexcept {
+        ColorBlendState state;
+        state.blendEnable = true;
+        state.srcColorBlendFactor = BlendFactor::SrcAlpha;
+        state.dstColorBlendFactor = BlendFactor::OneMinusSrcAlpha;
+        state.colorBlendOp = BlendOp::Add;
+        state.srcAlphaBlendFactor = BlendFactor::One;
+        state.dstAlphaBlendFactor = BlendFactor::OneMinusSrcAlpha;
+        state.alphaBlendOp = BlendOp::Add;
+        return state;
+    }
+};
+
 struct GraphicsPipelineDesc {
     ShaderHandle vertexShader{};
     ShaderHandle fragmentShader{};
@@ -53,6 +103,9 @@ struct GraphicsPipelineDesc {
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
     std::span<const VertexBufferLayoutDesc> vertexBuffers{};
     DepthStencilState depthStencil{};
+    // Color blend state for the single color attachment.
+    // Default: blendEnable = false (preserves existing pipeline behavior).
+    ColorBlendState colorBlend{};
     const char* debugName = nullptr;
 };
 

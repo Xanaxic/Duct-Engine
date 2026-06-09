@@ -267,6 +267,9 @@ struct VulkanDevice::Impl {
     std::uint32_t currentFrameSlot_ = 0;
     std::uint32_t lastSubmittedFrameSlot_ = 0;
     bool frameInProgress_ = false;
+    // Monotonically increasing counter. Incremented on each successful BeginFrame().
+    // Never reset; wraps at 2^64 (no practical concern).
+    std::uint64_t frameSerial_ = 0;
     bool gpuIdle_ = true;
 
     std::unique_ptr<VulkanCommandList> currentCommandList_;
@@ -714,6 +717,7 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
     // signaled fence must remain signaled so the next frame cannot deadlock.
     vkResetFences(impl_->device_, 1, &frameData.inFlightFence);
     impl_->frameInProgress_ = true;
+    ++impl_->frameSerial_;
 
     return Result<void>::Ok();
 }
@@ -1004,6 +1008,25 @@ auto VulkanDevice::GetSwapchain() const -> Result<std::reference_wrapper<const R
                                                                        "Swapchain not available");
     }
     return Result<std::reference_wrapper<const RHISwapchain>>::Ok(std::cref(*impl_->rhiSwapchain_));
+}
+
+// ── GetFrameResourceContext ──────────────────────────────────────
+
+auto VulkanDevice::GetFrameResourceContext() const -> Result<FrameResourceContext> {
+    if (!impl_) {
+        return Result<FrameResourceContext>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (!impl_->frameInProgress_) {
+        return Result<FrameResourceContext>::Err(
+            ErrorCode::InvalidData,
+            "GetFrameResourceContext: no frame in progress. "
+            "Call BeginFrame() before querying the frame-resource context.");
+    }
+    return Result<FrameResourceContext>::Ok(FrameResourceContext{
+        .frameSlot = impl_->currentFrameSlot_,
+        .framesInFlight = impl_->maxFramesInFlight_,
+        .frameSerial = impl_->frameSerial_,
+    });
 }
 
 // ── BeginCommandList ──────────────────────────────────────────────
@@ -1373,6 +1396,8 @@ auto VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     createInfo.depthWriteEnable = desc.depthStencil.depthWriteEnable;
     createInfo.depthCompareOp = ConvertCompareOp(desc.depthStencil.depthCompareOp);
     createInfo.depthAttachmentFormat = ToVkFormat(desc.depthStencil.depthAttachmentFormat);
+    // Translate color blend state from RHI desc.
+    createInfo.colorBlendAttachment = ToVkColorBlendAttachment(desc.colorBlend);
 
     // width/height are not required by the RHI API — scope and viewport are dynamic state.
     // Use a non-zero dummy for validation (backend requires > 0).

@@ -117,11 +117,26 @@ option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS
     "Require GLSL/SPIR-V validation tools during configure" OFF)
 
 include(CompilerWarnings)
+include(DuctHeaderDependencies)
 include(DuctPrecompiledHeaders)
 include(DuctRuntimeDlls)
 if(DUCT_ENABLE_TESTS)
     include(DuctTests)
 endif()
+
+# MSVC NMake dependency scanning can fail to persist localized /showIncludes output
+# into depfiles on non-English toolchains. Keep layout-sensitive platform headers
+# as explicit object prerequisites for targets that include them.
+set(DUCT_PLATFORM_ABI_HEADERS
+    "${PROJECT_SOURCE_DIR}/engine/platform/event.h"
+    "${PROJECT_SOURCE_DIR}/engine/platform/input.h"
+    "${PROJECT_SOURCE_DIR}/engine/platform/platform.h"
+    "${PROJECT_SOURCE_DIR}/engine/platform/timer.h"
+    "${PROJECT_SOURCE_DIR}/engine/platform/vulkan_surface.h"
+    "${PROJECT_SOURCE_DIR}/engine/platform/window.h"
+    "${PROJECT_SOURCE_DIR}/engine/platform/sdl3/sdl3_event_converter.h"
+    "${PROJECT_SOURCE_DIR}/engine/platform/sdl3/sdl3_platform.h"
+)
 
 if(WIN32)
     enable_language(RC)

@@ -185,3 +185,11 @@ duct_add_gtest(duct_test_scene_renderer_visibility
         duct_scene_renderer
     LABELS unit
 )
+
+duct_add_gtest(duct_test_rhi_frame_resource
+    SOURCES test_rhi_frame_resource.cpp
+    LIBS
+        duct_core
+        duct_rhi
+    LABELS unit
+)

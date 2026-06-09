@@ -46,7 +46,14 @@ class Platform {
     auto operator=(const Platform&) -> Platform& = delete;
 
     auto CreateWindow(const WindowDesc& desc) -> Result<Window>;
-    void PollEvents();
+
+    // Poll the OS event queue and convert all pending events.
+    // Returns Err if any event converter failure occurs (e.g. a display-scale event whose scale
+    // query returned 0.0, or a text payload that cannot fit in any TextInputData buffer).
+    // Event queue overflow during conversion is also returned as Err.
+    // On success, GetEvents() returns the converted events for this frame.
+    [[nodiscard]] auto PollEvents() -> Result<void>;
+
     bool ShouldQuit() const noexcept;
 
     // Returns the events accumulated during the last PollEvents() call.

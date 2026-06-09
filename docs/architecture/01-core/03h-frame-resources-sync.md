@@ -46,6 +46,47 @@ standards:
 
 ---
 
+## FrameResourceContext v0 公共合约
+
+`FrameResourceContext` 是 RHI 公共接口暴露的帧资源令牌，定义于 `engine/rendering/rhi/rhi_device.h`。
+
+```
+struct FrameResourceContext {
+    std::uint32_t frameSlot      = 0;  // 当前 frames-in-flight 环形索引 [0, framesInFlight)
+    std::uint32_t framesInFlight = 0;  // 总 frame slot 数（设备创建时协商）
+    std::uint64_t frameSerial    = 0;  // 单调递增帧计数，每次 BeginFrame() 成功后自增
+};
+```
+
+**生命周期合约：**
+
+| 状态 | `GetFrameResourceContext()` 结果 |
+|------|----------------------------------|
+| `BeginFrame()` 成功后 | `Result<FrameResourceContext>::Ok(...)` |
+| `SubmitAndPresent()` 之后 | `Result<FrameResourceContext>::Err(...)` |
+| `AbortFrame()` 之后 | `Result<FrameResourceContext>::Err(...)` |
+| 未调用 `BeginFrame()` 时 | `Result<FrameResourceContext>::Err(...)` |
+
+**设计约束：**
+
+- `FrameResourceContext` 只含 plain values，**不含任何 Vulkan 类型**，不泄漏 `VkDevice`、`VkCommandBuffer` 等 backend 内部句柄。
+- 上层消费方（如 imgui_backend）使用 `frameSlot` 索引其自管理的 per-slot 资源（缓冲区、descriptor set 等），无需读取 backend 私有状态。
+- `frameSerial` 单调递增，从 1 开始（第一次 `BeginFrame()` 后为 1）；上层可以用 serial 判断 frame slot 是否发生轮转（`serial % framesInFlight != lastSerial % framesInFlight`）。
+- backend 不得因 `GetFrameResourceContext()` 产生额外同步原语或 GPU wait。
+
+**frame-slot 所有权规则：**
+
+- frame slot（`currentFrameSlot_`）由 backend 独占管理；上层只能通过 `FrameResourceContext::frameSlot` 读取其当前值。
+- 上层必须在 `BeginFrame()` 返回 Ok 后、在 `SubmitAndPresent()`/`AbortFrame()` 之前查询上下文；查询返回的 `FrameResourceContext` 在此 frame 内保持稳定。
+- 上层不得把 `frameSlot` 用于跨帧的跨帧资源推进逻辑（slot 轮转由 backend 在 `AdvanceFrameSlot()` 中执行）。
+
+**不适用情形：**
+
+- `FrameResourceContext` 不提供 barrier 信息、render-finished semaphore 或 image index；这些仍属 backend 内部细节。
+- 不得用于 transient resource allocation 生命周期（transient 资源由 Frame Graph 管理，不依赖 frame slot 索引）。
+
+---
+
 ## 计划合约
 
 ### 1. Frame Slot 内容

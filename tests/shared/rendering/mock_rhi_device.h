@@ -89,13 +89,17 @@ class MockDevice final : public duct::rhi::RHIDevice {
         supportedDepthFormats_ = std::move(supported);
     }
 
-    auto BeginFrame() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto BeginFrame() -> duct::Result<void> override {
+        frameInProgress_ = true;
+        ++frameSerial_;
+        return duct::Result<void>::Ok();
+    }
 
     auto ClearAndPresent(const duct::rhi::ClearColor&) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
 
-    auto AbortFrame() noexcept -> void override {}
+    auto AbortFrame() noexcept -> void override { frameInProgress_ = false; }
     void WaitIdle() noexcept override {}
     void OnFramebufferResize(std::uint32_t, std::uint32_t) override {}
 
@@ -103,6 +107,20 @@ class MockDevice final : public duct::rhi::RHIDevice {
         -> duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>> override {
         return duct::Result<std::reference_wrapper<const duct::rhi::RHISwapchain>>::Err(
             duct::ErrorCode::InvalidData, "mock: no swapchain");
+    }
+
+    [[nodiscard]] auto GetFrameResourceContext() const
+        -> duct::Result<duct::rhi::FrameResourceContext> override {
+        if (!frameInProgress_) {
+            return duct::Result<duct::rhi::FrameResourceContext>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: GetFrameResourceContext called outside of active frame");
+        }
+        return duct::Result<duct::rhi::FrameResourceContext>::Ok(duct::rhi::FrameResourceContext{
+            .frameSlot = currentFrameSlot_,
+            .framesInFlight = framesInFlight_,
+            .frameSerial = frameSerial_,
+        });
     }
 
     [[nodiscard]] auto BeginCommandList() -> duct::Result<duct::rhi::RHICommandList*> override {
@@ -371,6 +389,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void DestroyGraphicsPipeline(duct::rhi::PipelineHandle) noexcept override {}
 
     [[nodiscard]] auto SubmitAndPresent(duct::rhi::RHICommandList&) -> duct::Result<void> override {
+        frameInProgress_ = false;
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "mock");
     }
 
@@ -449,6 +468,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailWriteOnCall(std::size_t index) { failWriteOnCall_ = index; }
     void SetFailCopyOnCall(std::size_t index) { failCopyOnCall_ = index; }
 
+    // Test configuration: set frames-in-flight count and initial frame slot.
+    void SetFrameConfig(std::uint32_t framesInFlight, std::uint32_t currentFrameSlot = 0) {
+        framesInFlight_ = framesInFlight;
+        currentFrameSlot_ = currentFrameSlot;
+    }
+
   private:
     std::vector<MockBuffer> buffers_{};
     std::vector<MockTexture> textures_{};
@@ -487,6 +512,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::size_t copyToTextureCount_ = 0;
     std::size_t updateDescriptorSetCount_ = 0;
     std::size_t allocateDescriptorSetCount_ = 0;
+
+    // Frame-resource tracking — used by GetFrameResourceContext().
+    bool frameInProgress_ = false;
+    std::uint32_t currentFrameSlot_ = 0;
+    std::uint32_t framesInFlight_ = 2;
+    std::uint64_t frameSerial_ = 0;
 };
 
 } // namespace duct::tests::rendering

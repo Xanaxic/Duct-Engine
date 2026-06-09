@@ -871,6 +871,62 @@ IPlatformBackend (接口):
 
 > **按照 error-policy.md 规范，所有可能失败的初始化、创建、加载操作返回 `Result<T>`。状态查询类 API 保留 `bool`。**
 
+### E1-A 实装的 public contract（当前代码实际存在）
+
+以下是 E1-A batch 落地后、`engine/platform/` 下已实际存在的 public API；上面接口摘要为设计意图，
+以本节为准（已核实代码）：
+
+```cpp
+// ── EventType（event.h）──────────────────────────────────────────
+// 新增于 E1-A：
+EventType::TextInput                   // UTF-8 文本输入
+EventType::WindowDisplayScaleChanged   // 显示缩放变化
+
+// ── TextInputData（POD，event.h）───────────────────────────────────
+struct TextInputData {
+    static constexpr uint8_t kMaxUtf8Bytes = 32;
+    char utf8[32] = {};      // 有效 UTF-8 字节（固定缓冲，非指针）
+    uint8_t length = 0;      // 有效字节数，永远 <= kMaxUtf8Bytes
+};
+// 长文本按 code-point 边界拆成多个 TextInput event；禁止拆半个 code point；禁止静默截断。
+
+// ── WindowDisplayScaleData（POD，event.h）──────────────────────────
+struct WindowDisplayScaleData {
+    float scale = 1.0f;
+};
+// SDL_GetWindowDisplayScale() 返回 0.0f 时 → 转换器返回 Err，不产生事件。
+
+// ── SDL event converter（sdl3/sdl3_event_converter.h）──────────────
+// 从单输出 bool 改为 0..N 输出 + Result<void>：
+Result<void> ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents);
+// unsupported event → 0 outputs, Ok()
+// SDL_EVENT_TEXT_INPUT  → 1..N TextInput events (split on code-point boundary)
+// SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED → 1 event if scale != 0.0f, else Err
+
+// ── Platform::PollEvents()（platform.h）────────────────────────────
+Result<void> PollEvents();
+// 转换器 Err 和 event queue overflow 均作为显式 Err 返回，不再 warn-and-drop。
+// Quit/WindowClose 检测在 push 失败时也能进行（quit state 先于 push 更新）。
+
+// ── Window 文本输入生命周期（window.h）─────────────────────────────
+Result<void> SetTextInputEnabled(bool enabled);   // SDL_StartTextInput / StopTextInput
+bool         IsTextInputEnabled() const noexcept;  // SDL_TextInputActive
+Result<void> SetTextInputArea(const TextInputRect& rect, int32_t cursorPos);
+                                                   // SDL_SetTextInputArea；逻辑坐标
+// SDL 失败 → Err；未初始化 Window → Err
+
+// ── Window 显示缩放查询（window.h）──────────────────────────────────
+Result<float> GetDisplayScale() const;
+// SDL_GetWindowDisplayScale() == 0.0f → Err（不静默返回 1.0f）
+
+// ── TextInputRect（window.h，POD）───────────────────────────────────
+struct TextInputRect {
+    int32_t x = 0, y = 0, width = 0, height = 0;  // SDL 窗口逻辑坐标
+};
+```
+
+**坐标说明**：`SetTextInputArea` 使用 SDL window/logical 坐标（逻辑像素），与 `GetLogicalSize()` 的坐标系一致。ImGui 后端（E1-C）在把光标位置传给此 API 前，需要除以 `DisplayFramebufferScale`（= framebuffer / logical）做换算。
+
 ```
 // ═══════════════════════════════════════════
 // 生命周期

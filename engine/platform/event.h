@@ -20,6 +20,11 @@ enum class EventType : std::uint8_t {
     MouseButtonDown,
     MouseButtonUp,
     MouseWheel,
+    // Text input: one or more UTF-8 code points typed by the user.
+    // SDL text input must be enabled first via Window::SetTextInputEnabled(true).
+    TextInput,
+    // Window display/content scale changed (e.g. window moved to a different DPI monitor).
+    WindowDisplayScaleChanged,
 };
 
 struct WindowResizeData {
@@ -58,6 +63,22 @@ struct MouseWheelData {
     float dy = 0.0f;
 };
 
+// UTF-8 text input from SDL_EVENT_TEXT_INPUT.
+// The text is stored as a bounded fixed buffer.  When SDL delivers text that
+// exceeds kMaxUtf8Bytes bytes the converter splits it across multiple TextInput
+// events on code-point boundaries — never splitting a multi-byte sequence.
+struct TextInputData {
+    static constexpr std::uint8_t kMaxUtf8Bytes = 32;
+    char utf8[kMaxUtf8Bytes] = {};
+    std::uint8_t length = 0; // valid bytes in utf8[], always <= kMaxUtf8Bytes
+};
+
+// Emitted when SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED fires for a window, or
+// when the initial display scale is queried at startup.
+struct WindowDisplayScaleData {
+    float scale = 1.0f;
+};
+
 struct Event {
     EventType type = EventType::Quit;
     std::uint32_t windowId = 0;
@@ -70,6 +91,8 @@ struct Event {
         MouseMoveData mouseMove;
         MouseButtonData mouseButton;
         MouseWheelData mouseWheel;
+        TextInputData textInput;
+        WindowDisplayScaleData windowDisplayScale;
 
         Data() : windowResize{} {}
     } data;

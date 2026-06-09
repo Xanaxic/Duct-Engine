@@ -148,7 +148,7 @@ standards:
 - **PSO 状态封装**：
     - `RasterizationState`：剔除模式（None, Front, Back）、多边形模式（Fill, Line）、线宽。
     - `DepthStencilState`：深度测试开关、深度写入、比较函数（Less, Equal, etc.）。
-    - `BlendState`：混合因子、混合操作、颜色掩码。
+    - `ColorBlendState`（v0 已实现，见下节）：单 color attachment 混合状态。
     - `MultisampleState`：采样数、Alpha-to-Coverage 开关。
 - **特化常量 (Specialization Constants)**：
     - 允许在创建管线时注入常量值（如最大光源数、是否开启阴影）。
@@ -158,6 +158,32 @@ standards:
     - 未来 cache key 必须包含 shader bytecode hash、reflection layout hash、render target formats、fixed function state、feature profile 和 engine ABI version。
     - Driver pipeline cache blob 只作为 backend/runtime 性能缓存，不是资产数据库或跨设备稳定数据。
     - 详见 `03f-pipeline-cache.md`。
+
+#### 1.6.1 ColorBlendState 公共合约 (v0)
+
+`GraphicsPipelineDesc` 中的 `colorBlend` 字段控制单 color attachment 的混合状态，定义于 `engine/rendering/rhi/rhi_pipeline.h`。
+
+```
+struct ColorBlendState {
+    bool blendEnable = false;           // 默认禁用，保持现有 pipeline 行为不变
+    BlendFactor srcColorBlendFactor;    // 默认 One
+    BlendFactor dstColorBlendFactor;    // 默认 Zero
+    BlendOp     colorBlendOp;          // 默认 Add
+    BlendFactor srcAlphaBlendFactor;    // 默认 One
+    BlendFactor dstAlphaBlendFactor;    // 默认 Zero
+    BlendOp     alphaBlendOp;          // 默认 Add
+
+    static constexpr ColorBlendState AlphaBlend() noexcept;  // 标准预混合
+};
+```
+
+**关键契约：**
+
+- 默认值 `ColorBlendState{}` 等价于 `blendEnable = false`，不影响任何已有 pipeline。
+- `AlphaBlend()` 预设：`srcColor=SrcAlpha, dstColor=OneMinusSrcAlpha, colorOp=Add, srcAlpha=One, dstAlpha=OneMinusSrcAlpha, alphaOp=Add`。此预设等价于标准 Porter-Duff "over" 操作（src 在 dst 之上的 premultiplied alpha 兼容混合）。
+- `ColorBlendState` 仅包含 backend-neutral 枚举与 bool，**不含任何 Vulkan 类型**。Vulkan mapping（`VkPipelineColorBlendAttachmentState`）全部在 backend-private `vk_common.h::ToVkColorBlendAttachment()` 中完成，不暴露于公共 RHI 接口。
+- colorWriteMask 恒为 RGBA 全通道写入；v0 不支持 per-channel mask 控制。
+- 当前 v0 仅支持单 color attachment。multi-attachment 混合状态为未来扩展目标。
 
 #### 1.7 命令录制 (Command Recording)
 - **命令池管理**：

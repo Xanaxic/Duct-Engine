@@ -53,6 +53,7 @@ class VulkanDevice final : public RHIDevice {
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
     [[nodiscard]] auto GetSwapchain() const
         -> Result<std::reference_wrapper<const RHISwapchain>> override;
+    [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext> override;
     [[nodiscard]] auto BeginCommandList() -> Result<RHICommandList*> override;
 
     // ── Resource creation ────────────────────────────────────────

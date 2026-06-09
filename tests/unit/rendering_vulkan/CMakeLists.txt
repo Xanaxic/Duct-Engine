@@ -21,3 +21,11 @@ duct_add_gtest(duct_test_vulkan_swapchain_status
         duct_rhi_vulkan
     LABELS "unit;vulkan"
 )
+
+duct_add_gtest(duct_test_rhi_blend
+    SOURCES test_rhi_blend.cpp
+    LIBS
+        duct_core
+        duct_rhi_vulkan
+    LABELS "unit;vulkan"
+)

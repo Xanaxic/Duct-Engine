@@ -10,6 +10,15 @@ namespace duct::platform {
 
 class Platform;
 
+// Axis-aligned rectangle in SDL window/logical coordinates (logical pixels).
+// Used for SetTextInputArea to position the IME candidate window.
+struct TextInputRect {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+};
+
 class Window {
   public:
     Window() noexcept;
@@ -27,6 +36,30 @@ class Window {
     // Return the native window handle (SDL_Window*) for Vulkan surface creation.
     // This is an opaque pointer — cast to SDL_Window* when using SDL3.
     [[nodiscard]] auto GetNativeHandle() const -> Result<void*>;
+
+    // ── Text-input lifecycle ─────────────────────────────────────────────────
+
+    // Enable or disable SDL text input for this window.
+    // When enabled, SDL_EVENT_TEXT_INPUT events are delivered.
+    // SDL_StartTextInput / SDL_StopTextInput failures are returned as Err.
+    [[nodiscard]] auto SetTextInputEnabled(bool enabled) -> Result<void>;
+
+    // Returns true if SDL text input is currently active for this window
+    // (i.e. SDL_TextInputActive() returns true).
+    [[nodiscard]] bool IsTextInputEnabled() const noexcept;
+
+    // Set the IME candidate-window hint area (in SDL window/logical coordinates).
+    // cursorPos is the text cursor position within the rect (also logical).
+    // SDL_SetTextInputArea failure is returned as Err.
+    [[nodiscard]] auto SetTextInputArea(const TextInputRect& rect,
+                                        std::int32_t cursorPos) -> Result<void>;
+
+    // ── Display / content scale ──────────────────────────────────────────────
+
+    // Query the current display/content scale for this window.
+    // Returns Err if SDL returns 0.0f (meaning the scale could not be determined).
+    // Never silently returns 1.0f for an error condition.
+    [[nodiscard]] auto GetDisplayScale() const -> Result<float>;
 
   private:
     struct Impl;

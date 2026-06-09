@@ -633,7 +633,7 @@ auto RunTexturedQuadIntegration() -> int {
 
     while (framesRendered < kTargetFrames) {
         // Pump events (so window can be closed).
-        platform.PollEvents();
+        (void)platform.PollEvents(); // errors are non-fatal in smoke tests
         for (const auto& event : platform.GetEvents()) {
             if (event.type == duct::platform::EventType::WindowClose) {
                 std::printf("[SKIP] Window closed before completing GPU frames.\n");

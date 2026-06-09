@@ -27,6 +27,24 @@ enum class Backend : std::uint8_t {
 
 class RHISwapchain;
 
+// Frame-resource context: plain-value token valid only between a successful BeginFrame()
+// and the matching SubmitAndPresent() or AbortFrame() call.
+// Upper layers (e.g. imgui_backend) use this to index per-frame-slot resources without
+// reading backend-private Vulkan state.
+struct FrameResourceContext {
+    // Index into the frames-in-flight ring [0, framesInFlight).
+    // Identifies which per-frame slot's resources (buffers, descriptor sets, etc.) are
+    // safe to write for the current frame.
+    std::uint32_t frameSlot = 0;
+
+    // Total number of frames-in-flight slots (matches the value negotiated at device creation).
+    std::uint32_t framesInFlight = 0;
+
+    // Monotonically increasing counter incremented on each successful BeginFrame().
+    // Useful for detecting frame slot reuse and ordering per-frame work.
+    std::uint64_t frameSerial = 0;
+};
+
 class RHIDevice {
   public:
     virtual ~RHIDevice() = default;
@@ -65,6 +83,12 @@ class RHIDevice {
     // Access the swapchain (for querying properties).
     [[nodiscard]] virtual auto GetSwapchain() const
         -> Result<std::reference_wrapper<const RHISwapchain>> = 0;
+
+    // Query the current frame-resource context.
+    // Valid ONLY between a successful BeginFrame() and the matching SubmitAndPresent() or
+    // AbortFrame(). Returns Err if called outside that window.
+    [[nodiscard]] virtual auto GetFrameResourceContext() const
+        -> Result<FrameResourceContext> = 0;
 
     // Create a command list for the current frame.
     // The command list borrows the current frame's command buffer.

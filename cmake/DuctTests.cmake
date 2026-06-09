@@ -26,6 +26,14 @@ function(duct_add_gtest target_name)
         GTest::gtest_main
     )
 
+    if(("duct_platform" IN_LIST DUCT_TEST_LIBS OR "duct_application" IN_LIST DUCT_TEST_LIBS)
+       AND DEFINED DUCT_PLATFORM_ABI_HEADERS)
+        duct_sources_depend_on_headers(
+            SOURCES ${DUCT_TEST_SOURCES}
+            HEADERS ${DUCT_PLATFORM_ABI_HEADERS}
+        )
+    endif()
+
     duct_set_target_warnings(${target_name})
     duct_copy_runtime_dlls(${target_name})
 

@@ -334,6 +334,7 @@ When `ON`, missing shader validation tools are a **configure-time fatal error**.
 
 ```cmake
 include(CompilerWarnings)
+include(DuctHeaderDependencies)
 include(DuctPrecompiledHeaders)
 include(DuctRuntimeDlls)
 if(DUCT_ENABLE_TESTS)
@@ -666,6 +667,11 @@ cmake --preset clangd
 Windows local builds can fail in ways that leave `cmake`, `ninja`, `cl`, or `ctest` silent for
 minutes. In the current Codex/PowerShell environment, Ninja can stall before it even spawns the
 first child command; the Windows agent verification path therefore uses `debug-vcpkg-nmake`.
+
+On localized MSVC installations, NMake/CMake `/showIncludes` depfiles may fail to persist header
+dependencies even though `cl` prints the include lines. Layout-sensitive Platform public headers are
+therefore also wired into relevant object rules through `DuctHeaderDependencies.cmake`; this prevents
+stale-object ABI mismatches when `engine/platform/event.h` or related Platform headers change.
 
 Use `tools/run_with_watchdog.ps1` for agent-driven verification and for any local command where
 silence should be treated as a hang. The wrapper emits heartbeat output, writes stdout/stderr logs
@@ -1204,6 +1210,7 @@ Each public header MUST be self-contained (no implicit includes).
 | Separate engine and game repositories | Engine versioned independently, games do not pollute engine code |
 | Flat directory structure (no deep nesting) | Fast file location, IDE-friendly |
 | Ninja generator by default, NMake for Windows agent fallback | Ninja remains the standard fast generator; `debug-vcpkg-nmake` is the stable no-silent-hang fallback for local agent verification |
+| Explicit Platform header object dependencies under CMake | Localized MSVC `/showIncludes` output can leave NMake depfiles empty; Platform ABI headers are explicit object prerequisites for Platform consumers to avoid stale object ABI mismatches |
 | Configure-time try-compile uses static libraries | Avoids silent MSVC executable-link probes during CMake compiler detection; real executable links are still verified by normal build targets |
 | MSVC Debug info uses embedded `/Z7` under Ninja | Avoids `mspdbsrv.exe` hangs in local Debug/RelWithDebInfo builds while preserving debuggable symbols; older CMake versions get an explicit `/Z7` fallback |
 | C++20 module scanning disabled | The project uses C++20 language features but not C++20 modules; disabling scanner avoids unnecessary MSVC/Ninja dependency-scan steps and silent local build stalls |

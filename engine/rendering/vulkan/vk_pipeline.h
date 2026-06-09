@@ -73,6 +73,8 @@ class VulkanGraphicsPipeline {
         bool depthWriteEnable = false;
         VkCompareOp depthCompareOp = VK_COMPARE_OP_LESS;
         VkFormat depthAttachmentFormat = VK_FORMAT_UNDEFINED;
+        // Color blend state — default: no blending.
+        VkPipelineColorBlendAttachmentState colorBlendAttachment{};
         const char* debugName = nullptr;
     };
 

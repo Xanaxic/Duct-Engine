@@ -4,6 +4,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_types.h"
@@ -317,6 +318,66 @@ PipelineStageForLayout2(VkImageLayout layout) noexcept {
         return VK_COMPARE_OP_ALWAYS;
     }
     return VK_COMPARE_OP_NEVER;
+}
+
+// Convert RHI BlendFactor to VkBlendFactor.
+[[nodiscard]] inline VkBlendFactor ToVkBlendFactor(BlendFactor factor) noexcept {
+    switch (factor) {
+    case BlendFactor::Zero:
+        return VK_BLEND_FACTOR_ZERO;
+    case BlendFactor::One:
+        return VK_BLEND_FACTOR_ONE;
+    case BlendFactor::SrcAlpha:
+        return VK_BLEND_FACTOR_SRC_ALPHA;
+    case BlendFactor::OneMinusSrcAlpha:
+        return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    case BlendFactor::DstAlpha:
+        return VK_BLEND_FACTOR_DST_ALPHA;
+    case BlendFactor::OneMinusDstAlpha:
+        return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    case BlendFactor::SrcColor:
+        return VK_BLEND_FACTOR_SRC_COLOR;
+    case BlendFactor::OneMinusSrcColor:
+        return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+    case BlendFactor::DstColor:
+        return VK_BLEND_FACTOR_DST_COLOR;
+    case BlendFactor::OneMinusDstColor:
+        return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+    }
+    return VK_BLEND_FACTOR_ZERO;
+}
+
+// Convert RHI BlendOp to VkBlendOp.
+[[nodiscard]] inline VkBlendOp ToVkBlendOp(BlendOp op) noexcept {
+    switch (op) {
+    case BlendOp::Add:
+        return VK_BLEND_OP_ADD;
+    case BlendOp::Subtract:
+        return VK_BLEND_OP_SUBTRACT;
+    case BlendOp::ReverseSubtract:
+        return VK_BLEND_OP_REVERSE_SUBTRACT;
+    case BlendOp::Min:
+        return VK_BLEND_OP_MIN;
+    case BlendOp::Max:
+        return VK_BLEND_OP_MAX;
+    }
+    return VK_BLEND_OP_ADD;
+}
+
+// Build a VkPipelineColorBlendAttachmentState from a RHI ColorBlendState.
+[[nodiscard]] inline VkPipelineColorBlendAttachmentState
+ToVkColorBlendAttachment(const ColorBlendState& blend) noexcept {
+    VkPipelineColorBlendAttachmentState state{};
+    state.blendEnable = blend.blendEnable ? VK_TRUE : VK_FALSE;
+    state.srcColorBlendFactor = ToVkBlendFactor(blend.srcColorBlendFactor);
+    state.dstColorBlendFactor = ToVkBlendFactor(blend.dstColorBlendFactor);
+    state.colorBlendOp = ToVkBlendOp(blend.colorBlendOp);
+    state.srcAlphaBlendFactor = ToVkBlendFactor(blend.srcAlphaBlendFactor);
+    state.dstAlphaBlendFactor = ToVkBlendFactor(blend.dstAlphaBlendFactor);
+    state.alphaBlendOp = ToVkBlendOp(blend.alphaBlendOp);
+    state.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    return state;
 }
 
 } // namespace duct::rhi::vulkan

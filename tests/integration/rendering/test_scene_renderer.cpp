@@ -282,7 +282,7 @@ auto RunSceneRendererIntegration() -> int {
     auto scenePath = std::move(scenePathResult).Unwrap();
 
     for (int frame = 0; frame < 2; ++frame) {
-        platform.PollEvents();
+        (void)platform.PollEvents(); // errors are non-fatal in smoke tests
 
         auto beginResult = device->BeginFrame();
         if (beginResult.IsErr()) {

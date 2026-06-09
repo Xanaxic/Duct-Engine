@@ -61,6 +61,10 @@ TEST(PlatformTypes, MigratedCases) {
         (void)t;
         t = duct::platform::EventType::MouseWheel;
         (void)t;
+        t = duct::platform::EventType::TextInput;
+        (void)t;
+        t = duct::platform::EventType::WindowDisplayScaleChanged;
+        (void)t;
     }
 
     // Test 5: Event struct default initialization
@@ -114,5 +118,12 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(window.GetLogicalSize().IsErr());
         EXPECT_TRUE(window.GetFramebufferSize().IsErr());
         EXPECT_TRUE(window.IsMinimized() == false);
+        // New text-input lifecycle API also returns errors on uninitialised Window.
+        EXPECT_TRUE(window.SetTextInputEnabled(true).IsErr());
+        EXPECT_TRUE(window.SetTextInputEnabled(false).IsErr());
+        EXPECT_FALSE(window.IsTextInputEnabled());
+        duct::platform::TextInputRect rect{0, 0, 100, 20};
+        EXPECT_TRUE(window.SetTextInputArea(rect, 0).IsErr());
+        EXPECT_TRUE(window.GetDisplayScale().IsErr());
     }
 }

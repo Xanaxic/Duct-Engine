@@ -3,94 +3,271 @@
 
 #include <SDL3/SDL.h>
 
+#include <cstring>
+
 namespace duct::platform::sdl3 {
 
-bool ConvertEvent(const SDL_Event& sdlEvent, Event& outEvent) {
+namespace {
+
+// ---------------------------------------------------------------------------
+// UTF-8 helpers
+// ---------------------------------------------------------------------------
+
+// Returns the number of bytes in the first UTF-8 code point starting at *p,
+// or 0 if the byte sequence is invalid / nul-terminated with 0 length.
+// The function never reads past the given length.
+static std::uint8_t Utf8CodePointBytes(const char* p, std::size_t remaining) {
+    if (remaining == 0)
+        return 0;
+
+    const auto byte = static_cast<std::uint8_t>(*p);
+
+    if (byte == 0)
+        return 0; // NUL terminator
+
+    if ((byte & 0x80u) == 0)
+        return 1; // 0xxxxxxx — ASCII
+
+    if ((byte & 0xE0u) == 0xC0u) { // 110xxxxx — 2-byte
+        if (remaining < 2)
+            return 0; // truncated
+        return 2;
+    }
+    if ((byte & 0xF0u) == 0xE0u) { // 1110xxxx — 3-byte
+        if (remaining < 3)
+            return 0;
+        return 3;
+    }
+    if ((byte & 0xF8u) == 0xF0u) { // 11110xxx — 4-byte
+        if (remaining < 4)
+            return 0;
+        return 4;
+    }
+
+    // Continuation byte or invalid — treat as one byte so we always advance.
+    return 1;
+}
+
+// ---------------------------------------------------------------------------
+// TextInput conversion
+// ---------------------------------------------------------------------------
+
+// Split sdlText (NUL-terminated UTF-8) across one or more TextInput events,
+// each fitting within TextInputData::kMaxUtf8Bytes bytes, never splitting a
+// code point.  Returns Err if the text is empty after NUL-stripping (not an
+// error per se — just produces zero events) or if a code point exceeds the
+// buffer size (cannot be represented, which is an error).
+static auto AppendTextInputEvents(const char* sdlText, std::uint32_t windowId,
+                                  std::vector<Event>& outEvents) -> Result<void> {
+    if (!sdlText)
+        return Result<void>::Ok(); // nothing to do
+
+    const std::size_t totalLen = std::strlen(sdlText);
+    if (totalLen == 0)
+        return Result<void>::Ok();
+
+    constexpr auto kBuf = static_cast<std::size_t>(TextInputData::kMaxUtf8Bytes);
+
+    std::size_t pos = 0;
+    while (pos < totalLen) {
+        // Build one TextInput event covering as many complete code points as fit.
+        Event ev{};
+        ev.type = EventType::TextInput;
+        ev.windowId = windowId;
+
+        std::size_t filled = 0;
+        while (pos < totalLen) {
+            const std::size_t remaining = totalLen - pos;
+            const std::uint8_t cpLen = Utf8CodePointBytes(sdlText + pos, remaining);
+
+            if (cpLen == 0) {
+                // Invalid or truncated sequence — skip one byte to stay safe.
+                ++pos;
+                continue;
+            }
+
+            if (filled + static_cast<std::size_t>(cpLen) > kBuf) {
+                // This code point would overflow the buffer.  Start a new event.
+                if (filled == 0) {
+                    // A single code point larger than kBuf — can never fit.
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "TextInput: a single UTF-8 code point exceeds TextInputData buffer");
+                }
+                break; // flush current event, continue outer loop
+            }
+
+            std::memcpy(ev.data.textInput.utf8 + filled, sdlText + pos, cpLen);
+            filled += cpLen;
+            pos += cpLen;
+        }
+
+        if (filled > 0) {
+            ev.data.textInput.length = static_cast<std::uint8_t>(filled);
+            // utf8 array is zero-initialised by Event{}, so no extra NUL needed.
+            outEvents.push_back(ev);
+        }
+    }
+
+    return Result<void>::Ok();
+}
+
+} // anonymous namespace
+
+// ---------------------------------------------------------------------------
+// Public: ConvertEvent
+// ---------------------------------------------------------------------------
+
+auto ConvertEvent(const SDL_Event& sdlEvent, std::vector<Event>& outEvents) -> Result<void> {
     switch (sdlEvent.type) {
-    case SDL_EVENT_QUIT:
-        outEvent.type = EventType::Quit;
-        outEvent.windowId = 0;
-        return true;
+    case SDL_EVENT_QUIT: {
+        Event ev{};
+        ev.type = EventType::Quit;
+        ev.windowId = 0;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-        outEvent.type = EventType::WindowClose;
-        outEvent.windowId = sdlEvent.window.windowID;
-        return true;
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED: {
+        Event ev{};
+        ev.type = EventType::WindowClose;
+        ev.windowId = sdlEvent.window.windowID;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_WINDOW_RESIZED:
-        outEvent.type = EventType::WindowResize;
-        outEvent.windowId = sdlEvent.window.windowID;
-        outEvent.data.windowResize.width = static_cast<std::uint32_t>(sdlEvent.window.data1);
-        outEvent.data.windowResize.height = static_cast<std::uint32_t>(sdlEvent.window.data2);
-        return true;
+    case SDL_EVENT_WINDOW_RESIZED: {
+        Event ev{};
+        ev.type = EventType::WindowResize;
+        ev.windowId = sdlEvent.window.windowID;
+        ev.data.windowResize.width = static_cast<std::uint32_t>(sdlEvent.window.data1);
+        ev.data.windowResize.height = static_cast<std::uint32_t>(sdlEvent.window.data2);
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-        outEvent.type = EventType::WindowFramebufferResize;
-        outEvent.windowId = sdlEvent.window.windowID;
-        outEvent.data.windowFramebufferResize.width =
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
+        Event ev{};
+        ev.type = EventType::WindowFramebufferResize;
+        ev.windowId = sdlEvent.window.windowID;
+        ev.data.windowFramebufferResize.width =
             static_cast<std::uint32_t>(sdlEvent.window.data1);
-        outEvent.data.windowFramebufferResize.height =
+        ev.data.windowFramebufferResize.height =
             static_cast<std::uint32_t>(sdlEvent.window.data2);
-        return true;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_WINDOW_FOCUS_GAINED:
-        outEvent.type = EventType::WindowFocus;
-        outEvent.windowId = sdlEvent.window.windowID;
-        outEvent.data.windowFocus.gained = true;
-        return true;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED: {
+        Event ev{};
+        ev.type = EventType::WindowFocus;
+        ev.windowId = sdlEvent.window.windowID;
+        ev.data.windowFocus.gained = true;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_WINDOW_FOCUS_LOST:
-        outEvent.type = EventType::WindowFocus;
-        outEvent.windowId = sdlEvent.window.windowID;
-        outEvent.data.windowFocus.gained = false;
-        return true;
+    case SDL_EVENT_WINDOW_FOCUS_LOST: {
+        Event ev{};
+        ev.type = EventType::WindowFocus;
+        ev.windowId = sdlEvent.window.windowID;
+        ev.data.windowFocus.gained = false;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_KEY_DOWN:
-        outEvent.type = EventType::KeyDown;
-        outEvent.windowId = sdlEvent.key.windowID;
-        outEvent.data.key.key = sdlEvent.key.key;
-        outEvent.data.key.mods = sdlEvent.key.mod;
-        outEvent.data.key.repeat = sdlEvent.key.repeat;
-        return true;
+    case SDL_EVENT_KEY_DOWN: {
+        Event ev{};
+        ev.type = EventType::KeyDown;
+        ev.windowId = sdlEvent.key.windowID;
+        ev.data.key.key = sdlEvent.key.key;
+        ev.data.key.mods = sdlEvent.key.mod;
+        ev.data.key.repeat = sdlEvent.key.repeat;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_KEY_UP:
-        outEvent.type = EventType::KeyUp;
-        outEvent.windowId = sdlEvent.key.windowID;
-        outEvent.data.key.key = sdlEvent.key.key;
-        outEvent.data.key.mods = sdlEvent.key.mod;
-        outEvent.data.key.repeat = false;
-        return true;
+    case SDL_EVENT_KEY_UP: {
+        Event ev{};
+        ev.type = EventType::KeyUp;
+        ev.windowId = sdlEvent.key.windowID;
+        ev.data.key.key = sdlEvent.key.key;
+        ev.data.key.mods = sdlEvent.key.mod;
+        ev.data.key.repeat = false;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_MOUSE_MOTION:
-        outEvent.type = EventType::MouseMove;
-        outEvent.windowId = sdlEvent.motion.windowID;
-        outEvent.data.mouseMove.x = sdlEvent.motion.x;
-        outEvent.data.mouseMove.y = sdlEvent.motion.y;
-        outEvent.data.mouseMove.dx = sdlEvent.motion.xrel;
-        outEvent.data.mouseMove.dy = sdlEvent.motion.yrel;
-        return true;
+    case SDL_EVENT_MOUSE_MOTION: {
+        Event ev{};
+        ev.type = EventType::MouseMove;
+        ev.windowId = sdlEvent.motion.windowID;
+        ev.data.mouseMove.x = sdlEvent.motion.x;
+        ev.data.mouseMove.y = sdlEvent.motion.y;
+        ev.data.mouseMove.dx = sdlEvent.motion.xrel;
+        ev.data.mouseMove.dy = sdlEvent.motion.yrel;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        outEvent.type = EventType::MouseButtonDown;
-        outEvent.windowId = sdlEvent.button.windowID;
-        outEvent.data.mouseButton.button = sdlEvent.button.button;
-        return true;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+        Event ev{};
+        ev.type = EventType::MouseButtonDown;
+        ev.windowId = sdlEvent.button.windowID;
+        ev.data.mouseButton.button = sdlEvent.button.button;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_MOUSE_BUTTON_UP:
-        outEvent.type = EventType::MouseButtonUp;
-        outEvent.windowId = sdlEvent.button.windowID;
-        outEvent.data.mouseButton.button = sdlEvent.button.button;
-        return true;
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+        Event ev{};
+        ev.type = EventType::MouseButtonUp;
+        ev.windowId = sdlEvent.button.windowID;
+        ev.data.mouseButton.button = sdlEvent.button.button;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
-    case SDL_EVENT_MOUSE_WHEEL:
-        outEvent.type = EventType::MouseWheel;
-        outEvent.windowId = sdlEvent.wheel.windowID;
-        outEvent.data.mouseWheel.dx = sdlEvent.wheel.x;
-        outEvent.data.mouseWheel.dy = sdlEvent.wheel.y;
-        return true;
+    case SDL_EVENT_MOUSE_WHEEL: {
+        Event ev{};
+        ev.type = EventType::MouseWheel;
+        ev.windowId = sdlEvent.wheel.windowID;
+        ev.data.mouseWheel.dx = sdlEvent.wheel.x;
+        ev.data.mouseWheel.dy = sdlEvent.wheel.y;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
+
+    case SDL_EVENT_TEXT_INPUT:
+        // May produce multiple TextInput events if the text is long.
+        return AppendTextInputEvents(sdlEvent.text.text, sdlEvent.text.windowID, outEvents);
+
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: {
+        // SDL does not embed the new scale value directly in the window event
+        // data fields — we query it explicitly.
+        SDL_Window* sdlWin =
+            SDL_GetWindowFromID(sdlEvent.window.windowID);
+        const float scale = sdlWin ? SDL_GetWindowDisplayScale(sdlWin) : 0.0f;
+
+        // A scale of 0.0f means SDL could not determine the value; treat as error
+        // so callers can handle it explicitly rather than silently using 1.0.
+        if (scale == 0.0f) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "WindowDisplayScaleChanged: SDL_GetWindowDisplayScale returned 0.0");
+        }
+
+        Event ev{};
+        ev.type = EventType::WindowDisplayScaleChanged;
+        ev.windowId = sdlEvent.window.windowID;
+        ev.data.windowDisplayScale.scale = scale;
+        outEvents.push_back(ev);
+        return Result<void>::Ok();
+    }
 
     default:
-        return false;
+        // Unsupported SDL event type — produce zero output events (not an error).
+        return Result<void>::Ok();
     }
 }
 

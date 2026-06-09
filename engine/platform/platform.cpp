@@ -11,6 +11,9 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+#include <string>
+#include <vector>
+
 namespace duct::platform {
 
 // ── Platform::Impl ──────────────────────────────────────────────
@@ -99,30 +102,64 @@ auto Platform::CreateWindow(const WindowDesc& desc) -> Result<Window> {
     return Result<Window>::Ok(Window(std::move(windowImpl)));
 }
 
-void Platform::PollEvents() {
+auto Platform::PollEvents() -> Result<void> {
     if (!impl_)
-        return;
+        return Result<void>::Ok();
 
     impl_->eventQueue_.Clear();
 
+    // Batch of converted events from one SDL event — reused each iteration.
+    std::vector<Event> converted;
+    converted.reserve(4);
+
+    std::string firstError;
+    bool hadError = false;
+    bool queueFull = false;
+
     SDL_Event sdlEvent;
-    while (SDL_PollEvent(&sdlEvent)) {
-        Event event{};
-        if (sdl3::ConvertEvent(sdlEvent, event)) {
-            // Check for quit/close events to set shouldQuit
+    while (!queueFull && SDL_PollEvent(&sdlEvent)) {
+        converted.clear();
+        auto convertResult = sdl3::ConvertEvent(sdlEvent, converted);
+
+        if (convertResult.IsErr()) {
+            // Record the first converter error; continue processing other events
+            // so that quit/close detection is not missed.
+            if (!hadError) {
+                hadError = true;
+                firstError = std::string(convertResult.GetMessage());
+            }
+            DUCT_LOG_WARN(log::Category{"Platform"}, "SDL event converter error: %s",
+                          std::string(convertResult.GetMessage()).c_str());
+            continue;
+        }
+
+        for (const Event& event : converted) {
+            // Quit/close detection must always happen regardless of push result.
             if (event.type == EventType::Quit || event.type == EventType::WindowClose) {
                 impl_->shouldQuit_ = true;
             }
+
             auto pushResult = impl_->eventQueue_.Push(event);
             if (pushResult.IsErr()) {
-                DUCT_LOG_WARN(log::Category{"Platform"}, "Dropped SDL event: %.*s",
-                              static_cast<int>(pushResult.GetMessage().size()),
-                              pushResult.GetMessage().data());
+                // Queue overflow is an explicit error — stop pushing this frame.
+                if (!hadError) {
+                    hadError = true;
+                    firstError = std::string(pushResult.GetMessage());
+                }
+                DUCT_LOG_WARN(log::Category{"Platform"}, "Event queue overflow: %s",
+                              std::string(pushResult.GetMessage()).c_str());
+                queueFull = true;
+                break;
             }
         }
     }
 
     impl_->frameEvents_ = impl_->eventQueue_.Drain();
+
+    if (hadError) {
+        return Result<void>::Err(ErrorCode::Unknown, std::move(firstError));
+    }
+    return Result<void>::Ok();
 }
 
 bool Platform::ShouldQuit() const noexcept {
@@ -202,6 +239,62 @@ auto Window::GetNativeHandle() const -> Result<void*> {
         return Result<void*>::Err(ErrorCode::InvalidData, "Window has no native handle");
     }
     return Result<void*>::Ok(static_cast<void*>(impl_->window_));
+}
+
+// ── Window text-input lifecycle ──────────────────────────────────
+
+auto Window::SetTextInputEnabled(bool enabled) -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+
+    if (enabled) {
+        if (!SDL_StartTextInput(impl_->window_)) {
+            return Result<void>::Err(ErrorCode::Unknown,
+                                     std::string("SDL_StartTextInput failed: ") + SDL_GetError());
+        }
+    } else {
+        if (!SDL_StopTextInput(impl_->window_)) {
+            return Result<void>::Err(ErrorCode::Unknown,
+                                     std::string("SDL_StopTextInput failed: ") + SDL_GetError());
+        }
+    }
+    return Result<void>::Ok();
+}
+
+bool Window::IsTextInputEnabled() const noexcept {
+    if (!impl_ || !impl_->window_)
+        return false;
+    return SDL_TextInputActive(impl_->window_);
+}
+
+auto Window::SetTextInputArea(const TextInputRect& rect, std::int32_t cursorPos) -> Result<void> {
+    if (!impl_ || !impl_->window_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+
+    SDL_Rect sdlRect{rect.x, rect.y, rect.width, rect.height};
+    if (!SDL_SetTextInputArea(impl_->window_, &sdlRect, cursorPos)) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 std::string("SDL_SetTextInputArea failed: ") + SDL_GetError());
+    }
+    return Result<void>::Ok();
+}
+
+// ── Window display scale ─────────────────────────────────────────
+
+auto Window::GetDisplayScale() const -> Result<float> {
+    if (!impl_ || !impl_->window_) {
+        return Result<float>::Err(ErrorCode::InvalidData, "Window is not initialized");
+    }
+
+    const float scale = SDL_GetWindowDisplayScale(impl_->window_);
+    if (scale == 0.0f) {
+        return Result<float>::Err(ErrorCode::Unknown,
+                                  std::string("SDL_GetWindowDisplayScale failed: ") +
+                                      SDL_GetError());
+    }
+    return Result<float>::Ok(scale);
 }
 
 // ── Vulkan Surface Bridge ────────────────────────────────────────
