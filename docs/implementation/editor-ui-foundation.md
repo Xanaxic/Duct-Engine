@@ -39,7 +39,7 @@
 | 缺口 | 代码现状（核实） | 影响的任务 | 处置 |
 |---|---|---|---|
 | 目标名 `duct_editor` 已被占用 + L11/L12 分界 | `editor-app/CMakeLists.txt:1` 已 `add_executable(duct_editor …)`；`IRenderPath` 属 L12 `duct_application`（`render_path.h`），editor 是 L11，archmap 禁止 L11→L12（`checks.py:75`） | E0 | 拆 L11 `duct_editor_panels`(纯面板) + L12 `duct_editor_app`(render path/装配)；可执行 `duct_editor` link app（见 §2.1） |
-| Application 无外部 render-path 注入契约 | `ApplicationDesc` 只有 `configPath/enableRendering`；`application.cpp` 内部 `CreateRenderPath()` 只认 `triangle/textured_quad/scene`；`application_internal.h` 明确非 public API | E0/E2 | 在 `duct_application` 补 public render-path factory 注入点；editor 只通过 public API 注入 `EditorRenderPath`，禁止 include/copy `application_internal.h`（见 §1.8、E0/E2） |
+| Application 无外部 render-path 注入契约 | `ApplicationDesc` 只有 `configPath/enableRendering`；`application.cpp` 内部 `CreateRenderPath()` 只认 `clear/triangle/textured_quad/scene`；`engine/application/internal/application_internal.h` 明确非 public API | E0/E2 | 在 `duct_application` 补 public render-path factory 注入点；editor 只通过 public API 注入 `EditorRenderPath`，禁止 include/copy `engine/application/internal/application_internal.h`（见 §1.8、E0/E2） |
 | Application 无事件路由 public contract | `game_loop.cpp:32-46` 在 render path 前直接 `Input.ApplyEvent()` 并处理 Esc；`IRenderPath` 只有 `Tick/BuildFrameGraph/OnFramebufferResized/Shutdown`，无事件入口 | E0/E5 | 在 `duct_application` 补 public event-routing hook，调用点在 `Input.ApplyEvent()` 前；quit/close/resize 为系统事件不可吞，Esc/default shortcut 才受路由影响（见 §1.9、E0/E5） |
 | swapchain 只支持单 pass | `vk_command_list.cpp:140-141` swapchain 分支 `oldLayout=UNDEFINED`、`finalLayout=PRESENT_SRC_KHR` 写死；`:199` 强制 swapchain 必须 end in Present | E2 | 不靠 Load=Load 叠加；走"tonemap+ImGui 同一 swapchain scope"或先扩 RHI（见 §1.4、E2） |
 | viewport 贴图会显示未 tonemap 的 HDR | SceneColor 是 `R16G16B16A16_SFloat`；tonemap 直接写 swapchain（`tonemap_pass.cpp:252` `finalState=Present`），无 LDR sampled 中间纹理 | E2 | 新增 `ViewportColor`(LDR, `Sampled`) 中间纹理，tonemap 改写它；该 foundation 必须先于 editor render path 使用 viewport texture（见 §1.5、E2） |
@@ -50,7 +50,7 @@
 | 无 type-erased 组件访问 | `ecs/world.h:67-98` 只有模板 `GetComponent<T>`/`TryGetComponent<T>`；`registry_` 私有；`TypeRegistry` 有 `PropertyInfo.offset/size/typeHash`（`type_registry.h:75-91`）但无 `(entity,typeHash)→组件基址` 入口 | E4 | 新增极小 `ComponentInspectorRegistry`（只读 type-erased accessor），见 §1.6、E4 |
 | reflection registry owner/lifetime 未定义 | `ApplicationRuntimeState`/`EngineContext` 都没有 `TypeRegistry`；`TypeRegistry` 是显式对象 API，不是全局服务 | E4 | 在 editor framework/app 边界定义 `EditorReflectionContext` owner，启动时注册组件 metadata/accessor；`ComponentInstanceView` 只允许 frame-local borrowed pointer（见 §1.6、E4） |
 | 当前真实 preview scene 的 CameraComponent 未纳入 Inspector foundation | `engine/camera/camera_component.h:14` 定义真实 v0 `CameraComponent`；`scene_preview_render_path.cpp:413-423` 会创建 camera entity 并添加该组件；当前 header 无反射注册 | E4 | 在 `duct_camera` 提供正式 reflection/accessor 注册 helper，editor framework 合法依赖并注册；未知组件显式 unsupported，不静默跳过（见 §1.6、E4） |
-| platform event 无 text/DPI/IME 启停 | `platform/event.h:11-23` 无 `TextInput`/DPI；`sdl3_event_converter.cpp` 只转 key/mouse/wheel；`Window` 无 `StartTextInput/StopTextInput/TextInputActive/SetTextInputArea` 抽象 | E1 | 扩 `EventType`、converter 0..N event contract、Window text-input lifecycle API，见 §1.7、E1 |
+| platform event 无 text/DPI/IME 启停 | `platform/event.h:11-23` 无 `TextInput`/DPI；`engine/platform/sdl3/sdl3_event_converter.cpp` 只转 key/mouse/wheel；`Window` 无 `StartTextInput/StopTextInput/TextInputActive/SetTextInputArea` 抽象 | E1 | 扩 `EventType`、converter 0..N event contract、Window text-input lifecycle API，见 §1.7、E1 |
 | Linux GCC/Clang gate 可在未验证 shader 时通过 | `run_wsl_linux_verification.ps1:119-123` 只跑 configure/build/include-boundary/CTest；Linux presets 未设 `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS`；shader tools 缺失时 test 可 disabled | E0/E1 | E0 硬化 WSL script/presets：强制 shader tools，显式 build/run `duct_validate_shaders`，tools 缺失即阻塞（见 §4 E0） |
 
 **结论**：editor v0 的渲染/身份/数学承重件是真实代码；但接入 ImGui 还卡在这些**小而明确**的地基缺口上。本计划把它们全部前置到对应任务包，**不靠任何 shortcut 假设**（不假设 Application 会神奇加载 editor render path、不假设 render path 能事后拦截已消费输入、不假设 Load=Load 可叠加、不假设 RHI 不受池限、不假设无 blend 的 pipeline 能正确画 ImGui、不假设 descriptor/buffer 可以在 in-flight 时随便 update/free、不假设 HDR 纹理能直接当 UI 贴图、不假设 ImDrawVert 原始布局可直接绑定、不把 raw TextureHandle 当稳定 ImTextureID、不把 reflection registry 当隐式全局、不跳过真实 CameraComponent、不把未验证 shader 的 Linux pass 当完成）。
@@ -208,11 +208,13 @@ ECS public foundation，不依赖 editor/ui；如 scene 组件需要批量登记
 > `projection/fovY/nearPlane/farPlane/orthoSize/priority/active`。未知组件可在 Inspector 显示显式
 > `UnsupportedComponent` 状态，但不得静默跳过，也不得在 UI 层硬编码 special-case。Panel draw 只拿 frame-local borrowed
 > `ComponentInstanceView`，不得跨帧保存 `const void*`，不得每帧临时重建 registry，也不得用静态全局 registry。
+> `projection` 是 `ProjectionType` enum；E4 必须先补 read-only enum reflection/property metadata（或等价稳定 enum metadata contract），
+> 不能把它当无标签整数绕过 TypeRegistry。若 enum metadata 未落地，Inspector 必须显示明确 unsupported enum 状态。
 
 ### 1.7 platform event 扩展：TextInput + content scale + IME lifecycle（最小必要）
 
 已核实：`platform::EventType`（`event.h:11-23`）无文本输入与 DPI/content-scale 事件，SDL 转换器
-（`sdl3_event_converter.cpp`）只转 key/mouse/wheel。且 `Event::Data` 是 **union of POD**（`event.h:65`），
+（`engine/platform/sdl3/sdl3_event_converter.cpp`）只转 key/mouse/wheel。且 `Event::Data` 是 **union of POD**（`event.h:65`），
 **不能塞 `std::string`**。ImGui IO 需要 `AddInputCharacter`(文本) 与 `DisplayFramebufferScale`(逻辑↔像素)。
 SDL3 文本输入事件默认关闭，必须用 `SDL_StartTextInput/SDL_StopTextInput` 成对启停；`SDL_SetTextInputArea`
 用于 IME 候选框位置。
@@ -238,6 +240,8 @@ backend 明确三组尺寸：logical window size、framebuffer size、`DisplayFr
 E1 必须先把 converter contract 改成可追加 **0..N 个** `platform::Event`（unsupported event = 0 个输出），
 返回 `Result<void>` 或等价显式错误。超过单个 `TextInputData` buffer 的 UTF-8 必须按 code point 边界拆成多个
 TextInput event；不能拆半个 code point，不能静默截断。
+`Platform::PollEvents()` 或等价 event collection API 也必须同步变成可传播 converter/queue-push failure 的显式错误通道；
+0..N 转换造成的 event queue overflow 不能 warn-and-drop。
 
 同时给 `platform::Window` 补 text-input lifecycle public API：
 `SetTextInputEnabled(bool) -> Result<void>`、`IsTextInputEnabled() -> bool`、
@@ -251,22 +255,22 @@ IME，**不直接 include SDL 头**。
 ### 1.8 Application render-path 注入契约（最小 app 边界）
 
 已核实：`ApplicationDesc` 目前只有 `configPath/enableRendering`；`application.cpp` 内部 `CreateRenderPath()`
-只按 config mode 创建 `triangle/textured_quad/scene`；`application_internal.h` 明确是 internal，不能被
+只按 config mode 创建 `clear/triangle/textured_quad/scene`；`engine/application/internal/application_internal.h` 明确是 internal，不能被
 `duct_editor_app` include 或复制 owner 状态。
 
 **决策**：在 `duct_application` public API 加一个 render-path factory 注入点，而不是让 application 反向 include
-editor，也不让 editor app 使用 `application_internal.h`。契约：
+editor，也不让 editor app 使用 `engine/application/internal/application_internal.h`。契约：
 
 - `ApplicationDesc` 增加可选 `RenderPathFactory`（具体类型按代码风格选 `std::function` 或接口对象），输入为
   public `EngineContext` + shader/config 信息，返回 `Result<std::unique_ptr<IRenderPath>>`。
-- factory 为空时保留已知 config-driven mode（`triangle/textured_quad/scene`）行为；未知 mode 必须显式错误，
+- factory 为空时保留已知 config-driven mode（`clear/triangle/textured_quad/scene`）行为；未知 mode 必须显式错误，
   不得继续 `Ok(nullptr)` silent fallback。clear-only 若仍保留，只能作为明确命名的 explicit runtime mode。
 - factory **被设置**时，`Err` 直接作为 `Application::Create`/初始化错误返回；`Ok(nullptr)` 是
   `InvalidData`（或等价显式错误），不得静默落到 clear-only 窗口。clear-only 若仍保留，只能作为明确命名的
   runtime mode/default config 行为，不能作为 editor factory 失败 fallback。
 - `duct_editor_app` 通过 public factory 注入 `EditorRenderPath::Create`；`duct_application` 只认识
   `IRenderPath` 抽象，**不得 include editor headers**。
-- `duct_editor_app` **不得 include `engine/application/application_internal.h`**，不得复制 `ApplicationRuntimeState`
+- `duct_editor_app` **不得 include `engine/application/internal/application_internal.h`**，不得复制 `ApplicationRuntimeState`
   ownership；它只组合 public `Application` / `ApplicationDesc` / `IRenderPath` contract。
 
 ### 1.9 Application event-routing contract（输入捕获不是 render path 事后补丁）
@@ -407,6 +411,8 @@ Play 模式、Prefab、Asset Browser 缩略图、主题编辑、多窗口、自�
   > **不开** `sdl3-binding` / `vulkan-binding`（见 §7）：自写 RHI 后端不用 `imgui_impl_vulkan`，
   > 自写 platform→IO 桥不用 `imgui_impl_sdl3`，这两个 feature 只会把 SDL/Vulkan binding 头拉进 backend，
   > 与"backend 不得 include SDL/Vulkan 头"的边界规则直接冲突。若日后要做隔离对照 target 再单独评估。
+  `duct_imgui_backend` 的 owning CMake 必须 `find_package(imgui CONFIG REQUIRED)` 并
+  `target_link_libraries(duct_imgui_backend PRIVATE imgui::imgui)`，不得依赖隐式 include/link。
 - **目标命名 + L11/L12 拆分（先解决冲突）**：
   - 建 L11 静态库 `duct_editor_panels`（ArchMap 既有 `editor` 模块的实体，纯面板，**不**依赖 `duct_application`）。
   - 建 L12 静态库 `duct_editor_app`（editor render path + 主循环 + 装配，依赖 `duct_application` + `duct_editor_panels`）。
@@ -414,11 +420,11 @@ Play 模式、Prefab、Asset Browser 缩略图、主题编辑、多窗口、自�
     `target_link_libraries(duct_editor PRIVATE duct_editor_app)`。**不改可执行目标名 `duct_editor`**。
 - **Application/render-path 装配契约（§1.8，先补 public API，不碰 editor 功能）**：
   - 在 `ApplicationDesc` 增加可选 public `RenderPathFactory` 注入点，默认 factory 保留已知 config-driven
-    `triangle/textured_quad/scene` 行为；未知 mode 必须显式错误，clear-only 只能作为明确命名的 explicit mode；
+    `clear/triangle/textured_quad/scene` 行为；未知 mode 必须显式错误，clear-only 只能作为明确命名的 explicit mode；
   - factory 被设置时，`Err` 透传为初始化失败，`Ok(nullptr)` 视为 `InvalidData`/显式错误；不得 silent fallback
     到 clear-only 窗口；
   - `duct_editor_app` 后续只能通过这个 factory 注入 `EditorRenderPath`；
-  - `duct_application` 不 include editor headers，`duct_editor_app` 不 include/copy `engine/application/application_internal.h`。
+  - `duct_application` 不 include editor headers，`duct_editor_app` 不 include/copy `engine/application/internal/application_internal.h`。
 - **Application event-routing contract（§1.9，先补 public API，不接 ImGui）**：
   - 在 `IRenderPath` public API 增加
     `HandleEvent(EngineContext&, const platform::Event&) -> Result<EventRouteResult>`；
@@ -428,7 +434,7 @@ Play 模式、Prefab、Asset Browser 缩略图、主题编辑、多窗口、自�
   - `Quit/WindowClose/WindowFramebufferResize` 不可被吞；Esc 作为 default shortcut 可被 editor router
     在 ImGui keyboard capture 时消费；
   - 为 render-path factory 写 application 单元/集成测试：factory `Err` 透传失败，factory `Ok(nullptr)`
-    返回 `InvalidData`/显式错误，factory 为空时已知 runtime config-driven mode 行为保持不变，未知 mode 不再
+    返回 `InvalidData`/显式错误，factory 为空时已知 runtime config-driven mode（含 `clear`）行为保持不变，未知 mode 不再
     silent fallback 到 clear-only；
   - 为 event routing 写 application 单元/集成测试：验证 consumed input 不进入 `Input.ApplyEvent()`，
     resize/close 仍被 Application 处理，default runtime Esc 行为不变。
@@ -442,7 +448,8 @@ Play 模式、Prefab、Asset Browser 缩略图、主题编辑、多窗口、自�
   - 同步 `docs/architecture/05-infrastructure/15-build-system.md`，让 CI/WSL Linux shader validation gate 与脚本一致。
 - **include 边界纪律（本计划最重要的一条）**：在 `tools/check_include_boundaries.py` 新增规则——
   scope `engine/ui/imgui_backend/**` 禁止 include `engine/rendering/vulkan/`、`<vulkan/`、`"vulkan/`、SDL 头；
-  scope `editor-app/**` 禁止 include `engine/application/application_internal.h`；
+  scope `editor-app/**` 禁止 include `engine/application/internal/application_internal.h`（以及旧错路径
+  `engine/application/application_internal.h` 若出现）；
   scope `engine/application/**` 禁止 include `engine/ui/editor_*` 与 `editor-app/**`；
   scope `engine/ui/editor_panels/**`（duct_editor_panels）禁止 include `engine/application/`；
   并为 widgets/editor_ui 加对应反向依赖禁止规则。把该脚本接进 E0 验证。
@@ -474,13 +481,16 @@ Play 模式、Prefab、Asset Browser 缩略图、主题编辑、多窗口、自�
 
 - **前置 foundation（§1.7）**：扩展 `platform::EventType` 加 `TextInput`(POD `TextInputData`) 与
   `WindowDisplayScaleChanged`(POD `WindowDisplayScaleData`)；把 SDL converter 从单 event `bool` 改为可追加
-  0..N 个 `platform::Event` 的 `Result` contract；在 `sdl3_event_converter.cpp` 转
-  `SDL_EVENT_TEXT_INPUT`、`SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED`。此项独立小变更，先于 backend 主体。
+  0..N 个 `platform::Event` 的 `Result` contract；在 `engine/platform/sdl3/sdl3_event_converter.cpp` 转
+  `SDL_EVENT_TEXT_INPUT`、`SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED`；同步更新 `Platform::PollEvents()` 或等价
+  collection API，使 converter failure 和 event queue overflow 作为显式错误返回，不能 warn-and-drop。
+  此项独立小变更，先于 backend 主体。
 - **Text input lifecycle（§1.7）**：给 `platform::Window` 增加 text-input 启停/状态/输入区域 API，
   签名钉死为 fallible public contract：`SetTextInputEnabled(bool) -> Result<void>`、
   `SetTextInputArea(rect,cursor) -> Result<void>`，`IsTextInputEnabled() -> bool`。SDL
   `Start/Stop/SetTextInputArea` 失败必须返回 `Result::Err`；IME area 使用 SDL window/logical coordinates，
-  high-DPI 换算由 backend/platform contract 明确。backend 只走 platform API 控制 IME，不直接 include SDL。
+  high-DPI 换算由 backend/platform contract 明确；display/content scale 查询失败必须是显式错误，不得静默按
+  `1.0f` 处理。backend 只走 platform API 控制 IME，不直接 include SDL。
 - ImGui context 生命周期（Create/Destroy），`ConfigFlags |= DockingEnable`，**不开** ViewportsEnable。
 - **RHI blend foundation（§1.1）**：扩 `GraphicsPipelineDesc` 加最小 `ColorBlendState` / alpha blend preset，
   Vulkan backend 映射到 `VkPipelineColorBlendAttachmentState`；默认保持 disabled，ImGui pipeline 显式启用标准 alpha blend。
@@ -542,7 +552,7 @@ Play 模式、Prefab、Asset Browser 缩略图、主题编辑、多窗口、自�
   先声明 `scene→tonemap→ViewportColor` 但缺真实 texture-output contract。
 - 在 `duct_editor_app`(L12) 新增 "editor render path"（实现 `IRenderPath`），并通过 §1.8 的
   `ApplicationDesc::RenderPathFactory` public contract 注入到 `Application`；不修改 application 内部
-  `CreateRenderPath()` 去认识 editor mode，不 include/copy `application_internal.h`。帧序按 §1.4 固定：
+  `CreateRenderPath()` 去认识 editor mode，不 include/copy `engine/application/internal/application_internal.h`。帧序按 §1.4 固定：
   scene→SceneColor(HDR) → tonemap→ViewportColor(LDR) → **唯一的 swapchain pass** 内画 DockSpace + 面板 +
   ImGui draw，`finalState=Present`。
 - **不追加 Load=Load 的二次 swapchain pass**（已核实当前 RHI swapchain target 旧布局写死 `UNDEFINED`，
@@ -586,9 +596,10 @@ Play 模式、Prefab、Asset Browser 缩略图、主题编辑、多窗口、自�
   禁止每帧临时构造 registry、禁止静态全局 registry。
 - **CameraComponent coverage（当前真实 preview scene 必须覆盖）**：在 `duct_camera` 新增
   `RegisterCameraReflection(...)` 或等价 helper，正式注册 `CameraComponent` metadata/accessor（projection/fovY/
-  nearPlane/farPlane/orthoSize/priority/active）。`duct_editor_framework` 合法依赖 `duct_camera` 并在
+  nearPlane/farPlane/orthoSize/priority/active）。`projection` 必须通过 read-only enum metadata（或等价稳定 enum contract）
+  表达，不能作为无标签整数硬塞进 Inspector。`duct_editor_framework` 合法依赖 `duct_camera` 并在
   `EditorReflectionContext` 启动注册时调用。未知组件显示显式 unsupported 状态，不能静默跳过。
-- `duct_editor_ui`：基于 `TypeRegistry`（offset/type）写纯 property renderer（float/int/bool/string/枚举/float3 等），
+- `duct_editor_ui`：基于 `TypeRegistry`（offset/type）写纯 property renderer（float/int/bool/string/枚举 metadata/float3 等），
   输入为 `ComponentTypeDesc + const void* instance`，**只读模式**，不 include ECS/Scene/ComponentInspectorRegistry。
 - `duct_editor_panels`：Hierarchy 面板读 SceneWorld，按 SceneEntityId + 父链渲染树；点击设置"当前选中"
   （纯 UI 态，不进 ECS）；framework/panels 通过 ComponentInspectorRegistry 取选中实体的 Component instance view，
@@ -596,7 +607,8 @@ Play 模式、Prefab、Asset Browser 缩略图、主题编辑、多窗口、自�
   panel 和 UI 都不得跨帧保存。
 - **文档同步**：更新 `docs/architecture/01-core/04-ecs.md` 记录 `ComponentInspectorRegistry` 的只读 type-erased
   accessor contract；更新 `docs/architecture/04-editor/11-editor.md` 记录 Inspector 的 ECS access ownership
-  在 framework/panels，`duct_editor_ui` 仅做 property rendering；更新 `docs/architecture/02-systems/24-camera.md`
+  在 framework/panels，`duct_editor_ui` 仅做 property rendering；若新增 enum metadata，同步更新 reflection/type registry 文档；
+  更新 `docs/architecture/02-systems/24-camera.md`
   记录 `CameraComponent` 的 editor reflection registration helper 与只读 Inspector coverage。
 - **验证**：
   - **单元测试（新增）**：`ComponentInspectorRegistry` 测试——注册组件后按 typeHash 取实例基址，
@@ -606,7 +618,7 @@ Play 模式、Prefab、Asset Browser 缩略图、主题编辑、多窗口、自�
     panel 获取的 `ComponentInstanceView` 标记为 frame-local borrowed，不能被 Selection/Inspector state 持久保存；
   - **CameraComponent reflection 测试（新增）**：调用 `RegisterCameraReflection(...)` 后，按 typeHash 能取到
     preview camera entity 的 `CameraComponent`，并能通过 TypeRegistry 读取 projection/fovY/nearPlane/farPlane/
-    orthoSize/priority/active；未知组件显示 explicit unsupported，不静默跳过；
+    orthoSize/priority/active，且 projection enum name/value 走 enum metadata；未知组件显示 explicit unsupported，不静默跳过；
   - watchdog NMake build + CTest 通过；`git diff --check`；
   - GPU smoke：加载已有测试场景，Hierarchy 显示实体树，点选 preview camera entity 后 Inspector 列出
     `CameraComponent` 字段和值。
@@ -661,7 +673,7 @@ editor-app/                         # 可执行 duct_editor（已存在 8 行壳
 | 风险 | 触发信号 | 处置 |
 |---|---|---|
 | 目标名冲突 + L11→L12 反向依赖 | E0 建目标时 | 拆 L11 `duct_editor_panels` + L12 `duct_editor_app`，可执行 `duct_editor` link app（§2.1；已核实 `editor-app/CMakeLists.txt:1`、`IRenderPath`∈L12 application、`archmap checks.py:75`） |
-| Application 无 editor render-path 装配 public contract | E2 想把 editor render path 挂进 game loop | E0 先补 `ApplicationDesc` render-path factory 注入点；editor 只走 public API；禁止 `application_internal.h` 泄漏到 editor-app（§1.8） |
+| Application 无 editor render-path 装配 public contract | E2 想把 editor render path 挂进 game loop | E0 先补 `ApplicationDesc` render-path factory 注入点；editor 只走 public API；禁止 `engine/application/internal/application_internal.h` 泄漏到 editor-app（§1.8） |
 | Application 无事件路由 public contract | E5 想让 ImGui capture 阻止输入穿透 | E0 先补 event-routing hook，调用点在 `Input.ApplyEvent()` 前；system events 不可吞，Esc/default shortcut 受 editor capture 策略控制（§1.9） |
 | swapchain 只支持单 pass | E2 想叠 ImGui pass 时 | 单 swapchain pass 内合成（§1.4），不靠 Load=Load；多 pass 留 v1+ 扩 RHI（已核实 `vk_command_list.cpp:140-141,199`） |
 | viewport 贴 HDR 显示错色 + tonemap 仍写 swapchain | E2/E3 直接贴 SceneColor | E2 先扩 `AddTonemapPass` 支持 texture target（`ShaderRead`）+ 新增 LDR `ViewportColor`，E3 再贴面板（§1.5，已核实 `tonemap_pass.cpp:247-252` 忽略 `ldrOutput.texture`） |
@@ -676,10 +688,10 @@ editor-app/                         # 可执行 duct_editor（已存在 8 行壳
 | Linux gate 未强制 shader validation | E0/E1 声称 Linux GCC/Clang 通过 | 先硬化 `run_wsl_linux_verification.ps1`/Linux presets：`DUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON`，显式 build/run `duct_validate_shaders`，tools 缺失阻塞（§4 E0） |
 | 无 type-erased 组件访问 | E4 画 Inspector 属性 | 新增 `duct_ecs` 只读 `ComponentInspectorRegistry`；`duct_editor_ui` 保持纯 property renderer，不直接依赖 ECS/Scene（§1.6） |
 | reflection owner/lifetime 不清 | E4 Inspector 注册/绘制组件 | `EditorReflectionContext` 长期 owning `TypeRegistry + ComponentInspectorRegistry`；启动时注册；`ComponentInstanceView` frame-local，不跨帧保存（§1.6） |
-| 真实 CameraComponent 未进入 Inspector foundation | E4 smoke 加载 preview scene | `duct_camera` 提供 `RegisterCameraReflection(...)`；editor framework 合法依赖并注册；Inspector 必须显示 CameraComponent 字段，未知组件显式 unsupported（§1.6/E4） |
-| platform event 无 text/DPI/IME lifecycle | E1 接 ImGui IO | 扩 `EventType::TextInput` + content-scale；converter 支持 0..N 输出；Window 增 text-input 启停/区域 API（§1.7） |
+| 真实 CameraComponent 未进入 Inspector foundation | E4 smoke 加载 preview scene | `duct_camera` 提供 `RegisterCameraReflection(...)`；editor framework 合法依赖并注册；Inspector 必须显示 CameraComponent 字段；`projection` 走 enum metadata 或 explicit unsupported enum state；未知组件显式 unsupported（§1.6/E4） |
+| platform event 无 text/DPI/IME lifecycle | E1 接 ImGui IO | 扩 `EventType::TextInput` + content-scale；converter 支持 0..N 输出，converter failure/queue overflow 从 polling collection 显式返回；Window 增 text-input 启停/区域 API（§1.7） |
 | 跨编译器 type hash（反射绘制依赖 TypeRegistry） | 换编译器 / 长期保存 | 属已知 3c 承重缺口；v0 反射绘制只读、不持久化，暂不触发 |
-| 多模型抢改强生命周期链路 | E1/E2 并行 | imgui_backend 与 render path 接入串行单模型推进 |
+| 多模型抢改强生命周期链路 | E1/E2 或 E3/E4 并行抢同一聚合点 | imgui_backend 与 render path 接入串行单模型推进；E3/E4 默认串行，除非 E2 已落地稳定 panel registration seam 且双方只追加独立 panel 文件 |
 
 ## 7. 不在本计划内（明确边界）
 
