@@ -25,6 +25,17 @@ standards:
 
 ## 依赖
 
+### Current v0
+
+当前实体是 `duct_editor_panels` 骨架目标，真实依赖由 front-matter 记录：`core`、
+`camera`、`editor-framework`。它还没有接入 scene renderer、编辑器 World、资产浏览器、
+脚本、Platform 多窗口、ImGui 渲染生命周期或完整 editor app 装配；这些不得被当作 E0
+已实现契约。
+
+### Planned full editor
+
+下面条目描述完整编辑器目标形态所需的规划依赖，而不是当前 v0 的链接/运行时事实：
+
 - `03c-rendering-scene.md` — Viewport 渲染
 - `04-ecs.md` — 编辑器 World + 编辑器 System + 编辑器 Component
 - `05-scene-world.md` — Scene Hierarchy 面板

@@ -30,6 +30,8 @@ standards:
 - 禁止包含 SDL3 平台实现头文件（`engine/platform/sdl3/`）
 - 禁止调用 sdl3-binding 或 vulkan-binding ImGui 后端；
   E0 批次无任何 ImGui API 调用
+- Dear ImGui 本体是 editor-ui 栈的 public UI substrate；SDL/Vulkan official backend 头
+  (`imgui_impl_*` / `backends/imgui_impl_*`) 仍然禁止
 
 ## E0 状态
 

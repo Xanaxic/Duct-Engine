@@ -37,7 +37,6 @@ GitHub Actions currently runs on Ubuntu only:
 | ASan+UBSan | `.github/workflows/ci.yml`, `CMakePresets.json` | required CI gate running `linux-clang-asan-ubsan` with unit + non-GPU integration tests |
 | TSan | `.github/workflows/ci.yml`, `CMakePresets.json` | required CI gate running `linux-clang-tsan` with unit + non-GPU integration tests |
 | Include boundaries | `tools/check_include_boundaries.py` | CI failure on invalid include direction |
-| Target freshness | `tools/check_claude_md_targets.py` | CI failure on stale target lists in `CLAUDE.md` |
 | Unit tests | `.github/workflows/ci.yml` | `ctest -L unit --output-on-failure` |
 | Non-GPU integration | `.github/workflows/ci.yml` | `ctest -L integration -LE "gpu|window|vulkan" --output-on-failure` |
 

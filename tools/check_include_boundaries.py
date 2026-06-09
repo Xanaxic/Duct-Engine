@@ -17,6 +17,7 @@ Verifies that layer dependencies flow in the correct direction:
   engine/**/internal       -> owner module implementation only
   engine/rendering/vulkan  -> Vulkan backend implementation and backend unit tests only
   engine/platform/sdl3     -> SDL3 backend implementation and backend unit tests only
+  engine/ui                -> no official Dear ImGui SDL/Vulkan backend headers
 
 Usage:
     python tools/check_include_boundaries.py [--root DIR]
@@ -576,6 +577,27 @@ RULES: List[Rule] = [
             r'"SDL/',
         ],
         "engine/ui/imgui_backend must not include Vulkan backend internals or SDL3 platform internals",
+    ),
+    # The editor UI stack uses Dear ImGui as a public UI substrate, but the
+    # official SDL/Vulkan backend headers are forbidden.  Duct owns the
+    # platform event bridge and RHI renderer.
+    (
+        "engine/ui/**",
+        [
+            r"imgui_impl_vulkan",
+            r"imgui_impl_sdl",
+            r"backends/imgui_impl_",
+        ],
+        "engine/ui must not include official Dear ImGui SDL/Vulkan backend headers",
+    ),
+    (
+        "editor-app/**",
+        [
+            r"imgui_impl_vulkan",
+            r"imgui_impl_sdl",
+            r"backends/imgui_impl_",
+        ],
+        "editor-app must not include official Dear ImGui SDL/Vulkan backend headers",
     ),
     # duct_editor_widgets (~L8): stateless widget helpers — no engine application
     # state, no ECS, no Scene.

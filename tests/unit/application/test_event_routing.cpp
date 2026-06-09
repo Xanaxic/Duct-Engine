@@ -35,6 +35,17 @@ namespace {
 // Test double — controllable render path
 // ─────────────────────────────────────────────────────────────────────────────
 
+class BareRenderPath final : public IRenderPath {
+  public:
+    auto Name() const noexcept -> std::string_view override { return "bare"; }
+    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
+    auto BuildFrameGraph(RenderPathFrameContext&) -> Result<void> override {
+        return Result<void>::Ok();
+    }
+    void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
+    void Shutdown(EngineContext&) override {}
+};
+
 class ControlledRenderPath final : public IRenderPath {
   public:
     // Configurable behaviour for HandleEvent.
@@ -107,7 +118,7 @@ static Event MakeResize(std::uint32_t w, std::uint32_t h) {
 TEST(EventRouting, DefaultHandleEventReturnsPassThrough) {
     // A concrete render path that does NOT override HandleEvent must still
     // return PassThrough (via the default implementation in render_path.cpp).
-    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnPassThrough};
+    BareRenderPath path;
     EngineContext ctx{};
     Event e = MakeKeyDown(KeyCode::A);
     auto result = path.HandleEvent(ctx, e);

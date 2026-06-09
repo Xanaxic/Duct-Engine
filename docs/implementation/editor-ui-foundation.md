@@ -412,7 +412,9 @@ Play 模式、Prefab、Asset Browser 缩略图、主题编辑、多窗口、自�
   > 自写 platform→IO 桥不用 `imgui_impl_sdl3`，这两个 feature 只会把 SDL/Vulkan binding 头拉进 backend，
   > 与"backend 不得 include SDL/Vulkan 头"的边界规则直接冲突。若日后要做隔离对照 target 再单独评估。
   `duct_imgui_backend` 的 owning CMake 必须 `find_package(imgui CONFIG REQUIRED)` 并
-  `target_link_libraries(duct_imgui_backend PRIVATE imgui::imgui)`，不得依赖隐式 include/link。
+  `target_link_libraries(duct_imgui_backend PUBLIC imgui::imgui)`：Dear ImGui 是 editor-ui 栈的
+  public UI substrate，widgets/ui/panels 未来可以直接编写 ImGui 控件；但 SDL/Vulkan official
+  backend 仍然禁止，不得依赖隐式 include/link。
 - **目标命名 + L11/L12 拆分（先解决冲突）**：
   - 建 L11 静态库 `duct_editor_panels`（ArchMap 既有 `editor` 模块的实体，纯面板，**不**依赖 `duct_application`）。
   - 建 L12 静态库 `duct_editor_app`（editor render path + 主循环 + 装配，依赖 `duct_application` + `duct_editor_panels`）。

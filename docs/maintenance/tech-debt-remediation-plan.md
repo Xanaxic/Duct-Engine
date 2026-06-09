@@ -230,9 +230,9 @@ WriteU64(checksum);
 | `CLAUDE.md:9` | "Phase 0 complete; Phase 2 … in progress (ECS, Serialization, Scene, Resource v0)" | 反映真实进度：ECS / Serialization / Scene / Resource / **Scene Renderer / GPU Upload / Postprocess / Camera** 均已有实质实现（v0 程度）。 |
 | `CLAUDE.md:176` | "Vulkan 1.3 only — Dynamic Rendering, **Timeline Semaphores**, Synchronization2" | 已改为当前状态：Dynamic Rendering 已用；Synchronization2 已迁移到 submit2/barrier2；Timeline Semaphores 未实现、属于未来方向。 |
 | `CLAUDE.md:194` | "93 CTest entries … 89 enabled … 4 disabled" | 数字已过期。**改为不写死数量**（如"详见 CI / `ctest -N`"），从源头止血（见 E1）。 |
-| `CLAUDE.md` "Current CMake targets" 段 | 只列了 core/platform/rhi/frame_graph/gpu_bridge/gpu_upload/application/runtime/editor | 若继续保留 target 列表，按实际非测试 production/tool target 补齐：`duct_ecs` / `duct_serialization` / `duct_resource` / `duct_scene` / `duct_camera` / `duct_scene_renderer` / `duct_rhi_vulkan` / `duct_postprocess` / `duct_asset_database` / `duct_asset_manifest_io` / `duct_asset_importer_core` / `duct_asset_importer` 等；若改成不列全量 target，则 E1 改为禁止再出现手写全量 target 清单。二选一，不得半列。 |
+| `CLAUDE.md` 手写 target 清单 | 已删除；`CLAUDE.md` 现在是 `AGENTS.md` forwarder | 不恢复手写全量 target 清单。CMake target 事实以 CMake + ArchMap/generated architecture metadata 为准。 |
 
-**验证**：人工核对；E1 的自动校验脚本通过。
+**验证**：人工核对；`CLAUDE.md` 仅 forward 到 `AGENTS.md`，CI 不再运行旧 target-list freshness gate。
 
 ---
 
@@ -294,14 +294,13 @@ WriteU64(checksum);
 
 **问题**：CLAUDE.md 的 targets 列表、测试数这类信息**天生会过期**，靠人记不住。
 
-**方案（HARDEN）**：加一个小脚本（放 `tools/`，POSIX + PowerShell 双版本或纯 CMake），在 CI 跑：
-1. 若 `CLAUDE.md` 继续维护 production/tool target 列表，则脚本解析实际 `add_library/add_executable` 目标集合（排除 `tests/**`、`tests/benchmark/**`），与该列表比对，不一致则 CI 失败。
-2. 若 D1 选择删除全量 target 列表，则脚本改为检查 `CLAUDE.md` 不再出现 "Current CMake targets" 的手写全量清单；不要同时保留半清单和校验脚本。
-3. 测试数量不再写死在文档（D1 已改为指向 `ctest -N`）；E1 只检查文档中没有类似 `93 CTest entries` 这种陈旧数量宣称，不比较测试数量。
+**当前决定（HARDEN）**：`CLAUDE.md` 已成为 forwarder，不再维护 production/tool target
+列表；旧 target-list freshness 脚本和 CI 步骤已废弃。CMake target 事实由 CMake 文件和
+ArchMap/generated architecture metadata 承担，测试数量仍不得写死在文档中，应指向
+`ctest -N` 或当前 CI gate。
 
-> 现有 CI 已有 "Check dependency boundaries" 这一步，可把本检查并入同一 job。
-
-**验证**：故意把 CLAUDE.md 漏掉一个 target → CI 红；补上 → 绿。
+**验证**：CI 保留 ArchMap tooling、include-boundary、unit/non-GPU integration gates；不再
+检查 `CLAUDE.md` 中不存在的 target 清单。
 
 ---
 

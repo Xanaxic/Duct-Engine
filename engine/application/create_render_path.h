@@ -9,8 +9,9 @@
 // unit tests can include it without violating the "internal headers are
 // owner-only" boundary rule.
 //
-// Production code must NOT call CreateRenderPath or ResolveRenderPath directly
-// — use ApplicationDesc::renderPathFactory or Application::Create instead.
+// Non-application production code must NOT call CreateRenderPath or
+// ResolveRenderPath directly. Application owns this dispatch path; tests may
+// include this header.
 
 #include "engine/application/application.h"
 #include "engine/application/engine_context.h"

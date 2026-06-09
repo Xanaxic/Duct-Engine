@@ -134,7 +134,7 @@ E0 不接 ImGui，不画 UI。
 ### ImGui CMake package wiring
 
 - [ ] Add `find_package(imgui CONFIG REQUIRED)` in the owning CMake file for `duct_imgui_backend`.
-- [ ] Link `duct_imgui_backend` to `imgui::imgui`.
+- [ ] Link `duct_imgui_backend` to `imgui::imgui` as a public editor-ui substrate.
 - [ ] Keep ImGui SDL/Vulkan binding headers out of public include paths and contracts.
 
 ### Target split
