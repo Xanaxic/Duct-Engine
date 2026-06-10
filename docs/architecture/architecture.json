@@ -366,7 +366,7 @@
       "id": "ecs-scheduler",
       "layer": 3,
       "title": "ECS Scheduler",
-      "status": "planned",
+      "status": "v0",
       "cmake_targets": [],
       "doc": "01-core/ecs-scheduler.md",
       "depends_on": [
@@ -2405,5 +2405,13 @@
       "tools-cli"
     ]
   },
-  "violations_at_generation": []
+  "violations_at_generation": [
+    {
+      "rule_id": "cmake-parity-missing",
+      "severity": "error",
+      "module_id": "editor-app",
+      "message": "editor-app: CMake links 'imgui-backend' but front-matter omits it",
+      "fix_hint": "Add it to depends_on"
+    }
+  ]
 }

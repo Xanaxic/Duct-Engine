@@ -25,6 +25,13 @@ constexpr duct::log::Category kLogCategory{"RenderLightingSystem"};
 
 RenderLightingSystem::RenderLightingSystem(duct::ecs::World& world) : duct::ecs::System(world) {}
 
+auto RenderLightingSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
+    // Reads directional lights and writes the renderer-facing lighting resource.
+    return duct::ecs::SystemAccess{}
+        .Reads<duct::scene::DirectionalLight>()
+        .WritesResource<RenderLightingData>();
+}
+
 auto RenderLightingSystem::ShouldLogIssue(LoggedIssue issue,
                                           std::uint32_t lightCount) noexcept -> bool {
     const bool changed =

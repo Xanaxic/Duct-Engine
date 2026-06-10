@@ -26,6 +26,20 @@ duct_add_gtest(duct_test_ecb
     LABELS unit
 )
 
+duct_add_gtest(duct_test_scheduler
+    SOURCES test_scheduler.cpp
+    LIBS
+    duct_ecs
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_scheduler_type_id
+    SOURCES test_scheduler_type_id.cpp
+    LIBS
+    duct_ecs
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_ecs_serialization
     SOURCES test_ecs_serialization.cpp
     LIBS

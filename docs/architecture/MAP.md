@@ -316,7 +316,7 @@ flowchart TB
   click m_ecs "01-core/04-ecs.md" "ECS"
   class m_ecs_command_buffer v0
   click m_ecs_command_buffer "01-core/ecs-command-buffer.md" "ECS Command Buffer"
-  class m_ecs_scheduler planned
+  class m_ecs_scheduler v0
   click m_ecs_scheduler "01-core/ecs-scheduler.md" "ECS Scheduler"
   class m_serialization v0
   click m_serialization "01-core/14-serialization.md" "Serialization"
@@ -422,7 +422,7 @@ flowchart TB
 | rendering-rhi | L2 | Rendering RHI | v0 | duct_rhi, duct_rhi_vulkan, duct_frame_graph | [01-core/03a-rendering-rhi.md](01-core/03a-rendering-rhi.md) | core, platform |
 | ecs | L3 | ECS | v0 | duct_ecs | [01-core/04-ecs.md](01-core/04-ecs.md) | core |
 | ecs-command-buffer | L3 | ECS Command Buffer | v0 |  | [01-core/ecs-command-buffer.md](01-core/ecs-command-buffer.md) | ecs |
-| ecs-scheduler | L3 | ECS Scheduler | planned |  | [01-core/ecs-scheduler.md](01-core/ecs-scheduler.md) | ecs, ecs-command-buffer |
+| ecs-scheduler | L3 | ECS Scheduler | v0 |  | [01-core/ecs-scheduler.md](01-core/ecs-scheduler.md) | ecs, ecs-command-buffer |
 | serialization | L3 | Serialization | v0 | duct_serialization | [01-core/14-serialization.md](01-core/14-serialization.md) | core |
 | asset-identity-database | L4 | Asset Identity Database | v0 |  | [02-systems/06a-asset-identity-database.md](02-systems/06a-asset-identity-database.md) | core, resource |
 | cook-pack-pipeline | L4 | Cook Pack Pipeline | planned |  | [02-systems/06c-cook-pack-pipeline.md](02-systems/06c-cook-pack-pipeline.md) | core, resource, asset-identity-database, import-graph |

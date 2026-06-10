@@ -155,3 +155,28 @@ TEST(EngineConfig, InvalidVsyncReturnsError) {
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
+
+TEST(EngineConfig, DefaultSimulationTickRate) {
+    EngineConfig config;
+    EXPECT_EQ(config.simulation.tickRate, 60);
+}
+
+TEST(EngineConfig, SimulationTickRateParsing) {
+    const auto path = MakeTempPath("duct_engine_config_tick_rate.toml");
+    WriteFile(path, "[simulation]\n"
+                    "tick_rate = 120\n");
+    auto result = LoadEngineConfig(path.string().c_str());
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_EQ(result.Unwrap().simulation.tickRate, 120);
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, InvalidTickRateReturnsError) {
+    const auto path = MakeTempPath("duct_engine_config_bad_tick_rate.toml");
+    WriteFile(path, "[simulation]\n"
+                    "tick_rate = 0\n");
+    auto result = LoadEngineConfig(path.string().c_str());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+    std::filesystem::remove(path);
+}

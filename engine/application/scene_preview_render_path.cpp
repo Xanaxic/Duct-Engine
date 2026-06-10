@@ -13,6 +13,7 @@
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
 #include "engine/ecs/world.h"
+#include "engine/ecs/scheduler.h"
 #include "engine/core/io/vfs.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
@@ -122,8 +123,14 @@ struct ScenePreviewRenderPath::Impl {
     resource::ResourceRegistry* resourceRegistry = nullptr;
     jobs::JobSystem* jobSystem = nullptr;
     scene::SceneWorld* sceneWorld = nullptr;
-    scene::ComputeWorldTransforms* computeTransforms = nullptr;
     camera::CameraSystem* cameraSystem = nullptr;
+    scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
+
+    // Sequential ECS scheduler that orchestrates the per-frame systems in place
+    // of hand-ordered OnUpdate() calls. Built once after all systems exist; run
+    // inside Tick() at the point where SceneViewport is set so behavior is
+    // frame-identical to the previous direct-call ordering.
+    std::unique_ptr<ecs::Scheduler> scheduler;
 
     rhi::ShaderHandle vertShader;
     rhi::ShaderHandle fragShader;
@@ -626,8 +633,8 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->resourceRegistry = context.resourceRegistry;
     impl->jobSystem = context.jobSystem;
     impl->sceneWorld = context.sceneWorld;
-    impl->computeTransforms = context.computeWorldTransforms;
     impl->cameraSystem = context.cameraSystem;
+    impl->computeWorldTransforms = context.computeWorldTransforms;
     impl->output = output;
 
     auto fail = [&path, &impl](ErrorCode error, std::string message)
@@ -852,6 +859,30 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->cullingSystem = std::make_unique<scene_renderer::CullingSystem>(
         *impl->world, *impl->assetRegistry, *impl->resourceRegistry, *impl->jobSystem);
 
+    // Build the sequential scheduler now that every system exists. Stage mapping
+    // reproduces the previous hand-ordered call sequence exactly:
+    //   PostUpdate: computeWorldTransforms (transform propagation)
+    //   PreRender : cameraSystem -> renderCameraSystem -> renderLightingSystem
+    //               (render-data extraction; the SceneCameraView -> RenderViewData
+    //                access chain serializes camera before renderCamera, lighting
+    //                is independent and ordered after by registration id)
+    // cullingSystem and sceneRenderer are NOT plain ecs::Systems (Result-returning,
+    // GPU work) and stay as direct render-internal calls after Execute().
+    if (impl->computeWorldTransforms == nullptr || impl->cameraSystem == nullptr) {
+        return fail(ErrorCode::InvalidData,
+                    "Scene preview requires computeWorldTransforms and cameraSystem in context");
+    }
+    impl->scheduler = std::make_unique<ecs::Scheduler>(*impl->world);
+    impl->scheduler->RegisterSystem(ecs::Stage::PostUpdate, impl->computeWorldTransforms);
+    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, impl->cameraSystem);
+    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, impl->renderCameraSystem.get());
+    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, impl->renderLightingSystem.get());
+    if (auto buildResult = impl->scheduler->Build(); buildResult.IsErr()) {
+        return fail(buildResult.GetError(),
+                    "Scene preview scheduler build failed: " +
+                        std::string(buildResult.GetMessage()));
+    }
+
     auto bootstrapResult = RegisterPreviewScene(*impl);
     if (bootstrapResult.IsErr()) {
         return fail(bootstrapResult.GetError(), std::string(bootstrapResult.GetMessage()));
@@ -1012,10 +1043,15 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
     }
     impl_->world->SetSingleton<scene::SceneViewport>(scene::SceneViewport{aspectRatio});
 
-    impl_->computeTransforms->OnUpdate();
-    impl_->cameraSystem->OnUpdate();
-    impl_->renderCameraSystem->OnUpdate();
-    impl_->renderLightingSystem->OnUpdate();
+    // Run the sequential scheduler now that SceneViewport is set. It flushes world
+    // transforms (PostUpdate) and runs the render-side extraction systems
+    // (PreRender: camera -> render camera -> lighting) in a deterministic order.
+    // cullingSystem and sceneRenderer follow as direct render-internal calls.
+    if (auto execResult = impl_->scheduler->Execute(); execResult.IsErr()) {
+        return Result<void>::Err(execResult.GetError(),
+                                 "Scene preview scheduler execute failed: " +
+                                     std::string(execResult.GetMessage()));
+    }
 
     auto cullResult = impl_->cullingSystem->Run();
     if (cullResult.IsErr()) {

@@ -10,6 +10,7 @@ class RenderLightingSystem final : public duct::ecs::System {
 public:
     explicit RenderLightingSystem(duct::ecs::World& world);
     void OnUpdate() override;
+    [[nodiscard]] auto DeclareAccess() const -> duct::ecs::SystemAccess override;
 
 private:
     enum class LoggedIssue : std::uint8_t {

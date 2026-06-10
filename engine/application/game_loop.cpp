@@ -1,6 +1,7 @@
 #include "game_loop.h"
 #include "application.h"
 #include "event_routing.h"
+#include "fixed_step_accumulator.h"
 #include "engine/application/internal/application_internal.h"
 
 #include "engine/core/log/log.h"
@@ -22,6 +23,15 @@ auto Run(Application& app) -> Result<void> {
     auto* impl = app.impl_.get();
 
     DUCT_LOG_INFO(kLogCategory, "Game loop started");
+
+    // Fixed-timestep simulation accumulator. Simulation systems step at the
+    // configured tick rate; rendering stays variable-rate below. kMaxStepsPerFrame
+    // bounds the spiral of death together with Timer's per-frame delta clamp.
+    constexpr std::uint32_t kMaxStepsPerFrame = 5;
+    FixedStepAccumulator simAccumulator{
+        static_cast<float>(impl->config_.simulation.tickRate), kMaxStepsPerFrame};
+    DUCT_LOG_INFO(kLogCategory, "Fixed simulation tick rate: %d Hz",
+                  impl->config_.simulation.tickRate);
 
     while (!impl->shouldQuit_) {
         DUCT_PROFILE_SCOPE("Frame");
@@ -70,7 +80,23 @@ auto Run(Application& app) -> Result<void> {
         }
 
         // Advance frame timing.
-        impl->timer_.Tick();
+        float frameDelta = impl->timer_.Tick();
+
+        // ── Fixed-timestep simulation ─────────────────────────────────────
+        // Run dt-consuming simulation systems (physics, gameplay) at a fixed
+        // rate, decoupled from the variable render rate. None exist yet — this
+        // is the seam they plug into.
+        const std::uint32_t simSteps = simAccumulator.Advance(frameDelta);
+        for (std::uint32_t step = 0; step < simSteps; ++step) {
+            DUCT_PROFILE_SCOPE("FixedUpdate");
+            // (no dt-consuming simulation systems registered yet)
+        }
+
+        // Pre-render system execution (transform flush, camera/render-data
+        // extraction) is now owned by the active render path's ECS Scheduler and
+        // runs inside RenderPath::Tick(), at the point where render-time inputs
+        // such as the viewport aspect ratio are known. See
+        // engine/ecs/scheduler.h and docs/architecture/01-core/ecs-scheduler.md.
 
         // Skip rendering while the window is minimized.
         if (impl->window_.IsMinimized()) {

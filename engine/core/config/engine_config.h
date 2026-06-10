@@ -27,11 +27,22 @@ struct RenderingConfig {
     std::string shaderDir = "shaders"; // relative to working dir or repo root
 };
 
+/// Simulation configuration loaded from config/engine.toml.
+/// Governs the fixed-timestep game loop. Pure data struct.
+struct SimulationConfig {
+    /// Fixed simulation frequency in Hz. The game loop runs simulation systems
+    /// at this rate independently of the variable render rate. Networking's
+    /// authoritative server tick will read this value (see 26-networking.md).
+    int tickRate = 60;
+};
+
 /// Engine startup configuration.
-/// Owns Window and Rendering config. Defaults are safe for Phase 0 clear-color.
+/// Owns Window, Rendering, and Simulation config.
+/// Defaults are safe for Phase 0 clear-color.
 struct EngineConfig {
     WindowConfig window{};
     RenderingConfig rendering{};
+    SimulationConfig simulation{};
 };
 
 /// Load EngineConfig from the Phase 0 TOML-compatible config file.

@@ -2,7 +2,7 @@
 id: ecs-scheduler
 layer: 3
 title: ECS Scheduler
-status: planned
+status: v0
 group: runtime
 cmake_targets: []
 depends_on: [ecs, ecs-command-buffer]
@@ -19,20 +19,36 @@ standards:
 
 ## Responsibility
 
-ECS Scheduler is the planned execution layer above `World` and `System`. It
-turns registered systems plus declared access metadata into a deterministic
-stage DAG, dispatches independent work in parallel through JobSystem, and owns
-ECB sync points.
+ECS Scheduler is the execution layer above `World` and `System`. It turns
+registered systems plus declared access metadata into a deterministic stage DAG,
+detects read/write conflicts and cycles, owns ECB sync points, and executes
+systems. Parallel dispatch through JobSystem is a planned extension; the current
+implementation executes sequentially.
 
-## Current State
+## Current State (Batch 4 — sequential subset)
 
-- `System` currently exposes only `virtual void OnUpdate()`.
-- `World` has no scheduler member, stage execution API, access guard, or
-  system-registration API in current code.
-- The current ECB is a sequential queue and is not integrated into system
-  execution.
-- Existing docs mention a System DAG as a design target; this document defines
-  the missing contract.
+The sequential subset is implemented in `engine/ecs/scheduler.{h,cpp}` (part of
+`duct_ecs`):
+
+- `System` now declares access via `[[nodiscard]] SystemAccess DeclareAccess()`
+  (pure virtual — every system states its access explicitly).
+- `Scheduler` provides `RegisterSystem(Stage, System*) -> SystemId`,
+  `Build() -> Result<void>`, and `Execute() -> Result<void>`.
+- `Build()` validates ids, adds explicit `before`/`after` and conflict edges,
+  detects cycles (returning the cycle path), and computes deterministic buckets.
+- `Execute()` runs buckets sequentially and plays back the scheduler-owned ECB at
+  sync points, propagating playback errors.
+- The four existing systems (`ComputeWorldTransforms`, `CameraSystem`,
+  `RenderCameraSystem`, `RenderLightingSystem`) are registered with the scheduler
+  owned by the scene preview render path and run inside its `Tick()`.
+
+**Not yet implemented (Batch 5):** parallel bucket execution. The scheduler does
+**not** call `JobSystem::ParallelFor` and `duct_ecs` does **not** depend on
+`duct_jobs`. Buckets are structured so conflict-free, non-`mainThreadOnly`
+buckets can later be dispatched in parallel without changing the access
+contract. The "Execution Contract" section below describes that planned parallel
+behavior; today every bucket runs on the owner thread in `SystemId` order.
+
 
 ## Stages
 
@@ -84,6 +100,11 @@ Bucket ordering is deterministic and does not depend on worker availability.
 
 ## Execution Contract
 
+> The parallel parts below (same-bucket concurrency, `JobCounter` waits) are the
+> **planned** Batch 5 behavior. In the current sequential subset, all systems in
+> a bucket run on the owner thread in `SystemId` order, and sync points play back
+> the ECB between buckets.
+
 - Systems in the same bucket may run in parallel only when their access sets do
   not conflict and none is marked `main_thread_only`.
 - A system receives an execution context containing `World` read/write views
@@ -97,12 +118,15 @@ Bucket ordering is deterministic and does not depend on worker availability.
 ## Error Policy
 
 - Registration errors, missing metadata, unknown dependencies, and DAG cycles
-  fail scheduler build.
-- Runtime system failure is reported through `Result<void>` in the planned API;
-  v0 `System::OnUpdate()` has no such return path and therefore cannot satisfy
-  the final contract.
-- ECB playback failure at a sync point stops subsequent systems in that stage
-  unless the stage is explicitly marked recoverable.
+  fail scheduler build (`Build() -> Result<void>::Err` with a message; cycle
+  errors include the cycle path).
+- Runtime system failure: `System::OnUpdate()` returns `void` today, so a system
+  that needs to surface a recoverable error does so by enqueuing into the ECB or
+  writing a result resource. A future revision may give `OnUpdate` a `Result`
+  return; this is not required by the sequential subset.
+- ECB playback failure at a sync point makes `Execute()` return `Err` and stops
+  subsequent systems in the run (unless a stage is explicitly marked
+  recoverable, which is not yet supported).
 
 ## Anti-Shortcut Constraints
 

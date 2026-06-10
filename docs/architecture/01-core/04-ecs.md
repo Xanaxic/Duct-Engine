@@ -45,7 +45,7 @@ details, and scene/prefab persistent identity are split into smaller docs.
 | World | Owns an `entt::registry` and exposes entity/component operations. |
 | Components | Pure data. Component logic belongs in systems or higher-level modules. |
 | Queries | `ForEachEntityWith`, `HasAllComponents`, `TryGetComponent`, and EnTT-backed views. |
-| Systems | v0 `System::OnUpdate()` is sequential and explicit. |
+| Systems | `System::OnUpdate()` runs sequentially via the ECS Scheduler; each system declares access through `DeclareAccess()`. |
 | ECB | v0 command buffer queues structural changes and plays them back at explicit sync points. |
 | Serialization bridge | ECS can cooperate with TypeRegistry/Serialization, but persistent scene identity belongs to Scene. |
 
@@ -92,19 +92,29 @@ public:
 
 class System {
 public:
+    explicit System(World& world);
     virtual ~System() = default;
-    virtual void OnUpdate(World& world, float deltaTime) = 0;
+    virtual void OnUpdate() = 0;
+    // Required: declare component/resource access + ordering for the scheduler.
+    [[nodiscard]] virtual SystemAccess DeclareAccess() const = 0;
+protected:
+    World& world_;
 };
 }
 ```
 
 The exact code API remains authoritative in `engine/ecs/*.h`; this snippet is an architecture sketch.
 
+The sequential ECS Scheduler (`ecs-scheduler.md`) now consumes `DeclareAccess()`.
+Batch 4 keeps ECS execution single-threaded: `duct_ecs` does **not** depend on
+`duct_jobs`, and the scheduler does not dispatch `ParallelFor`. Parallel bucket
+execution backed by `job-system.md` is a later batch.
+
 ## Planned Work
 
-- Formal system metadata: stage, read/write component sets, resource access, before/after constraints.
-- Scheduler DAG with cycle diagnostics, stable ordering, parallel buckets, and sync points.
-- Thread-safe system execution backed by `job-system.md`.
+- Scheduler DAG parallel bucket dispatch and thread-safe system execution backed
+  by `job-system.md` (sequential DAG, access metadata, cycle diagnostics, and
+  ECB sync points are already implemented — see `ecs-scheduler.md`).
 - Stronger ECB merge/playback semantics and explicit failure reporting.
 - Persistent scene entity identity and prefab override support in Scene, not in ECS storage.
 

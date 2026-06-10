@@ -22,7 +22,7 @@
 | 14 | pipeline-cache | L2 | planned |  | core, rendering-rhi, gpu-feature-profile |
 | 15 | ecs | L3 | v0 | duct_ecs | core |
 | 16 | ecs-command-buffer | L3 | v0 |  | ecs |
-| 17 | ecs-scheduler | L3 | planned |  | ecs, ecs-command-buffer |
+| 17 | ecs-scheduler | L3 | v0 |  | ecs, ecs-command-buffer |
 | 18 | serialization | L3 | v0 | duct_serialization | core |
 | 19 | resource | L4 | v0 | duct_resource | core |
 | 20 | asset-identity-database | L4 | v0 |  | core, resource |

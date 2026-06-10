@@ -13,6 +13,13 @@ static constexpr log::Category kLogCategory{"RenderCameraSystem"};
 RenderCameraSystem::RenderCameraSystem(duct::ecs::World& world)
     : duct::ecs::System(world) {}
 
+auto RenderCameraSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
+    // Converts the scene camera view resource into renderer-facing view data.
+    return duct::ecs::SystemAccess{}
+        .ReadsResource<duct::scene::SceneCameraView>()
+        .WritesResource<RenderViewData>();
+}
+
 void RenderCameraSystem::OnUpdate() {
     // Read the shared scene camera snapshot written by the active camera stage.
     auto sceneViewResult = world_.GetSingleton<duct::scene::SceneCameraView>();

@@ -241,6 +241,17 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
             } else {
                 DUCT_LOG_DEBUG(kLogCat, "Unknown rendering config key: %s", key.c_str());
             }
+        } else if (currentSection == "simulation") {
+            if (key == "tick_rate") {
+                auto parsed = ParseInt(value);
+                if (parsed.IsErr()) {
+                    return Result<EngineConfig>::Err(parsed.GetError(),
+                        MakeParseError(lineNumber, key, value));
+                }
+                config.simulation.tickRate = parsed.Unwrap();
+            } else {
+                DUCT_LOG_DEBUG(kLogCat, "Unknown simulation config key: %s", key.c_str());
+            }
         } else {
             DUCT_LOG_DEBUG(kLogCat, "Unknown config section: [%s]", currentSection.c_str());
         }

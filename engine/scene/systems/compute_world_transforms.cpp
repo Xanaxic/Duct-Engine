@@ -105,6 +105,18 @@ void UpdateRecursive(duct::ecs::World& world,
 ComputeWorldTransforms::ComputeWorldTransforms(duct::ecs::World& world)
     : duct::ecs::System(world) {}
 
+auto ComputeWorldTransforms::DeclareAccess() const -> duct::ecs::SystemAccess {
+    // Reads the local transform and hierarchy; writes the resolved world matrix
+    // and clears the dirty flag. TransformDirty is both read (to find roots) and
+    // written (removed after update), so it is declared as a write.
+    return duct::ecs::SystemAccess{}
+        .Reads<Transform>()
+        .Reads<Parent>()
+        .Reads<Children>()
+        .Writes<LocalToWorld>()
+        .Writes<TransformDirty>();
+}
+
 void ComputeWorldTransforms::OnUpdate() {
     // 1. Collect all entities with TransformDirty
     std::vector<duct::ecs::EntityHandle> dirtyEntities;

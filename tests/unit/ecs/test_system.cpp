@@ -27,6 +27,10 @@ class TestCreateSystem : public System {
         auto e = world_.CreateEntity();
         (void)world_.AddComponent<Position>(e, 42.0f, 0.0f, 0.0f);
     }
+
+    [[nodiscard]] auto DeclareAccess() const -> SystemAccess override {
+        return SystemAccess{}.Writes<Position>();
+    }
 };
 
 // A system that modifies existing components
@@ -41,6 +45,10 @@ class TestMoveSystem : public System {
                 pos.y += vel.vy;
                 pos.z += vel.vz;
             });
+    }
+
+    [[nodiscard]] auto DeclareAccess() const -> SystemAccess override {
+        return SystemAccess{}.Writes<Position>().Reads<Velocity>();
     }
 };
 

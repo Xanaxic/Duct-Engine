@@ -26,17 +26,32 @@ Structural mutations include entity create/destroy and component add/remove.
 Plain component field writes are not ECB commands; they are controlled by
 scheduler access metadata.
 
-## Current State
+## Current State (Batch 4 — multi-stream)
 
-- Code exists as `engine/ecs/ecb.h` and `engine/ecs/ecb.cpp`.
-- The v0 implementation stores `std::function<void(World&)>` commands in a
-  single vector and plays them back sequentially in insertion order.
+- Code exists as `engine/ecs/ecb.h` and `engine/ecs/ecb.cpp` (part of
+  `duct_ecs`).
+- Commands are POD-ish records (op tag, entity, component type id, a
+  type-erased owning payload blob, and raw apply/free function pointers) — no
+  `std::function`, so there is no hidden callable state and replay order is
+  fully determined by storage order.
+- The buffer owns N **logical streams**. Batch 4 sequential execution records
+  only into the owner stream (index 0). The recording API takes an optional
+  `streamIndex` (default 0); an out-of-range index falls back to the owner
+  stream rather than growing silently.
+- `Playback() -> Result<void>` merges streams deterministically (all of stream
+  0 in submission order, then stream 1, …), applies every command, and
+  **aggregates failures** — it returns `Err` with a per-command diagnostic
+  (stream index, command index, op, component type id, entity index:generation)
+  and never silently swallows a failed `World` operation. The buffer is cleared
+  after playback regardless of success so it is reusable next frame.
 - `CreateEntity()` records a create command but does not return or reserve a
   stable future entity handle.
-- `AddComponent`, `RemoveComponent`, and `DestroyEntity` ignore the `Result`
-  returned by `World` operations during playback.
-- There is no thread-local ECB, merge phase, command coalescing, sync-point
-  guard, or scheduler integration yet.
+- Coalescing/merge rules in the "Playback Rules" table below are still **not**
+  implemented; playback applies each recorded command in order.
+
+The multi-stream shape exists now so a later parallel batch can map
+`JobContext.workerIndex` to a stream without changing replay determinism; today
+only stream 0 is used.
 
 ## Target Contract
 
@@ -66,8 +81,8 @@ Planned merge/coalesce rules:
 | Any command, `DestroyEntity` | Destroy is terminal for that entity at the sync point. |
 | `DestroyEntity`, later command | Later commands are dropped with a diagnostic in debug builds. |
 
-The current v0 implementation does none of this coalescing; it remains a simple
-sequential queue.
+The current implementation does none of this coalescing; it applies each
+recorded command in deterministic stream-merge order.
 
 ## World Access Rules
 
@@ -82,8 +97,10 @@ sequential queue.
 
 ## Anti-Shortcut Constraints
 
-- Do not call the current `std::function` queue parallel-safe.
-- Do not ignore playback failures in future public contracts.
+- The multi-stream command storage is **not** yet parallel-safe to record into
+  concurrently; Batch 4 records only on the owner thread (stream 0).
+- Do not ignore playback failures: `Playback()` returns `Result<void>` and
+  callers (scheduler sync points) must check it.
 - Do not mutate `World` structure directly from a system to avoid adding a sync
   point.
 - Do not use entity names, record order, or runtime handles to emulate stable

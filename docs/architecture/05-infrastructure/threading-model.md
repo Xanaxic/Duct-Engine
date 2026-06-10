@@ -42,7 +42,7 @@ standards:
 |---|---|---|
 | Application loop | 单主线程驱动事件、输入、计时、render path tick、FrameGraph build/execute、present。 | 不能声称已有独立 Render 线程或 Main/Render 双线程管线。 |
 | JobSystem | `duct_jobs` / `engine/jobs/` 已落地，提供 `JobSystem` facade、job counter、`ParallelFor`、single-thread mode、`PumpMainThreadJobs()` 和 pinned main-thread job 支持。`ApplicationRuntimeState` 当前拥有并启动一个 `JobSystem`，scene preview culling 是第一个 runtime consumer。 | 不能声称 ECS Scheduler、parallel ECS buckets、worker-backed resource loading 或 independent render-thread ownership 已实现，也不能把 `std::async`、detached thread 或 ad hoc pool 当作 engine JobSystem。 |
-| ECS execution | `System::OnUpdate()` 仍是直接调用形态；当前 ECB 是顺序队列。 | 不能声称 System DAG、parallel bucket、access metadata 或 thread-local ECB 已实现。 |
+| ECS execution | ECS Scheduler 顺序版已落地（`duct_ecs` 的 `engine/ecs/scheduler.*`）：System 声明 access、scheduler 建 stage DAG、检测冲突/环、确定性分桶、**顺序执行**，并在 sync point 播放 multi-stream ECB。scene preview render path 注册并在 `Tick()` 内运行这些 system。**并行 OFF**：scheduler 不调 `ParallelFor`，`duct_ecs` 不依赖 `duct_jobs`。 | 不能声称 parallel ECS bucket 已实现，或 scheduler 用 worker 执行 system。multi-stream ECB 当前只用 owner stream 0。 |
 | Resource loading | 当前 runtime state 拥有 VFS、AssetRegistry、ResourceRegistry；异步加载线程 contract 仍未落地。 | 不能声称资源加载已运行在 workers 或 fiber 上。 |
 | GPU work | RHI device、GPUResourceBridge、render path 由 Application 拥有/借用；关闭路径使用 `WaitIdle()` 作为 v0 简化。 | 不能把 `WaitIdle()` 当作长期每帧释放策略。 |
 | Audio/Network/Physics | 模块线程模型是后续 contract。 | 不能声称已有 engine-owned audio/network/physics threads。 |
@@ -56,7 +56,7 @@ standards:
 | `EngineContext` | Main callback scope | Borrowed only | 只在 `Tick()`、`BuildFrameGraph()`、resize callback、`Shutdown()` 调用期间有效；不得缓存 context 指针。 |
 | Platform / Window / Input / Timer | Main | Main only | 事件和输入快照由 game loop 顺序更新。 |
 | JobSystem | Main owner; workers execute submitted jobs | Owner thread initializes, pumps main-thread jobs, waits at explicit sync points, and calls `Shutdown()` | Current runtime consumer is scene preview culling; worker jobs must not touch ECS/resource/RHI directly unless a module contract says so. |
-| ECS World / SceneWorld | Main | Main only in v0 | planned parallel scheduler 之前不提供跨线程 component access contract。 |
+| ECS World / SceneWorld | Main | Main only | scheduler 顺序执行已落地但仍单线程；parallel scheduler 之前不提供跨线程 component access contract。 |
 | RHI Device | Main in v0 | Access through Application/render path call sequence | 当前没有独立 Render 线程；GPU backend-private 对象仍只能通过 RHI API 管理。 |
 | GPUResourceBridge | Main in v0 | Borrowed by render paths through `EngineContext` | 销毁前必须满足 GPU work 已完成；v0 关闭路径使用 `RHIDevice::WaitIdle()`。 |
 | Render path | Main | Called by game loop | Render path owns its own RHI-facing resources and must release them in `Shutdown()` or destructor. |
@@ -68,7 +68,7 @@ standards:
 | Main | v0 | `12-application.md` | Game loop, platform events, input snapshots, frame timing, current render path execution, future scheduler owner sync points. |
 | Render | planned | RHI / scene renderer docs + this document | Future frame graph execution, command recording coordination, submit/present ownership. |
 | Job Workers | v0 Application-owned substrate | `job-system.md` + `12-application.md` | `duct_jobs` can create worker threads and is owned by Application; scene preview culling uses `ParallelFor`. ECS scheduler/resource consumers remain future. |
-| ECS Scheduler buckets | planned | `ecs-scheduler.md` | Deterministic stage DAG execution and ECB sync point ownership. |
+| ECS Scheduler buckets | sequential (parallel planned) | `ecs-scheduler.md` | 顺序版已落地：确定性 stage DAG 执行 + ECB sync point 所有权。parallel bucket dispatch 仍是 planned。 |
 | Transfer / upload | planned | GPU bridge/upload docs | Future upload queue and GPU resource transfer coordination. |
 | Audio realtime callback | planned module contract | Audio docs | OS/device callback with no locks, no allocation, no blocking. |
 | Network | planned module contract | Networking docs | Packet I/O and replicated-state handoff to Main. |

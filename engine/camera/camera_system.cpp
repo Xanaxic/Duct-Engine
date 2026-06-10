@@ -20,6 +20,16 @@ static constexpr log::Category kLogCategory{"CameraSystem"};
 CameraSystem::CameraSystem(duct::ecs::World& world)
     : duct::ecs::System(world) {}
 
+auto CameraSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
+    // Reads active cameras and their world transform plus the viewport aspect
+    // (a resource singleton); writes the resolved camera view as a resource.
+    return duct::ecs::SystemAccess{}
+        .Reads<CameraComponent>()
+        .Reads<duct::scene::LocalToWorld>()
+        .ReadsResource<duct::scene::SceneViewport>()
+        .WritesResource<duct::scene::SceneCameraView>();
+}
+
 void CameraSystem::OnUpdate() {
     // Read viewport singleton (default 16:9 if missing).
     float aspect = 16.0F / 9.0F;

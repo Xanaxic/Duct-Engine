@@ -284,6 +284,21 @@ This v0 path intentionally uses `WaitIdle()` during shutdown before releasing re
 
 ## 当前 v0 Game Loop
 
+Current `game_loop::Run()` is single-threaded and uses a **fixed-timestep
+simulation / variable-rate render** structure (accumulator pattern). The fixed
+step (`engine/application/fixed_step_accumulator.h`) is the seam that
+dt-consuming systems (physics, gameplay) plug into; rendering stays
+variable-rate. Tick rate is configured via `[simulation] tick_rate` in
+`engine.toml` (default 60 Hz) — this is also the value networking's
+authoritative server tick will consume (see `26-networking.md`).
+
+> **Known gap (intentional):** render interpolation between the previous and
+> current simulation state is **not** implemented yet. `FixedStepAccumulator`
+> exposes `InterpolationAlpha()` for it, but there are no moving simulation
+> systems to interpolate today, so adding interpolation now would be an
+> abstraction with no consumer. Add it alongside the first dt-consuming
+> gameplay/physics system.
+
 Current `game_loop::Run()` is single-threaded:
 
 ```text
@@ -308,7 +323,20 @@ while (!shouldQuit) {
     // Resize always fires regardless of consumed flag:
     if WindowFramebufferResize → RHI.OnFramebufferResize + renderPath.OnFramebufferResized
 
-  Timer.Tick()
+  frameDelta = Timer.Tick()   // clamped to <= 0.25s by Timer
+
+  // ── Fixed-timestep simulation ──
+  // Decouples simulation rate from the variable render rate (accumulator
+  // pattern). Steps run at config.simulation.tickRate (default 60 Hz),
+  // capped at kMaxStepsPerFrame=5 to bound the spiral of death.
+  simSteps = simAccumulator.Advance(frameDelta)
+  for step in [0 .. simSteps):
+    FixedUpdate()             // dt-consuming sim systems (none registered yet)
+
+  // Pre-render transform flush: dt-less, runs once per frame before render
+  // so render-side systems read up-to-date LocalToWorld. Owned by the game
+  // loop (application layer), NOT by the render path.
+  computeWorldTransforms.OnUpdate()
 
   if window minimized:
     sleep 16 ms

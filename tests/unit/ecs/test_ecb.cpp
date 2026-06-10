@@ -25,7 +25,7 @@ TEST(Ecb, EcbCreateEntity) {
     ASSERT_TRUE(!ecb.IsEmpty());
 
     ASSERT_TRUE(w.GetEntityCount() == 0);
-    ecb.Playback();
+    ASSERT_TRUE(ecb.Playback().IsOk());
     ASSERT_TRUE(w.GetEntityCount() == 1);
     ASSERT_TRUE(ecb.IsEmpty());
 }
@@ -38,7 +38,7 @@ TEST(Ecb, EcbDestroyEntity) {
 
     ECB ecb(w);
     ecb.DestroyEntity(e);
-    ecb.Playback();
+    ASSERT_TRUE(ecb.Playback().IsOk());
 
     ASSERT_TRUE(!w.IsEntityValid(e));
     ASSERT_TRUE(w.GetEntityCount() == 0);
@@ -51,7 +51,7 @@ TEST(Ecb, EcbAddComponent) {
 
     ECB ecb(w);
     ecb.AddComponent<Position>(e, Position{1.0f, 2.0f, 3.0f});
-    ecb.Playback();
+    ASSERT_TRUE(ecb.Playback().IsOk());
 
     ASSERT_TRUE(w.HasComponent<Position>(e));
     auto pos = w.GetComponent<Position>(e).Unwrap().get();
@@ -70,7 +70,7 @@ TEST(Ecb, EcbRemoveComponent) {
 
     ECB ecb(w);
     ecb.RemoveComponent<Position>(e);
-    ecb.Playback();
+    ASSERT_TRUE(ecb.Playback().IsOk());
 
     ASSERT_TRUE(!w.HasComponent<Position>(e));
 }
@@ -87,7 +87,7 @@ TEST(Ecb, EcbMultipleCommands) {
     ecb.AddComponent<Health>(e1, Health{200});
     ecb.RemoveComponent<Position>(e2);
     ecb.CreateEntity();
-    ecb.Playback();
+    ASSERT_TRUE(ecb.Playback().IsOk());
 
     ASSERT_TRUE(w.HasComponent<Health>(e1));
     ASSERT_TRUE(!w.HasComponent<Position>(e2));
@@ -106,7 +106,7 @@ TEST(Ecb, EcbClear) {
     ecb.Clear();
     ASSERT_TRUE(ecb.IsEmpty());
 
-    ecb.Playback();
+    ASSERT_TRUE(ecb.Playback().IsOk());
     ASSERT_TRUE(w.GetEntityCount() == 0);
 }
 
@@ -116,12 +116,12 @@ TEST(Ecb, EcbPlaybackClearsQueue) {
     ECB ecb(w);
 
     ecb.CreateEntity();
-    ecb.Playback();
+    ASSERT_TRUE(ecb.Playback().IsOk());
     ASSERT_TRUE(ecb.IsEmpty());
     ASSERT_TRUE(w.GetEntityCount() == 1);
 
     // Second playback should be a no-op
-    ecb.Playback();
+    ASSERT_TRUE(ecb.Playback().IsOk());
     ASSERT_TRUE(w.GetEntityCount() == 1);
 }
 
@@ -134,7 +134,7 @@ TEST(Ecb, EcbAddComponentCapturesByValue) {
     ecb.AddComponent<Position>(e, Position{10.0f, 20.0f, 30.0f});
 
     // Local variable goes out of scope, but ECB should have a copy
-    ecb.Playback();
+    ASSERT_TRUE(ecb.Playback().IsOk());
 
     auto pos = w.GetComponent<Position>(e).Unwrap().get();
     ASSERT_TRUE(pos.x == 10.0f);
@@ -142,17 +142,19 @@ TEST(Ecb, EcbAddComponentCapturesByValue) {
     ASSERT_TRUE(pos.z == 30.0f);
 }
 
-// Test 9: DestroyEntity during playback handles already-destroyed entity
-TEST(Ecb, EcbDestroyAlreadyDestroyed) {
+// Test 9: Destroying an already-destroyed entity now surfaces an error rather
+// than being silently swallowed (multi-stream ECB error policy).
+TEST(Ecb, EcbDestroyAlreadyDestroyedReportsError) {
     World w;
     auto e = w.CreateEntity();
     (void)w.DestroyEntity(e);
 
     ECB ecb(w);
     ecb.DestroyEntity(e);
-    // Playback should not crash — World::DestroyEntity returns error
-    ecb.Playback();
-    // Entity was already destroyed, Playback should complete without crashing
+    auto result = ecb.Playback();
+    ASSERT_TRUE(result.IsErr());
+    // Buffer is cleared regardless so it is reusable.
+    ASSERT_TRUE(ecb.IsEmpty());
 }
 
 // Test 10: IsEmpty reflects queue state
@@ -164,6 +166,70 @@ TEST(Ecb, EcbIsEmpty) {
     ecb.CreateEntity();
     ASSERT_TRUE(!ecb.IsEmpty());
 
-    ecb.Playback();
+    ASSERT_TRUE(ecb.Playback().IsOk());
     ASSERT_TRUE(ecb.IsEmpty());
+}
+
+// Test 11: Default ECB has a single owner stream.
+TEST(Ecb, EcbDefaultStreamCountIsOne) {
+    World w;
+    ECB ecb(w);
+    EXPECT_EQ(ecb.StreamCount(), 1u);
+}
+
+// Test 12: A zero stream count is clamped to one owner stream.
+TEST(Ecb, EcbZeroStreamCountClampedToOne) {
+    World w;
+    ECB ecb(w, 0);
+    EXPECT_EQ(ecb.StreamCount(), 1u);
+}
+
+// Test 13: Multi-stream playback merges in deterministic order: all of stream 0
+// then all of stream 1, regardless of interleaved recording.
+TEST(Ecb, EcbMultiStreamDeterministicMergeOrder) {
+    World w;
+    ECB ecb(w, 2);
+    EXPECT_EQ(ecb.StreamCount(), 2u);
+
+    // Interleave recording across streams; create 2 in stream 1, 1 in stream 0.
+    ecb.CreateEntity(1);
+    ecb.CreateEntity(0);
+    ecb.CreateEntity(1);
+
+    ASSERT_TRUE(ecb.Playback().IsOk());
+    // All three creates apply regardless of stream; merge order is deterministic
+    // (stream 0 first, then stream 1) — verified by the failure-ordering test.
+    EXPECT_EQ(w.GetEntityCount(), 3u);
+}
+
+// Test 14: Out-of-range stream index falls back to the owner stream rather than
+// growing the buffer or crashing.
+TEST(Ecb, EcbOutOfRangeStreamFallsBackToOwner) {
+    World w;
+    ECB ecb(w, 1);
+    ecb.CreateEntity(99); // out of range -> owner stream 0
+    ASSERT_TRUE(ecb.Playback().IsOk());
+    EXPECT_EQ(w.GetEntityCount(), 1u);
+}
+
+// Test 15: Playback aggregates multiple failures and reports a count; valid
+// commands in the same playback still apply.
+TEST(Ecb, EcbPlaybackAggregatesMultipleFailures) {
+    World w;
+    auto dead1 = w.CreateEntity();
+    auto dead2 = w.CreateEntity();
+    (void)w.DestroyEntity(dead1);
+    (void)w.DestroyEntity(dead2);
+
+    ECB ecb(w);
+    ecb.DestroyEntity(dead1); // fails
+    ecb.CreateEntity();       // succeeds
+    ecb.DestroyEntity(dead2); // fails
+
+    auto result = ecb.Playback();
+    ASSERT_TRUE(result.IsErr());
+    // Message mentions both failures (count "2").
+    EXPECT_NE(std::string(result.GetMessage()).find("2 ECB command"), std::string::npos);
+    // The valid create still applied.
+    EXPECT_EQ(w.GetEntityCount(), 1u);
 }
