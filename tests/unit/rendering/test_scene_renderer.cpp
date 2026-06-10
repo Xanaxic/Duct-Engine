@@ -25,6 +25,7 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
+#include "tests/shared/scene/transform_dirty_test_helpers.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -53,6 +54,7 @@ using duct::rhi::BufferInfo;
 using duct::rhi::BufferUsage;
 using duct::rhi::MemoryUsage;
 using duct::tests::rendering::MockDevice;
+using duct::tests::scene::AddTransformDirty;
 
 // ===========================================================================
 // Helper: create a triangle mesh with submeshes
@@ -147,8 +149,7 @@ TEST(SceneRenderer, VisibleMeshEmitsDrawCommands) {
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
-    auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    EXPECT_TRUE(dResult.IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
     ASSERT_TRUE(mrResult.IsOk());
@@ -211,8 +212,7 @@ TEST(SceneRenderer, InvisibleEntitySkipped) {
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
-    auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    EXPECT_TRUE(dResult.IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
     ASSERT_TRUE(mrResult.IsOk());
@@ -319,8 +319,7 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
-    auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    EXPECT_TRUE(dResult.IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
     ASSERT_TRUE(mrResult.IsOk());
@@ -381,8 +380,7 @@ TEST(SceneRenderer, MissingRenderViewDataNoDrawCommands) {
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
-    auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    EXPECT_TRUE(dResult.IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
     ASSERT_TRUE(mrResult.IsOk());
@@ -441,8 +439,7 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleDrawCommands) {
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
     ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
-    auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    EXPECT_TRUE(dResult.IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
 
     auto mrResult = world.AddComponent<duct::scene::MeshRenderer>(entity);
     ASSERT_TRUE(mrResult.IsOk());
@@ -526,8 +523,7 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
         float3{0.0f, 0.0f, 0.0f};
     ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
-    auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    EXPECT_TRUE(dirtyResult.IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
@@ -592,8 +588,7 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
         float3{0.0f, 0.0f, 0.0f};
     ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
-    auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    EXPECT_TRUE(dirtyResult.IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
@@ -700,8 +695,7 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
     world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
         float3{0.0f, 0.0f, 0.0f};
     ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
-    auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
-    EXPECT_TRUE(dirtyResult.IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;

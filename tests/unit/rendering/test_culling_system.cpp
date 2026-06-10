@@ -1,5 +1,6 @@
 #include "engine/rendering/scene_renderer/culling_system.h"
 
+#include "engine/core/io/vfs.h"
 #include "engine/core/math/culling.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/mat4.h"
@@ -12,12 +13,12 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/render_visibility.h"
-#include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/systems/compute_world_transforms.h"
-#include "engine/core/io/vfs.h"
+#include "tests/shared/scene/transform_dirty_test_helpers.h"
 
 #include <cstdint>
 #include <gtest/gtest.h>
@@ -31,6 +32,7 @@ using duct::math::float4x4;
 using duct::resource::MeshResource;
 using duct::resource::ResourceTraits;
 using duct::resource::StaticMeshVertex;
+using duct::tests::scene::AddTransformDirty;
 
 [[nodiscard]] auto MakeMeshAt(float3 center, float half) -> MeshResource {
     return MeshResource(
@@ -63,7 +65,7 @@ void SetForwardCamera(duct::ecs::World& world) {
     auto e = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(e).Unwrap().get().position = position;
     (void)world.AddComponent<duct::scene::LocalToWorld>(e);
-    (void)world.AddComponent<duct::scene::TransformDirty>(e);
+    (void)AddTransformDirty(world, e);
     auto& mr = world.AddComponent<duct::scene::MeshRenderer>(e).Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
@@ -147,7 +149,7 @@ TEST(CullingSystem, NullMeshRefKeepsVisible) {
     auto e = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(e).Unwrap().get().position = float3{0, 0, 10};
     (void)world.AddComponent<duct::scene::LocalToWorld>(e);
-    (void)world.AddComponent<duct::scene::TransformDirty>(e);
+    (void)AddTransformDirty(world, e);
     (void)world.AddComponent<duct::scene::MeshRenderer>(e);
     UpdateTransforms(world);
 
@@ -171,7 +173,7 @@ TEST(CullingSystem, UnloadedMeshKeepsVisible) {
     auto e = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(e).Unwrap().get().position = float3{0, 0, 10};
     (void)world.AddComponent<duct::scene::LocalToWorld>(e);
-    (void)world.AddComponent<duct::scene::TransformDirty>(e);
+    (void)AddTransformDirty(world, e);
     auto& mr = world.AddComponent<duct::scene::MeshRenderer>(e).Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = id;
@@ -185,7 +187,8 @@ TEST(CullingSystem, UnloadedMeshKeepsVisible) {
     EXPECT_TRUE(jobs2.Shutdown().IsOk());
 }
 
-// Stale-false regression: entity culled in one frame must be reset to visible when camera goes off.
+// Stale-false regression: entity culled in one frame must be reset to visible when
+// camera goes off.
 TEST(CullingSystem, StaleFalseIsResetEachFrame) {
     duct::ecs::World world;
     duct::io::VFS vfs;

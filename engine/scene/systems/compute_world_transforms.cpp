@@ -1,5 +1,6 @@
 #include "compute_world_transforms.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
@@ -30,14 +31,9 @@ void MarkTransformClean(duct::ecs::World& world, duct::ecs::EntityHandle entity)
     }
 }
 
-auto CollectQueuedDirtyEntities(duct::ecs::World& world,
-                                std::vector<duct::ecs::EntityHandle>& dirtyEntities) -> bool {
-    auto queueResult = world.GetSingleton<TransformDirtyQueue>();
-    if (queueResult.IsErr()) {
-        return false;
-    }
-
-    auto& queue = queueResult.Unwrap().get();
+void CollectQueuedDirtyEntities(duct::ecs::World& world,
+                                TransformDirtyQueue& queue,
+                                std::vector<duct::ecs::EntityHandle>& dirtyEntities) {
     dirtyEntities.reserve(queue.entities.size());
     for (auto entity : queue.entities) {
         if (world.IsEntityValid(entity) && IsTransformDirty(world, entity)) {
@@ -47,21 +43,6 @@ auto CollectQueuedDirtyEntities(duct::ecs::World& world,
 
     queue.entities.clear();
     queue.queued.clear();
-    return true;
-}
-
-void CollectDirtyEntities(duct::ecs::World& world,
-                          std::vector<duct::ecs::EntityHandle>& dirtyEntities) {
-    if (CollectQueuedDirtyEntities(world, dirtyEntities)) {
-        return;
-    }
-
-    world.ForEachEntityWith<TransformDirty>(
-        [&](duct::ecs::EntityHandle entity, TransformDirty& dirty) {
-            if (dirty.value) {
-                dirtyEntities.push_back(entity);
-            }
-        });
 }
 
 void SetIdentityAndClearDirtySubtree(duct::ecs::World& world,
@@ -157,11 +138,17 @@ auto ComputeWorldTransforms::DeclareAccess() const -> duct::ecs::SystemAccess {
 }
 
 void ComputeWorldTransforms::OnUpdate() {
-    // 1. Collect all dirty entities from the scene dirty queue when present.
-    // Direct low-level ECS tests/worlds without SceneWorld still fall back to a
-    // component scan for compatibility.
+    // 1. Collect all dirty entities from the scene dirty queue.
+    auto queueResult = world_.GetSingleton<TransformDirtyQueue>();
+    if (queueResult.IsErr()) {
+        DUCT_LOG_ERROR(kSceneLog,
+                       "ComputeWorldTransforms requires TransformDirtyQueue singleton");
+        DUCT_ASSERT(false, "ComputeWorldTransforms requires TransformDirtyQueue singleton");
+        return;
+    }
+
     std::vector<duct::ecs::EntityHandle> dirtyEntities;
-    CollectDirtyEntities(world_, dirtyEntities);
+    CollectQueuedDirtyEntities(world_, queueResult.Unwrap().get(), dirtyEntities);
 
     if (dirtyEntities.empty()) {
         return;

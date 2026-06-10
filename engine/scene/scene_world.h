@@ -3,6 +3,7 @@
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/error/result.h"
+#include "engine/scene/components/transform.h"
 
 #include <cstddef>
 #include <functional>
@@ -39,6 +40,10 @@ public:
         -> std::optional<duct::core::SceneEntityId>;
     [[nodiscard]] auto FindBySceneId(duct::core::SceneEntityId id) const
         -> std::optional<duct::ecs::EntityHandle>;
+
+    [[nodiscard]] auto MarkTransformDirty(duct::ecs::EntityHandle entity) -> duct::Result<void>;
+    [[nodiscard]] auto SetTransform(duct::ecs::EntityHandle entity, Transform value)
+        -> duct::Result<void>;
 
     [[nodiscard]] auto SetParent(duct::ecs::EntityHandle child,
                                  duct::ecs::EntityHandle parent) -> duct::Result<void>;

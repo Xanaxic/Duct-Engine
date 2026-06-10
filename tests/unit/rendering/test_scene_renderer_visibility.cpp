@@ -17,12 +17,13 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/render_visibility.h"
-#include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
+#include "tests/shared/scene/transform_dirty_test_helpers.h"
 
 #include <cstdint>
 #include <gtest/gtest.h>
@@ -35,6 +36,7 @@ using duct::resource::MeshResource;
 using duct::resource::ResourceTraits;
 using duct::resource::StaticMeshVertex;
 using duct::tests::rendering::MockDevice;
+using duct::tests::scene::AddTransformDirty;
 
 [[nodiscard]] auto MakeSingleSubmeshMesh() -> MeshResource {
     return MeshResource(
@@ -71,7 +73,7 @@ struct SceneRendererVisFixture {
         world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
             float3{0.0F, 0.0F, 0.0F};
         (void)world.AddComponent<duct::scene::LocalToWorld>(entity);
-        (void)world.AddComponent<duct::scene::TransformDirty>(entity);
+        (void)AddTransformDirty(world, entity);
         auto& mr = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
         mr.visible = true;
         mr.meshRef.assetId = id;

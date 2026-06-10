@@ -155,14 +155,13 @@ Component Children:
 `TransformDirty` 是稳定运行时状态组件，不通过 add/remove 表示每帧 dirty 状态。
 `SceneWorld` 同步维护 runtime-only `TransformDirtyQueue`（vector + sparse set 去重），
 使 `ComputeWorldTransforms` 能按本帧实际 dirty entity 集合处理，而不是每帧全量扫描
-所有带 `TransformDirty` 的实体。没有 `SceneWorld` 队列的低层 ECS 测试/工具路径保留组件
-扫描 fallback。`ComputeWorldTransforms` 只处理 `value == true` 的子树，并在计算后写回
-`false`。
+所有带 `TransformDirty` 的实体。`SceneWorld` 构造期安装该 queue；公有 dirty API 只消费
+已装配 queue，不做缺失兜底。`ComputeWorldTransforms` 要求该 queue singleton 已装配；
+缺失时视为 scene runtime mis-wire，记录错误并在 debug/development 触发断言。
+`ComputeWorldTransforms` 只处理 `value == true` 的子树，并在计算后写回 `false`。
 
 **编辑入口约束**：Editor / gizmo / inspector 等上层工具不得直接修改 `Transform` 后只手动写
-`TransformDirty.value = true`。一旦 `TransformDirtyQueue` singleton 已存在，
-`ComputeWorldTransforms` 会优先消费队列并跳过 fallback 扫描，直接组件写入会丢失本帧更新。
-E3/E4 transform editing 前必须补正式入口，例如
+`TransformDirty.value = true`。所有 transform editing 必须走
 `SceneWorld::MarkTransformDirty(EntityHandle entity)` 或
 `SceneWorld::SetTransform(EntityHandle entity, Transform value)`，由入口同时更新 `Transform` 状态和
 dirty queue。
@@ -287,7 +286,7 @@ Before: UpdateSpatialStructures, CullObjects
   Writes: LocalToWorld, TransformDirty.value (清为 false), TransformDirtyQueue (消费并清空)
 
 逻辑:
-  1. 从 `TransformDirtyQueue` 收集本帧 dirty Entity；没有队列时回退扫描 `TransformDirty`。
+  1. 从 `TransformDirtyQueue` 收集本帧 dirty Entity；没有队列是装配错误。
   2. 对每个 `TransformDirty.value == true` 的 Entity：
      a. 从 LocalTransform 计算 localMatrix
      b. 如果有 Parent：localMatrix = parent.LocalToWorld * localMatrix
@@ -1205,8 +1204,8 @@ SceneWorld::Shutdown() → void
 // ═══════════════════════════════════════════
 
 SceneWorld:
-  MarkTransformDirty(entity: Entity) → Result<void>     // planned before editor/gizmo transform edits
-  SetTransform(entity: Entity, transform: Transform) → Result<void> // planned higher-level editing API
+  MarkTransformDirty(entity: Entity) → Result<void>
+  SetTransform(entity: Entity, transform: Transform) → Result<void>
   SetParent(child: Entity, parent: Entity?) → Result<void>
   GetParent(entity: Entity) → Entity?
   GetChildren(entity: Entity) → Entity[]

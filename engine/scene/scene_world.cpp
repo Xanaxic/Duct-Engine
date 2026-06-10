@@ -7,6 +7,7 @@
 #include "engine/scene/components/transform.h"
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -16,7 +17,7 @@ namespace duct::scene {
 
 namespace {
 
-auto GetOrCreateDirtyQueue(duct::ecs::World& world) -> TransformDirtyQueue& {
+auto EnsureTransformDirtyQueue(duct::ecs::World& world) -> TransformDirtyQueue& {
     auto queueResult = world.GetSingleton<TransformDirtyQueue>();
     if (queueResult.IsOk()) {
         return queueResult.Unwrap().get();
@@ -24,24 +25,29 @@ auto GetOrCreateDirtyQueue(duct::ecs::World& world) -> TransformDirtyQueue& {
     return world.SetSingleton<TransformDirtyQueue>();
 }
 
-void QueueDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity) {
-    auto& queue = GetOrCreateDirtyQueue(world);
+auto RequireTransformDirtyQueue(duct::ecs::World& world)
+    -> duct::Result<std::reference_wrapper<TransformDirtyQueue>> {
+    auto queueResult = world.GetSingleton<TransformDirtyQueue>();
+    if (queueResult.IsErr()) {
+        return duct::Result<std::reference_wrapper<TransformDirtyQueue>>::Err(
+            duct::ErrorCode::ComponentRequired, "TransformDirtyQueue singleton required");
+    }
+    return queueResult;
+}
+
+void QueueDirty(TransformDirtyQueue& queue, duct::ecs::EntityHandle entity) {
     if (queue.queued.insert(entity).second) {
         queue.entities.push_back(entity);
     }
 }
 
-void EnsureDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity) {
-    if (!world.IsEntityValid(entity)) {
-        return;
+auto RequireTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity)
+    -> duct::Result<void> {
+    if (world.TryGetComponent<TransformDirty>(entity) == nullptr) {
+        return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
+                                       "TransformDirty component required");
     }
-
-    if (auto* dirty = world.TryGetComponent<TransformDirty>(entity); dirty != nullptr) {
-        dirty->value = true;
-    } else {
-        (void)world.AddComponent<TransformDirty>(entity);
-    }
-    QueueDirty(world, entity);
+    return duct::Result<void>::Ok();
 }
 
 void RemoveChildReference(Children& children, duct::ecs::EntityHandle child) {
@@ -52,7 +58,8 @@ void RemoveChildReference(Children& children, duct::ecs::EntityHandle child) {
 
 auto CollectSubtree(duct::ecs::World& world, duct::ecs::EntityHandle root,
                     std::vector<duct::ecs::EntityHandle>& out,
-                    std::unordered_set<duct::ecs::EntityHandle, duct::ecs::EntityHandle::Hash>& visited)
+                    std::unordered_set<duct::ecs::EntityHandle,
+                                       duct::ecs::EntityHandle::Hash>& visited)
     -> void {
     if (!world.IsEntityValid(root)) return;
     if (!visited.insert(root).second) return;
@@ -88,7 +95,9 @@ auto IsAncestor(duct::ecs::World& world, duct::ecs::EntityHandle entity,
 
 } // namespace
 
-SceneWorld::SceneWorld(duct::ecs::World& world) : world_(&world) {}
+SceneWorld::SceneWorld(duct::ecs::World& world) : world_(&world) {
+    (void)EnsureTransformDirtyQueue(world);
+}
 
 auto SceneWorld::GetWorld() noexcept -> duct::ecs::World& {
     return *world_;
@@ -102,7 +111,8 @@ auto SceneWorld::CreateEntity() -> duct::ecs::EntityHandle {
     auto entity = world_->CreateEntity();
     (void)world_->AddComponent<Transform>(entity);
     (void)world_->AddComponent<LocalToWorld>(entity);
-    EnsureDirty(*world_, entity);
+    (void)world_->AddComponent<TransformDirty>(entity);
+    (void)MarkTransformDirty(entity);
 
     // Mint a fresh persistent identity. A random v4 GUID is correct here: it is
     // persisted on save and reused on load, never derived from path or order.
@@ -120,18 +130,64 @@ auto SceneWorld::CreateEntityWithId(duct::core::SceneEntityId id)
                                                           "SceneEntityId must not be null");
     }
     if (FindBySceneId(id).has_value()) {
-        return duct::Result<duct::ecs::EntityHandle>::Err(duct::ErrorCode::AlreadyExists,
-                                                          "SceneEntityId already present in scene");
+        return duct::Result<duct::ecs::EntityHandle>::Err(
+            duct::ErrorCode::AlreadyExists, "SceneEntityId already present in scene");
     }
 
     auto entity = world_->CreateEntity();
     (void)world_->AddComponent<Transform>(entity);
     (void)world_->AddComponent<LocalToWorld>(entity);
-    EnsureDirty(*world_, entity);
+    (void)world_->AddComponent<TransformDirty>(entity);
+    (void)MarkTransformDirty(entity);
     (void)world_->AddComponent<SceneId>(entity, SceneId{id});
     idToEntity_[id] = entity;
 
     return duct::Result<duct::ecs::EntityHandle>::Ok(entity);
+}
+
+auto SceneWorld::MarkTransformDirty(duct::ecs::EntityHandle entity) -> duct::Result<void> {
+    if (!world_->IsEntityValid(entity)) {
+        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
+                                       "Entity not found or invalid");
+    }
+
+    auto dirtyResult = RequireTransformDirty(*world_, entity);
+    if (dirtyResult.IsErr()) {
+        return dirtyResult;
+    }
+
+    auto queueResult = RequireTransformDirtyQueue(*world_);
+    if (queueResult.IsErr()) {
+        return duct::Result<void>::Err(queueResult.GetError(),
+                                       std::string{queueResult.GetMessage()});
+    }
+
+    auto* dirty = world_->TryGetComponent<TransformDirty>(entity);
+    dirty->value = true;
+    QueueDirty(queueResult.Unwrap().get(), entity);
+    return duct::Result<void>::Ok();
+}
+
+auto SceneWorld::SetTransform(duct::ecs::EntityHandle entity, Transform value)
+    -> duct::Result<void> {
+    if (!world_->IsEntityValid(entity)) {
+        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
+                                       "Entity not found or invalid");
+    }
+
+    auto* transform = world_->TryGetComponent<Transform>(entity);
+    if (transform == nullptr) {
+        return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
+                                       "Transform component required");
+    }
+
+    auto dirtyResult = RequireTransformDirty(*world_, entity);
+    if (dirtyResult.IsErr()) {
+        return dirtyResult;
+    }
+
+    *transform = value;
+    return MarkTransformDirty(entity);
 }
 
 auto SceneWorld::GetSceneId(duct::ecs::EntityHandle entity) const
@@ -227,6 +283,11 @@ auto SceneWorld::SetParent(duct::ecs::EntityHandle child, duct::ecs::EntityHandl
                                        "Cannot create hierarchy cycle");
     }
 
+    auto dirtyResult = RequireTransformDirty(*world_, child);
+    if (dirtyResult.IsErr()) {
+        return dirtyResult;
+    }
+
     // Remove child from old parent
     auto* oldParentComp = world_->TryGetComponent<Parent>(child);
     if (oldParentComp != nullptr && !oldParentComp->entity.IsNull()) {
@@ -257,10 +318,7 @@ auto SceneWorld::SetParent(duct::ecs::EntityHandle child, duct::ecs::EntityHandl
         parentChildren->entities.push_back(child);
     }
 
-    // Mark child dirty
-    EnsureDirty(*world_, child);
-
-    return duct::Result<void>::Ok();
+    return MarkTransformDirty(child);
 }
 
 auto SceneWorld::ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void> {
@@ -270,13 +328,18 @@ auto SceneWorld::ClearParent(duct::ecs::EntityHandle child) -> duct::Result<void
 
     auto* parentComp = world_->TryGetComponent<Parent>(child);
     if (parentComp != nullptr && !parentComp->entity.IsNull()) {
+        auto dirtyResult = RequireTransformDirty(*world_, child);
+        if (dirtyResult.IsErr()) {
+            return dirtyResult;
+        }
+
         // Remove child from old parent's Children
         auto* oldChildren = world_->TryGetComponent<Children>(parentComp->entity);
         if (oldChildren != nullptr) {
             RemoveChildReference(*oldChildren, child);
         }
         parentComp->entity = duct::ecs::EntityHandle::Null();
-        EnsureDirty(*world_, child);
+        return MarkTransformDirty(child);
     }
 
     return duct::Result<void>::Ok();

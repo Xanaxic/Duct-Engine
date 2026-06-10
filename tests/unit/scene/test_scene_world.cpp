@@ -10,6 +10,31 @@
 
 using namespace duct;
 
+TEST(SceneWorld, ConstructorCreatesDirtyQueue) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto queueResult = world.GetSingleton<scene::TransformDirtyQueue>();
+    ASSERT_TRUE(queueResult.IsOk());
+    ASSERT_TRUE(queueResult.Unwrap().get().entities.empty());
+    ASSERT_TRUE(queueResult.Unwrap().get().queued.empty());
+}
+
+TEST(SceneWorld, ConstructorPreservesExistingDirtyQueue) {
+    ecs::World world;
+    auto sentinel = ecs::EntityHandle{42, 7};
+    auto& queue = world.SetSingleton<scene::TransformDirtyQueue>();
+    queue.entities.push_back(sentinel);
+    queue.queued.insert(sentinel);
+
+    scene::SceneWorld sceneWorld(world);
+
+    auto& preserved = world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get();
+    ASSERT_EQ(preserved.entities.size(), 1u);
+    ASSERT_TRUE(preserved.entities[0] == sentinel);
+    ASSERT_EQ(preserved.queued.size(), 1u);
+}
+
 TEST(SceneWorld, CreateEntityAddsSceneComponents) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
@@ -172,6 +197,94 @@ TEST(SceneWorld, DirtyQueueDeduplicatesRepeatedMarks) {
     ASSERT_EQ(queue.entities.size(), 1u);
     ASSERT_TRUE(queue.entities[0] == child);
     ASSERT_EQ(queue.queued.size(), 1u);
+}
+
+TEST(SceneWorld, MarkTransformDirtyQueuesAndDeduplicates) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto entity = sceneWorld.CreateEntity();
+    auto& queue = world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get();
+    queue.entities.clear();
+    queue.queued.clear();
+
+    auto& dirty = world.GetComponent<scene::TransformDirty>(entity).Unwrap().get();
+    dirty.value = false;
+
+    ASSERT_TRUE(sceneWorld.MarkTransformDirty(entity).IsOk());
+    ASSERT_TRUE(sceneWorld.MarkTransformDirty(entity).IsOk());
+
+    ASSERT_TRUE(dirty.value);
+    ASSERT_EQ(queue.entities.size(), 1u);
+    ASSERT_TRUE(queue.entities[0] == entity);
+    ASSERT_EQ(queue.queued.size(), 1u);
+}
+
+TEST(SceneWorld, SetTransformWritesValueAndMarksDirty) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto entity = sceneWorld.CreateEntity();
+    auto& queue = world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get();
+    queue.entities.clear();
+    queue.queued.clear();
+    world.GetComponent<scene::TransformDirty>(entity).Unwrap().get().value = false;
+
+    scene::Transform transform;
+    transform.position = math::float3{3.0F, 4.0F, 5.0F};
+    transform.scale = math::float3{2.0F, 2.0F, 2.0F};
+
+    ASSERT_TRUE(sceneWorld.SetTransform(entity, transform).IsOk());
+
+    auto& stored = world.GetComponent<scene::Transform>(entity).Unwrap().get();
+    ASSERT_TRUE(stored.position == transform.position);
+    ASSERT_TRUE(stored.scale == transform.scale);
+    ASSERT_TRUE(world.GetComponent<scene::TransformDirty>(entity).Unwrap().get().value);
+    ASSERT_EQ(queue.entities.size(), 1u);
+    ASSERT_TRUE(queue.entities[0] == entity);
+}
+
+TEST(SceneWorld, TransformDirtyApiRejectsInvalidAndIncompleteEntities) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto invalid = ecs::EntityHandle::Null();
+    auto markInvalid = sceneWorld.MarkTransformDirty(invalid);
+    ASSERT_TRUE(markInvalid.IsErr());
+    ASSERT_EQ(markInvalid.GetError(), ErrorCode::EntityNotFound);
+
+    auto setInvalid = sceneWorld.SetTransform(invalid, scene::Transform{});
+    ASSERT_TRUE(setInvalid.IsErr());
+    ASSERT_EQ(setInvalid.GetError(), ErrorCode::EntityNotFound);
+
+    auto raw = world.CreateEntity();
+    auto markRaw = sceneWorld.MarkTransformDirty(raw);
+    ASSERT_TRUE(markRaw.IsErr());
+    ASSERT_EQ(markRaw.GetError(), ErrorCode::ComponentRequired);
+
+    auto setMissingTransform = sceneWorld.SetTransform(raw, scene::Transform{});
+    ASSERT_TRUE(setMissingTransform.IsErr());
+    ASSERT_EQ(setMissingTransform.GetError(), ErrorCode::ComponentRequired);
+
+    (void)world.AddComponent<scene::Transform>(raw);
+    auto setMissingDirty = sceneWorld.SetTransform(raw, scene::Transform{});
+    ASSERT_TRUE(setMissingDirty.IsErr());
+    ASSERT_EQ(setMissingDirty.GetError(), ErrorCode::ComponentRequired);
+}
+
+TEST(SceneWorld, SetParentRejectsMissingTransformDirtyWithoutMutation) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto parent = sceneWorld.CreateEntity();
+    auto child = world.CreateEntity();
+    (void)world.AddComponent<scene::Transform>(child);
+
+    auto result = sceneWorld.SetParent(child, parent);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_EQ(result.GetError(), ErrorCode::ComponentRequired);
+    ASSERT_FALSE(world.HasComponent<scene::Parent>(child));
+    ASSERT_TRUE(sceneWorld.GetChildren(parent).empty());
 }
 
 TEST(SceneWorld, SelfParentRejected) {
@@ -361,6 +474,8 @@ TEST(SceneWorld, InvalidHandleReturnsError) {
 
     auto nullH = ecs::EntityHandle::Null();
     ASSERT_TRUE(sceneWorld.DestroyEntity(nullH).IsErr());
+    ASSERT_TRUE(sceneWorld.MarkTransformDirty(nullH).IsErr());
+    ASSERT_TRUE(sceneWorld.SetTransform(nullH, scene::Transform{}).IsErr());
     ASSERT_TRUE(sceneWorld.SetParent(nullH, nullH).IsErr());
     ASSERT_TRUE(sceneWorld.SetName(nullH, "test").IsErr());
     ASSERT_TRUE(sceneWorld.SetTag(nullH, "test").IsErr());
