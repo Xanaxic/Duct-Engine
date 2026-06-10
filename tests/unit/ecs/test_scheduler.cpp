@@ -41,8 +41,8 @@ TEST(Scheduler, RegisterAssignsDistinctIds) {
     RecordingSystem b(w, log, 2, SystemAccess{});
 
     Scheduler sched(w);
-    const SystemId idA = sched.RegisterSystem(Stage::Update, &a);
-    const SystemId idB = sched.RegisterSystem(Stage::Update, &b);
+    const SystemId idA = sched.RegisterSystem(Stage::Update, a);
+    const SystemId idB = sched.RegisterSystem(Stage::Update, b);
     EXPECT_NE(idA, idB);
 }
 
@@ -54,8 +54,8 @@ TEST(Scheduler, IndependentSystemsShareBucket) {
     RecordingSystem b(w, log, 2, SystemAccess{}.Reads<CompY>());
 
     Scheduler sched(w);
-    sched.RegisterSystem(Stage::Update, &a);
-    sched.RegisterSystem(Stage::Update, &b);
+    sched.RegisterSystem(Stage::Update, a);
+    sched.RegisterSystem(Stage::Update, b);
     ASSERT_TRUE(sched.Build().IsOk());
 
     EXPECT_EQ(sched.BucketCount(Stage::Update), 1u);
@@ -71,8 +71,8 @@ TEST(Scheduler, WriteReadConflictSerializes) {
     RecordingSystem reader(w, log, 2, SystemAccess{}.Reads<CompX>());
 
     Scheduler sched(w);
-    sched.RegisterSystem(Stage::Update, &writer);
-    sched.RegisterSystem(Stage::Update, &reader);
+    sched.RegisterSystem(Stage::Update, writer);
+    sched.RegisterSystem(Stage::Update, reader);
     ASSERT_TRUE(sched.Build().IsOk());
 
     EXPECT_EQ(sched.BucketCount(Stage::Update), 2u);
@@ -90,8 +90,8 @@ TEST(Scheduler, ResourceWriteWriteConflictSerializes) {
     RecordingSystem b(w, log, 2, SystemAccess{}.WritesResource<CompX>());
 
     Scheduler sched(w);
-    sched.RegisterSystem(Stage::Update, &a);
-    sched.RegisterSystem(Stage::Update, &b);
+    sched.RegisterSystem(Stage::Update, a);
+    sched.RegisterSystem(Stage::Update, b);
     ASSERT_TRUE(sched.Build().IsOk());
     EXPECT_EQ(sched.BucketCount(Stage::Update), 2u);
 }
@@ -103,12 +103,12 @@ TEST(Scheduler, ExplicitAfterEdgeOrders) {
     // 'first' has no constraints; 'second' declares after=first.
     Scheduler sched(w);
     RecordingSystem first(w, log, 10, SystemAccess{});
-    const SystemId idFirst = sched.RegisterSystem(Stage::Update, &first);
+    const SystemId idFirst = sched.RegisterSystem(Stage::Update, first);
 
     SystemAccess secondAccess;
     secondAccess.after.push_back(idFirst);
     RecordingSystem second(w, log, 20, secondAccess);
-    sched.RegisterSystem(Stage::Update, &second);
+    sched.RegisterSystem(Stage::Update, second);
 
     ASSERT_TRUE(sched.Build().IsOk());
     ASSERT_TRUE(sched.Execute().IsOk());
@@ -117,18 +117,70 @@ TEST(Scheduler, ExplicitAfterEdgeOrders) {
     EXPECT_EQ(log[1], 20);
 }
 
+// Explicit ordering can reverse registration order for conflicting systems
+// without being misreported as a cycle.
+TEST(Scheduler, ExplicitOrderingCanReverseConflictingRegistrationOrder) {
+    World w;
+    std::vector<int> log;
+    RecordingSystem reader(w, log, 10, SystemAccess{}.Reads<CompX>());
+
+    Scheduler sched(w);
+    const SystemId readerId = sched.RegisterSystem(Stage::Update, reader);
+
+    SystemAccess writerAccess = SystemAccess{}.Writes<CompX>();
+    writerAccess.before.push_back(readerId);
+    RecordingSystem writer(w, log, 20, writerAccess);
+    sched.RegisterSystem(Stage::Update, writer);
+
+    ASSERT_TRUE(sched.Build().IsOk());
+    EXPECT_EQ(sched.BucketCount(Stage::Update), 2u);
+    ASSERT_TRUE(sched.Execute().IsOk());
+    ASSERT_EQ(log.size(), 2u);
+    EXPECT_EQ(log[0], 20);
+    EXPECT_EQ(log[1], 10);
+}
+
+// Explicit transitive ordering can also reverse registration order for
+// conflicting systems: C -> B -> A is enough to order C before A.
+TEST(Scheduler, ExplicitTransitiveOrderingCanReverseConflictingRegistrationOrder) {
+    World w;
+    std::vector<int> log;
+
+    Scheduler sched(w);
+    RecordingSystem reader(w, log, 10, SystemAccess{}.Reads<CompX>());
+    const SystemId readerId = sched.RegisterSystem(Stage::Update, reader);
+
+    SystemAccess middleAccess;
+    middleAccess.before.push_back(readerId);
+    RecordingSystem middle(w, log, 20, middleAccess);
+    const SystemId middleId = sched.RegisterSystem(Stage::Update, middle);
+
+    SystemAccess writerAccess = SystemAccess{}.Writes<CompX>();
+    writerAccess.before.push_back(middleId);
+    RecordingSystem writer(w, log, 30, writerAccess);
+    sched.RegisterSystem(Stage::Update, writer);
+
+    ASSERT_TRUE(sched.Build().IsOk());
+    EXPECT_EQ(sched.BucketCount(Stage::Update), 3u);
+    ASSERT_TRUE(sched.Execute().IsOk());
+    ASSERT_EQ(log.size(), 3u);
+    EXPECT_EQ(log[0], 30);
+    EXPECT_EQ(log[1], 20);
+    EXPECT_EQ(log[2], 10);
+}
+
 // before/after referencing a system in another stage is an error.
 TEST(Scheduler, CrossStageOrderingRejected) {
     World w;
     std::vector<int> log;
     Scheduler sched(w);
     RecordingSystem a(w, log, 1, SystemAccess{});
-    const SystemId idA = sched.RegisterSystem(Stage::PreUpdate, &a);
+    const SystemId idA = sched.RegisterSystem(Stage::PreUpdate, a);
 
     SystemAccess bAccess;
     bAccess.after.push_back(idA); // idA is in a different stage
     RecordingSystem b(w, log, 2, bAccess);
-    sched.RegisterSystem(Stage::Update, &b);
+    sched.RegisterSystem(Stage::Update, b);
 
     EXPECT_TRUE(sched.Build().IsErr());
 }
@@ -150,8 +202,8 @@ TEST(Scheduler, CycleDetectedReportsError) {
     bAccess.after.push_back(0); // b after a  -> cycle 0 <-> 1
     RecordingSystem b(w, log, 2, bAccess);
 
-    sched.RegisterSystem(Stage::Update, &a); // id 0
-    sched.RegisterSystem(Stage::Update, &b); // id 1
+    sched.RegisterSystem(Stage::Update, a); // id 0
+    sched.RegisterSystem(Stage::Update, b); // id 1
 
     auto result = sched.Build();
     ASSERT_TRUE(result.IsErr());
@@ -164,7 +216,7 @@ TEST(Scheduler, ExecuteWithoutBuildFails) {
     std::vector<int> log;
     RecordingSystem a(w, log, 1, SystemAccess{});
     Scheduler sched(w);
-    sched.RegisterSystem(Stage::Update, &a);
+    sched.RegisterSystem(Stage::Update, a);
     EXPECT_TRUE(sched.Execute().IsErr());
 }
 
@@ -176,9 +228,9 @@ TEST(Scheduler, RegisterInvalidatesBuild) {
     RecordingSystem b(w, log, 2, SystemAccess{});
 
     Scheduler sched(w);
-    sched.RegisterSystem(Stage::Update, &a);
+    sched.RegisterSystem(Stage::Update, a);
     ASSERT_TRUE(sched.Build().IsOk());
-    sched.RegisterSystem(Stage::Update, &b); // invalidates
+    sched.RegisterSystem(Stage::Update, b); // invalidates
     EXPECT_TRUE(sched.Execute().IsErr());
     ASSERT_TRUE(sched.Build().IsOk());
     EXPECT_TRUE(sched.Execute().IsOk());
@@ -193,8 +245,8 @@ TEST(Scheduler, StagesExecuteInFixedOrder) {
 
     Scheduler sched(w);
     // Register EndFrame first, PreUpdate second.
-    sched.RegisterSystem(Stage::EndFrame, &endFrame);
-    sched.RegisterSystem(Stage::PreUpdate, &preUpdate);
+    sched.RegisterSystem(Stage::EndFrame, endFrame);
+    sched.RegisterSystem(Stage::PreUpdate, preUpdate);
     ASSERT_TRUE(sched.Build().IsOk());
     ASSERT_TRUE(sched.Execute().IsOk());
 
@@ -212,9 +264,9 @@ TEST(Scheduler, DeterministicBuckets) {
     RecordingSystem c(w, log, 3, SystemAccess{}.Reads<CompY>());
 
     Scheduler sched(w);
-    sched.RegisterSystem(Stage::Update, &a);
-    sched.RegisterSystem(Stage::Update, &b);
-    sched.RegisterSystem(Stage::Update, &c);
+    sched.RegisterSystem(Stage::Update, a);
+    sched.RegisterSystem(Stage::Update, b);
+    sched.RegisterSystem(Stage::Update, c);
 
     ASSERT_TRUE(sched.Build().IsOk());
     const auto bucket0 = sched.BucketSystems(Stage::Update, 0);
@@ -277,8 +329,8 @@ TEST(Scheduler, SyncPointPlaybackFailureStopsRun) {
     bool trailingRan = false;
     TrailingSystem trailing(w, trailingRan);
 
-    sched.RegisterSystem(Stage::Update, &failing);  // id 0
-    sched.RegisterSystem(Stage::Update, &trailing);  // id 1, after id 0
+    sched.RegisterSystem(Stage::Update, failing);  // id 0
+    sched.RegisterSystem(Stage::Update, trailing);  // id 1, after id 0
     ASSERT_TRUE(sched.Build().IsOk());
 
     auto result = sched.Execute();

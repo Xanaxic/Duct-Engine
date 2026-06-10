@@ -51,7 +51,7 @@ public:
     /// this scheduler instance, usable in another system's before/after). The
     /// scheduler does not take ownership; the System must outlive the scheduler.
     /// Registering invalidates a prior Build(); call Build() again before Execute().
-    auto RegisterSystem(Stage stage, System* system) -> SystemId;
+    auto RegisterSystem(Stage stage, System& system) -> SystemId;
 
     /// Build the per-stage DAGs: validate ids, add explicit and conflict edges,
     /// detect cycles, and compute deterministic execution buckets. Returns Err

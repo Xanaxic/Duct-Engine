@@ -46,9 +46,9 @@ struct Scheduler::Impl {
 Scheduler::Scheduler(World& world) : impl_(std::make_unique<Impl>(world)) {}
 Scheduler::~Scheduler() = default;
 
-auto Scheduler::RegisterSystem(Stage stage, System* system) -> SystemId {
+auto Scheduler::RegisterSystem(Stage stage, System& system) -> SystemId {
     const auto id = static_cast<SystemId>(impl_->systems.size());
-    impl_->systems.push_back(Impl::Registered{id, system, stage, system->DeclareAccess()});
+    impl_->systems.push_back(Impl::Registered{id, &system, stage, system.DeclareAccess()});
     impl_->built = false;
     return id;
 }
@@ -105,9 +105,9 @@ auto Scheduler::Build() -> Result<void> {
             continue;
         }
 
-        // Adjacency: edge u -> v means u must run before v. We always orient
-        // edges from the lower registration id to the higher one, so conflict
-        // edges alone can never form a cycle (only explicit before/after can).
+        // Adjacency: edge u -> v means u must run before v. Conflict edges use
+        // registration order only when explicit or earlier transitive edges have
+        // not already established an order for the pair.
         std::unordered_map<SystemId, std::vector<SystemId>> adjacency;
         std::unordered_map<SystemId, int> indegree;
         for (auto id : stageSystems) {
@@ -127,6 +127,37 @@ auto Scheduler::Build() -> Result<void> {
                 outs.push_back(to);
                 indegree[to] += 1;
             }
+        };
+
+        const auto hasPath = [&](SystemId from, SystemId to) -> bool {
+            if (from == to) {
+                return true;
+            }
+
+            std::queue<SystemId> pending;
+            std::unordered_set<SystemId> visited;
+            pending.push(from);
+            visited.insert(from);
+
+            while (!pending.empty()) {
+                const SystemId current = pending.front();
+                pending.pop();
+
+                const auto adjacencyIt = adjacency.find(current);
+                if (adjacencyIt == adjacency.end()) {
+                    continue;
+                }
+                for (auto successor : adjacencyIt->second) {
+                    if (successor == to) {
+                        return true;
+                    }
+                    if (visited.insert(successor).second) {
+                        pending.push(successor);
+                    }
+                }
+            }
+
+            return false;
         };
 
         // 1. Explicit before/after edges (these may introduce cycles).
@@ -152,12 +183,17 @@ auto Scheduler::Build() -> Result<void> {
             }
         }
 
-        // 2. Conflict edges between every ordered pair (low id -> high id).
+        // 2. Conflict edges between every ordered pair. If explicit constraints
+        // already order the pair, keep that order; otherwise fall back to
+        // registration order (low id -> high id) for deterministic serialization.
         for (std::size_t i = 0; i < stageSystems.size(); ++i) {
             for (std::size_t j = i + 1; j < stageSystems.size(); ++j) {
                 const SystemId lo = stageSystems[i];
                 const SystemId hi = stageSystems[j];
                 if (AccessConflicts(impl_->systems[lo].access, impl_->systems[hi].access)) {
+                    if (hasPath(lo, hi) || hasPath(hi, lo)) {
+                        continue;
+                    }
                     addEdge(lo, hi);
                 }
             }

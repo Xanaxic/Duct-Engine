@@ -196,7 +196,7 @@ protected:
 
 - 新增 `engine/ecs/scheduler.{h,cpp}`（`duct_ecs` 内，或独立 `duct_ecs_scheduler` target——
   优先放 `duct_ecs` 内避免过早拆 target；若拆，更新 `engine/CMakeLists.txt` + 架构文档）。
-- API：`RegisterSystem(stage, System*)` / `Build() -> Result<void>` / `Execute() -> Result<void>`。
+- API：`RegisterSystem(stage, System&)` / `Build() -> Result<void>` / `Execute() -> Result<void>`。
 - `Build()` 实现 §3.2 的 1–6 步；cycle / 未声明 access → `Err` 带路径。
 - 验证：见 Task 6 的 DAG 测试。
 

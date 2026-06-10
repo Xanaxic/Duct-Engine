@@ -873,10 +873,10 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
                     "Scene preview requires computeWorldTransforms and cameraSystem in context");
     }
     impl->scheduler = std::make_unique<ecs::Scheduler>(*impl->world);
-    impl->scheduler->RegisterSystem(ecs::Stage::PostUpdate, impl->computeWorldTransforms);
-    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, impl->cameraSystem);
-    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, impl->renderCameraSystem.get());
-    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, impl->renderLightingSystem.get());
+    impl->scheduler->RegisterSystem(ecs::Stage::PostUpdate, *impl->computeWorldTransforms);
+    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->cameraSystem);
+    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderCameraSystem);
+    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderLightingSystem);
     if (auto buildResult = impl->scheduler->Build(); buildResult.IsErr()) {
         return fail(buildResult.GetError(),
                     "Scene preview scheduler build failed: " +

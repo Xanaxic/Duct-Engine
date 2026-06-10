@@ -32,7 +32,7 @@ The sequential subset is implemented in `engine/ecs/scheduler.{h,cpp}` (part of
 
 - `System` now declares access via `[[nodiscard]] SystemAccess DeclareAccess()`
   (pure virtual — every system states its access explicitly).
-- `Scheduler` provides `RegisterSystem(Stage, System*) -> SystemId`,
+- `Scheduler` provides `RegisterSystem(Stage, System&) -> SystemId`,
   `Build() -> Result<void>`, and `Execute() -> Result<void>`.
 - `Build()` validates ids, adds explicit `before`/`after` and conflict edges,
   detects cycles (returning the cycle path), and computes deterministic buckets.
