@@ -1,7 +1,191 @@
 #include "imgui_backend.h"
 
-// duct_imgui_backend — placeholder (E0)
-// No implementation in this batch.
+#include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
+#include "engine/platform/event.h"
+#include "engine/rendering/rhi/rhi_device.h"
+
+#include <imgui.h>
 
 namespace duct::imgui_backend {
+
+namespace {
+constexpr log::Category kLogCategory{"ImGuiBackend"};
+} // namespace
+
+ImGuiBackend::~ImGuiBackend() {
+    Shutdown();
+}
+
+auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
+    if (initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend already initialized");
+    }
+    if (desc.device == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackendDesc.device is null");
+    }
+    if (desc.framesInFlight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackendDesc.framesInFlight must be >= 1");
+    }
+    if (desc.colorFormat == rhi::Format::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackendDesc.colorFormat is Undefined");
+    }
+
+    // 1. Context (must exist before any ImGui:: calls).
+    auto ctxResult = context_.Create();
+    if (ctxResult.IsErr()) {
+        return ctxResult;
+    }
+
+    // 2. Platform input bridge (sets backend platform flags on the IO).
+    auto inputResult = input_.Initialize(context_.Get());
+    if (inputResult.IsErr()) {
+        context_.Destroy();
+        return inputResult;
+    }
+
+    // 3. Texture registry (descriptor layout + per-frame descriptor sets).
+    auto registryResult = registry_.Initialize(*desc.device, desc.framesInFlight);
+    if (registryResult.IsErr()) {
+        input_.Shutdown();
+        context_.Destroy();
+        return registryResult;
+    }
+
+    // 4. Font atlas upload (builds io.Fonts and creates texture+sampler).
+    auto atlasResult = fontAtlas_.Build(*desc.device, context_.Get());
+    if (atlasResult.IsErr()) {
+        registry_.Shutdown();
+        input_.Shutdown();
+        context_.Destroy();
+        return atlasResult;
+    }
+
+    // 5. Register the font atlas as the first UiTextureId and bind it into ImGui.
+    auto fontIdResult = registry_.Register(fontAtlas_.GetTexture(), fontAtlas_.GetSampler());
+    if (fontIdResult.IsErr()) {
+        fontAtlas_.Shutdown();
+        registry_.Shutdown();
+        input_.Shutdown();
+        context_.Destroy();
+        return Result<void>::Err(fontIdResult.GetError(), std::string(fontIdResult.GetMessage()));
+    }
+    fontTextureId_ = fontIdResult.Unwrap();
+
+    ImGui::SetCurrentContext(context_.Get());
+    ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(fontTextureId_.Pack()));
+
+    // 6. Renderer (pipeline + per-frame buffers).
+    auto rendererResult = renderer_.Initialize(*desc.device, registry_, desc.shaderDir,
+                                               desc.colorFormat, desc.framesInFlight);
+    if (rendererResult.IsErr()) {
+        fontAtlas_.Shutdown();
+        registry_.Shutdown();
+        input_.Shutdown();
+        context_.Destroy();
+        return rendererResult;
+    }
+
+    initialized_ = true;
+    DUCT_LOG_INFO(kLogCategory, "ImGui backend initialized (font UiTextureId index=%u)",
+                  fontTextureId_.index);
+    return Result<void>::Ok();
+}
+
+void ImGuiBackend::Shutdown() noexcept {
+    if (!initialized_) {
+        return;
+    }
+    // Reverse construction order; context destroyed last so IO is valid during
+    // the platform-input teardown.
+    renderer_.Shutdown();
+    fontAtlas_.Shutdown();
+    registry_.Shutdown();
+    input_.Shutdown();
+    context_.Destroy();
+    fontTextureId_ = UiTextureId{};
+    frameStarted_ = false;
+    initialized_ = false;
+}
+
+auto ImGuiBackend::ProcessEvent(const platform::Event& event) -> Result<void> {
+    if (!initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    ImGui::SetCurrentContext(context_.Get());
+    return input_.ProcessEvent(event);
+}
+
+auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds) -> Result<void> {
+    if (!initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    if (frameStarted_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend::BeginFrame called twice");
+    }
+    ImGui::SetCurrentContext(context_.Get());
+
+    auto metrics = input_.NewFrame(window, deltaSeconds);
+    if (metrics.IsErr()) {
+        return metrics;
+    }
+    ImGui::NewFrame();
+    frameStarted_ = true;
+    return Result<void>::Ok();
+}
+
+auto ImGuiBackend::EndFrame(platform::Window& window) -> Result<void> {
+    if (!initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    if (!frameStarted_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ImGuiBackend::EndFrame without BeginFrame");
+    }
+    ImGui::SetCurrentContext(context_.Get());
+    ImGui::Render();
+    frameStarted_ = false;
+
+    // Reconcile IME after the frame so io.WantTextInput reflects this frame's widgets.
+    return input_.UpdateImeState(window);
+}
+
+auto ImGuiBackend::Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot)
+    -> Result<void> {
+    if (!initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    if (frameStarted_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ImGuiBackend::Render called before EndFrame");
+    }
+    ImGui::SetCurrentContext(context_.Get());
+    return renderer_.Render(commandList, ImGui::GetDrawData(), frameSlot);
+}
+
+auto ImGuiBackend::RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
+    -> Result<UiTextureId> {
+    if (!initialized_) {
+        return Result<UiTextureId>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    return registry_.Register(texture, sampler);
+}
+
+auto ImGuiBackend::UpdateTexture(UiTextureId id, rhi::TextureHandle texture,
+                                 rhi::SamplerHandle sampler, std::uint32_t currentFrameSlot)
+    -> Result<void> {
+    if (!initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
+    }
+    return registry_.Update(id, texture, sampler, currentFrameSlot);
+}
+
+bool ImGuiBackend::WantCaptureMouse() const noexcept {
+    return initialized_ && input_.WantCaptureMouse();
+}
+
+bool ImGuiBackend::WantCaptureKeyboard() const noexcept {
+    return initialized_ && input_.WantCaptureKeyboard();
+}
+
 } // namespace duct::imgui_backend

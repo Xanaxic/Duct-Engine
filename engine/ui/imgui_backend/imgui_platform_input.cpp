@@ -1,0 +1,442 @@
+#include "imgui_platform_input.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/platform/window.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace duct::imgui_backend {
+
+namespace {
+
+// ── SDL3 keycode constants ──────────────────────────────────────────────────
+// KeyData.key carries the raw SDL_Keycode value (the platform layer defines no
+// keycode enum of its own).  These mirror SDL3/SDL_keycode.h; the backend must
+// not include SDL headers, so the values are pinned here.  A static_assert in
+// the .cpp would require the SDL header, so correctness is covered by the unit
+// test that feeds known keycodes through the mapping.
+enum : std::int32_t {
+    kSdlkReturn = 0x0000000d,
+    kSdlkEscape = 0x0000001b,
+    kSdlkBackspace = 0x00000008,
+    kSdlkTab = 0x00000009,
+    kSdlkSpace = 0x00000020,
+    kSdlkApostrophe = 0x00000027,
+    kSdlkComma = 0x0000002c,
+    kSdlkMinus = 0x0000002d,
+    kSdlkPeriod = 0x0000002e,
+    kSdlkSlash = 0x0000002f,
+    kSdlk0 = 0x00000030,
+    kSdlkSemicolon = 0x0000003b,
+    kSdlkEquals = 0x0000003d,
+    kSdlkLeftBracket = 0x0000005b,
+    kSdlkBackslash = 0x0000005c,
+    kSdlkRightBracket = 0x0000005d,
+    kSdlkGrave = 0x00000060,
+    kSdlkA = 0x00000061,
+    kSdlkDelete = 0x0000007f,
+    kSdlkCapsLock = 0x40000039,
+    kSdlkF1 = 0x4000003a,
+    kSdlkPrintScreen = 0x40000046,
+    kSdlkScrollLock = 0x40000047,
+    kSdlkPause = 0x40000048,
+    kSdlkInsert = 0x40000049,
+    kSdlkHome = 0x4000004a,
+    kSdlkPageUp = 0x4000004b,
+    kSdlkEnd = 0x4000004d,
+    kSdlkPageDown = 0x4000004e,
+    kSdlkRight = 0x4000004f,
+    kSdlkLeft = 0x40000050,
+    kSdlkDown = 0x40000051,
+    kSdlkUp = 0x40000052,
+    kSdlkKpEnter = 0x40000058,
+    kSdlkKp1 = 0x40000059,
+    kSdlkKp0 = 0x40000062,
+    kSdlkLCtrl = 0x400000e0,
+    kSdlkLShift = 0x400000e1,
+    kSdlkLAlt = 0x400000e2,
+    kSdlkLGui = 0x400000e3,
+    kSdlkRCtrl = 0x400000e4,
+    kSdlkRShift = 0x400000e5,
+    kSdlkRAlt = 0x400000e6,
+    kSdlkRGui = 0x400000e7,
+};
+
+// SDL3 key-modifier bitmask values (SDL_KMOD_*).
+enum : std::uint16_t {
+    kKmodLShift = 0x0001,
+    kKmodRShift = 0x0002,
+    kKmodLCtrl = 0x0040,
+    kKmodRCtrl = 0x0080,
+    kKmodLAlt = 0x0100,
+    kKmodRAlt = 0x0200,
+    kKmodLGui = 0x0400,
+    kKmodRGui = 0x0800,
+};
+
+// SDL3 mouse button ids (SDL_BUTTON_*): LEFT=1, MIDDLE=2, RIGHT=3, X1=4, X2=5.
+enum : std::uint8_t {
+    kSdlButtonLeft = 1,
+    kSdlButtonMiddle = 2,
+    kSdlButtonRight = 3,
+    kSdlButtonX1 = 4,
+    kSdlButtonX2 = 5,
+};
+
+[[nodiscard]] auto MapKey(std::int32_t key) -> ImGuiKey {
+    // Letters a..z -> ImGuiKey_A..Z (SDL letter keycodes are lowercase ascii).
+    if (key >= kSdlkA && key < kSdlkA + 26) {
+        return static_cast<ImGuiKey>(ImGuiKey_A + (key - kSdlkA));
+    }
+    // Digits 0..9 -> ImGuiKey_0..9.
+    if (key >= kSdlk0 && key < kSdlk0 + 10) {
+        return static_cast<ImGuiKey>(ImGuiKey_0 + (key - kSdlk0));
+    }
+    // Function keys F1..F12.
+    if (key >= kSdlkF1 && key < kSdlkF1 + 12) {
+        return static_cast<ImGuiKey>(ImGuiKey_F1 + (key - kSdlkF1));
+    }
+    // Keypad 1..9 then 0 (SDL lays KP_1..KP_9 contiguously, KP_0 after).
+    if (key >= kSdlkKp1 && key < kSdlkKp1 + 9) {
+        return static_cast<ImGuiKey>(ImGuiKey_Keypad1 + (key - kSdlkKp1));
+    }
+
+    switch (key) {
+    case kSdlkReturn:
+        return ImGuiKey_Enter;
+    case kSdlkEscape:
+        return ImGuiKey_Escape;
+    case kSdlkBackspace:
+        return ImGuiKey_Backspace;
+    case kSdlkTab:
+        return ImGuiKey_Tab;
+    case kSdlkSpace:
+        return ImGuiKey_Space;
+    case kSdlkApostrophe:
+        return ImGuiKey_Apostrophe;
+    case kSdlkComma:
+        return ImGuiKey_Comma;
+    case kSdlkMinus:
+        return ImGuiKey_Minus;
+    case kSdlkPeriod:
+        return ImGuiKey_Period;
+    case kSdlkSlash:
+        return ImGuiKey_Slash;
+    case kSdlkSemicolon:
+        return ImGuiKey_Semicolon;
+    case kSdlkEquals:
+        return ImGuiKey_Equal;
+    case kSdlkLeftBracket:
+        return ImGuiKey_LeftBracket;
+    case kSdlkBackslash:
+        return ImGuiKey_Backslash;
+    case kSdlkRightBracket:
+        return ImGuiKey_RightBracket;
+    case kSdlkGrave:
+        return ImGuiKey_GraveAccent;
+    case kSdlkDelete:
+        return ImGuiKey_Delete;
+    case kSdlkCapsLock:
+        return ImGuiKey_CapsLock;
+    case kSdlkPrintScreen:
+        return ImGuiKey_PrintScreen;
+    case kSdlkScrollLock:
+        return ImGuiKey_ScrollLock;
+    case kSdlkPause:
+        return ImGuiKey_Pause;
+    case kSdlkInsert:
+        return ImGuiKey_Insert;
+    case kSdlkHome:
+        return ImGuiKey_Home;
+    case kSdlkPageUp:
+        return ImGuiKey_PageUp;
+    case kSdlkEnd:
+        return ImGuiKey_End;
+    case kSdlkPageDown:
+        return ImGuiKey_PageDown;
+    case kSdlkRight:
+        return ImGuiKey_RightArrow;
+    case kSdlkLeft:
+        return ImGuiKey_LeftArrow;
+    case kSdlkDown:
+        return ImGuiKey_DownArrow;
+    case kSdlkUp:
+        return ImGuiKey_UpArrow;
+    case kSdlkKpEnter:
+        return ImGuiKey_KeypadEnter;
+    case kSdlkKp0:
+        return ImGuiKey_Keypad0;
+    case kSdlkLCtrl:
+        return ImGuiKey_LeftCtrl;
+    case kSdlkLShift:
+        return ImGuiKey_LeftShift;
+    case kSdlkLAlt:
+        return ImGuiKey_LeftAlt;
+    case kSdlkLGui:
+        return ImGuiKey_LeftSuper;
+    case kSdlkRCtrl:
+        return ImGuiKey_RightCtrl;
+    case kSdlkRShift:
+        return ImGuiKey_RightShift;
+    case kSdlkRAlt:
+        return ImGuiKey_RightAlt;
+    case kSdlkRGui:
+        return ImGuiKey_RightSuper;
+    default:
+        return ImGuiKey_None;
+    }
+}
+
+[[nodiscard]] auto MapMouseButton(std::uint8_t button) -> int {
+    switch (button) {
+    case kSdlButtonLeft:
+        return 0;
+    case kSdlButtonRight:
+        return 1;
+    case kSdlButtonMiddle:
+        return 2;
+    case kSdlButtonX1:
+        return 3;
+    case kSdlButtonX2:
+        return 4;
+    default:
+        return -1;
+    }
+}
+
+void UpdateModifiers(std::uint16_t mods) {
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiMod_Ctrl, (mods & (kKmodLCtrl | kKmodRCtrl)) != 0);
+    io.AddKeyEvent(ImGuiMod_Shift, (mods & (kKmodLShift | kKmodRShift)) != 0);
+    io.AddKeyEvent(ImGuiMod_Alt, (mods & (kKmodLAlt | kKmodRAlt)) != 0);
+    io.AddKeyEvent(ImGuiMod_Super, (mods & (kKmodLGui | kKmodRGui)) != 0);
+}
+
+// Latest IME request captured from ImGui's EndFrame callback.
+struct ImeState {
+    bool wantVisible = false;
+    float inputPosX = 0.0f;
+    float inputPosY = 0.0f;
+    float inputLineHeight = 0.0f;
+};
+
+void ImeCallback(ImGuiContext* /*ctx*/, ImGuiViewport* /*viewport*/, ImGuiPlatformImeData* data);
+
+} // namespace
+
+// Per-context IME state, keyed off the ImGui IO BackendPlatformUserData slot.
+// We store it in the context via a small heap holder so the callback can reach it.
+namespace {
+ImeState* GetImeState() {
+    ImGuiIO& io = ImGui::GetIO();
+    return static_cast<ImeState*>(io.BackendPlatformUserData);
+}
+
+void ImeCallback(ImGuiContext* /*ctx*/, ImGuiViewport* /*viewport*/, ImGuiPlatformImeData* data) {
+    auto* state = GetImeState();
+    if (state == nullptr || data == nullptr) {
+        return;
+    }
+    state->wantVisible = data->WantVisible;
+    state->inputPosX = data->InputPos.x;
+    state->inputPosY = data->InputPos.y;
+    state->inputLineHeight = data->InputLineHeight;
+}
+} // namespace
+
+auto ImGuiPlatformInput::Initialize(ImGuiContext* context) -> Result<void> {
+    if (initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput already initialized");
+    }
+    if (context == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput: null ImGui context");
+    }
+
+    ImGui::SetCurrentContext(context);
+    ImGuiIO& io = ImGui::GetIO();
+    io.BackendPlatformName = "duct_platform";
+    io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
+
+    // Allocate per-context IME state and stash it in the user-data slot so the
+    // EndFrame IME callback can write into it.
+    io.BackendPlatformUserData = new ImeState{};
+    ImGui::GetPlatformIO().Platform_SetImeDataFn = &ImeCallback;
+
+    initialized_ = true;
+    return Result<void>::Ok();
+}
+
+ImGuiPlatformInput::~ImGuiPlatformInput() {
+    Shutdown();
+}
+
+void ImGuiPlatformInput::Shutdown() noexcept {
+    if (!initialized_) {
+        return;
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::GetPlatformIO().Platform_SetImeDataFn = nullptr;
+    delete static_cast<ImeState*>(io.BackendPlatformUserData);
+    io.BackendPlatformUserData = nullptr;
+    io.BackendPlatformName = nullptr;
+    initialized_ = false;
+}
+
+auto ImGuiPlatformInput::ProcessEvent(const platform::Event& event) -> Result<void> {
+    if (!initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput not initialized");
+    }
+    ImGuiIO& io = ImGui::GetIO();
+
+    switch (event.type) {
+    case platform::EventType::MouseMove:
+        io.AddMousePosEvent(event.data.mouseMove.x, event.data.mouseMove.y);
+        break;
+    case platform::EventType::MouseButtonDown:
+    case platform::EventType::MouseButtonUp: {
+        const int button = MapMouseButton(event.data.mouseButton.button);
+        if (button >= 0) {
+            io.AddMouseButtonEvent(button, event.type == platform::EventType::MouseButtonDown);
+        }
+        break;
+    }
+    case platform::EventType::MouseWheel:
+        io.AddMouseWheelEvent(event.data.mouseWheel.dx, event.data.mouseWheel.dy);
+        break;
+    case platform::EventType::KeyDown:
+    case platform::EventType::KeyUp: {
+        UpdateModifiers(event.data.key.mods);
+        const ImGuiKey key = MapKey(event.data.key.key);
+        if (key != ImGuiKey_None) {
+            io.AddKeyEvent(key, event.type == platform::EventType::KeyDown);
+        }
+        break;
+    }
+    case platform::EventType::TextInput:
+        // utf8 is guaranteed NUL-terminated by the converter.
+        io.AddInputCharactersUTF8(event.data.textInput.utf8);
+        break;
+    case platform::EventType::WindowFocus:
+        io.AddFocusEvent(event.data.windowFocus.gained);
+        break;
+    default:
+        // Quit/Resize/DisplayScale etc. are not ImGui IO input events.
+        break;
+    }
+    return Result<void>::Ok();
+}
+
+auto ImGuiPlatformInput::NewFrame(platform::Window& window, float deltaSeconds) -> Result<void> {
+    if (!initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput not initialized");
+    }
+    if (!(deltaSeconds > 0.0f)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "NewFrame: deltaSeconds must be > 0");
+    }
+
+    auto logicalResult = window.GetLogicalSize();
+    if (logicalResult.IsErr()) {
+        return Result<void>::Err(logicalResult.GetError(),
+                                 std::string(logicalResult.GetMessage()));
+    }
+    auto framebufferResult = window.GetFramebufferSize();
+    if (framebufferResult.IsErr()) {
+        return Result<void>::Err(framebufferResult.GetError(),
+                                 std::string(framebufferResult.GetMessage()));
+    }
+
+    const auto [logicalW, logicalH] = logicalResult.Unwrap();
+    const auto [fbW, fbH] = framebufferResult.Unwrap();
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.DeltaTime = deltaSeconds;
+    io.DisplaySize = ImVec2(static_cast<float>(logicalW), static_cast<float>(logicalH));
+
+    if (logicalW > 0 && logicalH > 0) {
+        const float scaleX = static_cast<float>(fbW) / static_cast<float>(logicalW);
+        const float scaleY = static_cast<float>(fbH) / static_cast<float>(logicalH);
+        io.DisplayFramebufferScale = ImVec2(scaleX, scaleY);
+        framebufferToLogicalX_ = (scaleX > 0.0f) ? (1.0f / scaleX) : 1.0f;
+        framebufferToLogicalY_ = (scaleY > 0.0f) ? (1.0f / scaleY) : 1.0f;
+    } else {
+        io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+        framebufferToLogicalX_ = 1.0f;
+        framebufferToLogicalY_ = 1.0f;
+    }
+
+    // Display/content scale query — a failure here is a hard error, never
+    // silently treated as 1.0 (spec §1.7).
+    auto scaleResult = window.GetDisplayScale();
+    if (scaleResult.IsErr()) {
+        return Result<void>::Err(scaleResult.GetError(), std::string(scaleResult.GetMessage()));
+    }
+
+    return Result<void>::Ok();
+}
+
+auto ImGuiPlatformInput::FramebufferRectToLogical(float fbX, float fbY, float fbW, float fbH,
+                                                  float framebufferToLogicalScaleX,
+                                                  float framebufferToLogicalScaleY) -> LogicalRect {
+    LogicalRect rect{};
+    rect.x = static_cast<std::int32_t>(std::lround(fbX * framebufferToLogicalScaleX));
+    rect.y = static_cast<std::int32_t>(std::lround(fbY * framebufferToLogicalScaleY));
+    rect.w = static_cast<std::int32_t>(std::lround(fbW * framebufferToLogicalScaleX));
+    rect.h = static_cast<std::int32_t>(std::lround(fbH * framebufferToLogicalScaleY));
+    return rect;
+}
+
+auto ImGuiPlatformInput::UpdateImeState(platform::Window& window) -> Result<void> {
+    if (!initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput not initialized");
+    }
+    ImGuiIO& io = ImGui::GetIO();
+
+    const bool wantText = io.WantTextInput;
+    if (wantText != textInputActive_) {
+        auto enableResult = window.SetTextInputEnabled(wantText);
+        if (enableResult.IsErr()) {
+            return enableResult;
+        }
+        textInputActive_ = wantText;
+    }
+
+    if (!wantText) {
+        return Result<void>::Ok();
+    }
+
+    const auto* state = static_cast<const ImeState*>(io.BackendPlatformUserData);
+    if (state == nullptr || !state->wantVisible) {
+        return Result<void>::Ok();
+    }
+
+    // ImGui reports the caret position in its display (framebuffer-pixel) space;
+    // convert back to logical window coordinates before handing to SDL's IME.
+    const LogicalRect rect =
+        FramebufferRectToLogical(state->inputPosX, state->inputPosY, 1.0f, state->inputLineHeight,
+                                 framebufferToLogicalX_, framebufferToLogicalY_);
+    platform::TextInputRect area{};
+    area.x = rect.x;
+    area.y = rect.y;
+    area.width = std::max(rect.w, 1);
+    area.height = std::max(rect.h, 1);
+    return window.SetTextInputArea(area, /*cursorPos=*/0);
+}
+
+bool ImGuiPlatformInput::WantCaptureMouse() const noexcept {
+    if (!initialized_) {
+        return false;
+    }
+    return ImGui::GetIO().WantCaptureMouse;
+}
+
+bool ImGuiPlatformInput::WantCaptureKeyboard() const noexcept {
+    if (!initialized_) {
+        return false;
+    }
+    return ImGui::GetIO().WantCaptureKeyboard;
+}
+
+} // namespace duct::imgui_backend

@@ -46,7 +46,8 @@ class VulkanPipelineLayout {
 
 // Vulkan graphics pipeline wrapper.
 // Uses dynamic rendering (Vulkan 1.3), dynamic viewport/scissor state.
-// v0: single color attachment, optional depth attachment, no blending configuration.
+// v0: single color attachment, optional depth attachment. Color blending is
+// configurable per-pipeline via CreateInfo.colorBlendAttachment (default: disabled).
 class VulkanGraphicsPipeline {
   public:
     VulkanGraphicsPipeline() noexcept = default;

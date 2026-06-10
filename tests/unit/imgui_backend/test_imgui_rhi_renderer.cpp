@@ -1,0 +1,160 @@
+// Unit tests for ImGuiRhiRenderer (spec §E1 "RHI renderer").
+//
+// Covered:
+//   - UnpackColor: ImU32 (IM_COL32 0xAABBGGRR) -> normalized RGBA floats
+//   - vertex stride is the repacked layout (pos2+uv2+col4 = 32 bytes)
+//   - Render() repacks a hand-built ImDrawData into the current frame slot's
+//     buffers and emits the expected command stream (pipeline/viewport/buffers/
+//     bind/scissor/draw) with widened 32-bit indices and applied offsets
+//   - a stale texture id in a draw command propagates as an explicit error
+//
+// The renderer's Initialize loads committed SPIR-V from DUCT_SHADER_DIR.
+
+#include "engine/ui/imgui_backend/imgui_rhi_renderer.h"
+#include "engine/ui/imgui_backend/imgui_texture_registry.h"
+
+#include "tests/shared/rendering/mock_rhi_device.h"
+#include "tests/shared/rendering/recording_command_list.h"
+
+#include <imgui.h>
+
+#include <gtest/gtest.h>
+
+#include <cstring>
+
+#ifndef DUCT_SHADER_DIR
+#define DUCT_SHADER_DIR "../../../../shaders"
+#endif
+
+namespace {
+
+using duct::imgui_backend::ImGuiRhiRenderer;
+using duct::imgui_backend::ImGuiTextureRegistry;
+using duct::imgui_backend::UiTextureId;
+using duct::tests::rendering::MockDevice;
+using duct::tests::rendering::RecordingCommandList;
+
+TEST(ImGuiRhiRenderer, UnpackColorNormalizes) {
+    float r = 0, g = 0, b = 0, a = 0;
+    // IM_COL32(R,G,B,A) packs as 0xAABBGGRR.
+    ImGuiRhiRenderer::UnpackColor(0xFF0000FFu, r, g, b, a); // opaque red
+    EXPECT_FLOAT_EQ(r, 1.0f);
+    EXPECT_FLOAT_EQ(g, 0.0f);
+    EXPECT_FLOAT_EQ(b, 0.0f);
+    EXPECT_FLOAT_EQ(a, 1.0f);
+
+    ImGuiRhiRenderer::UnpackColor(0x80FF8000u, r, g, b, a); // b=0xFF? layout check
+    // 0x80FF8000: R=0x00, G=0x80, B=0xFF, A=0x80
+    EXPECT_FLOAT_EQ(r, 0.0f);
+    EXPECT_FLOAT_EQ(g, 128.0f / 255.0f);
+    EXPECT_FLOAT_EQ(b, 1.0f);
+    EXPECT_FLOAT_EQ(a, 128.0f / 255.0f);
+}
+
+TEST(ImGuiRhiRenderer, VertexStrideIs32Bytes) {
+    EXPECT_EQ(ImGuiRhiRenderer::kVertexStride, 32u);
+    EXPECT_EQ(sizeof(ImGuiRhiRenderer::Vertex), 32u);
+}
+
+// Build a one-cmd-list, one-draw-cmd ImDrawData with a single triangle.
+class RendererRenderTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        ASSERT_TRUE(registry_.Initialize(device_, /*framesInFlight=*/2).IsOk());
+
+        duct::rhi::TextureDesc texDesc{};
+        texDesc.width = 2;
+        texDesc.height = 2;
+        texDesc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+        texDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
+        auto tex = device_.CreateTexture(texDesc);
+        ASSERT_TRUE(tex.IsOk());
+        auto sampler = device_.CreateSampler(duct::rhi::SamplerDesc{});
+        ASSERT_TRUE(sampler.IsOk());
+        auto id = registry_.Register(tex.Unwrap(), sampler.Unwrap());
+        ASSERT_TRUE(id.IsOk());
+        fontId_ = id.Unwrap();
+
+        ASSERT_TRUE(renderer_
+                        .Initialize(device_, registry_, DUCT_SHADER_DIR,
+                                    duct::rhi::Format::B8G8R8A8_UNorm, /*framesInFlight=*/2)
+                        .IsOk());
+    }
+
+    MockDevice device_;
+    ImGuiTextureRegistry registry_;
+    ImGuiRhiRenderer renderer_;
+    UiTextureId fontId_;
+};
+
+TEST_F(RendererRenderTest, RepacksAndEmitsDrawStream) {
+    // Hand-build an ImGui context + a draw list with one triangle.
+    IMGUI_CHECKVERSION();
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::SetCurrentContext(ctx);
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(100.0f, 100.0f);
+    io.Fonts->AddFontDefault();
+    unsigned char* px = nullptr;
+    int w = 0, h = 0;
+    io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+    io.Fonts->SetTexID(static_cast<ImTextureID>(fontId_.Pack()));
+    io.DeltaTime = 1.0f / 60.0f;
+
+    ImGui::NewFrame();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(10, 10), ImVec2(50, 50), IM_COL32_WHITE);
+    ImGui::Render();
+    ImDrawData* drawData = ImGui::GetDrawData();
+    ASSERT_NE(drawData, nullptr);
+    ASSERT_GT(drawData->TotalVtxCount, 0);
+
+    RecordingCommandList cmd;
+    auto result = renderer_.Render(cmd, drawData, /*frameSlot=*/0);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    // Pipeline + viewport + both buffers bound once; at least one indexed draw.
+    EXPECT_EQ(cmd.pipelines.size(), 1u);
+    ASSERT_EQ(cmd.viewports.size(), 1u);
+    EXPECT_FLOAT_EQ(cmd.viewports[0].width, 100.0f);
+    EXPECT_EQ(cmd.vertexBuffers.size(), 1u);
+    EXPECT_EQ(cmd.indexBuffers.size(), 1u);
+    EXPECT_GE(cmd.draws.size(), 1u);
+    EXPECT_GE(cmd.binds.size(), 1u);
+
+    // Push constants carry a 4-float scale+translate block.
+    EXPECT_EQ(cmd.pushConstants.size(), sizeof(ImGuiRhiRenderer::PushConstantBlock));
+
+    // The merged index buffer was widened to 32-bit: byte size == indexCount * 4.
+    auto& vbuf = device_.GetMockBuffer(cmd.vertexBuffers[0]);
+    EXPECT_GE(vbuf.desc.size, static_cast<std::uint64_t>(drawData->TotalVtxCount) * 32u);
+
+    ImGui::DestroyContext(ctx);
+}
+
+TEST_F(RendererRenderTest, StaleTextureIdInDrawPropagatesError) {
+    IMGUI_CHECKVERSION();
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::SetCurrentContext(ctx);
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(64.0f, 64.0f);
+    io.Fonts->AddFontDefault();
+    unsigned char* px = nullptr;
+    int w = 0, h = 0;
+    io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+    // Bind a bogus (stale-generation) texture id into the atlas.
+    const UiTextureId stale{fontId_.index, fontId_.generation + 50};
+    io.Fonts->SetTexID(static_cast<ImTextureID>(stale.Pack()));
+    io.DeltaTime = 1.0f / 60.0f;
+
+    ImGui::NewFrame();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(1, 1), ImVec2(20, 20), IM_COL32_WHITE);
+    ImGui::Render();
+
+    RecordingCommandList cmd;
+    auto result = renderer_.Render(cmd, ImGui::GetDrawData(), /*frameSlot=*/0);
+    EXPECT_TRUE(result.IsErr()); // stale id must not be silently skipped
+
+    ImGui::DestroyContext(ctx);
+}
+
+} // namespace

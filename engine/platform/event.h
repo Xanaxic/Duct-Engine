@@ -69,7 +69,11 @@ struct MouseWheelData {
 // events on code-point boundaries — never splitting a multi-byte sequence.
 struct TextInputData {
     static constexpr std::uint8_t kMaxUtf8Bytes = 32;
-    char utf8[kMaxUtf8Bytes] = {};
+    // One extra byte reserved for a trailing NUL so the buffer is always a valid
+    // C string even when all kMaxUtf8Bytes payload bytes are used.  The converter
+    // guarantees utf8[length] == '\0', which lets consumers (e.g. ImGui's
+    // AddInputCharactersUTF8) treat utf8 as NUL-terminated without copying.
+    char utf8[kMaxUtf8Bytes + 1] = {};
     std::uint8_t length = 0; // valid bytes in utf8[], always <= kMaxUtf8Bytes
 };
 

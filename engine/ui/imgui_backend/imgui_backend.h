@@ -1,20 +1,118 @@
 #pragma once
 
-// duct_imgui_backend — placeholder (E0)
+// duct_imgui_backend — public facade (E1).
 //
-// This library integrates Dear ImGui with the engine's platform and RHI
-// abstractions.  It consumes platform events and window information through
-// the platform abstraction layer, and renders through the RHI abstraction.
-// It never includes SDL3 or Vulkan headers directly.
+// ImGuiBackend composes the five backend pieces into one lifecycle object that
+// the editor render path (E2) drives:
 //
-// The integration is NOT implemented in batch E0.  No ImGui API
-// calls are made here.
+//   ImGuiContextOwner   — context create/destroy, docking on, viewports off
+//   ImGuiFontAtlas      — font atlas -> RHI texture upload
+//   ImGuiTextureRegistry — stable UiTextureId -> per-frame-slot descriptor sets
+//   ImGuiRhiRenderer    — draw-data repack + pipeline + DrawIndexed
+//   ImGuiPlatformInput  — platform::Event -> ImGui IO, IME, capture flags
 //
-// Layer: ~L7 (depends on duct_platform, duct_rhi)
-// Namespace: duct::imgui_backend
+// The backend only ever uses Duct's platform + rhi + core abstractions and the
+// Dear ImGui public API.  It never includes SDL or Vulkan headers.
+//
+// Frame protocol (driven by the render path):
+//   BeginFrame(window, dt)  -> NewFrame metrics + ImGui::NewFrame
+//   ... caller issues ImGui:: UI calls ...
+//   EndFrame()              -> ImGui::Render + reconcile IME
+//   Render(cmdList, slot)   -> record draw data into the command list
+//
+// Construction order guarantees the context exists before atlas/renderer.
+
+#include "engine/core/error/result.h"
+#include "engine/ui/imgui_backend/imgui_context.h"
+#include "engine/ui/imgui_backend/imgui_font_atlas.h"
+#include "engine/ui/imgui_backend/imgui_platform_input.h"
+#include "engine/ui/imgui_backend/imgui_rhi_renderer.h"
+#include "engine/ui/imgui_backend/imgui_texture_registry.h"
+
+#include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_types.h"
+
+#include <cstdint>
+#include <string>
+
+namespace duct::rhi {
+class RHIDevice;
+class RHICommandList;
+} // namespace duct::rhi
+
+namespace duct::platform {
+class Window;
+struct Event;
+} // namespace duct::platform
 
 namespace duct::imgui_backend {
 
-// Placeholder — no public API in E0.
+struct ImGuiBackendDesc {
+    rhi::RHIDevice* device = nullptr;
+    std::string shaderDir;                          // directory containing "imgui/*.spv"
+    rhi::Format colorFormat = rhi::Format::Undefined; // target attachment format
+    std::uint32_t framesInFlight = 0;               // from FrameResourceContext.framesInFlight
+};
+
+class ImGuiBackend {
+  public:
+    ImGuiBackend() noexcept = default;
+    ~ImGuiBackend();
+
+    ImGuiBackend(const ImGuiBackend&) = delete;
+    auto operator=(const ImGuiBackend&) -> ImGuiBackend& = delete;
+    ImGuiBackend(ImGuiBackend&&) = delete;
+    auto operator=(ImGuiBackend&&) -> ImGuiBackend& = delete;
+
+    // Bring up the whole backend: context -> platform input -> font atlas +
+    // registry -> renderer.  Registers the font atlas as the first UiTextureId
+    // and binds it into ImGui's atlas (SetTexID).
+    [[nodiscard]] auto Initialize(const ImGuiBackendDesc& desc) -> Result<void>;
+
+    // Tear everything down in reverse order, while the context is still alive.
+    void Shutdown() noexcept;
+
+    // ── Per-frame ────────────────────────────────────────────────────────────
+
+    // Feed a platform event into ImGui IO.  Returns whether ImGui wants to
+    // capture it (so the caller can decide routing) via the out-params after
+    // the call; the Result reports processing errors only.
+    [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
+
+    // Update display metrics + start a new ImGui frame.  `deltaSeconds` > 0.
+    [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds) -> Result<void>;
+
+    // Finalize the ImGui frame (ImGui::Render) and reconcile IME state.
+    [[nodiscard]] auto EndFrame(platform::Window& window) -> Result<void>;
+
+    // Record the finalized draw data into a command list already inside a
+    // rendering scope, using the given frame slot.
+    [[nodiscard]] auto Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot)
+        -> Result<void>;
+
+    // Register / update an arbitrary texture (e.g. ViewportColor, used in E3).
+    [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
+        -> Result<UiTextureId>;
+    [[nodiscard]] auto UpdateTexture(UiTextureId id, rhi::TextureHandle texture,
+                                     rhi::SamplerHandle sampler, std::uint32_t currentFrameSlot)
+        -> Result<void>;
+
+    // Input routing helpers.
+    [[nodiscard]] bool WantCaptureMouse() const noexcept;
+    [[nodiscard]] bool WantCaptureKeyboard() const noexcept;
+
+    [[nodiscard]] auto GetFontTextureId() const noexcept -> UiTextureId { return fontTextureId_; }
+    [[nodiscard]] auto GetTextureRegistry() noexcept -> ImGuiTextureRegistry& { return registry_; }
+
+  private:
+    bool initialized_ = false;
+    bool frameStarted_ = false;
+    ImGuiContextOwner context_{};
+    ImGuiPlatformInput input_{};
+    ImGuiFontAtlas fontAtlas_{};
+    ImGuiTextureRegistry registry_{};
+    ImGuiRhiRenderer renderer_{};
+    UiTextureId fontTextureId_{};
+};
 
 } // namespace duct::imgui_backend

@@ -66,6 +66,15 @@ RHI public API 只暴露 RHI-native descriptor 类型。Vulkan descriptor pool�
 - **Transient pool**：只在一次 command recording scope 内有效；必须在 frame retirement 后统一回收。
 - **Exhaustion policy**：descriptor pool 耗尽必须返回 `Result` 错误或触发有上限的 growable-pool 创建；禁止静默扩大固定池并掩盖预算问题。
 
+#### 2.1 ImGui backend descriptor 预算 (E1)
+
+`duct_imgui_backend` 通过 `ImGuiTextureRegistry` 管理 UI 纹理的 combined-image-sampler descriptor，预算在 E1 固定、不隐式扩张：
+
+- 每个注册的 `UiTextureId` 拥有 `framesInFlight` 个 descriptor set（每个 frame slot 一个），避免就地改写仍被 in-flight command buffer 引用的 set。
+- E1 的预算上限为 **font atlas + 单个 viewport 纹理**两类长期纹理；E1 不引入动态纹理类型增长，也不在 backend 内部扩大 descriptor pool。
+- `ImTextureID` 仅存储 backend 的小整数 ID（`index + generation` 打包，非 0），绝不直接存裸 `TextureHandle`。`ResolveForFrame` 校验 generation，stale/mismatch 返回显式 `Result` 错误。
+- 纹理 resize/update 只刷新当前安全 frame slot 的 descriptor，其余 slot 在各自成为 current slot 时惰性刷新——绝不 update/free 仍被 GPU 引用的 descriptor set。
+
 ### 3. Bindless Slot 生命周期
 
 `BindlessSlot` 是运行时 GPU descriptor table 引用，不是资产 ID，不可序列化。

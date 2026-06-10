@@ -1,0 +1,90 @@
+// A minimal recording RHICommandList for unit tests: captures the sequence of
+// calls (pipeline, viewport, scissor, vertex/index buffers, descriptor binds,
+// push constants, indexed draws) so tests can assert the ImGui renderer emits
+// the expected command stream without a real GPU.
+
+#pragma once
+
+#include "engine/rendering/rhi/rhi_command_list.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace duct::tests::rendering {
+
+class RecordingCommandList final : public duct::rhi::RHICommandList {
+  public:
+    struct DrawIndexedCall {
+        std::uint32_t indexCount;
+        std::uint32_t instanceCount;
+        std::uint32_t firstIndex;
+        std::int32_t vertexOffset;
+        std::uint32_t firstInstance;
+    };
+    struct BindCall {
+        std::uint32_t setIndex;
+        duct::rhi::DescriptorSetHandle set;
+    };
+
+    auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto End() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto BeginRendering(const duct::rhi::RenderingInfo&) -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+
+    auto SetPipeline(duct::rhi::PipelineHandle pipeline) -> duct::Result<void> override {
+        pipelines.push_back(pipeline);
+        return duct::Result<void>::Ok();
+    }
+    auto SetViewport(const duct::rhi::Viewport& viewport) -> duct::Result<void> override {
+        viewports.push_back(viewport);
+        return duct::Result<void>::Ok();
+    }
+    auto SetScissor(const duct::rhi::ScissorRect& rect) -> duct::Result<void> override {
+        scissors.push_back(rect);
+        return duct::Result<void>::Ok();
+    }
+    auto SetVertexBuffer(duct::rhi::BufferHandle buffer, std::uint64_t = 0)
+        -> duct::Result<void> override {
+        vertexBuffers.push_back(buffer);
+        return duct::Result<void>::Ok();
+    }
+    auto SetIndexBuffer(duct::rhi::BufferHandle buffer, std::uint64_t = 0)
+        -> duct::Result<void> override {
+        indexBuffers.push_back(buffer);
+        return duct::Result<void>::Ok();
+    }
+    auto BindDescriptorSet(std::uint32_t setIndex, duct::rhi::PipelineHandle,
+                           duct::rhi::DescriptorSetHandle set) -> duct::Result<void> override {
+        binds.push_back({setIndex, set});
+        return duct::Result<void>::Ok();
+    }
+    auto Draw(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount, std::uint32_t firstIndex,
+                     std::int32_t vertexOffset, std::uint32_t firstInstance)
+        -> duct::Result<void> override {
+        draws.push_back({indexCount, instanceCount, firstIndex, vertexOffset, firstInstance});
+        return duct::Result<void>::Ok();
+    }
+    auto PushConstants(duct::rhi::PipelineHandle, duct::rhi::ShaderStageMask, std::uint32_t,
+                       std::span<const std::byte> data) -> duct::Result<void> override {
+        pushConstants.assign(data.begin(), data.end());
+        return duct::Result<void>::Ok();
+    }
+
+    std::vector<duct::rhi::PipelineHandle> pipelines;
+    std::vector<duct::rhi::Viewport> viewports;
+    std::vector<duct::rhi::ScissorRect> scissors;
+    std::vector<duct::rhi::BufferHandle> vertexBuffers;
+    std::vector<duct::rhi::BufferHandle> indexBuffers;
+    std::vector<BindCall> binds;
+    std::vector<DrawIndexedCall> draws;
+    std::vector<std::byte> pushConstants;
+};
+
+} // namespace duct::tests::rendering

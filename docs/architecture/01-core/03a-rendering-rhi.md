@@ -184,6 +184,7 @@ struct ColorBlendState {
 - `ColorBlendState` 仅包含 backend-neutral 枚举与 bool，**不含任何 Vulkan 类型**。Vulkan mapping（`VkPipelineColorBlendAttachmentState`）全部在 backend-private `vk_common.h::ToVkColorBlendAttachment()` 中完成，不暴露于公共 RHI 接口。
 - colorWriteMask 恒为 RGBA 全通道写入；v0 不支持 per-channel mask 控制。
 - 当前 v0 仅支持单 color attachment。multi-attachment 混合状态为未来扩展目标。
+- **消费方（E1）**：`duct_imgui_backend` 的 ImGui pipeline 显式使用 `ColorBlendState::AlphaBlend()`；其余既有 pipeline 不设置该字段，保持默认禁用，行为不变。ImGui 顶点数据在 CPU 端重打包为 RHI 支持的浮点格式（pos/uv→`Float32x2`，col `ImU32`→`Float32x4`），索引 `ImDrawIdx` 加宽为 `uint32`——E1 不扩展 RHI `VertexFormat` 或 index 类型。
 
 #### 1.7 命令录制 (Command Recording)
 - **命令池管理**：

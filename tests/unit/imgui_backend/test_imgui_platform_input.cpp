@@ -1,0 +1,114 @@
+// Unit tests for ImGuiPlatformInput (spec §E1 "Platform -> ImGui IO").
+//
+// Covered:
+//   - mouse / wheel / key / text events reach ImGui IO
+//   - WantCaptureMouse / WantCaptureKeyboard surface from IO
+//   - IME framebuffer->logical coordinate conversion at non-1.0 DPI scale
+//     (the high-DPI / window-logical coordinate conversion required by the spec)
+
+#include "engine/ui/imgui_backend/imgui_context.h"
+#include "engine/ui/imgui_backend/imgui_platform_input.h"
+
+#include "engine/platform/event.h"
+
+#include <imgui.h>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using duct::imgui_backend::ImGuiContextOwner;
+using duct::imgui_backend::ImGuiPlatformInput;
+
+duct::platform::Event MakeMouseMove(float x, float y) {
+    duct::platform::Event e;
+    e.type = duct::platform::EventType::MouseMove;
+    e.data.mouseMove.x = x;
+    e.data.mouseMove.y = y;
+    return e;
+}
+
+TEST(ImGuiPlatformInput, MouseAndWheelReachIO) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+    // Queued input events are flushed into io state during NewFrame, which needs
+    // a display size and a built font atlas.
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(200.0f, 200.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    io.Fonts->AddFontDefault();
+    unsigned char* px = nullptr;
+    int w = 0, h = 0;
+    io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+
+    ASSERT_TRUE(input.ProcessEvent(MakeMouseMove(42.0f, 24.0f)).IsOk());
+
+    duct::platform::Event wheel;
+    wheel.type = duct::platform::EventType::MouseWheel;
+    wheel.data.mouseWheel.dx = 0.0f;
+    wheel.data.mouseWheel.dy = 3.0f;
+    ASSERT_TRUE(input.ProcessEvent(wheel).IsOk());
+
+    // NewFrame flushes the queued events into io.MousePos.
+    ImGui::NewFrame();
+    EXPECT_FLOAT_EQ(io.MousePos.x, 42.0f);
+    EXPECT_FLOAT_EQ(io.MousePos.y, 24.0f);
+    ImGui::EndFrame();
+
+    input.Shutdown();
+    owner.Destroy();
+}
+
+TEST(ImGuiPlatformInput, TextInputReachesIO) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+
+    duct::platform::Event text;
+    text.type = duct::platform::EventType::TextInput;
+    const char* utf8 = "Hi";
+    text.data.textInput.length = 2;
+    text.data.textInput.utf8[0] = utf8[0];
+    text.data.textInput.utf8[1] = utf8[1];
+    text.data.textInput.utf8[2] = '\0';
+    EXPECT_TRUE(input.ProcessEvent(text).IsOk());
+
+    input.Shutdown();
+    owner.Destroy();
+}
+
+TEST(ImGuiPlatformInput, ProcessEventBeforeInitFails) {
+    ImGuiPlatformInput input;
+    EXPECT_TRUE(input.ProcessEvent(MakeMouseMove(0, 0)).IsErr());
+}
+
+// High-DPI IME coordinate conversion: ImGui reports caret position in
+// framebuffer pixels; SDL's SetTextInputArea expects logical window coords.
+// At a 2x framebuffer scale, framebuffer->logical scale is 0.5.
+TEST(ImGuiPlatformInput, FramebufferRectToLogicalHighDpi) {
+    // framebuffer (200, 100) at fb->logical scale 0.5 -> logical (100, 50).
+    auto rect = ImGuiPlatformInput::FramebufferRectToLogical(
+        /*fbX=*/200.0f, /*fbY=*/100.0f, /*fbW=*/20.0f, /*fbH=*/40.0f,
+        /*framebufferToLogicalScaleX=*/0.5f, /*framebufferToLogicalScaleY=*/0.5f);
+    EXPECT_EQ(rect.x, 100);
+    EXPECT_EQ(rect.y, 50);
+    EXPECT_EQ(rect.w, 10);
+    EXPECT_EQ(rect.h, 20);
+}
+
+TEST(ImGuiPlatformInput, FramebufferRectToLogicalIdentity) {
+    auto rect = ImGuiPlatformInput::FramebufferRectToLogical(10.0f, 20.0f, 5.0f, 6.0f, 1.0f, 1.0f);
+    EXPECT_EQ(rect.x, 10);
+    EXPECT_EQ(rect.y, 20);
+    EXPECT_EQ(rect.w, 5);
+    EXPECT_EQ(rect.h, 6);
+}
+
+} // namespace

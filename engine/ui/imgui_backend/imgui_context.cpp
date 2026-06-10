@@ -1,0 +1,57 @@
+#include "imgui_context.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
+
+#include <imgui.h>
+
+namespace duct::imgui_backend {
+
+namespace {
+constexpr log::Category kLogCategory{"ImGuiContext"};
+} // namespace
+
+ImGuiContextOwner::~ImGuiContextOwner() {
+    Destroy();
+}
+
+auto ImGuiContextOwner::Create() -> Result<void> {
+    if (context_ != nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGui context already created");
+    }
+
+    IMGUI_CHECKVERSION();
+    context_ = ImGui::CreateContext();
+    if (context_ == nullptr) {
+        return Result<void>::Err(ErrorCode::OutOfMemory, "ImGui::CreateContext returned null");
+    }
+
+    ImGui::SetCurrentContext(context_);
+    ImGuiIO& io = ImGui::GetIO();
+
+    // Docking on; multi-viewport explicitly off for v0.
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
+
+    // We do NOT advertise ImGuiBackendFlags_RendererHasTextures: the font atlas
+    // is uploaded once via the legacy GetTexDataAsRGBA32 path.  We do support a
+    // vertex offset, which lets us merge draw lists with 32-bit indices.
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
+
+    // No imgui.ini persistence in v0 (editor framework owns layout persistence later).
+    io.IniFilename = nullptr;
+
+    DUCT_LOG_INFO(kLogCategory, "ImGui context created (docking enabled, viewports disabled)");
+    return Result<void>::Ok();
+}
+
+void ImGuiContextOwner::Destroy() noexcept {
+    if (context_ == nullptr) {
+        return;
+    }
+    ImGui::DestroyContext(context_);
+    context_ = nullptr;
+    DUCT_LOG_INFO(kLogCategory, "ImGui context destroyed");
+}
+
+} // namespace duct::imgui_backend

@@ -104,7 +104,9 @@ static auto AppendTextInputEvents(const char* sdlText, std::uint32_t windowId,
 
         if (filled > 0) {
             ev.data.textInput.length = static_cast<std::uint8_t>(filled);
-            // utf8 array is zero-initialised by Event{}, so no extra NUL needed.
+            // utf8 has kMaxUtf8Bytes+1 storage and Event{} zero-initialises it, so
+            // the byte at [length] is always '\0' — the buffer stays NUL-terminated
+            // even when all kMaxUtf8Bytes payload bytes are filled.
             outEvents.push_back(ev);
         }
     }

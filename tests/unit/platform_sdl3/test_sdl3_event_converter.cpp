@@ -6,12 +6,14 @@
 
 #include "engine/platform/sdl3/sdl3_event_converter.h"
 #include "engine/platform/event.h"
+#include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 
 #include <SDL3/SDL_events.h>
 
 #include <cstring>
 #include <gtest/gtest.h>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -387,8 +389,95 @@ TEST(WindowTextInput, UninitializedWindow_GetDisplayScaleReturnsErr) {
 // SDL_StartTextInput / SDL_StopTextInput / SDL_SetTextInputArea require a real
 // SDL_Window*, which requires SDL_Init + SDL_CreateWindow.  These functions
 // depend on a running OS display server and cannot run deterministically in
-// headless CI on Windows without a virtual display.  The tests above cover the
-// null-window error path.  The success-path tests are integration-level and are
-// covered in the existing rendering integration suite (test_vulkan_clear et al.)
-// which opens a real window.  This is documented as a known caveat in the
-// batch E1-A delivery report.
+// headless CI on Windows without a virtual display.  The tests below open a real
+// window via Platform::CreateWindow and GTEST_SKIP() when no display is
+// available, mirroring the rendering integration suite (test_vulkan_clear).
+//
+// IME area high-DPI / logical-coordinate conversion is intentionally NOT tested
+// here: the platform layer forwards the rect to SDL_SetTextInputArea in logical
+// (window) coordinates verbatim (see platform.cpp Window::SetTextInputArea).
+// Framebuffer->logical conversion belongs to the ImGui backend (E1), which
+// receives framebuffer coords from ImGui and must convert before calling
+// SetTextInputArea; that conversion is tested with the backend, not here.
+
+namespace {
+
+// Bring up a real Platform + Window for success-path lifecycle tests.
+// Returns false (and leaves out-params untouched) when no display server is
+// available, so callers GTEST_SKIP.  Platform is never default-constructed here
+// (its defaulted default ctor would require the complete pimpl Impl in this TU);
+// it is only ever move-constructed out of Platform::Create.
+[[nodiscard]] static bool TryCreateLiveWindow(
+    std::optional<duct::platform::Platform>& outPlatform,
+    std::optional<duct::platform::Window>& outWindow) {
+    auto platformResult = duct::platform::Platform::Create(duct::platform::PlatformInitDesc{});
+    if (platformResult.IsErr())
+        return false; // headless: no display server
+
+    outPlatform.emplace(std::move(platformResult).Unwrap());
+
+    duct::platform::WindowDesc windowDesc;
+    windowDesc.title = "TextInputLifecycleTest";
+    windowDesc.width = 320;
+    windowDesc.height = 240;
+    auto windowResult = outPlatform->CreateWindow(windowDesc);
+    if (windowResult.IsErr())
+        return false;
+
+    outWindow.emplace(std::move(windowResult).Unwrap());
+    return true;
+}
+
+} // namespace
+
+TEST(WindowTextInputLive, StartStopSuccessPath) {
+    std::optional<duct::platform::Platform> platform;
+    std::optional<duct::platform::Window> window;
+    if (!TryCreateLiveWindow(platform, window))
+        GTEST_SKIP() << "No display server (headless); cannot create real SDL_Window.";
+
+    // Enable text input — success path returns Ok and IsTextInputEnabled() flips true.
+    auto enableResult = window->SetTextInputEnabled(true);
+    EXPECT_TRUE(enableResult.IsOk())
+        << (enableResult.IsErr() ? std::string(enableResult.GetMessage()) : "");
+    EXPECT_TRUE(window->IsTextInputEnabled());
+
+    // Disable text input — success path returns Ok and IsTextInputEnabled() flips false.
+    auto disableResult = window->SetTextInputEnabled(false);
+    EXPECT_TRUE(disableResult.IsOk())
+        << (disableResult.IsErr() ? std::string(disableResult.GetMessage()) : "");
+    EXPECT_FALSE(window->IsTextInputEnabled());
+}
+
+TEST(WindowTextInputLive, SetTextInputAreaSuccessPath) {
+    std::optional<duct::platform::Platform> platform;
+    std::optional<duct::platform::Window> window;
+    if (!TryCreateLiveWindow(platform, window))
+        GTEST_SKIP() << "No display server (headless); cannot create real SDL_Window.";
+
+    // SetTextInputArea requires text input to be active first.
+    ASSERT_TRUE(window->SetTextInputEnabled(true).IsOk());
+
+    duct::platform::TextInputRect rect{10, 20, 120, 24};
+    auto areaResult = window->SetTextInputArea(rect, /*cursorPos=*/5);
+    EXPECT_TRUE(areaResult.IsOk())
+        << (areaResult.IsErr() ? std::string(areaResult.GetMessage()) : "");
+
+    EXPECT_TRUE(window->SetTextInputEnabled(false).IsOk());
+}
+
+TEST(WindowTextInputLive, DisplayScaleSuccessPath) {
+    std::optional<duct::platform::Platform> platform;
+    std::optional<duct::platform::Window> window;
+    if (!TryCreateLiveWindow(platform, window))
+        GTEST_SKIP() << "No display server (headless); cannot create real SDL_Window.";
+
+    // A real window on a real display must report a positive, finite scale —
+    // never the 0.0f sentinel that maps to Err.
+    auto scaleResult = window->GetDisplayScale();
+    EXPECT_TRUE(scaleResult.IsOk())
+        << (scaleResult.IsErr() ? std::string(scaleResult.GetMessage()) : "");
+    if (scaleResult.IsOk()) {
+        EXPECT_GT(scaleResult.Unwrap(), 0.0f);
+    }
+}
