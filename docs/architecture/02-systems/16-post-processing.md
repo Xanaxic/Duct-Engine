@@ -50,11 +50,20 @@ standards:
 `duct_postprocess` 当前落地了 texture-backed tonemap pass：
 
 - 输入 `PostProcessImage` 必须包含有效 `rhi::TextureHandle`、非零尺寸和已定义 HDR format。
-- 输出 `PostProcessImage` 描述 swapchain 目标尺寸与格式；tonemap pass 通过 graphics pipeline
-  采样 HDR SceneColor，并以 fullscreen triangle 写回 swapchain。
+- 输出 `PostProcessImage` 描述目标尺寸与格式；tonemap pass 通过 graphics pipeline
+  采样 HDR SceneColor，并以 fullscreen triangle 写出 LDR 结果。
+- tonemap pass 支持两种输出目标，由 `desc.ldrOutput.texture` 是否有效决定（`AddTonemapPass`）：
+  - **swapchain 直出**（`ldrOutput.texture` 无效）：`colorAttachment.target.kind = Swapchain`、
+    `finalState = ResourceState::Present`。runtime-app 的 "scene" 模式走此路径，行为保持不变。
+  - **texture 输出**（`ldrOutput.texture` 有效）：`colorAttachment.target.kind = Texture`、
+    `target.texture = ldrOutput.texture`、`finalState = ResourceState::ShaderRead`。
+    editor render path 走此路径，把 tonemap 写到 LDR `ViewportColor`(`R8G8B8A8_UNorm`,
+    `ColorAttachment | Sampled`) 中间纹理，供后续唯一的 swapchain pass 在面板内采样合成。
+    UI 永远不直接采样未 tonemap 的 HDR `SceneColor`。
 - `TonemapPassResources` 持有 shader modules、descriptor layout/set、sampler、pipeline layout
-  和 pipeline。创建/销毁由调用方显式管理；输入 texture descriptor 必须在 pass 注册/执行
-  前绑定，pass 执行时只录制 rendering、push exposure、bind descriptor set 和 draw。
+  和 pipeline；其 `outputFormat` 必须与 `ldrOutput.format` 匹配（swapchain format 或
+  `ViewportColor` format）。创建/销毁由调用方显式管理；输入 texture descriptor 必须在 pass
+  注册/执行前绑定，pass 执行时只录制 rendering、push exposure、bind descriptor set 和 draw。
 - v0 不提供 bloom/TAA/SSR/DOF、post-process volume、Frame Graph transient allocation 或
   自动资源别名化；这些仍是后续目标能力。
 

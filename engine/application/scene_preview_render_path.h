@@ -1,17 +1,27 @@
 #pragma once
 
 #include "engine/application/render_path.h"
+#include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_types.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
 namespace duct::app {
 
+/// Where ScenePreviewRenderPath's tonemap pass writes its LDR output.
+enum class SceneViewportOutput : std::uint8_t {
+    Swapchain = 0,   ///< Tonemap straight to the swapchain (Present). Default; used by runtime "scene" mode.
+    ViewportTexture, ///< Tonemap into an owned LDR ViewportColor texture (ShaderRead) for editor compositing.
+};
+
 // Application-owned preview scene path used by the "scene" render mode.
 // The renderer module stays reusable; this class owns only app/sample wiring.
 class ScenePreviewRenderPath final : public IRenderPath {
   public:
-    static auto Create(EngineContext& context, const std::string& shaderDir)
+    static auto Create(EngineContext& context, const std::string& shaderDir,
+                       SceneViewportOutput output = SceneViewportOutput::Swapchain)
         -> Result<std::unique_ptr<ScenePreviewRenderPath>>;
 
     ~ScenePreviewRenderPath() override;
@@ -27,6 +37,13 @@ class ScenePreviewRenderPath final : public IRenderPath {
     void OnFramebufferResized(EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;
     void Shutdown(EngineContext& engine) override;
+
+    /// The LDR ViewportColor texture the tonemap pass writes when created in
+    /// ViewportTexture mode. Returns an invalid handle in Swapchain mode.
+    [[nodiscard]] auto GetViewportColor() const noexcept -> rhi::TextureHandle;
+    [[nodiscard]] auto GetViewportColorWidth() const noexcept -> std::uint32_t;
+    [[nodiscard]] auto GetViewportColorHeight() const noexcept -> std::uint32_t;
+    [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format;
 
     ScenePreviewRenderPath() noexcept;
 

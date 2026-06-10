@@ -1,6 +1,8 @@
 add_library(duct_editor_app STATIC
     editor_app.h
     editor_app.cpp
+    editor_render_path.h
+    editor_render_path.cpp
 )
 
 target_include_directories(duct_editor_app PUBLIC
@@ -15,6 +17,7 @@ target_link_libraries(duct_editor_app
     PUBLIC  duct_application
             duct_editor_panels
     PRIVATE duct_core
+            duct_imgui_backend
 )
 
 duct_set_target_warnings(duct_editor_app)
@@ -23,4 +26,6 @@ duct_target_precompiled_headers(duct_editor_app)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_app.h
     editor_app.cpp
+    editor_render_path.h
+    editor_render_path.cpp
 )

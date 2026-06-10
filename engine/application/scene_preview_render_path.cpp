@@ -69,6 +69,7 @@ namespace duct::app {
 
 static constexpr log::Category kLogCategory{"ScenePreviewRenderPath"};
 static constexpr rhi::Format kSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
+static constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_UNorm;
 
 static auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -137,6 +138,11 @@ struct ScenePreviewRenderPath::Impl {
     postprocess::TonemapPassResources tonemapResources;
     std::vector<std::byte> tonemapVertSpirv;
     std::vector<std::byte> tonemapFragSpirv;
+
+    SceneViewportOutput output = SceneViewportOutput::Swapchain;
+    rhi::TextureHandle viewportColor;
+    std::uint32_t viewportColorWidth = 0;
+    std::uint32_t viewportColorHeight = 0;
 
     std::unique_ptr<scene_renderer::RenderCameraSystem> renderCameraSystem;
     std::unique_ptr<scene_renderer::CullingSystem> cullingSystem;
@@ -526,8 +532,50 @@ auto EnsureSceneDepth(auto& impl) -> Result<void> {
     return Result<void>::Ok();
 }
 
+void DestroyViewportColor(auto& impl) noexcept {
+    if (impl.device != nullptr && impl.viewportColor.IsValid()) {
+        impl.device->DestroyTexture(impl.viewportColor);
+        impl.viewportColor.Reset();
+    }
+    impl.viewportColorWidth = 0;
+    impl.viewportColorHeight = 0;
+}
+
+auto EnsureViewportColor(auto& impl) -> Result<void> {
+    if (impl.fbWidth == 0 || impl.fbHeight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ViewportColor: swapchain extent must be non-zero");
+    }
+    if (impl.viewportColor.IsValid() && impl.viewportColorWidth == impl.fbWidth &&
+        impl.viewportColorHeight == impl.fbHeight) {
+        return Result<void>::Ok();
+    }
+    if (impl.viewportColor.IsValid()) {
+        impl.device->WaitIdle();
+        DestroyViewportColor(impl);
+    }
+    rhi::TextureDesc desc;
+    desc.width = impl.fbWidth;
+    desc.height = impl.fbHeight;
+    desc.format = kViewportColorFormat;
+    desc.dimension = rhi::TextureDimension::Texture2D;
+    desc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
+    desc.debugName = "scene_preview_viewport_color";
+    auto textureResult = impl.device->CreateTexture(desc);
+    if (textureResult.IsErr()) {
+        return Result<void>::Err(textureResult.GetError(),
+                                 "ViewportColor: " + std::string(textureResult.GetMessage()));
+    }
+    impl.viewportColor = textureResult.Unwrap();
+    impl.viewportColorWidth = impl.fbWidth;
+    impl.viewportColorHeight = impl.fbHeight;
+    return Result<void>::Ok();
+}
+
 auto RecreateTonemapResources(auto& impl) -> Result<void> {
-    if (impl.tonemapResources.outputFormat == impl.fbFormat &&
+    const rhi::Format targetFormat =
+        impl.output == SceneViewportOutput::ViewportTexture ? kViewportColorFormat : impl.fbFormat;
+    if (impl.tonemapResources.outputFormat == targetFormat &&
         impl.tonemapResources.pipeline.IsValid()) {
         return Result<void>::Ok();
     }
@@ -539,7 +587,7 @@ auto RecreateTonemapResources(auto& impl) -> Result<void> {
     postprocess::TonemapPassCreateDesc desc;
     desc.vertexShaderSpirv = impl.tonemapVertSpirv;
     desc.fragmentShaderSpirv = impl.tonemapFragSpirv;
-    desc.outputFormat = impl.fbFormat;
+    desc.outputFormat = targetFormat;
     auto resources = postprocess::CreateTonemapPassResources(*impl.device, desc);
     if (resources.IsErr()) {
         return Result<void>::Err(resources.GetError(),
@@ -559,7 +607,8 @@ auto BindTonemapInput(auto& impl) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& shaderDir)
+auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& shaderDir,
+                                    SceneViewportOutput output)
     -> Result<std::unique_ptr<ScenePreviewRenderPath>> {
     auto contextResult = ValidateRenderingContext(context);
     if (contextResult.IsErr()) {
@@ -579,6 +628,7 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->sceneWorld = context.sceneWorld;
     impl->computeTransforms = context.computeWorldTransforms;
     impl->cameraSystem = context.cameraSystem;
+    impl->output = output;
 
     auto fail = [&path, &impl](ErrorCode error, std::string message)
         -> Result<std::unique_ptr<ScenePreviewRenderPath>> {
@@ -740,6 +790,14 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         return fail(sceneDepthResult.GetError(), std::string(sceneDepthResult.GetMessage()));
     }
 
+    if (impl->output == SceneViewportOutput::ViewportTexture) {
+        auto viewportColorResult = EnsureViewportColor(*impl);
+        if (viewportColorResult.IsErr()) {
+            return fail(viewportColorResult.GetError(),
+                        std::string(viewportColorResult.GetMessage()));
+        }
+    }
+
     std::array<rhi::VertexAttributeDesc, 4> attrs{{
         {.location = 0, .format = rhi::VertexFormat::Float32x3, .offset = 0},
         {.location = 1, .format = rhi::VertexFormat::Float32x3, .offset = 12},
@@ -875,6 +933,7 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     postprocess::DestroyTonemapPassResources(*device, impl_->tonemapResources);
     DestroySceneColor(*impl_);
     DestroySceneDepth(*impl_);
+    DestroyViewportColor(*impl_);
 
     device->DestroyGraphicsPipeline(impl_->pipeline);
     impl_->pipeline.Reset();
@@ -931,6 +990,12 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
     auto sceneDepthResult = EnsureSceneDepth(*impl_);
     if (sceneDepthResult.IsErr()) {
         return sceneDepthResult;
+    }
+    if (impl_->output == SceneViewportOutput::ViewportTexture) {
+        auto viewportColorResult = EnsureViewportColor(*impl_);
+        if (viewportColorResult.IsErr()) {
+            return viewportColorResult;
+        }
     }
     auto tonemapResult = RecreateTonemapResources(*impl_);
     if (tonemapResult.IsErr()) {
@@ -1063,11 +1128,20 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
         .height = impl_->sceneColorHeight,
         .format = kSceneColorFormat,
     };
-    tonemapDesc.ldrOutput = postprocess::PostProcessImage{
-        .width = impl_->fbWidth,
-        .height = impl_->fbHeight,
-        .format = impl_->fbFormat,
-    };
+    if (impl_->output == SceneViewportOutput::ViewportTexture) {
+        tonemapDesc.ldrOutput = postprocess::PostProcessImage{
+            .texture = impl_->viewportColor,
+            .width = impl_->viewportColorWidth,
+            .height = impl_->viewportColorHeight,
+            .format = kViewportColorFormat,
+        };
+    } else {
+        tonemapDesc.ldrOutput = postprocess::PostProcessImage{
+            .width = impl_->fbWidth,
+            .height = impl_->fbHeight,
+            .format = impl_->fbFormat,
+        };
+    }
     tonemapDesc.exposure = 1.0F;
     auto tonemapResult =
         postprocess::AddTonemapPass(context.frameGraph, impl_->tonemapResources, tonemapDesc);
@@ -1086,6 +1160,22 @@ void ScenePreviewRenderPath::OnFramebufferResized(EngineContext&, std::uint32_t 
 
 void ScenePreviewRenderPath::Shutdown(EngineContext&) {
     DestroyImpl();
+}
+
+auto ScenePreviewRenderPath::GetViewportColor() const noexcept -> rhi::TextureHandle {
+    return impl_ ? impl_->viewportColor : rhi::TextureHandle{};
+}
+
+auto ScenePreviewRenderPath::GetViewportColorWidth() const noexcept -> std::uint32_t {
+    return impl_ ? impl_->viewportColorWidth : 0;
+}
+
+auto ScenePreviewRenderPath::GetViewportColorHeight() const noexcept -> std::uint32_t {
+    return impl_ ? impl_->viewportColorHeight : 0;
+}
+
+auto ScenePreviewRenderPath::GetViewportColorFormat() const noexcept -> rhi::Format {
+    return kViewportColorFormat;
 }
 
 } // namespace duct::app

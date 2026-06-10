@@ -1,10 +1,10 @@
 #pragma once
 
-// duct_editor_app — placeholder (E0)
+// duct_editor_app — editor application entry point.
 //
 // Application-layer boundary for the editor.  This library wraps
-// duct_application by injecting a RenderPathFactory and wiring
-// duct_editor_panels into the application lifecycle.
+// duct_application by injecting EditorRenderPath as the RenderPathFactory and
+// wiring duct_editor_panels into the application lifecycle.
 //
 // It is the ONLY place in the editor that is allowed to include
 // engine/application headers.  Panels and widgets MUST NOT depend on
@@ -16,8 +16,13 @@
 // Forbidden includes in this file and its TUs:
 //   engine/application/internal/application_internal.h
 
+#include "engine/core/error/result.h"
+
 namespace duct::editor {
 
-// Placeholder — no public API in E0.
+/// Build and run the editor application: injects EditorRenderPath via
+/// ApplicationDesc::renderPathFactory and runs the app loop.
+/// Returns the application's run result.
+[[nodiscard]] auto RunEditor() -> duct::Result<void>;
 
 } // namespace duct::editor

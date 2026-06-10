@@ -39,7 +39,7 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 - Scene Renderer core 不拥有 alpha、bindless、IBL、shadow map、运行时材质热更新或
   `.ductbundle` runtime 读取。HDR/tonemapping/post-processing 作为 application/render-path
   级组合接入：Scene pass 可渲染到 HDR SceneColor texture，随后由 `duct_postprocess`
-  tonemap pass 输出到 swapchain。
+  tonemap pass 输出到 swapchain，或在 editor 组合下输出到 LDR `ViewportColor` 中间纹理。
 
 ### 当前 ownership 边界（2026-05-10）
 
@@ -54,11 +54,16 @@ Scene preview 由 `engine/application/scene_preview_render_path.*` 负责，它�
 `scene_renderer::RenderCameraSystem` 转换为 renderer view data。
 
 Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneColor texture
-(`R16G16B16A16_SFloat`) -> `tonemap` graphics pass -> swapchain。`scene_color` pass 同时
+(`R16G16B16A16_SFloat`) -> `tonemap` graphics pass。tonemap 输出目标由
+`ScenePreviewRenderPath::Create` 的 `SceneViewportOutput` 参数决定：默认 `Swapchain`
+模式直出 swapchain（runtime "scene" 模式，行为不变）；`ViewportTexture` 模式则把 tonemap
+写到 path 自有的 LDR `ViewportColor` texture（`R8G8B8A8_UNorm`，`ColorAttachment | Sampled`，
+`finalState = ShaderRead`，随 SceneColor 一起 resize），供 editor render path 在唯一的
+swapchain pass 内采样合成 ImGui。`scene_color` pass 同时
 绑定一个 `D32_SFloat` SceneDepth texture（由 `ScenePreviewRenderPath` 拥有，与 SceneColor
 同步创建/销毁/重建），启用 depth test + depth write（`CompareOp::Less`，clear depth = 1.0，
 store = DontCare）。Scene Renderer 仍只负责生成 scene draw data 和执行 scene draw；
-tonemap shader、descriptor/sampler、swapchain 输出由 `duct_postprocess` 和 application
+tonemap shader、descriptor/sampler、输出目标由 `duct_postprocess` 和 application
 render path 组合负责。Tonemap pass 保持 color-only，不受 depth 影响。
 
 ---

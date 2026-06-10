@@ -28,6 +28,8 @@ using duct::rhi::RenderingInfo;
 using duct::rhi::RHICommandList;
 using duct::rhi::SamplerHandle;
 using duct::rhi::ShaderStageMask;
+using duct::rhi::RenderingAttachmentTargetKind;
+using duct::rhi::ResourceState;
 using duct::rhi::TextureHandle;
 using duct::tests::rendering::MockDevice;
 
@@ -432,6 +434,69 @@ TEST(Postprocess, CreateResourcesRejectsUndefinedOutputFormat) {
     auto createResult = CreateTonemapPassResources(device, createDesc);
     ASSERT_TRUE(createResult.IsErr());
     EXPECT_TRUE(createResult.GetError() == ErrorCode::InvalidData);
+}
+
+TEST(Postprocess, TonemapPassRendersToTextureTarget) {
+    MockDevice device;
+    RecordingCommandList commandList;
+    FrameGraph graph;
+    const std::array<std::byte, 4> shaderBytes{};
+    TonemapPassCreateDesc createDesc;
+    createDesc.vertexShaderSpirv = shaderBytes;
+    createDesc.fragmentShaderSpirv = shaderBytes;
+    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    auto resourceResult = CreateTonemapPassResources(device, createDesc);
+    ASSERT_TRUE(resourceResult.IsOk());
+    auto resources = resourceResult.Unwrap();
+    auto desc = MakeDesc();
+    desc.ldrOutput.texture = TextureHandle{77, 1};
+    auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
+    EXPECT_TRUE(bindResult.IsOk());
+
+    auto addResult = AddTonemapPass(graph, resources, desc);
+    EXPECT_TRUE(addResult.IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
+    auto executeResult = graph.Execute(device, commandList);
+    EXPECT_TRUE(executeResult.IsOk());
+
+    EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.target.kind ==
+                RenderingAttachmentTargetKind::Texture);
+    EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.target.texture ==
+                TextureHandle(77, 1));
+    EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.finalState ==
+                ResourceState::ShaderRead);
+
+    DestroyTonemapPassResources(device, resources);
+}
+
+TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
+    MockDevice device;
+    RecordingCommandList commandList;
+    FrameGraph graph;
+    const std::array<std::byte, 4> shaderBytes{};
+    TonemapPassCreateDesc createDesc;
+    createDesc.vertexShaderSpirv = shaderBytes;
+    createDesc.fragmentShaderSpirv = shaderBytes;
+    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    auto resourceResult = CreateTonemapPassResources(device, createDesc);
+    ASSERT_TRUE(resourceResult.IsOk());
+    auto resources = resourceResult.Unwrap();
+    auto desc = MakeDesc();
+    auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
+    EXPECT_TRUE(bindResult.IsOk());
+
+    auto addResult = AddTonemapPass(graph, resources, desc);
+    EXPECT_TRUE(addResult.IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
+    auto executeResult = graph.Execute(device, commandList);
+    EXPECT_TRUE(executeResult.IsOk());
+
+    EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.target.kind ==
+                RenderingAttachmentTargetKind::Swapchain);
+    EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.finalState ==
+                ResourceState::Present);
+
+    DestroyTonemapPassResources(device, resources);
 }
 
 } // namespace

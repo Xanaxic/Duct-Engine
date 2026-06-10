@@ -249,7 +249,13 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             renderingInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
             renderingInfo.colorAttachment.loadOp = rhi::LoadOp::DontCare;
             renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
-            renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
+            if (desc.ldrOutput.texture.IsValid()) {
+                renderingInfo.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+                renderingInfo.colorAttachment.target.texture = desc.ldrOutput.texture;
+                renderingInfo.colorAttachment.finalState = rhi::ResourceState::ShaderRead;
+            } else {
+                renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
+            }
             renderingInfo.renderWidth = desc.ldrOutput.width;
             renderingInfo.renderHeight = desc.ldrOutput.height;
 
