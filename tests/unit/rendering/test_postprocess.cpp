@@ -51,6 +51,10 @@ class RecordingCommandList final : public RHICommandList {
 
     auto SetPipeline(PipelineHandle pipeline) -> duct::Result<void> override {
         lastPipeline = pipeline;
+        if (failSetPipeline) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "RecordingCommandList: forced SetPipeline failure");
+        }
         return duct::Result<void>::Ok();
     }
 
@@ -86,6 +90,10 @@ class RecordingCommandList final : public RHICommandList {
         lastInstanceCount = instanceCount;
         lastFirstVertex = firstVertex;
         lastFirstInstance = firstInstance;
+        if (failDraw) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "RecordingCommandList: forced Draw failure");
+        }
         return duct::Result<void>::Ok();
     }
 
@@ -107,6 +115,11 @@ class RecordingCommandList final : public RHICommandList {
     std::uint32_t endRenderingCount = 0;
     std::uint32_t viewportCount = 0;
     std::uint32_t scissorCount = 0;
+    // Configurable failure injection points: when set, the corresponding call
+    // returns Err so tests can verify the pass still closes its rendering scope
+    // (calls EndRendering) on a mid-pass failure after BeginRendering succeeded.
+    bool failSetPipeline = false;
+    bool failDraw = false;
     RenderingInfo lastRenderingInfo{};
     PipelineHandle lastPipeline{};
     PipelineHandle lastPipelineLayout{};
@@ -495,6 +508,77 @@ TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
                 RenderingAttachmentTargetKind::Swapchain);
     EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.finalState ==
                 ResourceState::Present);
+
+    DestroyTonemapPassResources(device, resources);
+}
+
+// Rendering-scope cleanup: after BeginRendering succeeds, a mid-pass failure
+// must still close the scope (call EndRendering) before propagating the error,
+// or the command list is left in an open-pass state (Vulkan validation error /
+// corrupt frame). The tonemap pass and the scene_color pass share the same
+// failInPass helper, so covering tonemap here exercises that pattern; the
+// scene_color pass needs a real RHI device and is covered by the (GPU-gated)
+// scene renderer integration tests.
+TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
+    MockDevice device;
+    RecordingCommandList commandList;
+    FrameGraph graph;
+    const std::array<std::byte, 4> shaderBytes{};
+    TonemapPassCreateDesc createDesc;
+    createDesc.vertexShaderSpirv = shaderBytes;
+    createDesc.fragmentShaderSpirv = shaderBytes;
+    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    auto resourceResult = CreateTonemapPassResources(device, createDesc);
+    ASSERT_TRUE(resourceResult.IsOk());
+    auto resources = resourceResult.Unwrap();
+    auto desc = MakeDesc();
+    auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
+    EXPECT_TRUE(bindResult.IsOk());
+
+    commandList.failSetPipeline = true;
+
+    auto addResult = AddTonemapPass(graph, resources, desc);
+    EXPECT_TRUE(addResult.IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
+    auto executeResult = graph.Execute(device, commandList);
+
+    // The forced SetPipeline failure must propagate out of Execute...
+    EXPECT_TRUE(executeResult.IsErr());
+    // ...but the rendering scope opened by BeginRendering must still be closed.
+    EXPECT_TRUE(commandList.beginRenderingCount == 1);
+    EXPECT_TRUE(commandList.endRenderingCount == 1);
+
+    DestroyTonemapPassResources(device, resources);
+}
+
+TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
+    MockDevice device;
+    RecordingCommandList commandList;
+    FrameGraph graph;
+    const std::array<std::byte, 4> shaderBytes{};
+    TonemapPassCreateDesc createDesc;
+    createDesc.vertexShaderSpirv = shaderBytes;
+    createDesc.fragmentShaderSpirv = shaderBytes;
+    createDesc.outputFormat = Format::B8G8R8A8_SRGB;
+    auto resourceResult = CreateTonemapPassResources(device, createDesc);
+    ASSERT_TRUE(resourceResult.IsOk());
+    auto resources = resourceResult.Unwrap();
+    auto desc = MakeDesc();
+    auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
+    EXPECT_TRUE(bindResult.IsOk());
+
+    // Fail at the last recorded command in the pass: every prior command
+    // succeeded, so this proves the scope is closed even on a late failure.
+    commandList.failDraw = true;
+
+    auto addResult = AddTonemapPass(graph, resources, desc);
+    EXPECT_TRUE(addResult.IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
+    auto executeResult = graph.Execute(device, commandList);
+
+    EXPECT_TRUE(executeResult.IsErr());
+    EXPECT_TRUE(commandList.beginRenderingCount == 1);
+    EXPECT_TRUE(commandList.endRenderingCount == 1);
 
     DestroyTonemapPassResources(device, resources);
 }
