@@ -159,6 +159,14 @@ Component Children:
 扫描 fallback。`ComputeWorldTransforms` 只处理 `value == true` 的子树，并在计算后写回
 `false`。
 
+**编辑入口约束**：Editor / gizmo / inspector 等上层工具不得直接修改 `Transform` 后只手动写
+`TransformDirty.value = true`。一旦 `TransformDirtyQueue` singleton 已存在，
+`ComputeWorldTransforms` 会优先消费队列并跳过 fallback 扫描，直接组件写入会丢失本帧更新。
+E3/E4 transform editing 前必须补正式入口，例如
+`SceneWorld::MarkTransformDirty(EntityHandle entity)` 或
+`SceneWorld::SetTransform(EntityHandle entity, Transform value)`，由入口同时更新 `Transform` 状态和
+dirty queue。
+
 ### Tag
 
 ```
@@ -1197,6 +1205,8 @@ SceneWorld::Shutdown() → void
 // ═══════════════════════════════════════════
 
 SceneWorld:
+  MarkTransformDirty(entity: Entity) → Result<void>     // planned before editor/gizmo transform edits
+  SetTransform(entity: Entity, transform: Transform) → Result<void> // planned higher-level editing API
   SetParent(child: Entity, parent: Entity?) → Result<void>
   GetParent(entity: Entity) → Entity?
   GetChildren(entity: Entity) → Entity[]
