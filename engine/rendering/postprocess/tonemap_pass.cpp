@@ -263,9 +263,20 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             if (begin.IsErr()) {
                 return begin;
             }
+
+            // After BeginRendering succeeds, any failure must still close the
+            // rendering scope before propagating, or the command list is left in
+            // an open-pass state (Vulkan validation error / corrupt frame).
+            auto failInPass = [&ctx](Result<void> r) -> Result<void> {
+                if (r.IsErr()) {
+                    (void)ctx.commandList.EndRendering();
+                }
+                return r;
+            };
+
             auto pipeline = ctx.commandList.SetPipeline(resources.pipeline);
             if (pipeline.IsErr()) {
-                return pipeline;
+                return failInPass(pipeline);
             }
             rhi::Viewport viewport{0.0F,
                                    0.0F,
@@ -275,28 +286,28 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                                    1.0F};
             auto viewportResult = ctx.commandList.SetViewport(viewport);
             if (viewportResult.IsErr()) {
-                return viewportResult;
+                return failInPass(viewportResult);
             }
             rhi::ScissorRect scissor{0, 0, desc.ldrOutput.width, desc.ldrOutput.height};
             auto scissorResult = ctx.commandList.SetScissor(scissor);
             if (scissorResult.IsErr()) {
-                return scissorResult;
+                return failInPass(scissorResult);
             }
             const float exposure = desc.exposure;
             auto exposureBytes = std::as_bytes(std::span{&exposure, 1});
             auto pushResult = ctx.commandList.PushConstants(
                 resources.pipelineLayout, rhi::ShaderStageMask::Fragment, 0, exposureBytes);
             if (pushResult.IsErr()) {
-                return pushResult;
+                return failInPass(pushResult);
             }
             auto bindResult =
                 ctx.commandList.BindDescriptorSet(0, resources.pipelineLayout, resources.descriptorSet);
             if (bindResult.IsErr()) {
-                return bindResult;
+                return failInPass(bindResult);
             }
             auto drawResult = ctx.commandList.Draw(3);
             if (drawResult.IsErr()) {
-                return drawResult;
+                return failInPass(drawResult);
             }
             return ctx.commandList.EndRendering();
         },

@@ -28,7 +28,6 @@ constexpr log::Category kLogCategory{"EditorRenderPath"};
 // ── Impl ────────────────────────────────────────────────────────────────────
 
 struct EditorRenderPath::Impl {
-    app::EngineContext* context = nullptr; // borrowed; stable across frames
     std::string shaderDir;
 
     std::unique_ptr<app::ScenePreviewRenderPath> scene;
@@ -40,12 +39,17 @@ struct EditorRenderPath::Impl {
 
     // Lazily initialise the ImGui backend on the first Tick().
     // Requires a live frame (FrameResourceContext valid) to read framesInFlight.
-    [[nodiscard]] auto EnsureImGuiInitialized() -> Result<void> {
+    //
+    // Takes the per-frame EngineContext by reference rather than caching one: the
+    // EngineContext handed to Create() is a local in Application::Create() and is
+    // gone by the time the first frame runs.  The game loop passes a fresh, valid
+    // EngineContext into Tick() each frame, so we use that.
+    [[nodiscard]] auto EnsureImGuiInitialized(app::EngineContext& engine) -> Result<void> {
         if (imguiInitialized) {
             return Result<void>::Ok();
         }
 
-        auto frameCtxResult = context->rhiDevice->GetFrameResourceContext();
+        auto frameCtxResult = engine.rhiDevice->GetFrameResourceContext();
         if (frameCtxResult.IsErr()) {
             return Result<void>::Err(
                 frameCtxResult.GetError(),
@@ -53,7 +57,7 @@ struct EditorRenderPath::Impl {
         }
         const auto frameCtx = frameCtxResult.Unwrap();
 
-        auto swapchainResult = context->rhiDevice->GetSwapchain();
+        auto swapchainResult = engine.rhiDevice->GetSwapchain();
         if (swapchainResult.IsErr()) {
             return Result<void>::Err(
                 swapchainResult.GetError(),
@@ -62,7 +66,7 @@ struct EditorRenderPath::Impl {
         const auto& swapchain = swapchainResult.Unwrap().get();
 
         imgui_backend::ImGuiBackendDesc desc;
-        desc.device        = context->rhiDevice;
+        desc.device        = engine.rhiDevice;
         desc.shaderDir     = shaderDir;
         desc.colorFormat   = swapchain.GetFormat();
         desc.framesInFlight = frameCtx.framesInFlight;
@@ -105,7 +109,6 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
 
     auto path = std::make_unique<EditorRenderPath>();
     path->impl_ = std::make_unique<Impl>();
-    path->impl_->context   = &context;
     path->impl_->shaderDir = shaderDir;
     path->impl_->scene     = std::move(sceneResult).Unwrap();
     path->impl_->imgui     = std::make_unique<imgui_backend::ImGuiBackend>();
@@ -128,7 +131,9 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
 
     // 2. Lazily initialise ImGui (requires a live frame for framesInFlight).
-    auto initResult = impl_->EnsureImGuiInitialized();
+    //    Uses the per-frame EngineContext — never a cached pointer (the Create()
+    //    context is a local that no longer exists by the first frame).
+    auto initResult = impl_->EnsureImGuiInitialized(engine);
     if (initResult.IsErr()) {
         return initResult;
     }

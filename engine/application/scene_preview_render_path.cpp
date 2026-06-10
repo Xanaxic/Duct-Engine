@@ -1077,44 +1077,54 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
             if (renderBegin.IsErr()) return renderBegin;
 
+            // After BeginRendering succeeds, any failure must still close the
+            // rendering scope before propagating, or the command list is left in
+            // an open-pass state (Vulkan validation error / corrupt frame).
+            auto failInPass = [&ctx](Result<void> r) -> Result<void> {
+                if (r.IsErr()) {
+                    (void)ctx.commandList.EndRendering();
+                }
+                return r;
+            };
+
             auto pipelineSet = ctx.commandList.SetPipeline(impl_->pipeline);
-            if (pipelineSet.IsErr()) return pipelineSet;
+            if (pipelineSet.IsErr()) return failInPass(pipelineSet);
 
             rhi::Viewport viewport{
                 0.0F, 0.0F, static_cast<float>(renderWidth), static_cast<float>(renderHeight),
                 0.0F, 1.0F};
             auto vpSet = ctx.commandList.SetViewport(viewport);
-            if (vpSet.IsErr()) return vpSet;
+            if (vpSet.IsErr()) return failInPass(vpSet);
 
             rhi::ScissorRect scissor{0, 0, renderWidth, renderHeight};
             auto scSet = ctx.commandList.SetScissor(scissor);
-            if (scSet.IsErr()) return scSet;
+            if (scSet.IsErr()) return failInPass(scSet);
 
             auto frameBind = ctx.commandList.BindDescriptorSet(
                 0, impl_->pipelineLayout, impl_->frameDescriptorSet);
-            if (frameBind.IsErr()) return frameBind;
+            if (frameBind.IsErr()) return failInPass(frameBind);
 
             const auto& drawCommands = impl_->sceneRenderer->GetDrawCommands();
             for (const auto& draw : drawCommands) {
                 auto vbSet = ctx.commandList.SetVertexBuffer(draw.vertexBuffer);
-                if (vbSet.IsErr()) return vbSet;
+                if (vbSet.IsErr()) return failInPass(vbSet);
 
                 auto ibSet = ctx.commandList.SetIndexBuffer(draw.indexBuffer);
-                if (ibSet.IsErr()) return ibSet;
+                if (ibSet.IsErr()) return failInPass(ibSet);
 
                 auto matBind = ctx.commandList.BindDescriptorSet(
                     1, impl_->pipelineLayout, draw.materialDescriptorSet);
-                if (matBind.IsErr()) return matBind;
+                if (matBind.IsErr()) return failInPass(matBind);
 
                 auto modelSpan = std::as_bytes(std::span{&draw.model, 1});
                 auto pcResult = ctx.commandList.PushConstants(
                     impl_->pipelineLayout, rhi::ShaderStageMask::Vertex, 0, modelSpan);
-                if (pcResult.IsErr()) return pcResult;
+                if (pcResult.IsErr()) return failInPass(pcResult);
 
                 auto drawResult =
                     ctx.commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex,
                                                 draw.vertexOffset);
-                if (drawResult.IsErr()) return drawResult;
+                if (drawResult.IsErr()) return failInPass(drawResult);
             }
 
             return ctx.commandList.EndRendering();
