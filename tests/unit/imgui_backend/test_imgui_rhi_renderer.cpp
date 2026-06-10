@@ -60,7 +60,7 @@ TEST(ImGuiRhiRenderer, VertexStrideIs32Bytes) {
 class RendererRenderTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        ASSERT_TRUE(registry_.Initialize(device_, /*framesInFlight=*/2).IsOk());
+        ASSERT_TRUE(registry_.Initialize(device_, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
         duct::rhi::TextureDesc texDesc{};
         texDesc.width = 2;
@@ -127,6 +127,68 @@ TEST_F(RendererRenderTest, RepacksAndEmitsDrawStream) {
     // The merged index buffer was widened to 32-bit: byte size == indexCount * 4.
     auto& vbuf = device_.GetMockBuffer(cmd.vertexBuffers[0]);
     EXPECT_GE(vbuf.desc.size, static_cast<std::uint64_t>(drawData->TotalVtxCount) * 32u);
+
+    ImGui::DestroyContext(ctx);
+}
+
+TEST_F(RendererRenderTest, RepackedVertexContentMatchesSource) {
+    IMGUI_CHECKVERSION();
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::SetCurrentContext(ctx);
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(100.0f, 100.0f);
+    io.Fonts->AddFontDefault();
+    unsigned char* px = nullptr;
+    int w = 0, h = 0;
+    io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+    io.Fonts->SetTexID(static_cast<ImTextureID>(fontId_.Pack()));
+    io.DeltaTime = 1.0f / 60.0f;
+
+    ImGui::NewFrame();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(10, 10), ImVec2(50, 50),
+                                                  IM_COL32(255, 128, 64, 255));
+    ImGui::Render();
+    ImDrawData* drawData = ImGui::GetDrawData();
+    ASSERT_EQ(drawData->CmdListsCount, 1);
+    const ImDrawList* srcList = drawData->CmdLists[0];
+    const int vtxCount = srcList->VtxBuffer.Size;
+    ASSERT_GT(vtxCount, 0);
+
+    RecordingCommandList cmd;
+    ASSERT_TRUE(renderer_.Render(cmd, drawData, /*frameSlot=*/0).IsOk());
+
+    // Read the repacked vertices back out of the mock vertex buffer storage and
+    // compare against ImGui's source ImDrawVert: pos copied verbatim, uv copied,
+    // color unpacked from ImU32 to normalized floats.
+    auto& vbuf = device_.GetMockBuffer(cmd.vertexBuffers[0]);
+    ASSERT_GE(vbuf.storage.size(),
+              static_cast<std::size_t>(vtxCount) * sizeof(ImGuiRhiRenderer::Vertex));
+    const auto* packed =
+        reinterpret_cast<const ImGuiRhiRenderer::Vertex*>(vbuf.storage.data());
+
+    for (int i = 0; i < vtxCount; ++i) {
+        const ImDrawVert& src = srcList->VtxBuffer[i];
+        EXPECT_FLOAT_EQ(packed[i].posX, src.pos.x) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed[i].posY, src.pos.y) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed[i].u, src.uv.x) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed[i].v, src.uv.y) << "vtx " << i;
+
+        float r = 0, g = 0, b = 0, a = 0;
+        ImGuiRhiRenderer::UnpackColor(src.col, r, g, b, a);
+        EXPECT_FLOAT_EQ(packed[i].r, r) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed[i].g, g) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed[i].b, b) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed[i].a, a) << "vtx " << i;
+    }
+
+    // Indices are widened from 16-bit ImDrawIdx to uint32 verbatim.
+    auto& ibuf = device_.GetMockBuffer(cmd.indexBuffers[0]);
+    const int idxCount = srcList->IdxBuffer.Size;
+    ASSERT_GE(ibuf.storage.size(), static_cast<std::size_t>(idxCount) * sizeof(std::uint32_t));
+    const auto* idx32 = reinterpret_cast<const std::uint32_t*>(ibuf.storage.data());
+    for (int i = 0; i < idxCount; ++i) {
+        EXPECT_EQ(idx32[i], static_cast<std::uint32_t>(srcList->IdxBuffer[i])) << "idx " << i;
+    }
 
     ImGui::DestroyContext(ctx);
 }

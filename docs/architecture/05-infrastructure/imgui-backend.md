@@ -28,11 +28,40 @@ standards:
 
 - 禁止包含 `engine/rendering/vulkan/` 内部头文件
 - 禁止包含 SDL3 平台实现头文件（`engine/platform/sdl3/`）
-- 禁止调用 sdl3-binding 或 vulkan-binding ImGui 后端；
-  E0 批次无任何 ImGui API 调用
+- 禁止调用 sdl3-binding 或 vulkan-binding ImGui 后端
 - Dear ImGui 本体是 editor-ui 栈的 public UI substrate；SDL/Vulkan official backend 头
   (`imgui_impl_*` / `backends/imgui_impl_*`) 仍然禁止
 
-## E0 状态
+## 组成模块
 
-骨架已建立，无任何实现。下一步：E1 批次接入平台输入 + RHI 渲染。
+| 模块 | 职责 |
+|------|------|
+| `ImGuiContextOwner` | ImGui 上下文唯一生命周期所有者；启用 docking，显式禁用 multi-viewport；保持 legacy font-atlas 路径（不设 `RendererHasTextures`） |
+| `ImGuiPlatformInput` | `platform::Event` → ImGui IO（鼠标/键盘/滚轮/文本/焦点）；高 DPI IME 坐标换算；capture flags |
+| `ImGuiFontAtlas` | `GetTexDataAsRGBA32` → RHI 纹理（staging buffer + `CopyBufferToTexture`） |
+| `ImGuiTextureRegistry` | 稳定 `UiTextureId`（index+generation）→ per-frame-slot descriptor set；in-flight-safe resize；E1 固定预算 |
+| `ImGuiRhiRenderer` | draw-data CPU 重打包 + 自写 RHI 渲染路径 + `DrawIndexed` |
+| `ImGuiBackend` | facade，组合以上 5 个模块，驱动 BeginFrame/EndFrame/Render |
+
+## E1 状态
+
+已实现：
+- `ImGuiContextOwner`
+- `ImGuiPlatformInput`
+- `ImGuiFontAtlas`
+- `ImGuiTextureRegistry`
+- `ImGuiRhiRenderer`
+- `ImGuiBackend` facade
+- 自写 RHI 渲染路径（不经 imgui_impl_* 官方后端）
+- committed SPIR-V shader 运行时加载（`shaders/imgui/imgui.{vert,frag}.spv`，不在运行时编译）
+
+固定约束（E1 anti-shortcut gate）：
+- descriptor 预算固定：font + viewport，最多 2 个 `UiTextureId`（`Initialize` 的 `maxTextures` 参数 E1 传 2）。
+- 不扩展 RHI `VertexFormat` / index 类型：顶点在 CPU 端重打包为浮点格式，索引加宽为 `uint32`。
+- 不直连 SDL：`ImGuiBackendFlags_HasMouseCursors` **未**启用，待 platform 层提供 `SetCursorShape()` 抽象后再开。
+
+未接入（后续批次）：
+- `EditorRenderPath` 驱动 backend（E2）
+- DockSpace / panel rendering（E2+）
+- `ViewportColor` texture integration（E3）
+

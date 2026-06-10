@@ -258,7 +258,11 @@ auto ImGuiPlatformInput::Initialize(ImGuiContext* context) -> Result<void> {
     ImGui::SetCurrentContext(context);
     ImGuiIO& io = ImGui::GetIO();
     io.BackendPlatformName = "duct_platform";
-    io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
+    // NOTE: ImGuiBackendFlags_HasMouseCursors is intentionally NOT set in E1.
+    // Advertising it tells ImGui the backend syncs OS cursor *shape*, but E1
+    // forbids a direct SDL backend and the platform layer exposes no
+    // SetCursorShape() abstraction yet.  Enable this flag only once that
+    // abstraction lands, otherwise ImGui assumes cursor changes it cannot make.
 
     // Allocate per-context IME state and stash it in the user-data slot so the
     // EndFrame IME callback can write into it.
@@ -367,8 +371,11 @@ auto ImGuiPlatformInput::NewFrame(platform::Window& window, float deltaSeconds) 
         framebufferToLogicalY_ = 1.0f;
     }
 
-    // Display/content scale query — a failure here is a hard error, never
-    // silently treated as 1.0 (spec §1.7).
+    // Query display/content scale purely as a failure sentinel: a query error is
+    // a hard error, never silently treated as 1.0 (spec §1.7).  The returned
+    // content scale is intentionally NOT applied here — ImGui's framebuffer scale
+    // is derived above from logical/framebuffer size, and font/style DPI scaling
+    // is a later batch's concern.  Do not assume DPI scale feeds fonts or style.
     auto scaleResult = window.GetDisplayScale();
     if (scaleResult.IsErr()) {
         return Result<void>::Err(scaleResult.GetError(), std::string(scaleResult.GetMessage()));

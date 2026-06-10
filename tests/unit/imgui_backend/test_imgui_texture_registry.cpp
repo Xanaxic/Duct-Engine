@@ -62,7 +62,7 @@ TEST(ImGuiTextureRegistry, InvalidIdPacksToZero) {
 TEST(ImGuiTextureRegistry, RegisterReturnsStableId) {
     MockDevice device;
     ImGuiTextureRegistry registry;
-    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2).IsOk());
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
     auto pair = MakeTexPair(device);
     auto idResult = registry.Register(pair.texture, pair.sampler);
@@ -81,7 +81,7 @@ TEST(ImGuiTextureRegistry, RegisterReturnsStableId) {
 TEST(ImGuiTextureRegistry, RegisterAllocatesOneDescriptorPerFrame) {
     MockDevice device;
     ImGuiTextureRegistry registry;
-    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/3).IsOk());
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/3, /*maxTextures=*/2).IsOk());
 
     auto pair = MakeTexPair(device);
     auto id = registry.Register(pair.texture, pair.sampler);
@@ -103,7 +103,7 @@ TEST(ImGuiTextureRegistry, RegisterAllocatesOneDescriptorPerFrame) {
 TEST(ImGuiTextureRegistry, UpdateRefreshesOnlyCurrentSlot) {
     MockDevice device;
     ImGuiTextureRegistry registry;
-    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2).IsOk());
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
     auto first = MakeTexPair(device);
     auto idResult = registry.Register(first.texture, first.sampler);
@@ -135,7 +135,7 @@ TEST(ImGuiTextureRegistry, UpdateRefreshesOnlyCurrentSlot) {
 TEST(ImGuiTextureRegistry, InFlightSlotRefreshedLazilyOnNextResolve) {
     MockDevice device;
     ImGuiTextureRegistry registry;
-    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2).IsOk());
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
     auto first = MakeTexPair(device);
     const UiTextureId id = registry.Register(first.texture, first.sampler).Unwrap();
@@ -159,7 +159,7 @@ TEST(ImGuiTextureRegistry, InFlightSlotRefreshedLazilyOnNextResolve) {
 TEST(ImGuiTextureRegistry, StaleGenerationReturnsError) {
     MockDevice device;
     ImGuiTextureRegistry registry;
-    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2).IsOk());
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
     auto pair = MakeTexPair(device);
     const UiTextureId id = registry.Register(pair.texture, pair.sampler).Unwrap();
@@ -173,7 +173,7 @@ TEST(ImGuiTextureRegistry, StaleGenerationReturnsError) {
 TEST(ImGuiTextureRegistry, OutOfRangeIdReturnsError) {
     MockDevice device;
     ImGuiTextureRegistry registry;
-    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2).IsOk());
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
     EXPECT_TRUE(registry.ResolveForFrame(UiTextureId{}, 0).IsErr());        // invalid (index 0)
     EXPECT_TRUE(registry.ResolveForFrame(UiTextureId{99, 1}, 0).IsErr());   // out of range
@@ -182,7 +182,7 @@ TEST(ImGuiTextureRegistry, OutOfRangeIdReturnsError) {
 TEST(ImGuiTextureRegistry, ResolveRejectsOutOfRangeFrameSlot) {
     MockDevice device;
     ImGuiTextureRegistry registry;
-    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2).IsOk());
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
     auto pair = MakeTexPair(device);
     const UiTextureId id = registry.Register(pair.texture, pair.sampler).Unwrap();
@@ -192,9 +192,35 @@ TEST(ImGuiTextureRegistry, ResolveRejectsOutOfRangeFrameSlot) {
 TEST(ImGuiTextureRegistry, RejectsInvalidHandlesOnRegister) {
     MockDevice device;
     ImGuiTextureRegistry registry;
-    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2).IsOk());
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
     EXPECT_TRUE(registry.Register(duct::rhi::TextureHandle{}, duct::rhi::SamplerHandle{}).IsErr());
+}
+
+TEST(ImGuiTextureRegistry, EnforcesFixedBudget) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    // E1 budget: font + viewport == 2 live textures.
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2,
+                                    ImGuiTextureRegistry::kMaxUiTexturesE1)
+                    .IsOk());
+
+    auto a = MakeTexPair(device);
+    auto b = MakeTexPair(device);
+    auto c = MakeTexPair(device);
+    ASSERT_TRUE(registry.Register(a.texture, a.sampler).IsOk()); // 1: font
+    ASSERT_TRUE(registry.Register(b.texture, b.sampler).IsOk()); // 2: viewport
+
+    // Third registration must be rejected — no silent pool growth.
+    auto third = registry.Register(c.texture, c.sampler);
+    ASSERT_TRUE(third.IsErr());
+    EXPECT_EQ(third.GetError(), duct::ErrorCode::DescriptorPoolExhausted);
+}
+
+TEST(ImGuiTextureRegistry, ZeroMaxTexturesRejected) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    EXPECT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/0).IsErr());
 }
 
 } // namespace

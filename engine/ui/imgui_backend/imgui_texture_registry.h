@@ -12,9 +12,11 @@
 //     current (safe) frame slot; descriptor sets that may still be referenced by
 //     an in-flight command list are never updated or freed in place.  Other slots
 //     are refreshed lazily the next time they become current.
-//   - v0 descriptor budget is fixed: ImGui exposes exactly two UiTextureIds
-//     (font + viewport), so at most `framesInFlight * 2` descriptor sets exist.
-//     The registry does not grow the texture-type count dynamically.
+//   - v0 descriptor budget is fixed and enforced: the registry is created with a
+//     hard `maxTextures` ceiling (E1 = 2: font + viewport), so at most
+//     `framesInFlight * maxTextures` descriptor sets ever exist.  Register()
+//     returns DescriptorPoolExhausted past the ceiling rather than silently
+//     growing the pool.  E3/E4 raise the ceiling explicitly.
 //
 // All fallible operations return Result<T>; there is no silent fallback.
 
@@ -69,14 +71,22 @@ class ImGuiTextureRegistry {
 
     // Initialise against a device.  `framesInFlight` fixes how many descriptor
     // sets each registered texture owns; it must match the RHI
-    // FrameResourceContext.framesInFlight and be >= 1.  A single shared
-    // descriptor layout (one combined image+sampler binding) is created here.
-    [[nodiscard]] auto Initialize(rhi::RHIDevice& device, std::uint32_t framesInFlight)
-        -> Result<void>;
+    // FrameResourceContext.framesInFlight and be >= 1.  `maxTextures` is the hard
+    // budget ceiling on simultaneously-live UiTextureIds (E1 passes 2: font +
+    // viewport).  A single shared descriptor layout (one combined image+sampler
+    // binding) is created here; the global descriptor pool must accommodate
+    // `framesInFlight * maxTextures` sets.
+    [[nodiscard]] auto Initialize(rhi::RHIDevice& device, std::uint32_t framesInFlight,
+                                  std::uint32_t maxTextures) -> Result<void>;
+
+    // E1 descriptor budget: font atlas + a single viewport texture.
+    static constexpr std::uint32_t kMaxUiTexturesE1 = 2;
 
     // Register a new texture+sampler pair, returning a stable UiTextureId.
     // Allocates `framesInFlight` descriptor sets and points all of them at the
     // given resources (safe: nothing is in flight at registration time).
+    // Returns Err(DescriptorPoolExhausted) once the fixed `maxTextures` budget
+    // would be exceeded — the registry never silently grows the descriptor pool.
     [[nodiscard]] auto Register(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
         -> Result<UiTextureId>;
 
@@ -129,6 +139,7 @@ class ImGuiTextureRegistry {
     rhi::RHIDevice* device_ = nullptr;
     rhi::DescriptorLayoutHandle layout_{};
     std::uint32_t framesInFlight_ = 0;
+    std::uint32_t maxTextures_ = 0; // fixed budget on live UiTextureIds (E1: font + viewport).
     std::vector<Entry> entries_{}; // index 0 unused so UiTextureId::index is 1-based.
     std::uint32_t nextGeneration_ = 1;
 };

@@ -32,6 +32,10 @@ auto ImGuiFontAtlas::Build(rhi::RHIDevice& device, ImGuiContext* context) -> Res
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiFontAtlas: null ImGui context");
     }
 
+    // Make the target context current ourselves rather than relying on the
+    // caller's ambient state — keeps this API self-contained for tests, future
+    // multi-context use, and failure-retry paths.
+    ImGui::SetCurrentContext(context);
     ImGuiIO& io = ImGui::GetIO();
 
     // Legacy RGBA32 path.  We do NOT advertise ImGuiBackendFlags_RendererHasTextures,

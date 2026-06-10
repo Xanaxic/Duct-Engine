@@ -37,6 +37,10 @@ TEST(ImGuiPlatformInput, MouseAndWheelReachIO) {
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(200.0f, 200.0f);
     io.DeltaTime = 1.0f / 60.0f;
+    // Apply all queued events in a single NewFrame (default trickling would
+    // otherwise split mouse-pos and wheel across frames, making the assertion
+    // order-dependent).
+    io.ConfigInputTrickleEventQueue = false;
     io.Fonts->AddFontDefault();
     unsigned char* px = nullptr;
     int w = 0, h = 0;
@@ -53,10 +57,11 @@ TEST(ImGuiPlatformInput, MouseAndWheelReachIO) {
     wheel.data.mouseWheel.dy = 3.0f;
     ASSERT_TRUE(input.ProcessEvent(wheel).IsOk());
 
-    // NewFrame flushes the queued events into io.MousePos.
+    // NewFrame flushes the queued events into io.MousePos / io.MouseWheel.
     ImGui::NewFrame();
     EXPECT_FLOAT_EQ(io.MousePos.x, 42.0f);
     EXPECT_FLOAT_EQ(io.MousePos.y, 24.0f);
+    EXPECT_FLOAT_EQ(io.MouseWheel, 3.0f);
     ImGui::EndFrame();
 
     input.Shutdown();
@@ -67,18 +72,32 @@ TEST(ImGuiPlatformInput, TextInputReachesIO) {
     ImGuiContextOwner owner;
     ASSERT_TRUE(owner.Create().IsOk());
     ImGui::SetCurrentContext(owner.Get());
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(200.0f, 200.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    io.Fonts->AddFontDefault();
+    unsigned char* px = nullptr;
+    int w = 0, h = 0;
+    io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
 
     ImGuiPlatformInput input;
     ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
 
     duct::platform::Event text;
     text.type = duct::platform::EventType::TextInput;
-    const char* utf8 = "Hi";
     text.data.textInput.length = 2;
-    text.data.textInput.utf8[0] = utf8[0];
-    text.data.textInput.utf8[1] = utf8[1];
+    text.data.textInput.utf8[0] = 'H';
+    text.data.textInput.utf8[1] = 'i';
     text.data.textInput.utf8[2] = '\0';
-    EXPECT_TRUE(input.ProcessEvent(text).IsOk());
+    ASSERT_TRUE(input.ProcessEvent(text).IsOk());
+
+    // AddInputCharactersUTF8 enqueues into the internal event queue; NewFrame
+    // applies it to io.InputQueueCharacters, where the app reads it for the frame.
+    ImGui::NewFrame();
+    ASSERT_EQ(io.InputQueueCharacters.Size, 2);
+    EXPECT_EQ(io.InputQueueCharacters[0], static_cast<ImWchar>('H'));
+    EXPECT_EQ(io.InputQueueCharacters[1], static_cast<ImWchar>('i'));
+    ImGui::EndFrame();
 
     input.Shutdown();
     owner.Destroy();

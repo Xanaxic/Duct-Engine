@@ -74,9 +74,9 @@ class ImGuiBackend {
 
     // ── Per-frame ────────────────────────────────────────────────────────────
 
-    // Feed a platform event into ImGui IO.  Returns whether ImGui wants to
-    // capture it (so the caller can decide routing) via the out-params after
-    // the call; the Result reports processing errors only.
+    // Feed a platform event into ImGui IO.  The Result reports processing errors
+    // only; after the frame, query WantCaptureMouse() / WantCaptureKeyboard() to
+    // decide whether ImGui consumed the input and how the caller should route it.
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
 
     // Update display metrics + start a new ImGui frame.  `deltaSeconds` > 0.

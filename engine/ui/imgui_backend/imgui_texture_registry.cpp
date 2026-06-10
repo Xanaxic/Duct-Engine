@@ -6,6 +6,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <array>
+#include <string>
 #include <utility>
 
 namespace duct::imgui_backend {
@@ -18,14 +19,17 @@ ImGuiTextureRegistry::~ImGuiTextureRegistry() {
     Shutdown();
 }
 
-auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t framesInFlight)
-    -> Result<void> {
+auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t framesInFlight,
+                                      std::uint32_t maxTextures) -> Result<void> {
     if (device_ != nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ImGuiTextureRegistry already initialized");
     }
     if (framesInFlight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData, "framesInFlight must be >= 1");
+    }
+    if (maxTextures == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "maxTextures must be >= 1");
     }
 
     rhi::DescriptorBindingDesc binding{};
@@ -47,6 +51,7 @@ auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t fram
     device_ = &device;
     layout_ = layoutResult.Unwrap();
     framesInFlight_ = framesInFlight;
+    maxTextures_ = maxTextures;
     entries_.clear();
     entries_.emplace_back(); // index 0 reserved (UiTextureId::index is 1-based).
     nextGeneration_ = 1;
@@ -79,6 +84,15 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
     if (!texture.IsValid() || !sampler.IsValid()) {
         return Result<UiTextureId>::Err(ErrorCode::InvalidData,
                                         "Register: invalid texture or sampler handle");
+    }
+
+    // Enforce the fixed E1 descriptor budget.  entries_[0] is the reserved
+    // 1-based sentinel, so the number of live textures is entries_.size() - 1.
+    if (entries_.size() - 1 >= maxTextures_) {
+        return Result<UiTextureId>::Err(
+            ErrorCode::DescriptorPoolExhausted,
+            "ImGuiTextureRegistry budget exceeded (max " + std::to_string(maxTextures_) +
+                " textures: E1 = font + viewport only)");
     }
 
     Entry entry{};
