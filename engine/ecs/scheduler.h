@@ -6,6 +6,7 @@
 
 #include "engine/core/error/result.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -52,6 +53,10 @@ public:
     /// scheduler does not take ownership; the System must outlive the scheduler.
     /// Registering invalidates a prior Build(); call Build() again before Execute().
     auto RegisterSystem(Stage stage, System& system) -> SystemId;
+
+    /// Add an explicit orchestration edge: `before` must run before `after`.
+    /// Both systems must already be registered in the same stage.
+    auto AddDependency(SystemId before, SystemId after) -> Result<void>;
 
     /// Build the per-stage DAGs: validate ids, add explicit and conflict edges,
     /// detect cycles, and compute deterministic execution buckets. Returns Err

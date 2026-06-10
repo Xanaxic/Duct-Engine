@@ -46,15 +46,17 @@ public:
     ECB& operator=(const ECB&) = delete;
 
     // ── Recording API (records into `streamIndex`, default owner stream 0) ──
+    // Returns Err when `streamIndex` is outside the buffer's configured streams.
 
-    void CreateEntity(std::size_t streamIndex = 0);
-    void DestroyEntity(EntityHandle entity, std::size_t streamIndex = 0);
-
-    template <typename T>
-    void AddComponent(EntityHandle entity, T&& component, std::size_t streamIndex = 0);
+    auto CreateEntity(std::size_t streamIndex = 0) -> Result<void>;
+    auto DestroyEntity(EntityHandle entity, std::size_t streamIndex = 0) -> Result<void>;
 
     template <typename T>
-    void RemoveComponent(EntityHandle entity, std::size_t streamIndex = 0);
+    auto AddComponent(EntityHandle entity, T&& component, std::size_t streamIndex = 0)
+        -> Result<void>;
+
+    template <typename T>
+    auto RemoveComponent(EntityHandle entity, std::size_t streamIndex = 0) -> Result<void>;
 
     /// Apply all recorded commands (deterministic merge order) and clear the
     /// buffer. Returns Err aggregating any per-command failures; the buffer is
@@ -110,7 +112,7 @@ private:
         RemoveFn remove = nullptr;
     };
 
-    void Enqueue(std::size_t streamIndex, Command&& command);
+    auto Enqueue(std::size_t streamIndex, Command&& command) -> Result<void>;
 
     class Impl;
     std::unique_ptr<Impl> impl_;
@@ -119,7 +121,8 @@ private:
 // ── Template implementation ──
 
 template <typename T>
-void ECB::AddComponent(EntityHandle entity, T&& component, std::size_t streamIndex) {
+auto ECB::AddComponent(EntityHandle entity, T&& component, std::size_t streamIndex)
+    -> Result<void> {
     using DecayedT = std::decay_t<T>;
 
     // Allocate a correctly-aligned blob and move-construct the component into it.
@@ -132,17 +135,17 @@ void ECB::AddComponent(EntityHandle entity, T&& component, std::size_t streamInd
     command.componentType = ComponentTypeIdOf<DecayedT>();
     command.data = BlobPtr(raw, &FreeBlob<DecayedT>);
     command.applyAdd = &ApplyAdd<DecayedT>;
-    Enqueue(streamIndex, std::move(command));
+    return Enqueue(streamIndex, std::move(command));
 }
 
 template <typename T>
-void ECB::RemoveComponent(EntityHandle entity, std::size_t streamIndex) {
+auto ECB::RemoveComponent(EntityHandle entity, std::size_t streamIndex) -> Result<void> {
     Command command;
     command.op = Op::RemoveComponent;
     command.entity = entity;
     command.componentType = ComponentTypeIdOf<T>();
     command.remove = &ApplyRemove<T>;
-    Enqueue(streamIndex, std::move(command));
+    return Enqueue(streamIndex, std::move(command));
 }
 
 } // namespace duct::ecs

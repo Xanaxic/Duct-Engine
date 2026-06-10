@@ -135,7 +135,7 @@ TEST(SceneComputeWorldTransforms, DirtyParentUpdatesCleanChild) {
     ASSERT_TRUE(FloatEq(childLtw.matrix.m[3][0], 5.0F)); // 2+3
 }
 
-TEST(SceneComputeWorldTransforms, DirtyFlagRemovedAfterUpdate) {
+TEST(SceneComputeWorldTransforms, DirtyFlagClearedAfterUpdate) {
     ecs::World world;
 
     auto e = world.CreateEntity();
@@ -144,11 +144,13 @@ TEST(SceneComputeWorldTransforms, DirtyFlagRemovedAfterUpdate) {
     (void)world.AddComponent<scene::TransformDirty>(e);
 
     ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(e));
+    ASSERT_TRUE(world.GetComponent<scene::TransformDirty>(e).Unwrap().get().value);
 
     scene::ComputeWorldTransforms sys(world);
     sys.OnUpdate();
 
-    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(e));
+    ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(e));
+    ASSERT_FALSE(world.GetComponent<scene::TransformDirty>(e).Unwrap().get().value);
 }
 
 TEST(SceneComputeWorldTransforms, CycleDoesNotHang) {
@@ -195,8 +197,10 @@ TEST(SceneComputeWorldTransforms, ParentCycleClearsDirty) {
     scene::ComputeWorldTransforms sys(world);
     sys.OnUpdate();
 
-    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(e1));
-    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(e2));
+    ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(e1));
+    ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(e2));
+    ASSERT_FALSE(world.GetComponent<scene::TransformDirty>(e1).Unwrap().get().value);
+    ASSERT_FALSE(world.GetComponent<scene::TransformDirty>(e2).Unwrap().get().value);
 }
 
 TEST(SceneComputeWorldTransforms, MaxDepthDoesNotHang) {
@@ -227,9 +231,11 @@ TEST(SceneComputeWorldTransforms, MaxDepthDoesNotHang) {
 
     auto overLimit =
         entities[static_cast<std::size_t>(scene::ComputeWorldTransforms::kMaxHierarchyDepth + 1)];
-    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(overLimit));
+    ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(overLimit));
+    ASSERT_FALSE(world.GetComponent<scene::TransformDirty>(overLimit).Unwrap().get().value);
     auto& overLimitLtw = world.GetComponent<scene::LocalToWorld>(overLimit).Unwrap().get();
     ASSERT_TRUE(overLimitLtw.matrix == math::float4x4::Identity());
 
-    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(prev));
+    ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(prev));
+    ASSERT_FALSE(world.GetComponent<scene::TransformDirty>(prev).Unwrap().get().value);
 }

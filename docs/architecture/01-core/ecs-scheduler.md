@@ -33,9 +33,11 @@ The sequential subset is implemented in `engine/ecs/scheduler.{h,cpp}` (part of
 - `System` now declares access via `[[nodiscard]] SystemAccess DeclareAccess()`
   (pure virtual — every system states its access explicitly).
 - `Scheduler` provides `RegisterSystem(Stage, System&) -> SystemId`,
+  `AddDependency(SystemId before, SystemId after) -> Result<void>`,
   `Build() -> Result<void>`, and `Execute() -> Result<void>`.
-- `Build()` validates ids, adds explicit `before`/`after` and conflict edges,
-  detects cycles (returning the cycle path), and computes deterministic buckets.
+- `Build()` validates ids, adds explicit `before`/`after`,
+  orchestration-level `AddDependency`, and conflict edges, detects cycles
+  (returning the cycle path), and computes deterministic buckets.
 - `Execute()` runs buckets sequentially and plays back the scheduler-owned ECB at
   sync points, propagating playback errors.
 - The four existing systems (`ComputeWorldTransforms`, `CameraSystem`,
@@ -76,7 +78,7 @@ Every scheduled system must declare:
 | `writes<T>` | System may mutate component `T`; conflicts with all readers/writers of `T`. |
 | `reads_resource<R>` | System reads a singleton/service/resource snapshot. |
 | `writes_resource<R>` | System mutates a singleton/service/resource owned by the scheduler stage. |
-| `before/after` | Explicit ordering edge within the same stage. |
+| `before/after` | System-declared explicit ordering edge within the same stage. |
 | `requires_sync_point` | Forces ECB playback or other barrier before the next bucket. |
 | `main_thread_only` | Runs on scheduler owner thread even when its access set is otherwise parallel-safe. |
 
@@ -88,7 +90,8 @@ runtime.
 For each stage, scheduler build performs:
 
 1. Validate all system IDs are unique in the stage.
-2. Build explicit `before/after` edges.
+2. Build explicit system-declared `before/after` and scheduler-owned
+   `AddDependency` orchestration edges.
 3. Add conflict edges for write/write and read/write component or resource
    access.
 4. Detect cycles and return `Result<SchedulerBuild>::Err` with the cycle path.

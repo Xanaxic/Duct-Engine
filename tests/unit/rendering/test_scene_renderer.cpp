@@ -146,6 +146,7 @@ TEST(SceneRenderer, VisibleMeshEmitsDrawCommands) {
     ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
 
@@ -209,6 +210,7 @@ TEST(SceneRenderer, InvisibleEntitySkipped) {
     ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
 
@@ -265,7 +267,7 @@ TEST(SceneRenderer, EntityMissingLocalToWorldNotIterated) {
     auto entity = world.CreateEntity();
     EXPECT_TRUE(!entity.IsNull());
 
-    // Add Transform and MeshRenderer but NO TransformDirty (so no LocalToWorld computed)
+    // Add Transform and MeshRenderer but no LocalToWorld, so renderer queries do not match.
     auto tResult = world.AddComponent<duct::scene::Transform>(entity);
     ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
@@ -316,6 +318,7 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
     ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
 
@@ -377,6 +380,7 @@ TEST(SceneRenderer, MissingRenderViewDataNoDrawCommands) {
     ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
 
@@ -436,6 +440,7 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleDrawCommands) {
     ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 0.0F};
 
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
 
@@ -520,6 +525,7 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     auto entity = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
         float3{0.0f, 0.0f, 0.0f};
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dirtyResult.IsOk());
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
@@ -585,6 +591,7 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     auto entity = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
         float3{0.0f, 0.0f, 0.0f};
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dirtyResult.IsOk());
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
@@ -692,6 +699,7 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
     auto entity = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
         float3{0.0f, 0.0f, 0.0f};
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dirtyResult.IsOk());
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();

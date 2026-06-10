@@ -20,4 +20,4 @@ validation = true
 vsync = "mailbox"
 
 [simulation]
-tick_rate = 60 # fixed simulation steps per second (positive integer)
+tick_rate = 60 # fixed simulation steps per second (1..1000)

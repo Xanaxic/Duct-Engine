@@ -9,6 +9,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace duct::ecs {
 
@@ -29,6 +30,7 @@ struct Scheduler::Impl {
 
     // All registered systems, indexed by SystemId (id == index in this vector).
     std::vector<Registered> systems;
+    std::vector<std::pair<SystemId, SystemId>> dependencies;
 
     // Per-stage execution buckets, filled by Build(). Each bucket is an ordered
     // list of SystemIds; buckets within a stage run in order.
@@ -51,6 +53,25 @@ auto Scheduler::RegisterSystem(Stage stage, System& system) -> SystemId {
     impl_->systems.push_back(Impl::Registered{id, &system, stage, system.DeclareAccess()});
     impl_->built = false;
     return id;
+}
+
+auto Scheduler::AddDependency(SystemId before, SystemId after) -> Result<void> {
+    if (before == after) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scheduler dependency cannot target the same system");
+    }
+    if (before >= impl_->systems.size() || after >= impl_->systems.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scheduler dependency references an unknown system id");
+    }
+    if (impl_->systems[before].stage != impl_->systems[after].stage) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scheduler dependency crosses stage boundaries");
+    }
+
+    impl_->dependencies.emplace_back(before, after);
+    impl_->built = false;
+    return Result<void>::Ok();
 }
 
 auto Scheduler::GetECB() noexcept -> ECB& {
@@ -180,6 +201,11 @@ auto Scheduler::Build() -> Result<void> {
                             std::to_string(other) + " which is not in the same stage");
                 }
                 addEdge(other, id);
+            }
+        }
+        for (const auto& [before, after] : impl_->dependencies) {
+            if (inThisStage(before)) {
+                addEdge(before, after);
             }
         }
 

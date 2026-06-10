@@ -15,7 +15,7 @@ struct Children {
 };
 
 struct TransformDirty {
-    bool value = false;
+    bool value = true;
 };
 
 } // namespace duct::scene

@@ -20,6 +20,11 @@ using duct::math::float4x4;
 using duct::math::kPi;
 using duct::math::Quat;
 
+[[nodiscard]] auto AddLocalToWorld(duct::ecs::World& world,
+                                   duct::ecs::EntityHandle entity) -> bool {
+    return world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk();
+}
+
 // ===========================================================================
 // Default CameraComponent values
 // ===========================================================================
@@ -53,6 +58,7 @@ TEST(CameraSystem, ActivePerspectiveCameraWritesValidView) {
     auto& transform = transformResult.Unwrap().get();
     transform.position = float3{0.0F, 0.0F, 5.0F};
 
+    ASSERT_TRUE(AddLocalToWorld(world, entity));
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dirtyResult.IsOk());
     auto camResult = world.AddComponent<duct::camera::CameraComponent>(entity);
@@ -99,6 +105,7 @@ TEST(CameraSystem, InactiveCameraNoActiveCamera) {
     auto& transform = transformResult.Unwrap().get();
     transform.position = float3{0.0F, 0.0F, 5.0F};
 
+    ASSERT_TRUE(AddLocalToWorld(world, entity));
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dirtyResult.IsOk());
     auto camResult = world.AddComponent<duct::camera::CameraComponent>(entity);
@@ -151,6 +158,7 @@ TEST(CameraSystem, InvalidFovSkipsCamera) {
     auto& transform = transformResult.Unwrap().get();
     transform.position = float3{0.0F, 0.0F, 5.0F};
 
+    ASSERT_TRUE(AddLocalToWorld(world, entity));
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dirtyResult.IsOk());
     auto camResult = world.AddComponent<duct::camera::CameraComponent>(entity);
@@ -185,6 +193,7 @@ TEST(CameraSystem, HighestPriorityWins) {
         auto tResult = world.AddComponent<duct::scene::Transform>(entity1);
         ASSERT_TRUE(tResult.IsOk());
         tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
+        ASSERT_TRUE(AddLocalToWorld(world, entity1));
         auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity1);
         EXPECT_TRUE(dResult.IsOk());
         auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity1);
@@ -201,6 +210,7 @@ TEST(CameraSystem, HighestPriorityWins) {
         auto tResult = world.AddComponent<duct::scene::Transform>(entity2);
         ASSERT_TRUE(tResult.IsOk());
         tResult.Unwrap().get().position = float3{10.0F, 0.0F, 5.0F};
+        ASSERT_TRUE(AddLocalToWorld(world, entity2));
         auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity2);
         EXPECT_TRUE(dResult.IsOk());
         auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity2);
@@ -237,6 +247,7 @@ TEST(CameraSystem, PriorityTieResolvedByLowerIndex) {
         auto tResult = world.AddComponent<duct::scene::Transform>(entity1);
         ASSERT_TRUE(tResult.IsOk());
         tResult.Unwrap().get().position = float3{1.0F, 0.0F, 5.0F};
+        ASSERT_TRUE(AddLocalToWorld(world, entity1));
         auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity1);
         EXPECT_TRUE(dResult.IsOk());
         auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity1);
@@ -252,6 +263,7 @@ TEST(CameraSystem, PriorityTieResolvedByLowerIndex) {
         auto tResult = world.AddComponent<duct::scene::Transform>(entity2);
         ASSERT_TRUE(tResult.IsOk());
         tResult.Unwrap().get().position = float3{2.0F, 0.0F, 5.0F};
+        ASSERT_TRUE(AddLocalToWorld(world, entity2));
         auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity2);
         EXPECT_TRUE(dResult.IsOk());
         auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity2);
@@ -290,6 +302,7 @@ TEST(CameraSystem, OrthographicProjectionSucceeds) {
     ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
 
+    ASSERT_TRUE(AddLocalToWorld(world, entity));
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
     auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity);
@@ -333,6 +346,7 @@ TEST(CameraSystem, ViewportAspectChangeReflected) {
     ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
 
+    ASSERT_TRUE(AddLocalToWorld(world, entity));
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
     auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity);
@@ -383,6 +397,7 @@ TEST(CameraSystem, WritesEveryFrameNoStaleData) {
         auto tResult = world.AddComponent<duct::scene::Transform>(entity);
         ASSERT_TRUE(tResult.IsOk());
         tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
+        ASSERT_TRUE(AddLocalToWorld(world, entity));
         auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
         EXPECT_TRUE(dResult.IsOk());
         auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity);
@@ -431,6 +446,7 @@ TEST(CameraSystem, MissingViewportDefaultsTo16by9) {
     ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
 
+    ASSERT_TRUE(AddLocalToWorld(world, entity));
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
     auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity);
@@ -470,6 +486,7 @@ TEST(CameraSystem, InvalidViewportAspectWritesInvalidView) {
     ASSERT_TRUE(tResult.IsOk());
     tResult.Unwrap().get().position = float3{0.0F, 0.0F, 5.0F};
 
+    ASSERT_TRUE(AddLocalToWorld(world, entity));
     auto dResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     EXPECT_TRUE(dResult.IsOk());
     auto cResult = world.AddComponent<duct::camera::CameraComponent>(entity);

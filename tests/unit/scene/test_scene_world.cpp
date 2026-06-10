@@ -19,6 +19,7 @@ TEST(SceneWorld, CreateEntityAddsSceneComponents) {
     ASSERT_TRUE(world.HasComponent<scene::Transform>(entity));
     ASSERT_TRUE(world.HasComponent<scene::LocalToWorld>(entity));
     ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(entity));
+    ASSERT_TRUE(world.GetComponent<scene::TransformDirty>(entity).Unwrap().get().value);
     ASSERT_TRUE(world.HasComponent<scene::SceneId>(entity));
 
     // A persistent identity is minted and resolvable through the remap.
@@ -136,11 +137,13 @@ TEST(SceneWorld, ClearParentMarksChildDirty) {
     auto child = sceneWorld.CreateEntity();
 
     ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
-    ASSERT_TRUE(world.RemoveComponent<scene::TransformDirty>(child).IsOk());
-    ASSERT_TRUE(!world.HasComponent<scene::TransformDirty>(child));
+    auto& dirty = world.GetComponent<scene::TransformDirty>(child).Unwrap().get();
+    dirty.value = false;
+    ASSERT_FALSE(dirty.value);
 
     ASSERT_TRUE(sceneWorld.ClearParent(child).IsOk());
     ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(child));
+    ASSERT_TRUE(world.GetComponent<scene::TransformDirty>(child).Unwrap().get().value);
 }
 
 TEST(SceneWorld, SelfParentRejected) {

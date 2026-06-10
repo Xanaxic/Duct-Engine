@@ -248,7 +248,15 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
                     return Result<EngineConfig>::Err(parsed.GetError(),
                         MakeParseError(lineNumber, key, value));
                 }
-                config.simulation.tickRate = parsed.Unwrap();
+                const int tickRate = parsed.Unwrap();
+                if (tickRate < kMinSimulationTickRate || tickRate > kMaxSimulationTickRate) {
+                    return Result<EngineConfig>::Err(
+                        ErrorCode::FileCorrupted,
+                        "simulation.tick_rate must be between " +
+                            std::to_string(kMinSimulationTickRate) + " and " +
+                            std::to_string(kMaxSimulationTickRate));
+                }
+                config.simulation.tickRate = tickRate;
             } else {
                 DUCT_LOG_DEBUG(kLogCat, "Unknown simulation config key: %s", key.c_str());
             }

@@ -13,6 +13,10 @@ namespace {
 // Components used purely to express access overlaps in tests.
 struct CompX {};
 struct CompY {};
+struct SceneCameraViewResource {};
+struct RenderViewDataResource {};
+struct DirectionalLightComponent {};
+struct RenderLightingDataResource {};
 
 // A system that records its execution into a shared order log and carries a
 // caller-supplied SystemAccess.
@@ -115,6 +119,60 @@ TEST(Scheduler, ExplicitAfterEdgeOrders) {
     ASSERT_EQ(log.size(), 2u);
     EXPECT_EQ(log[0], 10);
     EXPECT_EQ(log[1], 20);
+}
+
+// Mirrors scene preview PreRender: lighting is access-independent from camera
+// extraction, but the render path requires frame-identical orchestration.
+TEST(Scheduler, ScenePreviewPreRenderDependenciesProduceOneSystemPerBucket) {
+    World w;
+    std::vector<int> log;
+    RecordingSystem camera(
+        w, log, 10, SystemAccess{}.WritesResource<SceneCameraViewResource>());
+    RecordingSystem renderCamera(
+        w, log, 20,
+        SystemAccess{}
+            .ReadsResource<SceneCameraViewResource>()
+            .WritesResource<RenderViewDataResource>());
+    RecordingSystem lighting(
+        w, log, 30,
+        SystemAccess{}
+            .Reads<DirectionalLightComponent>()
+            .WritesResource<RenderLightingDataResource>());
+
+    Scheduler sched(w);
+    const SystemId cameraId = sched.RegisterSystem(Stage::PreRender, camera);
+    const SystemId renderCameraId = sched.RegisterSystem(Stage::PreRender, renderCamera);
+    const SystemId lightingId = sched.RegisterSystem(Stage::PreRender, lighting);
+
+    ASSERT_TRUE(sched.AddDependency(cameraId, renderCameraId).IsOk());
+    ASSERT_TRUE(sched.AddDependency(renderCameraId, lightingId).IsOk());
+    ASSERT_TRUE(sched.Build().IsOk());
+
+    ASSERT_EQ(sched.BucketCount(Stage::PreRender), 3u);
+    EXPECT_EQ(sched.BucketSystems(Stage::PreRender, 0), std::vector<SystemId>{cameraId});
+    EXPECT_EQ(sched.BucketSystems(Stage::PreRender, 1), std::vector<SystemId>{renderCameraId});
+    EXPECT_EQ(sched.BucketSystems(Stage::PreRender, 2), std::vector<SystemId>{lightingId});
+
+    ASSERT_TRUE(sched.Execute().IsOk());
+    ASSERT_EQ(log.size(), 3u);
+    EXPECT_EQ(log[0], 10);
+    EXPECT_EQ(log[1], 20);
+    EXPECT_EQ(log[2], 30);
+}
+
+TEST(Scheduler, AddDependencyRejectsInvalidEdges) {
+    World w;
+    std::vector<int> log;
+    RecordingSystem preUpdate(w, log, 1, SystemAccess{});
+    RecordingSystem update(w, log, 2, SystemAccess{});
+
+    Scheduler sched(w);
+    const SystemId preUpdateId = sched.RegisterSystem(Stage::PreUpdate, preUpdate);
+    const SystemId updateId = sched.RegisterSystem(Stage::Update, update);
+
+    EXPECT_TRUE(sched.AddDependency(preUpdateId, updateId).IsErr());
+    EXPECT_TRUE(sched.AddDependency(preUpdateId, preUpdateId).IsErr());
+    EXPECT_TRUE(sched.AddDependency(preUpdateId, 99).IsErr());
 }
 
 // Explicit ordering can reverse registration order for conflicting systems
@@ -288,7 +346,7 @@ public:
     FailingEcbSystem(World& world, ECB& ecb, EntityHandle dead)
         : System(world), ecb_(ecb), dead_(dead) {}
 
-    void OnUpdate() override { ecb_.DestroyEntity(dead_); }
+    void OnUpdate() override { (void)ecb_.DestroyEntity(dead_); }
 
     [[nodiscard]] auto DeclareAccess() const -> SystemAccess override {
         SystemAccess access;

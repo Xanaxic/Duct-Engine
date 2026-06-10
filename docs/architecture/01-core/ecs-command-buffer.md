@@ -36,16 +36,18 @@ scheduler access metadata.
   fully determined by storage order.
 - The buffer owns N **logical streams**. Batch 4 sequential execution records
   only into the owner stream (index 0). The recording API takes an optional
-  `streamIndex` (default 0); an out-of-range index falls back to the owner
-  stream rather than growing silently.
+  `streamIndex` (default 0); an out-of-range index returns `Err(InvalidData)`
+  instead of falling back to another stream.
 - `Playback() -> Result<void>` merges streams deterministically (all of stream
   0 in submission order, then stream 1, …), applies every command, and
   **aggregates failures** — it returns `Err` with a per-command diagnostic
   (stream index, command index, op, component type id, entity index:generation)
-  and never silently swallows a failed `World` operation. The buffer is cleared
-  after playback regardless of success so it is reusable next frame.
-- `CreateEntity()` records a create command but does not return or reserve a
-  stable future entity handle.
+  and preserves the first failed `World` operation's error code. The buffer is
+  cleared after playback regardless of success so it is reusable next frame.
+- Recording APIs (`CreateEntity`, `DestroyEntity`, `AddComponent`,
+  `RemoveComponent`) return `Result<void>` so invalid stream mapping is visible
+  at record time. `CreateEntity()` records a create command but does not return
+  or reserve a stable future entity handle.
 - Coalescing/merge rules in the "Playback Rules" table below are still **not**
   implemented; playback applies each recorded command in order.
 

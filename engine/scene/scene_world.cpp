@@ -17,7 +17,9 @@ namespace duct::scene {
 namespace {
 
 void EnsureDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity) {
-    if (!world.HasComponent<TransformDirty>(entity)) {
+    if (auto* dirty = world.TryGetComponent<TransformDirty>(entity); dirty != nullptr) {
+        dirty->value = true;
+    } else {
         (void)world.AddComponent<TransformDirty>(entity);
     }
 }

@@ -180,3 +180,13 @@ TEST(EngineConfig, InvalidTickRateReturnsError) {
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
 }
+
+TEST(EngineConfig, TickRateAboveAccumulatorRangeReturnsError) {
+    const auto path = MakeTempPath("duct_engine_config_high_tick_rate.toml");
+    WriteFile(path, "[simulation]\n"
+                    "tick_rate = 1001\n");
+    auto result = LoadEngineConfig(path.string().c_str());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+    std::filesystem::remove(path);
+}

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 // Scheduler-local runtime type identity.
@@ -41,8 +42,8 @@ auto RuntimeTypeToken() noexcept -> const void* {
 /// their respective id spaces.
 template <typename Tag>
 auto NextRuntimeId() noexcept -> std::uint32_t {
-    static std::uint32_t counter = 0;
-    return counter++;
+    static std::atomic<std::uint32_t> counter{0};
+    return counter.fetch_add(1, std::memory_order_relaxed);
 }
 
 template <typename Tag, typename T>

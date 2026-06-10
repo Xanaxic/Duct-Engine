@@ -62,6 +62,7 @@ void SetForwardCamera(duct::ecs::World& world) {
     (void)assets.RegisterAsset(assetId, path, ResourceTraits<MeshResource>::GetTypeHash());
     auto e = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(e).Unwrap().get().position = position;
+    (void)world.AddComponent<duct::scene::LocalToWorld>(e);
     (void)world.AddComponent<duct::scene::TransformDirty>(e);
     auto& mr = world.AddComponent<duct::scene::MeshRenderer>(e).Unwrap().get();
     mr.visible = true;
@@ -145,6 +146,7 @@ TEST(CullingSystem, NullMeshRefKeepsVisible) {
     SetForwardCamera(world);
     auto e = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(e).Unwrap().get().position = float3{0, 0, 10};
+    (void)world.AddComponent<duct::scene::LocalToWorld>(e);
     (void)world.AddComponent<duct::scene::TransformDirty>(e);
     (void)world.AddComponent<duct::scene::MeshRenderer>(e);
     UpdateTransforms(world);
@@ -168,6 +170,7 @@ TEST(CullingSystem, UnloadedMeshKeepsVisible) {
     (void)assets.RegisterAsset(id, "/m/unloaded", ResourceTraits<MeshResource>::GetTypeHash());
     auto e = world.CreateEntity();
     world.AddComponent<duct::scene::Transform>(e).Unwrap().get().position = float3{0, 0, 10};
+    (void)world.AddComponent<duct::scene::LocalToWorld>(e);
     (void)world.AddComponent<duct::scene::TransformDirty>(e);
     auto& mr = world.AddComponent<duct::scene::MeshRenderer>(e).Unwrap().get();
     mr.visible = true;

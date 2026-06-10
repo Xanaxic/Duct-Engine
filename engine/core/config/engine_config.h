@@ -7,6 +7,9 @@
 
 namespace duct::config {
 
+inline constexpr int kMinSimulationTickRate = 1;
+inline constexpr int kMaxSimulationTickRate = 1000;
+
 /// Window configuration loaded from config/engine.toml.
 /// Pure data struct — no dependency on Platform or SDL3.
 struct WindowConfig {
@@ -33,6 +36,7 @@ struct SimulationConfig {
     /// Fixed simulation frequency in Hz. The game loop runs simulation systems
     /// at this rate independently of the variable render rate. Networking's
     /// authoritative server tick will read this value (see 26-networking.md).
+    /// Config files must keep this in [kMinSimulationTickRate, kMaxSimulationTickRate].
     int tickRate = 60;
 };
 

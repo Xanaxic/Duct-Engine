@@ -289,7 +289,7 @@ simulation / variable-rate render** structure (accumulator pattern). The fixed
 step (`engine/application/fixed_step_accumulator.h`) is the seam that
 dt-consuming systems (physics, gameplay) plug into; rendering stays
 variable-rate. Tick rate is configured via `[simulation] tick_rate` in
-`engine.toml` (default 60 Hz) — this is also the value networking's
+`engine.toml` (default 60 Hz, valid range 1..1000 Hz) — this is also the value networking's
 authoritative server tick will consume (see `26-networking.md`).
 
 > **Known gap (intentional):** render interpolation between the previous and

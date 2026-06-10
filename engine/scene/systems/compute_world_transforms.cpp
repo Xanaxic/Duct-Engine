@@ -19,6 +19,17 @@ auto HasHandle(const std::vector<duct::ecs::EntityHandle>& handles,
     return std::find(handles.begin(), handles.end(), entity) != handles.end();
 }
 
+auto IsTransformDirty(const duct::ecs::World& world, duct::ecs::EntityHandle entity) -> bool {
+    const auto* dirty = world.TryGetComponent<TransformDirty>(entity);
+    return dirty != nullptr && dirty->value;
+}
+
+void MarkTransformClean(duct::ecs::World& world, duct::ecs::EntityHandle entity) {
+    if (auto* dirty = world.TryGetComponent<TransformDirty>(entity); dirty != nullptr) {
+        dirty->value = false;
+    }
+}
+
 void SetIdentityAndClearDirtySubtree(duct::ecs::World& world,
                                      duct::ecs::EntityHandle entity,
                                      std::vector<duct::ecs::EntityHandle>& path) {
@@ -30,13 +41,9 @@ void SetIdentityAndClearDirtySubtree(duct::ecs::World& world,
 
     if (auto* ltw = world.TryGetComponent<LocalToWorld>(entity); ltw != nullptr) {
         ltw->matrix = duct::math::float4x4::Identity();
-    } else {
-        (void)world.AddComponent<LocalToWorld>(entity, duct::math::float4x4::Identity());
     }
 
-    if (world.HasComponent<TransformDirty>(entity)) {
-        (void)world.RemoveComponent<TransformDirty>(entity);
-    }
+    MarkTransformClean(world, entity);
 
     if (auto* children = world.TryGetComponent<Children>(entity); children != nullptr) {
         auto childrenCopy = children->entities;
@@ -67,7 +74,7 @@ void UpdateRecursive(duct::ecs::World& world,
 
     auto* transform = world.TryGetComponent<Transform>(entity);
     if (transform == nullptr) {
-        (void)world.RemoveComponent<TransformDirty>(entity);
+        MarkTransformClean(world, entity);
         return;
     }
 
@@ -80,11 +87,9 @@ void UpdateRecursive(duct::ecs::World& world,
     auto* ltw = world.TryGetComponent<LocalToWorld>(entity);
     if (ltw != nullptr) {
         ltw->matrix = worldMatrix;
-    } else {
-        (void)world.AddComponent<LocalToWorld>(entity, worldMatrix);
     }
 
-    (void)world.RemoveComponent<TransformDirty>(entity);
+    MarkTransformClean(world, entity);
 
     auto* children = world.TryGetComponent<Children>(entity);
     if (children != nullptr) {
@@ -107,8 +112,8 @@ ComputeWorldTransforms::ComputeWorldTransforms(duct::ecs::World& world)
 
 auto ComputeWorldTransforms::DeclareAccess() const -> duct::ecs::SystemAccess {
     // Reads the local transform and hierarchy; writes the resolved world matrix
-    // and clears the dirty flag. TransformDirty is both read (to find roots) and
-    // written (removed after update), so it is declared as a write.
+    // and clears TransformDirty::value. TransformDirty is both read (to find
+    // roots) and written (state cleared), so it is declared as a write.
     return duct::ecs::SystemAccess{}
         .Reads<Transform>()
         .Reads<Parent>()
@@ -118,11 +123,14 @@ auto ComputeWorldTransforms::DeclareAccess() const -> duct::ecs::SystemAccess {
 }
 
 void ComputeWorldTransforms::OnUpdate() {
-    // 1. Collect all entities with TransformDirty
+    // 1. Collect all dirty entities. TransformDirty is stable component state;
+    // value=true marks entities that need propagation.
     std::vector<duct::ecs::EntityHandle> dirtyEntities;
     world_.ForEachEntityWith<TransformDirty>(
-        [&](duct::ecs::EntityHandle entity, TransformDirty& /*d*/) {
-            dirtyEntities.push_back(entity);
+        [&](duct::ecs::EntityHandle entity, TransformDirty& dirty) {
+            if (dirty.value) {
+                dirtyEntities.push_back(entity);
+            }
         });
 
     if (dirtyEntities.empty()) {
@@ -154,8 +162,7 @@ void ComputeWorldTransforms::OnUpdate() {
                 break;
             }
 
-            // Check if parent is also dirty
-            if (!world_.HasComponent<TransformDirty>(parentEntity)) {
+            if (!IsTransformDirty(world_, parentEntity)) {
                 break;
             }
 

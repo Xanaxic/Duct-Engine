@@ -863,9 +863,8 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     // reproduces the previous hand-ordered call sequence exactly:
     //   PostUpdate: computeWorldTransforms (transform propagation)
     //   PreRender : cameraSystem -> renderCameraSystem -> renderLightingSystem
-    //               (render-data extraction; the SceneCameraView -> RenderViewData
-    //                access chain serializes camera before renderCamera, lighting
-    //                is independent and ordered after by registration id)
+    //               (render-data extraction; explicit orchestration edges keep
+    //                lighting after renderCamera even though its access is independent)
     // cullingSystem and sceneRenderer are NOT plain ecs::Systems (Result-returning,
     // GPU work) and stay as direct render-internal calls after Execute().
     if (impl->computeWorldTransforms == nullptr || impl->cameraSystem == nullptr) {
@@ -874,9 +873,24 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     }
     impl->scheduler = std::make_unique<ecs::Scheduler>(*impl->world);
     impl->scheduler->RegisterSystem(ecs::Stage::PostUpdate, *impl->computeWorldTransforms);
-    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->cameraSystem);
-    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderCameraSystem);
-    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderLightingSystem);
+    const auto cameraId =
+        impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->cameraSystem);
+    const auto renderCameraId =
+        impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderCameraSystem);
+    const auto renderLightingId =
+        impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderLightingSystem);
+    if (auto depResult = impl->scheduler->AddDependency(cameraId, renderCameraId);
+        depResult.IsErr()) {
+        return fail(depResult.GetError(),
+                    "Scene preview scheduler dependency failed: " +
+                        std::string(depResult.GetMessage()));
+    }
+    if (auto depResult = impl->scheduler->AddDependency(renderCameraId, renderLightingId);
+        depResult.IsErr()) {
+        return fail(depResult.GetError(),
+                    "Scene preview scheduler dependency failed: " +
+                        std::string(depResult.GetMessage()));
+    }
     if (auto buildResult = impl->scheduler->Build(); buildResult.IsErr()) {
         return fail(buildResult.GetError(),
                     "Scene preview scheduler build failed: " +

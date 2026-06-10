@@ -21,27 +21,27 @@ ECB::ECB(World& world, std::size_t streamCount)
 
 ECB::~ECB() = default;
 
-void ECB::CreateEntity(std::size_t streamIndex) {
+auto ECB::CreateEntity(std::size_t streamIndex) -> Result<void> {
     Command command;
     command.op = Op::CreateEntity;
     command.entity = EntityHandle{};
-    Enqueue(streamIndex, std::move(command));
+    return Enqueue(streamIndex, std::move(command));
 }
 
-void ECB::DestroyEntity(EntityHandle entity, std::size_t streamIndex) {
+auto ECB::DestroyEntity(EntityHandle entity, std::size_t streamIndex) -> Result<void> {
     Command command;
     command.op = Op::DestroyEntity;
     command.entity = entity;
-    Enqueue(streamIndex, std::move(command));
+    return Enqueue(streamIndex, std::move(command));
 }
 
-void ECB::Enqueue(std::size_t streamIndex, Command&& command) {
-    // Out-of-range stream index falls back to the owner stream rather than
-    // growing silently; streams are sized at construction.
+auto ECB::Enqueue(std::size_t streamIndex, Command&& command) -> Result<void> {
     if (streamIndex >= impl_->streams.size()) {
-        streamIndex = 0;
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ECB stream index is out of range");
     }
     impl_->streams[streamIndex].push_back(std::move(command));
+    return Result<void>::Ok();
 }
 
 auto ECB::Playback() -> Result<void> {
@@ -49,11 +49,17 @@ auto ECB::Playback() -> Result<void> {
     // submission order. Independent of how commands were distributed by workers.
     std::string failures;
     std::size_t failureCount = 0;
+    ErrorCode firstError = ErrorCode::Unknown;
+    bool hasFirstError = false;
 
     const auto recordFailure = [&](std::size_t streamIdx, std::size_t cmdIdx,
                                    const Command& cmd, ErrorCode code,
                                    std::string_view message) {
         ++failureCount;
+        if (!hasFirstError) {
+            firstError = code;
+            hasFirstError = true;
+        }
         if (!failures.empty()) {
             failures += "; ";
         }
@@ -64,7 +70,6 @@ auto ECB::Playback() -> Result<void> {
                     std::to_string(cmd.entity.index) + ":" +
                     std::to_string(cmd.entity.generation) + "] " +
                     std::string(message);
-        (void)code;
     };
 
     for (std::size_t s = 0; s < impl_->streams.size(); ++s) {
@@ -104,7 +109,7 @@ auto ECB::Playback() -> Result<void> {
     Clear();
 
     if (failureCount > 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
+        return Result<void>::Err(firstError,
                                  std::to_string(failureCount) +
                                      " ECB command(s) failed during playback: " + failures);
     }

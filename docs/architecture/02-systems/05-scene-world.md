@@ -111,7 +111,8 @@ Component Transform:
 Component LocalToWorld:
   matrix: float4x4
 
-// 由 System "ComputeWorldTransforms" 写入
+// SceneWorld 创建的 runtime entity 默认带有该组件。
+// 由 System "ComputeWorldTransforms" 写入；系统执行期不结构性 add/remove 该组件。
 ```
 
 ### MeshRenderer
@@ -150,7 +151,9 @@ Component Children:
   entities: Entity[]  // runtime 子 EntityHandle 列表；不落盘为持久身份
 ```
 
-**脏标记**：当 `LocalTransform` 被修改时，设置 `TransformDirty` Tag。`ComputeWorldTransforms` 只处理有脏标记的子树。
+**脏标记**：当 `LocalTransform` 被修改时，设置 `TransformDirty.value = true`。
+`TransformDirty` 是稳定运行时状态组件，不通过 add/remove 表示每帧 dirty 状态。
+`ComputeWorldTransforms` 只处理 `value == true` 的子树，并在计算后写回 `false`。
 
 ### Tag
 
@@ -269,10 +272,10 @@ Before: UpdateSpatialStructures, CullObjects
 
 依赖:
   Reads: Transform, Parent
-  Writes: LocalToWorld, TransformDirty (移除)
+  Writes: LocalToWorld, TransformDirty.value (清为 false)
 
 逻辑:
-  1. 对每个标记了 TransformDirty 的 Entity：
+  1. 对每个 `TransformDirty.value == true` 的 Entity：
      a. 从 LocalTransform 计算 localMatrix
      b. 如果有 Parent：localMatrix = parent.LocalToWorld * localMatrix
      c. 写入 LocalToWorld

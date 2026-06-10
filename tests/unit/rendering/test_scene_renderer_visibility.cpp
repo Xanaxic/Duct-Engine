@@ -70,6 +70,7 @@ struct SceneRendererVisFixture {
         entity = world.CreateEntity();
         world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
             float3{0.0F, 0.0F, 0.0F};
+        (void)world.AddComponent<duct::scene::LocalToWorld>(entity);
         (void)world.AddComponent<duct::scene::TransformDirty>(entity);
         auto& mr = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
         mr.visible = true;
