@@ -26,7 +26,11 @@ public:
     [[nodiscard]] auto GetWorld() noexcept -> duct::ecs::World&;
     [[nodiscard]] auto GetWorld() const noexcept -> const duct::ecs::World&;
 
-    [[nodiscard]] auto CreateEntity() -> duct::ecs::EntityHandle;
+    // Creates an entity with a fresh persistent identity. Adds the standard
+    // Transform/LocalToWorld/TransformDirty/SceneId components; on any failure
+    // the half-built entity is rolled back and an error is returned so callers
+    // never observe a partially constructed entity.
+    [[nodiscard]] auto CreateEntity() -> duct::Result<duct::ecs::EntityHandle>;
 
     // Creates an entity bound to an existing persistent identity (load path).
     // Fails if the id is null or already present in this scene.

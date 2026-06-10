@@ -410,23 +410,42 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
         return loadResult;
     }
 
-    auto meshEntity = impl.sceneWorld->CreateEntity();
+    auto meshEntityResult = impl.sceneWorld->CreateEntity();
+    if (meshEntityResult.IsErr()) {
+        return Result<void>::Err(meshEntityResult.GetError(),
+                                 "Scene preview: failed to create mesh entity: " +
+                                     std::string(meshEntityResult.GetMessage()));
+    }
+    auto meshEntity = meshEntityResult.Unwrap();
     impl.previewMeshEntity = meshEntity;
     auto transformResult = impl.world->GetComponent<scene::Transform>(meshEntity);
-    if (transformResult.IsOk()) {
-        auto& transform = transformResult.Unwrap().get();
-        transform.position = math::float3{0.0F, 0.0F, 0.0F};
+    if (transformResult.IsErr()) {
+        return Result<void>::Err(transformResult.GetError(),
+                                 "Scene preview mesh entity missing Transform: " +
+                                     std::string(transformResult.GetMessage()));
     }
+    transformResult.Unwrap().get().position = math::float3{0.0F, 0.0F, 0.0F};
 
     auto& meshRenderer = impl.world->AddComponent<scene::MeshRenderer>(meshEntity).Unwrap().get();
     meshRenderer.meshRef.assetId = meshAssetId;
     meshRenderer.materialRef.assetId = materialAssetId;
     meshRenderer.visible = true;
 
-    auto cameraEntity = impl.sceneWorld->CreateEntity();
+    auto cameraEntityResult = impl.sceneWorld->CreateEntity();
+    if (cameraEntityResult.IsErr()) {
+        return Result<void>::Err(cameraEntityResult.GetError(),
+                                 "Scene preview: failed to create camera entity: " +
+                                     std::string(cameraEntityResult.GetMessage()));
+    }
+    auto cameraEntity = cameraEntityResult.Unwrap();
     impl.previewCameraEntity = cameraEntity;
     auto cameraTransformResult = impl.world->GetComponent<scene::Transform>(cameraEntity);
-    if (cameraTransformResult.IsOk()) {
+    if (cameraTransformResult.IsErr()) {
+        return Result<void>::Err(cameraTransformResult.GetError(),
+                                 "Scene preview camera entity missing Transform: " +
+                                     std::string(cameraTransformResult.GetMessage()));
+    }
+    {
         auto& transform = cameraTransformResult.Unwrap().get();
         transform.position = math::float3{0.0F, 0.0F, 5.0F};
         transform.rotation = math::LookRotation(math::float3{0.0F, 0.0F, -1.0F},
@@ -440,7 +459,13 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     camera.priority = 0;
     camera.active = true;
 
-    auto lightEntity = impl.sceneWorld->CreateEntity();
+    auto lightEntityResult = impl.sceneWorld->CreateEntity();
+    if (lightEntityResult.IsErr()) {
+        return Result<void>::Err(lightEntityResult.GetError(),
+                                 "Scene preview: failed to create light entity: " +
+                                     std::string(lightEntityResult.GetMessage()));
+    }
+    auto lightEntity = lightEntityResult.Unwrap();
     impl.previewLightEntity = lightEntity;
     auto& light = impl.world->AddComponent<scene::DirectionalLight>(lightEntity).Unwrap().get();
     light.directionTowardLight = math::float3{-0.35F, -0.8F, 0.45F};

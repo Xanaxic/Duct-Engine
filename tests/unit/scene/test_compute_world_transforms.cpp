@@ -190,7 +190,7 @@ TEST(SceneComputeWorldTransforms, SceneDirtyQueueDrivesAndClearsUpdate) {
     ecs::World world;
     scene::SceneWorld sceneWorld(world);
 
-    auto e = sceneWorld.CreateEntity();
+    auto e = sceneWorld.CreateEntity().Unwrap();
     auto& queue = world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get();
     queue.entities.clear();
     queue.queued.clear();

@@ -75,7 +75,7 @@ TEST(MeshRendererSerialization, SceneSaveLoadWithMeshRenderer) {
     duct::scene::SceneWorld sceneWorld(world);
     duct::scene::SceneSerializer serializer(typeRegistry);
 
-    auto e = sceneWorld.CreateEntity();
+    auto e = sceneWorld.CreateEntity().Unwrap();
     auto& t = world.GetComponent<duct::scene::Transform>(e).Unwrap().get();
     t.position = duct::math::float3{1.0f, 2.0f, 3.0f};
 
@@ -121,13 +121,13 @@ TEST(MeshRendererSerialization, SceneSaveLoadMixedEntities) {
     duct::scene::SceneSerializer serializer(typeRegistry);
 
     // Entity 1: has MeshRenderer
-    auto e1 = sceneWorld.CreateEntity();
+    auto e1 = sceneWorld.CreateEntity().Unwrap();
     auto addResult = world.AddComponent<duct::scene::MeshRenderer>(e1);
     ASSERT_TRUE(addResult.IsOk());
     addResult.Unwrap().get().meshRef.assetId = duct::core::AssetId{1, 0};
 
     // Entity 2: no MeshRenderer
-    auto e2 = sceneWorld.CreateEntity();
+    auto e2 = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetName(e2, "NoRenderer").IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);

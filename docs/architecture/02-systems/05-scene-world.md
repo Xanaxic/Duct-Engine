@@ -1199,6 +1199,21 @@ SceneWorld::Create(world: ECSWorld&) → SceneWorld
 
 SceneWorld::Shutdown() → void
 
+// ───────────────────────────────────────────
+// Entity 创建（结果型，失败回滚）
+// ───────────────────────────────────────────
+
+SceneWorld:
+  CreateEntity() → Result<Entity>
+    // 创建带 fresh SceneEntityId 的 runtime entity，并装配标准组件
+    // (Transform / LocalToWorld / TransformDirty / SceneId) + 入队 dirty。
+    // 任一组件装配失败即回滚（销毁半构造 entity）并返回 Err，调用方
+    // 永远不会观察到部分构造的 entity。当前 fresh entity 路径不应发生
+    // 组件冲突，但组件装配仍跨越 Result 型 ECS 边界，失败必须传播而非吞掉。
+  CreateEntityWithId(id: SceneEntityId) → Result<Entity>
+    // load 路径：绑定到已有持久身份。id 为 null 或已存在于场景时失败；
+    // 组件装配遵循与 CreateEntity 相同的回滚契约。
+
 // ═══════════════════════════════════════════
 // Transform 层级
 // ═══════════════════════════════════════════

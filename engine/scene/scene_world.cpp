@@ -107,20 +107,52 @@ auto SceneWorld::GetWorld() const noexcept -> const duct::ecs::World& {
     return *world_;
 }
 
-auto SceneWorld::CreateEntity() -> duct::ecs::EntityHandle {
+auto SceneWorld::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {
     auto entity = world_->CreateEntity();
-    (void)world_->AddComponent<Transform>(entity);
-    (void)world_->AddComponent<LocalToWorld>(entity);
-    (void)world_->AddComponent<TransformDirty>(entity);
-    (void)MarkTransformDirty(entity);
+
+    // These adds cannot collide on today's fresh-entity path, but construction
+    // still crosses fallible ECS boundaries. Treat any failure as real: roll the
+    // half-built entity back so callers never observe a partially constructed one.
+    auto transformResult = world_->AddComponent<Transform>(entity);
+    if (transformResult.IsErr()) {
+        (void)world_->DestroyEntity(entity);
+        return duct::Result<duct::ecs::EntityHandle>::Err(transformResult.GetError(),
+                                                          std::string(transformResult.GetMessage()));
+    }
+    auto localToWorldResult = world_->AddComponent<LocalToWorld>(entity);
+    if (localToWorldResult.IsErr()) {
+        (void)world_->DestroyEntity(entity);
+        return duct::Result<duct::ecs::EntityHandle>::Err(
+            localToWorldResult.GetError(), std::string(localToWorldResult.GetMessage()));
+    }
+    auto dirtyResult = world_->AddComponent<TransformDirty>(entity);
+    if (dirtyResult.IsErr()) {
+        (void)world_->DestroyEntity(entity);
+        return duct::Result<duct::ecs::EntityHandle>::Err(dirtyResult.GetError(),
+                                                          std::string(dirtyResult.GetMessage()));
+    }
 
     // Mint a fresh persistent identity. A random v4 GUID is correct here: it is
     // persisted on save and reused on load, never derived from path or order.
     auto id = duct::core::GenerateSceneEntityIdV4();
-    (void)world_->AddComponent<SceneId>(entity, SceneId{id});
+    auto sceneIdResult = world_->AddComponent<SceneId>(entity, SceneId{id});
+    if (sceneIdResult.IsErr()) {
+        (void)world_->DestroyEntity(entity);
+        return duct::Result<duct::ecs::EntityHandle>::Err(sceneIdResult.GetError(),
+                                                          std::string(sceneIdResult.GetMessage()));
+    }
+
+    auto markResult = MarkTransformDirty(entity);
+    if (markResult.IsErr()) {
+        (void)world_->DestroyEntity(entity);
+        return duct::Result<duct::ecs::EntityHandle>::Err(markResult.GetError(),
+                                                          std::string(markResult.GetMessage()));
+    }
+
+    // Commit the identity index only once the entity is fully constructed.
     idToEntity_[id] = entity;
 
-    return entity;
+    return duct::Result<duct::ecs::EntityHandle>::Ok(entity);
 }
 
 auto SceneWorld::CreateEntityWithId(duct::core::SceneEntityId id)
@@ -135,11 +167,41 @@ auto SceneWorld::CreateEntityWithId(duct::core::SceneEntityId id)
     }
 
     auto entity = world_->CreateEntity();
-    (void)world_->AddComponent<Transform>(entity);
-    (void)world_->AddComponent<LocalToWorld>(entity);
-    (void)world_->AddComponent<TransformDirty>(entity);
-    (void)MarkTransformDirty(entity);
-    (void)world_->AddComponent<SceneId>(entity, SceneId{id});
+
+    // Same contract as CreateEntity(): any add failure rolls the half-built
+    // entity back so a load path never leaves a partially constructed entity.
+    auto transformResult = world_->AddComponent<Transform>(entity);
+    if (transformResult.IsErr()) {
+        (void)world_->DestroyEntity(entity);
+        return duct::Result<duct::ecs::EntityHandle>::Err(transformResult.GetError(),
+                                                          std::string(transformResult.GetMessage()));
+    }
+    auto localToWorldResult = world_->AddComponent<LocalToWorld>(entity);
+    if (localToWorldResult.IsErr()) {
+        (void)world_->DestroyEntity(entity);
+        return duct::Result<duct::ecs::EntityHandle>::Err(
+            localToWorldResult.GetError(), std::string(localToWorldResult.GetMessage()));
+    }
+    auto dirtyResult = world_->AddComponent<TransformDirty>(entity);
+    if (dirtyResult.IsErr()) {
+        (void)world_->DestroyEntity(entity);
+        return duct::Result<duct::ecs::EntityHandle>::Err(dirtyResult.GetError(),
+                                                          std::string(dirtyResult.GetMessage()));
+    }
+    auto sceneIdResult = world_->AddComponent<SceneId>(entity, SceneId{id});
+    if (sceneIdResult.IsErr()) {
+        (void)world_->DestroyEntity(entity);
+        return duct::Result<duct::ecs::EntityHandle>::Err(sceneIdResult.GetError(),
+                                                          std::string(sceneIdResult.GetMessage()));
+    }
+
+    auto markResult = MarkTransformDirty(entity);
+    if (markResult.IsErr()) {
+        (void)world_->DestroyEntity(entity);
+        return duct::Result<duct::ecs::EntityHandle>::Err(markResult.GetError(),
+                                                          std::string(markResult.GetMessage()));
+    }
+
     idToEntity_[id] = entity;
 
     return duct::Result<duct::ecs::EntityHandle>::Ok(entity);

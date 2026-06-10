@@ -76,7 +76,7 @@ TEST(SceneSerializer, SaveLoadOneEntity) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e = sceneWorld.CreateEntity();
+    auto e = sceneWorld.CreateEntity().Unwrap();
     auto& t = world.GetComponent<scene::Transform>(e).Unwrap().get();
     t.position = math::float3{1.0F, 2.0F, 3.0F};
 
@@ -105,7 +105,7 @@ TEST(SceneSerializer, SaveLoadNamedEntity) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e = sceneWorld.CreateEntity();
+    auto e = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetName(e, "TestEntity").IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);
@@ -126,8 +126,8 @@ TEST(SceneSerializer, SaveLoadParentChild) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto parent = sceneWorld.CreateEntity();
-    auto child = sceneWorld.CreateEntity();
+    auto parent = sceneWorld.CreateEntity().Unwrap();
+    auto child = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetName(parent, "Parent").IsOk());
     ASSERT_TRUE(sceneWorld.SetName(child, "Child").IsOk());
     ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
@@ -164,7 +164,7 @@ TEST(SceneSerializer, SaveLoadTag) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e = sceneWorld.CreateEntity();
+    auto e = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetTag(e, "MainCamera").IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);
@@ -243,7 +243,7 @@ TEST(SceneSerializer, LoadIntoNonEmptyWorldReturnsError) {
     scene::SceneSerializer serializer(typeRegistry);
 
     // Add an entity first
-    (void)sceneWorld.CreateEntity();
+    (void)sceneWorld.CreateEntity().Unwrap();
 
     // Even with a minimal valid save buffer, should fail because world is non-empty
     auto data = MakeBytes({0x53, 0x43, 0x4E, 0x30, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -259,7 +259,7 @@ TEST(SceneSerializer, FailedLoadLeavesWorldEmpty) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    (void)sceneWorld.CreateEntity();
+    (void)sceneWorld.CreateEntity().Unwrap();
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
@@ -279,7 +279,7 @@ TEST(SceneSerializer, SaveLoadMeshRendererRoundtrip) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e = sceneWorld.CreateEntity();
+    auto e = sceneWorld.CreateEntity().Unwrap();
     auto addResult = world.AddComponent<scene::MeshRenderer>(e);
     ASSERT_TRUE(addResult.IsOk());
     auto& mr = addResult.Unwrap().get();
@@ -313,13 +313,13 @@ TEST(SceneSerializer, SaveLoadMixedMeshRendererPresence) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e1 = sceneWorld.CreateEntity();
+    auto e1 = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetName(e1, "WithMR").IsOk());
     auto addResult = world.AddComponent<scene::MeshRenderer>(e1);
     ASSERT_TRUE(addResult.IsOk());
     addResult.Unwrap().get().meshRef.assetId = core::AssetId{7, 7};
 
-    auto e2 = sceneWorld.CreateEntity();
+    auto e2 = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetName(e2, "WithoutMR").IsOk());
     // No MeshRenderer
 
@@ -349,7 +349,7 @@ TEST(SceneSerializer, SaveLoadDirectionalLightRoundtrip) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e = sceneWorld.CreateEntity();
+    auto e = sceneWorld.CreateEntity().Unwrap();
     auto addResult = world.AddComponent<scene::DirectionalLight>(e);
     ASSERT_TRUE(addResult.IsOk());
     auto& light = addResult.Unwrap().get();
@@ -384,13 +384,13 @@ TEST(SceneSerializer, SaveLoadMixedDirectionalLightPresence) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e1 = sceneWorld.CreateEntity();
+    auto e1 = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetName(e1, "WithLight").IsOk());
     auto addResult = world.AddComponent<scene::DirectionalLight>(e1);
     ASSERT_TRUE(addResult.IsOk());
     addResult.Unwrap().get().intensity = 4.0F;
 
-    auto e2 = sceneWorld.CreateEntity();
+    auto e2 = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetName(e2, "WithoutLight").IsOk());
 
     auto saveResult = serializer.Save(sceneWorld);
@@ -438,7 +438,7 @@ TEST(SceneSerializer, CorruptedMeshSectionCleansUp) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e = sceneWorld.CreateEntity();
+    auto e = sceneWorld.CreateEntity().Unwrap();
     auto addResult = world.AddComponent<scene::MeshRenderer>(e);
     ASSERT_TRUE(addResult.IsOk());
 
@@ -463,7 +463,7 @@ TEST(SceneSerializer, CorruptedDirectionalLightSectionReturnsError) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e = sceneWorld.CreateEntity();
+    auto e = sceneWorld.CreateEntity().Unwrap();
     auto addResult = world.AddComponent<scene::DirectionalLight>(e);
     ASSERT_TRUE(addResult.IsOk());
 
@@ -486,8 +486,8 @@ TEST(SceneSerializer, SceneEntityIdStableAcrossSaveLoad) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto e1 = sceneWorld.CreateEntity();
-    auto e2 = sceneWorld.CreateEntity();
+    auto e1 = sceneWorld.CreateEntity().Unwrap();
+    auto e2 = sceneWorld.CreateEntity().Unwrap();
     auto id1 = sceneWorld.GetSceneId(e1);
     auto id2 = sceneWorld.GetSceneId(e2);
     ASSERT_TRUE(id1.has_value());
@@ -517,8 +517,8 @@ TEST(SceneSerializer, ParentLinkResolvesBySceneId) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto parent = sceneWorld.CreateEntity();
-    auto child = sceneWorld.CreateEntity();
+    auto parent = sceneWorld.CreateEntity().Unwrap();
+    auto child = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
     auto parentId = sceneWorld.GetSceneId(parent).value();
     auto childId = sceneWorld.GetSceneId(child).value();
@@ -546,7 +546,7 @@ TEST(SceneSerializer, NullSceneIdRejected) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    (void)sceneWorld.CreateEntity();
+    (void)sceneWorld.CreateEntity().Unwrap();
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
@@ -571,8 +571,8 @@ TEST(SceneSerializer, DuplicateSceneIdRejected) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    (void)sceneWorld.CreateEntity();
-    (void)sceneWorld.CreateEntity();
+    (void)sceneWorld.CreateEntity().Unwrap();
+    (void)sceneWorld.CreateEntity().Unwrap();
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
@@ -598,8 +598,8 @@ TEST(SceneSerializer, SaveRejectsDuplicateSceneIds) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto first = sceneWorld.CreateEntity();
-    auto second = sceneWorld.CreateEntity();
+    auto first = sceneWorld.CreateEntity().Unwrap();
+    auto second = sceneWorld.CreateEntity().Unwrap();
     auto firstId = sceneWorld.GetSceneId(first);
     ASSERT_TRUE(firstId.has_value());
 
@@ -617,7 +617,7 @@ TEST(SceneSerializer, LoadRebuildsStaleIndicesAfterDirectWorldClear) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    auto entity = sceneWorld.CreateEntity();
+    auto entity = sceneWorld.CreateEntity().Unwrap();
     auto id = sceneWorld.GetSceneId(entity);
     ASSERT_TRUE(id.has_value());
 
@@ -643,7 +643,7 @@ TEST(SceneSerializer, UnknownMetadataFlagRejected) {
     scene::SceneWorld sceneWorld(world);
     scene::SceneSerializer serializer(typeRegistry);
 
-    (void)sceneWorld.CreateEntity();
+    (void)sceneWorld.CreateEntity().Unwrap();
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
@@ -675,7 +675,7 @@ TEST(SceneSerializer, GoldenV4LayoutRoundtrip) {
     {
         ecs::World world;
         scene::SceneWorld sceneWorld(world);
-        (void)sceneWorld.CreateEntity();
+        (void)sceneWorld.CreateEntity().Unwrap();
         auto saveResult = serializer.Save(sceneWorld);
         ASSERT_TRUE(saveResult.IsOk());
         seed = saveResult.Unwrap();

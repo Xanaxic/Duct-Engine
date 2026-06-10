@@ -291,7 +291,7 @@ void TestAssetToFrameCpuE2E() {
     duct::camera::CameraSystem cameraSystem(world);
     duct::scene_renderer::RenderCameraSystem renderCameraSystem(world);
 
-    auto meshEntity = sceneWorld.CreateEntity();
+    auto meshEntity = sceneWorld.CreateEntity().Unwrap();
     world.GetComponent<duct::scene::Transform>(meshEntity).Unwrap().get().position =
         duct::math::float3{0.0f, 0.0f, 0.0f};
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(meshEntity).Unwrap().get();
@@ -299,7 +299,7 @@ void TestAssetToFrameCpuE2E() {
     meshRenderer.materialRef.assetId = materialId;
     meshRenderer.visible = true;
 
-    auto cameraEntity = sceneWorld.CreateEntity();
+    auto cameraEntity = sceneWorld.CreateEntity().Unwrap();
     auto& cameraTransform = world.GetComponent<duct::scene::Transform>(cameraEntity).Unwrap().get();
     cameraTransform.position = duct::math::float3{0.0f, 0.0f, 5.0f};
     cameraTransform.rotation = duct::math::LookRotation(duct::math::float3{0.0f, 0.0f, -1.0f},
