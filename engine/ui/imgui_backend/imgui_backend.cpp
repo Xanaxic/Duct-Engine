@@ -99,7 +99,10 @@ void ImGuiBackend::Shutdown() noexcept {
         return;
     }
     // Reverse construction order; context destroyed last so IO is valid during
-    // the platform-input teardown.
+    // the platform-input teardown.  Make our context current first: input_.Shutdown()
+    // touches ImGui::GetIO(), which must resolve to this backend's context rather
+    // than whatever was last set globally (matters for multi-context / tests).
+    ImGui::SetCurrentContext(context_.Get());
     renderer_.Shutdown();
     fontAtlas_.Shutdown();
     registry_.Shutdown();

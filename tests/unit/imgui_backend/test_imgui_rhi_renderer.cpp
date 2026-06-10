@@ -159,35 +159,39 @@ TEST_F(RendererRenderTest, RepackedVertexContentMatchesSource) {
 
     // Read the repacked vertices back out of the mock vertex buffer storage and
     // compare against ImGui's source ImDrawVert: pos copied verbatim, uv copied,
-    // color unpacked from ImU32 to normalized floats.
+    // color unpacked from ImU32 to normalized floats.  Copy out of the std::byte
+    // storage via memcpy to avoid alignment / strict-aliasing concerns.
     auto& vbuf = device_.GetMockBuffer(cmd.vertexBuffers[0]);
     ASSERT_GE(vbuf.storage.size(),
               static_cast<std::size_t>(vtxCount) * sizeof(ImGuiRhiRenderer::Vertex));
-    const auto* packed =
-        reinterpret_cast<const ImGuiRhiRenderer::Vertex*>(vbuf.storage.data());
 
     for (int i = 0; i < vtxCount; ++i) {
+        ImGuiRhiRenderer::Vertex packed{};
+        std::memcpy(&packed, vbuf.storage.data() + static_cast<std::size_t>(i) * sizeof(packed),
+                    sizeof(packed));
         const ImDrawVert& src = srcList->VtxBuffer[i];
-        EXPECT_FLOAT_EQ(packed[i].posX, src.pos.x) << "vtx " << i;
-        EXPECT_FLOAT_EQ(packed[i].posY, src.pos.y) << "vtx " << i;
-        EXPECT_FLOAT_EQ(packed[i].u, src.uv.x) << "vtx " << i;
-        EXPECT_FLOAT_EQ(packed[i].v, src.uv.y) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed.posX, src.pos.x) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed.posY, src.pos.y) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed.u, src.uv.x) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed.v, src.uv.y) << "vtx " << i;
 
         float r = 0, g = 0, b = 0, a = 0;
         ImGuiRhiRenderer::UnpackColor(src.col, r, g, b, a);
-        EXPECT_FLOAT_EQ(packed[i].r, r) << "vtx " << i;
-        EXPECT_FLOAT_EQ(packed[i].g, g) << "vtx " << i;
-        EXPECT_FLOAT_EQ(packed[i].b, b) << "vtx " << i;
-        EXPECT_FLOAT_EQ(packed[i].a, a) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed.r, r) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed.g, g) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed.b, b) << "vtx " << i;
+        EXPECT_FLOAT_EQ(packed.a, a) << "vtx " << i;
     }
 
     // Indices are widened from 16-bit ImDrawIdx to uint32 verbatim.
     auto& ibuf = device_.GetMockBuffer(cmd.indexBuffers[0]);
     const int idxCount = srcList->IdxBuffer.Size;
     ASSERT_GE(ibuf.storage.size(), static_cast<std::size_t>(idxCount) * sizeof(std::uint32_t));
-    const auto* idx32 = reinterpret_cast<const std::uint32_t*>(ibuf.storage.data());
     for (int i = 0; i < idxCount; ++i) {
-        EXPECT_EQ(idx32[i], static_cast<std::uint32_t>(srcList->IdxBuffer[i])) << "idx " << i;
+        std::uint32_t idx = 0;
+        std::memcpy(&idx, ibuf.storage.data() + static_cast<std::size_t>(i) * sizeof(idx),
+                    sizeof(idx));
+        EXPECT_EQ(idx, static_cast<std::uint32_t>(srcList->IdxBuffer[i])) << "idx " << i;
     }
 
     ImGui::DestroyContext(ctx);
