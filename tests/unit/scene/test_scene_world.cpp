@@ -27,6 +27,12 @@ TEST(SceneWorld, CreateEntityAddsSceneComponents) {
     ASSERT_TRUE(id.has_value());
     ASSERT_FALSE(id.value().IsNull());
     ASSERT_TRUE(sceneWorld.FindBySceneId(id.value()) == entity);
+
+    auto queueResult = world.GetSingleton<scene::TransformDirtyQueue>();
+    ASSERT_TRUE(queueResult.IsOk());
+    auto& queue = queueResult.Unwrap().get();
+    ASSERT_EQ(queue.entities.size(), 1u);
+    ASSERT_TRUE(queue.entities[0] == entity);
 }
 
 TEST(SceneWorld, CreateEntityMintsUniqueIds) {
@@ -144,6 +150,28 @@ TEST(SceneWorld, ClearParentMarksChildDirty) {
     ASSERT_TRUE(sceneWorld.ClearParent(child).IsOk());
     ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(child));
     ASSERT_TRUE(world.GetComponent<scene::TransformDirty>(child).Unwrap().get().value);
+}
+
+TEST(SceneWorld, DirtyQueueDeduplicatesRepeatedMarks) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto parent = sceneWorld.CreateEntity();
+    auto child = sceneWorld.CreateEntity();
+
+    auto& queue = world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get();
+    queue.entities.clear();
+    queue.queued.clear();
+
+    auto& dirty = world.GetComponent<scene::TransformDirty>(child).Unwrap().get();
+    dirty.value = false;
+
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(sceneWorld.ClearParent(child).IsOk());
+
+    ASSERT_EQ(queue.entities.size(), 1u);
+    ASSERT_TRUE(queue.entities[0] == child);
+    ASSERT_EQ(queue.queued.size(), 1u);
 }
 
 TEST(SceneWorld, SelfParentRejected) {

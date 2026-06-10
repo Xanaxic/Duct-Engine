@@ -2,6 +2,7 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
 #include <cstddef>
@@ -151,6 +152,31 @@ TEST(SceneComputeWorldTransforms, DirtyFlagClearedAfterUpdate) {
 
     ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(e));
     ASSERT_FALSE(world.GetComponent<scene::TransformDirty>(e).Unwrap().get().value);
+}
+
+TEST(SceneComputeWorldTransforms, SceneDirtyQueueDrivesAndClearsUpdate) {
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+
+    auto e = sceneWorld.CreateEntity();
+    auto& transform = world.GetComponent<scene::Transform>(e).Unwrap().get();
+    transform.position = math::float3{4.0F, 5.0F, 6.0F};
+
+    auto& queue = world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get();
+    ASSERT_EQ(queue.entities.size(), 1u);
+    ASSERT_TRUE(queue.entities[0] == e);
+
+    scene::ComputeWorldTransforms sys(world);
+    sys.OnUpdate();
+
+    ASSERT_TRUE(queue.entities.empty());
+    ASSERT_TRUE(queue.queued.empty());
+    ASSERT_FALSE(world.GetComponent<scene::TransformDirty>(e).Unwrap().get().value);
+
+    auto& ltw = world.GetComponent<scene::LocalToWorld>(e).Unwrap().get();
+    ASSERT_TRUE(FloatEq(ltw.matrix.m[3][0], 4.0F));
+    ASSERT_TRUE(FloatEq(ltw.matrix.m[3][1], 5.0F));
+    ASSERT_TRUE(FloatEq(ltw.matrix.m[3][2], 6.0F));
 }
 
 TEST(SceneComputeWorldTransforms, CycleDoesNotHang) {

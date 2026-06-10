@@ -16,12 +16,32 @@ namespace duct::scene {
 
 namespace {
 
+auto GetOrCreateDirtyQueue(duct::ecs::World& world) -> TransformDirtyQueue& {
+    auto queueResult = world.GetSingleton<TransformDirtyQueue>();
+    if (queueResult.IsOk()) {
+        return queueResult.Unwrap().get();
+    }
+    return world.SetSingleton<TransformDirtyQueue>();
+}
+
+void QueueDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity) {
+    auto& queue = GetOrCreateDirtyQueue(world);
+    if (queue.queued.insert(entity).second) {
+        queue.entities.push_back(entity);
+    }
+}
+
 void EnsureDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity) {
+    if (!world.IsEntityValid(entity)) {
+        return;
+    }
+
     if (auto* dirty = world.TryGetComponent<TransformDirty>(entity); dirty != nullptr) {
         dirty->value = true;
     } else {
         (void)world.AddComponent<TransformDirty>(entity);
     }
+    QueueDirty(world, entity);
 }
 
 void RemoveChildReference(Children& children, duct::ecs::EntityHandle child) {
@@ -82,7 +102,7 @@ auto SceneWorld::CreateEntity() -> duct::ecs::EntityHandle {
     auto entity = world_->CreateEntity();
     (void)world_->AddComponent<Transform>(entity);
     (void)world_->AddComponent<LocalToWorld>(entity);
-    (void)world_->AddComponent<TransformDirty>(entity);
+    EnsureDirty(*world_, entity);
 
     // Mint a fresh persistent identity. A random v4 GUID is correct here: it is
     // persisted on save and reused on load, never derived from path or order.
@@ -107,7 +127,7 @@ auto SceneWorld::CreateEntityWithId(duct::core::SceneEntityId id)
     auto entity = world_->CreateEntity();
     (void)world_->AddComponent<Transform>(entity);
     (void)world_->AddComponent<LocalToWorld>(entity);
-    (void)world_->AddComponent<TransformDirty>(entity);
+    EnsureDirty(*world_, entity);
     (void)world_->AddComponent<SceneId>(entity, SceneId{id});
     idToEntity_[id] = entity;
 

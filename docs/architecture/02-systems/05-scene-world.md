@@ -153,7 +153,11 @@ Component Children:
 
 **脏标记**：当 `LocalTransform` 被修改时，设置 `TransformDirty.value = true`。
 `TransformDirty` 是稳定运行时状态组件，不通过 add/remove 表示每帧 dirty 状态。
-`ComputeWorldTransforms` 只处理 `value == true` 的子树，并在计算后写回 `false`。
+`SceneWorld` 同步维护 runtime-only `TransformDirtyQueue`（vector + sparse set 去重），
+使 `ComputeWorldTransforms` 能按本帧实际 dirty entity 集合处理，而不是每帧全量扫描
+所有带 `TransformDirty` 的实体。没有 `SceneWorld` 队列的低层 ECS 测试/工具路径保留组件
+扫描 fallback。`ComputeWorldTransforms` 只处理 `value == true` 的子树，并在计算后写回
+`false`。
 
 ### Tag
 
@@ -271,11 +275,12 @@ Stage: PostUpdate
 Before: UpdateSpatialStructures, CullObjects
 
 依赖:
-  Reads: Transform, Parent
-  Writes: LocalToWorld, TransformDirty.value (清为 false)
+  Reads: Transform, Parent, Children
+  Writes: LocalToWorld, TransformDirty.value (清为 false), TransformDirtyQueue (消费并清空)
 
 逻辑:
-  1. 对每个 `TransformDirty.value == true` 的 Entity：
+  1. 从 `TransformDirtyQueue` 收集本帧 dirty Entity；没有队列时回退扫描 `TransformDirty`。
+  2. 对每个 `TransformDirty.value == true` 的 Entity：
      a. 从 LocalTransform 计算 localMatrix
      b. 如果有 Parent：localMatrix = parent.LocalToWorld * localMatrix
      c. 写入 LocalToWorld
@@ -1293,7 +1298,7 @@ SceneWorld:
 |------|------|
 | Loose Octree（松散八叉树） | 每个节点包围盒扩大 2 倍，减少物体跨节点概率；线性存储（Morton Code 排序）比指针树更 Cache 友好 |
 | 基于距离的 LOD | 简单高效，适合大多数物体；Screen-size-based 作为可选混合策略 |
-| Transform 脏标记传播 | 避免每帧遍历所有 Entity 重算 World Transform；只处理变更子树 |
+| Transform 脏标记传播 | SceneWorld 维护去重 dirty queue，避免每帧遍历所有 Entity 重算 World Transform；只处理变更子树 |
 | Octree 每帧重建 | 简化动态物体支持；静态场景可优化为增量更新 |
 | VisibilityState 通过 ECS Component 传递 | Future Scene-owned culling contract：Scene 将可见性结果写入 ECS Component，Scene Renderer 通过 ECS Query 读取。当前 renderer v0 使用独立 transient `RenderVisibility`。 |
 | Scene 作为空间查询的统一门面 | Scene 知道引擎中所有空间数据的存在（Octree、Physics World、Terrain、NavMesh）。通过委托而非复制来统一 API，保持子系统独立性的同时提供单一入口 |

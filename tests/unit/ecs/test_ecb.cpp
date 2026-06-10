@@ -15,6 +15,33 @@ struct Health {
     int hp = 100;
 };
 
+struct MoveTracked {
+    bool* movedFrom = nullptr;
+
+    explicit MoveTracked(bool* movedFlag = nullptr) : movedFrom(movedFlag) {}
+
+    MoveTracked(const MoveTracked&) = delete;
+    auto operator=(const MoveTracked&) -> MoveTracked& = delete;
+
+    MoveTracked(MoveTracked&& other) noexcept : movedFrom(other.movedFrom) {
+        if (other.movedFrom != nullptr) {
+            *other.movedFrom = true;
+        }
+        other.movedFrom = nullptr;
+    }
+
+    auto operator=(MoveTracked&& other) noexcept -> MoveTracked& {
+        if (this != &other) {
+            movedFrom = other.movedFrom;
+            if (other.movedFrom != nullptr) {
+                *other.movedFrom = true;
+            }
+            other.movedFrom = nullptr;
+        }
+        return *this;
+    }
+};
+
 // Test 1: CreateEntity via ECB
 TEST(Ecb, EcbCreateEntity) {
     World w;
@@ -215,7 +242,24 @@ TEST(Ecb, EcbOutOfRangeStreamReturnsError) {
     EXPECT_EQ(w.GetEntityCount(), 0u);
 }
 
-// Test 15: Playback aggregates multiple failures and reports a count; valid
+// Test 15: AddComponent validates the stream before it captures component
+// payload, so an invalid stream does not consume caller-owned state.
+TEST(Ecb, EcbAddComponentOutOfRangeStreamDoesNotMovePayload) {
+    World w;
+    auto e = w.CreateEntity();
+    ECB ecb(w, 1);
+
+    bool moved = false;
+    MoveTracked payload{&moved};
+    auto result = ecb.AddComponent(e, std::move(payload), 99);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_FALSE(moved);
+    EXPECT_TRUE(ecb.IsEmpty());
+}
+
+// Test 16: Playback aggregates multiple failures and reports a count; valid
 // commands in the same playback still apply.
 TEST(Ecb, EcbPlaybackAggregatesMultipleFailures) {
     World w;

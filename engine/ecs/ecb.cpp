@@ -35,11 +35,20 @@ auto ECB::DestroyEntity(EntityHandle entity, std::size_t streamIndex) -> Result<
     return Enqueue(streamIndex, std::move(command));
 }
 
-auto ECB::Enqueue(std::size_t streamIndex, Command&& command) -> Result<void> {
+auto ECB::ValidateStreamIndex(std::size_t streamIndex) const -> Result<void> {
     if (streamIndex >= impl_->streams.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ECB stream index is out of range");
     }
+    return Result<void>::Ok();
+}
+
+auto ECB::Enqueue(std::size_t streamIndex, Command&& command) -> Result<void> {
+    auto streamResult = ValidateStreamIndex(streamIndex);
+    if (streamResult.IsErr()) {
+        return streamResult;
+    }
+
     impl_->streams[streamIndex].push_back(std::move(command));
     return Result<void>::Ok();
 }

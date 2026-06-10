@@ -30,6 +30,40 @@ void MarkTransformClean(duct::ecs::World& world, duct::ecs::EntityHandle entity)
     }
 }
 
+auto CollectQueuedDirtyEntities(duct::ecs::World& world,
+                                std::vector<duct::ecs::EntityHandle>& dirtyEntities) -> bool {
+    auto queueResult = world.GetSingleton<TransformDirtyQueue>();
+    if (queueResult.IsErr()) {
+        return false;
+    }
+
+    auto& queue = queueResult.Unwrap().get();
+    dirtyEntities.reserve(queue.entities.size());
+    for (auto entity : queue.entities) {
+        if (world.IsEntityValid(entity) && IsTransformDirty(world, entity)) {
+            dirtyEntities.push_back(entity);
+        }
+    }
+
+    queue.entities.clear();
+    queue.queued.clear();
+    return true;
+}
+
+void CollectDirtyEntities(duct::ecs::World& world,
+                          std::vector<duct::ecs::EntityHandle>& dirtyEntities) {
+    if (CollectQueuedDirtyEntities(world, dirtyEntities)) {
+        return;
+    }
+
+    world.ForEachEntityWith<TransformDirty>(
+        [&](duct::ecs::EntityHandle entity, TransformDirty& dirty) {
+            if (dirty.value) {
+                dirtyEntities.push_back(entity);
+            }
+        });
+}
+
 void SetIdentityAndClearDirtySubtree(duct::ecs::World& world,
                                      duct::ecs::EntityHandle entity,
                                      std::vector<duct::ecs::EntityHandle>& path) {
@@ -111,27 +145,23 @@ ComputeWorldTransforms::ComputeWorldTransforms(duct::ecs::World& world)
     : duct::ecs::System(world) {}
 
 auto ComputeWorldTransforms::DeclareAccess() const -> duct::ecs::SystemAccess {
-    // Reads the local transform and hierarchy; writes the resolved world matrix
-    // and clears TransformDirty::value. TransformDirty is both read (to find
-    // roots) and written (state cleared), so it is declared as a write.
+    // Reads the local transform and hierarchy; consumes the dirty queue, writes
+    // the resolved world matrix, and clears TransformDirty::value.
     return duct::ecs::SystemAccess{}
         .Reads<Transform>()
         .Reads<Parent>()
         .Reads<Children>()
         .Writes<LocalToWorld>()
-        .Writes<TransformDirty>();
+        .Writes<TransformDirty>()
+        .WritesResource<TransformDirtyQueue>();
 }
 
 void ComputeWorldTransforms::OnUpdate() {
-    // 1. Collect all dirty entities. TransformDirty is stable component state;
-    // value=true marks entities that need propagation.
+    // 1. Collect all dirty entities from the scene dirty queue when present.
+    // Direct low-level ECS tests/worlds without SceneWorld still fall back to a
+    // component scan for compatibility.
     std::vector<duct::ecs::EntityHandle> dirtyEntities;
-    world_.ForEachEntityWith<TransformDirty>(
-        [&](duct::ecs::EntityHandle entity, TransformDirty& dirty) {
-            if (dirty.value) {
-                dirtyEntities.push_back(entity);
-            }
-        });
+    CollectDirtyEntities(world_, dirtyEntities);
 
     if (dirtyEntities.empty()) {
         return;

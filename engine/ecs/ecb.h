@@ -112,6 +112,7 @@ private:
         RemoveFn remove = nullptr;
     };
 
+    [[nodiscard]] auto ValidateStreamIndex(std::size_t streamIndex) const -> Result<void>;
     auto Enqueue(std::size_t streamIndex, Command&& command) -> Result<void>;
 
     class Impl;
@@ -124,6 +125,11 @@ template <typename T>
 auto ECB::AddComponent(EntityHandle entity, T&& component, std::size_t streamIndex)
     -> Result<void> {
     using DecayedT = std::decay_t<T>;
+
+    auto streamResult = ValidateStreamIndex(streamIndex);
+    if (streamResult.IsErr()) {
+        return streamResult;
+    }
 
     // Allocate a correctly-aligned blob and move-construct the component into it.
     void* raw = ::operator new(sizeof(DecayedT), std::align_val_t{alignof(DecayedT)});
