@@ -16,12 +16,13 @@
   - `type hash` 🟡 v0 — FNV-1a + 编译期解析 `__FUNCSIG__`,有 static_assert 自检(`reflection_registry.h:94-123`)。
   - `profiler` 🟢 — Tracy 封装,已接入 game_loop(此项无需动)。
 - 性能基准现状:唯一框架是自研 `bench_utils.h`(chrono 谐波,GTest 集成,`tests/benchmark/math/bench_utils.h`);**只有 math 有基准**;baseline 是一次性 markdown 表(`docs/benchmark/math-baseline.md`),**无机器可读输出、无回归门禁**;benchmark 编进 ctest 树(`tests/CMakeLists.txt:3`)。
-- **实测纠正(2026-06-11,曾误判)**:
-  - benchmark target **未挂任何有效 label**(`tests/benchmark/math/CMakeLists.txt` 的 `LABELS benchmark` 无消费方,grep 无命中)。
+- **实测纠正(2026-06-11,曾两次误判,已核对源文件)**:
+  - benchmark target **已挂 `benchmark` label**(`tests/benchmark/math/CMakeLists.txt:4,10,...` 6 处全传 `LABELS benchmark`),且 `duct_add_gtest` 确实把 LABELS 写进 `gtest_discover_tests(PROPERTIES ...)`(`cmake/DuctTests.cmake:41,43-46`)。**真正的问题不是 label 没挂,而是没有任何 preset / CI / 本地默认流去消费这个 label。**(早先 plan 写"未挂任何有效 label"是错的 —— grep 到无消费方就武断下结论,与本仓库要求"走完调用图"相悖。)
   - **CI 从不跑 benchmark**:`.github/workflows/ci.yml` 只跑 `-L unit` 与 `-L integration -LE "gpu|window|vulkan"`(`ci.yml:84,87,118,121,152,155`),benchmark 不带这些 label,天然漏掉。
-  - 但 **本地 `ctest --preset debug`(无 `-L` 过滤)会跑全部测试,含 benchmark** —— 本地全量跑会触发性能测试,慢。"从 ctest 分离"对本地是真需求,对 CI 无意义。
+  - 但 **本地 `ctest --preset debug`(无 `-L` 过滤)会跑全部测试,含 benchmark** —— 本地全量跑会触发性能测试,慢。"从默认流隔离"对本地是真需求,对 CI 无意义。
   - **现成范本**:`gpu` label 已用 test-preset 的 `filter.include.label` 做白名单隔离(`CMakePresets.json:360`)。benchmark 应复用同一范式,无需发明新机制。
   - **环境错配**:CI 全在 `ubuntu-latest`(gcc/clang),而 baseline 记的是 Windows MSVC / Ryzen 7700。GitHub 共享 runner 性能抖动大、型号不固定,**在 CI 上跑绝对 ns 数字做门禁不可靠**。
+  - **`testing-gates.md` 不存在**(fd 无命中)。约束 agent 默认验证行为的是 `AGENTS.md` 的 "Build & Test Commands" 段(`AGENTS.md:92` "Run all tests" = `ctest --preset debug`),所以隔离 benchmark **必须同步改 AGENTS,光改本 plan 无效**。
 
 ## 0.1 决策(已与所有者对齐)
 
@@ -42,95 +43,157 @@
 
 # 主线 A:性能基准体系(先行)
 
-> 终态:任何承重子系统都能用统一谐波写基准,产出机器可读 JSON;在本地基准机上与同环境 baseline 自动比对,超过相对回归阈值时本地门禁红灯;CI 只保证 benchmark 能编能跑并存趋势 artifact。
+> 终态:任何承重子系统都能用统一谐波写基准,每个 benchmark 进程产出自己的机器可读 JSON 并聚合;在本地基准机上与同 compatibility-key 的 baseline 自动比对,超过相对回归阈值时本地门禁红灯;CI 只保证 benchmark 能编能跑并存趋势 artifact。
 
-## A-Phase 1:基准 harness 工业化 + 用 label 白名单从本地 ctest 隔离
+## A-Phase 0:preset / AGENTS / 隔离契约更新(先立约,再写码)
 
-**问题**:本地 `ctest --preset debug`(无 `-L` 过滤)会跑全部测试含 benchmark,慢且无意义;结果只 printf,无法机器消费。(注:CI 用 label 白名单,本来就跑不到 benchmark,故此问题只针对本地。)
+**问题**(reviewer P0-2):约束 agent 默认验证行为的是 `AGENTS.md` 的 "Run all tests" 命令,不是本 plan。若只在本 plan 写 `-LE benchmark`,后续 agent 仍按 AGENTS 跑全量 preset,benchmark 照旧混进本地默认流。
 
 **做什么**:
-1. **复用现成 label 白名单范式,不发明新机制**。给所有 benchmark target 真正挂上 `benchmark` label(经 `duct_add_gtest` 的 `LABELS` 参数,`cmake/DuctTests.cmake:41` 已会写进 ctest 属性 —— 当前注释写了但需核实是否真生效)。本地全量跑改用 `ctest --preset debug -LE benchmark` 排除;跑基准用 `ctest --preset debug -L benchmark`。可选:加一个 `benchmark` test-preset 仿 `gpu` 的 `filter.include.label`(`CMakePresets.json:360` 范本)。
+1. 新增 test preset:`debug-no-benchmark` / `debug-nmake-no-benchmark`(默认验证用,语义 = 排除 `benchmark` label),以及 `debug-benchmark` / `release-benchmark`(仿 `gpu` 的 `filter.include.label` 白名单,`CMakePresets.json:360` 范本)。
+2. 同步改 `AGENTS.md` 的 "Build & Test Commands":把"Run all tests"和本地 NMake gate 命令换成排除 benchmark 的 preset。
+3. 把 benchmark 的 include/exclude 语义、何时跑/何时不跑,写进文档(`AGENTS.md` 或新建 `docs/engineering/testing-gates.md` —— 该文件当前不存在,需决定建立与否)。
+
+**产出/验收**:`AGENTS.md` 的默认测试命令不再触发 benchmark;新增 preset 可用。
+
+## A-Phase 1:label 生效证明 + per-target JSON 输出 + 聚合器
+
+**做什么**:
+1. **第一步是证明而非新建**(reviewer P0-1):先跑 `ctest --preset debug -N -L benchmark` 证明 6 个 benchmark 已能被 label 选中(label 已挂,见 §0)。**若已生效则无需碰 `duct_add_gtest`**;只有证明未生效才去修。核心工作量在 A-P0 的 preset / 默认流隔离,不在挂 label。
 2. 扩展 `bench_utils.h`(保留现有 `Measure<BatchCount>` 谐波,best/median/worst/checksum 已是良好基础):
    - 新增结构化结果收集:`BenchmarkCase{ name, group, ns_per_op(best/median/worst), ops_per_sec, iterations, checksum }`。
-   - 新增 JSON 输出器:跑完写 `build/<preset>/benchmark-results.json`,文件头含**环境指纹**(编译器+版本、预设、配置 Debug/Release、CPU 标识)。
-3. 提供统一收集入口,把所有 `BenchmarkCase` 汇总落 JSON。
+   - **每个 benchmark executable 写自己的 JSON**(reviewer P0-4):`build/<preset>/benchmark-results/<target>.json`。当前 6 个 benchmark 是独立 GTest 进程,CTest 并行跑时若写同一文件会互相覆盖,故必须 per-target。
+   - JSON 头含 `schemaVersion`(防后续工具升级时 baseline 解析漂移)+ 环境指纹(见 A-P2 拆分)。
+3. 新增聚合器 `tools/benchmark/collect_results.py`:把 `benchmark-results/<target>.json` 聚合成单个 `benchmark-results.json`,供门禁/artifact 消费。
 
-**产出/验收**:`ctest --preset debug -LE benchmark` 不跑性能测试;`-L benchmark` 能跑全部基准并产出带环境指纹的 `benchmark-results.json`;现有 6 个 math benchmark 迁到结构化输出且数值与旧 printf 一致。
+**产出/验收**:`-N -L benchmark` 列出全部 6 个 benchmark;`-L benchmark` 跑完每个 target 产出独立 JSON;聚合器产出统一 `benchmark-results.json`(含 schemaVersion);数值与旧 printf 一致。
 
-## A-Phase 2:baseline 快照管理 + 本机相对回归门禁
+## A-Phase 2:baseline 快照管理 + 本机相对回归门禁(显式 mismatch 策略)
 
 **做什么**:
-1. 定义 baseline JSON 格式(提交进仓库,`docs/benchmark/baselines/<os>-<compiler>-<config>.json`),**按环境分文件**,文件头写环境指纹。把现有 `math-baseline.md` 的数值迁成结构化 baseline(Windows/MSVC/Debug 那份)。
-2. 写比对工具(`tools/` 下,**用 Python** —— 与 archmap 工具链一致,`ci.yml` 已装 Python):读 `benchmark-results.json`,**只跟同指纹 baseline 比**;指纹不匹配则跳过门禁(只记录不红灯)。按 group/case 计算**相对回归比例**(非绝对值),超阈值退出码非零。阈值可配置、可按 case 覆盖:Debug 阈值宽(波动大,沿用 baseline 文档"Debug 只用于回归追踪"的立场),Release 收紧。
-3. 提供"刷新 baseline"命令(显式人工动作,带环境指纹校验,防止在错误机器上误刷)。
+1. baseline JSON 按 **compatibilityKey 分文件**(`docs/benchmark/baselines/<compatibilityKey>.json`)。把现有 `math-baseline.md` 数值迁成结构化 baseline。**指纹拆两层**(reviewer P0-3):
+   - `compatibilityKey`:os / compiler / config(Debug/Release)/ cpu-family / arch / SIMD feature set —— 决定能否比对。
+   - `metadata`:commit、dirty flag、compiler full version、CPU brand string、power profile、sample count、warmup count —— 只记录,不参与匹配。
+2. 比对工具(`tools/benchmark/`,**用 Python**,与 archmap 一致)**双模式,杜绝 silent fallback**(reviewer P0-3,呼应 AGENTS"禁止静默 fallback"):
+   - `--gate`:找不到兼容 baseline **直接红灯**,提示"需创建/刷新 baseline"。**不静默跳过。**
+   - `--trend-only`:允许跳过对比,但 JSON 里显式写 `comparisonStatus: "skipped_no_matching_baseline"`。
+   - 比的是**相对回归比例**(非绝对值)。阈值可配置、可按 case 覆盖:Debug 宽(沿用 baseline 文档"Debug 只用于回归追踪"),Release 收紧。
+3. "刷新 baseline"命令:显式人工动作,带 compatibilityKey 校验,防错机误刷。
 
-**产出/验收**:在本地基准机能复现"故意写慢一个 math 函数 → 门禁红灯";换台机器跑指纹不匹配 → 门禁自动跳过而非误报;baseline 刷新显式且带环境校验。
+**产出/验收**:本地基准机 `--gate` 能复现"故意写慢一个函数 → 红灯";换台机器 `--gate` 因无匹配 baseline 而**红灯并提示**(不是静默放行);`--trend-only` 在 JSON 标注 skipped 状态;刷新显式且带校验。
 
 ## A-Phase 3:CI 只做 benchmark 健康检查 + 趋势 artifact(不做绝对门禁)
 
 **问题**:CI 是 ubuntu 共享 runner,抖动大、与本地基准机环境不同,绝对数字门禁不可靠(见 §0 实测)。
 
-**做什么**:在 `ci.yml` 加一个 benchmark job(Linux,RelWithDebInfo/Release 预设):(a) `ctest -L benchmark` 确保 benchmark **能编译能跑通**(防 benchmark 代码腐烂);(b) 上传 `benchmark-results.json` 为 artifact 供人工看趋势。**不调用 A-P2 的门禁脚本卡数字**(或调用时因 Linux 指纹无匹配 baseline 而自动跳过)。
+**做什么**:在 `ci.yml` 加 benchmark job(Linux,RelWithDebInfo/Release 预设):(a) `ctest -L benchmark` 确保 benchmark **能编译能跑通**(防腐烂);(b) 跑聚合器产出 `benchmark-results.json` 上传为 artifact 供看趋势;(c) 比对脚本以 `--trend-only` 运行(Linux compatibilityKey 无匹配 baseline → 标注 skipped,不红灯)。**绝对数字不卡 CI。**
 
-**产出/验收**:PR 触发的 CI 能跑通 benchmark 并产出 artifact;benchmark 代码若编译失败/崩溃则 CI 红灯;但绝对性能数字不会让 CI 红灯。
+**产出/验收**:PR 触发 CI 能跑通 benchmark 并产出 artifact;benchmark 编译失败/崩溃 → CI 红灯;但绝对性能数字不会让 CI 红灯。
 
 ---
 
 # 主线 B:Core 地基扩展(benchmark 就绪后展开)
 
 > 终态:core 的非数学承重件从 v0/壳提升到工业级,且补齐工业引擎 core 通常具备的基础设施层。每件能力面落地即挂 benchmark(依赖主线 A)。
-> 排序原则:**先修补已存在的承重件(风险最高、上层已依赖),再扩展新能力面(风险递增)**。
+> 排序原则:**先立架构契约,再修补承重件,后扩展新能力面**。每个动 public 身份/生命周期边界的阶段,前置一个 architecture-doc 契约更新,避免实现先跑、契约后补。
 
-## B-Phase 1:Memory — allocation domain / tag / 泄漏报告(修补,最高优先)
+## B-Phase 0:Core memory / lifetime 契约更新(先改 doc,reviewer P0-6)
 
-**问题**:三个分配器把 `debugName` 直接丢弃,无法按域追踪内存,资源量上去后泄漏无抓手。这是诊断里点名的承重缺口。
+**问题**:`02-core-foundation.md:101,103` 明确写了 domain / leak-OOM 的**触发前置条件**("only after code needs distinct domains" / "only where ownership and shutdown phases are explicit")。B-P1 设为最高优先合理,但必须先在架构文档里声明"触发条件已满足"并固化契约,否则实现违反自己的架构 doc。
 
-**做什么**:
-1. 引入 **allocation domain/tag** 概念(枚举或 string-id;与 B-Phase 4 的 string-id 协调):`Allocate(size, align, domain, debugName)`,域是粗粒度类别(Render/Resource/Scene/Scratch/...)。
-2. `DefaultAllocator` 按域聚合统计:每域的 current/peak/count,可枚举导出。
-3. **泄漏报告**:Shutdown 时若某域仍有未释放分配,产出结构化报告(域、字节、count、debugName 列表),用 `Result`/日志暴露,不静默。
-4. 保持现有 `DUCT_NEW`/`DUCT_DELETE` 宏 ABI 不破坏(域可有默认值,旧调用点平滑迁移)。
-5. **挂 benchmark**(依赖 A):分配/释放吞吐、带域追踪 vs 不带的开销、多线程争用(DefaultAllocator 的 mutex 路径)。
+**做什么**:更新 `02-core-foundation.md` 与 `foundation-lifetime.md`(走 archmap 全流程),定义:allocator owner 是谁、domain taxonomy(粗粒度类别清单)、`Shutdown()`/`ReportLeaks()` 时机、OOM policy、tool-domain vs runtime-domain 边界。**关键约束**:`foundation-lifetime.md:88-89` 已规定可失败释放只在显式 `Shutdown()`/`Flush()` 返回 `Result`,**析构必须 no-fail/no-throw** —— B-P1 的泄漏报告必须服从这条。
 
-**为何先做**:已有上层在用默认分配器;域追踪是后续所有内存敏感子系统(GPU、resource、physics)定位问题的前置。
+## B-Phase 1:Memory — allocation domain + allocation record + 泄漏报告 + OOM policy(reviewer P0-5)
 
-## B-Phase 2:Scratch / Arena 分配器(修补缺口)
-
-**问题**:只有 per-frame LinearAllocator,无独立 scratch/临时 arena;JobContext 已预留 `scratchAllocator` 字段但全用默认(`job_system.cpp:342, 851`)。
+**问题**:三分配器丢弃 `debugName`,无域追踪,泄漏无抓手。但直接把 `Allocate` 签名改成 `Allocate(size, align, domain, debugName)` 会触碰**所有 allocator 子类 + 所有调用点 + virtual ABI**,原 plan 只提了 `DUCT_NEW` 宏迁移,遗漏了 virtual ABI、旧 API 兼容层、debugName 生命周期、Free 时元数据回收、OOM policy。
 
 **做什么**:
-1. 实现 scratch/arena 分配器(可嵌套 scope、RAII 回收),适配 per-worker 使用。
-2. 接上 `JobContext::scratchAllocator`(让预留字段变成真能力)。
-3. 挂 benchmark:scratch alloc/reset 吞吐 vs DefaultAllocator。
+1. **用 desc 结构体改 virtual API,旧签名做 inline adapter**(避免逐个调用点爆改):
+   ```cpp
+   struct AllocationDesc {
+       std::size_t size;
+       std::size_t alignment = 16;
+       AllocationDomain domain = AllocationDomain::General;
+       std::string_view debugName;
+   };
+   class Allocator {
+   public:
+       virtual void* Allocate(const AllocationDesc& desc) = 0;
+       virtual void Free(void* pointer) = 0;
+       virtual Result<AllocationReport> ReportLeaks() const = 0;
+   };
+   ```
+   旧 `Allocate(size, alignment, debugName)` 保留为 inline adapter,内部构造 `AllocationDesc`,domain 默认 `General` —— 旧调用点零改动平滑迁移。
+2. **debugName 生命周期**:明确 string 拷贝策略(`DefaultAllocator` 当前用 `unordered_map<void*, size_t>` 追踪;升级为 allocation record 时,debugName 要么要求 static 字符串、要么 intern 成 string-id(见 B-P5),**不得直接存悬空 `const char*`**)。
+3. `DefaultAllocator` 按域聚合:每域 current/peak/count,可枚举导出;Free 时回收 record。
+4. **泄漏报告走显式 Shutdown,不走析构**:`ReportLeaks()` / 显式 `Shutdown()` 返回 `Result<AllocationReport>`;析构只做 no-throw 的日志/断言(服从 `foundation-lifetime.md:89`)。
+5. **OOM policy**:显式定义(返回 `Result` 还是 `Fatal`?当前 `DefaultAllocator::Allocate` 是 `Fatal`,需在契约里固化或改为可选 policy)。
+6. **挂 benchmark**(依赖 A):分配/释放吞吐、带域 record vs 不带的开销、多线程争用(mutex 路径)。
 
-## B-Phase 3:Reflection — 从壳提到可用(修补)
+**为何先做**:上层已在用默认分配器;域追踪是后续所有内存敏感子系统(GPU、resource、physics)定位问题的前置。
 
-**问题**:reflection 能注册但无字段读写、无 enum 反射、hints 不执行;序列化是手写 marshal 而非反射驱动(`type_registry.h:74-112`)。
+## B-Phase 2:Scratch / Arena 分配器 + job 生命周期契约(reviewer P1-11)
+
+**问题**:只有 per-frame LinearAllocator,无独立 scratch arena;`JobContext::scratchAllocator` 字段预留但全用默认(`job_system.cpp:342,851`)。JobSystem contract 已规定 job body 不得让 frame-local/transient 指针逃逸超过 counter 生命周期。
 
 **做什么**:
-1. 给 `PropertyInfo` 补字段读写访问(基于 offset/size 的 typed get/set,或函数指针),让运行时能按属性读写组件。
-2. enum 反射注册(name↔value)。
-3. 让序列化逐步走向反射驱动(至少新类型可声明式注册而非手写 reader/writer),与 `serialization` 模块协调。
-4. 与 type hash 加固协调(见 B-Phase 6)。
-5. 挂 benchmark:反射驱动 marshal vs 手写 marshal 的吞吐对比(确保反射不带来不可接受的回归)。
+1. 实现 scratch/arena 分配器(可嵌套 scope、RAII 回收),适配 per-worker。
+2. 接上 `JobContext::scratchAllocator`,让预留字段变成真能力。
+3. **补 job 生命周期契约**(写进 job-system 文档):scratch 内存生命周期 = 当前 job callback / job batch,**默认不得跨 job 保存**;nested scope 只能在同 worker / same job 内释放;workerIndex 复用时必须 reset/check high-water;debug 模式 poison 已释放 scratch。
+4. 挂 benchmark:**nested scope、large transient、worker contention、reset cost**(不只 alloc/reset 吞吐)。
 
-## B-Phase 4:String-id / 稳定字符串(扩展能力面)
+## B-Phase 3:Type-id 稳定名 + Reflection 属性访问 + enum 元数据(reviewer P1-8 提前 type-id)
 
-**问题**:工业引擎 core 普遍需要 interned string-id(快速比较、稳定哈希、调试可还原),当前缺失;domain/tag、资源名、事件名都会用到。
+**问题**:reflection 能注册但无字段读写、无 enum 反射;type hash 跨编译器加固原在 B-P6 收尾。但反射属性路径、序列化 schema、editor inspector **都需要稳定类型名**,先立 type identity 才能避免二次迁移。故把 type-id 提前到这里。
 
-**做什么**:实现 string-id(哈希+interning 表,debug 下可反查原文),与 core/hash 协调(复用 FNV/已有 hash)。挂 benchmark:intern/比较/反查吞吐。
+**做什么(按 3a→3b→3c 子序)**:
+- **B-3a 稳定 type-id**:落地显式稳定名声明(`reflection_registry.h:94-123` 已规划 `DUCT_REFLECT_BEGIN_STABLE` 宏但未落地),需持久化的类型用硬编码稳定名而非依赖 `__FUNCSIG__` 解析。补跨编译器一致性测试。
+- **B-3b Reflection metadata**(editor/runtime 用,**不碰持久格式**):`PropertyInfo` 字段读写 —— offset/size 的 typed get/set **只作 POD/standard-layout 快路径**;`std::string`/vector/`ResourceRef`/`SceneEntityId`/enum flags/custom validated property **必须走 accessor function 或 registered codec**。enum name↔value 注册。hints/constraints 执行。
+- (序列化 schema 拆到 B-Phase 4,见下)
+- 挂 benchmark:反射属性 get/set vs 直接字段访问的吞吐。
 
-## B-Phase 5:Handle pool(扩展能力面)
+## B-Phase 4:Reflection-aware 序列化 pilot(reviewer P1-7,与 reflection 分层)
 
-**问题**:JobSystem 已自带 generation-slot 句柄(`job_system.cpp:296` Slot),但是私有实现;resource/scene/ecs 各自造句柄。工业 core 应有可复用的 generational handle pool。
+**问题**:原 plan 写"序列化逐步走向反射驱动",但 `identity-handles.md:80-87` 序列化边界规定:**长期持久格式只能保存 persistent IDs、纯数据字段、schema/format version**;runtime handle / borrowed pointer / cached handle / frame-local 地址**不得落盘**。直接让反射驱动序列化有把 runtime-only 字段误写进持久格式的风险。
 
-**做什么**:抽出通用 generational handle pool(index+generation,stale 检测),供多模块复用。**注意**:这是重构敏感项,需先确认各模块句柄语义可统一,不可统一则只提供组件不强制迁移(遵守规则 1 最小改动)。挂 benchmark:acquire/release/resolve 吞吐。
+**做什么**:把序列化与 reflection metadata **分层**,共享元数据但边界清晰:
+1. **Serialization schema** 独立于 editor metadata:字段稳定名、字段 ID、schema version、rename/migration、**可持久化类型白名单**。
+2. 反射驱动只作用于白名单内 POD 字段;`ResourceRef<T>` 只落 `assetId`(`identity-handles.md:84`),`EntityHandle` 不作持久引用(`:85-86`)。
+3. 先做一个 pilot 类型验证"editor 与 serialization 共享 metadata 但 runtime-only 字段不落盘",再推广。
+4. 挂 benchmark:反射驱动 marshal vs 手写 marshal 吞吐(确保无不可接受回归)。
 
-## B-Phase 6:Type-id 跨编译器加固(扩展能力面/收尾)
+## B-Phase 5:String-id(显式声明"非持久身份",reviewer P1-9)
 
-**问题**:type hash 依赖编译期解析编译器签名字符串,虽有 static_assert 自检,但长期持久化资产格式需要更强保证(`reflection_registry.h:94-123` 已规划 `DUCT_REFLECT_BEGIN_STABLE` 宏但未落地)。
+**问题**:string-id 用于 domain/tag、资源名、事件名。但 `identity-handles.md:91` 禁止 path hash / filename hash / VFS path / runtime handle 变成稳定身份。string-id **是 runtime lookup / debug symbol,不是 AssetId / SceneEntityId / persistent reference**,必须写死这条边界。
 
-**做什么**:落地显式稳定名声明机制(让需持久化的类型用硬编码稳定名而非依赖签名解析),与 reflection(B-Phase 3)统一。补跨编译器一致性测试。
+**做什么**:实现 string-id,契约明确:
+- **hash 位宽**:64-bit 起步,debug 下保留原文反查。
+- **collision policy**:debug assert + explicit error;release 至少能检测 intern table collision(不静默)。
+- **lifetime**:global / per-registry / frame-local intern table 三者分开。
+- **threading**:owner-thread / mutex / immutable snapshot 三选一明确声明,不让 worker 随便 intern。
+- **serialization**:落盘存原 string 或 stable GUID,**string-id 只做缓存字段**。
+- 挂 benchmark:intern / 比较 / 反查吞吐。
+
+## B-Phase 6:Generational pool primitive(先做 handle audit,reviewer P1-10)
+
+**问题**:不同 handle 已有不同 invalid 值与 owner registry —— `EntityHandle`/`ResourceHandle<T>` 用 `{index,generation}` 空值 `{0,0}`,RHI handle invalid index 是 `0xFFFFFFFF`(`identity-handles.md:49-53,68-73`)。`:76` 强调 runtime handle 只能经 owner registry 查询,调用方不得拆字段推断布局。做成"统一一切的薄 wrapper"会违反这条。
+
+**做什么**:**先 handle audit,再只提供底层 primitive,不强制迁移 public handle 类型**:
+1. audit:哪些模块只需 `GenerationalPool<T>` 复用、哪些必须保留自定义 encoding、generation wrap 怎么处理、stale handle 诊断怎么暴露、debug name/owner domain/leak report 如何接 memory domain。
+2. 线程安全由 owner registry 保证,**pool 默认不自称 thread-safe**。
+3. 交付物标成"底层 generational pool primitive",ECS/RHI/resource 的 public handle 类型**不强制迁移**(遵守 AGENTS 规则 1 最小改动)。
+4. 挂 benchmark:acquire/release/resolve 吞吐。
+
+## B-Phase 7:Core backlog 拆分计划(暂不做但已登记,reviewer P1-12)
+
+**问题**:本 macro plan 聚焦 memory/reflection/string-id/handle/type-id,但 Core Foundation 还含 VFS / logging / config-CVar / time / diagnostics,且 `02-core-foundation.md` 已注明 VFS 是 owner-thread v0 无内部同步、Architecture Gap Audit P2 把 logging/VFS/path/time 列为后续 hardening。不登记会让人误以为 core 工业化已全覆盖。
+
+**做什么**:在本 plan 登记"暂不做但已知"的 Core backlog,各自待另开 plan:
+- **VFS**:canonical virtual path、case policy、symlink policy、mtime/hash policy。
+- **Time split**:steady time / game time / simulation fixed step / frame delta。
+- **Logging diagnostics**:async sink、ring buffer、category filter、crash/minidump 前置接口。
+- **CVar/config snapshot**:worker read-only snapshot,避免热路径锁。
+- **Allocator-aware containers / STL adapter**:memory domain(B-P1)落地后必然需要。
 
 ---
 
@@ -138,14 +201,18 @@
 
 ```
 时间线 →
-A-P1 harness+label隔离 ──► A-P2 baseline+本机门禁 ──► A-P3 CI健康检查(可选)
-                              │
-                              ▼ (本机门禁就绪后,每个 B 阶段落地即挂基准)
-B-P1 memory域/泄漏 ─► B-P2 scratch/arena ─► B-P3 reflection ─► B-P4 string-id ─► B-P5 handle pool ─► B-P6 type-id加固
+A0 preset/AGENTS隔离契约 ─► A1 label证明+per-target JSON+聚合 ─► A2 baseline schema+gate/trend双模式 ─► A3 CI健康检查+artifact
+                                                                      │
+                                                                      ▼ (本机 --gate 就绪后,每个 B 阶段落地即挂基准)
+B0 memory/lifetime契约更新 ─► B1 memory域+record+泄漏+OOM ─► B2 scratch/arena+job生命周期 ─► B3 type-id+reflection属性+enum ─► B4 reflection-aware序列化pilot ─► B5 string-id(非持久身份) ─► B6 generational pool(先audit) ─► B7 core backlog拆分
 ```
 
-- **硬依赖**:B 全线挂 benchmark 依赖 A-P2 门禁就绪。所以 A-P1+A-P2 必须先完成。
-- **软依赖**:B-P1(domain)与 B-P4(string-id)在 tag 表示上协调;B-P3(reflection)与 B-P6(type-id)在类型稳定名上协调;B-P2(scratch)与 jobs 的 `scratchAllocator` 字段对接。
+- **硬依赖**:
+  - A1 的隔离生效依赖 A0 改了 AGENTS/preset(否则 agent 默认流仍跑 benchmark)。
+  - B 全线挂 benchmark 依赖 A2 `--gate` 就绪。所以 A0+A1+A2 必须先完成。
+  - 每个动 public 身份/生命周期的 B 阶段依赖其前置契约 doc:B1←B0;B4/B5/B6 ← `identity-handles.md` 既有边界(无需新建,但实现须服从)。
+- **软依赖**:B1(domain)与 B5(string-id)在 debugName intern 上协调;B3(type-id)是 B4(序列化 schema)的前置;B2(scratch)对接 jobs 的 `scratchAllocator`。
+- **顺序变更说明**(相对初版):type-id 从末尾 B-P6 提前到 B3(reviewer P1-8,身份要先立);reflection 拆成 metadata(B3)与序列化 schema(B4)两层(reviewer P1-7);新增 A0 契约前置(P0-2)、B0 契约前置(P0-6)、B7 backlog 登记(P1-12)。
 - **network 地基**:本计划**不含**。它在金字塔更上层(L12 幽灵),且 memory 域、handle pool、string-id 这些 core 件是它的前置。待 B 主线推进后另开计划。
 
 # 非目标
@@ -159,8 +226,8 @@ B-P1 memory域/泄漏 ─► B-P2 scratch/arena ─► B-P3 reflection ─► B-
 # 每阶段统一验收清单
 
 每个 Phase 落地为 batch spec 后,完成定义为:
-1. 公共 API 配单元测试,热路径 API 配 benchmark 并入对应环境的 baseline。
-2. `tools/run_with_watchdog.ps1` 包裹的 nmake 预设:configure + build + `ctest -LE benchmark` 全绿。
+1. 公共 API 配单元测试,热路径 API 配 benchmark 并入对应 compatibilityKey 的 baseline。
+2. `tools/run_with_watchdog.ps1` 包裹的 nmake 预设:configure + build + `ctest --preset debug-nmake-no-benchmark` 全绿(A0 后;A0 前仍用现命令)。
 3. 涉及架构 front-matter 的走 archmap 全流程。
-4. 在本地基准机跑 `ctest -L benchmark` + A-P2 门禁脚本,对新增基准项无意外相对回归。
+4. 在本地基准机跑 `ctest -L benchmark` + A-P2 比对脚本 `--gate`,对新增基准项无意外相对回归。
 5. 文档更新:受影响模块的架构文档 + 本计划进度勾选。
