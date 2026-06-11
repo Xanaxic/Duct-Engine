@@ -22,7 +22,10 @@
   - 但 **本地 `ctest --preset debug`(无 `-L` 过滤)会跑全部测试,含 benchmark** —— 本地全量跑会触发性能测试,慢。"从默认流隔离"对本地是真需求,对 CI 无意义。
   - **现成范本**:`gpu` label 已用 test-preset 的 `filter.include.label` 做白名单隔离(`CMakePresets.json:360`)。benchmark 应复用同一范式,无需发明新机制。
   - **环境错配**:CI 全在 `ubuntu-latest`(gcc/clang),而 baseline 记的是 Windows MSVC / Ryzen 7700。GitHub 共享 runner 性能抖动大、型号不固定,**在 CI 上跑绝对 ns 数字做门禁不可靠**。
-  - **`testing-gates.md` 不存在**(fd 无命中)。约束 agent 默认验证行为的是 `AGENTS.md` 的 "Build & Test Commands" 段(`AGENTS.md:92` "Run all tests" = `ctest --preset debug`),所以隔离 benchmark **必须同步改 AGENTS,光改本 plan 无效**。
+  - **权威 gate contract 是 `docs/architecture/05-infrastructure/testing-gates.md`**(已存在,6297 字节,front-matter `id: testing-gates`,自述 ":22 This document is the gate contract";`28-testing.md` 把 exact gates / GPU-window opt-in / golden image / perf gate policy 都委托给它)。**不新建 `docs/engineering/testing-gates.md`**,否则会造出第二份 gate policy 与之漂移。(早先 plan 写"该文件不存在"是错的 —— 当时用了环境里不存在的 `fd` 命令,把 `command not found` 的空输出误读成"文件不存在";已用 `ls` 核实。教训:工具空输出先确认工具本身可用,再下事实结论。)
+  - 该 contract 的 **§Performance Gates(:108-121)已把本计划 A 主线要落地的清单列为 planned**:fixed runner hardware、baseline artifacts、threshold policy per benchmark、noise handling、machine-readable collection、review workflow。A 主线 = 把这个 planned 章节做成 implemented。§Anti-Shortcut(:138)"Do not treat benchmark output as a performance gate without a baseline and threshold" 直接背书 A-P2 的 `--gate`。
+  - reviewer 第 3 点属实:`:37-38` ASan/UBSan 与 TSan 是 **required CI gate,只跑 unit + non-GPU integration**,benchmark 不应进 sanitizer/TSan。
+  - 约束 agent 默认验证行为的还有 `AGENTS.md` 的 "Build & Test Commands"(`AGENTS.md:92` "Run all tests" = `ctest --preset debug`),所以隔离 benchmark **必须同步改 AGENTS + CMakePresets + testing-gates.md 三处,光改本 plan 无效**。
 
 ## 0.1 决策(已与所有者对齐)
 
@@ -37,7 +40,8 @@
 - 不做 shortcut 架构(规则 4):需要真概念就实现真地基或先报缺口,不用 magic constant/path hash 顶替。
 - 新增公共 API 必配单元测试;**热路径 API 必配 benchmark**(本计划让这条从口号变成可执行门禁)。
 - 改 `docs/architecture/**` front-matter 时走 archmap 流程(check/generate/check --generated/pytest/git diff --check)。
-- 每个 batch 落地后用 `tools/run_with_watchdog.ps1` 包裹的 nmake 预设构建+ctest 验证后才算完成。
+- **gate 契约的唯一事实源是 `docs/architecture/05-infrastructure/testing-gates.md`**;任何对默认/opt-in/perf gate 的改动都改它,不另起文档。
+- 每个 batch 落地后用 `tools/run_with_watchdog.ps1` 包裹的 nmake 预设构建+ctest 验证后才算完成(A0 后默认用 `debug-nmake-no-benchmark`)。
 
 ---
 
@@ -45,16 +49,24 @@
 
 > 终态:任何承重子系统都能用统一谐波写基准,每个 benchmark 进程产出自己的机器可读 JSON 并聚合;在本地基准机上与同 compatibility-key 的 baseline 自动比对,超过相对回归阈值时本地门禁红灯;CI 只保证 benchmark 能编能跑并存趋势 artifact。
 
-## A-Phase 0:preset / AGENTS / 隔离契约更新(先立约,再写码)
+## A-Phase 0:preset / AGENTS / testing-gates 契约更新(先立约,再写码)
 
-**问题**(reviewer P0-2):约束 agent 默认验证行为的是 `AGENTS.md` 的 "Run all tests" 命令,不是本 plan。若只在本 plan 写 `-LE benchmark`,后续 agent 仍按 AGENTS 跑全量 preset,benchmark 照旧混进本地默认流。
+**问题**(reviewer P0-2):约束 agent 默认验证行为的是 `AGENTS.md` 的 "Run all tests" 命令和**已存在的权威 gate contract** `docs/architecture/05-infrastructure/testing-gates.md`。若只在本 plan 写排除 benchmark,后续 agent 仍按 AGENTS / testing-gates 跑全量,benchmark 照旧混进默认流。该 contract 的 §Performance Gates 已把 perf gate 列为 planned —— A 主线正是把它转 implemented。
 
-**做什么**:
-1. 新增 test preset:`debug-no-benchmark` / `debug-nmake-no-benchmark`(默认验证用,语义 = 排除 `benchmark` label),以及 `debug-benchmark` / `release-benchmark`(仿 `gpu` 的 `filter.include.label` 白名单,`CMakePresets.json:360` 范本)。
-2. 同步改 `AGENTS.md` 的 "Build & Test Commands":把"Run all tests"和本地 NMake gate 命令换成排除 benchmark 的 preset。
-3. 把 benchmark 的 include/exclude 语义、何时跑/何时不跑,写进文档(`AGENTS.md` 或新建 `docs/engineering/testing-gates.md` —— 该文件当前不存在,需决定建立与否)。
+**做什么**(三处同步改,不新建第二份 gate 文档):
+1. **CMakePresets.json 新增 4 个 test preset**,字段写死(仿现有 `gpu` 白名单 `CMakePresets.json:360`,agent 照抄即可):
+   - `debug-no-benchmark` / `debug-nmake-no-benchmark`(默认验证用,排除 benchmark):
+     ```json
+     "filter": { "exclude": { "label": "benchmark" } }
+     ```
+   - `debug-benchmark` / `release-benchmark`(只跑 benchmark):
+     ```json
+     "filter": { "include": { "label": "benchmark" } }
+     ```
+2. **改 `AGENTS.md` "Build & Test Commands"**:把 "Run all tests" 和本地 NMake gate 换成排除 benchmark 的 preset(`debug-no-benchmark` / `debug-nmake-no-benchmark`)。
+3. **更新 `docs/architecture/05-infrastructure/testing-gates.md`**(走 archmap;它是 gate contract 的事实源):在 §Current Local Gates 写明默认本地 gate 用 no-benchmark preset、benchmark 是独立 opt-in gate(类比现有 GPU opt-in 段);§Performance Gates 从 planned 推进时同步该章节。
 
-**产出/验收**:`AGENTS.md` 的默认测试命令不再触发 benchmark;新增 preset 可用。
+**产出/验收**:`AGENTS.md` + `testing-gates.md` 默认测试命令不再触发 benchmark;4 个新 preset 可用;无第二份 gate policy 文档。
 
 ## A-Phase 1:label 生效证明 + per-target JSON 输出 + 聚合器
 
@@ -88,7 +100,9 @@
 
 **做什么**:在 `ci.yml` 加 benchmark job(Linux,RelWithDebInfo/Release 预设):(a) `ctest -L benchmark` 确保 benchmark **能编译能跑通**(防腐烂);(b) 跑聚合器产出 `benchmark-results.json` 上传为 artifact 供看趋势;(c) 比对脚本以 `--trend-only` 运行(Linux compatibilityKey 无匹配 baseline → 标注 skipped,不红灯)。**绝对数字不卡 CI。**
 
-**产出/验收**:PR 触发 CI 能跑通 benchmark 并产出 artifact;benchmark 编译失败/崩溃 → CI 红灯;但绝对性能数字不会让 CI 红灯。
+**与 sanitizer 隔离**(reviewer P0-3):benchmark health job **独立于 ASan/UBSan 与 TSan job**;sanitizer/TSan 仍只跑 unit + non-GPU integration(`testing-gates.md:37-38` required gate 现状),**不进 benchmark** —— sanitizer 下性能数字无意义且可能极慢。benchmark job 只用 Release/RelWithDebInfo,目的仅验证 benchmark 可编译、可运行、可产出 JSON。
+
+**产出/验收**:PR 触发 CI 能跑通 benchmark 并产出 artifact;benchmark 编译失败/崩溃 → CI 红灯;绝对性能数字不让 CI 红灯;sanitizer/TSan job 不含 benchmark。
 
 ---
 
@@ -229,5 +243,10 @@ B0 memory/lifetime契约更新 ─► B1 memory域+record+泄漏+OOM ─► B2 s
 1. 公共 API 配单元测试,热路径 API 配 benchmark 并入对应 compatibilityKey 的 baseline。
 2. `tools/run_with_watchdog.ps1` 包裹的 nmake 预设:configure + build + `ctest --preset debug-nmake-no-benchmark` 全绿(A0 后;A0 前仍用现命令)。
 3. 涉及架构 front-matter 的走 archmap 全流程。
-4. 在本地基准机跑 `ctest -L benchmark` + A-P2 比对脚本 `--gate`,对新增基准项无意外相对回归。
+4. 在本地基准机跑真正的门禁 preset + 比对脚本(**门禁优先 Release/RelWithDebInfo,Debug 数字只当趋势参考**):
+   ```powershell
+   .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
+   python tools/benchmark/compare_results.py --gate <results> <baseline>
+   ```
+   对新增基准项无意外相对回归。
 5. 文档更新:受影响模块的架构文档 + 本计划进度勾选。
