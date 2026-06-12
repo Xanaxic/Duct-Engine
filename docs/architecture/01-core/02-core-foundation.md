@@ -124,7 +124,9 @@ incomplete. B1 will extend it according to the following contract summary:
 - **OOM policy (B1):** Core allocator OOM calls `Fatal` (non-recoverable). This is the fixed
   contract, not a silent fallback.
 - **debugName (B1):** `AllocationDesc::debugName` must be backed by a static-lifetime string at
-  call sites. No dangling `const char*` in allocation records. Intern mechanism deferred to B5.
+  call sites. No dangling `std::string_view` or `const char*` in allocation records. It is
+  runtime-only diagnostic text: do not serialize it, persist it, or treat it as identity (see
+  `identity-handles.md §序列化边界`). Intern mechanism deferred to B5.
 
 ## 设计决策
 
