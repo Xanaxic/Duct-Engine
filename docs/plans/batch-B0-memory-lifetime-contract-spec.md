@@ -1,35 +1,34 @@
 <!-- markdownlint-configure-file {"MD024": false, "MD031": false, "MD032": false, "MD036": false, "MD040": false, "MD060": false} -->
 
-# Batch B0 — Core memory / lifetime 契约更新(先改 doc,后实现)
+# Batch B0 — Core memory / lifetime 契约核对(非重写;契约多已存在)
 
 > 文档性质:可分发给次级模型(Sonnet 4.6)执行的任务计划(execution spec)。
 > 创建日期:2026-06-12
 > 上游路线图:`docs/plans/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 B0)。
 > 宏观依据:`core-foundation-and-benchmark-macro-plan.md` 主线 B-Phase 0。
-> **前置条件:无代码前置。** 但 B1(memory 实现)硬依赖本批次产出的契约。**B0 必须先于 B1。**
-> 本批次目标:在架构文档里**声明** allocation domain / leak / OOM 契约 —— allocator owner、domain
-> taxonomy、`Shutdown()`/`ReportLeaks()` 时机、OOM policy、tool-domain vs runtime-domain 边界。
+> **前置条件:无代码前置。** 但 B1(memory 实现)硬依赖本批次核对后的契约状态。**B0 必须先于 B1。**
+> 本批次目标:核对当前架构文档中已经存在的 allocation domain / leak / OOM 契约,标注差距,
+> 只在发现真实 drift 时做最小文档修正。禁止把本批次当成"从零新增/重写 memory contract"。
 >
-> **本批次只改文档,不写任何 C++ 代码。** 这是有意的:`02-core-foundation.md:101,103` 明确写了 domain /
-> leak-OOM 的**触发前置条件**("only after code needs distinct domains" / "only where ownership and
-> shutdown phases are explicit")。B1 实现前必须先在架构 doc 里声明"触发条件已满足"并固化契约,否则
-> 实现会违反自己的架构 doc(reviewer P0-6)。
+> **本批次只改文档,不写任何 C++ 代码。** 当前 repo 已经在 `foundation-lifetime.md:96-210`
+> 落有 `Memory Domain & Leak/OOM Contract`,并在 `02-core-foundation.md:101,103` 标出
+> "Trigger condition met" 和 "Implementation is B1"。B0 的职责是确认这些事实没有漂移,
+> 不是重复铺一份合同。
 
 ---
 
 ## 0. 范围
 
-### 0.1 范围内(只动文档)
+### 0.1 范围内(只动文档,优先核对)
 
 - `docs/architecture/01-core/02-core-foundation.md`:
-  - 把 §Planned Work 里 `:101` "Add allocator domain policy only after code needs distinct domains" 和
-    `:103` "Add leak/OOM reporting only where ownership and shutdown phases are explicit" 这两条,从
-    "planned 触发条件"推进为"触发条件已满足 → 进入 B1 实现",并指向新契约段。
-  - 在 §当前 v0 或新增 §Memory Contract 段,声明 domain taxonomy、allocator owner、leak/OOM policy 摘要,
-    详细规则放 `foundation-lifetime.md`(避免 02 总入口变臃肿,符合 `:112` "Lifetime is split out")。
+  - 核对 §当前 v0 Memory 行、§Planned Work `:101` / `:103`、§Memory Contract 是否仍准确表达:
+    contract 已声明,实现仍是 B1。
+  - 仅当发现漂移时最小修正措辞;不得新增第二套 memory contract 段。
 - `docs/architecture/01-core/foundation-lifetime.md`:
-  - 新增 §Memory Domain & Leak/OOM Contract 段,定义完整规则(domain 清单、Shutdown/ReportLeaks 时机、
-    OOM policy、debugName 生命周期约束、tool vs runtime domain)。
+  - 核对既有 §Memory Domain & Leak/OOM Contract 是否覆盖 domain 清单、Shutdown/ReportLeaks 时机、
+    OOM policy、debugName 生命周期约束、tool vs runtime domain。
+  - 仅当发现遗漏/矛盾时在原段内最小补充;不得重排或重写整段。
   - 服从既有 §Shutdown 规则 `:88-89`:可失败释放只在显式 `Shutdown()`/`Flush()`/`Unload()` 返 `Result`;
     **析构必须 no-fail、no-throw**。新契约里的 `ReportLeaks()` 必须服从这条。
 - archmap 全流程(若动 front-matter)。
@@ -61,10 +60,10 @@
 
 ### 1.2 完成后报告
 
-- 被改文件清单(应只有 2 个 .md,+ 若 front-matter 改了则有 archmap 生成物)。
-- 两份 doc 新增/修改段落的 diff 摘要。
+- 被改文件清单(理想情况下只有 0-2 个架构 .md;若 front-matter 改了则有 archmap 生成物)。
+- 核对结论与必要 diff 摘要。若无架构 doc 改动,明确说明"现有契约无 drift,无需修改"。
 - archmap 全流程命令输出(若动 front-matter);若未动 front-matter,明确说明并贴 `git diff` 证明。
-- 一致性声明:新契约与现有 `allocator.h` 三纯虚 + 三子类**不矛盾**(B0 是"声明 B1 要做什么",不是描述现状;
+- 一致性声明:当前契约与现有 `allocator.h` 三纯虚 + 三子类**不矛盾**(B0 是"核对 B1 要做什么",不是描述现状;
   要在 doc 里明确标 status 为 planned/target,不能把未实现的说成 implemented)。
 - 声明:未写任何 C++ 代码。
 
@@ -72,7 +71,7 @@
 
 ## 2. 反捷径护栏(本批次专属)
 
-1. **不许把未实现说成已实现。** B0 是契约声明,实现在 B1。doc 里 domain/leak/OOM 必须明确标
+1. **不许把未实现说成已实现。** B0 是契约核对,实现在 B1。doc 里 domain/leak/OOM 必须明确标
    "target / planned for B1",不能写成 "Core 已支持 allocation domain"。否则
    `CODEBASE_REALITY.md` 的"文档画的比代码多"陷阱重演(违反 AGENTS 开头警告"Do not trust phase claims
    as implemented contract")。
@@ -84,7 +83,7 @@
    文本。契约里要把"domain(强类型枚举,少量固定类别)"和"debugName(自由文本,调试用)"分清,别混成
    一个开放 string —— 那是把身份语义稀释成捷径(OVR-000 反捷径)。
 4. **debugName 生命周期必须在契约里写死,不留给 B1 临场决定。** 选项:要求 static 字符串 / 或 intern 成
-   string-id(B5)。B0 必须明确声明"B1 不得直接存悬空 `const char*`"(macro plan B-P1.2)。这是契约决策,
+   string-id(B5)。B0 必须明确声明"B1 不得直接存悬空 `std::string_view` 或 `const char*`"(macro plan B-P1.2)。这是契约决策,
    不是实现细节。
 5. **不许新建第三份文档。** macro plan §0.2:gate/契约单一事实源原则。memory 契约进 02 +
    foundation-lifetime,不另起 `memory-contract.md`。
@@ -93,9 +92,10 @@
 
 ---
 
-## 3. 契约内容(B0 必须在 doc 里定义清楚的条目)
+## 3. 契约核对清单(B0 必须确认 doc 已定义清楚的条目)
 
-> 以下是 doc 必须覆盖的**决策点清单**。每条都要给出明确结论(不是"待定"),因为 B1 要照着实现。
+> 以下是现有 doc 必须覆盖的**决策点清单**。每条都要有明确结论(不是"待定"),因为 B1 要照着实现。
+> 若当前 doc 已覆盖,记录为"已满足";若缺失或漂移,只在原有段落内最小补齐。
 
 ### 3.1 Allocation domain taxonomy(强类型,粗粒度)
 
@@ -138,7 +138,7 @@
 
 ### 3.5 debugName 生命周期约束
 
-- 写死:B1 的 `AllocationDesc::debugName` **不得**以悬空 `const char*` 形式长期存储。
+- 写死:B1 的 `AllocationDesc::debugName` 是 `std::string_view`,**不得**长期存储悬空 view 或 raw pointer。
 - 给结论:要么 (a) 要求传入 static-lifetime 字符串、要么 (b) intern 成 string-id(B5,届时协调)。
 - B0 选其一作为契约;若选 (b),注明"intern 机制在 B5,B1 先用 (a) 过渡且不得让悬空指针进 record"。
 
@@ -156,17 +156,17 @@
 
 ### 4.1 `02-core-foundation.md`
 
-- front-matter(`:1-15`):`standards` 块当前有 `result-error-handling: implements` 等。**评估是否需要
+- front-matter(`:1-15`):`standards` 块当前有 `result-error-handling: implements` 等。**只在发现真实缺口时评估是否需要
   新增 memory-domain 相关 standard 项。** 若架构 doc 体系里没有对应 standard id,**不要凭空造** ——
   优先不动 front-matter(纯加 prose),在报告说明。
-- §Planned Work(`:99-103`):改写 `:101`、`:103` 两条,标"触发条件已满足,契约见 foundation-lifetime
+- §Planned Work(`:99-103`):确认 `:101`、`:103` 两条已标"触发条件已满足,契约见 foundation-lifetime
   §Memory Domain & Leak/OOM Contract,实现为 B1"。
-- §当前 v0 表(`:42` Memory 行):补一句指向新契约,但**状态仍标 v0**(实现没动)。
+- §当前 v0 表(`:42` Memory 行):确认 Memory 行仍标 **v0** 且指向既有契约(实现没动)。
 
 ### 4.2 `foundation-lifetime.md`
 
-- 新增 §Memory Domain & Leak/OOM Contract(放在 §Shutdown 规则之后,逻辑上承接)。
-- 内容 = §3.1–3.5 全部决策,明确标 status(target for B1)。
+- 核对既有 §Memory Domain & Leak/OOM Contract(位于 §Shutdown 规则之后,逻辑上承接)。
+- 内容必须覆盖 §3.1–3.5 全部决策,明确标 status(target for B1)。
 - 显式引用本文件 §Shutdown 规则 `:88-89` 作为 leak/OOM 形态的约束来源。
 
 ---
@@ -194,10 +194,10 @@ git diff --check
 - [ ] §3.2 owner/生命周期:DefaultAllocator / LinearAllocator / tool-domain 边界已声明。
 - [ ] §3.3 leak 报告:`ReportLeaks()`/`Shutdown()` 返 `Result<AllocationReport>`;析构 no-throw(服从 `:88-89`)。
 - [ ] §3.4 OOM policy:已拍板(Fatal 固化 或 可选 policy),无"待定"。
-- [ ] §3.5 debugName 生命周期:已写死约束,禁悬空 `const char*`。
-- [ ] 所有新契约条目明确标 status(target/planned for B1),**无一处把未实现写成 implemented**。
+- [ ] §3.5 debugName 生命周期:已写死约束,禁悬空 `std::string_view` / `const char*`。
+- [ ] 所有契约条目明确标 status(target/planned for B1),**无一处把未实现写成 implemented**。
 - [ ] 契约与现有 `allocator.h` 三纯虚 + 三子类不矛盾(B0 描述目标,不谎报现状)。
-- [ ] 仅改 2 份既有 doc,无第三份新文档。
+- [ ] 最多只改 2 份既有 architecture doc;若无需改动,报告核对结论即可。无第三份新文档。
 - [ ] `git diff`:未碰任何 .cpp/.h;若动 front-matter 则 archmap 全流程绿,否则证明未动。
 
 ## 7. 完成定义(DoD)
