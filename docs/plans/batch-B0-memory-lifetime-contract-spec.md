@@ -4,7 +4,7 @@
 
 > 文档性质:可分发给次级模型(Sonnet 4.6)执行的任务计划(execution spec)。
 > 创建日期:2026-06-12
-> 上游路线图:`docs/implementation/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 B0)。
+> 上游路线图:`docs/plans/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 B0)。
 > 宏观依据:`core-foundation-and-benchmark-macro-plan.md` 主线 B-Phase 0。
 > **前置条件:无代码前置。** 但 B1(memory 实现)硬依赖本批次产出的契约。**B0 必须先于 B1。**
 > 本批次目标:在架构文档里**声明** allocation domain / leak / OOM 契约 —— allocator owner、domain

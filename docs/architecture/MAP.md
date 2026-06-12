@@ -265,6 +265,7 @@ flowchart TB
   m_editor_app --> m_core
   m_editor_app --> m_application
   m_editor_app --> m_editor
+  m_editor_app --> m_imgui_backend
   m_localization --> m_resource
   m_localization --> m_runtime_ui
   m_networking --> m_ecs
@@ -287,7 +288,7 @@ flowchart TB
   class m_core v0
   click m_core "01-core/02-core-foundation.md" "Core Foundation"
   class m_error_policy v0
-  click m_error_policy "05-infrastructure/error-policy.md" "Error Policy"
+  click m_error_policy "01-core/error-policy.md" "Error Policy"
   class m_foundation_lifetime v0
   click m_foundation_lifetime "01-core/foundation-lifetime.md" "Foundation Lifetime"
   class m_identity_handles v0
@@ -297,13 +298,13 @@ flowchart TB
   class m_platform v0
   click m_platform "01-core/01-platform.md" "Platform"
   class m_threading_model v0
-  click m_threading_model "05-infrastructure/threading-model.md" "Threading Model"
+  click m_threading_model "01-core/threading-model.md" "Threading Model"
   class m_descriptor_bindless planned
   click m_descriptor_bindless "01-core/03e-descriptor-bindless.md" "Descriptor And Bindless"
   class m_frame_resources_sync planned
   click m_frame_resources_sync "01-core/03h-frame-resources-sync.md" "Frame Resources And Sync"
   class m_gpu_feature_profile v0
-  click m_gpu_feature_profile "05-infrastructure/gpu-feature-profile.md" "GPU Feature Profile"
+  click m_gpu_feature_profile "02-systems/gpu-feature-profile.md" "GPU Feature Profile"
   class m_gpu_memory planned
   click m_gpu_memory "01-core/03g-gpu-memory.md" "GPU Memory"
   class m_gpu_resource_bridge v0
@@ -355,7 +356,7 @@ flowchart TB
   class m_audio planned
   click m_audio "02-systems/09-audio.md" "Audio"
   class m_imgui_backend v0
-  click m_imgui_backend "05-infrastructure/imgui-backend.md" "ImGui Backend"
+  click m_imgui_backend "04-editor/imgui-backend.md" "ImGui Backend"
   class m_ocean planned
   click m_ocean "03-world/18-ocean.md" "Ocean"
   class m_pcg planned
@@ -365,17 +366,17 @@ flowchart TB
   class m_weather planned
   click m_weather "03-world/31-weather.md" "Weather"
   class m_editor_widgets v0
-  click m_editor_widgets "05-infrastructure/editor-widgets.md" "Editor Widgets"
+  click m_editor_widgets "04-editor/editor-widgets.md" "Editor Widgets"
   class m_scripting planned
   click m_scripting "04-editor/10-scripting.md" "Scripting"
   class m_editor_ui v0
-  click m_editor_ui "05-infrastructure/editor-ui.md" "Editor UI"
+  click m_editor_ui "04-editor/editor-ui.md" "Editor UI"
   class m_runtime_ui planned
   click m_runtime_ui "02-systems/13-runtime-ui.md" "Runtime UI"
   class m_blueprint planned
   click m_blueprint "04-editor/21-blueprint.md" "Blueprint"
   class m_editor_framework v0
-  click m_editor_framework "05-infrastructure/editor-framework.md" "Editor Framework"
+  click m_editor_framework "04-editor/editor-framework.md" "Editor Framework"
   class m_material_editor planned
   click m_material_editor "04-editor/20-material-editor.md" "Material Editor"
   class m_editor v0
@@ -407,15 +408,15 @@ flowchart TB
 | id | layer | title | status | targets | doc | depends_on |
 | --- | --- | --- | --- | --- | --- | --- |
 | core | L0 | Core Foundation | v0 | duct_core | [01-core/02-core-foundation.md](01-core/02-core-foundation.md) |  |
-| error-policy | L0 | Error Policy | v0 |  | [05-infrastructure/error-policy.md](05-infrastructure/error-policy.md) | core |
+| error-policy | L0 | Error Policy | v0 |  | [01-core/error-policy.md](01-core/error-policy.md) | core |
 | foundation-lifetime | L0 | Foundation Lifetime | v0 |  | [01-core/foundation-lifetime.md](01-core/foundation-lifetime.md) | core |
 | identity-handles | L0 | Identity And Handles | v0 |  | [01-core/identity-handles.md](01-core/identity-handles.md) | core, foundation-lifetime |
 | job-system | L1 | Job System | v0 | duct_jobs | [01-core/job-system.md](01-core/job-system.md) | core |
 | platform | L1 | Platform | v0 | duct_platform | [01-core/01-platform.md](01-core/01-platform.md) | core |
-| threading-model | L1 | Threading Model | v0 |  | [05-infrastructure/threading-model.md](05-infrastructure/threading-model.md) | core, foundation-lifetime, job-system |
+| threading-model | L1 | Threading Model | v0 |  | [01-core/threading-model.md](01-core/threading-model.md) | core, foundation-lifetime, job-system |
 | descriptor-bindless | L2 | Descriptor And Bindless | planned |  | [01-core/03e-descriptor-bindless.md](01-core/03e-descriptor-bindless.md) | core, rendering-rhi, gpu-feature-profile |
 | frame-resources-sync | L2 | Frame Resources And Sync | planned |  | [01-core/03h-frame-resources-sync.md](01-core/03h-frame-resources-sync.md) | core, rendering-rhi, gpu-feature-profile |
-| gpu-feature-profile | L2 | GPU Feature Profile | v0 |  | [05-infrastructure/gpu-feature-profile.md](05-infrastructure/gpu-feature-profile.md) | rendering-rhi |
+| gpu-feature-profile | L2 | GPU Feature Profile | v0 |  | [02-systems/gpu-feature-profile.md](02-systems/gpu-feature-profile.md) | rendering-rhi |
 | gpu-memory | L2 | GPU Memory | planned |  | [01-core/03g-gpu-memory.md](01-core/03g-gpu-memory.md) | core, rendering-rhi, gpu-feature-profile |
 | gpu-resource-bridge | L2 | GPU Resource Bridge | v0 | duct_gpu_bridge | [01-core/03b-gpu-resource-bridge.md](01-core/03b-gpu-resource-bridge.md) | core, rendering-rhi |
 | pipeline-cache | L2 | Pipeline Cache | planned |  | [01-core/03f-pipeline-cache.md](01-core/03f-pipeline-cache.md) | core, rendering-rhi, gpu-feature-profile |
@@ -441,24 +442,24 @@ flowchart TB
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
 | audio | L7 | Audio | planned |  | [02-systems/09-audio.md](02-systems/09-audio.md) | ecs, resource, scene |
-| imgui-backend | L7 | ImGui Backend | v0 | duct_imgui_backend | [05-infrastructure/imgui-backend.md](05-infrastructure/imgui-backend.md) | core, rendering-rhi, platform |
+| imgui-backend | L7 | ImGui Backend | v0 | duct_imgui_backend | [04-editor/imgui-backend.md](04-editor/imgui-backend.md) | core, rendering-rhi, platform |
 | ocean | L7 | Ocean | planned |  | [03-world/18-ocean.md](03-world/18-ocean.md) | rendering-rhi, scene, terrain |
 | pcg | L7 | PCG | planned |  | [03-world/19-pcg.md](03-world/19-pcg.md) | ecs, scene, resource, terrain |
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |
 | weather | L7 | Weather | planned |  | [03-world/31-weather.md](03-world/31-weather.md) | core, rendering-rhi, ecs, resource |
-| editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [05-infrastructure/editor-widgets.md](05-infrastructure/editor-widgets.md) | core, imgui-backend |
+| editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-backend |
 | scripting | L8 | Scripting | planned |  | [04-editor/10-scripting.md](04-editor/10-scripting.md) | core, ecs |
-| editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [05-infrastructure/editor-ui.md](05-infrastructure/editor-ui.md) | core, editor-widgets |
+| editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [04-editor/editor-ui.md](04-editor/editor-ui.md) | core, editor-widgets |
 | runtime-ui | L9 | Runtime UI | planned |  | [02-systems/13-runtime-ui.md](02-systems/13-runtime-ui.md) | rendering-rhi, ecs |
 | blueprint | L10 | Blueprint | planned |  | [04-editor/21-blueprint.md](04-editor/21-blueprint.md) | ecs, scripting, serialization |
-| editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [05-infrastructure/editor-framework.md](05-infrastructure/editor-framework.md) | core, editor-ui, ecs, scene, resource |
+| editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-ui, ecs, scene, resource |
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
 | editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor |
+| editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor, imgui-backend |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | planned |  | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | ecs, serialization |
 | testing | L12 | Testing | v0 |  | [05-infrastructure/28-testing.md](05-infrastructure/28-testing.md) | build-system |

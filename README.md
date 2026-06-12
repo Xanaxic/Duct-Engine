@@ -36,7 +36,7 @@ Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的�
   - `duct_scene_renderer` v0：PBR 光照骨架、场景输出管线
   - `duct_postprocess` v0：后处理管线骨架
   - `duct_camera` v0：ECS Camera 组件与系统
-- ✅ Foundation industrialization batches（见 `docs/maintenance/foundation-batches/`）：
+- ✅ Foundation industrialization batches：
   - Batch 0-2：验证基础设施、内存安全门禁、身份地基
   - Batch 3 / 3b：资源与并发契约、最小 GPU deferred retirement
   - Batch 4：交换链鲁棒性（SUBOPTIMAL / FIFO fallback / frame-slot 对账）
@@ -84,7 +84,7 @@ Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的�
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
-- 序列化 type hash 仍依赖编译器字符串格式（已有编译期护栏，尚未引入显式稳定名宏）；二进制格式 v2 已使用 CRC-32 校验并拒绝 v1 additive 文件。当前限制见 `docs/architecture/IMPLEMENTATION_STATUS.md`，后续缺口以 `docs/maintenance/industrialization-gap-register.md` 为准。
+- 序列化 type hash 仍依赖编译器字符串格式（已有编译期护栏，尚未引入显式稳定名宏）；二进制格式 v2 已使用 CRC-32 校验并拒绝 v1 additive 文件。当前限制见 `docs/architecture/IMPLEMENTATION_STATUS.md`，后续缺口以 `docs/plans/industrialization-gap-register.md` 为准。
 
 ## Agent 代码准则
 
@@ -207,4 +207,4 @@ docs/          架构与实施文档
 
 ## 下一步
 
-Phase 0、Phase 2 核心骨架和 foundation batches 0-4 已完成主要地基加固。下一阶段重点：补跑 GPU/window validation，并按 `docs/maintenance/industrialization-gap-register.md` 继续推进后续架构缺口（Frame Graph 编译器、异步资源、bindless / descriptor、GPU 上传 / allocator 等）和 Scene Renderer、资源管线、编辑器工具等上层功能。
+Phase 0、Phase 2 核心骨架和 foundation batches 0-4 已完成主要地基加固。下一阶段重点：补跑 GPU/window validation，并按 `docs/plans/industrialization-gap-register.md` 继续推进后续架构缺口（Frame Graph 编译器、异步资源、bindless / descriptor、GPU 上传 / allocator 等）和 Scene Renderer、资源管线、编辑器工具等上层功能。

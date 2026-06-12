@@ -15,7 +15,7 @@
   - `reflection` 🟠 壳 — 能注册组件类型+属性元数据,但无字段读写、无 enum 反射、hints 存而不执行(`type_registry.h:74-112`)。
   - `type hash` 🟡 v0 — FNV-1a + 编译期解析 `__FUNCSIG__`,有 static_assert 自检(`reflection_registry.h:94-123`)。
   - `profiler` 🟢 — Tracy 封装,已接入 game_loop(此项无需动)。
-- 性能基准现状:唯一框架是自研 `bench_utils.h`(chrono 谐波,GTest 集成,`tests/benchmark/math/bench_utils.h`);**只有 math 有基准**;baseline 是一次性 markdown 表(`docs/benchmark/math-baseline.md`),**无机器可读输出、无回归门禁**;benchmark 编进 ctest 树(`tests/CMakeLists.txt:3`)。
+- 性能基准现状:唯一框架是自研 `bench_utils.h`(chrono 谐波,GTest 集成,`tests/benchmark/math/bench_utils.h`);**只有 math 有基准**;baseline 是一次性 markdown 表(`docs/reference/benchmark/math-baseline.md`),**无机器可读输出、无回归门禁**;benchmark 编进 ctest 树(`tests/CMakeLists.txt:3`)。
 - **实测纠正(2026-06-11,曾两次误判,已核对源文件)**:
   - benchmark target **已挂 `benchmark` label**(`tests/benchmark/math/CMakeLists.txt:4,10,...` 6 处全传 `LABELS benchmark`),且 `duct_add_gtest` 确实把 LABELS 写进 `gtest_discover_tests(PROPERTIES ...)`(`cmake/DuctTests.cmake:41,43-46`)。**真正的问题不是 label 没挂,而是没有任何 preset / CI / 本地默认流去消费这个 label。**(早先 plan 写"未挂任何有效 label"是错的 —— grep 到无消费方就武断下结论,与本仓库要求"走完调用图"相悖。)
   - **CI 从不跑 benchmark**:`.github/workflows/ci.yml` 只跑 `-L unit` 与 `-L integration -LE "gpu|window|vulkan"`(`ci.yml:84,87,118,121,152,155`),benchmark 不带这些 label,天然漏掉。
@@ -83,7 +83,7 @@
 ## A-Phase 2:baseline 快照管理 + 本机相对回归门禁(显式 mismatch 策略)
 
 **做什么**:
-1. baseline JSON 按 **compatibilityKey 分文件**(`docs/benchmark/baselines/<compatibilityKey>.json`)。把现有 `math-baseline.md` 数值迁成结构化 baseline。**指纹拆两层**(reviewer P0-3):
+1. baseline JSON 按 **compatibilityKey 分文件**(`docs/reference/benchmark/baselines/<compatibilityKey>.json`)。把现有 `math-baseline.md` 数值迁成结构化 baseline。**指纹拆两层**(reviewer P0-3):
    - `compatibilityKey`:os / compiler / config(Debug/Release)/ cpu-family / arch / SIMD feature set —— 决定能否比对。
    - `metadata`:commit、dirty flag、compiler full version、CPU brand string、power profile、sample count、warmup count —— 只记录,不参与匹配。
 2. 比对工具(`tools/benchmark/`,**用 Python**,与 archmap 一致)**双模式,杜绝 silent fallback**(reviewer P0-3,呼应 AGENTS"禁止静默 fallback"):
@@ -283,7 +283,7 @@ compatibilityKey baseline、`--gate`/`--trend-only` 门禁),**无需重新发明
    .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset release-vcpkg-nmake
    .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
    python tools/benchmark/collect_results.py --input-dir build/release-nmake/benchmark-results --output build/release-nmake/benchmark-results.json
-   python tools/benchmark/compare_results.py --gate --results build/release-nmake/benchmark-results.json --baseline-dir docs/benchmark/baselines
+   python tools/benchmark/compare_results.py --gate --results build/release-nmake/benchmark-results.json --baseline-dir docs/reference/benchmark/baselines
    ```
    对新增基准项无意外相对回归。(CLI 形式以 `batch-A2` spec §5.1 为准:`--gate --results <file> --baseline-dir <dir>`。)
 5. 文档更新:受影响模块的架构文档 + 本计划进度勾选。

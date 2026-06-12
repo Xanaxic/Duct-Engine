@@ -4,8 +4,8 @@
 
 > 文档性质:可分发给次级模型(Sonnet 4.6)执行的任务计划(execution spec)。
 > 创建日期:2026-06-12
-> 上游路线图:`docs/implementation/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 A0)。
-> 宏观依据:`docs/implementation/core-foundation-and-benchmark-macro-plan.md` 主线 A-Phase 0。
+> 上游路线图:`docs/plans/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 A0)。
+> 宏观依据:`docs/plans/core-foundation-and-benchmark-macro-plan.md` 主线 A-Phase 0。
 > **前置条件:无。这是整条 A/B 路线的起点,唯一零依赖、可立刻执行的 batch。**
 > 本批次目标:让 benchmark 从"默认本地全量测试流"里隔离出去 —— 但**只改契约/配置,不写任何 C++ 代码**。
 > 终态:默认测试命令(AGENTS 文档 + 本地 NMake gate)不再触发 6 个 benchmark target;benchmark 变成
@@ -58,7 +58,7 @@
 ### 1.1 必读(开工前)
 
 1. `AGENTS.md` —— 尤其 "Command Execution Rules"、"Build & Test Commands"、"Architecture Doc Changes (archmap)"。
-2. `docs/implementation/core-foundation-and-benchmark-macro-plan.md` §0、§0.1、§0.2、A-Phase 0。
+2. `docs/plans/core-foundation-and-benchmark-macro-plan.md` §0、§0.1、§0.2、A-Phase 0。
 3. `docs/architecture/05-infrastructure/testing-gates.md` 全文(它是 gate 契约事实源;找 §Current Local Gates、§Performance Gates、§Anti-Shortcut)。
 4. `CMakePresets.json` 现有 `testPresets` 数组(本 spec §4 给出锚点行号)与现有 `debug-gpu` test preset(白名单范式样板)。
 5. 本文档。

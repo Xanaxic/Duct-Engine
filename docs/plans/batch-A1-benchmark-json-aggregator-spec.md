@@ -4,7 +4,7 @@
 
 > 文档性质:可分发给次级模型(Sonnet 4.6)执行的任务计划(execution spec)。
 > 创建日期:2026-06-12
-> 上游路线图:`docs/implementation/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 A1)。
+> 上游路线图:`docs/plans/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 A1)。
 > 宏观依据:`core-foundation-and-benchmark-macro-plan.md` 主线 A-Phase 1。
 > **前置条件:Batch A0 已验收通过**(4 个 benchmark preset 存在;benchmark 已从默认流隔离)。
 > 这是硬依赖:A1 的 JSON 输出落在 `build/<preset>/benchmark-results/`,靠 A0 的 preset 驱动。

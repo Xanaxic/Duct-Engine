@@ -25,7 +25,7 @@ Platform 层是引擎最低层，所有其他模块通过它访问 OS 能力。�
 
 ## 依赖
 
-- `05-infrastructure/error-policy.md` — `Result<T>` 返回类型、`DUCT_ASSERT`/`DUCT_VERIFY` 宏、错误处理合约
+- `01-core/error-policy.md` — `Result<T>` 返回类型、`DUCT_ASSERT`/`DUCT_VERIFY` 宏、错误处理合约
 - 外部依赖：SDL3
 
 ---
@@ -1146,7 +1146,7 @@ Platform::Shutdown() → void:
 
 ## 错误处理策略
 
-按照 `05-infrastructure/error-policy.md` 规范，Platform 层错误处理遵循以下合约：
+按照 `01-core/error-policy.md` 规范，Platform 层错误处理遵循以下合约：
 
 | 场景 | 处理 |
 |------|------|

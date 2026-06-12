@@ -4,7 +4,7 @@
 
 > 文档性质：可分发给次级模型执行的任务计划（execution spec）。
 > 创建日期：2026-06-05
-> 上游路线图：`docs/implementation/job-system-scheduler-foundation-plan.md`（本 spec 是其 Batch 3）。
+> 上游路线图：`docs/plans/job-system-scheduler-foundation-plan.md`（本 spec 是其 Batch 3）。
 > **前置条件：Batch 1（`duct_jobs v0`）已验收通过。** 不依赖 Batch 2（工具进程自持 JobSystem）。
 > 本批次目标：把 `duct_jobs` 接到一个**真实、离线、低风险**的负载上——`asset_importer` 的批处理——
 > 用 `ParallelFor` 并行化，并以**顺序版 vs 并行版逐位对拍**证明正确性。这是 `duct_jobs` 的第一个真实调用者。
@@ -40,12 +40,14 @@
 ### 2.1 必读
 
 1. `AGENTS.md`
-2. `docs/implementation/batch-1-duct-jobs-v0-spec.md`（`JobSystem`/`ParallelFor` API）
+2. `docs/architecture/01-core/job-system.md`（`JobSystem`/`ParallelFor` 当前契约）
 3. 现有代码：`tools/asset_importer/CMakeLists.txt`、`mesh_import.{h,cpp}`、`assimp_mesh_import.{h,cpp}`、
    `texture_decode.{h,cpp}`、`main.cpp`
 4. 本文档
 
-### 2.2 完成后报告：同 Batch 1 §1.2，外加"并行版与顺序版对拍结果"。
+### 2.2 完成后报告
+
+列出实现改动、验证命令与结果，并额外给出"并行版与顺序版对拍结果"。
 
 ### 2.3 必须停止升级
 

@@ -4,7 +4,7 @@
 
 > 文档性质:可分发给次级模型(Sonnet 4.6)执行的任务计划(execution spec)。
 > 创建日期:2026-06-12
-> 上游路线图:`docs/implementation/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 A3)。
+> 上游路线图:`docs/plans/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 A3)。
 > 宏观依据:`core-foundation-and-benchmark-macro-plan.md` 主线 A-Phase 3。
 > **前置条件:Batch A0 + A1 + A2 已验收通过。** A3 在 CI 调 A1 的聚合器 + A2 的 `compare_results.py
 > --trend-only`,并依赖 A2 的退出码契约(A2 §5.2)。**硬依赖。**
@@ -190,7 +190,7 @@
         run: |
           python tools/benchmark/compare_results.py --trend-only \
             --results      build/linux-clang-release/benchmark-results.json \
-            --baseline-dir docs/benchmark/baselines \
+            --baseline-dir docs/reference/benchmark/baselines \
             --output       build/linux-clang-release/compare-report.json
 
       - name: Upload benchmark trend artifact

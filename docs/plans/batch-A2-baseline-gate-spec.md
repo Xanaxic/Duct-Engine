@@ -4,7 +4,7 @@
 
 > 文档性质:可分发给次级模型(Sonnet 4.6)执行的任务计划(execution spec)。
 > 创建日期:2026-06-12
-> 上游路线图:`docs/implementation/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 A2)。
+> 上游路线图:`docs/plans/core-foundation-and-benchmark-batch-breakdown.md`(本 spec 是其 A2)。
 > 宏观依据:`core-foundation-and-benchmark-macro-plan.md` 主线 A-Phase 2。
 > **前置条件:Batch A0 + A1 已验收通过。** A2 消费 A1 产出的 `benchmark-results.json`(聚合格式)与
 > per-target JSON 里的 `environment` 块。**这是硬依赖** —— A2 的 compatibilityKey 直接从 A1 的
@@ -21,8 +21,8 @@
 
 ### 0.1 范围内
 
-- 定义 **baseline JSON 格式**,按 `compatibilityKey` 分文件:`docs/benchmark/baselines/<compatibilityKey>.json`。
-- 把现有 `docs/benchmark/math-baseline.md` 的数值**迁成结构化 baseline**(至少有明确数字的项;`TBD` 项不迁)。
+- 定义 **baseline JSON 格式**,按 `compatibilityKey` 分文件:`docs/reference/benchmark/baselines/<compatibilityKey>.json`。
+- 把现有 `docs/reference/benchmark/math-baseline.md` 的数值**迁成结构化 baseline**(至少有明确数字的项;`TBD` 项不迁)。
 - 新增 `tools/benchmark/compare_results.py`:
   - `--gate` 模式:找不到兼容 baseline → **非零退出 + 红灯**,提示需创建/刷新 baseline。
   - `--trend-only` 模式:无匹配 baseline → 退出 0,但在输出 JSON 里显式写
@@ -57,7 +57,7 @@
    `testing-gates.md:138` Anti-Shortcut)。
 4. **A1 产出物**:`batch-A1-benchmark-json-aggregator-spec.md` §4.3(per-target JSON schema)+ §5.1
    (聚合 `benchmark-results.json` 格式)。A2 的输入契约就是这两个。
-5. `docs/benchmark/math-baseline.md`(全文,迁移源)。
+5. `docs/reference/benchmark/math-baseline.md`(全文,迁移源)。
 6. `tools/archmap/`(Python 风格样板:`from __future__ import annotations`、type hints、`argparse` CLI、
    `pyproject.toml` 打包、`tests/` 用 pytest)。
 7. 现有 SIMD 检测:`engine/core/math/simd.h:98` `DetectBackend()` + `:18` `BackendName()`(A1 已用它**强制
@@ -116,7 +116,7 @@
 
 **compatibilityKey 的字符串形式**:把上述按固定顺序拼成稳定字符串,如
 `windows-msvc-Debug-amd-zen4-x64-SSE4_1`。这个字符串就是 baseline 文件名:
-`docs/benchmark/baselines/windows-msvc-Debug-amd-zen4-x64-SSE4_1.json`。
+`docs/reference/benchmark/baselines/windows-msvc-Debug-amd-zen4-x64-SSE4_1.json`。
 
 > 顺序与分隔符固定,不能依赖 dict 遍历顺序(Python dict 有序但要显式按固定 key 列表拼,防将来字段增减乱序)。
 
@@ -290,13 +290,13 @@ A1 schema v1(§4.3)已把 compatibilityKey 所需维度全部产出,A2 **只读�
 # 门禁(本地基准机) —— 路径 = release-vcpkg-nmake 的 binaryDir build/release-nmake(见 A0 §0.1 映射表)
 python tools/benchmark/compare_results.py --gate \
     --results  build/release-nmake/benchmark-results.json \
-    --baseline-dir docs/benchmark/baselines \
+    --baseline-dir docs/reference/benchmark/baselines \
     [--output compare-report.json]
 
 # 趋势(CI / 非基准机)
 python tools/benchmark/compare_results.py --trend-only \
     --results  build/.../benchmark-results.json \
-    --baseline-dir docs/benchmark/baselines \
+    --baseline-dir docs/reference/benchmark/baselines \
     --output compare-report.json
 ```
 
@@ -333,7 +333,7 @@ python tools/benchmark/compare_results.py --trend-only \
 ```bash
 python tools/benchmark/refresh_baseline.py \
     --results build/release-nmake/benchmark-results.json \
-    --baseline-dir docs/benchmark/baselines \
+    --baseline-dir docs/reference/benchmark/baselines \
     --confirm
 ```
 
@@ -370,7 +370,7 @@ python tools/benchmark/refresh_baseline.py \
 - [ ] `sampleCount`/`warmupCount` 按 case 读自 A1 的 `case.batchCount`/`case.warmupIterations`(无顶层 run 块),A2 未自行推算。
 - [ ] 比的是相对比例,代码里无绝对 ns 硬编码阈值。
 - [ ] Python 测试覆盖上述路径(含 unmatched 红灯),pytest 绿。
-- [ ] `git diff`:只动 `tools/benchmark/*` + 新增 `docs/benchmark/baselines/*`;未碰 C++ / CI / A1 schema /
+- [ ] `git diff`:只动 `tools/benchmark/*` + 新增 `docs/reference/benchmark/baselines/*`;未碰 C++ / CI / A1 schema /
       `math-baseline.md` 删除。
 
 ## 9. 完成定义(DoD)

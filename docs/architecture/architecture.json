@@ -28,7 +28,7 @@
       "title": "Error Policy",
       "status": "v0",
       "cmake_targets": [],
-      "doc": "05-infrastructure/error-policy.md",
+      "doc": "01-core/error-policy.md",
       "depends_on": [
         "core"
       ],
@@ -133,7 +133,7 @@
       "title": "Threading Model",
       "status": "v0",
       "cmake_targets": [],
-      "doc": "05-infrastructure/threading-model.md",
+      "doc": "01-core/threading-model.md",
       "depends_on": [
         "core",
         "foundation-lifetime",
@@ -207,7 +207,7 @@
       "title": "GPU Feature Profile",
       "status": "v0",
       "cmake_targets": [],
-      "doc": "05-infrastructure/gpu-feature-profile.md",
+      "doc": "02-systems/gpu-feature-profile.md",
       "depends_on": [
         "rendering-rhi"
       ],
@@ -821,7 +821,7 @@
       "cmake_targets": [
         "duct_imgui_backend"
       ],
-      "doc": "05-infrastructure/imgui-backend.md",
+      "doc": "04-editor/imgui-backend.md",
       "depends_on": [
         "core",
         "rendering-rhi",
@@ -936,7 +936,7 @@
       "cmake_targets": [
         "duct_editor_widgets"
       ],
-      "doc": "05-infrastructure/editor-widgets.md",
+      "doc": "04-editor/editor-widgets.md",
       "depends_on": [
         "core",
         "imgui-backend"
@@ -980,7 +980,7 @@
       "cmake_targets": [
         "duct_editor_ui"
       ],
-      "doc": "05-infrastructure/editor-ui.md",
+      "doc": "04-editor/editor-ui.md",
       "depends_on": [
         "core",
         "editor-widgets"
@@ -1046,7 +1046,7 @@
       "cmake_targets": [
         "duct_editor_framework"
       ],
-      "doc": "05-infrastructure/editor-framework.md",
+      "doc": "04-editor/editor-framework.md",
       "depends_on": [
         "core",
         "editor-ui",
@@ -1228,7 +1228,8 @@
       "depends_on": [
         "core",
         "application",
-        "editor"
+        "editor",
+        "imgui-backend"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -2244,6 +2245,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-app",
+      "to": "imgui-backend",
+      "kind": "depends_on"
+    },
+    {
       "from": "localization",
       "to": "resource",
       "kind": "depends_on"
@@ -2405,13 +2411,5 @@
       "tools-cli"
     ]
   },
-  "violations_at_generation": [
-    {
-      "rule_id": "cmake-parity-missing",
-      "severity": "error",
-      "module_id": "editor-app",
-      "message": "editor-app: CMake links 'imgui-backend' but front-matter omits it",
-      "fix_hint": "Add it to depends_on"
-    }
-  ]
+  "violations_at_generation": []
 }

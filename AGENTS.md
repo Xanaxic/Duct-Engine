@@ -22,6 +22,7 @@ Before writing any code in this repo, read in order:
 3. Relevant module doc(s) under `docs/architecture/` — template: 职责 → 依赖 → 模块划分 → 接口 → 设计决策
 4. `docs/engineering/agent-coding-guidelines.md` — universal coding rules
 5. `docs/engineering/project-coding-overrides.md` — project-specific overrides (if non-empty)
+6. `docs/README.md` — 文档分类规范(新建 / 输出任何文档前必读;决定文档放哪个目录、怎么命名)
 
 ## Command Execution Rules
 

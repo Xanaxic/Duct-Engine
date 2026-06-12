@@ -4,9 +4,9 @@ layer: 12
 title: Editor App
 status: v0
 path: editor-app/app/
-group: editor-ui
+group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, application, editor]
+depends_on: [core, application, editor, imgui-backend]
 standards:
   layer-discipline: implements
   result-error-handling: implements

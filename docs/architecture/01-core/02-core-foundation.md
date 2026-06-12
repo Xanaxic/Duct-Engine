@@ -29,7 +29,7 @@ execution are split into dedicated docs so this file stays readable.
 ## 依赖
 
 - No module dependency. Core is the root engine library.
-- `05-infrastructure/error-policy.md` describes the error handling policy implemented by Core.
+- `01-core/error-policy.md` describes the error handling policy implemented by Core.
 - `foundation-lifetime.md` describes ownership, borrowed views, shutdown, and GPU retirement language.
 - `identity-handles.md` describes persistent ID and runtime handle boundaries.
 - `job-system.md` describes the planned worker execution system; it is not currently a `duct_core` API.
@@ -138,4 +138,4 @@ incomplete. B1 will extend it according to the following contract summary:
 ## 被依赖
 
 - All engine modules use Core values, math, identity, error, and utility APIs.
-- `05-infrastructure/error-policy.md`, `foundation-lifetime.md`, and `identity-handles.md` constrain how Core concepts are used.
+- `01-core/error-policy.md`, `foundation-lifetime.md`, and `identity-handles.md` constrain how Core concepts are used.

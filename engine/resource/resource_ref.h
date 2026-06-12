@@ -27,7 +27,7 @@ namespace duct::resource {
 //
 // Future work: splitting ResourceRef into a pure-data AssetRef (assetId only,
 // serializable) and a resolved handle type is tracked as a DEFER item in the
-// tech-debt plan (docs/maintenance/tech-debt-remediation-plan.md §A3).
+// active industrialization gap register (docs/plans/industrialization-gap-register.md IG-007).
 
 template <typename T> struct ResourceRef {
     duct::core::AssetId assetId{};

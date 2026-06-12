@@ -85,7 +85,7 @@ reflection 属性元数据的注册器在 `engine/core/reflection/type_registry.
 
 | 子项 | 改动 | 说明 |
 |------|------|------|
-| A2.1 | `docs/benchmark/baselines/<compatibilityKey>.json` | baseline 按 compatibilityKey 分文件;把 `math-baseline.md` 数值迁成结构化。指纹拆两层:`compatibilityKey`(os/compiler/config/cpu-family/arch/SIMD,决定能否比对)+ `metadata`(commit/dirty/full version/cpu brand/power/sample/warmup,只记录不匹配)。 |
+| A2.1 | `docs/reference/benchmark/baselines/<compatibilityKey>.json` | baseline 按 compatibilityKey 分文件;把 `math-baseline.md` 数值迁成结构化。指纹拆两层:`compatibilityKey`(os/compiler/config/cpu-family/arch/SIMD,决定能否比对)+ `metadata`(commit/dirty/full version/cpu brand/power/sample/warmup,只记录不匹配)。 |
 | A2.2 | `tools/benchmark/compare_results.py`(新增,Python) | 双模式杜绝 silent fallback:`--gate` 找不到兼容 baseline **直接红灯**提示需创建/刷新;`--trend-only` 在 JSON 写 `comparisonStatus: "skipped_no_matching_baseline"`。比相对回归比例(非绝对值),阈值可配置可按 case 覆盖(Debug 宽、Release 收紧)。 |
 | A2.3 | "刷新 baseline" 命令 | 显式人工动作,带 compatibilityKey 校验,防错机误刷。 |
 
@@ -277,7 +277,7 @@ A0 ─► A1 ─► A2 ─┬─► A3
    .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset release-vcpkg-nmake
    .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
    python tools/benchmark/collect_results.py --input-dir build/release-nmake/benchmark-results --output build/release-nmake/benchmark-results.json
-   python tools/benchmark/compare_results.py --gate --results build/release-nmake/benchmark-results.json --baseline-dir docs/benchmark/baselines
+   python tools/benchmark/compare_results.py --gate --results build/release-nmake/benchmark-results.json --baseline-dir docs/reference/benchmark/baselines
    ```
    (CLI 形式以 A2 spec §5.1 为准:`--gate --results <file> --baseline-dir <dir>`,**不是**位置参数。)
 5. 文档更新:受影响模块架构文档 + macro plan 与本拆分的进度勾选。

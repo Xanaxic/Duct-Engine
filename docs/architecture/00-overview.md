@@ -103,8 +103,11 @@ docs/architecture/
 ├── 01-core/                    ← 引擎核心/渲染基础设计 (L0–L5 split)
 │   ├── 01-platform.md           SDL3 平台抽象
 │   ├── 02-core-foundation.md    数学/内存/线程/IO/日志
+│   ├── error-policy.md          L0: 统一错误处理规范
 │   ├── foundation-lifetime.md   L0: ownership / borrowed view / shutdown contract
 │   ├── identity-handles.md      L0: persistent IDs vs runtime handles
+│   ├── job-system.md            L1: worker/job execution foundation
+│   ├── threading-model.md       L1: 多线程模型与所有权矩阵
 │   ├── 03a-rendering-rhi.md     L2a: RHI + Frame Graph 核心
 │   ├── 03b-gpu-resource-bridge.md L2b: GPU 资源生命周期
 │   ├── 03d-gpu-upload.md        L4: CPU resource → GPU buffer upload glue
@@ -116,7 +119,6 @@ docs/architecture/
 │   ├── 04-ecs.md                EnTT ECS 核心
 │   ├── ecs-command-buffer.md    L3: structural mutation queue contract
 │   ├── ecs-scheduler.md         L3: planned system DAG / sync points
-│   ├── job-system.md            L1: planned worker/job execution foundation
 │   └── 14-serialization.md      序列化/反射/版本兼容
 │
 ├── 02-systems/                 ← 功能系统 (L4–L9)
@@ -127,6 +129,7 @@ docs/architecture/
 │   ├── 06b-import-graph.md      Import dependency graph / reimport contract
 │   ├── 06c-cook-pack-pipeline.md Cook cache / pack bundle / platform profile
 │   ├── 06d-runtime-resource-resolution.md Runtime mount / resolve / hot reload
+│   ├── gpu-feature-profile.md   L2: GPU 能力分级
 │   ├── 07-physics.md            Jolt 物理
 │   ├── 08-animation.md          骨骼动画
 │   ├── 09-audio.md              音频
@@ -146,6 +149,10 @@ docs/architecture/
 ├── 04-editor/                  ← 编辑器与脚本
 │   ├── 10-scripting.md          Lua 脚本
 │   ├── 11-editor.md            编辑器架构
+│   ├── imgui-backend.md         ImGui 后端接入
+│   ├── editor-widgets.md        编辑器控件层
+│   ├── editor-ui.md             编辑器 UI shell
+│   ├── editor-framework.md      编辑器框架服务
 │   ├── 20-material-editor.md   材质/Shader 编辑器
 │   ├── 21-blueprint.md         可视化蓝图
 │   └── 22-sequencer.md         过场 Sequencer
@@ -158,9 +165,7 @@ docs/architecture/
     ├── 28-testing.md           测试策略
     ├── 29-tools-cli.md          CLI 工具链
     ├── 30-debugging.md         调试/控制台
-    ├── error-policy.md         统一错误处理规范
-    ├── threading-model.md      多线程模型与所有权矩阵
-    ├── gpu-feature-profile.md  GPU 能力分级
+    ├── editor-app.md           编辑器可执行入口
     ├── testing-gates.md        当前/计划验证门槛
     └── module-registry.md      【生成】模块/target/初始化注册表
 ```

@@ -18,7 +18,7 @@ Before writing or editing a plan, read:
 3. `docs/engineering/agent-coding-guidelines.md`
 4. `docs/engineering/project-coding-overrides.md` if non-empty
 5. `README.md` and current task context
-6. Existing nearby plans under `docs/implementation/` when the work is part of a batch sequence
+6. Existing nearby plans under `docs/plans/` when the work is part of a batch sequence
 
 Use `git status --short`, `rg`, and scoped file reads to ground the plan in current repo reality.
 

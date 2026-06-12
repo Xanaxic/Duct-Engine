@@ -356,7 +356,7 @@ ECS bucket 并行仍是 Batch 5。sync point 播放时机和多流确定性合�
 |---|---|---|
 | `vcpkg.json` | 加 `enkits` | Batch 1 |
 | `docs/architecture/01-core/job-system.md` | 新增 **Substrate** 小节记录 enkiTS 决策；Batch 1 落地后标记 `status: partial` 并拆清 `Current v0 subset` / `Future target`，`cmake_targets: [] → [duct_jobs]`，加 `path: engine/jobs/` | Batch 1–2 |
-| `docs/architecture/05-infrastructure/threading-model.md` | JobSystem 状态行从"无 target"改为"已落地/Application 拥有" | Batch 2 |
+| `docs/architecture/01-core/threading-model.md` | JobSystem 状态行从"无 target"改为"已落地/Application 拥有" | Batch 2 |
 | `docs/architecture/01-core/ecs-scheduler.md` | Batch 4 后标记 `status: partial`（或保留 `planned` 并加 `Current sequential subset`），记录 scheduler 顺序执行已落地、并行 dispatch 仍是 Batch 5；`depends_on_planned: [job-system]` 视实际调用关系处理 | Batch 4 |
 | `docs/architecture/01-core/04-ecs.md` | `System` 形状变化；Batch 4 不应新增 `duct_jobs` 依赖，Batch 5 真正并行 dispatch 时再记录该依赖 | Batch 4–5 |
 

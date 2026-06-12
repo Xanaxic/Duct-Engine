@@ -52,10 +52,10 @@ Application
 ### Contract references
 
 - `01-core/foundation-lifetime.md` - owner/borrowed/frame-local/shutdown vocabulary and `EngineContext` borrowing rules.
-- `05-infrastructure/threading-model.md` - current v0 sequential threading boundary and planned Main/Render/Worker split.
+- `01-core/threading-model.md` - current v0 sequential threading boundary and planned Main/Render/Worker split.
 - `01-core/job-system.md` - current `duct_jobs` facade; `ApplicationRuntimeState` owns and explicitly shuts down one `JobSystem`.
 - `01-core/ecs-scheduler.md` - planned ECS scheduler only; current ECS execution is not parallel scheduler-driven.
-- `05-infrastructure/error-policy.md` - initialization, runtime failure, and shutdown error handling policy.
+- `01-core/error-policy.md` - initialization, runtime failure, and shutdown error handling policy.
 
 ## 模块划分
 

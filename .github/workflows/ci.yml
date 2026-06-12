@@ -201,7 +201,7 @@ jobs:
         run: |
           python tools/benchmark/compare_results.py --trend-only \
             --results      build/linux-clang-release/benchmark-results.json \
-            --baseline-dir docs/benchmark/baselines \
+            --baseline-dir docs/reference/benchmark/baselines \
             --output       build/linux-clang-release/compare-report.json
 
       - name: Upload benchmark trend artifact

@@ -3,13 +3,13 @@
 Usage (gate — local baseline machine):
     python tools/benchmark/compare_results.py --gate \\
         --results  build/debug-nmake/benchmark-results.json \\
-        --baseline-dir docs/benchmark/baselines \\
+        --baseline-dir docs/reference/benchmark/baselines \\
         [--output compare-report.json]
 
 Usage (trend — CI / non-baseline machine):
     python tools/benchmark/compare_results.py --trend-only \\
         --results  build/debug-nmake/benchmark-results.json \\
-        --baseline-dir docs/benchmark/baselines \\
+        --baseline-dir docs/reference/benchmark/baselines \\
         [--output compare-report.json]
 
 Exit codes (§5.2, A3 contract):

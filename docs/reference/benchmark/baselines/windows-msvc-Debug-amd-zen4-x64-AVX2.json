@@ -7,7 +7,7 @@
     "compilerFullVersion": "MSVC 19.43.34808",
     "cpuBrandString": "AMD Ryzen 7 7700 8-Core Processor",
     "generatedAtUtc": "2026-06-12T00:00:00Z",
-    "note": "Migrated from docs/benchmark/math-baseline.md (Debug/NMake 2026-05-11). Numbers are historical baselines from that machine run. This baseline is for Debug regression tracking only. Release gate baseline must be generated via refresh_baseline.py on the local baseline machine after a Release build."
+    "note": "Migrated from docs/reference/benchmark/math-baseline.md (Debug/NMake 2026-05-11). Numbers are historical baselines from that machine run. This baseline is for Debug regression tracking only. Release gate baseline must be generated via refresh_baseline.py on the local baseline machine after a Release build."
   },
   "cases": {
     "vec3/float3 dot":        { "medianNsPerOp": 45.03,    "sampleCount": 7, "warmupCount": 100000 },

@@ -1,8 +1,8 @@
 # Duct Engine Architecture Docs
 
-This folder contains 54 module design documents, generated architecture indexes, and local
+This folder contains 58 module design documents, generated architecture indexes, and local
 navigation notes for agents. It is architecture only; implementation details belong in code,
-tests, or `docs/implementation/`.
+tests, or active execution plans under `docs/plans/`.
 
 ## Source Of Truth
 
@@ -27,9 +27,11 @@ docs/architecture/
 ├── 01-core/                    ← Core, runtime data, and rendering foundations
 │   ├── 01-platform.md
 │   ├── 02-core-foundation.md
+│   ├── error-policy.md
 │   ├── foundation-lifetime.md
 │   ├── identity-handles.md
 │   ├── job-system.md
+│   ├── threading-model.md
 │   ├── 03a-rendering-rhi.md
 │   ├── 03b-gpu-resource-bridge.md
 │   ├── 03d-gpu-upload.md
@@ -51,6 +53,7 @@ docs/architecture/
 │   ├── 06b-import-graph.md
 │   ├── 06c-cook-pack-pipeline.md
 │   ├── 06d-runtime-resource-resolution.md
+│   ├── gpu-feature-profile.md
 │   ├── 07-physics.md
 │   ├── 08-animation.md
 │   ├── 09-audio.md
@@ -70,6 +73,10 @@ docs/architecture/
 ├── 04-editor/                  ← Editor, scripting, and visual tools
 │   ├── 10-scripting.md
 │   ├── 11-editor.md
+│   ├── imgui-backend.md
+│   ├── editor-widgets.md
+│   ├── editor-ui.md
+│   ├── editor-framework.md
 │   ├── 20-material-editor.md
 │   ├── 21-blueprint.md
 │   └── 22-sequencer.md
@@ -83,9 +90,7 @@ docs/architecture/
     ├── testing-gates.md
     ├── 29-tools-cli.md
     ├── 30-debugging.md
-    ├── error-policy.md
-    ├── threading-model.md
-    ├── gpu-feature-profile.md
+    ├── editor-app.md
     └── module-registry.md
 ```
 
@@ -99,11 +104,11 @@ First pass:
 
 Cross-cutting contracts to read before feature work:
 
-- `05-infrastructure/error-policy.md`
+- `01-core/error-policy.md`
 - `01-core/foundation-lifetime.md`
 - `01-core/identity-handles.md`
-- `05-infrastructure/threading-model.md`
-- `05-infrastructure/gpu-feature-profile.md`
+- `01-core/threading-model.md`
+- `02-systems/gpu-feature-profile.md`
 - `05-infrastructure/testing-gates.md`
 - `05-infrastructure/module-registry.md`
 

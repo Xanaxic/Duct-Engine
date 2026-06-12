@@ -30,7 +30,7 @@ Debugging 模块是引擎的"诊断神经系统"——它贯穿所有子系统�
 - `13-runtime-ui.md` — ImGui 调试面板（ECS 浏览器、Component 检视器、系统耗时图、资产引用图）
 - `04-ecs.md` — ECS World 访问（Entity 浏览器、Component 检视、System 执行时间采集）
 - `11-editor.md` — 编辑器 Console 面板共享 Console 后端、编辑器 Docking 布局集成
-- `05-infrastructure/error-policy.md` — DUCT_ASSERT/DUCT_VERIFY 宏定义、Result<T> 错误处理合约
+- `01-core/error-policy.md` — DUCT_ASSERT/DUCT_VERIFY 宏定义、Result<T> 错误处理合约
 
 ---
 
@@ -1787,4 +1787,4 @@ GPU 捕获控制:
 - `11-editor.md` — 编辑器 Console 面板共享 Console 后端；ImGui 调试面板集成到编辑器 Docking 布局
 - `13-runtime-ui.md` — ImGui 调试面板的渲染后端（独立运行时模式下自行初始化 ImGui 上下文）
 - `03a-rendering-rhi.md` — GPU Debug Markers 注入到命令流；Debug Draw Pass 集成到 Frame Graph
-- `05-infrastructure/error-policy.md` — DUCT_ASSERT/DUCT_VERIFY 宏由 ErrorPolicy 定义，Debugging 模块实现断言对话框的 UI 和调用栈采集
+- `01-core/error-policy.md` — DUCT_ASSERT/DUCT_VERIFY 宏由 ErrorPolicy 定义，Debugging 模块实现断言对话框的 UI 和调用栈采集

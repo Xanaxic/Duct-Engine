@@ -19,7 +19,7 @@ scene identity, GPU memory/sync, frame resources, testing gates, and current-vs-
 
 | Area | Covered Now | Thin Or Missing | Key Evidence |
 |---|---|---|---|
-| Error handling | `Result<T>`, `ErrorCode`, assert policy exist | Some docs still promise broader diagnostics than code | `engine/core/error/result.h`, `engine/core/error/error_code.h`, `docs/architecture/05-infrastructure/error-policy.md` |
+| Error handling | `Result<T>`, `ErrorCode`, assert policy exist | Some docs still promise broader diagnostics than code | `engine/core/error/result.h`, `engine/core/error/error_code.h`, `docs/architecture/01-core/error-policy.md` |
 | Identity | `Guid`, `AssetId`, runtime generation handles exist | No unified handle/ID/lifetime contract doc | `engine/core/identity/asset_id.h`, `engine/resource/resource_handle.h`, `engine/rendering/rhi/rhi_handles.h` |
 | Memory | Default/linear/pool allocators exist | No allocation domain, container adapter, leak report, OOM policy alignment | `engine/core/memory/*`, `tests/unit/core/test_allocator.cpp`, `docs/architecture/01-core/02-core-foundation.md` |
 | Application ownership | `Application` owns services; `EngineContext` is non-owning | No phase guard, service lifetime matrix, borrowed-pointer rules | `engine/application/internal/application_internal.h`, `engine/application/engine_context.h`, `engine/application/application.cpp` |
@@ -196,7 +196,7 @@ baseline artifacts and thresholds.
 | `01-core/04-ecs.md` | Mixes ECS storage, scheduler, ECB, prefab | Compact index done | Remaining targeted cleanup for scheduler/ECB/prefab references |
 | `02-systems/06-resource.md` | Mixes runtime resource, importer, cook, pack, hot reload | Compact index done | Remaining targeted cleanup for status wording and cross-links |
 | `01-core/03b-gpu-resource-bridge.md` | Mixes upload, descriptor, bindless, memory, pipeline cache | Compact index done | Remaining targeted cleanup for concrete GPU topic links |
-| `05-infrastructure/threading-model.md` | Tries to specify every subsystem's threading model | Not yet converted | Keep ownership matrix; link JobSystem/ECS/RHI/resource async docs |
+| `01-core/threading-model.md` | Tries to specify every subsystem's threading model | Not yet converted | Keep ownership matrix; link JobSystem/ECS/RHI/resource async docs |
 | `05-infrastructure/28-testing.md` | Stale counts and overbroad planned gates | Compact index done | Remaining targeted cleanup for exact gates and CI matrix truthing |
 | `05-infrastructure/29-tools-cli.md` | Mixes implemented importer with future cook/pack/project generator | Not yet converted | Split implemented tools from planned cook/pack flow |
 | `05-infrastructure/12-application.md` | Mixes as-built app owner with future module system | Not yet converted | Split current lifecycle from planned module registry/system |

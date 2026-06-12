@@ -3,7 +3,7 @@
 > 制定日期：2026-06-03
 > 范围：把*已存在*的引擎地基里"会给后续留坑"的工业化缺口修干净，并为每个修复装上**强制门禁**，使其不可被悄悄回退。
 > **不**在本计划里推进新功能（frame graph 编译器、异步加载、bindless、timeline 信号量等仍属 DEFER）。
-> 依据：`industrialization-gap-register.md`（缺口清单 = What），本文 = How + 顺序；与 `tech-debt-remediation-plan.md` 同源同风格（沿用 FIX/HARDEN/DOCUMENT/DEFER 分类），与 `docs/standards/` 的契约文档配套。
+> 依据：`industrialization-gap-register.md`（缺口清单 = What），本文 = How + 顺序；沿用既有修复批次的 FIX/HARDEN/DOCUMENT/DEFER 分类，并与 `docs/standards/` 的契约文档配套。
 
 ---
 
@@ -31,7 +31,7 @@
 | **DOCUMENT** | 宣称 ≠ 现实 | 改文档，区分设计意图与 as-built |
 | **DEFER** | 真功能 | 本轮不做，只在文档标"未来方向" |
 
-### 优先级判据（与 tech-debt-plan 一致并扩展）
+### 优先级判据
 
 1. **内存安全 bug 最先**（越界写 / 溢出）——这是真 bug，不是设计 gap，且 sanitizer 一上就能持续抓。
 2. **会固化进磁盘格式 / 跨模块契约**的东西次之（身份、字节序、type hash）——**趁数据少改，晚了是迁移噩梦**。
@@ -45,7 +45,7 @@
 这些是地基阶段起就必须遵守的规则，新代码与本计划的修复都要满足。它们把散落的契约文档（`docs/standards/`）收敛成一份可检查清单。
 
 ### S1 持久化格式（disk format）
-- 任何落盘格式都有**显式版本号**；不支持的版本返回明确 `ErrorCode`，不静默。（已有：CRC32 + v2，见 tech-debt A2）
+- 任何落盘格式都有**显式版本号**；不支持的版本返回明确 `ErrorCode`，不静默。（已有：CRC32 + v2）
 - 版本变更必须：bump 版本 + 提交**金样本（golden blob）** + 明确旧文件是拒绝 / 迁移 / 双读。**禁止用当前 writer 现造"旧"数据来冒充兼容性测试**（IG-051/052）。
 - **字节序是格式不变量，直接规定小端**（本引擎 PC-only：Windows/Linux 均小端）。在 writer/reader 加 `static_assert(std::endian::native == std::endian::little)` 并在格式文档写清。**不做** endianness tag + 运行期 swap 的双模式（那是为不存在的大端目标付的复杂度）；未来真要支持大端，再单独立 batch（IG-058）。
 - 参见 `docs/standards/versioned-persistent-format.md`。
@@ -92,9 +92,9 @@
 
 每个 wave：**目标 → 范围(IG) → 改动 → 验收 → 锁定门禁 → 退出条件**。强烈建议每 wave 一个独立分支/PR，便于回滚。
 
-> **每个 Wave 的 file:line 级可执行拆解见 [`foundation-batches/`](foundation-batches/README.md)**（Batch 0/1/2/3/3b/4）。本节是概览与顺序；具体改哪一行、改成什么、配什么测试，去对应 batch 文档。
+> Batch 0/1/2/3/3b/4 的 file:line 级拆解已随完成件归档。本文件保留地基修复的顺序与验收语义；继续执行新的后续工作时，以 `industrialization-gap-register.md` 和当前 architecture / standards 文档为入口，不再从已完成批次文档派生任务。
 
-> 本仓库构建/测试入口（与 tech-debt-plan 一致）：
+> 本仓库构建/测试入口：
 > `\.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake`
 > `\.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure -L unit`
 > 跨编译器/Linux 侧：普通 GCC/Clang 用 `.\tools\run_wsl_linux_verification.ps1 -Compiler both`；sanitizer 用 Batch 0 扩展后的 `.\tools\run_wsl_linux_verification.ps1 -Compiler clang -Sanitizer asan-ubsan|tsan` 或 CI 等价 job。
@@ -132,7 +132,7 @@
 - 退出：ASan/UBSan required 且本 PR 绿。（TSan 仍 non-blocking，留待 Wave 3。）
 
 ### Wave 2 — 身份地基（趁数据少，最高长期收益）
-**类别 FIX/HARDEN｜范围 IG-001 / IG-020 / IG-021 / IG-033 / IG-057 + IG-058 / IG-059（衔接 tech-debt A1/A2）**
+**类别 FIX/HARDEN｜范围 IG-001 / IG-020 / IG-021 / IG-033 / IG-057 + IG-058 / IG-059**
 **重点：不是"把现有 key 做成确定性"，而是先把身份契约改对，再确定性派生。**
 
 - 改动：
@@ -192,7 +192,7 @@
 |---|---|
 | `industrialization-gap-register.md` | **What**：缺口清单（含本轮新增 IG-057–IG-069）。 |
 | `industrialization-foundation-plan.md`（本文） | **How + 顺序 + 门禁**：地基子集的可执行计划。 |
-| `tech-debt-remediation-plan.md` | 先行的局部技术债清理（type hash 名稳定性 A1、CRC32 A2 等已完成项），本计划在其上衔接。 |
+| 先行修复批次 | 局部技术债清理（type hash 名稳定性、CRC32 等已完成项），本计划在其上衔接。 |
 | `docs/standards/*` | 契约**规则**正文（GUID 身份、版本化格式、错误处理、分层、纯数据组件）。第 1 节标准引用它们。 |
 
 ---

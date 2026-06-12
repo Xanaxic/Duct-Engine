@@ -36,7 +36,7 @@ standards:
 
 - `01-platform.md` , concrete Vulkan backend 获取窗口 native handle 创建 VkSurface，处理窗口事件（Resize）。
 - `02-core-foundation.md` , 使用 Math 库进行矩阵运算，Memory 库进行内存分配，Profiler 进行性能标记，Threading 进行多线程录制。
-- `05-infrastructure/error-policy.md` , `Result<T>` 返回类型、`ErrorCode` 枚举、错误处理合约。
+- `01-core/error-policy.md` , `Result<T>` 返回类型、`ErrorCode` 枚举、错误处理合约。
 
 ---
 

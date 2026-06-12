@@ -1290,7 +1290,7 @@ SaveJobQueue:
 
 ### 14. 错误处理策略
 
-按照 `05-infrastructure/error-policy.md` 规范：
+按照 `01-core/error-policy.md` 规范：
 
 | 场景 | 处理 |
 |------|------|

@@ -2,7 +2,7 @@
 
 Repo: `Xanaxic/Duct-Engine`
 Reviewed baseline: `ba120f46ca2aef072ea362f1b5e72896f52cc125`
-Source plan: `docs/implementation/editor-ui-foundation.md`
+Source plan: `docs/plans/editor-ui-foundation.md`
 
 ---
 
@@ -12,7 +12,7 @@ Source plan: `docs/implementation/editor-ui-foundation.md`
 
 1. `AGENTS.md`
 2. `docs/architecture/CODEBASE_REALITY.md`
-3. `docs/implementation/editor-ui-foundation.md`
+3. `docs/plans/editor-ui-foundation.md`
 4. 当前 batch 涉及的 `docs/architecture/**` 模块文档
 5. `docs/engineering/agent-coding-guidelines.md`
 6. `docs/engineering/project-coding-overrides.md`
@@ -41,7 +41,7 @@ Head commit / local diff summary:
 ### Files read before coding
 - [x] AGENTS.md
 - [x] docs/architecture/CODEBASE_REALITY.md
-- [x] docs/implementation/editor-ui-foundation.md
+- [x] docs/plans/editor-ui-foundation.md
 - [x] ...
 
 ### Required tasks
@@ -102,7 +102,7 @@ E0 不接 ImGui，不画 UI。
 
 ## Mandatory Reading
 
-- `docs/implementation/editor-ui-foundation.md`
+- `docs/plans/editor-ui-foundation.md`
 - `editor-app/CMakeLists.txt`
 - `engine/application/application.h`
 - `engine/application/application.cpp`
