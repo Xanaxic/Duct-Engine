@@ -7,6 +7,12 @@
 #include <cstdio>
 #include <vector>
 
+// Register flush environment once per process (§4.4).
+static const bool kFlushEnvRegistered = [] {
+    duct::bench::RegisterBenchmarkFlush();
+    return true;
+}();
+
 TEST(SimdBenchmark, PrintsTiming) {
     using duct::math::float3;
     using duct::math::float4;
@@ -42,36 +48,42 @@ TEST(SimdBenchmark, PrintsTiming) {
     std::printf("SIMD detected=%s selected=%s\n", BackendName(DetectBackend()),
                 BackendName(GetSelectedBackend()));
 
-    duct::bench::PrintResult("simd m4*m4",
-                             duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
-                                 double checksum = 0.0;
-                                 for (int i = 0; i < iterations; ++i) {
-                                     float4x4 lhs = a;
-                                     float4x4 rhs = b;
-                                     lhs.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
-                                     rhs.m[0][0] += 1.0e-6F * static_cast<float>((i & 7) - 3);
-                                     const float4x4 result = duct::math::simd::Multiply(lhs, rhs);
-                                     checksum += result.m[i & 3][(i >> 2) & 3];
-                                 }
-                                 return checksum;
-                             }));
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                float4x4 lhs = a;
+                float4x4 rhs = b;
+                lhs.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
+                rhs.m[0][0] += 1.0e-6F * static_cast<float>((i & 7) - 3);
+                const float4x4 result = duct::math::simd::Multiply(lhs, rhs);
+                checksum += result.m[i & 3][(i >> 2) & 3];
+            }
+            return checksum;
+        });
+        duct::bench::PrintResult("simd m4*m4", summary);
+        duct::bench::Record("simd m4*m4", "simd", summary, kIterations);
+    }
 
-    duct::bench::PrintResult("scalar m4*m4",
-                             duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
-                                 double checksum = 0.0;
-                                 for (int i = 0; i < iterations; ++i) {
-                                     float4x4 lhs = a;
-                                     float4x4 rhs = b;
-                                     lhs.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
-                                     rhs.m[0][0] += 1.0e-6F * static_cast<float>((i & 7) - 3);
-                                     const float4x4 result = lhs * rhs;
-                                     checksum += result.m[i & 3][(i >> 2) & 3];
-                                 }
-                                 return checksum;
-                             }));
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                float4x4 lhs = a;
+                float4x4 rhs = b;
+                lhs.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
+                rhs.m[0][0] += 1.0e-6F * static_cast<float>((i & 7) - 3);
+                const float4x4 result = lhs * rhs;
+                checksum += result.m[i & 3][(i >> 2) & 3];
+            }
+            return checksum;
+        });
+        duct::bench::PrintResult("scalar m4*m4", summary);
+        duct::bench::Record("scalar m4*m4", "simd", summary, kIterations);
+    }
 
-    duct::bench::PrintResult(
-        "simd m4*v4", duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 float4x4 lhs = a;
@@ -82,10 +94,13 @@ TEST(SimdBenchmark, PrintsTiming) {
                 checksum += result.x + result.y * 0.5 + result.z * 0.25 + result.w * 0.125;
             }
             return checksum;
-        }));
+        });
+        duct::bench::PrintResult("simd m4*v4", summary);
+        duct::bench::Record("simd m4*v4", "simd", summary, kIterations);
+    }
 
-    duct::bench::PrintResult(
-        "scalar m4*v4", duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 float4x4 lhs = a;
@@ -96,116 +111,129 @@ TEST(SimdBenchmark, PrintsTiming) {
                 checksum += result.x + result.y * 0.5 + result.z * 0.25 + result.w * 0.125;
             }
             return checksum;
-        }));
+        });
+        duct::bench::PrintResult("scalar m4*v4", summary);
+        duct::bench::Record("scalar m4*v4", "simd", summary, kIterations);
+    }
 
-    duct::bench::PrintResult(
-        "simd points", duct::bench::Measure<kBatches>(1000, [&](int iterations) {
+    // NOTE: "simd points" and "scalar points" use iterations=1000, not kIterations=250000.
+    // This is the per-case iterations difference that §4.1 requires per-case recording for.
+    {
+        const auto summary = duct::bench::Measure<kBatches>(1000, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 duct::math::simd::TransformPoints(a, points, outPoints);
                 checksum += outPoints[static_cast<size_t>(i) & (outPoints.size() - 1U)].x;
             }
             return checksum;
-        }));
+        });
+        duct::bench::PrintResult("simd points", summary);
+        duct::bench::Record("simd points", "simd", summary, 1000);
+    }
 
-    duct::bench::PrintResult(
-        "scalar points", duct::bench::Measure<kBatches>(1000, [&](int iterations) {
+    {
+        const auto summary = duct::bench::Measure<kBatches>(1000, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 duct::math::simd::scalar::TransformPoints(a, points, outPoints);
                 checksum += outPoints[static_cast<size_t>(i) & (outPoints.size() - 1U)].x;
             }
             return checksum;
-        }));
+        });
+        duct::bench::PrintResult("scalar points", summary);
+        duct::bench::Record("scalar points", "simd", summary, 1000);
+    }
 
-    const auto printUnaryBenchmark = [&](const char* label, auto&& sample) {
-        duct::bench::PrintResult(label,
-                                 duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
-                                     double checksum = 0.0;
-                                     for (int i = 0; i < iterations; ++i) {
-                                         checksum += sample(i);
-                                     }
-                                     return checksum;
-                                 }));
+    const auto recordUnaryBenchmark = [&](const char* label, auto&& sample) {
+        const auto summary =
+            duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+                double checksum = 0.0;
+                for (int i = 0; i < iterations; ++i) {
+                    checksum += sample(i);
+                }
+                return checksum;
+            });
+        duct::bench::PrintResult(label, summary);
+        duct::bench::Record(label, "simd", summary, kIterations);
     };
 
-    printUnaryBenchmark("fast sin", [](int i) {
+    recordUnaryBenchmark("fast sin", [](int i) {
         const float radians = 0.001F * static_cast<float>(i & 8191);
         return duct::math::fast::FastSin(radians);
     });
-    printUnaryBenchmark("std sin", [](int i) {
+    recordUnaryBenchmark("std sin", [](int i) {
         const float radians = 0.001F * static_cast<float>(i & 8191);
         return duct::math::Sin(radians);
     });
-    printUnaryBenchmark("fast cos", [](int i) {
+    recordUnaryBenchmark("fast cos", [](int i) {
         const float radians = 0.001F * static_cast<float>(i & 8191);
         return duct::math::fast::FastCos(radians);
     });
-    printUnaryBenchmark("std cos", [](int i) {
+    recordUnaryBenchmark("std cos", [](int i) {
         const float radians = 0.001F * static_cast<float>(i & 8191);
         return duct::math::Cos(radians);
     });
-    printUnaryBenchmark("fast tan", [](int i) {
+    recordUnaryBenchmark("fast tan", [](int i) {
         const float radians = -0.5F + 0.001F * static_cast<float>(i & 1023);
         return duct::math::fast::FastTan(radians);
     });
-    printUnaryBenchmark("std tan", [](int i) {
+    recordUnaryBenchmark("std tan", [](int i) {
         const float radians = -0.5F + 0.001F * static_cast<float>(i & 1023);
         return duct::math::Tan(radians);
     });
-    printUnaryBenchmark("fast atan", [](int i) {
+    recordUnaryBenchmark("fast atan", [](int i) {
         const float value = -4.0F + 0.001F * static_cast<float>(i & 8191);
         return duct::math::fast::FastAtan(value);
     });
-    printUnaryBenchmark("std atan", [](int i) {
+    recordUnaryBenchmark("std atan", [](int i) {
         const float value = -4.0F + 0.001F * static_cast<float>(i & 8191);
         return duct::math::Atan(value);
     });
-    printUnaryBenchmark("fast atan2", [](int i) {
+    recordUnaryBenchmark("fast atan2", [](int i) {
         const float y = -4.0F + 0.001F * static_cast<float>(i & 8191);
         const float x = 0.5F + 0.0005F * static_cast<float>((i * 7) & 8191);
         return duct::math::fast::FastAtan2(y, x);
     });
-    printUnaryBenchmark("std atan2", [](int i) {
+    recordUnaryBenchmark("std atan2", [](int i) {
         const float y = -4.0F + 0.001F * static_cast<float>(i & 8191);
         const float x = 0.5F + 0.0005F * static_cast<float>((i * 7) & 8191);
         return duct::math::Atan2(y, x);
     });
-    printUnaryBenchmark("fast asin", [](int i) {
+    recordUnaryBenchmark("fast asin", [](int i) {
         const float value = -1.0F + 2.0F * static_cast<float>(i & 2047) / 2047.0F;
         return duct::math::fast::FastAsin(value);
     });
-    printUnaryBenchmark("std asin", [](int i) {
+    recordUnaryBenchmark("std asin", [](int i) {
         const float value = -1.0F + 2.0F * static_cast<float>(i & 2047) / 2047.0F;
         return duct::math::Asin(value);
     });
-    printUnaryBenchmark("fast acos", [](int i) {
+    recordUnaryBenchmark("fast acos", [](int i) {
         const float value = -1.0F + 2.0F * static_cast<float>(i & 2047) / 2047.0F;
         return duct::math::fast::FastAcos(value);
     });
-    printUnaryBenchmark("std acos", [](int i) {
+    recordUnaryBenchmark("std acos", [](int i) {
         const float value = -1.0F + 2.0F * static_cast<float>(i & 2047) / 2047.0F;
         return duct::math::Acos(value);
     });
-    printUnaryBenchmark("fast invsqrt", [](int i) {
+    recordUnaryBenchmark("fast invsqrt", [](int i) {
         const float value = 0.001F + 0.001F * static_cast<float>((i & 8191) + 1);
         return duct::math::fast::FastInvSqrt(value);
     });
-    printUnaryBenchmark("std invsqrt", [](int i) {
+    recordUnaryBenchmark("std invsqrt", [](int i) {
         const float value = 0.001F + 0.001F * static_cast<float>((i & 8191) + 1);
         return duct::math::InvSqrt(value);
     });
-    printUnaryBenchmark("fast sqrt", [](int i) {
+    recordUnaryBenchmark("fast sqrt", [](int i) {
         const float value = 0.001F + 0.001F * static_cast<float>((i & 8191) + 1);
         return duct::math::fast::FastSqrt(value);
     });
-    printUnaryBenchmark("std sqrt", [](int i) {
+    recordUnaryBenchmark("std sqrt", [](int i) {
         const float value = 0.001F + 0.001F * static_cast<float>((i & 8191) + 1);
         return duct::math::Sqrt(value);
     });
 
-    duct::bench::PrintResult(
-        "fast normalize", duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 const float scale = 0.001F * static_cast<float>((i & 1023) + 1);
@@ -213,10 +241,13 @@ TEST(SimdBenchmark, PrintsTiming) {
                 checksum += duct::math::fast::FastNormalize(value).x;
             }
             return checksum;
-        }));
+        });
+        duct::bench::PrintResult("fast normalize", summary);
+        duct::bench::Record("fast normalize", "simd", summary, kIterations);
+    }
 
-    duct::bench::PrintResult(
-        "std normalize", duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 const float scale = 0.001F * static_cast<float>((i & 1023) + 1);
@@ -224,5 +255,8 @@ TEST(SimdBenchmark, PrintsTiming) {
                 checksum += duct::math::Normalize(value).x;
             }
             return checksum;
-        }));
+        });
+        duct::bench::PrintResult("std normalize", summary);
+        duct::bench::Record("std normalize", "simd", summary, kIterations);
+    }
 }

@@ -76,7 +76,8 @@ void LinearAllocator::Reset() {
     CheckOwnerThread();
 
     for (const AllocationRecord& record : allocations_) {
-        const auto* guard = reinterpret_cast<const std::uint32_t*>(record.pointer + record.size);
+        [[maybe_unused]] const auto* guard =
+            reinterpret_cast<const std::uint32_t*>(record.pointer + record.size);
         DUCT_ASSERT(*guard == kGuardPattern, "LinearAllocator guard corrupted before reset");
     }
 

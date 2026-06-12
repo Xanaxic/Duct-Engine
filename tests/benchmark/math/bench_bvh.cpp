@@ -6,6 +6,12 @@
 
 #include <vector>
 
+// Register flush environment once per process (§4.4).
+static const bool kFlushEnvRegistered = [] {
+    duct::bench::RegisterBenchmarkFlush();
+    return true;
+}();
+
 TEST(BvhBenchmark, PrintsTiming) {
     using duct::math::AABB;
     using duct::math::BuildBVH;
@@ -28,33 +34,39 @@ TEST(BvhBenchmark, PrintsTiming) {
 
     auto [nodes, sortedPrims] = BuildBVH(std::move(primitives));
 
-    // BVH build
-    auto buildResult = duct::bench::Measure<8>(20, [&](int iters) {
-        double cs = 0.0;
-        for (int n = 0; n < iters; ++n) {
-            std::vector<BVHPrimitive> copy = sortedPrims;
-            auto [n2, p2] = BuildBVH(std::move(copy));
-            cs += static_cast<double>(n2.size());
-        }
-        return cs;
-    });
-    duct::bench::PrintResult("BVH Build 1K", buildResult);
+    // BVH build — iterations=20
+    {
+        const auto buildResult = duct::bench::Measure<8>(20, [&](int iters) {
+            double cs = 0.0;
+            for (int n = 0; n < iters; ++n) {
+                std::vector<BVHPrimitive> copy = sortedPrims;
+                auto [n2, p2] = BuildBVH(std::move(copy));
+                cs += static_cast<double>(n2.size());
+            }
+            return cs;
+        });
+        duct::bench::PrintResult("BVH Build 1K", buildResult);
+        duct::bench::Record("BVH Build 1K", "bvh", buildResult, 20);
+    }
 
-    // BVH ray query
+    // BVH ray query — iterations=500
     Ray ray{{2.25F, 2.25F, -2.0F}, {0, 0, 1}};
-    auto rayResult = duct::bench::Measure<8>(500, [&](int iters) {
-        double cs = 0.0;
-        float t = 0.0F;
-        uint32_t id = 0;
-        for (int n = 0; n < iters; ++n) {
-            if (IntersectRayBVH(ray, nodes, sortedPrims, t, id))
-                cs += t;
-        }
-        return cs;
-    });
-    duct::bench::PrintResult("BVH RayQuery", rayResult);
+    {
+        const auto rayResult = duct::bench::Measure<8>(500, [&](int iters) {
+            double cs = 0.0;
+            float t = 0.0F;
+            uint32_t id = 0;
+            for (int n = 0; n < iters; ++n) {
+                if (IntersectRayBVH(ray, nodes, sortedPrims, t, id))
+                    cs += t;
+            }
+            return cs;
+        });
+        duct::bench::PrintResult("BVH RayQuery", rayResult);
+        duct::bench::Record("BVH RayQuery", "bvh", rayResult, 500);
+    }
 
-    // BVH frustum query
+    // BVH frustum query — iterations=500
     Frustum f{};
     f.planes[0] = {{1, 0, 0}, 5};
     f.planes[1] = {{-1, 0, 0}, 5};
@@ -63,14 +75,17 @@ TEST(BvhBenchmark, PrintsTiming) {
     f.planes[4] = {{0, 0, 1}, 5};
     f.planes[5] = {{0, 0, -1}, 5};
 
-    auto frustumResult = duct::bench::Measure<8>(500, [&](int iters) {
-        double cs = 0.0;
-        for (int n = 0; n < iters; ++n) {
-            uint32_t count = 0;
-            QueryFrustumBVH(nodes, sortedPrims, f, [&](uint32_t) { ++count; });
-            cs += static_cast<double>(count);
-        }
-        return cs;
-    });
-    duct::bench::PrintResult("BVH FrustumQuery", frustumResult);
+    {
+        const auto frustumResult = duct::bench::Measure<8>(500, [&](int iters) {
+            double cs = 0.0;
+            for (int n = 0; n < iters; ++n) {
+                uint32_t count = 0;
+                QueryFrustumBVH(nodes, sortedPrims, f, [&](uint32_t) { ++count; });
+                cs += static_cast<double>(count);
+            }
+            return cs;
+        });
+        duct::bench::PrintResult("BVH FrustumQuery", frustumResult);
+        duct::bench::Record("BVH FrustumQuery", "bvh", frustumResult, 500);
+    }
 }

@@ -4,6 +4,12 @@
 
 #include <gtest/gtest.h>
 
+// Register flush environment once per process (§4.4).
+static const bool kFlushEnvRegistered = [] {
+    duct::bench::RegisterBenchmarkFlush();
+    return true;
+}();
+
 TEST(Vec3Benchmark, PrintsTiming) {
     using duct::math::Cross;
     using duct::math::Dot;
@@ -16,8 +22,8 @@ TEST(Vec3Benchmark, PrintsTiming) {
     const float3 a{1.0F, 2.0F, 3.0F};
     const float3 b{4.0F, 5.0F, 6.0F};
 
-    duct::bench::PrintResult(
-        "float3 dot", duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 const float3 lhs = a + float3{1.0e-4F * static_cast<float>(i & 31), 0.0F, 0.0F};
@@ -25,10 +31,13 @@ TEST(Vec3Benchmark, PrintsTiming) {
                 checksum += Dot(lhs, rhs);
             }
             return checksum;
-        }));
+        });
+        duct::bench::PrintResult("float3 dot", summary);
+        duct::bench::Record("float3 dot", "vec3", summary, kIterations);
+    }
 
-    duct::bench::PrintResult(
-        "float3 cross", duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 const float3 lhs = a + float3{0.0F, 1.0e-4F * static_cast<float>(i & 31), 0.0F};
@@ -37,10 +46,13 @@ TEST(Vec3Benchmark, PrintsTiming) {
                 checksum += result.x + result.y * 0.5 + result.z * 0.25;
             }
             return checksum;
-        }));
+        });
+        duct::bench::PrintResult("float3 cross", summary);
+        duct::bench::Record("float3 cross", "vec3", summary, kIterations);
+    }
 
-    duct::bench::PrintResult(
-        "float3 norm", duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 const float3 value = a + float3{1.0e-4F * static_cast<float>(i & 15),
@@ -49,16 +61,22 @@ TEST(Vec3Benchmark, PrintsTiming) {
                 checksum += result.x + result.y * 0.5 + result.z * 0.25;
             }
             return checksum;
-        }));
+        });
+        duct::bench::PrintResult("float3 norm", summary);
+        duct::bench::Record("float3 norm", "vec3", summary, kIterations);
+    }
 
-    duct::bench::PrintResult("float3 lerp",
-                             duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
-                                 double checksum = 0.0;
-                                 for (int i = 0; i < iterations; ++i) {
-                                     const float t = static_cast<float>(i & 255) / 255.0F;
-                                     const float3 result = duct::math::Lerp(a, b, t);
-                                     checksum += result.x + result.y * 0.5 + result.z * 0.25;
-                                 }
-                                 return checksum;
-                             }));
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                const float t = static_cast<float>(i & 255) / 255.0F;
+                const float3 result = duct::math::Lerp(a, b, t);
+                checksum += result.x + result.y * 0.5 + result.z * 0.25;
+            }
+            return checksum;
+        });
+        duct::bench::PrintResult("float3 lerp", summary);
+        duct::bench::Record("float3 lerp", "vec3", summary, kIterations);
+    }
 }

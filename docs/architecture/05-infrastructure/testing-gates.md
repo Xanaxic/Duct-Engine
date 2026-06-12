@@ -45,12 +45,13 @@ tests, or performance thresholds.
 
 ## Current Local Gates
 
-Windows local verification should prefer the NMake preset in this Codex/PowerShell environment:
+Windows local verification should prefer the NMake preset in this Codex/PowerShell environment.
+Benchmarks are excluded from the default local gate and are an explicit opt-in (see §Benchmark Gates below).
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
 ```
 
 Compiler-sensitivity checks can use clang-cl:
@@ -90,6 +91,30 @@ GPU/window rendering tests are opt-in:
 Current GPU/window tests are smoke and integration gates. They are not golden image correctness
 gates unless a test explicitly captures and compares pixels.
 
+## Benchmark Gates
+
+Benchmarks are excluded from the default local test flow (`debug-no-benchmark` / `debug-nmake-no-benchmark`).
+They are an explicit opt-in gate, analogous to GPU tests. The four benchmark presets are:
+
+| Preset | configurePreset | Purpose |
+|---|---|---|
+| `debug-no-benchmark` | `debug` | Default general test flow — excludes benchmark label |
+| `debug-nmake-no-benchmark` | `debug-vcpkg-nmake` | Default Windows local agent gate — excludes benchmark label |
+| `debug-benchmark` | `debug-vcpkg-nmake` | Opt-in: run benchmarks in Debug (developer diagnostics) |
+| `release-benchmark` | `release-vcpkg-nmake` | Opt-in: local performance gate (Release, baseline machine) |
+
+Running benchmarks (opt-in):
+
+```powershell
+# Debug benchmark run (developer diagnostics)
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-benchmark --output-on-failure
+# Release performance gate (local baseline machine, Ryzen 7700 / MSVC)
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
+```
+
+The `release-vcpkg-nmake` configurePreset and buildPreset reuse the local vcpkg tree at
+`build/debug/vcpkg_installed` (same triplet `x64-windows`). binaryDir is `build/release-nmake`.
+
 ## Golden Image Gates
 
 Status: planned.
@@ -107,16 +132,21 @@ Skipping a GPU/window test is not a rendering correctness pass.
 
 ## Performance Gates
 
-Status: planned.
+Status: A 主线推进中 (A0 已落地隔离; JSON 输出 / baseline 快照 / --gate 门禁在 A1/A2)。
 
-Current benchmark executables are developer diagnostics. They are not CI gates until the repo has:
+Benchmark isolation from the default test flow is complete (A0): the four benchmark presets
+(`debug-no-benchmark`, `debug-nmake-no-benchmark`, `debug-benchmark`, `release-benchmark`) are
+declared in `CMakePresets.json` and the default local gate uses `debug-nmake-no-benchmark`.
+
+Full performance gate capability requires all of the following before benchmark output can be
+treated as a merge gate:
 
 - fixed runner hardware or a controlled self-hosted runner
 - baseline artifacts committed or stored by the gate
 - threshold policy per benchmark
 - noise handling rules
-- machine-readable result collection
-- a review workflow for intentional baseline updates
+- machine-readable result collection (A1: per-target JSON + aggregator)
+- a review workflow for intentional baseline updates (A2)
 
 Benchmark output alone must not be used as a merge gate.
 

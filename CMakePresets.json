@@ -135,6 +135,16 @@
       }
     },
     {
+      "name": "linux-clang-release-vcpkg-env",
+      "displayName": "Linux Clang RelWithDebInfo with VCPKG_ROOT (CI benchmark health)",
+      "description": "Linux Release/RelWithDebInfo preset for CI benchmark anti-rot checks. Inherits linux-clang-vcpkg-env for vcpkg toolchain and Linux condition; overrides build type to RelWithDebInfo and uses its own binaryDir.",
+      "inherits": "linux-clang-vcpkg-env",
+      "binaryDir": "${sourceDir}/build/linux-clang-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
       "name": "linux-clang-asan-ubsan",
       "displayName": "Linux Clang ASan+UBSan",
       "inherits": "linux-clang-vcpkg-env",
@@ -175,6 +185,22 @@
       "inherits": "debug-clangcl-vcpkg",
       "cacheVariables": {
         "DUCT_ENABLE_GPU_TESTS": "ON"
+      }
+    },
+    {
+      "name": "release-vcpkg-nmake",
+      "displayName": "Release with local vcpkg using NMake (benchmark gate)",
+      "description": "Local benchmark performance-gate preset. Release optimization + local vcpkg tree, NMake for stable output.",
+      "generator": "NMake Makefiles",
+      "binaryDir": "${sourceDir}/build/release-nmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/duct_vcpkg_toolchain.cmake",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/debug/vcpkg_installed",
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "VCPKG_MANIFEST_INSTALL": "OFF",
+        "CMAKE_CXX_COMPILER": "cl"
       }
     }
   ],
@@ -235,6 +261,16 @@
       }
     },
     {
+      "name": "linux-clang-release-vcpkg-env",
+      "configurePreset": "linux-clang-release-vcpkg-env",
+      "configuration": "RelWithDebInfo",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    },
+    {
       "name": "linux-clang-asan-ubsan",
       "configurePreset": "linux-clang-asan-ubsan",
       "configuration": "Debug",
@@ -267,6 +303,11 @@
       "name": "debug-clangcl-vcpkg-gpu",
       "configurePreset": "debug-clangcl-vcpkg-gpu",
       "configuration": "Debug"
+    },
+    {
+      "name": "release-vcpkg-nmake",
+      "configurePreset": "release-vcpkg-nmake",
+      "configuration": "Release"
     }
   ],
   "testPresets": [
@@ -373,6 +414,76 @@
       "filter": {
         "include": {
           "label": "gpu"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-no-benchmark",
+      "configurePreset": "debug",
+      "configuration": "Debug",
+      "filter": {
+        "exclude": {
+          "label": "benchmark"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-nmake-no-benchmark",
+      "configurePreset": "debug-vcpkg-nmake",
+      "configuration": "Debug",
+      "filter": {
+        "exclude": {
+          "label": "benchmark"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-benchmark",
+      "configurePreset": "debug-vcpkg-nmake",
+      "configuration": "Debug",
+      "filter": {
+        "include": {
+          "label": "benchmark"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "release-benchmark",
+      "configurePreset": "release-vcpkg-nmake",
+      "configuration": "Release",
+      "filter": {
+        "include": {
+          "label": "benchmark"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-clang-release-benchmark",
+      "configurePreset": "linux-clang-release-vcpkg-env",
+      "configuration": "RelWithDebInfo",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "filter": {
+        "include": {
+          "label": "benchmark"
         }
       },
       "output": {

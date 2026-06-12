@@ -261,6 +261,11 @@ A0 ─► A1 ─► A2 ─┬─► A3
 - 不搭 networking(前置未齐)。
 - 不为 GPU 内存做 VMA(见 `docs/architecture/01-core/03g-gpu-memory.md`)。
 
+> **Benchmark 覆盖面边界 + 未来扩展契约**:当前 benchmark 只覆盖 core math;非 core 实心模块
+> (vulkan/resource/serialization 等)现阶段有意不补,但**将来展开这些模块的功能 plan 时,plan 作者
+> 必须主动把该模块热路径 benchmark 列为交付物**(复用现有通用设施,不重新发明)。权威登记见
+> `core-foundation-and-benchmark-macro-plan.md` §"Benchmark 覆盖面:当前边界与未来扩展契约"。
+
 ## 每个 batch 的统一完成定义(DoD)
 
 1. 公共 API 配单元测试,热路径 API 配 benchmark 并入对应 compatibilityKey baseline。

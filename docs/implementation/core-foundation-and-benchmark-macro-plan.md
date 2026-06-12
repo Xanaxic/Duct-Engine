@@ -240,6 +240,37 @@ B0 memory/lifetime契约更新 ─► B1 memory域+record+泄漏+OOM ─► B2 s
 - 不搭 networking(前置未齐,逆金字塔)。
 - 不为 GPU 内存做 VMA(属渲染层 plan,见 `docs/architecture/01-core/03g-gpu-memory.md`)。
 
+# Benchmark 覆盖面:当前边界与未来扩展契约(写 plan 的 agent 必读)
+
+> 本段是 benchmark 覆盖面的**权威登记**。任何后续展开 vulkan / resource / serialization 等
+> **非 core 实心模块**功能的 plan,作者(含次级 agent)**必须**先读本段并据此主动纳入 benchmark,
+> **不需要仓库所有者临场提醒**。
+
+**当前覆盖(2026-06-12 实测)**:6 个 benchmark 全部在 `tests/benchmark/math/`、全部 `LIBS duct_core`,
+只覆盖 core 的 **math 子系统**(vec3/mat4/simd/noise/bvh/culling —— 其中 bvh/culling 测的是 core 内的
+几何/剔除数学原语,**不是** `scene_renderer` 的 ECS 剔除路径)。core 非数学件与 math 以外所有模块当前
+**无性能测试**。
+
+**这是有意的两类"暂时没有",不要混淆**:
+1. **core 非数学件(memory/reflection/string-id/handle…)** —— "还没轮到"。B 主线每扩展一件 core 能力面
+   **当场挂 benchmark**(见各 B 阶段"挂 benchmark"条 + §每阶段统一验收清单第 1 点)。属计划内,会陆续补齐。
+2. **上层/旁侧实心模块(rhi/vulkan/scene_renderer/resource/serialization/postprocess/gpu_upload…)** ——
+   现阶段**有意不补**。理由:引擎处"地基扎实、上层未盖"的早期形状(见 `CODEBASE_REALITY.md`),且 owner
+   当前阶段是"preserve & harden、冻结范围"(见记忆 `project-phase-preserve-and-harden`)。**现在不主动铺。**
+
+**未来扩展契约(关键 —— 这是本段存在的理由)**:当某个**非 core 实心模块的功能 plan 被展开**时
+(例如:给 vulkan 做 staging ring / pipeline cache、给 resource 做异步加载 / 热重载、给 serialization 做
+反射驱动 marshal 或 v1→v2 迁移 reader),该 plan **必须**把该模块的**热路径 benchmark** 列为交付物之一,
+复用 A 主线已建好的通用设施(`tests/benchmark/<module>/`、`bench_utils.h`、per-target JSON、
+compatibilityKey baseline、`--gate`/`--trend-only` 门禁),**无需重新发明基准框架**。已知值得测的热路径(非穷举):
+- **serialization**:二进制读/写吞吐、反射驱动 marshal vs 手写 marshal(B-Phase 4 已要求,见上)、CRC-32。
+- **resource**:资产加载吞吐、AssetRegistry/ResourceRegistry 查询。
+- **rendering/vulkan**:GPU 上传吞吐(当前同步 submit+wait,无 staging ring)、descriptor 分配。
+- **rendering/scene_renderer**:ECS 驱动 draw command 收集、CPU AABB 视锥剔除(与 core 的 culling 数学基准区分)。
+
+这条契约不立即触发任何实现;它只保证**"该有 benchmark 时,plan 作者主动知道要有",而不是事后被提醒补**。
+若展开此类 plan 时省略了 benchmark 交付物,即视为遗漏本契约。
+
 # 每阶段统一验收清单
 
 每个 Phase 落地为 batch spec 后,完成定义为:

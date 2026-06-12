@@ -153,3 +153,62 @@ jobs:
 
       - name: Test (integration, no GPU)
         run: ctest --preset linux-clang-tsan -L integration -LE "gpu|window|vulkan" --output-on-failure
+
+  benchmark-health:
+    name: Benchmark health (Linux, RelWithDebInfo)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ninja-build gcc g++ clang glslang-tools spirv-tools \
+            libvulkan-dev \
+            libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
+            libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxss-dev libxtst-dev libegl1-mesa-dev libgl-dev
+
+      - name: Set VCPKG_ROOT
+        shell: bash
+        run: echo "VCPKG_ROOT=/usr/local/share/vcpkg" >> "$GITHUB_ENV"
+
+      - name: Configure (RelWithDebInfo + vcpkg)
+        run: cmake --preset linux-clang-release-vcpkg-env
+
+      - name: Build benchmark targets
+        run: cmake --build --preset linux-clang-release-vcpkg-env
+
+      - name: Run benchmarks (health check, ctest -L benchmark)
+        run: ctest --preset linux-clang-release-benchmark --output-on-failure
+
+      - name: Verify JSON landing directory
+        run: ls build/linux-clang-release/benchmark-results/
+
+      - name: Aggregate benchmark results
+        run: |
+          python tools/benchmark/collect_results.py \
+            --input-dir build/linux-clang-release/benchmark-results \
+            --output    build/linux-clang-release/benchmark-results.json
+
+      - name: Compare (trend-only, never gates CI)
+        run: |
+          python tools/benchmark/compare_results.py --trend-only \
+            --results      build/linux-clang-release/benchmark-results.json \
+            --baseline-dir docs/benchmark/baselines \
+            --output       build/linux-clang-release/compare-report.json
+
+      - name: Upload benchmark trend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results-linux
+          path: |
+            build/linux-clang-release/benchmark-results.json
+            build/linux-clang-release/compare-report.json
+          if-no-files-found: error

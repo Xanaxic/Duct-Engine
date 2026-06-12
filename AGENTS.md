@@ -87,10 +87,10 @@ training.
 # Windows local agent verification (NMake, avoids Ninja stalls), watchdog-wrapped
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure
 
-# Run all tests
-.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure
+# Run all tests (benchmark excluded from default flow; use debug-benchmark / release-benchmark to opt in — see §Benchmark below)
+.\tools\with_msvc_env.ps1 ctest --preset debug-no-benchmark --output-on-failure
 
 # Run a single CTest test by target/name filter
 ctest --preset debug --output-on-failure -R duct_test_vec3
@@ -100,6 +100,11 @@ ctest --test-dir build/debug -L unit --output-on-failure
 
 # Linux portability check from Windows via WSL
 .\tools\run_wsl_linux_verification.ps1 -Compiler both
+
+# Benchmark (opt-in, excluded from default test flow)
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-benchmark --output-on-failure
+# Performance gate (local baseline machine, Release-preferred)
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
 ```
 
 Wrap long-running local build/test commands with `tools/run_with_watchdog.ps1` so a silent process

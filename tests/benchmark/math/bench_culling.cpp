@@ -7,6 +7,12 @@
 #include <cstdint>
 #include <vector>
 
+// Register flush environment once per process (§4.4).
+static const bool kFlushEnvRegistered = [] {
+    duct::bench::RegisterBenchmarkFlush();
+    return true;
+}();
+
 TEST(CullingBenchmark, PrintsTiming) {
     using duct::math::AABB;
     using duct::math::CullAABBs;
@@ -45,25 +51,29 @@ TEST(CullingBenchmark, PrintsTiming) {
 
     constexpr int kIterations = 100;
 
-    // CullAABBs benchmark
-    auto aabbResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
-        double cs = 0.0;
-        for (int n = 0; n < iters; ++n) {
-            CullAABBs(aabbs, f, mask);
-            cs += static_cast<double>(mask[kChecksumIndex]);
-        }
-        return cs;
-    });
-    duct::bench::PrintResult("CullAABBs 10K", aabbResult);
+    {
+        const auto aabbResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
+            double cs = 0.0;
+            for (int n = 0; n < iters; ++n) {
+                CullAABBs(aabbs, f, mask);
+                cs += static_cast<double>(mask[kChecksumIndex]);
+            }
+            return cs;
+        });
+        duct::bench::PrintResult("CullAABBs 10K", aabbResult);
+        duct::bench::Record("CullAABBs 10K", "culling", aabbResult, kIterations);
+    }
 
-    // CullSpheres benchmark
-    auto sphereResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
-        double cs = 0.0;
-        for (int n = 0; n < iters; ++n) {
-            CullSpheres(spheres, f, mask);
-            cs += static_cast<double>(mask[kChecksumIndex]);
-        }
-        return cs;
-    });
-    duct::bench::PrintResult("CullSpheres 10K", sphereResult);
+    {
+        const auto sphereResult = duct::bench::Measure<8>(kIterations, [&](int iters) {
+            double cs = 0.0;
+            for (int n = 0; n < iters; ++n) {
+                CullSpheres(spheres, f, mask);
+                cs += static_cast<double>(mask[kChecksumIndex]);
+            }
+            return cs;
+        });
+        duct::bench::PrintResult("CullSpheres 10K", sphereResult);
+        duct::bench::Record("CullSpheres 10K", "culling", sphereResult, kIterations);
+    }
 }

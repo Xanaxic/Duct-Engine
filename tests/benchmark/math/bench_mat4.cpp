@@ -6,6 +6,12 @@
 
 #include <cstdio>
 
+// Register flush environment once per process (§4.4).
+static const bool kFlushEnvRegistered = [] {
+    duct::bench::RegisterBenchmarkFlush();
+    return true;
+}();
+
 TEST(Mat4Benchmark, PrintsTiming) {
     using duct::math::float3;
     using duct::math::float4;
@@ -22,23 +28,26 @@ TEST(Mat4Benchmark, PrintsTiming) {
 
     const float4x4 b = float4x4::Perspective(kHalfPi, 16.0F / 9.0F, 0.1F, 100.0F);
 
-    duct::bench::PrintResult("mat4*mat4",
-                             duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
-                                 double checksum = 0.0;
-                                 for (int i = 0; i < iterations; ++i) {
-                                     float4x4 lhs = a;
-                                     float4x4 rhs = b;
-                                     lhs.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
-                                     lhs.m[3][1] -= 5.0e-5F * static_cast<float>(i & 15);
-                                     rhs.m[0][0] += 1.0e-6F * static_cast<float>((i & 7) - 3);
-                                     const float4x4 result = lhs * rhs;
-                                     checksum += result.m[i & 3][(i >> 2) & 3];
-                                 }
-                                 return checksum;
-                             }));
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                float4x4 lhs = a;
+                float4x4 rhs = b;
+                lhs.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
+                lhs.m[3][1] -= 5.0e-5F * static_cast<float>(i & 15);
+                rhs.m[0][0] += 1.0e-6F * static_cast<float>((i & 7) - 3);
+                const float4x4 result = lhs * rhs;
+                checksum += result.m[i & 3][(i >> 2) & 3];
+            }
+            return checksum;
+        });
+        duct::bench::PrintResult("mat4*mat4", summary);
+        duct::bench::Record("mat4*mat4", "mat4", summary, kIterations);
+    }
 
-    duct::bench::PrintResult(
-        "mat4*vec4", duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
                 float4x4 lhs = a;
@@ -49,30 +58,39 @@ TEST(Mat4Benchmark, PrintsTiming) {
                 checksum += result.x + result.y * 0.5 + result.z * 0.25 + result.w * 0.125;
             }
             return checksum;
-        }));
+        });
+        duct::bench::PrintResult("mat4*vec4", summary);
+        duct::bench::Record("mat4*vec4", "mat4", summary, kIterations);
+    }
 
-    duct::bench::PrintResult("mat4 det",
-                             duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
-                                 double checksum = 0.0;
-                                 for (int i = 0; i < iterations; ++i) {
-                                     float4x4 matrix = a;
-                                     matrix.m[0][0] += 1.0e-5F * static_cast<float>((i & 15) - 7);
-                                     matrix.m[1][1] -= 2.0e-5F * static_cast<float>(i & 7);
-                                     checksum += matrix.Determinant();
-                                 }
-                                 return checksum;
-                             }));
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                float4x4 matrix = a;
+                matrix.m[0][0] += 1.0e-5F * static_cast<float>((i & 15) - 7);
+                matrix.m[1][1] -= 2.0e-5F * static_cast<float>(i & 7);
+                checksum += matrix.Determinant();
+            }
+            return checksum;
+        });
+        duct::bench::PrintResult("mat4 det", summary);
+        duct::bench::Record("mat4 det", "mat4", summary, kIterations);
+    }
 
-    duct::bench::PrintResult("mat4 inv",
-                             duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
-                                 double checksum = 0.0;
-                                 for (int i = 0; i < iterations; ++i) {
-                                     float4x4 matrix = a;
-                                     matrix.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
-                                     matrix.m[0][0] += 5.0e-6F * static_cast<float>((i & 7) - 3);
-                                     const float4x4 inverse = matrix.Inverse();
-                                     checksum += inverse.m[(i + 1) & 3][i & 3];
-                                 }
-                                 return checksum;
-                             }));
+    {
+        const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
+            double checksum = 0.0;
+            for (int i = 0; i < iterations; ++i) {
+                float4x4 matrix = a;
+                matrix.m[3][0] += 1.0e-4F * static_cast<float>(i & 31);
+                matrix.m[0][0] += 5.0e-6F * static_cast<float>((i & 7) - 3);
+                const float4x4 inverse = matrix.Inverse();
+                checksum += inverse.m[(i + 1) & 3][i & 3];
+            }
+            return checksum;
+        });
+        duct::bench::PrintResult("mat4 inv", summary);
+        duct::bench::Record("mat4 inv", "mat4", summary, kIterations);
+    }
 }

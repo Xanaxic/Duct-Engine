@@ -93,6 +93,127 @@ standards:
 5. GPU 资源不能因为 CPU owner 析构就立即假定安全。释放 buffer、texture、descriptor、upload chunk 或
    backend-private object 前，必须满足相关 fence/timeline 已退休，或在 v0 关闭路径执行 `WaitIdle()`。
 
+## Memory Domain & Leak/OOM Contract
+
+> **Status: target / planned for B1.** All items in this section declare the contract that B1
+> implements. Nothing here is currently implemented — the v0 allocators do not yet carry domain
+> tags, leak reporting, or the `AllocationDesc` API described below. Misrepresenting this section
+> as implemented would recreate the doc-vs-code gap that `CODEBASE_REALITY.md` warns against.
+
+This section obeys `##Shutdown 规则` above without exception: any contract item that involves
+failure or error information must route through an explicit `Shutdown()` / `ReportLeaks()` call
+returning `Result<T>`, never through a destructor.
+
+### §3.1 — Allocation Domain Taxonomy (强类型枚举,粗粒度)
+
+**Target for B1.** Allocation domain is a strongly-typed enum with a narrow underlying type
+(`std::uint8_t`). It is coarse-grained and finite — not an open string tag. The initial set:
+
+| Domain | Meaning |
+|---|---|
+| `General` | Default; unclassified or genuinely cross-cutting long-lived allocations. |
+| `Frame` | Per-frame transient data (matches `LinearAllocator` typical use). |
+| `Resource` | Asset/resource data owned by the resource system. |
+| `Tool` | Off-line tool-chain (importer / asset tools). Does **not** enter the runtime shutdown contract (aligns with service ownership matrix row "Tool-only services"). |
+| `GpuAdjacent` | CPU-side staging data about to be uploaded to GPU. **Not** GPU device memory (that belongs to `03g-gpu-memory.md`). |
+
+Default value: `General`.
+
+**`General` allowed scope (anti-shortcut rule):** `General` is permitted only for:
+(a) external / third-party / not-yet-migrated call boundaries, and
+(b) allocations that are genuinely cross-cutting with no meaningful finer category.
+
+`engine/**` call sites (11 in v0) must be explicitly audited in B1 and assigned to the most
+specific domain. Using the legacy inline adapter (which defaults to `General`) is acceptable
+during the migration window to achieve zero-diff compilation, but it is not a permanent license
+to hide classifiable engine-owned allocations in `General`. Every engine-owned call site in B1
+must either carry an explicit domain or include a comment justifying `General`.
+
+Domain is used solely for **aggregated statistics and leak attribution**. It must not be
+persisted, serialized, or treated as a stable identity (consistent with
+`identity-handles.md §序列化边界` rule 3: record index and runtime metadata must not be
+written to persistent formats).
+
+### §3.2 — Allocator Owner & Lifetime
+
+**Target for B1.**
+
+| Allocator | Owner | Shutdown / lifetime rule |
+|---|---|---|
+| `DefaultAllocator` singleton | `memory::GetDefaultAllocator()` returns a process-scoped singleton. Its owner is the process / top-level runtime entry point. | Explicit `Shutdown()` (or equivalent `ReportLeaks()` query) must be called before process exit to produce a leak report. The singleton itself must not be destroyed while any borrowed pointer to an allocation it issued is still live. |
+| `LinearAllocator` (frame) | `memory::GetFrameAllocator()` returns a frame-scoped singleton. Owner is the game loop / `Application`. | `Reset()` is called once per frame after all frame-local consumers have finished. No allocations from this allocator may escape the frame boundary (consistent with `##生命周期词汇` term `frame-local`). |
+| `PoolAllocator` | Constructed and owned by the subsystem that needs fixed-block pools. | Owner's destructor or explicit `Shutdown()` handles cleanup; pool memory must not be accessed after the owning subsystem shuts down. |
+| Tool-domain allocator | Tool executable / CLI entry point. | Tool allocations **do not enter the runtime shutdown contract**. The runtime's leak gate does not observe Tool-domain allocations made by out-of-process tool executables. |
+
+### §3.3 — Leak Reporting: ReportLeaks() / Shutdown() Shape
+
+**Target for B1.**
+
+- The explicit `ReportLeaks()` method (or an equivalent explicit `Shutdown()` path) on
+  `DefaultAllocator` returns `Result<AllocationReport>`.
+- `AllocationReport` (defined in B1) contains: per-domain current bytes, peak bytes, allocation
+  count; and a list of still-live allocation records for any domains that have unreleased
+  allocations at query time.
+- A leak is defined as: any allocation that remains un-`Free`d when `ReportLeaks()` /
+  `Shutdown()` is explicitly called.
+- **Destructor constraint (obeys `##Shutdown 规则` rule 1–2):** The destructor of
+  `DefaultAllocator` (and all allocator subclasses) must be no-fail and no-throw. If
+  allocations are still live at destruction time, the destructor may emit a log message or
+  fire a debug assertion, but it must not return a `Result`, must not throw, and must not
+  attempt recoverable error handling. The recoverable path is exclusively through the explicit
+  `ReportLeaks()` / `Shutdown()` call made before destruction.
+
+### §3.4 — OOM Policy (decision: Fatal, fixed for core allocators)
+
+**Target for B1. Decision: keep Fatal — OOM from a core allocator is non-recoverable.**
+
+Rationale: `default_allocator.cpp` already calls `Fatal("DefaultAllocator", "Allocate failed")`
+on allocation failure (confirmed v0 behavior). B1 **fixes this as the explicit contract** for
+core allocators rather than leaving it implicit:
+
+- `DefaultAllocator::Allocate` OOM → `Fatal`. This is not a silent fallback; it is an explicit,
+  documented, non-recoverable termination consistent with AGENTS non-negotiable rule 3
+  ("do not hide failures with silent fallback") — a `Fatal` is the opposite of silent.
+- Callers that require recoverable allocation (e.g., a resource loading path that must handle
+  OOM gracefully) must not use `DefaultAllocator` for that purpose; they must use a separate
+  allocator with an explicitly recoverable contract (to be defined in a later phase).
+- `LinearAllocator` capacity overflow likewise terminates with `Fatal` under v0 behavior and
+  this is preserved as the B1 contract for the frame allocator. Overflow indicates a budget
+  misconfiguration, not a transient runtime condition.
+
+### §3.5 — debugName Lifetime Constraint
+
+**Target for B1. Decision: require static-lifetime strings at call sites; no dangling `const char*` in allocation records.**
+
+The existing `Allocate(size, alignment, const char* debugName)` signature accepts a raw pointer
+but the v0 allocators discard it (confirmed `default_allocator.cpp:49`). B1 introduces
+`AllocationDesc::debugName` as `std::string_view` alongside the new struct-based virtual API.
+The constraint is:
+
+- **B1 must not store a `std::string_view` (or raw `const char*`) that refers to a
+  stack-allocated or temporary string inside any allocation record.** The record would outlive
+  the local string, producing a dangling reference.
+- **Permitted in B1:** pass a string literal (static storage duration) or a compile-time
+  constant (e.g., `#Type` in `DUCT_NEW`). These have static lifetime and are safe to
+  reference in a record.
+- **Deferred to B5:** The `debugName` may be interned into a string-id via the B5 string-id
+  system, replacing the raw pointer with a stable intern handle. Until B5 lands, B1 callers
+  must pass only static-lifetime strings. B1 must assert or static-assert this where feasible
+  (e.g., a `consteval`-gated overload or a debug-mode check).
+- `debugName` is a debug/diagnostic label only. It must not be used as a persistent identity,
+  serialized to disk, or confused with `AllocationDomain` (the strongly-typed enum). Domain
+  is for classification and aggregation; debugName is free text for human-readable diagnostics.
+
+### §3.6 — Cross-References
+
+- `identity-handles.md §序列化边界` rule 3: runtime metadata (record index, handle, cached
+  state) must not be written to persistent formats. `AllocationDomain` and `debugName` are
+  runtime-only diagnostic fields and must not appear in any persistent or serialized format.
+- `02-core-foundation.md §Memory Contract` summarizes this contract and points here for the
+  full rules.
+- `03g-gpu-memory.md` owns GPU device memory. `GpuAdjacent` domain covers only CPU-side
+  staging buffers that are about to be transferred; it does not extend into GPU heap management.
+
 ## EngineContext 借用规则
 
 - `EngineContext` 只表达当前回调期间的服务借用关系，不拥有任何字段。

@@ -102,9 +102,9 @@ void PoolAllocator::Free(void* pointer) {
         Fatal("PoolAllocator", "Free pointer is misaligned");
     }
 
-    auto* frontGuard =
+    [[maybe_unused]] auto* frontGuard =
         reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(pointer) - kGuardBytes);
-    auto* backGuard =
+    [[maybe_unused]] auto* backGuard =
         reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(pointer) + blockSize_);
     DUCT_ASSERT(*frontGuard == kGuardPattern, "PoolAllocator front guard corrupted");
     DUCT_ASSERT(*backGuard == kGuardPattern, "PoolAllocator back guard corrupted");
