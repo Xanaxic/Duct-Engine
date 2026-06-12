@@ -18,6 +18,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from fingerprint import derive_compatibility_key, get_case_threshold, get_default_threshold
 from compare_results import compare, run as compare_run
-from refresh_baseline import build_baseline_from_results, run as refresh_run
+from refresh_baseline import build_baseline_from_results, run as refresh_run, _git_dirty
 
 # ---------------------------------------------------------------------------
 # Shared fixtures / helpers
@@ -99,6 +100,7 @@ def _make_baseline(
     compat_key: str = COMPAT_KEY,
     cpu_brand: str = ENV["cpuBrand"],
     thresholds: dict | None = None,
+    compiler_full_version: str | None = None,
 ) -> Path:
     """Write a minimal baseline JSON and return its path."""
     if thresholds is None:
@@ -113,6 +115,8 @@ def _make_baseline(
         "cases": cases,
         "thresholds": thresholds,
     }
+    if compiler_full_version is not None:
+        baseline["metadata"]["compilerFullVersion"] = compiler_full_version
     path = baseline_dir / f"{compat_key}.json"
     baseline_dir.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(baseline, indent=2), encoding="utf-8")
@@ -551,6 +555,33 @@ def test_refresh_preserves_existing_threshold_policy(tmp_path: Path) -> None:
     assert data["cases"]["mat4/mat4 inv"]["medianNsPerOp"] == 500.0
 
 
+def test_refresh_preserves_existing_compiler_full_version(tmp_path: Path) -> None:
+    baseline_dir = tmp_path / "baselines"
+    _make_baseline(
+        baseline_dir,
+        cases={
+            "vec3/float3 dot": {
+                "medianNsPerOp": 100.0,
+                "sampleCount": 7,
+                "warmupCount": 100000,
+            }
+        },
+        compiler_full_version="MSVC 19.43.34808",
+    )
+    results = _make_results_json(tmp_path, [_make_case("float3 dot")])
+
+    rc = refresh_run(
+        results_path=results,
+        baseline_dir=baseline_dir,
+        confirm=True,
+        force=False,
+    )
+
+    assert rc == 0
+    data = json.loads((baseline_dir / f"{COMPAT_KEY}.json").read_text(encoding="utf-8"))
+    assert data["metadata"]["compilerFullVersion"] == "MSVC 19.43.34808"
+
+
 def test_refresh_malformed_existing_baseline_fails(tmp_path: Path) -> None:
     """Malformed existing baseline must be an explicit refresh failure."""
     baseline_dir = tmp_path / "baselines"
@@ -696,6 +727,37 @@ def test_refresh_preserves_per_case_sample_counts(tmp_path: Path) -> None:
     case_data = data["cases"]["vec3/float3 dot"]
     assert case_data["sampleCount"] == 7, "sampleCount must come from A1 batchCount"
     assert case_data["warmupCount"] == 100000, "warmupCount must come from A1 warmupIterations"
+
+
+def test_git_dirty_ignores_untracked_and_output_path(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True, text=True)
+
+    (repo / "scratch.tmp").write_text("scratch", encoding="utf-8")
+    assert _git_dirty(repo) is False
+
+    output_path = repo / "baseline.json"
+    output_path.write_text("{}", encoding="utf-8")
+    subprocess.run(
+        ["git", "add", "baseline.json"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert _git_dirty(repo, ignored_paths=(output_path,)) is False
+
+    source_path = repo / "refresh_baseline.py"
+    source_path.write_text("print('changed')\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "add", "refresh_baseline.py"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert _git_dirty(repo, ignored_paths=(output_path,)) is True
 
 
 # ---------------------------------------------------------------------------

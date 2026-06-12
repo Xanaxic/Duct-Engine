@@ -42,6 +42,13 @@ duct_add_gtest(duct_test_allocator_overflow
     LABELS "unit;memory-safety"
 )
 
+duct_add_gtest(duct_test_allocator_report
+    SOURCES test_allocator_report.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core;memory-safety"
+)
+
 duct_add_gtest(duct_test_cvar
     SOURCES test_cvar_simple.cpp
     LIBS

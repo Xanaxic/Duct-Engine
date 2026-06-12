@@ -4,243 +4,273 @@
   "metadata": {
     "cpuBrandString": "AMD Ryzen 7 7700 8-Core Processor",
     "compilerFullVersion": "MSVC 19.43.34808",
-    "generatedAtUtc": "2026-06-12T22:05:11Z",
-    "commit": "c5e8021",
+    "generatedAtUtc": "2026-06-12T23:33:22Z",
+    "commit": "10f7eb2",
     "dirty": false
   },
   "cases": {
     "bvh/BVH Build 1K": {
-      "medianNsPerOp": 122060,
+      "medianNsPerOp": 62045,
       "sampleCount": 8,
       "warmupCount": 2
     },
     "bvh/BVH RayQuery": {
-      "medianNsPerOp": 155.2,
+      "medianNsPerOp": 160,
       "sampleCount": 8,
       "warmupCount": 50
     },
     "bvh/BVH FrustumQuery": {
-      "medianNsPerOp": 21867.2,
+      "medianNsPerOp": 19994.8,
       "sampleCount": 8,
       "warmupCount": 50
     },
+    "core-memory/default alloc/free": {
+      "medianNsPerOp": 76.192,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "core-memory/report empty": {
+      "medianNsPerOp": 23.1,
+      "sampleCount": 7,
+      "warmupCount": 100
+    },
+    "core-memory/report 100 live": {
+      "medianNsPerOp": 141.1,
+      "sampleCount": 7,
+      "warmupCount": 100
+    },
+    "core-memory/report 10000 live": {
+      "medianNsPerOp": 46445,
+      "sampleCount": 7,
+      "warmupCount": 10
+    },
+    "core-memory/pool alloc/free": {
+      "medianNsPerOp": 26.466,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "core-memory/linear alloc/reset": {
+      "medianNsPerOp": 8.913,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
     "culling/CullAABBs 10K": {
-      "medianNsPerOp": 45361,
+      "medianNsPerOp": 41749,
       "sampleCount": 8,
       "warmupCount": 10
     },
     "culling/CullSpheres 10K": {
-      "medianNsPerOp": 24231,
+      "medianNsPerOp": 23257,
       "sampleCount": 8,
       "warmupCount": 10
     },
     "mat4/mat4*mat4": {
-      "medianNsPerOp": 10.9984,
+      "medianNsPerOp": 10.6176,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "mat4/mat4*vec4": {
-      "medianNsPerOp": 3.9028,
+      "medianNsPerOp": 3.9404,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "mat4/mat4 det": {
-      "medianNsPerOp": 39.5256,
+      "medianNsPerOp": 37.7032,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "mat4/mat4 inv": {
-      "medianNsPerOp": 55.3576,
+      "medianNsPerOp": 54.0696,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "noise/PerlinNoise2D": {
-      "medianNsPerOp": 6.76,
+      "medianNsPerOp": 6.78,
       "sampleCount": 8,
       "warmupCount": 500
     },
     "noise/SimplexNoise2D": {
-      "medianNsPerOp": 27.3,
+      "medianNsPerOp": 27.12,
       "sampleCount": 8,
       "warmupCount": 500
     },
     "noise/WorleyNoise2D": {
-      "medianNsPerOp": 34.94,
+      "medianNsPerOp": 35.26,
       "sampleCount": 8,
       "warmupCount": 500
     },
     "noise/FBM2D (6oct)": {
-      "medianNsPerOp": 51.6,
+      "medianNsPerOp": 51.4,
       "sampleCount": 8,
       "warmupCount": 100
     },
     "noise/RidgedNoise2D": {
-      "medianNsPerOp": 58.8,
+      "medianNsPerOp": 53.8,
       "sampleCount": 8,
       "warmupCount": 100
     },
     "noise/RidgedNoise3D": {
-      "medianNsPerOp": 171.7,
+      "medianNsPerOp": 172.2,
       "sampleCount": 8,
       "warmupCount": 100
     },
     "noise/DomainWarp2D": {
-      "medianNsPerOp": 91.3,
+      "medianNsPerOp": 94.96,
       "sampleCount": 8,
       "warmupCount": 500
     },
     "noise/DomainWarp3D": {
-      "medianNsPerOp": 277.92,
+      "medianNsPerOp": 272.86,
       "sampleCount": 8,
       "warmupCount": 500
     },
     "simd/simd m4*m4": {
-      "medianNsPerOp": 11.978,
+      "medianNsPerOp": 12.0604,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/scalar m4*m4": {
-      "medianNsPerOp": 11.9772,
+      "medianNsPerOp": 12.6608,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/simd m4*v4": {
-      "medianNsPerOp": 13.0948,
+      "medianNsPerOp": 13.0504,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/scalar m4*v4": {
-      "medianNsPerOp": 3.6348,
+      "medianNsPerOp": 3.7336,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/simd points": {
-      "medianNsPerOp": 3865.6,
+      "medianNsPerOp": 3832,
       "sampleCount": 7,
       "warmupCount": 100
     },
     "simd/scalar points": {
-      "medianNsPerOp": 6128.4,
+      "medianNsPerOp": 6348.9,
       "sampleCount": 7,
       "warmupCount": 100
     },
     "simd/fast sin": {
-      "medianNsPerOp": 6.9576,
+      "medianNsPerOp": 6.9196,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/std sin": {
-      "medianNsPerOp": 3.4288,
+      "medianNsPerOp": 3.438,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/fast cos": {
-      "medianNsPerOp": 4.4116,
+      "medianNsPerOp": 4.3864,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/std cos": {
-      "medianNsPerOp": 3.1792,
+      "medianNsPerOp": 3.1852,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/fast tan": {
-      "medianNsPerOp": 8.7528,
+      "medianNsPerOp": 8.504,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/std tan": {
-      "medianNsPerOp": 2.1356,
+      "medianNsPerOp": 1.7368,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/fast atan": {
-      "medianNsPerOp": 1.3868,
+      "medianNsPerOp": 1.3776,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/std atan": {
-      "medianNsPerOp": 2.842,
+      "medianNsPerOp": 2.8368,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/fast atan2": {
-      "medianNsPerOp": 1.8272,
+      "medianNsPerOp": 1.804,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/std atan2": {
-      "medianNsPerOp": 5.2308,
+      "medianNsPerOp": 4.9856,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/fast asin": {
-      "medianNsPerOp": 3.6524,
+      "medianNsPerOp": 3.608,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/std asin": {
-      "medianNsPerOp": 3.8256,
+      "medianNsPerOp": 3.6408,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/fast acos": {
-      "medianNsPerOp": 4.1596,
+      "medianNsPerOp": 3.986,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/std acos": {
-      "medianNsPerOp": 3.5148,
+      "medianNsPerOp": 3.3844,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/fast invsqrt": {
-      "medianNsPerOp": 1.5916,
+      "medianNsPerOp": 1.5468,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/std invsqrt": {
-      "medianNsPerOp": 1.612,
+      "medianNsPerOp": 1.5884,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/fast sqrt": {
-      "medianNsPerOp": 2.4572,
+      "medianNsPerOp": 2.1448,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/std sqrt": {
-      "medianNsPerOp": 0.97,
+      "medianNsPerOp": 0.9516,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/fast normalize": {
-      "medianNsPerOp": 2.1312,
+      "medianNsPerOp": 2.094,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "simd/std normalize": {
-      "medianNsPerOp": 1.7596,
+      "medianNsPerOp": 1.626,
       "sampleCount": 7,
       "warmupCount": 25000
     },
     "vec3/float3 dot": {
-      "medianNsPerOp": 1.3309,
+      "medianNsPerOp": 1.1777,
       "sampleCount": 7,
       "warmupCount": 100000
     },
     "vec3/float3 cross": {
-      "medianNsPerOp": 1.7398,
+      "medianNsPerOp": 1.639,
       "sampleCount": 7,
       "warmupCount": 100000
     },
     "vec3/float3 norm": {
-      "medianNsPerOp": 3.2859,
+      "medianNsPerOp": 3.6612,
       "sampleCount": 7,
       "warmupCount": 100000
     },
     "vec3/float3 lerp": {
-      "medianNsPerOp": 1.7228,
+      "medianNsPerOp": 1.7333,
       "sampleCount": 7,
       "warmupCount": 100000
     }

@@ -30,6 +30,7 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterable
 
 sys.path.insert(0, str(Path(__file__).parent))
 from fingerprint import (
@@ -61,15 +62,31 @@ def _git_commit(repo_root: Path) -> str | None:
     return None
 
 
-def _git_dirty(repo_root: Path) -> bool | None:
+def _git_dirty(repo_root: Path, ignored_paths: Iterable[Path] = ()) -> bool | None:
     import subprocess
+    ignored: set[str] = set()
+    repo_root_resolved = repo_root.resolve()
+    for path in ignored_paths:
+        try:
+            ignored.add(path.resolve().relative_to(repo_root_resolved).as_posix())
+        except ValueError:
+            continue
+
     try:
         result = subprocess.run(
-            ["git", "-C", str(repo_root), "status", "--porcelain"],
+            ["git", "-C", str(repo_root), "status", "--porcelain", "--untracked-files=no"],
             capture_output=True, text=True, timeout=5,
         )
         if result.returncode == 0:
-            return bool(result.stdout.strip())
+            for line in result.stdout.splitlines():
+                if len(line) <= 3:
+                    return True
+                path_text = line[3:]
+                if " -> " in path_text:
+                    path_text = path_text.rsplit(" -> ", maxsplit=1)[-1]
+                if path_text.replace("\\", "/") not in ignored:
+                    return True
+            return False
     except Exception:
         pass
     return None
@@ -80,7 +97,11 @@ def _git_dirty(repo_root: Path) -> bool | None:
 # ---------------------------------------------------------------------------
 
 
-def build_baseline_from_results(results: dict, thresholds: dict | None = None) -> dict:
+def build_baseline_from_results(
+    results: dict,
+    thresholds: dict | None = None,
+    preserved_metadata: dict | None = None,
+) -> dict:
     """Construct a baseline dict from an A1 aggregated results dict."""
     environment = results["environment"]
     compat_key = derive_compatibility_key(environment)
@@ -100,13 +121,19 @@ def build_baseline_from_results(results: dict, thresholds: dict | None = None) -
     if thresholds is None:
         thresholds = {"default": default_threshold}
 
+    metadata = {
+        "cpuBrandString": environment.get("cpuBrand", ""),
+    }
+    if preserved_metadata is not None:
+        compiler_full_version = preserved_metadata.get("compilerFullVersion")
+        if isinstance(compiler_full_version, str) and compiler_full_version:
+            metadata["compilerFullVersion"] = compiler_full_version
+    metadata["generatedAtUtc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
     baseline = {
         "schemaVersion": BASELINE_SCHEMA_VERSION,
         "compatibilityKey": compat_key,
-        "metadata": {
-            "cpuBrandString": environment.get("cpuBrand", ""),
-            "generatedAtUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        },
+        "metadata": metadata,
         "cases": cases_out,
         "thresholds": thresholds,
     }
@@ -171,10 +198,12 @@ def run(
             )
             return 1
 
-    # Enrich metadata with git info if available
+    dest = baseline_path(baseline_dir, compat_key)
+
+    # Enrich metadata with git info if available.
     _repo_root = repo_root or Path(__file__).parent.parent.parent
     commit = _git_commit(_repo_root)
-    dirty = _git_dirty(_repo_root)
+    dirty = _git_dirty(_repo_root, ignored_paths=(dest,))
 
     existing_thresholds = None
     if existing is not None:
@@ -188,13 +217,16 @@ def run(
 
     # Build the new baseline. Refresh updates measurements and metadata; an
     # existing gate threshold policy is preserved unless no policy exists yet.
-    new_baseline = build_baseline_from_results(results, thresholds=existing_thresholds)
+    existing_metadata = existing.get("metadata", {}) if existing is not None else {}
+    new_baseline = build_baseline_from_results(
+        results,
+        thresholds=existing_thresholds,
+        preserved_metadata=existing_metadata,
+    )
     if commit is not None:
         new_baseline["metadata"]["commit"] = commit
     if dirty is not None:
         new_baseline["metadata"]["dirty"] = dirty
-
-    dest = baseline_path(baseline_dir, compat_key)
 
     if not confirm:
         # Dry-run: show what would be written

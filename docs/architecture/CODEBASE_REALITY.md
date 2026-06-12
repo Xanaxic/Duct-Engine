@@ -2,6 +2,7 @@
 
 > 生成日期：2026-06-04
 > 局部勘误：2026-06-07 修正 JobSystem v0、Application ownership、Scene Renderer CPU culling 事实；LOC / 文件数仍为原快照。
+> 局部勘误：2026-06-13 Batch B1 已落地 allocator domain、allocation record、ReportLeaks；LOC / 文件数仍为原快照。
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让你（仓库所有者）一眼看清"现在到底有什么、什么是真的、什么是壳子、什么完全不存在"。
 > 与 `MAP.md`（给 AI 看的依赖图）不同，本文件是给人看的现状清单。
@@ -64,7 +65,7 @@ L0  平台            🟢 platform 1082 (SDL3)
 
 | 模块 | 状态 | LOC | 测试 | 它真正做了什么 | 已知简化 / 需要改 |
 |------|------|----:|----:|----------------|-------------------|
-| **core** | 🟢 | 12153 | 14+45math | 数学库(自研,SIMD)、内存分配器、Result错误、日志、CVar、VFS、类型注册、身份(Guid/AssetId/ArtifactId)、SHA256 | 分配器无 allocation domain/泄漏报告;type hash 依赖编译器字符串格式(跨编译器可能不稳) |
+| **core** | 🟢 | 12153 | 14+45math | 数学库(自研,SIMD)、内存分配器、Result错误、日志、CVar、VFS、类型注册、身份(Guid/AssetId/ArtifactId)、SHA256 | type hash 依赖编译器字符串格式(跨编译器可能不稳) |
 | **rendering/vulkan** | 🟢 | 6477 | 2+GPU | Vulkan 1.3 后端:device、swapchain、command list、pipeline、descriptor、buffer/texture、Sync2 | 描述符池固定上限(64);GPU上传每次同步submit+wait,无staging ring;无pipeline cache |
 | **resource** | 🟢 | 3648 | 17 | 资源加载、AssetRegistry、ResourceRegistry、handle、mesh/material/texture 资源类型 | 同步加载为主;无热重载、无异步、无依赖卸载追踪 |
 | **application** | 🟢 | 2752 | — | 主循环(能跑)、game loop、EngineContext、render path、服务装配、Application-owned JobSystem | 无 phase guard、无完整服务生命周期矩阵;ECS Scheduler 未接 |

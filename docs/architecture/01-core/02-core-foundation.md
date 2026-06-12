@@ -39,7 +39,7 @@ execution are split into dedicated docs so this file stays readable.
 | Area | Current contract |
 |---|---|
 | Math | Vectors, matrices, quaternions, geometry, intersections, projection, color, RNG/noise, BVH helpers. |
-| Memory | Default, linear, and pool allocator primitives with explicit ownership. Status: v0 (no allocation domain, no leak reporting, `debugName` discarded). Allocation domain taxonomy, leak/OOM contract, and `AllocationDesc` API are **planned for B1** — see `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`. |
+| Memory | Default, linear, and pool allocator primitives with explicit ownership. Allocation domain taxonomy, allocation records, leak reporting, `AllocationDesc`, and Fatal OOM/alignment policy are implemented for core allocators — see `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`. |
 | Error | `Result<T>`, `Result<void>`, `ErrorCode`, assert/verify helpers. |
 | Identity | `Guid`, `AssetId`, `EntityHandle` value types and stable UUID parsing/formatting. |
 | Hash | Stable type hash and CRC helpers. |
@@ -98,32 +98,30 @@ execution are split into dedicated docs so this file stays readable.
 ## Planned Work
 
 - Separate math conventions into a smaller standards doc if math APIs keep expanding.
-- Trigger condition met — Add allocator domain policy and leak/OOM reporting: the codebase now uses distinct long-lived, frame, tool, and GPU-adjacent allocation patterns with explicit ownership and shutdown phases. Contract declared in `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`. **Implementation is B1** (not yet implemented; v0 allocators still lack domain tags and `ReportLeaks()`).
 - Implement JobSystem as its own explicit module/contract instead of implying it already exists in Core.
-- Trigger condition met — Add leak/OOM reporting tied to allocator ownership and shutdown phases. Contract declared in `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`. **Implementation is B1.**
 
 ## Memory Contract
 
-> **Status: target / planned for B1.** This section summarizes the memory contract declared in
-> B0 (this batch). The full rules live in `foundation-lifetime.md §Memory Domain & Leak/OOM
-> Contract`. Nothing here is currently implemented — v0 allocators do not yet carry domain tags,
-> leak reporting, or the `AllocationDesc` API.
+> **Status: implemented in B1.** This section summarizes the memory contract declared in
+> B0 and implemented for the core allocator primitives. The full rules live in
+> `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`.
 
-The v0 memory layer (`DefaultAllocator`, `LinearAllocator`, `PoolAllocator`) is functional but
-incomplete. B1 will extend it according to the following contract summary:
+The memory layer (`DefaultAllocator`, `LinearAllocator`, `PoolAllocator`) now follows this
+contract summary:
 
-- **Domain taxonomy (B1):** Allocations are tagged with a strongly-typed `AllocationDomain`
+- **Domain taxonomy:** Allocations are tagged with a strongly-typed `AllocationDomain`
   enum (`General` / `Frame` / `Resource` / `Tool` / `GpuAdjacent`). Domain is for aggregated
   statistics and leak attribution only — it is not persisted or used as identity.
-- **Allocator ownership (B1):** `GetDefaultAllocator()` is a process-scoped singleton owned by
+- **Allocator ownership:** `GetDefaultAllocator()` is a process-scoped singleton owned by
   the runtime entry point. `GetFrameAllocator()` is owned by the game loop and reset each frame.
   Tool-domain allocations do not enter the runtime shutdown contract.
-- **Leak reporting (B1):** `DefaultAllocator` gains an explicit `ReportLeaks()` /
-  `Shutdown()` method returning `Result<AllocationReport>`. Destructor remains no-fail/no-throw
-  (obeys `foundation-lifetime.md §Shutdown 規則` rules 1–2).
-- **OOM policy (B1):** Core allocator OOM calls `Fatal` (non-recoverable). This is the fixed
+- **Leak reporting:** `DefaultAllocator`, `LinearAllocator`, and `PoolAllocator` expose explicit
+  `ReportLeaks()` returning `Result<AllocationReport>`. Live allocations are reported as data in
+  an `Ok(report)` result; destructors remain no-fail/no-throw (obeys
+  `foundation-lifetime.md §Shutdown 規則` rules 1–2).
+- **OOM policy:** Core allocator OOM calls `Fatal` (non-recoverable). This is the fixed
   contract, not a silent fallback.
-- **debugName (B1):** `AllocationDesc::debugName` must be backed by a static-lifetime string at
+- **debugName:** `AllocationDesc::debugName` must be backed by a static-lifetime string at
   call sites. No dangling `std::string_view` or `const char*` in allocation records. It is
   runtime-only diagnostic text: do not serialize it, persist it, or treat it as identity (see
   `identity-handles.md §序列化边界`). Intern mechanism deferred to B5.

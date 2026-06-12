@@ -56,6 +56,8 @@ add_library(duct_core STATIC
     math/vec2.h
     math/vec3.h
     math/vec4.h
+    memory/allocation_desc.h
+    memory/allocation_report.h
     memory/allocator.h
     memory/checked_math.h
     memory/default_allocator.h
@@ -169,6 +171,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     math/vec2.h
     math/vec3.h
     math/vec4.h
+    memory/allocation_desc.h
+    memory/allocation_report.h
     memory/allocator.h
     memory/checked_math.h
     memory/default_allocator.h

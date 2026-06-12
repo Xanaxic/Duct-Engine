@@ -95,10 +95,9 @@ standards:
 
 ## Memory Domain & Leak/OOM Contract
 
-> **Status: target / planned for B1.** All items in this section declare the contract that B1
-> implements. Nothing here is currently implemented — the v0 allocators do not yet carry domain
-> tags, leak reporting, or the `AllocationDesc` API described below. Misrepresenting this section
-> as implemented would recreate the doc-vs-code gap that `CODEBASE_REALITY.md` warns against.
+> **Status: implemented in B1 for core allocators.** `AllocationDomain`, `AllocationDesc`,
+> allocation records, per-domain stats, and explicit `ReportLeaks()` are implemented by
+> `DefaultAllocator`, `LinearAllocator`, and `PoolAllocator`.
 
 This section obeys `##Shutdown 规则` above without exception: any contract item that involves
 failure or error information must route through an explicit `Shutdown()` / `ReportLeaks()` call
@@ -106,7 +105,7 @@ returning `Result<T>`, never through a destructor.
 
 ### §3.1 — Allocation Domain Taxonomy (强类型枚举,粗粒度)
 
-**Target for B1.** Allocation domain is a strongly-typed enum with a narrow underlying type
+Allocation domain is a strongly-typed enum with a narrow underlying type
 (`std::uint8_t`). It is coarse-grained and finite — not an open string tag. The initial set:
 
 | Domain | Meaning |
@@ -136,8 +135,6 @@ written to persistent formats).
 
 ### §3.2 — Allocator Owner & Lifetime
 
-**Target for B1.**
-
 | Allocator | Owner | Shutdown / lifetime rule |
 |---|---|---|
 | `DefaultAllocator` singleton | `memory::GetDefaultAllocator()` returns a process-scoped singleton. Its owner is the process / top-level runtime entry point. | Explicit `Shutdown()` (or equivalent `ReportLeaks()` query) must be called before process exit to produce a leak report. The singleton itself must not be destroyed while any borrowed pointer to an allocation it issued is still live. |
@@ -147,13 +144,15 @@ written to persistent formats).
 
 ### §3.3 — Leak Reporting: ReportLeaks() / Shutdown() Shape
 
-**Target for B1.**
-
-- The explicit `ReportLeaks()` method (or an equivalent explicit `Shutdown()` path) on
-  `DefaultAllocator` returns `Result<AllocationReport>`.
+- The explicit `ReportLeaks()` method on `DefaultAllocator`, `LinearAllocator`, and
+  `PoolAllocator` returns `Result<AllocationReport>`.
 - `AllocationReport` (defined in B1) contains: per-domain current bytes, peak bytes, allocation
   count; and a list of still-live allocation records for any domains that have unreleased
   allocations at query time.
+- For `LinearAllocator`, `ReportLeaks()` reports outstanding frame-local allocations since the
+  last `Reset()`; `Reset()` clears current/live records and preserves peak high-water stats.
+- For `PoolAllocator`, `ReportLeaks()` reports currently allocated pool blocks with their
+  requested size/domain/debug label.
 - A leak is defined as: any allocation that remains un-`Free`d when `ReportLeaks()` /
   `Shutdown()` is explicitly called.
 - **Destructor constraint (obeys `##Shutdown 规则` rule 1–2):** The destructor of
@@ -165,7 +164,7 @@ written to persistent formats).
 
 ### §3.4 — OOM Policy (decision: Fatal, fixed for core allocators)
 
-**Target for B1. Decision: keep Fatal — OOM from a core allocator is non-recoverable.**
+**Decision: keep Fatal — OOM from a core allocator is non-recoverable.**
 
 Rationale: `default_allocator.cpp` already calls `Fatal("DefaultAllocator", "Allocate failed")`
 on allocation failure (confirmed v0 behavior). B1 **fixes this as the explicit contract** for
@@ -183,7 +182,7 @@ core allocators rather than leaving it implicit:
 
 ### §3.5 — debugName Lifetime Constraint
 
-**Target for B1. Decision: require static-lifetime strings at call sites; no dangling `const char*` in allocation records.**
+**Decision: require static-lifetime strings at call sites; no dangling `const char*` in allocation records.**
 
 The existing `Allocate(size, alignment, const char* debugName)` signature accepts a raw pointer
 but the v0 allocators discard it (confirmed `default_allocator.cpp:49`). B1 introduces
@@ -197,9 +196,9 @@ The constraint is:
   constant (e.g., `#Type` in `DUCT_NEW`). These have static lifetime and are safe to
   reference in a record.
 - **Deferred to B5:** The `debugName` may be interned into a string-id via the B5 string-id
-  system, replacing the raw pointer with a stable intern handle. Until B5 lands, B1 callers
-  must pass only static-lifetime strings. B1 must assert or static-assert this where feasible
-  (e.g., a `consteval`-gated overload or a debug-mode check).
+  system, replacing the raw pointer with a stable intern handle. Until B5 lands, B1 stores only a
+  non-owning diagnostic view and therefore relies on the documented call-site contract: callers
+  must pass static-lifetime text such as string literals or compile-time constants.
 - `debugName` is a debug/diagnostic label only. It must not be used as a persistent identity,
   serialized to disk, or confused with `AllocationDomain` (the strongly-typed enum). Domain
   is for classification and aggregation; debugName is free text for human-readable diagnostics.

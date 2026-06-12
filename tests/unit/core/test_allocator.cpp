@@ -2,6 +2,7 @@
 #include "engine/core/memory/linear_allocator.h"
 #include "engine/core/memory/pool_allocator.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
 
@@ -45,4 +46,38 @@ TEST(Allocator, MigratedCases) {
     linearAllocator.Reset();
     void* afterReset = linearAllocator.Allocate(128, 16, "linear-reset");
     EXPECT_TRUE(afterReset == first);
+}
+
+TEST(Allocator, BaseClassDescAllocationWorks) {
+    duct::memory::DefaultAllocator defaultAllocator;
+    duct::memory::Allocator& allocator = defaultAllocator;
+
+    constexpr char kDebugName[] = "base-desc-resource";
+    duct::memory::AllocationDesc desc{
+        96U,
+        alignof(std::max_align_t),
+        duct::memory::AllocationDomain::Resource,
+        kDebugName,
+    };
+
+    void* allocation = allocator.Allocate(desc);
+    ASSERT_TRUE(allocation != nullptr);
+    EXPECT_TRUE(allocator.GetAllocatedSize(allocation) == 96U);
+
+    auto reportResult = allocator.ReportLeaks();
+    ASSERT_TRUE(reportResult.IsOk());
+    const duct::memory::AllocationReport& report = reportResult.Unwrap();
+    const auto domainIndex =
+        duct::memory::AllocationDomainIndex(duct::memory::AllocationDomain::Resource);
+    EXPECT_TRUE(report.domains[domainIndex].currentBytes == 96U);
+    EXPECT_TRUE(report.domains[domainIndex].liveAllocationCount == 1U);
+    ASSERT_TRUE(report.liveAllocations.size() == 1U);
+    EXPECT_TRUE(report.liveAllocations[0].domain == duct::memory::AllocationDomain::Resource);
+    EXPECT_TRUE(report.liveAllocations[0].debugName.data() == desc.debugName.data());
+
+    allocator.Free(allocation);
+
+    reportResult = allocator.ReportLeaks();
+    ASSERT_TRUE(reportResult.IsOk());
+    EXPECT_TRUE(reportResult.Unwrap().liveAllocations.empty());
 }

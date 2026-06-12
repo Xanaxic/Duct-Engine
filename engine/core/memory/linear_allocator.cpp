@@ -5,25 +5,30 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 
 namespace duct::memory {
 
 LinearAllocator::LinearAllocator(std::size_t capacityBytes)
-    : capacityBytes_(capacityBytes),
-      storage_(std::make_unique<std::byte[]>(capacityBytes_)) {
+    : capacityBytes_(capacityBytes), storage_(std::make_unique<std::byte[]>(capacityBytes_)) {
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     ownerThread_ = std::this_thread::get_id();
 #endif
     DUCT_ASSERT(capacityBytes_ > sizeof(kGuardPattern), "LinearAllocator capacity too small");
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: size/alignment are distinct allocation parameters; swapping them would produce misaligned memory
-void* LinearAllocator::Allocate(std::size_t size, std::size_t alignment,
-                                const char* /*debugName*/) {
+void* LinearAllocator::Allocate(const AllocationDesc& desc) {
     CheckOwnerThread();
 
-    DUCT_ASSERT(alignment != 0 && (alignment & (alignment - 1U)) == 0,
-                "alignment must be power of two");
+    if (!IsValidAllocationDomain(desc.domain)) {
+        Fatal("LinearAllocator", "invalid allocation domain");
+    }
+
+    const std::size_t size = desc.size;
+    const std::size_t alignment = desc.alignment;
+    if (alignment == 0 || (alignment & (alignment - 1U)) != 0) {
+        Fatal("LinearAllocator", "alignment must be power of two");
+    }
 
     std::size_t alignedOffset = 0;
     if (!CheckedAlignUp(offsetBytes_, alignment, alignedOffset)) {
@@ -49,7 +54,11 @@ void* LinearAllocator::Allocate(std::size_t size, std::size_t alignment,
     *guard = kGuardPattern;
 
     offsetBytes_ = required;
-    allocations_.push_back({allocation, size});
+    AllocationRecord record{
+        allocation, size, alignment, desc.domain, desc.debugName,
+    };
+    allocations_.push_back(record);
+    AddAllocationStats(record);
     return allocation;
 }
 
@@ -65,23 +74,37 @@ std::size_t LinearAllocator::GetAllocatedSize(void* pointer) const {
         return 0;
     }
 
-    const auto* bytePointer = static_cast<std::byte*>(pointer);
     const auto found = std::find_if(
         allocations_.begin(), allocations_.end(),
-        [bytePointer](const AllocationRecord& record) { return record.pointer == bytePointer; });
+        [pointer](const AllocationRecord& record) { return record.pointer == pointer; });
     return found != allocations_.end() ? found->size : 0;
+}
+
+duct::Result<AllocationReport> LinearAllocator::ReportLeaks() const {
+    CheckOwnerThread();
+
+    AllocationReport report;
+    report.domains = domainStats_;
+    report.liveAllocations = allocations_;
+    report.totalCurrentBytes = currentAllocatedBytes_;
+    report.totalPeakBytes = peakAllocatedBytes_;
+    report.totalLiveAllocationCount = allocations_.size();
+    return duct::Result<AllocationReport>::Ok(std::move(report));
 }
 
 void LinearAllocator::Reset() {
     CheckOwnerThread();
 
     for (const AllocationRecord& record : allocations_) {
+        const auto* recordPointer = static_cast<const std::byte*>(record.pointer);
         [[maybe_unused]] const auto* guard =
-            reinterpret_cast<const std::uint32_t*>(record.pointer + record.size);
+            reinterpret_cast<const std::uint32_t*>(recordPointer + record.size);
         DUCT_ASSERT(*guard == kGuardPattern, "LinearAllocator guard corrupted before reset");
     }
 
     allocations_.clear();
+    ClearCurrentAllocationStats();
+    currentAllocatedBytes_ = 0;
     offsetBytes_ = 0;
 }
 
@@ -93,6 +116,23 @@ std::size_t LinearAllocator::GetCapacity() const noexcept {
 std::size_t LinearAllocator::GetUsedBytes() const noexcept {
     CheckOwnerThread();
     return offsetBytes_;
+}
+
+void LinearAllocator::AddAllocationStats(const AllocationRecord& record) {
+    AllocationDomainStats& stats = domainStats_[AllocationDomainIndex(record.domain)];
+    stats.currentBytes += record.size;
+    stats.peakBytes = std::max(stats.peakBytes, stats.currentBytes);
+    ++stats.liveAllocationCount;
+
+    currentAllocatedBytes_ += record.size;
+    peakAllocatedBytes_ = std::max(peakAllocatedBytes_, currentAllocatedBytes_);
+}
+
+void LinearAllocator::ClearCurrentAllocationStats() {
+    for (AllocationDomainStats& stats : domainStats_) {
+        stats.currentBytes = 0;
+        stats.liveAllocationCount = 0;
+    }
 }
 
 void LinearAllocator::CheckOwnerThread() const noexcept {

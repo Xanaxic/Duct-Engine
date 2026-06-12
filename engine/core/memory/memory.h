@@ -1,8 +1,11 @@
 #pragma once
 
+#include "allocation_desc.h"
+#include "allocation_report.h"
 #include "allocator.h"
 #include "default_allocator.h"
 #include "linear_allocator.h"
+#include "pool_allocator.h"
 
 namespace duct::memory {
 
@@ -21,7 +24,10 @@ template <typename T> inline void Delete(Allocator& allocator, T*& pointer) {
 
 } // namespace duct::memory
 
-// NOLINTBEGIN(cppcoreguidelines-macro-usage) -- reason: placement-new macros must capture allocator and type at call site; cannot be replaced by a function template without losing the #Type debug name
+// NOLINTBEGIN(cppcoreguidelines-macro-usage) -- reason: placement-new macros must capture allocator
+// and type at call site; cannot be replaced by a function template without losing the #Type debug
+// name Generic construction remains AllocationDomain::General until B8 adds domain-aware container
+// and construction adapters; engine-owned domain-specific call sites should prefer AllocationDesc.
 #define DUCT_NEW(allocator, Type, ...)                                                             \
     new ((allocator).Allocate(sizeof(Type), alignof(Type), #Type)) Type(__VA_ARGS__)
 

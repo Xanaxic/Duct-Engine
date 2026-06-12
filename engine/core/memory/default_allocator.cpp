@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 
 #if defined(_WIN32)
 #include <malloc.h>
@@ -15,7 +16,8 @@ namespace duct::memory {
 namespace {
 
 #if !defined(_WIN32)
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: size/alignment are distinct allocation parameters; swapping them would produce misaligned memory
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: size/alignment are distinct
+// allocation parameters; swapping them would produce misaligned memory
 [[nodiscard]] std::size_t AlignSize(std::size_t size, std::size_t alignment) {
     std::size_t alignedSize = 0;
     if (!CheckedAlignUp(size, alignment, alignedSize)) {
@@ -25,7 +27,8 @@ namespace {
 }
 #endif
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: size/alignment are distinct allocation parameters; same rationale as AlignSize above
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: size/alignment are distinct
+// allocation parameters; same rationale as AlignSize above
 [[nodiscard]] void* AllocateAligned(std::size_t size, std::size_t alignment) {
 #if defined(_WIN32)
     return _aligned_malloc(size, alignment);
@@ -45,8 +48,13 @@ void FreeAligned(void* pointer) {
 
 } // namespace
 
-void* DefaultAllocator::Allocate(std::size_t size, std::size_t alignment,
-                                 const char* /*debugName*/) {
+void* DefaultAllocator::Allocate(const AllocationDesc& desc) {
+    if (!IsValidAllocationDomain(desc.domain)) {
+        Fatal("DefaultAllocator", "invalid allocation domain");
+    }
+
+    const std::size_t size = desc.size;
+    const std::size_t alignment = desc.alignment;
     if (alignment == 0 || (alignment & (alignment - 1U)) != 0) {
         Fatal("DefaultAllocator", "alignment must be power of two");
     }
@@ -56,18 +64,23 @@ void* DefaultAllocator::Allocate(std::size_t size, std::size_t alignment,
         Fatal("DefaultAllocator", "Allocate failed");
     }
 
+    const AllocationRecord record{
+        allocation, size, alignment, desc.domain, desc.debugName,
+    };
+
     {
         const std::lock_guard<std::mutex> lock(allocationsMutex_);
-        allocations_[allocation] = size;
-    }
+        allocations_[allocation] = record;
+        AddAllocationStats(record);
 
-    const std::size_t total = totalAllocated_.fetch_add(size, std::memory_order_relaxed) + size;
-    allocationCount_.fetch_add(1U, std::memory_order_relaxed);
+        const std::size_t total = totalAllocated_.fetch_add(size, std::memory_order_relaxed) + size;
+        allocationCount_.fetch_add(1U, std::memory_order_relaxed);
 
-    std::size_t expectedPeak = peakAllocated_.load(std::memory_order_relaxed);
-    while (total > expectedPeak &&
-           !peakAllocated_.compare_exchange_weak(expectedPeak, total, std::memory_order_relaxed,
-                                                 std::memory_order_relaxed)) {
+        std::size_t expectedPeak = peakAllocated_.load(std::memory_order_relaxed);
+        while (total > expectedPeak &&
+               !peakAllocated_.compare_exchange_weak(expectedPeak, total, std::memory_order_relaxed,
+                                                     std::memory_order_relaxed)) {
+        }
     }
 
     return allocation;
@@ -85,12 +98,14 @@ void DefaultAllocator::Free(void* pointer) {
         if (found == allocations_.end()) {
             Fatal("DefaultAllocator", "Free called with unknown pointer");
         }
-        allocationSize = found->second;
+        const AllocationRecord record = found->second;
+        allocationSize = record.size;
+        RemoveAllocationStats(record);
         allocations_.erase(found);
-    }
 
-    totalAllocated_.fetch_sub(allocationSize, std::memory_order_relaxed);
-    allocationCount_.fetch_sub(1U, std::memory_order_relaxed);
+        totalAllocated_.fetch_sub(allocationSize, std::memory_order_relaxed);
+        allocationCount_.fetch_sub(1U, std::memory_order_relaxed);
+    }
     FreeAligned(pointer);
 }
 
@@ -105,7 +120,24 @@ std::size_t DefaultAllocator::GetAllocatedSize(void* pointer) const {
         return 0;
     }
 
-    return found->second;
+    return found->second.size;
+}
+
+duct::Result<AllocationReport> DefaultAllocator::ReportLeaks() const {
+    AllocationReport report;
+    {
+        const std::lock_guard<std::mutex> lock(allocationsMutex_);
+        report.domains = domainStats_;
+        report.liveAllocations.reserve(allocations_.size());
+        for (const auto& [_, record] : allocations_) {
+            report.liveAllocations.push_back(record);
+        }
+        report.totalCurrentBytes = totalAllocated_.load(std::memory_order_relaxed);
+        report.totalPeakBytes = peakAllocated_.load(std::memory_order_relaxed);
+        report.totalLiveAllocationCount = allocationCount_.load(std::memory_order_relaxed);
+    }
+
+    return duct::Result<AllocationReport>::Ok(std::move(report));
 }
 
 std::size_t DefaultAllocator::GetTotalAllocated() const noexcept {
@@ -118,6 +150,22 @@ std::size_t DefaultAllocator::GetPeakAllocated() const noexcept {
 
 std::size_t DefaultAllocator::GetAllocationCount() const noexcept {
     return allocationCount_.load(std::memory_order_relaxed);
+}
+
+void DefaultAllocator::AddAllocationStats(const AllocationRecord& record) {
+    AllocationDomainStats& stats = domainStats_[AllocationDomainIndex(record.domain)];
+    stats.currentBytes += record.size;
+    stats.peakBytes = std::max(stats.peakBytes, stats.currentBytes);
+    ++stats.liveAllocationCount;
+}
+
+void DefaultAllocator::RemoveAllocationStats(const AllocationRecord& record) {
+    AllocationDomainStats& stats = domainStats_[AllocationDomainIndex(record.domain)];
+    if (stats.currentBytes < record.size || stats.liveAllocationCount == 0) {
+        Fatal("DefaultAllocator", "allocation statistics underflow");
+    }
+    stats.currentBytes -= record.size;
+    --stats.liveAllocationCount;
 }
 
 } // namespace duct::memory

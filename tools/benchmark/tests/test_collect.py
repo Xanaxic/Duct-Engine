@@ -10,7 +10,7 @@ import pytest
 # Allow running from repo root or from this directory
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from collect_results import collect, SUPPORTED_SCHEMA_VERSION
+from collect_results import collect, DEFAULT_EXPECTED_TARGETS, SUPPORTED_SCHEMA_VERSION
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -86,6 +86,10 @@ def test_two_targets_merge_cases(tmp_path: Path) -> None:
     data = json.loads(output.read_text(encoding="utf-8"))
     assert data["schemaVersion"] == SUPPORTED_SCHEMA_VERSION
     assert len(data["cases"]) == 5, "2 + 3 = 5 cases total"
+
+
+def test_default_expected_targets_include_core_memory_allocator() -> None:
+    assert "duct_bench_core_memory_allocator" in DEFAULT_EXPECTED_TARGETS
 
 
 def test_schema_version_is_preserved(tmp_path: Path) -> None:
