@@ -73,7 +73,7 @@
 **做什么**:
 1. **第一步是证明而非新建**(reviewer P0-1):先跑 `ctest --preset debug -N -L benchmark` 证明 6 个 benchmark 已能被 label 选中(label 已挂,见 §0)。**若已生效则无需碰 `duct_add_gtest`**;只有证明未生效才去修。核心工作量在 A-P0 的 preset / 默认流隔离,不在挂 label。
 2. 扩展 `bench_utils.h`(保留现有 `Measure<BatchCount>` 谐波,best/median/worst/checksum 已是良好基础):
-   - 新增结构化结果收集:`BenchmarkCase{ name, group, ns_per_op(best/median/worst), ops_per_sec, iterations, checksum }`。
+   - 新增结构化结果收集:`BenchmarkCase{ name, group, ns_per_op(best/median/worst), ops_per_sec, iterations, batchCount, warmupIterations, checksum }`。`batchCount`/`warmupIterations` 是 **per-case**(实测各 case 的 iterations/BatchCount 不统一 —— iterations 在部分进程内不同、BatchCount 跨 target 为 7/8;无顶层 run 块,需给 `BenchmarkSummary` 加字段带出,详见 `batch-A1` spec §4.1/§4.1b)。
    - **每个 benchmark executable 写自己的 JSON**(reviewer P0-4):`build/<preset>/benchmark-results/<target>.json`。当前 6 个 benchmark 是独立 GTest 进程,CTest 并行跑时若写同一文件会互相覆盖,故必须 per-target。
    - JSON 头含 `schemaVersion`(防后续工具升级时 baseline 解析漂移)+ 环境指纹(见 A-P2 拆分)。
 3. 新增聚合器 `tools/benchmark/collect_results.py`:把 `benchmark-results/<target>.json` 聚合成单个 `benchmark-results.json`,供门禁/artifact 消费。
@@ -106,9 +106,11 @@
 
 ---
 
-# 主线 B:Core 地基扩展(benchmark 就绪后展开)
+# 主线 B:Core 地基扩展(B0 可并行;B1+ 待 benchmark 就绪)
 
 > 终态:core 的非数学承重件从 v0/壳提升到工业级,且补齐工业引擎 core 通常具备的基础设施层。每件能力面落地即挂 benchmark(依赖主线 A)。
+>
+> **前置分档**:B0(纯 doc 契约)无代码前置,可与主线 A 并行立即开始;B1+(写代码 + 挂 benchmark)硬依赖 A0+A1+A2(需 A2 的 `--gate` 防回归)。详见 `core-foundation-and-benchmark-batch-breakdown.md` 主线 B 前置说明。
 > 排序原则:**先立架构契约,再修补承重件,后扩展新能力面**。每个动 public 身份/生命周期边界的阶段,前置一个 architecture-doc 契约更新,避免实现先跑、契约后补。
 
 ## B-Phase 0:Core memory / lifetime 契约更新(先改 doc,reviewer P0-6)
@@ -137,7 +139,8 @@
        virtual Result<AllocationReport> ReportLeaks() const = 0;
    };
    ```
-   旧 `Allocate(size, alignment, debugName)` 保留为 inline adapter,内部构造 `AllocationDesc`,domain 默认 `General` —— 旧调用点零改动平滑迁移。
+   旧 `Allocate(size, alignment, debugName)` 保留为 inline adapter,内部构造 `AllocationDesc`,domain 默认 `General` —— 旧调用点**迁移期**零改动平滑编译。**但 `General` 不是长期归宿**:engine-owned 调用点(`engine/**`,实测仅 11 处)在落地时必须显式 audit 归类到具体 domain,`General` 只允许用于外部/未迁移边界或确无需细分的真正通用分配(见 `batch-B0` spec §3.1、breakdown B1.1)。不允许靠"不传即 General"把本该分类的分配永久藏进 General 桶。
+   - 子类同步:`Allocate(const AllocationDesc&)` 改 virtual 后,`DefaultAllocator`/`LinearAllocator`/`PoolAllocator` 三个 `final` 子类都要 override;旧三参 `Allocate` 作为**基类非虚 inline adapter** 转调新 virtual,各子类需 `using Allocator::Allocate;` 暴露基类重载,避免 name hiding(见 breakdown B1 事实校正第 5 条)。
 2. **debugName 生命周期**:明确 string 拷贝策略(`DefaultAllocator` 当前用 `unordered_map<void*, size_t>` 追踪;升级为 allocation record 时,debugName 要么要求 static 字符串、要么 intern 成 string-id(见 B-P5),**不得直接存悬空 `const char*`**)。
 3. `DefaultAllocator` 按域聚合:每域 current/peak/count,可枚举导出;Free 时回收 record。
 4. **泄漏报告走显式 Shutdown,不走析构**:`ReportLeaks()` / 显式 `Shutdown()` 返回 `Result<AllocationReport>`;析构只做 no-throw 的日志/断言(服从 `foundation-lifetime.md:89`)。
@@ -223,7 +226,7 @@ B0 memory/lifetime契约更新 ─► B1 memory域+record+泄漏+OOM ─► B2 s
 
 - **硬依赖**:
   - A1 的隔离生效依赖 A0 改了 AGENTS/preset(否则 agent 默认流仍跑 benchmark)。
-  - B 全线挂 benchmark 依赖 A2 `--gate` 就绪。所以 A0+A1+A2 必须先完成。
+  - B1+ 挂 benchmark 依赖 A2 `--gate` 就绪,所以 **B1+ 需 A0+A1+A2 先完成;B0(纯 doc 契约)不受此约束,可与主线 A 并行**(见上文 B 主线前置分档)。
   - 每个动 public 身份/生命周期的 B 阶段依赖其前置契约 doc:B1←B0;B4/B5/B6 ← `identity-handles.md` 既有边界(无需新建,但实现须服从)。
 - **软依赖**:B1(domain)与 B5(string-id)在 debugName intern 上协调;B3(type-id)是 B4(序列化 schema)的前置;B2(scratch)对接 jobs 的 `scratchAllocator`。
 - **顺序变更说明**(相对初版):type-id 从末尾 B-P6 提前到 B3(reviewer P1-8,身份要先立);reflection 拆成 metadata(B3)与序列化 schema(B4)两层(reviewer P1-7);新增 A0 契约前置(P0-2)、B0 契约前置(P0-6)、B7 backlog 登记(P1-12)。
@@ -245,8 +248,11 @@ B0 memory/lifetime契约更新 ─► B1 memory域+record+泄漏+OOM ─► B2 s
 3. 涉及架构 front-matter 的走 archmap 全流程。
 4. 在本地基准机跑真正的门禁 preset + 比对脚本(**门禁优先 Release/RelWithDebInfo,Debug 数字只当趋势参考**):
    ```powershell
+   .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset release-vcpkg-nmake
+   .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset release-vcpkg-nmake
    .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset release-benchmark --output-on-failure
-   python tools/benchmark/compare_results.py --gate <results> <baseline>
+   python tools/benchmark/collect_results.py --input-dir build/release-nmake/benchmark-results --output build/release-nmake/benchmark-results.json
+   python tools/benchmark/compare_results.py --gate --results build/release-nmake/benchmark-results.json --baseline-dir docs/benchmark/baselines
    ```
-   对新增基准项无意外相对回归。
+   对新增基准项无意外相对回归。(CLI 形式以 `batch-A2` spec §5.1 为准:`--gate --results <file> --baseline-dir <dir>`。)
 5. 文档更新:受影响模块的架构文档 + 本计划进度勾选。
