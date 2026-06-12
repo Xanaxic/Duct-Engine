@@ -291,6 +291,85 @@ def test_gate_red_no_matching_baseline(tmp_path: Path) -> None:
     assert report["passed"] is False
 
 
+def test_gate_red_on_misnamed_baseline_with_report(tmp_path: Path) -> None:
+    """A baseline file with the wrong compatibilityKey must fail without traceback."""
+    baseline_dir = tmp_path / "baselines"
+    _make_baseline(
+        baseline_dir,
+        cases={"vec3/float3 dot": {"medianNsPerOp": 100.0, "sampleCount": 7, "warmupCount": 100000}},
+        compat_key=COMPAT_KEY,
+    )
+    path = baseline_dir / f"{COMPAT_KEY}.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["compatibilityKey"] = "windows-msvc-Debug-wrong-x64-AVX2"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    results = _make_results_json(tmp_path, [_make_case("float3 dot")])
+    output = tmp_path / "report.json"
+    rc = compare_run(results_path=results, baseline_dir=baseline_dir, mode="gate", output_path=output)
+
+    assert rc != 0
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["comparisonStatus"] == "baseline_load_error"
+    assert report["passed"] is False
+
+
+def test_gate_red_on_invalid_thresholds_with_report(tmp_path: Path) -> None:
+    """Malformed baseline shape must fail through the controlled report path."""
+    baseline_dir = tmp_path / "baselines"
+    _make_baseline(
+        baseline_dir,
+        cases={"vec3/float3 dot": {"medianNsPerOp": 100.0, "sampleCount": 7, "warmupCount": 100000}},
+    )
+    path = baseline_dir / f"{COMPAT_KEY}.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["thresholds"] = []
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    results = _make_results_json(tmp_path, [_make_case("float3 dot")])
+    output = tmp_path / "report.json"
+    rc = compare_run(results_path=results, baseline_dir=baseline_dir, mode="gate", output_path=output)
+
+    assert rc != 0
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["comparisonStatus"] == "baseline_load_error"
+    assert report["passed"] is False
+
+
+def test_gate_red_on_invalid_threshold_value_with_report(tmp_path: Path) -> None:
+    """Malformed threshold scalars must fail before compare float-casts them."""
+    baseline_dir = tmp_path / "baselines"
+    _make_baseline(
+        baseline_dir,
+        cases={"vec3/float3 dot": {"medianNsPerOp": 100.0, "sampleCount": 7, "warmupCount": 100000}},
+        thresholds={"default": "oops"},
+    )
+
+    results = _make_results_json(tmp_path, [_make_case("float3 dot")])
+    output = tmp_path / "report.json"
+    rc = compare_run(results_path=results, baseline_dir=baseline_dir, mode="gate", output_path=output)
+
+    assert rc != 0
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["comparisonStatus"] == "baseline_load_error"
+    assert report["passed"] is False
+
+
+def test_gate_red_on_malformed_aggregate_results(tmp_path: Path) -> None:
+    """Malformed aggregate results must fail cleanly before comparison."""
+    baseline_dir = tmp_path / "baselines"
+    _make_baseline(
+        baseline_dir,
+        cases={"vec3/float3 dot": {"medianNsPerOp": 100.0, "sampleCount": 7, "warmupCount": 100000}},
+    )
+    case = _make_case("float3 dot")
+    del case["group"]
+    results = _make_results_json(tmp_path, [case])
+
+    rc = compare_run(results_path=results, baseline_dir=baseline_dir, mode="gate", output_path=None)
+    assert rc != 0
+
+
 def test_gate_red_on_unmatched_measured(tmp_path: Path) -> None:
     """--gate must fail when measured has a case not in baseline."""
     baseline_dir = tmp_path / "baselines"
@@ -438,6 +517,93 @@ def test_refresh_confirm_writes_file(tmp_path: Path) -> None:
     assert (baseline_dir / f"{COMPAT_KEY}.json").exists(), "--confirm must write the baseline file"
     data = json.loads((baseline_dir / f"{COMPAT_KEY}.json").read_text())
     assert data["compatibilityKey"] == COMPAT_KEY
+
+
+def test_refresh_preserves_existing_threshold_policy(tmp_path: Path) -> None:
+    """Refreshing existing measurements must not erase tuned gate thresholds."""
+    baseline_dir = tmp_path / "baselines"
+    thresholds = {
+        "default": 0.10,
+        "perCase": {
+            "mat4/mat4 inv": 0.50,
+        },
+    }
+    _make_baseline(
+        baseline_dir,
+        cases={"mat4/mat4 inv": {"medianNsPerOp": 467.0, "sampleCount": 7, "warmupCount": 25000}},
+        thresholds=thresholds,
+    )
+    results = _make_results_json(
+        tmp_path,
+        [_make_case("mat4 inv", group="mat4", median_ns=500.0)],
+    )
+
+    rc = refresh_run(
+        results_path=results,
+        baseline_dir=baseline_dir,
+        confirm=True,
+        force=False,
+    )
+
+    assert rc == 0
+    data = json.loads((baseline_dir / f"{COMPAT_KEY}.json").read_text(encoding="utf-8"))
+    assert data["thresholds"] == thresholds
+    assert data["cases"]["mat4/mat4 inv"]["medianNsPerOp"] == 500.0
+
+
+def test_refresh_malformed_existing_baseline_fails(tmp_path: Path) -> None:
+    """Malformed existing baseline must be an explicit refresh failure."""
+    baseline_dir = tmp_path / "baselines"
+    baseline_dir.mkdir()
+    (baseline_dir / f"{COMPAT_KEY}.json").write_text("{not valid json", encoding="utf-8")
+    results = _make_results_json(tmp_path, [_make_case("float3 dot")])
+
+    rc = refresh_run(
+        results_path=results,
+        baseline_dir=baseline_dir,
+        confirm=True,
+        force=False,
+    )
+
+    assert rc != 0
+
+
+def test_refresh_invalid_existing_threshold_fails(tmp_path: Path) -> None:
+    """Refresh must not preserve malformed threshold scalars."""
+    baseline_dir = tmp_path / "baselines"
+    _make_baseline(
+        baseline_dir,
+        cases={"vec3/float3 dot": {"medianNsPerOp": 100.0, "sampleCount": 7, "warmupCount": 100000}},
+        thresholds={"default": "oops"},
+    )
+    results = _make_results_json(tmp_path, [_make_case("float3 dot")])
+
+    rc = refresh_run(
+        results_path=results,
+        baseline_dir=baseline_dir,
+        confirm=True,
+        force=False,
+    )
+
+    assert rc != 0
+
+
+def test_refresh_malformed_aggregate_results_fails(tmp_path: Path) -> None:
+    """Refresh must reject malformed aggregate case metadata before indexing it."""
+    baseline_dir = tmp_path / "baselines"
+    baseline_dir.mkdir()
+    case = _make_case("float3 dot")
+    del case["warmupIterations"]
+    results = _make_results_json(tmp_path, [case])
+
+    rc = refresh_run(
+        results_path=results,
+        baseline_dir=baseline_dir,
+        confirm=True,
+        force=False,
+    )
+
+    assert rc != 0
 
 
 def test_refresh_refuses_cross_machine_without_force(tmp_path: Path) -> None:

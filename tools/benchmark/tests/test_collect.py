@@ -207,3 +207,60 @@ def test_invalid_json_fails(tmp_path: Path) -> None:
     output = tmp_path / "out.json"
     rc = collect(input_dir, output)
     assert rc != 0
+
+
+def test_non_object_json_fails(tmp_path: Path) -> None:
+    """A JSON array is not a valid per-target result document."""
+    input_dir = tmp_path / "results"
+    input_dir.mkdir()
+    (input_dir / "array.json").write_text("[]", encoding="utf-8")
+
+    output = tmp_path / "out.json"
+    rc = collect(input_dir, output)
+    assert rc != 0
+
+
+def test_missing_case_group_fails(tmp_path: Path) -> None:
+    """Required per-case fields must be present before aggregation."""
+    input_dir = tmp_path / "results"
+    input_dir.mkdir()
+    case = _case("x")
+    del case["group"]
+    _make_target_json(input_dir / "bench.json", "bench", [case])
+
+    output = tmp_path / "out.json"
+    rc = collect(input_dir, output)
+    assert rc != 0
+
+
+def test_duplicate_case_key_fails(tmp_path: Path) -> None:
+    """Duplicate group/name across targets would overwrite in baseline comparison."""
+    input_dir = tmp_path / "results"
+    input_dir.mkdir()
+    _make_target_json(input_dir / "bench_a.json", "bench_a", [_case("x", group="dup")])
+    _make_target_json(input_dir / "bench_b.json", "bench_b", [_case("x", group="dup")])
+
+    output = tmp_path / "out.json"
+    rc = collect(input_dir, output)
+    assert rc != 0
+
+
+def test_expected_targets_missing_fails(tmp_path: Path) -> None:
+    input_dir = tmp_path / "results"
+    input_dir.mkdir()
+    _make_target_json(input_dir / "bench_a.json", "bench_a", [_case("x")])
+
+    output = tmp_path / "out.json"
+    rc = collect(input_dir, output, expected_targets={"bench_a", "bench_b"})
+    assert rc != 0
+
+
+def test_expected_targets_unexpected_fails(tmp_path: Path) -> None:
+    input_dir = tmp_path / "results"
+    input_dir.mkdir()
+    _make_target_json(input_dir / "bench_a.json", "bench_a", [_case("x")])
+    _make_target_json(input_dir / "bench_stale.json", "bench_stale", [_case("stale")])
+
+    output = tmp_path / "out.json"
+    rc = collect(input_dir, output, expected_targets={"bench_a"})
+    assert rc != 0

@@ -36,6 +36,7 @@ from fingerprint import (
     get_case_threshold,
     get_default_threshold,
     load_baseline,
+    validate_results_document,
 )
 
 # ---------------------------------------------------------------------------
@@ -149,26 +150,18 @@ def run(
     # Load measured results (A1 aggregated JSON)
     try:
         results_raw = json.loads(results_path.read_text(encoding="utf-8"))
+        results_raw = validate_results_document(
+            results_raw,
+            results_path,
+            require_top_level_target=False,
+            require_case_target=True,
+        )
     except Exception as exc:
-        print(f"error: failed to read results file {results_path}: {exc}", file=sys.stderr)
+        print(f"error: failed to read or validate results file {results_path}: {exc}", file=sys.stderr)
         return 1
 
-    environment = results_raw.get("environment")
-    if not environment:
-        print(
-            f"error: results file {results_path} is missing 'environment' block. "
-            "Ensure A1 collect_results.py produced this file.",
-            file=sys.stderr,
-        )
-        return 1
-
-    cases = results_raw.get("cases")
-    if not isinstance(cases, list):
-        print(
-            f"error: results file {results_path} is missing or has invalid 'cases'.",
-            file=sys.stderr,
-        )
-        return 1
+    environment = results_raw["environment"]
+    cases = results_raw["cases"]
 
     # Derive compatibilityKey — fails fast if A1 environment is incomplete (A1 bug)
     try:
@@ -177,8 +170,25 @@ def run(
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    # Look up baseline
-    baseline = load_baseline(baseline_dir, compat_key)
+    # Look up baseline. Corrupt or misnamed baselines are explicit gate failures,
+    # not Python tracebacks.
+    try:
+        baseline = load_baseline(baseline_dir, compat_key)
+    except Exception as exc:
+        print(
+            f"error: failed to load baseline for key '{compat_key}': {exc}",
+            file=sys.stderr,
+        )
+        report = {
+            "compatibilityKey": compat_key,
+            "mode": mode,
+            "comparisonStatus": "baseline_load_error",
+            "passed": False,
+            "error": str(exc),
+        }
+        if output_path:
+            _write_report(output_path, report)
+        return 1
 
     if baseline is None:
         # NO MATCHING BASELINE — behavior is mode-dependent (§5.1, guardrail 1)

@@ -275,10 +275,10 @@ inline std::string GetArchString() {
 }
 
 inline std::string GetCompilerString() {
-#if defined(_MSC_VER)
-    return "msvc";
-#elif defined(__clang__)
+#if defined(__clang__)
     return "clang";
+#elif defined(_MSC_VER)
+    return "msvc";
 #elif defined(__GNUC__)
     return "gcc";
 #else
@@ -287,10 +287,10 @@ inline std::string GetCompilerString() {
 }
 
 inline std::string GetCompilerVersionMacro() {
-#if defined(_MSC_VER)
-    return std::to_string(_MSC_VER);
-#elif defined(__clang__)
+#if defined(__clang__)
     return std::to_string(__clang_major__) + "." + std::to_string(__clang_minor__);
+#elif defined(_MSC_VER)
+    return std::to_string(_MSC_VER);
 #elif defined(__GNUC__)
     return std::to_string(__GNUC__) + "." + std::to_string(__GNUC_MINOR__);
 #else

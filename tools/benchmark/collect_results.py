@@ -11,6 +11,7 @@ Output: single benchmark-results.json with all cases merged.
 Schema contract (A1 → A2 hard input):
   - Each input file must have schemaVersion == 1.
   - All input files must share identical environment dicts; mixed environments → error exit.
+  - CLI default expects the current six benchmark targets; missing or extra target JSONs → error.
   - Each case in the output retains all per-case fields (batchCount, warmupIterations, iterations)
     plus a "target" field indicating which process produced it.
   - Empty input directory → explicit error, no output written.
@@ -25,7 +26,17 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from fingerprint import validate_results_document
+
 SUPPORTED_SCHEMA_VERSION = 1
+DEFAULT_EXPECTED_TARGETS: tuple[str, ...] = (
+    "duct_bench_mat4",
+    "duct_bench_vec3",
+    "duct_bench_simd",
+    "duct_bench_culling",
+    "duct_bench_bvh",
+    "duct_bench_noise",
+)
 
 
 def _load_and_validate(path: Path) -> dict:
@@ -38,25 +49,15 @@ def _load_and_validate(path: Path) -> dict:
     except json.JSONDecodeError as exc:
         raise ValueError(f"{path}: invalid JSON — {exc}") from exc
 
-    version = data.get("schemaVersion")
-    if version is None:
-        raise ValueError(f"{path}: missing 'schemaVersion' field")
-    if not isinstance(version, int):
-        raise ValueError(f"{path}: 'schemaVersion' must be an integer, got {type(version).__name__!r}")
-    if version != SUPPORTED_SCHEMA_VERSION:
-        raise ValueError(
-            f"{path}: unsupported schemaVersion {version!r} "
-            f"(expected {SUPPORTED_SCHEMA_VERSION}); "
-            "re-run the benchmarks or update this aggregator"
-        )
-
-    if "environment" not in data:
-        raise ValueError(f"{path}: missing 'environment' field")
-    if "cases" not in data:
-        raise ValueError(f"{path}: missing 'cases' field")
-    if not isinstance(data["cases"], list):
-        raise ValueError(f"{path}: 'cases' must be a list")
-
+    data = validate_results_document(
+        data,
+        path,
+        require_top_level_target=True,
+        require_case_target=False,
+    )
+    target = data["target"]
+    if path.stem != target:
+        raise ValueError(f"{path}: filename stem {path.stem!r} does not match target {target!r}")
     return data
 
 
@@ -65,7 +66,7 @@ def _environments_equal(env_a: dict, env_b: dict) -> bool:
     return env_a == env_b
 
 
-def collect(input_dir: Path, output: Path) -> int:
+def collect(input_dir: Path, output: Path, expected_targets: set[str] | None = None) -> int:
     """Scan input_dir for *.json, validate and merge; write to output.
 
     Returns 0 on success, 1 on any error.
@@ -102,6 +103,27 @@ def collect(input_dir: Path, output: Path) -> int:
             print(f"error: {msg}", file=sys.stderr)
         return 1
 
+    observed_targets = [tgt["target"] for tgt in targets]
+    if len(set(observed_targets)) != len(observed_targets):
+        print(
+            f"error: duplicate benchmark target result files: {sorted(observed_targets)}",
+            file=sys.stderr,
+        )
+        return 1
+
+    if expected_targets is not None:
+        observed_set = set(observed_targets)
+        missing = sorted(expected_targets - observed_set)
+        unexpected = sorted(observed_set - expected_targets)
+        if missing or unexpected:
+            print(
+                "error: benchmark result target set mismatch.\n"
+                f"  Missing expected targets: {missing}\n"
+                f"  Unexpected targets: {unexpected}",
+                file=sys.stderr,
+            )
+            return 1
+
     # Validate environment consistency — all files must have the same environment.
     reference_env = targets[0]["environment"]
     reference_target = targets[0].get("target", json_files[0].stem)
@@ -133,6 +155,17 @@ def collect(input_dir: Path, output: Path) -> int:
         "cases": merged_cases,
     }
 
+    try:
+        validate_results_document(
+            aggregate,
+            output,
+            require_top_level_target=False,
+            require_case_target=True,
+        )
+    except ValueError as exc:
+        print(f"error: aggregate benchmark results are invalid: {exc}", file=sys.stderr)
+        return 1
+
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(aggregate, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(
@@ -160,6 +193,15 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Path for the merged benchmark-results.json output file.",
     )
+    parser.add_argument(
+        "--expected-targets",
+        nargs="+",
+        default=None,
+        help=(
+            "Exact benchmark target names expected in --input-dir. "
+            "Defaults to the current six math benchmark targets."
+        ),
+    )
     args = parser.parse_args(argv)
 
     if not args.input_dir.exists():
@@ -169,7 +211,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: --input-dir is not a directory: {args.input_dir}", file=sys.stderr)
         return 1
 
-    return collect(args.input_dir, args.output)
+    expected_targets = set(args.expected_targets) if args.expected_targets else set(DEFAULT_EXPECTED_TARGETS)
+    return collect(args.input_dir, args.output, expected_targets=expected_targets)
 
 
 if __name__ == "__main__":

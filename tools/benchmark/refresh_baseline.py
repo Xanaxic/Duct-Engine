@@ -39,6 +39,7 @@ from fingerprint import (
     load_baseline,
     write_baseline,
     BASELINE_SCHEMA_VERSION,
+    validate_results_document,
 )
 
 # ---------------------------------------------------------------------------
@@ -125,26 +126,17 @@ def run(
     # Load measured results
     try:
         results = json.loads(results_path.read_text(encoding="utf-8"))
+        results = validate_results_document(
+            results,
+            results_path,
+            require_top_level_target=False,
+            require_case_target=True,
+        )
     except Exception as exc:
-        print(f"error: failed to read results file {results_path}: {exc}", file=sys.stderr)
+        print(f"error: failed to read or validate results file {results_path}: {exc}", file=sys.stderr)
         return 1
 
-    environment = results.get("environment")
-    if not environment:
-        print(
-            f"error: results file {results_path} is missing 'environment' block.",
-            file=sys.stderr,
-        )
-        return 1
-
-    cases = results.get("cases")
-    if not isinstance(cases, list) or len(cases) == 0:
-        print(
-            f"error: results file {results_path} has no cases. "
-            "Run benchmarks first.",
-            file=sys.stderr,
-        )
-        return 1
+    environment = results["environment"]
 
     # Derive key
     try:
@@ -157,7 +149,14 @@ def run(
 
     # Cross-machine guard: if an existing baseline exists for this key but was
     # generated on a different machine, refuse unless --force.
-    existing = load_baseline(baseline_dir, compat_key)
+    try:
+        existing = load_baseline(baseline_dir, compat_key)
+    except Exception as exc:
+        print(
+            f"error: failed to load existing baseline for key '{compat_key}': {exc}",
+            file=sys.stderr,
+        )
+        return 1
     if existing is not None and not force:
         existing_cpu = existing.get("metadata", {}).get("cpuBrandString", "")
         if existing_cpu and existing_cpu != new_cpu_brand:
@@ -177,8 +176,19 @@ def run(
     commit = _git_commit(_repo_root)
     dirty = _git_dirty(_repo_root)
 
-    # Build the new baseline
-    new_baseline = build_baseline_from_results(results)
+    existing_thresholds = None
+    if existing is not None:
+        existing_thresholds = existing.get("thresholds")
+        if existing_thresholds is not None and not isinstance(existing_thresholds, dict):
+            print(
+                f"error: existing baseline for key '{compat_key}' has invalid 'thresholds'.",
+                file=sys.stderr,
+            )
+            return 1
+
+    # Build the new baseline. Refresh updates measurements and metadata; an
+    # existing gate threshold policy is preserved unless no policy exists yet.
+    new_baseline = build_baseline_from_results(results, thresholds=existing_thresholds)
     if commit is not None:
         new_baseline["metadata"]["commit"] = commit
     if dirty is not None:
