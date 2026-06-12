@@ -120,11 +120,15 @@ TEST(Epsilon, CoversBehavior) {
     // --- Explicit safe division helpers ---
     EXPECT_TRUE(SafeRcp(4.0F) == 0.25F);
     EXPECT_TRUE(SafeRcp(0.0F, 7.0F) == 7.0F);
+    EXPECT_TRUE(SafeRcp(0.0F, 7.0F, -1.0F) == 7.0F);
+    EXPECT_TRUE(SafeRcp(0.0, 7.0, std::numeric_limits<double>::quiet_NaN()) == 7.0);
     EXPECT_TRUE(SafeRcp(std::numeric_limits<float>::infinity(), 7.0F) == 7.0F);
     EXPECT_TRUE(SafeDiv(10.0F, 2.0F) == 5.0F);
     EXPECT_TRUE(SafeDiv(10.0F, 0.0F, -1.0F) == -1.0F);
+    EXPECT_TRUE(SafeDiv(10.0F, 0.0F, -1.0F, -1.0F) == -1.0F);
     EXPECT_TRUE(SafeDiv(10.0, 2.0) == 5.0);
     EXPECT_TRUE(SafeDiv(10.0, 0.0, -2.0) == -2.0);
+    EXPECT_TRUE(SafeDiv(10.0, 0.0, -2.0, std::numeric_limits<double>::quiet_NaN()) == -2.0);
 
     // --- IsFinite ---
     EXPECT_TRUE(IsFinite(1.0F));

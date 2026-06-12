@@ -165,10 +165,11 @@ static auto ComputeAABB(std::span<const StaticMeshVertex> vertices) -> duct::mat
 }
 
 // Validate SubMesh ranges via DUCT_ASSERT
-static void ValidateSubMeshes(std::span<const std::uint32_t> indices,
+static void ValidateSubMeshes([[maybe_unused]] std::span<const std::uint32_t> indices,
                               std::span<const MeshResource::SubMesh> subMeshes) {
     for (const auto& sub : subMeshes) {
-        std::size_t end = static_cast<std::size_t>(sub.indexOffset) + sub.indexCount;
+        [[maybe_unused]] const std::size_t end =
+            static_cast<std::size_t>(sub.indexOffset) + sub.indexCount;
         DUCT_ASSERT(end <= indices.size(), "SubMesh range exceeds index buffer bounds");
     }
 }

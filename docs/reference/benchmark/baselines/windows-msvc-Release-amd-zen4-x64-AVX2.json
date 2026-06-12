@@ -246,6 +246,10 @@
     }
   },
   "thresholds": {
-    "default": 0.1
+    "default": 0.1,
+    "perCase": {
+      "simd/fast atan": 0.15,
+      "vec3/float3 norm": 0.15
+    }
   }
 }

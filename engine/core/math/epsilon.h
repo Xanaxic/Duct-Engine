@@ -73,7 +73,7 @@ namespace duct::math {
 }
 
 [[nodiscard]] inline float SafeRcp(float value, float fallback = 0.0F, float epsilon = kEpsilon) {
-    if (!IsFinite(value) || Abs(value) <= epsilon) {
+    if (!IsFinite(value) || value == 0.0F || Abs(value) <= epsilon) {
         return fallback;
     }
     return 1.0F / value;
@@ -81,7 +81,7 @@ namespace duct::math {
 
 [[nodiscard]] inline double SafeRcp(double value, double fallback = 0.0,
                                     double epsilon = kEpsilonD) {
-    if (!IsFinite(value) || Abs(value) <= epsilon) {
+    if (!IsFinite(value) || value == 0.0 || Abs(value) <= epsilon) {
         return fallback;
     }
     return 1.0 / value;
@@ -89,7 +89,7 @@ namespace duct::math {
 
 [[nodiscard]] inline float SafeDiv(float numerator, float denominator, float fallback = 0.0F,
                                    float epsilon = kEpsilon) {
-    if (!IsFinite(denominator) || Abs(denominator) <= epsilon) {
+    if (!IsFinite(denominator) || denominator == 0.0F || Abs(denominator) <= epsilon) {
         return fallback;
     }
     return numerator / denominator;
@@ -97,7 +97,7 @@ namespace duct::math {
 
 [[nodiscard]] inline double SafeDiv(double numerator, double denominator, double fallback = 0.0,
                                     double epsilon = kEpsilonD) {
-    if (!IsFinite(denominator) || Abs(denominator) <= epsilon) {
+    if (!IsFinite(denominator) || denominator == 0.0 || Abs(denominator) <= epsilon) {
         return fallback;
     }
     return numerator / denominator;
