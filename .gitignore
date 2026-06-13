@@ -21,6 +21,8 @@ CMakeUserPresets.json
 # Compiler outputs
 __pycache__/
 .pytest_cache/
+.tmp_test/
+.tmp_pytest/
 *.pyc
 *.egg-info/
 *.obj
