@@ -9,6 +9,7 @@
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace duct::core {
@@ -51,6 +52,21 @@ enum class PropertyHints : std::uint32_t {
     Category = 1 << 7,
 };
 
+enum class PropertyAccessKind : std::uint8_t {
+    None,
+    OffsetTrivialCopy,
+    Callback,
+};
+
+using PropertyGetter = Result<void> (*)(const void* object, void* outValue);
+using PropertySetter = Result<void> (*)(void* object, const void* value);
+
+struct PropertyAccessor {
+    PropertyAccessKind kind = PropertyAccessKind::None;
+    PropertyGetter getter = nullptr;
+    PropertySetter setter = nullptr;
+};
+
 constexpr PropertyHints operator|(PropertyHints a, PropertyHints b) {
     return static_cast<PropertyHints>(static_cast<std::underlying_type_t<PropertyHints>>(a) |
                                       static_cast<std::underlying_type_t<PropertyHints>>(b));
@@ -79,6 +95,36 @@ struct PropertyInfo {
     PropertyType type = PropertyType::Unknown;
     PropertyHints hints = PropertyHints::None;
     std::uint32_t version = 1;
+    PropertyAccessor access{};
+
+    [[nodiscard]] auto HasHint(PropertyHints hint) const noexcept -> bool;
+    [[nodiscard]] auto IsVisible() const noexcept -> bool;
+    [[nodiscard]] auto CanWrite() const noexcept -> bool;
+    [[nodiscard]] auto ShouldSerialize() const noexcept -> bool;
+    [[nodiscard]] auto CopyValue(const void* object, void* outValue) const -> Result<void>;
+    [[nodiscard]] auto SetRawValue(void* object, const void* value) const -> Result<void>;
+
+    template <typename T> [[nodiscard]] auto GetValue(const void* object) const -> Result<T> {
+        if (sizeof(T) != size) {
+            return Result<T>::Err(ErrorCode::InvalidData, "PropertyInfo::GetValue size mismatch");
+        }
+
+        T value{};
+        auto result = CopyValue(object, &value);
+        if (result.IsErr()) {
+            return Result<T>::Err(result.GetError(), std::string(result.GetMessage()));
+        }
+        return Result<T>::Ok(std::move(value));
+    }
+
+    template <typename T>
+    [[nodiscard]] auto SetValue(void* object, const T& value) const -> Result<void> {
+        if (sizeof(T) != size) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "PropertyInfo::SetValue size mismatch");
+        }
+        return SetRawValue(object, &value);
+    }
 };
 
 struct ComponentTypeDesc {
@@ -90,9 +136,62 @@ struct ComponentTypeDesc {
     std::vector<PropertyInfo> properties{};
 };
 
+struct EnumValueInfo {
+    std::string name{};
+    std::int64_t value = 0;
+};
+
+struct EnumTypeDesc {
+    std::uint64_t enumHash = 0;
+    std::string enumName{};
+    bool isFlags = false;
+    std::vector<EnumValueInfo> values{};
+
+    [[nodiscard]] auto GetValue(std::string_view valueName) const -> Result<std::int64_t>;
+    [[nodiscard]] auto GetName(std::int64_t value) const -> Result<std::string_view>;
+};
+
+template <typename Owner, typename Field, Field Owner::* Member>
+[[nodiscard]] auto ReadMemberProperty(const void* object, void* outValue) -> Result<void> {
+    if (object == nullptr || outValue == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Property getter received null pointer");
+    }
+
+    const auto* typedObject = static_cast<const Owner*>(object);
+    auto* typedOut = static_cast<Field*>(outValue);
+    *typedOut = typedObject->*Member;
+    return Result<void>::Ok();
+}
+
+template <typename Owner, typename Field, Field Owner::* Member>
+[[nodiscard]] auto WriteMemberProperty(void* object, const void* value) -> Result<void> {
+    if (object == nullptr || value == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Property setter received null pointer");
+    }
+
+    auto* typedObject = static_cast<Owner*>(object);
+    const auto* typedValue = static_cast<const Field*>(value);
+    typedObject->*Member = *typedValue;
+    return Result<void>::Ok();
+}
+
+template <typename Owner, typename Field, Field Owner::* Member>
+[[nodiscard]] constexpr auto MakePropertyAccessor() noexcept -> PropertyAccessor {
+    constexpr PropertyAccessKind kKind =
+        (std::is_standard_layout_v<Owner> && (std::is_arithmetic_v<Field> || std::is_enum_v<Field>))
+            ? PropertyAccessKind::OffsetTrivialCopy
+            : PropertyAccessKind::Callback;
+    return PropertyAccessor{
+        .kind = kKind,
+        .getter = &ReadMemberProperty<Owner, Field, Member>,
+        .setter = &WriteMemberProperty<Owner, Field, Member>,
+    };
+}
+
 class TypeRegistry {
   public:
     [[nodiscard]] auto RegisterComponent(ComponentTypeDesc desc) -> Result<void>;
+    [[nodiscard]] auto RegisterEnum(EnumTypeDesc desc) -> Result<void>;
 
     [[nodiscard]] auto GetComponentType(std::uint64_t typeHash) const
         -> Result<std::reference_wrapper<const ComponentTypeDesc>>;
@@ -100,15 +199,28 @@ class TypeRegistry {
     [[nodiscard]] auto GetComponentType(std::string_view typeName) const
         -> Result<std::reference_wrapper<const ComponentTypeDesc>>;
 
+    [[nodiscard]] auto GetEnumType(std::uint64_t enumHash) const
+        -> Result<std::reference_wrapper<const EnumTypeDesc>>;
+
+    [[nodiscard]] auto GetEnumType(std::string_view enumName) const
+        -> Result<std::reference_wrapper<const EnumTypeDesc>>;
+
+    [[nodiscard]] auto ValidateStoredTypeIdentity(std::uint64_t storedTypeHash,
+                                                  std::string_view storedTypeName) const
+        -> Result<void>;
+
     void ForEachComponent(const std::function<void(const ComponentTypeDesc&)>& callback) const;
 
     auto Clear() -> void;
 
     [[nodiscard]] auto GetCount() const noexcept -> std::size_t;
+    [[nodiscard]] auto GetEnumCount() const noexcept -> std::size_t;
 
   private:
     std::unordered_map<std::uint64_t, ComponentTypeDesc> entries_;
     std::unordered_map<std::string, std::uint64_t> nameIndex_;
+    std::unordered_map<std::uint64_t, EnumTypeDesc> enumEntries_;
+    std::unordered_map<std::string, std::uint64_t> enumNameIndex_;
 };
 
 } // namespace duct::core

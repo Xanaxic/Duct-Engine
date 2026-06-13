@@ -1,13 +1,11 @@
-// A1: Compile-time self-checks for QualifiedTypeName<T>() stability.
-//
-// These static_asserts lock the parser output for the known persisted types.
-// If a compiler upgrade changes the __FUNCSIG__ / __PRETTY_FUNCTION__ format,
-// the build goes red here instead of silently shifting the on-disk type hash.
+// A1/B3: Compile-time self-checks for parser stability and runtime checks for
+// explicit stable names on persisted types.
 //
 // Rules:
-//   - The expected literal must equal the current QualifiedTypeName<T>() result
-//     on ALL supported compilers (MSVC, clang-cl, GCC, Clang).
-//   - Do NOT add types here that are not persisted to disk.
+//   - Persisted reflected types use DUCT_REFLECT_BEGIN_STABLE and must not
+//     depend on QualifiedTypeName<T>() for their on-disk identity.
+//   - QualifiedTypeName<T>() remains locked for transient/test-only types so
+//     compiler parser drift is still visible.
 //   - If a type is renamed, update the literal AND bump kBinaryFormatVersion.
 //
 // Runtime golden-bytes test (TestTypeHashGoldenBytes) locks the FNV-1a hash
@@ -25,29 +23,16 @@
 
 // ── Compile-time name stability checks ──────────────────────────────────────
 //
-// These fire at compile time on every supported compiler/platform combination.
-// A failure here means the compiler changed its signature format — investigate
-// StripLeadingTypeKeyword() and extend the normaliser if needed.
+namespace duct::serial::test {
+
+struct TransientParserOnlyType {};
+
+} // namespace duct::serial::test
 
 static_assert(
-    duct::serial::detail::QualifiedTypeName<duct::scene::Transform>() == "duct::scene::Transform",
-    "QualifiedTypeName<duct::scene::Transform> must equal \"duct::scene::Transform\" on all "
-    "compilers. If this fires, a compiler upgrade changed the signature format — extend "
-    "StripLeadingTypeKeyword() to normalise the new format.");
-
-static_assert(
-    duct::serial::detail::QualifiedTypeName<duct::scene::MeshRenderer>() ==
-        "duct::scene::MeshRenderer",
-    "QualifiedTypeName<duct::scene::MeshRenderer> must equal \"duct::scene::MeshRenderer\" on all "
-    "compilers. If this fires, a compiler upgrade changed the signature format — extend "
-    "StripLeadingTypeKeyword() to normalise the new format.");
-
-static_assert(
-    duct::serial::detail::QualifiedTypeName<duct::scene::DirectionalLight>() ==
-        "duct::scene::DirectionalLight",
-    "QualifiedTypeName<duct::scene::DirectionalLight> must equal "
-    "\"duct::scene::DirectionalLight\" on all compilers. If this fires, a compiler upgrade changed "
-    "the signature format — extend StripLeadingTypeKeyword() to normalise the new format.");
+    duct::serial::detail::QualifiedTypeName<duct::serial::test::TransientParserOnlyType>() ==
+        "duct::serial::test::TransientParserOnlyType",
+    "QualifiedTypeName<T> parser drifted for transient/test-only reflection types.");
 
 // ── Runtime golden-bytes test ────────────────────────────────────────────────
 //

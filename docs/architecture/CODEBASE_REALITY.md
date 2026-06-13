@@ -65,14 +65,14 @@ L0  平台            🟢 platform 1082 (SDL3)
 
 | 模块 | 状态 | LOC | 测试 | 它真正做了什么 | 已知简化 / 需要改 |
 |------|------|----:|----:|----------------|-------------------|
-| **core** | 🟢 | 12153 | 14+45math | 数学库(自研,SIMD)、内存分配器、Result错误、日志、CVar、VFS、类型注册、身份(Guid/AssetId/ArtifactId)、SHA256 | type hash 依赖编译器字符串格式(跨编译器可能不稳) |
+| **core** | 🟢 | 12153 | 14+45math | 数学库(自研,SIMD)、内存分配器、Result错误、日志、CVar、VFS、类型注册、身份(Guid/AssetId/ArtifactId)、SHA256 | 持久化反射类型可用 stable literal；parser type name 仅适合 transient/test 路径 |
 | **rendering/vulkan** | 🟢 | 6477 | 2+GPU | Vulkan 1.3 后端:device、swapchain、command list、pipeline、descriptor、buffer/texture、Sync2 | 描述符池固定上限(64);GPU上传每次同步submit+wait,无staging ring;无pipeline cache |
 | **resource** | 🟢 | 3648 | 17 | 资源加载、AssetRegistry、ResourceRegistry、handle、mesh/material/texture 资源类型 | 同步加载为主;无热重载、无异步、无依赖卸载追踪 |
 | **application** | 🟢 | 2752 | — | 主循环(能跑)、game loop、EngineContext、render path、服务装配、Application-owned JobSystem | 无 phase guard、无完整服务生命周期矩阵;ECS Scheduler 未接 |
 | **rendering/scene_renderer** | 🟢 v1 | 1625 | 24render | ECS驱动收集 draw command、PBR光照v0、GPU mesh/texture/material cache、CPU AABB 视锥剔除 v0 | 无 Scene-owned VisibilityState/LOD、无 instancing、无 GPU culling |
 | **scene** | 🟢 | 1496 | 7 | Transform 层级、SceneWorld、SceneSerializer、稳定 SceneEntityId | **SceneEntityId 已落地**(v4 格式:id 表 + 父链按 id;SceneWorld 持双向 remap);prefab/override/save-delta 仍 planned |
 | **rendering/rhi** | 🟢 | 1269 | 24 | RHI 接口抽象(device/resource/handle 描述符) | 部分 Vk* 概念可能漏到接口;无 shader reflection |
-| **serialization** | 🟢 | 1267 | 6 | 二进制读写(format v2)、反射注册、CRC-32、类型表 | 跨编译器 hash 稳定性(同 core);无 v1→v2 迁移 reader |
+| **serialization** | 🟢 | 1267 | 6 | 二进制读写(format v2)、反射注册、CRC-32、类型表 | 已有 `DUCT_REFLECT_BEGIN_STABLE`、stored name/hash 交叉校验、property accessor/enum metadata 基础；无 v1→v2 迁移 reader |
 | **platform** | 🟢 | 1082 | 4 | SDL3 窗口、事件、输入、计时 | — (相对完整) |
 | **jobs** | 🟡 v0 | 1069 | 3 | enkiTS-backed JobSystem facade、job counters、ParallelFor、main-thread pinned jobs、显式 shutdown | 已由 Application 拥有，scene renderer culling 已消费；ECS Scheduler/resource async 未接 |
 | **ecs** | 🟡 | 503 | 5 | EnTT 封装的 World、System::OnUpdate、ECB v0、组件 trait | **无 scheduler/DAG、无 job 集成、无线程所有权守卫**;ECB 是简单顺序队列 |
@@ -124,7 +124,7 @@ L0  平台            🟢 platform 1082 (SDL3)
 | **ECS Scheduler / JobSystem 广泛接入** | jobs v0 已有且 Application-owned；ECS 仍只有 OnUpdate | system 变多且有读写冲突、或要把资源/物理/粒子接入 workers 时 |
 | **Frame Graph 真正的图编译器** | frame_graph 只顺序执行 | 要自动 barrier、资源复用、多 pass 时 |
 | **GPU 内存分配器(VMA边界)** | vulkan 裸分配 | 资源量大、要 aliasing/residency 时 |
-| **跨编译器稳定 type hash** | serialization/core | 换编译器或要长期保存的资产格式时 |
+| **跨编译器稳定 type hash** | ✅ 持久化 scene 反射类型已用 `DUCT_REFLECT_BEGIN_STABLE`; parser path 保留给 transient/test | 新增 persisted 类型时必须声明 stable literal；B4 继续补 schema gate |
 | **描述符池增长** | vulkan 固定 64 | 资源种类超限时 |
 
 ---

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "engine/core/identity/asset_id.h"
-#include "engine/core/identity/entity_handle.h"
 #include "engine/core/error/result.h"
 #include "engine/core/hash/stable_type_hash.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/entity_handle.h"
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/reflection/type_registry.h"
@@ -41,6 +41,11 @@ constexpr auto StripLeadingTypeKeyword(std::string_view name) noexcept -> std::s
         return name.substr(kEnumPrefix.size());
     }
     return name;
+}
+
+template <std::size_t N>
+constexpr auto IsNonEmptyStableName(const char (&name)[N]) noexcept -> bool {
+    return N > 1 && name[0] != '\0';
 }
 
 template <typename T> constexpr auto QualifiedTypeName() noexcept -> std::string_view {
@@ -98,28 +103,25 @@ template <typename T> constexpr auto QualifiedTypeName() noexcept -> std::string
 // StripLeadingTypeKeyword() normalises away "struct "/"class "/"enum " prefixes
 // so that MSVC and Clang/GCC produce the same output for the same type.
 //
-// The resulting name is the ONLY input to StableTypeHash(), which is written into
-// every binary asset file as the type identity key.  If the name changes — because
-// a compiler upgrade alters the signature format, or because a type is renamed —
-// the on-disk hash changes and all existing asset files become unreadable.
+// For parser-based reflection, the resulting name feeds StableTypeHash(). Persisted
+// reflected types bypass the parser with an explicit stable literal, so compiler
+// signature formatting cannot silently change their on-disk type identity.
 //
 // Stability rules:
 //   1. Types whose data is persisted to disk MUST have a stable, human-readable
 //      qualified name (e.g. "duct::scene::Transform").  Renaming such a type is a
 //      breaking format change and requires bumping kBinaryFormatVersion.
 //   2. Compile-time self-checks in tests/unit/serialization/test_type_name_stability.cpp
-//      lock the parser output for the known persisted types via static_assert.  If a
-//      compiler upgrade changes the signature format, the build goes red there instead
-//      of silently shifting the on-disk hash.
+//      keep the parser path covered for transient/test-only reflection. Persisted
+//      types are locked by DUCT_REFLECT_BEGIN_STABLE literals and golden hash tests.
 //   3. Only extend StripLeadingTypeKeyword() when a test exposes a real cross-
 //      compiler difference.  Do NOT add a second string-slicing path.
 //   4. Types not yet persisted to disk (test-only, transient) may use the default
 //      QualifiedTypeName<T>() without a stability annotation.
 //
-// Future work: a DUCT_REFLECT_BEGIN_STABLE(Type, "duct::x::Y") macro variant that
-// hard-codes the stable name literal and makes the hash independent of the parser.
-// Deferred until the macro can be proven to keep every existing type's on-disk hash
-// byte-identical (the literal must equal the current QualifiedTypeName<T>() result).
+// Persisted types use DUCT_REFLECT_BEGIN_STABLE(Type, "duct::x::Y") so their
+// stable name and hash are independent of compiler signature formatting.
+// QualifiedTypeName<T>() remains available for transient/test-only reflection.
 // ────────────────────────────────────────────────────────────────────────────
 
 #if defined(_MSC_VER)
@@ -196,6 +198,19 @@ template <> constexpr auto DeducePropertyType<duct::math::Quat>() -> duct::core:
     return duct::core::PropertyType::Quat;
 }
 
+template <typename Field> struct PropertyReflectionTraits {
+    [[nodiscard]] static constexpr auto Type() -> duct::core::PropertyType {
+        return DeducePropertyType<Field>();
+    }
+
+    [[nodiscard]] static constexpr auto Size() noexcept -> std::size_t { return sizeof(Field); }
+
+    template <typename Owner, Field Owner::* Member>
+    [[nodiscard]] static constexpr auto MakeAccessor() noexcept -> duct::core::PropertyAccessor {
+        return duct::core::MakePropertyAccessor<Owner, Field, Member>();
+    }
+};
+
 class ReflectionRegistry {
   public:
     explicit ReflectionRegistry(duct::core::TypeRegistry& registry);
@@ -204,6 +219,9 @@ class ReflectionRegistry {
     [[nodiscard]] auto Register(duct::core::ComponentTypeDesc desc) -> duct::Result<void>;
     [[nodiscard]] auto GetType(std::uint64_t typeHash) const
         -> duct::Result<std::reference_wrapper<const duct::core::ComponentTypeDesc>>;
+    [[nodiscard]] auto ValidateStoredTypeIdentity(std::uint64_t storedTypeHash,
+                                                  std::string_view storedTypeName) const
+        -> duct::Result<void>;
 
   private:
     duct::core::TypeRegistry* registry_ = nullptr;

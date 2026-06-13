@@ -38,6 +38,7 @@ DEFAULT_EXPECTED_TARGETS: tuple[str, ...] = (
     "duct_bench_noise",
     "duct_bench_core_memory_allocator",
     "duct_bench_core_memory_scratch_allocator",
+    "duct_bench_core_reflection_metadata",
 )
 
 

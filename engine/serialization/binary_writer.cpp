@@ -1,9 +1,13 @@
 #include "binary_writer.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/hash/crc32.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/entity_handle.h"
-#include "engine/core/error/assert.h"
+#include "engine/core/math/quat.h"
+#include "engine/core/math/vec2.h"
+#include "engine/core/math/vec3.h"
+#include "engine/core/math/vec4.h"
 
 #include <algorithm>
 #include <array>
@@ -11,12 +15,61 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace duct::serial {
 
 namespace {
 template <typename T> auto AsVoidErr(const duct::Result<T>& r) -> duct::Result<void> {
     return duct::Result<void>::Err(r.GetError(), std::string(r.GetMessage()));
+}
+
+template <typename T>
+auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* object)
+    -> duct::Result<T> {
+    if (object == nullptr) {
+        return duct::Result<T>::Err(duct::ErrorCode::InvalidData,
+                                    "WritePropertyValue: object must not be null");
+    }
+    if (prop.size < sizeof(T)) {
+        return duct::Result<T>::Err(duct::ErrorCode::InvalidData,
+                                    "WritePropertyValue: property size is too small");
+    }
+
+    switch (prop.access.kind) {
+    case duct::core::PropertyAccessKind::None:
+    case duct::core::PropertyAccessKind::OffsetTrivialCopy: {
+        const auto* propertyBytes = static_cast<const std::byte*>(object) + prop.offset;
+        return duct::Result<T>::Ok(*reinterpret_cast<const T*>(propertyBytes));
+    }
+    case duct::core::PropertyAccessKind::Callback: {
+        if (prop.access.getter == nullptr) {
+            return duct::Result<T>::Err(duct::ErrorCode::InvalidData,
+                                        "WritePropertyValue: property getter is not registered");
+        }
+        T value{};
+        auto getterResult = prop.access.getter(object, &value);
+        if (getterResult.IsErr()) {
+            return duct::Result<T>::Err(getterResult.GetError(),
+                                        std::string(getterResult.GetMessage()));
+        }
+        return duct::Result<T>::Ok(std::move(value));
+    }
+    }
+
+    return duct::Result<T>::Err(duct::ErrorCode::InvalidData,
+                                "WritePropertyValue: unknown property access kind");
+}
+
+template <typename T, typename WriteFn>
+auto WriteWithPropertyValue(const duct::core::PropertyInfo& prop, const void* object, WriteFn write)
+    -> duct::Result<void> {
+    auto valueResult = ReadPropertyForWrite<T>(prop, object);
+    if (valueResult.IsErr()) {
+        return AsVoidErr(valueResult);
+    }
+    write(valueResult.Unwrap());
+    return duct::Result<void>::Ok();
 }
 } // namespace
 
@@ -102,8 +155,7 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash) -> du
             duct::core::PropertyHints::Transient) {
             continue;
         }
-        auto* propPtr = static_cast<const std::byte*>(object) + prop.offset;
-        auto propResult = WritePropertyValue(prop, propPtr);
+        auto propResult = WritePropertyValue(prop, object);
         if (propResult.IsErr()) {
             impl_->buffer.resize(payloadStart);
             return propResult;
@@ -174,8 +226,8 @@ auto BinaryWriter::EndDocument() -> std::vector<std::byte> {
 
     // CRC-32/ISO-HDLC over all bytes after the header (type table + object count + object data).
     // Stored as uint64 with high 32 bits zero to keep the 8-byte footer width unchanged.
-    const auto crc = duct::core::Crc32(impl_->buffer.data() + headerEnd,
-                                        impl_->buffer.size() - headerEnd);
+    const auto crc =
+        duct::core::Crc32(impl_->buffer.data() + headerEnd, impl_->buffer.size() - headerEnd);
     WriteU64(static_cast<std::uint64_t>(crc));
 
     return std::move(impl_->buffer);
@@ -189,113 +241,140 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     -> duct::Result<void> {
     switch (prop.type) {
     case duct::core::PropertyType::Bool:
-        impl_->buffer.push_back(*static_cast<const bool*>(data) ? std::byte{1} : std::byte{0});
-        break;
+        return WriteWithPropertyValue<bool>(prop, data, [this](bool value) {
+            impl_->buffer.push_back(value ? std::byte{1} : std::byte{0});
+        });
     case duct::core::PropertyType::Int8:
-        impl_->buffer.push_back(static_cast<std::byte>(*static_cast<const std::int8_t*>(data)));
-        break;
+        return WriteWithPropertyValue<std::int8_t>(prop, data, [this](std::int8_t value) {
+            impl_->buffer.push_back(static_cast<std::byte>(value));
+        });
     case duct::core::PropertyType::Int16:
-        WriteU16(static_cast<std::uint16_t>(*static_cast<const std::int16_t*>(data)));
-        break;
+        return WriteWithPropertyValue<std::int16_t>(prop, data, [this](std::int16_t value) {
+            WriteU16(static_cast<std::uint16_t>(value));
+        });
     case duct::core::PropertyType::Int32:
-        WriteU32(static_cast<std::uint32_t>(*static_cast<const std::int32_t*>(data)));
-        break;
+        return WriteWithPropertyValue<std::int32_t>(prop, data, [this](std::int32_t value) {
+            WriteU32(static_cast<std::uint32_t>(value));
+        });
     case duct::core::PropertyType::Int64:
-        WriteU64(static_cast<std::uint64_t>(*static_cast<const std::int64_t*>(data)));
-        break;
+        return WriteWithPropertyValue<std::int64_t>(prop, data, [this](std::int64_t value) {
+            WriteU64(static_cast<std::uint64_t>(value));
+        });
     case duct::core::PropertyType::Uint8:
-        impl_->buffer.push_back(*static_cast<const std::byte*>(data));
-        break;
+        return WriteWithPropertyValue<std::uint8_t>(prop, data, [this](std::uint8_t value) {
+            impl_->buffer.push_back(static_cast<std::byte>(value));
+        });
     case duct::core::PropertyType::Uint16:
-        WriteU16(*static_cast<const std::uint16_t*>(data));
-        break;
+        return WriteWithPropertyValue<std::uint16_t>(
+            prop, data, [this](std::uint16_t value) { WriteU16(value); });
     case duct::core::PropertyType::Uint32:
-        WriteU32(*static_cast<const std::uint32_t*>(data));
-        break;
+        return WriteWithPropertyValue<std::uint32_t>(
+            prop, data, [this](std::uint32_t value) { WriteU32(value); });
     case duct::core::PropertyType::Uint64:
-        WriteU64(*static_cast<const std::uint64_t*>(data));
-        break;
+        return WriteWithPropertyValue<std::uint64_t>(
+            prop, data, [this](std::uint64_t value) { WriteU64(value); });
     case duct::core::PropertyType::Float32: {
-        std::uint32_t bits;
-        std::memcpy(&bits, data, sizeof(float));
-        WriteU32(bits);
-        break;
+        return WriteWithPropertyValue<float>(prop, data, [this](float value) {
+            std::uint32_t bits = 0;
+            std::memcpy(&bits, &value, sizeof(float));
+            WriteU32(bits);
+        });
     }
     case duct::core::PropertyType::Float64: {
-        std::uint64_t bits;
-        std::memcpy(&bits, data, sizeof(double));
-        WriteU64(bits);
-        break;
+        return WriteWithPropertyValue<double>(prop, data, [this](double value) {
+            std::uint64_t bits = 0;
+            std::memcpy(&bits, &value, sizeof(double));
+            WriteU64(bits);
+        });
     }
     case duct::core::PropertyType::String: {
-        auto& str = *static_cast<const std::string*>(data);
+        auto stringResult = ReadPropertyForWrite<std::string>(prop, data);
+        if (stringResult.IsErr()) {
+            return AsVoidErr(stringResult);
+        }
+        const auto& str = stringResult.Unwrap();
         if (str.length() > std::numeric_limits<std::uint32_t>::max()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "String too long for u32 length");
         }
         WriteU32(static_cast<std::uint32_t>(str.length()));
         WriteBytes(str.data(), str.length());
-        break;
+        return duct::Result<void>::Ok();
     }
-    case duct::core::PropertyType::Float2:
-    case duct::core::PropertyType::Float3:
-    case duct::core::PropertyType::Float4: {
-        int count = (prop.type == duct::core::PropertyType::Float2)   ? 2
-                    : (prop.type == duct::core::PropertyType::Float3) ? 3
-                                                                      : 4;
-        auto byteCount = sizeof(float) * static_cast<std::size_t>(count);
-        if (prop.size < byteCount) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidData,
-                "Float vector property size is smaller than serialized width");
+    case duct::core::PropertyType::Float2: {
+        auto valueResult = ReadPropertyForWrite<duct::math::float2>(prop, data);
+        if (valueResult.IsErr()) {
+            return AsVoidErr(valueResult);
         }
-        std::array<float, 4> f{};
-        std::memcpy(f.data(), data, byteCount);
-        for (int i = 0; i < count; ++i) {
-            std::uint32_t bits;
-            std::memcpy(&bits, &f[i], sizeof(float));
+        const auto& value = valueResult.Unwrap();
+        std::array<float, 2> f{value.x, value.y};
+        for (float component : f) {
+            std::uint32_t bits = 0;
+            std::memcpy(&bits, &component, sizeof(float));
             WriteU32(bits);
         }
-        break;
+        return duct::Result<void>::Ok();
+    }
+    case duct::core::PropertyType::Float3: {
+        auto valueResult = ReadPropertyForWrite<duct::math::float3>(prop, data);
+        if (valueResult.IsErr()) {
+            return AsVoidErr(valueResult);
+        }
+        const auto& value = valueResult.Unwrap();
+        std::array<float, 3> f{value.x, value.y, value.z};
+        for (float component : f) {
+            std::uint32_t bits = 0;
+            std::memcpy(&bits, &component, sizeof(float));
+            WriteU32(bits);
+        }
+        return duct::Result<void>::Ok();
+    }
+    case duct::core::PropertyType::Float4: {
+        auto valueResult = ReadPropertyForWrite<duct::math::float4>(prop, data);
+        if (valueResult.IsErr()) {
+            return AsVoidErr(valueResult);
+        }
+        const auto& value = valueResult.Unwrap();
+        std::array<float, 4> f{value.x, value.y, value.z, value.w};
+        for (float component : f) {
+            std::uint32_t bits = 0;
+            std::memcpy(&bits, &component, sizeof(float));
+            WriteU32(bits);
+        }
+        return duct::Result<void>::Ok();
     }
     case duct::core::PropertyType::Quat: {
-        constexpr auto kQuatByteCount = sizeof(float) * 4;
-        if (prop.size < kQuatByteCount) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Quat property size is smaller than serialized width");
+        auto valueResult = ReadPropertyForWrite<duct::math::Quat>(prop, data);
+        if (valueResult.IsErr()) {
+            return AsVoidErr(valueResult);
         }
-        std::array<float, 4> f{};
-        std::memcpy(f.data(), data, kQuatByteCount);
-        for (int i = 0; i < 4; ++i) {
+        const auto& value = valueResult.Unwrap();
+        std::array<float, 4> f{value.x, value.y, value.z, value.w};
+        for (float component : f) {
             std::uint32_t bits = 0;
-            std::memcpy(&bits, &f[i], sizeof(float));
+            std::memcpy(&bits, &component, sizeof(float));
             WriteU32(bits);
         }
-        break;
+        return duct::Result<void>::Ok();
     }
     case duct::core::PropertyType::EntityHandle: {
-        auto& h = *static_cast<const duct::ecs::EntityHandle*>(data);
-        std::uint64_t val = (static_cast<std::uint64_t>(h.generation) << 32) | h.index;
-        WriteU64(val);
-        break;
+        return WriteWithPropertyValue<duct::ecs::EntityHandle>(
+            prop, data, [this](const duct::ecs::EntityHandle& h) {
+                std::uint64_t val = (static_cast<std::uint64_t>(h.generation) << 32) | h.index;
+                WriteU64(val);
+            });
     }
     case duct::core::PropertyType::AssetId: {
-        if (prop.size < sizeof(duct::core::AssetId)) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidData,
-                "AssetId property size is smaller than serialized width");
-        }
-        duct::core::AssetId id;
-        std::memcpy(&id, data, sizeof(id));
-        WriteU64(id.hi);
-        WriteU64(id.lo);
-        break;
+        return WriteWithPropertyValue<duct::core::AssetId>(prop, data,
+                                                           [this](const duct::core::AssetId& id) {
+                                                               WriteU64(id.hi);
+                                                               WriteU64(id.lo);
+                                                           });
     }
     default:
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Unsupported PropertyType in WritePropertyValue");
     }
-    return duct::Result<void>::Ok();
 }
 
 auto BinaryWriter::EnsureTypeRegistered(std::uint64_t typeHash) -> duct::Result<std::uint16_t> {

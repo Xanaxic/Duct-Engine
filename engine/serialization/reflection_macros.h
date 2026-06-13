@@ -27,107 +27,145 @@
 
 // ── In-class declaration macro ──
 
-#define DUCT_REFLECT()                                                                       \
-public:                                                                                      \
-    static auto StaticTypeName() noexcept->std::string_view;                                 \
-    static auto StaticTypeHash() noexcept->std::uint64_t;                                    \
-    static auto RegisterReflection(duct::serial::ReflectionRegistry & registry)              \
-        ->duct::Result<void>;                                                                \
-                                                                                             \
-private:                                                                                     \
+#define DUCT_REFLECT()                                                                             \
+  public:                                                                                          \
+    static auto StaticTypeName() noexcept -> std::string_view;                                     \
+    static auto StaticTypeHash() noexcept -> std::uint64_t;                                        \
+    static auto RegisterReflection(duct::serial::ReflectionRegistry& registry)                     \
+        -> duct::Result<void>;                                                                     \
+                                                                                                   \
+  private:                                                                                         \
     friend class duct::serial::ReflectionRegistry;
 
 // ── Begin registration block ──
 
-#define DUCT_REFLECT_BEGIN(TypeName)                                                         \
-    auto TypeName::StaticTypeName() noexcept->std::string_view {                             \
-        return duct::serial::detail::QualifiedTypeName<TypeName>();                          \
-    }                                                                                        \
-                                                                                             \
-    auto TypeName::StaticTypeHash() noexcept->std::uint64_t {                                \
-        return duct::serial::StableTypeHash(StaticTypeName());                               \
-    }                                                                                        \
-                                                                                             \
-    auto TypeName::RegisterReflection(duct::serial::ReflectionRegistry & registry)           \
-        ->duct::Result<void> {                                                               \
-        using _DuctType = TypeName;                                                          \
-        if (registry.Contains(StaticTypeHash())) {                                           \
-            return duct::Result<void>::Ok();                                                 \
-        }                                                                                    \
-                                                                                             \
-        duct::core::ComponentTypeDesc desc;                                                  \
-        desc.typeName = std::string{StaticTypeName()};                                       \
-        desc.size = sizeof(_DuctType);                                                       \
-        desc.alignment = alignof(_DuctType);                                                 \
-        desc.typeHash = StaticTypeHash();                                                    \
+#define DUCT_REFLECT_BEGIN(TypeName)                                                               \
+    auto TypeName::StaticTypeName() noexcept -> std::string_view {                                 \
+        return duct::serial::detail::QualifiedTypeName<TypeName>();                                \
+    }                                                                                              \
+                                                                                                   \
+    auto TypeName::StaticTypeHash() noexcept -> std::uint64_t {                                    \
+        return duct::serial::StableTypeHash(StaticTypeName());                                     \
+    }                                                                                              \
+                                                                                                   \
+    auto TypeName::RegisterReflection(duct::serial::ReflectionRegistry& registry)                  \
+        -> duct::Result<void> {                                                                    \
+        using _DuctType = TypeName;                                                                \
+        if (auto _existingType = registry.GetType(StaticTypeHash()); _existingType.IsOk()) {       \
+            if (_existingType.Unwrap().get().typeName == StaticTypeName()) {                       \
+                return duct::Result<void>::Ok();                                                   \
+            }                                                                                      \
+            return duct::Result<void>::Err(                                                        \
+                duct::ErrorCode::AlreadyExists,                                                    \
+                "Reflection type hash collision: registered type name differs");                   \
+        }                                                                                          \
+                                                                                                   \
+        duct::core::ComponentTypeDesc desc;                                                        \
+        desc.typeName = std::string{StaticTypeName()};                                             \
+        desc.size = sizeof(_DuctType);                                                             \
+        desc.alignment = alignof(_DuctType);                                                       \
+        desc.typeHash = StaticTypeHash();                                                          \
+        std::uint32_t currentPropertyVersion = 1;
+
+#define DUCT_REFLECT_BEGIN_STABLE(TypeName, StableNameLiteral)                                     \
+    static_assert(duct::serial::detail::IsNonEmptyStableName(StableNameLiteral),                   \
+                  "DUCT_REFLECT_BEGIN_STABLE requires a non-empty stable type name literal");      \
+                                                                                                   \
+    auto TypeName::StaticTypeName() noexcept -> std::string_view {                                 \
+        return StableNameLiteral;                                                                  \
+    }                                                                                              \
+                                                                                                   \
+    auto TypeName::StaticTypeHash() noexcept -> std::uint64_t {                                    \
+        return duct::core::StableTypeHash(StableNameLiteral);                                      \
+    }                                                                                              \
+                                                                                                   \
+    auto TypeName::RegisterReflection(duct::serial::ReflectionRegistry& registry)                  \
+        -> duct::Result<void> {                                                                    \
+        using _DuctType = TypeName;                                                                \
+        if (auto _existingType = registry.GetType(StaticTypeHash()); _existingType.IsOk()) {       \
+            if (_existingType.Unwrap().get().typeName == StaticTypeName()) {                       \
+                return duct::Result<void>::Ok();                                                   \
+            }                                                                                      \
+            return duct::Result<void>::Err(                                                        \
+                duct::ErrorCode::AlreadyExists,                                                    \
+                "Reflection type hash collision: registered type name differs");                   \
+        }                                                                                          \
+                                                                                                   \
+        duct::core::ComponentTypeDesc desc;                                                        \
+        desc.typeName = std::string{StaticTypeName()};                                             \
+        desc.size = sizeof(_DuctType);                                                             \
+        desc.alignment = alignof(_DuctType);                                                       \
+        desc.typeHash = StaticTypeHash();                                                          \
         std::uint32_t currentPropertyVersion = 1;
 
 // ── Register a property ──
 // DisplayName is reserved for future editor metadata; unused in v0.
 
 #if defined(__clang__) || defined(__GNUC__)
-#define DUCT_DETAIL_BEGIN_OFFSETOF()                                                        \
-    _Pragma("GCC diagnostic push")                                                           \
-    _Pragma("GCC diagnostic ignored \"-Winvalid-offsetof\"")
+#define DUCT_DETAIL_BEGIN_OFFSETOF()                                                               \
+    _Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Winvalid-offsetof\"")
 #define DUCT_DETAIL_END_OFFSETOF() _Pragma("GCC diagnostic pop")
 #else
 #define DUCT_DETAIL_BEGIN_OFFSETOF()
 #define DUCT_DETAIL_END_OFFSETOF()
 #endif
 
-#define DUCT_PROPERTY(FieldName, DisplayName)                                                \
-    do {                                                                                     \
-        (void)sizeof(DisplayName);                                                           \
-        DUCT_DETAIL_BEGIN_OFFSETOF();                                                        \
-        const std::size_t _ductPropertyOffset = offsetof(_DuctType, FieldName);              \
-        DUCT_DETAIL_END_OFFSETOF();                                                          \
-        desc.properties.push_back({                                                          \
-            .name = #FieldName,                                                              \
-            .offset = _ductPropertyOffset,                                                   \
-            .size = sizeof(_DuctType::FieldName),                                            \
-            .type = duct::serial::DeducePropertyType<decltype(_DuctType::FieldName)>(),      \
-            .hints = duct::core::PropertyHints::None,                                        \
-            .version = currentPropertyVersion,                                               \
-        });                                                                                  \
+#define DUCT_PROPERTY(FieldName, DisplayName)                                                      \
+    do {                                                                                           \
+        using _DuctField = decltype(_DuctType::FieldName);                                         \
+        (void)sizeof(DisplayName);                                                                 \
+        DUCT_DETAIL_BEGIN_OFFSETOF();                                                              \
+        const std::size_t _ductPropertyOffset = offsetof(_DuctType, FieldName);                    \
+        DUCT_DETAIL_END_OFFSETOF();                                                                \
+        desc.properties.push_back({                                                                \
+            .name = #FieldName,                                                                    \
+            .offset = _ductPropertyOffset,                                                         \
+            .size = duct::serial::PropertyReflectionTraits<_DuctField>::Size(),                    \
+            .type = duct::serial::PropertyReflectionTraits<_DuctField>::Type(),                    \
+            .hints = duct::core::PropertyHints::None,                                              \
+            .version = currentPropertyVersion,                                                     \
+            .access = duct::serial::PropertyReflectionTraits<_DuctField>::                         \
+                template MakeAccessor<_DuctType, &_DuctType::FieldName>(),                         \
+        });                                                                                        \
     } while (false);
 
 // ── Set property version for subsequent DUCT_PROPERTY ──
 
-#define DUCT_VERSION(Ver)                                                                    \
-    currentPropertyVersion = (Ver);
+#define DUCT_VERSION(Ver) currentPropertyVersion = (Ver);
 
 // ── Register base class (merge its properties) ──
 
-#define DUCT_BASE_CLASS(BaseClass)                                                           \
-    do {                                                                                     \
-        auto _base_res = BaseClass::RegisterReflection(registry);                            \
-        if (_base_res.IsErr()) {                                                             \
-            return _base_res;                                                                \
-        }                                                                                    \
-        auto _base_type = registry.GetType(BaseClass::StaticTypeHash());                     \
-        if (_base_type.IsOk()) {                                                             \
-            const auto& _base_props = _base_type.Unwrap().get().properties;                  \
-            desc.properties.insert(desc.properties.begin(),                                  \
-                _base_props.begin(), _base_props.end());                                     \
-        }                                                                                    \
+#define DUCT_BASE_CLASS(BaseClass)                                                                 \
+    do {                                                                                           \
+        auto _base_res = BaseClass::RegisterReflection(registry);                                  \
+        if (_base_res.IsErr()) {                                                                   \
+            return _base_res;                                                                      \
+        }                                                                                          \
+        auto _base_type = registry.GetType(BaseClass::StaticTypeHash());                           \
+        if (_base_type.IsOk()) {                                                                   \
+            const auto& _base_props = _base_type.Unwrap().get().properties;                        \
+            desc.properties.insert(desc.properties.begin(), _base_props.begin(),                   \
+                                   _base_props.end());                                             \
+        }                                                                                          \
     } while (false);
 
 // ── End registration block ──
 
-#define DUCT_REFLECT_END()                                                                   \
-    (void)currentPropertyVersion;                                                            \
-    /* Set schemaVersion to max property version */                                          \
-    {                                                                                        \
-        std::uint32_t maxVer = 1;                                                            \
-        for (const auto& p : desc.properties) {                                              \
-            if (p.version > maxVer) maxVer = p.version;                                      \
-        }                                                                                    \
-        desc.schemaVersion = maxVer;                                                         \
-    }                                                                                        \
-    /* Sort properties by offset for stable binary layout */                                 \
-    std::sort(desc.properties.begin(), desc.properties.end(),                                \
-        [](const duct::core::PropertyInfo& a, const duct::core::PropertyInfo& b) {           \
-            return a.offset < b.offset;                                                      \
-        });                                                                                  \
-    return registry.Register(std::move(desc));                                               \
+#define DUCT_REFLECT_END()                                                                         \
+    (void)currentPropertyVersion;                                                                  \
+    /* Set schemaVersion to max property version */                                                \
+    {                                                                                              \
+        std::uint32_t maxVer = 1;                                                                  \
+        for (const auto& p : desc.properties) {                                                    \
+            if (p.version > maxVer)                                                                \
+                maxVer = p.version;                                                                \
+        }                                                                                          \
+        desc.schemaVersion = maxVer;                                                               \
+    }                                                                                              \
+    /* Sort properties by offset for stable binary layout */                                       \
+    std::sort(desc.properties.begin(), desc.properties.end(),                                      \
+              [](const duct::core::PropertyInfo& a, const duct::core::PropertyInfo& b) {           \
+                  return a.offset < b.offset;                                                      \
+              });                                                                                  \
+    return registry.Register(std::move(desc));                                                     \
     }

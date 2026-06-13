@@ -145,6 +145,12 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
 
     const auto& typeEntry = impl_->typeTable[typeIndex];
 
+    auto identityResult =
+        impl_->registry.ValidateStoredTypeIdentity(typeEntry.typeHash, typeEntry.typeName);
+    if (identityResult.IsErr()) {
+        return identityResult;
+    }
+
     auto typeResult = impl_->registry.GetComponentType(typeEntry.typeHash);
     if (typeResult.IsErr()) {
         return duct::Result<void>::Err(duct::ErrorCode::ComponentTypeNotFound,
@@ -183,8 +189,7 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
         if (prop.version <= storedSchemaVersion &&
             (prop.hints & duct::core::PropertyHints::Transient) !=
                 duct::core::PropertyHints::Transient) {
-            auto* propPtr = static_cast<std::byte*>(objectBuffer) + prop.offset;
-            auto readRes = ReadPropertyValue(prop, propPtr, offset, storedSchemaVersion);
+            auto readRes = ReadPropertyValue(prop, objectBuffer, offset, storedSchemaVersion);
             if (readRes.IsErr())
                 return readRes;
         }
@@ -219,7 +224,7 @@ auto BinaryReader::ValidateChecksum() const -> duct::Result<void> {
     // CRC-32/ISO-HDLC over all bytes after the header (type table + object count + object data).
     // Stored as uint64 with high 32 bits zero; only the low 32 bits carry the CRC value.
     const auto computedCrc = duct::core::Crc32(impl_->data.data() + sizeof(BinaryHeader),
-                                                footerOffset - sizeof(BinaryHeader));
+                                               footerOffset - sizeof(BinaryHeader));
     const std::uint64_t computedChecksum = static_cast<std::uint64_t>(computedCrc);
 
     if (computedChecksum != storedChecksum) {
@@ -284,68 +289,70 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
                                      std::size_t& offset,
                                      std::uint32_t /*storedSchemaVersion*/) const
     -> duct::Result<void> {
+    auto* propertyBuffer = static_cast<std::byte*>(buffer) + prop.offset;
+
     switch (prop.type) {
     case duct::core::PropertyType::Bool: {
         auto res = ReadByte(offset);
         if (res.IsErr())
             return AsVoidErr(res);
-        *static_cast<bool*>(buffer) = (res.Unwrap() != std::byte{0});
+        *reinterpret_cast<bool*>(propertyBuffer) = (res.Unwrap() != std::byte{0});
         break;
     }
     case duct::core::PropertyType::Int8: {
         auto res = ReadByte(offset);
         if (res.IsErr())
             return AsVoidErr(res);
-        *static_cast<std::int8_t*>(buffer) = static_cast<std::int8_t>(res.Unwrap());
+        *reinterpret_cast<std::int8_t*>(propertyBuffer) = static_cast<std::int8_t>(res.Unwrap());
         break;
     }
     case duct::core::PropertyType::Int16: {
         auto res = ReadU16(offset);
         if (res.IsErr())
             return AsVoidErr(res);
-        *static_cast<std::int16_t*>(buffer) = static_cast<std::int16_t>(res.Unwrap());
+        *reinterpret_cast<std::int16_t*>(propertyBuffer) = static_cast<std::int16_t>(res.Unwrap());
         break;
     }
     case duct::core::PropertyType::Int32: {
         auto res = ReadU32(offset);
         if (res.IsErr())
             return AsVoidErr(res);
-        *static_cast<std::int32_t*>(buffer) = static_cast<std::int32_t>(res.Unwrap());
+        *reinterpret_cast<std::int32_t*>(propertyBuffer) = static_cast<std::int32_t>(res.Unwrap());
         break;
     }
     case duct::core::PropertyType::Int64: {
         auto res = ReadU64(offset);
         if (res.IsErr())
             return AsVoidErr(res);
-        *static_cast<std::int64_t*>(buffer) = static_cast<std::int64_t>(res.Unwrap());
+        *reinterpret_cast<std::int64_t*>(propertyBuffer) = static_cast<std::int64_t>(res.Unwrap());
         break;
     }
     case duct::core::PropertyType::Uint8: {
         auto res = ReadByte(offset);
         if (res.IsErr())
             return AsVoidErr(res);
-        *static_cast<std::uint8_t*>(buffer) = static_cast<std::uint8_t>(res.Unwrap());
+        *reinterpret_cast<std::uint8_t*>(propertyBuffer) = static_cast<std::uint8_t>(res.Unwrap());
         break;
     }
     case duct::core::PropertyType::Uint16: {
         auto res = ReadU16(offset);
         if (res.IsErr())
             return AsVoidErr(res);
-        *static_cast<std::uint16_t*>(buffer) = res.Unwrap();
+        *reinterpret_cast<std::uint16_t*>(propertyBuffer) = res.Unwrap();
         break;
     }
     case duct::core::PropertyType::Uint32: {
         auto res = ReadU32(offset);
         if (res.IsErr())
             return AsVoidErr(res);
-        *static_cast<std::uint32_t*>(buffer) = res.Unwrap();
+        *reinterpret_cast<std::uint32_t*>(propertyBuffer) = res.Unwrap();
         break;
     }
     case duct::core::PropertyType::Uint64: {
         auto res = ReadU64(offset);
         if (res.IsErr())
             return AsVoidErr(res);
-        *static_cast<std::uint64_t*>(buffer) = res.Unwrap();
+        *reinterpret_cast<std::uint64_t*>(propertyBuffer) = res.Unwrap();
         break;
     }
     case duct::core::PropertyType::Float32: {
@@ -353,7 +360,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         if (res.IsErr())
             return AsVoidErr(res);
         auto bits = res.Unwrap();
-        std::memcpy(buffer, &bits, sizeof(float));
+        std::memcpy(propertyBuffer, &bits, sizeof(float));
         break;
     }
     case duct::core::PropertyType::Float64: {
@@ -361,7 +368,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         if (res.IsErr())
             return AsVoidErr(res);
         auto bits = res.Unwrap();
-        std::memcpy(buffer, &bits, sizeof(double));
+        std::memcpy(propertyBuffer, &bits, sizeof(double));
         break;
     }
     case duct::core::PropertyType::String: {
@@ -373,7 +380,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "String length exceeds data boundary");
         }
-        auto& str = *static_cast<std::string*>(buffer);
+        auto& str = *reinterpret_cast<std::string*>(propertyBuffer);
         str.assign(reinterpret_cast<const char*>(impl_->data.data() + offset), len);
         offset += len;
         break;
@@ -398,7 +405,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
             auto bits = res.Unwrap();
             std::memcpy(&f[i], &bits, sizeof(float));
         }
-        std::memcpy(buffer, f.data(), byteCount);
+        std::memcpy(propertyBuffer, f.data(), byteCount);
         break;
     }
     case duct::core::PropertyType::Quat: {
@@ -415,7 +422,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
             auto bits = res.Unwrap();
             std::memcpy(&f[i], &bits, sizeof(float));
         }
-        std::memcpy(buffer, f.data(), kQuatByteCount);
+        std::memcpy(propertyBuffer, f.data(), kQuatByteCount);
         break;
     }
     case duct::core::PropertyType::EntityHandle: {
@@ -423,7 +430,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         if (res.IsErr())
             return AsVoidErr(res);
         auto val = res.Unwrap();
-        auto& h = *static_cast<duct::ecs::EntityHandle*>(buffer);
+        auto& h = *reinterpret_cast<duct::ecs::EntityHandle*>(propertyBuffer);
         h.index = static_cast<std::uint32_t>(val & 0xFFFFFFFF);
         h.generation = static_cast<std::uint32_t>((val >> 32) & 0xFFFFFFFF);
         break;
@@ -443,8 +450,15 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         if (loRes.IsErr())
             return AsVoidErr(loRes);
         id.lo = loRes.Unwrap();
-        std::memset(buffer, 0, prop.size);
-        std::memcpy(buffer, &id, sizeof(id));
+        if (prop.access.kind == duct::core::PropertyAccessKind::Callback) {
+            if (prop.access.setter == nullptr) {
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                               "AssetId property setter is not registered");
+            }
+            return prop.access.setter(buffer, &id);
+        }
+        std::memset(propertyBuffer, 0, prop.size);
+        std::memcpy(propertyBuffer, &id, sizeof(id));
         break;
     }
     default:

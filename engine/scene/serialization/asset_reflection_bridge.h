@@ -4,8 +4,8 @@
 #include "engine/serialization/reflection_registry.h"
 
 // DUCT_ASSET_REF_REFLECT must be used at global namespace scope.
-// It provides a DeducePropertyType specialization for ResourceRef<ConcreteResourceType>
-// that returns PropertyType::AssetId, enabling serialization of ResourceRef fields.
+// It provides ResourceRef<ConcreteResourceType> reflection traits that expose the field
+// as an AssetId-only logical property and invalidate the runtime cache on load.
 // This bridge lives in Scene (L5) because it depends on both Serialization (L3) and Resource (L4).
 #define DUCT_ASSET_REF_REFLECT(ConcreteResourceType)                                               \
     template <>                                                                                    \
@@ -13,4 +13,51 @@
     duct::serial::DeducePropertyType<duct::resource::ResourceRef<ConcreteResourceType>>()          \
         -> duct::core::PropertyType {                                                              \
         return duct::core::PropertyType::AssetId;                                                  \
+    }                                                                                              \
+    namespace duct::serial {                                                                       \
+    template <>                                                                                    \
+    struct PropertyReflectionTraits<duct::resource::ResourceRef<ConcreteResourceType>> {           \
+        using Field = duct::resource::ResourceRef<ConcreteResourceType>;                           \
+        [[nodiscard]] static constexpr auto Type() -> duct::core::PropertyType {                   \
+            return duct::core::PropertyType::AssetId;                                              \
+        }                                                                                          \
+        [[nodiscard]] static constexpr auto Size() noexcept -> std::size_t {                       \
+            return sizeof(duct::core::AssetId);                                                    \
+        }                                                                                          \
+        template <typename Owner, Field Owner::* Member>                                           \
+        [[nodiscard]] static constexpr auto MakeAccessor() noexcept                                \
+            -> duct::core::PropertyAccessor {                                                      \
+            return duct::core::PropertyAccessor{                                                   \
+                .kind = duct::core::PropertyAccessKind::Callback,                                  \
+                .getter = &ReadAssetId<Owner, Member>,                                             \
+                .setter = &WriteAssetId<Owner, Member>,                                            \
+            };                                                                                     \
+        }                                                                                          \
+        template <typename Owner, Field Owner::* Member>                                           \
+        [[nodiscard]] static auto ReadAssetId(const void* object, void* outValue)                  \
+            -> duct::Result<void> {                                                                \
+            if (object == nullptr || outValue == nullptr) {                                        \
+                return duct::Result<void>::Err(                                                    \
+                    duct::ErrorCode::InvalidData,                                                  \
+                    "ResourceRef asset accessor received null pointer");                           \
+            }                                                                                      \
+            const auto* typedObject = static_cast<const Owner*>(object);                           \
+            *static_cast<duct::core::AssetId*>(outValue) = (typedObject->*Member).assetId;         \
+            return duct::Result<void>::Ok();                                                       \
+        }                                                                                          \
+        template <typename Owner, Field Owner::* Member>                                           \
+        [[nodiscard]] static auto WriteAssetId(void* object, const void* value)                    \
+            -> duct::Result<void> {                                                                \
+            if (object == nullptr || value == nullptr) {                                           \
+                return duct::Result<void>::Err(                                                    \
+                    duct::ErrorCode::InvalidData,                                                  \
+                    "ResourceRef asset accessor received null pointer");                           \
+            }                                                                                      \
+            auto* typedObject = static_cast<Owner*>(object);                                       \
+            auto& ref = typedObject->*Member;                                                      \
+            ref.assetId = *static_cast<const duct::core::AssetId*>(value);                         \
+            ref.InvalidateCache();                                                                 \
+            return duct::Result<void>::Ok();                                                       \
+        }                                                                                          \
+    };                                                                                             \
     }

@@ -8,6 +8,7 @@
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/binary_writer.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <gtest/gtest.h>
 
@@ -59,14 +60,46 @@ TEST(MeshRendererSerialization, MeshRendererCacheNotSerialized) {
     duct::serial::BinaryReader reader(typeRegistry);
     ASSERT_TRUE(reader.BeginDocument(blob).IsOk());
     duct::scene::MeshRenderer loaded;
+    loaded.meshRef.CacheHandle({123, 4});
+    loaded.materialRef.CacheHandle({124, 5});
     ASSERT_TRUE(reader.ReadObject(&loaded, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
 
-    // AssetIds should survive, but both caches must be null (cleared by memset in
-    // ReadPropertyValue)
+    // AssetIds should survive, but both caches must be null after the AssetId accessor setter.
     ASSERT_TRUE((loaded.meshRef.assetId == duct::core::AssetId{1, 1}));
     ASSERT_TRUE(loaded.meshRef.GetCachedHandle().IsNull());
     ASSERT_TRUE((loaded.materialRef.assetId == duct::core::AssetId{2, 2}));
     ASSERT_TRUE(loaded.materialRef.GetCachedHandle().IsNull());
+}
+
+TEST(MeshRendererSerialization, ReflectionAssetRefsExposeAssetIdOnly) {
+    duct::core::TypeRegistry typeRegistry;
+    duct::serial::ReflectionRegistry refReg(typeRegistry);
+    ASSERT_TRUE(duct::scene::MeshRenderer::RegisterReflection(refReg).IsOk());
+
+    auto typeResult = typeRegistry.GetComponentType(duct::scene::MeshRenderer::StaticTypeHash());
+    ASSERT_TRUE(typeResult.IsOk());
+    const auto& properties = typeResult.Unwrap().get().properties;
+    auto meshRefIt =
+        std::find_if(properties.begin(), properties.end(),
+                     [](const duct::core::PropertyInfo& p) { return p.name == "meshRef"; });
+    ASSERT_TRUE(meshRefIt != properties.end());
+
+    EXPECT_TRUE(meshRefIt->type == duct::core::PropertyType::AssetId);
+    EXPECT_TRUE(meshRefIt->size == sizeof(duct::core::AssetId));
+    EXPECT_TRUE(meshRefIt->access.kind == duct::core::PropertyAccessKind::Callback);
+
+    duct::scene::MeshRenderer renderer;
+    renderer.meshRef.assetId = duct::core::AssetId{5, 6};
+    renderer.meshRef.CacheHandle({77, 8});
+
+    auto value = meshRefIt->GetValue<duct::core::AssetId>(&renderer);
+    ASSERT_TRUE(value.IsOk());
+    EXPECT_TRUE((value.Unwrap() == duct::core::AssetId{5, 6}));
+
+    ASSERT_TRUE(
+        meshRefIt->SetValue<duct::core::AssetId>(&renderer, duct::core::AssetId{9, 10}).IsOk());
+    EXPECT_TRUE((renderer.meshRef.assetId == duct::core::AssetId{9, 10}));
+    EXPECT_TRUE(renderer.meshRef.GetCachedHandle().IsNull());
 }
 
 TEST(MeshRendererSerialization, SceneSaveLoadWithMeshRenderer) {

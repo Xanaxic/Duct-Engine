@@ -106,6 +106,16 @@ auto FindFirstObjectDataSizeOffset(const std::vector<std::byte>& data) -> std::s
     return offset;
 }
 
+auto FindFirstTypeNameOffset(const std::vector<std::byte>& data) -> std::size_t {
+    auto offset = sizeof(serial::BinaryHeader);
+    const auto typeCount = ReadU32LE(data, offset);
+    EXPECT_TRUE(typeCount > 0);
+    offset += sizeof(std::uint32_t);
+    offset += sizeof(std::uint64_t); // typeHash
+    offset += sizeof(std::uint16_t); // nameLength
+    return offset;
+}
+
 } // namespace
 
 // Test 1: Round-trip — write then read
@@ -197,6 +207,32 @@ TEST(BinaryReader, TypeHashNotRegistered) {
     auto res = reader.ReadObject(&restored, TestData::StaticTypeHash());
     ASSERT_TRUE(res.IsErr());
     ASSERT_TRUE(res.GetError() == ErrorCode::ComponentTypeNotFound);
+}
+
+TEST(BinaryReader, StoredTypeNameMismatchRejected) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    ASSERT_TRUE(TestData::RegisterReflection(refReg).IsOk());
+
+    TestData obj{42, 3.14f, "test"};
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
+    auto data = writer.EndDocument();
+
+    const auto nameOffset = FindFirstTypeNameOffset(data);
+    ASSERT_TRUE(nameOffset < data.size());
+    data[nameOffset] = std::byte{'X'}; // "TestData" -> "XestData", same hash table entry.
+    WriteU64LE(data, data.size() - sizeof(std::uint64_t), ComputeChecksum(data));
+
+    serial::BinaryReader reader(typeRegistry);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.ValidateChecksum().IsOk());
+
+    TestData restored;
+    auto result = reader.ReadObject(&restored, TestData::StaticTypeHash());
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }
 
 // Test 5: Empty data returns error

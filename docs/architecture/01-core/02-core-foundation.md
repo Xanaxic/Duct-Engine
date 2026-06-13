@@ -43,7 +43,7 @@ execution are split into dedicated docs so this file stays readable.
 | Error | `Result<T>`, `Result<void>`, `ErrorCode`, assert/verify helpers. |
 | Identity | `Guid`, `AssetId`, `EntityHandle` value types and stable UUID parsing/formatting. |
 | Hash | Stable type hash and CRC helpers. |
-| Reflection | `TypeRegistry` for component/resource metadata used by serialization-facing code. |
+| Reflection | `TypeRegistry` for component/resource metadata used by serialization-facing code, with stable type-name cross-checks, property accessor get/set semantics, enforced `ReadOnly`/`Hidden`/`Transient` hints, and enum metadata lookup. |
 | I/O | VFS path/mount/read helpers used by resource and tooling paths. 当前 VFS 是 owner-thread v0，无内部同步。 |
 | Logging | Basic log API/sinks. |
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |

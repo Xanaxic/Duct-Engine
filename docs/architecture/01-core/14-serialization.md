@@ -36,7 +36,9 @@ standards:
 ## 依赖
 
 - `01-core/01-platform.md` — 字节序处理、平台特定类型定义。
-- `01-core/02-core-foundation.md` — 核心依赖：`xxHash64` (用于 TypeHash)、`VFS` (虚拟文件系统)、`Memory` (分配器)、`Variant` (通用值存储)、`Log` (错误报告)。
+- `01-core/02-core-foundation.md` — 核心依赖：`duct::core::StableTypeHash` (FNV-1a
+  64-bit，用于稳定 TypeHash)、`TypeRegistry` / `PropertyInfo` / enum metadata、`VFS`
+  (虚拟文件系统)、`Memory` (分配器)、`Log` (错误报告)。
 - `01-core/04-ecs.md` — 同层协作：Serialization 通过 TypeRegistry 读取 ECS 的 Component 存储布局和 EntityHandle 结构。不直接依赖 ECS 的内部实现细节。
 - `02-systems/06-resource.md` — **运行时协作（非编译期依赖）**：ResourceHandle 与 GUID 的相互转换、资产路径解析通过前向声明和延迟解析实现，不引入编译期链接依赖。见 `module-registry.md` §3 关键规则。
 
@@ -46,31 +48,41 @@ standards:
 
 ECS 和 Serialization 通过共享的 TypeRegistry 解耦：
 
-TypeRegistry (定义在 Core Foundation L1):
-  RegisterComponent<T>(name: string, properties: PropertyInfo[])
+TypeRegistry (定义在 Core Foundation L0, namespace `duct::core`):
+  RegisterComponent(desc: ComponentTypeDesc) -> Result<void>
     注册 Component 类型及其反射信息
 
-  GetComponentType(name: string) → ComponentTypeDesc
+  RegisterEnum(desc: EnumTypeDesc) -> Result<void>
+    注册 enum 稳定名、稳定 hash、name/value 映射与 flags 标记
+
+  GetComponentType(hash: uint64 | name: string) → Result<ComponentTypeDesc>
     按名称查询 Component 类型描述
 
-  GetEntityLayout() → EntityLayoutDesc
-    获取 Entity 的内存布局信息（索引位数、generation 位数等）
+  ValidateStoredTypeIdentity(hash: uint64, name: string) -> Result<void>
+    反序列化入口用来交叉校验文件中保存的 type name/hash 与本地注册类型一致
 
   ForEachComponent(callback: (ComponentTypeDesc) → void)
     遍历所有已注册的 Component 类型
 
 ComponentTypeDesc:
   name: string
-  typeHash: xxHash64            // 类型唯一标识
+  typeHash: StableTypeHash      // `duct::core::StableTypeHash(stableName)`
   size: size_t
   alignment: size_t
-  properties: PropertyInfo[]    // 属性列表（用于序列化）
+  properties: PropertyInfo[]    // 属性列表（用于序列化和 editor/runtime 反射）
 
 PropertyInfo:
   name: string
-  offset: size_t                // 在 Component 中的字节偏移
+  offset: size_t                // 在 Component 中的字节偏移；仅 POD fast path 可直接复制
   type: PropertyType            // int, float, string, Handle<T>, etc.
-  hints: PropertyHints          // Range, VisibleInInspector, Serialize, etc.
+  hints: PropertyHints          // ReadOnly / Hidden / Transient 等由 API 行为执行
+  access: PropertyAccessor      // OffsetTrivialCopy 或 callback getter/setter
+
+EnumTypeDesc:
+  enumName: string
+  enumHash: StableTypeHash
+  isFlags: bool
+  values: EnumValueInfo[]       // name -> int64 与 int64 -> name 查找；重复显式 Err
 
 ---
 
@@ -90,12 +102,18 @@ PropertyInfo:
 
 反射系统的初始化分为三个阶段，确保在引擎启动时所有元数据均已就绪：
 
-1.  **静态声明阶段**：在 `.h` 文件类定义中使用 `DUCT_REFLECT()` 宏。该宏会注入一个虚函数（用于多态识别）和一个静态函数（用于获取类型元数据）。
-2.  **静态注册阶段**：在 `.cpp` 文件中使用 `DUCT_REFLECT_BEGIN(T)` 宏。这会创建一个全局静态辅助对象，其构造函数负责将类型信息提交给 `ReflectionRegistry`。
-3.  **注册表构建阶段**：在 `main()` 执行前，`ReflectionRegistry` 收集所有提交的类型。
-    -   **顺序无关性**：如果类 B 继承自类 A，但 B 先于 A 注册，注册表会将 B 放入“待定队列”，待 A 注册完成后再解析 B 的完整属性链。
-    -   **哈希生成**：使用 `xxHash64` 对类型的全限定名（如 `duct::math::Transform`）进行计算。
-    -   **冲突检测**：在注册过程中，如果发现两个不同的类型产生了相同的 `TypeHash`，引擎将立即触发 `StaticAssert` 或在启动时抛出致命错误。
+1.  **静态声明阶段**：在 `.h` 文件类定义中使用 `DUCT_REFLECT()` 宏。该宏声明
+    `StaticTypeName()`、`StaticTypeHash()` 和 `RegisterReflection(...)`。
+2.  **静态注册阶段**：在 `.cpp` 文件中使用 `DUCT_REFLECT_BEGIN_STABLE(T,
+    "duct::namespace::T")` 或 `DUCT_REFLECT_BEGIN(T)`。需要写入持久数据的类型必须使用
+    stable 变体；parser-based 变体只用于 transient/test 类型。
+3.  **注册表构建阶段**：启动路径显式调用 `RegisterReflection(...)`，由
+    `duct::serial::ReflectionRegistry` 转交 `duct::core::TypeRegistry`。
+    -   **基类合并**：`DUCT_BASE_CLASS(Base)` 会先注册 base，再把 base properties 合并到 derived。
+    -   **哈希生成**：stable 类型使用 `duct::core::StableTypeHash(stableName)`；transient/test
+        类型可使用 compiler signature parser 生成的 `QualifiedTypeName<T>()`。
+    -   **冲突检测**：同 hash 且同 name 的重复宏注册幂等；同 hash 但不同 name 返回
+        `Err(AlreadyExists)`，反序列化还必须用 `ValidateStoredTypeIdentity` 交叉校验 stored name/hash。
 
 ### 反射宏实现细节 (Macro Implementation)
 
@@ -105,25 +123,24 @@ PropertyInfo:
 该宏在类内部展开为：
 ```cpp
 public:
-    // 返回该类型的静态元数据指针
-    static const duct::reflect::TypeInfo* StaticType();
-    // 虚函数支持多态类型识别
-    virtual const duct::reflect::TypeInfo* GetType() const override { return StaticType(); }
+    static auto StaticTypeName() noexcept -> std::string_view;
+    static auto StaticTypeHash() noexcept -> std::uint64_t;
+    static auto RegisterReflection(duct::serial::ReflectionRegistry& registry)
+        -> duct::Result<void>;
 private:
-    // 允许注册表访问私有成员以计算偏移量
-    friend class duct::reflect::ReflectionRegistry;
+    friend class duct::serial::ReflectionRegistry;
 ```
 
-#### 2. 静态注册宏 `DUCT_REFLECT_BEGIN(T)`
-该宏展开为一个静态初始化块，利用 C++ 静态变量初始化特性：
+#### 2. 静态注册宏 `DUCT_REFLECT_BEGIN_STABLE(T, "...")`
+stable 变体硬编码持久类型名，hash 直接来自 `duct::core::StableTypeHash(literal)`：
 ```cpp
-static duct::reflect::TypeRegisterer _reg_##T([](duct::reflect::TypeInfo& info) {
-    info.name = #T;
-    info.size = sizeof(T);
-    info.alignment = alignof(T);
-    info.hash = duct::hash::xxHash64(#T);
-    // 接下来是属性注册...
-});
+auto T::StaticTypeName() noexcept -> std::string_view {
+    return "duct::namespace::T";
+}
+
+auto T::StaticTypeHash() noexcept -> std::uint64_t {
+    return duct::core::StableTypeHash("duct::namespace::T");
+}
 ```
 
 #### 3. 属性注册宏 `DUCT_PROPERTY(field, name, ...)`
@@ -132,18 +149,26 @@ static duct::reflect::TypeRegisterer _reg_##T([](duct::reflect::TypeInfo& info) 
 info.properties.push_back({
     .name = #field,
     .displayName = name,
-    .type = duct::reflect::GetTypeKind<decltype(T::field)>(),
+    .type = duct::serial::DeducePropertyType<decltype(T::field)>(),
     .offset = (uint32)offsetof(T, field),
     .size = sizeof(T::field),
+    .access = duct::core::MakePropertyAccessor<T, decltype(T::field), &T::field>(),
     // ... 其他元数据
 });
 ```
 
 ### 类型哈希 (TypeHash) 与冲突处理
 
--   **生成算法**：`xxHash64` 具有极高的吞吐量和极低的冲突率。
--   **全限定名**：哈希计算包含完整的命名空间，如 `duct::ecs::Component` 与 `game::Component` 会产生不同的哈希。
--   **构建期校验**：在开发模式下，引擎启动时会遍历所有注册类型，构建 `Hash -> TypeInfo` 映射表。若发现重复 Key，则打印冲突的两个类型名称并终止程序。
+-   **生成算法**：当前实现使用 `duct::core::StableTypeHash`（FNV-1a 64-bit）。
+-   **稳定名输入**：需要持久化的类型必须显式声明完整稳定名，例如
+    `DUCT_REFLECT_BEGIN_STABLE(duct::scene::Transform, "duct::scene::Transform")`。
+-   **parser 边界**：`duct::serial::detail::QualifiedTypeName<T>()` 只保留给 transient/test 类型；
+    持久格式不依赖 compiler signature parser。
+-   **注册期校验**：`TypeRegistry` 对同 hash 不同 name 返回 `Err(AlreadyExists)`；宏层对同
+    hash+同 name 的重复注册保持幂等。
+-   **反序列化校验**：反序列化入口和 B4 schema gate 可调用
+    `ValidateStoredTypeIdentity(hash, name)`，同时比对 hash 和 stored name，避免 hash
+    collision 或类型重命名后静默读错。
 
 ### 类型继承与属性合并
 
@@ -197,12 +222,12 @@ DUCT_REFLECT_END()
     -   强制使用 UTF-8 编码，处理跨平台字符集问题。
     -   序列化格式：`[Length: u32] + [Data: bytes]`。
 4.  **枚举 (Enums)**：
-    -   使用 `DUCT_REFLECT_ENUM(MyEnum, Value1, Value2)`。
-    -   内部存储为 `map<int, string>` 和 `map<string, int>`。
-    -   支持 `BitFlags` 提示，将枚举渲染为多选勾选框。
+    -   当前实现由 `duct::core::EnumTypeDesc` / `TypeRegistry::RegisterEnum` 注册。
+    -   enum 有稳定名、稳定 hash、`name -> int64`、`int64 -> name` 与 `isFlags` 标记。
+    -   重复 enum value name 或 integer value 返回 `Err(AlreadyExists)`，不得静默覆盖。
 5.  **句柄系统 (Handles)**：
-    -   `EntityHandle`：序列化为 `uint64` 的持久化 ID。加载时通过 `EntityResolver` 映射回当前 World 的实体。
-    -   `ResourceHandle<T>`：序列化为 GUID 字符串。加载时请求 `ResourceManager` 异步加载对应资产。
+    -   `EntityHandle` 是 runtime handle，不是持久身份；B4 会把 persistent schema gate 落成机器约束。
+    -   `ResourceRef<T>` / 资源引用长期持久化边界应保存 `AssetId`，不是 cached runtime handle。
 
 ### 自定义序列化器 (Custom Serializers)
 
@@ -235,7 +260,7 @@ DUCT_REFLECT_END()
 [Type Table]
   00-03: TypeCount (u32) - 本文件包含的类型总数
   [Entries...]
-    00-07: TypeHash (u64) - 类型的 xxHash64
+    00-07: TypeHash (u64) - `duct::core::StableTypeHash(TypeName)`
     08-09: NameLength (u16)
     10-XX: TypeName (UTF-8)
 
@@ -247,8 +272,8 @@ DUCT_REFLECT_END()
     04-07: DataSize (u32)  - 负载大小 (字节)
     08-XX: Payload (bytes) - 实际反射数据
 
-[Footer (16 bytes)]
-  00-15: Checksum (xxHash128) - 整个文件的校验和
+[Footer (8 bytes)]
+  00-07: CRC-32/ISO-HDLC stored in u64 - 高 32 位为 0
 ```
 
 ### 关键设计决策
@@ -456,37 +481,45 @@ if (!result) {
 ## 序列化 API
 
 ```cpp
-namespace duct::reflect {
+namespace duct::core {
 
-    // --- 反射查询 ---
-    const TypeInfo* GetType(uint64 hash);
-    const TypeInfo* GetType(const char* name);
-    
-    template<typename T>
-    const TypeInfo* GetType() { return T::StaticType(); }
+class TypeRegistry {
+public:
+    auto RegisterComponent(ComponentTypeDesc desc) -> Result<void>;
+    auto RegisterEnum(EnumTypeDesc desc) -> Result<void>;
+    auto GetComponentType(std::uint64_t hash) const
+        -> Result<std::reference_wrapper<const ComponentTypeDesc>>;
+    auto GetComponentType(std::string_view name) const
+        -> Result<std::reference_wrapper<const ComponentTypeDesc>>;
+    auto ValidateStoredTypeIdentity(std::uint64_t hash, std::string_view name) const
+        -> Result<void>;
+};
 
-    // --- 序列化接口 ---
-    class IWriter {
-    public:
-        virtual void WriteInt(int32 v) = 0;
-        virtual void WriteFloat(float v) = 0;
-        virtual void WriteString(string_view v) = 0;
-        virtual void WriteObject(const void* ptr, const TypeInfo* type) = 0;
-        // ...
-    };
+struct PropertyInfo {
+    auto CopyValue(const void* object, void* outValue) const -> Result<void>;
+    auto SetRawValue(void* object, const void* value) const -> Result<void>;
 
-    // --- 高级操作 ---
-    struct SerializationUtils {
-        // 将组件序列化为二进制块
-        static vector<uint8> ToBinary(const void* instance, const TypeInfo* type);
-        
-        // 从二进制块还原组件
-        static void FromBinary(void* instance, const TypeInfo* type, span<const uint8> data);
-        
-        // 深度克隆对象
-        static void* Clone(const void* instance, const TypeInfo* type);
-    };
-}
+    template <typename T>
+    auto GetValue(const void* object) const -> Result<T>;
+
+    template <typename T>
+    auto SetValue(void* object, const T& value) const -> Result<void>;
+};
+
+} // namespace duct::core
+
+namespace duct::serial {
+
+class ReflectionRegistry {
+public:
+    auto Register(duct::core::ComponentTypeDesc desc) -> duct::Result<void>;
+    auto GetType(std::uint64_t hash) const
+        -> Result<std::reference_wrapper<const ComponentTypeDesc>>;
+    auto ValidateStoredTypeIdentity(std::uint64_t hash, std::string_view name) const
+        -> duct::Result<void>;
+};
+
+} // namespace duct::serial
 ```
 
 ---
@@ -498,7 +531,7 @@ namespace duct::reflect {
 | **宏注册而非外部生成器** | 避免复杂的构建链依赖，错误直接在 IDE 中定位，适合中小型团队开发效率。 |
 | **二进制 + TOML 双格式** | 兼顾性能（存档/网络）与开发便利性（配置/版本控制）。 |
 | **属性级版本号** | 极大地简化了长期开发中的数据迁移成本，支持字段的无缝增删。 |
-| **xxHash64 类型哈希** | 极低冲突率，计算速度快，适合运行时频繁查找。 |
+| **StableTypeHash 类型哈希** | 当前实现统一使用 `duct::core::StableTypeHash`；持久类型名由 stable literal 声明，避免 compiler parser 漂移。 |
 | **上下文驱动解析** | 使得同一套序列化逻辑可以复用于存档、网络和编辑器，仅需更换上下文。 |
 | **异步流式加载** | 现代 3D 引擎处理大场景的必然选择，保证帧率平滑。 |
 | **不使用 RTTI** | 标准 C++ RTTI 信息不足，且在某些平台上性能较差。自定义反射提供更多元数据。 |

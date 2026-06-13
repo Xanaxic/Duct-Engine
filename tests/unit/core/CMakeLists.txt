@@ -77,6 +77,13 @@ duct_add_gtest(duct_test_type_registry
     LABELS unit
 )
 
+duct_add_gtest(duct_test_reflection_property_access
+    SOURCES test_reflection_property_access.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core"
+)
+
 duct_add_gtest(duct_test_profiler
     SOURCES test_profiler.cpp
     LIBS

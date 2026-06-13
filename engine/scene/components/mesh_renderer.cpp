@@ -12,16 +12,15 @@ DUCT_ASSET_REF_REFLECT(duct::resource::MeshResource)
 DUCT_ASSET_REF_REFLECT(duct::resource::MaterialResource)
 
 // Verify ResourceRef layout: AssetId must be at offset 0.
-// Serialization extracts only the AssetId field (offset 0, 16 bytes) via field-level
-// PropertyType::AssetId dispatch in binary_writer.cpp / binary_reader.cpp.
-// cachedHandle is NOT persisted: the reader zeroes the entire ResourceRef buffer
-// (memset) before writing back the AssetId, so cachedHandle is always null after load.
+// Serialization exposes ResourceRef<T> as an AssetId-only logical property through
+// asset_reflection_bridge.h accessors. cachedHandle is runtime-only and must be
+// invalidated on load instead of persisted.
 static_assert(duct::resource::kResourceRefSerializableLayout<duct::resource::MeshResource>,
               "ResourceRef<MeshResource> layout must be serializable");
 static_assert(duct::resource::kResourceRefSerializableLayout<duct::resource::MaterialResource>,
               "ResourceRef<MaterialResource> layout must be serializable");
 
-DUCT_REFLECT_BEGIN(duct::scene::MeshRenderer)
+DUCT_REFLECT_BEGIN_STABLE(duct::scene::MeshRenderer, "duct::scene::MeshRenderer")
 DUCT_PROPERTY(meshRef, "Mesh")
 DUCT_PROPERTY(materialRef, "Material")
 DUCT_PROPERTY(visible, "Visible")

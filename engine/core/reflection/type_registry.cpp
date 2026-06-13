@@ -2,10 +2,96 @@
 
 #include "engine/core/error/assert.h"
 
+#include <cstring>
 #include <functional>
+#include <string>
+#include <unordered_set>
 #include <utility>
 
 namespace duct::core {
+
+auto PropertyInfo::HasHint(PropertyHints hint) const noexcept -> bool {
+    return (hints & hint) == hint;
+}
+
+auto PropertyInfo::IsVisible() const noexcept -> bool {
+    return !HasHint(PropertyHints::Hidden);
+}
+
+auto PropertyInfo::CanWrite() const noexcept -> bool {
+    return IsVisible() && !HasHint(PropertyHints::ReadOnly);
+}
+
+auto PropertyInfo::ShouldSerialize() const noexcept -> bool {
+    return !HasHint(PropertyHints::Transient);
+}
+
+auto PropertyInfo::CopyValue(const void* object, void* outValue) const -> Result<void> {
+    if (!IsVisible()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Hidden property cannot be read");
+    }
+    if (object == nullptr || outValue == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "PropertyInfo::CopyValue null pointer");
+    }
+
+    switch (access.kind) {
+    case PropertyAccessKind::OffsetTrivialCopy:
+        std::memcpy(outValue, static_cast<const std::byte*>(object) + offset, size);
+        return Result<void>::Ok();
+    case PropertyAccessKind::Callback:
+        if (access.getter == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData, "Property getter is not registered");
+        }
+        return access.getter(object, outValue);
+    case PropertyAccessKind::None:
+        break;
+    }
+
+    return Result<void>::Err(ErrorCode::InvalidData, "Property accessor is not registered");
+}
+
+auto PropertyInfo::SetRawValue(void* object, const void* value) const -> Result<void> {
+    if (!CanWrite()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Property is not writable");
+    }
+    if (object == nullptr || value == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "PropertyInfo::SetRawValue null pointer");
+    }
+
+    switch (access.kind) {
+    case PropertyAccessKind::OffsetTrivialCopy:
+        std::memcpy(static_cast<std::byte*>(object) + offset, value, size);
+        return Result<void>::Ok();
+    case PropertyAccessKind::Callback:
+        if (access.setter == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData, "Property setter is not registered");
+        }
+        return access.setter(object, value);
+    case PropertyAccessKind::None:
+        break;
+    }
+
+    return Result<void>::Err(ErrorCode::InvalidData, "Property accessor is not registered");
+}
+
+auto EnumTypeDesc::GetValue(std::string_view valueName) const -> Result<std::int64_t> {
+    for (const auto& value : values) {
+        if (value.name == valueName) {
+            return Result<std::int64_t>::Ok(value.value);
+        }
+    }
+    return Result<std::int64_t>::Err(ErrorCode::InvalidData, "Enum value name is not registered");
+}
+
+auto EnumTypeDesc::GetName(std::int64_t value) const -> Result<std::string_view> {
+    for (const auto& enumValue : values) {
+        if (enumValue.value == value) {
+            return Result<std::string_view>::Ok(enumValue.name);
+        }
+    }
+    return Result<std::string_view>::Err(ErrorCode::InvalidData,
+                                         "Enum integer value is not registered");
+}
 
 auto TypeRegistry::RegisterComponent(ComponentTypeDesc desc) -> Result<void> {
     // Validate required fields
@@ -23,8 +109,13 @@ auto TypeRegistry::RegisterComponent(ComponentTypeDesc desc) -> Result<void> {
     }
 
     // Check for duplicate typeHash
-    if (entries_.contains(desc.typeHash)) {
-        return Result<void>::Err(ErrorCode::AlreadyExists, "typeHash already registered");
+    if (auto existing = entries_.find(desc.typeHash); existing != entries_.end()) {
+        if (existing->second.typeName != desc.typeName) {
+            return Result<void>::Err(ErrorCode::AlreadyExists,
+                                     "typeHash collision: registered names differ");
+        }
+        return Result<void>::Err(ErrorCode::AlreadyExists,
+                                 "typeHash and typeName already registered");
     }
 
     // Check for duplicate typeName
@@ -39,6 +130,51 @@ auto TypeRegistry::RegisterComponent(ComponentTypeDesc desc) -> Result<void> {
     entries_.emplace(hash, std::move(desc));
     nameIndex_.emplace(std::move(name), hash);
 
+    return Result<void>::Ok();
+}
+
+auto TypeRegistry::RegisterEnum(EnumTypeDesc desc) -> Result<void> {
+    if (desc.enumHash == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "enumHash must not be 0");
+    }
+    if (desc.enumName.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "enumName must not be empty");
+    }
+    if (desc.values.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "enum values must not be empty");
+    }
+
+    std::unordered_set<std::string> valueNames;
+    std::unordered_set<std::int64_t> valueIntegers;
+    for (const auto& value : desc.values) {
+        if (value.name.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData, "enum value name must not be empty");
+        }
+        if (!valueNames.insert(value.name).second) {
+            return Result<void>::Err(ErrorCode::AlreadyExists, "duplicate enum value name");
+        }
+        if (!valueIntegers.insert(value.value).second) {
+            return Result<void>::Err(ErrorCode::AlreadyExists, "duplicate enum integer value");
+        }
+    }
+
+    if (auto existing = enumEntries_.find(desc.enumHash); existing != enumEntries_.end()) {
+        if (existing->second.enumName != desc.enumName) {
+            return Result<void>::Err(ErrorCode::AlreadyExists,
+                                     "enumHash collision: registered names differ");
+        }
+        return Result<void>::Err(ErrorCode::AlreadyExists,
+                                 "enumHash and enumName already registered");
+    }
+
+    if (enumNameIndex_.contains(desc.enumName)) {
+        return Result<void>::Err(ErrorCode::AlreadyExists, "enumName already registered");
+    }
+
+    const auto hash = desc.enumHash;
+    auto name = desc.enumName;
+    enumEntries_.emplace(hash, std::move(desc));
+    enumNameIndex_.emplace(std::move(name), hash);
     return Result<void>::Ok();
 }
 
@@ -69,6 +205,48 @@ auto TypeRegistry::GetComponentType(std::string_view typeName) const
     return Result<std::reference_wrapper<const ComponentTypeDesc>>::Ok(std::cref(entryIt->second));
 }
 
+auto TypeRegistry::GetEnumType(std::uint64_t enumHash) const
+    -> Result<std::reference_wrapper<const EnumTypeDesc>> {
+    auto it = enumEntries_.find(enumHash);
+    if (it == enumEntries_.end()) {
+        return Result<std::reference_wrapper<const EnumTypeDesc>>::Err(ErrorCode::InvalidData,
+                                                                       "Enum hash not registered");
+    }
+    return Result<std::reference_wrapper<const EnumTypeDesc>>::Ok(std::cref(it->second));
+}
+
+auto TypeRegistry::GetEnumType(std::string_view enumName) const
+    -> Result<std::reference_wrapper<const EnumTypeDesc>> {
+    auto it = enumNameIndex_.find(std::string(enumName));
+    if (it == enumNameIndex_.end()) {
+        return Result<std::reference_wrapper<const EnumTypeDesc>>::Err(ErrorCode::InvalidData,
+                                                                       "Enum name not registered");
+    }
+    auto entryIt = enumEntries_.find(it->second);
+    if (entryIt == enumEntries_.end()) {
+        DUCT_ASSERT(false, "enumNameIndex references missing enumHash in enumEntries_");
+        return Result<std::reference_wrapper<const EnumTypeDesc>>::Err(
+            ErrorCode::InvalidData, "Enum registry name index references a missing entry");
+    }
+    return Result<std::reference_wrapper<const EnumTypeDesc>>::Ok(std::cref(entryIt->second));
+}
+
+auto TypeRegistry::ValidateStoredTypeIdentity(std::uint64_t storedTypeHash,
+                                              std::string_view storedTypeName) const
+    -> Result<void> {
+    auto localType = GetComponentType(storedTypeHash);
+    if (localType.IsErr()) {
+        return Result<void>::Err(ErrorCode::ComponentTypeNotFound,
+                                 "Stored type hash is not registered locally");
+    }
+
+    if (localType.Unwrap().get().typeName != storedTypeName) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Stored type name does not match local registered type name");
+    }
+    return Result<void>::Ok();
+}
+
 void TypeRegistry::ForEachComponent(
     const std::function<void(const ComponentTypeDesc&)>& callback) const {
     if (!callback) {
@@ -83,10 +261,16 @@ void TypeRegistry::ForEachComponent(
 auto TypeRegistry::Clear() -> void {
     entries_.clear();
     nameIndex_.clear();
+    enumEntries_.clear();
+    enumNameIndex_.clear();
 }
 
 auto TypeRegistry::GetCount() const noexcept -> std::size_t {
     return entries_.size();
+}
+
+auto TypeRegistry::GetEnumCount() const noexcept -> std::size_t {
+    return enumEntries_.size();
 }
 
 } // namespace duct::core

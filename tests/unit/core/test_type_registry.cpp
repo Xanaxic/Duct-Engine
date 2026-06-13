@@ -1,10 +1,13 @@
 #include "engine/core/error/result.h"
+#include "engine/core/hash/stable_type_hash.h"
 #include "engine/core/reflection/type_registry.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <string>
+#include <string_view>
+#include <utility>
 
 using namespace duct::core;
 
@@ -214,6 +217,7 @@ TEST(TypeRegistry, PropertyInfoDefaults) {
     EXPECT_TRUE(info.type == PropertyType::Unknown);
     EXPECT_TRUE(info.hints == PropertyHints::None);
     EXPECT_TRUE(info.version == 1);
+    EXPECT_TRUE(info.access.kind == PropertyAccessKind::None);
 }
 
 // Test 16: PropertyHints bitwise OR
@@ -273,4 +277,84 @@ TEST(TypeRegistry, ForEachComponentEmpty) {
     int count = 0;
     reg.ForEachComponent([&count](const ComponentTypeDesc&) { ++count; });
     EXPECT_TRUE(count == 0);
+}
+
+TEST(TypeRegistry, StoredTypeIdentityCrossCheck) {
+    TypeRegistry reg;
+    const auto hash = duct::core::StableTypeHash("tests::StoredType");
+    ASSERT_TRUE(reg.RegisterComponent(MakeValidDesc(hash, "tests::StoredType")).IsOk());
+
+    EXPECT_TRUE(reg.ValidateStoredTypeIdentity(hash, "tests::StoredType").IsOk());
+
+    auto mismatch = reg.ValidateStoredTypeIdentity(hash, "tests::RenamedType");
+    ASSERT_TRUE(mismatch.IsErr());
+    EXPECT_TRUE(mismatch.GetError() == duct::ErrorCode::InvalidData);
+
+    auto missing = reg.ValidateStoredTypeIdentity(duct::core::StableTypeHash("tests::Missing"),
+                                                  "tests::Missing");
+    ASSERT_TRUE(missing.IsErr());
+    EXPECT_TRUE(missing.GetError() == duct::ErrorCode::ComponentTypeNotFound);
+}
+
+TEST(TypeRegistry, RegisterEnumAndLookupValues) {
+    TypeRegistry reg;
+    EnumTypeDesc desc;
+    desc.enumHash = duct::core::StableTypeHash("tests::RenderMode");
+    desc.enumName = "tests::RenderMode";
+    desc.isFlags = false;
+    desc.values = {
+        EnumValueInfo{.name = "Opaque", .value = 1},
+        EnumValueInfo{.name = "Masked", .value = 2},
+    };
+
+    ASSERT_TRUE(reg.RegisterEnum(std::move(desc)).IsOk());
+    auto enumType = reg.GetEnumType("tests::RenderMode");
+    ASSERT_TRUE(enumType.IsOk());
+    EXPECT_TRUE(enumType.Unwrap().get().GetValue("Opaque").Unwrap() == 1);
+    EXPECT_TRUE(enumType.Unwrap().get().GetName(2).Unwrap() == std::string_view("Masked"));
+    EXPECT_TRUE(reg.GetEnumCount() == 1);
+}
+
+TEST(TypeRegistry, RegisterFlagsEnumKeepsFlagsMetadata) {
+    TypeRegistry reg;
+    EnumTypeDesc desc;
+    desc.enumHash = duct::core::StableTypeHash("tests::DebugFlags");
+    desc.enumName = "tests::DebugFlags";
+    desc.isFlags = true;
+    desc.values = {
+        EnumValueInfo{.name = "Visible", .value = 1},
+        EnumValueInfo{.name = "Selected", .value = 2},
+    };
+
+    ASSERT_TRUE(reg.RegisterEnum(std::move(desc)).IsOk());
+    auto enumType = reg.GetEnumType(duct::core::StableTypeHash("tests::DebugFlags"));
+    ASSERT_TRUE(enumType.IsOk());
+    EXPECT_TRUE(enumType.Unwrap().get().isFlags);
+}
+
+TEST(TypeRegistry, EnumRejectsDuplicateNameAndValue) {
+    TypeRegistry reg;
+    EnumTypeDesc duplicateName;
+    duplicateName.enumHash = duct::core::StableTypeHash("tests::DuplicateName");
+    duplicateName.enumName = "tests::DuplicateName";
+    duplicateName.values = {
+        EnumValueInfo{.name = "Same", .value = 1},
+        EnumValueInfo{.name = "Same", .value = 2},
+    };
+
+    auto nameResult = reg.RegisterEnum(std::move(duplicateName));
+    ASSERT_TRUE(nameResult.IsErr());
+    EXPECT_TRUE(nameResult.GetError() == duct::ErrorCode::AlreadyExists);
+
+    EnumTypeDesc duplicateValue;
+    duplicateValue.enumHash = duct::core::StableTypeHash("tests::DuplicateValue");
+    duplicateValue.enumName = "tests::DuplicateValue";
+    duplicateValue.values = {
+        EnumValueInfo{.name = "A", .value = 4},
+        EnumValueInfo{.name = "B", .value = 4},
+    };
+
+    auto valueResult = reg.RegisterEnum(std::move(duplicateValue));
+    ASSERT_TRUE(valueResult.IsErr());
+    EXPECT_TRUE(valueResult.GetError() == duct::ErrorCode::AlreadyExists);
 }

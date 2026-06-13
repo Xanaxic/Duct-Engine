@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <string>
+#include <utility>
 
 using namespace duct;
 
@@ -42,6 +43,19 @@ DUCT_REFLECT_BEGIN(TestComponentB)
 DUCT_PROPERTY(id, "ID")
 DUCT_PROPERTY(weight, "Weight")
 DUCT_REFLECT_END()
+
+struct StableMacroComponent {
+    int value = 7;
+
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(StableMacroComponent, "tests::StableMacroComponent")
+DUCT_PROPERTY(value, "Value")
+DUCT_REFLECT_END()
+
+static_assert(duct::serial::detail::IsNonEmptyStableName("tests::StableMacroComponent"));
+static_assert(!duct::serial::detail::IsNonEmptyStableName(""));
 
 namespace NamespaceA {
 
@@ -306,4 +320,35 @@ TEST(ReflectionMacros, EmptyComponentSchemaVersion) {
 
     ASSERT_TRUE(desc.properties.empty());
     ASSERT_TRUE(desc.schemaVersion == 1);
+}
+
+TEST(ReflectionMacros, StableMacroUsesLiteralHash) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry registry(typeRegistry);
+
+    ASSERT_TRUE(StableMacroComponent::StaticTypeName() == "tests::StableMacroComponent");
+    ASSERT_TRUE(StableMacroComponent::StaticTypeHash() ==
+                duct::core::StableTypeHash("tests::StableMacroComponent"));
+    ASSERT_TRUE(StableMacroComponent::RegisterReflection(registry).IsOk());
+    auto typeRes = registry.GetType(StableMacroComponent::StaticTypeHash());
+    ASSERT_TRUE(typeRes.IsOk());
+    const auto& desc = typeRes.Unwrap().get();
+    ASSERT_TRUE(desc.typeName == "tests::StableMacroComponent");
+    ASSERT_TRUE(desc.typeHash == duct::core::StableTypeHash("tests::StableMacroComponent"));
+}
+
+TEST(ReflectionMacros, StableMacroRejectsHashCollisionWithDifferentName) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry registry(typeRegistry);
+
+    core::ComponentTypeDesc collidingDesc;
+    collidingDesc.typeHash = StableMacroComponent::StaticTypeHash();
+    collidingDesc.typeName = "tests::DifferentStableName";
+    collidingDesc.size = sizeof(StableMacroComponent);
+    collidingDesc.alignment = alignof(StableMacroComponent);
+    ASSERT_TRUE(typeRegistry.RegisterComponent(std::move(collidingDesc)).IsOk());
+
+    auto result = StableMacroComponent::RegisterReflection(registry);
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
 }
