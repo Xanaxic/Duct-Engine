@@ -84,6 +84,13 @@ duct_add_gtest(duct_test_vfs
     LABELS "unit;core;concurrency"
 )
 
+duct_add_gtest(duct_test_vfs_read_errors
+    SOURCES test_vfs_read_errors.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core;concurrency"
+)
+
 duct_add_gtest(duct_test_type_registry
     SOURCES test_type_registry.cpp
     LIBS

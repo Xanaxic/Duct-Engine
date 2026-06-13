@@ -94,6 +94,7 @@ def test_default_expected_targets_include_core_memory_allocator() -> None:
     assert "duct_bench_core_memory_allocator_adapter" in DEFAULT_EXPECTED_TARGETS
     assert "duct_bench_core_hash_string_id" in DEFAULT_EXPECTED_TARGETS
     assert "duct_bench_core_identity_generational_pool" in DEFAULT_EXPECTED_TARGETS
+    assert "duct_bench_core_io_vfs" in DEFAULT_EXPECTED_TARGETS
     assert "duct_bench_core_reflection_metadata" in DEFAULT_EXPECTED_TARGETS
     assert "duct_bench_core_time" in DEFAULT_EXPECTED_TARGETS
     assert "duct_bench_serialization_reflection_marshal" in DEFAULT_EXPECTED_TARGETS

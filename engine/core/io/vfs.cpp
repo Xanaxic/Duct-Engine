@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <fstream>
+#include <limits>
 #include <sstream>
+#include <system_error>
 
 namespace duct::io {
 
@@ -36,6 +38,153 @@ auto CollapseDuplicateSlashes(std::string& path) -> void {
         ++in;
     }
     path.erase(out, path.end());
+}
+
+[[nodiscard]] auto IsPermissionError(const std::error_code& ec) -> bool {
+    return ec.default_error_condition() == std::make_error_condition(std::errc::permission_denied);
+}
+
+[[nodiscard]] auto IsNotFoundError(const std::error_code& ec) -> bool {
+    return ec.default_error_condition() ==
+           std::make_error_condition(std::errc::no_such_file_or_directory);
+}
+
+[[nodiscard]] auto IsNotDirectoryError(const std::error_code& ec) -> bool {
+    return ec.default_error_condition() == std::make_error_condition(std::errc::not_a_directory);
+}
+
+[[nodiscard]] auto RequiresCandidateAbsenceValidation(const std::error_code& ec) -> bool {
+    return IsNotFoundError(ec) || IsNotDirectoryError(ec);
+}
+
+[[nodiscard]] auto MetadataErrorCode(const std::error_code& ec) -> ErrorCode {
+    return IsPermissionError(ec) ? ErrorCode::PermissionDenied : ErrorCode::InvalidPath;
+}
+
+[[nodiscard]] auto RelativePartForMount(std::string_view normalizedVirtualPath,
+                                        std::string_view normalizedVirtualRoot) -> std::string {
+    std::string relativePart =
+        std::string(normalizedVirtualPath.substr(normalizedVirtualRoot.size()));
+    while (!relativePart.empty() && relativePart.front() == '/') {
+        relativePart.erase(relativePart.begin());
+    }
+    return relativePart;
+}
+
+[[nodiscard]] auto ContainsTraversalSegment(std::string_view normalizedPath) -> bool {
+    std::istringstream segStream{std::string(normalizedPath)};
+    std::string segment;
+    while (std::getline(segStream, segment, '/')) {
+        if (segment == "..") {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto PathEscapesRoot(const std::filesystem::path& resolved,
+                                   const std::filesystem::path& root) -> bool {
+    // Use lexically_relative to check containment.
+    // If resolved is inside root, lexically_relative will not start with ".."
+    auto relative = resolved.lexically_relative(root);
+    auto relativeStr = relative.string();
+
+    // If the relative path starts with "..", it escapes the root
+    if (relativeStr.size() >= 2 && relativeStr[0] == '.' && relativeStr[1] == '.') {
+        return true;
+    }
+
+    // On Windows, check if the drive letters differ.
+    // lexically_relative returns the full path if roots differ.
+    if (!relativeStr.empty() && relativeStr.find(':') != std::string::npos &&
+        relativeStr.find(':') < 3) {
+        // Contains a drive letter early — likely different root.
+        return true;
+    }
+
+    return false;
+}
+
+[[nodiscard]] auto ValidateNotFoundCandidateCanFallback(const std::filesystem::path& root,
+                                                        std::string_view relativePart,
+                                                        const std::filesystem::path& physicalPath)
+    -> Result<void> {
+    std::filesystem::path cursor = root;
+    const std::filesystem::path relativePath{std::string(relativePart)};
+    for (auto it = relativePath.begin(); it != relativePath.end(); ++it) {
+        const auto& component = *it;
+        if (component.empty() || component == ".") {
+            continue;
+        }
+
+        auto nextIt = it;
+        ++nextIt;
+        const bool hasRemainingComponents = nextIt != relativePath.end();
+
+        cursor /= component;
+
+        std::error_code ec;
+        auto linkStatus = std::filesystem::symlink_status(cursor, ec);
+        if (ec) {
+            if (IsNotFoundError(ec)) {
+                return Result<void>::Ok();
+            }
+            return Result<void>::Err(MetadataErrorCode(ec),
+                                     "Failed to query VFS candidate link path '" + cursor.string() +
+                                         "': " + ec.message());
+        }
+
+        auto componentStatus = linkStatus;
+        if (std::filesystem::is_symlink(linkStatus)) {
+            const auto resolvedLink = std::filesystem::weakly_canonical(cursor, ec);
+            if (ec) {
+                if (IsNotFoundError(ec)) {
+                    return Result<void>::Err(ErrorCode::InvalidPath,
+                                             "VFS read candidate contains a dangling symlink: '" +
+                                                 cursor.string() + "'");
+                }
+                return Result<void>::Err(MetadataErrorCode(ec),
+                                         "Failed to resolve VFS candidate symlink '" +
+                                             cursor.string() + "': " + ec.message());
+            }
+
+            componentStatus = std::filesystem::status(resolvedLink, ec);
+            if (ec) {
+                if (IsNotFoundError(ec)) {
+                    return Result<void>::Err(ErrorCode::InvalidPath,
+                                             "VFS read candidate contains a dangling symlink: '" +
+                                                 cursor.string() + "'");
+                }
+                return Result<void>::Err(MetadataErrorCode(ec),
+                                         "Failed to query VFS candidate symlink target '" +
+                                             cursor.string() + "': " + ec.message());
+            }
+            if (!std::filesystem::exists(componentStatus)) {
+                return Result<void>::Err(ErrorCode::InvalidPath,
+                                         "VFS read candidate contains a dangling symlink: '" +
+                                             cursor.string() + "'");
+            }
+
+            if (PathEscapesRoot(resolvedLink, root)) {
+                return Result<void>::Err(ErrorCode::InvalidPath,
+                                         "VFS read candidate symlink escapes mount root: '" +
+                                             cursor.string() + "'");
+            }
+        }
+
+        if (!std::filesystem::exists(componentStatus)) {
+            return Result<void>::Ok();
+        }
+        if (hasRemainingComponents && !std::filesystem::is_directory(componentStatus)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "VFS read candidate intermediate path is not a directory: '" +
+                                         cursor.string() + "'");
+        }
+    }
+
+    return Result<void>::Err(ErrorCode::InvalidPath,
+                             "Failed to resolve existing VFS read candidate: '" +
+                                 physicalPath.string() + "'");
 }
 
 } // anonymous namespace
@@ -233,17 +382,9 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
 
     std::string normalized = NormalizeVirtualPath(virtualPath);
 
-    // Reject ".." path traversal
-    {
-        std::istringstream segStream(normalized);
-        std::string segment;
-        while (std::getline(segStream, segment, '/')) {
-            if (segment == "..") {
-                return Result<std::string>::Err(ErrorCode::InvalidPath,
-                                                "Path traversal rejected: '" +
-                                                    std::string(virtualPath) + "'");
-            }
-        }
+    if (ContainsTraversalSegment(normalized)) {
+        return Result<std::string>::Err(ErrorCode::InvalidPath, "Path traversal rejected: '" +
+                                                                    std::string(virtualPath) + "'");
     }
 
     auto matchingMounts = FindMatchingMounts(normalized);
@@ -255,40 +396,97 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
 
     // Try each matching mount in priority order
     for (const auto* mount : matchingMounts) {
-        std::string relativePart = normalized.substr(mount->virtualRoot.size());
-        while (!relativePart.empty() && relativePart.front() == '/') {
-            relativePart.erase(relativePart.begin());
-        }
+        const std::string relativePart = RelativePartForMount(normalized, mount->virtualRoot);
+        const std::filesystem::path physicalPath = mount->physicalRoot / relativePart;
 
-        std::filesystem::path physicalPath = mount->physicalRoot / relativePart;
-
-        // Verify path stays within mount root
         std::error_code ec;
         auto resolved = std::filesystem::weakly_canonical(physicalPath, ec);
-        if (!ec && IsPathTraversal(resolved, mount->physicalRoot)) {
+        if (ec) {
+            if (RequiresCandidateAbsenceValidation(ec)) {
+                const auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+                    mount->physicalRoot, relativePart, physicalPath);
+                if (fallbackValidation.IsErr()) {
+                    return Result<std::string>::Err(fallbackValidation.GetError(),
+                                                    std::string(fallbackValidation.GetMessage()));
+                }
+                resolved = physicalPath.lexically_normal();
+                if (IsPathTraversal(resolved, mount->physicalRoot)) {
+                    return Result<std::string>::Err(ErrorCode::InvalidPath,
+                                                    "Resolved path escapes mount root: '" +
+                                                        resolved.string() + "'");
+                }
+                continue;
+            }
+            return Result<std::string>::Err(MetadataErrorCode(ec),
+                                            "Failed to resolve candidate path '" +
+                                                physicalPath.string() + "': " + ec.message());
+        }
+
+        if (IsPathTraversal(resolved, mount->physicalRoot)) {
             return Result<std::string>::Err(ErrorCode::InvalidPath,
                                             "Resolved path escapes mount root: '" +
                                                 resolved.string() + "'");
         }
 
-        // Try to open and read the file
-        std::ifstream stream(physicalPath, std::ios::in | std::ios::binary);
+        const auto status = std::filesystem::status(resolved, ec);
+        if (ec) {
+            if (RequiresCandidateAbsenceValidation(ec)) {
+                const auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+                    mount->physicalRoot, relativePart, physicalPath);
+                if (fallbackValidation.IsErr()) {
+                    return Result<std::string>::Err(fallbackValidation.GetError(),
+                                                    std::string(fallbackValidation.GetMessage()));
+                }
+                continue;
+            }
+            return Result<std::string>::Err(MetadataErrorCode(ec),
+                                            "Failed to query candidate path '" + resolved.string() +
+                                                "': " + ec.message());
+        }
+        if (!std::filesystem::exists(status)) {
+            const auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+                mount->physicalRoot, relativePart, physicalPath);
+            if (fallbackValidation.IsErr()) {
+                return Result<std::string>::Err(fallbackValidation.GetError(),
+                                                std::string(fallbackValidation.GetMessage()));
+            }
+            continue;
+        }
+        if (!std::filesystem::is_regular_file(status)) {
+            return Result<std::string>::Err(ErrorCode::InvalidData,
+                                            "VFS read candidate is not a regular file: '" +
+                                                resolved.string() + "'");
+        }
+
+        std::ifstream stream(resolved, std::ios::in | std::ios::binary);
         if (!stream.is_open()) {
-            continue; // Try next mount
+            return Result<std::string>::Err(ErrorCode::PermissionDenied,
+                                            "Failed to open existing VFS file: '" +
+                                                resolved.string() + "'");
         }
 
         std::string content;
         stream.seekg(0, std::ios::end);
-        auto size = stream.tellg();
+        const auto size = stream.tellg();
         if (size < 0) {
-            continue; // Try next mount
+            return Result<std::string>::Err(ErrorCode::FileCorrupted,
+                                            "Failed to determine VFS file size: '" +
+                                                resolved.string() + "'");
+        }
+        if (size > std::numeric_limits<std::streamsize>::max()) {
+            return Result<std::string>::Err(ErrorCode::FileCorrupted,
+                                            "VFS file is too large to read in one operation: '" +
+                                                resolved.string() + "'");
         }
         content.resize(static_cast<std::size_t>(size));
         stream.seekg(0, std::ios::beg);
-        stream.read(content.data(), static_cast<std::streamsize>(size));
+        const auto expectedSize = static_cast<std::streamsize>(size);
+        stream.read(content.data(), expectedSize);
 
-        if (!stream && !stream.eof()) {
-            continue; // Try next mount
+        if (stream.gcount() != expectedSize || (!stream && !stream.eof())) {
+            return Result<std::string>::Err(ErrorCode::FileCorrupted,
+                                            "Failed to read complete VFS file: '" +
+                                                resolved.string() + "'");
         }
 
         return Result<std::string>::Ok(std::move(content));
@@ -304,17 +502,9 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
 
     std::string normalized = NormalizeVirtualPath(virtualPath);
 
-    // Reject ".." path traversal
-    {
-        std::istringstream segStream(normalized);
-        std::string segment;
-        while (std::getline(segStream, segment, '/')) {
-            if (segment == "..") {
-                return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidPath,
-                                                           "Path traversal rejected: '" +
-                                                               std::string(virtualPath) + "'");
-            }
-        }
+    if (ContainsTraversalSegment(normalized)) {
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidPath, "Path traversal rejected: '" + std::string(virtualPath) + "'");
     }
 
     auto matchingMounts = FindMatchingMounts(normalized);
@@ -326,40 +516,99 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
 
     // Try each matching mount in priority order
     for (const auto* mount : matchingMounts) {
-        std::string relativePart = normalized.substr(mount->virtualRoot.size());
-        while (!relativePart.empty() && relativePart.front() == '/') {
-            relativePart.erase(relativePart.begin());
-        }
+        const std::string relativePart = RelativePartForMount(normalized, mount->virtualRoot);
+        const std::filesystem::path physicalPath = mount->physicalRoot / relativePart;
 
-        std::filesystem::path physicalPath = mount->physicalRoot / relativePart;
-
-        // Verify path stays within mount root
         std::error_code ec;
         auto resolved = std::filesystem::weakly_canonical(physicalPath, ec);
-        if (!ec && IsPathTraversal(resolved, mount->physicalRoot)) {
+        if (ec) {
+            if (RequiresCandidateAbsenceValidation(ec)) {
+                const auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+                    mount->physicalRoot, relativePart, physicalPath);
+                if (fallbackValidation.IsErr()) {
+                    return Result<std::vector<std::byte>>::Err(
+                        fallbackValidation.GetError(),
+                        std::string(fallbackValidation.GetMessage()));
+                }
+                resolved = physicalPath.lexically_normal();
+                if (IsPathTraversal(resolved, mount->physicalRoot)) {
+                    return Result<std::vector<std::byte>>::Err(
+                        ErrorCode::InvalidPath,
+                        "Resolved path escapes mount root: '" + resolved.string() + "'");
+                }
+                continue;
+            }
+            return Result<std::vector<std::byte>>::Err(
+                MetadataErrorCode(ec), "Failed to resolve candidate path '" +
+                                           physicalPath.string() + "': " + ec.message());
+        }
+
+        if (IsPathTraversal(resolved, mount->physicalRoot)) {
             return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidPath,
                                                        "Resolved path escapes mount root: '" +
                                                            resolved.string() + "'");
         }
 
-        // Try to open and read the file
-        std::ifstream stream(physicalPath, std::ios::in | std::ios::binary);
+        const auto status = std::filesystem::status(resolved, ec);
+        if (ec) {
+            if (RequiresCandidateAbsenceValidation(ec)) {
+                const auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+                    mount->physicalRoot, relativePart, physicalPath);
+                if (fallbackValidation.IsErr()) {
+                    return Result<std::vector<std::byte>>::Err(
+                        fallbackValidation.GetError(),
+                        std::string(fallbackValidation.GetMessage()));
+                }
+                continue;
+            }
+            return Result<std::vector<std::byte>>::Err(
+                MetadataErrorCode(ec),
+                "Failed to query candidate path '" + resolved.string() + "': " + ec.message());
+        }
+        if (!std::filesystem::exists(status)) {
+            const auto fallbackValidation = ValidateNotFoundCandidateCanFallback(
+                mount->physicalRoot, relativePart, physicalPath);
+            if (fallbackValidation.IsErr()) {
+                return Result<std::vector<std::byte>>::Err(
+                    fallbackValidation.GetError(), std::string(fallbackValidation.GetMessage()));
+            }
+            continue;
+        }
+        if (!std::filesystem::is_regular_file(status)) {
+            return Result<std::vector<std::byte>>::Err(
+                ErrorCode::InvalidData,
+                "VFS read candidate is not a regular file: '" + resolved.string() + "'");
+        }
+
+        std::ifstream stream(resolved, std::ios::in | std::ios::binary);
         if (!stream.is_open()) {
-            continue; // Try next mount
+            return Result<std::vector<std::byte>>::Err(ErrorCode::PermissionDenied,
+                                                       "Failed to open existing VFS file: '" +
+                                                           resolved.string() + "'");
         }
 
         stream.seekg(0, std::ios::end);
-        auto size = stream.tellg();
+        const auto size = stream.tellg();
         if (size < 0) {
-            continue; // Try next mount
+            return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
+                                                       "Failed to determine VFS file size: '" +
+                                                           resolved.string() + "'");
+        }
+        if (size > std::numeric_limits<std::streamsize>::max()) {
+            return Result<std::vector<std::byte>>::Err(
+                ErrorCode::FileCorrupted,
+                "VFS file is too large to read in one operation: '" + resolved.string() + "'");
         }
         stream.seekg(0, std::ios::beg);
 
         std::vector<std::byte> buffer(static_cast<std::size_t>(size));
-        stream.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(size));
+        const auto expectedSize = static_cast<std::streamsize>(size);
+        stream.read(reinterpret_cast<char*>(buffer.data()), expectedSize);
 
-        if (!stream && !stream.eof()) {
-            continue; // Try next mount
+        if (stream.gcount() != expectedSize || (!stream && !stream.eof())) {
+            return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
+                                                       "Failed to read complete VFS file: '" +
+                                                           resolved.string() + "'");
         }
 
         return Result<std::vector<std::byte>>::Ok(std::move(buffer));
@@ -408,8 +657,7 @@ auto VFS::FindMatchingMounts(std::string_view normalizedVirtualPath) const
 
 void VFS::CheckOwnerThread() const noexcept {
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
-    DUCT_ASSERT(std::this_thread::get_id() == ownerThread_,
-                "VFS: cross-thread access detected");
+    DUCT_ASSERT(std::this_thread::get_id() == ownerThread_, "VFS: cross-thread access detected");
 #else
     (void)this;
 #endif
@@ -439,25 +687,7 @@ auto VFS::NormalizeVirtualPath(std::string_view path) -> std::string {
 
 auto VFS::IsPathTraversal(const std::filesystem::path& resolved, const std::filesystem::path& root)
     -> bool {
-    // Use lexically_relative to check containment.
-    // If resolved is inside root, lexically_relative will not start with ".."
-    auto relative = resolved.lexically_relative(root);
-    auto relativeStr = relative.string();
-
-    // If the relative path starts with "..", it escapes the root
-    if (relativeStr.size() >= 2 && relativeStr[0] == '.' && relativeStr[1] == '.') {
-        return true;
-    }
-
-    // On Windows, check if the drive letters differ
-    // lexically_relative returns the full path if roots differ
-    if (!relativeStr.empty() && relativeStr.find(':') != std::string::npos &&
-        relativeStr.find(':') < 3) {
-        // Contains a drive letter early — likely different root
-        return true;
-    }
-
-    return false;
+    return PathEscapesRoot(resolved, root);
 }
 
 } // namespace duct::io

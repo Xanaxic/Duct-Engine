@@ -45,7 +45,7 @@ execution are split into dedicated docs so this file stays readable.
 | Hash | Stable type hash, runtime string-id interning, SHA-256, and CRC helpers. |
 | Reflection | `TypeRegistry` for component/resource metadata used by serialization-facing code, with stable type-name cross-checks, property accessor get/set semantics, enforced `ReadOnly`/`Hidden`/`Transient` hints, and enum metadata lookup. |
 | Time | `duct::time` owns pure game-time and fixed-step contracts: `GameClock`, `FrameDelta`, and `FixedStepAccumulator`. Platform remains the physical steady-clock source. |
-| I/O | VFS path/mount/read helpers used by resource and tooling paths. 当前 VFS 是 owner-thread v0，无内部同步。 |
+| I/O | VFS path/mount/read helpers used by resource and tooling paths. 当前 VFS 是 owner-thread v0，无内部同步，默认只读。 |
 | Logging | Basic log API/sinks. |
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |
 | Config | Engine config and simple CVar support. |
@@ -180,6 +180,32 @@ Application is responsible for injecting `platform::Timer::Tick()` output into `
 frame and passing the resulting `FrameDelta::scaledSeconds` into the fixed-step accumulator. If a
 future subsystem needs unscaled simulation time, it must add an explicit API instead of branching
 inside the current loop.
+
+## VFS Read Contract
+
+The current VFS is a physical-directory-backed, read-only boundary. It does not expose writable
+mounts or atomic write semantics; future write support must introduce an explicit writable-mount
+contract instead of overloading the read path.
+
+Read fallback is only a not-found policy:
+
+- `ReadText` and `ReadBinary` check matching mounts in priority order; same priority remains
+  first-mounted wins.
+- If the candidate file is absent on the current mount, VFS may continue to the next matching
+  lower-priority mount.
+- If a matching high-priority candidate exists but is a directory or otherwise not a regular file,
+  VFS returns `InvalidData` and does not read lower-priority content.
+- Path traversal, resolved-path escape, and path-policy failures return `InvalidPath`.
+- Metadata or open permission failures return `PermissionDenied` when the platform reports that
+  root cause.
+- Size/query/read/partial-read failures return `FileCorrupted`.
+- `FileNotFound` is reserved for no matching mount or absent candidates across all matching mounts.
+
+Case handling remains delegated to the mounted physical filesystem in v0; callers must not assume
+cross-platform case folding. Symlinks are resolved during read candidate validation: dangling
+symlinks and symlinks that resolve outside the mount root are rejected as `InvalidPath`. VFS remains
+owner-thread only; callers that share it across threads must provide external
+ownership/synchronization.
 
 ## 设计决策
 

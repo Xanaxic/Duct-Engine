@@ -54,6 +54,31 @@
       "sampleCount": 7,
       "warmupCount": 100
     },
+    "core-io-vfs/resolve one mount": {
+      "medianNsPerOp": 42663.95,
+      "sampleCount": 7,
+      "warmupCount": 200
+    },
+    "core-io-vfs/resolve eight mounts": {
+      "medianNsPerOp": 53650.2,
+      "sampleCount": 7,
+      "warmupCount": 200
+    },
+    "core-io-vfs/resolve thirty-two mounts": {
+      "medianNsPerOp": 41305.1,
+      "sampleCount": 7,
+      "warmupCount": 200
+    },
+    "core-io-vfs/not-found fallback thirty-two mounts": {
+      "medianNsPerOp": 10678031.6,
+      "sampleCount": 7,
+      "warmupCount": 50
+    },
+    "core-io-vfs/read small text": {
+      "medianNsPerOp": 131557,
+      "sampleCount": 7,
+      "warmupCount": 20
+    },
     "core-memory/default alloc/free": {
       "medianNsPerOp": 78.109,
       "sampleCount": 7,
