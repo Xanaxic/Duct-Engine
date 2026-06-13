@@ -33,15 +33,21 @@ class BinaryReader {
     [[nodiscard]] auto HasReadAllObjects() const noexcept -> bool;
 
   private:
-    [[nodiscard]] auto ReadU32(std::size_t& offset) const -> duct::Result<std::uint32_t>;
-    [[nodiscard]] auto ReadU64(std::size_t& offset) const -> duct::Result<std::uint64_t>;
-    [[nodiscard]] auto ReadU16(std::size_t& offset) const -> duct::Result<std::uint16_t>;
-    [[nodiscard]] auto ReadByte(std::size_t& offset) const -> duct::Result<std::byte>;
+    struct ReadCursor {
+        std::size_t offset = 0;
+        std::size_t limit = 0;
+    };
+
+    [[nodiscard]] auto ReadU32(ReadCursor& cursor) const -> duct::Result<std::uint32_t>;
+    [[nodiscard]] auto ReadU64(ReadCursor& cursor) const -> duct::Result<std::uint64_t>;
+    [[nodiscard]] auto ReadU16(ReadCursor& cursor) const -> duct::Result<std::uint16_t>;
+    [[nodiscard]] auto ReadByte(ReadCursor& cursor) const -> duct::Result<std::byte>;
+
+    [[nodiscard]] auto SkipPropertyValue(const duct::core::PropertyInfo& prop,
+                                         ReadCursor& cursor) const -> duct::Result<void>;
 
     [[nodiscard]] auto ReadPropertyValue(const duct::core::PropertyInfo& prop, void* objectBuffer,
-                                         std::size_t& offset,
-                                         std::uint32_t storedSchemaVersion) const
-        -> duct::Result<void>;
+                                         ReadCursor& cursor) const -> duct::Result<void>;
 
     struct TypeEntry {
         std::uint64_t typeHash = 0;

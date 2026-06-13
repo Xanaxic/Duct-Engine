@@ -196,6 +196,28 @@ TEST(VfsReadErrors, HighPriorityIntermediateFileBlocksLowPriorityContent) {
     EXPECT_EQ(binary.GetError(), ErrorCode::InvalidData);
 }
 
+TEST(VfsReadErrors, ExistsRejectsSymlinkEscapingMountRoot) {
+    TempDir root{"duct_vfs_exists_symlink_root"};
+    TempDir outside{"duct_vfs_exists_symlink_outside"};
+
+    WriteText(outside.Path() / "secret.txt", "secret");
+
+    std::error_code ec;
+    std::filesystem::create_symlink(outside.Path() / "secret.txt", root.Path() / "escape.txt", ec);
+    if (ec) {
+        GTEST_SKIP() << "File symlink creation is unavailable on this platform: " << ec.message();
+    }
+
+    VFS vfs;
+    ASSERT_TRUE(vfs.Mount({"/assets", root.Path(), 0}).IsOk());
+
+    EXPECT_FALSE(vfs.Exists("/assets/escape.txt"));
+
+    auto read = vfs.ReadText("/assets/escape.txt");
+    ASSERT_TRUE(read.IsErr());
+    EXPECT_EQ(read.GetError(), ErrorCode::InvalidPath);
+}
+
 TEST(VfsReadErrors, TraversalInvalidPathForTextAndBinary) {
     TempDir root{"duct_vfs_read_errors_traversal"};
 

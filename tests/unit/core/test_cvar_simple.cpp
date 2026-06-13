@@ -77,6 +77,27 @@ TEST(CVar, MigratedCases) {
     }
 
     {
+        auto& registry = CVarRegistry::Instance();
+        const auto initialCount = registry.Count();
+        std::string name = "registry.local_name";
+        std::string description = "Local description";
+
+        {
+            CVar<int> cv(name, 7, description);
+            name = "registry.mutated";
+            description = "Mutated description";
+
+            auto base = registry.Get("registry.local_name");
+            ASSERT_TRUE(base.IsOk()) << base.GetMessage();
+            EXPECT_EQ(std::string(base.Unwrap().get().GetName()), "registry.local_name");
+            EXPECT_EQ(std::string(base.Unwrap().get().GetDescription()), "Local description");
+        }
+
+        EXPECT_EQ(registry.Count(), initialCount);
+        EXPECT_TRUE(registry.Get("registry.local_name").IsErr());
+    }
+
+    {
         CVar<int> cv("registry.get_test", 42, "Get test");
         auto base = CVarRegistry::Instance().Get("registry.get_test");
         ASSERT_TRUE(base.IsOk());

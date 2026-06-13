@@ -187,6 +187,72 @@ auto CollapseDuplicateSlashes(std::string& path) -> void {
                                  physicalPath.string() + "'");
 }
 
+[[nodiscard]] auto ResolveExistingRegularFileCandidate(const std::filesystem::path& root,
+                                                       std::string_view relativePart,
+                                                       const std::filesystem::path& physicalPath)
+    -> Result<std::filesystem::path> {
+    std::error_code ec;
+    auto resolved = std::filesystem::weakly_canonical(physicalPath, ec);
+    if (ec) {
+        if (RequiresCandidateAbsenceValidation(ec)) {
+            const auto fallbackValidation =
+                ValidateNotFoundCandidateCanFallback(root, relativePart, physicalPath);
+            if (fallbackValidation.IsErr()) {
+                return Result<std::filesystem::path>::Err(
+                    fallbackValidation.GetError(), std::string(fallbackValidation.GetMessage()));
+            }
+            return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
+                                                      "VFS read candidate does not exist: '" +
+                                                          physicalPath.string() + "'");
+        }
+        return Result<std::filesystem::path>::Err(MetadataErrorCode(ec),
+                                                  "Failed to resolve candidate path '" +
+                                                      physicalPath.string() + "': " + ec.message());
+    }
+
+    if (PathEscapesRoot(resolved, root)) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  "Resolved path escapes mount root: '" +
+                                                      resolved.string() + "'");
+    }
+
+    const auto status = std::filesystem::status(resolved, ec);
+    if (ec) {
+        if (RequiresCandidateAbsenceValidation(ec)) {
+            const auto fallbackValidation =
+                ValidateNotFoundCandidateCanFallback(root, relativePart, physicalPath);
+            if (fallbackValidation.IsErr()) {
+                return Result<std::filesystem::path>::Err(
+                    fallbackValidation.GetError(), std::string(fallbackValidation.GetMessage()));
+            }
+            return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
+                                                      "VFS read candidate does not exist: '" +
+                                                          physicalPath.string() + "'");
+        }
+        return Result<std::filesystem::path>::Err(MetadataErrorCode(ec),
+                                                  "Failed to query candidate path '" +
+                                                      resolved.string() + "': " + ec.message());
+    }
+    if (!std::filesystem::exists(status)) {
+        const auto fallbackValidation =
+            ValidateNotFoundCandidateCanFallback(root, relativePart, physicalPath);
+        if (fallbackValidation.IsErr()) {
+            return Result<std::filesystem::path>::Err(fallbackValidation.GetError(),
+                                                      std::string(fallbackValidation.GetMessage()));
+        }
+        return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
+                                                  "VFS read candidate does not exist: '" +
+                                                      physicalPath.string() + "'");
+    }
+    if (!std::filesystem::is_regular_file(status)) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
+                                                  "VFS read candidate is not a regular file: '" +
+                                                      resolved.string() + "'");
+    }
+
+    return Result<std::filesystem::path>::Ok(std::move(resolved));
+}
+
 } // anonymous namespace
 
 // ---------------------------------------------------------------------------
@@ -366,12 +432,16 @@ auto VFS::Exists(std::string_view virtualPath) const -> bool {
             relativePart.erase(relativePart.begin());
         }
 
-        std::filesystem::path physicalPath = mount->physicalRoot / relativePart;
-
-        std::error_code ec;
-        if (std::filesystem::exists(physicalPath, ec) && !ec) {
+        const std::filesystem::path physicalPath = mount->physicalRoot / relativePart;
+        auto candidate =
+            ResolveExistingRegularFileCandidate(mount->physicalRoot, relativePart, physicalPath);
+        if (candidate.IsOk()) {
             return true;
         }
+        if (candidate.GetError() == ErrorCode::FileNotFound) {
+            continue;
+        }
+        return false;
     }
 
     return false;

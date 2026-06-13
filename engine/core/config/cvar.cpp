@@ -381,7 +381,7 @@ template <> std::string CVar<duct::math::float4>::GetAsString() const {
 }
 
 template <> Result<void> CVar<int>::SetFromString(const std::string& value) {
-    auto parsed = ParseIntCVarValue(value, name_);
+    auto parsed = ParseIntCVarValue(value, name_.c_str());
     if (parsed.IsErr()) {
         return Result<void>::Err(parsed.GetError(), std::string(parsed.GetMessage()));
     }
@@ -391,7 +391,7 @@ template <> Result<void> CVar<int>::SetFromString(const std::string& value) {
 
 template <>
 Result<void> CVar<int>::LoadFromConfigString(const std::string& value, CVarConfigLoadToken) {
-    auto parsed = ParseIntCVarValue(value, name_);
+    auto parsed = ParseIntCVarValue(value, name_.c_str());
     if (parsed.IsErr()) {
         return Result<void>::Err(parsed.GetError(), std::string(parsed.GetMessage()));
     }
@@ -400,7 +400,7 @@ Result<void> CVar<int>::LoadFromConfigString(const std::string& value, CVarConfi
 }
 
 template <> Result<void> CVar<float>::SetFromString(const std::string& value) {
-    auto parsed = ParseFloatCVarValue(value, name_);
+    auto parsed = ParseFloatCVarValue(value, name_.c_str());
     if (parsed.IsErr()) {
         return Result<void>::Err(parsed.GetError(), std::string(parsed.GetMessage()));
     }
@@ -410,7 +410,7 @@ template <> Result<void> CVar<float>::SetFromString(const std::string& value) {
 
 template <>
 Result<void> CVar<float>::LoadFromConfigString(const std::string& value, CVarConfigLoadToken) {
-    auto parsed = ParseFloatCVarValue(value, name_);
+    auto parsed = ParseFloatCVarValue(value, name_.c_str());
     if (parsed.IsErr()) {
         return Result<void>::Err(parsed.GetError(), std::string(parsed.GetMessage()));
     }
@@ -419,7 +419,7 @@ Result<void> CVar<float>::LoadFromConfigString(const std::string& value, CVarCon
 }
 
 template <> Result<void> CVar<bool>::SetFromString(const std::string& value) {
-    auto parsed = ParseBoolCVarValue(value, name_);
+    auto parsed = ParseBoolCVarValue(value, name_.c_str());
     if (parsed.IsErr()) {
         return Result<void>::Err(parsed.GetError(), std::string(parsed.GetMessage()));
     }
@@ -429,7 +429,7 @@ template <> Result<void> CVar<bool>::SetFromString(const std::string& value) {
 
 template <>
 Result<void> CVar<bool>::LoadFromConfigString(const std::string& value, CVarConfigLoadToken) {
-    auto parsed = ParseBoolCVarValue(value, name_);
+    auto parsed = ParseBoolCVarValue(value, name_.c_str());
     if (parsed.IsErr()) {
         return Result<void>::Err(parsed.GetError(), std::string(parsed.GetMessage()));
     }
@@ -458,7 +458,7 @@ Result<void> CVar<std::string>::LoadFromConfigString(const std::string& value,
 }
 
 template <> Result<void> CVar<duct::math::float4>::SetFromString(const std::string& value) {
-    auto parsed = ParseFloat4CVarValue(value, name_);
+    auto parsed = ParseFloat4CVarValue(value, name_.c_str());
     if (parsed.IsErr()) {
         return Result<void>::Err(parsed.GetError(), std::string(parsed.GetMessage()));
     }
@@ -469,7 +469,7 @@ template <> Result<void> CVar<duct::math::float4>::SetFromString(const std::stri
 template <>
 Result<void> CVar<duct::math::float4>::LoadFromConfigString(const std::string& value,
                                                             CVarConfigLoadToken) {
-    auto parsed = ParseFloat4CVarValue(value, name_);
+    auto parsed = ParseFloat4CVarValue(value, name_.c_str());
     if (parsed.IsErr()) {
         return Result<void>::Err(parsed.GetError(), std::string(parsed.GetMessage()));
     }

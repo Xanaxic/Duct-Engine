@@ -249,6 +249,14 @@ describes what is allowed to cross the long-term storage boundary. They intentio
 - `BinaryWriter::EndDocument()` returns `Result<std::vector<std::byte>>`; finalization failures
   must be propagated explicitly. `GetLastError()` is diagnostic state only, not the primary error
   channel.
+- `BinaryWriter` and `BinaryReader` both honor `PropertyAccessor`. The writer reads through the
+  getter path; the reader decodes each property into a local value, then applies it through the
+  callback setter or `OffsetTrivialCopy` storage path. Reader code must not bypass setters by
+  writing reflected offsets directly.
+- `BinaryReader` reads property bytes through an object-local bounded cursor. Strings and other
+  variable-width fields are limited by the current object `dataSize`, not by the whole document.
+  The reader validates the full object payload before applying decoded properties to the target
+  object.
 - Schema validation also rejects missing accessors, callback properties without getter/setter,
   registered storage smaller than the binary codec width, and property storage that extends beyond
   the component size.
@@ -271,7 +279,9 @@ describes what is allowed to cross the long-term storage boundary. They intentio
 
 -   **偏移量预计算**：在注册阶段计算好所有属性的绝对偏移，运行时仅需一次加法。
 -   **缓存友好性**：`TypeInfo` 中的属性列表按内存偏移顺序排列，提高序列化时的缓存命中率。
--   **零分配读取**：对于二进制格式，读取器可以直接将流数据映射到预分配的内存块中（针对简单 POD 类型）。
+-   **有界读取**：对于二进制格式，读取器按当前 object payload 边界解码属性，并通过
+    `PropertyAccessor` 应用到目标对象。简单 POD 字段仍走低开销 `OffsetTrivialCopy`，但 callback
+    字段必须触发 setter。
 
 ---
 

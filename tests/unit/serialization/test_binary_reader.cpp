@@ -52,7 +52,132 @@ DUCT_PROPERTY(rotation, "Rotation")
 DUCT_PROPERTY(scalar, "Scalar")
 DUCT_REFLECT_END()
 
+struct CallbackAccessData {
+    std::int32_t value = 0;
+    std::int32_t valueSetterCount = 0;
+    std::int32_t cachedDouble = 0;
+    std::string text{};
+    std::int32_t textSetterCount = 0;
+    std::size_t cachedTextLength = 0;
+};
+
+struct IntAndStringData {
+    std::int32_t prefix = 0;
+    std::string text{};
+};
+
 namespace {
+
+constexpr std::uint64_t kCallbackAccessTypeHash = 0x43414C4C4241434BULL;
+constexpr std::uint64_t kIntAndStringTypeHash = 0x494E54535452494EULL;
+
+auto GetCallbackValue(const void* object, void* outValue) -> Result<void> {
+    if (object == nullptr || outValue == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "callback value getter received null");
+    }
+    const auto* typed = static_cast<const CallbackAccessData*>(object);
+    *static_cast<std::int32_t*>(outValue) = typed->value;
+    return Result<void>::Ok();
+}
+
+auto SetCallbackValue(void* object, const void* value) -> Result<void> {
+    if (object == nullptr || value == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "callback value setter received null");
+    }
+    auto* typed = static_cast<CallbackAccessData*>(object);
+    typed->value = *static_cast<const std::int32_t*>(value);
+    typed->cachedDouble = typed->value * 2;
+    ++typed->valueSetterCount;
+    return Result<void>::Ok();
+}
+
+auto GetCallbackText(const void* object, void* outValue) -> Result<void> {
+    if (object == nullptr || outValue == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "callback text getter received null");
+    }
+    const auto* typed = static_cast<const CallbackAccessData*>(object);
+    *static_cast<std::string*>(outValue) = typed->text;
+    return Result<void>::Ok();
+}
+
+auto SetCallbackText(void* object, const void* value) -> Result<void> {
+    if (object == nullptr || value == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "callback text setter received null");
+    }
+    auto* typed = static_cast<CallbackAccessData*>(object);
+    typed->text = *static_cast<const std::string*>(value);
+    typed->cachedTextLength = typed->text.size();
+    ++typed->textSetterCount;
+    return Result<void>::Ok();
+}
+
+auto MakeCallbackAccessDesc() -> core::ComponentTypeDesc {
+    core::ComponentTypeDesc desc;
+    desc.typeHash = kCallbackAccessTypeHash;
+    desc.typeName = "duct::test::CallbackAccessData";
+    desc.hasStableTypeName = true;
+    desc.size = sizeof(CallbackAccessData);
+    desc.alignment = alignof(CallbackAccessData);
+    desc.properties.push_back({
+        .name = "value",
+        .offset = offsetof(CallbackAccessData, value),
+        .size = sizeof(std::int32_t),
+        .type = core::PropertyType::Int32,
+        .hints = core::PropertyHints::None,
+        .version = 1,
+        .access =
+            core::PropertyAccessor{
+                .kind = core::PropertyAccessKind::Callback,
+                .getter = &GetCallbackValue,
+                .setter = &SetCallbackValue,
+            },
+    });
+    desc.properties.push_back({
+        .name = "text",
+        .offset = offsetof(CallbackAccessData, text),
+        .size = sizeof(std::string),
+        .type = core::PropertyType::String,
+        .hints = core::PropertyHints::None,
+        .version = 1,
+        .access =
+            core::PropertyAccessor{
+                .kind = core::PropertyAccessKind::Callback,
+                .getter = &GetCallbackText,
+                .setter = &SetCallbackText,
+            },
+    });
+    return desc;
+}
+
+auto MakeIntAndStringDesc() -> core::ComponentTypeDesc {
+    core::ComponentTypeDesc desc;
+    desc.typeHash = kIntAndStringTypeHash;
+    desc.typeName = "duct::test::IntAndStringData";
+    desc.hasStableTypeName = true;
+    desc.size = sizeof(IntAndStringData);
+    desc.alignment = alignof(IntAndStringData);
+    desc.properties.push_back({
+        .name = "prefix",
+        .offset = offsetof(IntAndStringData, prefix),
+        .size = sizeof(std::int32_t),
+        .type = core::PropertyType::Int32,
+        .hints = core::PropertyHints::None,
+        .version = 1,
+        .access =
+            core::MakePropertyAccessor<IntAndStringData, std::int32_t, &IntAndStringData::prefix>(),
+    });
+    desc.properties.push_back({
+        .name = "text",
+        .offset = offsetof(IntAndStringData, text),
+        .size = sizeof(std::string),
+        .type = core::PropertyType::String,
+        .hints = core::PropertyHints::None,
+        .version = 1,
+        .access =
+            core::MakePropertyAccessor<IntAndStringData, std::string, &IntAndStringData::text>(),
+    });
+    return desc;
+}
 
 auto ReadU16LE(const std::vector<std::byte>& data, std::size_t offset) -> std::uint16_t {
     return static_cast<std::uint16_t>(data[offset]) |
@@ -445,4 +570,58 @@ TEST(BinaryReader, UnreadPayloadDetected) {
     TestData restored;
     ASSERT_TRUE(reader.ReadObject(&restored, TestData::StaticTypeHash()).IsOk());
     ASSERT_TRUE(!reader.HasReadAllObjects());
+}
+
+TEST(BinaryReader, CallbackSetterRoundTripUsesAccessors) {
+    core::TypeRegistry typeRegistry;
+    ASSERT_TRUE(typeRegistry.RegisterComponent(MakeCallbackAccessDesc()).IsOk());
+
+    CallbackAccessData original;
+    original.value = 21;
+    original.text = "callback text";
+
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&original, kCallbackAccessTypeHash).IsOk());
+    auto data = writer.EndDocument().Unwrap();
+
+    serial::BinaryReader reader(typeRegistry);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+
+    CallbackAccessData restored;
+    ASSERT_TRUE(reader.ReadObject(&restored, kCallbackAccessTypeHash).IsOk());
+
+    EXPECT_EQ(restored.value, 21);
+    EXPECT_EQ(restored.valueSetterCount, 1);
+    EXPECT_EQ(restored.cachedDouble, 42);
+    EXPECT_EQ(restored.text, "callback text");
+    EXPECT_EQ(restored.textSetterCount, 1);
+    EXPECT_EQ(restored.cachedTextLength, restored.text.size());
+}
+
+TEST(BinaryReader, StringLengthCannotReadPastObjectPayload) {
+    core::TypeRegistry typeRegistry;
+    ASSERT_TRUE(typeRegistry.RegisterComponent(MakeIntAndStringDesc()).IsOk());
+
+    IntAndStringData original{.prefix = 99, .text = "payload-overrun"};
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&original, kIntAndStringTypeHash).IsOk());
+    auto data = writer.EndDocument().Unwrap();
+
+    WriteU32LE(data, FindFirstObjectDataSizeOffset(data),
+               sizeof(std::int32_t) + sizeof(std::uint32_t));
+    WriteU64LE(data, data.size() - sizeof(std::uint64_t), ComputeChecksum(data));
+
+    serial::BinaryReader reader(typeRegistry);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.ValidateChecksum().IsOk());
+
+    IntAndStringData restored{.prefix = -1, .text = "unchanged"};
+    auto result = reader.ReadObject(&restored, kIntAndStringTypeHash);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(restored.prefix, -1);
+    EXPECT_EQ(restored.text, "unchanged");
 }

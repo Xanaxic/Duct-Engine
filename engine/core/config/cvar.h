@@ -105,7 +105,7 @@ class CVarRegistry {
 // CVarRegistry indexes CVar objects but does not own them; CVar unregisters on destruction.
 template <typename T> class CVar : public CVarBase {
   public:
-    CVar(const char* name, T defaultValue, const char* description = "",
+    CVar(std::string_view name, T defaultValue, std::string_view description = "",
          CVarFlags flags = CVarFlags::None)
         : name_(name), description_(description), flags_(flags),
           value_(std::make_unique<T>(std::move(defaultValue))),
@@ -129,12 +129,12 @@ template <typename T> class CVar : public CVarBase {
 
     const char* GetName() const override {
         CVarRegistry::Instance().CheckOwnerThread();
-        return name_;
+        return name_.c_str();
     }
 
     const char* GetDescription() const override {
         CVarRegistry::Instance().CheckOwnerThread();
-        return description_;
+        return description_.c_str();
     }
 
     CVarFlags GetFlags() const override {
@@ -174,8 +174,8 @@ template <typename T> class CVar : public CVarBase {
         return Result<void>::Ok();
     }
 
-    const char* name_;
-    const char* description_;
+    std::string name_;
+    std::string description_;
     CVarFlags flags_;
     std::unique_ptr<T> value_;
     std::unique_ptr<T> snapshotValue_;

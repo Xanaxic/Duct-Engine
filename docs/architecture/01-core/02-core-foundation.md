@@ -200,6 +200,8 @@ Read fallback is only a not-found policy:
   root cause.
 - Size/query/read/partial-read failures return `FileCorrupted`.
 - `FileNotFound` is reserved for no matching mount or absent candidates across all matching mounts.
+- `Exists()` follows the same candidate safety boundary as reads: traversal/root escape, dangling
+  or escaping symlinks, and non-regular-file candidates must not report `true`.
 
 Case handling remains delegated to the mounted physical filesystem in v0; callers must not assume
 cross-platform case folding. Symlinks are resolved during read candidate validation: dangling
@@ -232,6 +234,8 @@ Core config now separates mutable live CVars from worker-readable runtime values
 
 - `CVarRegistry` is owner-thread only. Register, unregister, lookup, iteration, load/save, and
   snapshot build are live-registry operations and must not be called from workers.
+- Live `CVar<T>` instances own their registered name and description strings; callers may pass
+  temporary or stack-backed strings without creating dangling registry metadata.
 - `CVarSnapshot` is an immutable value copy. It owns CVar names and string values and stores no
   `CVarBase*`, `CVarBase&`, `std::string_view`, or pointer into the live registry.
 - Snapshot values support `int`, `float`, `bool`, `std::string`, and `duct::math::float4`.

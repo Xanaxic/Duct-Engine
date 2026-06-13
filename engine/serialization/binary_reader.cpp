@@ -5,17 +5,58 @@
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/math/quat.h"
+#include "engine/core/math/vec2.h"
+#include "engine/core/math/vec3.h"
+#include "engine/core/math/vec4.h"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <limits>
+#include <type_traits>
 
 namespace duct::serial {
 
 namespace {
 template <typename T> auto AsVoidErr(const duct::Result<T>& r) -> duct::Result<void> {
     return duct::Result<void>::Err(r.GetError(), std::string(r.GetMessage()));
+}
+
+template <typename T>
+auto ApplyDecodedProperty(const duct::core::PropertyInfo& prop, void* object, const T& value)
+    -> duct::Result<void> {
+    if (object == nullptr) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "ApplyDecodedProperty: object must not be null");
+    }
+
+    switch (prop.access.kind) {
+    case duct::core::PropertyAccessKind::OffsetTrivialCopy: {
+        if (prop.size < sizeof(T)) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Property storage is smaller than decoded value");
+        }
+        auto* propertyBuffer = static_cast<std::byte*>(object) + prop.offset;
+        if constexpr (std::is_trivially_copyable_v<T>) {
+            std::memcpy(propertyBuffer, &value, sizeof(T));
+        } else {
+            *reinterpret_cast<T*>(propertyBuffer) = value;
+        }
+        return duct::Result<void>::Ok();
+    }
+    case duct::core::PropertyAccessKind::Callback:
+        if (prop.access.setter == nullptr) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Property setter is not registered");
+        }
+        return prop.access.setter(object, &value);
+    case duct::core::PropertyAccessKind::None:
+        break;
+    }
+
+    return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                   "Property accessor is not registered");
 }
 
 inline constexpr std::size_t kMinTypeEntrySize = sizeof(std::uint64_t) + sizeof(std::uint16_t);
@@ -67,19 +108,21 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
                                        "Binary format version mismatch: only v2 is supported");
     }
 
-    std::size_t offset = sizeof(BinaryHeader);
+    if (data.size() <
+        sizeof(BinaryHeader) + sizeof(std::uint32_t) + kObjectCountSize + kChecksumSize) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Data too small for type table, object count, and checksum");
+    }
 
-    auto tcRes = ReadU32(offset);
+    const std::size_t typeTableLimit = data.size() - kObjectCountSize - kChecksumSize;
+    ReadCursor typeCursor{sizeof(BinaryHeader), typeTableLimit};
+
+    auto tcRes = ReadU32(typeCursor);
     if (tcRes.IsErr())
         return AsVoidErr(tcRes);
     auto typeCount = tcRes.Unwrap();
 
-    if (data.size() < offset + kObjectCountSize + kChecksumSize) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Data too small for object count and checksum");
-    }
-
-    const auto bytesAvailableForTypeTable = data.size() - offset - kObjectCountSize - kChecksumSize;
+    const auto bytesAvailableForTypeTable = typeCursor.limit - typeCursor.offset;
     if (typeCount > bytesAvailableForTypeTable / kMinTypeEntrySize) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Type table count exceeds available data");
@@ -87,33 +130,34 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
 
     impl_->typeTable.resize(typeCount);
     for (std::uint32_t i = 0; i < typeCount; ++i) {
-        auto hashRes = ReadU64(offset);
+        auto hashRes = ReadU64(typeCursor);
         if (hashRes.IsErr())
             return AsVoidErr(hashRes);
 
-        auto nameLenRes = ReadU16(offset);
+        auto nameLenRes = ReadU16(typeCursor);
         if (nameLenRes.IsErr())
             return AsVoidErr(nameLenRes);
 
         auto nameLen = nameLenRes.Unwrap();
-        if (offset + nameLen > data.size()) {
+        if (nameLen > typeCursor.limit - typeCursor.offset) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "Type name extends beyond data boundary");
         }
 
-        std::string name(reinterpret_cast<const char*>(data.data() + offset), nameLen);
-        offset += nameLen;
+        std::string name(reinterpret_cast<const char*>(data.data() + typeCursor.offset), nameLen);
+        typeCursor.offset += nameLen;
         impl_->typeTable[i] = {hashRes.Unwrap(), std::move(name)};
     }
 
-    auto ocRes = ReadU32(offset);
+    ReadCursor objectCountCursor{typeCursor.offset, data.size() - kChecksumSize};
+    auto ocRes = ReadU32(objectCountCursor);
     if (ocRes.IsErr())
         return AsVoidErr(ocRes);
     impl_->objectCount = ocRes.Unwrap();
 
-    impl_->dataSectionOffset = offset;
+    impl_->dataSectionOffset = objectCountCursor.offset;
     impl_->dataSectionEndOffset = data.size() - kChecksumSize;
-    impl_->nextObjectOffset = offset;
+    impl_->nextObjectOffset = objectCountCursor.offset;
     return duct::Result<void>::Ok();
 }
 
@@ -132,14 +176,16 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "ReadObject: no more objects");
     }
 
-    auto offset = impl_->nextObjectOffset;
-    if (offset + sizeof(std::uint16_t) + sizeof(std::uint16_t) + sizeof(std::uint32_t) >
-        impl_->dataSectionEndOffset) {
+    ReadCursor objectCursor{impl_->nextObjectOffset, impl_->dataSectionEndOffset};
+    constexpr std::size_t kObjectHeaderSize =
+        sizeof(std::uint16_t) + sizeof(std::uint16_t) + sizeof(std::uint32_t);
+    if (objectCursor.offset > objectCursor.limit ||
+        objectCursor.limit - objectCursor.offset < kObjectHeaderSize) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Object header extends beyond data section");
     }
 
-    auto tiRes = ReadU16(offset);
+    auto tiRes = ReadU16(objectCursor);
     if (tiRes.IsErr())
         return AsVoidErr(tiRes);
     auto typeIndex = tiRes.Unwrap();
@@ -174,7 +220,7 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
                                        "Type hash does not match expected");
     }
 
-    auto ssvRes = ReadU16(offset);
+    auto ssvRes = ReadU16(objectCursor);
     if (ssvRes.IsErr())
         return AsVoidErr(ssvRes);
     auto storedSchemaVersion = ssvRes.Unwrap();
@@ -184,35 +230,55 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
                                        "Stored schema version is newer than registered");
     }
 
-    auto dsRes = ReadU32(offset);
+    auto dsRes = ReadU32(objectCursor);
     if (dsRes.IsErr())
         return AsVoidErr(dsRes);
     auto declaredDataSize = dsRes.Unwrap();
 
-    auto payloadStart = offset;
-    auto payloadEnd = payloadStart + declaredDataSize;
-    if (payloadEnd > impl_->dataSectionEndOffset) {
+    auto payloadStart = objectCursor.offset;
+    if (declaredDataSize > impl_->dataSectionEndOffset - payloadStart) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Object payload extends beyond data");
     }
+    auto payloadEnd = payloadStart + declaredDataSize;
 
+    auto shouldReadProperty = [storedSchemaVersion,
+                               schemaKind](const duct::core::PropertyInfo& prop) {
+        return prop.version <= storedSchemaVersion &&
+               (schemaKind != SerializationSchemaKind::Persistent ||
+                (prop.hints & duct::core::PropertyHints::Transient) !=
+                    duct::core::PropertyHints::Transient);
+    };
+
+    ReadCursor validationCursor{payloadStart, payloadEnd};
     for (const auto& prop : typeDesc.properties) {
-        if (prop.version <= storedSchemaVersion &&
-            (schemaKind != SerializationSchemaKind::Persistent ||
-             (prop.hints & duct::core::PropertyHints::Transient) !=
-                 duct::core::PropertyHints::Transient)) {
-            auto readRes = ReadPropertyValue(prop, objectBuffer, offset, storedSchemaVersion);
+        if (shouldReadProperty(prop)) {
+            auto skipRes = SkipPropertyValue(prop, validationCursor);
+            if (skipRes.IsErr())
+                return skipRes;
+        }
+    }
+
+    if (validationCursor.offset != payloadEnd) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Property data size mismatch with declared dataSize");
+    }
+
+    ReadCursor payloadCursor{payloadStart, payloadEnd};
+    for (const auto& prop : typeDesc.properties) {
+        if (shouldReadProperty(prop)) {
+            auto readRes = ReadPropertyValue(prop, objectBuffer, payloadCursor);
             if (readRes.IsErr())
                 return readRes;
         }
     }
 
-    if (offset != payloadEnd) {
+    if (payloadCursor.offset != payloadEnd) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Property data size mismatch with declared dataSize");
     }
 
-    impl_->nextObjectOffset = offset;
+    impl_->nextObjectOffset = payloadCursor.offset;
     ++impl_->currentObjectIndex;
     return duct::Result<void>::Ok();
 }
@@ -252,258 +318,312 @@ auto BinaryReader::HasReadAllObjects() const noexcept -> bool {
 
 // ── Private read helpers ──
 
-auto BinaryReader::ReadU32(std::size_t& offset) const -> duct::Result<std::uint32_t> {
-    if (offset + 4 > impl_->data.size()) {
+auto BinaryReader::ReadU32(BinaryReader::ReadCursor& cursor) const -> duct::Result<std::uint32_t> {
+    constexpr std::size_t kByteCount = sizeof(std::uint32_t);
+    if (cursor.offset > cursor.limit || cursor.limit - cursor.offset < kByteCount) {
         return duct::Result<std::uint32_t>::Err(duct::ErrorCode::InvalidData,
                                                 "Read beyond data boundary");
     }
     std::uint32_t val = 0;
     for (int i = 0; i < 4; ++i) {
-        val |= static_cast<std::uint32_t>(impl_->data[offset + i]) << (i * 8);
+        val |= static_cast<std::uint32_t>(impl_->data[cursor.offset + i]) << (i * 8);
     }
-    offset += 4;
+    cursor.offset += kByteCount;
     return duct::Result<std::uint32_t>::Ok(val);
 }
 
-auto BinaryReader::ReadU64(std::size_t& offset) const -> duct::Result<std::uint64_t> {
-    if (offset + 8 > impl_->data.size()) {
+auto BinaryReader::ReadU64(BinaryReader::ReadCursor& cursor) const -> duct::Result<std::uint64_t> {
+    constexpr std::size_t kByteCount = sizeof(std::uint64_t);
+    if (cursor.offset > cursor.limit || cursor.limit - cursor.offset < kByteCount) {
         return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
                                                 "Read beyond data boundary");
     }
     std::uint64_t val = 0;
     for (int i = 0; i < 8; ++i) {
-        val |= static_cast<std::uint64_t>(impl_->data[offset + i]) << (i * 8);
+        val |= static_cast<std::uint64_t>(impl_->data[cursor.offset + i]) << (i * 8);
     }
-    offset += 8;
+    cursor.offset += kByteCount;
     return duct::Result<std::uint64_t>::Ok(val);
 }
 
-auto BinaryReader::ReadU16(std::size_t& offset) const -> duct::Result<std::uint16_t> {
-    if (offset + 2 > impl_->data.size()) {
+auto BinaryReader::ReadU16(BinaryReader::ReadCursor& cursor) const -> duct::Result<std::uint16_t> {
+    constexpr std::size_t kByteCount = sizeof(std::uint16_t);
+    if (cursor.offset > cursor.limit || cursor.limit - cursor.offset < kByteCount) {
         return duct::Result<std::uint16_t>::Err(duct::ErrorCode::InvalidData,
                                                 "Read beyond data boundary");
     }
-    std::uint16_t val = static_cast<std::uint16_t>(impl_->data[offset]) |
-                        (static_cast<std::uint16_t>(impl_->data[offset + 1]) << 8);
-    offset += 2;
+    std::uint16_t val = static_cast<std::uint16_t>(impl_->data[cursor.offset]) |
+                        (static_cast<std::uint16_t>(impl_->data[cursor.offset + 1]) << 8);
+    cursor.offset += kByteCount;
     return duct::Result<std::uint16_t>::Ok(val);
 }
 
-auto BinaryReader::ReadByte(std::size_t& offset) const -> duct::Result<std::byte> {
-    if (offset >= impl_->data.size()) {
+auto BinaryReader::ReadByte(BinaryReader::ReadCursor& cursor) const -> duct::Result<std::byte> {
+    if (cursor.offset >= cursor.limit) {
         return duct::Result<std::byte>::Err(duct::ErrorCode::InvalidData,
                                             "Read beyond data boundary");
     }
-    return duct::Result<std::byte>::Ok(impl_->data[offset++]);
+    return duct::Result<std::byte>::Ok(impl_->data[cursor.offset++]);
 }
 
-auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void* buffer,
-                                     std::size_t& offset,
-                                     std::uint32_t /*storedSchemaVersion*/) const
-    -> duct::Result<void> {
-    auto* propertyBuffer = static_cast<std::byte*>(buffer) + prop.offset;
+auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
+                                     BinaryReader::ReadCursor& cursor) const -> duct::Result<void> {
+    auto skipU32Values = [this, &cursor](int count) -> duct::Result<void> {
+        for (int i = 0; i < count; ++i) {
+            auto res = ReadU32(cursor);
+            if (res.IsErr())
+                return AsVoidErr(res);
+        }
+        return duct::Result<void>::Ok();
+    };
 
     switch (prop.type) {
-    case duct::core::PropertyType::Bool: {
-        auto res = ReadByte(offset);
-        if (res.IsErr())
-            return AsVoidErr(res);
-        *reinterpret_cast<bool*>(propertyBuffer) = (res.Unwrap() != std::byte{0});
-        break;
-    }
-    case duct::core::PropertyType::Int8: {
-        auto res = ReadByte(offset);
-        if (res.IsErr())
-            return AsVoidErr(res);
-        *reinterpret_cast<std::int8_t*>(propertyBuffer) = static_cast<std::int8_t>(res.Unwrap());
-        break;
-    }
-    case duct::core::PropertyType::Int16: {
-        auto res = ReadU16(offset);
-        if (res.IsErr())
-            return AsVoidErr(res);
-        *reinterpret_cast<std::int16_t*>(propertyBuffer) = static_cast<std::int16_t>(res.Unwrap());
-        break;
-    }
-    case duct::core::PropertyType::Int32: {
-        auto res = ReadU32(offset);
-        if (res.IsErr())
-            return AsVoidErr(res);
-        *reinterpret_cast<std::int32_t*>(propertyBuffer) = static_cast<std::int32_t>(res.Unwrap());
-        break;
-    }
-    case duct::core::PropertyType::Int64: {
-        auto res = ReadU64(offset);
-        if (res.IsErr())
-            return AsVoidErr(res);
-        *reinterpret_cast<std::int64_t*>(propertyBuffer) = static_cast<std::int64_t>(res.Unwrap());
-        break;
-    }
+    case duct::core::PropertyType::Bool:
+    case duct::core::PropertyType::Int8:
     case duct::core::PropertyType::Uint8: {
-        auto res = ReadByte(offset);
+        auto res = ReadByte(cursor);
         if (res.IsErr())
             return AsVoidErr(res);
-        *reinterpret_cast<std::uint8_t*>(propertyBuffer) = static_cast<std::uint8_t>(res.Unwrap());
-        break;
+        return duct::Result<void>::Ok();
     }
+    case duct::core::PropertyType::Int16:
     case duct::core::PropertyType::Uint16: {
-        auto res = ReadU16(offset);
+        auto res = ReadU16(cursor);
         if (res.IsErr())
             return AsVoidErr(res);
-        *reinterpret_cast<std::uint16_t*>(propertyBuffer) = res.Unwrap();
-        break;
+        return duct::Result<void>::Ok();
     }
-    case duct::core::PropertyType::Uint32: {
-        auto res = ReadU32(offset);
+    case duct::core::PropertyType::Int32:
+    case duct::core::PropertyType::Uint32:
+    case duct::core::PropertyType::Float32:
+        return skipU32Values(1);
+    case duct::core::PropertyType::Int64:
+    case duct::core::PropertyType::Uint64:
+    case duct::core::PropertyType::Float64:
+    case duct::core::PropertyType::EntityHandle: {
+        auto res = ReadU64(cursor);
         if (res.IsErr())
             return AsVoidErr(res);
-        *reinterpret_cast<std::uint32_t*>(propertyBuffer) = res.Unwrap();
-        break;
-    }
-    case duct::core::PropertyType::Uint64: {
-        auto res = ReadU64(offset);
-        if (res.IsErr())
-            return AsVoidErr(res);
-        *reinterpret_cast<std::uint64_t*>(propertyBuffer) = res.Unwrap();
-        break;
-    }
-    case duct::core::PropertyType::Float32: {
-        auto res = ReadU32(offset);
-        if (res.IsErr())
-            return AsVoidErr(res);
-        auto bits = res.Unwrap();
-        std::memcpy(propertyBuffer, &bits, sizeof(float));
-        break;
-    }
-    case duct::core::PropertyType::Float64: {
-        auto res = ReadU64(offset);
-        if (res.IsErr())
-            return AsVoidErr(res);
-        auto bits = res.Unwrap();
-        std::memcpy(propertyBuffer, &bits, sizeof(double));
-        break;
+        return duct::Result<void>::Ok();
     }
     case duct::core::PropertyType::String: {
-        auto lenRes = ReadU32(offset);
+        auto lenRes = ReadU32(cursor);
         if (lenRes.IsErr())
             return AsVoidErr(lenRes);
-        auto len = lenRes.Unwrap();
-        if (offset + len > impl_->data.size()) {
+        const auto len = lenRes.Unwrap();
+        if (len > cursor.limit - cursor.offset) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "String length exceeds data boundary");
         }
-        auto& str = *reinterpret_cast<std::string*>(propertyBuffer);
-        str.assign(reinterpret_cast<const char*>(impl_->data.data() + offset), len);
-        offset += len;
-        break;
+        cursor.offset += len;
+        return duct::Result<void>::Ok();
     }
     case duct::core::PropertyType::Float2:
+        return skipU32Values(2);
     case duct::core::PropertyType::Float3:
-    case duct::core::PropertyType::Float4: {
-        int count = (prop.type == duct::core::PropertyType::Float2)   ? 2
-                    : (prop.type == duct::core::PropertyType::Float3) ? 3
-                                                                      : 4;
-        auto byteCount = sizeof(float) * static_cast<std::size_t>(count);
-        if (prop.size < byteCount) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidData,
-                "Float vector property size is smaller than serialized width");
+        return skipU32Values(3);
+    case duct::core::PropertyType::Float4:
+    case duct::core::PropertyType::Quat:
+        return skipU32Values(4);
+    case duct::core::PropertyType::AssetId:
+    case duct::core::PropertyType::SceneEntityId: {
+        auto hiRes = ReadU64(cursor);
+        if (hiRes.IsErr())
+            return AsVoidErr(hiRes);
+        auto loRes = ReadU64(cursor);
+        if (loRes.IsErr())
+            return AsVoidErr(loRes);
+        return duct::Result<void>::Ok();
+    }
+    default:
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Unsupported PropertyType in SkipPropertyValue");
+    }
+}
+
+auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void* buffer,
+                                     BinaryReader::ReadCursor& cursor) const -> duct::Result<void> {
+    switch (prop.type) {
+    case duct::core::PropertyType::Bool: {
+        auto res = ReadByte(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const bool value = res.Unwrap() != std::byte{0};
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Int8: {
+        auto res = ReadByte(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const auto value = static_cast<std::int8_t>(res.Unwrap());
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Int16: {
+        auto res = ReadU16(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const auto value = static_cast<std::int16_t>(res.Unwrap());
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Int32: {
+        auto res = ReadU32(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const auto value = static_cast<std::int32_t>(res.Unwrap());
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Int64: {
+        auto res = ReadU64(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const auto value = static_cast<std::int64_t>(res.Unwrap());
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Uint8: {
+        auto res = ReadByte(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const auto value = static_cast<std::uint8_t>(res.Unwrap());
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Uint16: {
+        auto res = ReadU16(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const auto value = res.Unwrap();
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Uint32: {
+        auto res = ReadU32(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const auto value = res.Unwrap();
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Uint64: {
+        auto res = ReadU64(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const auto value = res.Unwrap();
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Float32: {
+        auto res = ReadU32(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const auto bits = res.Unwrap();
+        float value = 0.0F;
+        std::memcpy(&value, &bits, sizeof(value));
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Float64: {
+        auto res = ReadU64(cursor);
+        if (res.IsErr())
+            return AsVoidErr(res);
+        const auto bits = res.Unwrap();
+        double value = 0.0;
+        std::memcpy(&value, &bits, sizeof(value));
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::String: {
+        auto lenRes = ReadU32(cursor);
+        if (lenRes.IsErr())
+            return AsVoidErr(lenRes);
+        auto len = lenRes.Unwrap();
+        if (len > cursor.limit - cursor.offset) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "String length exceeds data boundary");
         }
-        std::array<float, 4> f{};
-        for (int i = 0; i < count; ++i) {
-            auto res = ReadU32(offset);
+        std::string value(reinterpret_cast<const char*>(impl_->data.data() + cursor.offset), len);
+        cursor.offset += len;
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Float2: {
+        std::array<float, 2> values{};
+        for (float& value : values) {
+            auto res = ReadU32(cursor);
             if (res.IsErr())
                 return AsVoidErr(res);
-            auto bits = res.Unwrap();
-            std::memcpy(&f[i], &bits, sizeof(float));
+            const auto bits = res.Unwrap();
+            std::memcpy(&value, &bits, sizeof(value));
         }
-        std::memcpy(propertyBuffer, f.data(), byteCount);
-        break;
+        const duct::math::float2 value{values[0], values[1]};
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Float3: {
+        std::array<float, 3> values{};
+        for (float& value : values) {
+            auto res = ReadU32(cursor);
+            if (res.IsErr())
+                return AsVoidErr(res);
+            const auto bits = res.Unwrap();
+            std::memcpy(&value, &bits, sizeof(value));
+        }
+        const duct::math::float3 value{values[0], values[1], values[2]};
+        return ApplyDecodedProperty(prop, buffer, value);
+    }
+    case duct::core::PropertyType::Float4: {
+        std::array<float, 4> values{};
+        for (float& value : values) {
+            auto res = ReadU32(cursor);
+            if (res.IsErr())
+                return AsVoidErr(res);
+            const auto bits = res.Unwrap();
+            std::memcpy(&value, &bits, sizeof(value));
+        }
+        const duct::math::float4 value{values[0], values[1], values[2], values[3]};
+        return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::Quat: {
-        constexpr auto kQuatByteCount = sizeof(float) * 4;
-        if (prop.size < kQuatByteCount) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "Quat property size is smaller than serialized width");
-        }
-        std::array<float, 4> f{};
-        for (int i = 0; i < 4; ++i) {
-            auto res = ReadU32(offset);
+        std::array<float, 4> values{};
+        for (float& value : values) {
+            auto res = ReadU32(cursor);
             if (res.IsErr())
                 return AsVoidErr(res);
-            auto bits = res.Unwrap();
-            std::memcpy(&f[i], &bits, sizeof(float));
+            const auto bits = res.Unwrap();
+            std::memcpy(&value, &bits, sizeof(value));
         }
-        std::memcpy(propertyBuffer, f.data(), kQuatByteCount);
-        break;
+        const duct::math::Quat value{values[0], values[1], values[2], values[3]};
+        return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::EntityHandle: {
-        auto res = ReadU64(offset);
+        auto res = ReadU64(cursor);
         if (res.IsErr())
             return AsVoidErr(res);
         auto val = res.Unwrap();
-        auto& h = *reinterpret_cast<duct::ecs::EntityHandle*>(propertyBuffer);
-        h.index = static_cast<std::uint32_t>(val & 0xFFFFFFFF);
-        h.generation = static_cast<std::uint32_t>((val >> 32) & 0xFFFFFFFF);
-        break;
+        duct::ecs::EntityHandle value;
+        value.index = static_cast<std::uint32_t>(val & 0xFFFFFFFF);
+        value.generation = static_cast<std::uint32_t>((val >> 32) & 0xFFFFFFFF);
+        return ApplyDecodedProperty(prop, buffer, value);
     }
     case duct::core::PropertyType::AssetId: {
-        if (prop.size < sizeof(duct::core::AssetId)) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidData,
-                "AssetId property size is smaller than serialized width");
-        }
         duct::core::AssetId id;
-        auto hiRes = ReadU64(offset);
+        auto hiRes = ReadU64(cursor);
         if (hiRes.IsErr())
             return AsVoidErr(hiRes);
         id.hi = hiRes.Unwrap();
-        auto loRes = ReadU64(offset);
+        auto loRes = ReadU64(cursor);
         if (loRes.IsErr())
             return AsVoidErr(loRes);
         id.lo = loRes.Unwrap();
-        if (prop.access.kind == duct::core::PropertyAccessKind::Callback) {
-            if (prop.access.setter == nullptr) {
-                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                               "AssetId property setter is not registered");
-            }
-            return prop.access.setter(buffer, &id);
-        }
-        std::memset(propertyBuffer, 0, prop.size);
-        std::memcpy(propertyBuffer, &id, sizeof(id));
-        break;
+        return ApplyDecodedProperty(prop, buffer, id);
     }
     case duct::core::PropertyType::SceneEntityId: {
-        if (prop.size < sizeof(duct::core::SceneEntityId)) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidData,
-                "SceneEntityId property size is smaller than serialized width");
-        }
         duct::core::SceneEntityId id;
-        auto hiRes = ReadU64(offset);
+        auto hiRes = ReadU64(cursor);
         if (hiRes.IsErr())
             return AsVoidErr(hiRes);
         id.hi = hiRes.Unwrap();
-        auto loRes = ReadU64(offset);
+        auto loRes = ReadU64(cursor);
         if (loRes.IsErr())
             return AsVoidErr(loRes);
         id.lo = loRes.Unwrap();
-        if (prop.access.kind == duct::core::PropertyAccessKind::Callback) {
-            if (prop.access.setter == nullptr) {
-                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                               "SceneEntityId property setter is not registered");
-            }
-            return prop.access.setter(buffer, &id);
-        }
-        std::memset(propertyBuffer, 0, prop.size);
-        std::memcpy(propertyBuffer, &id, sizeof(id));
-        break;
+        return ApplyDecodedProperty(prop, buffer, id);
     }
     default:
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Unsupported PropertyType in ReadPropertyValue");
     }
-    return duct::Result<void>::Ok();
 }
 
 } // namespace duct::serial
