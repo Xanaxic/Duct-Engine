@@ -327,6 +327,46 @@ TEST(BinaryReader, MagicMismatch) {
     ASSERT_TRUE(res.GetError() == ErrorCode::InvalidData);
 }
 
+TEST(BinaryReader, RejectsNonZeroHeaderFlags) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    ASSERT_TRUE(TestData::RegisterReflection(refReg).IsOk());
+
+    TestData obj{};
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
+    auto data = writer.EndDocument().Unwrap();
+
+    WriteU32LE(data, offsetof(serial::BinaryHeader, flags), 1);
+
+    serial::BinaryReader reader(typeRegistry);
+    auto res = reader.BeginDocument(data);
+    ASSERT_TRUE(res.IsErr());
+    EXPECT_EQ(res.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(std::string(res.GetMessage()).find("flags"), std::string::npos);
+}
+
+TEST(BinaryReader, RejectsNonZeroReservedHeaderBytes) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    ASSERT_TRUE(TestData::RegisterReflection(refReg).IsOk());
+
+    TestData obj{};
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
+    auto data = writer.EndDocument().Unwrap();
+
+    data[offsetof(serial::BinaryHeader, reserved) + 7U] = std::byte{0x01};
+
+    serial::BinaryReader reader(typeRegistry);
+    auto res = reader.BeginDocument(data);
+    ASSERT_TRUE(res.IsErr());
+    EXPECT_EQ(res.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(std::string(res.GetMessage()).find("reserved"), std::string::npos);
+}
+
 // Test 4: typeHash not registered returns error
 TEST(BinaryReader, TypeHashNotRegistered) {
     core::TypeRegistry typeRegistry;

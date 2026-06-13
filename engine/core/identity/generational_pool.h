@@ -4,10 +4,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -50,6 +52,9 @@ inline constexpr GenerationalIndex kNullGenerationalIndex{};
 /// Public indices are 1-based so {0,0} remains the null handle and must never be serialized as
 /// persistent identity.
 template <typename T> class GenerationalPool {
+    static_assert(std::is_nothrow_destructible_v<T>,
+                  "GenerationalPool requires nothrow destructible values");
+
   public:
     [[nodiscard]] auto Acquire(T value) -> Result<GenerationalIndex> {
         if (!freeList_.empty()) {
@@ -57,7 +62,12 @@ template <typename T> class GenerationalPool {
             freeList_.pop_back();
 
             Slot& slot = slots_[slotIndex];
-            slot.value.emplace(std::move(value));
+            try {
+                slot.value.emplace(std::move(value));
+            } catch (...) {
+                freeList_.push_back(slotIndex);
+                throw;
+            }
             ++liveCount_;
             return Result<GenerationalIndex>::Ok(MakeHandle(slotIndex, slot.generation));
         }
@@ -69,9 +79,16 @@ template <typename T> class GenerationalPool {
         }
 
         const auto slotIndex = static_cast<std::uint32_t>(slots_.size());
-        slots_.push_back(Slot{std::optional<T>(std::move(value)), kInitialGeneration});
+        slots_.push_back(Slot{});
+        Slot& slot = slots_.back();
+        try {
+            slot.value.emplace(std::move(value));
+        } catch (...) {
+            slots_.pop_back();
+            throw;
+        }
         ++liveCount_;
-        return Result<GenerationalIndex>::Ok(MakeHandle(slotIndex, kInitialGeneration));
+        return Result<GenerationalIndex>::Ok(MakeHandle(slotIndex, slot.generation));
     }
 
     [[nodiscard]] auto Resolve(GenerationalIndex handle) -> Result<std::reference_wrapper<T>> {
@@ -111,9 +128,10 @@ template <typename T> class GenerationalPool {
                 "GenerationalPool slot generation is exhausted; release would alias stale handles");
         }
 
+        const std::uint32_t slotIndex = ToSlotIndex(handle.index);
+        freeList_.push_back(slotIndex);
         slot.value.reset();
         slot.generation = nextGeneration;
-        freeList_.push_back(ToSlotIndex(handle.index));
         --liveCount_;
         return Result<void>::Ok();
     }
@@ -259,7 +277,7 @@ template <typename T> class GenerationalPool {
     }
 #endif
 
-    std::vector<Slot> slots_;
+    std::deque<Slot> slots_;
     std::vector<std::uint32_t> freeList_;
     std::size_t liveCount_ = 0;
 };

@@ -248,6 +248,7 @@ auto bytes = DUCT_TRY(writer.EndDocument());
 Reader v0：
 
 - rejects unsupported format versions;
+- rejects non-zero header flags and reserved bytes before parsing payload data;
 - validates stored type hash + stored type name against the local registry;
 - reads every property through an object-local bounded cursor;
 - validates the full object payload before applying decoded values;

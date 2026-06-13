@@ -65,6 +65,8 @@ standards:
 - `core::GenerationalIndex` / `core::GenerationalPool<T>` 是底层 runtime slot/generation primitive。
   它使用 1-based public index，`{0,0}` 为空值；pool 只负责 owner registry 内部的 slot 复用、stale
   检测和 generation exhaustion 报错，不替代现有 public handle 类型，不声明内部线程安全，不允许落盘。
+  `GenerationalPool<T>` 要求 `T` 析构为 `noexcept`；`Acquire` 中 value move/emplace 失败时 pool
+  状态保持不变，`Release` 在 free-list 记录成功前不会改变 slot/generation/live count。
 
 ## Handle Audit: Generational Pool Reuse
 

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <unordered_set>
 
@@ -19,6 +20,33 @@ struct MoveOnlyValue {
     auto operator=(MoveOnlyValue&&) noexcept -> MoveOnlyValue& = default;
 
     int value = 0;
+};
+
+struct ThrowingMoveValue {
+    explicit ThrowingMoveValue(int input = 0) : value(input) {}
+
+    ThrowingMoveValue(const ThrowingMoveValue&) noexcept = default;
+    auto operator=(const ThrowingMoveValue&) noexcept -> ThrowingMoveValue& = default;
+
+    ThrowingMoveValue(ThrowingMoveValue&& other) {
+        if (throwOnMove) {
+            throw std::runtime_error("intentional move failure");
+        }
+        value = other.value;
+    }
+
+    auto operator=(ThrowingMoveValue&& other) -> ThrowingMoveValue& {
+        if (throwOnMove) {
+            throw std::runtime_error("intentional move assignment failure");
+        }
+        value = other.value;
+        return *this;
+    }
+
+    ~ThrowingMoveValue() noexcept = default;
+
+    int value = 0;
+    inline static bool throwOnMove = false;
 };
 
 } // namespace
@@ -174,4 +202,51 @@ TEST(GenerationalPool, MoveOnlyTWorks) {
     ASSERT_TRUE(valueResult.IsOk()) << valueResult.GetMessage();
     ASSERT_NE(valueResult.Unwrap().get(), nullptr);
     EXPECT_EQ(valueResult.Unwrap().get()->value, 17);
+}
+
+TEST(GenerationalPool, AcquireThrowOnNewSlotKeepsPoolUnchanged) {
+    duct::core::GenerationalPool<ThrowingMoveValue> pool;
+
+    ThrowingMoveValue value{5};
+    ThrowingMoveValue::throwOnMove = true;
+    EXPECT_THROW((void)pool.Acquire(value), std::runtime_error);
+    ThrowingMoveValue::throwOnMove = false;
+
+    EXPECT_EQ(pool.GetLiveCount(), 0U);
+    EXPECT_EQ(pool.GetSlotCount(), 0U);
+
+    auto handleResult = pool.Acquire(ThrowingMoveValue{7});
+    ASSERT_TRUE(handleResult.IsOk()) << handleResult.GetMessage();
+    EXPECT_EQ(handleResult.Unwrap().index, 1U);
+    EXPECT_EQ(pool.GetLiveCount(), 1U);
+    EXPECT_EQ(pool.GetSlotCount(), 1U);
+}
+
+TEST(GenerationalPool, AcquireThrowOnReleasedSlotRestoresFreeSlot) {
+    duct::core::GenerationalPool<ThrowingMoveValue> pool;
+
+    auto oldHandleResult = pool.Acquire(ThrowingMoveValue{1});
+    ASSERT_TRUE(oldHandleResult.IsOk()) << oldHandleResult.GetMessage();
+    const duct::core::GenerationalIndex oldHandle = oldHandleResult.Unwrap();
+
+    auto releaseResult = pool.Release(oldHandle);
+    ASSERT_TRUE(releaseResult.IsOk()) << releaseResult.GetMessage();
+    EXPECT_EQ(pool.GetLiveCount(), 0U);
+    EXPECT_EQ(pool.GetSlotCount(), 1U);
+
+    ThrowingMoveValue replacement{2};
+    ThrowingMoveValue::throwOnMove = true;
+    EXPECT_THROW((void)pool.Acquire(replacement), std::runtime_error);
+    ThrowingMoveValue::throwOnMove = false;
+
+    EXPECT_EQ(pool.GetLiveCount(), 0U);
+    EXPECT_EQ(pool.GetSlotCount(), 1U);
+
+    auto newHandleResult = pool.Acquire(ThrowingMoveValue{3});
+    ASSERT_TRUE(newHandleResult.IsOk()) << newHandleResult.GetMessage();
+    const duct::core::GenerationalIndex newHandle = newHandleResult.Unwrap();
+    EXPECT_EQ(newHandle.index, oldHandle.index);
+    EXPECT_NE(newHandle.generation, oldHandle.generation);
+    EXPECT_EQ(pool.GetLiveCount(), 1U);
+    EXPECT_EQ(pool.GetSlotCount(), 1U);
 }

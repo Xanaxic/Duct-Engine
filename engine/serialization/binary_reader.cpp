@@ -62,6 +62,15 @@ auto ApplyDecodedProperty(const duct::core::PropertyInfo& prop, void* object, co
 inline constexpr std::size_t kMinTypeEntrySize = sizeof(std::uint64_t) + sizeof(std::uint16_t);
 inline constexpr std::size_t kObjectCountSize = sizeof(std::uint32_t);
 inline constexpr std::size_t kChecksumSize = sizeof(std::uint64_t);
+
+[[nodiscard]] auto HeaderReservedBytesAreZero(const BinaryHeader& header) noexcept -> bool {
+    for (std::byte value : header.reserved) {
+        if (value != std::byte{0}) {
+            return false;
+        }
+    }
+    return true;
+}
 } // namespace
 
 class BinaryReader::Impl {
@@ -106,6 +115,14 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
     if (header.version != kBinaryFormatVersion) {
         return duct::Result<void>::Err(duct::ErrorCode::SchemaVersionMismatch,
                                        "Binary format version mismatch: only v2 is supported");
+    }
+    if (header.flags != 0) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Unsupported binary header flags");
+    }
+    if (!HeaderReservedBytesAreZero(header)) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Binary header reserved bytes must be zero");
     }
 
     if (data.size() <
