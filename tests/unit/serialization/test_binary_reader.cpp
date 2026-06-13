@@ -132,7 +132,7 @@ TEST(BinaryReader, RoundTrip) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, TestData::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     serial::BinaryReader reader(typeRegistry);
     ASSERT_TRUE(reader.BeginDocument(data).IsOk());
@@ -158,7 +158,7 @@ TEST(BinaryReader, ChecksumValid) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     serial::BinaryReader reader(typeRegistry);
     ASSERT_TRUE(reader.BeginDocument(data).IsOk());
@@ -175,7 +175,7 @@ TEST(BinaryReader, MagicMismatch) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     // Corrupt magic
     data[0] = std::byte{0xFF};
@@ -196,7 +196,7 @@ TEST(BinaryReader, TypeHashNotRegistered) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     // Create a fresh TypeRegistry without registering TestData
     core::TypeRegistry emptyRegistry;
@@ -218,7 +218,7 @@ TEST(BinaryReader, StoredTypeNameMismatchRejected) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     const auto nameOffset = FindFirstTypeNameOffset(data);
     ASSERT_TRUE(nameOffset < data.size());
@@ -260,7 +260,7 @@ TEST(BinaryReader, MultipleObjects) {
     ASSERT_TRUE(writer.WriteObject(&obj1, TestData::StaticTypeHash()).IsOk());
     ASSERT_TRUE(writer.WriteObject(&obj2, TestData::StaticTypeHash()).IsOk());
     ASSERT_TRUE(writer.WriteObject(&obj3, TestData::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     serial::BinaryReader reader(typeRegistry);
     ASSERT_TRUE(reader.BeginDocument(data).IsOk());
@@ -332,7 +332,7 @@ TEST(BinaryReader, TransientPropertySkipped) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, kTransientTypeHash).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     TransientData restored{.persisted = 0, .runtimeOnly = 1234};
     serial::BinaryReader reader(typeRegistry);
@@ -369,7 +369,7 @@ TEST(BinaryReader, ObjectPayloadCannotConsumeFooter) {
     serial::BinaryWriter writer(writerRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, kFooterBoundaryTypeHash).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
     WriteU32LE(data, FindFirstObjectDataSizeOffset(data), sizeof(std::int32_t) * 2U);
 
     core::TypeRegistry readerRegistry;
@@ -406,7 +406,7 @@ TEST(BinaryReader, QuatRoundTrip) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, QuatData::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     serial::BinaryReader reader(typeRegistry);
     ASSERT_TRUE(reader.BeginDocument(data).IsOk());
@@ -432,7 +432,7 @@ TEST(BinaryReader, UnreadPayloadDetected) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, TestData::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     const auto checksumOffset = data.size() - sizeof(std::uint64_t);
     data.insert(data.begin() + static_cast<std::ptrdiff_t>(checksumOffset), std::byte{0xAB});

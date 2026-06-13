@@ -71,7 +71,7 @@ TEST(SchemaEvolution, SchemaEvolution) {
     serial::BinaryWriter writer(v1Registry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, EvolvedComponent::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     // ---- Read with v2 registry ----
     core::TypeRegistry readerRegistry;

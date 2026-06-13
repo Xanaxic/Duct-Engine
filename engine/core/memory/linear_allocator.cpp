@@ -9,12 +9,14 @@
 
 namespace duct::memory {
 
-LinearAllocator::LinearAllocator(std::size_t capacityBytes)
-    : capacityBytes_(capacityBytes), storage_(std::make_unique<std::byte[]>(capacityBytes_)) {
+LinearAllocator::LinearAllocator(std::size_t capacityBytes) : capacityBytes_(capacityBytes) {
+    if (capacityBytes_ <= sizeof(kGuardPattern)) {
+        Fatal("LinearAllocator", "capacity too small");
+    }
+    storage_ = std::make_unique<std::byte[]>(capacityBytes_);
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     ownerThread_ = std::this_thread::get_id();
 #endif
-    DUCT_ASSERT(capacityBytes_ > sizeof(kGuardPattern), "LinearAllocator capacity too small");
 }
 
 void* LinearAllocator::Allocate(const AllocationDesc& desc) {

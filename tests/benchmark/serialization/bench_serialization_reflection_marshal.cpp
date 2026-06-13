@@ -177,7 +177,13 @@ TEST(SerializationReflectionMarshalBenchmark, RecordsTiming) {
                     failureMessage = "reflection marshal failed";
                     break;
                 }
-                const auto data = writer.EndDocument();
+                auto dataResult = writer.EndDocument();
+                if (dataResult.IsErr()) {
+                    benchmarkFailed = true;
+                    failureMessage = "reflection marshal finalization failed";
+                    break;
+                }
+                const auto data = std::move(dataResult).Unwrap();
                 checksum += static_cast<double>(data.size());
             }
             return checksum;

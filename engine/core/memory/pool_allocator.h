@@ -32,7 +32,13 @@ class PoolAllocator final : public Allocator {
   private:
     static constexpr std::uint32_t kGuardPattern = 0xDEADBEEFU;
     static constexpr std::size_t kGuardBytes = sizeof(std::uint32_t);
+    static constexpr std::byte kTailPoisonPattern{0xA5};
 
+    static void WriteGuard(std::byte* guard) noexcept;
+    [[nodiscard]] static bool GuardMatches(const std::byte* guard) noexcept;
+    void PoisonTail(std::byte* block, std::byte* user, std::size_t size) const noexcept;
+    [[nodiscard]] bool TailPoisonMatches(const std::byte* block, const std::byte* user,
+                                         std::size_t size) const noexcept;
     [[nodiscard]] bool TryGetBlock(void* userPointer, std::byte*& outBlock) const noexcept;
     [[nodiscard]] std::size_t GetBlockIndex(const std::byte* block) const noexcept;
     void AddAllocationStats(const AllocationRecord& record);

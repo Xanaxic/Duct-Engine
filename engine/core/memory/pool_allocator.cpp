@@ -87,13 +87,16 @@ void* PoolAllocator::Allocate(const AllocationDesc& desc) {
     }
 
     auto* user = blockBytes + userOffset_;
-    auto* frontGuard = reinterpret_cast<std::uint32_t*>(user - kGuardBytes);
-    auto* backGuard = reinterpret_cast<std::uint32_t*>(user + blockSize_);
+    auto* frontGuard = user - kGuardBytes;
+    auto* backGuard = user + size;
 
     DUCT_ASSERT(reinterpret_cast<std::uintptr_t>(user) % alignment == 0,
                 "PoolAllocator returned misaligned memory");
-    *frontGuard = kGuardPattern;
-    *backGuard = kGuardPattern;
+    WriteGuard(frontGuard);
+    WriteGuard(backGuard);
+#if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
+    PoisonTail(blockBytes, user, size);
+#endif
     ++usedBlocks_;
 
     AllocationRecord record{
@@ -127,18 +130,16 @@ void PoolAllocator::Free(void* pointer) {
         Fatal("PoolAllocator", "Free pointer is not allocated");
     }
 
-    [[maybe_unused]] auto* frontGuard =
-        reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(pointer) - kGuardBytes);
-    [[maybe_unused]] auto* backGuard =
-        reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(pointer) + blockSize_);
-    DUCT_ASSERT(*frontGuard == kGuardPattern, "PoolAllocator front guard corrupted");
-    DUCT_ASSERT(*backGuard == kGuardPattern, "PoolAllocator back guard corrupted");
+    const AllocationRecord record = blockRecords_[blockIndex];
+    auto* user = static_cast<std::byte*>(pointer);
+    DUCT_ASSERT(GuardMatches(user - kGuardBytes), "PoolAllocator front guard corrupted");
+    DUCT_ASSERT(GuardMatches(user + record.size), "PoolAllocator back guard corrupted");
+    DUCT_ASSERT(TailPoisonMatches(block, user, record.size), "PoolAllocator tail poison corrupted");
 
     if (usedBlocks_ == 0) {
         Fatal("PoolAllocator", "free underflow");
     }
 
-    const AllocationRecord record = blockRecords_[blockIndex];
     RemoveAllocationStats(record);
     blockRecords_[blockIndex] = {};
     blockAllocated_[blockIndex] = 0U;
@@ -213,6 +214,36 @@ bool PoolAllocator::TryGetBlock(void* userPointer, std::byte*& outBlock) const n
 
 std::size_t PoolAllocator::GetBlockIndex(const std::byte* block) const noexcept {
     return static_cast<std::size_t>(block - storage_.get()) / blockStride_;
+}
+
+void PoolAllocator::WriteGuard(std::byte* guard) noexcept {
+    const std::uint32_t pattern = kGuardPattern;
+    std::memcpy(guard, &pattern, kGuardBytes);
+}
+
+bool PoolAllocator::GuardMatches(const std::byte* guard) noexcept {
+    std::uint32_t value = 0;
+    std::memcpy(&value, guard, kGuardBytes);
+    return value == kGuardPattern;
+}
+
+void PoolAllocator::PoisonTail(std::byte* block, std::byte* user, std::size_t size) const noexcept {
+    std::byte* tailBegin = user + size + kGuardBytes;
+    std::byte* tailEnd = block + blockStride_;
+    if (tailBegin < tailEnd) {
+        std::memset(tailBegin, 0xA5, static_cast<std::size_t>(tailEnd - tailBegin));
+    }
+}
+
+bool PoolAllocator::TailPoisonMatches(const std::byte* block, const std::byte* user,
+                                      std::size_t size) const noexcept {
+    const std::byte* tailBegin = user + size + kGuardBytes;
+    const std::byte* tailEnd = block + blockStride_;
+    if (tailBegin >= tailEnd) {
+        return true;
+    }
+    return std::all_of(tailBegin, tailEnd,
+                       [](std::byte value) { return value == kTailPoisonPattern; });
 }
 
 void PoolAllocator::AddAllocationStats(const AllocationRecord& record) {

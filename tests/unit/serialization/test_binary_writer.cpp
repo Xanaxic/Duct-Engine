@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <cstring>
 #include <gtest/gtest.h>
+#include <limits>
 #include <string>
+#include <utility>
 
 using namespace duct;
 
@@ -46,7 +48,7 @@ TEST(BinaryWriter, SerializeSimpleComponent) {
     auto writeRes = writer.WriteObject(&obj, SimpleComponent::StaticTypeHash());
     ASSERT_TRUE(writeRes.IsOk()) << writeRes.GetMessage();
 
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
     // Header(32) + typeTable(u32 + u64 + u16 + name + ...) + objectCount(u32) + object fields
     ASSERT_TRUE(data.size() > sizeof(serial::BinaryHeader) + 8); // at minimum
 }
@@ -65,7 +67,7 @@ TEST(BinaryWriter, SerializeMultiProp) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&obj, MultiPropComponent::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
     ASSERT_TRUE(!data.empty());
 
     // Verify header magic
@@ -108,11 +110,33 @@ TEST(BinaryWriter, EndDocumentHeader) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&obj, SimpleComponent::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto dataResult = writer.EndDocument();
+    ASSERT_TRUE(dataResult.IsOk()) << dataResult.GetMessage();
+    auto data = dataResult.Unwrap();
 
     serial::BinaryHeader header{};
     std::memcpy(&header, data.data(), sizeof(header));
     ASSERT_TRUE(header.magic == serial::kBinaryMagic);
     ASSERT_TRUE(header.version == serial::kBinaryFormatVersion);
     ASSERT_TRUE(header.flags == 0);
+}
+
+TEST(BinaryWriter, WriteObjectRejectsTypeNamesThatCannotBeEncoded) {
+    core::TypeRegistry typeRegistry;
+    core::ComponentTypeDesc desc;
+    desc.typeHash = 0x12345678ULL;
+    desc.typeName =
+        std::string(static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max()) + 1U, 'x');
+    desc.hasStableTypeName = true;
+    desc.size = sizeof(std::uint32_t);
+    desc.alignment = alignof(std::uint32_t);
+    ASSERT_TRUE(typeRegistry.RegisterComponent(std::move(desc)).IsOk());
+
+    std::uint32_t object = 0;
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+
+    auto writeResult = writer.WriteObject(&object, 0x12345678ULL);
+    ASSERT_TRUE(writeResult.IsErr());
+    EXPECT_TRUE(writeResult.GetError() == ErrorCode::InvalidData);
 }

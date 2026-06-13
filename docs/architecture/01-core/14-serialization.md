@@ -246,6 +246,9 @@ describes what is allowed to cross the long-term storage boundary. They intentio
 - Persistent schema rejects runtime handles (`EntityHandle`, `ResourceHandle<T>`), cached handles,
   borrowed pointer/view-style fields, unknown property types, and property types without a binary
   codec. Rejection happens at schema validation / marshal entry, before field bytes are written.
+- `BinaryWriter::EndDocument()` returns `Result<std::vector<std::byte>>`; finalization failures
+  must be propagated explicitly. `GetLastError()` is diagnostic state only, not the primary error
+  channel.
 - Schema validation also rejects missing accessors, callback properties without getter/setter,
   registered storage smaller than the binary codec width, and property storage that extends beyond
   the component size.

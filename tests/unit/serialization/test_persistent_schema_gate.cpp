@@ -179,7 +179,7 @@ TEST(PersistentSchemaGate, TestOnlySchemaAllowsEntityHandleCodecExplicitly) {
                     .WriteObject(&original, RuntimeHandleComponent::StaticTypeHash(),
                                  duct::serial::SerializationSchemaKind::TestOnly)
                     .IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     RuntimeHandleComponent restored;
     duct::serial::BinaryReader reader(typeRegistry);
@@ -207,7 +207,7 @@ TEST(PersistentSchemaGate, PersistentPilotSkipsRuntimeOnlyField) {
     duct::serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, PersistentPilotComponent::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     PersistentPilotComponent restored;
     restored.runtimeOnly = duct::ecs::EntityHandle{99, 100};
@@ -252,7 +252,7 @@ TEST(PersistentSchemaGate, StoredTypeNameMismatchStillRejected) {
     duct::serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, PersistentPilotComponent::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     const auto nameOffset = FindFirstTypeNameOffset(data);
     ASSERT_TRUE(nameOffset < data.size());
@@ -405,7 +405,7 @@ TEST(PersistentSchemaGate, CorruptedPayloadReturnsErrWithoutDefaultFallback) {
     duct::serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, PersistentPilotComponent::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     const auto dataSizeOffset = FindFirstObjectDataSizeOffset(data);
     WriteU32LE(data, dataSizeOffset, 0xFFFF'FFFFU);

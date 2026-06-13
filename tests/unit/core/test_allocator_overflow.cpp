@@ -3,6 +3,7 @@
 #include "engine/core/memory/pool_allocator.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -74,4 +75,25 @@ TEST(AllocatorOverflow, MigratedCases) {
 
     // PoolAllocator capacity overflow (blockStride_ * maxBlocks_) is Fatal at construction;
     // validated under ASan/UBSan CI — not exercised here (no death-test harness).
+}
+
+TEST(AllocatorOverflow, PoolAllocatorDetectsPartialBlockTailWrite) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+    EXPECT_DEATH(
+        {
+            duct::memory::PoolAllocator pool(64U, 1U);
+            auto* bytes = static_cast<std::byte*>(
+                pool.Allocate(16U, alignof(std::max_align_t), "partial-pool"));
+            bytes[32] = std::byte{0x7F};
+            pool.Free(bytes);
+        },
+        "PoolAllocator tail poison corrupted");
+}
+
+TEST(AllocatorOverflow, LinearAllocatorRejectsTooSmallCapacityBeforeAllocation) {
+    ::testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+    EXPECT_DEATH(
+        { duct::memory::LinearAllocator linear(sizeof(std::uint32_t)); }, "capacity too small");
 }

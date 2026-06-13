@@ -54,7 +54,7 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, scene::DirectionalLight::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     serial::BinaryReader reader(typeRegistry);
     ASSERT_TRUE(reader.BeginDocument(data).IsOk());

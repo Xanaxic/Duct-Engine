@@ -81,3 +81,25 @@ TEST(Allocator, BaseClassDescAllocationWorks) {
     ASSERT_TRUE(reportResult.IsOk());
     EXPECT_TRUE(reportResult.Unwrap().liveAllocations.empty());
 }
+
+TEST(Allocator, PoolAllocatorReportsRequestedSizeForPartialBlock) {
+    duct::memory::PoolAllocator allocator(64U, 2U);
+
+    void* allocation = allocator.Allocate(duct::memory::AllocationDesc{
+        16U,
+        alignof(std::max_align_t),
+        duct::memory::AllocationDomain::General,
+        "partial-pool",
+    });
+    ASSERT_TRUE(allocation != nullptr);
+    EXPECT_TRUE(allocator.GetAllocatedSize(allocation) == 16U);
+
+    auto reportResult = allocator.ReportLeaks();
+    ASSERT_TRUE(reportResult.IsOk());
+    const duct::memory::AllocationReport report = reportResult.Unwrap();
+    EXPECT_TRUE(report.totalCurrentBytes == 16U);
+    ASSERT_TRUE(report.liveAllocations.size() == 1U);
+    EXPECT_TRUE(report.liveAllocations[0].size == 16U);
+
+    allocator.Free(allocation);
+}

@@ -26,7 +26,7 @@ TEST(MeshRendererSerialization, MeshRendererBinaryRoundtrip) {
     duct::serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
-    auto blob = writer.EndDocument();
+    auto blob = writer.EndDocument().Unwrap();
     ASSERT_TRUE(!blob.empty());
 
     // Read
@@ -55,7 +55,7 @@ TEST(MeshRendererSerialization, MeshRendererCacheNotSerialized) {
     duct::serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&original, duct::scene::MeshRenderer::StaticTypeHash()).IsOk());
-    auto blob = writer.EndDocument();
+    auto blob = writer.EndDocument().Unwrap();
 
     duct::serial::BinaryReader reader(typeRegistry);
     ASSERT_TRUE(reader.BeginDocument(blob).IsOk());
@@ -197,7 +197,7 @@ TEST(MeshRendererSerialization, V1LoadRejected) {
     // Produce a valid BinaryWriter blob for an empty transform section.
     duct::serial::BinaryWriter transformWriter(typeRegistry);
     transformWriter.BeginDocument();
-    auto transformData = transformWriter.EndDocument();
+    auto transformData = transformWriter.EndDocument().Unwrap();
 
     // Craft a v1 file: header + valid transform blob, no MeshRenderer section.
     std::vector<std::byte> data;

@@ -41,7 +41,7 @@ auto MakeValidBlob(core::TypeRegistry& reg) -> std::vector<std::byte> {
     serial::BinaryWriter writer(reg);
     writer.BeginDocument();
     EXPECT_TRUE(writer.WriteObject(&obj, CsumTestData::StaticTypeHash()).IsOk());
-    auto blob = writer.EndDocument();
+    auto blob = writer.EndDocument().Unwrap();
     EXPECT_TRUE(!blob.empty());
     return blob;
 }

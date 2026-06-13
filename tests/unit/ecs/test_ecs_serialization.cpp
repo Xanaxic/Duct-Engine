@@ -42,7 +42,7 @@ TEST(EcsSerialization, EcsSerializationRoundTrip) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     ASSERT_TRUE(writer.WriteObject(&comp, PlayerData::StaticTypeHash()).IsOk());
-    auto data = writer.EndDocument();
+    auto data = writer.EndDocument().Unwrap();
 
     // Deserialize into a new component
     PlayerData restored;

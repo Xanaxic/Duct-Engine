@@ -112,8 +112,7 @@ auto ReadU64(std::span<const std::byte> data, std::size_t& offset) -> duct::Resu
     }
     std::uint64_t value = 0;
     for (int i = 0; i < 8; ++i) {
-        value |= static_cast<std::uint64_t>(data[offset + static_cast<std::size_t>(i)])
-                 << (i * 8);
+        value |= static_cast<std::uint64_t>(data[offset + static_cast<std::size_t>(i)]) << (i * 8);
     }
     offset += sizeof(std::uint64_t);
     return duct::Result<std::uint64_t>::Ok(value);
@@ -232,8 +231,8 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             "Entity missing SceneId during save; create entities through SceneWorld");
     }
     if (duplicateSceneId) {
-        return duct::Result<std::vector<std::byte>>::Err(
-            duct::ErrorCode::AlreadyExists, "Duplicate SceneEntityId during save");
+        return duct::Result<std::vector<std::byte>>::Err(duct::ErrorCode::AlreadyExists,
+                                                         "Duplicate SceneEntityId during save");
     }
 
     if (records.size() > std::numeric_limits<std::uint32_t>::max()) {
@@ -275,7 +274,12 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
                                                              std::string(writeRes.GetMessage()));
         }
     }
-    auto transformData = transformWriter.EndDocument();
+    auto transformDataResult = transformWriter.EndDocument();
+    if (transformDataResult.IsErr()) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            transformDataResult.GetError(), std::string(transformDataResult.GetMessage()));
+    }
+    auto transformData = std::move(transformDataResult).Unwrap();
     if (transformData.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::vector<std::byte>>::Err(
             duct::ErrorCode::InvalidData, "Transform section too large for scene save");
@@ -310,7 +314,12 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             }
         }
     }
-    auto meshData = meshWriter.EndDocument();
+    auto meshDataResult = meshWriter.EndDocument();
+    if (meshDataResult.IsErr()) {
+        return duct::Result<std::vector<std::byte>>::Err(meshDataResult.GetError(),
+                                                         std::string(meshDataResult.GetMessage()));
+    }
+    auto meshData = std::move(meshDataResult).Unwrap();
     if (meshData.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::vector<std::byte>>::Err(
             duct::ErrorCode::InvalidData, "MeshRenderer section too large for scene save");
@@ -346,7 +355,12 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             }
         }
     }
-    auto lightData = lightWriter.EndDocument();
+    auto lightDataResult = lightWriter.EndDocument();
+    if (lightDataResult.IsErr()) {
+        return duct::Result<std::vector<std::byte>>::Err(lightDataResult.GetError(),
+                                                         std::string(lightDataResult.GetMessage()));
+    }
+    auto lightData = std::move(lightDataResult).Unwrap();
     if (lightData.size() > std::numeric_limits<std::uint32_t>::max()) {
         return duct::Result<std::vector<std::byte>>::Err(
             duct::ErrorCode::InvalidData, "DirectionalLight section too large for scene save");

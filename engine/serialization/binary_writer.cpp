@@ -189,7 +189,7 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
     return duct::Result<void>::Ok();
 }
 
-auto BinaryWriter::EndDocument() -> std::vector<std::byte> {
+auto BinaryWriter::EndDocument() -> duct::Result<std::vector<std::byte>> {
     // Avoid potential alignment UB: impl_->buffer is std::vector<std::byte> (byte-aligned).
     BinaryHeader header{};
     header.magic = kBinaryMagic;
@@ -210,7 +210,8 @@ auto BinaryWriter::EndDocument() -> std::vector<std::byte> {
         if (name.length() > std::numeric_limits<std::uint16_t>::max()) {
             impl_->lastError =
                 duct::ErrorInfo{duct::ErrorCode::InvalidData, "Type name too long for u16"};
-            return {};
+            return duct::Result<std::vector<std::byte>>::Err(impl_->lastError->code,
+                                                             impl_->lastError->message);
         }
         WriteU16(static_cast<std::uint16_t>(name.length()));
         WriteBytes(name.data(), name.length());
@@ -245,7 +246,7 @@ auto BinaryWriter::EndDocument() -> std::vector<std::byte> {
         duct::core::Crc32(impl_->buffer.data() + headerEnd, impl_->buffer.size() - headerEnd);
     WriteU64(static_cast<std::uint64_t>(crc));
 
-    return std::move(impl_->buffer);
+    return duct::Result<std::vector<std::byte>>::Ok(std::move(impl_->buffer));
 }
 
 auto BinaryWriter::GetLastError() const -> std::optional<duct::ErrorInfo> {
