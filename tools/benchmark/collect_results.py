@@ -39,6 +39,7 @@ DEFAULT_EXPECTED_TARGETS: tuple[str, ...] = (
     "duct_bench_core_memory_allocator",
     "duct_bench_core_memory_scratch_allocator",
     "duct_bench_core_hash_string_id",
+    "duct_bench_core_identity_generational_pool",
     "duct_bench_core_reflection_metadata",
     "duct_bench_serialization_reflection_marshal",
 )

@@ -378,6 +378,26 @@
       "medianNsPerOp": 1.4456,
       "sampleCount": 7,
       "warmupCount": 100000
+    },
+    "core-identity-generational-pool/acquire/release": {
+      "medianNsPerOp": 11.784,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "core-identity-generational-pool/resolve": {
+      "medianNsPerOp": 9.38,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "core-identity-generational-pool/reuse-heavy cycle": {
+      "medianNsPerOp": 1746.8,
+      "sampleCount": 7,
+      "warmupCount": 200
+    },
+    "core-identity-generational-pool/stale resolve failure": {
+      "medianNsPerOp": 95.634,
+      "sampleCount": 7,
+      "warmupCount": 5000
     }
   },
   "thresholds": {

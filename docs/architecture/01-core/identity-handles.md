@@ -62,6 +62,22 @@ standards:
   `engine/serialization/serialization_schema.*` / `BinaryWriter::WriteObject` / `BinaryReader::ReadObject`
   默认路径拒绝它进入长期格式。该 codec 只允许通过显式 `Transient` / `TestOnly` schema kind 使用；
   scene/save/prefab 公共格式不得把 runtime `EntityHandle` 作为稳定引用。
+- `core::GenerationalIndex` / `core::GenerationalPool<T>` 是底层 runtime slot/generation primitive。
+  它使用 1-based public index，`{0,0}` 为空值；pool 只负责 owner registry 内部的 slot 复用、stale
+  检测和 generation exhaustion 报错，不替代现有 public handle 类型，不声明内部线程安全，不允许落盘。
+
+## Handle Audit: Generational Pool Reuse
+
+| Module | Existing handle | Invalid value | Owner registry | Can use primitive internally? | Public type migration default |
+|---|---|---|---|---|---|
+| ECS | `ecs::EntityHandle` | `{0,0}` | `ecs::World` / EnTT registry | 否；当前语义由 EnTT entity/version encoding 决定，pool 不应包住 EnTT public handle。 | No |
+| Resource | `resource::ResourceHandle<T>` | `{0,0}` | `resource::ResourceRegistry` | 可作为未来内部 slot/generation 存储复用点；仍需保留类型校验、path index、refcount/load state。 | No |
+| RHI | `rhi::*Handle` | `index == 0xFFFFFFFF` | `RHIDevice` backend registry | 部分 backend slot table 可借鉴 generation 规则，但 invalid encoding、retirement/fence 语义不同，不直接迁移 public handle。 | No |
+| Jobs | `jobs::JobCounter` | `index == 0` | `jobs::JobSystem` | 否；slot 回收受 task completion、failure propagation、owner-thread wait/pump 约束，且已有 mutex/condition-variable lifecycle。 | No |
+
+`GenerationalPool<T>` 的作用域是“底层 primitive”，不是“统一所有 handle 的薄 wrapper”。调用方仍必须通过
+对应 owner registry 查询；不得拆解 index/generation 直接访问对象，也不得把 pool index/generation 写入
+scene、resource、save、prefab 或任何长期格式。
 
 ## 计划目标
 

@@ -1,6 +1,7 @@
 add_library(duct_core STATIC
     identity/asset_id.h
     identity/artifact_id.h
+    identity/generational_pool.h
     identity/typed_guid.h
     core.cpp
     core.h
@@ -121,6 +122,7 @@ duct_target_precompiled_headers(duct_core)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     identity/asset_id.h
     identity/artifact_id.h
+    identity/generational_pool.h
     identity/typed_guid.h
     core.cpp
     core.h

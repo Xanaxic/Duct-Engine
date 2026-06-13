@@ -105,6 +105,16 @@ duct_add_gtest(duct_test_entity_handle
     LABELS unit
 )
 
+duct_add_gtest(duct_test_generational_pool
+    SOURCES test_generational_pool.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core"
+)
+target_compile_definitions(duct_test_generational_pool PRIVATE
+    DUCT_CORE_GENERATIONAL_POOL_TEST_ACCESS
+)
+
 duct_add_gtest(duct_test_asset_id
     SOURCES test_asset_id.cpp
     LIBS
