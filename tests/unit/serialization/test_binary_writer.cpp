@@ -121,6 +121,91 @@ TEST(BinaryWriter, EndDocumentHeader) {
     ASSERT_TRUE(header.flags == 0);
 }
 
+TEST(BinaryWriter, WriteObjectWithoutBeginReturnsErr) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    ASSERT_TRUE(SimpleComponent::RegisterReflection(refReg).IsOk());
+
+    SimpleComponent obj{1.0f};
+    serial::BinaryWriter writer(typeRegistry);
+
+    auto result = writer.WriteObject(&obj, SimpleComponent::StaticTypeHash());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+}
+
+TEST(BinaryWriter, EndDocumentWithoutBeginReturnsErr) {
+    core::TypeRegistry typeRegistry;
+    serial::BinaryWriter writer(typeRegistry);
+
+    auto result = writer.EndDocument();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+}
+
+TEST(BinaryWriter, EndDocumentTwiceReturnsErr) {
+    core::TypeRegistry typeRegistry;
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+
+    auto first = writer.EndDocument();
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+
+    auto second = writer.EndDocument();
+    ASSERT_TRUE(second.IsErr());
+    EXPECT_TRUE(second.GetError() == ErrorCode::InvalidData);
+}
+
+TEST(BinaryWriter, WriteAfterEndReturnsErr) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    ASSERT_TRUE(SimpleComponent::RegisterReflection(refReg).IsOk());
+
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.EndDocument().IsOk());
+
+    SimpleComponent obj{2.0f};
+    auto result = writer.WriteObject(&obj, SimpleComponent::StaticTypeHash());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+}
+
+TEST(BinaryWriter, ObjectPayloadLimitReturnsErrBeforeWritingBadSize) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    ASSERT_TRUE(SimpleComponent::RegisterReflection(refReg).IsOk());
+
+    serial::BinaryWriterLimits limits;
+    limits.maxObjectPayloadBytes = sizeof(float) - 1U;
+    serial::BinaryWriter writer(typeRegistry, limits);
+    writer.BeginDocument();
+
+    SimpleComponent obj{3.0f};
+    auto result = writer.WriteObject(&obj, SimpleComponent::StaticTypeHash());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+}
+
+TEST(BinaryWriter, ObjectCountLimitReturnsErrBeforeOverflow) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    ASSERT_TRUE(SimpleComponent::RegisterReflection(refReg).IsOk());
+
+    serial::BinaryWriterLimits limits;
+    limits.maxObjectCount = 1;
+    serial::BinaryWriter writer(typeRegistry, limits);
+    writer.BeginDocument();
+
+    SimpleComponent first{1.0f};
+    SimpleComponent second{2.0f};
+    ASSERT_TRUE(writer.WriteObject(&first, SimpleComponent::StaticTypeHash()).IsOk());
+
+    auto result = writer.WriteObject(&second, SimpleComponent::StaticTypeHash());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
+}
+
 TEST(BinaryWriter, WriteObjectRejectsTypeNamesThatCannotBeEncoded) {
     core::TypeRegistry typeRegistry;
     core::ComponentTypeDesc desc;

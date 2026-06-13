@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -26,9 +27,15 @@ struct BinaryHeader {
     std::byte reserved[20]{};
 };
 
+struct BinaryWriterLimits {
+    std::uint64_t maxObjectPayloadBytes = std::numeric_limits<std::uint32_t>::max();
+    std::uint32_t maxObjectCount = std::numeric_limits<std::uint32_t>::max();
+};
+
 class BinaryWriter {
   public:
     explicit BinaryWriter(duct::core::TypeRegistry& registry);
+    BinaryWriter(duct::core::TypeRegistry& registry, BinaryWriterLimits limits);
     ~BinaryWriter();
 
     void BeginDocument();

@@ -107,6 +107,40 @@ namespace {
     return false;
 }
 
+[[nodiscard]] auto IsOffsetTrivialCopyAllowed(duct::core::PropertyType type,
+                                              SerializationSchemaKind schemaKind) noexcept -> bool {
+    switch (type) {
+    case duct::core::PropertyType::Bool:
+    case duct::core::PropertyType::Int8:
+    case duct::core::PropertyType::Int16:
+    case duct::core::PropertyType::Int32:
+    case duct::core::PropertyType::Int64:
+    case duct::core::PropertyType::Uint8:
+    case duct::core::PropertyType::Uint16:
+    case duct::core::PropertyType::Uint32:
+    case duct::core::PropertyType::Uint64:
+    case duct::core::PropertyType::Float32:
+    case duct::core::PropertyType::Float64:
+        return true;
+    case duct::core::PropertyType::EntityHandle:
+        return !IsPersistentSchema(schemaKind);
+    case duct::core::PropertyType::Unknown:
+    case duct::core::PropertyType::String:
+    case duct::core::PropertyType::Float2:
+    case duct::core::PropertyType::Float3:
+    case duct::core::PropertyType::Float4:
+    case duct::core::PropertyType::Double2:
+    case duct::core::PropertyType::Double3:
+    case duct::core::PropertyType::Double4:
+    case duct::core::PropertyType::Quat:
+    case duct::core::PropertyType::ResourceHandle:
+    case duct::core::PropertyType::AssetId:
+    case duct::core::PropertyType::SceneEntityId:
+        return false;
+    }
+    return false;
+}
+
 [[nodiscard]] auto PropertyTypeName(duct::core::PropertyType type) noexcept -> std::string_view {
     switch (type) {
     case duct::core::PropertyType::Unknown:
@@ -218,6 +252,13 @@ auto ValidateSerializableProperty(const duct::core::ComponentTypeDesc& desc,
 
     switch (property.access.kind) {
     case duct::core::PropertyAccessKind::OffsetTrivialCopy:
+        if (!IsOffsetTrivialCopyAllowed(property.type, schemaKind)) {
+            std::string message = "OffsetTrivialCopy is not valid for PropertyType::";
+            message += PropertyTypeName(property.type);
+            message += "; use callback getter/setter access";
+            return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
+                                     message);
+        }
         break;
     case duct::core::PropertyAccessKind::Callback:
         if (property.access.getter == nullptr || property.access.setter == nullptr) {

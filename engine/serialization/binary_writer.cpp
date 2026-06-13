@@ -21,6 +21,12 @@
 namespace duct::serial {
 
 namespace {
+enum class DocumentState : std::uint8_t {
+    Idle,
+    Building,
+    Finalized,
+};
+
 template <typename T> auto AsVoidErr(const duct::Result<T>& r) -> duct::Result<void> {
     return duct::Result<void>::Err(r.GetError(), std::string(r.GetMessage()));
 }
@@ -80,16 +86,26 @@ auto WriteWithPropertyValue(const duct::core::PropertyInfo& prop, const void* ob
 class BinaryWriter::Impl {
   public:
     duct::core::TypeRegistry& registry;
+    BinaryWriterLimits limits;
     std::vector<std::byte> buffer;
     std::unordered_map<std::uint64_t, std::uint16_t> typeIndexMap;
     std::uint32_t objectCount = 0;
+    DocumentState state = DocumentState::Idle;
     std::optional<duct::ErrorInfo> lastError;
 
-    explicit Impl(duct::core::TypeRegistry& r) : registry(r) {}
+    Impl(duct::core::TypeRegistry& r, BinaryWriterLimits writerLimits)
+        : registry(r), limits(writerLimits) {}
+
+    void SetError(duct::ErrorCode code, std::string message) {
+        lastError = duct::ErrorInfo{code, std::move(message)};
+    }
 };
 
 BinaryWriter::BinaryWriter(duct::core::TypeRegistry& registry)
-    : impl_(std::make_unique<Impl>(registry)) {}
+    : BinaryWriter(registry, BinaryWriterLimits{}) {}
+
+BinaryWriter::BinaryWriter(duct::core::TypeRegistry& registry, BinaryWriterLimits limits)
+    : impl_(std::make_unique<Impl>(registry, limits)) {}
 
 BinaryWriter::~BinaryWriter() = default;
 
@@ -97,6 +113,7 @@ void BinaryWriter::BeginDocument() {
     impl_->buffer.clear();
     impl_->typeIndexMap.clear();
     impl_->objectCount = 0;
+    impl_->state = DocumentState::Building;
     impl_->lastError.reset();
     impl_->buffer.resize(sizeof(BinaryHeader), std::byte{0});
 }
@@ -130,9 +147,22 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash) -> du
 
 auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
                                SerializationSchemaKind schemaKind) -> duct::Result<void> {
+    if (impl_->state != DocumentState::Building) {
+        impl_->SetError(duct::ErrorCode::InvalidData,
+                        "WriteObject requires an active document; call BeginDocument first");
+        return duct::Result<void>::Err(impl_->lastError->code, impl_->lastError->message);
+    }
+
     if (object == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "WriteObject: object must not be null");
+    }
+
+    if (impl_->objectCount == std::numeric_limits<std::uint32_t>::max() ||
+        impl_->objectCount >= impl_->limits.maxObjectCount) {
+        impl_->SetError(duct::ErrorCode::InvalidData,
+                        "WriteObject: object count exceeds u32 format limit");
+        return duct::Result<void>::Err(impl_->lastError->code, impl_->lastError->message);
     }
 
     auto typeResult = impl_->registry.GetComponentType(typeHash);
@@ -178,7 +208,16 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
     }
 
     auto dataEnd = impl_->buffer.size();
-    auto dataSize = static_cast<std::uint32_t>(dataEnd - dataStart);
+    const auto payloadBytes = static_cast<std::uint64_t>(dataEnd - dataStart);
+    if (payloadBytes > std::numeric_limits<std::uint32_t>::max() ||
+        payloadBytes > impl_->limits.maxObjectPayloadBytes) {
+        impl_->buffer.resize(payloadStart);
+        impl_->SetError(duct::ErrorCode::InvalidData,
+                        "WriteObject: object payload exceeds u32 format limit");
+        return duct::Result<void>::Err(impl_->lastError->code, impl_->lastError->message);
+    }
+
+    auto dataSize = static_cast<std::uint32_t>(payloadBytes);
 
     impl_->buffer[dataSizePos] = static_cast<std::byte>(dataSize & 0xFF);
     impl_->buffer[dataSizePos + 1] = static_cast<std::byte>((dataSize >> 8) & 0xFF);
@@ -190,6 +229,13 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
 }
 
 auto BinaryWriter::EndDocument() -> duct::Result<std::vector<std::byte>> {
+    if (impl_->state != DocumentState::Building) {
+        impl_->SetError(duct::ErrorCode::InvalidData,
+                        "EndDocument requires an active document; call BeginDocument first");
+        return duct::Result<std::vector<std::byte>>::Err(impl_->lastError->code,
+                                                         impl_->lastError->message);
+    }
+
     // Avoid potential alignment UB: impl_->buffer is std::vector<std::byte> (byte-aligned).
     BinaryHeader header{};
     header.magic = kBinaryMagic;
@@ -246,6 +292,7 @@ auto BinaryWriter::EndDocument() -> duct::Result<std::vector<std::byte>> {
         duct::core::Crc32(impl_->buffer.data() + headerEnd, impl_->buffer.size() - headerEnd);
     WriteU64(static_cast<std::uint64_t>(crc));
 
+    impl_->state = DocumentState::Finalized;
     return duct::Result<std::vector<std::byte>>::Ok(std::move(impl_->buffer));
 }
 

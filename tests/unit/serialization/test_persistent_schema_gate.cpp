@@ -342,6 +342,32 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsUndersizedCodecStorage) {
     EXPECT_TRUE(std::string(result.GetMessage()).find("binary codec width") != std::string::npos);
 }
 
+TEST(PersistentSchemaGate, MalformedSchemaRejectsStringOffsetTrivialCopy) {
+    duct::core::ComponentTypeDesc desc;
+    desc.typeHash = duct::core::StableTypeHash("duct::test::StringOffsetTrivialCopy");
+    desc.typeName = "duct::test::StringOffsetTrivialCopy";
+    desc.hasStableTypeName = true;
+    desc.size = sizeof(std::string);
+    desc.alignment = alignof(std::string);
+    desc.properties.push_back({
+        .name = "name",
+        .offset = 0,
+        .size = sizeof(std::string),
+        .type = duct::core::PropertyType::String,
+        .hints = duct::core::PropertyHints::None,
+        .version = 1,
+        .access =
+            duct::core::PropertyAccessor{
+                .kind = duct::core::PropertyAccessKind::OffsetTrivialCopy,
+            },
+    });
+
+    const auto result = duct::serial::ValidateSerializationSchema(
+        desc, duct::serial::SerializationSchemaKind::Persistent);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(std::string(result.GetMessage()).find("OffsetTrivialCopy") != std::string::npos);
+}
+
 TEST(PersistentSchemaGate, MalformedSchemaRejectsOffsetOverflow) {
     duct::core::ComponentTypeDesc desc;
     desc.typeHash = duct::core::StableTypeHash("duct::test::OffsetOverflow");
