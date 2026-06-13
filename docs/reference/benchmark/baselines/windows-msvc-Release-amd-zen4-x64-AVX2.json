@@ -54,6 +54,41 @@
       "sampleCount": 7,
       "warmupCount": 100
     },
+    "core-config/registry lookup": {
+      "medianNsPerOp": 80.42,
+      "sampleCount": 7,
+      "warmupCount": 5000
+    },
+    "core-config/snapshot lookup by name": {
+      "medianNsPerOp": 81.998,
+      "sampleCount": 7,
+      "warmupCount": 5000
+    },
+    "core-config/snapshot typed get": {
+      "medianNsPerOp": 86.546,
+      "sampleCount": 7,
+      "warmupCount": 5000
+    },
+    "core-config/publish 100 cvars": {
+      "medianNsPerOp": 31415,
+      "sampleCount": 7,
+      "warmupCount": 50
+    },
+    "core-config/publish 1000 cvars": {
+      "medianNsPerOp": 398422,
+      "sampleCount": 7,
+      "warmupCount": 10
+    },
+    "core-config/publish 10000 cvars": {
+      "medianNsPerOp": 7546475,
+      "sampleCount": 7,
+      "warmupCount": 2
+    },
+    "core-config/publish 1000 string cvars": {
+      "medianNsPerOp": 356807,
+      "sampleCount": 7,
+      "warmupCount": 10
+    },
     "core-io-vfs/resolve one mount": {
       "medianNsPerOp": 42663.95,
       "sampleCount": 7,

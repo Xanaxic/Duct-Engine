@@ -84,6 +84,13 @@ duct_add_gtest(duct_test_cvar
     LABELS unit
 )
 
+duct_add_gtest(duct_test_cvar_snapshot
+    SOURCES test_cvar_snapshot.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core;concurrency"
+)
+
 duct_add_gtest(duct_test_vfs
     SOURCES test_vfs.cpp
     LIBS

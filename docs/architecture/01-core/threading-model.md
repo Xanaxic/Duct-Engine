@@ -44,6 +44,7 @@ standards:
 | JobSystem | `duct_jobs` / `engine/jobs/` 已落地，提供 `JobSystem` facade、job counter、`ParallelFor`、single-thread mode、`PumpMainThreadJobs()` 和 pinned main-thread job 支持。`ApplicationRuntimeState` 当前拥有并启动一个 `JobSystem`，scene preview culling 是第一个 runtime consumer。 | 不能声称 ECS Scheduler、parallel ECS buckets、worker-backed resource loading 或 independent render-thread ownership 已实现，也不能把 `std::async`、detached thread 或 ad hoc pool 当作 engine JobSystem。 |
 | ECS execution | ECS Scheduler 顺序版已落地（`duct_ecs` 的 `engine/ecs/scheduler.*`）：System 声明 access、scheduler 建 stage DAG、检测冲突/环、确定性分桶、**顺序执行**，并在 sync point 播放 multi-stream ECB。scene preview render path 注册并在 `Tick()` 内运行这些 system。**并行 OFF**：scheduler 不调 `ParallelFor`，`duct_ecs` 不依赖 `duct_jobs`。 | 不能声称 parallel ECS bucket 已实现，或 scheduler 用 worker 执行 system。multi-stream ECB 当前只用 owner stream 0。 |
 | Resource loading | 当前 runtime state 拥有 VFS、AssetRegistry、ResourceRegistry；异步加载线程 contract 仍未落地。 | 不能声称资源加载已运行在 workers 或 fiber 上。 |
+| CVar config | `duct::config::CVarRegistry` is owner-thread only; workers read immutable `CVarSnapshot` values acquired from `CVarSnapshotStore`. | 不能让 worker 直接读 live CVar 或缓存 `CVarBase&` / `CVar<T>&` across frames. |
 | Logging async sink | `duct::log::AsyncLogSink` owns a private worker thread for draining copied log entries to its wrapped sink. | 不能把 logging worker 当作 JobSystem worker、general task runner、resource async substrate, or detached fire-and-forget thread. |
 | GPU work | RHI device、GPUResourceBridge、render path 由 Application 拥有/借用；关闭路径使用 `WaitIdle()` 作为 v0 简化。 | 不能把 `WaitIdle()` 当作长期每帧释放策略。 |
 | Audio/Network/Physics | 模块线程模型是后续 contract。 | 不能声称已有 engine-owned audio/network/physics threads。 |
@@ -57,6 +58,7 @@ standards:
 | `EngineContext` | Main callback scope | Borrowed only | 只在 `Tick()`、`BuildFrameGraph()`、resize callback、`Shutdown()` 调用期间有效；不得缓存 context 指针。 |
 | Platform / Window / Input / Timer | Main | Main only | 事件和输入快照由 game loop 顺序更新。 |
 | JobSystem | Main owner; workers execute submitted jobs | Owner thread initializes, pumps main-thread jobs, waits at explicit sync points, and calls `Shutdown()` | Current runtime consumer is scene preview culling; worker jobs must not touch ECS/resource/RHI directly unless a module contract says so. |
+| CVar registry / snapshots | Registry owner thread; snapshots shared read-only | Registry register/unregister/set/load/save/build-snapshot are owner-thread only; workers acquire `std::shared_ptr<const CVarSnapshot>` and read copied values | Publish uses release semantics; acquire uses acquire semantics. `LoadConfigFromTOML()` commits startup snapshot values; later runtime `RequiresRestart` changes do not enter the active runtime snapshot. |
 | Logging facade / sinks | Caller-owned; async sink owns its worker | `Init` / `AddSink` / `Flush` / `Shutdown` are synchronized; sink implementations must copy entries crossing thread boundaries | `AsyncLogSink` drains through explicit `Flush` / `Shutdown`; `EmergencyFlush()` is the crash path and must not rely only on the worker. |
 | ECS World / SceneWorld | Main | Main only | scheduler 顺序执行已落地但仍单线程；parallel scheduler 之前不提供跨线程 component access contract。 |
 | RHI Device | Main in v0 | Access through Application/render path call sequence | 当前没有独立 Render 线程；GPU backend-private 对象仍只能通过 RHI API 管理。 |
@@ -110,7 +112,7 @@ These levels are design vocabulary, not automatic current implementation:
 | `TS_ReadOnly` | Any declared reader may read; owner writes only at sync points. | Planned ECS/resource snapshots. |
 | `TS_Atomic` | Access only through atomic operations or immutable snapshots. | Planned counters, flags, CVar snapshots. |
 | `TS_Mutex` | Access requires explicit guard ownership. | Planned registries/queues when lock-free is not suitable. |
-| `TS_Immutable` | Constructed once, then shared read-only. | Config/static cooked data candidates. |
+| `TS_Immutable` | Constructed once, then shared read-only. | `CVarSnapshot` values, config/static cooked data candidates. |
 
 ## Planned frame interaction
 
@@ -140,13 +142,15 @@ This planned diagram is valid only after ECS Scheduler and render-thread ownersh
 1. Do not wait while holding mutexes, registry write guards, ECS mutable views, or other owner-thread-only state.
 2. Do not pass borrowed `EngineContext` pointers across async boundaries.
 3. Do not store frame-local spans, pointers, command buffers, or transient allocator memory in jobs or persistent objects.
-4. Logging async sinks must copy owned log-entry data before enqueue; they must not retain borrowed
+4. Workers must read config through an acquired immutable `CVarSnapshot`; they must not call
+   `CVarRegistry` or retain live `CVarBase&` / `CVar<T>&`.
+5. Logging async sinks must copy owned log-entry data before enqueue; they must not retain borrowed
    `LogEntry::category` / `file` pointers across the worker boundary.
-5. Do not modify ECS structure during system execution; planned mutation goes through ECB sync points.
-6. Do not call Vulkan/RHI backend-private APIs from workers unless the relevant RHI document explicitly defines external synchronization.
-7. Do not let audio realtime callbacks allocate, lock, perform blocking I/O, or call general engine services.
-8. Do not let network or physics threads write gameplay/ECS state directly; they hand off snapshots/events to the owner domain.
-9. GPU resource destruction requires fence/timeline retirement or v0 shutdown `WaitIdle()` as defined by `foundation-lifetime.md`.
+6. Do not modify ECS structure during system execution; planned mutation goes through ECB sync points.
+7. Do not call Vulkan/RHI backend-private APIs from workers unless the relevant RHI document explicitly defines external synchronization.
+8. Do not let audio realtime callbacks allocate, lock, perform blocking I/O, or call general engine services.
+9. Do not let network or physics threads write gameplay/ECS state directly; they hand off snapshots/events to the owner domain.
+10. GPU resource destruction requires fence/timeline retirement or v0 shutdown `WaitIdle()` as defined by `foundation-lifetime.md`.
 
 ## 反模式
 
@@ -155,6 +159,7 @@ This planned diagram is valid only after ECS Scheduler and render-thread ownersh
 | 把 JobSystem v0 当作完整 scheduler | 会误导资源、ECS、render path 并发设计。 | 区分当前 `duct_jobs` substrate / Application ownership 与未来 ECS Scheduler、resource async、render-thread contracts。 |
 | 将 current sequential ECB 称为 parallel/thread-local ECB | 当前代码没有 scheduler metadata 和 worker ownership。 | 只把 parallel ECB 描述为 `ecs-scheduler.md` 的目标 contract。 |
 | 在 async job 中缓存 `EngineContext` 或其中服务指针 | `EngineContext` 是 borrowed callback view，不延长生命周期。 | 保存 owner registry 能验证的 handle/cache，并声明失效策略。 |
+| Worker 直接读 live CVar registry | live registry owns mutable pointers and unregisters on CVar destruction; references can race or dangle. | Main/owner publishes `CVarSnapshot`; workers acquire and read immutable copied values. |
 | 把 logging async worker 当作通用后台线程 | 它只服务一个 sink 的 copied log queue，shutdown/error reporting contract 与 JobSystem 不同。 | 需要通用并发时使用/扩展 JobSystem 或对应模块 contract。 |
 | 用 `std::thread` 临时补一个 subsystem worker | 绕过 JobSystem shutdown、diagnostics、deterministic test mode。 | 先实现或计划 JobSystem 前置能力。 |
 | Worker 直接创建/销毁 GPU backend object | 破坏 RHI/GPU bridge ownership and retirement rules。 | 通过 render/upload owner 域提交。 |

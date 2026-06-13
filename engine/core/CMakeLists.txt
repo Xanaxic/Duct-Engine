@@ -83,8 +83,11 @@ add_library(duct_core STATIC
     log/log_ring_buffer.h
     log/log_sinks.cpp
     log/log_sinks.h
+    config/cvar_flags.h
     config/cvar.h
     config/cvar.cpp
+    config/cvar_snapshot.h
+    config/cvar_snapshot.cpp
     config/engine_config.h
     config/engine_config.cpp
     profiler/profiler.h
@@ -215,8 +218,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     log/log_ring_buffer.h
     log/log_sinks.cpp
     log/log_sinks.h
+    config/cvar_flags.h
     config/cvar.h
     config/cvar.cpp
+    config/cvar_snapshot.h
+    config/cvar_snapshot.cpp
     config/engine_config.h
     config/engine_config.cpp
     profiler/profiler.h

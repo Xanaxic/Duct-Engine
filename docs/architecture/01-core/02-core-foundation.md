@@ -48,7 +48,7 @@ execution are split into dedicated docs so this file stays readable.
 | I/O | VFS path/mount/read helpers used by resource and tooling paths. 当前 VFS 是 owner-thread v0，无内部同步，默认只读。 |
 | Logging | Explicit `Result<void>` lifecycle (`Init` / `AddSink` / `Flush` / `Shutdown`), non-throwing file sink factory, observable health counters, emergency console-only pre-init writes, fixed-size ring buffer, and owned-worker async sink. |
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |
-| Config | Engine config and simple CVar support. |
+| Config | Engine config, owner-thread live CVar registry, immutable CVar snapshots, and publish/acquire snapshot store. |
 
 ## Not In Core v0
 
@@ -89,7 +89,7 @@ execution are split into dedicated docs so this file stays readable.
 | `duct::vfs` | Mount and read helpers for runtime/tool file access. |
 | `duct::log` | Category/level/sink basics, `LogConfig`, `LogHealth`, `LogRingBuffer`, `AsyncLogSink`, emergency flush. |
 | `duct::profiler` | Profiling init/shutdown/frame/scope wrapper API. |
-| `duct::config` | Engine config and CVar primitives. |
+| `duct::config` | Engine config, CVar primitives, `CVarSnapshot`, and `CVarSnapshotStore`. |
 
 ## Split Documents
 
@@ -226,6 +226,26 @@ Core logging no longer treats initialization failure as an implicit console-only
 - `AsyncLogSink` owns its worker thread, copies entries before enqueue, exposes lost-count, and
   reports queue-full drops through `Result` instead of silently discarding logs.
 
+## Config Snapshot Contract
+
+Core config now separates mutable live CVars from worker-readable runtime values:
+
+- `CVarRegistry` is owner-thread only. Register, unregister, lookup, iteration, load/save, and
+  snapshot build are live-registry operations and must not be called from workers.
+- `CVarSnapshot` is an immutable value copy. It owns CVar names and string values and stores no
+  `CVarBase*`, `CVarBase&`, `std::string_view`, or pointer into the live registry.
+- Snapshot values support `int`, `float`, `bool`, `std::string`, and `duct::math::float4`.
+- `CVarSnapshotStore::PublishFromRegistry()` is the frame-boundary handoff path. Publish uses
+  release semantics and `Acquire()` uses acquire semantics through shared snapshot ownership.
+- Workers may read an acquired `std::shared_ptr<const CVarSnapshot>` without locking and without
+  touching the live registry.
+- `ReadOnly` CVars still reject `Set`.
+- `LoadConfigFromTOML()` is the owner-thread config/startup commit path. It updates both the live
+  value and the restart-stable value used by snapshots.
+- Runtime `RequiresRestart` changes through `Set` / `SetFromString` update the live/persistent
+  value for save paths, but the current runtime snapshot continues publishing the restart-stable
+  value captured at construction/startup config load.
+
 ## 设计决策
 
 | 决策 | 理由 |
@@ -234,6 +254,7 @@ Core logging no longer treats initialization failure as an implicit console-only
 | Identity lives in Core | Resource, Scene, Save, Editor, and tools need stable UUID values without depending on one another. |
 | JobSystem is split out | The old doc described a future fiber scheduler as if it already existed. |
 | Lifetime is split out | Ownership/shutdown vocabulary is cross-cutting and should not be buried in math/memory docs. |
+| CVar snapshots split worker reads from live registry | Owner-thread registry APIs can preserve lifetime and mutation rules while workers read immutable copied values. |
 
 ## 被依赖
 
