@@ -44,6 +44,26 @@ DUCT_PROPERTY(id, "ID")
 DUCT_PROPERTY(weight, "Weight")
 DUCT_REFLECT_END()
 
+struct MathFloat2Component {
+    math::float2 uv{};
+
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(MathFloat2Component, "tests::MathFloat2Component")
+DUCT_PROPERTY(uv, "UV")
+DUCT_REFLECT_END()
+
+struct MathFloat4Component {
+    math::float4 color{};
+
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(MathFloat4Component, "tests::MathFloat4Component")
+DUCT_PROPERTY(color, "Color")
+DUCT_REFLECT_END()
+
 struct StableMacroComponent {
     int value = 7;
 
@@ -122,6 +142,27 @@ DUCT_BASE_CLASS(BaseComponent)
 DUCT_PROPERTY(derivedValue, "Derived Value")
 DUCT_REFLECT_END()
 
+struct ShadowBaseComponent {
+    int value = 1;
+
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN(ShadowBaseComponent)
+DUCT_PROPERTY(value, "Base Value")
+DUCT_REFLECT_END()
+
+struct ShadowDerivedComponent : ShadowBaseComponent {
+    int value = 2;
+
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN(ShadowDerivedComponent)
+DUCT_BASE_CLASS(ShadowBaseComponent)
+DUCT_PROPERTY(value, "Derived Value")
+DUCT_REFLECT_END()
+
 // ── Tests ──
 
 // Test 1: Explicit registration succeeds
@@ -188,7 +229,9 @@ TEST(ReflectionMacros, DeducePropertyType) {
     ASSERT_TRUE(DeducePropertyType<double>() == core::PropertyType::Float64);
     ASSERT_TRUE(DeducePropertyType<std::string>() == core::PropertyType::String);
     ASSERT_TRUE(DeducePropertyType<ecs::EntityHandle>() == core::PropertyType::EntityHandle);
+    ASSERT_TRUE(DeducePropertyType<math::float2>() == core::PropertyType::Float2);
     ASSERT_TRUE(DeducePropertyType<math::float3>() == core::PropertyType::Float3);
+    ASSERT_TRUE(DeducePropertyType<math::float4>() == core::PropertyType::Float4);
     ASSERT_TRUE(DeducePropertyType<math::Quat>() == core::PropertyType::Quat);
     ASSERT_TRUE(DeducePropertyType<core::AssetId>() == core::PropertyType::AssetId);
 }
@@ -278,6 +321,41 @@ TEST(ReflectionMacros, BaseClassInheritance) {
 
     ASSERT_TRUE(desc.properties[1].name == "derivedValue");
     ASSERT_TRUE(desc.properties[1].offset == derivedOffset);
+}
+
+TEST(ReflectionMacros, MathFloat2AndFloat4PropertiesRegister) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry registry(typeRegistry);
+
+    ASSERT_TRUE(MathFloat2Component::RegisterReflection(registry).IsOk());
+    ASSERT_TRUE(MathFloat4Component::RegisterReflection(registry).IsOk());
+
+    auto float2Type = registry.GetType(MathFloat2Component::StaticTypeHash());
+    ASSERT_TRUE(float2Type.IsOk());
+    const auto& float2Desc = float2Type.Unwrap().get();
+
+    ASSERT_TRUE(float2Desc.properties.size() == 1);
+    EXPECT_TRUE(float2Desc.properties[0].name == "uv");
+    EXPECT_TRUE(float2Desc.properties[0].type == core::PropertyType::Float2);
+    EXPECT_TRUE(float2Desc.properties[0].access.kind == core::PropertyAccessKind::Callback);
+
+    auto float4Type = registry.GetType(MathFloat4Component::StaticTypeHash());
+    ASSERT_TRUE(float4Type.IsOk());
+    const auto& float4Desc = float4Type.Unwrap().get();
+
+    ASSERT_TRUE(float4Desc.properties.size() == 1);
+    EXPECT_TRUE(float4Desc.properties[0].name == "color");
+    EXPECT_TRUE(float4Desc.properties[0].type == core::PropertyType::Float4);
+    EXPECT_TRUE(float4Desc.properties[0].access.kind == core::PropertyAccessKind::Callback);
+}
+
+TEST(ReflectionMacros, BaseMergeRejectsDuplicatePropertyName) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry registry(typeRegistry);
+
+    auto result = ShadowDerivedComponent::RegisterReflection(registry);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
 }
 
 // Test 9: DUCT_VERSION sets property version

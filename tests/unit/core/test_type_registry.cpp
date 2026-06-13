@@ -145,6 +145,101 @@ TEST(TypeRegistry, RegisterWithProperties) {
     EXPECT_TRUE(type.properties[1].typeHash == 9992);
 }
 
+TEST(TypeRegistry, RejectsDuplicatePropertyName) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9101, "DuplicatePropertyName");
+    desc.properties.push_back(PropertyInfo{
+        .name = "value",
+        .offset = 0,
+        .size = sizeof(std::uint32_t),
+    });
+    desc.properties.push_back(PropertyInfo{
+        .name = "value",
+        .offset = sizeof(std::uint32_t),
+        .size = sizeof(std::uint32_t),
+    });
+
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::AlreadyExists);
+}
+
+TEST(TypeRegistry, RejectsEmptyPropertyName) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9102, "EmptyPropertyName");
+    desc.properties.push_back(PropertyInfo{
+        .name = "",
+        .offset = 0,
+        .size = sizeof(std::uint32_t),
+    });
+
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(TypeRegistry, RejectsZeroPropertyVersion) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9103, "ZeroPropertyVersion");
+    desc.properties.push_back(PropertyInfo{
+        .name = "value",
+        .offset = 0,
+        .size = sizeof(std::uint32_t),
+        .version = 0,
+    });
+
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(TypeRegistry, RejectsPropertyStorageOutsideComponent) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9104, "PropertyOutsideComponent", 8, 4);
+    desc.properties.push_back(PropertyInfo{
+        .name = "value",
+        .offset = 4,
+        .size = 8,
+    });
+
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(TypeRegistry, RejectsPropertyStorageOffsetOverflow) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9105, "PropertyOffsetOverflow", 8, 4);
+    desc.properties.push_back(PropertyInfo{
+        .name = "value",
+        .offset = static_cast<std::size_t>(-1),
+        .size = 2,
+    });
+
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(TypeRegistry, RejectsOverlappingPropertyStorage) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9106, "OverlappingProperties", 16, 4);
+    desc.properties.push_back(PropertyInfo{
+        .name = "first",
+        .offset = 0,
+        .size = 8,
+    });
+    desc.properties.push_back(PropertyInfo{
+        .name = "second",
+        .offset = 4,
+        .size = 8,
+    });
+
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
 // Test 10: Clear() removes all registered types
 TEST(TypeRegistry, Clear) {
     TypeRegistry reg;

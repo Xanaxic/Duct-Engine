@@ -6,7 +6,9 @@
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/quat.h"
+#include "engine/core/math/vec2.h"
 #include "engine/core/math/vec3.h"
+#include "engine/core/math/vec4.h"
 #include "engine/core/reflection/type_registry.h"
 
 #include <cstdint>
@@ -196,8 +198,16 @@ constexpr auto DeducePropertyType<duct::core::SceneEntityId>() -> duct::core::Pr
     return duct::core::PropertyType::SceneEntityId;
 }
 
+template <> constexpr auto DeducePropertyType<duct::math::float2>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Float2;
+}
+
 template <> constexpr auto DeducePropertyType<duct::math::float3>() -> duct::core::PropertyType {
     return duct::core::PropertyType::Float3;
+}
+
+template <> constexpr auto DeducePropertyType<duct::math::float4>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::Float4;
 }
 
 template <> constexpr auto DeducePropertyType<duct::math::Quat>() -> duct::core::PropertyType {

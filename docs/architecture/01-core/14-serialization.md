@@ -79,6 +79,8 @@ struct PropertyInfo {
 - `OffsetTrivialCopy`：只允许 bool / int / uint / float 这类固定宽度标量；`EntityHandle` 仅允许 transient/test schema。
 - `Callback`：用于 `std::string`、math POD、`AssetId`、`SceneEntityId`、`ResourceRef<T>` 的 AssetId bridge，以及其他非平凡字段。
 
+`TypeRegistry::RegisterComponent()` 是 property 集合级不变量入口。它必须拒绝空 property name、同一 component 内重复 name、version 0、size 0、offset/size 越界或溢出，以及任意 property storage range overlap。`DUCT_BASE_CLASS` 合并 base properties 后如果出现同名 property，也必须在注册入口返回显式错误。
+
 手写 `PropertyInfo` 不能把 `String`、math POD、`AssetId`、`SceneEntityId` 或未来容器伪装成 `OffsetTrivialCopy`；schema gate 必须在写入前拒绝。
 
 ---
@@ -253,9 +255,12 @@ Serialization follows the repo-wide `Result<T>` rule:
 - missing component type returns `Err(ComponentTypeNotFound)`;
 - stored/local type identity mismatch returns `Err(InvalidData)`;
 - old checksum format / unsupported binary format returns `Err(SchemaVersionMismatch)` or `Err(InvalidData)` depending on the failure;
-- corrupted object payload returns `Err(InvalidData)` without applying partial property writes.
+- corrupted object payload returns `Err(InvalidData)` before applying property writes;
+- callback setter failure during the apply phase returns `Err(InvalidData)` and does not advance the reader object cursor, but properties applied earlier in that same object may remain changed on the target object.
 
 No serialization path should silently substitute defaults for a failed document/object read. Defaults are only valid for schema evolution fields that are newer than the stored object version and were never read from the payload.
+
+Callers that need transactional object load must pass a staging object, call `ReadObject()` on the staging object, and commit it to live state only after `Ok`. Generic reader-side rollback is not part of v0 because reflected objects can contain non-trivial fields and callback setters with side effects.
 
 ---
 

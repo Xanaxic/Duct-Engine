@@ -7,8 +7,66 @@
 #include <string>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace duct::core {
+
+namespace {
+
+struct PropertyStorageRange {
+    std::size_t offset = 0;
+    std::size_t size = 0;
+};
+
+[[nodiscard]] auto RangesOverlap(const PropertyStorageRange& lhs,
+                                 const PropertyStorageRange& rhs) noexcept -> bool {
+    const auto lhsEnd = lhs.offset + lhs.size;
+    const auto rhsEnd = rhs.offset + rhs.size;
+    return lhs.offset < rhsEnd && rhs.offset < lhsEnd;
+}
+
+[[nodiscard]] auto ValidateComponentProperties(const ComponentTypeDesc& desc) -> Result<void> {
+    std::unordered_set<std::string> propertyNames;
+    std::vector<PropertyStorageRange> ranges;
+    ranges.reserve(desc.properties.size());
+
+    for (const auto& property : desc.properties) {
+        if (property.name.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData, "property name must not be empty");
+        }
+        if (!propertyNames.insert(property.name).second) {
+            return Result<void>::Err(ErrorCode::AlreadyExists, "duplicate property name");
+        }
+        if (property.version == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "property version must be greater than 0");
+        }
+        if (property.size == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "property size must be greater than 0");
+        }
+        if (property.offset > desc.size || property.size > desc.size - property.offset) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "property storage extends beyond component size");
+        }
+
+        const PropertyStorageRange current{
+            .offset = property.offset,
+            .size = property.size,
+        };
+        for (const auto& existing : ranges) {
+            if (RangesOverlap(current, existing)) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "property storage ranges must not overlap");
+            }
+        }
+        ranges.push_back(current);
+    }
+
+    return Result<void>::Ok();
+}
+
+} // namespace
 
 auto PropertyInfo::HasHint(PropertyHints hint) const noexcept -> bool {
     return (hints & hint) == hint;
@@ -106,6 +164,11 @@ auto TypeRegistry::RegisterComponent(ComponentTypeDesc desc) -> Result<void> {
     }
     if (desc.alignment == 0) {
         return Result<void>::Err(ErrorCode::InvalidData, "alignment must be greater than 0");
+    }
+
+    auto propertyResult = ValidateComponentProperties(desc);
+    if (propertyResult.IsErr()) {
+        return propertyResult;
     }
 
     // Check for duplicate typeHash

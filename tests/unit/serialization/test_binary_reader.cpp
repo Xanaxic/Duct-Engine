@@ -69,6 +69,7 @@ struct IntAndStringData {
 namespace {
 
 constexpr std::uint64_t kCallbackAccessTypeHash = 0x43414C4C4241434BULL;
+constexpr std::uint64_t kFailingCallbackAccessTypeHash = 0x4641494C43414C4CULL;
 constexpr std::uint64_t kIntAndStringTypeHash = 0x494E54535452494EULL;
 
 auto GetCallbackValue(const void* object, void* outValue) -> Result<void> {
@@ -111,6 +112,13 @@ auto SetCallbackText(void* object, const void* value) -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto FailCallbackTextSetter(void* object, const void* value) -> Result<void> {
+    if (object == nullptr || value == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "callback text setter received null");
+    }
+    return Result<void>::Err(ErrorCode::InvalidData, "intentional callback setter failure");
+}
+
 auto MakeCallbackAccessDesc() -> core::ComponentTypeDesc {
     core::ComponentTypeDesc desc;
     desc.typeHash = kCallbackAccessTypeHash;
@@ -146,6 +154,14 @@ auto MakeCallbackAccessDesc() -> core::ComponentTypeDesc {
                 .setter = &SetCallbackText,
             },
     });
+    return desc;
+}
+
+auto MakeFailingCallbackAccessDesc() -> core::ComponentTypeDesc {
+    auto desc = MakeCallbackAccessDesc();
+    desc.typeHash = kFailingCallbackAccessTypeHash;
+    desc.typeName = "duct::test::FailingCallbackAccessData";
+    desc.properties[1].access.setter = &FailCallbackTextSetter;
     return desc;
 }
 
@@ -597,6 +613,39 @@ TEST(BinaryReader, CallbackSetterRoundTripUsesAccessors) {
     EXPECT_EQ(restored.text, "callback text");
     EXPECT_EQ(restored.textSetterCount, 1);
     EXPECT_EQ(restored.cachedTextLength, restored.text.size());
+}
+
+TEST(BinaryReader, CallbackSetterFailureLeavesTargetPartiallyAppliedAndCursorUnadvanced) {
+    core::TypeRegistry typeRegistry;
+    ASSERT_TRUE(typeRegistry.RegisterComponent(MakeFailingCallbackAccessDesc()).IsOk());
+
+    CallbackAccessData original;
+    original.value = 21;
+    original.text = "setter failure";
+
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&original, kFailingCallbackAccessTypeHash).IsOk());
+    auto data = writer.EndDocument().Unwrap();
+
+    serial::BinaryReader reader(typeRegistry);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+
+    CallbackAccessData restored;
+    restored.value = -1;
+    restored.cachedDouble = -2;
+    restored.text = "unchanged";
+    auto result = reader.ReadObject(&restored, kFailingCallbackAccessTypeHash);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_EQ(restored.value, 21);
+    EXPECT_EQ(restored.valueSetterCount, 1);
+    EXPECT_EQ(restored.cachedDouble, 42);
+    EXPECT_EQ(restored.text, "unchanged");
+    EXPECT_EQ(restored.textSetterCount, 0);
+    EXPECT_EQ(restored.cachedTextLength, 0U);
+    EXPECT_FALSE(reader.HasReadAllObjects());
 }
 
 TEST(BinaryReader, StringLengthCannotReadPastObjectPayload) {
