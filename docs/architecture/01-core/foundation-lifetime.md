@@ -143,6 +143,22 @@ written to persistent formats).
 | `PoolAllocator` | Constructed and owned by the subsystem that needs fixed-block pools. | Owner's destructor or explicit `Shutdown()` handles cleanup; pool memory must not be accessed after the owning subsystem shuts down. |
 | Tool-domain allocator | Tool executable / CLI entry point. | Tool allocations **do not enter the runtime shutdown contract**. The runtime's leak gate does not observe Tool-domain allocations made by out-of-process tool executables. |
 
+Allocator-aware STL adapters (`StlAllocatorAdapter<T>` and the `DomainVector` /
+`DomainUnorderedMap` factories) are borrowed views over an `Allocator`; they never own or extend
+the allocator owner's lifetime. Containers using these adapters must be destroyed before the
+allocator owner is destroyed. The adapter stores an allocator liveness token and must fail loudly if
+allocation or deallocation is attempted after the owner is gone; it must not silently fall back to
+`GetDefaultAllocator()` or to `AllocationDomain::General`.
+
+Usable adapter construction requires an explicit `AllocationDomain` and static-lifetime debug
+label. A default-constructed adapter exists only to satisfy standard allocator requirements and is
+an invalid sentinel. It is not a usable allocation policy.
+
+Direct standard-container swap propagates the adapter policy between containers so swapped storage
+continues to be released through its original allocator owner. `SwapDomainContainers()` is reserved
+for code that requires a loud failure when the two containers do not already share the same
+allocator/domain/debug policy.
+
 ### §3.3 — Leak Reporting: ReportLeaks() / Shutdown() Shape
 
 - The explicit `ReportLeaks()` method on `DefaultAllocator`, `LinearAllocator`,

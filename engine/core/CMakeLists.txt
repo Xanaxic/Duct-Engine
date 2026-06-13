@@ -63,6 +63,7 @@ add_library(duct_core STATIC
     memory/allocation_desc.h
     memory/allocation_report.h
     memory/allocator.h
+    memory/allocator_adapter.h
     memory/checked_math.h
     memory/default_allocator.h
     memory/default_allocator.cpp
@@ -184,6 +185,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     memory/allocation_desc.h
     memory/allocation_report.h
     memory/allocator.h
+    memory/allocator_adapter.h
     memory/checked_math.h
     memory/default_allocator.h
     memory/default_allocator.cpp

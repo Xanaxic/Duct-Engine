@@ -39,7 +39,7 @@ execution are split into dedicated docs so this file stays readable.
 | Area | Current contract |
 |---|---|
 | Math | Vectors, matrices, quaternions, geometry, intersections, projection, color, RNG/noise, BVH helpers. |
-| Memory | Default, linear, pool, and scratch allocator primitives with explicit ownership. Allocation domain taxonomy, allocation records, leak reporting, `AllocationDesc`, and Fatal OOM/alignment policy are implemented for core allocators — see `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`. |
+| Memory | Default, linear, pool, and scratch allocator primitives with explicit ownership. Allocation domain taxonomy, allocation records, leak reporting, `AllocationDesc`, allocator-aware STL adapter aliases/factories, and Fatal OOM/alignment policy are implemented for core allocators — see `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`. |
 | Error | `Result<T>`, `Result<void>`, `ErrorCode`, assert/verify helpers. |
 | Identity | `Guid`, `AssetId`, `EntityHandle` value types and stable UUID parsing/formatting. |
 | Hash | Stable type hash, runtime string-id interning, SHA-256, and CRC helpers. |
@@ -78,7 +78,7 @@ execution are split into dedicated docs so this file stays readable.
 | Namespace/area | Examples |
 |---|---|
 | `duct::math` | `float2/3/4`, `mat3/4`, `Quat`, `Transform`, geometry/intersection helpers. |
-| `duct::memory` | `Allocator`, `DefaultAllocator`, `LinearAllocator`, `PoolAllocator`, `ScratchAllocator`, `ScratchScope`. |
+| `duct::memory` | `Allocator`, `DefaultAllocator`, `LinearAllocator`, `PoolAllocator`, `ScratchAllocator`, `ScratchScope`, `StlAllocatorAdapter<T>`, `DomainVector<T>`, `DomainUnorderedMap<K, V>`. |
 | `duct::core` identity | `Guid`, `AssetId`, `AssetIdHash`, entity handle values. |
 | `duct::core` error | `Result<T>`, `ErrorCode`, assert/verify utilities. |
 | `duct::core` hash | `StableTypeHash`, `StringId`, `StringInterner`, SHA-256, CRC helpers. |
@@ -132,6 +132,13 @@ contract summary:
   runtime-only diagnostic text: do not serialize it, persist it, or treat it as identity (see
   `identity-handles.md §序列化边界`). B5 provides `StringId` / `StringInterner` as the runtime
   utility for future debug-label interning, but B1 allocation records are not migrated here.
+- **Allocator-aware STL containers:** `StlAllocatorAdapter<T>` bridges standard containers into
+  the core allocator domain/record contract. Usable adapters and factories require an explicit
+  `AllocationDomain` and static-lifetime debug label. A default-constructed adapter is an invalid
+  sentinel and must fail loudly if used to allocate; it never falls back to `GetDefaultAllocator()`
+  or implicit `General`. Direct standard-container swap propagates the adapter policy so unequal
+  allocator swaps remain defined; `SwapDomainContainers()` is the stricter helper for call sites
+  that require the two containers to keep the same allocator/domain/debug policy.
 
 ## Runtime String Interning
 

@@ -398,6 +398,36 @@
       "medianNsPerOp": 95.634,
       "sampleCount": 7,
       "warmupCount": 5000
+    },
+    "core-memory-allocator-adapter/std vector reserve/push/clear": {
+      "medianNsPerOp": 104.29,
+      "sampleCount": 7,
+      "warmupCount": 2000
+    },
+    "core-memory-allocator-adapter/adapter vector reserve/push/clear": {
+      "medianNsPerOp": 177.955,
+      "sampleCount": 7,
+      "warmupCount": 2000
+    },
+    "core-memory-allocator-adapter/adapter unordered_map insert/erase": {
+      "medianNsPerOp": 19359.5,
+      "sampleCount": 7,
+      "warmupCount": 200
+    },
+    "core-memory-allocator-adapter/adapter allocate/free 64B": {
+      "medianNsPerOp": 134.058,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "core-memory-allocator-adapter/adapter allocate/free 4KiB": {
+      "medianNsPerOp": 124.085,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "core-memory-allocator-adapter/adapter vector destruction/free": {
+      "medianNsPerOp": 437.14,
+      "sampleCount": 7,
+      "warmupCount": 1000
     }
   },
   "thresholds": {

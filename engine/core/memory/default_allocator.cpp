@@ -59,7 +59,8 @@ void* DefaultAllocator::Allocate(const AllocationDesc& desc) {
         Fatal("DefaultAllocator", "alignment must be power of two");
     }
 
-    void* allocation = AllocateAligned(std::max<std::size_t>(size, 1U), alignment);
+    const std::size_t systemAlignment = std::max<std::size_t>(alignment, alignof(void*));
+    void* allocation = AllocateAligned(std::max<std::size_t>(size, 1U), systemAlignment);
     if (allocation == nullptr) {
         Fatal("DefaultAllocator", "Allocate failed");
     }

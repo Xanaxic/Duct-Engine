@@ -49,6 +49,13 @@ duct_add_gtest(duct_test_allocator_report
     LABELS "unit;core;memory-safety"
 )
 
+duct_add_gtest(duct_test_memory_allocator_adapter
+    SOURCES test_memory_allocator_adapter.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core;memory-safety"
+)
+
 duct_add_gtest(duct_test_scratch_allocator
     SOURCES test_scratch_allocator.cpp
     LIBS
