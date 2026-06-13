@@ -5,14 +5,21 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <string>
+#include <utility>
 
 TEST(Log, MigratedCases) {
     const std::string testLogPath = "duct_engine_test.log";
 
-    duct::log::Shutdown();
-    duct::log::Init();
+    (void)duct::log::Shutdown();
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = true,
+                                 .enableFileSink = false,
+                                 .filePath = "",
+                                 .truncateFile = false})
+                    .IsOk());
     duct::log::SetLevel(duct::log::Level::Verbose);
-    duct::log::AddSink(std::make_unique<duct::log::FileSink>(testLogPath, true));
+    auto fileSink = duct::log::FileSink::Create(testLogPath, true);
+    ASSERT_TRUE(fileSink.IsOk()) << fileSink.GetMessage();
+    ASSERT_TRUE(duct::log::AddSink(std::move(fileSink).Unwrap()).IsOk());
 
     const duct::log::Category coreCategory{"Core", duct::log::Level::Verbose};
 
@@ -21,8 +28,8 @@ TEST(Log, MigratedCases) {
     DUCT_LOG_INFO(coreCategory, "Hidden %d", 1);
     DUCT_LOG_WARN(coreCategory, "Visible %d", 2);
 
-    duct::log::Flush();
-    duct::log::Shutdown();
+    ASSERT_TRUE(duct::log::Flush().IsOk());
+    ASSERT_TRUE(duct::log::Shutdown().IsOk());
 
     std::ifstream stream(testLogPath);
     EXPECT_TRUE(stream.is_open());
@@ -39,10 +46,16 @@ TEST(Log, MigratedCases) {
 TEST(Log, CapturesCallSiteLocation) {
     const std::string testLogPath = "duct_engine_test_location.log";
 
-    duct::log::Shutdown();
-    duct::log::Init();
+    (void)duct::log::Shutdown();
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = true,
+                                 .enableFileSink = false,
+                                 .filePath = "",
+                                 .truncateFile = false})
+                    .IsOk());
     duct::log::SetLevel(duct::log::Level::Verbose);
-    duct::log::AddSink(std::make_unique<duct::log::FileSink>(testLogPath, true));
+    auto fileSink = duct::log::FileSink::Create(testLogPath, true);
+    ASSERT_TRUE(fileSink.IsOk()) << fileSink.GetMessage();
+    ASSERT_TRUE(duct::log::AddSink(std::move(fileSink).Unwrap()).IsOk());
 
     const duct::log::Category coreCategory{"Core", duct::log::Level::Verbose};
 
@@ -51,8 +64,8 @@ TEST(Log, CapturesCallSiteLocation) {
     // Direct Write path carries no location and must not emit a "(file:line)" suffix.
     duct::log::Write(duct::log::Level::Info, coreCategory, "WithoutLocation");
 
-    duct::log::Flush();
-    duct::log::Shutdown();
+    ASSERT_TRUE(duct::log::Flush().IsOk());
+    ASSERT_TRUE(duct::log::Shutdown().IsOk());
 
     std::ifstream stream(testLogPath);
     EXPECT_TRUE(stream.is_open());

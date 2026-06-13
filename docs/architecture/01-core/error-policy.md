@@ -48,7 +48,7 @@ standards:
 
 **动作**：
 1. `duct::Fatal("Module", "message")` — 永不返回
-2. 刷新所有日志 Sink（确保最后一条 Fatal 写入磁盘）
+2. 调用 logging emergency flush 同步刷新 Sink（确保最后一条 Fatal 写入磁盘；不得只依赖 async worker）
 3. 捕获符号化调用栈
 4. 生成 Minidump (Windows) / Core Dump (Linux)
 5. 若平台允许，弹出错误对话框（SDL MessageBox）
@@ -428,6 +428,23 @@ void AssertFailed(const char* condition, const char* message,
 | Level 2 Warning | `duct::log::Level::Warn` | `DUCT_LOG_WARN` |
 | Level 3 Info | `duct::log::Level::Info` | `DUCT_LOG_INFO` |
 | Level 3 Debug | `duct::log::Level::Debug` | `DUCT_LOG_DEBUG` |
+
+### Logging failure contract
+
+Logging is part of the Core error boundary and must not hide its own failures:
+
+- `duct::log::Init`, `AddSink`, `Flush`, `EmergencyFlush`, and `Shutdown` return `Result<void>`.
+- `FileSink::Create` returns `Err` on open failure; it must not throw and must not silently switch to
+  console-only logging.
+- `Write` / `WriteAt` remain `void`, but sink write failures increment observable health counters and
+  are returned by the next `Flush` / `Shutdown`.
+- A log call before explicit `Init` may use the emergency console-only path so diagnostics are not
+  lost, but this state is exposed through `LogHealth::implicitConsoleOnly` and does not attempt file
+  sink creation.
+- Async queue-full behavior is an explicit policy. `DropNewest` increments lost-count and returns
+  `Err` from the sink write; no async sink may silently drop log entries.
+- Fatal/crash handling must call `EmergencyFlush()` so queued async entries are drained by the caller
+  path instead of relying solely on the async worker.
 
 ### 结构化日志
 

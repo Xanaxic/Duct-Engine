@@ -293,7 +293,11 @@ auto RunTexturedQuadIntegration() -> int {
                 fragSpirv.size());
 
     // ── Initialize logging ──────────────────────────────────────────
-    duct::log::Init();
+    auto logInitResult = duct::log::Init();
+    if (logInitResult.IsErr()) {
+        PrintResultError("log::Init", logInitResult);
+        return 1;
+    }
     duct::log::SetLevel(duct::log::Level::Info);
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "Textured quad integration test starting...");
 
@@ -308,7 +312,7 @@ auto RunTexturedQuadIntegration() -> int {
         const char* sdlError = SDL_GetError();
         std::printf("[SKIP] Platform::Create failed. SDL video driver=%s SDL_GetError=%s\n",
                     sdlDriver ? sdlDriver : "(null)", sdlError ? sdlError : "(null)");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
 
@@ -326,7 +330,7 @@ auto RunTexturedQuadIntegration() -> int {
         const char* sdlError = SDL_GetError();
         std::printf("[SKIP] CreateWindow failed. SDL_GetError=%s\n",
                     sdlError ? sdlError : "(null)");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
 
@@ -342,7 +346,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -350,7 +354,7 @@ auto RunTexturedQuadIntegration() -> int {
 
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -362,7 +366,7 @@ auto RunTexturedQuadIntegration() -> int {
         std::printf("[FAIL] Swapchain query failed: %.*s\n",
                     static_cast<int>(swapchainResult.GetMessage().size()),
                     swapchainResult.GetMessage().data());
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
@@ -380,7 +384,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto vertShaderResult = device->CreateShaderModule(vertDesc);
     if (vertShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (vertex)", vertShaderResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto vertShader = vertShaderResult.Unwrap();
@@ -392,7 +396,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto fragShaderResult = device->CreateShaderModule(fragDesc);
     if (fragShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (fragment)", fragShaderResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto fragShader = fragShaderResult.Unwrap();
@@ -403,7 +407,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
     if (bridgeResult.IsErr()) {
         PrintResultError("GPUResourceBridge::Create", bridgeResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto bridge = std::move(bridgeResult).Unwrap();
@@ -439,7 +443,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto texResult = device->CreateTexture(texDesc);
     if (texResult.IsErr()) {
         PrintResultError("CreateTexture", texResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto textureHandle = texResult.Unwrap();
@@ -456,7 +460,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto uploadResult = bridge->UploadTexture2D(uploadReq);
     if (uploadResult.IsErr()) {
         PrintResultError("UploadTexture2D", uploadResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -473,7 +477,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto samplerResult = device->CreateSampler(samplerDesc);
     if (samplerResult.IsErr()) {
         PrintResultError("CreateSampler", samplerResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto samplerHandle = samplerResult.Unwrap();
@@ -494,7 +498,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto layoutResult = device->CreateDescriptorLayout(layoutDesc);
     if (layoutResult.IsErr()) {
         PrintResultError("CreateDescriptorLayout", layoutResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto descriptorLayoutHandle = layoutResult.Unwrap();
@@ -505,7 +509,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto setResult = device->AllocateDescriptorSet(descriptorLayoutHandle);
     if (setResult.IsErr()) {
         PrintResultError("AllocateDescriptorSet", setResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto descriptorSetHandle = setResult.Unwrap();
@@ -524,7 +528,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto updateResult = device->UpdateDescriptorSet(writes);
     if (updateResult.IsErr()) {
         PrintResultError("UpdateDescriptorSet", updateResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -539,7 +543,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto pipelineLayoutResult = device->CreatePipelineLayout(pipelineLayoutDesc);
     if (pipelineLayoutResult.IsErr()) {
         PrintResultError("CreatePipelineLayout", pipelineLayoutResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto pipelineLayoutHandle = pipelineLayoutResult.Unwrap();
@@ -578,7 +582,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto pipelineResult = device->CreateGraphicsPipeline(pipelineDesc);
     if (pipelineResult.IsErr()) {
         PrintResultError("CreateGraphicsPipeline", pipelineResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto pipelineHandle = pipelineResult.Unwrap();
@@ -610,7 +614,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto vbResult = device->CreateBuffer(vbDesc);
     if (vbResult.IsErr()) {
         PrintResultError("CreateBuffer (vertex)", vbResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto vbHandle = vbResult.Unwrap();
@@ -619,7 +623,7 @@ auto RunTexturedQuadIntegration() -> int {
     auto writeVBResult = device->WriteBuffer(vbHandle, 0, vertexBytes);
     if (writeVBResult.IsErr()) {
         PrintResultError("WriteBuffer (vertex)", writeVBResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -661,7 +665,7 @@ auto RunTexturedQuadIntegration() -> int {
         if (cmdListResult.IsErr()) {
             PrintResultError("BeginCommandList", cmdListResult);
             device->AbortFrame();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
         auto* cmdList = cmdListResult.Unwrap();
@@ -671,7 +675,7 @@ auto RunTexturedQuadIntegration() -> int {
         if (recBegin.IsErr()) {
             PrintResultError("CommandList::Begin", recBegin);
             device->AbortFrame();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -727,7 +731,7 @@ auto RunTexturedQuadIntegration() -> int {
         if (compileResult.IsErr()) {
             PrintResultError("FrameGraph::Compile", compileResult);
             device->AbortFrame();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -735,7 +739,7 @@ auto RunTexturedQuadIntegration() -> int {
         if (executeResult.IsErr()) {
             PrintResultError("FrameGraph::Execute", executeResult);
             device->AbortFrame();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -744,7 +748,7 @@ auto RunTexturedQuadIntegration() -> int {
         if (recEnd.IsErr()) {
             PrintResultError("CommandList::End", recEnd);
             device->AbortFrame();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -752,7 +756,7 @@ auto RunTexturedQuadIntegration() -> int {
         auto submitResult = device->SubmitAndPresent(*cmdList);
         if (submitResult.IsErr()) {
             PrintResultError("SubmitAndPresent", submitResult);
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -778,7 +782,7 @@ auto RunTexturedQuadIntegration() -> int {
     device.reset();
     // Window and Platform destructors handle cleanup.
 
-    duct::log::Shutdown();
+    (void)duct::log::Shutdown();
 
     if (skipped) {
         std::printf("[SKIP] Textured quad rendered %d/%d frames before environment "
@@ -827,7 +831,11 @@ auto RunGpuRetirementIntegration() -> int {
     auto vertSpirv = std::move(vertSpirvResult).Unwrap();
     auto fragSpirv = std::move(fragSpirvResult).Unwrap();
 
-    duct::log::Init();
+    auto logInitResult = duct::log::Init();
+    if (logInitResult.IsErr()) {
+        PrintResultError("log::Init", logInitResult);
+        return 1;
+    }
     duct::log::SetLevel(duct::log::Level::Info);
 
     duct::platform::PlatformInitDesc platformDesc;
@@ -836,7 +844,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto platformResult = duct::platform::Platform::Create(platformDesc);
     if (platformResult.IsErr()) {
         PrintResultError("Platform::Create", platformResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto platform = std::move(platformResult).Unwrap();
@@ -850,7 +858,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto windowResult = platform.CreateWindow(windowDesc);
     if (windowResult.IsErr()) {
         PrintResultError("Platform::CreateWindow", windowResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto window = std::move(windowResult).Unwrap();
@@ -862,7 +870,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto device = std::move(deviceResult).Unwrap();
@@ -870,7 +878,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto swapchainResult = device->GetSwapchain();
     if (swapchainResult.IsErr()) {
         PrintResultError("GetSwapchain", swapchainResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
@@ -885,7 +893,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto vertShaderResult = device->CreateShaderModule(vertDesc);
     if (vertShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (vertex)", vertShaderResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto vertShader = vertShaderResult.Unwrap();
@@ -897,7 +905,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto fragShaderResult = device->CreateShaderModule(fragDesc);
     if (fragShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (fragment)", fragShaderResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto fragShader = fragShaderResult.Unwrap();
@@ -905,7 +913,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
     if (bridgeResult.IsErr()) {
         PrintResultError("GPUResourceBridge::Create", bridgeResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto bridge = std::move(bridgeResult).Unwrap();
@@ -935,7 +943,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto textureAResult = device->CreateTexture(texDesc);
     if (textureAResult.IsErr()) {
         PrintResultError("CreateTexture (A)", textureAResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto textureA = textureAResult.Unwrap();
@@ -948,7 +956,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto uploadResult = bridge->UploadTexture2D(uploadReq);
     if (uploadResult.IsErr()) {
         PrintResultError("UploadTexture2D (A)", uploadResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -962,7 +970,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto samplerAResult = device->CreateSampler(samplerDesc);
     if (samplerAResult.IsErr()) {
         PrintResultError("CreateSampler (A)", samplerAResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto samplerA = samplerAResult.Unwrap();
@@ -980,7 +988,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto descriptorLayoutResult = device->CreateDescriptorLayout(layoutDesc);
     if (descriptorLayoutResult.IsErr()) {
         PrintResultError("CreateDescriptorLayout", descriptorLayoutResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto descriptorLayout = descriptorLayoutResult.Unwrap();
@@ -988,7 +996,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto descriptorSetResult = device->AllocateDescriptorSet(descriptorLayout);
     if (descriptorSetResult.IsErr()) {
         PrintResultError("AllocateDescriptorSet", descriptorSetResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto descriptorSet = descriptorSetResult.Unwrap();
@@ -1003,7 +1011,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto updateResult = device->UpdateDescriptorSet(writes);
     if (updateResult.IsErr()) {
         PrintResultError("UpdateDescriptorSet (A)", updateResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -1014,7 +1022,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto pipelineLayoutResult = device->CreatePipelineLayout(pipelineLayoutDesc);
     if (pipelineLayoutResult.IsErr()) {
         PrintResultError("CreatePipelineLayout", pipelineLayoutResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto pipelineLayout = pipelineLayoutResult.Unwrap();
@@ -1048,18 +1056,14 @@ auto RunGpuRetirementIntegration() -> int {
     auto pipelineResult = device->CreateGraphicsPipeline(pipelineDesc);
     if (pipelineResult.IsErr()) {
         PrintResultError("CreateGraphicsPipeline", pipelineResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto pipelineHandle = pipelineResult.Unwrap();
 
     constexpr std::array<float, 24> quadVertices{
-        -1.0f, 1.0f,  0.0f, 0.0f,
-        1.0f,  1.0f,  1.0f, 0.0f,
-        1.0f,  -1.0f, 1.0f, 1.0f,
-        -1.0f, 1.0f,  0.0f, 0.0f,
-        1.0f,  -1.0f, 1.0f, 1.0f,
-        -1.0f, -1.0f, 0.0f, 1.0f,
+        -1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f,  1.0f, 0.0f, 1.0f,  -1.0f, 1.0f, 1.0f,
+        -1.0f, 1.0f, 0.0f, 0.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, -1.0f, 0.0f, 1.0f,
     };
 
     duct::rhi::BufferDesc vbDesc{};
@@ -1072,7 +1076,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto vbAResult = device->CreateBuffer(vbDesc);
     if (vbAResult.IsErr()) {
         PrintResultError("CreateBuffer (A)", vbAResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto vbA = vbAResult.Unwrap();
@@ -1080,7 +1084,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto writeVBResult = device->WriteBuffer(vbA, 0, vertexBytes);
     if (writeVBResult.IsErr()) {
         PrintResultError("WriteBuffer (A)", writeVBResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -1191,7 +1195,7 @@ auto RunGpuRetirementIntegration() -> int {
     auto frameOneResult = renderTexturedFrame();
     if (frameOneResult.IsErr()) {
         PrintResultError("Render frame 1", frameOneResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -1206,53 +1210,53 @@ auto RunGpuRetirementIntegration() -> int {
     auto oldBufferInfo = device->GetBufferInfo(vbA);
     if (oldBufferInfo.IsOk()) {
         std::printf("[FAIL] DestroyBuffer did not invalidate the old handle immediately.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     auto oldTextureInfo = device->GetTextureInfo(textureA);
     if (oldTextureInfo.IsOk()) {
         std::printf("[FAIL] DestroyTexture did not invalidate the old handle immediately.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     auto vbBResult = device->CreateBuffer(vbDesc);
     if (vbBResult.IsErr()) {
         PrintResultError("CreateBuffer (B)", vbBResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto vbB = vbBResult.Unwrap();
     if (vbB.index == retiredBufferIndex) {
         std::printf("[FAIL] Buffer index was reused before fence retirement.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     auto textureBResult = device->CreateTexture(texDesc);
     if (textureBResult.IsErr()) {
         PrintResultError("CreateTexture (B)", textureBResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto textureB = textureBResult.Unwrap();
     if (textureB.index == retiredTextureIndex) {
         std::printf("[FAIL] Texture index was reused before fence retirement.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     auto samplerBResult = device->CreateSampler(samplerDesc);
     if (samplerBResult.IsErr()) {
         PrintResultError("CreateSampler (B)", samplerBResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto samplerB = samplerBResult.Unwrap();
     if (samplerB.index == retiredSamplerIndex) {
         std::printf("[FAIL] Sampler index was reused before fence retirement.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -1266,74 +1270,77 @@ auto RunGpuRetirementIntegration() -> int {
     auto invalidSamplerUpdate = device->UpdateDescriptorSet(invalidWrites);
     if (invalidSamplerUpdate.IsOk()) {
         std::printf("[FAIL] DestroySampler did not invalidate the old handle immediately.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     auto frameTwoResult = clearFrame({0.0f, 0.0f, 0.2f, 1.0f});
     if (frameTwoResult.IsErr()) {
         PrintResultError("Clear frame 2", frameTwoResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     auto beginFrameThree = device->BeginFrame();
     if (beginFrameThree.IsErr()) {
         PrintResultError("BeginFrame (frame 3)", beginFrameThree);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     auto vbCResult = device->CreateBuffer(vbDesc);
     if (vbCResult.IsErr()) {
         PrintResultError("CreateBuffer (C)", vbCResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto vbC = vbCResult.Unwrap();
     if (vbC.index != retiredBufferIndex) {
-        std::printf("[FAIL] Retired buffer index was not returned to the free list after fence flush.\n");
-        duct::log::Shutdown();
+        std::printf(
+            "[FAIL] Retired buffer index was not returned to the free list after fence flush.\n");
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     auto textureCResult = device->CreateTexture(texDesc);
     if (textureCResult.IsErr()) {
         PrintResultError("CreateTexture (C)", textureCResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto textureC = textureCResult.Unwrap();
     if (textureC.index != retiredTextureIndex) {
-        std::printf("[FAIL] Retired texture index was not returned to the free list after fence flush.\n");
-        duct::log::Shutdown();
+        std::printf(
+            "[FAIL] Retired texture index was not returned to the free list after fence flush.\n");
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     auto samplerCResult = device->CreateSampler(samplerDesc);
     if (samplerCResult.IsErr()) {
         PrintResultError("CreateSampler (C)", samplerCResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto samplerC = samplerCResult.Unwrap();
     if (samplerC.index != retiredSamplerIndex) {
-        std::printf("[FAIL] Retired sampler index was not returned to the free list after fence flush.\n");
-        duct::log::Shutdown();
+        std::printf(
+            "[FAIL] Retired sampler index was not returned to the free list after fence flush.\n");
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     auto frameThreeResult = device->ClearAndPresent({0.0f, 0.2f, 0.0f, 1.0f});
     if (frameThreeResult.IsErr()) {
         PrintResultError("Clear frame 3", frameThreeResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
     device->WaitIdle();
     bridge.reset();
     device.reset();
-    duct::log::Shutdown();
+    (void)duct::log::Shutdown();
 
     std::printf("[OK] GPU retirement integration test passed.\n");
     return 0;

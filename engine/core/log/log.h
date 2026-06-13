@@ -1,7 +1,11 @@
 #pragma once
 
+#include "engine/core/error/error_code.h"
+#include "engine/core/error/result.h"
+
 #include <cstdint>
 #include <memory>
+#include <string>
 
 namespace duct::log {
 
@@ -21,6 +25,27 @@ struct Category {
 
 class LogSink;
 
+struct LogConfig {
+    bool enableConsoleSink = true;
+    bool enableFileSink = true;
+    const char* filePath = "duct_engine.log";
+    bool truncateFile = false;
+};
+
+struct LogHealth {
+    bool initialized = false;
+    bool implicitConsoleOnly = false;
+    std::uint64_t implicitConsoleOnlyWriteCount = 0;
+    std::uint64_t sinkWriteFailureCount = 0;
+    std::uint64_t sinkFlushFailureCount = 0;
+    std::uint64_t lostEntryCount = 0;
+    bool hasError = false;
+    ErrorCode firstErrorCode = ErrorCode::Unknown;
+    ErrorCode lastErrorCode = ErrorCode::Unknown;
+    std::string firstErrorMessage{};
+    std::string lastErrorMessage{};
+};
+
 [[nodiscard]] const char* ToString(Level level) noexcept;
 
 void Write(Level level, const Category& category, const char* format, ...);
@@ -28,37 +53,40 @@ void Write(Level level, const Category& category, const char* format, ...);
 // route through this so each entry records where it was emitted.
 void WriteAt(Level level, const Category& category, const char* file, int line, const char* format,
              ...);
-void Init();
-void Shutdown();
+[[nodiscard]] Result<void> Init(const LogConfig& config = {});
+[[nodiscard]] Result<void> Shutdown();
 void SetLevel(Level level);
 void SetCategoryLevel(const char* categoryName, Level level);
-void AddSink(std::unique_ptr<LogSink> sink);
-void Flush();
+[[nodiscard]] Result<void> AddSink(std::unique_ptr<LogSink> sink);
+[[nodiscard]] Result<void> Flush();
+[[nodiscard]] Result<void> EmergencyFlush();
+[[nodiscard]] LogHealth GetHealth();
 
 } // namespace duct::log
 
-// NOLINTBEGIN(cppcoreguidelines-macro-usage) -- reason: logging macros are intentional; function wrappers cannot capture __FILE__/__LINE__ at call site
+// NOLINTBEGIN(cppcoreguidelines-macro-usage) -- reason: logging macros are intentional; function
+// wrappers cannot capture __FILE__/__LINE__ at call site
 #define DUCT_LOG_VERBOSE(category, formatText, ...)                                                \
-    ::duct::log::WriteAt(::duct::log::Level::Verbose, category, __FILE__, __LINE__,                 \
+    ::duct::log::WriteAt(::duct::log::Level::Verbose, category, __FILE__, __LINE__,                \
                          formatText __VA_OPT__(, ) __VA_ARGS__)
 
 #define DUCT_LOG_DEBUG(category, formatText, ...)                                                  \
-    ::duct::log::WriteAt(::duct::log::Level::Debug, category, __FILE__, __LINE__,                   \
+    ::duct::log::WriteAt(::duct::log::Level::Debug, category, __FILE__, __LINE__,                  \
                          formatText __VA_OPT__(, ) __VA_ARGS__)
 
 #define DUCT_LOG_INFO(category, formatText, ...)                                                   \
-    ::duct::log::WriteAt(::duct::log::Level::Info, category, __FILE__, __LINE__,                    \
+    ::duct::log::WriteAt(::duct::log::Level::Info, category, __FILE__, __LINE__,                   \
                          formatText __VA_OPT__(, ) __VA_ARGS__)
 
 #define DUCT_LOG_WARN(category, formatText, ...)                                                   \
-    ::duct::log::WriteAt(::duct::log::Level::Warn, category, __FILE__, __LINE__,                    \
+    ::duct::log::WriteAt(::duct::log::Level::Warn, category, __FILE__, __LINE__,                   \
                          formatText __VA_OPT__(, ) __VA_ARGS__)
 
 #define DUCT_LOG_ERROR(category, formatText, ...)                                                  \
-    ::duct::log::WriteAt(::duct::log::Level::Error, category, __FILE__, __LINE__,                   \
+    ::duct::log::WriteAt(::duct::log::Level::Error, category, __FILE__, __LINE__,                  \
                          formatText __VA_OPT__(, ) __VA_ARGS__)
 
 #define DUCT_LOG_FATAL(category, formatText, ...)                                                  \
-    ::duct::log::WriteAt(::duct::log::Level::Fatal, category, __FILE__, __LINE__,                   \
+    ::duct::log::WriteAt(::duct::log::Level::Fatal, category, __FILE__, __LINE__,                  \
                          formatText __VA_OPT__(, ) __VA_ARGS__)
 // NOLINTEND(cppcoreguidelines-macro-usage)

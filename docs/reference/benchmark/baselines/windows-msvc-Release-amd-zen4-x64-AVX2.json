@@ -79,6 +79,31 @@
       "sampleCount": 7,
       "warmupCount": 20
     },
+    "core-log/facade write null sink": {
+      "medianNsPerOp": 262.66,
+      "sampleCount": 7,
+      "warmupCount": 5000
+    },
+    "core-log/ring buffer push": {
+      "medianNsPerOp": 95.76,
+      "sampleCount": 7,
+      "warmupCount": 5000
+    },
+    "core-log/async enqueue and flush": {
+      "medianNsPerOp": 230.675,
+      "sampleCount": 7,
+      "warmupCount": 2000
+    },
+    "core-log/async shutdown drain": {
+      "medianNsPerOp": 316.135,
+      "sampleCount": 7,
+      "warmupCount": 2000
+    },
+    "core-log/async drop newest full queue": {
+      "medianNsPerOp": 155.37,
+      "sampleCount": 7,
+      "warmupCount": 1000
+    },
     "core-memory/default alloc/free": {
       "medianNsPerOp": 78.109,
       "sampleCount": 7,

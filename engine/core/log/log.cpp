@@ -1,5 +1,6 @@
 #include "log.h"
 
+#include "engine/core/error/error_code.h"
 #include "log_sinks.h"
 
 #include <algorithm>
@@ -28,6 +29,12 @@ Level gGlobalLevel =
 std::unordered_map<std::string, Level> gCategoryLevels;
 std::vector<std::unique_ptr<LogSink>> gSinks;
 bool gInitialized = false;
+bool gImplicitConsoleOnly = false;
+LogHealth gHealth;
+bool gHasPendingFailure = false;
+ErrorCode gPendingFailureCode = ErrorCode::Unknown;
+std::string gPendingFailureMessage;
+ConsoleSink gEmergencyConsoleSink;
 
 std::string VFormatMessage(const char* format, va_list args) {
     va_list argsCopy;
@@ -57,14 +64,74 @@ bool ShouldWrite(Level level, const Category& category) {
     return level >= minLevel;
 }
 
-void EnsureInitialized() {
-    if (gInitialized) {
+void ResetSessionHealth() {
+    gHealth = LogHealth{};
+    gHasPendingFailure = false;
+    gPendingFailureCode = ErrorCode::Unknown;
+    gPendingFailureMessage.clear();
+}
+
+void RecordError(ErrorCode code, std::string message) {
+    if (!gHealth.hasError) {
+        gHealth.hasError = true;
+        gHealth.firstErrorCode = code;
+        gHealth.firstErrorMessage = message;
+    }
+
+    gHealth.lastErrorCode = code;
+    gHealth.lastErrorMessage = message;
+    gHasPendingFailure = true;
+    gPendingFailureCode = code;
+    gPendingFailureMessage = std::move(message);
+}
+
+void RecordFailure(const Result<void>& result, bool flushFailure) {
+    if (result.IsOk()) {
         return;
     }
 
-    gSinks.emplace_back(std::make_unique<ConsoleSink>());
-    gSinks.emplace_back(std::make_unique<FileSink>());
-    gInitialized = true;
+    if (flushFailure) {
+        ++gHealth.sinkFlushFailureCount;
+    } else {
+        ++gHealth.sinkWriteFailureCount;
+    }
+    RecordError(result.GetError(), std::string{result.GetMessage()});
+}
+
+Result<void> TakePendingFailure() {
+    if (!gHasPendingFailure) {
+        return Result<void>::Ok();
+    }
+
+    gHasPendingFailure = false;
+    return Result<void>::Err(gPendingFailureCode, gPendingFailureMessage);
+}
+
+void MarkImplicitConsoleOnly() {
+    gImplicitConsoleOnly = true;
+    gHealth.implicitConsoleOnly = true;
+    ++gHealth.implicitConsoleOnlyWriteCount;
+}
+
+void SyncHealthState() {
+    gHealth.initialized = gInitialized;
+    gHealth.implicitConsoleOnly = gImplicitConsoleOnly;
+    std::uint64_t lostCount = 0;
+    for (const auto& sink : gSinks) {
+        lostCount += sink->LostCount();
+    }
+    gHealth.lostEntryCount = lostCount;
+}
+
+Result<void> FlushSinks(bool emergency) {
+    for (const auto& sink : gSinks) {
+        auto result = emergency ? sink->EmergencyFlush() : sink->Flush();
+        if (result.IsErr()) {
+            const bool isFlushFailure = sink->LastFailureSource() == LogSinkFailureSource::Flush;
+            RecordFailure(result, isFlushFailure);
+        }
+    }
+    return TakePendingFailure();
 }
 
 void WriteEntry(Level level, const Category& category, const char* file, int line,
@@ -72,7 +139,6 @@ void WriteEntry(Level level, const Category& category, const char* file, int lin
     const std::string message = VFormatMessage(format, args);
 
     std::scoped_lock lock(gLoggerMutex);
-    EnsureInitialized();
 
     if (!ShouldWrite(level, category)) {
         return;
@@ -86,9 +152,24 @@ void WriteEntry(Level level, const Category& category, const char* file, int lin
         .file = file,
         .line = line,
     };
-    for (const auto& sink : gSinks) {
-        sink->Write(entry);
+
+    if (!gInitialized) {
+        MarkImplicitConsoleOnly();
+        auto result = gEmergencyConsoleSink.Write(entry);
+        if (result.IsErr()) {
+            RecordFailure(result, false);
+        }
+        SyncHealthState();
+        return;
     }
+
+    for (const auto& sink : gSinks) {
+        auto result = sink->Write(entry);
+        if (result.IsErr()) {
+            RecordFailure(result, false);
+        }
+    }
+    SyncHealthState();
 }
 
 } // namespace
@@ -126,19 +207,57 @@ void WriteAt(Level level, const Category& category, const char* file, int line, 
     va_end(args);
 }
 
-void Init() {
+Result<void> Init(const LogConfig& config) {
     std::scoped_lock lock(gLoggerMutex);
-    EnsureInitialized();
+    if (gInitialized) {
+        SyncHealthState();
+        return Result<void>::Ok();
+    }
+
+    ResetSessionHealth();
+    gImplicitConsoleOnly = false;
+
+    if (config.enableConsoleSink) {
+        gSinks.emplace_back(std::make_unique<ConsoleSink>());
+    }
+
+    if (config.enableFileSink) {
+        auto fileSink = FileSink::Create(config.filePath, config.truncateFile);
+        if (fileSink.IsErr()) {
+            gSinks.clear();
+            RecordError(fileSink.GetError(), std::string{fileSink.GetMessage()});
+            SyncHealthState();
+            return TakePendingFailure();
+        }
+        gSinks.emplace_back(std::move(fileSink).Unwrap());
+    }
+
+    gInitialized = true;
+    gImplicitConsoleOnly = false;
+    SyncHealthState();
+    return Result<void>::Ok();
 }
 
-void Shutdown() {
+Result<void> Shutdown() {
     std::scoped_lock lock(gLoggerMutex);
-    for (const auto& sink : gSinks) {
-        sink->Flush();
+    auto result = FlushSinks(false);
+    if (!gInitialized && gImplicitConsoleOnly) {
+        auto emergencyResult = gEmergencyConsoleSink.Flush();
+        RecordFailure(emergencyResult, true);
+        auto pendingResult = TakePendingFailure();
+        if (result.IsOk()) {
+            result = pendingResult;
+        }
     }
     gSinks.clear();
     gCategoryLevels.clear();
     gInitialized = false;
+    gImplicitConsoleOnly = false;
+    SyncHealthState();
+    if (result.IsErr()) {
+        return result;
+    }
+    return Result<void>::Ok();
 }
 
 void SetLevel(Level level) {
@@ -151,17 +270,48 @@ void SetCategoryLevel(const char* categoryName, Level level) {
     gCategoryLevels[categoryName] = level;
 }
 
-void AddSink(std::unique_ptr<LogSink> sink) {
+Result<void> AddSink(std::unique_ptr<LogSink> sink) {
     std::scoped_lock lock(gLoggerMutex);
-    EnsureInitialized();
+    if (sink == nullptr) {
+        RecordError(ErrorCode::InvalidData, "Cannot add a null log sink");
+        SyncHealthState();
+        return TakePendingFailure();
+    }
+    if (!gInitialized) {
+        gInitialized = true;
+        gImplicitConsoleOnly = false;
+    }
     gSinks.emplace_back(std::move(sink));
+    SyncHealthState();
+    return Result<void>::Ok();
 }
 
-void Flush() {
+Result<void> Flush() {
     std::scoped_lock lock(gLoggerMutex);
-    for (const auto& sink : gSinks) {
-        sink->Flush();
+    auto result = FlushSinks(false);
+    SyncHealthState();
+    return result;
+}
+
+Result<void> EmergencyFlush() {
+    std::scoped_lock lock(gLoggerMutex);
+    auto result = FlushSinks(true);
+    if (!gInitialized && gImplicitConsoleOnly) {
+        auto emergencyResult = gEmergencyConsoleSink.EmergencyFlush();
+        RecordFailure(emergencyResult, true);
+        auto pendingResult = TakePendingFailure();
+        if (result.IsOk()) {
+            result = pendingResult;
+        }
     }
+    SyncHealthState();
+    return result;
+}
+
+LogHealth GetHealth() {
+    std::scoped_lock lock(gLoggerMutex);
+    SyncHealthState();
+    return gHealth;
 }
 
 } // namespace duct::log

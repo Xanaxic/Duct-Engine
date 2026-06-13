@@ -44,6 +44,7 @@ standards:
 | JobSystem | `duct_jobs` / `engine/jobs/` 已落地，提供 `JobSystem` facade、job counter、`ParallelFor`、single-thread mode、`PumpMainThreadJobs()` 和 pinned main-thread job 支持。`ApplicationRuntimeState` 当前拥有并启动一个 `JobSystem`，scene preview culling 是第一个 runtime consumer。 | 不能声称 ECS Scheduler、parallel ECS buckets、worker-backed resource loading 或 independent render-thread ownership 已实现，也不能把 `std::async`、detached thread 或 ad hoc pool 当作 engine JobSystem。 |
 | ECS execution | ECS Scheduler 顺序版已落地（`duct_ecs` 的 `engine/ecs/scheduler.*`）：System 声明 access、scheduler 建 stage DAG、检测冲突/环、确定性分桶、**顺序执行**，并在 sync point 播放 multi-stream ECB。scene preview render path 注册并在 `Tick()` 内运行这些 system。**并行 OFF**：scheduler 不调 `ParallelFor`，`duct_ecs` 不依赖 `duct_jobs`。 | 不能声称 parallel ECS bucket 已实现，或 scheduler 用 worker 执行 system。multi-stream ECB 当前只用 owner stream 0。 |
 | Resource loading | 当前 runtime state 拥有 VFS、AssetRegistry、ResourceRegistry；异步加载线程 contract 仍未落地。 | 不能声称资源加载已运行在 workers 或 fiber 上。 |
+| Logging async sink | `duct::log::AsyncLogSink` owns a private worker thread for draining copied log entries to its wrapped sink. | 不能把 logging worker 当作 JobSystem worker、general task runner、resource async substrate, or detached fire-and-forget thread. |
 | GPU work | RHI device、GPUResourceBridge、render path 由 Application 拥有/借用；关闭路径使用 `WaitIdle()` 作为 v0 简化。 | 不能把 `WaitIdle()` 当作长期每帧释放策略。 |
 | Audio/Network/Physics | 模块线程模型是后续 contract。 | 不能声称已有 engine-owned audio/network/physics threads。 |
 
@@ -56,6 +57,7 @@ standards:
 | `EngineContext` | Main callback scope | Borrowed only | 只在 `Tick()`、`BuildFrameGraph()`、resize callback、`Shutdown()` 调用期间有效；不得缓存 context 指针。 |
 | Platform / Window / Input / Timer | Main | Main only | 事件和输入快照由 game loop 顺序更新。 |
 | JobSystem | Main owner; workers execute submitted jobs | Owner thread initializes, pumps main-thread jobs, waits at explicit sync points, and calls `Shutdown()` | Current runtime consumer is scene preview culling; worker jobs must not touch ECS/resource/RHI directly unless a module contract says so. |
+| Logging facade / sinks | Caller-owned; async sink owns its worker | `Init` / `AddSink` / `Flush` / `Shutdown` are synchronized; sink implementations must copy entries crossing thread boundaries | `AsyncLogSink` drains through explicit `Flush` / `Shutdown`; `EmergencyFlush()` is the crash path and must not rely only on the worker. |
 | ECS World / SceneWorld | Main | Main only | scheduler 顺序执行已落地但仍单线程；parallel scheduler 之前不提供跨线程 component access contract。 |
 | RHI Device | Main in v0 | Access through Application/render path call sequence | 当前没有独立 Render 线程；GPU backend-private 对象仍只能通过 RHI API 管理。 |
 | GPUResourceBridge | Main in v0 | Borrowed by render paths through `EngineContext` | 销毁前必须满足 GPU work 已完成；v0 关闭路径使用 `RHIDevice::WaitIdle()`。 |
@@ -68,6 +70,7 @@ standards:
 | Main | v0 | `12-application.md` | Game loop, platform events, input snapshots, frame timing, current render path execution, future scheduler owner sync points. |
 | Render | planned | RHI / scene renderer docs + this document | Future frame graph execution, command recording coordination, submit/present ownership. |
 | Job Workers | v0 Application-owned substrate | `job-system.md` + `12-application.md` | `duct_jobs` can create worker threads and is owned by Application; scene preview culling uses `ParallelFor`. ECS scheduler/resource consumers remain future. |
+| Logging async worker | v0 Core-owned sink worker | `02-core-foundation.md` + this document | Optional per-sink drain worker for copied log entries only; not a general engine execution domain. |
 | ECS Scheduler buckets | sequential (parallel planned) | `ecs-scheduler.md` | 顺序版已落地：确定性 stage DAG 执行 + ECB sync point 所有权。parallel bucket dispatch 仍是 planned。 |
 | Transfer / upload | planned | GPU bridge/upload docs | Future upload queue and GPU resource transfer coordination. |
 | Audio realtime callback | planned module contract | Audio docs | OS/device callback with no locks, no allocation, no blocking. |
@@ -137,11 +140,13 @@ This planned diagram is valid only after ECS Scheduler and render-thread ownersh
 1. Do not wait while holding mutexes, registry write guards, ECS mutable views, or other owner-thread-only state.
 2. Do not pass borrowed `EngineContext` pointers across async boundaries.
 3. Do not store frame-local spans, pointers, command buffers, or transient allocator memory in jobs or persistent objects.
-4. Do not modify ECS structure during system execution; planned mutation goes through ECB sync points.
-5. Do not call Vulkan/RHI backend-private APIs from workers unless the relevant RHI document explicitly defines external synchronization.
-6. Do not let audio realtime callbacks allocate, lock, perform blocking I/O, or call general engine services.
-7. Do not let network or physics threads write gameplay/ECS state directly; they hand off snapshots/events to the owner domain.
-8. GPU resource destruction requires fence/timeline retirement or v0 shutdown `WaitIdle()` as defined by `foundation-lifetime.md`.
+4. Logging async sinks must copy owned log-entry data before enqueue; they must not retain borrowed
+   `LogEntry::category` / `file` pointers across the worker boundary.
+5. Do not modify ECS structure during system execution; planned mutation goes through ECB sync points.
+6. Do not call Vulkan/RHI backend-private APIs from workers unless the relevant RHI document explicitly defines external synchronization.
+7. Do not let audio realtime callbacks allocate, lock, perform blocking I/O, or call general engine services.
+8. Do not let network or physics threads write gameplay/ECS state directly; they hand off snapshots/events to the owner domain.
+9. GPU resource destruction requires fence/timeline retirement or v0 shutdown `WaitIdle()` as defined by `foundation-lifetime.md`.
 
 ## 反模式
 
@@ -150,6 +155,7 @@ This planned diagram is valid only after ECS Scheduler and render-thread ownersh
 | 把 JobSystem v0 当作完整 scheduler | 会误导资源、ECS、render path 并发设计。 | 区分当前 `duct_jobs` substrate / Application ownership 与未来 ECS Scheduler、resource async、render-thread contracts。 |
 | 将 current sequential ECB 称为 parallel/thread-local ECB | 当前代码没有 scheduler metadata 和 worker ownership。 | 只把 parallel ECB 描述为 `ecs-scheduler.md` 的目标 contract。 |
 | 在 async job 中缓存 `EngineContext` 或其中服务指针 | `EngineContext` 是 borrowed callback view，不延长生命周期。 | 保存 owner registry 能验证的 handle/cache，并声明失效策略。 |
+| 把 logging async worker 当作通用后台线程 | 它只服务一个 sink 的 copied log queue，shutdown/error reporting contract 与 JobSystem 不同。 | 需要通用并发时使用/扩展 JobSystem 或对应模块 contract。 |
 | 用 `std::thread` 临时补一个 subsystem worker | 绕过 JobSystem shutdown、diagnostics、deterministic test mode。 | 先实现或计划 JobSystem 前置能力。 |
 | Worker 直接创建/销毁 GPU backend object | 破坏 RHI/GPU bridge ownership and retirement rules。 | 通过 render/upload owner 域提交。 |
 | 关闭时只依赖析构成员顺序表达跨模块 contract | public contract 不可依赖偶然布局。 | 在 Application/foundation lifetime 文档和 API 中声明 shutdown order。 |

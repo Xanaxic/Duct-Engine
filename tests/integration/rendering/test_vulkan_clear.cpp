@@ -307,7 +307,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     std::printf("[INFO] Vulkan GPU detected. Starting integration test...\n");
 
     // ── Initialize logging ──────────────────────────────────────────
-    duct::log::Init();
+    ASSERT_TRUE(duct::log::Init().IsOk());
     duct::log::SetLevel(duct::log::Level::Info);
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "Vulkan GPU detected. Starting integration test...");
 
@@ -323,7 +323,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
         const char* sdlError = SDL_GetError();
         std::printf("[SKIP] Platform::Create failed. SDL video driver=%s SDL_GetError=%s\n",
                     sdlDriver ? sdlDriver : "(null)", sdlError ? sdlError : "(null)");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         GTEST_SKIP() << "Platform::Create failed.";
     }
 
@@ -351,7 +351,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
         const char* sdlError = SDL_GetError();
         std::printf("[SKIP] CreateWindow failed. SDL_GetError=%s\n",
                     sdlError ? sdlError : "(null)");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         GTEST_SKIP() << "Platform::CreateWindow failed.";
     }
 
@@ -370,7 +370,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
         PrintResultError("CreateRHIDevice", deviceResult);
         // CreateRHIDevice failure is a real engine failure, not an
         // environment skip — we already confirmed Vulkan is available.
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         FAIL() << "CreateRHIDevice failed.";
     }
 
@@ -379,7 +379,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");
         DUCT_LOG_ERROR(duct::log::Category{"Test"}, "RHI device backend is not Vulkan");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         FAIL() << "RHI device backend is not Vulkan.";
     }
 
@@ -395,7 +395,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
             DUCT_LOG_WARN(duct::log::Category{"Test"},
                           "BeginFrame failed — window may be minimized");
             std::printf("[WARN] BeginFrame (frame 1) failed (window may be minimized).\n");
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
         }
 
@@ -403,7 +403,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
         auto presentResult = device->ClearAndPresent(color1);
         if (presentResult.IsErr()) {
             PrintResultError("ClearAndPresent (frame 1)", presentResult);
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             FAIL() << "ClearAndPresent failed for frame 1.";
         }
         std::printf("[PASS] Frame 1 cleared (dark blue).\n");
@@ -417,7 +417,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
             DUCT_LOG_WARN(duct::log::Category{"Test"},
                           "BeginFrame failed — window may be minimized");
             std::printf("[WARN] BeginFrame (frame 2) failed (window may be minimized).\n");
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
         }
 
@@ -425,7 +425,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
         auto presentResult = device->ClearAndPresent(color2);
         if (presentResult.IsErr()) {
             PrintResultError("ClearAndPresent (frame 2)", presentResult);
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             FAIL() << "ClearAndPresent failed for frame 2.";
         }
         std::printf("[PASS] Frame 2 cleared (dark red).\n");
@@ -439,7 +439,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
             DUCT_LOG_WARN(duct::log::Category{"Test"},
                           "BeginFrame failed — window may be minimized");
             std::printf("[WARN] BeginFrame (frame 3) failed (window may be minimized).\n");
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
         }
 
@@ -447,7 +447,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
         auto presentResult = device->ClearAndPresent(color3);
         if (presentResult.IsErr()) {
             PrintResultError("ClearAndPresent (frame 3)", presentResult);
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             FAIL() << "ClearAndPresent failed for frame 3.";
         }
         std::printf("[PASS] Frame 3 cleared (dark green).\n");
@@ -465,7 +465,7 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
             auto presentResult = device->ClearAndPresent(color4);
             if (presentResult.IsErr()) {
                 PrintResultError("ClearAndPresent (resize frame)", presentResult);
-                duct::log::Shutdown();
+                (void)duct::log::Shutdown();
                 FAIL() << "ClearAndPresent failed for resize frame.";
             }
             std::printf("[PASS] Frame after resize cleared.\n");
@@ -484,5 +484,5 @@ TEST(VulkanClearIntegration, ClearsMultipleFramesAndHandlesResize) {
 
     std::printf("[OK] All Vulkan clear tests passed.\n");
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "All Vulkan clear tests passed.");
-    duct::log::Shutdown();
+    (void)duct::log::Shutdown();
 }

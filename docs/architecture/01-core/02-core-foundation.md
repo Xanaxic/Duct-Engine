@@ -46,7 +46,7 @@ execution are split into dedicated docs so this file stays readable.
 | Reflection | `TypeRegistry` for component/resource metadata used by serialization-facing code, with stable type-name cross-checks, property accessor get/set semantics, enforced `ReadOnly`/`Hidden`/`Transient` hints, and enum metadata lookup. |
 | Time | `duct::time` owns pure game-time and fixed-step contracts: `GameClock`, `FrameDelta`, and `FixedStepAccumulator`. Platform remains the physical steady-clock source. |
 | I/O | VFS path/mount/read helpers used by resource and tooling paths. 当前 VFS 是 owner-thread v0，无内部同步，默认只读。 |
-| Logging | Basic log API/sinks. |
+| Logging | Explicit `Result<void>` lifecycle (`Init` / `AddSink` / `Flush` / `Shutdown`), non-throwing file sink factory, observable health counters, emergency console-only pre-init writes, fixed-size ring buffer, and owned-worker async sink. |
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |
 | Config | Engine config and simple CVar support. |
 
@@ -87,7 +87,7 @@ execution are split into dedicated docs so this file stays readable.
 | `duct::core` reflection | `TypeRegistry`, type/property metadata. |
 | `duct::time` | `FrameDelta`, `GameClock`, `FixedStepAccumulator`. |
 | `duct::vfs` | Mount and read helpers for runtime/tool file access. |
-| `duct::log` | Category/level/sink basics. |
+| `duct::log` | Category/level/sink basics, `LogConfig`, `LogHealth`, `LogRingBuffer`, `AsyncLogSink`, emergency flush. |
 | `duct::profiler` | Profiling init/shutdown/frame/scope wrapper API. |
 | `duct::config` | Engine config and CVar primitives. |
 
@@ -206,6 +206,25 @@ cross-platform case folding. Symlinks are resolved during read candidate validat
 symlinks and symlinks that resolve outside the mount root are rejected as `InvalidPath`. VFS remains
 owner-thread only; callers that share it across threads must provide external
 ownership/synchronization.
+
+## Logging Failure Model
+
+Core logging no longer treats initialization failure as an implicit console-only fallback:
+
+- `duct::log::Init(const LogConfig&)`, `AddSink`, `Flush`, `EmergencyFlush`, and `Shutdown`
+  return `Result<void>`.
+- `FileSink::Create(path, truncate)` reports open failure through `Result`; file sink open failure
+  does not throw and does not auto-disable file logging.
+- `Write` / `WriteAt` and the `DUCT_LOG_*` macros remain `void` for call-site ergonomics. Sink
+  write failures are recorded in `LogHealth` and surfaced by the next `Flush` / `Shutdown`.
+- Writes before explicit `Init` use a minimal emergency console-only path and set
+  `LogHealth::implicitConsoleOnly`; this path does not attempt file sink creation and is not counted
+  as a sink failure by itself.
+- `EmergencyFlush()` synchronously flushes current sinks and is the fatal/crash boundary; callers
+  must not rely only on an async worker to persist fatal diagnostics.
+- `LogRingBuffer` stores owned log-entry snapshots and deterministically retains the last N entries.
+- `AsyncLogSink` owns its worker thread, copies entries before enqueue, exposes lost-count, and
+  reports queue-full drops through `Result` instead of silently discarding logs.
 
 ## 设计决策
 

@@ -194,7 +194,11 @@ auto RunSceneRendererIntegration() -> int {
         return 0;
     }
 
-    duct::log::Init();
+    auto logInitResult = duct::log::Init();
+    if (logInitResult.IsErr()) {
+        PrintResultError("log::Init", logInitResult);
+        return 1;
+    }
     duct::log::SetLevel(duct::log::Level::Info);
 
     duct::platform::PlatformInitDesc platformDesc;
@@ -203,7 +207,7 @@ auto RunSceneRendererIntegration() -> int {
     if (platformResult.IsErr()) {
         PrintResultError("Platform::Create", platformResult);
         std::printf("[SKIP] Platform unavailable. SDL_GetError=%s\n", SDL_GetError());
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto platform = std::move(platformResult).Unwrap();
@@ -217,7 +221,7 @@ auto RunSceneRendererIntegration() -> int {
     if (windowResult.IsErr()) {
         PrintResultError("Platform::CreateWindow", windowResult);
         std::printf("[SKIP] Window unavailable. SDL_GetError=%s\n", SDL_GetError());
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto window = std::move(windowResult).Unwrap();
@@ -229,7 +233,7 @@ auto RunSceneRendererIntegration() -> int {
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto device = std::move(deviceResult).Unwrap();
@@ -237,7 +241,7 @@ auto RunSceneRendererIntegration() -> int {
     auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
     if (bridgeResult.IsErr()) {
         PrintResultError("GPUResourceBridge::Create", bridgeResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto bridge = std::move(bridgeResult).Unwrap();
@@ -254,7 +258,7 @@ auto RunSceneRendererIntegration() -> int {
     auto jobInitResult = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
     if (jobInitResult.IsErr()) {
         PrintResultError("JobSystem::Initialize", jobInitResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -276,7 +280,7 @@ auto RunSceneRendererIntegration() -> int {
     if (scenePathResult.IsErr()) {
         PrintResultError("ScenePreviewRenderPath::Create", scenePathResult);
         const int exitCode = IsShaderConfigError(scenePathResult.GetError()) ? 2 : 1;
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return exitCode;
     }
     auto scenePath = std::move(scenePathResult).Unwrap();
@@ -288,7 +292,7 @@ auto RunSceneRendererIntegration() -> int {
         if (beginResult.IsErr()) {
             PrintResultError("RHIDevice::BeginFrame", beginResult);
             scenePath.reset();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -297,7 +301,7 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("RHIDevice::BeginCommandList", commandListResult);
             device->AbortFrame();
             scenePath.reset();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
         auto* commandList = commandListResult.Unwrap();
@@ -307,7 +311,7 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("RHICommandList::Begin", recordBegin);
             device->AbortFrame();
             scenePath.reset();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -317,7 +321,7 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("ScenePreviewRenderPath::Tick", tickResult);
             device->AbortFrame();
             scenePath.reset();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -327,7 +331,7 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("ScenePreviewRenderPath::BuildFrameGraph", buildGraphResult);
             device->AbortFrame();
             scenePath.reset();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -336,7 +340,7 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("FrameGraph::Compile", compileResult);
             device->AbortFrame();
             scenePath.reset();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -345,7 +349,7 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("FrameGraph::Execute", executeResult);
             device->AbortFrame();
             scenePath.reset();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -354,7 +358,7 @@ auto RunSceneRendererIntegration() -> int {
             PrintResultError("RHICommandList::End", recordEnd);
             device->AbortFrame();
             scenePath.reset();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -362,7 +366,7 @@ auto RunSceneRendererIntegration() -> int {
         if (submitResult.IsErr()) {
             PrintResultError("RHIDevice::SubmitAndPresent", submitResult);
             scenePath.reset();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
     }
@@ -376,11 +380,11 @@ auto RunSceneRendererIntegration() -> int {
     auto jobShutdownResult = jobSystem.Shutdown();
     if (jobShutdownResult.IsErr()) {
         PrintResultError("JobSystem::Shutdown", jobShutdownResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
-    duct::log::Shutdown();
+    (void)duct::log::Shutdown();
 
     std::printf("[OK] Scene renderer integration rendered 2 frame(s).\n");
     return 0;

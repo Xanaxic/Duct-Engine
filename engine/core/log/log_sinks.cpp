@@ -1,12 +1,14 @@
 #include "log_sinks.h"
 
+#include "engine/core/error/error_code.h"
+
 #include <chrono>
 #include <ctime>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
-#include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace duct::log {
 
@@ -54,35 +56,100 @@ std::string FormatEntry(const LogEntry& entry) {
 
 } // namespace
 
-void ConsoleSink::Write(const LogEntry& entry) {
+OwnedLogEntry OwnedLogEntry::From(const LogEntry& entry) {
+    return OwnedLogEntry{
+        .level = entry.level,
+        .category = entry.category != nullptr ? entry.category : "",
+        .message = entry.message,
+        .timestamp = entry.timestamp,
+        .file = entry.file != nullptr ? entry.file : "",
+        .line = entry.line,
+    };
+}
+
+LogEntry OwnedLogEntry::AsEntry() const {
+    return LogEntry{
+        .level = level,
+        .category = category.c_str(),
+        .message = message,
+        .timestamp = timestamp,
+        .file = file.c_str(),
+        .line = line,
+    };
+}
+
+Result<void> LogSink::EmergencyFlush() {
+    return Flush();
+}
+
+std::uint64_t LogSink::LostCount() const {
+    return 0;
+}
+
+LogSinkFailureSource LogSink::LastFailureSource() const {
+    return LogSinkFailureSource::Flush;
+}
+
+Result<void> ConsoleSink::Write(const LogEntry& entry) {
     const std::string line = FormatEntry(entry);
     if (entry.level >= Level::Warn) {
         std::cerr << line << '\n';
+        if (!std::cerr.good()) {
+            return Result<void>::Err(ErrorCode::FileCorrupted,
+                                     "Console log sink failed to write stderr");
+        }
     } else {
         std::cout << line << '\n';
+        if (!std::cout.good()) {
+            return Result<void>::Err(ErrorCode::FileCorrupted,
+                                     "Console log sink failed to write stdout");
+        }
     }
+    return Result<void>::Ok();
 }
 
-void ConsoleSink::Flush() {
+Result<void> ConsoleSink::Flush() {
     std::cout.flush();
     std::cerr.flush();
+    if (!std::cout.good() || !std::cerr.good()) {
+        return Result<void>::Err(ErrorCode::FileCorrupted, "Console log sink flush failed");
+    }
+    return Result<void>::Ok();
 }
 
-FileSink::FileSink(const std::string& path, bool truncate) {
+Result<std::unique_ptr<FileSink>> FileSink::Create(std::string_view path, bool truncate) {
+    if (path.empty()) {
+        return Result<std::unique_ptr<FileSink>>::Err(ErrorCode::InvalidPath,
+                                                      "File log sink path is empty");
+    }
+
     const auto mode =
         truncate ? (std::ios::out | std::ios::trunc) : (std::ios::out | std::ios::app);
-    stream_.open(path, mode);
-    if (!stream_.is_open()) {
-        throw std::runtime_error("Failed to open log file sink");
+    std::ofstream stream{std::string{path}, mode};
+    if (!stream.is_open()) {
+        return Result<std::unique_ptr<FileSink>>::Err(ErrorCode::PermissionDenied,
+                                                      "Failed to open log file sink");
     }
+    return Result<std::unique_ptr<FileSink>>::Ok(
+        std::unique_ptr<FileSink>(new FileSink(std::move(stream))));
 }
 
-void FileSink::Write(const LogEntry& entry) {
+FileSink::FileSink(std::ofstream stream) : stream_(std::move(stream)) {}
+
+Result<void> FileSink::Write(const LogEntry& entry) {
     stream_ << FormatEntry(entry) << '\n';
+    if (!stream_.good()) {
+        return Result<void>::Err(ErrorCode::FileCorrupted, "File log sink write failed");
+    }
+    return Result<void>::Ok();
 }
 
-void FileSink::Flush() {
+Result<void> FileSink::Flush() {
     stream_.flush();
+    if (!stream_.good()) {
+        return Result<void>::Err(ErrorCode::FileCorrupted, "File log sink flush failed");
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace duct::log

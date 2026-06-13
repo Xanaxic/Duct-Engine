@@ -80,7 +80,11 @@ auto RunGpuMeshUploadIntegration() -> int {
     std::printf("[INFO] test_gpu_mesh_upload starting.\n");
 
     // ── Initialize logging ──────────────────────────────────────────
-    duct::log::Init();
+    auto logInitResult = duct::log::Init();
+    if (logInitResult.IsErr()) {
+        PrintResultError("log::Init", logInitResult);
+        return 1;
+    }
     duct::log::SetLevel(duct::log::Level::Info);
 
     // ── Create platform and window ──────────────────────────────────
@@ -91,7 +95,7 @@ auto RunGpuMeshUploadIntegration() -> int {
     if (platformResult.IsErr()) {
         PrintResultError("Platform::Create", platformResult);
         std::printf("[SKIP] Platform::Create failed (no display).\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto platform = std::move(platformResult).Unwrap();
@@ -106,7 +110,7 @@ auto RunGpuMeshUploadIntegration() -> int {
     if (windowResult.IsErr()) {
         PrintResultError("Platform::CreateWindow", windowResult);
         std::printf("[SKIP] CreateWindow failed.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto window = std::move(windowResult).Unwrap();
@@ -123,14 +127,14 @@ auto RunGpuMeshUploadIntegration() -> int {
         PrintResultError("CreateRHIDevice", deviceResult);
         // If Vulkan is not available, skip gracefully.
         std::printf("[SKIP] CreateRHIDevice failed (no Vulkan runtime/GPU/driver).\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto device = std::move(deviceResult).Unwrap();
 
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -142,7 +146,7 @@ auto RunGpuMeshUploadIntegration() -> int {
         PrintResultError("GPUResourceBridge::Create", bridgeResult);
         std::printf("[FAIL] Failed to create GPUResourceBridge.\n");
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto bridge = std::move(bridgeResult).Unwrap();
@@ -159,7 +163,7 @@ auto RunGpuMeshUploadIntegration() -> int {
     if (validation.IsErr()) {
         PrintResultError("ValidateMeshForUpload", validation);
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     std::printf("[PASS] ValidateMeshForUpload passed.\n");
@@ -169,7 +173,7 @@ auto RunGpuMeshUploadIntegration() -> int {
     if (uploadResult.IsErr()) {
         PrintResultError("UploadMeshBuffers", uploadResult);
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto buffers = std::move(uploadResult).Unwrap();
@@ -182,7 +186,7 @@ auto RunGpuMeshUploadIntegration() -> int {
         std::printf("[FAIL] Vertex buffer handle is invalid.\n");
         duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     std::printf("[PASS] Vertex buffer handle is valid.\n");
@@ -192,7 +196,7 @@ auto RunGpuMeshUploadIntegration() -> int {
         std::printf("[FAIL] Index buffer handle is invalid.\n");
         duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     std::printf("[PASS] Index buffer handle is valid.\n");
@@ -204,7 +208,7 @@ auto RunGpuMeshUploadIntegration() -> int {
             std::printf("[FAIL] GetBufferInfo (vertex) failed.\n");
             duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
             device->WaitIdle();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
         auto info = std::move(infoResult).Unwrap();
@@ -215,14 +219,14 @@ auto RunGpuMeshUploadIntegration() -> int {
                         static_cast<unsigned long long>(expectedVbSize));
             duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
             device->WaitIdle();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
         if (!duct::rhi::HasAnyFlag(info.usage, BufferUsage::Vertex)) {
             std::printf("[FAIL] Vertex buffer missing Vertex usage flag.\n");
             duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
             device->WaitIdle();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
         std::printf("[PASS] Vertex buffer info: size=%llu, usage=Vertex OK.\n",
@@ -236,7 +240,7 @@ auto RunGpuMeshUploadIntegration() -> int {
             std::printf("[FAIL] GetBufferInfo (index) failed.\n");
             duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
             device->WaitIdle();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
         auto info = std::move(infoResult).Unwrap();
@@ -247,14 +251,14 @@ auto RunGpuMeshUploadIntegration() -> int {
                         static_cast<unsigned long long>(expectedIbSize));
             duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
             device->WaitIdle();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
         if (!duct::rhi::HasAnyFlag(info.usage, BufferUsage::Index)) {
             std::printf("[FAIL] Index buffer missing Index usage flag.\n");
             duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
             device->WaitIdle();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
         std::printf("[PASS] Index buffer info: size=%llu, usage=Index OK.\n",
@@ -267,7 +271,7 @@ auto RunGpuMeshUploadIntegration() -> int {
                     mesh.GetVertexCount());
         duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     std::printf("[PASS] Vertex count correct: %u.\n", buffers.vertexCount);
@@ -277,7 +281,7 @@ auto RunGpuMeshUploadIntegration() -> int {
                     mesh.GetIndexCount());
         duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     std::printf("[PASS] Index count correct: %u.\n", buffers.indexCount);
@@ -287,7 +291,7 @@ auto RunGpuMeshUploadIntegration() -> int {
         std::printf("[FAIL] Submesh count: expected 1, got %zu.\n", buffers.subMeshes.size());
         duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     std::printf("[PASS] Submesh count correct: 1.\n");
@@ -297,7 +301,7 @@ auto RunGpuMeshUploadIntegration() -> int {
                     buffers.subMeshes[0].indexCount, mesh.GetIndexCount());
         duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     std::printf("[PASS] Submesh index range correct: offset=%u count=%u.\n",
@@ -313,7 +317,7 @@ auto RunGpuMeshUploadIntegration() -> int {
             std::printf("[FAIL] Bounding box mismatch.\n");
             duct::gpu_upload::DestroyMeshBuffers(*device, buffers);
             device->WaitIdle();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
     }
@@ -333,7 +337,7 @@ auto RunGpuMeshUploadIntegration() -> int {
     device.reset();
     // Window and Platform destructors handle cleanup.
 
-    duct::log::Shutdown();
+    (void)duct::log::Shutdown();
 
     std::printf("[OK] All GPU mesh upload tests passed.\n");
     return 0;

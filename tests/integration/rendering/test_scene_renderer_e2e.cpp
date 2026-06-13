@@ -671,7 +671,11 @@ auto RunSceneRendererE2EIntegration() -> int {
     }
 
     // ── Initialize logging ──────────────────────────────────────────
-    duct::log::Init();
+    auto logInitResult = duct::log::Init();
+    if (logInitResult.IsErr()) {
+        PrintResultError("log::Init", logInitResult);
+        return 1;
+    }
     duct::log::SetLevel(duct::log::Level::Info);
 
     // ── Create platform and window ──────────────────────────────────
@@ -682,7 +686,7 @@ auto RunSceneRendererE2EIntegration() -> int {
     if (platformResult.IsErr()) {
         PrintResultError("Platform::Create", platformResult);
         std::printf("[SKIP] Platform::Create failed (no display).\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto platform = std::move(platformResult).Unwrap();
@@ -697,7 +701,7 @@ auto RunSceneRendererE2EIntegration() -> int {
     if (windowResult.IsErr()) {
         PrintResultError("Platform::CreateWindow", windowResult);
         std::printf("[SKIP] CreateWindow failed.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto window = std::move(windowResult).Unwrap();
@@ -713,14 +717,14 @@ auto RunSceneRendererE2EIntegration() -> int {
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
         std::printf("[SKIP] CreateRHIDevice failed (no Vulkan runtime/GPU/driver).\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto device = std::move(deviceResult).Unwrap();
 
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -732,7 +736,7 @@ auto RunSceneRendererE2EIntegration() -> int {
         PrintResultError("GPUResourceBridge::Create", bridgeResult);
         std::printf("[FAIL] Failed to create GPUResourceBridge.\n");
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto bridge = std::move(bridgeResult).Unwrap();
@@ -750,7 +754,7 @@ auto RunSceneRendererE2EIntegration() -> int {
     device.reset();
     // Window and Platform destructors handle cleanup.
 
-    duct::log::Shutdown();
+    (void)duct::log::Shutdown();
 
     std::printf("[OK] All Scene Renderer E2E tests passed.\n");
     return 0;

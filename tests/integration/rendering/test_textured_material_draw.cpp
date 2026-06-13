@@ -612,7 +612,11 @@ auto RunTexturedMaterialDrawIntegration() -> int {
         return 0;
     }
 
-    duct::log::Init();
+    auto logInitResult = duct::log::Init();
+    if (logInitResult.IsErr()) {
+        PrintResultError("log::Init", logInitResult);
+        return 1;
+    }
     duct::log::SetLevel(duct::log::Level::Info);
 
     // ── Platform + Window ───────────────────────────────────────────
@@ -622,7 +626,7 @@ auto RunTexturedMaterialDrawIntegration() -> int {
     if (platformResult.IsErr()) {
         PrintResultError("Platform::Create", platformResult);
         std::printf("[SKIP] Platform::Create failed.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto platform = std::move(platformResult).Unwrap();
@@ -636,7 +640,7 @@ auto RunTexturedMaterialDrawIntegration() -> int {
     if (windowResult.IsErr()) {
         PrintResultError("CreateWindow", windowResult);
         std::printf("[SKIP] CreateWindow failed.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto window = std::move(windowResult).Unwrap();
@@ -649,14 +653,14 @@ auto RunTexturedMaterialDrawIntegration() -> int {
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
         std::printf("[SKIP] CreateRHIDevice failed.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
     auto device = std::move(deviceResult).Unwrap();
 
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] Not Vulkan.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -665,7 +669,7 @@ auto RunTexturedMaterialDrawIntegration() -> int {
     if (bridgeResult.IsErr()) {
         PrintResultError("GPUResourceBridge", bridgeResult);
         device->WaitIdle();
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto bridge = std::move(bridgeResult).Unwrap();
@@ -685,7 +689,7 @@ auto RunTexturedMaterialDrawIntegration() -> int {
     bridge.reset();
     device.reset();
 
-    duct::log::Shutdown();
+    (void)duct::log::Shutdown();
 
     std::printf("[OK] All textured material draw tests passed.\n");
     return 0;

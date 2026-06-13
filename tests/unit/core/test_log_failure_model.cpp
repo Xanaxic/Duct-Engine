@@ -1,0 +1,341 @@
+#include "engine/core/log/async_log_sink.h"
+#include "engine/core/log/log.h"
+#include "engine/core/log/log_ring_buffer.h"
+#include "engine/core/log/log_sinks.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <filesystem>
+#include <gtest/gtest.h>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+
+namespace {
+
+class CountingSink final : public duct::log::LogSink {
+  public:
+    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+        count_.fetch_add(1, std::memory_order_relaxed);
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] duct::Result<void> Flush() override { return duct::Result<void>::Ok(); }
+
+    [[nodiscard]] int Count() const noexcept { return count_.load(std::memory_order_relaxed); }
+
+  private:
+    std::atomic<int> count_{0};
+};
+
+class FailingWriteSink final : public duct::log::LogSink {
+  public:
+    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "write failed");
+    }
+
+    [[nodiscard]] duct::Result<void> Flush() override { return duct::Result<void>::Ok(); }
+};
+
+class FailingFlushSink final : public duct::log::LogSink {
+  public:
+    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] duct::Result<void> Flush() override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "flush failed");
+    }
+};
+
+struct BlockingSinkState {
+    std::mutex mutex;
+    std::condition_variable entered;
+    std::condition_variable release;
+    bool enteredWrite = false;
+    bool releaseWrite = false;
+};
+
+class BlockingSink final : public duct::log::LogSink {
+  public:
+    explicit BlockingSink(std::shared_ptr<BlockingSinkState> state) : state_(std::move(state)) {}
+
+    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+        std::unique_lock lock(state_->mutex);
+        state_->enteredWrite = true;
+        state_->entered.notify_all();
+        state_->release.wait(lock, [this] { return state_->releaseWrite; });
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] duct::Result<void> Flush() override { return duct::Result<void>::Ok(); }
+
+  private:
+    std::shared_ptr<BlockingSinkState> state_;
+};
+
+struct ConcurrentDetectingSinkState {
+    std::mutex mutex;
+    std::condition_variable entered;
+    std::condition_variable release;
+    int activeWrites = 0;
+    int enteredWrites = 0;
+    bool releaseWrites = false;
+    bool concurrentWrite = false;
+};
+
+class ConcurrentDetectingBlockingSink final : public duct::log::LogSink {
+  public:
+    explicit ConcurrentDetectingBlockingSink(std::shared_ptr<ConcurrentDetectingSinkState> state)
+        : state_(std::move(state)) {}
+
+    [[nodiscard]] duct::Result<void> Write(const duct::log::LogEntry&) override {
+        std::unique_lock lock(state_->mutex);
+        if (state_->activeWrites > 0) {
+            state_->concurrentWrite = true;
+        }
+        ++state_->activeWrites;
+        ++state_->enteredWrites;
+        state_->entered.notify_all();
+        state_->release.wait(lock, [this] { return state_->releaseWrites; });
+        --state_->activeWrites;
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] duct::Result<void> Flush() override { return duct::Result<void>::Ok(); }
+
+  private:
+    std::shared_ptr<ConcurrentDetectingSinkState> state_;
+};
+
+[[nodiscard]] duct::log::LogEntry MakeEntry(const char* category, const char* message) {
+    return duct::log::LogEntry{
+        .level = duct::log::Level::Info,
+        .category = category,
+        .message = message,
+        .timestamp = std::chrono::system_clock::now(),
+        .file = "test.cpp",
+        .line = 1,
+    };
+}
+
+} // namespace
+
+TEST(LogFailureModel, FileSinkCreateFailureReturnsErr) {
+    const auto directoryPath = std::filesystem::temp_directory_path().string();
+    auto sink = duct::log::FileSink::Create(directoryPath, true);
+    EXPECT_TRUE(sink.IsErr());
+}
+
+TEST(LogFailureModel, InitWithFileSinkFailureReturnsErr) {
+    (void)duct::log::Shutdown();
+    const auto directoryPath = std::filesystem::temp_directory_path().string();
+    const duct::log::LogConfig config{
+        .enableConsoleSink = false,
+        .enableFileSink = true,
+        .filePath = directoryPath.c_str(),
+        .truncateFile = true,
+    };
+
+    auto result = duct::log::Init(config);
+    EXPECT_TRUE(result.IsErr());
+    const auto health = duct::log::GetHealth();
+    EXPECT_FALSE(health.initialized);
+    EXPECT_TRUE(health.hasError);
+}
+
+TEST(LogFailureModel, ExplicitConsoleOnlyInitSucceedsWithInvalidFilePath) {
+    (void)duct::log::Shutdown();
+    const duct::log::LogConfig config{
+        .enableConsoleSink = true,
+        .enableFileSink = false,
+        .filePath = "",
+        .truncateFile = false,
+    };
+
+    auto result = duct::log::Init(config);
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(duct::log::GetHealth().initialized);
+    EXPECT_TRUE(duct::log::Shutdown().IsOk());
+}
+
+TEST(LogFailureModel, AddSinkRejectsNull) {
+    (void)duct::log::Shutdown();
+    auto result = duct::log::AddSink(nullptr);
+    EXPECT_TRUE(result.IsErr());
+    const auto health = duct::log::GetHealth();
+    EXPECT_TRUE(health.hasError);
+}
+
+TEST(LogFailureModel, FlushPropagatesSinkFailure) {
+    (void)duct::log::Shutdown();
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = true,
+                                 .enableFileSink = false,
+                                 .filePath = "",
+                                 .truncateFile = false})
+                    .IsOk());
+    ASSERT_TRUE(duct::log::AddSink(std::make_unique<FailingFlushSink>()).IsOk());
+
+    auto result = duct::log::Flush();
+    EXPECT_TRUE(result.IsErr());
+    const auto health = duct::log::GetHealth();
+    EXPECT_EQ(health.sinkFlushFailureCount, 1U);
+    (void)duct::log::Shutdown();
+}
+
+TEST(LogFailureModel, ShutdownReportsPendingWriteFailure) {
+    (void)duct::log::Shutdown();
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = true,
+                                 .enableFileSink = false,
+                                 .filePath = "",
+                                 .truncateFile = false})
+                    .IsOk());
+    ASSERT_TRUE(duct::log::AddSink(std::make_unique<FailingWriteSink>()).IsOk());
+
+    duct::log::Write(duct::log::Level::Info, duct::log::Category{"Test"}, "message");
+    auto result = duct::log::Shutdown();
+    EXPECT_TRUE(result.IsErr());
+    const auto health = duct::log::GetHealth();
+    EXPECT_EQ(health.sinkWriteFailureCount, 1U);
+}
+
+TEST(LogFailureModel, WriteBeforeInitUsesImplicitConsoleOnlyHealth) {
+    (void)duct::log::Shutdown();
+
+    duct::log::Write(duct::log::Level::Info, duct::log::Category{"PreInit"}, "message");
+
+    const auto health = duct::log::GetHealth();
+    EXPECT_FALSE(health.initialized);
+    EXPECT_TRUE(health.implicitConsoleOnly);
+    EXPECT_EQ(health.implicitConsoleOnlyWriteCount, 1U);
+    EXPECT_EQ(health.sinkWriteFailureCount, 0U);
+    EXPECT_EQ(health.sinkFlushFailureCount, 0U);
+    EXPECT_TRUE(duct::log::EmergencyFlush().IsOk());
+    EXPECT_TRUE(duct::log::Shutdown().IsOk());
+}
+
+TEST(LogFailureModel, RingBufferKeepsLastEntriesWithOwnedStrings) {
+    duct::log::LogRingBuffer buffer(3);
+
+    for (int i = 0; i < 5; ++i) {
+        const std::string category = "Category" + std::to_string(i);
+        const std::string message = "Message" + std::to_string(i);
+        ASSERT_TRUE(buffer.Push(MakeEntry(category.c_str(), message.c_str())).IsOk());
+    }
+
+    const auto snapshot = buffer.Snapshot();
+    ASSERT_EQ(snapshot.size(), 3U);
+    EXPECT_EQ(snapshot[0].category, "Category2");
+    EXPECT_EQ(snapshot[0].message, "Message2");
+    EXPECT_EQ(snapshot[1].category, "Category3");
+    EXPECT_EQ(snapshot[2].category, "Category4");
+    EXPECT_EQ(buffer.LostCount(), 2U);
+}
+
+TEST(LogFailureModel, AsyncSinkDrainsOnShutdown) {
+    auto countingSink = std::make_unique<CountingSink>();
+    auto* rawCountingSink = countingSink.get();
+    auto async = duct::log::AsyncLogSink::Create(
+        std::move(countingSink),
+        {.queueCapacity = 16, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
+    ASSERT_TRUE(async.IsOk()) << async.GetMessage();
+    auto sink = std::move(async).Unwrap();
+
+    for (int i = 0; i < 8; ++i) {
+        ASSERT_TRUE(sink->Write(MakeEntry("Async", "message")).IsOk());
+    }
+
+    EXPECT_TRUE(sink->Shutdown().IsOk());
+    EXPECT_EQ(rawCountingSink->Count(), 8);
+}
+
+TEST(LogFailureModel, AsyncSinkDropNewestReportsLostCount) {
+    auto state = std::make_shared<BlockingSinkState>();
+    auto async = duct::log::AsyncLogSink::Create(
+        std::make_unique<BlockingSink>(state),
+        {.queueCapacity = 1, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
+    ASSERT_TRUE(async.IsOk()) << async.GetMessage();
+    auto sink = std::move(async).Unwrap();
+
+    ASSERT_TRUE(sink->Write(MakeEntry("Async", "first")).IsOk());
+    {
+        std::unique_lock lock(state->mutex);
+        state->entered.wait(lock, [&state] { return state->enteredWrite; });
+    }
+
+    ASSERT_TRUE(sink->Write(MakeEntry("Async", "queued")).IsOk());
+    auto dropped = sink->Write(MakeEntry("Async", "dropped"));
+    EXPECT_TRUE(dropped.IsErr());
+    EXPECT_EQ(sink->LostCount(), 1U);
+
+    {
+        std::scoped_lock lock(state->mutex);
+        state->releaseWrite = true;
+    }
+    state->release.notify_all();
+    EXPECT_TRUE(sink->Shutdown().IsOk());
+}
+
+TEST(LogFailureModel, AsyncEmergencyFlushDoesNotWriteConcurrentlyWithWorker) {
+    auto state = std::make_shared<ConcurrentDetectingSinkState>();
+    auto async = duct::log::AsyncLogSink::Create(
+        std::make_unique<ConcurrentDetectingBlockingSink>(state),
+        {.queueCapacity = 4, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
+    ASSERT_TRUE(async.IsOk()) << async.GetMessage();
+    auto sink = std::move(async).Unwrap();
+
+    ASSERT_TRUE(sink->Write(MakeEntry("Async", "worker")).IsOk());
+    {
+        std::unique_lock lock(state->mutex);
+        state->entered.wait(lock, [&state] { return state->enteredWrites == 1; });
+    }
+
+    ASSERT_TRUE(sink->Write(MakeEntry("Async", "emergency")).IsOk());
+
+    std::atomic<bool> emergencyFinished{false};
+    std::thread emergencyThread([&] {
+        EXPECT_TRUE(sink->EmergencyFlush().IsOk());
+        emergencyFinished.store(true, std::memory_order_release);
+    });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    EXPECT_FALSE(emergencyFinished.load(std::memory_order_acquire));
+    {
+        std::scoped_lock lock(state->mutex);
+        EXPECT_FALSE(state->concurrentWrite);
+        state->releaseWrites = true;
+    }
+    state->release.notify_all();
+    emergencyThread.join();
+
+    EXPECT_TRUE(sink->Shutdown().IsOk());
+    EXPECT_EQ(state->enteredWrites, 2);
+    EXPECT_FALSE(state->concurrentWrite);
+}
+
+TEST(LogFailureModel, AsyncWorkerWriteFailureIsRecordedAsWriteFailure) {
+    (void)duct::log::Shutdown();
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = false,
+                                 .enableFileSink = false,
+                                 .filePath = "",
+                                 .truncateFile = false})
+                    .IsOk());
+
+    auto async = duct::log::AsyncLogSink::Create(
+        std::make_unique<FailingWriteSink>(),
+        {.queueCapacity = 4, .fullPolicy = duct::log::AsyncQueueFullPolicy::DropNewest});
+    ASSERT_TRUE(async.IsOk()) << async.GetMessage();
+    ASSERT_TRUE(duct::log::AddSink(std::move(async).Unwrap()).IsOk());
+
+    duct::log::Write(duct::log::Level::Info, duct::log::Category{"Async"}, "message");
+    auto result = duct::log::Flush();
+    EXPECT_TRUE(result.IsErr());
+
+    const auto health = duct::log::GetHealth();
+    EXPECT_EQ(health.sinkWriteFailureCount, 1U);
+    EXPECT_EQ(health.sinkFlushFailureCount, 0U);
+    (void)duct::log::Shutdown();
+}

@@ -75,8 +75,12 @@ add_library(duct_core STATIC
     memory/linear_allocator.cpp
     memory/memory.h
     memory/memory.cpp
+    log/async_log_sink.cpp
+    log/async_log_sink.h
     log/log.cpp
     log/log.h
+    log/log_ring_buffer.cpp
+    log/log_ring_buffer.h
     log/log_sinks.cpp
     log/log_sinks.h
     config/cvar.h
@@ -203,8 +207,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     memory/linear_allocator.cpp
     memory/memory.h
     memory/memory.cpp
+    log/async_log_sink.cpp
+    log/async_log_sink.h
     log/log.cpp
     log/log.h
+    log/log_ring_buffer.cpp
+    log/log_ring_buffer.h
     log/log_sinks.cpp
     log/log_sinks.h
     config/cvar.h

@@ -1,6 +1,7 @@
 add_subdirectory(hash)
 add_subdirectory(identity)
 add_subdirectory(io)
+add_subdirectory(log)
 add_subdirectory(memory)
 add_subdirectory(reflection)
 add_subdirectory(time)

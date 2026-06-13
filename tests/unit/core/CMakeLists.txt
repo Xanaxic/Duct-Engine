@@ -35,6 +35,13 @@ duct_add_gtest(duct_test_log
     LABELS unit
 )
 
+duct_add_gtest(duct_test_log_failure_model
+    SOURCES test_log_failure_model.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core;concurrency"
+)
+
 duct_add_gtest(duct_test_allocator
     SOURCES test_allocator.cpp
     LIBS

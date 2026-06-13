@@ -313,7 +313,11 @@ auto RunTriangleFrameGraphIntegration() -> int {
                 fragSpirv.size());
 
     // ── Initialize logging ──────────────────────────────────────────
-    duct::log::Init();
+    auto logInitResult = duct::log::Init();
+    if (logInitResult.IsErr()) {
+        PrintResultError("log::Init", logInitResult);
+        return 1;
+    }
     duct::log::SetLevel(duct::log::Level::Info);
     DUCT_LOG_INFO(duct::log::Category{"Test"}, "Triangle integration test starting...");
 
@@ -328,7 +332,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         const char* sdlError = SDL_GetError();
         std::printf("[SKIP] Platform::Create failed. SDL video driver=%s SDL_GetError=%s\n",
                     sdlDriver ? sdlDriver : "(null)", sdlError ? sdlError : "(null)");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
 
@@ -346,7 +350,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         const char* sdlError = SDL_GetError();
         std::printf("[SKIP] CreateWindow failed. SDL_GetError=%s\n",
                     sdlError ? sdlError : "(null)");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 0;
     }
 
@@ -362,7 +366,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
     if (deviceResult.IsErr()) {
         PrintResultError("CreateRHIDevice", deviceResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -370,7 +374,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
 
     if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
         std::printf("[FAIL] RHI device backend is not Vulkan.\n");
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -382,7 +386,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         std::printf("[FAIL] Swapchain query failed: %.*s\n",
                     static_cast<int>(swapchainResult.GetMessage().size()),
                     swapchainResult.GetMessage().data());
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     const auto& swapchain = swapchainResult.Unwrap().get();
@@ -400,7 +404,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     auto vertShaderResult = device->CreateShaderModule(vertDesc);
     if (vertShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (vertex)", vertShaderResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto vertShader = vertShaderResult.Unwrap();
@@ -412,7 +416,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     auto fragShaderResult = device->CreateShaderModule(fragDesc);
     if (fragShaderResult.IsErr()) {
         PrintResultError("CreateShaderModule (fragment)", fragShaderResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto fragShader = fragShaderResult.Unwrap();
@@ -425,7 +429,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     auto layoutResult = device->CreatePipelineLayout(layoutDesc);
     if (layoutResult.IsErr()) {
         PrintResultError("CreatePipelineLayout", layoutResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto layoutHandle = layoutResult.Unwrap();
@@ -456,7 +460,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     auto pipelineResult = device->CreateGraphicsPipeline(pipelineDesc);
     if (pipelineResult.IsErr()) {
         PrintResultError("CreateGraphicsPipeline", pipelineResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto pipelineHandle = pipelineResult.Unwrap();
@@ -475,7 +479,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     auto vbResult = device->CreateBuffer(vbDesc);
     if (vbResult.IsErr()) {
         PrintResultError("CreateBuffer (vertex)", vbResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
     auto vbHandle = vbResult.Unwrap();
@@ -484,7 +488,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     auto writeResult = device->WriteBuffer(vbHandle, 0, vertexBytes);
     if (writeResult.IsErr()) {
         PrintResultError("WriteBuffer", writeResult);
-        duct::log::Shutdown();
+        (void)duct::log::Shutdown();
         return 1;
     }
 
@@ -526,7 +530,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         if (cmdListResult.IsErr()) {
             PrintResultError("BeginCommandList", cmdListResult);
             device->AbortFrame();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
         auto* cmdList = cmdListResult.Unwrap();
@@ -536,7 +540,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         if (recBegin.IsErr()) {
             PrintResultError("CommandList::Begin", recBegin);
             device->AbortFrame();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -587,7 +591,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         if (compileResult.IsErr()) {
             PrintResultError("FrameGraph::Compile", compileResult);
             device->AbortFrame();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -595,7 +599,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         if (executeResult.IsErr()) {
             PrintResultError("FrameGraph::Execute", executeResult);
             device->AbortFrame();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -604,7 +608,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         if (recEnd.IsErr()) {
             PrintResultError("CommandList::End", recEnd);
             device->AbortFrame();
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -612,7 +616,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
         auto submitResult = device->SubmitAndPresent(*cmdList);
         if (submitResult.IsErr()) {
             PrintResultError("SubmitAndPresent", submitResult);
-            duct::log::Shutdown();
+            (void)duct::log::Shutdown();
             return 1;
         }
 
@@ -633,7 +637,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     device.reset();
     // Window and Platform destructors handle cleanup.
 
-    duct::log::Shutdown();
+    (void)duct::log::Shutdown();
 
     if (skipped) {
         std::printf("[SKIP] Triangle rendered %d/%d frames before environment stopped rendering.\n",
