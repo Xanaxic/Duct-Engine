@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/reflection/type_registry.h"
+#include "engine/serialization/serialization_schema.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +22,9 @@ class BinaryReader {
 
     [[nodiscard]] auto ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash)
         -> duct::Result<void>;
+
+    [[nodiscard]] auto ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash,
+                                  SerializationSchemaKind schemaKind) -> duct::Result<void>;
 
     [[nodiscard]] auto GetObjectCount() const -> std::uint32_t;
 

@@ -26,6 +26,13 @@ duct_add_gtest(duct_test_schema_evolution
     LABELS "unit;persistence"
 )
 
+duct_add_gtest(duct_test_persistent_schema_gate
+    SOURCES test_persistent_schema_gate.cpp
+    LIBS
+    duct_scene
+    LABELS "unit;persistence"
+)
+
 # A2: CRC-32 checksum integrity and binary format version enforcement tests.
 duct_add_gtest(duct_test_checksum_and_version
     SOURCES test_checksum_and_version.cpp

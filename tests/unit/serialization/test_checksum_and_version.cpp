@@ -24,7 +24,7 @@ struct CsumTestData {
     DUCT_REFLECT()
 };
 
-DUCT_REFLECT_BEGIN(CsumTestData)
+DUCT_REFLECT_BEGIN_STABLE(CsumTestData, "duct::test::CsumTestData")
 DUCT_PROPERTY(value, "Value")
 DUCT_REFLECT_END()
 

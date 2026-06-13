@@ -226,8 +226,36 @@ DUCT_REFLECT_END()
     -   enum 有稳定名、稳定 hash、`name -> int64`、`int64 -> name` 与 `isFlags` 标记。
     -   重复 enum value name 或 integer value 返回 `Err(AlreadyExists)`，不得静默覆盖。
 5.  **句柄系统 (Handles)**：
-    -   `EntityHandle` 是 runtime handle，不是持久身份；B4 会把 persistent schema gate 落成机器约束。
-    -   `ResourceRef<T>` / 资源引用长期持久化边界应保存 `AssetId`，不是 cached runtime handle。
+    -   `EntityHandle` 是 runtime handle，不是持久身份；Persistent schema gate 已在
+        `engine/serialization/serialization_schema.*` 中机器强制拒绝它进入长期格式。
+    -   `ResourceRef<T>` / 资源引用长期持久化边界保存 `AssetId`，不是 cached runtime handle；
+        scene 层通过 asset reflection bridge 把它暴露成 AssetId-only logical property。
+
+### Persistent Schema Gate
+
+Runtime reflection metadata describes what exists in memory; persistent serialization schema
+describes what is allowed to cross the long-term storage boundary. They intentionally share
+`ComponentTypeDesc` / `PropertyInfo`, but they are not the same policy.
+
+- `SerializationSchemaKind::Persistent` is the default `BinaryWriter::WriteObject` /
+  `BinaryReader::ReadObject` path. It allows supported primitive values, strings, math POD
+  values, `AssetId`, `SceneEntityId`, schema metadata, and approved pure data fields.
+- Persistent schema requires `ComponentTypeDesc::hasStableTypeName == true`, which is set by
+  `DUCT_REFLECT_BEGIN_STABLE`. Parser-derived reflection names are valid only for explicit
+  transient/test schemas.
+- Persistent schema rejects runtime handles (`EntityHandle`, `ResourceHandle<T>`), cached handles,
+  borrowed pointer/view-style fields, unknown property types, and property types without a binary
+  codec. Rejection happens at schema validation / marshal entry, before field bytes are written.
+- Schema validation also rejects missing accessors, callback properties without getter/setter,
+  registered storage smaller than the binary codec width, and property storage that extends beyond
+  the component size.
+- `PropertyHints::Transient` marks runtime-only reflected fields. Persistent schema skips those
+  fields; the in-memory value is left to caller defaults on read.
+- `SerializationSchemaKind::Transient` and `SerializationSchemaKind::TestOnly` are explicit escape
+  hatches for temporary/test data. They may use the low-level `EntityHandle` codec, but must not be
+  used for scene/save/prefab/project/shipping data.
+- `ResourceRef<T>` is not persisted as a resource-module handle. The long-term boundary remains
+  AssetId-only, with the cached runtime handle invalidated after load.
 
 ### 自定义序列化器 (Custom Serializers)
 

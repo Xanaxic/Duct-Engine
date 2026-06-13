@@ -3,6 +3,8 @@ add_library(duct_serialization STATIC
     reflection_macros.h
     reflection_registry.h
     reflection_registry.cpp
+    serialization_schema.h
+    serialization_schema.cpp
     binary_writer.h
     binary_writer.cpp
     binary_reader.h
@@ -40,6 +42,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     reflection_macros.h
     reflection_registry.h
     reflection_registry.cpp
+    serialization_schema.h
+    serialization_schema.cpp
     binary_writer.h
     binary_writer.cpp
     binary_reader.h

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // ═══════════════════════════════════════════════════════════════════
@@ -62,6 +63,7 @@
                                                                                                    \
         duct::core::ComponentTypeDesc desc;                                                        \
         desc.typeName = std::string{StaticTypeName()};                                             \
+        desc.hasStableTypeName = false;                                                            \
         desc.size = sizeof(_DuctType);                                                             \
         desc.alignment = alignof(_DuctType);                                                       \
         desc.typeHash = StaticTypeHash();                                                          \
@@ -93,6 +95,7 @@
                                                                                                    \
         duct::core::ComponentTypeDesc desc;                                                        \
         desc.typeName = std::string{StaticTypeName()};                                             \
+        desc.hasStableTypeName = true;                                                             \
         desc.size = sizeof(_DuctType);                                                             \
         desc.alignment = alignof(_DuctType);                                                       \
         desc.typeHash = StaticTypeHash();                                                          \
@@ -110,24 +113,30 @@
 #define DUCT_DETAIL_END_OFFSETOF()
 #endif
 
-#define DUCT_PROPERTY(FieldName, DisplayName)                                                      \
+#define DUCT_PROPERTY_WITH_HINTS(FieldName, DisplayName, HintsValue)                               \
     do {                                                                                           \
         using _DuctField = decltype(_DuctType::FieldName);                                         \
         (void)sizeof(DisplayName);                                                                 \
         DUCT_DETAIL_BEGIN_OFFSETOF();                                                              \
         const std::size_t _ductPropertyOffset = offsetof(_DuctType, FieldName);                    \
         DUCT_DETAIL_END_OFFSETOF();                                                                \
-        desc.properties.push_back({                                                                \
-            .name = #FieldName,                                                                    \
-            .offset = _ductPropertyOffset,                                                         \
-            .size = duct::serial::PropertyReflectionTraits<_DuctField>::Size(),                    \
-            .type = duct::serial::PropertyReflectionTraits<_DuctField>::Type(),                    \
-            .hints = duct::core::PropertyHints::None,                                              \
-            .version = currentPropertyVersion,                                                     \
-            .access = duct::serial::PropertyReflectionTraits<_DuctField>::                         \
-                template MakeAccessor<_DuctType, &_DuctType::FieldName>(),                         \
-        });                                                                                        \
+        duct::core::PropertyInfo _ductProperty;                                                    \
+        _ductProperty.name = #FieldName;                                                           \
+        _ductProperty.offset = _ductPropertyOffset;                                                \
+        _ductProperty.size = duct::serial::PropertyReflectionTraits<_DuctField>::Size();           \
+        _ductProperty.type = duct::serial::PropertyReflectionTraits<_DuctField>::Type();           \
+        _ductProperty.hints = (HintsValue);                                                        \
+        _ductProperty.version = currentPropertyVersion;                                            \
+        _ductProperty.access = duct::serial::PropertyReflectionTraits<                             \
+            _DuctField>::template MakeAccessor<_DuctType, &_DuctType::FieldName>();                \
+        desc.properties.push_back(std::move(_ductProperty));                                       \
     } while (false);
+
+#define DUCT_PROPERTY(FieldName, DisplayName)                                                      \
+    DUCT_PROPERTY_WITH_HINTS(FieldName, DisplayName, duct::core::PropertyHints::None)
+
+#define DUCT_PROPERTY_TRANSIENT(FieldName, DisplayName)                                            \
+    DUCT_PROPERTY_WITH_HINTS(FieldName, DisplayName, duct::core::PropertyHints::Transient)
 
 // ── Set property version for subsequent DUCT_PROPERTY ──
 

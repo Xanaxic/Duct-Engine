@@ -4,6 +4,7 @@
 #include "engine/core/hash/crc32.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/entity_handle.h"
+#include "engine/core/identity/scene_entity_id.h"
 
 #include <algorithm>
 #include <array>
@@ -118,6 +119,11 @@ auto BinaryReader::BeginDocument(std::span<const std::byte> data) -> duct::Resul
 
 auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash)
     -> duct::Result<void> {
+    return ReadObject(objectBuffer, expectedTypeHash, SerializationSchemaKind::Persistent);
+}
+
+auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash,
+                              SerializationSchemaKind schemaKind) -> duct::Result<void> {
     if (objectBuffer == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "ReadObject: objectBuffer must not be null");
@@ -158,6 +164,11 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
     }
     const auto& typeDesc = typeResult.Unwrap().get();
 
+    auto schemaResult = ValidateSerializationSchema(typeDesc, schemaKind);
+    if (schemaResult.IsErr()) {
+        return schemaResult;
+    }
+
     if (typeEntry.typeHash != expectedTypeHash) {
         return duct::Result<void>::Err(duct::ErrorCode::ComponentTypeMismatch,
                                        "Type hash does not match expected");
@@ -187,8 +198,9 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
 
     for (const auto& prop : typeDesc.properties) {
         if (prop.version <= storedSchemaVersion &&
-            (prop.hints & duct::core::PropertyHints::Transient) !=
-                duct::core::PropertyHints::Transient) {
+            (schemaKind != SerializationSchemaKind::Persistent ||
+             (prop.hints & duct::core::PropertyHints::Transient) !=
+                 duct::core::PropertyHints::Transient)) {
             auto readRes = ReadPropertyValue(prop, objectBuffer, offset, storedSchemaVersion);
             if (readRes.IsErr())
                 return readRes;
@@ -454,6 +466,32 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
             if (prop.access.setter == nullptr) {
                 return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                                "AssetId property setter is not registered");
+            }
+            return prop.access.setter(buffer, &id);
+        }
+        std::memset(propertyBuffer, 0, prop.size);
+        std::memcpy(propertyBuffer, &id, sizeof(id));
+        break;
+    }
+    case duct::core::PropertyType::SceneEntityId: {
+        if (prop.size < sizeof(duct::core::SceneEntityId)) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "SceneEntityId property size is smaller than serialized width");
+        }
+        duct::core::SceneEntityId id;
+        auto hiRes = ReadU64(offset);
+        if (hiRes.IsErr())
+            return AsVoidErr(hiRes);
+        id.hi = hiRes.Unwrap();
+        auto loRes = ReadU64(offset);
+        if (loRes.IsErr())
+            return AsVoidErr(loRes);
+        id.lo = loRes.Unwrap();
+        if (prop.access.kind == duct::core::PropertyAccessKind::Callback) {
+            if (prop.access.setter == nullptr) {
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                               "SceneEntityId property setter is not registered");
             }
             return prop.access.setter(buffer, &id);
         }

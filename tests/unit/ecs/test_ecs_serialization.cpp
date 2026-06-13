@@ -18,7 +18,7 @@ struct PlayerData {
     DUCT_REFLECT()
 };
 
-DUCT_REFLECT_BEGIN(PlayerData)
+DUCT_REFLECT_BEGIN_STABLE(PlayerData, "duct::test::PlayerData")
 DUCT_PROPERTY(health, "Health")
 DUCT_PROPERTY(score, "Score")
 DUCT_PROPERTY(name, "Name")

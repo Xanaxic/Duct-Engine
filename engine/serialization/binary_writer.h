@@ -1,7 +1,8 @@
 #pragma once
 
-#include "engine/core/reflection/type_registry.h"
 #include "engine/core/error/result.h"
+#include "engine/core/reflection/type_registry.h"
+#include "engine/serialization/serialization_schema.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -26,7 +27,7 @@ struct BinaryHeader {
 };
 
 class BinaryWriter {
-public:
+  public:
     explicit BinaryWriter(duct::core::TypeRegistry& registry);
     ~BinaryWriter();
 
@@ -35,21 +36,23 @@ public:
     [[nodiscard]] auto WriteObject(const void* object, std::uint64_t typeHash)
         -> duct::Result<void>;
 
+    [[nodiscard]] auto WriteObject(const void* object, std::uint64_t typeHash,
+                                   SerializationSchemaKind schemaKind) -> duct::Result<void>;
+
     [[nodiscard]] auto EndDocument() -> std::vector<std::byte>;
 
     [[nodiscard]] auto GetLastError() const -> std::optional<duct::ErrorInfo>;
 
-private:
+  private:
     void WriteU32(std::uint32_t value);
     void WriteU64(std::uint64_t value);
     void WriteU16(std::uint16_t value);
     void WriteBytes(const void* data, std::size_t size);
 
-    [[nodiscard]] auto WritePropertyValue(const duct::core::PropertyInfo& prop,
-                                           const void* object) -> duct::Result<void>;
+    [[nodiscard]] auto WritePropertyValue(const duct::core::PropertyInfo& prop, const void* object)
+        -> duct::Result<void>;
 
-    [[nodiscard]] auto EnsureTypeRegistered(std::uint64_t typeHash)
-        -> duct::Result<std::uint16_t>;
+    [[nodiscard]] auto EnsureTypeRegistered(std::uint64_t typeHash) -> duct::Result<std::uint16_t>;
 
     class Impl;
     std::unique_ptr<Impl> impl_;

@@ -4,6 +4,7 @@
 #include "engine/core/hash/stable_type_hash.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/entity_handle.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/reflection/type_registry.h"
@@ -188,6 +189,11 @@ constexpr auto DeducePropertyType<duct::ecs::EntityHandle>() -> duct::core::Prop
 
 template <> constexpr auto DeducePropertyType<duct::core::AssetId>() -> duct::core::PropertyType {
     return duct::core::PropertyType::AssetId;
+}
+
+template <>
+constexpr auto DeducePropertyType<duct::core::SceneEntityId>() -> duct::core::PropertyType {
+    return duct::core::PropertyType::SceneEntityId;
 }
 
 template <> constexpr auto DeducePropertyType<duct::math::float3>() -> duct::core::PropertyType {

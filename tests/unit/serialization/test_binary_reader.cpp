@@ -24,7 +24,7 @@ struct TestData {
     DUCT_REFLECT()
 };
 
-DUCT_REFLECT_BEGIN(TestData)
+DUCT_REFLECT_BEGIN_STABLE(TestData, "duct::test::BinaryReaderTestData")
 DUCT_PROPERTY(id, "ID")
 DUCT_PROPERTY(value, "Value")
 DUCT_PROPERTY(name, "Name")
@@ -47,7 +47,7 @@ struct QuatData {
     DUCT_REFLECT()
 };
 
-DUCT_REFLECT_BEGIN(QuatData)
+DUCT_REFLECT_BEGIN_STABLE(QuatData, "duct::test::QuatData")
 DUCT_PROPERTY(rotation, "Rotation")
 DUCT_PROPERTY(scalar, "Scalar")
 DUCT_REFLECT_END()
@@ -305,6 +305,7 @@ TEST(BinaryReader, TransientPropertySkipped) {
     core::ComponentTypeDesc desc;
     desc.typeHash = kTransientTypeHash;
     desc.typeName = "TransientData";
+    desc.hasStableTypeName = true;
     desc.size = sizeof(TransientData);
     desc.alignment = alignof(TransientData);
     desc.properties.push_back({
@@ -314,6 +315,7 @@ TEST(BinaryReader, TransientPropertySkipped) {
         .type = core::PropertyType::Int32,
         .hints = core::PropertyHints::None,
         .version = 1,
+        .access = core::PropertyAccessor{.kind = core::PropertyAccessKind::OffsetTrivialCopy},
     });
     desc.properties.push_back({
         .name = "runtimeOnly",
@@ -322,6 +324,7 @@ TEST(BinaryReader, TransientPropertySkipped) {
         .type = core::PropertyType::Int32,
         .hints = core::PropertyHints::Transient,
         .version = 1,
+        .access = core::PropertyAccessor{.kind = core::PropertyAccessKind::OffsetTrivialCopy},
     });
     ASSERT_TRUE(typeRegistry.RegisterComponent(desc).IsOk());
 
@@ -348,6 +351,7 @@ TEST(BinaryReader, ObjectPayloadCannotConsumeFooter) {
     core::ComponentTypeDesc writerDesc;
     writerDesc.typeHash = kFooterBoundaryTypeHash;
     writerDesc.typeName = "FooterBoundaryData";
+    writerDesc.hasStableTypeName = true;
     writerDesc.size = sizeof(FooterBoundaryData);
     writerDesc.alignment = alignof(FooterBoundaryData);
     writerDesc.properties.push_back({
@@ -357,6 +361,7 @@ TEST(BinaryReader, ObjectPayloadCannotConsumeFooter) {
         .type = core::PropertyType::Int32,
         .hints = core::PropertyHints::None,
         .version = 1,
+        .access = core::PropertyAccessor{.kind = core::PropertyAccessKind::OffsetTrivialCopy},
     });
     ASSERT_TRUE(writerRegistry.RegisterComponent(writerDesc).IsOk());
 
@@ -376,6 +381,7 @@ TEST(BinaryReader, ObjectPayloadCannotConsumeFooter) {
         .type = core::PropertyType::Int32,
         .hints = core::PropertyHints::None,
         .version = 1,
+        .access = core::PropertyAccessor{.kind = core::PropertyAccessKind::OffsetTrivialCopy},
     });
     ASSERT_TRUE(readerRegistry.RegisterComponent(readerDesc).IsOk());
 

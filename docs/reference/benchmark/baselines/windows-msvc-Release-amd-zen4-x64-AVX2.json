@@ -4,9 +4,9 @@
   "metadata": {
     "cpuBrandString": "AMD Ryzen 7 7700 8-Core Processor",
     "compilerFullVersion": "MSVC 19.43.34808",
-    "generatedAtUtc": "2026-06-13T07:04:36Z",
-    "commit": "142441e",
-    "dirty": false
+    "generatedAtUtc": "2026-06-13T08:59:31Z",
+    "commit": "8719971",
+    "dirty": true
   },
   "cases": {
     "bvh/BVH Build 1K": {
@@ -80,27 +80,27 @@
       "warmupCount": 10
     },
     "core-reflection/property offset get": {
-      "medianNsPerOp": 4.993,
+      "medianNsPerOp": 8.986,
       "sampleCount": 7,
       "warmupCount": 10000
     },
     "core-reflection/property callback set": {
-      "medianNsPerOp": 6.026,
+      "medianNsPerOp": 7.27,
       "sampleCount": 7,
       "warmupCount": 10000
     },
     "core-reflection/type registry hash lookup": {
-      "medianNsPerOp": 6.473,
+      "medianNsPerOp": 7.688,
       "sampleCount": 7,
       "warmupCount": 10000
     },
     "core-reflection/enum name lookup": {
-      "medianNsPerOp": 9.518,
+      "medianNsPerOp": 13.062,
       "sampleCount": 7,
       "warmupCount": 10000
     },
     "core-reflection/component registration": {
-      "medianNsPerOp": 529.15,
+      "medianNsPerOp": 834.7,
       "sampleCount": 7,
       "warmupCount": 200
     },
@@ -173,6 +173,31 @@
       "medianNsPerOp": 305.28,
       "sampleCount": 8,
       "warmupCount": 500
+    },
+    "serialization/reflection marshal": {
+      "medianNsPerOp": 869.65,
+      "sampleCount": 7,
+      "warmupCount": 200
+    },
+    "serialization/manual marshal": {
+      "medianNsPerOp": 26.5,
+      "sampleCount": 7,
+      "warmupCount": 200
+    },
+    "serialization/schema validation": {
+      "medianNsPerOp": 38.51,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "serialization/type-name cross-check": {
+      "medianNsPerOp": 18.16,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "serialization/persistent whitelist validation": {
+      "medianNsPerOp": 613.769,
+      "sampleCount": 7,
+      "warmupCount": 10000
     },
     "simd/simd m4*m4": {
       "medianNsPerOp": 11.9024,

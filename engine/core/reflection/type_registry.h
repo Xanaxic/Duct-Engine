@@ -38,6 +38,7 @@ enum class PropertyType : std::uint8_t {
     EntityHandle,
     ResourceHandle,
     AssetId,
+    SceneEntityId,
 };
 
 enum class PropertyHints : std::uint32_t {
@@ -130,6 +131,7 @@ struct PropertyInfo {
 struct ComponentTypeDesc {
     std::uint64_t typeHash = 0;
     std::string typeName{};
+    bool hasStableTypeName = false;
     std::size_t size = 0;
     std::size_t alignment = 0;
     std::uint32_t schemaVersion = 1;
@@ -181,11 +183,17 @@ template <typename Owner, typename Field, Field Owner::* Member>
         (std::is_standard_layout_v<Owner> && (std::is_arithmetic_v<Field> || std::is_enum_v<Field>))
             ? PropertyAccessKind::OffsetTrivialCopy
             : PropertyAccessKind::Callback;
-    return PropertyAccessor{
-        .kind = kKind,
-        .getter = &ReadMemberProperty<Owner, Field, Member>,
-        .setter = &WriteMemberProperty<Owner, Field, Member>,
-    };
+    if constexpr (kKind == PropertyAccessKind::OffsetTrivialCopy) {
+        return PropertyAccessor{
+            .kind = kKind,
+        };
+    } else {
+        return PropertyAccessor{
+            .kind = kKind,
+            .getter = &ReadMemberProperty<Owner, Field, Member>,
+            .setter = &WriteMemberProperty<Owner, Field, Member>,
+        };
+    }
 }
 
 class TypeRegistry {

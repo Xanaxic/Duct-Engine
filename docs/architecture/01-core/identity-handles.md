@@ -53,7 +53,9 @@ standards:
   它们是轻量值类型，不拥有 GPU 资源。
 - `resource::ResourceRef<T>` 当前包含 `assetId` 和 mutable `cachedHandle`。序列化契约要求 `assetId` 位于
   offset 0，只有 `assetId` 落盘；反序列化后 `cachedHandle` 必须为空并可重新 resolve。
-- 当前 binary property serializer 具备 `EntityHandle` 读写能力。这是技术能力，不是长期持久身份许可；
+- 当前 binary property serializer 具备 `EntityHandle` 读写能力，但 Persistent schema gate 会在
+  `engine/serialization/serialization_schema.*` / `BinaryWriter::WriteObject` / `BinaryReader::ReadObject`
+  默认路径拒绝它进入长期格式。该 codec 只允许通过显式 `Transient` / `TestOnly` schema kind 使用；
   scene/save/prefab 公共格式不得把 runtime `EntityHandle` 作为稳定引用。
 
 ## 计划目标
@@ -84,7 +86,8 @@ Runtime handles 必须通过 owner registry 查询后使用。调用方不得通
 4. `ResourceRef<T>` v0 只允许保存 `assetId` 字段；`cachedHandle` 反序列化后必须为空并重新 resolve。
 5. 场景层需要引用实体时，必须使用 `SceneEntityId` 或明确标注为当前进程临时映射；不得把
    `EntityHandle` 作为 scene/save/prefab 的 public persistent identity。
-6. 若 legacy 或测试格式暂时写入 runtime handle，必须隔离在测试/临时输入中，不能进入项目文件或 shipping 数据。
+6. 若 legacy 或测试格式暂时写入 runtime handle，必须使用显式 `Transient` / `TestOnly` schema kind
+   隔离在测试/临时输入中，不能进入项目文件或 shipping 数据。
 
 ## 反捷径约束
 

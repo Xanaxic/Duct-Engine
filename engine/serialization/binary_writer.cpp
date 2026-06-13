@@ -4,6 +4,7 @@
 #include "engine/core/hash/crc32.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/entity_handle.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec2.h"
 #include "engine/core/math/vec3.h"
@@ -37,10 +38,11 @@ auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* obje
     }
 
     switch (prop.access.kind) {
-    case duct::core::PropertyAccessKind::None:
     case duct::core::PropertyAccessKind::OffsetTrivialCopy: {
         const auto* propertyBytes = static_cast<const std::byte*>(object) + prop.offset;
-        return duct::Result<T>::Ok(*reinterpret_cast<const T*>(propertyBytes));
+        T value{};
+        std::memcpy(&value, propertyBytes, sizeof(T));
+        return duct::Result<T>::Ok(std::move(value));
     }
     case duct::core::PropertyAccessKind::Callback: {
         if (prop.access.getter == nullptr) {
@@ -55,6 +57,8 @@ auto ReadPropertyForWrite(const duct::core::PropertyInfo& prop, const void* obje
         }
         return duct::Result<T>::Ok(std::move(value));
     }
+    case duct::core::PropertyAccessKind::None:
+        break;
     }
 
     return duct::Result<T>::Err(duct::ErrorCode::InvalidData,
@@ -121,6 +125,11 @@ void BinaryWriter::WriteBytes(const void* data, std::size_t size) {
 }
 
 auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash) -> duct::Result<void> {
+    return WriteObject(object, typeHash, SerializationSchemaKind::Persistent);
+}
+
+auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
+                               SerializationSchemaKind schemaKind) -> duct::Result<void> {
     if (object == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "WriteObject: object must not be null");
@@ -132,6 +141,11 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash) -> du
                                        "WriteObject: typeHash not registered");
     }
     const auto& typeDesc = typeResult.Unwrap().get();
+
+    auto schemaResult = ValidateSerializationSchema(typeDesc, schemaKind);
+    if (schemaResult.IsErr()) {
+        return schemaResult;
+    }
 
     auto tiResult = EnsureTypeRegistered(typeHash);
     if (tiResult.IsErr())
@@ -151,8 +165,9 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash) -> du
 
     auto dataStart = impl_->buffer.size();
     for (const auto& prop : typeDesc.properties) {
-        if ((prop.hints & duct::core::PropertyHints::Transient) ==
-            duct::core::PropertyHints::Transient) {
+        if (schemaKind == SerializationSchemaKind::Persistent &&
+            (prop.hints & duct::core::PropertyHints::Transient) ==
+                duct::core::PropertyHints::Transient) {
             continue;
         }
         auto propResult = WritePropertyValue(prop, object);
@@ -370,6 +385,13 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
                                                                WriteU64(id.hi);
                                                                WriteU64(id.lo);
                                                            });
+    }
+    case duct::core::PropertyType::SceneEntityId: {
+        return WriteWithPropertyValue<duct::core::SceneEntityId>(
+            prop, data, [this](const duct::core::SceneEntityId& id) {
+                WriteU64(id.hi);
+                WriteU64(id.lo);
+            });
     }
     default:
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,

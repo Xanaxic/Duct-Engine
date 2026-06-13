@@ -18,7 +18,7 @@ struct EvolvedComponent {
     DUCT_REFLECT()
 };
 
-DUCT_REFLECT_BEGIN(EvolvedComponent)
+DUCT_REFLECT_BEGIN_STABLE(EvolvedComponent, "duct::test::EvolvedComponent")
 DUCT_PROPERTY(fieldA, "Field A")
 DUCT_PROPERTY(fieldB, "Field B")
 DUCT_VERSION(2)
@@ -37,7 +37,8 @@ TEST(SchemaEvolution, SchemaEvolution) {
     core::TypeRegistry v1Registry;
     core::ComponentTypeDesc v1Desc;
     v1Desc.typeHash = EvolvedComponent::StaticTypeHash();
-    v1Desc.typeName = "EvolvedComponent";
+    v1Desc.typeName = std::string{EvolvedComponent::StaticTypeName()};
+    v1Desc.hasStableTypeName = true;
     v1Desc.size = sizeof(EvolvedComponent);
     v1Desc.alignment = alignof(EvolvedComponent);
     v1Desc.schemaVersion = 1;
@@ -48,6 +49,7 @@ TEST(SchemaEvolution, SchemaEvolution) {
         .type = core::PropertyType::Int32,
         .hints = core::PropertyHints::None,
         .version = 1,
+        .access = core::PropertyAccessor{.kind = core::PropertyAccessKind::OffsetTrivialCopy},
     });
     v1Desc.properties.push_back({
         .name = "fieldB",
@@ -56,6 +58,7 @@ TEST(SchemaEvolution, SchemaEvolution) {
         .type = core::PropertyType::Float32,
         .hints = core::PropertyHints::None,
         .version = 1,
+        .access = core::PropertyAccessor{.kind = core::PropertyAccessKind::OffsetTrivialCopy},
     });
     ASSERT_TRUE(v1Registry.RegisterComponent(std::move(v1Desc)).IsOk());
 

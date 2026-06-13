@@ -15,7 +15,7 @@ struct SimpleComponent {
     DUCT_REFLECT()
 };
 
-DUCT_REFLECT_BEGIN(SimpleComponent)
+DUCT_REFLECT_BEGIN_STABLE(SimpleComponent, "duct::test::SimpleComponent")
 DUCT_PROPERTY(value, "Value")
 DUCT_REFLECT_END()
 
@@ -26,7 +26,7 @@ struct MultiPropComponent {
     DUCT_REFLECT()
 };
 
-DUCT_REFLECT_BEGIN(MultiPropComponent)
+DUCT_REFLECT_BEGIN_STABLE(MultiPropComponent, "duct::test::MultiPropComponent")
 DUCT_PROPERTY(id, "ID")
 DUCT_PROPERTY(score, "Score")
 DUCT_PROPERTY(name, "Name")
@@ -44,7 +44,7 @@ TEST(BinaryWriter, SerializeSimpleComponent) {
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
     auto writeRes = writer.WriteObject(&obj, SimpleComponent::StaticTypeHash());
-    ASSERT_TRUE(writeRes.IsOk());
+    ASSERT_TRUE(writeRes.IsOk()) << writeRes.GetMessage();
 
     auto data = writer.EndDocument();
     // Header(32) + typeTable(u32 + u64 + u16 + name + ...) + objectCount(u32) + object fields
