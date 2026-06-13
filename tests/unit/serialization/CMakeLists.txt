@@ -5,6 +5,14 @@ duct_add_gtest(duct_test_reflection_macros
     LABELS "unit;persistence"
 )
 
+# E4-A: enum-property reflection link (PropertyType::Enum + enumHash + macros).
+duct_add_gtest(duct_test_enum_reflection
+    SOURCES test_enum_reflection.cpp
+    LIBS
+    duct_serialization
+    LABELS "unit;persistence"
+)
+
 duct_add_gtest(duct_test_binary_writer
     SOURCES test_binary_writer.cpp
     LIBS

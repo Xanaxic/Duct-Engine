@@ -7,3 +7,12 @@ duct_add_gtest(duct_test_camera_system
     duct_camera
     LABELS unit
 )
+
+duct_add_gtest(duct_test_camera_reflection
+    SOURCES test_camera_reflection.cpp
+    LIBS
+    duct_core
+    duct_ecs
+    duct_camera
+    LABELS unit
+)

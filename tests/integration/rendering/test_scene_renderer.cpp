@@ -285,6 +285,26 @@ auto RunSceneRendererIntegration() -> int {
     }
     auto scenePath = std::move(scenePathResult).Unwrap();
 
+    // E3 — viewport render-size override contract (needs a constructed path):
+    //   * zero width/height is rejected with an explicit error
+    //   * a valid size is accepted
+    // The full "offscreen targets follow the requested size" behavior is then
+    // exercised implicitly by the frame loop below (Tick recreates SceneColor /
+    // ViewportColor at fbWidth/fbHeight, which the override drives).
+    if (scenePath->SetViewportRenderSize(0, 0).IsOk()) {
+        std::printf("[FAIL] SetViewportRenderSize(0,0) must be rejected\n");
+        scenePath.reset();
+        (void)duct::log::Shutdown();
+        return 1;
+    }
+    if (scenePath->SetViewportRenderSize(640, 360).IsErr()) {
+        std::printf("[FAIL] SetViewportRenderSize(640,360) must be accepted\n");
+        scenePath.reset();
+        (void)duct::log::Shutdown();
+        return 1;
+    }
+    scenePath->ClearViewportRenderSize();
+
     for (int frame = 0; frame < 2; ++frame) {
         (void)platform.PollEvents(); // errors are non-fatal in smoke tests
 

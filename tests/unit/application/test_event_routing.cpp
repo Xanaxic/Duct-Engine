@@ -109,6 +109,24 @@ static Event MakeResize(std::uint32_t w, std::uint32_t h) {
     return e;
 }
 
+static Event MakeMouseButtonDown() {
+    Event e;
+    e.type = EventType::MouseButtonDown;
+    return e;
+}
+
+static Event MakeTextInput(const char* utf8) {
+    Event e;
+    e.type = EventType::TextInput;
+    std::uint8_t n = 0;
+    while (utf8[n] != '\0' && n < sizeof(e.data.textInput.utf8) - 1) {
+        e.data.textInput.utf8[n] = utf8[n];
+        ++n;
+    }
+    e.data.textInput.length = n;
+    return e;
+}
+
 } // namespace
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -276,4 +294,46 @@ TEST(EventRouting, NullRenderPathEventsPassThrough) {
         input.ApplyEvent(MakeKeyDown(KeyCode::W));
     }
     EXPECT_TRUE(input.WasKeyPressed(KeyCode::W));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// E5 input-routing closure: consumed mouse / text never reach Input
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(EventRouting, ConsumedMouseEventDoesNotEnterInput) {
+    // Mirrors the editor case where ImGui WantCaptureMouse() is true: clicking on
+    // a panel must not pass through to the viewport / global input.
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx;
+
+    auto decision = RouteEventDecision(MakeMouseButtonDown(), &path, ctx);
+    EXPECT_TRUE(decision.consumed);
+    EXPECT_FALSE(decision.applyToInput) << "Consumed mouse event must not enter Input";
+    EXPECT_EQ(path.handleEventCallCount, 1);
+}
+
+TEST(EventRouting, ConsumedTextInputDoesNotEnterInputOrTriggerShortcut) {
+    // Mirrors typing into a focused Inspector field: ImGui WantCaptureKeyboard()
+    // is true, so the text event is consumed and never reaches global input, and
+    // (being consumed) cannot trigger a global shortcut / default Esc-quit.
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnConsumed};
+    EngineContext ctx{};
+
+    auto decision = RouteEventDecision(MakeTextInput("x"), &path, ctx);
+    EXPECT_TRUE(decision.consumed);
+    EXPECT_FALSE(decision.applyToInput) << "Consumed text input must not enter Input";
+    EXPECT_FALSE(decision.requestQuit);
+    EXPECT_EQ(path.handleEventCallCount, 1);
+}
+
+TEST(EventRouting, PassThroughMouseEventEntersInput) {
+    // When ImGui does not capture (pointer outside panels / over the viewport),
+    // the v0 editor passes mouse events through to global input.
+    ControlledRenderPath path{ControlledRenderPath::Behaviour::ReturnPassThrough};
+    EngineContext ctx{};
+
+    auto decision = RouteEventDecision(MakeMouseButtonDown(), &path, ctx);
+    EXPECT_FALSE(decision.consumed);
+    EXPECT_TRUE(decision.applyToInput) << "Unconsumed mouse event must reach Input";
+    EXPECT_EQ(path.handleEventCallCount, 1);
 }

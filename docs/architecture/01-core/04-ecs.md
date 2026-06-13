@@ -110,6 +110,39 @@ Batch 4 keeps ECS execution single-threaded: `duct_ecs` does **not** depend on
 `duct_jobs`, and the scheduler does not dispatch `ParallelFor`. Parallel bucket
 execution backed by `job-system.md` is a later batch.
 
+## ComponentInspectorRegistry (read-only type-erased access)
+
+`ComponentInspectorRegistry` is a small read-only foundation that lets non-template
+code (the editor Inspector) fetch a component instance by its reflection type hash,
+without exposing the World's private EnTT registry or hardcoding component types.
+
+```cpp
+struct ComponentInstanceView {        // borrowed, frame-local; never stored across frames
+    const void* instance = nullptr;   // null + Ok == entity valid but lacks the component
+    std::uint64_t typeHash = 0;
+};
+
+class ComponentInspectorRegistry {
+public:
+    template <typename T> auto RegisterComponent(std::uint64_t typeHash) -> Result<void>;
+    auto RegisterAccessor(std::uint64_t typeHash, Accessor) -> Result<void>;
+    auto GetInstance(const World&, EntityHandle, std::uint64_t typeHash) const
+        -> Result<ComponentInstanceView>;
+};
+```
+
+Each accessor internally wraps the existing typed `World::GetComponent<T>() const`,
+so this adds no new path into ECS storage — it only erases the static type. Error
+contract is deliberately distinct:
+
+- unregistered type hash → `Err(ComponentTypeNotFound)` (a contract bug, never silent)
+- valid entity without the component → `Ok(empty view)` (normal: skip it)
+- invalid/stale entity → `Err(EntityNotFound)` (propagated from World)
+
+Ownership of the registry lives at the editor boundary (`EditorReflectionContext`
+in `duct_editor_framework`), not as a global; see `11-editor.md`. `duct_editor_ui`
+renders from `ComponentTypeDesc + const void*` and does not depend on ECS.
+
 ## Planned Work
 
 - Scheduler DAG parallel bucket dispatch and thread-safe system execution backed

@@ -9,13 +9,19 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "engine/ui/editor_framework/viewport_panel.h"
+#include "engine/ui/editor_panels/hierarchy_panel.h"
+#include "engine/ui/editor_panels/inspector_panel.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 
 #include <imgui.h>
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -36,6 +42,22 @@ struct EditorRenderPath::Impl {
     bool imguiInitialized = false;
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
+
+    // E3 — Viewport panel: the offscreen ViewportColor (tonemapped LDR) is
+    // registered with the ImGui backend as a stable UiTextureId and drawn via
+    // ImGui::Image. The panel's content size drives the offscreen render
+    // resolution through ScenePreviewRenderPath::SetViewportRenderSize.
+    editor_framework::ViewportPanel viewportPanel{};
+    rhi::SamplerHandle viewportSampler{};
+    imgui_backend::UiTextureId viewportTextureId{};
+    bool viewportTextureRegistered = false;
+
+    // E4 — read-only Hierarchy + Inspector. The reflection context owns the
+    // TypeRegistry + ComponentInspectorRegistry and is built once at Create().
+    std::optional<editor_framework::EditorReflectionContext> reflection;
+    HierarchyPanel hierarchyPanel{};
+    InspectorPanel inspectorPanel{};
+    EditorSelection selection{};
 
     // Lazily initialise the ImGui backend on the first Tick().
     // Requires a live frame (FrameResourceContext valid) to read framesInFlight.
@@ -79,6 +101,50 @@ struct EditorRenderPath::Impl {
         imguiInitialized = true;
         DUCT_LOG_INFO(kLogCategory, "Editor ImGui backend initialized (%u frames in flight)",
                       frameCtx.framesInFlight);
+
+        // Create the sampler used to display the ViewportColor texture. Linear
+        // filtering with clamp-to-edge is the standard choice for a fullscreen
+        // blit of an offscreen color target into an ImGui::Image.
+        rhi::SamplerDesc samplerDesc;
+        samplerDesc.minFilter = rhi::FilterMode::Linear;
+        samplerDesc.magFilter = rhi::FilterMode::Linear;
+        samplerDesc.mipFilter = rhi::FilterMode::Nearest;
+        samplerDesc.addressU  = rhi::AddressMode::ClampToEdge;
+        samplerDesc.addressV  = rhi::AddressMode::ClampToEdge;
+        samplerDesc.addressW  = rhi::AddressMode::ClampToEdge;
+        samplerDesc.debugName = "editor_viewport_sampler";
+        auto samplerResult = engine.rhiDevice->CreateSampler(samplerDesc);
+        if (samplerResult.IsErr()) {
+            return Result<void>::Err(
+                samplerResult.GetError(),
+                "EditorRenderPath viewport sampler: " + std::string(samplerResult.GetMessage()));
+        }
+        viewportSampler = samplerResult.Unwrap();
+
+        return Result<void>::Ok();
+    }
+
+    // Register the ViewportColor texture as a stable UiTextureId the first time it
+    // becomes valid (after the scene path's first Tick has created it). The id is
+    // stable across resizes; the descriptor is refreshed per frame slot in
+    // BuildFrameGraph via UpdateTexture, which is in-flight safe.
+    [[nodiscard]] auto EnsureViewportTextureRegistered() -> Result<void> {
+        if (viewportTextureRegistered) {
+            return Result<void>::Ok();
+        }
+        const rhi::TextureHandle viewportColor = scene->GetViewportColor();
+        if (!viewportColor.IsValid()) {
+            // Not yet created (no frame rendered). Not an error — try next frame.
+            return Result<void>::Ok();
+        }
+        auto idResult = imgui->RegisterTexture(viewportColor, viewportSampler);
+        if (idResult.IsErr()) {
+            return Result<void>::Err(
+                idResult.GetError(),
+                "EditorRenderPath viewport texture register: " + std::string(idResult.GetMessage()));
+        }
+        viewportTextureId = idResult.Unwrap();
+        viewportTextureRegistered = true;
         return Result<void>::Ok();
     }
 };
@@ -112,6 +178,16 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     path->impl_->shaderDir = shaderDir;
     path->impl_->scene     = std::move(sceneResult).Unwrap();
     path->impl_->imgui     = std::make_unique<imgui_backend::ImGuiBackend>();
+
+    // Build the read-only reflection context once (TypeRegistry +
+    // ComponentInspectorRegistry, with Transform + CameraComponent registered).
+    auto reflectionResult = editor_framework::EditorReflectionContext::Create();
+    if (reflectionResult.IsErr()) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            reflectionResult.GetError(),
+            "EditorRenderPath reflection: " + std::string(reflectionResult.GetMessage()));
+    }
+    path->impl_->reflection.emplace(std::move(reflectionResult).Unwrap());
 
     DUCT_LOG_INFO(kLogCategory, "Editor render path created");
     return Result<std::unique_ptr<EditorRenderPath>>::Ok(std::move(path));
@@ -156,11 +232,50 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return beginResult;
     }
 
-    // 5. Build the UI.
-    ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
-    ImGui::ShowDemoWindow();
+    // 5. Register the ViewportColor texture once it exists (after the scene's
+    //    first Tick created it).
+    auto regResult = impl_->EnsureViewportTextureRegistered();
+    if (regResult.IsErr()) {
+        return regResult;
+    }
 
-    // 6. End the ImGui frame (calls ImGui::Render internally).
+    // 6. Build the UI: a dockspace hosting the Viewport panel. The panel shows
+    //    the tonemapped offscreen scene; its content size drives the offscreen
+    //    render resolution so the scene renders at panel resolution, not the
+    //    swapchain's.
+    ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
+    if (impl_->viewportTextureRegistered) {
+        auto drawResult = impl_->viewportPanel.Draw(impl_->viewportTextureId);
+        if (drawResult.IsErr()) {
+            return drawResult;
+        }
+
+        const std::uint32_t panelW = impl_->viewportPanel.ContentWidth();
+        const std::uint32_t panelH = impl_->viewportPanel.ContentHeight();
+        if (panelW > 0 && panelH > 0) {
+            auto sizeResult = impl_->scene->SetViewportRenderSize(panelW, panelH);
+            if (sizeResult.IsErr()) {
+                return sizeResult;
+            }
+        }
+    }
+
+    // 6b. Read-only Hierarchy + Inspector over the live SceneWorld. The reflection
+    //     context (built in Create) provides type-erased component access; the
+    //     selection is transient editor UI state.
+    if (engine.sceneWorld != nullptr && impl_->reflection.has_value()) {
+        auto hierResult = impl_->hierarchyPanel.Draw(*engine.sceneWorld, impl_->selection);
+        if (hierResult.IsErr()) {
+            return hierResult;
+        }
+        auto inspResult = impl_->inspectorPanel.Draw(*engine.sceneWorld, *impl_->reflection,
+                                                     impl_->selection);
+        if (inspResult.IsErr()) {
+            return inspResult;
+        }
+    }
+
+    // 7. End the ImGui frame (calls ImGui::Render internally).
     auto endResult = impl_->imgui->EndFrame(*engine.window);
     if (endResult.IsErr()) {
         return endResult;
@@ -205,6 +320,23 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
                     "Editor swapchain pass: " + std::string(frameCtxResult.GetMessage()));
             }
             const std::uint32_t frameSlot = frameCtxResult.Unwrap().frameSlot;
+
+            // Refresh the Viewport texture's descriptor for this frame slot. The
+            // ViewportColor handle may have been recreated this frame (panel
+            // resize), so point the stable UiTextureId at the current handle.
+            // UpdateTexture only writes the current (safe) slot and lazily
+            // refreshes the others, so an in-flight command list is never
+            // disturbed. Skipped until the texture has been registered.
+            if (impl_->viewportTextureRegistered) {
+                auto updateResult = impl_->imgui->UpdateTexture(
+                    impl_->viewportTextureId, impl_->scene->GetViewportColor(),
+                    impl_->viewportSampler, frameSlot);
+                if (updateResult.IsErr()) {
+                    return Result<void>::Err(
+                        updateResult.GetError(),
+                        "Editor viewport texture update: " + std::string(updateResult.GetMessage()));
+                }
+            }
 
             // Build a swapchain RenderingInfo: clear to black, finalState Present.
             rhi::RenderingInfo renderingInfo;
@@ -287,7 +419,10 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& /*engine*/,
             break;
     }
 
-    // Consume input events only when ImGui wants that category.
+    // Input routing priority (11-editor.md):
+    //   [0]   ImGui/backend — consumes when WantCapture* is true
+    //   [100] Viewport route — pointer inside the Viewport panel (v0 placeholder)
+    //   [200] Global input/gameplay — everything else passes through
     switch (event.type) {
         case ET::MouseMove:
         case ET::MouseButtonDown:
@@ -296,11 +431,23 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& /*engine*/,
             if (impl_->imgui->WantCaptureMouse()) {
                 return Result<ER>::Ok(ER::Consumed);
             }
+            // [100] Viewport route: when ImGui isn't capturing and the pointer is
+            // over the Viewport image, this is a "scene interaction" event. v0 has
+            // no camera/picking yet, so we pass it through to global input rather
+            // than consuming it — but this is the single, explicit hook point where
+            // editor camera/picking will attach (it must not be a post-tick patch).
+            if (impl_->viewportPanel.MouseInside()) {
+                // Intentionally PassThrough in v0 (no viewport consumer yet).
+                return Result<ER>::Ok(ER::PassThrough);
+            }
             return Result<ER>::Ok(ER::PassThrough);
 
         case ET::KeyDown:
         case ET::KeyUp:
         case ET::TextInput:
+            // [0] ImGui keyboard capture (true while a text field like an Inspector
+            // input is focused) consumes keys, so global shortcuts and the default
+            // Esc-to-quit do not fire while typing.
             if (impl_->imgui->WantCaptureKeyboard()) {
                 return Result<ER>::Ok(ER::Consumed);
             }

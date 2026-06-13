@@ -29,4 +29,22 @@ auto ReflectionRegistry::ValidateStoredTypeIdentity(std::uint64_t storedTypeHash
     return registry_->ValidateStoredTypeIdentity(storedTypeHash, storedTypeName);
 }
 
+auto ReflectionRegistry::ContainsEnum(std::uint64_t enumHash) const -> bool {
+    return registry_->GetEnumType(enumHash).IsOk();
+}
+
+auto ReflectionRegistry::RegisterEnum(duct::core::EnumTypeDesc desc) -> duct::Result<void> {
+    // Idempotent for an identical enum already registered (same hash + name),
+    // mirroring component Register: re-registering the same enum from a second
+    // call site (e.g. another component's reflection block) is not an error.
+    if (auto existing = registry_->GetEnumType(desc.enumHash); existing.IsOk()) {
+        if (existing.Unwrap().get().enumName == desc.enumName) {
+            return duct::Result<void>::Ok();
+        }
+        return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
+                                       "Enum hash collision: registered enum name differs");
+    }
+    return registry_->RegisterEnum(std::move(desc));
+}
+
 } // namespace duct::serial

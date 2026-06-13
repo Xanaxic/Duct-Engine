@@ -12,6 +12,8 @@ add_library(duct_ecs STATIC
     component_traits.h
     ecb.h
     ecb.cpp
+    component_inspector_registry.h
+    component_inspector_registry.cpp
     # Additional source files added by subsequent tasks
 )
 
@@ -53,5 +55,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     component_traits.h
     ecb.h
     ecb.cpp
+    component_inspector_registry.h
+    component_inspector_registry.cpp
     # Additional source files added by subsequent tasks
 )

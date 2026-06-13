@@ -39,6 +39,7 @@ enum class PropertyType : std::uint8_t {
     ResourceHandle,
     AssetId,
     SceneEntityId,
+    Enum,
 };
 
 enum class PropertyHints : std::uint32_t {
@@ -97,6 +98,12 @@ struct PropertyInfo {
     PropertyHints hints = PropertyHints::None;
     std::uint32_t version = 1;
     PropertyAccessor access{};
+
+    // For PropertyType::Enum only: stable hash of the EnumTypeDesc describing the
+    // enumerator names/values. Zero for non-enum properties. Lets a read-only
+    // inspector resolve the stored underlying integer to a human-readable name
+    // via TypeRegistry::GetEnumType, instead of treating it as an unlabeled int.
+    std::uint64_t enumHash = 0;
 
     [[nodiscard]] auto HasHint(PropertyHints hint) const noexcept -> bool;
     [[nodiscard]] auto IsVisible() const noexcept -> bool;

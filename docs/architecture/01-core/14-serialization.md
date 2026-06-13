@@ -143,6 +143,28 @@ DUCT_REFLECT_END()
 - 旧文件中的 payload 受 object-local `dataSize` 限制，reader 会拒绝 payload mismatch 或越界。
 - 当前二进制格式不保存每个属性的名称或类型标签，因此不支持字段重命名、乱序兼容、自动类型转换或 alias lookup。
 
+### 枚举属性（read-only inspector 用）
+
+枚举字段通过专用宏接入反射，使只读 Inspector 能把存储的底层整数显示为枚举名而非裸整数：
+
+```cpp
+DUCT_REFLECT_BEGIN_STABLE(CameraComponent, "duct::camera::CameraComponent")
+DUCT_REGISTER_ENUM_BEGIN(ProjectionType, "duct::camera::ProjectionType")
+    DUCT_ENUM_VALUE(ProjectionType, Perspective)
+    DUCT_ENUM_VALUE(ProjectionType, Orthographic)
+DUCT_REGISTER_ENUM_END(registry);          // registry = ReflectionRegistry&
+DUCT_ENUM_PROPERTY(projection, "Projection", "duct::camera::ProjectionType")
+DUCT_PROPERTY(fovY, "FOV Y")
+DUCT_REFLECT_END()
+```
+
+契约：
+
+- `DUCT_REGISTER_ENUM_BEGIN/VALUE/END` 构造并注册一个 `EnumTypeDesc`（`enumHash = StableTypeHash(literal)`），经 `ReflectionRegistry::RegisterEnum` 写入 `TypeRegistry`；对相同 enum（hash + name 一致）幂等。
+- `DUCT_ENUM_PROPERTY(field, "Display", enumStableName)` 把属性记为 `PropertyType::Enum`，`size` 为底层整数大小，并将 `PropertyInfo::enumHash` 设为该 enum 的 stable hash。`enumStableName` 必须与 `DUCT_REGISTER_ENUM_BEGIN` 的 literal 一致。
+- 非枚举属性的 `enumHash == 0`。Inspector 解析路径：读底层整数 → `TypeRegistry::GetEnumType(enumHash)` → `EnumTypeDesc::GetName(value)`；未注册整数返回显式错误，不静默回退。
+- 枚举属性的 accessor 仍是 `OffsetTrivialCopy`（底层整数），二进制布局不变；`DUCT_ENUM_PROPERTY` 不引入新的存储格式。
+
 ---
 
 ## Persistent Schema Gate

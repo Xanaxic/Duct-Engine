@@ -5,6 +5,13 @@ duct_add_gtest(duct_test_world
     LABELS unit
 )
 
+duct_add_gtest(duct_test_component_inspector_registry
+    SOURCES test_component_inspector_registry.cpp
+    LIBS
+    duct_ecs
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_system
     SOURCES test_system.cpp
     LIBS

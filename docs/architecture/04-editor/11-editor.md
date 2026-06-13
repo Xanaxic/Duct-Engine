@@ -27,10 +27,32 @@ standards:
 
 ### Current v0
 
-当前实体是 `duct_editor_panels` 骨架目标，真实依赖由 front-matter 记录：`core`、
-`camera`、`editor-framework`。它还没有接入 scene renderer、编辑器 World、资产浏览器、
-脚本、Platform 多窗口、ImGui 渲染生命周期或完整 editor app 装配；这些不得被当作 E0
-已实现契约。
+`duct_editor_panels`(L11)的真实依赖由 front-matter 记录：`core`、`camera`、
+`editor-framework`。编辑器地基已落地到 E3:
+
+- ImGui 渲染生命周期(`duct_imgui_backend`,自写 RHI 后端)与 editor app 装配
+  (`duct_editor_app` 经 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath`)已就位。
+- `EditorRenderPath` 帧序:scene→SceneColor(HDR)→tonemap→ViewportColor(LDR)→唯一
+  swapchain pass 内画 DockSpace + Viewport 面板。
+- `duct_editor_framework` 的 `ViewportPanel` 用 `ImGui::Image` 显示已 tonemap 的
+  `ViewportColor`(经 `ImGuiTextureRegistry` 注册为稳定 `UiTextureId`,不暴露 raw handle);
+  面板内容尺寸经 `ScenePreviewRenderPath::SetViewportRenderSize` 驱动离屏渲染分辨率。
+- 只读 Hierarchy + Inspector(E4)已落地:`EditorReflectionContext`(framework)长期 owning
+  `core::TypeRegistry` + `ecs::ComponentInspectorRegistry`,启动时一次性注册 Transform 与
+  CameraComponent(含 ProjectionType enum)。Hierarchy 面板(panels)按 SceneId + 父链渲染实体树,
+  点选写入纯 UI 态 `EditorSelection`;Inspector 面板经 ComponentInspectorRegistry 取选中实体的
+  组件 view,交 `duct_editor_ui` 的 `PropertyRenderer` 只读绘制。组件实例 view 是 frame-local
+  borrowed,不跨帧保存;ECS 访问只在 framework/panels 出现,`duct_editor_ui` 不依赖 ECS/Scene。
+- 输入路由收口(E5)已落地:经 `IRenderPath::HandleEvent`(在 `Input.ApplyEvent` 之前由
+  `RouteEventDecision` 调用)实现优先级 ImGui[0] → Viewport[100] → 全局[200]。ImGui
+  `WantCaptureMouse/Keyboard` 为真时消费对应事件(被消费的事件不进 `Input.ApplyEvent`);
+  指针在 Viewport 面板内是 viewport-route 占位(v0 无相机/拾取,显式 PassThrough,是相机/拾取的
+  唯一接入点);`Quit/WindowClose/WindowFramebufferResize` 系统事件不可被吞;Esc 在未被消费时为
+  默认退出,文本输入焦点(ImGui keyboard capture)时被消费,不触发全局快捷键/退出。
+
+v0 闭环完成:能停靠、Viewport 显示已 tonemap 场景且分辨率跟随面板、只读 Hierarchy/Inspector、
+输入路由优先级正确。尚未接入:编辑器 World、资产浏览器、脚本、Platform 多窗口、可写属性/Undo;
+这些不得被当作已实现契约。
 
 ### Planned full editor
 

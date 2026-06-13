@@ -165,6 +165,12 @@ struct ScenePreviewRenderPath::Impl {
     std::uint32_t fbWidth = 0;
     std::uint32_t fbHeight = 0;
     rhi::Format fbFormat = rhi::Format::Undefined;
+    // Optional editor override: when set, the offscreen targets (SceneColor /
+    // SceneDepth / ViewportColor) follow this size instead of the swapchain
+    // extent. Runtime "scene" mode leaves it unset (behaviour unchanged).
+    bool hasRequestedSize = false;
+    std::uint32_t requestedWidth = 0;
+    std::uint32_t requestedHeight = 0;
     std::uint32_t sceneColorWidth = 0;
     std::uint32_t sceneColorHeight = 0;
     rhi::Format sceneColorFormat = kSceneColorFormat;
@@ -1053,6 +1059,15 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
                                      std::string(swapchainResult.GetMessage()));
     }
 
+    // Editor override: drive the offscreen targets from the viewport panel size
+    // instead of the swapchain extent. fbFormat still comes from the swapchain;
+    // only the offscreen resolution changes. The swapchain pass reads the
+    // swapchain's own extent, so it is unaffected.
+    if (impl_->hasRequestedSize) {
+        impl_->fbWidth = impl_->requestedWidth;
+        impl_->fbHeight = impl_->requestedHeight;
+    }
+
     auto sceneColorResult = EnsureSceneColor(*impl_);
     if (sceneColorResult.IsErr()) {
         return sceneColorResult;
@@ -1261,6 +1276,24 @@ auto ScenePreviewRenderPath::GetViewportColorHeight() const noexcept -> std::uin
 
 auto ScenePreviewRenderPath::GetViewportColorFormat() const noexcept -> rhi::Format {
     return kViewportColorFormat;
+}
+
+auto ScenePreviewRenderPath::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
+    -> Result<void> {
+    if (width == 0 || height == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetViewportRenderSize: width and height must be non-zero");
+    }
+    impl_->hasRequestedSize = true;
+    impl_->requestedWidth = width;
+    impl_->requestedHeight = height;
+    return Result<void>::Ok();
+}
+
+void ScenePreviewRenderPath::ClearViewportRenderSize() noexcept {
+    impl_->hasRequestedSize = false;
+    impl_->requestedWidth = 0;
+    impl_->requestedHeight = 0;
 }
 
 } // namespace duct::app

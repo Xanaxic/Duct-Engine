@@ -1,5 +1,6 @@
 add_library(duct_camera STATIC
     camera_component.h
+    camera_component.cpp
     camera_system.h
     camera_system.cpp
 )
@@ -11,6 +12,7 @@ target_include_directories(duct_camera PUBLIC
 target_link_libraries(duct_camera PUBLIC
     duct_core
     duct_ecs
+    duct_serialization
 )
 target_link_libraries(duct_camera PRIVATE
     duct_scene
@@ -35,6 +37,7 @@ duct_target_precompiled_headers(duct_camera)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     camera_component.h
+    camera_component.cpp
     camera_system.h
     camera_system.cpp
 )

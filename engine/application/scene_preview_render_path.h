@@ -45,6 +45,18 @@ class ScenePreviewRenderPath final : public IRenderPath {
     [[nodiscard]] auto GetViewportColorHeight() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format;
 
+    /// Override the offscreen render resolution (SceneColor / SceneDepth /
+    /// ViewportColor) so it follows an editor viewport panel instead of the
+    /// swapchain extent. Zero width or height is rejected. The swapchain pass is
+    /// unaffected — only the offscreen targets the editor samples into a panel.
+    /// Used by the editor render path in ViewportTexture mode; runtime "scene"
+    /// mode never sets this, so its behaviour is unchanged.
+    auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height) -> Result<void>;
+
+    /// Clear a previously set viewport render-size override, reverting the
+    /// offscreen targets to follow the swapchain extent.
+    void ClearViewportRenderSize() noexcept;
+
     ScenePreviewRenderPath() noexcept;
 
   private:

@@ -85,6 +85,21 @@ CameraState:
   Disabled          // 手动禁用
 ```
 
+### v0 编辑器反射（已实现）
+
+上面的字段表是终态设计。当前真实的 `duct::camera::CameraComponent`（`camera_component.h`）只含
+`projection / fovY / nearPlane / farPlane / orthoSize / priority / active` 七个字段，已接入反射供
+只读 Inspector 使用：
+
+- `CameraComponent` 带 `DUCT_REFLECT()`，在 `camera_component.cpp` 用 `DUCT_REFLECT_BEGIN_STABLE`
+  注册全部七字段；`projection`（`ProjectionType` enum）通过 `DUCT_ENUM_PROPERTY` + `DUCT_REGISTER_ENUM`
+  注册，stable name `"duct::camera::ProjectionType"`，因此 Inspector 显示 `Perspective`/`Orthographic`
+  名称而非裸整数（见 `14-serialization.md` 枚举属性契约）。
+- `duct_camera` 提供 `RegisterCameraReflection(core::TypeRegistry&, ecs::ComponentInspectorRegistry&)`：
+  一次性把 component + enum metadata 注册进 TypeRegistry，并把只读 accessor 注册进
+  ComponentInspectorRegistry；幂等，可在编辑器启动时安全调用。`duct_camera` 为此依赖 `duct_serialization`。
+- editor framework 的 `EditorReflectionContext` 在启动时调用该 helper（见 `11-editor.md` / `04-ecs.md`）。
+
 ---
 
 ## 相机类型

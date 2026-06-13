@@ -1,10 +1,24 @@
 #pragma once
 
 #include "engine/core/math/constants.h"
+#include "engine/serialization/reflection_macros.h"
 
 #include <cstdint>
 
+namespace duct::core {
+class TypeRegistry;
+} // namespace duct::core
+
+namespace duct::ecs {
+class ComponentInspectorRegistry;
+} // namespace duct::ecs
+
 namespace duct::camera {
+
+/// Stable reflection name for ProjectionType, shared by the enum registration
+/// and the projection property so the read-only Inspector can resolve the stored
+/// integer to "Perspective" / "Orthographic".
+inline constexpr const char* kProjectionTypeStableName = "duct::camera::ProjectionType";
 
 enum class ProjectionType : std::uint8_t {
     Perspective,
@@ -19,6 +33,17 @@ struct CameraComponent {
     float orthoSize = 10.0f;
     std::int32_t priority = 0;
     bool active = true;
+
+    DUCT_REFLECT()
 };
+
+/// Register CameraComponent's reflection metadata (including the ProjectionType
+/// enum) into `typeRegistry`, and a read-only inspector accessor into
+/// `inspectorRegistry`, so the editor can display a camera entity's fields.
+/// Idempotent: safe to call once at editor startup. Returns the first error
+/// encountered (reflection or accessor registration).
+[[nodiscard]] auto RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
+                                            duct::ecs::ComponentInspectorRegistry& inspectorRegistry)
+    -> duct::Result<void>;
 
 } // namespace duct::camera

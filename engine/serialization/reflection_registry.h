@@ -140,10 +140,17 @@ inline constexpr auto StableTypeHash(std::string_view name) noexcept -> std::uin
 }
 
 // DeducePropertyType: maps C++ types to PropertyType at compile time.
-// Unsupported types hit static_assert.
+// Enum types resolve to PropertyType::Enum (their stored value is the underlying
+// integer; an EnumTypeDesc registered via DUCT_REGISTER_ENUM carries the names).
+// Other unsupported types hit static_assert.
 template <typename T> constexpr auto DeducePropertyType() -> duct::core::PropertyType {
-    static_assert(sizeof(T) == 0, "Unsupported type for DeducePropertyType. Add a specialization.");
-    return duct::core::PropertyType::Unknown;
+    if constexpr (std::is_enum_v<T>) {
+        return duct::core::PropertyType::Enum;
+    } else {
+        static_assert(sizeof(T) == 0,
+                      "Unsupported type for DeducePropertyType. Add a specialization.");
+        return duct::core::PropertyType::Unknown;
+    }
 }
 
 // ── DeducePropertyType specializations for built-in types ──
@@ -238,6 +245,12 @@ class ReflectionRegistry {
     [[nodiscard]] auto ValidateStoredTypeIdentity(std::uint64_t storedTypeHash,
                                                   std::string_view storedTypeName) const
         -> duct::Result<void>;
+
+    // Register an enum's name/value metadata so enum-typed properties can be
+    // resolved to human-readable names (read-only inspector). Idempotent for an
+    // identical enum hash + name (mirrors component Register semantics).
+    [[nodiscard]] auto RegisterEnum(duct::core::EnumTypeDesc desc) -> duct::Result<void>;
+    [[nodiscard]] auto ContainsEnum(std::uint64_t enumHash) const -> bool;
 
   private:
     duct::core::TypeRegistry* registry_ = nullptr;

@@ -59,7 +59,11 @@ Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneC
 模式直出 swapchain（runtime "scene" 模式，行为不变）；`ViewportTexture` 模式则把 tonemap
 写到 path 自有的 LDR `ViewportColor` texture（`R8G8B8A8_UNorm`，`ColorAttachment | Sampled`，
 `finalState = ShaderRead`，随 SceneColor 一起 resize），供 editor render path 在唯一的
-swapchain pass 内采样合成 ImGui。`scene_color` pass 同时
+swapchain pass 内采样合成 ImGui。在 `ViewportTexture` 模式下，editor render path 可调用
+`ScenePreviewRenderPath::SetViewportRenderSize(w, h)` 让离屏目标（SceneColor / SceneDepth /
+ViewportColor）跟随编辑器 Viewport 面板尺寸而非 swapchain extent；`ClearViewportRenderSize()`
+撤销该覆盖。零尺寸被显式拒绝。swapchain pass 不受影响（仍用 swapchain 自身 extent），runtime
+`Swapchain` 模式从不设置该覆盖，行为不变。`scene_color` pass 同时
 绑定一个 `D32_SFloat` SceneDepth texture（由 `ScenePreviewRenderPath` 拥有，与 SceneColor
 同步创建/销毁/重建），启用 depth test + depth write（`CompareOp::Less`，clear depth = 1.0，
 store = DontCare）。Scene Renderer 仍只负责生成 scene draw data 和执行 scene draw；

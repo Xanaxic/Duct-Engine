@@ -1,0 +1,18 @@
+duct_add_gtest(duct_test_viewport_panel
+    SOURCES test_viewport_panel.cpp
+    LIBS
+        duct_core
+        duct_editor_framework
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_editor_reflection_context
+    SOURCES test_editor_reflection_context.cpp
+    LIBS
+        duct_core
+        duct_ecs
+        duct_scene
+        duct_camera
+        duct_editor_framework
+    LABELS unit
+)
