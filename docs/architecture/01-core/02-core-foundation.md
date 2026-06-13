@@ -42,7 +42,7 @@ execution are split into dedicated docs so this file stays readable.
 | Memory | Default, linear, pool, and scratch allocator primitives with explicit ownership. Allocation domain taxonomy, allocation records, leak reporting, `AllocationDesc`, and Fatal OOM/alignment policy are implemented for core allocators — see `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`. |
 | Error | `Result<T>`, `Result<void>`, `ErrorCode`, assert/verify helpers. |
 | Identity | `Guid`, `AssetId`, `EntityHandle` value types and stable UUID parsing/formatting. |
-| Hash | Stable type hash and CRC helpers. |
+| Hash | Stable type hash, runtime string-id interning, SHA-256, and CRC helpers. |
 | Reflection | `TypeRegistry` for component/resource metadata used by serialization-facing code, with stable type-name cross-checks, property accessor get/set semantics, enforced `ReadOnly`/`Hidden`/`Transient` hints, and enum metadata lookup. |
 | I/O | VFS path/mount/read helpers used by resource and tooling paths. 当前 VFS 是 owner-thread v0，无内部同步。 |
 | Logging | Basic log API/sinks. |
@@ -70,6 +70,8 @@ execution are split into dedicated docs so this file stays readable.
 6. Allocation/lifetime ownership is explicit; borrowed views use `span`, `string_view`, pointers, or references only within owner lifetime.
 7. Core wrappers must enforce real invariants or cross-platform/error-policy boundaries; do not wrap standard library calls just for naming.
 8. VFS 在 v0 中是单线程归属。除非上层自己提供同步，否则不得假设共享读访问是安全的。
+9. `StringId` is a runtime-only lookup/cache key owned by a `StringInterner`; it cannot stand in for
+   `AssetId`, `SceneEntityId`, stored type identity, or any persistent reference.
 
 ## Public Surface Summary
 
@@ -79,6 +81,7 @@ execution are split into dedicated docs so this file stays readable.
 | `duct::memory` | `Allocator`, `DefaultAllocator`, `LinearAllocator`, `PoolAllocator`, `ScratchAllocator`, `ScratchScope`. |
 | `duct::core` identity | `Guid`, `AssetId`, `AssetIdHash`, entity handle values. |
 | `duct::core` error | `Result<T>`, `ErrorCode`, assert/verify utilities. |
+| `duct::core` hash | `StableTypeHash`, `StringId`, `StringInterner`, SHA-256, CRC helpers. |
 | `duct::core` reflection | `TypeRegistry`, type/property metadata. |
 | `duct::vfs` | Mount and read helpers for runtime/tool file access. |
 | `duct::log` | Category/level/sink basics. |
@@ -127,7 +130,27 @@ contract summary:
 - **debugName:** `AllocationDesc::debugName` must be backed by a static-lifetime string at
   call sites. No dangling `std::string_view` or `const char*` in allocation records. It is
   runtime-only diagnostic text: do not serialize it, persist it, or treat it as identity (see
-  `identity-handles.md §序列化边界`). Intern mechanism deferred to B5.
+  `identity-handles.md §序列化边界`). B5 provides `StringId` / `StringInterner` as the runtime
+  utility for future debug-label interning, but B1 allocation records are not migrated here.
+
+## Runtime String Interning
+
+`duct::core::StringId` is a compact `uint64` value produced by `StringInterner` for runtime lookup,
+debug labels, cache keys, and fast equality checks inside one owner lifetime. The current text hash
+uses the core FNV-1a 64-bit implementation (`RuntimeStringIdHash`, backed by `StableTypeHash`) and
+is mixed with the interner owner epoch before becoming the `StringId` value. The value is explicitly
+**not** a persistent identity. Persistent formats must store the original string, a schema-declared
+stable type name/hash pair, or a stable GUID/ID.
+
+`StringInterner` owns the stored strings and returns borrowed `std::string_view` values from
+`Find(StringId)`. `Clear()` advances the owner epoch and invalidates all previous `StringId` lookups
+for that owner, including when the same text is interned again after the clear. Collisions are
+checked on insert: same runtime key and same string returns the existing id; same runtime key with
+different text returns an explicit `Err` and never silently aliases.
+
+Threading policy is owner-thread only, matching the VFS v0 pattern. Debug and development builds
+capture the construction/move thread and assert cross-thread access; release builds are still not
+thread-safe and must be externally owned or synchronized by the caller.
 
 ## 设计决策
 

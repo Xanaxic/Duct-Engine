@@ -37,6 +37,7 @@ standards:
 | Persistent ID | `core::Guid`, `core::AssetId` | 跨进程、跨版本 | 是 | 资产、长期引用、未来项目数据库 |
 | Persistent scene ID | `core::SceneEntityId` | 场景/Prefab/Save 生命周期 | 是 | 稳定场景实体身份 |
 | Runtime handle | `ecs::EntityHandle`, `resource::ResourceHandle<T>`, RHI handles | 当前 owner registry | 否 | 快速访问运行时槽位 |
+| Runtime lookup key | `core::StringId` | 当前 `StringInterner` owner | 否 | interned string lookup、debug label/cache key 快速比较 |
 | Cached reference | `resource::ResourceRef<T>` v0 的 `cachedHandle` | 可丢弃缓存 | 否 | 加速 `AssetId -> ResourceHandle<T>` 解析 |
 | Borrowed pointer/view | raw pointer, reference, `span`, `string_view` | 调用方或 owner 保证 | 否 | API 传参和短期访问 |
 
@@ -51,6 +52,10 @@ standards:
   复用 slot 时递增 generation，跳过 0，stale handle 会在 lookup 中失败。
 - RHI handles 是 backend registry 的 `{index, generation}` runtime handle，invalid index 为 `0xFFFFFFFF`。
   它们是轻量值类型，不拥有 GPU 资源。
+- `core::StringId` 是 `uint64` runtime lookup key，`0` 为空值；它只在生成它的
+  `StringInterner` owner 生命周期内有效。当前默认 text hash 使用 FNV-1a 64-bit，并与 owner
+  epoch 混合成 runtime key；该值仍不是 persistent identity，不得替代 `AssetId`、`SceneEntityId`、
+  stored type identity 或长期引用。
 - `resource::ResourceRef<T>` 当前包含 `assetId` 和 mutable `cachedHandle`。序列化契约要求 `assetId` 位于
   offset 0，只有 `assetId` 落盘；反序列化后 `cachedHandle` 必须为空并可重新 resolve。
 - 当前 binary property serializer 具备 `EntityHandle` 读写能力，但 Persistent schema gate 会在
@@ -73,6 +78,7 @@ standards:
 | `EntityHandle` | `{0, 0}` | index 越界、generation 不匹配或 entity 已销毁 | `ecs::World` |
 | `ResourceHandle<T>` | `{0, 0}` | index 越界、generation 不匹配、slot 空或类型不匹配 | `ResourceRegistry` |
 | RHI handles | `index == 0xFFFFFFFF` | index 越界、generation 不匹配或 backend slot 已释放 | `RHIDevice` backend registry |
+| `StringId` | `value == 0` | owner `StringInterner` 已 `Clear()`、销毁、或从未 intern；`Clear()` 后重建同文本会产生新 id；runtime key collision 返回显式错误 | `StringInterner` |
 | `ResourceRef<T>` cache | null cached handle | cache stale 时重新 resolve 或返回显式错误 | `AssetRegistry` + `ResourceRegistry` |
 
 Runtime handles 必须通过 owner registry 查询后使用。调用方不得通过字段拆解、保存 slot index 或推断 registry
@@ -82,16 +88,19 @@ Runtime handles 必须通过 owner registry 查询后使用。调用方不得通
 
 1. 长期持久格式只能保存 persistent IDs、纯数据字段、schema/format version 和校验信息。
 2. `Guid` / `AssetId` 可以落盘，但必须属于有版本的 manifest、scene、resource 或 project database。
-3. Runtime handles、borrowed pointers、backend-native handles、cached handles、record index 和 frame-local 地址不得落盘。
+3. Runtime handles、`StringId`、borrowed pointers、backend-native handles、cached handles、record index 和 frame-local 地址不得落盘。
 4. `ResourceRef<T>` v0 只允许保存 `assetId` 字段；`cachedHandle` 反序列化后必须为空并重新 resolve。
 5. 场景层需要引用实体时，必须使用 `SceneEntityId` 或明确标注为当前进程临时映射；不得把
    `EntityHandle` 作为 scene/save/prefab 的 public persistent identity。
 6. 若 legacy 或测试格式暂时写入 runtime handle，必须使用显式 `Transient` / `TestOnly` schema kind
    隔离在测试/临时输入中，不能进入项目文件或 shipping 数据。
+7. 若长期格式需要保存用户可读标签或 lookup name，保存原始 string 或 stable GUID/ID；`StringId`
+   只能在加载后由 owner interner 重建。
 
 ## 反捷径约束
 
 - 不得用 path hash、filename hash、VFS path、record index、entity creation order、runtime handle 或测试映射生成稳定身份。
+- 不得用 `StringId`、intern table index、runtime string hash 或 debug label hash 生成稳定身份。
 - 不得把 imported-output ID 或 manifest slot 伪装成 project-stable asset identity。
 - 不得把 RHI handle、Vulkan/SDL/native object 指针或 descriptor slot 写入持久格式。
 - 不得通过 silent fallback 创建新 ID 来掩盖缺失资产、重复 ID 或版本不兼容；必须返回显式错误。

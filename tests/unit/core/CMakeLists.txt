@@ -118,3 +118,10 @@ duct_add_gtest(duct_test_sha256
     duct_core
     LABELS "unit;asset-identity"
 )
+
+duct_add_gtest(duct_test_string_id
+    SOURCES test_string_id.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core;concurrency"
+)

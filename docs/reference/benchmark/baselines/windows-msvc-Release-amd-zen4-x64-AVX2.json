@@ -4,7 +4,7 @@
   "metadata": {
     "cpuBrandString": "AMD Ryzen 7 7700 8-Core Processor",
     "compilerFullVersion": "MSVC 19.43.34808",
-    "generatedAtUtc": "2026-06-13T08:59:31Z",
+    "generatedAtUtc": "2026-06-13T10:29:51Z",
     "commit": "8719971",
     "dirty": true
   },
@@ -23,6 +23,36 @@
       "medianNsPerOp": 27420.4,
       "sampleCount": 8,
       "warmupCount": 50
+    },
+    "core-hash-string-id/intern new": {
+      "medianNsPerOp": 286.39,
+      "sampleCount": 7,
+      "warmupCount": 2000
+    },
+    "core-hash-string-id/intern repeated": {
+      "medianNsPerOp": 42.99,
+      "sampleCount": 7,
+      "warmupCount": 5000
+    },
+    "core-hash-string-id/id compare": {
+      "medianNsPerOp": 1.43,
+      "sampleCount": 7,
+      "warmupCount": 5000
+    },
+    "core-hash-string-id/string compare": {
+      "medianNsPerOp": 3.86,
+      "sampleCount": 7,
+      "warmupCount": 5000
+    },
+    "core-hash-string-id/reverse lookup": {
+      "medianNsPerOp": 12.34,
+      "sampleCount": 7,
+      "warmupCount": 5000
+    },
+    "core-hash-string-id/clear/rebuild": {
+      "medianNsPerOp": 7251.6,
+      "sampleCount": 7,
+      "warmupCount": 100
     },
     "core-memory/default alloc/free": {
       "medianNsPerOp": 78.109,
@@ -354,6 +384,7 @@
     "default": 0.1,
     "perCase": {
       "bvh/BVH Build 1K": 0.6,
+      "core-hash-string-id/intern new": 0.25,
       "core-memory/default allocator contention": 0.25,
       "core-memory/report empty": 0.25,
       "core-memory/scratch nested scope reset": 0.2,

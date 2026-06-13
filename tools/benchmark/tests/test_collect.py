@@ -91,6 +91,7 @@ def test_two_targets_merge_cases(tmp_path: Path) -> None:
 def test_default_expected_targets_include_core_memory_allocator() -> None:
     assert "duct_bench_core_memory_allocator" in DEFAULT_EXPECTED_TARGETS
     assert "duct_bench_core_memory_scratch_allocator" in DEFAULT_EXPECTED_TARGETS
+    assert "duct_bench_core_hash_string_id" in DEFAULT_EXPECTED_TARGETS
     assert "duct_bench_serialization_reflection_marshal" in DEFAULT_EXPECTED_TARGETS
 
 

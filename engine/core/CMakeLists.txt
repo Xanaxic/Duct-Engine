@@ -15,6 +15,9 @@ add_library(duct_core STATIC
     hash/sha256.cpp
     hash/sha256.h
     hash/stable_type_hash.h
+    hash/string_id.h
+    hash/string_interner.cpp
+    hash/string_interner.h
     math/angle.h
     math/bvh.h
     math/color.h
@@ -132,6 +135,9 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     hash/sha256.cpp
     hash/sha256.h
     hash/stable_type_hash.h
+    hash/string_id.h
+    hash/string_interner.cpp
+    hash/string_interner.h
     math/angle.h
     math/bvh.h
     math/color.h
