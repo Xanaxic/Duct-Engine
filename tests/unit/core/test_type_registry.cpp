@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,6 +23,15 @@ static ComponentTypeDesc MakeValidDesc(std::uint64_t hash, const std::string& na
         .properties = {},
     };
 }
+
+static auto NoopPropertyGetter(const void*, void*) -> duct::Result<void> {
+    return duct::Result<void>::Ok();
+}
+
+static auto NoopPropertySetter(void*, const void*) -> duct::Result<void> {
+    return duct::Result<void>::Ok();
+}
+
 // Test 1: Register a component type and retrieve by hash
 TEST(TypeRegistry, RegisterAndRetrieveByHash) {
     TypeRegistry reg;
@@ -94,6 +104,14 @@ TEST(TypeRegistry, ZeroSize) {
 TEST(TypeRegistry, ZeroAlignment) {
     TypeRegistry reg;
     auto desc = MakeValidDesc(7001, "ZeroAlignComponent", 64, 0);
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(TypeRegistry, RejectsNonPowerOfTwoAlignment) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(7002, "NonPowerOfTwoAlignment", 64, 3);
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
@@ -193,6 +211,42 @@ TEST(TypeRegistry, RejectsZeroPropertyVersion) {
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }
 
+TEST(TypeRegistry, RejectsZeroSchemaVersion) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9107, "ZeroSchemaVersion");
+    desc.schemaVersion = 0;
+
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(TypeRegistry, RejectsSchemaVersionLowerThanPropertyVersion) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9108, "SchemaVersionLowerThanPropertyVersion");
+    desc.schemaVersion = 1;
+    desc.properties.push_back(PropertyInfo{
+        .name = "newValue",
+        .offset = 0,
+        .size = sizeof(std::uint32_t),
+        .version = 2,
+    });
+
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(TypeRegistry, RejectsSchemaVersionAboveU16Max) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9109, "SchemaVersionAboveU16Max");
+    desc.schemaVersion = static_cast<std::uint32_t>(std::numeric_limits<std::uint16_t>::max()) + 1U;
+
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
 TEST(TypeRegistry, RejectsPropertyStorageOutsideComponent) {
     TypeRegistry reg;
     auto desc = MakeValidDesc(9104, "PropertyOutsideComponent", 8, 4);
@@ -228,16 +282,55 @@ TEST(TypeRegistry, RejectsOverlappingPropertyStorage) {
         .name = "first",
         .offset = 0,
         .size = 8,
+        .access =
+            PropertyAccessor{
+                .kind = PropertyAccessKind::OffsetTrivialCopy,
+            },
     });
     desc.properties.push_back(PropertyInfo{
         .name = "second",
         .offset = 4,
         .size = 8,
+        .access =
+            PropertyAccessor{
+                .kind = PropertyAccessKind::OffsetTrivialCopy,
+            },
     });
 
     auto result = reg.RegisterComponent(std::move(desc));
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(TypeRegistry, AllowsOverlappingCallbackLogicalRanges) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9110, "OverlappingCallbackLogicalRanges", 32, 8);
+    desc.properties.push_back(PropertyInfo{
+        .name = "assetView",
+        .offset = 0,
+        .size = sizeof(std::uint64_t) * 2U,
+        .type = PropertyType::AssetId,
+        .access =
+            PropertyAccessor{
+                .kind = PropertyAccessKind::Callback,
+                .getter = &NoopPropertyGetter,
+                .setter = &NoopPropertySetter,
+            },
+    });
+    desc.properties.push_back(PropertyInfo{
+        .name = "cacheInvalidatingView",
+        .offset = 8,
+        .size = sizeof(std::uint64_t) * 2U,
+        .type = PropertyType::AssetId,
+        .access =
+            PropertyAccessor{
+                .kind = PropertyAccessKind::Callback,
+                .getter = &NoopPropertyGetter,
+                .setter = &NoopPropertySetter,
+            },
+    });
+
+    EXPECT_TRUE(reg.RegisterComponent(std::move(desc)).IsOk());
 }
 
 // Test 10: Clear() removes all registered types

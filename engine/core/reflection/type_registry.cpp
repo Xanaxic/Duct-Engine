@@ -4,6 +4,7 @@
 
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -25,10 +26,26 @@ struct PropertyStorageRange {
     return lhs.offset < rhsEnd && rhs.offset < lhsEnd;
 }
 
+[[nodiscard]] auto IsPowerOfTwo(std::size_t value) noexcept -> bool {
+    return value != 0 && (value & (value - std::size_t{1})) == 0;
+}
+
+[[nodiscard]] auto UsesPhysicalStorageRange(const PropertyInfo& property) noexcept -> bool {
+    return property.access.kind != PropertyAccessKind::Callback;
+}
+
 [[nodiscard]] auto ValidateComponentProperties(const ComponentTypeDesc& desc) -> Result<void> {
+    if (desc.schemaVersion == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "schemaVersion must be greater than 0");
+    }
+    if (desc.schemaVersion > std::numeric_limits<std::uint16_t>::max()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "schemaVersion exceeds u16 format limit");
+    }
+
     std::unordered_set<std::string> propertyNames;
     std::vector<PropertyStorageRange> ranges;
     ranges.reserve(desc.properties.size());
+    std::uint32_t maxPropertyVersion = 1;
 
     for (const auto& property : desc.properties) {
         if (property.name.empty()) {
@@ -50,6 +67,14 @@ struct PropertyStorageRange {
                                      "property storage extends beyond component size");
         }
 
+        if (property.version > maxPropertyVersion) {
+            maxPropertyVersion = property.version;
+        }
+
+        if (!UsesPhysicalStorageRange(property)) {
+            continue;
+        }
+
         const PropertyStorageRange current{
             .offset = property.offset,
             .size = property.size,
@@ -61,6 +86,11 @@ struct PropertyStorageRange {
             }
         }
         ranges.push_back(current);
+    }
+
+    if (desc.schemaVersion < maxPropertyVersion) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "schemaVersion must cover all property versions");
     }
 
     return Result<void>::Ok();
@@ -164,6 +194,9 @@ auto TypeRegistry::RegisterComponent(ComponentTypeDesc desc) -> Result<void> {
     }
     if (desc.alignment == 0) {
         return Result<void>::Err(ErrorCode::InvalidData, "alignment must be greater than 0");
+    }
+    if (!IsPowerOfTwo(desc.alignment)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "alignment must be a power of two");
     }
 
     auto propertyResult = ValidateComponentProperties(desc);

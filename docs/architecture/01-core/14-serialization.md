@@ -79,7 +79,19 @@ struct PropertyInfo {
 - `OffsetTrivialCopy`：只允许 bool / int / uint / float 这类固定宽度标量；`EntityHandle` 仅允许 transient/test schema。
 - `Callback`：用于 `std::string`、math POD、`AssetId`、`SceneEntityId`、`ResourceRef<T>` 的 AssetId bridge，以及其他非平凡字段。
 
-`TypeRegistry::RegisterComponent()` 是 property 集合级不变量入口。它必须拒绝空 property name、同一 component 内重复 name、version 0、size 0、offset/size 越界或溢出，以及任意 property storage range overlap。`DUCT_BASE_CLASS` 合并 base properties 后如果出现同名 property，也必须在注册入口返回显式错误。
+`TypeRegistry::RegisterComponent()` 是 component/property 集合级不变量入口。它必须拒绝空
+property name、同一 component 内重复 name、property version 0、component schemaVersion 0、
+schemaVersion 小于最大 property version、schemaVersion 超过 object header 的 u16 宽度、size
+0、offset/size 越界或溢出，以及非 callback storage-backed property 的 range overlap。
+`DUCT_BASE_CLASS` 合并 base properties 后如果出现同名 property，也必须在注册入口返回显式错误。
+
+`PropertyInfo::size` 是该 property accessor/codec 暴露的 logical value width，不保证等于完整
+C++ 字段 storage size。`OffsetTrivialCopy` 和未绑定 hand-authored metadata 把 `offset + size`
+当作真实 storage range；`Callback` property 可以是 logical view，例如 `ResourceRef<T>` 通过
+AssetId bridge 暴露为 `PropertyType::AssetId`，`size == sizeof(AssetId)`，实际
+`ResourceRef<T>` 里的 cached runtime handle 不属于该 logical property，也不会落盘。需要真实
+field storage size 的未来 editor/layout 功能必须引入单独 metadata，不能复用
+`PropertyInfo::size` 当完整 C++ 字段范围。
 
 手写 `PropertyInfo` 不能把 `String`、math POD、`AssetId`、`SceneEntityId` 或未来容器伪装成 `OffsetTrivialCopy`；schema gate 必须在写入前拒绝。
 
@@ -197,6 +209,9 @@ auto bytes = DUCT_TRY(writer.EndDocument());
 - type index 是 `u16`；
 - type name length 是 `u16`；
 - component schema version 写入 object header 时必须能放入 `u16`。
+
+`TypeRegistry` 在注册入口已经要求 `schemaVersion >= max(property.version)`，所以 writer 不允许
+写出“object header 是旧 schemaVersion、payload 却包含更新字段”的自相矛盾对象。
 
 ---
 

@@ -50,6 +50,12 @@ execution are split into dedicated docs so this file stays readable.
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |
 | Config | Engine config, owner-thread live CVar registry, immutable CVar snapshots, and publish/acquire snapshot store. |
 
+Reflection metadata registered through `TypeRegistry::RegisterComponent()` must describe a coherent
+component layout boundary: `schemaVersion` is at least 1, fits the binary object-header u16 width,
+and covers every property version; `alignment` is non-zero and power-of-two. The registry accepts
+over-aligned metadata as long as it is a valid power-of-two value. Downstream component storage
+users must either honor that alignment or reject unsupported storage at their own boundary.
+
 ## Not In Core v0
 
 | Topic | Where it belongs |
