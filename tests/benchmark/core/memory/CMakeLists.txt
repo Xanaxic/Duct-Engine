@@ -7,4 +7,11 @@ duct_add_gtest(duct_bench_core_memory_allocator
     PROPERTIES ENVIRONMENT "DUCT_BENCH_OUTPUT_DIR=${_BENCH_OUT_DIR}\\;DUCT_BENCH_TARGET=duct_bench_core_memory_allocator"
 )
 
+duct_add_gtest(duct_bench_core_memory_scratch_allocator
+    SOURCES bench_scratch_allocator.cpp
+    LIBS duct_core duct_jobs
+    LABELS benchmark
+    PROPERTIES ENVIRONMENT "DUCT_BENCH_OUTPUT_DIR=${_BENCH_OUT_DIR}\\;DUCT_BENCH_TARGET=duct_bench_core_memory_scratch_allocator"
+)
+
 unset(_BENCH_OUT_DIR)

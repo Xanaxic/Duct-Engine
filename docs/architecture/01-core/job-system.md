@@ -59,7 +59,7 @@ recording helpers.
 | Main-thread pump | `PumpMainThreadJobs()` is the explicit owner-thread pump for pinned work. `Wait()` pumps pinned work only when the waited counter itself requires owner-thread pump; owner waits for regular jobs do not implicitly execute unrelated pinned work. Non-owner waits on unfinished `mainThreadOnly` jobs return an error instead of executing them on the wrong thread. |
 | Range work | `ParallelFor(ParallelForDesc)` submits dense-range work with caller-controlled `grainSize` or implementation-default partitioning when `grainSize == 0`. The contract is full coverage without overlap; callback chunk count is not stable API. |
 | Counters | `JobCounter` is an 8-byte pure value handle `{index, generation}`. Completion is resolved by `JobSystem`, not by the handle itself. Null or stale counters are treated as already complete. |
-| Scratch allocator | Every job body receives `JobContext { workerIndex, scratchAllocator }`; v0 uses the default allocator and does not yet provide per-worker linear allocators. |
+| Scratch allocator | Every job body receives `JobContext { workerIndex, scratchAllocator }`; the pointer is a borrowed per-worker `ScratchAllocator` owned by `JobSystem`, not the process default allocator. Regular jobs, `mainThreadOnly` jobs, single-thread inline jobs, and each `ParallelFor` chunk run inside a scratch scope that restores the pre-callback mark after the callback, including exception paths. |
 | Shutdown | `Shutdown()` flips the system into submit-rejecting mode, waits for accepted work plus active `Wait()` / pump calls to drain, and returns an error if unfinished non-cancelable work remains. Single-thread inline work is counted as active accepted work until the body exits. |
 | Destructor | `~JobSystem()` is last-resort cleanup only. Call explicit `Shutdown()` on the owning thread and check its `Result`; if destructor-driven shutdown would require the owner thread or reports failure, the facade terminates instead of silently destroying scheduler state. |
 | Execution failure | Job bodies should not throw. If a body does throw, the facade catches the exception, records the slot as failed, and reports `JobExecutionFailed` from `Submit`/`ParallelFor` inline paths, `Wait()`, or `Shutdown()` when unobserved failed work remains. |
@@ -126,6 +126,10 @@ public:
 } // namespace duct::jobs
 ```
 
+`JobSystemDesc::scratchArenaBytes` configures the capacity of each per-worker scratch arena and
+defaults to 1 MiB. A zero capacity is rejected during `Initialize()`. Scratch overflow is `Fatal`
+and never falls back to `DefaultAllocator`.
+
 ## Synchronization Rules
 
 - Main-thread frame code may wait only at named frame sync points.
@@ -136,8 +140,12 @@ public:
   access.
 - Jobs that touch GPU resources must marshal backend work to the owning render
   or transfer queue; workers do not call backend APIs directly.
-- Job bodies must not capture frame-local or transient pointers beyond the
-  counter lifetime.
+- Job bodies must not capture frame-local, scratch, or transient pointers beyond the
+  current callback/chunk lifetime. `scratchAllocator` memory is shorter-lived than the
+  `JobCounter`: it is reset when that job body or `ParallelFor` chunk returns, not when the
+  caller later observes completion.
+- Nested scratch scopes are valid only inside the same job/chunk and same worker slot. `workerIndex`
+  may be reused by later jobs after the previous callback's scratch mark has been restored.
 
 ## Anti-Shortcut Constraints
 
@@ -148,6 +156,8 @@ public:
 - Do not allow shutdown to silently drop non-cancelable jobs.
 - Do not let job code persist runtime handles, pointers, or frame-local storage
   as long-lived state.
+- Do not use TLS/global hidden scratch arenas that bypass `JobContext`; scratch ownership flows
+  through the `JobSystem` instance and the callback context.
 
 ## Dependencies
 

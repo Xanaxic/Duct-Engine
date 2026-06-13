@@ -11,7 +11,7 @@ Output: single benchmark-results.json with all cases merged.
 Schema contract (A1 → A2 hard input):
   - Each input file must have schemaVersion == 1.
   - All input files must share identical environment dicts; mixed environments → error exit.
-  - CLI default expects the current seven benchmark targets; missing or extra target JSONs → error.
+  - CLI default expects the current benchmark target set; missing or extra target JSONs → error.
   - Each case in the output retains all per-case fields (batchCount, warmupIterations, iterations)
     plus a "target" field indicating which process produced it.
   - Empty input directory → explicit error, no output written.
@@ -37,6 +37,7 @@ DEFAULT_EXPECTED_TARGETS: tuple[str, ...] = (
     "duct_bench_bvh",
     "duct_bench_noise",
     "duct_bench_core_memory_allocator",
+    "duct_bench_core_memory_scratch_allocator",
 )
 
 

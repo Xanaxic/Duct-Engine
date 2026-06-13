@@ -1,7 +1,7 @@
 #include "engine/jobs/job_system.h"
 
 #include "engine/core/error/assert.h"
-#include "engine/core/memory/memory.h"
+#include "engine/core/memory/scratch_allocator.h"
 
 #include <TaskScheduler.h>
 
@@ -200,11 +200,15 @@ class JobSystem::Impl {
 
         void ExecuteRange(enki::TaskSetPartition /*range*/, std::uint32_t threadnum) override {
             auto keepAlive = shared_from_this();
-            auto context = owner_.MakeContext(threadnum);
-            try {
-                body_(context);
-            } catch (...) {
-                owner_.MarkTaskFailed(this, std::current_exception());
+            {
+                auto context = owner_.MakeContext(threadnum);
+                auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);
+                memory::ScratchScope scratchScope(*scratch);
+                try {
+                    body_(context);
+                } catch (...) {
+                    owner_.MarkTaskFailed(this, std::current_exception());
+                }
             }
             owner_.NotifyTaskProgress();
         }
@@ -233,11 +237,15 @@ class JobSystem::Impl {
 
         void ExecuteRange(enki::TaskSetPartition range, std::uint32_t threadnum) override {
             auto keepAlive = shared_from_this();
-            auto context = owner_.MakeContext(threadnum);
-            try {
-                body_(context, range.start, range.end);
-            } catch (...) {
-                owner_.MarkTaskFailed(this, std::current_exception());
+            {
+                auto context = owner_.MakeContext(threadnum);
+                auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);
+                memory::ScratchScope scratchScope(*scratch);
+                try {
+                    body_(context, range.start, range.end);
+                } catch (...) {
+                    owner_.MarkTaskFailed(this, std::current_exception());
+                }
             }
             owner_.NotifyTaskProgress();
         }
@@ -269,11 +277,15 @@ class JobSystem::Impl {
 
         void Execute() override {
             auto keepAlive = shared_from_this();
-            auto context = owner_.MakeContext(owner_.CurrentThreadIndex());
-            try {
-                body_(context);
-            } catch (...) {
-                owner_.MarkTaskFailed(this, std::current_exception());
+            {
+                auto context = owner_.MakeContext(owner_.CurrentThreadIndex());
+                auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);
+                memory::ScratchScope scratchScope(*scratch);
+                try {
+                    body_(context);
+                } catch (...) {
+                    owner_.MarkTaskFailed(this, std::current_exception());
+                }
             }
             owner_.NotifyTaskProgress();
         }
@@ -339,7 +351,7 @@ class JobSystem::Impl {
     bool schedulerInitialized_ = false;
     std::uint32_t workerCount_ = 0;
     std::thread::id ownerThreadId_;
-    memory::Allocator* scratchAllocator_ = &memory::GetDefaultAllocator();
+    std::vector<std::unique_ptr<memory::ScratchAllocator>> scratchArenas_;
     std::size_t pendingEnqueues_ = 0;
     std::size_t activeInlineJobs_ = 0;
     std::size_t activeWaits_ = 0;
@@ -363,10 +375,25 @@ auto JobSystem::Impl::Initialize(const JobSystemDesc& desc) -> Result<void> {
     activeSchedulerUsers_ = 0;
     singleThread_ = desc.singleThread;
     ownerThreadId_ = std::this_thread::get_id();
+    scratchArenas_.clear();
+
+    if (desc.scratchArenaBytes == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "scratchArenaBytes must be greater than 0");
+    }
 
     if (singleThread_) {
         schedulerInitialized_ = false;
         workerCount_ = 1;
+        try {
+            scratchArenas_.push_back(
+                std::make_unique<memory::ScratchAllocator>(desc.scratchArenaBytes));
+        } catch (...) {
+            workerCount_ = 0;
+            return Result<void>::Err(ErrorCode::OutOfMemory,
+                                     MakeJobFailureMessage("Failed to allocate job scratch arena",
+                                                           std::current_exception()));
+        }
         state_ = LifecycleState::Running;
         return Result<void>::Ok();
     }
@@ -384,6 +411,21 @@ auto JobSystem::Impl::Initialize(const JobSystemDesc& desc) -> Result<void> {
 
     schedulerInitialized_ = true;
     workerCount_ = taskThreadsToCreate + 1;
+    try {
+        scratchArenas_.reserve(workerCount_);
+        for (std::uint32_t index = 0; index < workerCount_; ++index) {
+            scratchArenas_.push_back(
+                std::make_unique<memory::ScratchAllocator>(desc.scratchArenaBytes));
+        }
+    } catch (...) {
+        scheduler_.WaitforAllAndShutdown();
+        schedulerInitialized_ = false;
+        workerCount_ = 0;
+        scratchArenas_.clear();
+        return Result<void>::Err(ErrorCode::OutOfMemory,
+                                 MakeJobFailureMessage("Failed to allocate job scratch arenas",
+                                                       std::current_exception()));
+    }
     state_ = LifecycleState::Running;
     return Result<void>::Ok();
 }
@@ -402,6 +444,7 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
             activeWaits_ = 0;
             activeSchedulerUsers_ = 0;
             ownerThreadId_ = std::thread::id{};
+            scratchArenas_.clear();
             slots_.clear();
             freeSlots_.clear();
             return Result<void>::Ok();
@@ -451,6 +494,7 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
         activeWaits_ = 0;
         activeSchedulerUsers_ = 0;
         ownerThreadId_ = std::thread::id{};
+        scratchArenas_.clear();
         state_ = LifecycleState::ShutdownComplete;
     }
 
@@ -558,10 +602,14 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
     if (runInline) {
         auto context = MakeContext(kMainThreadIndex);
         std::exception_ptr failure;
-        try {
-            desc.body(context);
-        } catch (...) {
-            failure = std::current_exception();
+        {
+            auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);
+            memory::ScratchScope scratchScope(*scratch);
+            try {
+                desc.body(context);
+            } catch (...) {
+                failure = std::current_exception();
+            }
         }
 
         FinishInlineJob(slotIndex, generation, failure);
@@ -846,9 +894,13 @@ bool JobSystem::Impl::IsComplete(const JobCounter& counter) const noexcept {
 }
 
 auto JobSystem::Impl::MakeContext(std::uint32_t workerIndex) const -> JobContext {
+    if (workerIndex >= scratchArenas_.size() || scratchArenas_[workerIndex] == nullptr) {
+        Fatal("JobSystem", "JobSystem worker scratch arena is missing");
+    }
+
     JobContext context;
     context.workerIndex = workerIndex;
-    context.scratchAllocator = scratchAllocator_;
+    context.scratchAllocator = scratchArenas_[workerIndex].get();
     return context;
 }
 
@@ -1073,12 +1125,16 @@ void JobSystem::Impl::RunInlineParallelFor(const ParallelForDesc& desc) {
 
     auto context = MakeContext(kMainThreadIndex);
     if (desc.grainSize == 0 || desc.grainSize >= desc.count) {
+        auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);
+        memory::ScratchScope scratchScope(*scratch);
         desc.body(context, 0, desc.count);
         return;
     }
 
     for (std::uint32_t begin = 0; begin < desc.count; begin += desc.grainSize) {
         const auto end = std::min(desc.count, begin + desc.grainSize);
+        auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);
+        memory::ScratchScope scratchScope(*scratch);
         desc.body(context, begin, end);
     }
 }

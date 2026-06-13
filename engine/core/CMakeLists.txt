@@ -64,6 +64,8 @@ add_library(duct_core STATIC
     memory/default_allocator.cpp
     memory/pool_allocator.h
     memory/pool_allocator.cpp
+    memory/scratch_allocator.h
+    memory/scratch_allocator.cpp
     memory/linear_allocator.h
     memory/linear_allocator.cpp
     memory/memory.h
@@ -179,6 +181,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     memory/default_allocator.cpp
     memory/pool_allocator.h
     memory/pool_allocator.cpp
+    memory/scratch_allocator.h
+    memory/scratch_allocator.cpp
     memory/linear_allocator.h
     memory/linear_allocator.cpp
     memory/memory.h

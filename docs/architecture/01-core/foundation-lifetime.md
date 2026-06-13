@@ -95,9 +95,9 @@ standards:
 
 ## Memory Domain & Leak/OOM Contract
 
-> **Status: implemented in B1 for core allocators.** `AllocationDomain`, `AllocationDesc`,
+> **Status: implemented across B1/B2 for core allocators.** `AllocationDomain`, `AllocationDesc`,
 > allocation records, per-domain stats, and explicit `ReportLeaks()` are implemented by
-> `DefaultAllocator`, `LinearAllocator`, and `PoolAllocator`.
+> `DefaultAllocator`, `LinearAllocator`, `PoolAllocator`, and `ScratchAllocator`.
 
 This section obeys `##Shutdown 规则` above without exception: any contract item that involves
 failure or error information must route through an explicit `Shutdown()` / `ReportLeaks()` call
@@ -139,13 +139,14 @@ written to persistent formats).
 |---|---|---|
 | `DefaultAllocator` singleton | `memory::GetDefaultAllocator()` returns a process-scoped singleton. Its owner is the process / top-level runtime entry point. | Explicit `Shutdown()` (or equivalent `ReportLeaks()` query) must be called before process exit to produce a leak report. The singleton itself must not be destroyed while any borrowed pointer to an allocation it issued is still live. |
 | `LinearAllocator` (frame) | `memory::GetFrameAllocator()` returns a frame-scoped singleton. Owner is the game loop / `Application`. | `Reset()` is called once per frame after all frame-local consumers have finished. No allocations from this allocator may escape the frame boundary (consistent with `##生命周期词汇` term `frame-local`). |
+| `ScratchAllocator` (job / short scope) | Constructed and owned by the subsystem that needs short-lived arena storage. The runtime `JobSystem` owns one scratch arena per worker slot. | Allocations are valid only inside an active `ScratchScope`; `JobSystem` wraps every job body and `ParallelFor` chunk with a scope and restores the pre-callback mark after the callback, including exception paths. Scratch memory must not escape the current job callback, chunk callback, or explicit nested scope. |
 | `PoolAllocator` | Constructed and owned by the subsystem that needs fixed-block pools. | Owner's destructor or explicit `Shutdown()` handles cleanup; pool memory must not be accessed after the owning subsystem shuts down. |
 | Tool-domain allocator | Tool executable / CLI entry point. | Tool allocations **do not enter the runtime shutdown contract**. The runtime's leak gate does not observe Tool-domain allocations made by out-of-process tool executables. |
 
 ### §3.3 — Leak Reporting: ReportLeaks() / Shutdown() Shape
 
-- The explicit `ReportLeaks()` method on `DefaultAllocator`, `LinearAllocator`, and
-  `PoolAllocator` returns `Result<AllocationReport>`.
+- The explicit `ReportLeaks()` method on `DefaultAllocator`, `LinearAllocator`,
+  `PoolAllocator`, and `ScratchAllocator` returns `Result<AllocationReport>`.
 - `AllocationReport` (defined in B1) contains: per-domain current bytes, peak bytes, allocation
   count; and a list of still-live allocation records for any domains that have unreleased
   allocations at query time.
@@ -153,6 +154,9 @@ written to persistent formats).
   last `Reset()`; `Reset()` clears current/live records and preserves peak high-water stats.
 - For `PoolAllocator`, `ReportLeaks()` reports currently allocated pool blocks with their
   requested size/domain/debug label.
+- For `ScratchAllocator`, `ReportLeaks()` reports allocations still live in the active scratch
+  scope. A clean job or chunk callback exits with an empty report because `ScratchScope` restores
+  the pre-callback mark.
 - A leak is defined as: any allocation that remains un-`Free`d when `ReportLeaks()` /
   `Shutdown()` is explicitly called.
 - **Destructor constraint (obeys `##Shutdown 规则` rule 1–2):** The destructor of
@@ -179,6 +183,10 @@ core allocators rather than leaving it implicit:
 - `LinearAllocator` capacity overflow likewise terminates with `Fatal` under v0 behavior and
   this is preserved as the B1 contract for the frame allocator. Overflow indicates a budget
   misconfiguration, not a transient runtime condition.
+- `ScratchAllocator` capacity overflow also terminates with `Fatal`. There is no default-allocator
+  fallback; scratch capacity is a per-owner budget and overflow means the budget or lifetime
+  contract is wrong. In the current runtime, scratch allocations are reported under
+  `AllocationDomain::Frame` because B1 did not define a separate Scratch domain.
 
 ### §3.5 — debugName Lifetime Constraint
 
@@ -224,7 +232,7 @@ The constraint is:
 
 ## 反捷径约束
 
-- 非 owning 指针、引用、`span`、frame-local allocator 内存不得逃逸到持久对象、序列化格式或跨帧缓存。
+- 非 owning 指针、引用、`span`、frame-local allocator 内存、scratch allocator 内存不得逃逸到持久对象、序列化格式、跨 job 状态或跨帧缓存。
 - Runtime handle 只能指向当前 owner registry 内的槽位；不得代表资产、场景实体或 GPU 对象的持久身份。
 - Tool/importer 临时服务不得被 runtime 模块反向依赖。
 - 关闭顺序不能依赖“析构碰巧按成员顺序执行”作为 public contract；跨模块 owner 必须在文档或 API 中声明。

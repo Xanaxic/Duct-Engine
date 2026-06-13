@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/memory/allocator.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 
@@ -12,16 +13,17 @@ namespace detail {
 class JobCounterAccess;
 }
 
-// Batch 1 reserves the long-term job body signature now so later per-worker scratch allocators
-// can arrive without changing every caller. v0 always points at a valid default allocator.
 struct JobContext {
     std::uint32_t workerIndex = 0;
     memory::Allocator* scratchAllocator = nullptr;
 };
 
 struct JobSystemDesc {
+    static constexpr std::size_t kDefaultScratchArenaBytes = 1024U * 1024U;
+
     std::uint32_t workerCount = 0;
     bool singleThread = false;
+    std::size_t scratchArenaBytes = kDefaultScratchArenaBytes;
 };
 
 struct JobDesc {

@@ -1,5 +1,7 @@
 #include "engine/jobs/jobs.h"
 
+#include "engine/core/memory/memory.h"
+
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -103,6 +105,40 @@ TEST(JobSystemParallelFor, SingleThreadModeIsDeterministicAcrossRuns) {
         EXPECT_TRUE(SumWithParallelFor(system, values, 0) == expected);
         EXPECT_TRUE(SumWithParallelFor(system, values, 333) == expected);
     }
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystemParallelFor, ParallelForChunksReceiveScratchAllocatorAndResetBetweenChunks) {
+    duct::jobs::JobSystem system;
+    ASSERT_TRUE(system.Initialize(duct::jobs::JobSystemDesc{.singleThread = true}).IsOk());
+
+    std::atomic<std::uint32_t> chunksVisited = 0;
+    auto submitResult = system.ParallelFor(duct::jobs::ParallelForDesc{
+        .count = 4,
+        .body =
+            [&](duct::jobs::JobContext& context, std::uint32_t, std::uint32_t) {
+                ASSERT_TRUE(context.scratchAllocator != nullptr);
+                EXPECT_TRUE(context.scratchAllocator != &duct::memory::GetDefaultAllocator());
+
+                auto reportResult = context.scratchAllocator->ReportLeaks();
+                ASSERT_TRUE(reportResult.IsOk());
+                const duct::memory::AllocationReport report = reportResult.Unwrap();
+                EXPECT_TRUE(report.totalLiveAllocationCount == 0U);
+
+                void* allocation = context.scratchAllocator->Allocate(duct::memory::AllocationDesc{
+                    64U, 16U, duct::memory::AllocationDomain::Frame, "parallel-scratch"});
+                ASSERT_TRUE(allocation != nullptr);
+                chunksVisited.fetch_add(1U, std::memory_order_relaxed);
+            },
+        .grainSize = 1,
+        .debugName = "parallel-scratch-reset",
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+
+    auto counter = std::move(submitResult).Unwrap();
+    EXPECT_TRUE(system.Wait(counter).IsOk());
+    EXPECT_TRUE(chunksVisited.load(std::memory_order_relaxed) == 4U);
 
     EXPECT_TRUE(system.Shutdown().IsOk());
 }

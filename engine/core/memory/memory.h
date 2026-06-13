@@ -6,6 +6,7 @@
 #include "default_allocator.h"
 #include "linear_allocator.h"
 #include "pool_allocator.h"
+#include "scratch_allocator.h"
 
 namespace duct::memory {
 

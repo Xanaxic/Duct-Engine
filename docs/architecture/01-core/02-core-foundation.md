@@ -39,7 +39,7 @@ execution are split into dedicated docs so this file stays readable.
 | Area | Current contract |
 |---|---|
 | Math | Vectors, matrices, quaternions, geometry, intersections, projection, color, RNG/noise, BVH helpers. |
-| Memory | Default, linear, and pool allocator primitives with explicit ownership. Allocation domain taxonomy, allocation records, leak reporting, `AllocationDesc`, and Fatal OOM/alignment policy are implemented for core allocators — see `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`. |
+| Memory | Default, linear, pool, and scratch allocator primitives with explicit ownership. Allocation domain taxonomy, allocation records, leak reporting, `AllocationDesc`, and Fatal OOM/alignment policy are implemented for core allocators — see `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`. |
 | Error | `Result<T>`, `Result<void>`, `ErrorCode`, assert/verify helpers. |
 | Identity | `Guid`, `AssetId`, `EntityHandle` value types and stable UUID parsing/formatting. |
 | Hash | Stable type hash and CRC helpers. |
@@ -76,7 +76,7 @@ execution are split into dedicated docs so this file stays readable.
 | Namespace/area | Examples |
 |---|---|
 | `duct::math` | `float2/3/4`, `mat3/4`, `Quat`, `Transform`, geometry/intersection helpers. |
-| `duct::memory` | `Allocator`, `DefaultAllocator`, `LinearAllocator`, `PoolAllocator`. |
+| `duct::memory` | `Allocator`, `DefaultAllocator`, `LinearAllocator`, `PoolAllocator`, `ScratchAllocator`, `ScratchScope`. |
 | `duct::core` identity | `Guid`, `AssetId`, `AssetIdHash`, entity handle values. |
 | `duct::core` error | `Result<T>`, `ErrorCode`, assert/verify utilities. |
 | `duct::core` reflection | `TypeRegistry`, type/property metadata. |
@@ -102,11 +102,11 @@ execution are split into dedicated docs so this file stays readable.
 
 ## Memory Contract
 
-> **Status: implemented in B1.** This section summarizes the memory contract declared in
+> **Status: implemented across B1/B2.** This section summarizes the memory contract declared in
 > B0 and implemented for the core allocator primitives. The full rules live in
 > `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`.
 
-The memory layer (`DefaultAllocator`, `LinearAllocator`, `PoolAllocator`) now follows this
+The memory layer (`DefaultAllocator`, `LinearAllocator`, `PoolAllocator`, `ScratchAllocator`) now follows this
 contract summary:
 
 - **Domain taxonomy:** Allocations are tagged with a strongly-typed `AllocationDomain`
@@ -114,8 +114,11 @@ contract summary:
   statistics and leak attribution only — it is not persisted or used as identity.
 - **Allocator ownership:** `GetDefaultAllocator()` is a process-scoped singleton owned by
   the runtime entry point. `GetFrameAllocator()` is owned by the game loop and reset each frame.
+  `ScratchAllocator` instances are short-scope arenas owned by their creating subsystem; the
+  runtime `JobSystem` owns per-worker scratch arenas and lends them through `JobContext`.
   Tool-domain allocations do not enter the runtime shutdown contract.
-- **Leak reporting:** `DefaultAllocator`, `LinearAllocator`, and `PoolAllocator` expose explicit
+- **Leak reporting:** `DefaultAllocator`, `LinearAllocator`, `PoolAllocator`, and
+  `ScratchAllocator` expose explicit
   `ReportLeaks()` returning `Result<AllocationReport>`. Live allocations are reported as data in
   an `Ok(report)` result; destructors remain no-fail/no-throw (obeys
   `foundation-lifetime.md §Shutdown 規則` rules 1–2).

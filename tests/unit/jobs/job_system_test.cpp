@@ -1,5 +1,7 @@
 #include "engine/jobs/jobs.h"
 
+#include "engine/core/memory/memory.h"
+
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -98,7 +100,10 @@ TEST(JobSystem, MainThreadOnlyRunsOnOwningThreadAndProvidesScratchAllocator) {
             [&](JobContext& context) {
                 executionThreadId = std::this_thread::get_id();
                 workerIndex.store(context.workerIndex, std::memory_order_release);
-                sawAllocator.store(context.scratchAllocator != nullptr, std::memory_order_release);
+                sawAllocator.store(context.scratchAllocator != nullptr &&
+                                       context.scratchAllocator !=
+                                           &duct::memory::GetDefaultAllocator(),
+                                   std::memory_order_release);
             },
         .debugName = "main-thread-only",
         .mainThreadOnly = true,
@@ -111,6 +116,42 @@ TEST(JobSystem, MainThreadOnlyRunsOnOwningThreadAndProvidesScratchAllocator) {
     EXPECT_TRUE(executionThreadId == ownerThreadId);
     EXPECT_TRUE(workerIndex.load(std::memory_order_acquire) == 0);
     EXPECT_TRUE(sawAllocator.load(std::memory_order_acquire));
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, RegularJobReceivesNonDefaultScratchAllocator) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    std::atomic<bool> sawScratch = false;
+    std::atomic<bool> allocated = false;
+    auto submitResult = system.Submit(JobDesc{
+        .body =
+            [&](JobContext& context) {
+                sawScratch.store(context.scratchAllocator != nullptr &&
+                                     context.scratchAllocator !=
+                                         &duct::memory::GetDefaultAllocator(),
+                                 std::memory_order_release);
+                if (context.scratchAllocator != nullptr) {
+                    void* allocation =
+                        context.scratchAllocator->Allocate(duct::memory::AllocationDesc{
+                            64U,
+                            16U,
+                            duct::memory::AllocationDomain::Frame,
+                            "regular-job-scratch",
+                        });
+                    allocated.store(allocation != nullptr, std::memory_order_release);
+                }
+            },
+        .debugName = "regular-job-scratch",
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+
+    auto counter = std::move(submitResult).Unwrap();
+    ASSERT_TRUE(system.Wait(counter).IsOk());
+    EXPECT_TRUE(sawScratch.load(std::memory_order_acquire));
+    EXPECT_TRUE(allocated.load(std::memory_order_acquire));
 
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
@@ -319,7 +360,9 @@ TEST(JobSystem, SingleThreadModeCompletesInline) {
         .body =
             [&](JobContext& context) {
                 executionThreadId = std::this_thread::get_id();
-                ran.store(context.scratchAllocator != nullptr, std::memory_order_release);
+                ran.store(context.scratchAllocator != nullptr &&
+                              context.scratchAllocator != &duct::memory::GetDefaultAllocator(),
+                          std::memory_order_release);
             },
         .debugName = "single-thread-inline",
     });
@@ -330,6 +373,81 @@ TEST(JobSystem, SingleThreadModeCompletesInline) {
     EXPECT_TRUE(executionThreadId == ownerThreadId);
     EXPECT_TRUE(system.IsComplete(counter));
     EXPECT_TRUE(system.Wait(counter).IsOk());
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, SingleThreadScratchIsResetBetweenJobs) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
+
+    auto firstSubmit = system.Submit(JobDesc{
+        .body =
+            [](JobContext& context) {
+                ASSERT_TRUE(context.scratchAllocator != nullptr);
+                void* allocation = context.scratchAllocator->Allocate(duct::memory::AllocationDesc{
+                    128U,
+                    16U,
+                    duct::memory::AllocationDomain::Frame,
+                    "single-thread-scratch-reset",
+                });
+                ASSERT_TRUE(allocation != nullptr);
+            },
+        .debugName = "scratch-reset-first",
+    });
+    ASSERT_TRUE(firstSubmit.IsOk());
+
+    auto secondSubmit = system.Submit(JobDesc{
+        .body =
+            [](JobContext& context) {
+                ASSERT_TRUE(context.scratchAllocator != nullptr);
+                auto reportResult = context.scratchAllocator->ReportLeaks();
+                ASSERT_TRUE(reportResult.IsOk());
+                const duct::memory::AllocationReport report = reportResult.Unwrap();
+                EXPECT_TRUE(report.totalLiveAllocationCount == 0U);
+                EXPECT_TRUE(report.totalCurrentBytes == 0U);
+            },
+        .debugName = "scratch-reset-second",
+    });
+    ASSERT_TRUE(secondSubmit.IsOk());
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, SingleThreadScratchIsRestoredAfterException) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
+
+    auto failingSubmit = system.Submit(JobDesc{
+        .body =
+            [](JobContext& context) {
+                ASSERT_TRUE(context.scratchAllocator != nullptr);
+                ASSERT_TRUE(context.scratchAllocator->Allocate(duct::memory::AllocationDesc{
+                                96U,
+                                16U,
+                                duct::memory::AllocationDomain::Frame,
+                                "throwing-scratch-job",
+                            }) != nullptr);
+                throw std::runtime_error("scratch job failed");
+            },
+        .debugName = "scratch-throwing-job",
+    });
+    ASSERT_TRUE(failingSubmit.IsErr());
+    EXPECT_TRUE(failingSubmit.GetError() == ErrorCode::JobExecutionFailed);
+
+    auto followupSubmit = system.Submit(JobDesc{
+        .body =
+            [](JobContext& context) {
+                ASSERT_TRUE(context.scratchAllocator != nullptr);
+                auto reportResult = context.scratchAllocator->ReportLeaks();
+                ASSERT_TRUE(reportResult.IsOk());
+                const duct::memory::AllocationReport report = reportResult.Unwrap();
+                EXPECT_TRUE(report.totalLiveAllocationCount == 0U);
+                EXPECT_TRUE(report.totalCurrentBytes == 0U);
+            },
+        .debugName = "scratch-after-throw",
+    });
+    ASSERT_TRUE(followupSubmit.IsOk());
 
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
