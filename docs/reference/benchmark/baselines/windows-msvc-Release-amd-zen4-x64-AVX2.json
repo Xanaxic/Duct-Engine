@@ -134,6 +134,31 @@
       "sampleCount": 7,
       "warmupCount": 200
     },
+    "core-time/fixed small deltas": {
+      "medianNsPerOp": 3.973,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "core-time/fixed catch-up cap": {
+      "medianNsPerOp": 3.273,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "core-time/game clock advance": {
+      "medianNsPerOp": 2.567,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "core-time/game clock paused": {
+      "medianNsPerOp": 2.794,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
+    "core-time/game clock plus fixed step": {
+      "medianNsPerOp": 5.766,
+      "sampleCount": 7,
+      "warmupCount": 10000
+    },
     "culling/CullAABBs 10K": {
       "medianNsPerOp": 53415,
       "sampleCount": 8,

@@ -1,11 +1,12 @@
 #include "game_loop.h"
 #include "application.h"
-#include "event_routing.h"
-#include "fixed_step_accumulator.h"
 #include "engine/application/internal/application_internal.h"
+#include "event_routing.h"
 
 #include "engine/core/log/log.h"
 #include "engine/core/profiler/profiler.h"
+#include "engine/core/time/fixed_step_accumulator.h"
+#include "engine/core/time/game_clock.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
@@ -28,8 +29,9 @@ auto Run(Application& app) -> Result<void> {
     // configured tick rate; rendering stays variable-rate below. kMaxStepsPerFrame
     // bounds the spiral of death together with Timer's per-frame delta clamp.
     constexpr std::uint32_t kMaxStepsPerFrame = 5;
-    FixedStepAccumulator simAccumulator{
-        static_cast<float>(impl->config_.simulation.tickRate), kMaxStepsPerFrame};
+    time::GameClock gameClock;
+    time::FixedStepAccumulator simAccumulator{static_cast<float>(impl->config_.simulation.tickRate),
+                                              kMaxStepsPerFrame};
     DUCT_LOG_INFO(kLogCategory, "Fixed simulation tick rate: %d Hz",
                   impl->config_.simulation.tickRate);
 
@@ -80,13 +82,14 @@ auto Run(Application& app) -> Result<void> {
         }
 
         // Advance frame timing.
-        float frameDelta = impl->timer_.Tick();
+        const float rawFrameDelta = impl->timer_.Tick();
+        const time::FrameDelta frameDelta = gameClock.Advance(rawFrameDelta);
 
         // ── Fixed-timestep simulation ─────────────────────────────────────
         // Run dt-consuming simulation systems (physics, gameplay) at a fixed
         // rate, decoupled from the variable render rate. None exist yet — this
         // is the seam they plug into.
-        const std::uint32_t simSteps = simAccumulator.Advance(frameDelta);
+        const std::uint32_t simSteps = simAccumulator.Advance(frameDelta.scaledSeconds);
         for (std::uint32_t step = 0; step < simSteps; ++step) {
             DUCT_PROFILE_SCOPE("FixedUpdate");
             // (no dt-consuming simulation systems registered yet)

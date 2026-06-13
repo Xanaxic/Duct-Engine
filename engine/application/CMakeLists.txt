@@ -2,7 +2,6 @@ set(DUCT_APPLICATION_SOURCES
     application.cpp
     event_routing.cpp
     engine_context.cpp
-    fixed_step_accumulator.cpp
     game_loop.cpp
     render_path.cpp
     scene_preview_render_path.cpp
@@ -16,7 +15,6 @@ set(DUCT_APPLICATION_HEADERS
     event_routing.h
     internal/application_internal.h
     engine_context.h
-    fixed_step_accumulator.h
     game_loop.h
     render_path.h
     scene_preview_render_path.h

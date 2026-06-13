@@ -89,6 +89,12 @@ add_library(duct_core STATIC
     io/vfs.cpp
     reflection/type_registry.h
     reflection/type_registry.cpp
+    time/fixed_step_accumulator.cpp
+    time/fixed_step_accumulator.h
+    time/game_clock.cpp
+    time/game_clock.h
+    time/time.h
+    time/time_types.h
 )
 
 target_include_directories(duct_core PUBLIC
@@ -211,4 +217,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     io/vfs.cpp
     reflection/type_registry.h
     reflection/type_registry.cpp
+    time/fixed_step_accumulator.cpp
+    time/fixed_step_accumulator.h
+    time/game_clock.cpp
+    time/game_clock.h
+    time/time.h
+    time/time_types.h
 )

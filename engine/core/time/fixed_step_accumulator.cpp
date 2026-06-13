@@ -2,14 +2,14 @@
 
 #include <cmath>
 
-namespace duct::app {
+namespace duct::time {
 
 namespace {
 
 constexpr float kMinTickRateHz = 1.0F;
 constexpr float kMaxTickRateHz = 1000.0F;
 
-auto SanitizeTickRate(float tickRateHz) noexcept -> float {
+[[nodiscard]] auto SanitizeTickRate(float tickRateHz) noexcept -> float {
     if (!std::isfinite(tickRateHz) || tickRateHz < kMinTickRateHz) {
         return kMinTickRateHz;
     }
@@ -37,8 +37,6 @@ auto FixedStepAccumulator::Advance(float frameDeltaSeconds) noexcept -> std::uin
         ++steps;
     }
 
-    // Spiral-of-death guard: if we hit the step budget and time still remains,
-    // discard it so the next frame does not inherit an ever-growing backlog.
     if (steps == maxStepsPerFrame_ && accumulator_ >= fixedDelta_) {
         accumulator_ = 0.0F;
     }
@@ -50,4 +48,4 @@ auto FixedStepAccumulator::InterpolationAlpha() const noexcept -> float {
     return accumulator_ / fixedDelta_;
 }
 
-} // namespace duct::app
+} // namespace duct::time

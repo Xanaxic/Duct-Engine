@@ -36,6 +36,7 @@ Application 可以依赖下层 engine modules 并编排它们；下层模块不�
 ```text
 Application
 ├── duct_core        -> config, Result<T>, log, profiler
+│                       time::GameClock / time::FixedStepAccumulator
 ├── duct_platform    -> Platform, Window, Input, Timer, Event
 ├── duct_rhi         -> RHIDevice / RHIConfig / RHICommandList
 ├── duct_rhi_vulkan  -> concrete Vulkan RHIDevice factory
@@ -66,7 +67,7 @@ Application
 | `engine/application/internal/application_internal.h` | `duct::app` | Internal `Application::Impl`, `ApplicationRuntimeState`, and `BuildEngineContext()`. |
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
 | `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown). |
-| `engine/application/game_loop.h/.cpp` | `duct::app::game_loop` | Current single-thread game loop. |
+| `engine/application/game_loop.h/.cpp` | `duct::app::game_loop` | Current single-thread game loop; injects `platform::Timer` deltas into `duct::time` and drives fixed-step simulation. |
 | `engine/application/*_render_path.*` | `duct::app` | App-owned preview render paths and sample wiring. |
 
 ### Planned but not current
@@ -286,8 +287,9 @@ This v0 path intentionally uses `WaitIdle()` during shutdown before releasing re
 
 Current `game_loop::Run()` is single-threaded and uses a **fixed-timestep
 simulation / variable-rate render** structure (accumulator pattern). The fixed
-step (`engine/application/fixed_step_accumulator.h`) is the seam that
-dt-consuming systems (physics, gameplay) plug into; rendering stays
+step is provided by `duct::time::FixedStepAccumulator` in Core; Application
+owns the loop instance and feeds it scaled game deltas from `duct::time::GameClock`.
+dt-consuming systems (physics, gameplay) plug into this seam; rendering stays
 variable-rate. Tick rate is configured via `[simulation] tick_rate` in
 `engine.toml` (default 60 Hz, valid range 1..1000 Hz) — this is also the value networking's
 authoritative server tick will consume (see `26-networking.md`).
@@ -323,13 +325,14 @@ while (!shouldQuit) {
     // Resize always fires regardless of consumed flag:
     if WindowFramebufferResize → RHI.OnFramebufferResize + renderPath.OnFramebufferResized
 
-  frameDelta = Timer.Tick()   // clamped to <= 0.25s by Timer
+  rawFrameDelta = Timer.Tick()        // physical steady-clock delta
+  frameDelta = GameClock.Advance(rawFrameDelta)
 
   // ── Fixed-timestep simulation ──
   // Decouples simulation rate from the variable render rate (accumulator
   // pattern). Steps run at config.simulation.tickRate (default 60 Hz),
   // capped at kMaxStepsPerFrame=5 to bound the spiral of death.
-  simSteps = simAccumulator.Advance(frameDelta)
+  simSteps = simAccumulator.Advance(frameDelta.scaledSeconds)
   for step in [0 .. simSteps):
     FixedUpdate()             // dt-consuming sim systems (none registered yet)
 

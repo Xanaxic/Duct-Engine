@@ -20,8 +20,8 @@ standards:
 ## 职责
 
 `duct_core` is the engine's shared foundation target. It provides math, memory primitives, VFS,
-logging/profiling/config basics, stable identity values, hash utilities, reflection metadata, and
-the `Result<T>`/`ErrorCode` error vocabulary used by higher layers.
+logging/profiling/config basics, stable identity values, hash utilities, reflection metadata,
+core time primitives, and the `Result<T>`/`ErrorCode` error vocabulary used by higher layers.
 
 本文是 Core Foundation 总入口。Lifetime ownership, identity/handle boundaries, and JobSystem
 execution are split into dedicated docs so this file stays readable.
@@ -44,6 +44,7 @@ execution are split into dedicated docs so this file stays readable.
 | Identity | `Guid`, `AssetId`, `EntityHandle` value types and stable UUID parsing/formatting. |
 | Hash | Stable type hash, runtime string-id interning, SHA-256, and CRC helpers. |
 | Reflection | `TypeRegistry` for component/resource metadata used by serialization-facing code, with stable type-name cross-checks, property accessor get/set semantics, enforced `ReadOnly`/`Hidden`/`Transient` hints, and enum metadata lookup. |
+| Time | `duct::time` owns pure game-time and fixed-step contracts: `GameClock`, `FrameDelta`, and `FixedStepAccumulator`. Platform remains the physical steady-clock source. |
 | I/O | VFS path/mount/read helpers used by resource and tooling paths. 当前 VFS 是 owner-thread v0，无内部同步。 |
 | Logging | Basic log API/sinks. |
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |
@@ -55,6 +56,7 @@ execution are split into dedicated docs so this file stays readable.
 |---|---|
 | Job worker pool and scheduler | `job-system.md` planned module, then ECS scheduler integration. |
 | Runtime module registry/lifecycle | `12-application.md` and `foundation-lifetime.md`. |
+| Physical steady-clock source | `platform::Timer`; Core time receives raw deltas and never depends on Platform. |
 | GPU memory allocator/budget | `03g-gpu-memory.md`, not Core memory. |
 | Resource asset database | `06a-asset-identity-database.md`, tool/editor side. |
 | Cook/pack/VFS bundle policy | `06c-cook-pack-pipeline.md` and `06d-runtime-resource-resolution.md`. |
@@ -83,6 +85,7 @@ execution are split into dedicated docs so this file stays readable.
 | `duct::core` error | `Result<T>`, `ErrorCode`, assert/verify utilities. |
 | `duct::core` hash | `StableTypeHash`, `StringId`, `StringInterner`, SHA-256, CRC helpers. |
 | `duct::core` reflection | `TypeRegistry`, type/property metadata. |
+| `duct::time` | `FrameDelta`, `GameClock`, `FixedStepAccumulator`. |
 | `duct::vfs` | Mount and read helpers for runtime/tool file access. |
 | `duct::log` | Category/level/sink basics. |
 | `duct::profiler` | Profiling init/shutdown/frame/scope wrapper API. |
@@ -158,6 +161,25 @@ different text returns an explicit `Err` and never silently aliases.
 Threading policy is owner-thread only, matching the VFS v0 pattern. Debug and development builds
 capture the construction/move thread and assert cross-thread access; release builds are still not
 thread-safe and must be externally owned or synchronized by the caller.
+
+## Time Contract
+
+`duct::time` separates four concepts that must not be collapsed into one owner:
+
+- **steady time:** the physical monotonic source lives in `duct_platform` as `platform::Timer`.
+  Core has no dependency on Platform, SDL, or OS clocks.
+- **frame delta:** `FrameDelta` records the sanitized raw delta, scaled game delta, cumulative
+  game seconds, and frame index produced by `GameClock::Advance()`.
+- **game time:** `GameClock` owns pause/time-scale policy. Negative or non-finite raw deltas are
+  zero by explicit policy. A `0.0F` time scale is the documented pause-like state: raw time remains
+  visible, scaled game time does not advance. Negative or non-finite time scales fail loudly.
+- **fixed step:** `FixedStepAccumulator` consumes scaled game deltas and returns a bounded number
+  of simulation steps. It owns no clock and is safe to unit-test in isolation.
+
+Application is responsible for injecting `platform::Timer::Tick()` output into `GameClock` once per
+frame and passing the resulting `FrameDelta::scaledSeconds` into the fixed-step accumulator. If a
+future subsystem needs unscaled simulation time, it must add an explicit API instead of branching
+inside the current loop.
 
 ## 设计决策
 
