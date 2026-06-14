@@ -1,67 +1,66 @@
 # Duct Engine
 
-> **项目状态**：早期引擎地基阶段。核心子系统（ECS、序列化、场景、资源、渲染 RHI）已有 v0 骨架实现；渲染功能尚浅（清屏 + 三角形 + 纹理四边形），游戏层功能（物理、音频、脚本、编辑器工具）尚未实现。
+> **项目状态**：早期引擎地基阶段，但已不是空壳。核心 runtime（Core、Platform、RHI/Vulkan、
+> ECS、Serialization、Scene、Resource、Scene Renderer、Application）已有真实实现；Editor v0
+> 已能运行 DockSpace + Viewport + 只读 Hierarchy/Inspector；Networking 已落地 N0+N1 地基
+>（wire id、packet codec、loopback transport）。Physics、audio、scripting、runtime UI、save 等
+> gameplay-facing 模块仍是 planned。
 
-Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的基础工程骨架：根 CMake、`duct_core` / `duct_platform` / `duct_rhi` / `duct_frame_graph` / `duct_gpu_bridge` / `duct_ecs` / `duct_serialization` / `duct_scene` / `duct_application` 等核心 target、`duct_runtime` / `duct_editor` 两个入口程序、Application 游戏循环、Vulkan 清屏渲染，以及默认启用的测试全部通过（另有少量 GPU/window 集成测试默认禁用）。
+Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 22 个 `engine/` 静态库 target、
+3 个可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）、Application 游戏循环、
+Vulkan/SDL3 runtime、场景渲染、资源/序列化、编辑器 v0 和网络地基。当前真实/计划边界以
+[docs/architecture/CODEBASE_REALITY.md](docs/architecture/CODEBASE_REALITY.md) 为准。
 
 ## 当前状态
 
-### 已实现（v0 骨架）
+### 已实现 / 已落地的 v0 地基
 
-- ✅ Phase 0：全部 Task 0-13 已落地并验证
-- ✅ Phase 1 Rendering Core：
-  - RHI 公共 API 去 Vulkan 化（Shader/Pipeline/Buffer descriptor、enum、public API）
-  - GPU Bridge 上传（CPU-visible + GPU-only staging buffer + Texture Upload）
-  - Buffer 写入、Copy、Barrier 能力
-  - Frame Graph 资源模型 v1（ResourceHandle、ExecuteContext、Backbuffer）
-  - Runtime Triangle Mode（`rendering.mode = "triangle"`）
-  - **Texture2D / Sampler / Descriptor v0**：完整 Vulkan 后端实现
-    - VulkanTexture / VulkanSampler RAII 封装
-    - CopyBufferToTexture（RHI + Vulkan 后端）
-    - GPU Bridge UploadTexture2D
-    - Descriptor Layout / Set / Pool / Update（UniformBuffer + CombinedImageSampler）
-    - BindDescriptorSet（RHI Command List）
-  - **Textured Quad GPU Integration Test**：全链路验证 shader 采样纹理
-  - **Swapchain robustness / Foundation Batch 4**：
-    - `VK_SUBOPTIMAL_KHR` 当帧继续渲染/呈现，并把重建延到下一帧边界
-    - present mode 最终兜底固定为 Vulkan 保证可用的 FIFO
-    - swapchain image count、frame slot、per-image semaphore / per-frame fence 的索引域已显式对账
-  - Include boundary 加固
-  - Frame lifecycle failure policy（AbortFrame）
-- ✅ Phase 2 Engine Core foundations（v0 骨架）：
-  - `duct_ecs`：EntityHandle、World、System、ECB、ComponentTraits、public query helpers
-  - `duct_serialization`：TypeRegistry reflection macros、BinaryWriter/Reader、schema evolution、Quat/float3 property support
-  - `duct_scene` v0：Transform/Hierarchy/Name/Tag components、SceneWorld、ComputeWorldTransforms、SceneSerializer
-  - `duct_resource` v0：ResourceRegistry、ResourceLoadQueue（同步加载）、AssetRegistry
-  - `duct_scene_renderer` v0：PBR 光照骨架、场景输出管线
-  - `duct_postprocess` v0：后处理管线骨架
-  - `duct_camera` v0：ECS Camera 组件与系统
-- ✅ Foundation industrialization batches：
-  - Batch 0-2：验证基础设施、内存安全门禁、身份地基
-  - Batch 3 / 3b：资源与并发契约、最小 GPU deferred retirement
-  - Batch 4：交换链鲁棒性（SUBOPTIMAL / FIFO fallback / frame-slot 对账）
+- ✅ Core / Platform / Jobs
+  - `duct_core`：数学、Result/error、日志、VFS、CVar、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive。
+  - `duct_platform`：SDL3 window、event、input、timer 抽象。
+  - `duct_jobs`：enkiTS-backed JobSystem、job counters、`ParallelFor`、main-thread pinned jobs、显式 shutdown。
+- ✅ Rendering / Resource
+  - `duct_rhi` + `duct_rhi_vulkan`：Vulkan 1.3 backend、swapchain、command list、pipeline、descriptor、buffer/texture、Sync2。
+  - `duct_frame_graph`：v0 pass 注册、依赖校验、顺序执行。
+  - `duct_gpu_bridge` / `duct_gpu_upload`：CPU resource 到 GPU resource 的 v0 bridge/upload。
+  - `duct_scene_renderer`：ECS draw collection、PBR light v0、GPU mesh/texture/material cache、CPU frustum culling。
+  - `duct_postprocess`：Reinhard tonemap pass。
+- ✅ ECS / Serialization / Scene
+  - `duct_ecs`：World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler。
+  - `duct_serialization`：Binary format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持。
+  - `duct_scene`：SceneWorld、Transform/Hierarchy/Name/Tag、SceneSerializer v4、SceneEntityId 双向 remap。
+  - `duct_resource`：AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue。
+  - `duct_camera`：CameraComponent、ProjectionType enum reflection、CameraSystem。
+- ✅ Editor v0
+  - `duct_editor_app` 装配 `EditorRenderPath`。
+  - 自写 `duct_imgui_backend`，不使用 Dear ImGui 官方 SDL/Vulkan backend。
+  - DockSpace、Viewport panel、ViewportColor texture、只读 Hierarchy + Inspector、EditorReflectionContext。
+  - 输入路由已收口到 ImGui → Viewport → global 的优先级。
+- ✅ Networking N0+N1
+  - `duct_networking` 只依赖 `duct_core`。
+  - wire-scoped runtime identity、little-endian `PacketWriter` / `PacketReader`、single-endpoint loopback transport。
+  - core reflection 增加 `PropertyHints::Replicated`，仅表示静态复制资格。
 
-### 计划中（尚未实现）
+### 计划中 / 尚未实现
 
-- ⚪ 物理（Jolt Physics 集成）
-- ⚪ 音频
-- ⚪ Lua 脚本
-- ⚪ ImGui 编辑器工具
-- ⚪ 异步 / 流式资源加载、热重载
-- ⚪ Timeline 信号量 / 帧在飞机制重构
-- ⚪ Frame Graph 图编译器（自动 barrier、资源 aliasing、pass 剔除）
-- ⚪ Bindless 描述符
-- ⚪ VFX / 粒子系统
+- ⚪ 固定步长 simulation execution domain：当前只有 time primitive 和 Application fixed-step seam，尚无真实 simulation systems。
+- ⚪ 物理（Jolt Physics 集成）、音频、Lua 脚本、runtime UI、save system。
+- ⚪ Editor 可写 Inspector、Undo/Redo、Scene save、Gizmo、Asset Browser。
+- ⚪ Networking replication/RPC/session/socket/prediction/interest management。
+- ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
+- ⚪ Frame Graph 图编译器（自动 barrier、资源 aliasing、pass 剔除）。
+- ⚪ Bindless 描述符、GPU memory/residency、staging ring。
+- ⚪ VFX / 粒子系统、terrain、PCG、weather、AI navigation。
 
-### 项目验证
+### 项目验证入口
 
 | 指标 | 状态 |
 | ------ | ------ |
-| 编译 | ✅ 通过 |
-| CTest | ✅ 默认启用测试全部通过（少量 GPU/window 集成测试 DISABLED，见 `ctest -N`） |
-| CI | ✅ GitHub Actions Windows + Linux |
-| 代码格式 | ✅ .clang-format 规范 |
-| Include Boundary | ✅ check_include_boundaries.py 通过 |
+| 编译 | Windows 本地优先使用 `debug-vcpkg-nmake`；命令见下文 |
+| CTest | 默认非 GPU 测试走 `debug-nmake-no-benchmark` 或对应 preset |
+| CI | `.github/workflows/ci.yml` 覆盖 Windows + Linux 非 GPU 门禁 |
+| 代码格式 | `.clang-format` 规范 |
+| Include Boundary | `python tools/check_include_boundaries.py` |
 
 ### 如何运行
 
@@ -84,7 +83,7 @@ Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的�
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
-- 序列化 type hash 仍依赖编译器字符串格式（已有编译期护栏，尚未引入显式稳定名宏）；二进制格式 v2 已使用 CRC-32 校验并拒绝 v1 additive 文件。当前限制见 `docs/architecture/IMPLEMENTATION_STATUS.md`，后续缺口以 `docs/plans/industrialization-gap-register.md` 为准。
+- 持久反射类型应使用 stable literal 路径；parser-derived type name 仅适合 transient/test 路径。二进制格式 v2 使用 CRC-32 校验并拒绝 v1 additive 文件。当前限制见 [docs/architecture/IMPLEMENTATION_STATUS.md](docs/architecture/IMPLEMENTATION_STATUS.md)。
 
 ## Agent 代码准则
 
@@ -97,7 +96,7 @@ Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备完整的�
 
 建议在新增项目时复用这三层结构，并仅通过项目级 override 文档维护差异项。
 
-## 已验证命令
+## 常用验证命令
 
 Windows 普通 PowerShell 环境下，推荐先通过 [tools/with_msvc_env.ps1](tools/with_msvc_env.ps1) 导入 MSVC 构建环境，再调用 CMake/CTest。这样不需要手工切换到 Developer PowerShell，也能避免标准库头文件与 Windows SDK 工具缺失问题。
 
@@ -130,8 +129,6 @@ Windows 本地 agent 验证优先使用 `debug-vcpkg-nmake`。它仍然是 MSVC 
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake --output-on-failure
 ```
 
-在当前仓库状态下，`debug-vcpkg-nmake` 的定向构建与测试已经验证通过。
-
 `debug-vcpkg` 仍保留为本地 vcpkg Debug 构建的 legacy NMake alias；新的 Windows 本地验证默认使用 `debug-vcpkg-nmake`。
 
 ```powershell
@@ -154,7 +151,7 @@ $env:DUCT_LLVM_BIN = 'C:\Program Files\LLVM\bin'
 .\tools\with_msvc_env.ps1 ctest --preset debug-clangcl --output-on-failure
 ```
 
-Linux/GCC/Clang 可移植性验证通过 CI 的 Ubuntu matrix 覆盖；Windows 本机可通过 WSL 复跑同一类非 GPU 验证。WSL 里需要可运行的 Linux 发行版、CMake/Ninja/GCC/Clang/Python3、Vulkan loader 开发包、SDL3 所需的 X11/Wayland 开发包，以及可用的 Linux `VCPKG_ROOT`。
+Linux/GCC/Clang 可移植性由 CI 的 Ubuntu matrix 覆盖；Windows 本机可通过 WSL 复跑同一类非 GPU 验证。WSL 里需要可运行的 Linux 发行版、CMake/Ninja/GCC/Clang/Python3、Vulkan loader 开发包、SDL3 所需的 X11/Wayland 开发包，以及可用的 Linux `VCPKG_ROOT`。
 
 ```powershell
 .\tools\run_wsl_linux_verification.ps1 -Compiler both
@@ -207,4 +204,4 @@ docs/          架构与实施文档
 
 ## 下一步
 
-Phase 0、Phase 2 核心骨架和 foundation batches 0-4 已完成主要地基加固。下一阶段重点：补跑 GPU/window validation，并按 `docs/plans/industrialization-gap-register.md` 继续推进后续架构缺口（Frame Graph 编译器、异步资源、bindless / descriptor、GPU 上传 / allocator 等）和 Scene Renderer、资源管线、编辑器工具等上层功能。
+当前下一阶段重点不是扩大表面功能，而是继续硬化承重 seam：固定步长 simulation execution domain、Editor 写回/Scene save、Networking replication pilot、Frame Graph 编译器、异步资源和 GPU memory/descriptor scaling。活跃计划见 [docs/plans/](docs/plans/)。

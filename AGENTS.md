@@ -11,8 +11,10 @@
 ## Project Overview
 
 Duct Engine — C++20 3D game engine (PC: Windows/Linux). Vulkan 1.3 rendering, SDL3 platform layer,
-ECS (EnTT-based). Other subsystems (physics, scripting, audio, editor UI, etc.) are design-stage —
-see `docs/architecture/CODEBASE_REALITY.md` for the authoritative real-vs-planned split.
+ECS (EnTT-based), scene/resource/serialization foundations, editor UI v0, and networking N0+N1
+foundation are implemented. Gameplay-facing systems such as physics, scripting, audio, runtime UI,
+and save remain design-stage — see `docs/architecture/CODEBASE_REALITY.md` for the authoritative
+real-vs-planned split.
 
 ## Mandatory Pre-Coding Checklist
 

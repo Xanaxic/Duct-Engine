@@ -28,7 +28,7 @@ standards:
 ### Current v0
 
 `duct_editor_panels`(L11)的真实依赖由 front-matter 记录：`core`、`camera`、
-`editor-framework`。编辑器地基已落地到 E3:
+`editor-framework`、`ecs`、`scene`。编辑器地基已落地到 E5:
 
 - ImGui 渲染生命周期(`duct_imgui_backend`,自写 RHI 后端)与 editor app 装配
   (`duct_editor_app` 经 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath`)已就位。

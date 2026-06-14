@@ -24,19 +24,19 @@ standards:
 > |---|---|
 > | 网络身份（identity 类型） | 🟡 v0：类型 + 不变量已落地；分配/和解逻辑未实现 |
 > | 网络传输（codec + loopback） | 🟡 v0：codec + loopback 已落地；真实 socket（UDP/ENet/Steam）未实现 |
-> | Replication / Delta / 快照 | 🔵 deferred — 见 spec §7 |
-> | RPC | 🔵 deferred — 见 spec §7 |
-> | Interest Management | 🔵 deferred — 见 spec §7 |
-> | Lag Compensation | 🔵 deferred — 见 spec §7 |
-> | Client-Side Prediction / 和解 | 🔵 deferred — 见 spec §7 |
-> | Session / Lobby / Matchmaking | 🔵 deferred — 见 spec §7 |
-> | NAT 穿透 | 🔵 deferred — 见 spec §7 |
-> | Security / 加密 / Anti-Cheat | 🔵 deferred — 见 spec §7 |
-> | Dedicated / Listen Server build | 🔵 deferred — 见 spec §7 |
+> | Replication / Delta / 快照 | 🔵 deferred — 等 fixed-step simulation state 与 policy contract |
+> | RPC | 🔵 deferred — 后续独立 spec |
+> | Interest Management | 🔵 deferred — 依赖 gameplay/physics/spatial query |
+> | Lag Compensation | 🔵 deferred — 依赖 physics rollback / gameplay hit validation |
+> | Client-Side Prediction / 和解 | 🔵 deferred — 依赖 deterministic movement/simulation contract |
+> | Session / Lobby / Matchmaking | 🔵 deferred — 后续独立 spec |
+> | NAT 穿透 | 🔵 deferred — 后续独立 spec |
+> | Security / 加密 / Anti-Cheat | 🔵 deferred — 后续独立 spec |
+> | Dedicated / Listen Server build | 🔵 deferred — 依赖 headless simulation/server lifecycle |
 >
 > 🔵 标记的章节是**未实现的设计意图**，依赖 physics/gameplay/prefab-spawn 等尚不存在的上层。
-> 推迟理由与反 shortcut 契约见 `docs/plans/batch-N0-network-foundation-contract-spec.md` §7。
-> 实现新功能前先按本表核对真实代码，不要把下面的散文当成已实现契约。
+> 实现新功能前先按本表核对真实代码，不得把下面的 replication/RPC/session 等散文当作
+> N0+N1 已实现契约。
 
 # L12: Networking
 
