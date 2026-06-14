@@ -247,8 +247,8 @@ class ReflectionRegistry {
         -> duct::Result<void>;
 
     // Register an enum's name/value metadata so enum-typed properties can be
-    // resolved to human-readable names (read-only inspector). Idempotent for an
-    // identical enum hash + name (mirrors component Register semantics).
+    // resolved to human-readable names. Idempotent only when the existing enum
+    // metadata is fully identical.
     [[nodiscard]] auto RegisterEnum(duct::core::EnumTypeDesc desc) -> duct::Result<void>;
     [[nodiscard]] auto ContainsEnum(std::uint64_t enumHash) const -> bool;
 

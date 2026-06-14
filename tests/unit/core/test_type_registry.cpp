@@ -490,6 +490,8 @@ TEST(TypeRegistry, RegisterEnumAndLookupValues) {
     desc.enumHash = duct::core::StableTypeHash("tests::RenderMode");
     desc.enumName = "tests::RenderMode";
     desc.isFlags = false;
+    desc.underlyingSize = sizeof(std::int32_t);
+    desc.underlyingIsSigned = true;
     desc.values = {
         EnumValueInfo{.name = "Opaque", .value = 1},
         EnumValueInfo{.name = "Masked", .value = 2},
@@ -509,6 +511,8 @@ TEST(TypeRegistry, RegisterFlagsEnumKeepsFlagsMetadata) {
     desc.enumHash = duct::core::StableTypeHash("tests::DebugFlags");
     desc.enumName = "tests::DebugFlags";
     desc.isFlags = true;
+    desc.underlyingSize = sizeof(std::uint32_t);
+    desc.underlyingIsSigned = false;
     desc.values = {
         EnumValueInfo{.name = "Visible", .value = 1},
         EnumValueInfo{.name = "Selected", .value = 2},
@@ -525,6 +529,8 @@ TEST(TypeRegistry, EnumRejectsDuplicateNameAndValue) {
     EnumTypeDesc duplicateName;
     duplicateName.enumHash = duct::core::StableTypeHash("tests::DuplicateName");
     duplicateName.enumName = "tests::DuplicateName";
+    duplicateName.underlyingSize = sizeof(std::int32_t);
+    duplicateName.underlyingIsSigned = true;
     duplicateName.values = {
         EnumValueInfo{.name = "Same", .value = 1},
         EnumValueInfo{.name = "Same", .value = 2},
@@ -537,6 +543,8 @@ TEST(TypeRegistry, EnumRejectsDuplicateNameAndValue) {
     EnumTypeDesc duplicateValue;
     duplicateValue.enumHash = duct::core::StableTypeHash("tests::DuplicateValue");
     duplicateValue.enumName = "tests::DuplicateValue";
+    duplicateValue.underlyingSize = sizeof(std::int32_t);
+    duplicateValue.underlyingIsSigned = true;
     duplicateValue.values = {
         EnumValueInfo{.name = "A", .value = 4},
         EnumValueInfo{.name = "B", .value = 4},

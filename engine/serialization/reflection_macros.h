@@ -182,7 +182,7 @@
 //
 // The stable name literal must match the EnumStableName passed to
 // DUCT_ENUM_PROPERTY for any property of this enum type. Registration is
-// idempotent for an identical enum (same hash + name).
+// idempotent only for identical metadata (name, flags, underlying type, values).
 #define DUCT_REGISTER_ENUM_BEGIN(EnumType, StableNameLiteral)                                      \
     do {                                                                                           \
         static_assert(std::is_enum_v<EnumType>,                                                    \
@@ -190,9 +190,12 @@
         static_assert(duct::serial::detail::IsNonEmptyStableName(StableNameLiteral),               \
                       "DUCT_REGISTER_ENUM_BEGIN requires a non-empty stable enum name literal");   \
         using _DuctEnum = EnumType;                                                                \
+        using _DuctEnumUnderlying = std::underlying_type_t<_DuctEnum>;                             \
         duct::core::EnumTypeDesc _ductEnumDesc;                                                    \
         _ductEnumDesc.enumName = StableNameLiteral;                                                 \
-        _ductEnumDesc.enumHash = duct::core::StableTypeHash(StableNameLiteral);
+        _ductEnumDesc.enumHash = duct::core::StableTypeHash(StableNameLiteral);                     \
+        _ductEnumDesc.underlyingSize = sizeof(_DuctEnumUnderlying);                                 \
+        _ductEnumDesc.underlyingIsSigned = std::is_signed_v<_DuctEnumUnderlying>;
 
 #define DUCT_ENUM_VALUE(EnumType, ValueName)                                                       \
     _ductEnumDesc.values.push_back(duct::core::EnumValueInfo{                                       \

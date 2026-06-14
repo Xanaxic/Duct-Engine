@@ -13,6 +13,8 @@
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/component_inspector_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/serialization/binary_reader.h"
+#include "engine/serialization/binary_writer.h"
 
 #include "engine/core/error/error_code.h"
 
@@ -126,6 +128,41 @@ TEST(CameraReflection, IdempotentAcrossTwoCalls) {
     ecs::ComponentInspectorRegistry inspector;
     ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector).IsOk());
     ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector).IsOk());
+}
+
+TEST(CameraReflection, BinarySerializationRoundTripsProjectionEnum) {
+    core::TypeRegistry typeRegistry;
+    ecs::ComponentInspectorRegistry inspector;
+    ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector).IsOk());
+
+    CameraComponent original;
+    original.projection = ProjectionType::Orthographic;
+    original.fovY = 1.25F;
+    original.nearPlane = 0.25F;
+    original.farPlane = 512.0F;
+    original.orthoSize = 12.0F;
+    original.priority = 3;
+    original.active = false;
+
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&original, CameraComponent::StaticTypeHash()).IsOk());
+    auto data = writer.EndDocument();
+    ASSERT_TRUE(data.IsOk()) << data.GetMessage();
+
+    CameraComponent restored;
+    restored.projection = ProjectionType::Perspective;
+    serial::BinaryReader reader(typeRegistry);
+    ASSERT_TRUE(reader.BeginDocument(data.Unwrap()).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&restored, CameraComponent::StaticTypeHash()).IsOk());
+
+    EXPECT_EQ(restored.projection, ProjectionType::Orthographic);
+    EXPECT_FLOAT_EQ(restored.fovY, original.fovY);
+    EXPECT_FLOAT_EQ(restored.nearPlane, original.nearPlane);
+    EXPECT_FLOAT_EQ(restored.farPlane, original.farPlane);
+    EXPECT_FLOAT_EQ(restored.orthoSize, original.orthoSize);
+    EXPECT_EQ(restored.priority, original.priority);
+    EXPECT_EQ(restored.active, original.active);
 }
 
 } // namespace

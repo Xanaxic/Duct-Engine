@@ -154,6 +154,8 @@ struct EnumTypeDesc {
     std::uint64_t enumHash = 0;
     std::string enumName{};
     bool isFlags = false;
+    std::size_t underlyingSize = 0;
+    bool underlyingIsSigned = false;
     std::vector<EnumValueInfo> values{};
 
     [[nodiscard]] auto GetValue(std::string_view valueName) const -> Result<std::int64_t>;

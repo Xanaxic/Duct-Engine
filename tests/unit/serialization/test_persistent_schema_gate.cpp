@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -46,6 +47,14 @@ struct PersistentPilotComponent {
     duct::ecs::EntityHandle runtimeOnly{};
 
     DUCT_REFLECT()
+};
+
+enum class MissingMetadataEnum : std::uint8_t {
+    A = 1,
+};
+
+struct MissingEnumMetadataComponent {
+    MissingMetadataEnum value = MissingMetadataEnum::A;
 };
 
 DUCT_REFLECT_BEGIN_STABLE(PersistentPilotComponent, "duct::test::PersistentPilotComponent")
@@ -291,6 +300,41 @@ TEST(PersistentSchemaGate, UnsupportedPersistentSchemaReturnsErr) {
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(std::string(result.GetMessage()).find("no binary serialization codec") !=
                 std::string::npos);
+}
+
+TEST(PersistentSchemaGate, EnumPropertyRequiresRegisteredEnumMetadata) {
+    duct::core::TypeRegistry typeRegistry;
+    duct::core::ComponentTypeDesc desc;
+    desc.typeHash = duct::core::StableTypeHash("duct::test::MissingEnumMetadataComponent");
+    desc.typeName = "duct::test::MissingEnumMetadataComponent";
+    desc.hasStableTypeName = true;
+    desc.size = sizeof(MissingEnumMetadataComponent);
+    desc.alignment = alignof(MissingEnumMetadataComponent);
+    desc.properties.push_back({
+        .name = "value",
+        .offset = offsetof(MissingEnumMetadataComponent, value),
+        .size = sizeof(MissingMetadataEnum),
+        .type = duct::core::PropertyType::Enum,
+        .hints = duct::core::PropertyHints::None,
+        .version = 1,
+        .access =
+            duct::core::PropertyAccessor{
+                .kind = duct::core::PropertyAccessKind::OffsetTrivialCopy,
+            },
+        .enumHash = duct::core::StableTypeHash("duct::test::MissingMetadataEnum"),
+    });
+    ASSERT_TRUE(typeRegistry.RegisterComponent(std::move(desc)).IsOk());
+
+    MissingEnumMetadataComponent component;
+    duct::serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    const auto result =
+        writer.WriteObject(&component, duct::core::StableTypeHash(
+                                           "duct::test::MissingEnumMetadataComponent"));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("enum metadata is not registered"),
+              std::string::npos);
 }
 
 TEST(PersistentSchemaGate, MalformedSchemaRejectsMissingAccessor) {

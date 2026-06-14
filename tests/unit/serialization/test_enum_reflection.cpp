@@ -10,11 +10,15 @@
 //   - enum registration is idempotent for an identical enum
 
 #include "engine/core/reflection/type_registry.h"
+#include "engine/serialization/binary_reader.h"
+#include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
 #include "engine/serialization/reflection_registry.h"
 
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <string>
+#include <utility>
 
 using namespace duct;
 
@@ -34,6 +38,19 @@ struct EnumPropComponent {
     DUCT_REFLECT()
 };
 
+enum class SignedShortMode : std::int16_t {
+    Negative = -2,
+    Positive = 7,
+};
+
+#define TEST_SHORT_MODE_STABLE_NAME "tests::SignedShortMode"
+
+struct Enum16Component {
+    SignedShortMode mode = SignedShortMode::Negative;
+
+    DUCT_REFLECT()
+};
+
 } // namespace
 
 DUCT_REFLECT_BEGIN_STABLE(EnumPropComponent, "tests::EnumPropComponent")
@@ -45,7 +62,28 @@ DUCT_ENUM_PROPERTY(projection, "Projection", TEST_PROJECTION_STABLE_NAME)
 DUCT_PROPERTY(fovY, "FOV Y")
 DUCT_REFLECT_END()
 
+DUCT_REFLECT_BEGIN_STABLE(Enum16Component, "tests::Enum16Component")
+DUCT_REGISTER_ENUM_BEGIN(SignedShortMode, TEST_SHORT_MODE_STABLE_NAME)
+    DUCT_ENUM_VALUE(SignedShortMode, Negative)
+    DUCT_ENUM_VALUE(SignedShortMode, Positive)
+DUCT_REGISTER_ENUM_END(registry);
+DUCT_ENUM_PROPERTY(mode, "Mode", TEST_SHORT_MODE_STABLE_NAME)
+DUCT_REFLECT_END()
+
 namespace {
+
+[[nodiscard]] auto MakeEnumDesc(std::string name) -> core::EnumTypeDesc {
+    core::EnumTypeDesc desc;
+    desc.enumHash = core::StableTypeHash(name);
+    desc.enumName = std::move(name);
+    desc.underlyingSize = sizeof(std::int32_t);
+    desc.underlyingIsSigned = true;
+    desc.values = {
+        core::EnumValueInfo{.name = "A", .value = 1},
+        core::EnumValueInfo{.name = "B", .value = 2},
+    };
+    return desc;
+}
 
 TEST(EnumReflection, EnumPropertyHasEnumTypeAndHash) {
     core::TypeRegistry registry;
@@ -91,6 +129,8 @@ TEST(EnumReflection, RegisteredEnumRoundTripsNameAndValue) {
     auto enumResult = registry.GetEnumType(core::StableTypeHash(TEST_PROJECTION_STABLE_NAME));
     ASSERT_TRUE(enumResult.IsOk());
     const auto& enumDesc = enumResult.Unwrap().get();
+    EXPECT_EQ(enumDesc.underlyingSize, sizeof(TestProjection));
+    EXPECT_FALSE(enumDesc.underlyingIsSigned);
 
     auto name0 = enumDesc.GetName(0);
     ASSERT_TRUE(name0.IsOk());
@@ -144,6 +184,53 @@ TEST(EnumReflection, EnumRegistrationIsIdempotent) {
     ASSERT_TRUE(EnumPropComponent::RegisterReflection(refReg).IsOk());
     ASSERT_TRUE(EnumPropComponent::RegisterReflection(refReg).IsOk());
     EXPECT_TRUE(refReg.ContainsEnum(core::StableTypeHash(TEST_PROJECTION_STABLE_NAME)));
+}
+
+TEST(EnumReflection, EnumRegistrationRejectsSameNameDifferentValues) {
+    core::TypeRegistry registry;
+    serial::ReflectionRegistry refReg(registry);
+
+    auto first = MakeEnumDesc("tests::MismatchEnum");
+    auto second = MakeEnumDesc("tests::MismatchEnum");
+    second.values[1] = core::EnumValueInfo{.name = "C", .value = 3};
+
+    ASSERT_TRUE(refReg.RegisterEnum(std::move(first)).IsOk());
+    auto result = refReg.RegisterEnum(std::move(second));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::AlreadyExists);
+    EXPECT_NE(std::string(result.GetMessage()).find("metadata mismatch"), std::string::npos);
+}
+
+TEST(EnumReflection, SignedInt16EnumRoundTripsThroughBinaryCodec) {
+    core::TypeRegistry registry;
+    serial::ReflectionRegistry refReg(registry);
+    ASSERT_TRUE(Enum16Component::RegisterReflection(refReg).IsOk());
+
+    const auto& desc = registry.GetComponentType(Enum16Component::StaticTypeHash()).Unwrap().get();
+    ASSERT_EQ(desc.properties.size(), 1u);
+    EXPECT_EQ(desc.properties[0].type, core::PropertyType::Enum);
+    EXPECT_EQ(desc.properties[0].size, sizeof(SignedShortMode));
+
+    auto enumDesc = registry.GetEnumType(core::StableTypeHash(TEST_SHORT_MODE_STABLE_NAME));
+    ASSERT_TRUE(enumDesc.IsOk());
+    EXPECT_EQ(enumDesc.Unwrap().get().underlyingSize, sizeof(SignedShortMode));
+    EXPECT_TRUE(enumDesc.Unwrap().get().underlyingIsSigned);
+
+    Enum16Component original;
+    original.mode = SignedShortMode::Negative;
+
+    serial::BinaryWriter writer(registry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&original, Enum16Component::StaticTypeHash()).IsOk());
+    auto data = writer.EndDocument();
+    ASSERT_TRUE(data.IsOk()) << data.GetMessage();
+
+    Enum16Component restored;
+    restored.mode = SignedShortMode::Positive;
+    serial::BinaryReader reader(registry);
+    ASSERT_TRUE(reader.BeginDocument(data.Unwrap()).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&restored, Enum16Component::StaticTypeHash()).IsOk());
+    EXPECT_EQ(restored.mode, SignedShortMode::Negative);
 }
 
 } // namespace

@@ -154,6 +154,8 @@ TEST(CoreReflectionMetadataBenchmark, RecordsTiming) {
         desc.enumHash = duct::core::StableTypeHash("bench::Enum");
         desc.enumName = "bench::Enum";
         desc.isFlags = true;
+        desc.underlyingSize = sizeof(std::uint32_t);
+        desc.underlyingIsSigned = false;
         desc.values = {
             duct::core::EnumValueInfo{.name = "A", .value = 1},
             duct::core::EnumValueInfo{.name = "B", .value = 2},

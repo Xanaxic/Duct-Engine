@@ -172,7 +172,7 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
     }
     const auto& typeDesc = typeResult.Unwrap().get();
 
-    auto schemaResult = ValidateSerializationSchema(typeDesc, schemaKind);
+    auto schemaResult = ValidateSerializationSchema(typeDesc, schemaKind, impl_->registry);
     if (schemaResult.IsErr()) {
         return schemaResult;
     }
@@ -440,6 +440,26 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
                 WriteU64(id.hi);
                 WriteU64(id.lo);
             });
+    }
+    case duct::core::PropertyType::Enum: {
+        switch (prop.size) {
+        case 1:
+            return WriteWithPropertyValue<std::uint8_t>(prop, data, [this](std::uint8_t value) {
+                impl_->buffer.push_back(static_cast<std::byte>(value));
+            });
+        case 2:
+            return WriteWithPropertyValue<std::uint16_t>(
+                prop, data, [this](std::uint16_t value) { WriteU16(value); });
+        case 4:
+            return WriteWithPropertyValue<std::uint32_t>(
+                prop, data, [this](std::uint32_t value) { WriteU32(value); });
+        case 8:
+            return WriteWithPropertyValue<std::uint64_t>(
+                prop, data, [this](std::uint64_t value) { WriteU64(value); });
+        default:
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Unsupported enum storage width in WritePropertyValue");
+        }
     }
     default:
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,

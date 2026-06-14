@@ -59,6 +59,9 @@ public:
 
     auto ValidateStoredTypeIdentity(std::uint64_t storedTypeHash,
                                     std::string_view storedTypeName) const -> Result<void>;
+
+    auto GetEnumType(std::uint64_t enumHash) const
+        -> Result<std::reference_wrapper<const EnumTypeDesc>>;
 };
 
 struct PropertyInfo {
@@ -69,6 +72,16 @@ struct PropertyInfo {
     PropertyHints hints;
     std::uint32_t version;
     PropertyAccessor access;
+    std::uint64_t enumHash; // non-zero only for PropertyType::Enum
+};
+
+struct EnumTypeDesc {
+    std::uint64_t enumHash;
+    std::string enumName;
+    bool isFlags;
+    std::size_t underlyingSize;   // 1, 2, 4, or 8 bytes
+    bool underlyingIsSigned;
+    std::vector<EnumValueInfo> values;
 };
 
 } // namespace duct::core
@@ -76,7 +89,8 @@ struct PropertyInfo {
 
 `PropertyAccessor` 有两种有效访问方式：
 
-- `OffsetTrivialCopy`：只允许 bool / int / uint / float 这类固定宽度标量；`EntityHandle` 仅允许 transient/test schema。
+- `OffsetTrivialCopy`：只允许 bool / int / uint / float 这类固定宽度标量，以及
+  `PropertyType::Enum` 的底层整数；`EntityHandle` 仅允许 transient/test schema。
 - `Callback`：用于 `std::string`、math POD、`AssetId`、`SceneEntityId`、`ResourceRef<T>` 的 AssetId bridge，以及其他非平凡字段。
 
 `TypeRegistry::RegisterComponent()` 是 component/property 集合级不变量入口。它必须拒绝空
@@ -160,10 +174,12 @@ DUCT_REFLECT_END()
 
 契约：
 
-- `DUCT_REGISTER_ENUM_BEGIN/VALUE/END` 构造并注册一个 `EnumTypeDesc`（`enumHash = StableTypeHash(literal)`），经 `ReflectionRegistry::RegisterEnum` 写入 `TypeRegistry`；对相同 enum（hash + name 一致）幂等。
+- `DUCT_REGISTER_ENUM_BEGIN/VALUE/END` 构造并注册一个 `EnumTypeDesc`（`enumHash = StableTypeHash(literal)`，并记录底层整数宽度和 signedness），经 `ReflectionRegistry::RegisterEnum` 写入 `TypeRegistry`。
+- 幂等 enum 注册必须完整匹配 `enumName`、`isFlags`、底层整数宽度/符号、value 数量，以及每个 value 的 `name/value`；相同 hash/name 但 metadata 不同必须返回 `Err(AlreadyExists)`，不能继续使用旧 metadata。
 - `DUCT_ENUM_PROPERTY(field, "Display", enumStableName)` 把属性记为 `PropertyType::Enum`，`size` 为底层整数大小，并将 `PropertyInfo::enumHash` 设为该 enum 的 stable hash。`enumStableName` 必须与 `DUCT_REGISTER_ENUM_BEGIN` 的 literal 一致。
 - 非枚举属性的 `enumHash == 0`。Inspector 解析路径：读底层整数 → `TypeRegistry::GetEnumType(enumHash)` → `EnumTypeDesc::GetName(value)`；未注册整数返回显式错误，不静默回退。
-- 枚举属性的 accessor 仍是 `OffsetTrivialCopy`（底层整数），二进制布局不变；`DUCT_ENUM_PROPERTY` 不引入新的存储格式。
+- 枚举属性的 accessor 仍是 `OffsetTrivialCopy`（底层整数），二进制布局不变；`DUCT_ENUM_PROPERTY` 不引入新的存储格式。`EnumTypeDesc` 记录底层整数宽度和 signedness；当前支持 1 / 2 / 4 / 8 字节 enum。
+- `BinaryWriter` / `BinaryReader` 把 enum 当作底层整数 codec 写读；文件中只保存整数值，不保存 enum 名称。writer/reader 使用 registry-aware schema gate，要求 `enumHash` 非零、metadata 已注册、property size 与 enum metadata 一致。
 
 ---
 
@@ -183,6 +199,7 @@ Persistent v0 允许：
 - math POD codec：`Float2` / `Float3` / `Float4` / `Quat`；
 - `AssetId`；
 - `SceneEntityId`；
+- `Enum`（1 / 2 / 4 / 8 字节底层整数，要求注册 `EnumTypeDesc`）；
 - `PropertyHints::Transient` 标记的字段会被 Persistent schema 跳过。
 
 Persistent v0 拒绝：
@@ -197,6 +214,7 @@ Persistent v0 拒绝：
 - storage size 小于 codec width；
 - property offset/size 超出 component storage；
 - `OffsetTrivialCopy` 用于非标量类型。
+- `Enum` 缺少 `enumHash`、底层宽度不是 1 / 2 / 4 / 8、enum metadata 未注册，或 property size 与注册 metadata 不一致。
 
 `SerializationSchemaKind::Transient` 和 `SerializationSchemaKind::TestOnly` 是显式 escape hatch，只能用于临时数据或测试，不得用于 scene/save/prefab/project/shipping data。
 

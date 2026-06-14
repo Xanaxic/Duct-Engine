@@ -30,6 +30,10 @@ struct PropertyStorageRange {
     return value != 0 && (value & (value - std::size_t{1})) == 0;
 }
 
+[[nodiscard]] auto IsSupportedEnumWidth(std::size_t value) noexcept -> bool {
+    return value == 1 || value == 2 || value == 4 || value == 8;
+}
+
 [[nodiscard]] auto UsesPhysicalStorageRange(const PropertyInfo& property) noexcept -> bool {
     return property.access.kind != PropertyAccessKind::Callback;
 }
@@ -61,6 +65,24 @@ struct PropertyStorageRange {
         if (property.size == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "property size must be greater than 0");
+        }
+        if (property.type == PropertyType::Enum) {
+            if (property.enumHash == 0) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "enum property enumHash must not be 0");
+            }
+            if (!IsSupportedEnumWidth(property.size)) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "enum property size must be 1, 2, 4, or 8 bytes");
+            }
+            if (property.access.kind != PropertyAccessKind::OffsetTrivialCopy) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "enum property requires OffsetTrivialCopy underlying storage");
+            }
+        } else if (property.enumHash != 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "non-enum property enumHash must be 0");
         }
         if (property.offset > desc.size || property.size > desc.size - property.offset) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -238,6 +260,10 @@ auto TypeRegistry::RegisterEnum(EnumTypeDesc desc) -> Result<void> {
     }
     if (desc.values.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "enum values must not be empty");
+    }
+    if (!IsSupportedEnumWidth(desc.underlyingSize)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "enum underlying size must be 1, 2, 4, or 8 bytes");
     }
 
     std::unordered_set<std::string> valueNames;

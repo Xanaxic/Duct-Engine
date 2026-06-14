@@ -227,7 +227,7 @@ auto BinaryReader::ReadObject(void* objectBuffer, std::uint64_t expectedTypeHash
     }
     const auto& typeDesc = typeResult.Unwrap().get();
 
-    auto schemaResult = ValidateSerializationSchema(typeDesc, schemaKind);
+    auto schemaResult = ValidateSerializationSchema(typeDesc, schemaKind, impl_->registry);
     if (schemaResult.IsErr()) {
         return schemaResult;
     }
@@ -442,6 +442,33 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
     case duct::core::PropertyType::Float4:
     case duct::core::PropertyType::Quat:
         return skipU32Values(4);
+    case duct::core::PropertyType::Enum: {
+        switch (prop.size) {
+        case 1: {
+            auto res = ReadByte(cursor);
+            if (res.IsErr())
+                return AsVoidErr(res);
+            return duct::Result<void>::Ok();
+        }
+        case 2: {
+            auto res = ReadU16(cursor);
+            if (res.IsErr())
+                return AsVoidErr(res);
+            return duct::Result<void>::Ok();
+        }
+        case 4:
+            return skipU32Values(1);
+        case 8: {
+            auto res = ReadU64(cursor);
+            if (res.IsErr())
+                return AsVoidErr(res);
+            return duct::Result<void>::Ok();
+        }
+        default:
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Unsupported enum storage width in SkipPropertyValue");
+        }
+    }
     case duct::core::PropertyType::AssetId:
     case duct::core::PropertyType::SceneEntityId: {
         auto hiRes = ReadU64(cursor);
@@ -636,6 +663,46 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
             return AsVoidErr(loRes);
         id.lo = loRes.Unwrap();
         return ApplyDecodedProperty(prop, buffer, id);
+    }
+    case duct::core::PropertyType::Enum: {
+        if (prop.access.kind != duct::core::PropertyAccessKind::OffsetTrivialCopy) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "PropertyType::Enum requires OffsetTrivialCopy underlying storage");
+        }
+        switch (prop.size) {
+        case 1: {
+            auto res = ReadByte(cursor);
+            if (res.IsErr())
+                return AsVoidErr(res);
+            const auto value = static_cast<std::uint8_t>(res.Unwrap());
+            return ApplyDecodedProperty(prop, buffer, value);
+        }
+        case 2: {
+            auto res = ReadU16(cursor);
+            if (res.IsErr())
+                return AsVoidErr(res);
+            const auto value = res.Unwrap();
+            return ApplyDecodedProperty(prop, buffer, value);
+        }
+        case 4: {
+            auto res = ReadU32(cursor);
+            if (res.IsErr())
+                return AsVoidErr(res);
+            const auto value = res.Unwrap();
+            return ApplyDecodedProperty(prop, buffer, value);
+        }
+        case 8: {
+            auto res = ReadU64(cursor);
+            if (res.IsErr())
+                return AsVoidErr(res);
+            const auto value = res.Unwrap();
+            return ApplyDecodedProperty(prop, buffer, value);
+        }
+        default:
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Unsupported enum storage width in ReadPropertyValue");
+        }
     }
     default:
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,

@@ -4,6 +4,7 @@
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/identity/scene_entity_id.h"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,6 +30,10 @@ namespace {
 [[nodiscard]] auto IsRuntimeHandleType(duct::core::PropertyType type) noexcept -> bool {
     return type == duct::core::PropertyType::EntityHandle ||
            type == duct::core::PropertyType::ResourceHandle;
+}
+
+[[nodiscard]] auto IsSupportedEnumWidth(std::size_t width) noexcept -> bool {
+    return width == 1 || width == 2 || width == 4 || width == 8;
 }
 
 [[nodiscard]] auto SerializedCodecWidth(duct::core::PropertyType type) noexcept -> std::size_t {
@@ -63,6 +68,9 @@ namespace {
         return sizeof(duct::core::AssetId);
     case duct::core::PropertyType::SceneEntityId:
         return sizeof(duct::core::SceneEntityId);
+    case duct::core::PropertyType::Enum:
+        // Enum width is property-specific because it follows the C++ underlying type.
+        return 0;
     case duct::core::PropertyType::Unknown:
     case duct::core::PropertyType::Double2:
     case duct::core::PropertyType::Double3:
@@ -94,6 +102,7 @@ namespace {
     case duct::core::PropertyType::Quat:
     case duct::core::PropertyType::AssetId:
     case duct::core::PropertyType::SceneEntityId:
+    case duct::core::PropertyType::Enum:
         return true;
     case duct::core::PropertyType::EntityHandle:
         return !IsPersistentSchema(schemaKind);
@@ -121,6 +130,7 @@ namespace {
     case duct::core::PropertyType::Uint64:
     case duct::core::PropertyType::Float32:
     case duct::core::PropertyType::Float64:
+    case duct::core::PropertyType::Enum:
         return true;
     case duct::core::PropertyType::EntityHandle:
         return !IsPersistentSchema(schemaKind);
@@ -191,6 +201,8 @@ namespace {
         return "AssetId";
     case duct::core::PropertyType::SceneEntityId:
         return "SceneEntityId";
+    case duct::core::PropertyType::Enum:
+        return "Enum";
     }
     return "Invalid";
 }
@@ -211,11 +223,46 @@ namespace {
     return duct::Result<void>::Err(code, std::move(fullMessage));
 }
 
-} // namespace
+[[nodiscard]] auto ValidateEnumProperty(const duct::core::ComponentTypeDesc& desc,
+                                        const duct::core::PropertyInfo& property,
+                                        const duct::core::TypeRegistry* registry)
+    -> duct::Result<void> {
+    if (property.enumHash == 0) {
+        return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
+                                 "enumHash must not be 0 for PropertyType::Enum");
+    }
+    if (!IsSupportedEnumWidth(property.size)) {
+        return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
+                                 "enum storage width must be 1, 2, 4, or 8 bytes");
+    }
+    if (property.access.kind != duct::core::PropertyAccessKind::OffsetTrivialCopy) {
+        return MakePropertyError(
+            duct::ErrorCode::InvalidData, desc.typeName, property.name,
+            "PropertyType::Enum requires OffsetTrivialCopy underlying storage");
+    }
 
-auto ValidateSerializableProperty(const duct::core::ComponentTypeDesc& desc,
-                                  const duct::core::PropertyInfo& property,
-                                  SerializationSchemaKind schemaKind) -> duct::Result<void> {
+    if (registry == nullptr) {
+        return duct::Result<void>::Ok();
+    }
+
+    auto enumResult = registry->GetEnumType(property.enumHash);
+    if (enumResult.IsErr()) {
+        return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
+                                 "enum metadata is not registered");
+    }
+
+    const auto& enumDesc = enumResult.Unwrap().get();
+    if (enumDesc.underlyingSize != property.size) {
+        return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
+                                 "enum property size does not match registered enum metadata");
+    }
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateSerializablePropertyImpl(
+    const duct::core::ComponentTypeDesc& desc, const duct::core::PropertyInfo& property,
+    SerializationSchemaKind schemaKind, const duct::core::TypeRegistry* registry)
+    -> duct::Result<void> {
     if (!IsKnownSchemaKind(schemaKind)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Unknown serialization schema kind");
@@ -244,10 +291,17 @@ auto ValidateSerializableProperty(const duct::core::ComponentTypeDesc& desc,
                                  "property size must be greater than zero");
     }
 
-    const auto codecWidth = SerializedCodecWidth(property.type);
-    if (codecWidth == 0 || property.size < codecWidth) {
-        return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
-                                 "property storage is smaller than the binary codec width");
+    if (property.type == duct::core::PropertyType::Enum) {
+        auto enumResult = ValidateEnumProperty(desc, property, registry);
+        if (enumResult.IsErr()) {
+            return enumResult;
+        }
+    } else {
+        const auto codecWidth = SerializedCodecWidth(property.type);
+        if (codecWidth == 0 || property.size < codecWidth) {
+            return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
+                                     "property storage is smaller than the binary codec width");
+        }
     }
 
     switch (property.access.kind) {
@@ -279,8 +333,9 @@ auto ValidateSerializableProperty(const duct::core::ComponentTypeDesc& desc,
     return duct::Result<void>::Ok();
 }
 
-auto ValidateSerializationSchema(const duct::core::ComponentTypeDesc& desc,
-                                 SerializationSchemaKind schemaKind) -> duct::Result<void> {
+[[nodiscard]] auto ValidateSerializationSchemaImpl(
+    const duct::core::ComponentTypeDesc& desc, SerializationSchemaKind schemaKind,
+    const duct::core::TypeRegistry* registry) -> duct::Result<void> {
     if (!IsKnownSchemaKind(schemaKind)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Unknown serialization schema kind");
@@ -297,13 +352,40 @@ auto ValidateSerializationSchema(const duct::core::ComponentTypeDesc& desc,
             continue;
         }
 
-        auto propertyResult = ValidateSerializableProperty(desc, property, schemaKind);
+        auto propertyResult =
+            ValidateSerializablePropertyImpl(desc, property, schemaKind, registry);
         if (propertyResult.IsErr()) {
             return propertyResult;
         }
     }
 
     return duct::Result<void>::Ok();
+}
+
+} // namespace
+
+auto ValidateSerializableProperty(const duct::core::ComponentTypeDesc& desc,
+                                  const duct::core::PropertyInfo& property,
+                                  SerializationSchemaKind schemaKind) -> duct::Result<void> {
+    return ValidateSerializablePropertyImpl(desc, property, schemaKind, nullptr);
+}
+
+auto ValidateSerializableProperty(const duct::core::ComponentTypeDesc& desc,
+                                  const duct::core::PropertyInfo& property,
+                                  SerializationSchemaKind schemaKind,
+                                  const duct::core::TypeRegistry& registry) -> duct::Result<void> {
+    return ValidateSerializablePropertyImpl(desc, property, schemaKind, &registry);
+}
+
+auto ValidateSerializationSchema(const duct::core::ComponentTypeDesc& desc,
+                                 SerializationSchemaKind schemaKind) -> duct::Result<void> {
+    return ValidateSerializationSchemaImpl(desc, schemaKind, nullptr);
+}
+
+auto ValidateSerializationSchema(const duct::core::ComponentTypeDesc& desc,
+                                 SerializationSchemaKind schemaKind,
+                                 const duct::core::TypeRegistry& registry) -> duct::Result<void> {
+    return ValidateSerializationSchemaImpl(desc, schemaKind, &registry);
 }
 
 } // namespace duct::serial

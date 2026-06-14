@@ -6,6 +6,7 @@
 
 #include "engine/ui/editor_ui/property_renderer.h"
 
+#include "engine/core/hash/stable_type_hash.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/reflection/type_registry.h"
 
@@ -18,6 +19,15 @@ namespace {
 
 struct Float3Sample {
     duct::math::float3 position{1.0F, 2.0F, 3.0F};
+};
+
+enum class SignedShortMode : std::int16_t {
+    Negative = -2,
+    Positive = 7,
+};
+
+struct Enum16Sample {
+    SignedShortMode mode = SignedShortMode::Negative;
 };
 
 class ImGuiFrameFixture {
@@ -73,6 +83,41 @@ class ImGuiFrameFixture {
     return desc;
 }
 
+[[nodiscard]] auto MakeEnum16ComponentDesc(std::uint64_t enumHash)
+    -> duct::core::ComponentTypeDesc {
+    duct::core::ComponentTypeDesc desc;
+    desc.typeName = "Enum16Sample";
+    desc.typeHash = 0xE016;
+    desc.size = sizeof(Enum16Sample);
+    desc.alignment = alignof(Enum16Sample);
+    desc.properties.push_back(duct::core::PropertyInfo{
+        .name = "mode",
+        .offset = offsetof(Enum16Sample, mode),
+        .size = sizeof(Enum16Sample::mode),
+        .type = duct::core::PropertyType::Enum,
+        .access =
+            duct::core::PropertyAccessor{
+                .kind = duct::core::PropertyAccessKind::OffsetTrivialCopy,
+            },
+        .enumHash = enumHash,
+    });
+    return desc;
+}
+
+[[nodiscard]] auto MakeSignedShortModeEnumDesc(std::uint64_t enumHash)
+    -> duct::core::EnumTypeDesc {
+    duct::core::EnumTypeDesc desc;
+    desc.enumHash = enumHash;
+    desc.enumName = "tests::SignedShortMode";
+    desc.underlyingSize = sizeof(SignedShortMode);
+    desc.underlyingIsSigned = true;
+    desc.values = {
+        duct::core::EnumValueInfo{.name = "Negative", .value = -2},
+        duct::core::EnumValueInfo{.name = "Positive", .value = 7},
+    };
+    return desc;
+}
+
 TEST(PropertyRenderer, DrawsCallbackFloat3Property) {
     const auto desc = MakeFloat3ComponentDesc();
     ASSERT_EQ(desc.properties[0].access.kind, duct::core::PropertyAccessKind::Callback);
@@ -91,6 +136,21 @@ TEST(PropertyRenderer, DrawsCallbackFloat3Property) {
     EXPECT_FLOAT_EQ(reflected.Unwrap().x, 1.0F);
     EXPECT_FLOAT_EQ(reflected.Unwrap().y, 2.0F);
     EXPECT_FLOAT_EQ(reflected.Unwrap().z, 3.0F);
+}
+
+TEST(PropertyRenderer, DrawsSignedInt16EnumProperty) {
+    const auto enumHash = duct::core::StableTypeHash("tests::SignedShortMode");
+    duct::core::TypeRegistry typeRegistry;
+    ASSERT_TRUE(typeRegistry.RegisterEnum(MakeSignedShortModeEnumDesc(enumHash)).IsOk());
+    const auto desc = MakeEnum16ComponentDesc(enumHash);
+
+    ImGuiFrameFixture imgui;
+    (void)imgui;
+    Enum16Sample sample;
+    duct::editor_ui::PropertyRenderer renderer;
+
+    auto result = renderer.DrawComponent(desc, &sample, typeRegistry);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 }
 
 } // namespace

@@ -79,28 +79,72 @@ auto DrawScalar(const core::PropertyInfo& prop, const void* instance) -> bool {
 // property's enumHash. Shows the raw integer if the name is unavailable.
 void DrawEnum(const core::PropertyInfo& prop, const void* instance,
               const core::TypeRegistry& typeRegistry) {
+    auto enumDesc = typeRegistry.GetEnumType(prop.enumHash);
+    if (enumDesc.IsErr()) {
+        ImGui::BeginDisabled();
+        ImGui::LabelText(prop.name.c_str(), "%s", "<enum metadata missing>");
+        ImGui::EndDisabled();
+        return;
+    }
+
+    const auto& metadata = enumDesc.Unwrap().get();
+    if (metadata.underlyingSize != prop.size) {
+        ImGui::BeginDisabled();
+        ImGui::LabelText(prop.name.c_str(), "%s", "<enum width mismatch>");
+        ImGui::EndDisabled();
+        return;
+    }
+
     // Enum storage is the underlying integer; widen to int64 from its real size.
     std::int64_t value = 0;
     bool read = false;
     if (prop.size == 1) {
-        std::uint8_t raw = 0;
-        read = ReadValue(prop, instance, raw);
-        value = raw;
+        if (metadata.underlyingIsSigned) {
+            std::int8_t raw = 0;
+            read = ReadValue(prop, instance, raw);
+            value = raw;
+        } else {
+            std::uint8_t raw = 0;
+            read = ReadValue(prop, instance, raw);
+            value = raw;
+        }
+    } else if (prop.size == 2) {
+        if (metadata.underlyingIsSigned) {
+            std::int16_t raw = 0;
+            read = ReadValue(prop, instance, raw);
+            value = raw;
+        } else {
+            std::uint16_t raw = 0;
+            read = ReadValue(prop, instance, raw);
+            value = raw;
+        }
     } else if (prop.size == 4) {
-        std::int32_t raw = 0;
-        read = ReadValue(prop, instance, raw);
-        value = raw;
+        if (metadata.underlyingIsSigned) {
+            std::int32_t raw = 0;
+            read = ReadValue(prop, instance, raw);
+            value = raw;
+        } else {
+            std::uint32_t raw = 0;
+            read = ReadValue(prop, instance, raw);
+            value = raw;
+        }
     } else if (prop.size == 8) {
-        read = ReadValue(prop, instance, value);
+        if (metadata.underlyingIsSigned) {
+            read = ReadValue(prop, instance, value);
+        } else {
+            std::uint64_t raw = 0;
+            read = ReadValue(prop, instance, raw);
+            value = static_cast<std::int64_t>(raw);
+        }
     }
 
     std::string display = "<unreadable>";
     if (read) {
         display = std::to_string(value);
-        if (auto enumDesc = typeRegistry.GetEnumType(prop.enumHash); enumDesc.IsOk()) {
-            if (auto name = enumDesc.Unwrap().get().GetName(value); name.IsOk()) {
-                display = std::string(name.Unwrap());
-            }
+        if (auto name = metadata.GetName(value); name.IsOk()) {
+            display = std::string(name.Unwrap());
+        } else {
+            display = "<unknown: " + display + ">";
         }
     }
     ImGui::BeginDisabled();

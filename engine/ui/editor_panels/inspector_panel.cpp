@@ -7,6 +7,8 @@
 
 #include <imgui.h>
 
+#include <string>
+
 namespace duct::editor {
 
 auto InspectorPanel::Draw(const scene::SceneWorld& sceneWorld,
@@ -33,16 +35,28 @@ auto InspectorPanel::Draw(const scene::SceneWorld& sceneWorld,
         ImGui::Separator();
 
         bool anyComponent = false;
+        Result<void> accessResult = Result<void>::Ok();
         // Walk every reflected component type; show the ones this entity has.
         typeRegistry.ForEachComponent([&](const core::ComponentTypeDesc& desc) {
+            if (accessResult.IsErr()) {
+                return;
+            }
             auto view = inspector.GetInstance(world, entity, desc.typeHash);
-            if (view.IsErr() || !view.Unwrap().IsPresent()) {
-                return; // entity lacks this component (or type not accessible) -> skip
+            if (view.IsErr()) {
+                const std::string message{view.GetMessage()};
+                ImGui::TextDisabled("(component access error: %s)", message.c_str());
+                accessResult = Result<void>::Err(view.GetError(),
+                                                 "InspectorPanel: " + message);
+                return;
+            }
+            const auto componentView = view.Unwrap();
+            if (!componentView.IsPresent()) {
+                return; // entity lacks this component -> skip
             }
             anyComponent = true;
             if (ImGui::CollapsingHeader(desc.typeName.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
                 auto drawResult =
-                    renderer_.DrawComponent(desc, view.Unwrap().instance, typeRegistry);
+                    renderer_.DrawComponent(desc, componentView.instance, typeRegistry);
                 if (drawResult.IsErr()) {
                     ImGui::TextDisabled("(failed to render: %s)",
                                         std::string(drawResult.GetMessage()).c_str());
@@ -50,6 +64,10 @@ auto InspectorPanel::Draw(const scene::SceneWorld& sceneWorld,
             }
         });
 
+        if (accessResult.IsErr()) {
+            ImGui::End();
+            return accessResult;
+        }
         if (!anyComponent) {
             ImGui::TextDisabled("No inspectable components.");
         }

@@ -2,9 +2,32 @@
 
 #include "engine/core/error/assert.h"
 
+#include <cstddef>
 #include <functional>
 
 namespace duct::serial {
+
+namespace {
+
+[[nodiscard]] auto EnumMetadataEquals(const duct::core::EnumTypeDesc& lhs,
+                                      const duct::core::EnumTypeDesc& rhs) noexcept -> bool {
+    if (lhs.enumHash != rhs.enumHash || lhs.enumName != rhs.enumName ||
+        lhs.isFlags != rhs.isFlags || lhs.underlyingSize != rhs.underlyingSize ||
+        lhs.underlyingIsSigned != rhs.underlyingIsSigned ||
+        lhs.values.size() != rhs.values.size()) {
+        return false;
+    }
+
+    for (std::size_t i = 0; i < lhs.values.size(); ++i) {
+        if (lhs.values[i].name != rhs.values[i].name ||
+            lhs.values[i].value != rhs.values[i].value) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 ReflectionRegistry::ReflectionRegistry(duct::core::TypeRegistry& registry) : registry_(&registry) {
     DUCT_ASSERT(registry_ != nullptr, "ReflectionRegistry requires non-null TypeRegistry");
@@ -34,12 +57,15 @@ auto ReflectionRegistry::ContainsEnum(std::uint64_t enumHash) const -> bool {
 }
 
 auto ReflectionRegistry::RegisterEnum(duct::core::EnumTypeDesc desc) -> duct::Result<void> {
-    // Idempotent for an identical enum already registered (same hash + name),
-    // mirroring component Register: re-registering the same enum from a second
-    // call site (e.g. another component's reflection block) is not an error.
+    // Idempotent only for byte-for-byte equivalent enum metadata. Same hash/name
+    // with different values or flags would make inspectors resolve stale names.
     if (auto existing = registry_->GetEnumType(desc.enumHash); existing.IsOk()) {
-        if (existing.Unwrap().get().enumName == desc.enumName) {
+        if (EnumMetadataEquals(existing.Unwrap().get(), desc)) {
             return duct::Result<void>::Ok();
+        }
+        if (existing.Unwrap().get().enumName == desc.enumName) {
+            return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
+                                           "Enum metadata mismatch");
         }
         return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
                                        "Enum hash collision: registered enum name differs");
