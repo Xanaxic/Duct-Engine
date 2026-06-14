@@ -9,6 +9,7 @@
 #include "engine/core/math/vec2.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
+#include "engine/serialization/serialization_enum_utils.h"
 
 #include <algorithm>
 #include <array>
@@ -676,6 +677,10 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
             if (res.IsErr())
                 return AsVoidErr(res);
             const auto value = static_cast<std::uint8_t>(res.Unwrap());
+            auto enumResult = detail::ValidateRegisteredEnumRawValue(impl_->registry, prop, value,
+                                                                     "ReadPropertyValue");
+            if (enumResult.IsErr())
+                return enumResult;
             return ApplyDecodedProperty(prop, buffer, value);
         }
         case 2: {
@@ -683,6 +688,10 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
             if (res.IsErr())
                 return AsVoidErr(res);
             const auto value = res.Unwrap();
+            auto enumResult = detail::ValidateRegisteredEnumRawValue(impl_->registry, prop, value,
+                                                                     "ReadPropertyValue");
+            if (enumResult.IsErr())
+                return enumResult;
             return ApplyDecodedProperty(prop, buffer, value);
         }
         case 4: {
@@ -690,6 +699,10 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
             if (res.IsErr())
                 return AsVoidErr(res);
             const auto value = res.Unwrap();
+            auto enumResult = detail::ValidateRegisteredEnumRawValue(impl_->registry, prop, value,
+                                                                     "ReadPropertyValue");
+            if (enumResult.IsErr())
+                return enumResult;
             return ApplyDecodedProperty(prop, buffer, value);
         }
         case 8: {
@@ -697,6 +710,10 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
             if (res.IsErr())
                 return AsVoidErr(res);
             const auto value = res.Unwrap();
+            auto enumResult = detail::ValidateRegisteredEnumRawValue(impl_->registry, prop, value,
+                                                                     "ReadPropertyValue");
+            if (enumResult.IsErr())
+                return enumResult;
             return ApplyDecodedProperty(prop, buffer, value);
         }
         default:

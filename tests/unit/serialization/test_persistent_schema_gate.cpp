@@ -128,6 +128,29 @@ void WriteU64LE(std::vector<std::byte>& data, std::size_t offset, std::uint64_t 
     return offset;
 }
 
+[[nodiscard]] auto MakeMissingEnumMetadataDesc() -> duct::core::ComponentTypeDesc {
+    duct::core::ComponentTypeDesc desc;
+    desc.typeHash = duct::core::StableTypeHash("duct::test::MissingEnumMetadataComponent");
+    desc.typeName = "duct::test::MissingEnumMetadataComponent";
+    desc.hasStableTypeName = true;
+    desc.size = sizeof(MissingEnumMetadataComponent);
+    desc.alignment = alignof(MissingEnumMetadataComponent);
+    desc.properties.push_back({
+        .name = "value",
+        .offset = offsetof(MissingEnumMetadataComponent, value),
+        .size = sizeof(MissingMetadataEnum),
+        .type = duct::core::PropertyType::Enum,
+        .hints = duct::core::PropertyHints::None,
+        .version = 1,
+        .access =
+            duct::core::PropertyAccessor{
+                .kind = duct::core::PropertyAccessKind::OffsetTrivialCopy,
+            },
+        .enumHash = duct::core::StableTypeHash("duct::test::MissingMetadataEnum"),
+    });
+    return desc;
+}
+
 } // namespace
 
 TEST(PersistentSchemaGate, PersistentRejectsEntityHandleBeforeWrite) {
@@ -304,36 +327,29 @@ TEST(PersistentSchemaGate, UnsupportedPersistentSchemaReturnsErr) {
 
 TEST(PersistentSchemaGate, EnumPropertyRequiresRegisteredEnumMetadata) {
     duct::core::TypeRegistry typeRegistry;
-    duct::core::ComponentTypeDesc desc;
-    desc.typeHash = duct::core::StableTypeHash("duct::test::MissingEnumMetadataComponent");
-    desc.typeName = "duct::test::MissingEnumMetadataComponent";
-    desc.hasStableTypeName = true;
-    desc.size = sizeof(MissingEnumMetadataComponent);
-    desc.alignment = alignof(MissingEnumMetadataComponent);
-    desc.properties.push_back({
-        .name = "value",
-        .offset = offsetof(MissingEnumMetadataComponent, value),
-        .size = sizeof(MissingMetadataEnum),
-        .type = duct::core::PropertyType::Enum,
-        .hints = duct::core::PropertyHints::None,
-        .version = 1,
-        .access =
-            duct::core::PropertyAccessor{
-                .kind = duct::core::PropertyAccessKind::OffsetTrivialCopy,
-            },
-        .enumHash = duct::core::StableTypeHash("duct::test::MissingMetadataEnum"),
-    });
+    auto desc = MakeMissingEnumMetadataDesc();
     ASSERT_TRUE(typeRegistry.RegisterComponent(std::move(desc)).IsOk());
 
     MissingEnumMetadataComponent component;
     duct::serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
-    const auto result =
-        writer.WriteObject(&component, duct::core::StableTypeHash(
-                                           "duct::test::MissingEnumMetadataComponent"));
+    const auto result = writer.WriteObject(
+        &component, duct::core::StableTypeHash("duct::test::MissingEnumMetadataComponent"));
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(std::string(result.GetMessage()).find("enum metadata is not registered"),
+              std::string::npos);
+}
+
+TEST(PersistentSchemaGate, EnumSchemaValidationWithoutRegistryRequiresTypeRegistry) {
+    auto desc = MakeMissingEnumMetadataDesc();
+
+    const auto result = duct::serial::ValidateSerializationSchema(
+        desc, duct::serial::SerializationSchemaKind::Persistent);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("enum schema validation requires TypeRegistry"),
               std::string::npos);
 }
 

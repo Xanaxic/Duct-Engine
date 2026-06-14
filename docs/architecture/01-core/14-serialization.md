@@ -189,6 +189,8 @@ DUCT_REFLECT_END()
 - 非枚举属性的 `enumHash == 0`。Inspector 解析路径：读底层 raw bits → `TypeRegistry::GetEnumType(enumHash)` → `EnumTypeDesc::GetName(rawValue)`；未注册 raw value 返回显式错误，不静默回退。`underlyingIsSigned` 只影响未知值诊断展示，不参与 metadata identity。
 - 枚举属性的 accessor 仍是 `OffsetTrivialCopy`（底层整数），二进制布局不变；`DUCT_ENUM_PROPERTY` 不引入新的存储格式。`EnumTypeDesc` 记录底层整数宽度和 signedness；当前支持 1 / 2 / 4 / 8 字节 enum。
 - `BinaryWriter` / `BinaryReader` 把 enum 当作底层整数 codec 写读；文件中只保存底层整数 bytes，不保存 enum 名称或 `EnumValueInfo` metadata。writer/reader 使用 registry-aware schema gate，要求 `enumHash` 非零、metadata 已注册、property size 与 enum metadata 一致。
+- writer 写入 enum 前必须用 `EnumTypeDesc::GetName(rawValue)` 校验对象内 raw value 已注册；reader 读到 enum raw bytes 后、写回对象前必须做同样校验。未知 raw value 返回 `InvalidData`，reader 不得把非法 enum 状态应用到目标对象。
+- 无 `TypeRegistry` 的 schema validation overload 无法验证 enum metadata；遇到 `PropertyType::Enum` 必须返回 `InvalidData`，持久化读写路径必须使用 registry-aware overload。
 
 ---
 
@@ -223,7 +225,7 @@ Persistent v0 拒绝：
 - storage size 小于 codec width；
 - property offset/size 超出 component storage；
 - `OffsetTrivialCopy` 用于非标量类型。
-- `Enum` 缺少 `enumHash`、底层宽度不是 1 / 2 / 4 / 8、enum metadata 未注册，或 property size 与注册 metadata 不一致。
+- `Enum` 缺少 `enumHash`、底层宽度不是 1 / 2 / 4 / 8、enum metadata 未注册、property size 与注册 metadata 不一致，或写入/读取的 raw value 未出现在注册的 `EnumTypeDesc::values` 中。
 
 `SerializationSchemaKind::Transient` 和 `SerializationSchemaKind::TestOnly` 是显式 escape hatch，只能用于临时数据或测试，不得用于 scene/save/prefab/project/shipping data。
 

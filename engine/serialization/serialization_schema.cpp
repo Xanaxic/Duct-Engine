@@ -242,7 +242,8 @@ namespace {
     }
 
     if (registry == nullptr) {
-        return duct::Result<void>::Ok();
+        return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
+                                 "enum schema validation requires TypeRegistry");
     }
 
     auto enumResult = registry->GetEnumType(property.enumHash);
@@ -259,9 +260,10 @@ namespace {
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateSerializablePropertyImpl(
-    const duct::core::ComponentTypeDesc& desc, const duct::core::PropertyInfo& property,
-    SerializationSchemaKind schemaKind, const duct::core::TypeRegistry* registry)
+[[nodiscard]] auto ValidateSerializablePropertyImpl(const duct::core::ComponentTypeDesc& desc,
+                                                    const duct::core::PropertyInfo& property,
+                                                    SerializationSchemaKind schemaKind,
+                                                    const duct::core::TypeRegistry* registry)
     -> duct::Result<void> {
     if (!IsKnownSchemaKind(schemaKind)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -333,9 +335,10 @@ namespace {
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateSerializationSchemaImpl(
-    const duct::core::ComponentTypeDesc& desc, SerializationSchemaKind schemaKind,
-    const duct::core::TypeRegistry* registry) -> duct::Result<void> {
+[[nodiscard]] auto ValidateSerializationSchemaImpl(const duct::core::ComponentTypeDesc& desc,
+                                                   SerializationSchemaKind schemaKind,
+                                                   const duct::core::TypeRegistry* registry)
+    -> duct::Result<void> {
     if (!IsKnownSchemaKind(schemaKind)) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Unknown serialization schema kind");

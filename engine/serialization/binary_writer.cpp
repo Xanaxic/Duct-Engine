@@ -9,6 +9,7 @@
 #include "engine/core/math/vec2.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
+#include "engine/serialization/serialization_enum_utils.h"
 
 #include <algorithm>
 #include <array>
@@ -80,6 +81,25 @@ auto WriteWithPropertyValue(const duct::core::PropertyInfo& prop, const void* ob
     }
     write(valueResult.Unwrap());
     return duct::Result<void>::Ok();
+}
+
+template <typename T>
+auto ReadEnumRawValueForWrite(const duct::core::TypeRegistry& registry,
+                              const duct::core::PropertyInfo& prop, const void* object)
+    -> duct::Result<T> {
+    auto valueResult = ReadPropertyForWrite<T>(prop, object);
+    if (valueResult.IsErr()) {
+        return valueResult;
+    }
+
+    const auto rawValue = static_cast<std::uint64_t>(valueResult.Unwrap());
+    auto enumResult =
+        detail::ValidateRegisteredEnumRawValue(registry, prop, rawValue, "WritePropertyValue");
+    if (enumResult.IsErr()) {
+        return duct::Result<T>::Err(enumResult.GetError(), std::string(enumResult.GetMessage()));
+    }
+
+    return valueResult;
 }
 } // namespace
 
@@ -443,19 +463,38 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     }
     case duct::core::PropertyType::Enum: {
         switch (prop.size) {
-        case 1:
-            return WriteWithPropertyValue<std::uint8_t>(prop, data, [this](std::uint8_t value) {
-                impl_->buffer.push_back(static_cast<std::byte>(value));
-            });
-        case 2:
-            return WriteWithPropertyValue<std::uint16_t>(
-                prop, data, [this](std::uint16_t value) { WriteU16(value); });
-        case 4:
-            return WriteWithPropertyValue<std::uint32_t>(
-                prop, data, [this](std::uint32_t value) { WriteU32(value); });
-        case 8:
-            return WriteWithPropertyValue<std::uint64_t>(
-                prop, data, [this](std::uint64_t value) { WriteU64(value); });
+        case 1: {
+            auto valueResult = ReadEnumRawValueForWrite<std::uint8_t>(impl_->registry, prop, data);
+            if (valueResult.IsErr()) {
+                return AsVoidErr(valueResult);
+            }
+            impl_->buffer.push_back(static_cast<std::byte>(valueResult.Unwrap()));
+            return duct::Result<void>::Ok();
+        }
+        case 2: {
+            auto valueResult = ReadEnumRawValueForWrite<std::uint16_t>(impl_->registry, prop, data);
+            if (valueResult.IsErr()) {
+                return AsVoidErr(valueResult);
+            }
+            WriteU16(valueResult.Unwrap());
+            return duct::Result<void>::Ok();
+        }
+        case 4: {
+            auto valueResult = ReadEnumRawValueForWrite<std::uint32_t>(impl_->registry, prop, data);
+            if (valueResult.IsErr()) {
+                return AsVoidErr(valueResult);
+            }
+            WriteU32(valueResult.Unwrap());
+            return duct::Result<void>::Ok();
+        }
+        case 8: {
+            auto valueResult = ReadEnumRawValueForWrite<std::uint64_t>(impl_->registry, prop, data);
+            if (valueResult.IsErr()) {
+                return AsVoidErr(valueResult);
+            }
+            WriteU64(valueResult.Unwrap());
+            return duct::Result<void>::Ok();
+        }
         default:
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "Unsupported enum storage width in WritePropertyValue");

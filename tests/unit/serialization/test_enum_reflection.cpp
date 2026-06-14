@@ -9,16 +9,19 @@
 //     property's enumHash -> TypeRegistry::GetEnumType -> GetName chain
 //   - enum registration is idempotent for an identical enum
 
+#include "engine/core/hash/crc32.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
 #include "engine/serialization/reflection_registry.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <string>
 #include <utility>
+#include <vector>
 
 using namespace duct;
 
@@ -104,6 +107,52 @@ namespace {
         core::EnumValueInfo{.name = "B", .rawValue = 2},
     };
     return desc;
+}
+
+[[nodiscard]] auto ReadU16LE(const std::vector<std::byte>& data, std::size_t offset)
+    -> std::uint16_t {
+    return static_cast<std::uint16_t>(data[offset]) |
+           (static_cast<std::uint16_t>(data[offset + 1]) << 8);
+}
+
+[[nodiscard]] auto ReadU32LE(const std::vector<std::byte>& data, std::size_t offset)
+    -> std::uint32_t {
+    return static_cast<std::uint32_t>(data[offset]) |
+           (static_cast<std::uint32_t>(data[offset + 1]) << 8) |
+           (static_cast<std::uint32_t>(data[offset + 2]) << 16) |
+           (static_cast<std::uint32_t>(data[offset + 3]) << 24);
+}
+
+void WriteU64LE(std::vector<std::byte>& data, std::size_t offset, std::uint64_t value) {
+    for (int i = 0; i < 8; ++i) {
+        data[offset + static_cast<std::size_t>(i)] =
+            static_cast<std::byte>((value >> (i * 8)) & 0xFF);
+    }
+}
+
+void RewriteChecksum(std::vector<std::byte>& data) {
+    const auto footerOffset = data.size() - sizeof(std::uint64_t);
+    const auto crc = core::Crc32(data.data() + sizeof(serial::BinaryHeader),
+                                 footerOffset - sizeof(serial::BinaryHeader));
+    WriteU64LE(data, footerOffset, static_cast<std::uint64_t>(crc));
+}
+
+[[nodiscard]] auto FindFirstObjectPayloadOffset(const std::vector<std::byte>& data) -> std::size_t {
+    auto offset = sizeof(serial::BinaryHeader);
+    const auto typeCount = ReadU32LE(data, offset);
+    offset += sizeof(std::uint32_t);
+
+    for (std::uint32_t i = 0; i < typeCount; ++i) {
+        offset += sizeof(std::uint64_t);
+        const auto nameLength = ReadU16LE(data, offset);
+        offset += sizeof(std::uint16_t) + nameLength;
+    }
+
+    offset += sizeof(std::uint32_t);
+    offset += sizeof(std::uint16_t);
+    offset += sizeof(std::uint16_t);
+    offset += sizeof(std::uint32_t);
+    return offset;
 }
 
 TEST(EnumReflection, EnumPropertyHasEnumTypeAndHash) {
@@ -222,6 +271,63 @@ TEST(EnumReflection, EnumRegistrationRejectsSameNameDifferentValues) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), ErrorCode::AlreadyExists);
     EXPECT_NE(std::string(result.GetMessage()).find("metadata mismatch"), std::string::npos);
+}
+
+TEST(EnumReflection, EnumWriterRejectsUnknownRawValue) {
+    core::TypeRegistry registry;
+    serial::ReflectionRegistry refReg(registry);
+    ASSERT_TRUE(EnumPropComponent::RegisterReflection(refReg).IsOk());
+
+    EnumPropComponent instance;
+    instance.projection = static_cast<TestProjection>(99);
+
+    serial::BinaryWriter writer(registry);
+    writer.BeginDocument();
+    const auto result = writer.WriteObject(&instance, EnumPropComponent::StaticTypeHash());
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("enum raw value is not registered"),
+              std::string::npos);
+}
+
+TEST(EnumReflection, EnumReaderRejectsUnknownRawValueBeforeApplying) {
+    core::TypeRegistry registry;
+    serial::ReflectionRegistry refReg(registry);
+    ASSERT_TRUE(EnumPropComponent::RegisterReflection(refReg).IsOk());
+
+    EnumPropComponent original;
+    original.projection = TestProjection::Orthographic;
+    original.fovY = 75.0F;
+
+    serial::BinaryWriter writer(registry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&original, EnumPropComponent::StaticTypeHash()).IsOk());
+    auto document = writer.EndDocument();
+    ASSERT_TRUE(document.IsOk()) << document.GetMessage();
+
+    auto data = document.Unwrap();
+    const auto payloadOffset = FindFirstObjectPayloadOffset(data);
+    ASSERT_LT(payloadOffset, data.size() - sizeof(std::uint64_t));
+    ASSERT_EQ(static_cast<std::uint8_t>(data[payloadOffset]), 1u);
+    data[payloadOffset] = std::byte{99};
+    RewriteChecksum(data);
+
+    EnumPropComponent restored;
+    restored.projection = TestProjection::Perspective;
+    restored.fovY = 10.0F;
+
+    serial::BinaryReader reader(registry);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    ASSERT_TRUE(reader.ValidateChecksum().IsOk());
+    const auto result = reader.ReadObject(&restored, EnumPropComponent::StaticTypeHash());
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("enum raw value is not registered"),
+              std::string::npos);
+    EXPECT_EQ(restored.projection, TestProjection::Perspective);
+    EXPECT_FLOAT_EQ(restored.fovY, 10.0F);
 }
 
 TEST(EnumReflection, SignedInt16EnumRoundTripsThroughBinaryCodec) {
