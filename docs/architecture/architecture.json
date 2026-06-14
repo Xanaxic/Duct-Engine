@@ -1266,14 +1266,18 @@
       "id": "networking",
       "layer": 12,
       "title": "Networking",
-      "status": "planned",
-      "cmake_targets": [],
+      "status": "v0",
+      "cmake_targets": [
+        "duct_networking"
+      ],
       "doc": "05-infrastructure/26-networking.md",
       "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [
         "ecs",
         "serialization"
       ],
-      "depends_on_planned": [],
       "peer_of": [],
       "standards": {
         "layer-discipline": "implements",
@@ -2261,13 +2265,18 @@
     },
     {
       "from": "networking",
-      "to": "ecs",
+      "to": "core",
       "kind": "depends_on"
     },
     {
       "from": "networking",
+      "to": "ecs",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "networking",
       "to": "serialization",
-      "kind": "depends_on"
+      "kind": "depends_on_planned"
     },
     {
       "from": "testing",
@@ -2411,5 +2420,41 @@
       "tools-cli"
     ]
   },
-  "violations_at_generation": []
+  "violations_at_generation": [
+    {
+      "rule_id": "cmake-parity-missing",
+      "severity": "error",
+      "module_id": "camera",
+      "message": "camera: CMake links 'serialization' but front-matter omits it",
+      "fix_hint": "Add it to depends_on"
+    },
+    {
+      "rule_id": "cmake-parity-missing",
+      "severity": "error",
+      "module_id": "editor-framework",
+      "message": "editor-framework: CMake links 'camera' but front-matter omits it",
+      "fix_hint": "Add it to depends_on"
+    },
+    {
+      "rule_id": "cmake-parity-missing",
+      "severity": "error",
+      "module_id": "editor-framework",
+      "message": "editor-framework: CMake links 'serialization' but front-matter omits it",
+      "fix_hint": "Add it to depends_on"
+    },
+    {
+      "rule_id": "cmake-parity-missing",
+      "severity": "error",
+      "module_id": "editor",
+      "message": "editor: CMake links 'ecs' but front-matter omits it",
+      "fix_hint": "Add it to depends_on"
+    },
+    {
+      "rule_id": "cmake-parity-missing",
+      "severity": "error",
+      "module_id": "editor",
+      "message": "editor: CMake links 'scene' but front-matter omits it",
+      "fix_hint": "Add it to depends_on"
+    }
+  ]
 }

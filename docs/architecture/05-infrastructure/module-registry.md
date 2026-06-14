@@ -60,7 +60,7 @@
 | 52 | debugging | L12 | planned |  | core, rendering-rhi, runtime-ui, platform |
 | 53 | editor-app | L12 | v0 | duct_editor_app | core, application, editor, imgui-backend |
 | 54 | localization | L12 | planned |  | resource, runtime-ui |
-| 55 | networking | L12 | planned |  | ecs, serialization |
+| 55 | networking | L12 | v0 | duct_networking | core |
 | 56 | testing | L12 | v0 |  | build-system |
 | 57 | testing-gates | L12 | v0 |  | build-system, testing |
 | 58 | tools-cli | L12 | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | core, resource |
@@ -211,6 +211,7 @@
 - `duct_editor_panels` -> `duct_core`, `duct_camera`, `duct_editor_framework`
 - `duct_application` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_jobs`, `duct_resource`, `duct_ecs`, `duct_scene`, `duct_camera`, `duct_scene_renderer`, `duct_postprocess`
 - `duct_editor_app` -> `duct_core`, `duct_application`, `duct_editor_panels`, `duct_imgui_backend`
+- `duct_networking` -> `duct_core`
 - `duct_asset_database` -> `duct_core`, `duct_resource`
 - `duct_asset_manifest_io` -> `duct_core`, `duct_resource`
 - `duct_asset_importer_core` -> `duct_core`, `duct_resource`

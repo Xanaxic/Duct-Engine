@@ -52,6 +52,14 @@ enum class PropertyHints : std::uint32_t {
     FilePick = 1 << 5,
     AssetRef = 1 << 6,
     Category = 1 << 7,
+    // Replication-eligibility metadata. Marks a property as eligible to enter a
+    // replication schema. core NEVER interprets this bit — it is stored opaque and
+    // read by the future networking layer, exactly like AssetRef (resource layer)
+    // or Color (editor layer). It is binary, parameter-free static eligibility;
+    // replication *policy* (interpolation/prediction/compression/owner visibility)
+    // is deliberately NOT modeled here and belongs to a future networking
+    // ReplicationPropertyPolicy. See docs/plans/batch-N0-network-foundation-contract-spec.md §5.
+    Replicated = 1 << 8,
 };
 
 enum class PropertyAccessKind : std::uint8_t {

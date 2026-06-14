@@ -654,6 +654,36 @@ RULES: List[Rule] = [
         ],
         "engine/application must not include engine/ui or editor-app headers (no reverse dependency on editor)",
     ),
+    # ── N0 Networking layer boundary rules ──────────────────────────────────
+    #
+    # duct_networking (L12) depends ONLY on duct_core in this batch. It must not
+    # reach into rendering, scene, application, or the editor/UI stack. ECS and
+    # serialization are deliberately NOT yet dependencies (deferred to N2+, see
+    # batch-N0 spec §3/§7); they are intentionally left out of the active link
+    # set rather than forbidden here, since a future batch may add them.
+    (
+        "engine/networking/**",
+        [
+            r'"engine/rendering/',
+            r'"engine/scene/',
+            r'"engine/application/',
+            r'"engine/ui/',
+            r'"editor-app/',
+            r"<vulkan/",
+            r'"vulkan/',
+            r"<SDL3/",
+            r'"SDL3/',
+        ],
+        "engine/networking must not include rendering, scene, application, UI/editor, SDL, or Vulkan headers",
+    ),
+    # Reverse-dependency ban: core (L1) must never include networking (L12).
+    (
+        "engine/core/**",
+        [
+            r'"engine/networking/',
+        ],
+        "engine/core must not include engine/networking headers (no reverse dependency)",
+    ),
 ]
 
 # Regex to match #include directives

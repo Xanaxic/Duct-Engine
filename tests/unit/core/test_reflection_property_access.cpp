@@ -137,3 +137,38 @@ TEST(ReflectionPropertyAccess, TransientDisablesSerializationFlagOnly) {
     ASSERT_TRUE(write.IsOk());
     EXPECT_TRUE(sample.count == 11);
 }
+
+TEST(ReflectionPropertyAccess, ReplicatedIsOpaqueAndDoesNotAffectAccess) {
+    // Replicated is replication-eligibility metadata read by the future networking
+    // layer. core must never interpret it (same policy as AssetRef/Color): a
+    // Replicated-hinted property reads, writes, serializes, and stays visible
+    // exactly as an unhinted one. See batch-N0 spec §5.
+    PodAccessSample sample;
+    const auto property = CountProperty(duct::core::PropertyHints::Replicated);
+
+    EXPECT_TRUE(property.HasHint(duct::core::PropertyHints::Replicated));
+    EXPECT_TRUE(property.IsVisible());
+    EXPECT_TRUE(property.CanWrite());
+    EXPECT_TRUE(property.ShouldSerialize());
+
+    auto write = property.SetValue<int>(&sample, 7);
+    ASSERT_TRUE(write.IsOk());
+    EXPECT_TRUE(sample.count == 7);
+
+    auto read = property.GetValue<int>(&sample);
+    ASSERT_TRUE(read.IsOk());
+    EXPECT_TRUE(read.Unwrap() == 7);
+}
+
+TEST(ReflectionPropertyAccess, ReplicatedComposesWithOtherHints) {
+    // Replicated occupies its own bit and composes with existing hints without
+    // disturbing their semantics.
+    const auto property =
+        CountProperty(duct::core::PropertyHints::Replicated | duct::core::PropertyHints::Transient);
+
+    EXPECT_TRUE(property.HasHint(duct::core::PropertyHints::Replicated));
+    EXPECT_TRUE(property.HasHint(duct::core::PropertyHints::Transient));
+    EXPECT_FALSE(property.ShouldSerialize()); // Transient still governs serialization
+    EXPECT_TRUE(property.IsVisible());        // Replicated does not hide
+    EXPECT_FALSE(property.HasHint(duct::core::PropertyHints::ReadOnly));
+}

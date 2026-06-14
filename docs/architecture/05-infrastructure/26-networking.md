@@ -2,10 +2,11 @@
 id: networking
 layer: 12
 title: Networking
-status: planned
+status: v0
 group: infrastructure
-cmake_targets: []
-depends_on: [ecs, serialization]
+cmake_targets: [duct_networking]
+depends_on: [core]
+depends_on_planned: [ecs, serialization]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -13,6 +14,29 @@ standards:
   versioned-persistent-format: n/a
   components-pure-data: n/a
 ---
+
+> **实现状态（2026-06-14，batch N0+N1）。** 本文档大部分是**前瞻设计**，不是已实现契约。
+> 当前代码（`engine/networking/`，`duct_networking`，仅依赖 `duct_core`）只落地了**地基切片**：
+> wire-scoped 运行时身份类型、独立 wire codec（`PacketWriter`/`PacketReader`）、in-memory
+> 单端点 loopback transport，以及 core 反射的 `PropertyHints::Replicated` 资格位。
+>
+> | 本文档章节 | 状态 |
+> |---|---|
+> | 网络身份（identity 类型） | 🟡 v0：类型 + 不变量已落地；分配/和解逻辑未实现 |
+> | 网络传输（codec + loopback） | 🟡 v0：codec + loopback 已落地；真实 socket（UDP/ENet/Steam）未实现 |
+> | Replication / Delta / 快照 | 🔵 deferred — 见 spec §7 |
+> | RPC | 🔵 deferred — 见 spec §7 |
+> | Interest Management | 🔵 deferred — 见 spec §7 |
+> | Lag Compensation | 🔵 deferred — 见 spec §7 |
+> | Client-Side Prediction / 和解 | 🔵 deferred — 见 spec §7 |
+> | Session / Lobby / Matchmaking | 🔵 deferred — 见 spec §7 |
+> | NAT 穿透 | 🔵 deferred — 见 spec §7 |
+> | Security / 加密 / Anti-Cheat | 🔵 deferred — 见 spec §7 |
+> | Dedicated / Listen Server build | 🔵 deferred — 见 spec §7 |
+>
+> 🔵 标记的章节是**未实现的设计意图**，依赖 physics/gameplay/prefab-spawn 等尚不存在的上层。
+> 推迟理由与反 shortcut 契约见 `docs/plans/batch-N0-network-foundation-contract-spec.md` §7。
+> 实现新功能前先按本表核对真实代码，不要把下面的散文当成已实现契约。
 
 # L12: Networking
 

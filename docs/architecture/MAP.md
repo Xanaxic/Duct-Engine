@@ -268,8 +268,9 @@ flowchart TB
   m_editor_app --> m_imgui_backend
   m_localization --> m_resource
   m_localization --> m_runtime_ui
-  m_networking --> m_ecs
-  m_networking --> m_serialization
+  m_networking --> m_core
+  m_networking -. planned .-> m_ecs
+  m_networking -. planned .-> m_serialization
   m_testing --> m_build_system
   m_testing_gates --> m_build_system
   m_testing_gates --> m_testing
@@ -393,7 +394,7 @@ flowchart TB
   click m_editor_app "05-infrastructure/editor-app.md" "Editor App"
   class m_localization planned
   click m_localization "05-infrastructure/27-localization.md" "Localization"
-  class m_networking planned
+  class m_networking v0
   click m_networking "05-infrastructure/26-networking.md" "Networking"
   class m_testing v0
   click m_testing "05-infrastructure/28-testing.md" "Testing"
@@ -461,7 +462,7 @@ flowchart TB
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
 | editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor, imgui-backend |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
-| networking | L12 | Networking | planned |  | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | ecs, serialization |
+| networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |
 | testing | L12 | Testing | v0 |  | [05-infrastructure/28-testing.md](05-infrastructure/28-testing.md) | build-system |
 | testing-gates | L12 | Testing Gates | v0 |  | [05-infrastructure/testing-gates.md](05-infrastructure/testing-gates.md) | build-system, testing |
 | tools-cli | L12 | Tools CLI | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource |
