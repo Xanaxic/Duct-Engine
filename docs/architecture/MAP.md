@@ -182,6 +182,7 @@ flowchart TB
   m_camera --> m_core
   m_camera --> m_ecs
   m_camera --> m_scene
+  m_camera --> m_serialization
   m_physics --> m_core
   m_physics --> m_ecs
   m_physics --> m_scene
@@ -229,6 +230,8 @@ flowchart TB
   m_editor_framework --> m_ecs
   m_editor_framework --> m_scene
   m_editor_framework --> m_resource
+  m_editor_framework --> m_camera
+  m_editor_framework --> m_serialization
   m_material_editor --> m_scene_renderer
   m_material_editor --> m_rendering_rhi
   m_material_editor --> m_ecs
@@ -237,6 +240,8 @@ flowchart TB
   m_editor --> m_core
   m_editor --> m_camera
   m_editor --> m_editor_framework
+  m_editor --> m_ecs
+  m_editor --> m_scene
   m_editor -. planned .-> m_scripting
   m_sequencer --> m_ecs
   m_sequencer --> m_camera
@@ -438,7 +443,7 @@ flowchart TB
 | scene-renderer | L5 | Scene Renderer | v1 | duct_scene_renderer | [01-core/03c-rendering-scene.md](01-core/03c-rendering-scene.md) | core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, scene |
 | vfx | L5 | VFX Particles | planned |  | [02-systems/vfx-particles.md](02-systems/vfx-particles.md) | rendering-rhi, gpu-resource-bridge, ecs, resource, scene |
 | animation | L6 | Animation | planned |  | [02-systems/08-animation.md](02-systems/08-animation.md) | ecs, rendering-rhi, resource |
-| camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene |
+| camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene, serialization |
 | physics | L6 | Physics | planned |  | [02-systems/07-physics.md](02-systems/07-physics.md) | core, ecs, scene |
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
@@ -453,9 +458,9 @@ flowchart TB
 | editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [04-editor/editor-ui.md](04-editor/editor-ui.md) | core, editor-widgets |
 | runtime-ui | L9 | Runtime UI | planned |  | [02-systems/13-runtime-ui.md](02-systems/13-runtime-ui.md) | rendering-rhi, ecs |
 | blueprint | L10 | Blueprint | planned |  | [04-editor/21-blueprint.md](04-editor/21-blueprint.md) | ecs, scripting, serialization |
-| editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-ui, ecs, scene, resource |
+| editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-ui, ecs, scene, resource, camera, serialization |
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
-| editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework |
+| editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, ecs, scene |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |

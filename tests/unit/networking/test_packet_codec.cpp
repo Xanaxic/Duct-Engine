@@ -201,4 +201,24 @@ TEST(PacketCodec, OversizedBlobFailsAtomically) {
     EXPECT_EQ(writer.Size(), 1U); // no dangling length prefix written
 }
 
+TEST(PacketCodec, HugeSpanSizeDoesNotOverflowCapacityCheck) {
+    // Regression: CheckCapacity must not compute buffer_.size() + additional and
+    // let a near-SIZE_MAX span wrap back under kMaxPacketBytes. Construct a span
+    // whose .size() is enormous (without allocating) and confirm the write is
+    // rejected and the buffer is unchanged.
+    PacketWriter writer;
+    ASSERT_TRUE(writer.WriteU8(0xABU).IsOk());
+    ASSERT_EQ(writer.Size(), 1U);
+
+    // A span describing a huge byte count. Never dereferenced — WriteBytes must
+    // reject on the size check before touching memory.
+    const auto* dummy = reinterpret_cast<const std::byte*>(alignof(std::max_align_t));
+    std::span<const std::byte> huge(dummy, static_cast<std::size_t>(-1) - 8U);
+
+    auto result = writer.WriteBytes(huge);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(writer.Size(), 1U); // unchanged — no overflow bypass, no copy
+}
+
 } // namespace

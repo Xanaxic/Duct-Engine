@@ -6,7 +6,7 @@ status: v0
 path: engine/camera/
 group: runtime
 cmake_targets: [duct_camera]
-depends_on: [core, ecs, scene]
+depends_on: [core, ecs, scene, serialization]
 standards:
   layer-discipline: implements
   result-error-handling: implements

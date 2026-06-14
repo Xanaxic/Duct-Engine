@@ -712,7 +712,8 @@
       "depends_on": [
         "core",
         "ecs",
-        "scene"
+        "scene",
+        "serialization"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1052,7 +1053,9 @@
         "editor-ui",
         "ecs",
         "scene",
-        "resource"
+        "resource",
+        "camera",
+        "serialization"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1100,7 +1103,9 @@
       "depends_on": [
         "core",
         "camera",
-        "editor-framework"
+        "editor-framework",
+        "ecs",
+        "scene"
       ],
       "depends_on_planned": [
         "scripting"
@@ -1834,6 +1839,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "camera",
+      "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
       "from": "physics",
       "to": "core",
       "kind": "depends_on"
@@ -2069,6 +2079,16 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-framework",
+      "to": "camera",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-framework",
+      "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
       "from": "material-editor",
       "to": "scene-renderer",
       "kind": "depends_on"
@@ -2106,6 +2126,16 @@
     {
       "from": "editor",
       "to": "editor-framework",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "scene",
       "kind": "depends_on"
     },
     {
@@ -2420,41 +2450,5 @@
       "tools-cli"
     ]
   },
-  "violations_at_generation": [
-    {
-      "rule_id": "cmake-parity-missing",
-      "severity": "error",
-      "module_id": "camera",
-      "message": "camera: CMake links 'serialization' but front-matter omits it",
-      "fix_hint": "Add it to depends_on"
-    },
-    {
-      "rule_id": "cmake-parity-missing",
-      "severity": "error",
-      "module_id": "editor-framework",
-      "message": "editor-framework: CMake links 'camera' but front-matter omits it",
-      "fix_hint": "Add it to depends_on"
-    },
-    {
-      "rule_id": "cmake-parity-missing",
-      "severity": "error",
-      "module_id": "editor-framework",
-      "message": "editor-framework: CMake links 'serialization' but front-matter omits it",
-      "fix_hint": "Add it to depends_on"
-    },
-    {
-      "rule_id": "cmake-parity-missing",
-      "severity": "error",
-      "module_id": "editor",
-      "message": "editor: CMake links 'ecs' but front-matter omits it",
-      "fix_hint": "Add it to depends_on"
-    },
-    {
-      "rule_id": "cmake-parity-missing",
-      "severity": "error",
-      "module_id": "editor",
-      "message": "editor: CMake links 'scene' but front-matter omits it",
-      "fix_hint": "Add it to depends_on"
-    }
-  ]
+  "violations_at_generation": []
 }

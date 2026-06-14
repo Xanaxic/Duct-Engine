@@ -1,6 +1,7 @@
 #include "engine/networking/packet_reader.h"
 
 #include <bit>
+#include <type_traits>
 
 namespace duct::networking {
 

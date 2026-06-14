@@ -36,7 +36,7 @@
 | 28 | scene-renderer | L5 | v1 | duct_scene_renderer | core, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, scene |
 | 29 | vfx | L5 | planned |  | rendering-rhi, gpu-resource-bridge, ecs, resource, scene |
 | 30 | animation | L6 | planned |  | ecs, rendering-rhi, resource |
-| 31 | camera | L6 | v0 | duct_camera | core, ecs, scene |
+| 31 | camera | L6 | v0 | duct_camera | core, ecs, scene, serialization |
 | 32 | physics | L6 | planned |  | core, ecs, scene |
 | 33 | save | L6 | planned |  | ecs, serialization, resource, scene |
 | 34 | ai-navigation | L7 | planned |  | ecs, scene, physics |
@@ -51,9 +51,9 @@
 | 43 | editor-ui | L9 | v0 | duct_editor_ui | core, editor-widgets |
 | 44 | runtime-ui | L9 | planned |  | rendering-rhi, ecs |
 | 45 | blueprint | L10 | planned |  | ecs, scripting, serialization |
-| 46 | editor-framework | L10 | v0 | duct_editor_framework | core, editor-ui, ecs, scene, resource |
+| 46 | editor-framework | L10 | v0 | duct_editor_framework | core, editor-ui, ecs, scene, resource, camera, serialization |
 | 47 | material-editor | L10 | planned |  | scene-renderer, rendering-rhi, ecs, resource, serialization |
-| 48 | editor | L11 | v0 | duct_editor_panels | core, camera, editor-framework |
+| 48 | editor | L11 | v0 | duct_editor_panels | core, camera, editor-framework, ecs, scene |
 | 49 | sequencer | L11 | planned |  | ecs, camera, animation, audio, scripting |
 | 50 | application | L12 | v0 | duct_application | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
 | 51 | build-system | L12 | v0 |  |  |
@@ -203,12 +203,12 @@
 - `duct_resource` -> `duct_core`
 - `duct_scene` -> `duct_ecs`, `duct_serialization`, `duct_resource`
 - `duct_scene_renderer` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_jobs`, `duct_resource`, `duct_scene`
-- `duct_camera` -> `duct_core`, `duct_ecs`, `duct_scene`
+- `duct_camera` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_serialization`
 - `duct_imgui_backend` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`, `duct_platform`
 - `duct_editor_widgets` -> `duct_core`, `duct_imgui_backend`
 - `duct_editor_ui` -> `duct_core`, `duct_editor_widgets`
-- `duct_editor_framework` -> `duct_core`, `duct_editor_ui`, `duct_ecs`, `duct_scene`, `duct_resource`
-- `duct_editor_panels` -> `duct_core`, `duct_camera`, `duct_editor_framework`
+- `duct_editor_framework` -> `duct_core`, `duct_editor_ui`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_camera`, `duct_serialization`
+- `duct_editor_panels` -> `duct_core`, `duct_camera`, `duct_editor_framework`, `duct_ecs`, `duct_scene`
 - `duct_application` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_jobs`, `duct_resource`, `duct_ecs`, `duct_scene`, `duct_camera`, `duct_scene_renderer`, `duct_postprocess`
 - `duct_editor_app` -> `duct_core`, `duct_application`, `duct_editor_panels`, `duct_imgui_backend`
 - `duct_networking` -> `duct_core`

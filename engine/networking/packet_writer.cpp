@@ -2,11 +2,14 @@
 
 #include <bit>
 #include <cstring>
+#include <type_traits>
 
 namespace duct::networking {
 
 auto PacketWriter::CheckCapacity(std::size_t additional) const -> Result<void> {
-    if (buffer_.size() + additional > kMaxPacketBytes) {
+    // Overflow-safe: compute headroom by subtraction so a maliciously large
+    // `additional` cannot wrap buffer_.size() + additional back under the limit.
+    if (additional > kMaxPacketBytes || buffer_.size() > kMaxPacketBytes - additional) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "PacketWriter: write would exceed kMaxPacketBytes");
     }

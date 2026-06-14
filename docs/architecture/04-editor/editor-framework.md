@@ -6,7 +6,7 @@ status: v0
 path: engine/ui/editor_framework/
 group: editor-ui
 cmake_targets: [duct_editor_framework]
-depends_on: [core, editor-ui, ecs, scene, resource]
+depends_on: [core, editor-ui, ecs, scene, resource, camera, serialization]
 standards:
   layer-discipline: implements
   result-error-handling: implements
