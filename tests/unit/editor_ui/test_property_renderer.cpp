@@ -13,6 +13,7 @@
 #include <imgui.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <gtest/gtest.h>
 
 namespace {
@@ -28,6 +29,15 @@ enum class SignedShortMode : std::int16_t {
 
 struct Enum16Sample {
     SignedShortMode mode = SignedShortMode::Negative;
+};
+
+enum class HighBitFlags : std::uint64_t {
+    Low = 1,
+    High = std::uint64_t{1} << 63U,
+};
+
+struct Enum64Sample {
+    HighBitFlags flags = HighBitFlags::High;
 };
 
 class ImGuiFrameFixture {
@@ -104,16 +114,50 @@ class ImGuiFrameFixture {
     return desc;
 }
 
-[[nodiscard]] auto MakeSignedShortModeEnumDesc(std::uint64_t enumHash)
-    -> duct::core::EnumTypeDesc {
+[[nodiscard]] auto MakeEnum64ComponentDesc(std::uint64_t enumHash)
+    -> duct::core::ComponentTypeDesc {
+    duct::core::ComponentTypeDesc desc;
+    desc.typeName = "Enum64Sample";
+    desc.typeHash = 0xE064;
+    desc.size = sizeof(Enum64Sample);
+    desc.alignment = alignof(Enum64Sample);
+    desc.properties.push_back(duct::core::PropertyInfo{
+        .name = "flags",
+        .offset = offsetof(Enum64Sample, flags),
+        .size = sizeof(Enum64Sample::flags),
+        .type = duct::core::PropertyType::Enum,
+        .access =
+            duct::core::PropertyAccessor{
+                .kind = duct::core::PropertyAccessKind::OffsetTrivialCopy,
+            },
+        .enumHash = enumHash,
+    });
+    return desc;
+}
+
+[[nodiscard]] auto MakeSignedShortModeEnumDesc(std::uint64_t enumHash) -> duct::core::EnumTypeDesc {
     duct::core::EnumTypeDesc desc;
     desc.enumHash = enumHash;
     desc.enumName = "tests::SignedShortMode";
     desc.underlyingSize = sizeof(SignedShortMode);
     desc.underlyingIsSigned = true;
     desc.values = {
-        duct::core::EnumValueInfo{.name = "Negative", .value = -2},
-        duct::core::EnumValueInfo{.name = "Positive", .value = 7},
+        duct::core::EnumValueInfo{.name = "Negative", .rawValue = 0xFFFE},
+        duct::core::EnumValueInfo{.name = "Positive", .rawValue = 7},
+    };
+    return desc;
+}
+
+[[nodiscard]] auto MakeHighBitFlagsEnumDesc(std::uint64_t enumHash) -> duct::core::EnumTypeDesc {
+    duct::core::EnumTypeDesc desc;
+    desc.enumHash = enumHash;
+    desc.enumName = "tests::HighBitFlags";
+    desc.isFlags = true;
+    desc.underlyingSize = sizeof(HighBitFlags);
+    desc.underlyingIsSigned = false;
+    desc.values = {
+        duct::core::EnumValueInfo{.name = "Low", .rawValue = 1},
+        duct::core::EnumValueInfo{.name = "High", .rawValue = std::uint64_t{1} << 63U},
     };
     return desc;
 }
@@ -151,6 +195,27 @@ TEST(PropertyRenderer, DrawsSignedInt16EnumProperty) {
 
     auto result = renderer.DrawComponent(desc, &sample, typeRegistry);
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
+TEST(PropertyRenderer, DrawsUnsignedUint64HighBitEnumProperty) {
+    const auto enumHash = duct::core::StableTypeHash("tests::HighBitFlags");
+    duct::core::TypeRegistry typeRegistry;
+    ASSERT_TRUE(typeRegistry.RegisterEnum(MakeHighBitFlagsEnumDesc(enumHash)).IsOk());
+    const auto desc = MakeEnum64ComponentDesc(enumHash);
+
+    ImGuiFrameFixture imgui;
+    (void)imgui;
+    Enum64Sample sample;
+    duct::editor_ui::PropertyRenderer renderer;
+
+    auto result = renderer.DrawComponent(desc, &sample, typeRegistry);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    auto metadata = typeRegistry.GetEnumType(enumHash);
+    ASSERT_TRUE(metadata.IsOk());
+    auto name = metadata.Unwrap().get().GetName(std::uint64_t{1} << 63U);
+    ASSERT_TRUE(name.IsOk());
+    EXPECT_EQ(name.Unwrap(), "High");
 }
 
 } // namespace

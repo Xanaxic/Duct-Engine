@@ -44,8 +44,8 @@ TEST(CameraReflection, RegistersComponentEnumAndAccessor) {
     ASSERT_TRUE(camera::RegisterCameraReflection(typeRegistry, inspector).IsOk());
 
     EXPECT_TRUE(typeRegistry.GetComponentType(CameraComponent::StaticTypeHash()).IsOk());
-    EXPECT_TRUE(typeRegistry.GetEnumType(core::StableTypeHash(camera::kProjectionTypeStableName))
-                    .IsOk());
+    EXPECT_TRUE(
+        typeRegistry.GetEnumType(core::StableTypeHash(camera::kProjectionTypeStableName)).IsOk());
     EXPECT_TRUE(inspector.Contains(CameraComponent::StaticTypeHash()));
 }
 
@@ -86,7 +86,7 @@ TEST(CameraReflection, ProjectionIsEnumWithResolvableName) {
 
     auto enumDesc = typeRegistry.GetEnumType(projection->enumHash);
     ASSERT_TRUE(enumDesc.IsOk());
-    auto name = enumDesc.Unwrap().get().GetName(static_cast<std::int64_t>(raw));
+    auto name = enumDesc.Unwrap().get().GetName(raw);
     ASSERT_TRUE(name.IsOk());
     EXPECT_EQ(name.Unwrap(), "Orthographic");
 }

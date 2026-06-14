@@ -157,9 +157,9 @@ TEST(CoreReflectionMetadataBenchmark, RecordsTiming) {
         desc.underlyingSize = sizeof(std::uint32_t);
         desc.underlyingIsSigned = false;
         desc.values = {
-            duct::core::EnumValueInfo{.name = "A", .value = 1},
-            duct::core::EnumValueInfo{.name = "B", .value = 2},
-            duct::core::EnumValueInfo{.name = "C", .value = 4},
+            duct::core::EnumValueInfo{.name = "A", .rawValue = 1},
+            duct::core::EnumValueInfo{.name = "B", .rawValue = 2},
+            duct::core::EnumValueInfo{.name = "C", .rawValue = 4},
         };
         ASSERT_TRUE(registry.RegisterEnum(std::move(desc)).IsOk());
         const auto enumType = registry.GetEnumType("bench::Enum");
@@ -168,7 +168,7 @@ TEST(CoreReflectionMetadataBenchmark, RecordsTiming) {
         const auto summary = duct::bench::Measure<kBatches>(kIterations, [&](int iterations) {
             double checksum = 0.0;
             for (int i = 0; i < iterations; ++i) {
-                auto value = enumType.Unwrap().get().GetValue("B");
+                auto value = enumType.Unwrap().get().GetRawValue("B");
                 if (value.IsErr()) {
                     benchmarkFailed = true;
                     failureMessage = "enum name lookup failed";

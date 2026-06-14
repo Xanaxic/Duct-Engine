@@ -493,14 +493,14 @@ TEST(TypeRegistry, RegisterEnumAndLookupValues) {
     desc.underlyingSize = sizeof(std::int32_t);
     desc.underlyingIsSigned = true;
     desc.values = {
-        EnumValueInfo{.name = "Opaque", .value = 1},
-        EnumValueInfo{.name = "Masked", .value = 2},
+        EnumValueInfo{.name = "Opaque", .rawValue = 1},
+        EnumValueInfo{.name = "Masked", .rawValue = 2},
     };
 
     ASSERT_TRUE(reg.RegisterEnum(std::move(desc)).IsOk());
     auto enumType = reg.GetEnumType("tests::RenderMode");
     ASSERT_TRUE(enumType.IsOk());
-    EXPECT_TRUE(enumType.Unwrap().get().GetValue("Opaque").Unwrap() == 1);
+    EXPECT_TRUE(enumType.Unwrap().get().GetRawValue("Opaque").Unwrap() == 1);
     EXPECT_TRUE(enumType.Unwrap().get().GetName(2).Unwrap() == std::string_view("Masked"));
     EXPECT_TRUE(reg.GetEnumCount() == 1);
 }
@@ -514,8 +514,8 @@ TEST(TypeRegistry, RegisterFlagsEnumKeepsFlagsMetadata) {
     desc.underlyingSize = sizeof(std::uint32_t);
     desc.underlyingIsSigned = false;
     desc.values = {
-        EnumValueInfo{.name = "Visible", .value = 1},
-        EnumValueInfo{.name = "Selected", .value = 2},
+        EnumValueInfo{.name = "Visible", .rawValue = 1},
+        EnumValueInfo{.name = "Selected", .rawValue = 2},
     };
 
     ASSERT_TRUE(reg.RegisterEnum(std::move(desc)).IsOk());
@@ -532,8 +532,8 @@ TEST(TypeRegistry, EnumRejectsDuplicateNameAndValue) {
     duplicateName.underlyingSize = sizeof(std::int32_t);
     duplicateName.underlyingIsSigned = true;
     duplicateName.values = {
-        EnumValueInfo{.name = "Same", .value = 1},
-        EnumValueInfo{.name = "Same", .value = 2},
+        EnumValueInfo{.name = "Same", .rawValue = 1},
+        EnumValueInfo{.name = "Same", .rawValue = 2},
     };
 
     auto nameResult = reg.RegisterEnum(std::move(duplicateName));
@@ -546,11 +546,66 @@ TEST(TypeRegistry, EnumRejectsDuplicateNameAndValue) {
     duplicateValue.underlyingSize = sizeof(std::int32_t);
     duplicateValue.underlyingIsSigned = true;
     duplicateValue.values = {
-        EnumValueInfo{.name = "A", .value = 4},
-        EnumValueInfo{.name = "B", .value = 4},
+        EnumValueInfo{.name = "A", .rawValue = 4},
+        EnumValueInfo{.name = "B", .rawValue = 4},
     };
 
     auto valueResult = reg.RegisterEnum(std::move(duplicateValue));
     ASSERT_TRUE(valueResult.IsErr());
     EXPECT_TRUE(valueResult.GetError() == duct::ErrorCode::AlreadyExists);
+}
+
+TEST(TypeRegistry, RegisterEnumSupportsUnsigned64HighBitRawValue) {
+    TypeRegistry reg;
+    EnumTypeDesc desc;
+    desc.enumHash = duct::core::StableTypeHash("tests::HighBitFlags");
+    desc.enumName = "tests::HighBitFlags";
+    desc.isFlags = true;
+    desc.underlyingSize = sizeof(std::uint64_t);
+    desc.underlyingIsSigned = false;
+    desc.values = {
+        EnumValueInfo{.name = "Low", .rawValue = 1},
+        EnumValueInfo{.name = "High", .rawValue = std::uint64_t{1} << 63U},
+    };
+
+    ASSERT_TRUE(reg.RegisterEnum(std::move(desc)).IsOk());
+    auto enumType = reg.GetEnumType("tests::HighBitFlags");
+    ASSERT_TRUE(enumType.IsOk());
+    EXPECT_TRUE(enumType.Unwrap().get().GetRawValue("High").Unwrap() == (std::uint64_t{1} << 63U));
+    EXPECT_TRUE(enumType.Unwrap().get().GetName(std::uint64_t{1} << 63U).Unwrap() ==
+                std::string_view("High"));
+}
+
+TEST(TypeRegistry, RegisterEnumUsesCanonicalRawBitsForSignedSmallWidths) {
+    TypeRegistry reg;
+    EnumTypeDesc desc;
+    desc.enumHash = duct::core::StableTypeHash("tests::SignedShortMode");
+    desc.enumName = "tests::SignedShortMode";
+    desc.underlyingSize = sizeof(std::int16_t);
+    desc.underlyingIsSigned = true;
+    desc.values = {
+        EnumValueInfo{.name = "Negative", .rawValue = 0xFFFE},
+        EnumValueInfo{.name = "Positive", .rawValue = 7},
+    };
+
+    ASSERT_TRUE(reg.RegisterEnum(std::move(desc)).IsOk());
+    auto enumType = reg.GetEnumType("tests::SignedShortMode");
+    ASSERT_TRUE(enumType.IsOk());
+    EXPECT_TRUE(enumType.Unwrap().get().GetName(0xFFFE).Unwrap() == std::string_view("Negative"));
+}
+
+TEST(TypeRegistry, RegisterEnumRejectsRawValueOutsideUnderlyingWidth) {
+    TypeRegistry reg;
+    EnumTypeDesc desc;
+    desc.enumHash = duct::core::StableTypeHash("tests::OverflowingEnum");
+    desc.enumName = "tests::OverflowingEnum";
+    desc.underlyingSize = sizeof(std::uint16_t);
+    desc.underlyingIsSigned = false;
+    desc.values = {
+        EnumValueInfo{.name = "TooWide", .rawValue = 0x1'0000},
+    };
+
+    auto result = reg.RegisterEnum(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
 }

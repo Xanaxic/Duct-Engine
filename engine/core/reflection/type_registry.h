@@ -145,9 +145,39 @@ struct ComponentTypeDesc {
     std::vector<PropertyInfo> properties{};
 };
 
+[[nodiscard]] constexpr auto EnumRawValueMask(std::size_t underlyingSize) noexcept
+    -> std::uint64_t {
+    switch (underlyingSize) {
+    case 1:
+        return 0xFFULL;
+    case 2:
+        return 0xFFFFULL;
+    case 4:
+        return 0xFFFFFFFFULL;
+    case 8:
+        return ~std::uint64_t{0};
+    default:
+        return 0;
+    }
+}
+
+[[nodiscard]] constexpr auto CanonicalizeEnumRawValue(std::uint64_t rawValue,
+                                                      std::size_t underlyingSize) noexcept
+    -> std::uint64_t {
+    return rawValue & EnumRawValueMask(underlyingSize);
+}
+
+template <typename Enum>
+[[nodiscard]] constexpr auto MakeEnumRawValue(Enum value) noexcept -> std::uint64_t {
+    static_assert(std::is_enum_v<Enum>, "MakeEnumRawValue requires an enum type");
+    using Underlying = std::underlying_type_t<Enum>;
+    return CanonicalizeEnumRawValue(static_cast<std::uint64_t>(static_cast<Underlying>(value)),
+                                    sizeof(Underlying));
+}
+
 struct EnumValueInfo {
     std::string name{};
-    std::int64_t value = 0;
+    std::uint64_t rawValue = 0;
 };
 
 struct EnumTypeDesc {
@@ -158,8 +188,8 @@ struct EnumTypeDesc {
     bool underlyingIsSigned = false;
     std::vector<EnumValueInfo> values{};
 
-    [[nodiscard]] auto GetValue(std::string_view valueName) const -> Result<std::int64_t>;
-    [[nodiscard]] auto GetName(std::int64_t value) const -> Result<std::string_view>;
+    [[nodiscard]] auto GetRawValue(std::string_view valueName) const -> Result<std::uint64_t>;
+    [[nodiscard]] auto GetName(std::uint64_t rawValue) const -> Result<std::string_view>;
 };
 
 template <typename Owner, typename Field, Field Owner::* Member>

@@ -184,23 +184,23 @@ auto PropertyInfo::SetRawValue(void* object, const void* value) const -> Result<
     return Result<void>::Err(ErrorCode::InvalidData, "Property accessor is not registered");
 }
 
-auto EnumTypeDesc::GetValue(std::string_view valueName) const -> Result<std::int64_t> {
+auto EnumTypeDesc::GetRawValue(std::string_view valueName) const -> Result<std::uint64_t> {
     for (const auto& value : values) {
         if (value.name == valueName) {
-            return Result<std::int64_t>::Ok(value.value);
+            return Result<std::uint64_t>::Ok(value.rawValue);
         }
     }
-    return Result<std::int64_t>::Err(ErrorCode::InvalidData, "Enum value name is not registered");
+    return Result<std::uint64_t>::Err(ErrorCode::InvalidData, "Enum value name is not registered");
 }
 
-auto EnumTypeDesc::GetName(std::int64_t value) const -> Result<std::string_view> {
+auto EnumTypeDesc::GetName(std::uint64_t rawValue) const -> Result<std::string_view> {
     for (const auto& enumValue : values) {
-        if (enumValue.value == value) {
+        if (enumValue.rawValue == rawValue) {
             return Result<std::string_view>::Ok(enumValue.name);
         }
     }
     return Result<std::string_view>::Err(ErrorCode::InvalidData,
-                                         "Enum integer value is not registered");
+                                         "Enum raw value is not registered");
 }
 
 auto TypeRegistry::RegisterComponent(ComponentTypeDesc desc) -> Result<void> {
@@ -267,7 +267,7 @@ auto TypeRegistry::RegisterEnum(EnumTypeDesc desc) -> Result<void> {
     }
 
     std::unordered_set<std::string> valueNames;
-    std::unordered_set<std::int64_t> valueIntegers;
+    std::unordered_set<std::uint64_t> valueRawValues;
     for (const auto& value : desc.values) {
         if (value.name.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData, "enum value name must not be empty");
@@ -275,8 +275,12 @@ auto TypeRegistry::RegisterEnum(EnumTypeDesc desc) -> Result<void> {
         if (!valueNames.insert(value.name).second) {
             return Result<void>::Err(ErrorCode::AlreadyExists, "duplicate enum value name");
         }
-        if (!valueIntegers.insert(value.value).second) {
-            return Result<void>::Err(ErrorCode::AlreadyExists, "duplicate enum integer value");
+        if (CanonicalizeEnumRawValue(value.rawValue, desc.underlyingSize) != value.rawValue) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "enum raw value exceeds underlying storage width");
+        }
+        if (!valueRawValues.insert(value.rawValue).second) {
+            return Result<void>::Err(ErrorCode::AlreadyExists, "duplicate enum raw value");
         }
     }
 

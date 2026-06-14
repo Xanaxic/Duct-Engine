@@ -246,7 +246,7 @@ class ReflectionRegistry {
                                                   std::string_view storedTypeName) const
         -> duct::Result<void>;
 
-    // Register an enum's name/value metadata so enum-typed properties can be
+    // Register an enum's name/raw-value metadata so enum-typed properties can be
     // resolved to human-readable names. Idempotent only when the existing enum
     // metadata is fully identical.
     [[nodiscard]] auto RegisterEnum(duct::core::EnumTypeDesc desc) -> duct::Result<void>;

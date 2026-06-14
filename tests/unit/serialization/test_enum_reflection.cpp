@@ -4,7 +4,7 @@
 //   - an enum-typed field declared with DUCT_ENUM_PROPERTY reports
 //     PropertyType::Enum and the correct enumHash + underlying size
 //   - DUCT_REGISTER_ENUM_BEGIN/VALUE/END registers an EnumTypeDesc whose
-//     GetName/GetValue round-trip the enumerators
+//     GetName/GetRawValue round-trip the enumerators
 //   - the stored value (underlying integer) resolves to its name via the
 //     property's enumHash -> TypeRegistry::GetEnumType -> GetName chain
 //   - enum registration is idempotent for an identical enum
@@ -51,12 +51,25 @@ struct Enum16Component {
     DUCT_REFLECT()
 };
 
+enum class HighBitFlags : std::uint64_t {
+    Low = 1,
+    High = std::uint64_t{1} << 63U,
+};
+
+#define TEST_HIGH_BIT_FLAGS_STABLE_NAME "tests::HighBitFlags"
+
+struct Enum64Component {
+    HighBitFlags flags = HighBitFlags::High;
+
+    DUCT_REFLECT()
+};
+
 } // namespace
 
 DUCT_REFLECT_BEGIN_STABLE(EnumPropComponent, "tests::EnumPropComponent")
 DUCT_REGISTER_ENUM_BEGIN(TestProjection, TEST_PROJECTION_STABLE_NAME)
-    DUCT_ENUM_VALUE(TestProjection, Perspective)
-    DUCT_ENUM_VALUE(TestProjection, Orthographic)
+DUCT_ENUM_VALUE(TestProjection, Perspective)
+DUCT_ENUM_VALUE(TestProjection, Orthographic)
 DUCT_REGISTER_ENUM_END(registry);
 DUCT_ENUM_PROPERTY(projection, "Projection", TEST_PROJECTION_STABLE_NAME)
 DUCT_PROPERTY(fovY, "FOV Y")
@@ -64,10 +77,18 @@ DUCT_REFLECT_END()
 
 DUCT_REFLECT_BEGIN_STABLE(Enum16Component, "tests::Enum16Component")
 DUCT_REGISTER_ENUM_BEGIN(SignedShortMode, TEST_SHORT_MODE_STABLE_NAME)
-    DUCT_ENUM_VALUE(SignedShortMode, Negative)
-    DUCT_ENUM_VALUE(SignedShortMode, Positive)
+DUCT_ENUM_VALUE(SignedShortMode, Negative)
+DUCT_ENUM_VALUE(SignedShortMode, Positive)
 DUCT_REGISTER_ENUM_END(registry);
 DUCT_ENUM_PROPERTY(mode, "Mode", TEST_SHORT_MODE_STABLE_NAME)
+DUCT_REFLECT_END()
+
+DUCT_REFLECT_BEGIN_STABLE(Enum64Component, "tests::Enum64Component")
+DUCT_REGISTER_ENUM_BEGIN(HighBitFlags, TEST_HIGH_BIT_FLAGS_STABLE_NAME)
+DUCT_ENUM_VALUE(HighBitFlags, Low)
+DUCT_ENUM_VALUE(HighBitFlags, High)
+DUCT_REGISTER_ENUM_END(registry);
+DUCT_ENUM_PROPERTY(flags, "Flags", TEST_HIGH_BIT_FLAGS_STABLE_NAME)
 DUCT_REFLECT_END()
 
 namespace {
@@ -79,8 +100,8 @@ namespace {
     desc.underlyingSize = sizeof(std::int32_t);
     desc.underlyingIsSigned = true;
     desc.values = {
-        core::EnumValueInfo{.name = "A", .value = 1},
-        core::EnumValueInfo{.name = "B", .value = 2},
+        core::EnumValueInfo{.name = "A", .rawValue = 1},
+        core::EnumValueInfo{.name = "B", .rawValue = 2},
     };
     return desc;
 }
@@ -111,7 +132,8 @@ TEST(EnumReflection, NonEnumPropertyHasZeroEnumHash) {
     core::TypeRegistry registry;
     serial::ReflectionRegistry refReg(registry);
     ASSERT_TRUE(EnumPropComponent::RegisterReflection(refReg).IsOk());
-    const auto& desc = registry.GetComponentType(EnumPropComponent::StaticTypeHash()).Unwrap().get();
+    const auto& desc =
+        registry.GetComponentType(EnumPropComponent::StaticTypeHash()).Unwrap().get();
 
     for (const auto& prop : desc.properties) {
         if (prop.name == "fovY") {
@@ -139,7 +161,7 @@ TEST(EnumReflection, RegisteredEnumRoundTripsNameAndValue) {
     ASSERT_TRUE(name1.IsOk());
     EXPECT_EQ(name1.Unwrap(), "Orthographic");
 
-    auto value = enumDesc.GetValue("Orthographic");
+    auto value = enumDesc.GetRawValue("Orthographic");
     ASSERT_TRUE(value.IsOk());
     EXPECT_EQ(value.Unwrap(), 1);
 
@@ -151,7 +173,8 @@ TEST(EnumReflection, StoredValueResolvesToNameViaProperty) {
     core::TypeRegistry registry;
     serial::ReflectionRegistry refReg(registry);
     ASSERT_TRUE(EnumPropComponent::RegisterReflection(refReg).IsOk());
-    const auto& desc = registry.GetComponentType(EnumPropComponent::StaticTypeHash()).Unwrap().get();
+    const auto& desc =
+        registry.GetComponentType(EnumPropComponent::StaticTypeHash()).Unwrap().get();
 
     EnumPropComponent instance;
     instance.projection = TestProjection::Orthographic;
@@ -172,7 +195,7 @@ TEST(EnumReflection, StoredValueResolvesToNameViaProperty) {
     // Resolve integer -> name via the property's enumHash (the Inspector path).
     auto enumResult = registry.GetEnumType(projectionProp->enumHash);
     ASSERT_TRUE(enumResult.IsOk());
-    auto name = enumResult.Unwrap().get().GetName(static_cast<std::int64_t>(raw));
+    auto name = enumResult.Unwrap().get().GetName(raw);
     ASSERT_TRUE(name.IsOk());
     EXPECT_EQ(name.Unwrap(), "Orthographic");
 }
@@ -192,7 +215,7 @@ TEST(EnumReflection, EnumRegistrationRejectsSameNameDifferentValues) {
 
     auto first = MakeEnumDesc("tests::MismatchEnum");
     auto second = MakeEnumDesc("tests::MismatchEnum");
-    second.values[1] = core::EnumValueInfo{.name = "C", .value = 3};
+    second.values[1] = core::EnumValueInfo{.name = "C", .rawValue = 3};
 
     ASSERT_TRUE(refReg.RegisterEnum(std::move(first)).IsOk());
     auto result = refReg.RegisterEnum(std::move(second));
@@ -215,6 +238,8 @@ TEST(EnumReflection, SignedInt16EnumRoundTripsThroughBinaryCodec) {
     ASSERT_TRUE(enumDesc.IsOk());
     EXPECT_EQ(enumDesc.Unwrap().get().underlyingSize, sizeof(SignedShortMode));
     EXPECT_TRUE(enumDesc.Unwrap().get().underlyingIsSigned);
+    EXPECT_EQ(enumDesc.Unwrap().get().GetRawValue("Negative").Unwrap(), 0xFFFEu);
+    EXPECT_EQ(enumDesc.Unwrap().get().GetName(0xFFFE).Unwrap(), "Negative");
 
     Enum16Component original;
     original.mode = SignedShortMode::Negative;
@@ -231,6 +256,48 @@ TEST(EnumReflection, SignedInt16EnumRoundTripsThroughBinaryCodec) {
     ASSERT_TRUE(reader.BeginDocument(data.Unwrap()).IsOk());
     ASSERT_TRUE(reader.ReadObject(&restored, Enum16Component::StaticTypeHash()).IsOk());
     EXPECT_EQ(restored.mode, SignedShortMode::Negative);
+}
+
+TEST(EnumReflection, UnsignedUint64HighBitEnumRoundTripsThroughMetadataAndBinaryCodec) {
+    core::TypeRegistry registry;
+    serial::ReflectionRegistry refReg(registry);
+    ASSERT_TRUE(Enum64Component::RegisterReflection(refReg).IsOk());
+
+    const auto& desc = registry.GetComponentType(Enum64Component::StaticTypeHash()).Unwrap().get();
+    ASSERT_EQ(desc.properties.size(), 1u);
+    EXPECT_EQ(desc.properties[0].type, core::PropertyType::Enum);
+    EXPECT_EQ(desc.properties[0].size, sizeof(HighBitFlags));
+
+    auto enumDesc = registry.GetEnumType(core::StableTypeHash(TEST_HIGH_BIT_FLAGS_STABLE_NAME));
+    ASSERT_TRUE(enumDesc.IsOk());
+    const auto& metadata = enumDesc.Unwrap().get();
+    EXPECT_EQ(metadata.underlyingSize, sizeof(HighBitFlags));
+    EXPECT_FALSE(metadata.underlyingIsSigned);
+
+    const std::uint64_t highBit = std::uint64_t{1} << 63U;
+    auto rawValue = metadata.GetRawValue("High");
+    ASSERT_TRUE(rawValue.IsOk());
+    EXPECT_EQ(rawValue.Unwrap(), highBit);
+
+    auto name = metadata.GetName(highBit);
+    ASSERT_TRUE(name.IsOk());
+    EXPECT_EQ(name.Unwrap(), "High");
+
+    Enum64Component original;
+    original.flags = HighBitFlags::High;
+
+    serial::BinaryWriter writer(registry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&original, Enum64Component::StaticTypeHash()).IsOk());
+    auto data = writer.EndDocument();
+    ASSERT_TRUE(data.IsOk()) << data.GetMessage();
+
+    Enum64Component restored;
+    restored.flags = HighBitFlags::Low;
+    serial::BinaryReader reader(registry);
+    ASSERT_TRUE(reader.BeginDocument(data.Unwrap()).IsOk());
+    ASSERT_TRUE(reader.ReadObject(&restored, Enum64Component::StaticTypeHash()).IsOk());
+    EXPECT_EQ(restored.flags, HighBitFlags::High);
 }
 
 } // namespace

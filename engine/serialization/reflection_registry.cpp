@@ -20,7 +20,7 @@ namespace {
 
     for (std::size_t i = 0; i < lhs.values.size(); ++i) {
         if (lhs.values[i].name != rhs.values[i].name ||
-            lhs.values[i].value != rhs.values[i].value) {
+            lhs.values[i].rawValue != rhs.values[i].rawValue) {
             return false;
         }
     }

@@ -145,11 +145,11 @@
 // type; its stored value is the underlying integer, and EnumStableName must
 // match the literal passed to DUCT_REGISTER_ENUM so a read-only inspector can
 // resolve the integer to a name instead of treating it as an unlabeled int.
-#define DUCT_ENUM_PROPERTY(FieldName, DisplayName, EnumStableName)                                  \
+#define DUCT_ENUM_PROPERTY(FieldName, DisplayName, EnumStableName)                                 \
     do {                                                                                           \
         using _DuctField = decltype(_DuctType::FieldName);                                         \
         static_assert(std::is_enum_v<_DuctField>,                                                  \
-                      "DUCT_ENUM_PROPERTY requires an enum-typed field");                           \
+                      "DUCT_ENUM_PROPERTY requires an enum-typed field");                          \
         (void)sizeof(DisplayName);                                                                 \
         DUCT_DETAIL_BEGIN_OFFSETOF();                                                              \
         const std::size_t _ductPropertyOffset = offsetof(_DuctType, FieldName);                    \
@@ -158,9 +158,9 @@
         _ductProperty.name = #FieldName;                                                           \
         _ductProperty.offset = _ductPropertyOffset;                                                \
         _ductProperty.size = duct::serial::PropertyReflectionTraits<_DuctField>::Size();           \
-        _ductProperty.type = duct::core::PropertyType::Enum;                                        \
-        _ductProperty.enumHash = duct::core::StableTypeHash(EnumStableName);                        \
-        _ductProperty.hints = duct::core::PropertyHints::None;                                      \
+        _ductProperty.type = duct::core::PropertyType::Enum;                                       \
+        _ductProperty.enumHash = duct::core::StableTypeHash(EnumStableName);                       \
+        _ductProperty.hints = duct::core::PropertyHints::None;                                     \
         _ductProperty.version = currentPropertyVersion;                                            \
         _ductProperty.access = duct::serial::PropertyReflectionTraits<                             \
             _DuctField>::template MakeAccessor<_DuctType, &_DuctType::FieldName>();                \
@@ -171,7 +171,7 @@
 
 #define DUCT_VERSION(Ver) currentPropertyVersion = (Ver);
 
-// ── Register an enum's name/value metadata ──
+// ── Register an enum's name/raw-value metadata ──
 // Standalone statement block, e.g. inside a component's RegisterReflection or a
 // dedicated registration helper:
 //
@@ -185,26 +185,23 @@
 // idempotent only for identical metadata (name, flags, underlying type, values).
 #define DUCT_REGISTER_ENUM_BEGIN(EnumType, StableNameLiteral)                                      \
     do {                                                                                           \
-        static_assert(std::is_enum_v<EnumType>,                                                    \
-                      "DUCT_REGISTER_ENUM_BEGIN requires an enum type");                            \
+        static_assert(std::is_enum_v<EnumType>, "DUCT_REGISTER_ENUM_BEGIN requires an enum type"); \
         static_assert(duct::serial::detail::IsNonEmptyStableName(StableNameLiteral),               \
                       "DUCT_REGISTER_ENUM_BEGIN requires a non-empty stable enum name literal");   \
         using _DuctEnum = EnumType;                                                                \
         using _DuctEnumUnderlying = std::underlying_type_t<_DuctEnum>;                             \
         duct::core::EnumTypeDesc _ductEnumDesc;                                                    \
-        _ductEnumDesc.enumName = StableNameLiteral;                                                 \
-        _ductEnumDesc.enumHash = duct::core::StableTypeHash(StableNameLiteral);                     \
-        _ductEnumDesc.underlyingSize = sizeof(_DuctEnumUnderlying);                                 \
+        _ductEnumDesc.enumName = StableNameLiteral;                                                \
+        _ductEnumDesc.enumHash = duct::core::StableTypeHash(StableNameLiteral);                    \
+        _ductEnumDesc.underlyingSize = sizeof(_DuctEnumUnderlying);                                \
         _ductEnumDesc.underlyingIsSigned = std::is_signed_v<_DuctEnumUnderlying>;
 
 #define DUCT_ENUM_VALUE(EnumType, ValueName)                                                       \
-    _ductEnumDesc.values.push_back(duct::core::EnumValueInfo{                                       \
-        .name = #ValueName,                                                                        \
-        .value = static_cast<std::int64_t>(                                                        \
-            static_cast<std::underlying_type_t<_DuctEnum>>(EnumType::ValueName))});
+    _ductEnumDesc.values.push_back(duct::core::EnumValueInfo{                                      \
+        .name = #ValueName, .rawValue = duct::core::MakeEnumRawValue(EnumType::ValueName)});
 
 #define DUCT_REGISTER_ENUM_END(Registry)                                                           \
-    if (auto _ductEnumReg = (Registry).RegisterEnum(std::move(_ductEnumDesc));                      \
+    if (auto _ductEnumReg = (Registry).RegisterEnum(std::move(_ductEnumDesc));                     \
         _ductEnumReg.IsErr()) {                                                                    \
         return _ductEnumReg;                                                                       \
     }                                                                                              \

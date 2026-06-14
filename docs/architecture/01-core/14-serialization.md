@@ -75,6 +75,11 @@ struct PropertyInfo {
     std::uint64_t enumHash; // non-zero only for PropertyType::Enum
 };
 
+struct EnumValueInfo {
+    std::string name;
+    std::uint64_t rawValue; // canonical underlying storage bits, masked to underlyingSize
+};
+
 struct EnumTypeDesc {
     std::uint64_t enumHash;
     std::string enumName;
@@ -82,6 +87,9 @@ struct EnumTypeDesc {
     std::size_t underlyingSize;   // 1, 2, 4, or 8 bytes
     bool underlyingIsSigned;
     std::vector<EnumValueInfo> values;
+
+    auto GetRawValue(std::string_view valueName) const -> Result<std::uint64_t>;
+    auto GetName(std::uint64_t rawValue) const -> Result<std::string_view>;
 };
 
 } // namespace duct::core
@@ -175,11 +183,12 @@ DUCT_REFLECT_END()
 契约：
 
 - `DUCT_REGISTER_ENUM_BEGIN/VALUE/END` 构造并注册一个 `EnumTypeDesc`（`enumHash = StableTypeHash(literal)`，并记录底层整数宽度和 signedness），经 `ReflectionRegistry::RegisterEnum` 写入 `TypeRegistry`。
-- 幂等 enum 注册必须完整匹配 `enumName`、`isFlags`、底层整数宽度/符号、value 数量，以及每个 value 的 `name/value`；相同 hash/name 但 metadata 不同必须返回 `Err(AlreadyExists)`，不能继续使用旧 metadata。
+- `EnumValueInfo::rawValue` 保存 canonical 底层存储 bits，而不是 `std::int64_t` 数值。1 / 2 / 4 字节 enum 的 raw value 必须 mask 到实际宽度；8 字节 unsigned enum 可以无损表达高位值（例如 `1ull << 63`）。
+- 幂等 enum 注册必须完整匹配 `enumName`、`isFlags`、底层整数宽度/符号、value 数量，以及每个 value 的 `name/rawValue`；相同 hash/name 但 metadata 不同必须返回 `Err(AlreadyExists)`，不能继续使用旧 metadata。
 - `DUCT_ENUM_PROPERTY(field, "Display", enumStableName)` 把属性记为 `PropertyType::Enum`，`size` 为底层整数大小，并将 `PropertyInfo::enumHash` 设为该 enum 的 stable hash。`enumStableName` 必须与 `DUCT_REGISTER_ENUM_BEGIN` 的 literal 一致。
-- 非枚举属性的 `enumHash == 0`。Inspector 解析路径：读底层整数 → `TypeRegistry::GetEnumType(enumHash)` → `EnumTypeDesc::GetName(value)`；未注册整数返回显式错误，不静默回退。
+- 非枚举属性的 `enumHash == 0`。Inspector 解析路径：读底层 raw bits → `TypeRegistry::GetEnumType(enumHash)` → `EnumTypeDesc::GetName(rawValue)`；未注册 raw value 返回显式错误，不静默回退。`underlyingIsSigned` 只影响未知值诊断展示，不参与 metadata identity。
 - 枚举属性的 accessor 仍是 `OffsetTrivialCopy`（底层整数），二进制布局不变；`DUCT_ENUM_PROPERTY` 不引入新的存储格式。`EnumTypeDesc` 记录底层整数宽度和 signedness；当前支持 1 / 2 / 4 / 8 字节 enum。
-- `BinaryWriter` / `BinaryReader` 把 enum 当作底层整数 codec 写读；文件中只保存整数值，不保存 enum 名称。writer/reader 使用 registry-aware schema gate，要求 `enumHash` 非零、metadata 已注册、property size 与 enum metadata 一致。
+- `BinaryWriter` / `BinaryReader` 把 enum 当作底层整数 codec 写读；文件中只保存底层整数 bytes，不保存 enum 名称或 `EnumValueInfo` metadata。writer/reader 使用 registry-aware schema gate，要求 `enumHash` 非零、metadata 已注册、property size 与 enum metadata 一致。
 
 ---
 
