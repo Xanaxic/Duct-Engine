@@ -29,6 +29,38 @@ namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
+
+class ImGuiFrameScope {
+  public:
+    ImGuiFrameScope(imgui_backend::ImGuiBackend& imgui, platform::Window& window) noexcept
+        : imgui_(imgui), window_(window) {}
+
+    ImGuiFrameScope(const ImGuiFrameScope&) = delete;
+    auto operator=(const ImGuiFrameScope&) -> ImGuiFrameScope& = delete;
+
+    ~ImGuiFrameScope() {
+        if (!active_) {
+            return;
+        }
+        auto endResult = imgui_.EndFrame(window_);
+        if (endResult.IsErr()) {
+            const std::string message{endResult.GetMessage()};
+            DUCT_LOG_WARN(kLogCategory,
+                          "Editor ImGui frame auto-close failed after early return: %s",
+                          message.c_str());
+        }
+    }
+
+    [[nodiscard]] auto End() -> Result<void> {
+        active_ = false;
+        return imgui_.EndFrame(window_);
+    }
+
+  private:
+    imgui_backend::ImGuiBackend& imgui_;
+    platform::Window& window_;
+    bool active_ = true;
+};
 } // namespace
 
 // ── Impl ────────────────────────────────────────────────────────────────────
@@ -98,10 +130,6 @@ struct EditorRenderPath::Impl {
             return initResult;
         }
 
-        imguiInitialized = true;
-        DUCT_LOG_INFO(kLogCategory, "Editor ImGui backend initialized (%u frames in flight)",
-                      frameCtx.framesInFlight);
-
         // Create the sampler used to display the ViewportColor texture. Linear
         // filtering with clamp-to-edge is the standard choice for a fullscreen
         // blit of an offscreen color target into an ImGui::Image.
@@ -115,11 +143,16 @@ struct EditorRenderPath::Impl {
         samplerDesc.debugName = "editor_viewport_sampler";
         auto samplerResult = engine.rhiDevice->CreateSampler(samplerDesc);
         if (samplerResult.IsErr()) {
+            imgui->Shutdown();
             return Result<void>::Err(
                 samplerResult.GetError(),
                 "EditorRenderPath viewport sampler: " + std::string(samplerResult.GetMessage()));
         }
         viewportSampler = samplerResult.Unwrap();
+        imguiInitialized = true;
+
+        DUCT_LOG_INFO(kLogCategory, "Editor ImGui backend initialized (%u frames in flight)",
+                      frameCtx.framesInFlight);
 
         return Result<void>::Ok();
     }
@@ -231,6 +264,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     if (beginResult.IsErr()) {
         return beginResult;
     }
+    ImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window};
 
     // 5. Register the ViewportColor texture once it exists (after the scene's
     //    first Tick created it).
@@ -276,7 +310,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
 
     // 7. End the ImGui frame (calls ImGui::Render internally).
-    auto endResult = impl_->imgui->EndFrame(*engine.window);
+    auto endResult = imguiFrame.End();
     if (endResult.IsErr()) {
         return endResult;
     }
@@ -381,6 +415,10 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     // Tear down in reverse construction order.
     if (impl_->imgui && impl_->imguiInitialized) {
         impl_->imgui->Shutdown();
+    }
+    if (engine.rhiDevice != nullptr && impl_->viewportSampler.IsValid()) {
+        engine.rhiDevice->DestroySampler(impl_->viewportSampler);
+        impl_->viewportSampler.Reset();
     }
     if (impl_->scene) {
         impl_->scene->Shutdown(engine);

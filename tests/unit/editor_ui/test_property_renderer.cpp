@@ -1,0 +1,96 @@
+// Unit tests for editor_ui::PropertyRenderer.
+//
+// The Float3 path is intentionally covered with a callback accessor: reflected
+// non-arithmetic fields such as math::float3 must be read as their true C++ type
+// before being converted to ImGui's float[3] widget buffer.
+
+#include "engine/ui/editor_ui/property_renderer.h"
+
+#include "engine/core/math/vec3.h"
+#include "engine/core/reflection/type_registry.h"
+
+#include <imgui.h>
+
+#include <cstddef>
+#include <gtest/gtest.h>
+
+namespace {
+
+struct Float3Sample {
+    duct::math::float3 position{1.0F, 2.0F, 3.0F};
+};
+
+class ImGuiFrameFixture {
+  public:
+    ImGuiFrameFixture() {
+        context_ = ImGui::CreateContext();
+        ImGui::SetCurrentContext(context_);
+
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(320.0F, 240.0F);
+        io.DeltaTime = 1.0F / 60.0F;
+        io.Fonts->AddFontDefault();
+
+        unsigned char* pixels = nullptr;
+        int width = 0;
+        int height = 0;
+        io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+
+        ImGui::NewFrame();
+        frameOpen_ = true;
+    }
+
+    ImGuiFrameFixture(const ImGuiFrameFixture&) = delete;
+    auto operator=(const ImGuiFrameFixture&) -> ImGuiFrameFixture& = delete;
+
+    ~ImGuiFrameFixture() {
+        ImGui::SetCurrentContext(context_);
+        if (frameOpen_) {
+            ImGui::EndFrame();
+        }
+        ImGui::DestroyContext(context_);
+    }
+
+  private:
+    ImGuiContext* context_ = nullptr;
+    bool frameOpen_ = false;
+};
+
+[[nodiscard]] auto MakeFloat3ComponentDesc() -> duct::core::ComponentTypeDesc {
+    duct::core::ComponentTypeDesc desc;
+    desc.typeName = "Float3Sample";
+    desc.typeHash = 0xF103;
+    desc.size = sizeof(Float3Sample);
+    desc.alignment = alignof(Float3Sample);
+    desc.properties.push_back(duct::core::PropertyInfo{
+        .name = "position",
+        .offset = offsetof(Float3Sample, position),
+        .size = sizeof(Float3Sample::position),
+        .type = duct::core::PropertyType::Float3,
+        .access = duct::core::MakePropertyAccessor<Float3Sample, duct::math::float3,
+                                                   &Float3Sample::position>(),
+    });
+    return desc;
+}
+
+TEST(PropertyRenderer, DrawsCallbackFloat3Property) {
+    const auto desc = MakeFloat3ComponentDesc();
+    ASSERT_EQ(desc.properties[0].access.kind, duct::core::PropertyAccessKind::Callback);
+
+    ImGuiFrameFixture imgui;
+    (void)imgui;
+    Float3Sample sample;
+    duct::core::TypeRegistry typeRegistry;
+    duct::editor_ui::PropertyRenderer renderer;
+
+    auto result = renderer.DrawComponent(desc, &sample, typeRegistry);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    auto reflected = desc.properties[0].GetValue<duct::math::float3>(&sample);
+    ASSERT_TRUE(reflected.IsOk()) << reflected.GetMessage();
+    EXPECT_FLOAT_EQ(reflected.Unwrap().x, 1.0F);
+    EXPECT_FLOAT_EQ(reflected.Unwrap().y, 2.0F);
+    EXPECT_FLOAT_EQ(reflected.Unwrap().z, 3.0F);
+}
+
+} // namespace

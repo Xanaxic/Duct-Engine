@@ -1,11 +1,11 @@
 #include "engine/ui/editor_ui/property_renderer.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/math/vec3.h"
 #include "engine/core/reflection/type_registry.h"
 
 #include <imgui.h>
 
-#include <array>
 #include <cstdint>
 #include <string>
 
@@ -60,12 +60,13 @@ auto DrawScalar(const core::PropertyInfo& prop, const void* instance) -> bool {
         return true;
     }
     case PT::Float3: {
-        std::array<float, 3> v{};
+        math::float3 v{};
         if (!ReadValue(prop, instance, v)) {
             return false;
         }
+        float values[3]{v.x, v.y, v.z};
         ImGui::BeginDisabled();
-        ImGui::InputFloat3(label, v.data(), "%.3f", ImGuiInputTextFlags_ReadOnly);
+        ImGui::InputFloat3(label, values, "%.3f", ImGuiInputTextFlags_ReadOnly);
         ImGui::EndDisabled();
         return true;
     }
