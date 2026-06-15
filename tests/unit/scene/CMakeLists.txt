@@ -67,3 +67,10 @@ duct_add_gtest(duct_test_velocity_integrator
     duct_scene
     LABELS unit
 )
+
+duct_add_gtest(duct_test_dual_domain_handoff
+    SOURCES test_dual_domain_handoff.cpp
+    LIBS
+    duct_scene
+    LABELS "unit;ecs"
+)
