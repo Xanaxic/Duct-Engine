@@ -926,9 +926,19 @@ auto WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byt
     }
     out.write(reinterpret_cast<const char*>(bytes.data()),
               static_cast<std::streamsize>(bytes.size()));
+    // Persisted-write hardening: flush + explicit close, checking state after each.
+    // A bad stream after write means the bytes never reached the OS; a bad stream
+    // after close means flush-on-close failed (e.g. disk full) — both must surface,
+    // not be silently reported as a successful save.
+    out.flush();
     if (!out.good()) {
         return Result<void>::Err(ErrorCode::Unknown,
                                  "WriteBinaryFile write: " + path.string());
+    }
+    out.close();
+    if (!out.good()) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 "WriteBinaryFile close: " + path.string());
     }
     return Result<void>::Ok();
 }
