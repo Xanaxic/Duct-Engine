@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前仓库已有 **46,760 LOC / 330 个 engine `.h/.cpp` 文件**，`engine/` 下有 **22 个真实
+当前仓库已有 **47,022 LOC / 336 个 engine `.h/.cpp` 文件**，`engine/` 下有 **22 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
 Viewport/只读 Inspector、以及 networking N0+N1 地基都是真实代码。
@@ -160,12 +160,12 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**46,760 LOC**，**330** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**51,879 LOC**，**352** 个 `.h/.cpp` 文件。
+- `engine/` 自写代码：**47,022 LOC**，**336** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**52,141 LOC**，**358** 个 `.h/.cpp` 文件。
 - `engine/` 静态库 target：**22** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。
-- 测试源码文件：**190** 个。
+- 测试源码文件：**195** 个。
 
 ### 怎么自己复核这份报告（PowerShell）
 

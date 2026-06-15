@@ -23,6 +23,17 @@ namespace duct::app::game_loop {
 
 static constexpr log::Category kLogCategory{"GameLoop"};
 
+auto AcquireSimulationStep(ecs::World& world) -> time::SimulationStep& {
+    // Get-or-create WITHOUT resetting: a bare SetSingleton<SimulationStep>() would
+    // assign a default-constructed value and clobber whatever the loop already
+    // published this frame (dt/tick vs alpha have independent lifecycles). Reuse
+    // the existing instance when present; only create it on the first frame.
+    if (auto existing = world.GetSingleton<time::SimulationStep>(); existing.IsOk()) {
+        return existing.Unwrap().get();
+    }
+    return world.SetSingleton<time::SimulationStep>();
+}
+
 auto Run(Application& app) -> Result<void> {
     auto* impl = app.impl_.get();
 
@@ -90,22 +101,28 @@ auto Run(Application& app) -> Result<void> {
         const time::FrameDelta frameDelta = gameClock.Advance(rawFrameDelta);
 
         // ── Fixed-timestep simulation ─────────────────────────────────────
-        // Run dt-consuming simulation systems (physics, gameplay) at a fixed
-        // rate, decoupled from the variable render rate. None exist yet — this
-        // is the seam they plug into.
+        // Run fixed-timestep simulation systems at a fixed rate, decoupled from
+        // the variable render rate. Batch A registers VelocityIntegrator as the
+        // pilot simulation system; physics/gameplay/replication plug in here later
+        // via a SimulationDomain registrar (see ApplicationRuntimeState).
         const std::uint32_t simSteps = simAccumulator.Advance(frameDelta.scaledSeconds);
-        // Hoisted: also used by the per-frame alpha publish below (Step 3b).
+        // Hoisted: also used by the per-frame alpha publish below.
         ecs::World& world = impl->runtimeState_->world;
         if (simSteps > 0 && impl->runtimeState_->simulationScheduler) {
             const float fixedDt = simAccumulator.FixedDeltaSeconds();
             for (std::uint32_t step = 0; step < simSteps; ++step) {
                 DUCT_PROFILE_SCOPE("FixedUpdate");
-                auto& simStep = world.SetSingleton<time::SimulationStep>();
-                simStep.fixedDeltaSeconds = fixedDt;
-                simStep.tick = simTick++;
+                // Acquire-then-mutate (never bare SetSingleton): preserve any
+                // alpha already published and re-acquire each step so a system
+                // inserting a new singleton mid-Execute can't invalidate the ref.
+                {
+                    auto& simStep = AcquireSimulationStep(world);
+                    simStep.fixedDeltaSeconds = fixedDt;
+                    simStep.tick = simTick++;
+                }
                 // NOTE: interpolationAlpha is published per-frame below, OUTSIDE
-                // this loop — see Step 3b. It is a render-side blend factor and
-                // must not be pinned to a value sampled mid-fixed-step.
+                // this loop. It is a render-side blend factor and must not be
+                // pinned to a value sampled mid-fixed-step.
                 if (auto execResult = impl->runtimeState_->simulationScheduler->Execute();
                     execResult.IsErr()) {
                     // A scheduler failure means the system DAG / ECB playback /
@@ -132,10 +149,12 @@ auto Run(Application& app) -> Result<void> {
         }
 
         // Publish render-side interpolation alpha every frame (NOT only when
-        // simSteps > 0): a frame with zero fixed steps still renders and needs
-        // a fresh [0,1) blend factor. tick/dt stay as last written by the loop.
+        // simSteps > 0): a frame with zero fixed steps still renders and needs a
+        // fresh [0,1) blend factor. Mutate in place via AcquireSimulationStep so
+        // tick/dt (last written by the loop above) survive — a bare SetSingleton
+        // here would zero them. On a zero-step frame this still updates only alpha.
         {
-            auto& simStep = world.SetSingleton<time::SimulationStep>();
+            auto& simStep = AcquireSimulationStep(world);
             simStep.interpolationAlpha = simAccumulator.InterpolationAlpha();
         }
 
