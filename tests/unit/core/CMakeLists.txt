@@ -21,6 +21,13 @@ duct_add_gtest(duct_test_time
     LABELS "unit;core"
 )
 
+duct_add_gtest(duct_test_simulation_step
+    SOURCES test_simulation_step.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core"
+)
+
 duct_add_gtest(duct_test_assert
     SOURCES test_assert.cpp
     LIBS

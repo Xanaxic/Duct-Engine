@@ -100,6 +100,7 @@ add_library(duct_core STATIC
     time/fixed_step_accumulator.h
     time/game_clock.cpp
     time/game_clock.h
+    time/simulation_step.h
     time/time.h
     time/time_types.h
 )
@@ -235,6 +236,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     time/fixed_step_accumulator.h
     time/game_clock.cpp
     time/game_clock.h
+    time/simulation_step.h
     time/time.h
     time/time_types.h
 )
