@@ -60,3 +60,10 @@ duct_add_gtest(duct_test_transform_dirty
     duct_scene
     LABELS unit
 )
+
+duct_add_gtest(duct_test_velocity_integrator
+    SOURCES test_velocity_integrator.cpp
+    LIBS
+    duct_scene
+    LABELS unit
+)
