@@ -5,6 +5,7 @@
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/transform_dirty.h"
 
 #include <algorithm>
 #include <functional>
@@ -23,22 +24,6 @@ auto EnsureTransformDirtyQueue(duct::ecs::World& world) -> TransformDirtyQueue& 
         return queueResult.Unwrap().get();
     }
     return world.SetSingleton<TransformDirtyQueue>();
-}
-
-auto RequireTransformDirtyQueue(duct::ecs::World& world)
-    -> duct::Result<std::reference_wrapper<TransformDirtyQueue>> {
-    auto queueResult = world.GetSingleton<TransformDirtyQueue>();
-    if (queueResult.IsErr()) {
-        return duct::Result<std::reference_wrapper<TransformDirtyQueue>>::Err(
-            duct::ErrorCode::ComponentRequired, "TransformDirtyQueue singleton required");
-    }
-    return queueResult;
-}
-
-void QueueDirty(TransformDirtyQueue& queue, duct::ecs::EntityHandle entity) {
-    if (queue.queued.insert(entity).second) {
-        queue.entities.push_back(entity);
-    }
 }
 
 auto RequireTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity)
@@ -208,26 +193,7 @@ auto SceneWorld::CreateEntityWithId(duct::core::SceneEntityId id)
 }
 
 auto SceneWorld::MarkTransformDirty(duct::ecs::EntityHandle entity) -> duct::Result<void> {
-    if (!world_->IsEntityValid(entity)) {
-        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
-                                       "Entity not found or invalid");
-    }
-
-    auto dirtyResult = RequireTransformDirty(*world_, entity);
-    if (dirtyResult.IsErr()) {
-        return dirtyResult;
-    }
-
-    auto queueResult = RequireTransformDirtyQueue(*world_);
-    if (queueResult.IsErr()) {
-        return duct::Result<void>::Err(queueResult.GetError(),
-                                       std::string{queueResult.GetMessage()});
-    }
-
-    auto* dirty = world_->TryGetComponent<TransformDirty>(entity);
-    dirty->value = true;
-    QueueDirty(queueResult.Unwrap().get(), entity);
-    return duct::Result<void>::Ok();
+    return duct::scene::MarkTransformDirty(*world_, entity);
 }
 
 auto SceneWorld::SetTransform(duct::ecs::EntityHandle entity, Transform value)

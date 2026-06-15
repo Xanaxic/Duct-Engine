@@ -15,6 +15,8 @@ add_library(duct_scene STATIC
     components/viewport.h
     systems/compute_world_transforms.h
     systems/compute_world_transforms.cpp
+    transform_dirty.h
+    transform_dirty.cpp
     scene_world.h
     scene_world.cpp
     scene_serializer.h
@@ -66,6 +68,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     components/viewport.h
     systems/compute_world_transforms.h
     systems/compute_world_transforms.cpp
+    transform_dirty.h
+    transform_dirty.cpp
     scene_world.h
     scene_world.cpp
     scene_serializer.h
