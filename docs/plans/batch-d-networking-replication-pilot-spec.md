@@ -55,8 +55,9 @@ duct_networking ┘
 |------|------|------|------|
 | 复制 schema | `replication_schema.{h,cpp}` | 对每个**显式注册**的组件类型（见决策 9），从反射筛出 `HasHint(Replicated)` 的属性，按 `ComponentTypeDesc::properties` 的稳定顺序（当前反射宏按 `offset` 排序，见决策 2）记录 `(offset, size, PropertyType, typeHash)`。**此结构是进程内存态**，供 capture/apply 本地用 `offset/size` 读写组件 —— `offset` **不上 wire**（见决策 8）。host/client 各自从自己的反射构造，因同源同序而一致。schema **不**扫描整个 `TypeRegistry` 自动发现类型；构建期含审计（决策 9）。**永不硬编码组件列表**（项目规则）。 | `duct_core` |
 | 值 codec | `replication_value_codec.{h,cpp}` | 输入是 `(PropertyType, 原始字节缓冲)`，**不直接碰组件**：capture 先用 `PropertyInfo::CopyValue` 把属性拷进 `prop.size` 字节缓冲，codec 再按 `PropertyType` 把缓冲 **重新解释并 LE 编码**（`Float3` = 3×`WriteF32`，`Quat` = 4×`WriteF32`）。decode 反之，产出 `prop.size` 字节缓冲交 `SetRawValue`。未支持类型 **显式返 `Err`** —— 不裸 `memcpy` 组件、不靠端序假设、无 silent fallback。 | `duct_core`、`duct_networking` |
-| 快照 | `snapshot.{h,cpp}` | `EncodeSnapshot` / `DecodeSnapshot`，wire layout（决策 10/11）：header（`packetKind` + `replicationWireVersion`）→ `tick` → 实体数 → 每实体（`NetworkEntityId` + 组件数 + 每组件块）。每个**组件块** = `typeHash` + `schemaHash` + `payloadByteCount` + 值字节流。wire **不带**属性名/offset/size（两端从各自反射取同序 schema，见决策 8）。decode 错误路径：未知 `typeHash` / 本地无 schema → `Err`；`schemaHash` 不匹配 → `Err`；整包读完 `AtEnd()` 为假 → `Err`。 | 上两者 |
-| announce | `announce.{h,cpp}` | `EncodeAnnounce` / `DecodeAnnounce` / `ApplyAnnounce`：连接建立时 host→client 的身份重对账控制消息（决策 12）。wire layout：header（`packetKind=Announce` + `replicationWireVersion`）→ 条目数 → 每条 `(NetworkEntityId, SceneEntityId)`。`ApplyAnnounce(bytes, clientSceneWorld, idMap)`：client 对每条用 `FindBySceneId(sceneId)` 解析本地 `EntityHandle`，写入 `idMap`。错误路径：错 `packetKind`/`wireVersion` → `Err`；未知 `SceneEntityId`（client 无此实体）→ `Err(EntityNotFound)`；trailing bytes（`AtEnd()` 假）→ `Err`。 | snapshot（复用 header/codec）、id_map、`duct_scene` |
+| 协议头 | `replication_wire.{h,cpp}` | 所有 replication packet 共享的 wire 头（决策 10/14 的单一归属）：`enum PacketKind { Announce, Snapshot }`、`kReplicationWireVersion` 常量、`WriteHeader(PacketWriter&, PacketKind)` / `ReadHeader(PacketReader&) -> Result<PacketKind>`（校验 version，不匹配 → `Err`）。snapshot 与 announce **都依赖它**，协议头不挂在任一消息名义下。 | `duct_networking` |
+| 快照 | `snapshot.{h,cpp}` | `EncodeSnapshot` / `DecodeSnapshot`，wire layout（决策 10/11）：`WriteHeader(Snapshot)`（经 `replication_wire`）→ `tick` → 实体数 → 每实体（`NetworkEntityId` + 组件数 + 每组件块）。每个**组件块** = `typeHash` + `schemaHash` + `payloadByteCount` + 值字节流。wire **不带**属性名/offset/size（两端从各自反射取同序 schema，见决策 8）。decode 错误路径：未知 `typeHash` / 本地无 schema → `Err`；`schemaHash` 不匹配 → `Err`；整包读完 `AtEnd()` 为假 → `Err`。 | `replication_wire`、schema、codec、id_map |
+| announce | `announce.{h,cpp}` | `EncodeAnnounce` / `DecodeAnnounce` / `ApplyAnnounce`：连接建立时 host→client 的身份重对账控制消息（决策 12）。wire layout：`WriteHeader(Announce)`（经 `replication_wire`）→ 条目数 → 每条 `(NetworkEntityId, SceneEntityId)`，其中 `NetworkEntityId` = `WriteU32(id.Value())`、`SceneEntityId` = `WriteU64(hi)`+`WriteU64(lo)`（决策 15，全走 LE codec，禁裸 `WriteBytes(sizeof)`）。`ApplyAnnounce(bytes, clientSceneWorld, idMap)`：client 对每条用 `FindBySceneId(sceneId)` 解析本地 `EntityHandle`，写入 `idMap`。错误路径：错 `packetKind`/`wireVersion` → `Err`；未知 `SceneEntityId`（client 无此实体）→ `Err(EntityNotFound)`；trailing bytes（`AtEnd()` 假）→ `Err`。 | `replication_wire`、id_map、`duct_scene` |
 | 身份重对账 | `replication_id_map.{h,cpp}` | `NetworkEntityId ↔ EntityHandle` 双向映射 + host 侧 `NetworkEntityId` 分配器。**不持 `SceneEntityId`**：sceneId 仅在 announce 时一次性经 `FindBySceneId` 解析为本地 `EntityHandle` 后即建立 net-id↔handle 映射，map 本身只存这一对（决策 7）。 | `duct_ecs`、`duct_networking` |
 | 捕获 | `capture.{h,cpp}` | `CaptureSnapshot(world, componentSet, idMap) -> bytes`：host 侧读权威状态。**经 `ReplicationComponentSet`（决策 9 的领域门面，内部复用 batch B registry）按 `typeHash` 取组件 `const void*`**，再按 schema 用 `CopyValue` 读属性字节。**不**裸接 editor registry。 | schema、snapshot、id_map、`duct_ecs`、`duct_scene` |
 | 应用 | `apply.{h,cpp}` | `ApplySnapshot(bytes, clientWorld, componentSet, idMap) -> Result<void>`：client 侧解码 → IdMap 解析本地 handle → **经 `ReplicationComponentSet`（决策 9）按 `typeHash` 取组件 `void*`** → `SetRawValue` → Transform 则 `MarkTransformDirty`。**不**裸接 editor registry。 | schema、snapshot、id_map、`duct_ecs`、`duct_scene` |
@@ -204,7 +205,7 @@ host 与 client 是 **两个独立的 `ecs::World` / `SceneWorld`**（同进程�
     e2e 直接预填 IdMap，则「身份经 wire 重对账」这一核心目标 **从未被证明**（fake coverage）。**硬约束：** 端到端集成
     测试 **必须先 `Send`/`Poll`/`ApplyAnnounce`**（client 经此填好 IdMap），**再**发 snapshot —— snapshot 的 apply
     依赖 announce 已建立的映射，缺失映射时 `ApplySnapshot` 返 `Err(EntityNotFound)`（决策 9 错误路径）。announce 复用
-    决策 10 的 header（`packetKind=Announce`）与 packet codec，不另立 wire 机制。
+    决策 14 的共享协议头（`replication_wire`，`packetKind=Announce`）与 packet codec，不另立 wire 机制。
 
 13. **`schemaHash` 算法钉死为 `duct::core::StableTypeHash`（FNV-1a 64-bit），喂 canonical ASCII 串，禁用 `std::hash`。**
     决策 11 定了 hash 的 **输入字段**，本决策定 **怎么算**，否则执行者可能用 `std::hash` 或随意拼接 —— 二者跨平台/跨运行
@@ -214,6 +215,22 @@ host 与 client 是 **两个独立的 `ecs::World` / `SceneWorld`**（同进程�
     `"<typeHashHex>|<fieldName>:<PropertyTypeInt>:<widthBytes>;..."`），数值一律十六进制/十进制 ASCII（**非** 原始
     LE 字节，避免端序歧义）。**禁用** `std::hash`、`std::hash` 组合、或任何随实现/运行变化的 hash。**测试：** 一条
     **golden hash 单测** 固化 Transform（position+rotation）的 schemaHash 期望值，钉死跨平台稳定性 + 防意外格式漂移。
+
+14. **共享协议头独立成 `replication_wire.{h,cpp}`，不挂在 snapshot 名义下。** reviewer 正确指出：早稿让 announce「复用
+    snapshot 的 header/codec」，把通用协议头变成 snapshot 的附属实现，日后加 spawn/despawn 消息时边界不干净。**故抽出
+    最小单元** `replication_wire`：只负责 `enum class PacketKind : std::uint8_t { Announce, Snapshot }`、
+    `kReplicationWireVersion` 常量、`WriteHeader(PacketWriter&, PacketKind)` 与 `ReadHeader(PacketReader&) -> Result<PacketKind>`
+    （`ReadHeader` 校验 version 不匹配 → `Err`）。snapshot 与 announce **都依赖它**、对称使用，协议头有唯一归属。日后
+    spawn/despawn 只需在 `PacketKind` 加枚举值 + 各自消息单元依赖同一 `replication_wire`，不动既有消息。
+
+15. **wire 上的 id 一律走 LE codec 的具名字段写入，禁裸 `WriteBytes(sizeof(...))`。** 与决策 5（值 codec 不裸 memcpy
+    组件）同源的原则，扩展到身份类型。核实 `NetworkEntityId` 是 `StrongId<…, std::uint32_t>`（`network_ids.h:82`、
+    `Value()` 取值）；`SceneEntityId` 是 `TypedGuid`，内部为两个公开 `std::uint64_t hi/lo`（`typed_guid.h:12-18`，含
+    `(hi, lo)` 构造）。**规则：** `NetworkEntityId` → `WriteU32(id.Value())`，decode `NetworkEntityId{reader.ReadU32()}`；
+    `SceneEntityId` → `WriteU64(id.hi)` + `WriteU64(id.lo)`（固定 hi 先 lo 后），decode `SceneEntityId{hi, lo}` 强类型重构。
+    全程经 `PacketWriter`/`PacketReader` 的 LE 具名 API。**禁止** `WriteBytes(reinterpret_cast … sizeof(SceneEntityId))`
+    —— 那会泄漏 struct 布局/padding、依赖端序，违反 wire 独立于内存布局的原则。**测试：** announce 单测加 golden bytes，
+    固化 `(NetworkEntityId, SceneEntityId)` 的确切 LE 字节序列。
 
 ## 范围：仅更新 + 一次性 announce（不做 spawn/despawn）
 
@@ -308,6 +325,13 @@ owner 要求「别埋坑、后期好维护」。关键认识：**埋坑的不是
   与 batch-a/b 的关键不同 —— 它引入新模块节点，必须走 archmap。**
 - **更新现实文档**：`CODEBASE_REALITY.md` / `IMPLEMENTATION_STATUS.md` 中 networking 相关条目（当前述「standalone
   island、未接入」）更新为「replication 试点已消费，端到端回路已验证」。
+- **更新 networking 主架构页**：`docs/architecture/05-infrastructure/26-networking.md` 顶部实现状态表（核实 `:27` 行当前
+  仍写「Replication / Delta / 快照 | 🔵 deferred」）改为反映 D：新增/改写一行说明「`duct_replication`（新模块）已落地
+  N2 reflection-driven snapshot + announce 试点（经 loopback 验证身份重对账与 Transform 同步）；完整 delta / session /
+  prediction / interest management 仍 deferred」。**只改 prose 状态表（blockquote），不动 front-matter** —— `duct_networking`
+  仍 `depends_on: [core]`（核实 `26-networking.md` front-matter `:8`），复制层是 **独立的 `duct_replication` 模块**依赖
+  networking，而非 networking 反向依赖 scene/ecs。故此项只触碰散文、不改依赖事实、不触发 archmap。若不同步此页，新模块文档
+  虽存在，但 networking 主页仍写「replication deferred」，会误导后续 agent。
 
 ## 与路线图笔记的偏差（2026-06-16 核实修正）
 
