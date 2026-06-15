@@ -48,6 +48,6 @@
 6. **资源加载同步**：无异步加载、无热重载、无依赖卸载追踪。属 DEFER（未来方向）。
 7. **Frame Graph 无图编译器**：无自动 barrier、无 aliasing、无 pass 剔除。属 DEFER（未来方向）。
 8. **Depth attachment v0 限制**：depth 仅用于 attachment（`DepthStencilAttachment` usage），不支持 sampling（`ShaderRead`）、depth pre-pass、shadow maps、stencil、reverse-Z、MSAA depth 或 FrameGraph 管理的 depth 分配。这些均为有意推迟的未来方向。
-9. **Simulation execution domain 未落地**：Core 有 time primitive，Application fixed-step loop 有 seam，但还没有真实 fixed-step simulation scheduler/system。做 physics、gameplay 或 networking N2 前应先定义 fixed simulation 与 per-frame render 的执行域边界。
+9. **Simulation execution domain 已落地（Batch A）**：`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、simulation `ecs::Scheduler` 均已实现；`game_loop.cpp` fixed-step 循环驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 端到端测试验证 Transform → LocalToWorld 传播。后续 physics/gameplay/networking N2 simulation systems 须通过 `SimulationDomain` 注册（PILOT SEAM 注释已标出，非本批次任务）。
 10. **Editor 仍只读**：Hierarchy/Inspector/Viewport 已落地，但 Inspector 写回、dirty state、Undo/Redo、Scene save、Gizmo 均未实现。
 11. **Networking 只是地基切片**：N0+N1 不代表多人游戏功能；真实 transport、session、replication、prediction/interpolation/reconciliation、interest management 都是后续批次。

@@ -92,16 +92,16 @@ L0 平台
 
 | 模块 | 状态 | LOC | 测试入口 | 它真正做了什么 | 已知简化 / 需要改 |
 |------|------|----:|----------|----------------|-------------------|
-| **core** | 🟢 | 15608 | `unit/core` + `unit/math` + benchmarks | 数学库、Result/error、日志、VFS、CVar、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive | fixed-step primitive 已有，但 simulation execution domain 仍未接入 |
+| **core** | 🟢 | 15608 | `unit/core` + `unit/math` + benchmarks | 数学库、Result/error、日志、VFS、CVar、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive | fixed-step primitive 已有；`SimulationStep` 单例已落地，simulation execution domain 已接入 |
 | **rendering/vulkan** | 🟢 | 6986 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、swapchain、command list、pipeline、descriptor、buffer/texture、Sync2 | 描述符池固定上限；上传仍多为同步 submit+wait；无 pipeline cache |
 | **resource** | 🟢 | 3729 | `unit/resource` | AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue、mesh/material/texture 资源 | 无热重载、无异步、无依赖卸载追踪 |
-| **application** | 🟢 | 3328 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership | fixed-step 段仍没有真实 simulation systems；服务 lifecycle 仍可继续硬化 |
+| **application** | 🟢 | 3328 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership | fixed-step loop 现驱动真实 `VelocityIntegrator` simulation system；服务 lifecycle 仍可继续硬化 |
 | **serialization** | 🟢 | 2458 | `unit/serialization` | BinaryWriter/Reader format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持 | 无 v1->v2 migration reader；新增 persisted 类型必须走 stable literal |
 | **imgui-backend** | 🔵 | 2138 | `unit/imgui_backend` | 自写 Dear ImGui RHI backend、font atlas、texture registry、platform input bridge | 只服务 editor v0；无 official SDL/Vulkan backend 依赖 |
 | **scene-renderer** | 🟢 v1 | 2038 | `unit/rendering` + integration | ECS draw collection、PBR light v0、GPU mesh/texture/material cache、CPU frustum culling | 无 LOD、instancing、GPU culling、Scene-owned visibility state |
 | **scene** | 🟢 | 2030 | `unit/scene` | SceneWorld、Transform/Hierarchy/Name/Tag、SceneSerializer v4、SceneEntityId 双向 remap | prefab/override/save-delta 仍 planned |
 | **platform** | 🟢 | 1430 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
-| **ecs** | 🟡 v0 | 1408 | `unit/ecs` | EnTT World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler | Scheduler 不并行；`duct_ecs` 不依赖 `duct_jobs`；simulation/render execution domain 尚未拆清 |
+| **ecs** | 🟡 v0 | 1408 | `unit/ecs` | EnTT World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler | Scheduler 不并行；`duct_ecs` 不依赖 `duct_jobs`；simulation/render 双域已拆清（simulation scheduler + render scheduler 各自独立，共享 World） |
 | **jobs** | 🟡 v0 | 1317 | `unit/jobs` | enkiTS-backed JobSystem facade、job counters、ParallelFor、main-thread pinned jobs、显式 shutdown | ECS Scheduler/resource async 未接 worker execution |
 | **rhi** | 🟢 | 1346 | `unit/rendering` | 后端无关 RHI device/resource/handle/descriptor 接口 | 部分能力仍是 Vulkan-driven v0；shader reflection 未接 |
 | **networking** | 🔵 | 547 | `unit/networking` | wire-scoped runtime id、PacketWriter/Reader 小端 codec、single-endpoint loopback transport、`PropertyHints::Replicated` | 无 socket、session、RPC、replication、prediction、interest management |
@@ -148,7 +148,7 @@ L0 平台
 
 | 缺口 | 当前事实 | 什么信号出现时必须补 |
 |------|----------|---------------------|
-| **固定步长 simulation execution domain** | `GameClock` / `FixedStepAccumulator` 已有，Application fixed-step loop 仍没有真实 simulation systems | 做 physics、gameplay、network N2 replication 前 |
+| **固定步长 simulation execution domain** | ✅ 已实现：`GameClock` / `FixedStepAccumulator` 已有；`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、simulation `Scheduler` 均已落地；game loop fixed-step 循环驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 测试端到端验证 | 做 physics、gameplay、network N2 replication 前需先引入 `SimulationDomain` 注册机制（PILOT SEAM 注释已标出） |
 | **ECS Scheduler 并行化** | 顺序 scheduler 已落地，access metadata 和 buckets 已有；不调用 JobSystem | 系统数量/成本上来，或 worker-backed ECS execution 成为需求时 |
 | **Editor 写回与保存** | read-only Inspector/Hierarchy 已落地，PropertyInfo::SetValue 与 SceneSerializer 已存在 | 需要调参、保存场景、Undo/Redo、Gizmo 前 |
 | **Networking replication pilot** | N0+N1 codec/id/loopback/Replicated bit 已落地 | simulation 产生真实 state 后，验证 reflection metadata 是否足够 |
