@@ -42,9 +42,11 @@ class PropertyRenderer {
     [[nodiscard]] auto DrawComponent(const core::ComponentTypeDesc& desc, const void* instance,
                                      const core::TypeRegistry& typeRegistry) -> Result<void>;
 
-    /// Draw all visible properties as editable widgets. When a widget reports a
-    /// changed value, `onWrite` is called with a pointer to a `prop.size` byte
-    /// buffer containing the new value. Any callback Err is propagated.
+    /// Draw all visible writable properties as editable widgets. Properties
+    /// where PropertyInfo::CanWrite() is false are rendered through the
+    /// read-only path. When an editable widget reports a changed value,
+    /// `onWrite` is called with a pointer to a `prop.size` byte buffer
+    /// containing the new value. Any callback Err is propagated.
     [[nodiscard]] auto DrawComponent(const core::ComponentTypeDesc& desc, void* instance,
                                      const core::TypeRegistry& typeRegistry,
                                      const PropertyWriteCallback& onWrite) -> Result<void>;

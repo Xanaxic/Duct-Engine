@@ -257,6 +257,30 @@ TEST(PropertyRendererWriteable, NullInstanceIsInvalidData) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
+TEST(PropertyRendererWriteable, ReadOnlyPropertyDoesNotInvokeWriteCallback) {
+    ImGuiFrameFixture frame;
+    (void)frame;
+
+    Float3Sample sample;
+    auto desc = MakeFloat3ComponentDesc();
+    desc.properties[0].hints = duct::core::PropertyHints::ReadOnly;
+    ASSERT_FALSE(desc.properties[0].CanWrite());
+
+    duct::core::TypeRegistry typeRegistry;
+    duct::editor_ui::PropertyRenderer renderer;
+    int callbackCount = 0;
+    auto callback = [&callbackCount](const duct::core::PropertyInfo&,
+                                     const void*) -> duct::Result<void> {
+        ++callbackCount;
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "read-only property should not write");
+    };
+
+    auto result = renderer.DrawComponent(desc, &sample, typeRegistry, callback);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(callbackCount, 0);
+}
+
 TEST(PropertyRendererWriteable, EnumComboNoInputDoesNotInvokeCallback) {
     ImGuiFrameFixture frame;
     (void)frame;

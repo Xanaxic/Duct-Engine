@@ -34,4 +34,5 @@ standards:
 - `PropertyRenderer` 支持 bool / int32 / float32 / float3 / enum 的只读显示与可写控件路径。
 - 可写重载只负责 UI buffer 和 `PropertyWriteCallback` 调用；实际写存储、dirty side effect 和错误策略由
   editor panels / scene 层承担。
+- 可写重载必须尊重 `PropertyInfo::CanWrite()`；带 `ReadOnly` hint 的属性显示为 disabled，不调用写回 callback。
 - `duct_editor_ui` 仍不得依赖 ECS、Scene、Application 或 Vulkan backend。

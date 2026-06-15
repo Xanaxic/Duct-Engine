@@ -360,6 +360,18 @@ auto PropertyRenderer::DrawComponent(const core::ComponentTypeDesc& desc, void* 
         if (!prop.IsVisible()) {
             continue;
         }
+        if (!prop.CanWrite()) {
+            if (prop.type == core::PropertyType::Enum) {
+                DrawEnum(prop, instance, typeRegistry);
+                continue;
+            }
+            if (!DrawScalar(prop, instance)) {
+                ImGui::BeginDisabled();
+                ImGui::LabelText(prop.name.c_str(), "(unsupported type)");
+                ImGui::EndDisabled();
+            }
+            continue;
+        }
         if (prop.type == core::PropertyType::Enum) {
             if (auto r = DrawEnumWriteable(prop, instance, typeRegistry, onWrite); r.IsErr()) {
                 return r;

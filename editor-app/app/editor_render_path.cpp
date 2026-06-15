@@ -1,5 +1,7 @@
 #include "editor_render_path.h"
 
+#include "editor_scene_dirty.h"
+
 #include "engine/application/engine_context.h"
 #include "engine/application/scene_preview_render_path.h"
 #include "engine/core/error/error_code.h"
@@ -359,10 +361,12 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         impl_->scenePendingModified = false;
         auto inspResult = impl_->inspectorPanel.Draw(
             *engine.sceneWorld, *impl_->reflection, impl_->selection, &impl_->scenePendingModified);
+        // Latch before returning Inspector errors: a property may have been
+        // written successfully earlier in the same Draw() call.
+        LatchSceneDirty(impl_->sceneDirty, impl_->scenePendingModified);
         if (inspResult.IsErr()) {
             return inspResult;
         }
-        impl_->sceneDirty = impl_->sceneDirty || impl_->scenePendingModified;
     }
 
     DrawMainMenuBar(engine);
