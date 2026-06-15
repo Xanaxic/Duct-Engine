@@ -2,12 +2,21 @@
 
 #include "engine/core/error/result.h"
 
+#include <functional>
+
 namespace duct::core {
 class TypeRegistry;
 struct ComponentTypeDesc;
+struct PropertyInfo;
 } // namespace duct::core
 
 namespace duct::editor_ui {
+
+/// Callback fired by the writeable DrawComponent overload when a property's
+/// widget reports a real edit. The renderer owns only the UI buffer; the caller
+/// owns the storage write and any semantic side effects.
+using PropertyWriteCallback =
+    std::function<Result<void>(const core::PropertyInfo& prop, const void* newValue)>;
 
 /// Renders a component's properties as a read-only ImGui property grid.
 ///
@@ -19,9 +28,10 @@ namespace duct::editor_ui {
 /// and passing a frame-local borrowed view. The pointer is read within this call
 /// only and never stored.
 ///
-/// Every property is drawn with disabled (read-only) widgets in v0. Unsupported
-/// property types render an explicit "(unsupported type)" row rather than being
-/// silently skipped, so missing renderer coverage is visible.
+/// The read-only overload draws disabled widgets; the writeable overload draws
+/// editable widgets and reports changes through PropertyWriteCallback.
+/// Unsupported property types render an explicit "(unsupported type)" row
+/// rather than being silently skipped, so missing renderer coverage is visible.
 class PropertyRenderer {
   public:
     /// Draw all visible properties of `desc` for the instance at `instance`.
@@ -31,6 +41,13 @@ class PropertyRenderer {
     /// individual unsupported/unreadable properties are shown inline, not failed.
     [[nodiscard]] auto DrawComponent(const core::ComponentTypeDesc& desc, const void* instance,
                                      const core::TypeRegistry& typeRegistry) -> Result<void>;
+
+    /// Draw all visible properties as editable widgets. When a widget reports a
+    /// changed value, `onWrite` is called with a pointer to a `prop.size` byte
+    /// buffer containing the new value. Any callback Err is propagated.
+    [[nodiscard]] auto DrawComponent(const core::ComponentTypeDesc& desc, void* instance,
+                                     const core::TypeRegistry& typeRegistry,
+                                     const PropertyWriteCallback& onWrite) -> Result<void>;
 };
 
 } // namespace duct::editor_ui

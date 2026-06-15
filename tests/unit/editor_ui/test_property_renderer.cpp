@@ -218,4 +218,66 @@ TEST(PropertyRenderer, DrawsUnsignedUint64HighBitEnumProperty) {
     EXPECT_EQ(name.Unwrap(), "High");
 }
 
+// Writeable DrawComponent overload (spec Batch-B Task 2).
+
+TEST(PropertyRendererWriteable, Float3NoInputDoesNotInvokeCallback) {
+    ImGuiFrameFixture frame;
+    (void)frame;
+
+    Float3Sample sample;
+    const auto desc = MakeFloat3ComponentDesc();
+    duct::core::TypeRegistry typeRegistry;
+
+    duct::editor_ui::PropertyRenderer renderer;
+    int callbackCount = 0;
+    auto callback = [&callbackCount](const duct::core::PropertyInfo&,
+                                     const void*) -> duct::Result<void> {
+        ++callbackCount;
+        return duct::Result<void>::Ok();
+    };
+
+    auto result = renderer.DrawComponent(desc, &sample, typeRegistry, callback);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(callbackCount, 0);
+}
+
+TEST(PropertyRendererWriteable, NullInstanceIsInvalidData) {
+    ImGuiFrameFixture frame;
+    (void)frame;
+
+    const auto desc = MakeFloat3ComponentDesc();
+    duct::core::TypeRegistry typeRegistry;
+    duct::editor_ui::PropertyRenderer renderer;
+    auto callback = [](const duct::core::PropertyInfo&, const void*) -> duct::Result<void> {
+        return duct::Result<void>::Ok();
+    };
+
+    auto result = renderer.DrawComponent(desc, nullptr, typeRegistry, callback);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(PropertyRendererWriteable, EnumComboNoInputDoesNotInvokeCallback) {
+    ImGuiFrameFixture frame;
+    (void)frame;
+
+    const auto enumHash = duct::core::StableTypeHash("tests::SignedShortMode");
+    duct::core::TypeRegistry typeRegistry;
+    ASSERT_TRUE(typeRegistry.RegisterEnum(MakeSignedShortModeEnumDesc(enumHash)).IsOk());
+    const auto desc = MakeEnum16ComponentDesc(enumHash);
+
+    Enum16Sample sample;
+    duct::editor_ui::PropertyRenderer renderer;
+    int callbackCount = 0;
+    auto callback = [&callbackCount](const duct::core::PropertyInfo&,
+                                     const void*) -> duct::Result<void> {
+        ++callbackCount;
+        return duct::Result<void>::Ok();
+    };
+
+    auto result = renderer.DrawComponent(desc, &sample, typeRegistry, callback);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(callbackCount, 0);
+}
+
 } // namespace

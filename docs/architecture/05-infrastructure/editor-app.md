@@ -32,4 +32,9 @@ standards:
 
 ## E0 状态
 
-骨架占位。工厂注入将于后续批次（E2+）实现。
+`duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath`。当前 editor render path
+组合 ScenePreviewRenderPath(ViewportTexture)、ImGui backend、DockSpace、ViewportPanel、HierarchyPanel、
+writeable InspectorPanel，并持有 v0 scene dirty 状态与固定路径 Save 菜单。
+
+Scene save 当前是单场景 v0 契约：File -> Save 经 `SceneSerializer::Save` 写入
+`resources/scenes/editor_default.scene`；无 file picker、Open/SaveAs、多场景 tab 或 Undo/Redo。

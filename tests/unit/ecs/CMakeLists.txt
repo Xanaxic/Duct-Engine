@@ -12,6 +12,13 @@ duct_add_gtest(duct_test_component_inspector_registry
     LABELS unit
 )
 
+duct_add_gtest(duct_test_component_editor_registry
+    SOURCES test_component_editor_registry.cpp
+    LIBS
+    duct_ecs
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_system
     SOURCES test_system.cpp
     LIBS

@@ -37,16 +37,19 @@ class EditorRenderPath final : public duct::app::IRenderPath {
     // IRenderPath overrides
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     auto Tick(duct::app::EngineContext& engine) -> duct::Result<void> override;
-    auto BuildFrameGraph(duct::app::RenderPathFrameContext& context)
-        -> duct::Result<void> override;
+    auto BuildFrameGraph(duct::app::RenderPathFrameContext& context) -> duct::Result<void> override;
     void OnFramebufferResized(duct::app::EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;
     void Shutdown(duct::app::EngineContext& engine) override;
-    auto HandleEvent(duct::app::EngineContext& engine,
-                     const duct::platform::Event& event)
+    auto HandleEvent(duct::app::EngineContext& engine, const duct::platform::Event& event)
         -> duct::Result<duct::app::EventRouteResult> override;
 
   private:
+    // Batch B scene persistence. These take the current EngineContext because
+    // render paths do not cache Application-owned service pointers.
+    void DrawMainMenuBar(app::EngineContext& engine);
+    [[nodiscard]] auto SaveSceneNow(app::EngineContext& engine) -> Result<void>;
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

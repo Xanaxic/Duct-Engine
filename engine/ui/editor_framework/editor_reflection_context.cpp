@@ -18,7 +18,7 @@ auto EditorReflectionContext::Create() -> Result<EditorReflectionContext> {
 }
 
 auto EditorReflectionContext::RegisterBuiltinComponents() -> Result<void> {
-    // Transform: reflection metadata + read-only inspector accessor.
+    // Transform: reflection metadata + read-only and mutable inspector accessors.
     {
         serial::ReflectionRegistry reflection(typeRegistry_);
         if (auto result = scene::Transform::RegisterReflection(reflection); result.IsErr()) {
@@ -29,11 +29,17 @@ auto EditorReflectionContext::RegisterBuiltinComponents() -> Result<void> {
             result.IsErr() && result.GetError() != ErrorCode::AlreadyExists) {
             return result;
         }
+        if (auto result = editorRegistry_.RegisterComponent<scene::Transform>(
+                scene::Transform::StaticTypeHash());
+            result.IsErr() && result.GetError() != ErrorCode::AlreadyExists) {
+            return result;
+        }
     }
 
     // CameraComponent (incl. the ProjectionType enum) via its own helper, which
-    // registers both the reflection metadata and the inspector accessor.
-    if (auto result = camera::RegisterCameraReflection(typeRegistry_, inspectorRegistry_);
+    // registers reflection metadata plus read-only and mutable accessors.
+    if (auto result =
+            camera::RegisterCameraReflection(typeRegistry_, inspectorRegistry_, editorRegistry_);
         result.IsErr()) {
         return result;
     }

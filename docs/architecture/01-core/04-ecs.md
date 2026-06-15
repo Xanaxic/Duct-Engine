@@ -143,6 +143,24 @@ Ownership of the registry lives at the editor boundary (`EditorReflectionContext
 in `duct_editor_framework`), not as a global; see `11-editor.md`. `duct_editor_ui`
 renders from `ComponentTypeDesc + const void*` and does not depend on ECS.
 
+## ComponentEditorRegistry (mutable type-erased access)
+
+`ComponentEditorRegistry` is the explicit mutable counterpart used by the
+writeable editor Inspector path. It mirrors the read-only registry's lookup
+contract, but returns `MutableComponentInstanceView { void* instance, typeHash }`
+and wraps the non-const `World::GetComponent<T>()` overload.
+
+The two registries are deliberately separate classes and maps:
+
+- read-only Inspector display continues to use `ComponentInspectorRegistry`;
+- writeback code must opt into `ComponentEditorRegistry`;
+- unregistered type hash, invalid entity, and valid entity-without-component keep
+  the same explicit error/empty-view semantics as the read-only contract.
+
+The mutable registry does not own write policy. Editor panels still write through
+reflection (`PropertyInfo::SetRawValue`) and higher-level scene APIs such as
+`SceneWorld::MarkTransformDirty`.
+
 ## Planned Work
 
 - Scheduler DAG parallel bucket dispatch and thread-safe system execution backed

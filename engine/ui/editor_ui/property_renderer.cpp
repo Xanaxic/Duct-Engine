@@ -11,6 +11,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace duct::editor_ui {
 
@@ -186,6 +187,135 @@ void DrawEnum(const core::PropertyInfo& prop, const void* instance,
     ImGui::EndDisabled();
 }
 
+// Editable scalar/vector path. Returns Ok(false) for unsupported or unreadable
+// properties so the caller can render the same explicit fallback as read-only.
+auto DrawScalarWriteable(const core::PropertyInfo& prop, void* instance,
+                         const PropertyWriteCallback& onWrite) -> Result<bool> {
+    using PT = core::PropertyType;
+    const char* label = prop.name.c_str();
+    switch (prop.type) {
+    case PT::Bool: {
+        bool v = false;
+        if (!ReadValue(prop, instance, v)) {
+            return Result<bool>::Ok(false);
+        }
+        if (ImGui::Checkbox(label, &v)) {
+            if (auto r = onWrite(prop, &v); r.IsErr()) {
+                return Result<bool>::Err(r.GetError(), std::string(r.GetMessage()));
+            }
+        }
+        return Result<bool>::Ok(true);
+    }
+    case PT::Int32: {
+        std::int32_t v = 0;
+        if (!ReadValue(prop, instance, v)) {
+            return Result<bool>::Ok(false);
+        }
+        if (ImGui::InputInt(label, &v)) {
+            if (auto r = onWrite(prop, &v); r.IsErr()) {
+                return Result<bool>::Err(r.GetError(), std::string(r.GetMessage()));
+            }
+        }
+        return Result<bool>::Ok(true);
+    }
+    case PT::Float32: {
+        float v = 0.0F;
+        if (!ReadValue(prop, instance, v)) {
+            return Result<bool>::Ok(false);
+        }
+        if (ImGui::InputFloat(label, &v)) {
+            if (auto r = onWrite(prop, &v); r.IsErr()) {
+                return Result<bool>::Err(r.GetError(), std::string(r.GetMessage()));
+            }
+        }
+        return Result<bool>::Ok(true);
+    }
+    case PT::Float3: {
+        math::float3 v{};
+        if (!ReadValue(prop, instance, v)) {
+            return Result<bool>::Ok(false);
+        }
+        float values[3]{v.x, v.y, v.z};
+        if (ImGui::InputFloat3(label, values)) {
+            const math::float3 newValue{values[0], values[1], values[2]};
+            if (auto r = onWrite(prop, &newValue); r.IsErr()) {
+                return Result<bool>::Err(r.GetError(), std::string(r.GetMessage()));
+            }
+        }
+        return Result<bool>::Ok(true);
+    }
+    default:
+        return Result<bool>::Ok(false);
+    }
+}
+
+auto DrawEnumWriteable(const core::PropertyInfo& prop, void* instance,
+                       const core::TypeRegistry& typeRegistry, const PropertyWriteCallback& onWrite)
+    -> Result<void> {
+    auto enumDesc = typeRegistry.GetEnumType(prop.enumHash);
+    if (enumDesc.IsErr()) {
+        ImGui::BeginDisabled();
+        ImGui::LabelText(prop.name.c_str(), "%s", "<enum metadata missing>");
+        ImGui::EndDisabled();
+        return Result<void>::Ok();
+    }
+
+    const auto& metadata = enumDesc.Unwrap().get();
+    if (metadata.underlyingSize != prop.size) {
+        ImGui::BeginDisabled();
+        ImGui::LabelText(prop.name.c_str(), "%s", "<enum width mismatch>");
+        ImGui::EndDisabled();
+        return Result<void>::Ok();
+    }
+    if (metadata.values.empty()) {
+        ImGui::BeginDisabled();
+        ImGui::LabelText(prop.name.c_str(), "%s", "<enum values missing>");
+        ImGui::EndDisabled();
+        return Result<void>::Ok();
+    }
+
+    std::uint64_t raw = 0;
+    if (!ReadEnumRawValue(prop, instance, raw)) {
+        ImGui::BeginDisabled();
+        ImGui::LabelText(prop.name.c_str(), "%s", "<unreadable>");
+        ImGui::EndDisabled();
+        return Result<void>::Ok();
+    }
+
+    std::vector<const char*> names;
+    names.reserve(metadata.values.size());
+    int current = -1;
+    for (int i = 0; const auto& value : metadata.values) {
+        names.push_back(value.name.c_str());
+        if (value.rawValue == raw) {
+            current = i;
+        }
+        ++i;
+    }
+
+    if (current < 0) {
+        const std::string display = "<unknown: " + FormatUnknownEnumValue(raw, metadata) + ">";
+        ImGui::BeginDisabled();
+        ImGui::LabelText(prop.name.c_str(), "%s", display.c_str());
+        ImGui::EndDisabled();
+        return Result<void>::Ok();
+    }
+
+    int selected = current;
+    if (ImGui::Combo(prop.name.c_str(), &selected, names.data(), static_cast<int>(names.size())) &&
+        selected != current) {
+        const std::uint64_t newRaw = metadata.values[static_cast<std::size_t>(selected)].rawValue;
+        // SetRawValue copies prop.size bytes. On the project's little-endian
+        // platforms, the low bytes of this scratch match the enum read path.
+        std::uint64_t scratch = newRaw;
+        if (auto r = onWrite(prop, &scratch); r.IsErr()) {
+            return Result<void>::Err(r.GetError(), std::string(r.GetMessage()));
+        }
+    }
+
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 auto PropertyRenderer::DrawComponent(const core::ComponentTypeDesc& desc, const void* instance,
@@ -205,6 +335,43 @@ auto PropertyRenderer::DrawComponent(const core::ComponentTypeDesc& desc, const 
         }
         if (!DrawScalar(prop, instance)) {
             // Explicit, visible marker — never silently drop a property.
+            ImGui::BeginDisabled();
+            ImGui::LabelText(prop.name.c_str(), "(unsupported type)");
+            ImGui::EndDisabled();
+        }
+    }
+
+    return Result<void>::Ok();
+}
+
+auto PropertyRenderer::DrawComponent(const core::ComponentTypeDesc& desc, void* instance,
+                                     const core::TypeRegistry& typeRegistry,
+                                     const PropertyWriteCallback& onWrite) -> Result<void> {
+    if (instance == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PropertyRenderer::DrawComponent: instance is null");
+    }
+    if (!onWrite) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PropertyRenderer::DrawComponent: onWrite is empty");
+    }
+
+    for (const auto& prop : desc.properties) {
+        if (!prop.IsVisible()) {
+            continue;
+        }
+        if (prop.type == core::PropertyType::Enum) {
+            if (auto r = DrawEnumWriteable(prop, instance, typeRegistry, onWrite); r.IsErr()) {
+                return r;
+            }
+            continue;
+        }
+
+        auto handled = DrawScalarWriteable(prop, instance, onWrite);
+        if (handled.IsErr()) {
+            return Result<void>::Err(handled.GetError(), std::string(handled.GetMessage()));
+        }
+        if (!handled.Unwrap()) {
             ImGui::BeginDisabled();
             ImGui::LabelText(prop.name.c_str(), "(unsupported type)");
             ImGui::EndDisabled();

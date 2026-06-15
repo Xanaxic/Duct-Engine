@@ -13,6 +13,7 @@
 #include "engine/camera/camera_component.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_world.h"
 
 #include <gtest/gtest.h>
 #include <utility>
@@ -29,16 +30,18 @@ TEST(EditorReflectionContext, CreateRegistersBuiltinComponents) {
 
     // Both components present in the type registry.
     EXPECT_TRUE(context.Types().GetComponentType(scene::Transform::StaticTypeHash()).IsOk());
-    EXPECT_TRUE(
-        context.Types().GetComponentType(camera::CameraComponent::StaticTypeHash()).IsOk());
+    EXPECT_TRUE(context.Types().GetComponentType(camera::CameraComponent::StaticTypeHash()).IsOk());
 
     // Both accessors present in the inspector registry.
     EXPECT_TRUE(context.Inspector().Contains(scene::Transform::StaticTypeHash()));
     EXPECT_TRUE(context.Inspector().Contains(camera::CameraComponent::StaticTypeHash()));
+    EXPECT_TRUE(context.Editors().Contains(scene::Transform::StaticTypeHash()));
+    EXPECT_TRUE(context.Editors().Contains(camera::CameraComponent::StaticTypeHash()));
 
     // ProjectionType enum registered for the projection property.
-    EXPECT_TRUE(
-        context.Types().GetEnumType(core::StableTypeHash(camera::kProjectionTypeStableName)).IsOk());
+    EXPECT_TRUE(context.Types()
+                    .GetEnumType(core::StableTypeHash(camera::kProjectionTypeStableName))
+                    .IsOk());
 }
 
 TEST(EditorReflectionContext, ResolvesCameraInstanceEndToEnd) {
@@ -75,6 +78,25 @@ TEST(EditorReflectionContext, MovePreservesRegistrations) {
 
     EXPECT_TRUE(moved.Inspector().Contains(camera::CameraComponent::StaticTypeHash()));
     EXPECT_TRUE(moved.Types().GetComponentType(scene::Transform::StaticTypeHash()).IsOk());
+}
+
+TEST(EditorReflectionContext, EditorsReturnsMutableAccessorForTransform) {
+    auto ctxResult = EditorReflectionContext::Create();
+    ASSERT_TRUE(ctxResult.IsOk());
+    auto context = std::move(ctxResult).Unwrap();
+
+    ecs::World world;
+    scene::SceneWorld sceneWorld{world};
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+
+    auto view = context.Editors().GetInstance(world, entity, scene::Transform::StaticTypeHash());
+    ASSERT_TRUE(view.IsOk());
+    ASSERT_TRUE(view.Unwrap().IsPresent());
+
+    auto* transform = static_cast<scene::Transform*>(view.Unwrap().instance);
+    ASSERT_NE(transform, nullptr);
+    transform->position = math::float3{5.0F, 0.0F, 0.0F};
+    EXPECT_FLOAT_EQ(world.GetComponent<scene::Transform>(entity).Unwrap().get().position.x, 5.0F);
 }
 
 } // namespace

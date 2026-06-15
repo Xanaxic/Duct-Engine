@@ -9,13 +9,13 @@
 
 ## 一句话总结
 
-当前仓库已有 **47,022 LOC / 336 个 engine `.h/.cpp` 文件**，`engine/` 下有 **22 个真实
+当前仓库已有 **47,516 LOC / 342 个 engine `.h/.cpp` 文件**，`engine/` 下有 **22 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
-Viewport/只读 Inspector、以及 networking N0+N1 地基都是真实代码。
+Viewport/Hierarchy/可写 Inspector + v0 Scene Save、以及 networking N0+N1 地基都是真实代码。
 
 仍然要警惕的认知陷阱：大量高层 feature 文档仍是 planned 设计稿。physics、runtime UI、
-scripting、audio、save、terrain、PCG、blueprint 等仍没有 runtime 实现；不要从散文设计推断为
+scripting、audio、runtime save system、terrain、PCG、blueprint 等仍没有 runtime 实现；不要从散文设计推断为
 已实现契约。
 
 ---
@@ -37,13 +37,13 @@ scripting、audio、save、terrain、PCG、blueprint 等仍没有 runtime 实现
 
 ```text
 L12 应用/基础设施
-     🟢 application(3328)     🟡 editor-app(入口+EditorRenderPath, app 侧 641)
+     🟢 application(3328)     🟡 editor-app(入口+EditorRenderPath, app 侧 691)
      🔵 networking(547)       🟢 tools: asset_importer / asset_database / asset_manifest_io
      🔴 localization          🔴 debugging
 
 L11 编辑器
-     🔵 imgui-backend(2138)   🔵 editor-framework(201)
-     🔵 editor-panels(246)    🔵 editor-ui(274)   🔵 editor-widgets(21)
+     🔵 imgui-backend(2138)   🔵 editor-framework(216)
+     🔵 editor-panels(395)    🔵 editor-ui(449)   🔵 editor-widgets(21)
      🔴 sequencer
 
 L10 蓝图/材质编辑器
@@ -108,18 +108,18 @@ L0 平台
 | **post-processing** | 🟡 v0 | 389 | `unit/rendering` | Reinhard tonemap pass、ViewportColor/editor path 使用 | 无 bloom、SSAO、TAA |
 | **frame-graph** | 🟡 v0 | 362 | `unit/rendering` | pass 注册、名称/依赖校验、顺序执行 | 无自动 barrier、aliasing、pass 剔除 |
 | **gpu-resource-bridge** | 🟡 v0 | 305 | `unit/rendering` | CPU resource 到 GPU resource 的 typed bridge 基础 | 功能有限，依赖后续 GPU upload/resource async |
-| **camera** | 🟡 v0 | 301 | `unit/camera` | CameraComponent、ProjectionType enum reflection、CameraSystem | 无 camera stack、render target binding、viewport policy |
+| **camera** | 🟡 v0 | 313 | `unit/camera` | CameraComponent、ProjectionType enum reflection、CameraSystem、editor mutable accessor 注册 | 无 camera stack、render target binding、viewport policy |
 | **gpu-upload** | 🟡 v0 | 298 | `unit/rendering` | CPU->GPU buffer/texture upload glue | 同步上传；无 staging ring |
-| **editor-ui** | 🔵 | 274 | `unit/editor_ui` | 只读 PropertyRenderer，支持标量/vector/enum 展示 | 不写回，不保存，不含 ECS/Scene 依赖 |
-| **editor-panels** | 🔵 | 246 | `unit/editor_panels` | Hierarchy + Inspector 面板，选中实体后经 registry 取 reflected components | Inspector 只读；无 undo/redo、dirty、scene save |
-| **editor-framework** | 🔵 | 201 | `unit/editor_framework` | ViewportPanel、EditorReflectionContext owning TypeRegistry + ComponentInspectorRegistry | 仅 editor v0 seam；无资产浏览器/编辑器 world |
+| **editor-ui** | 🔵 | 449 | `unit/editor_ui` | PropertyRenderer 支持只读 + callback 可写重载，标量/vector/enum 展示/编辑 | 不直接写 ECS/Scene，不保存，不含 ECS/Scene 依赖 |
+| **editor-panels** | 🔵 | 395 | `unit/editor_panels` | Hierarchy + writeable Inspector；WriteReflectedProperty 写回 ECS、Transform dirty；WriteBinaryFile 保存 IO helper | 无 undo/redo、Gizmo、Asset Browser、多选编辑 |
+| **editor-framework** | 🔵 | 216 | `unit/editor_framework` | ViewportPanel、EditorReflectionContext owning TypeRegistry + read-only/mutable component registries | 仅 editor v0 seam；无资产浏览器/编辑器 world |
 | **editor-widgets** | 🔵 | 21 | 间接覆盖 | editor widget target 骨架 | 目前几乎为空，后续 widget 家 |
 
 **工具与入口（非 engine/LOC 表）**：
 
 - `duct_runtime`：runtime executable。
 - `duct_editor` + `duct_editor_app`：编辑器入口与 L12 装配层，当前能运行 editor render path、DockSpace、
-  Viewport、只读 Hierarchy/Inspector。
+  Viewport、Hierarchy/writeable Inspector，以及 File -> Save 固定路径 scene 写出。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
 
@@ -132,7 +132,7 @@ L0 平台
 | 层 | planned / 未实现 feature |
 |----|--------------------------|
 | L12 | localization、debugging、真实网络 session/server/socket |
-| L11 | sequencer、可写 Inspector、Undo/Redo、资产浏览器、完整 editor world |
+| L11 | sequencer、Undo/Redo、资产浏览器、完整 editor world、file picker/Open/SaveAs/多场景 tab |
 | L10 | blueprint、material-editor |
 | L9 | runtime-ui |
 | L8 | scripting |
@@ -150,7 +150,7 @@ L0 平台
 |------|----------|---------------------|
 | **固定步长 simulation execution domain** | ✅ 已实现：`GameClock` / `FixedStepAccumulator` 已有；`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、simulation `Scheduler` 均已落地；game loop fixed-step 循环驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 测试端到端验证 | 做 physics、gameplay、network N2 replication 前需先引入 `SimulationDomain` 注册机制（PILOT SEAM 注释已标出） |
 | **ECS Scheduler 并行化** | 顺序 scheduler 已落地，access metadata 和 buckets 已有；不调用 JobSystem | 系统数量/成本上来，或 worker-backed ECS execution 成为需求时 |
-| **Editor 写回与保存** | read-only Inspector/Hierarchy 已落地，PropertyInfo::SetValue 与 SceneSerializer 已存在 | 需要调参、保存场景、Undo/Redo、Gizmo 前 |
+| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 mutable registry + PropertyInfo::SetRawValue 写回 ECS；Transform 写回标 dirty；File -> Save 固定写出 `resources/scenes/editor_default.scene` | 推进 Undo/Redo、Gizmo、多场景、file picker/Open/SaveAs 前需扩展为命令/场景资产管理模型 |
 | **Networking replication pilot** | N0+N1 codec/id/loopback/Replicated bit 已落地 | simulation 产生真实 state 后，验证 reflection metadata 是否足够 |
 | **Frame Graph 图编译器** | 仍按顺序执行 | 需要自动 barrier、transient aliasing、多 pass 剔除时 |
 | **GPU memory / descriptor scaling** | Vulkan backend 可用但 descriptor pool、upload path 仍 v0 | 大量资源、bindless、streaming、residency 出现时 |
@@ -160,12 +160,12 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**47,022 LOC**，**336** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**52,141 LOC**，**358** 个 `.h/.cpp` 文件。
+- `engine/` 自写代码：**47,516 LOC**，**342** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**52,700 LOC**，**364** 个 `.h/.cpp` 文件。
 - `engine/` 静态库 target：**22** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。
-- 测试源码文件：**195** 个。
+- 测试源码文件：**198** 个。
 
 ### 怎么自己复核这份报告（PowerShell）
 

@@ -14,22 +14,20 @@ class EditorReflectionContext;
 
 namespace duct::editor {
 
-/// Read-only Inspector panel: for the selected entity, shows each reflected
-/// component it has, drawn through the editor_ui PropertyRenderer.
+/// Inspector panel: for the selected entity, shows each reflected component it
+/// has and routes property edits through the shared writeback helper.
 ///
-/// Component access goes through the EditorReflectionContext's
-/// ComponentInspectorRegistry (type-erased, read-only) — the panel never reads
-/// ECS storage directly and never hardcodes component types. The instance view
-/// returned per component is frame-local and used only within Draw().
+/// Component access goes through EditorReflectionContext's type-erased
+/// registries. The instance view returned per component is frame-local and used
+/// only within Draw().
 class InspectorPanel {
   public:
     /// Draw the "Inspector" window for the current `selection`. Must be called
-    /// inside an active ImGui frame. With no selection, shows a hint. Components
-    /// the entity lacks are skipped; a selected entity with no reflected
-    /// components shows an explicit "no inspectable components" note.
-    auto Draw(const scene::SceneWorld& sceneWorld,
+    /// inside an active ImGui frame. If `sceneModifiedOut` is non-null, it is
+    /// OR-ed with true when a property was successfully written this frame.
+    auto Draw(scene::SceneWorld& sceneWorld,
               const editor_framework::EditorReflectionContext& reflection,
-              const EditorSelection& selection) -> Result<void>;
+              const EditorSelection& selection, bool* sceneModifiedOut = nullptr) -> Result<void>;
 
   private:
     editor_ui::PropertyRenderer renderer_{};

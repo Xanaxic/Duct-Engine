@@ -2,13 +2,15 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/reflection/type_registry.h"
+#include "engine/ecs/component_editor_registry.h"
 #include "engine/ecs/component_inspector_registry.h"
 
 namespace duct::editor_framework {
 
-/// Owns the editor's reflection state for the read-only Inspector: a
-/// core::TypeRegistry (component + enum metadata) and an
-/// ecs::ComponentInspectorRegistry (type-erased read-only accessors).
+/// Owns the editor's reflection state for Inspector display and writeback:
+/// a core::TypeRegistry (component + enum metadata), an
+/// ecs::ComponentInspectorRegistry (type-erased read-only accessors), and an
+/// ecs::ComponentEditorRegistry (type-erased mutable accessors).
 ///
 /// This is the single long-lived owner created once at editor startup — NOT a
 /// global/static singleton, and never rebuilt per frame. Construction registers
@@ -39,6 +41,13 @@ class EditorReflectionContext {
         return inspectorRegistry_;
     }
 
+    [[nodiscard]] auto Editors() noexcept -> ecs::ComponentEditorRegistry& {
+        return editorRegistry_;
+    }
+    [[nodiscard]] auto Editors() const noexcept -> const ecs::ComponentEditorRegistry& {
+        return editorRegistry_;
+    }
+
   private:
     EditorReflectionContext() = default;
 
@@ -47,6 +56,7 @@ class EditorReflectionContext {
 
     core::TypeRegistry typeRegistry_{};
     ecs::ComponentInspectorRegistry inspectorRegistry_{};
+    ecs::ComponentEditorRegistry editorRegistry_{};
 };
 
 } // namespace duct::editor_framework

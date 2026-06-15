@@ -19,11 +19,14 @@ standards:
 
 ## 职责
 
-跨领域编辑器基础设施：面板注册、撤销/重做栈、
-编辑器事件总线、选中上下文。
-对 ECS、Scene 和 Resource 拥有读访问权。
+跨领域编辑器基础设施：Viewport 面板、反射上下文、选中上下文，以及后续面板注册、撤销/重做栈、
+编辑器事件总线。
+通过显式 registry 对 ECS/Scene 进行反射读写访问。
 不依赖 `duct_application`（L12）。
 
-## E0 状态
+## 当前 v0
 
-骨架占位。无实现。
+- `ViewportPanel` 显示 editor app 注册的 ViewportColor `UiTextureId`，并把面板尺寸反馈给 render path。
+- `EditorReflectionContext` owning `TypeRegistry`、`ComponentInspectorRegistry` 和
+  `ComponentEditorRegistry`，启动时注册 Transform 与 CameraComponent 反射/访问器。
+- 仍不依赖 `duct_application`；Application/RenderPath 接线只属于 `editor-app`。

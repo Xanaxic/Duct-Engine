@@ -1,6 +1,7 @@
 #include "engine/camera/camera_component.h"
 
 #include "engine/core/reflection/type_registry.h"
+#include "engine/ecs/component_editor_registry.h"
 #include "engine/ecs/component_inspector_registry.h"
 #include "engine/serialization/reflection_registry.h"
 
@@ -13,8 +14,8 @@ namespace duct::camera {
 
 DUCT_REFLECT_BEGIN_STABLE(duct::camera::CameraComponent, "duct::camera::CameraComponent")
 DUCT_REGISTER_ENUM_BEGIN(duct::camera::ProjectionType, "duct::camera::ProjectionType")
-    DUCT_ENUM_VALUE(duct::camera::ProjectionType, Perspective)
-    DUCT_ENUM_VALUE(duct::camera::ProjectionType, Orthographic)
+DUCT_ENUM_VALUE(duct::camera::ProjectionType, Perspective)
+DUCT_ENUM_VALUE(duct::camera::ProjectionType, Orthographic)
 DUCT_REGISTER_ENUM_END(registry);
 DUCT_ENUM_PROPERTY(projection, "Projection", "duct::camera::ProjectionType")
 DUCT_PROPERTY(fovY, "FOV Y")
@@ -28,7 +29,8 @@ DUCT_REFLECT_END()
 namespace duct::camera {
 
 auto RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
-                              duct::ecs::ComponentInspectorRegistry& inspectorRegistry)
+                              duct::ecs::ComponentInspectorRegistry& inspectorRegistry,
+                              duct::ecs::ComponentEditorRegistry& editorRegistry)
     -> duct::Result<void> {
     // 1. Reflection metadata (component + ProjectionType enum). Idempotent: the
     //    macro returns Ok if the type is already registered with the same name.
@@ -43,6 +45,14 @@ auto RegisterCameraReflection(duct::core::TypeRegistry& typeRegistry,
         inspectorRegistry.RegisterComponent<CameraComponent>(CameraComponent::StaticTypeHash());
     if (accessorResult.IsErr() && accessorResult.GetError() != duct::ErrorCode::AlreadyExists) {
         return accessorResult;
+    }
+
+    // 3. Mutable editor accessor for the explicit inspector writeback path.
+    auto editorAccessorResult =
+        editorRegistry.RegisterComponent<CameraComponent>(CameraComponent::StaticTypeHash());
+    if (editorAccessorResult.IsErr() &&
+        editorAccessorResult.GetError() != duct::ErrorCode::AlreadyExists) {
+        return editorAccessorResult;
     }
 
     return duct::Result<void>::Ok();

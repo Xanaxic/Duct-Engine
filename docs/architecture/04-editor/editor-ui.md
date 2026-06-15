@@ -19,7 +19,8 @@ standards:
 
 ## 职责
 
-布局管理与 UI 组合助手：DockSpace、工具栏、菜单栏。
+布局管理与 UI 组合助手，以及反射属性绘制基础。`PropertyRenderer` 可用只读重载显示反射字段，也可用
+可写重载把 ImGui widget 的变更通过 callback 上报给上层。
 不直接访问引擎 Application 状态。
 
 ## 约束
@@ -28,6 +29,9 @@ standards:
 - 禁止包含 `engine/ecs/`、`engine/scene/` 头文件
 - 禁止包含 `engine/rendering/vulkan/` 头文件
 
-## E0 状态
+## 当前 v0
 
-骨架占位。无实现。
+- `PropertyRenderer` 支持 bool / int32 / float32 / float3 / enum 的只读显示与可写控件路径。
+- 可写重载只负责 UI buffer 和 `PropertyWriteCallback` 调用；实际写存储、dirty side effect 和错误策略由
+  editor panels / scene 层承担。
+- `duct_editor_ui` 仍不得依赖 ECS、Scene、Application 或 Vulkan backend。
