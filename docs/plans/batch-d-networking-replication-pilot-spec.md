@@ -1,0 +1,238 @@
+# Batch D — N2 网络复制试点（设计 spec）
+
+> **面向 agent 执行者：** 本文件当前是 **设计阶段 spec**（目标 / 架构 / 设计决策 / 范围 / 接缝）。
+> 经 owner 审核后，由 `superpowers:writing-plans` 在 **同一文件** 内展开为逐 Task/Step/代码的可执行计划
+> （与 [`batch-b-editor-writeback-and-scene-save-spec.md`](batch-b-editor-writeback-and-scene-save-spec.md) 同形）。
+>
+> **本 spec 是 [`batch-a-dual-execution-domains-spec.md`](batch-a-dual-execution-domains-spec.md) 路线图中 "D" 条目的完整设计版本。**
+> A（双执行域）是它的前置——本计划假设 A 已落地（simulation 域写入权威 `Transform`，game loop 每固定步递增
+> `SimulationStep.tick`）。执行序列为 A → B → **D** → C。
+
+**目标：** 证明「从反射 `Replicated` 元数据派生复制 schema → 在 host 世界捕获快照 → 经 packet codec 编码 →
+通过 loopback transport 传输 → 在 client 世界解码并 apply（含身份重对账 + dirty 协议）」这条端到端回路。
+验收：host 的 `VelocityIntegrator` 推进一个实体的 `Transform`，经复制后 **client 世界的 `LocalToWorld`
+反映出相同位移**。这同时复证了 A 的 dirty 协议在 client 侧也成立。
+
+**这是 pilot，不是完整 replication 系统**（路线图原话：「经 loopback 将单个 POD 组件 host→client 同步，
+证明元数据足够」）。范围严格收敛见 §范围外。
+
+**技术栈：** C++20、EnTT-backed ECS（`duct::ecs`）、反射（`duct::core` reflection）、`duct_networking`
+（loopback transport + packet codec + 强类型 net-id）、gtest（`duct_add_gtest`）、CMake。构建/测试经
+`tools/run_with_watchdog.ps1` + `tools/with_msvc_env.ps1`（本地 agent 验证用 NMake preset）。
+
+---
+
+## 架构
+
+**新增一个更高层模块 `engine/replication/`（CMake target `duct_replication`）。** 这是本计划最重的一笔结构决策，
+理由是 **层级铁律**（AGENTS.md 非协商规则 2：永不引入反向依赖）：
+
+- `duct_networking` 现状是纯低层库，**仅依赖 `duct_core`**（核实：`engine/networking/CMakeLists.txt:17`）。
+- 复制逻辑必须读 **反射元数据**（`duct_core` 的 `TypeRegistry`）、迭代 **`ecs::World`**、调用
+  **`SceneWorld::FindBySceneId`** 与 **`scene::MarkTransformDirty`**（`duct_scene`）。
+- 若把这些塞进 `duct_networking`，networking 就被迫依赖 scene/ecs —— **反向依赖，违规**。
+
+因此复制是一个 **严格位于 networking/scene/ecs/core 之上** 的新模块：
+
+```
+duct_core   ──┐
+duct_ecs    ──┤
+duct_scene  ──┼──▶  duct_replication   （新模块，本计划创建）
+duct_networking ┘
+```
+
+`duct_replication` 依赖 `duct_networking + duct_scene + duct_ecs + duct_core`，**无反向边、无新的反向依赖**。
+`duct_networking` 一行不改，保持纯低层。
+
+> **代价（owner 已确认「哪怕现在麻烦点」）：** 这是 batch-a/batch-b 都刻意避免的 **新 archmap 模块节点**。
+> 需要新建一份架构文档 `docs/architecture/.../replication.md`（模板：职责 → 依赖 → 模块划分 → 接口 → 设计决策，
+> 带 archmap front-matter），并跑完整 archmap 流程（`archmap check` → `generate` → `check --generated` →
+> `pytest tools/archmap/tests`）。这步 **明确列入计划**，不省。
+
+## 组件（每个都是独立可测单元）
+
+| 单元 | 文件 | 职责 | 依赖 |
+|------|------|------|------|
+| 复制 schema | `replication_schema.{h,cpp}` | 从 `TypeRegistry` 派生：对每个组件类型，筛出 `HasHint(Replicated)` 的属性，按声明序记录 `(offset, size, PropertyType, typeHash)`。**此结构是进程内存态**，供 capture/apply 本地用 `offset/size` 读写组件 —— `offset` **不上 wire**（见决策 8）。host/client 各自从自己的反射构造，因同源同序而一致。**永不硬编码组件列表**（项目规则）。 | `duct_core` |
+| 值 codec | `replication_value_codec.{h,cpp}` | 输入是 `(PropertyType, 原始字节缓冲)`，**不直接碰组件**：capture 先用 `PropertyInfo::CopyValue` 把属性拷进 `prop.size` 字节缓冲，codec 再按 `PropertyType` 把缓冲 **重新解释并 LE 编码**（`Float3` = 3×`WriteF32`，`Quat` = 4×`WriteF32`）。decode 反之，产出 `prop.size` 字节缓冲交 `SetRawValue`。未支持类型 **显式返 `Err`** —— 不裸 `memcpy` 组件、不靠端序假设、无 silent fallback。 | `duct_core`、`duct_networking` |
+| 快照 | `snapshot.{h,cpp}` | `EncodeSnapshot` / `DecodeSnapshot`：`tick` + 实体列表（按 `NetworkEntityId`）+ 每实体的组件值。wire 只带 `typeHash` + 值字节，**不带属性名/offset/size**（两端从各自反射取同序 schema，见决策 8）。 | 上两者 |
+| 身份重对账 | `replication_id_map.{h,cpp}` | `NetworkEntityId ↔ EntityHandle` 双向映射 + host 侧 `NetworkEntityId` 分配器。**不持 `SceneEntityId`**：sceneId 仅在 announce 时一次性经 `FindBySceneId` 解析为本地 `EntityHandle` 后即建立 net-id↔handle 映射，map 本身只存这一对（决策 7）。 | `duct_ecs`、`duct_networking` |
+| 捕获 | `capture.{h,cpp}` | `CaptureSnapshot(world, schema, idMap) -> bytes`：host 侧读权威状态。 | schema、snapshot、id_map、`duct_scene` |
+| 应用 | `apply.{h,cpp}` | `ApplySnapshot(bytes, clientWorld, schema, idMap) -> Result<void>`：client 侧解码 → IdMap 解析本地 handle → `SetRawValue` → Transform 则 `MarkTransformDirty`。 | 同上 |
+
+> **故意用自由函数，而非 `ecs::System` 子类。** 逻辑纯、好单测；日后 `SimulationDomain` 落地时用一层薄
+> `System`（`DeclareAccess` + `OnUpdate` 调用这些自由函数）包起来即可。见 §未来接缝。
+
+## 数据流（端到端）
+
+```dot
+digraph replication_pilot {
+    rankdir=TB;
+    "host SceneWorld" [shape=box];
+    "VelocityIntegrator 推进 Transform" [shape=box];
+    "CaptureSnapshot\n(schema 筛 position+rotation)" [shape=box];
+    "EncodeSnapshot -> bytes" [shape=box];
+    "LoopbackTransport.Send" [shape=box];
+    "LoopbackTransport.Poll" [shape=box];
+    "ApplySnapshot\n解码 -> IdMap 解析 handle\n-> SetRawValue -> MarkTransformDirty" [shape=box];
+    "client ComputeWorldTransforms" [shape=box];
+    "client LocalToWorld 反映 host 位移\n(验收断言)" [shape=doublecircle];
+
+    "host SceneWorld" -> "VelocityIntegrator 推进 Transform";
+    "VelocityIntegrator 推进 Transform" -> "CaptureSnapshot\n(schema 筛 position+rotation)";
+    "CaptureSnapshot\n(schema 筛 position+rotation)" -> "EncodeSnapshot -> bytes";
+    "EncodeSnapshot -> bytes" -> "LoopbackTransport.Send";
+    "LoopbackTransport.Send" -> "LoopbackTransport.Poll";
+    "LoopbackTransport.Poll" -> "ApplySnapshot\n解码 -> IdMap 解析 handle\n-> SetRawValue -> MarkTransformDirty";
+    "ApplySnapshot\n解码 -> IdMap 解析 handle\n-> SetRawValue -> MarkTransformDirty" -> "client ComputeWorldTransforms";
+    "client ComputeWorldTransforms" -> "client LocalToWorld 反映 host 位移\n(验收断言)";
+}
+```
+
+host 与 client 是 **两个独立的 `ecs::World` / `SceneWorld`**（同进程、loopback 连接），由集成测试装置分别扮演。
+最终断言：client 跑一次 `ComputeWorldTransforms` 后，其 `LocalToWorld` 平移列等于 host 推进后的 position。
+
+---
+
+## 设计决策（开始前必读）
+
+> 这些决策基于 **2026-06-16 逐行读源码核实** 的事实，不从路线图笔记推断。路线图笔记（2026-06-15，
+> 见 batch-a spec §D）有 4 处已漂移，下面 §与路线图笔记的偏差 逐条列出修正。
+
+1. **跑在自包含 host↔client 测试装置里，不接入 live game-loop。** 真实复制单元全部建在 `engine/replication/`
+   （独立拥有、可单测、可被未来 `SimulationDomain` 接管）。测试装置（集成测试）建两个 `ecs::World`/`SceneWorld` +
+   一个真实 `LoopbackTransport`，分别扮演 host/client，证明整条回路。**理由：** 选「硬编码进 `ApplicationRuntimeState`」
+   会撞 A 留下的 PILOT SEAM 警告（`engine/application/internal/application_internal.h:49-52` 明文：future
+   replication systems 应经 `SimulationDomain/SimulationSystemRegistrar` 注册），而该抽象 **至今不存在**（核实：
+   仅警告注释，无代码）。建测试装置既不违反接缝、又能在 CI 无 GPU 复现，是符合长期计划的工业化选择。
+
+2. **复制 schema 必须从反射派生，永不硬编码组件列表。** 这是 AGENTS.md 非协商规则 4 + 路线图对 D 的硬约束。
+   schema 构造遍历 `ComponentTypeDesc::properties`（`type_registry.h:153`），筛 `prop.HasHint(Replicated)`
+   （`type_registry.cpp:123-125`），按声明序记录。host 与 client 用 **同一份 schema 构造逻辑**，对 **同一个
+   `TypeRegistry`**（两端各自注册相同组件类型）派生出同序 schema —— wire 上只需带 `typeHash`，属性的
+   offset/size/type 两端各自从反射查。
+
+3. **必须新增 `DUCT_PROPERTY_REPLICATED` 宏，并真标注 Transform。** 核实：`PropertyHints::Replicated = 1<<8`
+   **已定义**（`type_registry.h:62`），但 **无便捷宏**（`reflection_macros.h` 只有通用 `DUCT_PROPERTY_WITH_HINTS`），
+   且 **零组件使用它**（Transform 的 3 个属性全是裸 `DUCT_PROPERTY`，`transform.cpp:1-7`）。路线图笔记称
+   「D 直接读取它，无需再落地该位」——**半对**：位存在，但 D 必须补上「component author 能真正标注」这一环。
+   本计划加 `DUCT_PROPERTY_REPLICATED(field, display)`（委托 `_WITH_HINTS` 传 `Replicated`），并把 Transform 的
+   **position + rotation** 标 Replicated，**scale 不标**。
+
+4. **复制 position + rotation，不复制 scale。** 让测试能断言「schema 含 position/rotation、**不含** scale」——
+   证明的是 **元数据驱动的筛选**，而非「全字段无脑发」。也更贴近真实引擎（scale 极少逐帧复制）。
+
+5. **值 codec 显式覆盖每个 PropertyType，未支持类型返 `Err`。** `Float3` 编码为 3 个连续 `WriteF32`，`Quat` 为
+   4 个 `WriteF32`（核实 `PacketWriter` 有 `WriteF32/F64`、`packet_writer.h:35-46`）。**绝不** 对组件做裸 `memcpy`
+   或假设内存布局即 wire 布局 —— 那会把 host 的 padding/端序泄漏上线。本试点只需支持 `Float3` 与 `Quat`
+   （Transform 所需）；其余 `PropertyType` 在 codec 里 **显式 `Err(InvalidData)`**，禁止 silent fallback。
+
+6. **client 侧 apply 后必须 `MarkTransformDirty`。** 与 A 的接合点。核实 `ComputeWorldTransforms` 只重刷
+   `TransformDirtyQueue` 里排队的实体（A spec 设计决策 2）。client 用 `SetRawValue` 写完 Transform 后，**必须** 调
+   `scene::MarkTransformDirty(clientWorld, handle)`（`transform_dirty.h:24`，单一事实源），否则位移到不了
+   `LocalToWorld`。这正是验收断言要守的隐藏路径。
+
+7. **身份三角：`NetworkEntityId`（wire）↔ `SceneEntityId`（persistent）↔ `EntityHandle`（本地 runtime）。**
+   核实三者都是 **互不可换的强类型**（`network_ids.h:82`、`scene_entity_id.h`、`entity_handle.h`）。
+   `NetworkEntityId` 是 session 作用域，**永不替代 `SceneEntityId`**（项目规则）。`ReplicationIdMap` 持
+   `NetworkEntityId ↔ EntityHandle` 双向映射；host 侧含一个从 1 起、0 保留为 invalid 的 `NetworkEntityId` 分配器
+   （`kInvalidNetworkEntityId`，`network_ids.h:86`）。
+
+8. **wire 格式契约：只传 `typeHash` + 值字节，schema 元数据（offset/size/属性名）永不上 wire。** 这是「schema 从
+   反射派生」的直接推论，也是消除「offset 到底传不传」歧义的明确裁定：`replication_schema` 结构在 **进程内存** 里
+   记 `offset/size`（capture 用 `CopyValue` 按 offset 读、apply 用 `SetRawValue` 按 offset 写），但 **这些 offset
+   只对本进程的内存布局有效**，host 与 client 的布局不保证一致（编译器/padding 差异），所以 **绝不能上 wire**。
+   wire 上每个组件只带 `typeHash`（定位类型）+ 按 schema 顺序排列的值字节流。两端各自从 **自己的反射** 重建
+   schema，因同源（相同组件类型 + 相同 `Replicated` 标注 + 声明序）而得到 **同序** 的属性列表，从而对齐值字节。
+   值的宽度由 `PropertyType` 经 codec 决定（`Float3`=12 字节、`Quat`=16 字节），**不依赖** `prop.size`（后者是
+   本地内存尺寸，可能含 padding）。
+
+## 范围：仅更新 + 一次性 announce（不做 spawn/despawn）
+
+host 与 client 各自 **已持有** SceneEntityId 已匹配的实体（测试装置在两端用 `CreateEntityWithId(同一 sceneId)`
+建好）。复制分两阶段：
+
+- **一次性 announce**（连接建立时）：host 为每个被复制实体分配 `NetworkEntityId`，发 `(NetworkEntityId, SceneEntityId)`
+  对；client 用 **现有** `SceneWorld::FindBySceneId(sceneId)`（`scene_world.h:44`）解析出本地 `EntityHandle`，
+  在 `ReplicationIdMap` 建立 `NetworkEntityId → EntityHandle` 映射。
+- **每 tick 更新**：host 捕获快照（仅被复制属性值，按 `NetworkEntityId` 索引），client 解码后经 IdMap 解析
+  本地 handle 并 apply。
+
+这 **仍完整证明** 了三角重对账 + schema 派生 + 快照/编码/apply 回路。它 **不** 包含 client 侧实体的创建/销毁。
+
+### spawn/despawn 接缝（本计划不建，但定调以免日后重写）
+
+owner 要求「别埋坑、后期好维护」。关键认识：**埋坑的不是"少做 spawn"，而是"单元建得脏、日后加 spawn 得重写"。**
+本计划的一次性 announce 机制，**正是 spawn 包的子集**。日后加 spawn/despawn 是 **纯追加**，下表逐项列出增量，
+确保下一个 agent 一眼看到怎么接、不踩雷：
+
+| 单元 | 本试点（update-only） | 加 spawn/despawn 时的增量 |
+|------|----------------------|--------------------------|
+| `NetworkEntityId` 分配器 | announce 时一次性分配 | 改为 per-spawn 调用 **同一个** 分配器 —— 接口不变 |
+| `ReplicationIdMap`（双向） | 必建（本计划核心） | **不变** —— spawn 只是多调一次 `Insert` |
+| client 取本地 handle | `FindBySceneId`（现有） | 加一个「缺失则 `CreateEntityWithId` 创建」分支 |
+| spawn 包类型 | — | 纯新增（announce 包已是其形状：`NetworkEntityId + SceneEntityId`） |
+| despawn 包类型 | — | 纯新增一个包类型 + client 调 `DestroyEntity` |
+| 快照格式 | tick + 实体列表 + 值 | **不变** —— spawn/despawn 是独立的控制消息，不污染快照 |
+
+前提是上述单元都建到工业标准（见 §架构「组件」的单元边界与独立单测）。「现在麻烦点」花在 **单元质量**
+上，不是花在往试点里硬塞超范围功能（那反而违背 YAGNI 与当前 preserve & harden 阶段）。
+
+## 范围外（不要构建）
+
+- **会话 / 连接协商 / 角色状态机。** 测试装置显式扮演 host/client 两端，与 `duct_networking` 自身的延迟一致
+  （核实：networking 无 session/peer/role 概念，是有意延迟）。
+- **delta / 变更检测。** 路线图笔记把它列为「must-build」——本计划判定 **超范围**，试点做 **全量快照**（每 tick
+  发全部被复制属性）。变更检测是后续 batch。
+- **client → host 方向、prediction、interpolation、lag compensation。** 单向 host→client。A 已产出
+  `SimulationStep.interpolationAlpha` 的生产者但无消费者；本计划同样不消费 alpha。
+- **真实 socket transport（UDP/ENet/...）。** 只用现成 `LoopbackTransport`。
+- **wire format 与磁盘 v4 序列化耦合。** codec **独立于** 反射持久化序列化（设计如此）。`NetworkEntityId`
+  为 session 作用域，永不写盘、永不替代 `SceneEntityId`。
+- **多组件类型。** 试点只复制 `Transform`。schema/codec 写成 **泛型**（按反射驱动），但只验证 Transform 这一条。
+
+## 错误处理（禁止 silent fallback）
+
+全程 `Result<T>`，与项目惯例一致。每条失败路径显式上抛、不静默吞：
+
+- 未知 `typeHash`（client 收到 host 有、client 反射没有的类型）→ `Err(InvalidData)`。
+- 未支持的 `PropertyType`（codec 未覆盖）→ `Err(InvalidData)`。
+- `ReplicationIdMap` 缺失映射（收到未 announce 的 `NetworkEntityId`）→ `Err(EntityNotFound)`。
+- 截断 / 越界的 packet（`PacketReader` 事务性读已保证 cursor 不动）→ `Err` 上抛。
+- `SetRawValue` / `MarkTransformDirty` 失败 → `Err` 上抛（apply 中途失败立即停止，不继续 apply 后续实体）。
+
+## 测试
+
+- **每个单元独立单测**（`tests/unit/replication/`）：schema 派生（筛 Replicated、按序、含 position/rotation 不含
+  scale）、值 codec（`Float3`/`Quat` 往返 + 未支持类型返 Err + golden LE 字节）、snapshot 编解码往返、
+  `ReplicationIdMap` 双向 + 分配器 + 缺失映射返 Err。
+- **一条端到端集成测试**（`tests/integration/replication/`）：建 host+client 两个世界 + 真实 `LoopbackTransport`，
+  host `VelocityIntegrator` 推进一个实体 → 捕获/编码/send → client poll/解码/apply → client 跑
+  `ComputeWorldTransforms` → 断言 client `LocalToWorld` 平移列 == host 位移。无需 GPU/窗口。
+- ImGui / GPU 输入注入不涉及（本计划纯逻辑）。
+
+## 未来接缝（不建，定调）
+
+1. **`SimulationDomain` / `SimulationSystemRegistrar`**（A 已留警告、未建）：日后落地时，复制的 capture/apply
+   自由函数用薄 `ecs::System`（`DeclareAccess` 声明读 Transform + 写 TransformDirtyQueue；`OnUpdate` 调自由函数）
+   包一层，注册进 simulation domain。本计划的自由函数签名为此预留（取 `World&`/`SceneWorld&`，不依赖任何 app 状态）。
+2. **spawn/despawn**：见上方接缝表。
+3. **delta 压缩 / 多组件 / 真实 transport / 双向**：各为独立后续 batch，本计划的泛型 schema/codec 边界为其预留。
+
+## 文档同步（强制）
+
+- **新建架构文档**：`docs/architecture/` 下为 `duct_replication` 新建模块文档（职责→依赖→模块划分→接口→设计决策，
+  带 archmap front-matter），跑完整 archmap 流程（`archmap check` → `generate` → `check --generated` →
+  `pytest tools/archmap/tests`，并重生成 `MAP.md` / `architecture.json` / `module-registry.md`）。**这是本计划
+  与 batch-a/b 的关键不同 —— 它引入新模块节点，必须走 archmap。**
+- **更新现实文档**：`CODEBASE_REALITY.md` / `IMPLEMENTATION_STATUS.md` 中 networking 相关条目（当前述「standalone
+  island、未接入」）更新为「replication 试点已消费，端到端回路已验证」。
+
+## 与路线图笔记的偏差（2026-06-16 核实修正）
+
+| 路线图笔记（2026-06-15） | 核实结果 | 处理 |
+|---|---|---|
+| networking 「28 个测试」 | 实为 **25** | 仅记录，无影响 |
+| 「`Replicated` 位已存在，D 直接读取，无需再落地该位」 | 位存在但 **无便捷宏 + 零组件使用** | D 补 `DUCT_PROPERTY_REPLICATED` + 标注 Transform（设计决策 3） |
+| 「schedule 中的 replication 阶段」「snapshot 捕获、diff/变更检测」 | `SimulationDomain` 不存在；diff 超范围 | 走测试装置（决策 1）；全量快照不做 diff（范围外） |
+| 隐含「networking 已够、直接接入」 | networking 依赖 `duct_core` only，复制需 scene/ecs | 新建 `duct_replication` 高层模块，避免反向依赖（架构） |
