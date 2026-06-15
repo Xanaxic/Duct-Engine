@@ -56,6 +56,7 @@ duct_networking ┘
 | 复制 schema | `replication_schema.{h,cpp}` | 对每个**显式注册**的组件类型（见决策 9），从反射筛出 `HasHint(Replicated)` 的属性，按 `ComponentTypeDesc::properties` 的稳定顺序（当前反射宏按 `offset` 排序，见决策 2）记录 `(offset, size, PropertyType, typeHash)`。**此结构是进程内存态**，供 capture/apply 本地用 `offset/size` 读写组件 —— `offset` **不上 wire**（见决策 8）。host/client 各自从自己的反射构造，因同源同序而一致。schema **不**扫描整个 `TypeRegistry` 自动发现类型；构建期含审计（决策 9）。**永不硬编码组件列表**（项目规则）。 | `duct_core` |
 | 值 codec | `replication_value_codec.{h,cpp}` | 输入是 `(PropertyType, 原始字节缓冲)`，**不直接碰组件**：capture 先用 `PropertyInfo::CopyValue` 把属性拷进 `prop.size` 字节缓冲，codec 再按 `PropertyType` 把缓冲 **重新解释并 LE 编码**（`Float3` = 3×`WriteF32`，`Quat` = 4×`WriteF32`）。decode 反之，产出 `prop.size` 字节缓冲交 `SetRawValue`。未支持类型 **显式返 `Err`** —— 不裸 `memcpy` 组件、不靠端序假设、无 silent fallback。 | `duct_core`、`duct_networking` |
 | 快照 | `snapshot.{h,cpp}` | `EncodeSnapshot` / `DecodeSnapshot`，wire layout（决策 10/11）：header（`packetKind` + `replicationWireVersion`）→ `tick` → 实体数 → 每实体（`NetworkEntityId` + 组件数 + 每组件块）。每个**组件块** = `typeHash` + `schemaHash` + `payloadByteCount` + 值字节流。wire **不带**属性名/offset/size（两端从各自反射取同序 schema，见决策 8）。decode 错误路径：未知 `typeHash` / 本地无 schema → `Err`；`schemaHash` 不匹配 → `Err`；整包读完 `AtEnd()` 为假 → `Err`。 | 上两者 |
+| announce | `announce.{h,cpp}` | `EncodeAnnounce` / `DecodeAnnounce` / `ApplyAnnounce`：连接建立时 host→client 的身份重对账控制消息（决策 12）。wire layout：header（`packetKind=Announce` + `replicationWireVersion`）→ 条目数 → 每条 `(NetworkEntityId, SceneEntityId)`。`ApplyAnnounce(bytes, clientSceneWorld, idMap)`：client 对每条用 `FindBySceneId(sceneId)` 解析本地 `EntityHandle`，写入 `idMap`。错误路径：错 `packetKind`/`wireVersion` → `Err`；未知 `SceneEntityId`（client 无此实体）→ `Err(EntityNotFound)`；trailing bytes（`AtEnd()` 假）→ `Err`。 | snapshot（复用 header/codec）、id_map、`duct_scene` |
 | 身份重对账 | `replication_id_map.{h,cpp}` | `NetworkEntityId ↔ EntityHandle` 双向映射 + host 侧 `NetworkEntityId` 分配器。**不持 `SceneEntityId`**：sceneId 仅在 announce 时一次性经 `FindBySceneId` 解析为本地 `EntityHandle` 后即建立 net-id↔handle 映射，map 本身只存这一对（决策 7）。 | `duct_ecs`、`duct_networking` |
 | 捕获 | `capture.{h,cpp}` | `CaptureSnapshot(world, componentSet, idMap) -> bytes`：host 侧读权威状态。**经 `ReplicationComponentSet`（决策 9 的领域门面，内部复用 batch B registry）按 `typeHash` 取组件 `const void*`**，再按 schema 用 `CopyValue` 读属性字节。**不**裸接 editor registry。 | schema、snapshot、id_map、`duct_ecs`、`duct_scene` |
 | 应用 | `apply.{h,cpp}` | `ApplySnapshot(bytes, clientWorld, componentSet, idMap) -> Result<void>`：client 侧解码 → IdMap 解析本地 handle → **经 `ReplicationComponentSet`（决策 9）按 `typeHash` 取组件 `void*`** → `SetRawValue` → Transform 则 `MarkTransformDirty`。**不**裸接 editor registry。 | schema、snapshot、id_map、`duct_ecs`、`duct_scene` |
@@ -68,6 +69,8 @@ duct_networking ┘
 ```dot
 digraph replication_pilot {
     rankdir=TB;
+    "host: 分配 NetworkEntityId\nEncodeAnnounce -> Send" [shape=box];
+    "client: Poll -> ApplyAnnounce\nFindBySceneId -> 填 IdMap" [shape=box];
     "host SceneWorld" [shape=box];
     "VelocityIntegrator 推进 Transform" [shape=box];
     "CaptureSnapshot\n(schema 筛 position+rotation)" [shape=box];
@@ -78,6 +81,11 @@ digraph replication_pilot {
     "client ComputeWorldTransforms" [shape=box];
     "client LocalToWorld 反映 host 位移\n(验收断言)" [shape=doublecircle];
 
+    // 阶段 1：一次性 announce（经 wire 重对账身份，必须先于 snapshot）
+    "host: 分配 NetworkEntityId\nEncodeAnnounce -> Send" -> "client: Poll -> ApplyAnnounce\nFindBySceneId -> 填 IdMap";
+    "client: Poll -> ApplyAnnounce\nFindBySceneId -> 填 IdMap" -> "host SceneWorld";
+
+    // 阶段 2：每 tick 更新
     "host SceneWorld" -> "VelocityIntegrator 推进 Transform";
     "VelocityIntegrator 推进 Transform" -> "CaptureSnapshot\n(schema 筛 position+rotation)";
     "CaptureSnapshot\n(schema 筛 position+rotation)" -> "EncodeSnapshot -> bytes";
@@ -190,6 +198,23 @@ host 与 client 是 **两个独立的 `ecs::World` / `SceneWorld`**（同进程�
     **绝不**含 `offset`/`size`（本地内存量，决策 8）。测试硬覆盖：**两个 `Float3` 字段选错、但 PropertyType 序列相同
     → `schemaHash` mismatch → `Err`**，锁死这条 silent-corruption 路径。
 
+12. **announce 是经 wire 验证的可执行单元，不是散文。** 身份重对账（`SceneEntityId → EntityHandle` 经 wire）是 D 的
+    **核心目标**，故必须落成独立单元 `announce.{h,cpp}`（`EncodeAnnounce`/`DecodeAnnounce`/`ApplyAnnounce`，见组件表）
+    **并经 `LoopbackTransport` 真传**，而非让测试手填 `ReplicationIdMap`。reviewer 正确指出：若 announce 只存在于散文、
+    e2e 直接预填 IdMap，则「身份经 wire 重对账」这一核心目标 **从未被证明**（fake coverage）。**硬约束：** 端到端集成
+    测试 **必须先 `Send`/`Poll`/`ApplyAnnounce`**（client 经此填好 IdMap），**再**发 snapshot —— snapshot 的 apply
+    依赖 announce 已建立的映射，缺失映射时 `ApplySnapshot` 返 `Err(EntityNotFound)`（决策 9 错误路径）。announce 复用
+    决策 10 的 header（`packetKind=Announce`）与 packet codec，不另立 wire 机制。
+
+13. **`schemaHash` 算法钉死为 `duct::core::StableTypeHash`（FNV-1a 64-bit），喂 canonical ASCII 串，禁用 `std::hash`。**
+    决策 11 定了 hash 的 **输入字段**，本决策定 **怎么算**，否则执行者可能用 `std::hash` 或随意拼接 —— 二者跨平台/跨运行
+    **不稳定**，schemaHash 会变成隐患而非保护。核实仓库已有 `duct::core::StableTypeHash(std::string_view) -> std::uint64_t`
+    （FNV-1a，`constexpr`，`engine/core/hash/stable_type_hash.h:16`）。**规则：** `schemaHash` 是 `std::uint64_t`，由
+    `StableTypeHash` 对一个 **canonical ASCII 串** 求值；该串按决策 11 的字段顺序拼接，用固定分隔符（如
+    `"<typeHashHex>|<fieldName>:<PropertyTypeInt>:<widthBytes>;..."`），数值一律十六进制/十进制 ASCII（**非** 原始
+    LE 字节，避免端序歧义）。**禁用** `std::hash`、`std::hash` 组合、或任何随实现/运行变化的 hash。**测试：** 一条
+    **golden hash 单测** 固化 Transform（position+rotation）的 schemaHash 期望值，钉死跨平台稳定性 + 防意外格式漂移。
+
 ## 范围：仅更新 + 一次性 announce（不做 spawn/despawn）
 
 host 与 client 各自 **已持有** SceneEntityId 已匹配的实体（测试装置在两端用 `CreateEntityWithId(同一 sceneId)`
@@ -254,11 +279,17 @@ owner 要求「别埋坑、后期好维护」。关键认识：**埋坑的不是
 - **每个单元独立单测**（`tests/unit/replication/`）：schema 派生（筛 Replicated、按 properties 稳定顺序、含
   position/rotation 不含 scale）、**schema 构建审计（有 Replicated 属性但未注册组件 → Err，决策 9）**、值 codec
   （`Float3`/`Quat` 往返 + 未支持类型返 Err + golden LE 字节）、snapshot 编解码往返、**wire header 校验
-  （packetKind/wireVersion/schemaHash 不匹配 → Err；trailing bytes → Err，决策 10）**、`ReplicationIdMap` 双向 +
-  分配器 + 缺失映射返 Err、**capture/apply 经 registry 取未注册 typeHash → Err(ComponentTypeNotFound)**。
-- **一条端到端集成测试**（`tests/integration/replication/`）：建 host+client 两个世界 + 真实 `LoopbackTransport`，
-  host `VelocityIntegrator` 推进一个实体 → 捕获/编码/send → client poll/解码/apply → client 跑
-  `ComputeWorldTransforms` → 断言 client `LocalToWorld` 平移列 == host 位移。无需 GPU/窗口。
+  （packetKind/wireVersion/schemaHash 不匹配 → Err；trailing bytes → Err，决策 10）**、**schemaHash golden 值 +
+  「两 Float3 字段选错但 PropertyType 序列相同 → mismatch」（决策 11/13）**、**announce 编解码往返 + 未知 SceneEntityId
+  → Err(EntityNotFound) + 错 packetKind/version/trailing → Err（决策 12）**、`ReplicationIdMap` 双向 + 分配器 +
+  缺失映射返 Err、**capture/apply 经 `ReplicationComponentSet` 取未注册 typeHash → Err(ComponentTypeNotFound)**。
+- **一条端到端集成测试**（`tests/integration/replication/`）：建 host+client 两个世界 + 真实 `LoopbackTransport`。
+  **阶段 1（announce，必须先做且经 wire）：** host 分配 `NetworkEntityId` → `EncodeAnnounce` → `Send` → client
+  `Poll` → `ApplyAnnounce`（client 经 `FindBySceneId` 填好自己的 `ReplicationIdMap`）。**测试装置严禁手填 IdMap**——
+  client 的映射只能来自经 transport 收到的 announce，否则「身份经 wire 重对账」未被证明（决策 12）。**阶段 2（更新）：**
+  host `VelocityIntegrator` 推进实体 → 捕获/编码/`Send` → client `Poll`/解码/`ApplySnapshot`（用阶段 1 建立的映射）
+  → client 跑 `ComputeWorldTransforms` → 断言 client `LocalToWorld` 平移列 == host 位移。**负向子用例：** 跳过阶段 1
+  直接发 snapshot → `ApplySnapshot` 返 `Err(EntityNotFound)`（证明映射确实来自 announce，而非预填）。无需 GPU/窗口。
 - ImGui / GPU 输入注入不涉及（本计划纯逻辑）。
 
 ## 未来接缝（不建，定调）
