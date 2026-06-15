@@ -1,20 +1,20 @@
-#include "engine/application/game_loop.h"
+#include "engine/application/internal/simulation_step_publish.h"
 
 #include "engine/core/time/simulation_step.h"
 #include "engine/ecs/world.h"
 
 #include <gtest/gtest.h>
 
-using duct::app::game_loop::AcquireSimulationStep;
+using duct::app::AcquireSimulationStep;
 using duct::ecs::World;
 using duct::time::SimulationStep;
 
-// Regression guard for the SimulationStep publish lifecycle in the game loop.
-// World::SetSingleton<T>() assigns a default-constructed T, so publishing dt/tick
-// and the per-frame alpha through separate SetSingleton calls would zero each
-// other. AcquireSimulationStep must get-or-create and let callers mutate fields
-// independently. These tests lock the frame-level contract that the heavy
-// scheduler/integrator wiring in game_loop::Run depends on.
+// Regression guard for the SimulationStep publish lifecycle. World::SetSingleton<T>()
+// assigns a default-constructed T, so publishing dt/tick and the per-frame alpha
+// through separate SetSingleton calls would zero each other. AcquireSimulationStep
+// must get-or-create and let callers mutate fields independently. These tests lock
+// the frame-level contract that the heavy scheduler/integrator wiring in
+// game_loop::Run depends on.
 
 TEST(SimulationStepPublish, FirstAcquireCreatesZeroedSingleton) {
     World world;
