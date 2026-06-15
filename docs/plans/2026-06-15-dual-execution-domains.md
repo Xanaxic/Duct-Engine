@@ -861,6 +861,8 @@ git diff --check
 
 ### B — Inspector 写回 + dirty 跟踪 + scene 保存 *(A 之后做)*
 
+> **已展开为可执行 spec：** [`batch-B-editor-writeback-and-scene-save-spec.md`](batch-B-editor-writeback-and-scene-save-spec.md)（2026-06-15 基于 2026-06-15 代码逐行核实重写，修正了以下笔记中的若干方向性表述——例如写回路径选择新增并行 mutable registry 而非改 const 契约、E4 enum 经核实为纯渲染缺口而非元数据缺口）。
+
 **为何第二：** 杠杆最高。将 reflection 从「显示元数据」变为「修改运行时状态」，并让编辑器编辑进入持久化格式。后续每个系统（camera、light、Transform、未来 physics 参数）都可在 Inspector 中可调、可保存、可回归测试。建立在 A 的真实权威状态之上。
 
 **已存在（勿重建）：** ImGui 已接线；只读 Inspector 渲染 reflected 组件（`engine/ui/editor_panels/inspector_panel.cpp`）；`PropertyInfo::SetValue`/`CanWrite` 可用（`engine/core/reflection/type_registry.h:100-144`）；`SceneSerializer::Save/Load` 为生产级，scene v4（`engine/scene/scene_serializer.h:21-24`）。
