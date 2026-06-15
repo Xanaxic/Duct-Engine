@@ -2,6 +2,7 @@ add_library(duct_scene STATIC
     scene.cpp
     components/transform.h
     components/transform.cpp
+    components/velocity.h
     components/hierarchy.h
     components/light.h
     components/light.cpp
@@ -52,6 +53,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     scene.cpp
     components/transform.h
     components/transform.cpp
+    components/velocity.h
     components/hierarchy.h
     components/light.h
     components/light.cpp

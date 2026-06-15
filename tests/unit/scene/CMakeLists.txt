@@ -46,3 +46,10 @@ duct_add_gtest(duct_test_mesh_renderer_serialization
     duct_scene
     LABELS unit
 )
+
+duct_add_gtest(duct_test_velocity_component
+    SOURCES test_velocity_component.cpp
+    LIBS
+    duct_scene
+    LABELS unit
+)
