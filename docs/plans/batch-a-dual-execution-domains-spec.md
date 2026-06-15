@@ -368,7 +368,7 @@ TEST(MarkTransformDirty, InvalidEntityIsEntityNotFound) {
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ecs/entity.h"
+#include "engine/core/identity/entity_handle.h"
 
 namespace duct::ecs {
 class World;
@@ -827,6 +827,11 @@ TEST(DualDomainHandoff, SimulationMovementReachesRenderWorldMatrix) {
     // Three fixed steps (0.5s each) then one render flush.
     for (int i = 0; i < 3; ++i) {
         ASSERT_TRUE(simScheduler.Execute().IsOk());
+        // Scheduler::Execute() returning Ok is NOT sufficient: the integrator's
+        // dirty-protocol side effect (scene::MarkTransformDirty) is fallible and
+        // its failure surfaces only via LastError() (OnUpdate is nullary). Lock
+        // that hidden path here so a green Execute() can't hide a broken handoff.
+        ASSERT_TRUE(integrator.LastError().IsOk()) << integrator.LastError().GetMessage();
     }
     ASSERT_TRUE(renderScheduler.Execute().IsOk());
 

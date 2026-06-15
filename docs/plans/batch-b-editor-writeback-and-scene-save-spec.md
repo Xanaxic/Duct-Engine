@@ -49,8 +49,8 @@
 | `engine/ui/editor_framework/editor_reflection_context.h` | 修改 | 在 `EditorReflectionContext` 中新增 `ComponentEditorRegistry editorRegistry_` + `Editors()` accessor。 |
 | `engine/ui/editor_framework/editor_reflection_context.cpp` | 修改 | `RegisterBuiltinComponents` 同时向 inspector registry（只读）和 editor registry（mutable）注册 Transform + CameraComponent。 |
 | `tests/unit/editor_framework/test_editor_reflection_context.cpp` | 修改 | 新增：`Editors()` 对 Transform 返回 mutable 指针，写回改了 ECS 存储。 |
-| `engine/ui/editor_panels/property_writeback.h` | 创建 | `WriteReflectedProperty` 自由函数：写回链路单一事实源（`SetRawValue` + 仅 Transform 标 dirty），panel 与单测共用。 |
-| `engine/ui/editor_panels/property_writeback.cpp` | 创建 | `WriteReflectedProperty` 实现。 |
+| `engine/ui/editor_panels/property_writeback.h` | 创建 | `duct::editor` 自由函数：`WriteReflectedProperty`（写回链路单一事实源，依 typeHash 决定是否标 dirty）+ `WriteBinaryFile`（save-to-disk IO + 错误契约，单一事实源，可单测）。 |
+| `engine/ui/editor_panels/property_writeback.cpp` | 创建 | 两个自由函数实现。 |
 | `engine/ui/editor_panels/inspector_panel.h` | 修改 | `Draw` 签名由 `const SceneWorld&` 改为 `SceneWorld&`（写回需非 const），新增默认 `bool* sceneModifiedOut = nullptr` 出参（每帧有写则 OR 置位，供 render path 持久化 dirty）。 |
 | `engine/ui/editor_panels/inspector_panel.cpp` | 修改 | 用 `editorRegistry_` 取 mutable instance；per-component 写回调委托 `WriteReflectedProperty`；写回失败传播 `Err`；经出参上报 dirty。 |
 | `engine/ui/editor_panels/CMakeLists.txt` | 修改 | 把 `property_writeback.h/.cpp` 加入 `editor_panels` sources + `source_group`。 |
@@ -811,12 +811,13 @@ git commit -m "feat(editor-framework): register mutable accessors in EditorRefle
 把 Task 1/2/3 的部件接成「用户编辑 → 写回 ECS → 标 TransformDirty → 上报 dirty」。这是 B 的功能核心。
 
 **文件：**
-- 创建：`engine/ui/editor_panels/property_writeback.h`（`WriteReflectedProperty` 自由函数：写回链路的单一事实源，panel 与测试共用）
+- 创建：`engine/ui/editor_panels/property_writeback.h`（`WriteReflectedProperty` + `WriteBinaryFile` 自由函数：写回链路与 save IO 的单一事实源，panel 与测试共用）
 - 创建：`engine/ui/editor_panels/property_writeback.cpp`
 - 修改：`engine/ui/editor_panels/inspector_panel.h`
 - 修改：`engine/ui/editor_panels/inspector_panel.cpp`
 - 修改：`engine/ui/editor_panels/CMakeLists.txt`（加 `property_writeback.h/.cpp`）
 - 修改：`tests/unit/editor_panels/test_inspector_panel.cpp`
+- 修改：`tests/unit/editor_panels/CMakeLists.txt`（`duct_test_inspector_panel` 的 `LIBS` 加 `duct_camera`——新测试用 `duct::camera::CameraComponent`，而 `duct_camera` 在 `duct_editor_framework` 是 **PRIVATE** 链接，不传递）
 
 > **B4 核心：写回链路必须是被测的共享代码，而非测试里手抄一遍。** 早期草案的 Task 4 测试 **不** 调任何产品代码——它在测试体内自己 `SetRawValue` + `MarkTransformDirty`，于是「测的逻辑」和「产品的逻辑」是两份拷贝，产品 bug 无法被这条测试捕获（fake coverage）。定稿：抽出自由函数 `WriteReflectedProperty`，`InspectorPanel` 的写回调与单元测试 **都调用它**，测试因此真的覆盖产品路径。
 
@@ -827,12 +828,17 @@ git commit -m "feat(editor-framework): register mutable accessors in EditorRefle
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ecs/entity.h"
+#include "engine/core/identity/entity_handle.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <span>
 
 namespace duct::core { struct PropertyInfo; }
 namespace duct::scene { class SceneWorld; }
 
-namespace duct::editor_panels {
+namespace duct::editor {
 
 /// Apply one reflected-property edit to a live component instance, then run the
 /// semantic side effect the edit implies. THE single source of truth for editor
@@ -841,33 +847,58 @@ namespace duct::editor_panels {
 ///
 /// Steps (any failure short-circuits, no silent fallback):
 ///   1. prop.SetRawValue(instance, newValue)            — honors CanWrite/ReadOnly
-///   2. if `isTransform`: sceneWorld.MarkTransformDirty(entity)  — render handoff
-/// `isTransform` is decided by the caller from the component's typeHash (only
-/// Transform writes re-mark dirty — see design decision 4). Returns Ok on success.
+///   2. if the edited component IS Transform:
+///        sceneWorld.MarkTransformDirty(entity)         — render-domain handoff
+///
+/// The "is this Transform?" decision is made HERE from `componentTypeHash`, not
+/// by the caller passing a bool — so the dirty side-effect policy has exactly
+/// one home (design decision 4). A caller cannot pass a wrong bool and make this
+/// function legally do the wrong thing.
 [[nodiscard]] auto WriteReflectedProperty(const core::PropertyInfo& prop, void* instance,
                                           const void* newValue, scene::SceneWorld& sceneWorld,
-                                          ecs::EntityHandle entity, bool isTransform)
-    -> Result<void>;
+                                          ecs::EntityHandle entity,
+                                          std::uint64_t componentTypeHash) -> Result<void>;
 
-} // namespace duct::editor_panels
+/// Write `bytes` to `path`, creating missing parent directories. THE single home
+/// for editor save-to-disk IO + its error contract (so SaveSceneNow stays thin
+/// and the IO logic is unit-testable without an EngineContext / ImGui frame):
+///   - parent dir creation fails  → Err(InvalidPath)   (checks error_code, not the
+///                                   create_directories bool — false also means
+///                                   "already exists", which is NOT an error)
+///   - file cannot be opened      → Err(InvalidPath)
+///   - write fails mid-stream     → Err(Unknown)
+/// Matches the existing repo IO convention (scene_preview_render_path.cpp:203-217).
+[[nodiscard]] auto WriteBinaryFile(const std::filesystem::path& path,
+                                   std::span<const std::byte> bytes) -> Result<void>;
+
+} // namespace duct::editor
 ```
 
 ```cpp
 // engine/ui/editor_panels/property_writeback.cpp
 #include "engine/ui/editor_panels/property_writeback.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/core/reflection/type_registry.h"
+#include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 
-namespace duct::editor_panels {
+#include <fstream>
+#include <system_error>
+
+namespace duct::editor {
 
 auto WriteReflectedProperty(const core::PropertyInfo& prop, void* instance,
                             const void* newValue, scene::SceneWorld& sceneWorld,
-                            ecs::EntityHandle entity, bool isTransform) -> Result<void> {
+                            ecs::EntityHandle entity,
+                            std::uint64_t componentTypeHash) -> Result<void> {
     if (auto r = prop.SetRawValue(instance, newValue); r.IsErr()) {
         return r; // ReadOnly / null / size mismatch — surface it.
     }
-    if (isTransform) {
+    // Dirty side-effect policy lives here, not at the call site: only edits to a
+    // Transform re-mark the render-domain dirty protocol. Camera fov/projection
+    // and other components have their own consumption paths and must NOT mark it.
+    if (componentTypeHash == scene::Transform::StaticTypeHash()) {
         if (auto r = sceneWorld.MarkTransformDirty(entity); r.IsErr()) {
             return r; // broken dirty protocol — surface it, do not swallow.
         }
@@ -875,10 +906,37 @@ auto WriteReflectedProperty(const core::PropertyInfo& prop, void* instance,
     return Result<void>::Ok();
 }
 
-} // namespace duct::editor_panels
+auto WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes)
+    -> Result<void> {
+    if (auto parent = path.parent_path(); !parent.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(parent, ec);
+        // NOTE: create_directories returns false BOTH on failure AND when the dir
+        // already exists. Only the error_code distinguishes them — never the bool.
+        if (ec) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "WriteBinaryFile mkdir: " + parent.string() + ": " +
+                                         ec.message());
+        }
+    }
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "WriteBinaryFile open: " + path.string());
+    }
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
+    if (!out.good()) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 "WriteBinaryFile write: " + path.string());
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace duct::editor
 ```
 
-> 命名空间以 `editor_panels` target 实际使用的命名空间为准（核实 `inspector_panel.h` 的 `namespace`——可能是 `duct::editor_panels` 或 `duct::editor`）。`entity.h` / `result.h` 路径按现有 include 核实。
+> 命名空间 `duct::editor`——与 `InspectorPanel`（`inspector_panel.h:15` 实测为 `duct::editor`）保持 `editor_panels` 模块单一命名空间，不引入第二个 `duct::editor_panels`。`EntityHandle` 头核实为 `engine/core/identity/entity_handle.h`（`SceneWorld` 即如此 include，`scene_world.h:3`）；`World` 无需在本头出现（`SceneWorld&` 足够，`ecs::EntityHandle` 值类型经 `entity_handle.h` 完整定义）。`ErrorCode::InvalidPath`/`Unknown` 经 `error_code.h` 核实存在（`scene_preview_render_path.cpp` 同款用法）。
 
 - [ ] **Step 1: 编写失败测试（调用真实 `WriteReflectedProperty`）**
 
@@ -909,9 +967,11 @@ TEST(InspectorPanelWriteback, WriteReflectedPropertyPersistsAndMarksTransformDir
     ASSERT_NE(posProp, nullptr);
 
     // Call the PRODUCT writeback path — same function InspectorPanel's callback uses.
+    // Pass the component's typeHash; the function decides the dirty side-effect.
     duct::math::float3 newPos{7.0F, 8.0F, 9.0F};
-    auto wrote = duct::editor_panels::WriteReflectedProperty(
-        *posProp, view.Unwrap().instance, &newPos, sceneWorld, entity, /*isTransform=*/true);
+    auto wrote = duct::editor::WriteReflectedProperty(
+        *posProp, view.Unwrap().instance, &newPos, sceneWorld, entity,
+        duct::scene::Transform::StaticTypeHash());
     ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
 
     EXPECT_FLOAT_EQ(
@@ -919,9 +979,9 @@ TEST(InspectorPanelWriteback, WriteReflectedPropertyPersistsAndMarksTransformDir
     EXPECT_TRUE(world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value);
 }
 
-TEST(InspectorPanelWriteback, NonTransformWriteDoesNotMarkTransformDirty) {
-    // A non-Transform edit (isTransform=false) must NOT touch the dirty protocol
-    // (design decision 4). Uses CameraComponent registered by the context.
+TEST(InspectorPanelWriteback, TransformScaleWriteAlsoMarksDirty) {
+    // A DIFFERENT Transform property (scale) must STILL mark dirty — the policy is
+    // "the component is Transform", not "the property is position".
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     auto ctxResult = duct::editor_framework::EditorReflectionContext::Create();
@@ -929,32 +989,124 @@ TEST(InspectorPanelWriteback, NonTransformWriteDoesNotMarkTransformDirty) {
     auto context = std::move(ctxResult).Unwrap();
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
-    // Establish a clean dirty baseline, then clear it so we can detect a stray mark.
+    // Clear any baseline dirty so the assertion is meaningful.
     ASSERT_TRUE(sceneWorld.MarkTransformDirty(entity).IsOk());
     world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value = false;
 
-    auto transformView = context.Editors().GetInstance(
+    auto view = context.Editors().GetInstance(
         world, entity, duct::scene::Transform::StaticTypeHash());
-    ASSERT_TRUE(transformView.IsOk() && transformView.Unwrap().IsPresent());
-    auto transformDesc =
-        context.Types().GetComponentType(duct::scene::Transform::StaticTypeHash());
+    ASSERT_TRUE(view.IsOk() && view.Unwrap().IsPresent());
+    auto desc = context.Types().GetComponentType(duct::scene::Transform::StaticTypeHash());
+    ASSERT_TRUE(desc.IsOk());
     const duct::core::PropertyInfo* scaleProp = nullptr;
-    for (const auto& p : transformDesc.Unwrap().get().properties) {
+    for (const auto& p : desc.Unwrap().get().properties) {
         if (p.name == "scale") { scaleProp = &p; }
     }
     ASSERT_NE(scaleProp, nullptr);
 
-    // Write with isTransform=false: the value changes but dirty must stay false.
     duct::math::float3 newScale{2.0F, 2.0F, 2.0F};
-    auto wrote = duct::editor_panels::WriteReflectedProperty(
-        *scaleProp, transformView.Unwrap().instance, &newScale, sceneWorld, entity,
-        /*isTransform=*/false);
-    ASSERT_TRUE(wrote.IsOk());
+    auto wrote = duct::editor::WriteReflectedProperty(
+        *scaleProp, view.Unwrap().instance, &newScale, sceneWorld, entity,
+        duct::scene::Transform::StaticTypeHash());
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    EXPECT_TRUE(world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value);
+}
+
+TEST(InspectorPanelWriteback, NonTransformWriteDoesNotMarkTransformDirty) {
+    // A NON-Transform edit (CameraComponent.fovY) must NOT touch the Transform
+    // dirty protocol — the side-effect policy keys on the real component typeHash
+    // (design decision 4), so passing a camera hash leaves dirty untouched.
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld{world};
+    auto ctxResult = duct::editor_framework::EditorReflectionContext::Create();
+    ASSERT_TRUE(ctxResult.IsOk());
+    auto context = std::move(ctxResult).Unwrap();
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    // Give the entity a Transform too, mark+clear dirty, so a stray mark is detectable.
+    ASSERT_TRUE(sceneWorld.MarkTransformDirty(entity).IsOk());
+    world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value = false;
+
+    // CameraComponent's fovY property + a standalone instance: this is a pure
+    // WriteReflectedProperty test, so the instance need not live on the entity.
+    auto camDesc = context.Types().GetComponentType(duct::camera::CameraComponent::StaticTypeHash());
+    ASSERT_TRUE(camDesc.IsOk());
+    const duct::core::PropertyInfo* fovProp = nullptr;
+    for (const auto& p : camDesc.Unwrap().get().properties) {
+        if (p.name == "fovY") { fovProp = &p; }
+    }
+    ASSERT_NE(fovProp, nullptr);
+
+    duct::camera::CameraComponent cam{};
+    const float newFov = 1.2F;
+    auto wrote = duct::editor::WriteReflectedProperty(
+        *fovProp, &cam, &newFov, sceneWorld, entity,
+        duct::camera::CameraComponent::StaticTypeHash());
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    EXPECT_FLOAT_EQ(cam.fovY, 1.2F);  // value was written
+    // ...but the Transform dirty protocol was untouched.
     EXPECT_FALSE(world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value);
+}
+
+// ── WriteBinaryFile: the editor save-to-disk IO contract (spec §Batch-B Task 4/5) ──
+// SaveSceneNow delegates its disk side to this; testing it here covers the IO error
+// policy without needing an EngineContext or ImGui frame.
+
+TEST(EditorWriteBinaryFile, CreatesParentDirsAndRoundTripsBytes) {
+    namespace fs = std::filesystem;
+    // Unique temp path under a NON-existent nested dir, to exercise mkdir.
+    const fs::path dir = fs::temp_directory_path() / "duct_wbf_test" / "nested";
+    const fs::path file = dir / "scene.bin";
+    std::error_code ec;
+    fs::remove_all(dir.parent_path(), ec); // clean slate; ignore "not found"
+
+    const std::array<std::byte, 4> payload{
+        std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE}, std::byte{0xEF}};
+    auto wrote = duct::editor::WriteBinaryFile(file, payload);
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    ASSERT_TRUE(fs::exists(file));
+
+    std::ifstream in(file, std::ios::binary);
+    std::vector<char> readBack((std::istreambuf_iterator<char>(in)),
+                               std::istreambuf_iterator<char>());
+    ASSERT_EQ(readBack.size(), payload.size());
+    EXPECT_EQ(static_cast<unsigned char>(readBack[0]), 0xDEu);
+    EXPECT_EQ(static_cast<unsigned char>(readBack[3]), 0xEFu);
+
+    fs::remove_all(dir.parent_path(), ec); // cleanup
+}
+
+TEST(EditorWriteBinaryFile, OverwritingExistingDirIsNotAnError) {
+    namespace fs = std::filesystem;
+    // Parent already exists (temp dir itself): create_directories returns false but
+    // ec is clear — must NOT be treated as failure.
+    const fs::path file = fs::temp_directory_path() /
+                          ("duct_wbf_existing_" + std::to_string(
+                               std::hash<std::string>{}("seed")) + ".bin");
+    const std::array<std::byte, 1> payload{std::byte{0x01}};
+    auto wrote = duct::editor::WriteBinaryFile(file, payload);
+    EXPECT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    std::error_code ec;
+    fs::remove(file, ec);
+}
+
+TEST(EditorWriteBinaryFile, UnopenablePathReturnsInvalidPath) {
+    namespace fs = std::filesystem;
+    // A path whose "parent" is actually an existing FILE -> open must fail.
+    const fs::path blocker = fs::temp_directory_path() / "duct_wbf_blocker.bin";
+    { std::ofstream(blocker, std::ios::binary).put('x'); }
+    const fs::path bad = blocker / "child.bin"; // blocker is a file, not a dir
+    const std::array<std::byte, 1> payload{std::byte{0x02}};
+    auto wrote = duct::editor::WriteBinaryFile(bad, payload);
+    ASSERT_TRUE(wrote.IsErr());
+    EXPECT_EQ(wrote.GetError(), duct::ErrorCode::InvalidPath);
+    std::error_code ec;
+    fs::remove(blocker, ec);
 }
 ```
 
-> **覆盖边界（诚实）：** 这两条测试覆盖产品写回链路 `WriteReflectedProperty`（真写回、Transform 标 dirty、非 Transform 不标）。`InspectorPanel::Draw` 自身的 ImGui 接线（取 mutable view、构造闭包、路由 dirty 出参）由「整引擎构建 + 既有 inspector 测试不回归」+ 手测覆盖——ImGui 输入注入不可用，故不在此单测断言键入。第二条测试若 `CameraComponent` 更适合可替换，但用 Transform 的 `scale` 属性 + `isTransform=false` 已足够隔离「dirty 判定按属性语义路由」这一契约。
+> **覆盖边界（诚实）：** 前三条测试覆盖产品写回链路 `WriteReflectedProperty` 的全部语义分支：(1) Transform.position 写 → 标 dirty；(2) Transform.scale 写 → 仍标 dirty（策略键于「组件是 Transform」而非「属性是 position」）；(3) CameraComponent.fovY 写 → **不**标 TransformDirty。dirty side-effect 的判定在产品函数内（依 `componentTypeHash`），调用者无法传错布尔。后三条覆盖 `WriteBinaryFile` 的 IO 契约：建父目录 + 字节往返、父目录已存在非错误（`create_directories` 返 false 但 `ec` 清空）、不可打开路径 → `InvalidPath`。`SaveSceneNow` 成功后 `sceneDirty=false` 由 Task 6 往返测试 + 手测覆盖（它需 `EngineContext`，超出本单测边界）。`InspectorPanel::Draw` 自身的 ImGui 接线由「整引擎构建 + 既有 inspector 测试不回归」+ 手测覆盖——ImGui 输入注入不可用。
+> **核实点：** `camDesc` / `fovProp` 名称（`"fovY"`）须与 `CameraComponent` 的反射注册（`engine/camera/camera_component.cpp` 的 `DUCT_*_PROPERTY`）一致——实现前读该文件确认属性名。测试需 include `engine/camera/camera_component.h`、`<array>`、`<fstream>`、`<filesystem>`、`<iterator>`、`<vector>`。`CameraComponent` 的反射经 `EditorReflectionContext::Create()` 内 `RegisterCameraReflection` 注册（`editor_reflection_context.cpp:36`），故 `Types().GetComponentType` 可取到。`UnopenablePathReturnsInvalidPath` 用「父路径是文件」触发 open 失败——比依赖权限的路径更可移植；若某平台 `create_directories` 对此先返 `ec`，断言仍为 `InvalidPath`（两条失败分支同码）。
 
 - [ ] **Step 2: 运行测试以验证失败**
 
@@ -969,7 +1121,7 @@ TEST(InspectorPanelWriteback, NonTransformWriteDoesNotMarkTransformDirty) {
 class InspectorPanel {
   public:
     /// Draw the "Inspector" window. Writeable: edits route through
-    /// editor_panels::WriteReflectedProperty (SetRawValue; Transform writes also
+    /// duct::editor::WriteReflectedProperty (SetRawValue; Transform writes also
     /// MarkTransformDirty). If `sceneModifiedOut` is non-null, it is OR-ed with
     /// true on any frame where a property was successfully written, so the host
     /// (EditorRenderPath) can track scene-dirty state. Returns Err if a write or
@@ -1045,15 +1197,16 @@ auto InspectorPanel::Draw(scene::SceneWorld& sceneWorld,
                 }
                 void* mutableInstance = mutView.Unwrap().instance; // 非空（IsPresent 已确认）
 
-                // per-component 写闭包：捕获该实例 + entity + isTransform，委托给
+                // per-component 写闭包：捕获该实例 + entity + desc.typeHash，委托给
                 // 产品写回链路 WriteReflectedProperty（单一事实源，与单测同一函数）。
-                // 闭包返回 PropertyWriteCallback 约定的 Result<void>：写回失败被传播，
-                // 不静默吞掉。
-                const bool isTransform = (desc.typeHash == scene::Transform::StaticTypeHash());
+                // dirty side-effect 由 WriteReflectedProperty 依 typeHash 自行判定——
+                // 闭包不传布尔、不做策略。返回 PropertyWriteCallback 约定的
+                // Result<void>：写回失败被传播，不静默吞掉。
+                const std::uint64_t componentTypeHash = desc.typeHash;
                 auto onWrite = [&](const core::PropertyInfo& prop,
                                    const void* newValue) -> Result<void> {
-                    auto r = editor_panels::WriteReflectedProperty(
-                        prop, mutableInstance, newValue, sceneWorld, entity, isTransform);
+                    auto r = WriteReflectedProperty(
+                        prop, mutableInstance, newValue, sceneWorld, entity, componentTypeHash);
                     if (r.IsOk()) {
                         wroteThisFrame = true;
                     }
@@ -1103,7 +1256,7 @@ auto InspectorPanel::Draw(scene::SceneWorld& sceneWorld,
 - [ ] **Step 5: 提交**
 
 ```bash
-git add engine/ui/editor_panels/property_writeback.h engine/ui/editor_panels/property_writeback.cpp engine/ui/editor_panels/inspector_panel.h engine/ui/editor_panels/inspector_panel.cpp engine/ui/editor_panels/CMakeLists.txt tests/unit/editor_panels/test_inspector_panel.cpp
+git add engine/ui/editor_panels/property_writeback.h engine/ui/editor_panels/property_writeback.cpp engine/ui/editor_panels/inspector_panel.h engine/ui/editor_panels/inspector_panel.cpp engine/ui/editor_panels/CMakeLists.txt tests/unit/editor_panels/test_inspector_panel.cpp tests/unit/editor_panels/CMakeLists.txt
 git commit -m "feat(editor-panels): InspectorPanel writes back to ECS via WriteReflectedProperty and reports scene-modified"
 ```
 
@@ -1135,7 +1288,7 @@ git commit -m "feat(editor-panels): InspectorPanel writes back to ECS via WriteR
     std::optional<scene::SceneSerializer> sceneSerializer; // constructed in Create (holds TypeRegistry&)
 ```
 
-> include：`editor_render_path.cpp` 顶部加 `<filesystem>`、`<fstream>`、`<optional>`（若未含）、`<span>`、`engine/scene/scene_serializer.h`、`engine/scene/scene_world.h`。
+> include：`editor_render_path.cpp` 顶部加 `<filesystem>`、`<optional>`（若未含）、`engine/scene/scene_serializer.h`、`engine/scene/scene_world.h`、`engine/ui/editor_panels/property_writeback.h`（用 `WriteBinaryFile`）。**不再需要** `<fstream>`/`<span>`——磁盘写入已下沉到 `WriteBinaryFile`。
 
 `sceneSerializer` 持 `TypeRegistry&`，须在 reflection context 建好后构造。在 `Create()` 的 `path->impl_->reflection.emplace(...)`（`editor_render_path.cpp:223`）之后加：
 
@@ -1170,29 +1323,13 @@ auto EditorRenderPath::SaveSceneNow(app::EngineContext& engine) -> Result<void> 
                                  "SaveSceneNow serialize: " + std::string(bytes.GetMessage()));
     }
 
-    // Create the parent dir if absent. NOTE: create_directories returns false BOTH
-    // on failure AND when the dir already exists — so check the error_code, never
-    // the bool (matches the bug-prone idiom corrected from MakeSampleTempDir).
-    if (auto parent = impl_->scenePath.parent_path(); !parent.empty()) {
-        std::error_code ec;
-        std::filesystem::create_directories(parent, ec);
-        if (ec) {
-            return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "SaveSceneNow mkdir: " + parent.string() + ": " + ec.message());
-        }
-    }
-
-    std::ofstream out(impl_->scenePath, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "SaveSceneNow open: " + impl_->scenePath.string());
-    }
+    // Delegate the disk side (mkdir + open + write + error contract) to the tested
+    // editor::WriteBinaryFile helper — SaveSceneNow stays thin and the IO logic is
+    // unit-tested without an EngineContext/ImGui frame (see Task 4 helper tests).
     const auto& data = bytes.Unwrap();
-    out.write(reinterpret_cast<const char*>(data.data()),
-              static_cast<std::streamsize>(data.size()));
-    if (!out.good()) {
-        return Result<void>::Err(ErrorCode::Unknown,
-                                 "SaveSceneNow write: " + impl_->scenePath.string());
+    if (auto wrote = WriteBinaryFile(impl_->scenePath, data); wrote.IsErr()) {
+        return Result<void>::Err(wrote.GetError(),
+                                 "SaveSceneNow: " + std::string(wrote.GetMessage()));
     }
 
     impl_->sceneDirty = false;
@@ -1384,7 +1521,7 @@ git diff --check
 | 新增并行 mutable registry，不破坏只读契约（决策 1） | Task 1（`ComponentEditorRegistry`）+ Task 1 Step 8（只读回归） |
 | PropertyRenderer 可写重载，renderer 不写存储（决策 2） | Task 2 |
 | 写回经 `PropertyInfo::SetRawValue`（决策 3） | Task 4 Step 3（`onWrite` 闭包内） |
-| 写回 Transform 后 `MarkTransformDirty`，非 Transform 不标（决策 4） | Task 4 Step 3（`isTransform` 判定） |
+| 写回 Transform 后 `MarkTransformDirty`，非 Transform 不标（决策 4） | Task 4 `WriteReflectedProperty`（依 `componentTypeHash` 自判，非调用者传 bool） |
 | E4 enum 写回用 Combo，无新基础设施（决策 5） | Task 2 Step 4（`DrawEnumWriteable`） |
 | dirty 标志 + scenePath 归 EditorRenderPath::Impl（决策 6） | Task 5 Step 1 |
 | Save 固定默认路径，无 file picker（决策 7） | Task 5 Step 3 |
@@ -1396,7 +1533,8 @@ git diff --check
 - `ComponentEditorRegistry::Accessor = std::function<Result<void*>(World&, EntityHandle)>` — Task 1 声明与实现一致；包 `World::GetComponent<T>()`（非 const，`world.h:74`）返回 `std::reference_wrapper<T>`，取地址得 `void*`。
 - `MutableComponentInstanceView{ void* instance; std::uint64_t typeHash; }` — Task 1、3、4 一致。
 - `PropertyWriteCallback = std::function<Result<void>(const PropertyInfo&, const void*)>` — Task 2、4 一致；返回 `Result<void>` 使写回失败可传播（`DrawComponent` 遇 `Err` 即停并上抛）。
-- `WriteReflectedProperty(const PropertyInfo&, void*, const void*, SceneWorld&, EntityHandle, bool) -> Result<void>` — Task 4 写回链路单一事实源，InspectorPanel 写回调与单测共用。
+- `duct::editor::WriteReflectedProperty(const PropertyInfo&, void*, const void*, SceneWorld&, EntityHandle, std::uint64_t componentTypeHash) -> Result<void>` — Task 4 写回链路单一事实源（dirty side-effect 依 typeHash 自判），InspectorPanel 写回调与单测共用。命名空间 `duct::editor`（与 `InspectorPanel` 一致）。
+- `duct::editor::WriteBinaryFile(const std::filesystem::path&, std::span<const std::byte>) -> Result<void>` — Task 4/5 save-to-disk IO 单一事实源（mkdir + open + write + 错误契约）。`SaveSceneNow` 委托它；单测直接覆盖其 IO 分支。
 - `PropertyInfo::SetRawValue(void*, const void*) -> Result<void>` — `type_registry.h:121`；Task 4 `onWrite` 调用匹配。
 - `SceneSerializer::Save(const SceneWorld&) -> Result<vector<byte>>` — `scene_serializer.h:21`；Task 5、6 调用匹配。
 - `SceneWorld::MarkTransformDirty(EntityHandle) -> Result<void>` — `scene_world.h:48`；Task 4 调用匹配。
