@@ -53,12 +53,12 @@ duct_networking ┘
 
 | 单元 | 文件 | 职责 | 依赖 |
 |------|------|------|------|
-| 复制 schema | `replication_schema.{h,cpp}` | 从 `TypeRegistry` 派生：对每个组件类型，筛出 `HasHint(Replicated)` 的属性，按声明序记录 `(offset, size, PropertyType, typeHash)`。**此结构是进程内存态**，供 capture/apply 本地用 `offset/size` 读写组件 —— `offset` **不上 wire**（见决策 8）。host/client 各自从自己的反射构造，因同源同序而一致。**永不硬编码组件列表**（项目规则）。 | `duct_core` |
+| 复制 schema | `replication_schema.{h,cpp}` | 对每个**显式注册**的组件类型（见决策 9），从反射筛出 `HasHint(Replicated)` 的属性，按 `ComponentTypeDesc::properties` 的稳定顺序（当前反射宏按 `offset` 排序，见决策 2）记录 `(offset, size, PropertyType, typeHash)`。**此结构是进程内存态**，供 capture/apply 本地用 `offset/size` 读写组件 —— `offset` **不上 wire**（见决策 8）。host/client 各自从自己的反射构造，因同源同序而一致。schema **不**扫描整个 `TypeRegistry` 自动发现类型；构建期含审计（决策 9）。**永不硬编码组件列表**（项目规则）。 | `duct_core` |
 | 值 codec | `replication_value_codec.{h,cpp}` | 输入是 `(PropertyType, 原始字节缓冲)`，**不直接碰组件**：capture 先用 `PropertyInfo::CopyValue` 把属性拷进 `prop.size` 字节缓冲，codec 再按 `PropertyType` 把缓冲 **重新解释并 LE 编码**（`Float3` = 3×`WriteF32`，`Quat` = 4×`WriteF32`）。decode 反之，产出 `prop.size` 字节缓冲交 `SetRawValue`。未支持类型 **显式返 `Err`** —— 不裸 `memcpy` 组件、不靠端序假设、无 silent fallback。 | `duct_core`、`duct_networking` |
 | 快照 | `snapshot.{h,cpp}` | `EncodeSnapshot` / `DecodeSnapshot`：`tick` + 实体列表（按 `NetworkEntityId`）+ 每实体的组件值。wire 只带 `typeHash` + 值字节，**不带属性名/offset/size**（两端从各自反射取同序 schema，见决策 8）。 | 上两者 |
 | 身份重对账 | `replication_id_map.{h,cpp}` | `NetworkEntityId ↔ EntityHandle` 双向映射 + host 侧 `NetworkEntityId` 分配器。**不持 `SceneEntityId`**：sceneId 仅在 announce 时一次性经 `FindBySceneId` 解析为本地 `EntityHandle` 后即建立 net-id↔handle 映射，map 本身只存这一对（决策 7）。 | `duct_ecs`、`duct_networking` |
-| 捕获 | `capture.{h,cpp}` | `CaptureSnapshot(world, schema, idMap) -> bytes`：host 侧读权威状态。 | schema、snapshot、id_map、`duct_scene` |
-| 应用 | `apply.{h,cpp}` | `ApplySnapshot(bytes, clientWorld, schema, idMap) -> Result<void>`：client 侧解码 → IdMap 解析本地 handle → `SetRawValue` → Transform 则 `MarkTransformDirty`。 | 同上 |
+| 捕获 | `capture.{h,cpp}` | `CaptureSnapshot(world, schema, idMap, inspectorRegistry) -> bytes`：host 侧读权威状态。**经 `ecs::ComponentInspectorRegistry`（batch B 已建，复用不重造，见决策 9）按 `typeHash` 取组件 `const void*`**，再按 schema 用 `CopyValue` 读属性字节。 | schema、snapshot、id_map、`duct_ecs`、`duct_scene` |
+| 应用 | `apply.{h,cpp}` | `ApplySnapshot(bytes, clientWorld, schema, idMap, editorRegistry) -> Result<void>`：client 侧解码 → IdMap 解析本地 handle → **经 `ecs::ComponentEditorRegistry`（batch B 已建，复用，见决策 9）按 `typeHash` 取组件 `void*`** → `SetRawValue` → Transform 则 `MarkTransformDirty`。 | schema、snapshot、id_map、`duct_ecs`、`duct_scene` |
 
 > **故意用自由函数，而非 `ecs::System` 子类。** 逻辑纯、好单测；日后 `SimulationDomain` 落地时用一层薄
 > `System`（`DeclareAccess` + `OnUpdate` 调用这些自由函数）包起来即可。见 §未来接缝。
@@ -108,9 +108,11 @@ host 与 client 是 **两个独立的 `ecs::World` / `SceneWorld`**（同进程�
 
 2. **复制 schema 必须从反射派生，永不硬编码组件列表。** 这是 AGENTS.md 非协商规则 4 + 路线图对 D 的硬约束。
    schema 构造遍历 `ComponentTypeDesc::properties`（`type_registry.h:153`），筛 `prop.HasHint(Replicated)`
-   （`type_registry.cpp:123-125`），按声明序记录。host 与 client 用 **同一份 schema 构造逻辑**，对 **同一个
-   `TypeRegistry`**（两端各自注册相同组件类型）派生出同序 schema —— wire 上只需带 `typeHash`，属性的
-   offset/size/type 两端各自从反射查。
+   （`type_registry.cpp:123-125`）。**编码顺序 = `ComponentTypeDesc::properties` 的稳定顺序，而非源码声明序：**
+   核实 `DUCT_REFLECT_END()` 在注册末尾 **按 `offset` 排序** `desc.properties`（`reflection_macros.h:239-243`）。
+   对 Transform 现状两者恰好一致，但 spec 以「注册后 properties 的稳定顺序」为准措辞，避免日后有人误以为 wire
+   顺序来自源码声明文本。host 与 client 用 **同一份 schema 构造逻辑**，对各自注册了相同组件类型的 `TypeRegistry`
+   派生出同序 schema —— wire 上只需带 `typeHash`，属性的 offset/size/type 两端各自从反射查。
 
 3. **必须新增 `DUCT_PROPERTY_REPLICATED` 宏，并真标注 Transform。** 核实：`PropertyHints::Replicated = 1<<8`
    **已定义**（`type_registry.h:62`），但 **无便捷宏**（`reflection_macros.h` 只有通用 `DUCT_PROPERTY_WITH_HINTS`），
@@ -143,9 +145,38 @@ host 与 client 是 **两个独立的 `ecs::World` / `SceneWorld`**（同进程�
    记 `offset/size`（capture 用 `CopyValue` 按 offset 读、apply 用 `SetRawValue` 按 offset 写），但 **这些 offset
    只对本进程的内存布局有效**，host 与 client 的布局不保证一致（编译器/padding 差异），所以 **绝不能上 wire**。
    wire 上每个组件只带 `typeHash`（定位类型）+ 按 schema 顺序排列的值字节流。两端各自从 **自己的反射** 重建
-   schema，因同源（相同组件类型 + 相同 `Replicated` 标注 + 声明序）而得到 **同序** 的属性列表，从而对齐值字节。
+   schema，因同源（相同组件类型 + 相同 `Replicated` 标注 + properties 稳定顺序）而得到 **同序** 的属性列表，从而对齐值字节。
    值的宽度由 `PropertyType` 经 codec 决定（`Float3`=12 字节、`Quat`=16 字节），**不依赖** `prop.size`（后者是
    本地内存尺寸，可能含 padding）。
+
+9. **显式注册是 schema 的唯一来源；ECS 访问复用 batch B 的 type-erased registry，不重造。** 反射告诉我们「类型 T 的
+   哪些属性要复制」，但 **没**告诉我们「从 `World` 怎么按 `typeHash` 拿到 T 的实例指针」——核实 `world.h:74` 只有模板
+   `GetComponent<T>` / `ForEachEntityWith<T...>`，无 typeHash→`void*` 的入口。若放任，执行者会为跑通测试直接写
+   `world.GetComponent<Transform>()`，破坏「永不硬编码组件列表」。**解法（复用，非新造）：** batch B 已在 `duct_ecs` 落地
+   `ecs::ComponentInspectorRegistry`（读，`GetInstance(const World&, EntityHandle, typeHash) -> ComponentInstanceView{const void*}`，
+   `component_inspector_registry.h`）与 `ecs::ComponentEditorRegistry`（写，`void*`，`component_editor_registry.h`），
+   且二者已具备本计划所需的 fail-fast 契约：**未注册 typeHash → `Err(ComponentTypeNotFound)`，绝不 skip**。capture 用前者、
+   apply 用后者。**另建一个 `ReplicationComponentRegistry` 会重复约 70 行已测代码**，违反 AGENTS.md 规则 8（禁止重复）。
+   `duct_replication` 提供一个便利入口 `RegisterReplicatedComponent<T>()`，在 **同一调用** 内：(a) 向 inspector +
+   editor registry 注册 T 的 accessor，(b) 把 T 加入 replication schema 的「待派生类型集」。两步绑定使「schema 有此类型
+   但无 accessor」结构上不可能。
+
+   **构建期审计（owner 要求，禁止运行期 silent fallback）：** `BuildReplicationSchema` 收尾时扫描整个 `TypeRegistry`：
+   若存在 **任一组件类型带 `Replicated` 属性、却未经 `RegisterReplicatedComponent` 注册**，**返回 `Err`**（不是 warn、
+   不是 skip）。这把 reviewer 指出的 footgun（作者加了 `DUCT_PROPERTY_REPLICATED` 却忘了注册组件）在 schema 构建阶段
+   显式拦下，且发生在任何 wire 流量之前。审计是「显式注册为唯一来源」的守卫，**不**改变来源本身（自动发现仅用于报错，
+   不用于自动纳入 schema）。
+
+10. **最小 wire header + 解码后 `AtEnd()` 校验，让「同源同序」假设可诊断。** reviewer 正确指出「只传 typeHash + values」
+    过于乐观：host/client 只要 `Replicated` 标注、属性顺序或 codec 支持集有一处漂移，client 可能错位读后续字段而非
+    fail-fast。故每个 replication packet 带最小 header：(a) `packetKind`（`Announce` / `Snapshot`，否则两类消息日后混淆，
+    见范围节）；(b) `replicationWireVersion`（协议版本，跨版本测试可拒绝）；(c) 每个 component 块前置 `schemaHash`
+    （该 component schema 的 typeHash + 有序属性 (PropertyType) 的稳定摘要）+ `payloadByteCount`。client 解码时：
+    `packetKind`/`wireVersion` 不匹配 → `Err`；`schemaHash` 与本地反射重建的 schema 不一致 → `Err(InvalidData)`（明确
+    告知 schema 漂移，而非读出垃圾）；payload 长度对不上 → `Err`。**整包解码完成后断言 `PacketReader::AtEnd()`**
+    （核实 `packet_reader.h:48` 已有此 API），有 trailing bytes → `Err`，禁止静默残留。**这不等于把 offset/name/size
+    上 wire**（决策 8 不变）——只是给「同源同序」加一层可诊断保护。日后加 spawn/despawn、多组件、跨版本时 wire 格式
+    无需重切（header 已预留 `packetKind` 与 `wireVersion`）。
 
 ## 范围：仅更新 + 一次性 announce（不做 spawn/despawn）
 
@@ -195,17 +226,24 @@ owner 要求「别埋坑、后期好维护」。关键认识：**埋坑的不是
 
 全程 `Result<T>`，与项目惯例一致。每条失败路径显式上抛、不静默吞：
 
-- 未知 `typeHash`（client 收到 host 有、client 反射没有的类型）→ `Err(InvalidData)`。
+- **schema 构建审计失败**（`TypeRegistry` 有 `Replicated` 属性的类型未经 `RegisterReplicatedComponent` 注册）→
+  `Err`（决策 9，发生在任何 wire 流量之前）。
+- 未注册的 `typeHash`（capture/apply 经 registry 取不到 accessor）→ `Err(ComponentTypeNotFound)`（决策 9，复用
+  batch B registry 既有契约，绝不 skip）。
+- `packetKind` / `replicationWireVersion` / `schemaHash` 不匹配（决策 10）→ `Err(InvalidData)`，明确告知 schema 漂移。
 - 未支持的 `PropertyType`（codec 未覆盖）→ `Err(InvalidData)`。
 - `ReplicationIdMap` 缺失映射（收到未 announce 的 `NetworkEntityId`）→ `Err(EntityNotFound)`。
 - 截断 / 越界的 packet（`PacketReader` 事务性读已保证 cursor 不动）→ `Err` 上抛。
+- 解码完成后 `PacketReader::AtEnd()` 为假（有 trailing bytes）→ `Err`（决策 10，禁止静默残留）。
 - `SetRawValue` / `MarkTransformDirty` 失败 → `Err` 上抛（apply 中途失败立即停止，不继续 apply 后续实体）。
 
 ## 测试
 
-- **每个单元独立单测**（`tests/unit/replication/`）：schema 派生（筛 Replicated、按序、含 position/rotation 不含
-  scale）、值 codec（`Float3`/`Quat` 往返 + 未支持类型返 Err + golden LE 字节）、snapshot 编解码往返、
-  `ReplicationIdMap` 双向 + 分配器 + 缺失映射返 Err。
+- **每个单元独立单测**（`tests/unit/replication/`）：schema 派生（筛 Replicated、按 properties 稳定顺序、含
+  position/rotation 不含 scale）、**schema 构建审计（有 Replicated 属性但未注册组件 → Err，决策 9）**、值 codec
+  （`Float3`/`Quat` 往返 + 未支持类型返 Err + golden LE 字节）、snapshot 编解码往返、**wire header 校验
+  （packetKind/wireVersion/schemaHash 不匹配 → Err；trailing bytes → Err，决策 10）**、`ReplicationIdMap` 双向 +
+  分配器 + 缺失映射返 Err、**capture/apply 经 registry 取未注册 typeHash → Err(ComponentTypeNotFound)**。
 - **一条端到端集成测试**（`tests/integration/replication/`）：建 host+client 两个世界 + 真实 `LoopbackTransport`，
   host `VelocityIntegrator` 推进一个实体 → 捕获/编码/send → client poll/解码/apply → client 跑
   `ComputeWorldTransforms` → 断言 client `LocalToWorld` 平移列 == host 位移。无需 GPU/窗口。
@@ -234,5 +272,6 @@ owner 要求「别埋坑、后期好维护」。关键认识：**埋坑的不是
 |---|---|---|
 | networking 「28 个测试」 | 实为 **25** | 仅记录，无影响 |
 | 「`Replicated` 位已存在，D 直接读取，无需再落地该位」 | 位存在但 **无便捷宏 + 零组件使用** | D 补 `DUCT_PROPERTY_REPLICATED` + 标注 Transform（设计决策 3） |
-| 「schedule 中的 replication 阶段」「snapshot 捕获、diff/变更检测」 | `SimulationDomain` 不存在；diff 超范围 | 走测试装置（决策 1）；全量快照不做 diff（范围外） |
+| 「schedule 中的 replication 阶段」「snapshot 捕获、diff/变更检测」 | `SimulationDomain` 不存在；diff 超范围 | 走测试装置（决策 1）；全量快照不做 diff（范围外），但加最小 wire header + schemaHash fail-fast（决策 10） |
 | 隐含「networking 已够、直接接入」 | networking 依赖 `duct_core` only，复制需 scene/ecs | 新建 `duct_replication` 高层模块，避免反向依赖（架构） |
+| 隐含「reflection schema 派生即足够拿到组件」 | `world.h` 无 typeHash→`void*` 入口；batch B 已建 type-erased registry | 复用 `ComponentInspectorRegistry`/`ComponentEditorRegistry`，不重造（决策 9） |
