@@ -14,7 +14,13 @@
 
 1. **`ComputeWorldTransforms` 不移动。** 它已注册在 render 持有的调度器的 `PostUpdate` 阶段（`engine/application/scene_preview_render_path.cpp:906`），语义上属于 render 域（「transform 传播 / render-data 输入」）。所选设计（正交双域）通过 *新增* simulation 调度器实现，而非搬迁 render 系统。render 路径净变更：零。
 
-2. **积分器必须参与 dirty 协议。** `ComputeWorldTransforms::OnUpdate` 仅对从 `TransformDirtyQueue` 单例收集且 `TransformDirty::value == true` 的实体重算 `LocalToWorld`（`engine/scene/systems/compute_world_transforms.cpp:140-155`）。若积分器写入 `Transform.position` 但 **未** 标记实体 dirty，位移永远不会到达渲染器。因此积分器调用 `SceneWorld::MarkTransformDirty(entity)`（`engine/scene/scene_world.cpp:210-231` 处真实、已测试的协议）——不重复队列逻辑。
+2. **积分器必须参与 dirty 协议——经单一事实源，不复制队列逻辑。** `ComputeWorldTransforms::OnUpdate` 仅对从 `TransformDirtyQueue` 单例收集且 `TransformDirty::value == true` 的实体重算 `LocalToWorld`（`engine/scene/systems/compute_world_transforms.cpp:140-155`）。若积分器写入 `Transform.position` 但 **未** 标记实体 dirty，位移永远不会到达渲染器。
+
+   **核实（2026-06-15 逐行读源码）：** dirty 标记逻辑当前唯一存在于 `engine/scene/scene_world.cpp` 的匿名命名空间（`QueueDirty` / `RequireTransformDirty` / `RequireTransformDirtyQueue`，行 28-50），仅供 `SceneWorld::MarkTransformDirty`（行 209-231）使用。`SceneWorld::MarkTransformDirty` 的契约是 **require 语义**：实体必须已有 `TransformDirty` 组件且 `TransformDirtyQueue` 单例必须已存在，否则返回 `Err(ComponentRequired)`——它 **不** 隐式创建二者。`SceneWorld::CreateEntity` 在建实体时已加 `TransformDirty` 并入队（行 198-206 调 `MarkTransformDirty`），故所有经 `SceneWorld` 创建的实体天然满足前置。
+
+   **本计划的硬约束：dirty 协议只能有一个实现。** 积分器 **绝不**复制 `QueueDirty`。取而代之，把 dirty 标记从 `scene_world.cpp` 的匿名命名空间提升为一个 **正式的自由函数** `duct::scene::MarkTransformDirty(ecs::World&, ecs::EntityHandle) -> Result<void>`（新文件 `engine/scene/transform_dirty.h/.cpp`，见文件结构）。`SceneWorld::MarkTransformDirty` 改为委托给它（保持 require 语义与现有错误契约一字不变，仅去重）；`VelocityIntegrator` 也调用它。System 仍只依赖 `World&`（自由函数取 `World&`，不需要 `SceneWorld`），同时 dirty 协议只有一个事实源。
+
+   **错误处理（禁止 silent fallback）：** `MarkTransformDirty` 返回 `Result<void>`。`VelocityIntegrator::OnUpdate` 的契约是 nullary `void`（`System::OnUpdate`），无法直接传播 `Result`。因此积分器 **不得** 在 dirty 标记失败时静默移动 `Transform`——它必须保证前置（实体有 `TransformDirty` + 队列存在，与 `SceneWorld` 创建的实体一致），并在 `MarkTransformDirty` 返回 `Err` 时记录第一个错误到一个成员 `lastError_`（`Result<void>`），供调度器/调用方在 `Execute()` 后查询；同时 `DUCT_LOG_ERROR` 记录根因。**绝不**「队列缺失就跳过入队但仍移动 position」——那是被禁止的 silent fallback。前置由 simulation 域装配保证（Task 5：所有 simulation 实体经 `SceneWorld` 创建）。
 
 3. **系统通过单例读取帧输入。** `ecs::System::OnUpdate()` 无参数（`engine/ecs/system.h:60`）。既定惯用法是读取单例（例如 `ComputeWorldTransforms` 读取 `TransformDirtyQueue`）。simulation 的 `dt` 同样交付：game loop 在每次 `Execute()` 前设置 `SimulationStep` 单例，积分器读取它。
 
@@ -33,8 +39,11 @@
 | `engine/core/time/simulation_step.h` | 创建 | `duct::time::SimulationStep` 值类型（固定 dt、tick、插值 alpha）。仅头文件。 |
 | `engine/core/CMakeLists.txt` | 修改 | 将 `simulation_step.h` 加入 `duct_core` sources + `source_group`。 |
 | `engine/scene/components/velocity.h` | 创建 | `duct::scene::Velocity` 纯数据组件（`float3 linear`）。仅头文件。 |
-| `engine/scene/systems/velocity_integrator.h` | 创建 | `duct::scene::VelocityIntegrator` 系统声明。 |
-| `engine/scene/systems/velocity_integrator.cpp` | 创建 | 积分器实现：`position += linear * dt`，然后 `MarkTransformDirty`。 |
+| `engine/scene/transform_dirty.h` | 创建 | `duct::scene::MarkTransformDirty(ecs::World&, ecs::EntityHandle) -> Result<void>` 自由函数声明。dirty 协议的单一事实源。 |
+| `engine/scene/transform_dirty.cpp` | 创建 | 实现：从 `scene_world.cpp` 匿名命名空间提升 `QueueDirty`/`RequireTransformDirty`/`RequireTransformDirtyQueue` 语义，保持 require 错误契约一字不变。 |
+| `engine/scene/scene_world.cpp` | 修改 | `SceneWorld::MarkTransformDirty` 改为委托 `scene::MarkTransformDirty`（去重；其余 `RequireTransformDirty` 内部用法不变）。 |
+| `engine/scene/systems/velocity_integrator.h` | 创建 | `duct::scene::VelocityIntegrator` 系统声明（含 `lastError_` 成员 + accessor）。 |
+| `engine/scene/systems/velocity_integrator.cpp` | 创建 | 积分器实现：`position += linear * dt`，然后调 `scene::MarkTransformDirty`，失败记录 `lastError_` + `DUCT_LOG_ERROR`。 |
 | `engine/scene/CMakeLists.txt` | 修改 | 将 velocity 组件 + 积分器源加入 `duct_scene`。 |
 | `engine/application/internal/application_internal.h` | 修改 | 在 `ApplicationRuntimeState` 中加入 sim 调度器 + 积分器。 |
 | `engine/application/application.cpp` | 修改 | 构造 + 注册 + 构建 simulation 调度器。 |
@@ -46,7 +55,7 @@
 | `tests/unit/scene/test_dual_domain_handoff.cpp` | 创建 | **关键：** 两个调度器共享一个 World；位移到达 `LocalToWorld`。 |
 | `tests/unit/scene/CMakeLists.txt` | 修改 | 添加三个 scene 测试 target。 |
 
-**任务顺序：** Task 1（SimulationStep）→ Task 2（Velocity）→ Task 3（VelocityIntegrator）→ Task 4（关键 handoff 测试）→ Task 5（application + game-loop 接线）。每个任务可独立提交。
+**任务顺序：** Task 1（SimulationStep）→ Task 2（Velocity）→ Task 2b（提升 `scene::MarkTransformDirty` 自由函数）→ Task 3（VelocityIntegrator，调用该自由函数）→ Task 4（关键 handoff 测试）→ Task 5（application + game-loop 接线）。每个任务可独立提交。
 
 ---
 ### Task 1: SimulationStep 值类型
@@ -275,6 +284,190 @@ git commit -m "feat(scene): add Velocity component"
 ```
 
 ---
+### Task 2b: 提升 `scene::MarkTransformDirty` 为单一事实源自由函数
+
+dirty 标记逻辑当前只存在于 `scene_world.cpp` 匿名命名空间，仅 `SceneWorld` 可用。Task 3 的积分器只持有 `World&`（不持 `SceneWorld`），却必须复用 **同一** dirty 协议（设计决策 2）。本任务把该协议提升为 `duct_scene` 的公共自由函数，`SceneWorld` 与积分器共用，**杜绝队列逻辑被复制**。纯重构 + 一个新公共入口；不改任何外部可见行为。
+
+**文件：**
+- 创建：`engine/scene/transform_dirty.h`
+- 创建：`engine/scene/transform_dirty.cpp`
+- 修改：`engine/scene/scene_world.cpp`（`MarkTransformDirty` 委托新函数；删除现已外移的匿名 helper 中只被它用到的部分——见 Step 3）
+- 修改：`engine/scene/CMakeLists.txt`
+- 修改：`tests/unit/scene/CMakeLists.txt`
+- 测试：`tests/unit/scene/test_transform_dirty.cpp`
+
+- [ ] **Step 1: 编写失败测试**
+
+创建 `tests/unit/scene/test_transform_dirty.cpp`，固化 require 语义（与 `SceneWorld::MarkTransformDirty` 现有契约一字不差）：
+
+```cpp
+#include "engine/ecs/world.h"
+#include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/transform.h"
+#include "engine/scene/transform_dirty.h"
+
+#include "engine/core/error/error_code.h"
+
+#include <gtest/gtest.h>
+
+using duct::ecs::World;
+using duct::scene::Transform;
+using duct::scene::TransformDirty;
+using duct::scene::TransformDirtyQueue;
+
+TEST(MarkTransformDirty, MarksAndQueuesWhenPrerequisitesPresent) {
+    World world;
+    auto& queue = world.SetSingleton<TransformDirtyQueue>();
+    auto e = world.CreateEntity();
+    (void)world.AddComponent<Transform>(e);
+    (void)world.AddComponent<TransformDirty>(e, TransformDirty{false});
+
+    ASSERT_TRUE(duct::scene::MarkTransformDirty(world, e).IsOk());
+    EXPECT_TRUE(world.GetComponent<TransformDirty>(e).Unwrap().get().value);
+    ASSERT_EQ(queue.entities.size(), 1U);
+    EXPECT_EQ(queue.entities.front(), e);
+}
+
+TEST(MarkTransformDirty, MissingTransformDirtyComponentIsComponentRequired) {
+    World world;
+    world.SetSingleton<TransformDirtyQueue>();
+    auto e = world.CreateEntity();
+    (void)world.AddComponent<Transform>(e); // no TransformDirty
+
+    auto r = duct::scene::MarkTransformDirty(world, e);
+    ASSERT_TRUE(r.IsErr());
+    EXPECT_EQ(r.GetError(), duct::ErrorCode::ComponentRequired);
+}
+
+TEST(MarkTransformDirty, MissingQueueSingletonIsComponentRequired) {
+    World world; // no TransformDirtyQueue singleton
+    auto e = world.CreateEntity();
+    (void)world.AddComponent<Transform>(e);
+    (void)world.AddComponent<TransformDirty>(e, TransformDirty{false});
+
+    auto r = duct::scene::MarkTransformDirty(world, e);
+    ASSERT_TRUE(r.IsErr());
+    EXPECT_EQ(r.GetError(), duct::ErrorCode::ComponentRequired);
+}
+
+TEST(MarkTransformDirty, InvalidEntityIsEntityNotFound) {
+    World world;
+    world.SetSingleton<TransformDirtyQueue>();
+    auto e = world.CreateEntity();
+    ASSERT_TRUE(world.DestroyEntity(e).IsOk());
+
+    auto r = duct::scene::MarkTransformDirty(world, e);
+    ASSERT_TRUE(r.IsErr());
+    EXPECT_EQ(r.GetError(), duct::ErrorCode::EntityNotFound);
+}
+```
+
+- [ ] **Step 2: 创建 `transform_dirty.h`**
+
+```cpp
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/ecs/entity.h"
+
+namespace duct::ecs {
+class World;
+} // namespace duct::ecs
+
+namespace duct::scene {
+
+/// Mark `entity`'s transform dirty: set its TransformDirty::value = true and
+/// enqueue it in the TransformDirtyQueue singleton so ComputeWorldTransforms
+/// re-flushes LocalToWorld next render pass. THE single source of truth for the
+/// dirty protocol — SceneWorld::MarkTransformDirty and simulation systems
+/// (e.g. VelocityIntegrator) both call this; neither re-implements queueing.
+///
+/// Require semantics (unchanged from the prior SceneWorld-private impl):
+///   * invalid/stale entity                 -> Err(EntityNotFound)
+///   * entity lacks TransformDirty component -> Err(ComponentRequired)
+///   * TransformDirtyQueue singleton absent  -> Err(ComponentRequired)
+/// This function never implicitly creates the component or singleton — callers
+/// that own scene construction (SceneWorld) establish them up front.
+[[nodiscard]] auto MarkTransformDirty(ecs::World& world, ecs::EntityHandle entity)
+    -> Result<void>;
+
+} // namespace duct::scene
+```
+
+> 核实 `entity.h` / `result.h` 的实际头路径与 `EntityHandle` 全名（`engine/ecs/world.h` 当前转引的头）；按现有 include 风格修正。
+
+- [ ] **Step 3: 创建 `transform_dirty.cpp`，并让 `scene_world.cpp` 委托它**
+
+`transform_dirty.cpp` 把 `scene_world.cpp` 匿名命名空间里的 `RequireTransformDirty` / `RequireTransformDirtyQueue` / `QueueDirty`（`scene_world.cpp:28-50`）语义内联进 `MarkTransformDirty`：
+
+```cpp
+#include "engine/scene/transform_dirty.h"
+
+#include "engine/ecs/world.h"
+#include "engine/scene/components/hierarchy.h"
+
+namespace duct::scene {
+
+auto MarkTransformDirty(ecs::World& world, ecs::EntityHandle entity) -> Result<void> {
+    if (!world.IsEntityValid(entity)) {
+        return Result<void>::Err(ErrorCode::EntityNotFound, "Entity not found or invalid");
+    }
+    auto* dirty = world.TryGetComponent<TransformDirty>(entity);
+    if (dirty == nullptr) {
+        return Result<void>::Err(ErrorCode::ComponentRequired,
+                                 "TransformDirty component required");
+    }
+    auto queueResult = world.GetSingleton<TransformDirtyQueue>();
+    if (queueResult.IsErr()) {
+        return Result<void>::Err(ErrorCode::ComponentRequired,
+                                 "TransformDirtyQueue singleton required");
+    }
+    dirty->value = true;
+    auto& queue = queueResult.Unwrap().get();
+    if (queue.queued.insert(entity).second) {
+        queue.entities.push_back(entity);
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace duct::scene
+```
+
+`scene_world.cpp` 的 `SceneWorld::MarkTransformDirty`（行 209-231）改为：
+
+```cpp
+auto SceneWorld::MarkTransformDirty(duct::ecs::EntityHandle entity) -> duct::Result<void> {
+    return duct::scene::MarkTransformDirty(*world_, entity);
+}
+```
+
+> `scene_world.cpp` 内 `RequireTransformDirty` 仍被其它方法（`SetParent` 等，行 246/348/393）使用——**保留**它；`RequireTransformDirtyQueue` 与匿名 `QueueDirty` 若仅 `MarkTransformDirty` 用到，移除以免重复（核实其它引用：grep 显示 `QueueDirty` 仅 229 行用，`RequireTransformDirtyQueue` 仅 221 行用——可删；`EnsureTransformDirtyQueue` 另有用途，保留）。删除前 grep 确认无其它引用。
+
+- [ ] **Step 4: 注册到 `duct_scene` + 测试 target；构建并验证**
+
+`engine/scene/CMakeLists.txt` source 列表加 `transform_dirty.h` / `transform_dirty.cpp`（+ 镜像 `source_group`）。`tests/unit/scene/CMakeLists.txt` 加：
+
+```cmake
+duct_add_gtest(duct_test_transform_dirty
+    SOURCES test_transform_dirty.cpp
+    LIBS
+    duct_scene
+    LABELS unit
+)
+```
+
+运行：`.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake`
+然后：`.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure -R "duct_test_transform_dirty|duct_test_scene_world"`
+预期：PASS — 新 4 条 + 既有 `SceneWorld` dirty 测试全绿（证明委托未改变外部行为）。
+
+- [ ] **Step 5: 提交**
+
+```bash
+git add engine/scene/transform_dirty.h engine/scene/transform_dirty.cpp engine/scene/scene_world.cpp engine/scene/CMakeLists.txt tests/unit/scene/test_transform_dirty.cpp tests/unit/scene/CMakeLists.txt
+git commit -m "refactor(scene): extract MarkTransformDirty free function as single dirty-protocol source"
+```
+
+---
 ### Task 3: VelocityIntegrator 系统
 
 最小真实 simulation 系统。读取 `Velocity` + `SimulationStep` 单例，将 `Transform.position` 推进 `linear * dt`，并重新标记实体 dirty，以便 render 域重刷 world matrix（设计决策 2）。
@@ -297,14 +490,23 @@ public:
     explicit VelocityIntegrator(duct::ecs::World& world);
     void OnUpdate() override;
     [[nodiscard]] auto DeclareAccess() const -> duct::ecs::SystemAccess override;
+
+    /// First dirty-marking error observed during the most recent OnUpdate, or
+    /// Ok if none. OnUpdate is nullary (System contract) and cannot return a
+    /// Result; the scheduler/owner queries this after Execute() to surface a
+    /// broken dirty protocol instead of silently dropping displacement.
+    [[nodiscard]] auto LastError() const -> const Result<void>& { return lastError_; }
+
+private:
+    Result<void> lastError_ = Result<void>::Ok();
 };
 } // namespace duct::scene
 ```
 
 `OnUpdate()` 行为：
-1. 读取 `SimulationStep` 单例。若不存在，不做任何事（系统必须容忍未被驱动；匹配 `ComputeWorldTransforms` 的防御性单例检查）。
+1. 读取 `SimulationStep` 单例。若不存在，不做任何事（系统必须容忍未被驱动；匹配 `ComputeWorldTransforms` 的防御性单例检查）。`lastError_` 重置为 `Ok`。
 2. 对每个同时具有 `Transform` 和 `Velocity` 的实体：`transform.position += velocity.linear * step.fixedDeltaSeconds`。
-3. 若该实体 position 实际发生变化（非零 velocity * dt），将其入队到 `TransformDirtyQueue` 并设置 `TransformDirty::value = true`——使用与 `SceneWorld` 相同的 `QueueDirty` 语义。因积分器直接操作 `World`（非 `SceneWorld`），它针对单例 + 组件内联复制最小 dirty 标记，与共享测试辅助 `tests/shared/scene/transform_dirty_test_helpers.h:17-32` 完全一致。这使 `duct_scene` 的系统无需依赖 `SceneWorld`（System 仅持有 `World&`）。
+3. 若该实体 position 实际发生变化（非零 velocity * dt），调 **`scene::MarkTransformDirty(world_, entity)`**（Task 2b 的单一事实源自由函数）——**不复制队列逻辑**。若它返回 `Err`，记录到 `lastError_`（保留第一个错误）并 `DUCT_LOG_ERROR` 根因；**不**回滚已写的 position，但也**不**静默吞掉错误——调度器接线（Task 5）在 `Execute()` 后检查 `LastError()`。前置（实体有 `TransformDirty` + 队列存在）由 simulation 域装配保证（所有 simulation 实体经 `SceneWorld` 创建）。
 
 - [ ] **Step 1: 编写失败测试**
 
@@ -414,13 +616,15 @@ TEST(VelocityIntegrator, NoSimulationStepSingletonIsNoOp) {
 ```cpp
 #pragma once
 
+#include "engine/core/error/result.h"
 #include "engine/ecs/system.h"
 
 namespace duct::scene {
 
 /// Fixed-timestep kinematic integrator. Advances Transform.position by
 /// Velocity.linear * SimulationStep.fixedDeltaSeconds and re-marks moved
-/// entities dirty so the render domain's ComputeWorldTransforms re-flushes
+/// entities dirty (via scene::MarkTransformDirty — the single dirty-protocol
+/// source) so the render domain's ComputeWorldTransforms re-flushes
 /// LocalToWorld. The minimal real simulation system proving the simulation
 /// execution domain.
 class VelocityIntegrator final : public duct::ecs::System {
@@ -428,6 +632,12 @@ public:
     explicit VelocityIntegrator(duct::ecs::World& world);
     void OnUpdate() override;
     [[nodiscard]] auto DeclareAccess() const -> duct::ecs::SystemAccess override;
+
+    /// First dirty-marking error from the most recent OnUpdate (Ok if none).
+    [[nodiscard]] auto LastError() const -> const Result<void>& { return lastError_; }
+
+private:
+    Result<void> lastError_ = Result<void>::Ok();
 };
 
 } // namespace duct::scene
@@ -440,22 +650,18 @@ public:
 ```cpp
 #include "velocity_integrator.h"
 
+#include "engine/core/log/log.h"
 #include "engine/core/time/simulation_step.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/velocity.h"
+#include "engine/scene/transform_dirty.h"
 
 namespace duct::scene {
 
 namespace {
-
-void QueueDirty(TransformDirtyQueue& queue, duct::ecs::EntityHandle entity) {
-    if (queue.queued.insert(entity).second) {
-        queue.entities.push_back(entity);
-    }
-}
-
+constexpr duct::log::Category kLogCategory{"VelocityIntegrator"};
 } // namespace
 
 VelocityIntegrator::VelocityIntegrator(duct::ecs::World& world)
@@ -471,6 +677,8 @@ auto VelocityIntegrator::DeclareAccess() const -> duct::ecs::SystemAccess {
 }
 
 void VelocityIntegrator::OnUpdate() {
+    lastError_ = Result<void>::Ok();
+
     auto stepResult = world_.GetSingleton<duct::time::SimulationStep>();
     if (stepResult.IsErr()) {
         return; // Not being driven by the simulation domain this run.
@@ -480,8 +688,6 @@ void VelocityIntegrator::OnUpdate() {
         return;
     }
 
-    auto queueResult = world_.GetSingleton<TransformDirtyQueue>();
-
     world_.ForEachEntityWith<Transform, const Velocity>(
         [&](duct::ecs::EntityHandle entity, Transform& transform, const Velocity& velocity) {
             const duct::math::float3 delta = velocity.linear * dt;
@@ -490,17 +696,25 @@ void VelocityIntegrator::OnUpdate() {
             }
             transform.position += delta;
 
-            if (auto* dirty = world_.TryGetComponent<TransformDirty>(entity); dirty != nullptr) {
-                dirty->value = true;
-            }
-            if (queueResult.IsOk()) {
-                QueueDirty(queueResult.Unwrap().get(), entity);
+            // Single dirty-protocol source — never re-implement queueing here.
+            if (auto markResult = scene::MarkTransformDirty(world_, entity); markResult.IsErr()) {
+                if (lastError_.IsOk()) {
+                    lastError_ = Result<void>::Err(markResult.GetError(),
+                                                   std::string(markResult.GetMessage()));
+                }
+                DUCT_LOG_ERROR(kLogCategory,
+                               "MarkTransformDirty failed for entity %u: %.*s — render domain "
+                               "will not see this displacement",
+                               entity.index, static_cast<int>(markResult.GetMessage().size()),
+                               markResult.GetMessage().data());
             }
         });
 }
 
 } // namespace duct::scene
 ```
+
+> **前置保证（非 silent fallback）：** 积分器 **不**自行创建 `TransformDirty`/队列；它依赖 simulation 域装配（Task 5）保证所有 simulation 实体经 `SceneWorld` 创建（天然带 `TransformDirty` + 队列）。若前置被破坏，`MarkTransformDirty` 返回 `Err`，积分器记录 `lastError_` + `DUCT_LOG_ERROR`——错误被显式暴露，而非吞掉。日志 API（`DUCT_LOG_ERROR` 参数风格）以 `engine/core/log/log.h` 实际签名为准，实现前核实。
 
 - [ ] **Step 5: 在 `duct_scene` 中注册系统**
 
@@ -661,6 +875,8 @@ git commit -m "test(scene): prove dual-domain simulation-to-render handoff"
 
 本任务无独立单元测试（是对已测单元的集成接线）；验证为「引擎仍能构建且完整测试套件保持绿色」，加上 Task 4 的关键测试覆盖逻辑。遵循 `engine/application/scene_preview_render_path.cpp:905-925` 处现有 render 调度器构造模式。
 
+> **未来扩展 seam（A5，现在 **不** 构建，但定调以免后续漂移）：** 本任务把 **第一条** built-in simulation system（`VelocityIntegrator`）直接 hardcode 进 `ApplicationRuntimeState`。作为 pilot 这是可接受的最小落地。**但这不是长期形态**——physics、gameplay、network replication 等后续 simulation system **绝不**继续往 `ApplicationRuntimeState` 里塞。后续地基（独立计划，非本任务）应引入 `SimulationDomain` / `SimulationSystemRegistrar`：subsystem 自行注册其 simulation systems，`Application` 只持有 domain（与 render 域装配同构）。本任务在 `ApplicationRuntimeState` 注释里留一行指向该未来 seam，避免下一个 agent 误以为「往 runtime state 塞系统」是既定模式。
+
 **文件：**
 - 修改：`engine/application/internal/application_internal.h:33-46`（`ApplicationRuntimeState`）
 - 修改：`engine/application/application.cpp:228-231`（构造）——并在其后添加 build 块
@@ -692,6 +908,10 @@ struct ApplicationRuntimeState {
 
     // Simulation execution domain: fixed-timestep scheduler + its systems.
     // Distinct from the render-domain scheduler owned by the active render path.
+    // PILOT SEAM: VelocityIntegrator is the first built-in simulation system and
+    // is hardcoded here only to prove the domain. Do NOT keep adding systems to
+    // this struct — future physics/gameplay/replication systems register through
+    // a SimulationDomain/SimulationSystemRegistrar (separate plan). See Task 5.
     std::unique_ptr<scene::VelocityIntegrator> velocityIntegrator;
     std::unique_ptr<ecs::Scheduler> simulationScheduler;
 
@@ -753,24 +973,61 @@ struct ApplicationRuntimeState {
 
 ```cpp
         const std::uint32_t simSteps = simAccumulator.Advance(frameDelta.scaledSeconds);
+        // Hoisted: also used by the per-frame alpha publish below (Step 3b).
+        ecs::World& world = impl->runtimeState_->world;
         if (simSteps > 0 && impl->runtimeState_->simulationScheduler) {
-            ecs::World& world = impl->runtimeState_->world;
             const float fixedDt = simAccumulator.FixedDeltaSeconds();
             for (std::uint32_t step = 0; step < simSteps; ++step) {
                 DUCT_PROFILE_SCOPE("FixedUpdate");
                 auto& simStep = world.SetSingleton<time::SimulationStep>();
                 simStep.fixedDeltaSeconds = fixedDt;
                 simStep.tick = simTick++;
-                simStep.interpolationAlpha = simAccumulator.InterpolationAlpha();
+                // NOTE: interpolationAlpha is published per-frame below, OUTSIDE
+                // this loop — see Step 3b. It is a render-side blend factor and
+                // must not be pinned to a value sampled mid-fixed-step.
                 if (auto execResult = impl->runtimeState_->simulationScheduler->Execute();
                     execResult.IsErr()) {
-                    DUCT_LOG_WARN(kLogCategory, "Simulation scheduler execute failed: %s",
-                                  std::string(execResult.GetMessage()).c_str());
-                    break;
+                    // A scheduler failure means the system DAG / ECB playback /
+                    // execution contract is broken — not a transient frame glitch.
+                    // Propagate as a hard error; the caller decides whether to exit.
+                    // (Contrast: per-frame render failures warn + abort the frame.)
+                    DUCT_LOG_ERROR(kLogCategory, "Simulation scheduler execute failed: %s",
+                                   std::string(execResult.GetMessage()).c_str());
+                    return Result<void>::Err(execResult.GetError(),
+                                             "Simulation scheduler execute failed: " +
+                                                 std::string(execResult.GetMessage()));
+                }
+                // Surface a broken dirty protocol from the integrator (it cannot
+                // return a Result from nullary OnUpdate — see Task 3 LastError()).
+                if (const auto& integErr = impl->runtimeState_->velocityIntegrator->LastError();
+                    integErr.IsErr()) {
+                    DUCT_LOG_ERROR(kLogCategory, "VelocityIntegrator reported error: %s",
+                                   std::string(integErr.GetMessage()).c_str());
+                    return Result<void>::Err(integErr.GetError(),
+                                             "VelocityIntegrator dirty-protocol error: " +
+                                                 std::string(integErr.GetMessage()));
                 }
             }
         }
 ```
+
+> **错误传播（A2，禁止 silent fallback）：** 早期草案在 `Execute()` 失败时 `DUCT_LOG_WARN` + `break` 然后继续渲染。这被否决——这是执行域地基，调度失败意味着系统 DAG / ECB playback / 执行契约坏了，必须让 `game_loop::Run()` 返回 `Result<void>::Err(...)`（`Run` 已是 `Result<void>`，`game_loop.cpp:23`），由上层决定退出。这与 **render 路径** 的逐帧失败（warn + abort 单帧、循环继续）是有意不同的策略：render 帧可降级，simulation 执行契约不可。
+
+- [ ] **Step 3b: 每帧发布 interpolation alpha（A3，循环外）**
+
+`interpolationAlpha` 是 **render 侧混合因子**，必须每帧反映「当前累加但未消费的步长比例」。若把它写在固定步循环 **内部**，当某帧 `simSteps == 0`（渲染快于 sim tick）时 alpha 维持上一帧的过期值。因此在固定步循环 **之后**、render 调度器执行 **之前**，每帧无条件发布一次 alpha：
+
+```cpp
+        // Publish render-side interpolation alpha every frame (NOT only when
+        // simSteps > 0): a frame with zero fixed steps still renders and needs
+        // a fresh [0,1) blend factor. tick/dt stay as last written by the loop.
+        {
+            auto& simStep = world.SetSingleton<time::SimulationStep>();
+            simStep.interpolationAlpha = simAccumulator.InterpolationAlpha();
+        }
+```
+
+> **归属保持不变（设计决策 4）：** `SimulationStep` 仍是 alpha 的唯一归属。本调整只把 alpha 的 **发布时机** 从「每个固定步」改为「每帧一次」，使其对 `simSteps == 0` 的帧不再过期。`tick` 与 `fixedDeltaSeconds` 仍由固定步循环写入（它们表达「最近一个 fixed tick 输入」），alpha 表达「本 render 帧的插值状态」——两者在同一 singleton 内但生命周期不同，注释已说明。`world` 引用已在 Step 3 代码块顶部（`simSteps` 判断之前）提升声明，循环外仍可见。
 
 在 accumulator 声明旁添加 `simTick` 计数器（第 34 行 `simAccumulator` 构造之后）：
 
@@ -821,6 +1078,11 @@ git diff --check
 ```
 预期：无空白字符错误。若触及任何 `docs/architecture/**` front-matter（不应发生），按 `AGENTS.md` 中的 archmap 工作流处理。
 
+- [ ] **更新现实文档（强制）：** 本计划落地后，fixed-step simulation execution domain 从「承重缺口」变为「已实现」。更新：
+  - `docs/architecture/CODEBASE_REALITY.md`：将 §核心承重缺口表的「固定步长 simulation execution domain」行（约第 151 行）状态改为已实现（fixed-step loop 现驱动真实 `VelocityIntegrator` simulation system）；同步 **core** 行（第 95 行，「simulation execution domain 仍未接入」）、**application** 行（第 98 行，「fixed-step 段仍没有真实 simulation systems」）、**ecs** 行（第 104 行，「simulation/render execution domain 尚未拆清」）的限定语。
+  - `docs/architecture/IMPLEMENTATION_STATUS.md`：同步对应条目。
+  - 这是 `agent-coding-guidelines` 文档同步规则的强制项——公共行为/模块依赖/工作流变化必须同步现实文档。这些是 prose 行（非 front-matter），不触发 archmap。
+
 ---
 
 ## 自检（计划作者已完成）
@@ -861,7 +1123,7 @@ git diff --check
 
 ### B — Inspector 写回 + dirty 跟踪 + scene 保存 *(A 之后做)*
 
-> **已展开为可执行 spec：** [`batch-B-editor-writeback-and-scene-save-spec.md`](batch-B-editor-writeback-and-scene-save-spec.md)（2026-06-15 基于 2026-06-15 代码逐行核实重写，修正了以下笔记中的若干方向性表述——例如写回路径选择新增并行 mutable registry 而非改 const 契约、E4 enum 经核实为纯渲染缺口而非元数据缺口）。
+> **已展开为可执行 spec：** [`batch-b-editor-writeback-and-scene-save-spec.md`](batch-b-editor-writeback-and-scene-save-spec.md)（2026-06-15 基于 2026-06-15 代码逐行核实重写，修正了以下笔记中的若干方向性表述——例如写回路径选择新增并行 mutable registry 而非改 const 契约、E4 enum 经核实为纯渲染缺口而非元数据缺口）。
 
 **为何第二：** 杠杆最高。将 reflection 从「显示元数据」变为「修改运行时状态」，并让编辑器编辑进入持久化格式。后续每个系统（camera、light、Transform、未来 physics 参数）都可在 Inspector 中可调、可保存、可回归测试。建立在 A 的真实权威状态之上。
 
@@ -879,7 +1141,7 @@ git diff --check
 
 **已存在（勿重建）：** `engine/networking/`（约 547 LOC）—— loopback transport、小端 packet codec（`PacketWriter`/`PacketReader`）、强 network-ID 类型、28 个测试。独立库，未接入 Application。**A 产生权威 tick**（`SimulationStep.tick`），本层读取。
 
-**必须构建：** **`PropertyHints::Replicated` 位尚未在 core 中** — 先落地（独立小步）或并入 D 的计划。然后：从 `Replicated` hint 派生 replication schema（永不硬编码组件列表——项目规则）、snapshot 捕获、diff/变更检测、经 `PacketWriter` 编码、接收端 decode+apply，以及 schedule 中的 replication 阶段。
+**必须构建：** `PropertyHints::Replicated` 位 **已存在于 core**（`engine/core/reflection/type_registry.h:62`，`Replicated = 1 << 8`，2026-06-15 核实）——D 直接读取它，**无需**再落地该位。然后：从 `Replicated` hint 派生 replication schema（永不硬编码组件列表——项目规则）、snapshot 捕获、diff/变更检测、经 `PacketWriter` 编码、接收端 decode+apply，以及 schedule 中的 replication 阶段。
 
 **关键陷阱：** codec **独立于** reflection/持久化序列化（设计如此）——勿将 wire format 与磁盘 v4 格式耦合。`NetworkEntityId` 为 session 作用域，永不替代 `SceneEntityId`。
 

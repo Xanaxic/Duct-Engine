@@ -2,7 +2,7 @@
 
 > **面向 agent 执行者：** 使用 superpowers:subagent-driven-development（推荐）或 superpowers:executing-plans，按任务逐步实施。步骤使用复选框（`- [ ]`）语法跟踪。
 >
-> **本 spec 是 [`2026-06-15-dual-execution-domains.md`](2026-06-15-dual-execution-domains.md) 路线图中 "B" 条目的完整可执行版本。** A（双执行域）是它的前置——本计划假设 A 已落地（simulation 域写入权威 `Transform`）。
+> **本 spec 是 [`batch-a-dual-execution-domains-spec.md`](batch-a-dual-execution-domains-spec.md) 路线图中 "B" 条目的完整可执行版本。** A（双执行域）是它的前置——本计划假设 A 已落地（simulation 域写入权威 `Transform`）。
 
 **目标：** 把 reflection 从「显示元数据」升级为「修改运行时状态」，并让编辑器编辑能进入持久化 scene 文件。具体：用户在 Inspector 中改一个属性（如 Transform.position）→ 写回 ECS 存储 + 标记该实体 `TransformDirty`（使 A 的 render 域下一帧重刷 `LocalToWorld`）+ 置编辑器 dirty 标志；File → Save 将 scene 经生产级 `SceneSerializer::Save`（v4）写盘；Save 成功后 dirty 清零。
 
@@ -16,13 +16,13 @@
 
 > 这些决策基于 **2026-06-15 逐行读源码核实**的事实，不从 A 的路线图笔记推断。路线图笔记中的个别陈述（如「`editor_reflection_context.cpp` 仅注册 const accessor」）经核实为方向性描述——实际代码已注册 const accessor，但写回需要的 mutable accessor **不存在**，必须新增。
 
-1. **不破坏 read-only 契约，新增并行 mutable registry。** 现有 `ComponentInspectorRegistry`（`engine/ecs/component_inspector_registry.h:42`）的 `Accessor` 返回 `Result<const void*>`，内部包 `World::GetComponent<T>() const`；`GetInstance` 签名锁死 `const World&`。改它会让「Inspector 是只读」这一不变量失效，并污染 `tests/unit/ecs/test_component_inspector_registry.cpp` 已固化的 8 条契约。**新增 `ComponentEditorRegistry`**（同文件、同层、独立类）镜像只读 registry 的 API 但返回 `void*`，包 `World::GetComponent<T>()`（非 const 重载，`engine/ecs/world.h:74,161` 已存在）。错误契约一字不差地复刻只读版（`ComponentTypeNotFound` / 空 view / `EntityNotFound`）。
+1. **不破坏 read-only 契约，新增并行 mutable registry。** 现有 `ComponentInspectorRegistry`（`engine/ecs/component_inspector_registry.h:42`）的 `Accessor` 返回 `Result<const void*>`，内部包 `World::GetComponent<T>() const`；`GetInstance` 签名锁死 `const World&`。改它会让「Inspector 是只读」这一不变量失效，并污染 `tests/unit/ecs/test_component_inspector_registry.cpp` 已固化的 8 条契约。**新增独立文件 `engine/ecs/component_editor_registry.h/.cpp`**（同 `duct_ecs` target、同 `duct::ecs` 命名空间，但独立 TU——见 Task 1 文件结构定稿）中的 `ComponentEditorRegistry`，镜像只读 registry 的 API 但返回 `void*`，包 `World::GetComponent<T>()`（非 const 重载，`engine/ecs/world.h:74,161` 已存在）。错误契约一字不差地复刻只读版（`ComponentTypeNotFound` / 空 view / `EntityNotFound`）。
 
 2. **`PropertyRenderer` 新增可写重载，保留只读重载。** 现有 `DrawComponent(const ComponentTypeDesc&, const void*, const TypeRegistry&)` 不变。新增 `DrawComponent(const ComponentTypeDesc&, void* instance, const TypeRegistry&, WriteCallback)`——`WriteCallback` 在每帧某个 widget 的值实际被用户改写时回调（携带 `PropertyInfo&` + 新值 buffer），由 `InspectorPanel` 路由到 `PropertyInfo::SetRawValue` + dirty 标记。**理由：** renderer 是纯 UI 层（见其头注释「不依赖 ECS/Scene」）；把「写回 ECS」这件事通过回调交给上层，保持 renderer 可单元测试、不引入对 `World` 的依赖。
 
 3. **写回必须经过 `PropertyInfo::SetRawValue`。** `PropertyInfo::SetValue<T>` / `SetRawValue`（`engine/core/reflection/type_registry.h:121,137` + impl `type_registry.cpp:163-185`）已处理 `CanWrite()` 检查、null 检查、`OffsetTrivialCopy`/`Callback` 两条 accessor 路径。**不要**绕过它直接写 offset——会丢失 `ReadOnly` hint 保护。核实：Transform 的三个属性经 `DUCT_PROPERTY` → `MakePropertyAccessor`，`float3` 非算术 → `Callback` kind，getter+setter 都已挂（`reflection_registry.h:232`、`type_registry.h:228`）。所有已反射属性天然可写，无需新增 accessor 元数据。
 
-4. **写回 Transform 后必须重新标记 dirty。** 这是与 A 的接合点。A 的 `VelocityIntegrator` 已证明：写 `Transform.position` 不标 dirty → 位移不到 `LocalToWorld`（`2026-06-15-dual-execution-domains.md` 设计决策 2）。Inspector 写回同样调 `SceneWorld::MarkTransformDirty(entity)`（`engine/scene/scene_world.h:48`，真实、已测）。**对非 Transform 属性的写回**（如 CameraComponent.fov）**不标 TransformDirty**——它是相机内部参数，渲染域自有消费路径。dirty 判定按属性语义路由，而非无脑全标。具体：本计划的 `InspectorPanel` 写回调里，**仅当被写属性属于 `Transform`（`typeHash == Transform::StaticTypeHash()`）时**调 `MarkTransformDirty`。这是最小、最不越权的判定。
+4. **写回 Transform 后必须重新标记 dirty。** 这是与 A 的接合点。A 的 `VelocityIntegrator` 已证明：写 `Transform.position` 不标 dirty → 位移不到 `LocalToWorld`（`batch-a-dual-execution-domains-spec.md` 设计决策 2）。Inspector 写回同样调 `SceneWorld::MarkTransformDirty(entity)`（`engine/scene/scene_world.h:48`，真实、已测）。**对非 Transform 属性的写回**（如 CameraComponent.fov）**不标 TransformDirty**——它是相机内部参数，渲染域自有消费路径。dirty 判定按属性语义路由，而非无脑全标。具体：本计划的 `InspectorPanel` 写回调里，**仅当被写属性属于 `Transform`（`typeHash == Transform::StaticTypeHash()`）时**调 `MarkTransformDirty`。这是最小、最不越权的判定。
 
 5. **E4 enum 写回可直接做，无需新基础设施。** 路线图笔记把 enum 标为「陷阱 `[[editor-e4-enum-reflection-gap]]`」。核实：`EnumTypeDesc.values`（`EnumValueInfo{name, rawValue}` 向量）已存在；`GetRawValue(name)` / `GetName(rawValue)` 已实现（`type_registry.cpp:187-200`）；`ProjectionType` 的 enum metadata 经 `RegisterCameraReflection` 已注册（`editor_reflection_context.cpp:36`）。**所以 E4 不是元数据缺口，是纯渲染缺口**：现有 `DrawEnum` 用只读 `LabelText`（`property_renderer.cpp:184-186`）。可写路径把 `LabelText` 换成 `Combo`，从 `EnumTypeDesc.values` 拼名字数组、用 `GetRawValue` 反查回写。无前置 batch。
 
@@ -38,22 +38,25 @@
 
 | 文件 | 创建/修改 | 职责 |
 |------|-----------|------|
-| `engine/ecs/component_editor_registry.h` | 创建 | `duct::ecs::ComponentEditorRegistry`：mutable、type-erased accessor。镜像只读 registry 的 API，返回 `void*`。仅头文件（模板占大头，与只读 registry 一致）。 |
-| `engine/ecs/component_inspector_registry.h` | 修改 | 在只读 registry 旁新增 `ComponentEditorRegistry` 声明（同文件，同 `duct::ecs` 命名空间，便于对照）。 |
-| `engine/ecs/CMakeLists.txt` | 修改 | 把 `component_editor_registry.h` 加入 `duct_ecs` sources + `source_group`。 |
+| `engine/ecs/component_editor_registry.h` | 创建 | `duct::ecs::ComponentEditorRegistry`：mutable、type-erased accessor。**独立头文件**（不污染只读 registry 头），镜像只读 registry 的 API，返回 `void*`。模板便利方法在类内；非模板成员实现落 `.cpp`。 |
+| `engine/ecs/component_editor_registry.cpp` | 创建 | `ComponentEditorRegistry` 非模板成员（`RegisterAccessor`/`GetInstance`/`Contains`）实现。 |
+| `engine/ecs/CMakeLists.txt` | 修改 | 把 `component_editor_registry.h` + `.cpp` 加入 `duct_ecs` sources + `source_group`。 |
 | `tests/unit/ecs/test_component_editor_registry.cpp` | 创建 | mutable accessor 契约测试（镜像 `test_component_inspector_registry.cpp` 全部 8 条 + 写回真的改了存储）。 |
 | `tests/unit/ecs/CMakeLists.txt` | 修改 | 添加 `duct_test_component_editor_registry` target。 |
-| `engine/ui/editor_ui/property_renderer.h` | 修改 | 新增 `WriteCallback` 类型别名 + 可写 `DrawComponent` 重载。只读重载签名零变更。 |
-| `engine/ui/editor_ui/property_renderer.cpp` | 修改 | 实现可写重载：移除 `BeginDisabled`，widget 值变化时经 `PropertyInfo::CopyValue` 读当前 → ImGui 编辑 → 若 ImGui 报 change 则回调。enum 走 `Combo`。 |
+| `engine/ui/editor_ui/property_renderer.h` | 修改 | 新增 `PropertyWriteCallback`（返回 `Result<void>`）类型别名 + 可写 `DrawComponent` 重载。只读重载签名零变更。 |
+| `engine/ui/editor_ui/property_renderer.cpp` | 修改 | 实现可写重载：移除 `BeginDisabled`，widget 值变化时经 `ReadValue` 读当前 → ImGui 编辑 → 若 ImGui 报 change 则调回调；回调返 `Err` 即停并传播。enum 走 `Combo`，含空 `values` 显式分支。 |
 | `tests/unit/editor_ui/test_property_renderer.cpp` | 修改 | 新增可写重载的测试：改值触发 callback、callback 写回改了实例、enum Combo 改值。复用现有 `ImGuiFrameFixture`。 |
 | `engine/ui/editor_framework/editor_reflection_context.h` | 修改 | 在 `EditorReflectionContext` 中新增 `ComponentEditorRegistry editorRegistry_` + `Editors()` accessor。 |
 | `engine/ui/editor_framework/editor_reflection_context.cpp` | 修改 | `RegisterBuiltinComponents` 同时向 inspector registry（只读）和 editor registry（mutable）注册 Transform + CameraComponent。 |
 | `tests/unit/editor_framework/test_editor_reflection_context.cpp` | 修改 | 新增：`Editors()` 对 Transform 返回 mutable 指针，写回改了 ECS 存储。 |
-| `engine/ui/editor_panels/inspector_panel.h` | 修改 | `Draw` 签名由 `const SceneWorld&` 改为 `SceneWorld&`（写回需要非 const）；新增 `OnPropertyWritten` 回调注入点（dirty 标志由 render path 持有，面板通过回调上报）。 |
-| `engine/ui/editor_panels/inspector_panel.cpp` | 修改 | 用 `editorRegistry_` 取 mutable instance；构造写回调，内含 `PropertyInfo::SetRawValue` + `MarkTransformDirty`（仅 Transform）+ 上报 dirty。 |
-| `tests/unit/editor_panels/test_inspector_panel.cpp` | 修改 | 新增可写测试：模拟 ImGui 编辑 position → instance 真改 + dirty 上报触发。 |
-| `editor-app/app/editor_render_path.cpp` | 修改 | `Impl` 新增 `sceneDirty`/`scenePath`；构造 `SceneSerializer`；新增 `DrawMainMenuBar`（File → Save / Save 指示器 `*`）；把 inspector 的写回调接到 `sceneDirty = true`。 |
-| `editor-app/app/editor_render_path.h` | 修改 | （若头需要暴露 Save 给测试——见 Task 6 决策）新增 `SaveScene()` 或保持私有。 |
+| `engine/ui/editor_panels/property_writeback.h` | 创建 | `WriteReflectedProperty` 自由函数：写回链路单一事实源（`SetRawValue` + 仅 Transform 标 dirty），panel 与单测共用。 |
+| `engine/ui/editor_panels/property_writeback.cpp` | 创建 | `WriteReflectedProperty` 实现。 |
+| `engine/ui/editor_panels/inspector_panel.h` | 修改 | `Draw` 签名由 `const SceneWorld&` 改为 `SceneWorld&`（写回需非 const），新增默认 `bool* sceneModifiedOut = nullptr` 出参（每帧有写则 OR 置位，供 render path 持久化 dirty）。 |
+| `engine/ui/editor_panels/inspector_panel.cpp` | 修改 | 用 `editorRegistry_` 取 mutable instance；per-component 写回调委托 `WriteReflectedProperty`；写回失败传播 `Err`；经出参上报 dirty。 |
+| `engine/ui/editor_panels/CMakeLists.txt` | 修改 | 把 `property_writeback.h/.cpp` 加入 `editor_panels` sources + `source_group`。 |
+| `tests/unit/editor_panels/test_inspector_panel.cpp` | 修改 | 新增写回测试：直接调产品 `WriteReflectedProperty`，断言 instance 真改 + Transform 标 dirty + 非 Transform 不标。 |
+| `editor-app/app/editor_render_path.cpp` | 修改 | `Impl` 新增持久状态 `sceneDirty`/`scenePendingModified`/`scenePath`/`sceneSerializer`；`Create` 构造 serializer；`Tick` 把 inspector dirty 出参 latch 进 `sceneDirty` 并每帧画 menu；实现 `SaveSceneNow`/`DrawMainMenuBar`（File → Save，dirty 时启用）。 |
+| `editor-app/app/editor_render_path.h` | 修改 | `EditorRenderPath` 私有区新增 `DrawMainMenuBar(EngineContext&)` 与 `SaveSceneNow(EngineContext&) -> Result<void>`（行为取 `EngineContext`，状态归 `Impl`——见 Task 5 架构定稿）。 |
 
 **任务顺序：** Task 1（ComponentEditorRegistry）→ Task 2（PropertyRenderer 可写重载）→ Task 3（EditorReflectionContext 接入 editor registry）→ Task 4（InspectorPanel 写回 + dirty 上报）→ Task 5（editor render path：dirty 状态 + Save 菜单 + SceneSerializer 接线）→ Task 6（端到端 Save/Load 往返验证）。每个任务可独立提交。
 
@@ -61,11 +64,14 @@
 
 ### Task 1: ComponentEditorRegistry（mutable type-erased accessor）
 
-只读契约的 mutable 镜像。纯增量；不碰 `ComponentInspectorRegistry` 的任何一行。落在 `duct_ecs`（与只读 registry 同 target、同文件附近）。
+只读契约的 mutable 镜像。纯增量；不碰 `ComponentInspectorRegistry` 的任何一行。落在 `duct_ecs`（与只读 registry 同 target，但 **独立文件**）。
+
+> **文件结构定稿（修正早期草案的自相矛盾）：** 早期草案在文件表说「创建 `component_editor_registry.h`」，又在步骤里说「追加到 `component_inspector_registry.h`、无需改 CMake」——二者冲突，且测试 `#include "engine/ecs/component_editor_registry.h"` 会因头不存在而编译失败。**定稿：创建独立的 `component_editor_registry.h` + `.cpp`，加入 `duct_ecs` CMake。** 只读 registry 与 mutable registry 是两个正式边界，独立文件更干净，也符合「并行 mutable registry」的设计目标，并让测试 include 成立。
 
 **文件：**
-- 修改：`engine/ecs/component_inspector_registry.h`（在只读 registry 类之后追加新类）
-- 修改：`engine/ecs/CMakeLists.txt`（sources + `source_group` 各加一行）
+- 创建：`engine/ecs/component_editor_registry.h`
+- 创建：`engine/ecs/component_editor_registry.cpp`
+- 修改：`engine/ecs/CMakeLists.txt`（sources + `source_group` 各加两行）
 - 修改：`tests/unit/ecs/CMakeLists.txt`
 - 测试：`tests/unit/ecs/test_component_editor_registry.cpp`
 
@@ -206,11 +212,22 @@ TEST(ComponentEditorRegistry, IndependentOfReadOnlyRegistry) {
 运行：`.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_component_editor_registry`
 预期：FAIL — 编译错误 `cannot open source file "engine/ecs/component_editor_registry.h"`（头与 target 均不存在）。
 
-- [ ] **Step 3: 在 `component_inspector_registry.h` 末尾追加 mutable registry**
+- [ ] **Step 3: 创建独立头文件 `component_editor_registry.h`**
 
-在 `engine/ecs/component_inspector_registry.h` 文件末尾、`namespace duct::ecs` 闭合 `}` 之前，追加（与只读 registry 同文件、同命名空间，便于对照；保持只读类一字未动）：
+创建 `engine/ecs/component_editor_registry.h`（独立、自包含；不改 `component_inspector_registry.h`）：
 
 ```cpp
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/core/identity/entity_handle.h"
+#include "engine/ecs/world.h"
+
+#include <cstdint>
+#include <functional>
+#include <unordered_map>
+
+namespace duct::ecs {
 
 /// A mutable, type-erased view of one component instance on one entity.
 ///
@@ -231,9 +248,10 @@ struct MutableComponentInstanceView {
 /// ComponentInspectorRegistry, but the accessor returns void* and internally
 /// wraps the non-const World::GetComponent<T>() (engine/ecs/world.h:74).
 ///
-/// The read-only and mutable registries are deliberately separate classes with
-/// separate storage: the read-only contract (Inspector never mutates the scene)
-/// must not be weakened by sharing a map that hands out mutable pointers.
+/// The read-only and mutable registries are deliberately separate classes in
+/// separate files with separate storage: the read-only contract (Inspector
+/// never mutates the scene) must not be weakened by sharing a map that hands
+/// out mutable pointers.
 ///
 /// Error contract (identical to ComponentInspectorRegistry):
 ///   * unregistered type hash      -> Err(ComponentTypeNotFound)
@@ -277,15 +295,20 @@ class ComponentEditorRegistry {
   private:
     std::unordered_map<std::uint64_t, Accessor> accessors_{};
 };
+
+} // namespace duct::ecs
 ```
 
-- [ ] **Step 4: 实现 `ComponentEditorRegistry`（新 `.cpp` 或并入 `component_inspector_registry.cpp`）**
+> include 集与 `component_inspector_registry.h` 完全一致（`result.h` / `entity_handle.h` / `world.h` + `<cstdint>` / `<functional>` / `<unordered_map>`）——核实 `entity_handle.h` 实际路径为 `engine/core/identity/entity_handle.h`（与只读头一致）。
 
-在 `engine/ecs/component_inspector_registry.cpp` 末尾追加实现（复用同一翻译单元，避免新增一个只有 3 个函数的 cpp）：
+- [ ] **Step 4: 创建 `component_editor_registry.cpp`**
+
+创建 `engine/ecs/component_editor_registry.cpp`（独立翻译单元，与头同名）：
 
 ```cpp
+#include "engine/ecs/component_editor_registry.h"
 
-// ── ComponentEditorRegistry (mutable mirror) ───────────────────────────────
+namespace duct::ecs {
 
 auto ComponentEditorRegistry::RegisterAccessor(std::uint64_t typeHash, Accessor accessor)
     -> Result<void> {
@@ -326,15 +349,22 @@ auto ComponentEditorRegistry::GetInstance(World& world, EntityHandle entity,
 auto ComponentEditorRegistry::Contains(std::uint64_t typeHash) const noexcept -> bool {
     return accessors_.contains(typeHash);
 }
+
+} // namespace duct::ecs
 ```
 
-> 注：`ComponentInspectorRegistry::GetInstance` 是 `const` 方法但持有非 const `std::function`——因为 `std::function::operator()` 是 const。`ComponentEditorRegistry::GetInstance` 同样标 const（不改 map 结构）。`World&` 参数在 `Accessor` 内是 mutable，符合「registry 自身不变，但它交出的指针可写」语义。
+> 注：`GetInstance` 标 `const`（不改 map 结构），但持有的 `Accessor` 取 `World&`——「registry 自身不变，但它交出的指针可写」的语义与只读 registry 的 const 方法持非 const `std::function` 一致。
 
-- [ ] **Step 5: 注册头文件到 `duct_ecs`**
+- [ ] **Step 5: 注册到 `duct_ecs` CMake**
 
-`component_editor_registry.h` 是 header-only（模板在类内），但仍需列入 `duct_ecs` 的 sources 让 IDE/clangd 索引。由于声明加进了已存在的 `component_inspector_registry.h`，**无需新增独立头文件、无需改 CMake sources**——`component_inspector_registry.h` 已在列表中。**改为**：只追加 `.cpp` 实现（已在 Step 4 并入已有 cpp）。故本步可跳过 CMake 修改。
+`engine/ecs/CMakeLists.txt` 的 `duct_ecs` sources 列表中，在 `component_inspector_registry.cpp` 行之后加：
 
-> 修正：经核实 `engine/ecs/CMakeLists.txt`，`component_inspector_registry.h` 与 `.cpp` 均已列入。新增内容落在已注册文件内，**Task 1 不改 CMakeLists.txt**。
+```cmake
+    component_editor_registry.h
+    component_editor_registry.cpp
+```
+
+镜像的 `source_group(TREE ...)` 块（若存在，列出相同文件）也加这两行。**核实** `engine/ecs/CMakeLists.txt` 中只读 registry 两文件的确切登记位置，按同样模式插入。
 
 - [ ] **Step 6: 添加测试 target**
 
@@ -363,7 +393,7 @@ duct_add_gtest(duct_test_component_editor_registry
 - [ ] **Step 9: 提交**
 
 ```bash
-git add engine/ecs/component_inspector_registry.h engine/ecs/component_inspector_registry.cpp tests/unit/ecs/test_component_editor_registry.cpp tests/unit/ecs/CMakeLists.txt
+git add engine/ecs/component_editor_registry.h engine/ecs/component_editor_registry.cpp engine/ecs/CMakeLists.txt tests/unit/ecs/test_component_editor_registry.cpp tests/unit/ecs/CMakeLists.txt
 git commit -m "feat(ecs): add ComponentEditorRegistry mutable type-erased accessor"
 ```
 
@@ -373,7 +403,7 @@ git commit -m "feat(ecs): add ComponentEditorRegistry mutable type-erased access
 
 把 renderer 从「只读渲染」扩展为「可选写回」。只读 `DrawComponent` 重载零变更（向下兼容所有现有调用与测试）。新增的重载接收 mutable `void*` + 一个 `WriteCallback`，在 ImGui widget 报告值变化时回调。
 
-**WriteCallback 签名约定**：`std::function<void(const core::PropertyInfo& prop, const void* newValue)>`。上层（InspectorPanel）在回调里调 `prop.SetRawValue(...)`（renderer 不直接写——保持 renderer 不依赖「写回策略」，见设计决策 2）。
+**WriteCallback 签名约定**：`std::function<Result<void>(const core::PropertyInfo& prop, const void* newValue)>`。上层（InspectorPanel）在回调里调 `prop.SetRawValue(...)`（renderer 不直接写——保持 renderer 不依赖「写回策略」，见设计决策 2）。回调返回 `Result<void>`：真实写回链路（`SetRawValue`、`MarkTransformDirty`）是 fallible，callback 必须能报错；`DrawComponent` 在 callback 返回 `Err` 时立即停止并传播该 `Err`（禁止 silent fallback）。
 
 **文件：**
 - 修改：`engine/ui/editor_ui/property_renderer.h`
@@ -382,64 +412,77 @@ git commit -m "feat(ecs): add ComponentEditorRegistry mutable type-erased access
 
 - [ ] **Step 1: 编写失败测试**
 
-在 `tests/unit/editor_ui/test_property_renderer.cpp` 末尾追加可写测试（复用文件顶部已有的 `ImGuiFrameFixture`）：
+在 `tests/unit/editor_ui/test_property_renderer.cpp` 末尾追加可写测试。**复用文件顶部已有的辅助**：`MakeFloat3ComponentDesc()`（行 79）、`MakeEnum16ComponentDesc(enumHash)`（行 96）、`MakeSignedShortModeEnumDesc(enumHash)`（行 138）——这些是文件里 **已存在** 的工厂，不要新造也不要改名。`ImGuiFrameFixture` 同样已在文件顶部。
 
 ```cpp
 // ── Writeable DrawComponent overload (spec §Batch-B Task 2) ─────────────────
+// 复用文件顶部已有的 MakeFloat3ComponentDesc / MakeEnum16ComponentDesc /
+// MakeSignedShortModeEnumDesc / ImGuiFrameFixture —— 不新增工厂。
 
-#include <functional>
-#include <vector>
-
-TEST(PropertyRendererWriteable, ScalarEditInvokesCallbackWithNewValue) {
+TEST(PropertyRendererWriteable, Float3NoInputDoesNotInvokeCallback) {
     ImGuiFrameFixture frame;
 
-    struct Sample { float speed = 0.0F; };
-    Sample instance{.speed = 1.0F};
-    auto desc = MakeScalarComponentDesc(/*see below*/);
+    duct::math::float3 instance{1.0F, 2.0F, 3.0F};
+    const auto desc = MakeFloat3ComponentDesc();
+    duct::core::TypeRegistry typeRegistry;
 
     duct::editor_ui::PropertyRenderer renderer;
-    std::vector<float> written;
-    auto cb = [&written](const duct::core::PropertyInfo& prop, const void* newValue) {
-        written.push_back(*static_cast<const float*>(newValue));
+    int callbackCount = 0;
+    auto cb = [&callbackCount](const duct::core::PropertyInfo&,
+                               const void*) -> duct::Result<void> {
+        ++callbackCount;
+        return duct::Result<void>::Ok();
     };
 
-    // Simulate ImGui editing the field: pump an InputFloat "edited" event.
-    // ImGui test harness limitation: headless ImGui doesn't synthesize typing.
-    // We instead assert the CONTRACT: when CopyValue-before != value-after,
-    // the callback fires. Drive it by mutating the widget buffer via the same
-    // path the renderer exposes — see DrawScalarWriteable below.
+    // Headless ImGui synthesizes no input, so no widget reports an edit.
     auto result = renderer.DrawComponent(desc, &instance, typeRegistry, cb);
     ASSERT_TRUE(result.IsOk());
-    // In a headless frame with no input, no edit happens -> no callback.
-    EXPECT_TRUE(written.empty());
+    EXPECT_EQ(callbackCount, 0); // contract: renderer never spuriously reports dirty
 }
 
-TEST(PropertyRendererWriteable, EnumComboEditInvokesCallbackWithNewRawValue) {
+TEST(PropertyRendererWriteable, NullInstanceIsInvalidData) {
+    ImGuiFrameFixture frame;
+    const auto desc = MakeFloat3ComponentDesc();
+    duct::core::TypeRegistry typeRegistry;
+    duct::editor_ui::PropertyRenderer renderer;
+    auto cb = [](const duct::core::PropertyInfo&, const void*) -> duct::Result<void> {
+        return duct::Result<void>::Ok();
+    };
+
+    auto result = renderer.DrawComponent(desc, /*instance=*/nullptr, typeRegistry, cb);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(PropertyRendererWriteable, EnumComboNoInputDoesNotInvokeCallback) {
     ImGuiFrameFixture frame;
 
-    Enum16Sample instance{.mode = SignedShortMode::Negative};
-    auto desc = MakeEnum16ComponentDesc();
-    auto enumDesc = MakeSignedShortEnumDesc();
+    constexpr std::uint64_t kEnumHash = 0xE0E0;
     duct::core::TypeRegistry typeRegistry;
-    ASSERT_TRUE(typeRegistry.RegisterEnum(enumDesc).IsOk());
+    ASSERT_TRUE(typeRegistry.RegisterEnum(MakeSignedShortModeEnumDesc(kEnumHash)).IsOk());
+    const auto desc = MakeEnum16ComponentDesc(kEnumHash);
 
+    // The enum-backed component instance: a 2-byte underlying value. Use the same
+    // sample layout MakeEnum16ComponentDesc describes (see the read-only test that
+    // already drives it at line ~188).
+    std::uint16_t instance = 0;
     duct::editor_ui::PropertyRenderer renderer;
-    std::uint64_t writtenRaw = 0;
-    auto cb = [&writtenRaw](const duct::core::PropertyInfo& prop, const void* newValue) {
-        writtenRaw = duct::core::CanonicalizeEnumRawValue(
-            *static_cast<const std::uint16_t*>(newValue), prop.size);
+    int callbackCount = 0;
+    auto cb = [&callbackCount](const duct::core::PropertyInfo&,
+                               const void*) -> duct::Result<void> {
+        ++callbackCount;
+        return duct::Result<void>::Ok();
     };
 
     auto result = renderer.DrawComponent(desc, &instance, typeRegistry, cb);
     ASSERT_TRUE(result.IsOk());
-    // No input in headless frame -> no change.
-    EXPECT_EQ(writtenRaw, 0U);
+    EXPECT_EQ(callbackCount, 0);
 }
 ```
 
-> **测试策略说明（重要）：** ImGui 在无真实输入设备注入时不会报告 widget 编辑。因此这些测试**不**断言「用户键入后回调触发」——那需要 ImGui Test Engine（仓库未集成）。它们断言**契约结构**：(a) 可写重载编译且接受 callback；(b) 无输入时回调不误触发（防回归：renderer 不能每帧无脑报 dirty）。**写回真的改存储**这一行为由 Task 4 的 InspectorPanel 测试覆盖（那里用真实 ECS World，直接调 callback 路径断言）。这是诚实划分：renderer 测「不误报」，集成路径测「真写回」。
+> **核实点：** 上面 `instance` 的具体类型（`duct::math::float3` / `std::uint16_t`）必须与 `MakeFloat3ComponentDesc` / `MakeEnum16ComponentDesc` 描述的组件布局（offset + size）一致——读 `test_property_renderer.cpp:79-160` 确认这些工厂描述的实例形状，按其实际定义对齐 `instance` 的声明。若工厂描述的是一个含命名字段的 `struct`，用那个 struct。
 
-`MakeScalarComponentDesc` / `MakeEnum16ComponentDesc` / `MakeSignedShortEnumDesc` 是测试文件内已有的辅助（`MakeFloat3ComponentDesc` 已存在），按现有风格补三个。
+> **测试策略说明（重要）：** ImGui 在无真实输入设备注入时不会报告 widget 编辑。因此这些 renderer 测试 **不** 断言「用户键入后回调触发」——那需要 ImGui Test Engine（仓库未集成）。它们断言 **契约结构**：(a) 可写重载编译且接受返回 `Result` 的 callback；(b) null instance → `InvalidData`；(c) 无输入时回调不误触发（防回归：renderer 不能每帧无脑报 dirty）。**写回真的改存储 + 错误传播** 由 Task 4 的 `WriteReflectedProperty` 测试覆盖（真实 ECS World，直接驱动写回链路）。这是诚实划分：renderer 测「不误报 + 编译契约」，集成路径测「真写回 + 真报错」。
 
 - [ ] **Step 2: 运行测试以验证失败**
 
@@ -458,8 +501,11 @@ namespace duct::editor_ui {
 /// `prop` is the reflected property being written; `newValue` points to a
 /// buffer of `prop.size` bytes holding the new value. The callee owns the write
 /// (typically PropertyInfo::SetRawValue) — the renderer does not write storage.
+/// Returns Result<void>: the real writeback path (SetRawValue, MarkTransformDirty)
+/// is fallible, so the callback MUST be able to report failure. DrawComponent
+/// stops and propagates the first Err (no silent fallback).
 using PropertyWriteCallback =
-    std::function<void(const core::PropertyInfo& prop, const void* newValue)>;
+    std::function<Result<void>(const core::PropertyInfo& prop, const void* newValue)>;
 
 class PropertyRenderer {
   public:
@@ -469,7 +515,8 @@ class PropertyRenderer {
 
     /// Writeable overload: like the read-only one, but widgets are editable and,
     /// when a widget reports a changed value this frame, `onWrite` is invoked
-    /// with the new value buffer. `instance` must point at a live, mutable
+    /// with the new value buffer. If `onWrite` returns Err, DrawComponent stops
+    /// iterating and returns that Err. `instance` must point at a live, mutable
     /// component instance for the duration of the call.
     [[nodiscard]] auto DrawComponent(const core::ComponentTypeDesc& desc, void* instance,
                                      const core::TypeRegistry& typeRegistry,
@@ -493,70 +540,83 @@ namespace {
 // (existing ReadValue, DrawScalar, DrawEnum, formatters — unchanged)
 
 // Read current value into a widget buffer, draw an editable widget, and if ImGui
-// reports it edited (return true) AND the value differs from the pre-edit one,
-// invoke onWrite with the new value. Returns false for unhandled PropertyType.
+// reports it edited, invoke onWrite with the new value. Returns:
+//   Ok(true)  — handled this PropertyType (edited or not)
+//   Ok(false) — PropertyType not handled here (caller shows "unsupported")
+//   Err       — onWrite reported a write failure (propagated up, no fallback)
 auto DrawScalarWriteable(const core::PropertyInfo& prop, void* instance,
-                         const PropertyWriteCallback& onWrite) -> bool {
+                         const PropertyWriteCallback& onWrite) -> Result<bool> {
     using PT = core::PropertyType;
     const char* label = prop.name.c_str();
     switch (prop.type) {
     case PT::Bool: {
         bool v = false;
-        if (!ReadValue(prop, instance, v)) { return false; }
+        if (!ReadValue(prop, instance, v)) { return Result<bool>::Ok(false); }
         if (ImGui::Checkbox(label, &v)) {
-            onWrite(prop, &v);
+            if (auto r = onWrite(prop, &v); r.IsErr()) { return Result<bool>::Err(r.GetError(), std::string(r.GetMessage())); }
         }
-        return true;
+        return Result<bool>::Ok(true);
     }
     case PT::Int32: {
         std::int32_t v = 0;
-        if (!ReadValue(prop, instance, v)) { return false; }
+        if (!ReadValue(prop, instance, v)) { return Result<bool>::Ok(false); }
         if (ImGui::InputInt(label, &v)) {
-            onWrite(prop, &v);
+            if (auto r = onWrite(prop, &v); r.IsErr()) { return Result<bool>::Err(r.GetError(), std::string(r.GetMessage())); }
         }
-        return true;
+        return Result<bool>::Ok(true);
     }
     case PT::Float32: {
         float v = 0.0F;
-        if (!ReadValue(prop, instance, v)) { return false; }
+        if (!ReadValue(prop, instance, v)) { return Result<bool>::Ok(false); }
         if (ImGui::InputFloat(label, &v)) {
-            onWrite(prop, &v);
+            if (auto r = onWrite(prop, &v); r.IsErr()) { return Result<bool>::Err(r.GetError(), std::string(r.GetMessage())); }
         }
-        return true;
+        return Result<bool>::Ok(true);
     }
     case PT::Float3: {
         math::float3 v{};
-        if (!ReadValue(prop, instance, v)) { return false; }
+        if (!ReadValue(prop, instance, v)) { return Result<bool>::Ok(false); }
         float values[3]{v.x, v.y, v.z};
         if (ImGui::InputFloat3(label, values)) {
             const math::float3 nv{values[0], values[1], values[2]};
-            onWrite(prop, &nv);
+            if (auto r = onWrite(prop, &nv); r.IsErr()) { return Result<bool>::Err(r.GetError(), std::string(r.GetMessage())); }
         }
-        return true;
+        return Result<bool>::Ok(true);
     }
     default:
-        return false;
+        return Result<bool>::Ok(false);
     }
 }
 
-void DrawEnumWriteable(const core::PropertyInfo& prop, void* instance,
+// Returns Err only when onWrite fails; metadata/read problems render a disabled
+// marker and return Ok (they are display states, not write failures).
+auto DrawEnumWriteable(const core::PropertyInfo& prop, void* instance,
                        const core::TypeRegistry& typeRegistry,
-                       const PropertyWriteCallback& onWrite) {
+                       const PropertyWriteCallback& onWrite) -> Result<void> {
     auto enumDesc = typeRegistry.GetEnumType(prop.enumHash);
     if (enumDesc.IsErr() || enumDesc.Unwrap().get().underlyingSize != prop.size) {
         ImGui::BeginDisabled();
         ImGui::LabelText(prop.name.c_str(), "%s", "<enum metadata missing>");
         ImGui::EndDisabled();
-        return;
+        return Result<void>::Ok();
     }
     const auto& metadata = enumDesc.Unwrap().get();
+
+    // B8: explicit empty-values branch — never feed an empty names array to
+    // Combo or default a selection into a value that doesn't exist.
+    if (metadata.values.empty()) {
+        ImGui::BeginDisabled();
+        ImGui::LabelText(prop.name.c_str(), "%s", "<enum values missing>");
+        ImGui::EndDisabled();
+        return Result<void>::Ok();
+    }
 
     std::uint64_t raw = 0;
     if (!ReadEnumRawValue(prop, instance, raw)) {
         ImGui::BeginDisabled();
         ImGui::LabelText(prop.name.c_str(), "%s", "<unreadable>");
         ImGui::EndDisabled();
-        return;
+        return Result<void>::Ok();
     }
 
     // Build name list + locate current selection.
@@ -572,17 +632,19 @@ void DrawEnumWriteable(const core::PropertyInfo& prop, void* instance,
     if (ImGui::Combo(prop.name.c_str(), &selected, names.data(),
                      static_cast<int>(names.size()))) {
         if (selected != current) {
-            const std::uint64_t newRaw = metadata.values[static_cast<std::size_t>(selected)].rawValue;
-            // Write back in the property's native width.
-            switch (prop.size) {
-            case 1: { std::uint8_t v = static_cast<std::uint8_t>(newRaw); onWrite(prop, &v); break; }
-            case 2: { std::uint16_t v = static_cast<std::uint16_t>(newRaw); onWrite(prop, &v); break; }
-            case 4: { std::uint32_t v = static_cast<std::uint32_t>(newRaw); onWrite(prop, &v); break; }
-            case 8: { onWrite(prop, &newRaw); break; }
-            default: break;
+            const std::uint64_t newRaw =
+                metadata.values[static_cast<std::size_t>(selected)].rawValue;
+            // Write back in the property's native width via a fixed 8-byte scratch
+            // buffer; SetRawValue copies prop.size bytes. Little-endian targets
+            // (project platforms) take the low bytes — matches the read path's
+            // CanonicalizeEnumRawValue width handling.
+            std::uint64_t scratch = newRaw;
+            if (auto r = onWrite(prop, &scratch); r.IsErr()) {
+                return Result<void>::Err(r.GetError(), std::string(r.GetMessage()));
             }
         }
     }
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -597,10 +659,16 @@ auto PropertyRenderer::DrawComponent(const core::ComponentTypeDesc& desc, void* 
     for (const auto& prop : desc.properties) {
         if (!prop.IsVisible()) { continue; }
         if (prop.type == core::PropertyType::Enum) {
-            DrawEnumWriteable(prop, instance, typeRegistry, onWrite);
+            if (auto r = DrawEnumWriteable(prop, instance, typeRegistry, onWrite); r.IsErr()) {
+                return r; // write failure — propagate, do not continue.
+            }
             continue;
         }
-        if (!DrawScalarWriteable(prop, instance, onWrite)) {
+        auto handled = DrawScalarWriteable(prop, instance, onWrite);
+        if (handled.IsErr()) {
+            return Result<void>::Err(handled.GetError(), std::string(handled.GetMessage()));
+        }
+        if (!handled.Unwrap()) {
             ImGui::BeginDisabled();
             ImGui::LabelText(prop.name.c_str(), "(unsupported type)");
             ImGui::EndDisabled();
@@ -610,7 +678,8 @@ auto PropertyRenderer::DrawComponent(const core::ComponentTypeDesc& desc, void* 
 }
 ```
 
-> 需在 cpp 顶部 include `<vector>`（已隐式含于其它 header；若构建报错显式加）。`PropertyWriteCallback` 用法在匿名命名空间函数里需经 `const PropertyWriteCallback&` 参数传入（这些是自由函数，不在类内）。
+> **enum 写回宽度（B8 收口）：** 用固定 8 字节 scratch（`std::uint64_t scratch = newRaw`）+ `SetRawValue`（按 `prop.size` 拷贝），取代早期草案按 `prop.size` 分支 memcpy 的分散写法。项目目标平台均小端，`SetRawValue` 拷 `prop.size` 字节即取低位字节，与读路径 `CanonicalizeEnumRawValue` 的宽度语义一致。
+> 需在 cpp 顶部 include `<vector>`（若未隐式含）。
 
 - [ ] **Step 5: 重新配置、构建并运行测试**
 
@@ -672,7 +741,7 @@ TEST(EditorReflectionContext, EditorsReturnsMutableAccessorForTransform) {
 
 - [ ] **Step 3: 扩展 `editor_reflection_context.h`**
 
-加 include（`component_editor_registry.h` 已在同目录的 `component_inspector_registry.h` 末尾声明，需显式 include 它——实际由 inspector header 内联，但显式 include 更稳）：
+加 include（`ComponentEditorRegistry` 声明在独立头 `engine/ecs/component_editor_registry.h` 中——见 Task 1 文件结构定稿——故显式 include 它）：
 
 ```cpp
 #include "engine/ecs/component_editor_registry.h"
@@ -742,20 +811,83 @@ git commit -m "feat(editor-framework): register mutable accessors in EditorRefle
 把 Task 1/2/3 的部件接成「用户编辑 → 写回 ECS → 标 TransformDirty → 上报 dirty」。这是 B 的功能核心。
 
 **文件：**
+- 创建：`engine/ui/editor_panels/property_writeback.h`（`WriteReflectedProperty` 自由函数：写回链路的单一事实源，panel 与测试共用）
+- 创建：`engine/ui/editor_panels/property_writeback.cpp`
 - 修改：`engine/ui/editor_panels/inspector_panel.h`
 - 修改：`engine/ui/editor_panels/inspector_panel.cpp`
+- 修改：`engine/ui/editor_panels/CMakeLists.txt`（加 `property_writeback.h/.cpp`）
 - 修改：`tests/unit/editor_panels/test_inspector_panel.cpp`
 
-- [ ] **Step 1: 编写失败测试**
+> **B4 核心：写回链路必须是被测的共享代码，而非测试里手抄一遍。** 早期草案的 Task 4 测试 **不** 调任何产品代码——它在测试体内自己 `SetRawValue` + `MarkTransformDirty`，于是「测的逻辑」和「产品的逻辑」是两份拷贝，产品 bug 无法被这条测试捕获（fake coverage）。定稿：抽出自由函数 `WriteReflectedProperty`，`InspectorPanel` 的写回调与单元测试 **都调用它**，测试因此真的覆盖产品路径。
 
-在 `tests/unit/editor_panels/test_inspector_panel.cpp` 末尾追加。**关键**：直接驱动写回调路径（绕过 ImGui 输入——见 Task 2 测试策略说明），用一个测试辅助构造一个「PropertyRenderer 写回调」被立即调用的场景，断言 ECS 真改 + dirty 上报。
+写回链路单一事实源：
 
 ```cpp
-TEST(InspectorPanelWriteback, WriteCallbackPersistsToStorageAndMarksTransformDirty) {
-    // 这条测试覆盖「真写回」契约——ImGui 输入注入不可用，故直接断言回调路径。
-    // 构造：World + SceneWorld + 一个带 Transform 的实体 + EditorReflectionContext。
-    // 取 mutable view，模拟回调：prop.SetRawValue 写 position，然后 MarkTransformDirty。
-    // 断言：Transform.position 真改；TransformDirty::value == true；dirtyFlag 被置位。
+// engine/ui/editor_panels/property_writeback.h
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/ecs/entity.h"
+
+namespace duct::core { struct PropertyInfo; }
+namespace duct::scene { class SceneWorld; }
+
+namespace duct::editor_panels {
+
+/// Apply one reflected-property edit to a live component instance, then run the
+/// semantic side effect the edit implies. THE single source of truth for editor
+/// writeback — both InspectorPanel's PropertyWriteCallback and the unit tests
+/// call this; neither re-implements it.
+///
+/// Steps (any failure short-circuits, no silent fallback):
+///   1. prop.SetRawValue(instance, newValue)            — honors CanWrite/ReadOnly
+///   2. if `isTransform`: sceneWorld.MarkTransformDirty(entity)  — render handoff
+/// `isTransform` is decided by the caller from the component's typeHash (only
+/// Transform writes re-mark dirty — see design decision 4). Returns Ok on success.
+[[nodiscard]] auto WriteReflectedProperty(const core::PropertyInfo& prop, void* instance,
+                                          const void* newValue, scene::SceneWorld& sceneWorld,
+                                          ecs::EntityHandle entity, bool isTransform)
+    -> Result<void>;
+
+} // namespace duct::editor_panels
+```
+
+```cpp
+// engine/ui/editor_panels/property_writeback.cpp
+#include "engine/ui/editor_panels/property_writeback.h"
+
+#include "engine/core/reflection/type_registry.h"
+#include "engine/scene/scene_world.h"
+
+namespace duct::editor_panels {
+
+auto WriteReflectedProperty(const core::PropertyInfo& prop, void* instance,
+                            const void* newValue, scene::SceneWorld& sceneWorld,
+                            ecs::EntityHandle entity, bool isTransform) -> Result<void> {
+    if (auto r = prop.SetRawValue(instance, newValue); r.IsErr()) {
+        return r; // ReadOnly / null / size mismatch — surface it.
+    }
+    if (isTransform) {
+        if (auto r = sceneWorld.MarkTransformDirty(entity); r.IsErr()) {
+            return r; // broken dirty protocol — surface it, do not swallow.
+        }
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace duct::editor_panels
+```
+
+> 命名空间以 `editor_panels` target 实际使用的命名空间为准（核实 `inspector_panel.h` 的 `namespace`——可能是 `duct::editor_panels` 或 `duct::editor`）。`entity.h` / `result.h` 路径按现有 include 核实。
+
+- [ ] **Step 1: 编写失败测试（调用真实 `WriteReflectedProperty`）**
+
+在 `tests/unit/editor_panels/test_inspector_panel.cpp` 末尾追加。**关键（B4）：测试调用产品代码 `WriteReflectedProperty`，不手抄写回逻辑。** 这覆盖「真写回 + Transform 标 dirty + 错误传播」三个契约。
+
+```cpp
+#include "engine/ui/editor_panels/property_writeback.h"
+
+TEST(InspectorPanelWriteback, WriteReflectedPropertyPersistsAndMarksTransformDirty) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     auto ctxResult = duct::editor_framework::EditorReflectionContext::Create();
@@ -763,43 +895,71 @@ TEST(InspectorPanelWriteback, WriteCallbackPersistsToStorageAndMarksTransformDir
     auto context = std::move(ctxResult).Unwrap();
 
     auto entity = sceneWorld.CreateEntity().Unwrap();
-    auto& editor = context.Editors();
-    auto view = editor.GetInstance(world, entity, duct::scene::Transform::StaticTypeHash());
+    auto view = context.Editors().GetInstance(
+        world, entity, duct::scene::Transform::StaticTypeHash());
     ASSERT_TRUE(view.IsOk() && view.Unwrap().IsPresent());
 
-    // 模拟「用户把 position 改成 (7,8,9)」——即 InspectorPanel 写回调内部做的事。
-    bool dirtyReported = false;
-    auto& typeRegistry = context.Types();
-    auto transformDesc = typeRegistry.GetComponentType(duct::scene::Transform::StaticTypeHash());
+    auto transformDesc =
+        context.Types().GetComponentType(duct::scene::Transform::StaticTypeHash());
     ASSERT_TRUE(transformDesc.IsOk());
-
-    // 找到 position 属性。
     const duct::core::PropertyInfo* posProp = nullptr;
     for (const auto& p : transformDesc.Unwrap().get().properties) {
         if (p.name == "position") { posProp = &p; }
     }
     ASSERT_NE(posProp, nullptr);
 
-    // 写回（这是 InspectorPanel 在 PropertyWriteCallback 里做的事的缩影）。
+    // Call the PRODUCT writeback path — same function InspectorPanel's callback uses.
     duct::math::float3 newPos{7.0F, 8.0F, 9.0F};
-    ASSERT_TRUE(posProp->SetRawValue(view.Unwrap().instance, &newPos).IsOk());
-    ASSERT_TRUE(sceneWorld.MarkTransformDirty(entity).IsOk());
-    dirtyReported = true;
+    auto wrote = duct::editor_panels::WriteReflectedProperty(
+        *posProp, view.Unwrap().instance, &newPos, sceneWorld, entity, /*isTransform=*/true);
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
 
-    // 断言存储真改 + dirty 标记 + 上报。
     EXPECT_FLOAT_EQ(
         world.GetComponent<duct::scene::Transform>(entity).Unwrap().get().position.x, 7.0F);
     EXPECT_TRUE(world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value);
-    EXPECT_TRUE(dirtyReported);
+}
+
+TEST(InspectorPanelWriteback, NonTransformWriteDoesNotMarkTransformDirty) {
+    // A non-Transform edit (isTransform=false) must NOT touch the dirty protocol
+    // (design decision 4). Uses CameraComponent registered by the context.
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld{world};
+    auto ctxResult = duct::editor_framework::EditorReflectionContext::Create();
+    ASSERT_TRUE(ctxResult.IsOk());
+    auto context = std::move(ctxResult).Unwrap();
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    // Establish a clean dirty baseline, then clear it so we can detect a stray mark.
+    ASSERT_TRUE(sceneWorld.MarkTransformDirty(entity).IsOk());
+    world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value = false;
+
+    auto transformView = context.Editors().GetInstance(
+        world, entity, duct::scene::Transform::StaticTypeHash());
+    ASSERT_TRUE(transformView.IsOk() && transformView.Unwrap().IsPresent());
+    auto transformDesc =
+        context.Types().GetComponentType(duct::scene::Transform::StaticTypeHash());
+    const duct::core::PropertyInfo* scaleProp = nullptr;
+    for (const auto& p : transformDesc.Unwrap().get().properties) {
+        if (p.name == "scale") { scaleProp = &p; }
+    }
+    ASSERT_NE(scaleProp, nullptr);
+
+    // Write with isTransform=false: the value changes but dirty must stay false.
+    duct::math::float3 newScale{2.0F, 2.0F, 2.0F};
+    auto wrote = duct::editor_panels::WriteReflectedProperty(
+        *scaleProp, transformView.Unwrap().instance, &newScale, sceneWorld, entity,
+        /*isTransform=*/false);
+    ASSERT_TRUE(wrote.IsOk());
+    EXPECT_FALSE(world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value);
 }
 ```
 
-> 这条测试**不**调 `InspectorPanel::Draw`（无 ImGui 输入注入），而是直接复现 Draw 内部写回调的**逻辑**，断言该逻辑正确。Draw 本身的接线正确性由「整引擎构建 + 既有 inspector 测试不回归」+ 手测覆盖。这是诚实的覆盖边界。
+> **覆盖边界（诚实）：** 这两条测试覆盖产品写回链路 `WriteReflectedProperty`（真写回、Transform 标 dirty、非 Transform 不标）。`InspectorPanel::Draw` 自身的 ImGui 接线（取 mutable view、构造闭包、路由 dirty 出参）由「整引擎构建 + 既有 inspector 测试不回归」+ 手测覆盖——ImGui 输入注入不可用，故不在此单测断言键入。第二条测试若 `CameraComponent` 更适合可替换，但用 Transform 的 `scale` 属性 + `isTransform=false` 已足够隔离「dirty 判定按属性语义路由」这一契约。
 
 - [ ] **Step 2: 运行测试以验证失败**
 
 运行：`.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_inspector_panel`
-预期：FAIL — `inspector_panel.cpp` 尚未用 mutable path（或编译过但 `MarkTransformDirty` 未调，断言失败）。
+预期：FAIL — 编译错误 `cannot open source file "engine/ui/editor_panels/property_writeback.h"`（头与 target 尚不存在）。
 
 - [ ] **Step 3: 改 `InspectorPanel::Draw` 签名为 mutable + 接 editor registry + 写回调**
 
@@ -809,12 +969,15 @@ TEST(InspectorPanelWriteback, WriteCallbackPersistsToStorageAndMarksTransformDir
 class InspectorPanel {
   public:
     /// Draw the "Inspector" window. Writeable: edits route through
-    /// PropertyInfo::SetRawValue; Transform writes also MarkTransformDirty.
-    /// `onSceneModified` fires once per frame in which any property was edited,
-    /// so the host (EditorRenderPath) can track scene-dirty state.
+    /// editor_panels::WriteReflectedProperty (SetRawValue; Transform writes also
+    /// MarkTransformDirty). If `sceneModifiedOut` is non-null, it is OR-ed with
+    /// true on any frame where a property was successfully written, so the host
+    /// (EditorRenderPath) can track scene-dirty state. Returns Err if a write or
+    /// registry access fails (no silent fallback).
     auto Draw(scene::SceneWorld& sceneWorld,
               const editor_framework::EditorReflectionContext& reflection,
-              const EditorSelection& selection) -> Result<void>;
+              const EditorSelection& selection,
+              bool* sceneModifiedOut = nullptr) -> Result<void>;
 
   private:
     editor_ui::PropertyRenderer renderer_{};
@@ -833,7 +996,8 @@ auto InspectorPanel::Draw(const scene::SceneWorld& /*unusedConst*/, ...)
 ```cpp
 auto InspectorPanel::Draw(scene::SceneWorld& sceneWorld,
                           const editor_framework::EditorReflectionContext& reflection,
-                          const EditorSelection& selection) -> Result<void> {
+                          const EditorSelection& selection,
+                          bool* sceneModifiedOut) -> Result<void> {
     if (ImGui::Begin("Inspector")) {
         if (!selection.HasSelection()) {
             ImGui::TextDisabled("No entity selected.");
@@ -859,17 +1023,6 @@ auto InspectorPanel::Draw(scene::SceneWorld& sceneWorld,
         Result<void> accessResult = Result<void>::Ok();
         bool wroteThisFrame = false;
 
-        // 写回调：写回存储 + Transform 标 dirty + 记录「本帧有写」。
-        // 闭包持有 entity/typeRegistry 以判定是否 Transform。
-        auto onWrite = [&](const core::PropertyInfo& prop, const void* newValue) {
-            // 取当前实体的 mutable instance（frame-local，已在下面的循环里取过一次；
-            // 但回调可能在多次 widget 编辑间触发，需重新取，因为 prop 属于哪个组件由
-            // 外层循环的 desc 决定——这里 prop 是 desc 的成员，instance 是该 desc 的实例。
-            // 为避免重复取，将 instance 经 lambda 捕获传入——见下方重构）。
-            // 简化：在循环内构造 per-component 的 onWrite 闭包，捕获该 component 的
-            // mutable instance + typeHash。
-        };
-
         typeRegistry.ForEachComponent([&](const core::ComponentTypeDesc& desc) {
             if (accessResult.IsErr()) { return; }
             // 用只读 inspector 判定 IsPresent（不改只读契约）。
@@ -892,27 +1045,37 @@ auto InspectorPanel::Draw(scene::SceneWorld& sceneWorld,
                 }
                 void* mutableInstance = mutView.Unwrap().instance; // 非空（IsPresent 已确认）
 
-                // per-component 写闭包：捕获该实例 + typeHash + entity。
+                // per-component 写闭包：捕获该实例 + entity + isTransform，委托给
+                // 产品写回链路 WriteReflectedProperty（单一事实源，与单测同一函数）。
+                // 闭包返回 PropertyWriteCallback 约定的 Result<void>：写回失败被传播，
+                // 不静默吞掉。
                 const bool isTransform = (desc.typeHash == scene::Transform::StaticTypeHash());
-                auto onWrite = [&](const core::PropertyInfo& prop, const void* newValue) {
-                    if (prop.SetRawValue(mutableInstance, newValue).IsErr()) { return; }
-                    if (isTransform) {
-                        (void)sceneWorld.MarkTransformDirty(entity);
+                auto onWrite = [&](const core::PropertyInfo& prop,
+                                   const void* newValue) -> Result<void> {
+                    auto r = editor_panels::WriteReflectedProperty(
+                        prop, mutableInstance, newValue, sceneWorld, entity, isTransform);
+                    if (r.IsOk()) {
+                        wroteThisFrame = true;
                     }
-                    wroteThisFrame = true;
+                    return r;
                 };
 
                 auto drawResult = renderer_.DrawComponent(desc, mutableInstance, typeRegistry, onWrite);
                 if (drawResult.IsErr()) {
-                    ImGui::TextDisabled("(failed to render: %s)",
+                    // 写回失败：可见标记 + 记录到 accessResult，让 Draw 返回 Err（不静默）。
+                    ImGui::TextDisabled("(write failed: %s)",
                                         std::string(drawResult.GetMessage()).c_str());
+                    accessResult = Result<void>::Err(drawResult.GetError(),
+                                                     "InspectorPanel write: " +
+                                                         std::string(drawResult.GetMessage()));
                 }
             }
         });
 
-        // wroteThisFrame 在本帧任意写后为 true——上层 dirty 状态由 Task 5 的 render path
-        // 通过对比「每帧 Draw 前后 sceneDirty 是否需置位」感知。本面板不持有持久 dirty。
-        (void)wroteThisFrame; // Task 5 接线时改写为：经额外 out-param 或回调上报。
+        // 经 sceneModifiedOut 出参上报「本帧有写」，由 Task 5 的 render path 置持久 dirty。
+        if (sceneModifiedOut != nullptr) {
+            *sceneModifiedOut |= wroteThisFrame;
+        }
 
         if (accessResult.IsErr()) {
             ImGui::End();
@@ -927,16 +1090,7 @@ auto InspectorPanel::Draw(scene::SceneWorld& sceneWorld,
 }
 ```
 
-> **dirty 上报机制（最终决策）：** 为保持 `Draw` 签名干净且不引入全局状态，**扩展 `Draw` 签名加 `bool* sceneModifiedOut = nullptr` 出参**。若非 null，`Draw` 在 `*sceneModifiedOut |= wroteThisFrame` 写出。render path 传入 `&impl_->scenePendingDirty`，每帧后 `sceneDirty |= scenePendingDirty; scenePendingDirty = false`。这把「面板感知」与「持久 dirty 持有」干净分层。Step 3 实现里把上面 `(void)wroteThisFrame` 改为写 `*sceneModifiedOut`。
-
-最终 `Draw` 签名：
-
-```cpp
-auto Draw(scene::SceneWorld& sceneWorld,
-          const editor_framework::EditorReflectionContext& reflection,
-          const EditorSelection& selection,
-          bool* sceneModifiedOut = nullptr) -> Result<void>;
-```
+> **dirty 上报机制：** `Draw` 签名带 `bool* sceneModifiedOut = nullptr` 出参（见上方 `inspector_panel.h` 块）。非 null 时 `Draw` 写 `*sceneModifiedOut |= wroteThisFrame`。render path 传入 `&impl_->scenePendingModified`，每帧后 `sceneDirty |= scenePendingModified; scenePendingModified = false`（Task 5 Step 4）。这把「面板感知」与「持久 dirty 持有」干净分层。
 
 - [ ] **Step 4: 重新配置、构建并运行测试**
 
@@ -944,13 +1098,13 @@ auto Draw(scene::SceneWorld& sceneWorld,
 然后：`.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure -R duct_test_inspector_panel`
 预期：PASS — 既有只读 inspector 测试（需确认它们是否调旧签名；若调，更新调用点加默认 `nullptr` 出参）+ 新写回测试。
 
-> **回归注意：** `tests/unit/editor_panels/test_inspector_panel.cpp` 现有测试若调 `Draw(const SceneWorld&, ...)`，因签名改 mutable 会编译失败。这些测试的 `SceneWorld` 本就是非 const 局部，去掉 `const` 即可；`Draw` 签名由 const ref 改 mutable ref，调用点传非 const 对象天然兼容。
+> **回归注意：** `tests/unit/editor_panels/test_inspector_panel.cpp` 现有测试若调 `Draw(const SceneWorld&, ...)`，因签名改 mutable 会编译失败。这些测试的 `SceneWorld` 本就是非 const 局部，去掉 `const` 即可；`Draw` 签名由 const ref 改 mutable ref，调用点传非 const 对象天然兼容。新出参有默认 `nullptr`，既有调用点无需改。
 
 - [ ] **Step 5: 提交**
 
 ```bash
-git add engine/ui/editor_panels/inspector_panel.h engine/ui/editor_panels/inspector_panel.cpp tests/unit/editor_panels/test_inspector_panel.cpp
-git commit -m "feat(editor-panels): InspectorPanel writes back to ECS and reports scene-modified"
+git add engine/ui/editor_panels/property_writeback.h engine/ui/editor_panels/property_writeback.cpp engine/ui/editor_panels/inspector_panel.h engine/ui/editor_panels/inspector_panel.cpp engine/ui/editor_panels/CMakeLists.txt tests/unit/editor_panels/test_inspector_panel.cpp
+git commit -m "feat(editor-panels): InspectorPanel writes back to ECS via WriteReflectedProperty and reports scene-modified"
 ```
 
 ---
@@ -959,67 +1113,55 @@ git commit -m "feat(editor-panels): InspectorPanel writes back to ECS and report
 
 把 Task 4 的 dirty 上报接成持久 `sceneDirty`，加 File → Save 主菜单项，Save 经 `SceneSerializer::Save` 写盘。
 
+> **架构定稿（消除早期草案的方法摇摆）：** 早期草案先把 `DrawMainMenuBar`/`SaveSceneNow` 设为 `Impl` 方法（Step 2），又在 Step 3/4 发现它们需要 `EngineContext`（持 `sceneWorld`）而 `Impl` 不持有，于是反复「改为 `EditorRenderPath` 成员」。直接定稿，不留中间废案：
+> - **状态**（`sceneDirty` / `scenePendingModified` / `scenePath` / `sceneSerializer`）归 `Impl`——它们是 render path 的内部状态。
+> - **行为**（`DrawMainMenuBar` / `SaveSceneNow`）是 `EditorRenderPath` 的 **私有成员函数**，签名都取 `app::EngineContext&`——它们需要 `engine.sceneWorld`，而 `Tick(EngineContext&)` 每帧传入它（render path 从不缓存 `EngineContext`，见 `editor_render_path.cpp:97-100` 的既有注释）。`Impl` **不** 持有 menu/save 逻辑。
+
 **文件：**
-- 修改：`editor-app/app/editor_render_path.cpp`（`Impl` + `Tick`）
-- 修改：`editor-app/app/editor_render_path.h`（若暴露 `SaveScene` 给测试）
+- 修改：`editor-app/app/editor_render_path.h`（`EditorRenderPath` 加两个私有成员函数声明）
+- 修改：`editor-app/app/editor_render_path.cpp`（`Impl` 状态 + `Create` 构造 serializer + `Tick` 接线 + 两个成员函数实现）
 
-- [ ] **Step 1: 向 `Impl` 加状态 + `DrawMainMenuBar`**
+> **`ErrorCode` 核实结果（实现前已读 `engine/core/error/error_code.h`）：** 不存在 `IOFailure` / `InvalidState`。采用仓库既有 IO 约定（见 `engine/application/scene_preview_render_path.cpp:203-217` 的 `WriteBinaryFile`）：**打开失败 → `ErrorCode::InvalidPath`；写入失败 → `ErrorCode::Unknown`；前置不满足（serializer/scene 不可用）→ `ErrorCode::InvalidData`**。
 
-在 `editor_render_path.cpp` 的 `struct Impl` 中，`selection` 之后加：
+- [ ] **Step 1: 向 `Impl` 加持久状态**
+
+在 `editor_render_path.cpp` 的 `struct Impl` 中，`selection` 之后加（仅状态，无方法）：
 
 ```cpp
-    // B — scene persistence state.
-    bool sceneDirty = false;                 // unsaved edits exist
-    bool scenePendingModified = false;        // per-frame signal from InspectorPanel
+    // B — scene persistence state (owned here; behavior lives on EditorRenderPath).
+    bool sceneDirty = false;            // unsaved edits exist (persists across frames)
+    bool scenePendingModified = false;  // per-frame OR-target written by InspectorPanel::Draw
     std::filesystem::path scenePath{"resources/scenes/editor_default.scene"};
-    std::optional<scene::SceneSerializer> sceneSerializer; // needs TypeRegistry& at ctor
+    std::optional<scene::SceneSerializer> sceneSerializer; // constructed in Create (holds TypeRegistry&)
 ```
 
-`sceneSerializer` 需在 reflection context 建好后构造（它持 `TypeRegistry&`）。在 `Create()` 里 `reflection.emplace(...)` 之后加：
+> include：`editor_render_path.cpp` 顶部加 `<filesystem>`、`<fstream>`、`<optional>`（若未含）、`<span>`、`engine/scene/scene_serializer.h`、`engine/scene/scene_world.h`。
+
+`sceneSerializer` 持 `TypeRegistry&`，须在 reflection context 建好后构造。在 `Create()` 的 `path->impl_->reflection.emplace(...)`（`editor_render_path.cpp:223`）之后加：
 
 ```cpp
     path->impl_->sceneSerializer.emplace(path->impl_->reflection->Types());
 ```
 
-- [ ] **Step 2: 实现 `DrawMainMenuBar`（Impl 方法）**
+> **路径契约（editor v0 — 故意固定，非缺陷）：** `scenePath` 固定为 `resources/scenes/editor_default.scene`，**无 file picker**（设计决策 7：editor v0 不引入文件对话框 / 多场景管理）。这是 **开发期编辑器单场景** 的明确契约，不是「忘了做选择器」。后续 file picker / 多场景是独立 batch（在「范围外」已声明）。相对路径相对于进程 CWD（editor 启动目录）——与现有 editor 资源加载的 CWD 假设一致。
 
-在 `Impl` 内加：
+- [ ] **Step 2: 声明两个私有成员函数（`editor_render_path.h`）**
+
+在 `EditorRenderPath` 的 private 区加：
 
 ```cpp
-    void DrawMainMenuBar() {
-        if (!ImGui::BeginMainMenuBar()) { return; }
-        if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("Save", "Ctrl+S", /*selected=*/false, /*enabled=*/sceneDirty)) {
-                SaveSceneNow();
-            }
-            ImGui::EndMenu();
-        }
-        // Window title dirty indicator is drawn elsewhere; here only the menu.
-        ImGui::EndMainMenuBar();
-    }
-
-    void SaveSceneNow() {
-        // Caller (Tick) guarantees scene + sceneSerializer are live and sceneWorld != null.
-        // Implemented in Step 3.
-    }
-```
-
-> `Ctrl+S` 快捷键：ImGui `MenuItem` 的 shortcut 字符串是显示用，不自动绑定键。键绑定在 `HandleEvent` 的 `KeyDown` 加一条 `Ctrl+S` 分支，调 `SaveSceneNow()`。**最小实现**：先只做菜单项点击，键绑定作为 Step 4 可选增强（若超时则留 TODO 注释 + 后续 batch）。
-
-- [ ] **Step 3: 实现 `SaveSceneNow`（写盘）**
-
-`SaveSceneNow` 需访问 `engine.sceneWorld`（SceneWorld&），但它是 `Impl` 方法，`Impl` 不持有 `EngineContext`。**方案**：把 Save 逻辑做成 `EditorRenderPath` 的成员方法（能拿 `engine`），由 `Tick` 在菜单项被点时调用。重构：
-
-`editor_render_path.h` 加：
-```cpp
+    // B — scene persistence. Both take the per-frame EngineContext (for sceneWorld);
+    // the render path never caches an EngineContext (see Tick).
+    void DrawMainMenuBar(app::EngineContext& engine);          // File ▸ Save (enabled when dirty)
     [[nodiscard]] auto SaveSceneNow(app::EngineContext& engine) -> Result<void>;
 ```
 
-`editor_render_path.cpp` 实现：
+- [ ] **Step 3: 实现 `SaveSceneNow` + `DrawMainMenuBar`（`editor_render_path.cpp`）**
+
 ```cpp
 auto EditorRenderPath::SaveSceneNow(app::EngineContext& engine) -> Result<void> {
     if (engine.sceneWorld == nullptr || !impl_->sceneSerializer.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidState,
+        return Result<void>::Err(ErrorCode::InvalidData,
                                  "SaveSceneNow: scene or serializer unavailable");
     }
     auto bytes = impl_->sceneSerializer->Save(*engine.sceneWorld);
@@ -1027,33 +1169,63 @@ auto EditorRenderPath::SaveSceneNow(app::EngineContext& engine) -> Result<void> 
         return Result<void>::Err(bytes.GetError(),
                                  "SaveSceneNow serialize: " + std::string(bytes.GetMessage()));
     }
-    std::error_code ec;
-    std::filesystem::create_directories(impl_->scenePath.parent_path(), ec);
+
+    // Create the parent dir if absent. NOTE: create_directories returns false BOTH
+    // on failure AND when the dir already exists — so check the error_code, never
+    // the bool (matches the bug-prone idiom corrected from MakeSampleTempDir).
+    if (auto parent = impl_->scenePath.parent_path(); !parent.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(parent, ec);
+        if (ec) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "SaveSceneNow mkdir: " + parent.string() + ": " + ec.message());
+        }
+    }
+
     std::ofstream out(impl_->scenePath, std::ios::binary | std::ios::trunc);
     if (!out) {
-        return Result<void>::Err(ErrorCode::IOFailure,
+        return Result<void>::Err(ErrorCode::InvalidPath,
                                  "SaveSceneNow open: " + impl_->scenePath.string());
     }
-    out.write(reinterpret_cast<const char*>(bytes.Unwrap().data()),
-              static_cast<std::streamsize>(bytes.Unwrap().size()));
-    if (!out) {
-        return Result<void>::Err(ErrorCode::IOFailure, "SaveSceneNow write failed");
+    const auto& data = bytes.Unwrap();
+    out.write(reinterpret_cast<const char*>(data.data()),
+              static_cast<std::streamsize>(data.size()));
+    if (!out.good()) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 "SaveSceneNow write: " + impl_->scenePath.string());
     }
+
     impl_->sceneDirty = false;
     DUCT_LOG_INFO(kLogCategory, "Scene saved to %s (%zu bytes)",
-                  impl_->scenePath.string().c_str(), bytes.Unwrap().size());
+                  impl_->scenePath.string().c_str(), data.size());
     return Result<void>::Ok();
+}
+
+void EditorRenderPath::DrawMainMenuBar(app::EngineContext& engine) {
+    if (!ImGui::BeginMainMenuBar()) { return; }
+    if (ImGui::BeginMenu("File")) {
+        // Save is enabled only when there are unsaved edits.
+        if (ImGui::MenuItem("Save", "Ctrl+S", /*selected=*/false, /*enabled=*/impl_->sceneDirty)) {
+            if (auto saved = SaveSceneNow(engine); saved.IsErr()) {
+                // Surface, do not swallow: a failed save must be visible.
+                DUCT_LOG_ERROR(kLogCategory, "Save failed: %s",
+                               std::string(saved.GetMessage()).c_str());
+            }
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::EndMainMenuBar();
 }
 ```
 
-> 需 include `<fstream>`、`<filesystem>`、`engine/scene/scene_serializer.h`、`engine/core/error/error_code.h`（核实 `ErrorCode::IOFailure` / `InvalidState` 是否存在；若名字不同，按 `engine/core/error/error_code.h` 实际枚举值替换——**实现前先读该文件确认可用 error code**）。
+> `Ctrl+S` 快捷键字符串仅为显示，ImGui 不自动绑定。键绑定（在 `HandleEvent` 的 key-down 加 `Ctrl+S` → `SaveSceneNow`）是 **可选增强**，本任务不做；留 `// TODO(batch-B+): bind Ctrl+S in HandleEvent` 注释。最小可用路径是菜单点击。`DUCT_LOG_ERROR` / `DUCT_LOG_INFO` 参数风格以 `editor_render_path.cpp` 既有用法为准。
 
-- [ ] **Step 4: 在 `Tick` 中接 menu + dirty 上报 + Ctrl+S**
+- [ ] **Step 4: 在 `Tick` 中接 dirty 上报 + menu**
 
-在 `Tick` 的「6b. Hierarchy + Inspector」段，把 inspector 调用改为传入 dirty 出参，并在其后接 menu：
+`Tick` 的「6b. Hierarchy + Inspector」段（`editor_render_path.cpp:297-305`）：把 inspector 调用改为传 dirty 出参，并在其后画 menu：
 
 ```cpp
-    // 6b. Hierarchy + writeable Inspector.
+    // 6b. Hierarchy + writeable Inspector over the live SceneWorld.
     if (engine.sceneWorld != nullptr && impl_->reflection.has_value()) {
         auto hierResult = impl_->hierarchyPanel.Draw(*engine.sceneWorld, impl_->selection);
         if (hierResult.IsErr()) { return hierResult; }
@@ -1063,16 +1235,13 @@ auto EditorRenderPath::SaveSceneNow(app::EngineContext& engine) -> Result<void> 
             *engine.sceneWorld, *impl_->reflection, impl_->selection,
             &impl_->scenePendingModified);
         if (inspResult.IsErr()) { return inspResult; }
-        if (impl_->scenePendingModified) {
-            impl_->sceneDirty = true;
-        }
+        // Latch per-frame "modified" into persistent dirty (cleared only by a save).
+        impl_->sceneDirty = impl_->sceneDirty || impl_->scenePendingModified;
     }
 
-    // B — main menu bar with Save.
-    impl_->DrawMainMenuBar();
+    // B — main menu bar (File ▸ Save). Drawn every frame; Save enabled when dirty.
+    DrawMainMenuBar(engine);
 ```
-
-`DrawMainMenuBar` 的 Save 点击改调 `this->SaveSceneNow(engine)`——但 `DrawMainMenuBar` 是 `Impl` 方法，无 `engine`。**解决**：把 menu 绘制移出 `Impl`，做成 `EditorRenderPath::DrawMainMenuBar(engine)` 成员（与 `SaveSceneNow` 同级）。`Impl` 不持有 menu 逻辑。
 
 - [ ] **Step 5: 构建整引擎并跑完整单元套件**
 
@@ -1195,7 +1364,7 @@ git commit -m "test(scene): integration test for editor save/load roundtrip"
 ```
 手动：选中实体 → Inspector 改 Transform.position → 视口内物体移动（证明 A 的 render 域消费了 dirty）→ File → Save → 重启编辑器（若有 Load 入口；否则用 runtime 验证 scene 文件）→ 位置持久。**注**：runtime 当前是否加载 `editor_default.scene` 需在 Task 5 后核实 `runtime-app` 的 scene 加载路径；若不加载，手动验证降级为「scene 文件存在且非空 + 字节可被 SceneSerializer::Load 重新解析」（Task 6 已覆盖后者）。
 
-- [ ] **确认无架构文档漂移：** 本计划新增 ECS 头内联内容（落 `duct_ecs` 现有文件，无新 target）、修改 editor_ui/editor_framework/editor_panels/editor render path（均在现有 target 内）、新增测试 target（tests 不触发 archmap）。**不新增模块、不新增依赖边、不改 front-matter status**。故无需 `archmap` 重新生成。健全性检查：
+- [ ] **确认无架构文档漂移：** 本计划在 **现有 target 内** 新增源文件：`duct_ecs` 加 `component_editor_registry.h/.cpp`、`editor_panels` 加 `property_writeback.h/.cpp`（均编辑对应 `CMakeLists.txt` 的 sources 列表，**非新 target**）；修改 editor_ui/editor_framework/editor_panels/editor render path（均在现有 target 内）；新增测试 target（tests 不触发 archmap）。**不新增模块、不新增模块间依赖边、不改任何 front-matter status**——新增文件落在已存在的模块边界内，archmap 以模块（target）为节点，故无需重新生成。健全性检查：
 
 ```
 git diff --check
@@ -1226,7 +1395,8 @@ git diff --check
 **3. 类型一致性** — 跨任务已验证：
 - `ComponentEditorRegistry::Accessor = std::function<Result<void*>(World&, EntityHandle)>` — Task 1 声明与实现一致；包 `World::GetComponent<T>()`（非 const，`world.h:74`）返回 `std::reference_wrapper<T>`，取地址得 `void*`。
 - `MutableComponentInstanceView{ void* instance; std::uint64_t typeHash; }` — Task 1、3、4 一致。
-- `PropertyWriteCallback = std::function<void(const PropertyInfo&, const void*)>` — Task 2、4 一致。
+- `PropertyWriteCallback = std::function<Result<void>(const PropertyInfo&, const void*)>` — Task 2、4 一致；返回 `Result<void>` 使写回失败可传播（`DrawComponent` 遇 `Err` 即停并上抛）。
+- `WriteReflectedProperty(const PropertyInfo&, void*, const void*, SceneWorld&, EntityHandle, bool) -> Result<void>` — Task 4 写回链路单一事实源，InspectorPanel 写回调与单测共用。
 - `PropertyInfo::SetRawValue(void*, const void*) -> Result<void>` — `type_registry.h:121`；Task 4 `onWrite` 调用匹配。
 - `SceneSerializer::Save(const SceneWorld&) -> Result<vector<byte>>` — `scene_serializer.h:21`；Task 5、6 调用匹配。
 - `SceneWorld::MarkTransformDirty(EntityHandle) -> Result<void>` — `scene_world.h:48`；Task 4 调用匹配。
