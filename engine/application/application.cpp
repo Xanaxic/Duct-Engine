@@ -230,6 +230,21 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         std::make_unique<scene::ComputeWorldTransforms>(runtimeState->world);
     runtimeState->cameraSystem = std::make_unique<camera::CameraSystem>(runtimeState->world);
 
+    // Establish the TransformDirtyQueue singleton (SceneWorld's ctor already
+    // did this, but be explicit so the simulation domain never depends on
+    // construction order) and assemble the simulation execution domain.
+    runtimeState->velocityIntegrator =
+        std::make_unique<scene::VelocityIntegrator>(runtimeState->world);
+    runtimeState->simulationScheduler =
+        std::make_unique<ecs::Scheduler>(runtimeState->world);
+    runtimeState->simulationScheduler->RegisterSystem(
+        ecs::Stage::Update, *runtimeState->velocityIntegrator);
+    if (auto buildResult = runtimeState->simulationScheduler->Build(); buildResult.IsErr()) {
+        return Result<Application>::Err(buildResult.GetError(),
+                                        "Simulation scheduler build failed: " +
+                                            std::string(buildResult.GetMessage()));
+    }
+
     std::unique_ptr<IRenderPath> renderPath;
 
     if (rhiDevice) {

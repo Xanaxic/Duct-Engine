@@ -6,6 +6,9 @@
 #include "engine/core/log/log.h"
 #include "engine/core/profiler/profiler.h"
 #include "engine/core/time/fixed_step_accumulator.h"
+#include "engine/core/time/simulation_step.h"
+#include "engine/ecs/scheduler.h"
+#include "engine/ecs/world.h"
 #include "engine/core/time/game_clock.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
@@ -32,6 +35,7 @@ auto Run(Application& app) -> Result<void> {
     time::GameClock gameClock;
     time::FixedStepAccumulator simAccumulator{static_cast<float>(impl->config_.simulation.tickRate),
                                               kMaxStepsPerFrame};
+    std::uint64_t simTick = 0;
     DUCT_LOG_INFO(kLogCategory, "Fixed simulation tick rate: %d Hz",
                   impl->config_.simulation.tickRate);
 
@@ -90,9 +94,49 @@ auto Run(Application& app) -> Result<void> {
         // rate, decoupled from the variable render rate. None exist yet — this
         // is the seam they plug into.
         const std::uint32_t simSteps = simAccumulator.Advance(frameDelta.scaledSeconds);
-        for (std::uint32_t step = 0; step < simSteps; ++step) {
-            DUCT_PROFILE_SCOPE("FixedUpdate");
-            // (no dt-consuming simulation systems registered yet)
+        // Hoisted: also used by the per-frame alpha publish below (Step 3b).
+        ecs::World& world = impl->runtimeState_->world;
+        if (simSteps > 0 && impl->runtimeState_->simulationScheduler) {
+            const float fixedDt = simAccumulator.FixedDeltaSeconds();
+            for (std::uint32_t step = 0; step < simSteps; ++step) {
+                DUCT_PROFILE_SCOPE("FixedUpdate");
+                auto& simStep = world.SetSingleton<time::SimulationStep>();
+                simStep.fixedDeltaSeconds = fixedDt;
+                simStep.tick = simTick++;
+                // NOTE: interpolationAlpha is published per-frame below, OUTSIDE
+                // this loop — see Step 3b. It is a render-side blend factor and
+                // must not be pinned to a value sampled mid-fixed-step.
+                if (auto execResult = impl->runtimeState_->simulationScheduler->Execute();
+                    execResult.IsErr()) {
+                    // A scheduler failure means the system DAG / ECB playback /
+                    // execution contract is broken — not a transient frame glitch.
+                    // Propagate as a hard error; the caller decides whether to exit.
+                    // (Contrast: per-frame render failures warn + abort the frame.)
+                    DUCT_LOG_ERROR(kLogCategory, "Simulation scheduler execute failed: %s",
+                                   std::string(execResult.GetMessage()).c_str());
+                    return Result<void>::Err(execResult.GetError(),
+                                             "Simulation scheduler execute failed: " +
+                                                 std::string(execResult.GetMessage()));
+                }
+                // Surface a broken dirty protocol from the integrator (it cannot
+                // return a Result from nullary OnUpdate — see Task 3 LastError()).
+                if (const auto& integErr = impl->runtimeState_->velocityIntegrator->LastError();
+                    integErr.IsErr()) {
+                    DUCT_LOG_ERROR(kLogCategory, "VelocityIntegrator reported error: %s",
+                                   std::string(integErr.GetMessage()).c_str());
+                    return Result<void>::Err(integErr.GetError(),
+                                             "VelocityIntegrator dirty-protocol error: " +
+                                                 std::string(integErr.GetMessage()));
+                }
+            }
+        }
+
+        // Publish render-side interpolation alpha every frame (NOT only when
+        // simSteps > 0): a frame with zero fixed steps still renders and needs
+        // a fresh [0,1) blend factor. tick/dt stay as last written by the loop.
+        {
+            auto& simStep = world.SetSingleton<time::SimulationStep>();
+            simStep.interpolationAlpha = simAccumulator.InterpolationAlpha();
         }
 
         // Pre-render system execution (transform flush, camera/render-data

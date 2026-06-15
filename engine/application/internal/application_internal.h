@@ -12,6 +12,8 @@
 #include "engine/core/error/result.h"
 #include "engine/core/io/vfs.h"
 #include "engine/ecs/world.h"
+#include "engine/ecs/scheduler.h"
+#include "engine/scene/systems/velocity_integrator.h"
 #include "engine/jobs/job_system.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
@@ -41,6 +43,15 @@ struct ApplicationRuntimeState {
     std::unique_ptr<scene::SceneWorld> sceneWorld;
     std::unique_ptr<scene::ComputeWorldTransforms> computeWorldTransforms;
     std::unique_ptr<camera::CameraSystem> cameraSystem;
+
+    // Simulation execution domain: fixed-timestep scheduler + its systems.
+    // Distinct from the render-domain scheduler owned by the active render path.
+    // PILOT SEAM: VelocityIntegrator is the first built-in simulation system and
+    // is hardcoded here only to prove the domain. Do NOT keep adding systems to
+    // this struct — future physics/gameplay/replication systems register through
+    // a SimulationDomain/SimulationSystemRegistrar (separate plan). See Task 5.
+    std::unique_ptr<scene::VelocityIntegrator> velocityIntegrator;
+    std::unique_ptr<ecs::Scheduler> simulationScheduler;
 
     std::unique_ptr<gpu::GPUResourceBridge> gpuBridge;
 };
