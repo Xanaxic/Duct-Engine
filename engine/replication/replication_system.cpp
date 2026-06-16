@@ -17,6 +17,11 @@ constexpr networking::ChannelId kReplicationChannel{0};
 
 [[nodiscard]] auto ValidateTransformOnlySystemSchema(const ReplicationSchema& schema)
     -> Result<void> {
+    if (schema.Components().empty()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Replication system shell requires at least one replicated component schema");
+    }
     for (const auto& component : schema.Components()) {
         if (component.typeHash != scene::Transform::StaticTypeHash()) {
             return Result<void>::Err(

@@ -175,3 +175,36 @@ TEST(ReplicationSystem, ApplySystemRejectsNonTransformSchemaBeforePollingTranspo
     ASSERT_TRUE(apply.LastError().IsErr());
     EXPECT_EQ(apply.LastError().GetError(), duct::ErrorCode::InvalidData);
 }
+
+TEST(ReplicationSystem, CaptureSystemRejectsEmptySchemaBeforeEcsAccess) {
+    World world;
+    auto& step = world.SetSingleton<duct::time::SimulationStep>();
+    step.tick = 1;
+
+    ReplicationSchema emptySchema;
+    ReplicationComponentSet componentSet;
+    ReplicationIdMap ids;
+    LoopbackTransport transport;
+    ReplicationCaptureSystem capture(world, emptySchema, componentSet, ids, transport);
+
+    capture.OnUpdate();
+    ASSERT_TRUE(capture.LastError().IsErr());
+    EXPECT_EQ(capture.LastError().GetError(), duct::ErrorCode::InvalidData);
+    auto packet = transport.Poll();
+    ASSERT_TRUE(packet.IsOk()) << packet.GetMessage();
+    EXPECT_FALSE(packet.Unwrap().has_value());
+}
+
+TEST(ReplicationSystem, ApplySystemRejectsEmptySchemaBeforePollingTransport) {
+    World world;
+    SceneWorld sceneWorld(world);
+    ReplicationSchema emptySchema;
+    ReplicationComponentSet componentSet;
+    ReplicationIdMap ids;
+    LoopbackTransport transport;
+    ReplicationApplySystem apply(world, emptySchema, componentSet, ids, transport);
+
+    apply.OnUpdate();
+    ASSERT_TRUE(apply.LastError().IsErr());
+    EXPECT_EQ(apply.LastError().GetError(), duct::ErrorCode::InvalidData);
+}

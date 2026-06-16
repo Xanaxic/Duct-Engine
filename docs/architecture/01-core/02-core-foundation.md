@@ -228,6 +228,13 @@ relative to the project root. Missing required keys, duplicate keys, unknown key
 paths, root-relative paths, traversal, missing content roots, and missing project-owned engine
 configs return `Err`; there is no path-hash identity or generated GUID fallback.
 
+The `.ductproj` grammar is intentionally **not full TOML**. V1 accepts exactly one `[project]`
+section, `key = value` assignments, quoted string values for text/path fields, integer `version`,
+line comments after `#` outside quoted strings, and blank lines. Arrays, nested tables, dotted keys,
+multi-line strings, inline tables, and arbitrary TOML value types are outside the current contract.
+Agents and tools must not treat `.ductproj` as a general TOML document unless a future format version
+explicitly changes this grammar.
+
 `ResolveProjectContentPath()` and `ResolveProjectDefaultScenePath()` are the writable-path
 counterparts to the read-only VFS contract. They resolve project-relative paths under the manifest's
 content root and reject traversal/root escapes before callers write files.

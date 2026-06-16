@@ -151,6 +151,11 @@ Transport, schema, component set, and id map are constructor-borrowed members of
 They are not ECS resources. `DeclareAccess()` describes ECS state only, while
 `requiresSyncPoint/mainThreadOnly` mark the external transport side effect boundary.
 
+`ReplicationApplySystem::OnUpdate()` consumes at most one transport packet per simulation step in
+the N2 pilot. This keeps the loopback/full-snapshot contract deterministic while the protocol has no
+receiver-side dispatcher. Future announce/spawn/delta work must define an explicit drain policy
+(single packet, bounded drain, or channel/packet-kind dispatch) before changing this behavior.
+
 ## Wire Contract
 
 All multi-byte fields are serialized through `networking::PacketWriter` /
@@ -203,6 +208,7 @@ marked `Replicated`.
 | Replicated component set is explicit | A component is replicable only when read/write accessors and schema participation are registered at the same point. |
 | Wire codec is field-based | Avoids ABI/padding/endian dependence from raw component memory copies. |
 | Snapshot is full-state in v0 | Establishes identity/schema/wire/system boundaries before delta compression or interest policy. |
+| Apply consumes one packet per step in N2 | Avoids inventing a drain/dispatch policy before announce/spawn/delta channels exist. |
 | Transport is not an ECS resource | `SystemAccess` remains a truthful contract for ECS state; external side effects are marked with sync/main-thread flags. |
 | Capture tick comes from `SimulationStep` | Prevents tests or callers from hand-feeding replication tick outside the fixed-step domain. |
 
