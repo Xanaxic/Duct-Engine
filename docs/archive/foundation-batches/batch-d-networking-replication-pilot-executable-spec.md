@@ -34,7 +34,7 @@ host/client 测试装置里注册 replication system 壳，不接入 live applic
 3. `docs/architecture/05-infrastructure/26-networking.md`
 4. `docs/architecture/01-core/04-ecs.md`
 5. `docs/architecture/02-systems/05-scene-world.md`
-6. `docs/plans/batch-d0-simulation-domain-spec.md`
+6. `batch-d0-simulation-domain-spec.md`
 7. `docs/engineering/agent-coding-guidelines.md`
 8. `docs/engineering/project-coding-overrides.md`
 9. `docs/README.md`
