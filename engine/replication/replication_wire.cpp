@@ -50,8 +50,12 @@ auto ReadNetworkEntityId(networking::PacketReader& reader)
         return Result<networking::NetworkEntityId>::Err(
             valueResult.GetError(), std::string(valueResult.GetMessage()));
     }
-    return Result<networking::NetworkEntityId>::Ok(
-        networking::NetworkEntityId{valueResult.Unwrap()});
+    const networking::NetworkEntityId id{valueResult.Unwrap()};
+    if (id == networking::kInvalidNetworkEntityId) {
+        return Result<networking::NetworkEntityId>::Err(
+            ErrorCode::InvalidData, "NetworkEntityId 0 is reserved as invalid on the wire");
+    }
+    return Result<networking::NetworkEntityId>::Ok(id);
 }
 
 auto WriteSceneEntityId(networking::PacketWriter& writer,

@@ -39,8 +39,9 @@ future work.
 ## 依赖
 
 - `duct_core` - `Result<T>`, `TypeRegistry`, reflection metadata, `SceneEntityId`, math values.
-- `duct_ecs` - `World`, `System`, `SystemAccess`, `SimulationStep` resource access.
-- `duct_scene` - `SceneWorld`, `Transform`, scene identity lookup, transform dirty protocol.
+- `duct_ecs` - `World`, `System`, `SystemAccess`, `SimulationDomain`, and host-side
+  `SimulationStep` resource access for capture.
+- `duct_scene` - `SceneWorld` announce lookup, `Transform`, and transform dirty protocol.
 - `duct_networking` - session-scoped wire ids, `NetworkTick`, `PacketWriter`/`PacketReader`,
   and `LoopbackTransport`.
 
@@ -94,8 +95,23 @@ auto ApplySnapshot(std::span<const std::byte> bytes,
                    const ReplicationComponentSet& componentSet,
                    const ReplicationIdMap& idMap) -> Result<void>;
 
-class ReplicationCaptureSystem final : public ecs::System {};
-class ReplicationApplySystem final : public ecs::System {};
+class ReplicationCaptureSystem final : public ecs::System {
+public:
+    ReplicationCaptureSystem(ecs::World& world,
+                             const ReplicationSchema& schema,
+                             const ReplicationComponentSet& componentSet,
+                             const ReplicationIdMap& idMap,
+                             networking::LoopbackTransport& transport);
+};
+
+class ReplicationApplySystem final : public ecs::System {
+public:
+    ReplicationApplySystem(ecs::World& world,
+                           const ReplicationSchema& schema,
+                           const ReplicationComponentSet& componentSet,
+                           const ReplicationIdMap& idMap,
+                           networking::LoopbackTransport& transport);
+};
 }
 ```
 
@@ -125,7 +141,9 @@ system shell:
 
 - `ReplicationCaptureSystem` reads `SimulationStep` from the host `World` and uses its tick for the
   snapshot.
-- `ReplicationApplySystem` is registered into the client `SimulationDomain`.
+- `ReplicationApplySystem` is registered into the client `SimulationDomain`; it polls transport and
+  applies snapshots, but it does not read `SimulationStep` because apply v0 does not consume tick,
+  dt, or interpolation state.
 - Tests instantiate one `SimulationDomain` per peer and call `Step(fixedDt, tick)` instead of
   passing tick as an external test parameter.
 
@@ -171,7 +189,8 @@ marked `Replicated`.
 - `unit/replication` covers schema selection/audit, value codec, wire header, id map, announce,
   snapshot, capture/apply, and ECS system access contracts.
 - `integration/replication` covers two peers with two `SceneWorld`s, two `SimulationDomain`s, a
-  shared `LoopbackTransport`, announce-driven identity reconciliation, and the negative
+  shared `LoopbackTransport`, announce-driven identity reconciliation, host
+  `VelocityIntegrator -> Transform -> snapshot -> client LocalToWorld`, and the negative
   no-announce snapshot path.
 
 ## 设计决策
@@ -185,7 +204,7 @@ marked `Replicated`.
 | Wire codec is field-based | Avoids ABI/padding/endian dependence from raw component memory copies. |
 | Snapshot is full-state in v0 | Establishes identity/schema/wire/system boundaries before delta compression or interest policy. |
 | Transport is not an ECS resource | `SystemAccess` remains a truthful contract for ECS state; external side effects are marked with sync/main-thread flags. |
-| Simulation tick comes from `SimulationStep` | Prevents tests or callers from hand-feeding tick outside the fixed-step domain. |
+| Capture tick comes from `SimulationStep` | Prevents tests or callers from hand-feeding replication tick outside the fixed-step domain. |
 
 ## 后续扩展
 

@@ -91,13 +91,11 @@ auto ReplicationCaptureSystem::LastError() const -> Result<void> {
 }
 
 ReplicationApplySystem::ReplicationApplySystem(ecs::World& world,
-                                               scene::SceneWorld& sceneWorld,
                                                const ReplicationSchema& schema,
                                                const ReplicationComponentSet& componentSet,
                                                const ReplicationIdMap& idMap,
                                                networking::LoopbackTransport& transport)
     : ecs::System(world),
-      sceneWorld_(&sceneWorld),
       schema_(&schema),
       componentSet_(&componentSet),
       idMap_(&idMap),
@@ -105,7 +103,6 @@ ReplicationApplySystem::ReplicationApplySystem(ecs::World& world,
 
 void ReplicationApplySystem::OnUpdate() {
     lastError_ = Result<void>::Ok();
-    (void)sceneWorld_;
 
     auto schemaValidation = ValidateTransformOnlySystemSchema(*schema_);
     if (schemaValidation.IsErr()) {
@@ -136,7 +133,6 @@ auto ReplicationApplySystem::DeclareAccess() const -> ecs::SystemAccess {
     auto access = ecs::SystemAccess{}
                       .Writes<scene::Transform>()
                       .Writes<scene::TransformDirty>()
-                      .ReadsResource<time::SimulationStep>()
                       .WritesResource<scene::TransformDirtyQueue>();
     access.requiresSyncPoint = true;
     access.mainThreadOnly = true;

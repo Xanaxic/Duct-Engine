@@ -6,8 +6,10 @@
 #include "engine/replication/replication_schema.h"
 #include "engine/replication/replication_system.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/components/velocity.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "engine/scene/systems/velocity_integrator.h"
 #include "engine/serialization/reflection_registry.h"
 
 #include <gtest/gtest.h>
@@ -34,6 +36,8 @@ using duct::scene::ComputeWorldTransforms;
 using duct::scene::LocalToWorld;
 using duct::scene::SceneWorld;
 using duct::scene::Transform;
+using duct::scene::Velocity;
+using duct::scene::VelocityIntegrator;
 using duct::serial::ReflectionRegistry;
 
 namespace {
@@ -81,7 +85,7 @@ auto ApplyAnnounceThroughTransport(LoopbackTransport& transport, SceneWorld& cli
 
 } // namespace
 
-TEST(ReplicationE2E, DomainStepsCarryTransformSnapshotAfterAnnounce) {
+TEST(ReplicationE2E, DomainStepsCarryIntegratedTransformSnapshotAfterAnnounce) {
     ReplicationE2EFixture fixture;
 
     World hostWorld;
@@ -95,8 +99,11 @@ TEST(ReplicationE2E, DomainStepsCarryTransformSnapshotAfterAnnounce) {
     ASSERT_TRUE(hostEntity.IsOk()) << hostEntity.GetMessage();
     ASSERT_TRUE(clientEntity.IsOk()) << clientEntity.GetMessage();
 
+    ASSERT_TRUE(hostWorld
+                    .AddComponent<Velocity>(hostEntity.Unwrap(),
+                                            Velocity{{12.0F, 18.0F, 24.0F}})
+                    .IsOk());
     auto& hostTransform = hostWorld.GetComponent<Transform>(hostEntity.Unwrap()).Unwrap().get();
-    hostTransform.position = float3{12.0F, 13.0F, 14.0F};
     hostTransform.rotation = Quat{0.0F, 0.1F, 0.2F, 0.97F};
     hostTransform.scale = float3{9.0F, 9.0F, 9.0F};
 
@@ -113,26 +120,36 @@ TEST(ReplicationE2E, DomainStepsCarryTransformSnapshotAfterAnnounce) {
     ASSERT_TRUE(ApplyAnnounceThroughTransport(transport, clientScene, clientIds, networkId, sceneId)
                     .IsOk());
 
+    VelocityIntegrator velocityIntegrator(hostWorld);
     ReplicationCaptureSystem capture(hostWorld, fixture.schema, fixture.componentSet, hostIds,
                                      transport);
-    ReplicationApplySystem apply(clientWorld, clientScene, fixture.schema, fixture.componentSet,
-                                 clientIds, transport);
+    ReplicationApplySystem apply(clientWorld, fixture.schema, fixture.componentSet, clientIds,
+                                 transport);
     SimulationDomain hostDomain(hostWorld);
     SimulationDomain clientDomain(clientWorld);
+    const auto integratorSystemId = hostDomain.RegisterSystem(Stage::Update, velocityIntegrator);
     const auto hostSystemId = hostDomain.RegisterSystem(Stage::Update, capture);
     const auto clientSystemId = clientDomain.RegisterSystem(Stage::Update, apply);
+    (void)integratorSystemId;
     (void)hostSystemId;
     (void)clientSystemId;
     ASSERT_TRUE(hostDomain.Build().IsOk());
     ASSERT_TRUE(clientDomain.Build().IsOk());
 
-    ASSERT_TRUE(hostDomain.Step(1.0F / 60.0F, 42).IsOk());
-    ASSERT_TRUE(clientDomain.Step(1.0F / 60.0F, 42).IsOk());
+    constexpr float kFixedDt = 0.25F;
+    ASSERT_TRUE(hostDomain.Step(kFixedDt, 42).IsOk());
+    ASSERT_TRUE(clientDomain.Step(kFixedDt, 42).IsOk());
+
+    const auto& authoritative =
+        hostWorld.GetComponent<Transform>(hostEntity.Unwrap()).Unwrap().get();
+    EXPECT_FLOAT_EQ(authoritative.position.x, 3.0F);
+    EXPECT_FLOAT_EQ(authoritative.position.y, 4.5F);
+    EXPECT_FLOAT_EQ(authoritative.position.z, 6.0F);
 
     const auto& applied = clientWorld.GetComponent<Transform>(clientEntity.Unwrap()).Unwrap().get();
-    EXPECT_FLOAT_EQ(applied.position.x, 12.0F);
-    EXPECT_FLOAT_EQ(applied.position.y, 13.0F);
-    EXPECT_FLOAT_EQ(applied.position.z, 14.0F);
+    EXPECT_FLOAT_EQ(applied.position.x, authoritative.position.x);
+    EXPECT_FLOAT_EQ(applied.position.y, authoritative.position.y);
+    EXPECT_FLOAT_EQ(applied.position.z, authoritative.position.z);
     EXPECT_FLOAT_EQ(applied.rotation.y, 0.1F);
     EXPECT_FLOAT_EQ(applied.rotation.w, 0.97F);
     EXPECT_FLOAT_EQ(applied.scale.x, 2.0F);
@@ -141,7 +158,9 @@ TEST(ReplicationE2E, DomainStepsCarryTransformSnapshotAfterAnnounce) {
     ComputeWorldTransforms compute(clientWorld);
     compute.OnUpdate();
     const auto& ltw = clientWorld.GetComponent<LocalToWorld>(clientEntity.Unwrap()).Unwrap().get();
-    EXPECT_FLOAT_EQ(ltw.matrix.GetTranslation().x, 12.0F);
+    EXPECT_FLOAT_EQ(ltw.matrix.GetTranslation().x, authoritative.position.x);
+    EXPECT_FLOAT_EQ(ltw.matrix.GetTranslation().y, authoritative.position.y);
+    EXPECT_FLOAT_EQ(ltw.matrix.GetTranslation().z, authoritative.position.z);
 }
 
 TEST(ReplicationE2E, SnapshotWithoutAnnounceFailsThroughDomainStep) {
@@ -163,8 +182,8 @@ TEST(ReplicationE2E, SnapshotWithoutAnnounceFailsThroughDomainStep) {
     LoopbackTransport transport;
     ReplicationCaptureSystem capture(hostWorld, fixture.schema, fixture.componentSet, hostIds,
                                      transport);
-    ReplicationApplySystem apply(clientWorld, clientScene, fixture.schema, fixture.componentSet,
-                                 clientIds, transport);
+    ReplicationApplySystem apply(clientWorld, fixture.schema, fixture.componentSet, clientIds,
+                                 transport);
     SimulationDomain hostDomain(hostWorld);
     SimulationDomain clientDomain(clientWorld);
     const auto hostSystemId = hostDomain.RegisterSystem(Stage::Update, capture);

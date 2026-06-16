@@ -26,6 +26,14 @@ namespace {
                        });
 }
 
+[[nodiscard]] auto MissingRegistrationError(const core::ComponentTypeDesc& desc)
+    -> Result<ReplicationSchema> {
+    return Result<ReplicationSchema>::Err(
+        ErrorCode::ComponentTypeNotFound,
+        "TypeRegistry contains Replicated properties for unregistered component '" +
+            desc.typeName + "' (typeHash=" + Hex(desc.typeHash) + ")");
+}
+
 } // namespace
 
 ReplicationSchema::ReplicationSchema(std::vector<ReplicatedComponentSchema> components)
@@ -66,6 +74,21 @@ auto ComputeSchemaHash(const ReplicatedComponentSchema& component) -> Result<std
 auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
                             const ReplicationComponentSet& componentSet)
     -> Result<ReplicationSchema> {
+    if (componentSet.RegisteredTypeHashes().empty()) {
+        const core::ComponentTypeDesc* missingRegistration = nullptr;
+        typeRegistry.ForEachComponent([&](const core::ComponentTypeDesc& desc) {
+            if (missingRegistration == nullptr && HasReplicatedProperty(desc)) {
+                missingRegistration = &desc;
+            }
+        });
+        if (missingRegistration != nullptr) {
+            return MissingRegistrationError(*missingRegistration);
+        }
+        return Result<ReplicationSchema>::Err(
+            ErrorCode::InvalidData,
+            "Replication schema requires at least one registered component");
+    }
+
     std::vector<ReplicatedComponentSchema> components;
 
     for (const std::uint64_t typeHash : componentSet.RegisteredTypeHashes()) {
@@ -119,16 +142,15 @@ auto BuildReplicationSchema(const core::TypeRegistry& typeRegistry,
         components.push_back(std::move(component));
     }
 
-    bool missingRegistration = false;
+    const core::ComponentTypeDesc* missingRegistration = nullptr;
     typeRegistry.ForEachComponent([&](const core::ComponentTypeDesc& desc) {
-        if (HasReplicatedProperty(desc) && !componentSet.Contains(desc.typeHash)) {
-            missingRegistration = true;
+        if (missingRegistration == nullptr && HasReplicatedProperty(desc) &&
+            !componentSet.Contains(desc.typeHash)) {
+            missingRegistration = &desc;
         }
     });
-    if (missingRegistration) {
-        return Result<ReplicationSchema>::Err(
-            ErrorCode::ComponentTypeNotFound,
-            "TypeRegistry contains Replicated properties for an unregistered component");
+    if (missingRegistration != nullptr) {
+        return MissingRegistrationError(*missingRegistration);
     }
 
     return Result<ReplicationSchema>::Ok(ReplicationSchema{std::move(components)});

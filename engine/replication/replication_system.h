@@ -6,7 +6,6 @@
 #include "engine/replication/replication_component_set.h"
 #include "engine/replication/replication_id_map.h"
 #include "engine/replication/replication_schema.h"
-#include "engine/scene/scene_world.h"
 
 namespace duct::replication {
 
@@ -45,7 +44,6 @@ private:
 class ReplicationApplySystem final : public ecs::System {
 public:
     ReplicationApplySystem(ecs::World& world,
-                           scene::SceneWorld& sceneWorld,
                            const ReplicationSchema& schema,
                            const ReplicationComponentSet& componentSet,
                            const ReplicationIdMap& idMap,
@@ -56,7 +54,6 @@ public:
     [[nodiscard]] auto LastError() const -> Result<void> override;
 
 private:
-    scene::SceneWorld* sceneWorld_ = nullptr;
     const ReplicationSchema* schema_ = nullptr;
     const ReplicationComponentSet* componentSet_ = nullptr;
     const ReplicationIdMap* idMap_ = nullptr;

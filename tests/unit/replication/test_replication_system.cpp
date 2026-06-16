@@ -85,10 +85,11 @@ TEST(ReplicationSystem, DeclareAccessDescribesEcsStateOnly) {
     EXPECT_TRUE(captureAccess.requiresSyncPoint);
     EXPECT_TRUE(captureAccess.mainThreadOnly);
 
-    ReplicationApplySystem apply(world, sceneWorld, fixture.schema, fixture.componentSet, ids,
-                                 transport);
+    ReplicationApplySystem apply(world, fixture.schema, fixture.componentSet, ids, transport);
     auto applyAccess = apply.DeclareAccess();
     EXPECT_TRUE(ContainsId(applyAccess.writes, duct::ecs::ComponentTypeIdOf<Transform>()));
+    EXPECT_FALSE(ContainsId(applyAccess.readsResource,
+                            ResourceTypeIdOf<duct::time::SimulationStep>()));
     EXPECT_TRUE(ContainsId(applyAccess.writesResource,
                            ResourceTypeIdOf<duct::scene::TransformDirtyQueue>()));
     EXPECT_TRUE(applyAccess.requiresSyncPoint);
@@ -136,8 +137,7 @@ TEST(ReplicationSystem, ApplyEmptyQueueIsOk) {
     SceneWorld sceneWorld(world);
     ReplicationIdMap ids;
     LoopbackTransport transport;
-    ReplicationApplySystem apply(world, sceneWorld, fixture.schema, fixture.componentSet, ids,
-                                 transport);
+    ReplicationApplySystem apply(world, fixture.schema, fixture.componentSet, ids, transport);
 
     apply.OnUpdate();
     EXPECT_TRUE(apply.LastError().IsOk());
@@ -169,8 +169,7 @@ TEST(ReplicationSystem, ApplySystemRejectsNonTransformSchemaBeforePollingTranspo
     ReplicationComponentSet componentSet;
     ReplicationIdMap ids;
     LoopbackTransport transport;
-    ReplicationApplySystem apply(world, sceneWorld, unsupportedSchema, componentSet, ids,
-                                 transport);
+    ReplicationApplySystem apply(world, unsupportedSchema, componentSet, ids, transport);
 
     apply.OnUpdate();
     ASSERT_TRUE(apply.LastError().IsErr());

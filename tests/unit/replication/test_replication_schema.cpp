@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+
 using duct::core::PropertyHints;
 using duct::core::TypeRegistry;
 using duct::replication::BuildReplicationSchema;
@@ -59,4 +61,16 @@ TEST(ReplicationSchema, ReplicatedMetadataWithoutComponentSetRegistrationFailsAu
     auto schemaResult = BuildReplicationSchema(typeRegistry, emptySet);
     ASSERT_TRUE(schemaResult.IsErr());
     EXPECT_EQ(schemaResult.GetError(), duct::ErrorCode::ComponentTypeNotFound);
+    const std::string message{schemaResult.GetMessage()};
+    EXPECT_NE(message.find("Transform"), std::string::npos);
+    EXPECT_NE(message.find("typeHash"), std::string::npos);
+}
+
+TEST(ReplicationSchema, EmptyComponentSetIsInvalidEvenWithoutReplicatedMetadata) {
+    TypeRegistry typeRegistry;
+    ReplicationComponentSet emptySet;
+
+    auto schemaResult = BuildReplicationSchema(typeRegistry, emptySet);
+    ASSERT_TRUE(schemaResult.IsErr());
+    EXPECT_EQ(schemaResult.GetError(), duct::ErrorCode::InvalidData);
 }

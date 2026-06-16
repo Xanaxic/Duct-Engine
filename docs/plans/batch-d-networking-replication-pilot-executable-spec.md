@@ -231,7 +231,7 @@ Layout:
 | `engine/replication/snapshot.h/.cpp` | 创建 | snapshot encode/decode envelope。 |
 | `engine/replication/capture.h/.cpp` | 创建 | host 从 world + schema + id map 捕获快照。 |
 | `engine/replication/apply.h/.cpp` | 创建 | client decode/apply，写 Transform 后标 dirty。 |
-| `engine/replication/replication_system.h/.cpp` | 创建 | `ecs::System` 壳：capture/send 与 poll/apply，tick 来自 `SimulationStep`。 |
+| `engine/replication/replication_system.h/.cpp` | 创建 | `ecs::System` 壳：capture/send 与 poll/apply；capture tick 来自 `SimulationStep`。 |
 | `tests/unit/replication/CMakeLists.txt` | 创建 | replication unit test targets。 |
 | `tests/unit/CMakeLists.txt` | 修改 | `add_subdirectory(replication)`。 |
 | `tests/integration/replication/CMakeLists.txt` | 创建 | e2e integration test target。 |
@@ -359,6 +359,7 @@ private:
 
 - `property` 是 borrowed pointer，schema 生命周期不得超过 `TypeRegistry`。
 - schema 来源只来自 `ReplicationComponentSet::RegisteredTypeHashes()`。
+- `ReplicationComponentSet` 为空时返回 `Err(InvalidData)`；复制 schema 至少要包含一个显式注册的组件。
 - 对每个注册类型：
   - `TypeRegistry::GetComponentType(typeHash)` 失败则返回 Err。
   - 筛 `PropertyHints::Replicated`。
@@ -405,6 +406,8 @@ type=0x...|count=2|position:14:12:0x0:1;rotation:19:16:0x0:1;
 - 未注册 `typeHash`。
 - unknown `PacketKind`。
 - wire version mismatch。
+- wire 上的 `NetworkEntityId{0}`。
+- 空 `ReplicationComponentSet` 生成 schema。
 - `schemaHash` mismatch。
 - payload length mismatch。
 - truncated packet。
@@ -951,7 +954,6 @@ public:
 class ReplicationApplySystem final : public ecs::System {
 public:
     ReplicationApplySystem(ecs::World& world,
-                           scene::SceneWorld& sceneWorld,
                            const ReplicationSchema& schema,
                            const ReplicationComponentSet& componentSet,
                            const ReplicationIdMap& idMap,
@@ -981,8 +983,8 @@ public:
 缺失 `SimulationStep` 必须进入 `LastError()`，不能用 `0` 或测试参数 fallback。
 
 `ReplicationApplySystem::OnUpdate()` 不手喂 tick；它只 `Poll()` transport，若无 packet 则 `Ok()` 返回。
-收到 packet 后调 `ApplySnapshot(bytes, ...)`。本 pilot 的 apply side 不消费 tick，但仍可声明
-`ReadsResource<time::SimulationStep>()`，用于确认它跑在 fixed-step domain 内；不要从外部构造参数传 tick。
+收到 packet 后调 `ApplySnapshot(bytes, ...)`。本 pilot 的 apply side 不消费 tick、dt 或 interpolation state，
+因此不能声明 `ReadsResource<time::SimulationStep>()`；不要从外部构造参数传 tick。
 
 - [ ] Step 3: DeclareAccess
 
@@ -1003,7 +1005,8 @@ public:
 
 覆盖：
 
-- `DeclareAccess()` 包含 Transform 与 SimulationStep 访问，且不包含 transport 伪 resource。
+- capture `DeclareAccess()` 包含 Transform 与 SimulationStep 访问；apply `DeclareAccess()` 包含
+  Transform/dirty 写访问且不包含 SimulationStep；两者都不包含 transport 伪 resource。
 - capture system 缺失 `SimulationStep` 时 `LastError()` 为 Err。
 - capture system 从 `SimulationStep.tick` 写入 snapshot tick；测试不能手传 tick。
 - apply system 空队列 `Poll()` 为 Ok。

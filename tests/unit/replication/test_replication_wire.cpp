@@ -62,3 +62,13 @@ TEST(ReplicationWire, IdsUseExplicitLittleEndianFieldOrder) {
     EXPECT_EQ(sceneId.Unwrap().hi, 0x0102030405060708ULL);
     EXPECT_EQ(sceneId.Unwrap().lo, 0x1112131415161718ULL);
 }
+
+TEST(ReplicationWire, ZeroNetworkEntityIdIsRejectedAtDecodeBoundary) {
+    const std::array<std::byte, 4> bytes{
+        std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}};
+    PacketReader reader(bytes);
+
+    auto networkId = duct::replication::ReadNetworkEntityId(reader);
+    ASSERT_TRUE(networkId.IsErr());
+    EXPECT_EQ(networkId.GetError(), duct::ErrorCode::InvalidData);
+}
