@@ -1,6 +1,6 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
-> 生成日期：2026-06-15
+> 生成日期：2026-06-16
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让维护者和 agent 一眼看清"现在到底有什么、什么是真的、什么仍只是设计"。
 > 与 `MAP.md`（给 AI 的依赖图）不同，本文件是人读的当前事实快照。
@@ -9,10 +9,11 @@
 
 ## 一句话总结
 
-当前仓库已有 **47,516 LOC / 342 个 engine `.h/.cpp` 文件**，`engine/` 下有 **22 个真实
+当前仓库已有 **49,850 LOC / 369 个 engine `.h/.cpp` 文件**，`engine/` 下有 **23 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
-Viewport/Hierarchy/可写 Inspector + v0 Scene Save、以及 networking N0+N1 地基都是真实代码。
+Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、Project manifest seam、
+networking N0+N1 地基以及 N2 replication pilot 都是真实代码。
 
 仍然要警惕的认知陷阱：大量高层 feature 文档仍是 planned 设计稿。physics、runtime UI、
 scripting、audio、runtime save system、terrain、PCG、blueprint 等仍没有 runtime 实现；不要从散文设计推断为
@@ -37,8 +38,9 @@ scripting、audio、runtime save system、terrain、PCG、blueprint 等仍没有
 
 ```text
 L12 应用/基础设施
-     🟢 application(3328)     🟡 editor-app(入口+EditorRenderPath, app 侧 691)
-     🔵 networking(547)       🟢 tools: asset_importer / asset_database / asset_manifest_io
+     🟢 application(3431)     🟡 editor-app(入口+EditorRenderPath, app 侧 780)
+     🔵 networking(547)       🟡 replication(1662)
+     🟢 tools: asset_importer / asset_database / asset_manifest_io
      🔴 localization          🔴 debugging
 
 L11 编辑器
@@ -60,24 +62,24 @@ L7  世界系统
      🔴 weather               🔴 audio
 
 L6  游戏性系统
-     🟡 camera(301)           🔴 physics    🔴 animation    🔴 save
+     🟡 camera(313)           🔴 physics    🔴 animation    🔴 save
 
 L5  场景/渲染
-     🟢 scene(2030)           🟢 scene-renderer(2038)    🔴 vfx
+     🟢 scene(2159)           🟢 scene-renderer(2038)    🔴 vfx
 
 L4  资源/后处理
      🟢 resource(3729)        🟡 post-processing(389)
      🟡 gpu-upload(298)       🟡 gpu-resource-bridge(305)
 
 L3  ECS/序列化
-     🟡 ecs(1408)             🟢 serialization(2458)
+     🟡 ecs(1640)             🟢 serialization(2458)
 
 L2 渲染 RHI
      🟢 rhi(1346)             🟢 vulkan backend(6986)
      🟡 frame-graph(362)
 
 L1 核心地基
-     🟢 core(15608)           🟡 jobs(1317)
+     🟢 core(16201)           🟡 jobs(1317)
 
 L0 平台
      🟢 platform(1430)
@@ -92,19 +94,20 @@ L0 平台
 
 | 模块 | 状态 | LOC | 测试入口 | 它真正做了什么 | 已知简化 / 需要改 |
 |------|------|----:|----------|----------------|-------------------|
-| **core** | 🟢 | 15608 | `unit/core` + `unit/math` + benchmarks | 数学库、Result/error、日志、VFS、CVar、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive | fixed-step primitive 已有；`SimulationStep` 单例已落地，simulation execution domain 已接入 |
+| **core** | 🟢 | 16201 | `unit/core` + `unit/math` + benchmarks | 数学库、Result/error、日志、VFS、CVar、`.ductproj` Project manifest parser、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive | fixed-step primitive 已有；`SimulationStep` 单例已落地；ProjectId/Project parser 是最小 seam，不含 project manager/template UI |
 | **rendering/vulkan** | 🟢 | 6986 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、swapchain、command list、pipeline、descriptor、buffer/texture、Sync2 | 描述符池固定上限；上传仍多为同步 submit+wait；无 pipeline cache |
 | **resource** | 🟢 | 3729 | `unit/resource` | AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue、mesh/material/texture 资源 | 无热重载、无异步、无依赖卸载追踪 |
-| **application** | 🟢 | 3328 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership | fixed-step loop 现驱动真实 `VelocityIntegrator` simulation system；服务 lifecycle 仍可继续硬化 |
+| **application** | 🟢 | 3431 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership、`ApplicationDesc::projectPath`、项目 `/project` VFS mount | fixed-step loop 通过 `SimulationDomain` 驱动真实 `VelocityIntegrator` simulation system；project mode 使用项目内 engine config；服务 lifecycle 仍可继续硬化 |
 | **serialization** | 🟢 | 2458 | `unit/serialization` | BinaryWriter/Reader format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持 | 无 v1->v2 migration reader；新增 persisted 类型必须走 stable literal |
 | **imgui-backend** | 🔵 | 2138 | `unit/imgui_backend` | 自写 Dear ImGui RHI backend、font atlas、texture registry、platform input bridge | 只服务 editor v0；无 official SDL/Vulkan backend 依赖 |
 | **scene-renderer** | 🟢 v1 | 2038 | `unit/rendering` + integration | ECS draw collection、PBR light v0、GPU mesh/texture/material cache、CPU frustum culling | 无 LOD、instancing、GPU culling、Scene-owned visibility state |
-| **scene** | 🟢 | 2030 | `unit/scene` | SceneWorld、Transform/Hierarchy/Name/Tag、SceneSerializer v4、SceneEntityId 双向 remap | prefab/override/save-delta 仍 planned |
+| **scene** | 🟢 | 2159 | `unit/scene` | SceneWorld、Transform/Hierarchy/Name/Tag、SceneSerializer v4、SceneEntityId 双向 remap、Velocity/VelocityIntegrator pilot simulation system | prefab/override/save-delta 仍 planned |
 | **platform** | 🟢 | 1430 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
-| **ecs** | 🟡 v0 | 1408 | `unit/ecs` | EnTT World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler | Scheduler 不并行；`duct_ecs` 不依赖 `duct_jobs`；simulation/render 双域已拆清（simulation scheduler + render scheduler 各自独立，共享 World） |
+| **ecs** | 🟡 v0 | 1640 | `unit/ecs` | EnTT World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler、SimulationDomain | Scheduler 不并行；`duct_ecs` 不依赖 `duct_jobs`；simulation/render 双域已拆清（SimulationDomain + render scheduler 各自独立，共享 World） |
 | **jobs** | 🟡 v0 | 1317 | `unit/jobs` | enkiTS-backed JobSystem facade、job counters、ParallelFor、main-thread pinned jobs、显式 shutdown | ECS Scheduler/resource async 未接 worker execution |
 | **rhi** | 🟢 | 1346 | `unit/rendering` | 后端无关 RHI device/resource/handle/descriptor 接口 | 部分能力仍是 Vulkan-driven v0；shader reflection 未接 |
-| **networking** | 🔵 | 547 | `unit/networking` | wire-scoped runtime id、PacketWriter/Reader 小端 codec、single-endpoint loopback transport、`PropertyHints::Replicated` | 无 socket、session、RPC、replication、prediction、interest management |
+| **networking** | 🔵 | 547 | `unit/networking` | wire-scoped runtime id、PacketWriter/Reader 小端 codec、single-endpoint loopback transport、`PropertyHints::Replicated` | 无 socket、session、RPC、prediction、interest management；replication pilot 独立在 `duct_replication` |
+| **replication** | 🟡 pilot | 1662 | `unit/replication` + `integration/replication` | reflection-driven schema、announce identity reconciliation、full snapshot encode/decode、capture/apply pure functions、SimulationDomain system 壳、loopback Transform host→client e2e | N2 pilot，不是完整 multiplayer stack；无 delta、spawn/despawn、real transport/session、prediction、authority/security policy |
 | **post-processing** | 🟡 v0 | 389 | `unit/rendering` | Reinhard tonemap pass、ViewportColor/editor path 使用 | 无 bloom、SSAO、TAA |
 | **frame-graph** | 🟡 v0 | 362 | `unit/rendering` | pass 注册、名称/依赖校验、顺序执行 | 无自动 barrier、aliasing、pass 剔除 |
 | **gpu-resource-bridge** | 🟡 v0 | 305 | `unit/rendering` | CPU resource 到 GPU resource 的 typed bridge 基础 | 功能有限，依赖后续 GPU upload/resource async |
@@ -119,7 +122,7 @@ L0 平台
 
 - `duct_runtime`：runtime executable。
 - `duct_editor` + `duct_editor_app`：编辑器入口与 L12 装配层，当前能运行 editor render path、DockSpace、
-  Viewport、Hierarchy/writeable Inspector，以及 File -> Save 固定路径 scene 写出。
+  Viewport、Hierarchy/writeable Inspector、`--project <path>`，以及 File -> Save 项目默认场景写出。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
 
@@ -148,10 +151,11 @@ L0 平台
 
 | 缺口 | 当前事实 | 什么信号出现时必须补 |
 |------|----------|---------------------|
-| **固定步长 simulation execution domain** | ✅ 已实现：`GameClock` / `FixedStepAccumulator` 已有；`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、simulation `Scheduler` 均已落地；game loop fixed-step 循环驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 测试端到端验证 | 做 physics、gameplay、network N2 replication 前需先引入 `SimulationDomain` 注册机制（PILOT SEAM 注释已标出） |
+| **固定步长 simulation execution domain** | ✅ 已实现：`GameClock` / `FixedStepAccumulator` 已有；`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、`SimulationDomain` 均已落地；game loop fixed-step 循环通过 `SimulationDomain::Step(fixedDt,tick)` 驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 测试端到端验证 | 做 physics、gameplay、network N2 replication 时通过 `SimulationDomain::RegisterSystem` 接入，不再往 Application runtime state 硬塞 scheduler 特例 |
 | **ECS Scheduler 并行化** | 顺序 scheduler 已落地，access metadata 和 buckets 已有；不调用 JobSystem | 系统数量/成本上来，或 worker-backed ECS execution 成为需求时 |
-| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 mutable registry + PropertyInfo::SetRawValue 写回 ECS；Transform 写回标 dirty；File -> Save 固定写出 `resources/scenes/editor_default.scene` | 推进 Undo/Redo、Gizmo、多场景、file picker/Open/SaveAs 前需扩展为命令/场景资产管理模型 |
-| **Networking replication pilot** | N0+N1 codec/id/loopback/Replicated bit 已落地 | simulation 产生真实 state 后，验证 reflection metadata 是否足够 |
+| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 mutable registry + PropertyInfo::SetRawValue 写回 ECS；Transform 写回标 dirty；project mode 下 File -> Save 使用 `Project.defaultScene` 相对 content root 写出；无 project 时显式失败 | 推进 Undo/Redo、Gizmo、多场景、file picker/Open/SaveAs 前需扩展为命令/场景资产管理模型 |
+| **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` 和 editor defaultScene save | 需要 project manager UI、模板、最近项目、运行时切换项目、per-project registry 隔离时 |
+| **Networking replication pilot** | 🟡 已实现 N2 pilot：reflection schema + announce + full snapshot + SimulationDomain system 壳，经 loopback 验证 Transform host→client 和 skip announce 负向路径 | 需要真实多人功能时补 delta、spawn/despawn、transport/session、prediction/reconciliation、interest management、authority/security policy |
 | **Frame Graph 图编译器** | 仍按顺序执行 | 需要自动 barrier、transient aliasing、多 pass 剔除时 |
 | **GPU memory / descriptor scaling** | Vulkan backend 可用但 descriptor pool、upload path 仍 v0 | 大量资源、bindless、streaming、residency 出现时 |
 | **Save/Prefab 上层格式** | SceneSerializer v4 和 SceneEntityId 已落地 | 需要 prefab override、save delta、runtime dynamic entity persistence 时 |
@@ -160,20 +164,20 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**47,516 LOC**，**342** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**52,700 LOC**，**364** 个 `.h/.cpp` 文件。
-- `engine/` 静态库 target：**22** 个。
+- `engine/` 自写代码：**49,850 LOC**，**369** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**55,181 LOC**，**395** 个 `.h/.cpp` 文件。
+- `engine/` 静态库 target：**23** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。
-- 测试源码文件：**198** 个。
+- 测试源码文件：**211** 个。
 
 ### 怎么自己复核这份报告（PowerShell）
 
 ```powershell
 # engine LOC / file count
-$files = git ls-files | Where-Object { $_ -match '^engine/.*\.(h|cpp)$' }
+$files = Get-ChildItem -Path engine -Recurse -File | Where-Object { $_.Extension -in '.h', '.cpp' }
 $lines = 0
-foreach ($f in $files) { $lines += (Get-Content $f).Count }
+foreach ($f in $files) { $lines += (Get-Content $f.FullName).Count }
 "engine_files=$($files.Count)"
 "engine_loc=$lines"
 
@@ -192,5 +196,5 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 2. **判断 AI 计划是否靠谱**：计划依赖的模块在第二部分是真实/v0，还是第三部分 planned？
    依赖 planned feature 时必须拆前置 foundation，不要假装已经实现。
 3. **下一阶段焦点**：优先关注第四部分的承重缺口；它们最可能阻塞后续 physics、gameplay、
-   networking N2、editor 写回和 resource/rendering 扩展。
-4. **过期保护**：本文件是 2026-06-15 快照。代码改了就用第五部分命令重新核对，不要盲信旧数字。
+   networking、editor 写回和 resource/rendering 扩展。
+4. **过期保护**：本文件是 2026-06-16 快照。代码改了就用第五部分命令重新核对，不要盲信旧数字。

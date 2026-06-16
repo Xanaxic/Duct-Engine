@@ -21,7 +21,7 @@ standards:
 
 `duct_ecs` is the runtime entity/component storage layer built on EnTT. It owns `World`,
 `EntityHandle`, component add/remove/get/query helpers, the v0 sequential `System` update model,
-and the v0 Entity Command Buffer.
+the v0 Entity Command Buffer, and the fixed-step `SimulationDomain` wrapper over the scheduler.
 
 本文只描述 ECS storage/world basics. System DAG scheduling, JobSystem integration, ECB ordering
 details, and scene/prefab persistent identity are split into smaller docs.
@@ -31,7 +31,7 @@ details, and scene/prefab persistent identity are split into smaller docs.
 - `02-core-foundation.md` - core values, type registry, result/error utilities.
 - `identity-handles.md` - runtime handle vs persistent ID boundary.
 - `ecs-command-buffer.md` - structural mutation queue and playback contract.
-- `ecs-scheduler.md` - planned system metadata, DAG, sync points, and parallel execution.
+- `ecs-scheduler.md` - current sequential system metadata, DAG, sync points, and planned parallel execution.
 - `job-system.md` - planned worker execution foundation.
 - `scene-identity-prefab.md` - scene/prefab persistent identity; not owned by ECS storage.
 - EnTT - header-only ECS storage/query backend.
@@ -45,7 +45,8 @@ details, and scene/prefab persistent identity are split into smaller docs.
 | World | Owns an `entt::registry` and exposes entity/component operations. |
 | Components | Pure data. Component logic belongs in systems or higher-level modules. |
 | Queries | `ForEachEntityWith`, `HasAllComponents`, `TryGetComponent`, and EnTT-backed views. |
-| Systems | `System::OnUpdate()` runs sequentially via the ECS Scheduler; each system declares access through `DeclareAccess()`. |
+| Systems | `System::OnUpdate()` runs sequentially via the ECS Scheduler; each system declares access through `DeclareAccess()` and may surface deferred failure through `LastError()`. |
+| SimulationDomain | Fixed-step scheduler owner that publishes `SimulationStep.fixedDeltaSeconds/tick`, executes registered simulation systems, and returns the first scheduler/system error. |
 | ECB | v0 command buffer queues structural changes and plays them back at explicit sync points. |
 | Serialization bridge | ECS can cooperate with TypeRegistry/Serialization, but persistent scene identity belongs to Scene. |
 
@@ -80,6 +81,9 @@ public:
     template <typename T, typename... Args>
     auto AddComponent(EntityHandle entity, Args&&... args) -> Result<std::reference_wrapper<T>>;
 
+    template <typename T, typename... Args>
+    auto GetOrCreateSingleton(Args&&... args) -> T&;
+
     template <typename T>
     auto RemoveComponent(EntityHandle entity) -> Result<void>;
 
@@ -97,8 +101,18 @@ public:
     virtual void OnUpdate() = 0;
     // Required: declare component/resource access + ordering for the scheduler.
     [[nodiscard]] virtual SystemAccess DeclareAccess() const = 0;
+    // Optional deferred failure channel for nullary OnUpdate systems.
+    [[nodiscard]] virtual auto LastError() const -> Result<void>;
 protected:
     World& world_;
+};
+
+class SimulationDomain {
+public:
+    explicit SimulationDomain(World& world);
+    auto RegisterSystem(Stage stage, System& system) -> SystemId;
+    auto Build() -> Result<void>;
+    auto Step(float fixedDeltaSeconds, std::uint64_t tick) -> Result<void>;
 };
 }
 ```
@@ -109,6 +123,10 @@ The sequential ECS Scheduler (`ecs-scheduler.md`) now consumes `DeclareAccess()`
 Batch 4 keeps ECS execution single-threaded: `duct_ecs` does **not** depend on
 `duct_jobs`, and the scheduler does not dispatch `ParallelFor`. Parallel bucket
 execution backed by `job-system.md` is a later batch.
+
+`SimulationDomain` deliberately lives in `duct_ecs` rather than Application: it is the shared
+execution boundary for fixed-step systems, it already depends only on `duct_core` time primitives,
+and it prevents each upper-layer subsystem from inventing its own scheduler/tick publication path.
 
 ## ComponentInspectorRegistry (read-only type-erased access)
 

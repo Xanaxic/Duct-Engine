@@ -18,7 +18,7 @@ public:
     [[nodiscard]] auto DeclareAccess() const -> duct::ecs::SystemAccess override;
 
     /// First dirty-marking error from the most recent OnUpdate (Ok if none).
-    [[nodiscard]] auto LastError() const -> const Result<void>& { return lastError_; }
+    [[nodiscard]] auto LastError() const -> Result<void> override { return lastError_; }
 
 private:
     Result<void> lastError_ = Result<void>::Ok();

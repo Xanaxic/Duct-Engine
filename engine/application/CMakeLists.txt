@@ -3,7 +3,6 @@ set(DUCT_APPLICATION_SOURCES
     event_routing.cpp
     engine_context.cpp
     game_loop.cpp
-    internal/simulation_step_publish.cpp
     render_path.cpp
     scene_preview_render_path.cpp
     textured_quad_render_path.cpp
@@ -15,7 +14,6 @@ set(DUCT_APPLICATION_HEADERS
     create_render_path.h
     event_routing.h
     internal/application_internal.h
-    internal/simulation_step_publish.h
     engine_context.h
     game_loop.h
     render_path.h

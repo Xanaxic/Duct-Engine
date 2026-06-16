@@ -1,11 +1,14 @@
 #include "engine/ecs/world.h"
 
+#include "engine/core/time/simulation_step.h"
+
 #include <gtest/gtest.h>
 #include <limits>
 #include <string>
 
 using namespace duct::ecs;
 using duct::ErrorCode;
+using duct::time::SimulationStep;
 
 // Test components — pure data, no logic
 struct Position {
@@ -236,6 +239,44 @@ TEST(World, SetSingletonOverwrite) {
     auto getRes = w.GetSingleton<Health>();
     ASSERT_TRUE(getRes.IsOk());
     ASSERT_TRUE(getRes.Unwrap().get().hp == 200);
+}
+
+TEST(World, GetOrCreateSingletonCreatesMissingSingleton) {
+    World w;
+    auto& config = w.GetOrCreateSingleton<Health>(200);
+    EXPECT_EQ(config.hp, 200);
+
+    auto getRes = w.GetSingleton<Health>();
+    ASSERT_TRUE(getRes.IsOk());
+    EXPECT_EQ(getRes.Unwrap().get().hp, 200);
+}
+
+TEST(World, GetOrCreateSingletonDoesNotResetExistingSingleton) {
+    World w;
+    auto& first = w.GetOrCreateSingleton<Health>(100);
+    first.hp = 350;
+
+    auto& second = w.GetOrCreateSingleton<Health>(200);
+    EXPECT_EQ(&first, &second);
+    EXPECT_EQ(second.hp, 350);
+}
+
+TEST(World, GetOrCreateSingletonPreservesSimulationStepFieldLifecycles) {
+    World world;
+    {
+        auto& step = world.GetOrCreateSingleton<SimulationStep>();
+        step.fixedDeltaSeconds = 1.0F / 120.0F;
+        step.tick = 41U;
+    }
+    {
+        auto& step = world.GetOrCreateSingleton<SimulationStep>();
+        step.interpolationAlpha = 0.25F;
+    }
+
+    auto& step = world.GetOrCreateSingleton<SimulationStep>();
+    EXPECT_FLOAT_EQ(step.fixedDeltaSeconds, 1.0F / 120.0F);
+    EXPECT_EQ(step.tick, 41U);
+    EXPECT_FLOAT_EQ(step.interpolationAlpha, 0.25F);
 }
 
 // Test 15: GetSingleton on missing singleton returns error

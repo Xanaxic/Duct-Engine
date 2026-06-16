@@ -6,7 +6,8 @@
 >
 > 本文件是从
 > [`batch-d-networking-replication-pilot-spec.md`](batch-d-networking-replication-pilot-spec.md)
-> 展开的 **独立可执行版本**。原设计稿不修改；若两者冲突，以本文件的 Task/Step 为执行依据。
+> 展开的 **独立可执行版本**。本文件已按
+> [`batch-d0-simulation-domain-spec.md`](batch-d0-simulation-domain-spec.md) 修订；D0 是执行前置。
 
 **目标：** 建立一个长期可保留的 `duct_replication` 试点模块，证明：
 
@@ -19,7 +20,8 @@ client 经 announce + snapshot 收到更新，运行 `ComputeWorldTransforms` �
 权威 `Transform.position`。
 
 **非目标：** 不做 socket/session、delta、spawn/despawn、prediction/interpolation、interest management、
-client→host、真实 app/game-loop 接线、`SimulationDomain`/`SimulationSystemRegistrar`。
+client→host、真实 app/game-loop 接线。D 必须使用 D0 落地的 `ecs::SimulationDomain`，但只在自包含
+host/client 测试装置里注册 replication system 壳，不接入 live application runtime。
 
 ---
 
@@ -32,9 +34,10 @@ client→host、真实 app/game-loop 接线、`SimulationDomain`/`SimulationSyst
 3. `docs/architecture/05-infrastructure/26-networking.md`
 4. `docs/architecture/01-core/04-ecs.md`
 5. `docs/architecture/02-systems/05-scene-world.md`
-6. `docs/engineering/agent-coding-guidelines.md`
-7. `docs/engineering/project-coding-overrides.md`
-8. `docs/README.md`
+6. `docs/plans/batch-d0-simulation-domain-spec.md`
+7. `docs/engineering/agent-coding-guidelines.md`
+8. `docs/engineering/project-coding-overrides.md`
+9. `docs/README.md`
 
 当前仓库没有 `.github/copilot-instructions.md`；不要因此阻塞，以 `AGENTS.md` 为 AI 入口真身。
 
@@ -56,7 +59,7 @@ client→host、真实 app/game-loop 接线、`SimulationDomain`/`SimulationSyst
 | `SceneWorld::FindBySceneId` 与 `CreateEntityWithId` 已落地 | `engine/scene/scene_world.h/.cpp` |
 | dirty 协议单一事实源是 `scene::MarkTransformDirty(World&, EntityHandle)` | `engine/scene/transform_dirty.h/.cpp` |
 | `VelocityIntegrator` 已能在 simulation 域推进 Transform 并标 dirty | `engine/scene/systems/velocity_integrator.*` |
-| `SimulationDomain` / `SimulationSystemRegistrar` 仍不存在 | 只在 application 内部注释中作为 PILOT SEAM |
+| `SimulationDomain` 是 D 的前置地基 | 先执行 `batch-d0-simulation-domain-spec.md`；D 不再裸调自由函数替代 fixed-step domain |
 
 ---
 
@@ -79,6 +82,7 @@ client→host、真实 app/game-loop 接线、`SimulationDomain`/`SimulationSyst
 - 禁止让 `duct_networking` 依赖 `duct_scene` / `duct_ecs`。
 - 禁止把本试点硬接进 `ApplicationRuntimeState` 或 game loop。
 - 禁止在 e2e 测试里手填 client `ReplicationIdMap`。
+- 禁止在 e2e 测试里裸调 capture/apply 自由函数替代 `SimulationDomain::Step()`。
 
 ### archmap 定位
 
@@ -227,6 +231,7 @@ Layout:
 | `engine/replication/snapshot.h/.cpp` | 创建 | snapshot encode/decode envelope。 |
 | `engine/replication/capture.h/.cpp` | 创建 | host 从 world + schema + id map 捕获快照。 |
 | `engine/replication/apply.h/.cpp` | 创建 | client decode/apply，写 Transform 后标 dirty。 |
+| `engine/replication/replication_system.h/.cpp` | 创建 | `ecs::System` 壳：capture/send 与 poll/apply，tick 来自 `SimulationStep`。 |
 | `tests/unit/replication/CMakeLists.txt` | 创建 | replication unit test targets。 |
 | `tests/unit/CMakeLists.txt` | 修改 | `add_subdirectory(replication)`。 |
 | `tests/integration/replication/CMakeLists.txt` | 创建 | e2e integration test target。 |
@@ -251,6 +256,7 @@ Layout:
 | `test_announce.cpp` | `duct_test_replication_announce` |
 | `test_snapshot.cpp` | `duct_test_replication_snapshot` |
 | `test_capture_apply.cpp` | `duct_test_replication_capture_apply` |
+| `test_replication_system.cpp` | `duct_test_replication_system` |
 
 `tests/integration/replication/CMakeLists.txt` 中使用：
 
@@ -493,7 +499,7 @@ add_subdirectory(replication)
 
 - N2 是 pilot，不是完整 replication。
 - `NetworkEntityId` runtime-only，`SceneEntityId` stable identity。
-- 不接入 live app/game-loop；未来由 `SimulationDomain` wrapper 接入。
+- 不接入 live app/game-loop；本 batch 只在自包含测试装置里用 `SimulationDomain` 注册 system 壳。
 
 - [ ] Step 5: 定向验证
 
@@ -915,7 +921,104 @@ Apply 规则：
 
 ---
 
-## Task 8: loopback 端到端集成测试
+## Task 8: Replication ECS system 壳
+
+**文件：**
+
+- 创建 `engine/replication/replication_system.h/.cpp`
+- 修改 `engine/replication/CMakeLists.txt`
+- 创建 `tests/unit/replication/test_replication_system.cpp`
+- 修改 `tests/unit/replication/CMakeLists.txt`
+
+- [ ] Step 1: system API
+
+`replication_system.h` 暴露两个薄壳：
+
+```cpp
+class ReplicationCaptureSystem final : public ecs::System {
+public:
+    ReplicationCaptureSystem(ecs::World& world,
+                             const ReplicationSchema& schema,
+                             const ReplicationComponentSet& componentSet,
+                             const ReplicationIdMap& idMap,
+                             networking::LoopbackTransport& transport);
+
+    void OnUpdate() override;
+    [[nodiscard]] auto DeclareAccess() const -> ecs::SystemAccess override;
+    [[nodiscard]] auto LastError() const -> Result<void> override;
+};
+
+class ReplicationApplySystem final : public ecs::System {
+public:
+    ReplicationApplySystem(ecs::World& world,
+                           scene::SceneWorld& sceneWorld,
+                           const ReplicationSchema& schema,
+                           const ReplicationComponentSet& componentSet,
+                           const ReplicationIdMap& idMap,
+                           networking::LoopbackTransport& transport);
+
+    void OnUpdate() override;
+    [[nodiscard]] auto DeclareAccess() const -> ecs::SystemAccess override;
+    [[nodiscard]] auto LastError() const -> Result<void> override;
+};
+```
+
+说明：
+
+- capture/apply 自由函数签名不变；system 壳只负责从 ECS 读取 tick、调用自由函数、驱动 transport。
+- `LoopbackTransport`、schema、componentSet、idMap 都是构造期借用成员，不是 ECS resource。
+- `LastError()` 保存并返回 `OnUpdate()` 中第一个错误；每次 `OnUpdate()` 开始前重置为 `Ok()`。
+
+- [ ] Step 2: tick 来源
+
+`ReplicationCaptureSystem::OnUpdate()` 必须：
+
+1. `world_.GetSingleton<time::SimulationStep>()`。
+2. 从 singleton 读取 `tick`。
+3. 调 `CaptureSnapshot(..., tick)`。
+4. `EncodeSnapshot` 后经 `transport.Send(bytes)`。
+
+缺失 `SimulationStep` 必须进入 `LastError()`，不能用 `0` 或测试参数 fallback。
+
+`ReplicationApplySystem::OnUpdate()` 不手喂 tick；它只 `Poll()` transport，若无 packet 则 `Ok()` 返回。
+收到 packet 后调 `ApplySnapshot(bytes, ...)`。本 pilot 的 apply side 不消费 tick，但仍可声明
+`ReadsResource<time::SimulationStep>()`，用于确认它跑在 fixed-step domain 内；不要从外部构造参数传 tick。
+
+- [ ] Step 3: DeclareAccess
+
+`DeclareAccess()` 只声明 ECS 状态：
+
+- capture: `Reads<scene::Transform>()`，`ReadsResource<time::SimulationStep>()`。
+- apply: `Writes<scene::Transform>()`，并声明 dirty queue 对应访问（按当前 `TransformDirtyQueue` 的 ECS 类型实际落点填写）。
+- 两个 system 都设置 `requiresSyncPoint = true` 与 `mainThreadOnly = true`，因为 transport `Send`/`Poll`
+  是 world 外部副作用。
+
+禁止：
+
+- 把 `LoopbackTransport` 写进 `ReadsResource<>` / `WritesResource<>`。
+- 用 `requiresSyncPoint` / `mainThreadOnly` 代替 ordering。capture 必须注册在 host integrator 之后的 stage
+  或由 Stage/DAG 明确保证顺序。
+
+- [ ] Step 4: unit 测试
+
+覆盖：
+
+- `DeclareAccess()` 包含 Transform 与 SimulationStep 访问，且不包含 transport 伪 resource。
+- capture system 缺失 `SimulationStep` 时 `LastError()` 为 Err。
+- capture system 从 `SimulationStep.tick` 写入 snapshot tick；测试不能手传 tick。
+- apply system 空队列 `Poll()` 为 Ok。
+- apply system 收到 snapshot 后调用 apply 并标 dirty。
+
+- [ ] Step 5: 定向验证
+
+```powershell
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_replication_system
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure -R duct_test_replication_system
+```
+
+---
+
+## Task 9: loopback 端到端集成测试
 
 **文件：**
 
@@ -959,16 +1062,21 @@ duct_add_gtest(duct_test_replication_loopback_e2e
 7. host 创建 `ReplicationIdMap`，为 host entity 分配 `NetworkEntityId`。
 8. host `EncodeAnnounce` → `LoopbackTransport.Send`。
 9. client `Poll` → `ApplyAnnounce`，填 client `ReplicationIdMap`。
-10. host 添加/设置 `Velocity`，发布 `SimulationStep`，运行 `VelocityIntegrator::OnUpdate()`。
-11. host `CaptureSnapshot` → `EncodeSnapshot` → `LoopbackTransport.Send`。
-12. client `Poll` → `ApplySnapshot`。
-13. client 运行 `ComputeWorldTransforms`。
-14. 断言 client Transform/LocalToWorld 反映 host 位移。
+10. host 创建 `VelocityIntegrator` 与 `ReplicationCaptureSystem`，注册进 host `ecs::SimulationDomain`。
+11. client 创建 `ReplicationApplySystem`，注册进 client `ecs::SimulationDomain`。
+12. 两个 domain 都 `Build()` 成功。
+13. host 添加/设置 `Velocity`，调用 `hostDomain.Step(fixedDt, tick)`；tick 必须由 domain 发布到
+    `SimulationStep`，capture system 从 singleton 读取。
+14. client 调用 `clientDomain.Step(fixedDt, tick)`；apply system 从 transport `Poll()` 并 apply。
+15. client 运行 `ComputeWorldTransforms`。
+16. 断言 client Transform/LocalToWorld 反映 host 位移。
 
 严禁：
 
 - 直接给 client id map `Insert`。client 映射必须来自经 transport 收到的 announce。
 - 跳过 `LoopbackTransport` 直接传 bytes 给 apply。
+- 裸调 `VelocityIntegrator::OnUpdate()` / `CaptureSnapshot()` / `ApplySnapshot()` 替代 domain step。
+- 在测试里手动写 `SimulationStep.tick` 替代 `SimulationDomain::Step()`。
 
 - [ ] Step 3: e2e 负向子用例
 
@@ -986,7 +1094,7 @@ duct_add_gtest(duct_test_replication_loopback_e2e
 
 ---
 
-## Task 9: 文档同步与 archmap
+## Task 10: 文档同步与 archmap
 
 **文件：**
 
@@ -1068,7 +1176,9 @@ git diff --check
 
 遇到以下情况停止并回报，不要用 fallback 跑通：
 
-- `SimulationDomain` 仍不存在但实现者想接入 app/game-loop。
+- D0 的 `SimulationDomain` 尚未落地，执行者想绕过它继续裸调 capture/apply。
+- 想把 `LoopbackTransport` 假装成 ECS resource 写进 `DeclareAccess()`。
+- 想从测试或构造参数手喂 replication tick，而不是读取 `SimulationStep` singleton。
 - 为了 e2e 方便想手填 client `ReplicationIdMap`。
 - 想用 `std::hash` 生成 schemaHash。
 - 想把 offset/size/属性名写上 wire 来绕过 schema 对齐。
@@ -1085,7 +1195,8 @@ git diff --check
 2. `feat(replication): add schema and component registration set`
 3. `feat(replication): add wire codecs and announce mapping`
 4. `feat(replication): add snapshot capture and apply`
-5. `test(replication): add loopback replication e2e`
-6. `docs(replication): document N2 replication pilot`
+5. `feat(replication): add simulation-domain system wrappers`
+6. `test(replication): add loopback replication e2e`
+7. `docs(replication): document N2 replication pilot`
 
 每个提交都应能通过对应定向测试；最后一个提交跑总体验证。

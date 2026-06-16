@@ -32,6 +32,7 @@ using RenderPathFactory = std::function<Result<std::unique_ptr<IRenderPath>>(
 /// Descriptor for Application creation.
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
+    const char* projectPath = nullptr;
     bool enableRendering = true;
 
     /// Optional render-path factory injected by the caller.

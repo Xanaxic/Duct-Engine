@@ -1,16 +1,15 @@
 #include "game_loop.h"
 #include "application.h"
 #include "engine/application/internal/application_internal.h"
-#include "engine/application/internal/simulation_step_publish.h"
 #include "event_routing.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/core/profiler/profiler.h"
 #include "engine/core/time/fixed_step_accumulator.h"
-#include "engine/core/time/simulation_step.h"
-#include "engine/ecs/scheduler.h"
-#include "engine/ecs/world.h"
 #include "engine/core/time/game_clock.h"
+#include "engine/core/time/simulation_step.h"
+#include "engine/ecs/world.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
@@ -92,59 +91,43 @@ auto Run(Application& app) -> Result<void> {
 
         // ── Fixed-timestep simulation ─────────────────────────────────────
         // Run fixed-timestep simulation systems at a fixed rate, decoupled from
-        // the variable render rate. Batch A registers VelocityIntegrator as the
-        // pilot simulation system; physics/gameplay/replication plug in here later
-        // via a SimulationDomain registrar (see ApplicationRuntimeState).
+        // the variable render rate. SimulationDomain owns fixed-step
+        // SimulationStep publication and system error aggregation.
         const std::uint32_t simSteps = simAccumulator.Advance(frameDelta.scaledSeconds);
         // Hoisted: also used by the per-frame alpha publish below.
         ecs::World& world = impl->runtimeState_->world;
-        if (simSteps > 0 && impl->runtimeState_->simulationScheduler) {
+        if (simSteps > 0) {
+            if (!impl->runtimeState_->simulationDomain) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Simulation domain is not initialized");
+            }
             const float fixedDt = simAccumulator.FixedDeltaSeconds();
             for (std::uint32_t step = 0; step < simSteps; ++step) {
                 DUCT_PROFILE_SCOPE("FixedUpdate");
-                // Acquire-then-mutate (never bare SetSingleton): preserve any
-                // alpha already published and re-acquire each step so a system
-                // inserting a new singleton mid-Execute can't invalidate the ref.
-                {
-                    auto& simStep = AcquireSimulationStep(world);
-                    simStep.fixedDeltaSeconds = fixedDt;
-                    simStep.tick = simTick++;
-                }
                 // NOTE: interpolationAlpha is published per-frame below, OUTSIDE
                 // this loop. It is a render-side blend factor and must not be
                 // pinned to a value sampled mid-fixed-step.
-                if (auto execResult = impl->runtimeState_->simulationScheduler->Execute();
+                if (auto execResult =
+                        impl->runtimeState_->simulationDomain->Step(fixedDt, simTick++);
                     execResult.IsErr()) {
-                    // A scheduler failure means the system DAG / ECB playback /
-                    // execution contract is broken — not a transient frame glitch.
-                    // Propagate as a hard error; the caller decides whether to exit.
-                    // (Contrast: per-frame render failures warn + abort the frame.)
-                    DUCT_LOG_ERROR(kLogCategory, "Simulation scheduler execute failed: %s",
+                    // Simulation failures break the fixed-step contract. Propagate
+                    // rather than hiding a partial authoritative state update.
+                    DUCT_LOG_ERROR(kLogCategory, "Simulation domain step failed: %s",
                                    std::string(execResult.GetMessage()).c_str());
                     return Result<void>::Err(execResult.GetError(),
-                                             "Simulation scheduler execute failed: " +
+                                             "Simulation domain step failed: " +
                                                  std::string(execResult.GetMessage()));
-                }
-                // Surface a broken dirty protocol from the integrator (it cannot
-                // return a Result from nullary OnUpdate — see Task 3 LastError()).
-                if (const auto& integErr = impl->runtimeState_->velocityIntegrator->LastError();
-                    integErr.IsErr()) {
-                    DUCT_LOG_ERROR(kLogCategory, "VelocityIntegrator reported error: %s",
-                                   std::string(integErr.GetMessage()).c_str());
-                    return Result<void>::Err(integErr.GetError(),
-                                             "VelocityIntegrator dirty-protocol error: " +
-                                                 std::string(integErr.GetMessage()));
                 }
             }
         }
 
         // Publish render-side interpolation alpha every frame (NOT only when
         // simSteps > 0): a frame with zero fixed steps still renders and needs a
-        // fresh [0,1) blend factor. Mutate in place via AcquireSimulationStep so
-        // tick/dt (last written by the loop above) survive — a bare SetSingleton
+        // fresh [0,1) blend factor. Mutate in place via GetOrCreateSingleton so
+        // tick/dt (last written by the domain above) survive — a bare SetSingleton
         // here would zero them. On a zero-step frame this still updates only alpha.
         {
-            auto& simStep = AcquireSimulationStep(world);
+            auto& simStep = world.GetOrCreateSingleton<time::SimulationStep>();
             simStep.interpolationAlpha = simAccumulator.InterpolationAlpha();
         }
 

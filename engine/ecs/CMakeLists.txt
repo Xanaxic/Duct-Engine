@@ -9,6 +9,8 @@ add_library(duct_ecs STATIC
     scheduler_type_id.h
     scheduler.h
     scheduler.cpp
+    simulation_domain.h
+    simulation_domain.cpp
     component_traits.h
     ecb.h
     ecb.cpp
@@ -54,6 +56,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     scheduler_type_id.h
     scheduler.h
     scheduler.cpp
+    simulation_domain.h
+    simulation_domain.cpp
     component_traits.h
     ecb.h
     ecb.cpp

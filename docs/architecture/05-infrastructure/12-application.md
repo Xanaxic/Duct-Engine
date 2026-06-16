@@ -35,7 +35,7 @@ Application 可以依赖下层 engine modules 并编排它们；下层模块不�
 
 ```text
 Application
-├── duct_core        -> config, Result<T>, log, profiler
+├── duct_core        -> config/project manifest, Result<T>, log, profiler
 │                       time::GameClock / time::FixedStepAccumulator
 ├── duct_platform    -> Platform, Window, Input, Timer, Event
 ├── duct_rhi         -> RHIDevice / RHIConfig / RHICommandList
@@ -55,7 +55,7 @@ Application
 - `01-core/foundation-lifetime.md` - owner/borrowed/frame-local/shutdown vocabulary and `EngineContext` borrowing rules.
 - `01-core/threading-model.md` - current v0 sequential threading boundary and planned Main/Render/Worker split.
 - `01-core/job-system.md` - current `duct_jobs` facade; `ApplicationRuntimeState` owns and explicitly shuts down one `JobSystem`.
-- `01-core/ecs-scheduler.md` - planned ECS scheduler only; current ECS execution is not parallel scheduler-driven.
+- `01-core/ecs-scheduler.md` - current sequential ECS scheduler; worker-backed parallel execution remains planned.
 - `01-core/error-policy.md` - initialization, runtime failure, and shutdown error handling policy.
 
 ## 模块划分
@@ -76,7 +76,7 @@ These are architecture targets, not current code facts:
 
 - Engine module registry (`Engine.RegisterModule(...)`).
 - Runtime topological module initialization.
-- ECS Scheduler stage/DAG execution and parallel buckets.
+- Worker-backed ECS scheduler parallel buckets.
 - Dedicated Render thread.
 - Full headless server/headless render initialization variants.
 - Plugin system.
@@ -91,6 +91,7 @@ using RenderPathFactory = std::function<Result<std::unique_ptr<IRenderPath>>(
 
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
+    const char* projectPath = nullptr;
     bool enableRendering = true;
 
     /// Optional render-path factory injected by the caller.
@@ -99,7 +100,8 @@ struct ApplicationDesc {
 };
 ```
 
-- `configPath`: TOML config path. Missing files use defaults; malformed files make `Create()` return `Err`.
+- `configPath`: Legacy TOML config path used only when `projectPath == nullptr`. Missing files use defaults; malformed files make `Create()` return `Err`.
+- `projectPath`: Optional `.ductproj` manifest path. When set, `Application::Create()` loads the project, then loads the project-owned `engine_config` path. Project mode does not silently fall back to default config when the manifest or its engine config is missing.
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
 - `renderPathFactory`: optional injection point for a custom render path. See **RenderPathFactory contract** below.
 
@@ -192,6 +194,7 @@ Key points:
 ```cpp
 struct Application::Impl {
     config::EngineConfig config_;
+    std::optional<config::Project> project_;
     platform::Platform platform_;
     platform::Window window_;
     platform::Input input_;
@@ -217,6 +220,8 @@ struct ApplicationRuntimeState {
     std::unique_ptr<scene::SceneWorld> sceneWorld;
     std::unique_ptr<scene::ComputeWorldTransforms> computeWorldTransforms;
     std::unique_ptr<camera::CameraSystem> cameraSystem;
+    std::unique_ptr<scene::VelocityIntegrator> velocityIntegrator;
+    std::unique_ptr<ecs::SimulationDomain> simulationDomain;
 
     std::unique_ptr<gpu::GPUResourceBridge> gpuBridge;
 };
@@ -230,6 +235,7 @@ Rules:
 
 - Render paths may use context only during the callback that received it.
 - Render paths must not persist `EngineContext*` or raw service pointers from it.
+- `EngineContext::project` is non-null only in project mode. Callers that require project-owned content must fail explicitly when it is null.
 - Cached runtime handles are allowed only when their owner registry lifetime and invalidation rule are documented.
 - Missing required services must fail explicitly; no silent fallback to half-initialized rendering state.
 
@@ -237,28 +243,35 @@ Rules:
 
 ```text
 Application::Create(desc)
-  1. Load EngineConfig
-     - missing file -> defaults
-     - malformed file -> Err
-  2. Init profiler
+  1. If desc.projectPath is set, LoadProject(desc.projectPath)
+     - missing/malformed project manifest -> Err
+     - missing project-owned engine config -> Err
+  2. Load EngineConfig
+     - project mode uses Project.engineConfigPath
+     - no-project mode uses desc.configPath
+     - missing no-project config file -> defaults
+     - malformed config file -> Err
+  3. Init profiler
      - failure logs WARN and continues
-  3. Create Platform
-  4. Create Window
-  5. Create RHI Device when rendering is enabled
-  6. Resolve shader directory
-  7. Create ApplicationRuntimeState
-  8. Initialize JobSystem
-  9. Create runtime services
+  4. Create Platform
+  5. Create Window
+  6. Create RHI Device when rendering is enabled
+  7. Resolve shader directory
+  8. Create ApplicationRuntimeState
+  9. Initialize JobSystem
+ 10. Create runtime services
      - VFS
+     - project mode mounts Project.contentRoot at /project
      - AssetRegistry
      - ResourceRegistry
      - World
      - SceneWorld
      - ComputeWorldTransforms
      - CameraSystem
- 10. Create GPUResourceBridge when RHI exists
- 11. Build temporary EngineContext and create configured render path
- 12. Assemble Application::Impl and return Ok
+ 11. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
+ 12. Create GPUResourceBridge when RHI exists
+ 13. Build temporary EngineContext and create configured render path
+ 14. Assemble Application::Impl and return Ok
 ```
 
 Initialization failures return `Result<Application>::Err` and rely on RAII to clean already-created values.
@@ -296,10 +309,10 @@ authoritative server tick will consume (see `26-networking.md`).
 
 > **Known gap (intentional):** render interpolation between the previous and
 > current simulation state is **not** implemented yet. `FixedStepAccumulator`
-> exposes `InterpolationAlpha()` for it, but there are no moving simulation
-> systems to interpolate today, so adding interpolation now would be an
-> abstraction with no consumer. Add it alongside the first dt-consuming
-> gameplay/physics system.
+> exposes `InterpolationAlpha()` and the loop publishes it on `SimulationStep`
+> after fixed updates, but no render-side interpolation consumer exists yet.
+> `SimulationDomain::Step()` owns fixed dt/tick only; alpha stays a render-frame
+> publication because its lifetime is per rendered frame, not per fixed step.
 
 Current `game_loop::Run()` is single-threaded:
 
@@ -334,12 +347,13 @@ while (!shouldQuit) {
   // capped at kMaxStepsPerFrame=5 to bound the spiral of death.
   simSteps = simAccumulator.Advance(frameDelta.scaledSeconds)
   for step in [0 .. simSteps):
-    FixedUpdate()             // dt-consuming sim systems (none registered yet)
+    simulationDomain.Step(fixedDt, simTick++)
+  world.GetOrCreateSingleton<SimulationStep>().interpolationAlpha =
+    simAccumulator.InterpolationAlpha()
 
-  // Pre-render transform flush: dt-less, runs once per frame before render
-  // so render-side systems read up-to-date LocalToWorld. Owned by the game
-  // loop (application layer), NOT by the render path.
-  computeWorldTransforms.OnUpdate()
+  // Pre-render transform propagation is currently render-path owned:
+  // ScenePreviewRenderPath registers ComputeWorldTransforms in its scheduler
+  // before camera/render extraction so render systems read up-to-date LocalToWorld.
 
   if window minimized:
     sleep 16 ms
@@ -381,7 +395,7 @@ while (!shouldQuit) {
 | Platform events/input | Implemented, Main-owned. | Application remains owner. |
 | Render path tick/build | Implemented, Main-owned. | Future render thread may own execution once contract exists. |
 | FrameGraph compile/execute | Implemented in loop for current render paths. | Future render domain. |
-| ECS systems | Not scheduler-driven in Application loop. | `ecs-scheduler.md`. |
+| ECS systems | Fixed-step simulation runs through `SimulationDomain`; render-side transform flush runs once per frame before render. | Worker-backed scheduler execution and broader staged app integration remain future. |
 | Job workers | `ApplicationRuntimeState` owns one initialized `JobSystem`; scene preview culling uses `ParallelFor`. | Broader ECS/resource consumers remain future. |
 | Dedicated Render thread | Not present. | `threading-model.md` target. |
 | Async resource callbacks | Not integrated as a frame stage. | Resource + JobSystem contracts. |
@@ -408,13 +422,15 @@ Job Workers:
   execute ECS buckets and background CPU jobs through JobSystem counters
 ```
 
-Until those modules exist, documentation must mark this as planned and must not claim current parallel ECS execution, worker-backed resource loading, or independent render-thread ownership. The current `JobSystem` is available as an Application-owned service, but only opt-in renderer culling consumes it.
+Until those contracts exist, documentation must mark parallel ECS execution, worker-backed
+resource loading, and independent render-thread ownership as planned. The current `JobSystem`
+is available as an Application-owned service, but only opt-in renderer culling consumes it.
 
 ## Error Handling
 
 ### `Create()`
 
-- Config parse, Platform, Window, JobSystem, RHI, GPU bridge, and render path creation failures return `Err`.
+- Project manifest/config parse, Platform, Window, JobSystem, RHI, GPU bridge, and render path creation failures return `Err`.
 - Profiler initialization failure is non-fatal and logs `WARN`.
 - No initialization step should silently substitute a half-initialized service.
 
@@ -427,7 +443,9 @@ Until those modules exist, documentation must mark this as planned and must not 
   - Command list begin/end failure aborts the frame.
   - `SubmitAndPresent()` failure logs warning and continues to the next frame.
 
-Future system-stage failures should use explicit `Result<void>` contracts; current `System::OnUpdate()` cannot satisfy that final scheduler error policy.
+`System::OnUpdate()` remains nullary, so systems with fallible side effects surface deferred
+errors through `System::LastError()`. `SimulationDomain::Step()` aggregates the first scheduler
+or system error for the fixed-step domain.
 
 ## Headless Status
 
@@ -455,7 +473,8 @@ Planned module/system docs may describe dependency ordering, but Application mus
 | v0 shutdown waits idle before releasing render path/GPU bridge | It is simple and correct for current in-flight GPU lifetime; future per-frame retirement should use fences/timelines. |
 | Application owns the v0 JobSystem | Renderer CPU culling needs a real engine job substrate; ownership and explicit shutdown belong at the top-level runtime owner, not inside render paths. |
 | Current loop is documented as single-threaded | Prevents stale Main/Render/Worker claims from leaking into current contracts. |
-| ECS Scheduler remains a planned prerequisite | Keeps modern engine direction while distinguishing missing scheduler implementation from the active JobSystem API. |
+| SimulationDomain owns fixed-step dt/tick publication | Keeps simulation-system registration out of Application special cases and leaves render-frame interpolation alpha outside fixed-step execution. |
+| Project mode is an Application boundary | `ApplicationDesc::projectPath` centralizes project manifest loading, project-owned engine config, `/project` VFS mount, and the borrowed `EngineContext::project` view so editor/runtime/tools do not invent local content-root conventions. |
 | No runtime module registry in v0 | CMake and explicit C++ initialization are the current source of truth. |
 
 ## 被依赖
@@ -463,18 +482,18 @@ Planned module/system docs may describe dependency ordering, but Application mus
 - Runtime and editor executable entry points.
 - Render path implementations.
 - `foundation-lifetime.md` for current runtime ownership examples.
-- Future ECS Scheduler/Application integration plans.
+- Future worker-backed ECS/Application integration plans.
 
 ## CMake 目标
 
-`duct_application` is a static library. It exposes the public Application API and privately wires platform, RHI, frame graph, GPU bridge, JobSystem, resource, ECS, scene, camera, and render-path dependencies according to the current CMake target graph.
+`duct_application` is a static library. It exposes the public Application API and privately wires core config/project manifests, platform, RHI, frame graph, GPU bridge, JobSystem, resource, ECS, scene, camera, and render-path dependencies according to the current CMake target graph.
 
 ## 当前限制与后续计划
 
 | Gap | Current v0 | Required before claiming final contract |
 |---|---|---|
 | JobSystem consumers | Application owns `duct_jobs`; scene preview culling uses it. ECS/resource/background consumers are not yet integrated. | Connect consumers through explicit scheduler/resource contracts, not ad hoc worker use. |
-| ECS Scheduler | Missing stage DAG/access metadata integration. | Implement `ecs-scheduler.md` and connect Application stages. |
+| ECS Scheduler parallel execution | Sequential stage DAG/access metadata integration is implemented; no worker dispatch. | Connect buckets to JobSystem only after system thread-safety/resource contracts are ready. |
 | Dedicated Render thread | Not present. | Define ownership, frame snapshot, resize, and shutdown synchronization. |
 | Async resource loading | Not a frame-stage contract. | JobSystem-backed load pipeline and explicit callback budget. |
 | Full headless | `enableRendering=false` only skips RHI. | Dedicated init/shutdown paths and tests. |

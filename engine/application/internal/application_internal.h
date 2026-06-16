@@ -9,10 +9,11 @@
 #include "engine/application/render_path.h"
 #include "engine/camera/camera_system.h"
 #include "engine/core/config/engine_config.h"
+#include "engine/core/config/project_config.h"
 #include "engine/core/error/result.h"
 #include "engine/core/io/vfs.h"
+#include "engine/ecs/simulation_domain.h"
 #include "engine/ecs/world.h"
-#include "engine/ecs/scheduler.h"
 #include "engine/scene/systems/velocity_integrator.h"
 #include "engine/jobs/job_system.h"
 #include "engine/platform/event.h"
@@ -28,6 +29,7 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace duct::app {
@@ -44,20 +46,19 @@ struct ApplicationRuntimeState {
     std::unique_ptr<scene::ComputeWorldTransforms> computeWorldTransforms;
     std::unique_ptr<camera::CameraSystem> cameraSystem;
 
-    // Simulation execution domain: fixed-timestep scheduler + its systems.
-    // Distinct from the render-domain scheduler owned by the active render path.
-    // PILOT SEAM: VelocityIntegrator is the first built-in simulation system and
-    // is hardcoded here only to prove the domain. Do NOT keep adding systems to
-    // this struct — future physics/gameplay/replication systems register through
-    // a SimulationDomain/SimulationSystemRegistrar (separate plan). See Task 5.
+    // Fixed-step simulation domain. Application owns the built-in pilot system,
+    // but scheduling and SimulationStep publication live behind SimulationDomain.
+    // Future simulation systems register with this domain instead of adding new
+    // scheduler special cases to ApplicationRuntimeState.
     std::unique_ptr<scene::VelocityIntegrator> velocityIntegrator;
-    std::unique_ptr<ecs::Scheduler> simulationScheduler;
+    std::unique_ptr<ecs::SimulationDomain> simulationDomain;
 
     std::unique_ptr<gpu::GPUResourceBridge> gpuBridge;
 };
 
 struct Application::Impl {
     Impl(config::EngineConfig config, platform::Platform platform, platform::Window window,
+         std::optional<config::Project> project,
          std::unique_ptr<rhi::RHIDevice> rhiDevice,
          std::unique_ptr<ApplicationRuntimeState> runtimeState,
          std::unique_ptr<IRenderPath> renderPath);
@@ -65,6 +66,7 @@ struct Application::Impl {
     [[nodiscard]] auto BuildEngineContext() -> EngineContext;
 
     config::EngineConfig config_;
+    std::optional<config::Project> project_;
     platform::Platform platform_;
     platform::Window window_;
     platform::Input input_;

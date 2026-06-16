@@ -7,6 +7,7 @@
 #include "triangle_render_path.h"
 
 #include "engine/core/config/engine_config.h"
+#include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/core/profiler/profiler.h"
@@ -22,6 +23,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,12 +37,13 @@ namespace duct::app {
 static constexpr log::Category kLogCategory{"Application"};
 
 Application::Impl::Impl(config::EngineConfig config, platform::Platform platform,
-                        platform::Window window, std::unique_ptr<rhi::RHIDevice> rhiDevice,
+                        platform::Window window, std::optional<config::Project> project,
+                        std::unique_ptr<rhi::RHIDevice> rhiDevice,
                         std::unique_ptr<ApplicationRuntimeState> runtimeState,
                         std::unique_ptr<IRenderPath> renderPath)
-    : config_(std::move(config)), platform_(std::move(platform)), window_(std::move(window)),
-      rhiDevice_(std::move(rhiDevice)), runtimeState_(std::move(runtimeState)),
-      renderPath_(std::move(renderPath)) {}
+    : config_(std::move(config)), project_(std::move(project)), platform_(std::move(platform)),
+      window_(std::move(window)), rhiDevice_(std::move(rhiDevice)),
+      runtimeState_(std::move(runtimeState)), renderPath_(std::move(renderPath)) {}
 
 auto Application::Impl::BuildEngineContext() -> EngineContext {
     return EngineContext{
@@ -49,6 +52,7 @@ auto Application::Impl::BuildEngineContext() -> EngineContext {
         .vfs = &runtimeState_->vfs,
         .assetRegistry = &runtimeState_->assetRegistry,
         .resourceRegistry = runtimeState_->resourceRegistry.get(),
+        .project = project_ ? &*project_ : nullptr,
         .world = &runtimeState_->world,
         .sceneWorld = runtimeState_->sceneWorld.get(),
         .computeWorldTransforms = runtimeState_->computeWorldTransforms.get(),
@@ -142,17 +146,34 @@ auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builti
 }
 
 auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
-    DUCT_LOG_INFO(kLogCategory, "Creating application (config: %s)", desc.configPath);
+    std::optional<config::Project> project;
+    std::string configPath;
+    if (desc.projectPath != nullptr) {
+        auto projectResult = config::LoadProject(desc.projectPath);
+        if (projectResult.IsErr()) {
+            return Result<Application>::Err(projectResult.GetError(),
+                                            "Failed to load project: " +
+                                                std::string(projectResult.GetMessage()));
+        }
+        project = std::move(projectResult).Unwrap();
+        configPath = project->engineConfigPath.string();
+        DUCT_LOG_INFO(kLogCategory, "Creating application (project: %s, config: %s)",
+                      project->projectPath.string().c_str(), configPath.c_str());
+    } else {
+        configPath = desc.configPath != nullptr ? desc.configPath : "";
+        DUCT_LOG_INFO(kLogCategory, "Creating application (config: %s)", configPath.c_str());
+    }
 
     // 1. Load config. Missing files return defaults from LoadEngineConfig(); malformed files are
-    // fatal.
-    auto configResult = config::LoadEngineConfig(desc.configPath);
+    // fatal. Project mode validates engine_config during LoadProject(), so it cannot silently
+    // fall back to defaults.
+    auto configResult = config::LoadEngineConfig(configPath.c_str());
     config::EngineConfig config;
     if (configResult.IsOk()) {
         config = std::move(configResult).Unwrap();
-        DUCT_LOG_INFO(kLogCategory, "Config loaded from %s", desc.configPath);
+        DUCT_LOG_INFO(kLogCategory, "Config loaded from %s", configPath.c_str());
     } else {
-        DUCT_LOG_ERROR(kLogCategory, "Failed to load config from %s: %s", desc.configPath,
+        DUCT_LOG_ERROR(kLogCategory, "Failed to load config from %s: %s", configPath.c_str(),
                        std::string(configResult.GetMessage()).c_str());
         return Result<Application>::Err(configResult.GetError(),
                                         "Failed to load engine config: " +
@@ -217,6 +238,19 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
 
     auto runtimeState = std::make_unique<ApplicationRuntimeState>();
+    if (project) {
+        io::MountDesc mountDesc;
+        mountDesc.virtualRoot = "/project";
+        mountDesc.physicalRoot = project->contentRoot;
+        mountDesc.priority = 100;
+        auto mountResult = runtimeState->vfs.Mount(mountDesc);
+        if (mountResult.IsErr()) {
+            return Result<Application>::Err(mountResult.GetError(),
+                                            "Failed to mount project content root: " +
+                                                std::string(mountResult.GetMessage()));
+        }
+    }
+
     auto jobInitResult = runtimeState->jobSystem.Initialize(jobs::JobSystemDesc{});
     if (jobInitResult.IsErr()) {
         return Result<Application>::Err(jobInitResult.GetError(),
@@ -230,18 +264,16 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         std::make_unique<scene::ComputeWorldTransforms>(runtimeState->world);
     runtimeState->cameraSystem = std::make_unique<camera::CameraSystem>(runtimeState->world);
 
-    // Establish the TransformDirtyQueue singleton (SceneWorld's ctor already
-    // did this, but be explicit so the simulation domain never depends on
-    // construction order) and assemble the simulation execution domain.
     runtimeState->velocityIntegrator =
         std::make_unique<scene::VelocityIntegrator>(runtimeState->world);
-    runtimeState->simulationScheduler =
-        std::make_unique<ecs::Scheduler>(runtimeState->world);
-    runtimeState->simulationScheduler->RegisterSystem(
+    runtimeState->simulationDomain =
+        std::make_unique<ecs::SimulationDomain>(runtimeState->world);
+    const ecs::SystemId velocityIntegratorId = runtimeState->simulationDomain->RegisterSystem(
         ecs::Stage::Update, *runtimeState->velocityIntegrator);
-    if (auto buildResult = runtimeState->simulationScheduler->Build(); buildResult.IsErr()) {
+    (void)velocityIntegratorId;
+    if (auto buildResult = runtimeState->simulationDomain->Build(); buildResult.IsErr()) {
         return Result<Application>::Err(buildResult.GetError(),
-                                        "Simulation scheduler build failed: " +
+                                        "Simulation domain build failed: " +
                                             std::string(buildResult.GetMessage()));
     }
 
@@ -262,6 +294,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .vfs = &runtimeState->vfs,
             .assetRegistry = &runtimeState->assetRegistry,
             .resourceRegistry = runtimeState->resourceRegistry.get(),
+            .project = project ? &*project : nullptr,
             .world = &runtimeState->world,
             .sceneWorld = runtimeState->sceneWorld.get(),
             .computeWorldTransforms = runtimeState->computeWorldTransforms.get(),
@@ -287,8 +320,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
 
     auto impl = std::make_unique<Impl>(std::move(config), std::move(plat), std::move(window),
-                                       std::move(rhiDevice), std::move(runtimeState),
-                                       std::move(renderPath));
+                                       std::move(project), std::move(rhiDevice),
+                                       std::move(runtimeState), std::move(renderPath));
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
     return Result<Application>::Ok(Application(std::move(impl)));

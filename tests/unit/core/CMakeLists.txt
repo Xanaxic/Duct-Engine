@@ -140,6 +140,20 @@ duct_add_gtest(duct_test_engine_config
     LABELS unit
 )
 
+duct_add_gtest(duct_test_project_id
+    SOURCES test_project_id.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core"
+)
+
+duct_add_gtest(duct_test_project_config
+    SOURCES test_project_config.cpp
+    LIBS
+    duct_core
+    LABELS "unit;core"
+)
+
 duct_add_gtest(duct_test_entity_handle
     SOURCES test_entity_handle.cpp
     LIBS

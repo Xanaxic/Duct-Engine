@@ -1,0 +1,468 @@
+#include "engine/core/config/project_config.h"
+
+#include "engine/core/config/config_parse.h"
+
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <system_error>
+#include <utility>
+
+namespace duct::config {
+
+namespace {
+
+constexpr int kProjectFormatVersion = 1;
+constexpr std::string_view kProjectSection = "project";
+constexpr std::string_view kDefaultEngineConfig = "engine.toml";
+
+struct ProjectFields {
+    std::optional<int> version;
+    std::optional<core::ProjectId> id;
+    std::optional<std::string> name;
+    std::optional<std::filesystem::path> contentRoot;
+    std::optional<std::filesystem::path> defaultScene;
+    std::filesystem::path engineConfig{kDefaultEngineConfig};
+    bool sawEngineConfig = false;
+};
+
+[[nodiscard]] auto PathEscapesRoot(const std::filesystem::path& path,
+                                   const std::filesystem::path& root) -> bool {
+    const auto normalizedPath = path.lexically_normal();
+    const auto normalizedRoot = root.lexically_normal();
+    if (normalizedPath == normalizedRoot) {
+        return false;
+    }
+    if (normalizedPath.root_name() != normalizedRoot.root_name() ||
+        normalizedPath.root_directory() != normalizedRoot.root_directory()) {
+        return true;
+    }
+
+    const auto relative = normalizedPath.lexically_relative(normalizedRoot);
+    if (relative.empty()) {
+        return true;
+    }
+    if (relative == ".") {
+        return false;
+    }
+    for (const auto& part : relative) {
+        if (part == "..") {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto ContainsTraversalSegment(const std::filesystem::path& path) -> bool {
+    for (const auto& part : path) {
+        if (part == "..") {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto ValidateRelativePathText(std::string_view text, std::string_view key)
+    -> Result<std::filesystem::path> {
+    if (parse::Trim(text).empty()) {
+        return Result<std::filesystem::path>::Err(ErrorCode::FileCorrupted,
+                                                  std::string(key) + " must not be empty");
+    }
+
+    std::filesystem::path path{std::string(text)};
+    if (path.has_root_name() || path.has_root_directory()) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  std::string(key) +
+                                                      " must be relative to the project");
+    }
+    if (ContainsTraversalSegment(path)) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  std::string(key) +
+                                                      " must not contain '..' segments");
+    }
+
+    return Result<std::filesystem::path>::Ok(path.lexically_normal());
+}
+
+[[nodiscard]] auto ParseRelativePath(std::string_view value, std::string_view key)
+    -> Result<std::filesystem::path> {
+    auto text = parse::ParseQuotedString(value);
+    if (text.IsErr()) {
+        return Result<std::filesystem::path>::Err(text.GetError(),
+                                                  std::string(text.GetMessage()));
+    }
+    return ValidateRelativePathText(std::move(text).Unwrap(), key);
+}
+
+[[nodiscard]] auto ResolveExistingDirectoryUnderRoot(const std::filesystem::path& root,
+                                                     const std::filesystem::path& relativePath,
+                                                     std::string_view label)
+    -> Result<std::filesystem::path> {
+    const auto candidate = (root / relativePath).lexically_normal();
+    std::error_code ec;
+    auto resolved = std::filesystem::weakly_canonical(candidate, ec);
+    if (ec) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath,
+            std::string(label) + " does not exist or cannot be resolved: " + candidate.string());
+    }
+    if (PathEscapesRoot(resolved, root)) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath,
+            std::string(label) + " escapes project root: " + resolved.string());
+    }
+    auto status = std::filesystem::status(resolved, ec);
+    if (ec || !std::filesystem::exists(status) || !std::filesystem::is_directory(status)) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath,
+            std::string(label) + " must exist and be a directory: " + resolved.string());
+    }
+    return Result<std::filesystem::path>::Ok(std::move(resolved));
+}
+
+[[nodiscard]] auto ResolveExistingFileUnderRoot(const std::filesystem::path& root,
+                                                const std::filesystem::path& relativePath,
+                                                std::string_view label)
+    -> Result<std::filesystem::path> {
+    const auto candidate = (root / relativePath).lexically_normal();
+    std::error_code ec;
+    auto resolved = std::filesystem::weakly_canonical(candidate, ec);
+    if (ec) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::FileNotFound,
+            std::string(label) + " does not exist or cannot be resolved: " + candidate.string());
+    }
+    if (PathEscapesRoot(resolved, root)) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath,
+            std::string(label) + " escapes project root: " + resolved.string());
+    }
+    auto status = std::filesystem::status(resolved, ec);
+    if (ec || !std::filesystem::exists(status) || !std::filesystem::is_regular_file(status)) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::FileNotFound,
+            std::string(label) + " must exist and be a file: " + resolved.string());
+    }
+    return Result<std::filesystem::path>::Ok(std::move(resolved));
+}
+
+[[nodiscard]] auto ResolveWritablePathUnderRoot(const std::filesystem::path& root,
+                                                const std::filesystem::path& relativePath)
+    -> Result<std::filesystem::path> {
+    const auto candidate = (root / relativePath).lexically_normal();
+    std::error_code ec;
+    if (std::filesystem::exists(candidate, ec)) {
+        auto resolved = std::filesystem::weakly_canonical(candidate, ec);
+        if (ec) {
+            return Result<std::filesystem::path>::Err(
+                ErrorCode::InvalidPath,
+                "Project content path cannot be resolved: " + candidate.string());
+        }
+        if (PathEscapesRoot(resolved, root)) {
+            return Result<std::filesystem::path>::Err(
+                ErrorCode::InvalidPath,
+                "Project content path escapes content root: " + resolved.string());
+        }
+        return Result<std::filesystem::path>::Ok(std::move(resolved));
+    }
+
+    auto parent = candidate.parent_path();
+    if (parent.empty()) {
+        parent = root;
+    }
+    while (!parent.empty() && !std::filesystem::exists(parent, ec)) {
+        const auto next = parent.parent_path();
+        if (next == parent) {
+            break;
+        }
+        parent = next;
+    }
+    if (!parent.empty() && std::filesystem::exists(parent, ec)) {
+        auto resolvedParent = std::filesystem::weakly_canonical(parent, ec);
+        if (ec) {
+            return Result<std::filesystem::path>::Err(
+                ErrorCode::InvalidPath,
+                "Project content parent cannot be resolved: " + parent.string());
+        }
+        if (PathEscapesRoot(resolvedParent, root)) {
+            return Result<std::filesystem::path>::Err(
+                ErrorCode::InvalidPath,
+                "Project content parent escapes content root: " + resolvedParent.string());
+        }
+    }
+    if (PathEscapesRoot(candidate, root)) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath,
+            "Project content path escapes content root: " + candidate.string());
+    }
+    return Result<std::filesystem::path>::Ok(candidate);
+}
+
+[[nodiscard]] auto DuplicateKey(std::size_t lineNumber, std::string_view key)
+    -> Result<void> {
+    return Result<void>::Err(ErrorCode::FileCorrupted,
+                             "Duplicate project key '" + std::string(key) + "' at line " +
+                                 std::to_string(lineNumber));
+}
+
+[[nodiscard]] auto AssignField(ProjectFields& fields, std::string_view key, std::string_view value,
+                               std::size_t lineNumber) -> Result<void> {
+    if (key == "version") {
+        if (fields.version.has_value()) {
+            return DuplicateKey(lineNumber, key);
+        }
+        auto parsed = parse::ParsePositiveInt(value);
+        if (parsed.IsErr()) {
+            return Result<void>::Err(parsed.GetError(),
+                                     parse::MakeParseError(lineNumber, key, value));
+        }
+        fields.version = parsed.Unwrap();
+        return Result<void>::Ok();
+    }
+
+    if (key == "id") {
+        if (fields.id.has_value()) {
+            return DuplicateKey(lineNumber, key);
+        }
+        auto text = parse::ParseQuotedString(value);
+        if (text.IsErr()) {
+            return Result<void>::Err(text.GetError(), parse::MakeParseError(lineNumber, key, value));
+        }
+        auto id = core::ParseProjectId(text.Unwrap());
+        if (id.IsErr()) {
+            return Result<void>::Err(id.GetError(), parse::MakeParseError(lineNumber, key, value));
+        }
+        if (id.Unwrap().IsNull()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Project id must not be the null GUID");
+        }
+        fields.id = id.Unwrap();
+        return Result<void>::Ok();
+    }
+
+    if (key == "name") {
+        if (fields.name.has_value()) {
+            return DuplicateKey(lineNumber, key);
+        }
+        auto parsed = parse::ParseQuotedString(value);
+        if (parsed.IsErr()) {
+            return Result<void>::Err(parsed.GetError(),
+                                     parse::MakeParseError(lineNumber, key, value));
+        }
+        auto name = std::move(parsed).Unwrap();
+        if (parse::Trim(name).empty()) {
+            return Result<void>::Err(ErrorCode::FileCorrupted, "Project name must not be empty");
+        }
+        fields.name = std::move(name);
+        return Result<void>::Ok();
+    }
+
+    if (key == "content_root") {
+        if (fields.contentRoot.has_value()) {
+            return DuplicateKey(lineNumber, key);
+        }
+        auto parsed = ParseRelativePath(value, key);
+        if (parsed.IsErr()) {
+            return Result<void>::Err(parsed.GetError(),
+                                     parse::MakeParseError(lineNumber, key, value));
+        }
+        fields.contentRoot = std::move(parsed).Unwrap();
+        return Result<void>::Ok();
+    }
+
+    if (key == "default_scene") {
+        if (fields.defaultScene.has_value()) {
+            return DuplicateKey(lineNumber, key);
+        }
+        auto parsed = ParseRelativePath(value, key);
+        if (parsed.IsErr()) {
+            return Result<void>::Err(parsed.GetError(),
+                                     parse::MakeParseError(lineNumber, key, value));
+        }
+        fields.defaultScene = std::move(parsed).Unwrap();
+        return Result<void>::Ok();
+    }
+
+    if (key == "engine_config") {
+        if (fields.sawEngineConfig) {
+            return DuplicateKey(lineNumber, key);
+        }
+        auto parsed = ParseRelativePath(value, key);
+        if (parsed.IsErr()) {
+            return Result<void>::Err(parsed.GetError(),
+                                     parse::MakeParseError(lineNumber, key, value));
+        }
+        fields.engineConfig = std::move(parsed).Unwrap();
+        fields.sawEngineConfig = true;
+        return Result<void>::Ok();
+    }
+
+    return Result<void>::Err(ErrorCode::FileCorrupted,
+                             "Unknown project key '" + std::string(key) + "' at line " +
+                                 std::to_string(lineNumber));
+}
+
+[[nodiscard]] auto RequireProjectFields(const ProjectFields& fields) -> Result<void> {
+    if (!fields.version.has_value()) {
+        return Result<void>::Err(ErrorCode::FileCorrupted, "Project version is required");
+    }
+    if (*fields.version != kProjectFormatVersion) {
+        return Result<void>::Err(
+            ErrorCode::FileCorrupted,
+            "Unsupported project version " + std::to_string(*fields.version) +
+                " (expected " + std::to_string(kProjectFormatVersion) + ")");
+    }
+    if (!fields.id.has_value()) {
+        return Result<void>::Err(ErrorCode::FileCorrupted, "Project id is required");
+    }
+    if (!fields.name.has_value()) {
+        return Result<void>::Err(ErrorCode::FileCorrupted, "Project name is required");
+    }
+    if (!fields.contentRoot.has_value()) {
+        return Result<void>::Err(ErrorCode::FileCorrupted, "Project content_root is required");
+    }
+    if (!fields.defaultScene.has_value()) {
+        return Result<void>::Err(ErrorCode::FileCorrupted, "Project default_scene is required");
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+auto LoadProject(const char* projectPathText) -> Result<Project> {
+    if (projectPathText == nullptr || std::string_view(projectPathText).empty()) {
+        return Result<Project>::Err(ErrorCode::InvalidPath, "Project path must not be empty");
+    }
+
+    std::filesystem::path projectPath{projectPathText};
+    std::error_code ec;
+    projectPath = std::filesystem::weakly_canonical(projectPath, ec);
+    if (ec) {
+        return Result<Project>::Err(ErrorCode::FileNotFound,
+                                    "Project file does not exist: " +
+                                        std::string(projectPathText));
+    }
+    auto projectStatus = std::filesystem::status(projectPath, ec);
+    if (ec || !std::filesystem::exists(projectStatus) ||
+        !std::filesystem::is_regular_file(projectStatus)) {
+        return Result<Project>::Err(ErrorCode::FileNotFound,
+                                    "Project path must be an existing file: " +
+                                        projectPath.string());
+    }
+
+    std::ifstream file(projectPath);
+    if (!file.is_open()) {
+        return Result<Project>::Err(ErrorCode::PermissionDenied,
+                                    "Failed to open project file: " + projectPath.string());
+    }
+
+    ProjectFields fields;
+    std::string currentSection;
+    bool sawProjectSection = false;
+    std::string line;
+    std::size_t lineNumber = 0;
+
+    while (std::getline(file, line)) {
+        ++lineNumber;
+        line = std::string(parse::Trim(parse::StripComment(line)));
+        if (line.empty()) {
+            continue;
+        }
+
+        if (line.front() == '[') {
+            if (line.back() != ']' || line.size() <= 2) {
+                return Result<Project>::Err(
+                    ErrorCode::FileCorrupted,
+                    "Invalid section header at line " + std::to_string(lineNumber) + ": " + line);
+            }
+            currentSection = std::string(parse::Trim(line.substr(1, line.size() - 2)));
+            if (currentSection != kProjectSection) {
+                return Result<Project>::Err(
+                    ErrorCode::FileCorrupted,
+                    "Unknown project section [" + currentSection + "] at line " +
+                        std::to_string(lineNumber));
+            }
+            sawProjectSection = true;
+            continue;
+        }
+
+        if (currentSection != kProjectSection) {
+            return Result<Project>::Err(ErrorCode::FileCorrupted,
+                                        "Project keys must appear inside [project] section");
+        }
+
+        const auto eqPos = line.find('=');
+        if (eqPos == std::string::npos) {
+            return Result<Project>::Err(ErrorCode::FileCorrupted,
+                                        "Expected key=value at line " +
+                                            std::to_string(lineNumber) + ": " + line);
+        }
+
+        const auto key = parse::Trim(std::string_view(line).substr(0, eqPos));
+        const auto value = parse::Trim(std::string_view(line).substr(eqPos + 1));
+        if (key.empty() || value.empty()) {
+            return Result<Project>::Err(ErrorCode::FileCorrupted,
+                                        "Project key/value must not be empty at line " +
+                                            std::to_string(lineNumber));
+        }
+
+        auto assign = AssignField(fields, key, value, lineNumber);
+        if (assign.IsErr()) {
+            return Result<Project>::Err(assign.GetError(), std::string(assign.GetMessage()));
+        }
+    }
+
+    if (!sawProjectSection) {
+        return Result<Project>::Err(ErrorCode::FileCorrupted,
+                                    "Project file must contain a [project] section");
+    }
+    auto required = RequireProjectFields(fields);
+    if (required.IsErr()) {
+        return Result<Project>::Err(required.GetError(), std::string(required.GetMessage()));
+    }
+
+    auto projectRoot = std::filesystem::weakly_canonical(projectPath.parent_path(), ec);
+    if (ec) {
+        return Result<Project>::Err(ErrorCode::InvalidPath,
+                                    "Project root cannot be resolved: " +
+                                        projectPath.parent_path().string());
+    }
+
+    auto contentRoot =
+        ResolveExistingDirectoryUnderRoot(projectRoot, *fields.contentRoot, "content_root");
+    if (contentRoot.IsErr()) {
+        return Result<Project>::Err(contentRoot.GetError(), std::string(contentRoot.GetMessage()));
+    }
+    auto engineConfig =
+        ResolveExistingFileUnderRoot(projectRoot, fields.engineConfig, "engine_config");
+    if (engineConfig.IsErr()) {
+        return Result<Project>::Err(engineConfig.GetError(),
+                                    std::string(engineConfig.GetMessage()));
+    }
+
+    Project project;
+    project.id = *fields.id;
+    project.name = std::move(*fields.name);
+    project.projectPath = std::move(projectPath);
+    project.projectRoot = std::move(projectRoot);
+    project.contentRoot = std::move(contentRoot).Unwrap();
+    project.defaultScene = std::move(*fields.defaultScene);
+    project.engineConfigPath = std::move(engineConfig).Unwrap();
+    return Result<Project>::Ok(std::move(project));
+}
+
+auto ResolveProjectContentPath(const Project& project, std::string_view relativePath)
+    -> Result<std::filesystem::path> {
+    auto parsed = ValidateRelativePathText(relativePath, "project content path");
+    if (parsed.IsErr()) {
+        return Result<std::filesystem::path>::Err(parsed.GetError(),
+                                                  std::string(parsed.GetMessage()));
+    }
+    return ResolveWritablePathUnderRoot(project.contentRoot, std::move(parsed).Unwrap());
+}
+
+auto ResolveProjectDefaultScenePath(const Project& project) -> Result<std::filesystem::path> {
+    return ResolveWritablePathUnderRoot(project.contentRoot, project.defaultScene);
+}
+
+} // namespace duct::config

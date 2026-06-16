@@ -34,7 +34,9 @@ standards:
 
 `duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath`。当前 editor render path
 组合 ScenePreviewRenderPath(ViewportTexture)、ImGui backend、DockSpace、ViewportPanel、HierarchyPanel、
-writeable InspectorPanel，并持有 v0 scene dirty 状态与固定路径 Save 菜单。
+writeable InspectorPanel，并持有 v0 scene dirty 状态与 Save 菜单。
 
-Scene save 当前是单场景 v0 契约：File -> Save 经 `SceneSerializer::Save` 写入
-`resources/scenes/editor_default.scene`；无 file picker、Open/SaveAs、多场景 tab 或 Undo/Redo。
+Scene save 当前是项目默认场景 v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
+`ApplicationDesc::projectPath`，Application 挂载项目 `content_root` 到 `/project`，File -> Save 经
+`EngineContext::project->defaultScene` 解析写入项目内容根。无 project 时 Save 显式返回错误；无
+file picker、Open/SaveAs、多场景 tab 或 Undo/Redo。

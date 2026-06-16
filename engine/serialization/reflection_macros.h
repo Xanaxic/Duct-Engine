@@ -139,6 +139,9 @@
 #define DUCT_PROPERTY_TRANSIENT(FieldName, DisplayName)                                            \
     DUCT_PROPERTY_WITH_HINTS(FieldName, DisplayName, duct::core::PropertyHints::Transient)
 
+#define DUCT_PROPERTY_REPLICATED(FieldName, DisplayName)                                           \
+    DUCT_PROPERTY_WITH_HINTS(FieldName, DisplayName, duct::core::PropertyHints::Replicated)
+
 // ── Register an enum-typed property ──
 // Like DUCT_PROPERTY, but additionally tags the property with the stable hash of
 // an enum registered via DUCT_REGISTER_ENUM(...).  The field MUST be an enum

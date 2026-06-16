@@ -84,6 +84,9 @@ public:
     template <typename T, typename... Args>
     auto SetSingleton(Args&&... args) -> T&;
 
+    template <typename T, typename... Args>
+    auto GetOrCreateSingleton(Args&&... args) -> T&;
+
     template <typename T>
     [[nodiscard]] auto GetSingleton() -> Result<std::reference_wrapper<T>>;
 
@@ -209,6 +212,14 @@ auto World::HasComponent(EntityHandle entity) const noexcept -> bool {
 
 template <typename T, typename... Args>
 auto World::SetSingleton(Args&&... args) -> T& {
+    return registry_.ctx().insert_or_assign<T>(T{std::forward<Args>(args)...});
+}
+
+template <typename T, typename... Args>
+auto World::GetOrCreateSingleton(Args&&... args) -> T& {
+    if (auto* existing = registry_.ctx().find<T>(); existing != nullptr) {
+        return *existing;
+    }
     return registry_.ctx().insert_or_assign<T>(T{std::forward<Args>(args)...});
 }
 

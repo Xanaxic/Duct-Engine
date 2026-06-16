@@ -40,6 +40,10 @@ namespace duct::jobs {
 class JobSystem;
 } // namespace duct::jobs
 
+namespace duct::config {
+struct Project;
+} // namespace duct::config
+
 namespace duct::app {
 
 // Non-owning view over application-owned engine services used by render paths.
@@ -51,6 +55,7 @@ struct EngineContext {
     io::VFS* vfs = nullptr;
     resource::AssetRegistry* assetRegistry = nullptr;
     resource::ResourceRegistry* resourceRegistry = nullptr;
+    const config::Project* project = nullptr;
 
     ecs::World* world = nullptr;
     scene::SceneWorld* sceneWorld = nullptr;

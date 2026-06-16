@@ -964,7 +964,7 @@ duct-project new 流程:
     │   └── .gitkeep
     ├── CMakeLists.txt                 ← 自动生成 (引用 Duct Engine)
     ├── vcpkg.json                     ← 项目特定 vcpkg 依赖
-    └── game.toml                      ← 项目描述 (.ductproject)
+    └── game.ductproj                  ← 项目描述 (.ductproj)
   
   Stage 3 — 默认配置生成:
     engine.toml (自动生成):
@@ -1016,16 +1016,21 @@ duct-project new 流程:
       target_compile_definitions(my_game PRIVATE DUCT_RUNTIME)
 ```
 
-#### 5.2 项目文件格式 (`.ductproject`)
+#### 5.2 项目文件格式 (`.ductproj`)
+
+当前 core parser 只接受 `[project]` v1 字段；下面的 `[build]` / `[platforms]` / `[features]` /
+`[assets]` 是未来项目生成器扩展草案，不能当作当前 `.ductproj` 合约。
 
 ```
-game.toml (项目描述文件, 编辑器读取):
+game.ductproj (项目描述文件, 编辑器读取):
 
   [project]
+  version = 1
+  id = "a1b2c3d4-..."
   name = "MyGame"
-  version = "0.1.0"
-  template = "fps"
-  engine_version_min = "0.1.0"
+  content_root = "assets"
+  default_scene = "scenes/main.scene"
+  engine_config = "engine.toml"
   
   [build]
   output_name = "my_game"

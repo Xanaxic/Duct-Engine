@@ -11,7 +11,7 @@ standards:
   layer-discipline: implements
   result-error-handling: implements
   stable-guid-identity: implements
-  versioned-persistent-format: n/a
+  versioned-persistent-format: implements
   components-pure-data: n/a
 ---
 
@@ -20,7 +20,7 @@ standards:
 ## 职责
 
 `duct_core` is the engine's shared foundation target. It provides math, memory primitives, VFS,
-logging/profiling/config basics, stable identity values, hash utilities, reflection metadata,
+logging/profiling/config/project manifest basics, stable identity values, hash utilities, reflection metadata,
 core time primitives, and the `Result<T>`/`ErrorCode` error vocabulary used by higher layers.
 
 本文是 Core Foundation 总入口。Lifetime ownership, identity/handle boundaries, and JobSystem
@@ -41,14 +41,14 @@ execution are split into dedicated docs so this file stays readable.
 | Math | Vectors, matrices, quaternions, geometry, intersections, projection, color, RNG/noise, BVH helpers. |
 | Memory | Default, linear, pool, and scratch allocator primitives with explicit ownership. Allocation domain taxonomy, allocation records, leak reporting, `AllocationDesc`, allocator-aware STL adapter aliases/factories, and Fatal OOM/alignment policy are implemented for core allocators — see `foundation-lifetime.md §Memory Domain & Leak/OOM Contract`. |
 | Error | `Result<T>`, `Result<void>`, `ErrorCode`, assert/verify helpers. |
-| Identity | `Guid`, `AssetId`, `EntityHandle` value types and stable UUID parsing/formatting. |
+| Identity | `Guid`, `AssetId`, `ProjectId`, `EntityHandle` value types and stable UUID parsing/formatting. |
 | Hash | Stable type hash, runtime string-id interning, SHA-256, and CRC helpers. |
 | Reflection | `TypeRegistry` for component/resource metadata used by serialization-facing code, with stable type-name cross-checks, property collection invariants, property accessor get/set semantics, enforced `ReadOnly`/`Hidden`/`Transient` hints, and enum metadata lookup. |
 | Time | `duct::time` owns pure game-time and fixed-step contracts: `GameClock`, `FrameDelta`, and `FixedStepAccumulator`. Platform remains the physical steady-clock source. |
 | I/O | VFS path/mount/read helpers used by resource and tooling paths. 当前 VFS 是 owner-thread v0，无内部同步，默认只读。 |
 | Logging | Explicit `Result<void>` lifecycle (`Init` / `AddSink` / `Flush` / `Shutdown`), non-throwing file sink factory, observable health counters, emergency console-only pre-init writes, fixed-size ring buffer, and owned-worker async sink. |
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |
-| Config | Engine config, owner-thread live CVar registry, immutable CVar snapshots, and publish/acquire snapshot store. |
+| Config | Shared hand-written key/value parser helpers, EngineConfig, versioned `.ductproj` Project manifests, owner-thread live CVar registry, immutable CVar snapshots, and publish/acquire snapshot store. |
 
 Reflection metadata registered through `TypeRegistry::RegisterComponent()` must describe a coherent
 component layout boundary: `schemaVersion` is at least 1, fits the binary object-header u16 width,
@@ -67,6 +67,7 @@ users must either honor that alignment or reject unsupported storage at their ow
 | Resource asset database | `06a-asset-identity-database.md`, tool/editor side. |
 | Cook/pack/VFS bundle policy | `06c-cook-pack-pipeline.md` and `06d-runtime-resource-resolution.md`. |
 | Scene persistent entity identity | `scene-identity-prefab.md`. |
+| Project manager UI/templates/recent projects | Editor/tools layers. Core only parses existing `.ductproj` manifests. |
 
 ## Core Rules
 
@@ -87,7 +88,7 @@ users must either honor that alignment or reject unsupported storage at their ow
 |---|---|
 | `duct::math` | `float2/3/4`, `mat3/4`, `Quat`, `Transform`, geometry/intersection helpers. |
 | `duct::memory` | `Allocator`, `DefaultAllocator`, `LinearAllocator`, `PoolAllocator`, `ScratchAllocator`, `ScratchScope`, `StlAllocatorAdapter<T>`, `DomainVector<T>`, `DomainUnorderedMap<K, V>`. |
-| `duct::core` identity | `Guid`, `AssetId`, `AssetIdHash`, entity handle values. |
+| `duct::core` identity | `Guid`, `AssetId`, `ProjectId`, typed GUID helpers, entity handle values. |
 | `duct::core` error | `Result<T>`, `ErrorCode`, assert/verify utilities. |
 | `duct::core` hash | `StableTypeHash`, `StringId`, `StringInterner`, SHA-256, CRC helpers. |
 | `duct::core` reflection | `TypeRegistry`, type/property metadata. |
@@ -95,7 +96,7 @@ users must either honor that alignment or reject unsupported storage at their ow
 | `duct::vfs` | Mount and read helpers for runtime/tool file access. |
 | `duct::log` | Category/level/sink basics, `LogConfig`, `LogHealth`, `LogRingBuffer`, `AsyncLogSink`, emergency flush. |
 | `duct::profiler` | Profiling init/shutdown/frame/scope wrapper API. |
-| `duct::config` | Engine config, CVar primitives, `CVarSnapshot`, and `CVarSnapshotStore`. |
+| `duct::config` | Engine config, `.ductproj` Project manifests and path resolvers, CVar primitives, `CVarSnapshot`, and `CVarSnapshotStore`. |
 
 ## Split Documents
 
@@ -215,6 +216,22 @@ symlinks and symlinks that resolve outside the mount root are rejected as `Inval
 owner-thread only; callers that share it across threads must provide external
 ownership/synchronization.
 
+## Project Manifest Contract
+
+Core owns the minimal project manifest parser because editor, runtime, and future tools all need the
+same persistent project identity and content-root contract without depending on Application.
+
+`duct::config::LoadProject()` reads an existing `.ductproj` file with a strict `[project]`
+key/value format. Version `1` is the only accepted format. The manifest must provide a non-null
+`ProjectId`, project name, `content_root`, `default_scene`, and an optional `engine_config`
+relative to the project root. Missing required keys, duplicate keys, unknown keys/sections, absolute
+paths, root-relative paths, traversal, missing content roots, and missing project-owned engine
+configs return `Err`; there is no path-hash identity or generated GUID fallback.
+
+`ResolveProjectContentPath()` and `ResolveProjectDefaultScenePath()` are the writable-path
+counterparts to the read-only VFS contract. They resolve project-relative paths under the manifest's
+content root and reject traversal/root escapes before callers write files.
+
 ## Logging Failure Model
 
 Core logging no longer treats initialization failure as an implicit console-only fallback:
@@ -262,6 +279,7 @@ Core config now separates mutable live CVars from worker-readable runtime values
 |---|---|
 | Core is the root layer | Higher modules need common values and error vocabulary without reverse dependencies. |
 | Identity lives in Core | Resource, Scene, Save, Editor, and tools need stable UUID values without depending on one another. |
+| Project manifests live in Core config | Runtime, editor, and tools need the same `.ductproj` parser and path invariants; placing it beside `EngineConfig` avoids an application-layer dependency and avoids a new module for a small shared format. |
 | JobSystem is split out | The old doc described a future fiber scheduler as if it already existed. |
 | Lifetime is split out | Ownership/shutdown vocabulary is cross-cutting and should not be buried in math/memory docs. |
 | CVar snapshots split worker reads from live registry | Owner-thread registry APIs can preserve lifetime and mutation rules while workers read immutable copied values. |

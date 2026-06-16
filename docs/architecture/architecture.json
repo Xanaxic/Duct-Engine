@@ -18,7 +18,7 @@
         "layer-discipline": "implements",
         "result-error-handling": "implements",
         "stable-guid-identity": "implements",
-        "versioned-persistent-format": "n/a",
+        "versioned-persistent-format": "implements",
         "components-pure-data": "n/a"
       }
     },
@@ -1293,6 +1293,31 @@
       }
     },
     {
+      "id": "replication",
+      "layer": 12,
+      "title": "Replication",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_replication"
+      ],
+      "doc": "05-infrastructure/27-replication.md",
+      "depends_on": [
+        "core",
+        "ecs",
+        "scene",
+        "networking"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "testing",
       "layer": 12,
       "title": "Testing",
@@ -2309,6 +2334,26 @@
       "kind": "depends_on_planned"
     },
     {
+      "from": "replication",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "replication",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "replication",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "replication",
+      "to": "networking",
+      "kind": "depends_on"
+    },
+    {
       "from": "testing",
       "to": "build-system",
       "kind": "depends_on"
@@ -2445,6 +2490,7 @@
       "editor-app",
       "localization",
       "networking",
+      "replication",
       "testing",
       "testing-gates",
       "tools-cli"

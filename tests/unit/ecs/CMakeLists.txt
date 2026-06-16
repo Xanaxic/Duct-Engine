@@ -47,6 +47,13 @@ duct_add_gtest(duct_test_scheduler
     LABELS unit
 )
 
+duct_add_gtest(duct_test_simulation_domain
+    SOURCES test_simulation_domain.cpp
+    LIBS
+    duct_ecs
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_scheduler_type_id
     SOURCES test_scheduler_type_id.cpp
     LIBS

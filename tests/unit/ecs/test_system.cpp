@@ -110,3 +110,10 @@ TEST(System, VirtualDestructor) {
     std::unique_ptr<System> sys = std::make_unique<TestCreateSystem>(w);
     sys->OnUpdate();
 }
+
+TEST(System, DefaultLastErrorIsOk) {
+    World w;
+    TestCreateSystem sys(w);
+
+    EXPECT_TRUE(sys.LastError().IsOk());
+}

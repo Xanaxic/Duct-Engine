@@ -15,16 +15,18 @@ standards:
   components-pure-data: n/a
 ---
 
-> **实现状态（2026-06-14，batch N0+N1）。** 本文档大部分是**前瞻设计**，不是已实现契约。
-> 当前代码（`engine/networking/`，`duct_networking`，仅依赖 `duct_core`）只落地了**地基切片**：
+> **实现状态（2026-06-16，batch N0+N1 + D/N2 pilot）。** 本文档大部分是**前瞻设计**，不是已实现契约。
+> 当前 networking 代码（`engine/networking/`，`duct_networking`，仅依赖 `duct_core`）只落地了**地基切片**：
 > wire-scoped 运行时身份类型、独立 wire codec（`PacketWriter`/`PacketReader`）、in-memory
 > 单端点 loopback transport，以及 core 反射的 `PropertyHints::Replicated` 资格位。
+> N2 replication pilot 已作为独立高层模块 `engine/replication/`（`duct_replication`，依赖
+> `core + ecs + scene + networking`）落地；它不是 `duct_networking` 的反向依赖。
 >
 > | 本文档章节 | 状态 |
 > |---|---|
 > | 网络身份（identity 类型） | 🟡 v0：类型 + 不变量已落地；分配/和解逻辑未实现 |
 > | 网络传输（codec + loopback） | 🟡 v0：codec + loopback 已落地；真实 socket（UDP/ENet/Steam）未实现 |
-> | Replication / Delta / 快照 | 🔵 deferred — 等 fixed-step simulation state 与 policy contract |
+> | Replication / Delta / 快照 | 🟡 N2 pilot：`duct_replication` 已落地 reflection-driven snapshot + announce，经 loopback 验证身份重对账与 Transform host→client 同步；delta/session/prediction/interest management 仍 deferred |
 > | RPC | 🔵 deferred — 后续独立 spec |
 > | Interest Management | 🔵 deferred — 依赖 gameplay/physics/spatial query |
 > | Lag Compensation | 🔵 deferred — 依赖 physics rollback / gameplay hit validation |
@@ -36,7 +38,7 @@ standards:
 >
 > 🔵 标记的章节是**未实现的设计意图**，依赖 physics/gameplay/prefab-spawn 等尚不存在的上层。
 > 实现新功能前先按本表核对真实代码，不得把下面的 replication/RPC/session 等散文当作
-> N0+N1 已实现契约。
+> N0+N1 或 D/N2 已实现契约。
 
 # L12: Networking
 

@@ -20,9 +20,13 @@
 
 namespace duct::editor {
 
+struct EditorLaunchDesc {
+    const char* projectPath = nullptr;
+};
+
 /// Build and run the editor application: injects EditorRenderPath via
 /// ApplicationDesc::renderPathFactory and runs the app loop.
 /// Returns the application's run result.
-[[nodiscard]] auto RunEditor() -> duct::Result<void>;
+[[nodiscard]] auto RunEditor(const EditorLaunchDesc& launchDesc = {}) -> duct::Result<void>;
 
 } // namespace duct::editor

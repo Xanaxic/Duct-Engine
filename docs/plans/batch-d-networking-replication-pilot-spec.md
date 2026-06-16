@@ -5,8 +5,12 @@
 > （与 [`batch-b-editor-writeback-and-scene-save-spec.md`](batch-b-editor-writeback-and-scene-save-spec.md) 同形）。
 >
 > **本 spec 是 [`batch-a-dual-execution-domains-spec.md`](batch-a-dual-execution-domains-spec.md) 路线图中 "D" 条目的完整设计版本。**
-> A（双执行域）是它的前置——本计划假设 A 已落地（simulation 域写入权威 `Transform`，game loop 每固定步递增
-> `SimulationStep.tick`）。执行序列为 A → B → **D** → C。
+> A（双执行域）与 B（editor writeback）是它的已落地前置。本计划还依赖
+> [`batch-d0-simulation-domain-spec.md`](batch-d0-simulation-domain-spec.md)：D0 先把 fixed-step
+> 调度接缝抽成 `ecs::SimulationDomain`，D 再把 replication system 壳注册进去。执行序列为
+> A → B → **D0** → **D**。Project seam 另见
+> [`batch-e-project-manifest-seam-spec.md`](batch-e-project-manifest-seam-spec.md)，不占用路线图里的
+> C（渲染/基础设施加固）。
 
 **目标：** 证明「从反射 `Replicated` 元数据派生复制 schema → 在 host 世界捕获快照 → 经 packet codec 编码 →
 通过 loopback transport 传输 → 在 client 世界解码并 apply（含身份重对账 + dirty 协议）」这条端到端回路。
@@ -61,9 +65,12 @@ duct_networking ┘
 | 身份重对账 | `replication_id_map.{h,cpp}` | `NetworkEntityId ↔ EntityHandle` 双向映射 + host 侧 `NetworkEntityId` 分配器。**不持 `SceneEntityId`**：sceneId 仅在 announce 时一次性经 `FindBySceneId` 解析为本地 `EntityHandle` 后即建立 net-id↔handle 映射，map 本身只存这一对（决策 7）。 | `duct_ecs`、`duct_networking` |
 | 捕获 | `capture.{h,cpp}` | `CaptureSnapshot(world, componentSet, idMap) -> bytes`：host 侧读权威状态。**经 `ReplicationComponentSet`（决策 9 的领域门面，内部复用 batch B registry）按 `typeHash` 取组件 `const void*`**，再按 schema 用 `CopyValue` 读属性字节。**不**裸接 editor registry。 | schema、snapshot、id_map、`duct_ecs`、`duct_scene` |
 | 应用 | `apply.{h,cpp}` | `ApplySnapshot(bytes, clientWorld, componentSet, idMap) -> Result<void>`：client 侧解码 → IdMap 解析本地 handle → **经 `ReplicationComponentSet`（决策 9）按 `typeHash` 取组件 `void*`** → `SetRawValue` → Transform 则 `MarkTransformDirty`。**不**裸接 editor registry。 | schema、snapshot、id_map、`duct_ecs`、`duct_scene` |
+| Simulation system 壳 | `replication_system.{h,cpp}` | `ReplicationCaptureSystem` / `ReplicationApplySystem`：薄 `ecs::System` 包装，`OnUpdate()` 调 capture/apply 自由函数并驱动 `LoopbackTransport`，`DeclareAccess()` 只声明 ECS 状态访问；transport/schema/componentSet/idMap 通过构造期借用。D 的 e2e 必须把它们注册进 `SimulationDomain` 后 `Step()`。 | capture、apply、schema、id_map、`duct_ecs`、`duct_networking` |
 
-> **故意用自由函数，而非 `ecs::System` 子类。** 逻辑纯、好单测；日后 `SimulationDomain` 落地时用一层薄
-> `System`（`DeclareAccess` + `OnUpdate` 调用这些自由函数）包起来即可。见 §未来接缝。
+> **自由函数仍是核心逻辑，但 D 同时交付薄 `ecs::System` 壳。** `CaptureSnapshot` / `ApplySnapshot`
+> 保持只取 `World&`/`SceneWorld&` 等显式依赖，便于单测和复用；`ReplicationCaptureSystem` /
+> `ReplicationApplySystem` 是把这些逻辑接入 `SimulationDomain` 的调度边界。D 的 e2e 不能再裸调自由函数来替代
+> fixed-step domain。
 
 ## 数据流（端到端）
 
@@ -108,12 +115,13 @@ host 与 client 是 **两个独立的 `ecs::World` / `SceneWorld`**（同进程�
 > 这些决策基于 **2026-06-16 逐行读源码核实** 的事实，不从路线图笔记推断。路线图笔记（2026-06-15，
 > 见 batch-a spec §D）有 4 处已漂移，下面 §与路线图笔记的偏差 逐条列出修正。
 
-1. **跑在自包含 host↔client 测试装置里，不接入 live game-loop。** 真实复制单元全部建在 `engine/replication/`
-   （独立拥有、可单测、可被未来 `SimulationDomain` 接管）。测试装置（集成测试）建两个 `ecs::World`/`SceneWorld` +
-   一个真实 `LoopbackTransport`，分别扮演 host/client，证明整条回路。**理由：** 选「硬编码进 `ApplicationRuntimeState`」
-   会撞 A 留下的 PILOT SEAM 警告（`engine/application/internal/application_internal.h:49-52` 明文：future
-   replication systems 应经 `SimulationDomain/SimulationSystemRegistrar` 注册），而该抽象 **至今不存在**（核实：
-   仅警告注释，无代码）。建测试装置既不违反接缝、又能在 CI 无 GPU 复现，是符合长期计划的工业化选择。
+1. **跑在自包含 host↔client 测试装置里，不接入 live game-loop，但必须经 `SimulationDomain`。**
+   真实复制单元全部建在 `engine/replication/`（独立拥有、可单测、可被 runtime 接管）。测试装置（集成测试）
+   建两个 `ecs::World`/`SceneWorld`、两个 `ecs::SimulationDomain`、一个真实 `LoopbackTransport`，分别扮演
+   host/client，证明整条回路。**理由：** 选「硬编码进 `ApplicationRuntimeState`」会撞 A 留下的 PILOT SEAM
+   警告；选「裸调自由函数」又会让 D 继续绕过已经补上的固定步调度地基。D0 已把接缝落成
+   `SimulationDomain`，所以 D 的验收必须证明复制系统能作为 `ecs::System` 注册和 `Step()`，同时仍避免 GPU/窗口和
+   live app 状态机带来的不稳定性。
 
 2. **复制 schema 必须从反射派生，永不硬编码组件列表。** 这是 AGENTS.md 非协商规则 4 + 路线图对 D 的硬约束。
    schema 构造遍历 `ComponentTypeDesc::properties`（`type_registry.h:153`），筛 `prop.HasHint(Replicated)`
@@ -232,6 +240,17 @@ host 与 client 是 **两个独立的 `ecs::World` / `SceneWorld`**（同进程�
     —— 那会泄漏 struct 布局/padding、依赖端序，违反 wire 独立于内存布局的原则。**测试：** announce 单测加 golden bytes，
     固化 `(NetworkEntityId, SceneEntityId)` 的确切 LE 字节序列。
 
+16. **Replication system 壳的 tick 来自 ECS，transport 不伪装成 ECS resource。**
+    `ReplicationCaptureSystem` / `ReplicationApplySystem` 通过构造函数借用
+    `LoopbackTransport`、`ReplicationComponentSet`、schema、`ReplicationIdMap` 等外部对象。`OnUpdate()` 运行时从
+    `SimulationStep` singleton 读取 tick，严禁测试或外部参数手喂 tick；这与「e2e 禁止手填 IdMap」同一条纪律：调度事实
+    应由 domain 发布。`DeclareAccess()` 只声明 **ECS 状态**：capture 至少
+    `Reads<scene::Transform>() + ReadsResource<time::SimulationStep>()`；apply 至少
+    `Writes<scene::Transform>()`，并声明写 dirty queue 对应 resource/组件访问（按 D0/现有 ECS 类型实际落点填写）。
+    `LoopbackTransport` 是 world 外部队列，不是 ECS singleton/resource，不能为了让 metadata 好看而写进
+    `ReadsResource<>`。由于 `Send`/`Poll` 有外部副作用，两个壳都应设置 `requiresSyncPoint = true` 与
+    `mainThreadOnly = true`；排序仍由 Stage 和 access/DAG 负责，不能把这两个布尔字段当成跨系统 ordering 替代品。
+
 ## 范围：仅更新 + 一次性 announce（不做 spawn/despawn）
 
 host 与 client 各自 **已持有** SceneEntityId 已匹配的实体（测试装置在两端用 `CreateEntityWithId(同一 sceneId)`
@@ -300,22 +319,27 @@ owner 要求「别埋坑、后期好维护」。关键认识：**埋坑的不是
   「两 Float3 字段选错但 PropertyType 序列相同 → mismatch」（决策 11/13）**、**announce 编解码往返 + 未知 SceneEntityId
   → Err(EntityNotFound) + 错 packetKind/version/trailing → Err（决策 12）**、`ReplicationIdMap` 双向 + 分配器 +
   缺失映射返 Err、**capture/apply 经 `ReplicationComponentSet` 取未注册 typeHash → Err(ComponentTypeNotFound)**。
-- **一条端到端集成测试**（`tests/integration/replication/`）：建 host+client 两个世界 + 真实 `LoopbackTransport`。
+- **一条端到端集成测试**（`tests/integration/replication/`）：建 host+client 两个世界、两个
+  `ecs::SimulationDomain` + 真实 `LoopbackTransport`。
   **阶段 1（announce，必须先做且经 wire）：** host 分配 `NetworkEntityId` → `EncodeAnnounce` → `Send` → client
   `Poll` → `ApplyAnnounce`（client 经 `FindBySceneId` 填好自己的 `ReplicationIdMap`）。**测试装置严禁手填 IdMap**——
   client 的映射只能来自经 transport 收到的 announce，否则「身份经 wire 重对账」未被证明（决策 12）。**阶段 2（更新）：**
-  host `VelocityIntegrator` 推进实体 → 捕获/编码/`Send` → client `Poll`/解码/`ApplySnapshot`（用阶段 1 建立的映射）
-  → client 跑 `ComputeWorldTransforms` → 断言 client `LocalToWorld` 平移列 == host 位移。**负向子用例：** 跳过阶段 1
-  直接发 snapshot → `ApplySnapshot` 返 `Err(EntityNotFound)`（证明映射确实来自 announce，而非预填）。无需 GPU/窗口。
+  host domain 注册 `VelocityIntegrator` + `ReplicationCaptureSystem`，client domain 注册 `ReplicationApplySystem`；
+  测试通过 `hostDomain.Step(fixedDt, tick)` 让 integrator 推进并 capture/send，通过
+  `clientDomain.Step(fixedDt, tick)` poll/apply，然后 client 跑 `ComputeWorldTransforms` → 断言 client
+  `LocalToWorld` 平移列 == host 位移。**负向子用例：** 跳过阶段 1 直接发 snapshot →
+  `ApplySnapshot`/`ReplicationApplySystem` 返 `Err(EntityNotFound)`（证明映射确实来自 announce，而非预填）。
+  无需 GPU/窗口。
 - ImGui / GPU 输入注入不涉及（本计划纯逻辑）。
 
-## 未来接缝（不建，定调）
+## 后续接缝（不建，定调）
 
-1. **`SimulationDomain` / `SimulationSystemRegistrar`**（A 已留警告、未建）：日后落地时，复制的 capture/apply
-   自由函数用薄 `ecs::System`（`DeclareAccess` 声明读 Transform + 写 TransformDirtyQueue；`OnUpdate` 调自由函数）
-   包一层，注册进 simulation domain。本计划的自由函数签名为此预留（取 `World&`/`SceneWorld&`，不依赖任何 app 状态）。
+1. **live app/game-loop wiring**：D 只在自包含 host/client 测试装置里证明 `SimulationDomain` 注册与 `Step()`。
+   真正接入 runtime 的会话/角色状态机、peer lifecycle、连接协商、transport ownership 仍是后续 batch，不能在 D
+   里硬塞进 `ApplicationRuntimeState`。
 2. **spawn/despawn**：见上方接缝表。
-3. **delta 压缩 / 多组件 / 真实 transport / 双向**：各为独立后续 batch，本计划的泛型 schema/codec 边界为其预留。
+3. **delta 压缩 / 多组件 / 真实 transport / 双向**：各为独立后续 batch，本计划的泛型 schema/codec、system 壳与
+   `SimulationDomain` 边界为其预留。
 
 ## 文档同步（强制）
 
@@ -339,6 +363,6 @@ owner 要求「别埋坑、后期好维护」。关键认识：**埋坑的不是
 |---|---|---|
 | networking 「28 个测试」 | 实为 **25** | 仅记录，无影响 |
 | 「`Replicated` 位已存在，D 直接读取，无需再落地该位」 | 位存在但 **无便捷宏 + 零组件使用** | D 补 `DUCT_PROPERTY_REPLICATED` + 标注 Transform（设计决策 3） |
-| 「schedule 中的 replication 阶段」「snapshot 捕获、diff/变更检测」 | `SimulationDomain` 不存在；diff 超范围 | 走测试装置（决策 1）；全量快照不做 diff（范围外），但加最小 wire header + schemaHash fail-fast（决策 10） |
+| 「schedule 中的 replication 阶段」「snapshot 捕获、diff/变更检测」 | 原稿缺 `SimulationDomain` 地基；diff 超范围 | 先落 D0，再在测试装置里建两个 `SimulationDomain` 并注册 replication system 壳（决策 1/16）；全量快照不做 diff（范围外），但加最小 wire header + schemaHash fail-fast（决策 10） |
 | 隐含「networking 已够、直接接入」 | networking 依赖 `duct_core` only，复制需 scene/ecs | 新建 `duct_replication` 高层模块，避免反向依赖（架构） |
 | 隐含「reflection schema 派生即足够拿到组件」 | `world.h` 无 typeHash→`void*` 入口；batch B 已建 type-erased registry | 复用 `ComponentInspectorRegistry`/`ComponentEditorRegistry`，不重造（决策 9） |

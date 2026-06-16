@@ -2,6 +2,7 @@ add_library(duct_core STATIC
     identity/asset_id.h
     identity/artifact_id.h
     identity/generational_pool.h
+    identity/project_id.h
     identity/typed_guid.h
     core.cpp
     core.h
@@ -88,8 +89,12 @@ add_library(duct_core STATIC
     config/cvar.cpp
     config/cvar_snapshot.h
     config/cvar_snapshot.cpp
+    config/config_parse.h
+    config/config_parse.cpp
     config/engine_config.h
     config/engine_config.cpp
+    config/project_config.h
+    config/project_config.cpp
     profiler/profiler.h
     profiler/profiler.cpp
     io/vfs.h
@@ -138,6 +143,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     identity/asset_id.h
     identity/artifact_id.h
     identity/generational_pool.h
+    identity/project_id.h
     identity/typed_guid.h
     core.cpp
     core.h
@@ -224,8 +230,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     config/cvar.cpp
     config/cvar_snapshot.h
     config/cvar_snapshot.cpp
+    config/config_parse.h
+    config/config_parse.cpp
     config/engine_config.h
     config/engine_config.cpp
+    config/project_config.h
+    config/project_config.cpp
     profiler/profiler.h
     profiler/profiler.cpp
     io/vfs.h

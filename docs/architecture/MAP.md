@@ -84,6 +84,7 @@ flowchart TB
     m_editor_app["Editor App"]
     m_localization["Localization"]
     m_networking["Networking"]
+    m_replication["Replication"]
     m_testing["Testing"]
     m_testing_gates["Testing Gates"]
     m_tools_cli["Tools CLI"]
@@ -276,6 +277,10 @@ flowchart TB
   m_networking --> m_core
   m_networking -. planned .-> m_ecs
   m_networking -. planned .-> m_serialization
+  m_replication --> m_core
+  m_replication --> m_ecs
+  m_replication --> m_scene
+  m_replication --> m_networking
   m_testing --> m_build_system
   m_testing_gates --> m_build_system
   m_testing_gates --> m_testing
@@ -401,6 +406,8 @@ flowchart TB
   click m_localization "05-infrastructure/27-localization.md" "Localization"
   class m_networking v0
   click m_networking "05-infrastructure/26-networking.md" "Networking"
+  class m_replication v0
+  click m_replication "05-infrastructure/27-replication.md" "Replication"
   class m_testing v0
   click m_testing "05-infrastructure/28-testing.md" "Testing"
   class m_testing_gates v0
@@ -468,6 +475,7 @@ flowchart TB
 | editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor, imgui-backend |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |
+| replication | L12 | Replication | v0 | duct_replication | [05-infrastructure/27-replication.md](05-infrastructure/27-replication.md) | core, ecs, scene, networking |
 | testing | L12 | Testing | v0 |  | [05-infrastructure/28-testing.md](05-infrastructure/28-testing.md) | build-system |
 | testing-gates | L12 | Testing Gates | v0 |  | [05-infrastructure/testing-gates.md](05-infrastructure/testing-gates.md) | build-system, testing |
 | tools-cli | L12 | Tools CLI | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource |

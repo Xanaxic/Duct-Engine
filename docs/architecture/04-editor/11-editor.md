@@ -54,8 +54,9 @@ standards:
   默认退出,文本输入焦点(ImGui keyboard capture)时被消费,不触发全局快捷键/退出。
 
 v0 闭环完成:能停靠、Viewport 显示已 tonemap 场景且分辨率跟随面板、Hierarchy/writeable Inspector、
-Inspector 写回 ECS + Transform dirty、File -> Save 固定写出 `resources/scenes/editor_default.scene`、
-输入路由优先级正确。尚未接入:编辑器 World、资产浏览器、脚本、Platform 多窗口、Undo/Redo;
+Inspector 写回 ECS + Transform dirty、`--project <path>` 最小启动入口、File -> Save 经
+`EngineContext::project->defaultScene` 和 `/project` VFS mount 解析项目默认场景、输入路由优先级正确。
+无 project 时 Save 显式返回错误,不会静默写入仓库固定路径。尚未接入:编辑器 World、资产浏览器、脚本、Platform 多窗口、Undo/Redo;
 这些不得被当作已实现契约。
 
 ### Planned full editor
@@ -1715,7 +1716,7 @@ EditorWindowManager:
 ```
 Project Discovery 流程:
   1. 检查命令行参数:
-     duct_editor.exe --project "D:/MyGame/MyGame.ductproject"
+     duct_editor.exe --project "D:/MyGame/MyGame.ductproj"
      → 直接加载指定项目
 
   2. 检查最近项目列表:
@@ -1728,25 +1729,18 @@ Project Discovery 流程:
 
 Project Browser:
   ┌─ Recent Projects 列表（最近 10 个）
-  ├─ Browse... 按钮（手动选择 .ductproject 文件）
+  ├─ Browse... 按钮（手动选择 .ductproj 文件）
   ├─ New Project... 按钮 → Project Creation Wizard
   └─ Open Empty (no project) 按钮 → 创建无项目的临时编辑环境
 
-.ductproject 文件格式:
-  {
-    "engineVersion": "0.1.0",
-    "projectName": "MyGame",
-    "projectGuid": "a1b2c3d4-...",
-    "startScene": "scenes/main_menu.ductscene",
-    "assetPaths": [
-      "assets/",
-      "shared_assets/"
-    ],
-    "plugins": [
-      "plugins/terrain_editor.dll",
-      "plugins/custom_tools.dll"
-    ]
-  }
+.ductproj v1 最小文件格式（当前已实现）:
+  [project]
+  version = 1
+  id = "a1b2c3d4-..."
+  name = "MyGame"
+  content_root = "assets"
+  default_scene = "scenes/main_menu.scene"
+  engine_config = "engine.toml"
 ```
 
 ### 项目创建向导
@@ -1756,7 +1750,7 @@ Project Creation Wizard:
   Step 1 — 基本信息:
     - Project Name: [_____________]
     - Project Path: [D:/Projects/___] [Browse...]
-    - (自动生成 ProjectGuid)
+    - (自动生成 ProjectId)
 
   Step 2 — 模板选择:
     - Empty Project (空项目，无初始资产)
@@ -1774,10 +1768,10 @@ Project Creation Wizard:
     显示汇总 → [Create Project]
 
   创建后:
-    - 引擎版本写入 .ductproject
+    - 引擎版本/格式版本写入 .ductproj
     - 创建目录结构:
       ProjectRoot/
-      ├─ MyGame.ductproject
+      ├─ MyGame.ductproj
       ├─ assets/
       │   ├─ scenes/
       │   ├─ textures/
@@ -1800,7 +1794,7 @@ Project Creation Wizard:
 
 ```
 版本兼容性:
-  .ductproject 中的 engineVersion 与当前引擎版本对比:
+  .ductproj 中的 engineVersion/manifest version 与当前引擎版本对比:
     - 完全匹配 (e.g., "0.1.0" == "0.1.0") → 正常加载
     - 次版本号不同 (e.g., "0.1.0" vs "0.2.0") → 警告但不阻止:
       "项目 MyGame 创建于 Duct Engine v0.1.0，当前为 v0.2.0。
@@ -1818,7 +1812,7 @@ recent_projects.json:
     "projects": [
       {
         "name": "MyGame",
-        "path": "D:/Projects/MyGame/MyGame.ductproject",
+        "path": "D:/Projects/MyGame/MyGame.ductproj",
         "lastOpened": "2025-03-15T14:30:00Z",
         "engineVersion": "0.1.0"
       },
@@ -1845,7 +1839,7 @@ Plugin 系统:
   加载位置: ProjectRoot/plugins/ 目录
 
   加载流程:
-    1. 编辑器启动 → 扫描 .ductproject 中声明的 plugins 列表
+    1. 编辑器启动 → 扫描 .ductproj 中声明的 plugins 列表
     2. 对每个插件:
        a. 加载 DLL (dlopen / LoadLibrary)
        b. 查找导出函数: "duct_plugin_load" (必需)

@@ -1,5 +1,6 @@
 #include "editor_render_path.h"
 
+#include "editor_project_paths.h"
 #include "editor_scene_dirty.h"
 
 #include "engine/application/engine_context.h"
@@ -102,7 +103,6 @@ struct EditorRenderPath::Impl {
     // because it needs the per-frame EngineContext's sceneWorld pointer.
     bool sceneDirty = false;
     bool scenePendingModified = false;
-    std::filesystem::path scenePath{"resources/scenes/editor_default.scene"};
     std::optional<scene::SceneSerializer> sceneSerializer;
 
     // Lazily initialise the ImGui backend on the first Tick().
@@ -208,14 +208,20 @@ auto EditorRenderPath::SaveSceneNow(app::EngineContext& engine) -> Result<void> 
                                  "SaveSceneNow serialize: " + std::string(bytes.GetMessage()));
     }
 
+    auto scenePath = ResolveEditorDefaultSceneSavePath(engine);
+    if (scenePath.IsErr()) {
+        return Result<void>::Err(scenePath.GetError(), std::string(scenePath.GetMessage()));
+    }
+
     const auto& data = bytes.Unwrap();
-    if (auto wrote = WriteBinaryFile(impl_->scenePath, data); wrote.IsErr()) {
+    if (auto wrote = WriteBinaryFile(scenePath.Unwrap(), data); wrote.IsErr()) {
         return Result<void>::Err(wrote.GetError(),
                                  "SaveSceneNow: " + std::string(wrote.GetMessage()));
     }
 
     impl_->sceneDirty = false;
-    DUCT_LOG_INFO(kLogCategory, "Scene saved to %s (%zu bytes)", impl_->scenePath.string().c_str(),
+    DUCT_LOG_INFO(kLogCategory, "Scene saved to %s (%zu bytes)",
+                  scenePath.Unwrap().string().c_str(),
                   data.size());
     return Result<void>::Ok();
 }

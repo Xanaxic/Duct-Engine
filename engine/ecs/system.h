@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/error/result.h"
+
 #include "scheduler_type_id.h"
 
 #include <vector>
@@ -64,6 +66,10 @@ public:
     /// no implicit/inferred access. Pure virtual so existing and new systems
     /// must state their access explicitly (compile-time enforced).
     [[nodiscard]] virtual auto DeclareAccess() const -> SystemAccess = 0;
+
+    /// Optional recoverable error reported by the most recent OnUpdate().
+    /// Systems that cannot fail use the default Ok result.
+    [[nodiscard]] virtual auto LastError() const -> Result<void>;
 
 protected:
     World& world_;

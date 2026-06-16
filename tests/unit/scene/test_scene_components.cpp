@@ -60,10 +60,13 @@ TEST(SceneComponents, TransformReflection) {
     ASSERT_TRUE(desc.properties.size() == 3);
     ASSERT_TRUE(desc.properties[0].name == "position");
     ASSERT_TRUE(desc.properties[0].type == core::PropertyType::Float3);
+    ASSERT_TRUE(desc.properties[0].HasHint(core::PropertyHints::Replicated));
     ASSERT_TRUE(desc.properties[1].name == "rotation");
     ASSERT_TRUE(desc.properties[1].type == core::PropertyType::Quat);
+    ASSERT_TRUE(desc.properties[1].HasHint(core::PropertyHints::Replicated));
     ASSERT_TRUE(desc.properties[2].name == "scale");
     ASSERT_TRUE(desc.properties[2].type == core::PropertyType::Float3);
+    ASSERT_FALSE(desc.properties[2].HasHint(core::PropertyHints::Replicated));
 }
 
 TEST(SceneComponents, TransformBinaryRoundTrip) {
