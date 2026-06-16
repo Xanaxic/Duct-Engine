@@ -74,6 +74,7 @@ backend-private `descriptorPoolIndex` 或等价 owner token。stale handle 仍�
 | 修改 | `engine/rendering/vulkan/CMakeLists.txt` |
 | 创建 | `tests/unit/rendering_vulkan/test_vulkan_descriptor_pool_manager.cpp` |
 | 修改 | `tests/unit/rendering_vulkan/CMakeLists.txt` |
+| 修改 | `docs/architecture/01-core/03a-rendering-rhi.md` |
 | 修改 | `docs/architecture/01-core/03e-descriptor-bindless.md` |
 | 修改 | `docs/architecture/IMPLEMENTATION_STATUS.md` |
 | 修改 | `docs/architecture/CODEBASE_REALITY.md` |
@@ -82,13 +83,21 @@ backend-private `descriptorPoolIndex` 或等价 owner token。stale handle 仍�
 
 ### Task 1 — 后端 pool manager 单测先行
 
-新增 `tests/unit/rendering_vulkan/test_vulkan_descriptor_pool_manager.cpp`。测试不创建真实 Vulkan device；
-先覆盖 budget/config 纯逻辑：
+新增 `tests/unit/rendering_vulkan/test_vulkan_descriptor_pool_manager.cpp`。测试不创建真实 Vulkan device。
+manager 必须支持注入 backend-private fake Vulkan allocation shim，测试用 fake 返回
+`VK_SUCCESS` / `VK_ERROR_OUT_OF_POOL_MEMORY` / `VK_ERROR_FRAGMENTED_POOL` 来覆盖增长和耗尽路径。
+不要把 fake shim 暴露到 public RHI；它只服务 `engine/rendering/vulkan/` 内部可测试性。
+
+先覆盖：
 
 - 默认 budget 与 v0 容量一致；
 - `maxPools == 0` 被拒绝；
 - 每 pool descriptor count 为 0 被拒绝；
 - 诊断字符串包含 pool count 和 per-pool 预算。
+- fake allocator 第一个 pool 耗尽时创建第二个 pool 并成功分配；
+- fake allocator 达到 `maxPools` 后返回 `DescriptorPoolExhausted`。
+- descriptor set allocated from pool N is freed back to pool N; fake shim must record the pool
+  handle/index passed to free and fail the test if ownership is lost.
 
 如果需要访问 internal helper，可把 helper 设计成不依赖 `VkDevice` 的纯函数，例如
 `ValidateDescriptorPoolBudget()` 与 `FormatDescriptorPoolBudget()`.
@@ -109,6 +118,8 @@ backend-private `descriptorPoolIndex` 或等价 owner token。stale handle 仍�
 - `ValidateDescriptorPoolBudget()`
 - `VulkanDescriptorPoolManager`
 - `VulkanDescriptorPoolManager::Create(VkDevice, VulkanDescriptorPoolBudget)`
+- backend-private fake/test injection seam for `vkCreateDescriptorPool`,
+  `vkAllocateDescriptorSets`, `vkFreeDescriptorSets`, and `vkDestroyDescriptorPool`
 - `Allocate(VkDescriptorSetLayout) -> Result<VulkanDescriptorSetAllocation>`
 - `Free(VulkanDescriptorSetAllocation) noexcept`
 - `PoolCount()`, `Budget()`
@@ -174,6 +185,7 @@ rg -n "kMaxUniformBuffersV0|kMaxCombinedImageSamplersV0|kMaxDescriptorSetsV0|fix
 
 更新：
 
+- `03a-rendering-rhi.md`：当前 descriptor v0 从 fixed single pool 改为 bounded growable explicit-set pool；仍未完成 bindless/frame reset/reflection layout。
 - `03e-descriptor-bindless.md`：当前状态从“单 fixed pool”改为“backend growable explicit-set pools；仍无 global/frame/transient/bindless”。
 - `CODEBASE_REALITY.md`：rendering/vulkan known simplification 改成“descriptor pools grow with bounded diagnostics；仍无 bindless/frame reset”。
 - `IMPLEMENTATION_STATUS.md`：descriptor management 状态改成 C1 后事实。
@@ -189,6 +201,7 @@ RAII building block 作为 manager 内部实现细节，但不允许 `VulkanDevi
 ## 验收标准
 
 - 单元测试覆盖 budget validation、pool growth bookkeeping、exhaustion diagnostics。
+- 单元测试覆盖 multi-pool owner-token free path：从第二个 pool 分配的 descriptor set 必须 free 回第二个 pool。
 - `VulkanDevice::AllocateDescriptorSet()` 外部签名不变。
 - descriptor set stale handle 行为不退化。
 - 单池容量耗尽不再立即失败；达到 `maxPools` 才返回 `DescriptorPoolExhausted`。

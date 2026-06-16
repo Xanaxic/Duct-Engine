@@ -69,13 +69,16 @@ C3 可以定义 `ReleaseAllocation()` 边界，但不应假装完整 GPU retirem
 |---|---|
 | 创建 | `engine/rendering/vulkan/vk_gpu_allocator.h` |
 | 创建 | `engine/rendering/vulkan/vk_gpu_allocator.cpp` |
+| 修改 | `engine/rendering/vulkan/vk_common.h` |
 | 修改 | `engine/rendering/vulkan/vk_buffer.h/.cpp` |
 | 修改 | `engine/rendering/vulkan/vk_texture.h/.cpp` |
 | 修改 | `engine/rendering/vulkan/vk_device.cpp` |
 | 修改 | `engine/rendering/vulkan/CMakeLists.txt` |
 | 创建 | `tests/unit/rendering_vulkan/test_vulkan_gpu_allocator.cpp` |
 | 修改 | `tests/unit/rendering_vulkan/CMakeLists.txt` |
+| 修改 | `docs/architecture/01-core/03a-rendering-rhi.md` |
 | 修改 | `docs/architecture/01-core/03g-gpu-memory.md` |
+| 修改 | `docs/architecture/IMPLEMENTATION_STATUS.md` |
 | 修改 | `docs/architecture/CODEBASE_REALITY.md` |
 
 ## 第一阶段验收
@@ -88,10 +91,11 @@ C3 可以定义 `ReleaseAllocation()` 边界，但不应假装完整 GPU retirem
 
 ## 废代码清理要求
 
-- 删除 duplicated memory type finder；只保留 allocator-owned implementation。
+- Move or delete `FindMemoryType()` from `vk_common.h`; memory type selection must live in `vk_gpu_allocator.*`.
+  `vk_buffer.cpp` and `vk_texture.cpp` must not call a shared non-allocator memory policy helper after C3.
 - 删除 buffer/texture comments that say each wrapper owns raw allocation policy。
-- 不留下 parallel raw allocation path for compatibility。若第一阶段 allocator 内部仍使用 raw Vulkan calls，
-  它必须是唯一实现路径，并集中在 allocator 内部。
+- allocator 外不留下 raw Vulkan allocation implementation。若第一阶段 allocator 内部仍使用 raw
+  Vulkan calls，它必须是唯一实现路径，并集中在 allocator 内部。
 
 ## VMA 接入条件
 
@@ -100,7 +104,8 @@ C3 可以定义 `ReleaseAllocation()` 边界，但不应假装完整 GPU retirem
 1. vcpkg manifest 中 VMA dependency 已存在并能在 Windows/Linux CI 使用；
 2. allocator header 不泄漏 VMA include 到 public RHI；
 3. tests 能在无真实 GPU的环境覆盖 key mapping/stats；
-4. fallback raw allocator path 不是 silent fallback，而是明确 compile/runtime choice；
+4. VMA path replaces the raw allocator path; do not keep a compile/runtime raw fallback in the same backend.
+   If VMA initialization fails at runtime, device creation returns `Err` with the original reason.
 5. docs 更新 `03g-gpu-memory.md` 当前状态。
 
 ## 验证命令

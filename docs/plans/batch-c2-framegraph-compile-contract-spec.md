@@ -39,6 +39,16 @@ attachment 关系和诊断信息。
 - first writer / last reader；
 - validation diagnostics。
 
+`FrameGraph::Compile()` 保持 `Result<void>`，负责构建并存储 plan。新增：
+
+```cpp
+[[nodiscard]] auto GetCompilePlan() const
+    -> Result<std::reference_wrapper<const FrameGraphCompilePlan>>;
+```
+
+未成功 compile、compile 后 graph mutation、或 plan 缺失时，`GetCompilePlan()` 返回 `Err(InvalidData)`。
+`Execute()` 必须通过 stored compile plan 遍历 passes，不再遍历 legacy storage。
+
 ### 2. 保留顺序执行语义，不保留双 public path
 
 C2 不改变 pass execution order。执行顺序仍是 declaration order，但 `Execute()` 应基于 compile plan 的 pass list。
@@ -46,9 +56,42 @@ C2 不改变 pass execution order。执行顺序仍是 declaration order，但 `
 
 ### 3. 删除 AddPass legacy path，迁移调用方
 
-当前 `AddPass(PassDesc)` 调用点数量可控，主要在 application render paths、postprocess pass 和 FrameGraph
-测试中。C2 应迁移这些调用点到单一标准入口，然后删除 `PassDesc` / `FrameGraph::AddPass()` / `passes_`
-legacy storage。不要留下“先归一，后面再删”的中间层。
+当前 `AddPass(PassDesc)` 调用点数量可控，主要在 application render paths、editor render path、
+postprocess pass、integration rendering tests 和 FrameGraph unit tests 中。C2 应迁移这些调用点到单一
+标准入口，然后删除 `PassDesc` / `FrameGraph::AddPass()` / `passes_` legacy storage。不要留下
+“先归一，后面再删”的中间层。
+
+标准入口固定为：
+
+```cpp
+auto& builder = graph.GetBuilder();
+auto beginPass = builder.BeginPass("pass_name", PassType::Graphics, executeCallback);
+if (beginPass.IsErr()) {
+    return beginPass;
+}
+auto readResult = builder.Read(resource, state);
+if (readResult.IsErr()) {
+    return readResult;
+}
+auto writeResult = builder.Write(resource, state);
+if (writeResult.IsErr()) {
+    return writeResult;
+}
+auto attachmentResult = builder.SetColorAttachment(resource, loadOp, storeOp);
+if (attachmentResult.IsErr()) {
+    return attachmentResult;
+}
+```
+
+`BeginPass()` 应改为 `Result<void>` 或等价 explicit-error API，至少拒绝 empty name 和 null callback。
+`Read()` / `Write()` / `SetColorAttachment()` 同样返回 `Result<void>`。调用方不能忽略这些结果。
+
+### 4. Builder mutation 不允许 silent no-op
+
+当前 `FrameGraphBuilder::Read()`、`Write()`、`SetColorAttachment()` 在没有 active pass 时直接 return。
+C2 必须把这些 API 改成 `Result<void>` 或等价显式错误模型；没有 active pass、invalid resource、
+invalid attachment、或 invalid state 时返回 `Err(InvalidData)`。调用方和测试必须检查返回值，不能让
+resource access declarations 被静默丢弃。
 
 ## 文件目标
 
@@ -63,17 +106,21 @@ legacy storage。不要留下“先归一，后面再删”的中间层。
 | 修改 | `engine/application/triangle_render_path.cpp` |
 | 修改 | `engine/application/textured_quad_render_path.cpp` |
 | 修改 | `engine/application/scene_preview_render_path.cpp` |
+| 修改 | `editor-app/app/editor_render_path.cpp` |
 | 修改 | `engine/rendering/postprocess/tonemap_pass.cpp` |
 | 修改 | `tests/unit/rendering/test_frame_graph.cpp` |
 | 修改 | `tests/integration/rendering/test_triangle_frame_graph.cpp` |
 | 修改 | `tests/integration/rendering/test_textured_quad.cpp` |
 | 修改 | `docs/architecture/01-core/03a-rendering-rhi.md` |
+| 修改 | `docs/architecture/IMPLEMENTATION_STATUS.md` |
 | 修改 | `docs/architecture/CODEBASE_REALITY.md` |
 
 ## 第一阶段验收
 
 - `Compile()` 生成可查询 compile plan。
+- `GetCompilePlan()` 在 compile 成功后返回 stored plan；未 compile 或 mutation 后返回 explicit error。
 - `FrameGraph::AddPass()`、`PassDesc` 和 `passes_` legacy storage 被删除，调用方迁移到唯一标准入口。
+- `FrameGraphBuilder::BeginPass()`、`Read()`、`Write()`、`SetColorAttachment()` 不再 silent no-op；无 active pass、empty pass name 或 null callback 时返回错误并有单测。
 - 读写无效 resource handle 报错，并包含 pass name、resource handle、access kind。
 - 未导入 backbuffer 却引用 backbuffer handle `0` 报错。
 - transient texture desc 的 width/height/format 必须校验。
@@ -85,6 +132,7 @@ legacy storage。不要留下“先归一，后面再删”的中间层。
 
 - 新增 compile plan 后，`Compile()` 不得继续保留 legacy 和 builder 两套重复 validation。
 - `frame_graph.cpp` 不应继续无限膨胀；compile-plan validation 应迁移到新文件。
+- 删除 builder mutation 的 silent-return 代码路径；不能把“调用方顺序错误”吞掉。
 - 删除“resource declared but not yet allocated”一类已经过期或含糊的注释，改成“C2 only validates declarations; allocation remains future C3/C2.5 work”。
 - 删除 `PassDesc (kept simple for v0 AddPass compatibility)` 这类兼容措辞。
 
@@ -103,7 +151,7 @@ C2 只为后续能力铺路：
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_frame_graph duct_test_postprocess duct_test_triangle_frame_graph duct_test_textured_quad
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_application duct_editor_app duct_test_frame_graph duct_test_postprocess duct_test_triangle_frame_graph duct_test_textured_quad
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure -R "duct_test_(frame_graph|postprocess|triangle_frame_graph|textured_quad)"
 python -m archmap.cli check
 git diff --check

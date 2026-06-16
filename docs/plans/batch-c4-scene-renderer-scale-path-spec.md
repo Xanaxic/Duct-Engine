@@ -62,6 +62,7 @@ instanceCount、per-instance data layout 可以作为 C4.1。
 | 修改 | `tests/unit/rendering/test_scene_renderer.cpp` |
 | 可选修改 | `tests/unit/rendering/test_scene_renderer_visibility.cpp` |
 | 修改 | `docs/architecture/01-core/03c-rendering-scene.md` |
+| 修改 | `docs/architecture/IMPLEMENTATION_STATUS.md` |
 | 修改 | `docs/architecture/CODEBASE_REALITY.md` |
 
 ## 第一阶段验收
@@ -69,8 +70,8 @@ instanceCount、per-instance data layout 可以作为 C4.1。
 - `SceneRenderer` exposes read-only frame metrics after `OnUpdate()`.
 - Metrics distinguish skipped null mesh, missing optional material fallback, hard GPU/resource error, generated draw commands, visible/culled counts.
 - Metrics-only stage does not create unused draw batching data.
-- If draw batching is included, `SceneRenderer` public output or render submission path uses the batch data as the primary path.
-- Tests cover stable grouping by material descriptor set and mesh buffers.
+- C4.0 tests cover metrics for visible entities, culled entities, generated draw commands, fallback material use, and hard GPU/resource errors.
+- If draw batching is included in C4.1, `SceneRenderer` public output or render submission path uses the batch data as the primary path, and tests cover stable grouping by material descriptor set and mesh buffers.
 - No persistent scene/component/serialization contract is added.
 
 ## 废代码清理要求
