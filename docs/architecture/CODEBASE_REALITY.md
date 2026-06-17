@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前仓库已有 **50,434 LOC / 373 个 engine `.h/.cpp` 文件**，`engine/` 下有 **23 个真实
+当前仓库已有 **50,809 LOC / 375 个 engine `.h/.cpp` 文件**，`engine/` 下有 **23 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、Project manifest seam、
@@ -75,7 +75,7 @@ L3  ECS/序列化
      🟡 ecs(1640)             🟢 serialization(2458)
 
 L2 渲染 RHI
-     🟢 rhi(1346)             🟢 vulkan backend(6986)
+     🟢 rhi(1346)             🟢 vulkan backend(7605)
      🟡 frame-graph(673)
 
 L1 核心地基
@@ -95,7 +95,7 @@ L0 平台
 | 模块 | 状态 | LOC | 测试入口 | 它真正做了什么 | 已知简化 / 需要改 |
 |------|------|----:|----------|----------------|-------------------|
 | **core** | 🟢 | 16201 | `unit/core` + `unit/math` + benchmarks | 数学库、Result/error、日志、VFS、CVar、`.ductproj` Project manifest parser、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive | fixed-step primitive 已有；`SimulationStep` 单例已落地；ProjectId/Project parser 是最小 seam，不含 project manager/template UI |
-| **rendering/vulkan** | 🟢 | 7229 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、swapchain、command list、pipeline、descriptor、buffer/texture、Sync2 | descriptor pools 有上限增长和预算诊断；上传仍多为同步 submit+wait；无 pipeline cache |
+| **rendering/vulkan** | 🟢 | 7605 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、swapchain、command list、pipeline、descriptor、buffer/texture、Sync2、backend-private GPU allocator boundary | descriptor pools 有上限增长和预算诊断；allocator 仍用 raw Vulkan allocation；上传仍多为同步 submit+wait；无 VMA / pipeline cache |
 | **resource** | 🟢 | 3729 | `unit/resource` | AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue、mesh/material/texture 资源 | 无热重载、无异步、无依赖卸载追踪 |
 | **application** | 🟢 | 3431 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership、`ApplicationDesc::projectPath`、项目 `/project` VFS mount | fixed-step loop 通过 `SimulationDomain` 驱动真实 `VelocityIntegrator` simulation system；project mode 使用项目内 engine config；服务 lifecycle 仍可继续硬化 |
 | **serialization** | 🟢 | 2458 | `unit/serialization` | BinaryWriter/Reader format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持 | 无 v1->v2 migration reader；新增 persisted 类型必须走 stable literal |
@@ -157,15 +157,15 @@ L0 平台
 | **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` 和 editor defaultScene save | 需要 project manager UI、模板、最近项目、运行时切换项目、per-project registry 隔离时 |
 | **Networking replication pilot** | 🟡 已实现 N2 pilot：reflection schema + announce + full snapshot + SimulationDomain system 壳，经 loopback 验证 Transform host→client 和 skip announce 负向路径 | 需要真实多人功能时补 delta、spawn/despawn、transport/session、prediction/reconciliation、interest management、authority/security policy |
 | **Frame Graph 图编译器** | 已有显式 compile plan 和 builder-only API，但仍按声明顺序执行 | 需要自动 barrier、transient aliasing、多 pass 剔除时 |
-| **GPU memory / descriptor scaling** | Vulkan backend 的 explicit descriptor pools 已支持有上限增长；upload path 与 GPU memory allocation 仍 v0 | 大量资源、bindless、streaming、residency 出现时 |
+| **GPU memory / descriptor scaling** | Vulkan backend 的 explicit descriptor pools 已支持有上限增长；GPU allocation policy 已收口到 backend-private `VulkanGpuAllocator`，但仍是 raw Vulkan allocation；upload path 仍 v0 | 大量资源、bindless、streaming、residency 出现时 |
 | **Save/Prefab 上层格式** | SceneSerializer v4 和 SceneEntityId 已落地 | 需要 prefab override、save delta、runtime dynamic entity persistence 时 |
 
 ---
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**50,434 LOC**，**373** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**55,766 LOC**，**399** 个 `.h/.cpp` 文件。
+- `engine/` 自写代码：**50,809 LOC**，**375** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**56,141 LOC**，**401** 个 `.h/.cpp` 文件。
 - `engine/` 静态库 target：**23** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。

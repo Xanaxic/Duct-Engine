@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/vulkan/vk_gpu_allocator.h"
 
 #include <vulkan/vulkan.h>
 
@@ -10,7 +11,7 @@
 
 namespace duct::rhi::vulkan {
 
-// Vulkan buffer wrapper using raw vkAllocateMemory (no VMA).
+// Vulkan buffer wrapper; memory allocation policy is owned by VulkanGpuAllocator.
 // Move-only. Destructor releases Vulkan resources.
 class VulkanBuffer {
   public:
@@ -23,7 +24,7 @@ class VulkanBuffer {
     auto operator=(VulkanBuffer&& other) noexcept -> VulkanBuffer&;
 
     // Create buffer from RHI descriptor.
-    static auto Create(VkPhysicalDevice physicalDevice, VkDevice device, const BufferDesc& desc)
+    static auto Create(VulkanGpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
         -> Result<VulkanBuffer>;
 
     // Map CPU-visible memory. Returns pointer valid until Unmap().
@@ -39,14 +40,15 @@ class VulkanBuffer {
     [[nodiscard]] bool IsValid() const noexcept { return buffer_ != VK_NULL_HANDLE; }
 
   private:
-    VulkanBuffer(VkDevice device, VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize size,
-                 bool isMappable);
+    VulkanBuffer(VkDevice device, VulkanGpuAllocator* allocator, VkBuffer buffer,
+                 VulkanGpuAllocation allocation, VkDeviceSize size);
 
     void Destroy() noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
+    VulkanGpuAllocator* allocator_ = nullptr;
     VkBuffer buffer_ = VK_NULL_HANDLE;
-    VkDeviceMemory memory_ = VK_NULL_HANDLE;
+    VulkanGpuAllocation allocation_;
     VkDeviceSize size_ = 0;
     void* mappedPtr_ = nullptr;
     bool isMappable_ = false;

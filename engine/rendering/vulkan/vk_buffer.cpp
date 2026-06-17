@@ -34,21 +34,22 @@ namespace duct::rhi::vulkan {
 
 // ── VulkanBuffer ─────────────────────────────────────────────────
 
-VulkanBuffer::VulkanBuffer(VkDevice device, VkBuffer buffer, VkDeviceMemory memory,
-                           VkDeviceSize size, bool isMappable)
-    : device_(device), buffer_(buffer), memory_(memory), size_(size), mappedPtr_(nullptr),
-      isMappable_(isMappable), mapped_(false) {}
+VulkanBuffer::VulkanBuffer(VkDevice device, VulkanGpuAllocator* allocator, VkBuffer buffer,
+                           VulkanGpuAllocation allocation, VkDeviceSize size)
+    : device_(device), allocator_(allocator), buffer_(buffer), allocation_(std::move(allocation)),
+      size_(size), mappedPtr_(nullptr), isMappable_(allocation_.IsMappable()), mapped_(false) {}
 
 VulkanBuffer::~VulkanBuffer() {
     Destroy();
 }
 
 VulkanBuffer::VulkanBuffer(VulkanBuffer&& other) noexcept
-    : device_(other.device_), buffer_(other.buffer_), memory_(other.memory_), size_(other.size_),
-      mappedPtr_(other.mappedPtr_), isMappable_(other.isMappable_), mapped_(other.mapped_) {
+    : device_(other.device_), allocator_(other.allocator_), buffer_(other.buffer_),
+      allocation_(std::move(other.allocation_)), size_(other.size_), mappedPtr_(other.mappedPtr_),
+      isMappable_(other.isMappable_), mapped_(other.mapped_) {
     other.device_ = VK_NULL_HANDLE;
+    other.allocator_ = nullptr;
     other.buffer_ = VK_NULL_HANDLE;
-    other.memory_ = VK_NULL_HANDLE;
     other.size_ = 0;
     other.mappedPtr_ = nullptr;
     other.isMappable_ = false;
@@ -59,15 +60,16 @@ auto VulkanBuffer::operator=(VulkanBuffer&& other) noexcept -> VulkanBuffer& {
     if (this != &other) {
         Destroy();
         device_ = other.device_;
+        allocator_ = other.allocator_;
         buffer_ = other.buffer_;
-        memory_ = other.memory_;
+        allocation_ = std::move(other.allocation_);
         size_ = other.size_;
         mappedPtr_ = other.mappedPtr_;
         isMappable_ = other.isMappable_;
         mapped_ = other.mapped_;
         other.device_ = VK_NULL_HANDLE;
+        other.allocator_ = nullptr;
         other.buffer_ = VK_NULL_HANDLE;
-        other.memory_ = VK_NULL_HANDLE;
         other.size_ = 0;
         other.mappedPtr_ = nullptr;
         other.isMappable_ = false;
@@ -78,7 +80,7 @@ auto VulkanBuffer::operator=(VulkanBuffer&& other) noexcept -> VulkanBuffer& {
 
 // ── Create ───────────────────────────────────────────────────────
 
-auto VulkanBuffer::Create(VkPhysicalDevice physicalDevice, VkDevice device, const BufferDesc& desc)
+auto VulkanBuffer::Create(VulkanGpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
     -> Result<VulkanBuffer> {
     // 1. Validate descriptor
     auto validateResult = Validate(desc);
@@ -101,85 +103,44 @@ auto VulkanBuffer::Create(VkPhysicalDevice physicalDevice, VkDevice device, cons
     VkMemoryRequirements memReqs{};
     vkGetBufferMemoryRequirements(device, buffer, &memReqs);
 
-    // 4. Determine memory property flags
-    VkMemoryPropertyFlags memoryPropertyFlags = 0;
-    bool requestMappable = false;
-    switch (desc.memoryUsage) {
-    case MemoryUsage::GpuOnly:
-        memoryPropertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-        break;
-    case MemoryUsage::CpuToGpu:
-        memoryPropertyFlags =
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-        requestMappable = true;
-        break;
-    case MemoryUsage::GpuToCpu:
-        memoryPropertyFlags =
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-        requestMappable = true;
-        break;
-    }
-
-    // 5. Find suitable memory type
-    auto memTypeResult =
-        FindMemoryType(physicalDevice, memReqs.memoryTypeBits, memoryPropertyFlags);
-    if (memTypeResult.IsErr()) {
+    // 4. Allocate memory through the backend allocator boundary.
+    auto allocationResult = allocator.Allocate({
+        .size = memReqs.size,
+        .memoryTypeBits = memReqs.memoryTypeBits,
+        .domain = DomainForMemoryUsage(desc.memoryUsage),
+        .resourceKind = VulkanGpuAllocationResourceKind::Buffer,
+        .debugName = desc.debugName,
+    });
+    if (allocationResult.IsErr()) {
         vkDestroyBuffer(device, buffer, nullptr);
-        return Result<VulkanBuffer>::Err(memTypeResult.GetError(),
-                                         std::string(memTypeResult.GetMessage()));
+        return Result<VulkanBuffer>::Err(allocationResult.GetError(),
+                                         std::string(allocationResult.GetMessage()));
     }
+    auto allocation = std::move(allocationResult).Unwrap();
 
-    // 6. Allocate memory
-    VkMemoryAllocateInfo allocInfo{};
-    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    allocInfo.allocationSize = memReqs.size;
-    allocInfo.memoryTypeIndex = memTypeResult.Unwrap();
-
-    VkDeviceMemory memory = VK_NULL_HANDLE;
+    // 5. Bind buffer to memory
     {
-        const VkResult allocResult = vkAllocateMemory(device, &allocInfo, nullptr, &memory);
-        if (allocResult != VK_SUCCESS) {
-            vkDestroyBuffer(device, buffer, nullptr);
-            return Result<VulkanBuffer>::Err(VkResultToErrorCode(allocResult),
-                                             BuildVkErrorMessage("vkAllocateMemory", allocResult));
-        }
-    }
-
-    // 7. Bind buffer to memory
-    {
-        const VkResult bindResult = vkBindBufferMemory(device, buffer, memory, 0);
+        const VkResult bindResult = vkBindBufferMemory(device, buffer, allocation.GetMemory(), 0);
         if (bindResult != VK_SUCCESS) {
-            vkFreeMemory(device, memory, nullptr);
+            allocator.Release(allocation);
             vkDestroyBuffer(device, buffer, nullptr);
             return Result<VulkanBuffer>::Err(VkResultToErrorCode(bindResult),
                                              BuildVkErrorMessage("vkBindBufferMemory", bindResult));
         }
     }
 
-    // 8. Determine if actually mappable (requested AND host-visible)
-    bool isMappable = false;
-    if (requestMappable) {
-        VkPhysicalDeviceMemoryProperties physMemProps{};
-        vkGetPhysicalDeviceMemoryProperties(physicalDevice, &physMemProps);
-        const auto typeIndex = allocInfo.memoryTypeIndex;
-        if (typeIndex < physMemProps.memoryTypeCount) {
-            isMappable = (physMemProps.memoryTypes[typeIndex].propertyFlags &
-                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
-        }
-    }
-
-    // 9. Debug naming (best-effort)
+    // 6. Debug naming (best-effort)
     if (desc.debugName) {
         SetDebugObjectName(device, VK_OBJECT_TYPE_BUFFER, reinterpret_cast<std::uint64_t>(buffer),
                            desc.debugName);
     }
 
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Buffer created: size=%llu, mappable=%d, name=%s",
-                   static_cast<unsigned long long>(desc.size), isMappable ? 1 : 0,
+                   static_cast<unsigned long long>(desc.size), allocation.IsMappable() ? 1 : 0,
                    desc.debugName ? desc.debugName : "(unnamed)");
 
-    return Result<VulkanBuffer>::Ok(
-        VulkanBuffer(device, buffer, memory, static_cast<VkDeviceSize>(desc.size), isMappable));
+    return Result<VulkanBuffer>::Ok(VulkanBuffer(
+        device, &allocator, buffer, std::move(allocation), static_cast<VkDeviceSize>(desc.size)));
 }
 
 // ── Map / Unmap ──────────────────────────────────────────────────
@@ -193,7 +154,7 @@ auto VulkanBuffer::Map() -> Result<void*> {
     }
 
     void* pData = nullptr;
-    const VkResult result = vkMapMemory(device_, memory_, 0, size_, 0, &pData);
+    const VkResult result = vkMapMemory(device_, allocation_.GetMemory(), 0, size_, 0, &pData);
     if (result != VK_SUCCESS) {
         return Result<void*>::Err(VkResultToErrorCode(result),
                                   BuildVkErrorMessage("vkMapMemory", result));
@@ -204,8 +165,8 @@ auto VulkanBuffer::Map() -> Result<void*> {
 }
 
 void VulkanBuffer::Unmap() noexcept {
-    if (mapped_ && device_ != VK_NULL_HANDLE && memory_ != VK_NULL_HANDLE) {
-        vkUnmapMemory(device_, memory_);
+    if (mapped_ && device_ != VK_NULL_HANDLE && allocation_.IsValid()) {
+        vkUnmapMemory(device_, allocation_.GetMemory());
         mappedPtr_ = nullptr;
         mapped_ = false;
     }
@@ -220,12 +181,12 @@ void VulkanBuffer::Destroy() noexcept {
     if (buffer_ != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
         vkDestroyBuffer(device_, buffer_, nullptr);
     }
-    if (memory_ != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
-        vkFreeMemory(device_, memory_, nullptr);
+    if (allocation_.IsValid() && allocator_ != nullptr) {
+        allocator_->Release(allocation_);
     }
     device_ = VK_NULL_HANDLE;
+    allocator_ = nullptr;
     buffer_ = VK_NULL_HANDLE;
-    memory_ = VK_NULL_HANDLE;
     size_ = 0;
     mappedPtr_ = nullptr;
     isMappable_ = false;

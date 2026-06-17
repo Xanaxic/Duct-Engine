@@ -35,10 +35,10 @@ standards:
 
 | 范围 | 当前事实 |
 |------|----------|
-| Buffer memory | Vulkan buffer wrapper 使用 raw memory allocation；按 `MemoryUsage` 查找 memory type。 |
-| Texture memory | Vulkan texture wrapper 使用 raw memory allocation；当前 texture image 直接绑定独立 allocation。 |
+| Buffer memory | Vulkan buffer wrapper 通过 backend-private `VulkanGpuAllocator` 申请/释放 memory；`MemoryUsage` 映射到 DeviceLocal / Upload / Readback domain。allocator 内部仍使用 raw Vulkan allocation。 |
+| Texture memory | Vulkan texture wrapper 通过 `VulkanGpuAllocator` 申请/释放 DeviceLocal allocation；当前 texture image 仍直接绑定独立 allocation。 |
 | VMA | 未集成 VMA。 |
-| Budget tracking | 未实现 per-heap budget query、pressure level、allocation stats 或 eviction signal。 |
+| Budget tracking | `VulkanGpuAllocator` 记录 live allocation count、live bytes 和按 domain 聚合的 live bytes；未实现 per-heap budget query、pressure level 或 eviction signal。 |
 | Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |
 | Upload staging | GPU Bridge v0 每次上传创建临时 staging buffer，同步 copy 后立即销毁。 |
 

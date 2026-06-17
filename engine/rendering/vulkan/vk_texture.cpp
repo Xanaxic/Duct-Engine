@@ -35,23 +35,23 @@ namespace duct::rhi::vulkan {
 
 // ── VulkanTexture ─────────────────────────────────────────────────
 
-VulkanTexture::VulkanTexture(VkDevice device, VkImage image, VkDeviceMemory memory,
-                             VkImageView imageView, VkFormat format, std::uint32_t width,
-                             std::uint32_t height)
-    : device_(device), image_(image), memory_(memory), imageView_(imageView), format_(format),
-      width_(width), height_(height) {}
+VulkanTexture::VulkanTexture(VkDevice device, VulkanGpuAllocator* allocator, VkImage image,
+                             VulkanGpuAllocation allocation, VkImageView imageView,
+                             VkFormat format, std::uint32_t width, std::uint32_t height)
+    : device_(device), allocator_(allocator), image_(image), allocation_(std::move(allocation)),
+      imageView_(imageView), format_(format), width_(width), height_(height) {}
 
 VulkanTexture::~VulkanTexture() {
     Destroy();
 }
 
 VulkanTexture::VulkanTexture(VulkanTexture&& other) noexcept
-    : device_(other.device_), image_(other.image_), memory_(other.memory_),
-      imageView_(other.imageView_), format_(other.format_), width_(other.width_),
-      height_(other.height_) {
+    : device_(other.device_), allocator_(other.allocator_), image_(other.image_),
+      allocation_(std::move(other.allocation_)), imageView_(other.imageView_),
+      format_(other.format_), width_(other.width_), height_(other.height_) {
     other.device_ = VK_NULL_HANDLE;
+    other.allocator_ = nullptr;
     other.image_ = VK_NULL_HANDLE;
-    other.memory_ = VK_NULL_HANDLE;
     other.imageView_ = VK_NULL_HANDLE;
     other.format_ = VK_FORMAT_UNDEFINED;
     other.width_ = 0;
@@ -62,15 +62,16 @@ auto VulkanTexture::operator=(VulkanTexture&& other) noexcept -> VulkanTexture& 
     if (this != &other) {
         Destroy();
         device_ = other.device_;
+        allocator_ = other.allocator_;
         image_ = other.image_;
-        memory_ = other.memory_;
+        allocation_ = std::move(other.allocation_);
         imageView_ = other.imageView_;
         format_ = other.format_;
         width_ = other.width_;
         height_ = other.height_;
         other.device_ = VK_NULL_HANDLE;
+        other.allocator_ = nullptr;
         other.image_ = VK_NULL_HANDLE;
-        other.memory_ = VK_NULL_HANDLE;
         other.imageView_ = VK_NULL_HANDLE;
         other.format_ = VK_FORMAT_UNDEFINED;
         other.width_ = 0;
@@ -81,8 +82,8 @@ auto VulkanTexture::operator=(VulkanTexture&& other) noexcept -> VulkanTexture& 
 
 // ── Create ───────────────────────────────────────────────────────
 
-auto VulkanTexture::Create(VkPhysicalDevice physicalDevice, VkDevice device,
-                           const TextureDesc& desc) -> Result<VulkanTexture> {
+auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
+    -> Result<VulkanTexture> {
     // 1. Validate descriptor
     auto validateResult = rhi::Validate(desc);
     if (validateResult.IsErr()) {
@@ -155,43 +156,33 @@ auto VulkanTexture::Create(VkPhysicalDevice physicalDevice, VkDevice device,
     VkMemoryRequirements memReqs{};
     vkGetImageMemoryRequirements(device, image, &memReqs);
 
-    // 8. Find suitable memory type (DEVICE_LOCAL)
-    auto memTypeResult =
-        FindMemoryType(physicalDevice, memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (memTypeResult.IsErr()) {
+    // 8. Allocate memory through the backend allocator boundary.
+    auto allocationResult = allocator.Allocate({
+        .size = memReqs.size,
+        .memoryTypeBits = memReqs.memoryTypeBits,
+        .domain = VulkanGpuAllocationDomain::DeviceLocal,
+        .resourceKind = VulkanGpuAllocationResourceKind::Texture,
+        .debugName = desc.debugName,
+    });
+    if (allocationResult.IsErr()) {
         vkDestroyImage(device, image, nullptr);
-        return Result<VulkanTexture>::Err(memTypeResult.GetError(),
-                                          std::string(memTypeResult.GetMessage()));
+        return Result<VulkanTexture>::Err(allocationResult.GetError(),
+                                          std::string(allocationResult.GetMessage()));
     }
+    auto allocation = std::move(allocationResult).Unwrap();
 
-    // 9. Allocate memory
-    VkMemoryAllocateInfo allocInfo{};
-    allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    allocInfo.allocationSize = memReqs.size;
-    allocInfo.memoryTypeIndex = memTypeResult.Unwrap();
-
-    VkDeviceMemory memory = VK_NULL_HANDLE;
+    // 9. Bind image to memory
     {
-        const VkResult allocResult = vkAllocateMemory(device, &allocInfo, nullptr, &memory);
-        if (allocResult != VK_SUCCESS) {
-            vkDestroyImage(device, image, nullptr);
-            return Result<VulkanTexture>::Err(VkResultToErrorCode(allocResult),
-                                              BuildVkErrorMessage("vkAllocateMemory", allocResult));
-        }
-    }
-
-    // 10. Bind image to memory
-    {
-        const VkResult bindResult = vkBindImageMemory(device, image, memory, 0);
+        const VkResult bindResult = vkBindImageMemory(device, image, allocation.GetMemory(), 0);
         if (bindResult != VK_SUCCESS) {
-            vkFreeMemory(device, memory, nullptr);
+            allocator.Release(allocation);
             vkDestroyImage(device, image, nullptr);
             return Result<VulkanTexture>::Err(VkResultToErrorCode(bindResult),
                                               BuildVkErrorMessage("vkBindImageMemory", bindResult));
         }
     }
 
-    // 11. Create image view
+    // 10. Create image view
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = image;
@@ -208,19 +199,17 @@ auto VulkanTexture::Create(VkPhysicalDevice physicalDevice, VkDevice device,
     {
         const VkResult viewResult = vkCreateImageView(device, &viewInfo, nullptr, &imageView);
         if (viewResult != VK_SUCCESS) {
-            vkFreeMemory(device, memory, nullptr);
+            allocator.Release(allocation);
             vkDestroyImage(device, image, nullptr);
             return Result<VulkanTexture>::Err(VkResultToErrorCode(viewResult),
                                               BuildVkErrorMessage("vkCreateImageView", viewResult));
         }
     }
 
-    // 12. Debug naming (best-effort, failures must not affect result)
+    // 11. Debug naming (best-effort, failures must not affect result)
     if (desc.debugName) {
         SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(image),
                            desc.debugName);
-        SetDebugObjectName(device, VK_OBJECT_TYPE_DEVICE_MEMORY,
-                           reinterpret_cast<std::uint64_t>(memory), desc.debugName);
         SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE_VIEW,
                            reinterpret_cast<std::uint64_t>(imageView), desc.debugName);
     }
@@ -229,8 +218,9 @@ auto VulkanTexture::Create(VkPhysicalDevice physicalDevice, VkDevice device,
                    desc.width, desc.height, static_cast<std::uint32_t>(desc.format),
                    desc.debugName ? desc.debugName : "(unnamed)");
 
-    return Result<VulkanTexture>::Ok(
-        VulkanTexture(device, image, memory, imageView, vkFormat, desc.width, desc.height));
+    return Result<VulkanTexture>::Ok(VulkanTexture(
+        device, &allocator, image, std::move(allocation), imageView, vkFormat, desc.width,
+        desc.height));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────
@@ -242,12 +232,12 @@ void VulkanTexture::Destroy() noexcept {
     if (image_ != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
         vkDestroyImage(device_, image_, nullptr);
     }
-    if (memory_ != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
-        vkFreeMemory(device_, memory_, nullptr);
+    if (allocation_.IsValid() && allocator_ != nullptr) {
+        allocator_->Release(allocation_);
     }
     device_ = VK_NULL_HANDLE;
+    allocator_ = nullptr;
     image_ = VK_NULL_HANDLE;
-    memory_ = VK_NULL_HANDLE;
     imageView_ = VK_NULL_HANDLE;
     format_ = VK_FORMAT_UNDEFINED;
     width_ = 0;

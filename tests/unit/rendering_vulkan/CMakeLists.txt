@@ -37,3 +37,11 @@ duct_add_gtest(duct_test_vulkan_descriptor_pool_manager
         duct_rhi_vulkan
     LABELS "unit;vulkan"
 )
+
+duct_add_gtest(duct_test_vulkan_gpu_allocator
+    SOURCES test_vulkan_gpu_allocator.cpp
+    LIBS
+        duct_core
+        duct_rhi_vulkan
+    LABELS "unit;vulkan"
+)

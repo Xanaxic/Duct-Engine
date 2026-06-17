@@ -49,30 +49,6 @@ namespace duct::rhi::vulkan {
     return std::nullopt;
 }
 
-// ── Memory ───────────────────────────────────────────────────────
-
-// Find a memory type index that supports memoryTypeBits AND has ALL requiredProperties.
-// Shared by vk_buffer.cpp and vk_texture.cpp.
-[[nodiscard]] inline auto FindMemoryType(VkPhysicalDevice physicalDevice,
-                                         std::uint32_t memoryTypeBits,
-                                         VkMemoryPropertyFlags requiredProperties)
-    -> Result<std::uint32_t> {
-    VkPhysicalDeviceMemoryProperties memProperties{};
-    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
-
-    for (std::uint32_t i = 0; i < memProperties.memoryTypeCount; ++i) {
-        const bool bitsMatch = (memoryTypeBits & (1u << i)) != 0;
-        const bool propsMatch =
-            (memProperties.memoryTypes[i].propertyFlags & requiredProperties) == requiredProperties;
-        if (bitsMatch && propsMatch) {
-            return Result<std::uint32_t>::Ok(i);
-        }
-    }
-
-    return Result<std::uint32_t>::Err(ErrorCode::OutOfGPUMemory,
-                                      "Failed to find suitable memory type");
-}
-
 // ── Debug naming ─────────────────────────────────────────────────
 
 // Best-effort debug object naming via VK_EXT_debug_utils.

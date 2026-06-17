@@ -51,7 +51,7 @@ standards:
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Descriptor | 当前是小规模显式 layout/set API；Vulkan backend 使用有上限的 growable explicit-set pools；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
-| GPU memory | 当前 Vulkan backend 直接分配 buffer/texture memory；未集成 VMA、budget tracking、deferred destroy 或 alias allocator。 | `03g-gpu-memory.md` |
+| GPU memory | 当前 Vulkan backend 通过 backend-private `VulkanGpuAllocator` 集中处理 buffer/texture memory type selection、allocation/free、domain metadata 和 live stats；allocator 内部仍使用 raw Vulkan allocation。未集成 VMA、per-heap budget pressure、timeline retirement 或 alias allocator。 | `03g-gpu-memory.md` |
 | Shader system | 运行时消费已提交 `.spv`；reflection、热重载、variant 编译和 layout contract 是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
 
 ### 1. RHI (Rendering Hardware Interface)

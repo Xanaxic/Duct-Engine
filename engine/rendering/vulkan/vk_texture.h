@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/vulkan/vk_gpu_allocator.h"
 
 #include <vulkan/vulkan.h>
 
@@ -10,7 +11,7 @@
 
 namespace duct::rhi::vulkan {
 
-// Vulkan image wrapper using raw vkAllocateMemory (no VMA).
+// Vulkan image wrapper; memory allocation policy is owned by VulkanGpuAllocator.
 // Move-only. Destructor releases Vulkan resources.
 class VulkanTexture {
   public:
@@ -23,7 +24,7 @@ class VulkanTexture {
     auto operator=(VulkanTexture&& other) noexcept -> VulkanTexture&;
 
     // Create texture from RHI descriptor.
-    static auto Create(VkPhysicalDevice physicalDevice, VkDevice device, const TextureDesc& desc)
+    static auto Create(VulkanGpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
         -> Result<VulkanTexture>;
 
     // Accessors
@@ -35,14 +36,16 @@ class VulkanTexture {
     [[nodiscard]] bool IsValid() const noexcept { return image_ != VK_NULL_HANDLE; }
 
   private:
-    VulkanTexture(VkDevice device, VkImage image, VkDeviceMemory memory, VkImageView imageView,
-                  VkFormat format, std::uint32_t width, std::uint32_t height);
+    VulkanTexture(VkDevice device, VulkanGpuAllocator* allocator, VkImage image,
+                  VulkanGpuAllocation allocation, VkImageView imageView, VkFormat format,
+                  std::uint32_t width, std::uint32_t height);
 
     void Destroy() noexcept;
 
     VkDevice device_ = VK_NULL_HANDLE;
+    VulkanGpuAllocator* allocator_ = nullptr;
     VkImage image_ = VK_NULL_HANDLE;
-    VkDeviceMemory memory_ = VK_NULL_HANDLE;
+    VulkanGpuAllocation allocation_;
     VkImageView imageView_ = VK_NULL_HANDLE;
     VkFormat format_ = VK_FORMAT_UNDEFINED;
     std::uint32_t width_ = 0;

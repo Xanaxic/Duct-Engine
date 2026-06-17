@@ -6,6 +6,7 @@
 #include "vk_descriptor.h"
 #include "vk_descriptor_pool_manager.h"
 #include "vk_frame.h"
+#include "vk_gpu_allocator.h"
 #include "vk_instance.h"
 #include "vk_physical_device.h"
 #include "vk_pipeline.h"
@@ -139,6 +140,7 @@ struct VulkanDevice::Impl {
         }
         textures_.clear();
         freeTextureIndices_.clear();
+        gpuAllocator_.Reset();
 
         // 8. Destroy samplers
         for (std::uint32_t index = 0; index < samplers_.size(); ++index) {
@@ -261,6 +263,10 @@ struct VulkanDevice::Impl {
 
     // Growable descriptor pools owned by the Vulkan backend.
     VulkanDescriptorPoolManager descriptorPoolManager_;
+
+    // Backend-private GPU allocation boundary. Buffer/texture wrappers own Vulkan resource
+    // objects, while allocation policy and stats are centralized here.
+    VulkanGpuAllocator gpuAllocator_;
 
     bool framebufferResized_ = false;
     std::uint32_t pendingWidth_ = 0;
@@ -607,6 +613,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const platform::Window& windo
             ErrorCode::PipelineCreationFailed, BuildVkErrorMessage("vkCreateDevice", deviceResult));
     }
     impl->device_ = logicalDevice;
+    impl->gpuAllocator_.Init(impl->physicalDevice_, impl->device_);
 
     // ── Get queues ──────────────────────────────────────────────
     vkGetDeviceQueue(impl->device_, impl->graphicsQueueFamily_, 0, &impl->graphicsQueue_);
@@ -1085,7 +1092,7 @@ auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> 
         return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
 
-    auto bufferResult = VulkanBuffer::Create(impl_->physicalDevice_, impl_->device_, desc);
+    auto bufferResult = VulkanBuffer::Create(impl_->gpuAllocator_, impl_->device_, desc);
     if (bufferResult.IsErr()) {
         return Result<BufferHandle>::Err(bufferResult.GetError(),
                                          std::string(bufferResult.GetMessage()));
@@ -1894,7 +1901,7 @@ auto VulkanDevice::CreateTexture(const TextureDesc& desc) -> Result<TextureHandl
         return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
 
-    auto textureResult = VulkanTexture::Create(impl_->physicalDevice_, impl_->device_, desc);
+    auto textureResult = VulkanTexture::Create(impl_->gpuAllocator_, impl_->device_, desc);
     if (textureResult.IsErr()) {
         return Result<TextureHandle>::Err(textureResult.GetError(),
                                           std::string(textureResult.GetMessage()));
