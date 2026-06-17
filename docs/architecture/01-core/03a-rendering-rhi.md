@@ -47,7 +47,7 @@ standards:
 | 范围 | 当前 v0 | 计划合约来源 |
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
-| FrameGraph | 支持 pass 注册、基础资源声明、编译校验、执行上下文和按添加顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
+| FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Descriptor | 当前是小规模显式 layout/set API；Vulkan backend 使用有上限的 growable explicit-set pools；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
@@ -225,26 +225,34 @@ struct ColorBlendState {
 
 **Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，目标能力是自动处理资源生命周期、Barrier 插入和内存别名。
 
-> 当前实现状态（Phase 1 中间态）：代码中的 `FrameGraph` 已提供 Pass 注册、基础资源声明、编译校验、执行上下文和按添加顺序执行。DAG 构建、拓扑排序、Pass culling、自动 Barrier、瞬时资源分配与内存别名仍是本节描述的 Phase 1 目标能力，尚未完全落地。
+> 当前实现状态（Phase 1 中间态）：代码中的 `FrameGraph` 已提供 builder-only Pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行。`AddPass(PassDesc)` legacy path 已删除。DAG 构建、拓扑排序、Pass culling、自动 Barrier、瞬时资源分配与内存别名仍是本节描述的 Phase 1 目标能力，尚未完全落地。
 >
 > 合同边界：FrameGraph handle 是帧图编译期/执行期的虚拟资源引用，不是 RHI persistent resource handle，也不是可落盘 ID。所有 transient resource 分配、aliasing 和 delayed destroy 都必须等待 `03g-gpu-memory.md` 与 `03h-frame-resources-sync.md` 的 allocator/retirement 前置能力。
 
 #### 2.1 编译流程 (Compilation Process)
-1. **Setup 阶段**：
-    - 每个 Pass 注册其所需的资源。
-    - `builder.Read(resourceHandle)`：声明读取。
-    - `builder.Write(resourceHandle)`：声明写入。
-    - `builder.Create(resourceDesc)`：声明创建新资源。
-2. **依赖图构建**：
+1. **Setup 阶段（当前 v0 已实现）**：
+    - 每个 Pass 通过 `FrameGraphBuilder::BeginPass(name, type, execute)` 注册。
+    - `builder.Read(resourceHandle, state)`：声明读取，返回 `Result<void>`。
+    - `builder.Write(resourceHandle, state)`：声明写入，返回 `Result<void>`。
+    - `builder.SetColorAttachment(resourceHandle, loadOp, storeOp)`：声明 color attachment，返回 `Result<void>`。
+    - `builder.CreateTexture(desc)`：声明 transient texture。
+    - `builder.ImportBackbuffer(name)`：显式导入 backbuffer handle `0`。
+    - 无 active pass、空 pass 名、空 callback、无效 resource handle、`Undefined` state 或同 pass 冲突访问都会返回显式错误，不再静默忽略。
+2. **Compile plan 构建（当前 v0 已实现）**：
+    - `FrameGraph::Compile()` 构建并存储 backend-neutral `FrameGraphCompilePlan`。
+    - `FrameGraph::GetCompilePlan()` 在未 compile 或 compile 后 mutation 时返回 `Err(InvalidData)`。
+    - plan 记录 pass 顺序、declaration index、读写声明、color attachment、resource kind 和 first-writer/last-reader 元数据。
+3. **依赖图构建（未来目标）**：
+    - 当前 plan 仍按声明顺序执行，尚未构建完整 DAG。
     - 基于资源读写关系构建有向无环图 (DAG)。
     - 节点为 Pass，边为资源流向。
-3. **拓扑排序**：
+4. **拓扑排序（未来目标）**：
     - 确定 Pass 的执行顺序。
     - 识别并剔除未被引用的孤立 Pass（Culling）。
-4. **生命周期分析**：
-    - 计算每个资源的第一个使用 Pass 和最后一个使用 Pass。
+5. **生命周期分析（部分元数据已实现，资源分配仍是未来目标）**：
+    - 当前 compile plan 记录 transient/imported resources 的 first writer 和 last reader pass index。
     - 确定资源的物理分配时机。
-5. **内存别名计算**：
+6. **内存别名计算（未来目标）**：
     - 基于生命周期区间，将不重叠的资源分配到同一块物理内存偏移上。
 
 #### 2.2 资源句柄 (Resource Handles)
@@ -261,7 +269,7 @@ struct ColorBlendState {
 #### 2.3 Pass 声明细节
 - **RenderPass 属性**：
     - `Name`：调试名称。
-    - `Type`：`Graphics`, `Compute`, `AsyncCompute`。
+    - `Type`：当前 API 为 `Graphics`, `Compute`, `Copy`。
     - `ExecuteCallback`：包含实际录制逻辑的 Lambda 或函数对象。
 - **附件操作**：
     - `LoadOp`：`CLEAR` (清空), `LOAD` (保留旧内容), `DONT_CARE` (不关心)。
@@ -309,7 +317,8 @@ struct ColorBlendState {
     - Depth image layout 转换使用 depth aspect，通过与 color texture 相同的 per-submit
       layout-commit 机制提交。
 - **命令流顺序**：
-    - 按拓扑排序后的顺序调用 Pass 的执行回调。
+    - 当前 v0 按 compile plan 中的声明顺序调用 Pass 的执行回调。
+    - 未来 DAG compiler 落地后，执行顺序才可改为拓扑排序结果。
 
 #### 2.7 缓存机制 (Caching)
 - **结构 Hash**：
@@ -515,16 +524,18 @@ struct ShaderReflection {
 class FrameGraphBuilder {
 public:
     // 资源声明
-    ResourceHandle CreateTexture(const TextureDesc& desc);
-    ResourceHandle CreateBuffer(const BufferDesc& desc);
+    ResourceHandle CreateTexture(const FrameGraphTextureDesc& desc);
+    ResourceHandle ImportBackbuffer(const char* name);
+
+    Result<void> BeginPass(const std::string& name, PassType type, ExecuteCallback execute);
     
     // 读写声明
-    void Read(ResourceHandle handle, VkPipelineStageFlags stages, VkAccessFlags access);
-    void Write(ResourceHandle handle, VkPipelineStageFlags stages, VkAccessFlags access);
+    Result<void> Read(ResourceHandle handle, rhi::ResourceState state);
+    Result<void> Write(ResourceHandle handle, rhi::ResourceState state);
     
     // 附件声明
-    void SetColorAttachment(uint32_t index, ResourceHandle handle, VkAttachmentLoadOp loadOp);
-    void SetDepthAttachment(ResourceHandle handle, VkAttachmentLoadOp loadOp);
+    Result<void> SetColorAttachment(ResourceHandle handle, rhi::LoadOp loadOp,
+                                    rhi::StoreOp storeOp);
 };
 ```
 

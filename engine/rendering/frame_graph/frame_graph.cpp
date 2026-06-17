@@ -4,7 +4,6 @@
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <string>
-#include <unordered_set>
 #include <utility>
 
 namespace duct::frame_graph {
@@ -20,147 +19,218 @@ auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> Reso
 }
 
 auto FrameGraphBuilder::ImportBackbuffer(const char* name) -> ResourceHandle {
-    if (name) {
-        backbufferName_ = name;
-    }
+    backbufferName_ = name ? name : "";
     backbufferHandle_ = 0;
     Touch();
     return backbufferHandle_;
 }
 
-void FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state) {
-    if (passes_.empty())
-        return;
-    passes_.back().reads.push_back({resource, state});
+auto FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state) -> Result<void> {
+    auto validation = ValidateAccess(resource, state, "Read");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    declarations_.back().reads.push_back({resource, state});
     Touch();
+    return Result<void>::Ok();
 }
 
-void FrameGraphBuilder::Write(ResourceHandle resource, rhi::ResourceState state) {
-    if (passes_.empty())
-        return;
-    passes_.back().writes.push_back({resource, state});
+auto FrameGraphBuilder::Write(ResourceHandle resource, rhi::ResourceState state) -> Result<void> {
+    auto validation = ValidateAccess(resource, state, "Write");
+    if (validation.IsErr()) {
+        return validation;
+    }
+    declarations_.back().writes.push_back({resource, state});
     Touch();
+    return Result<void>::Ok();
 }
 
-void FrameGraphBuilder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
-                                           rhi::StoreOp storeOp) {
-    if (passes_.empty())
-        return;
-    auto& pass = passes_.back();
+auto FrameGraphBuilder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
+                                           rhi::StoreOp storeOp) -> Result<void> {
+    if (declarations_.empty()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::SetColorAttachment: no active pass for resource " +
+                std::to_string(resource));
+    }
+    auto& pass = declarations_.back();
+    if (pass.hasColorAttachment) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::SetColorAttachment: pass '" + pass.name +
+                                     "' already has a color attachment");
+    }
+    auto handleValidation = ValidateResourceHandle(resource, "ColorAttachment");
+    if (handleValidation.IsErr()) {
+        return handleValidation;
+    }
+    auto conflictValidation = ValidateNoPassConflict(pass, resource, "ColorAttachment");
+    if (conflictValidation.IsErr()) {
+        return conflictValidation;
+    }
     pass.hasColorAttachment = true;
     pass.colorAttachment = resource;
     pass.colorLoadOp = loadOp;
     pass.colorStoreOp = storeOp;
     Touch();
+    return Result<void>::Ok();
 }
 
-void FrameGraphBuilder::BeginPass(const std::string& name, PassType type, ExecuteCallback execute) {
+auto FrameGraphBuilder::BeginPass(const std::string& name, PassType type, ExecuteCallback execute)
+    -> Result<void> {
+    if (name.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::BeginPass: pass name must not be empty");
+    }
+    if (!execute) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::BeginPass: pass '" + name +
+                                     "' has null callback");
+    }
+
     PassDeclaration decl;
     decl.name = name;
     decl.type = type;
     decl.execute = std::move(execute);
-    passes_.push_back(std::move(decl));
+    declarations_.push_back(std::move(decl));
     Touch();
+    return Result<void>::Ok();
 }
 
 void FrameGraphBuilder::Reset() {
-    passes_.clear();
+    declarations_.clear();
     textures_.clear();
     backbufferHandle_ = kInvalidResourceHandle;
+    backbufferName_.clear();
     Touch();
+}
+
+auto FrameGraphBuilder::ValidateResourceHandle(ResourceHandle resource, const char* accessKind) const
+    -> Result<void> {
+    const auto passName = declarations_.empty() ? std::string{} : declarations_.back().name;
+    if (resource == kInvalidResourceHandle) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                     passName + "' references invalid resource handle");
+    }
+    if (resource == 0 && !HasImportedBackbuffer()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                     passName +
+                                     "' references backbuffer handle 0 before ImportBackbuffer");
+    }
+    if (resource > textures_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                     passName + "' references unknown resource handle " +
+                                     std::to_string(resource));
+    }
+    return Result<void>::Ok();
+}
+
+auto FrameGraphBuilder::ValidateAccess(ResourceHandle resource, rhi::ResourceState state,
+                                       const char* accessKind) const -> Result<void> {
+    if (declarations_.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::" + std::string(accessKind) +
+                                     ": no active pass for resource " +
+                                     std::to_string(resource));
+    }
+    if (state == rhi::ResourceState::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                     declarations_.back().name +
+                                     "' uses undefined resource state for resource " +
+                                     std::to_string(resource));
+    }
+    auto handleValidation = ValidateResourceHandle(resource, accessKind);
+    if (handleValidation.IsErr()) {
+        return handleValidation;
+    }
+    return ValidateNoPassConflict(declarations_.back(), resource, accessKind);
+}
+
+auto FrameGraphBuilder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle resource,
+                                               const char* accessKind) const -> Result<void> {
+    for (const auto& read : pass.reads) {
+        if (read.resource == resource) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "FrameGraphBuilder::" + std::string(accessKind) +
+                                         ": pass '" + pass.name +
+                                         "' already declares resource " +
+                                         std::to_string(resource) + " as Read");
+        }
+    }
+    for (const auto& write : pass.writes) {
+        if (write.resource == resource) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "FrameGraphBuilder::" + std::string(accessKind) +
+                                         ": pass '" + pass.name +
+                                         "' already declares resource " +
+                                         std::to_string(resource) + " as Write");
+        }
+    }
+    if (pass.hasColorAttachment && pass.colorAttachment == resource) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                     pass.name + "' already declares resource " +
+                                     std::to_string(resource) + " as ColorAttachment");
+    }
+    return Result<void>::Ok();
 }
 
 // ── FrameGraph ───────────────────────────────────────────────────
 
-auto FrameGraph::AddPass(PassDesc desc) -> PassHandle {
-    const PassHandle handle = static_cast<PassHandle>(passes_.size());
-    passes_.push_back(std::move(desc));
-    compiled_ = false;
-    return handle;
-}
-
 auto FrameGraph::Compile() -> Result<void> {
-    if (passes_.empty() && builder_.GetDeclarations().empty()) {
-        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Compile: no passes to compile");
-        compiled_ = true;
-        compiledBuilderGeneration_ = builder_.GetMutationGeneration();
-        return Result<void>::Ok();
+    auto plan = BuildFrameGraphCompilePlan(builder_);
+    if (plan.IsErr()) {
+        compiled_ = false;
+        compilePlan_ = {};
+        return Result<void>::Err(plan.GetError(), std::string(plan.GetMessage()));
     }
 
-    // Validate passes added via AddPass (legacy path).
-    std::unordered_set<std::string> nameSet;
-    for (std::size_t i = 0; i < passes_.size(); ++i) {
-        const auto& pass = passes_[i];
-
-        if (pass.name.empty()) {
-            return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: pass[" +
-                                                                 std::to_string(i) +
-                                                                 "] has empty name");
-        }
-
-        if (nameSet.contains(pass.name)) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraph::Compile: duplicate pass name '" + pass.name +
-                                         "'");
-        }
-        nameSet.insert(pass.name);
-
-        if (!pass.execute) {
-            return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: pass '" +
-                                                                 pass.name + "' has null callback");
-        }
-    }
-
-    // Validate builder declarations.
-    for (const auto& decl : builder_.GetDeclarations()) {
-        if (decl.name.empty()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraph::Compile: builder pass has empty name");
-        }
-        if (nameSet.contains(decl.name)) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraph::Compile: duplicate pass name '" + decl.name +
-                                         "'");
-        }
-        nameSet.insert(decl.name);
-
-        if (!decl.execute) {
-            return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: builder pass '" +
-                                                                 decl.name + "' has null callback");
-        }
-
-        // Validate color attachment reference if set.
-        if (decl.hasColorAttachment && decl.colorAttachment == kInvalidResourceHandle) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraph::Compile: pass '" + decl.name +
-                                         "' references invalid color attachment");
-        }
-    }
-
+    compilePlan_ = std::move(plan).Unwrap();
     compiled_ = true;
     compiledBuilderGeneration_ = builder_.GetMutationGeneration();
     DUCT_LOG_INFO(duct::log::Category{"FrameGraph"}, "Compiled %zu passes",
-                  passes_.size() + builder_.GetDeclarations().size());
+                  compilePlan_.passes.size());
     return Result<void>::Ok();
 }
 
-auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList) -> Result<void> {
+auto FrameGraph::GetCompilePlan() const
+    -> Result<std::reference_wrapper<const FrameGraphCompilePlan>> {
     if (!compiled_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Execute: graph must be compiled before execution");
+        return Result<std::reference_wrapper<const FrameGraphCompilePlan>>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraph::GetCompilePlan: graph must be compiled before querying the plan");
     }
     if (compiledBuilderGeneration_ != builder_.GetMutationGeneration()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Execute: graph changed after compile");
+        return Result<std::reference_wrapper<const FrameGraphCompilePlan>>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraph::GetCompilePlan: graph changed after compile");
+    }
+    return Result<std::reference_wrapper<const FrameGraphCompilePlan>>::Ok(std::cref(compilePlan_));
+}
+
+auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandList) -> Result<void> {
+    auto planResult = GetCompilePlan();
+    if (planResult.IsErr()) {
+        return Result<void>::Err(planResult.GetError(), std::string(planResult.GetMessage()));
+    }
+
+    const auto& plan = planResult.Unwrap().get();
+    if (plan.passes.empty()) {
+        return Result<void>::Ok();
     }
 
     ExecuteContext ctx{device, commandList};
+    const auto& declarations = builder_.GetDeclarations();
 
-    // Execute legacy passes first.
-    for (const auto& pass : passes_) {
-        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s", pass.name.c_str());
+    for (const auto& pass : plan.passes) {
+        const auto& declaration = declarations[pass.declarationIndex];
+        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s",
+                       pass.name.c_str());
 
-        auto result = pass.execute(ctx);
+        auto result = declaration.execute(ctx);
         if (result.IsErr()) {
             DUCT_LOG_ERROR(duct::log::Category{"FrameGraph"}, "Pass '%s' failed: %.*s",
                            pass.name.c_str(), static_cast<int>(result.GetMessage().size()),
@@ -171,28 +241,14 @@ auto FrameGraph::Execute(rhi::RHIDevice& device, rhi::RHICommandList& commandLis
         }
     }
 
-    // Execute builder-declared passes.
-    for (const auto& decl : builder_.GetDeclarations()) {
-        DUCT_LOG_DEBUG(duct::log::Category{"FrameGraph"}, "Executing pass: %s", decl.name.c_str());
-
-        auto result = decl.execute(ctx);
-        if (result.IsErr()) {
-            DUCT_LOG_ERROR(duct::log::Category{"FrameGraph"}, "Pass '%s' failed: %.*s",
-                           decl.name.c_str(), static_cast<int>(result.GetMessage().size()),
-                           result.GetMessage().data());
-            return Result<void>::Err(result.GetError(),
-                                     "FrameGraph: pass '" + decl.name +
-                                         "' failed: " + std::string(result.GetMessage()));
-        }
-    }
-
     return Result<void>::Ok();
 }
 
 void FrameGraph::Reset() {
-    passes_.clear();
     builder_.Reset();
+    compilePlan_ = {};
     compiled_ = false;
+    compiledBuilderGeneration_ = 0;
 }
 
 } // namespace duct::frame_graph

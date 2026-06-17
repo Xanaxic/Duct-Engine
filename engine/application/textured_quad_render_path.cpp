@@ -412,10 +412,9 @@ auto TexturedQuadRenderPath::Tick(EngineContext&) -> Result<void> {
 }
 
 auto TexturedQuadRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
-    context.frameGraph.AddPass({
-        .name = "textured_quad",
-        .type = frame_graph::PassType::Graphics,
-        .execute = [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+    auto passResult = context.frameGraph.GetBuilder().BeginPass(
+        "textured_quad", frame_graph::PassType::Graphics,
+        [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
                 return Result<void>::Err(swapchainResult.GetError(),
@@ -467,8 +466,10 @@ auto TexturedQuadRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
                 return drawResult;
 
             return ctx.commandList.EndRendering();
-        },
-    });
+        });
+    if (passResult.IsErr()) {
+        return passResult;
+    }
     return Result<void>::Ok();
 }
 

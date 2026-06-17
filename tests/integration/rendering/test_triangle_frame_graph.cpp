@@ -545,10 +545,9 @@ auto RunTriangleFrameGraphIntegration() -> int {
         }
 
         duct::frame_graph::FrameGraph graph;
-        graph.AddPass({
-            .name = "triangle",
-            .type = duct::frame_graph::PassType::Graphics,
-            .execute = [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
+        auto passResult = graph.GetBuilder().BeginPass(
+            "triangle", duct::frame_graph::PassType::Graphics,
+            [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
                 duct::rhi::RenderingInfo renderingInfo;
                 renderingInfo.colorAttachment.format = swapchainFormat;
                 renderingInfo.colorAttachment.clearColor = {0.1f, 0.1f, 0.1f, 1.0f};
@@ -584,8 +583,13 @@ auto RunTriangleFrameGraphIntegration() -> int {
                     return drawResult;
 
                 return ctx.commandList.EndRendering();
-            },
-        });
+            });
+        if (passResult.IsErr()) {
+            PrintResultError("FrameGraphBuilder::BeginPass", passResult);
+            device->AbortFrame();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
 
         auto compileResult = graph.Compile();
         if (compileResult.IsErr()) {

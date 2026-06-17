@@ -680,10 +680,9 @@ auto RunTexturedQuadIntegration() -> int {
         }
 
         duct::frame_graph::FrameGraph graph;
-        graph.AddPass({
-            .name = "textured_quad",
-            .type = duct::frame_graph::PassType::Graphics,
-            .execute = [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
+        auto passResult = graph.GetBuilder().BeginPass(
+            "textured_quad", duct::frame_graph::PassType::Graphics,
+            [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
                 duct::rhi::RenderingInfo renderingInfo{};
                 renderingInfo.colorAttachment.format = swapchainFormat;
                 renderingInfo.colorAttachment.clearColor = {0.1f, 0.1f, 0.1f, 1.0f};
@@ -724,8 +723,13 @@ auto RunTexturedQuadIntegration() -> int {
                     return drawResult;
 
                 return ctx.commandList.EndRendering();
-            },
-        });
+            });
+        if (passResult.IsErr()) {
+            PrintResultError("FrameGraphBuilder::BeginPass", passResult);
+            device->AbortFrame();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
 
         auto compileResult = graph.Compile();
         if (compileResult.IsErr()) {
@@ -1109,10 +1113,9 @@ auto RunGpuRetirementIntegration() -> int {
         }
 
         duct::frame_graph::FrameGraph graph;
-        graph.AddPass({
-            .name = "retirement_textured_quad",
-            .type = duct::frame_graph::PassType::Graphics,
-            .execute = [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
+        auto passResult = graph.GetBuilder().BeginPass(
+            "retirement_textured_quad", duct::frame_graph::PassType::Graphics,
+            [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
                 duct::rhi::RenderingInfo renderingInfo{};
                 renderingInfo.colorAttachment.format = swapchainFormat;
                 renderingInfo.colorAttachment.clearColor = {0.1f, 0.1f, 0.1f, 1.0f};
@@ -1160,8 +1163,11 @@ auto RunGpuRetirementIntegration() -> int {
                 }
 
                 return ctx.commandList.EndRendering();
-            },
-        });
+            });
+        if (passResult.IsErr()) {
+            device->AbortFrame();
+            return passResult;
+        }
 
         auto compileResult = graph.Compile();
         if (compileResult.IsErr()) {

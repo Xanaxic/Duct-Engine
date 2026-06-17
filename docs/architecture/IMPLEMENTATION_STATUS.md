@@ -1,6 +1,6 @@
 # Implementation Status Matrix
 
-> 更新日期：2026-06-16
+> 更新日期：2026-06-17
 > 本文件是"设计意图 ↔ 当前实现 ↔ 已知偏差"的中央登记处。
 > 各架构文档的正文保持不变（设计意图 / 未来方向）；当前实现状态和偏差统一在此维护。
 
@@ -19,7 +19,7 @@
 
 | 子系统 | 设计文档 | 状态 | 主要 as-built 偏差 / 已知限制 |
 |--------|----------|------|-------------------------------|
-| Frame Graph | `docs/architecture/01-core/03a-rendering-rhi.md` | 🟡 骨架 | 按声明顺序执行，无自动 barrier 插入、无资源 aliasing、无 pass 剔除。`Compile()` 只做名称/依赖校验（`engine/rendering/frame_graph/frame_graph.cpp:82`）；`Execute()` 顺序遍历 passes（`:147-188`）。 |
+| Frame Graph | `docs/architecture/01-core/03a-rendering-rhi.md` | 🟡 v0 compile plan | Builder-only pass 注册已落地，`AddPass(PassDesc)` legacy path 已删除。`Compile()` 构建 backend-neutral `FrameGraphCompilePlan`，`GetCompilePlan()` 提供 compile 后查询并在 mutation 后失效；builder mutation API 返回显式 `Result<void>`，不再 silent no-op。仍按声明顺序执行，无自动 barrier 插入、无资源 aliasing、无 pass 剔除。 |
 | Resource Loading | `docs/architecture/02-systems/06-resource.md` | 🟡 部分 | 同步加载为主；`ResourceLoadState` 状态机已实现（`engine/resource/resource_load_status.h:12`），但 `WaitingForGpuUpload` 状态尚未真正异步化。无热重载、无依赖卸载追踪（`engine/resource/resource_load_queue.h:25-27` 注释已说明）。 |
 | Vulkan 同步 | `docs/architecture/01-core/03a-rendering-rhi.md` | 🟡 部分 | Dynamic Rendering 已用（`engine/rendering/vulkan/vk_command_list.cpp:235`）。**Synchronization2 已迁移（batch 3）**：4 处 submit 已改为 `vkQueueSubmit2`（`engine/rendering/vulkan/vk_device.cpp:591`、`:717`、`:1372`、`:1588`）；barrier 已改为 `vkCmdPipelineBarrier2` + `VkImageMemoryBarrier2`（`vk_sync.h:60-67`；`vk_command_list.cpp:75-80`；`vk_device.cpp:547-554`、`:1520-1526`、`:1552-1559`）。Timeline 信号量未实现（未来方向）。 |
 | 描述符管理 | `docs/architecture/01-core/03a-rendering-rhi.md` | 🟡 v0 | `VulkanDescriptorPoolManager` 已将显式 descriptor set 分配改为有上限的 growable pools：默认每池 64 sets / 64 UBO / 64 sampler，默认最多 8 池；达到总预算后返回带 pools/per-pool 预算的 `DescriptorPoolExhausted`。无 per-frame reset、global/transient pool、bindless table 或 shader reflection layout。 |
@@ -48,7 +48,7 @@
 4. **Descriptor 分配仍是 explicit-set v0**：C1 已提供有上限的 growable pools 和预算诊断，但仍无 per-frame reset、global/transient pool、bindless table、update-after-bind 或 shader reflection layout。
 5. **GPU 上传立即同步**：每次 copy 都 submit + wait，无 staging ring。属 DEFER（未来方向）。
 6. **资源加载同步**：无异步加载、无热重载、无依赖卸载追踪。属 DEFER（未来方向）。
-7. **Frame Graph 无图编译器**：无自动 barrier、无 aliasing、无 pass 剔除。属 DEFER（未来方向）。
+7. **Frame Graph compile plan 仍非完整图编译器**：C2 已落地显式 compile plan、builder-only API 和 mutation 错误；仍无自动 barrier、无 aliasing、无 pass 剔除。属 DEFER（未来方向）。
 8. **Depth attachment v0 限制**：depth 仅用于 attachment（`DepthStencilAttachment` usage），不支持 sampling（`ShaderRead`）、depth pre-pass、shadow maps、stencil、reverse-Z、MSAA depth 或 FrameGraph 管理的 depth 分配。这些均为有意推迟的未来方向。
 9. **Simulation execution domain 已落地**：`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、`ecs::SimulationDomain` 均已实现；`game_loop.cpp` fixed-step 循环通过 `SimulationDomain::Step(fixedDt,tick)` 驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 端到端测试验证 Transform → LocalToWorld 传播。后续 physics/gameplay/networking N2 simulation systems 须通过 `SimulationDomain::RegisterSystem` 注册。
 10. **Editor 写回与保存是 v0 闭环**：Inspector 已能通过 reflected mutable accessor 写回 ECS，Transform 写回会重新标记 dirty，File -> Save 在 project mode 下写 `Project.defaultScene` 相对 content root 的场景；无 project 时显式失败，不再静默写仓库固定路径。仍未实现 Undo/Redo、Open/SaveAs/file picker、多场景 tab、Gizmo、Asset Browser 和 editor world。

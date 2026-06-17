@@ -252,10 +252,9 @@ auto TriangleRenderPath::Tick(EngineContext&) -> Result<void> {
 }
 
 auto TriangleRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
-    context.frameGraph.AddPass({
-        .name = "triangle",
-        .type = frame_graph::PassType::Graphics,
-        .execute = [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+    auto passResult = context.frameGraph.GetBuilder().BeginPass(
+        "triangle", frame_graph::PassType::Graphics,
+        [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
                 return Result<void>::Err(swapchainResult.GetError(),
@@ -302,8 +301,10 @@ auto TriangleRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Res
                 return drawResult;
 
             return ctx.commandList.EndRendering();
-        },
-    });
+        });
+    if (passResult.IsErr()) {
+        return passResult;
+    }
     return Result<void>::Ok();
 }
 

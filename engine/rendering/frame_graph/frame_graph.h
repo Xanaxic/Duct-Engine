@@ -1,13 +1,11 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
-#include "engine/rendering/rhi/rhi_resource_desc.h"
-#include "engine/rendering/rhi/rhi_types.h"
 
-#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -18,31 +16,6 @@ class RHICommandList;
 } // namespace duct::rhi
 
 namespace duct::frame_graph {
-
-// Pass type for documentation/logging purposes.
-enum class PassType : std::uint8_t {
-    Graphics,
-    Compute,
-    Copy,
-};
-
-// Handle returned by AddPass — identifies a pass for future reference.
-using PassHandle = std::uint32_t;
-
-// Invalid pass handle.
-constexpr PassHandle kInvalidPassHandle = 0xFFFFFFFF;
-
-// Resource handle for Frame Graph resources.
-using ResourceHandle = std::uint32_t;
-constexpr ResourceHandle kInvalidResourceHandle = 0xFFFFFFFF;
-
-// Frame Graph texture descriptor.
-struct FrameGraphTextureDesc {
-    std::uint32_t width = 0;
-    std::uint32_t height = 0;
-    rhi::Format format = rhi::Format::Undefined;
-    const char* debugName = nullptr;
-};
 
 // Execution context passed to each pass callback.
 struct ExecuteContext {
@@ -57,22 +30,22 @@ using ExecuteCallback = std::function<Result<void>(ExecuteContext& ctx)>;
 
 class FrameGraphBuilder {
   public:
-    // Create a transient texture resource.
-    // Current: resource is declared but not yet allocated (allocation is a no-op in v0).
-    // Planned: full transient allocation with aliasing support.
+    // Create a transient texture declaration. C2 validates the descriptor and lifetime metadata;
+    // physical allocation remains future FrameGraph/GPU allocator work.
     auto CreateTexture(const FrameGraphTextureDesc& desc) -> ResourceHandle;
 
     // Import the swapchain backbuffer as an external resource.
     auto ImportBackbuffer(const char* name) -> ResourceHandle;
 
     // Declare that a pass reads from a resource in the given state.
-    void Read(ResourceHandle resource, rhi::ResourceState state);
+    [[nodiscard]] auto Read(ResourceHandle resource, rhi::ResourceState state) -> Result<void>;
 
     // Declare that a pass writes to a resource in the given state.
-    void Write(ResourceHandle resource, rhi::ResourceState state);
+    [[nodiscard]] auto Write(ResourceHandle resource, rhi::ResourceState state) -> Result<void>;
 
     // Set the color attachment for the current pass.
-    void SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp, rhi::StoreOp storeOp);
+    [[nodiscard]] auto SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
+                                          rhi::StoreOp storeOp) -> Result<void>;
 
     // ── Internal: query declarations after building ────────────
     struct PassDeclaration {
@@ -93,37 +66,42 @@ class FrameGraphBuilder {
         rhi::StoreOp colorStoreOp = rhi::StoreOp::Store;
     };
 
-    void BeginPass(const std::string& name, PassType type, ExecuteCallback execute);
-    auto GetDeclarations() const -> const std::vector<PassDeclaration>& { return passes_; }
+    [[nodiscard]] auto BeginPass(const std::string& name, PassType type, ExecuteCallback execute)
+        -> Result<void>;
+    auto GetDeclarations() const -> const std::vector<PassDeclaration>& { return declarations_; }
+    auto GetTextures() const -> const std::vector<FrameGraphTextureDesc>& { return textures_; }
+    [[nodiscard]] bool HasImportedBackbuffer() const noexcept {
+        return backbufferHandle_ == 0;
+    }
+    [[nodiscard]] const std::string& GetBackbufferName() const noexcept {
+        return backbufferName_;
+    }
     [[nodiscard]] auto GetMutationGeneration() const noexcept -> std::uint64_t {
         return mutationGeneration_;
     }
     void Reset();
 
   private:
+    [[nodiscard]] auto ValidateResourceHandle(ResourceHandle resource,
+                                              const char* accessKind) const -> Result<void>;
+    [[nodiscard]] auto ValidateAccess(ResourceHandle resource, rhi::ResourceState state,
+                                      const char* accessKind) const -> Result<void>;
+    [[nodiscard]] auto ValidateNoPassConflict(const PassDeclaration& pass,
+                                              ResourceHandle resource,
+                                              const char* accessKind) const -> Result<void>;
     void Touch() noexcept { ++mutationGeneration_; }
 
-    std::vector<PassDeclaration> passes_;
+    std::vector<PassDeclaration> declarations_;
     std::vector<FrameGraphTextureDesc> textures_;
     ResourceHandle backbufferHandle_ = kInvalidResourceHandle;
     std::string backbufferName_;
     std::uint64_t mutationGeneration_ = 0;
 };
 
-// ── PassDesc (kept simple for v0 AddPass compatibility) ──────────
-
-struct PassDesc {
-    std::string name;
-    PassType type = PassType::Graphics;
-    ExecuteCallback execute{};
-};
-
 // ── FrameGraph ───────────────────────────────────────────────────
 
-// Minimal Frame Graph (current implementation).
-// Passes execute in declaration order; no automatic barrier insertion,
-// no resource aliasing, no dead-pass culling.
-// Planned: resource declarations, ExecuteContext, and compile-time graph optimization.
+// FrameGraph compiles builder declarations into an explicit, queryable plan.
+// C2 keeps declaration-order execution and does not generate barriers or allocate resources yet.
 class FrameGraph {
   public:
     FrameGraph() = default;
@@ -134,10 +112,6 @@ class FrameGraph {
     FrameGraph(FrameGraph&&) = default;
     auto operator=(FrameGraph&&) -> FrameGraph& = default;
 
-    // Add a pass. Returns a PassHandle for future reference.
-    // Passes execute in the order they were added.
-    auto AddPass(PassDesc desc) -> PassHandle;
-
     // Access the builder for resource declarations (use during setup).
     [[nodiscard]] auto GetBuilder() -> FrameGraphBuilder& { return builder_; }
     [[nodiscard]] auto GetBuilder() const -> const FrameGraphBuilder& { return builder_; }
@@ -145,6 +119,9 @@ class FrameGraph {
     // Validate all passes. Returns Err if any pass name is empty or duplicated,
     // or if resource handles are invalid.
     auto Compile() -> Result<void>;
+
+    [[nodiscard]] auto GetCompilePlan() const
+        -> Result<std::reference_wrapper<const FrameGraphCompilePlan>>;
 
     // Execute all passes in order. Stops at the first pass that returns Err.
     // The error message includes the pass name.
@@ -155,8 +132,8 @@ class FrameGraph {
     void Reset();
 
   private:
-    std::vector<PassDesc> passes_;
     FrameGraphBuilder builder_;
+    FrameGraphCompilePlan compilePlan_;
     bool compiled_ = false;
     std::uint64_t compiledBuilderGeneration_ = 0;
 };

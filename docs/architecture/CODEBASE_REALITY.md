@@ -1,6 +1,6 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
-> 生成日期：2026-06-16
+> 生成日期：2026-06-17
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让维护者和 agent 一眼看清"现在到底有什么、什么是真的、什么仍只是设计"。
 > 与 `MAP.md`（给 AI 的依赖图）不同，本文件是人读的当前事实快照。
@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前仓库已有 **49,850 LOC / 369 个 engine `.h/.cpp` 文件**，`engine/` 下有 **23 个真实
+当前仓库已有 **50,434 LOC / 373 个 engine `.h/.cpp` 文件**，`engine/` 下有 **23 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、Project manifest seam、
@@ -76,7 +76,7 @@ L3  ECS/序列化
 
 L2 渲染 RHI
      🟢 rhi(1346)             🟢 vulkan backend(6986)
-     🟡 frame-graph(362)
+     🟡 frame-graph(673)
 
 L1 核心地基
      🟢 core(16201)           🟡 jobs(1317)
@@ -109,7 +109,7 @@ L0 平台
 | **networking** | 🔵 | 547 | `unit/networking` | wire-scoped runtime id、PacketWriter/Reader 小端 codec、single-endpoint loopback transport、`PropertyHints::Replicated` | 无 socket、session、RPC、prediction、interest management；replication pilot 独立在 `duct_replication` |
 | **replication** | 🟡 pilot | 1662 | `unit/replication` + `integration/replication` | reflection-driven schema、announce identity reconciliation、full snapshot encode/decode、capture/apply pure functions、SimulationDomain system 壳、loopback Transform host→client e2e | N2 pilot，不是完整 multiplayer stack；无 delta、spawn/despawn、real transport/session、prediction、authority/security policy |
 | **post-processing** | 🟡 v0 | 389 | `unit/rendering` | Reinhard tonemap pass、ViewportColor/editor path 使用 | 无 bloom、SSAO、TAA |
-| **frame-graph** | 🟡 v0 | 362 | `unit/rendering` | pass 注册、名称/依赖校验、顺序执行 | 无自动 barrier、aliasing、pass 剔除 |
+| **frame-graph** | 🟡 v0 | 673 | `unit/rendering` | builder-only pass 注册、显式 compile plan、基础资源声明校验、顺序执行 | 无自动 barrier、aliasing、pass 剔除 |
 | **gpu-resource-bridge** | 🟡 v0 | 305 | `unit/rendering` | CPU resource 到 GPU resource 的 typed bridge 基础 | 功能有限，依赖后续 GPU upload/resource async |
 | **camera** | 🟡 v0 | 313 | `unit/camera` | CameraComponent、ProjectionType enum reflection、CameraSystem、editor mutable accessor 注册 | 无 camera stack、render target binding、viewport policy |
 | **gpu-upload** | 🟡 v0 | 298 | `unit/rendering` | CPU->GPU buffer/texture upload glue | 同步上传；无 staging ring |
@@ -156,7 +156,7 @@ L0 平台
 | **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 mutable registry + PropertyInfo::SetRawValue 写回 ECS；Transform 写回标 dirty；project mode 下 File -> Save 使用 `Project.defaultScene` 相对 content root 写出；无 project 时显式失败 | 推进 Undo/Redo、Gizmo、多场景、file picker/Open/SaveAs 前需扩展为命令/场景资产管理模型 |
 | **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` 和 editor defaultScene save | 需要 project manager UI、模板、最近项目、运行时切换项目、per-project registry 隔离时 |
 | **Networking replication pilot** | 🟡 已实现 N2 pilot：reflection schema + announce + full snapshot + SimulationDomain system 壳，经 loopback 验证 Transform host→client 和 skip announce 负向路径 | 需要真实多人功能时补 delta、spawn/despawn、transport/session、prediction/reconciliation、interest management、authority/security policy |
-| **Frame Graph 图编译器** | 仍按顺序执行 | 需要自动 barrier、transient aliasing、多 pass 剔除时 |
+| **Frame Graph 图编译器** | 已有显式 compile plan 和 builder-only API，但仍按声明顺序执行 | 需要自动 barrier、transient aliasing、多 pass 剔除时 |
 | **GPU memory / descriptor scaling** | Vulkan backend 的 explicit descriptor pools 已支持有上限增长；upload path 与 GPU memory allocation 仍 v0 | 大量资源、bindless、streaming、residency 出现时 |
 | **Save/Prefab 上层格式** | SceneSerializer v4 和 SceneEntityId 已落地 | 需要 prefab override、save delta、runtime dynamic entity persistence 时 |
 
@@ -164,8 +164,8 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**50,117 LOC**，**371** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**55,448 LOC**，**397** 个 `.h/.cpp` 文件。
+- `engine/` 自写代码：**50,434 LOC**，**373** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**55,766 LOC**，**399** 个 `.h/.cpp` 文件。
 - `engine/` 静态库 target：**23** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。

@@ -399,10 +399,9 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     // frameSlot is queried inside the execute callback because that is the
     // correct time (the callback runs in the same frame as the BeginFrame that
     // advanced the slot, but after the graph has been built).
-    context.frameGraph.AddPass(frame_graph::PassDesc{
-        .name = "editor_swapchain",
-        .type = frame_graph::PassType::Graphics,
-        .execute = [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+    auto passResult = context.frameGraph.GetBuilder().BeginPass(
+        "editor_swapchain", frame_graph::PassType::Graphics,
+        [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
             // Query swapchain dimensions and format.
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
@@ -463,8 +462,10 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
             }
 
             return ctx.commandList.EndRendering();
-        },
-    });
+        });
+    if (passResult.IsErr()) {
+        return passResult;
+    }
 
     return Result<void>::Ok();
 }

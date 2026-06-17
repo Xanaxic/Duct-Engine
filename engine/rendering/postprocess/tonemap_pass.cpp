@@ -240,10 +240,9 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             "AddTonemapPass: tonemap output format does not match resource pipeline format");
     }
 
-    graph.AddPass(frame_graph::PassDesc{
-        .name = "tonemap",
-        .type = frame_graph::PassType::Graphics,
-        .execute = [&resources, desc](frame_graph::ExecuteContext& ctx) -> Result<void> {
+    auto passResult = graph.GetBuilder().BeginPass(
+        "tonemap", frame_graph::PassType::Graphics,
+        [&resources, desc](frame_graph::ExecuteContext& ctx) -> Result<void> {
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.format = desc.ldrOutput.format;
             renderingInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
@@ -310,8 +309,11 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                 return failInPass(drawResult);
             }
             return ctx.commandList.EndRendering();
-        },
-    });
+        });
+    if (passResult.IsErr()) {
+        return Result<PostProcessImage>::Err(passResult.GetError(),
+                                             std::string(passResult.GetMessage()));
+    }
 
     return Result<PostProcessImage>::Ok(desc.ldrOutput);
 }

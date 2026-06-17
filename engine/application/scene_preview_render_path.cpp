@@ -1140,10 +1140,9 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
 }
 
 auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
-    context.frameGraph.AddPass({
-        .name = "scene_color",
-        .type = frame_graph::PassType::Graphics,
-        .execute = [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+    auto scenePassResult = context.frameGraph.GetBuilder().BeginPass(
+        "scene_color", frame_graph::PassType::Graphics,
+        [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
             const auto renderWidth = impl_->sceneColorWidth;
             const auto renderHeight = impl_->sceneColorHeight;
 
@@ -1218,8 +1217,10 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
             }
 
             return ctx.commandList.EndRendering();
-        },
-    });
+        });
+    if (scenePassResult.IsErr()) {
+        return scenePassResult;
+    }
 
     postprocess::TonemapPassDesc tonemapDesc;
     tonemapDesc.hdrInput = postprocess::PostProcessImage{
