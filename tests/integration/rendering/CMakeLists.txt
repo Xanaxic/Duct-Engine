@@ -129,3 +129,34 @@ duct_add_gtest(duct_test_textured_material_draw
 target_compile_definitions(duct_test_textured_material_draw PRIVATE
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
 )
+
+# Real-content rendering e2e: import a downloaded glTF model through the asset
+# importer, round-trip it as .ductmesh, and render it on a real GPU. The sample
+# assets are optional (DUCT_FETCH_TEST_ASSETS); the test skips cleanly at runtime
+# when the model file is absent, so the path is defined unconditionally.
+duct_add_gtest(duct_test_gpu_real_model_e2e
+    SOURCES test_gpu_real_model_e2e.cpp
+    LIBS
+    duct_core
+    duct_platform
+    SDL3::SDL3
+    duct_rhi
+    duct_rhi_vulkan
+    duct_gpu_bridge
+    duct_resource
+    duct_gpu_upload
+    duct_ecs
+    duct_scene
+    duct_scene_renderer
+    duct_camera
+    duct_asset_importer_core
+    duct_test_shared
+    LABELS "integration;vulkan;gpu;window;importer"
+    PROPERTIES
+    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+)
+
+target_compile_definitions(duct_test_gpu_real_model_e2e PRIVATE
+    DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+)

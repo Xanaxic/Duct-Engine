@@ -457,8 +457,7 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     {
         auto& transform = cameraTransformResult.Unwrap().get();
         transform.position = math::float3{0.0F, 0.0F, 5.0F};
-        transform.rotation = math::LookRotation(math::float3{0.0F, 0.0F, -1.0F},
-                                                math::float3{0.0F, 1.0F, 0.0F});
+        transform.rotation = math::Quat::Identity();
     }
     auto& camera = impl.world->AddComponent<camera::CameraComponent>(cameraEntity).Unwrap().get();
     camera.projection = camera::ProjectionType::Perspective;

@@ -11,3 +11,35 @@ To fetch the optional Khronos glTF sample assets:
 
 Assets are downloaded to `${CMAKE_BINARY_DIR}/test_data/gltf_samples/` and are not committed to the repository. Tests that use these assets must skip cleanly when the directory is absent.
 Manifest entries are pinned to an upstream commit and verified with SHA-256 when a hash is provided.
+
+## Consumers
+
+`duct_test_gpu_real_model_e2e` (`tests/integration/rendering/`) is the first real-content
+rendering test: it imports `DamagedHelmet.glb` in-process through `duct_asset_importer_core`,
+round-trips it as `.ductmesh` via `ResourceRegistry`, uploads to a real Vulkan GPU, verifies
+`SceneRenderer` draw commands and frame metrics, then presents the model to the swapchain. It
+requires both a GPU (`-DDUCT_ENABLE_GPU_TESTS=ON`) and the fetched assets, and skips cleanly when
+either is missing.
+
+```powershell
+# One-time: configure with GPU tests + asset fetch, then download the samples
+.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg -DDUCT_ENABLE_GPU_TESTS=ON -DDUCT_FETCH_TEST_ASSETS=ON
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_fetch_gltf_samples
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target duct_test_gpu_real_model_e2e
+.\tools\with_msvc_env.ps1 ctest --preset debug --output-on-failure -R duct_test_gpu_real_model_e2e
+```
+
+For manual visual inspection, run the executable directly and keep the window open:
+
+```powershell
+$env:DUCT_REAL_MODEL_HOLD_MS='15000'
+.\build\debug-nmake-gpu\tests\integration\rendering\duct_test_gpu_real_model_e2e.exe
+Remove-Item Env:DUCT_REAL_MODEL_HOLD_MS
+```
+
+The test currently validates geometry and presentation only. The Helmet renders with fallback
+material data; full glTF material/texture import e2e assertions are a later phase.
+
+The default runtime config (`config/engine.toml`) uses `rendering.mode = "clear"` by design. That
+mode only validates the window/RHI clear path. Use `mode = "scene"` for the built-in preview scene,
+or the real-model test above for the DamagedHelmet visual path.

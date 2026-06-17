@@ -24,6 +24,8 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/render_visibility.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
@@ -246,6 +248,18 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
     return duct::Result<void>::Ok();
 }
 
+[[nodiscard]] auto CountVisibleRenderableEntities(duct::ecs::World& world) -> std::uint32_t {
+    std::uint32_t visibleCount = 0;
+    world.ForEachEntityWith<duct::scene::MeshRenderer, duct::scene::RenderVisibility>(
+        [&](duct::ecs::EntityHandle, const duct::scene::MeshRenderer& meshRenderer,
+            const duct::scene::RenderVisibility& visibility) {
+            if (meshRenderer.visible && visibility.visibleThisFrame) {
+                ++visibleCount;
+            }
+        });
+    return visibleCount;
+}
+
 } // namespace
 
 auto RunSceneRendererIntegration() -> int {
@@ -405,6 +419,15 @@ auto RunSceneRendererIntegration() -> int {
         auto tickResult = scenePath->Tick(context);
         if (tickResult.IsErr()) {
             PrintResultError("ScenePreviewRenderPath::Tick", tickResult);
+            device->AbortFrame();
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        const auto visibleRenderableCount = CountVisibleRenderableEntities(world);
+        if (visibleRenderableCount != 1) {
+            std::printf("[FAIL] Scene preview expected 1 visible renderable after Tick, got %u\n",
+                        visibleRenderableCount);
             device->AbortFrame();
             scenePath.reset();
             (void)duct::log::Shutdown();

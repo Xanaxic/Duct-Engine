@@ -13,6 +13,9 @@ resizable = true
 high_dpi = true
 
 [rendering]
+# Default is clear-only so startup validates the window/RHI path without requiring scene resources.
+# Use mode = "scene" for the built-in preview scene; use duct_test_gpu_real_model_e2e for
+# the DamagedHelmet real-content visual test.
 mode = "clear" # clear | triangle | textured_quad | scene
 shader_dir = "shaders"
 clear_color = [0.05, 0.08, 0.12, 1.0]

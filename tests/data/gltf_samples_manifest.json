@@ -6,6 +6,11 @@
       "name": "Box",
       "path": "Models/Box/glTF-Binary/Box.glb",
       "sha256": "ed52f7192b8311d700ac0ce80644e3852cd01537e4d62241b9acba023da3d54e"
+    },
+    {
+      "name": "DamagedHelmet",
+      "path": "Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb",
+      "sha256": "a1e3b04de97b11de564ce6e53b95f02954a297f0008183ac63a4f5974f6b32d8"
     }
   ]
 }
