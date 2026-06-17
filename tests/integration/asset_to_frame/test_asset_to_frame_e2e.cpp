@@ -325,7 +325,7 @@ void TestAssetToFrameCpuE2E() {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
 

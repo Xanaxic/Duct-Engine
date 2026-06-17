@@ -59,7 +59,7 @@ struct SceneRendererVisFixture {
     duct::scene_renderer::GpuMeshCache meshCache{device, *bridge};
     duct::scene_renderer::GpuTextureCache textureCache{device, *bridge};
     duct::scene_renderer::GpuMaterialCache materialCache{device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1)};
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1)};
 
     duct::ecs::EntityHandle entity;
 

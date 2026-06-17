@@ -56,7 +56,7 @@ struct RenderingDepthAttachment {
     float clearDepth = 1.0f;
     LoadOp loadOp = LoadOp::Clear;
     StoreOp storeOp = StoreOp::DontCare;
-    ResourceState finalState = ResourceState::DepthAttachment;
+    ResourceState finalState = ResourceState::DepthWrite;
 };
 
 // Rendering info passed to BeginRendering.

@@ -16,7 +16,7 @@
 //     Float32x2, col Float32x4); ImDrawIdx (16-bit) is widened to uint32.  This
 //     keeps us on RHI's currently-supported float vertex formats / 32-bit
 //     indices without extending VertexFormat or IndexType in E1.
-//   - Per draw command: SetScissor + BindDescriptorSet (resolved through the
+//   - Per draw command: SetScissor + SetBindGroup (resolved through the
 //     texture registry for the current frame slot) + PushConstants
 //     (scale + translate) + DrawIndexed.
 
@@ -50,9 +50,9 @@ class ImGuiRhiRenderer {
     auto operator=(ImGuiRhiRenderer&&) -> ImGuiRhiRenderer& = delete;
 
     // Create the pipeline (shaders loaded from `shaderDir`/imgui/*.spv), pipeline
-    // layout (one combined-image-sampler descriptor set + push constants), and
+    // layout (one combined-image-sampler bind group + push constants), and
     // the per-frame-slot buffer slots.  `registry` must already be initialized
-    // and supplies the shared descriptor layout; `colorFormat` is the target
+    // and supplies the shared bind group layout; `colorFormat` is the target
     // attachment format.  `framesInFlight` fixes the number of buffer slots.
     [[nodiscard]] auto Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& registry,
                                   const std::string& shaderDir, rhi::Format colorFormat,
@@ -60,7 +60,7 @@ class ImGuiRhiRenderer {
 
     // Record ImGui draw data into `commandList` (which must already be inside a
     // BeginRendering scope).  `frameSlot` selects this frame's buffers; the
-    // texture registry resolves each ImTextureID's descriptor set for the same
+    // texture registry resolves each ImTextureID's bind group for the same
     // slot.  Repacks vertices/indices into the current slot's buffers, growing
     // them if needed (growth replaces only the current safe slot's allocation).
     [[nodiscard]] auto Render(rhi::RHICommandList& commandList, const ImDrawData* drawData,

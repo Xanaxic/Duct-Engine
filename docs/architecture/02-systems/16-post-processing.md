@@ -60,10 +60,10 @@ standards:
     editor render path 走此路径，把 tonemap 写到 LDR `ViewportColor`(`R8G8B8A8_UNorm`,
     `ColorAttachment | Sampled`) 中间纹理，供后续唯一的 swapchain pass 在面板内采样合成。
     UI 永远不直接采样未 tonemap 的 HDR `SceneColor`。
-- `TonemapPassResources` 持有 shader modules、descriptor layout/set、sampler、pipeline layout
+- `TonemapPassResources` 持有 shader modules、bind group layout/group、sampler、pipeline layout
   和 pipeline；其 `outputFormat` 必须与 `ldrOutput.format` 匹配（swapchain format 或
   `ViewportColor` format）。创建/销毁由调用方显式管理；输入 texture descriptor 必须在 pass
-  注册/执行前绑定，pass 执行时只录制 rendering、push exposure、bind descriptor set 和 draw。
+  注册/执行前绑定，pass 执行时只录制 rendering、push exposure、set bind group 和 draw。
 - v0 不提供 bloom/TAA/SSR/DOF、post-process volume、Frame Graph transient allocation 或
   自动资源别名化；这些仍是后续目标能力。
 

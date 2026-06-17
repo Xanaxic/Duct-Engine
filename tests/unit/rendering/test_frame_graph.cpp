@@ -33,7 +33,7 @@ class MockCommandList final : public duct::rhi::RHICommandList {
     auto SetVertexBuffer(duct::rhi::BufferHandle, std::uint64_t) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
-    auto BindDescriptorSet(std::uint32_t, duct::rhi::PipelineHandle, duct::rhi::DescriptorSetHandle)
+    auto SetBindGroup(std::uint32_t, duct::rhi::PipelineHandle, duct::rhi::BindGroupHandle)
         -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
@@ -319,7 +319,7 @@ TEST(FrameGraph, ImportedBackbufferCanBeReferencedByPlan) {
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
               duct::frame_graph::FrameGraphResourceKind::ImportedBackbuffer);
     ASSERT_EQ(plan.Unwrap().get().passes.size(), 1U);
-    EXPECT_TRUE(plan.Unwrap().get().passes[0].hasColorAttachment);
+    EXPECT_EQ(duct::frame_graph::GetColorAttachments(plan.Unwrap().get().passes[0]).size(), 1U);
 }
 
 TEST(FrameGraph, ImportedTextureCanBeReferencedByPlan) {
@@ -365,8 +365,11 @@ TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
 
     ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
     ASSERT_EQ(plan.Unwrap().get().passes.size(), 1U);
-    EXPECT_TRUE(plan.Unwrap().get().passes[0].hasDepthAttachment);
-    EXPECT_EQ(plan.Unwrap().get().passes[0].depthAttachment.resource, depth);
+    const auto& uses = plan.Unwrap().get().passes[0].uses;
+    ASSERT_EQ(uses.size(), 1U);
+    EXPECT_EQ(uses[0].kind, duct::frame_graph::FrameGraphUseKind::DepthAttachment);
+    EXPECT_EQ(uses[0].resource, depth);
+    EXPECT_EQ(uses[0].state, duct::rhi::ResourceState::DepthWrite);
     EXPECT_EQ(plan.Unwrap().get().resources[0].firstWriterPassIndex, 0U);
 }
 
@@ -386,8 +389,9 @@ TEST(FrameGraph, TextureReadAccessAppearsInCompilePlan) {
     EXPECT_EQ(plan.Unwrap().get().resources[0].handle, texture);
     EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
               duct::frame_graph::FrameGraphResourceKind::TransientTexture);
-    ASSERT_EQ(plan.Unwrap().get().passes[0].reads.size(), 1U);
-    EXPECT_EQ(plan.Unwrap().get().passes[0].reads[0].resource, texture);
+    const auto reads = duct::frame_graph::GetReads(plan.Unwrap().get().passes[0]);
+    ASSERT_EQ(reads.size(), 1U);
+    EXPECT_EQ(reads[0].resource, texture);
     EXPECT_EQ(plan.Unwrap().get().resources[0].lastReaderPassIndex, 0U);
 }
 

@@ -27,11 +27,11 @@ Batch C 把当前可运行的 v0 渲染基础设施推进到长期可承重形�
 
 | 领域 | 当前事实 |
 |---|---|
-| Descriptor | `engine/rendering/vulkan/vk_descriptor.cpp` 中 `VulkanDescriptorPool` 是单个 device-owned pool，固定 `64` UBO / sampler / set。`VulkanDevice::AllocateDescriptorSet()` 在 `vk_device.cpp` 中 lazy-create 单池。 |
-| RHI descriptor API | `engine/rendering/rhi/rhi_descriptor.h` 只有 `UniformBuffer` / `CombinedImageSampler`，`count > 1` 被 v0 validation 拒绝。 |
+| Descriptor | `engine/rendering/vulkan/vk_descriptor.cpp` 中 `VulkanDescriptorPool` 是单个 device-owned pool，固定 `64` UBO / sampler / set。`VulkanDevice::AllocateBindGroup()` 在 `vk_device.cpp` 中 lazy-create 单池。 |
+| RHI descriptor API | `engine/rendering/rhi/rhi_bind_group.h` 只有 `UniformBuffer` / `CombinedImageSampler`，`count > 1` 被 v0 validation 拒绝。 |
 | FrameGraph | `engine/rendering/frame_graph/frame_graph.h/.cpp` 支持 pass 注册、资源声明、名称/空 callback 校验和顺序执行；无 compile plan、自动 barrier、dead-pass culling 或 aliasing。 |
 | GPU memory | `engine/rendering/vulkan/vk_buffer.h` 和 `vk_texture.h` 明确仍用 raw `vkAllocateMemory`；`docs/architecture/01-core/03g-gpu-memory.md` 定义了 VMA/预算/retirement 的计划合约。 |
-| SceneRenderer | `engine/rendering/scene_renderer/scene_renderer.cpp` 逐实体生成 `DrawCommand`；`GpuMaterialCache` 每 material entry 分配 descriptor set；CPU culling 已有 `CullingSystem` + `RenderVisibility`。 |
+| SceneRenderer | `engine/rendering/scene_renderer/scene_renderer.cpp` 逐实体生成 `DrawCommand`；`GpuMaterialCache` 每 material entry 分配 bind group；CPU culling 已有 `CullingSystem` + `RenderVisibility`。 |
 | 现有架构文档 | `03a-rendering-rhi.md` 是 RHI/FrameGraph 总览；`03e-descriptor-bindless.md`、`03g-gpu-memory.md`、`03h-frame-resources-sync.md` 已把 descriptor、memory、sync 计划边界拆开。 |
 
 ## 拆分顺序

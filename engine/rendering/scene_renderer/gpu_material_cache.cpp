@@ -4,7 +4,7 @@
 
 #include "engine/core/log/log.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/resource/resource_types/material_resource.h"
@@ -43,8 +43,8 @@ auto WarnIfBudgetExceeded(std::size_t previousBytes, std::size_t residentBytes,
 } // namespace
 
 GpuMaterialCache::GpuMaterialCache(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge,
-                                   rhi::DescriptorLayoutHandle materialDescriptorLayout)
-    : device_(&device), bridge_(&bridge), materialDescriptorLayout_(materialDescriptorLayout) {}
+                                   rhi::BindGroupLayoutHandle materialBindGroupLayout)
+    : device_(&device), bridge_(&bridge), materialBindGroupLayout_(materialBindGroupLayout) {}
 
 GpuMaterialCache::~GpuMaterialCache() {
     DestroyAll();
@@ -54,7 +54,7 @@ auto GpuMaterialCache::CreateEntry(const resource::MaterialResource& material,
                                    const GpuTextureEntry& albedoTexture,
                                    const GpuTextureEntry& normalTexture,
                                    const GpuTextureEntry& metallicRoughnessTexture,
-                                   const GpuTextureEntry& emissiveTexture)
+    const GpuTextureEntry& emissiveTexture)
     -> Result<GpuMaterialEntry> {
 
     GpuMaterialEntry entry;
@@ -98,73 +98,73 @@ auto GpuMaterialCache::CreateEntry(const resource::MaterialResource& material,
                                              std::string(uploadResult.GetMessage()));
     }
 
-    // Allocate descriptor set from the set=1 material descriptor layout.
-    auto dsResult = device_->AllocateDescriptorSet(materialDescriptorLayout_);
-    if (dsResult.IsErr()) {
+    // Allocate bind group from the group 1 material bind group layout.
+    auto bindGroupResult = device_->AllocateBindGroup(materialBindGroupLayout_);
+    if (bindGroupResult.IsErr()) {
         device_->DestroyBuffer(entry.materialUBO);
-        return Result<GpuMaterialEntry>::Err(dsResult.GetError(),
-                                             std::string(dsResult.GetMessage()));
+        return Result<GpuMaterialEntry>::Err(bindGroupResult.GetError(),
+                                             std::string(bindGroupResult.GetMessage()));
     }
-    entry.descriptorSet = std::move(dsResult).Unwrap();
+    entry.bindGroup = std::move(bindGroupResult).Unwrap();
 
     // Bind all material texture roles now; current shaders may still read only binding 1.
-    std::array<rhi::DescriptorWrite, 5> writes{{
-        rhi::DescriptorWrite{
-            .set = entry.descriptorSet,
+    std::array<rhi::BindGroupWrite, 5> writes{{
+        rhi::BindGroupWrite{
+            .bindGroup = entry.bindGroup,
             .binding = 0,
-            .type = rhi::DescriptorType::UniformBuffer,
+            .type = rhi::BindingType::UniformBuffer,
             .buffer =
-                rhi::DescriptorBufferInfo{
+                rhi::BufferBinding{
                     .buffer = entry.materialUBO,
                     .offset = 0,
                     .range = sizeof(MaterialUniforms),
                 },
         },
-        rhi::DescriptorWrite{
-            .set = entry.descriptorSet,
+        rhi::BindGroupWrite{
+            .bindGroup = entry.bindGroup,
             .binding = 1,
-            .type = rhi::DescriptorType::CombinedImageSampler,
+            .type = rhi::BindingType::CombinedImageSampler,
             .image =
-                rhi::DescriptorImageInfo{
+                rhi::CombinedImageSamplerBinding{
                     .texture = albedoTexture.texture,
                     .sampler = albedoTexture.sampler,
                 },
         },
-        rhi::DescriptorWrite{
-            .set = entry.descriptorSet,
+        rhi::BindGroupWrite{
+            .bindGroup = entry.bindGroup,
             .binding = 2,
-            .type = rhi::DescriptorType::CombinedImageSampler,
+            .type = rhi::BindingType::CombinedImageSampler,
             .image =
-                rhi::DescriptorImageInfo{
+                rhi::CombinedImageSamplerBinding{
                     .texture = normalTexture.texture,
                     .sampler = normalTexture.sampler,
                 },
         },
-        rhi::DescriptorWrite{
-            .set = entry.descriptorSet,
+        rhi::BindGroupWrite{
+            .bindGroup = entry.bindGroup,
             .binding = 3,
-            .type = rhi::DescriptorType::CombinedImageSampler,
+            .type = rhi::BindingType::CombinedImageSampler,
             .image =
-                rhi::DescriptorImageInfo{
+                rhi::CombinedImageSamplerBinding{
                     .texture = metallicRoughnessTexture.texture,
                     .sampler = metallicRoughnessTexture.sampler,
                 },
         },
-        rhi::DescriptorWrite{
-            .set = entry.descriptorSet,
+        rhi::BindGroupWrite{
+            .bindGroup = entry.bindGroup,
             .binding = 4,
-            .type = rhi::DescriptorType::CombinedImageSampler,
+            .type = rhi::BindingType::CombinedImageSampler,
             .image =
-                rhi::DescriptorImageInfo{
+                rhi::CombinedImageSamplerBinding{
                     .texture = emissiveTexture.texture,
                     .sampler = emissiveTexture.sampler,
                 },
         },
     }};
 
-    auto updateResult = device_->UpdateDescriptorSet(writes);
+    auto updateResult = device_->UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
-        device_->FreeDescriptorSet(entry.descriptorSet);
+        device_->FreeBindGroup(entry.bindGroup);
         device_->DestroyBuffer(entry.materialUBO);
         return Result<GpuMaterialEntry>::Err(updateResult.GetError(),
                                              std::string(updateResult.GetMessage()));
@@ -249,8 +249,8 @@ void GpuMaterialCache::DestroyAll() noexcept {
 
     // Destroy cached entries.
     for (auto& [handle, entry] : cache_) {
-        if (entry.descriptorSet.IsValid()) {
-            device_->FreeDescriptorSet(entry.descriptorSet);
+        if (entry.bindGroup.IsValid()) {
+            device_->FreeBindGroup(entry.bindGroup);
         }
         if (entry.materialUBO.IsValid()) {
             device_->DestroyBuffer(entry.materialUBO);
@@ -262,8 +262,8 @@ void GpuMaterialCache::DestroyAll() noexcept {
 
     // Destroy fallback entry.
     if (fallbackCreated_) {
-        if (fallbackEntry_.descriptorSet.IsValid()) {
-            device_->FreeDescriptorSet(fallbackEntry_.descriptorSet);
+        if (fallbackEntry_.bindGroup.IsValid()) {
+            device_->FreeBindGroup(fallbackEntry_.bindGroup);
         }
         if (fallbackEntry_.materialUBO.IsValid()) {
             device_->DestroyBuffer(fallbackEntry_.materialUBO);

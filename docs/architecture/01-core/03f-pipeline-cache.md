@@ -26,7 +26,7 @@ Pipeline cache 是 backend/runtime 内部性能缓存，不是资产数据库、
 ## 依赖
 
 - `03a-rendering-rhi.md` — 提供 shader module、pipeline layout、graphics pipeline 的 RHI-native 描述。
-- `03e-descriptor-bindless.md` — descriptor layout 与 push constant contract 会进入 pipeline layout key。
+- `03e-descriptor-bindless.md` — bind group layout 与 push constant contract 会进入 pipeline layout key。
 - `gpu-feature-profile.md` — device/driver/capability profile 决定 cache 兼容性。
 - `shaders/README.md` — 当前运行时只加载已提交 `.spv`，不要求 runtime shader compiler。
 
@@ -56,7 +56,7 @@ runtime handle 地址或 backend object。
 |----------|------|
 | shader bytecode hash | SPIR-V bytes 内容 hash；每个 stage 独立记录。 |
 | shader entry point | stage + entry name。 |
-| reflection layout hash | descriptor sets、bindings、array counts、push constants、stage visibility。 |
+| reflection layout hash | bind groups、bindings、array counts、push constants、stage visibility。 |
 | render target formats | color/depth/stencil attachment format、sample count、dynamic rendering contract。 |
 | fixed function state | topology、rasterization、depth/stencil、blend、multisample、vertex layout。 |
 | feature profile | mesh/vertex path、descriptor indexing mode、scalar layout 等 capability flags。 |
@@ -95,7 +95,7 @@ Pipeline cache 文件必须有独立 header：
 
 计划中，shader reflection 是 pipeline layout contract 的 owner：
 
-- descriptor layout 和 push constant ranges 由 reflection 生成或验证。
+- bind group layout 和 push constant ranges 由 reflection 生成或验证。
 - 手写 layout 只能作为 v0/test/sample 路径；进入 scene renderer 前必须被 reflection contract 替代。
 - reflection 输出也进入 pipeline key，避免 shader 修改后复用旧 pipeline layout。
 

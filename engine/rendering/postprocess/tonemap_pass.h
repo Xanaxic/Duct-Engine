@@ -21,8 +21,8 @@ struct TonemapPassCreateDesc {
 struct TonemapPassResources {
     rhi::ShaderHandle vertexShader{};
     rhi::ShaderHandle fragmentShader{};
-    rhi::DescriptorLayoutHandle descriptorLayout{};
-    rhi::DescriptorSetHandle descriptorSet{};
+    rhi::BindGroupLayoutHandle bindGroupLayout{};
+    rhi::BindGroupHandle bindGroup{};
     rhi::SamplerHandle sceneColorSampler{};
     rhi::TextureHandle boundSceneColor{};
     rhi::PipelineHandle pipelineLayout{};

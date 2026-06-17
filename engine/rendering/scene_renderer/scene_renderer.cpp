@@ -338,7 +338,7 @@ auto SceneRenderer::OnUpdate() -> duct::Result<void> {
                 cmd.vertexOffset = 0;
                 cmd.model = modelMatrix;
                 cmd.materialSlot = subMesh.materialSlot;
-                cmd.materialDescriptorSet = materialEntry->descriptorSet;
+                cmd.materialBindGroup = materialEntry->bindGroup;
                 cmd.baseColorFactor = materialEntry->baseColorFactor;
                 cmd.emissiveFactor = materialEntry->emissiveFactor;
                 cmd.normalScale = materialEntry->normalScale;

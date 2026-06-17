@@ -7,7 +7,7 @@
 //
 //   ImGuiContextOwner   — context create/destroy, docking on, viewports off
 //   ImGuiFontAtlas      — font atlas -> RHI texture upload
-//   ImGuiTextureRegistry — stable UiTextureId -> per-frame-slot descriptor sets
+//   ImGuiTextureRegistry — stable UiTextureId -> per-frame-slot bind groups
 //   ImGuiRhiRenderer    — draw-data repack + pipeline + DrawIndexed
 //   ImGuiPlatformInput  — platform::Event -> ImGui IO, IME, capture flags
 //

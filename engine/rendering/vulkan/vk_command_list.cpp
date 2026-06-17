@@ -450,15 +450,15 @@ auto VulkanCommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offse
     return Result<void>::Ok();
 }
 
-// ── Descriptor set ───────────────────────────────────────────────
+// ── Bind group ───────────────────────────────────────────────
 
-auto VulkanCommandList::BindDescriptorSet(std::uint32_t setIndex, PipelineHandle pipelineLayout,
-                                          DescriptorSetHandle set) -> Result<void> {
+auto VulkanCommandList::SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
+                                      BindGroupHandle bindGroup) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
     }
 
-    auto vkSet = device_.GetDescriptorSet(set);
+    auto vkSet = device_.GetDescriptorSet(bindGroup);
     if (vkSet.IsErr()) {
         return Result<void>::Err(vkSet.GetError(), std::string(vkSet.GetMessage()));
     }
@@ -470,8 +470,8 @@ auto VulkanCommandList::BindDescriptorSet(std::uint32_t setIndex, PipelineHandle
 
     VkDescriptorSet vkDescSet = vkSet.Unwrap();
     vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            layout.Unwrap().get().GetVkPipelineLayout(), setIndex, 1, &vkDescSet, 0,
-                            nullptr);
+                            layout.Unwrap().get().GetVkPipelineLayout(), groupIndex, 1, &vkDescSet,
+                            0, nullptr);
     return Result<void>::Ok();
 }
 
@@ -555,8 +555,8 @@ auto VulkanCommandList::PushConstants(PipelineHandle pipelineLayout, ShaderStage
         return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
     }
 
-    auto validation =
-        ValidatePushConstantsArgs(pipelineLayout, stages, offset, data, kMaxPushConstantBytes);
+    auto validation = ValidatePushConstantsArgs(
+        pipelineLayout, stages, offset, data, device_.GetFeatureProfile().maxPushConstantBytes);
     if (validation.IsErr()) {
         return validation;
     }

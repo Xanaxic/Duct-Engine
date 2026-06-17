@@ -1,6 +1,6 @@
 #pragma once
 
-#include "rhi_descriptor.h"
+#include "rhi_bind_group.h"
 #include "rhi_handles.h"
 #include "rhi_shader.h"
 #include "rhi_types.h"
@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -21,7 +22,7 @@ struct PushConstantRange {
 };
 
 struct PipelineLayoutDesc {
-    std::span<const DescriptorLayoutHandle> descriptorLayouts{};
+    std::span<const BindGroupLayoutHandle> bindGroupLayouts{};
     std::span<const PushConstantRange> pushConstantRanges{};
     const char* debugName = nullptr;
 };
@@ -230,10 +231,10 @@ struct GraphicsPipelineDesc {
                 ErrorCode::InvalidData,
                 "PipelineLayoutDesc: push constant range size must be a multiple of 4");
         }
-        if (static_cast<std::uint64_t>(range.offset) + range.size > 128) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "PipelineLayoutDesc: push constant range offset + size exceeds 128 bytes");
+        if (static_cast<std::uint64_t>(range.offset) + range.size >
+            static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "PipelineLayoutDesc: push constant range overflows");
         }
     }
     // Check for overlapping ranges.

@@ -47,29 +47,30 @@ standards:
 | 范围 | 当前 v0 | 计划合约来源 |
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
+| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIFeatureProfile` 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device。 | 本文 RHI 章节 / D3D12 spike plan |
 | FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
-| Descriptor | 当前是小规模显式 layout/set API；Vulkan backend 使用有上限的 growable explicit-set pools；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
+| Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 映射到有上限的 growable descriptor set pools；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
 | GPU memory | 当前 Vulkan backend 通过 backend-private `VulkanGpuAllocator` 集中处理 buffer/texture memory type selection、allocation/free、domain metadata 和 live stats；allocator 内部仍使用 raw Vulkan allocation。未集成 VMA、per-heap budget pressure、timeline retirement 或 alias allocator。 | `03g-gpu-memory.md` |
-| Shader system | 运行时消费已提交 `.spv`；reflection、热重载、variant 编译和 layout contract 是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
+| Shader system | 公共 `ShaderModuleDesc` 显式声明 `ShaderBytecodeFormat`、`bytecode` 和 `entryPoint`；Vulkan backend 当前只接受 SPIR-V，DXIL 是 D3D12 后端契约输入。reflection、热重载、variant 编译和 layout contract 是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
 
 ### 1. RHI (Rendering Hardware Interface)
 
-**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。Duct Engine 的 RHI 旨在屏蔽底层 API 的复杂性，同时保留 Vulkan 的高性能特性。
+**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。当前已实现 backend 是 Vulkan 1.3；公共 RHI contract 必须保持 backend-neutral，并通过 `RHIFeatureProfile`、`ShaderBytecodeFormat` 和 `ResourceState` 为 D3D12 留出显式接入点，不能把 Vulkan 私有概念泄漏成上层长期 API。
 
 #### 核心抽象
 
-| RHI 概念 | 设计 | 对应 Vulkan |
-|----------|------|------------|
-| `RHIDevice` | 物理设备+逻辑设备+Queue 族 | VkPhysicalDevice + VkDevice |
+| RHI 概念 | 设计 | 当前 Vulkan 映射 |
+|----------|------|----------------|
+| `RHIDevice` | 物理设备、逻辑设备、queue family、backend feature profile | VkPhysicalDevice + VkDevice |
 | `RHIBuffer` | 线性数据缓冲区（含 staging） | VkBuffer + backend allocation；VMA 为计划迁移目标 |
 | `RHITexture` | 1D/2D/3D/Cube 纹理（含 image view） | VkImage + VkImageView + backend allocation |
 | `RHISampler` | 采样器状态 | VkSampler |
-| `RHIShader` | 编译后的着色器模块 | VkShaderModule |
+| `RHIShader` | 编译后的着色器模块，输入格式由 `ShaderBytecodeFormat` 指定 | VkShaderModule，当前仅接受 SPIR-V |
 | `RHIPipeline` | 图形/计算管线状态对象 | VkPipeline (PSO) |
-| `RHIDescriptorLayout` | 描述符集合布局 | VkDescriptorSetLayout |
-| `RHIDescriptorSet` | 描述符集合实例 | VkDescriptorSet |
+| `RHIBindGroupLayout` | bind group 布局；Vulkan descriptor set layout 是 backend-private 映射 | VkDescriptorSetLayout |
+| `RHIBindGroup` | bind group 实例；公共 API 不暴露 descriptor set 术语 | VkDescriptorSet |
 | `RHICommandList` | 命令录制与提交 | VkCommandBuffer 封装 |
 | `RHISwapchain` | 交换链（多个 backbuffer） | VkSwapchainKHR |
 | `RHIRenderPass` | 渲染通道（attachment 描述） | VkRenderPass / DynamicRendering |
@@ -136,15 +137,25 @@ standards:
 
 #### 1.5 描述符管理 (Descriptor Management)
 - **当前 v0**：
-    - 显式创建 descriptor layout/set，当前类型范围较小，layout 由调用方传入。
+    - 显式创建 bind group layout/group，当前类型范围较小，layout 由调用方传入。
     - Vulkan backend 使用 device-owned bounded growable explicit-set pools。每个 pool 保持小规模默认预算，
       pool 耗尽时在 `maxPools` 上限内创建下一池；达到上限后返回包含预算的 `DescriptorPoolExhausted`
       诊断。当前仍没有 global/frame/transient pool 分层。
 - **计划目标**：
-    - Descriptor layout/push constant contract 由 shader reflection 生成或验证。
-    - Frame descriptor pool、global descriptor pool、bindless table 和 slot retirement 由 GPU Resource Bridge 管理。
+    - Bind group layout/push constant contract 由 shader reflection 生成或验证。
+    - Frame/global bind group pool、backend descriptor storage、bindless table 和 slot retirement 由 GPU Resource Bridge 管理。
     - `BindlessSlot` 是运行时 GPU descriptor table 引用，不是 `AssetId`，不可序列化。
     - 详见 `03e-descriptor-bindless.md`；本文不重复定义 bindless slot 生命周期。
+
+#### 1.6 Backend Feature Profile 与 Shader Bytecode Contract
+- **当前 v0**：
+    - `RHIDevice::GetFeatureProfile()` 返回 backend、push constant/root constant 上限、bind group 数量上限以及 combined-image-sampler / bindless / dedicated copy queue 支持位。
+    - Vulkan backend 使用物理设备 limits 填充 `maxPushConstantBytes` 与 `maxBindGroups`；公共 pipeline/layout validation 不再硬编码 128 bytes。
+    - `ShaderModuleDesc` 包含 `format`、`bytecode`、`entryPoint` 和 debug name。Vulkan backend 只接受 `ShaderBytecodeFormat::Spirv`；`ShaderBytecodeFormat::Dxil` 是 D3D12 backend 的显式未来输入。
+- **约束**：
+    - backend 不支持的 shader bytecode format 必须返回显式错误；禁止 silent fallback 到其他格式或默认 shader。
+    - public RHI 不暴露 Vk/D3D12 native shader module、descriptor heap 或 root signature 对象。
+    - D3D12 backend 未实现前，不得把 `Backend::D3D12` 写成可运行 backend。
 
 #### 1.6 管线状态对象 (PSO)
 - **PSO 状态封装**：
@@ -243,7 +254,7 @@ struct ColorBlendState {
 2. **Compile plan 构建（当前 v0 已实现）**：
     - `FrameGraph::Compile()` 构建并存储 backend-neutral `FrameGraphCompilePlan`。
     - `FrameGraph::GetCompilePlan()` 在未 compile 或 compile 后 mutation 时返回 `Err(InvalidData)`。
-    - plan 记录 pass 顺序、declaration index、读写声明、color/depth attachment、resource kind、imported texture handle 和 first-writer/last-reader 元数据。
+    - plan 记录 pass 顺序、declaration index、canonical `uses` 向量、resource kind、imported texture handle 和 first/last use 元数据，并提供 read/write/color/depth attachment accessor。
 3. **依赖图构建（未来目标）**：
     - 当前 plan 仍按声明顺序执行，尚未构建完整 DAG。
     - 基于资源读写关系构建有向无环图 (DAG)。
@@ -317,7 +328,7 @@ struct ColorBlendState {
       triangle / textured-quad / tonemap pass 不受影响。
     - `GraphicsPipelineDesc` 携带 `DepthStencilState`（默认关闭），现有 color-only pipeline
       无需修改描述符即可继续工作。
-    - RHI 公共 API 暴露 `Format::D32_SFloat`、`ResourceState::DepthAttachment` 和
+    - RHI 公共 API 暴露 `Format::D32_SFloat`、`ResourceState::DepthWrite` 和
       `IsDepthFormat(Format)` 分类器；无 Vulkan 类型泄漏到公共 RHI 头文件。
     - Depth image layout 转换使用 depth aspect，通过与 color texture 相同的 per-submit
       layout-commit 机制提交。
@@ -336,7 +347,7 @@ struct ColorBlendState {
 
 ### 7. Shader System
 
-> 当前边界：运行时只加载已提交 `.spv`，不提供 runtime shader compiler，也不使用 reflection 生成 descriptor layout。以下编译、反射、热重载和 variant 控制为计划目标；进入 Scene Renderer 长期路径前，descriptor layout 与 push constant contract 必须由 reflection 生成或验证。
+> 当前边界：运行时只加载已提交 `.spv`，不提供 runtime shader compiler，也不使用 reflection 生成 bind group layout。以下编译、反射、热重载和 variant 控制为计划目标；进入 Scene Renderer 长期路径前，bind group layout 与 push constant contract 必须由 reflection 生成或验证。
 
 #### 7.1 编译管线 (Compilation Pipeline)
 1. **源码处理**：
@@ -346,7 +357,7 @@ struct ColorBlendState {
 2. **前端编译**：
     - 调用 `shaderc` (GLSL) 或 `DXC` (HLSL) 生成 SPIR-V.
 3. **反射阶段**：
-    - 使用 `SPIRV-Cross` 提取 Descriptor Layout、Push Constants 和特化常量.
+    - 使用 `SPIRV-Cross` 提取 Bind Group Layout、Push Constants 和特化常量.
 4. **后端优化**：
     - 针对目标 GPU 架构进行 SPIR-V 优化.
 
@@ -433,7 +444,7 @@ Duct Engine 的长期目标是使用 **Vulkan Memory Allocator (VMA)** 进行显
 
 > **按照 error-policy.md 规范，资源创建、编译、映射等可能失败的操作返回 `Result<T>`。设备状态查询保留原始返回类型。**
 >
-> 当前实现状态（Phase 1 Texture/Descriptor 完成）：RHI 公共 API 已采用 handle-based 资源模型，包含 `BufferHandle`、`TextureHandle`、`SamplerHandle`、`ShaderHandle`、`PipelineHandle`、`DescriptorLayoutHandle`、`DescriptorSetHandle`。设备创建入口为 `CreateRHIDevice(config, window) -> Result<std::unique_ptr<RHIDevice>>`。Texture2D/Sampler/Descriptor v0 的 Vulkan 后端已完整实现：`CopyBufferToTexture`、`UploadTexture2D`、`CreateDescriptorLayout`/`AllocateDescriptorSet`/`UpdateDescriptorSet`/`BindDescriptorSet`。下方片段保留为长期目标接口草案。
+> 当前实现状态（Phase 1 Texture/BindGroup 完成）：RHI 公共 API 已采用 handle-based 资源模型，包含 `BufferHandle`、`TextureHandle`、`SamplerHandle`、`ShaderHandle`、`PipelineHandle`、`BindGroupLayoutHandle`、`BindGroupHandle`。设备创建入口为 `CreateRHIDevice(config, window) -> Result<std::unique_ptr<RHIDevice>>`。Texture2D/Sampler/BindGroup v0 的 Vulkan 后端已完整实现：`CopyBufferToTexture`、`UploadTexture2D`、`CreateBindGroupLayout`/`AllocateBindGroup`/`UpdateBindGroup`/`SetBindGroup`。下方片段保留为长期目标接口草案。
 
 ```cpp
 namespace duct::rhi {
@@ -445,7 +456,7 @@ public:
     
     // 状态设置
     virtual void SetPipeline(RHIPipeline& pipeline) = 0;
-    virtual void SetDescriptorSet(uint32_t index, RHIDescriptorSet& set) = 0;
+    virtual void SetBindGroup(uint32_t groupIndex, RHIPipeline& pipeline, RHIBindGroup& group) = 0;
     virtual void SetViewport(const Viewport& viewport) = 0;
     virtual void SetScissor(const Rect& scissor) = 0;
     
@@ -472,7 +483,7 @@ public:
     virtual Result<RHITexture> CreateTexture(const TextureDesc& desc) = 0;
     virtual Result<RHIPipeline> CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) = 0;
     virtual Result<RHIPipeline> CreateComputePipeline(const ComputePipelineDesc& desc) = 0;
-    virtual Result<RHIDescriptorSet> AllocateDescriptorSet(RHIDescriptorLayout& layout) = 0;
+    virtual Result<RHIBindGroup> AllocateBindGroup(RHIBindGroupLayout& layout) = 0;
     
     virtual void Submit(RHICommandList& cmdList, RHISemaphore* wait, RHISemaphore* signal, RHIFence* fence) = 0;
     virtual void Present(RHISwapchain& swapchain, RHISemaphore* wait) = 0;
@@ -503,16 +514,16 @@ struct ShaderReflection {
         uint32_t set;
         uint32_t binding;
         std::string name;
-        VkDescriptorType type;
+        BindingType type;
         uint32_t count;
-        VkShaderStageFlags stages;
+        ShaderStage stages;
     };
     
     struct PushConstant {
         std::string name;
         uint32_t offset;
         uint32_t size;
-        VkShaderStageFlags stages;
+        ShaderStage stages;
     };
     
     std::vector<Binding> bindings;
@@ -564,13 +575,13 @@ public:
 
 | 决策 | 理由 |
 |------|------|
-| **Vulkan 1.3 + Dynamic Rendering** | 简化 RenderPass/Framebuffer 管理，减少对象开销. |
+| **Backend-neutral RHI + Vulkan 1.3 first backend** | 保持上层 API 可接 D3D12，同时当前 Vulkan backend 继续使用 Dynamic Rendering 简化 RenderPass/Framebuffer 管理。 |
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写. |
 | **Frame Graph** | 自动化资源管理与同步，降低复杂管线维护难度. |
 | **Timeline Semaphores** | 统一同步模型，支持跨队列 and CPU/GPU 灵活同步. |
 | **VMA (Vulkan Memory Allocator)** | 工业级内存管理，避免手动处理复杂的内存对齐 and 分配. |
 | **Triple Buffering** | 最大化吞吐量，减少 VSync 带来的性能损失. |
-| **SPIRV-Cross Reflection** | 自动生成 RHI 布局，减少手动配置错误. |
+| **Shader Reflection** | 从 SPIR-V/DXIL reflection 生成或验证 bind group layout 与 push/root constant contract，减少手动配置错误。 |
 
 ---
 
@@ -604,7 +615,7 @@ public:
     auto CreateTexture(const TextureDesc& desc, const void* initialData = nullptr) -> Result<RHITexture>;
     auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) -> Result<RHIPipeline>;
     auto CreateComputePipeline(const ComputePipelineDesc& desc) -> Result<RHIPipeline>;
-    auto AllocateDescriptorSet(RHIDescriptorLayout& layout) -> Result<RHIDescriptorSet>;
+    auto AllocateBindGroup(RHIBindGroupLayout& layout) -> Result<RHIBindGroup>;
 
     // 提交与呈现
     void Submit(RHICommandList& cmdList, RHISemaphore* wait, RHISemaphore* signal, RHIFence* fence);

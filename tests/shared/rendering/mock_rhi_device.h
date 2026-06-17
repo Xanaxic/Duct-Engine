@@ -3,7 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
@@ -40,14 +40,14 @@ struct MockSampler {
     bool destroyed = false;
 };
 
-struct MockDescriptorLayout {
-    duct::rhi::DescriptorLayoutDesc desc{};
+struct MockBindGroupLayout {
+    duct::rhi::BindGroupLayoutDesc desc{};
     bool destroyed = false;
 };
 
-struct MockDescriptorSet {
+struct MockBindGroup {
     std::uint32_t layoutIndex = 0;
-    std::vector<duct::rhi::DescriptorWrite> writes{};
+    std::vector<duct::rhi::BindGroupWrite> writes{};
     bool freed = false;
 };
 
@@ -58,11 +58,16 @@ class MockDevice final : public duct::rhi::RHIDevice {
         textures_.emplace_back();
         samplers_.emplace_back();
         layouts_.emplace_back();
-        descriptorSets_.emplace_back();
+        bindGroups_.emplace_back();
     }
 
     [[nodiscard]] auto GetBackend() const noexcept -> duct::rhi::Backend override {
         return duct::rhi::Backend::Vulkan;
+    }
+
+    [[nodiscard]] auto GetFeatureProfile() const noexcept
+        -> const duct::rhi::RHIFeatureProfile& override {
+        return featureProfile_;
     }
 
     [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> duct::rhi::Format override {
@@ -318,47 +323,47 @@ class MockDevice final : public duct::rhi::RHIDevice {
         }
     }
 
-    [[nodiscard]] auto CreateDescriptorLayout(const duct::rhi::DescriptorLayoutDesc& desc)
-        -> duct::Result<duct::rhi::DescriptorLayoutHandle> override {
+    [[nodiscard]] auto CreateBindGroupLayout(const duct::rhi::BindGroupLayoutDesc& desc)
+        -> duct::Result<duct::rhi::BindGroupLayoutHandle> override {
         const std::uint32_t index = nextLayoutIndex_++;
         if (index >= layouts_.size()) {
             layouts_.resize(index + 1);
         }
-        layouts_[index] = MockDescriptorLayout{desc, false};
-        return duct::Result<duct::rhi::DescriptorLayoutHandle>::Ok(
-            duct::rhi::DescriptorLayoutHandle(index, 1));
+        layouts_[index] = MockBindGroupLayout{desc, false};
+        return duct::Result<duct::rhi::BindGroupLayoutHandle>::Ok(
+            duct::rhi::BindGroupLayoutHandle(index, 1));
     }
 
-    void DestroyDescriptorLayout(duct::rhi::DescriptorLayoutHandle handle) noexcept override {
+    void DestroyBindGroupLayout(duct::rhi::BindGroupLayoutHandle handle) noexcept override {
         if (handle.IsValid() && handle.index < layouts_.size()) {
             layouts_[handle.index].destroyed = true;
         }
     }
 
-    [[nodiscard]] auto AllocateDescriptorSet(duct::rhi::DescriptorLayoutHandle layout)
-        -> duct::Result<duct::rhi::DescriptorSetHandle> override {
-        ++allocateDescriptorSetCount_;
-        const std::uint32_t index = nextDescriptorSetIndex_++;
-        if (index >= descriptorSets_.size()) {
-            descriptorSets_.resize(index + 1);
+    [[nodiscard]] auto AllocateBindGroup(duct::rhi::BindGroupLayoutHandle layout)
+        -> duct::Result<duct::rhi::BindGroupHandle> override {
+        ++allocateBindGroupCount_;
+        const std::uint32_t index = nextBindGroupIndex_++;
+        if (index >= bindGroups_.size()) {
+            bindGroups_.resize(index + 1);
         }
-        descriptorSets_[index] = MockDescriptorSet{layout.index, {}, false};
-        return duct::Result<duct::rhi::DescriptorSetHandle>::Ok(
-            duct::rhi::DescriptorSetHandle(index, 1));
+        bindGroups_[index] = MockBindGroup{layout.index, {}, false};
+        return duct::Result<duct::rhi::BindGroupHandle>::Ok(
+            duct::rhi::BindGroupHandle(index, 1));
     }
 
-    void FreeDescriptorSet(duct::rhi::DescriptorSetHandle set) noexcept override {
-        if (set.IsValid() && set.index < descriptorSets_.size()) {
-            descriptorSets_[set.index].freed = true;
+    void FreeBindGroup(duct::rhi::BindGroupHandle set) noexcept override {
+        if (set.IsValid() && set.index < bindGroups_.size()) {
+            bindGroups_[set.index].freed = true;
         }
     }
 
-    [[nodiscard]] auto UpdateDescriptorSet(std::span<const duct::rhi::DescriptorWrite> writes)
+    [[nodiscard]] auto UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite> writes)
         -> duct::Result<void> override {
-        ++updateDescriptorSetCount_;
+        ++updateBindGroupCount_;
         for (const auto& write : writes) {
-            if (write.set.IsValid() && write.set.index < descriptorSets_.size()) {
-                descriptorSets_[write.set.index].writes.push_back(write);
+            if (write.bindGroup.IsValid() && write.bindGroup.index < bindGroups_.size()) {
+                bindGroups_[write.bindGroup.index].writes.push_back(write);
             }
         }
         return duct::Result<void>::Ok();
@@ -424,23 +429,23 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return copyToTextureCount_;
     }
 
-    [[nodiscard]] auto GetUpdateDescCount() const -> std::size_t {
-        return updateDescriptorSetCount_;
+    [[nodiscard]] auto GetUpdateBindGroupCount() const -> std::size_t {
+        return updateBindGroupCount_;
     }
 
-    [[nodiscard]] auto GetAllocDescSetCount() const -> std::size_t {
-        return allocateDescriptorSetCount_;
+    [[nodiscard]] auto GetAllocBindGroupCount() const -> std::size_t {
+        return allocateBindGroupCount_;
     }
 
-    [[nodiscard]] auto GetDescSetFreed(std::uint32_t index) const -> bool {
-        return index < descriptorSets_.size() && descriptorSets_[index].freed;
+    [[nodiscard]] auto GetBindGroupFreed(std::uint32_t index) const -> bool {
+        return index < bindGroups_.size() && bindGroups_[index].freed;
     }
 
-    [[nodiscard]] auto GetDescSetWrites(duct::rhi::DescriptorSetHandle set) const
-        -> const std::vector<duct::rhi::DescriptorWrite>& {
+    [[nodiscard]] auto GetBindGroupWrites(duct::rhi::BindGroupHandle set) const
+        -> const std::vector<duct::rhi::BindGroupWrite>& {
         assert(set.IsValid());
-        assert(set.index < descriptorSets_.size());
-        return descriptorSets_[set.index].writes;
+        assert(set.index < bindGroups_.size());
+        return bindGroups_[set.index].writes;
     }
 
     [[nodiscard]] auto GetTextureDestroyed(std::uint32_t index) const -> bool {
@@ -478,14 +483,14 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::vector<MockBuffer> buffers_{};
     std::vector<MockTexture> textures_{};
     std::vector<MockSampler> samplers_{};
-    std::vector<MockDescriptorLayout> layouts_{};
-    std::vector<MockDescriptorSet> descriptorSets_{};
+    std::vector<MockBindGroupLayout> layouts_{};
+    std::vector<MockBindGroup> bindGroups_{};
 
     std::uint32_t nextBufferIndex_ = 1;
     std::uint32_t nextTextureIndex_ = 1;
     std::uint32_t nextSamplerIndex_ = 1;
     std::uint32_t nextLayoutIndex_ = 1;
-    std::uint32_t nextDescriptorSetIndex_ = 1;
+    std::uint32_t nextBindGroupIndex_ = 1;
     std::uint32_t nextShaderIndex_ = 1;
     std::uint32_t nextPipelineIndex_ = 1;
 
@@ -500,6 +505,15 @@ class MockDevice final : public duct::rhi::RHIDevice {
     duct::rhi::Format preferredDepthFormat_ = duct::rhi::Format::D32_SFloat;
     std::vector<duct::rhi::Format> supportedDepthFormats_ = {duct::rhi::Format::D32_SFloat,
                                                              duct::rhi::Format::D16_UNorm};
+    duct::rhi::RHIFeatureProfile featureProfile_{
+        .backend = duct::rhi::Backend::Vulkan,
+        .maxPushConstantBytes = 128,
+        .maxBindGroups = 4,
+        .supportsSeparateTextureSampler = false,
+        .supportsCombinedImageSampler = true,
+        .supportsDedicatedCopyQueue = false,
+        .supportsBindless = false,
+    };
 
     std::size_t createCount_ = 0;
     std::size_t writeCount_ = 0;
@@ -510,8 +524,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::size_t textureCreateCount_ = 0;
     std::size_t samplerCreateCount_ = 0;
     std::size_t copyToTextureCount_ = 0;
-    std::size_t updateDescriptorSetCount_ = 0;
-    std::size_t allocateDescriptorSetCount_ = 0;
+    std::size_t updateBindGroupCount_ = 0;
+    std::size_t allocateBindGroupCount_ = 0;
 
     // Frame-resource tracking — used by GetFrameResourceContext().
     bool frameInProgress_ = false;

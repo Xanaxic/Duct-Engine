@@ -1,7 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 
 #include <vulkan/vulkan.h>
@@ -23,7 +23,7 @@ class VulkanDescriptorLayout {
     VulkanDescriptorLayout(VulkanDescriptorLayout&& other) noexcept;
     auto operator=(VulkanDescriptorLayout&& other) noexcept -> VulkanDescriptorLayout&;
 
-    static auto Create(VkDevice device, const DescriptorLayoutDesc& desc)
+    static auto Create(VkDevice device, const BindGroupLayoutDesc& desc)
         -> Result<VulkanDescriptorLayout>;
 
     [[nodiscard]] VkDescriptorSetLayout GetVkDescriptorSetLayout() const noexcept {

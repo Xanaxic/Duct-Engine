@@ -3,7 +3,8 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/core/log/log.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "vk_resource_state.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -115,110 +116,6 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType,
         break;
     }
     return VK_FORMAT_UNDEFINED;
-}
-
-[[nodiscard]] inline VkImageLayout ToVkImageLayout(ResourceState state) noexcept {
-    switch (state) {
-    case ResourceState::Undefined:
-        return VK_IMAGE_LAYOUT_UNDEFINED;
-    case ResourceState::CopySrc:
-        return VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    case ResourceState::CopyDst:
-        return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    case ResourceState::ColorAttachment:
-        return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    case ResourceState::ShaderRead:
-        return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    case ResourceState::Present:
-        return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    case ResourceState::DepthAttachment:
-        return VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    case ResourceState::VertexBuffer:
-    case ResourceState::IndexBuffer:
-        break;
-    }
-    return VK_IMAGE_LAYOUT_UNDEFINED;
-}
-
-// synchronization2 stage mask for a given image layout.
-// 1:1 semantic equivalent of PipelineStageForLayout using VkPipelineStageFlags2.
-[[nodiscard]] inline VkPipelineStageFlags2
-PipelineStageForLayout2(VkImageLayout layout) noexcept {
-    switch (layout) {
-    case VK_IMAGE_LAYOUT_UNDEFINED:
-        return VK_PIPELINE_STAGE_2_NONE;
-    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
-        return VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
-        return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
-    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
-        // Strict 1:1 of classic VK_PIPELINE_STAGE_TRANSFER_BIT (= copy+blit+resolve+clear).
-        // Could be tightened to VK_PIPELINE_STAGE_2_COPY_BIT once all transfer paths are
-        // confirmed copy-only, but the layout key alone does not guarantee that.
-        return VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-    case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
-        return VK_PIPELINE_STAGE_2_NONE;
-    case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
-        return VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-               VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-    default:
-        return VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    }
-}
-
-// synchronization2 access mask for a given image layout.
-// 1:1 semantic equivalent of AccessMaskForLayout using VkAccessFlags2.
-[[nodiscard]] inline VkAccessFlags2 AccessMaskForLayout2(VkImageLayout layout) noexcept {
-    switch (layout) {
-    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
-        return VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
-        return VK_ACCESS_2_SHADER_READ_BIT;
-    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
-        return VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
-        return VK_ACCESS_2_TRANSFER_READ_BIT;
-    case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
-        return VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-               VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    default:
-        return VK_ACCESS_2_NONE;
-    }
-}
-
-// Classic (pre-sync2) helpers — kept for reference; not used by backend barriers.
-[[nodiscard]] inline VkPipelineStageFlags PipelineStageForLayout(VkImageLayout layout) noexcept {
-    switch (layout) {
-    case VK_IMAGE_LAYOUT_UNDEFINED:
-        return VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
-        return VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
-        return VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
-    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
-        return VK_PIPELINE_STAGE_TRANSFER_BIT;
-    case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
-        return VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-    default:
-        return VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    }
-}
-
-[[nodiscard]] inline VkAccessFlags AccessMaskForLayout(VkImageLayout layout) noexcept {
-    switch (layout) {
-    case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
-        return VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
-        return VK_ACCESS_SHADER_READ_BIT;
-    case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
-        return VK_ACCESS_TRANSFER_WRITE_BIT;
-    case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
-        return VK_ACCESS_TRANSFER_READ_BIT;
-    default:
-        return 0;
-    }
 }
 
 [[nodiscard]] inline VkFormat ToVkVertexFormat(VertexFormat fmt) {

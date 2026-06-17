@@ -1220,7 +1220,7 @@ NavMesh 生成流程中的孔洞处理:
 | **Indirect Draw** | CPU 仅提交 Draw Call 参数，GPU 通过 Compute Shader 决定绘制哪些 Section |
 | **Async Compute** | 地形 mesh 生成、LOD 更新在 Async Compute Queue 上执行，与 Graphics Queue 并行 |
 | **Section Frustum Culling 并行化** | Culling 使用 Job System 多线程并行测试（每个 Section 独立） |
-| **Bindless Texture** | 所有地形层纹理通过 Descriptor Indexing (Vulkan 1.2+) 绑定，减少 Descriptor Set 切换 |
+| **Bindless Texture** | 所有地形层纹理通过 Descriptor Indexing (Vulkan 1.2+) 绑定，减少 Bind Group 切换 |
 
 ### GPU-Driven Rendering 详解（目标架构）
 

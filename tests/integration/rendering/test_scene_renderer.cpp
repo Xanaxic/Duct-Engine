@@ -215,14 +215,16 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "compile plan missing tonemap pass");
     }
-    if (!sceneColor->hasColorAttachment || !sceneColor->hasDepthAttachment) {
+    const auto sceneColorAttachments = duct::frame_graph::GetColorAttachments(*sceneColor);
+    const auto sceneDepthAttachments = duct::frame_graph::GetDepthAttachments(*sceneColor);
+    if (sceneColorAttachments.empty() || sceneDepthAttachments.empty()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "scene_color pass must declare color and depth attachments");
     }
 
-    const auto sceneColorResource = sceneColor->colorAttachment.resource;
+    const auto sceneColorResource = sceneColorAttachments[0].resource;
     bool tonemapReadsSceneColor = false;
-    for (const auto& read : tonemap->reads) {
+    for (const auto& read : duct::frame_graph::GetReads(*tonemap)) {
         tonemapReadsSceneColor =
             tonemapReadsSceneColor || (read.resource == sceneColorResource &&
                                        read.state == duct::rhi::ResourceState::ShaderRead);
@@ -231,7 +233,8 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "tonemap pass must declare ShaderRead access to SceneColor");
     }
-    if (!tonemap->hasColorAttachment || tonemap->colorAttachment.resource != 0) {
+    const auto tonemapColorAttachments = duct::frame_graph::GetColorAttachments(*tonemap);
+    if (tonemapColorAttachments.empty() || tonemapColorAttachments[0].resource != 0) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
             "tonemap pass must declare swapchain backbuffer color attachment");

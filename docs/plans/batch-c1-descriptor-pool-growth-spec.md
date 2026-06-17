@@ -6,12 +6,12 @@
 ## 目标
 
 把当前单个固定 64 容量的 Vulkan descriptor pool 替换为 backend-private growable pool manager。
-外部 RHI descriptor API 保持稳定：调用方仍通过 `RHIDevice::AllocateDescriptorSet()` /
-`FreeDescriptorSet()` / `UpdateDescriptorSet()` 使用 `DescriptorSetHandle`。
+外部 RHI descriptor API 保持稳定：调用方仍通过 `RHIDevice::AllocateBindGroup()` /
+`FreeBindGroup()` / `UpdateBindGroup()` 使用 `BindGroupHandle`。
 
 ## 非目标
 
-- 不新增 `DescriptorType`。
+- 不新增 `BindingType`。
 - 不支持 descriptor array / `count > 1`。
 - 不实现 bindless table、update-after-bind、partially-bound、frame descriptor pool reset。
 - 不改变 `GpuMaterialCache`、tonemap pass、imgui backend 的 public 用法。
@@ -23,8 +23,8 @@
 |---|---|
 | `engine/rendering/vulkan/vk_descriptor.cpp` | `kMaxUniformBuffersV0`、`kMaxCombinedImageSamplersV0`、`kMaxDescriptorSetsV0` 均为 64；`VulkanDescriptorPool::Allocate()` 超限返回 `DescriptorPoolExhausted`。 |
 | `engine/rendering/vulkan/vk_descriptor.h` | `VulkanDescriptorPool` 只保存一个 `VkDescriptorPool`，`Free()` 不知道 set 来自哪个 pool。 |
-| `engine/rendering/vulkan/vk_device.cpp` | `VulkanDevice::AllocateDescriptorSet()` lazy-create `impl_->descriptorPool_`，`DescriptorSetEntry` 只保存 `VkDescriptorSet`。 |
-| `engine/rendering/rhi/rhi_descriptor.h` | descriptor layout validation 已禁止 empty bindings、duplicate bindings、`count > 1`。 |
+| `engine/rendering/vulkan/vk_device.cpp` | `VulkanDevice::AllocateBindGroup()` lazy-create `impl_->descriptorPool_`，`DescriptorSetEntry` 只保存 `VkDescriptorSet`。 |
+| `engine/rendering/rhi/rhi_bind_group.h` | bind group layout validation 已禁止 empty bindings、duplicate bindings、`count > 1`。 |
 | `tests/unit/rendering_vulkan/` | 当前没有 descriptor pool manager 单测；需要新增 backend-private 逻辑测试。 |
 
 ## 架构决策
@@ -32,8 +32,8 @@
 ### 1. 新增 VulkanDescriptorPoolManager，稳定 RHI API，删除内部单池路径
 
 新增 `engine/rendering/vulkan/vk_descriptor_pool_manager.h/.cpp`。它管理多个 Vulkan pool，
-`VulkanDevice` 只向 manager 申请/释放 descriptor set，不直接操作单一 pool。
-`RHIDevice` 的 descriptor set API 保持不变，是因为该 API 仍是正确抽象，不是为了保留 legacy
+`VulkanDevice` 只向 manager 申请/释放 bind group，不直接操作单一 pool。
+`RHIDevice` 的 bind group API 保持不变，是因为该 API 仍是正确抽象，不是为了保留 legacy
 兼容层。
 
 ### 2. Pool growth 有上限、有诊断
@@ -54,12 +54,12 @@ struct VulkanDescriptorPoolBudget {
 
 ### 3. DescriptorSetEntry 必须知道 pool owner
 
-`VulkanDevice::FreeDescriptorSet()` 需要把 set free 回其来源 pool。`DescriptorSetEntry` 增加
+`VulkanDevice::FreeBindGroup()` 需要把 set free 回其来源 pool。`DescriptorSetEntry` 增加
 backend-private `descriptorPoolIndex` 或等价 owner token。stale handle 仍按 generation 规则无声 no-op。
 
 ### 4. 不把 growable pool 包装成 bindless
 
-本批次只是显式 descriptor set 分配扩容。`03e-descriptor-bindless.md` 中的 global/frame/transient pool
+本批次只是显式 bind group 分配扩容。`03e-descriptor-bindless.md` 中的 global/frame/transient pool
 和 bindless slot lifecycle 保持 planned，不在本批次声称完成。
 
 ## 文件目标
@@ -96,7 +96,7 @@ manager 必须支持注入 backend-private fake Vulkan allocation shim，测试�
 - 诊断字符串包含 pool count 和 per-pool 预算。
 - fake allocator 第一个 pool 耗尽时创建第二个 pool 并成功分配；
 - fake allocator 达到 `maxPools` 后返回 `DescriptorPoolExhausted`。
-- descriptor set allocated from pool N is freed back to pool N; fake shim must record the pool
+- bind group allocated from pool N is freed back to pool N; fake shim must record the pool
   handle/index passed to free and fail the test if ownership is lost.
 
 如果需要访问 internal helper，可把 helper 设计成不依赖 `VkDevice` 的纯函数，例如
@@ -140,7 +140,7 @@ struct VulkanDescriptorSetAllocation {
 3. 如果所有已有 pools 失败且未达 `maxPools`，创建新 pool 后重试；
 4. 达到 `maxPools` 后返回 `ErrorCode::DescriptorPoolExhausted`。
 
-### Task 3 — 迁移 VulkanDevice descriptor set owner
+### Task 3 — 迁移 VulkanDevice bind group owner
 
 修改 `VulkanDevice::Impl` 的 descriptor pool 成员：
 
@@ -153,13 +153,13 @@ struct VulkanDescriptorSetAllocation {
 - 保存 `std::uint32_t descriptorPoolIndex`
 - 保留 `generation` 与 `inUse`
 
-`AllocateDescriptorSet()`：
+`AllocateBindGroup()`：
 
 - lazy-create manager；
 - 从 manager 分配 `VulkanDescriptorSetAllocation`；
-- 把 set 和 poolIndex 写入 descriptor set registry。
+- 把 set 和 poolIndex 写入 bind group registry。
 
-`FreeDescriptorSet()`：
+`FreeBindGroup()`：
 
 - 校验 handle generation；
 - 用 entry 中的 poolIndex 调 manager free；
@@ -201,9 +201,9 @@ RAII building block 作为 manager 内部实现细节，但不允许 `VulkanDevi
 ## 验收标准
 
 - 单元测试覆盖 budget validation、pool growth bookkeeping、exhaustion diagnostics。
-- 单元测试覆盖 multi-pool owner-token free path：从第二个 pool 分配的 descriptor set 必须 free 回第二个 pool。
-- `VulkanDevice::AllocateDescriptorSet()` 外部签名不变。
-- descriptor set stale handle 行为不退化。
+- 单元测试覆盖 multi-pool owner-token free path：从第二个 pool 分配的 bind group 必须 free 回第二个 pool。
+- `VulkanDevice::AllocateBindGroup()` 外部签名不变。
+- bind group stale handle 行为不退化。
 - 单池容量耗尽不再立即失败；达到 `maxPools` 才返回 `DescriptorPoolExhausted`。
 - 文档不再把 descriptor 管理描述成固定 64 单池。
 
@@ -211,8 +211,8 @@ RAII building block 作为 manager 内部实现细节，但不允许 `VulkanDevi
 
 ```powershell
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg-nmake
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_vulkan_descriptor_pool_manager duct_test_rhi_descriptors duct_test_gpu_material_cache duct_test_postprocess
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure -R "duct_test_(vulkan_descriptor_pool_manager|rhi_descriptors|gpu_material_cache|postprocess)"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg-nmake --target duct_test_vulkan_descriptor_pool_manager duct_test_rhi_bind_groups duct_test_gpu_material_cache duct_test_postprocess
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure -R "duct_test_(vulkan_descriptor_pool_manager|rhi_bind_groups|gpu_material_cache|postprocess)"
 python -m archmap.cli check
 git diff --check
 ```

@@ -17,7 +17,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_config.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -379,7 +379,7 @@ auto RunTexturedQuadIntegration() -> int {
     // ── Create shader modules (RHI API) ─────────────────────────────
     duct::rhi::ShaderModuleDesc vertDesc;
     vertDesc.stage = duct::rhi::ShaderStage::Vertex;
-    vertDesc.spirv = std::span<const std::byte>(vertSpirv);
+    vertDesc.bytecode = std::span<const std::byte>(vertSpirv);
     vertDesc.debugName = "textured_quad_vert";
     auto vertShaderResult = device->CreateShaderModule(vertDesc);
     if (vertShaderResult.IsErr()) {
@@ -391,7 +391,7 @@ auto RunTexturedQuadIntegration() -> int {
 
     duct::rhi::ShaderModuleDesc fragDesc;
     fragDesc.stage = duct::rhi::ShaderStage::Fragment;
-    fragDesc.spirv = std::span<const std::byte>(fragSpirv);
+    fragDesc.bytecode = std::span<const std::byte>(fragSpirv);
     fragDesc.debugName = "textured_quad_frag";
     auto fragShaderResult = device->CreateShaderModule(fragDesc);
     if (fragShaderResult.IsErr()) {
@@ -484,60 +484,60 @@ auto RunTexturedQuadIntegration() -> int {
 
     std::printf("[INFO] Sampler created.\n");
 
-    // ── Create descriptor layout ─────────────────────────────────────
-    duct::rhi::DescriptorBindingDesc binding{};
+    // ── Create bind group layout ─────────────────────────────────────
+    duct::rhi::BindGroupLayoutEntry binding{};
     binding.binding = 0;
-    binding.type = duct::rhi::DescriptorType::CombinedImageSampler;
+    binding.type = duct::rhi::BindingType::CombinedImageSampler;
     binding.stages = duct::rhi::ShaderStageMask::Fragment;
     binding.count = 1;
 
-    duct::rhi::DescriptorLayoutDesc layoutDesc{};
-    layoutDesc.bindings = std::span<const duct::rhi::DescriptorBindingDesc>(&binding, 1);
+    duct::rhi::BindGroupLayoutDesc layoutDesc{};
+    layoutDesc.bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(&binding, 1);
     layoutDesc.debugName = "TexturedQuadLayout";
 
-    auto layoutResult = device->CreateDescriptorLayout(layoutDesc);
+    auto layoutResult = device->CreateBindGroupLayout(layoutDesc);
     if (layoutResult.IsErr()) {
-        PrintResultError("CreateDescriptorLayout", layoutResult);
+        PrintResultError("CreateBindGroupLayout", layoutResult);
         (void)duct::log::Shutdown();
         return 1;
     }
-    auto descriptorLayoutHandle = layoutResult.Unwrap();
+    auto bindGroupLayoutHandle = layoutResult.Unwrap();
 
-    std::printf("[INFO] Descriptor layout created.\n");
+    std::printf("[INFO] Bind group layout created.\n");
 
-    // ── Allocate descriptor set ─────────────────────────────────────
-    auto setResult = device->AllocateDescriptorSet(descriptorLayoutHandle);
-    if (setResult.IsErr()) {
-        PrintResultError("AllocateDescriptorSet", setResult);
+    // ── Allocate bind group ─────────────────────────────────────
+    auto bindGroupResult = device->AllocateBindGroup(bindGroupLayoutHandle);
+    if (bindGroupResult.IsErr()) {
+        PrintResultError("AllocateBindGroup", bindGroupResult);
         (void)duct::log::Shutdown();
         return 1;
     }
-    auto descriptorSetHandle = setResult.Unwrap();
+    auto bindGroupHandle = bindGroupResult.Unwrap();
 
-    std::printf("[INFO] Descriptor set allocated.\n");
+    std::printf("[INFO] Bind group allocated.\n");
 
-    // ── Update descriptor set ───────────────────────────────────────
-    duct::rhi::DescriptorWrite write{};
-    write.set = descriptorSetHandle;
+    // ── Update bind group ───────────────────────────────────────
+    duct::rhi::BindGroupWrite write{};
+    write.bindGroup = bindGroupHandle;
     write.binding = 0;
-    write.type = duct::rhi::DescriptorType::CombinedImageSampler;
+    write.type = duct::rhi::BindingType::CombinedImageSampler;
     write.image.texture = textureHandle;
     write.image.sampler = samplerHandle;
 
-    std::array<duct::rhi::DescriptorWrite, 1> writes{write};
-    auto updateResult = device->UpdateDescriptorSet(writes);
+    std::array<duct::rhi::BindGroupWrite, 1> writes{write};
+    auto updateResult = device->UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
-        PrintResultError("UpdateDescriptorSet", updateResult);
+        PrintResultError("UpdateBindGroup", updateResult);
         (void)duct::log::Shutdown();
         return 1;
     }
 
-    std::printf("[INFO] Descriptor set updated (texture + sampler bound).\n");
+    std::printf("[INFO] Bind group updated (texture + sampler bound).\n");
 
     // ── Create pipeline layout with descriptor ─────────────────────
     duct::rhi::PipelineLayoutDesc pipelineLayoutDesc{};
-    pipelineLayoutDesc.descriptorLayouts =
-        std::span<const duct::rhi::DescriptorLayoutHandle>(&descriptorLayoutHandle, 1);
+    pipelineLayoutDesc.bindGroupLayouts =
+        std::span<const duct::rhi::BindGroupLayoutHandle>(&bindGroupLayoutHandle, 1);
     pipelineLayoutDesc.debugName = "TexturedQuadPipelineLayout";
 
     auto pipelineLayoutResult = device->CreatePipelineLayout(pipelineLayoutDesc);
@@ -548,7 +548,7 @@ auto RunTexturedQuadIntegration() -> int {
     }
     auto pipelineLayoutHandle = pipelineLayoutResult.Unwrap();
 
-    std::printf("[INFO] Pipeline layout created (with descriptor layout).\n");
+    std::printf("[INFO] Pipeline layout created (with bind group layout).\n");
 
     // ── Create graphics pipeline ────────────────────────────────────
     // Vertex layout: binding 0, stride 16 (float2 pos + float2 uv),
@@ -698,7 +698,7 @@ auto RunTexturedQuadIntegration() -> int {
                     return pipelineSet;
 
                 auto bindDescriptorResult =
-                    ctx.commandList.BindDescriptorSet(0, pipelineLayoutHandle, descriptorSetHandle);
+                    ctx.commandList.SetBindGroup(0, pipelineLayoutHandle, bindGroupHandle);
                 if (bindDescriptorResult.IsErr())
                     return bindDescriptorResult;
 
@@ -774,8 +774,8 @@ auto RunTexturedQuadIntegration() -> int {
     // Destroy resources in reverse creation order.
     device->DestroyGraphicsPipeline(pipelineHandle);
     device->DestroyPipelineLayout(pipelineLayoutHandle);
-    device->FreeDescriptorSet(descriptorSetHandle);
-    device->DestroyDescriptorLayout(descriptorLayoutHandle);
+    device->FreeBindGroup(bindGroupHandle);
+    device->DestroyBindGroupLayout(bindGroupLayoutHandle);
     device->DestroySampler(samplerHandle);
     device->DestroyTexture(textureHandle);
     device->DestroyBuffer(vbHandle);
@@ -892,7 +892,7 @@ auto RunGpuRetirementIntegration() -> int {
 
     duct::rhi::ShaderModuleDesc vertDesc;
     vertDesc.stage = duct::rhi::ShaderStage::Vertex;
-    vertDesc.spirv = std::span<const std::byte>(vertSpirv);
+    vertDesc.bytecode = std::span<const std::byte>(vertSpirv);
     vertDesc.debugName = "retirement_vert";
     auto vertShaderResult = device->CreateShaderModule(vertDesc);
     if (vertShaderResult.IsErr()) {
@@ -904,7 +904,7 @@ auto RunGpuRetirementIntegration() -> int {
 
     duct::rhi::ShaderModuleDesc fragDesc;
     fragDesc.stage = duct::rhi::ShaderStage::Fragment;
-    fragDesc.spirv = std::span<const std::byte>(fragSpirv);
+    fragDesc.bytecode = std::span<const std::byte>(fragSpirv);
     fragDesc.debugName = "retirement_frag";
     auto fragShaderResult = device->CreateShaderModule(fragDesc);
     if (fragShaderResult.IsErr()) {
@@ -979,49 +979,49 @@ auto RunGpuRetirementIntegration() -> int {
     }
     auto samplerA = samplerAResult.Unwrap();
 
-    duct::rhi::DescriptorBindingDesc binding{};
+    duct::rhi::BindGroupLayoutEntry binding{};
     binding.binding = 0;
-    binding.type = duct::rhi::DescriptorType::CombinedImageSampler;
+    binding.type = duct::rhi::BindingType::CombinedImageSampler;
     binding.stages = duct::rhi::ShaderStageMask::Fragment;
     binding.count = 1;
 
-    duct::rhi::DescriptorLayoutDesc layoutDesc{};
-    layoutDesc.bindings = std::span<const duct::rhi::DescriptorBindingDesc>(&binding, 1);
+    duct::rhi::BindGroupLayoutDesc layoutDesc{};
+    layoutDesc.bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(&binding, 1);
     layoutDesc.debugName = "RetirementLayout";
 
-    auto descriptorLayoutResult = device->CreateDescriptorLayout(layoutDesc);
-    if (descriptorLayoutResult.IsErr()) {
-        PrintResultError("CreateDescriptorLayout", descriptorLayoutResult);
+    auto bindGroupLayoutResult = device->CreateBindGroupLayout(layoutDesc);
+    if (bindGroupLayoutResult.IsErr()) {
+        PrintResultError("CreateBindGroupLayout", bindGroupLayoutResult);
         (void)duct::log::Shutdown();
         return 1;
     }
-    auto descriptorLayout = descriptorLayoutResult.Unwrap();
+    auto bindGroupLayout = bindGroupLayoutResult.Unwrap();
 
-    auto descriptorSetResult = device->AllocateDescriptorSet(descriptorLayout);
-    if (descriptorSetResult.IsErr()) {
-        PrintResultError("AllocateDescriptorSet", descriptorSetResult);
+    auto bindGroupResult = device->AllocateBindGroup(bindGroupLayout);
+    if (bindGroupResult.IsErr()) {
+        PrintResultError("AllocateBindGroup", bindGroupResult);
         (void)duct::log::Shutdown();
         return 1;
     }
-    auto descriptorSet = descriptorSetResult.Unwrap();
+    auto bindGroup = bindGroupResult.Unwrap();
 
-    duct::rhi::DescriptorWrite write{};
-    write.set = descriptorSet;
+    duct::rhi::BindGroupWrite write{};
+    write.bindGroup = bindGroup;
     write.binding = 0;
-    write.type = duct::rhi::DescriptorType::CombinedImageSampler;
+    write.type = duct::rhi::BindingType::CombinedImageSampler;
     write.image.texture = textureA;
     write.image.sampler = samplerA;
-    std::array<duct::rhi::DescriptorWrite, 1> writes{write};
-    auto updateResult = device->UpdateDescriptorSet(writes);
+    std::array<duct::rhi::BindGroupWrite, 1> writes{write};
+    auto updateResult = device->UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
-        PrintResultError("UpdateDescriptorSet (A)", updateResult);
+        PrintResultError("UpdateBindGroup (A)", updateResult);
         (void)duct::log::Shutdown();
         return 1;
     }
 
     duct::rhi::PipelineLayoutDesc pipelineLayoutDesc{};
-    pipelineLayoutDesc.descriptorLayouts =
-        std::span<const duct::rhi::DescriptorLayoutHandle>(&descriptorLayout, 1);
+    pipelineLayoutDesc.bindGroupLayouts =
+        std::span<const duct::rhi::BindGroupLayoutHandle>(&bindGroupLayout, 1);
     pipelineLayoutDesc.debugName = "RetirementPipelineLayout";
     auto pipelineLayoutResult = device->CreatePipelineLayout(pipelineLayoutDesc);
     if (pipelineLayoutResult.IsErr()) {
@@ -1133,7 +1133,7 @@ auto RunGpuRetirementIntegration() -> int {
                 }
 
                 auto bindDescriptorResult =
-                    ctx.commandList.BindDescriptorSet(0, pipelineLayout, descriptorSet);
+                    ctx.commandList.SetBindGroup(0, pipelineLayout, bindGroup);
                 if (bindDescriptorResult.IsErr()) {
                     return bindDescriptorResult;
                 }
@@ -1266,14 +1266,14 @@ auto RunGpuRetirementIntegration() -> int {
         return 1;
     }
 
-    duct::rhi::DescriptorWrite invalidSamplerWrite{};
-    invalidSamplerWrite.set = descriptorSet;
+    duct::rhi::BindGroupWrite invalidSamplerWrite{};
+    invalidSamplerWrite.bindGroup = bindGroup;
     invalidSamplerWrite.binding = 0;
-    invalidSamplerWrite.type = duct::rhi::DescriptorType::CombinedImageSampler;
+    invalidSamplerWrite.type = duct::rhi::BindingType::CombinedImageSampler;
     invalidSamplerWrite.image.texture = textureB;
     invalidSamplerWrite.image.sampler = samplerA;
-    std::array<duct::rhi::DescriptorWrite, 1> invalidWrites{invalidSamplerWrite};
-    auto invalidSamplerUpdate = device->UpdateDescriptorSet(invalidWrites);
+    std::array<duct::rhi::BindGroupWrite, 1> invalidWrites{invalidSamplerWrite};
+    auto invalidSamplerUpdate = device->UpdateBindGroup(invalidWrites);
     if (invalidSamplerUpdate.IsOk()) {
         std::printf("[FAIL] DestroySampler did not invalidate the old handle immediately.\n");
         (void)duct::log::Shutdown();

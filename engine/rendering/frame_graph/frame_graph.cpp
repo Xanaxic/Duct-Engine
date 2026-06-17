@@ -8,6 +8,20 @@
 
 namespace duct::frame_graph {
 
+namespace {
+
+[[nodiscard]] bool PassHasUseKind(const FrameGraphBuilder::PassDeclaration& pass,
+                                  FrameGraphUseKind kind) noexcept {
+    for (const auto& use : pass.uses) {
+        if (use.kind == kind) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 // ── FrameGraphBuilder ─────────────────────────────────────────────
 
 auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> ResourceHandle {
@@ -48,7 +62,11 @@ auto FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state) 
     if (validation.IsErr()) {
         return validation;
     }
-    declarations_.back().reads.push_back({resource, state});
+    declarations_.back().uses.push_back(FrameGraphResourceUse{
+        .resource = resource,
+        .state = state,
+        .kind = FrameGraphUseKind::Read,
+    });
     Touch();
     return Result<void>::Ok();
 }
@@ -58,7 +76,11 @@ auto FrameGraphBuilder::Write(ResourceHandle resource, rhi::ResourceState state)
     if (validation.IsErr()) {
         return validation;
     }
-    declarations_.back().writes.push_back({resource, state});
+    declarations_.back().uses.push_back(FrameGraphResourceUse{
+        .resource = resource,
+        .state = state,
+        .kind = FrameGraphUseKind::Write,
+    });
     Touch();
     return Result<void>::Ok();
 }
@@ -72,7 +94,7 @@ auto FrameGraphBuilder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp 
                 std::to_string(resource));
     }
     auto& pass = declarations_.back();
-    if (pass.hasColorAttachment) {
+    if (PassHasUseKind(pass, FrameGraphUseKind::ColorAttachment)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraphBuilder::SetColorAttachment: pass '" + pass.name +
                                      "' already has a color attachment");
@@ -85,10 +107,13 @@ auto FrameGraphBuilder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp 
     if (conflictValidation.IsErr()) {
         return conflictValidation;
     }
-    pass.hasColorAttachment = true;
-    pass.colorAttachment = resource;
-    pass.colorLoadOp = loadOp;
-    pass.colorStoreOp = storeOp;
+    pass.uses.push_back(FrameGraphResourceUse{
+        .resource = resource,
+        .state = rhi::ResourceState::ColorAttachment,
+        .kind = FrameGraphUseKind::ColorAttachment,
+        .loadOp = loadOp,
+        .storeOp = storeOp,
+    });
     Touch();
     return Result<void>::Ok();
 }
@@ -102,7 +127,7 @@ auto FrameGraphBuilder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp 
                 std::to_string(resource));
     }
     auto& pass = declarations_.back();
-    if (pass.hasDepthAttachment) {
+    if (PassHasUseKind(pass, FrameGraphUseKind::DepthAttachment)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraphBuilder::SetDepthAttachment: pass '" + pass.name +
                                      "' already has a depth attachment");
@@ -115,10 +140,13 @@ auto FrameGraphBuilder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp 
     if (conflictValidation.IsErr()) {
         return conflictValidation;
     }
-    pass.hasDepthAttachment = true;
-    pass.depthAttachment = resource;
-    pass.depthLoadOp = loadOp;
-    pass.depthStoreOp = storeOp;
+    pass.uses.push_back(FrameGraphResourceUse{
+        .resource = resource,
+        .state = rhi::ResourceState::DepthWrite,
+        .kind = FrameGraphUseKind::DepthAttachment,
+        .loadOp = loadOp,
+        .storeOp = storeOp,
+    });
     Touch();
     return Result<void>::Ok();
 }
@@ -224,35 +252,30 @@ auto FrameGraphBuilder::ValidateAccess(ResourceHandle resource, rhi::ResourceSta
 
 auto FrameGraphBuilder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle resource,
                                                const char* accessKind) const -> Result<void> {
-    for (const auto& read : pass.reads) {
-        if (read.resource == resource) {
+    for (const auto& use : pass.uses) {
+        if (use.resource != resource) {
+            continue;
+        }
+        const char* existingKind = "Read";
+        switch (use.kind) {
+        case FrameGraphUseKind::Read:
+            existingKind = "Read";
+            break;
+        case FrameGraphUseKind::Write:
+            existingKind = "Write";
+            break;
+        case FrameGraphUseKind::ColorAttachment:
+            existingKind = "ColorAttachment";
+            break;
+        case FrameGraphUseKind::DepthAttachment:
+            existingKind = "DepthAttachment";
+            break;
+        }
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "FrameGraphBuilder::" + std::string(accessKind) +
                                          ": pass '" + pass.name +
                                          "' already declares resource " +
-                                         std::to_string(resource) + " as Read");
-        }
-    }
-    for (const auto& write : pass.writes) {
-        if (write.resource == resource) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "FrameGraphBuilder::" + std::string(accessKind) +
-                                         ": pass '" + pass.name +
-                                         "' already declares resource " +
-                                         std::to_string(resource) + " as Write");
-        }
-    }
-    if (pass.hasColorAttachment && pass.colorAttachment == resource) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
-                                     pass.name + "' already declares resource " +
-                                     std::to_string(resource) + " as ColorAttachment");
-    }
-    if (pass.hasDepthAttachment && pass.depthAttachment == resource) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
-                                     pass.name + "' already declares resource " +
-                                     std::to_string(resource) + " as DepthAttachment");
+                                         std::to_string(resource) + " as " + existingKind);
     }
     return Result<void>::Ok();
 }

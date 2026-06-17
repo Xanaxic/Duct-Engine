@@ -20,7 +20,7 @@
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
@@ -104,7 +104,7 @@ static auto LoadShaderModule(rhi::RHIDevice& device, const std::string& shaderDi
 
     rhi::ShaderModuleDesc desc;
     desc.stage = stage;
-    desc.spirv = spirvBytes;
+    desc.bytecode = spirvBytes;
     desc.debugName = debugName;
     return device.CreateShaderModule(desc);
 }
@@ -134,12 +134,12 @@ struct ScenePreviewRenderPath::Impl {
 
     rhi::ShaderHandle vertShader;
     rhi::ShaderHandle fragShader;
-    rhi::DescriptorLayoutHandle set0DescriptorLayout;
-    rhi::DescriptorLayoutHandle set1DescriptorLayout;
+    rhi::BindGroupLayoutHandle frameBindGroupLayout;
+    rhi::BindGroupLayoutHandle materialBindGroupLayout;
     rhi::PipelineHandle pipelineLayout;
     rhi::PipelineHandle pipeline;
     rhi::BufferHandle frameUBO;
-    rhi::DescriptorSetHandle frameDescriptorSet;
+    rhi::BindGroupHandle frameBindGroup;
     rhi::TextureHandle sceneColor;
     rhi::TextureHandle sceneDepth;
     frame_graph::ResourceHandle sceneColorResource = frame_graph::kInvalidResourceHandle;
@@ -714,49 +714,49 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->tonemapFragSpirv = std::move(tonemapFrag).Unwrap();
 
     {
-        std::array<rhi::DescriptorBindingDesc, 1> set0Bindings{{
+        std::array<rhi::BindGroupLayoutEntry, 1> frameBindings{{
             {.binding = 0,
-             .type = rhi::DescriptorType::UniformBuffer,
+             .type = rhi::BindingType::UniformBuffer,
              .stages = rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment},
         }};
-        rhi::DescriptorLayoutDesc set0Desc;
-        set0Desc.bindings = set0Bindings;
-        set0Desc.debugName = "scene_frame_layout";
+        rhi::BindGroupLayoutDesc frameDesc;
+        frameDesc.bindings = frameBindings;
+        frameDesc.debugName = "scene_frame_layout";
 
-        auto layoutResult = device.CreateDescriptorLayout(set0Desc);
+        auto layoutResult = device.CreateBindGroupLayout(frameDesc);
         if (layoutResult.IsErr()) {
             return fail(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
         }
-        impl->set0DescriptorLayout = layoutResult.Unwrap();
+        impl->frameBindGroupLayout = layoutResult.Unwrap();
     }
 
     {
-        std::array<rhi::DescriptorBindingDesc, 5> set1Bindings{{
+        std::array<rhi::BindGroupLayoutEntry, 5> materialBindings{{
             {.binding = 0,
-             .type = rhi::DescriptorType::UniformBuffer,
+             .type = rhi::BindingType::UniformBuffer,
              .stages = rhi::ShaderStageMask::Fragment},
             {.binding = 1,
-             .type = rhi::DescriptorType::CombinedImageSampler,
+             .type = rhi::BindingType::CombinedImageSampler,
              .stages = rhi::ShaderStageMask::Fragment},
             {.binding = 2,
-             .type = rhi::DescriptorType::CombinedImageSampler,
+             .type = rhi::BindingType::CombinedImageSampler,
              .stages = rhi::ShaderStageMask::Fragment},
             {.binding = 3,
-             .type = rhi::DescriptorType::CombinedImageSampler,
+             .type = rhi::BindingType::CombinedImageSampler,
              .stages = rhi::ShaderStageMask::Fragment},
             {.binding = 4,
-             .type = rhi::DescriptorType::CombinedImageSampler,
+             .type = rhi::BindingType::CombinedImageSampler,
              .stages = rhi::ShaderStageMask::Fragment},
         }};
-        rhi::DescriptorLayoutDesc set1Desc;
-        set1Desc.bindings = set1Bindings;
-        set1Desc.debugName = "scene_material_layout";
+        rhi::BindGroupLayoutDesc materialDesc;
+        materialDesc.bindings = materialBindings;
+        materialDesc.debugName = "scene_material_layout";
 
-        auto layoutResult = device.CreateDescriptorLayout(set1Desc);
+        auto layoutResult = device.CreateBindGroupLayout(materialDesc);
         if (layoutResult.IsErr()) {
             return fail(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
         }
-        impl->set1DescriptorLayout = layoutResult.Unwrap();
+        impl->materialBindGroupLayout = layoutResult.Unwrap();
     }
 
     rhi::BufferDesc uboDesc;
@@ -770,31 +770,31 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     }
     impl->frameUBO = uboResult.Unwrap();
 
-    auto dsResult = device.AllocateDescriptorSet(impl->set0DescriptorLayout);
-    if (dsResult.IsErr()) {
-        return fail(dsResult.GetError(), std::string(dsResult.GetMessage()));
+    auto bindGroupResult = device.AllocateBindGroup(impl->frameBindGroupLayout);
+    if (bindGroupResult.IsErr()) {
+        return fail(bindGroupResult.GetError(), std::string(bindGroupResult.GetMessage()));
     }
-    impl->frameDescriptorSet = dsResult.Unwrap();
+    impl->frameBindGroup = bindGroupResult.Unwrap();
 
-    std::array<rhi::DescriptorWrite, 1> writes{{
-        rhi::DescriptorWrite{
-            .set = impl->frameDescriptorSet,
+    std::array<rhi::BindGroupWrite, 1> writes{{
+        rhi::BindGroupWrite{
+            .bindGroup = impl->frameBindGroup,
             .binding = 0,
-            .type = rhi::DescriptorType::UniformBuffer,
-            .buffer = rhi::DescriptorBufferInfo{
+            .type = rhi::BindingType::UniformBuffer,
+            .buffer = rhi::BufferBinding{
                 .buffer = impl->frameUBO,
                 .offset = 0,
                 .range = sizeof(scene_renderer::SceneFrameUniforms),
             },
         },
     }};
-    auto updateResult = device.UpdateDescriptorSet(writes);
+    auto updateResult = device.UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
         return fail(updateResult.GetError(), std::string(updateResult.GetMessage()));
     }
 
-    std::array<rhi::DescriptorLayoutHandle, 2> descLayouts{
-        impl->set0DescriptorLayout, impl->set1DescriptorLayout};
+    std::array<rhi::BindGroupLayoutHandle, 2> bindGroupLayouts{
+        impl->frameBindGroupLayout, impl->materialBindGroupLayout};
     rhi::PushConstantRange pcRange;
     pcRange.stages = rhi::ShaderStageMask::Vertex;
     pcRange.offset = 0;
@@ -802,7 +802,7 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     std::array<rhi::PushConstantRange, 1> pcRanges{pcRange};
 
     rhi::PipelineLayoutDesc layoutDesc;
-    layoutDesc.descriptorLayouts = descLayouts;
+    layoutDesc.bindGroupLayouts = bindGroupLayouts;
     layoutDesc.pushConstantRanges = pcRanges;
     layoutDesc.debugName = "scene_renderer_layout";
     auto layoutResult = device.CreatePipelineLayout(layoutDesc);
@@ -881,7 +881,7 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         std::make_unique<scene_renderer::GpuTextureCache>(device, *impl->bridge);
     impl->meshCache = std::make_unique<scene_renderer::GpuMeshCache>(device, *impl->bridge);
     impl->materialCache = std::make_unique<scene_renderer::GpuMaterialCache>(
-        device, *impl->bridge, impl->set1DescriptorLayout);
+        device, *impl->bridge, impl->materialBindGroupLayout);
     impl->renderCameraSystem =
         std::make_unique<scene_renderer::RenderCameraSystem>(*impl->world);
     impl->renderLightingSystem =
@@ -1001,8 +1001,8 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
         impl_->sampleVfsMounted = false;
     }
 
-    if (impl_->frameDescriptorSet.IsValid()) {
-        device->FreeDescriptorSet(impl_->frameDescriptorSet);
+    if (impl_->frameBindGroup.IsValid()) {
+        device->FreeBindGroup(impl_->frameBindGroup);
     }
     if (impl_->frameUBO.IsValid()) {
         device->DestroyBuffer(impl_->frameUBO);
@@ -1018,11 +1018,11 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     device->DestroyPipelineLayout(impl_->pipelineLayout);
     impl_->pipelineLayout.Reset();
 
-    if (impl_->set0DescriptorLayout.IsValid()) {
-        device->DestroyDescriptorLayout(impl_->set0DescriptorLayout);
+    if (impl_->frameBindGroupLayout.IsValid()) {
+        device->DestroyBindGroupLayout(impl_->frameBindGroupLayout);
     }
-    if (impl_->set1DescriptorLayout.IsValid()) {
-        device->DestroyDescriptorLayout(impl_->set1DescriptorLayout);
+    if (impl_->materialBindGroupLayout.IsValid()) {
+        device->DestroyBindGroupLayout(impl_->materialBindGroupLayout);
     }
 
     device->DestroyShaderModule(impl_->fragShader);
@@ -1180,7 +1180,7 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
             renderingInfo.depthAttachment.clearDepth = 1.0F;
             renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Clear;
             renderingInfo.depthAttachment.storeOp = rhi::StoreOp::DontCare;
-            renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthAttachment;
+            renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
             if (renderBegin.IsErr()) return renderBegin;
@@ -1208,8 +1208,8 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
             auto scSet = ctx.commandList.SetScissor(scissor);
             if (scSet.IsErr()) return failInPass(scSet);
 
-            auto frameBind = ctx.commandList.BindDescriptorSet(
-                0, impl_->pipelineLayout, impl_->frameDescriptorSet);
+            auto frameBind = ctx.commandList.SetBindGroup(
+                0, impl_->pipelineLayout, impl_->frameBindGroup);
             if (frameBind.IsErr()) return failInPass(frameBind);
 
             const auto& drawCommands = impl_->sceneRenderer->GetDrawCommands();
@@ -1220,8 +1220,8 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
                 auto ibSet = ctx.commandList.SetIndexBuffer(draw.indexBuffer);
                 if (ibSet.IsErr()) return failInPass(ibSet);
 
-                auto matBind = ctx.commandList.BindDescriptorSet(
-                    1, impl_->pipelineLayout, draw.materialDescriptorSet);
+                auto matBind = ctx.commandList.SetBindGroup(
+                    1, impl_->pipelineLayout, draw.materialBindGroup);
                 if (matBind.IsErr()) return failInPass(matBind);
 
                 auto modelSpan = std::as_bytes(std::span{&draw.model, 1});

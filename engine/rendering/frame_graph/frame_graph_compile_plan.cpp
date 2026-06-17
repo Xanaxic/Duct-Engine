@@ -78,6 +78,45 @@ void NoteWriter(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_
     }
 }
 
+[[nodiscard]] auto UsageName(FrameGraphUseKind kind) noexcept -> const char* {
+    switch (kind) {
+    case FrameGraphUseKind::Read:
+        return "Read";
+    case FrameGraphUseKind::Write:
+        return "Write";
+    case FrameGraphUseKind::ColorAttachment:
+        return "ColorAttachment";
+    case FrameGraphUseKind::DepthAttachment:
+        return "DepthAttachment";
+    }
+    return "Unknown";
+}
+
+void NoteUse(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
+             std::uint32_t passIndex) {
+    switch (use.kind) {
+    case FrameGraphUseKind::Read:
+        NoteReader(plan, use.resource, passIndex);
+        break;
+    case FrameGraphUseKind::Write:
+    case FrameGraphUseKind::ColorAttachment:
+    case FrameGraphUseKind::DepthAttachment:
+        NoteWriter(plan, use.resource, passIndex);
+        break;
+    }
+}
+
+[[nodiscard]] auto FilterUses(const FrameGraphPassRecord& pass, FrameGraphUseKind kind)
+    -> std::vector<FrameGraphResourceUse> {
+    std::vector<FrameGraphResourceUse> result;
+    for (const auto& use : pass.uses) {
+        if (use.kind == kind) {
+            result.push_back(use);
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<FrameGraphCompilePlan> {
@@ -150,66 +189,63 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<Fram
         pass.name = declaration.name;
         pass.type = declaration.type;
 
-        pass.reads.reserve(declaration.reads.size());
-        for (const auto& access : declaration.reads) {
-            const auto validation =
-                ValidateResourceHandle(builder, access.resource, declaration.name, "Read");
+        pass.uses.reserve(declaration.uses.size());
+        for (const auto& use : declaration.uses) {
+            const auto validation = ValidateResourceHandle(builder, use.resource, declaration.name,
+                                                           UsageName(use.kind));
             if (validation.IsErr()) {
                 return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
                                                           std::string(validation.GetMessage()));
             }
-            pass.reads.push_back({.resource = access.resource, .state = access.state});
-            NoteReader(plan, access.resource, passIndex);
-        }
-
-        pass.writes.reserve(declaration.writes.size());
-        for (const auto& access : declaration.writes) {
-            const auto validation =
-                ValidateResourceHandle(builder, access.resource, declaration.name, "Write");
-            if (validation.IsErr()) {
-                return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
-                                                          std::string(validation.GetMessage()));
-            }
-            pass.writes.push_back({.resource = access.resource, .state = access.state});
-            NoteWriter(plan, access.resource, passIndex);
-        }
-
-        if (declaration.hasColorAttachment) {
-            const auto validation = ValidateResourceHandle(builder, declaration.colorAttachment,
-                                                           declaration.name, "ColorAttachment");
-            if (validation.IsErr()) {
-                return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
-                                                          std::string(validation.GetMessage()));
-            }
-            pass.hasColorAttachment = true;
-            pass.colorAttachment = {
-                .resource = declaration.colorAttachment,
-                .loadOp = declaration.colorLoadOp,
-                .storeOp = declaration.colorStoreOp,
-            };
-            NoteWriter(plan, declaration.colorAttachment, passIndex);
-        }
-
-        if (declaration.hasDepthAttachment) {
-            const auto validation = ValidateResourceHandle(builder, declaration.depthAttachment,
-                                                           declaration.name, "DepthAttachment");
-            if (validation.IsErr()) {
-                return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
-                                                          std::string(validation.GetMessage()));
-            }
-            pass.hasDepthAttachment = true;
-            pass.depthAttachment = {
-                .resource = declaration.depthAttachment,
-                .loadOp = declaration.depthLoadOp,
-                .storeOp = declaration.depthStoreOp,
-            };
-            NoteWriter(plan, declaration.depthAttachment, passIndex);
+            pass.uses.push_back(use);
+            NoteUse(plan, use, passIndex);
         }
 
         plan.passes.push_back(std::move(pass));
     }
 
     return Result<FrameGraphCompilePlan>::Ok(std::move(plan));
+}
+
+auto GetReads(const FrameGraphPassRecord& pass) -> std::vector<FrameGraphResourceUse> {
+    return FilterUses(pass, FrameGraphUseKind::Read);
+}
+
+auto GetWrites(const FrameGraphPassRecord& pass) -> std::vector<FrameGraphResourceUse> {
+    return FilterUses(pass, FrameGraphUseKind::Write);
+}
+
+auto GetColorAttachments(const FrameGraphPassRecord& pass) -> std::vector<FrameGraphResourceUse> {
+    return FilterUses(pass, FrameGraphUseKind::ColorAttachment);
+}
+
+auto GetDepthAttachments(const FrameGraphPassRecord& pass) -> std::vector<FrameGraphResourceUse> {
+    return FilterUses(pass, FrameGraphUseKind::DepthAttachment);
+}
+
+auto FindFirstUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
+    -> const FrameGraphResourceUse* {
+    for (const auto& pass : plan.passes) {
+        for (const auto& use : pass.uses) {
+            if (use.resource == resource) {
+                return &use;
+            }
+        }
+    }
+    return nullptr;
+}
+
+auto FindLastUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
+    -> const FrameGraphResourceUse* {
+    const FrameGraphResourceUse* lastUse = nullptr;
+    for (const auto& pass : plan.passes) {
+        for (const auto& use : pass.uses) {
+            if (use.resource == resource) {
+                lastUse = &use;
+            }
+        }
+    }
+    return lastUse;
 }
 
 } // namespace duct::frame_graph

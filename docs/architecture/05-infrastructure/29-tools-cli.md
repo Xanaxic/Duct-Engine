@@ -469,7 +469,7 @@ duct-shaderc
        - 处理 #include: 递归展开, 记录依赖图 (IncludeGraph)
        - 处理 #pragma duct: 引擎扩展指令
          #pragma duct vertex_input 0  → 注入标准顶点属性定义
-         #pragma duct bindless_set 0  → 注入引擎 Bindless Descriptor Set 定义
+         #pragma duct bindless_set 0  → 注入引擎 Bindless Bind Group 定义
          #pragma duct per_frame       → 注入 PerFrame UBO 定义
          #pragma duct variant USE_ALBEDO_MAP  → 标记为变体宏
        - 处理用户宏: --define HAS_NORMAL_MAP → #define HAS_NORMAL_MAP 1
@@ -520,9 +520,9 @@ duct-shaderc
     自动注入的宏 (引擎层面):
       DUCT_ENGINE_VERSION_MAJOR 0
       DUCT_ENGINE_VERSION_MINOR 1
-      DUCT_BINDLESS_SET 0         → Descriptor Set 0 用于 Bindless 纹理
-      DUCT_PER_FRAME_SET 1        → Descriptor Set 1 用于 Per-Frame UBO
-      DUCT_MATERIAL_SET 2         → Descriptor Set 2 用于 Material Parameters
+      DUCT_BINDLESS_SET 0         → Bind Group 0 用于 Bindless 纹理
+      DUCT_PER_FRAME_SET 1        → Bind Group 1 用于 Per-Frame UBO
+      DUCT_MATERIAL_SET 2         → Bind Group 2 用于 Material Parameters
     
     用户定义的宏:
       通过 --define KEY=VALUE 注入 (可多次指定):
@@ -617,7 +617,7 @@ duct-shaderc
       pbr.frag.reflect    ← 反射数据 (JSON 序列化)
   
   反射数据用途:
-    - 引擎启动时自动创建 DescriptorSetLayout (无需手动定义)
+    - 引擎启动时自动创建 BindGroupLayout (无需手动定义)
     - PSO 创建时自动推断 Rasterization/Depth/Blend State
     - 材质系统自动映射 Uniform Buffer 字段
     - 编辑器 Shader 属性面板自动生成 UI
@@ -1977,7 +1977,7 @@ Planned output policy:
 | 取消与恢复支持 | 数小时级 Cook 不能因中断而全部重来；保存进度到 Cook Cache |
 | Watch 模式 + Debounce | 编辑器频繁保存，合并事件避免多余的 Cook 触发 |
 | shaderc + DXC 双前端 | GLSL 用 shaderc (Google 官方, 成熟)；HLSL 用 DXC (Microsoft 官方, HLSL 2021 支持) |
-| SPIR-V 编译期反射 (SPIRV-Cross) | 运行时无需手动配置 Descriptor Layout；引擎启动时自动生成 PSO 所需的所有 Layout |
+| SPIR-V 编译期反射 (SPIRV-Cross) | 运行时无需手动配置 Bind Group Layout；引擎启动时自动生成 PSO 所需的所有 Layout |
 | Include 依赖图 + 增量 Shader 编译 | 修改 1 个共有头文件只重编译受影响的 Shader (3 个而非 150 个) |
 | 逐资源独立压缩 (非整 Bundle) | 运行时按需解压单个资源；内存映射友好 (Blob 边界已知) |
 | 类型+大小排序 (Bundle) | 大块对齐；同类型集中 → 按需加载某类型时 I/O 连续 |

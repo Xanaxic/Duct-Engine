@@ -3,7 +3,7 @@
 #include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -101,7 +101,7 @@ static auto LoadShaderModule(rhi::RHIDevice& device, const std::string& shaderDi
 
     rhi::ShaderModuleDesc desc;
     desc.stage = stage;
-    desc.spirv = spirvBytes;
+    desc.bytecode = spirvBytes;
     desc.debugName = debugName;
     return device.CreateShaderModule(desc);
 }
@@ -149,45 +149,45 @@ static auto CreateSampler(rhi::RHIDevice& device) -> Result<rhi::SamplerHandle> 
     return device.CreateSampler(samplerDesc);
 }
 
-static auto CreateDescriptorLayout(rhi::RHIDevice& device) -> Result<rhi::DescriptorLayoutHandle> {
-    rhi::DescriptorBindingDesc binding{};
+static auto CreateBindGroupLayout(rhi::RHIDevice& device) -> Result<rhi::BindGroupLayoutHandle> {
+    rhi::BindGroupLayoutEntry binding{};
     binding.binding = 0;
-    binding.type = rhi::DescriptorType::CombinedImageSampler;
+    binding.type = rhi::BindingType::CombinedImageSampler;
     binding.stages = rhi::ShaderStageMask::Fragment;
     binding.count = 1;
 
-    rhi::DescriptorLayoutDesc layoutDesc{};
-    layoutDesc.bindings = std::span<const rhi::DescriptorBindingDesc>(&binding, 1);
+    rhi::BindGroupLayoutDesc layoutDesc{};
+    layoutDesc.bindings = std::span<const rhi::BindGroupLayoutEntry>(&binding, 1);
     layoutDesc.debugName = "TexturedQuadLayout";
 
-    return device.CreateDescriptorLayout(layoutDesc);
+    return device.CreateBindGroupLayout(layoutDesc);
 }
 
-static auto AllocateAndUpdateDescriptorSet(rhi::RHIDevice& device,
-                                           rhi::DescriptorLayoutHandle layout,
+static auto AllocateAndUpdateBindGroup(rhi::RHIDevice& device,
+                                           rhi::BindGroupLayoutHandle layout,
                                            rhi::TextureHandle texture, rhi::SamplerHandle sampler)
-    -> Result<rhi::DescriptorSetHandle> {
-    auto setResult = device.AllocateDescriptorSet(layout);
-    if (setResult.IsErr())
-        return setResult;
-    auto set = setResult.Unwrap();
+    -> Result<rhi::BindGroupHandle> {
+    auto bindGroupResult = device.AllocateBindGroup(layout);
+    if (bindGroupResult.IsErr())
+        return bindGroupResult;
+    auto bindGroup = bindGroupResult.Unwrap();
 
-    rhi::DescriptorWrite write{};
-    write.set = set;
+    rhi::BindGroupWrite write{};
+    write.bindGroup = bindGroup;
     write.binding = 0;
-    write.type = rhi::DescriptorType::CombinedImageSampler;
+    write.type = rhi::BindingType::CombinedImageSampler;
     write.image.texture = texture;
     write.image.sampler = sampler;
 
-    std::array<rhi::DescriptorWrite, 1> writes{write};
-    auto updateResult = device.UpdateDescriptorSet(writes);
+    std::array<rhi::BindGroupWrite, 1> writes{write};
+    auto updateResult = device.UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
-        device.FreeDescriptorSet(set);
-        return Result<rhi::DescriptorSetHandle>::Err(updateResult.GetError(),
-                                                     std::string(updateResult.GetMessage()));
+        device.FreeBindGroup(bindGroup);
+        return Result<rhi::BindGroupHandle>::Err(updateResult.GetError(),
+                                                  std::string(updateResult.GetMessage()));
     }
 
-    return Result<rhi::DescriptorSetHandle>::Ok(set);
+    return Result<rhi::BindGroupHandle>::Ok(bindGroup);
 }
 
 static auto CreateTexturedQuadPipeline(rhi::RHIDevice& device, rhi::ShaderHandle vertShader,
@@ -248,8 +248,8 @@ struct TexturedQuadRenderPath::Impl {
     rhi::RHIDevice* device = nullptr;
     rhi::ShaderHandle vertShader;
     rhi::ShaderHandle fragShader;
-    rhi::DescriptorLayoutHandle descriptorLayout;
-    rhi::DescriptorSetHandle descriptorSet;
+    rhi::BindGroupLayoutHandle bindGroupLayout;
+    rhi::BindGroupHandle bindGroup;
     rhi::PipelineHandle pipelineLayout;
     rhi::PipelineHandle pipeline;
     rhi::TextureHandle texture;
@@ -309,27 +309,27 @@ auto TexturedQuadRenderPath::Create(EngineContext& context, const std::string& s
     }
     path->impl_->sampler = samplerResult.Unwrap();
 
-    // Create descriptor layout.
-    auto descLayoutResult = CreateDescriptorLayout(device);
-    if (descLayoutResult.IsErr()) {
+    // Create bind group layout.
+    auto bindGroupLayoutResult = CreateBindGroupLayout(device);
+    if (bindGroupLayoutResult.IsErr()) {
         return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
-            descLayoutResult.GetError(), std::string(descLayoutResult.GetMessage()));
+            bindGroupLayoutResult.GetError(), std::string(bindGroupLayoutResult.GetMessage()));
     }
-    path->impl_->descriptorLayout = descLayoutResult.Unwrap();
+    path->impl_->bindGroupLayout = bindGroupLayoutResult.Unwrap();
 
-    // Allocate and update descriptor set.
-    auto descSetResult = AllocateAndUpdateDescriptorSet(device, path->impl_->descriptorLayout,
+    // Allocate and update bind group.
+    auto bindGroupResult = AllocateAndUpdateBindGroup(device, path->impl_->bindGroupLayout,
                                                         path->impl_->texture, path->impl_->sampler);
-    if (descSetResult.IsErr()) {
+    if (bindGroupResult.IsErr()) {
         return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
-            descSetResult.GetError(), std::string(descSetResult.GetMessage()));
+            bindGroupResult.GetError(), std::string(bindGroupResult.GetMessage()));
     }
-    path->impl_->descriptorSet = descSetResult.Unwrap();
+    path->impl_->bindGroup = bindGroupResult.Unwrap();
 
-    // Create pipeline layout with descriptor layout.
+    // Create pipeline layout with bind group layout.
     rhi::PipelineLayoutDesc layoutDesc;
-    layoutDesc.descriptorLayouts =
-        std::span<const rhi::DescriptorLayoutHandle>(&path->impl_->descriptorLayout, 1);
+    layoutDesc.bindGroupLayouts =
+        std::span<const rhi::BindGroupLayoutHandle>(&path->impl_->bindGroupLayout, 1);
     layoutDesc.debugName = "textured_quad_layout";
     auto layoutResult = device.CreatePipelineLayout(layoutDesc);
     if (layoutResult.IsErr()) {
@@ -390,8 +390,8 @@ void TexturedQuadRenderPath::DestroyImpl() noexcept {
     device->DestroyBuffer(impl_->vertexBuffer);
     device->DestroyGraphicsPipeline(impl_->pipeline);
     device->DestroyPipelineLayout(impl_->pipelineLayout);
-    device->FreeDescriptorSet(impl_->descriptorSet);
-    device->DestroyDescriptorLayout(impl_->descriptorLayout);
+    device->FreeBindGroup(impl_->bindGroup);
+    device->DestroyBindGroupLayout(impl_->bindGroupLayout);
     device->DestroySampler(impl_->sampler);
     device->DestroyTexture(impl_->texture);
     device->DestroyShaderModule(impl_->fragShader);
@@ -453,7 +453,7 @@ auto TexturedQuadRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
                 return failInPass(pipelineSet);
 
             auto bindDescriptorResult =
-                ctx.commandList.BindDescriptorSet(0, impl_->pipelineLayout, impl_->descriptorSet);
+                ctx.commandList.SetBindGroup(0, impl_->pipelineLayout, impl_->bindGroup);
             if (bindDescriptorResult.IsErr())
                 return failInPass(bindDescriptorResult);
 

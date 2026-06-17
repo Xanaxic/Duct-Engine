@@ -2,7 +2,7 @@
 
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
@@ -106,7 +106,7 @@ auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateD
 
     rhi::ShaderModuleDesc vertexShaderDesc;
     vertexShaderDesc.stage = rhi::ShaderStage::Vertex;
-    vertexShaderDesc.spirv = desc.vertexShaderSpirv;
+    vertexShaderDesc.bytecode = desc.vertexShaderSpirv;
     vertexShaderDesc.debugName = "tonemap_vert";
     auto vertexShader = device.CreateShaderModule(vertexShaderDesc);
     if (vertexShader.IsErr()) {
@@ -123,7 +123,7 @@ auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateD
 
     rhi::ShaderModuleDesc fragmentShaderDesc;
     fragmentShaderDesc.stage = rhi::ShaderStage::Fragment;
-    fragmentShaderDesc.spirv = desc.fragmentShaderSpirv;
+    fragmentShaderDesc.bytecode = desc.fragmentShaderSpirv;
     fragmentShaderDesc.debugName = "tonemap_frag";
     auto fragmentShader = device.CreateShaderModule(fragmentShaderDesc);
     if (fragmentShader.IsErr()) {
@@ -131,25 +131,25 @@ auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateD
     }
     resources.fragmentShader = fragmentShader.Unwrap();
 
-    std::array<rhi::DescriptorBindingDesc, 1> bindings{{
+    std::array<rhi::BindGroupLayoutEntry, 1> bindings{{
         {.binding = 0,
-         .type = rhi::DescriptorType::CombinedImageSampler,
+         .type = rhi::BindingType::CombinedImageSampler,
          .stages = rhi::ShaderStageMask::Fragment},
     }};
-    rhi::DescriptorLayoutDesc descriptorLayoutDesc;
-    descriptorLayoutDesc.bindings = bindings;
-    descriptorLayoutDesc.debugName = "tonemap_descriptor_layout";
-    auto descriptorLayout = device.CreateDescriptorLayout(descriptorLayoutDesc);
-    if (descriptorLayout.IsErr()) {
-        return fail(descriptorLayout.GetError(), std::string(descriptorLayout.GetMessage()));
+    rhi::BindGroupLayoutDesc bindGroupLayoutDesc;
+    bindGroupLayoutDesc.bindings = bindings;
+    bindGroupLayoutDesc.debugName = "tonemap_bind_group_layout";
+    auto bindGroupLayout = device.CreateBindGroupLayout(bindGroupLayoutDesc);
+    if (bindGroupLayout.IsErr()) {
+        return fail(bindGroupLayout.GetError(), std::string(bindGroupLayout.GetMessage()));
     }
-    resources.descriptorLayout = descriptorLayout.Unwrap();
+    resources.bindGroupLayout = bindGroupLayout.Unwrap();
 
-    auto descriptorSet = device.AllocateDescriptorSet(resources.descriptorLayout);
-    if (descriptorSet.IsErr()) {
-        return fail(descriptorSet.GetError(), std::string(descriptorSet.GetMessage()));
+    auto bindGroup = device.AllocateBindGroup(resources.bindGroupLayout);
+    if (bindGroup.IsErr()) {
+        return fail(bindGroup.GetError(), std::string(bindGroup.GetMessage()));
     }
-    resources.descriptorSet = descriptorSet.Unwrap();
+    resources.bindGroup = bindGroup.Unwrap();
 
     rhi::SamplerDesc samplerDesc;
     samplerDesc.minFilter = rhi::FilterMode::Linear;
@@ -164,7 +164,7 @@ auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateD
     }
     resources.sceneColorSampler = sampler.Unwrap();
 
-    std::array<rhi::DescriptorLayoutHandle, 1> descriptorLayouts{resources.descriptorLayout};
+    std::array<rhi::BindGroupLayoutHandle, 1> bindGroupLayouts{resources.bindGroupLayout};
     rhi::PushConstantRange exposureRange;
     exposureRange.stages = rhi::ShaderStageMask::Fragment;
     exposureRange.offset = 0;
@@ -172,7 +172,7 @@ auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateD
     std::array<rhi::PushConstantRange, 1> pushConstants{exposureRange};
 
     rhi::PipelineLayoutDesc pipelineLayoutDesc;
-    pipelineLayoutDesc.descriptorLayouts = descriptorLayouts;
+    pipelineLayoutDesc.bindGroupLayouts = bindGroupLayouts;
     pipelineLayoutDesc.pushConstantRanges = pushConstants;
     pipelineLayoutDesc.debugName = "tonemap_pipeline_layout";
     auto pipelineLayout = device.CreatePipelineLayout(pipelineLayoutDesc);
@@ -203,7 +203,7 @@ auto BindTonemapPassInput(rhi::RHIDevice& device, TonemapPassResources& resource
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BindTonemapPassInput: sceneColor texture is invalid");
     }
-    if (!resources.descriptorSet.IsValid() || !resources.sceneColorSampler.IsValid()) {
+    if (!resources.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BindTonemapPassInput: tonemap resources are invalid");
     }
@@ -211,19 +211,19 @@ auto BindTonemapPassInput(rhi::RHIDevice& device, TonemapPassResources& resource
         return Result<void>::Ok();
     }
 
-    std::array<rhi::DescriptorWrite, 1> writes{{
-        rhi::DescriptorWrite{
-            .set = resources.descriptorSet,
+    std::array<rhi::BindGroupWrite, 1> writes{{
+        rhi::BindGroupWrite{
+            .bindGroup = resources.bindGroup,
             .binding = 0,
-            .type = rhi::DescriptorType::CombinedImageSampler,
+            .type = rhi::BindingType::CombinedImageSampler,
             .image =
-                rhi::DescriptorImageInfo{
+                rhi::CombinedImageSamplerBinding{
                     .texture = sceneColor,
                     .sampler = resources.sceneColorSampler,
                 },
         },
     }};
-    auto updateResult = device.UpdateDescriptorSet(writes);
+    auto updateResult = device.UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
         return updateResult;
     }
@@ -245,13 +245,13 @@ void DestroyTonemapPassResources(rhi::RHIDevice& device, TonemapPassResources& r
         resources.sceneColorSampler.Reset();
     }
     resources.boundSceneColor.Reset();
-    if (resources.descriptorSet.IsValid()) {
-        device.FreeDescriptorSet(resources.descriptorSet);
-        resources.descriptorSet.Reset();
+    if (resources.bindGroup.IsValid()) {
+        device.FreeBindGroup(resources.bindGroup);
+        resources.bindGroup.Reset();
     }
-    if (resources.descriptorLayout.IsValid()) {
-        device.DestroyDescriptorLayout(resources.descriptorLayout);
-        resources.descriptorLayout.Reset();
+    if (resources.bindGroupLayout.IsValid()) {
+        device.DestroyBindGroupLayout(resources.bindGroupLayout);
+        resources.bindGroupLayout.Reset();
     }
     if (resources.fragmentShader.IsValid()) {
         device.DestroyShaderModule(resources.fragmentShader);
@@ -272,7 +272,7 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                                              std::string(validation.GetMessage()));
     }
     if (!resources.pipeline.IsValid() || !resources.pipelineLayout.IsValid() ||
-        !resources.descriptorSet.IsValid() || !resources.sceneColorSampler.IsValid()) {
+        !resources.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
         return Result<PostProcessImage>::Err(ErrorCode::InvalidData,
                                              "AddTonemapPass: tonemap resources are invalid");
     }
@@ -365,8 +365,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             if (pushResult.IsErr()) {
                 return failInPass(pushResult);
             }
-            auto bindResult = ctx.commandList.BindDescriptorSet(0, resources.pipelineLayout,
-                                                                resources.descriptorSet);
+            auto bindResult = ctx.commandList.SetBindGroup(0, resources.pipelineLayout,
+                                                                resources.bindGroup);
             if (bindResult.IsErr()) {
                 return failInPass(bindResult);
             }

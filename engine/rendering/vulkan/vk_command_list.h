@@ -55,10 +55,11 @@ namespace detail {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BeginRendering: texture target finalState must not be Present");
     }
-    if (info.colorAttachment.finalState == ResourceState::DepthAttachment) {
+    if (info.colorAttachment.finalState == ResourceState::DepthWrite ||
+        info.colorAttachment.finalState == ResourceState::DepthRead) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BeginRendering: color attachment finalState must not be "
-                                 "DepthAttachment");
+                                 "DepthWrite or DepthRead");
     }
     return Result<void>::Ok();
 }
@@ -105,11 +106,11 @@ namespace detail {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BeginRendering: clearDepth must be in [0.0, 1.0]");
     }
-    // finalState must be exactly ResourceState::DepthAttachment.
-    if (info.depthAttachment.finalState != ResourceState::DepthAttachment) {
+    // Writable depth rendering requires a write-capable depth layout.
+    if (info.depthAttachment.finalState != ResourceState::DepthWrite) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BeginRendering: depth attachment finalState must be DepthAttachment");
+            "BeginRendering: depth attachment finalState must be DepthWrite");
     }
     return Result<void>::Ok();
 }
@@ -168,8 +169,8 @@ class VulkanCommandList final : public RHICommandList {
     auto SetScissor(const ScissorRect& rect) -> Result<void> override;
     auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> override;
     auto SetIndexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> override;
-    auto BindDescriptorSet(std::uint32_t setIndex, PipelineHandle pipelineLayout,
-                           DescriptorSetHandle set) -> Result<void> override;
+    auto SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
+                       BindGroupHandle bindGroup) -> Result<void> override;
     auto Draw(std::uint32_t vertexCount, std::uint32_t instanceCount = 1,
               std::uint32_t firstVertex = 0, std::uint32_t firstInstance = 0)
         -> Result<void> override;

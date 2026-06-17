@@ -2,7 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <array>
@@ -32,18 +32,18 @@ auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t fram
         return Result<void>::Err(ErrorCode::InvalidData, "maxTextures must be >= 1");
     }
 
-    rhi::DescriptorBindingDesc binding{};
+    rhi::BindGroupLayoutEntry binding{};
     binding.binding = 0;
-    binding.type = rhi::DescriptorType::CombinedImageSampler;
+    binding.type = rhi::BindingType::CombinedImageSampler;
     binding.stages = rhi::ShaderStageMask::Fragment;
     binding.count = 1;
 
-    rhi::DescriptorLayoutDesc layoutDesc{};
-    const std::array<rhi::DescriptorBindingDesc, 1> bindings{binding};
+    rhi::BindGroupLayoutDesc layoutDesc{};
+    const std::array<rhi::BindGroupLayoutEntry, 1> bindings{binding};
     layoutDesc.bindings = bindings;
     layoutDesc.debugName = "ImGuiTextureLayout";
 
-    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
+    auto layoutResult = device.CreateBindGroupLayout(layoutDesc);
     if (layoutResult.IsErr()) {
         return Result<void>::Err(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
     }
@@ -59,15 +59,15 @@ auto ImGuiTextureRegistry::Initialize(rhi::RHIDevice& device, std::uint32_t fram
 }
 
 auto ImGuiTextureRegistry::WriteSlot(Entry& entry, std::uint32_t slot) -> Result<void> {
-    rhi::DescriptorWrite write{};
-    write.set = entry.descriptorSets[slot];
+    rhi::BindGroupWrite write{};
+    write.bindGroup = entry.bindGroups[slot];
     write.binding = 0;
-    write.type = rhi::DescriptorType::CombinedImageSampler;
+    write.type = rhi::BindingType::CombinedImageSampler;
     write.image.texture = entry.texture;
     write.image.sampler = entry.sampler;
 
-    const std::array<rhi::DescriptorWrite, 1> writes{write};
-    auto result = device_->UpdateDescriptorSet(writes);
+    const std::array<rhi::BindGroupWrite, 1> writes{write};
+    auto result = device_->UpdateBindGroup(writes);
     if (result.IsErr()) {
         return result;
     }
@@ -100,26 +100,26 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
     entry.sampler = sampler;
     entry.generation = nextGeneration_++;
     entry.live = true;
-    entry.descriptorSets.resize(framesInFlight_);
+    entry.bindGroups.resize(framesInFlight_);
     entry.slotDirty.assign(framesInFlight_, true);
 
-    // Allocate one descriptor set per frame slot and point each at the resources.
+    // Allocate one bind group per frame slot and point each at the resources.
     // Nothing is in flight at registration, so writing every slot now is safe.
     for (std::uint32_t slot = 0; slot < framesInFlight_; ++slot) {
-        auto setResult = device_->AllocateDescriptorSet(layout_);
-        if (setResult.IsErr()) {
-            // Roll back any sets allocated so far.
+        auto bindGroupResult = device_->AllocateBindGroup(layout_);
+        if (bindGroupResult.IsErr()) {
+            // Roll back any bind groups allocated so far.
             for (std::uint32_t freed = 0; freed < slot; ++freed) {
-                device_->FreeDescriptorSet(entry.descriptorSets[freed]);
+                device_->FreeBindGroup(entry.bindGroups[freed]);
             }
-            return Result<UiTextureId>::Err(setResult.GetError(),
-                                            std::string(setResult.GetMessage()));
+            return Result<UiTextureId>::Err(bindGroupResult.GetError(),
+                                            std::string(bindGroupResult.GetMessage()));
         }
-        entry.descriptorSets[slot] = setResult.Unwrap();
+        entry.bindGroups[slot] = bindGroupResult.Unwrap();
         auto writeResult = WriteSlot(entry, slot);
         if (writeResult.IsErr()) {
             for (std::uint32_t freed = 0; freed <= slot; ++freed) {
-                device_->FreeDescriptorSet(entry.descriptorSets[freed]);
+                device_->FreeBindGroup(entry.bindGroups[freed]);
             }
             return Result<UiTextureId>::Err(writeResult.GetError(),
                                             std::string(writeResult.GetMessage()));
@@ -130,7 +130,7 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
     UiTextureId id{index, entry.generation};
     entries_.push_back(std::move(entry));
 
-    DUCT_LOG_INFO(kLogCategory, "Registered UI texture id=%u gen=%u (%u descriptor sets)", id.index,
+    DUCT_LOG_INFO(kLogCategory, "Registered UI texture id=%u gen=%u (%u bind groups)", id.index,
                   id.generation, framesInFlight_);
     return Result<UiTextureId>::Ok(id);
 }
@@ -178,20 +178,20 @@ auto ImGuiTextureRegistry::Update(UiTextureId id, rhi::TextureHandle texture,
 
     // Refresh ONLY the current (safe) slot now.  Other slots are refreshed
     // lazily by ResolveForFrame when they next become current — this guarantees
-    // we never rewrite a descriptor set that an in-flight command list may still
+    // we never rewrite a bind group that an in-flight command list may still
     // be reading.
     return WriteSlot(entry, currentFrameSlot);
 }
 
 auto ImGuiTextureRegistry::ResolveForFrame(UiTextureId id, std::uint32_t currentFrameSlot)
-    -> Result<rhi::DescriptorSetHandle> {
+    -> Result<rhi::BindGroupHandle> {
     auto indexResult = Validate(id);
     if (indexResult.IsErr()) {
-        return Result<rhi::DescriptorSetHandle>::Err(indexResult.GetError(),
+        return Result<rhi::BindGroupHandle>::Err(indexResult.GetError(),
                                                      std::string(indexResult.GetMessage()));
     }
     if (currentFrameSlot >= framesInFlight_) {
-        return Result<rhi::DescriptorSetHandle>::Err(ErrorCode::InvalidData,
+        return Result<rhi::BindGroupHandle>::Err(ErrorCode::InvalidData,
                                                      "ResolveForFrame: currentFrameSlot out of range");
     }
 
@@ -202,12 +202,12 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureId id, std::uint32_t current
     if (entry.slotDirty[currentFrameSlot]) {
         auto writeResult = WriteSlot(entry, currentFrameSlot);
         if (writeResult.IsErr()) {
-            return Result<rhi::DescriptorSetHandle>::Err(writeResult.GetError(),
+            return Result<rhi::BindGroupHandle>::Err(writeResult.GetError(),
                                                          std::string(writeResult.GetMessage()));
         }
     }
 
-    return Result<rhi::DescriptorSetHandle>::Ok(entry.descriptorSets[currentFrameSlot]);
+    return Result<rhi::BindGroupHandle>::Ok(entry.bindGroups[currentFrameSlot]);
 }
 
 void ImGuiTextureRegistry::Shutdown() noexcept {
@@ -219,15 +219,15 @@ void ImGuiTextureRegistry::Shutdown() noexcept {
         if (!entry.live) {
             continue;
         }
-        for (auto set : entry.descriptorSets) {
+        for (auto set : entry.bindGroups) {
             if (set.IsValid()) {
-                device_->FreeDescriptorSet(set);
+                device_->FreeBindGroup(set);
             }
         }
         entry.live = false;
     }
     if (layout_.IsValid()) {
-        device_->DestroyDescriptorLayout(layout_);
+        device_->DestroyBindGroupLayout(layout_);
         layout_.Reset();
     }
     entries_.clear();

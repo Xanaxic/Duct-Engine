@@ -171,7 +171,7 @@ TEST(SceneRenderer, VisibleMeshEmitsDrawCommands) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -193,7 +193,7 @@ TEST(SceneRenderer, VisibleMeshEmitsDrawCommands) {
     EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
     EXPECT_EQ(metrics.hardGpuErrorCount, 0U);
     EXPECT_EQ(metrics.materialEntryCount, 1U);
-    EXPECT_EQ(metrics.materialDescriptorSetCount, 1U);
+    EXPECT_EQ(metrics.materialBindGroupCount, 1U);
 }
 
 // ===========================================================================
@@ -245,7 +245,7 @@ TEST(SceneRenderer, InvisibleEntitySkipped) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -301,7 +301,7 @@ TEST(SceneRenderer, EntityMissingLocalToWorldNotIterated) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -352,7 +352,7 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -417,7 +417,7 @@ TEST(SceneRenderer, MissingRenderViewDataNoDrawCommands) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -477,7 +477,7 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleDrawCommands) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -559,7 +559,7 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -568,7 +568,7 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
 
     const auto& drawCommands = renderer.GetDrawCommands();
     EXPECT_TRUE(drawCommands.size() == 1);
-    EXPECT_TRUE(drawCommands[0].materialDescriptorSet.IsValid());
+    EXPECT_TRUE(drawCommands[0].materialBindGroup.IsValid());
     EXPECT_TRUE((drawCommands[0].baseColorFactor == duct::math::float4{0.25f, 0.5f, 0.75f, 1.0f}));
     EXPECT_TRUE(drawCommands[0].metallicFactor == 0.2f);
     EXPECT_TRUE(drawCommands[0].roughnessFactor == 0.8f);
@@ -582,7 +582,7 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     EXPECT_EQ(metrics.fallbackMaterialUseCount, 0U);
     EXPECT_EQ(metrics.missingMaterialFallbackCount, 0U);
     EXPECT_EQ(metrics.materialEntryCount, 2U);
-    EXPECT_EQ(metrics.materialDescriptorSetCount, 2U);
+    EXPECT_EQ(metrics.materialBindGroupCount, 2U);
 }
 
 // ===========================================================================
@@ -631,7 +631,7 @@ TEST(SceneRenderer, MissingOptionalMaterialUsesFallbackAndRecordsMetrics) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -693,7 +693,7 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -726,7 +726,7 @@ TEST(SceneRenderer, FallbackTextureUploadFailureCountsHardGpuError) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -837,7 +837,7 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
@@ -846,7 +846,7 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
 
     const auto& drawCommands = renderer.GetDrawCommands();
     EXPECT_TRUE(drawCommands.size() == 1);
-    EXPECT_TRUE(drawCommands[0].materialDescriptorSet.IsValid());
+    EXPECT_TRUE(drawCommands[0].materialBindGroup.IsValid());
     EXPECT_TRUE((drawCommands[0].baseColorFactor == duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}));
     EXPECT_TRUE(drawCommands[0].metallicFactor == 0.4f);
     EXPECT_TRUE(drawCommands[0].roughnessFactor == 0.6f);
@@ -871,7 +871,7 @@ TEST(SceneRenderer, SceneRendererFreshDrawCommands) {
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
     duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
 
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);

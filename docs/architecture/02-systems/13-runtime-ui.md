@@ -1047,11 +1047,11 @@ RTTCache 策略:
     ❌ 动画中的 widget（每帧变化）
 
   实现:
-    1. 创建离屏 VkImage（尺寸 = widget bounds）
-    2. 独立的 VkFramebuffer + VkRenderPass
+    1. 创建离屏 RHI texture（尺寸 = widget bounds）
+    2. 独立的 render target / render pass contract
     3. 独立的 ImGui context（可选，简单方案复用主 context）
     4. 渲染到离屏 image
-    5. 存储 VkDescriptorSet（sampler + image）
+    5. 存储 BindGroup（sampler + image）
     6. 主 UI Pass 中 blit 到屏幕
 ```
 

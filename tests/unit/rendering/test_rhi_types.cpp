@@ -44,6 +44,7 @@ TEST(RhiTypes, RHIConfigCustom) {
 
 TEST(RhiTypes, BackendEnum) {
     EXPECT_TRUE(static_cast<int>(duct::rhi::Backend::Vulkan) == 0);
+    EXPECT_TRUE(static_cast<int>(duct::rhi::Backend::D3D12) == 1);
 }
 
 TEST(RhiTypes, FormatEnum) {
@@ -157,8 +158,11 @@ TEST(RhiTypes, ShaderHandle) {
 TEST(RhiTypes, PipelineHandle) {
     TestHandleType<duct::rhi::PipelineHandle>();
 }
-TEST(RhiTypes, DescriptorSetHandle) {
-    TestHandleType<duct::rhi::DescriptorSetHandle>();
+TEST(RhiTypes, BindGroupHandle) {
+    TestHandleType<duct::rhi::BindGroupHandle>();
+}
+TEST(RhiTypes, BindGroupLayoutHandle) {
+    TestHandleType<duct::rhi::BindGroupLayoutHandle>();
 }
 TEST(RhiTypes, CommandListHandle) {
     TestHandleType<duct::rhi::CommandListHandle>();

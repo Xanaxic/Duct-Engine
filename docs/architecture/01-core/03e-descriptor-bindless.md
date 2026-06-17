@@ -19,16 +19,16 @@ standards:
 
 ## 职责
 
-定义 RHI descriptor layout/set 的所有权、瞬时与全局 descriptor 分配策略，以及未来 bindless 表的 slot 生命周期。
+定义 RHI bind group layout/group 的所有权、瞬时与全局 descriptor storage 分配策略，以及未来 bindless 表的 slot 生命周期。
 
 本文档只定义 GPU descriptor 合约，不定义资产身份、材质语义或 shader 编译流程。上层资源可以持有 bindless slot 值，
 但不能让 L2 反向依赖 Resource、Scene 或 Editor。
 
 ## 依赖
 
-- `03a-rendering-rhi.md` — 提供 backend-neutral descriptor handle、layout、write 和 bind 原语。
-- `03b-gpu-resource-bridge.md` — 未来承载 descriptor allocator 与 bindless table 的运行时 owner。
-- `gpu-feature-profile.md` — 提供 descriptor indexing 能力、slot 上限和 Tier 策略。
+- `03a-rendering-rhi.md` — 提供 backend-neutral bind group handle、layout、write 和 bind 原语。
+- `03b-gpu-resource-bridge.md` — 未来承载 bind group allocator、backend descriptor storage 与 bindless table 的运行时 owner。
+- `gpu-feature-profile.md` — 提供 descriptor indexing / bindless 能力、slot 上限和 Tier 策略。
 
 ---
 
@@ -36,12 +36,12 @@ standards:
 
 | 范围 | 当前事实 |
 |------|----------|
-| RHI descriptor API | `DescriptorType` 仅支持 `UniformBuffer` 与 `CombinedImageSampler`；binding `count > 1` 会失败。 |
+| RHI bind group API | `BindingType` 仅支持 `UniformBuffer` 与 `CombinedImageSampler`；binding `count > 1` 会失败。 |
 | Vulkan backend | 使用 device-owned bounded growable explicit-set pools；默认每池 64 sets / 64 uniform buffers / 64 combined image samplers，默认最多 8 池，达到总预算后返回带预算细节的 `DescriptorPoolExhausted`。 |
-| handle 安全 | `DescriptorLayoutHandle` 与 `DescriptorSetHandle` 是 index + generation 运行时 handle，stale handle 查询返回 `Result` 错误。 |
+| handle 安全 | `BindGroupLayoutHandle` 与 `BindGroupHandle` 是 index + generation 运行时 handle，stale handle 查询返回 `Result` 错误。 |
 | pool 生命周期 | 当前没有 global/transient/frame pool 拆分，也没有 per-frame reset。 |
 | bindless | 未实现 bindless table、slot allocator、update-after-bind 或 partially-bound 语义。 |
-| shader layout | 当前运行时加载已提交 `.spv`；descriptor layout 由调用方显式传入，不由 shader reflection 统一生成。 |
+| shader layout | 当前运行时加载已提交 `.spv`；bind group layout 由调用方显式传入，不由 shader reflection 统一生成。 |
 
 ---
 
@@ -51,13 +51,13 @@ standards:
 
 | 类型 | Owner | 生命周期 | 释放规则 |
 |------|-------|----------|----------|
-| Descriptor layout | RHI device registry | 跨帧，可被 pipeline layout 引用 | pipeline layout 销毁后才能销毁相关 layout。 |
-| Global descriptor set | GPU Resource Bridge | 长生命周期，用于材质、bindless 表、常驻系统资源 | 必须显式释放；释放进入延迟回收，直到 GPU 不再引用。 |
-| Frame descriptor set | GPU Resource Bridge frame pool | 单 frame-in-flight | 对应 frame fence/timeline retired 后 reset pool。 |
+| Bind group layout | RHI device registry | 跨帧，可被 pipeline layout 引用 | pipeline layout 销毁后才能销毁相关 layout。 |
+| Global bind group | GPU Resource Bridge | 长生命周期，用于材质、bindless 表、常驻系统资源 | 必须显式释放；释放进入延迟回收，直到 GPU 不再引用。 |
+| Frame bind group | GPU Resource Bridge frame pool | 单 frame-in-flight | 对应 frame fence/timeline retired 后 reset pool。 |
 | Transient descriptor write | 调用方临时数据 | 单次 update 调用 | backend 必须在调用内复制必要信息，不保留悬空指针。 |
 
-RHI public API 只暴露 RHI-native descriptor 类型。Vulkan descriptor pool、set layout flags 和 update-after-bind flags
-属于 backend-private 映射细节，不能进入 public RHI header。
+RHI public API 只暴露 RHI-native bind group 类型。Vulkan descriptor pool、set layout flags 和 update-after-bind flags
+属于 backend-private 映射细节，D3D12 descriptor heap / root signature 也必须留在 backend-private 层。
 
 ### 2. Pool 分层
 
@@ -70,10 +70,10 @@ RHI public API 只暴露 RHI-native descriptor 类型。Vulkan descriptor pool�
 
 `duct_imgui_backend` 通过 `ImGuiTextureRegistry` 管理 UI 纹理的 combined-image-sampler descriptor，预算在 E1 固定、不隐式扩张：
 
-- 每个注册的 `UiTextureId` 拥有 `framesInFlight` 个 descriptor set（每个 frame slot 一个），避免就地改写仍被 in-flight command buffer 引用的 set。
+- 每个注册的 `UiTextureId` 拥有 `framesInFlight` 个 bind group（每个 frame slot 一个），避免就地改写仍被 in-flight command buffer 引用的 set。
 - E1 的预算上限为 **font atlas + 单个 viewport 纹理**两类长期纹理；E1 不引入动态纹理类型增长，也不在 backend 内部扩大 descriptor pool。
 - `ImTextureID` 仅存储 backend 的小整数 ID（`index + generation` 打包，非 0），绝不直接存裸 `TextureHandle`。`ResolveForFrame` 校验 generation，stale/mismatch 返回显式 `Result` 错误。
-- 纹理 resize/update 只刷新当前安全 frame slot 的 descriptor，其余 slot 在各自成为 current slot 时惰性刷新——绝不 update/free 仍被 GPU 引用的 descriptor set。
+- 纹理 resize/update 只刷新当前安全 frame slot 的 descriptor，其余 slot 在各自成为 current slot 时惰性刷新——绝不 update/free 仍被 GPU 引用的 bind group。
 
 ### 3. Bindless Slot 生命周期
 
@@ -98,11 +98,11 @@ Slot handle 必须包含 `index + generation + type`。shader 只接收 `index`�
 
 ### 5. Shader Reflection 边界
 
-计划中的 shader reflection 是 descriptor layout 与 push constant contract 的来源：
+计划中的 shader reflection 是 bind group layout 与 push constant contract 的来源：
 
-- shader 变体反射输出 descriptor sets、bindings、types、array counts、stage visibility、push constants。
+- shader 变体反射输出 bind groups、bindings、types、array counts、stage visibility、push constants。
 - pipeline layout 创建必须验证调用方传入 layout 与 reflection contract 一致。
-- hand-written descriptor layout 只允许用于测试、clear path 或明确定义的 v0 sample path，不能成为 L5 renderer 的长期契约。
+- hand-written bind group layout 只允许用于测试、clear path 或明确定义的 v0 sample path，不能成为 L5 renderer 的长期契约。
 
 ---
 

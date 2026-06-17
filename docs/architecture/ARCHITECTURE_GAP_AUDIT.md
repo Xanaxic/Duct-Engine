@@ -162,7 +162,7 @@ Must define:
 - descriptor ownership: global vs transient pools, per-frame reset, stale descriptor safety
 - upload staging ring, queue/timeline ownership, retirement, `WaitingForGpuUpload`
 - pipeline cache key/versioning and driver/device compatibility
-- shader reflection ownership of descriptor layout and push constant contracts
+- shader reflection ownership of bind group layout and push constant contracts
 - frame resources: command pools, dynamic UBOs, upload chunks, descriptor reset, fence/timeline values
 
 Anti-shortcut:

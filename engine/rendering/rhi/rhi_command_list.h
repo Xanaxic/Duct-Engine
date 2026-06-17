@@ -1,6 +1,6 @@
 #pragma once
 
-#include "rhi_descriptor.h"
+#include "rhi_bind_group.h"
 #include "rhi_handles.h"
 #include "rhi_rendering.h"
 
@@ -11,9 +11,6 @@
 #include <span>
 
 namespace duct::rhi {
-
-// Maximum push constant size (Vulkan spec minimum guarantee).
-inline constexpr std::uint32_t kMaxPushConstantBytes = 128;
 
 // Validation helpers (free functions, usable without a Vulkan device).
 
@@ -117,9 +114,9 @@ class RHICommandList {
     // Bind an index buffer (v0: uint32 index type only). Valid while recording.
     virtual auto SetIndexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> = 0;
 
-    // Bind a descriptor set (v0: single set at setIndex).
-    virtual auto BindDescriptorSet(std::uint32_t setIndex, PipelineHandle pipelineLayout,
-                                   DescriptorSetHandle set) -> Result<void> = 0;
+    // Bind a bind group (v0: group index maps to the backend's layout slot).
+    virtual auto SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
+                               BindGroupHandle bindGroup) -> Result<void> = 0;
 
     // Draw primitives. v0: non-indexed draw of vertices.
     // vertexCount: number of vertices to draw

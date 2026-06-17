@@ -2,7 +2,7 @@
 
 #include "rhi_command_list.h"
 #include "rhi_config.h"
-#include "rhi_descriptor.h"
+#include "rhi_bind_group.h"
 #include "rhi_pipeline.h"
 #include "rhi_resource_desc.h"
 #include "rhi_shader.h"
@@ -23,9 +23,23 @@ namespace duct::rhi {
 
 enum class Backend : std::uint8_t {
     Vulkan,
+    D3D12,
 };
 
 class RHISwapchain;
+
+// Backend-neutral capability contract used by validation and higher-level rendering code.
+// Values are populated by the concrete backend from real device limits; public helpers only
+// validate structural invariants that do not depend on the active GPU/API.
+struct RHIFeatureProfile {
+    Backend backend = Backend::Vulkan;
+    std::uint32_t maxPushConstantBytes = 0;
+    std::uint32_t maxBindGroups = 0;
+    bool supportsSeparateTextureSampler = false;
+    bool supportsCombinedImageSampler = true;
+    bool supportsDedicatedCopyQueue = false;
+    bool supportsBindless = false;
+};
 
 // Frame-resource context: plain-value token valid only between a successful BeginFrame()
 // and the matching SubmitAndPresent() or AbortFrame() call.
@@ -33,7 +47,7 @@ class RHISwapchain;
 // reading backend-private Vulkan state.
 struct FrameResourceContext {
     // Index into the frames-in-flight ring [0, framesInFlight).
-    // Identifies which per-frame slot's resources (buffers, descriptor sets, etc.) are
+    // Identifies which per-frame slot's resources (buffers, bind groups, etc.) are
     // safe to write for the current frame.
     std::uint32_t frameSlot = 0;
 
@@ -50,6 +64,7 @@ class RHIDevice {
     virtual ~RHIDevice() = default;
 
     [[nodiscard]] virtual Backend GetBackend() const noexcept = 0;
+    [[nodiscard]] virtual auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& = 0;
 
     // Device capability queries.
     // Returns the negotiated depth attachment format for this device, ordered by
@@ -141,16 +156,16 @@ class RHIDevice {
     [[nodiscard]] virtual auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> = 0;
     virtual void DestroySampler(SamplerHandle handle) noexcept = 0;
 
-    // ── Descriptor ───────────────────────────────────────────────────
-    [[nodiscard]] virtual auto CreateDescriptorLayout(const DescriptorLayoutDesc& desc)
-        -> Result<DescriptorLayoutHandle> = 0;
-    virtual void DestroyDescriptorLayout(DescriptorLayoutHandle handle) noexcept = 0;
+    // ── Bind groups ─────────────────────────────────────────────────
+    [[nodiscard]] virtual auto CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
+        -> Result<BindGroupLayoutHandle> = 0;
+    virtual void DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept = 0;
 
-    [[nodiscard]] virtual auto AllocateDescriptorSet(DescriptorLayoutHandle layout)
-        -> Result<DescriptorSetHandle> = 0;
-    virtual void FreeDescriptorSet(DescriptorSetHandle set) noexcept = 0;
+    [[nodiscard]] virtual auto AllocateBindGroup(BindGroupLayoutHandle layout)
+        -> Result<BindGroupHandle> = 0;
+    virtual void FreeBindGroup(BindGroupHandle set) noexcept = 0;
 
-    [[nodiscard]] virtual auto UpdateDescriptorSet(std::span<const DescriptorWrite> writes)
+    [[nodiscard]] virtual auto UpdateBindGroup(std::span<const BindGroupWrite> writes)
         -> Result<void> = 0;
 
     // Submit a recorded command list and present.

@@ -21,7 +21,7 @@ using duct::postprocess::PostProcessImage;
 using duct::postprocess::TonemapPassCreateDesc;
 using duct::postprocess::TonemapPassDesc;
 using duct::postprocess::TonemapPassResources;
-using duct::rhi::DescriptorSetHandle;
+using duct::rhi::BindGroupHandle;
 using duct::rhi::Format;
 using duct::rhi::PipelineHandle;
 using duct::rhi::RenderingInfo;
@@ -76,11 +76,11 @@ class RecordingCommandList final : public RHICommandList {
         return duct::Result<void>::Ok();
     }
 
-    auto BindDescriptorSet(std::uint32_t setIndex, PipelineHandle pipelineLayout,
-                           DescriptorSetHandle set) -> duct::Result<void> override {
-        lastDescriptorSetIndex = setIndex;
+    auto SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
+                       BindGroupHandle bindGroup) -> duct::Result<void> override {
+        lastBindGroupIndex = groupIndex;
         lastPipelineLayout = pipelineLayout;
-        lastDescriptorSet = set;
+        lastBindGroup = bindGroup;
         return duct::Result<void>::Ok();
     }
 
@@ -124,8 +124,8 @@ class RecordingCommandList final : public RHICommandList {
     PipelineHandle lastPipeline{};
     PipelineHandle lastPipelineLayout{};
     PipelineHandle lastPushPipelineLayout{};
-    DescriptorSetHandle lastDescriptorSet{};
-    std::uint32_t lastDescriptorSetIndex = 0;
+    BindGroupHandle lastBindGroup{};
+    std::uint32_t lastBindGroupIndex = 0;
     ShaderStageMask lastPushStages = ShaderStageMask::None;
     std::uint32_t lastPushOffset = 0;
     std::size_t lastPushSize = 0;
@@ -141,8 +141,8 @@ class RecordingCommandList final : public RHICommandList {
     TonemapPassResources resources;
     resources.vertexShader = duct::rhi::ShaderHandle{1, 1};
     resources.fragmentShader = duct::rhi::ShaderHandle{2, 1};
-    resources.descriptorLayout = duct::rhi::DescriptorLayoutHandle{3, 1};
-    resources.descriptorSet = DescriptorSetHandle{4, 1};
+    resources.bindGroupLayout = duct::rhi::BindGroupLayoutHandle{3, 1};
+    resources.bindGroup = BindGroupHandle{4, 1};
     resources.sceneColorSampler = SamplerHandle{5, 1};
     resources.boundSceneColor = boundSceneColor;
     resources.pipelineLayout = PipelineHandle{6, 1};
@@ -219,11 +219,13 @@ TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
     ASSERT_EQ(compiledPlan.passes.size(), 1U);
     const auto& tonemap = compiledPlan.passes[0];
     EXPECT_EQ(tonemap.name, "tonemap");
-    ASSERT_EQ(tonemap.reads.size(), 1U);
-    EXPECT_EQ(tonemap.reads[0].resource, hdrResource);
-    EXPECT_EQ(tonemap.reads[0].state, ResourceState::ShaderRead);
-    EXPECT_TRUE(tonemap.hasColorAttachment);
-    EXPECT_EQ(tonemap.colorAttachment.resource, ldrResource);
+    const auto reads = duct::frame_graph::GetReads(tonemap);
+    ASSERT_EQ(reads.size(), 1U);
+    EXPECT_EQ(reads[0].resource, hdrResource);
+    EXPECT_EQ(reads[0].state, ResourceState::ShaderRead);
+    const auto colorAttachments = duct::frame_graph::GetColorAttachments(tonemap);
+    ASSERT_EQ(colorAttachments.size(), 1U);
+    EXPECT_EQ(colorAttachments[0].resource, ldrResource);
     EXPECT_EQ(compiledPlan.resources[0].lastReaderPassIndex, 0U);
     EXPECT_EQ(compiledPlan.resources[1].firstWriterPassIndex, 0U);
 }
@@ -251,8 +253,8 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     auto executeResult = graph.Execute(device, commandList);
     EXPECT_TRUE(executeResult.IsOk());
 
-    EXPECT_TRUE(device.GetUpdateDescCount() == 1);
-    const auto& writes = device.GetDescSetWrites(resources.descriptorSet);
+    EXPECT_TRUE(device.GetUpdateBindGroupCount() == 1);
+    const auto& writes = device.GetBindGroupWrites(resources.bindGroup);
     EXPECT_TRUE(writes.size() == 1);
     EXPECT_TRUE(writes[0].image.texture == desc.hdrInput.texture);
     EXPECT_TRUE(writes[0].image.sampler == resources.sceneColorSampler);
@@ -264,8 +266,8 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     EXPECT_TRUE(commandList.lastPipeline == resources.pipeline);
     EXPECT_TRUE(commandList.viewportCount == 1);
     EXPECT_TRUE(commandList.scissorCount == 1);
-    EXPECT_TRUE(commandList.lastDescriptorSet == resources.descriptorSet);
-    EXPECT_TRUE(commandList.lastDescriptorSetIndex == 0);
+    EXPECT_TRUE(commandList.lastBindGroup == resources.bindGroup);
+    EXPECT_TRUE(commandList.lastBindGroupIndex == 0);
     EXPECT_TRUE(commandList.lastPushPipelineLayout == resources.pipelineLayout);
     EXPECT_TRUE(commandList.lastPushStages == ShaderStageMask::Fragment);
     EXPECT_TRUE(commandList.lastPushOffset == 0);
@@ -438,23 +440,23 @@ TEST(Postprocess, CreateAndDestroyResources) {
     auto resources = createResult.Unwrap();
     EXPECT_TRUE(resources.pipeline.IsValid());
     EXPECT_TRUE(resources.pipelineLayout.IsValid());
-    EXPECT_TRUE(resources.descriptorSet.IsValid());
+    EXPECT_TRUE(resources.bindGroup.IsValid());
     EXPECT_TRUE(resources.sceneColorSampler.IsValid());
     EXPECT_TRUE(!resources.boundSceneColor.IsValid());
     EXPECT_TRUE(resources.outputFormat == Format::B8G8R8A8_SRGB);
-    EXPECT_TRUE(device.GetAllocDescSetCount() == 1);
+    EXPECT_TRUE(device.GetAllocBindGroupCount() == 1);
     EXPECT_TRUE(device.GetSamplerCreateCount() == 1);
 
-    const auto descriptorSetIndex = resources.descriptorSet.index;
+    const auto bindGroupIndex = resources.bindGroup.index;
     const auto samplerIndex = resources.sceneColorSampler.index;
     DestroyTonemapPassResources(device, resources);
     EXPECT_TRUE(!resources.pipeline.IsValid());
     EXPECT_TRUE(!resources.pipelineLayout.IsValid());
-    EXPECT_TRUE(!resources.descriptorSet.IsValid());
+    EXPECT_TRUE(!resources.bindGroup.IsValid());
     EXPECT_TRUE(!resources.sceneColorSampler.IsValid());
     EXPECT_TRUE(!resources.boundSceneColor.IsValid());
     EXPECT_TRUE(resources.outputFormat == Format::Undefined);
-    EXPECT_TRUE(device.GetDescSetFreed(descriptorSetIndex));
+    EXPECT_TRUE(device.GetBindGroupFreed(bindGroupIndex));
     EXPECT_TRUE(device.GetSamplerDestroyed(samplerIndex));
 }
 
@@ -474,11 +476,11 @@ TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
     auto firstBind = BindTonemapPassInput(device, resources, texture);
     EXPECT_TRUE(firstBind.IsOk());
     EXPECT_TRUE(resources.boundSceneColor == texture);
-    EXPECT_TRUE(device.GetUpdateDescCount() == 1);
+    EXPECT_TRUE(device.GetUpdateBindGroupCount() == 1);
 
     auto secondBind = BindTonemapPassInput(device, resources, texture);
     EXPECT_TRUE(secondBind.IsOk());
-    EXPECT_TRUE(device.GetUpdateDescCount() == 1);
+    EXPECT_TRUE(device.GetUpdateBindGroupCount() == 1);
 
     DestroyTonemapPassResources(device, resources);
 }

@@ -28,7 +28,7 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 
 ### v0/v1 能力边界（2026-05-25）
 
-在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成 indexed draw 所需的 GPU 绑定数据。`SceneRenderer::GetFrameMetrics()` 暴露上一帧只读 metrics，用于量化 matched/visible/culled entity、null/missing mesh skip、fallback material use、hard resource/GPU error、generated draw commands 和 material descriptor pressure。Renderer 仍只读消费 Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene::RenderVisibility` 和 `scene_renderer::CullingFrameState`，用于本帧 CPU 视锥剔除结果，不代表持久 Scene 状态、序列化身份或未来 Scene-owned `VisibilityState`。
+在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成 indexed draw 所需的 GPU 绑定数据。`SceneRenderer::GetFrameMetrics()` 暴露上一帧只读 metrics，用于量化 matched/visible/culled entity、null/missing mesh skip、fallback material use、hard resource/GPU error、generated draw commands 和 material bind group pressure。Renderer 仍只读消费 Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene::RenderVisibility` 和 `scene_renderer::CullingFrameState`，用于本帧 CPU 视锥剔除结果，不代表持久 Scene 状态、序列化身份或未来 Scene-owned `VisibilityState`。
 
 - 帧级数据使用 set=0 `SceneFrameUniforms` UBO，包含 view-projection、camera position、单个 directional light 和 ambient 参数；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；每次 draw 通过 push constant 提供 model matrix。
 - 当前 shader 支持 opaque direct-light PBR v1：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive，以及单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光。
@@ -99,7 +99,7 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 | GPU Camera Data | View/Projection 矩阵、Frustum 参数、级联分割 |
 | Frame Graph Passes | 声明并执行几何、阴影、光照、后处理等渲染 Pass |
 | `RenderVisibility` / `CullingFrameState` | renderer-owned transient ECS 数据；只表达当前 culling pass 的可见性与 generation |
-| `RenderMetrics` | renderer-owned frame snapshot；只读暴露 draw count、visible/culled/skipped entity、fallback、hard error 和 material descriptor pressure 计数 |
+| `RenderMetrics` | renderer-owned frame snapshot；只读暴露 draw count、visible/culled/skipped entity、fallback、hard error 和 material bind group pressure 计数 |
 
 **关键约束**：`SceneRenderer` 自身只读 ECS，并且不得写回 Scene-owned 状态。它不得写
 `Transform`、future `VisibilityState`、`SelectedLOD` 或任何持久 Scene 语义组件。当前唯一
@@ -150,7 +150,7 @@ ECS、ResourceRegistry 或 RHI。`SceneRenderer` 通过 generation 字段验证 
 #### 1.2 材质解析与纹理数组
 
 - **Bindless 访问**：
-    - 解析 Pass 绑定一个包含所有纹理的全局 Descriptor Set（由 GPU Resource Bridge 管理，见 03b-gpu-resource-bridge.md）。
+    - 解析 Pass 绑定一个包含所有纹理的全局 Bind Group（由 GPU Resource Bridge 管理，见 03b-gpu-resource-bridge.md）。
     - 通过 `MaterialID` 索引到纹理索引表，再通过索引采样。
 - **纹理过滤**：
     - 支持各向异性过滤和高质量 Mipmap 采样。
@@ -602,7 +602,7 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 | **Visibility Buffer** | 相比 G-Buffer 显著降低带宽压力，适合高分辨率渲染。材质计算推迟到解析阶段，减少 Overdraw。 |
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Resource Bridge（L2b）管理全局纹理表。 |
 | **Renderer-owned culling state** | `SceneRenderer` 对 Scene-owned Transform/MeshRenderer/Light 保持只读；`CullingSystem` 只写 transient `RenderVisibility` / `CullingFrameState`，并通过 generation 让 stale 或缺失数据保守可见，避免把 v0 renderer 剔除状态误当作持久 Scene 状态。 |
-| **Renderer-owned frame metrics** | `RenderMetrics` 是当前帧 renderer output 的观测面，统计 draw commands、visible/culled/skipped entity、fallback material、hard resource/GPU error 和 material descriptor pressure；它不写入 Scene、Resource 或序列化合同。 |
+| **Renderer-owned frame metrics** | `RenderMetrics` 是当前帧 renderer output 的观测面，统计 draw commands、visible/culled/skipped entity、fallback material、hard resource/GPU error 和 material bind group pressure；它不写入 Scene、Resource 或序列化合同。 |
 | **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明，由 Frame Graph（L2）自动管理资源生命周期和屏障。 |
 | **Mesh Shading** | 替代传统顶点管线，支持更高效的几何剔除。Task Shader 执行逐 Meshlet 剔除，Mesh Shader 生成顶点。 |
 | **Cook-Torrance PBR** | 业界标准，与 glTF 兼容，物理正确且艺术家友好。 |

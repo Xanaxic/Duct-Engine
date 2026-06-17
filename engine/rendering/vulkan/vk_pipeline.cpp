@@ -154,6 +154,16 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
         return Result<VulkanGraphicsPipeline>::Err(
             ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: fragment shader is null");
     }
+    if (info.vertexEntryPoint == nullptr || info.vertexEntryPoint[0] == '\0') {
+        return Result<VulkanGraphicsPipeline>::Err(
+            ErrorCode::InvalidData,
+            "VulkanGraphicsPipeline::Create: vertex entry point is empty");
+    }
+    if (info.fragmentEntryPoint == nullptr || info.fragmentEntryPoint[0] == '\0') {
+        return Result<VulkanGraphicsPipeline>::Err(
+            ErrorCode::InvalidData,
+            "VulkanGraphicsPipeline::Create: fragment entry point is empty");
+    }
     if (info.pipelineLayout == VK_NULL_HANDLE) {
         return Result<VulkanGraphicsPipeline>::Err(
             ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: pipeline layout is null");
@@ -174,12 +184,12 @@ auto VulkanGraphicsPipeline::Create(const CreateInfo& info) -> Result<VulkanGrap
     shaderStages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     shaderStages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
     shaderStages[0].module = info.vertexShader;
-    shaderStages[0].pName = "main";
+    shaderStages[0].pName = info.vertexEntryPoint;
 
     shaderStages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     shaderStages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
     shaderStages[1].module = info.fragmentShader;
-    shaderStages[1].pName = "main";
+    shaderStages[1].pName = info.fragmentEntryPoint;
 
     // Vertex input state
     VkPipelineVertexInputStateCreateInfo vertexInputInfo{};

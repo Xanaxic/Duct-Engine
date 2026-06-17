@@ -39,7 +39,7 @@ standards:
 | `ImGuiContextOwner` | ImGui 上下文唯一生命周期所有者；启用 docking，显式禁用 multi-viewport；保持 legacy font-atlas 路径（不设 `RendererHasTextures`） |
 | `ImGuiPlatformInput` | `platform::Event` → ImGui IO（鼠标/键盘/滚轮/文本/焦点）；高 DPI IME 坐标换算；capture flags |
 | `ImGuiFontAtlas` | `GetTexDataAsRGBA32` → RHI 纹理（staging buffer + `CopyBufferToTexture`） |
-| `ImGuiTextureRegistry` | 稳定 `UiTextureId`（index+generation）→ per-frame-slot descriptor set；in-flight-safe resize；E1 固定预算 |
+| `ImGuiTextureRegistry` | 稳定 `UiTextureId`（index+generation）→ per-frame-slot bind group；in-flight-safe resize；E1 固定预算 |
 | `ImGuiRhiRenderer` | draw-data CPU 重打包 + 自写 RHI 渲染路径 + `DrawIndexed` |
 | `ImGuiBackend` | facade，组合以上 5 个模块，驱动 BeginFrame/EndFrame/Render |
 

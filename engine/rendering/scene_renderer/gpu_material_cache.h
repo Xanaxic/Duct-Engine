@@ -27,7 +27,7 @@ struct GpuTextureEntry;
 
 struct GpuMaterialEntry {
     rhi::BufferHandle materialUBO{};
-    rhi::DescriptorSetHandle descriptorSet{};
+    rhi::BindGroupHandle bindGroup{};
     duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
     duct::math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
     float normalScale = 1.0f;
@@ -38,7 +38,7 @@ struct GpuMaterialEntry {
 class GpuMaterialCache final {
   public:
     GpuMaterialCache(rhi::RHIDevice& device, gpu::GPUResourceBridge& bridge,
-                     rhi::DescriptorLayoutHandle materialDescriptorLayout);
+                     rhi::BindGroupLayoutHandle materialBindGroupLayout);
     ~GpuMaterialCache();
 
     GpuMaterialCache(const GpuMaterialCache&) = delete;
@@ -109,7 +109,7 @@ class GpuMaterialCache final {
 
     rhi::RHIDevice* device_ = nullptr;
     gpu::GPUResourceBridge* bridge_ = nullptr;
-    rhi::DescriptorLayoutHandle materialDescriptorLayout_{};
+    rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     std::unordered_map<MaterialKey, GpuMaterialEntry, KeyHash> cache_;
     bool fallbackCreated_ = false;
     GpuMaterialEntry fallbackEntry_{};

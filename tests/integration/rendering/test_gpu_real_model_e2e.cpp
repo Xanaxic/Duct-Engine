@@ -330,7 +330,7 @@ auto LoadSceneShader(duct::rhi::RHIDevice& device, const char* filename,
     auto spirv = std::move(spirvResult).Unwrap();
     duct::rhi::ShaderModuleDesc desc;
     desc.stage = stage;
-    desc.spirv = std::span<const std::byte>(spirv);
+    desc.bytecode = std::span<const std::byte>(spirv);
     desc.debugName = debugName;
     return device.CreateShaderModule(desc);
 }
@@ -380,9 +380,9 @@ struct SceneSwapchainRenderResources {
             return;
         }
 
-        if (frameDescriptorSet.IsValid()) {
-            device->FreeDescriptorSet(frameDescriptorSet);
-            frameDescriptorSet.Reset();
+        if (frameBindGroup.IsValid()) {
+            device->FreeBindGroup(frameBindGroup);
+            frameBindGroup.Reset();
         }
         if (frameUBO.IsValid()) {
             device->DestroyBuffer(frameUBO);
@@ -400,13 +400,13 @@ struct SceneSwapchainRenderResources {
             device->DestroyPipelineLayout(pipelineLayout);
             pipelineLayout.Reset();
         }
-        if (materialDescriptorLayout.IsValid()) {
-            device->DestroyDescriptorLayout(materialDescriptorLayout);
-            materialDescriptorLayout.Reset();
+        if (materialBindGroupLayout.IsValid()) {
+            device->DestroyBindGroupLayout(materialBindGroupLayout);
+            materialBindGroupLayout.Reset();
         }
-        if (frameDescriptorLayout.IsValid()) {
-            device->DestroyDescriptorLayout(frameDescriptorLayout);
-            frameDescriptorLayout.Reset();
+        if (frameBindGroupLayout.IsValid()) {
+            device->DestroyBindGroupLayout(frameBindGroupLayout);
+            frameBindGroupLayout.Reset();
         }
         if (fragShader.IsValid()) {
             device->DestroyShaderModule(fragShader);
@@ -423,12 +423,12 @@ struct SceneSwapchainRenderResources {
     duct::rhi::RHIDevice* device = nullptr;
     duct::rhi::ShaderHandle vertShader;
     duct::rhi::ShaderHandle fragShader;
-    duct::rhi::DescriptorLayoutHandle frameDescriptorLayout;
-    duct::rhi::DescriptorLayoutHandle materialDescriptorLayout;
+    duct::rhi::BindGroupLayoutHandle frameBindGroupLayout;
+    duct::rhi::BindGroupLayoutHandle materialBindGroupLayout;
     duct::rhi::PipelineHandle pipelineLayout;
     duct::rhi::PipelineHandle pipeline;
     duct::rhi::BufferHandle frameUBO;
-    duct::rhi::DescriptorSetHandle frameDescriptorSet;
+    duct::rhi::BindGroupHandle frameBindGroup;
     duct::rhi::TextureHandle depthTexture;
     duct::rhi::Format swapchainFormat = duct::rhi::Format::Undefined;
     duct::rhi::Format depthFormat = duct::rhi::Format::Undefined;
@@ -486,43 +486,43 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     resources.fragShader = fragResult.Unwrap();
 
     {
-        std::array<duct::rhi::DescriptorBindingDesc, 1> bindings{{
+        std::array<duct::rhi::BindGroupLayoutEntry, 1> bindings{{
             {0,
-             duct::rhi::DescriptorType::UniformBuffer,
+             duct::rhi::BindingType::UniformBuffer,
              duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment},
         }};
-        duct::rhi::DescriptorLayoutDesc desc;
+        duct::rhi::BindGroupLayoutDesc desc;
         desc.bindings = bindings;
         desc.debugName = "real_model_scene_frame_layout";
-        auto layoutResult = device.CreateDescriptorLayout(desc);
+        auto layoutResult = device.CreateBindGroupLayout(desc);
         if (layoutResult.IsErr()) {
             return duct::Result<void>::Err(layoutResult.GetError(),
                                            std::string(layoutResult.GetMessage()));
         }
-        resources.frameDescriptorLayout = layoutResult.Unwrap();
+        resources.frameBindGroupLayout = layoutResult.Unwrap();
     }
 
     {
-        std::array<duct::rhi::DescriptorBindingDesc, 5> bindings{{
-            {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-            {1, duct::rhi::DescriptorType::CombinedImageSampler,
+        std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
+            {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+            {1, duct::rhi::BindingType::CombinedImageSampler,
              duct::rhi::ShaderStageMask::Fragment},
-            {2, duct::rhi::DescriptorType::CombinedImageSampler,
+            {2, duct::rhi::BindingType::CombinedImageSampler,
              duct::rhi::ShaderStageMask::Fragment},
-            {3, duct::rhi::DescriptorType::CombinedImageSampler,
+            {3, duct::rhi::BindingType::CombinedImageSampler,
              duct::rhi::ShaderStageMask::Fragment},
-            {4, duct::rhi::DescriptorType::CombinedImageSampler,
+            {4, duct::rhi::BindingType::CombinedImageSampler,
              duct::rhi::ShaderStageMask::Fragment},
         }};
-        duct::rhi::DescriptorLayoutDesc desc;
+        duct::rhi::BindGroupLayoutDesc desc;
         desc.bindings = bindings;
         desc.debugName = "real_model_scene_material_layout";
-        auto layoutResult = device.CreateDescriptorLayout(desc);
+        auto layoutResult = device.CreateBindGroupLayout(desc);
         if (layoutResult.IsErr()) {
             return duct::Result<void>::Err(layoutResult.GetError(),
                                            std::string(layoutResult.GetMessage()));
         }
-        resources.materialDescriptorLayout = layoutResult.Unwrap();
+        resources.materialBindGroupLayout = layoutResult.Unwrap();
     }
 
     duct::rhi::BufferDesc uboDesc;
@@ -536,31 +536,32 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     }
     resources.frameUBO = uboResult.Unwrap();
 
-    auto setResult = device.AllocateDescriptorSet(resources.frameDescriptorLayout);
-    if (setResult.IsErr()) {
-        return duct::Result<void>::Err(setResult.GetError(), std::string(setResult.GetMessage()));
+    auto frameBindGroupResult = device.AllocateBindGroup(resources.frameBindGroupLayout);
+    if (frameBindGroupResult.IsErr()) {
+        return duct::Result<void>::Err(frameBindGroupResult.GetError(),
+                                       std::string(frameBindGroupResult.GetMessage()));
     }
-    resources.frameDescriptorSet = setResult.Unwrap();
+    resources.frameBindGroup = frameBindGroupResult.Unwrap();
 
-    std::array<duct::rhi::DescriptorWrite, 1> writes{{
-        duct::rhi::DescriptorWrite{
-            .set = resources.frameDescriptorSet,
+    std::array<duct::rhi::BindGroupWrite, 1> writes{{
+        duct::rhi::BindGroupWrite{
+            .bindGroup = resources.frameBindGroup,
             .binding = 0,
-            .type = duct::rhi::DescriptorType::UniformBuffer,
-            .buffer = duct::rhi::DescriptorBufferInfo{
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .buffer = duct::rhi::BufferBinding{
                 .buffer = resources.frameUBO,
                 .offset = 0,
                 .range = sizeof(duct::scene_renderer::SceneFrameUniforms),
             },
         },
     }};
-    auto updateResult = device.UpdateDescriptorSet(writes);
+    auto updateResult = device.UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
-        return PrefixError("UpdateDescriptorSet(frame)", updateResult);
+        return PrefixError("UpdateBindGroup(frame)", updateResult);
     }
 
-    std::array<duct::rhi::DescriptorLayoutHandle, 2> descriptorLayouts{
-        resources.frameDescriptorLayout, resources.materialDescriptorLayout};
+    std::array<duct::rhi::BindGroupLayoutHandle, 2> bindGroupLayouts{
+        resources.frameBindGroupLayout, resources.materialBindGroupLayout};
     duct::rhi::PushConstantRange pushConstantRange;
     pushConstantRange.stages = duct::rhi::ShaderStageMask::Vertex;
     pushConstantRange.offset = 0;
@@ -568,7 +569,7 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     std::array<duct::rhi::PushConstantRange, 1> pushConstantRanges{pushConstantRange};
 
     duct::rhi::PipelineLayoutDesc pipelineLayoutDesc;
-    pipelineLayoutDesc.descriptorLayouts = descriptorLayouts;
+    pipelineLayoutDesc.bindGroupLayouts = bindGroupLayouts;
     pipelineLayoutDesc.pushConstantRanges = pushConstantRanges;
     pipelineLayoutDesc.debugName = "real_model_scene_pipeline_layout";
     auto pipelineLayoutResult = device.CreatePipelineLayout(pipelineLayoutDesc);
@@ -684,7 +685,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
     renderingInfo.depthAttachment.clearDepth = 1.0F;
     renderingInfo.depthAttachment.loadOp = duct::rhi::LoadOp::Clear;
     renderingInfo.depthAttachment.storeOp = duct::rhi::StoreOp::DontCare;
-    renderingInfo.depthAttachment.finalState = duct::rhi::ResourceState::DepthAttachment;
+    renderingInfo.depthAttachment.finalState = duct::rhi::ResourceState::DepthWrite;
 
     auto renderBegin = commandList->BeginRendering(renderingInfo);
     if (renderBegin.IsErr()) {
@@ -723,10 +724,10 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return failInPass("SetScissor", scissorSet);
     }
 
-    auto frameSetBind =
-        commandList->BindDescriptorSet(0, resources.pipelineLayout, resources.frameDescriptorSet);
-    if (frameSetBind.IsErr()) {
-        return failInPass("BindDescriptorSet(frame)", frameSetBind);
+    auto frameBind =
+        commandList->SetBindGroup(0, resources.pipelineLayout, resources.frameBindGroup);
+    if (frameBind.IsErr()) {
+        return failInPass("SetBindGroup(frame)", frameBind);
     }
 
     const auto& drawCommands = sceneRenderer.GetDrawCommands();
@@ -741,10 +742,10 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
             return failInPass("SetIndexBuffer", indexBufferSet);
         }
 
-        auto materialSetBind =
-            commandList->BindDescriptorSet(1, resources.pipelineLayout, draw.materialDescriptorSet);
-        if (materialSetBind.IsErr()) {
-            return failInPass("BindDescriptorSet(material)", materialSetBind);
+        auto materialBind =
+            commandList->SetBindGroup(1, resources.pipelineLayout, draw.materialBindGroup);
+        if (materialBind.IsErr()) {
+            return failInPass("SetBindGroup(material)", materialBind);
         }
 
         auto modelBytes = std::as_bytes(std::span{&draw.model, 1});
@@ -976,7 +977,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     ASSERT_TRUE(renderResourcesResult.IsOk()) << renderResourcesResult.GetMessage();
 
     duct::scene_renderer::GpuMaterialCache materialCache(device, bridge,
-                                                        renderResources.materialDescriptorLayout);
+                                                        renderResources.materialBindGroupLayout);
     duct::scene_renderer::SceneRenderer sceneRenderer(world, registry, assetRegistry, meshCache,
                                                       textureCache, materialCache);
 

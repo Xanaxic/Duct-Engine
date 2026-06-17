@@ -20,7 +20,7 @@ struct RenderMetrics {
     std::size_t hardResourceErrorCount = 0;
     std::size_t hardGpuErrorCount = 0;
     std::size_t materialEntryCount = 0;
-    std::size_t materialDescriptorSetCount = 0;
+    std::size_t materialBindGroupCount = 0;
     std::size_t materialResidentBytes = 0;
 
     void Reset() noexcept;

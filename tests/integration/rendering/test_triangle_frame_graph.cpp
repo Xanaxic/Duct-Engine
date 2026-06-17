@@ -399,7 +399,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
     // ── Create shader modules (RHI API) ─────────────────────────────
     duct::rhi::ShaderModuleDesc vertDesc;
     vertDesc.stage = duct::rhi::ShaderStage::Vertex;
-    vertDesc.spirv = std::span<const std::byte>(vertSpirv);
+    vertDesc.bytecode = std::span<const std::byte>(vertSpirv);
     vertDesc.debugName = "triangle_vert";
     auto vertShaderResult = device->CreateShaderModule(vertDesc);
     if (vertShaderResult.IsErr()) {
@@ -411,7 +411,7 @@ auto RunTriangleFrameGraphIntegration() -> int {
 
     duct::rhi::ShaderModuleDesc fragDesc;
     fragDesc.stage = duct::rhi::ShaderStage::Fragment;
-    fragDesc.spirv = std::span<const std::byte>(fragSpirv);
+    fragDesc.bytecode = std::span<const std::byte>(fragSpirv);
     fragDesc.debugName = "triangle_frag";
     auto fragShaderResult = device->CreateShaderModule(fragDesc);
     if (fragShaderResult.IsErr()) {

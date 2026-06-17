@@ -62,7 +62,7 @@ class VulkanDescriptorPoolManager {
 
     void Destroy() noexcept;
 
-    // Allocates explicit descriptor sets from bounded growable pools. This is deliberately not a
+    // Allocates explicit bind groups from bounded growable pools. This is deliberately not a
     // bindless/global/frame pool abstraction; it only removes the old hard single-pool ceiling.
     auto Allocate(VkDescriptorSetLayout layout) -> Result<VulkanDescriptorSetAllocation>;
     void Free(VulkanDescriptorSetAllocation allocation) noexcept;

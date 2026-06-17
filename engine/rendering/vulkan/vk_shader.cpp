@@ -8,6 +8,7 @@
 
 #include <cstring>
 #include <string>
+#include <utility>
 
 namespace duct::rhi::vulkan {
 
@@ -33,18 +34,25 @@ static constexpr std::uint32_t kSpirvMagicNumber = 0x07230203;
 // ── VulkanShaderModule ───────────────────────────────────────────
 
 VulkanShaderModule::VulkanShaderModule(VkDevice device, VkShaderModule module,
-                                       VkShaderStageFlagBits stage)
-    : device_(device), module_(module), stage_(stage) {}
+                                       VkShaderStageFlagBits stage, std::string entryPoint)
+    : device_(device),
+      module_(module),
+      stage_(stage),
+      entryPoint_(std::move(entryPoint)) {}
 
 VulkanShaderModule::~VulkanShaderModule() {
     Destroy();
 }
 
 VulkanShaderModule::VulkanShaderModule(VulkanShaderModule&& other) noexcept
-    : device_(other.device_), module_(other.module_), stage_(other.stage_) {
+    : device_(other.device_),
+      module_(other.module_),
+      stage_(other.stage_),
+      entryPoint_(std::move(other.entryPoint_)) {
     other.device_ = VK_NULL_HANDLE;
     other.module_ = VK_NULL_HANDLE;
     other.stage_ = {};
+    other.entryPoint_ = "main";
 }
 
 auto VulkanShaderModule::operator=(VulkanShaderModule&& other) noexcept -> VulkanShaderModule& {
@@ -53,9 +61,11 @@ auto VulkanShaderModule::operator=(VulkanShaderModule&& other) noexcept -> Vulka
         device_ = other.device_;
         module_ = other.module_;
         stage_ = other.stage_;
+        entryPoint_ = std::move(other.entryPoint_);
         other.device_ = VK_NULL_HANDLE;
         other.module_ = VK_NULL_HANDLE;
         other.stage_ = {};
+        other.entryPoint_ = "main";
     }
     return *this;
 }
@@ -63,8 +73,13 @@ auto VulkanShaderModule::operator=(VulkanShaderModule&& other) noexcept -> Vulka
 // ── Create ───────────────────────────────────────────────────────
 
 auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
-                                std::span<const std::byte> spirvBytes, const char* debugName)
+                                std::span<const std::byte> spirvBytes, const char* entryPoint,
+                                const char* debugName)
     -> Result<VulkanShaderModule> {
+    if (entryPoint == nullptr || entryPoint[0] == '\0') {
+        return Result<VulkanShaderModule>::Err(
+            ErrorCode::InvalidData, "VulkanShaderModule::Create: entryPoint must not be empty");
+    }
     // 1. Validate SPIR-V
     auto validateResult = ValidateSpirv(spirvBytes);
     if (validateResult.IsErr()) {
@@ -91,10 +106,11 @@ auto VulkanShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
                            reinterpret_cast<std::uint64_t>(module), debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Shader module created: stage=%u, name=%s",
-                   static_cast<std::uint32_t>(stage), debugName ? debugName : "(unnamed)");
+    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Shader module created: stage=%u, entry=%s, name=%s",
+                   static_cast<std::uint32_t>(stage), entryPoint, debugName ? debugName : "(unnamed)");
 
-    return Result<VulkanShaderModule>::Ok(VulkanShaderModule(device, module, stage));
+    return Result<VulkanShaderModule>::Ok(
+        VulkanShaderModule(device, module, stage, entryPoint));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────
@@ -106,6 +122,7 @@ void VulkanShaderModule::Destroy() noexcept {
     device_ = VK_NULL_HANDLE;
     module_ = VK_NULL_HANDLE;
     stage_ = {};
+    entryPoint_ = "main";
 }
 
 } // namespace duct::rhi::vulkan

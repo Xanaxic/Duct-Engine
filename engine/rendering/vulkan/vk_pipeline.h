@@ -23,7 +23,7 @@ class VulkanPipelineLayout {
     VulkanPipelineLayout(VulkanPipelineLayout&& other) noexcept;
     auto operator=(VulkanPipelineLayout&& other) noexcept -> VulkanPipelineLayout&;
 
-    // Create a pipeline layout with descriptor set layouts and push constant ranges.
+    // Create a pipeline layout with bind group layouts and push constant ranges.
     static auto Create(VkDevice device, std::span<const VkDescriptorSetLayout> descriptorSetLayouts,
                        std::span<const VkPushConstantRange> pushConstantRanges,
                        std::span<const rhi::PushConstantRange> rhiPushConstantRanges,
@@ -62,6 +62,8 @@ class VulkanGraphicsPipeline {
         VkDevice device = VK_NULL_HANDLE;
         VkShaderModule vertexShader = VK_NULL_HANDLE;
         VkShaderModule fragmentShader = VK_NULL_HANDLE;
+        const char* vertexEntryPoint = "main";
+        const char* fragmentEntryPoint = "main";
         VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
         VkFormat colorAttachmentFormat = VK_FORMAT_UNDEFINED;
         VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;

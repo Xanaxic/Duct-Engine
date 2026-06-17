@@ -70,7 +70,7 @@ struct FrameResourceContext {
 **设计约束：**
 
 - `FrameResourceContext` 只含 plain values，**不含任何 Vulkan 类型**，不泄漏 `VkDevice`、`VkCommandBuffer` 等 backend 内部句柄。
-- 上层消费方（如 imgui_backend）使用 `frameSlot` 索引其自管理的 per-slot 资源（缓冲区、descriptor set 等），无需读取 backend 私有状态。
+- 上层消费方（如 imgui_backend）使用 `frameSlot` 索引其自管理的 per-slot 资源（缓冲区、bind group 等），无需读取 backend 私有状态。
 - `frameSerial` 单调递增，从 1 开始（第一次 `BeginFrame()` 后为 1）；上层可以用 serial 判断 frame slot 是否发生轮转（`serial % framesInFlight != lastSerial % framesInFlight`）。
 - backend 不得因 `GetFrameResourceContext()` 产生额外同步原语或 GPU wait。
 
@@ -97,12 +97,12 @@ struct FrameResourceContext {
 |------|----------|----------|
 | Command pool/buffers | frame slot 常驻 | 对应 frame retired 后 reset。 |
 | Dynamic uniform/storage ring slices | frame-local | 对应 frame timeline value retired 后复用。 |
-| Frame descriptor pool | frame-local | 对应 frame retired 后 reset pool。 |
+| Frame bind group pool / descriptor storage | frame-local | 对应 frame retired 后 reset pool。 |
 | Upload chunks used by frame | frame-local or streaming-local | copy queue/graphics queue timeline retired 后复用。 |
 | Deferred destruction queue | 跨帧 | destroy retire value reached 后释放。 |
 | Debug labels/timestamp queries | frame-local | query results consumed + retired 后 reset。 |
 
-Frame-local 指针、descriptor set、mapped slice 和 command list 都不能跨 frame slot 保存。
+Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 frame slot 保存。
 
 ### 2. Fence 与 Timeline 模型
 
@@ -165,7 +165,7 @@ Frame-local 指针、descriptor set、mapped slice 和 command list 都不能跨
 
 ## 反捷径约束
 
-- 不得让 command list、frame descriptor set、dynamic UBO slice 或 upload chunk 跨 frame 保存。
+- 不得让 command list、frame bind group、dynamic UBO slice 或 upload chunk 跨 frame 保存。
 - 不得用 `WaitIdle()` 解决常规 frame-resource 复用、upload retirement 或 descriptor recycle。
 - 不得在 upload copy 尚未 retired 时更新 bindless slot 为可采样资源。
 - 不得把当前 fence-based path 描述为完整 timeline model；timeline 是计划目标。
@@ -177,5 +177,5 @@ Frame-local 指针、descriptor set、mapped slice 和 command list 都不能跨
 
 - `03b-gpu-resource-bridge.md` — upload queue、descriptor allocator、pipeline destruction 都依赖 frame retirement。
 - `03d-gpu-upload.md` — CPU resource 到 GPU buffer/texture 上传需要 `WaitingForGpuUpload` 与 retirement。
-- `03c-rendering-scene.md` — scene renderer 的 per-frame constants、render targets 和 material descriptors 依赖本合约。
+- `03c-rendering-scene.md` — scene renderer 的 per-frame constants、render targets 和 material bind groups 依赖本合约。
 - `28-testing.md` / future `testing-gates.md` — GPU/window tests 需要验证 resize、abort frame、upload retirement 和 frame reuse。

@@ -311,6 +311,12 @@ TEST(RhiResourceDesc, TextureUsageBitwiseOps) {
     EXPECT_TRUE(!duct::rhi::HasAnyFlag(combined, TextureUsage::Storage));
 }
 
+TEST(RhiResourceDesc, ResourceStateDepthStatesAreExplicit) {
+    EXPECT_TRUE(duct::rhi::ResourceState::DepthWrite != duct::rhi::ResourceState::DepthRead);
+    EXPECT_TRUE(duct::rhi::ResourceState::DepthWrite != duct::rhi::ResourceState::ShaderRead);
+    EXPECT_TRUE(duct::rhi::ResourceState::DepthRead != duct::rhi::ResourceState::ColorAttachment);
+}
+
 // --- BufferTextureCopyRegion validation tests ---
 
 TEST(RhiResourceDesc, ValidBufferTextureCopyRegion) {

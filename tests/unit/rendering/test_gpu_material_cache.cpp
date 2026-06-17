@@ -4,7 +4,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -74,27 +74,27 @@ MakeTextureEntry(MockDevice& device,
     return entry;
 }
 
-[[nodiscard]] auto CreateMaterialLayout(MockDevice& device) -> duct::rhi::DescriptorLayoutHandle {
-    std::array<duct::rhi::DescriptorBindingDesc, 5> bindings{{
+[[nodiscard]] auto CreateMaterialLayout(MockDevice& device) -> duct::rhi::BindGroupLayoutHandle {
+    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
         {.binding = 0,
-         .type = duct::rhi::DescriptorType::UniformBuffer,
+         .type = duct::rhi::BindingType::UniformBuffer,
          .stages = duct::rhi::ShaderStageMask::Fragment},
         {.binding = 1,
-         .type = duct::rhi::DescriptorType::CombinedImageSampler,
+         .type = duct::rhi::BindingType::CombinedImageSampler,
          .stages = duct::rhi::ShaderStageMask::Fragment},
         {.binding = 2,
-         .type = duct::rhi::DescriptorType::CombinedImageSampler,
+         .type = duct::rhi::BindingType::CombinedImageSampler,
          .stages = duct::rhi::ShaderStageMask::Fragment},
         {.binding = 3,
-         .type = duct::rhi::DescriptorType::CombinedImageSampler,
+         .type = duct::rhi::BindingType::CombinedImageSampler,
          .stages = duct::rhi::ShaderStageMask::Fragment},
         {.binding = 4,
-         .type = duct::rhi::DescriptorType::CombinedImageSampler,
+         .type = duct::rhi::BindingType::CombinedImageSampler,
          .stages = duct::rhi::ShaderStageMask::Fragment},
     }};
-    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    duct::rhi::BindGroupLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
-    return std::move(device.CreateDescriptorLayout(layoutDesc)).Unwrap();
+    return std::move(device.CreateBindGroupLayout(layoutDesc)).Unwrap();
 }
 
 // ===========================================================================
@@ -115,22 +115,22 @@ TEST(GpuMaterialCache, FallbackMaterialEntry) {
     ASSERT_TRUE(result.IsOk());
     const auto& entry = result.Unwrap().get();
     EXPECT_TRUE(entry.materialUBO.IsValid());
-    EXPECT_TRUE(entry.descriptorSet.IsValid());
+    EXPECT_TRUE(entry.bindGroup.IsValid());
     const auto white = duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f};
     EXPECT_TRUE(entry.baseColorFactor == white);
-    EXPECT_TRUE(device.GetAllocDescSetCount() >= 1);
-    EXPECT_TRUE(device.GetUpdateDescCount() >= 1);
-    EXPECT_TRUE(device.GetDescSetWrites(entry.descriptorSet).size() == 5);
+    EXPECT_TRUE(device.GetAllocBindGroupCount() >= 1);
+    EXPECT_TRUE(device.GetUpdateBindGroupCount() >= 1);
+    EXPECT_TRUE(device.GetBindGroupWrites(entry.bindGroup).size() == 5);
     EXPECT_TRUE(cache.GetResidentCount() == 0);
     EXPECT_TRUE(cache.GetResidentBytes() == 0);
 
     // Second call reuses same entry.
-    const auto descSetCountBefore = device.GetAllocDescSetCount();
+    const auto bindGroupCountBefore = device.GetAllocBindGroupCount();
     auto r2 = cache.GetFallbackEntry(fallbackTex, fallbackTex, fallbackTex, fallbackTex);
     ASSERT_TRUE(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
-    EXPECT_TRUE(e2.descriptorSet == entry.descriptorSet);
-    EXPECT_TRUE(device.GetAllocDescSetCount() == descSetCountBefore);
+    EXPECT_TRUE(e2.bindGroup == entry.bindGroup);
+    EXPECT_TRUE(device.GetAllocBindGroupCount() == bindGroupCountBefore);
 }
 
 // ===========================================================================
@@ -154,22 +154,22 @@ TEST(GpuMaterialCache, MaterialBindsAlbedoTexture) {
     ASSERT_TRUE(result.IsOk());
     const auto& entry = result.Unwrap().get();
     EXPECT_TRUE(entry.materialUBO.IsValid());
-    EXPECT_TRUE(entry.descriptorSet.IsValid());
+    EXPECT_TRUE(entry.bindGroup.IsValid());
     const auto expectedColor = duct::math::float4{0.5f, 0.2f, 0.8f, 1.0f};
     EXPECT_TRUE(entry.baseColorFactor == expectedColor);
-    EXPECT_TRUE(device.GetAllocDescSetCount() >= 1);
-    EXPECT_TRUE(device.GetUpdateDescCount() >= 1);
+    EXPECT_TRUE(device.GetAllocBindGroupCount() >= 1);
+    EXPECT_TRUE(device.GetUpdateBindGroupCount() >= 1);
     EXPECT_TRUE(cache.GetResidentCount() == 1);
     EXPECT_TRUE(cache.GetResidentBytes() == kMaterialResidentBytesPerEntry);
 
-    const auto& writes = device.GetDescSetWrites(entry.descriptorSet);
+    const auto& writes = device.GetBindGroupWrites(entry.bindGroup);
     EXPECT_TRUE(writes.size() == 5);
     EXPECT_TRUE(writes[0].binding == 0);
-    EXPECT_TRUE(writes[0].type == duct::rhi::DescriptorType::UniformBuffer);
+    EXPECT_TRUE(writes[0].type == duct::rhi::BindingType::UniformBuffer);
     EXPECT_TRUE(writes[0].buffer.buffer == entry.materialUBO);
     for (std::uint32_t binding = 1; binding <= 4; ++binding) {
         EXPECT_TRUE(writes[binding].binding == binding);
-        EXPECT_TRUE(writes[binding].type == duct::rhi::DescriptorType::CombinedImageSampler);
+        EXPECT_TRUE(writes[binding].type == duct::rhi::BindingType::CombinedImageSampler);
         EXPECT_TRUE(writes[binding].image.texture == texEntry.texture);
         EXPECT_TRUE(writes[binding].image.sampler == texEntry.sampler);
     }
@@ -197,17 +197,17 @@ TEST(GpuMaterialCache, MaterialCacheHit) {
     const auto residentCountBefore = cache.GetResidentCount();
     const auto residentBytesBefore = cache.GetResidentBytes();
 
-    const auto allocBefore = device.GetAllocDescSetCount();
-    const auto updateBefore = device.GetUpdateDescCount();
+    const auto allocBefore = device.GetAllocBindGroupCount();
+    const auto updateBefore = device.GetUpdateBindGroupCount();
 
     auto r2 = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
     ASSERT_TRUE(r2.IsOk());
     const auto& e2 = r2.Unwrap().get();
 
-    EXPECT_TRUE(e2.descriptorSet == e1.descriptorSet);
+    EXPECT_TRUE(e2.bindGroup == e1.bindGroup);
     EXPECT_TRUE(e2.materialUBO == e1.materialUBO);
-    EXPECT_TRUE(device.GetAllocDescSetCount() == allocBefore);
-    EXPECT_TRUE(device.GetUpdateDescCount() == updateBefore);
+    EXPECT_TRUE(device.GetAllocBindGroupCount() == allocBefore);
+    EXPECT_TRUE(device.GetUpdateBindGroupCount() == updateBefore);
     EXPECT_TRUE(cache.GetResidentCount() == residentCountBefore);
     EXPECT_TRUE(cache.GetResidentBytes() == residentBytesBefore);
 }
@@ -239,18 +239,18 @@ TEST(GpuMaterialCache, MaterialCacheKeyIncludesAlbedoIdentity) {
     ASSERT_TRUE(uploadedResult.IsOk());
     const auto& uploadedEntry = uploadedResult.Unwrap().get();
 
-    EXPECT_TRUE(fallbackEntry.descriptorSet != uploadedEntry.descriptorSet);
+    EXPECT_TRUE(fallbackEntry.bindGroup != uploadedEntry.bindGroup);
     EXPECT_TRUE(fallbackEntry.materialUBO != uploadedEntry.materialUBO);
     EXPECT_TRUE(cache.GetEntryCount() == 2);
     EXPECT_TRUE(cache.GetResidentCount() == 2);
     EXPECT_TRUE(cache.GetResidentBytes() == 2 * kMaterialResidentBytesPerEntry);
 
-    const auto allocBefore = device.GetAllocDescSetCount();
+    const auto allocBefore = device.GetAllocBindGroupCount();
     auto uploadedHit =
         cache.GetOrUpload(materialHandle, mat, uploadedTex, fallbackTex, fallbackTex, fallbackTex);
     ASSERT_TRUE(uploadedHit.IsOk());
-    EXPECT_TRUE(uploadedHit.Unwrap().get().descriptorSet == uploadedEntry.descriptorSet);
-    EXPECT_TRUE(device.GetAllocDescSetCount() == allocBefore);
+    EXPECT_TRUE(uploadedHit.Unwrap().get().bindGroup == uploadedEntry.bindGroup);
+    EXPECT_TRUE(device.GetAllocBindGroupCount() == allocBefore);
 }
 
 TEST(GpuMaterialCache, MaterialCacheKeyIncludesAllTextureIdentities) {
@@ -277,7 +277,7 @@ TEST(GpuMaterialCache, MaterialCacheKeyIncludesAllTextureIdentities) {
     ASSERT_TRUE(second.IsOk());
     const auto& secondEntry = second.Unwrap().get();
 
-    EXPECT_TRUE(firstEntry.descriptorSet != secondEntry.descriptorSet);
+    EXPECT_TRUE(firstEntry.bindGroup != secondEntry.bindGroup);
     EXPECT_TRUE(cache.GetEntryCount() == 2);
     EXPECT_TRUE(cache.GetResidentCount() == 2);
     EXPECT_TRUE(cache.GetResidentBytes() == 2 * kMaterialResidentBytesPerEntry);
@@ -297,7 +297,7 @@ TEST(GpuMaterialCache, InvalidMaterialValidationFailurePropagates) {
     auto result = cache.GetOrUpload(handle, mat, texEntry, texEntry, texEntry, texEntry);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
-    EXPECT_TRUE(device.GetAllocDescSetCount() == 0);
+    EXPECT_TRUE(device.GetAllocBindGroupCount() == 0);
     EXPECT_TRUE(cache.GetEntryCount() == 0);
     EXPECT_TRUE(cache.GetResidentCount() == 0);
     EXPECT_TRUE(cache.GetResidentBytes() == 0);

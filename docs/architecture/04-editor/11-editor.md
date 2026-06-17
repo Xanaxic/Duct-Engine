@@ -180,8 +180,8 @@ FontManager:
   FontAtlas 生成:
     1. ImGui::GetIO().Fonts->AddFontFromFileTTF(...) 依次添加各字体
     2. ImGui::GetIO().Fonts->Build() → 生成 Atlas 纹理
-    3. 将 Atlas 像素数据上传到 GPU（VkImage + VkImageView）
-    4. 创建 DescriptorSet 供 ImGui Shader 采样
+    3. 将 Atlas 像素数据上传到 GPU
+    4. 创建 BindGroup 供 ImGui Shader 采样
 ```
 
 #### 事件优先级与 ImGui
@@ -1619,7 +1619,7 @@ Multi-Window 行为:
     │ Framebuffers  │ Framebuffers  │Framebuffers│
     ├───────────────┴───────────────┴────────────┤
     │ Shared Resources:                          │
-    │  DescriptorPool, DescriptorSetLayouts       │
+    │  BindGroup pools/layouts                   │
     │  PipelineCache, Samplers                    │
     │  ImGui Font Atlas (单份纹理)               │
     └────────────────────────────────────────────┘

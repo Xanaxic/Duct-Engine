@@ -23,7 +23,7 @@ struct DrawCommand {
     std::int32_t vertexOffset = 0;
     duct::math::float4x4 model = duct::math::float4x4::Identity();
     std::uint32_t materialSlot = 0;
-    duct::rhi::DescriptorSetHandle materialDescriptorSet{};
+    duct::rhi::BindGroupHandle materialBindGroup{};
     duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
     duct::math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
     float normalScale = 1.0f;

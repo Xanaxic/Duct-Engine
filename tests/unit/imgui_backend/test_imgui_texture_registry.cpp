@@ -70,7 +70,7 @@ TEST(ImGuiTextureRegistry, RegisterReturnsStableId) {
     const UiTextureId id = idResult.Unwrap();
     EXPECT_TRUE(id.IsValid());
 
-    // Resolving for each frame slot returns a valid descriptor set.
+    // Resolving for each frame slot returns a valid bind group.
     for (std::uint32_t slot = 0; slot < 2; ++slot) {
         auto resolved = registry.ResolveForFrame(id, slot);
         ASSERT_TRUE(resolved.IsOk()) << "slot " << slot;
@@ -87,7 +87,7 @@ TEST(ImGuiTextureRegistry, RegisterAllocatesOneDescriptorPerFrame) {
     auto id = registry.Register(pair.texture, pair.sampler);
     ASSERT_TRUE(id.IsOk());
 
-    // Three distinct descriptor sets, each written once at registration.
+    // Three distinct bind groups, each written once at registration.
     auto s0 = registry.ResolveForFrame(id.Unwrap(), 0);
     auto s1 = registry.ResolveForFrame(id.Unwrap(), 1);
     auto s2 = registry.ResolveForFrame(id.Unwrap(), 2);
@@ -95,9 +95,9 @@ TEST(ImGuiTextureRegistry, RegisterAllocatesOneDescriptorPerFrame) {
     EXPECT_NE(s0.Unwrap().index, s1.Unwrap().index);
     EXPECT_NE(s1.Unwrap().index, s2.Unwrap().index);
 
-    // Each set received exactly one write pointing at the registered texture.
-    EXPECT_EQ(device.GetDescSetWrites(s0.Unwrap()).size(), 1u);
-    EXPECT_EQ(device.GetDescSetWrites(s0.Unwrap())[0].image.texture.index, pair.texture.index);
+    // Each bind group received exactly one write pointing at the registered texture.
+    EXPECT_EQ(device.GetBindGroupWrites(s0.Unwrap()).size(), 1u);
+    EXPECT_EQ(device.GetBindGroupWrites(s0.Unwrap())[0].image.texture.index, pair.texture.index);
 }
 
 TEST(ImGuiTextureRegistry, UpdateRefreshesOnlyCurrentSlot) {
@@ -110,8 +110,8 @@ TEST(ImGuiTextureRegistry, UpdateRefreshesOnlyCurrentSlot) {
     ASSERT_TRUE(idResult.IsOk());
     const UiTextureId id = idResult.Unwrap();
 
-    const auto setSlot0 = registry.ResolveForFrame(id, 0).Unwrap();
-    const auto setSlot1 = registry.ResolveForFrame(id, 1).Unwrap();
+    const auto bindGroupSlot0 = registry.ResolveForFrame(id, 0).Unwrap();
+    const auto bindGroupSlot1 = registry.ResolveForFrame(id, 1).Unwrap();
 
     // Update while frame slot 0 is the current safe slot.  Slot 1's descriptor
     // may still be referenced by an in-flight command list, so it must NOT be
@@ -120,16 +120,16 @@ TEST(ImGuiTextureRegistry, UpdateRefreshesOnlyCurrentSlot) {
     ASSERT_TRUE(registry.Update(id, second.texture, second.sampler, /*currentFrameSlot=*/0).IsOk());
 
     // Slot 0: rewritten -> now points at the new texture (2 writes total).
-    const auto writes0 = device.GetDescSetWrites(setSlot0);
+    const auto writes0 = device.GetBindGroupWrites(bindGroupSlot0);
     ASSERT_EQ(writes0.size(), 2u);
     EXPECT_EQ(writes0.back().image.texture.index, second.texture.index);
 
     // Slot 1: untouched -> still 1 write, still old texture.
-    const auto writes1 = device.GetDescSetWrites(setSlot1);
+    const auto writes1 = device.GetBindGroupWrites(bindGroupSlot1);
     ASSERT_EQ(writes1.size(), 1u);
     EXPECT_EQ(writes1.back().image.texture.index, first.texture.index);
-    // And the in-flight descriptor set was never freed.
-    EXPECT_FALSE(device.GetDescSetFreed(setSlot1.index));
+    // And the in-flight bind group was never freed.
+    EXPECT_FALSE(device.GetBindGroupFreed(bindGroupSlot1.index));
 }
 
 TEST(ImGuiTextureRegistry, InFlightSlotRefreshedLazilyOnNextResolve) {
@@ -139,19 +139,21 @@ TEST(ImGuiTextureRegistry, InFlightSlotRefreshedLazilyOnNextResolve) {
 
     auto first = MakeTexPair(device);
     const UiTextureId id = registry.Register(first.texture, first.sampler).Unwrap();
-    const auto setSlot1 = registry.ResolveForFrame(id, 1).Unwrap();
+    const auto bindGroupSlot1 = registry.ResolveForFrame(id, 1).Unwrap();
 
     auto second = MakeTexPair(device);
     ASSERT_TRUE(registry.Update(id, second.texture, second.sampler, /*currentFrameSlot=*/0).IsOk());
 
     // Slot 1 still old until it next becomes current.
-    EXPECT_EQ(device.GetDescSetWrites(setSlot1).back().image.texture.index, first.texture.index);
+    EXPECT_EQ(device.GetBindGroupWrites(bindGroupSlot1).back().image.texture.index,
+              first.texture.index);
 
     // Now slot 1 becomes the current slot: resolving refreshes it lazily.
     auto resolved = registry.ResolveForFrame(id, 1);
     ASSERT_TRUE(resolved.IsOk());
-    EXPECT_EQ(resolved.Unwrap().index, setSlot1.index); // same descriptor set, reused in place
-    const auto writes1 = device.GetDescSetWrites(setSlot1);
+    EXPECT_EQ(resolved.Unwrap().index,
+              bindGroupSlot1.index); // same bind group, reused in place
+    const auto writes1 = device.GetBindGroupWrites(bindGroupSlot1);
     ASSERT_EQ(writes1.size(), 2u);
     EXPECT_EQ(writes1.back().image.texture.index, second.texture.index);
 }

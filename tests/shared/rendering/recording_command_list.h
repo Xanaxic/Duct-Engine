@@ -1,5 +1,5 @@
 // A minimal recording RHICommandList for unit tests: captures the sequence of
-// calls (pipeline, viewport, scissor, vertex/index buffers, descriptor binds,
+// calls (pipeline, viewport, scissor, vertex/index buffers, bind-group binds,
 // push constants, indexed draws) so tests can assert the ImGui renderer emits
 // the expected command stream without a real GPU.
 
@@ -23,8 +23,8 @@ class RecordingCommandList final : public duct::rhi::RHICommandList {
         std::uint32_t firstInstance;
     };
     struct BindCall {
-        std::uint32_t setIndex;
-        duct::rhi::DescriptorSetHandle set;
+        std::uint32_t groupIndex;
+        duct::rhi::BindGroupHandle bindGroup;
     };
 
     auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
@@ -56,9 +56,9 @@ class RecordingCommandList final : public duct::rhi::RHICommandList {
         indexBuffers.push_back(buffer);
         return duct::Result<void>::Ok();
     }
-    auto BindDescriptorSet(std::uint32_t setIndex, duct::rhi::PipelineHandle,
-                           duct::rhi::DescriptorSetHandle set) -> duct::Result<void> override {
-        binds.push_back({setIndex, set});
+    auto SetBindGroup(std::uint32_t groupIndex, duct::rhi::PipelineHandle,
+                       duct::rhi::BindGroupHandle bindGroup) -> duct::Result<void> override {
+        binds.push_back({groupIndex, bindGroup});
         return duct::Result<void>::Ok();
     }
     auto Draw(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t)

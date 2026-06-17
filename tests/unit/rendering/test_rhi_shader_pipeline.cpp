@@ -12,8 +12,10 @@ namespace {
 
 TEST(RhiShaderPipeline, ShaderModuleDescDefaults) {
     const duct::rhi::ShaderModuleDesc desc;
+    EXPECT_TRUE(desc.format == duct::rhi::ShaderBytecodeFormat::Spirv);
     EXPECT_TRUE(desc.stage == duct::rhi::ShaderStage::Vertex);
-    EXPECT_TRUE(desc.spirv.empty());
+    EXPECT_TRUE(desc.bytecode.empty());
+    EXPECT_STREQ(desc.entryPoint, "main");
     EXPECT_TRUE(desc.debugName == nullptr);
 }
 
@@ -25,7 +27,7 @@ TEST(RhiShaderPipeline, ShaderModuleDescCustomStage) {
 
 TEST(RhiShaderPipeline, ValidateSpirvEmpty) {
     duct::rhi::ShaderModuleDesc desc;
-    desc.spirv = {};
+    desc.bytecode = {};
     auto result = duct::rhi::Validate(desc);
     EXPECT_TRUE(result.IsErr());
 }
@@ -33,7 +35,7 @@ TEST(RhiShaderPipeline, ValidateSpirvEmpty) {
 TEST(RhiShaderPipeline, ValidateSpirvNot4ByteAligned) {
     std::byte data[5]{};
     duct::rhi::ShaderModuleDesc desc;
-    desc.spirv = std::span<const std::byte>(data, 5);
+    desc.bytecode = std::span<const std::byte>(data, 5);
     auto result = duct::rhi::Validate(desc);
     EXPECT_TRUE(result.IsErr());
 }
@@ -41,7 +43,7 @@ TEST(RhiShaderPipeline, ValidateSpirvNot4ByteAligned) {
 TEST(RhiShaderPipeline, ValidateSpirvTooSmall) {
     std::byte data[3]{};
     duct::rhi::ShaderModuleDesc desc;
-    desc.spirv = std::span<const std::byte>(data, 3);
+    desc.bytecode = std::span<const std::byte>(data, 3);
     auto result = duct::rhi::Validate(desc);
     EXPECT_TRUE(result.IsErr());
 }
@@ -49,7 +51,7 @@ TEST(RhiShaderPipeline, ValidateSpirvTooSmall) {
 TEST(RhiShaderPipeline, ValidateSpirvBadMagic) {
     std::byte data[12]{};
     duct::rhi::ShaderModuleDesc desc;
-    desc.spirv = std::span<const std::byte>(data, 12);
+    desc.bytecode = std::span<const std::byte>(data, 12);
     auto result = duct::rhi::Validate(desc);
     EXPECT_TRUE(result.IsErr());
 }
@@ -60,7 +62,16 @@ TEST(RhiShaderPipeline, ValidateSpirvValidMagic) {
     const std::uint32_t magic = 0x07230203;
     std::memcpy(data, &magic, sizeof(magic));
     duct::rhi::ShaderModuleDesc desc;
-    desc.spirv = std::span<const std::byte>(data, 4);
+    desc.bytecode = std::span<const std::byte>(data, 4);
+    auto result = duct::rhi::Validate(desc);
+    EXPECT_TRUE(result.IsOk());
+}
+
+TEST(RhiShaderPipeline, ValidateDxilAcceptsBackendNeutralBytecode) {
+    const std::byte data[4]{std::byte{0x44}, std::byte{0x58}, std::byte{0x42}, std::byte{0x43}};
+    duct::rhi::ShaderModuleDesc desc;
+    desc.format = duct::rhi::ShaderBytecodeFormat::Dxil;
+    desc.bytecode = std::span<const std::byte>(data, 4);
     auto result = duct::rhi::Validate(desc);
     EXPECT_TRUE(result.IsOk());
 }
@@ -234,6 +245,19 @@ TEST(RhiShaderPipeline, GraphicsPipelineDescDefaultTopology) {
 TEST(RhiShaderPipeline, PipelineLayoutDescDefaults) {
     duct::rhi::PipelineLayoutDesc desc;
     EXPECT_TRUE(desc.debugName == nullptr);
+}
+
+TEST(RhiShaderPipeline, PipelineLayoutAllowsBackendDependentPushConstantLimit) {
+    const duct::rhi::PushConstantRange range{
+        .stages = duct::rhi::ShaderStageMask::Vertex,
+        .offset = 0,
+        .size = 256,
+    };
+    const duct::rhi::PipelineLayoutDesc desc{
+        .pushConstantRanges = std::span<const duct::rhi::PushConstantRange>(&range, 1),
+    };
+    auto result = duct::rhi::Validate(desc);
+    EXPECT_TRUE(result.IsOk());
 }
 
 // ── DepthStencilState / GraphicsPipelineDesc depth tests ────────────

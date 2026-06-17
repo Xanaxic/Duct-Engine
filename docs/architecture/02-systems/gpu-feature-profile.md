@@ -433,7 +433,7 @@ Target budgets for Tier 1 (4 GB VRAM, 1080p):
 | Render Targets | 256 MB | GBuffer (Albedo + Normal + Material + Depth), HDR color, velocity, depth pyramid, shadow atlas |
 | Textures (streamed) | 1.5 GB | PBR textures (albedo, normal, roughness, metallic, AO), atlased where possible |
 | Mesh Data | 384 MB | Vertex buffers, index buffers, meshlet data |
-| Descriptor Sets | 128 MB | Bindless table, per-pass descriptor pools |
+| Bind Groups | 128 MB | Bindless table, per-pass descriptor pools |
 | GPU Scratch | 256 MB | Compute scratch buffers, transient Frame Graph resources, upload staging |
 | Reserves | 512 MB | Driver overhead, OS compositor, other apps |
 
@@ -453,7 +453,7 @@ The table below extends the 1080p baseline with projected budgets for 1440p and 
 | Render Targets | 256 MB | 512 MB | 1024 MB | ~2.25x per resolution step (pixel count + extra g-buffer layers at higher res) |
 | Textures (streamed) | 1.5 GB | 2.5 GB | 4.0 GB | Higher res mips, larger atlases, film-quality PBR at 4K |
 | Mesh Data | 384 MB | 768 MB | 1024 MB | Higher LOD0 density, more meshlet granularity |
-| Descriptor Sets | 128 MB | 256 MB | 384 MB | Larger bindless tables (more unique textures at higher res) |
+| Bind Groups | 128 MB | 256 MB | 384 MB | Larger bindless tables (more unique textures at higher res) |
 | GPU Scratch | 256 MB | 512 MB | 768 MB | Larger compute scratch, post-processing intermediates |
 | Reserves | 512 MB | 1024 MB | 2048 MB | Driver + compositor overhead scales with resolution |
 | **Total** | **~3.0 GB** | **~5.6 GB** | **~9.2 GB** | — |

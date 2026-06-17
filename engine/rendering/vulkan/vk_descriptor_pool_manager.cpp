@@ -200,7 +200,7 @@ auto VulkanDescriptorPoolManager::Allocate(VkDescriptorSetLayout layout)
     }
     if (layout == VK_NULL_HANDLE) {
         return Result<VulkanDescriptorSetAllocation>::Err(
-            ErrorCode::InvalidData, "Descriptor set allocation requires a valid layout");
+            ErrorCode::InvalidData, "Bind group allocation requires a valid layout");
     }
 
     std::uint32_t nextPoolIndex = 0;

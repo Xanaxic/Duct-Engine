@@ -12,11 +12,11 @@ namespace duct::rhi::vulkan {
 
 // ── Helpers ──────────────────────────────────────────────────────
 
-static VkDescriptorType ToVkDescriptorType(DescriptorType type) {
+[[nodiscard]] auto ToVkDescriptorType(BindingType type) noexcept -> VkDescriptorType {
     switch (type) {
-    case DescriptorType::UniformBuffer:
+    case BindingType::UniformBuffer:
         return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    case DescriptorType::CombinedImageSampler:
+    case BindingType::CombinedImageSampler:
         return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     }
     return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -49,7 +49,7 @@ auto VulkanDescriptorLayout::operator=(VulkanDescriptorLayout&& other) noexcept
     return *this;
 }
 
-auto VulkanDescriptorLayout::Create(VkDevice device, const DescriptorLayoutDesc& desc)
+auto VulkanDescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& desc)
     -> Result<VulkanDescriptorLayout> {
     // Validate descriptor.
     auto validationResult = rhi::Validate(desc);
@@ -90,7 +90,7 @@ auto VulkanDescriptorLayout::Create(VkDevice device, const DescriptorLayoutDesc&
                            reinterpret_cast<std::uint64_t>(layout), desc.debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Descriptor layout created: name=%s, bindings=%zu",
+    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Bind group layout created: name=%s, bindings=%zu",
                    desc.debugName ? desc.debugName : "(unnamed)", vkBindings.size());
 
     return Result<VulkanDescriptorLayout>::Ok(VulkanDescriptorLayout(device, layout));

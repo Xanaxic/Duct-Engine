@@ -14,8 +14,8 @@ duct_add_gtest(duct_test_rhi_resource_desc
     LABELS unit
 )
 
-duct_add_gtest(duct_test_rhi_descriptors
-    SOURCES test_rhi_descriptors.cpp
+duct_add_gtest(duct_test_rhi_bind_groups
+    SOURCES test_rhi_bind_groups.cpp
     LIBS
         duct_core
         duct_rhi

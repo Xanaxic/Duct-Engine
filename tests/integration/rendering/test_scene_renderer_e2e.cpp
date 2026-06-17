@@ -469,16 +469,16 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
 
-    std::array<duct::rhi::DescriptorBindingDesc, 5> bindings{{
-        {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-        {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {2, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {3, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {4, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
+        {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+        {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
     }};
-    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    duct::rhi::BindGroupLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
-    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
+    auto layoutResult = device.CreateBindGroupLayout(layoutDesc);
     ASSERT_TRUE(layoutResult.IsOk());
     auto materialLayout = std::move(layoutResult).Unwrap();
 
@@ -503,7 +503,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
     materialCache.DestroyAll();
     textureCache.DestroyAll();
     meshCache.DestroyAll();
-    device.DestroyDescriptorLayout(materialLayout);
+    device.DestroyBindGroupLayout(materialLayout);
 
     std::printf("[PASS] C2: SceneRendererFromLoadedMesh (%zu draw command(s))\n",
                 drawCommands.size());
@@ -610,16 +610,16 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
 
-    std::array<duct::rhi::DescriptorBindingDesc, 5> bindings{{
-        {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-        {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {2, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {3, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {4, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
+        {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+        {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
     }};
-    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    duct::rhi::BindGroupLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
-    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
+    auto layoutResult = device.CreateBindGroupLayout(layoutDesc);
     ASSERT_TRUE(layoutResult.IsOk());
     auto materialLayout = std::move(layoutResult).Unwrap();
 
@@ -651,7 +651,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
     materialCache.DestroyAll();
     textureCache.DestroyAll();
     meshCache.DestroyAll();
-    device.DestroyDescriptorLayout(materialLayout);
+    device.DestroyBindGroupLayout(materialLayout);
 
     std::printf("[PASS] C3: DrawCommandMaterialSlot (%zu draw commands)\n", drawCommands.size());
 }

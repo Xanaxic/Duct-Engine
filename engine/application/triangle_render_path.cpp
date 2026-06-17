@@ -85,7 +85,7 @@ static auto LoadShaderModule(rhi::RHIDevice& device, const std::string& shaderDi
 
     rhi::ShaderModuleDesc desc;
     desc.stage = stage;
-    desc.spirv = spirvBytes;
+    desc.bytecode = spirvBytes;
     desc.debugName = debugName;
     return device.CreateShaderModule(desc);
 }

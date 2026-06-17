@@ -449,22 +449,41 @@ target_link_libraries(duct_platform PRIVATE SDL3::SDL3)
 duct_set_target_warnings(duct_platform)
 ```
 
-#### duct_rhi (L2a: Vulkan RHI)
+#### duct_rhi (L2a: Backend-Neutral RHI)
 
 ```cmake
 add_library(duct_rhi STATIC
     rhi/headers...
-    ../vulkan/vk_*.h ../vulkan/vk_*.cpp   # Vulkan backend sources are in rhi target
 )
 
-find_package(Vulkan REQUIRED)
 target_include_directories(duct_rhi PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_rhi PUBLIC cxx_std_20)
-target_link_libraries(duct_rhi PUBLIC duct_core Vulkan::Vulkan duct_platform)
+target_link_libraries(duct_rhi PUBLIC duct_core)
 duct_set_target_warnings(duct_rhi)
 ```
 
-Note: The Vulkan backend sources live in `engine/rendering/vulkan/` but are compiled directly into the `duct_rhi` target (using a `TREE ${CMAKE_CURRENT_SOURCE_DIR}/..` source group for IDE folder display). There is no separate `duct_vulkan` library -- Vulkan is the only backend.
+`duct_rhi` owns only backend-neutral contracts: handles, bind group descriptors, shader bytecode format,
+feature profile, resource states, rendering structs, command-list interface, and swapchain interface.
+It must not link Vulkan, D3D12, SDL, or platform backend details.
+
+#### duct_rhi_vulkan (L2a: Vulkan RHI Backend)
+
+```cmake
+add_library(duct_rhi_vulkan STATIC
+    vk_*.h vk_*.cpp
+)
+
+find_package(Vulkan REQUIRED)
+target_include_directories(duct_rhi_vulkan PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(duct_rhi_vulkan PUBLIC cxx_std_20)
+target_link_libraries(duct_rhi_vulkan PUBLIC duct_rhi duct_platform Vulkan::Vulkan)
+duct_set_target_warnings(duct_rhi_vulkan)
+```
+
+Current runtime rendering is implemented by `duct_rhi_vulkan`. Public RHI already reserves D3D12/DXIL
+contracts, but there is no `duct_rhi_d3d12` backend target yet. A future D3D12 target should link
+Windows D3D12/DXGI/DXCompiler dependencies privately to that backend and must not make public RHI
+headers include Windows or D3D12 headers.
 
 #### duct_frame_graph (L2a: Frame Graph)
 
@@ -777,7 +796,7 @@ Note: `sdl3-binding` and `vulkan-binding` ImGui features are intentionally **not
 | `miniaudio` | Audio playback | Phase 5+ |
 | `cgltf` | glTF model loading | Phase 5+ |
 | `toml11` | TOML config parsing | Phase 5+ (if self-written TOML parser is insufficient) |
-| `DirectXShaderCompiler` | HLSL to SPIR-V compilation | Shader tooling |
+| `DirectXShaderCompiler` | HLSL to SPIR-V/DXIL compilation and future D3D12 shader validation | Shader tooling / D3D12 backend |
 | `meshoptimizer` | Mesh optimization (LOD, quantization) | Asset cooking |
 | `RecastDetour` | NavMesh generation and pathfinding | AI/Navigation |
 

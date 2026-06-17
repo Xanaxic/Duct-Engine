@@ -44,7 +44,7 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
         return inputResult;
     }
 
-    // 3. Texture registry (descriptor layout + per-frame descriptor sets).
+    // 3. Texture registry (bind group layout + per-frame bind groups).
     //    E1 budget is fixed at font atlas + one viewport texture.
     auto registryResult = registry_.Initialize(*desc.device, desc.framesInFlight,
                                                ImGuiTextureRegistry::kMaxUiTexturesE1);

@@ -22,8 +22,8 @@ instancing、GPU culling、LOD 的具体实现。C4 不追求一次性 GPU-drive
 | 文件 | 当前事实 |
 |---|---|
 | `engine/rendering/scene_renderer/scene_renderer.cpp` | 逐实体 `ForEachEntityWith<MeshRenderer, LocalToWorld>`，逐 submesh 生成 `DrawCommand`。 |
-| `engine/rendering/scene_renderer/draw_command.h` | 当前 draw command 含 vertex/index buffer、model matrix、material descriptor set 和 material factors。 |
-| `engine/rendering/scene_renderer/gpu_material_cache.cpp` | 每 material entry 创建 UBO 和 descriptor set；descriptor 容量依赖 C1。 |
+| `engine/rendering/scene_renderer/draw_command.h` | 当前 draw command 含 vertex/index buffer、model matrix、material bind group 和 material factors。 |
+| `engine/rendering/scene_renderer/gpu_material_cache.cpp` | 每 material entry 创建 UBO 和 bind group；descriptor 容量依赖 C1。 |
 | `engine/rendering/scene_renderer/culling_system.cpp` | CPU AABB culling 已有，写 renderer-owned transient `RenderVisibility` / `CullingFrameState`。 |
 | `docs/architecture/01-core/03c-rendering-scene.md` | 明确 GPU-driven、LOD、VisibilityState 多为长期目标；当前 only renderer-owned transient culling state。 |
 
@@ -32,7 +32,7 @@ instancing、GPU culling、LOD 的具体实现。C4 不追求一次性 GPU-drive
 ### 1. 先 metrics；batching 必须被消费，否则不落地
 
 新增 renderer scale metrics，先量化 draw command 数、visible entities、culled entities、material entries、
-descriptor sets、fallback material use。没有 metrics 就直接做 GPU culling/instancing，容易优化错方向。
+bind groups、fallback material use。没有 metrics 就直接做 GPU culling/instancing，容易优化错方向。
 `DrawBatch` 不得作为未被渲染路径消费的旁路数据存在；如果 C4.0 只做 metrics，就不要新建 batch 文件。
 如果新增 `DrawBatch`，同一批次必须让提交路径或至少 SceneRenderer public output 以 batch 为主。
 
@@ -71,7 +71,7 @@ instanceCount、per-instance data layout 可以作为 C4.1。
 - Metrics distinguish skipped null mesh, missing optional material fallback, hard GPU/resource error, generated draw commands, visible/culled counts.
 - Metrics-only stage does not create unused draw batching data.
 - C4.0 tests cover metrics for visible entities, culled entities, generated draw commands, fallback material use, and hard GPU/resource errors.
-- If draw batching is included in C4.1, `SceneRenderer` public output or render submission path uses the batch data as the primary path, and tests cover stable grouping by material descriptor set and mesh buffers.
+- If draw batching is included in C4.1, `SceneRenderer` public output or render submission path uses the batch data as the primary path, and tests cover stable grouping by material bind group and mesh buffers.
 - No persistent scene/component/serialization contract is added.
 
 ## 废代码清理要求
@@ -86,7 +86,7 @@ instanceCount、per-instance data layout 可以作为 C4.1。
 |---|---|
 | C4.0 | Metrics only, no output behavior change. |
 | C4.1 | Replace draw-command output/submission with draw batches, then add CPU instanced draw submission for identical mesh/material groups. |
-| C4.2 | Material descriptor pressure reduction, coordinated with bindless/reflection roadmap. |
+| C4.2 | Material bind group pressure reduction, coordinated with bindless/reflection roadmap. |
 | C4.3 | GPU culling plan after FrameGraph barrier/allocator path is ready. |
 | C4.4 | LOD/Scene-owned visibility only after Scene spatial ownership is designed. |
 

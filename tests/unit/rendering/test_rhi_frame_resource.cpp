@@ -34,8 +34,8 @@ class NullCommandList final : public duct::rhi::RHICommandList {
     auto SetIndexBuffer(duct::rhi::BufferHandle, std::uint64_t) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
-    auto BindDescriptorSet(std::uint32_t, duct::rhi::PipelineHandle,
-                           duct::rhi::DescriptorSetHandle) -> duct::Result<void> override {
+    auto SetBindGroup(std::uint32_t, duct::rhi::PipelineHandle,
+                           duct::rhi::BindGroupHandle) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
     auto Draw(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t)

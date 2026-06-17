@@ -167,14 +167,20 @@ struct SamplerDesc {
 
 enum class ResourceState : std::uint16_t {
     Undefined,
+    Common,
+    Present,
     CopySrc,
     CopyDst,
     VertexBuffer,
     IndexBuffer,
-    ColorAttachment,
-    Present,
+    UniformBuffer,
     ShaderRead,
-    DepthAttachment,
+    ShaderWrite,
+    ColorAttachment,
+    DepthWrite,
+    DepthRead,
+    ResolveSrc,
+    ResolveDst,
 };
 
 // ---------------------------------------------------------------------------

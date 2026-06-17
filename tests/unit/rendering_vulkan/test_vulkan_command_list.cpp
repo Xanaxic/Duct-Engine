@@ -93,7 +93,7 @@ TEST(VulkanCommandList, ValidateRenderingInfo_ColorAttachmentDepthFormatFails) {
 
 TEST(VulkanCommandList, ValidateRenderingInfo_ColorFinalStateDepthAttachmentFails) {
     auto info = MakeValidColorInfo();
-    info.colorAttachment.finalState = ResourceState::DepthAttachment;
+    info.colorAttachment.finalState = ResourceState::DepthWrite;
     EXPECT_TRUE(ValidateRenderingInfo(info).IsErr());
 }
 
@@ -111,7 +111,7 @@ static RenderingInfo MakeValidDepthInfo() {
     info.depthAttachment.clearDepth = 1.0f;
     info.depthAttachment.loadOp = LoadOp::Clear;
     info.depthAttachment.storeOp = StoreOp::DontCare;
-    info.depthAttachment.finalState = ResourceState::DepthAttachment;
+    info.depthAttachment.finalState = ResourceState::DepthWrite;
     return info;
 }
 

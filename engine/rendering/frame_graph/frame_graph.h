@@ -68,23 +68,7 @@ class FrameGraphBuilder {
         std::string name;
         PassType type = PassType::Graphics;
         ExecuteCallback execute;
-        // Read/write resource declarations.
-        struct ResourceAccess {
-            ResourceHandle resource = kInvalidResourceHandle;
-            rhi::ResourceState state = rhi::ResourceState::Undefined;
-        };
-        std::vector<ResourceAccess> reads;
-        std::vector<ResourceAccess> writes;
-        // Color attachment (if set).
-        bool hasColorAttachment = false;
-        ResourceHandle colorAttachment = kInvalidResourceHandle;
-        rhi::LoadOp colorLoadOp = rhi::LoadOp::Clear;
-        rhi::StoreOp colorStoreOp = rhi::StoreOp::Store;
-        // Depth attachment (if set).
-        bool hasDepthAttachment = false;
-        ResourceHandle depthAttachment = kInvalidResourceHandle;
-        rhi::LoadOp depthLoadOp = rhi::LoadOp::Clear;
-        rhi::StoreOp depthStoreOp = rhi::StoreOp::DontCare;
+        std::vector<FrameGraphResourceUse> uses;
     };
 
     [[nodiscard]] auto BeginPass(const std::string& name, PassType type, ExecuteCallback execute)

@@ -1,11 +1,55 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 
 #include <gtest/gtest.h>
+#include <span>
 
 namespace {
 
-TEST(RhiDescriptors, ViewportDefaults) {
+TEST(RhibindGroups, LayoutEntryDefaultsRejectMissingStageMask) {
+    const duct::rhi::BindGroupLayoutEntry entry;
+    const auto result = duct::rhi::Validate(entry);
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(RhibindGroups, LayoutDescAcceptsSingleCombinedImageSampler) {
+    const duct::rhi::BindGroupLayoutEntry entry{
+        .binding = 0,
+        .type = duct::rhi::BindingType::CombinedImageSampler,
+        .stages = duct::rhi::ShaderStageMask::Fragment,
+        .count = 1,
+    };
+    const duct::rhi::BindGroupLayoutDesc desc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(&entry, 1),
+    };
+    const auto result = duct::rhi::Validate(desc);
+    EXPECT_TRUE(result.IsOk());
+}
+
+TEST(RhibindGroups, LayoutDescRejectsDuplicateBindings) {
+    const duct::rhi::BindGroupLayoutEntry entries[2]{
+        {
+            .binding = 2,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .stages = duct::rhi::ShaderStageMask::Vertex,
+            .count = 1,
+        },
+        {
+            .binding = 2,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .stages = duct::rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        },
+    };
+    const duct::rhi::BindGroupLayoutDesc desc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
+    };
+    const auto result = duct::rhi::Validate(desc);
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(RhibindGroups, ViewportDefaults) {
     const duct::rhi::Viewport vp;
     EXPECT_TRUE(vp.x == 0.0f);
     EXPECT_TRUE(vp.y == 0.0f);
@@ -15,7 +59,7 @@ TEST(RhiDescriptors, ViewportDefaults) {
     EXPECT_TRUE(vp.maxDepth == 1.0f);
 }
 
-TEST(RhiDescriptors, ViewportCustom) {
+TEST(RhibindGroups, ViewportCustom) {
     const duct::rhi::Viewport vp{100.0f, 200.0f, 800.0f, 600.0f, 0.1f, 0.9f};
     EXPECT_TRUE(vp.x == 100.0f);
     EXPECT_TRUE(vp.y == 200.0f);
@@ -25,7 +69,7 @@ TEST(RhiDescriptors, ViewportCustom) {
     EXPECT_TRUE(vp.maxDepth == 0.9f);
 }
 
-TEST(RhiDescriptors, ScissorRectDefaults) {
+TEST(RhibindGroups, ScissorRectDefaults) {
     const duct::rhi::ScissorRect rect;
     EXPECT_TRUE(rect.x == 0);
     EXPECT_TRUE(rect.y == 0);
@@ -33,7 +77,7 @@ TEST(RhiDescriptors, ScissorRectDefaults) {
     EXPECT_TRUE(rect.height == 0);
 }
 
-TEST(RhiDescriptors, ScissorRectCustom) {
+TEST(RhibindGroups, ScissorRectCustom) {
     const duct::rhi::ScissorRect rect{10, 20, 800, 600};
     EXPECT_TRUE(rect.x == 10);
     EXPECT_TRUE(rect.y == 20);
@@ -41,7 +85,7 @@ TEST(RhiDescriptors, ScissorRectCustom) {
     EXPECT_TRUE(rect.height == 600);
 }
 
-TEST(RhiDescriptors, RenderingInfoDefaults) {
+TEST(RhibindGroups, RenderingInfoDefaults) {
     const duct::rhi::RenderingInfo info;
     EXPECT_TRUE(info.renderWidth == 0);
     EXPECT_TRUE(info.renderHeight == 0);
@@ -52,7 +96,7 @@ TEST(RhiDescriptors, RenderingInfoDefaults) {
     EXPECT_TRUE(info.colorAttachment.finalState == duct::rhi::ResourceState::Present);
 }
 
-TEST(RhiDescriptors, RenderingInfoCustom) {
+TEST(RhibindGroups, RenderingInfoCustom) {
     const duct::rhi::RenderingInfo info{
         .colorAttachment =
             {
@@ -67,7 +111,7 @@ TEST(RhiDescriptors, RenderingInfoCustom) {
     EXPECT_TRUE(info.colorAttachment.format == duct::rhi::Format::B8G8R8A8_UNorm);
 }
 
-TEST(RhiDescriptors, RenderingInfoTextureTarget) {
+TEST(RhibindGroups, RenderingInfoTextureTarget) {
     const duct::rhi::TextureHandle texture{4, 1};
     const duct::rhi::RenderingInfo info{
         .colorAttachment =
@@ -87,16 +131,16 @@ TEST(RhiDescriptors, RenderingInfoTextureTarget) {
     EXPECT_TRUE(info.colorAttachment.format == duct::rhi::Format::R16G16B16A16_SFloat);
 }
 
-TEST(RhiDescriptors, RenderingDepthAttachmentDefaults) {
+TEST(RhibindGroups, RenderingDepthAttachmentDefaults) {
     const duct::rhi::RenderingDepthAttachment depth;
     EXPECT_TRUE(depth.format == duct::rhi::Format::Undefined);
     EXPECT_TRUE(depth.clearDepth == 1.0f);
     EXPECT_TRUE(depth.loadOp == duct::rhi::LoadOp::Clear);
     EXPECT_TRUE(depth.storeOp == duct::rhi::StoreOp::DontCare);
-    EXPECT_TRUE(depth.finalState == duct::rhi::ResourceState::DepthAttachment);
+    EXPECT_TRUE(depth.finalState == duct::rhi::ResourceState::DepthWrite);
 }
 
-TEST(RhiDescriptors, RenderingInfoHasDepthDefaultsFalse) {
+TEST(RhibindGroups, RenderingInfoHasDepthDefaultsFalse) {
     const duct::rhi::RenderingInfo info;
     EXPECT_TRUE(!info.hasDepth);
     // Existing color defaults preserved.

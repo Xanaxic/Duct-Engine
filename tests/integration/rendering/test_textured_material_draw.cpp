@@ -1,6 +1,6 @@
 // Integration test: Textured Material Draw — programmatic TextureResource + MaterialResource
 // registered, resolved, and consumed by SceneRenderer to produce draw commands with
-// material descriptor sets.
+// material bind groups.
 //
 // Requires Vulkan-capable GPU + display. Skips gracefully if unavailable.
 // Exit codes: 0 = pass (or skip), 1 = engine logic failure.
@@ -274,17 +274,17 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
     duct::scene_renderer::GpuTextureCache texCache(device, bridge);
 
-    // Create material descriptor layout (set=1, bindings 0=UBO, 1..4=material samplers).
-    std::array<duct::rhi::DescriptorBindingDesc, 5> bindings{{
-        {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-        {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {2, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {3, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {4, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+    // Create material bind group layout (group 1, bindings 0=UBO, 1..4=material samplers).
+    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
+        {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+        {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
     }};
-    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    duct::rhi::BindGroupLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
-    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
+    auto layoutResult = device.CreateBindGroupLayout(layoutDesc);
     ASSERT_TRUE(layoutResult.IsOk());
     auto matLayout = std::move(layoutResult).Unwrap();
 
@@ -299,15 +299,15 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     const auto& cmds = renderer.GetDrawCommands();
     EXPECT_TRUE(!cmds.empty());
 
-    // The draw command should use fallback material descriptor set.
-    EXPECT_TRUE(cmds[0].materialDescriptorSet.IsValid());
+    // The draw command should use fallback material bind group.
+    EXPECT_TRUE(cmds[0].materialBindGroup.IsValid());
     EXPECT_TRUE((cmds[0].baseColorFactor == float4{1, 1, 1, 1}));
 
     // Destroy in order: material cache first (refs texture), then texture.
     matCache.DestroyAll();
     texCache.DestroyAll();
     meshCache.DestroyAll();
-    device.DestroyDescriptorLayout(matLayout);
+    device.DestroyBindGroupLayout(matLayout);
 
     std::printf("[PASS] T4: FallbackMaterialOnNullRef\n");
 }
@@ -421,16 +421,16 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
     duct::scene_renderer::GpuTextureCache texCache(device, bridge);
 
-    std::array<duct::rhi::DescriptorBindingDesc, 5> bindings{{
-        {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-        {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {2, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {3, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {4, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
+        {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+        {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
     }};
-    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    duct::rhi::BindGroupLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
-    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
+    auto layoutResult = device.CreateBindGroupLayout(layoutDesc);
     ASSERT_TRUE(layoutResult.IsOk());
     auto matLayout = std::move(layoutResult).Unwrap();
 
@@ -443,13 +443,13 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
 
     const auto& cmds = renderer.GetDrawCommands();
     EXPECT_TRUE(cmds.size() == 1);
-    EXPECT_TRUE(cmds[0].materialDescriptorSet.IsValid());
+    EXPECT_TRUE(cmds[0].materialBindGroup.IsValid());
     EXPECT_TRUE((cmds[0].baseColorFactor == float4{0.25f, 0.5f, 0.75f, 1.0f}));
 
     matCache.DestroyAll();
     texCache.DestroyAll();
     meshCache.DestroyAll();
-    device.DestroyDescriptorLayout(matLayout);
+    device.DestroyBindGroupLayout(matLayout);
 
     std::printf("[PASS] T5: AlbedoTextureInDrawCommand\n");
 }
@@ -555,16 +555,16 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
     duct::scene_renderer::GpuTextureCache texCache(device, bridge);
 
-    std::array<duct::rhi::DescriptorBindingDesc, 5> bindings{{
-        {0, duct::rhi::DescriptorType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-        {1, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {2, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {3, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
-        {4, duct::rhi::DescriptorType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
+        {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
+        {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+        {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
     }};
-    duct::rhi::DescriptorLayoutDesc layoutDesc;
+    duct::rhi::BindGroupLayoutDesc layoutDesc;
     layoutDesc.bindings = bindings;
-    auto layoutResult = device.CreateDescriptorLayout(layoutDesc);
+    auto layoutResult = device.CreateBindGroupLayout(layoutDesc);
     ASSERT_TRUE(layoutResult.IsOk());
     auto matLayout = std::move(layoutResult).Unwrap();
 
@@ -577,9 +577,9 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
 
     const auto& cmds = renderer.GetDrawCommands();
     EXPECT_TRUE(cmds.size() == 2);
-    EXPECT_TRUE(cmds[0].materialDescriptorSet.IsValid());
-    EXPECT_TRUE(cmds[1].materialDescriptorSet.IsValid());
-    EXPECT_TRUE(cmds[0].materialDescriptorSet != cmds[1].materialDescriptorSet);
+    EXPECT_TRUE(cmds[0].materialBindGroup.IsValid());
+    EXPECT_TRUE(cmds[1].materialBindGroup.IsValid());
+    EXPECT_TRUE(cmds[0].materialBindGroup != cmds[1].materialBindGroup);
 
     bool sawRed = false;
     bool sawGreen = false;
@@ -593,7 +593,7 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     matCache.DestroyAll();
     texCache.DestroyAll();
     meshCache.DestroyAll();
-    device.DestroyDescriptorLayout(matLayout);
+    device.DestroyBindGroupLayout(matLayout);
 
     std::printf("[PASS] T6: MultiMaterialDraw\n");
 }

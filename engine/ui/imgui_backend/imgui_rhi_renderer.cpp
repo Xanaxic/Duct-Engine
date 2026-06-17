@@ -5,7 +5,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
-#include "engine/rendering/rhi/rhi_descriptor.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
@@ -57,7 +57,7 @@ auto LoadShader(rhi::RHIDevice& device, const std::string& shaderDir, const char
 
     rhi::ShaderModuleDesc desc{};
     desc.stage = stage;
-    desc.spirv = bytes;
+    desc.bytecode = bytes;
     desc.debugName = debugName;
     return device.CreateShaderModule(desc);
 }
@@ -87,9 +87,9 @@ auto ImGuiRhiRenderer::Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& 
     if (framesInFlight == 0) {
         return Result<void>::Err(ErrorCode::InvalidData, "framesInFlight must be >= 1");
     }
-    if (!registry.GetDescriptorLayout().IsValid()) {
+    if (!registry.GetBindGroupLayout().IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ImGuiRhiRenderer: registry has no descriptor layout");
+                                 "ImGuiRhiRenderer: registry has no bind group layout");
     }
 
     // Shaders.
@@ -107,15 +107,15 @@ auto ImGuiRhiRenderer::Initialize(rhi::RHIDevice& device, ImGuiTextureRegistry& 
     vertShader_ = vert.Unwrap();
     fragShader_ = frag.Unwrap();
 
-    // Pipeline layout: set 0 = combined image sampler, push constants for scale+translate.
+    // Pipeline layout: group 0 = combined image sampler, push constants for scale+translate.
     rhi::PushConstantRange pushRange{};
     pushRange.stages = rhi::ShaderStageMask::Vertex;
     pushRange.offset = 0;
     pushRange.size = sizeof(PushConstantBlock);
 
-    const rhi::DescriptorLayoutHandle descLayout = registry.GetDescriptorLayout();
+    const rhi::BindGroupLayoutHandle bindGroupLayout = registry.GetBindGroupLayout();
     rhi::PipelineLayoutDesc layoutDesc{};
-    layoutDesc.descriptorLayouts = std::span<const rhi::DescriptorLayoutHandle>(&descLayout, 1);
+    layoutDesc.bindGroupLayouts = std::span<const rhi::BindGroupLayoutHandle>(&bindGroupLayout, 1);
     layoutDesc.pushConstantRanges = std::span<const rhi::PushConstantRange>(&pushRange, 1);
     layoutDesc.debugName = "imgui_pipeline_layout";
 
@@ -392,7 +392,7 @@ auto ImGuiRhiRenderer::Render(rhi::RHICommandList& commandList, const ImDrawData
             // Stale id / generation mismatch — explicit error, no silent skip.
             return Result<void>::Err(descResult.GetError(), std::string(descResult.GetMessage()));
         }
-        auto bind = commandList.BindDescriptorSet(0, pipelineLayout_, descResult.Unwrap());
+        auto bind = commandList.SetBindGroup(0, pipelineLayout_, descResult.Unwrap());
         if (bind.IsErr()) {
             return bind;
         }

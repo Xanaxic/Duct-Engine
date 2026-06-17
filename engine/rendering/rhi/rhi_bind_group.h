@@ -9,7 +9,7 @@
 
 namespace duct::rhi {
 
-enum class DescriptorType : std::uint8_t {
+enum class BindingType : std::uint8_t {
     UniformBuffer,
     CombinedImageSampler,
 };
@@ -33,58 +33,58 @@ enum class ShaderStageMask : std::uint32_t {
     return (value & flag) != ShaderStageMask::None;
 }
 
-struct DescriptorBindingDesc {
+struct BindGroupLayoutEntry {
     std::uint32_t binding = 0;
-    DescriptorType type = DescriptorType::UniformBuffer;
+    BindingType type = BindingType::UniformBuffer;
     ShaderStageMask stages = ShaderStageMask::None;
     std::uint32_t count = 1;
 };
 
-struct DescriptorLayoutDesc {
-    std::span<const DescriptorBindingDesc> bindings;
+struct BindGroupLayoutDesc {
+    std::span<const BindGroupLayoutEntry> bindings;
     const char* debugName = nullptr;
 };
 
-struct DescriptorBufferInfo {
+struct BufferBinding {
     BufferHandle buffer;
     std::uint64_t offset = 0;
     std::uint64_t range = 0;
 };
 
-struct DescriptorImageInfo {
+struct CombinedImageSamplerBinding {
     TextureHandle texture;
     SamplerHandle sampler;
 };
 
-struct DescriptorWrite {
-    DescriptorSetHandle set;
+struct BindGroupWrite {
+    BindGroupHandle bindGroup;
     std::uint32_t binding = 0;
-    DescriptorType type = DescriptorType::UniformBuffer;
-    DescriptorBufferInfo buffer{};
-    DescriptorImageInfo image{};
+    BindingType type = BindingType::UniformBuffer;
+    BufferBinding buffer{};
+    CombinedImageSamplerBinding image{};
 };
 
 // Validation
-[[nodiscard]] inline auto Validate(const DescriptorBindingDesc& desc) -> Result<void> {
+[[nodiscard]] inline auto Validate(const BindGroupLayoutEntry& desc) -> Result<void> {
     if (desc.count == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DescriptorBindingDesc: count must be > 0");
+                                 "BindGroupLayoutEntry: count must be > 0");
     }
     if (desc.count > 1) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DescriptorBindingDesc: count > 1 not supported in v0");
+                                 "BindGroupLayoutEntry: count > 1 not supported in v0");
     }
     if (desc.stages == ShaderStageMask::None) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DescriptorBindingDesc: stages must not be None");
+                                 "BindGroupLayoutEntry: stages must not be None");
     }
     return Result<void>::Ok();
 }
 
-[[nodiscard]] inline auto Validate(const DescriptorLayoutDesc& desc) -> Result<void> {
+[[nodiscard]] inline auto Validate(const BindGroupLayoutDesc& desc) -> Result<void> {
     if (desc.bindings.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DescriptorLayoutDesc: bindings must not be empty");
+                                 "BindGroupLayoutDesc: bindings must not be empty");
     }
     // Check for duplicate bindings
     for (std::size_t i = 0; i < desc.bindings.size(); ++i) {
@@ -94,7 +94,7 @@ struct DescriptorWrite {
         for (std::size_t j = i + 1; j < desc.bindings.size(); ++j) {
             if (desc.bindings[i].binding == desc.bindings[j].binding) {
                 return Result<void>::Err(ErrorCode::InvalidData,
-                                         "DescriptorLayoutDesc: duplicate binding");
+                                         "BindGroupLayoutDesc: duplicate binding");
             }
         }
     }

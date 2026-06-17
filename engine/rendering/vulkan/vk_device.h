@@ -43,6 +43,7 @@ class VulkanDevice final : public RHIDevice {
 
     // ── RHIDevice overrides ──────────────────────────────────────
     [[nodiscard]] Backend GetBackend() const noexcept override;
+    [[nodiscard]] auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& override;
     [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> Format override;
     [[nodiscard]] auto IsDepthFormatSupported(Format format) const noexcept -> bool override;
     auto BeginFrame() -> Result<void> override;
@@ -87,13 +88,13 @@ class VulkanDevice final : public RHIDevice {
     void DestroySampler(SamplerHandle handle) noexcept override;
 
     // ── Descriptor ───────────────────────────────────────────────
-    auto CreateDescriptorLayout(const DescriptorLayoutDesc& desc)
-        -> Result<DescriptorLayoutHandle> override;
-    void DestroyDescriptorLayout(DescriptorLayoutHandle handle) noexcept override;
-    auto AllocateDescriptorSet(DescriptorLayoutHandle layout)
-        -> Result<DescriptorSetHandle> override;
-    void FreeDescriptorSet(DescriptorSetHandle set) noexcept override;
-    auto UpdateDescriptorSet(std::span<const DescriptorWrite> writes) -> Result<void> override;
+    auto CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
+        -> Result<BindGroupLayoutHandle> override;
+    void DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept override;
+    auto AllocateBindGroup(BindGroupLayoutHandle layout)
+        -> Result<BindGroupHandle> override;
+    void FreeBindGroup(BindGroupHandle set) noexcept override;
+    auto UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> override;
 
     // ── Submit / Present ─────────────────────────────────────────
     auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void> override;
@@ -120,9 +121,9 @@ class VulkanDevice final : public RHIDevice {
     void SetTextureLayout(TextureHandle handle, VkImageLayout layout) noexcept;
     [[nodiscard]] auto GetSampler(SamplerHandle handle)
         -> Result<std::reference_wrapper<VulkanSampler>>;
-    [[nodiscard]] auto GetDescriptorLayout(DescriptorLayoutHandle handle)
+    [[nodiscard]] auto GetDescriptorLayout(BindGroupLayoutHandle handle)
         -> Result<std::reference_wrapper<VulkanDescriptorLayout>>;
-    [[nodiscard]] auto GetDescriptorSet(DescriptorSetHandle handle) -> Result<VkDescriptorSet>;
+    [[nodiscard]] auto GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet>;
 
   private:
     struct Impl;

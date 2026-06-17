@@ -36,25 +36,18 @@ enum class FrameGraphResourceKind : std::uint8_t {
     TransientTexture,
 };
 
-enum class FrameGraphAccessKind : std::uint8_t {
+enum class FrameGraphUseKind : std::uint8_t {
     Read,
     Write,
+    ColorAttachment,
+    DepthAttachment,
 };
 
-struct FrameGraphResourceAccessRecord {
+struct FrameGraphResourceUse {
     ResourceHandle resource = kInvalidResourceHandle;
     rhi::ResourceState state = rhi::ResourceState::Undefined;
-};
-
-struct FrameGraphColorAttachmentRecord {
-    ResourceHandle resource = kInvalidResourceHandle;
-    rhi::LoadOp loadOp = rhi::LoadOp::Clear;
-    rhi::StoreOp storeOp = rhi::StoreOp::Store;
-};
-
-struct FrameGraphDepthAttachmentRecord {
-    ResourceHandle resource = kInvalidResourceHandle;
-    rhi::LoadOp loadOp = rhi::LoadOp::Clear;
+    FrameGraphUseKind kind = FrameGraphUseKind::Read;
+    rhi::LoadOp loadOp = rhi::LoadOp::DontCare;
     rhi::StoreOp storeOp = rhi::StoreOp::DontCare;
 };
 
@@ -63,12 +56,7 @@ struct FrameGraphPassRecord {
     std::uint32_t declarationIndex = kInvalidPassIndex;
     std::string name;
     PassType type = PassType::Graphics;
-    std::vector<FrameGraphResourceAccessRecord> reads;
-    std::vector<FrameGraphResourceAccessRecord> writes;
-    bool hasColorAttachment = false;
-    FrameGraphColorAttachmentRecord colorAttachment{};
-    bool hasDepthAttachment = false;
-    FrameGraphDepthAttachmentRecord depthAttachment{};
+    std::vector<FrameGraphResourceUse> uses;
 };
 
 struct FrameGraphResourceRecord {
@@ -91,5 +79,18 @@ struct FrameGraphCompilePlan {
 
 [[nodiscard]] auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder)
     -> Result<FrameGraphCompilePlan>;
+
+[[nodiscard]] auto GetReads(const FrameGraphPassRecord& pass)
+    -> std::vector<FrameGraphResourceUse>;
+[[nodiscard]] auto GetWrites(const FrameGraphPassRecord& pass)
+    -> std::vector<FrameGraphResourceUse>;
+[[nodiscard]] auto GetColorAttachments(const FrameGraphPassRecord& pass)
+    -> std::vector<FrameGraphResourceUse>;
+[[nodiscard]] auto GetDepthAttachments(const FrameGraphPassRecord& pass)
+    -> std::vector<FrameGraphResourceUse>;
+[[nodiscard]] auto FindFirstUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
+    -> const FrameGraphResourceUse*;
+[[nodiscard]] auto FindLastUse(const FrameGraphCompilePlan& plan, ResourceHandle resource)
+    -> const FrameGraphResourceUse*;
 
 } // namespace duct::frame_graph
