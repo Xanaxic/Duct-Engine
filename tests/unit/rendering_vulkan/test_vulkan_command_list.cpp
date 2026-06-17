@@ -73,6 +73,25 @@ TEST(VulkanCommandList, ValidateBindGroupLayoutSlotCompatibilityRejectsLayoutMis
     EXPECT_TRUE(result.IsErr());
 }
 
+TEST(VulkanCommandList, ValidateBindGroupLayoutSlotCompatibilityAcceptsMatchingSlot) {
+    const BindGroupLayoutHandle layoutA{1, 1};
+    const BindGroupLayoutHandle layoutB{2, 1};
+    const std::array<BindGroupLayoutHandle, 2> pipelineLayoutSlots{layoutA, layoutB};
+
+    const auto result = ValidateBindGroupLayoutSlotCompatibility(pipelineLayoutSlots, 1, layoutB);
+
+    EXPECT_TRUE(result.IsOk());
+}
+
+TEST(VulkanCommandList, ValidateBindGroupLayoutSlotCompatibilityRejectsGroupIndexOutOfRange) {
+    const BindGroupLayoutHandle layoutA{1, 1};
+    const std::array<BindGroupLayoutHandle, 1> pipelineLayoutSlots{layoutA};
+
+    const auto result = ValidateBindGroupLayoutSlotCompatibility(pipelineLayoutSlots, 1, layoutA);
+
+    EXPECT_TRUE(result.IsErr());
+}
+
 // ── DepthAspectForFormat tests ────────────────────────────────────
 
 TEST(VulkanCommandList, DepthAspectForDepthFormat) {
