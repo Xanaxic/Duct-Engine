@@ -28,8 +28,8 @@
 
 | 范围 | D0 后事实 |
 |------|-----------|
-| Backend enum | `Backend::{Vulkan,D3D12}` 已存在；只有 Vulkan backend 可运行。 |
-| Feature profile | `RHIDevice::GetFeatureProfile()` 暴露 backend、push/root constant 上限、bind group 上限和能力位。 |
+| Backend enum/config | `Backend::{Vulkan,D3D12}` 与 `RHIConfig::preferredBackend` 已存在；只有 Vulkan backend 可运行，D3D12 选择必须显式失败。 |
+| Feature profile | `RHIDevice::GetFeatureProfile()` 暴露 public RHI 已实现的 backend、push/root constant 上限、bind group 上限和能力位。 |
 | Shader bytecode | `ShaderModuleDesc` 显式携带 `ShaderBytecodeFormat::{Spirv,Dxil}`、`bytecode`、`entryPoint`。 |
 | Bind group | Public RHI 使用 `BindGroupLayoutHandle` / `BindGroupHandle`；Vulkan backend 私有映射到 descriptor set。 |
 | Resource state | Public `ResourceState` 已扩展到 buffer、copy、shader、attachment、present、resolve、depth read/write 状态。 |

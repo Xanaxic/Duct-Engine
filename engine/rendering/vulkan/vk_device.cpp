@@ -26,6 +26,7 @@
 #include <functional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace duct::rhi::vulkan {
 
@@ -44,6 +45,27 @@ namespace duct::rhi::vulkan {
     default:
         return Format::Undefined;
     }
+}
+
+[[nodiscard]] auto ToVkWriteDescriptorType(BindingType type) noexcept -> VkDescriptorType {
+    switch (type) {
+    case BindingType::UniformBuffer:
+        return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    case BindingType::CombinedImageSampler:
+        return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    }
+    return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+}
+
+[[nodiscard]] auto FindBindingEntry(const std::vector<BindGroupLayoutEntry>& bindings,
+                                    std::uint32_t binding) noexcept
+    -> const BindGroupLayoutEntry* {
+    for (const auto& entry : bindings) {
+        if (entry.binding == binding) {
+            return &entry;
+        }
+    }
+    return nullptr;
 }
 
 // ── Vulkan RHISwapchain wrapper (maps to VulkanSwapchain) ──────
@@ -216,6 +238,7 @@ struct VulkanDevice::Impl {
     // Pipeline layout registry
     struct PipelineLayoutEntry {
         VulkanPipelineLayout layout;
+        std::vector<BindGroupLayoutHandle> bindGroupLayouts;
         std::uint32_t generation = 0;
     };
     std::vector<PipelineLayoutEntry> pipelineLayouts_;
@@ -254,6 +277,7 @@ struct VulkanDevice::Impl {
     // Bind group layout registry
     struct DescriptorLayoutEntry {
         VulkanDescriptorLayout layout;
+        std::vector<BindGroupLayoutEntry> bindings;
         std::uint32_t generation = 0;
         bool inUse = false;
     };
@@ -264,6 +288,7 @@ struct VulkanDevice::Impl {
     struct DescriptorSetEntry {
         VkDescriptorSet vkSet = VK_NULL_HANDLE;
         std::uint32_t descriptorPoolIndex = 0;
+        BindGroupLayoutHandle layout;
         std::uint32_t generation = 0;
         bool inUse = false;
     };
@@ -575,7 +600,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const platform::Window& windo
         .maxBindGroups = physicalInfo.properties.limits.maxBoundDescriptorSets,
         .supportsSeparateTextureSampler = false,
         .supportsCombinedImageSampler = true,
-        .supportsDedicatedCopyQueue = physicalInfo.hasDedicatedTransferQueue,
+        .supportsDedicatedCopyQueue = false,
         .supportsBindless = false,
     };
 
@@ -1295,6 +1320,8 @@ auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Resul
 
     std::vector<VkDescriptorSetLayout> vkLayouts;
     vkLayouts.reserve(desc.bindGroupLayouts.size());
+    std::vector<BindGroupLayoutHandle> bindGroupLayouts;
+    bindGroupLayouts.reserve(desc.bindGroupLayouts.size());
     for (const auto& descriptorLayout : desc.bindGroupLayouts) {
         auto layoutResult = GetDescriptorLayout(descriptorLayout);
         if (layoutResult.IsErr()) {
@@ -1303,6 +1330,7 @@ auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Resul
                                                    std::string(layoutResult.GetMessage()));
         }
         vkLayouts.push_back(layoutResult.Unwrap().get().GetVkDescriptorSetLayout());
+        bindGroupLayouts.push_back(descriptorLayout);
     }
 
     // Convert RHI push constant ranges to Vulkan push constant ranges.
@@ -1334,10 +1362,12 @@ auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Resul
         impl_->freePipelineLayoutIndices_.pop_back();
         generation = ++impl_->pipelineLayouts_[index].generation;
         impl_->pipelineLayouts_[index].layout = std::move(layout);
+        impl_->pipelineLayouts_[index].bindGroupLayouts = std::move(bindGroupLayouts);
     } else {
         index = static_cast<std::uint32_t>(impl_->pipelineLayouts_.size());
         generation = 0;
-        impl_->pipelineLayouts_.push_back({std::move(layout), generation});
+        impl_->pipelineLayouts_.push_back({std::move(layout), std::move(bindGroupLayouts),
+                                           generation});
     }
 
     return Result<PipelineHandle>::Ok(PipelineHandle(index, generation));
@@ -1354,6 +1384,7 @@ void VulkanDevice::DestroyPipelineLayout(PipelineHandle handle) noexcept {
         return; // stale handle
 
     entry.layout = VulkanPipelineLayout{}; // destroy the Vulkan pipeline layout
+    entry.bindGroupLayouts.clear();
     ++entry.generation;                    // invalidate old handles
     impl_->freePipelineLayoutIndices_.push_back(handle.index);
 }
@@ -2166,6 +2197,7 @@ auto VulkanDevice::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     }
 
     auto layout = std::move(layoutResult).Unwrap();
+    std::vector<BindGroupLayoutEntry> bindings(desc.bindings.begin(), desc.bindings.end());
 
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
@@ -2175,11 +2207,13 @@ auto VulkanDevice::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
         impl_->freeDescriptorLayoutIndices_.pop_back();
         generation = ++impl_->bindGroupLayouts_[index].generation;
         impl_->bindGroupLayouts_[index].layout = std::move(layout);
+        impl_->bindGroupLayouts_[index].bindings = std::move(bindings);
         impl_->bindGroupLayouts_[index].inUse = true;
     } else {
         index = static_cast<std::uint32_t>(impl_->bindGroupLayouts_.size());
         generation = 0;
-        impl_->bindGroupLayouts_.push_back({std::move(layout), generation, true});
+        impl_->bindGroupLayouts_.push_back({std::move(layout), std::move(bindings), generation,
+                                            true});
     }
 
     return Result<BindGroupLayoutHandle>::Ok(BindGroupLayoutHandle(index, generation));
@@ -2196,6 +2230,7 @@ void VulkanDevice::DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept
         return; // stale handle
 
     entry.layout = VulkanDescriptorLayout{}; // destroy the Vulkan bind group layout
+    entry.bindings.clear();
     entry.inUse = false;
     ++entry.generation; // invalidate old handles
     impl_->freeDescriptorLayoutIndices_.push_back(handle.index);
@@ -2262,12 +2297,13 @@ auto VulkanDevice::AllocateBindGroup(BindGroupLayoutHandle layout)
         generation = ++impl_->descriptorSets_[index].generation;
         impl_->descriptorSets_[index].vkSet = allocation.set;
         impl_->descriptorSets_[index].descriptorPoolIndex = allocation.poolIndex;
+        impl_->descriptorSets_[index].layout = layout;
         impl_->descriptorSets_[index].inUse = true;
     } else {
         index = static_cast<std::uint32_t>(impl_->descriptorSets_.size());
         generation = 0;
         impl_->descriptorSets_.push_back(
-            {allocation.set, allocation.poolIndex, generation, true});
+            {allocation.set, allocation.poolIndex, layout, generation, true});
     }
 
     return Result<BindGroupHandle>::Ok(BindGroupHandle(index, generation));
@@ -2287,6 +2323,7 @@ void VulkanDevice::FreeBindGroup(BindGroupHandle set) noexcept {
         VulkanDescriptorSetAllocation{entry.vkSet, entry.descriptorPoolIndex});
     entry.vkSet = VK_NULL_HANDLE;
     entry.descriptorPoolIndex = 0;
+    entry.layout = BindGroupLayoutHandle{};
     entry.inUse = false;
     ++entry.generation; // invalidate old handles
     impl_->freeDescriptorSetIndices_.push_back(set.index);
@@ -2307,6 +2344,61 @@ auto VulkanDevice::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescript
                                             "Bind group handle is stale or destroyed");
     }
     return Result<VkDescriptorSet>::Ok(entry.vkSet);
+}
+
+auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex,
+                                            PipelineHandle pipelineLayout,
+                                            BindGroupHandle bindGroup) -> Result<VkDescriptorSet> {
+    if (!impl_ || !bindGroup.IsValid()) {
+        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
+                                            "SetBindGroup: invalid bind group handle");
+    }
+    if (bindGroup.index >= impl_->descriptorSets_.size()) {
+        return Result<VkDescriptorSet>::Err(
+            ErrorCode::InvalidData, "SetBindGroup: bind group handle index is out of range");
+    }
+    const auto& bindGroupEntry = impl_->descriptorSets_[bindGroup.index];
+    if (bindGroupEntry.generation != bindGroup.generation || !bindGroupEntry.inUse) {
+        return Result<VkDescriptorSet>::Err(
+            ErrorCode::InvalidData, "SetBindGroup: bind group handle is stale or destroyed");
+    }
+    if (!bindGroupEntry.layout.IsValid() ||
+        bindGroupEntry.layout.index >= impl_->bindGroupLayouts_.size()) {
+        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
+                                            "SetBindGroup: bind group layout handle is invalid");
+    }
+    const auto& bindGroupLayoutEntry = impl_->bindGroupLayouts_[bindGroupEntry.layout.index];
+    if (bindGroupLayoutEntry.generation != bindGroupEntry.layout.generation ||
+        !bindGroupLayoutEntry.inUse) {
+        return Result<VkDescriptorSet>::Err(
+            ErrorCode::InvalidData, "SetBindGroup: bind group layout handle is stale or destroyed");
+    }
+
+    if (!pipelineLayout.IsValid()) {
+        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
+                                            "SetBindGroup: invalid pipeline layout handle");
+    }
+    if (pipelineLayout.index >= impl_->pipelineLayouts_.size()) {
+        return Result<VkDescriptorSet>::Err(
+            ErrorCode::InvalidData, "SetBindGroup: pipeline layout handle index is out of range");
+    }
+    const auto& pipelineLayoutEntry = impl_->pipelineLayouts_[pipelineLayout.index];
+    if (pipelineLayoutEntry.generation != pipelineLayout.generation ||
+        !pipelineLayoutEntry.layout.IsValid()) {
+        return Result<VkDescriptorSet>::Err(
+            ErrorCode::InvalidData, "SetBindGroup: pipeline layout handle is stale or destroyed");
+    }
+    if (groupIndex >= pipelineLayoutEntry.bindGroupLayouts.size()) {
+        return Result<VkDescriptorSet>::Err(
+            ErrorCode::InvalidData, "SetBindGroup: group index is outside pipeline layout slots");
+    }
+    if (bindGroupEntry.layout != pipelineLayoutEntry.bindGroupLayouts[groupIndex]) {
+        return Result<VkDescriptorSet>::Err(
+            ErrorCode::InvalidData,
+            "SetBindGroup: bind group layout does not match pipeline layout slot");
+    }
+
+    return Result<VkDescriptorSet>::Ok(bindGroupEntry.vkSet);
 }
 
 // ── UpdateBindGroup ───────────────────────────────────────────
@@ -2338,15 +2430,42 @@ auto VulkanDevice::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Re
                                      "UpdateBindGroup: " + std::string(setResult.GetMessage()));
         }
         VkDescriptorSet vkSet = setResult.Unwrap();
+        const auto& setEntry = impl_->descriptorSets_[write.bindGroup.index];
+        const auto layoutHandle = setEntry.layout;
+        if (!layoutHandle.IsValid() || layoutHandle.index >= impl_->bindGroupLayouts_.size()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UpdateBindGroup: bind group layout handle is invalid");
+        }
+        const auto& layoutEntry = impl_->bindGroupLayouts_[layoutHandle.index];
+        if (layoutEntry.generation != layoutHandle.generation || !layoutEntry.inUse) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "UpdateBindGroup: bind group layout handle is stale or destroyed");
+        }
+        const auto* bindingEntry = FindBindingEntry(layoutEntry.bindings, write.binding);
+        if (!bindingEntry) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UpdateBindGroup: binding is not declared by layout");
+        }
+        if (bindingEntry->type != write.type) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UpdateBindGroup: write type does not match layout binding");
+        }
+        if (bindingEntry->count != 1) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "UpdateBindGroup: descriptor array writes are not supported in v0");
+        }
 
         VkWriteDescriptorSet vkWrite{};
         vkWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         vkWrite.dstSet = vkSet;
         vkWrite.dstBinding = write.binding;
         vkWrite.dstArrayElement = 0;
-        vkWrite.descriptorCount = 1;
+        vkWrite.descriptorCount = bindingEntry->count;
+        vkWrite.descriptorType = ToVkWriteDescriptorType(bindingEntry->type);
 
-        switch (write.type) {
+        switch (bindingEntry->type) {
         case BindingType::UniformBuffer: {
             // Validate buffer handle.
             auto bufferResult = GetBuffer(write.buffer.buffer);
@@ -2385,7 +2504,6 @@ auto VulkanDevice::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Re
             bufferInfo.range = write.buffer.range;
 
             bufferInfos.push_back(bufferInfo);
-            vkWrite.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             vkWrite.pBufferInfo = &bufferInfos.back();
             break;
         }
@@ -2420,7 +2538,6 @@ auto VulkanDevice::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Re
             imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
             imageInfos.push_back(imageInfo);
-            vkWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             vkWrite.pImageInfo = &imageInfos.back();
             break;
         }
@@ -2444,6 +2561,17 @@ namespace duct::rhi {
 
 auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     -> Result<std::unique_ptr<RHIDevice>> {
+
+    switch (config.preferredBackend) {
+    case Backend::Vulkan:
+        break;
+    case Backend::D3D12:
+        return Result<std::unique_ptr<RHIDevice>>::Err(
+            ErrorCode::InvalidData, "CreateRHIDevice: D3D12 backend is not implemented");
+    default:
+        return Result<std::unique_ptr<RHIDevice>>::Err(ErrorCode::InvalidData,
+                                                       "CreateRHIDevice: unknown RHI backend");
+    }
 
     auto vulkanDevice = vulkan::VulkanDevice::Create(config, window);
     if (vulkanDevice.IsErr()) {

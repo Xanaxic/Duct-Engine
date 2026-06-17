@@ -10,7 +10,7 @@
 TEST(Smoke, MigratedCases) {
     EXPECT_TRUE(std::string_view(duct::core::VersionString()) == "0.1.0");
     EXPECT_TRUE(std::string_view(duct::platform::BackendName()) == "SDL3");
-    EXPECT_TRUE(std::string_view(duct::rhi::BackendName()) == "Vulkan");
+    EXPECT_TRUE(std::string_view(duct::rhi::BackendName(duct::rhi::Backend::Vulkan)) == "Vulkan");
     auto okResult = duct::Result<int>::Ok(42);
     ASSERT_TRUE(okResult.IsOk());
     EXPECT_TRUE(okResult.Unwrap() == 42);

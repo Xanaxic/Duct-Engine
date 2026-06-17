@@ -1,9 +1,11 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
+#include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
 #include <span>
+#include <utility>
 
 namespace {
 
@@ -27,6 +29,28 @@ TEST(RhibindGroups, LayoutDescAcceptsSingleCombinedImageSampler) {
     EXPECT_TRUE(result.IsOk());
 }
 
+TEST(RhibindGroups, LayoutEntryRejectsZeroCount) {
+    const duct::rhi::BindGroupLayoutEntry entry{
+        .binding = 0,
+        .type = duct::rhi::BindingType::UniformBuffer,
+        .stages = duct::rhi::ShaderStageMask::Vertex,
+        .count = 0,
+    };
+    const auto result = duct::rhi::Validate(entry);
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(RhibindGroups, LayoutEntryRejectsDescriptorArraysInV0) {
+    const duct::rhi::BindGroupLayoutEntry entry{
+        .binding = 0,
+        .type = duct::rhi::BindingType::UniformBuffer,
+        .stages = duct::rhi::ShaderStageMask::Vertex,
+        .count = 2,
+    };
+    const auto result = duct::rhi::Validate(entry);
+    EXPECT_TRUE(result.IsErr());
+}
+
 TEST(RhibindGroups, LayoutDescRejectsDuplicateBindings) {
     const duct::rhi::BindGroupLayoutEntry entries[2]{
         {
@@ -46,6 +70,61 @@ TEST(RhibindGroups, LayoutDescRejectsDuplicateBindings) {
         .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(entries),
     };
     const auto result = duct::rhi::Validate(desc);
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(RhibindGroups, UpdateBindGroupRejectsBindingMissingFromLayout) {
+    duct::tests::rendering::MockDevice device;
+    const duct::rhi::BindGroupLayoutEntry binding{
+        .binding = 0,
+        .type = duct::rhi::BindingType::UniformBuffer,
+        .stages = duct::rhi::ShaderStageMask::Vertex,
+    };
+    const duct::rhi::BindGroupLayoutDesc layoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(&binding, 1),
+    };
+    const auto layout = std::move(device.CreateBindGroupLayout(layoutDesc)).Unwrap();
+    const auto bindGroup = std::move(device.AllocateBindGroup(layout)).Unwrap();
+
+    const duct::rhi::BufferDesc bufferDesc{
+        .size = 16,
+        .usage = duct::rhi::BufferUsage::Uniform,
+        .memoryUsage = duct::rhi::MemoryUsage::CpuToGpu,
+    };
+    const auto buffer = std::move(device.CreateBuffer(bufferDesc)).Unwrap();
+    const duct::rhi::BindGroupWrite write{
+        .bindGroup = bindGroup,
+        .binding = 1,
+        .type = duct::rhi::BindingType::UniformBuffer,
+        .buffer = {.buffer = buffer, .offset = 0, .range = 16},
+    };
+
+    const auto result =
+        device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&write, 1));
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(RhibindGroups, UpdateBindGroupRejectsLayoutTypeMismatch) {
+    duct::tests::rendering::MockDevice device;
+    const duct::rhi::BindGroupLayoutEntry binding{
+        .binding = 0,
+        .type = duct::rhi::BindingType::UniformBuffer,
+        .stages = duct::rhi::ShaderStageMask::Vertex,
+    };
+    const duct::rhi::BindGroupLayoutDesc layoutDesc{
+        .bindings = std::span<const duct::rhi::BindGroupLayoutEntry>(&binding, 1),
+    };
+    const auto layout = std::move(device.CreateBindGroupLayout(layoutDesc)).Unwrap();
+    const auto bindGroup = std::move(device.AllocateBindGroup(layout)).Unwrap();
+
+    const duct::rhi::BindGroupWrite write{
+        .bindGroup = bindGroup,
+        .binding = 0,
+        .type = duct::rhi::BindingType::CombinedImageSampler,
+    };
+
+    const auto result =
+        device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&write, 1));
     EXPECT_TRUE(result.IsErr());
 }
 

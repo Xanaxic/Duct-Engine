@@ -458,7 +458,7 @@ auto VulkanCommandList::SetBindGroup(std::uint32_t groupIndex, PipelineHandle pi
         return Result<void>::Err(ErrorCode::InvalidData, "Command list not recording");
     }
 
-    auto vkSet = device_.GetDescriptorSet(bindGroup);
+    auto vkSet = device_.ValidateBindGroupBinding(groupIndex, pipelineLayout, bindGroup);
     if (vkSet.IsErr()) {
         return Result<void>::Err(vkSet.GetError(), std::string(vkSet.GetMessage()));
     }

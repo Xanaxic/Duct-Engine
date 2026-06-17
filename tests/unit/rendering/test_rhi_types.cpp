@@ -32,14 +32,17 @@ TEST(RhiTypes, RHIConfigDefaults) {
     EXPECT_TRUE(cfg.enableDebugLabels);
     EXPECT_TRUE(cfg.maxFramesInFlight == 2);
     EXPECT_TRUE(cfg.preferredPresentMode == duct::rhi::PresentMode::Mailbox);
+    EXPECT_TRUE(cfg.preferredBackend == duct::rhi::Backend::Vulkan);
 }
 
 TEST(RhiTypes, RHIConfigCustom) {
-    const duct::rhi::RHIConfig cfg{false, false, 3, duct::rhi::PresentMode::Immediate};
+    const duct::rhi::RHIConfig cfg{false, false, 3, duct::rhi::PresentMode::Immediate,
+                                   duct::rhi::Backend::D3D12};
     EXPECT_TRUE(!cfg.enableValidation);
     EXPECT_TRUE(!cfg.enableDebugLabels);
     EXPECT_TRUE(cfg.maxFramesInFlight == 3);
     EXPECT_TRUE(cfg.preferredPresentMode == duct::rhi::PresentMode::Immediate);
+    EXPECT_TRUE(cfg.preferredBackend == duct::rhi::Backend::D3D12);
 }
 
 TEST(RhiTypes, BackendEnum) {
@@ -79,8 +82,9 @@ TEST(RhiTypes, PresentModeEnum) {
 }
 
 TEST(RhiTypes, BackendName) {
-    const std::string_view name{duct::rhi::BackendName()};
-    EXPECT_TRUE(name == "Vulkan");
+    EXPECT_TRUE(std::string_view(duct::rhi::BackendName(duct::rhi::Backend::Vulkan)) ==
+                "Vulkan");
+    EXPECT_TRUE(std::string_view(duct::rhi::BackendName(duct::rhi::Backend::D3D12)) == "D3D12");
 }
 
 // --- RHI Handle tests ---

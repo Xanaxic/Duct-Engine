@@ -124,6 +124,10 @@ class VulkanDevice final : public RHIDevice {
     [[nodiscard]] auto GetDescriptorLayout(BindGroupLayoutHandle handle)
         -> Result<std::reference_wrapper<VulkanDescriptorLayout>>;
     [[nodiscard]] auto GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet>;
+    [[nodiscard]] auto ValidateBindGroupBinding(std::uint32_t groupIndex,
+                                                PipelineHandle pipelineLayout,
+                                                BindGroupHandle bindGroup)
+        -> Result<VkDescriptorSet>;
 
   private:
     struct Impl;

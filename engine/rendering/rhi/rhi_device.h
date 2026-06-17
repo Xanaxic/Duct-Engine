@@ -21,16 +21,11 @@ class Window;
 
 namespace duct::rhi {
 
-enum class Backend : std::uint8_t {
-    Vulkan,
-    D3D12,
-};
-
 class RHISwapchain;
 
-// Backend-neutral capability contract used by validation and higher-level rendering code.
-// Values are populated by the concrete backend from real device limits; public helpers only
-// validate structural invariants that do not depend on the active GPU/API.
+// Backend-neutral capability contract for features exposed through the public RHI API.
+// Values describe what this RHIDevice implementation can actually execute, not every physical
+// API/GPU capability discovered during backend probing.
 struct RHIFeatureProfile {
     Backend backend = Backend::Vulkan;
     std::uint32_t maxPushConstantBytes = 0;
@@ -178,6 +173,6 @@ class RHIDevice {
 auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     -> Result<std::unique_ptr<RHIDevice>>;
 
-[[nodiscard]] const char* BackendName() noexcept;
+[[nodiscard]] const char* BackendName(Backend backend) noexcept;
 
 } // namespace duct::rhi

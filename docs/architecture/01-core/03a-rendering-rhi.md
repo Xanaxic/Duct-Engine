@@ -47,10 +47,10 @@ standards:
 | 范围 | 当前 v0 | 计划合约来源 |
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
-| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIFeatureProfile` 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device。 | 本文 RHI 章节 / D3D12 spike plan |
+| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile` 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device，选择 D3D12 必须返回显式 unsupported 错误。 | 本文 RHI 章节 / D3D12 spike plan |
 | FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
-| Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 映射到有上限的 growable descriptor set pools；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
+| Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
 | GPU memory | 当前 Vulkan backend 通过 backend-private `VulkanGpuAllocator` 集中处理 buffer/texture memory type selection、allocation/free、domain metadata 和 live stats；allocator 内部仍使用 raw Vulkan allocation。未集成 VMA、per-heap budget pressure、timeline retirement 或 alias allocator。 | `03g-gpu-memory.md` |
 | Shader system | 公共 `ShaderModuleDesc` 显式声明 `ShaderBytecodeFormat`、`bytecode` 和 `entryPoint`；Vulkan backend 当前只接受 SPIR-V，DXIL 是 D3D12 后端契约输入。reflection、热重载、variant 编译和 layout contract 是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
@@ -138,6 +138,9 @@ standards:
 #### 1.5 描述符管理 (Descriptor Management)
 - **当前 v0**：
     - 显式创建 bind group layout/group，当前类型范围较小，layout 由调用方传入。
+    - `BindGroupLayoutEntry::count` 当前仅支持 `1`。`UpdateBindGroup` 必须按 bind group 的
+      layout 校验 binding 是否存在、binding type 是否匹配；`SetBindGroup` 必须校验
+      `groupIndex` 对应的 pipeline layout slot 与 bind group layout 相同。
     - Vulkan backend 使用 device-owned bounded growable explicit-set pools。每个 pool 保持小规模默认预算，
       pool 耗尽时在 `maxPools` 上限内创建下一池；达到上限后返回包含预算的 `DescriptorPoolExhausted`
       诊断。当前仍没有 global/frame/transient pool 分层。
@@ -149,8 +152,16 @@ standards:
 
 #### 1.6 Backend Feature Profile 与 Shader Bytecode Contract
 - **当前 v0**：
-    - `RHIDevice::GetFeatureProfile()` 返回 backend、push constant/root constant 上限、bind group 数量上限以及 combined-image-sampler / bindless / dedicated copy queue 支持位。
+    - `RHIConfig::preferredBackend` 选择要创建的 backend。当前 `Backend::Vulkan` 可创建真实
+      device；`Backend::D3D12` 是公共 contract 占位，必须返回显式 unsupported 错误，禁止
+      silent fallback 到 Vulkan。
+    - `RHIDevice::GetFeatureProfile()` 返回 public RHI 已暴露并由当前 backend 实际实现的 backend、
+      push constant/root constant 上限、bind group 数量上限以及 combined-image-sampler /
+      bindless / dedicated copy queue 支持位。
     - Vulkan backend 使用物理设备 limits 填充 `maxPushConstantBytes` 与 `maxBindGroups`；公共 pipeline/layout validation 不再硬编码 128 bytes。
+    - Vulkan upload/copy path 当前仍是 graphics queue 上的 immediate synchronous copy；
+      因 public RHI 未暴露 dedicated copy queue 调度/提交接口，`supportsDedicatedCopyQueue`
+      必须保持 `false`，即使物理设备存在 dedicated transfer queue。
     - `ShaderModuleDesc` 包含 `format`、`bytecode`、`entryPoint` 和 debug name。Vulkan backend 只接受 `ShaderBytecodeFormat::Spirv`；`ShaderBytecodeFormat::Dxil` 是 D3D12 backend 的显式未来输入。
 - **约束**：
     - backend 不支持的 shader bytecode format 必须返回显式错误；禁止 silent fallback 到其他格式或默认 shader。

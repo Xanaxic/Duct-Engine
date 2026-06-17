@@ -18,6 +18,7 @@
 #include <cstring>
 #include <functional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -41,12 +42,12 @@ struct MockSampler {
 };
 
 struct MockBindGroupLayout {
-    duct::rhi::BindGroupLayoutDesc desc{};
+    std::vector<duct::rhi::BindGroupLayoutEntry> bindings{};
     bool destroyed = false;
 };
 
 struct MockBindGroup {
-    std::uint32_t layoutIndex = 0;
+    duct::rhi::BindGroupLayoutHandle layout{};
     std::vector<duct::rhi::BindGroupWrite> writes{};
     bool freed = false;
 };
@@ -325,11 +326,19 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto CreateBindGroupLayout(const duct::rhi::BindGroupLayoutDesc& desc)
         -> duct::Result<duct::rhi::BindGroupLayoutHandle> override {
+        auto validation = duct::rhi::Validate(desc);
+        if (validation.IsErr()) {
+            return duct::Result<duct::rhi::BindGroupLayoutHandle>::Err(
+                validation.GetError(), std::string(validation.GetMessage()));
+        }
         const std::uint32_t index = nextLayoutIndex_++;
         if (index >= layouts_.size()) {
             layouts_.resize(index + 1);
         }
-        layouts_[index] = MockBindGroupLayout{desc, false};
+        layouts_[index] = MockBindGroupLayout{
+            std::vector<duct::rhi::BindGroupLayoutEntry>(desc.bindings.begin(),
+                                                         desc.bindings.end()),
+            false};
         return duct::Result<duct::rhi::BindGroupLayoutHandle>::Ok(
             duct::rhi::BindGroupLayoutHandle(index, 1));
     }
@@ -342,12 +351,17 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto AllocateBindGroup(duct::rhi::BindGroupLayoutHandle layout)
         -> duct::Result<duct::rhi::BindGroupHandle> override {
+        if (!layout.IsValid() || layout.index >= layouts_.size() ||
+            layouts_[layout.index].destroyed) {
+            return duct::Result<duct::rhi::BindGroupHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: invalid bind group layout");
+        }
         ++allocateBindGroupCount_;
         const std::uint32_t index = nextBindGroupIndex_++;
         if (index >= bindGroups_.size()) {
             bindGroups_.resize(index + 1);
         }
-        bindGroups_[index] = MockBindGroup{layout.index, {}, false};
+        bindGroups_[index] = MockBindGroup{layout, {}, false};
         return duct::Result<duct::rhi::BindGroupHandle>::Ok(
             duct::rhi::BindGroupHandle(index, 1));
     }
@@ -361,10 +375,81 @@ class MockDevice final : public duct::rhi::RHIDevice {
     [[nodiscard]] auto UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite> writes)
         -> duct::Result<void> override {
         ++updateBindGroupCount_;
+        if (writes.empty()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: bind group writes must not be empty");
+        }
         for (const auto& write : writes) {
-            if (write.bindGroup.IsValid() && write.bindGroup.index < bindGroups_.size()) {
-                bindGroups_[write.bindGroup.index].writes.push_back(write);
+            if (!write.bindGroup.IsValid() || write.bindGroup.index >= bindGroups_.size() ||
+                bindGroups_[write.bindGroup.index].freed) {
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                               "mock: invalid bind group");
             }
+            const auto& bindGroup = bindGroups_[write.bindGroup.index];
+            if (!bindGroup.layout.IsValid() || bindGroup.layout.index >= layouts_.size() ||
+                layouts_[bindGroup.layout.index].destroyed) {
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                               "mock: invalid bind group layout");
+            }
+            const auto* binding = FindBindingEntry(layouts_[bindGroup.layout.index].bindings,
+                                                   write.binding);
+            if (!binding) {
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                               "mock: layout binding not declared");
+            }
+            if (binding->type != write.type) {
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                               "mock: write type does not match layout binding");
+            }
+            if (binding->count != 1) {
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                               "mock: descriptor arrays are not supported in v0");
+            }
+
+            switch (binding->type) {
+            case duct::rhi::BindingType::UniformBuffer: {
+                if (!write.buffer.buffer.IsValid() ||
+                    write.buffer.buffer.index >= buffers_.size() ||
+                    buffers_[write.buffer.buffer.index].destroyed) {
+                    return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                                   "mock: invalid uniform buffer");
+                }
+                const auto& buffer = buffers_[write.buffer.buffer.index];
+                if (!duct::rhi::HasAnyFlag(buffer.desc.usage, duct::rhi::BufferUsage::Uniform)) {
+                    return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                                   "mock: buffer missing Uniform usage");
+                }
+                if (write.buffer.range == 0 || write.buffer.offset > buffer.desc.size ||
+                    write.buffer.range > buffer.desc.size - write.buffer.offset) {
+                    return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                                   "mock: uniform buffer range invalid");
+                }
+                break;
+            }
+            case duct::rhi::BindingType::CombinedImageSampler: {
+                if (!write.image.texture.IsValid() ||
+                    write.image.texture.index >= textures_.size() ||
+                    textures_[write.image.texture.index].destroyed) {
+                    return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                                   "mock: invalid sampled texture");
+                }
+                const auto& texture = textures_[write.image.texture.index];
+                if (!duct::rhi::HasAnyFlag(texture.desc.usage, duct::rhi::TextureUsage::Sampled)) {
+                    return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                                   "mock: texture missing Sampled usage");
+                }
+                if (!write.image.sampler.IsValid() ||
+                    write.image.sampler.index >= samplers_.size() ||
+                    samplers_[write.image.sampler.index].destroyed) {
+                    return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                                   "mock: invalid sampler");
+                }
+                break;
+            }
+            }
+        }
+        for (const auto& write : writes) {
+            bindGroups_[write.bindGroup.index].writes.push_back(write);
         }
         return duct::Result<void>::Ok();
     }
@@ -532,6 +617,17 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::uint32_t currentFrameSlot_ = 0;
     std::uint32_t framesInFlight_ = 2;
     std::uint64_t frameSerial_ = 0;
+
+    [[nodiscard]] static auto
+    FindBindingEntry(const std::vector<duct::rhi::BindGroupLayoutEntry>& bindings,
+                     std::uint32_t binding) noexcept -> const duct::rhi::BindGroupLayoutEntry* {
+        for (const auto& entry : bindings) {
+            if (entry.binding == binding) {
+                return &entry;
+            }
+        }
+        return nullptr;
+    }
 };
 
 } // namespace duct::tests::rendering
