@@ -278,29 +278,39 @@ auto TriangleRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Res
             if (renderBegin.IsErr())
                 return renderBegin;
 
+            // After BeginRendering succeeds, any failure must still close the
+            // rendering scope before propagating, or the command list is left in
+            // an open-pass state (Vulkan validation error / corrupt frame).
+            auto failInPass = [&ctx](Result<void> r) -> Result<void> {
+                if (r.IsErr()) {
+                    (void)ctx.commandList.EndRendering();
+                }
+                return r;
+            };
+
             auto pipelineSet = ctx.commandList.SetPipeline(impl_->pipeline);
             if (pipelineSet.IsErr())
-                return pipelineSet;
+                return failInPass(pipelineSet);
 
             rhi::Viewport viewport{
                 0.0f, 0.0f, static_cast<float>(renderWidth), static_cast<float>(renderHeight),
                 0.0f, 1.0f};
             auto vpSet = ctx.commandList.SetViewport(viewport);
             if (vpSet.IsErr())
-                return vpSet;
+                return failInPass(vpSet);
 
             rhi::ScissorRect scissor{0, 0, renderWidth, renderHeight};
             auto scSet = ctx.commandList.SetScissor(scissor);
             if (scSet.IsErr())
-                return scSet;
+                return failInPass(scSet);
 
             auto vbSet = ctx.commandList.SetVertexBuffer(impl_->vertexBuffer);
             if (vbSet.IsErr())
-                return vbSet;
+                return failInPass(vbSet);
 
             auto drawResult = ctx.commandList.Draw(kVertexCount);
             if (drawResult.IsErr())
-                return drawResult;
+                return failInPass(drawResult);
 
             return ctx.commandList.EndRendering();
         });
