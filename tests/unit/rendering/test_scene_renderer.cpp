@@ -179,8 +179,21 @@ TEST(SceneRenderer, VisibleMeshEmitsDrawCommands) {
     EXPECT_TRUE(result.IsOk());
 
     const auto& drawCommands = renderer.GetDrawCommands();
-    EXPECT_TRUE(drawCommands.size() == 1);
-    EXPECT_TRUE(drawCommands[0].indexCount == 3);
+    EXPECT_EQ(drawCommands.size(), 1U);
+    EXPECT_EQ(drawCommands[0].indexCount, 3U);
+
+    const auto& metrics = renderer.GetFrameMetrics();
+    EXPECT_EQ(metrics.matchedEntityCount, 1U);
+    EXPECT_EQ(metrics.visibleEntityCount, 1U);
+    EXPECT_EQ(metrics.culledEntityCount, 0U);
+    EXPECT_EQ(metrics.skippedNullMeshCount, 0U);
+    EXPECT_EQ(metrics.generatedDrawCommandCount, 1U);
+    EXPECT_EQ(metrics.fallbackMaterialUseCount, 1U);
+    EXPECT_EQ(metrics.missingMaterialFallbackCount, 0U);
+    EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
+    EXPECT_EQ(metrics.hardGpuErrorCount, 0U);
+    EXPECT_EQ(metrics.materialEntryCount, 1U);
+    EXPECT_EQ(metrics.materialDescriptorSetCount, 1U);
 }
 
 // ===========================================================================
@@ -348,7 +361,13 @@ TEST(SceneRenderer, NullMeshRefSkipped) {
 
     // Null meshRef is a valid state; entity skipped, zero draw commands
     const auto& drawCommands = renderer.GetDrawCommands();
-    EXPECT_TRUE(drawCommands.size() == 0);
+    EXPECT_EQ(drawCommands.size(), 0U);
+
+    const auto& metrics = renderer.GetFrameMetrics();
+    EXPECT_EQ(metrics.matchedEntityCount, 1U);
+    EXPECT_EQ(metrics.visibleEntityCount, 1U);
+    EXPECT_EQ(metrics.skippedNullMeshCount, 1U);
+    EXPECT_EQ(metrics.generatedDrawCommandCount, 0U);
 }
 
 // ===========================================================================
@@ -557,6 +576,75 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     EXPECT_TRUE(drawCommands[0].emissiveFactor.x == 0.1f);
     EXPECT_TRUE(drawCommands[0].emissiveFactor.y == 0.2f);
     EXPECT_TRUE(drawCommands[0].emissiveFactor.z == 0.3f);
+
+    const auto& metrics = renderer.GetFrameMetrics();
+    EXPECT_EQ(metrics.generatedDrawCommandCount, 1U);
+    EXPECT_EQ(metrics.fallbackMaterialUseCount, 0U);
+    EXPECT_EQ(metrics.missingMaterialFallbackCount, 0U);
+    EXPECT_EQ(metrics.materialEntryCount, 2U);
+    EXPECT_EQ(metrics.materialDescriptorSetCount, 2U);
+}
+
+// ===========================================================================
+// Registered but not loaded material uses fallback and records metrics
+// ===========================================================================
+
+TEST(SceneRenderer, MissingOptionalMaterialUsesFallbackAndRecordsMetrics) {
+    duct::ecs::World world;
+
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+
+    const auto meshPath = std::string{"/meshes/missing_material_test"};
+    auto meshRegResult = resources.RegisterLoaded<MeshResource>(meshPath, MakeSingleSubmeshMesh());
+    EXPECT_TRUE(meshRegResult.IsOk());
+    const auto meshAssetId = duct::core::AssetId{1, 0};
+    auto meshAssetResult =
+        assets.RegisterAsset(meshAssetId, meshPath, ResourceTraits<MeshResource>::GetTypeHash());
+    EXPECT_TRUE(meshAssetResult.IsOk());
+
+    const auto materialAssetId = duct::core::AssetId{5, 0};
+    auto materialAssetResult =
+        assets.RegisterAsset(materialAssetId, "/materials/not_loaded",
+                             ResourceTraits<duct::resource::MaterialResource>::GetTypeHash());
+    EXPECT_TRUE(materialAssetResult.IsOk());
+
+    auto entity = world.CreateEntity();
+    world.AddComponent<duct::scene::Transform>(entity).Unwrap().get().position =
+        float3{0.0f, 0.0f, 0.0f};
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
+    auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    meshRenderer.visible = true;
+    meshRenderer.meshRef.assetId = meshAssetId;
+    meshRenderer.materialRef.assetId = materialAssetId;
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
+
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
+
+    MockDevice device;
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
+    auto result = renderer.OnUpdate();
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    EXPECT_EQ(renderer.GetDrawCommands().size(), 1U);
+    const auto& metrics = renderer.GetFrameMetrics();
+    EXPECT_EQ(metrics.visibleEntityCount, 1U);
+    EXPECT_EQ(metrics.generatedDrawCommandCount, 1U);
+    EXPECT_EQ(metrics.fallbackMaterialUseCount, 1U);
+    EXPECT_EQ(metrics.missingMaterialFallbackCount, 1U);
+    EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
 }
 
 // ===========================================================================
@@ -612,6 +700,43 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     auto result = renderer.OnUpdate();
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == ErrorCode::ResourceTypeMismatch);
+
+    const auto& metrics = renderer.GetFrameMetrics();
+    EXPECT_EQ(metrics.hardResourceErrorCount, 1U);
+    EXPECT_EQ(metrics.hardGpuErrorCount, 0U);
+    EXPECT_EQ(metrics.generatedDrawCommandCount, 0U);
+}
+
+// ===========================================================================
+// GPU/cache failures are counted separately from resource resolution failures
+// ===========================================================================
+
+TEST(SceneRenderer, FallbackTextureUploadFailureCountsHardGpuError) {
+    duct::ecs::World world;
+    duct::io::VFS vfs;
+    duct::resource::ResourceRegistry resources(vfs);
+    duct::resource::AssetRegistry assets;
+
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
+
+    MockDevice device;
+    device.SetFailNextCreateTexture(true);
+    auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
+    duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
+    duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
+    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
+                                                         duct::rhi::DescriptorLayoutHandle(1, 1));
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
+                                                 materialCache);
+    auto result = renderer.OnUpdate();
+    ASSERT_TRUE(result.IsErr());
+
+    const auto& metrics = renderer.GetFrameMetrics();
+    EXPECT_EQ(metrics.hardGpuErrorCount, 1U);
+    EXPECT_EQ(metrics.hardResourceErrorCount, 0U);
+    EXPECT_EQ(metrics.generatedDrawCommandCount, 0U);
 }
 
 // ===========================================================================

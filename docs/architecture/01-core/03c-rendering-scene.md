@@ -22,13 +22,13 @@ standards:
 
 ## 职责
 
-Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见实体转化为 GPU 渲染命令。它通过 ECS Query 读取场景数据（MeshRenderer、Light、Camera、Transform、Material），驱动 GPU-Driven 渲染管线（Visibility Buffer、Mesh Shading、GPU Culling），执行 PBR 光照计算、阴影渲染、大气散射和后处理，最终通过 Frame Graph（L2，见 03a-rendering-rhi.md）编排并提交渲染 Pass。
+Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见实体转化为 GPU 绘制数据。当前实现通过 ECS Query 读取 `MeshRenderer`、`LocalToWorld`、renderer-owned `RenderVisibility` 和 resource/material 数据，生成 indexed draw commands、PBR v0 绑定数据和 frame metrics；GPU-driven visibility buffer、mesh shader、GPU culling、阴影、大气散射等仍是后续渲染路线，不是当前已完成能力。
 
 **不包含**：RHI 核心抽象（见 03a-rendering-rhi.md）、Frame Graph 核心机制（见 03a-rendering-rhi.md）、GPU 资源生命周期管理（见 03b-gpu-resource-bridge.md）、Entity/Component 类型定义（见 04-ecs.md）、Mesh/Texture/Material 资产格式定义（见 06-resource.md）。
 
 ### v0/v1 能力边界（2026-05-25）
 
-在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成 indexed draw 所需的 GPU 绑定数据。Renderer 仍只读消费 Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene::RenderVisibility` 和 `scene_renderer::CullingFrameState`，用于本帧 CPU 视锥剔除结果，不代表持久 Scene 状态、序列化身份或未来 Scene-owned `VisibilityState`。
+在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成 indexed draw 所需的 GPU 绑定数据。`SceneRenderer::GetFrameMetrics()` 暴露上一帧只读 metrics，用于量化 matched/visible/culled entity、null/missing mesh skip、fallback material use、hard resource/GPU error、generated draw commands 和 material descriptor pressure。Renderer 仍只读消费 Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene::RenderVisibility` 和 `scene_renderer::CullingFrameState`，用于本帧 CPU 视锥剔除结果，不代表持久 Scene 状态、序列化身份或未来 Scene-owned `VisibilityState`。
 
 - 帧级数据使用 set=0 `SceneFrameUniforms` UBO，包含 view-projection、camera position、单个 directional light 和 ambient 参数；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；每次 draw 通过 push constant 提供 model matrix。
 - 当前 shader 支持 opaque direct-light PBR v1：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive，以及单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光。
@@ -47,7 +47,7 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 `EngineContext`、`GPUResourceBridge`、`ResourceRegistry`、`World`、`SceneWorld` 和
 `CameraSystem` 位于 `duct_application`。`duct_scene_renderer` 保留 reusable renderer core：
 `SceneRenderer`、`RenderCameraSystem`、`RenderLightingSystem`、`RenderViewData`、
-`RenderLightingData`、`SceneFrameUniforms`、draw command 和 GPU cache 类型。
+`RenderLightingData`、`SceneFrameUniforms`、draw command、`RenderMetrics` 和 GPU cache 类型。
 
 Scene preview 由 `engine/application/scene_preview_render_path.*` 负责，它通过
 `duct_camera::CameraSystem` 写入 `scene::SceneCameraView`，再由
@@ -99,6 +99,7 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 | GPU Camera Data | View/Projection 矩阵、Frustum 参数、级联分割 |
 | Frame Graph Passes | 声明并执行几何、阴影、光照、后处理等渲染 Pass |
 | `RenderVisibility` / `CullingFrameState` | renderer-owned transient ECS 数据；只表达当前 culling pass 的可见性与 generation |
+| `RenderMetrics` | renderer-owned frame snapshot；只读暴露 draw count、visible/culled/skipped entity、fallback、hard error 和 material descriptor pressure 计数 |
 
 **关键约束**：`SceneRenderer` 自身只读 ECS，并且不得写回 Scene-owned 状态。它不得写
 `Transform`、future `VisibilityState`、`SelectedLOD` 或任何持久 Scene 语义组件。当前唯一
@@ -326,7 +327,7 @@ struct GPU_MaterialData {
 
 1. **场景采集 (Scene Gathering)**：
     - 当前 v0：`CullingSystem` 从 `RenderViewData` 构造 frustum，主线程收集 `MeshRenderer`、`LocalToWorld` 和 loaded mesh AABB，通过 `JobSystem::ParallelFor` 并行测试，随后主线程写入 renderer-owned `RenderVisibility`。
-    - Renderer 通过 ECS Query（L3，见 04-ecs.md）读取 `MeshRenderer`、`Light`、`Camera`、`LocalToWorld` 和当前 generation 的 `RenderVisibility`。
+    - Renderer 通过 ECS Query（L3，见 04-ecs.md）读取 `MeshRenderer`、`Light`、`Camera`、`LocalToWorld` 和当前 generation 的 `RenderVisibility`，同时写入 renderer-owned frame metrics。
     - Future Scene path：Scene 模块（L5，同层，见 05-scene-world.md）的 `CullObjects` / LOD 系统将写入 Scene-owned `VisibilityState` / `SelectedLOD`，Renderer 再消费这些结果。
     - 提取光源信息（Directional, Point, Spot）。
 2. **GPU 剔除 (GPU Culling)**：
@@ -601,6 +602,7 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 | **Visibility Buffer** | 相比 G-Buffer 显著降低带宽压力，适合高分辨率渲染。材质计算推迟到解析阶段，减少 Overdraw。 |
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写。通过 GPU Resource Bridge（L2b）管理全局纹理表。 |
 | **Renderer-owned culling state** | `SceneRenderer` 对 Scene-owned Transform/MeshRenderer/Light 保持只读；`CullingSystem` 只写 transient `RenderVisibility` / `CullingFrameState`，并通过 generation 让 stale 或缺失数据保守可见，避免把 v0 renderer 剔除状态误当作持久 Scene 状态。 |
+| **Renderer-owned frame metrics** | `RenderMetrics` 是当前帧 renderer output 的观测面，统计 draw commands、visible/culled/skipped entity、fallback material、hard resource/GPU error 和 material descriptor pressure；它不写入 Scene、Resource 或序列化合同。 |
 | **Frame Graph Pass 声明** | 所有渲染阶段（几何、阴影、光照、后处理）作为 Frame Graph Pass 声明，由 Frame Graph（L2）自动管理资源生命周期和屏障。 |
 | **Mesh Shading** | 替代传统顶点管线，支持更高效的几何剔除。Task Shader 执行逐 Meshlet 剔除，Mesh Shader 生成顶点。 |
 | **Cook-Torrance PBR** | 业界标准，与 glTF 兼容，物理正确且艺术家友好。 |

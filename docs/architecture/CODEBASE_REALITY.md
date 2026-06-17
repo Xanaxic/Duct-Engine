@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前仓库已有 **50,809 LOC / 375 个 engine `.h/.cpp` 文件**，`engine/` 下有 **23 个真实
+当前仓库已有 **50,911 LOC / 377 个 engine `.h/.cpp` 文件**，`engine/` 下有 **23 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、Project manifest seam、
@@ -65,7 +65,7 @@ L6  游戏性系统
      🟡 camera(313)           🔴 physics    🔴 animation    🔴 save
 
 L5  场景/渲染
-     🟢 scene(2159)           🟢 scene-renderer(2038)    🔴 vfx
+     🟢 scene(2159)           🟢 scene-renderer(2140)    🔴 vfx
 
 L4  资源/后处理
      🟢 resource(3729)        🟡 post-processing(389)
@@ -100,7 +100,7 @@ L0 平台
 | **application** | 🟢 | 3431 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership、`ApplicationDesc::projectPath`、项目 `/project` VFS mount | fixed-step loop 通过 `SimulationDomain` 驱动真实 `VelocityIntegrator` simulation system；project mode 使用项目内 engine config；服务 lifecycle 仍可继续硬化 |
 | **serialization** | 🟢 | 2458 | `unit/serialization` | BinaryWriter/Reader format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持 | 无 v1->v2 migration reader；新增 persisted 类型必须走 stable literal |
 | **imgui-backend** | 🔵 | 2138 | `unit/imgui_backend` | 自写 Dear ImGui RHI backend、font atlas、texture registry、platform input bridge | 只服务 editor v0；无 official SDL/Vulkan backend 依赖 |
-| **scene-renderer** | 🟢 v1 | 2038 | `unit/rendering` + integration | ECS draw collection、PBR light v0、GPU mesh/texture/material cache、CPU frustum culling | 无 LOD、instancing、GPU culling、Scene-owned visibility state |
+| **scene-renderer** | 🟢 v1 | 2140 | `unit/rendering` + integration | ECS draw collection、RenderMetrics frame counters、PBR light v0、GPU mesh/texture/material cache、CPU frustum culling | 无 LOD、instancing、GPU culling、Scene-owned visibility state |
 | **scene** | 🟢 | 2159 | `unit/scene` | SceneWorld、Transform/Hierarchy/Name/Tag、SceneSerializer v4、SceneEntityId 双向 remap、Velocity/VelocityIntegrator pilot simulation system | prefab/override/save-delta 仍 planned |
 | **platform** | 🟢 | 1430 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
 | **ecs** | 🟡 v0 | 1640 | `unit/ecs` | EnTT World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler、SimulationDomain | Scheduler 不并行；`duct_ecs` 不依赖 `duct_jobs`；simulation/render 双域已拆清（SimulationDomain + render scheduler 各自独立，共享 World） |
@@ -164,8 +164,8 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**50,809 LOC**，**375** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**56,141 LOC**，**401** 个 `.h/.cpp` 文件。
+- `engine/` 自写代码：**50,911 LOC**，**377** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**56,243 LOC**，**403** 个 `.h/.cpp` 文件。
 - `engine/` 静态库 target：**23** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "draw_command.h"
+#include "render_metrics.h"
 
 #include "engine/core/error/result.h"
 #include "engine/resource/resource_handle.h"
@@ -33,6 +34,7 @@ public:
     auto OnUpdate() -> duct::Result<void>;
 
     [[nodiscard]] auto GetDrawCommands() const -> const std::vector<DrawCommand>&;
+    [[nodiscard]] auto GetFrameMetrics() const -> const RenderMetrics&;
 
 private:
     duct::ecs::World* world_ = nullptr;
@@ -42,6 +44,7 @@ private:
     GpuTextureCache* textureCache_ = nullptr;
     GpuMaterialCache* materialCache_ = nullptr;
     std::vector<DrawCommand> drawCommands_;
+    RenderMetrics metrics_{};
 };
 
 } // namespace duct::scene_renderer

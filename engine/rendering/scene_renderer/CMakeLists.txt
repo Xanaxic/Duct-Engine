@@ -11,6 +11,8 @@ add_library(duct_scene_renderer STATIC
     render_lighting.h
     render_lighting_system.h
     render_lighting_system.cpp
+    render_metrics.h
+    render_metrics.cpp
     scene_frame_uniforms.h
     scene_frame_uniforms.cpp
     draw_command.h
@@ -57,6 +59,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_lighting.h
     render_lighting_system.h
     render_lighting_system.cpp
+    render_metrics.h
+    render_metrics.cpp
     scene_frame_uniforms.h
     scene_frame_uniforms.cpp
     draw_command.h

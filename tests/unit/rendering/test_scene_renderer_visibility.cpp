@@ -111,6 +111,12 @@ TEST(SceneRendererVisibility, RenderVisibilityFalseSkipsDrawCommand) {
                                                   f.textureCache, f.materialCache);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
     EXPECT_EQ(renderer.GetDrawCommands().size(), 0u);
+
+    const auto& metrics = renderer.GetFrameMetrics();
+    EXPECT_EQ(metrics.matchedEntityCount, 1U);
+    EXPECT_EQ(metrics.visibleEntityCount, 0U);
+    EXPECT_EQ(metrics.culledEntityCount, 1U);
+    EXPECT_EQ(metrics.generatedDrawCommandCount, 0U);
 }
 
 TEST(SceneRendererVisibility, MissingRenderVisibilityRendersByDefault) {
@@ -121,6 +127,7 @@ TEST(SceneRendererVisibility, MissingRenderVisibilityRendersByDefault) {
                                                   f.textureCache, f.materialCache);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
     EXPECT_EQ(renderer.GetDrawCommands().size(), 1u);
+    EXPECT_EQ(renderer.GetFrameMetrics().visibleEntityCount, 1U);
 }
 
 TEST(SceneRendererVisibility, StaleRenderVisibilityRendersByDefault) {
@@ -137,6 +144,7 @@ TEST(SceneRendererVisibility, StaleRenderVisibilityRendersByDefault) {
                                                   f.textureCache, f.materialCache);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
     EXPECT_EQ(renderer.GetDrawCommands().size(), 1u); // Stale = conservative = render.
+    EXPECT_EQ(renderer.GetFrameMetrics().visibleEntityCount, 1U);
 }
 
 TEST(SceneRendererVisibility, MeshRendererVisibleFalseStillSkips) {
@@ -149,6 +157,7 @@ TEST(SceneRendererVisibility, MeshRendererVisibleFalseStillSkips) {
                                                   f.textureCache, f.materialCache);
     EXPECT_TRUE(renderer.OnUpdate().IsOk());
     EXPECT_EQ(renderer.GetDrawCommands().size(), 0u);
+    EXPECT_EQ(renderer.GetFrameMetrics().hiddenEntityCount, 1U);
 }
 
 } // namespace
