@@ -25,6 +25,29 @@ class VulkanShaderModule;
 class VulkanSwapchain;
 class VulkanTexture;
 
+namespace detail {
+
+[[nodiscard]] inline auto ValidateBindGroupLayoutSlotCompatibility(
+    std::span<const BindGroupLayoutHandle> pipelineLayoutSlots, std::uint32_t groupIndex,
+    BindGroupLayoutHandle bindGroupLayout) -> Result<void> {
+    if (!bindGroupLayout.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetBindGroup: bind group layout handle is invalid");
+    }
+    if (groupIndex >= pipelineLayoutSlots.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetBindGroup: group index is outside pipeline layout slots");
+    }
+    if (bindGroupLayout != pipelineLayoutSlots[groupIndex]) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetBindGroup: bind group layout does not match pipeline layout slot");
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace detail
+
 // Full VulkanDevice implementation.
 // PIMPL — Vulkan types are hidden from the public RHI header.
 class VulkanDevice final : public RHIDevice {

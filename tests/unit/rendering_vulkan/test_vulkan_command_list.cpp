@@ -1,5 +1,7 @@
 #include "engine/rendering/vulkan/vk_command_list.h"
+#include "engine/rendering/vulkan/vk_device.h"
 
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
@@ -9,6 +11,7 @@
 namespace {
 
 using duct::rhi::Format;
+using duct::rhi::BindGroupLayoutHandle;
 using duct::rhi::LoadOp;
 using duct::rhi::RenderingAttachmentTargetKind;
 using duct::rhi::RenderingInfo;
@@ -20,6 +23,7 @@ using duct::rhi::TextureUsage;
 using duct::rhi::vulkan::detail::DepthAspectForFormat;
 using duct::rhi::vulkan::detail::FindLatestPendingTextureLayout;
 using duct::rhi::vulkan::detail::ValidateDepthAttachment;
+using duct::rhi::vulkan::detail::ValidateBindGroupLayoutSlotCompatibility;
 using duct::rhi::vulkan::detail::ValidateRenderingInfo;
 using duct::rhi::vulkan::detail::ValidateRenderingPipelineCompatibility;
 
@@ -55,6 +59,18 @@ TEST(VulkanCommandList, PendingLayoutLookupRespectsHandleGeneration) {
 
     const auto result = FindLatestPendingTextureLayout(layouts, texture);
     EXPECT_TRUE(!result.has_value());
+}
+
+// ── Bind group layout compatibility tests ────────────────────────
+
+TEST(VulkanCommandList, ValidateBindGroupLayoutSlotCompatibilityRejectsLayoutMismatch) {
+    const BindGroupLayoutHandle layoutA{1, 1};
+    const BindGroupLayoutHandle layoutB{2, 1};
+    const std::array<BindGroupLayoutHandle, 1> pipelineLayoutSlots{layoutA};
+
+    const auto result = ValidateBindGroupLayoutSlotCompatibility(pipelineLayoutSlots, 0, layoutB);
+
+    EXPECT_TRUE(result.IsErr());
 }
 
 // ── DepthAspectForFormat tests ────────────────────────────────────

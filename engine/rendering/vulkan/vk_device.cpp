@@ -2388,14 +2388,11 @@ auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex,
         return Result<VkDescriptorSet>::Err(
             ErrorCode::InvalidData, "SetBindGroup: pipeline layout handle is stale or destroyed");
     }
-    if (groupIndex >= pipelineLayoutEntry.bindGroupLayouts.size()) {
-        return Result<VkDescriptorSet>::Err(
-            ErrorCode::InvalidData, "SetBindGroup: group index is outside pipeline layout slots");
-    }
-    if (bindGroupEntry.layout != pipelineLayoutEntry.bindGroupLayouts[groupIndex]) {
-        return Result<VkDescriptorSet>::Err(
-            ErrorCode::InvalidData,
-            "SetBindGroup: bind group layout does not match pipeline layout slot");
+    auto compatibility = detail::ValidateBindGroupLayoutSlotCompatibility(
+        pipelineLayoutEntry.bindGroupLayouts, groupIndex, bindGroupEntry.layout);
+    if (compatibility.IsErr()) {
+        return Result<VkDescriptorSet>::Err(compatibility.GetError(),
+                                            std::string(compatibility.GetMessage()));
     }
 
     return Result<VkDescriptorSet>::Ok(bindGroupEntry.vkSet);
