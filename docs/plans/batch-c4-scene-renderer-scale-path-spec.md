@@ -102,6 +102,6 @@ git diff --check
 
 ## 执行前 stop conditions
 
-- If descriptor allocation is still fixed single-pool, do C1 first.
+- If descriptor allocation has regressed below C1 bounded growable pools, do C1 repair first.
 - If render path already changed to consume FrameGraph compile plan, revalidate draw submission and pass ownership.
 - If proposed batching requires persistent material IDs, stop and design Resource/Material identity contract instead of using runtime handles as persistent keys.

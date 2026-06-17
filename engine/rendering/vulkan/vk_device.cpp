@@ -4,6 +4,7 @@
 #include "vk_command_list.h"
 #include "vk_common.h"
 #include "vk_descriptor.h"
+#include "vk_descriptor_pool_manager.h"
 #include "vk_frame.h"
 #include "vk_instance.h"
 #include "vk_physical_device.h"
@@ -113,10 +114,10 @@ struct VulkanDevice::Impl {
         descriptorLayouts_.clear();
         freeDescriptorLayoutIndices_.clear();
 
-        // 4. Destroy descriptor pool (frees all allocated descriptor sets)
+        // 4. Destroy descriptor pools (frees all allocated descriptor sets)
         descriptorSets_.clear();
         freeDescriptorSetIndices_.clear();
-        descriptorPool_ = VulkanDescriptorPool{};
+        descriptorPoolManager_ = VulkanDescriptorPoolManager{};
 
         // 5. Destroy shaders
         for (auto& entry : shaders_) {
@@ -251,14 +252,15 @@ struct VulkanDevice::Impl {
     // Descriptor set registry
     struct DescriptorSetEntry {
         VkDescriptorSet vkSet = VK_NULL_HANDLE;
+        std::uint32_t descriptorPoolIndex = 0;
         std::uint32_t generation = 0;
         bool inUse = false;
     };
     std::vector<DescriptorSetEntry> descriptorSets_;
     std::vector<std::uint32_t> freeDescriptorSetIndices_;
 
-    // Descriptor pool
-    VulkanDescriptorPool descriptorPool_;
+    // Growable descriptor pools owned by the Vulkan backend.
+    VulkanDescriptorPoolManager descriptorPoolManager_;
 
     bool framebufferResized_ = false;
     std::uint32_t pendingWidth_ = 0;
@@ -2174,25 +2176,24 @@ auto VulkanDevice::AllocateDescriptorSet(DescriptorLayoutHandle layout)
                                                 std::string(layoutResult.GetMessage()));
     }
 
-    // Lazy-create descriptor pool on first allocation.
-    if (!impl_->descriptorPool_.GetVkDescriptorPool()) {
-        auto poolResult = VulkanDescriptorPool::Create(impl_->device_);
-        if (poolResult.IsErr()) {
-            return Result<DescriptorSetHandle>::Err(poolResult.GetError(),
-                                                    std::string(poolResult.GetMessage()));
+    // Lazy-create descriptor pool manager on first allocation.
+    if (!impl_->descriptorPoolManager_.IsValid()) {
+        auto managerResult = VulkanDescriptorPoolManager::Create(impl_->device_);
+        if (managerResult.IsErr()) {
+            return Result<DescriptorSetHandle>::Err(managerResult.GetError(),
+                                                    std::string(managerResult.GetMessage()));
         }
-        impl_->descriptorPool_ = std::move(poolResult).Unwrap();
+        impl_->descriptorPoolManager_ = std::move(managerResult).Unwrap();
     }
 
-    // Allocate descriptor set from pool.
     VkDescriptorSetLayout vkLayout = layoutResult.Unwrap().get().GetVkDescriptorSetLayout();
-    auto setResult = impl_->descriptorPool_.Allocate(vkLayout);
+    auto setResult = impl_->descriptorPoolManager_.Allocate(vkLayout);
     if (setResult.IsErr()) {
         return Result<DescriptorSetHandle>::Err(setResult.GetError(),
                                                 std::string(setResult.GetMessage()));
     }
 
-    auto vkSet = setResult.Unwrap();
+    const auto allocation = setResult.Unwrap();
 
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
@@ -2201,12 +2202,14 @@ auto VulkanDevice::AllocateDescriptorSet(DescriptorLayoutHandle layout)
         index = impl_->freeDescriptorSetIndices_.back();
         impl_->freeDescriptorSetIndices_.pop_back();
         generation = ++impl_->descriptorSets_[index].generation;
-        impl_->descriptorSets_[index].vkSet = vkSet;
+        impl_->descriptorSets_[index].vkSet = allocation.set;
+        impl_->descriptorSets_[index].descriptorPoolIndex = allocation.poolIndex;
         impl_->descriptorSets_[index].inUse = true;
     } else {
         index = static_cast<std::uint32_t>(impl_->descriptorSets_.size());
         generation = 0;
-        impl_->descriptorSets_.push_back({vkSet, generation, true});
+        impl_->descriptorSets_.push_back(
+            {allocation.set, allocation.poolIndex, generation, true});
     }
 
     return Result<DescriptorSetHandle>::Ok(DescriptorSetHandle(index, generation));
@@ -2222,8 +2225,10 @@ void VulkanDevice::FreeDescriptorSet(DescriptorSetHandle set) noexcept {
     if (entry.generation != set.generation || !entry.inUse)
         return; // stale handle
 
-    impl_->descriptorPool_.Free(entry.vkSet);
+    impl_->descriptorPoolManager_.Free(
+        VulkanDescriptorSetAllocation{entry.vkSet, entry.descriptorPoolIndex});
     entry.vkSet = VK_NULL_HANDLE;
+    entry.descriptorPoolIndex = 0;
     entry.inUse = false;
     ++entry.generation; // invalidate old handles
     impl_->freeDescriptorSetIndices_.push_back(set.index);

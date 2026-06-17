@@ -17,7 +17,6 @@ namespace duct::rhi::vulkan {
 class VulkanBuffer;
 class VulkanCommandList;
 class VulkanDescriptorLayout;
-class VulkanDescriptorPool;
 class VulkanGraphicsPipeline;
 class VulkanInstance;
 class VulkanPipelineLayout;

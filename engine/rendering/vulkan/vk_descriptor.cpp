@@ -6,7 +6,6 @@
 
 #include <vulkan/vulkan.h>
 
-#include <array>
 #include <vector>
 
 namespace duct::rhi::vulkan {
@@ -103,103 +102,6 @@ void VulkanDescriptorLayout::Destroy() noexcept {
     }
     device_ = VK_NULL_HANDLE;
     layout_ = VK_NULL_HANDLE;
-}
-
-// ── VulkanDescriptorPool ─────────────────────────────────────────
-
-VulkanDescriptorPool::VulkanDescriptorPool(VkDevice device, VkDescriptorPool pool)
-    : device_(device), pool_(pool) {}
-
-VulkanDescriptorPool::~VulkanDescriptorPool() {
-    Destroy();
-}
-
-VulkanDescriptorPool::VulkanDescriptorPool(VulkanDescriptorPool&& other) noexcept
-    : device_(other.device_), pool_(other.pool_) {
-    other.device_ = VK_NULL_HANDLE;
-    other.pool_ = VK_NULL_HANDLE;
-}
-
-auto VulkanDescriptorPool::operator=(VulkanDescriptorPool&& other) noexcept
-    -> VulkanDescriptorPool& {
-    if (this != &other) {
-        Destroy();
-        device_ = other.device_;
-        pool_ = other.pool_;
-        other.device_ = VK_NULL_HANDLE;
-        other.pool_ = VK_NULL_HANDLE;
-    }
-    return *this;
-}
-
-// ── v0 descriptor pool limits ────────────────────────────────────
-// These are conservative fixed limits for the v0 single-pool implementation.
-// Planned: replace with a growable multi-pool or bindless strategy.
-// See docs/architecture/IMPLEMENTATION_STATUS.md — Descriptor Management.
-static constexpr std::uint32_t kMaxUniformBuffersV0       = 64;
-static constexpr std::uint32_t kMaxCombinedImageSamplersV0 = 64;
-static constexpr std::uint32_t kMaxDescriptorSetsV0        = 64;
-
-auto VulkanDescriptorPool::Create(VkDevice device) -> Result<VulkanDescriptorPool> {
-    // v0: conservative fixed pool sizes — see constants above.
-    std::array<VkDescriptorPoolSize, 2> poolSizes{};
-    poolSizes[0].type            = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    poolSizes[0].descriptorCount = kMaxUniformBuffersV0;
-    poolSizes[1].type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSizes[1].descriptorCount = kMaxCombinedImageSamplersV0;
-
-    VkDescriptorPoolCreateInfo createInfo{};
-    createInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    createInfo.flags         = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-    createInfo.maxSets       = kMaxDescriptorSetsV0;
-    createInfo.poolSizeCount = static_cast<std::uint32_t>(poolSizes.size());
-    createInfo.pPoolSizes    = poolSizes.data();
-
-    VkDescriptorPool pool = VK_NULL_HANDLE;
-    const VkResult result = vkCreateDescriptorPool(device, &createInfo, nullptr, &pool);
-    if (result != VK_SUCCESS) {
-        return Result<VulkanDescriptorPool>::Err(
-            VkResultToErrorCode(result), BuildVkErrorMessage("vkCreateDescriptorPool", result));
-    }
-
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Descriptor pool created");
-
-    return Result<VulkanDescriptorPool>::Ok(VulkanDescriptorPool(device, pool));
-}
-
-void VulkanDescriptorPool::Destroy() noexcept {
-    if (pool_ != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
-        vkDestroyDescriptorPool(device_, pool_, nullptr);
-    }
-    device_ = VK_NULL_HANDLE;
-    pool_ = VK_NULL_HANDLE;
-}
-
-auto VulkanDescriptorPool::Allocate(VkDescriptorSetLayout layout) -> Result<VkDescriptorSet> {
-    VkDescriptorSetAllocateInfo allocInfo{};
-    allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    allocInfo.descriptorPool = pool_;
-    allocInfo.descriptorSetCount = 1;
-    allocInfo.pSetLayouts = &layout;
-
-    VkDescriptorSet set = VK_NULL_HANDLE;
-    const VkResult result = vkAllocateDescriptorSets(device_, &allocInfo, &set);
-    if (result != VK_SUCCESS) {
-        if (result == VK_ERROR_OUT_OF_POOL_MEMORY) {
-            return Result<VkDescriptorSet>::Err(ErrorCode::DescriptorPoolExhausted,
-                                                "Descriptor pool exhausted");
-        }
-        return Result<VkDescriptorSet>::Err(
-            VkResultToErrorCode(result), BuildVkErrorMessage("vkAllocateDescriptorSets", result));
-    }
-
-    return Result<VkDescriptorSet>::Ok(set);
-}
-
-void VulkanDescriptorPool::Free(VkDescriptorSet set) noexcept {
-    if (set != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
-        vkFreeDescriptorSets(device_, pool_, 1, &set);
-    }
 }
 
 } // namespace duct::rhi::vulkan

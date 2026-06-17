@@ -142,8 +142,9 @@ Do not use entity name/tag, record order, parent index, or runtime handle as per
 ### 6. Rendering GPU Foundation Contracts
 
 Problem:
-RHI/GPU docs contain industrial targets, while current code is v0: raw Vulkan memory allocation,
-manual/local barriers, fixed descriptor pool, synchronous upload, no pipeline cache, no shader reflection.
+RHI/GPU docs contain industrial targets, while current code is still v0 in several areas: raw Vulkan
+memory allocation, manual/local barriers, bounded explicit descriptor pools rather than bindless or
+frame pools, synchronous upload, no pipeline cache, no shader reflection.
 
 Required docs/updates:
 - update `docs/architecture/01-core/03a-rendering-rhi.md`
@@ -165,8 +166,9 @@ Must define:
 - frame resources: command pools, dynamic UBOs, upload chunks, descriptor reset, fence/timeline values
 
 Anti-shortcut:
-Do not grow fixed descriptor pools ad hoc, do not add FrameGraph aliasing without a real hazard model,
-and do not claim shader system completeness until reflection owns layout contracts.
+Do not present bounded explicit descriptor pools as bindless/global-frame descriptor ownership, do
+not add FrameGraph aliasing without a real hazard model, and do not claim shader system completeness
+until reflection owns layout contracts.
 
 ### 7. Testing Gates Truth
 

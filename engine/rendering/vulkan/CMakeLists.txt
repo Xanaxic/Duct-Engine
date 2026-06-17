@@ -10,6 +10,8 @@ add_library(duct_rhi_vulkan STATIC
     vk_debug.cpp
     vk_descriptor.h
     vk_descriptor.cpp
+    vk_descriptor_pool_manager.h
+    vk_descriptor_pool_manager.cpp
     vk_frame.h
     vk_frame.cpp
     vk_instance.h
@@ -65,6 +67,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_debug.cpp
     vk_descriptor.h
     vk_descriptor.cpp
+    vk_descriptor_pool_manager.h
+    vk_descriptor_pool_manager.cpp
     vk_frame.h
     vk_frame.cpp
     vk_instance.h

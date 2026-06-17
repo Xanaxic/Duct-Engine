@@ -49,7 +49,7 @@ standards:
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
 | FrameGraph | 支持 pass 注册、基础资源声明、编译校验、执行上下文和按添加顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
-| Descriptor | 当前是小规模显式 layout/set API；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
+| Descriptor | 当前是小规模显式 layout/set API；Vulkan backend 使用有上限的 growable explicit-set pools；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
 | GPU memory | 当前 Vulkan backend 直接分配 buffer/texture memory；未集成 VMA、budget tracking、deferred destroy 或 alias allocator。 | `03g-gpu-memory.md` |
 | Shader system | 运行时消费已提交 `.spv`；reflection、热重载、variant 编译和 layout contract 是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
@@ -137,7 +137,9 @@ standards:
 #### 1.5 描述符管理 (Descriptor Management)
 - **当前 v0**：
     - 显式创建 descriptor layout/set，当前类型范围较小，layout 由调用方传入。
-    - Vulkan backend 使用 device-owned fixed descriptor pool；没有 global/frame/transient pool 分层。
+    - Vulkan backend 使用 device-owned bounded growable explicit-set pools。每个 pool 保持小规模默认预算，
+      pool 耗尽时在 `maxPools` 上限内创建下一池；达到上限后返回包含预算的 `DescriptorPoolExhausted`
+      诊断。当前仍没有 global/frame/transient pool 分层。
 - **计划目标**：
     - Descriptor layout/push constant contract 由 shader reflection 生成或验证。
     - Frame descriptor pool、global descriptor pool、bindless table 和 slot retirement 由 GPU Resource Bridge 管理。

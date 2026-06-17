@@ -37,7 +37,7 @@ standards:
 | 范围 | 当前事实 |
 |------|----------|
 | RHI descriptor API | `DescriptorType` 仅支持 `UniformBuffer` 与 `CombinedImageSampler`；binding `count > 1` 会失败。 |
-| Vulkan backend | 只有一个 device-owned fixed descriptor pool，最多 64 sets / 64 uniform buffers / 64 combined image samplers。 |
+| Vulkan backend | 使用 device-owned bounded growable explicit-set pools；默认每池 64 sets / 64 uniform buffers / 64 combined image samplers，默认最多 8 池，达到总预算后返回带预算细节的 `DescriptorPoolExhausted`。 |
 | handle 安全 | `DescriptorLayoutHandle` 与 `DescriptorSetHandle` 是 index + generation 运行时 handle，stale handle 查询返回 `Result` 错误。 |
 | pool 生命周期 | 当前没有 global/transient/frame pool 拆分，也没有 per-frame reset。 |
 | bindless | 未实现 bindless table、slot allocator、update-after-bind 或 partially-bound 语义。 |
@@ -108,7 +108,7 @@ Slot handle 必须包含 `index + generation + type`。shader 只接收 `index`�
 
 ## 反捷径约束
 
-- 不得继续扩大 v0 fixed descriptor pool 来承载材质/场景规模。
+- 不得把当前 bounded growable explicit-set pools 包装成 bindless、global/frame/transient pool 或材质规模化最终方案。
 - 不得把 bindless slot index 当作 `AssetId`、资源持久引用或序列化字段。
 - 不得在 descriptor 失效时 silent fallback 到默认纹理；错误必须显式返回或由上层显式选择 fallback。
 - 不得让 Resource/Scene 直接拥有 Vulkan descriptor 对象；它们最多持有 RHI/GPU Bridge 返回的运行时引用。
