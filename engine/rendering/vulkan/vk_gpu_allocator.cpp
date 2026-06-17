@@ -1,6 +1,7 @@
 #include "vk_gpu_allocator.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/log/log.h"
 
 #include "vk_common.h"
 
@@ -15,10 +16,32 @@ namespace {
     return static_cast<std::size_t>(domain);
 }
 
+[[nodiscard]] auto DefaultAllocatorCallbacks() noexcept -> VulkanGpuAllocatorCallbacks {
+    return VulkanGpuAllocatorCallbacks{
+        .getPhysicalDeviceMemoryProperties = &vkGetPhysicalDeviceMemoryProperties,
+        .allocateMemory = &vkAllocateMemory,
+        .freeMemory = &vkFreeMemory,
+    };
+}
+
+[[nodiscard]] auto NormalizeCallbacks(VulkanGpuAllocatorCallbacks callbacks) noexcept
+    -> VulkanGpuAllocatorCallbacks {
+    const auto defaults = DefaultAllocatorCallbacks();
+    if (callbacks.getPhysicalDeviceMemoryProperties == nullptr) {
+        callbacks.getPhysicalDeviceMemoryProperties = defaults.getPhysicalDeviceMemoryProperties;
+    }
+    if (callbacks.allocateMemory == nullptr) {
+        callbacks.allocateMemory = defaults.allocateMemory;
+    }
+    if (callbacks.freeMemory == nullptr) {
+        callbacks.freeMemory = defaults.freeMemory;
+    }
+    return callbacks;
+}
+
 [[nodiscard]] auto BuildAllocationContext(const VulkanGpuAllocationCreateInfo& createInfo)
     -> std::string {
-    std::string message = std::string(ToString(createInfo.resourceKind)) +
-                          " allocation: size=" +
+    std::string message = std::string(ToString(createInfo.resourceKind)) + " allocation: size=" +
                           std::to_string(static_cast<unsigned long long>(createInfo.size)) +
                           ", domain=" + ToString(createInfo.domain);
     if (createInfo.debugName != nullptr) {
@@ -110,8 +133,8 @@ auto IsMappableDomain(VulkanGpuAllocationDomain domain) noexcept -> bool {
 }
 
 auto SelectVulkanMemoryType(const VkPhysicalDeviceMemoryProperties& properties,
-                            std::uint32_t memoryTypeBits,
-                            VkMemoryPropertyFlags requiredProperties) -> Result<std::uint32_t> {
+                            std::uint32_t memoryTypeBits, VkMemoryPropertyFlags requiredProperties)
+    -> Result<std::uint32_t> {
     for (std::uint32_t i = 0; i < properties.memoryTypeCount; ++i) {
         const bool bitsMatch = (memoryTypeBits & (1u << i)) != 0;
         const bool propsMatch =
@@ -174,8 +197,7 @@ VulkanGpuAllocation::VulkanGpuAllocation(VulkanGpuAllocation&& other) noexcept
     other.ResetNoFree();
 }
 
-auto VulkanGpuAllocation::operator=(VulkanGpuAllocation&& other) noexcept
-    -> VulkanGpuAllocation& {
+auto VulkanGpuAllocation::operator=(VulkanGpuAllocation&& other) noexcept -> VulkanGpuAllocation& {
     if (this != &other) {
         DUCT_ASSERT(!IsValid(),
                     "VulkanGpuAllocation must be released before move assignment overwrites it");
@@ -207,18 +229,37 @@ VulkanGpuAllocator::VulkanGpuAllocator(VkPhysicalDevice physicalDevice, VkDevice
     Init(physicalDevice, device);
 }
 
-void VulkanGpuAllocator::Init(VkPhysicalDevice physicalDevice, VkDevice device) noexcept {
+void VulkanGpuAllocator::Init(VkPhysicalDevice physicalDevice, VkDevice device,
+                              VulkanGpuAllocatorCallbacks callbacks) noexcept {
+    if (stats_.liveAllocationCount != 0) {
+        DUCT_LOG_ERROR(log::Category{"Vulkan"},
+                       "VulkanGpuAllocator::Init rejected with %u live allocations",
+                       stats_.liveAllocationCount);
+        return;
+    }
     physicalDevice_ = physicalDevice;
     device_ = device;
+    callbacks_ = NormalizeCallbacks(callbacks);
     stats_ = {};
     nextCreationSerial_ = 1;
 }
 
-void VulkanGpuAllocator::Reset() noexcept {
+auto VulkanGpuAllocator::Reset() -> Result<void> {
+    if (stats_.liveAllocationCount != 0) {
+        DUCT_LOG_ERROR(log::Category{"Vulkan"},
+                       "VulkanGpuAllocator::Reset rejected with %u live allocations (%llu bytes)",
+                       stats_.liveAllocationCount,
+                       static_cast<unsigned long long>(stats_.liveBytes));
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "VulkanGpuAllocator::Reset requires all allocations to be released first");
+    }
     physicalDevice_ = VK_NULL_HANDLE;
     device_ = VK_NULL_HANDLE;
+    callbacks_ = {};
     stats_ = {};
     nextCreationSerial_ = 1;
+    return Result<void>::Ok();
 }
 
 auto VulkanGpuAllocator::Allocate(const VulkanGpuAllocationCreateInfo& createInfo)
@@ -228,20 +269,18 @@ auto VulkanGpuAllocator::Allocate(const VulkanGpuAllocationCreateInfo& createInf
                                                 "VulkanGpuAllocator: allocator not initialized");
     }
     if (createInfo.size == 0) {
-        return Result<VulkanGpuAllocation>::Err(
-            ErrorCode::InvalidData,
-            "VulkanGpuAllocator: cannot allocate zero-sized " +
-                BuildAllocationContext(createInfo));
+        return Result<VulkanGpuAllocation>::Err(ErrorCode::InvalidData,
+                                                "VulkanGpuAllocator: cannot allocate zero-sized " +
+                                                    BuildAllocationContext(createInfo));
     }
     if (createInfo.memoryTypeBits == 0) {
-        return Result<VulkanGpuAllocation>::Err(
-            ErrorCode::OutOfGPUMemory,
-            "VulkanGpuAllocator: memoryTypeBits is zero for " +
-                BuildAllocationContext(createInfo));
+        return Result<VulkanGpuAllocation>::Err(ErrorCode::OutOfGPUMemory,
+                                                "VulkanGpuAllocator: memoryTypeBits is zero for " +
+                                                    BuildAllocationContext(createInfo));
     }
 
     VkPhysicalDeviceMemoryProperties memoryProperties{};
-    vkGetPhysicalDeviceMemoryProperties(physicalDevice_, &memoryProperties);
+    callbacks_.getPhysicalDeviceMemoryProperties(physicalDevice_, &memoryProperties);
 
     const auto requiredProperties = MemoryPropertyFlagsForDomain(createInfo.domain);
     auto memoryTypeResult =
@@ -261,7 +300,7 @@ auto VulkanGpuAllocator::Allocate(const VulkanGpuAllocationCreateInfo& createInf
     allocInfo.memoryTypeIndex = memoryTypeIndex;
 
     VkDeviceMemory memory = VK_NULL_HANDLE;
-    const VkResult allocResult = vkAllocateMemory(device_, &allocInfo, nullptr, &memory);
+    const VkResult allocResult = callbacks_.allocateMemory(device_, &allocInfo, nullptr, &memory);
     if (allocResult != VK_SUCCESS) {
         return Result<VulkanGpuAllocation>::Err(
             VkResultToErrorCode(allocResult),
@@ -287,9 +326,18 @@ void VulkanGpuAllocator::Release(VulkanGpuAllocation& allocation) noexcept {
     if (!allocation.IsValid()) {
         return;
     }
-    if (device_ != VK_NULL_HANDLE) {
-        vkFreeMemory(device_, allocation.memory_, nullptr);
+    if (device_ == VK_NULL_HANDLE) {
+        DUCT_LOG_ERROR(log::Category{"Vulkan"},
+                       "VulkanGpuAllocator::Release rejected valid allocation after allocator "
+                       "device was reset: serial=%llu size=%llu name=%s",
+                       static_cast<unsigned long long>(allocation.creationSerial_),
+                       static_cast<unsigned long long>(allocation.size_),
+                       allocation.debugName_.empty() ? "(unnamed)" : allocation.debugName_.c_str());
+        DUCT_ASSERT(false,
+                    "VulkanGpuAllocator::Release called with a valid allocation after Reset");
+        return;
     }
+    callbacks_.freeMemory(device_, allocation.memory_, nullptr);
     stats_.RecordRelease(allocation.domain_, allocation.size_);
     allocation.ResetNoFree();
 }

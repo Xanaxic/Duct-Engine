@@ -180,6 +180,72 @@ void PrintResultError(std::string_view step, const duct::Result<void>& result) {
     return code == duct::ErrorCode::FileNotFound || code == duct::ErrorCode::FileCorrupted;
 }
 
+auto FindPass(const duct::frame_graph::FrameGraphCompilePlan& plan, std::string_view name)
+    -> const duct::frame_graph::FrameGraphPassRecord* {
+    for (const auto& pass : plan.passes) {
+        if (pass.name == name) {
+            return &pass;
+        }
+    }
+    return nullptr;
+}
+
+auto FindResource(const duct::frame_graph::FrameGraphCompilePlan& plan,
+                  duct::frame_graph::ResourceHandle handle)
+    -> const duct::frame_graph::FrameGraphResourceRecord* {
+    for (const auto& resource : plan.resources) {
+        if (resource.handle == handle) {
+            return &resource;
+        }
+    }
+    return nullptr;
+}
+
+auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompilePlan& plan)
+    -> duct::Result<void> {
+    const auto* sceneColor = FindPass(plan, "scene_color");
+    if (sceneColor == nullptr) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "compile plan missing scene_color pass");
+    }
+    const auto* tonemap = FindPass(plan, "tonemap");
+    if (tonemap == nullptr) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "compile plan missing tonemap pass");
+    }
+    if (!sceneColor->hasColorAttachment || !sceneColor->hasDepthAttachment) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "scene_color pass must declare color and depth attachments");
+    }
+
+    const auto sceneColorResource = sceneColor->colorAttachment.resource;
+    bool tonemapReadsSceneColor = false;
+    for (const auto& read : tonemap->reads) {
+        tonemapReadsSceneColor =
+            tonemapReadsSceneColor || (read.resource == sceneColorResource &&
+                                       read.state == duct::rhi::ResourceState::ShaderRead);
+    }
+    if (!tonemapReadsSceneColor) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "tonemap pass must declare ShaderRead access to SceneColor");
+    }
+    if (!tonemap->hasColorAttachment || tonemap->colorAttachment.resource != 0) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "tonemap pass must declare swapchain backbuffer color attachment");
+    }
+
+    const auto* sceneColorRecord = FindResource(plan, sceneColorResource);
+    if (sceneColorRecord == nullptr ||
+        sceneColorRecord->firstWriterPassIndex != sceneColor->passIndex ||
+        sceneColorRecord->lastReaderPassIndex != tonemap->passIndex) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "SceneColor resource must record scene_color producer and tonemap consumer");
+    }
+    return duct::Result<void>::Ok();
+}
+
 } // namespace
 
 auto RunSceneRendererIntegration() -> int {
@@ -358,6 +424,22 @@ auto RunSceneRendererIntegration() -> int {
         auto compileResult = graph.Compile();
         if (compileResult.IsErr()) {
             PrintResultError("FrameGraph::Compile", compileResult);
+            device->AbortFrame();
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        auto planResult = graph.GetCompilePlan();
+        if (planResult.IsErr()) {
+            PrintResultError("FrameGraph::GetCompilePlan", planResult);
+            device->AbortFrame();
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+        auto planValidation = ValidateScenePreviewCompilePlan(planResult.Unwrap().get());
+        if (planValidation.IsErr()) {
+            PrintResultError("ScenePreview compile plan validation", planValidation);
             device->AbortFrame();
             scenePath.reset();
             (void)duct::log::Shutdown();

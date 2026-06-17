@@ -252,7 +252,9 @@ auto TriangleRenderPath::Tick(EngineContext&) -> Result<void> {
 }
 
 auto TriangleRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
-    auto passResult = context.frameGraph.GetBuilder().BeginPass(
+    auto& builder = context.frameGraph.GetBuilder();
+    const auto backbuffer = builder.ImportBackbuffer("swapchain");
+    auto passResult = builder.BeginPass(
         "triangle", frame_graph::PassType::Graphics,
         [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
@@ -305,7 +307,7 @@ auto TriangleRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Res
     if (passResult.IsErr()) {
         return passResult;
     }
-    return Result<void>::Ok();
+    return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
 }
 
 void TriangleRenderPath::OnFramebufferResized(EngineContext&, std::uint32_t,

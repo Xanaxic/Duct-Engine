@@ -39,6 +39,7 @@ standards:
 | Texture memory | Vulkan texture wrapper 通过 `VulkanGpuAllocator` 申请/释放 DeviceLocal allocation；当前 texture image 仍直接绑定独立 allocation。 |
 | VMA | 未集成 VMA。 |
 | Budget tracking | `VulkanGpuAllocator` 记录 live allocation count、live bytes 和按 domain 聚合的 live bytes；未实现 per-heap budget query、pressure level 或 eviction signal。 |
+| Owner/reset contract | `VulkanGpuAllocator::Reset()` 在存在 live allocations 时返回错误并保留 release path；对 valid allocation 的 `Release()` 若 allocator 已无 device，会记录错误并触发 debug assert，不会静默丢弃 token。 |
 | Transient/aliasing | Frame Graph 当前不分配真实 transient resources，不做 aliasing。 |
 | Upload staging | GPU Bridge v0 每次上传创建临时 staging buffer，同步 copy 后立即销毁。 |
 
@@ -103,6 +104,7 @@ Frame Graph aliasing 只有在以下能力存在后才能启用：
 
 - 不得在没有 budget/tracking 的情况下继续把 raw allocation 扩展成长期资源管理方案。
 - 不得在资源 destroy 时直接释放 GPU memory，除非已证明 GPU 不可能再访问。
+- 不得在仍有 live allocation 时 reset allocator，或在 allocator device 已失效后把 valid allocation 静默标记为 released。
 - 不得让 L2 allocator 直接卸载资产或理解 `AssetId`；驱逐只能通过信号交给上层。
 - 不得启用 Frame Graph aliasing，直到 hazard model、lifetime analysis 和 allocator metadata 同时存在。
 - 不得用 `WaitIdle()` 作为常规 streaming/upload/destruction 的同步方案。

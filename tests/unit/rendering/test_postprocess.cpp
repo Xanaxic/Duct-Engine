@@ -156,13 +156,13 @@ class RecordingCommandList final : public RHICommandList {
     TonemapPassDesc desc;
     desc.hdrInput = PostProcessImage{
         .texture = texture,
-        .resource = 1,
+        .resource = kInvalidResourceHandle,
         .width = 1920,
         .height = 1080,
         .format = Format::R16G16B16A16_SFloat,
     };
     desc.ldrOutput = PostProcessImage{
-        .resource = 2,
+        .resource = kInvalidResourceHandle,
         .width = 1920,
         .height = 1080,
         .format = outputFormat,
@@ -179,11 +179,53 @@ TEST(Postprocess, ValidDescAddsPass) {
     auto result = AddTonemapPass(graph, resources, desc);
     ASSERT_TRUE(result.IsOk());
     auto output = result.Unwrap();
-    EXPECT_TRUE(output.resource == desc.ldrOutput.resource);
+    EXPECT_TRUE(output.resource != kInvalidResourceHandle);
     EXPECT_TRUE(output.width == desc.ldrOutput.width);
     EXPECT_TRUE(output.height == desc.ldrOutput.height);
     EXPECT_TRUE(output.format == desc.ldrOutput.format);
     EXPECT_TRUE(graph.Compile().IsOk());
+}
+
+TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
+    FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto resources = MakeResources();
+    auto desc = MakeDesc();
+    desc.ldrOutput.texture = TextureHandle{77, 1};
+    const auto hdrResource = builder.ImportTexture("SceneColor", desc.hdrInput.texture,
+                                                   duct::frame_graph::FrameGraphTextureDesc{
+                                                       .width = desc.hdrInput.width,
+                                                       .height = desc.hdrInput.height,
+                                                       .format = desc.hdrInput.format,
+                                                       .debugName = "SceneColor",
+                                                   });
+    const auto ldrResource = builder.ImportTexture("ViewportColor", desc.ldrOutput.texture,
+                                                   duct::frame_graph::FrameGraphTextureDesc{
+                                                       .width = desc.ldrOutput.width,
+                                                       .height = desc.ldrOutput.height,
+                                                       .format = desc.ldrOutput.format,
+                                                       .debugName = "ViewportColor",
+                                                   });
+    desc.hdrInput.resource = hdrResource;
+    desc.ldrOutput.resource = ldrResource;
+
+    auto result = AddTonemapPass(graph, resources, desc);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto plan = graph.GetCompilePlan();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+
+    const auto& compiledPlan = plan.Unwrap().get();
+    ASSERT_EQ(compiledPlan.passes.size(), 1U);
+    const auto& tonemap = compiledPlan.passes[0];
+    EXPECT_EQ(tonemap.name, "tonemap");
+    ASSERT_EQ(tonemap.reads.size(), 1U);
+    EXPECT_EQ(tonemap.reads[0].resource, hdrResource);
+    EXPECT_EQ(tonemap.reads[0].state, ResourceState::ShaderRead);
+    EXPECT_TRUE(tonemap.hasColorAttachment);
+    EXPECT_EQ(tonemap.colorAttachment.resource, ldrResource);
+    EXPECT_EQ(compiledPlan.resources[0].lastReaderPassIndex, 0U);
+    EXPECT_EQ(compiledPlan.resources[1].firstWriterPassIndex, 0U);
 }
 
 TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {

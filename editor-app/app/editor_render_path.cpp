@@ -394,12 +394,19 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     if (sceneResult.IsErr()) {
         return sceneResult;
     }
+    const auto viewportColorResource = impl_->scene->GetViewportColorFrameGraphResource();
+    if (viewportColorResource == frame_graph::kInvalidResourceHandle) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorRenderPath: scene viewport frame graph resource missing");
+    }
+    auto& builder = context.frameGraph.GetBuilder();
+    const auto backbuffer = builder.ImportBackbuffer("swapchain");
 
     // Add pass 3 — clear the swapchain and record ImGui draw data into it.
     // frameSlot is queried inside the execute callback because that is the
     // correct time (the callback runs in the same frame as the BeginFrame that
     // advanced the slot, but after the graph has been built).
-    auto passResult = context.frameGraph.GetBuilder().BeginPass(
+    auto passResult = builder.BeginPass(
         "editor_swapchain", frame_graph::PassType::Graphics,
         [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
             // Query swapchain dimensions and format.
@@ -467,7 +474,11 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
         return passResult;
     }
 
-    return Result<void>::Ok();
+    auto viewportRead = builder.Read(viewportColorResource, rhi::ResourceState::ShaderRead);
+    if (viewportRead.IsErr()) {
+        return viewportRead;
+    }
+    return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
 }
 
 void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uint32_t width,

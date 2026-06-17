@@ -412,7 +412,9 @@ auto TexturedQuadRenderPath::Tick(EngineContext&) -> Result<void> {
 }
 
 auto TexturedQuadRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
-    auto passResult = context.frameGraph.GetBuilder().BeginPass(
+    auto& builder = context.frameGraph.GetBuilder();
+    const auto backbuffer = builder.ImportBackbuffer("swapchain");
+    auto passResult = builder.BeginPass(
         "textured_quad", frame_graph::PassType::Graphics,
         [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
@@ -470,7 +472,7 @@ auto TexturedQuadRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
     if (passResult.IsErr()) {
         return passResult;
     }
-    return Result<void>::Ok();
+    return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
 }
 
 void TexturedQuadRenderPath::OnFramebufferResized(EngineContext&, std::uint32_t,

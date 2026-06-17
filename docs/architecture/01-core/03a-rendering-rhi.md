@@ -225,9 +225,9 @@ struct ColorBlendState {
 
 **Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，目标能力是自动处理资源生命周期、Barrier 插入和内存别名。
 
-> 当前实现状态（Phase 1 中间态）：代码中的 `FrameGraph` 已提供 builder-only Pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行。`AddPass(PassDesc)` legacy path 已删除。DAG 构建、拓扑排序、Pass culling、自动 Barrier、瞬时资源分配与内存别名仍是本节描述的 Phase 1 目标能力，尚未完全落地。
+> 当前实现状态（Phase 1 中间态）：代码中的 `FrameGraph` 已提供 builder-only Pass 注册、transient/backbuffer/imported texture 资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行。`AddPass(PassDesc)` legacy path 已删除。DAG 构建、拓扑排序、Pass culling、自动 Barrier、瞬时资源分配与内存别名仍是本节描述的 Phase 1 目标能力，尚未完全落地。
 >
-> 合同边界：FrameGraph handle 是帧图编译期/执行期的虚拟资源引用，不是 RHI persistent resource handle，也不是可落盘 ID。所有 transient resource 分配、aliasing 和 delayed destroy 都必须等待 `03g-gpu-memory.md` 与 `03h-frame-resources-sync.md` 的 allocator/retirement 前置能力。
+> 合同边界：FrameGraph handle 是帧图编译期/执行期的虚拟资源引用，不是 RHI persistent resource handle，也不是可落盘 ID。`ImportTexture()` / `ImportBackbuffer()` 只把已有 RHI texture/backbuffer 的访问关系纳入 compile plan；资源 lifetime 仍由调用方或 backend owner 管理。所有 transient resource 分配、aliasing 和 delayed destroy 都必须等待 `03g-gpu-memory.md` 与 `03h-frame-resources-sync.md` 的 allocator/retirement 前置能力。
 
 #### 2.1 编译流程 (Compilation Process)
 1. **Setup 阶段（当前 v0 已实现）**：
@@ -235,13 +235,15 @@ struct ColorBlendState {
     - `builder.Read(resourceHandle, state)`：声明读取，返回 `Result<void>`。
     - `builder.Write(resourceHandle, state)`：声明写入，返回 `Result<void>`。
     - `builder.SetColorAttachment(resourceHandle, loadOp, storeOp)`：声明 color attachment，返回 `Result<void>`。
+    - `builder.SetDepthAttachment(resourceHandle, loadOp, storeOp)`：声明 depth attachment，返回 `Result<void>`。
     - `builder.CreateTexture(desc)`：声明 transient texture。
+    - `builder.ImportTexture(name, textureHandle, desc)`：显式导入调用方持有的 persistent RHI texture。
     - `builder.ImportBackbuffer(name)`：显式导入 backbuffer handle `0`。
     - 无 active pass、空 pass 名、空 callback、无效 resource handle、`Undefined` state 或同 pass 冲突访问都会返回显式错误，不再静默忽略。
 2. **Compile plan 构建（当前 v0 已实现）**：
     - `FrameGraph::Compile()` 构建并存储 backend-neutral `FrameGraphCompilePlan`。
     - `FrameGraph::GetCompilePlan()` 在未 compile 或 compile 后 mutation 时返回 `Err(InvalidData)`。
-    - plan 记录 pass 顺序、declaration index、读写声明、color attachment、resource kind 和 first-writer/last-reader 元数据。
+    - plan 记录 pass 顺序、declaration index、读写声明、color/depth attachment、resource kind、imported texture handle 和 first-writer/last-reader 元数据。
 3. **依赖图构建（未来目标）**：
     - 当前 plan 仍按声明顺序执行，尚未构建完整 DAG。
     - 基于资源读写关系构建有向无环图 (DAG)。
@@ -257,12 +259,15 @@ struct ColorBlendState {
 
 #### 2.2 资源句柄 (Resource Handles)
 - **虚拟资源 (Virtual Resources)**：
-    - Frame Graph 中使用的句柄不直接对应 `RHITexture`。
-    - 只有在执行阶段，Frame Graph 才会从池中分配真实的 RHI 对象并绑定到句柄。
+    - Frame Graph 中使用的句柄不等同于 `rhi::TextureHandle`。
+    - 句柄可以描述未来由 Frame Graph 分配的 transient resource，也可以描述通过 `ImportTexture()` / `ImportBackbuffer()` 导入的现有 texture/backbuffer。
 - **瞬时资源 (Transient)**：
-    - 仅在单帧内有效的资源，由 Frame Graph 自动管理内存。
+    - 仅在单帧内有效的资源；当前 v0 只声明并验证访问关系，真实分配与 aliasing 仍是未来工作。
+- **导入资源 (Imported)**：
+    - 调用方或 backend 已拥有的 `rhi::TextureHandle` / backbuffer。
+    - Frame Graph 记录访问、attachment 和 first/last use 元数据，但不接管 lifetime。
 - **持久资源 (Persistent)**：
-    - 跨帧存在的资源（如历史帧数据），需手动管理生命周期。
+    - 跨帧存在的资源（如 history buffer、scene/viewport target），需由 owner 手动管理生命周期，并在每帧 build 时显式导入。
 - **资源版本化**：
     - 每次写入资源都会产生一个新版本，确保依赖关系的正确性。
 
@@ -525,6 +530,8 @@ class FrameGraphBuilder {
 public:
     // 资源声明
     ResourceHandle CreateTexture(const FrameGraphTextureDesc& desc);
+    ResourceHandle ImportTexture(const char* name, rhi::TextureHandle texture,
+                                 const FrameGraphTextureDesc& desc);
     ResourceHandle ImportBackbuffer(const char* name);
 
     Result<void> BeginPass(const std::string& name, PassType type, ExecuteCallback execute);
@@ -535,6 +542,8 @@ public:
     
     // 附件声明
     Result<void> SetColorAttachment(ResourceHandle handle, rhi::LoadOp loadOp,
+                                    rhi::StoreOp storeOp);
+    Result<void> SetDepthAttachment(ResourceHandle handle, rhi::LoadOp loadOp,
                                     rhi::StoreOp storeOp);
 };
 ```

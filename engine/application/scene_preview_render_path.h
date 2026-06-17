@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/application/render_path.h"
+#include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
@@ -44,6 +45,8 @@ class ScenePreviewRenderPath final : public IRenderPath {
     [[nodiscard]] auto GetViewportColorWidth() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetViewportColorHeight() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetViewportColorFormat() const noexcept -> rhi::Format;
+    [[nodiscard]] auto GetViewportColorFrameGraphResource() const noexcept
+        -> frame_graph::ResourceHandle;
 
     /// Override the offscreen render resolution (SceneColor / SceneDepth /
     /// ViewportColor) so it follows an editor viewport panel instead of the

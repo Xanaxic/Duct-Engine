@@ -32,6 +32,7 @@ struct FrameGraphTextureDesc {
 
 enum class FrameGraphResourceKind : std::uint8_t {
     ImportedBackbuffer,
+    ImportedTexture,
     TransientTexture,
 };
 
@@ -51,6 +52,12 @@ struct FrameGraphColorAttachmentRecord {
     rhi::StoreOp storeOp = rhi::StoreOp::Store;
 };
 
+struct FrameGraphDepthAttachmentRecord {
+    ResourceHandle resource = kInvalidResourceHandle;
+    rhi::LoadOp loadOp = rhi::LoadOp::Clear;
+    rhi::StoreOp storeOp = rhi::StoreOp::DontCare;
+};
+
 struct FrameGraphPassRecord {
     std::uint32_t passIndex = kInvalidPassIndex;
     std::uint32_t declarationIndex = kInvalidPassIndex;
@@ -60,6 +67,8 @@ struct FrameGraphPassRecord {
     std::vector<FrameGraphResourceAccessRecord> writes;
     bool hasColorAttachment = false;
     FrameGraphColorAttachmentRecord colorAttachment{};
+    bool hasDepthAttachment = false;
+    FrameGraphDepthAttachmentRecord depthAttachment{};
 };
 
 struct FrameGraphResourceRecord {
@@ -69,6 +78,7 @@ struct FrameGraphResourceRecord {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     rhi::Format format = rhi::Format::Undefined;
+    rhi::TextureHandle texture{};
     std::uint32_t firstWriterPassIndex = kInvalidPassIndex;
     std::uint32_t lastReaderPassIndex = kInvalidPassIndex;
 };

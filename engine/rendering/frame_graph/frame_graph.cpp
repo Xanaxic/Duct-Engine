@@ -11,9 +11,13 @@ namespace duct::frame_graph {
 // ── FrameGraphBuilder ─────────────────────────────────────────────
 
 auto FrameGraphBuilder::CreateTexture(const FrameGraphTextureDesc& desc) -> ResourceHandle {
-    // Texture handles start at 1; 0 is reserved for the imported backbuffer.
-    auto handle = static_cast<ResourceHandle>(textures_.size() + 1);
-    textures_.push_back(desc);
+    const auto handle = NextResourceHandle();
+    resources_.push_back(ResourceDeclaration{
+        .handle = handle,
+        .kind = FrameGraphResourceKind::TransientTexture,
+        .name = desc.debugName ? desc.debugName : "",
+        .desc = desc,
+    });
     Touch();
     return handle;
 }
@@ -23,6 +27,20 @@ auto FrameGraphBuilder::ImportBackbuffer(const char* name) -> ResourceHandle {
     backbufferHandle_ = 0;
     Touch();
     return backbufferHandle_;
+}
+
+auto FrameGraphBuilder::ImportTexture(const char* name, rhi::TextureHandle texture,
+                                      const FrameGraphTextureDesc& desc) -> ResourceHandle {
+    const auto handle = NextResourceHandle();
+    resources_.push_back(ResourceDeclaration{
+        .handle = handle,
+        .kind = FrameGraphResourceKind::ImportedTexture,
+        .name = name ? name : "",
+        .desc = desc,
+        .texture = texture,
+    });
+    Touch();
+    return handle;
 }
 
 auto FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state) -> Result<void> {
@@ -75,6 +93,36 @@ auto FrameGraphBuilder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp 
     return Result<void>::Ok();
 }
 
+auto FrameGraphBuilder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
+                                           rhi::StoreOp storeOp) -> Result<void> {
+    if (declarations_.empty()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "FrameGraphBuilder::SetDepthAttachment: no active pass for resource " +
+                std::to_string(resource));
+    }
+    auto& pass = declarations_.back();
+    if (pass.hasDepthAttachment) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::SetDepthAttachment: pass '" + pass.name +
+                                     "' already has a depth attachment");
+    }
+    auto handleValidation = ValidateResourceHandle(resource, "DepthAttachment");
+    if (handleValidation.IsErr()) {
+        return handleValidation;
+    }
+    auto conflictValidation = ValidateNoPassConflict(pass, resource, "DepthAttachment");
+    if (conflictValidation.IsErr()) {
+        return conflictValidation;
+    }
+    pass.hasDepthAttachment = true;
+    pass.depthAttachment = resource;
+    pass.depthLoadOp = loadOp;
+    pass.depthStoreOp = storeOp;
+    Touch();
+    return Result<void>::Ok();
+}
+
 auto FrameGraphBuilder::BeginPass(const std::string& name, PassType type, ExecuteCallback execute)
     -> Result<void> {
     if (name.empty()) {
@@ -98,27 +146,52 @@ auto FrameGraphBuilder::BeginPass(const std::string& name, PassType type, Execut
 
 void FrameGraphBuilder::Reset() {
     declarations_.clear();
-    textures_.clear();
+    resources_.clear();
     backbufferHandle_ = kInvalidResourceHandle;
     backbufferName_.clear();
     Touch();
 }
 
-auto FrameGraphBuilder::ValidateResourceHandle(ResourceHandle resource, const char* accessKind) const
-    -> Result<void> {
+auto FrameGraphBuilder::NextResourceHandle() const noexcept -> ResourceHandle {
+    // Texture handles start at 1; 0 is reserved for the imported backbuffer.
+    return static_cast<ResourceHandle>(resources_.size() + 1);
+}
+
+auto FrameGraphBuilder::FindResourceDeclaration(ResourceHandle resource) const noexcept
+    -> const ResourceDeclaration* {
+    for (const auto& declaration : resources_) {
+        if (declaration.handle == resource) {
+            return &declaration;
+        }
+    }
+    return nullptr;
+}
+
+auto FrameGraphBuilder::IsResourceDeclared(ResourceHandle resource) const noexcept -> bool {
+    if (resource == 0) {
+        return HasImportedBackbuffer();
+    }
+    return FindResourceDeclaration(resource) != nullptr;
+}
+
+auto FrameGraphBuilder::ValidateResourceHandle(ResourceHandle resource,
+                                               const char* accessKind) const -> Result<void> {
     const auto passName = declarations_.empty() ? std::string{} : declarations_.back().name;
     if (resource == kInvalidResourceHandle) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
                                      passName + "' references invalid resource handle");
     }
-    if (resource == 0 && !HasImportedBackbuffer()) {
+    if (resource == 0) {
+        if (HasImportedBackbuffer()) {
+            return Result<void>::Ok();
+        }
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
                                      passName +
                                      "' references backbuffer handle 0 before ImportBackbuffer");
     }
-    if (resource > textures_.size()) {
+    if (FindResourceDeclaration(resource) == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
                                      passName + "' references unknown resource handle " +
@@ -174,6 +247,12 @@ auto FrameGraphBuilder::ValidateNoPassConflict(const PassDeclaration& pass, Reso
                                  "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
                                      pass.name + "' already declares resource " +
                                      std::to_string(resource) + " as ColorAttachment");
+    }
+    if (pass.hasDepthAttachment && pass.depthAttachment == resource) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraphBuilder::" + std::string(accessKind) + ": pass '" +
+                                     pass.name + "' already declares resource " +
+                                     std::to_string(resource) + " as DepthAttachment");
     }
     return Result<void>::Ok();
 }

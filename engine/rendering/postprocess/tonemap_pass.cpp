@@ -47,6 +47,51 @@ namespace {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto MakeFrameGraphTextureDesc(const PostProcessImage& image, const char* debugName)
+    -> frame_graph::FrameGraphTextureDesc {
+    return frame_graph::FrameGraphTextureDesc{
+        .width = image.width,
+        .height = image.height,
+        .format = image.format,
+        .debugName = debugName,
+    };
+}
+
+[[nodiscard]] auto ResolveInputResource(frame_graph::FrameGraphBuilder& builder,
+                                        const PostProcessImage& image)
+    -> Result<frame_graph::ResourceHandle> {
+    if (image.resource != frame_graph::kInvalidResourceHandle) {
+        if (!builder.IsResourceDeclared(image.resource)) {
+            return Result<frame_graph::ResourceHandle>::Err(
+                ErrorCode::InvalidData,
+                "AddTonemapPass: hdrInput frame graph resource is not declared");
+        }
+        return Result<frame_graph::ResourceHandle>::Ok(image.resource);
+    }
+
+    return Result<frame_graph::ResourceHandle>::Ok(builder.ImportTexture(
+        "TonemapHDRInput", image.texture, MakeFrameGraphTextureDesc(image, "TonemapHDRInput")));
+}
+
+[[nodiscard]] auto ResolveOutputResource(frame_graph::FrameGraphBuilder& builder,
+                                         const PostProcessImage& image)
+    -> Result<frame_graph::ResourceHandle> {
+    if (image.resource != frame_graph::kInvalidResourceHandle) {
+        if (!builder.IsResourceDeclared(image.resource)) {
+            return Result<frame_graph::ResourceHandle>::Err(
+                ErrorCode::InvalidData,
+                "AddTonemapPass: ldrOutput frame graph resource is not declared");
+        }
+        return Result<frame_graph::ResourceHandle>::Ok(image.resource);
+    }
+    if (image.texture.IsValid()) {
+        return Result<frame_graph::ResourceHandle>::Ok(
+            builder.ImportTexture("TonemapLDROutput", image.texture,
+                                  MakeFrameGraphTextureDesc(image, "TonemapLDROutput")));
+    }
+    return Result<frame_graph::ResourceHandle>::Ok(builder.ImportBackbuffer("swapchain"));
+}
+
 } // namespace
 
 auto CreateTonemapPassResources(rhi::RHIDevice& device, const TonemapPassCreateDesc& desc)
@@ -171,10 +216,11 @@ auto BindTonemapPassInput(rhi::RHIDevice& device, TonemapPassResources& resource
             .set = resources.descriptorSet,
             .binding = 0,
             .type = rhi::DescriptorType::CombinedImageSampler,
-            .image = rhi::DescriptorImageInfo{
-                .texture = sceneColor,
-                .sampler = resources.sceneColorSampler,
-            },
+            .image =
+                rhi::DescriptorImageInfo{
+                    .texture = sceneColor,
+                    .sampler = resources.sceneColorSampler,
+                },
         },
     }};
     auto updateResult = device.UpdateDescriptorSet(writes);
@@ -240,7 +286,26 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             "AddTonemapPass: tonemap output format does not match resource pipeline format");
     }
 
-    auto passResult = graph.GetBuilder().BeginPass(
+    auto& builder = graph.GetBuilder();
+    auto hdrResourceResult = ResolveInputResource(builder, desc.hdrInput);
+    if (hdrResourceResult.IsErr()) {
+        return Result<PostProcessImage>::Err(hdrResourceResult.GetError(),
+                                             std::string(hdrResourceResult.GetMessage()));
+    }
+    auto ldrResourceResult = ResolveOutputResource(builder, desc.ldrOutput);
+    if (ldrResourceResult.IsErr()) {
+        return Result<PostProcessImage>::Err(ldrResourceResult.GetError(),
+                                             std::string(ldrResourceResult.GetMessage()));
+    }
+    const auto hdrResource = hdrResourceResult.Unwrap();
+    const auto ldrResource = ldrResourceResult.Unwrap();
+    if (hdrResource == ldrResource) {
+        return Result<PostProcessImage>::Err(
+            ErrorCode::InvalidData,
+            "AddTonemapPass: hdrInput and ldrOutput must not be the same frame graph resource");
+    }
+
+    auto passResult = builder.BeginPass(
         "tonemap", frame_graph::PassType::Graphics,
         [&resources, desc](frame_graph::ExecuteContext& ctx) -> Result<void> {
             rhi::RenderingInfo renderingInfo;
@@ -249,7 +314,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             renderingInfo.colorAttachment.loadOp = rhi::LoadOp::DontCare;
             renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
             if (desc.ldrOutput.texture.IsValid()) {
-                renderingInfo.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+                renderingInfo.colorAttachment.target.kind =
+                    rhi::RenderingAttachmentTargetKind::Texture;
                 renderingInfo.colorAttachment.target.texture = desc.ldrOutput.texture;
                 renderingInfo.colorAttachment.finalState = rhi::ResourceState::ShaderRead;
             } else {
@@ -299,8 +365,8 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
             if (pushResult.IsErr()) {
                 return failInPass(pushResult);
             }
-            auto bindResult =
-                ctx.commandList.BindDescriptorSet(0, resources.pipelineLayout, resources.descriptorSet);
+            auto bindResult = ctx.commandList.BindDescriptorSet(0, resources.pipelineLayout,
+                                                                resources.descriptorSet);
             if (bindResult.IsErr()) {
                 return failInPass(bindResult);
             }
@@ -315,7 +381,21 @@ auto AddTonemapPass(frame_graph::FrameGraph& graph, TonemapPassResources& resour
                                              std::string(passResult.GetMessage()));
     }
 
-    return Result<PostProcessImage>::Ok(desc.ldrOutput);
+    auto readResult = builder.Read(hdrResource, rhi::ResourceState::ShaderRead);
+    if (readResult.IsErr()) {
+        return Result<PostProcessImage>::Err(readResult.GetError(),
+                                             std::string(readResult.GetMessage()));
+    }
+    auto attachmentResult =
+        builder.SetColorAttachment(ldrResource, rhi::LoadOp::DontCare, rhi::StoreOp::Store);
+    if (attachmentResult.IsErr()) {
+        return Result<PostProcessImage>::Err(attachmentResult.GetError(),
+                                             std::string(attachmentResult.GetMessage()));
+    }
+
+    auto output = desc.ldrOutput;
+    output.resource = ldrResource;
+    return Result<PostProcessImage>::Ok(output);
 }
 
 } // namespace duct::postprocess

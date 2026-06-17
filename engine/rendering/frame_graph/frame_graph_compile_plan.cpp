@@ -12,19 +12,19 @@ namespace {
 [[nodiscard]] auto ValidateTextureDesc(const FrameGraphTextureDesc& desc, ResourceHandle handle)
     -> Result<void> {
     if (desc.width == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Compile: texture resource " +
-                                     std::to_string(handle) + " has zero width");
+        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: texture resource " +
+                                                             std::to_string(handle) +
+                                                             " has zero width");
     }
     if (desc.height == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Compile: texture resource " +
-                                     std::to_string(handle) + " has zero height");
+        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: texture resource " +
+                                                             std::to_string(handle) +
+                                                             " has zero height");
     }
     if (desc.format == rhi::Format::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Compile: texture resource " +
-                                     std::to_string(handle) + " has undefined format");
+        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: texture resource " +
+                                                             std::to_string(handle) +
+                                                             " has undefined format");
     }
     return Result<void>::Ok();
 }
@@ -33,9 +33,9 @@ namespace {
                                           const std::string& passName, const char* usage)
     -> Result<void> {
     if (resource == kInvalidResourceHandle) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameGraph::Compile: pass '" + passName + "' " + usage +
-                                     " references invalid resource handle");
+        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: pass '" + passName +
+                                                             "' " + usage +
+                                                             " references invalid resource handle");
     }
     if (resource == 0) {
         if (builder.HasImportedBackbuffer()) {
@@ -46,7 +46,7 @@ namespace {
                                      " references backbuffer handle 0 before ImportBackbuffer");
     }
 
-    if (resource > builder.GetTextures().size()) {
+    if (!builder.IsResourceDeclared(resource)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: pass '" + passName + "' " + usage +
                                      " references unknown resource handle " +
@@ -80,8 +80,7 @@ void NoteWriter(FrameGraphCompilePlan& plan, ResourceHandle handle, std::uint32_
 
 } // namespace
 
-auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder)
-    -> Result<FrameGraphCompilePlan> {
+auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder) -> Result<FrameGraphCompilePlan> {
     FrameGraphCompilePlan plan;
 
     if (builder.HasImportedBackbuffer()) {
@@ -92,23 +91,31 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder)
         });
     }
 
-    const auto& textures = builder.GetTextures();
-    for (std::size_t textureIndex = 0; textureIndex < textures.size(); ++textureIndex) {
-        const auto handle = static_cast<ResourceHandle>(textureIndex + 1);
-        const auto validation = ValidateTextureDesc(textures[textureIndex], handle);
+    const auto& resources = builder.GetResourceDeclarations();
+    for (const auto& resource : resources) {
+        const auto validation = ValidateTextureDesc(resource.desc, resource.handle);
         if (validation.IsErr()) {
             return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
-                                                     std::string(validation.GetMessage()));
+                                                      std::string(validation.GetMessage()));
+        }
+        if (resource.kind == FrameGraphResourceKind::ImportedTexture &&
+            !resource.texture.IsValid()) {
+            return Result<FrameGraphCompilePlan>::Err(
+                ErrorCode::InvalidData, "FrameGraph::Compile: imported texture resource " +
+                                            std::to_string(resource.handle) +
+                                            " has invalid RHI texture handle");
         }
 
-        const auto& desc = textures[textureIndex];
         plan.resources.push_back(FrameGraphResourceRecord{
-            .handle = handle,
-            .kind = FrameGraphResourceKind::TransientTexture,
-            .name = desc.debugName ? desc.debugName : "",
-            .width = desc.width,
-            .height = desc.height,
-            .format = desc.format,
+            .handle = resource.handle,
+            .kind = resource.kind,
+            .name = !resource.name.empty()
+                        ? resource.name
+                        : (resource.desc.debugName ? resource.desc.debugName : ""),
+            .width = resource.desc.width,
+            .height = resource.desc.height,
+            .format = resource.desc.format,
+            .texture = resource.texture,
         });
     }
 
@@ -122,19 +129,18 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder)
 
         if (declaration.name.empty()) {
             return Result<FrameGraphCompilePlan>::Err(
-                ErrorCode::InvalidData,
-                "FrameGraph::Compile: pass[" + std::to_string(declarationIndex) +
-                    "] has empty name");
+                ErrorCode::InvalidData, "FrameGraph::Compile: pass[" +
+                                            std::to_string(declarationIndex) + "] has empty name");
         }
         if (!passNames.insert(declaration.name).second) {
-            return Result<FrameGraphCompilePlan>::Err(
-                ErrorCode::InvalidData,
-                "FrameGraph::Compile: duplicate pass name '" + declaration.name + "'");
+            return Result<FrameGraphCompilePlan>::Err(ErrorCode::InvalidData,
+                                                      "FrameGraph::Compile: duplicate pass name '" +
+                                                          declaration.name + "'");
         }
         if (!declaration.execute) {
-            return Result<FrameGraphCompilePlan>::Err(
-                ErrorCode::InvalidData,
-                "FrameGraph::Compile: pass '" + declaration.name + "' has null callback");
+            return Result<FrameGraphCompilePlan>::Err(ErrorCode::InvalidData,
+                                                      "FrameGraph::Compile: pass '" +
+                                                          declaration.name + "' has null callback");
         }
 
         const auto passIndex = static_cast<std::uint32_t>(plan.passes.size());
@@ -150,7 +156,7 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder)
                 ValidateResourceHandle(builder, access.resource, declaration.name, "Read");
             if (validation.IsErr()) {
                 return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
-                                                         std::string(validation.GetMessage()));
+                                                          std::string(validation.GetMessage()));
             }
             pass.reads.push_back({.resource = access.resource, .state = access.state});
             NoteReader(plan, access.resource, passIndex);
@@ -162,18 +168,18 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder)
                 ValidateResourceHandle(builder, access.resource, declaration.name, "Write");
             if (validation.IsErr()) {
                 return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
-                                                         std::string(validation.GetMessage()));
+                                                          std::string(validation.GetMessage()));
             }
             pass.writes.push_back({.resource = access.resource, .state = access.state});
             NoteWriter(plan, access.resource, passIndex);
         }
 
         if (declaration.hasColorAttachment) {
-            const auto validation = ValidateResourceHandle(
-                builder, declaration.colorAttachment, declaration.name, "ColorAttachment");
+            const auto validation = ValidateResourceHandle(builder, declaration.colorAttachment,
+                                                           declaration.name, "ColorAttachment");
             if (validation.IsErr()) {
                 return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
-                                                         std::string(validation.GetMessage()));
+                                                          std::string(validation.GetMessage()));
             }
             pass.hasColorAttachment = true;
             pass.colorAttachment = {
@@ -182,6 +188,22 @@ auto BuildFrameGraphCompilePlan(const FrameGraphBuilder& builder)
                 .storeOp = declaration.colorStoreOp,
             };
             NoteWriter(plan, declaration.colorAttachment, passIndex);
+        }
+
+        if (declaration.hasDepthAttachment) {
+            const auto validation = ValidateResourceHandle(builder, declaration.depthAttachment,
+                                                           declaration.name, "DepthAttachment");
+            if (validation.IsErr()) {
+                return Result<FrameGraphCompilePlan>::Err(validation.GetError(),
+                                                          std::string(validation.GetMessage()));
+            }
+            pass.hasDepthAttachment = true;
+            pass.depthAttachment = {
+                .resource = declaration.depthAttachment,
+                .loadOp = declaration.depthLoadOp,
+                .storeOp = declaration.depthStoreOp,
+            };
+            NoteWriter(plan, declaration.depthAttachment, passIndex);
         }
 
         plan.passes.push_back(std::move(pass));

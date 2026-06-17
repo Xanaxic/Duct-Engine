@@ -37,6 +37,10 @@ class FrameGraphBuilder {
     // Import the swapchain backbuffer as an external resource.
     auto ImportBackbuffer(const char* name) -> ResourceHandle;
 
+    // Import an externally owned texture so the compile plan can see persistent RHI resources.
+    auto ImportTexture(const char* name, rhi::TextureHandle texture,
+                       const FrameGraphTextureDesc& desc) -> ResourceHandle;
+
     // Declare that a pass reads from a resource in the given state.
     [[nodiscard]] auto Read(ResourceHandle resource, rhi::ResourceState state) -> Result<void>;
 
@@ -47,7 +51,19 @@ class FrameGraphBuilder {
     [[nodiscard]] auto SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
                                           rhi::StoreOp storeOp) -> Result<void>;
 
+    // Set the depth attachment for the current pass.
+    [[nodiscard]] auto SetDepthAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
+                                          rhi::StoreOp storeOp) -> Result<void>;
+
     // ── Internal: query declarations after building ────────────
+    struct ResourceDeclaration {
+        ResourceHandle handle = kInvalidResourceHandle;
+        FrameGraphResourceKind kind = FrameGraphResourceKind::TransientTexture;
+        std::string name;
+        FrameGraphTextureDesc desc{};
+        rhi::TextureHandle texture{};
+    };
+
     struct PassDeclaration {
         std::string name;
         PassType type = PassType::Graphics;
@@ -64,35 +80,41 @@ class FrameGraphBuilder {
         ResourceHandle colorAttachment = kInvalidResourceHandle;
         rhi::LoadOp colorLoadOp = rhi::LoadOp::Clear;
         rhi::StoreOp colorStoreOp = rhi::StoreOp::Store;
+        // Depth attachment (if set).
+        bool hasDepthAttachment = false;
+        ResourceHandle depthAttachment = kInvalidResourceHandle;
+        rhi::LoadOp depthLoadOp = rhi::LoadOp::Clear;
+        rhi::StoreOp depthStoreOp = rhi::StoreOp::DontCare;
     };
 
     [[nodiscard]] auto BeginPass(const std::string& name, PassType type, ExecuteCallback execute)
         -> Result<void>;
     auto GetDeclarations() const -> const std::vector<PassDeclaration>& { return declarations_; }
-    auto GetTextures() const -> const std::vector<FrameGraphTextureDesc>& { return textures_; }
-    [[nodiscard]] bool HasImportedBackbuffer() const noexcept {
-        return backbufferHandle_ == 0;
+    auto GetResourceDeclarations() const -> const std::vector<ResourceDeclaration>& {
+        return resources_;
     }
-    [[nodiscard]] const std::string& GetBackbufferName() const noexcept {
-        return backbufferName_;
-    }
+    [[nodiscard]] bool HasImportedBackbuffer() const noexcept { return backbufferHandle_ == 0; }
+    [[nodiscard]] const std::string& GetBackbufferName() const noexcept { return backbufferName_; }
     [[nodiscard]] auto GetMutationGeneration() const noexcept -> std::uint64_t {
         return mutationGeneration_;
     }
+    [[nodiscard]] auto IsResourceDeclared(ResourceHandle resource) const noexcept -> bool;
     void Reset();
 
   private:
-    [[nodiscard]] auto ValidateResourceHandle(ResourceHandle resource,
-                                              const char* accessKind) const -> Result<void>;
+    [[nodiscard]] auto NextResourceHandle() const noexcept -> ResourceHandle;
+    [[nodiscard]] auto FindResourceDeclaration(ResourceHandle resource) const noexcept
+        -> const ResourceDeclaration*;
+    [[nodiscard]] auto ValidateResourceHandle(ResourceHandle resource, const char* accessKind) const
+        -> Result<void>;
     [[nodiscard]] auto ValidateAccess(ResourceHandle resource, rhi::ResourceState state,
                                       const char* accessKind) const -> Result<void>;
-    [[nodiscard]] auto ValidateNoPassConflict(const PassDeclaration& pass,
-                                              ResourceHandle resource,
+    [[nodiscard]] auto ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle resource,
                                               const char* accessKind) const -> Result<void>;
     void Touch() noexcept { ++mutationGeneration_; }
 
     std::vector<PassDeclaration> declarations_;
-    std::vector<FrameGraphTextureDesc> textures_;
+    std::vector<ResourceDeclaration> resources_;
     ResourceHandle backbufferHandle_ = kInvalidResourceHandle;
     std::string backbufferName_;
     std::uint64_t mutationGeneration_ = 0;

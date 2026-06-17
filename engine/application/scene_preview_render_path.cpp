@@ -142,12 +142,15 @@ struct ScenePreviewRenderPath::Impl {
     rhi::DescriptorSetHandle frameDescriptorSet;
     rhi::TextureHandle sceneColor;
     rhi::TextureHandle sceneDepth;
+    frame_graph::ResourceHandle sceneColorResource = frame_graph::kInvalidResourceHandle;
+    frame_graph::ResourceHandle sceneDepthResource = frame_graph::kInvalidResourceHandle;
     postprocess::TonemapPassResources tonemapResources;
     std::vector<std::byte> tonemapVertSpirv;
     std::vector<std::byte> tonemapFragSpirv;
 
     SceneViewportOutput output = SceneViewportOutput::Swapchain;
     rhi::TextureHandle viewportColor;
+    frame_graph::ResourceHandle viewportColorResource = frame_graph::kInvalidResourceHandle;
     std::uint32_t viewportColorWidth = 0;
     std::uint32_t viewportColorHeight = 0;
 
@@ -1140,7 +1143,24 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
 }
 
 auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
-    auto scenePassResult = context.frameGraph.GetBuilder().BeginPass(
+    auto& builder = context.frameGraph.GetBuilder();
+    impl_->sceneColorResource = builder.ImportTexture("SceneColor", impl_->sceneColor,
+                                                      frame_graph::FrameGraphTextureDesc{
+                                                          .width = impl_->sceneColorWidth,
+                                                          .height = impl_->sceneColorHeight,
+                                                          .format = kSceneColorFormat,
+                                                          .debugName = "SceneColor",
+                                                      });
+    impl_->sceneDepthResource = builder.ImportTexture("SceneDepth", impl_->sceneDepth,
+                                                      frame_graph::FrameGraphTextureDesc{
+                                                          .width = impl_->sceneDepthWidth,
+                                                          .height = impl_->sceneDepthHeight,
+                                                          .format = impl_->sceneDepthFormat,
+                                                          .debugName = "SceneDepth",
+                                                      });
+    impl_->viewportColorResource = frame_graph::kInvalidResourceHandle;
+
+    auto scenePassResult = builder.BeginPass(
         "scene_color", frame_graph::PassType::Graphics,
         [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
             const auto renderWidth = impl_->sceneColorWidth;
@@ -1221,23 +1241,44 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
     if (scenePassResult.IsErr()) {
         return scenePassResult;
     }
+    auto sceneColorAttachment = builder.SetColorAttachment(impl_->sceneColorResource,
+                                                           rhi::LoadOp::Clear, rhi::StoreOp::Store);
+    if (sceneColorAttachment.IsErr()) {
+        return sceneColorAttachment;
+    }
+    auto sceneDepthAttachment = builder.SetDepthAttachment(
+        impl_->sceneDepthResource, rhi::LoadOp::Clear, rhi::StoreOp::DontCare);
+    if (sceneDepthAttachment.IsErr()) {
+        return sceneDepthAttachment;
+    }
 
     postprocess::TonemapPassDesc tonemapDesc;
     tonemapDesc.hdrInput = postprocess::PostProcessImage{
         .texture = impl_->sceneColor,
+        .resource = impl_->sceneColorResource,
         .width = impl_->sceneColorWidth,
         .height = impl_->sceneColorHeight,
         .format = kSceneColorFormat,
     };
     if (impl_->output == SceneViewportOutput::ViewportTexture) {
+        impl_->viewportColorResource =
+            builder.ImportTexture("ViewportColor", impl_->viewportColor,
+                                  frame_graph::FrameGraphTextureDesc{
+                                      .width = impl_->viewportColorWidth,
+                                      .height = impl_->viewportColorHeight,
+                                      .format = kViewportColorFormat,
+                                      .debugName = "ViewportColor",
+                                  });
         tonemapDesc.ldrOutput = postprocess::PostProcessImage{
             .texture = impl_->viewportColor,
+            .resource = impl_->viewportColorResource,
             .width = impl_->viewportColorWidth,
             .height = impl_->viewportColorHeight,
             .format = kViewportColorFormat,
         };
     } else {
         tonemapDesc.ldrOutput = postprocess::PostProcessImage{
+            .resource = builder.ImportBackbuffer("swapchain"),
             .width = impl_->fbWidth,
             .height = impl_->fbHeight,
             .format = impl_->fbFormat,
@@ -1277,6 +1318,11 @@ auto ScenePreviewRenderPath::GetViewportColorHeight() const noexcept -> std::uin
 
 auto ScenePreviewRenderPath::GetViewportColorFormat() const noexcept -> rhi::Format {
     return kViewportColorFormat;
+}
+
+auto ScenePreviewRenderPath::GetViewportColorFrameGraphResource() const noexcept
+    -> frame_graph::ResourceHandle {
+    return impl_ ? impl_->viewportColorResource : frame_graph::kInvalidResourceHandle;
 }
 
 auto ScenePreviewRenderPath::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)

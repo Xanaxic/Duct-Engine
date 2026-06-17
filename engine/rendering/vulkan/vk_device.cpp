@@ -140,7 +140,13 @@ struct VulkanDevice::Impl {
         }
         textures_.clear();
         freeTextureIndices_.clear();
-        gpuAllocator_.Reset();
+        auto allocatorReset = gpuAllocator_.Reset();
+        if (allocatorReset.IsErr()) {
+            DUCT_LOG_ERROR(log::Category{"Vulkan"},
+                           "GPU allocator reset failed during shutdown: %.*s",
+                           static_cast<int>(allocatorReset.GetMessage().size()),
+                           allocatorReset.GetMessage().data());
+        }
 
         // 8. Destroy samplers
         for (std::uint32_t index = 0; index < samplers_.size(); ++index) {

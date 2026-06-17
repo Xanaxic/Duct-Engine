@@ -322,6 +322,54 @@ TEST(FrameGraph, ImportedBackbufferCanBeReferencedByPlan) {
     EXPECT_TRUE(plan.Unwrap().get().passes[0].hasColorAttachment);
 }
 
+TEST(FrameGraph, ImportedTextureCanBeReferencedByPlan) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    const auto texture = duct::rhi::TextureHandle{41, 7};
+    const auto imported = builder.ImportTexture("SceneColor", texture, MakeTextureDesc());
+    ASSERT_NE(imported, duct::frame_graph::kInvalidResourceHandle);
+    ASSERT_TRUE(builder.BeginPass("sample", duct::frame_graph::PassType::Graphics, OkCallback())
+                    .IsOk());
+    ASSERT_TRUE(builder.Read(imported, duct::rhi::ResourceState::ShaderRead).IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto plan = graph.GetCompilePlan();
+
+    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_EQ(plan.Unwrap().get().resources.size(), 1U);
+    EXPECT_EQ(plan.Unwrap().get().resources[0].handle, imported);
+    EXPECT_EQ(plan.Unwrap().get().resources[0].kind,
+              duct::frame_graph::FrameGraphResourceKind::ImportedTexture);
+    EXPECT_EQ(plan.Unwrap().get().resources[0].name, "SceneColor");
+    EXPECT_EQ(plan.Unwrap().get().resources[0].texture, texture);
+    EXPECT_EQ(plan.Unwrap().get().resources[0].lastReaderPassIndex, 0U);
+}
+
+TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
+    duct::frame_graph::FrameGraph graph;
+    auto& builder = graph.GetBuilder();
+    auto depthDesc = MakeTextureDesc();
+    depthDesc.format = duct::rhi::Format::D32_SFloat;
+    depthDesc.debugName = "SceneDepth";
+    const auto depth =
+        builder.ImportTexture("SceneDepth", duct::rhi::TextureHandle{42, 1}, depthDesc);
+    ASSERT_TRUE(builder.BeginPass("scene_color", duct::frame_graph::PassType::Graphics,
+                                  OkCallback())
+                    .IsOk());
+    ASSERT_TRUE(builder.SetDepthAttachment(depth, duct::rhi::LoadOp::Clear,
+                                           duct::rhi::StoreOp::DontCare)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto plan = graph.GetCompilePlan();
+
+    ASSERT_TRUE(plan.IsOk()) << plan.GetMessage();
+    ASSERT_EQ(plan.Unwrap().get().passes.size(), 1U);
+    EXPECT_TRUE(plan.Unwrap().get().passes[0].hasDepthAttachment);
+    EXPECT_EQ(plan.Unwrap().get().passes[0].depthAttachment.resource, depth);
+    EXPECT_EQ(plan.Unwrap().get().resources[0].firstWriterPassIndex, 0U);
+}
+
 TEST(FrameGraph, TextureReadAccessAppearsInCompilePlan) {
     duct::frame_graph::FrameGraph graph;
     auto& builder = graph.GetBuilder();

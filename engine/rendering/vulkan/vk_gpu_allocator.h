@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
@@ -61,29 +62,33 @@ struct VulkanGpuAllocationCreateInfo {
     const char* debugName = nullptr;
 };
 
-// Move-only allocation handle. A valid handle must be released through VulkanGpuAllocator before
-// it is overwritten or discarded.
+struct VulkanGpuAllocatorCallbacks {
+    PFN_vkGetPhysicalDeviceMemoryProperties getPhysicalDeviceMemoryProperties = nullptr;
+    PFN_vkAllocateMemory allocateMemory = nullptr;
+    PFN_vkFreeMemory freeMemory = nullptr;
+};
+
+// Move-only allocation token. A valid token must be released through VulkanGpuAllocator before it
+// is overwritten or discarded; debug/development builds assert if a valid token reaches destruction.
 class VulkanGpuAllocation {
   public:
     VulkanGpuAllocation() noexcept = default;
-    ~VulkanGpuAllocation() = default;
+    ~VulkanGpuAllocation() {
+        DUCT_ASSERT(!IsValid(), "VulkanGpuAllocation must be released before destruction");
+    }
 
     VulkanGpuAllocation(const VulkanGpuAllocation&) = delete;
     auto operator=(const VulkanGpuAllocation&) -> VulkanGpuAllocation& = delete;
     VulkanGpuAllocation(VulkanGpuAllocation&& other) noexcept;
     auto operator=(VulkanGpuAllocation&& other) noexcept -> VulkanGpuAllocation&;
 
-    [[nodiscard]] auto IsValid() const noexcept -> bool {
-        return memory_ != VK_NULL_HANDLE;
-    }
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return memory_ != VK_NULL_HANDLE; }
     [[nodiscard]] auto GetMemory() const noexcept -> VkDeviceMemory { return memory_; }
     [[nodiscard]] auto GetSize() const noexcept -> VkDeviceSize { return size_; }
     [[nodiscard]] auto GetMemoryTypeIndex() const noexcept -> std::uint32_t {
         return memoryTypeIndex_;
     }
-    [[nodiscard]] auto GetDomain() const noexcept -> VulkanGpuAllocationDomain {
-        return domain_;
-    }
+    [[nodiscard]] auto GetDomain() const noexcept -> VulkanGpuAllocationDomain { return domain_; }
     [[nodiscard]] auto GetResourceKind() const noexcept -> VulkanGpuAllocationResourceKind {
         return resourceKind_;
     }
@@ -118,8 +123,9 @@ class VulkanGpuAllocator {
     VulkanGpuAllocator() noexcept = default;
     VulkanGpuAllocator(VkPhysicalDevice physicalDevice, VkDevice device) noexcept;
 
-    void Init(VkPhysicalDevice physicalDevice, VkDevice device) noexcept;
-    void Reset() noexcept;
+    void Init(VkPhysicalDevice physicalDevice, VkDevice device,
+              VulkanGpuAllocatorCallbacks callbacks = {}) noexcept;
+    [[nodiscard]] auto Reset() -> Result<void>;
 
     [[nodiscard]] auto Allocate(const VulkanGpuAllocationCreateInfo& createInfo)
         -> Result<VulkanGpuAllocation>;
@@ -132,6 +138,7 @@ class VulkanGpuAllocator {
   private:
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
     VkDevice device_ = VK_NULL_HANDLE;
+    VulkanGpuAllocatorCallbacks callbacks_{};
     VulkanGpuAllocatorStats stats_{};
     std::uint64_t nextCreationSerial_ = 1;
 };
