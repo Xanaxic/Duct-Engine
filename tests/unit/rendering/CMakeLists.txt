@@ -6,6 +6,34 @@ duct_add_gtest(duct_test_rhi_types
     LABELS unit
 )
 
+duct_add_gtest(duct_test_rhi_adapter
+    SOURCES test_rhi_adapter.cpp
+    LIBS
+        duct_core
+        duct_rhi
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_rhi_device_lost
+    SOURCES test_rhi_device_lost.cpp
+    LIBS
+        duct_core
+        duct_rhi
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_rhi_dispatch
+    SOURCES test_rhi_dispatch.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_rhi_dispatch
+    LABELS unit
+)
+if(NOT DUCT_RHI_ENABLE_D3D12)
+    target_compile_definitions(duct_test_rhi_dispatch PRIVATE DUCT_RHI_D3D12_DISABLED)
+endif()
+
 duct_add_gtest(duct_test_rhi_resource_desc
     SOURCES test_rhi_resource_desc.cpp
     LIBS

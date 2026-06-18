@@ -7,7 +7,7 @@ duct_add_gtest(duct_test_vulkan_clear
     duct_platform
     SDL3::SDL3
     duct_rhi
-    duct_rhi_vulkan
+    duct_rhi_dispatch
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
@@ -20,7 +20,7 @@ duct_add_gtest(duct_test_triangle_frame_graph
     duct_platform
     SDL3::SDL3
     duct_rhi
-    duct_rhi_vulkan
+    duct_rhi_dispatch
     duct_frame_graph
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
@@ -38,7 +38,7 @@ duct_add_gtest(duct_test_gpu_mesh_upload_integration
     duct_platform
     SDL3::SDL3
     duct_rhi
-    duct_rhi_vulkan
+    duct_rhi_dispatch
     duct_gpu_bridge
     duct_resource
     duct_gpu_upload
@@ -54,7 +54,7 @@ duct_add_gtest(duct_test_textured_quad
     duct_platform
     SDL3::SDL3
     duct_rhi
-    duct_rhi_vulkan
+    duct_rhi_dispatch
     duct_frame_graph
     duct_gpu_bridge
     LABELS "integration;vulkan;gpu;window"
@@ -74,7 +74,7 @@ duct_add_gtest(duct_test_scene_renderer_integration
     duct_platform
     SDL3::SDL3
     duct_rhi
-    duct_rhi_vulkan
+    duct_rhi_dispatch
     duct_frame_graph
     duct_gpu_bridge
     duct_resource
@@ -98,7 +98,7 @@ duct_add_gtest(duct_test_scene_renderer_e2e
     duct_platform
     SDL3::SDL3
     duct_rhi
-    duct_rhi_vulkan
+    duct_rhi_dispatch
     duct_gpu_bridge
     duct_resource
     duct_gpu_upload
@@ -116,7 +116,7 @@ duct_add_gtest(duct_test_textured_material_draw
     duct_platform
     SDL3::SDL3
     duct_rhi
-    duct_rhi_vulkan
+    duct_rhi_dispatch
     duct_gpu_bridge
     duct_resource
     duct_scene_renderer
@@ -141,7 +141,7 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
     duct_platform
     SDL3::SDL3
     duct_rhi
-    duct_rhi_vulkan
+    duct_rhi_dispatch
     duct_gpu_bridge
     duct_resource
     duct_gpu_upload

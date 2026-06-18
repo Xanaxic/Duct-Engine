@@ -42,9 +42,10 @@ Duct Engine/
 │   │   └── reflection/                   ←   Type Registry
 │   ├── platform/                         ← L0: Platform (duct_platform)
 │   │   └── sdl3/                         ←   SDL3 event converter + platform impl
-│   ├── rendering/                        ← L2: Rendering (Vulkan)
+│   ├── rendering/                        ← L2: Rendering
 │   │   ├── rhi/                          ← L2a: RHI interface headers (duct_rhi)
-│   │   ├── vulkan/                       ← L2a: Vulkan backend impl (compiled into duct_rhi)
+│   │   ├── vulkan/                       ← L2a: Vulkan backend impl (duct_rhi_vulkan)
+│   │   ├── rhi_dispatch/                 ← L2a: Public backend dispatch (duct_rhi_dispatch)
 │   │   ├── frame_graph/                  ← L2a: Frame Graph (duct_frame_graph)
 │   │   └── gpu_bridge/                   ← L2b: GPU Resource Bridge (duct_gpu_bridge)
 │   ├── ecs/                              ← L3: ECS Core (duct_ecs)
@@ -139,11 +140,18 @@ duct_platform  (L0: SDL3 window, events, input, timing)
   |-- duct_core
   |-- SDL3::SDL3 (via vcpkg, with vulkan feature)
 
-duct_rhi  (L2a: Vulkan RHI + Vulkan backend)
+duct_rhi  (L2a: backend-neutral RHI contract)
   |-- duct_core
+
+duct_rhi_vulkan  (L2a: Vulkan RHI backend)
+  |-- duct_rhi
   |-- duct_platform
   |-- Vulkan::Vulkan (via vcpkg)
-  |-- VulkanMemoryAllocator (via vcpkg, header-only)
+
+duct_rhi_dispatch  (L2a: public backend factory/adapter dispatch)
+  |-- duct_rhi
+  |-- duct_rhi_vulkan
+  |-- duct_rhi_d3d12 (future, only when DUCT_RHI_ENABLE_D3D12=ON and backend exists)
 
 duct_frame_graph  (L2a: Frame Graph)
   |-- duct_core
@@ -167,6 +175,7 @@ duct_application  (L12: Application shell + game loop)
   |-- duct_core
   |-- duct_platform
   |-- duct_rhi
+  |-- duct_rhi_dispatch
 
 duct_runtime  (executable: pure runtime, no editor)
   |-- duct_application
@@ -182,7 +191,7 @@ Key architectural points:
 - `duct_rhi` (L2a) and `duct_ecs` (L3) are **independent** -- no dependency between them.
 - `duct_frame_graph` and `duct_gpu_bridge` each depend on `duct_rhi` but not on each other.
 - `duct_scene` depends on `duct_ecs` and `duct_serialization`, and has no rendering/platform dependency.
-- `duct_application` links `duct_core`, `duct_platform`, and `duct_rhi` -- it is the common shell for both editor and runtime.
+- `duct_application` links `duct_core`, `duct_platform`, `duct_rhi`, and `duct_rhi_dispatch` -- it is the common shell for both editor and runtime. It must not link a concrete backend only to obtain the public factory.
 - All targets are `STATIC` libraries except the two executables (`duct_runtime`, `duct_editor`).
 
 ### Game Project Directory (Separate Repository)
@@ -462,9 +471,11 @@ target_link_libraries(duct_rhi PUBLIC duct_core)
 duct_set_target_warnings(duct_rhi)
 ```
 
-`duct_rhi` owns only backend-neutral contracts: handles, bind group descriptors, shader bytecode format,
-feature profile, resource states, rendering structs, command-list interface, and swapchain interface.
-It must not link Vulkan, D3D12, SDL, or platform backend details.
+`duct_rhi` owns only backend-neutral contracts: handles, bind group descriptors, shader bytecode
+format, feature profile, resource states, adapter info/selection helpers, device-lost observer
+types, rendering structs, command-list interface, and swapchain interface. It declares public
+factory/adapter functions but does not define them. It must not link Vulkan, D3D12, SDL, or platform
+backend details.
 
 #### duct_rhi_vulkan (L2a: Vulkan RHI Backend)
 
@@ -480,10 +491,33 @@ target_link_libraries(duct_rhi_vulkan PUBLIC duct_rhi duct_platform Vulkan::Vulk
 duct_set_target_warnings(duct_rhi_vulkan)
 ```
 
-Current runtime rendering is implemented by `duct_rhi_vulkan`. Public RHI already reserves D3D12/DXIL
+Current runtime rendering is implemented by `duct_rhi_vulkan`, but public factory symbols are not
+defined in this target. The Vulkan backend exposes backend-neutral named entry points:
+`CreateVulkanDevice(config, adapter, window)`, `EnumerateVulkanAdapters()`, and
+`VulkanAdapterSupportsPresentation(adapter, window)`. Public RHI already reserves D3D12/DXIL
 contracts, but there is no `duct_rhi_d3d12` backend target yet. A future D3D12 target should link
 Windows D3D12/DXGI/DXCompiler dependencies privately to that backend and must not make public RHI
 headers include Windows or D3D12 headers.
+
+#### duct_rhi_dispatch (L2a: Public RHI Backend Dispatch)
+
+```cmake
+add_library(duct_rhi_dispatch STATIC
+    rhi_dispatch.cpp
+)
+
+target_include_directories(duct_rhi_dispatch PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(duct_rhi_dispatch PUBLIC cxx_std_20)
+target_link_libraries(duct_rhi_dispatch PUBLIC duct_rhi duct_rhi_vulkan)
+duct_set_target_warnings(duct_rhi_dispatch)
+```
+
+`duct_rhi_dispatch` is the only target that defines public `rhi::CreateRHIDevice`,
+`rhi::EnumerateAdapters`, and `rhi::AdapterSupportsPresentation`. Application/runtime GPU consumers
+link this target instead of a concrete backend just to obtain the factory. D3D12 support is gated by
+`DUCT_RHI_ENABLE_D3D12`: Windows defaults to `ON`, non-Windows is forced `OFF`; until
+`duct_rhi_d3d12` exists, the D3D12 branch returns explicit not-implemented or disabled errors and
+never falls back to Vulkan.
 
 #### duct_frame_graph (L2a: Frame Graph)
 
@@ -522,7 +556,7 @@ add_library(duct_application STATIC
 target_include_directories(duct_application PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_application PUBLIC cxx_std_20)
 target_link_libraries(duct_application PUBLIC duct_core)
-target_link_libraries(duct_application PRIVATE duct_platform duct_rhi duct_rhi_vulkan)
+target_link_libraries(duct_application PRIVATE duct_platform duct_rhi duct_rhi_dispatch)
 duct_set_target_warnings(duct_application)
 ```
 
@@ -760,9 +794,9 @@ pinned by `cmake/vcpkg-version.txt`, then installs manifest dependencies into
 
 | Package | Version Strategy | Used By | Notes |
 |---------|-----------------|---------|-------|
-| `sdl3` + `[vulkan]` (Windows), `[vulkan,x11,wayland]` (Linux) | vcpkg baseline | `duct_platform`, `duct_rhi` | Default features are disabled so Linux static SDL does not pull unused IME backends; Vulkan feature flag required for `SDL_Window` with `VkSurfaceKHR` |
-| `vulkan-headers` | vcpkg baseline | `duct_rhi` | Header-only; Vulkan 1.3 required |
-| `vulkan-memory-allocator` | vcpkg baseline | `duct_rhi` | Header-only; GPU memory allocation |
+| `sdl3` + `[vulkan]` (Windows), `[vulkan,x11,wayland]` (Linux) | vcpkg baseline | `duct_platform`, `duct_rhi_vulkan` | Default features are disabled so Linux static SDL does not pull unused IME backends; Vulkan feature flag required for `SDL_Window` with `VkSurfaceKHR` |
+| `vulkan-headers` | vcpkg baseline | `duct_rhi_vulkan` | Header-only; Vulkan 1.3 required |
+| `vulkan-memory-allocator` | vcpkg baseline | planned / backend-private future | Header-only GPU memory allocation library; current Vulkan allocator remains raw allocation v0 |
 | `fmt` | vcpkg baseline | `duct_core` | Compile-time format strings, used by logging + type system |
 | `gtest` | vcpkg baseline | New and migrated test targets | GoogleTest framework, registered through `duct_add_gtest()` and CTest |
 | `tracy` | vcpkg baseline | `duct_core` (optional) | Profiler client; off by default (`DUCT_ENABLE_PROFILING`) |
@@ -953,7 +987,7 @@ duct_add_gtest(duct_test_vulkan_clear
         duct_core
         duct_platform
         duct_rhi
-        duct_rhi_vulkan
+        duct_rhi_dispatch
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
         DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
@@ -1236,6 +1270,7 @@ Each public header MUST be self-contained (no implicit includes).
 | Local vcpkg submodule (default) | Zero host setup required; clangd/IDE Just Works |
 | One executable per test file | Fast parallel test execution, minimal re-link on test change |
 | GPU tests gated behind CMake option | CI can run without GPU; developers opt in when hardware is available |
+| Public RHI factory lives in dispatch target | `duct_rhi` stays backend-neutral and concrete backends expose named factories; `duct_rhi_dispatch` aggregates public `CreateRHIDevice` / adapter functions so static linking can include multiple backends without duplicate symbols or static-init registries |
 
 ---
 
@@ -1244,7 +1279,9 @@ Each public header MUST be self-contained (no implicit includes).
 **Completed targets:**
 - `duct_core` -- L1 foundation (math, error, log, memory, CVar, profiler, VFS, type registry)
 - `duct_platform` -- L0 platform layer (SDL3 window, input, events, timing)
-- `duct_rhi` -- L2a Vulkan RHI (device, swapchain, pipeline, command list, shader, etc.)
+- `duct_rhi` -- L2a backend-neutral RHI contract (handles, descriptors, feature profile, adapter seam, device-lost seam)
+- `duct_rhi_vulkan` -- L2a Vulkan backend (device, swapchain, pipeline, command list, shader, etc.)
+- `duct_rhi_dispatch` -- L2a public RHI factory/adapter dispatch
 - `duct_frame_graph` -- L2a frame graph (resource handles, passes, barriers)
 - `duct_gpu_bridge` -- L2b GPU resource bridge (typed GPU resource descriptors)
 - `duct_ecs` -- L3 ECS core (EnTT-backed World, System, ECB, component traits)
@@ -1254,9 +1291,9 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable
 
-**Test status:** 877 GoogleTest cases are registered through CTest in the default debug
-configuration; 870 are enabled by default and 7 GPU/window integration tests are disabled unless
-GPU presets are used.
+**Test status:** 1439 GoogleTest cases are registered through CTest in the current
+`debug-nmake-no-benchmark` configuration; 1430 are enabled by default and 9 GPU/window integration
+tests are disabled unless GPU presets are used.
 
 **Next implementation targets (Phase 2+):**
 - `duct_resource` -- L4 resource management

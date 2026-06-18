@@ -1,6 +1,8 @@
 add_library(duct_rhi STATIC
     rhi.cpp
+    rhi_adapter.h
     rhi_device.h
+    rhi_device_lost.h
     rhi_config.h
     rhi_types.h
     rhi_depth_format.h
@@ -26,7 +28,9 @@ duct_target_precompiled_headers(duct_rhi)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     rhi.cpp
+    rhi_adapter.h
     rhi_device.h
+    rhi_device_lost.h
     rhi_config.h
     rhi_types.h
     rhi_depth_format.h

@@ -26,6 +26,7 @@
 #include <functional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace duct::rhi::vulkan {
@@ -109,7 +110,8 @@ struct VulkanDevice::Impl {
 
     void Destroy() noexcept {
         if (device_ != VK_NULL_HANDLE) {
-            vkDeviceWaitIdle(device_);
+            const VkResult waitResult = vkDeviceWaitIdle(device_);
+            RecordVkFailure("vkDeviceWaitIdle", waitResult);
             gpuIdle_ = true;
         }
 
@@ -212,6 +214,7 @@ struct VulkanDevice::Impl {
     Format preferredDepthFormat_ = Format::Undefined;
 
     RHIFeatureProfile featureProfile_{};
+    DeviceLostObserverRegistry deviceLostObservers_{};
 
     std::unique_ptr<VulkanSwapchain> swapchain_;
     std::unique_ptr<VulkanRHISwapchain> rhiSwapchain_;
@@ -315,6 +318,35 @@ struct VulkanDevice::Impl {
     bool gpuIdle_ = true;
 
     std::unique_ptr<VulkanCommandList> currentCommandList_;
+
+    void RecordDeviceLost(std::string message) {
+        if (deviceLostObservers_.HasDeviceLost()) {
+            return;
+        }
+        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "%s", message.c_str());
+        deviceLostObservers_.NotifyOnce(DeviceLostInfo{
+            .error = ErrorCode::DeviceLost,
+            .message = std::move(message),
+        });
+    }
+
+    void RecordVkFailure(const char* operation, VkResult result) {
+        if (result == VK_ERROR_DEVICE_LOST) {
+            RecordDeviceLost(BuildVkErrorMessage(operation, result));
+        }
+    }
+
+    [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string {
+        std::string message = operation;
+        message += ": Vulkan device is lost";
+        const auto& lostInfo = deviceLostObservers_.GetDeviceLostInfo();
+        if (!lostInfo.message.empty()) {
+            message += " (";
+            message += lostInfo.message;
+            message += ")";
+        }
+        return message;
+    }
 
     enum class RetiredObjectKind : std::uint8_t {
         Buffer,
@@ -536,6 +568,25 @@ auto VulkanDevice::GetFeatureProfile() const noexcept -> const RHIFeatureProfile
     return impl_->featureProfile_;
 }
 
+bool VulkanDevice::IsDeviceLost() const noexcept {
+    return impl_ && impl_->deviceLostObservers_.HasDeviceLost();
+}
+
+auto VulkanDevice::RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
+    -> Result<DeviceLostObserverId> {
+    if (!impl_) {
+        return Result<DeviceLostObserverId>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    return impl_->deviceLostObservers_.Register(std::move(callback));
+}
+
+void VulkanDevice::UnregisterDeviceLostObserver(DeviceLostObserverId id) noexcept {
+    if (!impl_) {
+        return;
+    }
+    impl_->deviceLostObservers_.Unregister(id);
+}
+
 auto VulkanDevice::GetPreferredDepthFormat() const noexcept -> Format {
     return impl_ ? impl_->preferredDepthFormat_ : Format::Undefined;
 }
@@ -549,7 +600,8 @@ auto VulkanDevice::IsDepthFormatSupported(Format format) const noexcept -> bool 
 
 // ── VulkanDevice::Create ────────────────────────────────────────
 
-auto VulkanDevice::Create(const RHIConfig& config, const platform::Window& window)
+auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
+                          const platform::Window& window)
     -> Result<std::unique_ptr<VulkanDevice>> {
 
     auto impl = std::make_unique<Impl>();
@@ -584,7 +636,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const platform::Window& windo
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Vulkan surface created");
 
     // ── Select physical device ──────────────────────────────────
-    auto physicalDeviceResult = SelectPhysicalDevice(impl->instance_.Get(), impl->surface_);
+    auto physicalDeviceResult = SelectPhysicalDevice(impl->instance_.Get(), impl->surface_, adapter);
     if (physicalDeviceResult.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
             physicalDeviceResult.GetError(), std::string(physicalDeviceResult.GetMessage()));
@@ -707,6 +759,9 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("BeginFrame"));
+    }
 
     auto& swapchain = *impl_->swapchain_;
 
@@ -728,6 +783,7 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
         // Wait for device to be idle before destroying old swapchain.
         const VkResult waitIdleResult = vkDeviceWaitIdle(impl_->device_);
         if (waitIdleResult != VK_SUCCESS) {
+            impl_->RecordVkFailure("vkDeviceWaitIdle", waitIdleResult);
             return Result<void>::Err(VkResultToErrorCode(waitIdleResult),
                                      BuildVkErrorMessage("vkDeviceWaitIdle", waitIdleResult));
         }
@@ -753,6 +809,7 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
     const VkResult waitResult =
         vkWaitForFences(impl_->device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
     if (waitResult != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkWaitForFences", waitResult);
         return Result<void>::Err(VkResultToErrorCode(waitResult),
                                  BuildVkErrorMessage("vkWaitForFences", waitResult));
     }
@@ -763,6 +820,10 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
         swapchain.AcquireNextImage(frameData.imageAvailableSemaphore, VK_NULL_HANDLE);
 
     if (acquireResult.IsErr()) {
+        if (acquireResult.GetError() == ErrorCode::DeviceLost) {
+            impl_->RecordDeviceLost("VulkanDevice::BeginFrame: swapchain image acquire reported "
+                                    "device lost");
+        }
         // Swapchain out of date — flag for recreation next frame.
         if (swapchain.NeedsRecreation()) {
             impl_->RequestSwapchainRecreationFromCurrentExtent();
@@ -863,6 +924,7 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
     const VkResult submitResult =
         vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
     if (submitResult != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkQueueSubmit2", submitResult);
         impl_->frameInProgress_ = false;
         impl_->currentCommandList_.reset();
         DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame submit failed: %s",
@@ -884,6 +946,9 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
 
     auto presentResult = impl_->swapchain_->Present(impl_->presentQueue_, renderFinishedSem);
     if (presentResult.IsErr()) {
+        if (presentResult.GetError() == ErrorCode::DeviceLost) {
+            impl_->RecordDeviceLost("VulkanDevice::AbortFrame: present reported device lost");
+        }
         if (impl_->swapchain_->NeedsRecreation()) {
             impl_->RequestSwapchainRecreationFromCurrentExtent();
         }
@@ -908,6 +973,10 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
 auto VulkanDevice::ClearAndPresent(const ClearColor& color) -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("ClearAndPresent"));
     }
 
     auto cmdListResult = BeginCommandList();
@@ -959,6 +1028,10 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("SubmitAndPresent"));
+    }
 
     // Verify the command list is the one created by BeginCommandList for the current frame.
     if (!impl_->currentCommandList_ || &cmdList != impl_->currentCommandList_.get()) {
@@ -1001,6 +1074,7 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     const VkResult submitResult =
         vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
     if (submitResult != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkQueueSubmit2", submitResult);
         impl_->frameInProgress_ = false;
         impl_->currentCommandList_.reset();
         auto fenceRecoveryResult = RecreateFrameFenceSignaled(impl_->device_, frameData);
@@ -1024,6 +1098,10 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     // Present.
     auto presentResult = impl_->swapchain_->Present(impl_->presentQueue_, renderFinishedSem);
     if (presentResult.IsErr()) {
+        if (presentResult.GetError() == ErrorCode::DeviceLost) {
+            impl_->RecordDeviceLost(
+                "VulkanDevice::SubmitAndPresent: present reported device lost");
+        }
         if (impl_->swapchain_->NeedsRecreation()) {
             impl_->RequestSwapchainRecreationFromCurrentExtent();
         }
@@ -1040,7 +1118,8 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
 
 void VulkanDevice::WaitIdle() noexcept {
     if (impl_ && impl_->device_ != VK_NULL_HANDLE) {
-        vkDeviceWaitIdle(impl_->device_);
+        const VkResult waitResult = vkDeviceWaitIdle(impl_->device_);
+        impl_->RecordVkFailure("vkDeviceWaitIdle", waitResult);
         impl_->gpuIdle_ = true;
         impl_->FlushAllRetiredObjects();
     }
@@ -1064,6 +1143,10 @@ auto VulkanDevice::GetSwapchain() const -> Result<std::reference_wrapper<const R
         return Result<std::reference_wrapper<const RHISwapchain>>::Err(ErrorCode::Unknown,
                                                                        "Swapchain not available");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<std::reference_wrapper<const RHISwapchain>>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetSwapchain"));
+    }
     return Result<std::reference_wrapper<const RHISwapchain>>::Ok(std::cref(*impl_->rhiSwapchain_));
 }
 
@@ -1072,6 +1155,10 @@ auto VulkanDevice::GetSwapchain() const -> Result<std::reference_wrapper<const R
 auto VulkanDevice::GetFrameResourceContext() const -> Result<FrameResourceContext> {
     if (!impl_) {
         return Result<FrameResourceContext>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<FrameResourceContext>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetFrameResourceContext"));
     }
     if (!impl_->frameInProgress_) {
         return Result<FrameResourceContext>::Err(
@@ -1092,6 +1179,10 @@ auto VulkanDevice::BeginCommandList() -> Result<RHICommandList*> {
     if (!impl_ || !impl_->swapchain_) {
         return Result<RHICommandList*>::Err(ErrorCode::Unknown, "Device not initialized");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<RHICommandList*>::Err(ErrorCode::DeviceLost,
+                                            impl_->DeviceLostMessage("BeginCommandList"));
+    }
 
     auto& swapchain = *impl_->swapchain_;
     auto& frameData = swapchain.GetCurrentFrame();
@@ -1099,6 +1190,7 @@ auto VulkanDevice::BeginCommandList() -> Result<RHICommandList*> {
     // Reset the command pool for this frame's command buffer.
     VkResult result = vkResetCommandPool(impl_->device_, frameData.commandPool, 0);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkResetCommandPool", result);
         return Result<RHICommandList*>::Err(VkResultToErrorCode(result),
                                             BuildVkErrorMessage("vkResetCommandPool", result));
     }
@@ -1138,6 +1230,10 @@ VkFormat VulkanDevice::GetSwapchainFormat() const noexcept {
 auto VulkanDevice::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<BufferHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
+                                         impl_->DeviceLostMessage("CreateBuffer"));
     }
 
     auto bufferResult = VulkanBuffer::Create(impl_->gpuAllocator_, impl_->device_, desc);
@@ -1194,6 +1290,10 @@ auto VulkanDevice::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapp
         return Result<std::reference_wrapper<VulkanBuffer>>::Err(ErrorCode::InvalidData,
                                                                  "Invalid buffer handle");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<std::reference_wrapper<VulkanBuffer>>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetBuffer"));
+    }
     if (handle.index >= impl_->buffers_.size()) {
         return Result<std::reference_wrapper<VulkanBuffer>>::Err(
             ErrorCode::InvalidData, "Buffer handle index is out of range");
@@ -1212,6 +1312,10 @@ auto VulkanDevice::GetBuffer(BufferHandle handle) -> Result<std::reference_wrapp
 auto VulkanDevice::CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<ShaderHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<ShaderHandle>::Err(ErrorCode::DeviceLost,
+                                         impl_->DeviceLostMessage("CreateShaderModule"));
     }
 
     // Validate descriptor.
@@ -1275,6 +1379,10 @@ auto VulkanDevice::GetShaderModule(ShaderHandle handle)
         return Result<std::reference_wrapper<VulkanShaderModule>>::Err(ErrorCode::InvalidData,
                                                                        "Invalid shader handle");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetShaderModule"));
+    }
     if (handle.index >= impl_->shaders_.size()) {
         return Result<std::reference_wrapper<VulkanShaderModule>>::Err(
             ErrorCode::InvalidData, "Shader handle index is out of range");
@@ -1292,6 +1400,10 @@ auto VulkanDevice::GetShaderModule(ShaderHandle handle)
 auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<PipelineHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
+                                           impl_->DeviceLostMessage("CreatePipelineLayout"));
     }
 
     // Validate push constant ranges.
@@ -1395,6 +1507,10 @@ auto VulkanDevice::GetPipelineLayout(PipelineHandle handle)
         return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
             ErrorCode::InvalidData, "Invalid pipeline layout handle");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetPipelineLayout"));
+    }
     if (handle.index >= impl_->pipelineLayouts_.size()) {
         return Result<std::reference_wrapper<VulkanPipelineLayout>>::Err(
             ErrorCode::InvalidData, "Pipeline layout handle index is out of range");
@@ -1413,6 +1529,10 @@ auto VulkanDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     -> Result<PipelineHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<PipelineHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
+                                           impl_->DeviceLostMessage("CreateGraphicsPipeline"));
     }
 
     // Validate descriptor.
@@ -1541,6 +1661,10 @@ auto VulkanDevice::GetGraphicsPipeline(PipelineHandle handle)
         return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
             ErrorCode::InvalidData, "Invalid graphics pipeline handle");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetGraphicsPipeline"));
+    }
     if (handle.index >= impl_->pipelines_.size()) {
         return Result<std::reference_wrapper<VulkanGraphicsPipeline>>::Err(
             ErrorCode::InvalidData, "Graphics pipeline handle index is out of range");
@@ -1558,6 +1682,10 @@ auto VulkanDevice::GetGraphicsPipeline(PipelineHandle handle)
 auto VulkanDevice::GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> {
     if (!impl_ || !handle.IsValid()) {
         return Result<BufferInfo>::Err(ErrorCode::InvalidData, "GetBufferInfo: invalid handle");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<BufferInfo>::Err(ErrorCode::DeviceLost,
+                                       impl_->DeviceLostMessage("GetBufferInfo"));
     }
     if (handle.index >= impl_->buffers_.size()) {
         return Result<BufferInfo>::Err(ErrorCode::InvalidData,
@@ -1579,6 +1707,9 @@ auto VulkanDevice::WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                std::span<const std::byte> data) -> Result<void> {
     if (!impl_ || !handle.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: invalid handle");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("WriteBuffer"));
     }
     if (handle.index >= impl_->buffers_.size()) {
         return Result<void>::Err(ErrorCode::InvalidData, "WriteBuffer: handle index out of range");
@@ -1624,6 +1755,9 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
                               std::uint64_t dstOffset, std::uint64_t size) -> Result<void> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("CopyBuffer"));
     }
 
     if (size == 0) {
@@ -1683,6 +1817,7 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
     VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
     VkResult result = vkAllocateCommandBuffers(impl_->device_, &allocInfo, &cmdBuf);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkAllocateCommandBuffers", result);
         return Result<void>::Err(
             VkResultToErrorCode(result),
             BuildVkErrorMessage("vkAllocateCommandBuffers (CopyBuffer)", result));
@@ -1702,6 +1837,7 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
 
     result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkBeginCommandBuffer", result);
         freeCommandBuffer();
         return Result<void>::Err(VkResultToErrorCode(result),
                                  BuildVkErrorMessage("vkBeginCommandBuffer (CopyBuffer)", result));
@@ -1716,6 +1852,7 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
 
     result = vkEndCommandBuffer(cmdBuf);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkEndCommandBuffer", result);
         freeCommandBuffer();
         return Result<void>::Err(VkResultToErrorCode(result),
                                  BuildVkErrorMessage("vkEndCommandBuffer (CopyBuffer)", result));
@@ -1733,6 +1870,7 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
 
     result = vkResetFences(impl_->device_, 1, &impl_->transientFence_);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkResetFences", result);
         freeCommandBuffer();
         return Result<void>::Err(VkResultToErrorCode(result),
                                  BuildVkErrorMessage("vkResetFences (CopyBuffer)", result));
@@ -1740,6 +1878,7 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
 
     result = vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, impl_->transientFence_);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkQueueSubmit2", result);
         freeCommandBuffer();
         return Result<void>::Err(VkResultToErrorCode(result),
                                  BuildVkErrorMessage("vkQueueSubmit2 (CopyBuffer)", result));
@@ -1747,6 +1886,7 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
 
     result = vkWaitForFences(impl_->device_, 1, &impl_->transientFence_, VK_TRUE, UINT64_MAX);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkWaitForFences", result);
         freeCommandBuffer();
         return Result<void>::Err(VkResultToErrorCode(result),
                                  BuildVkErrorMessage("vkWaitForFences (CopyBuffer)", result));
@@ -1764,6 +1904,10 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                        const BufferTextureCopyRegion& region) -> Result<void> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("CopyBufferToTexture"));
     }
 
     // Validate region.
@@ -1851,6 +1995,7 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
     VkResult result = vkAllocateCommandBuffers(impl_->device_, &allocInfo, &cmdBuf);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkAllocateCommandBuffers", result);
         return Result<void>::Err(
             VkResultToErrorCode(result),
             BuildVkErrorMessage("vkAllocateCommandBuffers (CopyBufferToTexture)", result));
@@ -1870,6 +2015,7 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkBeginCommandBuffer", result);
         freeCommandBuffer();
         return Result<void>::Err(
             VkResultToErrorCode(result),
@@ -1930,6 +2076,7 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     result = vkEndCommandBuffer(cmdBuf);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkEndCommandBuffer", result);
         freeCommandBuffer();
         return Result<void>::Err(
             VkResultToErrorCode(result),
@@ -1948,6 +2095,7 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     result = vkResetFences(impl_->device_, 1, &impl_->transientFence_);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkResetFences", result);
         freeCommandBuffer();
         return Result<void>::Err(
             VkResultToErrorCode(result),
@@ -1956,6 +2104,7 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     result = vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, impl_->transientFence_);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkQueueSubmit2", result);
         freeCommandBuffer();
         return Result<void>::Err(
             VkResultToErrorCode(result),
@@ -1964,6 +2113,7 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     result = vkWaitForFences(impl_->device_, 1, &impl_->transientFence_, VK_TRUE, UINT64_MAX);
     if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkWaitForFences", result);
         freeCommandBuffer();
         return Result<void>::Err(
             VkResultToErrorCode(result),
@@ -1981,6 +2131,10 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 auto VulkanDevice::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<TextureHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<TextureHandle>::Err(ErrorCode::DeviceLost,
+                                          impl_->DeviceLostMessage("CreateTexture"));
     }
 
     auto textureResult = VulkanTexture::Create(impl_->gpuAllocator_, impl_->device_, desc);
@@ -2038,6 +2192,10 @@ auto VulkanDevice::GetTextureInfo(TextureHandle handle) const -> Result<TextureI
     if (!impl_ || !handle.IsValid()) {
         return Result<TextureInfo>::Err(ErrorCode::InvalidData, "GetTextureInfo: invalid handle");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<TextureInfo>::Err(ErrorCode::DeviceLost,
+                                        impl_->DeviceLostMessage("GetTextureInfo"));
+    }
     if (handle.index >= impl_->textures_.size()) {
         return Result<TextureInfo>::Err(ErrorCode::InvalidData,
                                         "GetTextureInfo: handle index out of range");
@@ -2068,6 +2226,10 @@ auto VulkanDevice::GetTexture(TextureHandle handle)
         return Result<std::reference_wrapper<VulkanTexture>>::Err(ErrorCode::InvalidData,
                                                                   "Invalid texture handle");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<std::reference_wrapper<VulkanTexture>>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetTexture"));
+    }
     if (handle.index >= impl_->textures_.size()) {
         return Result<std::reference_wrapper<VulkanTexture>>::Err(
             ErrorCode::InvalidData, "Texture handle index is out of range");
@@ -2084,6 +2246,10 @@ auto VulkanDevice::GetTextureLayout(TextureHandle handle) const -> Result<VkImag
     if (!impl_ || !handle.IsValid()) {
         return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
                                           "GetTextureLayout: invalid handle");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<VkImageLayout>::Err(ErrorCode::DeviceLost,
+                                          impl_->DeviceLostMessage("GetTextureLayout"));
     }
     if (handle.index >= impl_->textures_.size()) {
         return Result<VkImageLayout>::Err(ErrorCode::InvalidData,
@@ -2114,6 +2280,10 @@ void VulkanDevice::SetTextureLayout(TextureHandle handle, VkImageLayout layout) 
 auto VulkanDevice::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<SamplerHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<SamplerHandle>::Err(ErrorCode::DeviceLost,
+                                          impl_->DeviceLostMessage("CreateSampler"));
     }
 
     auto samplerResult = VulkanSampler::Create(impl_->physicalDevice_, impl_->device_, desc);
@@ -2170,6 +2340,10 @@ auto VulkanDevice::GetSampler(SamplerHandle handle)
         return Result<std::reference_wrapper<VulkanSampler>>::Err(ErrorCode::InvalidData,
                                                                   "Invalid sampler handle");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<std::reference_wrapper<VulkanSampler>>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetSampler"));
+    }
     if (handle.index >= impl_->samplers_.size()) {
         return Result<std::reference_wrapper<VulkanSampler>>::Err(
             ErrorCode::InvalidData, "Sampler handle index is out of range");
@@ -2188,6 +2362,10 @@ auto VulkanDevice::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     -> Result<BindGroupLayoutHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<BindGroupLayoutHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<BindGroupLayoutHandle>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("CreateBindGroupLayout"));
     }
 
     auto layoutResult = VulkanDescriptorLayout::Create(impl_->device_, desc);
@@ -2242,6 +2420,10 @@ auto VulkanDevice::GetDescriptorLayout(BindGroupLayoutHandle handle)
         return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
             ErrorCode::InvalidData, "Invalid bind group layout handle");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("GetDescriptorLayout"));
+    }
     if (handle.index >= impl_->bindGroupLayouts_.size()) {
         return Result<std::reference_wrapper<VulkanDescriptorLayout>>::Err(
             ErrorCode::InvalidData, "Bind group layout handle index is out of range");
@@ -2260,6 +2442,10 @@ auto VulkanDevice::AllocateBindGroup(BindGroupLayoutHandle layout)
     -> Result<BindGroupHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<BindGroupHandle>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<BindGroupHandle>::Err(ErrorCode::DeviceLost,
+                                            impl_->DeviceLostMessage("AllocateBindGroup"));
     }
 
     // Validate layout handle.
@@ -2334,6 +2520,10 @@ auto VulkanDevice::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescript
         return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
                                             "Invalid bind group handle");
     }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<VkDescriptorSet>::Err(ErrorCode::DeviceLost,
+                                            impl_->DeviceLostMessage("GetDescriptorSet"));
+    }
     if (handle.index >= impl_->descriptorSets_.size()) {
         return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
                                             "Bind group handle index is out of range");
@@ -2352,6 +2542,10 @@ auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex,
     if (!impl_ || !bindGroup.IsValid()) {
         return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
                                             "SetBindGroup: invalid bind group handle");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<VkDescriptorSet>::Err(
+            ErrorCode::DeviceLost, impl_->DeviceLostMessage("ValidateBindGroupBinding"));
     }
     if (bindGroup.index >= impl_->descriptorSets_.size()) {
         return Result<VkDescriptorSet>::Err(
@@ -2403,6 +2597,10 @@ auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex,
 auto VulkanDevice::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("UpdateBindGroup"));
     }
 
     if (writes.empty()) {
@@ -2551,32 +2749,3 @@ auto VulkanDevice::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Re
 }
 
 } // namespace duct::rhi::vulkan
-
-// ── Factory function (in RHI namespace) ─────────────────────────
-
-namespace duct::rhi {
-
-auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
-    -> Result<std::unique_ptr<RHIDevice>> {
-
-    switch (config.preferredBackend) {
-    case Backend::Vulkan:
-        break;
-    case Backend::D3D12:
-        return Result<std::unique_ptr<RHIDevice>>::Err(
-            ErrorCode::InvalidData, "CreateRHIDevice: D3D12 backend is not implemented");
-    default:
-        return Result<std::unique_ptr<RHIDevice>>::Err(ErrorCode::InvalidData,
-                                                       "CreateRHIDevice: unknown RHI backend");
-    }
-
-    auto vulkanDevice = vulkan::VulkanDevice::Create(config, window);
-    if (vulkanDevice.IsErr()) {
-        return Result<std::unique_ptr<RHIDevice>>::Err(vulkanDevice.GetError(),
-                                                       std::string(vulkanDevice.GetMessage()));
-    }
-
-    return Result<std::unique_ptr<RHIDevice>>::Ok(std::move(vulkanDevice).Unwrap());
-}
-
-} // namespace duct::rhi

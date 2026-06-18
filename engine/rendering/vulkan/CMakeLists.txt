@@ -12,6 +12,8 @@ add_library(duct_rhi_vulkan STATIC
     vk_descriptor.cpp
     vk_descriptor_pool_manager.h
     vk_descriptor_pool_manager.cpp
+    vk_factory.h
+    vk_factory.cpp
     vk_frame.h
     vk_frame.cpp
     vk_gpu_allocator.h
@@ -73,6 +75,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_descriptor.cpp
     vk_descriptor_pool_manager.h
     vk_descriptor_pool_manager.cpp
+    vk_factory.h
+    vk_factory.cpp
     vk_frame.h
     vk_frame.cpp
     vk_gpu_allocator.h

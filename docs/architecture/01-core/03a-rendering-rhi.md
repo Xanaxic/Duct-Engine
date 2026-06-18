@@ -5,7 +5,7 @@ title: Rendering RHI
 status: v0
 path: engine/rendering/rhi/
 group: renderer
-cmake_targets: [duct_rhi, duct_rhi_vulkan, duct_frame_graph]
+cmake_targets: [duct_rhi, duct_rhi_vulkan, duct_rhi_dispatch, duct_frame_graph]
 depends_on: [core, platform]
 standards:
   layer-discipline: implements
@@ -21,10 +21,14 @@ standards:
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 当前实现补充（2026-05-10）：公共 RHI API 与 Vulkan backend 已拆为两个 CMake target。
-> `duct_rhi` 只编译 backend-neutral API/helper；`duct_rhi_vulkan` 编译
-> `engine/rendering/vulkan/vk_*` 并定义 `rhi::CreateRHIDevice(config, window)`。
-> 只有 application 和创建真实设备的 GPU/window integration tests 需要链接 `duct_rhi_vulkan`。
+> 当前实现补充（2026-06-18）：公共 RHI contract、Vulkan backend 与公共工厂 dispatch
+> 已拆为三个 CMake target。`duct_rhi` 只编译 backend-neutral API/helper；`duct_rhi_vulkan`
+> 编译 `engine/rendering/vulkan/vk_*` 并暴露 `CreateVulkanDevice` /
+> `EnumerateVulkanAdapters` / `VulkanAdapterSupportsPresentation` 具名入口；
+> `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
+> `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
+> integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链
+> `duct_rhi_vulkan`。
 
 > 现代化边界（2026-06-02）：本文保留 L2a 的 RHI/Frame Graph 总览，但 descriptor/bindless、pipeline
 > cache、GPU memory、frame-resource sync 的细化合约分别以 `03e-descriptor-bindless.md`、
@@ -47,7 +51,7 @@ standards:
 | 范围 | 当前 v0 | 计划合约来源 |
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
-| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile` 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device，选择 D3D12 必须返回显式 unsupported 错误。 | 本文 RHI 章节 / D3D12 spike plan |
+| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device，公共工厂定义在 `duct_rhi_dispatch`，选择 D3D12 必须返回显式 unsupported/disabled 错误。 | 本文 RHI 章节 / D3D12 spike plan |
 | FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
@@ -152,9 +156,26 @@ standards:
 
 #### 1.6 Backend Feature Profile 与 Shader Bytecode Contract
 - **当前 v0**：
-    - `RHIConfig::preferredBackend` 选择要创建的 backend。当前 `Backend::Vulkan` 可创建真实
-      device；`Backend::D3D12` 是公共 contract 占位，必须返回显式 unsupported 错误，禁止
-      silent fallback 到 Vulkan。
+    - `EnumerateAdapters(Backend)` 提供 window-independent adapter 枚举；`AdapterInfo` 只含
+      backend-neutral 字段（backend、runtime ordinal、vendor/device id、非持久 UUID/LUID bytes、
+      adapter type、dedicated memory、required feature support、`maxTexture2DDimension` 等），
+      不暴露 `VkPhysicalDevice`、`IDXGIAdapter*` 或可序列化持久身份。
+    - `AdapterSupportsPresentation(adapter, window)` 是 adapter × window 的独立查询；presentation
+      能力不写进 adapter 枚举结果。
+    - 规范 present-capable device 创建入口是
+      `CreateRHIDevice(config, adapter, window)`；兼容入口 `CreateRHIDevice(config, window)`
+      只按 `config.preferredBackend` 枚举 adapter、过滤 required features/presentation、用默认策略
+      选择 adapter 后委托规范入口。禁止在 config 里持久化 adapter ordinal。
+    - `RHIConfig::preferredBackend` 选择兼容入口要枚举的 backend。当前 `Backend::Vulkan` 可创建
+      真实 device；`Backend::D3D12` 是公共 contract 占位，必须返回显式 unsupported/disabled
+      错误，禁止 silent fallback 到 Vulkan。
+    - 默认 adapter 选择策略是 backend-neutral 纯函数：adapter type rank（discrete > integrated >
+      virtual > software/other）+ `maxTexture2DDimension / 1024` 作为主评分，再用 dedicated memory
+      和 runtime ordinal 作 deterministic tie-break。主评分保持与旧 Vulkan 选择逻辑等价；旧逻辑在
+      同分时未定义，本策略有意固定。
+    - `RHIDevice` 暴露 backend-neutral device-lost seam：`IsDeviceLost()`、
+      `RegisterDeviceLostObserver(callback)`、`UnregisterDeviceLostObserver(id)`。观察者按注册顺序
+      snapshot 通知，每个 observer 只通知一次；lost 后注册会立即收到保存的 `DeviceLostInfo`。
     - `RHIDevice::GetFeatureProfile()` 返回 public RHI 已暴露并由当前 backend 实际实现的 backend、
       push constant/root constant 上限、bind group 数量上限以及 combined-image-sampler /
       bindless / dedicated copy queue 支持位。
@@ -165,7 +186,9 @@ standards:
     - `ShaderModuleDesc` 包含 `format`、`bytecode`、`entryPoint` 和 debug name。Vulkan backend 只接受 `ShaderBytecodeFormat::Spirv`；`ShaderBytecodeFormat::Dxil` 是 D3D12 backend 的显式未来输入。
 - **约束**：
     - backend 不支持的 shader bytecode format 必须返回显式错误；禁止 silent fallback 到其他格式或默认 shader。
-    - public RHI 不暴露 Vk/D3D12 native shader module、descriptor heap 或 root signature 对象。
+    - public RHI 不暴露 Vk/D3D12 native adapter、shader module、descriptor heap 或 root signature 对象。
+    - `duct_rhi` 只声明 public factory / adapter seam；定义必须在 `duct_rhi_dispatch`。具体 backend
+      只暴露具名工厂，不能重新定义 `rhi::CreateRHIDevice`。
     - D3D12 backend 未实现前，不得把 `Backend::D3D12` 写成可运行 backend。
 
 #### 1.6 管线状态对象 (PSO)
@@ -455,7 +478,13 @@ Duct Engine 的长期目标是使用 **Vulkan Memory Allocator (VMA)** 进行显
 
 > **按照 error-policy.md 规范，资源创建、编译、映射等可能失败的操作返回 `Result<T>`。设备状态查询保留原始返回类型。**
 >
-> 当前实现状态（Phase 1 Texture/BindGroup 完成）：RHI 公共 API 已采用 handle-based 资源模型，包含 `BufferHandle`、`TextureHandle`、`SamplerHandle`、`ShaderHandle`、`PipelineHandle`、`BindGroupLayoutHandle`、`BindGroupHandle`。设备创建入口为 `CreateRHIDevice(config, window) -> Result<std::unique_ptr<RHIDevice>>`。Texture2D/Sampler/BindGroup v0 的 Vulkan 后端已完整实现：`CopyBufferToTexture`、`UploadTexture2D`、`CreateBindGroupLayout`/`AllocateBindGroup`/`UpdateBindGroup`/`SetBindGroup`。下方片段保留为长期目标接口草案。
+> 当前实现状态（Phase 1 Texture/BindGroup + backend-selection seam 完成）：RHI 公共 API 已采用
+> handle-based 资源模型，包含 `BufferHandle`、`TextureHandle`、`SamplerHandle`、`ShaderHandle`、
+> `PipelineHandle`、`BindGroupLayoutHandle`、`BindGroupHandle`。present-capable 规范设备创建入口为
+> `CreateRHIDevice(config, adapter, window) -> Result<std::unique_ptr<RHIDevice>>`；兼容入口
+> `CreateRHIDevice(config, window)` 内部枚举/选择 adapter 后委托规范入口。Texture2D/Sampler/BindGroup
+> v0 的 Vulkan 后端已完整实现：`CopyBufferToTexture`、`UploadTexture2D`、
+> `CreateBindGroupLayout`/`AllocateBindGroup`/`UpdateBindGroup`/`SetBindGroup`。下方片段保留为长期目标接口草案。
 
 ```cpp
 namespace duct::rhi {
@@ -587,6 +616,8 @@ public:
 | 决策 | 理由 |
 |------|------|
 | **Backend-neutral RHI + Vulkan 1.3 first backend** | 保持上层 API 可接 D3D12，同时当前 Vulkan backend 继续使用 Dynamic Rendering 简化 RenderPass/Framebuffer 管理。 |
+| **Named backend factory + neutral dispatch** | `duct_rhi` 保持纯 contract，具体 backend 暴露具名工厂；`duct_rhi_dispatch` 唯一定义 public factory/adapter seam，避免静态链接下多个 backend 重复定义 `CreateRHIDevice`、反向依赖或 static-init 注册表。 |
+| **Adapter-explicit present-capable creation** | `EnumerateAdapters` 与 window 解耦，presentation 作为 adapter/window 查询，规范创建吃选定 `AdapterInfo`；这保留未来持久 Instance、Backend::Auto、多 GPU 与 headless 工厂的追加空间，不把 runtime ordinal 写入 config/资产。 |
 | **Bindless Textures** | 消除每物体绑定开销，简化 Shader 编写. |
 | **Frame Graph** | 自动化资源管理与同步，降低复杂管线维护难度. |
 | **Timeline Semaphores** | 统一同步模型，支持跨队列 and CPU/GPU 灵活同步. |

@@ -5,8 +5,12 @@
 #include "engine/rendering/rhi/rhi_depth_format.h"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstring>
 #include <set>
 #include <string>
+#include <utility>
 
 namespace duct::rhi::vulkan {
 
@@ -25,6 +29,28 @@ auto ProbeDepthAttachmentSupport(VkPhysicalDevice device, Format format) noexcep
 } // namespace detail
 
 namespace {
+
+[[nodiscard]] auto MapAdapterType(VkPhysicalDeviceType type) noexcept -> AdapterType {
+    switch (type) {
+    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+        return AdapterType::DiscreteGpu;
+    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+        return AdapterType::IntegratedGpu;
+    case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+        return AdapterType::VirtualGpu;
+    case VK_PHYSICAL_DEVICE_TYPE_CPU:
+        return AdapterType::Software;
+    case VK_PHYSICAL_DEVICE_TYPE_OTHER:
+    default:
+        return AdapterType::Other;
+    }
+}
+
+template <std::size_t Size>
+[[nodiscard]] auto HasAnyNonZeroByte(const std::array<std::byte, Size>& bytes) noexcept -> bool {
+    return std::any_of(bytes.begin(), bytes.end(),
+                       [](std::byte value) noexcept { return value != std::byte{}; });
+}
 
 // Score a physical device. Higher = better.
 [[nodiscard]] auto ScorePhysicalDevice(const VkPhysicalDeviceProperties& props) -> int {
@@ -60,6 +86,21 @@ namespace {
     }
 
     return required.empty();
+}
+
+[[nodiscard]] auto FindGraphicsQueueFamily(VkPhysicalDevice device) -> std::optional<std::uint32_t> {
+    std::uint32_t queueFamilyCount = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, nullptr);
+
+    std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
+    vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, queueFamilies.data());
+
+    for (std::uint32_t i = 0; i < queueFamilyCount; ++i) {
+        if (queueFamilies[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+            return i;
+        }
+    }
+    return std::nullopt;
 }
 
 // Find queue families for the given physical device and surface.
@@ -112,156 +153,295 @@ namespace {
     return features13;
 }
 
-} // namespace
+[[nodiscard]] auto GetDedicatedMemoryBytes(VkPhysicalDevice device) noexcept -> std::uint64_t {
+    VkPhysicalDeviceMemoryProperties memoryProperties{};
+    vkGetPhysicalDeviceMemoryProperties(device, &memoryProperties);
 
-// ── SelectPhysicalDevice ─────────────────────────────────────────
+    std::uint64_t dedicatedMemoryBytes = 0;
+    for (std::uint32_t i = 0; i < memoryProperties.memoryHeapCount; ++i) {
+        if ((memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0) {
+            dedicatedMemoryBytes += memoryProperties.memoryHeaps[i].size;
+        }
+    }
+    return dedicatedMemoryBytes;
+}
 
-auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<PhysicalDeviceInfo> {
+[[nodiscard]] auto SupportsRequiredDeviceFeatures(VkPhysicalDevice device,
+                                                  const VkPhysicalDeviceProperties& props)
+    -> bool {
+    if (props.apiVersion < VK_API_VERSION_1_3) {
+        return false;
+    }
 
+    const std::vector<const char*> requiredExtensions = {
+        VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+    };
+    if (!CheckDeviceExtensions(device, requiredExtensions)) {
+        return false;
+    }
+
+    if (!FindGraphicsQueueFamily(device).has_value()) {
+        return false;
+    }
+
+    const VkPhysicalDeviceVulkan13Features features13 = GetVulkan13Features(device);
+    return features13.dynamicRendering == VK_TRUE && features13.synchronization2 == VK_TRUE;
+}
+
+[[nodiscard]] auto BuildAdapterInfo(VkPhysicalDevice device, std::uint32_t ordinal)
+    -> AdapterInfo {
+    VkPhysicalDeviceProperties2 props2{};
+    props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+
+    VkPhysicalDeviceIDProperties idProperties{};
+    idProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
+    props2.pNext = &idProperties;
+
+    vkGetPhysicalDeviceProperties2(device, &props2);
+    const VkPhysicalDeviceProperties& props = props2.properties;
+
+    AdapterInfo adapter{};
+    adapter.name = props.deviceName;
+    adapter.dedicatedMemoryBytes = GetDedicatedMemoryBytes(device);
+    adapter.runtimeOrdinal = ordinal;
+    adapter.maxTexture2DDimension = props.limits.maxImageDimension2D;
+    adapter.vendorId = props.vendorID;
+    adapter.deviceId = props.deviceID;
+    adapter.backend = Backend::Vulkan;
+    adapter.type = MapAdapterType(props.deviceType);
+    adapter.supportsRequiredFeatures = SupportsRequiredDeviceFeatures(device, props);
+
+    std::memcpy(adapter.deviceUuid.data(), idProperties.deviceUUID, adapter.deviceUuid.size());
+    adapter.hasDeviceUuid = HasAnyNonZeroByte(adapter.deviceUuid);
+
+    if (idProperties.deviceLUIDValid == VK_TRUE) {
+        std::memcpy(adapter.adapterLuid.data(), idProperties.deviceLUID,
+                    adapter.adapterLuid.size());
+        adapter.hasAdapterLuid = HasAnyNonZeroByte(adapter.adapterLuid);
+    }
+
+    return adapter;
+}
+
+[[nodiscard]] auto AdapterIdentityMatches(const AdapterInfo& requested,
+                                          const AdapterInfo& candidate) noexcept -> bool {
+    if (requested.backend != Backend::Vulkan || candidate.backend != Backend::Vulkan) {
+        return false;
+    }
+    if (requested.hasAdapterLuid) {
+        return candidate.hasAdapterLuid && requested.adapterLuid == candidate.adapterLuid;
+    }
+    if (requested.hasDeviceUuid) {
+        return candidate.hasDeviceUuid && requested.deviceUuid == candidate.deviceUuid;
+    }
+    return requested.vendorId == candidate.vendorId && requested.deviceId == candidate.deviceId &&
+           requested.runtimeOrdinal == candidate.runtimeOrdinal;
+}
+
+auto EnumeratePhysicalDevices(VkInstance instance) -> Result<std::vector<VkPhysicalDevice>> {
     std::uint32_t deviceCount = 0;
     const VkResult enumResult = vkEnumeratePhysicalDevices(instance, &deviceCount, nullptr);
     if (enumResult != VK_SUCCESS) {
-        return Result<PhysicalDeviceInfo>::Err(
+        return Result<std::vector<VkPhysicalDevice>>::Err(
             VkResultToErrorCode(enumResult),
             BuildVkErrorMessage("vkEnumeratePhysicalDevices", enumResult));
     }
 
     if (deviceCount == 0) {
-        return Result<PhysicalDeviceInfo>::Err(ErrorCode::Unknown,
-                                               "No Vulkan-capable physical devices found");
+        return Result<std::vector<VkPhysicalDevice>>::Err(
+            ErrorCode::Unknown, "No Vulkan-capable physical devices found");
     }
 
     std::vector<VkPhysicalDevice> devices(deviceCount);
-    vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data());
+    const VkResult fillResult =
+        vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data());
+    if (fillResult != VK_SUCCESS) {
+        return Result<std::vector<VkPhysicalDevice>>::Err(
+            VkResultToErrorCode(fillResult),
+            BuildVkErrorMessage("vkEnumeratePhysicalDevices", fillResult));
+    }
+    return Result<std::vector<VkPhysicalDevice>>::Ok(std::move(devices));
+}
 
-    const std::vector<const char*> requiredExtensions = {
-        VK_KHR_SWAPCHAIN_EXTENSION_NAME,
-    };
+auto BuildPhysicalDeviceInfo(VkPhysicalDevice device, VkSurfaceKHR surface)
+    -> std::optional<PhysicalDeviceInfo> {
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(device, &props);
 
-    // Evaluate and score each device.
-    struct Candidate {
-        VkPhysicalDevice device = VK_NULL_HANDLE;
-        PhysicalDeviceInfo info;
-        int score = 0;
-    };
-
-    std::vector<Candidate> candidates;
-
-    for (const auto device : devices) {
-        VkPhysicalDeviceProperties props{};
-        vkGetPhysicalDeviceProperties(device, &props);
-
-        // Must support Vulkan 1.3.
-        if (props.apiVersion < VK_API_VERSION_1_3) {
-            DUCT_LOG_DEBUG(
-                log::Category{"Vulkan"},
-                "Device '%s' does not support Vulkan 1.3 (apiVersion=%d.%d.%d), skipping",
-                props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion),
-                VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion));
-            continue;
-        }
-
-        // Must support required device extensions.
-        if (!CheckDeviceExtensions(device, requiredExtensions)) {
-            DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-                           "Device '%s' does not support required extensions, skipping",
-                           props.deviceName);
-            continue;
-        }
-
-        // Must have graphics and present queue families.
-        auto queues = FindQueueFamilies(device, surface);
-        if (!queues.has_value()) {
-            DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-                           "Device '%s' does not have required queue families, skipping",
-                           props.deviceName);
-            continue;
-        }
-
-        PhysicalDeviceInfo info;
-        info.device = device;
-        info.properties = props;
-        vkGetPhysicalDeviceFeatures(device, &info.features);
-        info.features13 = GetVulkan13Features(device);
-        info.graphicsQueueFamily = queues->first;
-        info.presentQueueFamily = queues->second;
-        info.supportsSwapchain = true;
-
-        // Check for dynamic rendering (Vulkan 1.3 core, but verify).
-        info.supportsDynamicRendering = (info.features13.dynamicRendering == VK_TRUE);
-        info.supportsSynchronization2 = (info.features13.synchronization2 == VK_TRUE);
-
-        if (!info.supportsDynamicRendering || !info.supportsSynchronization2) {
-            DUCT_LOG_DEBUG(log::Category{"Vulkan"},
-                           "Device '%s' is missing dynamic rendering or synchronization2, skipping",
-                           props.deviceName);
-            continue;
-        }
-
-        // Select the preferred depth attachment format without gating color-only devices.
-        {
-            info.preferredDepthFormat = SelectDepthFormat([device](Format format) {
-                return detail::ProbeDepthAttachmentSupport(device, format);
-            });
-            if (info.preferredDepthFormat == Format::Undefined) {
-                DUCT_LOG_WARN(log::Category{"Vulkan"},
-                              "Device '%s' supports no preferred depth attachment format; "
-                              "color-only rendering remains available",
-                              props.deviceName);
-            }
-        }
-
-        // Check for optional dedicated queues.
-        {
-            std::uint32_t qfCount = 0;
-            vkGetPhysicalDeviceQueueFamilyProperties(device, &qfCount, nullptr);
-            std::vector<VkQueueFamilyProperties> queueFamilies(qfCount);
-            vkGetPhysicalDeviceQueueFamilyProperties(device, &qfCount, queueFamilies.data());
-
-            for (std::uint32_t i = 0; i < qfCount; ++i) {
-                if (i != info.graphicsQueueFamily && i != info.presentQueueFamily) {
-                    const auto& qf = queueFamilies[i];
-                    if ((qf.queueFlags & VK_QUEUE_COMPUTE_BIT) &&
-                        !(qf.queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
-                        info.hasDedicatedComputeQueue = true;
-                    }
-                    if ((qf.queueFlags & VK_QUEUE_TRANSFER_BIT) &&
-                        !(qf.queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
-                        !(qf.queueFlags & VK_QUEUE_COMPUTE_BIT)) {
-                        info.hasDedicatedTransferQueue = true;
-                    }
-                }
-            }
-        }
-
-        const int score = ScorePhysicalDevice(props);
-        candidates.push_back({device, info, score});
-
-        DUCT_LOG_INFO(
-            log::Category{"Vulkan"},
-            "Device candidate: '%s' (type=%d, VRAM approx=%d MB, dynamicRendering=%d, "
-            "preferredDepthFormat=%d, score=%d)",
-            props.deviceName, static_cast<int>(props.deviceType),
-            static_cast<int>(props.limits.maxImageDimension2D / 1024),
-            info.supportsDynamicRendering ? 1 : 0,
-            static_cast<int>(info.preferredDepthFormat), score);
+    if (!SupportsRequiredDeviceFeatures(device, props)) {
+        return std::nullopt;
     }
 
-    if (candidates.empty()) {
+    auto queues = FindQueueFamilies(device, surface);
+    if (!queues.has_value()) {
+        return std::nullopt;
+    }
+
+    PhysicalDeviceInfo info;
+    info.device = device;
+    info.properties = props;
+    vkGetPhysicalDeviceFeatures(device, &info.features);
+    info.features13 = GetVulkan13Features(device);
+    info.graphicsQueueFamily = queues->first;
+    info.presentQueueFamily = queues->second;
+    info.supportsSwapchain = true;
+    info.supportsDynamicRendering = (info.features13.dynamicRendering == VK_TRUE);
+    info.supportsSynchronization2 = (info.features13.synchronization2 == VK_TRUE);
+
+    info.preferredDepthFormat = SelectDepthFormat([device](Format format) {
+        return detail::ProbeDepthAttachmentSupport(device, format);
+    });
+    if (info.preferredDepthFormat == Format::Undefined) {
+        DUCT_LOG_WARN(log::Category{"Vulkan"},
+                      "Device '%s' supports no preferred depth attachment format; "
+                      "color-only rendering remains available",
+                      props.deviceName);
+    }
+
+    std::uint32_t qfCount = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(device, &qfCount, nullptr);
+    std::vector<VkQueueFamilyProperties> queueFamilies(qfCount);
+    vkGetPhysicalDeviceQueueFamilyProperties(device, &qfCount, queueFamilies.data());
+
+    for (std::uint32_t i = 0; i < qfCount; ++i) {
+        if (i != info.graphicsQueueFamily && i != info.presentQueueFamily) {
+            const auto& qf = queueFamilies[i];
+            if ((qf.queueFlags & VK_QUEUE_COMPUTE_BIT) &&
+                !(qf.queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
+                info.hasDedicatedComputeQueue = true;
+            }
+            if ((qf.queueFlags & VK_QUEUE_TRANSFER_BIT) &&
+                !(qf.queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
+                !(qf.queueFlags & VK_QUEUE_COMPUTE_BIT)) {
+                info.hasDedicatedTransferQueue = true;
+            }
+        }
+    }
+
+    return info;
+}
+
+} // namespace
+
+// ── SelectPhysicalDevice ─────────────────────────────────────────
+
+auto EnumeratePhysicalDeviceAdapters(VkInstance instance) -> Result<std::vector<AdapterInfo>> {
+    auto devicesResult = EnumeratePhysicalDevices(instance);
+    if (devicesResult.IsErr()) {
+        return Result<std::vector<AdapterInfo>>::Err(devicesResult.GetError(),
+                                                     std::string(devicesResult.GetMessage()));
+    }
+
+    const auto& devices = devicesResult.Unwrap();
+    std::vector<AdapterInfo> adapters;
+    adapters.reserve(devices.size());
+    for (std::uint32_t ordinal = 0; ordinal < devices.size(); ++ordinal) {
+        adapters.push_back(BuildAdapterInfo(devices[ordinal], ordinal));
+    }
+    return Result<std::vector<AdapterInfo>>::Ok(std::move(adapters));
+}
+
+auto PhysicalDeviceSupportsPresentation(VkInstance instance, VkSurfaceKHR surface,
+                                        const AdapterInfo& adapter) -> Result<bool> {
+    if (adapter.backend != Backend::Vulkan) {
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "Vulkan presentation query received a non-Vulkan adapter");
+    }
+
+    auto devicesResult = EnumeratePhysicalDevices(instance);
+    if (devicesResult.IsErr()) {
+        return Result<bool>::Err(devicesResult.GetError(),
+                                 std::string(devicesResult.GetMessage()));
+    }
+
+    const auto& devices = devicesResult.Unwrap();
+    for (std::uint32_t ordinal = 0; ordinal < devices.size(); ++ordinal) {
+        const AdapterInfo candidate = BuildAdapterInfo(devices[ordinal], ordinal);
+        if (!AdapterIdentityMatches(adapter, candidate)) {
+            continue;
+        }
+        if (!candidate.supportsRequiredFeatures) {
+            return Result<bool>::Ok(false);
+        }
+        return Result<bool>::Ok(FindQueueFamilies(devices[ordinal], surface).has_value());
+    }
+
+    return Result<bool>::Err(ErrorCode::InvalidData,
+                             "Vulkan presentation query could not find the selected adapter");
+}
+
+auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const AdapterInfo& adapter)
+    -> Result<PhysicalDeviceInfo> {
+    if (adapter.backend != Backend::Vulkan) {
+        return Result<PhysicalDeviceInfo>::Err(ErrorCode::InvalidData,
+                                               "Vulkan device creation received a non-Vulkan adapter");
+    }
+
+    auto devicesResult = EnumeratePhysicalDevices(instance);
+    if (devicesResult.IsErr()) {
+        return Result<PhysicalDeviceInfo>::Err(devicesResult.GetError(),
+                                               std::string(devicesResult.GetMessage()));
+    }
+
+    const auto& devices = devicesResult.Unwrap();
+    for (std::uint32_t ordinal = 0; ordinal < devices.size(); ++ordinal) {
+        const AdapterInfo candidate = BuildAdapterInfo(devices[ordinal], ordinal);
+        if (!AdapterIdentityMatches(adapter, candidate)) {
+            continue;
+        }
+
+        auto physicalInfo = BuildPhysicalDeviceInfo(devices[ordinal], surface);
+        if (!physicalInfo.has_value()) {
+            return Result<PhysicalDeviceInfo>::Err(
+                ErrorCode::InvalidData,
+                "Selected Vulkan adapter does not support required features or presentation");
+        }
+
+        const int score = ScorePhysicalDevice(physicalInfo->properties);
+        DUCT_LOG_INFO(log::Category{"Vulkan"},
+                      "Selected device: '%s' (score=%d, ordinal=%u)",
+                      physicalInfo->properties.deviceName, score, ordinal);
+        return Result<PhysicalDeviceInfo>::Ok(*physicalInfo);
+    }
+
+    return Result<PhysicalDeviceInfo>::Err(
+        ErrorCode::InvalidData,
+        "Selected Vulkan adapter was not found during device creation");
+}
+
+auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<PhysicalDeviceInfo> {
+    auto adaptersResult = EnumeratePhysicalDeviceAdapters(instance);
+    if (adaptersResult.IsErr()) {
+        return Result<PhysicalDeviceInfo>::Err(adaptersResult.GetError(),
+                                               std::string(adaptersResult.GetMessage()));
+    }
+
+    std::vector<AdapterInfo> presentCapableAdapters;
+    const auto& adapters = adaptersResult.Unwrap();
+    presentCapableAdapters.reserve(adapters.size());
+    for (const AdapterInfo& adapter : adapters) {
+        if (!adapter.supportsRequiredFeatures) {
+            continue;
+        }
+
+        auto presentResult = PhysicalDeviceSupportsPresentation(instance, surface, adapter);
+        if (presentResult.IsErr()) {
+            return Result<PhysicalDeviceInfo>::Err(presentResult.GetError(),
+                                                   std::string(presentResult.GetMessage()));
+        }
+        if (presentResult.Unwrap()) {
+            presentCapableAdapters.push_back(adapter);
+        }
+    }
+
+    auto selectedAdapter = SelectDefaultAdapter(presentCapableAdapters);
+    if (selectedAdapter.IsErr()) {
         return Result<PhysicalDeviceInfo>::Err(
             ErrorCode::Unknown,
             "No suitable Vulkan physical device found (Vulkan 1.3 + swapchain required)");
     }
 
-    // Select the highest-scoring device.
-    std::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
-
-    const auto& best = candidates.front();
-    DUCT_LOG_INFO(log::Category{"Vulkan"}, "Selected device: '%s' (score=%d)",
-                  best.info.properties.deviceName, best.score);
-
-    return Result<PhysicalDeviceInfo>::Ok(best.info);
+    return SelectPhysicalDevice(instance, surface, selectedAdapter.Unwrap());
 }
 
 } // namespace duct::rhi::vulkan

@@ -1,8 +1,10 @@
 #pragma once
 
+#include "rhi_adapter.h"
+#include "rhi_bind_group.h"
 #include "rhi_command_list.h"
 #include "rhi_config.h"
-#include "rhi_bind_group.h"
+#include "rhi_device_lost.h"
 #include "rhi_pipeline.h"
 #include "rhi_resource_desc.h"
 #include "rhi_shader.h"
@@ -60,6 +62,10 @@ class RHIDevice {
 
     [[nodiscard]] virtual Backend GetBackend() const noexcept = 0;
     [[nodiscard]] virtual auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& = 0;
+    [[nodiscard]] virtual bool IsDeviceLost() const noexcept = 0;
+    [[nodiscard]] virtual auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
+        -> Result<DeviceLostObserverId> = 0;
+    virtual void UnregisterDeviceLostObserver(DeviceLostObserverId id) noexcept = 0;
 
     // Device capability queries.
     // Returns the negotiated depth attachment format for this device, ordered by
@@ -168,8 +174,13 @@ class RHIDevice {
     [[nodiscard]] virtual auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void> = 0;
 };
 
-// Factory — creates a platform-appropriate device.
-// The Window reference provides the native surface handle.
+// Canonical present-capable factory. Adapter enumeration is window-independent;
+// presentation support is queried separately for the adapter/window pair.
+auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
+                     const platform::Window& window) -> Result<std::unique_ptr<RHIDevice>>;
+
+// Compatibility convenience: enumerate config.preferredBackend, select the default adapter for
+// this window, then delegate to the canonical adapter-explicit factory.
 auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
     -> Result<std::unique_ptr<RHIDevice>>;
 

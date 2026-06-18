@@ -433,7 +433,7 @@ flowchart TB
 | gpu-memory | L2 | GPU Memory | planned |  | [01-core/03g-gpu-memory.md](01-core/03g-gpu-memory.md) | core, rendering-rhi, gpu-feature-profile |
 | gpu-resource-bridge | L2 | GPU Resource Bridge | v0 | duct_gpu_bridge | [01-core/03b-gpu-resource-bridge.md](01-core/03b-gpu-resource-bridge.md) | core, rendering-rhi |
 | pipeline-cache | L2 | Pipeline Cache | planned |  | [01-core/03f-pipeline-cache.md](01-core/03f-pipeline-cache.md) | core, rendering-rhi, gpu-feature-profile |
-| rendering-rhi | L2 | Rendering RHI | v0 | duct_rhi, duct_rhi_vulkan, duct_frame_graph | [01-core/03a-rendering-rhi.md](01-core/03a-rendering-rhi.md) | core, platform |
+| rendering-rhi | L2 | Rendering RHI | v0 | duct_rhi, duct_rhi_vulkan, duct_rhi_dispatch, duct_frame_graph | [01-core/03a-rendering-rhi.md](01-core/03a-rendering-rhi.md) | core, platform |
 | ecs | L3 | ECS | v0 | duct_ecs | [01-core/04-ecs.md](01-core/04-ecs.md) | core |
 | ecs-command-buffer | L3 | ECS Command Buffer | v0 |  | [01-core/ecs-command-buffer.md](01-core/ecs-command-buffer.md) | ecs |
 | ecs-scheduler | L3 | ECS Scheduler | v0 |  | [01-core/ecs-scheduler.md](01-core/ecs-scheduler.md) | ecs, ecs-command-buffer |

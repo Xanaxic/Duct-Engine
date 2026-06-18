@@ -53,7 +53,8 @@ namespace detail {
 class VulkanDevice final : public RHIDevice {
   public:
     // Factory — creates instance, device, surface, and swapchain.
-    static auto Create(const RHIConfig& config, const platform::Window& window)
+    static auto Create(const RHIConfig& config, const AdapterInfo& adapter,
+                       const platform::Window& window)
         -> Result<std::unique_ptr<VulkanDevice>>;
 
     VulkanDevice() noexcept;
@@ -67,6 +68,10 @@ class VulkanDevice final : public RHIDevice {
     // ── RHIDevice overrides ──────────────────────────────────────
     [[nodiscard]] Backend GetBackend() const noexcept override;
     [[nodiscard]] auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& override;
+    [[nodiscard]] bool IsDeviceLost() const noexcept override;
+    [[nodiscard]] auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
+        -> Result<DeviceLostObserverId> override;
+    void UnregisterDeviceLostObserver(DeviceLostObserverId id) noexcept override;
     [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> Format override;
     [[nodiscard]] auto IsDepthFormatSupported(Format format) const noexcept -> bool override;
     auto BeginFrame() -> Result<void> override;

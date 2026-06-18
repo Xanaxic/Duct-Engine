@@ -1,0 +1,95 @@
+#include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/vulkan/vk_factory.h"
+
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace duct::rhi {
+
+namespace {
+
+[[nodiscard]] auto D3D12UnavailableMessage() noexcept -> const char* {
+#if defined(DUCT_RHI_D3D12_DISABLED)
+    return "D3D12 backend is disabled in this build";
+#else
+    return "D3D12 backend is not implemented in this build";
+#endif
+}
+
+} // namespace
+
+auto EnumerateAdapters(Backend backend) -> Result<std::vector<AdapterInfo>> {
+    switch (backend) {
+    case Backend::Vulkan:
+        return EnumerateVulkanAdapters();
+    case Backend::D3D12:
+        return Result<std::vector<AdapterInfo>>::Err(ErrorCode::InvalidData,
+                                                     D3D12UnavailableMessage());
+    }
+    return Result<std::vector<AdapterInfo>>::Err(ErrorCode::InvalidData,
+                                                 "EnumerateAdapters: unknown backend");
+}
+
+auto AdapterSupportsPresentation(const AdapterInfo& adapter, const platform::Window& window)
+    -> Result<bool> {
+    switch (adapter.backend) {
+    case Backend::Vulkan:
+        return VulkanAdapterSupportsPresentation(adapter, window);
+    case Backend::D3D12:
+        return Result<bool>::Err(ErrorCode::InvalidData, D3D12UnavailableMessage());
+    }
+    return Result<bool>::Err(ErrorCode::InvalidData,
+                             "AdapterSupportsPresentation: unknown backend");
+}
+
+auto CreateRHIDevice(const RHIConfig& config, const AdapterInfo& adapter,
+                     const platform::Window& window) -> Result<std::unique_ptr<RHIDevice>> {
+    switch (adapter.backend) {
+    case Backend::Vulkan:
+        return CreateVulkanDevice(config, adapter, window);
+    case Backend::D3D12:
+        return Result<std::unique_ptr<RHIDevice>>::Err(ErrorCode::InvalidData,
+                                                       D3D12UnavailableMessage());
+    }
+    return Result<std::unique_ptr<RHIDevice>>::Err(ErrorCode::InvalidData,
+                                                   "CreateRHIDevice: unknown backend");
+}
+
+auto CreateRHIDevice(const RHIConfig& config, const platform::Window& window)
+    -> Result<std::unique_ptr<RHIDevice>> {
+    auto adaptersResult = EnumerateAdapters(config.preferredBackend);
+    if (adaptersResult.IsErr()) {
+        return Result<std::unique_ptr<RHIDevice>>::Err(
+            adaptersResult.GetError(), std::string(adaptersResult.GetMessage()));
+    }
+
+    const auto& adapters = adaptersResult.Unwrap();
+    std::vector<AdapterInfo> presentCapableAdapters;
+    presentCapableAdapters.reserve(adapters.size());
+    for (const AdapterInfo& adapter : adapters) {
+        if (!adapter.supportsRequiredFeatures) {
+            continue;
+        }
+
+        auto presentResult = AdapterSupportsPresentation(adapter, window);
+        if (presentResult.IsErr()) {
+            return Result<std::unique_ptr<RHIDevice>>::Err(
+                presentResult.GetError(), std::string(presentResult.GetMessage()));
+        }
+        if (presentResult.Unwrap()) {
+            presentCapableAdapters.push_back(adapter);
+        }
+    }
+
+    auto selectedAdapter = SelectDefaultAdapter(presentCapableAdapters);
+    if (selectedAdapter.IsErr()) {
+        return Result<std::unique_ptr<RHIDevice>>::Err(
+            selectedAdapter.GetError(),
+            "CreateRHIDevice: no adapter supports the required features and presentation");
+    }
+
+    return CreateRHIDevice(config, selectedAdapter.Unwrap(), window);
+}
+
+} // namespace duct::rhi

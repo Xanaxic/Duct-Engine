@@ -1,5 +1,13 @@
+if(WIN32)
+    option(DUCT_RHI_ENABLE_D3D12 "Enable the Windows D3D12 RHI backend when available" ON)
+else()
+    set(DUCT_RHI_ENABLE_D3D12 OFF CACHE BOOL
+        "Enable the Windows D3D12 RHI backend when available" FORCE)
+endif()
+
 add_subdirectory(rhi)
 add_subdirectory(vulkan)
+add_subdirectory(rhi_dispatch)
 add_subdirectory(frame_graph)
 add_subdirectory(gpu_bridge)
 add_subdirectory(gpu_upload)

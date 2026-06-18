@@ -1,6 +1,6 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
-> 生成日期：2026-06-17
+> 生成日期：2026-06-18
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让维护者和 agent 一眼看清"现在到底有什么、什么是真的、什么仍只是设计"。
 > 与 `MAP.md`（给 AI 的依赖图）不同，本文件是人读的当前事实快照。
@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前仓库已有 **50,911 LOC / 377 个 engine `.h/.cpp` 文件**，`engine/` 下有 **23 个真实
+当前仓库已有 **52,431 LOC / 384 个 engine `.h/.cpp` 文件**，`engine/` 下有 **24 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、Project manifest seam、
@@ -75,7 +75,7 @@ L3  ECS/序列化
      🟡 ecs(1640)             🟢 serialization(2458)
 
 L2 渲染 RHI
-     🟢 rhi(1346)             🟢 vulkan backend(7605)
+     🟢 rhi(1648)             🟢 rhi-dispatch(95)      🟢 vulkan backend(8399)
      🟡 frame-graph(673)
 
 L1 核心地基
@@ -95,7 +95,7 @@ L0 平台
 | 模块 | 状态 | LOC | 测试入口 | 它真正做了什么 | 已知简化 / 需要改 |
 |------|------|----:|----------|----------------|-------------------|
 | **core** | 🟢 | 16201 | `unit/core` + `unit/math` + benchmarks | 数学库、Result/error、日志、VFS、CVar、`.ductproj` Project manifest parser、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive | fixed-step primitive 已有；`SimulationStep` 单例已落地；ProjectId/Project parser 是最小 seam，不含 project manager/template UI |
-| **rendering/vulkan** | 🟢 | 7605 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、swapchain、command list、pipeline、bind group 到 descriptor set 映射、buffer/texture、Sync2、backend-private GPU allocator boundary | descriptor pools 有上限增长和预算诊断；allocator 仍用 raw Vulkan allocation；上传仍多为同步 submit+wait；无 VMA / pipeline cache |
+| **rendering/vulkan** | 🟢 | 8399 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、swapchain、command list、pipeline、bind group 到 descriptor set 映射、buffer/texture、Sync2、backend-private GPU allocator boundary；暴露 backend-neutral 具名 Vulkan 工厂、adapter 枚举和 adapter/window presentation 查询 | descriptor pools 有上限增长和预算诊断；allocator 仍用 raw Vulkan allocation；上传仍多为同步 submit+wait；无 VMA / pipeline cache |
 | **resource** | 🟢 | 3729 | `unit/resource` | AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue、mesh/material/texture 资源 | 无热重载、无异步、无依赖卸载追踪 |
 | **application** | 🟢 | 3431 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership、`ApplicationDesc::projectPath`、项目 `/project` VFS mount | fixed-step loop 通过 `SimulationDomain` 驱动真实 `VelocityIntegrator` simulation system；project mode 使用项目内 engine config；服务 lifecycle 仍可继续硬化 |
 | **serialization** | 🟢 | 2458 | `unit/serialization` | BinaryWriter/Reader format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持 | 无 v1->v2 migration reader；新增 persisted 类型必须走 stable literal |
@@ -105,7 +105,8 @@ L0 平台
 | **platform** | 🟢 | 1430 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
 | **ecs** | 🟡 v0 | 1640 | `unit/ecs` | EnTT World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler、SimulationDomain | Scheduler 不并行；`duct_ecs` 不依赖 `duct_jobs`；simulation/render 双域已拆清（SimulationDomain + render scheduler 各自独立，共享 World） |
 | **jobs** | 🟡 v0 | 1317 | `unit/jobs` | enkiTS-backed JobSystem facade、job counters、ParallelFor、main-thread pinned jobs、显式 shutdown | ECS Scheduler/resource async 未接 worker execution |
-| **rhi** | 🟢 | 1346 | `unit/rendering` | 后端无关 RHI device/resource/handle/bind group/shader bytecode/feature-profile 接口；`RHIConfig::preferredBackend`、`Backend::D3D12` 与 `ShaderBytecodeFormat::Dxil` 已是公共 contract；BindGroup update/bind 执行 layout 合同校验 | 真实可运行 backend 仍只有 Vulkan；选择 D3D12 会显式失败，不 silent fallback；D3D12 backend/descriptor heap/root signature/swapchain 未实现；shader reflection 未接 |
+| **rhi** | 🟢 | 1648 | `unit/rendering` | 后端无关 RHI device/resource/handle/bind group/shader bytecode/feature-profile 接口；`RHIConfig::preferredBackend`、`Backend::D3D12` 与 `ShaderBytecodeFormat::Dxil` 已是公共 contract；新增 window-decoupled adapter 枚举/默认选择、adapter/window presentation 查询声明、显式 adapter 创建签名和多观察者 device-lost seam；BindGroup update/bind 执行 layout 合同校验 | 真实可运行 backend 仍只有 Vulkan；公共工厂定义已收口到 `duct_rhi_dispatch`；选择 D3D12 会显式失败，不 silent fallback；D3D12 backend/descriptor heap/root signature/swapchain 未实现；shader reflection 未接 |
+| **rhi-dispatch** | 🟢 | 95 | `unit/rendering` | 中立 dispatch target，唯一拥有 public `CreateRHIDevice` / `EnumerateAdapters` / `AdapterSupportsPresentation` 定义；当前分发到 Vulkan 具名工厂，D3D12 分支按构建选项返回显式 not implemented / disabled 错误 | Windows D3D12 backend target 尚未实现；dispatch 在静态链接下会成为未来多 backend 聚合点 |
 | **networking** | 🔵 | 547 | `unit/networking` | wire-scoped runtime id、PacketWriter/Reader 小端 codec、single-endpoint loopback transport、`PropertyHints::Replicated` | 无 socket、session、RPC、prediction、interest management；replication pilot 独立在 `duct_replication` |
 | **replication** | 🟡 pilot | 1662 | `unit/replication` + `integration/replication` | reflection-driven schema、announce identity reconciliation、full snapshot encode/decode、capture/apply pure functions、SimulationDomain system 壳、loopback Transform host→client e2e | N2 pilot，不是完整 multiplayer stack；无 delta、spawn/despawn、real transport/session、prediction、authority/security policy |
 | **post-processing** | 🟡 v0 | 389 | `unit/rendering` | Reinhard tonemap pass、ViewportColor/editor path 使用 | 无 bloom、SSAO、TAA |
@@ -164,9 +165,9 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**50,911 LOC**，**377** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**56,243 LOC**，**403** 个 `.h/.cpp` 文件。
-- `engine/` 静态库 target：**23** 个。
+- `engine/` 自写代码：**52,431 LOC**，**384** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**57,774 LOC**，**410** 个 `.h/.cpp` 文件。
+- `engine/` 静态库 target：**24** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。
 - 测试源码文件：**211** 个。
@@ -197,4 +198,4 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
    依赖 planned feature 时必须拆前置 foundation，不要假装已经实现。
 3. **下一阶段焦点**：优先关注第四部分的承重缺口；它们最可能阻塞后续 physics、gameplay、
    networking、editor 写回和 resource/rendering 扩展。
-4. **过期保护**：本文件是 2026-06-16 快照。代码改了就用第五部分命令重新核对，不要盲信旧数字。
+4. **过期保护**：本文件是 2026-06-18 快照。代码改了就用第五部分命令重新核对，不要盲信旧数字。

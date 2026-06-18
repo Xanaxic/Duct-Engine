@@ -71,6 +71,20 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return featureProfile_;
     }
 
+    [[nodiscard]] bool IsDeviceLost() const noexcept override {
+        return deviceLostObservers_.HasDeviceLost();
+    }
+
+    [[nodiscard]] auto RegisterDeviceLostObserver(
+        duct::rhi::DeviceLostObserverCallback callback)
+        -> duct::Result<duct::rhi::DeviceLostObserverId> override {
+        return deviceLostObservers_.Register(std::move(callback));
+    }
+
+    void UnregisterDeviceLostObserver(duct::rhi::DeviceLostObserverId id) noexcept override {
+        deviceLostObservers_.Unregister(id);
+    }
+
     [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> duct::rhi::Format override {
         return preferredDepthFormat_;
     }
@@ -590,6 +604,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     duct::rhi::Format preferredDepthFormat_ = duct::rhi::Format::D32_SFloat;
     std::vector<duct::rhi::Format> supportedDepthFormats_ = {duct::rhi::Format::D32_SFloat,
                                                              duct::rhi::Format::D16_UNorm};
+    duct::rhi::DeviceLostObserverRegistry deviceLostObservers_{};
     duct::rhi::RHIFeatureProfile featureProfile_{
         .backend = duct::rhi::Backend::Vulkan,
         .maxPushConstantBytes = 128,

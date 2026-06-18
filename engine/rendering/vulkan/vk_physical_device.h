@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_adapter.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <vulkan/vulkan.h>
@@ -55,5 +56,12 @@ namespace detail {
 // Preference: discrete GPU > integrated GPU > anything else.
 // Returns an error if no suitable device is found.
 auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface) -> Result<PhysicalDeviceInfo>;
+auto SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, const AdapterInfo& adapter)
+    -> Result<PhysicalDeviceInfo>;
+
+// Window-independent Vulkan adapter enumeration used by the public RHI adapter seam.
+auto EnumeratePhysicalDeviceAdapters(VkInstance instance) -> Result<std::vector<AdapterInfo>>;
+auto PhysicalDeviceSupportsPresentation(VkInstance instance, VkSurfaceKHR surface,
+                                        const AdapterInfo& adapter) -> Result<bool>;
 
 } // namespace duct::rhi::vulkan

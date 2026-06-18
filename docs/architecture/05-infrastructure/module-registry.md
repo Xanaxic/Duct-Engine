@@ -13,7 +13,7 @@
 | 5 | job-system | L1 | v0 | duct_jobs | core |
 | 6 | platform | L1 | v0 | duct_platform | core |
 | 7 | threading-model | L1 | v0 |  | core, foundation-lifetime, job-system |
-| 8 | rendering-rhi | L2 | v0 | duct_rhi, duct_rhi_vulkan, duct_frame_graph | core, platform |
+| 8 | rendering-rhi | L2 | v0 | duct_rhi, duct_rhi_vulkan, duct_rhi_dispatch, duct_frame_graph | core, platform |
 | 9 | gpu-feature-profile | L2 | v0 |  | rendering-rhi |
 | 10 | descriptor-bindless | L2 | planned |  | core, rendering-rhi, gpu-feature-profile |
 | 11 | frame-resources-sync | L2 | planned |  | core, rendering-rhi, gpu-feature-profile |
@@ -195,24 +195,25 @@
 - `duct_core` -> (none)
 - `duct_jobs` -> `duct_core`
 - `duct_platform` -> `duct_core`
-- `duct_gpu_bridge` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`
+- `duct_gpu_bridge` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_dispatch`, `duct_frame_graph`
 - `duct_rhi` -> `duct_core`, `duct_platform`
 - `duct_rhi_vulkan` -> `duct_core`, `duct_platform`
+- `duct_rhi_dispatch` -> `duct_core`, `duct_platform`
 - `duct_frame_graph` -> `duct_core`, `duct_platform`
 - `duct_ecs` -> `duct_core`
 - `duct_serialization` -> `duct_core`
-- `duct_gpu_upload` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_resource`
-- `duct_postprocess` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`
+- `duct_gpu_upload` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_resource`
+- `duct_postprocess` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_dispatch`, `duct_frame_graph`
 - `duct_resource` -> `duct_core`
 - `duct_scene` -> `duct_ecs`, `duct_serialization`, `duct_resource`
-- `duct_scene_renderer` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_jobs`, `duct_resource`, `duct_scene`
+- `duct_scene_renderer` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_jobs`, `duct_resource`, `duct_scene`
 - `duct_camera` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_serialization`
-- `duct_imgui_backend` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`, `duct_platform`
+- `duct_imgui_backend` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_platform`
 - `duct_editor_widgets` -> `duct_core`, `duct_imgui_backend`
 - `duct_editor_ui` -> `duct_core`, `duct_editor_widgets`
 - `duct_editor_framework` -> `duct_core`, `duct_editor_ui`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_camera`, `duct_serialization`
 - `duct_editor_panels` -> `duct_core`, `duct_camera`, `duct_editor_framework`, `duct_ecs`, `duct_scene`
-- `duct_application` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_jobs`, `duct_resource`, `duct_ecs`, `duct_scene`, `duct_camera`, `duct_scene_renderer`, `duct_postprocess`
+- `duct_application` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_jobs`, `duct_resource`, `duct_ecs`, `duct_scene`, `duct_camera`, `duct_scene_renderer`, `duct_postprocess`
 - `duct_editor_app` -> `duct_core`, `duct_application`, `duct_editor_panels`, `duct_imgui_backend`
 - `duct_networking` -> `duct_core`
 - `duct_replication` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_networking`
