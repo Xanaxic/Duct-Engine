@@ -2,6 +2,17 @@
 
 namespace duct::rhi::d3d12 {
 
+auto ResolveD3D12FrameSlotCount(std::uint32_t requested) -> Result<std::uint32_t> {
+    if (requested == 0) {
+        return Result<std::uint32_t>::Ok(1);
+    }
+    if (requested > kMaxD3D12FrameSlots) {
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData, "D3D12 maxFramesInFlight must be between 1 and 8 inclusive");
+    }
+    return Result<std::uint32_t>::Ok(requested);
+}
+
 void D3D12FrameFenceTracker::Reset(std::uint32_t framesInFlight) {
     slotFenceValues_.assign(framesInFlight == 0 ? 1u : framesInFlight, 0);
 }
@@ -24,8 +35,8 @@ auto D3D12FrameFenceTracker::PendingFenceValue(std::uint32_t frameSlot) const no
     return slotFenceValues_[frameSlot];
 }
 
-auto D3D12FrameFenceTracker::MarkSubmitted(std::uint32_t frameSlot,
-                                           std::uint64_t fenceValue) -> Result<void> {
+auto D3D12FrameFenceTracker::MarkSubmitted(std::uint32_t frameSlot, std::uint64_t fenceValue)
+    -> Result<void> {
     if (frameSlot >= slotFenceValues_.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 frame fence received an out-of-range frame slot");

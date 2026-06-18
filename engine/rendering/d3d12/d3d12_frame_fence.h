@@ -7,6 +7,10 @@
 
 namespace duct::rhi::d3d12 {
 
+inline constexpr std::uint32_t kMaxD3D12FrameSlots = 8;
+
+[[nodiscard]] auto ResolveD3D12FrameSlotCount(std::uint32_t requested) -> Result<std::uint32_t>;
+
 // Tracks the fence value associated with each CPU frame slot. A slot with value 0 has no
 // submitted GPU work and may be reused without waiting.
 class D3D12FrameFenceTracker {

@@ -53,4 +53,21 @@ TEST(D3D12FrameFenceTracker, RejectsOutOfRangeFrameSlot) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
+TEST(D3D12FrameSlotCount, NormalizesZeroAndAcceptsD3D12SwapchainLimit) {
+    auto zero = duct::rhi::d3d12::ResolveD3D12FrameSlotCount(0);
+    ASSERT_TRUE(zero.IsOk()) << zero.GetMessage();
+    EXPECT_EQ(zero.Unwrap(), 1u);
+
+    auto max = duct::rhi::d3d12::ResolveD3D12FrameSlotCount(8);
+    ASSERT_TRUE(max.IsOk()) << max.GetMessage();
+    EXPECT_EQ(max.Unwrap(), 8u);
+}
+
+TEST(D3D12FrameSlotCount, RejectsFrameSlotCountAboveD3D12SwapchainLimit) {
+    auto result = duct::rhi::d3d12::ResolveD3D12FrameSlotCount(9);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
 } // namespace

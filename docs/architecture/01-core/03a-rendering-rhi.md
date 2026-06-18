@@ -226,7 +226,9 @@ standards:
       因此 D3D12 clear-only profile 不得暴露 bind group、sampler 或 graphics pipeline 可执行能力。
       clear-present 使用 per-frame command allocator 与 per-frame fence slot：`ClearAndPresent`
       提交后 signal 并记录当前 frame slot 的 fence，下一次 `BeginFrame` 复用该 slot 时才等待；
-      `WaitIdle()`、resize 和 teardown 才执行全队列 flush，禁止每帧 present 后强制 `WaitForGpu()`。
+      `Present` 失败也保留已提交 slot fence 并推进 frame slot；`ID3D12GraphicsCommandList::Close`
+      失败会丢弃并重建 command list，避免复用不可再 reset 的对象；`WaitIdle()`、resize 和
+      teardown 才执行全队列 flush，禁止每帧 present 后强制 `WaitForGpu()`。
       SDL/Win32 HWND 提取保持 backend-private，public RHI / platform header 不暴露 SDL 或 HWND。
     - D3D12 debug mapping 已定义在 backend-private helper：`RHIConfig::enableValidation` 开启
       `ID3D12Debug` debug layer、DXGI debug `InfoQueue` 和 device `ID3D12InfoQueue`
