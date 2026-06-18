@@ -1,5 +1,7 @@
 #include "d3d12_shader.h"
 
+#include "d3d12_dxc_blob.h"
+
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -36,14 +38,6 @@ constexpr std::uint32_t kDxcPartDxil = 'D' | ('X' << 8) | ('I' << 16) | ('L' << 
     return std::string(buffer);
 }
 
-// Minimal DXC declarations keep this backend free of a compile/link dependency on
-// dxcapi.h or dxcompiler.lib while still using the official runtime COM interfaces.
-struct __declspec(uuid("8BA5FB08-5195-40e2-AC58-0D989C3A0102")) IDxcBlob
-    : public IUnknown {
-    virtual auto STDMETHODCALLTYPE GetBufferPointer() -> LPVOID = 0;
-    virtual auto STDMETHODCALLTYPE GetBufferSize() -> SIZE_T = 0;
-};
-
 struct __declspec(uuid("d2c21b26-8350-4bdc-976a-331ce6f4c54c")) IDxcContainerReflection
     : public IUnknown {
     virtual auto STDMETHODCALLTYPE Load(IDxcBlob* container) -> HRESULT = 0;
@@ -53,50 +47,6 @@ struct __declspec(uuid("d2c21b26-8350-4bdc-976a-331ce6f4c54c")) IDxcContainerRef
     virtual auto STDMETHODCALLTYPE FindFirstPartKind(UINT32 kind, UINT32* result) -> HRESULT = 0;
     virtual auto STDMETHODCALLTYPE GetPartReflection(UINT32 index, REFIID iid, void** object)
         -> HRESULT = 0;
-};
-
-class DxcPinnedBlob final : public IDxcBlob {
-  public:
-    DxcPinnedBlob(const void* data, SIZE_T size) noexcept
-        : data_(const_cast<void*>(data)),
-          size_(size) {}
-
-    auto STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) -> HRESULT override {
-        if (object == nullptr) {
-            return E_POINTER;
-        }
-        *object = nullptr;
-        if (iid == __uuidof(IUnknown) || iid == __uuidof(IDxcBlob)) {
-            *object = static_cast<IDxcBlob*>(this);
-            AddRef();
-            return S_OK;
-        }
-        return E_NOINTERFACE;
-    }
-
-    auto STDMETHODCALLTYPE AddRef() -> ULONG override {
-        return ++refCount_;
-    }
-
-    auto STDMETHODCALLTYPE Release() -> ULONG override {
-        if (refCount_ > 1) {
-            --refCount_;
-        }
-        return refCount_;
-    }
-
-    auto STDMETHODCALLTYPE GetBufferPointer() -> LPVOID override {
-        return data_;
-    }
-
-    auto STDMETHODCALLTYPE GetBufferSize() -> SIZE_T override {
-        return size_;
-    }
-
-  private:
-    ULONG refCount_ = 1;
-    void* data_ = nullptr;
-    SIZE_T size_ = 0;
 };
 
 class DxcLibrary {
@@ -237,8 +187,14 @@ class DxcLibrary {
     }
     ComPtr<IDxcContainerReflection> container = std::move(containerResult).Unwrap();
 
-    DxcPinnedBlob blob(desc.bytecode.data(), desc.bytecode.size());
-    HRESULT result = container->Load(&blob);
+    auto blobResult = CreateDxcOwnedBlob(desc.bytecode);
+    if (blobResult.IsErr()) {
+        return Result<D3D12ShaderReflection>::Err(blobResult.GetError(),
+                                                  std::string(blobResult.GetMessage()));
+    }
+
+    ComPtr<IDxcBlob> blob = std::move(blobResult).Unwrap();
+    HRESULT result = container->Load(blob.Get());
     if (FAILED(result)) {
         return Result<D3D12ShaderReflection>::Err(
             ErrorCode::ShaderCompilationFailed,

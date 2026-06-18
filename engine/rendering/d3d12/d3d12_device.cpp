@@ -3,6 +3,7 @@
 #include "d3d12_adapter.h"
 #include "d3d12_debug.h"
 #include "d3d12_device_lost.h"
+#include "d3d12_frame_fence.h"
 #include "d3d12_window.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
@@ -123,7 +124,8 @@ struct D3D12Device::Impl {
         }
 
         commandList_.Reset();
-        commandAllocator_.Reset();
+        commandAllocators_.clear();
+        frameFences_.Clear();
         renderTargets_.clear();
         rtvHeap_.Reset();
         swapchain_.Reset();
@@ -152,31 +154,30 @@ struct D3D12Device::Impl {
         return message;
     }
 
-    [[nodiscard]] auto WaitForGpu() -> Result<void> {
-        if (commandQueue_ == nullptr || fence_ == nullptr || fenceEvent_ == nullptr) {
-            return Result<void>::Ok();
-        }
-
+    [[nodiscard]] auto SignalFence(const char* operation) -> Result<UINT64> {
         const UINT64 value = ++fenceValue_;
         HRESULT result = commandQueue_->Signal(fence_.Get(), value);
         if (FAILED(result)) {
-            (void)deviceLostTracker_.RecordIfDeviceRemoved("ID3D12CommandQueue::Signal", result,
-                                                           device_.Get());
-            return Result<void>::Err(ErrorCode::DeviceLost,
-                                     D3D12HResultMessage("ID3D12CommandQueue::Signal", result));
+            (void)deviceLostTracker_.RecordIfDeviceRemoved(operation, result, device_.Get());
+            return Result<UINT64>::Err(ErrorCode::DeviceLost,
+                                       D3D12HResultMessage(operation, result));
         }
+        return Result<UINT64>::Ok(value);
+    }
 
+    [[nodiscard]] auto WaitForFenceValue(UINT64 value, const char* operation) -> Result<void> {
+        if (value == 0 || fence_ == nullptr || fenceEvent_ == nullptr) {
+            return Result<void>::Ok();
+        }
         if (fence_->GetCompletedValue() >= value) {
             return Result<void>::Ok();
         }
 
-        result = fence_->SetEventOnCompletion(value, fenceEvent_);
+        HRESULT result = fence_->SetEventOnCompletion(value, fenceEvent_);
         if (FAILED(result)) {
-            (void)deviceLostTracker_.RecordIfDeviceRemoved(
-                "ID3D12Fence::SetEventOnCompletion", result, device_.Get());
+            (void)deviceLostTracker_.RecordIfDeviceRemoved(operation, result, device_.Get());
             return Result<void>::Err(ErrorCode::DeviceLost,
-                                     D3D12HResultMessage("ID3D12Fence::SetEventOnCompletion",
-                                                         result));
+                                     D3D12HResultMessage(operation, result));
         }
 
         const DWORD waitResult = WaitForSingleObject(fenceEvent_, INFINITE);
@@ -184,6 +185,36 @@ struct D3D12Device::Impl {
             return Result<void>::Err(ErrorCode::Unknown,
                                      "WaitForSingleObject failed while waiting for D3D12 fence");
         }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto WaitForFrameSlot(std::uint32_t frameSlot) -> Result<void> {
+        const UINT64 pendingFence = frameFences_.PendingFenceValue(frameSlot);
+        auto waitResult =
+            WaitForFenceValue(pendingFence, "ID3D12Fence::SetEventOnCompletion(frame slot)");
+        if (waitResult.IsErr()) {
+            return waitResult;
+        }
+        return frameFences_.MarkRetired(frameSlot);
+    }
+
+    [[nodiscard]] auto WaitForGpu() -> Result<void> {
+        if (commandQueue_ == nullptr || fence_ == nullptr || fenceEvent_ == nullptr) {
+            return Result<void>::Ok();
+        }
+
+        auto signalResult = SignalFence("ID3D12CommandQueue::Signal");
+        if (signalResult.IsErr()) {
+            return Result<void>::Err(signalResult.GetError(),
+                                     std::string(signalResult.GetMessage()));
+        }
+
+        auto waitResult = WaitForFenceValue(signalResult.Unwrap(),
+                                            "ID3D12Fence::SetEventOnCompletion");
+        if (waitResult.IsErr()) {
+            return waitResult;
+        }
+        frameFences_.Clear();
         return Result<void>::Ok();
     }
 
@@ -303,9 +334,10 @@ struct D3D12Device::Impl {
     ComPtr<IDXGISwapChain3> swapchain_;
     ComPtr<ID3D12DescriptorHeap> rtvHeap_;
     std::vector<ComPtr<ID3D12Resource>> renderTargets_;
-    ComPtr<ID3D12CommandAllocator> commandAllocator_;
+    std::vector<ComPtr<ID3D12CommandAllocator>> commandAllocators_;
     ComPtr<ID3D12GraphicsCommandList> commandList_;
     ComPtr<ID3D12Fence> fence_;
+    D3D12FrameFenceTracker frameFences_;
     HANDLE fenceEvent_ = nullptr;
     UINT64 fenceValue_ = 0;
 
@@ -392,14 +424,15 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     impl->hwnd_ = hwndResult.Unwrap();
     impl->framesInFlight_ = NormalizeFrameSlotCount(config.maxFramesInFlight);
     impl->bufferCount_ = ResolveSwapchainBufferCount(impl->framesInFlight_);
+    impl->frameFences_.Reset(impl->framesInFlight_);
     impl->presentMode_ = ResolvePresentMode(config.preferredPresentMode);
     impl->enableDebugLabels_ = config.enableDebugLabels;
     impl->featureProfile_ = RHIFeatureProfile{
         .backend = Backend::D3D12,
         .maxPushConstantBytes = 0,
-        .maxBindGroups = 4,
-        .supportsSeparateTextureSampler = true,
-        .supportsCombinedImageSampler = true,
+        .maxBindGroups = 0,
+        .supportsSeparateTextureSampler = false,
+        .supportsCombinedImageSampler = false,
         .supportsDedicatedCopyQueue = false,
         .supportsBindless = false,
     };
@@ -448,18 +481,27 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     impl->rtvDescriptorSize_ =
         impl->device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
 
-    result = impl->device_->CreateCommandAllocator(
-        D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(impl->commandAllocator_.GetAddressOf()));
-    if (FAILED(result)) {
-        (void)impl->deviceLostTracker_.RecordIfDeviceRemoved(
-            "ID3D12Device::CreateCommandAllocator", result, impl->device_.Get());
-        return Result<std::unique_ptr<D3D12Device>>::Err(
-            ErrorCode::InvalidData,
-            D3D12HResultMessage("ID3D12Device::CreateCommandAllocator", result));
+    impl->commandAllocators_.resize(impl->framesInFlight_);
+    for (std::uint32_t index = 0; index < impl->framesInFlight_; ++index) {
+        result = impl->device_->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT,
+            IID_PPV_ARGS(impl->commandAllocators_[index].GetAddressOf()));
+        if (FAILED(result)) {
+            (void)impl->deviceLostTracker_.RecordIfDeviceRemoved(
+                "ID3D12Device::CreateCommandAllocator", result, impl->device_.Get());
+            return Result<std::unique_ptr<D3D12Device>>::Err(
+                ErrorCode::InvalidData,
+                D3D12HResultMessage("ID3D12Device::CreateCommandAllocator", result));
+        }
+        if (config.enableDebugLabels) {
+            std::array<char, 56> name{};
+            std::snprintf(name.data(), name.size(), "Duct D3D12 command allocator %u", index);
+            SetD3D12ObjectName(*impl->commandAllocators_[index].Get(), name.data(), true);
+        }
     }
 
     result = impl->device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
-                                              impl->commandAllocator_.Get(), nullptr,
+                                              impl->commandAllocators_[0].Get(), nullptr,
                                               IID_PPV_ARGS(impl->commandList_.GetAddressOf()));
     if (FAILED(result)) {
         (void)impl->deviceLostTracker_.RecordIfDeviceRemoved(
@@ -556,6 +598,11 @@ auto D3D12Device::BeginFrame() -> Result<void> {
         impl_->pendingHeight_ = 0;
     }
 
+    auto frameSlotWaitResult = impl_->WaitForFrameSlot(impl_->currentFrameSlot_);
+    if (frameSlotWaitResult.IsErr()) {
+        return frameSlotWaitResult;
+    }
+
     impl_->currentImageIndex_ = impl_->swapchain_->GetCurrentBackBufferIndex();
     impl_->frameInProgress_ = true;
     ++impl_->frameSerial_;
@@ -575,7 +622,9 @@ auto D3D12Device::ClearAndPresent(const ClearColor& color) -> Result<void> {
                                  "D3D12 ClearAndPresent requires a successful BeginFrame");
     }
 
-    HRESULT result = impl_->commandAllocator_->Reset();
+    ID3D12CommandAllocator* commandAllocator =
+        impl_->commandAllocators_[impl_->currentFrameSlot_].Get();
+    HRESULT result = commandAllocator->Reset();
     if (FAILED(result)) {
         (void)impl_->deviceLostTracker_.RecordIfDeviceRemoved(
             "ID3D12CommandAllocator::Reset", result, impl_->device_.Get());
@@ -584,7 +633,7 @@ auto D3D12Device::ClearAndPresent(const ClearColor& color) -> Result<void> {
                                  D3D12HResultMessage("ID3D12CommandAllocator::Reset", result));
     }
 
-    result = impl_->commandList_->Reset(impl_->commandAllocator_.Get(), nullptr);
+    result = impl_->commandList_->Reset(commandAllocator, nullptr);
     if (FAILED(result)) {
         (void)impl_->deviceLostTracker_.RecordIfDeviceRemoved(
             "ID3D12GraphicsCommandList::Reset", result, impl_->device_.Get());
@@ -633,11 +682,23 @@ auto D3D12Device::ClearAndPresent(const ClearColor& color) -> Result<void> {
                                  D3D12HResultMessage("IDXGISwapChain::Present", result));
     }
 
-    auto waitResult = impl_->WaitForGpu();
+    auto signalResult = impl_->SignalFence("ID3D12CommandQueue::Signal(frame)");
+    if (signalResult.IsErr()) {
+        impl_->frameInProgress_ = false;
+        return Result<void>::Err(signalResult.GetError(), std::string(signalResult.GetMessage()));
+    }
+
+    auto markResult =
+        impl_->frameFences_.MarkSubmitted(impl_->currentFrameSlot_, signalResult.Unwrap());
+    if (markResult.IsErr()) {
+        impl_->frameInProgress_ = false;
+        return markResult;
+    }
+
     impl_->frameInProgress_ = false;
     impl_->currentFrameSlot_ = (impl_->currentFrameSlot_ + 1) % impl_->framesInFlight_;
     impl_->currentImageIndex_ = impl_->swapchain_->GetCurrentBackBufferIndex();
-    return waitResult;
+    return Result<void>::Ok();
 }
 
 void D3D12Device::AbortFrame() noexcept {

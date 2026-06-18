@@ -1,0 +1,56 @@
+#include "engine/rendering/d3d12/d3d12_frame_fence.h"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+TEST(D3D12FrameFenceTracker, RecordsFencePerFrameSlotWithoutImmediateWaitRequirement) {
+    duct::rhi::d3d12::D3D12FrameFenceTracker tracker;
+    tracker.Reset(2);
+
+    EXPECT_EQ(tracker.PendingFenceValue(0), 0u);
+    EXPECT_EQ(tracker.PendingFenceValue(1), 0u);
+
+    auto first = tracker.MarkSubmitted(0, 11);
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    EXPECT_EQ(tracker.PendingFenceValue(0), 11u);
+    EXPECT_EQ(tracker.PendingFenceValue(1), 0u);
+
+    auto second = tracker.MarkSubmitted(1, 12);
+    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+    EXPECT_EQ(tracker.PendingFenceValue(0), 11u);
+    EXPECT_EQ(tracker.PendingFenceValue(1), 12u);
+}
+
+TEST(D3D12FrameFenceTracker, RetiresFrameSlotAfterWait) {
+    duct::rhi::d3d12::D3D12FrameFenceTracker tracker;
+    tracker.Reset(2);
+
+    auto submitted = tracker.MarkSubmitted(0, 11);
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetMessage();
+    auto retired = tracker.MarkRetired(0);
+    ASSERT_TRUE(retired.IsOk()) << retired.GetMessage();
+
+    EXPECT_EQ(tracker.PendingFenceValue(0), 0u);
+    EXPECT_EQ(tracker.PendingFenceValue(1), 0u);
+}
+
+TEST(D3D12FrameFenceTracker, RejectsZeroFenceValue) {
+    duct::rhi::d3d12::D3D12FrameFenceTracker tracker;
+    tracker.Reset(1);
+
+    auto result = tracker.MarkSubmitted(0, 0);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(D3D12FrameFenceTracker, RejectsOutOfRangeFrameSlot) {
+    duct::rhi::d3d12::D3D12FrameFenceTracker tracker;
+    tracker.Reset(1);
+
+    auto result = tracker.MarkSubmitted(1, 1);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+} // namespace

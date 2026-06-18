@@ -57,6 +57,34 @@ else()
         DUCT_D3D12_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/d3d12"
     )
 
+    duct_add_gtest(duct_test_d3d12_adapter
+        SOURCES test_d3d12_adapter.cpp
+        LIBS
+            duct_core
+            duct_rhi
+            duct_rhi_d3d12
+            dxgi.lib
+            dxguid.lib
+        LABELS "unit;d3d12"
+    )
+
+    duct_add_gtest(duct_test_d3d12_dxc_blob
+        SOURCES test_d3d12_dxc_blob.cpp
+        LIBS
+            duct_core
+            duct_rhi_d3d12
+            dxguid.lib
+        LABELS "unit;d3d12"
+    )
+
+    duct_add_gtest(duct_test_d3d12_frame_fence
+        SOURCES test_d3d12_frame_fence.cpp
+        LIBS
+            duct_core
+            duct_rhi_d3d12
+        LABELS "unit;d3d12"
+    )
+
     duct_add_gtest(duct_test_d3d12_descriptor_pipeline
         SOURCES test_d3d12_descriptor_pipeline.cpp
         LIBS

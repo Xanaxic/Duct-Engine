@@ -43,6 +43,7 @@ standards:
 | Timeline semaphore | feature profile 要求 Vulkan 1.3 timeline，但当前 frame lifecycle 仍以 fences/binary semaphores 为主。 |
 | Transient copy | `CopyBuffer` / `CopyBufferToTexture` 使用 transient command buffer + transient fence，并同步等待完成。 |
 | Frame pools | 当前已有基于 per-frame fence 的最小 deferred destruction queue（buffer / texture / sampler）；submit 失败且 fence 未交给 GPU 时会恢复 signaled fence，避免帧槽卡死；但仍没有 per-frame descriptor reset、dynamic UBO ring 或 upload chunk ring。 |
+| D3D12 clear-present slice | 当前 public D3D12 backend 只承诺 clear-present gate；它使用 per-frame command allocator 与 per-frame fence slot。`ClearAndPresent()` 提交后只 signal 并记录当前 slot fence，下一次 `BeginFrame()` 复用该 slot 时才等待；resize、`WaitIdle()` 与 teardown 仍执行全队列 fence flush。 |
 
 ---
 
@@ -167,6 +168,7 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
 
 - 不得让 command list、frame bind group、dynamic UBO slice 或 upload chunk 跨 frame 保存。
 - 不得用 `WaitIdle()` 解决常规 frame-resource 复用、upload retirement 或 descriptor recycle。
+- D3D12 clear-present 不得在每个 `ClearAndPresent()` 末尾直接全队列 `WaitForGpu()`；常规复用只能等待当前 frame slot 的 recorded fence。
 - 不得在 upload copy 尚未 retired 时更新 bindless slot 为可采样资源。
 - 不得把当前 fence-based path 描述为完整 timeline model；timeline 是计划目标。
 - 不得启用 async transfer/compute queue，直到 queue ownership、timeline waits 和 barrier generation 有统一模型。

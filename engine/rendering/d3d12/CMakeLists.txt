@@ -9,8 +9,12 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_device.cpp
     d3d12_device_lost.h
     d3d12_device_lost.cpp
+    d3d12_dxc_blob.h
+    d3d12_dxc_blob.cpp
     d3d12_factory.h
     d3d12_factory.cpp
+    d3d12_frame_fence.h
+    d3d12_frame_fence.cpp
     d3d12_pipeline.h
     d3d12_pipeline.cpp
     d3d12_resource_state.h
@@ -57,8 +61,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_device.cpp
     d3d12_device_lost.h
     d3d12_device_lost.cpp
+    d3d12_dxc_blob.h
+    d3d12_dxc_blob.cpp
     d3d12_factory.h
     d3d12_factory.cpp
+    d3d12_frame_fence.h
+    d3d12_frame_fence.cpp
     d3d12_pipeline.h
     d3d12_pipeline.cpp
     d3d12_resource_state.h

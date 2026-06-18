@@ -169,20 +169,22 @@ Windows/D3D12 headers。禁止 public RHI headers 与 `*_factory.h` 暴露 `ID3D
 
 D1 只支持与公共 v0 一致的 `UniformBuffer` 和 `CombinedImageSampler`，明确映射：
 
-- D3D12 原生**没有** combined image sampler，且 SRV 与 sampler 必须分属不同 heap。因此
-  D3D12 backend 的 `RHIFeatureProfile` 报 `supportsSeparateTextureSampler = true`、
-  `supportsCombinedImageSampler = true`（combined 是 RHI 语义，由 backend 内部拆成
-  SRV descriptor + sampler descriptor 两个 table 实现）。
+- D3D12 原生**没有** combined image sampler，且 SRV 与 sampler 必须分属不同 heap。D1
+  root-signature/PSO proof 可以在 backend-private 层把 RHI `CombinedImageSampler` 拆成
+  SRV descriptor + sampler descriptor 两个 table 来证明映射正确；但 public D3D12
+  `RHIDevice` 仍是 clear-only device，`RHIFeatureProfile` 必须报告
+  `supportsSeparateTextureSampler = false`、`supportsCombinedImageSampler = false`。
 - `UniformBuffer` → **CBV descriptor table**（不用 root CBV）。理由：D1 的目的就是验证
   descriptor heap + table 模型，root CBV 会绕过它，失去验证价值。
 - `CombinedImageSampler` → SRV descriptor table + sampler descriptor table。
 - shader-visible heap 至多两个（CBV/SRV/UAV 一个、SAMPLER 一个），root signature 控制在
-  64 DWORD 预算内；`maxBindGroups` / `maxPushConstantBytes` 按真实 root signature 布局
-  推导填入 feature profile，**不写 magic 常量**。
+  64 DWORD 预算内；backend-private root signature plan 仍记录真实布局的 bind group /
+  root constant 数据，但 public clear-only `RHIFeatureProfile` 不得把这些 proof 数据暴露成
+  public resource/bind path capability。
 - `count > 1` 仍按公共 validation 拒绝，不偷偷变 descriptor array。
 - **禁止 throwaway descriptor heap。** D1 要实现 backend-private 的最小可承重
   descriptor storage：一个 bounded CBV/SRV/UAV descriptor heap + 一个 bounded SAMPLER heap，
-  通过显式 free list / generation / fence retirement 防止 stale descriptor 复用。默认预算可以小
+  通过显式 free list / generation / non-zero fence retirement 防止 stale descriptor 复用。默认预算可以小
   （例如 4096 view descriptors + 1024 sampler descriptors），但必须有上限和
   `DescriptorPoolExhausted` 风格的可诊断错误，不能 silent grow。
 - D1 不是完整 `03e` allocator：不实现 global/frame/transient 三层、不实现 bindless table、
@@ -407,18 +409,20 @@ state 在 backend 内可获得，确保后续 cache batch 能用正规 key 接�
 - 提交可复现 DXIL fixture：`.hlsl` + `.dxil` + `.sha256` +
   `tools/compile_dxil_fixture.ps1`。脚本缺少 dxc 时显式失败；CI 不跑 dxc。
 - 提取最小 reflection metadata，并在 root signature / PSO proof 中验证
-  `BindGroupLayoutDesc` 与 CBV/SRV/Sampler register/space/stage 一致。
+  `BindGroupLayoutDesc` 与 CBV/SRV/Sampler register/space/stage visibility 一致；layout/table
+  stage mask 必须完整覆盖 shader resource stage mask。
 
 **B4 — ResourceState mapper**（决策 5）
 - `d3d12_resource_state.h/.cpp`，纯函数、无 default 兜底、全枚举覆盖。
 
 **B5 — Minimal descriptor storage + root signature / PSO proof**（决策 4）
 - 实现 backend-private bounded descriptor storage：CBV/SRV/UAV heap、SAMPLER heap、
-  generation/free-list/fence retirement、预算耗尽显式错误。不得使用 throwaway heap。
+  generation/free-list/non-zero fence retirement、预算耗尽显式错误。不得使用 throwaway heap。
 - 构造一个 CBV table + SRV table + sampler table 的 root signature 和 graphics PSO，
   证明一个 `UniformBuffer` + `CombinedImageSampler` 的 bind group layout 能被 D3D12 表达。
 - D1 做到 unit-level construction validation 即可；真实 draw 是 stretch。root signature budget、
-  `maxBindGroups`、`maxPushConstantBytes` 必须从真实布局推导。
+  backend-private `maxBindGroups` 和 `maxPushConstantBytes` 必须从真实布局推导；public
+  clear-only `RHIFeatureProfile` 不得因此暴露尚未接通的 bind/resource/draw 能力。
 
 **B6 — Device-lost/debug plumbing**
 - D3D12 fence wait / teardown / present 路径检查 device removed reason，设置 lost flag 并触发

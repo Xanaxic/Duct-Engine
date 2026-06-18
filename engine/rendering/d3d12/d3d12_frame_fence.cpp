@@ -1,0 +1,50 @@
+#include "d3d12_frame_fence.h"
+
+namespace duct::rhi::d3d12 {
+
+void D3D12FrameFenceTracker::Reset(std::uint32_t framesInFlight) {
+    slotFenceValues_.assign(framesInFlight == 0 ? 1u : framesInFlight, 0);
+}
+
+void D3D12FrameFenceTracker::Clear() noexcept {
+    for (std::uint64_t& value : slotFenceValues_) {
+        value = 0;
+    }
+}
+
+auto D3D12FrameFenceTracker::FramesInFlight() const noexcept -> std::uint32_t {
+    return static_cast<std::uint32_t>(slotFenceValues_.size());
+}
+
+auto D3D12FrameFenceTracker::PendingFenceValue(std::uint32_t frameSlot) const noexcept
+    -> std::uint64_t {
+    if (frameSlot >= slotFenceValues_.size()) {
+        return 0;
+    }
+    return slotFenceValues_[frameSlot];
+}
+
+auto D3D12FrameFenceTracker::MarkSubmitted(std::uint32_t frameSlot,
+                                           std::uint64_t fenceValue) -> Result<void> {
+    if (frameSlot >= slotFenceValues_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 frame fence received an out-of-range frame slot");
+    }
+    if (fenceValue == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 frame fence requires a non-zero fence value");
+    }
+    slotFenceValues_[frameSlot] = fenceValue;
+    return Result<void>::Ok();
+}
+
+auto D3D12FrameFenceTracker::MarkRetired(std::uint32_t frameSlot) -> Result<void> {
+    if (frameSlot >= slotFenceValues_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 frame fence received an out-of-range frame slot");
+    }
+    slotFenceValues_[frameSlot] = 0;
+    return Result<void>::Ok();
+}
+
+} // namespace duct::rhi::d3d12

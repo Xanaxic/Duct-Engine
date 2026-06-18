@@ -26,11 +26,11 @@ standards:
 > 编译 `engine/rendering/vulkan/vk_*` 并暴露 `CreateVulkanDevice` /
 > `EnumerateVulkanAdapters` / `VulkanAdapterSupportsPresentation` 具名入口；
 > `duct_rhi_d3d12` 是 Windows-only backend target，目前实现 DXGI/D3D12 adapter 枚举、
-> adapter/window presentation 查询、selected-adapter 校验、backend-private ResourceState mapper、
-> DXIL shader module/reflection seam，以及 D1 minimal bounded descriptor storage +
+> adapter/window presentation 查询、selected-adapter 单点解析、backend-private ResourceState mapper、
+> DXIL shader module/reflection seam（owned DXC blob lifetime），以及 D1 minimal bounded descriptor storage +
 > root-signature/graphics-PSO construction proof、backend-private D3D12 device-lost/debug helper，
 > 并已接通 public D3D12 clear-present device gate（backend-private SDL HWND 提取、D3D12
-> device/queue/fence、DXGI swapchain、RTV clear、resize clear integration）；
+> device/queue/per-frame allocator/fence slot、DXGI swapchain、RTV clear、resize clear integration）；
 > `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
 > `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
 > integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链
@@ -57,13 +57,13 @@ standards:
 | 范围 | 当前 v0 | 计划合约来源 |
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
-| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；完整 command/resource/draw backend 仍只有 Vulkan，公共工厂定义在 `duct_rhi_dispatch`；Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 backend-private 层构造 bounded descriptor heap、root signature、graphics PSO、device-lost tracker 与 debug helper；public D3D12 device 创建已接通 clear-present gate，但 command/resource/draw path 仍返回显式 unsupported 错误。 | 本文 RHI 章节 / D3D12 spike plan |
+| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；完整 command/resource/draw backend 仍只有 Vulkan，公共工厂定义在 `duct_rhi_dispatch`；Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、通过同一 selected-adapter resolver 查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 backend-private 层构造 bounded descriptor heap、root signature、graphics PSO、device-lost tracker 与 debug helper；public D3D12 device 创建已接通 clear-present gate，但 command/resource/draw path 仍返回显式 unsupported 错误，且 `RHIFeatureProfile` 不宣称 bind group / sampler / resource path 能力。 | 本文 RHI 章节 / D3D12 spike plan |
 | FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；D3D12 backend 已有 D1 minimal bounded descriptor storage 与 root signature table 映射 proof，但未接 public device/draw path；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
 | Pipeline cache | 当前可创建 shader module、pipeline layout、graphics pipeline；无 runtime/disk cache、prewarm 或 key schema。 | `03f-pipeline-cache.md` |
 | GPU memory | 当前 Vulkan backend 通过 backend-private `VulkanGpuAllocator` 集中处理 buffer/texture memory type selection、allocation/free、domain metadata 和 live stats；allocator 内部仍使用 raw Vulkan allocation。未集成 VMA、per-heap budget pressure、timeline retirement 或 alias allocator。 | `03g-gpu-memory.md` |
-| Shader system | 公共 `ShaderModuleDesc` 显式声明 `ShaderBytecodeFormat`、`bytecode` 和 `entryPoint`；Vulkan backend 当前只接受 SPIR-V；D3D12 backend-private DXIL module seam 会校验 `DXBC` 容器并用动态加载的 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource metadata 与 VS input signature，用于 root signature / PSO proof。完整 reflection-owned layout contract、热重载和 variant 编译仍是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
+| Shader system | 公共 `ShaderModuleDesc` 显式声明 `ShaderBytecodeFormat`、`bytecode` 和 `entryPoint`；Vulkan backend 当前只接受 SPIR-V；D3D12 backend-private DXIL module seam 会校验 `DXBC` 容器，把 bytecode 复制进 backend-owned `IDxcBlob`，并用动态加载的 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource metadata 与 VS input signature，用于 root signature / PSO proof。完整 reflection-owned layout contract、热重载和 variant 编译仍是计划目标。 | `03e-descriptor-bindless.md`, `03f-pipeline-cache.md` |
 
 ### 1. RHI (Rendering Hardware Interface)
 
@@ -157,9 +157,10 @@ standards:
       诊断。当前仍没有 global/frame/transient pool 分层。
     - D3D12 backend 已有 D1 minimal bounded descriptor storage：一个 shader-visible
       CBV/SRV/UAV heap + 一个 shader-visible SAMPLER heap，固定预算、free-list、generation 和
-      fence retirement，耗尽返回 `DescriptorPoolExhausted`。`UniformBuffer` 映射为 CBV table；
+      non-zero fence retirement，耗尽返回 `DescriptorPoolExhausted`。`UniformBuffer` 映射为 CBV table；
       `CombinedImageSampler` 拆成 SRV table + sampler table；root signature / PSO proof 会用
-      DXIL reflection 校验 register/space/stage 与 `BindGroupLayoutDesc` 一致。
+      DXIL reflection 校验 register/space/stage visibility 与 `BindGroupLayoutDesc` 一致；
+      layout/table 的 stage mask 必须完整覆盖 shader resource 的 stage mask。
 - **计划目标**：
     - Bind group layout/push constant contract 由 shader reflection 生成或验证。
     - Frame/global bind group pool、backend descriptor storage、bindless table 和 slot retirement 由 GPU Resource Bridge 管理。
@@ -174,6 +175,9 @@ standards:
       不暴露 `VkPhysicalDevice`、`IDXGIAdapter*` 或可序列化持久身份。
     - `AdapterSupportsPresentation(adapter, window)` 是 adapter × window 的独立查询；presentation
       能力不写进 adapter 枚举结果。
+      D3D12 backend 的 presentation 查询必须复用 selected-adapter resolver，resolver 同时返回
+      `IDXGIAdapter1` 与重新验证后的 `AdapterInfo`；禁止 presentation 路径重新构造全 adapter
+      列表或重复一套 probe/identity 匹配逻辑。
     - 规范 present-capable device 创建入口是
       `CreateRHIDevice(config, adapter, window)`；兼容入口 `CreateRHIDevice(config, window)`
       只按 `config.preferredBackend` 枚举 adapter、过滤 required features/presentation、用默认策略
@@ -201,10 +205,16 @@ standards:
       push constant/root constant 上限、bind group 数量上限以及 combined-image-sampler /
       bindless / dedicated copy queue 支持位。
     - Vulkan backend 使用物理设备 limits 填充 `maxPushConstantBytes` 与 `maxBindGroups`；公共 pipeline/layout validation 不再硬编码 128 bytes。
+    - D3D12 clear-present device 的 public `RHIFeatureProfile` 只描述当前 public `RHIDevice`
+      可执行能力：`maxBindGroups = 0`，`supportsSeparateTextureSampler = false`，
+      `supportsCombinedImageSampler = false`。D1 root-signature/PSO proof 中的 descriptor
+      table 映射仍是 backend-private 证明，不是 public resource/bind path capability。
     - Vulkan upload/copy path 当前仍是 graphics queue 上的 immediate synchronous copy；
       因 public RHI 未暴露 dedicated copy queue 调度/提交接口，`supportsDedicatedCopyQueue`
       必须保持 `false`，即使物理设备存在 dedicated transfer queue。
     - `ShaderModuleDesc` 包含 `format`、`bytecode`、`entryPoint` 和 debug name。Vulkan backend 只接受 `ShaderBytecodeFormat::Spirv`；`ShaderBytecodeFormat::Dxil` 是 D3D12 backend 的显式未来输入。
+      D3D12 DXIL reflection 交给 `IDxcContainerReflection` 前必须使用 backend-owned COM blob
+      保存一份 bytecode；禁止用借用外部 span 的栈上 fake blob 假设 DXC 不保留引用。
 - **约束**：
     - backend 不支持的 shader bytecode format 必须返回显式错误；禁止 silent fallback 到其他格式或默认 shader。
     - public RHI 不暴露 Vk/D3D12 native adapter、shader module、descriptor heap 或 root signature 对象。
@@ -213,6 +223,10 @@ standards:
     - D3D12 backend 当前只承诺 present-capable clear-only device gate。`BeginFrame` +
       `ClearAndPresent` 可运行；`BeginCommandList`、资源创建、pipeline 创建、bind group 更新和
       `SubmitAndPresent` 在 command/resource/draw path 完成前必须返回显式 unsupported 错误。
+      因此 D3D12 clear-only profile 不得暴露 bind group、sampler 或 graphics pipeline 可执行能力。
+      clear-present 使用 per-frame command allocator 与 per-frame fence slot：`ClearAndPresent`
+      提交后 signal 并记录当前 frame slot 的 fence，下一次 `BeginFrame` 复用该 slot 时才等待；
+      `WaitIdle()`、resize 和 teardown 才执行全队列 flush，禁止每帧 present 后强制 `WaitForGpu()`。
       SDL/Win32 HWND 提取保持 backend-private，public RHI / platform header 不暴露 SDL 或 HWND。
     - D3D12 debug mapping 已定义在 backend-private helper：`RHIConfig::enableValidation` 开启
       `ID3D12Debug` debug layer、DXGI debug `InfoQueue` 和 device `ID3D12InfoQueue`

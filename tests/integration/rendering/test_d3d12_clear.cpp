@@ -102,8 +102,10 @@ TEST(D3D12ClearIntegration, ClearsMultipleFramesAndHandlesResize) {
     auto device = std::move(deviceResult).Unwrap();
     ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::D3D12);
     const duct::rhi::RHIFeatureProfile& featureProfile = device->GetFeatureProfile();
-    EXPECT_TRUE(featureProfile.supportsSeparateTextureSampler);
-    EXPECT_TRUE(featureProfile.supportsCombinedImageSampler);
+    EXPECT_EQ(featureProfile.backend, duct::rhi::Backend::D3D12);
+    EXPECT_EQ(featureProfile.maxBindGroups, 0u);
+    EXPECT_FALSE(featureProfile.supportsSeparateTextureSampler);
+    EXPECT_FALSE(featureProfile.supportsCombinedImageSampler);
 
     auto swapchainResult = device->GetSwapchain();
     ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetMessage();
