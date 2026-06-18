@@ -1,5 +1,11 @@
 find_package(SDL3 CONFIG REQUIRED)
 
+if(DUCT_ENABLE_GPU_TESTS)
+    set(DUCT_GPU_TEST_DISABLED 0)
+else()
+    set(DUCT_GPU_TEST_DISABLED 1)
+endif()
+
 if(DUCT_RHI_ENABLE_D3D12)
     duct_add_gtest(duct_test_d3d12_clear
         SOURCES test_d3d12_clear.cpp
@@ -11,7 +17,7 @@ if(DUCT_RHI_ENABLE_D3D12)
         duct_rhi_dispatch
         LABELS "integration;d3d12;gpu;window"
         PROPERTIES
-        DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+        DISABLED ${DUCT_GPU_TEST_DISABLED}
     )
 endif()
 
@@ -25,7 +31,7 @@ duct_add_gtest(duct_test_vulkan_clear
     duct_rhi_dispatch
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
-    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
 duct_add_gtest(duct_test_triangle_frame_graph
@@ -39,7 +45,7 @@ duct_add_gtest(duct_test_triangle_frame_graph
     duct_frame_graph
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
-    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
 target_compile_definitions(duct_test_triangle_frame_graph PRIVATE
@@ -59,7 +65,7 @@ duct_add_gtest(duct_test_gpu_mesh_upload_integration
     duct_gpu_upload
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
-    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
 duct_add_gtest(duct_test_textured_quad
@@ -74,7 +80,7 @@ duct_add_gtest(duct_test_textured_quad
     duct_gpu_bridge
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
-    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
 target_compile_definitions(duct_test_textured_quad PRIVATE
@@ -99,7 +105,7 @@ duct_add_gtest(duct_test_scene_renderer_integration
     duct_scene_renderer
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
-    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
 target_compile_definitions(duct_test_scene_renderer_integration PRIVATE
@@ -121,7 +127,7 @@ duct_add_gtest(duct_test_scene_renderer_e2e
     duct_camera
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
-    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
 duct_add_gtest(duct_test_textured_material_draw
@@ -138,7 +144,7 @@ duct_add_gtest(duct_test_textured_material_draw
     duct_camera
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
-    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
 target_compile_definitions(duct_test_textured_material_draw PRIVATE
@@ -168,7 +174,7 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
     duct_test_shared
     LABELS "integration;vulkan;gpu;window;importer"
     PROPERTIES
-    DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
 target_compile_definitions(duct_test_gpu_real_model_e2e PRIVATE
