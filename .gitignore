@@ -50,3 +50,5 @@ extern/vcpkg/
 # Icon generation intermediate
 resources/windows/duct_engine_icon_512.png
 
+# Misc
+.omo/
