@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前仓库已有 **53,362 LOC / 392 个 engine `.h/.cpp` 文件**，`engine/` 下有 **25 个真实
+当前仓库已有 **54,913 LOC / 402 个 engine `.h/.cpp` 文件**，`engine/` 下有 **25 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、Project manifest seam、
@@ -76,7 +76,7 @@ L3  ECS/序列化
 
 L2 渲染 RHI
      🟢 rhi(1648)             🟢 rhi-dispatch(95)      🟢 vulkan backend(8399)
-     🔵 d3d12 backend skeleton(1881)
+     🔵 d3d12 backend skeleton(2144)
      🟡 frame-graph(673)
 
 L1 核心地基
@@ -106,8 +106,8 @@ L0 平台
 | **platform** | 🟢 | 1430 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
 | **ecs** | 🟡 v0 | 1640 | `unit/ecs` | EnTT World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler、SimulationDomain | Scheduler 不并行；`duct_ecs` 不依赖 `duct_jobs`；simulation/render 双域已拆清（SimulationDomain + render scheduler 各自独立，共享 World） |
 | **jobs** | 🟡 v0 | 1317 | `unit/jobs` | enkiTS-backed JobSystem facade、job counters、ParallelFor、main-thread pinned jobs、显式 shutdown | ECS Scheduler/resource async 未接 worker execution |
-| **rhi** | 🟢 | 1648 | `unit/rendering` | 后端无关 RHI device/resource/handle/bind group/shader bytecode/feature-profile 接口；`RHIConfig::preferredBackend`、`Backend::D3D12` 与 `ShaderBytecodeFormat::Dxil` 已是公共 contract；新增 window-decoupled adapter 枚举/默认选择、adapter/window presentation 查询声明、显式 adapter 创建签名和多观察者 device-lost seam；BindGroup update/bind 执行 layout 合同校验 | 真实可运行 backend 仍只有 Vulkan；公共工厂定义已收口到 `duct_rhi_dispatch`；启用 D3D12 时可枚举 adapter、映射 ResourceState、校验 DXIL/reflection metadata，并有 backend-private descriptor/root-signature/PSO 构造证明；public D3D12 device 创建仍显式 not-present-ready，swapchain 未实现 |
-| **rhi-d3d12** | 🔵 skeleton | 1881 | `unit/rendering`（dispatch + d3d12 mapper/shader/descriptor-pipeline 覆盖） | Windows-only `duct_rhi_d3d12` target；DXGI 枚举 adapter，填充 backend-neutral `AdapterInfo`（LUID/vendor/device id/type/memory/required feature），按非持久身份校验选中 adapter，并实现 D3D12 adapter/window presentation 查询入口；backend-private `ResourceState`→`D3D12_RESOURCE_STATES` mapper 已按 buffer/texture 上下文拆分；DXIL shader module 校验 `DXBC` 容器并动态加载 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource + VS input reflection；D1 minimal bounded descriptor storage 拥有 CBV/SRV/UAV 与 SAMPLER shader-visible heap、free-list/generation/fence retirement；root signature plan 将 `UniformBuffer` 映射为 CBV table、`CombinedImageSampler` 拆成 SRV table + sampler table，并在 WARP unit test 中创建真实 root signature 与 graphics PSO | 不创建 public `RHIDevice`；不含 swapchain/clear-present、真实 command/draw path、完整 03e global/frame/transient allocator、device-lost/debug plumbing；`DUCT_RHI_ENABLE_D3D12` 关闭或非 Windows 时 target 不构建 |
+| **rhi** | 🟢 | 1648 | `unit/rendering` | 后端无关 RHI device/resource/handle/bind group/shader bytecode/feature-profile 接口；`RHIConfig::preferredBackend`、`Backend::D3D12` 与 `ShaderBytecodeFormat::Dxil` 已是公共 contract；新增 window-decoupled adapter 枚举/默认选择、adapter/window presentation 查询声明、显式 adapter 创建签名和多观察者 device-lost seam；BindGroup update/bind 执行 layout 合同校验 | 真实可运行 backend 仍只有 Vulkan；公共工厂定义已收口到 `duct_rhi_dispatch`；启用 D3D12 时可枚举 adapter、映射 ResourceState、校验 DXIL/reflection metadata，并有 backend-private descriptor/root-signature/PSO/device-lost/debug helper 构造证明；public D3D12 device 创建仍显式 not-present-ready，swapchain 未实现 |
+| **rhi-d3d12** | 🔵 skeleton | 2144 | `unit/rendering`（dispatch + d3d12 mapper/shader/descriptor-pipeline/device-lost-debug 覆盖） | Windows-only `duct_rhi_d3d12` target；DXGI 枚举 adapter，填充 backend-neutral `AdapterInfo`（LUID/vendor/device id/type/memory/required feature），按非持久身份校验选中 adapter，并实现 D3D12 adapter/window presentation 查询入口；backend-private `ResourceState`→`D3D12_RESOURCE_STATES` mapper 已按 buffer/texture 上下文拆分；DXIL shader module 校验 `DXBC` 容器并动态加载 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource + VS input reflection；D1 minimal bounded descriptor storage 拥有 CBV/SRV/UAV 与 SAMPLER shader-visible heap、free-list/generation/fence retirement；root signature plan 将 `UniformBuffer` 映射为 CBV table、`CombinedImageSampler` 拆成 SRV table + sampler table，并在 WARP unit test 中创建真实 root signature 与 graphics PSO；backend-private device-lost tracker 可按 D3D12/DXGI device-removed HRESULT 一次性通知 public observer registry，debug helper 将 `enableValidation` 映射到 D3D12 debug layer/DXGI InfoQueue，将 `enableDebugLabels` 映射到 `ID3D12Object::SetName()` | 不创建 public `RHIDevice`；不含 swapchain/clear-present、真实 command/draw path、完整 03e global/frame/transient allocator；present/fence/queue 路径尚未存在，因此 device-lost tracker 尚未接入真实提交链；`DUCT_RHI_ENABLE_D3D12` 关闭或非 Windows 时 target 不构建 |
 | **rhi-dispatch** | 🟢 | 95 | `unit/rendering` | 中立 dispatch target，唯一拥有 public `CreateRHIDevice` / `EnumerateAdapters` / `AdapterSupportsPresentation` 定义；当前分发到 Vulkan 具名工厂；D3D12 选项开启时分发 adapter 枚举/presentation 查询到 `duct_rhi_d3d12`，public D3D12 device 创建仍停在 not-present-ready gate | Windows dispatch 静态链 Vulkan + D3D12 backend；`DUCT_RHI_ENABLE_D3D12=OFF` 时 D3D12 分支返回 explicit disabled，不 silent fallback |
 | **networking** | 🔵 | 547 | `unit/networking` | wire-scoped runtime id、PacketWriter/Reader 小端 codec、single-endpoint loopback transport、`PropertyHints::Replicated` | 无 socket、session、RPC、prediction、interest management；replication pilot 独立在 `duct_replication` |
 | **replication** | 🟡 pilot | 1662 | `unit/replication` + `integration/replication` | reflection-driven schema、announce identity reconciliation、full snapshot encode/decode、capture/apply pure functions、SimulationDomain system 壳、loopback Transform host→client e2e | N2 pilot，不是完整 multiplayer stack；无 delta、spawn/despawn、real transport/session、prediction、authority/security policy |
@@ -167,12 +167,12 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**53,362 LOC**，**392** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**58,705 LOC**，**418** 个 `.h/.cpp` 文件。
+- `engine/` 自写代码：**54,913 LOC**，**402** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**60,256 LOC**，**428** 个 `.h/.cpp` 文件。
 - `engine/` 静态库 target：**25** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。
-- 测试源码文件：**219** 个。
+- 测试源码文件：**221** 个。
 
 ### 怎么自己复核这份报告（PowerShell）
 

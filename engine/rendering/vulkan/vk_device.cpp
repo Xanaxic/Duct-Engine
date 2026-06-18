@@ -833,7 +833,12 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
 
     // Reset only after acquire succeeds. If acquire reports out-of-date, the previous
     // signaled fence must remain signaled so the next frame cannot deadlock.
-    vkResetFences(impl_->device_, 1, &frameData.inFlightFence);
+    const VkResult resetResult = vkResetFences(impl_->device_, 1, &frameData.inFlightFence);
+    if (resetResult != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkResetFences", resetResult);
+        return Result<void>::Err(VkResultToErrorCode(resetResult),
+                                 BuildVkErrorMessage("vkResetFences", resetResult));
+    }
     impl_->frameInProgress_ = true;
     ++impl_->frameSerial_;
 
@@ -957,7 +962,13 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
                       presentResult.GetMessage().data());
     }
 
-    vkWaitForFences(impl_->device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
+    const VkResult waitResult =
+        vkWaitForFences(impl_->device_, 1, &frameData.inFlightFence, VK_TRUE, UINT64_MAX);
+    if (waitResult != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkWaitForFences", waitResult);
+        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "AbortFrame fence wait failed: %s",
+                       BuildVkErrorMessage("vkWaitForFences", waitResult).c_str());
+    }
 
     if (cmdBuf != VK_NULL_HANDLE) {
         vkFreeCommandBuffers(impl_->device_, impl_->transientCommandPool_, 1, &cmdBuf);

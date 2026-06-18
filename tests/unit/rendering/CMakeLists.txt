@@ -61,10 +61,22 @@ else()
             duct_rhi_d3d12
             d3d12.lib
             dxgi.lib
+            dxguid.lib
         LABELS "unit;d3d12"
     )
     target_compile_definitions(duct_test_d3d12_descriptor_pipeline PRIVATE
         DUCT_D3D12_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/d3d12"
+    )
+
+    duct_add_gtest(duct_test_d3d12_device_lost_debug
+        SOURCES test_d3d12_device_lost_debug.cpp
+        LIBS
+            duct_core
+            duct_rhi_d3d12
+            d3d12.lib
+            dxgi.lib
+            dxguid.lib
+        LABELS "unit;d3d12"
     )
 endif()
 

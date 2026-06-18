@@ -1,5 +1,7 @@
 #include "d3d12_pipeline.h"
 
+#include "d3d12_debug.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <limits>
@@ -361,6 +363,7 @@ auto D3D12GraphicsPipelineProof::Create(ID3D12Device& device,
             ErrorCode::PipelineCreationFailed,
             HResultMessage("ID3D12Device::CreateGraphicsPipelineState", result));
     }
+    SetD3D12ObjectName(*pipelineState.Get(), desc.debugName, desc.enableDebugLabels);
 
     return Result<D3D12GraphicsPipelineProof>::Ok(
         D3D12GraphicsPipelineProof(std::move(pipelineState)));

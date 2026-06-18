@@ -1,5 +1,7 @@
 #include "d3d12_root_signature.h"
 
+#include "d3d12_debug.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -309,6 +311,7 @@ auto D3D12RootSignature::Create(ID3D12Device& device, const D3D12RootSignatureDe
         return Result<D3D12RootSignature>::Err(
             ErrorCode::InvalidData, HResultMessage("ID3D12Device::CreateRootSignature", result));
     }
+    SetD3D12ObjectName(*rootSignature.Get(), desc.debugName, desc.enableDebugLabels);
 
     return Result<D3D12RootSignature>::Ok(
         D3D12RootSignature(std::move(rootSignature), std::move(plan)));

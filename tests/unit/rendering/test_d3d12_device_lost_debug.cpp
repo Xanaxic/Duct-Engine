@@ -1,0 +1,109 @@
+#include "engine/rendering/d3d12/d3d12_debug.h"
+#include "engine/rendering/d3d12/d3d12_device_lost.h"
+
+#include <gtest/gtest.h>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <d3d12.h>
+
+#ifdef GetMessage
+#undef GetMessage
+#endif
+
+#include <string>
+#include <string_view>
+
+namespace {
+
+using duct::ErrorCode;
+using duct::rhi::DeviceLostInfo;
+using duct::rhi::RHIConfig;
+using duct::rhi::d3d12::D3D12DeviceLostTracker;
+using duct::rhi::d3d12::EnableD3D12DebugLayer;
+using duct::rhi::d3d12::IsD3D12DeviceRemovedResult;
+
+TEST(D3D12DeviceLost, ClassifiesDeviceRemovedHresults) {
+    EXPECT_TRUE(IsD3D12DeviceRemovedResult(DXGI_ERROR_DEVICE_HUNG));
+    EXPECT_TRUE(IsD3D12DeviceRemovedResult(DXGI_ERROR_DEVICE_REMOVED));
+    EXPECT_TRUE(IsD3D12DeviceRemovedResult(DXGI_ERROR_DEVICE_RESET));
+    EXPECT_TRUE(IsD3D12DeviceRemovedResult(DXGI_ERROR_DRIVER_INTERNAL_ERROR));
+    EXPECT_FALSE(IsD3D12DeviceRemovedResult(E_INVALIDARG));
+    EXPECT_FALSE(IsD3D12DeviceRemovedResult(S_OK));
+}
+
+TEST(D3D12DeviceLost, RecordsRemovedResultOnceAndNotifiesObservers) {
+    D3D12DeviceLostTracker tracker;
+    std::string notifications;
+
+    auto first = tracker.Register([&notifications](const DeviceLostInfo& info) {
+        notifications += "A:";
+        notifications += info.message;
+        notifications += ";";
+    });
+    auto second = tracker.Register([&notifications](const DeviceLostInfo& info) {
+        notifications += "B:";
+        notifications += info.message;
+        notifications += ";";
+    });
+    ASSERT_TRUE(first.IsOk()) << first.GetMessage();
+    ASSERT_TRUE(second.IsOk()) << second.GetMessage();
+
+    EXPECT_TRUE(
+        tracker.RecordIfDeviceRemoved("IDXGISwapChain::Present", DXGI_ERROR_DEVICE_REMOVED,
+                                      nullptr));
+    EXPECT_TRUE(tracker.IsDeviceLost());
+    EXPECT_NE(tracker.LostInfo().message.find("IDXGISwapChain::Present"),
+              std::string_view::npos);
+    EXPECT_NE(tracker.LostInfo().message.find("0x887A0005"), std::string_view::npos);
+    EXPECT_NE(notifications.find("A:IDXGISwapChain::Present"), std::string::npos);
+    EXPECT_NE(notifications.find("B:IDXGISwapChain::Present"), std::string::npos);
+
+    const std::string firstMessage = tracker.LostInfo().message;
+    EXPECT_TRUE(
+        tracker.RecordIfDeviceRemoved("ID3D12Fence::SetEventOnCompletion",
+                                      DXGI_ERROR_DEVICE_HUNG, nullptr));
+    EXPECT_EQ(tracker.LostInfo().message, firstMessage);
+}
+
+TEST(D3D12DeviceLost, OrdinaryFailureDoesNotSetLostState) {
+    D3D12DeviceLostTracker tracker;
+    bool called = false;
+    auto observer = tracker.Register([&called](const DeviceLostInfo&) { called = true; });
+    ASSERT_TRUE(observer.IsOk()) << observer.GetMessage();
+
+    EXPECT_FALSE(tracker.RecordIfDeviceRemoved("ID3D12Device::CreateRootSignature",
+                                               E_INVALIDARG, nullptr));
+    EXPECT_FALSE(tracker.IsDeviceLost());
+    EXPECT_FALSE(called);
+}
+
+TEST(D3D12Debug, ValidationDisabledDoesNotRequireDebugLayer) {
+    RHIConfig config;
+    config.enableValidation = false;
+
+    auto result = EnableD3D12DebugLayer(config);
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
+TEST(D3D12Debug, ValidationEnabledReportsMissingDebugComponentsExplicitly) {
+    RHIConfig config;
+    config.enableValidation = true;
+
+    auto result = EnableD3D12DebugLayer(config);
+    if (result.IsErr()) {
+        EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+        EXPECT_TRUE(result.GetMessage().find("D3D12GetDebugInterface") !=
+                        std::string_view::npos ||
+                    result.GetMessage().find("dxgidebug.dll") != std::string_view::npos ||
+                    result.GetMessage().find("DXGIGetDebugInterface1") !=
+                        std::string_view::npos ||
+                    result.GetMessage().find("InfoQueue") != std::string_view::npos);
+    }
+}
+
+} // namespace

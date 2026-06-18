@@ -508,7 +508,9 @@ defined in this target. The Vulkan backend exposes backend-neutral named entry p
 ```cmake
 add_library(duct_rhi_d3d12 STATIC
     d3d12_adapter.h d3d12_adapter.cpp
+    d3d12_debug.h d3d12_debug.cpp
     d3d12_descriptor_storage.h d3d12_descriptor_storage.cpp
+    d3d12_device_lost.h d3d12_device_lost.cpp
     d3d12_factory.h d3d12_factory.cpp
     d3d12_pipeline.h d3d12_pipeline.cpp
     d3d12_resource_state.h d3d12_resource_state.cpp
@@ -520,7 +522,7 @@ find_package(SDL3 CONFIG REQUIRED)
 target_include_directories(duct_rhi_d3d12 PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_rhi_d3d12 PUBLIC cxx_std_20)
 target_link_libraries(duct_rhi_d3d12 PUBLIC duct_rhi duct_platform)
-target_link_libraries(duct_rhi_d3d12 PRIVATE SDL3::SDL3 d3d12.lib dxgi.lib)
+target_link_libraries(duct_rhi_d3d12 PRIVATE SDL3::SDL3 d3d12.lib dxgi.lib dxguid.lib)
 duct_set_target_warnings(duct_rhi_d3d12)
 ```
 
@@ -539,7 +541,10 @@ graphics PSO construction proof. There is intentionally no `dxcompiler.lib` or `
 compile/link dependency: missing `dxcompiler.dll` is a runtime `Result` error on D3D12 shader
 module creation, not a configure-time fallback. It does not yet implement a present-capable
 `RHIDevice`, real command/draw path, swapchain clear-present, full 03e descriptor allocator, or
-device-lost/debug plumbing.
+the present/fence/queue paths that will consume device-lost tracking. B6 adds backend-private
+device-lost/debug plumbing: `D3D12DeviceLostTracker` records D3D12/DXGI device-removed failures once
+through the public observer registry, `enableValidation` maps to `ID3D12Debug` + DXGI/device
+`InfoQueue` break-on-error/corruption, and `enableDebugLabels` maps to `ID3D12Object::SetName()`.
 `SDL3::SDL3` is linked privately because the future B8 swapchain gate must extract a Win32 HWND from
 the SDL window inside the backend without exposing SDL or HWND through public RHI headers.
 
@@ -1334,7 +1339,7 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_platform` -- L0 platform layer (SDL3 window, input, events, timing)
 - `duct_rhi` -- L2a backend-neutral RHI contract (handles, descriptors, feature profile, adapter seam, device-lost seam)
 - `duct_rhi_vulkan` -- L2a Vulkan backend (device, swapchain, pipeline, command list, shader, etc.)
-- `duct_rhi_d3d12` -- L2a Windows D3D12 backend skeleton (DXGI adapter enumeration/presentation query, ResourceState mapper, DXIL reflection seam, D1 descriptor/root-signature/PSO proof; public device creation not present-ready)
+- `duct_rhi_d3d12` -- L2a Windows D3D12 backend skeleton (DXGI adapter enumeration/presentation query, ResourceState mapper, DXIL reflection seam, D1 descriptor/root-signature/PSO proof, device-lost/debug helper; public device creation not present-ready)
 - `duct_rhi_dispatch` -- L2a public RHI factory/adapter dispatch
 - `duct_frame_graph` -- L2a frame graph (resource handles, passes, barriers)
 - `duct_gpu_bridge` -- L2b GPU resource bridge (typed GPU resource descriptors)
@@ -1345,8 +1350,8 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable
 
-**Test status:** 1454 GoogleTest cases are registered through CTest in the current
-`debug-nmake-no-benchmark` configuration; 1445 are enabled by default and 9 GPU/window integration
+**Test status:** 1459 GoogleTest cases are registered through CTest in the current
+`debug-nmake-no-benchmark` configuration; 1450 are enabled by default and 9 GPU/window integration
 tests are disabled unless GPU presets are used.
 
 **Next implementation targets (Phase 2+):**

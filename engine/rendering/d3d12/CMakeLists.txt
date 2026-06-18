@@ -1,8 +1,12 @@
 add_library(duct_rhi_d3d12 STATIC
     d3d12_adapter.h
     d3d12_adapter.cpp
+    d3d12_debug.h
+    d3d12_debug.cpp
     d3d12_descriptor_storage.h
     d3d12_descriptor_storage.cpp
+    d3d12_device_lost.h
+    d3d12_device_lost.cpp
     d3d12_factory.h
     d3d12_factory.cpp
     d3d12_pipeline.h
@@ -32,6 +36,7 @@ target_link_libraries(duct_rhi_d3d12 PRIVATE
     SDL3::SDL3
     d3d12.lib
     dxgi.lib
+    dxguid.lib
 )
 
 duct_set_target_warnings(duct_rhi_d3d12)
@@ -40,8 +45,12 @@ duct_target_precompiled_headers(duct_rhi_d3d12)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_adapter.h
     d3d12_adapter.cpp
+    d3d12_debug.h
+    d3d12_debug.cpp
     d3d12_descriptor_storage.h
     d3d12_descriptor_storage.cpp
+    d3d12_device_lost.h
+    d3d12_device_lost.cpp
     d3d12_factory.h
     d3d12_factory.cpp
     d3d12_pipeline.h

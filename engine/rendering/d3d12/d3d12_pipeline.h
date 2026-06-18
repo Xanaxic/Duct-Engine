@@ -32,6 +32,7 @@ struct D3D12GraphicsPipelineProofDesc {
     DepthStencilState depthStencil{};
     ColorBlendState colorBlend{};
     const char* debugName = nullptr;
+    bool enableDebugLabels = true;
 };
 
 // Backend-private D1 construction proof. It intentionally stops at creating a real

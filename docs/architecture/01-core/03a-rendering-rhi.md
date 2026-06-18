@@ -28,7 +28,8 @@ standards:
 > `duct_rhi_d3d12` 是 Windows-only backend target，目前实现 DXGI/D3D12 adapter 枚举、
 > adapter/window presentation 查询、selected-adapter 校验、backend-private ResourceState mapper、
 > DXIL shader module/reflection seam，以及 D1 minimal bounded descriptor storage +
-> root-signature/graphics-PSO construction proof；尚未实现 present-capable device；
+> root-signature/graphics-PSO construction proof，并已有 backend-private D3D12 device-lost/debug
+> helper；尚未实现 present-capable device；
 > `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
 > `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
 > integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链
@@ -55,7 +56,7 @@ standards:
 | 范围 | 当前 v0 | 计划合约来源 |
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
-| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device，公共工厂定义在 `duct_rhi_dispatch`；Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 backend-private 层构造 bounded descriptor heap、root signature 与 graphics PSO，但 public D3D12 device 创建在清屏 present gate 完成前必须返回显式 not-present-ready/disabled 错误。 | 本文 RHI 章节 / D3D12 spike plan |
+| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device，公共工厂定义在 `duct_rhi_dispatch`；Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、查询 presentation、映射 `ResourceState`、校验 DXIL/reflection metadata，并在 backend-private 层构造 bounded descriptor heap、root signature、graphics PSO、device-lost tracker 与 debug helper，但 public D3D12 device 创建在清屏 present gate 完成前必须返回显式 not-present-ready/disabled 错误。 | 本文 RHI 章节 / D3D12 spike plan |
 | FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；D3D12 backend 已有 D1 minimal bounded descriptor storage 与 root signature table 映射 proof，但未接 public device/draw path；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
@@ -188,6 +189,11 @@ standards:
     - `RHIDevice` 暴露 backend-neutral device-lost seam：`IsDeviceLost()`、
       `RegisterDeviceLostObserver(callback)`、`UnregisterDeviceLostObserver(id)`。观察者按注册顺序
       snapshot 通知，每个 observer 只通知一次；lost 后注册会立即收到保存的 `DeviceLostInfo`。
+    - Vulkan backend 在 acquire/present/submit/fence reset/wait 等 Vulkan 失败路径记录
+      `VK_ERROR_DEVICE_LOST` 并通过该 seam 通知；D3D12 skeleton 已有 backend-private
+      `D3D12DeviceLostTracker`，可将 D3D12/DXGI device-removed HRESULT 和
+      `ID3D12Device::GetDeviceRemovedReason()` 收敛为一次性 `DeviceLostInfo` 通知。由于 D3D12
+      present/fence/queue 路径尚未存在，该 tracker 目前只由单元测试覆盖，未接入真实提交链。
     - `RHIDevice::GetFeatureProfile()` 返回 public RHI 已暴露并由当前 backend 实际实现的 backend、
       push constant/root constant 上限、bind group 数量上限以及 combined-image-sampler /
       bindless / dedicated copy queue 支持位。
@@ -203,7 +209,12 @@ standards:
       只暴露具名工厂，不能重新定义 `rhi::CreateRHIDevice`。
     - D3D12 backend 的 public device 创建在 swapchain/clear-present gate 完成前不得接通；当前
       `duct_rhi_d3d12` 是 adapter/presentation 查询 + ResourceState mapping + DXIL reflection +
-      backend-private descriptor/root-signature/PSO construction proof，不是可运行 rendering backend。
+      backend-private descriptor/root-signature/PSO construction proof + device-lost/debug helper，
+      不是可运行 rendering backend。
+    - D3D12 debug mapping 已定义在 backend-private helper：`RHIConfig::enableValidation` 开启
+      `ID3D12Debug` debug layer、DXGI debug `InfoQueue` 和 device `ID3D12InfoQueue`
+      break-on-error/corruption；`RHIConfig::enableDebugLabels` 控制 D3D12 object `SetName()`。
+      PIX event markers 仍等待真实 command recording path。
 
 #### 1.6 管线状态对象 (PSO)
 - **PSO 状态封装**：

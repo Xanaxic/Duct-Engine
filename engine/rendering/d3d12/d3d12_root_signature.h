@@ -50,6 +50,7 @@ struct D3D12RootSignatureDesc {
     std::span<const BindGroupLayoutDesc> bindGroupLayouts;
     std::span<const D3D12ShaderReflection> shaderReflections;
     const char* debugName = nullptr;
+    bool enableDebugLabels = true;
 };
 
 [[nodiscard]] auto BuildD3D12RootSignaturePlan(const D3D12RootSignatureDesc& desc)
