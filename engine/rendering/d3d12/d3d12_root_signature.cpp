@@ -131,7 +131,7 @@ constexpr std::uint32_t kD3D12RootSignatureDwordBudget = 64;
                 ErrorCode::InvalidData,
                 "D3D12 reflection resource count does not match RHI bind group layout");
         }
-        if (!HasAnyFlag(entry->stages, resource.stages)) {
+        if (!HasAllFlags(entry->stages, resource.stages)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "D3D12 reflection resource stage is not visible in RHI bind group layout");
@@ -274,7 +274,7 @@ auto ValidateD3D12RootSignatureCompatibility(const D3D12RootSignaturePlan& plan,
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "D3D12 root signature descriptor count mismatch");
         }
-        if (!HasAnyFlag(table->stages, resource.stages)) {
+        if (!HasAllFlags(table->stages, resource.stages)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "D3D12 root signature shader visibility mismatch");
         }

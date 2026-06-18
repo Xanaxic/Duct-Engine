@@ -257,6 +257,24 @@ namespace {
         }
     }
 
+    for (const D3D12ShaderReflection::InputParameter& input : vertexReflection.inputs) {
+        if (input.isSystemValue) {
+            continue;
+        }
+        if (std::find(usedLocations.begin(), usedLocations.end(), input.registerIndex) !=
+            usedLocations.end()) {
+            continue;
+        }
+
+        std::string message = "D3D12 shader input has no matching vertex attribute";
+        if (!input.semanticName.empty()) {
+            message += ": ";
+            message += input.semanticName;
+        }
+        return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Err(ErrorCode::InvalidData,
+                                                                  std::move(message));
+    }
+
     return Result<std::vector<D3D12_INPUT_ELEMENT_DESC>>::Ok(std::move(elements));
 }
 

@@ -38,7 +38,7 @@ standards:
 |------|----------|
 | RHI bind group API | `BindingType` 仅支持 `UniformBuffer` 与 `CombinedImageSampler`；binding `count > 1` 会失败。 |
 | Vulkan backend | 使用 device-owned bounded growable explicit-set pools；默认每池 64 sets / 64 uniform buffers / 64 combined image samplers，默认最多 8 池，达到总预算后返回带预算细节的 `DescriptorPoolExhausted`。 |
-| D3D12 backend | D1 minimal bounded descriptor storage 已实现 backend-private CBV/SRV/UAV heap 与 SAMPLER heap，固定预算、free-list、generation、fence retirement 和耗尽错误；`UniformBuffer` 映射为 CBV table，`CombinedImageSampler` 拆成 SRV table + sampler table。它只服务 D1 root-signature/PSO construction proof，还不是完整 03e allocator。 |
+| D3D12 backend | D1 minimal bounded descriptor storage 已实现 backend-private CBV/SRV/UAV heap 与 SAMPLER heap，固定预算、free-list、generation、non-zero fence retirement 和耗尽错误；`UniformBuffer` 映射为 CBV table，`CombinedImageSampler` 拆成 SRV table + sampler table。它只服务 D1 root-signature/PSO construction proof，还不是完整 03e allocator，也不让 clear-only public `RHIFeatureProfile` 宣称 bind group / sampler 可执行能力。 |
 | handle 安全 | `BindGroupLayoutHandle` 与 `BindGroupHandle` 是 index + generation 运行时 handle，stale handle 查询返回 `Result` 错误。 |
 | pool 生命周期 | 当前没有 global/transient/frame pool 拆分，也没有 per-frame reset。 |
 | bindless | 未实现 bindless table、slot allocator、update-after-bind 或 partially-bound 语义。 |
@@ -106,8 +106,9 @@ Slot handle 必须包含 `index + generation + type`。shader 只接收 `index`�
 - shader 变体反射输出 bind groups、bindings、types、array counts、stage visibility、push constants。
 - pipeline layout 创建必须验证调用方传入 layout 与 reflection contract 一致。
 - hand-written bind group layout 只允许用于测试、clear path 或明确定义的 v0 sample path，不能成为 L5 renderer 的长期契约。
-- 当前 D3D12 D1 proof 已用 DXIL reflection 校验 CBV/SRV/Sampler register、space、stage 与
-  hand-written `BindGroupLayoutDesc` 一致；这是 backend-private 过渡校验，不是最终 reflection-owned
+- 当前 D3D12 D1 proof 已用 DXIL reflection 校验 CBV/SRV/Sampler register、space、stage
+  visibility 与 hand-written `BindGroupLayoutDesc` 一致；layout/table 的 stage mask 必须完整覆盖
+  shader resource 的 stage mask。这是 backend-private 过渡校验，不是最终 reflection-owned
   layout contract。
 
 ---

@@ -9,6 +9,16 @@
 
 namespace {
 
+TEST(RhibindGroups, ShaderStageMaskHasAllFlagsRequiresFullSubset) {
+    const auto vertexFragment =
+        duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment;
+
+    EXPECT_TRUE(duct::rhi::HasAnyFlag(vertexFragment, duct::rhi::ShaderStageMask::Vertex));
+    EXPECT_TRUE(duct::rhi::HasAllFlags(vertexFragment, duct::rhi::ShaderStageMask::Vertex));
+    EXPECT_TRUE(duct::rhi::HasAllFlags(vertexFragment, vertexFragment));
+    EXPECT_FALSE(duct::rhi::HasAllFlags(duct::rhi::ShaderStageMask::Fragment, vertexFragment));
+}
+
 TEST(RhibindGroups, LayoutEntryDefaultsRejectMissingStageMask) {
     const duct::rhi::BindGroupLayoutEntry entry;
     const auto result = duct::rhi::Validate(entry);

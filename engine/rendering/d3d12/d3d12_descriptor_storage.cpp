@@ -140,6 +140,11 @@ auto D3D12DescriptorStorage::Allocate(D3D12DescriptorHeapKind kind)
 
 auto D3D12DescriptorStorage::Retire(D3D12DescriptorAllocation allocation,
                                     std::uint64_t fenceValue) -> Result<void> {
+    if (fenceValue == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 descriptor retire requires a non-zero fence value");
+    }
+
     HeapState& heap = Heap(allocation.kind);
     if (allocation.index >= heap.slots.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,

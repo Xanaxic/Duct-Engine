@@ -32,6 +32,9 @@ enum class ShaderStageMask : std::uint32_t {
 [[nodiscard]] constexpr bool HasAnyFlag(ShaderStageMask value, ShaderStageMask flag) noexcept {
     return (value & flag) != ShaderStageMask::None;
 }
+[[nodiscard]] constexpr bool HasAllFlags(ShaderStageMask value, ShaderStageMask required) noexcept {
+    return (value & required) == required;
+}
 
 struct BindGroupLayoutEntry {
     std::uint32_t binding = 0;
