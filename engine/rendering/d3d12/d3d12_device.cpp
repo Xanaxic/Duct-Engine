@@ -709,7 +709,8 @@ auto D3D12Device::ClearAndPresent(const ClearColor& color) -> Result<void> {
     auto signalResult = impl_->SignalFence("ID3D12CommandQueue::Signal(frame)");
     if (signalResult.IsErr()) {
         impl_->frameInProgress_ = false;
-        return Result<void>::Err(signalResult.GetError(), std::string(signalResult.GetMessage()));
+        return RecordSubmittedFrameFenceSignalFailure(impl_->deviceLostTracker_,
+                                                      signalResult.GetMessage());
     }
     const UINT64 submittedFence = signalResult.Unwrap();
 

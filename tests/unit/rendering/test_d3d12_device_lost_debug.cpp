@@ -26,6 +26,7 @@ using duct::rhi::RHIConfig;
 using duct::rhi::d3d12::D3D12DeviceLostTracker;
 using duct::rhi::d3d12::EnableD3D12DebugLayer;
 using duct::rhi::d3d12::IsD3D12DeviceRemovedResult;
+using duct::rhi::d3d12::RecordSubmittedFrameFenceSignalFailure;
 
 TEST(D3D12DeviceLost, ClassifiesDeviceRemovedHresults) {
     EXPECT_TRUE(IsD3D12DeviceRemovedResult(DXGI_ERROR_DEVICE_HUNG));
@@ -80,6 +81,26 @@ TEST(D3D12DeviceLost, OrdinaryFailureDoesNotSetLostState) {
                                                E_INVALIDARG, nullptr));
     EXPECT_FALSE(tracker.IsDeviceLost());
     EXPECT_FALSE(called);
+}
+
+TEST(D3D12DeviceLost, SubmittedFrameFenceSignalFailurePoisonsDevice) {
+    D3D12DeviceLostTracker tracker;
+    std::string notification;
+    auto observer = tracker.Register(
+        [&notification](const DeviceLostInfo& info) { notification = info.message; });
+    ASSERT_TRUE(observer.IsOk()) << observer.GetMessage();
+
+    auto result = RecordSubmittedFrameFenceSignalFailure(
+        tracker, "ID3D12CommandQueue::Signal(frame) failed (HRESULT=0x80004005)");
+
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::DeviceLost);
+    EXPECT_NE(result.GetMessage().find("frame lifetime cannot be tracked safely"),
+              std::string_view::npos);
+    EXPECT_TRUE(tracker.IsDeviceLost());
+    EXPECT_NE(tracker.LostInfo().message.find("ExecuteCommandLists"), std::string_view::npos);
+    EXPECT_NE(tracker.LostInfo().message.find("0x80004005"), std::string_view::npos);
+    EXPECT_EQ(notification, tracker.LostInfo().message);
 }
 
 TEST(D3D12Debug, ValidationDisabledDoesNotRequireDebugLayer) {

@@ -43,7 +43,7 @@ standards:
 | Timeline semaphore | feature profile 要求 Vulkan 1.3 timeline，但当前 frame lifecycle 仍以 fences/binary semaphores 为主。 |
 | Transient copy | `CopyBuffer` / `CopyBufferToTexture` 使用 transient command buffer + transient fence，并同步等待完成。 |
 | Frame pools | 当前已有基于 per-frame fence 的最小 deferred destruction queue（buffer / texture / sampler）；submit 失败且 fence 未交给 GPU 时会恢复 signaled fence，避免帧槽卡死；但仍没有 per-frame descriptor reset、dynamic UBO ring 或 upload chunk ring。 |
-| D3D12 clear-present slice | 当前 public D3D12 backend 只承诺 clear-present gate；它使用 per-frame command allocator 与 per-frame fence slot。`maxFramesInFlight = 0` 归一为 1，超过 D3D12 flip-model 交换链上限 8 时返回显式 `InvalidData`。`ClearAndPresent()` 在 `ExecuteCommandLists()` 后立即 signal 并记录当前 slot fence，`Present()` 失败也保留该 fence 并推进已提交 frame slot；下一次 `BeginFrame()` 复用该 slot 时才等待。`ID3D12GraphicsCommandList::Close()` 失败会丢弃并重建 command list，避免复用不可再 reset 的对象。resize、`WaitIdle()` 与 teardown 仍执行全队列 fence flush。 |
+| D3D12 clear-present slice | 当前 public D3D12 backend 只承诺 clear-present gate；它使用 per-frame command allocator 与 per-frame fence slot。`maxFramesInFlight = 0` 归一为 1，超过 D3D12 flip-model 交换链上限 8 时返回显式 `InvalidData`。`ClearAndPresent()` 在 `ExecuteCommandLists()` 后立即 signal 并记录当前 slot fence，signal 失败会强制记录 device lost，因为 GPU work 已提交但 slot lifetime 无法再可靠追踪；`Present()` 失败也保留该 fence 并推进已提交 frame slot；下一次 `BeginFrame()` 复用该 slot 时才等待。`ID3D12GraphicsCommandList::Close()` 失败会丢弃并重建 command list，避免复用不可再 reset 的对象。resize、`WaitIdle()` 与 teardown 仍执行全队列 fence flush。 |
 
 ---
 
@@ -144,6 +144,8 @@ Frame-local 指针、bind group、mapped slice 和 command list 都不能跨 fra
 - D3D12 clear-present 在 `ExecuteCommandLists()` 成功返回后，必须先记录 frame slot fence，再处理
   `Present()` 结果；呈现失败不能丢弃 GPU work 已提交这一事实。非 device-removed/reset 的
   `Present()` 失败返回显式错误但不伪装成 device lost。
+- 如果 D3D12 `ExecuteCommandLists()` 已成功但 frame fence signal 失败，backend 必须把 device
+  标记为 lost；此时 command allocator 复用安全性无法证明，不允许继续走普通 recover 路径。
 
 ### 4. Upload 与 WaitingForGpuUpload
 

@@ -15,6 +15,7 @@
 #endif
 
 #include <string>
+#include <string_view>
 
 namespace duct::rhi::d3d12 {
 
@@ -39,5 +40,9 @@ class D3D12DeviceLostTracker {
   private:
     DeviceLostObserverRegistry observers_;
 };
+
+[[nodiscard]] auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker,
+                                                          std::string_view signalFailureMessage)
+    -> Result<void>;
 
 } // namespace duct::rhi::d3d12

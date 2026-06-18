@@ -3,6 +3,7 @@
 #include "engine/core/log/log.h"
 
 #include <cstdio>
+#include <string_view>
 #include <utility>
 
 namespace duct::rhi::d3d12 {
@@ -54,8 +55,7 @@ void D3D12DeviceLostTracker::RecordDeviceLost(std::string message) {
     });
 }
 
-auto D3D12DeviceLostTracker::RecordIfDeviceRemoved(const char* operation,
-                                                   HRESULT operationResult,
+auto D3D12DeviceLostTracker::RecordIfDeviceRemoved(const char* operation, HRESULT operationResult,
                                                    ID3D12Device* device) -> bool {
     if (observers_.HasDeviceLost()) {
         return true;
@@ -77,6 +77,19 @@ auto D3D12DeviceLostTracker::RecordIfDeviceRemoved(const char* operation,
     }
     RecordDeviceLost(std::move(message));
     return true;
+}
+
+auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker,
+                                            std::string_view signalFailureMessage) -> Result<void> {
+    std::string message = "D3D12 submitted frame fence signal failed after ExecuteCommandLists; "
+                          "frame lifetime cannot be tracked safely";
+    if (!signalFailureMessage.empty()) {
+        message += ": ";
+        message.append(signalFailureMessage.data(), signalFailureMessage.size());
+    }
+
+    tracker.RecordDeviceLost(message);
+    return Result<void>::Err(ErrorCode::DeviceLost, std::move(message));
 }
 
 } // namespace duct::rhi::d3d12
