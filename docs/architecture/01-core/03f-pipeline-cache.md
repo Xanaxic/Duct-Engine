@@ -40,7 +40,7 @@ Pipeline cache 是 backend/runtime 内部性能缓存，不是资产数据库、
 | Graphics pipeline | Vulkan backend 使用 dynamic rendering；当前状态较小：vertex/fragment shader、单 color attachment、可选 depth attachment、动态 viewport/scissor、无 blending 配置。 |
 | Pipeline cache | 未实现 runtime pipeline cache、磁盘持久化、prewarm 或 cache stats。 |
 | Shader module | 只校验 SPIR-V magic、4-byte alignment 并创建 shader module。 |
-| Reflection | 公共 pipeline/layout 路径仍未实现 descriptor/push constant reflection；layout 由调用方显式创建。D3D12 D1 skeleton 有 backend-private DXIL resource/input reflection，并用它验证 root-signature/graphics-PSO construction proof；这仍不是 reflection-owned public layout contract。 |
+| Reflection | 公共 pipeline/layout 路径仍未实现 descriptor/push constant reflection；layout 由调用方显式创建。D3D12 D1 slice 有 backend-private DXIL resource/input reflection，并用它验证 root-signature/graphics-PSO construction proof；这仍不是 reflection-owned public layout contract。 |
 | Runtime shader compiler | 不存在；运行时消费已提交 `.spv`。 |
 
 ---

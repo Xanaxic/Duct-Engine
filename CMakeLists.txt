@@ -112,7 +112,7 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 option(DUCT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(DUCT_ENABLE_TESTS "Build Duct Engine tests" ON)
-option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires Vulkan GPU and display)" OFF)
+option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires GPU backend and display)" OFF)
 option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS
     "Require GLSL/SPIR-V validation tools during configure" OFF)
 

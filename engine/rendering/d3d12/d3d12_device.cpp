@@ -399,7 +399,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
         .maxPushConstantBytes = 0,
         .maxBindGroups = 4,
         .supportsSeparateTextureSampler = true,
-        .supportsCombinedImageSampler = false,
+        .supportsCombinedImageSampler = true,
         .supportsDedicatedCopyQueue = false,
         .supportsBindless = false,
     };

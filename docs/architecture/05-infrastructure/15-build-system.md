@@ -337,7 +337,7 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 # Project options
 option(DUCT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(DUCT_ENABLE_TESTS "Build Duct Engine tests" ON)
-option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires Vulkan GPU and display)" OFF)
+option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires GPU backend and display)" OFF)
 option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS "Require GLSL/SPIR-V validation tools during configure" OFF)
 ```
 
@@ -768,7 +768,7 @@ ctest --preset debug-clangcl --output-on-failure
 # Run all unit + benchmark tests
 ctest --preset debug --output-on-failure
 
-# Run GPU integration tests (requires Vulkan GPU + display)
+# Run GPU integration tests (requires D3D12/Vulkan-capable backend + display)
 cmake --preset debug-vcpkg-gpu
 cmake --build --preset debug-vcpkg-gpu
 ctest --preset debug-gpu
@@ -1257,12 +1257,14 @@ For each matrix entry:
 2. Configure with the compiler-specific Linux preset (`linux-gcc-vcpkg-env` or `linux-clang-vcpkg-env`) and `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON`.
 3. Build with the matching build preset.
 4. Run `tools/check_include_boundaries.py --root .`.
-5. Run unit tests, including `duct_validate_shaders`, plus non-GPU/window/Vulkan integration tests with the matching Linux test preset.
+5. Run unit tests, including `duct_validate_shaders`, plus non-GPU/window integration tests with the matching Linux test preset.
 6. (Planned) Run `clang-format --dry-run -Werror` format check.
 
 ### Why No GPU Tests in CI
 
-GPU tests require a physical Vulkan-capable GPU and a window system (display server). CI runners are headless. GPU tests run on demand on developer machines with `--preset debug-vcpkg-gpu`.
+GPU tests require a GPU-capable backend or equivalent adapter plus a window system/display server.
+CI runners are headless. GPU tests run on demand on developer machines with
+`--preset debug-vcpkg-gpu`.
 
 ---
 

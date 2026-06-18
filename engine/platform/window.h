@@ -33,7 +33,7 @@ class Window {
     auto GetFramebufferSize() const -> Result<std::pair<std::uint32_t, std::uint32_t>>;
     bool IsMinimized() const noexcept;
 
-    // Return the native window handle (SDL_Window*) for Vulkan surface creation.
+    // Return the native window handle (SDL_Window*) for backend-private surface creation.
     // This is an opaque pointer — cast to SDL_Window* when using SDL3.
     [[nodiscard]] auto GetNativeHandle() const -> Result<void*>;
 

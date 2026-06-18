@@ -86,7 +86,7 @@ GPU/window rendering tests are opt-in:
 - Configure with `DUCT_ENABLE_GPU_TESTS=ON` through `debug-vcpkg-gpu` or `debug-clangcl-vcpkg-gpu`.
 - Run with `ctest --preset debug-gpu --output-on-failure` or
   `ctest --preset debug-clangcl-gpu --output-on-failure`.
-- These tests require a Vulkan-capable GPU and window/display environment.
+- These tests require a GPU-capable backend or equivalent adapter plus a window/display environment.
 
 Current GPU/window tests are smoke and integration gates. They are not golden image correctness
 gates unless a test explicitly captures and compares pixels.
