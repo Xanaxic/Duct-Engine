@@ -15,7 +15,10 @@ target_link_libraries(duct_rhi_dispatch PUBLIC
 
 if(DUCT_RHI_ENABLE_D3D12)
     target_link_libraries(duct_rhi_dispatch PUBLIC duct_rhi_d3d12)
-    target_compile_definitions(duct_rhi_dispatch PRIVATE DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
+    target_compile_definitions(duct_rhi_dispatch PRIVATE
+        DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED
+        DUCT_RHI_D3D12_PRESENT_READY
+    )
 else()
     target_compile_definitions(duct_rhi_dispatch PRIVATE DUCT_RHI_D3D12_DISABLED)
 endif()

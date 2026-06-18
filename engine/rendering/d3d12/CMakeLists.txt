@@ -5,6 +5,8 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_debug.cpp
     d3d12_descriptor_storage.h
     d3d12_descriptor_storage.cpp
+    d3d12_device.h
+    d3d12_device.cpp
     d3d12_device_lost.h
     d3d12_device_lost.cpp
     d3d12_factory.h
@@ -17,6 +19,8 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_root_signature.cpp
     d3d12_shader.h
     d3d12_shader.cpp
+    d3d12_window.h
+    d3d12_window.cpp
 )
 
 find_package(SDL3 CONFIG REQUIRED)
@@ -49,6 +53,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_debug.cpp
     d3d12_descriptor_storage.h
     d3d12_descriptor_storage.cpp
+    d3d12_device.h
+    d3d12_device.cpp
     d3d12_device_lost.h
     d3d12_device_lost.cpp
     d3d12_factory.h
@@ -61,4 +67,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_root_signature.cpp
     d3d12_shader.h
     d3d12_shader.cpp
+    d3d12_window.h
+    d3d12_window.cpp
 )

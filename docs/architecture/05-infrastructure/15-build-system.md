@@ -149,7 +149,7 @@ duct_rhi_vulkan  (L2a: Vulkan RHI backend)
   |-- duct_platform
   |-- Vulkan::Vulkan (via vcpkg)
 
-duct_rhi_d3d12  (L2a: D3D12 RHI backend skeleton, Windows-only)
+duct_rhi_d3d12  (L2a: D3D12 RHI backend clear-present slice, Windows-only)
   |-- duct_rhi
   |-- duct_platform
   |-- SDL3::SDL3 (private, for future HWND extraction)
@@ -510,12 +510,14 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_adapter.h d3d12_adapter.cpp
     d3d12_debug.h d3d12_debug.cpp
     d3d12_descriptor_storage.h d3d12_descriptor_storage.cpp
+    d3d12_device.h d3d12_device.cpp
     d3d12_device_lost.h d3d12_device_lost.cpp
     d3d12_factory.h d3d12_factory.cpp
     d3d12_pipeline.h d3d12_pipeline.cpp
     d3d12_resource_state.h d3d12_resource_state.cpp
     d3d12_root_signature.h d3d12_root_signature.cpp
     d3d12_shader.h d3d12_shader.cpp
+    d3d12_window.h d3d12_window.cpp
 )
 
 find_package(SDL3 CONFIG REQUIRED)
@@ -528,25 +530,28 @@ duct_set_target_warnings(duct_rhi_d3d12)
 
 `duct_rhi_d3d12` is gated by `DUCT_RHI_ENABLE_D3D12`: Windows defaults to `ON`, non-Windows is
 forced `OFF`, and the `d3d12/` subdirectory is not added when the option is disabled. The current
-target is a backend-private D1 skeleton: it includes Windows/DXGI/D3D12 headers only in
-backend-private `.cpp` files, enumerates DXGI adapters into backend-neutral `AdapterInfo`, validates
+target is a D1 clear-present slice: it includes Windows/DXGI/D3D12 headers only in backend-private
+implementation files, enumerates DXGI adapters into backend-neutral `AdapterInfo`, validates
 selected adapter identity via LUID/vendor/device id, and answers the adapter/window presentation
 query. It also owns a backend-private `ResourceState` mapper with separate buffer/texture entry
 points so invalid state/context pairs return explicit `Result` errors, and a backend-private DXIL
 shader module seam that validates `DXBC` containers and dynamically loads `dxcompiler.dll` for
-CBV/SRV/Sampler resource reflection metadata plus VS input signature reflection. B5 adds D1 minimal
-bounded descriptor storage with CBV/SRV/UAV and SAMPLER shader-visible heaps, generation + free-list
+CBV/SRV/Sampler resource reflection metadata plus VS input signature reflection. The D1 descriptor
+slice has minimal bounded CBV/SRV/UAV and SAMPLER shader-visible heaps, generation + free-list
 stale-safety, fence retirement, root signature table planning, and a backend-private WARP-tested
 graphics PSO construction proof. There is intentionally no `dxcompiler.lib` or `dxcapi.h`
 compile/link dependency: missing `dxcompiler.dll` is a runtime `Result` error on D3D12 shader
-module creation, not a configure-time fallback. It does not yet implement a present-capable
-`RHIDevice`, real command/draw path, swapchain clear-present, full 03e descriptor allocator, or
-the present/fence/queue paths that will consume device-lost tracking. B6 adds backend-private
-device-lost/debug plumbing: `D3D12DeviceLostTracker` records D3D12/DXGI device-removed failures once
-through the public observer registry, `enableValidation` maps to `ID3D12Debug` + DXGI/device
-`InfoQueue` break-on-error/corruption, and `enableDebugLabels` maps to `ID3D12Object::SetName()`.
-`SDL3::SDL3` is linked privately because the future B8 swapchain gate must extract a Win32 HWND from
-the SDL window inside the backend without exposing SDL or HWND through public RHI headers.
+module creation, not a configure-time fallback.
+
+The public D3D12 `RHIDevice` gate is present-capable but intentionally narrow: it extracts the
+Win32 HWND from the SDL window inside backend-private code, creates the D3D12 device/graphics queue,
+fence, DXGI swapchain, RTV heap/backbuffers, supports `BeginFrame` + `ClearAndPresent`, and rebuilds
+the swapchain on framebuffer resize. `D3D12DeviceLostTracker` records D3D12/DXGI device-removed
+failures once through the public observer registry and is used by the clear-present/fence/present
+paths. `enableValidation` maps to `ID3D12Debug` + DXGI/device `InfoQueue` break-on-error/corruption,
+and `enableDebugLabels` maps to `ID3D12Object::SetName()`. Real command recording, resource
+creation, draw/PSO binding, full 03e descriptor allocator, and `SubmitAndPresent` remain unsupported
+until the D3D12 command/resource path lands.
 
 #### duct_rhi_dispatch (L2a: Public RHI Backend Dispatch)
 
@@ -561,6 +566,7 @@ target_link_libraries(duct_rhi_dispatch PUBLIC duct_rhi duct_rhi_vulkan)
 if(DUCT_RHI_ENABLE_D3D12)
     target_link_libraries(duct_rhi_dispatch PUBLIC duct_rhi_d3d12)
     target_compile_definitions(duct_rhi_dispatch PRIVATE DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
+    target_compile_definitions(duct_rhi_dispatch PRIVATE DUCT_RHI_D3D12_PRESENT_READY)
 else()
     target_compile_definitions(duct_rhi_dispatch PRIVATE DUCT_RHI_D3D12_DISABLED)
 endif()
@@ -571,10 +577,9 @@ duct_set_target_warnings(duct_rhi_dispatch)
 `rhi::EnumerateAdapters`, and `rhi::AdapterSupportsPresentation`. Application/runtime GPU consumers
 link this target instead of a concrete backend just to obtain the factory. D3D12 support is gated by
 `DUCT_RHI_ENABLE_D3D12`: Windows defaults to `ON`, non-Windows is forced `OFF`. With the option ON,
-dispatch links `duct_rhi_d3d12` and routes D3D12 adapter enumeration / presentation queries to the
-D3D12 named factory. Public D3D12 device creation remains gated behind the B8 clear-present contract
-and returns explicit not-present-ready errors until that gate is implemented. With the option OFF,
-the dispatch D3D12 branch compiles to explicit disabled errors and never falls back to Vulkan.
+dispatch links `duct_rhi_d3d12` and routes D3D12 adapter enumeration, presentation queries, and
+present-capable clear-only device creation to the D3D12 named factory. With the option OFF, the
+dispatch D3D12 branch compiles to explicit disabled errors and never falls back to Vulkan.
 
 #### duct_frame_graph (L2a: Frame Graph)
 
@@ -999,7 +1004,7 @@ tests/
 │   ├── platform/            ← Tests for duct_platform (timer, platform types, event queue, input snapshot)
 │   └── rendering/           ← Unit tests for duct_rhi / duct_frame_graph / duct_gpu_bridge (types, resource descriptors, frame graph logic)
 ├── integration/
-│   └── rendering/           ← GPU integration tests (Vulkan clear, triangle via frame graph)
+│   └── rendering/           ← GPU integration tests (D3D12/Vulkan clear, triangle via frame graph)
 └── benchmark/
     └── math/                ← Micro-benchmarks (Mat4, Vec3, SIMD, culling, BVH, noise)
 ```
@@ -1013,10 +1018,11 @@ GoogleTest cases stay visible to CTest label filters:
 | Label | Meaning | Example Tests |
 |-------|---------|--------------|
 | `unit` | Fast deterministic test, no external resources | All tests under `tests/unit/` |
-| `integration` | Requires Vulkan GPU + display | `duct_test_vulkan_clear`, `duct_test_triangle_frame_graph` |
+| `integration` | Requires GPU + display | `duct_test_d3d12_clear`, `duct_test_vulkan_clear`, `duct_test_triangle_frame_graph` |
 | `benchmark` | Performance micro-benchmark | `duct_bench_mat4`, `duct_bench_vec3` |
 | `vulkan` | Vulkan-dependent | Integration rendering tests |
-| `gpu` | Requires a physical GPU | All integration tests |
+| `d3d12` | D3D12-dependent | `duct_test_d3d12_clear` |
+| `gpu` | Requires a GPU-capable backend or equivalent adapter plus display | All integration tests |
 | `window` | Requires a display/window | All integration tests |
 
 Label-based filtering:
@@ -1051,7 +1057,8 @@ duct_add_gtest(duct_test_vulkan_clear
 )
 ```
 
-This ensures CI without a GPU can still run all unit tests. Enable GPU tests only when you have a Vulkan-capable GPU and a display available:
+This ensures CI without a GPU can still run all unit tests. Enable GPU tests only when you have a
+D3D12/Vulkan-capable GPU or WARP-equivalent path and a display available:
 
 ```bash
 cmake --preset debug-vcpkg-gpu
@@ -1339,7 +1346,7 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_platform` -- L0 platform layer (SDL3 window, input, events, timing)
 - `duct_rhi` -- L2a backend-neutral RHI contract (handles, descriptors, feature profile, adapter seam, device-lost seam)
 - `duct_rhi_vulkan` -- L2a Vulkan backend (device, swapchain, pipeline, command list, shader, etc.)
-- `duct_rhi_d3d12` -- L2a Windows D3D12 backend skeleton (DXGI adapter enumeration/presentation query, ResourceState mapper, DXIL reflection seam, D1 descriptor/root-signature/PSO proof, device-lost/debug helper; public device creation not present-ready)
+- `duct_rhi_d3d12` -- L2a Windows D3D12 backend clear-present slice (DXGI adapter enumeration/presentation query, ResourceState mapper, DXIL reflection seam, D1 descriptor/root-signature/PSO proof, device-lost/debug helper, public clear-only swapchain gate)
 - `duct_rhi_dispatch` -- L2a public RHI factory/adapter dispatch
 - `duct_frame_graph` -- L2a frame graph (resource handles, passes, barriers)
 - `duct_gpu_bridge` -- L2b GPU resource bridge (typed GPU resource descriptors)
@@ -1350,8 +1357,8 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable
 
-**Test status:** 1459 GoogleTest cases are registered through CTest in the current
-`debug-nmake-no-benchmark` configuration; 1450 are enabled by default and 9 GPU/window integration
+**Test status:** 1460 GoogleTest cases are registered through CTest in the current
+`debug-nmake-no-benchmark` configuration; 1450 are enabled by default and 10 GPU/window integration
 tests are disabled unless GPU presets are used.
 
 **Next implementation targets (Phase 2+):**

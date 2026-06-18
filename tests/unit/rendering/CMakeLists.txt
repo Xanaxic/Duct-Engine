@@ -33,7 +33,10 @@ duct_add_gtest(duct_test_rhi_dispatch
 if(NOT DUCT_RHI_ENABLE_D3D12)
     target_compile_definitions(duct_test_rhi_dispatch PRIVATE DUCT_RHI_D3D12_DISABLED)
 else()
-    target_compile_definitions(duct_test_rhi_dispatch PRIVATE DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
+    target_compile_definitions(duct_test_rhi_dispatch PRIVATE
+        DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED
+        DUCT_RHI_D3D12_PRESENT_READY
+    )
 
     duct_add_gtest(duct_test_d3d12_resource_state
         SOURCES test_d3d12_resource_state.cpp

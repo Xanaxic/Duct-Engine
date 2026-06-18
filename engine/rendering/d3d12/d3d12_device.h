@@ -1,0 +1,86 @@
+#pragma once
+
+#include "engine/rendering/rhi/rhi_device.h"
+
+#include <memory>
+
+namespace duct::rhi::d3d12 {
+
+class D3D12Device final : public RHIDevice {
+  public:
+    static auto Create(const RHIConfig& config, const AdapterInfo& adapter,
+                       const platform::Window& window) -> Result<std::unique_ptr<D3D12Device>>;
+
+    D3D12Device() noexcept;
+    ~D3D12Device() override;
+
+    D3D12Device(const D3D12Device&) = delete;
+    auto operator=(const D3D12Device&) -> D3D12Device& = delete;
+    D3D12Device(D3D12Device&& other) noexcept;
+    auto operator=(D3D12Device&& other) noexcept -> D3D12Device&;
+
+    [[nodiscard]] Backend GetBackend() const noexcept override;
+    [[nodiscard]] auto GetFeatureProfile() const noexcept -> const RHIFeatureProfile& override;
+    [[nodiscard]] bool IsDeviceLost() const noexcept override;
+    [[nodiscard]] auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
+        -> Result<DeviceLostObserverId> override;
+    void UnregisterDeviceLostObserver(DeviceLostObserverId id) noexcept override;
+
+    [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> Format override;
+    [[nodiscard]] auto IsDepthFormatSupported(Format format) const noexcept -> bool override;
+
+    auto BeginFrame() -> Result<void> override;
+    auto ClearAndPresent(const ClearColor& color) -> Result<void> override;
+    auto AbortFrame() noexcept -> void override;
+    void WaitIdle() noexcept override;
+    void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
+    [[nodiscard]] auto GetSwapchain() const
+        -> Result<std::reference_wrapper<const RHISwapchain>> override;
+    [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext> override;
+    [[nodiscard]] auto BeginCommandList() -> Result<RHICommandList*> override;
+
+    [[nodiscard]] auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> override;
+    void DestroyBuffer(BufferHandle handle) noexcept override;
+    [[nodiscard]] auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo> override;
+    [[nodiscard]] auto WriteBuffer(BufferHandle handle, std::uint64_t offset,
+                                   std::span<const std::byte> data) -> Result<void> override;
+    [[nodiscard]] auto CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
+                                  std::uint64_t dstOffset,
+                                  std::uint64_t size) -> Result<void> override;
+    [[nodiscard]] auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
+                                           const BufferTextureCopyRegion& region)
+        -> Result<void> override;
+
+    [[nodiscard]] auto CreateShaderModule(const ShaderModuleDesc& desc)
+        -> Result<ShaderHandle> override;
+    void DestroyShaderModule(ShaderHandle handle) noexcept override;
+    [[nodiscard]] auto CreatePipelineLayout(const PipelineLayoutDesc& desc)
+        -> Result<PipelineHandle> override;
+    void DestroyPipelineLayout(PipelineHandle handle) noexcept override;
+    [[nodiscard]] auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
+        -> Result<PipelineHandle> override;
+    void DestroyGraphicsPipeline(PipelineHandle handle) noexcept override;
+
+    [[nodiscard]] auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> override;
+    void DestroyTexture(TextureHandle handle) noexcept override;
+    [[nodiscard]] auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> override;
+    [[nodiscard]] auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> override;
+    void DestroySampler(SamplerHandle handle) noexcept override;
+
+    [[nodiscard]] auto CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
+        -> Result<BindGroupLayoutHandle> override;
+    void DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept override;
+    [[nodiscard]] auto AllocateBindGroup(BindGroupLayoutHandle layout)
+        -> Result<BindGroupHandle> override;
+    void FreeBindGroup(BindGroupHandle set) noexcept override;
+    [[nodiscard]] auto UpdateBindGroup(std::span<const BindGroupWrite> writes)
+        -> Result<void> override;
+
+    [[nodiscard]] auto SubmitAndPresent(RHICommandList& cmdList) -> Result<void> override;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace duct::rhi::d3d12

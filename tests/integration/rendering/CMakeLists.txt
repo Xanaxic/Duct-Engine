@@ -1,5 +1,20 @@
 find_package(SDL3 CONFIG REQUIRED)
 
+if(DUCT_RHI_ENABLE_D3D12)
+    duct_add_gtest(duct_test_d3d12_clear
+        SOURCES test_d3d12_clear.cpp
+        LIBS
+        duct_core
+        duct_platform
+        SDL3::SDL3
+        duct_rhi
+        duct_rhi_dispatch
+        LABELS "integration;d3d12;gpu;window"
+        PROPERTIES
+        DISABLED $<NOT:$<BOOL:${DUCT_ENABLE_GPU_TESTS}>>
+    )
+endif()
+
 duct_add_gtest(duct_test_vulkan_clear
     SOURCES test_vulkan_clear.cpp
     LIBS
