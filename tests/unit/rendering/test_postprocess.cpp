@@ -31,6 +31,7 @@ using duct::rhi::ShaderStageMask;
 using duct::rhi::RenderingAttachmentTargetKind;
 using duct::rhi::ResourceState;
 using duct::rhi::TextureHandle;
+using duct::tests::rendering::CreateMockSampledTexture;
 using duct::tests::rendering::MockDevice;
 
 class RecordingCommandList final : public RHICommandList {
@@ -242,7 +243,7 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     auto resourceResult = CreateTonemapPassResources(device, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
-    auto desc = MakeDesc();
+    auto desc = MakeDesc(CreateMockSampledTexture(device));
     desc.exposure = 0.5F;
     auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
@@ -471,7 +472,7 @@ TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
     auto createResult = CreateTonemapPassResources(device, createDesc);
     ASSERT_TRUE(createResult.IsOk());
     auto resources = createResult.Unwrap();
-    const TextureHandle texture{9, 1};
+    const TextureHandle texture = CreateMockSampledTexture(device);
 
     auto firstBind = BindTonemapPassInput(device, resources, texture);
     EXPECT_TRUE(firstBind.IsOk());
@@ -505,7 +506,7 @@ TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     auto resourceResult = CreateTonemapPassResources(device, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
-    auto desc = MakeDesc();
+    auto desc = MakeDesc(CreateMockSampledTexture(device));
     desc.ldrOutput.texture = TextureHandle{77, 1};
     auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
@@ -538,7 +539,7 @@ TEST(Postprocess, TonemapPassSwapchainPathUnchanged) {
     auto resourceResult = CreateTonemapPassResources(device, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
-    auto desc = MakeDesc();
+    auto desc = MakeDesc(CreateMockSampledTexture(device));
     auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
@@ -575,7 +576,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     auto resourceResult = CreateTonemapPassResources(device, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
-    auto desc = MakeDesc();
+    auto desc = MakeDesc(CreateMockSampledTexture(device));
     auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
@@ -607,7 +608,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     auto resourceResult = CreateTonemapPassResources(device, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
     auto resources = resourceResult.Unwrap();
-    auto desc = MakeDesc();
+    auto desc = MakeDesc(CreateMockSampledTexture(device));
     auto bindResult = BindTonemapPassInput(device, resources, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 

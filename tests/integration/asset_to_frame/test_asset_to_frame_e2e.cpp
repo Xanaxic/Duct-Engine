@@ -58,6 +58,7 @@ using duct::resource::MeshResource;
 using duct::resource::ResourceHandle;
 using duct::resource::ResourceTraits;
 using duct::resource::TextureResource;
+using duct::tests::rendering::CreateMockMaterialBindGroupLayout;
 using duct::tests::rendering::MockDevice;
 
 void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes) {
@@ -324,8 +325,8 @@ void TestAssetToFrameCpuE2E() {
     auto bridge = std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuMeshCache meshCache(device, *bridge);
     duct::scene_renderer::GpuTextureCache textureCache(device, *bridge);
-    duct::scene_renderer::GpuMaterialCache materialCache(device, *bridge,
-                                                         duct::rhi::BindGroupLayoutHandle(1, 1));
+    duct::scene_renderer::GpuMaterialCache materialCache(
+        device, *bridge, CreateMockMaterialBindGroupLayout(device));
     duct::scene_renderer::SceneRenderer renderer(world, resources, assets, meshCache, textureCache,
                                                  materialCache);
 

@@ -12,6 +12,7 @@
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -644,5 +645,43 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return nullptr;
     }
 };
+
+[[nodiscard]] inline auto CreateMockMaterialBindGroupLayout(MockDevice& device)
+    -> duct::rhi::BindGroupLayoutHandle {
+    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
+        {.binding = 0,
+         .type = duct::rhi::BindingType::UniformBuffer,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+        {.binding = 1,
+         .type = duct::rhi::BindingType::CombinedImageSampler,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+        {.binding = 2,
+         .type = duct::rhi::BindingType::CombinedImageSampler,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+        {.binding = 3,
+         .type = duct::rhi::BindingType::CombinedImageSampler,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+        {.binding = 4,
+         .type = duct::rhi::BindingType::CombinedImageSampler,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+    }};
+    duct::rhi::BindGroupLayoutDesc desc;
+    desc.bindings = bindings;
+    auto result = device.CreateBindGroupLayout(desc);
+    assert(result.IsOk());
+    return std::move(result).Unwrap();
+}
+
+[[nodiscard]] inline auto CreateMockSampledTexture(MockDevice& device)
+    -> duct::rhi::TextureHandle {
+    duct::rhi::TextureDesc desc;
+    desc.width = 1;
+    desc.height = 1;
+    desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    desc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
+    auto result = device.CreateTexture(desc);
+    assert(result.IsOk());
+    return std::move(result).Unwrap();
+}
 
 } // namespace duct::tests::rendering

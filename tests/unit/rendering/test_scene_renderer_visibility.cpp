@@ -35,6 +35,7 @@ using duct::math::float3;
 using duct::resource::MeshResource;
 using duct::resource::ResourceTraits;
 using duct::resource::StaticMeshVertex;
+using duct::tests::rendering::CreateMockMaterialBindGroupLayout;
 using duct::tests::rendering::MockDevice;
 using duct::tests::scene::AddTransformDirty;
 
@@ -58,8 +59,8 @@ struct SceneRendererVisFixture {
         std::move(duct::gpu::GPUResourceBridge::Create(device).Unwrap());
     duct::scene_renderer::GpuMeshCache meshCache{device, *bridge};
     duct::scene_renderer::GpuTextureCache textureCache{device, *bridge};
-    duct::scene_renderer::GpuMaterialCache materialCache{device, *bridge,
-                                                         duct::rhi::BindGroupLayoutHandle(1, 1)};
+    duct::rhi::BindGroupLayoutHandle materialLayout = CreateMockMaterialBindGroupLayout(device);
+    duct::scene_renderer::GpuMaterialCache materialCache{device, *bridge, materialLayout};
 
     duct::ecs::EntityHandle entity;
 
