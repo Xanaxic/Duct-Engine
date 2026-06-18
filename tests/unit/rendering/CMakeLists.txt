@@ -34,6 +34,14 @@ if(NOT DUCT_RHI_ENABLE_D3D12)
     target_compile_definitions(duct_test_rhi_dispatch PRIVATE DUCT_RHI_D3D12_DISABLED)
 else()
     target_compile_definitions(duct_test_rhi_dispatch PRIVATE DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
+
+    duct_add_gtest(duct_test_d3d12_resource_state
+        SOURCES test_d3d12_resource_state.cpp
+        LIBS
+            duct_core
+            duct_rhi_d3d12
+        LABELS "unit;d3d12"
+    )
 endif()
 
 duct_add_gtest(duct_test_rhi_resource_desc

@@ -509,6 +509,7 @@ defined in this target. The Vulkan backend exposes backend-neutral named entry p
 add_library(duct_rhi_d3d12 STATIC
     d3d12_adapter.h d3d12_adapter.cpp
     d3d12_factory.h d3d12_factory.cpp
+    d3d12_resource_state.h d3d12_resource_state.cpp
 )
 
 find_package(SDL3 CONFIG REQUIRED)
@@ -524,8 +525,9 @@ forced `OFF`, and the `d3d12/` subdirectory is not added when the option is disa
 target is a backend-private B1/B2 skeleton: it includes Windows/DXGI/D3D12 headers only in
 backend-private `.cpp` files, enumerates DXGI adapters into backend-neutral `AdapterInfo`, validates
 selected adapter identity via LUID/vendor/device id, and answers the adapter/window presentation
-query. It does not yet implement a present-capable `RHIDevice`, descriptor storage, DXIL reflection,
-resource-state mapping, or swapchain clear-present. `SDL3::SDL3` is linked privately because the
+query. It also owns a backend-private `ResourceState` mapper with separate buffer/texture entry
+points so invalid state/context pairs return explicit `Result` errors. It does not yet implement a
+present-capable `RHIDevice`, descriptor storage, DXIL reflection, or swapchain clear-present. `SDL3::SDL3` is linked privately because the
 future B8 swapchain gate must extract a Win32 HWND from the SDL window inside the backend without
 exposing SDL or HWND through public RHI headers.
 
@@ -1320,7 +1322,7 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_platform` -- L0 platform layer (SDL3 window, input, events, timing)
 - `duct_rhi` -- L2a backend-neutral RHI contract (handles, descriptors, feature profile, adapter seam, device-lost seam)
 - `duct_rhi_vulkan` -- L2a Vulkan backend (device, swapchain, pipeline, command list, shader, etc.)
-- `duct_rhi_d3d12` -- L2a Windows D3D12 backend skeleton (DXGI adapter enumeration/presentation query; public device creation not present-ready)
+- `duct_rhi_d3d12` -- L2a Windows D3D12 backend skeleton (DXGI adapter enumeration/presentation query, ResourceState mapper; public device creation not present-ready)
 - `duct_rhi_dispatch` -- L2a public RHI factory/adapter dispatch
 - `duct_frame_graph` -- L2a frame graph (resource handles, passes, barriers)
 - `duct_gpu_bridge` -- L2b GPU resource bridge (typed GPU resource descriptors)
@@ -1331,8 +1333,8 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_runtime` -- Runtime executable
 - `duct_editor` -- Editor executable
 
-**Test status:** 1439 GoogleTest cases are registered through CTest in the current
-`debug-nmake-no-benchmark` configuration; 1430 are enabled by default and 9 GPU/window integration
+**Test status:** 1445 GoogleTest cases are registered through CTest in the current
+`debug-nmake-no-benchmark` configuration; 1436 are enabled by default and 9 GPU/window integration
 tests are disabled unless GPU presets are used.
 
 **Next implementation targets (Phase 2+):**

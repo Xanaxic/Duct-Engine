@@ -26,7 +26,8 @@ standards:
 > 编译 `engine/rendering/vulkan/vk_*` 并暴露 `CreateVulkanDevice` /
 > `EnumerateVulkanAdapters` / `VulkanAdapterSupportsPresentation` 具名入口；
 > `duct_rhi_d3d12` 是 Windows-only backend target，目前只实现 DXGI/D3D12 adapter 枚举、
-> adapter/window presentation 查询和 selected-adapter 校验，尚未实现 present-capable device；
+> adapter/window presentation 查询、selected-adapter 校验和 backend-private ResourceState mapper，
+> 尚未实现 present-capable device；
 > `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
 > `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
 > integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链
@@ -53,7 +54,7 @@ standards:
 | 范围 | 当前 v0 | 计划合约来源 |
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
-| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device，公共工厂定义在 `duct_rhi_dispatch`；Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter 并查询 presentation，但 public D3D12 device 创建在清屏 present gate 完成前必须返回显式 not-present-ready/disabled 错误。 | 本文 RHI 章节 / D3D12 spike plan |
+| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device，公共工厂定义在 `duct_rhi_dispatch`；Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter、查询 presentation 并映射 `ResourceState`，但 public D3D12 device 创建在清屏 present gate 完成前必须返回显式 not-present-ready/disabled 错误。 | 本文 RHI 章节 / D3D12 spike plan |
 | FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
@@ -135,6 +136,7 @@ standards:
 - **当前 v0**：
     - 公共 API 使用 backend-neutral `ResourceState` 表达目标状态。
     - Vulkan backend 通过 synchronization2 helper 和 per-submit layout commit 处理已知 texture layout 转换。
+    - D3D12 backend skeleton 已有 backend-private `ResourceState` mapper，按 buffer/texture 上下文分别映射到 `D3D12_RESOURCE_STATES`；`Undefined`、buffer-only 状态用于 texture、texture-only 状态用于 buffer 都返回显式错误，不映射为 `COMMON`。
     - 手写/local barrier 仅适用于 v0 RHI helper、上传和测试路径。
 - **计划目标**：
     - Frame Graph compiler 基于 pass 读写声明统一生成 image/buffer barrier、RAW/WAW/WAR hazard 和 queue ownership transfer。
@@ -194,7 +196,7 @@ standards:
     - `duct_rhi` 只声明 public factory / adapter seam；定义必须在 `duct_rhi_dispatch`。具体 backend
       只暴露具名工厂，不能重新定义 `rhi::CreateRHIDevice`。
     - D3D12 backend 的 public device 创建在 swapchain/clear-present gate 完成前不得接通；当前
-      `duct_rhi_d3d12` 只是 adapter/presentation 查询 skeleton，不是可运行 rendering backend。
+      `duct_rhi_d3d12` 只是 adapter/presentation 查询 + ResourceState mapping skeleton，不是可运行 rendering backend。
 
 #### 1.6 管线状态对象 (PSO)
 - **PSO 状态封装**：
