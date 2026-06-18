@@ -15,33 +15,74 @@ void ExpectD3D12Unavailable(const ResultT& result) {
     EXPECT_NE(message.find("D3D12"), std::string_view::npos);
 #if defined(DUCT_RHI_D3D12_DISABLED)
     EXPECT_NE(message.find("disabled"), std::string_view::npos);
+#elif defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
+    EXPECT_NE(message.find("present-ready"), std::string_view::npos);
 #else
     EXPECT_NE(message.find("not implemented"), std::string_view::npos);
 #endif
 }
 
-auto MakeD3D12Adapter() -> duct::rhi::AdapterInfo {
-    duct::rhi::AdapterInfo adapter;
-    adapter.backend = duct::rhi::Backend::D3D12;
-    adapter.supportsRequiredFeatures = true;
-    return adapter;
+auto GetD3D12AdapterForCreationTest() -> duct::rhi::AdapterInfo {
+#if defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
+    auto adaptersResult = duct::rhi::EnumerateAdapters(duct::rhi::Backend::D3D12);
+    if (adaptersResult.IsErr()) {
+        ADD_FAILURE() << adaptersResult.GetMessage();
+        return {};
+    }
+
+    auto selectedResult = duct::rhi::SelectDefaultAdapter(adaptersResult.Unwrap());
+    if (selectedResult.IsErr()) {
+        ADD_FAILURE() << selectedResult.GetMessage();
+        return {};
+    }
+    return selectedResult.Unwrap();
+#else
+    duct::rhi::AdapterInfo fallback;
+    fallback.backend = duct::rhi::Backend::D3D12;
+    fallback.supportsRequiredFeatures = true;
+    return fallback;
+#endif
 }
 
 TEST(RhiDispatch, D3D12EnumerationFailsExplicitlyUntilBackendIsAvailable) {
+#if defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
+    auto adaptersResult = duct::rhi::EnumerateAdapters(duct::rhi::Backend::D3D12);
+    if (adaptersResult.IsErr()) {
+        FAIL() << adaptersResult.GetMessage();
+    }
+    ASSERT_FALSE(adaptersResult.Unwrap().empty());
+    for (const duct::rhi::AdapterInfo& adapter : adaptersResult.Unwrap()) {
+        EXPECT_EQ(adapter.backend, duct::rhi::Backend::D3D12);
+        EXPECT_TRUE(adapter.hasAdapterLuid);
+        EXPECT_NE(adapter.name, "");
+    }
+#else
     ExpectD3D12Unavailable(duct::rhi::EnumerateAdapters(duct::rhi::Backend::D3D12));
+#endif
 }
 
 TEST(RhiDispatch, D3D12PresentationQueryFailsExplicitlyUntilBackendIsAvailable) {
     const duct::platform::Window window;
 
-    ExpectD3D12Unavailable(duct::rhi::AdapterSupportsPresentation(MakeD3D12Adapter(), window));
+#if defined(DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
+    const duct::rhi::AdapterInfo adapter = GetD3D12AdapterForCreationTest();
+    auto presentResult = duct::rhi::AdapterSupportsPresentation(adapter, window);
+    if (presentResult.IsErr()) {
+        FAIL() << presentResult.GetMessage();
+    }
+    EXPECT_TRUE(presentResult.Unwrap());
+#else
+    ExpectD3D12Unavailable(
+        duct::rhi::AdapterSupportsPresentation(GetD3D12AdapterForCreationTest(), window));
+#endif
 }
 
 TEST(RhiDispatch, D3D12CanonicalCreateFailsExplicitlyUntilBackendIsAvailable) {
     const duct::rhi::RHIConfig config{.preferredBackend = duct::rhi::Backend::D3D12};
     const duct::platform::Window window;
 
-    ExpectD3D12Unavailable(duct::rhi::CreateRHIDevice(config, MakeD3D12Adapter(), window));
+    ExpectD3D12Unavailable(
+        duct::rhi::CreateRHIDevice(config, GetD3D12AdapterForCreationTest(), window));
 }
 
 TEST(RhiDispatch, D3D12ConvenienceCreateFailsExplicitlyUntilBackendIsAvailable) {

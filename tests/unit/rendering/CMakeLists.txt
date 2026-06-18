@@ -32,6 +32,8 @@ duct_add_gtest(duct_test_rhi_dispatch
 )
 if(NOT DUCT_RHI_ENABLE_D3D12)
     target_compile_definitions(duct_test_rhi_dispatch PRIVATE DUCT_RHI_D3D12_DISABLED)
+else()
+    target_compile_definitions(duct_test_rhi_dispatch PRIVATE DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
 endif()
 
 duct_add_gtest(duct_test_rhi_resource_desc

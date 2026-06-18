@@ -5,7 +5,7 @@ title: Rendering RHI
 status: v0
 path: engine/rendering/rhi/
 group: renderer
-cmake_targets: [duct_rhi, duct_rhi_vulkan, duct_rhi_dispatch, duct_frame_graph]
+cmake_targets: [duct_rhi, duct_rhi_vulkan, duct_rhi_d3d12, duct_rhi_dispatch, duct_frame_graph]
 depends_on: [core, platform]
 standards:
   layer-discipline: implements
@@ -21,10 +21,12 @@ standards:
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 当前实现补充（2026-06-18）：公共 RHI contract、Vulkan backend 与公共工厂 dispatch
-> 已拆为三个 CMake target。`duct_rhi` 只编译 backend-neutral API/helper；`duct_rhi_vulkan`
+> 当前实现补充（2026-06-18）：公共 RHI contract、Vulkan backend、D3D12 backend skeleton
+> 与公共工厂 dispatch 已拆为四个 CMake target。`duct_rhi` 只编译 backend-neutral API/helper；`duct_rhi_vulkan`
 > 编译 `engine/rendering/vulkan/vk_*` 并暴露 `CreateVulkanDevice` /
 > `EnumerateVulkanAdapters` / `VulkanAdapterSupportsPresentation` 具名入口；
+> `duct_rhi_d3d12` 是 Windows-only backend target，目前只实现 DXGI/D3D12 adapter 枚举、
+> adapter/window presentation 查询和 selected-adapter 校验，尚未实现 present-capable device；
 > `duct_rhi_dispatch` 是唯一拥有 public `rhi::CreateRHIDevice`、`EnumerateAdapters` 与
 > `AdapterSupportsPresentation` 定义的中立聚合层。application 和创建真实设备的 GPU/window
 > integration tests 链 `duct_rhi_dispatch`；Vulkan backend-private unit tests 继续直接链
@@ -51,7 +53,7 @@ standards:
 | 范围 | 当前 v0 | 计划合约来源 |
 |------|---------|--------------|
 | RHI handles | `BufferHandle`、`TextureHandle`、`ShaderHandle`、`PipelineHandle` 等为 `{index, generation}` 运行时 handle；不可序列化。 | `identity-handles.md` |
-| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device，公共工厂定义在 `duct_rhi_dispatch`，选择 D3D12 必须返回显式 unsupported/disabled 错误。 | 本文 RHI 章节 / D3D12 spike plan |
+| Backend boundary | 公共 RHI 已有 `Backend::{Vulkan,D3D12}`、`RHIConfig::preferredBackend`、`RHIFeatureProfile`、adapter 枚举/选择、adapter/window presentation 查询、多观察者 device-lost seam 和 shader bytecode format contract；当前只有 Vulkan backend 可创建真实 device，公共工厂定义在 `duct_rhi_dispatch`；Windows 下 `duct_rhi_d3d12` 可枚举 DXGI/D3D12 adapter 并查询 presentation，但 public D3D12 device 创建在清屏 present gate 完成前必须返回显式 not-present-ready/disabled 错误。 | 本文 RHI 章节 / D3D12 spike plan |
 | FrameGraph | 支持 builder-only pass 注册、基础资源声明、显式 `FrameGraphCompilePlan`、编译校验、执行上下文和按声明顺序执行；dynamic rendering v0 支持单 color attachment 与可选 depth attachment。 | 本文 Frame Graph 章节 |
 | Barriers | 当前有 backend/RHI helper 和 per-submit layout commit；完整 DAG hazard model、自动 barrier、queue ownership transfer 仍未完成。 | `03h-frame-resources-sync.md` |
 | Bind group | 当前是小规模显式 bind group layout/group API；Vulkan backend 保存 layout binding 合同并映射到有上限的 growable descriptor set pools；无 bindless table、无 per-frame pool reset、无 reflection-owned layout。 | `03e-descriptor-bindless.md` |
@@ -167,8 +169,10 @@ standards:
       只按 `config.preferredBackend` 枚举 adapter、过滤 required features/presentation、用默认策略
       选择 adapter 后委托规范入口。禁止在 config 里持久化 adapter ordinal。
     - `RHIConfig::preferredBackend` 选择兼容入口要枚举的 backend。当前 `Backend::Vulkan` 可创建
-      真实 device；`Backend::D3D12` 是公共 contract 占位，必须返回显式 unsupported/disabled
-      错误，禁止 silent fallback 到 Vulkan。
+      真实 device；Windows 下启用 `DUCT_RHI_ENABLE_D3D12` 时，`Backend::D3D12` 可通过 dispatch
+      枚举 DXGI/D3D12 adapter 并执行 presentation 查询，但 public device 创建在 B8 清屏 present
+      gate 通过前必须返回显式 not-present-ready 错误；选项关闭或非 Windows 构建返回显式 disabled /
+      unavailable，禁止 silent fallback 到 Vulkan。
     - 默认 adapter 选择策略是 backend-neutral 纯函数：adapter type rank（discrete > integrated >
       virtual > software/other）+ `maxTexture2DDimension / 1024` 作为主评分，再用 dedicated memory
       和 runtime ordinal 作 deterministic tie-break。主评分保持与旧 Vulkan 选择逻辑等价；旧逻辑在
@@ -189,7 +193,8 @@ standards:
     - public RHI 不暴露 Vk/D3D12 native adapter、shader module、descriptor heap 或 root signature 对象。
     - `duct_rhi` 只声明 public factory / adapter seam；定义必须在 `duct_rhi_dispatch`。具体 backend
       只暴露具名工厂，不能重新定义 `rhi::CreateRHIDevice`。
-    - D3D12 backend 未实现前，不得把 `Backend::D3D12` 写成可运行 backend。
+    - D3D12 backend 的 public device 创建在 swapchain/clear-present gate 完成前不得接通；当前
+      `duct_rhi_d3d12` 只是 adapter/presentation 查询 skeleton，不是可运行 rendering backend。
 
 #### 1.6 管线状态对象 (PSO)
 - **PSO 状态封装**：

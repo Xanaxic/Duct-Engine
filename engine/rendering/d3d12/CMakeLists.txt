@@ -1,0 +1,35 @@
+add_library(duct_rhi_d3d12 STATIC
+    d3d12_adapter.h
+    d3d12_adapter.cpp
+    d3d12_factory.h
+    d3d12_factory.cpp
+)
+
+find_package(SDL3 CONFIG REQUIRED)
+
+target_include_directories(duct_rhi_d3d12 PUBLIC
+    ${PROJECT_SOURCE_DIR}
+)
+
+target_compile_features(duct_rhi_d3d12 PUBLIC cxx_std_20)
+
+target_link_libraries(duct_rhi_d3d12 PUBLIC
+    duct_rhi
+    duct_platform
+)
+
+target_link_libraries(duct_rhi_d3d12 PRIVATE
+    SDL3::SDL3
+    d3d12.lib
+    dxgi.lib
+)
+
+duct_set_target_warnings(duct_rhi_d3d12)
+duct_target_precompiled_headers(duct_rhi_d3d12)
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    d3d12_adapter.h
+    d3d12_adapter.cpp
+    d3d12_factory.h
+    d3d12_factory.cpp
+)

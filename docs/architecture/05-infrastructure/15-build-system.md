@@ -45,6 +45,7 @@ Duct Engine/
 │   ├── rendering/                        ← L2: Rendering
 │   │   ├── rhi/                          ← L2a: RHI interface headers (duct_rhi)
 │   │   ├── vulkan/                       ← L2a: Vulkan backend impl (duct_rhi_vulkan)
+│   │   ├── d3d12/                        ← L2a: D3D12 backend impl (duct_rhi_d3d12, Windows-only)
 │   │   ├── rhi_dispatch/                 ← L2a: Public backend dispatch (duct_rhi_dispatch)
 │   │   ├── frame_graph/                  ← L2a: Frame Graph (duct_frame_graph)
 │   │   └── gpu_bridge/                   ← L2b: GPU Resource Bridge (duct_gpu_bridge)
@@ -148,10 +149,16 @@ duct_rhi_vulkan  (L2a: Vulkan RHI backend)
   |-- duct_platform
   |-- Vulkan::Vulkan (via vcpkg)
 
+duct_rhi_d3d12  (L2a: D3D12 RHI backend skeleton, Windows-only)
+  |-- duct_rhi
+  |-- duct_platform
+  |-- SDL3::SDL3 (private, for future HWND extraction)
+  |-- d3d12.lib / dxgi.lib (Windows SDK)
+
 duct_rhi_dispatch  (L2a: public backend factory/adapter dispatch)
   |-- duct_rhi
   |-- duct_rhi_vulkan
-  |-- duct_rhi_d3d12 (future, only when DUCT_RHI_ENABLE_D3D12=ON and backend exists)
+  |-- duct_rhi_d3d12 (only when DUCT_RHI_ENABLE_D3D12=ON)
 
 duct_frame_graph  (L2a: Frame Graph)
   |-- duct_core
@@ -494,10 +501,33 @@ duct_set_target_warnings(duct_rhi_vulkan)
 Current runtime rendering is implemented by `duct_rhi_vulkan`, but public factory symbols are not
 defined in this target. The Vulkan backend exposes backend-neutral named entry points:
 `CreateVulkanDevice(config, adapter, window)`, `EnumerateVulkanAdapters()`, and
-`VulkanAdapterSupportsPresentation(adapter, window)`. Public RHI already reserves D3D12/DXIL
-contracts, but there is no `duct_rhi_d3d12` backend target yet. A future D3D12 target should link
-Windows D3D12/DXGI/DXCompiler dependencies privately to that backend and must not make public RHI
-headers include Windows or D3D12 headers.
+`VulkanAdapterSupportsPresentation(adapter, window)`.
+
+#### duct_rhi_d3d12 (L2a: D3D12 RHI Backend, Windows-only)
+
+```cmake
+add_library(duct_rhi_d3d12 STATIC
+    d3d12_adapter.h d3d12_adapter.cpp
+    d3d12_factory.h d3d12_factory.cpp
+)
+
+find_package(SDL3 CONFIG REQUIRED)
+target_include_directories(duct_rhi_d3d12 PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(duct_rhi_d3d12 PUBLIC cxx_std_20)
+target_link_libraries(duct_rhi_d3d12 PUBLIC duct_rhi duct_platform)
+target_link_libraries(duct_rhi_d3d12 PRIVATE SDL3::SDL3 d3d12.lib dxgi.lib)
+duct_set_target_warnings(duct_rhi_d3d12)
+```
+
+`duct_rhi_d3d12` is gated by `DUCT_RHI_ENABLE_D3D12`: Windows defaults to `ON`, non-Windows is
+forced `OFF`, and the `d3d12/` subdirectory is not added when the option is disabled. The current
+target is a backend-private B1/B2 skeleton: it includes Windows/DXGI/D3D12 headers only in
+backend-private `.cpp` files, enumerates DXGI adapters into backend-neutral `AdapterInfo`, validates
+selected adapter identity via LUID/vendor/device id, and answers the adapter/window presentation
+query. It does not yet implement a present-capable `RHIDevice`, descriptor storage, DXIL reflection,
+resource-state mapping, or swapchain clear-present. `SDL3::SDL3` is linked privately because the
+future B8 swapchain gate must extract a Win32 HWND from the SDL window inside the backend without
+exposing SDL or HWND through public RHI headers.
 
 #### duct_rhi_dispatch (L2a: Public RHI Backend Dispatch)
 
@@ -509,15 +539,23 @@ add_library(duct_rhi_dispatch STATIC
 target_include_directories(duct_rhi_dispatch PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_rhi_dispatch PUBLIC cxx_std_20)
 target_link_libraries(duct_rhi_dispatch PUBLIC duct_rhi duct_rhi_vulkan)
+if(DUCT_RHI_ENABLE_D3D12)
+    target_link_libraries(duct_rhi_dispatch PUBLIC duct_rhi_d3d12)
+    target_compile_definitions(duct_rhi_dispatch PRIVATE DUCT_RHI_D3D12_ADAPTER_QUERY_ENABLED)
+else()
+    target_compile_definitions(duct_rhi_dispatch PRIVATE DUCT_RHI_D3D12_DISABLED)
+endif()
 duct_set_target_warnings(duct_rhi_dispatch)
 ```
 
 `duct_rhi_dispatch` is the only target that defines public `rhi::CreateRHIDevice`,
 `rhi::EnumerateAdapters`, and `rhi::AdapterSupportsPresentation`. Application/runtime GPU consumers
 link this target instead of a concrete backend just to obtain the factory. D3D12 support is gated by
-`DUCT_RHI_ENABLE_D3D12`: Windows defaults to `ON`, non-Windows is forced `OFF`; until
-`duct_rhi_d3d12` exists, the D3D12 branch returns explicit not-implemented or disabled errors and
-never falls back to Vulkan.
+`DUCT_RHI_ENABLE_D3D12`: Windows defaults to `ON`, non-Windows is forced `OFF`. With the option ON,
+dispatch links `duct_rhi_d3d12` and routes D3D12 adapter enumeration / presentation queries to the
+D3D12 named factory. Public D3D12 device creation remains gated behind the B8 clear-present contract
+and returns explicit not-present-ready errors until that gate is implemented. With the option OFF,
+the dispatch D3D12 branch compiles to explicit disabled errors and never falls back to Vulkan.
 
 #### duct_frame_graph (L2a: Frame Graph)
 
@@ -1271,6 +1309,7 @@ Each public header MUST be self-contained (no implicit includes).
 | One executable per test file | Fast parallel test execution, minimal re-link on test change |
 | GPU tests gated behind CMake option | CI can run without GPU; developers opt in when hardware is available |
 | Public RHI factory lives in dispatch target | `duct_rhi` stays backend-neutral and concrete backends expose named factories; `duct_rhi_dispatch` aggregates public `CreateRHIDevice` / adapter functions so static linking can include multiple backends without duplicate symbols or static-init registries |
+| D3D12 backend uses an option-gated subdirectory | `DUCT_RHI_ENABLE_D3D12` defaults ON on Windows and is forced OFF elsewhere; this is the rendering-backend exception to unconditional module subdirectories so non-Windows and pure-Vulkan builds do not see a half-available Windows SDK target |
 
 ---
 
@@ -1281,6 +1320,7 @@ Each public header MUST be self-contained (no implicit includes).
 - `duct_platform` -- L0 platform layer (SDL3 window, input, events, timing)
 - `duct_rhi` -- L2a backend-neutral RHI contract (handles, descriptors, feature profile, adapter seam, device-lost seam)
 - `duct_rhi_vulkan` -- L2a Vulkan backend (device, swapchain, pipeline, command list, shader, etc.)
+- `duct_rhi_d3d12` -- L2a Windows D3D12 backend skeleton (DXGI adapter enumeration/presentation query; public device creation not present-ready)
 - `duct_rhi_dispatch` -- L2a public RHI factory/adapter dispatch
 - `duct_frame_graph` -- L2a frame graph (resource handles, passes, barriers)
 - `duct_gpu_bridge` -- L2b GPU resource bridge (typed GPU resource descriptors)

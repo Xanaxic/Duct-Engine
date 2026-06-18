@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前仓库已有 **52,431 LOC / 384 个 engine `.h/.cpp` 文件**，`engine/` 下有 **24 个真实
+当前仓库已有 **52,784 LOC / 388 个 engine `.h/.cpp` 文件**，`engine/` 下有 **25 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、Project manifest seam、
@@ -76,6 +76,7 @@ L3  ECS/序列化
 
 L2 渲染 RHI
      🟢 rhi(1648)             🟢 rhi-dispatch(95)      🟢 vulkan backend(8399)
+     🔵 d3d12 backend skeleton(336)
      🟡 frame-graph(673)
 
 L1 核心地基
@@ -105,8 +106,9 @@ L0 平台
 | **platform** | 🟢 | 1430 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
 | **ecs** | 🟡 v0 | 1640 | `unit/ecs` | EnTT World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler、SimulationDomain | Scheduler 不并行；`duct_ecs` 不依赖 `duct_jobs`；simulation/render 双域已拆清（SimulationDomain + render scheduler 各自独立，共享 World） |
 | **jobs** | 🟡 v0 | 1317 | `unit/jobs` | enkiTS-backed JobSystem facade、job counters、ParallelFor、main-thread pinned jobs、显式 shutdown | ECS Scheduler/resource async 未接 worker execution |
-| **rhi** | 🟢 | 1648 | `unit/rendering` | 后端无关 RHI device/resource/handle/bind group/shader bytecode/feature-profile 接口；`RHIConfig::preferredBackend`、`Backend::D3D12` 与 `ShaderBytecodeFormat::Dxil` 已是公共 contract；新增 window-decoupled adapter 枚举/默认选择、adapter/window presentation 查询声明、显式 adapter 创建签名和多观察者 device-lost seam；BindGroup update/bind 执行 layout 合同校验 | 真实可运行 backend 仍只有 Vulkan；公共工厂定义已收口到 `duct_rhi_dispatch`；选择 D3D12 会显式失败，不 silent fallback；D3D12 backend/descriptor heap/root signature/swapchain 未实现；shader reflection 未接 |
-| **rhi-dispatch** | 🟢 | 95 | `unit/rendering` | 中立 dispatch target，唯一拥有 public `CreateRHIDevice` / `EnumerateAdapters` / `AdapterSupportsPresentation` 定义；当前分发到 Vulkan 具名工厂，D3D12 分支按构建选项返回显式 not implemented / disabled 错误 | Windows D3D12 backend target 尚未实现；dispatch 在静态链接下会成为未来多 backend 聚合点 |
+| **rhi** | 🟢 | 1648 | `unit/rendering` | 后端无关 RHI device/resource/handle/bind group/shader bytecode/feature-profile 接口；`RHIConfig::preferredBackend`、`Backend::D3D12` 与 `ShaderBytecodeFormat::Dxil` 已是公共 contract；新增 window-decoupled adapter 枚举/默认选择、adapter/window presentation 查询声明、显式 adapter 创建签名和多观察者 device-lost seam；BindGroup update/bind 执行 layout 合同校验 | 真实可运行 backend 仍只有 Vulkan；公共工厂定义已收口到 `duct_rhi_dispatch`；启用 D3D12 时可枚举 adapter，但 public D3D12 device 创建仍显式 not-present-ready；descriptor heap/root signature/swapchain 未实现；shader reflection 未接 |
+| **rhi-d3d12** | 🔵 skeleton | 336 | `unit/rendering`（dispatch 覆盖） | Windows-only `duct_rhi_d3d12` target；DXGI 枚举 adapter，填充 backend-neutral `AdapterInfo`（LUID/vendor/device id/type/memory/required feature），按非持久身份校验选中 adapter，并实现 D3D12 adapter/window presentation 查询入口 | 不创建 `RHIDevice`；不含 swapchain/clear-present、descriptor storage、DXIL reflection、resource-state mapper、device-lost/debug plumbing；`DUCT_RHI_ENABLE_D3D12` 关闭或非 Windows 时 target 不构建 |
+| **rhi-dispatch** | 🟢 | 95 | `unit/rendering` | 中立 dispatch target，唯一拥有 public `CreateRHIDevice` / `EnumerateAdapters` / `AdapterSupportsPresentation` 定义；当前分发到 Vulkan 具名工厂；D3D12 选项开启时分发 adapter 枚举/presentation 查询到 `duct_rhi_d3d12`，public D3D12 device 创建仍停在 not-present-ready gate | Windows dispatch 静态链 Vulkan + D3D12 backend；`DUCT_RHI_ENABLE_D3D12=OFF` 时 D3D12 分支返回 explicit disabled，不 silent fallback |
 | **networking** | 🔵 | 547 | `unit/networking` | wire-scoped runtime id、PacketWriter/Reader 小端 codec、single-endpoint loopback transport、`PropertyHints::Replicated` | 无 socket、session、RPC、prediction、interest management；replication pilot 独立在 `duct_replication` |
 | **replication** | 🟡 pilot | 1662 | `unit/replication` + `integration/replication` | reflection-driven schema、announce identity reconciliation、full snapshot encode/decode、capture/apply pure functions、SimulationDomain system 壳、loopback Transform host→client e2e | N2 pilot，不是完整 multiplayer stack；无 delta、spawn/despawn、real transport/session、prediction、authority/security policy |
 | **post-processing** | 🟡 v0 | 389 | `unit/rendering` | Reinhard tonemap pass、ViewportColor/editor path 使用 | 无 bloom、SSAO、TAA |
@@ -165,9 +167,9 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**52,431 LOC**，**384** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**57,774 LOC**，**410** 个 `.h/.cpp` 文件。
-- `engine/` 静态库 target：**24** 个。
+- `engine/` 自写代码：**52,784 LOC**，**388** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**58,127 LOC**，**414** 个 `.h/.cpp` 文件。
+- `engine/` 静态库 target：**25** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。
 - 测试源码文件：**211** 个。

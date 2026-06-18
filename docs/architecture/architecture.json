@@ -301,6 +301,7 @@
       "cmake_targets": [
         "duct_rhi",
         "duct_rhi_vulkan",
+        "duct_rhi_d3d12",
         "duct_rhi_dispatch",
         "duct_frame_graph"
       ],
