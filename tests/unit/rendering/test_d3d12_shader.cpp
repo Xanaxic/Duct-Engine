@@ -137,7 +137,7 @@ TEST(D3D12Shader, ReflectsPixelShaderResourcesFromDxilFixture) {
 
     ExpectResource(shader, "FrameConstants", D3D12ShaderResourceKind::ConstantBuffer, 0);
     ExpectResource(shader, "baseColorTexture", D3D12ShaderResourceKind::TextureSrv, 1);
-    ExpectResource(shader, "baseColorSampler", D3D12ShaderResourceKind::Sampler, 2);
+    ExpectResource(shader, "baseColorSampler", D3D12ShaderResourceKind::Sampler, 1);
 }
 
 TEST(D3D12Shader, ReflectsVertexShaderEntryWithoutResources) {
@@ -154,4 +154,13 @@ TEST(D3D12Shader, ReflectsVertexShaderEntryWithoutResources) {
     EXPECT_EQ(shader.Stage(), ShaderStage::Vertex);
     EXPECT_STREQ(shader.EntryPoint(), "VSMain");
     EXPECT_TRUE(shader.Reflection().resources.empty());
+    ASSERT_EQ(shader.Reflection().inputs.size(), 2u);
+    EXPECT_EQ(shader.Reflection().inputs[0].semanticName, "POSITION");
+    EXPECT_EQ(shader.Reflection().inputs[0].semanticIndex, 0u);
+    EXPECT_EQ(shader.Reflection().inputs[0].registerIndex, 0u);
+    EXPECT_FALSE(shader.Reflection().inputs[0].isSystemValue);
+    EXPECT_EQ(shader.Reflection().inputs[1].semanticName, "TEXCOORD");
+    EXPECT_EQ(shader.Reflection().inputs[1].semanticIndex, 0u);
+    EXPECT_EQ(shader.Reflection().inputs[1].registerIndex, 1u);
+    EXPECT_FALSE(shader.Reflection().inputs[1].isSystemValue);
 }

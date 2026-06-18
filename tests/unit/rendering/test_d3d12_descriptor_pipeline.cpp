@@ -1,0 +1,418 @@
+#include "engine/rendering/d3d12/d3d12_descriptor_storage.h"
+#include "engine/rendering/d3d12/d3d12_pipeline.h"
+#include "engine/rendering/d3d12/d3d12_root_signature.h"
+#include "engine/rendering/d3d12/d3d12_shader.h"
+
+#include <gtest/gtest.h>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+
+#ifdef GetMessage
+#undef GetMessage
+#endif
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using Microsoft::WRL::ComPtr;
+
+using duct::ErrorCode;
+using duct::Result;
+using duct::rhi::BindGroupLayoutDesc;
+using duct::rhi::BindGroupLayoutEntry;
+using duct::rhi::BindingType;
+using duct::rhi::Format;
+using duct::rhi::ShaderBytecodeFormat;
+using duct::rhi::ShaderModuleDesc;
+using duct::rhi::ShaderStage;
+using duct::rhi::ShaderStageMask;
+using duct::rhi::VertexAttributeDesc;
+using duct::rhi::VertexBufferLayoutDesc;
+using duct::rhi::VertexFormat;
+using duct::rhi::d3d12::BuildD3D12RootSignaturePlan;
+using duct::rhi::d3d12::D3D12DescriptorAllocation;
+using duct::rhi::d3d12::D3D12DescriptorHeapKind;
+using duct::rhi::d3d12::D3D12DescriptorStorage;
+using duct::rhi::d3d12::D3D12DescriptorStorageBudget;
+using duct::rhi::d3d12::D3D12GraphicsPipelineProof;
+using duct::rhi::d3d12::D3D12GraphicsPipelineProofDesc;
+using duct::rhi::d3d12::D3D12RootDescriptorTable;
+using duct::rhi::d3d12::D3D12RootDescriptorTableKind;
+using duct::rhi::d3d12::D3D12RootSignature;
+using duct::rhi::d3d12::D3D12RootSignatureDesc;
+using duct::rhi::d3d12::D3D12RootSignaturePlan;
+using duct::rhi::d3d12::D3D12ShaderModule;
+using duct::rhi::d3d12::D3D12ShaderReflection;
+
+[[nodiscard]] auto HResultMessage(const char* operation, HRESULT result) -> std::string {
+    char buffer[176]{};
+    std::snprintf(buffer, sizeof(buffer), "%s failed (HRESULT=0x%08X)", operation,
+                  static_cast<unsigned int>(static_cast<unsigned long>(result)));
+    return std::string(buffer);
+}
+
+[[nodiscard]] auto FixturePath(const char* name) -> std::filesystem::path {
+    return std::filesystem::path(DUCT_D3D12_FIXTURE_DIR) / name;
+}
+
+[[nodiscard]] auto ReadFixture(const char* name) -> std::vector<std::byte> {
+    const std::filesystem::path path = FixturePath(name);
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        ADD_FAILURE() << "Failed to open fixture: " << path.string();
+        return {};
+    }
+
+    const std::streamsize size = file.tellg();
+    if (size < 0) {
+        ADD_FAILURE() << "Failed to read fixture size: " << path.string();
+        return {};
+    }
+
+    std::vector<std::byte> data(static_cast<std::size_t>(size));
+    file.seekg(0, std::ios::beg);
+    file.read(reinterpret_cast<char*>(data.data()), size);
+    if (!file) {
+        ADD_FAILURE() << "Failed to read fixture: " << path.string();
+        return {};
+    }
+    return data;
+}
+
+[[nodiscard]] auto MakeShaderDesc(std::span<const std::byte> bytecode, ShaderStage stage,
+                                  const char* entryPoint) -> ShaderModuleDesc {
+    ShaderModuleDesc desc;
+    desc.format = ShaderBytecodeFormat::Dxil;
+    desc.stage = stage;
+    desc.bytecode = bytecode;
+    desc.entryPoint = entryPoint;
+    return desc;
+}
+
+[[nodiscard]] auto IsMissingDxCompiler(std::string_view message) -> bool {
+    return message.find("dxcompiler.dll") != std::string_view::npos;
+}
+
+[[nodiscard]] auto CreateWarpDevice() -> Result<ComPtr<ID3D12Device>> {
+    ComPtr<IDXGIFactory6> factory;
+    HRESULT result = CreateDXGIFactory2(0, IID_PPV_ARGS(factory.GetAddressOf()));
+    if (FAILED(result)) {
+        return Result<ComPtr<ID3D12Device>>::Err(
+            ErrorCode::InvalidData, HResultMessage("CreateDXGIFactory2", result));
+    }
+
+    ComPtr<IDXGIAdapter> adapter;
+    result = factory->EnumWarpAdapter(IID_PPV_ARGS(adapter.GetAddressOf()));
+    if (FAILED(result)) {
+        return Result<ComPtr<ID3D12Device>>::Err(
+            ErrorCode::InvalidData, HResultMessage("IDXGIFactory::EnumWarpAdapter", result));
+    }
+
+    ComPtr<ID3D12Device> device;
+    result = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0,
+                               IID_PPV_ARGS(device.GetAddressOf()));
+    if (FAILED(result)) {
+        return Result<ComPtr<ID3D12Device>>::Err(
+            ErrorCode::InvalidData, HResultMessage("D3D12CreateDevice(WARP)", result));
+    }
+    return Result<ComPtr<ID3D12Device>>::Ok(std::move(device));
+}
+
+[[nodiscard]] auto LoadShader(const char* fixture, ShaderStage stage, const char* entryPoint)
+    -> Result<D3D12ShaderModule> {
+    const std::vector<std::byte> bytecode = ReadFixture(fixture);
+    if (bytecode.empty()) {
+        return Result<D3D12ShaderModule>::Err(ErrorCode::InvalidData,
+                                              "D3D12 shader fixture is empty");
+    }
+    return D3D12ShaderModule::Create(MakeShaderDesc(bytecode, stage, entryPoint));
+}
+
+[[nodiscard]] auto MakeFixtureLayoutEntries()
+    -> std::array<BindGroupLayoutEntry, 2> {
+    return {
+        BindGroupLayoutEntry{0, BindingType::UniformBuffer, ShaderStageMask::Fragment, 1},
+        BindGroupLayoutEntry{1, BindingType::CombinedImageSampler, ShaderStageMask::Fragment, 1},
+    };
+}
+
+[[nodiscard]] auto FindTable(const D3D12RootSignaturePlan& plan,
+                             D3D12RootDescriptorTableKind kind, std::uint32_t binding)
+    -> const D3D12RootDescriptorTable* {
+    const auto it = std::find_if(plan.tables.begin(), plan.tables.end(), [&](const auto& table) {
+        return table.kind == kind && table.binding == binding;
+    });
+    return it == plan.tables.end() ? nullptr : &(*it);
+}
+
+[[nodiscard]] auto BuildFixtureRootSignatureDesc(
+    const BindGroupLayoutDesc& layout,
+    std::span<const D3D12ShaderReflection> reflections = {}) -> D3D12RootSignatureDesc {
+    D3D12RootSignatureDesc desc;
+    desc.bindGroupLayouts = std::span<const BindGroupLayoutDesc>(&layout, 1);
+    desc.shaderReflections = reflections;
+    desc.debugName = "d3d12 fixture root signature";
+    return desc;
+}
+
+} // namespace
+
+TEST(D3D12DescriptorStorage, BoundedHeapsRejectExhaustionAndReuseAfterFence) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    auto storageResult =
+        D3D12DescriptorStorage::Create(*device.Get(), D3D12DescriptorStorageBudget{2, 1});
+    ASSERT_TRUE(storageResult.IsOk()) << storageResult.GetMessage();
+    D3D12DescriptorStorage storage = std::move(storageResult).Unwrap();
+
+    auto firstResult = storage.Allocate(D3D12DescriptorHeapKind::View);
+    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetMessage();
+    const D3D12DescriptorAllocation first = firstResult.Unwrap();
+    EXPECT_TRUE(storage.IsLive(first));
+
+    auto secondResult = storage.Allocate(D3D12DescriptorHeapKind::View);
+    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetMessage();
+    const D3D12DescriptorAllocation second = secondResult.Unwrap();
+    EXPECT_TRUE(storage.IsLive(second));
+    EXPECT_EQ(storage.LiveCount(D3D12DescriptorHeapKind::View), 2u);
+
+    auto exhausted = storage.Allocate(D3D12DescriptorHeapKind::View);
+    ASSERT_TRUE(exhausted.IsErr());
+    EXPECT_EQ(exhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
+
+    auto retire = storage.Retire(first, 10);
+    ASSERT_TRUE(retire.IsOk()) << retire.GetMessage();
+    EXPECT_FALSE(storage.IsLive(first));
+    EXPECT_EQ(storage.LiveCount(D3D12DescriptorHeapKind::View), 1u);
+
+    storage.ReleaseCompleted(9);
+    exhausted = storage.Allocate(D3D12DescriptorHeapKind::View);
+    ASSERT_TRUE(exhausted.IsErr());
+    EXPECT_EQ(exhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
+
+    storage.ReleaseCompleted(10);
+    auto reusedResult = storage.Allocate(D3D12DescriptorHeapKind::View);
+    ASSERT_TRUE(reusedResult.IsOk()) << reusedResult.GetMessage();
+    const D3D12DescriptorAllocation reused = reusedResult.Unwrap();
+    EXPECT_EQ(reused.index, first.index);
+    EXPECT_NE(reused.generation, first.generation);
+    EXPECT_TRUE(storage.IsLive(reused));
+    EXPECT_FALSE(storage.IsLive(first));
+
+    auto staleRetire = storage.Retire(first, 11);
+    ASSERT_TRUE(staleRetire.IsErr());
+    EXPECT_EQ(staleRetire.GetError(), ErrorCode::InvalidData);
+
+    auto sampler = storage.Allocate(D3D12DescriptorHeapKind::Sampler);
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetMessage();
+    auto samplerExhausted = storage.Allocate(D3D12DescriptorHeapKind::Sampler);
+    ASSERT_TRUE(samplerExhausted.IsErr());
+    EXPECT_EQ(samplerExhausted.GetError(), ErrorCode::DescriptorPoolExhausted);
+}
+
+TEST(D3D12RootSignature, PlansCbvSrvAndSamplerTablesFromRhiLayout) {
+    auto vertexShaderResult = LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex,
+                                         "VSMain");
+    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
+        GTEST_SKIP() << vertexShaderResult.GetMessage();
+    }
+    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
+    const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
+
+    auto pixelShaderResult = LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment,
+                                        "PSMain");
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
+        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    }
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
+
+    const auto entries = MakeFixtureLayoutEntries();
+    const BindGroupLayoutDesc layout{std::span<const BindGroupLayoutEntry>(entries),
+                                     "d3d12 fixture layout"};
+    const std::array<D3D12ShaderReflection, 2> reflections{
+        vertexShader.Reflection(),
+        pixelShader.Reflection(),
+    };
+
+    auto planResult = BuildD3D12RootSignaturePlan(
+        BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetMessage();
+    const D3D12RootSignaturePlan plan = std::move(planResult).Unwrap();
+
+    EXPECT_EQ(plan.tables.size(), 3u);
+    EXPECT_EQ(plan.rootDwordCost, 3u);
+    EXPECT_EQ(plan.maxBindGroups, 1u);
+    EXPECT_EQ(plan.maxPushConstantBytes, 0u);
+
+    const D3D12RootDescriptorTable* cbv =
+        FindTable(plan, D3D12RootDescriptorTableKind::Cbv, 0);
+    ASSERT_NE(cbv, nullptr);
+    EXPECT_EQ(cbv->shaderRegister, 0u);
+    EXPECT_EQ(cbv->registerSpace, 0u);
+
+    const D3D12RootDescriptorTable* srv =
+        FindTable(plan, D3D12RootDescriptorTableKind::Srv, 1);
+    ASSERT_NE(srv, nullptr);
+    EXPECT_EQ(srv->shaderRegister, 1u);
+    EXPECT_EQ(srv->registerSpace, 0u);
+
+    const D3D12RootDescriptorTable* sampler =
+        FindTable(plan, D3D12RootDescriptorTableKind::Sampler, 1);
+    ASSERT_NE(sampler, nullptr);
+    EXPECT_EQ(sampler->shaderRegister, 1u);
+    EXPECT_EQ(sampler->registerSpace, 0u);
+}
+
+TEST(D3D12RootSignature, RejectsShaderRegisterMismatchBeforeDriverCall) {
+    auto pixelShaderResult = LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment,
+                                        "PSMain");
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
+        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    }
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
+
+    const std::array<BindGroupLayoutEntry, 2> entries{
+        BindGroupLayoutEntry{0, BindingType::UniformBuffer, ShaderStageMask::Fragment, 1},
+        BindGroupLayoutEntry{2, BindingType::CombinedImageSampler, ShaderStageMask::Fragment, 1},
+    };
+    const BindGroupLayoutDesc layout{std::span<const BindGroupLayoutEntry>(entries),
+                                     "d3d12 mismatch layout"};
+    const std::array<D3D12ShaderReflection, 1> reflections{pixelShader.Reflection()};
+
+    auto planResult = BuildD3D12RootSignaturePlan(
+        BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
+    ASSERT_TRUE(planResult.IsErr());
+    EXPECT_EQ(planResult.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(planResult.GetMessage().find("no matching RHI binding"), std::string_view::npos);
+}
+
+TEST(D3D12PipelineProof, CreatesRootSignatureAndGraphicsPsoOnWarp) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    auto vertexShaderResult = LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex,
+                                         "VSMain");
+    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
+        GTEST_SKIP() << vertexShaderResult.GetMessage();
+    }
+    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
+    const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
+
+    auto pixelShaderResult = LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment,
+                                        "PSMain");
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
+        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    }
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
+
+    const auto entries = MakeFixtureLayoutEntries();
+    const BindGroupLayoutDesc layout{std::span<const BindGroupLayoutEntry>(entries),
+                                     "d3d12 fixture layout"};
+    const std::array<D3D12ShaderReflection, 2> reflections{
+        vertexShader.Reflection(),
+        pixelShader.Reflection(),
+    };
+
+    auto rootSignatureResult = D3D12RootSignature::Create(
+        *device.Get(),
+        BuildFixtureRootSignatureDesc(layout, std::span<const D3D12ShaderReflection>(reflections)));
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
+    EXPECT_TRUE(rootSignature.IsValid());
+
+    const std::array<VertexAttributeDesc, 2> attributes{
+        VertexAttributeDesc{0, VertexFormat::Float32x3, 0},
+        VertexAttributeDesc{1, VertexFormat::Float32x2, 12},
+    };
+    const std::array<VertexBufferLayoutDesc, 1> vertexBuffers{
+        VertexBufferLayoutDesc{0, 20, std::span<const VertexAttributeDesc>(attributes)},
+    };
+
+    D3D12GraphicsPipelineProofDesc pipelineDesc;
+    pipelineDesc.vertexShader = &vertexShader;
+    pipelineDesc.fragmentShader = &pixelShader;
+    pipelineDesc.rootSignature = &rootSignature;
+    pipelineDesc.colorAttachmentFormat = Format::R8G8B8A8_UNorm;
+    pipelineDesc.vertexBuffers = std::span<const VertexBufferLayoutDesc>(vertexBuffers);
+    pipelineDesc.debugName = "d3d12 fixture pipeline";
+
+    auto pipelineResult = D3D12GraphicsPipelineProof::Create(*device.Get(), pipelineDesc);
+    ASSERT_TRUE(pipelineResult.IsOk()) << pipelineResult.GetMessage();
+    const D3D12GraphicsPipelineProof pipeline = std::move(pipelineResult).Unwrap();
+    EXPECT_TRUE(pipeline.IsValid());
+}
+
+TEST(D3D12PipelineProof, RejectsRootSignatureShaderMismatchBeforePsoCreate) {
+    auto deviceResult = CreateWarpDevice();
+    if (deviceResult.IsErr()) {
+        GTEST_SKIP() << deviceResult.GetMessage();
+    }
+    ComPtr<ID3D12Device> device = std::move(deviceResult).Unwrap();
+
+    auto vertexShaderResult = LoadShader("d1_shader_reflection.vs.dxil", ShaderStage::Vertex,
+                                         "VSMain");
+    if (vertexShaderResult.IsErr() && IsMissingDxCompiler(vertexShaderResult.GetMessage())) {
+        GTEST_SKIP() << vertexShaderResult.GetMessage();
+    }
+    ASSERT_TRUE(vertexShaderResult.IsOk()) << vertexShaderResult.GetMessage();
+    const D3D12ShaderModule vertexShader = std::move(vertexShaderResult).Unwrap();
+
+    auto pixelShaderResult = LoadShader("d1_shader_reflection.ps.dxil", ShaderStage::Fragment,
+                                        "PSMain");
+    if (pixelShaderResult.IsErr() && IsMissingDxCompiler(pixelShaderResult.GetMessage())) {
+        GTEST_SKIP() << pixelShaderResult.GetMessage();
+    }
+    ASSERT_TRUE(pixelShaderResult.IsOk()) << pixelShaderResult.GetMessage();
+    const D3D12ShaderModule pixelShader = std::move(pixelShaderResult).Unwrap();
+
+    const std::array<BindGroupLayoutEntry, 1> entries{
+        BindGroupLayoutEntry{0, BindingType::UniformBuffer, ShaderStageMask::Fragment, 1},
+    };
+    const BindGroupLayoutDesc layout{std::span<const BindGroupLayoutEntry>(entries),
+                                     "d3d12 incomplete layout"};
+    auto rootSignatureResult =
+        D3D12RootSignature::Create(*device.Get(), BuildFixtureRootSignatureDesc(layout));
+    ASSERT_TRUE(rootSignatureResult.IsOk()) << rootSignatureResult.GetMessage();
+    const D3D12RootSignature rootSignature = std::move(rootSignatureResult).Unwrap();
+
+    D3D12GraphicsPipelineProofDesc pipelineDesc;
+    pipelineDesc.vertexShader = &vertexShader;
+    pipelineDesc.fragmentShader = &pixelShader;
+    pipelineDesc.rootSignature = &rootSignature;
+    pipelineDesc.colorAttachmentFormat = Format::R8G8B8A8_UNorm;
+
+    auto pipelineResult = D3D12GraphicsPipelineProof::Create(*device.Get(), pipelineDesc);
+    ASSERT_TRUE(pipelineResult.IsErr());
+    EXPECT_EQ(pipelineResult.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(pipelineResult.GetMessage().find("does not cover shader reflection"),
+              std::string_view::npos);
+}

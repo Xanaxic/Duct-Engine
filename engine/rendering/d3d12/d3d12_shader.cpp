@@ -275,6 +275,7 @@ class DxcLibrary {
     reflection.stage = desc.stage;
     reflection.entryPoint = desc.entryPoint;
     reflection.resources.reserve(shaderDesc.BoundResources);
+    reflection.inputs.reserve(shaderDesc.InputParameters);
 
     const ShaderStageMask stages = StageMask(desc.stage);
     for (UINT index = 0; index < shaderDesc.BoundResources; ++index) {
@@ -300,6 +301,24 @@ class DxcLibrary {
         binding.count = bindingDesc.BindCount;
         binding.stages = stages;
         reflection.resources.push_back(std::move(binding));
+    }
+
+    for (UINT index = 0; index < shaderDesc.InputParameters; ++index) {
+        D3D12_SIGNATURE_PARAMETER_DESC parameterDesc{};
+        result = shaderReflection->GetInputParameterDesc(index, &parameterDesc);
+        if (FAILED(result)) {
+            return Result<D3D12ShaderReflection>::Err(
+                ErrorCode::ShaderCompilationFailed,
+                HResultMessage("ID3D12ShaderReflection::GetInputParameterDesc", result));
+        }
+
+        D3D12ShaderReflection::InputParameter input;
+        input.semanticName = parameterDesc.SemanticName != nullptr ? parameterDesc.SemanticName
+                                                                   : "";
+        input.semanticIndex = parameterDesc.SemanticIndex;
+        input.registerIndex = parameterDesc.Register;
+        input.isSystemValue = parameterDesc.SystemValueType != D3D_NAME_UNDEFINED;
+        reflection.inputs.push_back(std::move(input));
     }
 
     return Result<D3D12ShaderReflection>::Ok(std::move(reflection));

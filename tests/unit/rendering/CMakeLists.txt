@@ -53,6 +53,19 @@ else()
     target_compile_definitions(duct_test_d3d12_shader PRIVATE
         DUCT_D3D12_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/d3d12"
     )
+
+    duct_add_gtest(duct_test_d3d12_descriptor_pipeline
+        SOURCES test_d3d12_descriptor_pipeline.cpp
+        LIBS
+            duct_core
+            duct_rhi_d3d12
+            d3d12.lib
+            dxgi.lib
+        LABELS "unit;d3d12"
+    )
+    target_compile_definitions(duct_test_d3d12_descriptor_pipeline PRIVATE
+        DUCT_D3D12_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/d3d12"
+    )
 endif()
 
 duct_add_gtest(duct_test_rhi_resource_desc

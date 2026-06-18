@@ -32,6 +32,14 @@ struct D3D12ShaderReflection {
     ShaderStage stage = ShaderStage::Vertex;
     std::string entryPoint;
     std::vector<D3D12ShaderResourceBinding> resources;
+
+    struct InputParameter {
+        std::string semanticName;
+        std::uint32_t semanticIndex = 0;
+        std::uint32_t registerIndex = 0;
+        bool isSystemValue = false;
+    };
+    std::vector<InputParameter> inputs;
 };
 
 // D3D12 consumes shader bytecode directly at PSO creation time. This wrapper owns

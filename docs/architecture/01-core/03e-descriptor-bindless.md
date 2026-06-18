@@ -38,10 +38,11 @@ standards:
 |------|----------|
 | RHI bind group API | `BindingType` 仅支持 `UniformBuffer` 与 `CombinedImageSampler`；binding `count > 1` 会失败。 |
 | Vulkan backend | 使用 device-owned bounded growable explicit-set pools；默认每池 64 sets / 64 uniform buffers / 64 combined image samplers，默认最多 8 池，达到总预算后返回带预算细节的 `DescriptorPoolExhausted`。 |
+| D3D12 backend | D1 minimal bounded descriptor storage 已实现 backend-private CBV/SRV/UAV heap 与 SAMPLER heap，固定预算、free-list、generation、fence retirement 和耗尽错误；`UniformBuffer` 映射为 CBV table，`CombinedImageSampler` 拆成 SRV table + sampler table。它只服务 D1 root-signature/PSO construction proof，还不是完整 03e allocator。 |
 | handle 安全 | `BindGroupLayoutHandle` 与 `BindGroupHandle` 是 index + generation 运行时 handle，stale handle 查询返回 `Result` 错误。 |
 | pool 生命周期 | 当前没有 global/transient/frame pool 拆分，也没有 per-frame reset。 |
 | bindless | 未实现 bindless table、slot allocator、update-after-bind 或 partially-bound 语义。 |
-| shader layout | 当前运行时加载已提交 `.spv`；bind group layout 由调用方显式传入，不由 shader reflection 统一生成。 |
+| shader layout | 当前运行时 Vulkan 路径加载已提交 `.spv`，bind group layout 由调用方显式传入；D3D12 D1 proof 会用 DXIL reflection 验证 backend-private root signature / PSO construction，但 reflection 尚未成为 public runtime layout owner。 |
 
 ---
 
@@ -58,6 +59,8 @@ standards:
 
 RHI public API 只暴露 RHI-native bind group 类型。Vulkan descriptor pool、set layout flags 和 update-after-bind flags
 属于 backend-private 映射细节，D3D12 descriptor heap / root signature 也必须留在 backend-private 层。
+D3D12 D1 minimal storage 不得替代这里定义的长期 Global/Frame/Transient 分层；它只是防止
+root-signature/PSO proof 使用 throwaway heap，并验证 bounded budget、stale-safety 和 exhaustion policy。
 
 ### 2. Pool 分层
 
@@ -103,12 +106,15 @@ Slot handle 必须包含 `index + generation + type`。shader 只接收 `index`�
 - shader 变体反射输出 bind groups、bindings、types、array counts、stage visibility、push constants。
 - pipeline layout 创建必须验证调用方传入 layout 与 reflection contract 一致。
 - hand-written bind group layout 只允许用于测试、clear path 或明确定义的 v0 sample path，不能成为 L5 renderer 的长期契约。
+- 当前 D3D12 D1 proof 已用 DXIL reflection 校验 CBV/SRV/Sampler register、space、stage 与
+  hand-written `BindGroupLayoutDesc` 一致；这是 backend-private 过渡校验，不是最终 reflection-owned
+  layout contract。
 
 ---
 
 ## 反捷径约束
 
-- 不得把当前 bounded growable explicit-set pools 包装成 bindless、global/frame/transient pool 或材质规模化最终方案。
+- 不得把当前 bounded growable explicit-set pools 或 D3D12 D1 minimal bounded storage 包装成 bindless、global/frame/transient pool 或材质规模化最终方案。
 - 不得把 bindless slot index 当作 `AssetId`、资源持久引用或序列化字段。
 - 不得在 descriptor 失效时 silent fallback 到默认纹理；错误必须显式返回或由上层显式选择 fallback。
 - 不得让 Resource/Scene 直接拥有 Vulkan descriptor 对象；它们最多持有 RHI/GPU Bridge 返回的运行时引用。

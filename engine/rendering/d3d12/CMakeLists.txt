@@ -1,10 +1,16 @@
 add_library(duct_rhi_d3d12 STATIC
     d3d12_adapter.h
     d3d12_adapter.cpp
+    d3d12_descriptor_storage.h
+    d3d12_descriptor_storage.cpp
     d3d12_factory.h
     d3d12_factory.cpp
+    d3d12_pipeline.h
+    d3d12_pipeline.cpp
     d3d12_resource_state.h
     d3d12_resource_state.cpp
+    d3d12_root_signature.h
+    d3d12_root_signature.cpp
     d3d12_shader.h
     d3d12_shader.cpp
 )
@@ -34,10 +40,16 @@ duct_target_precompiled_headers(duct_rhi_d3d12)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_adapter.h
     d3d12_adapter.cpp
+    d3d12_descriptor_storage.h
+    d3d12_descriptor_storage.cpp
     d3d12_factory.h
     d3d12_factory.cpp
+    d3d12_pipeline.h
+    d3d12_pipeline.cpp
     d3d12_resource_state.h
     d3d12_resource_state.cpp
+    d3d12_root_signature.h
+    d3d12_root_signature.cpp
     d3d12_shader.h
     d3d12_shader.cpp
 )

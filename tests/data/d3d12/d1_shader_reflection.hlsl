@@ -4,7 +4,7 @@ cbuffer FrameConstants : register(b0, space0)
 };
 
 Texture2D baseColorTexture : register(t1, space0);
-SamplerState baseColorSampler : register(s2, space0);
+SamplerState baseColorSampler : register(s1, space0);
 
 struct VSInput
 {
