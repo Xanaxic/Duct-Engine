@@ -222,6 +222,21 @@ template <typename T> void PrintResultError(std::string_view step, const duct::R
     PrintError(step, result.GetError(), result.GetMessage());
 }
 
+auto EnsureTransformDirtyQueue(duct::ecs::World& world) -> duct::scene::TransformDirtyQueue& {
+    auto queueResult = world.GetSingleton<duct::scene::TransformDirtyQueue>();
+    if (queueResult.IsOk()) {
+        return queueResult.Unwrap().get();
+    }
+    return world.SetSingleton<duct::scene::TransformDirtyQueue>();
+}
+
+void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity) {
+    auto& queue = EnsureTransformDirtyQueue(world);
+    if (queue.queued.insert(entity).second) {
+        queue.entities.push_back(entity);
+    }
+}
+
 // ── Temp dir / VFS helpers ─────────────────────────────────────────
 
 auto GetProcessIdForTempDir() -> int {
@@ -409,6 +424,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
         duct::scene::TransformDirty dirty{true};
         auto addResult = world.AddComponent<duct::scene::TransformDirty>(renderableEntity, dirty);
         EXPECT_TRUE(addResult.IsOk());
+        QueueTransformDirty(world, renderableEntity);
     }
     {
         duct::scene::LocalToWorld ltw;
@@ -436,6 +452,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::RHIDevice& device,
         duct::scene::TransformDirty dirty{true};
         auto addResult = world.AddComponent<duct::scene::TransformDirty>(cameraEntity, dirty);
         EXPECT_TRUE(addResult.IsOk());
+        QueueTransformDirty(world, cameraEntity);
     }
     {
         duct::scene::LocalToWorld camLtw;
@@ -550,6 +567,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
         duct::scene::TransformDirty dirty{true};
         auto addResult = world.AddComponent<duct::scene::TransformDirty>(renderableEntity, dirty);
         EXPECT_TRUE(addResult.IsOk());
+        QueueTransformDirty(world, renderableEntity);
     }
     {
         duct::scene::LocalToWorld ltw;
@@ -577,6 +595,7 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
         duct::scene::TransformDirty dirty{true};
         auto addResult = world.AddComponent<duct::scene::TransformDirty>(cameraEntity, dirty);
         EXPECT_TRUE(addResult.IsOk());
+        QueueTransformDirty(world, cameraEntity);
     }
     {
         duct::scene::LocalToWorld camLtw;

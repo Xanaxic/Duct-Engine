@@ -197,6 +197,21 @@ template <typename T> void PrintResultError(std::string_view step, const duct::R
     PrintError(step, r.GetError(), r.GetMessage());
 }
 
+auto EnsureTransformDirtyQueue(duct::ecs::World& world) -> duct::scene::TransformDirtyQueue& {
+    auto queueResult = world.GetSingleton<duct::scene::TransformDirtyQueue>();
+    if (queueResult.IsOk()) {
+        return queueResult.Unwrap().get();
+    }
+    return world.SetSingleton<duct::scene::TransformDirtyQueue>();
+}
+
+void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity) {
+    auto& queue = EnsureTransformDirtyQueue(world);
+    if (queue.queued.insert(entity).second) {
+        queue.entities.push_back(entity);
+    }
+}
+
 // ── Test T4: Fallback material on null materialRef ──────────────────
 
 void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
@@ -235,6 +250,7 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     auto dirtyResult =
         world.AddComponent<duct::scene::TransformDirty>(entity, duct::scene::TransformDirty{true});
     EXPECT_TRUE(dirtyResult.IsOk());
+    QueueTransformDirty(world, entity);
     auto localToWorldResult =
         world.AddComponent<duct::scene::LocalToWorld>(entity, duct::scene::LocalToWorld{});
     EXPECT_TRUE(localToWorldResult.IsOk());
@@ -253,6 +269,7 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
     auto cameraDirtyResult = world.AddComponent<duct::scene::TransformDirty>(
         camEntity, duct::scene::TransformDirty{true});
     EXPECT_TRUE(cameraDirtyResult.IsOk());
+    QueueTransformDirty(world, camEntity);
     auto cameraLocalToWorldResult =
         world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
     EXPECT_TRUE(cameraLocalToWorldResult.IsOk());
@@ -264,6 +281,9 @@ void TestFallbackMaterialOnNullRef(duct::rhi::RHIDevice& device,
 
     // Write SceneViewport before camera update.
     world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
 
     duct::camera::CameraSystem camSys(world);
     camSys.OnUpdate();
@@ -383,6 +403,7 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
     auto dirtyResult =
         world.AddComponent<duct::scene::TransformDirty>(entity, duct::scene::TransformDirty{true});
     EXPECT_TRUE(dirtyResult.IsOk());
+    QueueTransformDirty(world, entity);
     auto localToWorldResult =
         world.AddComponent<duct::scene::LocalToWorld>(entity, duct::scene::LocalToWorld{});
     EXPECT_TRUE(localToWorldResult.IsOk());
@@ -401,6 +422,7 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
     auto cameraDirtyResult = world.AddComponent<duct::scene::TransformDirty>(
         camEntity, duct::scene::TransformDirty{true});
     EXPECT_TRUE(cameraDirtyResult.IsOk());
+    QueueTransformDirty(world, camEntity);
     auto cameraLocalToWorldResult =
         world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
     EXPECT_TRUE(cameraLocalToWorldResult.IsOk());
@@ -412,6 +434,9 @@ void TestAlbedoTextureInDrawCommand(duct::rhi::RHIDevice& device,
 
     // Write SceneViewport before camera update.
     world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
 
     duct::camera::CameraSystem camSys(world);
     camSys.OnUpdate();
@@ -513,6 +538,7 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
         auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(
             entity, duct::scene::TransformDirty{true});
         EXPECT_TRUE(dirtyResult.IsOk());
+        QueueTransformDirty(world, entity);
         auto localToWorldResult =
             world.AddComponent<duct::scene::LocalToWorld>(entity, duct::scene::LocalToWorld{});
         EXPECT_TRUE(localToWorldResult.IsOk());
@@ -535,6 +561,7 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
     auto cameraDirtyResult = world.AddComponent<duct::scene::TransformDirty>(
         camEntity, duct::scene::TransformDirty{true});
     EXPECT_TRUE(cameraDirtyResult.IsOk());
+    QueueTransformDirty(world, camEntity);
     auto cameraLocalToWorldResult =
         world.AddComponent<duct::scene::LocalToWorld>(camEntity, duct::scene::LocalToWorld{});
     EXPECT_TRUE(cameraLocalToWorldResult.IsOk());
@@ -546,6 +573,9 @@ void TestMultiMaterialDraw(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceB
 
     // Write SceneViewport before camera update.
     world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{16.0f / 9.0f});
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
 
     duct::camera::CameraSystem camSys(world);
     camSys.OnUpdate();
