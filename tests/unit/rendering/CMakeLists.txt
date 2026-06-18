@@ -42,6 +42,17 @@ else()
             duct_rhi_d3d12
         LABELS "unit;d3d12"
     )
+
+    duct_add_gtest(duct_test_d3d12_shader
+        SOURCES test_d3d12_shader.cpp
+        LIBS
+            duct_core
+            duct_rhi_d3d12
+        LABELS "unit;d3d12"
+    )
+    target_compile_definitions(duct_test_d3d12_shader PRIVATE
+        DUCT_D3D12_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/d3d12"
+    )
 endif()
 
 duct_add_gtest(duct_test_rhi_resource_desc

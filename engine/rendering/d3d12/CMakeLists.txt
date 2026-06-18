@@ -5,6 +5,8 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_factory.cpp
     d3d12_resource_state.h
     d3d12_resource_state.cpp
+    d3d12_shader.h
+    d3d12_shader.cpp
 )
 
 find_package(SDL3 CONFIG REQUIRED)
@@ -36,4 +38,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_factory.cpp
     d3d12_resource_state.h
     d3d12_resource_state.cpp
+    d3d12_shader.h
+    d3d12_shader.cpp
 )
