@@ -117,8 +117,8 @@ L0 平台
 | **camera** | 🟡 v0 | 313 | `unit/camera` | CameraComponent、ProjectionType enum reflection、CameraSystem、editor mutable accessor 注册 | 无 camera stack、render target binding、viewport policy |
 | **gpu-upload** | 🟡 v0 | 298 | `unit/rendering` | CPU->GPU buffer/texture upload glue | 同步上传；无 staging ring |
 | **editor-ui** | 🔵 | 449 | `unit/editor_ui` | PropertyRenderer 支持只读 + callback 可写重载，标量/vector/enum 展示/编辑 | 不直接写 ECS/Scene，不保存，不含 ECS/Scene 依赖 |
-| **editor-panels** | 🔵 | 395 | `unit/editor_panels` | Hierarchy + writeable Inspector；WriteReflectedProperty 写回 ECS、Transform dirty；WriteBinaryFile 保存 IO helper | 无 undo/redo、Gizmo、Asset Browser、多选编辑 |
-| **editor-framework** | 🔵 | 216 | `unit/editor_framework` | ViewportPanel、EditorReflectionContext owning TypeRegistry + read-only/mutable component registries | 仅 editor v0 seam；无资产浏览器/编辑器 world |
+| **editor-panels** | 🔵 | 395 | `unit/editor_panels` | Hierarchy + writeable Inspector；Inspector 消费 framework 写回策略；WriteBinaryFile 保存 IO helper | 无 undo/redo、Gizmo、Asset Browser、多选编辑 |
+| **editor-framework** | 🔵 | 216 | `unit/editor_framework` | ViewportPanel、EditorReflectionContext owning TypeRegistry + read-only/mutable component registries；WriteReflectedProperty 统一反射写回与 Transform dirty 策略 | 仅 editor v0 seam；无资产浏览器/编辑器 world |
 | **editor-widgets** | 🔵 | 21 | 间接覆盖 | editor widget target 骨架 | 目前几乎为空，后续 widget 家 |
 
 **工具与入口（非 engine/LOC 表）**：
@@ -157,7 +157,7 @@ L0 平台
 |------|----------|---------------------|
 | **固定步长 simulation execution domain** | ✅ 已实现：`GameClock` / `FixedStepAccumulator` 已有；`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、`SimulationDomain` 均已落地；game loop fixed-step 循环通过 `SimulationDomain::Step(fixedDt,tick)` 驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 测试端到端验证 | 做 physics、gameplay、network N2 replication 时通过 `SimulationDomain::RegisterSystem` 接入，不再往 Application runtime state 硬塞 scheduler 特例 |
 | **ECS Scheduler 并行化** | 顺序 scheduler 已落地，access metadata 和 buckets 已有；不调用 JobSystem | 系统数量/成本上来，或 worker-backed ECS execution 成为需求时 |
-| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 mutable registry + PropertyInfo::SetRawValue 写回 ECS；Transform 写回标 dirty；project mode 启动加载 `Project.defaultScene`，缺失时创建 root + light 最小场景并要求首次 Save；File -> Save 使用 `Project.defaultScene` 相对 content root 写出；无 project 启动是 0 实体空场景且 Save 不可用/显式失败 | 推进 Undo/Redo、Gizmo、多场景、file picker/Open/SaveAs 前需扩展为命令/场景资产管理模型 |
+| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `WriteReflectedProperty` + mutable registry + `PropertyInfo::SetRawValue` 写回 ECS；Transform 写回标 dirty；project mode 启动加载 `Project.defaultScene`，缺失时创建 root + light 最小场景并要求首次 Save；File -> Save 使用 `Project.defaultScene` 相对 content root 写出；无 project 启动是 0 实体空场景且 Save 不可用/显式失败 | 推进 Undo/Redo、Gizmo、多场景、file picker/Open/SaveAs 前需扩展为命令/场景资产管理模型 |
 | **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` 和 editor defaultScene open/save | 需要 project manager UI、模板、最近项目、运行时切换项目、per-project registry 隔离时 |
 | **Networking replication pilot** | 🟡 已实现 N2 pilot：reflection schema + announce + full snapshot + SimulationDomain system 壳，经 loopback 验证 Transform host→client 和 skip announce 负向路径 | 需要真实多人功能时补 delta、spawn/despawn、transport/session、prediction/reconciliation、interest management、authority/security policy |
 | **Frame Graph 图编译器** | 已有显式 compile plan 和 builder-only API，但仍按声明顺序执行 | 需要自动 barrier、transient aliasing、多 pass 剔除时 |

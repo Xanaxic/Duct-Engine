@@ -29,4 +29,6 @@ standards:
 - `ViewportPanel` 显示 editor app 注册的 ViewportColor `UiTextureId`，并把面板尺寸反馈给 render path。
 - `EditorReflectionContext` owning `TypeRegistry`、`ComponentInspectorRegistry` 和
   `ComponentEditorRegistry`，启动时注册 Transform 与 CameraComponent 反射/访问器。
+- `WriteReflectedProperty` 是 framework 层共享写回策略：通过 `PropertyInfo::SetRawValue` 写组件字段，
+  并在 Transform 写回后统一进入 scene dirty 协议，供 Inspector 与后续 command stack 复用。
 - 仍不依赖 `duct_application`；Application/RenderPath 接线只属于 `editor-app`。

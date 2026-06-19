@@ -4,7 +4,7 @@
 #include "engine/ecs/component_inspector_registry.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
-#include "engine/ui/editor_panels/property_writeback.h"
+#include "engine/ui/editor_framework/reflected_property_writeback.h"
 
 #include <imgui.h>
 

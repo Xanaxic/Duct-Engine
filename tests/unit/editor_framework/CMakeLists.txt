@@ -16,3 +16,14 @@ duct_add_gtest(duct_test_editor_reflection_context
         duct_editor_framework
     LABELS unit
 )
+
+duct_add_gtest(duct_test_reflected_property_writeback
+    SOURCES test_reflected_property_writeback.cpp
+    LIBS
+        duct_core
+        duct_ecs
+        duct_scene
+        duct_camera
+        duct_editor_framework
+    LABELS unit
+)

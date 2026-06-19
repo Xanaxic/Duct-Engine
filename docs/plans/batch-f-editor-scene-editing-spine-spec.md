@@ -283,6 +283,8 @@ public:
 - 连续合并：Execute 时若新命令 `MergeWith` 栈顶成功，则不新增条目（只更新栈顶 new 值）。
 
 **E2.3 — `set_reflected_property_command.{h,cpp}`：第一个命令。**
+- 前置：`WriteReflectedProperty` 需先从 `editor_panels` 下沉到 `editor_framework`，只迁移反射属性写回策略；
+  `WriteBinaryFile` 仍留在 `editor_panels`/现有 IO helper 位置，避免把磁盘保存职责牵进 framework。
 - 按 `SceneEntityId` 寻址（D3）。Apply/Revert 时 `FindBySceneId` → 取 mutable instance →
   复用现有 `WriteReflectedProperty`（它顺带处理 Transform dirty）。
 - 构造捕获 old/new 原始字节（用 `PropertyInfo` 读访问器，按属性类型尺寸开 buffer）。

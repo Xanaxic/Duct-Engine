@@ -5,6 +5,8 @@ add_library(duct_editor_framework STATIC
     viewport_panel.cpp
     editor_reflection_context.h
     editor_reflection_context.cpp
+    reflected_property_writeback.h
+    reflected_property_writeback.cpp
 )
 
 target_include_directories(duct_editor_framework PUBLIC
@@ -16,8 +18,9 @@ target_compile_features(duct_editor_framework PUBLIC cxx_std_20)
 target_link_libraries(duct_editor_framework
     PUBLIC  duct_editor_ui
             duct_ecs
-    PRIVATE duct_core
+            duct_core
             duct_scene
+    PRIVATE
             duct_camera
             duct_serialization
             duct_resource
@@ -33,4 +36,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     viewport_panel.cpp
     editor_reflection_context.h
     editor_reflection_context.cpp
+    reflected_property_writeback.h
+    reflected_property_writeback.cpp
 )

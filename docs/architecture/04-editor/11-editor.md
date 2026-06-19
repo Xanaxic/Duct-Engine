@@ -46,7 +46,7 @@ standards:
   按 SceneId + 父链渲染实体树,点选写入纯 UI 态 `EditorSelection`;Inspector 面板经
   ComponentInspectorRegistry 判定组件存在,经 ComponentEditorRegistry 取 mutable frame-local
   borrowed view,交 `duct_editor_ui` 的 `PropertyRenderer` 可写重载绘制。写回统一走
-  `duct::editor::WriteReflectedProperty`(`PropertyInfo::SetRawValue`; Transform 写回后
+  framework 层 `duct::editor::WriteReflectedProperty`(`PropertyInfo::SetRawValue`; Transform 写回后
   `SceneWorld::MarkTransformDirty`),失败返回 `Result` 而非 silent fallback。ECS/Scene 访问只在
   framework/panels/app 边界出现,`duct_editor_ui` 不依赖 ECS/Scene。
 - 输入路由收口(E5)已落地:经 `IRenderPath::HandleEvent`(在 `Input.ApplyEvent` 之前由
