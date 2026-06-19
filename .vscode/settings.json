@@ -5,6 +5,27 @@
     "CMakeLists.txt": "cmake",
     "*.cmake": "cmake"
   },
+  "files.exclude": {
+    "**/build": true,
+    "**/extern/vcpkg": true,
+    "**/install": true,
+    "**/out": true,
+    "**/vcpkg_installed": true
+  },
+  "search.exclude": {
+    "**/build": true,
+    "**/extern/vcpkg": true,
+    "**/install": true,
+    "**/out": true,
+    "**/vcpkg_installed": true
+  },
+  "files.watcherExclude": {
+    "**/build/**": true,
+    "**/extern/vcpkg/**": true,
+    "**/install/**": true,
+    "**/out/**": true,
+    "**/vcpkg_installed/**": true
+  },
   "cmake.useCMakePresets": "always",
   "cmake.configureOnOpen": true,
   "cmake.defaultConfigurePreset": "debug-vcpkg",
@@ -27,5 +48,9 @@
   "clangd.fallbackFlags": [
     "-std=c++20"
   ],
+  "dotnet.preferVisualStudioCodeFileSystemWatcher": true,
+  "dotnet.enablePublishIssuesToProblems": false,
+  "dotnet.projects.enableAutomaticRestore": false,
+  "omnisharp.projectFilesExcludePattern": "**/node_modules/**,**/.git/**,**/bower_components/**,**/build/**,**/extern/vcpkg/**,**/install/**,**/out/**,**/vcpkg_installed/**",
   "python.languageServer": "None"
 }
