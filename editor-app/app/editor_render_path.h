@@ -49,6 +49,8 @@ class EditorRenderPath final : public duct::app::IRenderPath {
     // render paths do not cache Application-owned service pointers.
     void DrawMainMenuBar(app::EngineContext& engine);
     [[nodiscard]] auto SaveSceneNow(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto UndoSceneEdit(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto RedoSceneEdit(app::EngineContext& engine) -> Result<void>;
 
     struct Impl;
     std::unique_ptr<Impl> impl_;

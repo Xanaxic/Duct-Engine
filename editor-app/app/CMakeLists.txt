@@ -1,8 +1,6 @@
 add_library(duct_editor_app STATIC
     editor_app.h
     editor_app.cpp
-    editor_scene_dirty.h
-    editor_scene_dirty.cpp
     editor_scene_binding.h
     editor_scene_binding.cpp
     editor_project_paths.h
@@ -25,6 +23,7 @@ target_link_libraries(duct_editor_app
     PUBLIC  duct_application
             duct_editor_panels
     PRIVATE duct_core
+            duct_editor_framework
             duct_imgui_backend
 )
 
@@ -34,8 +33,6 @@ duct_target_precompiled_headers(duct_editor_app)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_app.h
     editor_app.cpp
-    editor_scene_dirty.h
-    editor_scene_dirty.cpp
     editor_scene_binding.h
     editor_scene_binding.cpp
     editor_project_paths.h

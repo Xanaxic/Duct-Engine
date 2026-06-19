@@ -3,6 +3,7 @@
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_panels/property_writeback.h"
 
@@ -77,12 +78,14 @@ TEST(InspectorPanel, ReturnsErrWhenReflectedComponentHasNoAccessor) {
     auto entity = sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetMessage();
 
-    duct::editor::EditorSelection selection{.selected = entity.Unwrap()};
+    duct::editor_framework::EditContext editContext;
+    editContext.sceneWorld = &sceneWorld;
+    editContext.selection.selected = entity.Unwrap();
     duct::editor::InspectorPanel panel;
     ImGuiFrameFixture imgui;
     (void)imgui;
 
-    auto result = panel.Draw(sceneWorld, reflection, selection);
+    auto result = panel.Draw(editContext, reflection);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::ComponentTypeNotFound);
 }
@@ -98,12 +101,14 @@ TEST(InspectorPanel, ReturnsErrForStaleSelectedEntity) {
     ASSERT_TRUE(entity.IsOk()) << entity.GetMessage();
     ASSERT_TRUE(sceneWorld.DestroyEntity(entity.Unwrap()).IsOk());
 
-    duct::editor::EditorSelection selection{.selected = entity.Unwrap()};
+    duct::editor_framework::EditContext editContext;
+    editContext.sceneWorld = &sceneWorld;
+    editContext.selection.selected = entity.Unwrap();
     duct::editor::InspectorPanel panel;
     ImGuiFrameFixture imgui;
     (void)imgui;
 
-    auto result = panel.Draw(sceneWorld, reflection, selection);
+    auto result = panel.Draw(editContext, reflection);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::EntityNotFound);
 }

@@ -2,7 +2,6 @@
 
 #include "editor_project_paths.h"
 #include "editor_scene_binding.h"
-#include "editor_scene_dirty.h"
 #include "editor_viewport_camera.h"
 
 #include "engine/application/engine_context.h"
@@ -10,6 +9,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
+#include "engine/platform/input.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -18,6 +18,7 @@
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/viewport_panel.h"
 #include "engine/ui/editor_panels/hierarchy_panel.h"
@@ -28,6 +29,7 @@
 #include <imgui.h>
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -38,6 +40,30 @@ namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
+
+// Event::KeyData::mods currently carries SDL3 SDL_KMOD_* bits through the
+// platform layer. Keep the constants named here until platform grows a first-
+// class modifier enum; shortcuts must not depend on unnamed bit literals.
+enum : std::uint16_t {
+    kSdlKmodLCtrl = 0x0040,
+    kSdlKmodRCtrl = 0x0080,
+};
+
+[[nodiscard]] auto HasCtrlModifier(std::uint16_t mods) noexcept -> bool {
+    return (mods & (kSdlKmodLCtrl | kSdlKmodRCtrl)) != 0;
+}
+
+[[nodiscard]] auto IsUndoShortcut(const platform::Event& event) noexcept -> bool {
+    return event.type == platform::EventType::KeyDown &&
+           static_cast<platform::KeyCode>(event.data.key.key) == platform::KeyCode::Z &&
+           HasCtrlModifier(event.data.key.mods);
+}
+
+[[nodiscard]] auto IsRedoShortcut(const platform::Event& event) noexcept -> bool {
+    return event.type == platform::EventType::KeyDown &&
+           static_cast<platform::KeyCode>(event.data.key.key) == platform::KeyCode::Y &&
+           HasCtrlModifier(event.data.key.mods);
+}
 
 [[nodiscard]] auto ValidateEditorRenderContext(const app::EngineContext& context) -> Result<void> {
     if (!context.window) {
@@ -120,12 +146,10 @@ struct EditorRenderPath::Impl {
     std::optional<editor_framework::EditorReflectionContext> reflection;
     HierarchyPanel hierarchyPanel{};
     InspectorPanel inspectorPanel{};
-    EditorSelection selection{};
+    editor_framework::EditContext editContext{};
 
     // Batch B scene persistence state. Save behavior lives on EditorRenderPath
     // because it needs the per-frame EngineContext's sceneWorld pointer.
-    bool sceneDirty = false;
-    bool scenePendingModified = false;
     std::optional<scene::SceneSerializer> sceneSerializer;
     EditorSceneBinding binding;
     EditorViewportCameraState viewportCamera;
@@ -277,10 +301,24 @@ auto EditorRenderPath::SaveSceneNow(app::EngineContext& engine) -> Result<void> 
     }
 
     impl_->binding.requiresInitialSave = false;
-    impl_->sceneDirty = false;
+    impl_->editContext.commandStack.MarkSavePoint();
     DUCT_LOG_INFO(kLogCategory, "Scene saved to %s (%zu bytes)",
                   scenePath.Unwrap().string().c_str(), data.size());
     return Result<void>::Ok();
+}
+
+auto EditorRenderPath::UndoSceneEdit(app::EngineContext& engine) -> Result<void> {
+    if (engine.sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "UndoSceneEdit: scene unavailable");
+    }
+    return impl_->editContext.commandStack.Undo(*engine.sceneWorld);
+}
+
+auto EditorRenderPath::RedoSceneEdit(app::EngineContext& engine) -> Result<void> {
+    if (engine.sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "RedoSceneEdit: scene unavailable");
+    }
+    return impl_->editContext.commandStack.Redo(*engine.sceneWorld);
 }
 
 void EditorRenderPath::DrawMainMenuBar(app::EngineContext& engine) {
@@ -289,13 +327,31 @@ void EditorRenderPath::DrawMainMenuBar(app::EngineContext& engine) {
     }
 
     if (ImGui::BeginMenu("File")) {
-        // Ctrl+S is display-only in Batch B; HandleEvent binding belongs to a
-        // later shortcut pass, not this scene persistence contract.
-        const bool canSave = impl_->sceneDirty && CanSaveEditorScene(engine, impl_->binding);
+        // Save remains project-default-scene only in v0; E2 binds edit commands
+        // but does not add a project/file shortcut model for Ctrl+S.
+        const bool sceneHasUnsavedChanges =
+            impl_->binding.requiresInitialSave || impl_->editContext.commandStack.IsDirty();
+        const bool canSave = sceneHasUnsavedChanges && CanSaveEditorScene(engine, impl_->binding);
         if (ImGui::MenuItem("Save", "Ctrl+S", false, canSave)) {
             if (auto saved = SaveSceneNow(engine); saved.IsErr()) {
                 DUCT_LOG_ERROR(kLogCategory, "Save failed: %s",
                                std::string(saved.GetMessage()).c_str());
+            }
+        }
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Edit")) {
+        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, impl_->editContext.commandStack.CanUndo())) {
+            if (auto undone = UndoSceneEdit(engine); undone.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory, "Undo failed: %s",
+                               std::string(undone.GetMessage()).c_str());
+            }
+        }
+        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, impl_->editContext.commandStack.CanRedo())) {
+            if (auto redone = RedoSceneEdit(engine); redone.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory, "Redo failed: %s",
+                               std::string(redone.GetMessage()).c_str());
             }
         }
         ImGui::EndMenu();
@@ -354,7 +410,7 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
             openResult.GetError(),
             "EditorRenderPath open scene: " + std::string(openResult.GetMessage()));
     }
-    path->impl_->sceneDirty = path->impl_->binding.requiresInitialSave;
+    path->impl_->editContext.sceneWorld = context.sceneWorld;
 
     DUCT_LOG_INFO(kLogCategory, "Editor render path created");
     return Result<std::unique_ptr<EditorRenderPath>>::Ok(std::move(path));
@@ -367,6 +423,11 @@ auto EditorRenderPath::Name() const noexcept -> std::string_view {
 }
 
 auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
+    if (engine.sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorRenderPath Tick: scene missing");
+    }
+    impl_->editContext.sceneWorld = engine.sceneWorld;
+
     // 1. Submit the editor camera view before ticking the scene path. The
     // preview path consumes this per frame, so stale editor camera state cannot
     // become a hidden fallback.
@@ -433,20 +494,18 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
 
     // 7b. Hierarchy + writeable Inspector over the live SceneWorld.
-    if (engine.sceneWorld != nullptr && impl_->reflection.has_value()) {
-        auto hierResult = impl_->hierarchyPanel.Draw(*engine.sceneWorld, impl_->selection);
+    if (impl_->reflection.has_value()) {
+        auto hierResult = impl_->hierarchyPanel.Draw(impl_->editContext);
         if (hierResult.IsErr()) {
             return hierResult;
         }
-        impl_->scenePendingModified = false;
-        auto inspResult = impl_->inspectorPanel.Draw(
-            *engine.sceneWorld, *impl_->reflection, impl_->selection, &impl_->scenePendingModified);
-        // Latch before returning Inspector errors: a property may have been
-        // written successfully earlier in the same Draw() call.
-        LatchSceneDirty(impl_->sceneDirty, impl_->scenePendingModified);
+        auto inspResult = impl_->inspectorPanel.Draw(impl_->editContext, *impl_->reflection);
         if (inspResult.IsErr()) {
             return inspResult;
         }
+    } else {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorRenderPath Tick: reflection context missing");
     }
 
     DrawMainMenuBar(engine);
@@ -581,7 +640,7 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     DUCT_LOG_INFO(kLogCategory, "Editor render path destroyed");
 }
 
-auto EditorRenderPath::HandleEvent(app::EngineContext& /*engine*/, const platform::Event& event)
+auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::Event& event)
     -> Result<app::EventRouteResult> {
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
@@ -636,6 +695,24 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& /*engine*/, const platfor
         // input is focused) consumes keys, so global shortcuts and the default
         // Esc-to-quit do not fire while typing.
         if (impl_->imgui->WantCaptureKeyboard()) {
+            return Result<ER>::Ok(ER::Consumed);
+        }
+        if (IsUndoShortcut(event)) {
+            if (!impl_->editContext.commandStack.CanUndo()) {
+                return Result<ER>::Ok(ER::Consumed);
+            }
+            if (auto undone = UndoSceneEdit(engine); undone.IsErr()) {
+                return Result<ER>::Err(undone.GetError(), std::string(undone.GetMessage()));
+            }
+            return Result<ER>::Ok(ER::Consumed);
+        }
+        if (IsRedoShortcut(event)) {
+            if (!impl_->editContext.commandStack.CanRedo()) {
+                return Result<ER>::Ok(ER::Consumed);
+            }
+            if (auto redone = RedoSceneEdit(engine); redone.IsErr()) {
+                return Result<ER>::Err(redone.GetError(), std::string(redone.GetMessage()));
+            }
             return Result<ER>::Ok(ER::Consumed);
         }
         return Result<ER>::Ok(ER::PassThrough);

@@ -1,8 +1,10 @@
 #include "engine/ui/editor_panels/hierarchy_panel.h"
 
+#include "engine/core/error/error_code.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_framework/edit_context.h"
 
 #include <imgui.h>
 
@@ -16,7 +18,7 @@ namespace {
 // Recursively draw `entity` and its children as ImGui tree nodes. Leaf nodes use
 // the Leaf flag; the selected node is highlighted. Clicking a node selects it.
 void DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entity,
-                    EditorSelection& selection) {
+                    editor_framework::EditorSelection& selection) {
     const std::vector<ecs::EntityHandle> children = sceneWorld.GetChildren(entity);
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DefaultOpen |
@@ -50,8 +52,13 @@ void DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entit
 
 } // namespace
 
-auto HierarchyPanel::Draw(const scene::SceneWorld& sceneWorld, EditorSelection& selection)
-    -> Result<void> {
+auto HierarchyPanel::Draw(editor_framework::EditContext& context) -> Result<void> {
+    if (context.sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "HierarchyPanel::Draw: EditContext has no SceneWorld");
+    }
+    const scene::SceneWorld& sceneWorld = *context.sceneWorld;
+
     if (ImGui::Begin("Scene Hierarchy")) {
         // Collect root entities (scene entities with no parent). Every scene
         // entity carries a SceneId, so that view enumerates the whole scene.
@@ -64,7 +71,7 @@ auto HierarchyPanel::Draw(const scene::SceneWorld& sceneWorld, EditorSelection& 
             });
 
         for (const auto root : roots) {
-            DrawEntityNode(sceneWorld, root, selection);
+            DrawEntityNode(sceneWorld, root, context.selection);
         }
     }
     ImGui::End();

@@ -1236,6 +1236,7 @@
         "core",
         "application",
         "editor",
+        "editor-framework",
         "imgui-backend"
       ],
       "depends_on_planned": [],
@@ -2303,6 +2304,11 @@
     {
       "from": "editor-app",
       "to": "editor",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "editor-framework",
       "kind": "depends_on"
     },
     {

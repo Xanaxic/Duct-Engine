@@ -1,0 +1,83 @@
+#include "engine/ui/editor_framework/editor_command_stack.h"
+
+#include "engine/core/error/error_code.h"
+
+#include <cstddef>
+#include <string>
+
+namespace duct::editor_framework {
+
+auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
+                                 scene::SceneWorld& sceneWorld) -> Result<void> {
+    if (!command) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorCommandStack::Execute received null command");
+    }
+
+    if (auto result = command->Apply(sceneWorld); result.IsErr()) {
+        return result;
+    }
+
+    if (savePoint_.has_value() && *savePoint_ > cursor_) {
+        savePoint_.reset();
+    }
+    if (cursor_ < commands_.size()) {
+        commands_.erase(commands_.begin() + static_cast<std::ptrdiff_t>(cursor_),
+                        commands_.end());
+    }
+
+    if (cursor_ > 0 && commands_[cursor_ - 1]->MergeWith(*command)) {
+        // Merging rewrites the command at the active cursor. If that cursor was
+        // the saved state, the saved bytes no longer describe the current stack.
+        if (savePoint_.has_value() && *savePoint_ == cursor_) {
+            savePoint_.reset();
+        }
+        return Result<void>::Ok();
+    }
+
+    commands_.push_back(std::move(command));
+    ++cursor_;
+    return Result<void>::Ok();
+}
+
+auto EditorCommandStack::Undo(scene::SceneWorld& sceneWorld) -> Result<void> {
+    if (!CanUndo()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorCommandStack::Undo has no command");
+    }
+
+    if (auto result = commands_[cursor_ - 1]->Revert(sceneWorld); result.IsErr()) {
+        return result;
+    }
+    --cursor_;
+    return Result<void>::Ok();
+}
+
+auto EditorCommandStack::Redo(scene::SceneWorld& sceneWorld) -> Result<void> {
+    if (!CanRedo()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorCommandStack::Redo has no command");
+    }
+
+    if (auto result = commands_[cursor_]->Apply(sceneWorld); result.IsErr()) {
+        return result;
+    }
+    ++cursor_;
+    return Result<void>::Ok();
+}
+
+auto EditorCommandStack::CanUndo() const noexcept -> bool {
+    return cursor_ > 0;
+}
+
+auto EditorCommandStack::CanRedo() const noexcept -> bool {
+    return cursor_ < commands_.size();
+}
+
+void EditorCommandStack::MarkSavePoint() {
+    savePoint_ = cursor_;
+}
+
+auto EditorCommandStack::IsDirty() const noexcept -> bool {
+    return !savePoint_.has_value() || cursor_ != *savePoint_;
+}
+
+} // namespace duct::editor_framework

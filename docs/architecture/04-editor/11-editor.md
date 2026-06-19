@@ -43,12 +43,15 @@ standards:
 - Hierarchy + writeable Inspector 已落地:`EditorReflectionContext`(framework)长期 owning
   `core::TypeRegistry` + `ecs::ComponentInspectorRegistry` + `ecs::ComponentEditorRegistry`,
   启动时一次性注册 Transform 与 CameraComponent(含 ProjectionType enum)。Hierarchy 面板(panels)
-  按 SceneId + 父链渲染实体树,点选写入纯 UI 态 `EditorSelection`;Inspector 面板经
+  按 SceneId + 父链渲染实体树,点选写入 framework `EditContext::selection`;Inspector 面板经
   ComponentInspectorRegistry 判定组件存在,经 ComponentEditorRegistry 取 mutable frame-local
-  borrowed view,交 `duct_editor_ui` 的 `PropertyRenderer` 可写重载绘制。写回统一走
+  borrowed view,交 `duct_editor_ui` 的 `PropertyRenderer` 可写重载绘制。属性修改构造
+  `SetReflectedPropertyCommand` 提交 `EditorCommandStack`,命令以 `SceneEntityId` 寻址并复用
   framework 层 `duct::editor::WriteReflectedProperty`(`PropertyInfo::SetRawValue`; Transform 写回后
   `SceneWorld::MarkTransformDirty`),失败返回 `Result` 而非 silent fallback。ECS/Scene 访问只在
   framework/panels/app 边界出现,`duct_editor_ui` 不依赖 ECS/Scene。
+- Undo/Redo v0 已接入:Edit 菜单与 Ctrl+Z/Ctrl+Y 走同一 `EditorCommandStack`；Save 成功标记
+  save-point,dirty 由 `EditorCommandStack::IsDirty()` 与项目 defaultScene 首次保存要求共同决定。
 - 输入路由收口(E5)已落地:经 `IRenderPath::HandleEvent`(在 `Input.ApplyEvent` 之前由
   `RouteEventDecision` 调用)实现优先级 ImGui[0] → Viewport[100] → 全局[200]。ImGui
   `WantCaptureMouse/Keyboard` 为真时消费对应事件(被消费的事件不进 `Input.ApplyEvent`);
@@ -60,7 +63,7 @@ v0 闭环完成:能停靠、Viewport 显示已 tonemap 场景且分辨率跟随�
 Inspector 写回 ECS + Transform dirty、`--project <path>` 最小启动入口、启动加载/创建项目默认场景、
 File -> Save 经 `EngineContext::project->defaultScene` 和 `/project` VFS mount 解析项目默认场景、
 输入路由优先级正确。无 project 是 0 实体空场景启动模式,Save 不可用且直接调用仍显式返回错误,
-不会静默写入仓库固定路径。尚未接入:编辑器 World、资产浏览器、脚本、Platform 多窗口、Undo/Redo;
+不会静默写入仓库固定路径。尚未接入:编辑器 World、资产浏览器、脚本、Platform 多窗口;
 这些不得被当作已实现契约。
 
 ### Planned full editor
