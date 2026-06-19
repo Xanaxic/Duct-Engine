@@ -289,8 +289,9 @@ public:
 
 **E2.3 — `set_trivial_reflected_property_command.{h,cpp}`：第一个命令。**
 - 前置：`WriteReflectedProperty` 需先从 `editor_panels` 下沉到 `editor_framework`，只迁移反射属性写回策略；
-  `WriteBinaryFile` 迁到 `editor-app/app/editor_scene_file_io.{h,cpp}`，避免把磁盘保存职责牵进 framework，
-  也不再让 panels 暴露误导性的 property writeback 文件名。
+  `WriteBinaryFileAtomic` 放到 `editor-app/app/editor_scene_file_io.{h,cpp}`，避免把磁盘保存职责牵进
+  framework，也不再让 panels 暴露误导性的 property writeback 文件名。默认场景 Save 必须写同目录
+  temp 文件并在写入/flush/close 成功后原子替换目标，失败时保留原 scene 文件并返回显式 Err。
 - 按 `SceneEntityId` 寻址（D3）。Apply/Revert 时 `FindBySceneId` → 取 mutable instance →
   复用现有 `WriteReflectedProperty`（它顺带处理 Transform dirty）。
 - v0 契约只支持当前 Inspector 可写 UI 覆盖的 trivial property：`Bool`、`Int32`、`Float32`、`Float3`、

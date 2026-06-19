@@ -10,12 +10,29 @@
 #include <fstream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
 [[nodiscard]] auto TempRoot() -> std::filesystem::path {
     return std::filesystem::temp_directory_path() / "duct_editor_scene_file_io_tests";
+}
+
+[[nodiscard]] auto ReadBinaryFile(const std::filesystem::path& file) -> std::vector<char> {
+    std::ifstream in(file, std::ios::binary);
+    return std::vector<char>((std::istreambuf_iterator<char>(in)),
+                             std::istreambuf_iterator<char>());
+}
+
+[[nodiscard]] auto HasTempSibling(const std::filesystem::path& root, std::string_view prefix)
+    -> bool {
+    for (const auto& entry : std::filesystem::directory_iterator(root)) {
+        if (entry.path().filename().string().starts_with(prefix)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 TEST(EditorSceneFileIo, CreatesParentDirsAndRoundTripsBytes) {
@@ -25,12 +42,10 @@ TEST(EditorSceneFileIo, CreatesParentDirsAndRoundTripsBytes) {
     const std::array<std::byte, 4> payload{std::byte{0x01}, std::byte{0x02}, std::byte{0x7F},
                                            std::byte{0x00}};
 
-    auto wrote = duct::editor::WriteBinaryFile(file, std::span<const std::byte>{payload});
+    auto wrote = duct::editor::WriteBinaryFileAtomic(file, std::span<const std::byte>{payload});
     ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
 
-    std::ifstream in(file, std::ios::binary);
-    ASSERT_TRUE(in.good());
-    std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto bytes = ReadBinaryFile(file);
     ASSERT_EQ(bytes.size(), payload.size());
     EXPECT_EQ(static_cast<unsigned char>(bytes[2]), 0x7F);
 }
@@ -42,23 +57,68 @@ TEST(EditorSceneFileIo, OverwritingExistingDirIsNotAnError) {
     std::filesystem::create_directories(file.parent_path());
     const std::array<std::byte, 1> payload{std::byte{0x2A}};
 
-    auto wrote = duct::editor::WriteBinaryFile(file, std::span<const std::byte>{payload});
+    auto wrote = duct::editor::WriteBinaryFileAtomic(file, std::span<const std::byte>{payload});
 
     EXPECT_TRUE(wrote.IsOk()) << wrote.GetMessage();
 }
 
-TEST(EditorSceneFileIo, UnopenablePathReturnsInvalidPath) {
+TEST(EditorSceneFileIo, ReplacesExistingFileOnlyAfterTempWriteSucceeds) {
     const auto root = TempRoot();
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root);
-    const std::array<std::byte, 1> payload{std::byte{0x2A}};
-    const auto bad = root;
+    const auto file = root / "scene.bin";
+    {
+        std::ofstream out(file, std::ios::binary);
+        out << "old";
+    }
+    const std::array<std::byte, 3> payload{std::byte{'n'}, std::byte{'e'}, std::byte{'w'}};
 
-    auto wrote = duct::editor::WriteBinaryFile(bad, std::span<const std::byte>{payload});
+    auto wrote = duct::editor::WriteBinaryFileAtomic(file, std::span<const std::byte>{payload});
+
+    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
+    const auto bytes = ReadBinaryFile(file);
+    ASSERT_EQ(bytes.size(), 3U);
+    EXPECT_EQ(bytes[0], 'n');
+    EXPECT_FALSE(HasTempSibling(root, "scene.bin.tmp-"));
+}
+
+TEST(EditorSceneFileIo, ReplaceFailureLeavesExistingTargetUntouched) {
+    const auto root = TempRoot();
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    const auto targetDirectory = root / "scene.bin";
+    std::filesystem::create_directories(targetDirectory);
+    const std::array<std::byte, 1> payload{std::byte{0x2A}};
+
+    auto wrote =
+        duct::editor::WriteBinaryFileAtomic(targetDirectory, std::span<const std::byte>{payload});
+
+    ASSERT_TRUE(wrote.IsErr());
+    EXPECT_EQ(wrote.GetError(), duct::ErrorCode::Unknown);
+    EXPECT_NE(std::string(wrote.GetMessage()).find("WriteBinaryFileAtomic replace"),
+              std::string::npos);
+    EXPECT_TRUE(std::filesystem::is_directory(targetDirectory));
+    EXPECT_FALSE(HasTempSibling(root, "scene.bin.tmp-"));
+}
+
+TEST(EditorSceneFileIo, ParentPathAsFileReturnsInvalidPath) {
+    const auto root = TempRoot();
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    const auto parentFile = root / "not-a-directory";
+    {
+        std::ofstream out(parentFile, std::ios::binary);
+        out << "file";
+    }
+    const auto bad = parentFile / "scene.bin";
+    const std::array<std::byte, 1> payload{std::byte{0x2A}};
+
+    auto wrote = duct::editor::WriteBinaryFileAtomic(bad, std::span<const std::byte>{payload});
 
     ASSERT_TRUE(wrote.IsErr());
     EXPECT_EQ(wrote.GetError(), duct::ErrorCode::InvalidPath);
-    EXPECT_NE(std::string(wrote.GetMessage()).find("WriteBinaryFile open"), std::string::npos);
+    EXPECT_NE(std::string(wrote.GetMessage()).find("WriteBinaryFileAtomic mkdir"),
+              std::string::npos);
 }
 
 } // namespace

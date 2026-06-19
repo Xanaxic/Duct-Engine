@@ -272,7 +272,7 @@ auto EditorRenderPath::SaveSceneNow(app::EngineContext& engine) -> Result<void> 
     }
 
     const auto& data = bytes.Unwrap();
-    if (auto wrote = WriteBinaryFile(scenePath.Unwrap(), data); wrote.IsErr()) {
+    if (auto wrote = WriteBinaryFileAtomic(scenePath.Unwrap(), data); wrote.IsErr()) {
         return Result<void>::Err(wrote.GetError(),
                                  "SaveSceneNow: " + std::string(wrote.GetMessage()));
     }
