@@ -4,6 +4,7 @@
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_types.h"
+#include "engine/scene/components/camera_view.h"
 
 #include <cstdint>
 #include <memory>
@@ -13,8 +14,21 @@ namespace duct::app {
 
 /// Where ScenePreviewRenderPath's tonemap pass writes its LDR output.
 enum class SceneViewportOutput : std::uint8_t {
-    Swapchain = 0,   ///< Tonemap straight to the swapchain (Present). Default; used by runtime "scene" mode.
-    ViewportTexture, ///< Tonemap into an owned LDR ViewportColor texture (ShaderRead) for editor compositing.
+    Swapchain =
+        0, ///< Tonemap straight to the swapchain (Present). Default; used by runtime "scene" mode.
+    ViewportTexture, ///< Tonemap into an owned LDR ViewportColor texture (ShaderRead) for editor
+                     ///< compositing.
+};
+
+enum class ScenePreviewCameraSource : std::uint8_t {
+    EcsWorldCamera = 0,
+    ExternalSceneCameraView,
+};
+
+struct ScenePreviewCreateOptions {
+    SceneViewportOutput output = SceneViewportOutput::Swapchain;
+    bool bootstrapSampleScene = true;
+    ScenePreviewCameraSource cameraSource = ScenePreviewCameraSource::EcsWorldCamera;
 };
 
 // Application-owned preview scene path used by the "scene" render mode.
@@ -22,7 +36,7 @@ enum class SceneViewportOutput : std::uint8_t {
 class ScenePreviewRenderPath final : public IRenderPath {
   public:
     static auto Create(EngineContext& context, const std::string& shaderDir,
-                       SceneViewportOutput output = SceneViewportOutput::Swapchain)
+                       ScenePreviewCreateOptions options = {})
         -> Result<std::unique_ptr<ScenePreviewRenderPath>>;
 
     ~ScenePreviewRenderPath() override;
@@ -55,6 +69,12 @@ class ScenePreviewRenderPath final : public IRenderPath {
     /// Used by the editor render path in ViewportTexture mode; runtime "scene"
     /// mode never sets this, so its behaviour is unchanged.
     auto SetViewportRenderSize(std::uint32_t width, std::uint32_t height) -> Result<void>;
+
+    /// Submit the editor-owned camera snapshot for the next Tick() in
+    /// ExternalSceneCameraView mode. It is a per-frame input: Tick() consumes
+    /// and clears it so stale editor camera state cannot become a hidden
+    /// persistent fallback.
+    auto SetExternalCameraView(const scene::SceneCameraView& view) -> Result<void>;
 
     /// Clear a previously set viewport render-size override, reverting the
     /// offscreen targets to follow the swapchain extent.

@@ -251,6 +251,23 @@ TEST(SceneSerializer, LoadIntoNonEmptyWorldReturnsError) {
     auto result = serializer.Load(sceneWorld, data);
     ASSERT_TRUE(result.IsErr());
     ASSERT_TRUE(result.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(std::string(result.GetMessage()).find("requires an empty world") !=
+                std::string::npos);
+}
+
+TEST(SceneSerializer, SaveRejectsRawTransformWithoutSceneId) {
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::SceneWorld sceneWorld(world);
+    scene::SceneSerializer serializer(typeRegistry);
+
+    auto rawEntity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::Transform>(rawEntity).IsOk());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsErr());
+    ASSERT_TRUE(saveResult.GetError() == ErrorCode::InvalidData);
+    ASSERT_TRUE(std::string(saveResult.GetMessage()).find("missing SceneId") != std::string::npos);
 }
 
 TEST(SceneSerializer, FailedLoadLeavesWorldEmpty) {

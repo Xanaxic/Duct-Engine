@@ -1,0 +1,54 @@
+#include "editor-app/app/editor_viewport_camera.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/core/math/epsilon.h"
+
+#include <gtest/gtest.h>
+
+#include <limits>
+#include <string>
+
+TEST(EditorViewportCamera, RejectsZeroViewportSize) {
+    duct::editor::EditorViewportCameraState camera;
+
+    auto widthResult = duct::editor::BuildEditorSceneCameraView(camera, 0, 720);
+    ASSERT_TRUE(widthResult.IsErr());
+    EXPECT_EQ(widthResult.GetError(), duct::ErrorCode::InvalidData);
+
+    auto heightResult = duct::editor::BuildEditorSceneCameraView(camera, 1280, 0);
+    ASSERT_TRUE(heightResult.IsErr());
+    EXPECT_EQ(heightResult.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(EditorViewportCamera, BuildsActiveViewFromObservedViewportSize) {
+    duct::editor::EditorViewportCameraState camera;
+    camera.position = duct::math::float3{1.0F, 2.0F, -6.0F};
+
+    auto result = duct::editor::BuildEditorSceneCameraView(camera, 640, 360);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    const auto view = result.Unwrap();
+    EXPECT_TRUE(view.hasActiveCamera);
+    EXPECT_TRUE(duct::math::NearlyEqual(view.cameraPosition, camera.position));
+    EXPECT_FALSE(duct::math::NearlyEqual(view.viewMatrix, duct::math::float4x4::Identity()));
+    EXPECT_FALSE(duct::math::NearlyEqual(view.projectionMatrix, duct::math::float4x4::Identity()));
+}
+
+TEST(EditorViewportCamera, PropagatesInvalidProjectionAsErr) {
+    duct::editor::EditorViewportCameraState camera;
+    camera.farPlane = camera.nearPlane;
+
+    auto result = duct::editor::BuildEditorSceneCameraView(camera, 640, 360);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetMessage()).find("Perspective"), std::string::npos);
+}
+
+TEST(EditorViewportCamera, RejectsNonFiniteCameraState) {
+    duct::editor::EditorViewportCameraState camera;
+    camera.yawRadians = std::numeric_limits<float>::quiet_NaN();
+
+    auto result = duct::editor::BuildEditorSceneCameraView(camera, 640, 360);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}

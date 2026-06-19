@@ -68,7 +68,7 @@ Application
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
 | `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown). |
 | `engine/application/game_loop.h/.cpp` | `duct::app::game_loop` | Current single-thread game loop; injects `platform::Timer` deltas into `duct::time` and drives fixed-step simulation. |
-| `engine/application/*_render_path.*` | `duct::app` | App-owned preview render paths and sample wiring. |
+| `engine/application/*_render_path.*` | `duct::app` | App-owned preview render paths, sample wiring, and optional external `SceneCameraView` input for editor preview. |
 
 ### Planned but not current
 
@@ -126,6 +126,12 @@ When `renderPathFactory` is **not** set (null), the built-in config-driven mode 
 | anything else | `Err(InvalidData, "Unknown render path mode '...'")` — **no silent clear-only fallback** |
 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
+
+`ScenePreviewRenderPath::Create` takes `ScenePreviewCreateOptions`: runtime `"scene"` uses the default
+`EcsWorldCamera` source and sample bootstrap, while editor preview uses `ExternalSceneCameraView` plus
+`bootstrapSampleScene=false`. External camera mode is an explicit per-frame input contract: callers must
+submit `SceneCameraView` via `SetExternalCameraView` before `Tick`; if they do not, the path writes an
+inactive camera view instead of letting `RenderCameraSystem` synthesize an identity fallback.
 
 ### IRenderPath and EventRouteResult
 
@@ -353,7 +359,9 @@ while (!shouldQuit) {
 
   // Pre-render transform propagation is currently render-path owned:
   // ScenePreviewRenderPath registers ComputeWorldTransforms in its scheduler
-  // before camera/render extraction so render systems read up-to-date LocalToWorld.
+  // before render extraction so render systems read up-to-date LocalToWorld.
+  // Runtime scene mode then runs CameraSystem; editor external-camera mode
+  // consumes the SceneCameraView submitted by the editor app instead.
 
   if window minimized:
     sleep 16 ms

@@ -1,0 +1,205 @@
+#include "editor-app/app/editor_project_paths.h"
+#include "editor-app/app/editor_scene_binding.h"
+
+#include "engine/application/engine_context.h"
+#include "engine/camera/camera_component.h"
+#include "engine/core/config/project_config.h"
+#include "engine/core/io/vfs.h"
+#include "engine/core/reflection/type_registry.h"
+#include "engine/ecs/world.h"
+#include "engine/scene/components/light.h"
+#include "engine/scene/scene_serializer.h"
+#include "engine/scene/scene_world.h"
+#include "tests/shared/temp_dir.h"
+
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <span>
+#include <vector>
+
+namespace {
+
+void WriteText(const std::filesystem::path& path, const char* content) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream stream(path, std::ios::out | std::ios::trunc);
+    stream << content;
+}
+
+void WriteBinaryFile(const std::filesystem::path& path, std::span<const std::byte> bytes) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    stream.write(reinterpret_cast<const char*>(bytes.data()),
+                 static_cast<std::streamsize>(bytes.size()));
+}
+
+auto MakeProject(duct::tests::TempDir& temp) -> duct::config::Project {
+    std::filesystem::create_directories(temp.Subpath("content/scenes"));
+    WriteText(temp.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
+    const auto projectPath = temp.Subpath("sample.ductproj");
+    WriteText(projectPath, "[project]\n"
+                           "version = 1\n"
+                           "id = \"be65dbd4-049a-4af6-8229-f344f0739e27\"\n"
+                           "name = \"Sample\"\n"
+                           "content_root = \"content\"\n"
+                           "default_scene = \"scenes/editor_default.scene\"\n");
+    return duct::config::LoadProject(projectPath.string().c_str()).Unwrap();
+}
+
+auto MountProjectVfs(const duct::config::Project& project) -> duct::io::VFS {
+    duct::io::VFS vfs;
+    duct::io::MountDesc mount;
+    mount.virtualRoot = "/project";
+    mount.physicalRoot = project.contentRoot;
+    EXPECT_TRUE(vfs.Mount(mount).IsOk());
+    return vfs;
+}
+
+auto MakeOneEntitySceneBytes() -> std::vector<std::byte> {
+    duct::core::TypeRegistry typeRegistry;
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::SceneSerializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    EXPECT_TRUE(sceneWorld.SetName(entity, "SavedRoot").IsOk());
+
+    auto bytes = serializer.Save(sceneWorld);
+    EXPECT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    return bytes.Unwrap();
+}
+
+auto CountDirectionalLights(duct::ecs::World& world) -> std::size_t {
+    std::size_t count = 0;
+    world.ForEachEntityWith<const duct::scene::DirectionalLight>(
+        [&count](duct::ecs::EntityHandle, const duct::scene::DirectionalLight&) { ++count; });
+    return count;
+}
+
+auto CountEditorCameraEntities(duct::ecs::World& world) -> std::size_t {
+    std::size_t count = 0;
+    world.ForEachEntityWith<const duct::camera::CameraComponent>(
+        [&count](duct::ecs::EntityHandle, const duct::camera::CameraComponent&) { ++count; });
+    return count;
+}
+
+} // namespace
+
+TEST(EditorSceneBinding, OpensExistingDefaultSceneWithoutEditorCameraEntity) {
+    auto temp = duct::tests::TempDir::Create("editor_scene_binding_existing").Unwrap();
+    auto project = MakeProject(temp);
+    auto vfs = MountProjectVfs(project);
+    auto existingBytes = MakeOneEntitySceneBytes();
+    WriteBinaryFile(temp.Subpath("content/scenes/editor_default.scene"), existingBytes);
+
+    duct::core::TypeRegistry typeRegistry;
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::editor::EditorSceneBinding binding;
+    duct::app::EngineContext engine;
+    engine.project = &project;
+    engine.vfs = &vfs;
+    engine.world = &world;
+    engine.sceneWorld = &sceneWorld;
+
+    auto result = duct::editor::OpenProjectDefaultScene(engine, serializer, binding);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    EXPECT_EQ(world.GetEntityCount(), 1u);
+    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 1u);
+    EXPECT_TRUE(binding.loadedFromDisk);
+    EXPECT_FALSE(binding.requiresInitialSave);
+    EXPECT_EQ(CountEditorCameraEntities(world), 0u);
+}
+
+TEST(EditorSceneBinding, MissingDefaultSceneBuildsMinimalSceneAndCanBeSaved) {
+    auto temp = duct::tests::TempDir::Create("editor_scene_binding_missing").Unwrap();
+    auto project = MakeProject(temp);
+    auto vfs = MountProjectVfs(project);
+
+    duct::core::TypeRegistry typeRegistry;
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::editor::EditorSceneBinding binding;
+    duct::app::EngineContext engine;
+    engine.project = &project;
+    engine.vfs = &vfs;
+    engine.world = &world;
+    engine.sceneWorld = &sceneWorld;
+
+    auto result = duct::editor::OpenProjectDefaultScene(engine, serializer, binding);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    EXPECT_EQ(world.GetEntityCount(), 2u);
+    EXPECT_EQ(sceneWorld.FindByName("Root").size(), 1u);
+    EXPECT_EQ(CountDirectionalLights(world), 1u);
+    EXPECT_FALSE(binding.loadedFromDisk);
+    EXPECT_TRUE(binding.requiresInitialSave);
+    EXPECT_TRUE(duct::editor::CanSaveEditorScene(engine, binding));
+
+    auto savePath = duct::editor::ResolveEditorDefaultSceneSavePath(engine);
+    ASSERT_TRUE(savePath.IsOk()) << savePath.GetMessage();
+    auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetMessage();
+    WriteBinaryFile(savePath.Unwrap(), bytes.Unwrap());
+    ASSERT_TRUE(std::filesystem::exists(savePath.Unwrap()));
+
+    duct::ecs::World reloadedWorld;
+    duct::scene::SceneWorld reloadedSceneWorld(reloadedWorld);
+    auto reloadResult = serializer.Load(reloadedSceneWorld, bytes.Unwrap());
+    ASSERT_TRUE(reloadResult.IsOk()) << reloadResult.GetMessage();
+    EXPECT_EQ(reloadedWorld.GetEntityCount(), 2u);
+    EXPECT_EQ(CountEditorCameraEntities(reloadedWorld), 0u);
+}
+
+TEST(EditorSceneBinding, ExistingDefaultSceneLoadFailureDoesNotBuildMinimalScene) {
+    auto temp = duct::tests::TempDir::Create("editor_scene_binding_bad_scene").Unwrap();
+    auto project = MakeProject(temp);
+    auto vfs = MountProjectVfs(project);
+    WriteText(temp.Subpath("content/scenes/editor_default.scene"), "not a scene");
+
+    duct::core::TypeRegistry typeRegistry;
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::editor::EditorSceneBinding binding;
+    duct::app::EngineContext engine;
+    engine.project = &project;
+    engine.vfs = &vfs;
+    engine.world = &world;
+    engine.sceneWorld = &sceneWorld;
+
+    auto result = duct::editor::OpenProjectDefaultScene(engine, serializer, binding);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(world.GetEntityCount(), 0u);
+    EXPECT_FALSE(binding.requiresInitialSave);
+}
+
+TEST(EditorSceneBinding, NoProjectStartupKeepsTrueEmptySceneAndDisablesSave) {
+    duct::core::TypeRegistry typeRegistry;
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::SceneSerializer serializer(typeRegistry);
+    duct::editor::EditorSceneBinding binding;
+    duct::app::EngineContext engine;
+    engine.world = &world;
+    engine.sceneWorld = &sceneWorld;
+
+    auto startupResult = duct::editor::OpenEditorStartupScene(engine, serializer, binding);
+    ASSERT_TRUE(startupResult.IsOk()) << startupResult.GetMessage();
+
+    EXPECT_EQ(world.GetEntityCount(), 0u);
+    EXPECT_EQ(sceneWorld.GetSceneEntityCount(), 0u);
+    EXPECT_FALSE(binding.loadedFromDisk);
+    EXPECT_FALSE(binding.requiresInitialSave);
+    EXPECT_TRUE(binding.scenePath.empty());
+    EXPECT_FALSE(duct::editor::CanSaveEditorScene(engine, binding));
+
+    auto projectOnlyResult = duct::editor::OpenProjectDefaultScene(engine, serializer, binding);
+    ASSERT_TRUE(projectOnlyResult.IsErr());
+    EXPECT_EQ(projectOnlyResult.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetEntityCount(), 0u);
+}

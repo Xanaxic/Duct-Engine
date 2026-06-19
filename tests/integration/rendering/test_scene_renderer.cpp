@@ -22,8 +22,10 @@
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/scene/components/camera_view.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/render_visibility.h"
 #include "engine/scene/scene_world.h"
@@ -263,6 +265,110 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
     return visibleCount;
 }
 
+auto MakeExternalCameraView() -> duct::Result<duct::scene::SceneCameraView> {
+    auto viewMatrix = duct::math::float4x4::TryLookAt(duct::math::float3{0.0F, 2.0F, -6.0F},
+                                                      duct::math::float3{0.0F, 0.0F, 0.0F},
+                                                      duct::math::float3{0.0F, 1.0F, 0.0F});
+    if (viewMatrix.IsErr()) {
+        return duct::Result<duct::scene::SceneCameraView>::Err(
+            viewMatrix.GetError(), std::string(viewMatrix.GetMessage()));
+    }
+
+    auto projectionMatrix =
+        duct::math::float4x4::TryPerspective(duct::math::kPi / 3.0F, 16.0F / 9.0F, 0.1F, 100.0F);
+    if (projectionMatrix.IsErr()) {
+        return duct::Result<duct::scene::SceneCameraView>::Err(
+            projectionMatrix.GetError(), std::string(projectionMatrix.GetMessage()));
+    }
+
+    duct::scene::SceneCameraView view;
+    view.hasActiveCamera = true;
+    view.viewMatrix = viewMatrix.Unwrap();
+    view.projectionMatrix = projectionMatrix.Unwrap();
+    view.viewProjectionMatrix = view.projectionMatrix * view.viewMatrix;
+    view.cameraPosition = duct::math::float3{0.0F, 2.0F, -6.0F};
+    return duct::Result<duct::scene::SceneCameraView>::Ok(view);
+}
+
+auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std::string& shaderDir)
+    -> int {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::scene::ComputeWorldTransforms computeTransforms(world);
+
+    duct::app::EngineContext context = baseContext;
+    context.world = &world;
+    context.sceneWorld = &sceneWorld;
+    context.computeWorldTransforms = &computeTransforms;
+    context.cameraSystem = nullptr;
+
+    duct::app::ScenePreviewCreateOptions options;
+    options.output = duct::app::SceneViewportOutput::Swapchain;
+    options.bootstrapSampleScene = false;
+    options.cameraSource = duct::app::ScenePreviewCameraSource::ExternalSceneCameraView;
+
+    auto scenePathResult = duct::app::ScenePreviewRenderPath::Create(context, shaderDir, options);
+    if (scenePathResult.IsErr()) {
+        PrintResultError("ScenePreviewRenderPath::Create external", scenePathResult);
+        return IsShaderConfigError(scenePathResult.GetError()) ? 2 : 1;
+    }
+    auto scenePath = std::move(scenePathResult).Unwrap();
+
+    if (world.GetEntityCount() != 0) {
+        std::printf("[FAIL] ExternalSceneCameraView mode must not bootstrap scene entities\n");
+        scenePath->Shutdown(context);
+        return 1;
+    }
+
+    auto view = MakeExternalCameraView();
+    if (view.IsErr()) {
+        PrintResultError("MakeExternalCameraView", view);
+        scenePath->Shutdown(context);
+        return 1;
+    }
+    auto setView = scenePath->SetExternalCameraView(view.Unwrap());
+    if (setView.IsErr()) {
+        PrintResultError("ScenePreviewRenderPath::SetExternalCameraView", setView);
+        scenePath->Shutdown(context);
+        return 1;
+    }
+    auto activeTick = scenePath->Tick(context);
+    if (activeTick.IsErr()) {
+        PrintResultError("ScenePreviewRenderPath::Tick external active", activeTick);
+        scenePath->Shutdown(context);
+        return 1;
+    }
+    auto activeRenderView = world.GetSingleton<duct::scene_renderer::RenderViewData>();
+    if (activeRenderView.IsErr() || !activeRenderView.Unwrap().get().hasActiveCamera) {
+        std::printf("[FAIL] External camera view was not propagated to RenderViewData\n");
+        scenePath->Shutdown(context);
+        return 1;
+    }
+
+    auto missingTick = scenePath->Tick(context);
+    if (missingTick.IsErr()) {
+        PrintResultError("ScenePreviewRenderPath::Tick external missing input", missingTick);
+        scenePath->Shutdown(context);
+        return 1;
+    }
+    auto sceneCamera = world.GetSingleton<duct::scene::SceneCameraView>();
+    if (sceneCamera.IsErr() || sceneCamera.Unwrap().get().hasActiveCamera) {
+        std::printf(
+            "[FAIL] Missing external camera input must write an inactive SceneCameraView\n");
+        scenePath->Shutdown(context);
+        return 1;
+    }
+    auto inactiveRenderView = world.GetSingleton<duct::scene_renderer::RenderViewData>();
+    if (inactiveRenderView.IsErr() || inactiveRenderView.Unwrap().get().hasActiveCamera) {
+        std::printf("[FAIL] Missing external camera input must render with no active camera\n");
+        scenePath->Shutdown(context);
+        return 1;
+    }
+
+    scenePath->Shutdown(context);
+    return 0;
+}
+
 } // namespace
 
 auto RunSceneRendererIntegration() -> int {
@@ -358,6 +464,16 @@ auto RunSceneRendererIntegration() -> int {
         .gpuBridge = bridge.get(),
         .jobSystem = &jobSystem,
     };
+
+    const int externalCameraResult = RunExternalCameraModeChecks(context, DUCT_SHADER_DIR);
+    if (externalCameraResult != 0) {
+        auto jobShutdownResult = jobSystem.Shutdown();
+        if (jobShutdownResult.IsErr()) {
+            PrintResultError("JobSystem::Shutdown", jobShutdownResult);
+        }
+        (void)duct::log::Shutdown();
+        return externalCameraResult;
+    }
 
     auto scenePathResult = duct::app::ScenePreviewRenderPath::Create(context, DUCT_SHADER_DIR);
     if (scenePathResult.IsErr()) {

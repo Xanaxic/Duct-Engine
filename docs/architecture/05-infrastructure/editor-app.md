@@ -33,10 +33,13 @@ standards:
 ## E0 状态
 
 `duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath`。当前 editor render path
-组合 ScenePreviewRenderPath(ViewportTexture)、ImGui backend、DockSpace、ViewportPanel、HierarchyPanel、
-writeable InspectorPanel，并持有 v0 scene dirty 状态与 Save 菜单。
+组合 ScenePreviewRenderPath(ViewportTexture + ExternalSceneCameraView)、ImGui backend、DockSpace、
+ViewportPanel、HierarchyPanel、writeable InspectorPanel，并持有 v0 scene binding / dirty 状态与 Save 菜单。
 
-Scene save 当前是项目默认场景 v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
-`ApplicationDesc::projectPath`，Application 挂载项目 `content_root` 到 `/project`，File -> Save 经
-`EngineContext::project->defaultScene` 解析写入项目内容根。无 project 时 Save 显式返回错误；无
-file picker、Open/SaveAs、多场景 tab 或 Undo/Redo。
+Scene binding 当前是项目默认场景 v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
+`ApplicationDesc::projectPath`，Application 挂载项目 `content_root` 到 `/project`。启动时读取
+`EngineContext::project->defaultScene`；文件存在则加载到空 `SceneWorld`，文件缺失则创建 root + light
+最小场景并要求首次 Save。File -> Save 仍经同一 defaultScene 写入项目内容根。无 project 是明确的
+空场景启动模式：0 个 scene 实体、无保存目标、Save 菜单不可用；若直接调用 Save 仍显式返回错误。编辑器相机
+不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。无 file
+picker、Open/SaveAs、多场景 tab 或 Undo/Redo。

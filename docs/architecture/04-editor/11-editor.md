@@ -37,6 +37,9 @@ standards:
 - `duct_editor_framework` 的 `ViewportPanel` 用 `ImGui::Image` 显示已 tonemap 的
   `ViewportColor`(经 `ImGuiTextureRegistry` 注册为稳定 `UiTextureId`,不暴露 raw handle);
   面板内容尺寸经 `ScenePreviewRenderPath::SetViewportRenderSize` 驱动离屏渲染分辨率。
+- Editor viewport camera 是 app-owned runtime state,每帧构造成 `SceneCameraView` 提交给
+  `ScenePreviewRenderPath::ExternalSceneCameraView`;不创建 `CameraComponent` scene entity,不进入
+  Hierarchy,不参与 SceneSerializer。
 - Hierarchy + writeable Inspector 已落地:`EditorReflectionContext`(framework)长期 owning
   `core::TypeRegistry` + `ecs::ComponentInspectorRegistry` + `ecs::ComponentEditorRegistry`,
   启动时一次性注册 Transform 与 CameraComponent(含 ProjectionType enum)。Hierarchy 面板(panels)
@@ -54,9 +57,10 @@ standards:
   默认退出,文本输入焦点(ImGui keyboard capture)时被消费,不触发全局快捷键/退出。
 
 v0 闭环完成:能停靠、Viewport 显示已 tonemap 场景且分辨率跟随面板、Hierarchy/writeable Inspector、
-Inspector 写回 ECS + Transform dirty、`--project <path>` 最小启动入口、File -> Save 经
-`EngineContext::project->defaultScene` 和 `/project` VFS mount 解析项目默认场景、输入路由优先级正确。
-无 project 时 Save 显式返回错误,不会静默写入仓库固定路径。尚未接入:编辑器 World、资产浏览器、脚本、Platform 多窗口、Undo/Redo;
+Inspector 写回 ECS + Transform dirty、`--project <path>` 最小启动入口、启动加载/创建项目默认场景、
+File -> Save 经 `EngineContext::project->defaultScene` 和 `/project` VFS mount 解析项目默认场景、
+输入路由优先级正确。无 project 是 0 实体空场景启动模式,Save 不可用且直接调用仍显式返回错误,
+不会静默写入仓库固定路径。尚未接入:编辑器 World、资产浏览器、脚本、Platform 多窗口、Undo/Redo;
 这些不得被当作已实现契约。
 
 ### Planned full editor

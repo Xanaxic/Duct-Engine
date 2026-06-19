@@ -55,12 +55,69 @@ TEST(EditorProjectPaths, ResolvesDefaultSceneThroughProjectAndVfsMount) {
                   .lexically_normal());
 }
 
+TEST(EditorProjectPaths, ResolvesExistingDefaultSceneForLoad) {
+    auto temp = duct::tests::TempDir::Create("editor_project_paths_load_exists").Unwrap();
+    auto project = MakeProject(temp);
+    WriteText(temp.Subpath("content/scenes/editor_default.scene"), "scene bytes");
+
+    duct::io::VFS vfs;
+    duct::io::MountDesc mount;
+    mount.virtualRoot = "/project";
+    mount.physicalRoot = project.contentRoot;
+    ASSERT_TRUE(vfs.Mount(mount).IsOk());
+
+    duct::app::EngineContext engine;
+    engine.project = &project;
+    engine.vfs = &vfs;
+
+    auto result = duct::editor::ResolveEditorDefaultSceneLoadPath(engine);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(result.Unwrap().exists);
+    const auto expectedPath = (std::filesystem::weakly_canonical(temp.Subpath("content")) /
+                               "scenes/editor_default.scene")
+                                  .lexically_normal();
+    EXPECT_EQ(result.Unwrap().path, expectedPath);
+}
+
+TEST(EditorProjectPaths, ResolvesMissingDefaultSceneForInitialSave) {
+    auto temp = duct::tests::TempDir::Create("editor_project_paths_load_missing").Unwrap();
+    auto project = MakeProject(temp);
+
+    duct::io::VFS vfs;
+    duct::io::MountDesc mount;
+    mount.virtualRoot = "/project";
+    mount.physicalRoot = project.contentRoot;
+    ASSERT_TRUE(vfs.Mount(mount).IsOk());
+
+    duct::app::EngineContext engine;
+    engine.project = &project;
+    engine.vfs = &vfs;
+
+    auto result = duct::editor::ResolveEditorDefaultSceneLoadPath(engine);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_FALSE(result.Unwrap().exists);
+    const auto expectedPath = (std::filesystem::weakly_canonical(temp.Subpath("content")) /
+                               "scenes/editor_default.scene")
+                                  .lexically_normal();
+    EXPECT_EQ(result.Unwrap().path, expectedPath);
+}
+
 TEST(EditorProjectPaths, MissingProjectReturnsExplicitError) {
     duct::io::VFS vfs;
     duct::app::EngineContext engine;
     engine.vfs = &vfs;
 
     auto result = duct::editor::ResolveEditorDefaultSceneSavePath(engine);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(EditorProjectPaths, MissingProjectReturnsExplicitLoadError) {
+    duct::io::VFS vfs;
+    duct::app::EngineContext engine;
+    engine.vfs = &vfs;
+
+    auto result = duct::editor::ResolveEditorDefaultSceneLoadPath(engine);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }

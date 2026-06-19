@@ -61,6 +61,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -149,6 +150,9 @@ struct ScenePreviewRenderPath::Impl {
     std::vector<std::byte> tonemapFragSpirv;
 
     SceneViewportOutput output = SceneViewportOutput::Swapchain;
+    ScenePreviewCameraSource cameraSource = ScenePreviewCameraSource::EcsWorldCamera;
+    std::optional<scene::SceneCameraView> pendingExternalCameraView;
+    bool externalCameraMissingLogged = false;
     rhi::TextureHandle viewportColor;
     frame_graph::ResourceHandle viewportColorResource = frame_graph::kInvalidResourceHandle;
     std::uint32_t viewportColorWidth = 0;
@@ -647,10 +651,35 @@ auto BindTonemapInput(auto& impl) -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto ValidateScenePreviewContext(const EngineContext& context,
+                                 ScenePreviewCameraSource cameraSource) -> Result<void> {
+    if (!context.window) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing Window");
+    }
+    auto renderDeviceResult = ValidateRenderDeviceContext(context);
+    if (renderDeviceResult.IsErr()) {
+        return renderDeviceResult;
+    }
+    if (!context.vfs || !context.assetRegistry || !context.resourceRegistry) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EngineContext is missing resource services");
+    }
+    if (!context.world || !context.sceneWorld || !context.computeWorldTransforms) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing scene services");
+    }
+    if (cameraSource == ScenePreviewCameraSource::EcsWorldCamera && !context.cameraSystem) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing CameraSystem");
+    }
+    if (!context.jobSystem) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing JobSystem");
+    }
+    return Result<void>::Ok();
+}
+
 auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& shaderDir,
-                                    SceneViewportOutput output)
+                                    ScenePreviewCreateOptions options)
     -> Result<std::unique_ptr<ScenePreviewRenderPath>> {
-    auto contextResult = ValidateRenderingContext(context);
+    auto contextResult = ValidateScenePreviewContext(context, options.cameraSource);
     if (contextResult.IsErr()) {
         return Result<std::unique_ptr<ScenePreviewRenderPath>>::Err(
             contextResult.GetError(), std::string(contextResult.GetMessage()));
@@ -668,7 +697,8 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->sceneWorld = context.sceneWorld;
     impl->cameraSystem = context.cameraSystem;
     impl->computeWorldTransforms = context.computeWorldTransforms;
-    impl->output = output;
+    impl->output = options.output;
+    impl->cameraSource = options.cameraSource;
 
     auto fail = [&path, &impl](ErrorCode error, std::string message)
         -> Result<std::unique_ptr<ScenePreviewRenderPath>> {
@@ -892,47 +922,50 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->cullingSystem = std::make_unique<scene_renderer::CullingSystem>(
         *impl->world, *impl->assetRegistry, *impl->resourceRegistry, *impl->jobSystem);
 
-    // Build the sequential scheduler now that every system exists. Stage mapping
-    // reproduces the previous hand-ordered call sequence exactly:
-    //   PostUpdate: computeWorldTransforms (transform propagation)
-    //   PreRender : cameraSystem -> renderCameraSystem -> renderLightingSystem
-    //               (render-data extraction; explicit orchestration edges keep
-    //                lighting after renderCamera even though its access is independent)
-    // cullingSystem and sceneRenderer are NOT plain ecs::Systems (Result-returning,
-    // GPU work) and stay as direct render-internal calls after Execute().
-    if (impl->computeWorldTransforms == nullptr || impl->cameraSystem == nullptr) {
+    // Build the sequential scheduler now that every system exists. External
+    // editor cameras intentionally bypass CameraSystem: the editor owns camera
+    // state and submits SceneCameraView each frame instead of creating a scene
+    // CameraComponent entity that serializer would need to special-case.
+    if (impl->computeWorldTransforms == nullptr) {
         return fail(ErrorCode::InvalidData,
-                    "Scene preview requires computeWorldTransforms and cameraSystem in context");
+                    "Scene preview requires computeWorldTransforms in context");
     }
     impl->scheduler = std::make_unique<ecs::Scheduler>(*impl->world);
     impl->scheduler->RegisterSystem(ecs::Stage::PostUpdate, *impl->computeWorldTransforms);
-    const auto cameraId =
-        impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->cameraSystem);
+    std::optional<ecs::SystemId> cameraId;
+    if (impl->cameraSource == ScenePreviewCameraSource::EcsWorldCamera) {
+        if (impl->cameraSystem == nullptr) {
+            return fail(ErrorCode::InvalidData,
+                        "Scene preview requires cameraSystem in EcsWorldCamera mode");
+        }
+        cameraId = impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->cameraSystem);
+    }
     const auto renderCameraId =
         impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderCameraSystem);
     const auto renderLightingId =
         impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderLightingSystem);
-    if (auto depResult = impl->scheduler->AddDependency(cameraId, renderCameraId);
-        depResult.IsErr()) {
-        return fail(depResult.GetError(),
-                    "Scene preview scheduler dependency failed: " +
-                        std::string(depResult.GetMessage()));
+    if (cameraId.has_value()) {
+        if (auto depResult = impl->scheduler->AddDependency(*cameraId, renderCameraId);
+            depResult.IsErr()) {
+            return fail(depResult.GetError(), "Scene preview scheduler dependency failed: " +
+                                                  std::string(depResult.GetMessage()));
+        }
     }
     if (auto depResult = impl->scheduler->AddDependency(renderCameraId, renderLightingId);
         depResult.IsErr()) {
-        return fail(depResult.GetError(),
-                    "Scene preview scheduler dependency failed: " +
-                        std::string(depResult.GetMessage()));
+        return fail(depResult.GetError(), "Scene preview scheduler dependency failed: " +
+                                              std::string(depResult.GetMessage()));
     }
     if (auto buildResult = impl->scheduler->Build(); buildResult.IsErr()) {
-        return fail(buildResult.GetError(),
-                    "Scene preview scheduler build failed: " +
-                        std::string(buildResult.GetMessage()));
+        return fail(buildResult.GetError(), "Scene preview scheduler build failed: " +
+                                                std::string(buildResult.GetMessage()));
     }
 
-    auto bootstrapResult = RegisterPreviewScene(*impl);
-    if (bootstrapResult.IsErr()) {
-        return fail(bootstrapResult.GetError(), std::string(bootstrapResult.GetMessage()));
+    if (options.bootstrapSampleScene) {
+        auto bootstrapResult = RegisterPreviewScene(*impl);
+        if (bootstrapResult.IsErr()) {
+            return fail(bootstrapResult.GetError(), std::string(bootstrapResult.GetMessage()));
+        }
     }
 
     log::Write(log::Level::Info, kLogCategory, "Scene preview render path created (%ux%u)",
@@ -1044,7 +1077,7 @@ auto ScenePreviewRenderPath::Name() const noexcept -> std::string_view {
 }
 
 auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
-    auto contextResult = ValidateRenderingContext(engine);
+    auto contextResult = ValidateScenePreviewContext(engine, impl_->cameraSource);
     if (contextResult.IsErr()) {
         return contextResult;
     }
@@ -1093,20 +1126,37 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
         return tonemapInput;
     }
 
-    float aspectRatio = 16.0F / 9.0F;
+    float aspectRatio = 0.0F;
+    if (impl_->cameraSource == ScenePreviewCameraSource::EcsWorldCamera) {
+        aspectRatio = 16.0F / 9.0F;
+    }
     if (impl_->fbWidth > 0 && impl_->fbHeight > 0) {
         aspectRatio = static_cast<float>(impl_->fbWidth) / static_cast<float>(impl_->fbHeight);
     }
     impl_->world->SetSingleton<scene::SceneViewport>(scene::SceneViewport{aspectRatio});
 
+    if (impl_->cameraSource == ScenePreviewCameraSource::ExternalSceneCameraView) {
+        if (impl_->pendingExternalCameraView.has_value()) {
+            impl_->world->SetSingleton<scene::SceneCameraView>(*impl_->pendingExternalCameraView);
+            impl_->pendingExternalCameraView.reset();
+        } else {
+            if (!impl_->externalCameraMissingLogged) {
+                DUCT_LOG_WARN(kLogCategory, "ExternalSceneCameraView mode ticked without "
+                                            "SetExternalCameraView; writing inactive camera view");
+                impl_->externalCameraMissingLogged = true;
+            }
+            impl_->world->SetSingleton<scene::SceneCameraView>(scene::SceneCameraView{});
+        }
+    }
+
     // Run the sequential scheduler now that SceneViewport is set. It flushes world
     // transforms (PostUpdate) and runs the render-side extraction systems
-    // (PreRender: camera -> render camera -> lighting) in a deterministic order.
+    // in a deterministic order. In external camera mode, RenderCameraSystem reads
+    // the SceneCameraView written above rather than a CameraSystem output.
     // cullingSystem and sceneRenderer follow as direct render-internal calls.
     if (auto execResult = impl_->scheduler->Execute(); execResult.IsErr()) {
-        return Result<void>::Err(execResult.GetError(),
-                                 "Scene preview scheduler execute failed: " +
-                                     std::string(execResult.GetMessage()));
+        return Result<void>::Err(execResult.GetError(), "Scene preview scheduler execute failed: " +
+                                                            std::string(execResult.GetMessage()));
     }
 
     auto cullResult = impl_->cullingSystem->Run();
@@ -1333,6 +1383,21 @@ auto ScenePreviewRenderPath::SetViewportRenderSize(std::uint32_t width, std::uin
     impl_->hasRequestedSize = true;
     impl_->requestedWidth = width;
     impl_->requestedHeight = height;
+    return Result<void>::Ok();
+}
+
+auto ScenePreviewRenderPath::SetExternalCameraView(const scene::SceneCameraView& view)
+    -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetExternalCameraView: render path is not initialized");
+    }
+    if (impl_->cameraSource != ScenePreviewCameraSource::ExternalSceneCameraView) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetExternalCameraView is only valid in ExternalSceneCameraView mode");
+    }
+    impl_->pendingExternalCameraView = view;
     return Result<void>::Ok();
 }
 

@@ -1,7 +1,9 @@
 #include "editor_render_path.h"
 
 #include "editor_project_paths.h"
+#include "editor_scene_binding.h"
 #include "editor_scene_dirty.h"
+#include "editor_viewport_camera.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/scene_preview_render_path.h"
@@ -36,6 +38,27 @@ namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
+
+[[nodiscard]] auto ValidateEditorRenderContext(const app::EngineContext& context) -> Result<void> {
+    if (!context.window) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing Window");
+    }
+    auto renderDeviceResult = app::ValidateRenderDeviceContext(context);
+    if (renderDeviceResult.IsErr()) {
+        return renderDeviceResult;
+    }
+    if (!context.vfs || !context.assetRegistry || !context.resourceRegistry) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EngineContext is missing resource services");
+    }
+    if (!context.world || !context.sceneWorld || !context.computeWorldTransforms) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing scene services");
+    }
+    if (!context.jobSystem) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing JobSystem");
+    }
+    return Result<void>::Ok();
+}
 
 class ImGuiFrameScope {
   public:
@@ -104,6 +127,9 @@ struct EditorRenderPath::Impl {
     bool sceneDirty = false;
     bool scenePendingModified = false;
     std::optional<scene::SceneSerializer> sceneSerializer;
+    EditorSceneBinding binding;
+    EditorViewportCameraState viewportCamera;
+    std::optional<EditorViewportSize> lastValidCameraSize;
 
     // Lazily initialise the ImGui backend on the first Tick().
     // Requires a live frame (FrameResourceContext valid) to read framesInFlight.
@@ -194,12 +220,48 @@ struct EditorRenderPath::Impl {
         viewportTextureRegistered = true;
         return Result<void>::Ok();
     }
+
+    [[nodiscard]] auto SubmitSceneCameraView() -> Result<void> {
+        if (!lastValidCameraSize.has_value()) {
+            // The first real panel size is only known after ImGui has drawn the
+            // viewport once. Before then, submit an explicit inactive view so
+            // the preview path never invents a default aspect ratio.
+            return scene->SetExternalCameraView(scene::SceneCameraView{});
+        }
+
+        auto view = BuildEditorSceneCameraView(viewportCamera, lastValidCameraSize->width,
+                                               lastValidCameraSize->height);
+        if (view.IsErr()) {
+            return Result<void>::Err(view.GetError(), std::string(view.GetMessage()));
+        }
+        return scene->SetExternalCameraView(view.Unwrap());
+    }
+
+    [[nodiscard]] auto ApplyObservedViewportSize() -> Result<void> {
+        const std::uint32_t panelW = viewportPanel.ContentWidth();
+        const std::uint32_t panelH = viewportPanel.ContentHeight();
+        if (panelW == 0 || panelH == 0) {
+            return Result<void>::Ok();
+        }
+
+        lastValidCameraSize = EditorViewportSize{.width = panelW, .height = panelH};
+        return scene->SetViewportRenderSize(panelW, panelH);
+    }
 };
 
 auto EditorRenderPath::SaveSceneNow(app::EngineContext& engine) -> Result<void> {
     if (engine.sceneWorld == nullptr || !impl_->sceneSerializer.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SaveSceneNow: scene or serializer unavailable");
+    }
+    if (!CanSaveEditorScene(engine, impl_->binding)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SaveSceneNow: project scene save target unavailable");
+    }
+
+    auto scenePath = ResolveEditorDefaultSceneSavePath(engine);
+    if (scenePath.IsErr()) {
+        return Result<void>::Err(scenePath.GetError(), std::string(scenePath.GetMessage()));
     }
 
     auto bytes = impl_->sceneSerializer->Save(*engine.sceneWorld);
@@ -208,21 +270,16 @@ auto EditorRenderPath::SaveSceneNow(app::EngineContext& engine) -> Result<void> 
                                  "SaveSceneNow serialize: " + std::string(bytes.GetMessage()));
     }
 
-    auto scenePath = ResolveEditorDefaultSceneSavePath(engine);
-    if (scenePath.IsErr()) {
-        return Result<void>::Err(scenePath.GetError(), std::string(scenePath.GetMessage()));
-    }
-
     const auto& data = bytes.Unwrap();
     if (auto wrote = WriteBinaryFile(scenePath.Unwrap(), data); wrote.IsErr()) {
         return Result<void>::Err(wrote.GetError(),
                                  "SaveSceneNow: " + std::string(wrote.GetMessage()));
     }
 
+    impl_->binding.requiresInitialSave = false;
     impl_->sceneDirty = false;
     DUCT_LOG_INFO(kLogCategory, "Scene saved to %s (%zu bytes)",
-                  scenePath.Unwrap().string().c_str(),
-                  data.size());
+                  scenePath.Unwrap().string().c_str(), data.size());
     return Result<void>::Ok();
 }
 
@@ -234,7 +291,8 @@ void EditorRenderPath::DrawMainMenuBar(app::EngineContext& engine) {
     if (ImGui::BeginMenu("File")) {
         // Ctrl+S is display-only in Batch B; HandleEvent binding belongs to a
         // later shortcut pass, not this scene persistence contract.
-        if (ImGui::MenuItem("Save", "Ctrl+S", false, impl_->sceneDirty)) {
+        const bool canSave = impl_->sceneDirty && CanSaveEditorScene(engine, impl_->binding);
+        if (ImGui::MenuItem("Save", "Ctrl+S", false, canSave)) {
             if (auto saved = SaveSceneNow(engine); saved.IsErr()) {
                 DUCT_LOG_ERROR(kLogCategory, "Save failed: %s",
                                std::string(saved.GetMessage()).c_str());
@@ -255,14 +313,17 @@ EditorRenderPath::~EditorRenderPath() = default;
 
 auto EditorRenderPath::Create(app::EngineContext& context, const std::string& shaderDir)
     -> Result<std::unique_ptr<EditorRenderPath>> {
-    auto validateResult = app::ValidateRenderingContext(context);
+    auto validateResult = ValidateEditorRenderContext(context);
     if (validateResult.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
             validateResult.GetError(), std::string(validateResult.GetMessage()));
     }
 
-    auto sceneResult = app::ScenePreviewRenderPath::Create(
-        context, shaderDir, app::SceneViewportOutput::ViewportTexture);
+    app::ScenePreviewCreateOptions sceneOptions;
+    sceneOptions.output = app::SceneViewportOutput::ViewportTexture;
+    sceneOptions.bootstrapSampleScene = false;
+    sceneOptions.cameraSource = app::ScenePreviewCameraSource::ExternalSceneCameraView;
+    auto sceneResult = app::ScenePreviewRenderPath::Create(context, shaderDir, sceneOptions);
     if (sceneResult.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
             sceneResult.GetError(),
@@ -286,6 +347,15 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     path->impl_->reflection.emplace(std::move(reflectionResult).Unwrap());
     path->impl_->sceneSerializer.emplace(path->impl_->reflection->Types());
 
+    auto openResult =
+        OpenEditorStartupScene(context, *path->impl_->sceneSerializer, path->impl_->binding);
+    if (openResult.IsErr()) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            openResult.GetError(),
+            "EditorRenderPath open scene: " + std::string(openResult.GetMessage()));
+    }
+    path->impl_->sceneDirty = path->impl_->binding.requiresInitialSave;
+
     DUCT_LOG_INFO(kLogCategory, "Editor render path created");
     return Result<std::unique_ptr<EditorRenderPath>>::Ok(std::move(path));
 }
@@ -297,13 +367,21 @@ auto EditorRenderPath::Name() const noexcept -> std::string_view {
 }
 
 auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
-    // 1. Tick the inner scene path.
+    // 1. Submit the editor camera view before ticking the scene path. The
+    // preview path consumes this per frame, so stale editor camera state cannot
+    // become a hidden fallback.
+    auto cameraResult = impl_->SubmitSceneCameraView();
+    if (cameraResult.IsErr()) {
+        return cameraResult;
+    }
+
+    // 2. Tick the inner scene path.
     auto sceneResult = impl_->scene->Tick(engine);
     if (sceneResult.IsErr()) {
         return sceneResult;
     }
 
-    // 2. Lazily initialise ImGui (requires a live frame for framesInFlight).
+    // 3. Lazily initialise ImGui (requires a live frame for framesInFlight).
     //    Uses the per-frame EngineContext — never a cached pointer (the Create()
     //    context is a local that no longer exists by the first frame).
     auto initResult = impl_->EnsureImGuiInitialized(engine);
@@ -311,7 +389,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return initResult;
     }
 
-    // 3. Compute deltaSeconds with a steady clock.  ImGuiBackend requires > 0.
+    // 4. Compute deltaSeconds with a steady clock.  ImGuiBackend requires > 0.
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
     if (impl_->haveLastTime) {
@@ -323,21 +401,21 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    // 4. Begin the ImGui frame.
+    // 5. Begin the ImGui frame.
     auto beginResult = impl_->imgui->BeginFrame(*engine.window, dt);
     if (beginResult.IsErr()) {
         return beginResult;
     }
     ImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window};
 
-    // 5. Register the ViewportColor texture once it exists (after the scene's
+    // 6. Register the ViewportColor texture once it exists (after the scene's
     //    first Tick created it).
     auto regResult = impl_->EnsureViewportTextureRegistered();
     if (regResult.IsErr()) {
         return regResult;
     }
 
-    // 6. Build the UI: a dockspace hosting the Viewport panel. The panel shows
+    // 7. Build the UI: a dockspace hosting the Viewport panel. The panel shows
     //    the tonemapped offscreen scene; its content size drives the offscreen
     //    render resolution so the scene renders at panel resolution, not the
     //    swapchain's.
@@ -348,17 +426,13 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
             return drawResult;
         }
 
-        const std::uint32_t panelW = impl_->viewportPanel.ContentWidth();
-        const std::uint32_t panelH = impl_->viewportPanel.ContentHeight();
-        if (panelW > 0 && panelH > 0) {
-            auto sizeResult = impl_->scene->SetViewportRenderSize(panelW, panelH);
-            if (sizeResult.IsErr()) {
-                return sizeResult;
-            }
+        auto sizeResult = impl_->ApplyObservedViewportSize();
+        if (sizeResult.IsErr()) {
+            return sizeResult;
         }
     }
 
-    // 6b. Hierarchy + writeable Inspector over the live SceneWorld.
+    // 7b. Hierarchy + writeable Inspector over the live SceneWorld.
     if (engine.sceneWorld != nullptr && impl_->reflection.has_value()) {
         auto hierResult = impl_->hierarchyPanel.Draw(*engine.sceneWorld, impl_->selection);
         if (hierResult.IsErr()) {
@@ -377,7 +451,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
     DrawMainMenuBar(engine);
 
-    // 7. End the ImGui frame (calls ImGui::Render internally).
+    // 8. End the ImGui frame (calls ImGui::Render internally).
     auto endResult = imguiFrame.End();
     if (endResult.IsErr()) {
         return endResult;

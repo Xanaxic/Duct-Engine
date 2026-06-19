@@ -107,7 +107,8 @@ auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::
         return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
     }
     if (mode == "scene") {
-        auto result = ScenePreviewRenderPath::Create(context, shaderDir);
+        auto result = ScenePreviewRenderPath::Create(context, shaderDir,
+                                                     ScenePreviewCreateOptions{});
         if (result.IsErr()) {
             return Result<std::unique_ptr<IRenderPath>>::Err(result.GetError(),
                                                             std::string(result.GetMessage()));

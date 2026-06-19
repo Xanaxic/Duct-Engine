@@ -3,8 +3,12 @@ add_library(duct_editor_app STATIC
     editor_app.cpp
     editor_scene_dirty.h
     editor_scene_dirty.cpp
+    editor_scene_binding.h
+    editor_scene_binding.cpp
     editor_project_paths.h
     editor_project_paths.cpp
+    editor_viewport_camera.h
+    editor_viewport_camera.cpp
     editor_render_path.h
     editor_render_path.cpp
 )
@@ -32,8 +36,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_app.cpp
     editor_scene_dirty.h
     editor_scene_dirty.cpp
+    editor_scene_binding.h
+    editor_scene_binding.cpp
     editor_project_paths.h
     editor_project_paths.cpp
+    editor_viewport_camera.h
+    editor_viewport_camera.cpp
     editor_render_path.h
     editor_render_path.cpp
 )
