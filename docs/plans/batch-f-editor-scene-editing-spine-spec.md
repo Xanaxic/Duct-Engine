@@ -292,6 +292,8 @@ public:
   `WriteBinaryFileAtomic` 放到 `editor-app/app/editor_scene_file_io.{h,cpp}`，避免把磁盘保存职责牵进
   framework，也不再让 panels 暴露误导性的 property writeback 文件名。默认场景 Save 必须写同目录
   temp 文件并在写入/flush/close 成功后原子替换目标，失败时保留原 scene 文件并返回显式 Err。
+  该合同只承诺 atomic replace，防止普通保存失败截断旧文件；断电/进程崩溃级 durability 需后续
+  单独设计 fsync / `FlushFileBuffers` / directory sync 策略。
 - 按 `SceneEntityId` 寻址（D3）。Apply/Revert 时 `FindBySceneId` → 取 mutable instance →
   复用现有 `WriteReflectedProperty`（它顺带处理 Transform dirty）。
 - v0 契约只支持当前 Inspector 可写 UI 覆盖的 trivial property：`Bool`、`Int32`、`Float32`、`Float3`、
@@ -339,6 +341,8 @@ public:
 
 **E4 — Viewport 交互。** editor camera（E1 的 rig 长成可操作相机）、picking、translate gizmo。
 gizmo 改 Transform **必须复用 E2 命令路径**（含 E2.3 的拖拽合并），不得再直写 ECS。
+E4 开始前先抽出可单测的 `EditorGestureMergeTracker`（或等价 framework 小类型），让 gizmo drag
+和 Inspector numeric input 共用同一套 gesture merge 边界，而不是各自直接猜 ImGui active item 生命周期。
 
 **E5 — 基础渲染场景补强。** 能编辑真实 scene 后再做：glTF 材质/纹理 e2e、简单 sample project
 scene、Asset Browser。此阶段才显著提升"看起来像真实场景"。不得早于 spine 立起来之前做。

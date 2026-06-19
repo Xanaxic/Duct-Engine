@@ -108,9 +108,9 @@ auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const st
                                  "WriteBinaryFileAtomic close temp: " + tempPath.string());
     }
 
-    // Scene files are persistent user data: finalize only after the complete
-    // temp file is closed, so write/flush/close failures cannot truncate the
-    // previously saved scene.
+    // Scene files are persistent user data: this is an atomic-replace
+    // guarantee, not a crash-durability guarantee. Power-loss hardening needs
+    // explicit file and directory sync rules per platform.
     if (auto replaced = ReplaceWithTempFile(tempPath, path); replaced.IsErr()) {
         return replaced;
     }

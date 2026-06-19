@@ -41,7 +41,8 @@ Scene binding 当前是项目默认场景 v0 契约：`duct_editor --project <pa
 `ApplicationDesc::projectPath`，Application 挂载项目 `content_root` 到 `/project`。启动时读取
 `EngineContext::project->defaultScene`；文件存在则加载到空 `SceneWorld`，文件缺失则创建 root + light
 最小场景并要求首次 Save。File -> Save 仍经同一 defaultScene 写入项目内容根；写盘先落同目录 temp
-文件，flush/close 成功后原子替换目标，避免保存失败截断旧 scene 文件。保存成功后命令栈
+文件，flush/close 成功后原子替换目标，避免普通保存失败截断旧 scene 文件。该 v0 不是断电/进程崩溃级
+durability 合同；那需要后续补平台级 file/directory sync 策略。保存成功后命令栈
 `MarkSavePoint()`，后续 dirty 状态由 `EditorCommandStack::IsDirty()` 与首次保存要求共同决定。Ctrl+Z/Ctrl+Y
 经 app 侧 shortcut policy 接入；ImGui keyboard capture 时消费不执行，repeat keydown 消费但不重复 undo/redo。
 无 project 是明确的空场景启动模式：0 个 scene 实体、无保存目标、Save 菜单不可用；若直接调用 Save 仍显式返回错误。编辑器相机
