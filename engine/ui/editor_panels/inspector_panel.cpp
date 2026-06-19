@@ -5,7 +5,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
-#include "engine/ui/editor_framework/set_reflected_property_command.h"
+#include "engine/ui/editor_framework/set_trivial_reflected_property_command.h"
 
 #include <imgui.h>
 
@@ -13,6 +13,39 @@
 #include <utility>
 
 namespace duct::editor {
+
+namespace {
+
+[[nodiscard]] auto SupportsInspectorMergeGesture(core::PropertyType type) noexcept -> bool {
+    return type == core::PropertyType::Int32 || type == core::PropertyType::Float32 ||
+           type == core::PropertyType::Float3;
+}
+
+} // namespace
+
+auto InspectorPanel::BuildMergeKeyForCurrentItem(const core::PropertyInfo& prop)
+    -> editor_framework::EditorCommandMergeKey {
+    if (!SupportsInspectorMergeGesture(prop.type) || !ImGui::IsItemActive()) {
+        return {};
+    }
+
+    const auto itemId = static_cast<std::uint32_t>(ImGui::GetItemID());
+    if (itemId == 0) {
+        return {};
+    }
+
+    // Numeric inputs can emit many writes while one ImGui item is active. A new
+    // activation gets a fresh gesture id so separate edits of the same property
+    // remain separate undo steps.
+    if (ImGui::IsItemActivated() || activeMergeItemId_ != itemId) {
+        activeMergeItemId_ = itemId;
+        activeMergeGestureId_ = nextMergeGestureId_++;
+        if (nextMergeGestureId_ == 0) {
+            nextMergeGestureId_ = 1;
+        }
+    }
+    return editor_framework::EditorCommandMergeKey{.gestureId = activeMergeGestureId_};
+}
 
 auto InspectorPanel::Draw(editor_framework::EditContext& context,
                           const editor_framework::EditorReflectionContext& reflection)
@@ -93,7 +126,7 @@ auto InspectorPanel::Draw(editor_framework::EditContext& context,
                     // Commands store SceneEntityId, not the frame-local
                     // EntityHandle, because undo/redo can run after hierarchy
                     // edits make runtime handles stale.
-                    auto command = editor_framework::SetReflectedPropertyCommand::Create(
+                    auto command = editor_framework::SetTrivialReflectedPropertyCommand::Create(
                         sceneWorld, editors, selectedSceneId.value(), componentTypeHash, prop,
                         newValue);
                     if (command.IsErr()) {
@@ -101,7 +134,8 @@ auto InspectorPanel::Draw(editor_framework::EditContext& context,
                                                  "InspectorPanel command: " +
                                                      std::string(command.GetMessage()));
                     }
-                    return context.commandStack.Execute(std::move(command).Unwrap(), sceneWorld);
+                    return context.commandStack.Execute(std::move(command).Unwrap(), sceneWorld,
+                                                        BuildMergeKeyForCurrentItem(prop));
                 };
 
                 void* mutableInstance = mutableView.Unwrap().instance;

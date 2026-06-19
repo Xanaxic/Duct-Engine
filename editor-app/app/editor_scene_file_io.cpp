@@ -1,4 +1,4 @@
-#include "engine/ui/editor_panels/property_writeback.h"
+#include "editor_scene_file_io.h"
 
 #include "engine/core/error/error_code.h"
 

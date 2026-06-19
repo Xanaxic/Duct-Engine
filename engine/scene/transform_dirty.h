@@ -21,7 +21,9 @@ namespace duct::scene {
 ///   * TransformDirtyQueue singleton absent  -> Err(ComponentRequired)
 /// This function never implicitly creates the component or singleton — callers
 /// that own scene construction (SceneWorld) establish them up front.
-[[nodiscard]] auto MarkTransformDirty(ecs::World& world, ecs::EntityHandle entity)
+[[nodiscard]] auto ValidateTransformDirtyTarget(ecs::World& world, ecs::EntityHandle entity)
     -> Result<void>;
+
+[[nodiscard]] auto MarkTransformDirty(ecs::World& world, ecs::EntityHandle entity) -> Result<void>;
 
 } // namespace duct::scene

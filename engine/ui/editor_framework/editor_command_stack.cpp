@@ -4,11 +4,18 @@
 
 #include <cstddef>
 #include <string>
+#include <utility>
 
 namespace duct::editor_framework {
 
 auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
                                  scene::SceneWorld& sceneWorld) -> Result<void> {
+    return Execute(std::move(command), sceneWorld, EditorCommandMergeKey{});
+}
+
+auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
+                                 scene::SceneWorld& sceneWorld, EditorCommandMergeKey mergeKey)
+    -> Result<void> {
     if (!command) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorCommandStack::Execute received null command");
@@ -22,11 +29,12 @@ auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
         savePoint_.reset();
     }
     if (cursor_ < commands_.size()) {
-        commands_.erase(commands_.begin() + static_cast<std::ptrdiff_t>(cursor_),
-                        commands_.end());
+        commands_.erase(commands_.begin() + static_cast<std::ptrdiff_t>(cursor_), commands_.end());
     }
 
-    if (cursor_ > 0 && commands_[cursor_ - 1]->MergeWith(*command)) {
+    if (mergeKey.IsActive() && cursor_ > 0 &&
+        commands_[cursor_ - 1].mergeKey.gestureId == mergeKey.gestureId &&
+        commands_[cursor_ - 1].command->MergeWith(*command)) {
         // Merging rewrites the command at the active cursor. If that cursor was
         // the saved state, the saved bytes no longer describe the current stack.
         if (savePoint_.has_value() && *savePoint_ == cursor_) {
@@ -35,7 +43,7 @@ auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
         return Result<void>::Ok();
     }
 
-    commands_.push_back(std::move(command));
+    commands_.push_back(Entry{.command = std::move(command), .mergeKey = mergeKey});
     ++cursor_;
     return Result<void>::Ok();
 }
@@ -45,7 +53,7 @@ auto EditorCommandStack::Undo(scene::SceneWorld& sceneWorld) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorCommandStack::Undo has no command");
     }
 
-    if (auto result = commands_[cursor_ - 1]->Revert(sceneWorld); result.IsErr()) {
+    if (auto result = commands_[cursor_ - 1].command->Revert(sceneWorld); result.IsErr()) {
         return result;
     }
     --cursor_;
@@ -57,7 +65,7 @@ auto EditorCommandStack::Redo(scene::SceneWorld& sceneWorld) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorCommandStack::Redo has no command");
     }
 
-    if (auto result = commands_[cursor_]->Apply(sceneWorld); result.IsErr()) {
+    if (auto result = commands_[cursor_].command->Apply(sceneWorld); result.IsErr()) {
         return result;
     }
     ++cursor_;

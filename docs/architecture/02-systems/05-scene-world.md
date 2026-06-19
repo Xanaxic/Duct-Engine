@@ -156,7 +156,8 @@ Component Children:
 `SceneWorld` 同步维护 runtime-only `TransformDirtyQueue`（vector + sparse set 去重），
 使 `ComputeWorldTransforms` 能按本帧实际 dirty entity 集合处理，而不是每帧全量扫描
 所有带 `TransformDirty` 的实体。`SceneWorld` 构造期安装该 queue；公有 dirty API 只消费
-已装配 queue，不做缺失兜底。`ComputeWorldTransforms` 要求该 queue singleton 已装配；
+已装配 queue，不做缺失兜底。`ValidateTransformDirtyTarget()` 暴露同一组前置检查，供上层编辑命令
+在修改 `Transform` 前预检；它不创建组件或 queue，也不标 dirty。`ComputeWorldTransforms` 要求该 queue singleton 已装配；
 缺失时视为 scene runtime mis-wire，记录错误并在 debug/development 触发断言。
 `ComputeWorldTransforms` 只处理 `value == true` 的子树，并在计算后写回 `false`。
 
@@ -1225,6 +1226,11 @@ SceneWorld:
   GetParent(entity: Entity) → Entity?
   GetChildren(entity: Entity) → Entity[]
   GetDescendants(entity: Entity, maxDepth: int = -1) → Entity[]
+
+Free dirty protocol helper:
+  ValidateTransformDirtyTarget(world: ECSWorld&, entity: Entity) → Result<void>
+    // 检查 entity 有效、TransformDirty 组件存在、TransformDirtyQueue singleton 已装配；
+    // 不修改 ECS。Editor 写回先调用它，避免 dirty 失败后留下无 undo 记录的半修改。
 
   // 包围盒
   ComputeSubtreeBounds(entity: Entity) → AABB

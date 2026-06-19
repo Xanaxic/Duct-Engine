@@ -46,12 +46,15 @@ standards:
   按 SceneId + 父链渲染实体树,点选写入 framework `EditContext::selection`;Inspector 面板经
   ComponentInspectorRegistry 判定组件存在,经 ComponentEditorRegistry 取 mutable frame-local
   borrowed view,交 `duct_editor_ui` 的 `PropertyRenderer` 可写重载绘制。属性修改构造
-  `SetReflectedPropertyCommand` 提交 `EditorCommandStack`,命令以 `SceneEntityId` 寻址并复用
-  framework 层 `duct::editor::WriteReflectedProperty`(`PropertyInfo::SetRawValue`; Transform 写回后
-  `SceneWorld::MarkTransformDirty`),失败返回 `Result` 而非 silent fallback。ECS/Scene 访问只在
+  `SetTrivialReflectedPropertyCommand` 提交 `EditorCommandStack`,命令以 `SceneEntityId` 寻址并复用
+  framework 层 `duct::editor::WriteReflectedProperty`(`PropertyInfo::SetRawValue`; Transform 写回前
+  预检 dirty 协议,写回后 `SceneWorld::MarkTransformDirty`)；命令只支持 Bool/Int32/Float32/Float3/Enum
+  v0 子集,非平凡属性显式失败。失败返回 `Result` 而非 silent fallback。ECS/Scene 访问只在
   framework/panels/app 边界出现,`duct_editor_ui` 不依赖 ECS/Scene。
 - Undo/Redo v0 已接入:Edit 菜单与 Ctrl+Z/Ctrl+Y 走同一 `EditorCommandStack`；Save 成功标记
-  save-point,dirty 由 `EditorCommandStack::IsDirty()` 与项目 defaultScene 首次保存要求共同决定。
+  save-point,dirty 由 `EditorCommandStack::IsDirty()` 与项目 defaultScene 首次保存要求共同决定。命令合并
+  需要显式非零 `EditorCommandMergeKey`; checkbox/combo 等离散编辑默认不合并,快捷键 repeat 会被消费但
+  不重复执行 undo/redo。
 - 输入路由收口(E5)已落地:经 `IRenderPath::HandleEvent`(在 `Input.ApplyEvent` 之前由
   `RouteEventDecision` 调用)实现优先级 ImGui[0] → Viewport[100] → 全局[200]。ImGui
   `WantCaptureMouse/Keyboard` 为真时消费对应事件(被消费的事件不进 `Input.ApplyEvent`);

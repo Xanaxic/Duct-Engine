@@ -5,8 +5,6 @@ add_library(duct_editor_panels STATIC
     hierarchy_panel.cpp
     inspector_panel.h
     inspector_panel.cpp
-    property_writeback.h
-    property_writeback.cpp
 )
 
 target_include_directories(duct_editor_panels PUBLIC
@@ -35,6 +33,4 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     hierarchy_panel.cpp
     inspector_panel.h
     inspector_panel.cpp
-    property_writeback.h
-    property_writeback.cpp
 )

@@ -11,8 +11,8 @@ add_library(duct_editor_framework STATIC
     editor_command.h
     editor_command_stack.h
     editor_command_stack.cpp
-    set_reflected_property_command.h
-    set_reflected_property_command.cpp
+    set_trivial_reflected_property_command.h
+    set_trivial_reflected_property_command.cpp
 )
 
 target_include_directories(duct_editor_framework PUBLIC
@@ -48,6 +48,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_command.h
     editor_command_stack.h
     editor_command_stack.cpp
-    set_reflected_property_command.h
-    set_reflected_property_command.cpp
+    set_trivial_reflected_property_command.h
+    set_trivial_reflected_property_command.cpp
 )

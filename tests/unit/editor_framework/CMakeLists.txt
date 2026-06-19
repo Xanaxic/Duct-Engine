@@ -48,8 +48,8 @@ duct_add_gtest(duct_test_editor_command_stack
     LABELS unit
 )
 
-duct_add_gtest(duct_test_set_reflected_property_command
-    SOURCES test_set_reflected_property_command.cpp
+duct_add_gtest(duct_test_set_trivial_reflected_property_command
+    SOURCES test_set_trivial_reflected_property_command.cpp
     LIBS
         duct_core
         duct_ecs

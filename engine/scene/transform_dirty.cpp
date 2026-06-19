@@ -5,13 +5,13 @@
 
 namespace duct::scene {
 
-auto MarkTransformDirty(ecs::World& world, ecs::EntityHandle entity) -> duct::Result<void> {
+auto ValidateTransformDirtyTarget(ecs::World& world, ecs::EntityHandle entity)
+    -> duct::Result<void> {
     if (!world.IsEntityValid(entity)) {
         return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
                                        "Entity not found or invalid");
     }
-    auto* dirty = world.TryGetComponent<TransformDirty>(entity);
-    if (dirty == nullptr) {
+    if (world.TryGetComponent<TransformDirty>(entity) == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
                                        "TransformDirty component required");
     }
@@ -20,6 +20,15 @@ auto MarkTransformDirty(ecs::World& world, ecs::EntityHandle entity) -> duct::Re
         return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
                                        "TransformDirtyQueue singleton required");
     }
+    return duct::Result<void>::Ok();
+}
+
+auto MarkTransformDirty(ecs::World& world, ecs::EntityHandle entity) -> duct::Result<void> {
+    if (auto valid = ValidateTransformDirtyTarget(world, entity); valid.IsErr()) {
+        return valid;
+    }
+    auto* dirty = world.TryGetComponent<TransformDirty>(entity);
+    auto queueResult = world.GetSingleton<TransformDirtyQueue>();
     dirty->value = true;
     auto& queue = queueResult.Unwrap().get();
     if (queue.queued.insert(entity).second) {

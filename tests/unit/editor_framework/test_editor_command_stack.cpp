@@ -142,17 +142,85 @@ TEST(EditorCommandStack, MergedCommandKeepsSingleUndoStep) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
     duct::editor_framework::EditorCommandStack stack;
+    const duct::editor_framework::EditorCommandMergeKey dragGesture{.gestureId = 42};
     int value = 0;
 
-    ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), sceneWorld)
-                    .IsOk());
-    ASSERT_TRUE(stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 2), sceneWorld)
-                    .IsOk());
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), sceneWorld, dragGesture)
+            .IsOk());
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 2), sceneWorld, dragGesture)
+            .IsOk());
     EXPECT_EQ(value, 2);
 
     ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
     EXPECT_EQ(value, 0);
     EXPECT_FALSE(stack.CanUndo());
+}
+
+TEST(EditorCommandStack, SamePropertyDifferentGesturesDoNotMerge) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld{world};
+    duct::editor_framework::EditorCommandStack stack;
+    int value = 0;
+
+    ASSERT_TRUE(stack
+                    .Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), sceneWorld,
+                             duct::editor_framework::EditorCommandMergeKey{.gestureId = 101})
+                    .IsOk());
+    ASSERT_TRUE(stack
+                    .Execute(std::make_unique<MergeSetValueCommand>(value, 7, 2), sceneWorld,
+                             duct::editor_framework::EditorCommandMergeKey{.gestureId = 102})
+                    .IsOk());
+    EXPECT_EQ(value, 2);
+
+    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    EXPECT_EQ(value, 1);
+    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    EXPECT_EQ(value, 0);
+}
+
+TEST(EditorCommandStack, DiscreteCheckboxStyleEditsDoNotMergeWithoutGestureKey) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld{world};
+    duct::editor_framework::EditorCommandStack stack;
+    int checked = 0;
+
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 1), sceneWorld).IsOk());
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 0), sceneWorld).IsOk());
+    EXPECT_EQ(checked, 0);
+
+    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    EXPECT_EQ(checked, 1);
+    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    EXPECT_EQ(checked, 0);
+}
+
+TEST(EditorCommandStack, UndoBackToSavePointAfterGestureMergeClearsDirty) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld{world};
+    duct::editor_framework::EditorCommandStack stack;
+    const duct::editor_framework::EditorCommandMergeKey dragGesture{.gestureId = 9001};
+    int value = 0;
+
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 1), sceneWorld).IsOk());
+    stack.MarkSavePoint();
+    ASSERT_FALSE(stack.IsDirty());
+
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 2), sceneWorld, dragGesture)
+            .IsOk());
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 3), sceneWorld, dragGesture)
+            .IsOk());
+    EXPECT_TRUE(stack.IsDirty());
+
+    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    EXPECT_EQ(value, 1);
+    EXPECT_FALSE(stack.IsDirty());
 }
 
 } // namespace

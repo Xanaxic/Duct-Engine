@@ -1,7 +1,14 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/editor_framework/editor_command_stack.h"
 #include "engine/ui/editor_ui/property_renderer.h"
+
+#include <cstdint>
+
+namespace duct::core {
+struct PropertyInfo;
+} // namespace duct::core
 
 namespace duct::editor_framework {
 struct EditContext;
@@ -24,7 +31,13 @@ class InspectorPanel {
               const editor_framework::EditorReflectionContext& reflection) -> Result<void>;
 
   private:
+    auto BuildMergeKeyForCurrentItem(const core::PropertyInfo& prop)
+        -> editor_framework::EditorCommandMergeKey;
+
     editor_ui::PropertyRenderer renderer_{};
+    std::uint32_t activeMergeItemId_ = 0;
+    std::uint64_t activeMergeGestureId_ = 0;
+    std::uint64_t nextMergeGestureId_ = 1;
 };
 
 } // namespace duct::editor

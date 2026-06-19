@@ -82,7 +82,7 @@ selection 暂仍单选 `EntityHandle`（接口留多选余地，多选押后到 
 
 | 放哪 | 模块 | 层 | 装什么 |
 |------|------|----|--------|
-| `engine/ui/editor_framework/` | `duct_editor_framework` | L10 | `EditContext`、`EditorCommandStack`、`IEditorCommand`、`SetReflectedPropertyCommand`、上提后的 `EditorSelection` |
+| `engine/ui/editor_framework/` | `duct_editor_framework` | L10 | `EditContext`、`EditorCommandStack`、`IEditorCommand`、`SetTrivialReflectedPropertyCommand`、上提后的 `EditorSelection` |
 | `engine/ui/editor_panels/` | `duct_editor_panels` | L11 | Hierarchy / Inspector 改为经 `EditContext` 发命令 |
 | `editor-app/app/` | `duct_editor_app` | L12 | `EditorSceneBinding`、editor viewport camera state、project/binding 接线、菜单/快捷键 |
 
@@ -269,7 +269,9 @@ public:
 ```cpp
 class EditorCommandStack {
 public:
-    auto Execute(std::unique_ptr<IEditorCommand>, scene::SceneWorld&) -> Result<void>; // apply+push, 清 redo
+    auto Execute(std::unique_ptr<IEditorCommand>, scene::SceneWorld&) -> Result<void>; // apply+push, 清 redo, 不合并
+    auto Execute(std::unique_ptr<IEditorCommand>, scene::SceneWorld&,
+                 EditorCommandMergeKey) -> Result<void>;
     auto Undo(scene::SceneWorld&) -> Result<void>;
     auto Redo(scene::SceneWorld&) -> Result<void>;
     [[nodiscard]] auto CanUndo() const -> bool;
@@ -280,16 +282,24 @@ public:
 ```
 - Execute 成功才 push；失败不改栈、原样返回 Err。
 - redo 栈在 Execute 时清空。
-- 连续合并：Execute 时若新命令 `MergeWith` 栈顶成功，则不新增条目（只更新栈顶 new 值）。
+- 连续合并必须有显式 gesture 边界：
+  `EditorCommandMergeKey{.gestureId = 0}` 表示不参与合并；只有 `gestureId != 0` 且栈顶命令的
+  merge key 相同，才允许调用 `MergeWith` 并不新增条目（只更新栈顶 new 值）。这避免两次独立编辑
+  同一属性、checkbox/combo 离散操作、或后续 gizmo 事务被误合成一个 Undo。
 
-**E2.3 — `set_reflected_property_command.{h,cpp}`：第一个命令。**
+**E2.3 — `set_trivial_reflected_property_command.{h,cpp}`：第一个命令。**
 - 前置：`WriteReflectedProperty` 需先从 `editor_panels` 下沉到 `editor_framework`，只迁移反射属性写回策略；
-  `WriteBinaryFile` 仍留在 `editor_panels`/现有 IO helper 位置，避免把磁盘保存职责牵进 framework。
+  `WriteBinaryFile` 迁到 `editor-app/app/editor_scene_file_io.{h,cpp}`，避免把磁盘保存职责牵进 framework，
+  也不再让 panels 暴露误导性的 property writeback 文件名。
 - 按 `SceneEntityId` 寻址（D3）。Apply/Revert 时 `FindBySceneId` → 取 mutable instance →
   复用现有 `WriteReflectedProperty`（它顺带处理 Transform dirty）。
-- 构造捕获 old/new 原始字节（用 `PropertyInfo` 读访问器，按属性类型尺寸开 buffer）。
+- v0 契约只支持当前 Inspector 可写 UI 覆盖的 trivial property：`Bool`、`Int32`、`Float32`、`Float3`、
+  `Enum`。`String`、`ResourceHandle`、`AssetId`、`SceneEntityId` 等非平凡/引用型属性必须返回显式
+  `Err(InvalidData)`，不得用 raw byte buffer 假装通用 value model。
+- 构造捕获 old/new typed value；不要把 `std::string` 等非平凡类型或 callback property 当普通字节保存。
 - `MergeWith`：同一 `(sceneId, typeHash, propertyKey)` 在一次拖拽手势内合并 —— 保留最初 old、
-  更新 new。给 E4 gizmo 拖拽复用。
+  更新 new。是否处于同一手势由 `EditorCommandStack::Execute(..., EditorCommandMergeKey)` 判定，命令自身
+  不猜测时间窗口或 active item。
 
 **E2.4 — selection 上提 + `EditContext`（D5）。**
 - `EditorSelection` 从 `editor_panels/hierarchy_panel.h` 移到 `editor_framework`。
@@ -298,7 +308,9 @@ public:
 
 **E2.5 — Inspector 改走命令。**
 `InspectorPanel::Draw` 的 `onWrite` 不再直调 `WriteReflectedProperty`，改为构造
-`SetReflectedPropertyCommand` 提交 `EditContext` 栈。拖拽中（ImGui active item）连续写合并为一条。
+`SetTrivialReflectedPropertyCommand` 提交 `EditContext` 栈。数值 Drag/Input active item 期间生成同一
+`EditorCommandMergeKey`，连续写合并为一条；checkbox、combo、普通一次提交默认不传 merge key，
+保持独立 Undo 粒度。
 
 **E2.6 — 菜单 + 快捷键（`editor_render_path.cpp`）。**
 - `DrawMainMenuBar` 加 `Edit → Undo/Redo`，enabled 绑 `CanUndo/CanRedo`。
@@ -307,9 +319,12 @@ public:
 
 **E2 验收**：
 - 单元测试（`unit/editor_framework`）：Execute/Undo/Redo 游标、redo 清空、MergeWith 合并、
-  save-point dirty 翻转（含 undo 回存档点→not-dirty）。
+  save-point dirty 翻转（含 undo 回存档点→not-dirty）、同属性不同 gesture 不合并、checkbox 连续切换
+  不合并。
 - Inspector 改一个 Transform 属性 → Undo 还原 → Redo 重放，值字节一致。
 - 连续拖动一个 drag float 只产生一条可 Undo 命令。
+- Transform 写回 dirty preflight 失败时，属性值保持旧值，命令栈不入栈且仍 clean。
+- 非 trivial 反射属性创建命令必须显式 Err，不允许 raw byte fallback。
 
 ## 6. E3–E5 — 顺序与契约（待 E2 落地后展开）
 

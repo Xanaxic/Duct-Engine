@@ -1,6 +1,6 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
-> 生成日期：2026-06-18
+> 生成日期：2026-06-20
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让维护者和 agent 一眼看清"现在到底有什么、什么是真的、什么仍只是设计"。
 > 与 `MAP.md`（给 AI 的依赖图）不同，本文件是人读的当前事实快照。
@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前仓库已有 **55,925 LOC / 406 个 engine `.h/.cpp` 文件**，`engine/` 下有 **25 个真实
+当前仓库已有 **56,986 LOC / 416 个 engine `.h/.cpp` 文件**，`engine/` 下有 **25 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、Project manifest seam、
@@ -38,14 +38,14 @@ scripting、audio、runtime save system、terrain、PCG、blueprint 等仍没有
 
 ```text
 L12 应用/基础设施
-     🟢 application(3431)     🟡 editor-app(入口+EditorRenderPath, app 侧 1067)
+     🟢 application(3431)     🟡 editor-app(入口+EditorRenderPath, app 侧 1403)
      🔵 networking(547)       🟡 replication(1662)
      🟢 tools: asset_importer / asset_database / asset_manifest_io
      🔴 localization          🔴 debugging
 
 L11 编辑器
-     🔵 imgui-backend(2138)   🔵 editor-framework(502)
-     🔵 editor-panels(294)    🔵 editor-ui(449)   🔵 editor-widgets(21)
+     🔵 imgui-backend(2138)   🔵 editor-framework(928)
+     🔵 editor-panels(334)    🔵 editor-ui(449)   🔵 editor-widgets(21)
      🔴 sequencer
 
 L10 蓝图/材质编辑器
@@ -117,8 +117,8 @@ L0 平台
 | **camera** | 🟡 v0 | 313 | `unit/camera` | CameraComponent、ProjectionType enum reflection、CameraSystem、editor mutable accessor 注册 | 无 camera stack、render target binding、viewport policy |
 | **gpu-upload** | 🟡 v0 | 298 | `unit/rendering` | CPU->GPU buffer/texture upload glue | 同步上传；无 staging ring |
 | **editor-ui** | 🔵 | 449 | `unit/editor_ui` | PropertyRenderer 支持只读 + callback 可写重载，标量/vector/enum 展示/编辑 | 不直接写 ECS/Scene，不保存，不含 ECS/Scene 依赖 |
-| **editor-panels** | 🔵 | 294 | `unit/editor_panels` | Hierarchy + writeable Inspector；panels 消费 framework `EditContext` / 命令栈；WriteBinaryFile 保存 IO helper | 无 Gizmo、Asset Browser、多选编辑 |
-| **editor-framework** | 🔵 | 502 | `unit/editor_framework` | ViewportPanel、EditorReflectionContext owning TypeRegistry + read-only/mutable component registries；EditContext/EditorSelection；EditorCommandStack/IEditorCommand；SetReflectedPropertyCommand 按 SceneEntityId 写回；WriteReflectedProperty 统一反射写回与 Transform dirty 策略 | 仅 editor v0 seam；无资产浏览器/编辑器 world |
+| **editor-panels** | 🔵 | 334 | `unit/editor_panels` | Hierarchy + writeable Inspector；panels 消费 framework `EditContext` / 命令栈 | 无 Gizmo、Asset Browser、多选编辑 |
+| **editor-framework** | 🔵 | 928 | `unit/editor_framework` | ViewportPanel、EditorReflectionContext owning TypeRegistry + read-only/mutable component registries；EditContext/EditorSelection；EditorCommandStack/IEditorCommand + explicit merge key；SetTrivialReflectedPropertyCommand 按 SceneEntityId 写回 trivial property 子集；WriteReflectedProperty 统一反射写回与 Transform dirty preflight/mark 策略 | 仅 editor v0 seam；无资产浏览器/编辑器 world |
 | **editor-widgets** | 🔵 | 21 | 间接覆盖 | editor widget target 骨架 | 目前几乎为空，后续 widget 家 |
 
 **工具与入口（非 engine/LOC 表）**：
@@ -126,7 +126,8 @@ L0 平台
 - `duct_runtime`：runtime executable。
 - `duct_editor` + `duct_editor_app`：编辑器入口与 L12 装配层，当前能运行 editor render path、DockSpace、
   Viewport、Hierarchy/writeable Inspector、`--project <path>`，启动加载/创建项目默认场景，以及
-  File -> Save 项目默认场景写出；Edit 菜单/Ctrl+Z/Ctrl+Y 已接 `EditorCommandStack`；无 project 启动进入 0 实体空场景且 Save 不可用。
+  File -> Save 项目默认场景写出（app 侧 `editor_scene_file_io`）；Edit 菜单/Ctrl+Z/Ctrl+Y 已接
+  `EditorCommandStack`，repeat keydown 不重复执行 undo/redo；无 project 启动进入 0 实体空场景且 Save 不可用。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
 
@@ -157,7 +158,7 @@ L0 平台
 |------|----------|---------------------|
 | **固定步长 simulation execution domain** | ✅ 已实现：`GameClock` / `FixedStepAccumulator` 已有；`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、`SimulationDomain` 均已落地；game loop fixed-step 循环通过 `SimulationDomain::Step(fixedDt,tick)` 驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 测试端到端验证 | 做 physics、gameplay、network N2 replication 时通过 `SimulationDomain::RegisterSystem` 接入，不再往 Application runtime state 硬塞 scheduler 特例 |
 | **ECS Scheduler 并行化** | 顺序 scheduler 已落地，access metadata 和 buckets 已有；不调用 JobSystem | 系统数量/成本上来，或 worker-backed ECS execution 成为需求时 |
-| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `SetReflectedPropertyCommand` + mutable registry + `PropertyInfo::SetRawValue` 写回 ECS；命令以 `SceneEntityId` 寻址并复用 `WriteReflectedProperty`，Transform 写回标 dirty；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`，保存成功 `MarkSavePoint()`；project mode 启动加载 `Project.defaultScene`，缺失时创建 root + light 最小场景并要求首次 Save；File -> Save 使用 `Project.defaultScene` 相对 content root 写出；无 project 启动是 0 实体空场景且 Save 不可用/显式失败 | 推进 Gizmo、多场景、file picker/Open/SaveAs 前需扩展为更完整的命令/场景资产管理模型 |
+| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `SetTrivialReflectedPropertyCommand` + mutable registry + `PropertyInfo::SetRawValue` 写回 trivial property 子集；命令以 `SceneEntityId` 寻址并复用 `WriteReflectedProperty`，Transform 写回先 preflight dirty 条件再写值并标 dirty；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`，命令合并必须带显式 `EditorCommandMergeKey`，保存成功 `MarkSavePoint()`；project mode 启动加载 `Project.defaultScene`，缺失时创建 root + light 最小场景并要求首次 Save；File -> Save 使用 `Project.defaultScene` 相对 content root 写出；无 project 启动是 0 实体空场景且 Save 不可用/显式失败 | 推进 Gizmo、多场景、file picker/Open/SaveAs/非 trivial editor value model 前需扩展为更完整的命令/场景资产管理模型 |
 | **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` 和 editor defaultScene open/save | 需要 project manager UI、模板、最近项目、运行时切换项目、per-project registry 隔离时 |
 | **Networking replication pilot** | 🟡 已实现 N2 pilot：reflection schema + announce + full snapshot + SimulationDomain system 壳，经 loopback 验证 Transform host→client 和 skip announce 负向路径 | 需要真实多人功能时补 delta、spawn/despawn、transport/session、prediction/reconciliation、interest management、authority/security policy |
 | **Frame Graph 图编译器** | 已有显式 compile plan 和 builder-only API，但仍按声明顺序执行 | 需要自动 barrier、transient aliasing、多 pass 剔除时 |
@@ -168,12 +169,12 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**55,925 LOC**，**406** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**61,268 LOC**，**432** 个 `.h/.cpp` 文件。
+- `engine/` 自写代码：**56,986 LOC**，**416** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**62,882 LOC**，**447** 个 `.h/.cpp` 文件。
 - `engine/` 静态库 target：**25** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。
-- 测试源码文件：**222** 个。
+- 测试源码文件：**232** 个。
 
 ### 怎么自己复核这份报告（PowerShell）
 

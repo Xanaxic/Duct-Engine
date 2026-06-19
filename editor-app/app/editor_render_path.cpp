@@ -2,6 +2,8 @@
 
 #include "editor_project_paths.h"
 #include "editor_scene_binding.h"
+#include "editor_scene_file_io.h"
+#include "editor_shortcuts.h"
 #include "editor_viewport_camera.h"
 
 #include "engine/application/engine_context.h"
@@ -23,7 +25,6 @@
 #include "engine/ui/editor_framework/viewport_panel.h"
 #include "engine/ui/editor_panels/hierarchy_panel.h"
 #include "engine/ui/editor_panels/inspector_panel.h"
-#include "engine/ui/editor_panels/property_writeback.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 
 #include <imgui.h>
@@ -40,30 +41,6 @@ namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
-
-// Event::KeyData::mods currently carries SDL3 SDL_KMOD_* bits through the
-// platform layer. Keep the constants named here until platform grows a first-
-// class modifier enum; shortcuts must not depend on unnamed bit literals.
-enum : std::uint16_t {
-    kSdlKmodLCtrl = 0x0040,
-    kSdlKmodRCtrl = 0x0080,
-};
-
-[[nodiscard]] auto HasCtrlModifier(std::uint16_t mods) noexcept -> bool {
-    return (mods & (kSdlKmodLCtrl | kSdlKmodRCtrl)) != 0;
-}
-
-[[nodiscard]] auto IsUndoShortcut(const platform::Event& event) noexcept -> bool {
-    return event.type == platform::EventType::KeyDown &&
-           static_cast<platform::KeyCode>(event.data.key.key) == platform::KeyCode::Z &&
-           HasCtrlModifier(event.data.key.mods);
-}
-
-[[nodiscard]] auto IsRedoShortcut(const platform::Event& event) noexcept -> bool {
-    return event.type == platform::EventType::KeyDown &&
-           static_cast<platform::KeyCode>(event.data.key.key) == platform::KeyCode::Y &&
-           HasCtrlModifier(event.data.key.mods);
-}
 
 [[nodiscard]] auto ValidateEditorRenderContext(const app::EngineContext& context) -> Result<void> {
     if (!context.window) {
@@ -693,29 +670,26 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
     case ET::TextInput:
         // [0] ImGui keyboard capture (true while a text field like an Inspector
         // input is focused) consumes keys, so global shortcuts and the default
-        // Esc-to-quit do not fire while typing.
-        if (impl_->imgui->WantCaptureKeyboard()) {
-            return Result<ER>::Ok(ER::Consumed);
-        }
-        if (IsUndoShortcut(event)) {
-            if (!impl_->editContext.commandStack.CanUndo()) {
-                return Result<ER>::Ok(ER::Consumed);
-            }
+        // Esc-to-quit do not fire while typing. Repeat shortcut keydown events
+        // are consumed without executing so holding Ctrl+Z cannot drain history.
+        switch (const auto shortcut =
+                    ResolveEditorShortcut(event, impl_->imgui->WantCaptureKeyboard(),
+                                          impl_->editContext.commandStack.CanUndo(),
+                                          impl_->editContext.commandStack.CanRedo());
+                shortcut.action) {
+        case EditorShortcutAction::Undo:
             if (auto undone = UndoSceneEdit(engine); undone.IsErr()) {
                 return Result<ER>::Err(undone.GetError(), std::string(undone.GetMessage()));
             }
             return Result<ER>::Ok(ER::Consumed);
-        }
-        if (IsRedoShortcut(event)) {
-            if (!impl_->editContext.commandStack.CanRedo()) {
-                return Result<ER>::Ok(ER::Consumed);
-            }
+        case EditorShortcutAction::Redo:
             if (auto redone = RedoSceneEdit(engine); redone.IsErr()) {
                 return Result<ER>::Err(redone.GetError(), std::string(redone.GetMessage()));
             }
             return Result<ER>::Ok(ER::Consumed);
+        case EditorShortcutAction::None:
+            return Result<ER>::Ok(shortcut.route);
         }
-        return Result<ER>::Ok(ER::PassThrough);
 
     default:
         return Result<ER>::Ok(ER::PassThrough);

@@ -5,19 +5,12 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
-#include "engine/ui/editor_panels/property_writeback.h"
 
 #include <imgui.h>
 
-#include <array>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <gtest/gtest.h>
-#include <iterator>
-#include <string>
 #include <utility>
-#include <vector>
 
 namespace {
 
@@ -111,59 +104,6 @@ TEST(InspectorPanel, ReturnsErrForStaleSelectedEntity) {
     auto result = panel.Draw(editContext, reflection);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::EntityNotFound);
-}
-
-TEST(EditorWriteBinaryFile, CreatesParentDirsAndRoundTripsBytes) {
-    namespace fs = std::filesystem;
-
-    const fs::path dir = fs::temp_directory_path() / "duct_wbf_test" / "nested";
-    const fs::path file = dir / "scene.bin";
-    std::error_code ec;
-    fs::remove_all(dir.parent_path(), ec);
-
-    const std::array<std::byte, 4> payload{std::byte{0xDE}, std::byte{0xAD}, std::byte{0xBE},
-                                           std::byte{0xEF}};
-    auto wrote = duct::editor::WriteBinaryFile(file, payload);
-    ASSERT_TRUE(wrote.IsOk()) << wrote.GetMessage();
-    ASSERT_TRUE(fs::exists(file));
-
-    std::ifstream in(file, std::ios::binary);
-    std::vector<char> readBack((std::istreambuf_iterator<char>(in)),
-                               std::istreambuf_iterator<char>());
-    ASSERT_EQ(readBack.size(), payload.size());
-    EXPECT_EQ(static_cast<unsigned char>(readBack[0]), 0xDEu);
-    EXPECT_EQ(static_cast<unsigned char>(readBack[3]), 0xEFu);
-
-    fs::remove_all(dir.parent_path(), ec);
-}
-
-TEST(EditorWriteBinaryFile, OverwritingExistingDirIsNotAnError) {
-    namespace fs = std::filesystem;
-
-    const fs::path file = fs::temp_directory_path() / "duct_wbf_existing.bin";
-    const std::array<std::byte, 1> payload{std::byte{0x01}};
-    auto wrote = duct::editor::WriteBinaryFile(file, payload);
-    EXPECT_TRUE(wrote.IsOk()) << wrote.GetMessage();
-
-    std::error_code ec;
-    fs::remove(file, ec);
-}
-
-TEST(EditorWriteBinaryFile, UnopenablePathReturnsInvalidPath) {
-    namespace fs = std::filesystem;
-
-    const fs::path blocker = fs::temp_directory_path() / "duct_wbf_blocker.bin";
-    {
-        std::ofstream(blocker, std::ios::binary).put('x');
-    }
-    const fs::path bad = blocker / "child.bin";
-    const std::array<std::byte, 1> payload{std::byte{0x02}};
-    auto wrote = duct::editor::WriteBinaryFile(bad, payload);
-    ASSERT_TRUE(wrote.IsErr());
-    EXPECT_EQ(wrote.GetError(), duct::ErrorCode::InvalidPath);
-
-    std::error_code ec;
-    fs::remove(blocker, ec);
 }
 
 } // namespace

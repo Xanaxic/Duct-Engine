@@ -14,3 +14,21 @@ duct_add_gtest(duct_test_editor_viewport_camera
         duct_core
     LABELS "unit;editor_app"
 )
+
+duct_add_gtest(duct_test_editor_shortcuts
+    SOURCES test_editor_shortcuts.cpp
+    LIBS
+        duct_editor_app
+        duct_application
+        duct_platform
+        duct_core
+    LABELS "unit;editor_app"
+)
+
+duct_add_gtest(duct_test_editor_scene_file_io
+    SOURCES test_editor_scene_file_io.cpp
+    LIBS
+        duct_editor_app
+        duct_core
+    LABELS "unit;editor_app"
+)

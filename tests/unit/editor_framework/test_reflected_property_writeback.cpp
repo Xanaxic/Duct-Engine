@@ -78,6 +78,40 @@ TEST(ReflectedPropertyWriteback, TransformScaleWriteAlsoMarksDirty) {
     EXPECT_TRUE(world.GetComponent<duct::scene::TransformDirty>(entity).Unwrap().get().value);
 }
 
+TEST(ReflectedPropertyWriteback, TransformWritePreflightFailureDoesNotMutateValue) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld{world};
+    auto ctxResult = duct::editor_framework::EditorReflectionContext::Create();
+    ASSERT_TRUE(ctxResult.IsOk()) << ctxResult.GetMessage();
+    auto context = std::move(ctxResult).Unwrap();
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    auto view =
+        context.Editors().GetInstance(world, entity, duct::scene::Transform::StaticTypeHash());
+    ASSERT_TRUE(view.IsOk() && view.Unwrap().IsPresent());
+
+    auto transformDesc = context.Types().GetComponentType(duct::scene::Transform::StaticTypeHash());
+    ASSERT_TRUE(transformDesc.IsOk());
+    const duct::core::PropertyInfo* positionProp = nullptr;
+    for (const auto& prop : transformDesc.Unwrap().get().properties) {
+        if (prop.name == "position") {
+            positionProp = &prop;
+        }
+    }
+    ASSERT_NE(positionProp, nullptr);
+    ASSERT_TRUE(world.RemoveComponent<duct::scene::TransformDirty>(entity).IsOk());
+
+    const duct::math::float3 newPosition{7.0F, 8.0F, 9.0F};
+    auto wrote = duct::editor::WriteReflectedProperty(*positionProp, view.Unwrap().instance,
+                                                      &newPosition, sceneWorld, entity,
+                                                      duct::scene::Transform::StaticTypeHash());
+
+    ASSERT_TRUE(wrote.IsErr());
+    EXPECT_EQ(wrote.GetError(), duct::ErrorCode::ComponentRequired);
+    EXPECT_FLOAT_EQ(world.GetComponent<duct::scene::Transform>(entity).Unwrap().get().position.x,
+                    0.0F);
+}
+
 TEST(ReflectedPropertyWriteback, NonTransformWriteDoesNotMarkTransformDirty) {
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld{world};
