@@ -29,19 +29,43 @@
 
 ## 3. 工作项（收口，不发明新解析）
 
-### 3.1 manifest 贴图角色扩展（`engine/resource/`）
+### 3.0 单一“贴图角色描述符表”（组织原则，先于一切具体改动）
+
+GPT review 正确地列出了 ~6 处硬编码了 “albedo” 的站点：manifest `ManifestAssetKind`、`ManifestDependencyUsage`、asset DB 的 kind-name/parse、asset DB 的 subasset key、sidecar 文件名、色彩空间。**本批存在的根本原因，就是这四个贴图角色被零散硬编码。** 如果只是把这 6 处逐一手动扩成四份，就给未来加 occlusion/clearcoat 的人重新埋了同一个坑。
+
+因此 SP-A 的**第一项工作**是在导入器内部建立**一张角色描述符表**（tool-owned，单一事实源），每个角色一行：
+
+| 字段 | 含义 |
+|------|------|
+| `role` | 枚举：Albedo / Normal / MetallicRoughness / Emissive |
+| `manifestKind` | 对应 `ManifestAssetKind` |
+| `dependencyUsage` | 对应 `ManifestDependencyUsage` |
+| `dbKindName` | asset DB 字符串名（如 `normal_texture`） |
+| `subassetPrefix` | 稳定语义 subasset key 前缀（如 `normal`，组合成 `normal:0`） |
+| `filenameSuffix` | sidecar 文件名后缀（如 `_normal`） |
+| `colorSpace` | `SRGB`（albedo/emissive）/ `UNorm`（normal/mr） |
+| `sourceUriField` | `MaterialSlotInfo` 中对应的 URI 字段访问 |
+
+下面 3.1–3.6 的所有站点都**从这张表取值**，不各自硬编码。新增一个角色 = 表里加一行 + 对应枚举值，而不是改 6 个文件。这是服务正确方向的目标性结构化（owner 已确认“方向对则重构也值得”），表只有固定 4 行（由 glTF 规范界定），是相称的、非投机性的抽象。
+
+> 注：跨 `tools/` 与 `engine/resource/` 的部分（枚举值本身）仍需在两边定义；该表统一的是**导入器侧如何消费这些枚举的逻辑**，消除 albedo 专属分支。
+
+### 3.1 manifest 贴图角色扩展 + 角色化校验（`engine/resource/`）
 
 - `ManifestAssetKind`：在 `AlbedoTexture` 之外增加 `NormalTexture`、`MetallicRoughnessTexture`、`EmissiveTexture`。
 - `ManifestDependencyUsage`：在 `Albedo` 之外增加 `Normal`、`MetallicRoughness`、`Emissive`。
-- 同步更新 `ParseManifestAssetKind` / `ManifestAssetKindName` / `ParseManifestDependencyUsage` 及其反向名称函数，覆盖新枚举值。
+- 同步更新 `ParseManifestAssetKind` / `ManifestAssetKindName` / `ParseManifestDependencyUsage` 及反向名称函数，覆盖新枚举值。
+- **角色化校验（GPT point 4，必做）**：`ValidateAssetManifest` 当前硬编码“dependency usage 必须是 `Albedo`、shape 必须是 Material→AlbedoTexture”（`engine/resource/asset_manifest.cpp:166-176`）。必须扩展为接受四种 usage，且校验 shape 为 Material→对应纹理 kind（如 `Normal` usage 要求 to-entry 是 `NormalTexture`）。`ResolveManifestAssetTypeHash`（若按 kind 分派）同步覆盖新 kind。
 - 这是“贴图角色”的稳定身份分类（符合 AGENTS.md #4，不用路径哈希凑身份）。
 
-### 3.2 导入器解码全部四张图（`tools/asset_importer/material_asset_output.cpp`）
+### 3.2 导入器解码全部四张图 + sidecar 命名去撞车（`tools/asset_importer/material_asset_output.cpp`）
 
-- 将现在只对 `albedoTextureUri` 执行的“解析 URI → `DecodeImageFileToRgba8` → `WriteTextureToBytes` → `FindOrCreateAsset` + `RecordArtifact` → 加入 manifest + 依赖”流程，**重构为按角色循环**，覆盖 albedo / normal / metallic-roughness / emissive 四个角色。
-- 重构要点：把单角色处理逻辑抽成一个以“角色 + 源 URI + 目标 ManifestAssetKind + 色彩空间 + ManifestDependencyUsage”为参数的辅助函数，避免四份复制粘贴（保持文件聚焦，符合“单元小而清晰”原则）。
+- 将现在只对 `albedoTextureUri` 执行的“解析 URI → 解码 → `WriteTextureToBytes` → `FindOrCreateAsset` + `RecordArtifact` → 加入 manifest + 依赖”流程，**重构为按 3.0 角色表循环**，覆盖四个角色。
+- **sidecar 命名去撞车（GPT point 1，必做）**：当前 `MakeSidecarOutputPath` 只按 material slot 生成 `model_0.ducttexture`（`material_asset_output.cpp:221-235`）。四张纹理同属 slot 0 会产出**四个同名路径**，而 CLI 有唯一写入路径检查（`tools/asset_importer/main.cpp` 的 write-plan 唯一性校验）会直接拦截。**必须把 `MakeSidecarOutputPath` 增加角色维度**，按 3.0 表的 `filenameSuffix` 产出 `model_0_albedo.ducttexture` / `model_0_normal.ducttexture` / `model_0_metallic_roughness.ducttexture` / `model_0_emissive.ducttexture`。material sidecar 命名保持不变。
+- 重构要点：单角色处理逻辑抽成一个以“角色描述符 + 源 URI”为参数的辅助函数，避免四份复制粘贴。
 - 已读出的 `normalTextureUri / metallicRoughnessTextureUri / emissiveTextureUri`（在 `MaterialSlotInfo`）不再被丢弃。
 - **明确不在范围**：`MaterialSlotInfo.occlusionTextureUri` 已被 assimp 读出，但引擎 `MaterialResource` / 着色器当前**没有 occlusion 槽**，本切片不接入它（接入需要同时改渲染器，超出 SP-A “不碰渲染器”边界）。保持读出但不消费，记为已知边界，非静默丢弃。
+- **`BuildImportManifest` 角色化（GPT point 4）**：当前只构建 `albedoTextureBySlot` 并只挂 albedo 依赖（`material_asset_output.cpp:505-525`）。必须按角色为每个 slot 的每张纹理挂对应 usage 的依赖。
 
 ### 3.3 色彩空间正确（硬要求）
 
@@ -56,14 +80,22 @@
   1. 在 `MaterialSlotInfo` 新增 `std::array<float,3> emissiveFactor = {0,0,0}` 与 `float normalScale = 1.0f`。
   2. 在 `ExtractMaterialSlotInfo` 读取 `AI_MATKEY_COLOR_EMISSIVE` 与 glTF normal-texture scale（assimp 的 normal scale 读取键，实现时确认具体 `AI_MATKEY`），带与现有因子一致的非有限值防御 + warning。
 - `material_asset_output.cpp` 材质构造改用这些真实因子，不再写死 `0.0f / 0.5f`（当前 `metallic=0/roughness=0.5/emissive=(0,0,0)`，连已读出的 `metallicFactor/roughnessFactor` 都没用上）。
+- **行为变化告知（不是 bug，须记录）**：glTF 规范对 metallic/roughness 的默认值是 **1.0 / 1.0**，而当前代码硬编码 **0.0 / 0.5**。接上真实因子后，未显式声明因子的 glTF 材质其金属/粗糙观感会改变——这是**变得更正确**（符合规范），但要明确记录，避免后续被误判为回归。assimp 侧 `MaterialSlotInfo` 的默认值（`metallicFactor=1.0/roughnessFactor=1.0`，见 `mesh_import.h:39-40`）已与规范一致。
 
-### 3.5 GLB 内嵌贴图提取（本切片真正的工程量）
+### 3.5 asset database 角色化（`tools/asset_database/asset_database.cpp`，GPT point 2，必做）
+
+- 已核实：asset DB 硬编码了 albedo 专属逻辑——`ParseAssetDatabaseKind` 只认 `"albedo_texture"`（`asset_database.cpp:150-165`）、`AssetDatabaseKindName` 只映射 `AlbedoTexture`（`:168-178`）、`SemanticSubassetKey` 只处理 `AlbedoTexture`（`:183-195`）。
+- 三者都必须按 3.0 角色表扩展到四个角色。**subasset key 必须是稳定语义**（如 `normal:0`、`metallic_roughness:0`），绝不能靠输出路径或文件名凑身份（AGENTS.md #4）。
+- 同步更新 asset DB 的 round-trip 测试（JSON 读写 `:753`、`:817` 路径）覆盖新 kind；同步 `architecture/**/06a-asset-identity-database.md` / `06b` 文档中“当前 kind 范围 mesh/material/albedo”的描述。
+
+### 3.6 GLB 内嵌贴图提取（本切片真正的工程量）
 
 - assimp 通过 `aiScene::mTextures[]` 与 `aiScene::GetEmbeddedTexture(uri)` 暴露内嵌纹理；`*N` 形式 URI 指向 `mTextures[N]`。
-- 内嵌纹理可能是**已压缩格式**（`mHeight == 0`，`pcData` 为 PNG/JPEG 字节流，`achFormatHint` 给格式）或**未压缩 BGRA**（`mHeight != 0`）。需分别处理：压缩流走 `DecodeImageFileToRgba8` 的等价“从内存解码”路径，未压缩走直接拷贝/转换。
-- 因此 `texture_decode.h/.cpp` 需新增“从内存字节解码到 RGBA8”的入口（现有只有 `DecodeImageFileToRgba8(path)`）。
+- **API 边界（GPT point 3，必做）**：`BuildSidecarOutputs` 当前只拿到 `MeshImportResult`，**没有 `aiScene`**，且 `MaterialSlotInfo` 只存 URI 字符串（`mesh_import.h:33-40`）。**绝不能把 Assimp 类型泄漏到 `tools/asset_importer` 的公共 header**。正确做法：在 assimp importer 内部（`assimp_mesh_import.cpp`，已 include assimp）把内嵌纹理转成 **tool-owned payload**，例如 `EmbeddedTextureSource { std::string uri; std::vector<std::byte> compressedBytes; /* 或 */ rawBGRA + width + height; std::string formatHint; }`，挂进 `MeshImportResult`（新增字段）。sidecar builder 只消费这个 tool-owned 结构，不见 assimp。
+- 内嵌纹理两种形态：**已压缩**（`mHeight == 0`，`pcData` 为 PNG/JPEG 字节流，`achFormatHint` 给格式）或**未压缩 BGRA**（`mHeight != 0`）。importer 提取时分别填 payload。
+- **decode 复用（我的补充 C，必做）**：`texture_decode.h/.cpp` 新增“从内存字节解码到 RGBA8”的入口（如包装 `stbi_load_from_memory`），且**必须复用与 `DecodeImageFileToRgba8` 相同的底层解码器**，保证文件来源与内嵌来源在格式支持上不会分叉。未压缩 BGRA payload 走显式 BGRA→RGBA8 转换路径。
 - 替换当前对 `*` / `data:` 一律拒绝的行为：`*N` 改为走内嵌提取路径；`data:` 在本切片可继续显式拒绝（DamagedHelmet 不需要它），但要在 spec 记明这是已知边界，非静默 fallback。
-- URI 解析入口需要从 `ResolveTextureUriToFile`（只处理磁盘文件）扩展为先判别“内嵌 vs 磁盘”，再分派；内嵌路径不经过文件系统校验。
+- URI 解析重构（owner 已确认“方向对则重构也值得”）：**不在** `ResolveTextureUriToFile`（专为磁盘文件 + 路径安全校验而建）上硬塞内嵌分支。改为引入一个干净的“纹理源解析”步骤——输入是 tool-owned 来源（内嵌 payload 或经安全校验的磁盘路径），输出统一的原始 RGBA8 字节，两条来源汇入同一 decode 路径。磁盘安全校验与内嵌提取各自单一职责，不互相污染。这是服务正确方向的目标性重构，不是顺手扩散改动。
 
 ---
 
@@ -80,14 +112,15 @@
 
 扩展已有的真实模型 e2e（`tests/integration/rendering/`，当前 `test_gpu_real_model_e2e` 只验证几何），新增断言：
 
-1. DamagedHelmet 导入产出四张 `.ducttexture`（albedo/normal/metallic-roughness/emissive 各一），manifest 含四条对应 `ManifestAssetKind` 记录与四条 `ManifestDependencyUsage` 依赖。
-2. 四张贴图色彩空间正确：albedo/emissive 为 `R8G8B8A8_SRGB`，normal/metallic-roughness 为 `R8G8B8A8_UNORM`。
+1. DamagedHelmet 导入产出四张 `.ducttexture`，文件名按角色区分（`*_albedo` / `*_normal` / `*_metallic_roughness` / `*_emissive`），manifest 含四条对应 `ManifestAssetKind` 记录与四条角色化 `ManifestDependencyUsage` 依赖。
+2. 四张贴图色彩空间正确：albedo/emissive 为 `R8G8B8A8_SRGB`，normal/metallic-roughness 为 `R8G8B8A8_UNorm`。
 3. 材质的 `MaterialTextureSlots` 四个 `ResourceRef` 全部非空（当前 normal/mr/emissive 恒空）。
-4. `metallicFactor / roughnessFactor / emissiveFactor / normalScale` 从 glTF 正确读出，非写死默认。
-5. 端到端链路绿：importer → `.ductmesh` + 四 `.ducttexture` + `.ductmaterial` → manifest → ResourceRegistry → GPU mesh/texture/material cache → draw command 生成。
-6. 内嵌贴图提取单元测试：`*N` URI 能从 GLB 取出并解码为正确尺寸 RGBA8。
+4. **专用 synthetic fixture 做精确因子断言（GPT point 5）**：DamagedHelmet 负责真实链路，但它的某些因子可能恰好等于默认值（如 `normalScale=1`），无法证明“真读到了”。因此新增一个小型 synthetic glTF/GLB fixture，把 `metallicFactor / roughnessFactor / emissiveFactor / normalScale` **全设为非默认值**（如 `0.3 / 0.7 / (0.1,0.2,0.3) / 2.0`），断言导入产出的 `MaterialResource` 精确等于这些值。fixture 走 `tests/data/` 既有机制或测试内生成，不进 `engine/`。
+5. asset DB round-trip：四个角色 kind 的 parse/name/subasset-key 正确往返；subasset key 为稳定语义（`normal:0` 等），非路径派生。
+6. 端到端链路绿：importer → `.ductmesh` + 四 `.ducttexture` + `.ductmaterial` → manifest（角色化校验通过）→ ResourceRegistry → GPU mesh/texture/material cache → draw command 生成。
+7. 内嵌贴图提取单元测试：`*N` URI 能从 GLB 取出（压缩与未压缩两种形态各一）并解码为正确尺寸 RGBA8；data: URI 显式返回错误（非静默）。
 
-构建/测试按 `AGENTS.md` 的 watchdog 包裹的 nmake/ctest 流程执行（owner 偏好 pwsh 7 调用，见记忆 [[build-watchdog-needs-pwsh7]]）。
+构建/测试按 `AGENTS.md`「Build & Test Commands」一节的 watchdog 包裹 nmake/ctest 流程执行（见 `AGENTS.md` 第 83-115 行；Windows 本地用 pwsh 7 调用 `run_with_watchdog.ps1`）。
 
 ---
 
@@ -98,6 +131,8 @@
 - 无 demo 资产进 `engine/`。
 - 所有可失败操作返回 `Result<T>`。
 - 色彩空间区分不是可选优化，是正确性硬要求。
+- 贴图角色的所有派生信息（manifest kind、依赖 usage、DB 名、subasset key、文件名后缀、色彩空间）统一从 3.0 角色描述符表取值，禁止在各站点重新硬编码角色分支。
+- metallic/roughness 默认值随接真实因子从 `0.0/0.5` 变为规范的 `1.0/1.0` 属预期行为变化，须在提交信息/测试注释中点明，非回归。
 
 ---
 

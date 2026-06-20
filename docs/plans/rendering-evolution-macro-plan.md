@@ -82,7 +82,7 @@ owner 的真实诉求不是“加哪个特性”，而是：**给渲染定一个
 
 | 接缝 | 现状 | 职责 / 为什么留 | 何时扩展 |
 |------|------|----------------|----------|
-| **LightingEnvironment**（着色器的“环境从哪来”输入） | 当前是常数环境项（`SceneFrameUniforms.lightColorAmbient`） | 让 SP-C 的 IBL 落地时，SP-A 写好的着色器**几乎零改动**——着色器只认抽象的“环境光照输入”，不关心背后是常数还是 cubemap | 做 SP-C 时把常数项升级为 irradiance + 预过滤源 |
+| **LightingEnvironment**（着色器的“环境从哪来”输入） | 当前是常数环境项（`SceneFrameUniforms.lightColorAmbient`） | 让 SP-C 的 IBL 落地时，SP-A 写好的着色器**核心 BRDF 与 material 数据流保持不变**，SP-C 只需扩展环境光照输入与绑定布局（新增 frame/environment bind group、cubemap/预过滤纹理、BRDF LUT、对应 shader 输入）。即“材质侧稳定、环境侧扩展”，而非“零改动”——后者会低估 IBL 对绑定布局的真实影响 | 做 SP-C 时把常数项升级为 irradiance + 预过滤源 |
 | **FrameGraph pass 序列** | 已存在（`IRenderPath::BuildFrameGraph` + `FrameGraph`） | 天空盒、IBL 预过滤、阴影都是**往序列里加 pass**，不是改现有 pass | 每个切片按需加 pass |
 | **单一 BRDF** | 已实现 Cook-Torrance | 声明唯一核心着色模型，禁止第二套 | 不扩展（这是约束，不是挂点） |
 | **RenderFeatureSet**（特性开关集合） | **不存在，且现在不建** | 未来协调多特性（IBL/阴影档/tonemap 曲线/RT 开关）的集中描述。三个年代届时 = 三个预设值 | 仅当“需要同时协调≥3个可选特性”信号出现时 |
