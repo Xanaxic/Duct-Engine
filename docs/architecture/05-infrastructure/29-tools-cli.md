@@ -69,13 +69,26 @@ Current behavior:
 - Importer profile: optional `--importer-profile <name>`, default `gltf-default-v1`. Current platform
   identity input is fixed to `"pc"` for this PC-only asset contract, so Windows/Linux importer runs
   do not fork IDs for the same PC asset.
-- Output: `.ductmesh` v0 plus material sidecars next to the mesh output: `model_0.ductmaterial`, `model_0.ducttexture` when material slot 0 has an external albedo texture, and so on. Additionally produces a `.ductmanifest` v3 JSON file alongside the mesh output (e.g., `model.ductmanifest`) recording every generated asset's canonical UUID `AssetId`, deterministic `ArtifactId`, typeName, relative path, kind, slot, and material→texture dependencies.
+- Output: `.ductmesh` v0 plus material sidecars next to the mesh output:
+  `model_0.ductmaterial` and role-specific texture sidecars when present:
+  `model_0_albedo.ducttexture`, `model_0_normal.ducttexture`,
+  `model_0_metallic_roughness.ducttexture`, and `model_0_emissive.ducttexture`.
+  Additionally produces a `.ductmanifest` v3 JSON file alongside the mesh output (e.g.,
+  `model.ductmanifest`) recording every generated asset's canonical UUID `AssetId`,
+  deterministic `ArtifactId`, typeName, relative path, kind, slot, and material→texture
+  dependencies.
 - Existing mesh/material/texture/manifest outputs are rejected unless `--force` / `-f` is provided.
 - Output paths must use the `.ductmesh` extension.
 - Import reports include input/output/asset database/manifest paths, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, produced sidecar paths, canonical UUID AssetIds, scene name when available, and structured warnings.
 - Write/finalize failures report Duct error categories where portable filesystem APIs expose them, including `AlreadyExists`, `InvalidPath`, `PermissionDenied`, and `DiskFull`.
 - glTF files using required or primitive-level `KHR_draco_mesh_compression` are rejected before Assimp; `extensionsUsed`-only metadata is reported as a warning.
-- External albedo texture URIs are resolved relative to the input glTF directory after strict percent-decoding and traversal checks. Embedded (`*0`) and `data:` textures are skipped in v0 with a warning and produce a material with a null albedo reference.
+- External texture URIs for the albedo, normal, metallic-roughness, and emissive roles are
+  resolved relative to the input glTF directory after strict percent-decoding and traversal checks.
+  Embedded GLB texture references such as `*0` are supported through importer-owned payloads for
+  compressed images and raw BGRA8 data. Embedded texture artifact identity uses a canonical source
+  hash over version tag, encoding, width, height, format hint, and bytes so raw textures with the
+  same bytes but different shape or encoding do not collide. `data:` URIs remain unsupported and
+  return an explicit error.
 - Multi-file writes use preflight conflict checks, per-file `.tmp` writes, and finalize/cleanup semantics so predictable failures do not leave partial sidecars.
 
 This tool remains an offline importer. It serializes `MeshResource`, `MaterialResource`, and `TextureResource` sidecars (`.ductmesh` / `.ductmaterial` / `.ducttexture`), maintains stable generated artifact identity through the current `project.ductassets` schema, and produces a `.ductmanifest` JSON file recording the imported AssetIds, types, relative paths, and limited dependencies. It does not create in-memory asset registry records, a complete source asset database, `.ductbundle`, or editor/runtime UI state.

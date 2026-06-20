@@ -14,6 +14,7 @@
 #undef GetMessage
 #endif
 
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -40,6 +41,14 @@ class D3D12DeviceLostTracker {
   private:
     DeviceLostObserverRegistry observers_;
 };
+
+[[nodiscard]] auto ClassifyD3D12Failure(D3D12DeviceLostTracker& tracker, const char* operation,
+                                        HRESULT operationResult, ID3D12Device* device)
+    -> ErrorCode;
+
+[[nodiscard]] auto HandleD3D12CommandListCloseFailure(
+    D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
+    const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void>;
 
 [[nodiscard]] auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker,
                                                           std::string_view signalFailureMessage)

@@ -1333,6 +1333,7 @@ Each public header MUST be self-contained (no implicit includes).
 | Configure-time try-compile uses static libraries | Avoids silent MSVC executable-link probes during CMake compiler detection; real executable links are still verified by normal build targets |
 | MSVC Debug info uses embedded `/Z7` under Ninja | Avoids `mspdbsrv.exe` hangs in local Debug/RelWithDebInfo builds while preserving debuggable symbols; older CMake versions get an explicit `/Z7` fallback |
 | C++20 module scanning disabled | The project uses C++20 language features but not C++20 modules; disabling scanner avoids unnecessary MSVC/Ninja dependency-scan steps and silent local build stalls |
+| Shared PCH requires at least `DUCT_PCH_MIN_TU` compiled TUs | Building a target-local PCH has fixed serial cost; measured tiny targets lose time when they wait on a barely amortized PCH, so `DuctPrecompiledHeaders.cmake` only applies the shared PCH to targets with enough `.cpp` / `.cc` / `.cxx` files |
 | Local vcpkg submodule (default) | Zero host setup required; clangd/IDE Just Works |
 | One executable per test file | Fast parallel test execution, minimal re-link on test change |
 | GPU tests gated behind CMake option | CI can run without GPU; developers opt in when hardware is available |

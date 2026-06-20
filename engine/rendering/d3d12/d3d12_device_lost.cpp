@@ -79,6 +79,32 @@ auto D3D12DeviceLostTracker::RecordIfDeviceRemoved(const char* operation, HRESUL
     return true;
 }
 
+auto ClassifyD3D12Failure(D3D12DeviceLostTracker& tracker, const char* operation,
+                          HRESULT operationResult, ID3D12Device* device) -> ErrorCode {
+    const bool deviceRemoved = tracker.RecordIfDeviceRemoved(operation, operationResult, device);
+    return deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::InvalidData;
+}
+
+auto HandleD3D12CommandListCloseFailure(
+    D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
+    const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void> {
+    ErrorCode error = ClassifyD3D12Failure(tracker, "ID3D12GraphicsCommandList::Close",
+                                           closeResult, device);
+    std::string message = D3D12HResultMessage("ID3D12GraphicsCommandList::Close", closeResult);
+    if (error == ErrorCode::DeviceLost) {
+        return Result<void>::Err(ErrorCode::DeviceLost, std::move(message));
+    }
+
+    auto recreateResult = recreateClosedCommandList();
+    if (recreateResult.IsErr()) {
+        message += "; command list recreation failed: ";
+        message += recreateResult.GetMessage();
+        return Result<void>::Err(recreateResult.GetError(), std::move(message));
+    }
+
+    return Result<void>::Err(ErrorCode::InvalidData, std::move(message));
+}
+
 auto RecordSubmittedFrameFenceSignalFailure(D3D12DeviceLostTracker& tracker,
                                             std::string_view signalFailureMessage) -> Result<void> {
     std::string message = "D3D12 submitted frame fence signal failed after ExecuteCommandLists; "

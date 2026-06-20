@@ -64,7 +64,7 @@ struct SidecarOutputResult {
 /// "model_0_albedo.ducttexture". Material keeps the historical "model_0.ductmaterial" form.
 [[nodiscard]] auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath,
                                          std::uint32_t slot, std::string_view kind)
-    -> std::filesystem::path;
+    -> Result<std::filesystem::path>;
 
 /// Generate the manifest output path from the mesh output path.
 /// Example: "model.ductmesh" -> "model.ductmanifest"

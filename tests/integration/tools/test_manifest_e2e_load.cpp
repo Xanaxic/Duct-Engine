@@ -38,6 +38,8 @@
 
 #include <string>
 
+#include <string_view>
+
 #include <utility>
 
 #include <vector>
@@ -99,6 +101,16 @@ auto CreateTempDir() -> std::optional<duct::tests::TempDir> {
     if (result.IsErr()) {
         ADD_FAILURE() << result.GetMessage();
         return std::nullopt;
+    }
+    return std::move(result).Unwrap();
+}
+
+auto RequireSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uint32_t slot,
+                              std::string_view kind) -> std::filesystem::path {
+    auto result = duct::asset_importer::MakeSidecarOutputPath(meshOutputPath, slot, kind);
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    if (result.IsErr()) {
+        return {};
     }
     return std::move(result).Unwrap();
 }
@@ -481,9 +493,7 @@ void CorruptManifestDependencyToSecondTexture(const ImportedAssetSet& imported) 
     secondTexture.assetId = duct::core::GenerateAssetIdV4();
     secondTexture.slot = 1;
     secondTexture.path =
-        duct::asset_importer::MakeSidecarOutputPath(imported.meshPath, 1, "albedo_texture")
-            .filename()
-            .string();
+        RequireSidecarOutputPath(imported.meshPath, 1, "albedo_texture").filename().string();
 
     const auto originalTexturePath = imported.outputDir / textureIter->path;
     const auto secondTexturePath = imported.outputDir / secondTexture.path;

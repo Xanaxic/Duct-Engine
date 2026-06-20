@@ -35,6 +35,8 @@
 
 #include <string>
 
+#include <string_view>
+
 #include <vector>
 
 #ifdef _WIN32
@@ -73,6 +75,16 @@ auto CreateTempDir() -> std::optional<duct::tests::TempDir> {
     if (result.IsErr()) {
         ADD_FAILURE() << result.GetMessage();
         return std::nullopt;
+    }
+    return std::move(result).Unwrap();
+}
+
+auto RequireSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uint32_t slot,
+                              std::string_view kind) -> std::filesystem::path {
+    auto result = duct::asset_importer::MakeSidecarOutputPath(meshOutputPath, slot, kind);
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+    if (result.IsErr()) {
+        return {};
     }
     return std::move(result).Unwrap();
 }
@@ -381,8 +393,8 @@ static void TestI1_ImporterProducesManifest() {
 
     // All four output files must exist.
     EXPECT_TRUE(std::filesystem::exists(meshPath));
-    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
-    auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
+    auto texPath = RequireSidecarOutputPath(meshPath, 0, "albedo_texture");
+    auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
     auto manifestPath = ManifestPathForMesh(meshPath);
     EXPECT_TRUE(std::filesystem::exists(texPath));
     EXPECT_TRUE(std::filesystem::exists(matPath));
@@ -706,7 +718,7 @@ static void TestI9_ManifestDepMatchesMaterialSidecar() {
     auto manifest = std::move(parseResult).Unwrap();
 
     // Load .ductmaterial
-    auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
+    auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
@@ -853,7 +865,7 @@ static void TestI11_NoTextureMaterialNoDependency() {
     EXPECT_TRUE(manifest.dependencies.empty());
 
     // The material sidecar should have a null albedo AssetId
-    auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
+    auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
     auto matBytes = ReadBinaryFile(matPath);
     auto loadResult =
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
@@ -893,12 +905,12 @@ static void TestI12_ForceOverwritesManifest() {
         f << "junk_mesh";
     }
     {
-        auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
+        auto texPath = RequireSidecarOutputPath(meshPath, 0, "albedo_texture");
         std::ofstream f(texPath);
         f << "junk_tex";
     }
     {
-        auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
+        auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
         std::ofstream f(matPath);
         f << "junk_mat";
     }
@@ -929,14 +941,14 @@ static void TestI12_ForceOverwritesManifest() {
         EXPECT_TRUE(result.IsOk());
     }
     {
-        auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
+        auto texPath = RequireSidecarOutputPath(meshPath, 0, "albedo_texture");
         auto bytes = ReadBinaryFile(texPath);
         auto result =
             duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
         EXPECT_TRUE(result.IsOk());
     }
     {
-        auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
+        auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
         auto bytes = ReadBinaryFile(matPath);
         auto result =
             duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
@@ -976,8 +988,8 @@ static void TestI13_ExistingManifestRejectedWithoutForce() {
 
     // No output files should exist
     EXPECT_TRUE(!std::filesystem::exists(meshPath));
-    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
-    auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
+    auto texPath = RequireSidecarOutputPath(meshPath, 0, "albedo_texture");
+    auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
     EXPECT_TRUE(!std::filesystem::exists(texPath));
     EXPECT_TRUE(!std::filesystem::exists(matPath));
 

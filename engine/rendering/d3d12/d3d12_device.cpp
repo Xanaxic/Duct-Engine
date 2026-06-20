@@ -654,20 +654,22 @@ auto D3D12Device::ClearAndPresent(const ClearColor& color) -> Result<void> {
         impl_->commandAllocators_[impl_->currentFrameSlot_].Get();
     HRESULT result = commandAllocator->Reset();
     if (FAILED(result)) {
-        (void)impl_->deviceLostTracker_.RecordIfDeviceRemoved("ID3D12CommandAllocator::Reset",
-                                                              result, impl_->device_.Get());
+        const ErrorCode error = ClassifyD3D12Failure(impl_->deviceLostTracker_,
+                                                     "ID3D12CommandAllocator::Reset", result,
+                                                     impl_->device_.Get());
         impl_->frameInProgress_ = false;
-        return Result<void>::Err(ErrorCode::DeviceLost,
-                                 D3D12HResultMessage("ID3D12CommandAllocator::Reset", result));
+        return Result<void>::Err(error, D3D12HResultMessage("ID3D12CommandAllocator::Reset",
+                                                            result));
     }
 
     result = impl_->commandList_->Reset(commandAllocator, nullptr);
     if (FAILED(result)) {
-        (void)impl_->deviceLostTracker_.RecordIfDeviceRemoved("ID3D12GraphicsCommandList::Reset",
-                                                              result, impl_->device_.Get());
+        const ErrorCode error = ClassifyD3D12Failure(impl_->deviceLostTracker_,
+                                                     "ID3D12GraphicsCommandList::Reset", result,
+                                                     impl_->device_.Get());
         impl_->frameInProgress_ = false;
-        return Result<void>::Err(ErrorCode::DeviceLost,
-                                 D3D12HResultMessage("ID3D12GraphicsCommandList::Reset", result));
+        return Result<void>::Err(error, D3D12HResultMessage("ID3D12GraphicsCommandList::Reset",
+                                                            result));
     }
 
     ID3D12Resource* backBuffer = impl_->renderTargets_[impl_->currentImageIndex_].Get();
@@ -690,21 +692,13 @@ auto D3D12Device::ClearAndPresent(const ClearColor& color) -> Result<void> {
 
     result = impl_->commandList_->Close();
     if (FAILED(result)) {
-        const bool deviceRemoved = impl_->deviceLostTracker_.RecordIfDeviceRemoved(
-            "ID3D12GraphicsCommandList::Close", result, impl_->device_.Get());
-        std::string message = D3D12HResultMessage("ID3D12GraphicsCommandList::Close", result);
-        if (!deviceRemoved) {
-            auto recreateResult = impl_->RecreateClosedCommandList(*commandAllocator);
-            if (recreateResult.IsErr()) {
-                message += "; command list recreation failed: ";
-                message += recreateResult.GetMessage();
-                impl_->frameInProgress_ = false;
-                return Result<void>::Err(recreateResult.GetError(), std::move(message));
-            }
-        }
+        auto closeFailure = HandleD3D12CommandListCloseFailure(
+            impl_->deviceLostTracker_, result, impl_->device_.Get(),
+            [this, commandAllocator]() {
+                return impl_->RecreateClosedCommandList(*commandAllocator);
+            });
         impl_->frameInProgress_ = false;
-        return Result<void>::Err(deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::InvalidData,
-                                 std::move(message));
+        return closeFailure;
     }
 
     ID3D12CommandList* commandLists[] = {impl_->commandList_.Get()};
