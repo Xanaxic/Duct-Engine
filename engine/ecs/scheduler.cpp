@@ -14,7 +14,7 @@
 namespace duct::ecs {
 
 namespace {
-constexpr log::Category kLogCategory{"Scheduler"};
+[[maybe_unused]] constexpr log::Category kLogCategory{"Scheduler"};
 } // namespace
 
 struct Scheduler::Impl {
