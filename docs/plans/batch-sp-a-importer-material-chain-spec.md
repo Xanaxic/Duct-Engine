@@ -46,9 +46,13 @@ GPT review 正确地列出了 ~6 处硬编码了 “albedo” 的站点：manife
 | `colorSpace` | `SRGB`（albedo/emissive）/ `UNorm`（normal/mr） |
 | `sourceUriField` | `MaterialSlotInfo` 中对应的 URI 字段访问 |
 
-下面 3.1–3.6 的所有站点都**从这张表取值**，不各自硬编码。新增一个角色 = 表里加一行 + 对应枚举值，而不是改 6 个文件。这是服务正确方向的目标性结构化（owner 已确认“方向对则重构也值得”），表只有固定 4 行（由 glTF 规范界定），是相称的、非投机性的抽象。
+下面 3.1–3.6 的所有站点都**从各自 target 内的角色逻辑取值**，不各自硬编码 albedo 专属分支。新增一个角色 = 加一行 + 对应枚举值，而不是改 6 个文件。这是服务正确方向的目标性结构化（owner 已确认“方向对则重构也值得”），角色只有固定 4 个（由 glTF 规范界定），是相称的、非投机性的抽象。
 
-> 注：跨 `tools/` 与 `engine/resource/` 的部分（枚举值本身）仍需在两边定义；该表统一的是**导入器侧如何消费这些枚举的逻辑**，消除 albedo 专属分支。
+> **ownership 边界（GPT P2a，关键，避免误读为跨 target 共享表）**：`duct_asset_importer_core` 依赖 `duct_resource` + `duct_asset_database`（`tools/asset_importer/CMakeLists.txt:24-28`），而 `duct_resource` 是 **runtime 库，不得依赖任何 tool**。因此**不存在一张跨 runtime/tool 的公共表**。职责三分：
+> - `engine/resource`（runtime）：只 owns `ManifestAssetKind` / `ManifestDependencyUsage` 枚举、其 string/parse、type-hash、以及角色化的 manifest 校验。
+> - `tools/asset_database`（tool）：owns DB kind 名、parse、稳定语义 subasset key。
+> - `tools/asset_importer`（tool）：owns 那张“导入器角色描述符表”，**消费**前两者的 public API（枚举 + DB 名 + subasset key），再补自己的 sidecar 文件名后缀、色彩空间、URI 字段访问。
+> 这张表只统一 importer target 内部如何消费这些枚举/键的逻辑，消除 importer 侧的 albedo 专属分支，不强行做跨 target 公共表。
 
 ### 3.1 manifest 贴图角色扩展 + 角色化校验（`engine/resource/`）
 
@@ -119,6 +123,15 @@ GPT review 正确地列出了 ~6 处硬编码了 “albedo” 的站点：manife
 5. asset DB round-trip：四个角色 kind 的 parse/name/subasset-key 正确往返；subasset key 为稳定语义（`normal:0` 等），非路径派生。
 6. 端到端链路绿：importer → `.ductmesh` + 四 `.ducttexture` + `.ductmaterial` → manifest（角色化校验通过）→ ResourceRegistry → GPU mesh/texture/material cache → draw command 生成。
 7. 内嵌贴图提取单元测试：`*N` URI 能从 GLB 取出（压缩与未压缩两种形态各一）并解码为正确尺寸 RGBA8；data: URI 显式返回错误（非静默）。
+8. **embedded artifact 身份单元测试（呼应 3.6 的 hash 规则）**：同一 GLB 的同一内嵌纹理两次导入产出**相同** `ArtifactId`；改动 embedded 原始字节后 `ArtifactId` **改变**；证明身份来自 embedded 源内容而非输出路径/bytes。
+
+### 5.1 精确执行命令（GPT P2b，可执行闭环）
+
+默认 CTest preset **不会**证明真链路：`duct_test_gpu_real_model_e2e` 带 `gpu;window;importer` 标签且默认 `DISABLED`（`tests/integration/rendering/CMakeLists.txt:158-178`），样本资产默认不下载（`tests/data/CMakeLists.txt:1`，`DUCT_FETCH_TEST_ASSETS=OFF`）。
+
+- **GPU 真链路（证明白模→真模）**：配置时开 GPU 测试 + `DUCT_FETCH_TEST_ASSETS=ON` → 构建 `duct_fetch_gltf_samples` 下载 DamagedHelmet → 构建 e2e target → 跑 `ctest ... -R duct_test_gpu_real_model_e2e`。具体 preset/flag 名实现时按 `CMakePresets.json` 现状确认。
+- **防伪绿（我的补充）**：该 e2e 注释明确“资产缺失时运行期 clean skip”（`CMakeLists.txt:156-157`）——即**无资产时它会“跳过=通过”，是伪绿**。因此测试必须在资产存在时**断言真链路确实执行了**（断言四张纹理/材质产物存在并被消费），不能让 skip 路径被当作通过；若意图跑真链路却发生 skip，应判为失败或显式报告未验证。
+- **非 GPU 必跑（无需显卡/窗口，CI 友好）**：manifest 角色化校验、resource 纹理/材质 round-trip、asset DB kind/subasset round-trip、importer 单元测试（内嵌提取 + 因子 synthetic fixture）这些 targeted test 必须在默认 `debug-no-benchmark` 流程内全绿，作为不依赖 GPU 的回归闭环。
 
 构建/测试按 `AGENTS.md`「Build & Test Commands」一节的 watchdog 包裹 nmake/ctest 流程执行（见 `AGENTS.md` 第 83-115 行；Windows 本地用 pwsh 7 调用 `run_with_watchdog.ps1`）。
 

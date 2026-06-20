@@ -121,7 +121,7 @@ owner 的真实诉求不是“加哪个特性”，而是：**给渲染定一个
 
 1. **manifest 贴图角色扩展** —— `ManifestAssetKind` 从只有 `AlbedoTexture`，扩到 `NormalTexture / MetallicRoughnessTexture / EmissiveTexture`；`ManifestDependencyUsage` 同步从只有 `Albedo` 扩到对应角色。这是“贴图角色”的稳定身份（符合 AGENTS.md #4：不用路径哈希凑身份）。
 2. **导入器解码全部四张图** —— 把 `BuildSidecarOutputs` 中现在只对 albedo 做的“解析 URI → 解码 → 写 `.ducttexture` → 记 manifest”循环，推广到四个角色。导入器已读出的 `normalTextureUri / metallicRoughnessTextureUri / emissiveTextureUri` 不再被丢弃。
-3. **色彩空间正确（硬要求）** —— albedo/emissive 用 `R8G8B8A8_SRGB`；normal/metallic-roughness 用线性 `R8G8B8A8_UNORM`。这是 glTF 规范强制、所有商业引擎一致的做法，错了金属和法线全错。
+3. **色彩空间正确（硬要求）** —— albedo/emissive 用 `R8G8B8A8_SRGB`；normal/metallic-roughness 用线性 `R8G8B8A8_UNorm`。这是 glTF 规范强制、所有商业引擎一致的做法，错了金属和法线全错。
 4. **读取真实 PBR 因子** —— 材质构造改用导入器已读出的 `metallicFactor / roughnessFactor`，并补 `emissiveFactor / normalScale`，不再写死 `0.0 / 0.5`。
 5. **GLB 内嵌贴图提取（本切片真正的工程量）** —— assimp 通过 `scene->mTextures[]` / `GetEmbeddedTexture()` 暴露内嵌纹理；SP-A 必须支持 `*N` 形式的嵌入式 URI 提取，替换当前“v0 不支持、直接拒绝”的行为。这是 DamagedHelmet 能被导入的前提，不是可选项。
 
