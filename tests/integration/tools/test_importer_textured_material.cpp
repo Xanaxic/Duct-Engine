@@ -1191,20 +1191,68 @@ TEST(ImporterTexturedMaterialIntegration, RunsAllCases) {
     gImporterExe = importerExe;
     ASSERT_TRUE(std::filesystem::exists(gImporterExe)) << gImporterExe.string();
 
-    TestI1_ImportWithTextureProducesSidecars();
-    TestI2_DuctTextureValid();
-    TestI3_DuctMaterialValid();
-    TestI3b_FourTextureRolesAndPbrFactorsImported();
-    TestI4_NoTextureUriProducesNullAlbedo();
-    TestI5_ResourceRegistryLoadChain();
-    TestI6_AssetRegistryWithGuidIds();
-    TestI7_ExistingSidecarRejectedWithoutForce();
-    TestI8_ForceOverwritesAllOutputs();
-    TestI9_UriResolutionSafety();
-    TestI10_MissingExternalTextureFailsWithoutPartialOutputs();
-    TestI11_UnsupportedTextureUriFailsExplicitly();
-    TestI12_EmbeddedTexturePayloadsProduceRoleSidecars();
-    TestI13_EmbeddedTextureArtifactIdentityUsesSourceBytes();
-    TestI14_EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata();
-    TestI15_UnknownSidecarKindIsExplicitError();
+    {
+        SCOPED_TRACE("I1 ImportWithTextureProducesSidecars");
+        TestI1_ImportWithTextureProducesSidecars();
+    }
+    {
+        SCOPED_TRACE("I2 DuctTextureValid");
+        TestI2_DuctTextureValid();
+    }
+    {
+        SCOPED_TRACE("I3 DuctMaterialValid");
+        TestI3_DuctMaterialValid();
+    }
+    {
+        SCOPED_TRACE("I3b FourTextureRolesAndPbrFactorsImported");
+        TestI3b_FourTextureRolesAndPbrFactorsImported();
+    }
+    {
+        SCOPED_TRACE("I4 NoTextureUriProducesNullAlbedo");
+        TestI4_NoTextureUriProducesNullAlbedo();
+    }
+    {
+        SCOPED_TRACE("I5 ResourceRegistryLoadChain");
+        TestI5_ResourceRegistryLoadChain();
+    }
+    {
+        SCOPED_TRACE("I6 AssetRegistryWithGuidIds");
+        TestI6_AssetRegistryWithGuidIds();
+    }
+    {
+        SCOPED_TRACE("I7 ExistingSidecarRejectedWithoutForce");
+        TestI7_ExistingSidecarRejectedWithoutForce();
+    }
+    {
+        SCOPED_TRACE("I8 ForceOverwritesAllOutputs");
+        TestI8_ForceOverwritesAllOutputs();
+    }
+    {
+        SCOPED_TRACE("I9 UriResolutionSafety");
+        TestI9_UriResolutionSafety();
+    }
+    {
+        SCOPED_TRACE("I10 MissingExternalTextureFailsWithoutPartialOutputs");
+        TestI10_MissingExternalTextureFailsWithoutPartialOutputs();
+    }
+    {
+        SCOPED_TRACE("I11 UnsupportedTextureUriFailsExplicitly");
+        TestI11_UnsupportedTextureUriFailsExplicitly();
+    }
+    {
+        SCOPED_TRACE("I12 EmbeddedTexturePayloadsProduceRoleSidecars");
+        TestI12_EmbeddedTexturePayloadsProduceRoleSidecars();
+    }
+    {
+        SCOPED_TRACE("I13 EmbeddedTextureArtifactIdentityUsesSourceBytes");
+        TestI13_EmbeddedTextureArtifactIdentityUsesSourceBytes();
+    }
+    {
+        SCOPED_TRACE("I14 EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata");
+        TestI14_EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata();
+    }
+    {
+        SCOPED_TRACE("I15 UnknownSidecarKindIsExplicitError");
+        TestI15_UnknownSidecarKindIsExplicitError();
+    }
 }

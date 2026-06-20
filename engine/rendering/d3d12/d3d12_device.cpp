@@ -165,9 +165,9 @@ struct D3D12Device::Impl {
         const UINT64 value = ++fenceValue_;
         HRESULT result = commandQueue_->Signal(fence_.Get(), value);
         if (FAILED(result)) {
-            (void)deviceLostTracker_.RecordIfDeviceRemoved(operation, result, device_.Get());
-            return Result<UINT64>::Err(ErrorCode::DeviceLost,
-                                       D3D12HResultMessage(operation, result));
+            const ErrorCode error = ClassifyD3D12FenceControlFailure(deviceLostTracker_, operation,
+                                                                     result, device_.Get());
+            return Result<UINT64>::Err(error, D3D12HResultMessage(operation, result));
         }
         return Result<UINT64>::Ok(value);
     }
@@ -182,8 +182,9 @@ struct D3D12Device::Impl {
 
         HRESULT result = fence_->SetEventOnCompletion(value, fenceEvent_);
         if (FAILED(result)) {
-            (void)deviceLostTracker_.RecordIfDeviceRemoved(operation, result, device_.Get());
-            return Result<void>::Err(ErrorCode::DeviceLost, D3D12HResultMessage(operation, result));
+            const ErrorCode error = ClassifyD3D12FenceControlFailure(deviceLostTracker_, operation,
+                                                                     result, device_.Get());
+            return Result<void>::Err(error, D3D12HResultMessage(operation, result));
         }
 
         const DWORD waitResult = WaitForSingleObject(fenceEvent_, INFINITE);
