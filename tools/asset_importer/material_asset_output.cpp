@@ -6,25 +6,91 @@
 #include "tools/asset_importer/texture_decode.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <fstream>
+#include <span>
 #include <string>
-#include <unordered_map>
 #include <utility>
 
 namespace duct::asset_importer {
 
 namespace {
 
-[[nodiscard]] auto ArtifactFormatName(duct::resource::ManifestAssetKind kind)
-    -> std::string_view {
+enum class TextureRole {
+    Albedo,
+    Normal,
+    MetallicRoughness,
+    Emissive,
+};
+
+struct TextureRoleDescriptor {
+    TextureRole role = TextureRole::Albedo;
+    duct::resource::ManifestAssetKind manifestKind = duct::resource::ManifestAssetKind::Unknown;
+    duct::resource::ManifestDependencyUsage dependencyUsage =
+        duct::resource::ManifestDependencyUsage::Unknown;
+    std::string_view filenameSuffix;
+    duct::resource::TextureFormat colorSpace = duct::resource::TextureFormat::Unknown;
+    const std::string MaterialSlotInfo::* sourceUriField = nullptr;
+    duct::resource::ResourceRef<duct::resource::TextureResource>
+        duct::resource::MaterialTextureSlots::* materialSlotField = nullptr;
+};
+
+constexpr std::array kTextureRoles{
+    TextureRoleDescriptor{TextureRole::Albedo, duct::resource::ManifestAssetKind::AlbedoTexture,
+                          duct::resource::ManifestDependencyUsage::Albedo, "albedo",
+                          duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                          &MaterialSlotInfo::albedoTextureUri,
+                          &duct::resource::MaterialTextureSlots::albedoMap},
+    TextureRoleDescriptor{TextureRole::Normal, duct::resource::ManifestAssetKind::NormalTexture,
+                          duct::resource::ManifestDependencyUsage::Normal, "normal",
+                          duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                          &MaterialSlotInfo::normalTextureUri,
+                          &duct::resource::MaterialTextureSlots::normalMap},
+    TextureRoleDescriptor{TextureRole::MetallicRoughness,
+                          duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
+                          duct::resource::ManifestDependencyUsage::MetallicRoughness,
+                          "metallic_roughness", duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                          &MaterialSlotInfo::metallicRoughnessTextureUri,
+                          &duct::resource::MaterialTextureSlots::metallicRoughnessMap},
+    TextureRoleDescriptor{TextureRole::Emissive, duct::resource::ManifestAssetKind::EmissiveTexture,
+                          duct::resource::ManifestDependencyUsage::Emissive, "emissive",
+                          duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                          &MaterialSlotInfo::emissiveTextureUri,
+                          &duct::resource::MaterialTextureSlots::emissiveMap},
+};
+
+[[nodiscard]] auto FindTextureRole(duct::resource::ManifestAssetKind kind) noexcept
+    -> const TextureRoleDescriptor* {
+    for (const auto& role : kTextureRoles) {
+        if (role.manifestKind == kind) {
+            return &role;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto FindTextureRole(std::string_view manifestKindName) noexcept
+    -> const TextureRoleDescriptor* {
+    for (const auto& role : kTextureRoles) {
+        if (duct::resource::ManifestAssetKindName(role.manifestKind) == manifestKindName) {
+            return &role;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto ArtifactFormatName(duct::resource::ManifestAssetKind kind) -> std::string_view {
     switch (kind) {
     case duct::resource::ManifestAssetKind::Mesh:
         return "ductmesh.v1";
     case duct::resource::ManifestAssetKind::Material:
         return "ductmaterial.v1";
     case duct::resource::ManifestAssetKind::AlbedoTexture:
+    case duct::resource::ManifestAssetKind::NormalTexture:
+    case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
+    case duct::resource::ManifestAssetKind::EmissiveTexture:
         return "ducttexture.v1";
     case duct::resource::ManifestAssetKind::Unknown:
         break;
@@ -108,16 +174,14 @@ namespace {
     -> Result<duct::core::Sha256Digest> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
-        return Result<duct::core::Sha256Digest>::Err(ErrorCode::FileNotFound,
-                                                     "Source dependency file not found: " +
-                                                         path.string());
+        return Result<duct::core::Sha256Digest>::Err(
+            ErrorCode::FileNotFound, "Source dependency file not found: " + path.string());
     }
 
     const auto size = file.tellg();
     if (size < 0) {
-        return Result<duct::core::Sha256Digest>::Err(ErrorCode::InvalidData,
-                                                     "Failed to read source dependency size: " +
-                                                         path.string());
+        return Result<duct::core::Sha256Digest>::Err(
+            ErrorCode::InvalidData, "Failed to read source dependency size: " + path.string());
     }
 
     const auto byteCount = static_cast<std::size_t>(size);
@@ -125,13 +189,97 @@ namespace {
     file.seekg(0);
     file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(byteCount));
     if (!file.good() && !file.eof()) {
-        return Result<duct::core::Sha256Digest>::Err(ErrorCode::InvalidData,
-                                                     "Failed to read source dependency bytes: " +
-                                                         path.string());
+        return Result<duct::core::Sha256Digest>::Err(
+            ErrorCode::InvalidData, "Failed to read source dependency bytes: " + path.string());
     }
 
     return Result<duct::core::Sha256Digest>::Ok(
         duct::core::Sha256(std::span<const std::byte>{bytes.data(), bytes.size()}));
+}
+
+struct ResolvedTextureSource {
+    DecodedTexture decoded;
+    duct::core::Sha256Digest sourceContentHash{};
+};
+
+[[nodiscard]] auto FindEmbeddedTexture(const MeshImportResult& importResult,
+                                       std::string_view uri) noexcept
+    -> const EmbeddedTextureSource* {
+    for (const auto& texture : importResult.embeddedTextures) {
+        if (texture.uri == uri) {
+            return &texture;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto DecodeEmbeddedTexture(const EmbeddedTextureSource& texture)
+    -> Result<DecodedTexture> {
+    switch (texture.encoding) {
+    case EmbeddedTextureEncoding::Compressed:
+        return DecodeImageMemoryToRgba8(texture.bytes, texture.uri);
+    case EmbeddedTextureEncoding::Bgra8:
+        return DecodeBgra8ToRgba8(texture.width, texture.height, texture.bytes);
+    }
+    return Result<DecodedTexture>::Err(ErrorCode::InvalidData,
+                                       "Unknown embedded texture encoding: " + texture.uri);
+}
+
+[[nodiscard]] auto ResolveTextureSourceToRgba8(const MeshImportResult& importResult,
+                                               const std::filesystem::path& inputPath,
+                                               std::string_view uri)
+    -> Result<ResolvedTextureSource> {
+    if (uri.empty()) {
+        return Result<ResolvedTextureSource>::Err(ErrorCode::InvalidData, "Empty texture URI");
+    }
+
+    if (uri.starts_with("data:")) {
+        return Result<ResolvedTextureSource>::Err(
+            ErrorCode::InvalidData, "data: URIs are not supported in SP-A: " + std::string(uri));
+    }
+
+    if (uri.starts_with("*")) {
+        const auto* embedded = FindEmbeddedTexture(importResult, uri);
+        if (embedded == nullptr) {
+            return Result<ResolvedTextureSource>::Err(
+                ErrorCode::InvalidData,
+                "Embedded texture URI not found in import result: " + std::string(uri));
+        }
+
+        auto decodeResult = DecodeEmbeddedTexture(*embedded);
+        if (decodeResult.IsErr()) {
+            return Result<ResolvedTextureSource>::Err(decodeResult.GetError(),
+                                                      std::string(decodeResult.GetMessage()));
+        }
+
+        ResolvedTextureSource source;
+        source.decoded = std::move(decodeResult).Unwrap();
+        source.sourceContentHash = duct::core::Sha256(
+            std::span<const std::byte>{embedded->bytes.data(), embedded->bytes.size()});
+        return Result<ResolvedTextureSource>::Ok(std::move(source));
+    }
+
+    auto resolveResult = ResolveTextureUriToFile(inputPath, std::string(uri));
+    if (resolveResult.IsErr()) {
+        return Result<ResolvedTextureSource>::Err(resolveResult.GetError(),
+                                                  std::string(resolveResult.GetMessage()));
+    }
+    auto texturePath = std::move(resolveResult).Unwrap();
+    auto textureSourceHashResult = ReadSourceContentHash(texturePath);
+    if (textureSourceHashResult.IsErr()) {
+        return Result<ResolvedTextureSource>::Err(
+            textureSourceHashResult.GetError(), std::string(textureSourceHashResult.GetMessage()));
+    }
+    auto decodeResult = DecodeImageFileToRgba8(texturePath);
+    if (decodeResult.IsErr()) {
+        return Result<ResolvedTextureSource>::Err(decodeResult.GetError(),
+                                                  std::string(decodeResult.GetMessage()));
+    }
+
+    ResolvedTextureSource source;
+    source.decoded = std::move(decodeResult).Unwrap();
+    source.sourceContentHash = std::move(textureSourceHashResult).Unwrap();
+    return Result<ResolvedTextureSource>::Ok(std::move(source));
 }
 
 } // namespace
@@ -149,7 +297,8 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
 
     if (uri.starts_with("*")) {
         return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidData, "Embedded textures are not supported in v0: " + uri);
+            ErrorCode::InvalidData,
+            "Embedded texture URIs must be resolved from import payloads: " + uri);
     }
 
     if (HasUriScheme(uri)) {
@@ -222,16 +371,14 @@ auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uin
                            std::string_view kind) -> std::filesystem::path {
     auto stem = meshOutputPath.stem().string(); // e.g., "model" from "model.ductmesh"
     auto parent = meshOutputPath.parent_path();
-    std::string ext;
-    if (kind == "texture") {
-        ext = ".ducttexture";
-    } else if (kind == "material") {
-        ext = ".ductmaterial";
-    } else {
-        ext = ".ductasset";
+    if (kind == "material") {
+        return parent / (stem + "_" + std::to_string(slot) + ".ductmaterial");
     }
-    std::string filename = stem + "_" + std::to_string(slot) + ext;
-    return parent / filename;
+    if (const auto* role = FindTextureRole(kind); role != nullptr) {
+        return parent / (stem + "_" + std::to_string(slot) + "_" +
+                         std::string(role->filenameSuffix) + ".ducttexture");
+    }
+    return parent / (stem + "_" + std::to_string(slot) + ".ductasset");
 }
 
 auto BuildSidecarOutputs(const MeshImportResult& importResult,
@@ -247,7 +394,6 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
     for (const auto& matSlot : importResult.materialSlots) {
         const std::uint32_t slot = matSlot.materialSlot;
 
-        // Build material with defaults first
         duct::math::float4 baseColorFactor{
             matSlot.baseColorFactor[0],
             matSlot.baseColorFactor[1],
@@ -255,94 +401,80 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
             matSlot.baseColorFactor[3],
         };
 
-        duct::core::AssetId albedoAssetId{};
+        duct::resource::MaterialTextureSlots slots;
 
-        // --- Texture processing ---
-        if (!matSlot.albedoTextureUri.empty()) {
-            // Check for unsupported URIs
-            if (matSlot.albedoTextureUri.starts_with("*") ||
-                matSlot.albedoTextureUri.starts_with("data:")) {
-                // Skip with warning
-                result.warnings.push_back(
-                    "Material slot " + std::to_string(slot) +
-                    ": unsupported texture URI in v0: " + matSlot.albedoTextureUri);
-            } else {
-                auto resolveResult = ResolveTextureUriToFile(inputPath, matSlot.albedoTextureUri);
-                if (resolveResult.IsErr()) {
-                    return Result<SidecarOutputResult>::Err(
-                        resolveResult.GetError(), std::string(resolveResult.GetMessage()));
-                }
-                auto texturePath = std::move(resolveResult).Unwrap();
-                auto textureSourceHashResult = ReadSourceContentHash(texturePath);
-                if (textureSourceHashResult.IsErr()) {
-                    return Result<SidecarOutputResult>::Err(
-                        textureSourceHashResult.GetError(),
-                        std::string(textureSourceHashResult.GetMessage()));
-                }
-                const auto textureSourceHash = std::move(textureSourceHashResult).Unwrap();
-
-                auto decodeResult = DecodeImageFileToRgba8(texturePath);
-                if (decodeResult.IsErr()) {
-                    return Result<SidecarOutputResult>::Err(decodeResult.GetError(),
-                                                            std::string(decodeResult.GetMessage()));
-                }
-                auto decoded = std::move(decodeResult).Unwrap();
-
-                // Albedo textures are always sRGB per glTF spec.
-                duct::resource::TextureResource texResource(
-                    decoded.width, decoded.height, duct::resource::TextureFormat::R8G8B8A8_SRGB,
-                    std::move(decoded.pixels));
-
-                auto writeResult = duct::resource::WriteTextureToBytes(texResource);
-                if (writeResult.IsErr()) {
-                    return Result<SidecarOutputResult>::Err(writeResult.GetError(),
-                                                            std::string(writeResult.GetMessage()));
-                }
-                auto texOutputPath = MakeSidecarOutputPath(outputMeshPath, slot, "texture");
-
-                auto textureIdResult = assetDatabase.FindOrCreateAsset(
-                    inputPath, duct::resource::ManifestAssetKind::AlbedoTexture, slot,
-                    std::string(duct::resource::ResourceTraits<
-                                duct::resource::TextureResource>::GetTypeName()),
-                    texOutputPath);
-                if (textureIdResult.IsErr()) {
-                    return Result<SidecarOutputResult>::Err(
-                        textureIdResult.GetError(), std::string(textureIdResult.GetMessage()));
-                }
-                albedoAssetId = textureIdResult.Unwrap();
-
-                auto texBytes = std::move(writeResult).Unwrap();
-                auto texArtifactResult = assetDatabase.RecordArtifact(
-                    albedoAssetId, textureSourceHash, std::string(importerProfile),
-                    std::string(kImporterPlatform),
-                    std::string(ArtifactFormatName(duct::resource::ManifestAssetKind::AlbedoTexture)),
-                    texOutputPath);
-                if (texArtifactResult.IsErr()) {
-                    return Result<SidecarOutputResult>::Err(
-                        texArtifactResult.GetError(), std::string(texArtifactResult.GetMessage()));
-                }
-                auto texArtifactId = std::move(texArtifactResult).Unwrap();
-
-                SidecarWritePlan texPlan;
-                texPlan.finalPath = texOutputPath;
-                texPlan.tempPath = texOutputPath;
-                texPlan.tempPath += ".tmp";
-                texPlan.bytes = std::move(texBytes);
-                result.plans.push_back(std::move(texPlan));
-
-                result.assetInfos.push_back(
-                    ProducedAssetInfo{duct::resource::ManifestAssetKind::AlbedoTexture, slot,
-                                      texOutputPath, albedoAssetId, texArtifactId});
-            }
+        if (!matSlot.occlusionTextureUri.empty()) {
+            result.warnings.push_back(
+                "Material slot " + std::to_string(slot) +
+                ": occlusion texture is present but not imported because MaterialResource has "
+                "no occlusion slot in SP-A");
         }
 
-        // --- Material output ---
-        duct::resource::MaterialTextureSlots slots;
-        slots.albedoMap.assetId = albedoAssetId;
+        for (const auto& role : kTextureRoles) {
+            const auto& uri = matSlot.*role.sourceUriField;
+            if (uri.empty()) {
+                continue;
+            }
 
-        duct::resource::MaterialResource matResource(baseColorFactor, 0.0f, 0.5f, 1.0f,
-                                                     duct::math::float3{0.0f, 0.0f, 0.0f},
-                                                     std::move(slots));
+            auto sourceResult = ResolveTextureSourceToRgba8(importResult, inputPath, uri);
+            if (sourceResult.IsErr()) {
+                return Result<SidecarOutputResult>::Err(sourceResult.GetError(),
+                                                        std::string(sourceResult.GetMessage()));
+            }
+            auto source = std::move(sourceResult).Unwrap();
+
+            duct::resource::TextureResource textureResource(source.decoded.width,
+                                                            source.decoded.height, role.colorSpace,
+                                                            std::move(source.decoded.pixels));
+
+            auto writeResult = duct::resource::WriteTextureToBytes(textureResource);
+            if (writeResult.IsErr()) {
+                return Result<SidecarOutputResult>::Err(writeResult.GetError(),
+                                                        std::string(writeResult.GetMessage()));
+            }
+            auto texOutputPath = MakeSidecarOutputPath(
+                outputMeshPath, slot, duct::resource::ManifestAssetKindName(role.manifestKind));
+
+            auto textureIdResult = assetDatabase.FindOrCreateAsset(
+                inputPath, role.manifestKind, slot,
+                std::string(
+                    duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName()),
+                texOutputPath);
+            if (textureIdResult.IsErr()) {
+                return Result<SidecarOutputResult>::Err(textureIdResult.GetError(),
+                                                        std::string(textureIdResult.GetMessage()));
+            }
+            auto textureAssetId = std::move(textureIdResult).Unwrap();
+            slots.*(role.materialSlotField) =
+                duct::resource::ResourceRef<duct::resource::TextureResource>{textureAssetId};
+
+            auto texBytes = std::move(writeResult).Unwrap();
+            auto texArtifactResult = assetDatabase.RecordArtifact(
+                textureAssetId, source.sourceContentHash, std::string(importerProfile),
+                std::string(kImporterPlatform), std::string(ArtifactFormatName(role.manifestKind)),
+                texOutputPath);
+            if (texArtifactResult.IsErr()) {
+                return Result<SidecarOutputResult>::Err(
+                    texArtifactResult.GetError(), std::string(texArtifactResult.GetMessage()));
+            }
+            auto texArtifactId = std::move(texArtifactResult).Unwrap();
+
+            SidecarWritePlan texPlan;
+            texPlan.finalPath = texOutputPath;
+            texPlan.tempPath = texOutputPath;
+            texPlan.tempPath += ".tmp";
+            texPlan.bytes = std::move(texBytes);
+            result.plans.push_back(std::move(texPlan));
+
+            result.assetInfos.push_back(ProducedAssetInfo{role.manifestKind, slot, texOutputPath,
+                                                          textureAssetId, texArtifactId});
+        }
+
+        duct::resource::MaterialResource matResource(
+            baseColorFactor, matSlot.metallicFactor, matSlot.roughnessFactor, matSlot.normalScale,
+            duct::math::float3{matSlot.emissiveFactor[0], matSlot.emissiveFactor[1],
+                               matSlot.emissiveFactor[2]},
+            std::move(slots));
 
         auto matWriteResult = duct::resource::WriteMaterialToBytes(matResource);
         if (matWriteResult.IsErr()) {
@@ -394,8 +526,7 @@ auto MakeManifestOutputPath(const std::filesystem::path& meshOutputPath) -> std:
     return parent / (stem + ".ductmanifest");
 }
 
-auto BuildImportManifest(duct::core::AssetId meshAssetId,
-                         duct::core::ArtifactId meshArtifactId,
+auto BuildImportManifest(duct::core::AssetId meshAssetId, duct::core::ArtifactId meshArtifactId,
                          const std::vector<ProducedAssetInfo>& sidecarInfos,
                          const std::filesystem::path& outputMeshPath,
                          const std::filesystem::path& manifestOutputPath)
@@ -487,7 +618,7 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
         entry.kind = info.kind;
         entry.slot = info.slot;
 
-        if (info.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+        if (FindTextureRole(info.kind) != nullptr) {
             entry.typeName = std::string(
                 duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
         } else if (info.kind == duct::resource::ManifestAssetKind::Material) {
@@ -502,25 +633,22 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId,
         manifest.assets.push_back(std::move(entry));
     }
 
-    std::unordered_map<std::uint32_t, duct::core::AssetId> albedoTextureBySlot;
-    albedoTextureBySlot.reserve(manifest.assets.size());
-    for (const auto& entry : manifest.assets) {
-        if (entry.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
-            albedoTextureBySlot.emplace(entry.slot, entry.assetId);
-        }
-    }
-
     for (const auto& matEntry : manifest.assets) {
         if (matEntry.kind != duct::resource::ManifestAssetKind::Material) {
             continue;
         }
-        const auto textureIt = albedoTextureBySlot.find(matEntry.slot);
-        if (textureIt != albedoTextureBySlot.end()) {
-            ManifestDependency dep;
-            dep.fromAssetId = matEntry.assetId;
-            dep.toAssetId = textureIt->second;
-            dep.usage = duct::resource::ManifestDependencyUsage::Albedo;
-            manifest.dependencies.push_back(dep);
+        for (const auto& role : kTextureRoles) {
+            for (const auto& textureEntry : manifest.assets) {
+                if (textureEntry.kind != role.manifestKind || textureEntry.slot != matEntry.slot) {
+                    continue;
+                }
+                ManifestDependency dep;
+                dep.fromAssetId = matEntry.assetId;
+                dep.toAssetId = textureEntry.assetId;
+                dep.usage = role.dependencyUsage;
+                manifest.dependencies.push_back(dep);
+                break;
+            }
         }
     }
 

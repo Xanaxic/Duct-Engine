@@ -18,6 +18,23 @@ namespace {
            ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'));
 }
 
+[[nodiscard]] auto ExpectedTextureKindForUsage(ManifestDependencyUsage usage)
+    -> Result<ManifestAssetKind> {
+    switch (usage) {
+    case ManifestDependencyUsage::Albedo:
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::AlbedoTexture);
+    case ManifestDependencyUsage::Normal:
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::NormalTexture);
+    case ManifestDependencyUsage::MetallicRoughness:
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::MetallicRoughnessTexture);
+    case ManifestDependencyUsage::Emissive:
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::EmissiveTexture);
+    case ManifestDependencyUsage::Unknown:
+    default:
+        return Result<ManifestAssetKind>::Err(ErrorCode::InvalidData, "unsupported usage");
+    }
+}
+
 } // namespace
 
 auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
@@ -163,14 +180,17 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
                                      depPrefix + "self-referencing dependency");
         }
 
-        if (dep.usage != ManifestDependencyUsage::Albedo) {
-            return Result<void>::Err(ErrorCode::InvalidData, depPrefix + "unsupported usage");
-        }
-
         const auto& fromEntry = *fromIt->second;
         const auto& toEntry = *toIt->second;
-        if (fromEntry.kind != ManifestAssetKind::Material ||
-            toEntry.kind != ManifestAssetKind::AlbedoTexture) {
+        auto expectedTextureKindResult = ExpectedTextureKindForUsage(dep.usage);
+        if (expectedTextureKindResult.IsErr()) {
+            return Result<void>::Err(expectedTextureKindResult.GetError(),
+                                     depPrefix +
+                                         std::string(expectedTextureKindResult.GetMessage()));
+        }
+        const auto expectedTextureKind = std::move(expectedTextureKindResult).Unwrap();
+
+        if (fromEntry.kind != ManifestAssetKind::Material || toEntry.kind != expectedTextureKind) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      depPrefix + "invalid dependency shape");
         }

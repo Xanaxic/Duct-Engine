@@ -8,8 +8,6 @@
 
 #include <cstdint>
 
-#include <cstdio>
-
 #include <cstring>
 
 #include <filesystem>
@@ -574,7 +572,10 @@ void WriteMaterialTestGltfWithBin(const std::filesystem::path& path) {
         R"("nodes":[{"mesh":0}],"materials":[{"name":"TestMat",)"
         R"("pbrMetallicRoughness":{"baseColorFactor":[0.8,0.2,0.3,1.0],)"
         R"("metallicFactor":0.5,"roughnessFactor":0.3},)"
+        R"("normalTexture":{"index":0,"scale":1.5},)"
+        R"("emissiveFactor":[0.1,0.2,0.3],)"
         R"("alphaMode":"BLEND","alphaCutoff":0.7,"doubleSided":true}],)"
+        R"("textures":[{"source":0}],"images":[{"uri":"normal.bmp"}],)"
         R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],)"
         R"("buffers":[{"uri":"material_test.bin","byteLength":42}],)"
         R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
@@ -606,6 +607,10 @@ void TestImportMaterialMetadata() {
     EXPECT_TRUE(NearlyEqual(mat.baseColorFactor[3], 1.0f));
     EXPECT_TRUE(NearlyEqual(mat.metallicFactor, 0.5f));
     EXPECT_TRUE(NearlyEqual(mat.roughnessFactor, 0.3f));
+    EXPECT_TRUE(NearlyEqual(mat.normalScale, 1.5f));
+    EXPECT_TRUE(NearlyEqual(mat.emissiveFactor[0], 0.1f));
+    EXPECT_TRUE(NearlyEqual(mat.emissiveFactor[1], 0.2f));
+    EXPECT_TRUE(NearlyEqual(mat.emissiveFactor[2], 0.3f));
     EXPECT_TRUE(mat.alphaMode == "BLEND");
     EXPECT_TRUE(NearlyEqual(mat.alphaCutoff, 0.7f));
     EXPECT_TRUE(mat.doubleSided == true);
@@ -633,15 +638,48 @@ void TestImportNullPath() {
 } // namespace
 
 TEST(MeshImportAssimpIntegration, ImportsSupportedGltfShapes) {
-    TestImportGlbTriangle();
-    TestImportGltfTriangle();
-    TestImportMultipleSourceMeshes();
-    TestImportDuplicateNodeBakesTransform();
-    TestImportRotatedScaledNodeBakesTransform();
-    TestImportAnimationRejected();
-    TestImportBonesRejected();
-    TestImportMorphTargetsRejected();
-    TestImportNullPath();
-    TestImportMaterialMetadata();
-    TestImportMaterialFreeScene();
+    {
+        SCOPED_TRACE("TestImportGlbTriangle");
+        TestImportGlbTriangle();
+    }
+    {
+        SCOPED_TRACE("TestImportGltfTriangle");
+        TestImportGltfTriangle();
+    }
+    {
+        SCOPED_TRACE("TestImportMultipleSourceMeshes");
+        TestImportMultipleSourceMeshes();
+    }
+    {
+        SCOPED_TRACE("TestImportDuplicateNodeBakesTransform");
+        TestImportDuplicateNodeBakesTransform();
+    }
+    {
+        SCOPED_TRACE("TestImportRotatedScaledNodeBakesTransform");
+        TestImportRotatedScaledNodeBakesTransform();
+    }
+    {
+        SCOPED_TRACE("TestImportAnimationRejected");
+        TestImportAnimationRejected();
+    }
+    {
+        SCOPED_TRACE("TestImportBonesRejected");
+        TestImportBonesRejected();
+    }
+    {
+        SCOPED_TRACE("TestImportMorphTargetsRejected");
+        TestImportMorphTargetsRejected();
+    }
+    {
+        SCOPED_TRACE("TestImportNullPath");
+        TestImportNullPath();
+    }
+    {
+        SCOPED_TRACE("TestImportMaterialMetadata");
+        TestImportMaterialMetadata();
+    }
+    {
+        SCOPED_TRACE("TestImportMaterialFreeScene");
+        TestImportMaterialFreeScene();
+    }
 }

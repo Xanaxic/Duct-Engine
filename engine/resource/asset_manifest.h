@@ -1,8 +1,8 @@
 #pragma once
 
-#include "engine/core/identity/asset_id.h"
-#include "engine/core/identity/artifact_id.h"
 #include "engine/core/error/result.h"
+#include "engine/core/identity/artifact_id.h"
+#include "engine/core/identity/asset_id.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -17,11 +17,17 @@ enum class ManifestAssetKind : std::uint8_t {
     Mesh,
     Material,
     AlbedoTexture,
+    NormalTexture,
+    MetallicRoughnessTexture,
+    EmissiveTexture,
 };
 
 enum class ManifestDependencyUsage : std::uint8_t {
     Unknown = 0,
     Albedo,
+    Normal,
+    MetallicRoughness,
+    Emissive,
 };
 
 [[nodiscard]] auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind>;

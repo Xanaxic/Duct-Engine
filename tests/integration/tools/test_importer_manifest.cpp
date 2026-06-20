@@ -294,6 +294,32 @@ void WriteMinimalGlbWithTexture(const std::filesystem::path& path, const std::st
     WriteGlb(path, json, MakeTriangleBin());
 }
 
+void WriteMinimalGlbWithFourTextureRoles(const std::filesystem::path& path) {
+    std::string json;
+    json += R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)";
+    json += R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":)";
+    json += R"({"POSITION":0},"indices":1,"material":0}]}],)";
+    json += R"("materials":[{"pbrMetallicRoughness":{)";
+    json += R"("baseColorFactor":[0.25,0.5,0.75,1.0],)";
+    json += R"("baseColorTexture":{"index":0},)";
+    json += R"("metallicRoughnessTexture":{"index":2},)";
+    json += R"("metallicFactor":0.3,"roughnessFactor":0.7},)";
+    json += R"("normalTexture":{"index":1,"scale":1.5},)";
+    json += R"("emissiveTexture":{"index":3},)";
+    json += R"("emissiveFactor":[0.1,0.2,0.3]}],)";
+    json += R"("textures":[{"source":0},{"source":1},{"source":2},{"source":3}],)";
+    json += R"("images":[{"uri":"albedo.bmp"},{"uri":"normal.bmp"},)";
+    json += R"({"uri":"metallic_roughness.bmp"},{"uri":"emissive.bmp"}],)";
+    json += R"("accessors":)";
+    json += R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)";
+    json += R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],)";
+    json += R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)";
+    json += R"({"buffer":0,"byteOffset":36,"byteLength":12}],)";
+    json += R"("buffers":[{"byteLength":48}]})";
+
+    WriteGlb(path, json, MakeTriangleBin());
+}
+
 void WriteMinimalGlbNoTexture(const std::filesystem::path& path,
                               const std::array<float, 4>& baseColorFactor) {
     std::string json;
@@ -355,7 +381,7 @@ static void TestI1_ImporterProducesManifest() {
 
     // All four output files must exist.
     EXPECT_TRUE(std::filesystem::exists(meshPath));
-    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
+    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
     auto manifestPath = ManifestPathForMesh(meshPath);
     EXPECT_TRUE(std::filesystem::exists(texPath));
@@ -867,7 +893,7 @@ static void TestI12_ForceOverwritesManifest() {
         f << "junk_mesh";
     }
     {
-        auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
+        auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
         std::ofstream f(texPath);
         f << "junk_tex";
     }
@@ -903,7 +929,7 @@ static void TestI12_ForceOverwritesManifest() {
         EXPECT_TRUE(result.IsOk());
     }
     {
-        auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
+        auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
         auto bytes = ReadBinaryFile(texPath);
         auto result =
             duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
@@ -950,7 +976,7 @@ static void TestI13_ExistingManifestRejectedWithoutForce() {
 
     // No output files should exist
     EXPECT_TRUE(!std::filesystem::exists(meshPath));
-    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
+    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
     EXPECT_TRUE(!std::filesystem::exists(texPath));
     EXPECT_TRUE(!std::filesystem::exists(matPath));
@@ -1085,6 +1111,77 @@ static void TestI15_TextureArtifactChangesWhenTextureSourceChanges() {
     EXPECT_TRUE(secondMaterialArtifactId == firstMaterialArtifactId);
 }
 
+static void TestI16_FourTextureRolesAppearInManifest() {
+    auto tempDir = CreateTempDir();
+    ASSERT_TRUE(tempDir.has_value());
+    auto root = tempDir->Path();
+    auto glbPath = root / "test.glb";
+    auto meshPath = root / "test.ductmesh";
+
+    WriteMinimalBmp(root / "albedo.bmp", 2, 2, 100, 200, 50);
+    WriteMinimalBmp(root / "normal.bmp", 2, 2, 128, 128, 255);
+    WriteMinimalBmp(root / "metallic_roughness.bmp", 2, 2, 30, 180, 220);
+    WriteMinimalBmp(root / "emissive.bmp", 2, 2, 240, 40, 20);
+    WriteMinimalGlbWithFourTextureRoles(glbPath);
+
+    const int exitCode = RunImporter(glbPath, meshPath);
+    EXPECT_TRUE(exitCode == 0);
+
+    auto manifestBytes = ReadBinaryFile(ManifestPathForMesh(meshPath));
+    auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(manifestBytes);
+    ASSERT_TRUE(parseResult.IsOk());
+    auto manifest = std::move(parseResult).Unwrap();
+
+    struct RoleCase {
+        duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
+        duct::resource::ManifestDependencyUsage usage =
+            duct::resource::ManifestDependencyUsage::Unknown;
+        const char* path = "";
+    };
+    const std::array roles{
+        RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture,
+                 duct::resource::ManifestDependencyUsage::Albedo, "test_0_albedo.ducttexture"},
+        RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
+                 duct::resource::ManifestDependencyUsage::Normal, "test_0_normal.ducttexture"},
+        RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
+                 duct::resource::ManifestDependencyUsage::MetallicRoughness,
+                 "test_0_metallic_roughness.ducttexture"},
+        RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture,
+                 duct::resource::ManifestDependencyUsage::Emissive, "test_0_emissive.ducttexture"},
+    };
+
+    duct::core::AssetId materialId{};
+    for (const auto& entry : manifest.assets) {
+        if (entry.kind == duct::resource::ManifestAssetKind::Material && entry.slot == 0) {
+            materialId = entry.assetId;
+            break;
+        }
+    }
+    ASSERT_TRUE(!materialId.IsNull());
+
+    for (const auto& role : roles) {
+        duct::core::AssetId textureId{};
+        for (const auto& entry : manifest.assets) {
+            if (entry.kind == role.kind && entry.slot == 0) {
+                textureId = entry.assetId;
+                EXPECT_TRUE(entry.path == role.path);
+                break;
+            }
+        }
+        ASSERT_TRUE(!textureId.IsNull());
+
+        bool foundDependency = false;
+        for (const auto& dependency : manifest.dependencies) {
+            if (dependency.fromAssetId == materialId && dependency.toAssetId == textureId) {
+                EXPECT_TRUE(dependency.usage == role.usage);
+                foundDependency = true;
+                break;
+            }
+        }
+        EXPECT_TRUE(foundDependency);
+    }
+}
+
 } // namespace
 
 TEST(ImporterManifestIntegration, RunsAllCases) {
@@ -1108,4 +1205,5 @@ TEST(ImporterManifestIntegration, RunsAllCases) {
     TestI13_ExistingManifestRejectedWithoutForce();
     TestI14_EmptyDependenciesWhenNoMaterials();
     TestI15_TextureArtifactChangesWhenTextureSourceChanges();
+    TestI16_FourTextureRolesAppearInManifest();
 }

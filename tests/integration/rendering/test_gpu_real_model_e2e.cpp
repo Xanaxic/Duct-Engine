@@ -20,6 +20,7 @@
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
 #include "engine/core/error/result.h"
+#include "engine/core/hash/sha256.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
@@ -44,7 +45,9 @@
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/camera_view.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/light.h"
@@ -52,8 +55,10 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/systems/compute_world_transforms.h"
-#include "tools/asset_importer/mesh_import.h"
 #include "tests/shared/scene/transform_dirty_test_helpers.h"
+#include "tools/asset_database/asset_database.h"
+#include "tools/asset_importer/material_asset_output.h"
+#include "tools/asset_importer/mesh_import.h"
 
 #include <gtest/gtest.h>
 
@@ -275,6 +280,28 @@ void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::b
     EXPECT_TRUE(file.good());
 }
 
+auto FindProducedAssetInfo(const std::vector<duct::asset_importer::ProducedAssetInfo>& infos,
+                           duct::resource::ManifestAssetKind kind, std::uint32_t slot)
+    -> const duct::asset_importer::ProducedAssetInfo* {
+    const auto it = std::find_if(infos.begin(), infos.end(), [kind, slot](const auto& info) {
+        return info.kind == kind && info.slot == slot;
+    });
+    return it == infos.end() ? nullptr : &*it;
+}
+
+template <typename ResourceT>
+auto LoadRegisteredAsset(const duct::resource::AssetRegistry& assetRegistry,
+                         duct::resource::ResourceRegistry& resourceRegistry,
+                         duct::core::AssetId assetId)
+    -> duct::Result<duct::resource::ResourceHandle<ResourceT>> {
+    auto pathResult = assetRegistry.GetPath(assetId);
+    if (pathResult.IsErr()) {
+        return duct::Result<duct::resource::ResourceHandle<ResourceT>>::Err(
+            pathResult.GetError(), std::string(pathResult.GetMessage()));
+    }
+    return resourceRegistry.Load<ResourceT>(pathResult.Unwrap());
+}
+
 // Resolve the fetched DamagedHelmet.glb; empty path if assets were not fetched.
 auto FindSampleModel() -> std::filesystem::path {
     const std::filesystem::path baseDir{DUCT_GLTF_SAMPLE_ASSETS_DIR};
@@ -313,8 +340,8 @@ auto ReadBinaryFileBytes(const std::filesystem::path& path)
 }
 
 auto LoadSceneShader(duct::rhi::RHIDevice& device, const char* filename,
-                     duct::rhi::ShaderStage stage,
-                     const char* debugName) -> duct::Result<duct::rhi::ShaderHandle> {
+                     duct::rhi::ShaderStage stage, const char* debugName)
+    -> duct::Result<duct::rhi::ShaderHandle> {
     const std::filesystem::path shaderDir{DUCT_SHADER_DIR};
     if (shaderDir.empty()) {
         return duct::Result<duct::rhi::ShaderHandle>::Err(
@@ -323,8 +350,8 @@ auto LoadSceneShader(duct::rhi::RHIDevice& device, const char* filename,
 
     auto spirvResult = ReadBinaryFileBytes(shaderDir / "scene_renderer" / filename);
     if (spirvResult.IsErr()) {
-        return duct::Result<duct::rhi::ShaderHandle>::Err(
-            spirvResult.GetError(), std::string(spirvResult.GetMessage()));
+        return duct::Result<duct::rhi::ShaderHandle>::Err(spirvResult.GetError(),
+                                                          std::string(spirvResult.GetMessage()));
     }
 
     auto spirv = std::move(spirvResult).Unwrap();
@@ -360,8 +387,7 @@ auto ReadEnvInt(const char* name, int defaultValue, int minValue, int maxValue) 
     char* end = nullptr;
     const long parsed = std::strtol(raw.c_str(), &end, 10);
     if (end == raw.c_str() || *end != '\0' || parsed < minValue || parsed > maxValue) {
-        std::printf("[WARN] Ignoring invalid %s=%s; using %d.\n", name, raw.c_str(),
-                    defaultValue);
+        std::printf("[WARN] Ignoring invalid %s=%s; using %d.\n", name, raw.c_str(), defaultValue);
         return defaultValue;
     }
     return static_cast<int>(parsed);
@@ -438,15 +464,13 @@ struct SceneSwapchainRenderResources {
 
 auto PrefixError(std::string_view step, const duct::Result<void>& result) -> duct::Result<void> {
     return duct::Result<void>::Err(result.GetError(),
-                                   std::string(step) + ": " +
-                                       std::string(result.GetMessage()));
+                                   std::string(step) + ": " + std::string(result.GetMessage()));
 }
 
 template <typename T>
 auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::Result<void> {
     return duct::Result<void>::Err(result.GetError(),
-                                   std::string(step) + ": " +
-                                       std::string(result.GetMessage()));
+                                   std::string(step) + ": " + std::string(result.GetMessage()));
 }
 
 auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
@@ -472,23 +496,20 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     auto vertResult = LoadSceneShader(device, "scene.vert.spv", duct::rhi::ShaderStage::Vertex,
                                       "real_model_scene_vert");
     if (vertResult.IsErr()) {
-        return duct::Result<void>::Err(vertResult.GetError(),
-                                       std::string(vertResult.GetMessage()));
+        return duct::Result<void>::Err(vertResult.GetError(), std::string(vertResult.GetMessage()));
     }
     resources.vertShader = vertResult.Unwrap();
 
     auto fragResult = LoadSceneShader(device, "scene.frag.spv", duct::rhi::ShaderStage::Fragment,
                                       "real_model_scene_frag");
     if (fragResult.IsErr()) {
-        return duct::Result<void>::Err(fragResult.GetError(),
-                                       std::string(fragResult.GetMessage()));
+        return duct::Result<void>::Err(fragResult.GetError(), std::string(fragResult.GetMessage()));
     }
     resources.fragShader = fragResult.Unwrap();
 
     {
         std::array<duct::rhi::BindGroupLayoutEntry, 1> bindings{{
-            {0,
-             duct::rhi::BindingType::UniformBuffer,
+            {0, duct::rhi::BindingType::UniformBuffer,
              duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment},
         }};
         duct::rhi::BindGroupLayoutDesc desc;
@@ -505,14 +526,10 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     {
         std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
             {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
-            {1, duct::rhi::BindingType::CombinedImageSampler,
-             duct::rhi::ShaderStageMask::Fragment},
-            {2, duct::rhi::BindingType::CombinedImageSampler,
-             duct::rhi::ShaderStageMask::Fragment},
-            {3, duct::rhi::BindingType::CombinedImageSampler,
-             duct::rhi::ShaderStageMask::Fragment},
-            {4, duct::rhi::BindingType::CombinedImageSampler,
-             duct::rhi::ShaderStageMask::Fragment},
+            {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+            {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+            {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+            {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
         }};
         duct::rhi::BindGroupLayoutDesc desc;
         desc.bindings = bindings;
@@ -548,11 +565,12 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
             .bindGroup = resources.frameBindGroup,
             .binding = 0,
             .type = duct::rhi::BindingType::UniformBuffer,
-            .buffer = duct::rhi::BufferBinding{
-                .buffer = resources.frameUBO,
-                .offset = 0,
-                .range = sizeof(duct::scene_renderer::SceneFrameUniforms),
-            },
+            .buffer =
+                duct::rhi::BufferBinding{
+                    .buffer = resources.frameUBO,
+                    .offset = 0,
+                    .range = sizeof(duct::scene_renderer::SceneFrameUniforms),
+                },
         },
     }};
     auto updateResult = device.UpdateBindGroup(writes);
@@ -654,12 +672,10 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return PrefixError("BeginFrame", beginResult);
     }
 
-    auto abortWith = [&device](std::string_view step,
-                               auto& result) -> duct::Result<void> {
+    auto abortWith = [&device](std::string_view step, auto& result) -> duct::Result<void> {
         device.AbortFrame();
         return duct::Result<void>::Err(result.GetError(),
-                                       std::string(step) + ": " +
-                                           std::string(result.GetMessage()));
+                                       std::string(step) + ": " + std::string(result.GetMessage()));
     };
 
     auto commandListResult = device.BeginCommandList();
@@ -698,8 +714,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         (void)commandList->End();
         device.AbortFrame();
         return duct::Result<void>::Err(result.GetError(),
-                                       std::string(step) + ": " +
-                                           std::string(result.GetMessage()));
+                                       std::string(step) + ": " + std::string(result.GetMessage()));
     };
 
     auto pipelineSet = commandList->SetPipeline(resources.pipeline);
@@ -749,9 +764,8 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         }
 
         auto modelBytes = std::as_bytes(std::span{&draw.model, 1});
-        auto pushResult = commandList->PushConstants(resources.pipelineLayout,
-                                                     duct::rhi::ShaderStageMask::Vertex, 0,
-                                                     modelBytes);
+        auto pushResult = commandList->PushConstants(
+            resources.pipelineLayout, duct::rhi::ShaderStageMask::Vertex, 0, modelBytes);
         if (pushResult.IsErr()) {
             return failInPass("PushConstants(model)", pushResult);
         }
@@ -838,10 +852,20 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
 void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
                              duct::gpu::GPUResourceBridge& bridge,
                              const std::filesystem::path& modelPath) {
-    std::printf("[TEST] Importing real model: %s\n", modelPath.string().c_str());
+    auto tempDir = CreateTempDir();
+    auto sourceBytesResult = ReadBinaryFileBytes(modelPath);
+    ASSERT_TRUE(sourceBytesResult.IsOk()) << sourceBytesResult.GetMessage();
+    auto sourceBytes = std::move(sourceBytesResult).Unwrap();
+    const auto sourceContentHash =
+        duct::core::Sha256(std::span<const std::byte>{sourceBytes.data(), sourceBytes.size()});
+
+    const auto sourcePath = tempDir / "DamagedHelmet.glb";
+    WriteBinaryFile(sourcePath, sourceBytes);
+
+    std::printf("[TEST] Importing real model: %s\n", sourcePath.string().c_str());
 
     // 1. Import the glTF in-process through the asset importer core.
-    auto importResult = duct::asset_importer::ImportMesh(modelPath);
+    auto importResult = duct::asset_importer::ImportMesh(sourcePath);
     ASSERT_TRUE(importResult.IsOk()) << importResult.GetMessage();
     auto importData = std::move(importResult).Unwrap();
 
@@ -858,30 +882,156 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     EXPECT_GE(importData.subMeshCount, 1u);
     EXPECT_GE(importData.mesh.GetSubMeshes().size(), 1u);
 
-    // 2. Round-trip through .ductmesh: serialize, write, mount, reload.
-    auto tempDir = CreateTempDir();
-    const std::string filename = "damaged_helmet.ductmesh";
+    // 2. Build the importer outputs exactly as the CLI does: mesh sidecar, texture/material
+    // sidecars, then an asset manifest that runtime resource resolution can mount.
+    const auto meshOutputPath = tempDir / "damaged_helmet.ductmesh";
 
     auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
     ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
-    WriteBinaryFile(tempDir / filename, std::move(writeResult).Unwrap());
+    WriteBinaryFile(meshOutputPath, std::move(writeResult).Unwrap());
+
+    auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
+    ASSERT_TRUE(assetDatabaseResult.IsOk()) << assetDatabaseResult.GetMessage();
+    auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
+
+    auto meshAssetIdResult = assetDatabase.FindOrCreateAsset(
+        sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName()),
+        meshOutputPath);
+    ASSERT_TRUE(meshAssetIdResult.IsOk()) << meshAssetIdResult.GetMessage();
+    const auto meshAssetId = meshAssetIdResult.Unwrap();
+
+    auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
+        importData, sourcePath, meshOutputPath, sourceContentHash,
+        duct::asset_importer::kDefaultImporterProfile, assetDatabase);
+    ASSERT_TRUE(sidecarResult.IsOk()) << sidecarResult.GetMessage();
+    auto sidecarData = std::move(sidecarResult).Unwrap();
+
+    for (const auto& warning : sidecarData.warnings) {
+        std::printf("[INFO] Sidecar warning: %s\n", warning.c_str());
+    }
+    for (const auto& plan : sidecarData.plans) {
+        WriteBinaryFile(plan.finalPath, plan.bytes);
+    }
+
+    auto meshArtifactResult = assetDatabase.RecordArtifact(
+        meshAssetId, sourceContentHash, std::string(duct::asset_importer::kDefaultImporterProfile),
+        std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v1", meshOutputPath);
+    ASSERT_TRUE(meshArtifactResult.IsOk()) << meshArtifactResult.GetMessage();
+    const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
+
+    const auto manifestPath = duct::asset_importer::MakeManifestOutputPath(meshOutputPath);
+    auto manifestResult = duct::asset_importer::BuildImportManifest(
+        meshAssetId, meshArtifactId, sidecarData.assetInfos, meshOutputPath, manifestPath);
+    ASSERT_TRUE(manifestResult.IsOk()) << manifestResult.GetMessage();
+    auto manifest = std::move(manifestResult).Unwrap();
+
+    const auto* materialInfo = FindProducedAssetInfo(
+        sidecarData.assetInfos, duct::resource::ManifestAssetKind::Material, 0);
+    const auto* albedoInfo = FindProducedAssetInfo(
+        sidecarData.assetInfos, duct::resource::ManifestAssetKind::AlbedoTexture, 0);
+    const auto* normalInfo = FindProducedAssetInfo(
+        sidecarData.assetInfos, duct::resource::ManifestAssetKind::NormalTexture, 0);
+    const auto* mrInfo = FindProducedAssetInfo(
+        sidecarData.assetInfos, duct::resource::ManifestAssetKind::MetallicRoughnessTexture, 0);
+    const auto* emissiveInfo = FindProducedAssetInfo(
+        sidecarData.assetInfos, duct::resource::ManifestAssetKind::EmissiveTexture, 0);
+
+    ASSERT_NE(materialInfo, nullptr);
+    ASSERT_NE(albedoInfo, nullptr);
+    ASSERT_NE(normalInfo, nullptr);
+    ASSERT_NE(mrInfo, nullptr);
+    ASSERT_NE(emissiveInfo, nullptr);
+
+    const auto textureInfoCount = static_cast<std::size_t>(std::count_if(
+        sidecarData.assetInfos.begin(), sidecarData.assetInfos.end(), [](const auto& info) {
+            return info.kind == duct::resource::ManifestAssetKind::AlbedoTexture ||
+                   info.kind == duct::resource::ManifestAssetKind::NormalTexture ||
+                   info.kind == duct::resource::ManifestAssetKind::MetallicRoughnessTexture ||
+                   info.kind == duct::resource::ManifestAssetKind::EmissiveTexture;
+        }));
+    EXPECT_EQ(textureInfoCount, 4u);
+    EXPECT_EQ(manifest.dependencies.size(), 4u);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mount;
-    mount.virtualRoot = "/sample/";
+    mount.virtualRoot = "/sample";
     mount.physicalRoot = tempDir;
     auto mountResult = vfs.Mount(mount);
     ASSERT_TRUE(mountResult.IsOk()) << mountResult.GetMessage();
 
     duct::resource::ResourceRegistry registry(vfs);
-    const std::string vfsPath = "/sample/" + filename;
-    auto loadResult = registry.Load<duct::resource::MeshResource>(vfsPath);
+    duct::resource::AssetRegistry assetRegistry;
+    duct::resource::ManifestMountDesc manifestMount;
+    manifestMount.virtualRoot = "/sample";
+    auto manifestMountResult =
+        duct::resource::MountAssetManifest(manifest, assetRegistry, manifestMount);
+    ASSERT_TRUE(manifestMountResult.IsOk()) << manifestMountResult.GetMessage();
+    auto mountedManifest = std::move(manifestMountResult).Unwrap();
+    EXPECT_TRUE(mountedManifest.rootMeshAssetId == meshAssetId);
+    EXPECT_EQ(mountedManifest.assets.size(), manifest.assets.size());
+
+    auto loadResult =
+        LoadRegisteredAsset<duct::resource::MeshResource>(assetRegistry, registry, meshAssetId);
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
     auto handle = std::move(loadResult).Unwrap();
 
     auto getResult = registry.Get<duct::resource::MeshResource>(handle);
     ASSERT_TRUE(getResult.IsOk());
     auto& loadedMesh = std::move(getResult).Unwrap().get();
+
+    auto verifyTexture = [&](const duct::asset_importer::ProducedAssetInfo* info,
+                             duct::resource::TextureFormat expectedFormat,
+                             std::string_view filenameSuffix) -> bool {
+        if (info == nullptr) {
+            ADD_FAILURE() << "missing texture info";
+            return false;
+        }
+        const auto filenameText = info->outputPath.filename().generic_string();
+        if (filenameText.find(filenameSuffix) == std::string::npos) {
+            ADD_FAILURE() << "texture output path missing suffix: " << filenameText;
+            return false;
+        }
+        auto textureLoad = LoadRegisteredAsset<duct::resource::TextureResource>(
+            assetRegistry, registry, info->assetId);
+        if (textureLoad.IsErr()) {
+            ADD_FAILURE() << textureLoad.GetMessage();
+            return false;
+        }
+        auto textureGet =
+            registry.Get<duct::resource::TextureResource>(std::move(textureLoad).Unwrap());
+        if (textureGet.IsErr()) {
+            ADD_FAILURE() << textureGet.GetMessage();
+            return false;
+        }
+        const auto& texture = textureGet.Unwrap().get();
+        EXPECT_EQ(texture.GetFormat(), expectedFormat);
+        EXPECT_GT(texture.GetWidth(), 0u);
+        EXPECT_GT(texture.GetHeight(), 0u);
+        EXPECT_GT(texture.GetByteSize(), 0u);
+        return true;
+    };
+
+    ASSERT_TRUE(verifyTexture(albedoInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                              "_albedo.ducttexture"));
+    ASSERT_TRUE(verifyTexture(emissiveInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                              "_emissive.ducttexture"));
+    ASSERT_TRUE(verifyTexture(normalInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                              "_normal.ducttexture"));
+    ASSERT_TRUE(verifyTexture(mrInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                              "_metallic_roughness.ducttexture"));
+
+    auto materialLoad = LoadRegisteredAsset<duct::resource::MaterialResource>(
+        assetRegistry, registry, materialInfo->assetId);
+    ASSERT_TRUE(materialLoad.IsOk()) << materialLoad.GetMessage();
+    auto materialGet =
+        registry.Get<duct::resource::MaterialResource>(std::move(materialLoad).Unwrap());
+    ASSERT_TRUE(materialGet.IsOk()) << materialGet.GetMessage();
+    const auto& loadedMaterial = materialGet.Unwrap().get();
+    EXPECT_TRUE(loadedMaterial.GetAlbedoMap().assetId == albedoInfo->assetId);
+    EXPECT_TRUE(loadedMaterial.GetNormalMap().assetId == normalInfo->assetId);
+    EXPECT_TRUE(loadedMaterial.GetMetallicRoughnessMap().assetId == mrInfo->assetId);
+    EXPECT_TRUE(loadedMaterial.GetEmissiveMap().assetId == emissiveInfo->assetId);
 
     // Round-trip preserves geometry exactly.
     EXPECT_EQ(loadedMesh.GetVertexCount(), importedVerts);
@@ -901,14 +1051,6 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
                 static_cast<double>(boundsCenter.z), static_cast<double>(boundsRadius),
                 static_cast<double>(cameraDistance));
 
-    // 3. Register the asset and build a minimal scene around it.
-    duct::resource::AssetRegistry assetRegistry;
-    const duct::core::AssetId assetId{1, 0};
-    auto regResult = assetRegistry.RegisterAsset(
-        assetId, vfsPath,
-        duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeHash());
-    EXPECT_TRUE(regResult.IsOk());
-
     duct::ecs::World world;
 
     auto renderableEntity = world.CreateEntity();
@@ -923,7 +1065,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
         EXPECT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(renderableEntity, ltw).IsOk());
 
         duct::scene::MeshRenderer meshRenderer;
-        meshRenderer.meshRef.assetId = assetId;
+        meshRenderer.meshRef.assetId = meshAssetId;
+        meshRenderer.materialRef.assetId = materialInfo->assetId;
         meshRenderer.visible = true;
         EXPECT_TRUE(
             world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer).IsOk());
@@ -977,7 +1120,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     ASSERT_TRUE(renderResourcesResult.IsOk()) << renderResourcesResult.GetMessage();
 
     duct::scene_renderer::GpuMaterialCache materialCache(device, bridge,
-                                                        renderResources.materialBindGroupLayout);
+                                                         renderResources.materialBindGroupLayout);
     duct::scene_renderer::SceneRenderer sceneRenderer(world, registry, assetRegistry, meshCache,
                                                       textureCache, materialCache);
 
@@ -988,13 +1131,21 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     const auto& drawCommands = sceneRenderer.GetDrawCommands();
     EXPECT_FALSE(drawCommands.empty());
     EXPECT_EQ(drawCommands.size(), loadedMesh.GetSubMeshes().size());
+    EXPECT_EQ(materialCache.GetResidentCount(), 1u);
+    EXPECT_GT(materialCache.GetResidentBytes(), 0u);
+    EXPECT_EQ(textureCache.GetResidentCount(), 4u);
+    EXPECT_GT(textureCache.GetResidentBytes(), 0u);
 
     std::uint32_t drawnIndices = 0;
     for (const auto& cmd : drawCommands) {
         EXPECT_TRUE(cmd.vertexBuffer.IsValid());
         EXPECT_TRUE(cmd.indexBuffer.IsValid());
+        EXPECT_TRUE(cmd.materialBindGroup.IsValid());
         EXPECT_GT(cmd.indexCount, 0u);
         EXPECT_EQ(cmd.indexCount % 3u, 0u);
+        EXPECT_FLOAT_EQ(cmd.metallicFactor, loadedMaterial.GetMetallicFactor());
+        EXPECT_FLOAT_EQ(cmd.roughnessFactor, loadedMaterial.GetRoughnessFactor());
+        EXPECT_FLOAT_EQ(cmd.normalScale, loadedMaterial.GetNormalScale());
         drawnIndices += cmd.indexCount;
     }
     // All loaded indices are accounted for across the generated commands.
@@ -1006,11 +1157,16 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     EXPECT_EQ(metrics.generatedDrawCommandCount, drawCommands.size());
     EXPECT_EQ(metrics.visibleEntityCount, 1u);
     EXPECT_EQ(metrics.culledEntityCount, 0u);
+    EXPECT_EQ(metrics.fallbackMaterialUseCount, 0u);
+    EXPECT_EQ(metrics.missingMaterialFallbackCount, 0u);
+    EXPECT_EQ(metrics.fallbackTextureUseCount, 0u);
     EXPECT_EQ(metrics.hardResourceErrorCount, 0u);
     EXPECT_EQ(metrics.hardGpuErrorCount, 0u);
+    EXPECT_GE(metrics.materialEntryCount, 1u);
+    EXPECT_GT(metrics.materialResidentBytes, 0u);
 
-    auto presentResult = RenderRealModelFrames(platform, device, world, sceneRenderer,
-                                               renderResources);
+    auto presentResult =
+        RenderRealModelFrames(platform, device, world, sceneRenderer, renderResources);
     ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
 
     device.WaitIdle();

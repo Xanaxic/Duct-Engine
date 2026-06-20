@@ -5,10 +5,12 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
+#include <array>
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 using duct::core::AssetId;
@@ -1179,11 +1181,107 @@ TEST(AssetManifest, ManifestDependencyUsageEnumSet) {
 
     EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::Unknown) == 0);
     EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::Albedo) == 1);
+    EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::Normal) == 2);
+    EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::MetallicRoughness) == 3);
+    EXPECT_TRUE(static_cast<std::uint8_t>(ManifestDependencyUsage::Emissive) == 4);
     EXPECT_TRUE(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::Unknown) ==
                 "unknown");
     EXPECT_TRUE(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::Albedo) ==
                 "albedo");
+    EXPECT_TRUE(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::Normal) ==
+                "normal");
+    EXPECT_TRUE(duct::resource::ManifestDependencyUsageName(
+                    ManifestDependencyUsage::MetallicRoughness) == "metallic_roughness");
+    EXPECT_TRUE(duct::resource::ManifestDependencyUsageName(ManifestDependencyUsage::Emissive) ==
+                "emissive");
     EXPECT_TRUE(duct::resource::ParseManifestDependencyUsage("albedo").Unwrap() ==
                 ManifestDependencyUsage::Albedo);
+    EXPECT_TRUE(duct::resource::ParseManifestDependencyUsage("normal").Unwrap() ==
+                ManifestDependencyUsage::Normal);
+    EXPECT_TRUE(duct::resource::ParseManifestDependencyUsage("metallic_roughness").Unwrap() ==
+                ManifestDependencyUsage::MetallicRoughness);
+    EXPECT_TRUE(duct::resource::ParseManifestDependencyUsage("emissive").Unwrap() ==
+                ManifestDependencyUsage::Emissive);
     EXPECT_TRUE(duct::resource::ParseManifestDependencyUsage("unknown").IsErr());
+}
+
+TEST(AssetManifest, TextureRoleKindsResolveToTextureResource) {
+    using duct::resource::ManifestAssetKind;
+
+    const std::array roles{
+        std::pair{ManifestAssetKind::AlbedoTexture, std::string_view{"albedo_texture"}},
+        std::pair{ManifestAssetKind::NormalTexture, std::string_view{"normal_texture"}},
+        std::pair{ManifestAssetKind::MetallicRoughnessTexture,
+                  std::string_view{"metallic_roughness_texture"}},
+        std::pair{ManifestAssetKind::EmissiveTexture, std::string_view{"emissive_texture"}},
+    };
+
+    for (const auto& [kind, name] : roles) {
+        EXPECT_TRUE(duct::resource::ManifestAssetKindName(kind) == name);
+        auto parseResult = duct::resource::ParseManifestAssetKind(name);
+        ASSERT_TRUE(parseResult.IsOk());
+        EXPECT_TRUE(std::move(parseResult).Unwrap() == kind);
+
+        auto typeHashResult = duct::resource::ResolveManifestAssetTypeHash(
+            kind, duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+        ASSERT_TRUE(typeHashResult.IsOk());
+        EXPECT_TRUE(typeHashResult.Unwrap() ==
+                    duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+    }
+}
+
+TEST(AssetManifest, TextureRoleDependenciesValidateExpectedShapes) {
+    using duct::resource::ManifestAssetKind;
+    using duct::resource::ManifestDependencyUsage;
+
+    const std::array roles{
+        std::tuple{ManifestAssetKind::AlbedoTexture, ManifestDependencyUsage::Albedo},
+        std::tuple{ManifestAssetKind::NormalTexture, ManifestDependencyUsage::Normal},
+        std::tuple{ManifestAssetKind::MetallicRoughnessTexture,
+                   ManifestDependencyUsage::MetallicRoughness},
+        std::tuple{ManifestAssetKind::EmissiveTexture, ManifestDependencyUsage::Emissive},
+    };
+
+    for (std::size_t i = 0; i < roles.size(); ++i) {
+        const auto [textureKind, usage] = roles[i];
+
+        AssetManifest manifest;
+        manifest.manifestVersion = 3;
+        manifest.rootMeshAssetId = MakeTestAssetId(100, 100);
+
+        ManifestEntry mesh;
+        mesh.assetId = MakeTestAssetId(100, 100);
+        mesh.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+        mesh.path = "model.ductmesh";
+        mesh.kind = ManifestAssetKind::Mesh;
+        manifest.assets.push_back(std::move(mesh));
+
+        ManifestEntry texture;
+        texture.assetId = MakeTestAssetId(200, i + 1);
+        texture.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+        texture.path = "model_0_" + std::to_string(i) + ".ducttexture";
+        texture.kind = textureKind;
+        texture.slot = 0;
+        manifest.assets.push_back(std::move(texture));
+
+        ManifestEntry material;
+        material.assetId = MakeTestAssetId(300, i + 1);
+        material.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+        material.path = "model_0.ductmaterial";
+        material.kind = ManifestAssetKind::Material;
+        material.slot = 0;
+        manifest.assets.push_back(std::move(material));
+
+        ManifestDependency dependency;
+        dependency.fromAssetId = MakeTestAssetId(300, i + 1);
+        dependency.toAssetId = MakeTestAssetId(200, i + 1);
+        dependency.usage = usage;
+        manifest.dependencies.push_back(dependency);
+
+        auto result = ValidateTestManifest(manifest);
+        EXPECT_TRUE(result.IsOk());
+    }
 }

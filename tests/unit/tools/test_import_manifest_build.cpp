@@ -5,6 +5,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <gtest/gtest.h>
@@ -236,6 +237,75 @@ TEST(ImportManifestBuild, DepsBySlot) {
     EXPECT_TRUE(manifest.dependencies[1].fromAssetId == mat1AssetId);
     EXPECT_TRUE(manifest.dependencies[1].toAssetId == tex1AssetId);
     EXPECT_TRUE(manifest.dependencies[1].usage == duct::resource::ManifestDependencyUsage::Albedo);
+}
+
+TEST(ImportManifestBuild, BuildsDependenciesForAllTextureRoles) {
+    auto meshAssetId = MakeTestAssetId(1, 1);
+    auto meshArtifactId = MakeTestArtifactId(meshAssetId.hi, meshAssetId.lo + 100);
+    auto materialAssetId = MakeTestAssetId(10, 10);
+
+    std::filesystem::path outputMeshPath = "model.ductmesh";
+    std::filesystem::path manifestPath = "model.ductmanifest";
+
+    struct RoleCase {
+        duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
+        duct::resource::ManifestDependencyUsage usage =
+            duct::resource::ManifestDependencyUsage::Unknown;
+        const char* outputPath = "";
+        AssetId assetId{};
+    };
+    const std::array roles{
+        RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture,
+                 duct::resource::ManifestDependencyUsage::Albedo, "model_0_albedo.ducttexture",
+                 MakeTestAssetId(2, 2)},
+        RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
+                 duct::resource::ManifestDependencyUsage::Normal, "model_0_normal.ducttexture",
+                 MakeTestAssetId(3, 3)},
+        RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
+                 duct::resource::ManifestDependencyUsage::MetallicRoughness,
+                 "model_0_metallic_roughness.ducttexture", MakeTestAssetId(4, 4)},
+        RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture,
+                 duct::resource::ManifestDependencyUsage::Emissive, "model_0_emissive.ducttexture",
+                 MakeTestAssetId(5, 5)},
+    };
+
+    std::vector<ProducedAssetInfo> sidecarInfos;
+    for (const auto& role : roles) {
+        ProducedAssetInfo info;
+        info.kind = role.kind;
+        info.slot = 0;
+        info.outputPath = role.outputPath;
+        info.assetId = role.assetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
+        sidecarInfos.push_back(info);
+    }
+    {
+        ProducedAssetInfo info;
+        info.kind = duct::resource::ManifestAssetKind::Material;
+        info.slot = 0;
+        info.outputPath = "model_0.ductmaterial";
+        info.assetId = materialAssetId;
+        info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
+        sidecarInfos.push_back(info);
+    }
+
+    auto result = BuildImportManifest(meshAssetId, meshArtifactId, sidecarInfos, outputMeshPath,
+                                      manifestPath);
+    ASSERT_TRUE(result.IsOk());
+    auto manifest = std::move(result).Unwrap();
+
+    EXPECT_TRUE(manifest.dependencies.size() == roles.size());
+    for (const auto& role : roles) {
+        bool found = false;
+        for (const auto& dependency : manifest.dependencies) {
+            if (dependency.fromAssetId == materialAssetId && dependency.toAssetId == role.assetId) {
+                EXPECT_TRUE(dependency.usage == role.usage);
+                found = true;
+                break;
+            }
+        }
+        EXPECT_TRUE(found);
+    }
 }
 
 // BU6: Validation errors propagate

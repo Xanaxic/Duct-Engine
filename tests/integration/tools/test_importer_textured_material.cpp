@@ -306,6 +306,32 @@ void WriteMinimalGlbWithTexture(const std::filesystem::path& path, const std::st
     WriteGlb(path, json, MakeTriangleBin());
 }
 
+void WriteMinimalGlbWithFourTextureRoles(const std::filesystem::path& path) {
+    std::string json;
+    json += R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)";
+    json += R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":)";
+    json += R"({"POSITION":0},"indices":1,"material":0}]}],)";
+    json += R"("materials":[{"pbrMetallicRoughness":{)";
+    json += R"("baseColorFactor":[0.25,0.5,0.75,1.0],)";
+    json += R"("baseColorTexture":{"index":0},)";
+    json += R"("metallicRoughnessTexture":{"index":2},)";
+    json += R"("metallicFactor":0.3,"roughnessFactor":0.7},)";
+    json += R"("normalTexture":{"index":1,"scale":1.5},)";
+    json += R"("emissiveTexture":{"index":3},)";
+    json += R"("emissiveFactor":[0.1,0.2,0.3]}],)";
+    json += R"("textures":[{"source":0},{"source":1},{"source":2},{"source":3}],)";
+    json += R"("images":[{"uri":"albedo.bmp"},{"uri":"normal.bmp"},)";
+    json += R"({"uri":"metallic_roughness.bmp"},{"uri":"emissive.bmp"}],)";
+    json += R"("accessors":)";
+    json += R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)";
+    json += R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],)";
+    json += R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)";
+    json += R"({"buffer":0,"byteOffset":36,"byteLength":12}],)";
+    json += R"("buffers":[{"byteLength":48}]})";
+
+    WriteGlb(path, json, MakeTriangleBin());
+}
+
 // Minimal .glb with a triangle mesh, one material, NO texture reference.
 void WriteMinimalGlbNoTexture(const std::filesystem::path& path,
                               const std::array<float, 4>& baseColorFactor) {
@@ -346,7 +372,7 @@ static void TestI1_ImportWithTextureProducesSidecars() {
 
     // All three output files must exist.
     EXPECT_TRUE(std::filesystem::exists(meshPath));
-    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
+    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
     EXPECT_TRUE(std::filesystem::exists(texPath));
     EXPECT_TRUE(std::filesystem::exists(matPath));
@@ -368,7 +394,7 @@ static void TestI2_DuctTextureValid() {
     const int exitCode = RunImporter(glbPath, meshPath);
     EXPECT_TRUE(exitCode == 0);
 
-    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
+    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
     EXPECT_TRUE(std::filesystem::exists(texPath));
 
     auto texBytes = ReadBinaryFile(texPath);
@@ -417,6 +443,72 @@ static void TestI3_DuctMaterialValid() {
     RemoveTempDir(tempDir);
 }
 
+static void TestI3b_FourTextureRolesAndPbrFactorsImported() {
+    auto tempDir = CreateTempDir();
+    auto glbPath = tempDir / "test.glb";
+    auto meshPath = tempDir / "test.ductmesh";
+
+    WriteMinimalBmp(tempDir / "albedo.bmp", 2, 2, 100, 200, 50);
+    WriteMinimalBmp(tempDir / "normal.bmp", 2, 2, 128, 128, 255);
+    WriteMinimalBmp(tempDir / "metallic_roughness.bmp", 2, 2, 30, 180, 220);
+    WriteMinimalBmp(tempDir / "emissive.bmp", 2, 2, 240, 40, 20);
+    WriteMinimalGlbWithFourTextureRoles(glbPath);
+
+    const int exitCode = RunImporter(glbPath, meshPath);
+    EXPECT_TRUE(exitCode == 0);
+
+    auto albedoPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
+    auto normalPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "normal_texture");
+    auto mrPath =
+        duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "metallic_roughness_texture");
+    auto emissivePath =
+        duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "emissive_texture");
+    auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
+    EXPECT_TRUE(std::filesystem::exists(albedoPath));
+    EXPECT_TRUE(std::filesystem::exists(normalPath));
+    EXPECT_TRUE(std::filesystem::exists(mrPath));
+    EXPECT_TRUE(std::filesystem::exists(emissivePath));
+    EXPECT_TRUE(std::filesystem::exists(matPath));
+
+    auto loadTexture = [](const std::filesystem::path& path) {
+        auto bytes = ReadBinaryFile(path);
+        return duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(
+            bytes);
+    };
+    auto albedoTexture = loadTexture(albedoPath);
+    auto normalTexture = loadTexture(normalPath);
+    auto mrTexture = loadTexture(mrPath);
+    auto emissiveTexture = loadTexture(emissivePath);
+    ASSERT_TRUE(albedoTexture.IsOk());
+    ASSERT_TRUE(normalTexture.IsOk());
+    ASSERT_TRUE(mrTexture.IsOk());
+    ASSERT_TRUE(emissiveTexture.IsOk());
+    EXPECT_TRUE(albedoTexture.Unwrap().GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
+    EXPECT_TRUE(normalTexture.Unwrap().GetFormat() ==
+                duct::resource::TextureFormat::R8G8B8A8_UNorm);
+    EXPECT_TRUE(mrTexture.Unwrap().GetFormat() == duct::resource::TextureFormat::R8G8B8A8_UNorm);
+    EXPECT_TRUE(emissiveTexture.Unwrap().GetFormat() ==
+                duct::resource::TextureFormat::R8G8B8A8_SRGB);
+
+    auto matBytes = ReadBinaryFile(matPath);
+    auto materialLoad =
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(matBytes);
+    ASSERT_TRUE(materialLoad.IsOk());
+    auto material = std::move(materialLoad).Unwrap();
+    EXPECT_TRUE(!material.GetAlbedoMap().assetId.IsNull());
+    EXPECT_TRUE(!material.GetNormalMap().assetId.IsNull());
+    EXPECT_TRUE(!material.GetMetallicRoughnessMap().assetId.IsNull());
+    EXPECT_TRUE(!material.GetEmissiveMap().assetId.IsNull());
+    EXPECT_TRUE(material.GetMetallicFactor() == 0.3f);
+    EXPECT_TRUE(material.GetRoughnessFactor() == 0.7f);
+    EXPECT_TRUE(material.GetNormalScale() == 1.5f);
+    EXPECT_TRUE(material.GetEmissiveFactor().x == 0.1f);
+    EXPECT_TRUE(material.GetEmissiveFactor().y == 0.2f);
+    EXPECT_TRUE(material.GetEmissiveFactor().z == 0.3f);
+
+    RemoveTempDir(tempDir);
+}
+
 // I4: No texture URI in material leaves albedo AssetId null.
 
 static void TestI4_NoTextureUriProducesNullAlbedo() {
@@ -461,7 +553,7 @@ static void TestI5_ResourceRegistryLoadChain() {
     const int exitCode = RunImporter(glbPath, meshPath);
     EXPECT_TRUE(exitCode == 0);
 
-    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
+    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
     EXPECT_TRUE(std::filesystem::exists(texPath));
     EXPECT_TRUE(std::filesystem::exists(matPath));
@@ -612,7 +704,7 @@ static void TestI7_ExistingSidecarRejectedWithoutForce() {
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
     // Pre-create one sidecar file with junk content.
-    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
+    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
     {
         std::ofstream f(texPath);
         f << "existing_sidecar";
@@ -657,7 +749,7 @@ static void TestI8_ForceOverwritesAllOutputs() {
     WriteMinimalBmp(bmpPath, 2, 2, 200, 100, 50);
     WriteMinimalGlbWithTexture(glbPath, "tex.bmp", {0.8f, 0.2f, 0.1f, 1.0f});
 
-    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
+    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
 
     // Pre-create all output files with junk content.
@@ -762,21 +854,26 @@ static void TestI9_UriResolutionSafety() {
     RemoveTempDir(tempDir);
 }
 
-static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
+static auto MakeTriangleImportResult() -> duct::asset_importer::MeshImportResult {
+    duct::asset_importer::MeshImportResult importResult(duct::resource::MeshResource(
+        std::vector<duct::resource::StaticMeshVertex>{
+            {{0.0f, 0.0f, 0.0f}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+            {{1.0f, 0.0f, 0.0f}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+            {{0.0f, 1.0f, 0.0f}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}},
+        },
+        std::vector<std::uint32_t>{0, 1, 2},
+        std::vector<duct::resource::MeshResource::SubMesh>{{0, 3, 0}}));
+    importResult.materialSlotCount = 1;
+    return importResult;
+}
+
+static void TestI11_UnsupportedTextureUriFailsExplicitly() {
     auto tempDir = CreateTempDir();
     auto inputPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
 
     for (const auto& uri : {std::string{"data:image/png;base64,abc"}, std::string{"*0"}}) {
-        duct::asset_importer::MeshImportResult importResult(duct::resource::MeshResource(
-            std::vector<duct::resource::StaticMeshVertex>{
-                {{0.0f, 0.0f, 0.0f}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
-                {{1.0f, 0.0f, 0.0f}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
-                {{0.0f, 1.0f, 0.0f}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}},
-            },
-            std::vector<std::uint32_t>{0, 1, 2},
-            std::vector<duct::resource::MeshResource::SubMesh>{{0, 3, 0}}));
-        importResult.materialSlotCount = 1;
+        auto importResult = MakeTriangleImportResult();
         duct::asset_importer::MaterialSlotInfo slot;
         slot.materialSlot = 0;
         slot.albedoTextureUri = uri;
@@ -790,20 +887,188 @@ static void TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial() {
         auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
             importResult, inputPath, meshPath, sourceHash,
             duct::asset_importer::kDefaultImporterProfile, assetDatabase);
-        ASSERT_TRUE(sidecarResult.IsOk());
-        auto sidecars = std::move(sidecarResult).Unwrap();
-        EXPECT_TRUE(sidecars.plans.size() == 1);
-        EXPECT_TRUE(sidecars.assetInfos.size() == 1);
-        EXPECT_TRUE(sidecars.assetInfos[0].kind == duct::resource::ManifestAssetKind::Material);
-        EXPECT_TRUE(!sidecars.warnings.empty());
-
-        auto loadResult =
-            duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(
-                sidecars.plans[0].bytes);
-        ASSERT_TRUE(loadResult.IsOk());
-        auto material = std::move(loadResult).Unwrap();
-        EXPECT_TRUE(material.GetAlbedoMap().assetId.IsNull());
+        ASSERT_TRUE(sidecarResult.IsErr());
+        EXPECT_TRUE(sidecarResult.GetError() == duct::ErrorCode::InvalidData);
     }
+
+    RemoveTempDir(tempDir);
+}
+
+static void TestI12_EmbeddedTexturePayloadsProduceRoleSidecars() {
+    auto tempDir = CreateTempDir();
+    auto inputPath = tempDir / "test.glb";
+    auto meshPath = tempDir / "test.ductmesh";
+    auto bmpPath = tempDir / "embedded.bmp";
+
+    WriteMinimalBmp(bmpPath, 2, 2, 100, 200, 50);
+
+    auto importResult = MakeTriangleImportResult();
+    {
+        duct::asset_importer::EmbeddedTextureSource texture;
+        texture.uri = "*0";
+        texture.encoding = duct::asset_importer::EmbeddedTextureEncoding::Compressed;
+        texture.formatHint = "bmp";
+        texture.bytes = ReadBinaryFile(bmpPath);
+        importResult.embeddedTextures.push_back(std::move(texture));
+    }
+    {
+        duct::asset_importer::EmbeddedTextureSource texture;
+        texture.uri = "*1";
+        texture.encoding = duct::asset_importer::EmbeddedTextureEncoding::Bgra8;
+        texture.width = 2;
+        texture.height = 1;
+        texture.bytes = {
+            std::byte{0x10}, std::byte{0x20}, std::byte{0x30}, std::byte{0xFF},
+            std::byte{0x40}, std::byte{0x50}, std::byte{0x60}, std::byte{0xFF},
+        };
+        importResult.embeddedTextures.push_back(std::move(texture));
+    }
+
+    duct::asset_importer::MaterialSlotInfo slot;
+    slot.materialSlot = 0;
+    slot.albedoTextureUri = "*0";
+    slot.normalTextureUri = "*1";
+    slot.baseColorFactor = {0.25f, 0.5f, 0.75f, 1.0f};
+    slot.metallicFactor = 0.3f;
+    slot.roughnessFactor = 0.7f;
+    slot.normalScale = 1.5f;
+    slot.emissiveFactor = {0.1f, 0.2f, 0.3f};
+    importResult.materialSlots.push_back(std::move(slot));
+
+    auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
+    ASSERT_TRUE(assetDatabaseResult.IsOk());
+    auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
+    const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
+    auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
+        importResult, inputPath, meshPath, sourceHash,
+        duct::asset_importer::kDefaultImporterProfile, assetDatabase);
+    ASSERT_TRUE(sidecarResult.IsOk()) << sidecarResult.GetMessage();
+    auto sidecars = std::move(sidecarResult).Unwrap();
+    EXPECT_TRUE(sidecars.plans.size() == 3);
+    EXPECT_TRUE(sidecars.assetInfos.size() == 3);
+
+    duct::core::AssetId albedoId{};
+    duct::core::AssetId normalId{};
+    const duct::asset_importer::SidecarWritePlan* albedoPlan = nullptr;
+    const duct::asset_importer::SidecarWritePlan* normalPlan = nullptr;
+    const duct::asset_importer::SidecarWritePlan* materialPlan = nullptr;
+    for (const auto& info : sidecars.assetInfos) {
+        if (info.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+            albedoId = info.assetId;
+        } else if (info.kind == duct::resource::ManifestAssetKind::NormalTexture) {
+            normalId = info.assetId;
+        }
+    }
+    for (const auto& plan : sidecars.plans) {
+        if (plan.finalPath.filename().string() == "test_0_albedo.ducttexture") {
+            albedoPlan = &plan;
+        } else if (plan.finalPath.filename().string() == "test_0_normal.ducttexture") {
+            normalPlan = &plan;
+        } else if (plan.finalPath.filename().string() == "test_0.ductmaterial") {
+            materialPlan = &plan;
+        }
+    }
+    ASSERT_TRUE(albedoPlan != nullptr);
+    ASSERT_TRUE(normalPlan != nullptr);
+    ASSERT_TRUE(materialPlan != nullptr);
+    EXPECT_TRUE(!albedoId.IsNull());
+    EXPECT_TRUE(!normalId.IsNull());
+
+    auto albedoLoad =
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(
+            albedoPlan->bytes);
+    ASSERT_TRUE(albedoLoad.IsOk());
+    EXPECT_TRUE(albedoLoad.Unwrap().GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
+
+    auto normalLoad =
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(
+            normalPlan->bytes);
+    ASSERT_TRUE(normalLoad.IsOk());
+    auto normalTexture = std::move(normalLoad).Unwrap();
+    EXPECT_TRUE(normalTexture.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_UNorm);
+    EXPECT_TRUE(normalTexture.GetData()[0] == std::byte{0x30});
+    EXPECT_TRUE(normalTexture.GetData()[1] == std::byte{0x20});
+    EXPECT_TRUE(normalTexture.GetData()[2] == std::byte{0x10});
+
+    auto materialLoad =
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::LoadFromBytes(
+            materialPlan->bytes);
+    ASSERT_TRUE(materialLoad.IsOk());
+    auto material = std::move(materialLoad).Unwrap();
+    EXPECT_TRUE(material.GetAlbedoMap().assetId == albedoId);
+    EXPECT_TRUE(material.GetNormalMap().assetId == normalId);
+    EXPECT_TRUE(material.GetMetallicFactor() == 0.3f);
+    EXPECT_TRUE(material.GetRoughnessFactor() == 0.7f);
+    EXPECT_TRUE(material.GetNormalScale() == 1.5f);
+    EXPECT_TRUE(material.GetEmissiveFactor().x == 0.1f);
+
+    RemoveTempDir(tempDir);
+}
+
+static void TestI13_EmbeddedTextureArtifactIdentityUsesSourceBytes() {
+    auto tempDir = CreateTempDir();
+    auto inputPath = tempDir / "test.glb";
+    auto meshPath = tempDir / "test.ductmesh";
+    auto firstBmpPath = tempDir / "embedded_first.bmp";
+    auto secondBmpPath = tempDir / "embedded_second.bmp";
+
+    WriteMinimalBmp(firstBmpPath, 2, 2, 100, 200, 50);
+    WriteMinimalBmp(secondBmpPath, 2, 2, 20, 220, 80);
+
+    auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
+    ASSERT_TRUE(assetDatabaseResult.IsOk());
+    auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
+    const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
+
+    auto buildWithBytes = [&](std::vector<std::byte> bytes) {
+        auto importResult = MakeTriangleImportResult();
+        duct::asset_importer::EmbeddedTextureSource texture;
+        texture.uri = "*0";
+        texture.encoding = duct::asset_importer::EmbeddedTextureEncoding::Compressed;
+        texture.formatHint = "bmp";
+        texture.bytes = std::move(bytes);
+        importResult.embeddedTextures.push_back(std::move(texture));
+
+        duct::asset_importer::MaterialSlotInfo slot;
+        slot.materialSlot = 0;
+        slot.albedoTextureUri = "*0";
+        importResult.materialSlots.push_back(std::move(slot));
+
+        return duct::asset_importer::BuildSidecarOutputs(
+            importResult, inputPath, meshPath, sourceHash,
+            duct::asset_importer::kDefaultImporterProfile, assetDatabase);
+    };
+
+    auto firstResult = buildWithBytes(ReadBinaryFile(firstBmpPath));
+    ASSERT_TRUE(firstResult.IsOk()) << firstResult.GetMessage();
+    auto firstSidecars = std::move(firstResult).Unwrap();
+
+    auto secondResult = buildWithBytes(ReadBinaryFile(firstBmpPath));
+    ASSERT_TRUE(secondResult.IsOk()) << secondResult.GetMessage();
+    auto secondSidecars = std::move(secondResult).Unwrap();
+
+    auto changedResult = buildWithBytes(ReadBinaryFile(secondBmpPath));
+    ASSERT_TRUE(changedResult.IsOk()) << changedResult.GetMessage();
+    auto changedSidecars = std::move(changedResult).Unwrap();
+
+    auto findAlbedoInfo = [](const duct::asset_importer::SidecarOutputResult& sidecars) {
+        for (const auto& info : sidecars.assetInfos) {
+            if (info.kind == duct::resource::ManifestAssetKind::AlbedoTexture) {
+                return info;
+            }
+        }
+        ADD_FAILURE() << "missing albedo texture info";
+        return duct::asset_importer::ProducedAssetInfo{};
+    };
+
+    const auto firstInfo = findAlbedoInfo(firstSidecars);
+    const auto secondInfo = findAlbedoInfo(secondSidecars);
+    const auto changedInfo = findAlbedoInfo(changedSidecars);
+
+    EXPECT_TRUE(firstInfo.assetId == secondInfo.assetId);
+    EXPECT_TRUE(firstInfo.artifactId == secondInfo.artifactId);
+    EXPECT_TRUE(changedInfo.assetId == firstInfo.assetId);
+    EXPECT_TRUE(changedInfo.artifactId != firstInfo.artifactId);
 
     RemoveTempDir(tempDir);
 }
@@ -820,7 +1085,7 @@ static void TestI10_MissingExternalTextureFailsWithoutPartialOutputs() {
     const int exitCode = RunImporter(glbPath, meshPath);
     EXPECT_TRUE(exitCode != 0);
 
-    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "texture");
+    auto texPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "albedo_texture");
     auto matPath = duct::asset_importer::MakeSidecarOutputPath(meshPath, 0, "material");
     EXPECT_TRUE(!std::filesystem::exists(meshPath));
     EXPECT_TRUE(!std::filesystem::exists(texPath));
@@ -850,6 +1115,7 @@ TEST(ImporterTexturedMaterialIntegration, RunsAllCases) {
     TestI1_ImportWithTextureProducesSidecars();
     TestI2_DuctTextureValid();
     TestI3_DuctMaterialValid();
+    TestI3b_FourTextureRolesAndPbrFactorsImported();
     TestI4_NoTextureUriProducesNullAlbedo();
     TestI5_ResourceRegistryLoadChain();
     TestI6_AssetRegistryWithGuidIds();
@@ -857,5 +1123,7 @@ TEST(ImporterTexturedMaterialIntegration, RunsAllCases) {
     TestI8_ForceOverwritesAllOutputs();
     TestI9_UriResolutionSafety();
     TestI10_MissingExternalTextureFailsWithoutPartialOutputs();
-    TestI11_UnsupportedTextureUriProducesNullAlbedoMaterial();
+    TestI11_UnsupportedTextureUriFailsExplicitly();
+    TestI12_EmbeddedTexturePayloadsProduceRoleSidecars();
+    TestI13_EmbeddedTextureArtifactIdentityUsesSourceBytes();
 }

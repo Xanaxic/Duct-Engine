@@ -6,6 +6,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <gtest/gtest.h>
@@ -185,6 +186,89 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     EXPECT_TRUE(parsed.dependencies[0].fromAssetId == matId);
     EXPECT_TRUE(parsed.dependencies[0].toAssetId == texId);
     EXPECT_TRUE(parsed.dependencies[0].usage == duct::resource::ManifestDependencyUsage::Albedo);
+}
+
+TEST(AssetManifestJson, RoundtripTextureRoleKindsAndUsages) {
+    AssetManifest manifest;
+
+    auto meshId = ParseTestAssetId(kMeshIdText);
+    auto matId = ParseTestAssetId(kMaterialIdText);
+    manifest.rootMeshAssetId = meshId;
+
+    ManifestEntry mesh;
+    mesh.assetId = meshId;
+    mesh.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000001ULL);
+    mesh.typeName =
+        std::string(duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
+    mesh.path = "model.ductmesh";
+    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.slot = 0;
+    manifest.assets.push_back(std::move(mesh));
+
+    ManifestEntry mat;
+    mat.assetId = matId;
+    mat.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000002ULL);
+    mat.typeName = std::string(
+        duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+    mat.path = "model_0.ductmaterial";
+    mat.kind = duct::resource::ManifestAssetKind::Material;
+    mat.slot = 0;
+    manifest.assets.push_back(std::move(mat));
+
+    struct RoleCase {
+        duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
+        duct::resource::ManifestDependencyUsage usage =
+            duct::resource::ManifestDependencyUsage::Unknown;
+        const char* path = "";
+        AssetId assetId{};
+    };
+    const std::array roles{
+        RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture,
+                 duct::resource::ManifestDependencyUsage::Albedo, "model_0_albedo.ducttexture",
+                 MakeTestAssetId(0x200, 2)},
+        RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
+                 duct::resource::ManifestDependencyUsage::Normal, "model_0_normal.ducttexture",
+                 MakeTestAssetId(0x200, 3)},
+        RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
+                 duct::resource::ManifestDependencyUsage::MetallicRoughness,
+                 "model_0_metallic_roughness.ducttexture", MakeTestAssetId(0x200, 4)},
+        RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture,
+                 duct::resource::ManifestDependencyUsage::Emissive, "model_0_emissive.ducttexture",
+                 MakeTestAssetId(0x200, 5)},
+    };
+
+    for (std::size_t i = 0; i < roles.size(); ++i) {
+        const auto& role = roles[i];
+        ManifestEntry texture;
+        texture.assetId = role.assetId;
+        texture.artifactId = MakeTestArtifactId(0x1000000000008000ULL, 0x8000000000000003ULL + i);
+        texture.typeName = std::string(
+            duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+        texture.path = role.path;
+        texture.kind = role.kind;
+        texture.slot = 0;
+        manifest.assets.push_back(std::move(texture));
+
+        ManifestDependency dependency;
+        dependency.fromAssetId = matId;
+        dependency.toAssetId = role.assetId;
+        dependency.usage = role.usage;
+        manifest.dependencies.push_back(dependency);
+    }
+
+    auto writeResult = duct::asset_manifest_io::WriteManifestToJson(manifest);
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+    auto jsonBytes = std::move(writeResult).Unwrap();
+    auto jsonText = BytesToString(jsonBytes);
+    EXPECT_TRUE(jsonText.find("normal_texture") != std::string::npos);
+    EXPECT_TRUE(jsonText.find("metallic_roughness") != std::string::npos);
+    EXPECT_TRUE(jsonText.find("emissive_texture") != std::string::npos);
+
+    auto parseResult = duct::asset_manifest_io::ParseManifestFromJson(jsonBytes);
+    ASSERT_TRUE(parseResult.IsOk());
+    auto parsed = std::move(parseResult).Unwrap();
+    EXPECT_TRUE(parsed.assets.size() == manifest.assets.size());
+    EXPECT_TRUE(parsed.dependencies.size() == roles.size());
 }
 
 // JU3: Roundtrip null root

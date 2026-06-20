@@ -31,7 +31,10 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
   schema 3 是可重建索引，并记录最近一次 import 的 `ArtifactId`、有效源 SHA-256、
   importer profile、platform、format 和 latest output path。
 - `.ductmanifest` v3 记录本次导入产生的 assets、artifactId、typeName、relative path、
-  kind、slot，以及当前 material -> albedo texture dependency。
+  kind、slot，以及当前 material -> albedo/normal/metallic_roughness/emissive texture role
+  dependencies。
+- 当前 MaterialResource 没有 occlusion slot；importer 发现 occlusion texture 时只报告显式
+  warning，不生成虚假 dependency 或占位 texture。
 - 多文件输出有 preflight、`.tmp`、backup/finalize/cleanup 语义， predictable failure 不应留下
   已知 partial sidecar。
 
@@ -92,6 +95,6 @@ Import Graph 边：
 
 ## Anti-Shortcut Constraints
 
-- 不得把当前 v0 material albedo dependency 称为完整依赖图。
+- 不得把当前 v0 material texture role dependencies 称为完整 import graph。
 - 不得用 artifact path 或 sidecar 文件名代替 source asset identity。
 - 不得在 runtime public contract 中泄漏 importer-only metadata。

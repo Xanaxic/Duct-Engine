@@ -1,9 +1,11 @@
 #include "tools/asset_database/asset_database.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/hash/crc32.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <fstream>
 #include <iomanip>
@@ -19,6 +21,43 @@
 namespace duct::asset_database {
 
 namespace {
+
+struct TextureKindDescriptor {
+    duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
+    std::string_view kindName;
+    std::string_view subassetPrefix;
+};
+
+constexpr std::array kTextureKindDescriptors{
+    TextureKindDescriptor{duct::resource::ManifestAssetKind::AlbedoTexture, "albedo_texture",
+                          "albedo"},
+    TextureKindDescriptor{duct::resource::ManifestAssetKind::NormalTexture, "normal_texture",
+                          "normal"},
+    TextureKindDescriptor{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
+                          "metallic_roughness_texture", "metallic_roughness"},
+    TextureKindDescriptor{duct::resource::ManifestAssetKind::EmissiveTexture, "emissive_texture",
+                          "emissive"},
+};
+
+[[nodiscard]] auto FindTextureKindDescriptor(duct::resource::ManifestAssetKind kind) noexcept
+    -> const TextureKindDescriptor* {
+    for (const auto& descriptor : kTextureKindDescriptors) {
+        if (descriptor.kind == kind) {
+            return &descriptor;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] auto FindTextureKindDescriptor(std::string_view kindName) noexcept
+    -> const TextureKindDescriptor* {
+    for (const auto& descriptor : kTextureKindDescriptors) {
+        if (descriptor.kindName == kindName) {
+            return &descriptor;
+        }
+    }
+    return nullptr;
+}
 
 [[nodiscard]] auto NormalizeProjectRoot(const std::filesystem::path& path)
     -> Result<std::filesystem::path> {
@@ -90,24 +129,22 @@ namespace {
 
     const auto size = file.tellg();
     if (size < 0) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Failed to read " + std::string(label) +
-                                                       " size");
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData, "Failed to read " + std::string(label) + " size");
     }
 
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
     file.seekg(0);
     file.read(reinterpret_cast<char*>(bytes.data()), size);
     if (!file.good() && !file.eof()) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Failed to read " + std::string(label) +
-                                                       " bytes");
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData, "Failed to read " + std::string(label) + " bytes");
     }
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 
-[[nodiscard]] auto WriteFileBytes(const std::filesystem::path& path, std::span<const std::byte> bytes)
-    -> Result<void> {
+[[nodiscard]] auto WriteFileBytes(const std::filesystem::path& path,
+                                  std::span<const std::byte> bytes) -> Result<void> {
     const auto parent = path.parent_path();
     std::error_code ec;
     if (!parent.empty()) {
@@ -157,9 +194,8 @@ namespace {
         return Result<duct::resource::ManifestAssetKind>::Ok(
             duct::resource::ManifestAssetKind::Material);
     }
-    if (kind == "albedo_texture") {
-        return Result<duct::resource::ManifestAssetKind>::Ok(
-            duct::resource::ManifestAssetKind::AlbedoTexture);
+    if (const auto* descriptor = FindTextureKindDescriptor(kind); descriptor != nullptr) {
+        return Result<duct::resource::ManifestAssetKind>::Ok(descriptor->kind);
     }
     return Result<duct::resource::ManifestAssetKind>::Err(ErrorCode::InvalidData,
                                                           "unknown asset database kind");
@@ -173,7 +209,13 @@ namespace {
     case duct::resource::ManifestAssetKind::Material:
         return "material";
     case duct::resource::ManifestAssetKind::AlbedoTexture:
-        return "albedo_texture";
+    case duct::resource::ManifestAssetKind::NormalTexture:
+    case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
+    case duct::resource::ManifestAssetKind::EmissiveTexture:
+        if (const auto* descriptor = FindTextureKindDescriptor(kind); descriptor != nullptr) {
+            return descriptor->kindName;
+        }
+        duct::Fatal("AssetDatabase", "Texture kind descriptor table is missing a manifest kind");
     case duct::resource::ManifestAssetKind::Unknown:
     default:
         return "unknown";
@@ -188,7 +230,13 @@ namespace {
     case duct::resource::ManifestAssetKind::Material:
         return "material:" + std::to_string(slot);
     case duct::resource::ManifestAssetKind::AlbedoTexture:
-        return "albedo:" + std::to_string(slot);
+    case duct::resource::ManifestAssetKind::NormalTexture:
+    case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
+    case duct::resource::ManifestAssetKind::EmissiveTexture:
+        if (const auto* descriptor = FindTextureKindDescriptor(kind); descriptor != nullptr) {
+            return std::string(descriptor->subassetPrefix) + ":" + std::to_string(slot);
+        }
+        duct::Fatal("AssetDatabase", "Texture kind descriptor table is missing a manifest kind");
     case duct::resource::ManifestAssetKind::Unknown:
     default:
         return "unknown:" + std::to_string(slot);
@@ -343,16 +391,14 @@ namespace {
 
     if (!json.is_object() || !json.contains("metaVersion") ||
         !json["metaVersion"].is_number_unsigned()) {
-        return Result<SourceMeta>::Err(ErrorCode::InvalidData,
-                                       "Unsupported source metaVersion");
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Unsupported source metaVersion");
     }
     if (json["metaVersion"].get<std::uint64_t>() != kSourceMetaVersion) {
-        return Result<SourceMeta>::Err(ErrorCode::InvalidData,
-                                       "Unsupported source metaVersion");
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Unsupported source metaVersion");
     }
-    if (!json.contains("assetId") || !json["assetId"].is_string() ||
-        !json.contains("subassets") || !json["subassets"].is_object() ||
-        !json.contains("checksum") || !json["checksum"].is_string()) {
+    if (!json.contains("assetId") || !json["assetId"].is_string() || !json.contains("subassets") ||
+        !json["subassets"].is_object() || !json.contains("checksum") ||
+        !json["checksum"].is_string()) {
         return Result<SourceMeta>::Err(ErrorCode::InvalidData,
                                        "Source meta entry has invalid fields");
     }
@@ -387,8 +433,7 @@ namespace {
     }
 
     if (json["checksum"].get<std::string>() != SourceMetaChecksum(meta)) {
-        return Result<SourceMeta>::Err(ErrorCode::InvalidData,
-                                       "Source meta checksum mismatch");
+        return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Source meta checksum mismatch");
     }
     return Result<SourceMeta>::Ok(std::move(meta));
 }
@@ -397,7 +442,8 @@ namespace {
                                                 const std::filesystem::path& sourcePath,
                                                 duct::core::AssetId assetId) -> Result<void> {
     std::error_code ec;
-    const auto sourceMetaPath = std::filesystem::weakly_canonical(SourceMetaPathFor(sourcePath), ec);
+    const auto sourceMetaPath =
+        std::filesystem::weakly_canonical(SourceMetaPathFor(sourcePath), ec);
     ec.clear();
 
     for (std::filesystem::recursive_directory_iterator it(projectRoot, ec), end; it != end;
@@ -451,7 +497,8 @@ auto SourceMetaPathFor(const std::filesystem::path& sourcePath) -> std::filesyst
 auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMeta> {
     auto bytesResult = ReadFileBytes(SourceMetaPathFor(sourcePath), "Source meta");
     if (bytesResult.IsErr()) {
-        return Result<SourceMeta>::Err(bytesResult.GetError(), std::string(bytesResult.GetMessage()));
+        return Result<SourceMeta>::Err(bytesResult.GetError(),
+                                       std::string(bytesResult.GetMessage()));
     }
     return ParseSourceMetaFromJson(std::move(bytesResult).Unwrap());
 }
@@ -483,7 +530,8 @@ auto LoadOrCreateSourceMeta(const std::filesystem::path& sourcePath) -> Result<S
     meta.assetId = duct::core::GenerateAssetIdV4();
     auto writeResult = WriteSourceMeta(sourcePath, meta);
     if (writeResult.IsErr()) {
-        return Result<SourceMeta>::Err(writeResult.GetError(), std::string(writeResult.GetMessage()));
+        return Result<SourceMeta>::Err(writeResult.GetError(),
+                                       std::string(writeResult.GetMessage()));
     }
     return Result<SourceMeta>::Ok(std::move(meta));
 }
@@ -503,7 +551,8 @@ auto CreateAssetDatabase(std::filesystem::path projectRoot) -> Result<AssetDatab
     AssetDatabase database;
     auto rootResult = database.SetProjectRoot(std::move(projectRoot));
     if (rootResult.IsErr()) {
-        return Result<AssetDatabase>::Err(rootResult.GetError(), std::string(rootResult.GetMessage()));
+        return Result<AssetDatabase>::Err(rootResult.GetError(),
+                                          std::string(rootResult.GetMessage()));
     }
     return Result<AssetDatabase>::Ok(std::move(database));
 }
@@ -635,8 +684,8 @@ auto AssetDatabase::RecordArtifact(duct::core::AssetId assetId,
 
     auto normalizedOutputResult = NormalizePathForDatabase(projectRoot_, latestOutputPath);
     if (normalizedOutputResult.IsErr()) {
-        return Result<duct::core::ArtifactId>::Err(normalizedOutputResult.GetError(),
-                                                   std::string(normalizedOutputResult.GetMessage()));
+        return Result<duct::core::ArtifactId>::Err(
+            normalizedOutputResult.GetError(), std::string(normalizedOutputResult.GetMessage()));
     }
     auto normalizedOutput = std::move(normalizedOutputResult).Unwrap();
 
@@ -685,7 +734,8 @@ auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<Asse
 
     auto bytesResult = ReadFileBytes(path, "Asset database");
     if (bytesResult.IsErr()) {
-        return Result<AssetDatabase>::Err(bytesResult.GetError(), std::string(bytesResult.GetMessage()));
+        return Result<AssetDatabase>::Err(bytesResult.GetError(),
+                                          std::string(bytesResult.GetMessage()));
     }
     auto parseResult = ParseAssetDatabaseFromJson(std::move(bytesResult).Unwrap());
     if (parseResult.IsErr()) {
@@ -694,7 +744,8 @@ auto LoadOrCreateAssetDatabase(const std::filesystem::path& path) -> Result<Asse
     auto database = std::move(parseResult).Unwrap();
     auto rootResult = database.SetProjectRoot(DatabaseRootForFile(path));
     if (rootResult.IsErr()) {
-        return Result<AssetDatabase>::Err(rootResult.GetError(), std::string(rootResult.GetMessage()));
+        return Result<AssetDatabase>::Err(rootResult.GetError(),
+                                          std::string(rootResult.GetMessage()));
     }
     return Result<AssetDatabase>::Ok(std::move(database));
 }
@@ -748,14 +799,15 @@ auto ParseAssetDatabaseFromJson(std::span<const std::byte> bytes) -> Result<Asse
 
         auto idResult = duct::core::ParseAssetId(item["assetId"].get<std::string>());
         if (idResult.IsErr()) {
-            return Result<AssetDatabase>::Err(idResult.GetError(), std::string(idResult.GetMessage()));
+            return Result<AssetDatabase>::Err(idResult.GetError(),
+                                              std::string(idResult.GetMessage()));
         }
         auto kindResult = ParseAssetDatabaseKind(item["kind"].get<std::string>());
         if (kindResult.IsErr()) {
-            return Result<AssetDatabase>::Err(kindResult.GetError(), std::string(kindResult.GetMessage()));
+            return Result<AssetDatabase>::Err(kindResult.GetError(),
+                                              std::string(kindResult.GetMessage()));
         }
-        auto artifactIdResult =
-            duct::core::ParseArtifactId(item["artifactId"].get<std::string>());
+        auto artifactIdResult = duct::core::ParseArtifactId(item["artifactId"].get<std::string>());
         if (artifactIdResult.IsErr()) {
             return Result<AssetDatabase>::Err(artifactIdResult.GetError(),
                                               std::string(artifactIdResult.GetMessage()));

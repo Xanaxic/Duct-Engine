@@ -481,7 +481,7 @@ void CorruptManifestDependencyToSecondTexture(const ImportedAssetSet& imported) 
     secondTexture.assetId = duct::core::GenerateAssetIdV4();
     secondTexture.slot = 1;
     secondTexture.path =
-        duct::asset_importer::MakeSidecarOutputPath(imported.meshPath, 1, "texture")
+        duct::asset_importer::MakeSidecarOutputPath(imported.meshPath, 1, "albedo_texture")
             .filename()
             .string();
 

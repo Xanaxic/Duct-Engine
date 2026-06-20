@@ -3,8 +3,8 @@
 #include <assimp/DefaultLogger.hpp>
 #include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
-#include <assimp/Logger.hpp>
 #include <assimp/LogStream.hpp>
+#include <assimp/Logger.hpp>
 #include <assimp/material.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
@@ -12,9 +12,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,6 +28,17 @@ namespace {
 // Used for transforming normals and tangents.
 auto IsFiniteVector(const aiVector3D& v) -> bool {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+auto IsFiniteColor3(const aiColor3D& value) -> bool {
+    return std::isfinite(value.r) && std::isfinite(value.g) && std::isfinite(value.b);
+}
+
+auto CheckedMul(std::size_t lhs, std::size_t rhs) noexcept -> std::optional<std::size_t> {
+    if (lhs != 0 && rhs > std::numeric_limits<std::size_t>::max() / lhs) {
+        return std::nullopt;
+    }
+    return lhs * rhs;
 }
 
 auto Upper3x3Determinant(const aiMatrix4x4& m) -> float {
@@ -76,36 +89,38 @@ auto NormalizeSafe(const aiVector3D& v) -> aiVector3D {
 }
 
 class CapturingLogStream final : public Assimp::LogStream {
-public:
-    CapturingLogStream(std::vector<MeshImportWarning>& warnings,
-                       MeshImportWarningSeverity severity,
+  public:
+    CapturingLogStream(std::vector<MeshImportWarning>& warnings, MeshImportWarningSeverity severity,
                        std::uint32_t maxWarnings)
         : warnings_(&warnings), severity_(severity), maxWarnings_(maxWarnings) {}
 
     void write(const char* message) override {
-        if (message == nullptr) return;
+        if (message == nullptr)
+            return;
         std::string msg(message);
         while (!msg.empty() && (msg.back() == '\r' || msg.back() == '\n')) {
             msg.pop_back();
         }
-        if (msg.empty()) return;
-        if (warnings_->size() >= maxWarnings_) return;
+        if (msg.empty())
+            return;
+        if (warnings_->size() >= maxWarnings_)
+            return;
         if (warnings_->size() == maxWarnings_ - 1) {
-            warnings_->push_back({MeshImportWarningSeverity::Warn,
-                                  "additional import warnings suppressed"});
+            warnings_->push_back(
+                {MeshImportWarningSeverity::Warn, "additional import warnings suppressed"});
             return;
         }
         warnings_->push_back({severity_, std::move(msg)});
     }
 
-private:
+  private:
     std::vector<MeshImportWarning>* warnings_ = nullptr;
     MeshImportWarningSeverity severity_ = MeshImportWarningSeverity::Warn;
     std::uint32_t maxWarnings_ = 0;
 };
 
 class AssimpLogCaptureGuard {
-public:
+  public:
     explicit AssimpLogCaptureGuard(std::vector<MeshImportWarning>& warnings,
                                    std::uint32_t maxWarnings)
         : lock_(GetAssimpLoggerMutex()) {
@@ -137,16 +152,14 @@ public:
     AssimpLogCaptureGuard(AssimpLogCaptureGuard&&) = delete;
     AssimpLogCaptureGuard& operator=(AssimpLogCaptureGuard&&) = delete;
 
-private:
+  private:
     static auto GetAssimpLoggerMutex() -> std::mutex& {
         static std::mutex mtx;
         return mtx;
     }
 
-    void AttachStream(std::vector<MeshImportWarning>& warnings,
-                      MeshImportWarningSeverity severity,
-                      std::uint32_t maxWarnings,
-                      unsigned int severityMask) {
+    void AttachStream(std::vector<MeshImportWarning>& warnings, MeshImportWarningSeverity severity,
+                      std::uint32_t maxWarnings, unsigned int severityMask) {
         auto stream = std::make_unique<CapturingLogStream>(warnings, severity, maxWarnings);
         Assimp::Logger* logger = Assimp::DefaultLogger::get();
         if (logger != nullptr && logger->attachStream(stream.get(), severityMask)) {
@@ -173,25 +186,22 @@ struct TraverseResult {
     std::vector<MeshImportWarning> warnings;
 };
 
-void AddWarning(std::vector<MeshImportWarning>& warnings,
-                const MeshImportOptions& options,
-                MeshImportWarningSeverity severity,
-                std::string message) {
+void AddWarning(std::vector<MeshImportWarning>& warnings, const MeshImportOptions& options,
+                MeshImportWarningSeverity severity, std::string message) {
     if (warnings.size() >= options.maxWarnings) {
         return; // already at cap
     }
     if (warnings.size() == options.maxWarnings - 1) {
         // Reserve the last slot for suppression summary.
-        warnings.push_back({MeshImportWarningSeverity::Warn,
-                            "additional import warnings suppressed"});
+        warnings.push_back(
+            {MeshImportWarningSeverity::Warn, "additional import warnings suppressed"});
         return;
     }
     warnings.push_back({severity, std::move(message)});
 }
 
 auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& parentTransform,
-                  TraverseResult& result, const MeshImportOptions& options)
-    -> duct::Result<void> {
+                  TraverseResult& result, const MeshImportOptions& options) -> duct::Result<void> {
     aiMatrix4x4 localTransform = parentTransform * node->mTransformation;
 
     for (unsigned int i = 0; i < node->mNumMeshes; ++i) {
@@ -212,10 +222,10 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
         const auto vertexBase64 = static_cast<std::uint64_t>(result.vertices.size());
         const auto newVertexCount = vertexBase64 + srcMesh->mNumVertices;
         if (newVertexCount > static_cast<std::uint64_t>(options.maxVertices)) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidData,
-                "vertex count exceeds cap (" + std::to_string(options.maxVertices) +
-                    "), got >= " + std::to_string(newVertexCount));
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "vertex count exceeds cap (" +
+                                               std::to_string(options.maxVertices) +
+                                               "), got >= " + std::to_string(newVertexCount));
         }
         if (newVertexCount > std::numeric_limits<std::uint32_t>::max()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -306,10 +316,10 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
             static_cast<std::uint64_t>(srcMesh->mNumFaces) * static_cast<std::uint64_t>(3);
         const auto newIndexCount = indexBase64 + indicesToAdd64;
         if (newIndexCount > static_cast<std::uint64_t>(options.maxIndices)) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidData,
-                "index count exceeds cap (" + std::to_string(options.maxIndices) +
-                    "), got >= " + std::to_string(newIndexCount));
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "index count exceeds cap (" +
+                                               std::to_string(options.maxIndices) +
+                                               "), got >= " + std::to_string(newIndexCount));
         }
 
         // Append face indices (offset by vertex base)
@@ -372,9 +382,80 @@ auto TryGetTextureUri(const aiMaterial& material, aiTextureType type) -> std::st
     return {};
 }
 
+auto TextureFormatHint(const aiTexture& texture) -> std::string {
+    const char* begin = texture.achFormatHint;
+    const char* end = begin;
+    const char* limit = begin + sizeof(texture.achFormatHint);
+    while (end != limit && *end != '\0') {
+        ++end;
+    }
+    return std::string(begin, end);
+}
+
+auto ExtractEmbeddedTextures(const aiScene& scene)
+    -> duct::Result<std::vector<EmbeddedTextureSource>> {
+    std::vector<EmbeddedTextureSource> textures;
+    textures.reserve(scene.mNumTextures);
+    if (scene.mNumTextures > 0 && scene.mTextures == nullptr) {
+        return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
+            duct::ErrorCode::InvalidData, "Scene embedded texture array is null");
+    }
+
+    for (unsigned int i = 0; i < scene.mNumTextures; ++i) {
+        const aiTexture* texture = scene.mTextures[i];
+        if (texture == nullptr || texture->pcData == nullptr) {
+            return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
+                duct::ErrorCode::InvalidData, "Embedded texture " + std::to_string(i) + " is null");
+        }
+
+        EmbeddedTextureSource source;
+        source.uri = "*" + std::to_string(i);
+        source.formatHint = TextureFormatHint(*texture);
+
+        if (texture->mHeight == 0) {
+            if (texture->mWidth == 0) {
+                return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
+                    duct::ErrorCode::InvalidData,
+                    "Compressed embedded texture " + source.uri + " is empty");
+            }
+            source.encoding = EmbeddedTextureEncoding::Compressed;
+            source.bytes.resize(static_cast<std::size_t>(texture->mWidth));
+            std::memcpy(source.bytes.data(), texture->pcData, source.bytes.size());
+        } else {
+            if (texture->mWidth == 0) {
+                return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
+                    duct::ErrorCode::InvalidData,
+                    "Uncompressed embedded texture " + source.uri + " has invalid dimensions");
+            }
+            const auto pixelCount = CheckedMul(static_cast<std::size_t>(texture->mWidth),
+                                               static_cast<std::size_t>(texture->mHeight));
+            if (!pixelCount.has_value()) {
+                return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
+                    duct::ErrorCode::InvalidData,
+                    "Uncompressed embedded texture " + source.uri + " dimensions overflow");
+            }
+            const auto byteCount = CheckedMul(*pixelCount, sizeof(aiTexel));
+            if (!byteCount.has_value()) {
+                return duct::Result<std::vector<EmbeddedTextureSource>>::Err(
+                    duct::ErrorCode::InvalidData,
+                    "Uncompressed embedded texture " + source.uri + " byte size overflow");
+            }
+            source.encoding = EmbeddedTextureEncoding::Bgra8;
+            source.width = texture->mWidth;
+            source.height = texture->mHeight;
+            source.bytes.resize(*byteCount);
+            std::memcpy(source.bytes.data(), texture->pcData, source.bytes.size());
+        }
+
+        textures.push_back(std::move(source));
+    }
+
+    return duct::Result<std::vector<EmbeddedTextureSource>>::Ok(std::move(textures));
+}
+
 auto ExtractMaterialSlotInfo(const aiMaterial& material, std::uint32_t slot,
-                              std::vector<MeshImportWarning>& warnings,
-                              const MeshImportOptions& options) -> MaterialSlotInfo {
+                             std::vector<MeshImportWarning>& warnings,
+                             const MeshImportOptions& options) -> MaterialSlotInfo {
     MaterialSlotInfo info;
     info.materialSlot = slot;
 
@@ -434,6 +515,29 @@ auto ExtractMaterialSlotInfo(const aiMaterial& material, std::uint32_t slot,
         }
     }
 
+    aiColor3D emissive;
+    if (material.Get(AI_MATKEY_COLOR_EMISSIVE, emissive) == AI_SUCCESS) {
+        if (IsFiniteColor3(emissive)) {
+            info.emissiveFactor = {emissive.r, emissive.g, emissive.b};
+        } else {
+            AddWarning(warnings, options, MeshImportWarningSeverity::Warn,
+                       "material emissiveFactor is non-finite; using default");
+        }
+    }
+
+    // Assimp exposes glTF normalTexture.scale as the generic per-texture scale
+    // property scoped to aiTextureType_NORMALS, not as part of the texture URI.
+    float normalScale = 1.0f;
+    if (material.Get(AI_MATKEY_GLTF_TEXTURE_SCALE(aiTextureType_NORMALS, 0), normalScale) ==
+        AI_SUCCESS) {
+        if (std::isfinite(normalScale)) {
+            info.normalScale = normalScale;
+        } else {
+            AddWarning(warnings, options, MeshImportWarningSeverity::Warn,
+                       "material normalTexture.scale is non-finite; using default");
+        }
+    }
+
     // Alpha mode
     aiString alphaMode;
     if (material.Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS && alphaMode.length > 0) {
@@ -455,8 +559,7 @@ auto ExtractMaterialSlotInfo(const aiMaterial& material, std::uint32_t slot,
     return info;
 }
 
-auto ExtractMaterialSlots(const aiScene& scene,
-                          std::vector<MeshImportWarning>& warnings,
+auto ExtractMaterialSlots(const aiScene& scene, std::vector<MeshImportWarning>& warnings,
                           const MeshImportOptions& options) -> std::vector<MaterialSlotInfo> {
     std::vector<MaterialSlotInfo> slots;
     slots.reserve(scene.mNumMaterials);
@@ -475,8 +578,8 @@ auto ExtractMaterialSlots(const aiScene& scene,
 
 } // namespace
 
-auto ImportMeshAssimp(const std::filesystem::path& path,
-                      const MeshImportOptions& options) -> duct::Result<MeshImportResult> {
+auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions& options)
+    -> duct::Result<MeshImportResult> {
 
     Assimp::Importer importer;
 
@@ -506,10 +609,10 @@ auto ImportMeshAssimp(const std::filesystem::path& path,
 
     // Reject unsupported features
     if (scene->mNumAnimations > 0) {
-        return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
-                                                   "Scene contains animations (" +
-                                                       std::to_string(scene->mNumAnimations) +
-                                                       "), which are not supported by this importer");
+        return duct::Result<MeshImportResult>::Err(
+            duct::ErrorCode::InvalidData, "Scene contains animations (" +
+                                              std::to_string(scene->mNumAnimations) +
+                                              "), which are not supported by this importer");
     }
 
     for (unsigned int i = 0; i < scene->mNumMeshes; ++i) {
@@ -554,15 +657,15 @@ auto ImportMeshAssimp(const std::filesystem::path& path,
         totalIndices += static_cast<std::uint64_t>(mesh->mNumFaces) * 3;
         if (totalVertices > options.maxVertices) {
             return duct::Result<MeshImportResult>::Err(
-                duct::ErrorCode::InvalidData,
-                "vertex count exceeds cap (" + std::to_string(options.maxVertices) +
-                    "), got >= " + std::to_string(totalVertices));
+                duct::ErrorCode::InvalidData, "vertex count exceeds cap (" +
+                                                  std::to_string(options.maxVertices) +
+                                                  "), got >= " + std::to_string(totalVertices));
         }
         if (totalIndices > options.maxIndices) {
             return duct::Result<MeshImportResult>::Err(
-                duct::ErrorCode::InvalidData,
-                "index count exceeds cap (" + std::to_string(options.maxIndices) +
-                    "), got >= " + std::to_string(totalIndices));
+                duct::ErrorCode::InvalidData, "index count exceeds cap (" +
+                                                  std::to_string(options.maxIndices) +
+                                                  "), got >= " + std::to_string(totalIndices));
         }
     }
 
@@ -597,12 +700,19 @@ auto ImportMeshAssimp(const std::filesystem::path& path,
     duct::resource::MeshResource mesh(std::move(result.vertices), std::move(result.indices), aabb,
                                       std::move(result.subMeshes));
 
-    // Extract material slots before moving warnings
+    auto embeddedTexturesResult = ExtractEmbeddedTextures(*scene);
+    if (embeddedTexturesResult.IsErr()) {
+        return duct::Result<MeshImportResult>::Err(
+            embeddedTexturesResult.GetError(), std::string(embeddedTexturesResult.GetMessage()));
+    }
+
+    // Extract material slots before moving warnings.
     auto materialSlotsVec = ExtractMaterialSlots(*scene, result.warnings, options);
 
     MeshImportResult importResult(std::move(mesh), static_cast<std::uint32_t>(scene->mNumMeshes));
     importResult.warnings = std::move(result.warnings);
     importResult.materialSlots = std::move(materialSlotsVec);
+    importResult.embeddedTextures = std::move(embeddedTexturesResult).Unwrap();
     importResult.subMeshCount = static_cast<std::uint32_t>(importResult.mesh.GetSubMeshes().size());
     std::uint32_t maxMaterialSlot = 0;
     for (const auto& subMesh : importResult.mesh.GetSubMeshes()) {
@@ -623,8 +733,8 @@ auto ImportMeshAssimp(const std::filesystem::path& path,
         importResult.incompleteScene = true;
         if (importResult.warnings.size() < options.maxWarnings) {
             if (importResult.warnings.size() == options.maxWarnings - 1) {
-                importResult.warnings.push_back({MeshImportWarningSeverity::Warn,
-                                                 "additional import warnings suppressed"});
+                importResult.warnings.push_back(
+                    {MeshImportWarningSeverity::Warn, "additional import warnings suppressed"});
             } else {
                 importResult.warnings.push_back(
                     {MeshImportWarningSeverity::Warn,
@@ -634,7 +744,6 @@ auto ImportMeshAssimp(const std::filesystem::path& path,
     }
 
     importResult.warningCount = static_cast<std::uint32_t>(importResult.warnings.size());
-
     return duct::Result<MeshImportResult>::Ok(std::move(importResult));
 }
 

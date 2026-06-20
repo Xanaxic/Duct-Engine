@@ -4,8 +4,10 @@
 #include "engine/core/identity/artifact_id.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "tests/shared/temp_dir.h"
 
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -50,6 +52,11 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
 [[nodiscard]] auto MaterialTypeName() -> std::string {
     return std::string(
         duct::resource::ResourceTraits<duct::resource::MaterialResource>::GetTypeName());
+}
+
+[[nodiscard]] auto TextureTypeName() -> std::string {
+    return std::string(
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
 }
 
 [[nodiscard]] auto SourceHash(std::string_view text = "source") -> duct::core::Sha256Digest {
@@ -193,6 +200,80 @@ TEST(AssetDatabase, DifferentKindOrSlotGetsSubassetIds) {
     EXPECT_TRUE(meta.subassets.at("material:1") == slotId);
 }
 
+TEST(AssetDatabase, TextureRolesUseStableSemanticSubassetKeys) {
+    auto tempDir = MakeTempDir("asset_db_texture_roles");
+    ASSERT_TRUE(tempDir.has_value());
+    auto sourcePath = tempDir->Subpath("source.glb");
+    WriteTextFile(sourcePath, "source");
+
+    auto databaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
+    ASSERT_TRUE(databaseResult.IsOk());
+    auto database = std::move(databaseResult).Unwrap();
+
+    struct RoleCase {
+        duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
+        const char* expectedKindName = "";
+        const char* expectedSubassetKey = "";
+        const char* outputName = "";
+    };
+    const std::array roles{
+        RoleCase{duct::resource::ManifestAssetKind::AlbedoTexture, "albedo_texture", "albedo:0",
+                 "model_0_albedo.ducttexture"},
+        RoleCase{duct::resource::ManifestAssetKind::NormalTexture, "normal_texture", "normal:0",
+                 "model_0_normal.ducttexture"},
+        RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
+                 "metallic_roughness_texture", "metallic_roughness:0",
+                 "model_0_metallic_roughness.ducttexture"},
+        RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture, "emissive_texture",
+                 "emissive:0", "model_0_emissive.ducttexture"},
+    };
+
+    for (const auto& role : roles) {
+        auto assetResult = database.FindOrCreateAsset(sourcePath, role.kind, 0, TextureTypeName(),
+                                                      tempDir->Subpath(role.outputName));
+        ASSERT_TRUE(assetResult.IsOk());
+        const auto assetId = std::move(assetResult).Unwrap();
+        auto artifactResult =
+            database.RecordArtifact(assetId, SourceHash(role.outputName), "gltf-default-v1", "pc",
+                                    "ducttexture.v1", tempDir->Subpath(role.outputName));
+        ASSERT_TRUE(artifactResult.IsOk());
+    }
+
+    auto metaResult = duct::asset_database::LoadSourceMeta(sourcePath);
+    ASSERT_TRUE(metaResult.IsOk());
+    auto meta = std::move(metaResult).Unwrap();
+    for (const auto& role : roles) {
+        EXPECT_TRUE(meta.subassets.contains(role.expectedSubassetKey));
+    }
+
+    auto writeResult = duct::asset_database::WriteAssetDatabaseToJson(database);
+    ASSERT_TRUE(writeResult.IsOk());
+    auto bytes = std::move(writeResult).Unwrap();
+    const std::string jsonText(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    for (const auto& role : roles) {
+        EXPECT_TRUE(jsonText.find(std::string("\"kind\": \"") + role.expectedKindName + "\"") !=
+                    std::string::npos);
+        EXPECT_TRUE(jsonText.find(std::string("\"subassetKey\": \"") + role.expectedSubassetKey +
+                                  "\"") != std::string::npos);
+    }
+
+    auto parseResult = duct::asset_database::ParseAssetDatabaseFromJson(bytes);
+    ASSERT_TRUE(parseResult.IsOk());
+    auto parsed = std::move(parseResult).Unwrap();
+    EXPECT_TRUE(parsed.GetEntries().size() == roles.size());
+    for (const auto& role : roles) {
+        bool found = false;
+        for (const auto& entry : parsed.GetEntries()) {
+            if (entry.kind == role.kind && entry.subassetKey == role.expectedSubassetKey) {
+                found = true;
+                EXPECT_TRUE(entry.format == "ducttexture.v1");
+                break;
+            }
+        }
+        EXPECT_TRUE(found);
+    }
+}
+
 TEST(AssetDatabase, DbRebuildKeepsSidecarAssetId) {
     auto tempDir = MakeTempDir("asset_db_rebuild");
     ASSERT_TRUE(tempDir.has_value());
@@ -263,11 +344,13 @@ TEST(AssetDatabase, JsonRoundtripPreservesV3Index) {
     auto databaseResult = duct::asset_database::CreateAssetDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
-    auto idResult = database.FindOrCreateAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh,
-                                               0, MeshTypeName(), tempDir->Subpath("mesh.ductmesh"));
+    auto idResult =
+        database.FindOrCreateAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+                                   MeshTypeName(), tempDir->Subpath("mesh.ductmesh"));
     ASSERT_TRUE(idResult.IsOk());
     const auto assetId = std::move(idResult).Unwrap();
-    const auto artifactId = RecordMeshArtifact(database, assetId, tempDir->Subpath("mesh.ductmesh"));
+    const auto artifactId =
+        RecordMeshArtifact(database, assetId, tempDir->Subpath("mesh.ductmesh"));
 
     auto writeResult = duct::asset_database::WriteAssetDatabaseToJson(database);
     ASSERT_TRUE(writeResult.IsOk());
@@ -312,8 +395,8 @@ TEST(AssetDatabase, RecordArtifactSensitivityKeepsAssetIdStable) {
     const auto assetId = std::move(assetResult).Unwrap();
 
     const auto first = RecordMeshArtifact(database, assetId, tempDir->Subpath("mesh.ductmesh"));
-    const auto changedProfile =
-        RecordMeshArtifact(database, assetId, tempDir->Subpath("mesh.ductmesh"), "source", "custom");
+    const auto changedProfile = RecordMeshArtifact(
+        database, assetId, tempDir->Subpath("mesh.ductmesh"), "source", "custom");
     const auto changedSource =
         RecordMeshArtifact(database, assetId, tempDir->Subpath("mesh.ductmesh"), "source2");
 

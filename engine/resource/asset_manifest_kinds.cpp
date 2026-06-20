@@ -9,6 +9,25 @@
 
 namespace duct::resource {
 
+namespace {
+
+[[nodiscard]] auto IsTextureKind(ManifestAssetKind kind) noexcept -> bool {
+    switch (kind) {
+    case ManifestAssetKind::AlbedoTexture:
+    case ManifestAssetKind::NormalTexture:
+    case ManifestAssetKind::MetallicRoughnessTexture:
+    case ManifestAssetKind::EmissiveTexture:
+        return true;
+    case ManifestAssetKind::Mesh:
+    case ManifestAssetKind::Material:
+    case ManifestAssetKind::Unknown:
+        return false;
+    }
+    return false;
+}
+
+} // namespace
+
 auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind> {
     if (kind == "mesh") {
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::Mesh);
@@ -18,6 +37,15 @@ auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind> 
     }
     if (kind == "albedo_texture") {
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::AlbedoTexture);
+    }
+    if (kind == "normal_texture") {
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::NormalTexture);
+    }
+    if (kind == "metallic_roughness_texture") {
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::MetallicRoughnessTexture);
+    }
+    if (kind == "emissive_texture") {
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::EmissiveTexture);
     }
     return Result<ManifestAssetKind>::Err(ErrorCode::InvalidData,
                                           "unknown kind '" + std::string(kind) + "'");
@@ -31,6 +59,12 @@ auto ManifestAssetKindName(ManifestAssetKind kind) noexcept -> std::string_view 
         return "material";
     case ManifestAssetKind::AlbedoTexture:
         return "albedo_texture";
+    case ManifestAssetKind::NormalTexture:
+        return "normal_texture";
+    case ManifestAssetKind::MetallicRoughnessTexture:
+        return "metallic_roughness_texture";
+    case ManifestAssetKind::EmissiveTexture:
+        return "emissive_texture";
     case ManifestAssetKind::Unknown:
     default:
         return "unknown";
@@ -41,6 +75,15 @@ auto ParseManifestDependencyUsage(std::string_view usage) -> Result<ManifestDepe
     if (usage == "albedo") {
         return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::Albedo);
     }
+    if (usage == "normal") {
+        return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::Normal);
+    }
+    if (usage == "metallic_roughness") {
+        return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::MetallicRoughness);
+    }
+    if (usage == "emissive") {
+        return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::Emissive);
+    }
     return Result<ManifestDependencyUsage>::Err(ErrorCode::InvalidData,
                                                 "unsupported usage '" + std::string(usage) + "'");
 }
@@ -49,6 +92,12 @@ auto ManifestDependencyUsageName(ManifestDependencyUsage usage) noexcept -> std:
     switch (usage) {
     case ManifestDependencyUsage::Albedo:
         return "albedo";
+    case ManifestDependencyUsage::Normal:
+        return "normal";
+    case ManifestDependencyUsage::MetallicRoughness:
+        return "metallic_roughness";
+    case ManifestDependencyUsage::Emissive:
+        return "emissive";
     case ManifestDependencyUsage::Unknown:
     default:
         return "unknown";
@@ -73,11 +122,12 @@ auto ResolveManifestAssetTypeHash(ManifestAssetKind kind, std::string_view typeN
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<MaterialResource>::GetTypeHash());
     }
-    if (kind == ManifestAssetKind::AlbedoTexture) {
+    if (IsTextureKind(kind)) {
         if (typeName != ResourceTraits<TextureResource>::GetTypeName()) {
             return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
-                                              "typeName does not match kind 'albedo_texture': " +
-                                                  std::string(typeName));
+                                              "typeName does not match kind '" +
+                                                  std::string(ManifestAssetKindName(kind)) +
+                                                  "': " + std::string(typeName));
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<TextureResource>::GetTypeHash());
     }

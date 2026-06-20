@@ -36,11 +36,27 @@ struct MaterialSlotInfo {
     std::string occlusionTextureUri;
     std::string emissiveTextureUri;
     std::array<float, 4> baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<float, 3> emissiveFactor = {0.0f, 0.0f, 0.0f};
     float metallicFactor = 1.0f;
     float roughnessFactor = 1.0f;
+    float normalScale = 1.0f;
     std::string alphaMode = "OPAQUE";
     float alphaCutoff = 0.5f;
     bool doubleSided = false;
+};
+
+enum class EmbeddedTextureEncoding {
+    Compressed,
+    Bgra8,
+};
+
+struct EmbeddedTextureSource {
+    std::string uri;
+    EmbeddedTextureEncoding encoding = EmbeddedTextureEncoding::Compressed;
+    std::vector<std::byte> bytes;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::string formatHint;
 };
 
 struct MeshImportOptions {
@@ -62,6 +78,7 @@ struct MeshImportResult {
     std::uint32_t materialSlotCount = 0;
     std::uint32_t warningCount = 0;
     std::vector<MaterialSlotInfo> materialSlots;
+    std::vector<EmbeddedTextureSource> embeddedTextures;
     std::vector<MeshImportWarning> warnings;
     std::string sceneName;
     std::string sourceGenerator;

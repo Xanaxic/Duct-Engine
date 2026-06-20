@@ -2,8 +2,8 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/hash/sha256.h"
-#include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/artifact_id.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/resource/asset_manifest.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/mesh_import.h"
@@ -41,7 +41,7 @@ struct SidecarOutputResult {
 };
 
 /// Build texture and material sidecar bytes from MeshImportResult.
-/// Performs URI resolution, stb_image decoding, and format serialization.
+/// Performs URI/source resolution, stb_image decoding, and format serialization.
 /// Returns write plans (temp path + final path + bytes) and produced AssetId info.
 /// Does NOT write files; the caller handles preflight/temp-write/finalize.
 [[nodiscard]] auto BuildSidecarOutputs(const MeshImportResult& importResult,
@@ -52,14 +52,16 @@ struct SidecarOutputResult {
                                        duct::asset_database::AssetDatabase& assetDatabase)
     -> Result<SidecarOutputResult>;
 
-/// Resolve a glTF texture URI to an absolute file path.
-/// Strict v0 handling: rejects schemes, absolute paths, path traversal, data: URIs.
+/// Resolve a glTF external texture URI to an absolute file path.
+/// Embedded textures are resolved from MeshImportResult payloads, not through filesystem paths.
+/// Strict handling: rejects schemes, absolute paths, path traversal, data: URIs.
 /// Returns the resolved file path or an error.
 [[nodiscard]] auto ResolveTextureUriToFile(const std::filesystem::path& inputFile,
                                            const std::string& uri) -> Result<std::filesystem::path>;
 
 /// Generate a sidecar output path from the mesh output path.
-/// Example: "model.ductmesh" -> "model_0.ducttexture" for slot 0 texture.
+/// Texture kinds use ManifestAssetKindName values, e.g. "albedo_texture" ->
+/// "model_0_albedo.ducttexture". Material keeps the historical "model_0.ductmaterial" form.
 [[nodiscard]] auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath,
                                          std::uint32_t slot, std::string_view kind)
     -> std::filesystem::path;

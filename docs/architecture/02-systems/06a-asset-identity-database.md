@@ -35,7 +35,8 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
   schema 3 记录 `assetId/sourcePath/kind/slot/subassetKey/typeName/latestOutputPath` 以及
   `artifactId/sourceContentHash/importerProfile/platform/format`。旧 schema 明确报错，不双读。
 - `latestOutputPath` 是 mutable metadata，不参与任何 source 或 artifact identity key。
-- 当前支持的 kind 范围跟 `.ductmanifest` v3 一致：mesh、material、albedo_texture。
+- 当前支持的 kind 范围跟 `.ductmanifest` v3 一致：mesh、material、
+  albedo_texture、normal_texture、metallic_roughness_texture、emissive_texture。
 - `duct_resource::AssetRegistry` 是运行时注册表，只保存 `AssetId -> VFS path/typeHash`；
   它不是项目数据库，不负责扫描源文件、分配 GUID、迁移或 cook 决策。
 
@@ -90,6 +91,7 @@ authored scene/save 的长期身份合同。
 - 不得用路径 hash、文件名 hash、导入输出名或 VFS path 生成项目稳定 `AssetId`。
 - 不得用输出 artifact bytes、输出 path 或平台宏生成 `ArtifactId`；当前 importer 使用有效源
   SHA-256、默认 `gltf-default-v1` profile 和固定 PC platform `"pc"`。mesh/material 使用根
-  glTF/GLB 内容 hash；外部 albedo texture sidecar 使用被引用贴图文件的内容 hash。
+  glTF/GLB 内容 hash；外部 texture sidecar 使用被引用贴图文件的内容 hash，GLB embedded
+  texture sidecar 使用嵌入 payload 的原始内容 hash。
 - 不得把 `ResourceHandle<T>`、RHI handle、entity handle 或测试映射写入持久资产引用。
 - 不得把 `.ductmanifest` 当成项目资产数据库的替代品。
