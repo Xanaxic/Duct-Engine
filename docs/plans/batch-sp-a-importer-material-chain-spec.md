@@ -54,6 +54,12 @@ GPT review 正确地列出了 ~6 处硬编码了 “albedo” 的站点：manife
 > - `tools/asset_importer`（tool）：owns 那张“导入器角色描述符表”，**消费**前两者的 public API（枚举 + DB 名 + subasset key），再补自己的 sidecar 文件名后缀、色彩空间、URI 字段访问。
 > 这张表只统一 importer target 内部如何消费这些枚举/键的逻辑，消除 importer 侧的 albedo 专属分支，不强行做跨 target 公共表。
 
+> **稳定契约 vs v0 限制（必须分清，否则会误伤正确的 schema）**：本批要消除的是**纹理角色被 albedo 独占**这一 v0 限制，**不是**所有“按 kind 分支的代码”。以下是**当前 schema 的稳定契约，保留合规、不在消除范围**：
+> - `ManifestAssetKind::Mesh` / `Material` 这两个非纹理 kind；
+> - 字符串名 `"material"`、扩展名 `.ductmaterial`；
+> - subasset key `material:<slot>`（已核实 `asset_database.cpp:188-189`），以及 `Mesh` 返回空 key（`:186-187`）。
+> 要消除的 v0 限制**只**是：`ValidateAssetManifest` / `BuildImportManifest` / asset DB 里**纹理依赖只认 albedo**。SP-A 之后，不允许任何 “albedo 专属” 的纹理依赖/角色分支作为长期设计继续散落存在——纹理角色一律走四角色泛化路径；而 Mesh/Material 的稳定 kind 逻辑原样保留。
+
 ### 3.1 manifest 贴图角色扩展 + 角色化校验（`engine/resource/`）
 
 - `ManifestAssetKind`：在 `AlbedoTexture` 之外增加 `NormalTexture`、`MetallicRoughnessTexture`、`EmissiveTexture`。
