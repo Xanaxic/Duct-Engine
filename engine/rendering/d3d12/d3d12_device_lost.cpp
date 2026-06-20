@@ -85,11 +85,6 @@ auto ClassifyD3D12Failure(D3D12DeviceLostTracker& tracker, const char* operation
     return deviceRemoved ? ErrorCode::DeviceLost : ErrorCode::InvalidData;
 }
 
-auto ClassifyD3D12FenceControlFailure(D3D12DeviceLostTracker& tracker, const char* operation,
-                                      HRESULT operationResult, ID3D12Device* device) -> ErrorCode {
-    return ClassifyD3D12Failure(tracker, operation, operationResult, device);
-}
-
 auto HandleD3D12CommandListCloseFailure(
     D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
     const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void> {

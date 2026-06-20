@@ -30,7 +30,6 @@ using duct::rhi::d3d12::D3D12Device;
 using duct::rhi::d3d12::D3D12DeviceLostTracker;
 using duct::rhi::d3d12::EnableD3D12DebugLayer;
 using duct::rhi::d3d12::ClassifyD3D12Failure;
-using duct::rhi::d3d12::ClassifyD3D12FenceControlFailure;
 using duct::rhi::d3d12::HandleD3D12CommandListCloseFailure;
 using duct::rhi::d3d12::IsD3D12DeviceRemovedResult;
 using duct::rhi::d3d12::RecordSubmittedFrameFenceSignalFailure;
@@ -114,22 +113,22 @@ TEST(D3D12DeviceLost, ClassifiesOperationFailureWithoutInflatingOrdinaryErrors) 
     EXPECT_TRUE(removedTracker.IsDeviceLost());
 }
 
-TEST(D3D12DeviceLost, ClassifiesFenceControlFailureWithoutInflatingOrdinaryErrors) {
+TEST(D3D12DeviceLost, ClassifiesFenceControlOperationsWithoutInflatingOrdinaryErrors) {
     D3D12DeviceLostTracker signalTracker;
-    EXPECT_EQ(ClassifyD3D12FenceControlFailure(signalTracker, "ID3D12CommandQueue::Signal",
-                                               E_INVALIDARG, nullptr),
+    EXPECT_EQ(ClassifyD3D12Failure(signalTracker, "ID3D12CommandQueue::Signal", E_INVALIDARG,
+                                   nullptr),
               ErrorCode::InvalidData);
     EXPECT_FALSE(signalTracker.IsDeviceLost());
 
     D3D12DeviceLostTracker waitTracker;
-    EXPECT_EQ(ClassifyD3D12FenceControlFailure(waitTracker, "ID3D12Fence::SetEventOnCompletion",
-                                               E_INVALIDARG, nullptr),
+    EXPECT_EQ(ClassifyD3D12Failure(waitTracker, "ID3D12Fence::SetEventOnCompletion", E_INVALIDARG,
+                                   nullptr),
               ErrorCode::InvalidData);
     EXPECT_FALSE(waitTracker.IsDeviceLost());
 
     D3D12DeviceLostTracker removedTracker;
-    EXPECT_EQ(ClassifyD3D12FenceControlFailure(removedTracker, "ID3D12CommandQueue::Signal",
-                                               DXGI_ERROR_DEVICE_REMOVED, nullptr),
+    EXPECT_EQ(ClassifyD3D12Failure(removedTracker, "ID3D12CommandQueue::Signal",
+                                   DXGI_ERROR_DEVICE_REMOVED, nullptr),
               ErrorCode::DeviceLost);
     EXPECT_TRUE(removedTracker.IsDeviceLost());
 }

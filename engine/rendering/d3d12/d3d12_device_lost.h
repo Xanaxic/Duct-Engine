@@ -46,12 +46,6 @@ class D3D12DeviceLostTracker {
                                         HRESULT operationResult, ID3D12Device* device)
     -> ErrorCode;
 
-// The submitted-frame fence signal path has a stricter allocator-lifetime contract; ordinary
-// fence control failures should keep their API/state diagnostics unless the device was removed.
-[[nodiscard]] auto ClassifyD3D12FenceControlFailure(D3D12DeviceLostTracker& tracker,
-                                                    const char* operation, HRESULT operationResult,
-                                                    ID3D12Device* device) -> ErrorCode;
-
 [[nodiscard]] auto HandleD3D12CommandListCloseFailure(
     D3D12DeviceLostTracker& tracker, HRESULT closeResult, ID3D12Device* device,
     const std::function<Result<void>()>& recreateClosedCommandList) -> Result<void>;
