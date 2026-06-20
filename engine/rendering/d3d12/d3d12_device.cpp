@@ -47,6 +47,20 @@ constexpr DXGI_FORMAT kSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
     return message;
 }
 
+[[nodiscard]] constexpr auto MakeD3D12ClearPresentFeatureProfile() noexcept -> RHIFeatureProfile {
+    // D3D12 currently exposes only the clear-present RHIDevice slice; backend-private
+    // descriptor/root-signature proofs must not leak as public bind group capability.
+    return RHIFeatureProfile{
+        .backend = Backend::D3D12,
+        .maxPushConstantBytes = 0,
+        .maxBindGroups = 0,
+        .supportsSeparateTextureSampler = false,
+        .supportsCombinedImageSampler = false,
+        .supportsDedicatedCopyQueue = false,
+        .supportsBindless = false,
+    };
+}
+
 template <typename T> [[nodiscard]] auto UnsupportedResult(const char* operation) -> Result<T> {
     return Result<T>::Err(ErrorCode::InvalidData, D3D12Unsupported(operation));
 }
@@ -457,15 +471,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     impl->frameFences_.Reset(impl->framesInFlight_);
     impl->presentMode_ = ResolvePresentMode(config.preferredPresentMode);
     impl->enableDebugLabels_ = config.enableDebugLabels;
-    impl->featureProfile_ = RHIFeatureProfile{
-        .backend = Backend::D3D12,
-        .maxPushConstantBytes = 0,
-        .maxBindGroups = 0,
-        .supportsSeparateTextureSampler = false,
-        .supportsCombinedImageSampler = false,
-        .supportsDedicatedCopyQueue = false,
-        .supportsBindless = false,
-    };
+    impl->featureProfile_ = MakeD3D12ClearPresentFeatureProfile();
 
     HRESULT result = D3D12CreateDevice(impl->adapter_.Get(), D3D_FEATURE_LEVEL_11_0,
                                        IID_PPV_ARGS(impl->device_.GetAddressOf()));
@@ -567,9 +573,7 @@ Backend D3D12Device::GetBackend() const noexcept {
 }
 
 auto D3D12Device::GetFeatureProfile() const noexcept -> const RHIFeatureProfile& {
-    static const RHIFeatureProfile kFallback{
-        .backend = Backend::D3D12,
-    };
+    static const RHIFeatureProfile kFallback = MakeD3D12ClearPresentFeatureProfile();
     return impl_ ? impl_->featureProfile_ : kFallback;
 }
 

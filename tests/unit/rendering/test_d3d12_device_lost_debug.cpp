@@ -1,4 +1,5 @@
 #include "engine/rendering/d3d12/d3d12_debug.h"
+#include "engine/rendering/d3d12/d3d12_device.h"
 #include "engine/rendering/d3d12/d3d12_device_lost.h"
 
 #include <gtest/gtest.h>
@@ -21,12 +22,24 @@
 namespace {
 
 using duct::ErrorCode;
+using duct::rhi::Backend;
 using duct::rhi::DeviceLostInfo;
 using duct::rhi::RHIConfig;
+using duct::rhi::d3d12::D3D12Device;
 using duct::rhi::d3d12::D3D12DeviceLostTracker;
 using duct::rhi::d3d12::EnableD3D12DebugLayer;
 using duct::rhi::d3d12::IsD3D12DeviceRemovedResult;
 using duct::rhi::d3d12::RecordSubmittedFrameFenceSignalFailure;
+
+TEST(D3D12Device, FallbackFeatureProfileDoesNotAdvertiseUnsupportedPublicCapabilities) {
+    D3D12Device device;
+
+    const auto& profile = device.GetFeatureProfile();
+    EXPECT_EQ(profile.backend, Backend::D3D12);
+    EXPECT_EQ(profile.maxBindGroups, 0u);
+    EXPECT_FALSE(profile.supportsSeparateTextureSampler);
+    EXPECT_FALSE(profile.supportsCombinedImageSampler);
+}
 
 TEST(D3D12DeviceLost, ClassifiesDeviceRemovedHresults) {
     EXPECT_TRUE(IsD3D12DeviceRemovedResult(DXGI_ERROR_DEVICE_HUNG));
