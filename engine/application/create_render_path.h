@@ -38,6 +38,14 @@ namespace duct::app {
                                     const std::string& shaderDir)
     -> Result<std::unique_ptr<IRenderPath>>;
 
+/// Resource policy for built-in render modes.
+///
+/// This mirrors CreateRenderPath's mode table but answers only whether the mode
+/// needs Application to mount /engine and register engine-owned built-in assets
+/// before render-path creation.
+[[nodiscard]] auto BuiltInRenderPathRequiresEngineResources(std::string_view mode)
+    -> Result<bool>;
+
 /// Factory dispatch — the decision logic extracted from Application::Create.
 ///
 /// Encapsulates the two-branch dispatch:

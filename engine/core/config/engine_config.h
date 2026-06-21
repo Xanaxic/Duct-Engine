@@ -41,8 +41,8 @@ struct SimulationConfig {
 };
 
 /// Engine-owned built-in resource configuration.
-/// Empty engineResourceDir means ApplicationDesc must provide an explicit
-/// engineResourceRoot before Application can mount `/engine`.
+/// Empty engineResourceDir is valid for render paths that do not require
+/// `/engine`; scene/editor paths must provide this or ApplicationDesc::engineResourceRoot.
 struct ResourceConfig {
     std::string engineResourceDir;
 };

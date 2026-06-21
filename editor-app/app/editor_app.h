@@ -22,6 +22,7 @@ namespace duct::editor {
 
 struct EditorLaunchDesc {
     const char* projectPath = nullptr;
+    const char* engineResourceRoot = nullptr;
 };
 
 /// Build and run the editor application: injects EditorRenderPath via

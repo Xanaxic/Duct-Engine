@@ -7,7 +7,12 @@
 
 namespace {
 
-auto ParseProjectPath(int argc, char** argv, const char*& projectPath) -> bool {
+struct RuntimeLaunchArgs {
+    const char* projectPath = nullptr;
+    const char* engineResourceRoot = nullptr;
+};
+
+auto ParseLaunchArgs(int argc, char** argv, RuntimeLaunchArgs& outArgs) -> bool {
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
         if (arg == "--project") {
@@ -15,7 +20,15 @@ auto ParseProjectPath(int argc, char** argv, const char*& projectPath) -> bool {
                 std::printf("--project requires a path\n");
                 return false;
             }
-            projectPath = argv[++i];
+            outArgs.projectPath = argv[++i];
+            continue;
+        }
+        if (arg == "--engine-resource-root") {
+            if (i + 1 >= argc) {
+                std::printf("--engine-resource-root requires a path\n");
+                return false;
+            }
+            outArgs.engineResourceRoot = argv[++i];
             continue;
         }
         std::printf("Unknown argument: %s\n", argv[i]);
@@ -31,13 +44,14 @@ int main(int argc, char** argv) {
 
     printf("Duct Runtime %s\n", core::VersionString());
 
-    const char* projectPath = nullptr;
-    if (!ParseProjectPath(argc, argv, projectPath)) {
+    RuntimeLaunchArgs launchArgs;
+    if (!ParseLaunchArgs(argc, argv, launchArgs)) {
         return 1;
     }
 
     app::ApplicationDesc desc;
-    desc.projectPath = projectPath;
+    desc.projectPath = launchArgs.projectPath;
+    desc.engineResourceRoot = launchArgs.engineResourceRoot;
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
         printf("FATAL: Failed to create application: %s\n",

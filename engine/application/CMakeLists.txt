@@ -12,6 +12,7 @@ set(DUCT_APPLICATION_SOURCES
 set(DUCT_APPLICATION_HEADERS
     application.h
     create_render_path.h
+    engine_resources.h
     event_routing.h
     internal/application_internal.h
     engine_context.h

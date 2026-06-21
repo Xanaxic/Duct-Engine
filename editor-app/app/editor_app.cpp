@@ -19,6 +19,8 @@ constexpr log::Category kLogCategory{"EditorApp"};
 auto RunEditor(const EditorLaunchDesc& launchDesc) -> duct::Result<void> {
     app::ApplicationDesc desc;
     desc.projectPath = launchDesc.projectPath;
+    desc.engineResourceRoot = launchDesc.engineResourceRoot;
+    desc.renderPathRequiresEngineResources = true;
     desc.renderPathFactory =
         [](app::EngineContext& context, const std::string& shaderDir)
         -> Result<std::unique_ptr<app::IRenderPath>>

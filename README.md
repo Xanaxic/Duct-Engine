@@ -46,7 +46,8 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
   - 输入路由已收口到 ImGui → Viewport → global 的优先级。
 - ✅ Project manifest seam
   - `.ductproj` v1、`ProjectId`、项目内 `engine.toml`、`/project` VFS mount。
-  - `duct_runtime --project <path>` / `duct_editor --project <path>` 统一从项目 manifest 启动。
+  - `duct_runtime --project <path>` / `duct_editor --project <path>` 统一从项目 manifest 启动；
+    两个入口都支持 `--engine-resource-root <path>` 显式指定内置 `/engine` 资源目录。
   - Editor File → Save 在 project mode 下写 `Project.defaultScene` 相对 content root；无 project 时显式失败。
 - ✅ Networking N0+N1 + N2 pilot
   - `duct_networking` 只依赖 `duct_core`。
@@ -89,6 +90,10 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
 ./build/debug/runtime-app/duct_runtime.exe --project path/to/game.ductproj
 ./build/debug/editor-app/duct_editor.exe --project path/to/game.ductproj
 
+# 从非 repo-root 工作目录启动 scene/editor 时，显式指定内置资源目录
+./build/debug/runtime-app/duct_runtime.exe --engine-resource-root path/to/resources/engine
+./build/debug/editor-app/duct_editor.exe --engine-resource-root path/to/resources/engine
+
 # 切换为 triangle mode：编辑 config/engine.toml
 #   [rendering]
 #   mode = "triangle"
@@ -98,8 +103,9 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
 
 # 切换为 scene mode：
 #   mode = "scene"
-# scene mode 会从 [resources] engine_resource_dir 挂载 /engine，并加载内置 sample
+# scene mode 会从 --engine-resource-root 或 [resources] engine_resource_dir 挂载 /engine，并加载内置 sample
 # mesh/material、kiara_1_dawn.ductenv 和 brdf_lut.ducttexture；缺失资源会显式失败。
+# 默认 clear / triangle / textured_quad 不要求 /engine 资源。
 ```
 
 ### 已知限制

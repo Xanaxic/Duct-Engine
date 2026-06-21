@@ -26,7 +26,7 @@ Application 是当前 runtime 的最外层生命周期 owner 和 game loop drive
 2. 游戏循环驱动：轮询事件、更新输入和计时、调用 render path、构建并执行 FrameGraph、提交/呈现。
 3. 关闭流程编排：停止新 frame work，等待 GPU 完成，按依赖逆序释放 render path、GPU bridge、RHI 和基础服务。
 4. 生命周期所有权：持有 `Application::Impl` 和 `ApplicationRuntimeState`，并为 render path 构造 borrowed `EngineContext`。
-5. 内置 runtime 资源入口：从显式配置的 engine resource root 挂载 `/engine`，注册 engine-owned built-in assets（BRDF LUT、默认 Poly Haven environment、preview sample mesh/texture/material），让 render paths 通过正常 VFS/AssetRegistry/ResourceRegistry 路径加载，而不是硬编码文件、运行时临时写资产或 fallback。
+5. 内置 runtime 资源入口：当 render path 声明需要 engine-owned built-in assets 时，从显式配置的 engine resource root 挂载 `/engine`，注册 BRDF LUT、默认 Poly Haven environment、preview sample mesh/texture/material，让 scene/editor paths 通过正常 VFS/AssetRegistry/ResourceRegistry 路径加载，而不是硬编码文件、运行时临时写资产或 fallback。clear/triangle/textured_quad 不声明该需求，因此不会把 clear-only/window/RHI 验证路径绑定到资源目录。
 
 Application 可以依赖下层 engine modules 并编排它们；下层模块不得 include application 头文件、反向持有 Application 状态，或缓存 `EngineContext` 指针。
 
@@ -67,6 +67,7 @@ Application
 | `engine/application/application.cpp` | `duct::app` | `Create()`, move operations, destructor, `Run()`, `RequestQuit()`, render path creation. |
 | `engine/application/internal/application_internal.h` | `duct::app` | Internal `Application::Impl`, `ApplicationRuntimeState`, and `BuildEngineContext()`. |
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
+| `engine/application/engine_resources.h` | `duct::app` | Application-owned `/engine` root resolution, VFS mount, and built-in asset registration helpers used by runtime startup and tests. |
 | `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown). |
 | `engine/application/game_loop.h/.cpp` | `duct::app::game_loop` | Current single-thread game loop; injects `platform::Timer` deltas into `duct::time` and drives fixed-step simulation. |
 | `engine/application/*_render_path.*` | `duct::app` | App-owned preview render paths, sample wiring, and optional external `SceneCameraView` input for editor preview. |
@@ -95,6 +96,7 @@ struct ApplicationDesc {
     const char* projectPath = nullptr;
     const char* engineResourceRoot = nullptr;
     bool enableRendering = true;
+    bool renderPathRequiresEngineResources = false;
 
     /// Optional render-path factory injected by the caller.
     /// When null, the built-in config-driven mode is used.
@@ -102,10 +104,11 @@ struct ApplicationDesc {
 };
 ```
 
-- `configPath`: Legacy TOML config path used only when `projectPath == nullptr`. Missing files use config defaults, but `Application::Create()` still requires an engine resource root through `[resources] engine_resource_dir` or `ApplicationDesc::engineResourceRoot` before it can mount `/engine`.
+- `configPath`: Legacy TOML config path used only when `projectPath == nullptr`. Missing files use config defaults. The default render mode is `"clear"`, and clear-only startup does not require `/engine` resources.
 - `projectPath`: Optional `.ductproj` manifest path. When set, `Application::Create()` loads the project, then loads the project-owned `engine_config` path. Project mode does not silently fall back to default config when the manifest or its engine config is missing.
-- `engineResourceRoot`: Optional explicit physical root for built-in engine resources. When set it takes precedence over `[resources] engine_resource_dir`; empty or non-directory paths return `Err(InvalidPath)` and no alternate path is tried.
+- `engineResourceRoot`: Optional explicit physical root for built-in engine resources. When the selected render path requires `/engine`, this takes precedence over `[resources] engine_resource_dir`; missing or non-directory paths return `Err(InvalidPath)` and no alternate path is tried. When the selected render path does not require `/engine`, Application does not mount or validate engine resources.
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
+- `renderPathRequiresEngineResources`: requirement declaration for custom `renderPathFactory`. Built-in modes declare their own requirements: `"scene"` requires `/engine`; `"clear"`, `"triangle"`, and `"textured_quad"` do not. `duct_editor_app` sets this field to true because `EditorRenderPath` embeds `ScenePreviewRenderPath`.
 - `renderPathFactory`: optional injection point for a custom render path. See **RenderPathFactory contract** below.
 
 ### RenderPathFactory Contract
@@ -120,22 +123,24 @@ When `renderPathFactory` is set on `ApplicationDesc`, `Application::Create` call
 
 When `renderPathFactory` is **not** set (null), the built-in config-driven mode selection is used:
 
-| Config mode | Result |
-|---|---|
-| `"clear"` | `Ok(nullptr)` — explicit clear-only rendering (game loop uses `ClearAndPresent`) |
-| `"triangle"` | `Ok(TriangleRenderPath)` |
-| `"textured_quad"` | `Ok(TexturedQuadRenderPath)` |
-| `"scene"` | `Ok(ScenePreviewRenderPath)` |
-| anything else | `Err(InvalidData, "Unknown render path mode '...'")` — **no silent clear-only fallback** |
+| Config mode | Result | `/engine` requirement |
+|---|---|---|
+| `"clear"` | `Ok(nullptr)` — explicit clear-only rendering (game loop uses `ClearAndPresent`) | No |
+| `"triangle"` | `Ok(TriangleRenderPath)` | No |
+| `"textured_quad"` | `Ok(TexturedQuadRenderPath)` | No |
+| `"scene"` | `Ok(ScenePreviewRenderPath)` | Yes |
+| anything else | `Err(InvalidData, "Unknown render path mode '...'")` — **no silent clear-only fallback** | n/a |
 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
 
 `ScenePreviewRenderPath::Create` takes `ScenePreviewCreateOptions`: runtime `"scene"` uses the default
-`EcsWorldCamera` source and sample bootstrap. Application mounts the configured engine resource root
-at `/engine` and registers the built-in BRDF LUT, `kiara_1_dawn.ductenv` default environment, and
-checked-in preview mesh/texture/material before creating render paths, so sample scene and skybox/IBL
-assets resolve through the same resource path as other runtime assets. Missing `/engine` resources
-make creation or frame update fail explicitly. Editor preview uses `ExternalSceneCameraView` plus
+`EcsWorldCamera` source and sample bootstrap. Because `"scene"` declares `/engine` as required,
+Application mounts the configured engine resource root at `/engine` and registers the built-in BRDF
+LUT, `kiara_1_dawn.ductenv` default environment, and checked-in preview mesh/texture/material before
+creating render paths, so sample scene and skybox/IBL assets resolve through the same resource path
+as other runtime assets. Missing `/engine` resources make creation or frame update fail explicitly.
+Editor preview declares the same requirement through `ApplicationDesc::renderPathRequiresEngineResources`
+and uses `ExternalSceneCameraView` plus
 `bootstrapSampleScene=false`. External camera mode is an explicit per-frame input contract: callers must
 submit `SceneCameraView` via `SetExternalCameraView` before `Tick`; if they do not, the path writes an
 inactive camera view instead of letting `RenderCameraSystem` synthesize an identity fallback.
@@ -264,31 +269,37 @@ Application::Create(desc)
      - no-project mode uses desc.configPath
      - missing no-project config file -> defaults
      - malformed config file -> Err
-  3. Init profiler
-     - failure logs WARN and continues
-  4. Create Platform
-  5. Create Window
-  6. Create RHI Device when rendering is enabled
-  7. Resolve shader directory
-  8. Resolve and validate engine resource root
+  3. Resolve built-in/custom render path engine-resource requirement
+     - clear/triangle/textured_quad -> not required
+     - scene -> required
+     - external factory -> ApplicationDesc::renderPathRequiresEngineResources
+  4. If required, resolve and validate engine resource root before Platform/Window/RHI startup
      - ApplicationDesc::engineResourceRoot overrides config
      - configured missing/non-directory root -> Err
-  9. Create ApplicationRuntimeState
-10. Initialize JobSystem
-11. Create runtime services
+  5. Init profiler
+     - failure logs WARN and continues
+  6. Create Platform
+  7. Create Window
+  8. Create RHI Device when rendering is enabled
+  9. Resolve shader directory
+10. Create ApplicationRuntimeState
+11. Initialize runtime VFS mounts
      - VFS
-     - mount configured engine resources at /engine and register built-in assets
+     - if required, mount configured engine resources at /engine and register built-in assets
      - project mode mounts Project.contentRoot at /project
+12. Initialize JobSystem
+13. Create runtime services
+     - VFS
      - AssetRegistry
      - ResourceRegistry
      - World
      - SceneWorld
      - ComputeWorldTransforms
      - CameraSystem
- 12. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
- 13. Create GPUResourceBridge when RHI exists
- 14. Build temporary EngineContext and create configured render path
- 15. Assemble Application::Impl and return Ok
+14. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
+15. Create GPUResourceBridge when RHI exists
+16. Build temporary EngineContext and create configured render path
+17. Assemble Application::Impl and return Ok
 ```
 
 Initialization failures return `Result<Application>::Err` and rely on RAII to clean already-created values.

@@ -26,3 +26,12 @@ duct_add_gtest(duct_test_engine_builtin_resources
 target_compile_definitions(duct_test_engine_builtin_resources PRIVATE
     DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
+
+duct_add_gtest(duct_test_application_resource_root
+    SOURCES test_application_resource_root.cpp
+    LIBS
+        duct_application
+        duct_platform
+        duct_core
+    LABELS "unit;application"
+)

@@ -35,9 +35,14 @@ struct ApplicationDesc {
     const char* projectPath = nullptr;
     const char* engineResourceRoot = nullptr;
     bool enableRendering = true;
+    bool renderPathRequiresEngineResources = false;
 
     /// Optional render-path factory injected by the caller.
     /// When null the built-in config-driven mode is used.
+    ///
+    /// When non-null, set renderPathRequiresEngineResources=true if the custom
+    /// path needs engine-owned built-in assets mounted at /engine. Built-in
+    /// modes declare their requirements internally.
     RenderPathFactory renderPathFactory;
 };
 

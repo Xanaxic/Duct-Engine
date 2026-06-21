@@ -1,5 +1,6 @@
 #include "application.h"
 #include "create_render_path.h"
+#include "engine_resources.h"
 #include "engine/application/internal/application_internal.h"
 #include "game_loop.h"
 #include "scene_preview_render_path.h"
@@ -198,9 +199,8 @@ auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& asset
     return Result<std::filesystem::path>::Ok(std::move(canonical));
 }
 
-[[nodiscard]] auto ResolveEngineResourceRoot(const ApplicationDesc& desc,
-                                             const config::EngineConfig& config,
-                                             const std::string& configPath)
+auto ResolveEngineResourceRoot(const ApplicationDesc& desc, const config::EngineConfig& config,
+                               const std::filesystem::path& configPath)
     -> Result<std::filesystem::path> {
     if (desc.engineResourceRoot != nullptr && std::string_view(desc.engineResourceRoot).empty()) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
@@ -217,14 +217,39 @@ auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& asset
             "engine.toml or ApplicationDesc::engineResourceRoot.");
     }
 
-    auto resolvedPathResult = ResolvePathAgainstConfig(
-        configPath, std::filesystem::path{config.resources.engineResourceDir});
+    auto resolvedPathResult =
+        ResolvePathAgainstConfig(configPath.string(),
+                                 std::filesystem::path{config.resources.engineResourceDir});
     if (resolvedPathResult.IsErr()) {
         return Result<std::filesystem::path>::Err(resolvedPathResult.GetError(),
                                                   std::string(resolvedPathResult.GetMessage()));
     }
 
     return ValidateEngineResourceRoot(std::move(resolvedPathResult).Unwrap());
+}
+
+auto BuiltInRenderPathRequiresEngineResources(std::string_view mode) -> Result<bool> {
+    if (mode == "clear" || mode == "triangle" || mode == "textured_quad") {
+        return Result<bool>::Ok(false);
+    }
+    if (mode == "scene") {
+        return Result<bool>::Ok(true);
+    }
+    return Result<bool>::Err(ErrorCode::InvalidData,
+                             "Unknown render path mode '" + std::string(mode) +
+                                 "'. Cannot determine engine resource requirement.");
+}
+
+[[nodiscard]] auto ApplicationRequiresEngineResources(const ApplicationDesc& desc,
+                                                      std::string_view builtinMode)
+    -> Result<bool> {
+    if (!desc.enableRendering) {
+        return Result<bool>::Ok(false);
+    }
+    if (desc.renderPathFactory) {
+        return Result<bool>::Ok(desc.renderPathRequiresEngineResources);
+    }
+    return BuiltInRenderPathRequiresEngineResources(builtinMode);
 }
 
 auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::string& shaderDir)
@@ -324,6 +349,23 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                             std::string(configResult.GetMessage()));
     }
 
+    auto engineResourcesRequiredResult =
+        ApplicationRequiresEngineResources(desc, config.rendering.mode);
+    if (engineResourcesRequiredResult.IsErr()) {
+        return Result<Application>::Err(engineResourcesRequiredResult.GetError(),
+                                        std::string(engineResourcesRequiredResult.GetMessage()));
+    }
+    const bool engineResourcesRequired = engineResourcesRequiredResult.Unwrap();
+    std::optional<std::filesystem::path> engineResourceRoot;
+    if (engineResourcesRequired) {
+        auto engineResourceRootResult = ResolveEngineResourceRoot(desc, config, configPath);
+        if (engineResourceRootResult.IsErr()) {
+            return Result<Application>::Err(engineResourceRootResult.GetError(),
+                                            std::string(engineResourceRootResult.GetMessage()));
+        }
+        engineResourceRoot = std::move(engineResourceRootResult).Unwrap();
+    }
+
     // 2. Init profiler (no-op if disabled at compile time)
     auto profilerResult = profiler::Init();
     if (profilerResult.IsErr()) {
@@ -382,16 +424,13 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
 
     auto runtimeState = std::make_unique<ApplicationRuntimeState>();
-    auto engineResourceRootResult = ResolveEngineResourceRoot(desc, config, configPath);
-    if (engineResourceRootResult.IsErr()) {
-        return Result<Application>::Err(engineResourceRootResult.GetError(),
-                                        std::string(engineResourceRootResult.GetMessage()));
-    }
-    auto engineMountResult = MountEngineResourcesAndRegisterBuiltinAssets(
-        runtimeState->assetRegistry, runtimeState->vfs, engineResourceRootResult.Unwrap());
-    if (engineMountResult.IsErr()) {
-        return Result<Application>::Err(engineMountResult.GetError(),
-                                        std::string(engineMountResult.GetMessage()));
+    if (engineResourceRoot.has_value()) {
+        auto engineMountResult = MountEngineResourcesAndRegisterBuiltinAssets(
+            runtimeState->assetRegistry, runtimeState->vfs, *engineResourceRoot);
+        if (engineMountResult.IsErr()) {
+            return Result<Application>::Err(engineMountResult.GetError(),
+                                            std::string(engineMountResult.GetMessage()));
+        }
     }
 
     if (project) {
