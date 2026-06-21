@@ -1,6 +1,7 @@
 #include "engine/core/identity/artifact_id.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
@@ -67,6 +68,20 @@ TEST(AssetManifest, ResolveManifestAssetTypeHashReturnsExpectedHashes) {
     ASSERT_TRUE(textureResult.IsOk());
     EXPECT_TRUE(textureResult.Unwrap() ==
                 duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+
+    auto builtinTextureResult = duct::resource::ResolveManifestAssetTypeHash(
+        duct::resource::ManifestAssetKind::BuiltinTexture,
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    ASSERT_TRUE(builtinTextureResult.IsOk());
+    EXPECT_TRUE(builtinTextureResult.Unwrap() ==
+                duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+
+    auto environmentResult = duct::resource::ResolveManifestAssetTypeHash(
+        duct::resource::ManifestAssetKind::EnvironmentMap,
+        duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::GetTypeName());
+    ASSERT_TRUE(environmentResult.IsOk());
+    EXPECT_TRUE(environmentResult.Unwrap() ==
+                duct::resource::ResourceTraits<duct::resource::EnvironmentResource>::GetTypeHash());
 }
 
 TEST(AssetManifest, ResolveManifestAssetTypeHashRejectsMismatchedKindAndTypeName) {
@@ -87,6 +102,12 @@ TEST(AssetManifest, ResolveManifestAssetTypeHashRejectsMismatchedKindAndTypeName
         duct::resource::ResourceTraits<duct::resource::MeshResource>::GetTypeName());
     ASSERT_TRUE(textureMismatch.IsErr());
     EXPECT_TRUE(textureMismatch.GetError() == duct::ErrorCode::InvalidData);
+
+    auto environmentMismatch = duct::resource::ResolveManifestAssetTypeHash(
+        duct::resource::ManifestAssetKind::EnvironmentMap,
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeName());
+    ASSERT_TRUE(environmentMismatch.IsErr());
+    EXPECT_TRUE(environmentMismatch.GetError() == duct::ErrorCode::InvalidData);
 }
 
 // U1: Valid mesh-only manifest

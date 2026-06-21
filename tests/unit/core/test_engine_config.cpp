@@ -77,7 +77,7 @@ TEST(EngineConfig, MissingFile) {
     EXPECT_TRUE(config.window.width == 1280);
 }
 
-// Test 4: Unknown keys are silently ignored
+// Test 4: Unknown keys do not affect supported settings
 TEST(EngineConfig, UnknownKeysIgnored) {
     const auto path = MakeTempPath("duct_engine_config_unknown.toml");
     WriteFile(path, "[window]\n"

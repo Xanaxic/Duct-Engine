@@ -40,12 +40,12 @@ standards:
 | 范围 | 当前事实 | Save planned 合同 |
 |------|----------|-------------------|
 | Save System | 本文档为 planned；当前没有独立 `duct_save` target 或完整存档运行时。 | 实现时必须先满足版本化格式、原子写入、校验和身份边界。 |
-| Scene 输入 | `SceneSerializer` 当前写入并读取 v4：`SceneEntityId` table + parent `SceneEntityId`，pre-v4 record-order scene hard reject。 | Save 不得把 record index 视作长期实体 ID。 |
+| Scene 输入 | `SceneSerializer` 当前写入并读取 v5：`SceneEntityId` table + parent `SceneEntityId`，并保存 Transform、MeshRenderer、DirectionalLight、EnvironmentComponent 的当前组件 schema。仓库没有历史 record-order scene 资产集。 | Save 不得把 record index 视作长期实体 ID，也不得引入 runtime 旧格式兼容分支。 |
 | Runtime entity | `ecs::EntityHandle` 只在一个 `ecs::World` 生命周期内有效。 | Save 文件、delta、checkpoint、cross-entity reference 不得保存 runtime handle。 |
 | Persistent scene identity | `core::SceneEntityId` 与 `scene::SceneId` 已落地，SceneWorld 维护 `SceneEntityId <-> EntityHandle` runtime remap。 | Save delta、Prefab override、动态实体恢复必须以 `SceneEntityId`、`PrefabInstanceId` 或 save-owned dynamic persistent ID 为主键。 |
 | Resource reference | `ResourceRef<T>` 的 `AssetId` 可落盘；`cachedHandle` 是 runtime cache。 | 存档只保存 `AssetId`/asset reference 和版本化数据，不保存 `ResourceHandle<T>`、bindless slot 或 RHI handle。 |
 
-因此，本文件描述的是未来 Save 合同，而不是当前 Scene v4 serializer 的直接扩展。虽然 SceneEntityId foundation
+因此，本文件描述的是未来 Save 合同，而不是当前 Scene v5 serializer 的直接扩展。虽然 SceneEntityId foundation
 已落地，增量存档、Prefab override 和跨加载会话实体引用仍必须保持 planned，直到 save/prefab 拥有自己的版本化格式和
 恢复策略；不得用 runtime handle、record order、Name、Tag、VFS path 或 path hash 临时代替。
 

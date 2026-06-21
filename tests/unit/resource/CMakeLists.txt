@@ -64,6 +64,15 @@ duct_add_gtest(duct_test_texture_resource_format
     LABELS "unit;resource"
 )
 
+duct_add_gtest(duct_test_environment_resource
+    SOURCES test_environment_resource.cpp
+    LIBS duct_resource
+    LABELS "unit;resource"
+)
+target_compile_definitions(duct_test_environment_resource PRIVATE
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
+)
+
 duct_add_gtest(duct_test_material_resource_format
     SOURCES test_material_resource_format.cpp
     LIBS duct_resource

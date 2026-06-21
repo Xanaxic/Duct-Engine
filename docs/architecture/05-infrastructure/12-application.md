@@ -26,6 +26,7 @@ Application 是当前 runtime 的最外层生命周期 owner 和 game loop drive
 2. 游戏循环驱动：轮询事件、更新输入和计时、调用 render path、构建并执行 FrameGraph、提交/呈现。
 3. 关闭流程编排：停止新 frame work，等待 GPU 完成，按依赖逆序释放 render path、GPU bridge、RHI 和基础服务。
 4. 生命周期所有权：持有 `Application::Impl` 和 `ApplicationRuntimeState`，并为 render path 构造 borrowed `EngineContext`。
+5. 内置 runtime 资源入口：挂载 `/engine`，注册 engine-owned built-in assets（当前为 BRDF LUT 和默认 Poly Haven environment），让 render paths 通过正常 VFS/AssetRegistry/ResourceRegistry 路径加载，而不是硬编码文件或 fallback。
 
 Application 可以依赖下层 engine modules 并编排它们；下层模块不得 include application 头文件、反向持有 Application 状态，或缓存 `EngineContext` 指针。
 
@@ -128,7 +129,11 @@ When `renderPathFactory` is **not** set (null), the built-in config-driven mode 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
 
 `ScenePreviewRenderPath::Create` takes `ScenePreviewCreateOptions`: runtime `"scene"` uses the default
-`EcsWorldCamera` source and sample bootstrap, while editor preview uses `ExternalSceneCameraView` plus
+`EcsWorldCamera` source and sample bootstrap. Application mounts `resources/engine` at `/engine`
+and registers the built-in BRDF LUT plus `kiara_1_dawn.ductenv` default environment before creating
+render paths, so the sample skybox/IBL environment resolves through the same resource path as other
+runtime assets. Missing `/engine` resources make creation or frame update fail explicitly. Editor
+preview uses `ExternalSceneCameraView` plus
 `bootstrapSampleScene=false`. External camera mode is an explicit per-frame input contract: callers must
 submit `SceneCameraView` via `SetExternalCameraView` before `Tick`; if they do not, the path writes an
 inactive camera view instead of letting `RenderCameraSystem` synthesize an identity fallback.
@@ -265,8 +270,9 @@ Application::Create(desc)
   7. Resolve shader directory
   8. Create ApplicationRuntimeState
   9. Initialize JobSystem
- 10. Create runtime services
+10. Create runtime services
      - VFS
+     - mount engine resources at /engine and register built-in assets
      - project mode mounts Project.contentRoot at /project
      - AssetRegistry
      - ResourceRegistry

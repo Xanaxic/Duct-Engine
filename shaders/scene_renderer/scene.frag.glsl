@@ -2,9 +2,11 @@
 
 layout(set = 0, binding = 0) uniform SceneFrameUniforms {
     mat4 viewProjection;
+    mat4 inverseViewProjection;
     vec4 cameraPosition;
     vec4 lightDirectionIntensity;
     vec4 lightColorAmbient;
+    uvec4 environmentFlags;
 } frame;
 
 layout(set = 1, binding = 0) uniform MaterialUniforms {
@@ -17,6 +19,15 @@ layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
 layout(set = 1, binding = 2) uniform sampler2D normalTexture;
 layout(set = 1, binding = 3) uniform sampler2D metallicRoughnessTexture;
 layout(set = 1, binding = 4) uniform sampler2D emissiveTexture;
+
+layout(set = 2, binding = 0) uniform EnvironmentUniforms {
+    vec4 params;
+} environmentData;
+
+layout(set = 2, binding = 1) uniform samplerCube environmentCubemap;
+layout(set = 2, binding = 2) uniform samplerCube irradianceCubemap;
+layout(set = 2, binding = 3) uniform samplerCube prefilterCubemap;
+layout(set = 2, binding = 4) uniform sampler2D brdfLutTexture;
 
 layout(location = 0) in vec3 vWorldPosition;
 layout(location = 1) in vec3 vWorldNormal;
@@ -58,6 +69,11 @@ vec3 FresnelSchlick(float cosTheta, vec3 f0) {
     return f0 + (1.0 - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+vec3 FresnelSchlickRoughness(float cosTheta, vec3 f0, float roughness) {
+    return f0 + (max(vec3(1.0 - roughness), f0) - f0) *
+                    pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
 void main() {
     vec4 albedoSample = texture(albedoTexture, vUV);
     vec3 albedo = albedoSample.rgb * material.baseColorFactor.rgb;
@@ -89,6 +105,7 @@ void main() {
 
     float nDotL = max(dot(normal, lightDir), 0.0);
     float nDotV = max(dot(normal, viewDir), 0.0);
+    vec3 f0 = mix(vec3(0.04), albedo, metallic);
     vec3 direct = vec3(0.0);
 
     if (viewLengthSq > kVectorEpsilon && lightLengthSq > kVectorEpsilon &&
@@ -97,7 +114,6 @@ void main() {
         float halfLengthSq = dot(halfVectorRaw, halfVectorRaw);
         if (halfLengthSq > kVectorEpsilon) {
             vec3 halfVector = halfVectorRaw * inversesqrt(halfLengthSq);
-            vec3 f0 = mix(vec3(0.04), albedo, metallic);
             float hDotV = max(dot(halfVector, viewDir), 0.0);
 
             float d = DistributionGGX(normal, halfVector, roughness);
@@ -114,6 +130,22 @@ void main() {
         }
     }
     vec3 ambient = albedo * ambientStrength;
+    if (frame.environmentFlags.x != 0u && nDotV > 0.0) {
+        vec3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
+        vec3 kS = f;
+        vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
+
+        vec3 irradiance = texture(irradianceCubemap, normal).rgb;
+        vec3 diffuse = irradiance * albedo;
+
+        vec3 reflection = reflect(-viewDir, normal);
+        float lod = clamp(roughness * environmentData.params.x, 0.0, environmentData.params.x);
+        vec3 prefiltered = textureLod(prefilterCubemap, reflection, lod).rgb;
+        vec2 brdf = texture(brdfLutTexture, vec2(nDotV, roughness)).rg;
+        vec3 specular = prefiltered * (f * brdf.x + brdf.y);
+
+        ambient = kD * diffuse + specular;
+    }
 
     vec3 color = ambient + direct + emissive;
     outColor = vec4(max(color, vec3(0.0)), alpha);

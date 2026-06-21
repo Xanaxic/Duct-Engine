@@ -3,7 +3,7 @@
 # Loaded via duct::config::LoadEngineConfig() in engine/core/config/engine_config.h
 #
 # All values have safe defaults — this file is optional.
-# Unknown keys are silently ignored for forward compatibility.
+# Unknown keys are ignored for forward-compatible config parsing; malformed supported keys fail.
 
 [window]
 title = "Duct Engine"
@@ -14,8 +14,8 @@ high_dpi = true
 
 [rendering]
 # Default is clear-only so startup validates the window/RHI path without requiring scene resources.
-# Use mode = "scene" for the built-in preview scene; use duct_test_gpu_real_model_e2e for
-# the DamagedHelmet real-content visual test.
+# Use mode = "scene" for the built-in preview scene with the Poly Haven skybox/IBL environment;
+# use duct_test_gpu_real_model_e2e for the DamagedHelmet real-content visual test.
 mode = "clear" # clear | triangle | textured_quad | scene
 shader_dir = "shaders"
 clear_color = [0.05, 0.08, 0.12, 1.0]

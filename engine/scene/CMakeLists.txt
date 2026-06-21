@@ -6,6 +6,8 @@ add_library(duct_scene STATIC
     components/hierarchy.h
     components/light.h
     components/light.cpp
+    components/environment.h
+    components/environment.cpp
     components/mesh_renderer.h
     components/mesh_renderer.cpp
     components/render_visibility.h
@@ -61,6 +63,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     components/hierarchy.h
     components/light.h
     components/light.cpp
+    components/environment.h
+    components/environment.cpp
     components/mesh_renderer.h
     components/mesh_renderer.cpp
     components/render_visibility.h

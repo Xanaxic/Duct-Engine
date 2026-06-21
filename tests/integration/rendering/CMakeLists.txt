@@ -137,6 +137,7 @@ duct_add_gtest(duct_test_scene_renderer_integration
 
 target_compile_definitions(duct_test_scene_renderer_integration PRIVATE
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_scene_renderer_e2e

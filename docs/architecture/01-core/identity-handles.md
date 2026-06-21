@@ -45,7 +45,7 @@ standards:
 
 - `core::Guid` 是 128-bit 值类型，`Guid::Null()` 为 `{0, 0}`，支持生成、解析和格式化。
 - `core::AssetId` 当前是 `Guid` alias，用于资源 manifest、asset registry 和 resource references。
-- `core::SceneEntityId` 是 128-bit typed GUID，用于 scene v4 的实体身份表、父链和后续 prefab/save
+- `core::SceneEntityId` 是 128-bit typed GUID，用于 scene v5 的实体身份表、父链和后续 prefab/save
   identity 边界；它不等同于 runtime `EntityHandle`。
 - `ecs::EntityHandle` 是 `{index, generation}` runtime handle，`{0, 0}` 为空值。
 - `resource::ResourceHandle<T>` 是 `{index, generation}` runtime handle，`{0, 0}` 为空值。`ResourceRegistry`

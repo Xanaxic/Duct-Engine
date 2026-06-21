@@ -22,9 +22,12 @@
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/camera_view.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/render_visibility.h"
@@ -57,6 +60,10 @@
 
 #ifndef DUCT_SHADER_DIR
 #define DUCT_SHADER_DIR "../../../../shaders"
+#endif
+
+#ifndef DUCT_ENGINE_RESOURCE_DIR
+#define DUCT_ENGINE_RESOURCE_DIR "../../../../resources/engine"
 #endif
 
 namespace {
@@ -178,6 +185,30 @@ void PrintResultError(std::string_view step, const duct::Result<void>& result) {
     std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
                 step.data(), static_cast<unsigned>(result.GetError()), static_cast<int>(msg.size()),
                 msg.data());
+}
+
+auto MountEngineResources(duct::io::VFS& vfs, duct::resource::AssetRegistry& assets)
+    -> duct::Result<void> {
+    duct::io::MountDesc mountDesc;
+    mountDesc.virtualRoot = "/engine";
+    mountDesc.physicalRoot = DUCT_ENGINE_RESOURCE_DIR;
+    mountDesc.priority = 200;
+    auto mountResult = vfs.Mount(mountDesc);
+    if (mountResult.IsErr()) {
+        return duct::Result<void>::Err(mountResult.GetError(),
+                                       "Mount /engine resources: " +
+                                           std::string(mountResult.GetMessage()));
+    }
+
+    auto registerResult = assets.RegisterAsset(
+        duct::scene_renderer::kBrdfLutAssetId, duct::scene_renderer::kBrdfLutVfsPath,
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
+    if (registerResult.IsErr()) {
+        return duct::Result<void>::Err(registerResult.GetError(),
+                                       "Register BRDF LUT asset: " +
+                                           std::string(registerResult.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
 }
 
 [[nodiscard]] bool IsShaderConfigError(duct::ErrorCode code) {
@@ -438,6 +469,12 @@ auto RunSceneRendererIntegration() -> int {
     duct::io::VFS vfs;
     duct::resource::AssetRegistry assetRegistry;
     duct::resource::ResourceRegistry resourceRegistry(vfs);
+    auto engineResourceResult = MountEngineResources(vfs, assetRegistry);
+    if (engineResourceResult.IsErr()) {
+        PrintResultError("MountEngineResources", engineResourceResult);
+        (void)duct::log::Shutdown();
+        return 1;
+    }
     duct::ecs::World world;
     duct::scene::SceneWorld sceneWorld(world);
     duct::scene::ComputeWorldTransforms computeTransforms(world);

@@ -2,8 +2,9 @@
 
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
-#include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/artifact_id.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/constants.h"
 #include "engine/core/math/geometry.h"
@@ -12,15 +13,14 @@
 #include "engine/core/math/vec2.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
-#include "engine/ecs/world.h"
 #include "engine/ecs/scheduler.h"
-#include "engine/core/io/vfs.h"
+#include "engine/ecs/world.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
-#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
@@ -28,13 +28,18 @@
 #include "engine/rendering/rhi/rhi_shader.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/rhi/rhi_types.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/culling_system.h"
 #include "engine/rendering/scene_renderer/draw_command.h"
+#include "engine/rendering/scene_renderer/gpu_environment_cache.h"
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
+#include "engine/rendering/scene_renderer/loaded_mesh_resolver.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
+#include "engine/rendering/scene_renderer/render_environment.h"
+#include "engine/rendering/scene_renderer/render_environment_system.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/rendering/scene_renderer/scene_frame_uniforms.h"
@@ -45,9 +50,11 @@
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
@@ -55,6 +62,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -94,8 +102,8 @@ static auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> 
 }
 
 static auto LoadShaderModule(rhi::RHIDevice& device, const std::string& shaderDir,
-                             const char* filename, rhi::ShaderStage stage,
-                             const char* debugName) -> Result<rhi::ShaderHandle> {
+                             const char* filename, rhi::ShaderStage stage, const char* debugName)
+    -> Result<rhi::ShaderHandle> {
     std::string path = shaderDir + "/scene_renderer/" + filename;
     auto spirv = ReadFile(path);
     if (spirv.IsErr()) {
@@ -135,10 +143,14 @@ struct ScenePreviewRenderPath::Impl {
 
     rhi::ShaderHandle vertShader;
     rhi::ShaderHandle fragShader;
+    rhi::ShaderHandle skyboxVertShader;
+    rhi::ShaderHandle skyboxFragShader;
     rhi::BindGroupLayoutHandle frameBindGroupLayout;
     rhi::BindGroupLayoutHandle materialBindGroupLayout;
+    rhi::BindGroupLayoutHandle environmentBindGroupLayout;
     rhi::PipelineHandle pipelineLayout;
     rhi::PipelineHandle pipeline;
+    rhi::PipelineHandle skyboxPipeline;
     rhi::BufferHandle frameUBO;
     rhi::BindGroupHandle frameBindGroup;
     rhi::TextureHandle sceneColor;
@@ -161,14 +173,19 @@ struct ScenePreviewRenderPath::Impl {
     std::unique_ptr<scene_renderer::RenderCameraSystem> renderCameraSystem;
     std::unique_ptr<scene_renderer::CullingSystem> cullingSystem;
     std::unique_ptr<scene_renderer::SceneRenderer> sceneRenderer;
+    std::unique_ptr<scene_renderer::GpuEnvironmentCache> environmentCache;
     std::unique_ptr<scene_renderer::GpuMaterialCache> materialCache;
     std::unique_ptr<scene_renderer::GpuMeshCache> meshCache;
     std::unique_ptr<scene_renderer::GpuTextureCache> textureCache;
+    std::unique_ptr<scene_renderer::RenderEnvironmentSystem> renderEnvironmentSystem;
     std::unique_ptr<scene_renderer::RenderLightingSystem> renderLightingSystem;
+    rhi::BindGroupHandle currentEnvironmentBindGroup;
+    bool currentFrameHasEnvironment = false;
 
     ecs::EntityHandle previewMeshEntity = ecs::EntityHandle::Null();
     ecs::EntityHandle previewCameraEntity = ecs::EntityHandle::Null();
     ecs::EntityHandle previewLightEntity = ecs::EntityHandle::Null();
+    ecs::EntityHandle previewEnvironmentEntity = ecs::EntityHandle::Null();
     std::uint32_t fbWidth = 0;
     std::uint32_t fbHeight = 0;
     rhi::Format fbFormat = rhi::Format::Undefined;
@@ -190,9 +207,12 @@ struct ScenePreviewRenderPath::Impl {
     core::AssetId sampleMeshAssetId;
     core::AssetId sampleTextureAssetId;
     core::AssetId sampleMaterialAssetId;
+    core::AssetId sampleEnvironmentAssetId;
     resource::ResourceHandle<resource::MeshResource> sampleMeshHandle;
     resource::ResourceHandle<resource::TextureResource> sampleTextureHandle;
     resource::ResourceHandle<resource::MaterialResource> sampleMaterialHandle;
+    resource::ResourceHandle<resource::EnvironmentResource> sampleEnvironmentHandle;
+    resource::ResourceHandle<resource::TextureResource> brdfLutHandle;
 };
 
 auto MakeSampleTempDir() -> Result<std::filesystem::path> {
@@ -261,7 +281,13 @@ auto WriteSampleResources(auto& impl, const resource::MeshResource& mesh,
                                  std::string(materialBytesResult.GetMessage()));
     }
     auto materialBytes = std::move(materialBytesResult).Unwrap();
-    return WriteBinaryFile(impl.sampleTempDir / "scene_preview_0.ductmaterial", materialBytes);
+    auto writeMaterial =
+        WriteBinaryFile(impl.sampleTempDir / "scene_preview_0.ductmaterial", materialBytes);
+    if (writeMaterial.IsErr()) {
+        return writeMaterial;
+    }
+
+    return Result<void>::Ok();
 }
 
 auto MakeSampleManifest(core::AssetId meshId, core::AssetId textureId, core::AssetId materialId)
@@ -330,9 +356,180 @@ auto LoadSampleResources(auto& impl, const resource::LoadPlan& plan) -> Result<v
                                              std::string(loadResult.GetMessage()));
                 }
                 impl.sampleMaterialHandle = std::move(loadResult).Unwrap();
+            } else if (node.kind == resource::ManifestAssetKind::EnvironmentMap) {
+                auto loadResult = resource::LoadResourceNow<resource::EnvironmentResource>(
+                    *impl.resourceRegistry, *impl.assetRegistry, node.request);
+                if (loadResult.IsErr()) {
+                    return Result<void>::Err(loadResult.GetError(),
+                                             std::string(loadResult.GetMessage()));
+                }
+                impl.sampleEnvironmentHandle = std::move(loadResult).Unwrap();
             }
         }
     }
+    return Result<void>::Ok();
+}
+
+auto EnsureBrdfLutLoaded(auto& impl)
+    -> Result<resource::ResourceHandle<resource::TextureResource>> {
+    if (!impl.brdfLutHandle.IsNull() &&
+        impl.resourceRegistry->IsValid<resource::TextureResource>(impl.brdfLutHandle)) {
+        return Result<resource::ResourceHandle<resource::TextureResource>>::Ok(impl.brdfLutHandle);
+    }
+
+    auto typeResult = impl.assetRegistry->GetRegisteredTypeHash(scene_renderer::kBrdfLutAssetId);
+    if (typeResult.IsErr()) {
+        return Result<resource::ResourceHandle<resource::TextureResource>>::Err(
+            typeResult.GetError(),
+            "BRDF LUT asset is not registered: " + std::string(typeResult.GetMessage()));
+    }
+    if (typeResult.Unwrap() != resource::ResourceTraits<resource::TextureResource>::GetTypeHash()) {
+        return Result<resource::ResourceHandle<resource::TextureResource>>::Err(
+            ErrorCode::ResourceTypeMismatch, "BRDF LUT asset is registered with the wrong type");
+    }
+
+    auto pathResult = impl.assetRegistry->GetPath(scene_renderer::kBrdfLutAssetId);
+    if (pathResult.IsErr()) {
+        return Result<resource::ResourceHandle<resource::TextureResource>>::Err(
+            pathResult.GetError(),
+            "BRDF LUT asset path lookup failed: " + std::string(pathResult.GetMessage()));
+    }
+
+    auto loadResult = impl.resourceRegistry->Load<resource::TextureResource>(pathResult.Unwrap());
+    if (loadResult.IsErr()) {
+        return Result<resource::ResourceHandle<resource::TextureResource>>::Err(
+            loadResult.GetError(),
+            "BRDF LUT resource load failed: " + std::string(loadResult.GetMessage()));
+    }
+    impl.brdfLutHandle = loadResult.Unwrap();
+    return Result<resource::ResourceHandle<resource::TextureResource>>::Ok(impl.brdfLutHandle);
+}
+
+auto EnsureDefaultEnvironmentLoaded(auto& impl)
+    -> Result<resource::ResourceHandle<resource::EnvironmentResource>> {
+    if (!impl.sampleEnvironmentHandle.IsNull() &&
+        impl.resourceRegistry->IsValid<resource::EnvironmentResource>(
+            impl.sampleEnvironmentHandle)) {
+        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(
+            impl.sampleEnvironmentHandle);
+    }
+
+    auto typeResult =
+        impl.assetRegistry->GetRegisteredTypeHash(scene_renderer::kDefaultEnvironmentAssetId);
+    if (typeResult.IsErr()) {
+        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
+            typeResult.GetError(),
+            "Default environment asset is not registered: " + std::string(typeResult.GetMessage()));
+    }
+    if (typeResult.Unwrap() !=
+        resource::ResourceTraits<resource::EnvironmentResource>::GetTypeHash()) {
+        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
+            ErrorCode::ResourceTypeMismatch,
+            "Default environment asset is registered with the wrong type");
+    }
+
+    auto pathResult = impl.assetRegistry->GetPath(scene_renderer::kDefaultEnvironmentAssetId);
+    if (pathResult.IsErr()) {
+        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
+            pathResult.GetError(), "Default environment asset path lookup failed: " +
+                                       std::string(pathResult.GetMessage()));
+    }
+
+    auto loadResult =
+        impl.resourceRegistry->Load<resource::EnvironmentResource>(pathResult.Unwrap());
+    if (loadResult.IsErr()) {
+        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
+            loadResult.GetError(),
+            "Default environment resource load failed: " + std::string(loadResult.GetMessage()));
+    }
+    impl.sampleEnvironmentHandle = loadResult.Unwrap();
+    return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(
+        impl.sampleEnvironmentHandle);
+}
+
+auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
+    auto environmentDataResult = impl.world->GetSingleton<scene_renderer::RenderEnvironmentData>();
+    if (environmentDataResult.IsErr()) {
+        return Result<void>::Err(environmentDataResult.GetError(),
+                                 "Scene preview missing RenderEnvironmentData");
+    }
+    const auto& environmentData = environmentDataResult.Unwrap().get();
+    impl.currentFrameHasEnvironment = false;
+
+    if (!environmentData.hasEnvironment) {
+        if (environmentData.status ==
+            scene_renderer::RenderEnvironmentStatus::MultipleActiveEnvironments) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Scene preview has multiple active EnvironmentComponent instances");
+        }
+        if (environmentData.status == scene_renderer::RenderEnvironmentStatus::NullEnvironmentRef) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Scene preview has an active EnvironmentComponent with a null "
+                                     "environment reference");
+        }
+        if (environmentData.status != scene_renderer::RenderEnvironmentStatus::NoEnvironment) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Scene preview environment state is inconsistent with the environment status");
+        }
+
+        auto inertResult = impl.environmentCache->GetInertEntry();
+        if (inertResult.IsErr()) {
+            return Result<void>::Err(inertResult.GetError(),
+                                     "Scene preview inert environment failed: " +
+                                         std::string(inertResult.GetMessage()));
+        }
+        impl.currentEnvironmentBindGroup = inertResult.Unwrap().get().bindGroup;
+        return Result<void>::Ok();
+    }
+
+    auto environmentHandleResult =
+        scene_renderer::FindLoadedResourceRef<resource::EnvironmentResource>(
+            environmentData.environment, *impl.assetRegistry, *impl.resourceRegistry);
+    if (environmentHandleResult.IsErr()) {
+        return Result<void>::Err(environmentHandleResult.GetError(),
+                                 "Scene preview environment resolve failed: " +
+                                     std::string(environmentHandleResult.GetMessage()));
+    }
+    auto environmentHandle = environmentHandleResult.Unwrap();
+
+    auto environmentResult = impl.resourceRegistry->Get(environmentHandle);
+    if (environmentResult.IsErr()) {
+        return Result<void>::Err(environmentResult.GetError(),
+                                 "Scene preview environment resource lookup failed: " +
+                                     std::string(environmentResult.GetMessage()));
+    }
+
+    auto brdfHandleResult = EnsureBrdfLutLoaded(impl);
+    if (brdfHandleResult.IsErr()) {
+        return Result<void>::Err(brdfHandleResult.GetError(),
+                                 std::string(brdfHandleResult.GetMessage()));
+    }
+    auto brdfResourceResult = impl.resourceRegistry->Get(brdfHandleResult.Unwrap());
+    if (brdfResourceResult.IsErr()) {
+        return Result<void>::Err(brdfResourceResult.GetError(),
+                                 "Scene preview BRDF LUT lookup failed: " +
+                                     std::string(brdfResourceResult.GetMessage()));
+    }
+
+    auto brdfTextureResult =
+        impl.textureCache->GetOrUpload(brdfHandleResult.Unwrap(), brdfResourceResult.Unwrap());
+    if (brdfTextureResult.IsErr()) {
+        return Result<void>::Err(brdfTextureResult.GetError(),
+                                 "Scene preview BRDF LUT GPU upload failed: " +
+                                     std::string(brdfTextureResult.GetMessage()));
+    }
+
+    auto environmentEntryResult = impl.environmentCache->GetOrUpload(
+        environmentHandle, environmentResult.Unwrap(), brdfTextureResult.Unwrap());
+    if (environmentEntryResult.IsErr()) {
+        return Result<void>::Err(environmentEntryResult.GetError(),
+                                 "Scene preview environment GPU upload failed: " +
+                                     std::string(environmentEntryResult.GetMessage()));
+    }
+    impl.currentEnvironmentBindGroup = environmentEntryResult.Unwrap().get().bindGroup;
+    impl.currentFrameHasEnvironment = true;
     return Result<void>::Ok();
 }
 
@@ -344,6 +541,7 @@ void DestroyPreviewEntity(scene::SceneWorld* sceneWorld, ecs::EntityHandle& enti
 }
 
 void DestroyPreviewSceneEntities(auto& impl) noexcept {
+    DestroyPreviewEntity(impl.sceneWorld, impl.previewEnvironmentEntity);
     DestroyPreviewEntity(impl.sceneWorld, impl.previewLightEntity);
     DestroyPreviewEntity(impl.sceneWorld, impl.previewCameraEntity);
     DestroyPreviewEntity(impl.sceneWorld, impl.previewMeshEntity);
@@ -358,6 +556,7 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     const auto textureAssetId = core::GenerateAssetIdV4();
     const auto materialAssetId = core::GenerateAssetIdV4();
     const auto meshAssetId = core::GenerateAssetIdV4();
+    const auto environmentAssetId = scene_renderer::kDefaultEnvironmentAssetId;
 
     std::vector<std::byte> whitePixel(4);
     whitePixel[0] = static_cast<std::byte>(255);
@@ -411,6 +610,7 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     impl.sampleMeshAssetId = meshAssetId;
     impl.sampleTextureAssetId = textureAssetId;
     impl.sampleMaterialAssetId = materialAssetId;
+    impl.sampleEnvironmentAssetId = environmentAssetId;
 
     auto loadPlanResult = resource::BuildLoadPlan(mountResult.Unwrap());
     if (loadPlanResult.IsErr()) {
@@ -421,6 +621,11 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     auto loadResult = LoadSampleResources(impl, loadPlanResult.Unwrap());
     if (loadResult.IsErr()) {
         return loadResult;
+    }
+    auto environmentLoadResult = EnsureDefaultEnvironmentLoaded(impl);
+    if (environmentLoadResult.IsErr()) {
+        return Result<void>::Err(environmentLoadResult.GetError(),
+                                 std::string(environmentLoadResult.GetMessage()));
     }
 
     auto meshEntityResult = impl.sceneWorld->CreateEntity();
@@ -484,6 +689,25 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     light.color = math::float3{1.0F, 0.96F, 0.9F};
     light.intensity = 3.0F;
     light.ambientStrength = 0.04F;
+
+    auto environmentEntityResult = impl.sceneWorld->CreateEntity();
+    if (environmentEntityResult.IsErr()) {
+        return Result<void>::Err(environmentEntityResult.GetError(),
+                                 "Scene preview: failed to create environment entity: " +
+                                     std::string(environmentEntityResult.GetMessage()));
+    }
+    auto environmentEntity = environmentEntityResult.Unwrap();
+    impl.previewEnvironmentEntity = environmentEntity;
+    auto environmentComponentResult =
+        impl.world->AddComponent<scene::EnvironmentComponent>(environmentEntity);
+    if (environmentComponentResult.IsErr()) {
+        return Result<void>::Err(environmentComponentResult.GetError(),
+                                 "Scene preview: failed to add EnvironmentComponent: " +
+                                     std::string(environmentComponentResult.GetMessage()));
+    }
+    auto& environmentComponent = environmentComponentResult.Unwrap().get();
+    environmentComponent.environment.assetId = environmentAssetId;
+    environmentComponent.isActive = true;
 
     impl.previewBootstrapped = true;
     return Result<void>::Ok();
@@ -700,8 +924,9 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->output = options.output;
     impl->cameraSource = options.cameraSource;
 
-    auto fail = [&path, &impl](ErrorCode error, std::string message)
-        -> Result<std::unique_ptr<ScenePreviewRenderPath>> {
+    auto fail = [&path,
+                 &impl](ErrorCode error,
+                        std::string message) -> Result<std::unique_ptr<ScenePreviewRenderPath>> {
         path->impl_ = std::move(impl);
         path->DestroyImpl();
         return Result<std::unique_ptr<ScenePreviewRenderPath>>::Err(error, std::move(message));
@@ -717,8 +942,8 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
                     "supports none of the preferred depth formats");
     }
 
-    auto vertResult = LoadShaderModule(device, shaderDir, "scene.vert.spv", rhi::ShaderStage::Vertex,
-                                       "scene_vert");
+    auto vertResult = LoadShaderModule(device, shaderDir, "scene.vert.spv",
+                                       rhi::ShaderStage::Vertex, "scene_vert");
     if (vertResult.IsErr()) {
         return fail(vertResult.GetError(), std::string(vertResult.GetMessage()));
     }
@@ -730,6 +955,20 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         return fail(fragResult.GetError(), std::string(fragResult.GetMessage()));
     }
     impl->fragShader = fragResult.Unwrap();
+
+    auto skyboxVertResult = LoadShaderModule(device, shaderDir, "skybox.vert.spv",
+                                             rhi::ShaderStage::Vertex, "skybox_vert");
+    if (skyboxVertResult.IsErr()) {
+        return fail(skyboxVertResult.GetError(), std::string(skyboxVertResult.GetMessage()));
+    }
+    impl->skyboxVertShader = skyboxVertResult.Unwrap();
+
+    auto skyboxFragResult = LoadShaderModule(device, shaderDir, "skybox.frag.spv",
+                                             rhi::ShaderStage::Fragment, "skybox_frag");
+    if (skyboxFragResult.IsErr()) {
+        return fail(skyboxFragResult.GetError(), std::string(skyboxFragResult.GetMessage()));
+    }
+    impl->skyboxFragShader = skyboxFragResult.Unwrap();
 
     auto tonemapVert = ReadShaderBytes(shaderDir, "postprocess", "tonemap.vert.spv");
     if (tonemapVert.IsErr()) {
@@ -789,6 +1028,14 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         impl->materialBindGroupLayout = layoutResult.Unwrap();
     }
 
+    {
+        auto layoutResult = scene_renderer::CreateEnvironmentBindGroupLayout(device);
+        if (layoutResult.IsErr()) {
+            return fail(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
+        }
+        impl->environmentBindGroupLayout = layoutResult.Unwrap();
+    }
+
     rhi::BufferDesc uboDesc;
     uboDesc.size = sizeof(scene_renderer::SceneFrameUniforms);
     uboDesc.usage = rhi::BufferUsage::Uniform;
@@ -811,11 +1058,12 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
             .bindGroup = impl->frameBindGroup,
             .binding = 0,
             .type = rhi::BindingType::UniformBuffer,
-            .buffer = rhi::BufferBinding{
-                .buffer = impl->frameUBO,
-                .offset = 0,
-                .range = sizeof(scene_renderer::SceneFrameUniforms),
-            },
+            .buffer =
+                rhi::BufferBinding{
+                    .buffer = impl->frameUBO,
+                    .offset = 0,
+                    .range = sizeof(scene_renderer::SceneFrameUniforms),
+                },
         },
     }};
     auto updateResult = device.UpdateBindGroup(writes);
@@ -823,8 +1071,9 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         return fail(updateResult.GetError(), std::string(updateResult.GetMessage()));
     }
 
-    std::array<rhi::BindGroupLayoutHandle, 2> bindGroupLayouts{
-        impl->frameBindGroupLayout, impl->materialBindGroupLayout};
+    std::array<rhi::BindGroupLayoutHandle, 3> bindGroupLayouts{impl->frameBindGroupLayout,
+                                                               impl->materialBindGroupLayout,
+                                                               impl->environmentBindGroupLayout};
     rhi::PushConstantRange pcRange;
     pcRange.stages = rhi::ShaderStageMask::Vertex;
     pcRange.offset = 0;
@@ -898,6 +1147,22 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     }
     impl->pipeline = pipelineResult.Unwrap();
 
+    rhi::GraphicsPipelineDesc skyboxDesc;
+    skyboxDesc.vertexShader = impl->skyboxVertShader;
+    skyboxDesc.fragmentShader = impl->skyboxFragShader;
+    skyboxDesc.pipelineLayout = impl->pipelineLayout;
+    skyboxDesc.colorAttachmentFormat = kSceneColorFormat;
+    skyboxDesc.topology = rhi::PrimitiveTopology::TriangleList;
+    skyboxDesc.depthStencil.depthAttachmentFormat = impl->sceneDepthFormat;
+    skyboxDesc.debugName = "scene_skybox_pipeline";
+
+    auto skyboxPipelineResult = device.CreateGraphicsPipeline(skyboxDesc);
+    if (skyboxPipelineResult.IsErr()) {
+        return fail(skyboxPipelineResult.GetError(),
+                    std::string(skyboxPipelineResult.GetMessage()));
+    }
+    impl->skyboxPipeline = skyboxPipelineResult.Unwrap();
+
     auto tonemapResources = RecreateTonemapResources(*impl);
     if (tonemapResources.IsErr()) {
         return fail(tonemapResources.GetError(), std::string(tonemapResources.GetMessage()));
@@ -907,15 +1172,17 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         return fail(tonemapInput.GetError(), std::string(tonemapInput.GetMessage()));
     }
 
-    impl->textureCache =
-        std::make_unique<scene_renderer::GpuTextureCache>(device, *impl->bridge);
+    impl->textureCache = std::make_unique<scene_renderer::GpuTextureCache>(device, *impl->bridge);
     impl->meshCache = std::make_unique<scene_renderer::GpuMeshCache>(device, *impl->bridge);
     impl->materialCache = std::make_unique<scene_renderer::GpuMaterialCache>(
         device, *impl->bridge, impl->materialBindGroupLayout);
-    impl->renderCameraSystem =
-        std::make_unique<scene_renderer::RenderCameraSystem>(*impl->world);
+    impl->environmentCache = std::make_unique<scene_renderer::GpuEnvironmentCache>(
+        device, *impl->bridge, impl->environmentBindGroupLayout);
+    impl->renderCameraSystem = std::make_unique<scene_renderer::RenderCameraSystem>(*impl->world);
     impl->renderLightingSystem =
         std::make_unique<scene_renderer::RenderLightingSystem>(*impl->world);
+    impl->renderEnvironmentSystem =
+        std::make_unique<scene_renderer::RenderEnvironmentSystem>(*impl->world);
     impl->sceneRenderer = std::make_unique<scene_renderer::SceneRenderer>(
         *impl->world, *impl->resourceRegistry, *impl->assetRegistry, *impl->meshCache,
         *impl->textureCache, *impl->materialCache);
@@ -944,6 +1211,8 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderCameraSystem);
     const auto renderLightingId =
         impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderLightingSystem);
+    const auto renderEnvironmentId =
+        impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderEnvironmentSystem);
     if (cameraId.has_value()) {
         if (auto depResult = impl->scheduler->AddDependency(*cameraId, renderCameraId);
             depResult.IsErr()) {
@@ -952,6 +1221,11 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
         }
     }
     if (auto depResult = impl->scheduler->AddDependency(renderCameraId, renderLightingId);
+        depResult.IsErr()) {
+        return fail(depResult.GetError(), "Scene preview scheduler dependency failed: " +
+                                              std::string(depResult.GetMessage()));
+    }
+    if (auto depResult = impl->scheduler->AddDependency(renderCameraId, renderEnvironmentId);
         depResult.IsErr()) {
         return fail(depResult.GetError(), "Scene preview scheduler dependency failed: " +
                                               std::string(depResult.GetMessage()));
@@ -990,7 +1264,9 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     device->WaitIdle();
     impl_->sceneRenderer.reset();
     impl_->cullingSystem.reset();
+    impl_->environmentCache.reset();
     impl_->renderLightingSystem.reset();
+    impl_->renderEnvironmentSystem.reset();
     impl_->renderCameraSystem.reset();
     impl_->materialCache.reset();
     impl_->meshCache.reset();
@@ -998,6 +1274,15 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     DestroyPreviewSceneEntities(*impl_);
 
     if (impl_->resourceRegistry) {
+        if (!impl_->brdfLutHandle.IsNull()) {
+            (void)impl_->resourceRegistry->Unload<resource::TextureResource>(impl_->brdfLutHandle);
+            impl_->brdfLutHandle = {};
+        }
+        if (!impl_->sampleEnvironmentHandle.IsNull()) {
+            (void)impl_->resourceRegistry->Unload<resource::EnvironmentResource>(
+                impl_->sampleEnvironmentHandle);
+            impl_->sampleEnvironmentHandle = {};
+        }
         if (!impl_->sampleMaterialHandle.IsNull()) {
             (void)impl_->resourceRegistry->Unload<resource::MaterialResource>(
                 impl_->sampleMaterialHandle);
@@ -1015,6 +1300,10 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     }
 
     if (impl_->assetRegistry) {
+        if (!impl_->sampleEnvironmentAssetId.IsNull()) {
+            (void)impl_->assetRegistry->Unregister(impl_->sampleEnvironmentAssetId);
+            impl_->sampleEnvironmentAssetId = {};
+        }
         if (!impl_->sampleMaterialAssetId.IsNull()) {
             (void)impl_->assetRegistry->Unregister(impl_->sampleMaterialAssetId);
             impl_->sampleMaterialAssetId = {};
@@ -1046,6 +1335,8 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     DestroySceneDepth(*impl_);
     DestroyViewportColor(*impl_);
 
+    device->DestroyGraphicsPipeline(impl_->skyboxPipeline);
+    impl_->skyboxPipeline.Reset();
     device->DestroyGraphicsPipeline(impl_->pipeline);
     impl_->pipeline.Reset();
     device->DestroyPipelineLayout(impl_->pipelineLayout);
@@ -1057,11 +1348,18 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     if (impl_->materialBindGroupLayout.IsValid()) {
         device->DestroyBindGroupLayout(impl_->materialBindGroupLayout);
     }
+    if (impl_->environmentBindGroupLayout.IsValid()) {
+        device->DestroyBindGroupLayout(impl_->environmentBindGroupLayout);
+    }
 
     device->DestroyShaderModule(impl_->fragShader);
     impl_->fragShader.Reset();
     device->DestroyShaderModule(impl_->vertShader);
     impl_->vertShader.Reset();
+    device->DestroyShaderModule(impl_->skyboxFragShader);
+    impl_->skyboxFragShader.Reset();
+    device->DestroyShaderModule(impl_->skyboxVertShader);
+    impl_->skyboxVertShader.Reset();
 
     impl_->device = nullptr;
     if (!impl_->sampleTempDir.empty()) {
@@ -1169,6 +1467,11 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
         return Result<void>::Err(renderResult.GetError(), std::string(renderResult.GetMessage()));
     }
 
+    auto environmentResult = ResolveEnvironmentForFrame(*impl_);
+    if (environmentResult.IsErr()) {
+        return environmentResult;
+    }
+
     auto viewDataResult = impl_->world->GetSingleton<scene_renderer::RenderViewData>();
     if (viewDataResult.IsErr()) {
         return Result<void>::Err(viewDataResult.GetError(), "Scene preview missing RenderViewData");
@@ -1180,8 +1483,14 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
                                  "Scene preview missing RenderLightingData");
     }
 
-    const auto frameUniforms = scene_renderer::BuildSceneFrameUniforms(
-        viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get());
+    auto frameUniformsResult = scene_renderer::BuildSceneFrameUniforms(
+        viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get(),
+        impl_->currentFrameHasEnvironment);
+    if (frameUniformsResult.IsErr()) {
+        return Result<void>::Err(frameUniformsResult.GetError(),
+                                 std::string(frameUniformsResult.GetMessage()));
+    }
+    const auto frameUniforms = frameUniformsResult.Unwrap();
     auto bytes = std::as_bytes(std::span{&frameUniforms, 1});
     auto uploadResult =
         impl_->bridge->UploadBuffer({.dst = impl_->frameUBO, .dstOffset = 0, .data = bytes});
@@ -1233,7 +1542,8 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
             renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
-            if (renderBegin.IsErr()) return renderBegin;
+            if (renderBegin.IsErr())
+                return renderBegin;
 
             // After BeginRendering succeeds, any failure must still close the
             // rendering scope before propagating, or the command list is left in
@@ -1245,44 +1555,73 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
                 return r;
             };
 
-            auto pipelineSet = ctx.commandList.SetPipeline(impl_->pipeline);
-            if (pipelineSet.IsErr()) return failInPass(pipelineSet);
-
             rhi::Viewport viewport{
                 0.0F, 0.0F, static_cast<float>(renderWidth), static_cast<float>(renderHeight),
                 0.0F, 1.0F};
             auto vpSet = ctx.commandList.SetViewport(viewport);
-            if (vpSet.IsErr()) return failInPass(vpSet);
+            if (vpSet.IsErr())
+                return failInPass(vpSet);
 
             rhi::ScissorRect scissor{0, 0, renderWidth, renderHeight};
             auto scSet = ctx.commandList.SetScissor(scissor);
-            if (scSet.IsErr()) return failInPass(scSet);
+            if (scSet.IsErr())
+                return failInPass(scSet);
 
-            auto frameBind = ctx.commandList.SetBindGroup(
-                0, impl_->pipelineLayout, impl_->frameBindGroup);
-            if (frameBind.IsErr()) return failInPass(frameBind);
+            if (!impl_->currentEnvironmentBindGroup.IsValid()) {
+                return failInPass(Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Scene preview environment bind group was not resolved before rendering"));
+            }
+
+            auto frameBind =
+                ctx.commandList.SetBindGroup(0, impl_->pipelineLayout, impl_->frameBindGroup);
+            if (frameBind.IsErr())
+                return failInPass(frameBind);
+
+            auto environmentBind = ctx.commandList.SetBindGroup(2, impl_->pipelineLayout,
+                                                                impl_->currentEnvironmentBindGroup);
+            if (environmentBind.IsErr())
+                return failInPass(environmentBind);
+
+            if (impl_->currentFrameHasEnvironment) {
+                auto skyboxPipelineSet = ctx.commandList.SetPipeline(impl_->skyboxPipeline);
+                if (skyboxPipelineSet.IsErr())
+                    return failInPass(skyboxPipelineSet);
+
+                auto skyboxDraw = ctx.commandList.Draw(3);
+                if (skyboxDraw.IsErr())
+                    return failInPass(skyboxDraw);
+            }
+
+            auto pipelineSet = ctx.commandList.SetPipeline(impl_->pipeline);
+            if (pipelineSet.IsErr())
+                return failInPass(pipelineSet);
 
             const auto& drawCommands = impl_->sceneRenderer->GetDrawCommands();
             for (const auto& draw : drawCommands) {
                 auto vbSet = ctx.commandList.SetVertexBuffer(draw.vertexBuffer);
-                if (vbSet.IsErr()) return failInPass(vbSet);
+                if (vbSet.IsErr())
+                    return failInPass(vbSet);
 
                 auto ibSet = ctx.commandList.SetIndexBuffer(draw.indexBuffer);
-                if (ibSet.IsErr()) return failInPass(ibSet);
+                if (ibSet.IsErr())
+                    return failInPass(ibSet);
 
-                auto matBind = ctx.commandList.SetBindGroup(
-                    1, impl_->pipelineLayout, draw.materialBindGroup);
-                if (matBind.IsErr()) return failInPass(matBind);
+                auto matBind =
+                    ctx.commandList.SetBindGroup(1, impl_->pipelineLayout, draw.materialBindGroup);
+                if (matBind.IsErr())
+                    return failInPass(matBind);
 
                 auto modelSpan = std::as_bytes(std::span{&draw.model, 1});
                 auto pcResult = ctx.commandList.PushConstants(
                     impl_->pipelineLayout, rhi::ShaderStageMask::Vertex, 0, modelSpan);
-                if (pcResult.IsErr()) return failInPass(pcResult);
+                if (pcResult.IsErr())
+                    return failInPass(pcResult);
 
-                auto drawResult =
-                    ctx.commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex,
-                                                draw.vertexOffset);
-                if (drawResult.IsErr()) return failInPass(drawResult);
+                auto drawResult = ctx.commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex,
+                                                              draw.vertexOffset);
+                if (drawResult.IsErr())
+                    return failInPass(drawResult);
             }
 
             return ctx.commandList.EndRendering();
@@ -1337,8 +1676,7 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
     auto tonemapResult =
         postprocess::AddTonemapPass(context.frameGraph, impl_->tonemapResources, tonemapDesc);
     if (tonemapResult.IsErr()) {
-        return Result<void>::Err(tonemapResult.GetError(),
-                                 std::string(tonemapResult.GetMessage()));
+        return Result<void>::Err(tonemapResult.GetError(), std::string(tonemapResult.GetMessage()));
     }
     return Result<void>::Ok();
 }

@@ -1,5 +1,6 @@
-// Integration test: Vulkan creates a cube texture and uploads all faces through GPUResourceBridge.
-// Environment absence skips; selected-adapter/device/resource/upload failures are engine failures.
+// Integration test: Vulkan creates a cube texture and uploads every face/mip through
+// GPUResourceBridge. Environment absence skips; selected-adapter/device/resource/upload failures
+// are engine failures.
 
 #include "engine/core/log/log.h"
 #include "engine/platform/platform.h"
@@ -38,7 +39,7 @@ struct LogScope {
 
 } // namespace
 
-TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFaces) {
+TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFacesAndMips) {
     LogScope logScope;
     auto logResult = duct::log::Init();
     ASSERT_TRUE(logResult.IsOk()) << logResult.GetMessage();
@@ -108,7 +109,7 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFaces) {
     cubeDesc.width = 4;
     cubeDesc.height = 4;
     cubeDesc.depth = 1;
-    cubeDesc.mipLevels = 1;
+    cubeDesc.mipLevels = 3;
     cubeDesc.arrayLayers = 6;
     cubeDesc.format = duct::rhi::Format::R16G16B16A16_SFloat;
     cubeDesc.dimension = duct::rhi::TextureDimension::TextureCube;
@@ -124,27 +125,35 @@ TEST(VulkanCubeTextureIntegration, CreatesCubeTextureAndUploadsFaces) {
     ASSERT_TRUE(bridgeResult.IsOk()) << bridgeResult.GetMessage();
     auto bridge = std::move(bridgeResult).Unwrap();
 
-    std::vector<std::byte> facePixels(4u * 4u * 8u, std::byte{0});
     bool uploadOk = true;
     std::string uploadError;
     for (std::uint32_t face = 0; face < 6u; ++face) {
-        const std::byte fill{static_cast<unsigned char>(0x20u + face)};
-        std::fill(facePixels.begin(), facePixels.end(), fill);
+        for (std::uint32_t mip = 0; mip < cubeDesc.mipLevels; ++mip) {
+            const std::uint32_t extent = (std::max)(1u, cubeDesc.width >> mip);
+            std::vector<std::byte> mipPixels(static_cast<std::size_t>(extent) * extent * 8u,
+                                             std::byte{0});
+            const std::byte fill{static_cast<unsigned char>(0x20u + face * 4u + mip)};
+            std::fill(mipPixels.begin(), mipPixels.end(), fill);
 
-        duct::gpu::TextureUploadRequest upload{};
-        upload.dst = cubeTexture;
-        upload.mipLevel = 0;
-        upload.arrayLayer = face;
-        upload.width = 4;
-        upload.height = 4;
-        upload.rowPitch = 0;
-        upload.format = duct::rhi::Format::R16G16B16A16_SFloat;
-        upload.data = std::span<const std::byte>(facePixels);
+            duct::gpu::TextureUploadRequest upload{};
+            upload.dst = cubeTexture;
+            upload.mipLevel = mip;
+            upload.arrayLayer = face;
+            upload.width = extent;
+            upload.height = extent;
+            upload.rowPitch = 0;
+            upload.format = duct::rhi::Format::R16G16B16A16_SFloat;
+            upload.data = std::span<const std::byte>(mipPixels);
 
-        auto uploadResult = bridge->UploadTexture2D(upload);
-        if (uploadResult.IsErr()) {
-            uploadOk = false;
-            uploadError.assign(uploadResult.GetMessage().begin(), uploadResult.GetMessage().end());
+            auto uploadResult = bridge->UploadTexture2D(upload);
+            if (uploadResult.IsErr()) {
+                uploadOk = false;
+                uploadError.assign(uploadResult.GetMessage().begin(),
+                                   uploadResult.GetMessage().end());
+                break;
+            }
+        }
+        if (!uploadOk) {
             break;
         }
     }

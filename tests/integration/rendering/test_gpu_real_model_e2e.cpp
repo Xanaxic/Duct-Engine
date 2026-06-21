@@ -33,6 +33,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/scene_renderer/draw_command.h"
+#include "engine/rendering/scene_renderer/gpu_environment_cache.h"
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
@@ -77,6 +78,8 @@
 #include <filesystem>
 
 #include <fstream>
+
+#include <memory>
 
 #include <string>
 
@@ -406,6 +409,8 @@ struct SceneSwapchainRenderResources {
             return;
         }
 
+        environmentCache.reset();
+        environmentBindGroup.Reset();
         if (frameBindGroup.IsValid()) {
             device->FreeBindGroup(frameBindGroup);
             frameBindGroup.Reset();
@@ -430,6 +435,10 @@ struct SceneSwapchainRenderResources {
             device->DestroyBindGroupLayout(materialBindGroupLayout);
             materialBindGroupLayout.Reset();
         }
+        if (environmentBindGroupLayout.IsValid()) {
+            device->DestroyBindGroupLayout(environmentBindGroupLayout);
+            environmentBindGroupLayout.Reset();
+        }
         if (frameBindGroupLayout.IsValid()) {
             device->DestroyBindGroupLayout(frameBindGroupLayout);
             frameBindGroupLayout.Reset();
@@ -451,10 +460,13 @@ struct SceneSwapchainRenderResources {
     duct::rhi::ShaderHandle fragShader;
     duct::rhi::BindGroupLayoutHandle frameBindGroupLayout;
     duct::rhi::BindGroupLayoutHandle materialBindGroupLayout;
+    duct::rhi::BindGroupLayoutHandle environmentBindGroupLayout;
     duct::rhi::PipelineHandle pipelineLayout;
     duct::rhi::PipelineHandle pipeline;
     duct::rhi::BufferHandle frameUBO;
     duct::rhi::BindGroupHandle frameBindGroup;
+    duct::rhi::BindGroupHandle environmentBindGroup;
+    std::unique_ptr<duct::scene_renderer::GpuEnvironmentCache> environmentCache;
     duct::rhi::TextureHandle depthTexture;
     duct::rhi::Format swapchainFormat = duct::rhi::Format::Undefined;
     duct::rhi::Format depthFormat = duct::rhi::Format::Undefined;
@@ -474,6 +486,7 @@ auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::
 }
 
 auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
+                                    duct::gpu::GPUResourceBridge& bridge,
                                     SceneSwapchainRenderResources& resources)
     -> duct::Result<void> {
     auto swapchainResult = device.GetSwapchain();
@@ -542,6 +555,15 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
         resources.materialBindGroupLayout = layoutResult.Unwrap();
     }
 
+    {
+        auto layoutResult = duct::scene_renderer::CreateEnvironmentBindGroupLayout(device);
+        if (layoutResult.IsErr()) {
+            return duct::Result<void>::Err(layoutResult.GetError(),
+                                           std::string(layoutResult.GetMessage()));
+        }
+        resources.environmentBindGroupLayout = layoutResult.Unwrap();
+    }
+
     duct::rhi::BufferDesc uboDesc;
     uboDesc.size = sizeof(duct::scene_renderer::SceneFrameUniforms);
     uboDesc.usage = duct::rhi::BufferUsage::Uniform;
@@ -578,8 +600,19 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
         return PrefixError("UpdateBindGroup(frame)", updateResult);
     }
 
-    std::array<duct::rhi::BindGroupLayoutHandle, 2> bindGroupLayouts{
-        resources.frameBindGroupLayout, resources.materialBindGroupLayout};
+    resources.environmentCache = std::make_unique<duct::scene_renderer::GpuEnvironmentCache>(
+        device, bridge, resources.environmentBindGroupLayout);
+    auto inertEnvironmentResult = resources.environmentCache->GetInertEntry();
+    if (inertEnvironmentResult.IsErr()) {
+        return duct::Result<void>::Err(inertEnvironmentResult.GetError(),
+                                       "Create real-model inert environment: " +
+                                           std::string(inertEnvironmentResult.GetMessage()));
+    }
+    resources.environmentBindGroup = inertEnvironmentResult.Unwrap().get().bindGroup;
+
+    std::array<duct::rhi::BindGroupLayoutHandle, 3> bindGroupLayouts{
+        resources.frameBindGroupLayout, resources.materialBindGroupLayout,
+        resources.environmentBindGroupLayout};
     duct::rhi::PushConstantRange pushConstantRange;
     pushConstantRange.stages = duct::rhi::ShaderStageMask::Vertex;
     pushConstantRange.offset = 0;
@@ -645,28 +678,111 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     return duct::Result<void>::Ok();
 }
 
+auto SyncRealModelSwapchainResources(duct::rhi::RHIDevice& device,
+                                     SceneSwapchainRenderResources& resources)
+    -> duct::Result<void> {
+    auto swapchainResult = device.GetSwapchain();
+    if (swapchainResult.IsErr()) {
+        return duct::Result<void>::Err(swapchainResult.GetError(),
+                                       std::string(swapchainResult.GetMessage()));
+    }
+    const auto& swapchain = swapchainResult.Unwrap().get();
+    const auto width = swapchain.GetWidth();
+    const auto height = swapchain.GetHeight();
+    if (width == 0U || height == 0U) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Real-model swapchain extent is zero");
+    }
+    if (swapchain.GetFormat() != resources.swapchainFormat) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model swapchain format changed; full pipeline recreation is required");
+    }
+    if (resources.depthTexture.IsValid() && resources.renderWidth == width &&
+        resources.renderHeight == height) {
+        return duct::Result<void>::Ok();
+    }
+
+    if (resources.depthTexture.IsValid()) {
+        device.WaitIdle();
+        device.DestroyTexture(resources.depthTexture);
+        resources.depthTexture.Reset();
+    }
+    resources.renderWidth = width;
+    resources.renderHeight = height;
+
+    duct::rhi::TextureDesc depthDesc;
+    depthDesc.width = resources.renderWidth;
+    depthDesc.height = resources.renderHeight;
+    depthDesc.format = resources.depthFormat;
+    depthDesc.usage = duct::rhi::TextureUsage::DepthStencilAttachment;
+    depthDesc.debugName = "real_model_scene_depth";
+    auto depthResult = device.CreateTexture(depthDesc);
+    if (depthResult.IsErr()) {
+        return duct::Result<void>::Err(depthResult.GetError(),
+                                       std::string(depthResult.GetMessage()));
+    }
+    resources.depthTexture = depthResult.Unwrap();
+    return duct::Result<void>::Ok();
+}
+
+auto PumpRealModelEvents(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
+                         bool& closeRequested) -> duct::Result<void> {
+    auto pollResult = platform.PollEvents();
+    if (pollResult.IsErr()) {
+        return duct::Result<void>::Err(pollResult.GetError(),
+                                       "PollEvents: " + std::string(pollResult.GetMessage()));
+    }
+
+    for (const auto& event : platform.GetEvents()) {
+        if (event.type == duct::platform::EventType::WindowClose) {
+            closeRequested = true;
+            continue;
+        }
+        if (event.type == duct::platform::EventType::WindowFramebufferResize) {
+            const auto width = event.data.windowFramebufferResize.width;
+            const auto height = event.data.windowFramebufferResize.height;
+            if (width > 0U && height > 0U) {
+                device.OnFramebufferResize(width, height);
+            }
+        }
+    }
+    return duct::Result<void>::Ok();
+}
+
+auto UpdateRealModelFrameState(duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
+                               duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
+                               duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
+                               duct::scene_renderer::SceneRenderer& sceneRenderer,
+                               const SceneSwapchainRenderResources& resources)
+    -> duct::Result<void> {
+    if (resources.renderWidth == 0U || resources.renderHeight == 0U) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Real-model render resources have zero extent");
+    }
+
+    const float aspect =
+        static_cast<float>(resources.renderWidth) / static_cast<float>(resources.renderHeight);
+    world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{aspect});
+    cameraSystem.OnUpdate();
+    renderCameraSystem.OnUpdate();
+    renderLightingSystem.OnUpdate();
+
+    auto updateResult = sceneRenderer.OnUpdate();
+    if (updateResult.IsErr()) {
+        return duct::Result<void>::Err(updateResult.GetError(),
+                                       "SceneRenderer::OnUpdate: " +
+                                           std::string(updateResult.GetMessage()));
+    }
+    return duct::Result<void>::Ok();
+}
+
 auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
+                          duct::camera::CameraSystem& cameraSystem,
+                          duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
+                          duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
                           duct::scene_renderer::SceneRenderer& sceneRenderer,
-                          const SceneSwapchainRenderResources& resources) -> duct::Result<void> {
-    auto viewDataResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
-    if (viewDataResult.IsErr()) {
-        return duct::Result<void>::Err(viewDataResult.GetError(),
-                                       "Real-model visual render missing RenderViewData");
-    }
-    auto lightingDataResult = world.GetSingleton<duct::scene_renderer::RenderLightingData>();
-    if (lightingDataResult.IsErr()) {
-        return duct::Result<void>::Err(lightingDataResult.GetError(),
-                                       "Real-model visual render missing RenderLightingData");
-    }
-
-    const auto frameUniforms = duct::scene_renderer::BuildSceneFrameUniforms(
-        viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get());
-    auto frameBytes = std::as_bytes(std::span{&frameUniforms, 1});
-    auto writeResult = device.WriteBuffer(resources.frameUBO, 0, frameBytes);
-    if (writeResult.IsErr()) {
-        return PrefixError("WriteBuffer(frame UBO)", writeResult);
-    }
-
+                          SceneSwapchainRenderResources& resources) -> duct::Result<void> {
     auto beginResult = device.BeginFrame();
     if (beginResult.IsErr()) {
         return PrefixError("BeginFrame", beginResult);
@@ -677,6 +793,38 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return duct::Result<void>::Err(result.GetError(),
                                        std::string(step) + ": " + std::string(result.GetMessage()));
     };
+
+    auto syncResult = SyncRealModelSwapchainResources(device, resources);
+    if (syncResult.IsErr()) {
+        return abortWith("SyncRealModelSwapchainResources", syncResult);
+    }
+
+    auto stateResult = UpdateRealModelFrameState(world, cameraSystem, renderCameraSystem,
+                                                 renderLightingSystem, sceneRenderer, resources);
+    if (stateResult.IsErr()) {
+        return abortWith("UpdateRealModelFrameState", stateResult);
+    }
+
+    auto viewDataResult = world.GetSingleton<duct::scene_renderer::RenderViewData>();
+    if (viewDataResult.IsErr()) {
+        return abortWith("GetSingleton(RenderViewData)", viewDataResult);
+    }
+    auto lightingDataResult = world.GetSingleton<duct::scene_renderer::RenderLightingData>();
+    if (lightingDataResult.IsErr()) {
+        return abortWith("GetSingleton(RenderLightingData)", lightingDataResult);
+    }
+
+    auto frameUniformsResult = duct::scene_renderer::BuildSceneFrameUniforms(
+        viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get(), false);
+    if (frameUniformsResult.IsErr()) {
+        return abortWith("BuildSceneFrameUniforms", frameUniformsResult);
+    }
+    const auto frameUniforms = frameUniformsResult.Unwrap();
+    auto frameBytes = std::as_bytes(std::span{&frameUniforms, 1});
+    auto writeResult = device.WriteBuffer(resources.frameUBO, 0, frameBytes);
+    if (writeResult.IsErr()) {
+        return abortWith("WriteBuffer(frame UBO)", writeResult);
+    }
 
     auto commandListResult = device.BeginCommandList();
     if (commandListResult.IsErr()) {
@@ -745,6 +893,17 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return failInPass("SetBindGroup(frame)", frameBind);
     }
 
+    if (!resources.environmentBindGroup.IsValid()) {
+        auto invalidEnvironment = duct::Result<void>::Err(
+            ErrorCode::InvalidData, "Real-model scene environment bind group was not created");
+        return failInPass("SetBindGroup(environment)", invalidEnvironment);
+    }
+    auto environmentBind =
+        commandList->SetBindGroup(2, resources.pipelineLayout, resources.environmentBindGroup);
+    if (environmentBind.IsErr()) {
+        return failInPass("SetBindGroup(environment)", environmentBind);
+    }
+
     const auto& drawCommands = sceneRenderer.GetDrawCommands();
     for (const auto& draw : drawCommands) {
         auto vertexBufferSet = commandList->SetVertexBuffer(draw.vertexBuffer);
@@ -795,9 +954,11 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
 }
 
 auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
-                           duct::ecs::World& world,
+                           duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
+                           duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
+                           duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
                            duct::scene_renderer::SceneRenderer& sceneRenderer,
-                           const SceneSwapchainRenderResources& resources) -> duct::Result<void> {
+                           SceneSwapchainRenderResources& resources) -> duct::Result<void> {
     const int targetFrames = ReadEnvInt("DUCT_REAL_MODEL_RENDER_FRAMES", 3, 1, 60000);
     const int holdMs = ReadEnvInt("DUCT_REAL_MODEL_HOLD_MS", 0, 0, 600000);
 
@@ -806,15 +967,18 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
                 targetFrames, resources.renderWidth, resources.renderHeight);
 
     for (int frameIndex = 0; frameIndex < targetFrames; ++frameIndex) {
-        (void)platform.PollEvents();
-        for (const auto& event : platform.GetEvents()) {
-            if (event.type == duct::platform::EventType::WindowClose) {
-                return duct::Result<void>::Err(
-                    ErrorCode::Unknown, "Window closed before real-model visual frames completed");
-            }
+        bool closeRequested = false;
+        auto eventsResult = PumpRealModelEvents(platform, device, closeRequested);
+        if (eventsResult.IsErr()) {
+            return eventsResult;
+        }
+        if (closeRequested) {
+            return duct::Result<void>::Err(
+                ErrorCode::Unknown, "Window closed before real-model visual frames completed");
         }
 
-        auto frameResult = RenderRealModelFrame(device, world, sceneRenderer, resources);
+        auto frameResult = RenderRealModelFrame(device, world, cameraSystem, renderCameraSystem,
+                                                renderLightingSystem, sceneRenderer, resources);
         if (frameResult.IsErr()) {
             return frameResult;
         }
@@ -824,16 +988,23 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
         return duct::Result<void>::Ok();
     }
 
-    device.WaitIdle();
     std::printf("[INFO] Holding real-model window for %d ms; close the window to end early.\n",
                 holdMs);
     const auto start = std::chrono::steady_clock::now();
     while (true) {
-        (void)platform.PollEvents();
-        for (const auto& event : platform.GetEvents()) {
-            if (event.type == duct::platform::EventType::WindowClose) {
-                return duct::Result<void>::Ok();
-            }
+        bool closeRequested = false;
+        auto eventsResult = PumpRealModelEvents(platform, device, closeRequested);
+        if (eventsResult.IsErr()) {
+            return eventsResult;
+        }
+        if (closeRequested) {
+            return duct::Result<void>::Ok();
+        }
+
+        auto frameResult = RenderRealModelFrame(device, world, cameraSystem, renderCameraSystem,
+                                                renderLightingSystem, sceneRenderer, resources);
+        if (frameResult.IsErr()) {
+            return frameResult;
         }
 
         const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1116,7 +1287,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     duct::scene_renderer::GpuTextureCache textureCache(device, bridge);
 
     SceneSwapchainRenderResources renderResources(device);
-    auto renderResourcesResult = CreateRealModelRenderResources(device, renderResources);
+    auto renderResourcesResult = CreateRealModelRenderResources(device, bridge, renderResources);
     ASSERT_TRUE(renderResourcesResult.IsOk()) << renderResourcesResult.GetMessage();
 
     duct::scene_renderer::GpuMaterialCache materialCache(device, bridge,
@@ -1165,8 +1336,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     EXPECT_GE(metrics.materialEntryCount, 1u);
     EXPECT_GT(metrics.materialResidentBytes, 0u);
 
-    auto presentResult =
-        RenderRealModelFrames(platform, device, world, sceneRenderer, renderResources);
+    auto presentResult = RenderRealModelFrames(platform, device, world, camSys, renderCamSys,
+                                               renderLightingSys, sceneRenderer, renderResources);
     ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
 
     device.WaitIdle();

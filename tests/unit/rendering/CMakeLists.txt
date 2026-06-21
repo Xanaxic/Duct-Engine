@@ -216,6 +216,16 @@ duct_add_gtest(duct_test_render_lighting_system
     LABELS unit
 )
 
+duct_add_gtest(duct_test_render_environment_system
+    SOURCES test_render_environment_system.cpp
+    LIBS
+        duct_core
+        duct_ecs
+        duct_scene
+        duct_scene_renderer
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_gpu_mesh_cache
     SOURCES test_gpu_mesh_cache.cpp
     LIBS
@@ -241,6 +251,17 @@ duct_add_gtest(duct_test_gpu_texture_cache
 
 duct_add_gtest(duct_test_gpu_material_cache
     SOURCES test_gpu_material_cache.cpp
+    LIBS
+        duct_core
+        duct_resource
+        duct_rhi
+        duct_gpu_bridge
+        duct_scene_renderer
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_gpu_environment_cache
+    SOURCES test_gpu_environment_cache.cpp
     LIBS
         duct_core
         duct_resource

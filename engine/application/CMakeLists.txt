@@ -36,6 +36,7 @@ target_compile_features(duct_application PUBLIC cxx_std_20)
 # Shader directory for runtime SPIR-V loading.
 target_compile_definitions(duct_application PRIVATE
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 target_link_libraries(duct_application PUBLIC

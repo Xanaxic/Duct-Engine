@@ -20,6 +20,8 @@ enum class ManifestAssetKind : std::uint8_t {
     NormalTexture,
     MetallicRoughnessTexture,
     EmissiveTexture,
+    BuiltinTexture,
+    EnvironmentMap,
 };
 
 enum class ManifestDependencyUsage : std::uint8_t {

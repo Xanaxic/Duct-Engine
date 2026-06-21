@@ -37,13 +37,14 @@ Implemented (v0 — scene entity identity foundation):
 - `SceneWorld` owns a bidirectional `SceneEntityId <-> EntityHandle` remap
   (`FindBySceneId` / `GetSceneId`) rebuilt by `RebuildIndices` and invalidated on
   `Clear`/unload. This is the Runtime Remap Contract below.
-- `SceneSerializer` writes scene format **v4**: a `SceneEntityId` table replaces
-  record-order identity, and parent links are stored by `SceneEntityId` rather
-  than record index. The id table is validated (no null, no duplicate) before
-  the world is touched.
-- v4 is a clean break: pre-v4 files (record-order identity) are hard-rejected
-  with `SchemaVersionMismatch`. There is no pre-v4 migration path because no real
-  assets exist yet.
+- `SceneSerializer` writes current scene format **v5**: a `SceneEntityId` table
+  owns persistent entity identity, parent links are stored by `SceneEntityId`
+  rather than record index, and scene-rendering input components include
+  `MeshRenderer`, `DirectionalLight`, and `EnvironmentComponent`. The id table
+  is validated (no null, no duplicate) before the world is touched.
+- Current schema is the only runtime scene serializer contract. The repository
+  has no historical record-order scene asset set, so runtime code should not add
+  compatibility branches for obsolete layouts.
 
 Not yet implemented (still `planned`):
 
@@ -117,10 +118,10 @@ Rules:
 ## Versioning
 
 Scene identity and prefab formats must remain versioned independently from the
-scene serializer's current v4 file layout. Future migration paths must handle:
+scene serializer's current v5 file layout. Future migration paths must handle:
 
-- pre-v4 scenes without `SceneEntityId` by generating IDs in an editor/import
-  migration step, not by treating record order as stable.
+- any future imported historical scene data by generating persistent IDs in an
+  explicit editor/import migration step, not by treating record order as stable.
 - Prefab asset moves/renames through `AssetId`, not path-derived identity.
 - Component field renames through serialization migration metadata.
 

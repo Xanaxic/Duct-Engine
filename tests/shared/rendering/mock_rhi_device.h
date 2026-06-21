@@ -35,6 +35,7 @@ struct MockTexture {
     duct::rhi::TextureDesc desc{};
     std::vector<std::byte> storage{};
     bool destroyed = false;
+    std::uint32_t destroyCount = 0;
 };
 
 struct MockSampler {
@@ -315,6 +316,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void DestroyTexture(duct::rhi::TextureHandle handle) noexcept override {
         if (handle.IsValid() && handle.index < textures_.size()) {
             textures_[handle.index].destroyed = true;
+            ++textures_[handle.index].destroyCount;
         }
     }
 
@@ -564,6 +566,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto GetTextureDestroyed(std::uint32_t index) const -> bool {
         return index < textures_.size() && textures_[index].destroyed;
+    }
+
+    [[nodiscard]] auto GetTextureDestroyCount(std::uint32_t index) const -> std::uint32_t {
+        return index < textures_.size() ? textures_[index].destroyCount : 0U;
     }
 
     [[nodiscard]] auto GetSamplerDestroyed(std::uint32_t index) const -> bool {

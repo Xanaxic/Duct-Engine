@@ -22,7 +22,7 @@ standards:
 
 ## 职责
 
-Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见实体转化为 GPU 绘制数据。当前实现通过 ECS Query 读取 `MeshRenderer`、`LocalToWorld`、renderer-owned `RenderVisibility` 和 resource/material 数据，生成 indexed draw commands、PBR v0 绑定数据和 frame metrics；GPU-driven visibility buffer、mesh shader、GPU culling、阴影、大气散射等仍是后续渲染路线，不是当前已完成能力。
+Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见实体转化为 GPU 绘制数据。当前实现通过 ECS Query 读取 `MeshRenderer`、`EnvironmentComponent`、`LocalToWorld`、renderer-owned `RenderVisibility` 和 resource/material/environment 数据，生成 indexed draw commands、skybox/IBL 绑定数据、PBR v0/v1 绑定数据和 frame metrics；GPU-driven visibility buffer、mesh shader、GPU culling、阴影、大气散射等仍是后续渲染路线，不是当前已完成能力。
 
 **不包含**：RHI 核心抽象（见 03a-rendering-rhi.md）、Frame Graph 核心机制（见 03a-rendering-rhi.md）、GPU 资源生命周期管理（见 03b-gpu-resource-bridge.md）、Entity/Component 类型定义（见 04-ecs.md）、Mesh/Texture/Material 资产格式定义（见 06-resource.md）。
 
@@ -30,13 +30,14 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 
 在完整 GPU-driven/PBR 管线落地前，Scene Renderer v0/v1 先固定可验证的数据契约：Scene 中的 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成 indexed draw 所需的 GPU 绑定数据。`SceneRenderer::GetFrameMetrics()` 暴露上一帧只读 metrics，用于量化 matched/visible/culled entity、null/missing mesh skip、fallback material use、hard resource/GPU error、generated draw commands 和 material bind group pressure。Renderer 仍只读消费 Scene-owned 数据；唯一当前 ECS 写入是 renderer-owned transient `scene::RenderVisibility` 和 `scene_renderer::CullingFrameState`，用于本帧 CPU 视锥剔除结果，不代表持久 Scene 状态、序列化身份或未来 Scene-owned `VisibilityState`。
 
-- 帧级数据使用 set=0 `SceneFrameUniforms` UBO，包含 view-projection、camera position、单个 directional light 和 ambient 参数；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；每次 draw 通过 push constant 提供 model matrix。
-- 当前 shader 支持 opaque direct-light PBR v1：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive，以及单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光。
+- 帧级数据使用 set=0 `SceneFrameUniforms` UBO，包含 view-projection、inverse view-projection、camera position、单个 directional light、ambient 参数和 environment flags；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
+- 当前 shader 支持 opaque direct-light PBR v1 + environment lighting v0：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive、单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光，以及 active environment 时的 irradiance diffuse、prefiltered specular 和 BRDF LUT split-sum 项。
 - 缺失的可选 material 或 texture slot 使用明确 fallback：albedo 白色、normal 平法线、metallic-roughness 默认非金属粗糙、emissive 黑色；类型错误、损坏引用和 GPU/descriptor 失败必须作为错误返回。
 - 材质缓存身份必须同时包含 material 资源身份和实际选中的四类 texture 身份，避免 fallback 绑定在纹理稍后可用后被错误复用。
 - `RenderLightingSystem` 只读 ECS `DirectionalLight`，写入 renderer-owned singleton `RenderLightingData`；多 directional light、非有限输入和退化方向必须被显式标记为无效而不是隐式选第一个。
+- `RenderEnvironmentSystem` 只读 ECS `EnvironmentComponent`，写入 renderer-owned singleton `RenderEnvironmentData`；没有 active environment 是合法的 no-environment 状态，可绑定 inert descriptor 维持 set=2 ABI；多 active environment 或 active 空 `ResourceRef` 必须显式诊断并让渲染路径返回错误，而不是隐式选第一个或绑定默认环境。
 - `CullingSystem` 当前提供 CPU AABB 视锥剔除 v0：主线程收集 `MeshRenderer` + `LocalToWorld` + loaded mesh bounds，通过 `JobSystem::ParallelFor` 并行测试 AABB，随后只在主线程写回 `RenderVisibility`。没有 active camera、mesh 尚未加载或 stale generation 时保持 visible conservative policy。
-- Scene Renderer core 不拥有 alpha、bindless、IBL、shadow map、运行时材质热更新或
+- Scene Renderer core 不拥有 alpha、bindless、shadow map、运行时材质热更新或
   `.ductbundle` runtime 读取。HDR/tonemapping/post-processing 作为 application/render-path
   级组合接入：Scene pass 可渲染到 HDR SceneColor texture，随后由 `duct_postprocess`
   tonemap pass 输出到 swapchain，或在 editor 组合下输出到 LDR `ViewportColor` 中间纹理。
@@ -46,8 +47,9 @@ Scene Renderer 是渲染管线的上层模块，负责将 ECS 世界中的可见
 `duct_scene_renderer` 不再拥有 application preview path。示例 scene bootstrap、app-owned
 `EngineContext`、`GPUResourceBridge`、`ResourceRegistry`、`World`、`SceneWorld` 和
 `CameraSystem` 位于 `duct_application`。`duct_scene_renderer` 保留 reusable renderer core：
-`SceneRenderer`、`RenderCameraSystem`、`RenderLightingSystem`、`RenderViewData`、
-`RenderLightingData`、`SceneFrameUniforms`、draw command、`RenderMetrics` 和 GPU cache 类型。
+`SceneRenderer`、`RenderCameraSystem`、`RenderLightingSystem`、`RenderEnvironmentSystem`、
+`RenderViewData`、`RenderLightingData`、`RenderEnvironmentData`、`SceneFrameUniforms`、draw command、
+`RenderMetrics` 和 GPU mesh/texture/material/environment cache 类型。
 
 Scene preview 由 `engine/application/scene_preview_render_path.*` 负责，它通过
 `duct_camera::CameraSystem` 写入 `scene::SceneCameraView`，再由
@@ -66,9 +68,14 @@ ViewportColor）跟随编辑器 Viewport 面板尺寸而非 swapchain extent；`
 `Swapchain` 模式从不设置该覆盖，行为不变。`scene_color` pass 同时
 绑定一个 `D32_SFloat` SceneDepth texture（由 `ScenePreviewRenderPath` 拥有，与 SceneColor
 同步创建/销毁/重建），启用 depth test + depth write（`CompareOp::Less`，clear depth = 1.0，
-store = DontCare）。Scene Renderer 仍只负责生成 scene draw data 和执行 scene draw；
+store = DontCare）。当 `RenderEnvironmentData` 表示 active environment 且 GPU environment bind group
+解析成功时，scene pass 先绘制 fullscreen triangle skybox，再绘制 scene draw commands；无 active
+environment 时只绑定 inert descriptor 维持当前 shader ABI，不把它当作成功加载的环境。Scene Renderer 仍只负责生成 scene draw data 和执行 scene draw；
 tonemap shader、descriptor/sampler、输出目标由 `duct_postprocess` 和 application
 render path 组合负责。Tonemap pass 保持 color-only，不受 depth 影响。
+Runtime preview 的默认 environment 是 `resources/engine/kiara_1_dawn.ductenv`，由 Poly Haven
+Kiara 1 Dawn HDRI 生成并通过 `/engine` built-in asset 注册；缺失或损坏必须让加载/渲染返回
+`Err`，不得重新合成色块环境。
 
 ---
 
@@ -81,6 +88,7 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 | 数据来源 | 数据内容 | Renderer 消费方式 |
 |----------|---------|------------------|
 | ECS Query | `MeshRenderer` 组件（mesh 句柄、material 句柄、渲染标志） | `Query<Read<MeshRenderer>, ...>` |
+| ECS Query | `EnvironmentComponent` 组件（environment `ResourceRef`、active flag） | `RenderEnvironmentSystem` 读取并写入 renderer-owned `RenderEnvironmentData` |
 | ECS Query | `Light` 组件（类型、颜色、强度、范围、阴影标志） | `Query<Read<Light>, Read<LocalToWorld>>` |
 | ECS Query | `Camera` 组件（view/proj 矩阵、FOV、near/far） | `Query<Read<Camera>>` |
 | ECS Query | `LocalToWorld` 组件（世界变换矩阵） | `Query<Read<LocalToWorld>>` |

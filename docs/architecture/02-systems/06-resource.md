@@ -49,15 +49,23 @@ standards:
 | Persistent refs | `ResourceRef<T>` 只序列化 `AssetId`；`cachedHandle` 是弱运行时缓存。 |
 | Resource storage | `ResourceRegistry` 是 owner-thread v0（无内部同步），会拒绝同路径 loading 中的重入加载，并支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`。 |
 | Resolve | `ResolveRef<T>()` 顺序为 cache validation -> type/path lookup -> weak loaded lookup -> load fallback。 |
-| Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`。 |
+| Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`、`EnvironmentResource`。 |
 | Manifest consumption | `AssetManifest` v3 records import artifact IDs; runtime validation/mount still consumes `AssetId`/path/typeHash. |
 | Manifest type contract | `ResolveManifestAssetTypeHash()` is the public kind/typeName -> resource type hash contract shared by runtime manifest mount and offline tools. |
 | Load request | `ResourceLoadRequest`、`LoadResourceNow<T>()`、`ResourceLoadQueue`/load-plan v0。 |
 | Tool boundary | `duct_asset_manifest_io`、`duct_asset_database`、`duct_asset_importer` 不属于 shipping runtime dependency。 |
 
-当前 `.ductmesh`、`.ductmaterial`、`.ducttexture` 是已实现的 dev/runtime resource formats；
+当前 `.ductmesh`、`.ductmaterial`、`.ducttexture`、`.ductenv` 是已实现的 dev/runtime resource formats；
 `.ducttexture` 当前记录 CPU-side `TextureResource` 数据，格式范围包含
-`R8G8B8A8_UNorm`、`R16G16B16A16_SFloat` 和 `R16G16_SFloat`。
+`R8G8B8A8_UNorm`、`R16G16B16A16_SFloat` 和 `R16G16_SFloat`。`.ductenv`
+记录 CPU-side environment lighting payload：environment cubemap、irradiance cubemap、
+prefilter cubemap 统一为 RGBA16F cube blob，并携带尺寸、mip 数与 `maxPrefilterLod`；
+cube blob 子资源布局固定为 face-major，每个 face 保存完整 mip chain，face 顺序为
+`+X, -X, +Y, -Y, +Z, -Z`，与 runtime cube upload offset 计算一致；
+格式校验失败返回显式 `Result<T>` 错误，不创建默认环境。
+`resources/engine/kiara_1_dawn.ductenv` 是当前内置 demo environment，由
+`tools/generate_ductenv_from_hdr.py` 从 Poly Haven Kiara 1 Dawn 1K HDRI 生成；该脚本是
+deterministic resource generation helper，不是完整 production bake/import pipeline。
 `AssetManifest` 是 import 输出清单，不是项目资产数据库，也不是最终 pack/bundle manifest。
 
 ## Runtime/Tooling Boundary

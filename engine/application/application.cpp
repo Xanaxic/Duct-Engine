@@ -1,7 +1,7 @@
 #include "application.h"
 #include "create_render_path.h"
-#include "game_loop.h"
 #include "engine/application/internal/application_internal.h"
+#include "game_loop.h"
 #include "scene_preview_render_path.h"
 #include "textured_quad_render_path.h"
 #include "triangle_render_path.h"
@@ -9,6 +9,7 @@
 #include "engine/core/config/engine_config.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/profiler/profiler.h"
 #include "engine/jobs/job_system.h"
@@ -19,7 +20,11 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
@@ -30,6 +35,10 @@
 
 #ifndef DUCT_SHADER_DIR
 #define DUCT_SHADER_DIR "shaders"
+#endif
+
+#ifndef DUCT_ENGINE_RESOURCE_DIR
+#define DUCT_ENGINE_RESOURCE_DIR "resources/engine"
 #endif
 
 namespace duct::app {
@@ -84,6 +93,39 @@ namespace {
 
 } // namespace
 
+auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& assetRegistry,
+                                                  io::VFS& vfs) -> Result<void> {
+    io::MountDesc mountDesc;
+    mountDesc.virtualRoot = "/engine";
+    mountDesc.physicalRoot = DUCT_ENGINE_RESOURCE_DIR;
+    mountDesc.priority = 200;
+    auto mountResult = vfs.Mount(mountDesc);
+    if (mountResult.IsErr()) {
+        return Result<void>::Err(mountResult.GetError(), "Failed to mount engine resource root: " +
+                                                             std::string(mountResult.GetMessage()));
+    }
+
+    auto registerBrdfResult = assetRegistry.RegisterAsset(
+        scene_renderer::kBrdfLutAssetId, scene_renderer::kBrdfLutVfsPath,
+        resource::ResourceTraits<resource::TextureResource>::GetTypeHash());
+    if (registerBrdfResult.IsErr()) {
+        return Result<void>::Err(registerBrdfResult.GetError(),
+                                 "Failed to register BRDF LUT builtin asset: " +
+                                     std::string(registerBrdfResult.GetMessage()));
+    }
+
+    auto registerEnvironmentResult = assetRegistry.RegisterAsset(
+        scene_renderer::kDefaultEnvironmentAssetId, scene_renderer::kDefaultEnvironmentVfsPath,
+        resource::ResourceTraits<resource::EnvironmentResource>::GetTypeHash());
+    if (registerEnvironmentResult.IsErr()) {
+        return Result<void>::Err(registerEnvironmentResult.GetError(),
+                                 "Failed to register default environment builtin asset: " +
+                                     std::string(registerEnvironmentResult.GetMessage()));
+    }
+
+    return Result<void>::Ok();
+}
+
 auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::string& shaderDir)
     -> Result<std::unique_ptr<IRenderPath>> {
     if (mode == "clear") {
@@ -94,7 +136,7 @@ auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::
         auto result = TriangleRenderPath::Create(context, shaderDir);
         if (result.IsErr()) {
             return Result<std::unique_ptr<IRenderPath>>::Err(result.GetError(),
-                                                            std::string(result.GetMessage()));
+                                                             std::string(result.GetMessage()));
         }
         return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
     }
@@ -102,16 +144,16 @@ auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::
         auto result = TexturedQuadRenderPath::Create(context, shaderDir);
         if (result.IsErr()) {
             return Result<std::unique_ptr<IRenderPath>>::Err(result.GetError(),
-                                                            std::string(result.GetMessage()));
+                                                             std::string(result.GetMessage()));
         }
         return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
     }
     if (mode == "scene") {
-        auto result = ScenePreviewRenderPath::Create(context, shaderDir,
-                                                     ScenePreviewCreateOptions{});
+        auto result =
+            ScenePreviewRenderPath::Create(context, shaderDir, ScenePreviewCreateOptions{});
         if (result.IsErr()) {
             return Result<std::unique_ptr<IRenderPath>>::Err(result.GetError(),
-                                                            std::string(result.GetMessage()));
+                                                             std::string(result.GetMessage()));
         }
         return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
     }
@@ -129,8 +171,8 @@ auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builti
         // External factory: caller is responsible for providing a valid render path.
         auto factoryResult = factory(ctx, shaderDir);
         if (factoryResult.IsErr()) {
-            return Result<std::unique_ptr<IRenderPath>>::Err(factoryResult.GetError(),
-                                                             std::string(factoryResult.GetMessage()));
+            return Result<std::unique_ptr<IRenderPath>>::Err(
+                factoryResult.GetError(), std::string(factoryResult.GetMessage()));
         }
         auto path = std::move(factoryResult).Unwrap();
         if (!path) {
@@ -239,6 +281,13 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
 
     auto runtimeState = std::make_unique<ApplicationRuntimeState>();
+    auto engineMountResult = MountEngineResourcesAndRegisterBuiltinAssets(
+        runtimeState->assetRegistry, runtimeState->vfs);
+    if (engineMountResult.IsErr()) {
+        return Result<Application>::Err(engineMountResult.GetError(),
+                                        std::string(engineMountResult.GetMessage()));
+    }
+
     if (project) {
         io::MountDesc mountDesc;
         mountDesc.virtualRoot = "/project";
@@ -267,8 +316,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
     runtimeState->velocityIntegrator =
         std::make_unique<scene::VelocityIntegrator>(runtimeState->world);
-    runtimeState->simulationDomain =
-        std::make_unique<ecs::SimulationDomain>(runtimeState->world);
+    runtimeState->simulationDomain = std::make_unique<ecs::SimulationDomain>(runtimeState->world);
     const ecs::SystemId velocityIntegratorId = runtimeState->simulationDomain->RegisterSystem(
         ecs::Stage::Update, *runtimeState->velocityIntegrator);
     (void)velocityIntegratorId;
@@ -304,8 +352,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .jobSystem = &runtimeState->jobSystem,
         };
 
-        auto pathResult = ResolveRenderPath(desc.renderPathFactory, config.rendering.mode,
-                                             context, shaderDir);
+        auto pathResult =
+            ResolveRenderPath(desc.renderPathFactory, config.rendering.mode, context, shaderDir);
         if (pathResult.IsErr()) {
             DUCT_LOG_ERROR(kLogCategory, "Render path creation failed: %s",
                            std::string(pathResult.GetMessage()).c_str());

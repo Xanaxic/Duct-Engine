@@ -9,12 +9,14 @@
 using namespace duct;
 
 TEST(SceneFrameUniforms, SceneFrameUniformLayout) {
-    static_assert(sizeof(scene_renderer::SceneFrameUniforms) == 112);
+    static_assert(sizeof(scene_renderer::SceneFrameUniforms) == 192);
     static_assert(alignof(scene_renderer::SceneFrameUniforms) == 16);
     static_assert(offsetof(scene_renderer::SceneFrameUniforms, viewProjection) == 0);
-    static_assert(offsetof(scene_renderer::SceneFrameUniforms, cameraPosition) == 64);
-    static_assert(offsetof(scene_renderer::SceneFrameUniforms, lightDirectionIntensity) == 80);
-    static_assert(offsetof(scene_renderer::SceneFrameUniforms, lightColorAmbient) == 96);
+    static_assert(offsetof(scene_renderer::SceneFrameUniforms, inverseViewProjection) == 64);
+    static_assert(offsetof(scene_renderer::SceneFrameUniforms, cameraPosition) == 128);
+    static_assert(offsetof(scene_renderer::SceneFrameUniforms, lightDirectionIntensity) == 144);
+    static_assert(offsetof(scene_renderer::SceneFrameUniforms, lightColorAmbient) == 160);
+    static_assert(offsetof(scene_renderer::SceneFrameUniforms, environmentFlags) == 176);
 }
 
 TEST(SceneFrameUniforms, BuildFrameUniformsDisablesDirectionalLight) {
@@ -27,14 +29,21 @@ TEST(SceneFrameUniforms, BuildFrameUniformsDisablesDirectionalLight) {
     lighting.directionTowardLight = math::float3{0.0F, -1.0F, 0.0F};
     lighting.intensity = 9.0F;
 
-    const auto uniforms = scene_renderer::BuildSceneFrameUniforms(view, lighting);
+    auto uniformsResult = scene_renderer::BuildSceneFrameUniforms(view, lighting);
+    ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetMessage();
+    const auto uniforms = uniformsResult.Unwrap();
     EXPECT_TRUE(uniforms.viewProjection.m[0][0] == 2.0F);
+    EXPECT_TRUE(uniforms.inverseViewProjection.m[0][0] == 0.5F);
     const math::float4 expectedCamera{1.0F, 2.0F, 3.0F, 1.0F};
     EXPECT_TRUE(uniforms.cameraPosition == expectedCamera);
     EXPECT_TRUE(uniforms.lightDirectionIntensity.x == 0.0F);
     EXPECT_TRUE(uniforms.lightDirectionIntensity.y == -1.0F);
     EXPECT_TRUE(uniforms.lightDirectionIntensity.z == 0.0F);
     EXPECT_TRUE(uniforms.lightDirectionIntensity.w == 0.0F);
+    EXPECT_TRUE(uniforms.environmentFlags[0] == 0U);
+    EXPECT_TRUE(uniforms.environmentFlags[1] == 0U);
+    EXPECT_TRUE(uniforms.environmentFlags[2] == 0U);
+    EXPECT_TRUE(uniforms.environmentFlags[3] == 0U);
 }
 
 TEST(SceneFrameUniforms, BuildFrameUniformsCopiesValidLighting) {
@@ -49,11 +58,39 @@ TEST(SceneFrameUniforms, BuildFrameUniformsCopiesValidLighting) {
     lighting.intensity = 3.0F;
     lighting.ambientStrength = 0.05F;
 
-    const auto uniforms = scene_renderer::BuildSceneFrameUniforms(view, lighting);
+    auto uniformsResult = scene_renderer::BuildSceneFrameUniforms(view, lighting);
+    ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetMessage();
+    const auto uniforms = uniformsResult.Unwrap();
     const math::float4 expectedCamera{-1.0F, 4.0F, 8.0F, 1.0F};
     const math::float4 expectedLightDirection{0.0F, -1.0F, 0.0F, 3.0F};
     const math::float4 expectedLightColor{0.7F, 0.8F, 1.0F, 0.05F};
     EXPECT_TRUE(uniforms.cameraPosition == expectedCamera);
     EXPECT_TRUE(uniforms.lightDirectionIntensity == expectedLightDirection);
     EXPECT_TRUE(uniforms.lightColorAmbient == expectedLightColor);
+    EXPECT_TRUE(uniforms.environmentFlags[0] == 0U);
+}
+
+TEST(SceneFrameUniforms, BuildFrameUniformsMarksEnvironmentLighting) {
+    scene_renderer::RenderViewData view;
+    scene_renderer::RenderLightingData lighting;
+
+    auto uniformsResult = scene_renderer::BuildSceneFrameUniforms(view, lighting, true);
+    ASSERT_TRUE(uniformsResult.IsOk()) << uniformsResult.GetMessage();
+    const auto uniforms = uniformsResult.Unwrap();
+
+    EXPECT_TRUE(uniforms.environmentFlags[0] == 1U);
+    EXPECT_TRUE(uniforms.environmentFlags[1] == 0U);
+    EXPECT_TRUE(uniforms.environmentFlags[2] == 0U);
+    EXPECT_TRUE(uniforms.environmentFlags[3] == 0U);
+}
+
+TEST(SceneFrameUniforms, BuildFrameUniformsReturnsErrorForSingularViewProjection) {
+    scene_renderer::RenderViewData view;
+    view.viewProjectionMatrix = math::float4x4{};
+    scene_renderer::RenderLightingData lighting;
+
+    auto result = scene_renderer::BuildSceneFrameUniforms(view, lighting);
+
+    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == ErrorCode::InvalidData);
 }

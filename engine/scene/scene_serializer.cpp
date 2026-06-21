@@ -3,6 +3,7 @@
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -36,17 +37,19 @@ static_assert(std::endian::native == std::endian::little,
               "Duct scene format requires a little-endian host");
 
 constexpr std::uint32_t kSceneMagic = 0x304E4353; // "SCN0" little-endian
-// v4: persistent SceneEntityId table + parent links stored by SceneEntityId
-// instead of record index. Pre-v4 files (record-order identity) are rejected.
-constexpr std::uint32_t kSceneVersion = 4;
+// The scene format is intentionally current-schema only. Version mismatches
+// signal layout drift and must fail rather than guessing at missing sections.
+constexpr std::uint32_t kSceneVersion = 5;
 
 constexpr std::uint8_t kFlagHasParent = 1 << 0;
 constexpr std::uint8_t kFlagHasName = 1 << 1;
 constexpr std::uint8_t kFlagHasTag = 1 << 2;
 constexpr std::uint8_t kFlagHasMeshRenderer = 1 << 3;
 constexpr std::uint8_t kFlagHasDirectionalLight = 1 << 4;
-constexpr std::uint8_t kKnownMetadataFlags =
-    kFlagHasParent | kFlagHasName | kFlagHasTag | kFlagHasMeshRenderer | kFlagHasDirectionalLight;
+constexpr std::uint8_t kFlagHasEnvironment = 1 << 5;
+constexpr std::uint8_t kKnownMetadataFlags = kFlagHasParent | kFlagHasName | kFlagHasTag |
+                                             kFlagHasMeshRenderer | kFlagHasDirectionalLight |
+                                             kFlagHasEnvironment;
 constexpr std::size_t kSceneEntityIdSerializedSize = sizeof(std::uint64_t) * 2;
 
 void AppendU32(std::vector<std::byte>& data, std::uint32_t value) {
@@ -162,6 +165,7 @@ struct EntitySaveRecord {
     bool hasTag = false;
     bool hasMeshRenderer = false;
     bool hasDirectionalLight = false;
+    bool hasEnvironment = false;
 };
 
 } // namespace
@@ -366,6 +370,47 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             duct::ErrorCode::InvalidData, "DirectionalLight section too large for scene save");
     }
 
+    auto environmentRegResult = EnvironmentComponent::RegisterReflection(refReg);
+    if (environmentRegResult.IsErr()) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            environmentRegResult.GetError(), std::string(environmentRegResult.GetMessage()));
+    }
+
+    // Store one object per entity so metadata flags decide component presence;
+    // placeholder records are layout padding, not semantic defaults.
+    serial::BinaryWriter environmentWriter(*registry_);
+    environmentWriter.BeginDocument();
+    for (auto& rec : records) {
+        auto* environment = world.TryGetComponent<EnvironmentComponent>(rec.entity);
+        if (environment != nullptr) {
+            rec.hasEnvironment = true;
+            auto writeRes =
+                environmentWriter.WriteObject(environment, EnvironmentComponent::StaticTypeHash());
+            if (writeRes.IsErr()) {
+                return duct::Result<std::vector<std::byte>>::Err(
+                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+            }
+        } else {
+            EnvironmentComponent defaultEnvironment;
+            auto writeRes = environmentWriter.WriteObject(&defaultEnvironment,
+                                                          EnvironmentComponent::StaticTypeHash());
+            if (writeRes.IsErr()) {
+                return duct::Result<std::vector<std::byte>>::Err(
+                    writeRes.GetError(), std::string(writeRes.GetMessage()));
+            }
+        }
+    }
+    auto environmentDataResult = environmentWriter.EndDocument();
+    if (environmentDataResult.IsErr()) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            environmentDataResult.GetError(), std::string(environmentDataResult.GetMessage()));
+    }
+    auto environmentData = std::move(environmentDataResult).Unwrap();
+    if (environmentData.size() > std::numeric_limits<std::uint32_t>::max()) {
+        return duct::Result<std::vector<std::byte>>::Err(
+            duct::ErrorCode::InvalidData, "Environment section too large for scene save");
+    }
+
     // Build scene buffer
     std::vector<std::byte> data;
 
@@ -395,6 +440,11 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
     AppendU32(data, lightSectionSize);
     data.insert(data.end(), lightData.begin(), lightData.end());
 
+    // Environment section
+    auto environmentSectionSize = static_cast<std::uint32_t>(environmentData.size());
+    AppendU32(data, environmentSectionSize);
+    data.insert(data.end(), environmentData.begin(), environmentData.end());
+
     // Metadata section
     for (auto& rec : records) {
         std::uint8_t flags = 0;
@@ -408,6 +458,8 @@ auto SceneSerializer::Save(const SceneWorld& sceneWorld) const
             flags |= kFlagHasMeshRenderer;
         if (rec.hasDirectionalLight)
             flags |= kFlagHasDirectionalLight;
+        if (rec.hasEnvironment)
+            flags |= kFlagHasEnvironment;
         AppendU8(data, flags);
 
         if (rec.hasParent) {
@@ -469,11 +521,9 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         return duct::Result<void>::Err(versionRes.GetError(), std::string(versionRes.GetMessage()));
     }
     auto version = versionRes.Unwrap();
-    // v4 is a clean break: pre-v4 scenes used record-order identity (no stable
-    // SceneEntityId) and are intentionally not loadable. Reject anything but v4.
     if (version != kSceneVersion) {
         return duct::Result<void>::Err(duct::ErrorCode::SchemaVersionMismatch,
-                                       "Unsupported scene version; only v4 is supported");
+                                       "Scene data does not match the current schema version");
     }
 
     auto entityCountRes = ReadU32(data, offset);
@@ -553,7 +603,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
 
     offset += transformSectionSize;
 
-    // Read MeshRenderer section (mandatory in v4)
+    // Read MeshRenderer section
     std::vector<MeshRenderer> loadedMeshRenderers;
     {
         // Register MeshRenderer reflection (idempotent)
@@ -609,7 +659,7 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         offset += meshSectionSize;
     }
 
-    // Read DirectionalLight section (mandatory in v4)
+    // Read DirectionalLight section
     std::vector<DirectionalLight> loadedDirectionalLights;
     {
         auto lightRegResult = DirectionalLight::RegisterReflection(refReg);
@@ -663,6 +713,61 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         }
 
         offset += lightSectionSize;
+    }
+
+    // Read Environment section
+    std::vector<EnvironmentComponent> loadedEnvironments;
+    {
+        auto environmentRegResult = EnvironmentComponent::RegisterReflection(refReg);
+        if (environmentRegResult.IsErr()) {
+            return duct::Result<void>::Err(environmentRegResult.GetError(),
+                                           std::string(environmentRegResult.GetMessage()));
+        }
+
+        auto environmentSizeRes = ReadU32(data, offset);
+        if (environmentSizeRes.IsErr()) {
+            return duct::Result<void>::Err(environmentSizeRes.GetError(),
+                                           std::string(environmentSizeRes.GetMessage()));
+        }
+        auto environmentSectionSize = environmentSizeRes.Unwrap();
+
+        if (offset + environmentSectionSize > data.size()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Environment section extends beyond data");
+        }
+
+        serial::BinaryReader environmentReader(*registry_);
+        std::span<const std::byte> environmentSpan(data.data() + offset, environmentSectionSize);
+        auto environmentBeginRes = environmentReader.BeginDocument(environmentSpan);
+        if (environmentBeginRes.IsErr()) {
+            return duct::Result<void>::Err(environmentBeginRes.GetError(),
+                                           std::string(environmentBeginRes.GetMessage()));
+        }
+        if (environmentReader.GetObjectCount() != entityCount) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Environment object count mismatch");
+        }
+        auto environmentChecksumRes = environmentReader.ValidateChecksum();
+        if (environmentChecksumRes.IsErr()) {
+            return duct::Result<void>::Err(environmentChecksumRes.GetError(),
+                                           std::string(environmentChecksumRes.GetMessage()));
+        }
+
+        loadedEnvironments.resize(entityCount);
+        for (std::uint32_t i = 0; i < entityCount; ++i) {
+            auto readRes = environmentReader.ReadObject(&loadedEnvironments[i],
+                                                        EnvironmentComponent::StaticTypeHash());
+            if (readRes.IsErr()) {
+                return duct::Result<void>::Err(readRes.GetError(),
+                                               std::string(readRes.GetMessage()));
+            }
+        }
+        if (!environmentReader.HasReadAllObjects()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Environment section contains unread object payload");
+        }
+
+        offset += environmentSectionSize;
     }
 
     auto failAfterMutation = [&](duct::ErrorCode code, std::string message) -> duct::Result<void> {
@@ -769,6 +874,15 @@ auto SceneSerializer::Load(SceneWorld& sceneWorld, std::span<const std::byte> da
         if ((flags & kFlagHasDirectionalLight) != 0) {
             auto& light = loadedDirectionalLights[i];
             auto addResult = world.AddComponent<DirectionalLight>(entity, std::move(light));
+            if (addResult.IsErr()) {
+                return failAfterMutation(addResult.GetError(), std::string(addResult.GetMessage()));
+            }
+        }
+
+        if ((flags & kFlagHasEnvironment) != 0) {
+            auto& environment = loadedEnvironments[i];
+            auto addResult =
+                world.AddComponent<EnvironmentComponent>(entity, std::move(environment));
             if (addResult.IsErr()) {
                 return failAfterMutation(addResult.GetError(), std::string(addResult.GetMessage()));
             }

@@ -2,9 +2,11 @@
 
 layout(set = 0, binding = 0) uniform SceneFrameUniforms {
     mat4 viewProjection;
+    mat4 inverseViewProjection;
     vec4 cameraPosition;
     vec4 lightDirectionIntensity;
     vec4 lightColorAmbient;
+    uvec4 environmentFlags;
 } frame;
 
 layout(push_constant) uniform ModelPushConstant {

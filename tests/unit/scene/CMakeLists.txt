@@ -12,6 +12,13 @@ duct_add_gtest(duct_test_directional_light_component
     LABELS unit
 )
 
+duct_add_gtest(duct_test_environment_component
+    SOURCES test_environment_component.cpp
+    LIBS
+    duct_scene
+    LABELS "unit;asset-identity"
+)
+
 duct_add_gtest(duct_test_scene_compute_world_transforms
     SOURCES test_compute_world_transforms.cpp
     LIBS

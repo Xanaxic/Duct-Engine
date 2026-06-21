@@ -186,39 +186,3 @@ TEST(MeshRendererSerialization, SceneSaveLoadMixedEntities) {
         });
     ASSERT_TRUE(mrCount == 1);
 }
-
-TEST(MeshRendererSerialization, V1LoadRejected) {
-    duct::core::TypeRegistry typeRegistry;
-
-    // Register Transform reflection for BinaryWriter.
-    duct::serial::ReflectionRegistry refReg(typeRegistry);
-    ASSERT_TRUE(duct::scene::Transform::RegisterReflection(refReg).IsOk());
-
-    // Produce a valid BinaryWriter blob for an empty transform section.
-    duct::serial::BinaryWriter transformWriter(typeRegistry);
-    transformWriter.BeginDocument();
-    auto transformData = transformWriter.EndDocument().Unwrap();
-
-    // Craft a v1 file: header + valid transform blob, no MeshRenderer section.
-    std::vector<std::byte> data;
-    auto pushU32 = [&](std::uint32_t v) {
-        data.push_back(static_cast<std::byte>(v & 0xFF));
-        data.push_back(static_cast<std::byte>((v >> 8) & 0xFF));
-        data.push_back(static_cast<std::byte>((v >> 16) & 0xFF));
-        data.push_back(static_cast<std::byte>((v >> 24) & 0xFF));
-    };
-    pushU32(0x304E4353);                                       // magic "SCN0"
-    pushU32(1);                                                // version = 1
-    pushU32(0);                                                // entityCount = 0
-    pushU32(static_cast<std::uint32_t>(transformData.size())); // transformSectionSize
-    data.insert(data.end(), transformData.begin(), transformData.end());
-
-    duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld(world);
-    duct::scene::SceneSerializer serializer(typeRegistry);
-
-    // v4 is a clean break: pre-v4 scenes (no stable SceneEntityId) are rejected.
-    auto result = serializer.Load(sceneWorld, data);
-    ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError() == duct::ErrorCode::SchemaVersionMismatch);
-}

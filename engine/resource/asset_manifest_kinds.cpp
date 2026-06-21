@@ -1,6 +1,7 @@
 #include "engine/resource/asset_manifest.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
@@ -17,9 +18,11 @@ namespace {
     case ManifestAssetKind::NormalTexture:
     case ManifestAssetKind::MetallicRoughnessTexture:
     case ManifestAssetKind::EmissiveTexture:
+    case ManifestAssetKind::BuiltinTexture:
         return true;
     case ManifestAssetKind::Mesh:
     case ManifestAssetKind::Material:
+    case ManifestAssetKind::EnvironmentMap:
     case ManifestAssetKind::Unknown:
         return false;
     }
@@ -47,6 +50,12 @@ auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind> 
     if (kind == "emissive_texture") {
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::EmissiveTexture);
     }
+    if (kind == "builtin_texture") {
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::BuiltinTexture);
+    }
+    if (kind == "environment_map") {
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::EnvironmentMap);
+    }
     return Result<ManifestAssetKind>::Err(ErrorCode::InvalidData,
                                           "unknown kind '" + std::string(kind) + "'");
 }
@@ -65,6 +74,10 @@ auto ManifestAssetKindName(ManifestAssetKind kind) noexcept -> std::string_view 
         return "metallic_roughness_texture";
     case ManifestAssetKind::EmissiveTexture:
         return "emissive_texture";
+    case ManifestAssetKind::BuiltinTexture:
+        return "builtin_texture";
+    case ManifestAssetKind::EnvironmentMap:
+        return "environment_map";
     case ManifestAssetKind::Unknown:
     default:
         return "unknown";
@@ -130,6 +143,14 @@ auto ResolveManifestAssetTypeHash(ManifestAssetKind kind, std::string_view typeN
                                                   "': " + std::string(typeName));
         }
         return Result<std::uint64_t>::Ok(ResourceTraits<TextureResource>::GetTypeHash());
+    }
+    if (kind == ManifestAssetKind::EnvironmentMap) {
+        if (typeName != ResourceTraits<EnvironmentResource>::GetTypeName()) {
+            return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
+                                              "typeName does not match kind 'environment_map': " +
+                                                  std::string(typeName));
+        }
+        return Result<std::uint64_t>::Ok(ResourceTraits<EnvironmentResource>::GetTypeHash());
     }
     return Result<std::uint64_t>::Err(
         ErrorCode::InvalidData, "unknown kind '" + std::string(ManifestAssetKindName(kind)) + "'");

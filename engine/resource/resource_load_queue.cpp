@@ -2,6 +2,7 @@
 
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/raw_data.h"
@@ -13,8 +14,7 @@
 
 namespace duct::resource {
 
-template <typename T>
-void ResourceLoadQueue::RegisterDefaultLoader() {
+template <typename T> void ResourceLoadQueue::RegisterDefaultLoader() {
     loaders_.emplace(ResourceTraits<T>::GetTypeHash(), &ResourceLoadQueue::LoadTypedRequest<T>);
 }
 
@@ -35,16 +35,17 @@ auto ResourceLoadQueue::LoadTypedRequest(ResourceLoadQueue& queue, StoredRequest
 }
 
 ResourceLoadQueue::ResourceLoadQueue(ResourceRegistry& resources, const AssetRegistry& assets)
-    : resources_(&resources)
-    , assets_(&assets)
+    : resources_(&resources), assets_(&assets)
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
-    , ownerThread_(std::this_thread::get_id())
+      ,
+      ownerThread_(std::this_thread::get_id())
 #endif
 {
     RegisterDefaultLoader<RawData>();
     RegisterDefaultLoader<MeshResource>();
     RegisterDefaultLoader<MaterialResource>();
     RegisterDefaultLoader<TextureResource>();
+    RegisterDefaultLoader<EnvironmentResource>();
 }
 
 auto ResourceLoadQueue::Submit(ResourceLoadRequest request) -> Result<ResourceLoadTicket> {
@@ -52,11 +53,11 @@ auto ResourceLoadQueue::Submit(ResourceLoadRequest request) -> Result<ResourceLo
 
     if (request.assetId.IsNull()) {
         return Result<ResourceLoadTicket>::Err(duct::ErrorCode::InvalidData,
-                                                "Submit: request has null AssetId");
+                                               "Submit: request has null AssetId");
     }
     if (request.expectedTypeHash == 0) {
         return Result<ResourceLoadTicket>::Err(duct::ErrorCode::InvalidData,
-                                                "Submit: request has zero typeHash");
+                                               "Submit: request has zero typeHash");
     }
 
     std::uint64_t id = nextTicketId_++;
@@ -77,7 +78,7 @@ auto ResourceLoadQueue::GetProgress(ResourceLoadTicket ticket) const
     const auto* stored = FindRequest(ticket);
     if (!stored) {
         return Result<ResourceLoadProgress>::Err(duct::ErrorCode::InvalidData,
-                                                  "GetProgress: invalid or unknown ticket");
+                                                 "GetProgress: invalid or unknown ticket");
     }
 
     ResourceLoadProgress progress;
@@ -94,8 +95,7 @@ auto ResourceLoadQueue::Cancel(ResourceLoadTicket ticket) -> Result<void> {
 
     auto* stored = FindRequest(ticket);
     if (!stored) {
-        return Result<void>::Err(duct::ErrorCode::InvalidData,
-                                  "Cancel: invalid or unknown ticket");
+        return Result<void>::Err(duct::ErrorCode::InvalidData, "Cancel: invalid or unknown ticket");
     }
 
     if (stored->state == ResourceLoadState::Ready ||

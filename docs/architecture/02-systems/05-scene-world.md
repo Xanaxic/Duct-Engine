@@ -27,7 +27,7 @@ standards:
 
 - `04-ecs.md` — 所有数据以 Component 形式存储，通过 System 驱动
 - `02-core-foundation.md` — Math、Job System
-- `14-serialization.md` — Scene v4 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform、可选渲染组件与场景元数据；Scene 不拥有全局序列化格式演进策略
+- `14-serialization.md` — Scene v5 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform、可选渲染组件与场景元数据；Scene 不拥有全局序列化格式演进策略
 - `06-resource.md` — MeshRenderer 组件持有 Mesh/Material 的 `ResourceRef<T>`；Scene 不负责资源加载、GPU 上传或资源序列化
 - `identity-handles.md` — 区分 runtime `EntityHandle`、`ResourceHandle<T>` 与可落盘 persistent ID
 - `scene-identity-prefab.md` — 已落地的 `SceneEntityId` foundation，以及 planned Prefab、override 和 save-delta 身份边界
@@ -41,13 +41,13 @@ standards:
 | 范围 | 当前事实 | 计划合约 |
 |------|---------|----------|
 | Runtime entity | 使用 `ecs::EntityHandle` 访问当前 `ecs::World` 中的实体。 | 仍只作为 runtime handle，不可作为持久身份。 |
-| SceneSerializer | v4 格式写入 `SceneEntityId` table；父子关系以 `SceneEntityId` 重建。pre-v4 record-order 格式硬拒绝，不做兼容读取。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
+| SceneSerializer | v5 格式写入 `SceneEntityId` table；父子关系以 `SceneEntityId` 重建；可选渲染组件包含 MeshRenderer、DirectionalLight、EnvironmentComponent。仓库没有历史 record-order scene 资产集，runtime 不维护旧布局兼容分支。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
 | Scene entity identity | 已实现 `SceneEntityId` + `SceneId` 纯数据 Component；`SceneWorld` 维护 `SceneEntityId <-> EntityHandle` runtime remap。 | Prefab instance ID、override path、cross-scene reference、save-delta identity 仍 planned。 |
 | Resource references | `ResourceRef<T>` 可落盘部分仅为 `AssetId`；`cachedHandle` 反序列化后必须重新 resolve。 | 长期可考虑纯 `AssetRef<T>` 与 runtime resolved ref 分离。 |
 | Name/Tag | Name/Tag 是 lookup/editor metadata。 | 不得用作 persistent scene identity 或 prefab override path。 |
 | Prefab | 尚无 prefab asset、instance、variant、nested prefab 或 override path 格式。 | 以 `scene-identity-prefab.md` 为准。 |
 
-Scene v4 的序列化能力保证 Transform/MeshRenderer/DirectionalLight 数据与 `SceneEntityId`
+Scene v5 的序列化能力保证 Transform/MeshRenderer/DirectionalLight/EnvironmentComponent 数据与 `SceneEntityId`
 稳定保存/加载。它不保证 record order、runtime `EntityHandle`、Name、Tag 或 hierarchy path 在编辑器会话、
 存档、Prefab override、跨场景引用中稳定。
 
@@ -125,7 +125,7 @@ Component MeshRenderer:
 
 // Null ResourceRef 是合法状态；Scene Renderer 跳过未绑定 mesh/material 的实体。
 // SceneSerializer 只保存 ResourceRef 的 AssetId；cached ResourceHandle 是 runtime cache，反序列化后必须重新 resolve。
-// SceneSerializer v4 固定包含 MeshRenderer section（通过 presence flags + entityCount 个固定占位 blob）；pre-v4 文件不兼容加载。
+// SceneSerializer v5 固定包含 MeshRenderer section（通过 presence flags + entityCount 个固定占位 blob）。
 ```
 
 ### DirectionalLight
@@ -138,7 +138,19 @@ Component DirectionalLight:
   ambientStrength: float = 0.03
 
 // 纯数据 Component。Scene 只定义可序列化输入；光照校验、归一化和 renderer singleton 输出由 Scene Renderer 负责。
-// SceneSerializer v4 固定包含 DirectionalLight section（通过 presence flags + entityCount 个固定占位 blob）；pre-v4 文件不兼容加载。
+// SceneSerializer v5 固定包含 DirectionalLight section（通过 presence flags + entityCount 个固定占位 blob）。
+```
+
+### Environment
+
+```
+Component EnvironmentComponent:
+  environment: ResourceRef<EnvironmentResource>
+  isActive: bool = true
+
+// 纯数据 Component。Scene 只保存当前 active environment 的资源引用输入；
+// 多 active environment、空 ResourceRef 和 GPU 绑定错误由 Scene Renderer 显式诊断。
+// SceneSerializer v5 固定包含 EnvironmentComponent section（通过 presence flags + entityCount 个固定占位 blob）。
 ```
 
 ### Hierarchy

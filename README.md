@@ -29,15 +29,15 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
   - `duct_frame_graph`：v0 pass 注册、依赖校验、顺序执行。
   - `duct_gpu_bridge` / `duct_gpu_upload`：CPU resource 到 GPU resource 的 v0 bridge/upload；
     texture upload 使用显式 RHI format，当前支持 tightly packed RGBA8/RGBA16F/R16G16F。
-  - `duct_scene_renderer`：ECS draw collection、PBR light v0、GPU mesh/texture/material cache、CPU frustum culling。
+  - `duct_scene_renderer`：ECS draw collection、PBR light v0、GPU mesh/texture/material/environment cache、CPU frustum culling、skybox/IBL v0。
   - `duct_postprocess`：Reinhard tonemap pass。
 - ✅ ECS / Serialization / Scene
   - `duct_ecs`：World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler、
     fixed-step `SimulationDomain`。
   - `duct_serialization`：Binary format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持。
-  - `duct_scene`：SceneWorld、Transform/Hierarchy/Name/Tag、SceneSerializer v4、SceneEntityId 双向 remap。
+  - `duct_scene`：SceneWorld、Transform/Hierarchy/Name/Tag/EnvironmentComponent、SceneSerializer v5、SceneEntityId 双向 remap。
   - `duct_resource`：AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue；
-    `.ducttexture` CPU-side format 覆盖 RGBA8、RGBA16F、R16G16F。
+    `.ducttexture` CPU-side format 覆盖 RGBA8、RGBA16F、R16G16F，`.ductenv` 覆盖 RGBA16F environment cube payload。
   - `duct_camera`：CameraComponent、ProjectionType enum reflection、CameraSystem。
 - ✅ Editor v0
   - `duct_editor_app` 装配 `EditorRenderPath`。
@@ -62,8 +62,9 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
 - ⚪ Project manager UI、模板、最近项目列表、运行时切换项目、per-project registry 隔离。
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
-- ⚪ Skybox / IBL 环境光照（SP-B/C）：HDR/cube texture foundation 已有，尚未接可见天空盒 pass、
-  环境 bind group、BRDF LUT 资产和 scene shader IBL 分支。
+- ⚪ Skybox / IBL 后续硬化：当前已接可见 skybox pass、environment bind group set=2、BRDF LUT、
+  Poly Haven HDRI demo environment 和 scene shader IBL v0；仍缺 production environment bake/import
+  pipeline、texture readback/golden image 验收。
 - ⚪ Frame Graph 图编译器（自动 barrier、资源 aliasing、pass 剔除）。
 - ⚪ Bindless 描述符、GPU memory/residency、staging ring。
 - ⚪ VFX / 粒子系统、terrain、PCG、weather、AI navigation。
@@ -94,6 +95,11 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
 
 # 切换为 textured_quad mode：
 #   mode = "textured_quad"
+
+# 切换为 scene mode：
+#   mode = "scene"
+# scene mode 会加载内置 sample scene、resources/engine/kiara_1_dawn.ductenv
+# 和 resources/engine/brdf_lut.ducttexture；缺失资源会显式失败，不回退默认环境。
 ```
 
 ### 已知限制
@@ -232,8 +238,8 @@ docs/          架构与实施文档
 
 当前下一阶段有两条并行主线：
 
-1. 渲染演进：在已落地的 SP-BC foundation 上继续推进 SP-B/SP-C，把 HDR environment resource、
-   天空盒 pass、IBL set=2、BRDF LUT 和 scene shader 环境光照接通；D3D12 resource/draw parity 仍是后续独立 batch。
+1. 渲染演进：硬化已接通的 skybox/IBL v0，补 production environment bake/import、
+   GPU readback/golden validation 和资源/descriptor scaling；D3D12 resource/draw parity 仍是后续独立 batch。
 2. 承重 seam 硬化：physics/gameplay systems 接入 `SimulationDomain`、Editor Undo/Redo 与多场景保存模型、
    Project manager UI、Replication 的 delta/spawn/session 扩展、Frame Graph 编译器、异步资源和
    GPU memory/descriptor scaling。
