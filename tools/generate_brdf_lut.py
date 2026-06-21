@@ -16,7 +16,7 @@ from generate_ductenv_from_hdr import dot, hammersley, importance_sample_ggx, no
 
 
 MAGIC_DTEX = 0x58455444
-VERSION = 0
+VERSION = 1
 TEXTURE_FORMAT_R16G16_SFLOAT = 3
 TOOL_VERSION = "brdf-lut-cpu-v1"
 

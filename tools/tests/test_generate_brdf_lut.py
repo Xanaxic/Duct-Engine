@@ -1,6 +1,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
 import struct
 
 
@@ -41,6 +42,21 @@ def test_generated_ducttexture_header_and_payload_size(tmp_path):
         0,
     )
     assert len(data) == 28 + 4 * 4 * 4
+
+
+def test_generator_version_matches_cpp_texture_loader():
+    generator = load_generator_module()
+    texture_resource = (
+        Path(__file__).resolve().parents[2]
+        / "engine"
+        / "resource"
+        / "resource_types"
+        / "texture_resource.cpp"
+    )
+    match = re.search(r"kVersionV0\s*=\s*(\d+)", texture_resource.read_text(encoding="utf-8"))
+
+    assert match is not None
+    assert generator.VERSION == int(match.group(1))
 
 
 def test_metadata_records_hash_and_generation_parameters(tmp_path):

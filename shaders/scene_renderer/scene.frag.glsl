@@ -136,7 +136,7 @@ void main() {
         vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
 
         vec3 irradiance = texture(irradianceCubemap, normal).rgb;
-        vec3 diffuse = irradiance * albedo;
+        vec3 diffuse = irradiance * albedo / kPi;
 
         vec3 reflection = reflect(-viewDir, normal);
         float lod = clamp(roughness * environmentData.params.x, 0.0, environmentData.params.x);

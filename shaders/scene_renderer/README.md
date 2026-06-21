@@ -77,3 +77,4 @@ These commands must be run from this directory (`shaders/scene_renderer/`). The 
 - Metallic-roughness textures follow glTF ORM convention: roughness in G, metallic in B. Occlusion in R is reserved for a later batch.
 - Emissive contributes self-illumination only. Bloom/glow, shadows, point/spot lights, alpha blending, alpha cutoff, and double-sided materials are deferred.
 - Environment lighting is enabled only when `environmentFlags.x != 0`; callers must still bind set=2 with an inert entry when no active environment exists so descriptor ABI stays complete without pretending an environment loaded.
+- The irradiance cubemap stores the hemispherical integral `E = integral(L cos(theta) domega)`. The fragment shader applies the Lambert `albedo / pi` term so direct and IBL diffuse use the same energy convention.

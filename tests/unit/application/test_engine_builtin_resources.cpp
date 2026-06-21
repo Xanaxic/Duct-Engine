@@ -61,3 +61,20 @@ TEST_F(EngineBuiltinResourcesTest, DefaultEnvironmentLoadsFromEngineMount) {
     ASSERT_TRUE(environmentResource.IsOk()) << environmentResource.GetMessage();
     EXPECT_GT(environmentResource.Unwrap().get().GetPrefilterMipLevels(), 1U);
 }
+
+TEST_F(EngineBuiltinResourcesTest, BrdfLutLoadsFromEngineMount) {
+    ASSERT_NE(registry_, nullptr);
+
+    auto texture =
+        registry_->Load<duct::resource::TextureResource>(duct::scene_renderer::kBrdfLutVfsPath);
+    ASSERT_TRUE(texture.IsOk()) << texture.GetMessage();
+
+    auto textureResource = registry_->Get(texture.Unwrap());
+    ASSERT_TRUE(textureResource.IsOk()) << textureResource.GetMessage();
+    const auto& brdfLut = textureResource.Unwrap().get();
+    EXPECT_EQ(brdfLut.GetWidth(), 256U);
+    EXPECT_EQ(brdfLut.GetHeight(), 256U);
+    EXPECT_EQ(brdfLut.GetFormat(), duct::resource::TextureFormat::R16G16_SFloat);
+    EXPECT_EQ(brdfLut.GetBytesPerPixel(), 4U);
+    EXPECT_EQ(brdfLut.GetByteSize(), 256U * 256U * 4U);
+}
