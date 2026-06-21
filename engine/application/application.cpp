@@ -24,21 +24,21 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/material_resource.h"
+#include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #ifndef DUCT_SHADER_DIR
 #define DUCT_SHADER_DIR "shaders"
-#endif
-
-#ifndef DUCT_ENGINE_RESOURCE_DIR
-#define DUCT_ENGINE_RESOURCE_DIR "resources/engine"
 #endif
 
 namespace duct::app {
@@ -94,10 +94,12 @@ namespace {
 } // namespace
 
 auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& assetRegistry,
-                                                  io::VFS& vfs) -> Result<void> {
+                                                  io::VFS& vfs,
+                                                  const std::filesystem::path& engineResourceRoot)
+    -> Result<void> {
     io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/engine";
-    mountDesc.physicalRoot = DUCT_ENGINE_RESOURCE_DIR;
+    mountDesc.physicalRoot = engineResourceRoot;
     mountDesc.priority = 200;
     auto mountResult = vfs.Mount(mountDesc);
     if (mountResult.IsErr()) {
@@ -123,7 +125,106 @@ auto MountEngineResourcesAndRegisterBuiltinAssets(resource::AssetRegistry& asset
                                      std::string(registerEnvironmentResult.GetMessage()));
     }
 
+    auto registerPreviewMeshResult = assetRegistry.RegisterAsset(
+        scene_renderer::kPreviewMeshAssetId, scene_renderer::kPreviewMeshVfsPath,
+        resource::ResourceTraits<resource::MeshResource>::GetTypeHash());
+    if (registerPreviewMeshResult.IsErr()) {
+        return Result<void>::Err(registerPreviewMeshResult.GetError(),
+                                 "Failed to register preview mesh builtin asset: " +
+                                     std::string(registerPreviewMeshResult.GetMessage()));
+    }
+
+    auto registerPreviewTextureResult = assetRegistry.RegisterAsset(
+        scene_renderer::kPreviewTextureAssetId, scene_renderer::kPreviewTextureVfsPath,
+        resource::ResourceTraits<resource::TextureResource>::GetTypeHash());
+    if (registerPreviewTextureResult.IsErr()) {
+        return Result<void>::Err(registerPreviewTextureResult.GetError(),
+                                 "Failed to register preview texture builtin asset: " +
+                                     std::string(registerPreviewTextureResult.GetMessage()));
+    }
+
+    auto registerPreviewMaterialResult = assetRegistry.RegisterAsset(
+        scene_renderer::kPreviewMaterialAssetId, scene_renderer::kPreviewMaterialVfsPath,
+        resource::ResourceTraits<resource::MaterialResource>::GetTypeHash());
+    if (registerPreviewMaterialResult.IsErr()) {
+        return Result<void>::Err(registerPreviewMaterialResult.GetError(),
+                                 "Failed to register preview material builtin asset: " +
+                                     std::string(registerPreviewMaterialResult.GetMessage()));
+    }
+
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ResolvePathAgainstConfig(const std::string& configPath,
+                                            std::filesystem::path path)
+    -> Result<std::filesystem::path> {
+    if (path.is_absolute()) {
+        return Result<std::filesystem::path>::Ok(std::move(path));
+    }
+    if (!configPath.empty()) {
+        std::error_code ec;
+        const auto configAbsolute = std::filesystem::absolute(configPath, ec);
+        if (ec) {
+            return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                      "Failed to resolve engine config path '" +
+                                                          configPath + "': " + ec.message());
+        }
+        return Result<std::filesystem::path>::Ok(configAbsolute.parent_path() / path);
+    }
+    return Result<std::filesystem::path>::Ok(std::move(path));
+}
+
+[[nodiscard]] auto ValidateEngineResourceRoot(std::filesystem::path path)
+    -> Result<std::filesystem::path> {
+    std::error_code ec;
+    auto canonical = std::filesystem::weakly_canonical(path, ec);
+    if (ec) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  "Failed to resolve engine resource root '" +
+                                                      path.string() + "': " + ec.message());
+    }
+
+    auto status = std::filesystem::status(canonical, ec);
+    if (ec) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  "Failed to query engine resource root '" +
+                                                      canonical.string() + "': " + ec.message());
+    }
+    if (!std::filesystem::is_directory(status)) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  "Engine resource root is not a directory: " +
+                                                      canonical.string());
+    }
+    return Result<std::filesystem::path>::Ok(std::move(canonical));
+}
+
+[[nodiscard]] auto ResolveEngineResourceRoot(const ApplicationDesc& desc,
+                                             const config::EngineConfig& config,
+                                             const std::string& configPath)
+    -> Result<std::filesystem::path> {
+    if (desc.engineResourceRoot != nullptr && std::string_view(desc.engineResourceRoot).empty()) {
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  "ApplicationDesc::engineResourceRoot is empty");
+    }
+    if (desc.engineResourceRoot != nullptr) {
+        return ValidateEngineResourceRoot(std::filesystem::path{desc.engineResourceRoot});
+    }
+
+    if (config.resources.engineResourceDir.empty()) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath,
+            "Engine resource root is not configured. Set [resources] engine_resource_dir in "
+            "engine.toml or ApplicationDesc::engineResourceRoot.");
+    }
+
+    auto resolvedPathResult = ResolvePathAgainstConfig(
+        configPath, std::filesystem::path{config.resources.engineResourceDir});
+    if (resolvedPathResult.IsErr()) {
+        return Result<std::filesystem::path>::Err(resolvedPathResult.GetError(),
+                                                  std::string(resolvedPathResult.GetMessage()));
+    }
+
+    return ValidateEngineResourceRoot(std::move(resolvedPathResult).Unwrap());
 }
 
 auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::string& shaderDir)
@@ -281,8 +382,13 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
 
     auto runtimeState = std::make_unique<ApplicationRuntimeState>();
+    auto engineResourceRootResult = ResolveEngineResourceRoot(desc, config, configPath);
+    if (engineResourceRootResult.IsErr()) {
+        return Result<Application>::Err(engineResourceRootResult.GetError(),
+                                        std::string(engineResourceRootResult.GetMessage()));
+    }
     auto engineMountResult = MountEngineResourcesAndRegisterBuiltinAssets(
-        runtimeState->assetRegistry, runtimeState->vfs);
+        runtimeState->assetRegistry, runtimeState->vfs, engineResourceRootResult.Unwrap());
     if (engineMountResult.IsErr()) {
         return Result<Application>::Err(engineMountResult.GetError(),
                                         std::string(engineMountResult.GetMessage()));

@@ -25,8 +25,8 @@ struct WindowConfig {
 struct RenderingConfig {
     duct::math::float4 clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
     bool validation = true;
-    std::string vsync = "mailbox"; // "off", "on", "mailbox", "adaptive"
-    std::string mode = "clear";    // "clear" | "triangle" | "textured_quad" | "scene"
+    std::string vsync = "mailbox";     // "off", "on", "mailbox", "adaptive"
+    std::string mode = "clear";        // "clear" | "triangle" | "textured_quad" | "scene"
     std::string shaderDir = "shaders"; // relative to working dir or repo root
 };
 
@@ -40,13 +40,21 @@ struct SimulationConfig {
     int tickRate = 60;
 };
 
+/// Engine-owned built-in resource configuration.
+/// Empty engineResourceDir means ApplicationDesc must provide an explicit
+/// engineResourceRoot before Application can mount `/engine`.
+struct ResourceConfig {
+    std::string engineResourceDir;
+};
+
 /// Engine startup configuration.
-/// Owns Window, Rendering, and Simulation config.
+/// Owns Window, Rendering, Simulation, and Resource config.
 /// Defaults are safe for Phase 0 clear-color.
 struct EngineConfig {
     WindowConfig window{};
     RenderingConfig rendering{};
     SimulationConfig simulation{};
+    ResourceConfig resources{};
 };
 
 /// Load EngineConfig from the Phase 0 TOML-compatible config file.

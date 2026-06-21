@@ -37,7 +37,7 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
   - `duct_serialization`：Binary format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持。
   - `duct_scene`：SceneWorld、Transform/Hierarchy/Name/Tag/EnvironmentComponent、SceneSerializer v5、SceneEntityId 双向 remap。
   - `duct_resource`：AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue；
-    `.ducttexture` CPU-side format 覆盖 RGBA8、RGBA16F、R16G16F，`.ductenv` 覆盖 RGBA16F environment cube payload。
+    `.ducttexture` CPU-side format 覆盖 RGBA8、RGBA16F、R16G16F，`.ductenv` 覆盖 RGBA16F environment cube / irradiance / GGX prefilter payload。
   - `duct_camera`：CameraComponent、ProjectionType enum reflection、CameraSystem。
 - ✅ Editor v0
   - `duct_editor_app` 装配 `EditorRenderPath`。
@@ -63,8 +63,8 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
 - ⚪ Skybox / IBL 后续硬化：当前已接可见 skybox pass、environment bind group set=2、BRDF LUT、
-  Poly Haven HDRI demo environment 和 scene shader IBL v0；仍缺 production environment bake/import
-  pipeline、texture readback/golden image 验收。
+  Poly Haven HDRI demo environment、CPU IBL baker provenance sidecar 和 scene shader IBL v0；仍缺
+  project-level environment import/cook UI、texture readback/golden image 验收。
 - ⚪ Frame Graph 图编译器（自动 barrier、资源 aliasing、pass 剔除）。
 - ⚪ Bindless 描述符、GPU memory/residency、staging ring。
 - ⚪ VFX / 粒子系统、terrain、PCG、weather、AI navigation。
@@ -98,8 +98,8 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
 
 # 切换为 scene mode：
 #   mode = "scene"
-# scene mode 会加载内置 sample scene、resources/engine/kiara_1_dawn.ductenv
-# 和 resources/engine/brdf_lut.ducttexture；缺失资源会显式失败，不回退默认环境。
+# scene mode 会从 [resources] engine_resource_dir 挂载 /engine，并加载内置 sample
+# mesh/material、kiara_1_dawn.ductenv 和 brdf_lut.ducttexture；缺失资源会显式失败。
 ```
 
 ### 已知限制
@@ -238,7 +238,7 @@ docs/          架构与实施文档
 
 当前下一阶段有两条并行主线：
 
-1. 渲染演进：硬化已接通的 skybox/IBL v0，补 production environment bake/import、
+1. 渲染演进：硬化已接通的 skybox/IBL v0，补 project-level environment import/cook UI、
    GPU readback/golden validation 和资源/descriptor scaling；D3D12 resource/draw parity 仍是后续独立 batch。
 2. 承重 seam 硬化：physics/gameplay systems 接入 `SimulationDomain`、Editor Undo/Redo 与多场景保存模型、
    Project manager UI、Replication 的 delta/spawn/session 扩展、Frame Graph 编译器、异步资源和

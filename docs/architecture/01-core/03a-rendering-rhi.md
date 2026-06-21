@@ -137,6 +137,11 @@ standards:
       `width == height`、`depth == 1`、`arrayLayers == 6`，且 mip 数不能超过资源尺寸可表示范围。
     - `Samples`：支持 MSAA (1x, 2x, 4x, 8x)。
     - `InitialData`：支持在创建时传入数据指针，RHI 内部自动处理 Staging 和 Copy。
+- **RHISampler 详细参数**：
+    - `SamplerDesc` 显式携带 `minLod` / `maxLod`；二者必须有限、非负且 `minLod <= maxLod`。
+    - Vulkan backend 必须把该范围直接写入 `VkSamplerCreateInfo::minLod/maxLod`。调用方需要采样
+      prefiltered mip chain（如 environment specular IBL）时必须设置覆盖实际 mip 上限的 `maxLod`，
+      不得依赖 backend 默认值。
 
 #### 1.4 资源转换与屏障 (Resource Transitions & Barriers)
 - **当前 v0**：

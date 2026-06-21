@@ -32,7 +32,7 @@ struct ScenePreviewCreateOptions {
 };
 
 // Application-owned preview scene path used by the "scene" render mode.
-// The renderer module stays reusable; this class owns only app/sample wiring.
+// The renderer module stays reusable; this class owns only app preview asset wiring.
 class ScenePreviewRenderPath final : public IRenderPath {
   public:
     static auto Create(EngineContext& context, const std::string& shaderDir,

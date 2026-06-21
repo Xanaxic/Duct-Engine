@@ -112,8 +112,8 @@ auto VulkanSampler::Create(VkPhysicalDevice physicalDevice, VkDevice device,
     samplerInfo.compareEnable = desc.enableCompare ? VK_TRUE : VK_FALSE;
     samplerInfo.compareOp =
         desc.enableCompare ? ConvertCompareOp(desc.compareOp) : VK_COMPARE_OP_NEVER;
-    samplerInfo.minLod = 0.0f;
-    samplerInfo.maxLod = 0.0f;
+    samplerInfo.minLod = desc.minLod;
+    samplerInfo.maxLod = desc.maxLod;
     samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
     samplerInfo.unnormalizedCoordinates = VK_FALSE;
 

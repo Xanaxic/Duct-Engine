@@ -173,6 +173,8 @@ struct SamplerDesc {
     AddressMode addressV = AddressMode::Repeat;
     AddressMode addressW = AddressMode::Repeat;
     float mipLodBias = 0.0f;
+    float minLod = 0.0f;
+    float maxLod = 0.0f;
     float maxAnisotropy = 1.0f;
     CompareOp compareOp = CompareOp::Never;
     bool enableCompare = false;
@@ -324,6 +326,17 @@ struct BufferTextureCopyRegion {
 [[nodiscard]] inline auto Validate(const SamplerDesc& desc) -> Result<void> {
     if (std::isnan(desc.mipLodBias)) {
         return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: mipLodBias must not be NaN");
+    }
+    if (!std::isfinite(desc.minLod) || !std::isfinite(desc.maxLod)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SamplerDesc: minLod and maxLod must be finite");
+    }
+    if (desc.minLod < 0.0f || desc.maxLod < 0.0f) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SamplerDesc: minLod and maxLod must be >= 0");
+    }
+    if (desc.minLod > desc.maxLod) {
+        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: minLod must be <= maxLod");
     }
     if (desc.maxAnisotropy < 1.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,

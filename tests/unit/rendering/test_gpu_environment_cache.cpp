@@ -129,4 +129,11 @@ TEST(GpuEnvironmentCache, EnvironmentEntryUploadsEveryCubeFaceAndMip) {
     EXPECT_EQ(writes[4].image.texture, brdf.texture);
     EXPECT_EQ(writes[4].image.sampler, brdf.sampler);
     EXPECT_EQ(entry.maxPrefilterLod, 1.0F);
+
+    const auto& envSampler = device.GetSamplerDesc(entry.envSampler);
+    const auto& irradianceSampler = device.GetSamplerDesc(entry.irradianceSampler);
+    const auto& prefilterSampler = device.GetSamplerDesc(entry.prefilterSampler);
+    EXPECT_EQ(envSampler.maxLod, 0.0F);
+    EXPECT_EQ(irradianceSampler.maxLod, 0.0F);
+    EXPECT_EQ(prefilterSampler.maxLod, environment.GetMaxPrefilterLod());
 }

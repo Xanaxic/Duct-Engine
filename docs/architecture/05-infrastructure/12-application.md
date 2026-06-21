@@ -26,7 +26,7 @@ Application 是当前 runtime 的最外层生命周期 owner 和 game loop drive
 2. 游戏循环驱动：轮询事件、更新输入和计时、调用 render path、构建并执行 FrameGraph、提交/呈现。
 3. 关闭流程编排：停止新 frame work，等待 GPU 完成，按依赖逆序释放 render path、GPU bridge、RHI 和基础服务。
 4. 生命周期所有权：持有 `Application::Impl` 和 `ApplicationRuntimeState`，并为 render path 构造 borrowed `EngineContext`。
-5. 内置 runtime 资源入口：挂载 `/engine`，注册 engine-owned built-in assets（当前为 BRDF LUT 和默认 Poly Haven environment），让 render paths 通过正常 VFS/AssetRegistry/ResourceRegistry 路径加载，而不是硬编码文件或 fallback。
+5. 内置 runtime 资源入口：从显式配置的 engine resource root 挂载 `/engine`，注册 engine-owned built-in assets（BRDF LUT、默认 Poly Haven environment、preview sample mesh/texture/material），让 render paths 通过正常 VFS/AssetRegistry/ResourceRegistry 路径加载，而不是硬编码文件、运行时临时写资产或 fallback。
 
 Application 可以依赖下层 engine modules 并编排它们；下层模块不得 include application 头文件、反向持有 Application 状态，或缓存 `EngineContext` 指针。
 
@@ -93,6 +93,7 @@ using RenderPathFactory = std::function<Result<std::unique_ptr<IRenderPath>>(
 struct ApplicationDesc {
     const char* configPath = "config/engine.toml";
     const char* projectPath = nullptr;
+    const char* engineResourceRoot = nullptr;
     bool enableRendering = true;
 
     /// Optional render-path factory injected by the caller.
@@ -101,8 +102,9 @@ struct ApplicationDesc {
 };
 ```
 
-- `configPath`: Legacy TOML config path used only when `projectPath == nullptr`. Missing files use defaults; malformed files make `Create()` return `Err`.
+- `configPath`: Legacy TOML config path used only when `projectPath == nullptr`. Missing files use config defaults, but `Application::Create()` still requires an engine resource root through `[resources] engine_resource_dir` or `ApplicationDesc::engineResourceRoot` before it can mount `/engine`.
 - `projectPath`: Optional `.ductproj` manifest path. When set, `Application::Create()` loads the project, then loads the project-owned `engine_config` path. Project mode does not silently fall back to default config when the manifest or its engine config is missing.
+- `engineResourceRoot`: Optional explicit physical root for built-in engine resources. When set it takes precedence over `[resources] engine_resource_dir`; empty or non-directory paths return `Err(InvalidPath)` and no alternate path is tried.
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
 - `renderPathFactory`: optional injection point for a custom render path. See **RenderPathFactory contract** below.
 
@@ -129,11 +131,11 @@ When `renderPathFactory` is **not** set (null), the built-in config-driven mode 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
 
 `ScenePreviewRenderPath::Create` takes `ScenePreviewCreateOptions`: runtime `"scene"` uses the default
-`EcsWorldCamera` source and sample bootstrap. Application mounts `resources/engine` at `/engine`
-and registers the built-in BRDF LUT plus `kiara_1_dawn.ductenv` default environment before creating
-render paths, so the sample skybox/IBL environment resolves through the same resource path as other
-runtime assets. Missing `/engine` resources make creation or frame update fail explicitly. Editor
-preview uses `ExternalSceneCameraView` plus
+`EcsWorldCamera` source and sample bootstrap. Application mounts the configured engine resource root
+at `/engine` and registers the built-in BRDF LUT, `kiara_1_dawn.ductenv` default environment, and
+checked-in preview mesh/texture/material before creating render paths, so sample scene and skybox/IBL
+assets resolve through the same resource path as other runtime assets. Missing `/engine` resources
+make creation or frame update fail explicitly. Editor preview uses `ExternalSceneCameraView` plus
 `bootstrapSampleScene=false`. External camera mode is an explicit per-frame input contract: callers must
 submit `SceneCameraView` via `SetExternalCameraView` before `Tick`; if they do not, the path writes an
 inactive camera view instead of letting `RenderCameraSystem` synthesize an identity fallback.
@@ -268,11 +270,14 @@ Application::Create(desc)
   5. Create Window
   6. Create RHI Device when rendering is enabled
   7. Resolve shader directory
-  8. Create ApplicationRuntimeState
-  9. Initialize JobSystem
-10. Create runtime services
+  8. Resolve and validate engine resource root
+     - ApplicationDesc::engineResourceRoot overrides config
+     - configured missing/non-directory root -> Err
+  9. Create ApplicationRuntimeState
+10. Initialize JobSystem
+11. Create runtime services
      - VFS
-     - mount engine resources at /engine and register built-in assets
+     - mount configured engine resources at /engine and register built-in assets
      - project mode mounts Project.contentRoot at /project
      - AssetRegistry
      - ResourceRegistry
@@ -280,10 +285,10 @@ Application::Create(desc)
      - SceneWorld
      - ComputeWorldTransforms
      - CameraSystem
- 11. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
- 12. Create GPUResourceBridge when RHI exists
- 13. Build temporary EngineContext and create configured render path
- 14. Assemble Application::Impl and return Ok
+ 12. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
+ 13. Create GPUResourceBridge when RHI exists
+ 14. Build temporary EngineContext and create configured render path
+ 15. Assemble Application::Impl and return Ok
 ```
 
 Initialization failures return `Result<Application>::Err` and rely on RAII to clean already-created values.

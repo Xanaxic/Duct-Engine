@@ -576,6 +576,13 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return index < samplers_.size() && samplers_[index].destroyed;
     }
 
+    [[nodiscard]] auto GetSamplerDesc(duct::rhi::SamplerHandle handle) const
+        -> const duct::rhi::SamplerDesc& {
+        assert(handle.IsValid());
+        assert(handle.index < samplers_.size());
+        return samplers_[handle.index].desc;
+    }
+
     [[nodiscard]] auto GetTextureStorage(duct::rhi::TextureHandle handle) const
         -> const std::vector<std::byte>& {
         assert(handle.IsValid());

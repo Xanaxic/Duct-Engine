@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import math
 import struct
 from array import array
@@ -12,6 +14,7 @@ from pathlib import Path
 
 MAGIC_DENV = 0x564E4544
 VERSION = 1
+BAKER_VERSION = "ductenv-cpu-ibl-v2"
 RGBA16F_BYTES_PER_TEXEL = 8
 
 
@@ -173,6 +176,84 @@ def cube_direction(face: int, u: float, v: float) -> tuple[float, float, float]:
     return -u, -v, -1.0
 
 
+def dot(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def cross(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def normalize(v: tuple[float, float, float]) -> tuple[float, float, float]:
+    length_sq = max(dot(v, v), 1.0e-20)
+    inv_len = 1.0 / math.sqrt(length_sq)
+    return v[0] * inv_len, v[1] * inv_len, v[2] * inv_len
+
+
+def tangent_frame(n: tuple[float, float, float]) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    # Choose an axis that is not parallel to n so the generated basis stays stable near the poles.
+    up = (0.0, 1.0, 0.0) if abs(n[1]) < 0.999 else (1.0, 0.0, 0.0)
+    tangent = normalize(cross(up, n))
+    bitangent = cross(n, tangent)
+    return tangent, bitangent
+
+
+def to_world(
+    local: tuple[float, float, float],
+    n: tuple[float, float, float],
+    tangent: tuple[float, float, float],
+    bitangent: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    return normalize(
+        (
+            tangent[0] * local[0] + bitangent[0] * local[1] + n[0] * local[2],
+            tangent[1] * local[0] + bitangent[1] * local[1] + n[1] * local[2],
+            tangent[2] * local[0] + bitangent[2] * local[1] + n[2] * local[2],
+        )
+    )
+
+
+def radical_inverse_vdc(bits: int) -> float:
+    bits = ((bits << 16) | (bits >> 16)) & 0xFFFFFFFF
+    bits = (((bits & 0x55555555) << 1) | ((bits & 0xAAAAAAAA) >> 1)) & 0xFFFFFFFF
+    bits = (((bits & 0x33333333) << 2) | ((bits & 0xCCCCCCCC) >> 2)) & 0xFFFFFFFF
+    bits = (((bits & 0x0F0F0F0F) << 4) | ((bits & 0xF0F0F0F0) >> 4)) & 0xFFFFFFFF
+    bits = (((bits & 0x00FF00FF) << 8) | ((bits & 0xFF00FF00) >> 8)) & 0xFFFFFFFF
+    return bits * 2.3283064365386963e-10
+
+
+def hammersley(index: int, count: int) -> tuple[float, float]:
+    return index / float(count), radical_inverse_vdc(index)
+
+
+def cosine_sample_hemisphere(xi: tuple[float, float]) -> tuple[float, float, float]:
+    phi = 2.0 * math.pi * xi[0]
+    sin_theta = math.sqrt(xi[1])
+    cos_theta = math.sqrt(max(0.0, 1.0 - xi[1]))
+    return math.cos(phi) * sin_theta, math.sin(phi) * sin_theta, cos_theta
+
+
+def importance_sample_ggx(
+    xi: tuple[float, float], n: tuple[float, float, float], roughness: float
+) -> tuple[float, float, float]:
+    a = roughness * roughness
+    phi = 2.0 * math.pi * xi[0]
+    denom = 1.0 + (a * a - 1.0) * xi[1]
+    cos_theta = math.sqrt(max(0.0, (1.0 - xi[1]) / max(denom, 1.0e-8)))
+    sin_theta = math.sqrt(max(0.0, 1.0 - cos_theta * cos_theta))
+    tangent, bitangent = tangent_frame(n)
+    return to_world(
+        (math.cos(phi) * sin_theta, math.sin(phi) * sin_theta, cos_theta),
+        n,
+        tangent,
+        bitangent,
+    )
+
+
 def make_cube_faces(pixels: array, width: int, height: int, size: int) -> list[array]:
     faces: list[array] = []
     for face_index in range(6):
@@ -191,6 +272,123 @@ def make_cube_faces(pixels: array, width: int, height: int, size: int) -> list[a
                 face[out + 2] = b
         faces.append(face)
     return faces
+
+
+def bake_irradiance_faces(
+    pixels: array, width: int, height: int, size: int, sample_count: int
+) -> list[array]:
+    if sample_count <= 0:
+        raise DuctEnvError("irradiance sample count must be positive")
+
+    faces: list[array] = []
+    for face_index in range(6):
+        face = array("f")
+        face.extend([0.0] * (size * size * 3))
+        for y in range(size):
+            v = 2.0 * ((y + 0.5) / size) - 1.0
+            for x in range(size):
+                u = 2.0 * ((x + 0.5) / size) - 1.0
+                n = normalize(cube_direction(face_index, u, v))
+                tangent, bitangent = tangent_frame(n)
+                accum = [0.0, 0.0, 0.0]
+                for sample in range(sample_count):
+                    world_dir = to_world(
+                        cosine_sample_hemisphere(hammersley(sample, sample_count)),
+                        n,
+                        tangent,
+                        bitangent,
+                    )
+                    radiance = sample_equirect(pixels, width, height, world_dir)
+                    accum[0] += radiance[0]
+                    accum[1] += radiance[1]
+                    accum[2] += radiance[2]
+                out = (y * size + x) * 3
+                face[out] = math.pi * accum[0] / sample_count
+                face[out + 1] = math.pi * accum[1] / sample_count
+                face[out + 2] = math.pi * accum[2] / sample_count
+        faces.append(face)
+    return faces
+
+
+def bake_prefilter_mip_faces(
+    pixels: array,
+    width: int,
+    height: int,
+    size: int,
+    roughness: float,
+    sample_count: int,
+) -> list[array]:
+    if sample_count <= 0:
+        raise DuctEnvError("prefilter sample count must be positive")
+
+    faces: list[array] = []
+    for face_index in range(6):
+        face = array("f")
+        face.extend([0.0] * (size * size * 3))
+        for y in range(size):
+            v = 2.0 * ((y + 0.5) / size) - 1.0
+            for x in range(size):
+                u = 2.0 * ((x + 0.5) / size) - 1.0
+                n = normalize(cube_direction(face_index, u, v))
+                view = n
+                accum = [0.0, 0.0, 0.0]
+                total_weight = 0.0
+                for sample in range(sample_count):
+                    halfway = importance_sample_ggx(hammersley(sample, sample_count), n, roughness)
+                    v_dot_h = max(dot(view, halfway), 0.0)
+                    light = normalize(
+                        (
+                            2.0 * v_dot_h * halfway[0] - view[0],
+                            2.0 * v_dot_h * halfway[1] - view[1],
+                            2.0 * v_dot_h * halfway[2] - view[2],
+                        )
+                    )
+                    n_dot_l = max(dot(n, light), 0.0)
+                    if n_dot_l > 0.0:
+                        radiance = sample_equirect(pixels, width, height, light)
+                        accum[0] += radiance[0] * n_dot_l
+                        accum[1] += radiance[1] * n_dot_l
+                        accum[2] += radiance[2] * n_dot_l
+                        total_weight += n_dot_l
+                out = (y * size + x) * 3
+                if total_weight > 0.0:
+                    face[out] = accum[0] / total_weight
+                    face[out + 1] = accum[1] / total_weight
+                    face[out + 2] = accum[2] / total_weight
+                else:
+                    fallback = sample_equirect(pixels, width, height, n)
+                    face[out] = fallback[0]
+                    face[out + 1] = fallback[1]
+                    face[out + 2] = fallback[2]
+        faces.append(face)
+    return faces
+
+
+def bake_prefilter_face_mips(
+    pixels: array,
+    width: int,
+    height: int,
+    base_faces: list[array],
+    env_size: int,
+    prefilter_size: int,
+    levels: int,
+    sample_count: int,
+) -> list[list[array]]:
+    if levels <= 0:
+        raise DuctEnvError("prefilter mip level count must be positive")
+
+    first_mip = resize_faces(base_faces, env_size, prefilter_size)
+    face_chains: list[list[array]] = [[array("f", face)] for face in first_mip]
+    max_lod = max(1, levels - 1)
+    for mip in range(1, levels):
+        mip_size = max(1, prefilter_size >> mip)
+        roughness = mip / float(max_lod)
+        mip_faces = bake_prefilter_mip_faces(
+            pixels, width, height, mip_size, roughness, sample_count
+        )
+        for face_index in range(6):
+            face_chains[face_index].append(mip_faces[face_index])
+    return face_chains
 
 
 def downsample_face(face: array, size: int) -> array:
@@ -247,6 +445,24 @@ def pack_mipped_faces(base_faces: list[array], size: int, levels: int) -> bytes:
     return bytes(out)
 
 
+def pack_face_mip_chains(face_chains: list[list[array]]) -> bytes:
+    if len(face_chains) != 6:
+        raise DuctEnvError("cube payload requires exactly 6 faces")
+
+    out = bytearray()
+    pixel = struct.Struct("<eeee")
+    for chain in face_chains:
+        for face in chain:
+            for index in range(0, len(face), 3):
+                out += pixel.pack(
+                    clamp_half(face[index]),
+                    clamp_half(face[index + 1]),
+                    clamp_half(face[index + 2]),
+                    1.0,
+                )
+    return bytes(out)
+
+
 def resize_faces(base_faces: list[array], base_size: int, target_size: int) -> list[array]:
     if target_size > base_size:
         raise DuctEnvError("target cube size must not exceed base cube size")
@@ -289,6 +505,53 @@ def write_ductenv(
     output.write_bytes(header + env_pixels + irradiance_pixels + prefilter_pixels)
 
 
+def write_metadata(
+    output: Path,
+    metadata_output: Path,
+    input_path: Path,
+    env_size: int,
+    env_mips: int,
+    irradiance_size: int,
+    irradiance_samples: int,
+    prefilter_size: int,
+    prefilter_mips: int,
+    prefilter_samples: int,
+    source_url: str | None = None,
+    source_license: str | None = None,
+) -> None:
+    metadata_output.parent.mkdir(parents=True, exist_ok=True)
+    output_bytes = output.read_bytes()
+    input_bytes = input_path.read_bytes()
+    metadata = {
+        "tool": "generate_ductenv_from_hdr.py",
+        "baker_version": BAKER_VERSION,
+        "input": str(input_path),
+        "input_sha256": hashlib.sha256(input_bytes).hexdigest(),
+        "output": str(output),
+        "output_sha256": hashlib.sha256(output_bytes).hexdigest(),
+        "format": {
+            "magic": "DENV",
+            "version": VERSION,
+            "payload_layout": "face-major mip chains",
+            "pixel_format": "RGBA16F",
+        },
+        "parameters": {
+            "env_size": env_size,
+            "env_mips": env_mips,
+            "irradiance_size": irradiance_size,
+            "irradiance_samples": irradiance_samples,
+            "prefilter_size": prefilter_size,
+            "prefilter_mips": prefilter_mips,
+            "prefilter_samples": prefilter_samples,
+        },
+    }
+    if source_url is not None:
+        metadata["source_url"] = source_url
+    if source_license is not None:
+        metadata["source_license"] = source_license
+    metadata_output.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+
+
 def require_power_of_two(value: int, name: str) -> None:
     if value <= 0 or value & (value - 1):
         raise DuctEnvError(f"{name} must be a positive power of two")
@@ -301,6 +564,11 @@ def main() -> int:
     parser.add_argument("--env-size", type=int, default=512)
     parser.add_argument("--irradiance-size", type=int, default=32)
     parser.add_argument("--prefilter-size", type=int, default=256)
+    parser.add_argument("--irradiance-samples", type=int, default=128)
+    parser.add_argument("--prefilter-samples", type=int, default=64)
+    parser.add_argument("--metadata-output", type=Path)
+    parser.add_argument("--source-url")
+    parser.add_argument("--source-license")
     args = parser.parse_args()
 
     try:
@@ -309,6 +577,8 @@ def main() -> int:
         require_power_of_two(args.prefilter_size, "prefilter-size")
         if args.irradiance_size > args.env_size or args.prefilter_size > args.env_size:
             raise DuctEnvError("derived cube sizes must not exceed env-size")
+        if args.irradiance_samples <= 0 or args.prefilter_samples <= 0:
+            raise DuctEnvError("IBL sample counts must be positive")
 
         width, height, hdr_pixels = read_hdr(args.input)
         base_faces = make_cube_faces(hdr_pixels, width, height, args.env_size)
@@ -317,14 +587,23 @@ def main() -> int:
         prefilter_mips = mip_count(args.prefilter_size)
         env_pixels = pack_mipped_faces(base_faces, args.env_size, env_mips)
         irradiance_pixels = pack_mipped_faces(
-            resize_faces(base_faces, args.env_size, args.irradiance_size),
+            bake_irradiance_faces(
+                hdr_pixels, width, height, args.irradiance_size, args.irradiance_samples
+            ),
             args.irradiance_size,
             1,
         )
-        prefilter_pixels = pack_mipped_faces(
-            resize_faces(base_faces, args.env_size, args.prefilter_size),
-            args.prefilter_size,
-            prefilter_mips,
+        prefilter_pixels = pack_face_mip_chains(
+            bake_prefilter_face_mips(
+                hdr_pixels,
+                width,
+                height,
+                base_faces,
+                args.env_size,
+                args.prefilter_size,
+                prefilter_mips,
+                args.prefilter_samples,
+            )
         )
 
         write_ductenv(
@@ -338,6 +617,21 @@ def main() -> int:
             args.prefilter_size,
             prefilter_mips,
         )
+        if args.metadata_output is not None:
+            write_metadata(
+                args.output,
+                args.metadata_output,
+                args.input,
+                args.env_size,
+                env_mips,
+                args.irradiance_size,
+                args.irradiance_samples,
+                args.prefilter_size,
+                prefilter_mips,
+                args.prefilter_samples,
+                args.source_url,
+                args.source_license,
+            )
     except (OSError, ValueError, DuctEnvError) as exc:
         print(f"generate_ductenv_from_hdr: {exc}")
         return 1

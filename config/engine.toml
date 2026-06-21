@@ -24,3 +24,6 @@ vsync = "mailbox"
 
 [simulation]
 tick_rate = 60 # fixed simulation steps per second (1..1000)
+
+[resources]
+engine_resource_dir = "../resources/engine"

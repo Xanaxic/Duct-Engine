@@ -14,3 +14,15 @@ duct_add_gtest(duct_test_event_routing
         duct_core
     LABELS "unit;application"
 )
+
+duct_add_gtest(duct_test_engine_builtin_resources
+    SOURCES test_engine_builtin_resources.cpp
+    LIBS
+        duct_application
+        duct_resource
+        duct_core
+    LABELS "unit;application"
+)
+target_compile_definitions(duct_test_engine_builtin_resources PRIVATE
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
+)

@@ -108,7 +108,7 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     return Result<rhi::TextureHandle>::Ok(texture);
 }
 
-[[nodiscard]] auto CreateCubeSampler(rhi::RHIDevice& device, const char* debugName)
+[[nodiscard]] auto CreateCubeSampler(rhi::RHIDevice& device, const char* debugName, float maxLod)
     -> Result<rhi::SamplerHandle> {
     rhi::SamplerDesc sampler;
     sampler.minFilter = rhi::FilterMode::Linear;
@@ -117,6 +117,8 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     sampler.addressU = rhi::AddressMode::ClampToEdge;
     sampler.addressV = rhi::AddressMode::ClampToEdge;
     sampler.addressW = rhi::AddressMode::ClampToEdge;
+    sampler.minLod = 0.0F;
+    sampler.maxLod = maxLod;
     sampler.maxAnisotropy = 1.0F;
     sampler.debugName = debugName;
     return device.CreateSampler(sampler);
@@ -286,7 +288,7 @@ auto GpuEnvironmentCache::CreateInertEntry() -> Result<GpuEnvironmentEntry> {
                                                 std::string(brdfUploadResult.GetMessage()));
     }
 
-    auto envSamplerResult = CreateCubeSampler(*device_, "environment_inert_env_sampler");
+    auto envSamplerResult = CreateCubeSampler(*device_, "environment_inert_env_sampler", 0.0F);
     if (envSamplerResult.IsErr()) {
         DestroyEntry(entry);
         return Result<GpuEnvironmentEntry>::Err(envSamplerResult.GetError(),
@@ -295,7 +297,7 @@ auto GpuEnvironmentCache::CreateInertEntry() -> Result<GpuEnvironmentEntry> {
     entry.envSampler = std::move(envSamplerResult).Unwrap();
 
     auto irradianceSamplerResult =
-        CreateCubeSampler(*device_, "environment_inert_irradiance_sampler");
+        CreateCubeSampler(*device_, "environment_inert_irradiance_sampler", 0.0F);
     if (irradianceSamplerResult.IsErr()) {
         DestroyEntry(entry);
         return Result<GpuEnvironmentEntry>::Err(irradianceSamplerResult.GetError(),
@@ -304,7 +306,7 @@ auto GpuEnvironmentCache::CreateInertEntry() -> Result<GpuEnvironmentEntry> {
     entry.irradianceSampler = std::move(irradianceSamplerResult).Unwrap();
 
     auto prefilterSamplerResult =
-        CreateCubeSampler(*device_, "environment_inert_prefilter_sampler");
+        CreateCubeSampler(*device_, "environment_inert_prefilter_sampler", 0.0F);
     if (prefilterSamplerResult.IsErr()) {
         DestroyEntry(entry);
         return Result<GpuEnvironmentEntry>::Err(prefilterSamplerResult.GetError(),
@@ -384,7 +386,7 @@ auto GpuEnvironmentCache::CreateEnvironmentEntry(const resource::EnvironmentReso
     }
     entry.prefilterCubemap = std::move(prefilterResult).Unwrap();
 
-    auto envSamplerResult = CreateCubeSampler(*device_, "environment_env_sampler");
+    auto envSamplerResult = CreateCubeSampler(*device_, "environment_env_sampler", 0.0F);
     if (envSamplerResult.IsErr()) {
         DestroyEntry(entry);
         return Result<GpuEnvironmentEntry>::Err(envSamplerResult.GetError(),
@@ -392,7 +394,8 @@ auto GpuEnvironmentCache::CreateEnvironmentEntry(const resource::EnvironmentReso
     }
     entry.envSampler = std::move(envSamplerResult).Unwrap();
 
-    auto irradianceSamplerResult = CreateCubeSampler(*device_, "environment_irradiance_sampler");
+    auto irradianceSamplerResult =
+        CreateCubeSampler(*device_, "environment_irradiance_sampler", 0.0F);
     if (irradianceSamplerResult.IsErr()) {
         DestroyEntry(entry);
         return Result<GpuEnvironmentEntry>::Err(irradianceSamplerResult.GetError(),
@@ -400,7 +403,8 @@ auto GpuEnvironmentCache::CreateEnvironmentEntry(const resource::EnvironmentReso
     }
     entry.irradianceSampler = std::move(irradianceSamplerResult).Unwrap();
 
-    auto prefilterSamplerResult = CreateCubeSampler(*device_, "environment_prefilter_sampler");
+    auto prefilterSamplerResult = CreateCubeSampler(*device_, "environment_prefilter_sampler",
+                                                    environment.GetMaxPrefilterLod());
     if (prefilterSamplerResult.IsErr()) {
         DestroyEntry(entry);
         return Result<GpuEnvironmentEntry>::Err(prefilterSamplerResult.GetError(),

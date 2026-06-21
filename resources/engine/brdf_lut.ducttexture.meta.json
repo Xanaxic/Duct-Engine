@@ -1,0 +1,16 @@
+{
+  "tool": "generate_brdf_lut.py",
+  "tool_version": "brdf-lut-cpu-v1",
+  "output": "resources\\engine\\brdf_lut.ducttexture",
+  "output_sha256": "c7f07afffa044bbd73d254fdd5b355aac41b033dc1b84ac280defc3684fe9505",
+  "format": {
+    "magic": "DTEX",
+    "version": 0,
+    "texture_format": "R16G16_SFloat"
+  },
+  "parameters": {
+    "size": 256,
+    "samples": 256,
+    "distribution": "GGX split-sum"
+  }
+}

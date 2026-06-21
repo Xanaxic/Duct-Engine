@@ -2,6 +2,21 @@
 
 These resources are mounted at `/engine` by `duct_application`.
 
+## `brdf_lut.ducttexture`
+
+- Generated with:
+
+```powershell
+python tools\generate_brdf_lut.py `
+  --output resources\engine\brdf_lut.ducttexture `
+  --size 256 `
+  --samples 256 `
+  --metadata-output resources\engine\brdf_lut.ducttexture.meta.json
+```
+
+The generated `.ducttexture` is a 256x256 `R16G16_SFloat` split-sum GGX BRDF LUT.
+`brdf_lut.ducttexture.meta.json` records the tool version, parameters, and output SHA-256.
+
 ## `kiara_1_dawn.ductenv`
 
 - Source: Poly Haven `Kiara 1 Dawn`, downloaded as `kiara_1_dawn_1k.hdr`.
@@ -16,10 +31,25 @@ python tools\generate_ductenv_from_hdr.py `
   --output resources\engine\kiara_1_dawn.ductenv `
   --env-size 512 `
   --irradiance-size 32 `
-  --prefilter-size 256
+  --prefilter-size 256 `
+  --irradiance-samples 128 `
+  --prefilter-samples 64 `
+  --metadata-output resources\engine\kiara_1_dawn.ductenv.meta.json `
+  --source-url https://polyhaven.com/a/kiara_1_dawn `
+  --source-license CC0
 ```
 
 The generated `.ductenv` contains RGBA16F cubemap payloads for skybox, diffuse irradiance, and
-prefiltered specular lookup. Cube blobs are face-major (`+X, -X, +Y, -Y, +Z, -Z`), with each face
-storing its complete mip chain. Missing or corrupt data must fail resource loading explicitly;
-preview code must not synthesize a replacement environment.
+GGX-prefiltered specular lookup. Cube blobs are face-major (`+X, -X, +Y, -Y, +Z, -Z`), with each face
+storing its complete mip chain. `kiara_1_dawn.ductenv.meta.json` records the baker version, input,
+input SHA-256, source URL/license, parameters, and output SHA-256.
+
+## Preview sample resources
+
+`scene_preview.ductmesh`, `scene_preview_0.ducttexture`, and `scene_preview_0.ductmaterial` are
+checked-in engine built-ins used by runtime `scene` mode. Application registers them under `/engine`;
+`ScenePreviewRenderPath` loads them through `ResourceRegistry` and must not write or mount temporary
+sample assets at runtime.
+
+Missing or corrupt built-in data must fail resource loading explicitly; preview code must not
+synthesize replacement assets or environments.

@@ -64,8 +64,14 @@ cube blob 子资源布局固定为 face-major，每个 face 保存完整 mip cha
 `+X, -X, +Y, -Y, +Z, -Z`，与 runtime cube upload offset 计算一致；
 格式校验失败返回显式 `Result<T>` 错误，不创建默认环境。
 `resources/engine/kiara_1_dawn.ductenv` 是当前内置 demo environment，由
-`tools/generate_ductenv_from_hdr.py` 从 Poly Haven Kiara 1 Dawn 1K HDRI 生成；该脚本是
-deterministic resource generation helper，不是完整 production bake/import pipeline。
+`tools/generate_ductenv_from_hdr.py` 从 Poly Haven Kiara 1 Dawn 1K HDRI 生成；该脚本执行
+diffuse cosine convolution、GGX specular prefilter，并可写出 `*.meta.json` provenance sidecar
+记录工具版本、输入 hash、source metadata、参数和输出 hash。它仍只是 engine built-in resource baker，不替代后续
+project-level environment import/cook UI、bundle 集成或 GPU readback/golden 验收。
+`resources/engine/brdf_lut.ducttexture` 由 `tools/generate_brdf_lut.py` 生成 256×256
+`R16G16_SFloat` split-sum GGX LUT，并写出 metadata sidecar 记录工具版本、参数和输出 hash。
+`resources/engine/scene_preview*.duct*` 是 checked-in preview sample 资源，由 Application
+作为 built-in assets 注册；ScenePreviewRenderPath 不再在运行时写临时 mesh/texture/material。
 `AssetManifest` 是 import 输出清单，不是项目资产数据库，也不是最终 pack/bundle manifest。
 
 ## Runtime/Tooling Boundary

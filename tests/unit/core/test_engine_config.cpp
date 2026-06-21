@@ -30,6 +30,7 @@ TEST(EngineConfig, DefaultConfig) {
     EXPECT_TRUE(config.rendering.vsync == "mailbox");
     EXPECT_TRUE(config.rendering.mode == "clear");
     EXPECT_TRUE(config.rendering.shaderDir == "shaders");
+    EXPECT_TRUE(config.resources.engineResourceDir.empty());
 }
 
 // Test 2: Load from a valid TOML file
@@ -140,6 +141,26 @@ TEST(EngineConfig, EmptyShaderDirReturnsError) {
     const auto path = MakeTempPath("duct_engine_config_empty_shader_dir.toml");
     WriteFile(path, "[rendering]\n"
                     "shader_dir = \"\"\n");
+    auto result = LoadEngineConfig(path.string().c_str());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, EngineResourceDirParsing) {
+    const auto path = MakeTempPath("duct_engine_config_resource_dir.toml");
+    WriteFile(path, "[resources]\n"
+                    "engine_resource_dir = \"../resources/engine\"\n");
+    auto result = LoadEngineConfig(path.string().c_str());
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_TRUE(result.Unwrap().resources.engineResourceDir == "../resources/engine");
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, EmptyEngineResourceDirReturnsError) {
+    const auto path = MakeTempPath("duct_engine_config_empty_resource_dir.toml");
+    WriteFile(path, "[resources]\n"
+                    "engine_resource_dir = \"\"\n");
     auto result = LoadEngineConfig(path.string().c_str());
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);

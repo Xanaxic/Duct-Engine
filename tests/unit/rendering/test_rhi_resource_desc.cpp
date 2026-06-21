@@ -327,6 +327,8 @@ TEST(RhiResourceDesc, ValidSamplerDesc) {
         .addressV = duct::rhi::AddressMode::Repeat,
         .addressW = duct::rhi::AddressMode::Repeat,
         .mipLodBias = 0.0f,
+        .minLod = 0.0f,
+        .maxLod = 4.0f,
         .maxAnisotropy = 16.0f,
         .compareOp = duct::rhi::CompareOp::Never,
         .enableCompare = false,
@@ -347,6 +349,32 @@ TEST(RhiResourceDesc, NegativeAnisotropyFails) {
 TEST(RhiResourceDesc, NanMipLodBiasFails) {
     duct::rhi::SamplerDesc desc{};
     desc.mipLodBias = std::nanf("");
+    const auto result = duct::rhi::Validate(desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(RhiResourceDesc, SamplerLodRangeAllowsPrefilterMipChains) {
+    duct::rhi::SamplerDesc desc{};
+    desc.mipFilter = duct::rhi::FilterMode::Linear;
+    desc.minLod = 0.0f;
+    desc.maxLod = 7.0f;
+    const auto result = duct::rhi::Validate(desc);
+    EXPECT_TRUE(result.IsOk());
+}
+
+TEST(RhiResourceDesc, SamplerMinLodAboveMaxLodFails) {
+    duct::rhi::SamplerDesc desc{};
+    desc.minLod = 2.0f;
+    desc.maxLod = 1.0f;
+    const auto result = duct::rhi::Validate(desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(RhiResourceDesc, SamplerNanMaxLodFails) {
+    duct::rhi::SamplerDesc desc{};
+    desc.maxLod = std::nanf("");
     const auto result = duct::rhi::Validate(desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
