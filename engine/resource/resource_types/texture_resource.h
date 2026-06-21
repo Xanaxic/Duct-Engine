@@ -15,6 +15,8 @@ enum class TextureFormat : std::uint8_t {
     Unknown = 0,
     R8G8B8A8_UNorm,
     R8G8B8A8_SRGB,
+    R16G16B16A16_SFloat,
+    R16G16_SFloat,
 };
 
 class TextureResource : public ResourceBase {

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/rendering/rhi/rhi_types.h"
 
 #include <cstdint>
 #include <memory>
@@ -35,7 +36,8 @@ struct TextureUploadRequest {
     std::uint32_t offsetY = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
-    std::uint32_t rowPitch = 0; // 0 = tightly packed (4 bytes per pixel for RGBA8)
+    std::uint32_t rowPitch = 0; // 0 = tightly packed; padded rowPitch rejected this batch
+    rhi::Format format = rhi::Format::Undefined; // Source pixel format
     std::span<const std::byte> data;
 };
 
@@ -61,8 +63,8 @@ class GPUResourceBridge {
     // Upload data to a buffer through the current synchronous RHI path.
     auto UploadBuffer(const UploadRequest& request) -> Result<void>;
 
-    // Upload CPU RGBA8 pixel data to a Texture2D.
-    // v0: tightly packed RGBA8 only, single mip/array layer, synchronous copy.
+    // Upload one tightly packed CPU pixel subresource to a texture.
+    // v0: padded rows are explicit unsupported until bufferRowLength plumbing exists.
     auto UploadTexture2D(const TextureUploadRequest& request) -> Result<void>;
 
     // Frame lifecycle markers (no-op in v0, reserved for future

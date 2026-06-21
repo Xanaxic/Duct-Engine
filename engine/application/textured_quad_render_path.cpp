@@ -127,6 +127,7 @@ static auto CreateTextureAndUpload(rhi::RHIDevice& device, gpu::GPUResourceBridg
     uploadReq.dst = handle;
     uploadReq.width = kCheckerTexWidth;
     uploadReq.height = kCheckerTexHeight;
+    uploadReq.format = rhi::Format::R8G8B8A8_UNorm;
     uploadReq.data = checkerData;
 
     auto uploadResult = bridge.UploadTexture2D(uploadReq);
@@ -163,9 +164,8 @@ static auto CreateBindGroupLayout(rhi::RHIDevice& device) -> Result<rhi::BindGro
     return device.CreateBindGroupLayout(layoutDesc);
 }
 
-static auto AllocateAndUpdateBindGroup(rhi::RHIDevice& device,
-                                           rhi::BindGroupLayoutHandle layout,
-                                           rhi::TextureHandle texture, rhi::SamplerHandle sampler)
+static auto AllocateAndUpdateBindGroup(rhi::RHIDevice& device, rhi::BindGroupLayoutHandle layout,
+                                       rhi::TextureHandle texture, rhi::SamplerHandle sampler)
     -> Result<rhi::BindGroupHandle> {
     auto bindGroupResult = device.AllocateBindGroup(layout);
     if (bindGroupResult.IsErr())
@@ -184,7 +184,7 @@ static auto AllocateAndUpdateBindGroup(rhi::RHIDevice& device,
     if (updateResult.IsErr()) {
         device.FreeBindGroup(bindGroup);
         return Result<rhi::BindGroupHandle>::Err(updateResult.GetError(),
-                                                  std::string(updateResult.GetMessage()));
+                                                 std::string(updateResult.GetMessage()));
     }
 
     return Result<rhi::BindGroupHandle>::Ok(bindGroup);
@@ -319,7 +319,7 @@ auto TexturedQuadRenderPath::Create(EngineContext& context, const std::string& s
 
     // Allocate and update bind group.
     auto bindGroupResult = AllocateAndUpdateBindGroup(device, path->impl_->bindGroupLayout,
-                                                        path->impl_->texture, path->impl_->sampler);
+                                                      path->impl_->texture, path->impl_->sampler);
     if (bindGroupResult.IsErr()) {
         return Result<std::unique_ptr<TexturedQuadRenderPath>>::Err(
             bindGroupResult.GetError(), std::string(bindGroupResult.GetMessage()));
@@ -485,8 +485,7 @@ auto TexturedQuadRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
     return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
 }
 
-void TexturedQuadRenderPath::OnFramebufferResized(EngineContext&, std::uint32_t,
-                                                  std::uint32_t) {}
+void TexturedQuadRenderPath::OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) {}
 
 void TexturedQuadRenderPath::Shutdown(EngineContext&) {
     DestroyImpl();

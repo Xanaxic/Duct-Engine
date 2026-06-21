@@ -36,10 +36,12 @@ namespace duct::rhi::vulkan {
 // ── VulkanTexture ─────────────────────────────────────────────────
 
 VulkanTexture::VulkanTexture(VkDevice device, VulkanGpuAllocator* allocator, VkImage image,
-                             VulkanGpuAllocation allocation, VkImageView imageView,
-                             VkFormat format, std::uint32_t width, std::uint32_t height)
+                             VulkanGpuAllocation allocation, VkImageView imageView, VkFormat format,
+                             std::uint32_t width, std::uint32_t height, std::uint32_t mipLevels,
+                             std::uint32_t arrayLayers, TextureDimension dimension)
     : device_(device), allocator_(allocator), image_(image), allocation_(std::move(allocation)),
-      imageView_(imageView), format_(format), width_(width), height_(height) {}
+      imageView_(imageView), format_(format), width_(width), height_(height), mipLevels_(mipLevels),
+      arrayLayers_(arrayLayers), dimension_(dimension) {}
 
 VulkanTexture::~VulkanTexture() {
     Destroy();
@@ -48,7 +50,8 @@ VulkanTexture::~VulkanTexture() {
 VulkanTexture::VulkanTexture(VulkanTexture&& other) noexcept
     : device_(other.device_), allocator_(other.allocator_), image_(other.image_),
       allocation_(std::move(other.allocation_)), imageView_(other.imageView_),
-      format_(other.format_), width_(other.width_), height_(other.height_) {
+      format_(other.format_), width_(other.width_), height_(other.height_),
+      mipLevels_(other.mipLevels_), arrayLayers_(other.arrayLayers_), dimension_(other.dimension_) {
     other.device_ = VK_NULL_HANDLE;
     other.allocator_ = nullptr;
     other.image_ = VK_NULL_HANDLE;
@@ -56,6 +59,9 @@ VulkanTexture::VulkanTexture(VulkanTexture&& other) noexcept
     other.format_ = VK_FORMAT_UNDEFINED;
     other.width_ = 0;
     other.height_ = 0;
+    other.mipLevels_ = 1;
+    other.arrayLayers_ = 1;
+    other.dimension_ = TextureDimension::Texture2D;
 }
 
 auto VulkanTexture::operator=(VulkanTexture&& other) noexcept -> VulkanTexture& {
@@ -69,6 +75,9 @@ auto VulkanTexture::operator=(VulkanTexture&& other) noexcept -> VulkanTexture& 
         format_ = other.format_;
         width_ = other.width_;
         height_ = other.height_;
+        mipLevels_ = other.mipLevels_;
+        arrayLayers_ = other.arrayLayers_;
+        dimension_ = other.dimension_;
         other.device_ = VK_NULL_HANDLE;
         other.allocator_ = nullptr;
         other.image_ = VK_NULL_HANDLE;
@@ -76,6 +85,9 @@ auto VulkanTexture::operator=(VulkanTexture&& other) noexcept -> VulkanTexture& 
         other.format_ = VK_FORMAT_UNDEFINED;
         other.width_ = 0;
         other.height_ = 0;
+        other.mipLevels_ = 1;
+        other.arrayLayers_ = 1;
+        other.dimension_ = TextureDimension::Texture2D;
     }
     return *this;
 }
@@ -91,21 +103,14 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
                                           std::string(validateResult.GetMessage()));
     }
 
-    // 2. Only support 2D textures
-    if (desc.dimension != TextureDimension::Texture2D) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: only Texture2D is supported");
+    // 2. Dimension support: 2D and cube. 1D/3D remain rejected by RHI Validate.
+    if (desc.dimension != TextureDimension::Texture2D &&
+        desc.dimension != TextureDimension::TextureCube) {
+        return Result<VulkanTexture>::Err(
+            ErrorCode::InvalidData, "VulkanTexture: only Texture2D and TextureCube are supported");
     }
 
-    // 3. Only support single mip level, single array layer, single sample
-    if (desc.mipLevels != 1) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: mipLevels must be 1");
-    }
-    if (desc.arrayLayers != 1) {
-        return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
-                                          "VulkanTexture: arrayLayers must be 1");
-    }
+    // 3. Multisampling has not been exposed through this texture path yet.
     if (desc.samples != 1) {
         return Result<VulkanTexture>::Err(ErrorCode::InvalidData,
                                           "VulkanTexture: samples must be 1");
@@ -141,13 +146,16 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
     imageInfo.extent.width = desc.width;
     imageInfo.extent.height = desc.height;
     imageInfo.extent.depth = 1;
-    imageInfo.mipLevels = 1;
-    imageInfo.arrayLayers = 1;
+    imageInfo.mipLevels = desc.mipLevels;
+    imageInfo.arrayLayers = desc.arrayLayers;
     imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
     imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
     imageInfo.usage = vkUsage;
     imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (desc.dimension == TextureDimension::TextureCube) {
+        imageInfo.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+    }
 
     VkImage image = VK_NULL_HANDLE;
     DUCT_VK_CHECK_RET(vkCreateImage(device, &imageInfo, nullptr, &image), VulkanTexture);
@@ -186,14 +194,15 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = image;
-    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.viewType = desc.dimension == TextureDimension::TextureCube ? VK_IMAGE_VIEW_TYPE_CUBE
+                                                                        : VK_IMAGE_VIEW_TYPE_2D;
     viewInfo.format = vkFormat;
     viewInfo.subresourceRange.aspectMask =
         IsDepthFormat(desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
     viewInfo.subresourceRange.baseMipLevel = 0;
-    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.levelCount = desc.mipLevels;
     viewInfo.subresourceRange.baseArrayLayer = 0;
-    viewInfo.subresourceRange.layerCount = 1;
+    viewInfo.subresourceRange.layerCount = desc.arrayLayers;
 
     VkImageView imageView = VK_NULL_HANDLE;
     {
@@ -218,9 +227,9 @@ auto VulkanTexture::Create(VulkanGpuAllocator& allocator, VkDevice device, const
                    desc.width, desc.height, static_cast<std::uint32_t>(desc.format),
                    desc.debugName ? desc.debugName : "(unnamed)");
 
-    return Result<VulkanTexture>::Ok(VulkanTexture(
-        device, &allocator, image, std::move(allocation), imageView, vkFormat, desc.width,
-        desc.height));
+    return Result<VulkanTexture>::Ok(
+        VulkanTexture(device, &allocator, image, std::move(allocation), imageView, vkFormat,
+                      desc.width, desc.height, desc.mipLevels, desc.arrayLayers, desc.dimension));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────
@@ -242,6 +251,9 @@ void VulkanTexture::Destroy() noexcept {
     format_ = VK_FORMAT_UNDEFINED;
     width_ = 0;
     height_ = 0;
+    mipLevels_ = 1;
+    arrayLayers_ = 1;
+    dimension_ = TextureDimension::Texture2D;
 }
 
 } // namespace duct::rhi::vulkan

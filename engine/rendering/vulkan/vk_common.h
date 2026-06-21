@@ -3,12 +3,12 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/core/log/log.h"
-#include "vk_resource_state.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_types.h"
+#include "vk_resource_state.h"
 
 #include <vulkan/vulkan.h>
 
@@ -54,8 +54,8 @@ namespace duct::rhi::vulkan {
 
 // Best-effort debug object naming via VK_EXT_debug_utils.
 // Shared by vk_buffer, vk_texture, vk_sampler, vk_pipeline, vk_shader, vk_descriptor.
-inline void SetDebugObjectName(VkDevice device, VkObjectType objectType,
-                               std::uint64_t objectHandle, const char* name) noexcept {
+inline void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::uint64_t objectHandle,
+                               const char* name) noexcept {
     if (!name || !device || objectHandle == 0)
         return;
 
@@ -65,10 +65,10 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType,
         return;
 
     VkDebugUtilsObjectNameInfoEXT nameInfo{};
-    nameInfo.sType        = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
-    nameInfo.objectType   = objectType;
+    nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
+    nameInfo.objectType = objectType;
     nameInfo.objectHandle = objectHandle;
-    nameInfo.pObjectName  = name;
+    nameInfo.pObjectName = name;
     func(device, &nameInfo);
 }
 
@@ -108,6 +108,8 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType,
         return VK_FORMAT_R8G8B8A8_SRGB;
     case Format::R16G16B16A16_SFloat:
         return VK_FORMAT_R16G16B16A16_SFLOAT;
+    case Format::R16G16_SFloat:
+        return VK_FORMAT_R16G16_SFLOAT;
     case Format::D32_SFloat:
         return VK_FORMAT_D32_SFLOAT;
     case Format::D16_UNorm:

@@ -5,6 +5,31 @@
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
 #include <cstdint>
+#include <limits>
+#include <string>
+
+namespace {
+
+[[nodiscard]] auto BytesPerPixelForUpload(duct::rhi::Format format) -> duct::Result<std::uint32_t> {
+    switch (format) {
+    case duct::rhi::Format::B8G8R8A8_UNorm:
+    case duct::rhi::Format::R8G8B8A8_UNorm:
+    case duct::rhi::Format::B8G8R8A8_SRGB:
+    case duct::rhi::Format::R8G8B8A8_SRGB:
+    case duct::rhi::Format::R16G16_SFloat:
+        return duct::Result<std::uint32_t>::Ok(4);
+    case duct::rhi::Format::R16G16B16A16_SFloat:
+        return duct::Result<std::uint32_t>::Ok(8);
+    case duct::rhi::Format::Undefined:
+    case duct::rhi::Format::D32_SFloat:
+    case duct::rhi::Format::D16_UNorm:
+        break;
+    }
+    return duct::Result<std::uint32_t>::Err(duct::ErrorCode::InvalidData,
+                                            "UploadTexture2D: unsupported format for upload");
+}
+
+} // namespace
 
 namespace duct::gpu {
 
@@ -137,13 +162,29 @@ auto GPUResourceBridge::UploadTexture2D(const TextureUploadRequest& request) -> 
                                  "UploadTexture2D: width and height must be > 0");
     }
 
-    // --- Row pitch validation (v0: tightly packed RGBA8 only) ---
-    const std::uint32_t expectedRowPitch = request.width * 4;
+    // --- Row pitch validation (format-derived, tightly packed only this batch) ---
+    if (request.format == rhi::Format::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UploadTexture2D: format must not be Undefined");
+    }
+    auto bppResult = BytesPerPixelForUpload(request.format);
+    if (bppResult.IsErr()) {
+        return Result<void>::Err(bppResult.GetError(), std::string(bppResult.GetMessage()));
+    }
+    const std::uint32_t bytesPerPixel = bppResult.Unwrap();
+    if (request.width > std::numeric_limits<std::uint32_t>::max() / bytesPerPixel) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UploadTexture2D: width * bytesPerPixel overflows rowPitch");
+    }
+    const std::uint32_t expectedRowPitch = request.width * bytesPerPixel;
     if (request.rowPitch != 0 && request.rowPitch != expectedRowPitch) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UploadTexture2D: rowPitch must be 0 or width*4 for RGBA8");
+                                 "UploadTexture2D: padded rowPitch not supported this batch (got " +
+                                     std::to_string(request.rowPitch) + ", expected 0 or " +
+                                     std::to_string(expectedRowPitch) +
+                                     "); bufferRowLength plumbing is future-line");
     }
-    const std::uint32_t rowPitch = (request.rowPitch == 0) ? expectedRowPitch : request.rowPitch;
+    const std::uint32_t rowPitch = expectedRowPitch;
 
     // --- Data size check ---
     const std::uint64_t expectedSize = static_cast<std::uint64_t>(rowPitch) * request.height;

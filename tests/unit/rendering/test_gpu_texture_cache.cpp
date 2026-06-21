@@ -44,6 +44,16 @@ using duct::tests::rendering::MockDevice;
     return TextureResource(w, h, fmt, std::move(pixels));
 }
 
+[[nodiscard]] auto MakeRgba16fTexture(std::uint32_t w, std::uint32_t h) -> TextureResource {
+    std::vector<std::byte> pixels(static_cast<std::size_t>(w) * h * 8);
+    const std::uint16_t px[4] = {0x3C00, 0x3800, 0x3400, 0x3C00};
+    for (std::size_t i = 0; i < static_cast<std::size_t>(w) * h; ++i) {
+        std::memcpy(pixels.data() + i * 8, px, 8);
+    }
+    return TextureResource(w, h, duct::resource::TextureFormat::R16G16B16A16_SFloat,
+                           std::move(pixels));
+}
+
 [[nodiscard]] auto TextureResidentBytes(const TextureResource& texture) -> std::size_t {
     return texture.GetData().size();
 }
@@ -108,6 +118,26 @@ TEST(GpuTextureCache, TextureCacheHit) {
     EXPECT_TRUE(cache.GetEntryCount() == 1);
     EXPECT_TRUE(cache.GetResidentCount() == residentCountBefore);
     EXPECT_TRUE(cache.GetResidentBytes() == residentBytesBefore);
+}
+
+TEST(GpuTextureCache, UploadsRgba16fViaMockDevice) {
+    MockDevice device;
+    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(device);
+    ASSERT_TRUE(bridgeResult.IsOk()) << bridgeResult.GetMessage();
+    auto bridge = std::move(bridgeResult).Unwrap();
+    duct::scene_renderer::GpuTextureCache cache(device, *bridge);
+
+    auto tex = MakeRgba16fTexture(2, 2);
+    auto handle = ResourceHandle<TextureResource>{2, 1};
+
+    auto result = cache.GetOrUpload(handle, tex);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& entry = result.Unwrap().get();
+    EXPECT_TRUE(entry.texture.IsValid());
+    EXPECT_TRUE(entry.sampler.IsValid());
+    EXPECT_TRUE(device.GetTextureCreateCount() >= 1);
+    EXPECT_TRUE(device.GetCopyToTexCount() >= 1);
+    EXPECT_TRUE(cache.GetResidentBytes() == TextureResidentBytes(tex));
 }
 
 // ===========================================================================

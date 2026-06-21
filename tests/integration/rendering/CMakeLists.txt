@@ -19,6 +19,19 @@ if(DUCT_RHI_ENABLE_D3D12)
         PROPERTIES
         DISABLED ${DUCT_GPU_TEST_DISABLED}
     )
+
+    duct_add_gtest(duct_test_d3d12_resource_unsupported
+        SOURCES test_d3d12_resource_unsupported.cpp
+        LIBS
+        duct_core
+        duct_platform
+        SDL3::SDL3
+        duct_rhi
+        duct_rhi_dispatch
+        LABELS "integration;d3d12;gpu;window"
+        PROPERTIES
+        DISABLED ${DUCT_GPU_TEST_DISABLED}
+    )
 endif()
 
 duct_add_gtest(duct_test_vulkan_clear
@@ -29,6 +42,20 @@ duct_add_gtest(duct_test_vulkan_clear
     SDL3::SDL3
     duct_rhi
     duct_rhi_dispatch
+    LABELS "integration;vulkan;gpu;window"
+    PROPERTIES
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
+
+duct_add_gtest(duct_test_vulkan_cube_texture
+    SOURCES test_vulkan_cube_texture.cpp
+    LIBS
+    duct_core
+    duct_platform
+    SDL3::SDL3
+    duct_rhi
+    duct_rhi_dispatch
+    duct_gpu_bridge
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}

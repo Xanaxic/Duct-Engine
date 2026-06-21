@@ -131,6 +131,24 @@ struct TextureInfo {
     std::uint32_t samples = 1;
 };
 
+[[nodiscard]] constexpr auto MaxTextureMipLevels(std::uint32_t width, std::uint32_t height,
+                                                 std::uint32_t depth) noexcept -> std::uint32_t {
+    std::uint32_t maxExtent = width;
+    if (height > maxExtent) {
+        maxExtent = height;
+    }
+    if (depth > maxExtent) {
+        maxExtent = depth;
+    }
+
+    std::uint32_t levels = 1;
+    while (maxExtent > 1) {
+        maxExtent >>= 1u;
+        ++levels;
+    }
+    return levels;
+}
+
 // ---------------------------------------------------------------------------
 // Sampler types
 // ---------------------------------------------------------------------------
@@ -265,13 +283,26 @@ struct BufferTextureCopyRegion {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "TextureDesc: TextureCube requires width == height");
         }
-        return Result<void>::Err(ErrorCode::InvalidData, "TextureCube not yet implemented");
+        if (desc.arrayLayers != 6) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "TextureDesc: TextureCube requires arrayLayers == 6");
+        }
+        if (desc.depth != 1) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "TextureDesc: TextureCube requires depth == 1");
+        }
     }
     // Texture2D: depth > 1 should be Texture3D
     if (desc.dimension == TextureDimension::Texture2D && desc.depth > 1) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "TextureDesc: Texture2D must have depth == 1 (use Texture3D for depth > 1)");
+    }
+    const std::uint32_t maxMipLevels = MaxTextureMipLevels(desc.width, desc.height, desc.depth);
+    if (desc.mipLevels > maxMipLevels) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "TextureDesc: mipLevels exceeds the number representable by width/height/depth");
     }
     // Depth format usage constraints.
     if (IsDepthFormat(desc.format)) {
@@ -314,26 +345,18 @@ struct BufferTextureCopyRegion {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BufferTextureCopyRegion: only offsetZ 0 supported in v0");
     }
-    if (region.subresource.mipLevel != 0) {
+    if (region.bufferRowLength != 0 && region.bufferRowLength < region.width) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: only mipLevel 0 supported in v0");
+                                 "BufferTextureCopyRegion: bufferRowLength must be 0 or >= width");
     }
-    if (region.subresource.arrayLayer != 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: only arrayLayer 0 supported in v0");
-    }
-    if (region.bufferRowLength != 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: bufferRowLength not supported in v0");
-    }
-    if (region.bufferImageHeight != 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: bufferImageHeight not supported in v0");
-    }
-    if (region.bufferOffset % 4 != 0) {
+    if (region.bufferImageHeight != 0 && region.bufferImageHeight < region.height) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BufferTextureCopyRegion: bufferOffset must be 4-byte aligned for RGBA8");
+            "BufferTextureCopyRegion: bufferImageHeight must be 0 or >= height");
+    }
+    if (region.bufferOffset % 4 != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferTextureCopyRegion: bufferOffset must be 4-byte aligned");
     }
     return Result<void>::Ok();
 }

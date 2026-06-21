@@ -2,8 +2,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
-#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
@@ -42,6 +42,24 @@ struct MockSampler {
     bool destroyed = false;
 };
 
+[[nodiscard]] inline auto MockTextureBytesPerPixel(duct::rhi::Format format) -> std::size_t {
+    switch (format) {
+    case duct::rhi::Format::B8G8R8A8_UNorm:
+    case duct::rhi::Format::R8G8B8A8_UNorm:
+    case duct::rhi::Format::B8G8R8A8_SRGB:
+    case duct::rhi::Format::R8G8B8A8_SRGB:
+    case duct::rhi::Format::R16G16_SFloat:
+        return 4;
+    case duct::rhi::Format::R16G16B16A16_SFloat:
+        return 8;
+    case duct::rhi::Format::Undefined:
+    case duct::rhi::Format::D32_SFloat:
+    case duct::rhi::Format::D16_UNorm:
+        break;
+    }
+    return 0;
+}
+
 struct MockBindGroupLayout {
     std::vector<duct::rhi::BindGroupLayoutEntry> bindings{};
     bool destroyed = false;
@@ -76,8 +94,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return deviceLostObservers_.HasDeviceLost();
     }
 
-    [[nodiscard]] auto RegisterDeviceLostObserver(
-        duct::rhi::DeviceLostObserverCallback callback)
+    [[nodiscard]] auto RegisterDeviceLostObserver(duct::rhi::DeviceLostObserverCallback callback)
         -> duct::Result<duct::rhi::DeviceLostObserverId> override {
         return deviceLostObservers_.Register(std::move(callback));
     }
@@ -154,8 +171,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         ++createCount_;
         if (failNextCreateBuffer_) {
             failNextCreateBuffer_ = false;
-            return duct::Result<duct::rhi::BufferHandle>::Err(
-                duct::ErrorCode::InvalidData, "mock: create buffer failure");
+            return duct::Result<duct::rhi::BufferHandle>::Err(duct::ErrorCode::InvalidData,
+                                                              "mock: create buffer failure");
         }
         if (failCreateOnCall_ > 0 && createCount_ == failCreateOnCall_) {
             return duct::Result<duct::rhi::BufferHandle>::Err(
@@ -257,15 +274,20 @@ class MockDevice final : public duct::rhi::RHIDevice {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "mock: invalid copy buffer to texture handles");
         }
-        const auto copySize =
-            static_cast<std::size_t>(region.width) * static_cast<std::size_t>(region.height) * 4U;
+        auto& texture = textures_[dst.index];
+        const std::size_t bytesPerPixel = MockTextureBytesPerPixel(texture.desc.format);
+        if (bytesPerPixel == 0) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: unsupported texture format");
+        }
+        const auto copySize = static_cast<std::size_t>(region.width) *
+                              static_cast<std::size_t>(region.height) * bytesPerPixel;
         const auto& srcStorage = buffers_[src.index].storage;
         if (region.bufferOffset > srcStorage.size() ||
             copySize > srcStorage.size() - static_cast<std::size_t>(region.bufferOffset)) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "mock: copy buffer to texture bounds");
         }
-        auto& texture = textures_[dst.index];
         if (texture.storage.size() < copySize) {
             texture.storage.resize(copySize);
         }
@@ -350,10 +372,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
         if (index >= layouts_.size()) {
             layouts_.resize(index + 1);
         }
-        layouts_[index] = MockBindGroupLayout{
-            std::vector<duct::rhi::BindGroupLayoutEntry>(desc.bindings.begin(),
-                                                         desc.bindings.end()),
-            false};
+        layouts_[index] = MockBindGroupLayout{std::vector<duct::rhi::BindGroupLayoutEntry>(
+                                                  desc.bindings.begin(), desc.bindings.end()),
+                                              false};
         return duct::Result<duct::rhi::BindGroupLayoutHandle>::Ok(
             duct::rhi::BindGroupLayoutHandle(index, 1));
     }
@@ -368,8 +389,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
         -> duct::Result<duct::rhi::BindGroupHandle> override {
         if (!layout.IsValid() || layout.index >= layouts_.size() ||
             layouts_[layout.index].destroyed) {
-            return duct::Result<duct::rhi::BindGroupHandle>::Err(
-                duct::ErrorCode::InvalidData, "mock: invalid bind group layout");
+            return duct::Result<duct::rhi::BindGroupHandle>::Err(duct::ErrorCode::InvalidData,
+                                                                 "mock: invalid bind group layout");
         }
         ++allocateBindGroupCount_;
         const std::uint32_t index = nextBindGroupIndex_++;
@@ -377,8 +398,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
             bindGroups_.resize(index + 1);
         }
         bindGroups_[index] = MockBindGroup{layout, {}, false};
-        return duct::Result<duct::rhi::BindGroupHandle>::Ok(
-            duct::rhi::BindGroupHandle(index, 1));
+        return duct::Result<duct::rhi::BindGroupHandle>::Ok(duct::rhi::BindGroupHandle(index, 1));
     }
 
     void FreeBindGroup(duct::rhi::BindGroupHandle set) noexcept override {
@@ -406,8 +426,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
                 return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                                "mock: invalid bind group layout");
             }
-            const auto* binding = FindBindingEntry(layouts_[bindGroup.layout.index].bindings,
-                                                   write.binding);
+            const auto* binding =
+                FindBindingEntry(layouts_[bindGroup.layout.index].bindings, write.binding);
             if (!binding) {
                 return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                                "mock: layout binding not declared");
@@ -517,17 +537,11 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return count;
     }
 
-    [[nodiscard]] auto GetTextureCreateCount() const -> std::size_t {
-        return textureCreateCount_;
-    }
+    [[nodiscard]] auto GetTextureCreateCount() const -> std::size_t { return textureCreateCount_; }
 
-    [[nodiscard]] auto GetSamplerCreateCount() const -> std::size_t {
-        return samplerCreateCount_;
-    }
+    [[nodiscard]] auto GetSamplerCreateCount() const -> std::size_t { return samplerCreateCount_; }
 
-    [[nodiscard]] auto GetCopyToTexCount() const -> std::size_t {
-        return copyToTextureCount_;
-    }
+    [[nodiscard]] auto GetCopyToTexCount() const -> std::size_t { return copyToTextureCount_; }
 
     [[nodiscard]] auto GetUpdateBindGroupCount() const -> std::size_t {
         return updateBindGroupCount_;
@@ -672,8 +686,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     return std::move(result).Unwrap();
 }
 
-[[nodiscard]] inline auto CreateMockSampledTexture(MockDevice& device)
-    -> duct::rhi::TextureHandle {
+[[nodiscard]] inline auto CreateMockSampledTexture(MockDevice& device) -> duct::rhi::TextureHandle {
     duct::rhi::TextureDesc desc;
     desc.width = 1;
     desc.height = 1;

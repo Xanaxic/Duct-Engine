@@ -152,6 +152,23 @@ duct_add_gtest(duct_test_gpu_bridge_types
     LABELS unit
 )
 
+duct_add_gtest(duct_test_gpu_bridge_upload_validation
+    SOURCES test_gpu_bridge_upload_validation.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_gpu_bridge
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_mock_rhi_texture_copy
+    SOURCES test_mock_rhi_texture_copy.cpp
+    LIBS
+        duct_core
+        duct_rhi
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_gpu_mesh_upload
     SOURCES test_gpu_mesh_upload.cpp
     LIBS

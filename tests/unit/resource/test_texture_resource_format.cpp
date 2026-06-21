@@ -90,6 +90,16 @@ auto MakeSrgbTexture() -> duct::resource::TextureResource {
                                            std::move(pixels));
 }
 
+auto MakeRgba16fTexture() -> duct::resource::TextureResource {
+    std::vector<std::byte> pixels(32);
+    const std::uint16_t px[4] = {0x3C00, 0x3800, 0x3400, 0x3C00};
+    for (int i = 0; i < 4; ++i) {
+        std::memcpy(pixels.data() + i * 8, px, 8);
+    }
+    return duct::resource::TextureResource(2, 2, duct::resource::TextureFormat::R16G16B16A16_SFloat,
+                                           std::move(pixels));
+}
+
 auto MakeValidBytes() -> std::vector<std::byte> {
     auto result = duct::resource::WriteTextureToBytes(MakeUnormTexture());
     if (result.IsErr()) {
@@ -140,6 +150,44 @@ TEST(TextureResourceFormat, RoundtripSrgb) {
     EXPECT_TRUE(loaded.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
     EXPECT_TRUE(loaded.GetWidth() == 4);
     EXPECT_TRUE(loaded.GetHeight() == 4);
+}
+
+TEST(TextureResourceFormat, Rgba16fRoundTrip) {
+    auto original = MakeRgba16fTexture();
+    auto writeResult = duct::resource::WriteTextureToBytes(original);
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+    auto& bytes = writeResult.Unwrap();
+
+    auto loadResult =
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
+    auto& loaded = loadResult.Unwrap();
+
+    EXPECT_TRUE(loaded.GetWidth() == 2);
+    EXPECT_TRUE(loaded.GetHeight() == 2);
+    EXPECT_TRUE(loaded.GetFormat() == duct::resource::TextureFormat::R16G16B16A16_SFloat);
+    EXPECT_TRUE(loaded.GetBytesPerPixel() == 8);
+    EXPECT_TRUE(loaded.GetByteSize() == 32);
+    EXPECT_TRUE(std::memcmp(loaded.GetData().data(), original.GetData().data(), 32) == 0);
+}
+
+TEST(TextureResourceFormat, R16G16SFloatRoundTrip) {
+    std::vector<std::byte> pixels(16, std::byte{0x42});
+    duct::resource::TextureResource original(2, 2, duct::resource::TextureFormat::R16G16_SFloat,
+                                             std::move(pixels));
+    auto writeResult = duct::resource::WriteTextureToBytes(original);
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+    auto& bytes = writeResult.Unwrap();
+
+    auto loadResult =
+        duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+    ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetMessage();
+    auto& loaded = loadResult.Unwrap();
+
+    EXPECT_TRUE(loaded.GetFormat() == duct::resource::TextureFormat::R16G16_SFloat);
+    EXPECT_TRUE(loaded.GetBytesPerPixel() == 4);
+    EXPECT_TRUE(loaded.GetByteSize() == 16);
+    EXPECT_TRUE(std::memcmp(loaded.GetData().data(), original.GetData().data(), 16) == 0);
 }
 
 // T3: Bad magic rejected

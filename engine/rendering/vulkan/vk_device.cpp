@@ -22,6 +22,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <algorithm>
 #include <cassert>
 #include <functional>
 #include <set>
@@ -43,9 +44,35 @@ namespace duct::rhi::vulkan {
         return Format::R8G8B8A8_SRGB;
     case VK_FORMAT_R16G16B16A16_SFLOAT:
         return Format::R16G16B16A16_SFloat;
+    case VK_FORMAT_R16G16_SFLOAT:
+        return Format::R16G16_SFloat;
     default:
         return Format::Undefined;
     }
+}
+
+[[nodiscard]] auto TextureCopyBytesPerPixel(Format format) -> Result<std::uint32_t> {
+    switch (format) {
+    case Format::B8G8R8A8_UNorm:
+    case Format::R8G8B8A8_UNorm:
+    case Format::B8G8R8A8_SRGB:
+    case Format::R8G8B8A8_SRGB:
+    case Format::R16G16_SFloat:
+        return Result<std::uint32_t>::Ok(4);
+    case Format::R16G16B16A16_SFloat:
+        return Result<std::uint32_t>::Ok(8);
+    case Format::Undefined:
+    case Format::D32_SFloat:
+    case Format::D16_UNorm:
+        break;
+    }
+    return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                      "CopyBufferToTexture: unsupported destination format");
+}
+
+[[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
+    -> std::uint32_t {
+    return std::max(1u, baseExtent >> mipLevel);
 }
 
 [[nodiscard]] auto ToVkWriteDescriptorType(BindingType type) noexcept -> VkDescriptorType {
@@ -59,8 +86,7 @@ namespace duct::rhi::vulkan {
 }
 
 [[nodiscard]] auto FindBindingEntry(const std::vector<BindGroupLayoutEntry>& bindings,
-                                    std::uint32_t binding) noexcept
-    -> const BindGroupLayoutEntry* {
+                                    std::uint32_t binding) noexcept -> const BindGroupLayoutEntry* {
     for (const auto& entry : bindings) {
         if (entry.binding == binding) {
             return &entry;
@@ -601,8 +627,7 @@ auto VulkanDevice::IsDepthFormatSupported(Format format) const noexcept -> bool 
 // ── VulkanDevice::Create ────────────────────────────────────────
 
 auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
-                          const platform::Window& window)
-    -> Result<std::unique_ptr<VulkanDevice>> {
+                          const platform::Window& window) -> Result<std::unique_ptr<VulkanDevice>> {
 
     auto impl = std::make_unique<Impl>();
     impl->maxFramesInFlight_ = config.maxFramesInFlight;
@@ -636,7 +661,8 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Vulkan surface created");
 
     // ── Select physical device ──────────────────────────────────
-    auto physicalDeviceResult = SelectPhysicalDevice(impl->instance_.Get(), impl->surface_, adapter);
+    auto physicalDeviceResult =
+        SelectPhysicalDevice(impl->instance_.Get(), impl->surface_, adapter);
     if (physicalDeviceResult.IsErr()) {
         return Result<std::unique_ptr<VulkanDevice>>::Err(
             physicalDeviceResult.GetError(), std::string(physicalDeviceResult.GetMessage()));
@@ -884,11 +910,9 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
             // srcStage/Access = NONE (image just acquired, no prior writes to wait for).
             // dstStage/Access = NONE (present engine reads the image, no memory dependency needed).
             const VkImageMemoryBarrier2 barrier =
-                MakeImageBarrier2(impl_->swapchain_->GetCurrentImage(),
-                                  VK_IMAGE_LAYOUT_UNDEFINED,
-                                  VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                                  VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-                                  VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                MakeImageBarrier2(impl_->swapchain_->GetCurrentImage(), VK_IMAGE_LAYOUT_UNDEFINED,
+                                  VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE,
+                                  VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                                   ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
             CmdImageBarrier2(cmdBuf, barrier);
 
@@ -904,27 +928,27 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
 
     // Submit: wait on imageAvailableSemaphore before TOP_OF_PIPE, signal renderFinishedSem.
     VkSemaphoreSubmitInfo waitSemInfo{};
-    waitSemInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    waitSemInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     waitSemInfo.semaphore = frameData.imageAvailableSemaphore;
     waitSemInfo.stageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
 
     VkSemaphoreSubmitInfo signalSemInfo{};
-    signalSemInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    signalSemInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     signalSemInfo.semaphore = renderFinishedSem;
     signalSemInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
     VkCommandBufferSubmitInfo cmdBufInfo{};
-    cmdBufInfo.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cmdBufInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
     cmdBufInfo.commandBuffer = result == VK_SUCCESS ? cmdBuf : VK_NULL_HANDLE;
 
     VkSubmitInfo2 submitInfo2{};
-    submitInfo2.sType                    = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-    submitInfo2.waitSemaphoreInfoCount   = 1;
-    submitInfo2.pWaitSemaphoreInfos      = &waitSemInfo;
-    submitInfo2.commandBufferInfoCount   = result == VK_SUCCESS ? 1u : 0u;
-    submitInfo2.pCommandBufferInfos      = result == VK_SUCCESS ? &cmdBufInfo : nullptr;
+    submitInfo2.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submitInfo2.waitSemaphoreInfoCount = 1;
+    submitInfo2.pWaitSemaphoreInfos = &waitSemInfo;
+    submitInfo2.commandBufferInfoCount = result == VK_SUCCESS ? 1u : 0u;
+    submitInfo2.pCommandBufferInfos = result == VK_SUCCESS ? &cmdBufInfo : nullptr;
     submitInfo2.signalSemaphoreInfoCount = 1;
-    submitInfo2.pSignalSemaphoreInfos    = &signalSemInfo;
+    submitInfo2.pSignalSemaphoreInfos = &signalSemInfo;
 
     const VkResult submitResult =
         vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
@@ -1058,29 +1082,30 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     VkSemaphore renderFinishedSem = impl_->swapchain_->GetCurrentRenderFinishedSemaphore();
     VkCommandBuffer cmdBuf = vkCmdList->GetVkCommandBuffer();
 
-    // Submit: wait on imageAvailableSemaphore before COLOR_ATTACHMENT_OUTPUT, signal renderFinishedSem.
+    // Submit: wait on imageAvailableSemaphore before COLOR_ATTACHMENT_OUTPUT, signal
+    // renderFinishedSem.
     VkSemaphoreSubmitInfo waitSemInfo{};
-    waitSemInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    waitSemInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     waitSemInfo.semaphore = frameData.imageAvailableSemaphore;
     waitSemInfo.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 
     VkSemaphoreSubmitInfo signalSemInfo{};
-    signalSemInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    signalSemInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     signalSemInfo.semaphore = renderFinishedSem;
     signalSemInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
     VkCommandBufferSubmitInfo cmdBufInfo{};
-    cmdBufInfo.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cmdBufInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
     cmdBufInfo.commandBuffer = cmdBuf;
 
     VkSubmitInfo2 submitInfo2{};
-    submitInfo2.sType                    = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
-    submitInfo2.waitSemaphoreInfoCount   = 1;
-    submitInfo2.pWaitSemaphoreInfos      = &waitSemInfo;
-    submitInfo2.commandBufferInfoCount   = 1;
-    submitInfo2.pCommandBufferInfos      = &cmdBufInfo;
+    submitInfo2.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submitInfo2.waitSemaphoreInfoCount = 1;
+    submitInfo2.pWaitSemaphoreInfos = &waitSemInfo;
+    submitInfo2.commandBufferInfoCount = 1;
+    submitInfo2.pCommandBufferInfos = &cmdBufInfo;
     submitInfo2.signalSemaphoreInfoCount = 1;
-    submitInfo2.pSignalSemaphoreInfos    = &signalSemInfo;
+    submitInfo2.pSignalSemaphoreInfos = &signalSemInfo;
 
     const VkResult submitResult =
         vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, frameData.inFlightFence);
@@ -1090,11 +1115,10 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
         impl_->currentCommandList_.reset();
         auto fenceRecoveryResult = RecreateFrameFenceSignaled(impl_->device_, frameData);
         if (fenceRecoveryResult.IsErr()) {
-            return Result<void>::Err(
-                fenceRecoveryResult.GetError(),
-                BuildVkErrorMessage("vkQueueSubmit2", submitResult) +
-                    "; frame fence recovery failed: " +
-                    std::string(fenceRecoveryResult.GetMessage()));
+            return Result<void>::Err(fenceRecoveryResult.GetError(),
+                                     BuildVkErrorMessage("vkQueueSubmit2", submitResult) +
+                                         "; frame fence recovery failed: " +
+                                         std::string(fenceRecoveryResult.GetMessage()));
         }
         return Result<void>::Err(VkResultToErrorCode(submitResult),
                                  BuildVkErrorMessage("vkQueueSubmit2", submitResult));
@@ -1110,8 +1134,7 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
     auto presentResult = impl_->swapchain_->Present(impl_->presentQueue_, renderFinishedSem);
     if (presentResult.IsErr()) {
         if (presentResult.GetError() == ErrorCode::DeviceLost) {
-            impl_->RecordDeviceLost(
-                "VulkanDevice::SubmitAndPresent: present reported device lost");
+            impl_->RecordDeviceLost("VulkanDevice::SubmitAndPresent: present reported device lost");
         }
         if (impl_->swapchain_->NeedsRecreation()) {
             impl_->RequestSwapchainRecreationFromCurrentExtent();
@@ -1467,9 +1490,8 @@ auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Resul
         vkPushConstantRanges.push_back(vkRange);
     }
 
-    auto layoutResult = VulkanPipelineLayout::Create(impl_->device_, vkLayouts,
-                                                     vkPushConstantRanges,
-                                                     desc.pushConstantRanges, desc.debugName);
+    auto layoutResult = VulkanPipelineLayout::Create(
+        impl_->device_, vkLayouts, vkPushConstantRanges, desc.pushConstantRanges, desc.debugName);
     if (layoutResult.IsErr()) {
         return Result<PipelineHandle>::Err(layoutResult.GetError(),
                                            std::string(layoutResult.GetMessage()));
@@ -1489,8 +1511,8 @@ auto VulkanDevice::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Resul
     } else {
         index = static_cast<std::uint32_t>(impl_->pipelineLayouts_.size());
         generation = 0;
-        impl_->pipelineLayouts_.push_back({std::move(layout), std::move(bindGroupLayouts),
-                                           generation});
+        impl_->pipelineLayouts_.push_back(
+            {std::move(layout), std::move(bindGroupLayouts), generation});
     }
 
     return Result<PipelineHandle>::Ok(PipelineHandle(index, generation));
@@ -1508,7 +1530,7 @@ void VulkanDevice::DestroyPipelineLayout(PipelineHandle handle) noexcept {
 
     entry.layout = VulkanPipelineLayout{}; // destroy the Vulkan pipeline layout
     entry.bindGroupLayouts.clear();
-    ++entry.generation;                    // invalidate old handles
+    ++entry.generation; // invalidate old handles
     impl_->freePipelineLayoutIndices_.push_back(handle.index);
 }
 
@@ -1871,13 +1893,13 @@ auto VulkanDevice::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t 
 
     // Submit and wait on the persistent fence (no semaphores — immediate synchronous copy).
     VkCommandBufferSubmitInfo cmdBufInfo{};
-    cmdBufInfo.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cmdBufInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
     cmdBufInfo.commandBuffer = cmdBuf;
 
     VkSubmitInfo2 submitInfo2{};
-    submitInfo2.sType                  = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submitInfo2.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submitInfo2.commandBufferInfoCount = 1;
-    submitInfo2.pCommandBufferInfos    = &cmdBufInfo;
+    submitInfo2.pCommandBufferInfos = &cmdBufInfo;
 
     result = vkResetFences(impl_->device_, 1, &impl_->transientFence_);
     if (result != VK_SUCCESS) {
@@ -1959,27 +1981,39 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: dst texture must have TransferDst usage");
     }
-    if (dstEntry.desc.format != Format::R8G8B8A8_UNorm &&
-        dstEntry.desc.format != Format::R8G8B8A8_SRGB) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "CopyBufferToTexture: v0 supports only RGBA8 destination textures");
+    auto bppResult = TextureCopyBytesPerPixel(dstEntry.desc.format);
+    if (bppResult.IsErr()) {
+        return Result<void>::Err(bppResult.GetError(), std::string(bppResult.GetMessage()));
+    }
+    const std::uint32_t bytesPerPixel = bppResult.Unwrap();
+
+    if (region.subresource.mipLevel >= dstEntry.desc.mipLevels) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: mipLevel exceeds texture mipLevels");
+    }
+    if (region.subresource.arrayLayer >= dstEntry.desc.arrayLayers) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: arrayLayer exceeds texture arrayLayers");
     }
 
     // Bounds check: region must fit within texture.
-    if (region.offsetX >= dstTexture.GetWidth() ||
-        region.width > dstTexture.GetWidth() - region.offsetX) {
+    const std::uint32_t mipWidth = MipExtent(dstEntry.desc.width, region.subresource.mipLevel);
+    const std::uint32_t mipHeight = MipExtent(dstEntry.desc.height, region.subresource.mipLevel);
+    if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: region width exceeds texture bounds");
     }
-    if (region.offsetY >= dstTexture.GetHeight() ||
-        region.height > dstTexture.GetHeight() - region.offsetY) {
+    if (region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: region height exceeds texture bounds");
     }
 
-    // Validate buffer size covers the copy region (RGBA8 = 4 bytes per pixel, tightly packed).
-    const std::uint64_t requiredSize = static_cast<std::uint64_t>(region.width) * region.height * 4;
+    // Validate buffer size covers the copied rows, including explicit row length padding.
+    const std::uint64_t rowLength =
+        region.bufferRowLength == 0 ? region.width : region.bufferRowLength;
+    const std::uint64_t requiredTexels =
+        (static_cast<std::uint64_t>(region.height) - 1U) * rowLength + region.width;
+    const std::uint64_t requiredSize = requiredTexels * bytesPerPixel;
     if (region.bufferOffset + requiredSize < region.bufferOffset) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyBufferToTexture: bufferOffset + size overflow");
@@ -2043,12 +2077,12 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     const VkAccessFlags2 srcAccess2 =
         oldLayout == VK_IMAGE_LAYOUT_UNDEFINED ? VK_ACCESS_2_NONE : VK_ACCESS_2_SHADER_READ_BIT;
     {
-        const VkImageMemoryBarrier2 barrier =
-            MakeImageBarrier2(dstTexture.GetVkImage(),
-                              oldLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                              srcStage2,                       srcAccess2,
-                              VK_PIPELINE_STAGE_2_COPY_BIT,   VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                              ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
+        const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
+            VK_IMAGE_ASPECT_COLOR_BIT, 0, dstEntry.desc.mipLevels, 0, dstEntry.desc.arrayLayers);
+        const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
+            dstTexture.GetVkImage(), oldLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, srcStage2,
+            srcAccess2, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            allSubresources);
         CmdImageBarrier2(cmdBuf, barrier);
     }
 
@@ -2056,11 +2090,11 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     {
         VkBufferImageCopy copyRegion{};
         copyRegion.bufferOffset = region.bufferOffset;
-        copyRegion.bufferRowLength = 0;   // tightly packed
-        copyRegion.bufferImageHeight = 0; // tightly packed
+        copyRegion.bufferRowLength = region.bufferRowLength;
+        copyRegion.bufferImageHeight = region.bufferImageHeight;
         copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        copyRegion.imageSubresource.mipLevel = 0;
-        copyRegion.imageSubresource.baseArrayLayer = 0;
+        copyRegion.imageSubresource.mipLevel = region.subresource.mipLevel;
+        copyRegion.imageSubresource.baseArrayLayer = region.subresource.arrayLayer;
         copyRegion.imageSubresource.layerCount = 1;
         copyRegion.imageOffset.x = static_cast<std::int32_t>(region.offsetX);
         copyRegion.imageOffset.y = static_cast<std::int32_t>(region.offsetY);
@@ -2075,13 +2109,13 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     // Barrier 2: TRANSFER_DST_OPTIMAL → SHADER_READ_ONLY_OPTIMAL.
     {
-        const VkImageMemoryBarrier2 barrier =
-            MakeImageBarrier2(dstTexture.GetVkImage(),
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                              VK_PIPELINE_STAGE_2_COPY_BIT,            VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                              VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT,
-                              ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT));
+        const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
+            VK_IMAGE_ASPECT_COLOR_BIT, 0, dstEntry.desc.mipLevels, 0, dstEntry.desc.arrayLayers);
+        const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
+            dstTexture.GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+            VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            VK_ACCESS_2_SHADER_READ_BIT, allSubresources);
         CmdImageBarrier2(cmdBuf, barrier);
     }
 
@@ -2096,13 +2130,13 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
 
     // Submit and wait (no semaphores — immediate synchronous copy).
     VkCommandBufferSubmitInfo cmdBufInfo2{};
-    cmdBufInfo2.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cmdBufInfo2.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
     cmdBufInfo2.commandBuffer = cmdBuf;
 
     VkSubmitInfo2 submitInfo2{};
-    submitInfo2.sType                  = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submitInfo2.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submitInfo2.commandBufferInfoCount = 1;
-    submitInfo2.pCommandBufferInfos    = &cmdBufInfo2;
+    submitInfo2.pCommandBufferInfos = &cmdBufInfo2;
 
     result = vkResetFences(impl_->device_, 1, &impl_->transientFence_);
     if (result != VK_SUCCESS) {
@@ -2382,7 +2416,7 @@ auto VulkanDevice::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     auto layoutResult = VulkanDescriptorLayout::Create(impl_->device_, desc);
     if (layoutResult.IsErr()) {
         return Result<BindGroupLayoutHandle>::Err(layoutResult.GetError(),
-                                                   std::string(layoutResult.GetMessage()));
+                                                  std::string(layoutResult.GetMessage()));
     }
 
     auto layout = std::move(layoutResult).Unwrap();
@@ -2401,8 +2435,8 @@ auto VulkanDevice::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     } else {
         index = static_cast<std::uint32_t>(impl_->bindGroupLayouts_.size());
         generation = 0;
-        impl_->bindGroupLayouts_.push_back({std::move(layout), std::move(bindings), generation,
-                                            true});
+        impl_->bindGroupLayouts_.push_back(
+            {std::move(layout), std::move(bindings), generation, true});
     }
 
     return Result<BindGroupLayoutHandle>::Ok(BindGroupLayoutHandle(index, generation));
@@ -2449,8 +2483,7 @@ auto VulkanDevice::GetDescriptorLayout(BindGroupLayoutHandle handle)
 
 // ── Bind group allocation ─────────────────────────────────────
 
-auto VulkanDevice::AllocateBindGroup(BindGroupLayoutHandle layout)
-    -> Result<BindGroupHandle> {
+auto VulkanDevice::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<BindGroupHandle>::Err(ErrorCode::Unknown, "Device not initialized");
     }
@@ -2463,7 +2496,7 @@ auto VulkanDevice::AllocateBindGroup(BindGroupLayoutHandle layout)
     auto layoutResult = GetDescriptorLayout(layout);
     if (layoutResult.IsErr()) {
         return Result<BindGroupHandle>::Err(layoutResult.GetError(),
-                                                std::string(layoutResult.GetMessage()));
+                                            std::string(layoutResult.GetMessage()));
     }
 
     // Lazy-create descriptor pool manager on first allocation.
@@ -2471,7 +2504,7 @@ auto VulkanDevice::AllocateBindGroup(BindGroupLayoutHandle layout)
         auto managerResult = VulkanDescriptorPoolManager::Create(impl_->device_);
         if (managerResult.IsErr()) {
             return Result<BindGroupHandle>::Err(managerResult.GetError(),
-                                                    std::string(managerResult.GetMessage()));
+                                                std::string(managerResult.GetMessage()));
         }
         impl_->descriptorPoolManager_ = std::move(managerResult).Unwrap();
     }
@@ -2480,7 +2513,7 @@ auto VulkanDevice::AllocateBindGroup(BindGroupLayoutHandle layout)
     auto setResult = impl_->descriptorPoolManager_.Allocate(vkLayout);
     if (setResult.IsErr()) {
         return Result<BindGroupHandle>::Err(setResult.GetError(),
-                                                std::string(setResult.GetMessage()));
+                                            std::string(setResult.GetMessage()));
     }
 
     const auto allocation = setResult.Unwrap();
@@ -2528,8 +2561,7 @@ void VulkanDevice::FreeBindGroup(BindGroupHandle set) noexcept {
 
 auto VulkanDevice::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescriptorSet> {
     if (!impl_ || !handle.IsValid()) {
-        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
-                                            "Invalid bind group handle");
+        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData, "Invalid bind group handle");
     }
     if (impl_->deviceLostObservers_.HasDeviceLost()) {
         return Result<VkDescriptorSet>::Err(ErrorCode::DeviceLost,
@@ -2547,16 +2579,15 @@ auto VulkanDevice::GetDescriptorSet(BindGroupHandle handle) -> Result<VkDescript
     return Result<VkDescriptorSet>::Ok(entry.vkSet);
 }
 
-auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex,
-                                            PipelineHandle pipelineLayout,
+auto VulkanDevice::ValidateBindGroupBinding(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
                                             BindGroupHandle bindGroup) -> Result<VkDescriptorSet> {
     if (!impl_ || !bindGroup.IsValid()) {
         return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
                                             "SetBindGroup: invalid bind group handle");
     }
     if (impl_->deviceLostObservers_.HasDeviceLost()) {
-        return Result<VkDescriptorSet>::Err(
-            ErrorCode::DeviceLost, impl_->DeviceLostMessage("ValidateBindGroupBinding"));
+        return Result<VkDescriptorSet>::Err(ErrorCode::DeviceLost,
+                                            impl_->DeviceLostMessage("ValidateBindGroupBinding"));
     }
     if (bindGroup.index >= impl_->descriptorSets_.size()) {
         return Result<VkDescriptorSet>::Err(

@@ -50,6 +50,10 @@ std::uint32_t ReadU32LE(const std::byte* data) {
         return 0;
     case duct::resource::TextureFormat::R8G8B8A8_SRGB:
         return 1;
+    case duct::resource::TextureFormat::R16G16B16A16_SFloat:
+        return 2;
+    case duct::resource::TextureFormat::R16G16_SFloat:
+        return 3;
     case duct::resource::TextureFormat::Unknown:
         return std::numeric_limits<std::uint32_t>::max();
     }
@@ -63,6 +67,10 @@ std::uint32_t ReadU32LE(const std::byte* data) {
         return duct::resource::TextureFormat::R8G8B8A8_UNorm;
     case 1:
         return duct::resource::TextureFormat::R8G8B8A8_SRGB;
+    case 2:
+        return duct::resource::TextureFormat::R16G16B16A16_SFloat;
+    case 3:
+        return duct::resource::TextureFormat::R16G16_SFloat;
     default:
         return duct::resource::TextureFormat::Unknown;
     }
@@ -73,6 +81,10 @@ std::uint32_t ReadU32LE(const std::byte* data) {
     switch (format) {
     case duct::resource::TextureFormat::R8G8B8A8_UNorm:
     case duct::resource::TextureFormat::R8G8B8A8_SRGB:
+        return 4;
+    case duct::resource::TextureFormat::R16G16B16A16_SFloat:
+        return 8;
+    case duct::resource::TextureFormat::R16G16_SFloat:
         return 4;
     case duct::resource::TextureFormat::Unknown:
         return 0;
@@ -101,8 +113,8 @@ TextureResource::TextureResource(std::uint32_t width, std::uint32_t height, Text
     const auto bpp = GetTextureFormatBytesPerPixel(format);
     DUCT_ASSERT(bpp != 0, "TextureResource: unsupported texture format");
 
-    const auto pixelCount = CheckedMul(static_cast<std::size_t>(width),
-                                       static_cast<std::size_t>(height));
+    const auto pixelCount =
+        CheckedMul(static_cast<std::size_t>(width), static_cast<std::size_t>(height));
     DUCT_ASSERT(pixelCount.has_value(), "TextureResource: pixel count exceeds addressable range");
 
     const auto expectedByteSize = pixelCount.has_value()
@@ -114,17 +126,25 @@ TextureResource::TextureResource(std::uint32_t width, std::uint32_t height, Text
                 "TextureResource: pixel data size does not match expected dimensions");
 }
 
-auto TextureResource::GetWidth() const noexcept -> std::uint32_t { return width_; }
+auto TextureResource::GetWidth() const noexcept -> std::uint32_t {
+    return width_;
+}
 
-auto TextureResource::GetHeight() const noexcept -> std::uint32_t { return height_; }
+auto TextureResource::GetHeight() const noexcept -> std::uint32_t {
+    return height_;
+}
 
-auto TextureResource::GetFormat() const noexcept -> TextureFormat { return format_; }
+auto TextureResource::GetFormat() const noexcept -> TextureFormat {
+    return format_;
+}
 
 auto TextureResource::GetData() const noexcept -> std::span<const std::byte> {
     return std::span<const std::byte>(pixels_);
 }
 
-auto TextureResource::GetByteSize() const noexcept -> std::size_t { return pixels_.size(); }
+auto TextureResource::GetByteSize() const noexcept -> std::size_t {
+    return pixels_.size();
+}
 
 auto TextureResource::GetBytesPerPixel() const noexcept -> std::uint32_t {
     return GetTextureFormatBytesPerPixel(format_);
@@ -138,31 +158,31 @@ auto WriteTextureToBytes(const TextureResource& texture) -> Result<std::vector<s
     // Reject default/empty textures
     if (fmt == TextureFormat::Unknown) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                    "Texture format is Unknown");
+                                                   "Texture format is Unknown");
     }
     if (w == 0 || h == 0) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                    "Texture has zero dimensions");
+                                                   "Texture has zero dimensions");
     }
 
     const auto bpp = GetTextureFormatBytesPerPixel(fmt);
     const auto pixelCount = CheckedMul(static_cast<std::size_t>(w), static_cast<std::size_t>(h));
     if (!pixelCount.has_value()) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                    "Texture dimensions overflow");
+                                                   "Texture dimensions overflow");
     }
     const auto expectedSize = CheckedMul(*pixelCount, static_cast<std::size_t>(bpp));
     if (!expectedSize.has_value()) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                    "Texture byte size overflow");
+                                                   "Texture byte size overflow");
     }
 
     const auto pixelData = texture.GetData();
     if (pixelData.size() != *expectedSize) {
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData,
-            "Pixel data size mismatch: have " + std::to_string(pixelData.size()) + ", expected " +
-                std::to_string(*expectedSize));
+            ErrorCode::InvalidData, "Pixel data size mismatch: have " +
+                                        std::to_string(pixelData.size()) + ", expected " +
+                                        std::to_string(*expectedSize));
     }
 
     std::vector<std::byte> out;
@@ -202,25 +222,23 @@ auto duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBy
     std::uint32_t magic = ReadU32LE(ptr);
     if (magic != kMagicDTEX) {
         return duct::Result<TextureResource>::Err(
-            duct::ErrorCode::InvalidData,
-            "Bad magic: expected 0x" + std::to_string(kMagicDTEX) + " (DTEX), got 0x" +
-                std::to_string(magic));
+            duct::ErrorCode::InvalidData, "Bad magic: expected 0x" + std::to_string(kMagicDTEX) +
+                                              " (DTEX), got 0x" + std::to_string(magic));
     }
     ptr += 4;
 
     std::uint32_t version = ReadU32LE(ptr);
     if (version != kVersionV0) {
         return duct::Result<TextureResource>::Err(
-            duct::ErrorCode::InvalidData,
-            "Unsupported version: " + std::to_string(version) + ", expected " +
-                std::to_string(kVersionV0));
+            duct::ErrorCode::InvalidData, "Unsupported version: " + std::to_string(version) +
+                                              ", expected " + std::to_string(kVersionV0));
     }
     ptr += 4;
 
     std::uint32_t flags = ReadU32LE(ptr);
     if (flags != 0) {
-        return duct::Result<TextureResource>::Err(
-            duct::ErrorCode::InvalidData, "Non-zero flags: " + std::to_string(flags));
+        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
+                                                  "Non-zero flags: " + std::to_string(flags));
     }
     ptr += 4;
 
@@ -239,38 +257,38 @@ auto duct::resource::ResourceTraits<duct::resource::TextureResource>::LoadFromBy
     std::uint32_t formatValue = ReadU32LE(ptr);
     auto format = TextureFormatFromValue(formatValue);
     if (format == TextureFormat::Unknown) {
-        return duct::Result<TextureResource>::Err(
-            duct::ErrorCode::InvalidData,
-            "Unsupported texture format value: " + std::to_string(formatValue));
+        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
+                                                  "Unsupported texture format value: " +
+                                                      std::to_string(formatValue));
     }
     ptr += 4;
 
     std::uint32_t reserved = ReadU32LE(ptr);
     if (reserved != 0) {
-        return duct::Result<TextureResource>::Err(
-            duct::ErrorCode::InvalidData, "Non-zero reserved: " + std::to_string(reserved));
+        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
+                                                  "Non-zero reserved: " + std::to_string(reserved));
     }
     ptr += 4;
 
-    const auto pixelCount = CheckedMul(static_cast<std::size_t>(width),
-                                       static_cast<std::size_t>(height));
+    const auto pixelCount =
+        CheckedMul(static_cast<std::size_t>(width), static_cast<std::size_t>(height));
     if (!pixelCount.has_value()) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
-                                                   "Texture dimensions overflow");
+                                                  "Texture dimensions overflow");
     }
     const auto bytesPerPixel = GetTextureFormatBytesPerPixel(format);
     const auto pixelDataSize = CheckedMul(*pixelCount, bytesPerPixel);
     if (!pixelDataSize.has_value()) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
-                                                   "Texture byte size overflow");
+                                                  "Texture byte size overflow");
     }
 
     std::size_t expectedSize = kHeaderSize + *pixelDataSize;
     if (data.size() != expectedSize) {
         return duct::Result<TextureResource>::Err(
-            duct::ErrorCode::InvalidData,
-            "Size mismatch: have " + std::to_string(data.size()) + " bytes, expected " +
-                std::to_string(expectedSize) + " bytes");
+            duct::ErrorCode::InvalidData, "Size mismatch: have " + std::to_string(data.size()) +
+                                              " bytes, expected " + std::to_string(expectedSize) +
+                                              " bytes");
     }
 
     std::vector<std::byte> pixels(ptr, ptr + *pixelDataSize);

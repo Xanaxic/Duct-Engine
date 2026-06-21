@@ -39,6 +39,26 @@ TEST(TextureResource, TextureSRGB) {
     EXPECT_TRUE(tex.GetByteSize() == 64);
 }
 
+TEST(TextureResource, R16G16B16A16SFloatBytesPerPixel) {
+    std::vector<std::byte> pixels(32, std::byte{0x00}); // 2x2 * 8 = 32
+    duct::resource::TextureResource tex(2, 2, duct::resource::TextureFormat::R16G16B16A16_SFloat,
+                                        std::move(pixels));
+
+    EXPECT_TRUE(tex.GetFormat() == duct::resource::TextureFormat::R16G16B16A16_SFloat);
+    EXPECT_TRUE(tex.GetBytesPerPixel() == 8);
+    EXPECT_TRUE(tex.GetByteSize() == 32);
+}
+
+TEST(TextureResource, R16G16SFloatBytesPerPixel) {
+    std::vector<std::byte> pixels(16, std::byte{0x00}); // 2x2 * 4 = 16
+    duct::resource::TextureResource tex(2, 2, duct::resource::TextureFormat::R16G16_SFloat,
+                                        std::move(pixels));
+
+    EXPECT_TRUE(tex.GetFormat() == duct::resource::TextureFormat::R16G16_SFloat);
+    EXPECT_TRUE(tex.GetBytesPerPixel() == 4);
+    EXPECT_TRUE(tex.GetByteSize() == 16);
+}
+
 TEST(TextureResource, TextureLoadFromBytesError) {
     std::byte dummy[1] = {};
     auto result =

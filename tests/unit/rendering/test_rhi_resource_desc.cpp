@@ -113,16 +113,47 @@ TEST(RhiResourceDesc, Texture3DNotYetImplemented) {
                 std::string_view::npos);
 }
 
-TEST(RhiResourceDesc, TextureCubeNotYetImplemented) {
+TEST(RhiResourceDesc, TextureCubeDescIsValid) {
+    const duct::rhi::TextureDesc desc{
+        .width = 64,
+        .height = 64,
+        .depth = 1,
+        .mipLevels = 6,
+        .arrayLayers = 6,
+        .format = duct::rhi::Format::R16G16B16A16_SFloat,
+        .dimension = duct::rhi::TextureDimension::TextureCube,
+        .usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst,
+        .samples = 1,
+        .debugName = "env_cubemap",
+    };
+    const auto result = duct::rhi::Validate(desc);
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
+TEST(RhiResourceDesc, TextureCubeNonSquareFails) {
     duct::rhi::TextureDesc desc{};
-    desc.width = 512;
-    desc.height = 512;
-    desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    desc.width = 64;
+    desc.height = 128;
+    desc.arrayLayers = 6;
+    desc.mipLevels = 1;
+    desc.format = duct::rhi::Format::R16G16B16A16_SFloat;
     desc.dimension = duct::rhi::TextureDimension::TextureCube;
     const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetMessage().find("TextureCube not yet implemented") !=
-                std::string_view::npos);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetMessage().find("width == height") != std::string_view::npos);
+}
+
+TEST(RhiResourceDesc, TextureCubeWrongArrayLayersFails) {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 64;
+    desc.height = 64;
+    desc.arrayLayers = 1;
+    desc.mipLevels = 1;
+    desc.format = duct::rhi::Format::R16G16B16A16_SFloat;
+    desc.dimension = duct::rhi::TextureDimension::TextureCube;
+    const auto result = duct::rhi::Validate(desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetMessage().find("arrayLayers == 6") != std::string_view::npos);
 }
 
 TEST(RhiResourceDesc, Texture2DDepthGreaterThanOneFails) {
@@ -162,6 +193,38 @@ TEST(RhiResourceDesc, HdrSceneColorTextureDescIsValid) {
     };
     const auto result = duct::rhi::Validate(desc);
     EXPECT_TRUE(result.IsOk());
+}
+
+TEST(RhiResourceDesc, R16G16SFloatTextureDescIsValid) {
+    const duct::rhi::TextureDesc desc{
+        .width = 256,
+        .height = 256,
+        .depth = 1,
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .format = duct::rhi::Format::R16G16_SFloat,
+        .dimension = duct::rhi::TextureDimension::Texture2D,
+        .usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst,
+        .samples = 1,
+        .debugName = "brdf_lut",
+    };
+    const auto result = duct::rhi::Validate(desc);
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
+TEST(RhiResourceDesc, TextureMipLevelsBeyondExtentFails) {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 4;
+    desc.height = 4;
+    desc.depth = 1;
+    desc.mipLevels = 4;
+    desc.arrayLayers = 1;
+    desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    desc.dimension = duct::rhi::TextureDimension::Texture2D;
+
+    const auto result = duct::rhi::Validate(desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.GetMessage().find("mipLevels") != std::string_view::npos);
 }
 
 // --- Depth TextureDesc validation tests ---
@@ -362,6 +425,42 @@ TEST(RhiResourceDesc, BufferTextureCopyRegionUnalignedOffsetFails) {
     const auto result = duct::rhi::Validate(region);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError() == duct::ErrorCode::InvalidData);
+}
+
+TEST(RhiResourceDesc, CopyRegionWithMipAndArrayLayerIsValid) {
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.bufferOffset = 0;
+    region.bufferRowLength = 0;
+    region.subresource.mipLevel = 2;
+    region.subresource.arrayLayer = 4;
+    region.width = 16;
+    region.height = 16;
+    region.depth = 1;
+
+    const auto result = duct::rhi::Validate(region);
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
+TEST(RhiResourceDesc, CopyRegionWithExplicitRowLengthIsValid) {
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.bufferRowLength = 64;
+    region.width = 16;
+    region.height = 16;
+    region.depth = 1;
+
+    const auto result = duct::rhi::Validate(region);
+    EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
+TEST(RhiResourceDesc, CopyRegionRowLengthSmallerThanWidthFails) {
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.bufferRowLength = 8;
+    region.width = 16;
+    region.height = 16;
+    region.depth = 1;
+
+    const auto result = duct::rhi::Validate(region);
+    EXPECT_TRUE(result.IsErr());
 }
 
 } // namespace

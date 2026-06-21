@@ -16,8 +16,8 @@
 #include "engine/platform/vulkan_surface.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
-#include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -455,6 +455,7 @@ auto RunTexturedQuadIntegration() -> int {
     uploadReq.dst = textureHandle;
     uploadReq.width = kTexWidth;
     uploadReq.height = kTexHeight;
+    uploadReq.format = duct::rhi::Format::R8G8B8A8_UNorm;
     uploadReq.data = {checkerData, sizeof(checkerData)};
 
     auto uploadResult = bridge->UploadTexture2D(uploadReq);
@@ -956,6 +957,7 @@ auto RunGpuRetirementIntegration() -> int {
     uploadReq.dst = textureA;
     uploadReq.width = kTexWidth;
     uploadReq.height = kTexHeight;
+    uploadReq.format = duct::rhi::Format::R8G8B8A8_UNorm;
     uploadReq.data = {checkerData, sizeof(checkerData)};
     auto uploadResult = bridge->UploadTexture2D(uploadReq);
     if (uploadResult.IsErr()) {

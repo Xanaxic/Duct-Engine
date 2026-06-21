@@ -20,6 +20,7 @@ enum class Format : std::uint32_t {
     B8G8R8A8_SRGB,
     R8G8B8A8_SRGB,
     R16G16B16A16_SFloat,
+    R16G16_SFloat,
     D32_SFloat,
     D16_UNorm,
 };

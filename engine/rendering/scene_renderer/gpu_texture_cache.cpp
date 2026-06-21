@@ -61,6 +61,12 @@ auto GpuTextureCache::GetOrUpload(resource::ResourceHandle<resource::TextureReso
     case resource::TextureFormat::R8G8B8A8_SRGB:
         rhiFormat = rhi::Format::R8G8B8A8_SRGB;
         break;
+    case resource::TextureFormat::R16G16B16A16_SFloat:
+        rhiFormat = rhi::Format::R16G16B16A16_SFloat;
+        break;
+    case resource::TextureFormat::R16G16_SFloat:
+        rhiFormat = rhi::Format::R16G16_SFloat;
+        break;
     case resource::TextureFormat::Unknown:
         return Result<std::reference_wrapper<const GpuTextureEntry>>::Err(
             ErrorCode::InvalidData, "GpuTextureCache: unsupported TextureFormat::Unknown");
@@ -90,6 +96,7 @@ auto GpuTextureCache::GetOrUpload(resource::ResourceHandle<resource::TextureReso
     uploadReq.dst = texHandle;
     uploadReq.width = texture.GetWidth();
     uploadReq.height = texture.GetHeight();
+    uploadReq.format = rhiFormat;
     uploadReq.data = texture.GetData();
 
     auto uploadResult = bridge_->UploadTexture2D(uploadReq);
@@ -232,6 +239,7 @@ auto GpuTextureCache::EnsureFallbackEntry(MaterialFallbackTexture kind) -> Resul
     uploadReq.dst = fallbackEntry.texture;
     uploadReq.width = fallbackTex.GetWidth();
     uploadReq.height = fallbackTex.GetHeight();
+    uploadReq.format = rhi::Format::R8G8B8A8_UNorm;
     uploadReq.data = fallbackTex.GetData();
 
     auto uploadResult = bridge_->UploadTexture2D(uploadReq);
