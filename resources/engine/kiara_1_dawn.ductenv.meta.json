@@ -1,9 +1,9 @@
 {
   "tool": "generate_ductenv_from_hdr.py",
   "baker_version": "ductenv-cpu-ibl-v2",
-  "input": "build\\tmp-demo\\polyhaven\\kiara_1_dawn_1k.hdr",
+  "input": "build/tmp-demo/polyhaven/kiara_1_dawn_1k.hdr",
   "input_sha256": "ee70fb8c8fb3e34566802191d83b299e179ecc392b97639e6c750f66e161c8e2",
-  "output": "resources\\engine\\kiara_1_dawn.ductenv",
+  "output": "resources/engine/kiara_1_dawn.ductenv",
   "output_sha256": "e36d634da521f2aae0c6ab896dbfc4e8d0e0e9877707db36d9316de8d196646e",
   "format": {
     "magic": "DENV",

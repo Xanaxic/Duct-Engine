@@ -144,6 +144,8 @@ def test_metadata_records_baker_version_and_hash(tmp_path):
 
     data = json.loads(metadata.read_text(encoding="utf-8"))
     assert data["baker_version"] == generator.BAKER_VERSION
+    assert "\\" not in data["input"]
+    assert "\\" not in data["output"]
     assert data["parameters"]["prefilter_samples"] == 32
     assert len(data["input_sha256"]) == 64
     assert len(data["output_sha256"]) == 64

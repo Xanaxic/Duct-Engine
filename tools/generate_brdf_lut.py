@@ -112,12 +112,17 @@ def write_ducttexture(output: Path, size: int, pixels: bytes) -> None:
     output.write_bytes(header + pixels)
 
 
+def _metadata_path(path: Path) -> str:
+    # Sidecars are checked on Linux even when generated on Windows.
+    return path.as_posix()
+
+
 def write_metadata(output: Path, metadata_output: Path, size: int, sample_count: int) -> None:
     metadata_output.parent.mkdir(parents=True, exist_ok=True)
     metadata = {
         "tool": "generate_brdf_lut.py",
         "tool_version": TOOL_VERSION,
-        "output": str(output),
+        "output": _metadata_path(output),
         "output_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
         "format": {
             "magic": "DTEX",

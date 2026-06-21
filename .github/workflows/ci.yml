@@ -60,7 +60,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            ninja-build gcc g++ clang glslang-tools spirv-tools \
+            ninja-build gcc g++ clang python3-pytest glslang-tools spirv-tools \
             libvulkan-dev \
             libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
             libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
@@ -97,7 +97,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            ninja-build gcc g++ clang glslang-tools spirv-tools \
+            ninja-build gcc g++ clang python3-pytest glslang-tools spirv-tools \
             libvulkan-dev \
             libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
             libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \
@@ -131,7 +131,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            ninja-build gcc g++ clang glslang-tools spirv-tools \
+            ninja-build gcc g++ clang python3-pytest glslang-tools spirv-tools \
             libvulkan-dev \
             libx11-dev libxrandr-dev libwayland-dev libxkbcommon-dev \
             libxcursor-dev libxft-dev libxfixes-dev libxi-dev libxinerama-dev \

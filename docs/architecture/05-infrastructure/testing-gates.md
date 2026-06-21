@@ -38,6 +38,7 @@ GitHub Actions currently runs on Ubuntu only:
 | TSan | `.github/workflows/ci.yml`, `CMakePresets.json` | required CI gate running `linux-clang-tsan` with unit + non-GPU integration tests |
 | Include boundaries | `tools/check_include_boundaries.py` | CI failure on invalid include direction |
 | Unit tests | `.github/workflows/ci.yml` | `ctest -L unit --output-on-failure` |
+| Python tools/resource artifact tests | `tests/CMakeLists.txt`, `tools/tests` | `duct_py_tools_tests` is registered with CTest labels `unit;tools`, so the existing unit CTest gate validates generator behavior and checked-in engine resource metadata |
 | Non-GPU integration | `.github/workflows/ci.yml` | `ctest -L integration -LE "gpu|window|vulkan" --output-on-failure` |
 
 CI does not currently run Windows MSVC, Windows clang-cl, GPU/window tests, benchmarks, golden image
@@ -158,7 +159,7 @@ Benchmark output alone must not be used as a merge gate.
 | Core/Platform/Resource/ECS source change | Windows local configure/build/ctest or equivalent CI/Linux gate, plus targeted tests |
 | Rendering RHI/Vulkan/GPU upload change | targeted rendering unit tests, non-GPU integration, and GPU preset when hardware is available |
 | Serialization/persistent format change | unit tests for binary reader/writer/schema evolution plus explicit migration/version review |
-| Asset importer/tooling change | unit tools tests plus relevant integration tools tests |
+| Asset importer/tooling or checked-in resource metadata change | `python -m pytest tools/tests -q` locally, plus the CTest-registered `duct_py_tools_tests` gate in default unit suites |
 | Public module dependency change | `archmap check`, include-boundary check, CMake configure/build |
 
 ## Anti-Shortcut Rules

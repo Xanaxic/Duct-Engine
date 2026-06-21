@@ -1,7 +1,7 @@
 import hashlib
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -14,10 +14,29 @@ def _read_cpp_constant(path: Path, name: str) -> int:
     return int(match.group(1))
 
 
+def _repo_relative_posix_path(metadata_path: Path, value: object, field_name: str) -> Path:
+    assert isinstance(value, str) and value, f"{metadata_path}: {field_name} must be set"
+    assert "\\" not in value, f"{metadata_path}: {field_name} must use POSIX separators"
+
+    relative_path = PurePosixPath(value)
+    assert not relative_path.is_absolute(), f"{metadata_path}: {field_name} must be repo-relative"
+    assert not PureWindowsPath(value).is_absolute(), (
+        f"{metadata_path}: {field_name} must not use an absolute Windows path"
+    )
+    assert ".." not in relative_path.parts, f"{metadata_path}: {field_name} must not escape repo"
+    return REPO_ROOT.joinpath(*relative_path.parts)
+
+
 def _resource_output_path(metadata_path: Path, metadata: dict) -> Path:
-    output = metadata.get("output")
-    assert isinstance(output, str) and output
-    return REPO_ROOT / Path(output)
+    return _repo_relative_posix_path(metadata_path, metadata.get("output"), "output")
+
+
+def test_engine_resource_sidecar_file_paths_are_repo_relative_posix():
+    for metadata_path in sorted((REPO_ROOT / "resources" / "engine").glob("*.meta.json")):
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        for field_name in ("input", "output"):
+            if field_name in metadata:
+                _repo_relative_posix_path(metadata_path, metadata.get(field_name), field_name)
 
 
 def test_engine_resource_sidecar_hashes_match_checked_in_binaries():

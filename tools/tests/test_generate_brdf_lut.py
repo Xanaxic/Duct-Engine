@@ -69,5 +69,6 @@ def test_metadata_records_hash_and_generation_parameters(tmp_path):
 
     data = json.loads(metadata.read_text(encoding="utf-8"))
     assert data["tool_version"] == generator.TOOL_VERSION
+    assert "\\" not in data["output"]
     assert data["parameters"]["samples"] == 8
     assert len(data["output_sha256"]) == 64

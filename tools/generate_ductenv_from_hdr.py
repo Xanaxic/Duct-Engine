@@ -505,6 +505,11 @@ def write_ductenv(
     output.write_bytes(header + env_pixels + irradiance_pixels + prefilter_pixels)
 
 
+def _metadata_path(path: Path) -> str:
+    # Sidecars are checked on Linux even when generated on Windows.
+    return path.as_posix()
+
+
 def write_metadata(
     output: Path,
     metadata_output: Path,
@@ -525,9 +530,9 @@ def write_metadata(
     metadata = {
         "tool": "generate_ductenv_from_hdr.py",
         "baker_version": BAKER_VERSION,
-        "input": str(input_path),
+        "input": _metadata_path(input_path),
         "input_sha256": hashlib.sha256(input_bytes).hexdigest(),
-        "output": str(output),
+        "output": _metadata_path(output),
         "output_sha256": hashlib.sha256(output_bytes).hexdigest(),
         "format": {
             "magic": "DENV",
