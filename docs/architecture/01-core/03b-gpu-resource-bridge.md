@@ -45,7 +45,7 @@ Current `engine/rendering/gpu_bridge/` scope:
 | Target | `duct_gpu_bridge`, depends on `duct_core` and `duct_rhi`. |
 | Owner | Created from an `RHIDevice&`; bridge does not own the device. |
 | Buffer upload | `UploadBuffer` supports CPU-visible write and GPU-only staging/copy paths. |
-| Texture upload | `UploadTexture2D` supports staging buffer plus RHI copy to texture. |
+| Texture upload | `UploadTexture2D` supports explicit-format, tightly packed staging uploads for RGBA8/RGBA16F/R16G16F texture subresources; padded `rowPitch` is rejected until `bufferRowLength` plumbing is owned end to end. |
 | Error policy | Invalid device/resource/data/copy failures return `Result<T>`/`Result<void>` errors. |
 | Layer boundary | No dependency on Resource, Scene, ECS, importer, JSON, or Vulkan-native app code. |
 

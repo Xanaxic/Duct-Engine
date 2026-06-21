@@ -130,8 +130,11 @@ standards:
         - `GPU_TO_CPU`：用于回读数据（如截图、计算结果）。
 - **RHITexture 详细参数**：
     - `Format`：`R8G8B8A8_UNORM`, `R16G16B16A16_SFLOAT`, `D32_SFLOAT` 等。
-    - 当前代码契约包含 `R16G16B16A16_SFloat`，用于 HDR SceneColor 等中间渲染目标。
+    - 当前代码契约包含 `R16G16B16A16_SFloat` 和 `R16G16_SFloat`，分别用于 HDR
+      SceneColor / environment map 数据与 BRDF LUT 等半精度纹理数据。
     - `Type`：`TYPE_1D`, `TYPE_2D`, `TYPE_3D`, `TYPE_CUBE`, `TYPE_2D_ARRAY`。
+    - 当前 Vulkan resource path 支持 `Texture2D` 与 `TextureCube`；Cube 必须
+      `width == height`、`depth == 1`、`arrayLayers == 6`，且 mip 数不能超过资源尺寸可表示范围。
     - `Samples`：支持 MSAA (1x, 2x, 4x, 8x)。
     - `InitialData`：支持在创建时传入数据指针，RHI 内部自动处理 Staging 和 Copy。
 
@@ -210,6 +213,9 @@ standards:
       `supportsCombinedImageSampler = false`。D1 root-signature/PSO proof 中的 descriptor
       table 映射仍是 backend-private 证明，不是 public resource/bind path capability。
     - Vulkan upload/copy path 当前仍是 graphics queue 上的 immediate synchronous copy；
+      `CopyBufferToTexture` 支持显式 mip/array layer、tight 或 `bufferRowLength` 描述的
+      buffer-to-image copy region，并按目标格式验证源数据范围；当前支持的 upload/copy
+      格式范围为 RGBA8、RGBA16F 与 R16G16F。
       因 public RHI 未暴露 dedicated copy queue 调度/提交接口，`supportsDedicatedCopyQueue`
       必须保持 `false`，即使物理设备存在 dedicated transfer queue。
     - `ShaderModuleDesc` 包含 `format`、`bytecode`、`entryPoint` 和 debug name。Vulkan backend 只接受 `ShaderBytecodeFormat::Spirv`；`ShaderBytecodeFormat::Dxil` 是 D3D12 backend 的显式未来输入。

@@ -1,15 +1,16 @@
 # Duct Engine
 
-> **项目状态**：早期引擎地基阶段，但已不是空壳。核心 runtime（Core、Platform、RHI/Vulkan、
+> **项目状态**：早期引擎地基阶段，但已不是空壳。核心 runtime（Core、Platform、RHI/Vulkan +
+> D3D12 clear-present slice、
 > ECS、Serialization、Scene、Resource、Scene Renderer、Application）已有真实实现；Editor v0
 > 已能运行 DockSpace + Viewport + Hierarchy/Inspector 写回 + project-mode 默认场景保存；
 > SimulationDomain、Project manifest seam、Networking N0+N1 地基和 N2 replication pilot 已落地。
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
-Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 23 个 `engine/` 静态库 target、
+Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 25 个 `engine/` 静态库 target、
 3 个可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）、Application 游戏循环、
-Vulkan/SDL3 runtime、场景渲染、资源/序列化、SimulationDomain、Project manifest、编辑器 v0
-和网络/复制地基。当前真实/计划边界以
+Vulkan/SDL3 runtime、D3D12 clear-present slice、场景渲染、资源/序列化、SimulationDomain、
+Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边界以
 [docs/architecture/CODEBASE_REALITY.md](docs/architecture/CODEBASE_REALITY.md) 为准。
 
 ## 当前状态
@@ -22,9 +23,12 @@ Vulkan/SDL3 runtime、场景渲染、资源/序列化、SimulationDomain、Proje
   - `duct_platform`：SDL3 window、event、input、timer 抽象。
   - `duct_jobs`：enkiTS-backed JobSystem、job counters、`ParallelFor`、main-thread pinned jobs、显式 shutdown。
 - ✅ Rendering / Resource
-  - `duct_rhi` + `duct_rhi_vulkan`：Vulkan 1.3 backend、swapchain、command list、pipeline、descriptor、buffer/texture、Sync2。
+  - `duct_rhi` / `duct_rhi_dispatch` + `duct_rhi_vulkan` / `duct_rhi_d3d12`：Vulkan 1.3
+    backend、swapchain、command list、pipeline、descriptor、buffer/texture、Texture2D/TextureCube、
+    Sync2；D3D12 当前是 clear-present slice，resource/draw path 仍显式返回 unsupported。
   - `duct_frame_graph`：v0 pass 注册、依赖校验、顺序执行。
-  - `duct_gpu_bridge` / `duct_gpu_upload`：CPU resource 到 GPU resource 的 v0 bridge/upload。
+  - `duct_gpu_bridge` / `duct_gpu_upload`：CPU resource 到 GPU resource 的 v0 bridge/upload；
+    texture upload 使用显式 RHI format，当前支持 tightly packed RGBA8/RGBA16F/R16G16F。
   - `duct_scene_renderer`：ECS draw collection、PBR light v0、GPU mesh/texture/material cache、CPU frustum culling。
   - `duct_postprocess`：Reinhard tonemap pass。
 - ✅ ECS / Serialization / Scene
@@ -32,7 +36,8 @@ Vulkan/SDL3 runtime、场景渲染、资源/序列化、SimulationDomain、Proje
     fixed-step `SimulationDomain`。
   - `duct_serialization`：Binary format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持。
   - `duct_scene`：SceneWorld、Transform/Hierarchy/Name/Tag、SceneSerializer v4、SceneEntityId 双向 remap。
-  - `duct_resource`：AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue。
+  - `duct_resource`：AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue；
+    `.ducttexture` CPU-side format 覆盖 RGBA8、RGBA16F、R16G16F。
   - `duct_camera`：CameraComponent、ProjectionType enum reflection、CameraSystem。
 - ✅ Editor v0
   - `duct_editor_app` 装配 `EditorRenderPath`。
@@ -57,6 +62,8 @@ Vulkan/SDL3 runtime、场景渲染、资源/序列化、SimulationDomain、Proje
 - ⚪ Project manager UI、模板、最近项目列表、运行时切换项目、per-project registry 隔离。
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
+- ⚪ Skybox / IBL 环境光照（SP-B/C）：HDR/cube texture foundation 已有，尚未接可见天空盒 pass、
+  环境 bind group、BRDF LUT 资产和 scene shader IBL 分支。
 - ⚪ Frame Graph 图编译器（自动 barrier、资源 aliasing、pass 剔除）。
 - ⚪ Bindless 描述符、GPU memory/residency、staging ring。
 - ⚪ VFX / 粒子系统、terrain、PCG、weather、AI navigation。
@@ -91,8 +98,11 @@ Vulkan/SDL3 runtime、场景渲染、资源/序列化、SimulationDomain、Proje
 
 ### 已知限制
 
-- GPU/window 集成测试（`duct_test_vulkan_clear`、`duct_test_triangle_frame_graph`、`duct_test_textured_quad`）需要 Vulkan GPU + 显示环境。默认 `DISABLED`，需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。CI 不运行 GPU 测试。
-- 所有 GPU 集成测试已改为 RHI-only（不再 include Vulkan backend）。
+- GPU/window 集成测试（Vulkan clear / triangle / textured quad / cube texture / real model，
+  以及 D3D12 clear / unsupported resource gates）需要本机 GPU + 显示环境。默认 `DISABLED`，
+  需通过 CMake 选项 `DUCT_ENABLE_GPU_TESTS=ON` 或 `debug-vcpkg-gpu` preset 启用。
+  CI 不运行 GPU 测试。
+- GPU 集成测试通过 public RHI/dispatch 入口验证后端行为；backend-private 单元测试仍可直接链接具体后端 target。
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
@@ -220,6 +230,12 @@ docs/          架构与实施文档
 
 ## 下一步
 
-当前下一阶段重点不是扩大表面功能，而是继续硬化承重 seam：physics/gameplay systems 接入
-`SimulationDomain`、Editor Undo/Redo 与多场景保存模型、Project manager UI、Replication 的 delta/spawn/session
-扩展、Frame Graph 编译器、异步资源和 GPU memory/descriptor scaling。活跃计划见 [docs/plans/](docs/plans/)。
+当前下一阶段有两条并行主线：
+
+1. 渲染演进：在已落地的 SP-BC foundation 上继续推进 SP-B/SP-C，把 HDR environment resource、
+   天空盒 pass、IBL set=2、BRDF LUT 和 scene shader 环境光照接通；D3D12 resource/draw parity 仍是后续独立 batch。
+2. 承重 seam 硬化：physics/gameplay systems 接入 `SimulationDomain`、Editor Undo/Redo 与多场景保存模型、
+   Project manager UI、Replication 的 delta/spawn/session 扩展、Frame Graph 编译器、异步资源和
+   GPU memory/descriptor scaling。
+
+活跃计划见 [docs/plans/](docs/plans/)。

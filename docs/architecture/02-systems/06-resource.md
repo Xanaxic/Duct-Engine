@@ -55,7 +55,9 @@ standards:
 | Load request | `ResourceLoadRequest`、`LoadResourceNow<T>()`、`ResourceLoadQueue`/load-plan v0。 |
 | Tool boundary | `duct_asset_manifest_io`、`duct_asset_database`、`duct_asset_importer` 不属于 shipping runtime dependency。 |
 
-当前 `.ductmesh`、`.ductmaterial`、`.ducttexture` 是已实现的 dev/runtime resource formats。
+当前 `.ductmesh`、`.ductmaterial`、`.ducttexture` 是已实现的 dev/runtime resource formats；
+`.ducttexture` 当前记录 CPU-side `TextureResource` 数据，格式范围包含
+`R8G8B8A8_UNorm`、`R16G16B16A16_SFloat` 和 `R16G16_SFloat`。
 `AssetManifest` 是 import 输出清单，不是项目资产数据库，也不是最终 pack/bundle manifest。
 
 ## Runtime/Tooling Boundary
