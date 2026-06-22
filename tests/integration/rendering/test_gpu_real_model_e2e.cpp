@@ -63,7 +63,9 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/scene/transform_dirty_test_helpers.h"
+#include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_importer/mesh_import.h"
@@ -104,24 +106,6 @@
 
 #include <SDL3/SDL.h>
 
-#include <vulkan/vulkan.h>
-
-#ifdef DUCT_PLATFORM_WINDOWS
-#define VK_USE_PLATFORM_WIN32
-
-#include <windows.h>
-#undef GetMessage
-#undef CreateWindow
-#endif
-
-#ifdef _WIN32
-
-#include <process.h>
-#else
-
-#include <unistd.h>
-#endif
-
 #ifndef DUCT_GLTF_SAMPLE_ASSETS_DIR
 #define DUCT_GLTF_SAMPLE_ASSETS_DIR ""
 #endif
@@ -139,113 +123,6 @@ namespace {
 using duct::ErrorCode;
 using duct::resource::MeshResource;
 
-// ── Vulkan loader / GPU probe (mirrors test_scene_renderer_e2e) ─────
-
-using PFN_vkCreateInstance_Proxy = VkResult(VKAPI_PTR*)(const VkInstanceCreateInfo*,
-                                                        const VkAllocationCallbacks*, VkInstance*);
-using PFN_vkDestroyInstance_Proxy = void(VKAPI_PTR*)(VkInstance, const VkAllocationCallbacks*);
-using PFN_vkEnumeratePhysicalDevices_Proxy = VkResult(VKAPI_PTR*)(VkInstance, std::uint32_t*,
-                                                                  VkPhysicalDevice*);
-
-struct VulkanLoader {
-    VulkanLoader() = default;
-    ~VulkanLoader() {
-        if (module_ != nullptr) {
-#ifdef DUCT_PLATFORM_WINDOWS
-            FreeLibrary(static_cast<HMODULE>(module_));
-#endif
-            module_ = nullptr;
-        }
-    }
-
-    VulkanLoader(const VulkanLoader&) = delete;
-    auto operator=(const VulkanLoader&) -> VulkanLoader& = delete;
-
-    [[nodiscard]] bool Load() {
-#ifdef DUCT_PLATFORM_WINDOWS
-        module_ = static_cast<void*>(LoadLibraryA("vulkan-1.dll"));
-        if (module_ == nullptr) {
-            return false;
-        }
-
-        auto getProc = [this](const char* name) -> void* {
-            return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module_), name));
-        };
-        createInstance_ = reinterpret_cast<PFN_vkCreateInstance_Proxy>(getProc("vkCreateInstance"));
-        destroyInstance_ =
-            reinterpret_cast<PFN_vkDestroyInstance_Proxy>(getProc("vkDestroyInstance"));
-        enumeratePhysicalDevices_ = reinterpret_cast<PFN_vkEnumeratePhysicalDevices_Proxy>(
-            getProc("vkEnumeratePhysicalDevices"));
-        return createInstance_ != nullptr && destroyInstance_ != nullptr &&
-               enumeratePhysicalDevices_ != nullptr;
-#else
-        createInstance_ = &vkCreateInstance;
-        destroyInstance_ = &vkDestroyInstance;
-        enumeratePhysicalDevices_ = &vkEnumeratePhysicalDevices;
-        return true;
-#endif
-    }
-
-    void* module_ = nullptr;
-    PFN_vkCreateInstance_Proxy createInstance_ = nullptr;
-    PFN_vkDestroyInstance_Proxy destroyInstance_ = nullptr;
-    PFN_vkEnumeratePhysicalDevices_Proxy enumeratePhysicalDevices_ = nullptr;
-};
-
-#ifdef DUCT_PLATFORM_WINDOWS
-VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn, const VkInstanceCreateInfo* createInfo,
-                            VkInstance* instance) {
-    __try {
-        return fn(createInfo, nullptr, instance);
-    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
-                                                                 : EXCEPTION_CONTINUE_SEARCH) {
-        return static_cast<VkResult>(0x7FFFFFFF);
-    }
-}
-
-LONG WINAPI VulkanCrashHandler(EXCEPTION_POINTERS*) {
-    std::fprintf(stderr, "[FAIL] Real-model E2E test crashed.\n");
-    std::fflush(stderr);
-    std::exit(1);
-}
-#endif
-
-[[nodiscard]] bool HasVulkanCapableGPU() {
-    VulkanLoader loader;
-    if (!loader.Load()) {
-        std::printf("[INFO] Vulkan loader unavailable.\n");
-        return false;
-    }
-
-    VkApplicationInfo appInfo{};
-    appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    appInfo.pApplicationName = "Duct Test - Real Model E2E GPU Probe";
-    appInfo.apiVersion = VK_API_VERSION_1_3;
-
-    VkInstanceCreateInfo createInfo{};
-    createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-    createInfo.pApplicationInfo = &appInfo;
-
-    VkInstance instance = VK_NULL_HANDLE;
-#ifdef DUCT_PLATFORM_WINDOWS
-    const VkResult instanceResult =
-        SafeCreateInstance(loader.createInstance_, &createInfo, &instance);
-    if (instanceResult == static_cast<VkResult>(0x7FFFFFFF)) {
-        return false;
-    }
-#else
-    const VkResult instanceResult = loader.createInstance_(&createInfo, nullptr, &instance);
-#endif
-    if (instanceResult != VK_SUCCESS) {
-        return false;
-    }
-
-    std::uint32_t deviceCount = 0;
-    const VkResult enumResult = loader.enumeratePhysicalDevices_(instance, &deviceCount, nullptr);
-    loader.destroyInstance_(instance, nullptr);
-    return enumResult == VK_SUCCESS && deviceCount > 0;
-}
-
 // ── Error printing helpers ─────────────────────────────────────────
 
 void PrintError(std::string_view step, ErrorCode code, std::string_view message) {
@@ -260,32 +137,6 @@ template <typename T> void PrintResultError(std::string_view step, const duct::R
 
 [[maybe_unused]] void PrintResultError(std::string_view step, const duct::Result<void>& result) {
     PrintError(step, result.GetError(), result.GetMessage());
-}
-
-// ── Temp dir / VFS helpers ─────────────────────────────────────────
-
-auto GetProcessIdForTempDir() -> int {
-#ifdef _WIN32
-    return _getpid();
-#else
-    return getpid();
-#endif
-}
-
-auto CreateTempDir() -> std::filesystem::path {
-    static std::uint32_t counter = 0;
-    auto dir = std::filesystem::temp_directory_path() /
-               ("duct_test_gpu_real_model_e2e_" + std::to_string(GetProcessIdForTempDir()) + "_" +
-                std::to_string(counter++));
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
-
-void RemoveTempDir(const std::filesystem::path& dir) {
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
 }
 
 void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {
@@ -1921,14 +1772,16 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
 void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
                              duct::gpu::GPUResourceBridge& bridge,
                              const std::filesystem::path& modelPath) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("gpu_real_model_e2e");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetMessage();
+    auto tempDir = std::move(tempDirResult).Unwrap();
     auto sourceBytesResult = ReadBinaryFileBytes(modelPath);
     ASSERT_TRUE(sourceBytesResult.IsOk()) << sourceBytesResult.GetMessage();
     auto sourceBytes = std::move(sourceBytesResult).Unwrap();
     const auto sourceContentHash =
         duct::core::Sha256(std::span<const std::byte>{sourceBytes.data(), sourceBytes.size()});
 
-    const auto sourcePath = tempDir / "DamagedHelmet.glb";
+    const auto sourcePath = tempDir.Path() / "DamagedHelmet.glb";
     WriteBinaryFile(sourcePath, sourceBytes);
 
     std::printf("[TEST] Importing real model: %s\n", sourcePath.string().c_str());
@@ -1953,13 +1806,13 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
 
     // 2. Build the importer outputs exactly as the CLI does: mesh sidecar, texture/material
     // sidecars, then an asset manifest that runtime resource resolution can mount.
-    const auto meshOutputPath = tempDir / "damaged_helmet.ductmesh";
+    const auto meshOutputPath = tempDir.Path() / "damaged_helmet.ductmesh";
 
     auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
     ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
     WriteBinaryFile(meshOutputPath, std::move(writeResult).Unwrap());
 
-    auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir);
+    auto assetDatabaseResult = duct::asset_database::CreateAssetDatabase(tempDir.Path());
     ASSERT_TRUE(assetDatabaseResult.IsOk()) << assetDatabaseResult.GetMessage();
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
 
@@ -2025,7 +1878,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     duct::io::VFS vfs;
     duct::io::MountDesc mount;
     mount.virtualRoot = "/sample";
-    mount.physicalRoot = tempDir;
+    mount.physicalRoot = tempDir.Path();
     auto mountResult = vfs.Mount(mount);
     ASSERT_TRUE(mountResult.IsOk()) << mountResult.GetMessage();
 
@@ -2376,18 +2229,17 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     textureCache.DestroyAll();
     meshCache.DestroyAll();
     renderResources.Destroy();
-    RemoveTempDir(tempDir);
-
-    std::printf("[PASS] Rendered and presented imported model (%zu draw command(s), %u indices)\n",
-                drawCommands.size(), drawnIndices);
+    if (!::testing::Test::HasFailure()) {
+        std::printf("[PASS] Rendered and presented imported model (%zu draw command(s), %u "
+                    "indices)\n",
+                    drawCommands.size(), drawnIndices);
+    }
 }
 
 } // namespace
 
 auto RunRealModelE2EIntegration() -> int {
-#ifdef DUCT_PLATFORM_WINDOWS
-    SetUnhandledExceptionFilter(VulkanCrashHandler);
-#endif
+    duct::tests::rendering::InstallGpuTestCrashHandler();
 
     std::printf("[INFO] test_gpu_real_model_e2e starting.\n");
 
@@ -2398,11 +2250,6 @@ auto RunRealModelE2EIntegration() -> int {
         return 0;
     }
 
-    if (!HasVulkanCapableGPU()) {
-        std::printf("[SKIP] No Vulkan-capable GPU found. Integration test skipped.\n");
-        return 0;
-    }
-
     auto logInitResult = duct::log::Init();
     if (logInitResult.IsErr()) {
         PrintResultError("log::Init", logInitResult);
@@ -2410,64 +2257,41 @@ auto RunRealModelE2EIntegration() -> int {
     }
     duct::log::SetLevel(duct::log::Level::Info);
 
-    duct::platform::PlatformInitDesc platformDesc;
-    platformDesc.appName = "Duct Test - Real Model E2E";
-    auto platformResult = duct::platform::Platform::Create(platformDesc);
-    if (platformResult.IsErr()) {
-        PrintResultError("Platform::Create", platformResult);
-        std::printf("[SKIP] Platform::Create failed (no display).\n");
+    duct::tests::rendering::GpuWindowTestContextDesc gpuDesc;
+    gpuDesc.appName = "Duct Test - Real Model E2E";
+    gpuDesc.probeAppName = "Duct Test - Real Model E2E GPU Probe";
+    gpuDesc.windowTitle = "Real Model E2E Test";
+    auto gpuSetup = duct::tests::rendering::CreateGpuWindowTestContext(gpuDesc);
+    if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);
+        std::printf("[SKIP] GPU window setup skipped.\n");
         (void)duct::log::Shutdown();
         return 0;
     }
-    auto platform = std::move(platformResult).Unwrap();
-
-    duct::platform::WindowDesc windowDesc;
-    windowDesc.title = "Real Model E2E Test";
-    windowDesc.width = 800;
-    windowDesc.height = 600;
-    windowDesc.resizable = true;
-    auto windowResult = platform.CreateWindow(windowDesc);
-    if (windowResult.IsErr()) {
-        PrintResultError("Platform::CreateWindow", windowResult);
-        std::printf("[SKIP] CreateWindow failed.\n");
-        (void)duct::log::Shutdown();
-        return 0;
-    }
-    auto window = std::move(windowResult).Unwrap();
-
-    duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.enableValidation = true;
-    rhiConfig.maxFramesInFlight = 2;
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
-    if (deviceResult.IsErr()) {
-        PrintResultError("CreateRHIDevice", deviceResult);
-        std::printf("[SKIP] CreateRHIDevice failed (no Vulkan runtime/GPU/driver).\n");
-        (void)duct::log::Shutdown();
-        return 0;
-    }
-    auto device = std::move(deviceResult).Unwrap();
-
-    if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
-        std::printf("[FAIL] RHI device backend is not Vulkan.\n");
+    if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Fail) {
+        PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);
+        std::printf("[FAIL] GPU window setup failed.\n");
         (void)duct::log::Shutdown();
         return 1;
     }
 
-    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
-    if (bridgeResult.IsErr()) {
-        PrintResultError("GPUResourceBridge::Create", bridgeResult);
-        std::printf("[FAIL] Failed to create GPUResourceBridge.\n");
-        device->WaitIdle();
+    auto& platform = *gpuSetup.context.platform;
+    auto& device = *gpuSetup.context.device;
+    auto& bridge = *gpuSetup.context.bridge;
+
+    TestRenderImportedModel(platform, device, bridge, modelPath);
+    if (::testing::Test::HasFailure()) {
+        std::printf("[FAIL] Real model E2E helper reported a test failure.\n");
+        device.WaitIdle();
+        gpuSetup.context.bridge.reset();
+        gpuSetup.context.device.reset();
         (void)duct::log::Shutdown();
         return 1;
     }
-    auto bridge = std::move(bridgeResult).Unwrap();
 
-    TestRenderImportedModel(platform, *device, *bridge, modelPath);
-
-    device->WaitIdle();
-    bridge.reset();
-    device.reset();
+    device.WaitIdle();
+    gpuSetup.context.bridge.reset();
+    gpuSetup.context.device.reset();
 
     (void)duct::log::Shutdown();
 

@@ -9,6 +9,7 @@
 //   2 + CONFIG: shader files missing or corrupt
 
 #include "engine/application/engine_context.h"
+#include "engine/application/engine_resources.h"
 #include "engine/application/scene_preview_render_path.h"
 #include "engine/camera/camera_system.h"
 #include "engine/core/error/result.h"
@@ -24,11 +25,13 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
+#include "engine/rendering/scene_renderer/render_environment.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/camera_view.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/render_visibility.h"
 #include "engine/scene/scene_world.h"
@@ -189,26 +192,8 @@ void PrintResultError(std::string_view step, const duct::Result<void>& result) {
 
 auto MountEngineResources(duct::io::VFS& vfs, duct::resource::AssetRegistry& assets)
     -> duct::Result<void> {
-    duct::io::MountDesc mountDesc;
-    mountDesc.virtualRoot = "/engine";
-    mountDesc.physicalRoot = DUCT_ENGINE_RESOURCE_DIR;
-    mountDesc.priority = 200;
-    auto mountResult = vfs.Mount(mountDesc);
-    if (mountResult.IsErr()) {
-        return duct::Result<void>::Err(mountResult.GetError(),
-                                       "Mount /engine resources: " +
-                                           std::string(mountResult.GetMessage()));
-    }
-
-    auto registerResult = assets.RegisterAsset(
-        duct::scene_renderer::kBrdfLutAssetId, duct::scene_renderer::kBrdfLutVfsPath,
-        duct::resource::ResourceTraits<duct::resource::TextureResource>::GetTypeHash());
-    if (registerResult.IsErr()) {
-        return duct::Result<void>::Err(registerResult.GetError(),
-                                       "Register BRDF LUT asset: " +
-                                           std::string(registerResult.GetMessage()));
-    }
-    return duct::Result<void>::Ok();
+    return duct::app::MountEngineResourcesAndRegisterBuiltinAssets(assets, vfs,
+                                                                   DUCT_ENGINE_RESOURCE_DIR);
 }
 
 [[nodiscard]] bool IsShaderConfigError(duct::ErrorCode code) {
@@ -294,6 +279,48 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::FrameGraphCompileP
             }
         });
     return visibleCount;
+}
+
+auto ValidateScenePreviewHasNoDefaultEnvironment(duct::ecs::World& world) -> duct::Result<void> {
+    std::uint32_t environmentComponentCount = 0;
+    std::uint32_t activeEnvironmentComponentCount = 0;
+    world.ForEachEntityWith<duct::scene::EnvironmentComponent>(
+        [&](duct::ecs::EntityHandle, const duct::scene::EnvironmentComponent& environment) {
+            ++environmentComponentCount;
+            if (environment.isActive) {
+                ++activeEnvironmentComponentCount;
+            }
+        });
+
+    if (environmentComponentCount != 0) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "scene preview bootstrap must not create EnvironmentComponent instances");
+    }
+    if (activeEnvironmentComponentCount != 0) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "scene preview bootstrap must not create active EnvironmentComponent instances");
+    }
+
+    auto environmentDataResult =
+        world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
+    if (environmentDataResult.IsErr()) {
+        return duct::Result<void>::Err(
+            environmentDataResult.GetError(),
+            "scene preview missing RenderEnvironmentData after Tick: " +
+                std::string(environmentDataResult.GetMessage()));
+    }
+
+    const auto& environmentData = environmentDataResult.Unwrap().get();
+    if (environmentData.hasEnvironment ||
+        environmentData.status != duct::scene_renderer::RenderEnvironmentStatus::NoEnvironment ||
+        environmentData.activeEnvironmentCount != 0 || !environmentData.environment.IsNull()) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "scene preview default sample must keep RenderEnvironmentData in no-environment state");
+    }
+    return duct::Result<void>::Ok();
 }
 
 auto MakeExternalCameraView() -> duct::Result<duct::scene::SceneCameraView> {
@@ -584,6 +611,16 @@ auto RunSceneRendererIntegration() -> int {
         if (visibleRenderableCount != 1) {
             std::printf("[FAIL] Scene preview expected 1 visible renderable after Tick, got %u\n",
                         visibleRenderableCount);
+            device->AbortFrame();
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+
+        auto noDefaultEnvironmentResult = ValidateScenePreviewHasNoDefaultEnvironment(world);
+        if (noDefaultEnvironmentResult.IsErr()) {
+            PrintResultError("Scene preview default environment validation",
+                             noDefaultEnvironmentResult);
             device->AbortFrame();
             scenePath.reset();
             (void)duct::log::Shutdown();

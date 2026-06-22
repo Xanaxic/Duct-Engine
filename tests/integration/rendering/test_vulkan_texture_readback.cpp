@@ -4,8 +4,9 @@
 //
 // Coverage (spec batch-rhi-texture-readback-golden-spec §7 step 6):
 //   1. RGBA8 (R8G8B8A8_UNorm) 2D, mip 0 / layer 0           — exact bytes.
-//   2. RGBA16F (R16G16B16A16_SFloat) 2D, mip 0 / layer 0    — exact bytes, raw half bit patterns.
-//   3. RGBA16F cube, non-zero face + non-zero mip           — exact bytes, proves
+//   2. BGRA8 (B8G8R8A8_UNorm) 2D, mip 0 / layer 0           — exact bytes.
+//   3. RGBA16F (R16G16B16A16_SFloat) 2D, mip 0 / layer 0    — exact bytes, raw half bit patterns.
+//   4. RGBA16F cube, non-zero face + non-zero mip           — exact bytes, proves
 //      BufferTextureCopyRegion::subresource.{arrayLayer,mipLevel} addressing on both upload and
 //      readback.
 //
@@ -56,7 +57,7 @@ struct LogScope {
 
 // Per-format bytes-per-pixel (spec §5.2). Named so the tightly-packed stride math (D6) is never a
 // magic number.
-constexpr std::size_t kRgba8BytesPerPixel = 4;   // R8G8B8A8_UNorm
+constexpr std::size_t kRgba8BytesPerPixel = 4;   // R8G8B8A8/B8G8R8A8
 constexpr std::size_t kRgba16fBytesPerPixel = 8; // R16G16B16A16_SFloat (4 components * 2 bytes)
 
 // Mip extent at a given level, matching the backend's MipExtent (max(1, base >> mip)).
@@ -286,7 +287,26 @@ TEST_F(VulkanTextureReadbackIntegration, ReadsBackDeterministicRgba8Bytes) {
                           sourcePixels, "readback_rgba8");
 }
 
-// Case 2: RGBA16F 2D, mip 0 / layer 0, exact bytes built from explicit half bit patterns.
+// Case 2: BGRA8 2D, mip 0 / layer 0, exact bytes. This locks the readback support set to the
+// same 8-bit color formats accepted by CopyBufferToTexture and the mock backend.
+TEST_F(VulkanTextureReadbackIntegration, ReadsBackDeterministicBgra8Bytes) {
+    constexpr std::uint32_t kWidth = 4;
+    constexpr std::uint32_t kHeight = 4;
+    constexpr std::size_t kImageBytes =
+        static_cast<std::size_t>(kWidth) * kRgba8BytesPerPixel * kHeight;
+
+    std::vector<std::byte> sourcePixels(kImageBytes, std::byte{0});
+    for (std::size_t i = 0; i < sourcePixels.size(); ++i) {
+        sourcePixels[i] = std::byte{static_cast<unsigned char>((i * 13u + 5u) & 0xFFu)};
+    }
+
+    RunExactBytesReadback(duct::rhi::Format::B8G8R8A8_UNorm, duct::rhi::TextureDimension::Texture2D,
+                          kWidth, kHeight, /*arrayLayers=*/1, /*mipLevels=*/1,
+                          /*targetArrayLayer=*/0, /*targetMipLevel=*/0, kRgba8BytesPerPixel,
+                          sourcePixels, "readback_bgra8");
+}
+
+// Case 3: RGBA16F 2D, mip 0 / layer 0, exact bytes built from explicit half bit patterns.
 TEST_F(VulkanTextureReadbackIntegration, ReadsBackDeterministicRgba16fBytes) {
     constexpr std::uint32_t kWidth = 4;
     constexpr std::uint32_t kHeight = 4;
@@ -326,7 +346,7 @@ TEST_F(VulkanTextureReadbackIntegration, ReadsBackDeterministicRgba16fBytes) {
                           "readback_rgba16f");
 }
 
-// Case 3: RGBA16F cube, non-zero face + non-zero mip, exact bytes. Proves
+// Case 4: RGBA16F cube, non-zero face + non-zero mip, exact bytes. Proves
 // BufferTextureCopyRegion::subresource.{arrayLayer,mipLevel} addressing on upload and readback.
 TEST_F(VulkanTextureReadbackIntegration, ReadsBackDeterministicCubeFaceMipBytes) {
     constexpr std::uint32_t kCubeExtent = 4; // 4x4 base => mips 0(4),1(2),2(1)

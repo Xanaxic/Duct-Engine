@@ -66,7 +66,9 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
 - ⚪ Skybox / IBL 后续硬化：当前已接可见 skybox pass、environment bind group set=2、BRDF LUT、
   Poly Haven HDRI demo environment、CPU IBL baker provenance sidecar 和 scene shader IBL v0；
   real-content DamagedHelmet E2E 是 IBL smoke/golden 候选验证路径，preview sample 不承担 IBL
-  验证；仍缺 project-level environment import/cook UI、texture readback/golden image 验收。
+  验证；texture readback 公共合同、基础 clear-to-color golden 和 DamagedHelmet environment
+  golden 已落地，仍缺 project-level environment import/cook UI、完整 image-diff/post-process
+  golden 和 D3D12 resource/draw parity。
 - ⚪ Frame Graph 图编译器（自动 barrier、资源 aliasing、pass 剔除）。
 - ⚪ Bindless 描述符、GPU memory/residency、staging ring。
 - ⚪ VFX / 粒子系统、terrain、PCG、weather、AI navigation。
@@ -248,8 +250,8 @@ docs/          架构与实施文档
 当前下一阶段有两条并行主线：
 
 1. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
-   environment import/cook UI、GPU readback/golden validation 和资源/descriptor scaling；D3D12
-   resource/draw parity 仍是后续独立 batch。
+   environment import/cook UI、更完整的 image-diff/post-process golden 和资源/descriptor scaling；
+   GPU texture readback/golden 基础已经落地，D3D12 resource/draw parity 仍是后续独立 batch。
 2. 承重 seam 硬化：physics/gameplay systems 接入 `SimulationDomain`、Editor Undo/Redo 与多场景保存模型、
    Project manager UI、Replication 的 delta/spawn/session 扩展、Frame Graph 编译器、异步资源和
    GPU memory/descriptor scaling。

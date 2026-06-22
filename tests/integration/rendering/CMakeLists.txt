@@ -180,6 +180,7 @@ duct_add_gtest(duct_test_scene_renderer_e2e
     duct_gpu_upload
     duct_scene_renderer
     duct_camera
+    duct_test_shared
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}

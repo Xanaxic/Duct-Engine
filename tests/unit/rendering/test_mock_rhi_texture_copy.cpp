@@ -1,5 +1,6 @@
 #include "tests/shared/rendering/mock_rhi_device.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <span>
@@ -50,6 +51,165 @@ TEST(MockCopyBufferToTexture, Rgba16fCopySizeUsesEightBpp) {
     EXPECT_EQ(std::vector<std::byte>(storage.begin() + layerOffset,
                                      storage.begin() + layerOffset + 128u),
               pixels);
+}
+
+TEST(MockCopyBufferToTexture, BufferRowLengthSkipsSourcePadding) {
+    MockDevice device;
+
+    constexpr std::uint32_t kWidth = 2;
+    constexpr std::uint32_t kHeight = 2;
+    constexpr std::size_t kBytesPerPixel = 4;
+    constexpr std::size_t kSourceRowStride = 4 * kBytesPerPixel;
+    constexpr std::size_t kSourceBytes = kSourceRowStride * kHeight;
+
+    duct::rhi::BufferDesc srcDesc{};
+    srcDesc.size = kSourceBytes;
+    srcDesc.usage = duct::rhi::BufferUsage::TransferSrc;
+    srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
+    auto srcResult = device.CreateBuffer(srcDesc);
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetMessage();
+    auto src = std::move(srcResult).Unwrap();
+
+    std::vector<std::byte> paddedPixels(kSourceBytes, std::byte{0xEE});
+    const std::vector<std::byte> expected{
+        std::byte{0x01}, std::byte{0x02}, std::byte{0x03}, std::byte{0x04},
+        std::byte{0x05}, std::byte{0x06}, std::byte{0x07}, std::byte{0x08},
+        std::byte{0x11}, std::byte{0x12}, std::byte{0x13}, std::byte{0x14},
+        std::byte{0x15}, std::byte{0x16}, std::byte{0x17}, std::byte{0x18},
+    };
+    std::copy_n(expected.begin(), kWidth * kBytesPerPixel, paddedPixels.begin());
+    std::copy_n(expected.begin() + kWidth * kBytesPerPixel, kWidth * kBytesPerPixel,
+                paddedPixels.begin() + kSourceRowStride);
+
+    auto writeResult = device.WriteBuffer(src, 0, std::span<const std::byte>(paddedPixels));
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+
+    duct::rhi::TextureDesc dstDesc{};
+    dstDesc.width = kWidth;
+    dstDesc.height = kHeight;
+    dstDesc.depth = 1;
+    dstDesc.mipLevels = 1;
+    dstDesc.arrayLayers = 1;
+    dstDesc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    dstDesc.dimension = duct::rhi::TextureDimension::Texture2D;
+    dstDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
+    auto textureResult = device.CreateTexture(dstDesc);
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    auto texture = std::move(textureResult).Unwrap();
+
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.bufferRowLength = 4;
+    region.width = kWidth;
+    region.height = kHeight;
+    region.depth = 1;
+
+    auto copyResult = device.CopyBufferToTexture(src, texture, region);
+    ASSERT_TRUE(copyResult.IsOk()) << copyResult.GetMessage();
+
+    const auto& storage = device.GetTextureStorage(texture);
+    ASSERT_GE(storage.size(), expected.size());
+    EXPECT_EQ(std::vector<std::byte>(storage.begin(), storage.begin() + expected.size()),
+              expected);
+}
+
+TEST(MockCopyBufferToTexture, BoundsCheckIncludesPaddedBufferRowLength) {
+    MockDevice device;
+
+    duct::rhi::BufferDesc srcDesc{};
+    srcDesc.size = 16;
+    srcDesc.usage = duct::rhi::BufferUsage::TransferSrc;
+    srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
+    auto srcResult = device.CreateBuffer(srcDesc);
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetMessage();
+    auto src = std::move(srcResult).Unwrap();
+
+    duct::rhi::TextureDesc dstDesc{};
+    dstDesc.width = 2;
+    dstDesc.height = 2;
+    dstDesc.depth = 1;
+    dstDesc.mipLevels = 1;
+    dstDesc.arrayLayers = 1;
+    dstDesc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    dstDesc.dimension = duct::rhi::TextureDimension::Texture2D;
+    dstDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
+    auto textureResult = device.CreateTexture(dstDesc);
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    auto texture = std::move(textureResult).Unwrap();
+
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.bufferRowLength = 4;
+    region.width = 2;
+    region.height = 2;
+    region.depth = 1;
+
+    auto copyResult = device.CopyBufferToTexture(src, texture, region);
+    EXPECT_TRUE(copyResult.IsErr());
+}
+
+TEST(MockCopyBufferToTexture, RejectsMissingTransferSrcUsage) {
+    MockDevice device;
+
+    duct::rhi::BufferDesc srcDesc{};
+    srcDesc.size = 16;
+    srcDesc.usage = duct::rhi::BufferUsage::Uniform;
+    srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
+    auto srcResult = device.CreateBuffer(srcDesc);
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetMessage();
+    auto src = std::move(srcResult).Unwrap();
+
+    duct::rhi::TextureDesc dstDesc{};
+    dstDesc.width = 2;
+    dstDesc.height = 2;
+    dstDesc.depth = 1;
+    dstDesc.mipLevels = 1;
+    dstDesc.arrayLayers = 1;
+    dstDesc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    dstDesc.dimension = duct::rhi::TextureDimension::Texture2D;
+    dstDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
+    auto textureResult = device.CreateTexture(dstDesc);
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    auto texture = std::move(textureResult).Unwrap();
+
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.width = 2;
+    region.height = 2;
+    region.depth = 1;
+
+    auto copyResult = device.CopyBufferToTexture(src, texture, region);
+    EXPECT_TRUE(copyResult.IsErr());
+}
+
+TEST(MockCopyBufferToTexture, RejectsMissingTransferDstUsage) {
+    MockDevice device;
+
+    duct::rhi::BufferDesc srcDesc{};
+    srcDesc.size = 16;
+    srcDesc.usage = duct::rhi::BufferUsage::TransferSrc;
+    srcDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
+    auto srcResult = device.CreateBuffer(srcDesc);
+    ASSERT_TRUE(srcResult.IsOk()) << srcResult.GetMessage();
+    auto src = std::move(srcResult).Unwrap();
+
+    duct::rhi::TextureDesc dstDesc{};
+    dstDesc.width = 2;
+    dstDesc.height = 2;
+    dstDesc.depth = 1;
+    dstDesc.mipLevels = 1;
+    dstDesc.arrayLayers = 1;
+    dstDesc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    dstDesc.dimension = duct::rhi::TextureDimension::Texture2D;
+    dstDesc.usage = duct::rhi::TextureUsage::Sampled;
+    auto textureResult = device.CreateTexture(dstDesc);
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    auto texture = std::move(textureResult).Unwrap();
+
+    duct::rhi::BufferTextureCopyRegion region{};
+    region.width = 2;
+    region.height = 2;
+    region.depth = 1;
+
+    auto copyResult = device.CopyBufferToTexture(src, texture, region);
+    EXPECT_TRUE(copyResult.IsErr());
 }
 
 // Helper: create a 2x2 RGBA8 texture (TransferSrc|TransferDst) with deterministic uploaded bytes.
@@ -248,6 +408,26 @@ TEST(MockTextureReadback, CopyTextureToBufferRejectsEmptyRegion) {
     region.width = 0; // invalid: empty region
     region.height = 2;
     region.depth = 1;
+    auto result = device.CopyTextureToBuffer(fixture.texture, fixture.readback, region);
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(MockTextureReadback, CopyTextureToBufferRejectsPaddedBufferRowLength) {
+    MockDevice device;
+    auto fixture = MakeReadbackFixture(device);
+
+    auto region = TightlyPackedRegion(2, 2);
+    region.bufferRowLength = 4;
+    auto result = device.CopyTextureToBuffer(fixture.texture, fixture.readback, region);
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(MockTextureReadback, CopyTextureToBufferRejectsPaddedBufferImageHeight) {
+    MockDevice device;
+    auto fixture = MakeReadbackFixture(device);
+
+    auto region = TightlyPackedRegion(2, 2);
+    region.bufferImageHeight = 4;
     auto result = device.CopyTextureToBuffer(fixture.texture, fixture.readback, region);
     EXPECT_TRUE(result.IsErr());
 }

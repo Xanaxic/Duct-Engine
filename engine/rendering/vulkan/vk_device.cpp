@@ -72,19 +72,20 @@ namespace duct::rhi::vulkan {
 }
 
 // Bytes-per-pixel for the formats supported by texture readback v0 (spec §5.2):
-// RGBA8 = R8G8B8A8_UNorm/SRGB, RGBA16F = R16G16B16A16_SFloat, R16G16F = R16G16_SFloat.
+// RGBA8/BGRA8 = R8G8B8A8/B8G8R8A8 UNorm/SRGB, RGBA16F = R16G16B16A16_SFloat,
+// R16G16F = R16G16_SFloat.
 // Depth/stencil and compressed formats use a different aspect mask / layout and are an explicit
 // follow-up gap — they return an error rather than being silently mishandled.
 [[nodiscard]] auto ReadbackBytesPerPixel(Format format) -> Result<std::uint32_t> {
     switch (format) {
     case Format::R8G8B8A8_UNorm:
     case Format::R8G8B8A8_SRGB:
+    case Format::B8G8R8A8_UNorm:
+    case Format::B8G8R8A8_SRGB:
     case Format::R16G16_SFloat:
         return Result<std::uint32_t>::Ok(4);
     case Format::R16G16B16A16_SFloat:
         return Result<std::uint32_t>::Ok(8);
-    case Format::B8G8R8A8_UNorm:
-    case Format::B8G8R8A8_SRGB:
     case Format::Undefined:
     case Format::D32_SFloat:
     case Format::D16_UNorm:
@@ -2315,8 +2316,8 @@ auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                  "CopyTextureToBuffer: src texture must have TransferSrc usage");
     }
 
-    // Only color formats supported by readback v0: RGBA8, RGBA16F, R16G16F. Depth/stencil and
-    // compressed formats use a different aspect mask / layout and are an explicit follow-up gap.
+    // Only color formats supported by readback v0: RGBA8/BGRA8, RGBA16F, R16G16F. Depth/stencil
+    // and compressed formats use a different aspect mask / layout and are an explicit follow-up gap.
     const auto bytesPerPixelResult = ReadbackBytesPerPixel(srcEntry.desc.format);
     if (bytesPerPixelResult.IsErr()) {
         return Result<void>::Err(bytesPerPixelResult.GetError(),

@@ -43,6 +43,8 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "tests/shared/rendering/gpu_test_helpers.h"
+#include "tests/shared/temp_dir.h"
 
 #include <gtest/gtest.h>
 
@@ -58,6 +60,8 @@
 
 #include <fstream>
 
+#include <optional>
+
 #include <string>
 
 #include <string_view>
@@ -67,24 +71,6 @@
 #include <vector>
 
 #include <SDL3/SDL.h>
-
-#include <vulkan/vulkan.h>
-
-#ifdef DUCT_PLATFORM_WINDOWS
-#define VK_USE_PLATFORM_WIN32
-
-#include <windows.h>
-#undef GetMessage
-#undef CreateWindow
-#endif
-
-#ifdef _WIN32
-
-#include <process.h>
-#else
-
-#include <unistd.h>
-#endif
 
 namespace {
 
@@ -98,113 +84,6 @@ using duct::resource::MeshResource;
 using duct::resource::StaticMeshVertex;
 using duct::rhi::BufferUsage;
 using duct::rhi::MemoryUsage;
-
-// ── Vulkan loader / GPU probe ──────────────────────────────────────
-
-using PFN_vkCreateInstance_Proxy = VkResult(VKAPI_PTR*)(const VkInstanceCreateInfo*,
-                                                        const VkAllocationCallbacks*, VkInstance*);
-using PFN_vkDestroyInstance_Proxy = void(VKAPI_PTR*)(VkInstance, const VkAllocationCallbacks*);
-using PFN_vkEnumeratePhysicalDevices_Proxy = VkResult(VKAPI_PTR*)(VkInstance, std::uint32_t*,
-                                                                  VkPhysicalDevice*);
-
-struct VulkanLoader {
-    VulkanLoader() = default;
-    ~VulkanLoader() {
-        if (module_ != nullptr) {
-#ifdef DUCT_PLATFORM_WINDOWS
-            FreeLibrary(static_cast<HMODULE>(module_));
-#endif
-            module_ = nullptr;
-        }
-    }
-
-    VulkanLoader(const VulkanLoader&) = delete;
-    auto operator=(const VulkanLoader&) -> VulkanLoader& = delete;
-
-    [[nodiscard]] bool Load() {
-#ifdef DUCT_PLATFORM_WINDOWS
-        module_ = static_cast<void*>(LoadLibraryA("vulkan-1.dll"));
-        if (module_ == nullptr) {
-            return false;
-        }
-
-        auto getProc = [this](const char* name) -> void* {
-            return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(module_), name));
-        };
-        createInstance_ = reinterpret_cast<PFN_vkCreateInstance_Proxy>(getProc("vkCreateInstance"));
-        destroyInstance_ =
-            reinterpret_cast<PFN_vkDestroyInstance_Proxy>(getProc("vkDestroyInstance"));
-        enumeratePhysicalDevices_ = reinterpret_cast<PFN_vkEnumeratePhysicalDevices_Proxy>(
-            getProc("vkEnumeratePhysicalDevices"));
-        return createInstance_ != nullptr && destroyInstance_ != nullptr &&
-               enumeratePhysicalDevices_ != nullptr;
-#else
-        createInstance_ = &vkCreateInstance;
-        destroyInstance_ = &vkDestroyInstance;
-        enumeratePhysicalDevices_ = &vkEnumeratePhysicalDevices;
-        return true;
-#endif
-    }
-
-    void* module_ = nullptr;
-    PFN_vkCreateInstance_Proxy createInstance_ = nullptr;
-    PFN_vkDestroyInstance_Proxy destroyInstance_ = nullptr;
-    PFN_vkEnumeratePhysicalDevices_Proxy enumeratePhysicalDevices_ = nullptr;
-};
-
-#ifdef DUCT_PLATFORM_WINDOWS
-VkResult SafeCreateInstance(PFN_vkCreateInstance_Proxy fn, const VkInstanceCreateInfo* createInfo,
-                            VkInstance* instance) {
-    __try {
-        return fn(createInfo, nullptr, instance);
-    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
-                                                                 : EXCEPTION_CONTINUE_SEARCH) {
-        return static_cast<VkResult>(0x7FFFFFFF);
-    }
-}
-
-LONG WINAPI VulkanCrashHandler(EXCEPTION_POINTERS*) {
-    std::fprintf(stderr, "[FAIL] Scene renderer E2E test crashed.\n");
-    std::fflush(stderr);
-    std::exit(1);
-}
-#endif
-
-[[nodiscard]] bool HasVulkanCapableGPU() {
-    VulkanLoader loader;
-    if (!loader.Load()) {
-        std::printf("[INFO] Vulkan loader unavailable.\n");
-        return false;
-    }
-
-    VkApplicationInfo appInfo{};
-    appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    appInfo.pApplicationName = "Duct Test - Scene Renderer E2E GPU Probe";
-    appInfo.apiVersion = VK_API_VERSION_1_3;
-
-    VkInstanceCreateInfo createInfo{};
-    createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-    createInfo.pApplicationInfo = &appInfo;
-
-    VkInstance instance = VK_NULL_HANDLE;
-#ifdef DUCT_PLATFORM_WINDOWS
-    const VkResult instanceResult =
-        SafeCreateInstance(loader.createInstance_, &createInfo, &instance);
-    if (instanceResult == static_cast<VkResult>(0x7FFFFFFF)) {
-        return false;
-    }
-#else
-    const VkResult instanceResult = loader.createInstance_(&createInfo, nullptr, &instance);
-#endif
-    if (instanceResult != VK_SUCCESS) {
-        return false;
-    }
-
-    std::uint32_t deviceCount = 0;
-    const VkResult enumResult = loader.enumeratePhysicalDevices_(instance, &deviceCount, nullptr);
-    loader.destroyInstance_(instance, nullptr);
-    return enumResult == VK_SUCCESS && deviceCount > 0;
-}
 
 // ── Error printing helpers ─────────────────────────────────────────
 
@@ -235,32 +114,6 @@ void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity
     if (queue.queued.insert(entity).second) {
         queue.entities.push_back(entity);
     }
-}
-
-// ── Temp dir / VFS helpers ─────────────────────────────────────────
-
-auto GetProcessIdForTempDir() -> int {
-#ifdef _WIN32
-    return _getpid();
-#else
-    return getpid();
-#endif
-}
-
-auto CreateTempDir() -> std::filesystem::path {
-    static std::uint32_t counter = 0;
-    auto dir = std::filesystem::temp_directory_path() /
-               ("duct_test_scene_renderer_e2e_" + std::to_string(GetProcessIdForTempDir()) + "_" +
-                std::to_string(counter++));
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
-
-void RemoveTempDir(const std::filesystem::path& dir) {
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
 }
 
 void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {
@@ -306,13 +159,18 @@ auto MakeTwoSubMeshMesh() -> MeshResource {
 // ── Write mesh to temp file and load through VFS+ResourceRegistry ──
 
 struct LoadedMesh {
-    std::filesystem::path tempDir;
+    std::optional<duct::tests::TempDir> tempDir;
     duct::io::VFS vfs;
     duct::resource::ResourceRegistry registry;
     duct::resource::ResourceHandle<duct::resource::MeshResource> handle;
 
     LoadedMesh(const MeshResource& mesh, const std::string& filename) : registry(vfs) {
-        tempDir = CreateTempDir();
+        auto tempDirResult = duct::tests::TempDir::Create("scene_renderer_e2e");
+        if (tempDirResult.IsErr()) {
+            ADD_FAILURE() << tempDirResult.GetMessage();
+            return;
+        }
+        tempDir.emplace(std::move(tempDirResult).Unwrap());
 
         auto writeResult = duct::resource::WriteMeshToBytes(mesh);
         if (writeResult.IsErr()) {
@@ -320,11 +178,11 @@ struct LoadedMesh {
             return;
         }
         auto bytes = std::move(writeResult).Unwrap();
-        WriteBinaryFile(tempDir / filename, bytes);
+        WriteBinaryFile(tempDir->Path() / filename, bytes);
 
         duct::io::MountDesc mount;
         mount.virtualRoot = "/test/";
-        mount.physicalRoot = tempDir;
+        mount.physicalRoot = tempDir->Path();
         auto mountResult = vfs.Mount(mount);
         if (mountResult.IsErr()) {
             ADD_FAILURE() << mountResult.GetMessage();
@@ -338,8 +196,6 @@ struct LoadedMesh {
         }
         handle = std::move(loadResult).Unwrap();
     }
-
-    ~LoadedMesh() { RemoveTempDir(tempDir); }
 
     LoadedMesh(const LoadedMesh&) = delete;
     auto operator=(const LoadedMesh&) -> LoadedMesh& = delete;
@@ -678,16 +534,9 @@ void TestDrawCommandMaterialSlot(duct::rhi::RHIDevice& device,
 } // namespace
 
 auto RunSceneRendererE2EIntegration() -> int {
-#ifdef DUCT_PLATFORM_WINDOWS
-    SetUnhandledExceptionFilter(VulkanCrashHandler);
-#endif
+    duct::tests::rendering::InstallGpuTestCrashHandler();
 
     std::printf("[INFO] test_scene_renderer_e2e starting.\n");
-
-    if (!HasVulkanCapableGPU()) {
-        std::printf("[SKIP] No Vulkan-capable GPU found. Integration test skipped.\n");
-        return 0;
-    }
 
     // ── Initialize logging ──────────────────────────────────────────
     auto logInitResult = duct::log::Init();
@@ -697,80 +546,37 @@ auto RunSceneRendererE2EIntegration() -> int {
     }
     duct::log::SetLevel(duct::log::Level::Info);
 
-    // ── Create platform and window ──────────────────────────────────
-    duct::platform::PlatformInitDesc platformDesc;
-    platformDesc.appName = "Duct Test - Scene Renderer E2E";
-
-    auto platformResult = duct::platform::Platform::Create(platformDesc);
-    if (platformResult.IsErr()) {
-        PrintResultError("Platform::Create", platformResult);
-        std::printf("[SKIP] Platform::Create failed (no display).\n");
+    duct::tests::rendering::GpuWindowTestContextDesc gpuDesc;
+    gpuDesc.appName = "Duct Test - Scene Renderer E2E";
+    gpuDesc.probeAppName = "Duct Test - Scene Renderer E2E GPU Probe";
+    gpuDesc.windowTitle = "Scene Renderer E2E Test";
+    auto gpuSetup = duct::tests::rendering::CreateGpuWindowTestContext(gpuDesc);
+    if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);
+        std::printf("[SKIP] GPU window setup skipped.\n");
         (void)duct::log::Shutdown();
         return 0;
     }
-    auto platform = std::move(platformResult).Unwrap();
-
-    duct::platform::WindowDesc windowDesc;
-    windowDesc.title = "Scene Renderer E2E Test";
-    windowDesc.width = 800;
-    windowDesc.height = 600;
-    windowDesc.resizable = true;
-
-    auto windowResult = platform.CreateWindow(windowDesc);
-    if (windowResult.IsErr()) {
-        PrintResultError("Platform::CreateWindow", windowResult);
-        std::printf("[SKIP] CreateWindow failed.\n");
-        (void)duct::log::Shutdown();
-        return 0;
-    }
-    auto window = std::move(windowResult).Unwrap();
-
-    std::printf("[INFO] Platform and window created.\n");
-
-    // ── Create RHI device ───────────────────────────────────────────
-    duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.enableValidation = true;
-    rhiConfig.maxFramesInFlight = 2;
-
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
-    if (deviceResult.IsErr()) {
-        PrintResultError("CreateRHIDevice", deviceResult);
-        std::printf("[SKIP] CreateRHIDevice failed (no Vulkan runtime/GPU/driver).\n");
-        (void)duct::log::Shutdown();
-        return 0;
-    }
-    auto device = std::move(deviceResult).Unwrap();
-
-    if (device->GetBackend() != duct::rhi::Backend::Vulkan) {
-        std::printf("[FAIL] RHI device backend is not Vulkan.\n");
+    if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Fail) {
+        PrintError(gpuSetup.step, gpuSetup.error, gpuSetup.message);
+        std::printf("[FAIL] GPU window setup failed.\n");
         (void)duct::log::Shutdown();
         return 1;
     }
 
-    std::printf("[INFO] RHI device created (backend=Vulkan).\n");
-
-    // ── Create GPUResourceBridge ────────────────────────────────────
-    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
-    if (bridgeResult.IsErr()) {
-        PrintResultError("GPUResourceBridge::Create", bridgeResult);
-        std::printf("[FAIL] Failed to create GPUResourceBridge.\n");
-        device->WaitIdle();
-        (void)duct::log::Shutdown();
-        return 1;
-    }
-    auto bridge = std::move(bridgeResult).Unwrap();
-
-    std::printf("[INFO] GPUResourceBridge created.\n");
+    auto& device = *gpuSetup.context.device;
+    auto& bridge = *gpuSetup.context.bridge;
+    std::printf("[INFO] GPU window, Vulkan RHI, and GPUResourceBridge created.\n");
 
     // ── Run tests ───────────────────────────────────────────────────
-    TestUploadFromLoadedMesh(*device, *bridge);
-    TestSceneRendererFromLoadedMesh(*device, *bridge);
-    TestDrawCommandMaterialSlot(*device, *bridge);
+    TestUploadFromLoadedMesh(device, bridge);
+    TestSceneRendererFromLoadedMesh(device, bridge);
+    TestDrawCommandMaterialSlot(device, bridge);
 
     // ── Cleanup ─────────────────────────────────────────────────────
-    device->WaitIdle();
-    bridge.reset();
-    device.reset();
+    device.WaitIdle();
+    gpuSetup.context.bridge.reset();
+    gpuSetup.context.device.reset();
     // Window and Platform destructors handle cleanup.
 
     (void)duct::log::Shutdown();

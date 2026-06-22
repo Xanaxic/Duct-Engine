@@ -220,7 +220,7 @@ standards:
     - Vulkan upload/copy path 当前仍是 graphics queue 上的 immediate synchronous copy；
       `CopyBufferToTexture` 支持显式 mip/array layer、tight 或 `bufferRowLength` 描述的
       buffer-to-image copy region，并按目标格式验证源数据范围；当前支持的 upload/copy
-      格式范围为 RGBA8、RGBA16F 与 R16G16F。
+      格式范围为 RGBA8、BGRA8、RGBA16F 与 R16G16F。
       因 public RHI 未暴露 dedicated copy queue 调度/提交接口，`supportsDedicatedCopyQueue`
       必须保持 `false`，即使物理设备存在 dedicated transfer queue。
     - Texture readback 公共合同已落地 v0：`ReadBuffer(handle, offset, dst span)` 从
@@ -231,7 +231,7 @@ standards:
       `CopyTextureToBuffer` v0 只支持 tightly-packed region（无 row padding），并对 source texture
       做真实 layout snapshot/restore：copy 前 `oldLayout -> TRANSFER_SRC_OPTIMAL`、copy 后还原回
       `oldLayout`，stage/access 由 layout helper 推导，tracking layout 保持不变（不固定转回
-      `SHADER_READ_ONLY_OPTIMAL`）。支持格式与 upload 一致（RGBA8 / RGBA16F / R16G16F）；
+      `SHADER_READ_ONLY_OPTIMAL`）。支持格式与 upload 一致（RGBA8 / BGRA8 / RGBA16F / R16G16F）；
       depth/stencil、压缩格式、padded row-pitch readback 是已知后续缺口，当前显式返回错误。
       D3D12 backend 对 `ReadBuffer` / `CopyTextureToBuffer` 显式返回 unsupported，不 fallback。
     - `ShaderModuleDesc` 包含 `format`、`bytecode`、`entryPoint` 和 debug name。Vulkan backend 只接受 `ShaderBytecodeFormat::Spirv`；`ShaderBytecodeFormat::Dxil` 是 D3D12 backend 的显式未来输入。
