@@ -179,7 +179,6 @@ struct ScenePreviewRenderPath::Impl {
     ecs::EntityHandle previewMeshEntity = ecs::EntityHandle::Null();
     ecs::EntityHandle previewCameraEntity = ecs::EntityHandle::Null();
     ecs::EntityHandle previewLightEntity = ecs::EntityHandle::Null();
-    ecs::EntityHandle previewEnvironmentEntity = ecs::EntityHandle::Null();
     std::uint32_t fbWidth = 0;
     std::uint32_t fbHeight = 0;
     rhi::Format fbFormat = rhi::Format::Undefined;
@@ -199,7 +198,6 @@ struct ScenePreviewRenderPath::Impl {
     resource::ResourceHandle<resource::MeshResource> sampleMeshHandle;
     resource::ResourceHandle<resource::TextureResource> sampleTextureHandle;
     resource::ResourceHandle<resource::MaterialResource> sampleMaterialHandle;
-    resource::ResourceHandle<resource::EnvironmentResource> sampleEnvironmentHandle;
     resource::ResourceHandle<resource::TextureResource> brdfLutHandle;
 };
 
@@ -225,7 +223,7 @@ auto LoadRegisteredResource(auto& impl, core::AssetId assetId, std::string_view 
                                        std::string(pathResult.GetMessage()));
     }
 
-    auto loadResult = impl.resourceRegistry->Load<ResourceT>(pathResult.Unwrap());
+    auto loadResult = impl.resourceRegistry->template Load<ResourceT>(pathResult.Unwrap());
     if (loadResult.IsErr()) {
         return Result<resource::ResourceHandle<ResourceT>>::Err(
             loadResult.GetError(),
@@ -236,7 +234,7 @@ auto LoadRegisteredResource(auto& impl, core::AssetId assetId, std::string_view 
 
 auto EnsurePreviewSampleResourcesLoaded(auto& impl) -> Result<void> {
     if (impl.sampleMeshHandle.IsNull() ||
-        !impl.resourceRegistry->IsValid<resource::MeshResource>(impl.sampleMeshHandle)) {
+        !impl.resourceRegistry->template IsValid<resource::MeshResource>(impl.sampleMeshHandle)) {
         auto loadResult = LoadRegisteredResource<resource::MeshResource>(
             impl, scene_renderer::kPreviewMeshAssetId, "Scene preview mesh");
         if (loadResult.IsErr()) {
@@ -246,7 +244,8 @@ auto EnsurePreviewSampleResourcesLoaded(auto& impl) -> Result<void> {
     }
 
     if (impl.sampleTextureHandle.IsNull() ||
-        !impl.resourceRegistry->IsValid<resource::TextureResource>(impl.sampleTextureHandle)) {
+        !impl.resourceRegistry->template IsValid<resource::TextureResource>(
+            impl.sampleTextureHandle)) {
         auto loadResult = LoadRegisteredResource<resource::TextureResource>(
             impl, scene_renderer::kPreviewTextureAssetId, "Scene preview texture");
         if (loadResult.IsErr()) {
@@ -256,7 +255,8 @@ auto EnsurePreviewSampleResourcesLoaded(auto& impl) -> Result<void> {
     }
 
     if (impl.sampleMaterialHandle.IsNull() ||
-        !impl.resourceRegistry->IsValid<resource::MaterialResource>(impl.sampleMaterialHandle)) {
+        !impl.resourceRegistry->template IsValid<resource::MaterialResource>(
+            impl.sampleMaterialHandle)) {
         auto loadResult = LoadRegisteredResource<resource::MaterialResource>(
             impl, scene_renderer::kPreviewMaterialAssetId, "Scene preview material");
         if (loadResult.IsErr()) {
@@ -271,7 +271,7 @@ auto EnsurePreviewSampleResourcesLoaded(auto& impl) -> Result<void> {
 auto EnsureBrdfLutLoaded(auto& impl)
     -> Result<resource::ResourceHandle<resource::TextureResource>> {
     if (!impl.brdfLutHandle.IsNull() &&
-        impl.resourceRegistry->IsValid<resource::TextureResource>(impl.brdfLutHandle)) {
+        impl.resourceRegistry->template IsValid<resource::TextureResource>(impl.brdfLutHandle)) {
         return Result<resource::ResourceHandle<resource::TextureResource>>::Ok(impl.brdfLutHandle);
     }
 
@@ -293,7 +293,8 @@ auto EnsureBrdfLutLoaded(auto& impl)
             "BRDF LUT asset path lookup failed: " + std::string(pathResult.GetMessage()));
     }
 
-    auto loadResult = impl.resourceRegistry->Load<resource::TextureResource>(pathResult.Unwrap());
+    auto loadResult =
+        impl.resourceRegistry->template Load<resource::TextureResource>(pathResult.Unwrap());
     if (loadResult.IsErr()) {
         return Result<resource::ResourceHandle<resource::TextureResource>>::Err(
             loadResult.GetError(),
@@ -303,50 +304,9 @@ auto EnsureBrdfLutLoaded(auto& impl)
     return Result<resource::ResourceHandle<resource::TextureResource>>::Ok(impl.brdfLutHandle);
 }
 
-auto EnsureDefaultEnvironmentLoaded(auto& impl)
-    -> Result<resource::ResourceHandle<resource::EnvironmentResource>> {
-    if (!impl.sampleEnvironmentHandle.IsNull() &&
-        impl.resourceRegistry->IsValid<resource::EnvironmentResource>(
-            impl.sampleEnvironmentHandle)) {
-        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(
-            impl.sampleEnvironmentHandle);
-    }
-
-    auto typeResult =
-        impl.assetRegistry->GetRegisteredTypeHash(scene_renderer::kDefaultEnvironmentAssetId);
-    if (typeResult.IsErr()) {
-        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
-            typeResult.GetError(),
-            "Default environment asset is not registered: " + std::string(typeResult.GetMessage()));
-    }
-    if (typeResult.Unwrap() !=
-        resource::ResourceTraits<resource::EnvironmentResource>::GetTypeHash()) {
-        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
-            ErrorCode::ResourceTypeMismatch,
-            "Default environment asset is registered with the wrong type");
-    }
-
-    auto pathResult = impl.assetRegistry->GetPath(scene_renderer::kDefaultEnvironmentAssetId);
-    if (pathResult.IsErr()) {
-        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
-            pathResult.GetError(), "Default environment asset path lookup failed: " +
-                                       std::string(pathResult.GetMessage()));
-    }
-
-    auto loadResult =
-        impl.resourceRegistry->Load<resource::EnvironmentResource>(pathResult.Unwrap());
-    if (loadResult.IsErr()) {
-        return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Err(
-            loadResult.GetError(),
-            "Default environment resource load failed: " + std::string(loadResult.GetMessage()));
-    }
-    impl.sampleEnvironmentHandle = loadResult.Unwrap();
-    return Result<resource::ResourceHandle<resource::EnvironmentResource>>::Ok(
-        impl.sampleEnvironmentHandle);
-}
-
 auto ResolveEnvironmentForFrame(auto& impl) -> Result<void> {
-    auto environmentDataResult = impl.world->GetSingleton<scene_renderer::RenderEnvironmentData>();
+    auto environmentDataResult =
+        impl.world->template GetSingleton<scene_renderer::RenderEnvironmentData>();
     if (environmentDataResult.IsErr()) {
         return Result<void>::Err(environmentDataResult.GetError(),
                                  "Scene preview missing RenderEnvironmentData");
@@ -439,7 +399,6 @@ void DestroyPreviewEntity(scene::SceneWorld* sceneWorld, ecs::EntityHandle& enti
 }
 
 void DestroyPreviewSceneEntities(auto& impl) noexcept {
-    DestroyPreviewEntity(impl.sceneWorld, impl.previewEnvironmentEntity);
     DestroyPreviewEntity(impl.sceneWorld, impl.previewLightEntity);
     DestroyPreviewEntity(impl.sceneWorld, impl.previewCameraEntity);
     DestroyPreviewEntity(impl.sceneWorld, impl.previewMeshEntity);
@@ -454,11 +413,6 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     auto loadResult = EnsurePreviewSampleResourcesLoaded(impl);
     if (loadResult.IsErr()) {
         return loadResult;
-    }
-    auto environmentLoadResult = EnsureDefaultEnvironmentLoaded(impl);
-    if (environmentLoadResult.IsErr()) {
-        return Result<void>::Err(environmentLoadResult.GetError(),
-                                 std::string(environmentLoadResult.GetMessage()));
     }
 
     auto meshEntityResult = impl.sceneWorld->CreateEntity();
@@ -522,25 +476,6 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     light.color = math::float3{1.0F, 0.96F, 0.9F};
     light.intensity = 3.0F;
     light.ambientStrength = 0.04F;
-
-    auto environmentEntityResult = impl.sceneWorld->CreateEntity();
-    if (environmentEntityResult.IsErr()) {
-        return Result<void>::Err(environmentEntityResult.GetError(),
-                                 "Scene preview: failed to create environment entity: " +
-                                     std::string(environmentEntityResult.GetMessage()));
-    }
-    auto environmentEntity = environmentEntityResult.Unwrap();
-    impl.previewEnvironmentEntity = environmentEntity;
-    auto environmentComponentResult =
-        impl.world->AddComponent<scene::EnvironmentComponent>(environmentEntity);
-    if (environmentComponentResult.IsErr()) {
-        return Result<void>::Err(environmentComponentResult.GetError(),
-                                 "Scene preview: failed to add EnvironmentComponent: " +
-                                     std::string(environmentComponentResult.GetMessage()));
-    }
-    auto& environmentComponent = environmentComponentResult.Unwrap().get();
-    environmentComponent.environment.assetId = scene_renderer::kDefaultEnvironmentAssetId;
-    environmentComponent.isActive = true;
 
     impl.previewBootstrapped = true;
     return Result<void>::Ok();
@@ -1109,11 +1044,6 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
         if (!impl_->brdfLutHandle.IsNull()) {
             (void)impl_->resourceRegistry->Unload<resource::TextureResource>(impl_->brdfLutHandle);
             impl_->brdfLutHandle = {};
-        }
-        if (!impl_->sampleEnvironmentHandle.IsNull()) {
-            (void)impl_->resourceRegistry->Unload<resource::EnvironmentResource>(
-                impl_->sampleEnvironmentHandle);
-            impl_->sampleEnvironmentHandle = {};
         }
         if (!impl_->sampleMaterialHandle.IsNull()) {
             (void)impl_->resourceRegistry->Unload<resource::MaterialResource>(
