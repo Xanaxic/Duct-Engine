@@ -1,6 +1,6 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
-> 生成日期：2026-06-21
+> 生成日期：2026-06-22
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让维护者和 agent 一眼看清"现在到底有什么、什么是真的、什么仍只是设计"。
 > 与 `MAP.md`（给 AI 的依赖图）不同，本文件是人读的当前事实快照。
@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前仓库已有 **57,233 LOC / 416 个 engine `.h/.cpp` 文件**，`engine/` 下有 **25 个真实
+当前仓库已有 **59,407 LOC / 427 个 engine `.h/.cpp` 文件**，`engine/` 下有 **25 个真实
 静态库 target**。再加上 `duct_editor_app`、3 个工具静态库和 3 个可执行入口，项目已经从
 "只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、JobSystem、编辑器
 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、Project manifest seam、
@@ -101,12 +101,12 @@ L0 平台
 | **application** | 🟢 | 3591 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership、`ApplicationDesc::projectPath` / `engineResourceRoot`、项目 `/project` VFS mount、按 render-path requirement 挂载 `/engine` built-ins、ScenePreviewRenderPath options/external camera input | fixed-step loop 通过 `SimulationDomain` 驱动真实 `VelocityIntegrator` simulation system；project mode 使用项目内 engine config；clear/triangle/textured_quad 不要求 `/engine`，scene/editor 要求显式资源根；服务 lifecycle 仍可继续硬化 |
 | **serialization** | 🟢 | 2461 | `unit/serialization` | BinaryWriter/Reader format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持 | 无 v1->v2 migration reader；新增 persisted 类型必须走 stable literal |
 | **imgui-backend** | 🔵 | 2138 | `unit/imgui_backend` | 自写 Dear ImGui RHI backend、font atlas、texture registry、platform input bridge | 只服务 editor v0；无 official SDL/Vulkan backend 依赖 |
-| **scene-renderer** | 🟢 v1 | 2148 | `unit/rendering` + integration（含真实 glTF e2e） | ECS draw collection、RenderMetrics frame counters、PBR light v0、GPU mesh/texture/material/environment cache、RenderEnvironmentSystem、skybox pass、scene shader IBL set=2、CPU frustum culling；`integration/rendering/test_gpu_real_model_e2e` 把下载的 DamagedHelmet.glb 经 importer→.ductmesh→GPU→draw command 全链跑通 | 无 LOD、instancing、GPU culling、Scene-owned visibility state；project-level environment import/cook UI、texture readback/golden screenshot 验证、材质/纹理导入 e2e 待补 |
+| **scene-renderer** | 🟢 v1 | 2148 | `unit/rendering` + integration（含真实 glTF e2e） | ECS draw collection、RenderMetrics frame counters、PBR light v0、GPU mesh/texture/material/environment cache、RenderEnvironmentSystem、skybox pass、scene shader IBL set=2、CPU frustum culling；`integration/rendering/test_gpu_real_model_e2e` 把下载的 DamagedHelmet.glb 经 importer→.ductmesh→GPU→draw command 全链跑通，并通过 offscreen texture readback 验证 skybox、BRDF/material IBL、prefilter roughness sweep 和 DamagedHelmet 环境输出 | 无 LOD、instancing、GPU culling、Scene-owned visibility state；project-level environment import/cook UI、材质/纹理导入 e2e 待补；RHI texture readback/golden 基础能力与 real-model environment golden 已落地（见 rhi 行），更复杂的 screenshot/image-diff regression、post-process golden 仍是后续 |
 | **scene** | 🟢 | 2170 | `unit/scene` | SceneWorld、Transform/Hierarchy/Name/Tag/EnvironmentComponent、SceneSerializer v5、SceneEntityId 双向 remap、Velocity/VelocityIntegrator pilot simulation system | prefab/override/save-delta 仍 planned |
 | **platform** | 🟢 | 1430 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
 | **ecs** | 🟡 v0 | 1640 | `unit/ecs` | EnTT World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler、SimulationDomain | Scheduler 不并行；`duct_ecs` 不依赖 `duct_jobs`；simulation/render 双域已拆清（SimulationDomain + render scheduler 各自独立，共享 World） |
 | **jobs** | 🟡 v0 | 1317 | `unit/jobs` | enkiTS-backed JobSystem facade、job counters、ParallelFor、main-thread pinned jobs、显式 shutdown | ECS Scheduler/resource async 未接 worker execution |
-| **rhi** | 🟢 | 1675 | `unit/rendering` | 后端无关 RHI device/resource/handle/bind group/shader bytecode/feature-profile 接口；`RHIConfig::preferredBackend`、`Backend::D3D12` 与 `ShaderBytecodeFormat::Dxil` 已是公共 contract；新增 window-decoupled adapter 枚举/默认选择、adapter/window presentation 查询声明、显式 adapter 创建签名和多观察者 device-lost seam；TextureCube 描述校验、mip bound、显式 copy region mip/layer/row-length 合同和 BindGroup update/bind layout 合同校验 | 完整 command/resource/draw backend 仍只有 Vulkan；公共工厂定义已收口到 `duct_rhi_dispatch`；启用 D3D12 时可枚举 adapter，并能创建 present-capable clear-only device；D3D12 真实资源/command/draw path 显式返回 unsupported |
+| **rhi** | 🟢 | 1675 | `unit/rendering` | 后端无关 RHI device/resource/handle/bind group/shader bytecode/feature-profile 接口；`RHIConfig::preferredBackend`、`Backend::D3D12` 与 `ShaderBytecodeFormat::Dxil` 已是公共 contract；新增 window-decoupled adapter 枚举/默认选择、adapter/window presentation 查询声明、显式 adapter 创建签名和多观察者 device-lost seam；TextureCube 描述校验、mip bound、显式 copy region mip/layer/row-length 合同和 BindGroup update/bind layout 合同校验；texture readback 公共合同（`ReadBuffer` + `CopyTextureToBuffer`，同步工具/验证路径、tightly-packed v0、真实 layout snapshot/restore） | 完整 command/resource/draw backend 仍只有 Vulkan；公共工厂定义已收口到 `duct_rhi_dispatch`；启用 D3D12 时可枚举 adapter，并能创建 present-capable clear-only device；D3D12 真实资源/command/draw path（含 readback）显式返回 unsupported；depth/stencil、压缩格式、padded row-pitch readback 是已知后续缺口 |
 | **rhi-d3d12** | 🔵 clear-present slice | 3803 | `unit/rendering`（dispatch + d3d12 adapter/dxc-blob/frame-fence/mapper/shader/descriptor-pipeline/device-lost-debug 覆盖）+ GPU integration clear / unsupported-resource gates | Windows-only `duct_rhi_d3d12` target；DXGI 枚举 adapter，填充 backend-neutral `AdapterInfo`（LUID/vendor/device id/type/memory/required feature），按非持久身份校验选中 adapter，并让 presentation 查询复用返回 `IDXGIAdapter1 + AdapterInfo` 的 selected-adapter resolver；backend-private `ResourceState`→`D3D12_RESOURCE_STATES` mapper 已按 buffer/texture 上下文拆分；DXIL shader module 校验 `DXBC` 容器，把 bytecode 复制进 backend-owned DXC `IDxcBlob` 后动态加载 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource + VS input reflection；D1 minimal bounded descriptor storage 拥有 CBV/SRV/UAV 与 SAMPLER shader-visible heap、free-list/generation/non-zero fence retirement；root signature plan 将 `UniformBuffer` 映射为 CBV table、`CombinedImageSampler` 拆成 SRV table + sampler table，并在 WARP unit test 中创建真实 root signature 与 graphics PSO；public D3D12 device 创建已接通 Win32 HWND 提取、D3D12 device/queue/fence、DXGI swapchain、RTV backbuffer、per-frame allocator/fence slot clear-present 和 resize clear integration；device-lost tracker 接入 clear-present/fence/present 失败路径，debug helper 将 `enableValidation` 映射到 D3D12 debug layer/DXGI InfoQueue，将 `enableDebugLabels` 映射到 `ID3D12Object::SetName()` | 不含真实 command list recording API、draw/PSO binding path、buffer/texture public resource path、完整 03e global/frame/transient allocator；当前 public D3D12 backend 只承诺 clear-present gate，feature profile 不暴露 bind group / sampler capability；resource/copy API 必须显式 unsupported，不能 fallback；clear-present 不再每帧 present 后全队列等待，仅在 frame slot 复用、resize、WaitIdle、teardown 时等待；`DUCT_RHI_ENABLE_D3D12` 关闭或非 Windows 时 target 不构建 |
 | **rhi-dispatch** | 🟢 | 112 | `unit/rendering` | 中立 dispatch target，唯一拥有 public `CreateRHIDevice` / `EnumerateAdapters` / `AdapterSupportsPresentation` 定义；当前分发到 Vulkan 具名工厂；D3D12 选项开启时分发 adapter 枚举、presentation 查询和 present-capable clear-only device 创建到 `duct_rhi_d3d12` | Windows dispatch 静态链 Vulkan + D3D12 backend；`DUCT_RHI_ENABLE_D3D12=OFF` 时 D3D12 分支返回 explicit disabled，不 silent fallback |
 | **networking** | 🔵 | 547 | `unit/networking` | wire-scoped runtime id、PacketWriter/Reader 小端 codec、single-endpoint loopback transport、`PropertyHints::Replicated` | 无 socket、session、RPC、prediction、interest management；replication pilot 独立在 `duct_replication` |
@@ -161,7 +161,7 @@ L0 平台
 | **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `SetTrivialReflectedPropertyCommand` + mutable registry + `PropertyInfo::SetRawValue` 写回 trivial property 子集；命令以 `SceneEntityId` 寻址并复用 `WriteReflectedProperty`，Transform 写回先 preflight dirty 条件再写值并标 dirty；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`，命令合并必须带显式 `EditorCommandMergeKey`，保存成功 `MarkSavePoint()`；project mode 启动加载 `Project.defaultScene`，缺失时创建 root + light 最小场景并要求首次 Save；File -> Save 使用 `Project.defaultScene` 相对 content root atomic replace 写出（非断电级 durability）；无 project 启动是 0 实体空场景且 Save 不可用/显式失败 | 推进 Gizmo、多场景、file picker/Open/SaveAs/非 trivial editor value model 前需扩展为更完整的命令/场景资产管理模型 |
 | **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` / `--engine-resource-root` 和 editor defaultScene open/save | 需要 project manager UI、模板、最近项目、运行时切换项目、per-project registry 隔离时 |
 | **Networking replication pilot** | 🟡 已实现 N2 pilot：reflection schema + announce + full snapshot + SimulationDomain system 壳，经 loopback 验证 Transform host→client 和 skip announce 负向路径 | 需要真实多人功能时补 delta、spawn/despawn、transport/session、prediction/reconciliation、interest management、authority/security policy |
-| **Environment lighting / SP-B+C** | ✅ 已实现可见 v0：RHI/Resource/Vulkan foundation 支持 HDR texture formats、TextureCube、mip/layer copy 和显式格式 texture upload；Resource/Scene 已有 `.ductenv` 与 `EnvironmentComponent`；Scene Renderer 已有 `RenderEnvironmentSystem`、environment bind group set=2、`GpuEnvironmentCache`、内置 BRDF LUT、Poly Haven demo environment、CPU IBL baker provenance、skybox pass 和 scene shader IBL 分支 | 继续推进时先补 project-level environment import/cook UI、texture readback/screenshot foundation 和 golden image 验收；D3D12 resource/draw parity 仍是独立后续批次 |
+| **Environment lighting / SP-B+C** | ✅ 已实现可见 v0：RHI/Resource/Vulkan foundation 支持 HDR texture formats、TextureCube、mip/layer copy 和显式格式 texture upload；Resource/Scene 已有 `.ductenv` 与 `EnvironmentComponent`；Scene Renderer 已有 `RenderEnvironmentSystem`、environment bind group set=2、`GpuEnvironmentCache`、内置 BRDF LUT、Poly Haven demo environment、CPU IBL baker provenance、skybox pass 和 scene shader IBL 分支；texture readback 公共合同与 golden 基础已落地（RHI `ReadBuffer`/`CopyTextureToBuffer` + deterministic 逐字节 readback + clear-to-color golden smoke）；`test_gpu_real_model_e2e` 已把 spec §10 环境 golden 接入真实 DamagedHelmet，覆盖 skybox readback、IBL 开关、roughness/prefilter LOD sweep 和最终 presentation smoke | 继续推进时先补 project-level environment import/cook UI；D3D12 resource/draw parity、padded row pitch/depth/compressed readback、更完整的 image-diff golden 仍是独立后续批次 |
 | **Frame Graph 图编译器** | 已有显式 compile plan 和 builder-only API，但仍按声明顺序执行 | 需要自动 barrier、transient aliasing、多 pass 剔除时 |
 | **GPU memory / descriptor scaling** | Vulkan backend 的 explicit descriptor pools 已支持有上限增长；D3D12 backend 有 D1 minimal bounded descriptor storage（view/sampler heap + generation/non-zero fence retirement）和 clear-present gate，但还不是 03e 完整 allocator；GPU allocation policy 已收口到 backend-private `VulkanGpuAllocator`，但仍是 raw Vulkan allocation；upload path 仍是立即同步 v0，只支持显式格式的 tightly packed texture upload | 大量资源、padded texture upload、bindless、streaming、residency 出现时 |
 | **Save/Prefab 上层格式** | SceneSerializer v5 和 SceneEntityId 已落地；仓库没有历史 record-order scene 资产集 | 需要 prefab override、save delta、runtime dynamic entity persistence 时 |
@@ -170,12 +170,12 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**57,233 LOC**，**416** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**63,779 LOC**，**448** 个 `.h/.cpp` 文件。
+- `engine/` 自写代码：**59,407 LOC**，**427** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool 源码合计：**65,889 LOC**，**459** 个 `.h/.cpp` 文件。
 - `engine/` 静态库 target：**25** 个。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。
-- 测试源码文件：**237** 个。
+- 测试源码文件：**245** 个。
 
 ### 怎么自己复核这份报告（PowerShell）
 
@@ -201,7 +201,8 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 1. **它是"是什么"，不是"该做什么"。** 它只描述当前事实。
 2. **判断 AI 计划是否靠谱**：计划依赖的模块在第二部分是真实/v0，还是第三部分 planned？
    依赖 planned feature 时必须拆前置 foundation，不要假装已经实现。
-3. **下一阶段焦点**：当前环境光照 v0 已接入 runtime preview；下一步应硬化 project-level HDRI import/cook UI、
-   GPU readback/golden validation 和资源/descriptor scaling；地基侧继续关注第四部分的承重缺口，它们最可能阻塞后续 physics、gameplay、
+3. **下一阶段焦点**：当前环境光照 v0 已接入 runtime preview，GPU readback/golden 基础能力和
+   spec §10 real-model environment golden 已落地；下一步应硬化 project-level HDRI import/cook UI、
+   资源/descriptor scaling、更完整的 image-diff/post-process golden；地基侧继续关注第四部分的承重缺口，它们最可能阻塞后续 physics、gameplay、
    networking、editor 写回和 resource/rendering 扩展。
 4. **过期保护**：本文件快照日期以顶部生成日期为准。代码改了就用第五部分命令重新核对，不要盲信旧数字。

@@ -5,6 +5,9 @@
 > 执行窗口：下一批优先项（用户口径：2026-06-23）。
 > 上位文档：`plans/rendering-evolution-macro-plan.md`。
 > 当前真实实现基线：`architecture/CODEBASE_REALITY.md`。
+> 修订：2026-06-22 评审折入 —— 同步语义钉进 header 合同注释（D4）、readback 行布局定为 v0
+> tightly-packed（D6）、明确 layout snapshot/restore 边界（D5，既有 upload 路径不动）、声明
+> depth/compressed readback 为后续缺口。
 
 ---
 
@@ -23,6 +26,10 @@
    copy texture to readback buffer -> CPU 比对字节。
 5. 至少一条 minimal golden/readback rendering smoke 建立在 public RHI 之上，为后续
    environment lighting golden 打地基。
+6. 同步 readback 语义（submit+wait，仅工具/验证路径，非逐帧热路径）必须写进 `rhi_device.h`
+   方法注释，成为合同的一部分，而不是只写在本 plan。
+7. golden 逐字节比对必须显式定义 readback buffer 的行布局（v0 锁 tightly-packed），不得依赖
+   "碰巧紧凑就过"的隐式假设。
 
 ## 2. 非目标
 
@@ -31,7 +38,10 @@
 - 不做完整 image-diff 框架、阈值数据库或 CI artifact 上传；本批只建立 readback 公共能力和最小
   deterministic golden smoke。
 - 不用 Vulkan 私有句柄从 scene renderer 旁路读取像素。
-- 不把 GPU readback 失败降级为“跳过 golden 但测试成功”。
+- 不把 GPU readback 失败降级为”跳过 golden 但测试成功”。
+- 不做 depth/stencil readback、不做压缩格式（BC*）readback；它们的 aspect mask / 格式 / layout
+  与 color 不同，本批显式不覆盖，标为已知后续缺口（见 §3、§6 docs）。
+- 不实现 padded/row-pitch readback buffer 布局；v0 只支持 tightly-packed（见 D6）。
 
 ## 3. 当前代码事实
 
@@ -42,8 +52,13 @@
 | `TextureUsage::TransferSrc` 和 `BufferUsage::TransferDst` 已存在，足以表达 texture -> buffer copy 的资源意图。 | `engine/rendering/rhi/rhi_resource_desc.h` |
 | Vulkan buffer backend 有 `VulkanBuffer::Map()` / `Unmap()`，但当前 public `RHIDevice` 只通过 `WriteBuffer` 暴露写入。 | `engine/rendering/vulkan/vk_buffer.h/.cpp`, `vk_device.cpp` |
 | 现有 cube texture GPU test 只验证创建和上传成功，不能证明像素内容正确。 | `tests/integration/rendering/test_vulkan_cube_texture.cpp` |
+| DamagedHelmet IBL e2e（提交 e739433）验证的是 IBL **资源装配**（prefilter mip 数、BRDF LUT 格式/尺寸、environment bind group、贴图常驻数），**仍无任何像素/字节级验证**——本批正是补这一缺口。 | `tests/integration/rendering/test_gpu_real_model_e2e.cpp` |
+| BRDF LUT 是 `R16G16_SFloat`（256×256），是 §10 后续 golden 的具体目标之一，落在本批支持的格式集内。 | `resources/engine/brdf_lut.ducttexture.meta.json`，提交 e739433 |
 | 默认 no-benchmark CTest 中 GPU tests disabled；真实 GPU gate 需要 `debug-gpu` preset。 | `CMakePresets.json`, `tests/integration/rendering/CMakeLists.txt` |
 | CODEBASE_REALITY 已把 texture readback / screenshot golden 标为环境光照后续缺口。 | `docs/architecture/CODEBASE_REALITY.md` |
+| 既有 `CopyBufferToTexture` v0 **硬编码**把 final layout 转回 `SHADER_READ_ONLY_OPTIMAL`，不 snapshot 真实 old layout。 | `engine/rendering/vulkan/vk_device.cpp`（barrier 2 + 末尾 `dstEntry.layout =` 赋值） |
+| layout→stage/access helper（含 `*2` Sync2 变体）对当前已支持 layout 均可生成 mask。 | `engine/rendering/vulkan/vk_resource_state.cpp` |
+| 设备有 per-texture layout tracking（`entry.layout` + `GetTextureLayout`/`SetTextureLayout`）。 | `engine/rendering/vulkan/vk_device.cpp` |
 
 ## 4. 架构决策
 
@@ -82,6 +97,47 @@ synchronous copy（submit + wait）。异步 readback、frame-delayed readback r
 后续 environment lighting golden（skybox、prefilter roughness sweep、BRDF LUT material output）
 依赖这两层，不在本批冒进。
 
+### D4. 同步语义是合同的一部分，钉在 header 注释上
+
+`ReadBuffer` / `CopyTextureToBuffer` v0 是 immediate submit+wait，会 stall GPU。这对 golden /
+工具 / 离线验证完全可接受，但**禁止用在逐帧渲染热路径**（直方图、遮挡回读、每帧 GPU→CPU 同步）。
+
+该约束必须写进 `rhi_device.h` 的方法注释，与 `CopyBuffer` / `CopyBufferToTexture` 的
+"v0: immediate synchronous copy" 注释风格一致，例如：
+
+```
+// v0: synchronous submit+wait. Tooling / validation / offline path only — NOT for per-frame
+// readback. Async / frame-delayed readback ring is a future optimization.
+```
+
+理由：约束放在合同上，未来有人想拿它做逐帧回读时，第一眼就看到边界，而不是去翻 plan 才发现。
+
+### D5. 只让新 readback 路径做真实 layout snapshot/restore；既有 upload 路径不动
+
+§3 已记录：既有 `CopyBufferToTexture` 硬编码把 final layout 转回 `SHADER_READ_ONLY_OPTIMAL`。
+本批的纪律要求只约束**新增**的 `CopyTextureToBuffer`：它必须 snapshot 真实 old layout、copy 后
+还原、tracking layout 保持原状（见 §5.2）。
+
+**不顺手重写既有 upload 路径的硬编码**。理由：
+
+- upload 语义下 "传完即 shader-readable" 站得住，强行改它属于无关重构（违反 AGENTS.md #1 最小改动）；
+- 把它记成一笔已知债（见下），需要时单开批次清，不扩宽本切片。
+
+已知债（记录，不在本批修）：`CopyBufferToTexture` final layout 应改为 snapshot/restore，与
+`CopyTextureToBuffer` 对齐；触发信号 = 出现"upload 后需要保持非 shader-read layout"的真实需求。
+
+### D6. Readback buffer 行布局 v0 = tightly-packed，显式而非默认
+
+golden 逐字节比对**不得依赖隐式紧凑假设**。本批 readback buffer 锁定 tightly-packed
+（`bufferRowLength == 0` 语义，行 stride == width × bytesPerPixel），并：
+
+- 在测试里按 `width × bytesPerPixel` 显式计算行 stride 和总字节，不写魔数；
+- 在 `CopyTextureToBuffer` 注释和测试注释里写明 "v0 tightly-packed, no row padding"；
+- padded / row-pitch readback（D3D12 强制 256-byte row pitch、Vulkan `bufferRowLength` padding）
+  是后续工作，与 gpu-resource-bridge 的 padded rowPitch 缺口一起推进。
+
+理由：不显式锁布局，golden 会"换个尺寸/格式就 flaky"——测试本身变成不可靠 oracle。
+
 ## 5. Public Contract 预期形态
 
 ### 5.1 `RHIDevice`
@@ -89,9 +145,13 @@ synchronous copy（submit + wait）。异步 readback、frame-delayed readback r
 目标接口（最终命名以实现审阅为准，但语义不可降级）：
 
 ```cpp
+// v0: synchronous submit+wait readback. Tooling / validation / offline path only —
+// NOT for per-frame readback (see D4). Async readback ring is a future optimization.
 [[nodiscard]] virtual auto ReadBuffer(BufferHandle handle, std::uint64_t offset,
                                       std::span<std::byte> dst) -> Result<void> = 0;
 
+// v0: synchronous submit+wait. Tooling / validation path only — NOT per-frame (see D4).
+// Tightly-packed only — no row padding in v0 (see D6).
 [[nodiscard]] virtual auto CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                                const BufferTextureCopyRegion& region)
     -> Result<void> = 0;
@@ -99,9 +159,10 @@ synchronous copy（submit + wait）。异步 readback、frame-delayed readback r
 
 说明：
 
+- 上面的同步语义注释是合同的一部分（D4），实现时必须照搬到 `rhi_device.h`，不可省略。
 - `ReadBuffer` 只允许 CPU-visible readback buffer；本批要求 `MemoryUsage::GpuToCpu`。
 - `CopyTextureToBuffer` 复用 `BufferTextureCopyRegion`，因为该结构已经描述 buffer layout +
-  texture subresource/region；需更新注释为双向 buffer/texture copy region。
+  texture subresource/region；需更新注释为双向 buffer/texture copy region，并注明 v0 tightly-packed（D6）。
 - `CopyTextureToBuffer` 的 texture 必须带 `TextureUsage::TransferSrc`；buffer 必须带
   `BufferUsage::TransferDst`。
 - 不新增 `void* MapBuffer()` public API；先用 span 读出，避免把 mapping lifetime 暴露给上层。
@@ -118,7 +179,12 @@ synchronous copy（submit + wait）。异步 readback、frame-delayed readback r
   transition `TRANSFER_SRC_OPTIMAL -> oldLayout`，并保持 tracking layout 为原状态。不得固定转回
   `SHADER_READ_ONLY_OPTIMAL` 冒充恢复。若现有 helper 无法为某个已支持 old layout 生成正确
   stage/access mask，先补 helper 或停下来报告，不能写默认 stage/access。
-- 支持 RGBA8、RGBA16F、R16G16F 当前已支持格式；不支持的格式返回显式错误。
+- 该 snapshot/restore 纪律**只约束新增的 `CopyTextureToBuffer`**；既有 `CopyBufferToTexture` 的
+  硬编码 final layout 不在本批改动范围（见 D5 已知债）。
+- v0 只支持 tightly-packed copy region（无 row padding，见 D6）；padded rowPitch 是后续工作。
+- 支持 RGBA8、RGBA16F、R16G16F 当前已支持格式；不支持的格式（含 depth/stencil、压缩格式）返回
+  显式错误，不静默跳过。简写对应 RHI 枚举真名：RGBA8 = `R8G8B8A8_UNorm`/`R8G8B8A8_SRGB`，
+  RGBA16F = `R16G16B16A16_SFloat`，R16G16F = `R16G16_SFloat`（即 BRDF LUT 的格式）。
 
 ### 5.3 D3D12 backend
 
@@ -157,7 +223,8 @@ synchronous copy（submit + wait）。异步 readback、frame-delayed readback r
 ### Docs
 
 - `docs/architecture/01-core/03a-rendering-rhi.md`
-- `docs/architecture/CODEBASE_REALITY.md`
+- `docs/architecture/CODEBASE_REALITY.md`（把 depth/stencil readback、压缩格式 readback、padded
+  row-pitch readback 显式标为已知后续缺口；把 readback/golden 从"缺口"更新为已落地 v0）
 - 如新增测试入口或 workflow，更新 `README.md` 或相关 docs。
 
 ## 7. 实施顺序
@@ -167,24 +234,27 @@ synchronous copy（submit + wait）。异步 readback、frame-delayed readback r
    - D3D12 unsupported test 先要求新增 API override。
 2. 扩展 public RHI contract：
    - 增 `ReadBuffer` / `CopyTextureToBuffer`；
+   - 同步语义注释（D4）必须随接口一起进 `rhi_device.h`；
    - 更新 mock/fake devices，不能用空成功实现。
 3. 实现 Vulkan `ReadBuffer`：
    - 校验 handle、range、memory usage、dst span；
    - map/copy/unmap；失败返回原错误信息。
 4. 实现 Vulkan `CopyTextureToBuffer`：
    - 校验 texture/buffer usage、region bounds、byte size；
+   - v0 tightly-packed（D6），按 `width × bytesPerPixel` 算 stride，不引入 row padding；
+   - 按 D5 做真实 layout snapshot/restore，既有 upload 路径不动；
    - record `vkCmdCopyImageToBuffer`；
    - submit/wait 与 `CopyBufferToTexture` 的错误/device-lost 处理保持一致。
 5. 接 D3D12 explicit unsupported overrides，并扩展 existing unsupported GPU test。
-6. 实现 deterministic readback integration：
+6. 实现 deterministic readback integration（逐字节比对必须按 D6 显式算 tightly-packed stride/总字节，不写魔数）：
    - RGBA8 2D texture exact bytes；
    - RGBA16F 2D texture exact bytes；
    - cube texture face/mip exact bytes（可复用现有 cube upload fixture）。
 7. 实现 minimal rendering golden smoke：
    - 用 public FrameGraph/RHI 渲染确定颜色到 offscreen transfer-src texture；
-   - readback 小区域像素；
-   - 比较固定字节或小阈值（阈值必须写明，不能魔数散落）。
-8. 更新 docs，跑验证链。
+   - readback 小区域像素（按 D6 tightly-packed 取像素偏移）；
+   - 比较固定字节或小阈值（阈值必须以具名常量写明，不能魔数散落）。
+8. 更新 docs（含 CODEBASE_REALITY 把 depth/compressed/padded readback 标为已知后续缺口），跑验证链。
 
 ## 8. Stop Conditions
 
@@ -195,6 +265,10 @@ synchronous copy（submit + wait）。异步 readback、frame-delayed readback r
 - D3D12 新 API 无法以显式 unsupported 接入 public pure virtual。
 - golden smoke 只能靠窗口截图或手工肉眼验证。
 - 需要引入大型外部图像 diff 框架才能完成本批最小目标。
+- 目标格式/尺寸在当前 backend 上无法做到 tightly-packed readback（即被迫引入 row padding 才能
+  正确读回）——此时停下报告，不要在 golden 里塞隐式 stride 假设把测试做成 flaky oracle。
+- 既有 `CopyBufferToTexture` 的硬编码 layout 行为阻挡了 `CopyTextureToBuffer` 的正确实现——
+  停下报告，不要顺手重写 upload 路径（那是 D5 记录的独立债）。
 
 ## 9. 验收测试
 
@@ -225,11 +299,29 @@ python -m archmap.cli check --generated
 python -m pytest tools\archmap\tests -q
 ```
 
-## 10. 完成后下一步
+## 10. Environment golden 子批（已执行）
 
-本批完成后，立即写/执行 environment golden 子批：
+本批已把 environment golden 子批折入既有 `test_gpu_real_model_e2e`，没有新起测试入口。该测试继续使用
+DamagedHelmet 真实导入链路（glTF → importer sidecars → ResourceRegistry → SceneRenderer），并新增
+public RHI offscreen readback 作为机器 oracle：
 
-- skybox readback：验证背景不是 equirect 2D 贴图平铺，而是 cubemap 采样结果；
-- prefilter roughness sweep：不同 roughness/mip 输出有可测差异；
-- BRDF LUT + material：固定材质/环境下中心像素落在稳定阈值内；
-- default engine environment + DamagedHelmet：作为后续视觉 regression smoke。
+- 创建 `R8G8B8A8_UNorm` offscreen color target（`ColorAttachment | TransferSrc`）和 readback buffer；
+- 复用真实 scene/skybox shader、environment bind group、BRDF LUT、默认 engine environment 和
+  DamagedHelmet 材质贴图；
+- capture pass 结束时显式把 offscreen color final state 设为 `CopySrc`，随后用
+  `CopyTextureToBuffer` + `ReadBuffer` 读取 tightly-packed 像素；
+- offscreen capture frame 仍通过 public frame lifecycle 提交，并在同一 command list 尾部写一个
+  swapchain clear-to-present pass，避免只渲 offscreen 时 presentation image 停留在 undefined layout。
+
+覆盖的判据：
+
+- skybox readback：采样边缘背景像素，要求 cubemap 输出具有可测空间变化且 alpha 不透明；
+- BRDF LUT + material：对比材质 IBL 开/关两张 capture，要求 DamagedHelmet 中心区域出现稳定像素差；
+- prefilter roughness sweep：用同四张材质贴图但不同 roughness factor 的测试 bind group 渲染两张
+  capture，要求中心区域输出变化，覆盖 shader 中 `roughness * maxPrefilterLod` 的 prefilter LOD 路径；
+- default engine environment + DamagedHelmet：同一测试保持 3 帧 swapchain presentation，作为视觉
+  regression smoke。
+
+实测 GPU oracle（RTX 2060，本地 `debug-vcpkg-gpu`）：`skyboxRange=574`、
+`centerVsSkybox=343.19`、`iblDelta(avg=64.373,max=748)`、
+`roughnessDelta(avg=18.397,max=609)`。

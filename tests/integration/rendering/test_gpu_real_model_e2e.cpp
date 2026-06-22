@@ -76,6 +76,8 @@
 
 #include <chrono>
 
+#include <cstddef>
+
 #include <cstdint>
 
 #include <cstdio>
@@ -417,6 +419,110 @@ auto ReadEnvInt(const char* name, int defaultValue, int minValue, int maxValue) 
     return static_cast<int>(parsed);
 }
 
+constexpr duct::rhi::Format kRealModelCaptureFormat = duct::rhi::Format::R8G8B8A8_UNorm;
+constexpr std::uint32_t kRealModelCaptureWidth = 160;
+constexpr std::uint32_t kRealModelCaptureHeight = 160;
+constexpr std::size_t kRealModelCaptureBytesPerPixel = 4;
+constexpr std::size_t kRealModelCaptureByteCount =
+    static_cast<std::size_t>(kRealModelCaptureWidth) *
+    static_cast<std::size_t>(kRealModelCaptureHeight) * kRealModelCaptureBytesPerPixel;
+
+constexpr int kMinimumSkyboxBorderRange = 12;
+constexpr double kMinimumHelmetCenterDelta = 6.0;
+constexpr double kMinimumMaterialEnvironmentAverageDelta = 0.5;
+constexpr int kMinimumMaterialEnvironmentMaxDelta = 3;
+constexpr double kMinimumRoughnessAverageDelta = 0.35;
+constexpr int kMinimumRoughnessMaxDelta = 2;
+
+struct RealModelRenderTarget {
+    duct::rhi::RenderingAttachmentTarget colorTarget{};
+    duct::rhi::TextureHandle depthTexture{};
+    duct::rhi::Format colorFormat = duct::rhi::Format::Undefined;
+    duct::rhi::PipelineHandle scenePipeline{};
+    duct::rhi::PipelineHandle skyboxPipeline{};
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    duct::rhi::ResourceState colorFinalState = duct::rhi::ResourceState::Present;
+};
+
+struct RealModelCaptureImage {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::vector<std::byte> pixels;
+};
+
+struct Rgba8Pixel {
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+    std::uint8_t a = 0;
+};
+
+struct AverageRgb {
+    double r = 0.0;
+    double g = 0.0;
+    double b = 0.0;
+};
+
+struct RealModelMaterialUniforms {
+    duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+    duct::math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
+    duct::math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
+};
+
+static_assert(sizeof(RealModelMaterialUniforms) == 48);
+static_assert(alignof(RealModelMaterialUniforms) == 16);
+
+struct RealModelMaterialOverride {
+    RealModelMaterialOverride() = default;
+    explicit RealModelMaterialOverride(duct::rhi::RHIDevice& rhiDevice) : device(&rhiDevice) {}
+    ~RealModelMaterialOverride() { Destroy(); }
+
+    RealModelMaterialOverride(const RealModelMaterialOverride&) = delete;
+    auto operator=(const RealModelMaterialOverride&) -> RealModelMaterialOverride& = delete;
+
+    RealModelMaterialOverride(RealModelMaterialOverride&& other) noexcept { MoveFrom(other); }
+
+    auto operator=(RealModelMaterialOverride&& other) noexcept -> RealModelMaterialOverride& {
+        if (this != &other) {
+            Destroy();
+            MoveFrom(other);
+        }
+        return *this;
+    }
+
+    void Destroy() noexcept {
+        if (device == nullptr) {
+            return;
+        }
+        if (bindGroup.IsValid()) {
+            device->FreeBindGroup(bindGroup);
+            bindGroup.Reset();
+        }
+        if (materialUBO.IsValid()) {
+            device->DestroyBuffer(materialUBO);
+            materialUBO.Reset();
+        }
+        device = nullptr;
+    }
+
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return bindGroup.IsValid(); }
+
+    duct::rhi::RHIDevice* device = nullptr;
+    duct::rhi::BufferHandle materialUBO{};
+    duct::rhi::BindGroupHandle bindGroup{};
+
+  private:
+    void MoveFrom(RealModelMaterialOverride& other) noexcept {
+        device = other.device;
+        materialUBO = other.materialUBO;
+        bindGroup = other.bindGroup;
+        other.device = nullptr;
+        other.materialUBO.Reset();
+        other.bindGroup.Reset();
+    }
+};
+
 struct SceneSwapchainRenderResources {
     explicit SceneSwapchainRenderResources(duct::rhi::RHIDevice& rhiDevice) : device(&rhiDevice) {}
 
@@ -440,13 +546,33 @@ struct SceneSwapchainRenderResources {
             device->DestroyBuffer(frameUBO);
             frameUBO.Reset();
         }
+        if (captureReadbackBuffer.IsValid()) {
+            device->DestroyBuffer(captureReadbackBuffer);
+            captureReadbackBuffer.Reset();
+        }
+        if (captureDepthTexture.IsValid()) {
+            device->DestroyTexture(captureDepthTexture);
+            captureDepthTexture.Reset();
+        }
+        if (captureColorTexture.IsValid()) {
+            device->DestroyTexture(captureColorTexture);
+            captureColorTexture.Reset();
+        }
         if (depthTexture.IsValid()) {
             device->DestroyTexture(depthTexture);
             depthTexture.Reset();
         }
+        if (captureSkyboxPipeline.IsValid()) {
+            device->DestroyGraphicsPipeline(captureSkyboxPipeline);
+            captureSkyboxPipeline.Reset();
+        }
         if (skyboxPipeline.IsValid()) {
             device->DestroyGraphicsPipeline(skyboxPipeline);
             skyboxPipeline.Reset();
+        }
+        if (capturePipeline.IsValid()) {
+            device->DestroyGraphicsPipeline(capturePipeline);
+            capturePipeline.Reset();
         }
         if (pipeline.IsValid()) {
             device->DestroyGraphicsPipeline(pipeline);
@@ -494,11 +620,13 @@ struct SceneSwapchainRenderResources {
     duct::rhi::ShaderHandle skyboxVertShader;
     duct::rhi::ShaderHandle skyboxFragShader;
     duct::rhi::PipelineHandle skyboxPipeline;
+    duct::rhi::PipelineHandle captureSkyboxPipeline;
     duct::rhi::BindGroupLayoutHandle frameBindGroupLayout;
     duct::rhi::BindGroupLayoutHandle materialBindGroupLayout;
     duct::rhi::BindGroupLayoutHandle environmentBindGroupLayout;
     duct::rhi::PipelineHandle pipelineLayout;
     duct::rhi::PipelineHandle pipeline;
+    duct::rhi::PipelineHandle capturePipeline;
     duct::rhi::BufferHandle frameUBO;
     duct::rhi::BindGroupHandle frameBindGroup;
     duct::rhi::BindGroupHandle environmentBindGroup;
@@ -507,6 +635,9 @@ struct SceneSwapchainRenderResources {
     std::uint32_t environmentPrefilterMipLevels = 0;
     std::unique_ptr<duct::scene_renderer::GpuEnvironmentCache> environmentCache;
     duct::rhi::TextureHandle depthTexture;
+    duct::rhi::TextureHandle captureColorTexture;
+    duct::rhi::TextureHandle captureDepthTexture;
+    duct::rhi::BufferHandle captureReadbackBuffer;
     duct::rhi::Format swapchainFormat = duct::rhi::Format::Undefined;
     duct::rhi::Format depthFormat = duct::rhi::Format::Undefined;
     std::uint32_t renderWidth = 0;
@@ -522,6 +653,303 @@ template <typename T>
 auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::Result<void> {
     return duct::Result<void>::Err(result.GetError(),
                                    std::string(step) + ": " + std::string(result.GetMessage()));
+}
+
+[[nodiscard]] auto AbsDiffInt(int lhs, int rhs) noexcept -> int {
+    return lhs > rhs ? lhs - rhs : rhs - lhs;
+}
+
+[[nodiscard]] auto AbsDiffDouble(double lhs, double rhs) noexcept -> double {
+    return lhs > rhs ? lhs - rhs : rhs - lhs;
+}
+
+[[nodiscard]] auto ReadRgba8Pixel(const RealModelCaptureImage& image, std::uint32_t x,
+                                  std::uint32_t y) noexcept -> Rgba8Pixel {
+    const std::size_t offset =
+        (static_cast<std::size_t>(y) * image.width + static_cast<std::size_t>(x)) *
+        kRealModelCaptureBytesPerPixel;
+    return Rgba8Pixel{
+        std::to_integer<std::uint8_t>(image.pixels[offset + 0]),
+        std::to_integer<std::uint8_t>(image.pixels[offset + 1]),
+        std::to_integer<std::uint8_t>(image.pixels[offset + 2]),
+        std::to_integer<std::uint8_t>(image.pixels[offset + 3]),
+    };
+}
+
+[[nodiscard]] auto PixelDistance(Rgba8Pixel lhs, Rgba8Pixel rhs) noexcept -> int {
+    return AbsDiffInt(static_cast<int>(lhs.r), static_cast<int>(rhs.r)) +
+           AbsDiffInt(static_cast<int>(lhs.g), static_cast<int>(rhs.g)) +
+           AbsDiffInt(static_cast<int>(lhs.b), static_cast<int>(rhs.b));
+}
+
+[[nodiscard]] auto PixelLuma(Rgba8Pixel pixel) noexcept -> double {
+    return static_cast<double>(pixel.r) * 0.2126 + static_cast<double>(pixel.g) * 0.7152 +
+           static_cast<double>(pixel.b) * 0.0722;
+}
+
+[[nodiscard]] auto AverageRegion(const RealModelCaptureImage& image, std::uint32_t x,
+                                 std::uint32_t y, std::uint32_t width,
+                                 std::uint32_t height) noexcept -> AverageRgb {
+    const std::uint32_t right = (std::min)(image.width, x + width);
+    const std::uint32_t bottom = (std::min)(image.height, y + height);
+
+    AverageRgb average{};
+    std::uint64_t count = 0;
+    for (std::uint32_t py = y; py < bottom; ++py) {
+        for (std::uint32_t px = x; px < right; ++px) {
+            const auto pixel = ReadRgba8Pixel(image, px, py);
+            average.r += static_cast<double>(pixel.r);
+            average.g += static_cast<double>(pixel.g);
+            average.b += static_cast<double>(pixel.b);
+            ++count;
+        }
+    }
+
+    if (count == 0U) {
+        return average;
+    }
+    const double invCount = 1.0 / static_cast<double>(count);
+    average.r *= invCount;
+    average.g *= invCount;
+    average.b *= invCount;
+    return average;
+}
+
+[[nodiscard]] auto AverageDistance(AverageRgb lhs, AverageRgb rhs) noexcept -> double {
+    return AbsDiffDouble(lhs.r, rhs.r) + AbsDiffDouble(lhs.g, rhs.g) +
+           AbsDiffDouble(lhs.b, rhs.b);
+}
+
+[[nodiscard]] auto AverageImageDifference(const RealModelCaptureImage& lhs,
+                                          const RealModelCaptureImage& rhs, std::uint32_t x,
+                                          std::uint32_t y, std::uint32_t width,
+                                          std::uint32_t height) noexcept -> double {
+    const std::uint32_t right = (std::min)(lhs.width, x + width);
+    const std::uint32_t bottom = (std::min)(lhs.height, y + height);
+
+    double total = 0.0;
+    std::uint64_t count = 0;
+    for (std::uint32_t py = y; py < bottom; ++py) {
+        for (std::uint32_t px = x; px < right; ++px) {
+            total += static_cast<double>(PixelDistance(ReadRgba8Pixel(lhs, px, py),
+                                                       ReadRgba8Pixel(rhs, px, py)));
+            ++count;
+        }
+    }
+    return count == 0U ? 0.0 : total / static_cast<double>(count);
+}
+
+[[nodiscard]] auto MaxImageDifference(const RealModelCaptureImage& lhs,
+                                      const RealModelCaptureImage& rhs, std::uint32_t x,
+                                      std::uint32_t y, std::uint32_t width,
+                                      std::uint32_t height) noexcept -> int {
+    const std::uint32_t right = (std::min)(lhs.width, x + width);
+    const std::uint32_t bottom = (std::min)(lhs.height, y + height);
+
+    int maxDistance = 0;
+    for (std::uint32_t py = y; py < bottom; ++py) {
+        for (std::uint32_t px = x; px < right; ++px) {
+            maxDistance = (std::max)(maxDistance, PixelDistance(ReadRgba8Pixel(lhs, px, py),
+                                                                ReadRgba8Pixel(rhs, px, py)));
+        }
+    }
+    return maxDistance;
+}
+
+[[nodiscard]] auto ValidateRealModelEnvironmentGolden(
+    const RealModelCaptureImage& environmentImage, const RealModelCaptureImage& directOnlyImage,
+    const RealModelCaptureImage& lowRoughnessImage, const RealModelCaptureImage& highRoughnessImage)
+    -> duct::Result<void> {
+    if (environmentImage.width != kRealModelCaptureWidth ||
+        environmentImage.height != kRealModelCaptureHeight ||
+        environmentImage.pixels.size() != kRealModelCaptureByteCount) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Real-model golden capture has an unexpected extent");
+    }
+    if (directOnlyImage.pixels.size() != environmentImage.pixels.size() ||
+        lowRoughnessImage.pixels.size() != environmentImage.pixels.size() ||
+        highRoughnessImage.pixels.size() != environmentImage.pixels.size()) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Real-model golden capture sizes do not match");
+    }
+
+    const std::array<Rgba8Pixel, 8> borderSamples{{
+        ReadRgba8Pixel(environmentImage, 8, 8),
+        ReadRgba8Pixel(environmentImage, environmentImage.width / 2U, 8),
+        ReadRgba8Pixel(environmentImage, environmentImage.width - 9U, 8),
+        ReadRgba8Pixel(environmentImage, 8, environmentImage.height / 2U),
+        ReadRgba8Pixel(environmentImage, environmentImage.width - 9U, environmentImage.height / 2U),
+        ReadRgba8Pixel(environmentImage, 8, environmentImage.height - 9U),
+        ReadRgba8Pixel(environmentImage, environmentImage.width / 2U, environmentImage.height - 9U),
+        ReadRgba8Pixel(environmentImage, environmentImage.width - 9U, environmentImage.height - 9U),
+    }};
+
+    int maxBorderRange = 0;
+    for (std::size_t i = 0; i < borderSamples.size(); ++i) {
+        if (borderSamples[i].a < 250U) {
+            return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                           "Real-model skybox readback alpha is not opaque");
+        }
+        for (std::size_t j = i + 1; j < borderSamples.size(); ++j) {
+            maxBorderRange =
+                (std::max)(maxBorderRange, PixelDistance(borderSamples[i], borderSamples[j]));
+        }
+    }
+    if (maxBorderRange < kMinimumSkyboxBorderRange) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model skybox readback is too flat; expected varied cubemap output");
+    }
+
+    const auto centerRegionX = environmentImage.width / 4U;
+    const auto centerRegionY = environmentImage.height / 4U;
+    const auto centerRegionWidth = environmentImage.width / 2U;
+    const auto centerRegionHeight = environmentImage.height / 2U;
+
+    const auto centerAverage =
+        AverageRegion(environmentImage, centerRegionX, centerRegionY, centerRegionWidth,
+                      centerRegionHeight);
+    const auto topBorderAverage = AverageRegion(environmentImage, 0, 0, environmentImage.width, 12);
+    const double centerVsSkybox = AverageDistance(centerAverage, topBorderAverage);
+    const double centerLuma =
+        PixelLuma(ReadRgba8Pixel(environmentImage, environmentImage.width / 2U,
+                                 environmentImage.height / 2U));
+    if (centerVsSkybox < kMinimumHelmetCenterDelta || centerLuma <= 8.0) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model DamagedHelmet capture does not separate the model from the skybox");
+    }
+
+    const double materialEnvironmentAverageDelta = AverageImageDifference(
+        environmentImage, directOnlyImage, centerRegionX, centerRegionY, centerRegionWidth,
+        centerRegionHeight);
+    const int materialEnvironmentMaxDelta = MaxImageDifference(
+        environmentImage, directOnlyImage, centerRegionX, centerRegionY, centerRegionWidth,
+        centerRegionHeight);
+    if (materialEnvironmentAverageDelta < kMinimumMaterialEnvironmentAverageDelta ||
+        materialEnvironmentMaxDelta < kMinimumMaterialEnvironmentMaxDelta) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model material output did not respond to the BRDF/environment lighting branch");
+    }
+
+    const double roughnessAverageDelta = AverageImageDifference(
+        lowRoughnessImage, highRoughnessImage, centerRegionX, centerRegionY, centerRegionWidth,
+        centerRegionHeight);
+    const int roughnessMaxDelta = MaxImageDifference(
+        lowRoughnessImage, highRoughnessImage, centerRegionX, centerRegionY, centerRegionWidth,
+        centerRegionHeight);
+    if (roughnessAverageDelta < kMinimumRoughnessAverageDelta ||
+        roughnessMaxDelta < kMinimumRoughnessMaxDelta) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model prefilter roughness sweep did not change rendered material output");
+    }
+
+    std::printf("[INFO] Environment golden: skyboxRange=%d centerVsSkybox=%.2f "
+                "iblDelta(avg=%.3f,max=%d) roughnessDelta(avg=%.3f,max=%d)\n",
+                maxBorderRange, centerVsSkybox, materialEnvironmentAverageDelta,
+                materialEnvironmentMaxDelta, roughnessAverageDelta, roughnessMaxDelta);
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto CreateRealModelMaterialOverride(
+    duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge,
+    duct::rhi::BindGroupLayoutHandle materialBindGroupLayout,
+    const duct::resource::MaterialResource& material,
+    const duct::scene_renderer::GpuTextureEntry& albedoTexture,
+    const duct::scene_renderer::GpuTextureEntry& normalTexture,
+    const duct::scene_renderer::GpuTextureEntry& metallicRoughnessTexture,
+    const duct::scene_renderer::GpuTextureEntry& emissiveTexture, float roughnessFactor,
+    const char* debugName) -> duct::Result<RealModelMaterialOverride> {
+    RealModelMaterialOverride materialOverride(device);
+
+    RealModelMaterialUniforms uniforms{
+        .baseColorFactor = material.GetAlbedoFactor(),
+        .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
+                                   material.GetEmissiveFactor().z, material.GetNormalScale()},
+        .metallicRoughnessPadding = {material.GetMetallicFactor(), roughnessFactor, 0.0f, 0.0f},
+    };
+
+    duct::rhi::BufferDesc uboDesc;
+    uboDesc.size = sizeof(RealModelMaterialUniforms);
+    uboDesc.usage = duct::rhi::BufferUsage::Uniform;
+    uboDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
+    uboDesc.debugName = debugName;
+
+    auto uboResult = device.CreateBuffer(uboDesc);
+    if (uboResult.IsErr()) {
+        return duct::Result<RealModelMaterialOverride>::Err(uboResult.GetError(),
+                                                            std::string(uboResult.GetMessage()));
+    }
+    materialOverride.materialUBO = uboResult.Unwrap();
+
+    duct::gpu::UploadRequest upload;
+    upload.dst = materialOverride.materialUBO;
+    upload.data = std::as_bytes(std::span{&uniforms, 1});
+    auto uploadResult = bridge.UploadBuffer(upload);
+    if (uploadResult.IsErr()) {
+        return duct::Result<RealModelMaterialOverride>::Err(
+            uploadResult.GetError(), std::string(uploadResult.GetMessage()));
+    }
+
+    auto bindGroupResult = device.AllocateBindGroup(materialBindGroupLayout);
+    if (bindGroupResult.IsErr()) {
+        return duct::Result<RealModelMaterialOverride>::Err(
+            bindGroupResult.GetError(), std::string(bindGroupResult.GetMessage()));
+    }
+    materialOverride.bindGroup = bindGroupResult.Unwrap();
+
+    std::array<duct::rhi::BindGroupWrite, 5> writes{{
+        duct::rhi::BindGroupWrite{
+            .bindGroup = materialOverride.bindGroup,
+            .binding = 0,
+            .type = duct::rhi::BindingType::UniformBuffer,
+            .buffer =
+                duct::rhi::BufferBinding{
+                    .buffer = materialOverride.materialUBO,
+                    .offset = 0,
+                    .range = sizeof(RealModelMaterialUniforms),
+                },
+        },
+        duct::rhi::BindGroupWrite{
+            .bindGroup = materialOverride.bindGroup,
+            .binding = 1,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .image = duct::rhi::CombinedImageSamplerBinding{.texture = albedoTexture.texture,
+                                                            .sampler = albedoTexture.sampler},
+        },
+        duct::rhi::BindGroupWrite{
+            .bindGroup = materialOverride.bindGroup,
+            .binding = 2,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .image = duct::rhi::CombinedImageSamplerBinding{.texture = normalTexture.texture,
+                                                            .sampler = normalTexture.sampler},
+        },
+        duct::rhi::BindGroupWrite{
+            .bindGroup = materialOverride.bindGroup,
+            .binding = 3,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .image = duct::rhi::CombinedImageSamplerBinding{
+                .texture = metallicRoughnessTexture.texture,
+                .sampler = metallicRoughnessTexture.sampler},
+        },
+        duct::rhi::BindGroupWrite{
+            .bindGroup = materialOverride.bindGroup,
+            .binding = 4,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .image = duct::rhi::CombinedImageSamplerBinding{.texture = emissiveTexture.texture,
+                                                            .sampler = emissiveTexture.sampler},
+        },
+    }};
+
+    auto updateResult = device.UpdateBindGroup(writes);
+    if (updateResult.IsErr()) {
+        return duct::Result<RealModelMaterialOverride>::Err(
+            updateResult.GetError(), std::string(updateResult.GetMessage()));
+    }
+
+    return duct::Result<RealModelMaterialOverride>::Ok(std::move(materialOverride));
 }
 
 auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironmentData& data)
@@ -848,6 +1276,16 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
     }
     resources.pipeline = pipelineResult.Unwrap();
 
+    auto capturePipelineDesc = pipelineDesc;
+    capturePipelineDesc.colorAttachmentFormat = kRealModelCaptureFormat;
+    capturePipelineDesc.debugName = "real_model_capture_scene_pipeline";
+    auto capturePipelineResult = device.CreateGraphicsPipeline(capturePipelineDesc);
+    if (capturePipelineResult.IsErr()) {
+        return duct::Result<void>::Err(capturePipelineResult.GetError(),
+                                       std::string(capturePipelineResult.GetMessage()));
+    }
+    resources.capturePipeline = capturePipelineResult.Unwrap();
+
     duct::rhi::GraphicsPipelineDesc skyboxDesc;
     skyboxDesc.vertexShader = resources.skyboxVertShader;
     skyboxDesc.fragmentShader = resources.skyboxFragShader;
@@ -862,6 +1300,16 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
                                        std::string(skyboxPipelineResult.GetMessage()));
     }
     resources.skyboxPipeline = skyboxPipelineResult.Unwrap();
+
+    auto captureSkyboxDesc = skyboxDesc;
+    captureSkyboxDesc.colorAttachmentFormat = kRealModelCaptureFormat;
+    captureSkyboxDesc.debugName = "real_model_capture_skybox_pipeline";
+    auto captureSkyboxPipelineResult = device.CreateGraphicsPipeline(captureSkyboxDesc);
+    if (captureSkyboxPipelineResult.IsErr()) {
+        return duct::Result<void>::Err(captureSkyboxPipelineResult.GetError(),
+                                       std::string(captureSkyboxPipelineResult.GetMessage()));
+    }
+    resources.captureSkyboxPipeline = captureSkyboxPipelineResult.Unwrap();
 
     return duct::Result<void>::Ok();
 }
@@ -914,6 +1362,104 @@ auto SyncRealModelSwapchainResources(duct::rhi::RHIDevice& device,
     return duct::Result<void>::Ok();
 }
 
+void DestroyRealModelCaptureResources(duct::rhi::RHIDevice& device,
+                                      SceneSwapchainRenderResources& resources) noexcept {
+    if (resources.captureReadbackBuffer.IsValid()) {
+        device.DestroyBuffer(resources.captureReadbackBuffer);
+        resources.captureReadbackBuffer.Reset();
+    }
+    if (resources.captureDepthTexture.IsValid()) {
+        device.DestroyTexture(resources.captureDepthTexture);
+        resources.captureDepthTexture.Reset();
+    }
+    if (resources.captureColorTexture.IsValid()) {
+        device.DestroyTexture(resources.captureColorTexture);
+        resources.captureColorTexture.Reset();
+    }
+}
+
+auto CreateRealModelCaptureResources(duct::rhi::RHIDevice& device,
+                                     SceneSwapchainRenderResources& resources)
+    -> duct::Result<void> {
+    if (resources.captureColorTexture.IsValid() && resources.captureDepthTexture.IsValid() &&
+        resources.captureReadbackBuffer.IsValid()) {
+        return duct::Result<void>::Ok();
+    }
+
+    device.WaitIdle();
+    DestroyRealModelCaptureResources(device, resources);
+
+    duct::rhi::TextureDesc colorDesc;
+    colorDesc.width = kRealModelCaptureWidth;
+    colorDesc.height = kRealModelCaptureHeight;
+    colorDesc.format = kRealModelCaptureFormat;
+    colorDesc.usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::TransferSrc;
+    colorDesc.debugName = "real_model_environment_golden_color";
+    auto colorResult = device.CreateTexture(colorDesc);
+    if (colorResult.IsErr()) {
+        return duct::Result<void>::Err(colorResult.GetError(),
+                                       std::string(colorResult.GetMessage()));
+    }
+    resources.captureColorTexture = colorResult.Unwrap();
+
+    duct::rhi::TextureDesc depthDesc;
+    depthDesc.width = kRealModelCaptureWidth;
+    depthDesc.height = kRealModelCaptureHeight;
+    depthDesc.format = resources.depthFormat;
+    depthDesc.usage = duct::rhi::TextureUsage::DepthStencilAttachment;
+    depthDesc.debugName = "real_model_environment_golden_depth";
+    auto depthResult = device.CreateTexture(depthDesc);
+    if (depthResult.IsErr()) {
+        DestroyRealModelCaptureResources(device, resources);
+        return duct::Result<void>::Err(depthResult.GetError(),
+                                       std::string(depthResult.GetMessage()));
+    }
+    resources.captureDepthTexture = depthResult.Unwrap();
+
+    duct::rhi::BufferDesc readbackDesc;
+    readbackDesc.size = kRealModelCaptureByteCount;
+    readbackDesc.usage = duct::rhi::BufferUsage::TransferDst;
+    readbackDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
+    readbackDesc.debugName = "real_model_environment_golden_readback";
+    auto readbackResult = device.CreateBuffer(readbackDesc);
+    if (readbackResult.IsErr()) {
+        DestroyRealModelCaptureResources(device, resources);
+        return duct::Result<void>::Err(readbackResult.GetError(),
+                                       std::string(readbackResult.GetMessage()));
+    }
+    resources.captureReadbackBuffer = readbackResult.Unwrap();
+    return duct::Result<void>::Ok();
+}
+
+[[nodiscard]] auto MakeRealModelCaptureTarget(const SceneSwapchainRenderResources& resources)
+    -> RealModelRenderTarget {
+    RealModelRenderTarget target;
+    target.colorTarget.kind = duct::rhi::RenderingAttachmentTargetKind::Texture;
+    target.colorTarget.texture = resources.captureColorTexture;
+    target.depthTexture = resources.captureDepthTexture;
+    target.colorFormat = kRealModelCaptureFormat;
+    target.scenePipeline = resources.capturePipeline;
+    target.skyboxPipeline = resources.captureSkyboxPipeline;
+    target.width = kRealModelCaptureWidth;
+    target.height = kRealModelCaptureHeight;
+    target.colorFinalState = duct::rhi::ResourceState::CopySrc;
+    return target;
+}
+
+[[nodiscard]] auto MakeRealModelSwapchainTarget(const SceneSwapchainRenderResources& resources)
+    -> RealModelRenderTarget {
+    RealModelRenderTarget target;
+    target.colorTarget.kind = duct::rhi::RenderingAttachmentTargetKind::Swapchain;
+    target.depthTexture = resources.depthTexture;
+    target.colorFormat = resources.swapchainFormat;
+    target.scenePipeline = resources.pipeline;
+    target.skyboxPipeline = resources.skyboxPipeline;
+    target.width = resources.renderWidth;
+    target.height = resources.renderHeight;
+    target.colorFinalState = duct::rhi::ResourceState::Present;
+    return target;
+}
+
 auto PumpRealModelEvents(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
                          bool& closeRequested) -> duct::Result<void> {
     auto pollResult = platform.PollEvents();
@@ -943,15 +1489,14 @@ auto UpdateRealModelFrameState(
     duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
     duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
     duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
-    duct::scene_renderer::SceneRenderer& sceneRenderer,
-    const SceneSwapchainRenderResources& resources) -> duct::Result<void> {
-    if (resources.renderWidth == 0U || resources.renderHeight == 0U) {
+    duct::scene_renderer::SceneRenderer& sceneRenderer, std::uint32_t renderWidth,
+    std::uint32_t renderHeight) -> duct::Result<void> {
+    if (renderWidth == 0U || renderHeight == 0U) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
                                        "Real-model render resources have zero extent");
     }
 
-    const float aspect =
-        static_cast<float>(resources.renderWidth) / static_cast<float>(resources.renderHeight);
+    const float aspect = static_cast<float>(renderWidth) / static_cast<float>(renderHeight);
     world.SetSingleton<duct::scene::SceneViewport>(duct::scene::SceneViewport{aspect});
     cameraSystem.OnUpdate();
     renderCameraSystem.OnUpdate();
@@ -985,7 +1530,11 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
                           duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
                           duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
                           duct::scene_renderer::SceneRenderer& sceneRenderer,
-                          SceneSwapchainRenderResources& resources) -> duct::Result<void> {
+                          SceneSwapchainRenderResources& resources,
+                          const RealModelRenderTarget* requestedTarget = nullptr,
+                          bool enableMaterialEnvironmentLighting = true,
+                          duct::rhi::BindGroupHandle materialBindGroupOverride = {})
+    -> duct::Result<void> {
     auto beginResult = device.BeginFrame();
     if (beginResult.IsErr()) {
         return PrefixError("BeginFrame", beginResult);
@@ -997,14 +1546,25 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
                                        std::string(step) + ": " + std::string(result.GetMessage()));
     };
 
-    auto syncResult = SyncRealModelSwapchainResources(device, resources);
-    if (syncResult.IsErr()) {
-        return abortWith("SyncRealModelSwapchainResources", syncResult);
+    RealModelRenderTarget target;
+    if (requestedTarget == nullptr) {
+        auto syncResult = SyncRealModelSwapchainResources(device, resources);
+        if (syncResult.IsErr()) {
+            return abortWith("SyncRealModelSwapchainResources", syncResult);
+        }
+        target = MakeRealModelSwapchainTarget(resources);
+    } else {
+        auto syncResult = SyncRealModelSwapchainResources(device, resources);
+        if (syncResult.IsErr()) {
+            return abortWith("SyncRealModelSwapchainResources", syncResult);
+        }
+        target = *requestedTarget;
     }
 
     auto stateResult =
         UpdateRealModelFrameState(world, cameraSystem, renderCameraSystem, renderLightingSystem,
-                                  renderEnvironmentSystem, sceneRenderer, resources);
+                                  renderEnvironmentSystem, sceneRenderer, target.width,
+                                  target.height);
     if (stateResult.IsErr()) {
         return abortWith("UpdateRealModelFrameState", stateResult);
     }
@@ -1024,18 +1584,21 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
                                        "Real-model frame has no resolved IBL environment binding");
     }
 
+    const bool frameEnvironmentLighting =
+        resources.hasEnvironmentLighting && enableMaterialEnvironmentLighting;
     auto frameUniformsResult = duct::scene_renderer::BuildSceneFrameUniforms(
         viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get(),
-        resources.hasEnvironmentLighting);
+        frameEnvironmentLighting);
     if (frameUniformsResult.IsErr()) {
         return abortWith("BuildSceneFrameUniforms", frameUniformsResult);
     }
     const auto frameUniforms = frameUniformsResult.Unwrap();
-    if (frameUniforms.environmentFlags[0] != 1U) {
+    const std::uint32_t expectedEnvironmentFlag = frameEnvironmentLighting ? 1U : 0U;
+    if (frameUniforms.environmentFlags[0] != expectedEnvironmentFlag) {
         device.AbortFrame();
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
-            "Real-model frame uniforms did not enable environment lighting");
+            "Real-model frame uniforms did not encode the requested environment lighting state");
     }
     auto frameBytes = std::as_bytes(std::span{&frameUniforms, 1});
     auto writeResult = device.WriteBuffer(resources.frameUBO, 0, frameBytes);
@@ -1055,13 +1618,15 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
     }
 
     duct::rhi::RenderingInfo renderingInfo;
-    renderingInfo.colorAttachment.format = resources.swapchainFormat;
+    renderingInfo.colorAttachment.target = target.colorTarget;
+    renderingInfo.colorAttachment.format = target.colorFormat;
     renderingInfo.colorAttachment.clearColor = {0.03F, 0.05F, 0.08F, 1.0F};
-    renderingInfo.renderWidth = resources.renderWidth;
-    renderingInfo.renderHeight = resources.renderHeight;
+    renderingInfo.colorAttachment.finalState = target.colorFinalState;
+    renderingInfo.renderWidth = target.width;
+    renderingInfo.renderHeight = target.height;
     renderingInfo.hasDepth = true;
     renderingInfo.depthAttachment.target.kind = duct::rhi::RenderingAttachmentTargetKind::Texture;
-    renderingInfo.depthAttachment.target.texture = resources.depthTexture;
+    renderingInfo.depthAttachment.target.texture = target.depthTexture;
     renderingInfo.depthAttachment.format = resources.depthFormat;
     renderingInfo.depthAttachment.clearDepth = 1.0F;
     renderingInfo.depthAttachment.loadOp = duct::rhi::LoadOp::Clear;
@@ -1084,8 +1649,8 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
 
     duct::rhi::Viewport viewport{0.0F,
                                  0.0F,
-                                 static_cast<float>(resources.renderWidth),
-                                 static_cast<float>(resources.renderHeight),
+                                 static_cast<float>(target.width),
+                                 static_cast<float>(target.height),
                                  0.0F,
                                  1.0F};
     auto viewportSet = commandList->SetViewport(viewport);
@@ -1093,7 +1658,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return failInPass("SetViewport", viewportSet);
     }
 
-    duct::rhi::ScissorRect scissor{0, 0, resources.renderWidth, resources.renderHeight};
+    duct::rhi::ScissorRect scissor{0, 0, target.width, target.height};
     auto scissorSet = commandList->SetScissor(scissor);
     if (scissorSet.IsErr()) {
         return failInPass("SetScissor", scissorSet);
@@ -1116,12 +1681,12 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return failInPass("SetBindGroup(environment)", environmentBind);
     }
 
-    if (!resources.skyboxPipeline.IsValid()) {
+    if (!target.skyboxPipeline.IsValid()) {
         auto invalidSkybox = duct::Result<void>::Err(
             ErrorCode::InvalidData, "Real-model skybox pipeline was not created");
         return failInPass("SetPipeline(skybox)", invalidSkybox);
     }
-    auto skyboxPipelineSet = commandList->SetPipeline(resources.skyboxPipeline);
+    auto skyboxPipelineSet = commandList->SetPipeline(target.skyboxPipeline);
     if (skyboxPipelineSet.IsErr()) {
         return failInPass("SetPipeline(skybox)", skyboxPipelineSet);
     }
@@ -1131,7 +1696,12 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return failInPass("Draw(skybox)", skyboxDraw);
     }
 
-    auto pipelineSet = commandList->SetPipeline(resources.pipeline);
+    if (!target.scenePipeline.IsValid()) {
+        auto invalidPipeline = duct::Result<void>::Err(
+            ErrorCode::InvalidData, "Real-model scene pipeline was not created");
+        return failInPass("SetPipeline(scene)", invalidPipeline);
+    }
+    auto pipelineSet = commandList->SetPipeline(target.scenePipeline);
     if (pipelineSet.IsErr()) {
         return failInPass("SetPipeline(scene)", pipelineSet);
     }
@@ -1148,8 +1718,9 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
             return failInPass("SetIndexBuffer", indexBufferSet);
         }
 
-        auto materialBind =
-            commandList->SetBindGroup(1, resources.pipelineLayout, draw.materialBindGroup);
+        const auto materialBindGroup =
+            materialBindGroupOverride.IsValid() ? materialBindGroupOverride : draw.materialBindGroup;
+        auto materialBind = commandList->SetBindGroup(1, resources.pipelineLayout, materialBindGroup);
         if (materialBind.IsErr()) {
             return failInPass("SetBindGroup(material)", materialBind);
         }
@@ -1173,6 +1744,35 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return abortWith("EndRendering", renderEnd);
     }
 
+    if (target.colorTarget.kind == duct::rhi::RenderingAttachmentTargetKind::Texture) {
+        auto failAfterPass = [&device, commandList](std::string_view step,
+                                                    auto& result) -> duct::Result<void> {
+            (void)commandList->End();
+            device.AbortFrame();
+            return duct::Result<void>::Err(
+                result.GetError(), std::string(step) + ": " + std::string(result.GetMessage()));
+        };
+
+        duct::rhi::RenderingInfo presentInfo;
+        presentInfo.colorAttachment.target.kind = duct::rhi::RenderingAttachmentTargetKind::Swapchain;
+        presentInfo.colorAttachment.format = resources.swapchainFormat;
+        presentInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
+        presentInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
+        presentInfo.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
+        presentInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
+        presentInfo.renderWidth = resources.renderWidth;
+        presentInfo.renderHeight = resources.renderHeight;
+
+        auto presentBegin = commandList->BeginRendering(presentInfo);
+        if (presentBegin.IsErr()) {
+            return failAfterPass("BeginRendering(swapchain present clear)", presentBegin);
+        }
+        auto presentEnd = commandList->EndRendering();
+        if (presentEnd.IsErr()) {
+            return failAfterPass("EndRendering(swapchain present clear)", presentEnd);
+        }
+    }
+
     auto recordEnd = commandList->End();
     if (recordEnd.IsErr()) {
         return abortWith("CommandList::End", recordEnd);
@@ -1183,6 +1783,69 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return PrefixError("SubmitAndPresent", submitResult);
     }
     return duct::Result<void>::Ok();
+}
+
+auto ReadRealModelCaptureImage(duct::rhi::RHIDevice& device,
+                               SceneSwapchainRenderResources& resources)
+    -> duct::Result<RealModelCaptureImage> {
+    duct::rhi::BufferTextureCopyRegion readbackRegion;
+    readbackRegion.bufferOffset = 0;
+    readbackRegion.bufferRowLength = 0;
+    readbackRegion.bufferImageHeight = 0;
+    readbackRegion.subresource.mipLevel = 0;
+    readbackRegion.subresource.arrayLayer = 0;
+    readbackRegion.width = kRealModelCaptureWidth;
+    readbackRegion.height = kRealModelCaptureHeight;
+    readbackRegion.depth = 1;
+
+    auto copyResult = device.CopyTextureToBuffer(resources.captureColorTexture,
+                                                resources.captureReadbackBuffer, readbackRegion);
+    if (copyResult.IsErr()) {
+        return duct::Result<RealModelCaptureImage>::Err(copyResult.GetError(),
+                                                        std::string(copyResult.GetMessage()));
+    }
+
+    RealModelCaptureImage image;
+    image.width = kRealModelCaptureWidth;
+    image.height = kRealModelCaptureHeight;
+    image.pixels.assign(kRealModelCaptureByteCount, std::byte{0});
+    auto readResult =
+        device.ReadBuffer(resources.captureReadbackBuffer, 0, std::span<std::byte>(image.pixels));
+    if (readResult.IsErr()) {
+        return duct::Result<RealModelCaptureImage>::Err(readResult.GetError(),
+                                                        std::string(readResult.GetMessage()));
+    }
+    return duct::Result<RealModelCaptureImage>::Ok(std::move(image));
+}
+
+auto RenderRealModelCaptureFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
+                                 duct::camera::CameraSystem& cameraSystem,
+                                 duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
+                                 duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
+                                 duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
+                                 duct::scene_renderer::SceneRenderer& sceneRenderer,
+                                 SceneSwapchainRenderResources& resources,
+                                 bool enableMaterialEnvironmentLighting,
+                                 duct::rhi::BindGroupHandle materialBindGroupOverride = {})
+    -> duct::Result<RealModelCaptureImage> {
+    auto captureResourcesResult = CreateRealModelCaptureResources(device, resources);
+    if (captureResourcesResult.IsErr()) {
+        return duct::Result<RealModelCaptureImage>::Err(
+            captureResourcesResult.GetError(), std::string(captureResourcesResult.GetMessage()));
+    }
+
+    const auto captureTarget = MakeRealModelCaptureTarget(resources);
+    auto renderResult =
+        RenderRealModelFrame(device, world, cameraSystem, renderCameraSystem, renderLightingSystem,
+                             renderEnvironmentSystem, sceneRenderer, resources, &captureTarget,
+                             enableMaterialEnvironmentLighting, materialBindGroupOverride);
+    if (renderResult.IsErr()) {
+        return duct::Result<RealModelCaptureImage>::Err(renderResult.GetError(),
+                                                        std::string(renderResult.GetMessage()));
+    }
+
+    device.WaitIdle();
+    return ReadRealModelCaptureImage(device, resources);
 }
 
 auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDevice& device,
@@ -1623,12 +2286,92 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     EXPECT_GE(metrics.materialEntryCount, 1u);
     EXPECT_GT(metrics.materialResidentBytes, 0u);
 
+    auto uploadTextureEntry =
+        [&](const duct::core::AssetId& assetId,
+            std::string_view label)
+        -> duct::Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>> {
+        auto textureLoad =
+            LoadRegisteredAsset<duct::resource::TextureResource>(assetRegistry, registry, assetId);
+        if (textureLoad.IsErr()) {
+            return duct::Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::
+                Err(textureLoad.GetError(), std::string(label) + ": " +
+                                             std::string(textureLoad.GetMessage()));
+        }
+        const auto textureHandle = textureLoad.Unwrap();
+        auto textureGet = registry.Get<duct::resource::TextureResource>(textureHandle);
+        if (textureGet.IsErr()) {
+            return duct::Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::
+                Err(textureGet.GetError(), std::string(label) + ": " +
+                                            std::string(textureGet.GetMessage()));
+        }
+        auto textureGpuResult = textureCache.GetOrUpload(textureHandle, textureGet.Unwrap());
+        if (textureGpuResult.IsErr()) {
+            return duct::Result<std::reference_wrapper<const duct::scene_renderer::GpuTextureEntry>>::
+                Err(textureGpuResult.GetError(), std::string(label) + ": " +
+                                                std::string(textureGpuResult.GetMessage()));
+        }
+        return textureGpuResult;
+    };
+
+    auto albedoGpuResult = uploadTextureEntry(albedoInfo->assetId, "albedo");
+    ASSERT_TRUE(albedoGpuResult.IsOk()) << albedoGpuResult.GetMessage();
+    auto normalGpuResult = uploadTextureEntry(normalInfo->assetId, "normal");
+    ASSERT_TRUE(normalGpuResult.IsOk()) << normalGpuResult.GetMessage();
+    auto metallicRoughnessGpuResult =
+        uploadTextureEntry(mrInfo->assetId, "metallic-roughness");
+    ASSERT_TRUE(metallicRoughnessGpuResult.IsOk()) << metallicRoughnessGpuResult.GetMessage();
+    auto emissiveGpuResult = uploadTextureEntry(emissiveInfo->assetId, "emissive");
+    ASSERT_TRUE(emissiveGpuResult.IsOk()) << emissiveGpuResult.GetMessage();
+
+    auto lowRoughnessOverrideResult = CreateRealModelMaterialOverride(
+        device, bridge, renderResources.materialBindGroupLayout, loadedMaterial,
+        albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
+        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(), 0.08F,
+        "real_model_low_roughness_material_ubo");
+    ASSERT_TRUE(lowRoughnessOverrideResult.IsOk()) << lowRoughnessOverrideResult.GetMessage();
+    auto lowRoughnessOverride = std::move(lowRoughnessOverrideResult).Unwrap();
+
+    auto highRoughnessOverrideResult = CreateRealModelMaterialOverride(
+        device, bridge, renderResources.materialBindGroupLayout, loadedMaterial,
+        albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
+        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(), 1.0F,
+        "real_model_high_roughness_material_ubo");
+    ASSERT_TRUE(highRoughnessOverrideResult.IsOk()) << highRoughnessOverrideResult.GetMessage();
+    auto highRoughnessOverride = std::move(highRoughnessOverrideResult).Unwrap();
+
+    auto environmentCaptureResult =
+        RenderRealModelCaptureFrame(device, world, camSys, renderCamSys, renderLightingSys,
+                                    renderEnvironmentSys, sceneRenderer, renderResources, true);
+    ASSERT_TRUE(environmentCaptureResult.IsOk()) << environmentCaptureResult.GetMessage();
+
+    auto directOnlyCaptureResult =
+        RenderRealModelCaptureFrame(device, world, camSys, renderCamSys, renderLightingSys,
+                                    renderEnvironmentSys, sceneRenderer, renderResources, false);
+    ASSERT_TRUE(directOnlyCaptureResult.IsOk()) << directOnlyCaptureResult.GetMessage();
+
+    auto lowRoughnessCaptureResult = RenderRealModelCaptureFrame(
+        device, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys, sceneRenderer,
+        renderResources, true, lowRoughnessOverride.bindGroup);
+    ASSERT_TRUE(lowRoughnessCaptureResult.IsOk()) << lowRoughnessCaptureResult.GetMessage();
+
+    auto highRoughnessCaptureResult = RenderRealModelCaptureFrame(
+        device, world, camSys, renderCamSys, renderLightingSys, renderEnvironmentSys, sceneRenderer,
+        renderResources, true, highRoughnessOverride.bindGroup);
+    ASSERT_TRUE(highRoughnessCaptureResult.IsOk()) << highRoughnessCaptureResult.GetMessage();
+
+    auto environmentGoldenResult = ValidateRealModelEnvironmentGolden(
+        environmentCaptureResult.Unwrap(), directOnlyCaptureResult.Unwrap(),
+        lowRoughnessCaptureResult.Unwrap(), highRoughnessCaptureResult.Unwrap());
+    ASSERT_TRUE(environmentGoldenResult.IsOk()) << environmentGoldenResult.GetMessage();
+
     auto presentResult =
         RenderRealModelFrames(platform, device, world, camSys, renderCamSys, renderLightingSys,
                               renderEnvironmentSys, sceneRenderer, renderResources);
     ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
 
     device.WaitIdle();
+    lowRoughnessOverride.Destroy();
+    highRoughnessOverride.Destroy();
     materialCache.DestroyAll();
     textureCache.DestroyAll();
     meshCache.DestroyAll();
