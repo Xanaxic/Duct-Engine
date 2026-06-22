@@ -175,6 +175,7 @@
       "name": "debug-vcpkg-gpu",
       "displayName": "Debug with local vcpkg + GPU tests",
       "inherits": "debug-vcpkg",
+      "binaryDir": "${sourceDir}/build/debug-vcpkg-gpu",
       "cacheVariables": {
         "DUCT_ENABLE_GPU_TESTS": "ON"
       }
