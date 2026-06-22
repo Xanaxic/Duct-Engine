@@ -17,6 +17,7 @@
 //   0 + OK:    all passed
 //   1 + FAIL:  engine logic failure
 
+#include "engine/application/engine_resources.h"
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
 #include "engine/core/error/result.h"
@@ -32,12 +33,16 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/draw_command.h"
 #include "engine/rendering/scene_renderer/gpu_environment_cache.h"
 #include "engine/rendering/scene_renderer/gpu_material_cache.h"
 #include "engine/rendering/scene_renderer/gpu_mesh_cache.h"
 #include "engine/rendering/scene_renderer/gpu_texture_cache.h"
+#include "engine/rendering/scene_renderer/loaded_mesh_resolver.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
+#include "engine/rendering/scene_renderer/render_environment.h"
+#include "engine/rendering/scene_renderer/render_environment_system.h"
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/rendering/scene_renderer/render_metrics.h"
 #include "engine/rendering/scene_renderer/scene_frame_uniforms.h"
@@ -46,10 +51,12 @@
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/camera_view.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -119,6 +126,10 @@
 
 #ifndef DUCT_SHADER_DIR
 #define DUCT_SHADER_DIR ""
+#endif
+
+#ifndef DUCT_ENGINE_RESOURCE_DIR
+#define DUCT_ENGINE_RESOURCE_DIR ""
 #endif
 
 namespace {
@@ -305,6 +316,16 @@ auto LoadRegisteredAsset(const duct::resource::AssetRegistry& assetRegistry,
     return resourceRegistry.Load<ResourceT>(pathResult.Unwrap());
 }
 
+auto ResolveEngineResourceRootForRealModelTest() -> duct::Result<std::filesystem::path> {
+    const std::filesystem::path root{DUCT_ENGINE_RESOURCE_DIR};
+    if (root.empty()) {
+        return duct::Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath,
+            "DUCT_ENGINE_RESOURCE_DIR is not defined for real-model IBL validation");
+    }
+    return duct::Result<std::filesystem::path>::Ok(root);
+}
+
 // Resolve the fetched DamagedHelmet.glb; empty path if assets were not fetched.
 auto FindSampleModel() -> std::filesystem::path {
     const std::filesystem::path baseDir{DUCT_GLTF_SAMPLE_ASSETS_DIR};
@@ -423,6 +444,10 @@ struct SceneSwapchainRenderResources {
             device->DestroyTexture(depthTexture);
             depthTexture.Reset();
         }
+        if (skyboxPipeline.IsValid()) {
+            device->DestroyGraphicsPipeline(skyboxPipeline);
+            skyboxPipeline.Reset();
+        }
         if (pipeline.IsValid()) {
             device->DestroyGraphicsPipeline(pipeline);
             pipeline.Reset();
@@ -447,9 +472,17 @@ struct SceneSwapchainRenderResources {
             device->DestroyShaderModule(fragShader);
             fragShader.Reset();
         }
+        if (skyboxFragShader.IsValid()) {
+            device->DestroyShaderModule(skyboxFragShader);
+            skyboxFragShader.Reset();
+        }
         if (vertShader.IsValid()) {
             device->DestroyShaderModule(vertShader);
             vertShader.Reset();
+        }
+        if (skyboxVertShader.IsValid()) {
+            device->DestroyShaderModule(skyboxVertShader);
+            skyboxVertShader.Reset();
         }
 
         device = nullptr;
@@ -458,6 +491,9 @@ struct SceneSwapchainRenderResources {
     duct::rhi::RHIDevice* device = nullptr;
     duct::rhi::ShaderHandle vertShader;
     duct::rhi::ShaderHandle fragShader;
+    duct::rhi::ShaderHandle skyboxVertShader;
+    duct::rhi::ShaderHandle skyboxFragShader;
+    duct::rhi::PipelineHandle skyboxPipeline;
     duct::rhi::BindGroupLayoutHandle frameBindGroupLayout;
     duct::rhi::BindGroupLayoutHandle materialBindGroupLayout;
     duct::rhi::BindGroupLayoutHandle environmentBindGroupLayout;
@@ -466,6 +502,9 @@ struct SceneSwapchainRenderResources {
     duct::rhi::BufferHandle frameUBO;
     duct::rhi::BindGroupHandle frameBindGroup;
     duct::rhi::BindGroupHandle environmentBindGroup;
+    bool hasEnvironmentLighting = false;
+    float environmentMaxPrefilterLod = 0.0F;
+    std::uint32_t environmentPrefilterMipLevels = 0;
     std::unique_ptr<duct::scene_renderer::GpuEnvironmentCache> environmentCache;
     duct::rhi::TextureHandle depthTexture;
     duct::rhi::Format swapchainFormat = duct::rhi::Format::Undefined;
@@ -483,6 +522,129 @@ template <typename T>
 auto PrefixError(std::string_view step, const duct::Result<T>& result) -> duct::Result<void> {
     return duct::Result<void>::Err(result.GetError(),
                                    std::string(step) + ": " + std::string(result.GetMessage()));
+}
+
+auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironmentData& data)
+    -> duct::Result<void> {
+    using duct::scene_renderer::RenderEnvironmentStatus;
+
+    if (data.status == RenderEnvironmentStatus::Valid && data.hasEnvironment) {
+        return duct::Result<void>::Ok();
+    }
+
+    if (data.status == RenderEnvironmentStatus::NoEnvironment) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model IBL validation requires an active EnvironmentComponent");
+    }
+    if (data.status == RenderEnvironmentStatus::MultipleActiveEnvironments) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model IBL validation found multiple active EnvironmentComponent instances");
+    }
+    if (data.status == RenderEnvironmentStatus::NullEnvironmentRef) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model IBL validation found an active null environment reference");
+    }
+    return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                   "Real-model IBL validation environment status is inconsistent");
+}
+
+auto ResolveRealModelEnvironmentBinding(
+    const duct::scene_renderer::RenderEnvironmentData& environmentData,
+    const duct::resource::AssetRegistry& assetRegistry, duct::resource::ResourceRegistry& registry,
+    duct::scene_renderer::GpuTextureCache& textureCache, SceneSwapchainRenderResources& resources)
+    -> duct::Result<void> {
+    auto statusResult = ValidateRealModelEnvironmentData(environmentData);
+    if (statusResult.IsErr()) {
+        return statusResult;
+    }
+    if (!resources.environmentCache) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Real-model environment cache was not created");
+    }
+
+    auto environmentHandleResult =
+        duct::scene_renderer::FindLoadedResourceRef<duct::resource::EnvironmentResource>(
+            environmentData.environment, assetRegistry, registry);
+    if (environmentHandleResult.IsErr()) {
+        return duct::Result<void>::Err(environmentHandleResult.GetError(),
+                                       "Real-model environment resource resolve failed: " +
+                                           std::string(environmentHandleResult.GetMessage()));
+    }
+    auto environmentHandle = environmentHandleResult.Unwrap();
+    auto environmentResult = registry.Get(environmentHandle);
+    if (environmentResult.IsErr()) {
+        return duct::Result<void>::Err(environmentResult.GetError(),
+                                       "Real-model environment resource lookup failed: " +
+                                           std::string(environmentResult.GetMessage()));
+    }
+    const auto& environment = environmentResult.Unwrap().get();
+    if (environment.GetPrefilterMipLevels() <= 1U) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model environment resource must contain a prefilter mip chain");
+    }
+    if (environment.GetMaxPrefilterLod() <= 0.0F) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model environment resource must expose maxPrefilterLod > 0");
+    }
+
+    duct::resource::ResourceRef<duct::resource::TextureResource> brdfLutRef;
+    brdfLutRef.assetId = duct::scene_renderer::kBrdfLutAssetId;
+    auto brdfHandleResult =
+        duct::scene_renderer::FindLoadedResourceRef<duct::resource::TextureResource>(
+            brdfLutRef, assetRegistry, registry);
+    if (brdfHandleResult.IsErr()) {
+        return duct::Result<void>::Err(brdfHandleResult.GetError(),
+                                       "Real-model BRDF LUT resource resolve failed: " +
+                                           std::string(brdfHandleResult.GetMessage()));
+    }
+    auto brdfHandle = brdfHandleResult.Unwrap();
+    auto brdfResult = registry.Get(brdfHandle);
+    if (brdfResult.IsErr()) {
+        return duct::Result<void>::Err(brdfResult.GetError(),
+                                       "Real-model BRDF LUT resource lookup failed: " +
+                                           std::string(brdfResult.GetMessage()));
+    }
+
+    auto brdfGpuResult = textureCache.GetOrUpload(brdfHandle, brdfResult.Unwrap());
+    if (brdfGpuResult.IsErr()) {
+        return duct::Result<void>::Err(brdfGpuResult.GetError(),
+                                       "Real-model BRDF LUT GPU upload failed: " +
+                                           std::string(brdfGpuResult.GetMessage()));
+    }
+
+    auto environmentGpuResult = resources.environmentCache->GetOrUpload(
+        environmentHandle, environment, brdfGpuResult.Unwrap());
+    if (environmentGpuResult.IsErr()) {
+        return duct::Result<void>::Err(environmentGpuResult.GetError(),
+                                       "Real-model environment GPU upload failed: " +
+                                           std::string(environmentGpuResult.GetMessage()));
+    }
+
+    const auto& entry = environmentGpuResult.Unwrap().get();
+    if (!entry.bindGroup.IsValid()) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Real-model environment bind group is invalid");
+    }
+    if (entry.maxPrefilterLod <= 0.0F) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Real-model environment bind group is inert");
+    }
+    if (entry.maxPrefilterLod < environment.GetMaxPrefilterLod()) {
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model environment prefilter sampler LOD does not cover the resource mip chain");
+    }
+
+    resources.environmentBindGroup = entry.bindGroup;
+    resources.hasEnvironmentLighting = true;
+    resources.environmentMaxPrefilterLod = entry.maxPrefilterLod;
+    resources.environmentPrefilterMipLevels = environment.GetPrefilterMipLevels();
+    return duct::Result<void>::Ok();
 }
 
 auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
@@ -519,6 +681,24 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
         return duct::Result<void>::Err(fragResult.GetError(), std::string(fragResult.GetMessage()));
     }
     resources.fragShader = fragResult.Unwrap();
+
+    auto skyboxVertResult = LoadSceneShader(device, "skybox.vert.spv",
+                                            duct::rhi::ShaderStage::Vertex,
+                                            "real_model_skybox_vert");
+    if (skyboxVertResult.IsErr()) {
+        return duct::Result<void>::Err(skyboxVertResult.GetError(),
+                                       std::string(skyboxVertResult.GetMessage()));
+    }
+    resources.skyboxVertShader = skyboxVertResult.Unwrap();
+
+    auto skyboxFragResult = LoadSceneShader(device, "skybox.frag.spv",
+                                            duct::rhi::ShaderStage::Fragment,
+                                            "real_model_skybox_frag");
+    if (skyboxFragResult.IsErr()) {
+        return duct::Result<void>::Err(skyboxFragResult.GetError(),
+                                       std::string(skyboxFragResult.GetMessage()));
+    }
+    resources.skyboxFragShader = skyboxFragResult.Unwrap();
 
     {
         std::array<duct::rhi::BindGroupLayoutEntry, 1> bindings{{
@@ -602,13 +782,6 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
 
     resources.environmentCache = std::make_unique<duct::scene_renderer::GpuEnvironmentCache>(
         device, bridge, resources.environmentBindGroupLayout);
-    auto inertEnvironmentResult = resources.environmentCache->GetInertEntry();
-    if (inertEnvironmentResult.IsErr()) {
-        return duct::Result<void>::Err(inertEnvironmentResult.GetError(),
-                                       "Create real-model inert environment: " +
-                                           std::string(inertEnvironmentResult.GetMessage()));
-    }
-    resources.environmentBindGroup = inertEnvironmentResult.Unwrap().get().bindGroup;
 
     std::array<duct::rhi::BindGroupLayoutHandle, 3> bindGroupLayouts{
         resources.frameBindGroupLayout, resources.materialBindGroupLayout,
@@ -674,6 +847,21 @@ auto CreateRealModelRenderResources(duct::rhi::RHIDevice& device,
                                        std::string(pipelineResult.GetMessage()));
     }
     resources.pipeline = pipelineResult.Unwrap();
+
+    duct::rhi::GraphicsPipelineDesc skyboxDesc;
+    skyboxDesc.vertexShader = resources.skyboxVertShader;
+    skyboxDesc.fragmentShader = resources.skyboxFragShader;
+    skyboxDesc.pipelineLayout = resources.pipelineLayout;
+    skyboxDesc.colorAttachmentFormat = resources.swapchainFormat;
+    skyboxDesc.topology = duct::rhi::PrimitiveTopology::TriangleList;
+    skyboxDesc.depthStencil.depthAttachmentFormat = resources.depthFormat;
+    skyboxDesc.debugName = "real_model_skybox_pipeline";
+    auto skyboxPipelineResult = device.CreateGraphicsPipeline(skyboxDesc);
+    if (skyboxPipelineResult.IsErr()) {
+        return duct::Result<void>::Err(skyboxPipelineResult.GetError(),
+                                       std::string(skyboxPipelineResult.GetMessage()));
+    }
+    resources.skyboxPipeline = skyboxPipelineResult.Unwrap();
 
     return duct::Result<void>::Ok();
 }
@@ -750,12 +938,13 @@ auto PumpRealModelEvents(duct::platform::Platform& platform, duct::rhi::RHIDevic
     return duct::Result<void>::Ok();
 }
 
-auto UpdateRealModelFrameState(duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
-                               duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
-                               duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
-                               duct::scene_renderer::SceneRenderer& sceneRenderer,
-                               const SceneSwapchainRenderResources& resources)
-    -> duct::Result<void> {
+auto UpdateRealModelFrameState(
+    duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
+    duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
+    duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
+    duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
+    duct::scene_renderer::SceneRenderer& sceneRenderer,
+    const SceneSwapchainRenderResources& resources) -> duct::Result<void> {
     if (resources.renderWidth == 0U || resources.renderHeight == 0U) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
                                        "Real-model render resources have zero extent");
@@ -767,6 +956,19 @@ auto UpdateRealModelFrameState(duct::ecs::World& world, duct::camera::CameraSyst
     cameraSystem.OnUpdate();
     renderCameraSystem.OnUpdate();
     renderLightingSystem.OnUpdate();
+    renderEnvironmentSystem.OnUpdate();
+
+    auto environmentDataResult = world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
+    if (environmentDataResult.IsErr()) {
+        return duct::Result<void>::Err(environmentDataResult.GetError(),
+                                       "GetSingleton(RenderEnvironmentData): " +
+                                           std::string(environmentDataResult.GetMessage()));
+    }
+    auto environmentStatusResult =
+        ValidateRealModelEnvironmentData(environmentDataResult.Unwrap().get());
+    if (environmentStatusResult.IsErr()) {
+        return environmentStatusResult;
+    }
 
     auto updateResult = sceneRenderer.OnUpdate();
     if (updateResult.IsErr()) {
@@ -781,6 +983,7 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
                           duct::camera::CameraSystem& cameraSystem,
                           duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
                           duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
+                          duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
                           duct::scene_renderer::SceneRenderer& sceneRenderer,
                           SceneSwapchainRenderResources& resources) -> duct::Result<void> {
     auto beginResult = device.BeginFrame();
@@ -799,8 +1002,9 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return abortWith("SyncRealModelSwapchainResources", syncResult);
     }
 
-    auto stateResult = UpdateRealModelFrameState(world, cameraSystem, renderCameraSystem,
-                                                 renderLightingSystem, sceneRenderer, resources);
+    auto stateResult =
+        UpdateRealModelFrameState(world, cameraSystem, renderCameraSystem, renderLightingSystem,
+                                  renderEnvironmentSystem, sceneRenderer, resources);
     if (stateResult.IsErr()) {
         return abortWith("UpdateRealModelFrameState", stateResult);
     }
@@ -814,12 +1018,25 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         return abortWith("GetSingleton(RenderLightingData)", lightingDataResult);
     }
 
+    if (!resources.hasEnvironmentLighting) {
+        device.AbortFrame();
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Real-model frame has no resolved IBL environment binding");
+    }
+
     auto frameUniformsResult = duct::scene_renderer::BuildSceneFrameUniforms(
-        viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get(), false);
+        viewDataResult.Unwrap().get(), lightingDataResult.Unwrap().get(),
+        resources.hasEnvironmentLighting);
     if (frameUniformsResult.IsErr()) {
         return abortWith("BuildSceneFrameUniforms", frameUniformsResult);
     }
     const auto frameUniforms = frameUniformsResult.Unwrap();
+    if (frameUniforms.environmentFlags[0] != 1U) {
+        device.AbortFrame();
+        return duct::Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Real-model frame uniforms did not enable environment lighting");
+    }
     auto frameBytes = std::as_bytes(std::span{&frameUniforms, 1});
     auto writeResult = device.WriteBuffer(resources.frameUBO, 0, frameBytes);
     if (writeResult.IsErr()) {
@@ -865,11 +1082,6 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
                                        std::string(step) + ": " + std::string(result.GetMessage()));
     };
 
-    auto pipelineSet = commandList->SetPipeline(resources.pipeline);
-    if (pipelineSet.IsErr()) {
-        return failInPass("SetPipeline", pipelineSet);
-    }
-
     duct::rhi::Viewport viewport{0.0F,
                                  0.0F,
                                  static_cast<float>(resources.renderWidth),
@@ -902,6 +1114,26 @@ auto RenderRealModelFrame(duct::rhi::RHIDevice& device, duct::ecs::World& world,
         commandList->SetBindGroup(2, resources.pipelineLayout, resources.environmentBindGroup);
     if (environmentBind.IsErr()) {
         return failInPass("SetBindGroup(environment)", environmentBind);
+    }
+
+    if (!resources.skyboxPipeline.IsValid()) {
+        auto invalidSkybox = duct::Result<void>::Err(
+            ErrorCode::InvalidData, "Real-model skybox pipeline was not created");
+        return failInPass("SetPipeline(skybox)", invalidSkybox);
+    }
+    auto skyboxPipelineSet = commandList->SetPipeline(resources.skyboxPipeline);
+    if (skyboxPipelineSet.IsErr()) {
+        return failInPass("SetPipeline(skybox)", skyboxPipelineSet);
+    }
+
+    auto skyboxDraw = commandList->Draw(3);
+    if (skyboxDraw.IsErr()) {
+        return failInPass("Draw(skybox)", skyboxDraw);
+    }
+
+    auto pipelineSet = commandList->SetPipeline(resources.pipeline);
+    if (pipelineSet.IsErr()) {
+        return failInPass("SetPipeline(scene)", pipelineSet);
     }
 
     const auto& drawCommands = sceneRenderer.GetDrawCommands();
@@ -957,6 +1189,7 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
                            duct::ecs::World& world, duct::camera::CameraSystem& cameraSystem,
                            duct::scene_renderer::RenderCameraSystem& renderCameraSystem,
                            duct::scene_renderer::RenderLightingSystem& renderLightingSystem,
+                           duct::scene_renderer::RenderEnvironmentSystem& renderEnvironmentSystem,
                            duct::scene_renderer::SceneRenderer& sceneRenderer,
                            SceneSwapchainRenderResources& resources) -> duct::Result<void> {
     const int targetFrames = ReadEnvInt("DUCT_REAL_MODEL_RENDER_FRAMES", 3, 1, 60000);
@@ -978,7 +1211,8 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
         }
 
         auto frameResult = RenderRealModelFrame(device, world, cameraSystem, renderCameraSystem,
-                                                renderLightingSystem, sceneRenderer, resources);
+                                                renderLightingSystem, renderEnvironmentSystem,
+                                                sceneRenderer, resources);
         if (frameResult.IsErr()) {
             return frameResult;
         }
@@ -1002,7 +1236,8 @@ auto RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::RHIDev
         }
 
         auto frameResult = RenderRealModelFrame(device, world, cameraSystem, renderCameraSystem,
-                                                renderLightingSystem, sceneRenderer, resources);
+                                                renderLightingSystem, renderEnvironmentSystem,
+                                                sceneRenderer, resources);
         if (frameResult.IsErr()) {
             return frameResult;
         }
@@ -1131,8 +1366,14 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     auto mountResult = vfs.Mount(mount);
     ASSERT_TRUE(mountResult.IsOk()) << mountResult.GetMessage();
 
-    duct::resource::ResourceRegistry registry(vfs);
     duct::resource::AssetRegistry assetRegistry;
+    auto engineResourceRootResult = ResolveEngineResourceRootForRealModelTest();
+    ASSERT_TRUE(engineResourceRootResult.IsOk()) << engineResourceRootResult.GetMessage();
+    auto engineMountResult = duct::app::MountEngineResourcesAndRegisterBuiltinAssets(
+        assetRegistry, vfs, engineResourceRootResult.Unwrap());
+    ASSERT_TRUE(engineMountResult.IsOk()) << engineMountResult.GetMessage();
+
+    duct::resource::ResourceRegistry registry(vfs);
     duct::resource::ManifestMountDesc manifestMount;
     manifestMount.virtualRoot = "/sample";
     auto manifestMountResult =
@@ -1150,6 +1391,26 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     auto getResult = registry.Get<duct::resource::MeshResource>(handle);
     ASSERT_TRUE(getResult.IsOk());
     auto& loadedMesh = std::move(getResult).Unwrap().get();
+
+    auto environmentLoad = LoadRegisteredAsset<duct::resource::EnvironmentResource>(
+        assetRegistry, registry, duct::scene_renderer::kDefaultEnvironmentAssetId);
+    ASSERT_TRUE(environmentLoad.IsOk()) << environmentLoad.GetMessage();
+    auto environmentGet =
+        registry.Get<duct::resource::EnvironmentResource>(environmentLoad.Unwrap());
+    ASSERT_TRUE(environmentGet.IsOk()) << environmentGet.GetMessage();
+    const auto& environmentResource = environmentGet.Unwrap().get();
+    EXPECT_GT(environmentResource.GetPrefilterMipLevels(), 1U);
+    EXPECT_GT(environmentResource.GetMaxPrefilterLod(), 0.0F);
+
+    auto brdfLutLoad = LoadRegisteredAsset<duct::resource::TextureResource>(
+        assetRegistry, registry, duct::scene_renderer::kBrdfLutAssetId);
+    ASSERT_TRUE(brdfLutLoad.IsOk()) << brdfLutLoad.GetMessage();
+    auto brdfLutGet = registry.Get<duct::resource::TextureResource>(brdfLutLoad.Unwrap());
+    ASSERT_TRUE(brdfLutGet.IsOk()) << brdfLutGet.GetMessage();
+    const auto& brdfLut = brdfLutGet.Unwrap().get();
+    EXPECT_EQ(brdfLut.GetWidth(), 256U);
+    EXPECT_EQ(brdfLut.GetHeight(), 256U);
+    EXPECT_EQ(brdfLut.GetFormat(), duct::resource::TextureFormat::R16G16_SFloat);
 
     auto verifyTexture = [&](const duct::asset_importer::ProducedAssetInfo* info,
                              duct::resource::TextureFormat expectedFormat,
@@ -1271,6 +1532,16 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
         EXPECT_TRUE(world.AddComponent<duct::scene::DirectionalLight>(lightEntity, light).IsOk());
     }
 
+    auto environmentEntity = world.CreateEntity();
+    {
+        duct::scene::EnvironmentComponent environment;
+        environment.environment.assetId = duct::scene_renderer::kDefaultEnvironmentAssetId;
+        environment.isActive = true;
+        EXPECT_TRUE(
+            world.AddComponent<duct::scene::EnvironmentComponent>(environmentEntity, environment)
+                .IsOk());
+    }
+
     // Resolve transforms and camera view.
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -1281,6 +1552,13 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     renderCamSys.OnUpdate();
     duct::scene_renderer::RenderLightingSystem renderLightingSys(world);
     renderLightingSys.OnUpdate();
+    duct::scene_renderer::RenderEnvironmentSystem renderEnvironmentSys(world);
+    renderEnvironmentSys.OnUpdate();
+    auto environmentDataResult = world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
+    ASSERT_TRUE(environmentDataResult.IsOk()) << environmentDataResult.GetMessage();
+    const auto& environmentData = environmentDataResult.Unwrap().get();
+    auto environmentStatusResult = ValidateRealModelEnvironmentData(environmentData);
+    ASSERT_TRUE(environmentStatusResult.IsOk()) << environmentStatusResult.GetMessage();
 
     // 4. Build GPU caches and the SceneRenderer; upload happens lazily on update.
     duct::scene_renderer::GpuMeshCache meshCache(device, bridge);
@@ -1289,9 +1567,18 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     SceneSwapchainRenderResources renderResources(device);
     auto renderResourcesResult = CreateRealModelRenderResources(device, bridge, renderResources);
     ASSERT_TRUE(renderResourcesResult.IsOk()) << renderResourcesResult.GetMessage();
+    EXPECT_TRUE(renderResources.skyboxPipeline.IsValid());
 
     duct::scene_renderer::GpuMaterialCache materialCache(device, bridge,
                                                          renderResources.materialBindGroupLayout);
+    auto environmentBindingResult = ResolveRealModelEnvironmentBinding(
+        environmentData, assetRegistry, registry, textureCache, renderResources);
+    ASSERT_TRUE(environmentBindingResult.IsOk()) << environmentBindingResult.GetMessage();
+    EXPECT_TRUE(renderResources.environmentBindGroup.IsValid());
+    EXPECT_TRUE(renderResources.hasEnvironmentLighting);
+    EXPECT_GT(renderResources.environmentMaxPrefilterLod, 0.0F);
+    EXPECT_GT(renderResources.environmentPrefilterMipLevels, 1U);
+
     duct::scene_renderer::SceneRenderer sceneRenderer(world, registry, assetRegistry, meshCache,
                                                       textureCache, materialCache);
 
@@ -1304,7 +1591,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     EXPECT_EQ(drawCommands.size(), loadedMesh.GetSubMeshes().size());
     EXPECT_EQ(materialCache.GetResidentCount(), 1u);
     EXPECT_GT(materialCache.GetResidentBytes(), 0u);
-    EXPECT_EQ(textureCache.GetResidentCount(), 4u);
+    EXPECT_EQ(textureCache.GetResidentCount(), 5u);
     EXPECT_GT(textureCache.GetResidentBytes(), 0u);
 
     std::uint32_t drawnIndices = 0;
@@ -1336,8 +1623,9 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::rhi::RHID
     EXPECT_GE(metrics.materialEntryCount, 1u);
     EXPECT_GT(metrics.materialResidentBytes, 0u);
 
-    auto presentResult = RenderRealModelFrames(platform, device, world, camSys, renderCamSys,
-                                               renderLightingSys, sceneRenderer, renderResources);
+    auto presentResult =
+        RenderRealModelFrames(platform, device, world, camSys, renderCamSys, renderLightingSys,
+                              renderEnvironmentSys, sceneRenderer, renderResources);
     ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
 
     device.WaitIdle();

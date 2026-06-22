@@ -194,6 +194,7 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
     duct_gpu_bridge
     duct_resource
     duct_gpu_upload
+    duct_application
     duct_ecs
     duct_scene
     duct_scene_renderer
@@ -208,4 +209,5 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
 target_compile_definitions(duct_test_gpu_real_model_e2e PRIVATE
     DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
