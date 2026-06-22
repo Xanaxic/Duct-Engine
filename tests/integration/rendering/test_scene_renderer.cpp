@@ -17,12 +17,7 @@
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
-#include "engine/platform/platform.h"
-#include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
-#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
-#include "engine/rendering/rhi/rhi_config.h"
-#include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_environment.h"
@@ -47,8 +42,6 @@
 #include <string_view>
 
 #include <utility>
-
-#include <SDL3/SDL.h>
 
 #ifndef DUCT_SHADER_DIR
 #define DUCT_SHADER_DIR "../../../../shaders"
@@ -331,50 +324,29 @@ auto RunSceneRendererIntegration() -> int {
     }
     duct::log::SetLevel(duct::log::Level::Info);
 
-    duct::platform::PlatformInitDesc platformDesc;
-    platformDesc.appName = "Duct Test - Scene Renderer";
-    auto platformResult = duct::platform::Platform::Create(platformDesc);
-    if (platformResult.IsErr()) {
-        PrintResultError("Platform::Create", platformResult);
-        std::printf("[SKIP] Platform unavailable. SDL_GetError=%s\n", SDL_GetError());
+    duct::tests::rendering::GpuWindowTestContextDesc gpuDesc;
+    gpuDesc.appName = "Duct Test - Scene Renderer";
+    gpuDesc.probeAppName = "Duct Test - Scene Renderer GPU Probe";
+    gpuDesc.windowTitle = "Scene Renderer Test";
+    auto gpuSetup = duct::tests::rendering::CreateGpuWindowTestContext(gpuDesc);
+    if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        std::printf("[SKIP] GPU window setup skipped at %s: %s\n", gpuSetup.step,
+                    gpuSetup.message.c_str());
         (void)duct::log::Shutdown();
         return 0;
     }
-    auto platform = std::move(platformResult).Unwrap();
-
-    duct::platform::WindowDesc windowDesc;
-    windowDesc.title = "Scene Renderer Test";
-    windowDesc.width = 800;
-    windowDesc.height = 600;
-    windowDesc.resizable = true;
-    auto windowResult = platform.CreateWindow(windowDesc);
-    if (windowResult.IsErr()) {
-        PrintResultError("Platform::CreateWindow", windowResult);
-        std::printf("[SKIP] Window unavailable. SDL_GetError=%s\n", SDL_GetError());
-        (void)duct::log::Shutdown();
-        return 0;
-    }
-    auto window = std::move(windowResult).Unwrap();
-
-    duct::rhi::RHIConfig rhiConfig;
-    rhiConfig.enableValidation = true;
-    rhiConfig.enableDebugLabels = true;
-    rhiConfig.maxFramesInFlight = 2;
-    auto deviceResult = duct::rhi::CreateRHIDevice(rhiConfig, window);
-    if (deviceResult.IsErr()) {
-        PrintResultError("CreateRHIDevice", deviceResult);
+    if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Fail) {
+        std::printf("[FAIL] GPU window setup failed at %s: ErrorCode=%u message=%s\n",
+                    gpuSetup.step, static_cast<unsigned>(gpuSetup.error),
+                    gpuSetup.message.c_str());
         (void)duct::log::Shutdown();
         return 1;
     }
-    auto device = std::move(deviceResult).Unwrap();
 
-    auto bridgeResult = duct::gpu::GPUResourceBridge::Create(*device);
-    if (bridgeResult.IsErr()) {
-        PrintResultError("GPUResourceBridge::Create", bridgeResult);
-        (void)duct::log::Shutdown();
-        return 1;
-    }
-    auto bridge = std::move(bridgeResult).Unwrap();
+    auto& platform = *gpuSetup.context.platform;
+    auto& window = *gpuSetup.context.window;
+    auto& device = gpuSetup.context.device;
+    auto& bridge = gpuSetup.context.bridge;
 
     duct::io::VFS vfs;
     duct::resource::AssetRegistry assetRegistry;

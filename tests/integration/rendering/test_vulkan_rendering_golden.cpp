@@ -1,6 +1,7 @@
 // Integration test: minimal rendering golden smoke through the public FrameGraph / RHI contract.
 //
-// Goal (spec batch-rhi-texture-readback-golden §7 step 7): prove that a rendering result is
+// Goal (archived spec docs/archive/rendering-infrastructure/
+// batch-rhi-texture-readback-golden-spec.md §7 step 7): prove that a rendering result is
 // machine-readable end-to-end, with NO window screenshot and NO private VkImage/VkBuffer access.
 //
 // Pipeline (all public API):
