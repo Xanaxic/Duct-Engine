@@ -177,6 +177,104 @@ Panel / Menu / Tool / Document 都注册化
 
 # 3. 范围
 
+## 3.0 前置 Foundation（P0–P4，必须先于功能 PR 落地）
+
+> 本节是 2026-06-23 对 `engine/` 当前代码逐项核实后补入的。E6 的若干功能面默认了一些
+> **代码里尚不存在或形状不对**的基础设施。按 AGENTS.md 第 4 条（不得用 shortcut 架构顶里程碑，
+> 缺前置必须先补正规 foundation 或显式报告缺口），这些必须作为前置 batch 先做，不能埋进功能 PR。
+
+```text
+P0  命令模型从 SceneWorld 解耦
+    现状：engine/ui/editor_framework/editor_command.h:13
+          IEditorCommand::Apply(scene::SceneWorld&) / Revert(scene::SceneWorld&) 是纯虚，
+          命令接口物理绑死 scene::SceneWorld。
+    冲突：§10.6 / §11 要求 Material / Blueprint / Graph / Timeline 各自有 command boundary，
+          这些文档的命令无法实现 Apply(SceneWorld&)。
+    动作：引入 document-scoped 命令上下文（见 §11.0），把 IEditorCommand 泛化到
+          IEditorCommandContext，SceneWorld 成为 SceneDocument 命令上下文的一个成员，
+          而非所有命令的硬参数。SetTrivialReflectedPropertyCommand 迁移到新签名。
+    门槛：duct_test_editor_framework 全绿；现有 inspector 写回/undo/redo 行为不回归。
+
+P1a Core Project Manifest Writer（duct_core config 层）
+    现状：engine/core/config/project_config.h 只有 LoadProject(:22) / ResolveProjectContentPath /
+          ResolveProjectDefaultScenePath，没有 writer。ProjectId 生成入口已存在：
+          engine/core/identity/project_id.h:11 GenerateProjectIdV4()（勿再写"无生成入口"）。
+    动作：在 config 层新增 SaveProjectManifest(const Project&) / WriteProjectManifestAtomic，
+          只负责 .ductproj v1 格式写出 + 字段/路径校验 + 原子替换。要求 Project.id 非空（校验，
+          不在此生成）。严禁 path hash 当 project 身份。**writer 不生成 ProjectId、不创建 scene、
+          不创建 layout、不生成模板目录树**——ProjectId 铸造与模板生成是 P1b 职责，Core 只拥有 manifest contract。
+    门槛：新增 duct_test_project_config 覆盖 save→load round-trip + id 非空校验（传 Null id 返回 Err）+ 原子替换。
+    blocks: P1b、E6.4。
+
+P1b Editor Project Template Service（duct_editor_project / tool 层）
+    动作：新增 CreateProjectFromTemplate(desc) -> Result<config::Project>：调 GenerateProjectIdV4()
+          铸造 ProjectId、构造 config::Project、生成目录树 / 默认 scene / engine.toml /
+          .duct/editor/default_layout.ini，最后调 P1a 的 SaveProjectManifest 写出 .ductproj。
+          Project manager UI / templates / recent projects 归属 editor/tools 层，不下沉到 Core。
+    门槛：新增 duct_test_editor_project 覆盖 create-from-template→load round-trip + 目录结构断言 + ProjectId 非空。
+
+P2  editor_widgets / editor_ui / editor_framework re-layering 迁移
+    现状：engine/ui/editor_ui/CMakeLists.txt 当前 PUBLIC 依赖 duct_editor_widgets，
+          即现状方向是 editor_ui -> editor_widgets。editor_widgets 当前几乎为空（21 LOC 占位）。
+          duct_editor_widgets 当前 PUBLIC 依赖 duct_imgui_backend。
+    冲突：§4 / §20.3 想要 editor_widgets -> editor_framework -> editor_ui（反向）。
+          若直接按新方向连边而不先解掉旧边，会与现存 editor_ui -> editor_widgets 形成环。
+    隐藏耦合（必须一并处理）：ViewportPanel 当前在 editor_framework，其 public header
+          engine/ui/editor_framework/viewport_panel.h 直接 #include
+          engine/ui/imgui_backend/imgui_texture_registry.h，且 Draw(imgui_backend::UiTextureId)
+          直接暴露 backend 类型。但 duct_editor_framework 的 CMake 并不直接依赖 duct_imgui_backend，
+          是靠旧 transitive path（editor_ui -> editor_widgets -> imgui_backend）间接拿到的。
+          一旦 P2 删掉旧边，这个 transitive 依赖断裂，framework 会编译失败。
+    动作：这是一次显式的依赖方向翻转迁移，不是现状描述。分两步：
+          (a) ViewportPanel 的 backend 类型解耦 —— 推荐方案 B：在 editor_framework 定义 opaque
+              EditorTextureId（editor 抽象），Draw 改吃 EditorTextureId，由 editor_app/imgui_backend
+              在边界处把 imgui_backend::UiTextureId 转成 EditorTextureId。framework 不再 include
+              imgui_backend header。（备选方案 A：把 ViewportPanel 整体移到 editor_widgets。
+              不取方案 C「让 framework 显式依赖 imgui_backend」——会把 backend 类型焊进 framework。）
+          (b) 再处理 property widget 等归属、搬运、删旧边 editor_ui->editor_widgets、连新边。
+          每步跑 archmap check 确认无反向依赖、无环。
+    ImGui 本体 vs duct_imgui_backend（必须区分）：解掉 backend **类型**耦合后，ViewportPanel.cpp
+          仍直接调 ImGui::Begin/Image/IsItemHovered/End（viewport_panel.cpp:21-37）。所以 framework
+          仍需 imgui **本体**，这与依赖 duct_imgui_backend **target** 是两回事：
+            允许：editor_framework PRIVATE 依赖 imgui（仅画 immediate UI）；
+                  editor_widgets 按需依赖 imgui；
+                  editor_app / imgui_backend 负责 backend texture id 转换。
+            禁止：editor_framework include duct_imgui_backend header；
+                  editor_framework 暴露 imgui_backend::* 类型；
+                  editor_framework 依赖 duct_imgui_backend target。
+          （若要让 framework 完全摆脱 imgui 本体，则走方案 A 把 ViewportPanel 移到 editor_widgets。）
+    门槛：archmap check + archmap generate + archmap check --generated 全绿；
+          git diff --check 无问题；editor_ui 仍不依赖 ECS/Scene；
+          editor_framework 不 include imgui_backend header、不依赖 duct_imgui_backend target（可 PRIVATE 依赖 imgui 本体）。
+
+P3  Selection 多选化 + 用 SceneEntityId 寻址
+    现状：engine/ui/editor_framework/edit_context.h:17
+          EditorSelection { ecs::EntityHandle selected; } —— 单实体、frame-local runtime handle。
+    冲突：§11 / §15 的 transaction / gizmo 建在单选上；E6 自称"脊柱"却无法承载多选编辑。
+          注意：UI 状态持有 EntityHandle 本身没错（它是 frame-local），错在不是多选形状。
+    动作：把 EditorSelection 扩成多实体形状（primary + set），并补 EntityHandle->SceneEntityId
+          解析点。解析机制已存在且无需新建：scene_world.h:43 GetSceneId、:45 FindBySceneId 双向齐全，
+          inspector_panel.cpp:126-130 已是"命令存 SceneEntityId 不存 EntityHandle"的正确范式，直接复用。
+    门槛：duct_test_editor_framework 覆盖多选 add/remove/primary 解析 + SceneEntityId 往返。
+
+P4  Gizmo transform API 串入父世界矩阵
+    现状：世界矩阵数据源已存在 —— scene::LocalToWorld 组件由 ComputeWorldTransforms 计算
+          （compute_world_transforms.cpp:100 worldMatrix = parentWorld * local）。
+          注意两个不同的 Transform 类型（勿混淆）：
+            - scene::Transform 是 scene component 的本地 TRS，定义在 engine/scene/components/transform.h，带 DUCT_REFLECT()。
+            - math::Transform 是 core math 层的高层 TRS helper，定义在 engine/core/math/transform.h，带 ToMat4()/TryFromMat4()。
+          math::float4x4 已有 TRS() 合成与 TryDecompose() 分解，可复用，但 gizmo API 的输入输出用 scene::Transform。
+    冲突：§15.5 的 ComposeTransformMatrix(Transform) / DecomposeTransformMatrix(matrix)
+          只吃单个本地 Transform，没有父矩阵参数。gizmo 在世界空间编辑后按此签名直接 decompose
+          成 local 写回，带父实体会算错。数据通路在，但 API 形状会绕开它。
+    动作：把 §15.5 的 API 改成显式接收 parentWorld（见 §15.5 修订），world->local 反算后再写 scene::Transform。
+          读取 parent LocalToWorld 前必须确保当前帧 world transform 已更新，不得用 stale LocalToWorld（见 §15.5 新鲜度规则）。
+    门槛：duct_test_editor_tools 覆盖"带父实体 gizmo 世界编辑 -> 写回 local TRS"等值断言，
+          以及"父变换同帧修改后编辑 child，world->local 写回正确"。
+```
+
+P0–P4 的实现顺序见 §25。功能面（E6.1–E6.9）不得在其依赖的前置项落地前合入。
+
 ## 3.1 E6 范围内
 
 ```text
@@ -251,7 +349,17 @@ L6 editor_app
 
 依赖方向：
 
+> 迁移注记（2026-06-23 核实）：下面是**目标**依赖图，不是现状。当前真实方向（来自各
+> `CMakeLists.txt`）是 `imgui_backend -> editor_widgets -> editor_ui -> editor_framework
+> -> editor_panels -> editor_app`，即 **`editor_ui` 当前 PUBLIC 依赖 `editor_widgets`**。
+> 目标图把这条边**反转**成 `editor_widgets -> editor_ui`（widgets 在 ui 之上）。
+> 因为现存 `editor_widgets` 几乎为空（21 LOC 占位），这还不是已存在的环；但若直接按目标方向连边
+> 而不先解掉旧边 `editor_ui -> editor_widgets`，就会形成 `editor_widgets <-> editor_ui` 环。
+> 因此这是 §3.0 的 **P2 显式 re-layering 迁移**：先定 property widget 等归属、搬运、删旧边、连新边，
+> 每步 `archmap check` 确认无反向依赖、无环。
+
 ```text
+目标（P2 迁移完成后）：
 editor_app
   -> editor_tools
   -> editor_widgets
@@ -284,19 +392,34 @@ Icon fonts     -> duct_imgui_theme / imgui font atlas
 
 ## 5.2 需要盘点的套件
 
+> 范围注记（2026-06-23）：full audit（pin version/commit、license、CMake target、include boundary、
+> verification test）**只对 E6 真正集成的 vendor 做**。E6 实际触碰的只有：Dear ImGui（已集成）、
+> FreeType（已集成）、ImGuizmo（E6.8）、ImViewGizmo（E6.8 draw-only seam）、icon font（E6.1）。
+> imnodes / ImSequencer / ImPlot / GraphEditor 按本计划自己的路线图要到 E11–E14 才集成
+> （见 §26）。现在就 pin 它们的版本/commit、做 license 审计，几个月后必然过期、要重做——
+> vendor 审计应在**集成那一刻**做，不是现在占坑。因此把它们降为"未来边界登记"，只记
+> owner module + 用途，不做 full audit。
+
+E6 full audit（本批次集成，必须完整填 §5.3 全部字段）：
+
 ```text
-Dear ImGui Docking
-FreeType
-ImGuizmo
-ImViewGizmo
-ImPlot
-imnodes
-ImSequencer
-GraphEditor
-ImThemes
-FontAwesome / Lucide Icons
-File dialog library 候选
-Custom Duct Widgets
+Dear ImGui Docking      （已集成，复核 boundary）
+FreeType                （已集成，复核 boundary）
+ImGuizmo                （E6.8 集成）
+ImViewGizmo             （E6.8 draw-only seam）
+FontAwesome / Lucide Icons （E6.1 icon font）
+```
+
+未来边界登记（不在 E6 做 full audit，仅登记 owner + 用途，集成时再审）：
+
+```text
+ImPlot          -> 未来 duct_editor_widgets / duct_debugging_ui（E14）
+imnodes         -> 未来 duct_editor_graph（E11）
+ImSequencer     -> 未来 duct_editor_timeline（E13）
+GraphEditor     -> 未来 duct_editor_graph 参考（E11）
+ImThemes        -> duct_imgui_theme 的离线参考/生成来源（非运行时依赖）
+File dialog 候选 -> 未来 Asset Browser / Open / SaveAs 批次（E8）
+Custom Duct Widgets -> duct_editor_widgets（随用随加）
 ```
 
 ## 5.3 Vendor Matrix 字段
@@ -471,6 +594,76 @@ struct EditorThemeDesc {
 
 } // namespace duct::imgui_theme
 ```
+
+## 6.5.1 Token 数据模型（data-driven，不是 hardcode switch）
+
+> 工业级注记（2026-06-23）：§6.6–§6.7 只声明了 role **枚举**，缺 `role -> value` 的**数据表**。
+> 工业 theming 是数据驱动的 token 集（可序列化、可换肤、未来可加用户主题），不是 `.cpp` 里一个
+> 写死的 `switch(role)`。下面补出 token 表的数据结构：`ApplyEditorTheme` 的职责是
+> "取源 token -> 解析成运行时 token -> 写入 `ImGuiStyle` / 注册到 theme runtime 供 grid/gizmo 读取"，
+> 而内置主题只是**填一张源 token 表的工厂函数**，不是散落的硬编码。
+
+```cpp
+namespace duct::imgui_theme {
+
+// 两层 token，必须分开（M4 修订）：
+// 源 token 可序列化、可作者编辑；运行时 token 含已解析的 font/atlas 句柄，绑定 ImGui context 生命周期，
+// 不可持久化。把两者混成一个结构，又声称"POD 可序列化"，与持有 font 句柄自相矛盾。
+
+// 源 token：纯数据，可序列化，未来用户主题 = 反序列化这一层。
+struct EditorThemeSourceTokens {
+    std::array<math::float4, kEditorColorRoleCount>   colors{};   // EditorColorRole -> RGBA
+    std::array<float,        kEditorSpacingRoleCount> spacing{};  // EditorSpacingRole -> px
+    std::array<char32_t,     kEditorIconRoleCount>    icons{};    // EditorIconRole -> 码点
+    // 字体按 role 记录 family/style/size 名称（字符串/标量），不含运行时句柄。
+    std::array<EditorFontSpec, kEditorFontRoleCount>  fonts{};
+
+    float rounding = 0.0F;
+    float borderSize = 1.0F;
+    float disabledAlpha = 0.5F;
+};
+
+// 运行时 token：apply 时由源 token + 已构建的 font atlas 解析得到，含 ImFont* / 图标字体绑定。
+// 只在 ImGui context / font atlas 生命周期内有效，禁止持久化。
+struct EditorThemeRuntimeTokens {
+    std::array<math::float4, kEditorColorRoleCount>   colors{};
+    std::array<float,        kEditorSpacingRoleCount> spacing{};
+    std::array<EditorFontBinding, kEditorFontRoleCount> fonts{};  // 已解析的 ImFont* / atlas 句柄
+    std::array<char32_t,     kEditorIconRoleCount>    icons{};
+    float rounding = 0.0F;
+    float borderSize = 1.0F;
+    float disabledAlpha = 0.5F;
+};
+
+// 查表访问器：grid / gizmo / widget 统一走运行时 token，禁止 panel 自己写常量。
+[[nodiscard]] auto Color(const EditorThemeRuntimeTokens& t, EditorColorRole role) -> math::float4;
+[[nodiscard]] auto Spacing(const EditorThemeRuntimeTokens& t, EditorSpacingRole role) -> float;
+
+// 内置主题 = 填一张源 token 表的工厂（纯数据，不碰 atlas）。
+[[nodiscard]] auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens;
+
+// font 解析器：把源 token 的 EditorFontSpec（family/style/size 名称）解析成运行时 EditorFontBinding
+// （ImFont* / atlas 句柄）。由 imgui_backend / font atlas owner 实现并在边界传入。
+class IEditorFontResolver {
+public:
+    virtual ~IEditorFontResolver() = default;
+    [[nodiscard]] virtual auto ResolveFont(const EditorFontSpec& spec)
+        -> Result<EditorFontBinding> = 0;
+};
+
+// 解析：源 token + font resolver -> 运行时 token；dpiScale 在此乘进 spacing/font。
+// 必须显式传 resolver —— src + dpiScale 单独造不出 ImFont*/atlas 句柄。
+[[nodiscard]] auto ResolveThemeTokens(const EditorThemeSourceTokens& src,
+                                      IEditorFontResolver& fonts,
+                                      float dpiScale)
+    -> Result<EditorThemeRuntimeTokens>;
+
+} // namespace duct::imgui_theme
+```
+
+每个 role 枚举都要有一个对应的 `kEditor<Role>Count` 末尾哨兵，保证表长与枚举同步。
+E6 内置主题可以只实现源 token 工厂 + 解析；用户自定义主题（反序列化源 token）是后续。
+font binding 是运行时数据，不进序列化层。
 
 ## 6.6 Color Role
 
@@ -751,8 +944,22 @@ Shutdown 顺序明确。
 
 ## 8.2 Panel Registry
 
+> 身份模型注记（2026-06-23 核实）：`core::StableId64` 在代码中**不存在**；
+> `engine/core/identity/` 全部是 `TypedGuid<Tag>`（128-bit GUID）。但 panel / menu / command / action
+> 都是**进程内注册项**，编译期已知，从不跨磁盘持久化——给它们套 GUID 或 path hash 都是过度设计，
+> 也违反"不要用 runtime/临时约定冒充持久身份"。正确形状是**稳定字符串名 + 进程内 interned handle**：
+> 字符串名（如 `"duct.viewport"`）是稳定契约，handle 是注册时换取的轻量不透明值，仅在本进程有效。
+> 持久身份（asset / scene entity）才用既有 `core::AssetId` / `core::SceneEntityId`。
+
 ```cpp
-using EditorPanelId = core::StableId64;
+// 进程内 interned handle：注册时由 registry 铸造，仅本进程有效，不序列化。
+// 底层可以是注册序号或 name 的 FNV-1a（engine/core/hash/stable_type_hash.h 已有 FNV-1a），
+// 但对外只当不透明 handle 用，禁止持久化、禁止跨进程比较。
+struct EditorPanelId {
+    std::uint64_t value = 0;
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return value != 0; }
+    bool operator==(const EditorPanelId&) const = default;
+};
 
 enum class EditorDockSlot {
     Center,
@@ -763,9 +970,8 @@ enum class EditorDockSlot {
 };
 
 struct EditorPanelDesc {
-    EditorPanelId id;
-    std::string_view stableName;     // "duct.viewport"
-    std::string_view displayTitle;   // "Viewport"
+    std::string_view stableName;     // "duct.viewport" —— 稳定契约，持久层唯一允许引用的标识
+    std::string_view displayTitle;   // "Viewport" —— 可随语言/版本变化
     EditorDockSlot defaultDockSlot;
     bool openByDefault = true;
 };
@@ -773,8 +979,19 @@ struct EditorPanelDesc {
 class IEditorPanel {
 public:
     virtual ~IEditorPanel() = default;
+    // 返回 panel-owned、长生命周期的 desc（desc 里的 string_view 须指向 panel 自身的静态/长存字面量）。
     virtual auto Desc() const noexcept -> const EditorPanelDesc& = 0;
     virtual auto Draw(EditorPanelContext& ctx) -> Result<void> = 0;
+};
+
+class EditorPanelRegistry {
+public:
+    // 注册返回进程内 handle；stableName 重复注册返回 Err，不静默覆盖。
+    // lifetime 契约：Register 必须把 stableName / displayTitle / defaultDockSlot / openByDefault
+    // 拷贝进 registry-owned record；registry 不得保存 panel desc 的 string_view（只作注册输入）。
+    // 之后所有查询走 registry-owned record。
+    [[nodiscard]] auto Register(std::unique_ptr<IEditorPanel> panel) -> Result<EditorPanelId>;
+    [[nodiscard]] auto Find(std::string_view stableName) const -> Result<EditorPanelId>;
 };
 ```
 
@@ -814,24 +1031,33 @@ public:
 
 ## 8.5 Command Registry
 
+> 同 §8.2：`EditorCommandId` 用进程内 interned handle + 稳定字符串名，不用 `core::StableId64`（不存在）。
+> `defaultAction` 也改为稳定字符串名引用（见 §12 actions 注册化），不引用闭合 enum。
+
 ```cpp
-using EditorCommandId = core::StableId64;
+struct EditorCommandId {
+    std::uint64_t value = 0;
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return value != 0; }
+    bool operator==(const EditorCommandId&) const = default;
+};
 
 struct EditorCommandDesc {
-    EditorCommandId id;
-    std::string_view stableName;   // "duct.file.save"
-    std::string_view displayName;  // "Save"
-    EditorActionId defaultAction;
+    std::string_view stableName;          // "duct.file.save"
+    std::string_view displayName;         // "Save"
+    std::string_view defaultActionName;   // "duct.action.save"（见 §12，actions 注册化）
 };
 
 class EditorCommandRegistry {
 public:
     [[nodiscard]] auto Register(EditorCommandDesc desc,
                                 std::unique_ptr<IEditorCommandHandler> handler)
-        -> Result<void>;
+        -> Result<EditorCommandId>;
 
+    // 命名区分（见 §11.0）：EditorCommandInvokeContext 是"命令调用上下文"，
+    // 给 command handler 用，持有 active document / services / selection 等；
+    // 它不同于 IEditorCommandContext（文档 mutation 上下文，给 IEditorCommand::Apply/Revert 用）。
     [[nodiscard]] auto Execute(EditorCommandId id,
-                               EditorCommandContext& ctx) -> Result<void>;
+                               EditorCommandInvokeContext& ctx) -> Result<void>;
 };
 ```
 
@@ -948,6 +1174,31 @@ Layout reset 放入 View 菜单。
 Layout 错误显示到 Console / Status Bar。
 ```
 
+## 9.7 Dock 状态归属（必须明确，否则两套布局打架）
+
+> 一致性注记（2026-06-23）：§9.2 用 ImGui 的 `.ini` blob 持久化布局，§9.4/§9.5 又用程序化
+> DockBuilder 构建默认布局。ImGui 默认会自动读写 `imgui.ini` 并在加载时**覆盖** DockBuilder 的结果，
+> 除非显式接管。不写清归属，"reset layout"和"持久化用户布局"会互相打架。E6 必须钉死单一所有者：
+
+```text
+关闭 ImGui 自动 .ini：io.IniFilename = nullptr。
+  ImGui 不再自行读写磁盘；dock 状态的加载/保存时机由 EditorLayoutManager 全权控制。
+
+加载顺序（EditorLayoutManager 拥有，对应 §9.3 优先级）：
+  若存在用户布局 .ini -> 用 ImGui::LoadIniSettingsFromMemory 注入。
+  否则 -> 跑 DockBuilder 程序化默认布局（§9.5）。
+  DockBuilder 只在"无已存用户布局"或"显式 reset"时运行，绝不每帧重建。
+
+保存：
+  EditorLayoutManager 在退出 / 显式 Save 时用 ImGui::SaveIniSettingsToMemory 取出，
+  写到 §9.2 对应路径（原子写）。
+
+reset：
+  duct.view.reset_layout -> 丢弃当前 dock 状态 -> 重跑 DockBuilder 默认布局。
+```
+
+这样 dock 状态的唯一所有者是 `EditorLayoutManager`，ImGui 只当渲染/序列化引擎用，不私自落盘。
+
 ---
 
 # 10. E6.4 — ProjectSession + SceneDocument v0
@@ -958,25 +1209,37 @@ Layout 错误显示到 Console / Status Bar。
 
 ## 10.2 EditorProjectSession
 
+> 复用注记（2026-06-23 核实）：`engine/core/config/project_config.h:12` 的 `duct::config::Project`
+> 已经拥有 `id / name / projectPath / projectRoot / contentRoot / defaultScene / engineConfigPath`。
+> Session **不得**把这 7 个字段拍平再声明一份——两份 project 路径数据必然漂移。
+> Session 应当**持有** `config::Project`（项目权威数据，由 P1b 的 CreateProjectFromTemplate 或既有
+> LoadProject 产出），在其上**只追加 editor-only 的用户态路径**（layout / keymap / recent，属于本机偏好，不是项目数据）。
+
 ```cpp
 struct EditorProjectSession {
-    core::ProjectId projectId;
-    std::string projectName;
+    // 项目权威数据快照：session 拥有完整 config::Project value，不拆字段复制。
+    // 用 optional 让"是否有项目"由 presence 单一事实源决定，去掉冗余的 hasProject bool。
+    // 注：EngineContext::project 仍是 app-owned borrowed pointer；session 初始化时拷贝一份完整
+    // config::Project value，生命周期清晰，不与 app 共享可变状态。
+    std::optional<config::Project> project;
 
-    std::filesystem::path projectFile;
-    std::filesystem::path projectRoot;
-    std::filesystem::path contentRoot;
-    std::filesystem::path defaultScenePath;
-    std::filesystem::path engineConfigPath;
-
+    // editor-only 用户态路径（本机偏好，见 §21；不进项目仓库，不影响 scene/resource 身份）。
     std::filesystem::path userProjectConfigDir;
     std::filesystem::path userLayoutPath;
     std::filesystem::path userKeymapPath;
     std::filesystem::path recentProjectsPath;
 
-    bool hasProject = false;
+    [[nodiscard]] auto HasProject() const noexcept -> bool { return project.has_value(); }
+
+    // 便捷访问器转发到 project（调用方需先 HasProject）。
+    [[nodiscard]] auto ProjectId() const noexcept -> core::ProjectId {
+        return project ? project->id : core::ProjectId::Null();
+    }
 };
 ```
+
+无项目启动时 `project == std::nullopt`、`HasProject() == false`，Save 不可用且显式失败——
+与现有 `EditorRenderPath` 无项目行为一致。
 
 ## 10.3 Project Launcher
 
@@ -1025,8 +1288,42 @@ Keymap path
 
 ## 10.6 Document Model
 
+> 身份注记（2026-06-23）：`EditorDocumentId` **不能是每次会话随机铸造的 `core::Guid`**。
+> §21 的 `session.json` 要"记住上次开了哪些文档"，随机 Guid 每次启动都变，无法持久映射回文档，
+> 恢复会失效。文档身份必须从其**稳定来源**派生：对应资产的 `core::AssetId`（已存在，
+> `engine/core/identity/asset_id.h`），或经 project content root 解析的规范化源路径。
+> 进程内可再用一个 interned handle 做快速比较，但持久层只认 AssetId / 源路径。
+
 ```cpp
-using EditorDocumentId = core::Guid;
+// 持久文档身份：派生自来源，不随机生成。
+// Scene/Material/Prefab 等有资产的文档用 AssetId；尚未落盘的新文档用临时进程内 handle，
+// 首次 Save 落盘后绑定到真实 AssetId。
+struct EditorDocumentId {
+    EditorDocumentType type = EditorDocumentType::Scene;
+
+    // 已落盘且已进 asset database 的文档身份。
+    core::AssetId asset = core::AssetId::Null();
+
+    // 项目内容根下的规范化相对路径，如 "Scenes/Main.ductscene"。只允许 project-relative，
+    // 不允许 absolute path。这是 E6 阶段的现实需要：default scene 当前以 project-relative
+    // path 存在（config::Project::defaultScene，project_config.h:18；editor_scene_binding.cpp:104
+    // 把它拼进 /project/），编辑器侧尚无 scene 的 AssetId 接线，session 恢复只能靠相对路径 key。
+    std::string projectRelativeSourcePath;
+
+    // 未落盘的新文档：进程内临时身份，首次 Save 后绑定到真实 asset/path。
+    std::uint64_t transientHandle = 0;
+
+    // 任一稳定来源存在即视为可持久映射（session restore 可据此找回）。
+    [[nodiscard]] auto IsPersistent() const noexcept -> bool {
+        return !asset.IsNull() || !projectRelativeSourcePath.empty();
+    }
+    bool operator==(const EditorDocumentId&) const = default;
+};
+// 作用域（M5）：projectRelativeSourcePath 只在单个 EditorProjectSession / ProjectId scope 内唯一
+// （同一 "Scenes/Main.ductscene" 在两个项目里都合法）。per-project session 文件内无冲突；
+// 未来若有跨项目的 global recent/open-document 列表，restore key 必须是 ProjectId + EditorDocumentId。
+// 规范化：projectRelativeSourcePath 必须用规范化分隔符、无 traversal 形式（如 "Scenes/Main.ductscene"）；
+// 不得保存 absolute path、root-relative path 或含 ".." 的 path——直接继承 .ductproj 的路径安全策略。
 
 enum class EditorDocumentType {
     Scene,
@@ -1050,6 +1347,9 @@ public:
     virtual auto Save() -> Result<void> = 0;
     virtual auto IsDirty() const noexcept -> bool = 0;
     virtual auto CommandStack() noexcept -> EditorCommandStack& = 0;
+
+    // 命令上下文由 document 提供（见 §11.0）；命令栈通过它作用于文档。
+    virtual auto CommandContext() noexcept -> IEditorCommandContext& = 0;
 };
 ```
 
@@ -1090,9 +1390,118 @@ E6 只有一个 SceneDocument，但必须走 DocumentRegistry。
 
 # 11. Editor Command + Transaction Model
 
+## 11.0 P0：命令模型从 SceneWorld 解耦（前置，必须先做）
+
+> 代码现状（2026-06-23 核实）：`engine/ui/editor_framework/editor_command.h:13`
+> ```cpp
+> class IEditorCommand {
+>     virtual auto Apply(scene::SceneWorld& sceneWorld) -> Result<void> = 0;
+>     virtual auto Revert(scene::SceneWorld& sceneWorld) -> Result<void> = 0;
+>     ...
+> };
+> ```
+> 命令接口物理绑死 `scene::SceneWorld`。这对当前只有 SceneDocument 的世界没问题，
+> 但 §10.6 要 Material / Blueprint / Graph / Timeline document 各有命令边界——
+> 一个 MaterialDocument 命令无法实现 `Apply(SceneWorld&)`。所以多文档 document model 是
+> **建立在 P0 之上的**，P0 不先做，§10 / §11 后续都是空中楼阁。
+
+解耦方式：把命令作用对象从硬参数 `SceneWorld&` 抽象成 document 命令上下文。
+
+```cpp
+// 命令上下文基类：每种 document 提供自己的上下文。
+class IEditorCommandContext {
+public:
+    virtual ~IEditorCommandContext() = default;
+    virtual auto DocumentType() const noexcept -> EditorDocumentType = 0;
+};
+
+// 命令泛化：不再吃 SceneWorld&，改吃上下文。
+class IEditorCommand {
+public:
+    virtual ~IEditorCommand() = default;
+    virtual auto Apply(IEditorCommandContext& ctx) -> Result<void> = 0;
+    virtual auto Revert(IEditorCommandContext& ctx) -> Result<void> = 0;
+    virtual auto MergeWith(const IEditorCommand& other) -> bool { (void)other; return false; }
+    [[nodiscard]] virtual auto Label() const -> std::string_view = 0;
+};
+
+// SceneDocument 的上下文持有 SceneWorld；scene 命令从这里取，行为与现状等价。
+class SceneCommandContext final : public IEditorCommandContext {
+public:
+    explicit SceneCommandContext(scene::SceneWorld& world) noexcept : world_(&world) {}
+    auto DocumentType() const noexcept -> EditorDocumentType override {
+        return EditorDocumentType::Scene;
+    }
+    [[nodiscard]] auto World() noexcept -> scene::SceneWorld& { return *world_; }
+private:
+    scene::SceneWorld* world_ = nullptr;
+};
+```
+
+迁移要求：
+- `EditorCommandStack::Execute/Undo/Redo` 从接 `scene::SceneWorld&` 改为接 `IEditorCommandContext&`。
+- **scene-specific 命令迁出 framework**：`SetTrivialReflectedPropertyCommand` 当前在
+  `duct_editor_framework`（`engine/ui/editor_framework/set_trivial_reflected_property_command.{h,cpp}`，
+  CMake 第 14-15 / 51-52 行列入 framework target），其 `Apply/Revert` 当前直接吃 `scene::SceneWorld&`。
+  若让它改吃 documents 层的 `SceneCommandContext`，会形成 framework -> documents -> framework 环。
+  因此把它（连同 §11.3 `SetTransformCommand` 等所有 scene-specific writeback 命令）迁到
+  scene 文档/编辑层 `duct_editor_documents`，`Apply/Revert` 从该层的 `SceneCommandContext` 取 `SceneWorld`。
+  framework 只保留通用机制（接口 + 命令栈 + 事务）。
+- **panels 依赖随迁移变化**：`InspectorPanel` 当前直接 `#include set_trivial_reflected_property_command.h`
+  并调用 `::Create`（`engine/ui/editor_panels/inspector_panel.cpp:8,129`）。命令迁到 documents 后，
+  `duct_editor_panels` 需新增依赖 `duct_editor_documents`（当前 CMake 只依赖 framework/camera/scene/ecs/core，
+  见 §20.3）。E6 采用此 migration-friendly 方案（panels 直接创建 scene command）；后续可引入
+  command factory（经 EditorServices / EditContext 暴露）把 panels 与具体 document command 再解耦，
+  那是 E6 之后的事，不在本批次扩大重构范围。
+- 现有 `duct_test_editor_framework` / inspector 写回 + Ctrl+Z/Ctrl+Y 行为等价（测试可能需要随命令迁移
+  到 `duct_test_editor_documents`）。
+- 这是 §3.0 的 P0，必须先于 §10.6 多文档模型与 §15 gizmo command 落地。
+
+接口/实现层归属（必须钉死，否则 target 成环）：
+
+> `IEditorCommandContext` 引用 `EditorDocumentType`，而 `IEditorDocument` 又持有 `EditorCommandStack`；
+> 同时 scene-specific 命令需要 `SceneCommandContext`。若把纯类型或 scene 命令错放到 documents，
+> 就会 framework -> documents -> framework 成环。规则：**接口与纯类型放 framework，
+> 所有具体文档/命令实现放 documents**：
+
+```text
+duct_editor_framework 拥有（接口 + 纯类型 + 通用机制，无 scene 依赖的具体命令）：
+  EditorDocumentType        （纯枚举）
+  EditorDocumentId          （纯类型，见 §10.6）
+  IEditorDocument           （接口）
+  IEditorCommandContext     （接口）
+  IEditorCommand            （接口）
+  EditorCommandStack        （通用机制，吃 IEditorCommandContext）
+  EditorTransaction 接口
+
+duct_editor_documents 拥有（具体实现，单向依赖 framework）：
+  SceneDocument
+  SceneCommandContext
+  SetTrivialReflectedPropertyCommand   （从 framework 迁入）
+  SetTransformCommand                   （§11.3）
+  其它 scene-specific writeback 命令
+  未来 MaterialDocument / BlueprintDocument 等具体实现
+
+依赖方向：editor_documents -> editor_framework（单向，无反向）。
+```
+
+framework 内部头文件拆分（避免 include 互拉）：
+
+> `IEditorCommandContext` 需要 `EditorDocumentType`，`IEditorDocument` 需要 `EditorCommandStack`，
+> `EditorCommandStack` 又需要 `IEditorCommand`。塞进一个大头文件会循环 include。按依赖顺序拆：
+
+```text
+engine/ui/editor_framework/editor_document_types.h   ：EditorDocumentType, EditorDocumentId（纯类型，无依赖）
+engine/ui/editor_framework/editor_command.h          ：IEditorCommand（依赖 editor_command_context.h fwd）
+engine/ui/editor_framework/editor_command_context.h  ：IEditorCommandContext（含 editor_document_types.h）
+engine/ui/editor_framework/editor_command_stack.h    ：EditorCommandStack（含 editor_command.h）
+engine/ui/editor_framework/editor_document.h         ：IEditorDocument（含上述，引 EditorCommandStack）
+```
+
 ## 11.1 目的
 
 给 Gizmo、Inspector 拖动、未来曲线编辑器、Sequencer keyframe 编辑提供统一事务模型。
+事务建立在 §11.0 解耦后的命令模型之上。
 
 ## 11.2 EditorTransaction
 
@@ -1109,6 +1518,10 @@ public:
 
 ## 11.3 SetTransformCommand
 
+> 与 §11.0 一致：命令吃 `IEditorCommandContext&`，内部向下转型到 `SceneCommandContext` 取 `SceneWorld`。
+> 命令以 `core::SceneEntityId` 寻址（不存 frame-local `EntityHandle`）——这是 inspector 已落地的范式
+> （`engine/ui/editor_panels/inspector_panel.cpp:126-130`），直接复用。
+
 ```cpp
 class SetTransformCommand final : public IEditorCommand {
 public:
@@ -1116,8 +1529,16 @@ public:
                         scene::Transform before,
                         scene::Transform after);
 
-    [[nodiscard]] auto Apply(scene::SceneWorld& sceneWorld) -> Result<void> override;
-    [[nodiscard]] auto Revert(scene::SceneWorld& sceneWorld) -> Result<void> override;
+    [[nodiscard]] auto Apply(IEditorCommandContext& ctx) -> Result<void> override;
+    [[nodiscard]] auto Revert(IEditorCommandContext& ctx) -> Result<void> override;
+    [[nodiscard]] auto Label() const -> std::string_view override;
+
+private:
+    // ctx 向下转型到 SceneCommandContext；类型不符返回 Err，不静默 fallback。
+    // 经 SceneWorld::FindBySceneId(entityId_) 解析回当前 EntityHandle 再写 Transform。
+    core::SceneEntityId entityId_{};
+    scene::Transform before_{};
+    scene::Transform after_{};
 };
 ```
 
@@ -1165,81 +1586,154 @@ Document close 时必须结束或取消 active transaction。
 
 ## 12.2 核心概念
 
+> 设计一致性注记（2026-06-23）：actions **不用闭合 enum**。§8 的整个论点是"未来模块通过 registry
+> 扩展 editor，不改主循环 / 不动 core"。如果 `EditorActionId` 是固定枚举，每加一个 Material / Graph /
+> Sequencer 模块就要回头改 core 的输入枚举，正好破坏这个论点。因此 action 与 command 同构：
+> **稳定字符串名 + 进程内 interned handle + 注册式**。
+>
+> 两点 GPT review 后的修订：
+> (1) **context 是 binding 的属性，不是 action 的属性**。action 是语义（"保存""平移工具"），
+>     同一 action 可来自菜单 / 工具栏 / 快捷键，并可在不同 context 触发或禁用。因此把 context 从
+>     `EditorActionDesc` 移到 `EditorActionBindingDesc`（见 §12.3a）。
+> (2) **`EditorInputContext` 暂保持闭合 enum**（YAGNI）：E6 没有任何模块需要自定义输入 context；
+>     这 6 个是稳定的输入路由层。未来 Graph/Sequencer 需要 panel-local context 时，再升级为
+>     注册式 `EditorInputContextId`（与 action 同构）——此处预留 seam，不现在建注册机器。
+
 ```cpp
 enum class EditorInputContext {
     Global,
     Workspace,
+    Panel,        // panel-local 快捷键容器；未来 Graph/Sequencer 可先挂到此，避免立刻改 enum
     Viewport,
     Gizmo,
     Modal,
     TextEditing,
+    // seam：当 panel-local context 需要进一步细分（每个 graph/sequencer 实例独立）时，
+    // 本 enum 升级为注册式 EditorInputContextId（与 action 同构）。
 };
 
 enum class EditorActionKind {
-    Trigger,
-    Continuous,
-    Axis,
+    Trigger,      // 触发一次
+    Continuous,   // 维持状态
+    Axis,         // 标量轴
 };
 
-enum class EditorActionId {
-    Save,
-    Undo,
-    Redo,
-
-    ViewportNavigate,
-    ViewportMoveForward,
-    ViewportMoveBackward,
-    ViewportMoveLeft,
-    ViewportMoveRight,
-    ViewportMoveUp,
-    ViewportMoveDown,
-    ViewportSpeedBoost,
-    ViewportAdjustFov,
-    ViewportFocusSelection,
-
-    ToolSelect,
-    ToolTranslate,
-    ToolRotate,
-    ToolScale,
+// action 身份：进程内 interned handle，与 §8 panel/command 同构，不序列化。
+struct EditorActionId {
+    std::uint64_t value = 0;
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return value != 0; }
+    bool operator==(const EditorActionId&) const = default;
 };
+
+// action 只描述语义，不绑 context（context 在 binding 上，见 §12.3a）。
+struct EditorActionDesc {
+    std::string_view stableName;   // "duct.action.viewport.move_forward"
+    std::string_view displayName;  // "Move Forward"
+    EditorActionKind kind;
+};
+
+class EditorActionRegistry {
+public:
+    // E6 内置 action 在启动时注册；未来模块在各自初始化时追加，不碰 core。
+    // Register 成功后 registry 必须把 stableName / displayName 拷贝进 registry-owned storage；
+    // 不得保存调用方传入的 string_view（会悬空）。重复 stableName 返回 Err。
+    [[nodiscard]] auto Register(EditorActionDesc desc) -> Result<EditorActionId>;
+    [[nodiscard]] auto Find(std::string_view stableName) const -> Result<EditorActionId>;
+};
+```
+
+E6 启动时注册的内置 action（字符串名，非 enum 成员）：
+
+```text
+duct.action.save
+duct.action.undo
+duct.action.redo
+
+duct.action.viewport.navigate
+duct.action.viewport.move_forward
+duct.action.viewport.move_backward
+duct.action.viewport.move_left
+duct.action.viewport.move_right
+duct.action.viewport.move_up
+duct.action.viewport.move_down
+duct.action.viewport.speed_boost
+duct.action.viewport.adjust_fov
+duct.action.viewport.focus_selection
+
+duct.action.tool.select
+duct.action.tool.translate
+duct.action.tool.rotate
+duct.action.tool.scale
 ```
 
 ## 12.3 InputChord
 
+> M6 修订（2026-06-23 核实）：`platform::MouseButton` 从 `Left = 1` 起，没有 0 哨兵
+> （`engine/platform/input.h:93-99`）。默认 `{}` 会落到 0 这个隐式非法值。用 `std::optional`
+> 显式表达"此 chord 不涉及鼠标键"。`platform::KeyCode::Unknown = 0` 存在（input.h:14），可继续用。
+
 ```cpp
 struct InputChord {
-    platform::KeyCode key = platform::KeyCode::Unknown;
-    platform::MouseButton mouseButton = {};
+    platform::KeyCode key = platform::KeyCode::Unknown;     // Unknown=0 表示不涉及键盘键
+    std::optional<platform::MouseButton> mouseButton;       // nullopt 表示不涉及鼠标键（无 0 哨兵）
     EditorModifierMask modifiers = {};
     bool requiresMouseInsideViewport = false;
 };
 ```
 
+## 12.3a Action Binding（context 在 binding 上，不在 action 上）
+
+> M2 修订：action 是语义，binding 决定它在哪个 context、用什么 chord、什么策略触发。
+> 这样同一 action 可被菜单 / 工具栏 / 多个 chord 复用，并可在特定 context 禁用。
+
+```cpp
+struct EditorActionBindingDesc {
+    std::string_view actionName;       // "duct.action.viewport.move_forward"，解析成 EditorActionId
+    EditorInputContext context;        // 该绑定生效的 context（见 §12.5 优先级）
+    InputChord chord;
+};
+
+class EditorBindingRegistry {
+public:
+    // 同 §8/§12.2：注册时拷贝 actionName 进 registry-owned storage，不保存调用方 string_view。
+    // Bind 时 actionName 必须能在 EditorActionRegistry 解析；未知 actionName 返回 Err
+    // （keymap 文件写错 action 名时显式报错，不静默丢弃绑定）。
+    [[nodiscard]] auto Bind(EditorActionBindingDesc desc) -> Result<void>;
+    // 解析命中的 action。未命中是正常控制流，返回 Ok(nullopt)，不返回 Err（避免输入系统遍地处理非错误）。
+    // 仅真正错误（binding 表损坏、context 非法、冲突绑定）才返回 Err——与 no-silent-fallback 不冲突，
+    // 因为 no-match 是正常状态而非失败恢复。
+    [[nodiscard]] auto Resolve(EditorInputContext context, const InputChord& chord) const
+        -> Result<std::optional<EditorActionId>>;
+};
+```
+
 ## 12.4 默认绑定
+
+绑定把 InputChord 映射到 action 的稳定字符串名（注册后解析成 handle），不引用 enum 成员：
 
 ```text
 Global
-  Ctrl+S      Save
-  Ctrl+Z      Undo
-  Ctrl+Y      Redo
+  Ctrl+S      duct.action.save
+  Ctrl+Z      duct.action.undo
+  Ctrl+Y      duct.action.redo
 
 Viewport
-  RMB         ViewportNavigate
-  RMB+W       ViewportMoveForward
-  RMB+S       ViewportMoveBackward
-  RMB+A       ViewportMoveLeft
-  RMB+D       ViewportMoveRight
-  RMB+Q       ViewportMoveDown
-  RMB+E       ViewportMoveUp
-  RMB+Shift   ViewportSpeedBoost
-  MouseWheel  ViewportAdjustFov
-  F           ViewportFocusSelection
+  RMB         duct.action.viewport.navigate
+  RMB+W       duct.action.viewport.move_forward
+  RMB+S       duct.action.viewport.move_backward
+  RMB+A       duct.action.viewport.move_left
+  RMB+D       duct.action.viewport.move_right
+  RMB+Q       duct.action.viewport.move_down
+  RMB+E       duct.action.viewport.move_up
+  RMB+Shift   duct.action.viewport.speed_boost
+  MouseWheel  duct.action.viewport.adjust_fov
+  F           duct.action.viewport.focus_selection
 
 Tools
-  Q           Select
-  W           Translate
-  E           Rotate
-  R           Scale
+  Q           duct.action.tool.select
+  W           duct.action.tool.translate
+  E           duct.action.tool.rotate
+  R           duct.action.tool.scale
 ```
 
 ## 12.5 Context 优先级
@@ -1249,9 +1743,13 @@ Modal
 TextEditing
 Gizmo
 Viewport
+Panel
 Workspace
 Global
 ```
+
+（Panel 在 Viewport 后、Workspace 前：viewport 专属交互优先于普通 panel-local 快捷键，
+panel 又优先于全局 workspace/global。）
 
 ## 12.6 规则
 
@@ -1467,12 +1965,47 @@ ScaleTool
 
 ## 15.5 Transform Matrix Helper
 
+> 父矩阵注记（2026-06-23 核实）：场景实体的世界矩阵数据源**已存在**——`scene::LocalToWorld`
+> 组件由 `ComputeWorldTransforms` 计算（`engine/scene/systems/compute_world_transforms.cpp:100`
+> `worldMatrix = parentWorld * local`）。注意两个 `Transform` 类型勿混淆：`scene::Transform` 是
+> scene component 的**本地 TRS**（`engine/scene/components/transform.h`，带 `DUCT_REFLECT()`）；
+> `math::Transform` 是 core math 层 helper（`engine/core/math/transform.h`，带 `ToMat4()`/`TryFromMat4()`）。
+> Gizmo 在**世界空间**编辑，因此带父实体必须：取父的 `LocalToWorld`，把 gizmo 产出的世界矩阵
+> world→local 反算，再分解成本地 `scene::Transform` 写回。
+> 原 `ComposeTransformMatrix(Transform)` / `DecomposeTransformMatrix(matrix)` 只吃单个本地 Transform、
+> 无父矩阵参数，按此实现带父实体会错。下面把 parentWorld 显式串进 API。
+
 ```cpp
-[[nodiscard]] auto ComposeTransformMatrix(const scene::Transform& transform)
+// 本地 TRS -> 世界矩阵：parentWorld 来自父实体的 scene::LocalToWorld（根实体传 Identity）。
+// 内部用 math::float4x4::TRS(position, rotation, scale) 合成本地，再左乘 parentWorld。
+[[nodiscard]] auto ComposeWorldMatrix(const scene::Transform& localTransform,
+                                      const math::float4x4& parentWorld)
     -> Result<math::float4x4>;
 
-[[nodiscard]] auto DecomposeTransformMatrix(const math::float4x4& matrix)
+// gizmo 世界矩阵 -> 本地 TRS：先用 parentWorld 的逆把 world 转回 local，再 TryDecompose。
+// math::float4x4::TryDecompose 已存在，拒绝 shear/reflection 时返回 Err（不静默吞掉）。
+[[nodiscard]] auto DecomposeWorldMatrixToLocal(const math::float4x4& worldMatrix,
+                                               const math::float4x4& parentWorld)
     -> Result<scene::Transform>;
+```
+
+调用方（TranslateTool / RotateTool / ScaleTool）流程：
+
+```text
+取 primary selected SceneEntityId -> FindBySceneId -> EntityHandle
+取该实体本地 Transform 和父 LocalToWorld（无父则 Identity）
+ComposeWorldMatrix(local, parentWorld) -> 喂给 EditorGizmo 的 objectMatrix
+gizmo 编辑产出新的世界 objectMatrix
+DecomposeWorldMatrixToLocal(newWorld, parentWorld) -> 新本地 Transform
+进入 §11 transaction：SetTransformCommand(SceneEntityId, before, after)
+```
+
+parentWorld 新鲜度规则（必须遵守）：
+
+```text
+读取 parent LocalToWorld 前，必须确保当前帧的 world transform 已由 ComputeWorldTransforms 计算完成。
+若 parent LocalToWorld 缺失或其 TransformDirty 未清，返回 Err 或显式触发 world-transform 更新路径，
+不得读取 stale LocalToWorld 后继续写回 local Transform（否则父变换同帧改动会让 child 写回错位）。
 ```
 
 ## 15.6 ViewGizmo
@@ -1732,22 +2265,43 @@ duct_editor_documents
 
 ## 20.3 依赖建议
 
+> 这是 **P2 re-layering 迁移完成后**的目标依赖，不是现状（见 §4 迁移注记与 §3.0 P2）。
+> 关键反转：当前 `editor_ui` PUBLIC 依赖 `editor_widgets`；目标是 `editor_widgets` 依赖
+> `editor_ui` + `editor_framework`。迁移每一步都要跑 `archmap check` / `archmap generate`
+> / `archmap check --generated`，确认无反向依赖、无环后再连下一条边。
+
 ```text
 duct_imgui_theme
   depends: duct_core, imgui
 
+duct_editor_ui
+  depends: duct_core, duct_imgui_theme      （注意：迁移后不再被 editor_widgets 反向依赖的旧边）
+
+duct_editor_framework
+  depends: duct_core, duct_editor_ui, duct_ecs, duct_scene
+  private: imgui（仅 ViewportPanel.cpp 画 immediate UI，见 §3.0 P2）, duct_camera, duct_serialization, duct_resource
+  forbidden: duct_imgui_backend（target 与 header 都禁）, duct_application
+
 duct_editor_widgets
-  depends: duct_core, duct_imgui_theme, duct_editor_framework, imgui
+  depends: duct_core, duct_imgui_theme, duct_editor_ui, duct_editor_framework, imgui
   private optional: ImGuizmo, ImViewGizmo, ImPlot
 
-duct_editor_tools
-  depends: duct_core, duct_scene, duct_editor_framework, duct_editor_widgets
-
 duct_editor_documents
+  owns: SceneDocument, SceneCommandContext, scene-specific document commands（从 framework 迁入，见 §11.0）
   depends: duct_core, duct_scene, duct_serialization, duct_editor_framework
 
+duct_editor_panels
+  depends: duct_editor_framework, duct_editor_documents, duct_camera, duct_scene, duct_ecs, duct_core
+  note: 新增 duct_editor_documents 边 —— InspectorPanel 创建 scene-specific command（见 §11.0 B2）
+
+duct_editor_tools
+  depends: duct_core, duct_scene, duct_editor_framework, duct_editor_widgets, duct_editor_documents
+
 duct_editor_project
-  depends: duct_core, duct_editor_documents
+  owns: ProjectSession, ProjectTemplateService（P1b）, RecentProjects model
+  depends: duct_core, duct_scene, duct_serialization
+  note: 创建 default scene 优先用 scene serializer / scene helper，避免依赖 active SceneDocument 生命周期；
+        若实现确需复用 SceneDocument 才加 duct_editor_documents 边。
 
 duct_editor_app
   depends: duct_application, duct_imgui_backend, duct_imgui_theme,
@@ -1855,6 +2409,23 @@ Recovery 必须可见。
 风险：Content Browser / Graph / Sequencer stub 被当成完成。
 措施：Stub panel 明确显示 planned status 和 future owner target。
 
+## 22.10 前置 foundation 被跳过（最高优先级风险）
+
+风险：直接上功能 PR，把 §3.0 的 P0–P4 当成已存在的基础设施。具体后果（均已对代码核实）：
+  - 跳过 P0：§10.6 多文档 document model 无法成立，IEditorCommand 仍绑死 SceneWorld。
+  - 跳过 P1：§10.3 Create New Project 踩空（project_config.h 只有 LoadProject）。
+  - 跳过 P2：照目标方向连边 -> editor_widgets <-> editor_ui 成环，违反层级纪律。
+  - 跳过 P3：transaction/gizmo 锁死单选，多选要返工整个命令模型。
+  - 跳过 P4：带父实体 gizmo 写回 local TRS 算错（忽略 LocalToWorld 父矩阵）。
+措施：§25 把 P0–P4 排在依赖它们的功能 PR 之前；功能 PR 不得在前置 PR 合入前合入。
+
+## 22.11 假设了不存在的类型
+
+风险：实现时直接用 core::StableId64（不存在）、把 EditorProjectSession 字段从 config::Project 复制一份、
+      用随机 core::Guid 当 DocumentId。
+措施：身份用 §8/§10.6 修订后的"稳定名 + interned handle"与 AssetId 派生；Session 持有 config::Project
+      不复制字段；编码前对照 §3.0 核实清单与既有 engine/core/identity 类型。
+
 ---
 
 # 23. 不可违反规则
@@ -1882,27 +2453,41 @@ Recovery 必须可见。
 
 E6 完成时必须满足：
 
+前置 foundation（§3.0，必须先于功能项达成）：
+
 ```text
-Editor 启动后使用 Duct Industrial Graphite theme。
-EditorHost 成为 editor 内部服务 owner。
-Panel 通过 registry 注册和绘制。
+P0 IEditorCommand 已从 SceneWorld 解耦，命令吃 IEditorCommandContext；scene-specific 命令迁出 framework 到 documents；现有 framework 测试不回归。
+P1a config 层有 SaveProjectManifest / WriteProjectManifestAtomic，校验非空 ProjectId 并原子写出 .ductproj，writer 不生成 id / 不建模板。
+P1b editor/tools 层有 CreateProjectFromTemplate，调 GenerateProjectIdV4 + 调 P1a writer；create→load round-trip 测试绿。
+P2 editor_widgets/editor_ui re-layering 完成；archmap check / generate / check --generated 全绿，无环。
+P3 EditorSelection 多选化且用 SceneEntityId 寻址；多选 + 往返测试绿。
+P4 gizmo transform helper 接收 parentWorld，带父实体写回 local TRS 等值测试绿。
+```
+
+功能与门槛：
+
+```text
+Editor 启动后使用 Duct Industrial Graphite theme（token 表驱动，非 hardcode）。
+EditorHost 成为 editor 内部服务 owner，EditorRenderPath 瘦身。
+Panel 通过 registry 注册和绘制（稳定名 + interned handle）。
 Main menu 通过 command registry 执行命令。
-Dock layout 有 deterministic default 和 reset。
-Project session panel 能显示当前项目。
-SceneDocument 包住当前 defaultScene。
+Dock layout 有 deterministic default 和 reset；dock 状态唯一所有者是 EditorLayoutManager（io.IniFilename=nullptr）。
+Project session panel 能显示当前项目（持有 config::Project，不复制字段）。
+SceneDocument 包住当前 defaultScene；DocumentId 派生自 AssetId/源路径，非随机 Guid。
 Save / dirty / undo / redo 通过 document boundary 工作。
-Input actions 支持 global / viewport contexts。
+Input actions 支持 Global / Workspace / Panel / Viewport / Gizmo / Modal / TextEditing contexts；action 为稳定字符串注册，binding 决定 context/chord。
 RMB + mouse 控制 editor camera。
 WASD / QE / Shift 控制 editor camera movement。
 Mouse wheel 调整 viewport FOV。
-Grid floor 在 viewport 中显示。
-ImGuizmo transform tool 能操作选中实体。
+Grid floor 在 viewport 中显示，颜色来自 theme role。
+ImGuizmo transform tool 能操作选中实体（含带父实体正确 world↔local）。
 Gizmo 拖拽生成一次 undo command。
 Undo/redo 能恢复 gizmo transform。
-第三方 UI headers 保持 adapter-contained。
-Content Browser / Profiler / Graph / Sequencer stubs 存在。
+第三方 UI headers 保持 adapter-contained（§19.4 compile-boundary 测试验证）。
+Content Browser / Profiler / Graph / Sequencer stubs 存在且标 planned。
 测试覆盖 registry / input / document / transaction / transform command。
-架构文档更新。
+所有新增/扩展模块通过 watchdog 包裹的 ctest（debug-nmake-no-benchmark）全绿。
+架构文档更新并通过 archmap check --generated。
 实现完成后更新 CODEBASE_REALITY。
 ```
 
@@ -1910,20 +2495,73 @@ Content Browser / Profiler / Graph / Sequencer stubs 存在。
 
 # 25. 推荐实现顺序
 
+> 顺序原则（2026-06-23）：§3.0 的前置 P0–P4 必须先于**依赖它们的**功能 PR。下面把前置和功能
+> 交错排进 PR 序列，并标注每个 PR 依赖哪个前置、用哪个具体 gate 验收。每个 PR 都要能独立
+> build / test / review，且通过 watchdog 包裹的 ctest（见 AGENTS.md Build & Test）。
+
 ```text
-PR 1: E6.0 Vendor audit + spec skeleton
-PR 2: E6.1 duct_imgui_theme
-PR 3: E6.2 EditorHost extraction
-PR 4: E6.3 Panel/Menu/Command registries
-PR 5: E6.4 ProjectSession + SceneDocument
-PR 6: E6.5 EditorInputSystem
-PR 7: E6.6 ViewportNavigationTool
-PR 8: E6.7 ViewportOverlay grid
-PR 9: E6.8 ImGuizmo adapter + transform tools
-PR 10: E6.9 stubs + docs + CODEBASE_REALITY update
+PR 0:  E6.0 vendor audit（仅 §5.2 full-audit 列表）+ spec skeleton
+       gate（治理门槛，非纯形式文档）：
+             vendor matrix 完整；每个 full-audit 候选库的 license / owner module /
+             integration mode / public include boundary 均已记录；ImGuizmo 是否入 E6 已确认；
+             未来边界库（imnodes/ImPlot/ImSequencer 等）已登记 owner 但未做 full audit（见 §5.2）。
+
+PR 1:  P0 IEditorCommand 从 SceneWorld 解耦（§11.0）
+       gate: duct_test_editor_framework 全绿；新增/迁移 duct_test_editor_documents 覆盖
+             SetTrivialReflectedPropertyCommand apply/revert；inspector 写回 + Ctrl+Z/Y 不回归；
+             duct_editor_panels 新增 duct_editor_documents 依赖后无 target cycle（archmap check）。
+       blocks: PR 5、PR 9。
+
+PR 2:  P2 editor_widgets/editor_ui re-layering 迁移（§3.0 P2 / §4 / §20.3）
+       建议拆两个 commit（动依赖方向 + 类型边界，风险高于表面）：
+         commit 1: ViewportPanel backend 类型解耦 —— 新增 EditorTextureId，framework 去掉
+                   imgui_backend include / target 依赖（保留 PRIVATE imgui 本体）。
+         commit 2: editor_ui/editor_widgets 依赖方向翻转 + property widgets 迁移 + archmap 更新。
+       gate: archmap check + generate + check --generated 全绿；git diff --check 干净；
+             editor_ui 仍不依赖 ECS/Scene；editor_framework 不 include imgui_backend header / 不依赖其 target。
+       blocks: PR 9（widgets 承载 ImGuizmo adapter）。
+
+PR 3:  E6.1 duct_imgui_theme（含 §6.5.1 token 数据表）
+       gate: 新增 duct_test_imgui_theme 覆盖 token 查表 + apply 失败返回 Err。
+
+PR 4:  E6.2 EditorHost extraction（§7，纯 harden，拆 EditorRenderPath god-class）
+       gate: editor 行为等价；EditorRenderPath 瘦身；无失效 EngineContext 缓存指针。
+
+PR 5:  E6.3 Panel/Menu/Command registries（§8，依赖 PR 1 的命令上下文）
+       gate: 新增 duct_test_editor_registry 覆盖 panel/menu/command 注册 + 稳定名解析
+             + 重复注册返回 Err。
+
+PR 6a: P1a Core Project Manifest Writer（§3.0 P1a，duct_core config 层）
+       gate: 新增 duct_test_project_config 覆盖 save→load round-trip + 非空 id 校验（传 Null id 返回 Err）
+             + 原子替换。writer 不生成 ProjectId（铸造在 PR 6b）。只动 core config，不碰 document model。
+       blocks: PR 6b、PR 6c。
+
+PR 6b: P1b Editor Project Template Service（§3.0 P1b，duct_editor_project / tool 层）
+       gate: 新增 duct_test_editor_project 覆盖 create-from-template→load round-trip + 目录结构断言；
+             调 GenerateProjectIdV4 铸造 id，调用 PR 6a 的 manifest writer，不在 core 生成 scene/layout/模板树。
+
+PR 6c: E6.4 ProjectSession + SceneDocument（§10）
+       gate: ProjectSession 持有 optional<config::Project>（不拆字段）；SceneDocument dirty/save
+             状态测试；DocumentId 用 AssetId/project-relative path（非随机 Guid）。
+
+PR 7:  P3 Selection 多选化 + SceneEntityId（§3.0 P3）+ E6.5 EditorInputSystem（§12）
+       gate: duct_test_editor_framework 覆盖多选 add/remove/primary + SceneEntityId 往返；
+             input action 解析 + context 优先级 + repeat-keydown 不重复 undo/redo。
+
+PR 8:  E6.6 ViewportNavigationTool（§13）+ E6.7 ViewportOverlay grid（§14）
+       gate: 相机 clamp 单测；grid overlay 产生可见 draw path 的 GPU smoke。
+
+PR 9:  P4 gizmo parent-matrix API（§3.0 P4 / §15.5）+ E6.8 ImGuizmo adapter + transform tools（§15）
+       gate: 新增 duct_test_editor_tools 覆盖"带父实体世界编辑→写回 local TRS"等值断言；
+             gizmo 拖拽生成一次 undo command；ImGuizmo header 仅出现在 editor_widgets 实现
+             （§19.4 compile-boundary 测试）。
+       依赖: PR 1（命令）、PR 2（widgets 层）、PR 7（多选 + SceneEntityId）。
+
+PR 10: E6.9 stubs（§16）+ docs + CODEBASE_REALITY 更新
+       gate: stub panel 标 planned；架构文档 archmap 同步；CODEBASE_REALITY 反映新增模块。
 ```
 
-每个 PR 都要能独立 build / test / review。
+每个 PR 都要能独立 build / test / review。功能 PR 不得在其依赖的前置 PR 合入前合入。
 
 ---
 
