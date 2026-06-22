@@ -223,6 +223,17 @@ standards:
       格式范围为 RGBA8、RGBA16F 与 R16G16F。
       因 public RHI 未暴露 dedicated copy queue 调度/提交接口，`supportsDedicatedCopyQueue`
       必须保持 `false`，即使物理设备存在 dedicated transfer queue。
+    - Texture readback 公共合同已落地 v0：`ReadBuffer(handle, offset, dst span)` 从
+      `MemoryUsage::GpuToCpu` buffer 读回字节；`CopyTextureToBuffer(src texture, dst buffer, region)`
+      用 `vkCmdCopyImageToBuffer` 把 texture subresource copy 到带 `BufferUsage::TransferDst` 的
+      buffer，texture 必须带 `TextureUsage::TransferSrc`。两者都是 immediate submit+wait 的
+      **工具/验证/离线路径，非逐帧热路径**（合同注释明确声明，禁止用于 per-frame readback）。
+      `CopyTextureToBuffer` v0 只支持 tightly-packed region（无 row padding），并对 source texture
+      做真实 layout snapshot/restore：copy 前 `oldLayout -> TRANSFER_SRC_OPTIMAL`、copy 后还原回
+      `oldLayout`，stage/access 由 layout helper 推导，tracking layout 保持不变（不固定转回
+      `SHADER_READ_ONLY_OPTIMAL`）。支持格式与 upload 一致（RGBA8 / RGBA16F / R16G16F）；
+      depth/stencil、压缩格式、padded row-pitch readback 是已知后续缺口，当前显式返回错误。
+      D3D12 backend 对 `ReadBuffer` / `CopyTextureToBuffer` 显式返回 unsupported，不 fallback。
     - `ShaderModuleDesc` 包含 `format`、`bytecode`、`entryPoint` 和 debug name。Vulkan backend 只接受 `ShaderBytecodeFormat::Spirv`；`ShaderBytecodeFormat::Dxil` 是 D3D12 backend 的显式未来输入。
       D3D12 DXIL reflection 交给 `IDxcContainerReflection` 前必须使用 backend-owned COM blob
       保存一份 bytecode；禁止用借用外部 span 的栈上 fake blob 假设 DXC 不保留引用。
@@ -543,7 +554,8 @@ Duct Engine 的长期目标是使用 **Vulkan Memory Allocator (VMA)** 进行显
 > `PipelineHandle`、`BindGroupLayoutHandle`、`BindGroupHandle`。present-capable 规范设备创建入口为
 > `CreateRHIDevice(config, adapter, window) -> Result<std::unique_ptr<RHIDevice>>`；兼容入口
 > `CreateRHIDevice(config, window)` 内部枚举/选择 adapter 后委托规范入口。Texture2D/Sampler/BindGroup
-> v0 的 Vulkan 后端已完整实现：`CopyBufferToTexture`、`UploadTexture2D`、
+> v0 的 Vulkan 后端已完整实现：`CopyBufferToTexture`、`CopyTextureToBuffer`、`ReadBuffer`、
+> `UploadTexture2D`、
 > `CreateBindGroupLayout`/`AllocateBindGroup`/`UpdateBindGroup`/`SetBindGroup`。下方片段保留为长期目标接口草案。
 
 ```cpp

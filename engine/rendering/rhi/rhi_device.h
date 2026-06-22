@@ -136,6 +136,22 @@ class RHIDevice {
                                                    const BufferTextureCopyRegion& region)
         -> Result<void> = 0;
 
+    // Read bytes back from a CPU-visible buffer into a caller-owned span.
+    // The buffer must be MemoryUsage::GpuToCpu; GPU-only buffer read returns an error.
+    // v0: synchronous submit+wait readback. Tooling / validation / offline path only —
+    // NOT for per-frame readback (see D4). Async readback ring is a future optimization.
+    [[nodiscard]] virtual auto ReadBuffer(BufferHandle handle, std::uint64_t offset,
+                                          std::span<std::byte> dst) -> Result<void> = 0;
+
+    // Copy a texture subresource region into a buffer (texture -> buffer).
+    // src must have TextureUsage::TransferSrc, dst must have BufferUsage::TransferDst.
+    // Reuses BufferTextureCopyRegion to describe the buffer layout + texture subresource/region.
+    // v0: synchronous submit+wait. Tooling / validation path only — NOT per-frame (see D4).
+    // Tightly-packed only — no row padding in v0 (see D6).
+    [[nodiscard]] virtual auto CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
+                                                   const BufferTextureCopyRegion& region)
+        -> Result<void> = 0;
+
     [[nodiscard]] virtual auto CreateShaderModule(const ShaderModuleDesc& desc)
         -> Result<ShaderHandle> = 0;
     virtual void DestroyShaderModule(ShaderHandle handle) noexcept = 0;

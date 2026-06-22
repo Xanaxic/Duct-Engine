@@ -1,0 +1,318 @@
+// Integration test: minimal rendering golden smoke through the public FrameGraph / RHI contract.
+//
+// Goal (spec batch-rhi-texture-readback-golden §7 step 7): prove that a rendering result is
+// machine-readable end-to-end, with NO window screenshot and NO private VkImage/VkBuffer access.
+//
+// Pipeline (all public API):
+//   1. Create an offscreen color texture (ColorAttachment | TransferSrc).
+//   2. Render a deterministic clear-to-color into it via FrameGraph: BeginRendering targets the
+//      texture (RenderingAttachmentTargetKind::Texture), LoadOp::Clear writes the whole attachment,
+//      finalState = CopySrc so the texture ends in a transfer-readable layout. No shader/draw is
+//      needed — a clear is the most deterministic output (no shader variables, spec §7 "从最简单的
+//      能锁住‘渲染结果可由机器读取’的输出开始").
+//   3. CopyTextureToBuffer copies a small centered region into a GpuToCpu readback buffer.
+//   4. ReadBuffer reads the pixels back to CPU.
+//   5. Compare byte-for-byte against the expected clear color.
+//
+// Determinism / oracle: the clear channels are exact k/255 multiples, so the UNORM quantization
+// (round(clampedFloat * 255)) lands on an integer with no half-LSB rounding boundary — the readback
+// bytes are exact across GPU vendors, so this uses exact byte comparison rather than a threshold.
+// No magic numbers: the region stride/size is computed as width * bytesPerPixel (D6 tightly-packed),
+// and the expected bytes are named constexpr constants.
+//
+// Environment absence (no present-capable adapter / device / window) skips cleanly. A render or
+// readback path that exists but produces wrong bytes is an engine failure, not a skip.
+
+#include "engine/core/log/log.h"
+#include "engine/platform/platform.h"
+#include "engine/platform/window.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/rhi/rhi_config.h"
+#include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/rhi/rhi_rendering.h"
+#include "engine/rendering/rhi/rhi_swapchain.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace {
+
+template <typename ResultT> void PrintResultError(const char* operation, const ResultT& result) {
+    std::printf("[ERROR] %s failed: %.*s\n", operation,
+                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+}
+
+struct LogScope {
+    ~LogScope() {
+        if (active) {
+            (void)duct::log::Shutdown();
+        }
+    }
+
+    bool active = false;
+};
+
+// Offscreen render target geometry. R8G8B8A8_UNorm: 4 bytes per pixel.
+constexpr std::uint32_t kTextureWidth = 64;
+constexpr std::uint32_t kTextureHeight = 64;
+constexpr std::size_t kBytesPerPixel = 4; // R8G8B8A8_UNorm
+
+// Centered readback region. A clear fills the whole attachment uniformly, so any region has the
+// same color; reading a small centered block exercises the region offset path (spec §7 "readback
+// 小区域像素 (按 D6 tightly-packed 取像素偏移)") without depending on full-frame size.
+constexpr std::uint32_t kRegionWidth = 4;
+constexpr std::uint32_t kRegionHeight = 4;
+constexpr std::uint32_t kRegionOffsetX = (kTextureWidth - kRegionWidth) / 2;
+constexpr std::uint32_t kRegionOffsetY = (kTextureHeight - kRegionHeight) / 2;
+
+// D6: tightly-packed row layout — stride is width * bytesPerPixel with no row padding, computed
+// explicitly (no magic numbers).
+constexpr std::size_t kReadbackRowStride =
+    static_cast<std::size_t>(kRegionWidth) * kBytesPerPixel;
+constexpr std::size_t kReadbackBytes = kReadbackRowStride * kRegionHeight;
+
+// Deterministic clear color. Each channel is an exact k/255 multiple so the float→UNORM
+// quantization is unambiguous (k/255 * 255 == k, no rounding boundary) and the readback bytes are
+// exact across vendors.
+constexpr std::uint8_t kExpectedR = 64;
+constexpr std::uint8_t kExpectedG = 128;
+constexpr std::uint8_t kExpectedB = 192;
+constexpr std::uint8_t kExpectedA = 255;
+
+constexpr float kClearR = static_cast<float>(kExpectedR) / 255.0F;
+constexpr float kClearG = static_cast<float>(kExpectedG) / 255.0F;
+constexpr float kClearB = static_cast<float>(kExpectedB) / 255.0F;
+constexpr float kClearA = static_cast<float>(kExpectedA) / 255.0F;
+
+} // namespace
+
+TEST(VulkanRenderingGoldenIntegration, ClearToColorReadbackMatchesExactBytes) {
+    LogScope logScope;
+    auto logResult = duct::log::Init();
+    ASSERT_TRUE(logResult.IsOk()) << logResult.GetMessage();
+    logScope.active = true;
+
+    duct::platform::PlatformInitDesc platformDesc;
+    platformDesc.appName = "Duct Test - Vulkan Rendering Golden";
+
+    auto platformResult = duct::platform::Platform::Create(platformDesc);
+    if (platformResult.IsErr()) {
+        PrintResultError("Platform::Create", platformResult);
+        GTEST_SKIP() << "Platform initialization failed.";
+    }
+    auto platform = std::move(platformResult).Unwrap();
+
+    duct::platform::WindowDesc windowDesc;
+    windowDesc.title = "Vulkan Rendering Golden Test";
+    windowDesc.width = 320;
+    windowDesc.height = 240;
+    windowDesc.resizable = false;
+
+    auto windowResult = platform.CreateWindow(windowDesc);
+    if (windowResult.IsErr()) {
+        PrintResultError("Platform::CreateWindow", windowResult);
+        GTEST_SKIP() << "Window creation failed.";
+    }
+    auto window = std::move(windowResult).Unwrap();
+
+    auto adaptersResult = duct::rhi::EnumerateAdapters(duct::rhi::Backend::Vulkan);
+    if (adaptersResult.IsErr()) {
+        PrintResultError("EnumerateAdapters(Vulkan)", adaptersResult);
+        GTEST_SKIP() << "Vulkan adapter enumeration failed.";
+    }
+
+    std::vector<duct::rhi::AdapterInfo> presentCapableAdapters;
+    for (const duct::rhi::AdapterInfo& adapter : adaptersResult.Unwrap()) {
+        if (!adapter.supportsRequiredFeatures) {
+            continue;
+        }
+        auto presentResult = duct::rhi::AdapterSupportsPresentation(adapter, window);
+        ASSERT_TRUE(presentResult.IsOk()) << presentResult.GetMessage();
+        if (presentResult.Unwrap()) {
+            presentCapableAdapters.push_back(adapter);
+        }
+    }
+
+    if (presentCapableAdapters.empty()) {
+        GTEST_SKIP() << "No present-capable Vulkan adapter found.";
+    }
+
+    auto selectedAdapterResult = duct::rhi::SelectDefaultAdapter(presentCapableAdapters);
+    ASSERT_TRUE(selectedAdapterResult.IsOk()) << selectedAdapterResult.GetMessage();
+
+    duct::rhi::RHIConfig config;
+    config.enableValidation = true;
+    config.enableDebugLabels = true;
+    config.maxFramesInFlight = 2;
+    config.preferredBackend = duct::rhi::Backend::Vulkan;
+
+    auto deviceResult = duct::rhi::CreateRHIDevice(config, selectedAdapterResult.Unwrap(), window);
+    ASSERT_TRUE(deviceResult.IsOk()) << deviceResult.GetMessage();
+    auto device = std::move(deviceResult).Unwrap();
+    ASSERT_EQ(device->GetBackend(), duct::rhi::Backend::Vulkan);
+
+    auto swapchainResult = device->GetSwapchain();
+    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetMessage();
+    const auto& swapchain = swapchainResult.Unwrap().get();
+
+    constexpr duct::rhi::Format kColorFormat = duct::rhi::Format::R8G8B8A8_UNorm;
+
+    // Offscreen color target: ColorAttachment so the frame graph can render into it, TransferSrc so
+    // CopyTextureToBuffer can read it back. No Sampled needed — we never sample it.
+    duct::rhi::TextureDesc texDesc{};
+    texDesc.width = kTextureWidth;
+    texDesc.height = kTextureHeight;
+    texDesc.depth = 1;
+    texDesc.mipLevels = 1;
+    texDesc.arrayLayers = 1;
+    texDesc.format = kColorFormat;
+    texDesc.dimension = duct::rhi::TextureDimension::Texture2D;
+    texDesc.usage = duct::rhi::TextureUsage::ColorAttachment | duct::rhi::TextureUsage::TransferSrc;
+    texDesc.samples = 1;
+    texDesc.debugName = "golden_offscreen_color";
+
+    auto textureResult = device->CreateTexture(texDesc);
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    const duct::rhi::TextureHandle offscreen = textureResult.Unwrap();
+
+    // Readback buffer: GpuToCpu + TransferDst, sized to the tightly-packed region (D6).
+    duct::rhi::BufferDesc readbackDesc{};
+    readbackDesc.size = kReadbackBytes;
+    readbackDesc.usage = duct::rhi::BufferUsage::TransferDst;
+    readbackDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
+    readbackDesc.debugName = "golden_readback_dst";
+
+    auto readbackBufferResult = device->CreateBuffer(readbackDesc);
+    ASSERT_TRUE(readbackBufferResult.IsOk()) << readbackBufferResult.GetMessage();
+    const duct::rhi::BufferHandle readbackBuffer = readbackBufferResult.Unwrap();
+
+    // ── Render the deterministic clear into the offscreen texture via the public FrameGraph ──
+    //
+    // BeginFrame acquires a swapchain image; SubmitAndPresent is the only public way to submit the
+    // frame command buffer, and it is what applies the offscreen texture's pending final layout
+    // (CopySrc) into the device's layout tracking so CopyTextureToBuffer can snapshot it. The test
+    // still records a tiny swapchain clear-to-present pass below because SubmitAndPresent presents
+    // the acquired image and Vulkan requires it to be in PRESENT layout. We never read the
+    // swapchain.
+    auto beginFrameResult = device->BeginFrame();
+    if (beginFrameResult.IsErr()) {
+        PrintResultError("BeginFrame", beginFrameResult);
+        device->DestroyBuffer(readbackBuffer);
+        device->DestroyTexture(offscreen);
+        GTEST_SKIP() << "BeginFrame failed (no presentable surface).";
+    }
+
+    auto cmdListResult = device->BeginCommandList();
+    ASSERT_TRUE(cmdListResult.IsOk()) << cmdListResult.GetMessage();
+    auto* cmdList = cmdListResult.Unwrap();
+
+    auto recBegin = cmdList->Begin();
+    ASSERT_TRUE(recBegin.IsOk()) << recBegin.GetMessage();
+
+    duct::frame_graph::FrameGraph graph;
+    auto passResult = graph.GetBuilder().BeginPass(
+        "golden_clear", duct::frame_graph::PassType::Graphics,
+        [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
+            duct::rhi::RenderingInfo renderingInfo;
+            renderingInfo.colorAttachment.target.kind =
+                duct::rhi::RenderingAttachmentTargetKind::Texture;
+            renderingInfo.colorAttachment.target.texture = offscreen;
+            renderingInfo.colorAttachment.format = kColorFormat;
+            renderingInfo.colorAttachment.clearColor = {kClearR, kClearG, kClearB, kClearA};
+            renderingInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
+            renderingInfo.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
+            // End in a transfer-readable layout so the subsequent CopyTextureToBuffer can snapshot
+            // and restore it (spec D5) without a hardcoded transition.
+            renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::CopySrc;
+            renderingInfo.renderWidth = kTextureWidth;
+            renderingInfo.renderHeight = kTextureHeight;
+
+            // Clear-only pass: BeginRendering performs the LoadOp::Clear across the whole
+            // attachment, then EndRendering. No pipeline/draw is required for a deterministic clear.
+            // Per the rendering-scope cleanup invariant, once BeginRendering succeeds every error
+            // path must EndRendering before propagating — there is no intermediate step here, so the
+            // single EndRendering on the success path is the only scope close needed.
+            auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
+            if (renderBegin.IsErr()) {
+                return renderBegin;
+            }
+            return ctx.commandList.EndRendering();
+        });
+    ASSERT_TRUE(passResult.IsOk()) << passResult.GetMessage();
+
+    auto compileResult = graph.Compile();
+    ASSERT_TRUE(compileResult.IsOk()) << compileResult.GetMessage();
+
+    auto executeResult = graph.Execute(*device, *cmdList);
+    ASSERT_TRUE(executeResult.IsOk()) << executeResult.GetMessage();
+
+    duct::rhi::RenderingInfo presentInfo;
+    presentInfo.colorAttachment.target.kind =
+        duct::rhi::RenderingAttachmentTargetKind::Swapchain;
+    presentInfo.colorAttachment.format = swapchain.GetFormat();
+    presentInfo.colorAttachment.clearColor = {0.0F, 0.0F, 0.0F, 1.0F};
+    presentInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
+    presentInfo.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
+    presentInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
+    presentInfo.renderWidth = swapchain.GetWidth();
+    presentInfo.renderHeight = swapchain.GetHeight();
+
+    auto presentBegin = cmdList->BeginRendering(presentInfo);
+    ASSERT_TRUE(presentBegin.IsOk()) << presentBegin.GetMessage();
+    auto presentEnd = cmdList->EndRendering();
+    ASSERT_TRUE(presentEnd.IsOk()) << presentEnd.GetMessage();
+
+    auto recEnd = cmdList->End();
+    ASSERT_TRUE(recEnd.IsOk()) << recEnd.GetMessage();
+
+    auto submitResult = device->SubmitAndPresent(*cmdList);
+    ASSERT_TRUE(submitResult.IsOk()) << submitResult.GetMessage();
+
+    // Ensure the render submit has fully completed before the synchronous readback copy.
+    device->WaitIdle();
+
+    // ── Copy the centered region back and read it out (D6 tightly-packed) ──
+    duct::rhi::BufferTextureCopyRegion readbackRegion{};
+    readbackRegion.bufferOffset = 0;
+    readbackRegion.bufferRowLength = 0;   // tightly packed
+    readbackRegion.bufferImageHeight = 0; // tightly packed
+    readbackRegion.subresource.mipLevel = 0;
+    readbackRegion.subresource.arrayLayer = 0;
+    readbackRegion.offsetX = kRegionOffsetX;
+    readbackRegion.offsetY = kRegionOffsetY;
+    readbackRegion.offsetZ = 0;
+    readbackRegion.width = kRegionWidth;
+    readbackRegion.height = kRegionHeight;
+    readbackRegion.depth = 1;
+
+    auto copyToBufferResult =
+        device->CopyTextureToBuffer(offscreen, readbackBuffer, readbackRegion);
+    ASSERT_TRUE(copyToBufferResult.IsOk()) << copyToBufferResult.GetMessage();
+
+    std::vector<std::byte> readbackPixels(kReadbackBytes, std::byte{0});
+    auto readResult =
+        device->ReadBuffer(readbackBuffer, 0, std::span<std::byte>(readbackPixels));
+    ASSERT_TRUE(readResult.IsOk()) << readResult.GetMessage();
+
+    // Build the expected tightly-packed region: every pixel is the clear color.
+    std::array<std::uint8_t, kBytesPerPixel> expectedPixel{kExpectedR, kExpectedG, kExpectedB,
+                                                            kExpectedA};
+    std::vector<std::byte> expectedPixels(kReadbackBytes, std::byte{0});
+    for (std::size_t i = 0; i < expectedPixels.size(); ++i) {
+        expectedPixels[i] = std::byte{expectedPixel[i % kBytesPerPixel]};
+    }
+
+    // Exact byte comparison — the chosen clear channels quantize unambiguously to these bytes.
+    EXPECT_EQ(readbackPixels, expectedPixels);
+
+    device->WaitIdle();
+    device->DestroyBuffer(readbackBuffer);
+    device->DestroyTexture(offscreen);
+}

@@ -94,6 +94,10 @@ class VulkanDevice final : public RHIDevice {
                     std::uint64_t dstOffset, std::uint64_t size) -> Result<void> override;
     auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                              const BufferTextureCopyRegion& region) -> Result<void> override;
+    auto ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)
+        -> Result<void> override;
+    auto CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
+                             const BufferTextureCopyRegion& region) -> Result<void> override;
 
     // ── Shader module ────────────────────────────────────────────
     auto CreateShaderModule(const ShaderModuleDesc& desc) -> Result<ShaderHandle> override;

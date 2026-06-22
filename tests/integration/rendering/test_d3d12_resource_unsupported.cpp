@@ -10,7 +10,9 @@
 #include <gtest/gtest.h>
 
 #include <cctype>
+#include <cstddef>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -112,6 +114,18 @@ TEST(D3D12ResourceUnsupportedIntegration, TextureAndCopyReturnUnsupportedErrors)
         device->CopyBufferToTexture(duct::rhi::BufferHandle{}, duct::rhi::TextureHandle{}, region);
     ASSERT_TRUE(copyResult.IsErr());
     EXPECT_TRUE(ContainsUnsupported(copyResult.GetMessage())) << copyResult.GetMessage();
+
+    std::byte readbackBytes[16] = {};
+    auto readResult =
+        device->ReadBuffer(duct::rhi::BufferHandle{}, 0, std::span<std::byte>(readbackBytes));
+    ASSERT_TRUE(readResult.IsErr());
+    EXPECT_TRUE(ContainsUnsupported(readResult.GetMessage())) << readResult.GetMessage();
+
+    auto copyToBufferResult =
+        device->CopyTextureToBuffer(duct::rhi::TextureHandle{}, duct::rhi::BufferHandle{}, region);
+    ASSERT_TRUE(copyToBufferResult.IsErr());
+    EXPECT_TRUE(ContainsUnsupported(copyToBufferResult.GetMessage()))
+        << copyToBufferResult.GetMessage();
 
     device->WaitIdle();
 }

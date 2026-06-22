@@ -61,6 +61,33 @@ duct_add_gtest(duct_test_vulkan_cube_texture
     DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
+duct_add_gtest(duct_test_vulkan_texture_readback
+    SOURCES test_vulkan_texture_readback.cpp
+    LIBS
+    duct_core
+    duct_platform
+    SDL3::SDL3
+    duct_rhi
+    duct_rhi_dispatch
+    LABELS "integration;vulkan;gpu;window"
+    PROPERTIES
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
+
+duct_add_gtest(duct_test_vulkan_rendering_golden
+    SOURCES test_vulkan_rendering_golden.cpp
+    LIBS
+    duct_core
+    duct_platform
+    SDL3::SDL3
+    duct_rhi
+    duct_rhi_dispatch
+    duct_frame_graph
+    LABELS "integration;vulkan;gpu;window"
+    PROPERTIES
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
+
 duct_add_gtest(duct_test_triangle_frame_graph
     SOURCES test_triangle_frame_graph.cpp
     LIBS

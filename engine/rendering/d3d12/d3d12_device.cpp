@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -826,6 +827,16 @@ auto D3D12Device::CopyBuffer(BufferHandle /*src*/, BufferHandle /*dst*/,
 auto D3D12Device::CopyBufferToTexture(BufferHandle /*src*/, TextureHandle /*dst*/,
                                       const BufferTextureCopyRegion& /*region*/) -> Result<void> {
     return Result<void>::Err(ErrorCode::InvalidData, D3D12Unsupported("CopyBufferToTexture"));
+}
+
+auto D3D12Device::ReadBuffer(BufferHandle /*handle*/, std::uint64_t /*offset*/,
+                             std::span<std::byte> /*dst*/) -> Result<void> {
+    return Result<void>::Err(ErrorCode::InvalidData, D3D12Unsupported("ReadBuffer"));
+}
+
+auto D3D12Device::CopyTextureToBuffer(TextureHandle /*src*/, BufferHandle /*dst*/,
+                                      const BufferTextureCopyRegion& /*region*/) -> Result<void> {
+    return Result<void>::Err(ErrorCode::InvalidData, D3D12Unsupported("CopyTextureToBuffer"));
 }
 
 auto D3D12Device::CreateShaderModule(const ShaderModuleDesc& /*desc*/) -> Result<ShaderHandle> {

@@ -12,6 +12,7 @@
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstddef>
@@ -59,6 +60,57 @@ struct MockSampler {
         break;
     }
     return 0;
+}
+
+[[nodiscard]] inline auto MockMipExtent(std::uint32_t baseExtent,
+                                        std::uint32_t mipLevel) noexcept -> std::uint32_t {
+    return (std::max)(1u, baseExtent >> mipLevel);
+}
+
+[[nodiscard]] inline auto MockMipByteSize(const duct::rhi::TextureDesc& desc,
+                                          std::uint32_t mipLevel,
+                                          std::size_t bytesPerPixel) noexcept -> std::size_t {
+    return static_cast<std::size_t>(MockMipExtent(desc.width, mipLevel)) *
+           static_cast<std::size_t>(MockMipExtent(desc.height, mipLevel)) * bytesPerPixel;
+}
+
+[[nodiscard]] inline auto MockTextureStorageOffset(const duct::rhi::TextureDesc& desc,
+                                                   const duct::rhi::BufferTextureCopyRegion& region,
+                                                   std::size_t bytesPerPixel)
+    -> duct::Result<std::size_t> {
+    if (region.subresource.mipLevel >= desc.mipLevels) {
+        return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
+                                              "mock: mipLevel exceeds texture mipLevels");
+    }
+    if (region.subresource.arrayLayer >= desc.arrayLayers) {
+        return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
+                                              "mock: arrayLayer exceeds texture arrayLayers");
+    }
+
+    const std::uint32_t mipWidth = MockMipExtent(desc.width, region.subresource.mipLevel);
+    const std::uint32_t mipHeight = MockMipExtent(desc.height, region.subresource.mipLevel);
+    if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
+        return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
+                                              "mock: copy region width exceeds texture bounds");
+    }
+    if (region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
+        return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
+                                              "mock: copy region height exceeds texture bounds");
+    }
+
+    std::size_t offset = 0;
+    for (std::uint32_t mip = 0; mip < region.subresource.mipLevel; ++mip) {
+        offset += MockMipByteSize(desc, mip, bytesPerPixel) *
+                  static_cast<std::size_t>(desc.arrayLayers);
+    }
+
+    const std::size_t currentMipBytes = MockMipByteSize(
+        desc, region.subresource.mipLevel, bytesPerPixel);
+    const std::size_t rowStride = static_cast<std::size_t>(mipWidth) * bytesPerPixel;
+    offset += currentMipBytes * static_cast<std::size_t>(region.subresource.arrayLayer);
+    offset += static_cast<std::size_t>(region.offsetY) * rowStride;
+    offset += static_cast<std::size_t>(region.offsetX) * bytesPerPixel;
+    return duct::Result<std::size_t>::Ok(offset);
 }
 
 struct MockBindGroupLayout {
@@ -289,11 +341,137 @@ class MockDevice final : public duct::rhi::RHIDevice {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "mock: copy buffer to texture bounds");
         }
-        if (texture.storage.size() < copySize) {
-            texture.storage.resize(copySize);
+        auto dstOffsetResult = MockTextureStorageOffset(texture.desc, region, bytesPerPixel);
+        if (dstOffsetResult.IsErr()) {
+            return duct::Result<void>::Err(dstOffsetResult.GetError(),
+                                           std::string(dstOffsetResult.GetMessage()));
         }
-        std::memcpy(texture.storage.data(),
-                    srcStorage.data() + static_cast<std::size_t>(region.bufferOffset), copySize);
+        const auto dstOffset = dstOffsetResult.Unwrap();
+        const auto dstRowStride =
+            static_cast<std::size_t>(MockMipExtent(texture.desc.width,
+                                                   region.subresource.mipLevel)) *
+            bytesPerPixel;
+        if (texture.storage.size() < dstOffset + copySize) {
+            texture.storage.resize(dstOffset + copySize);
+        }
+        const auto srcRowStride = static_cast<std::size_t>(region.width) * bytesPerPixel;
+        for (std::uint32_t row = 0; row < region.height; ++row) {
+            std::memcpy(texture.storage.data() + dstOffset + row * dstRowStride,
+                        srcStorage.data() + static_cast<std::size_t>(region.bufferOffset) +
+                            row * srcRowStride,
+                        srcRowStride);
+        }
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto ReadBuffer(duct::rhi::BufferHandle handle, std::uint64_t offset,
+                                  std::span<std::byte> dst) -> duct::Result<void> override {
+        ++readCount_;
+        if (failNextReadBuffer_) {
+            failNextReadBuffer_ = false;
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: read buffer failure");
+        }
+        if (deviceLostObservers_.HasDeviceLost()) {
+            return duct::Result<void>::Err(duct::ErrorCode::DeviceLost,
+                                           "mock: ReadBuffer device lost");
+        }
+        if (!handle.IsValid() || handle.index >= buffers_.size() ||
+            buffers_[handle.index].destroyed) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: invalid or destroyed buffer");
+        }
+        const auto& buffer = buffers_[handle.index];
+        if (buffer.desc.memoryUsage != duct::rhi::MemoryUsage::GpuToCpu) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: ReadBuffer requires a MemoryUsage::GpuToCpu buffer");
+        }
+        if (dst.empty()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: ReadBuffer dst span must not be empty");
+        }
+        const auto& storage = buffer.storage;
+        if (offset > storage.size() || dst.size() > storage.size() - offset) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: read exceeds buffer size");
+        }
+        std::memcpy(dst.data(), storage.data() + static_cast<std::size_t>(offset), dst.size());
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto CopyTextureToBuffer(duct::rhi::TextureHandle src,
+                                           duct::rhi::BufferHandle dst,
+                                           const duct::rhi::BufferTextureCopyRegion& region)
+        -> duct::Result<void> override {
+        ++copyTextureToBufferCount_;
+        if (failNextCopyTextureToBuffer_) {
+            failNextCopyTextureToBuffer_ = false;
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: copy texture to buffer failure");
+        }
+        if (deviceLostObservers_.HasDeviceLost()) {
+            return duct::Result<void>::Err(duct::ErrorCode::DeviceLost,
+                                           "mock: CopyTextureToBuffer device lost");
+        }
+        auto regionValidation = duct::rhi::Validate(region);
+        if (regionValidation.IsErr()) {
+            return regionValidation;
+        }
+        if (!src.IsValid() || src.index >= textures_.size() || textures_[src.index].destroyed) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: invalid or destroyed src texture");
+        }
+        if (!dst.IsValid() || dst.index >= buffers_.size() || buffers_[dst.index].destroyed) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: invalid or destroyed dst buffer");
+        }
+        const auto& texture = textures_[src.index];
+        if (!duct::rhi::HasAnyFlag(texture.desc.usage, duct::rhi::TextureUsage::TransferSrc)) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: CopyTextureToBuffer src texture must have TransferSrc usage");
+        }
+        auto& buffer = buffers_[dst.index];
+        if (!duct::rhi::HasAnyFlag(buffer.desc.usage, duct::rhi::BufferUsage::TransferDst)) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: CopyTextureToBuffer dst buffer must have TransferDst usage");
+        }
+        const std::size_t bytesPerPixel = MockTextureBytesPerPixel(texture.desc.format);
+        if (bytesPerPixel == 0) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: unsupported texture format");
+        }
+        // v0 tightly-packed: row stride == width * bytesPerPixel, no row padding (see D6).
+        const auto copySize = static_cast<std::size_t>(region.width) *
+                              static_cast<std::size_t>(region.height) * bytesPerPixel;
+        auto srcOffsetResult = MockTextureStorageOffset(texture.desc, region, bytesPerPixel);
+        if (srcOffsetResult.IsErr()) {
+            return duct::Result<void>::Err(srcOffsetResult.GetError(),
+                                           std::string(srcOffsetResult.GetMessage()));
+        }
+        const auto srcOffset = srcOffsetResult.Unwrap();
+        const auto srcRowStride =
+            static_cast<std::size_t>(MockMipExtent(texture.desc.width,
+                                                   region.subresource.mipLevel)) *
+            bytesPerPixel;
+        if (texture.storage.size() < srcOffset + copySize) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "mock: src texture has no uploaded data covering the copy region");
+        }
+        if (region.bufferOffset > buffer.storage.size() ||
+            copySize > buffer.storage.size() - static_cast<std::size_t>(region.bufferOffset)) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: copy texture to buffer bounds");
+        }
+        const auto dstRowStride = static_cast<std::size_t>(region.width) * bytesPerPixel;
+        for (std::uint32_t row = 0; row < region.height; ++row) {
+            std::memcpy(buffer.storage.data() + static_cast<std::size_t>(region.bufferOffset) +
+                            row * dstRowStride,
+                        texture.storage.data() + srcOffset + row * srcRowStride, dstRowStride);
+        }
         return duct::Result<void>::Ok();
     }
 
@@ -545,6 +723,12 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     [[nodiscard]] auto GetCopyToTexCount() const -> std::size_t { return copyToTextureCount_; }
 
+    [[nodiscard]] auto GetReadBufferCount() const -> std::size_t { return readCount_; }
+
+    [[nodiscard]] auto GetCopyTextureToBufferCount() const -> std::size_t {
+        return copyTextureToBufferCount_;
+    }
+
     [[nodiscard]] auto GetUpdateBindGroupCount() const -> std::size_t {
         return updateBindGroupCount_;
     }
@@ -596,6 +780,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailNextCreateTexture(bool value) { failNextCreateTexture_ = value; }
     void SetFailNextCreateSampler(bool value) { failNextCreateSampler_ = value; }
     void SetFailNextCopyBufferToTexture(bool value) { failNextCopyBufferToTexture_ = value; }
+    void SetFailNextReadBuffer(bool value) { failNextReadBuffer_ = value; }
+    void SetFailNextCopyTextureToBuffer(bool value) { failNextCopyTextureToBuffer_ = value; }
     void SetFailCreateOnCall(std::size_t index) { failCreateOnCall_ = index; }
     void SetFailWriteOnCall(std::size_t index) { failWriteOnCall_ = index; }
     void SetFailCopyOnCall(std::size_t index) { failCopyOnCall_ = index; }
@@ -627,6 +813,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     bool failNextCreateTexture_ = false;
     bool failNextCreateSampler_ = false;
     bool failNextCopyBufferToTexture_ = false;
+    bool failNextReadBuffer_ = false;
+    bool failNextCopyTextureToBuffer_ = false;
 
     // Depth-format capability — defaults match a typical desktop GPU (D32 preferred).
     duct::rhi::Format preferredDepthFormat_ = duct::rhi::Format::D32_SFloat;
@@ -652,6 +840,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::size_t textureCreateCount_ = 0;
     std::size_t samplerCreateCount_ = 0;
     std::size_t copyToTextureCount_ = 0;
+    std::size_t readCount_ = 0;
+    std::size_t copyTextureToBufferCount_ = 0;
     std::size_t updateBindGroupCount_ = 0;
     std::size_t allocateBindGroupCount_ = 0;
 

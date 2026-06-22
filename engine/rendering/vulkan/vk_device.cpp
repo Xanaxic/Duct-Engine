@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstring>
 #include <functional>
 #include <set>
 #include <string>
@@ -68,6 +69,29 @@ namespace duct::rhi::vulkan {
     }
     return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
                                       "CopyBufferToTexture: unsupported destination format");
+}
+
+// Bytes-per-pixel for the formats supported by texture readback v0 (spec §5.2):
+// RGBA8 = R8G8B8A8_UNorm/SRGB, RGBA16F = R16G16B16A16_SFloat, R16G16F = R16G16_SFloat.
+// Depth/stencil and compressed formats use a different aspect mask / layout and are an explicit
+// follow-up gap — they return an error rather than being silently mishandled.
+[[nodiscard]] auto ReadbackBytesPerPixel(Format format) -> Result<std::uint32_t> {
+    switch (format) {
+    case Format::R8G8B8A8_UNorm:
+    case Format::R8G8B8A8_SRGB:
+    case Format::R16G16_SFloat:
+        return Result<std::uint32_t>::Ok(4);
+    case Format::R16G16B16A16_SFloat:
+        return Result<std::uint32_t>::Ok(8);
+    case Format::B8G8R8A8_UNorm:
+    case Format::B8G8R8A8_SRGB:
+    case Format::Undefined:
+    case Format::D32_SFloat:
+    case Format::D16_UNorm:
+        break;
+    }
+    return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                      "CopyTextureToBuffer: unsupported source format for readback");
 }
 
 [[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
@@ -2068,14 +2092,12 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     }
 
     // Barrier 1: current layout → TRANSFER_DST_OPTIMAL.
-    // If oldLayout is UNDEFINED: srcStage=NONE/srcAccess=NONE (no prior writes to wait for).
-    // If oldLayout is SHADER_READ_ONLY: srcStage=FRAGMENT_SHADER/srcAccess=SHADER_READ.
+    // src stage/access are derived from the real tracked oldLayout via the shared layout helpers
+    // (same discipline as CopyTextureToBuffer), not hardcoded — correct for any tracked layout,
+    // not only SHADER_READ_ONLY. For UNDEFINED the helpers yield NONE/NONE (no prior writes).
     const VkImageLayout oldLayout = dstEntry.layout;
-    const VkPipelineStageFlags2 srcStage2 = oldLayout == VK_IMAGE_LAYOUT_UNDEFINED
-                                                ? VK_PIPELINE_STAGE_2_NONE
-                                                : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    const VkAccessFlags2 srcAccess2 =
-        oldLayout == VK_IMAGE_LAYOUT_UNDEFINED ? VK_ACCESS_2_NONE : VK_ACCESS_2_SHADER_READ_BIT;
+    const VkPipelineStageFlags2 srcStage2 = PipelineStageForLayout2(oldLayout);
+    const VkAccessFlags2 srcAccess2 = AccessMaskForLayout2(oldLayout);
     {
         const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
             VK_IMAGE_ASPECT_COLOR_BIT, 0, dstEntry.desc.mipLevels, 0, dstEntry.desc.arrayLayers);
@@ -2107,15 +2129,24 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion);
     }
 
-    // Barrier 2: TRANSFER_DST_OPTIMAL → SHADER_READ_ONLY_OPTIMAL.
+    // Barrier 2: TRANSFER_DST_OPTIMAL → final layout.
+    // Deliberate upload contract (single source of truth): CopyBufferToTexture is a content
+    // mutation whose only consumers (gpu_resource_bridge texture upload, imgui font atlas) follow
+    // create → upload → sample, so the texture ends sampleable in SHADER_READ_ONLY_OPTIMAL.
+    // Unlike CopyTextureToBuffer (a read-only op that restores oldLayout), restoring oldLayout here
+    // would be wrong: a freshly created texture's oldLayout is UNDEFINED, which is not sampleable.
+    // dst stage/access are derived from the chosen final layout via the shared helper, not
+    // hardcoded. When a caller needs a different post-upload layout (e.g. upload into a
+    // color/storage texture), promote this to a caller-driven final state then — not before (YAGNI).
+    constexpr VkImageLayout kUploadFinalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     {
         const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
             VK_IMAGE_ASPECT_COLOR_BIT, 0, dstEntry.desc.mipLevels, 0, dstEntry.desc.arrayLayers);
         const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
-            dstTexture.GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
-            VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-            VK_ACCESS_2_SHADER_READ_BIT, allSubresources);
+            dstTexture.GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, kUploadFinalLayout,
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            PipelineStageForLayout2(kUploadFinalLayout), AccessMaskForLayout2(kUploadFinalLayout),
+            allSubresources);
         CmdImageBarrier2(cmdBuf, barrier);
     }
 
@@ -2165,7 +2196,332 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
             BuildVkErrorMessage("vkWaitForFences (CopyBufferToTexture)", result));
     }
 
-    dstEntry.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    dstEntry.layout = kUploadFinalLayout;
+    freeCommandBuffer();
+
+    return Result<void>::Ok();
+}
+
+// ── ReadBuffer / CopyTextureToBuffer ───────────────────────────────
+
+// v0: synchronous submit+wait readback. Tooling / validation / offline path only — NOT for
+// per-frame readback (see spec D4). Async readback ring is a future optimization.
+auto VulkanDevice::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std::byte> dst)
+    -> Result<void> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("ReadBuffer"));
+    }
+
+    if (dst.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: empty destination span");
+    }
+
+    // Validate handle.
+    if (!handle.IsValid() || handle.index >= impl_->buffers_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: invalid handle");
+    }
+    auto& entry = impl_->buffers_[handle.index];
+    if (entry.generation != handle.generation || !entry.inUse || entry.retiring) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: stale handle");
+    }
+
+    // Readback requires a CPU-visible buffer optimized for GPU->CPU transfer.
+    if (entry.desc.memoryUsage != MemoryUsage::GpuToCpu) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ReadBuffer: buffer must be MemoryUsage::GpuToCpu");
+    }
+
+    // Overflow check.
+    if (offset + dst.size() < offset) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: offset + size overflow");
+    }
+    // Bounds check.
+    if (offset + dst.size() > entry.desc.size) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ReadBuffer: read exceeds buffer size");
+    }
+
+    // ReadBuffer is a validation/offline contract, not a hot path. Wait for submitted GPU work so
+    // GPU writes into a readback buffer are complete before the CPU maps it.
+    const VkResult waitResult = vkDeviceWaitIdle(impl_->device_);
+    if (waitResult != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkDeviceWaitIdle", waitResult);
+        return Result<void>::Err(VkResultToErrorCode(waitResult),
+                                 BuildVkErrorMessage("vkDeviceWaitIdle (ReadBuffer)", waitResult));
+    }
+    impl_->gpuIdle_ = true;
+    impl_->FlushAllRetiredObjects();
+
+    // GpuToCpu memory is HOST_VISIBLE | HOST_COHERENT (see MemoryPropertyFlagsForDomain), so the
+    // mapped contents are visible without an explicit vkInvalidateMappedMemoryRanges.
+    auto mapResult = entry.buffer.Map();
+    if (mapResult.IsErr()) {
+        return Result<void>::Err(mapResult.GetError(),
+                                 "ReadBuffer: " + std::string(mapResult.GetMessage()));
+    }
+
+    const auto* mappedPtr = static_cast<const std::byte*>(mapResult.Unwrap()) + offset;
+    std::memcpy(dst.data(), mappedPtr, dst.size());
+    entry.buffer.Unmap();
+
+    return Result<void>::Ok();
+}
+
+// v0: synchronous submit+wait. Tooling / validation path only — NOT per-frame (see spec D4).
+// Tightly-packed only — no row padding in v0 (see spec D6): the row stride is width *
+// bytesPerPixel.
+auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
+                                       const BufferTextureCopyRegion& region) -> Result<void> {
+    if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
+        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("CopyTextureToBuffer"));
+    }
+
+    // Validate region.
+    auto regionResult = rhi::Validate(region);
+    if (regionResult.IsErr()) {
+        return regionResult;
+    }
+
+    // D6: v0 readback row layout is tightly-packed. Reject any padded buffer row/image layout so
+    // golden byte comparisons never silently depend on an implicit stride assumption.
+    if (region.bufferRowLength != 0 && region.bufferRowLength != region.width) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureToBuffer: v0 tightly-packed only — bufferRowLength must be 0 or == width");
+    }
+    if (region.bufferImageHeight != 0 && region.bufferImageHeight != region.height) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureToBuffer: v0 tightly-packed only — bufferImageHeight must be 0 or == "
+            "height");
+    }
+
+    // Validate src texture.
+    auto srcResult = GetTexture(src);
+    if (srcResult.IsErr()) {
+        return Result<void>::Err(srcResult.GetError(),
+                                 "CopyTextureToBuffer: " + std::string(srcResult.GetMessage()));
+    }
+    auto& srcTexture = srcResult.Unwrap().get();
+    auto& srcEntry = impl_->textures_[src.index];
+    if (!HasAnyFlag(srcEntry.desc.usage, TextureUsage::TransferSrc)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer: src texture must have TransferSrc usage");
+    }
+
+    // Only color formats supported by readback v0: RGBA8, RGBA16F, R16G16F. Depth/stencil and
+    // compressed formats use a different aspect mask / layout and are an explicit follow-up gap.
+    const auto bytesPerPixelResult = ReadbackBytesPerPixel(srcEntry.desc.format);
+    if (bytesPerPixelResult.IsErr()) {
+        return Result<void>::Err(bytesPerPixelResult.GetError(),
+                                 std::string(bytesPerPixelResult.GetMessage()));
+    }
+    const std::uint32_t bytesPerPixel = bytesPerPixelResult.Unwrap();
+
+    // Validate dst buffer.
+    auto dstResult = GetBuffer(dst);
+    if (dstResult.IsErr()) {
+        return Result<void>::Err(dstResult.GetError(),
+                                 "CopyTextureToBuffer: " + std::string(dstResult.GetMessage()));
+    }
+    auto& dstBuffer = dstResult.Unwrap().get();
+
+    auto dstInfo = GetBufferInfo(dst);
+    if (dstInfo.IsErr()) {
+        return Result<void>::Err(dstInfo.GetError(),
+                                 "CopyTextureToBuffer: " + std::string(dstInfo.GetMessage()));
+    }
+    const auto dstBufferInfo = dstInfo.Unwrap();
+    if (!HasAnyFlag(dstBufferInfo.usage, BufferUsage::TransferDst)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer: dst buffer must have TransferDst usage");
+    }
+
+    // Subresource / region bounds against the source texture.
+    if (region.subresource.mipLevel >= srcEntry.desc.mipLevels) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer: mipLevel exceeds texture mipLevels");
+    }
+    if (region.subresource.arrayLayer >= srcEntry.desc.arrayLayers) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer: arrayLayer exceeds texture arrayLayers");
+    }
+    const std::uint32_t mipWidth = MipExtent(srcEntry.desc.width, region.subresource.mipLevel);
+    const std::uint32_t mipHeight = MipExtent(srcEntry.desc.height, region.subresource.mipLevel);
+    if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer: region width exceeds texture bounds");
+    }
+    if (region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer: region height exceeds texture bounds");
+    }
+
+    // Tightly-packed byte size (D6): row stride == width * bytesPerPixel, no row padding.
+    const std::uint64_t rowStride =
+        static_cast<std::uint64_t>(region.width) * static_cast<std::uint64_t>(bytesPerPixel);
+    const std::uint64_t requiredSize = rowStride * static_cast<std::uint64_t>(region.height);
+    if (region.bufferOffset + requiredSize < region.bufferOffset) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer: bufferOffset + size overflow");
+    }
+    if (region.bufferOffset > dstBufferInfo.size ||
+        requiredSize > dstBufferInfo.size - region.bufferOffset) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer: destination range exceeds buffer size");
+    }
+
+    // D5: snapshot the real current layout; we must restore it after the copy and must NOT
+    // hardcode a transition back to SHADER_READ_ONLY_OPTIMAL.
+    const VkImageLayout oldLayout = srcEntry.layout;
+    if (oldLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureToBuffer: source texture layout is UNDEFINED — nothing to read back");
+    }
+
+    // Ensure transient resources.
+    auto transientResult = impl_->EnsureTransientResources();
+    if (transientResult.IsErr()) {
+        return transientResult;
+    }
+
+    // Allocate transient command buffer.
+    VkCommandBufferAllocateInfo allocInfo{};
+    allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocInfo.commandPool = impl_->transientCommandPool_;
+    allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocInfo.commandBufferCount = 1;
+
+    VkCommandBuffer cmdBuf = VK_NULL_HANDLE;
+    VkResult result = vkAllocateCommandBuffers(impl_->device_, &allocInfo, &cmdBuf);
+    if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkAllocateCommandBuffers", result);
+        return Result<void>::Err(
+            VkResultToErrorCode(result),
+            BuildVkErrorMessage("vkAllocateCommandBuffers (CopyTextureToBuffer)", result));
+    }
+
+    auto freeCommandBuffer = [&]() noexcept {
+        if (cmdBuf != VK_NULL_HANDLE) {
+            vkFreeCommandBuffers(impl_->device_, impl_->transientCommandPool_, 1, &cmdBuf);
+            cmdBuf = VK_NULL_HANDLE;
+        }
+    };
+
+    // Begin recording.
+    VkCommandBufferBeginInfo beginInfo{};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+
+    result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
+    if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkBeginCommandBuffer", result);
+        freeCommandBuffer();
+        return Result<void>::Err(
+            VkResultToErrorCode(result),
+            BuildVkErrorMessage("vkBeginCommandBuffer (CopyTextureToBuffer)", result));
+    }
+
+    const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
+        VK_IMAGE_ASPECT_COLOR_BIT, 0, srcEntry.desc.mipLevels, 0, srcEntry.desc.arrayLayers);
+
+    // Barrier 1: oldLayout → TRANSFER_SRC_OPTIMAL. src stage/access are derived from the real
+    // old layout via the Sync2 helpers — never a hardcoded default (spec D5).
+    {
+        const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
+            srcTexture.GetVkImage(), oldLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            PipelineStageForLayout2(oldLayout), AccessMaskForLayout2(oldLayout),
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, allSubresources);
+        CmdImageBarrier2(cmdBuf, barrier);
+    }
+
+    // Copy image to buffer. bufferRowLength/bufferImageHeight stay 0 (tightly packed, D6).
+    {
+        VkBufferImageCopy copyRegion{};
+        copyRegion.bufferOffset = region.bufferOffset;
+        copyRegion.bufferRowLength = 0;
+        copyRegion.bufferImageHeight = 0;
+        copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        copyRegion.imageSubresource.mipLevel = region.subresource.mipLevel;
+        copyRegion.imageSubresource.baseArrayLayer = region.subresource.arrayLayer;
+        copyRegion.imageSubresource.layerCount = 1;
+        copyRegion.imageOffset.x = static_cast<std::int32_t>(region.offsetX);
+        copyRegion.imageOffset.y = static_cast<std::int32_t>(region.offsetY);
+        copyRegion.imageOffset.z = static_cast<std::int32_t>(region.offsetZ);
+        copyRegion.imageExtent.width = region.width;
+        copyRegion.imageExtent.height = region.height;
+        copyRegion.imageExtent.depth = region.depth;
+
+        vkCmdCopyImageToBuffer(cmdBuf, srcTexture.GetVkImage(),
+                               VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dstBuffer.GetVkBuffer(), 1,
+                               &copyRegion);
+    }
+
+    // Barrier 2: TRANSFER_SRC_OPTIMAL → oldLayout (true restore, spec D5). dst stage/access are
+    // derived from the real old layout — the tracking layout stays unchanged below.
+    {
+        const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
+            srcTexture.GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, oldLayout,
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+            PipelineStageForLayout2(oldLayout), AccessMaskForLayout2(oldLayout), allSubresources);
+        CmdImageBarrier2(cmdBuf, barrier);
+    }
+
+    result = vkEndCommandBuffer(cmdBuf);
+    if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkEndCommandBuffer", result);
+        freeCommandBuffer();
+        return Result<void>::Err(
+            VkResultToErrorCode(result),
+            BuildVkErrorMessage("vkEndCommandBuffer (CopyTextureToBuffer)", result));
+    }
+
+    // Submit and wait (no semaphores — immediate synchronous copy).
+    VkCommandBufferSubmitInfo cmdBufInfo{};
+    cmdBufInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cmdBufInfo.commandBuffer = cmdBuf;
+
+    VkSubmitInfo2 submitInfo2{};
+    submitInfo2.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    submitInfo2.commandBufferInfoCount = 1;
+    submitInfo2.pCommandBufferInfos = &cmdBufInfo;
+
+    result = vkResetFences(impl_->device_, 1, &impl_->transientFence_);
+    if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkResetFences", result);
+        freeCommandBuffer();
+        return Result<void>::Err(
+            VkResultToErrorCode(result),
+            BuildVkErrorMessage("vkResetFences (CopyTextureToBuffer)", result));
+    }
+
+    result = vkQueueSubmit2(impl_->graphicsQueue_, 1, &submitInfo2, impl_->transientFence_);
+    if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkQueueSubmit2", result);
+        freeCommandBuffer();
+        return Result<void>::Err(
+            VkResultToErrorCode(result),
+            BuildVkErrorMessage("vkQueueSubmit2 (CopyTextureToBuffer)", result));
+    }
+
+    result = vkWaitForFences(impl_->device_, 1, &impl_->transientFence_, VK_TRUE, UINT64_MAX);
+    if (result != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkWaitForFences", result);
+        freeCommandBuffer();
+        return Result<void>::Err(
+            VkResultToErrorCode(result),
+            BuildVkErrorMessage("vkWaitForFences (CopyTextureToBuffer)", result));
+    }
+
+    // D5: tracking layout is restored to its real prior value — it never changed from the
+    // caller's perspective. Do NOT assign SHADER_READ_ONLY_OPTIMAL here.
     freeCommandBuffer();
 
     return Result<void>::Ok();
