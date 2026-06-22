@@ -51,5 +51,11 @@ checked-in engine built-ins used by runtime `scene` mode. Application registers 
 `ScenePreviewRenderPath` loads them through `ResourceRegistry` and must not write or mount temporary
 sample assets at runtime.
 
-Missing or corrupt built-in data must fail resource loading explicitly; preview code must not
-synthesize replacement assets or environments.
+The preview sample does not create a default `EnvironmentComponent` and is not the IBL validation
+path. `ScenePreviewRenderPath` still supports environment lighting when the ECS world explicitly
+provides an active environment; in that case it resolves the environment and BRDF LUT through the
+registered `/engine` assets.
+
+Missing or corrupt built-in data must fail resource loading explicitly; preview and test code must
+not synthesize replacement assets or environments. Real-content IBL validation lives in the
+DamagedHelmet GPU E2E path.

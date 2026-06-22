@@ -137,8 +137,12 @@ The built-in factory is also accessible for testing via `engine/application/crea
 `EcsWorldCamera` source and sample bootstrap. Because `"scene"` declares `/engine` as required,
 Application mounts the configured engine resource root at `/engine` and registers the built-in BRDF
 LUT, `kiara_1_dawn.ductenv` default environment, and checked-in preview mesh/texture/material before
-creating render paths, so sample scene and skybox/IBL assets resolve through the same resource path
-as other runtime assets. Missing `/engine` resources make creation or frame update fail explicitly.
+creating render paths. The preview sample bootstrap loads only the sample mesh/material and does not
+create a default `EnvironmentComponent`; it is not the IBL validation scene. When a scene/editor
+world explicitly provides an active `EnvironmentComponent`, `ScenePreviewRenderPath` still resolves
+the referenced environment and BRDF LUT through the normal VFS/AssetRegistry/ResourceRegistry path.
+Missing required `/engine` resources make creation or frame update fail explicitly.
+Real-content IBL validation lives in the DamagedHelmet GPU E2E path.
 Editor preview declares the same requirement through `ApplicationDesc::renderPathRequiresEngineResources`
 and uses `ExternalSceneCameraView` plus
 `bootstrapSampleScene=false`. External camera mode is an explicit per-frame input contract: callers must

@@ -73,10 +73,17 @@ store = DontCare）。当 `RenderEnvironmentData` 表示 active environment 且 
 environment 时只绑定 inert descriptor 维持当前 shader ABI，不把它当作成功加载的环境。Scene Renderer 仍只负责生成 scene draw data 和执行 scene draw；
 tonemap shader、descriptor/sampler、输出目标由 `duct_postprocess` 和 application
 render path 组合负责。Tonemap pass 保持 color-only，不受 depth 影响。
-Runtime preview 的默认 environment 是 `resources/engine/kiara_1_dawn.ductenv`，由 Poly Haven
-Kiara 1 Dawn HDRI 经 `tools/generate_ductenv_from_hdr.py` 的 diffuse convolution + GGX prefilter
-生成，并通过 `/engine` built-in asset 注册；prefilter cubemap sampler 的 `maxLod` 必须覆盖
-resource 声明的 prefilter mip chain。缺失或损坏必须让加载/渲染返回 `Err`，不得重新合成色块环境。
+Runtime preview sample 不再创建默认 `EnvironmentComponent`，也不是 IBL 验证路径；它在没有显式
+active environment 时只绑定 inert set=2 descriptor 维持 shader ABI，`environmentFlags.x` 保持关闭。
+如果 scene/editor world 显式提供 active `EnvironmentComponent`，preview path 仍按上述
+`RenderEnvironmentData` -> ResourceRef -> GPU environment cache 路径解析并绘制 skybox/IBL。内置
+environment `resources/engine/kiara_1_dawn.ductenv` 由 Poly Haven Kiara 1 Dawn HDRI 经
+`tools/generate_ductenv_from_hdr.py` 的 diffuse convolution + GGX prefilter 生成，并通过 `/engine`
+built-in asset 注册；prefilter cubemap sampler 的 `maxLod` 必须覆盖 resource 声明的 prefilter
+mip chain。缺失或损坏必须让加载/渲染返回 `Err`，不得重新合成色块环境。real-content
+DamagedHelmet GPU E2E 是当前 IBL smoke/golden 候选验证路径：它挂载 `/engine`，加载
+`kiara_1_dawn.ductenv` 和 `brdf_lut.ducttexture`，创建 active `EnvironmentComponent`，上传真实
+environment bind group，并验证 frame uniforms 启用 environment lighting。
 
 ---
 

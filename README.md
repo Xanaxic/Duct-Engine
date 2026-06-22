@@ -64,8 +64,9 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
 - ⚪ Skybox / IBL 后续硬化：当前已接可见 skybox pass、environment bind group set=2、BRDF LUT、
-  Poly Haven HDRI demo environment、CPU IBL baker provenance sidecar 和 scene shader IBL v0；仍缺
-  project-level environment import/cook UI、texture readback/golden image 验收。
+  Poly Haven HDRI demo environment、CPU IBL baker provenance sidecar 和 scene shader IBL v0；
+  real-content DamagedHelmet E2E 是 IBL smoke/golden 候选验证路径，preview sample 不承担 IBL
+  验证；仍缺 project-level environment import/cook UI、texture readback/golden image 验收。
 - ⚪ Frame Graph 图编译器（自动 barrier、资源 aliasing、pass 剔除）。
 - ⚪ Bindless 描述符、GPU memory/residency、staging ring。
 - ⚪ VFX / 粒子系统、terrain、PCG、weather、AI navigation。
@@ -103,8 +104,10 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
 
 # 切换为 scene mode：
 #   mode = "scene"
-# scene mode 会从 --engine-resource-root 或 [resources] engine_resource_dir 挂载 /engine，并加载内置 sample
-# mesh/material、kiara_1_dawn.ductenv 和 brdf_lut.ducttexture；缺失资源会显式失败。
+# scene mode 会从 --engine-resource-root 或 [resources] engine_resource_dir 挂载 /engine，并加载内置
+# sample mesh/material。preview sample 不创建默认 environment；当场景显式提供 EnvironmentComponent
+# 时，preview path 仍可解析 /engine 下的 kiara_1_dawn.ductenv 和 brdf_lut.ducttexture。
+# IBL 验证路径是 real-content DamagedHelmet E2E；缺失资源会显式失败。
 # 默认 clear / triangle / textured_quad 不要求 /engine 资源。
 ```
 
@@ -244,8 +247,9 @@ docs/          架构与实施文档
 
 当前下一阶段有两条并行主线：
 
-1. 渲染演进：硬化已接通的 skybox/IBL v0，补 project-level environment import/cook UI、
-   GPU readback/golden validation 和资源/descriptor scaling；D3D12 resource/draw parity 仍是后续独立 batch。
+1. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
+   environment import/cook UI、GPU readback/golden validation 和资源/descriptor scaling；D3D12
+   resource/draw parity 仍是后续独立 batch。
 2. 承重 seam 硬化：physics/gameplay systems 接入 `SimulationDomain`、Editor Undo/Redo 与多场景保存模型、
    Project manager UI、Replication 的 delta/spawn/session 扩展、Frame Graph 编译器、异步资源和
    GPU memory/descriptor scaling。
