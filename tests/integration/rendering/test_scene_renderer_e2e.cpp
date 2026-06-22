@@ -573,6 +573,15 @@ auto RunSceneRendererE2EIntegration() -> int {
     TestSceneRendererFromLoadedMesh(device, bridge);
     TestDrawCommandMaterialSlot(device, bridge);
 
+    if (::testing::Test::HasFailure()) {
+        std::printf("[FAIL] Scene renderer E2E helper reported a test failure.\n");
+        device.WaitIdle();
+        gpuSetup.context.bridge.reset();
+        gpuSetup.context.device.reset();
+        (void)duct::log::Shutdown();
+        return 1;
+    }
+
     // ── Cleanup ─────────────────────────────────────────────────────
     device.WaitIdle();
     gpuSetup.context.bridge.reset();

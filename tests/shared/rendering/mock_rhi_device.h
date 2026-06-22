@@ -499,9 +499,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "mock: unsupported texture format");
         }
-        // v0 tightly-packed: row stride == width * bytesPerPixel, no row padding (see D6).
-        const auto copySize = static_cast<std::size_t>(region.width) *
-                              static_cast<std::size_t>(region.height) * bytesPerPixel;
+        // v0 tightly-packed destination: row stride == width * bytesPerPixel, no row padding.
+        const auto rowCopyBytes = static_cast<std::size_t>(region.width) * bytesPerPixel;
+        const auto copySize = rowCopyBytes * static_cast<std::size_t>(region.height);
         auto srcOffsetResult = MockTextureStorageOffset(texture.desc, region, bytesPerPixel);
         if (srcOffsetResult.IsErr()) {
             return duct::Result<void>::Err(srcOffsetResult.GetError(),
@@ -512,7 +512,10 @@ class MockDevice final : public duct::rhi::RHIDevice {
             static_cast<std::size_t>(MockMipExtent(texture.desc.width,
                                                    region.subresource.mipLevel)) *
             bytesPerPixel;
-        if (texture.storage.size() < srcOffset + copySize) {
+        const auto requiredSourceBytes =
+            (static_cast<std::size_t>(region.height) - 1U) * srcRowStride + rowCopyBytes;
+        if (srcOffset > texture.storage.size() ||
+            requiredSourceBytes > texture.storage.size() - srcOffset) {
             return duct::Result<void>::Err(
                 duct::ErrorCode::InvalidData,
                 "mock: src texture has no uploaded data covering the copy region");
@@ -522,7 +525,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "mock: copy texture to buffer bounds");
         }
-        const auto dstRowStride = static_cast<std::size_t>(region.width) * bytesPerPixel;
+        const auto dstRowStride = rowCopyBytes;
         for (std::uint32_t row = 0; row < region.height; ++row) {
             std::memcpy(buffer.storage.data() + static_cast<std::size_t>(region.bufferOffset) +
                             row * dstRowStride,

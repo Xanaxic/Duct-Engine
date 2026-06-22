@@ -303,6 +303,65 @@ TEST(MockTextureReadback, CopyTextureToBufferThenReadBufferRoundTrips) {
     EXPECT_EQ(out, fixture.source);
 }
 
+TEST(MockTextureReadback, CopyTextureToBufferRejectsSubregionPastUploadedRows) {
+    MockDevice device;
+
+    constexpr std::uint32_t kTextureWidth = 4;
+    constexpr std::uint32_t kTextureHeight = 4;
+    constexpr std::uint32_t kUploadedWidth = 2;
+    constexpr std::uint32_t kUploadedHeight = 2;
+    constexpr std::size_t kBytesPerPixel = 4;
+    constexpr std::size_t kUploadBytes =
+        static_cast<std::size_t>(kUploadedWidth) * kUploadedHeight * kBytesPerPixel;
+
+    duct::rhi::BufferDesc uploadDesc{};
+    uploadDesc.size = kUploadBytes;
+    uploadDesc.usage = duct::rhi::BufferUsage::TransferSrc;
+    uploadDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
+    auto uploadResult = device.CreateBuffer(uploadDesc);
+    ASSERT_TRUE(uploadResult.IsOk()) << uploadResult.GetMessage();
+    auto upload = std::move(uploadResult).Unwrap();
+
+    std::vector<std::byte> uploaded(kUploadBytes, std::byte{0x5A});
+    auto writeResult = device.WriteBuffer(upload, 0, std::span<const std::byte>(uploaded));
+    ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetMessage();
+
+    duct::rhi::TextureDesc texDesc{};
+    texDesc.width = kTextureWidth;
+    texDesc.height = kTextureHeight;
+    texDesc.depth = 1;
+    texDesc.mipLevels = 1;
+    texDesc.arrayLayers = 1;
+    texDesc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    texDesc.dimension = duct::rhi::TextureDimension::Texture2D;
+    texDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferSrc |
+                    duct::rhi::TextureUsage::TransferDst;
+    auto textureResult = device.CreateTexture(texDesc);
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetMessage();
+    auto texture = std::move(textureResult).Unwrap();
+
+    duct::rhi::BufferTextureCopyRegion uploadRegion{};
+    uploadRegion.width = kUploadedWidth;
+    uploadRegion.height = kUploadedHeight;
+    uploadRegion.depth = 1;
+    auto uploadCopy = device.CopyBufferToTexture(upload, texture, uploadRegion);
+    ASSERT_TRUE(uploadCopy.IsOk()) << uploadCopy.GetMessage();
+    ASSERT_EQ(device.GetTextureStorage(texture).size(), 24u);
+
+    duct::rhi::BufferDesc readbackDesc{};
+    readbackDesc.size = kUploadBytes;
+    readbackDesc.usage = duct::rhi::BufferUsage::TransferDst;
+    readbackDesc.memoryUsage = duct::rhi::MemoryUsage::GpuToCpu;
+    auto readbackResult = device.CreateBuffer(readbackDesc);
+    ASSERT_TRUE(readbackResult.IsOk()) << readbackResult.GetMessage();
+    auto readback = std::move(readbackResult).Unwrap();
+
+    auto readbackRegion = TightlyPackedRegion(kUploadedWidth, kUploadedHeight);
+    readbackRegion.offsetX = 2;
+    auto result = device.CopyTextureToBuffer(texture, readback, readbackRegion);
+    EXPECT_TRUE(result.IsErr());
+}
+
 TEST(MockTextureReadback, ReadBufferRejectsInvalidHandle) {
     MockDevice device;
     std::vector<std::byte> out(16, std::byte{0});
