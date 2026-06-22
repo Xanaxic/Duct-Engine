@@ -1,10 +1,7 @@
 #include "assimp_mesh_import.h"
 
-#include <assimp/DefaultLogger.hpp>
 #include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
-#include <assimp/LogStream.hpp>
-#include <assimp/Logger.hpp>
 #include <assimp/material.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
@@ -14,8 +11,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -87,95 +82,6 @@ auto NormalizeSafe(const aiVector3D& v) -> aiVector3D {
     }
     return {0.0F, 1.0F, 0.0F}; // fallback
 }
-
-class CapturingLogStream final : public Assimp::LogStream {
-  public:
-    CapturingLogStream(std::vector<MeshImportWarning>& warnings, MeshImportWarningSeverity severity,
-                       std::uint32_t maxWarnings)
-        : warnings_(&warnings), severity_(severity), maxWarnings_(maxWarnings) {}
-
-    void write(const char* message) override {
-        if (message == nullptr)
-            return;
-        std::string msg(message);
-        while (!msg.empty() && (msg.back() == '\r' || msg.back() == '\n')) {
-            msg.pop_back();
-        }
-        if (msg.empty())
-            return;
-        if (warnings_->size() >= maxWarnings_)
-            return;
-        if (warnings_->size() == maxWarnings_ - 1) {
-            warnings_->push_back(
-                {MeshImportWarningSeverity::Warn, "additional import warnings suppressed"});
-            return;
-        }
-        warnings_->push_back({severity_, std::move(msg)});
-    }
-
-  private:
-    std::vector<MeshImportWarning>* warnings_ = nullptr;
-    MeshImportWarningSeverity severity_ = MeshImportWarningSeverity::Warn;
-    std::uint32_t maxWarnings_ = 0;
-};
-
-class AssimpLogCaptureGuard {
-  public:
-    explicit AssimpLogCaptureGuard(std::vector<MeshImportWarning>& warnings,
-                                   std::uint32_t maxWarnings)
-        : lock_(GetAssimpLoggerMutex()) {
-        if (Assimp::DefaultLogger::isNullLogger()) {
-            Assimp::DefaultLogger::create("", Assimp::Logger::NORMAL, 0);
-            createdLogger_ = true;
-        }
-
-        AttachStream(warnings, MeshImportWarningSeverity::Warn, maxWarnings, Assimp::Logger::Warn);
-        AttachStream(warnings, MeshImportWarningSeverity::Error, maxWarnings, Assimp::Logger::Err);
-    }
-
-    ~AssimpLogCaptureGuard() {
-        Assimp::Logger* logger = Assimp::DefaultLogger::get();
-        if (logger != nullptr) {
-            for (const auto& attached : attachedStreams_) {
-                if (logger->detachStream(attached.stream, attached.severityMask)) {
-                    std::unique_ptr<Assimp::LogStream> owned(attached.stream);
-                }
-            }
-        }
-        if (createdLogger_) {
-            Assimp::DefaultLogger::kill();
-        }
-    }
-
-    AssimpLogCaptureGuard(const AssimpLogCaptureGuard&) = delete;
-    AssimpLogCaptureGuard& operator=(const AssimpLogCaptureGuard&) = delete;
-    AssimpLogCaptureGuard(AssimpLogCaptureGuard&&) = delete;
-    AssimpLogCaptureGuard& operator=(AssimpLogCaptureGuard&&) = delete;
-
-  private:
-    static auto GetAssimpLoggerMutex() -> std::mutex& {
-        static std::mutex mtx;
-        return mtx;
-    }
-
-    void AttachStream(std::vector<MeshImportWarning>& warnings, MeshImportWarningSeverity severity,
-                      std::uint32_t maxWarnings, unsigned int severityMask) {
-        auto stream = std::make_unique<CapturingLogStream>(warnings, severity, maxWarnings);
-        Assimp::Logger* logger = Assimp::DefaultLogger::get();
-        if (logger != nullptr && logger->attachStream(stream.get(), severityMask)) {
-            attachedStreams_.push_back({stream.release(), severityMask});
-        }
-    }
-
-    struct AttachedStream {
-        Assimp::LogStream* stream = nullptr;
-        unsigned int severityMask = 0;
-    };
-
-    std::unique_lock<std::mutex> lock_;
-    std::vector<AttachedStream> attachedStreams_;
-    bool createdLogger_ = false;
-};
 
 // Traverse node hierarchy depth-first, accumulating parent transform.
 // For each mesh reference, emit one submesh with baked vertex transforms.
@@ -581,14 +487,13 @@ auto ExtractMaterialSlots(const aiScene& scene, std::vector<MeshImportWarning>& 
 auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions& options)
     -> duct::Result<MeshImportResult> {
 
+    TraverseResult result;
     Assimp::Importer importer;
 
     // Conservative import flags: triangulate, validate, sort by primitive type
     unsigned int flags =
         aiProcess_Triangulate | aiProcess_ValidateDataStructure | aiProcess_SortByPType;
 
-    TraverseResult result;
-    AssimpLogCaptureGuard logGuard(result.warnings, options.maxWarnings);
     const aiScene* scene = importer.ReadFile(path.string(), flags);
 
     if (scene == nullptr) {
