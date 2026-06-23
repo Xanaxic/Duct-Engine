@@ -199,23 +199,30 @@ enum class EditorThemeId {
                                        float dpiScale)
     -> Result<EditorThemeRuntimeTokens>;
 
-// (3) 写 ImGuiStyle + 注册 theme runtime：吃已解析的运行时 token，写 ImGuiStyle colors/spacing，
-//     并把 runtime token 存入 EditorThemeRuntimeStore（供 grid/gizmo 经 Color/Spacing 读取）。
+// (3) 写 ImGuiStyle：吃已解析的运行时 token，写 ImGuiStyle colors/spacing。
+//     **只写 ImGuiStyle，不碰 store**（store 由调用方显式管理，见下方初始化顺序）。
 //     需当前线程有 live ImGui context（调 ImGui::GetStyle()）。runtime token 不持久化。
 [[nodiscard]] auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<void>;
 
 // Theme runtime store：owning 当前运行时 token。PR 4 EditorHost owns 一个实例；
 // PR 8 grid / PR 9 gizmo 通过 borrowed service 读取当前 token（Color/Spacing 访问器）。
-// ApplyThemeToImGuiStyle 内部把 tokens 写入 store；grid/gizmo 从 store Current() 读取。
+// store.Apply 与 ApplyThemeToImGuiStyle 是分离的两步（见初始化顺序），无隐藏全局。
 class EditorThemeRuntimeStore {
 public:
-    // 写入运行时 token（由 ApplyThemeToImGuiStyle 内部调，也可直接调用于测试）。
+    // 写入运行时 token（调用方在 ApplyThemeToImGuiStyle 后显式调，或测试直接调）。
     [[nodiscard]] auto Apply(const EditorThemeRuntimeTokens& tokens) -> Result<void>;
     // 读取当前 token（nullptr = 尚未 apply）。borrowed，不 transfer ownership。
     [[nodiscard]] auto Current() const noexcept -> const EditorThemeRuntimeTokens*;
 };
 
-// 查表访问器：从 store 读取当前 token 后查 role。store 为空时返回默认值（不崩，但应 diagnostic）。
+// ---- 查表访问器（两套入口，分层明确） ----
+
+// pure accessor：直接吃 token，unit test / 底层使用（不需 store）。
+[[nodiscard]] auto Color(const EditorThemeRuntimeTokens& tokens, EditorColorRole role) -> math::float4;
+[[nodiscard]] auto Spacing(const EditorThemeRuntimeTokens& tokens, EditorSpacingRole role) -> float;
+
+// service accessor：从 store 读当前 token 后查 role。editor runtime（grid/gizmo）走此版本。
+// store 为空（Current()==nullptr）时返回默认值 + diagnostic（不崩）。
 [[nodiscard]] auto Color(const EditorThemeRuntimeStore& store, EditorColorRole role) -> math::float4;
 [[nodiscard]] auto Spacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role) -> float;
 
@@ -224,13 +231,16 @@ public:
 
 > **Theme runtime owner**（P0 修订）：`EditorThemeRuntimeStore` 是运行时 token 的唯一 owner。
 > PR 4 `EditorHost` owns 一个 `EditorThemeRuntimeStore` 实例（`EditorServices.theme` 指向它）。
-> `ApplyThemeToImGuiStyle` 内部把 tokens 写入 store。PR 8 grid / PR 9 gizmo 通过 `EditorServices.theme`
-> borrowed 指针 + `Color(store, role)` / `Spacing(store, role)` 读取颜色，**不自己存 token 副本**。
+> `ApplyThemeToImGuiStyle` **只写 ImGuiStyle**；`store.Apply(tokens)` **只写 store**。两步分离，无隐藏全局。
+> PR 8 grid / PR 9 gizmo 通过 `EditorServices.theme` borrowed 指针 + service accessor `Color(store, role)` 读取颜色，**不自己存 token 副本**。
 > store 生命周期 = EditorHost 生命周期；EditorHost shutdown 时 store 析构（runtime token 含 ImFont* 随 context 失效）。
+>
+> 访问器分层：runtime code（grid/gizmo/panel）只走 `Color(store, role)` service 版本；
+> unit test 可直接测 `Color(tokens, role)` pure 版本（不需构造 store）。
 
 > 调用顺序由 PR 4 EditorHost 初始化钉死（见 PR 4 §6 生命周期）：
 > `Create ImGui context → Configure fonts/icon ranges → Build font atlas（resolver 可用）→
->  MakeThemeSource → ResolveThemeTokens → ApplyThemeToImGuiStyle → ... → first NewFrame`。
+>  MakeThemeSource → ResolveThemeTokens → store.Apply(runtimeTokens) → ApplyThemeToImGuiStyle(runtimeTokens) → ... → first NewFrame`。
 > **不**在 atlas build 之前 apply theme——那样 resolver 不可用，font binding 造不出。
 
 ---

@@ -111,7 +111,7 @@ duct_editor_blueprint      -> Blueprint Editor（E12）
 - [ ] stub 不宣称功能完成（Draw 含 "Planned" 字样）。
 - [ ] 未创建未来模块 CMake target（`duct_editor_content` 等）。
 - [ ] 未引入 ImPlot / imnodes / ImSequencer / GraphEditor。
-- [ ] **不碰 CODEBASE_REALITY / archmap front-matter**（那是 PR 10b 的职责；本 PR 只动 stub panel 代码 + 注册）。
+- [ ] **不碰 CODEBASE_REALITY / archmap front-matter**（那是 PR 10b 的职责；本 PR 只动 stub panel Draw 内容 / metadata + 测试）。
 - [ ] watchdog 包裹的 `ctest --preset debug-nmake-no-benchmark` 全绿。
 
 ---

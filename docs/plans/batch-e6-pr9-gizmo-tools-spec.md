@@ -206,12 +206,13 @@ class EditorTransaction {
 public:
     // document-scoped：Begin 绑定到具体 document，后续 Commit 把 command 推进该 document 的 command stack。
     [[nodiscard]] auto Begin(IEditorDocument& document, EditorTransactionDesc desc) -> Result<void>;
-    [[nodiscard]] auto Preview(IEditorPreviewMutation& mutation) -> Result<void>;
-    // Commit：内部执行 document.CommandStack().Execute(command, document.CommandContext())。
-    //   Execute = push command 到栈 + 调 command.Apply(ctx)。
-    //   对绝对值命令（如 SetTransformCommand 设 after）：preview 已把 ECS 设到 after，
-    //   commit 的 Apply 再设一次 after —— 幂等，无副作用；undo 时 Revert 回 before。
-    //   故 commit 不需要"skip apply because preview already applied"特殊路径，保持 Apply/Revert 对称。
+    // Preview mutation 由 transaction owning（unique_ptr，方案 A）——避免 borrowed 栈临时悬空。
+    // 每次 Preview 前 transaction 自动 Revert 上一次 owned preview mutation，然后 Apply 新的。
+    // gizmo 的 preview mutation 是一次拖拽事务里的内部对象，由 transaction owning 生命周期最清晰。
+    [[nodiscard]] auto Preview(std::unique_ptr<IEditorPreviewMutation> mutation) -> Result<void>;
+    // Commit：先 Revert last owned preview（恢复到 before），再 Execute(command, ctx)（push + Apply after）。
+    //   对绝对值命令：Revert 后 Apply(after) == preview 末态，幂等无副作用。
+    //   清除 owned preview；退出 active。
     [[nodiscard]] auto Commit(std::unique_ptr<IEditorCommand> command) -> Result<void>;
     [[nodiscard]] auto Cancel() -> Result<void>;               // 回滚 preview，不 push command
     [[nodiscard]] bool IsActive() const noexcept;
@@ -222,30 +223,30 @@ public:
 
 ```text
 Begin(document, desc):
-  记录 document_ = &document；标记 active。
+  记录 document_ = &document；标记 active；owned preview = nullptr。
   不动 ECS。
 
-Preview(mutation):
+Preview(unique_ptr<IEditorPreviewMutation> mutation):
   要求 active。
-  若有 last preview mutation：先 last.Revert() 回滚上一帧预览（EditorTransaction owns last preview，自动回滚）。
-  mutation.Apply() 写入预览值到 ECS + mark dirty。
-  记录 last preview mutation = &mutation。
+  若 owned preview 非空：先 owned->Revert() 回滚上一帧预览，再析构旧 mutation。
+  mutation->Apply() 写入预览值到 ECS + mark dirty。
+  owned preview = std::move(mutation)（transaction 拥有所有权）。
   不 push command。
-  单一机制：EditorTransaction owns last preview mutation，每次 Preview 前自动 Revert 上一次。
-  **不**留"或由调用方保证 preview 幂等"灰区——执行者不需猜。
+  单一机制：EditorTransaction owns last preview mutation（unique_ptr），每次 Preview 前自动 Revert+析构上一次。
+  **不**留"或由调用方保证 preview 幂等"灰区；**不**用 borrowed 指针（避免栈临时悬空）。
 
-Commit(command):
-  要求 active。若有 last preview mutation：先 last.Revert() 回滚 preview（恢复到 before）。
+Commit(unique_ptr<IEditorCommand> command):
+  要求 active。若 owned preview 非空：先 owned->Revert() 回滚 preview（恢复到 before），析构 owned。
   Execute(command, document.CommandContext()):
     push command 到 document.CommandStack()；调 command.Apply(ctx)（设 after）。
   对绝对值命令：Revert 后 Apply(after) == preview 末态，幂等无副作用。
   对增量命令：执行者须保证 command.Apply 结果 == preview 末态，否则 commit 会双倍增量——
     E6 的 SetTransformCommand 是绝对值，无此问题。
   dirty/savepoint：Execute 后 document 标 dirty（command stack 在 savepoint 之后）。
-  清除 last preview mutation；退出 active。
+  owned preview = nullptr；退出 active。
 
 Cancel():
-  要求 active。若有 last preview mutation：last.Revert() 回滚 preview；清除 last。
+  要求 active。若 owned preview 非空：owned->Revert() 回滚 preview，析构 owned。
   不 push command；退出 active。
 
 Document close 时若有 active transaction：EditorHost/Document 必须调 Cancel（§11.5）。

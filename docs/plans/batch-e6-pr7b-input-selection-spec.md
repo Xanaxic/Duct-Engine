@@ -282,7 +282,8 @@ public:
 ### 5.2 RMB+Shift（speed_boost）的精确定义（P1 修订：不再"trigger 取代表键"含糊）
 
 > 原 spec §12.4 把 `RMB+Shift`（speed_boost）留给执行者猜。现钉死：
-> `speed_boost` 是 `EditorActionKind::Continuous`，**无离散 trigger**。binding 形状：
+> `speed_boost` 是 `EditorActionKind::Continuous`，**无独立一次性 Trigger action**——用 Shift key 的 edge/held
+> 作为 Continuous 状态源（trigger 字段填 Shift 仅作 chord 形状占位，不产生离散 Trigger 行为）。binding 形状：
 
 ```text
 duct.action.viewport.speed_boost

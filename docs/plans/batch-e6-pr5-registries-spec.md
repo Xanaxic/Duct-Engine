@@ -34,7 +34,7 @@
 - ❌ 不实现 ProjectSession / DocumentRegistry（PR 6c）——`EditorServices` 里对应指针保持 nullptr。
 - ❌ 不实现 EditorInputSystem / action map（PR 7b）——command 的 `defaultActionName` 是字符串引用，
   action registry 在 PR 7b 填充，本 PR 只记字符串名。
-- ❌ 不实现 stub panels 的内容（PR 10）——本 PR 只注册它们的稳定名 + 占位 `IEditorPanel`。
+- ❌ 不实现 stub panels 的内容（PR 10a）——本 PR 只注册它们的稳定名 + `PlannedStubPanel` 占位。
 - ❌ 不引入 `core::StableId64`（不存在）——身份用"稳定字符串名 + 进程内 interned handle"。
 
 ---
@@ -227,7 +227,7 @@ duct.graph_stub             （PR 5 注册；PR 10a 丰富）
 duct.sequencer_stub         （PR 5 注册；PR 10a 丰富）
 ```
 
-本 PR 注册全部稳定名；stub panels 用占位 `IEditorPanel`（Draw 显示 "planned"），内容由 PR 10 填。
+本 PR 注册全部稳定名；stub panels 用 `PlannedStubPanel` 占位（Draw 显示 "planned"），内容由 PR 10a 丰富。
 
 ---
 
@@ -319,4 +319,4 @@ duct_test_editor_registry（新增）：
 4. 内置 panel + command 稳定名全集已注册。
 5. §9 验收清单全绿。
 6. 后续提示：PR 4 EditorHost 接入 registry 指针；PR 7b action registry 与 command 的 `defaultActionName` 对接；
-   PR 10 填 stub panel 内容。
+   PR 10a 丰富 stub panel 内容。

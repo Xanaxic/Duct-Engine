@@ -95,7 +95,7 @@ EditorHost
     EditorCommandRegistry    （后续 PR 5）
     EditorInputSystem        （后续 PR 7b）
     EditorToolManager        （后续 PR 8/9）
-    EditorThemeRuntime       （PR 3 theme 运行时）
+    EditorThemeRuntimeStore   （PR 3 theme runtime store；EditorHost owns 实例，slot 指向它）
     EditorReflectionContext  （从 RenderPath 搬入）
     EditContext bridge       （从 RenderPath 搬入）
 ```
@@ -169,7 +169,7 @@ struct EditorServices {
     editor_framework::EditorLayoutManager* layout = nullptr;  // PR 5b 填充
     EditorInputSystem* input = nullptr;                   // PR 7b 填充
     EditorToolManager* tools = nullptr;                   // PR 8/9 填充
-    EditorThemeRuntime* theme = nullptr;                  // PR 3 填充
+    imgui_theme::EditorThemeRuntimeStore* theme = nullptr;  // PR 3 填充（EditorHost owns store 实例，slot 指向它）
     editor_framework::EditorReflectionContext* reflection = nullptr;
     editor_framework::EditContext* editContext = nullptr;
 };
@@ -243,7 +243,8 @@ Create ImGui context
   -> Initialize renderer
   -> MakeThemeSource(DuctIndustrialGraphite) -> EditorThemeSourceTokens
   -> ResolveThemeTokens(source, fontResolver, dpiScale) -> EditorThemeRuntimeTokens
-  -> ApplyThemeToImGuiStyle(runtimeTokens)   // 写 ImGuiStyle + 注册 theme runtime
+  -> themeStore.Apply(runtimeTokens)              // 写 store（runtime token owner）
+  -> ApplyThemeToImGuiStyle(runtimeTokens)        // 写 ImGuiStyle（只写 style，不碰 store）
   -> first NewFrame()
 ```
 
