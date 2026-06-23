@@ -1,3 +1,5 @@
+find_package(imgui CONFIG REQUIRED)
+
 add_library(duct_editor_ui STATIC
     editor_ui.h
     editor_ui.cpp
@@ -13,6 +15,7 @@ target_compile_features(duct_editor_ui PUBLIC cxx_std_20)
 
 target_link_libraries(duct_editor_ui
     PUBLIC  duct_core
+    PRIVATE imgui::imgui
 )
 
 duct_set_target_warnings(duct_editor_ui)

@@ -1,3 +1,5 @@
+find_package(imgui CONFIG REQUIRED)
+
 add_library(duct_editor_framework STATIC
     editor_framework.h
     editor_framework.cpp
