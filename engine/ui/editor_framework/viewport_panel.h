@@ -1,7 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
-#include "engine/ui/imgui_backend/imgui_texture_registry.h"
+#include "engine/ui/editor_framework/editor_texture_id.h"
 
 #include <cstdint>
 
@@ -12,16 +12,17 @@ namespace duct::editor_framework {
 /// via ImGui::Image and reports its content-region size back so the render path
 /// can drive the offscreen resolution from the panel.
 ///
-/// The panel does NOT own the texture or talk to the ImGui backend directly: it
-/// receives an already-registered UiTextureId and only renders + records state.
-/// This keeps it a pure L10 framework piece with no application dependency.
+/// The panel receives an opaque EditorTextureId that was converted from the
+/// backend-owned UiTextureId at the editor_app / imgui_backend boundary.
+/// This keeps framework free of imgui_backend header and target dependencies
+/// (framework may still PRIVATE-depend on imgui for immediate-mode drawing).
 class ViewportPanel {
   public:
     /// Draw the "Viewport" window with the given registered texture. The texture
-    /// id must be valid (resolved/registered by the caller via the ImGui
-    /// backend). Records content size, screen rect and mouse-inside state for
-    /// the current frame. Returns Err only on a contract violation (invalid id).
-    auto Draw(imgui_backend::UiTextureId viewportTexture) -> Result<void>;
+    /// id must be valid (converted by the caller from a backend UiTextureId).
+    /// Records content size, screen rect and mouse-inside state for the current
+    /// frame. Returns Err only on a contract violation (invalid id).
+    auto Draw(EditorTextureId viewportTexture) -> Result<void>;
 
     /// Content-region width in pixels recorded by the last Draw(). Zero until the
     /// panel has been drawn at least once with a non-collapsed window.

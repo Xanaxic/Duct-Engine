@@ -23,6 +23,7 @@
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/editor_framework/viewport_panel.h"
 #include "engine/ui/editor_panels/hierarchy_panel.h"
 #include "engine/ui/editor_panels/inspector_panel.h"
@@ -462,7 +463,10 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     //    swapchain's.
     ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
     if (impl_->viewportTextureRegistered) {
-        auto drawResult = impl_->viewportPanel.Draw(impl_->viewportTextureId);
+        // Convert backend UiTextureId → editor-framework opaque EditorTextureId at
+        // the editor_app boundary so that framework never sees imgui_backend types.
+        const auto editorTexId = editor_framework::EditorTextureId{impl_->viewportTextureId.Pack()};
+        auto drawResult = impl_->viewportPanel.Draw(editorTexId);
         if (drawResult.IsErr()) {
             return drawResult;
         }

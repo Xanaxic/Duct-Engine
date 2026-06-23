@@ -9,7 +9,7 @@
 
 namespace duct::editor_framework {
 
-auto ViewportPanel::Draw(imgui_backend::UiTextureId viewportTexture) -> Result<void> {
+auto ViewportPanel::Draw(EditorTextureId viewportTexture) -> Result<void> {
     if (!viewportTexture.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ViewportPanel::Draw: viewport texture id is invalid");
@@ -29,7 +29,7 @@ auto ViewportPanel::Draw(imgui_backend::UiTextureId viewportTexture) -> Result<v
         contentHeight_ = height;
 
         if (width > 0 && height > 0) {
-            ImGui::Image(static_cast<ImTextureID>(viewportTexture.Pack()),
+            ImGui::Image(static_cast<ImTextureID>(viewportTexture.value),
                          ImVec2{static_cast<float>(width), static_cast<float>(height)});
             mouseInside_ = ImGui::IsItemHovered();
         }

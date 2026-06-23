@@ -10,6 +10,7 @@ add_library(duct_editor_framework STATIC
     edit_context.h
     editor_document_types.h
     editor_command_context.h
+    editor_texture_id.h
     editor_command.h
     editor_command_stack.h
     editor_command_stack.cpp
@@ -28,6 +29,7 @@ target_link_libraries(duct_editor_framework
             duct_core
             duct_scene
     PRIVATE
+            imgui::imgui
             duct_camera
             duct_serialization
             duct_resource
@@ -48,6 +50,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     edit_context.h
     editor_document_types.h
     editor_command_context.h
+    editor_texture_id.h
     editor_command.h
     editor_command_stack.h
     editor_command_stack.cpp

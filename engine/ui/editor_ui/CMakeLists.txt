@@ -12,8 +12,7 @@ target_include_directories(duct_editor_ui PUBLIC
 target_compile_features(duct_editor_ui PUBLIC cxx_std_20)
 
 target_link_libraries(duct_editor_ui
-    PUBLIC  duct_editor_widgets
-            duct_core
+    PUBLIC  duct_core
 )
 
 duct_set_target_warnings(duct_editor_ui)
