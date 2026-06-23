@@ -70,6 +70,7 @@ flowchart TB
   end
   subgraph L10[L10]
     m_blueprint["Blueprint"]
+    m_editor_documents["Editor Documents"]
     m_editor_framework["Editor Framework"]
     m_material_editor["Material Editor"]
   end
@@ -220,12 +221,15 @@ flowchart TB
   m_scripting --> m_core
   m_scripting --> m_ecs
   m_editor_ui --> m_core
-  m_editor_ui --> m_editor_widgets
   m_runtime_ui --> m_rendering_rhi
   m_runtime_ui --> m_ecs
   m_blueprint --> m_ecs
   m_blueprint --> m_scripting
   m_blueprint --> m_serialization
+  m_editor_documents --> m_core
+  m_editor_documents --> m_editor_framework
+  m_editor_documents --> m_ecs
+  m_editor_documents --> m_scene
   m_editor_framework --> m_core
   m_editor_framework --> m_editor_ui
   m_editor_framework --> m_ecs
@@ -241,6 +245,7 @@ flowchart TB
   m_editor --> m_core
   m_editor --> m_camera
   m_editor --> m_editor_framework
+  m_editor --> m_editor_documents
   m_editor --> m_ecs
   m_editor --> m_scene
   m_editor -. planned .-> m_scripting
@@ -387,6 +392,8 @@ flowchart TB
   click m_runtime_ui "02-systems/13-runtime-ui.md" "Runtime UI"
   class m_blueprint planned
   click m_blueprint "04-editor/21-blueprint.md" "Blueprint"
+  class m_editor_documents v0
+  click m_editor_documents "04-editor/editor-documents.md" "Editor Documents"
   class m_editor_framework v0
   click m_editor_framework "04-editor/editor-framework.md" "Editor Framework"
   class m_material_editor planned
@@ -463,12 +470,13 @@ flowchart TB
 | weather | L7 | Weather | planned |  | [03-world/31-weather.md](03-world/31-weather.md) | core, rendering-rhi, ecs, resource |
 | editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-backend |
 | scripting | L8 | Scripting | planned |  | [04-editor/10-scripting.md](04-editor/10-scripting.md) | core, ecs |
-| editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [04-editor/editor-ui.md](04-editor/editor-ui.md) | core, editor-widgets |
+| editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [04-editor/editor-ui.md](04-editor/editor-ui.md) | core |
 | runtime-ui | L9 | Runtime UI | planned |  | [02-systems/13-runtime-ui.md](02-systems/13-runtime-ui.md) | rendering-rhi, ecs |
 | blueprint | L10 | Blueprint | planned |  | [04-editor/21-blueprint.md](04-editor/21-blueprint.md) | ecs, scripting, serialization |
+| editor-documents | L10 | Editor Documents | v0 | duct_editor_documents | [04-editor/editor-documents.md](04-editor/editor-documents.md) | core, editor-framework, ecs, scene |
 | editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-ui, ecs, scene, resource, camera, serialization |
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
-| editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, ecs, scene |
+| editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, editor-documents, ecs, scene |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |

@@ -16,7 +16,6 @@ add_library(duct_editor_framework STATIC
     editor_command.h
     editor_command_stack.h
     editor_command_stack.cpp
-    editor_document.h
 )
 
 target_include_directories(duct_editor_framework PUBLIC
@@ -56,5 +55,4 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_command.h
     editor_command_stack.h
     editor_command_stack.cpp
-    editor_document.h
 )

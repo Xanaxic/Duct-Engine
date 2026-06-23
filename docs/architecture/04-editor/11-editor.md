@@ -5,7 +5,7 @@ title: Editor
 status: v0
 group: tools
 cmake_targets: [duct_editor_panels]
-depends_on: [core, camera, editor-framework, ecs, scene]
+depends_on: [core, camera, editor-framework, editor-documents, ecs, scene]
 depends_on_planned: [scripting]
 standards:
   layer-discipline: implements

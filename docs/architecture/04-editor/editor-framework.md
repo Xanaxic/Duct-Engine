@@ -26,16 +26,18 @@ standards:
 
 ## 当前 v0
 
-- `ViewportPanel` 显示 editor app 注册的 ViewportColor `UiTextureId`，并把面板尺寸反馈给 render path。
+- `ViewportPanel` 接收 opaque `EditorTextureId`（由 editor_app 在 imgui_backend 边界从
+  `UiTextureId` 转换而来）并绘制，把面板尺寸反馈给 render path。framework 不再依赖
+  `duct_imgui_backend` target 或其头文件；仅 PRIVATE 依赖 `imgui::imgui` 本体做 immediate-mode 绘制。
 - `EditorReflectionContext` owning `TypeRegistry`、`ComponentInspectorRegistry` 和
   `ComponentEditorRegistry`，启动时注册 Transform 与 CameraComponent 反射/访问器。
 - `EditContext` 持有每帧借用的 `SceneWorld*`、`EditorCommandStack` 与 transient `EditorSelection`。
   选中态留在 framework/app，不进入 scene World，也不参与 SceneSerializer。
 - `IEditorCommand` / `EditorCommandStack` 提供 apply/revert、显式 `EditorCommandMergeKey` 合并边界、
   redo 清空和 save-point dirty 语义；默认 Execute 不参与 merge，只有同一非零 gesture key 才允许合并。
-- `SetTrivialReflectedPropertyCommand` 以 `SceneEntityId` 寻址，Apply/Revert 时重新解析实体，避免把 runtime
-  handle 存成可撤销命令身份。它只覆盖 v0 Inspector 的 trivial value 子集
-  (`Bool`/`Int32`/`Float32`/`Float3`/`Enum`)；非平凡或引用型属性必须返回显式错误，等待后续正式 value model。
+  命令接收 `IEditorCommandContext&`（非 `SceneWorld&`），由具体 document 模块提供 context 子类。
+- `IEditorCommandContext` / `EditorDocumentType` 是 document-agnostic 的命令上下文抽象，供
+  `duct_editor_documents` 等 document 模块实现具体 context（如 `SceneCommandContext`）。
 - `WriteReflectedProperty` 是 framework 层共享写回策略：通过 `PropertyInfo::SetRawValue` 写组件字段，
   并在 Transform 写回前预检 dirty 协议、写回后统一进入 Transform dirty 协议，供 Inspector 命令与后续
   gizmo 命令复用。预检失败不得修改 ECS 值。

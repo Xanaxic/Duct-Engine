@@ -6,7 +6,7 @@ status: v0
 path: engine/ui/editor_ui/
 group: editor-ui
 cmake_targets: [duct_editor_ui]
-depends_on: [core, editor-widgets]
+depends_on: [core]
 standards:
   layer-discipline: implements
   result-error-handling: implements

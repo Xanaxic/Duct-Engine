@@ -10,8 +10,7 @@ target_include_directories(duct_editor_widgets PUBLIC
 target_compile_features(duct_editor_widgets PUBLIC cxx_std_20)
 
 target_link_libraries(duct_editor_widgets
-    PUBLIC  duct_editor_ui
-            duct_imgui_backend
+    PUBLIC  duct_imgui_backend
     PRIVATE duct_core
 )
 

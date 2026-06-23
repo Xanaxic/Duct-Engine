@@ -1,6 +1,5 @@
 add_library(duct_editor_documents STATIC
     editor_documents.h
-    editor_documents.cpp
     scene_command_context.h
     set_trivial_reflected_property_command.h
     set_trivial_reflected_property_command.cpp
@@ -24,7 +23,6 @@ duct_target_precompiled_headers(duct_editor_documents)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_documents.h
-    editor_documents.cpp
     scene_command_context.h
     set_trivial_reflected_property_command.h
     set_trivial_reflected_property_command.cpp

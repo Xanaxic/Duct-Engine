@@ -17,11 +17,21 @@ namespace duct::editor_framework {
 /// - Must not be compared across backend instances.
 /// - Must not be used as a stable resource identity.
 /// - Arithmetic on the value is forbidden.
-struct EditorTextureId {
-    std::uint64_t value = 0;
+class EditorTextureId {
+  public:
+    EditorTextureId() = default;
+    explicit constexpr EditorTextureId(std::uint64_t raw) noexcept : value_(raw) {}
 
-    [[nodiscard]] auto IsValid() const noexcept -> bool { return value != 0; }
+    [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
+
+    /// Raw value for passing to ImGui::Image as ImTextureID.  Exposed only at
+    /// the framework drawing seam; callers must not perform arithmetic on it.
+    [[nodiscard]] constexpr auto Raw() const noexcept -> std::uint64_t { return value_; }
+
     bool operator==(const EditorTextureId&) const = default;
+
+  private:
+    std::uint64_t value_ = 0;
 };
 
 } // namespace duct::editor_framework

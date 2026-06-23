@@ -29,7 +29,7 @@ auto ViewportPanel::Draw(EditorTextureId viewportTexture) -> Result<void> {
         contentHeight_ = height;
 
         if (width > 0 && height > 0) {
-            ImGui::Image(static_cast<ImTextureID>(viewportTexture.value),
+            ImGui::Image(static_cast<ImTextureID>(viewportTexture.Raw()),
                          ImVec2{static_cast<float>(width), static_cast<float>(height)});
             mouseInside_ = ImGui::IsItemHovered();
         }

@@ -985,8 +985,7 @@
       ],
       "doc": "04-editor/editor-ui.md",
       "depends_on": [
-        "core",
-        "editor-widgets"
+        "core"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1037,6 +1036,31 @@
         "layer-discipline": "implements",
         "result-error-handling": "implements",
         "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "editor-documents",
+      "layer": 10,
+      "title": "Editor Documents",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_editor_documents"
+      ],
+      "doc": "04-editor/editor-documents.md",
+      "depends_on": [
+        "core",
+        "editor-framework",
+        "ecs",
+        "scene"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
         "versioned-persistent-format": "n/a",
         "components-pure-data": "n/a"
       }
@@ -1106,6 +1130,7 @@
         "core",
         "camera",
         "editor-framework",
+        "editor-documents",
         "ecs",
         "scene"
       ],
@@ -2052,11 +2077,6 @@
       "kind": "depends_on"
     },
     {
-      "from": "editor-ui",
-      "to": "editor-widgets",
-      "kind": "depends_on"
-    },
-    {
       "from": "runtime-ui",
       "to": "rendering-rhi",
       "kind": "depends_on"
@@ -2079,6 +2099,26 @@
     {
       "from": "blueprint",
       "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-documents",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-documents",
+      "to": "editor-framework",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-documents",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-documents",
+      "to": "scene",
       "kind": "depends_on"
     },
     {
@@ -2154,6 +2194,11 @@
     {
       "from": "editor",
       "to": "editor-framework",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor",
+      "to": "editor-documents",
       "kind": "depends_on"
     },
     {
@@ -2484,6 +2529,7 @@
     ],
     "10": [
       "blueprint",
+      "editor-documents",
       "editor-framework",
       "material-editor"
     ],
