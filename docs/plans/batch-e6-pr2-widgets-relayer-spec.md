@@ -82,8 +82,12 @@
 ```cpp
 // engine/ui/editor_framework/editor_texture_id.h（新增，opaque editor 抽象）
 namespace duct::editor_framework {
+// 生命周期契约（P1 修订）：
+//   EditorTextureId 是 editor-frame / backend texture registry scoped opaque handle。
+//   不可持久化（不进 layout/session/document）、不可跨 backend 比较、不可做算术、不可当稳定资源身份。
+//   仅在当前 ImGui frame 内有效，由 editor_app/imgui_backend 在边界处从 imgui_backend::UiTextureId 转换而来。
 struct EditorTextureId {
-    std::uint64_t value = 0;  // opaque；由边界处从 imgui_backend::UiTextureId 转换而来
+    std::uint64_t value = 0;  // opaque
     [[nodiscard]] auto IsValid() const noexcept -> bool { return value != 0; }
     bool operator==(const EditorTextureId&) const = default;
 };

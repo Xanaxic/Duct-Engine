@@ -130,7 +130,7 @@ scene-specific 命令的 `Apply/Revert` 接 `IEditorCommandContext&`，内部向
 
 ```text
 EditorDocumentType        （纯枚举）
-EditorDocumentId          （纯类型；完整定义见 PR 6c spec，本 PR 只放占位/前向）
+EditorDocumentId          （纯类型占位；完整定义见 PR 6c spec，本 PR 只放占位/前向）
 IEditorDocument           （接口；完整定义见 PR 6c spec，本 PR 只放接口壳）
 IEditorCommandContext     （接口）
 IEditorCommand            （接口）
@@ -165,6 +165,10 @@ engine/ui/editor_framework/editor_document.h          ：IEditorDocument（含�
 > B1 澄清：`editor_document_types.h` 在本 PR 只需 `EditorDocumentType`（纯枚举）让 `IEditorCommandContext::DocumentType()`
 > 能编译；`EditorDocumentId` 完整定义（含 `core::AssetId`）是 PR 6c 的职责，本 PR 用前向/占位即可。
 > `core::AssetId` 属 `duct_core` 下层，PR 6c 把它 include 进 `editor_document_types.h` 时不会形成 framework 内部环。
+>
+> **占位不可误用**（P1 修订）：本 PR 的 `EditorDocumentId` 占位**不能**提供临时 equality / hash / constructor / 字段访问。
+> 只允许前向声明或最小空 struct。PR 6c 一次性落地 exactly-one identity invariant（§3.0）时才填完整定义 + operator==。
+> 若本 PR 提供临时 equality，PR 6c 改 invariant 时会破坏 ABI / 语义，返工。
 
 依赖方向：`duct_editor_documents -> duct_editor_framework`（单向，无反向）。
 

@@ -101,9 +101,20 @@ Built-in default layout
 ```cpp
 namespace duct::editor_framework {
 
+// Session-independent project scope（P0 修订：不依赖 EditorProjectSession* 前向声明）。
+// LayoutManager 需要的字段全部在此 value struct 里，实现可直接访问，无需 PR 6c 真实类型。
+// PR 6c 合入后由 EditorProjectSession 适配成此 desc（见 §4.1 接线）。
+struct EditorLayoutProjectScope {
+    core::ProjectId projectId = core::ProjectId::Null();
+    std::filesystem::path projectRoot;
+    std::filesystem::path projectRecommendedLayoutPath;  // <ProjectRoot>/.duct/editor/default_layout.ini
+    std::filesystem::path userProjectLayoutPath;         // <UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini
+};
+
 struct EditorLayoutLoadDesc {
-    const EditorProjectSession* session = nullptr;  // 有项目时读 project-recommended / user project；无项目读 global
-    bool forceBuiltInDefault = false;               // reset 时 true
+    std::optional<EditorLayoutProjectScope> projectScope;  // 有项目时填；无项目用 nullopt
+    std::filesystem::path globalUserLayoutPath;            // <UserConfig>/Duct/Editor/layout.ini
+    bool forceBuiltInDefault = false;                      // reset 时 true
 };
 
 struct EditorLayoutLoadReport {
@@ -113,9 +124,10 @@ struct EditorLayoutLoadReport {
     bool recovered = false;                         // 若尝试了降级恢复
 };
 
-// Save 的目标路径由 session + 意图决定；LayoutManager 据 session 推导写到哪一层（§2.1）。
+// Save 的目标路径由 scope + target 决定。
 struct EditorLayoutSaveDesc {
-    const EditorProjectSession* session = nullptr;  // 有项目时写到 user project layout；无项目写 global
+    std::optional<EditorLayoutProjectScope> projectScope;
+    std::filesystem::path globalUserLayoutPath;
     enum class Target { UserProject, GlobalUser } target = Target::UserProject;
 };
 
@@ -142,11 +154,11 @@ public:
 
 > 归属：`duct_editor_framework`（与 registry / command stack 同层）。
 >
-> `EditorProjectSession` 在 **PR 6c** 定义，本 PR 在 §25 序列里早于 PR 6c。
-> `EditorLayoutLoadDesc` / `EditorLayoutSaveDesc` 用 `const EditorProjectSession*`（前向声明即可编译）；
-> PR 6c 未合入时 session 恒为 nullptr，LayoutManager 退化为只走 global user / built-in default
-> （独立可用，不阻塞本 PR build/test）。PR 6c 合入后由 editor_app 接线传入真实 session。
-> 同 PR 4↔PR 5b 的 nullptr-slot 模式。
+> **P0 修订**：`EditorLayoutLoadDesc` / `EditorLayoutSaveDesc` 用 session-independent `EditorLayoutProjectScope`
+> value struct（不依赖 `EditorProjectSession*` 前向声明）。LayoutManager 实现可直接访问 scope 字段，
+> 无需 PR 6c 真实类型。PR 6c 未合入时 `projectScope = nullopt`，LayoutManager 退化为只走 global user / built-in default
+> （独立可用，不阻塞本 PR build/test）。PR 6c 合入后由 `EditorProjectSession` 适配成 `EditorLayoutProjectScope`
+> 传给 LayoutManager（editor_app 接线，见 §4.1）。
 >
 > **default_layout.ini 内容所有权**（P2 修订）：`BuildDefaultLayoutIni()` 是唯一内容源。
 > PR 6b `CreateProjectFromTemplate` **依赖 PR 5b** 并调 `WriteProjectRecommendedDefaultLayout(projectRoot)`，
@@ -235,14 +247,13 @@ DockBuilder 用 PR 5 / PR 8.3 的稳定 ImGui Label（`###stable_id`）split int
 ## 7. 测试要求（plan §19.1 / §19.2）
 
 > 测试 target：新增 `duct_test_editor_layout`。
-> **EditorProjectSession 在 PR 6c 定义**，本 PR 测试不依赖 PR 6c。project-priority 测试用
-> **test-local fake session**（仅含 LayoutManager 需要的 `ProjectId` + `projectRoot` + user paths 字段，
-> 或直接用 `EditorLayoutLoadDesc{ session=nullptr, ... }` + 手工指定路径）。
-> 不引入 PR 6c 的真实 `EditorProjectSession` 依赖。
+> **EditorProjectSession 在 PR 6c 定义**，本 PR 测试不依赖 PR 6c。project-priority 测试直接构造
+> `EditorLayoutProjectScope` value（含 `ProjectId` + `projectRoot` + layout paths），不引入 PR 6c 真实类型。
+> 无项目测试用 `projectScope = nullopt`。
 
 ```text
 duct_test_editor_layout（新增）：
-  Load 优先级（用 fake session 或 nullptr + 手工路径）
+  Load 优先级（直接构造 EditorLayoutProjectScope value，不依赖 PR 6c）
     存在 user project layout -> 加载它（Source=UserProject）
     无 user project、存在 project-recommended -> 加载它（Source=ProjectRecommended）
     无 project-recommended、存在 global user -> 加载它（Source=GlobalUser）

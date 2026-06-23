@@ -55,20 +55,24 @@
 - 被改文件清单（新增模块 + CMake + 测试）。
 - 声明：theme 是 data-driven token 表，不是 hardcode switch；源 token 与运行时 token 两层分离。
 - §5 验收清单逐条勾选。
-- `ApplyEditorTheme` 失败路径确认返回 `Err`。
+- `ResolveThemeTokens` 在 resolver Err 时返回 `Err` 确认；`ApplyThemeToImGuiStyle` 成功路径确认。
 
 ---
 
-## 2. 新模块结构
+## 2. 新模块结构（P0 修订：三段式 API 统一到 public header，无旧 API 残留）
 
 ```text
 engine/ui/imgui_theme/
   CMakeLists.txt
-  imgui_theme.h              （公共 API：ApplyEditorTheme, EditorThemeDesc, EditorThemeId）
+  imgui_theme.h              （公共 API：MakeThemeSource, ResolveThemeTokens, ApplyThemeToImGuiStyle,
+                              EditorThemeId, EditorThemeSourceTokens, EditorThemeRuntimeTokens,
+                              IEditorFontResolver, EditorFontSpec, EditorFontBinding,
+                              EditorThemeRuntimeStore, Color/Spacing 访问器）
   imgui_theme.cpp
-  imgui_theme_tokens.h       （EditorThemeSourceTokens, EditorThemeRuntimeTokens, role 枚举, 访问器, IEditorFontResolver）
-  imgui_theme_colors.h       （EditorColorRole 枚举 + kEditorColorRoleCount）
-  imgui_theme_internal.h     （ResolveThemeTokens, MakeDuctIndustrialGraphiteSource —— 内部头）
+  imgui_theme_tokens.h       （EditorColorRole / EditorSpacingRole / EditorFontRole / EditorIconRole 枚举
+                              + kEditor<Role>Count 哨兵 + EditorThemeSourceTokens / EditorThemeRuntimeTokens 定义）
+  imgui_theme_colors.h       （EditorColorRole 枚举 + kEditorColorRoleCount —— 若 tokens.h 已含可合并）
+  imgui_theme_internal.h     （MakeDuctIndustrialGraphiteSource 内部工厂实现细节，若需）
 ```
 
 命名空间：`duct::imgui_theme`
@@ -80,7 +84,8 @@ CMake：`duct_imgui_theme` depends `duct_core`, `imgui`。
 ## 3. Token 数据模型（plan §6.5.1，data-driven，非 hardcode switch）
 
 > 工业 theming 是数据驱动的 token 集（可序列化、可换肤、未来可加用户主题），不是 `.cpp` 里写死的 `switch(role)`。
-> `ApplyEditorTheme` 职责：取源 token → 解析成运行时 token → 写 `ImGuiStyle` / 注册 theme runtime 供 grid/gizmo 读取。
+> 三段式 API 职责：`MakeThemeSource`（取源 token）→ `ResolveThemeTokens`（解析运行时 token）→
+> `ApplyThemeToImGuiStyle`（写 `ImGuiStyle` + 存入 `EditorThemeRuntimeStore` 供 grid/gizmo 读取）。
 > 内置主题只是填一张源 token 表的工厂函数。
 
 ### 3.1 两层 token（必须分开）
@@ -195,12 +200,33 @@ enum class EditorThemeId {
     -> Result<EditorThemeRuntimeTokens>;
 
 // (3) 写 ImGuiStyle + 注册 theme runtime：吃已解析的运行时 token，写 ImGuiStyle colors/spacing，
-//     并把 runtime token 存入 theme runtime（供 grid/gizmo 经 Color(t,role)/Spacing(t,role) 读取）。
+//     并把 runtime token 存入 EditorThemeRuntimeStore（供 grid/gizmo 经 Color/Spacing 读取）。
 //     需当前线程有 live ImGui context（调 ImGui::GetStyle()）。runtime token 不持久化。
 [[nodiscard]] auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<void>;
 
+// Theme runtime store：owning 当前运行时 token。PR 4 EditorHost owns 一个实例；
+// PR 8 grid / PR 9 gizmo 通过 borrowed service 读取当前 token（Color/Spacing 访问器）。
+// ApplyThemeToImGuiStyle 内部把 tokens 写入 store；grid/gizmo 从 store Current() 读取。
+class EditorThemeRuntimeStore {
+public:
+    // 写入运行时 token（由 ApplyThemeToImGuiStyle 内部调，也可直接调用于测试）。
+    [[nodiscard]] auto Apply(const EditorThemeRuntimeTokens& tokens) -> Result<void>;
+    // 读取当前 token（nullptr = 尚未 apply）。borrowed，不 transfer ownership。
+    [[nodiscard]] auto Current() const noexcept -> const EditorThemeRuntimeTokens*;
+};
+
+// 查表访问器：从 store 读取当前 token 后查 role。store 为空时返回默认值（不崩，但应 diagnostic）。
+[[nodiscard]] auto Color(const EditorThemeRuntimeStore& store, EditorColorRole role) -> math::float4;
+[[nodiscard]] auto Spacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role) -> float;
+
 } // namespace duct::imgui_theme
 ```
+
+> **Theme runtime owner**（P0 修订）：`EditorThemeRuntimeStore` 是运行时 token 的唯一 owner。
+> PR 4 `EditorHost` owns 一个 `EditorThemeRuntimeStore` 实例（`EditorServices.theme` 指向它）。
+> `ApplyThemeToImGuiStyle` 内部把 tokens 写入 store。PR 8 grid / PR 9 gizmo 通过 `EditorServices.theme`
+> borrowed 指针 + `Color(store, role)` / `Spacing(store, role)` 读取颜色，**不自己存 token 副本**。
+> store 生命周期 = EditorHost 生命周期；EditorHost shutdown 时 store 析构（runtime token 含 ImFont* 随 context 失效）。
 
 > 调用顺序由 PR 4 EditorHost 初始化钉死（见 PR 4 §6 生命周期）：
 > `Create ImGui context → Configure fonts/icon ranges → Build font atlas（resolver 可用）→
@@ -312,7 +338,7 @@ duct_test_imgui_theme（新增）：
    `MakeDuctIndustrialGraphiteSource` 是填一张表，不是散落的 `case EditorColorRole::WindowBg: return {0.1f,...};`。
 2. **不许把源 token 和运行时 token 混成一个结构。** 源 token 可序列化（纯数据），运行时 token 含 `ImFont*`
    （绑定 ImGui context 生命周期）。混并后声称"POD 可序列化"自相矛盾。
-3. **不许让 `ApplyEditorTheme` 静默 fallback。** font 解析失败 / resolver 缺失必须返回 `Err`，
+3. **不许让 `ApplyThemeToImGuiStyle` / `ResolveThemeTokens` 静默 fallback。** font 解析失败 / resolver 缺失必须返回 `Err`，
    不能偷偷用 ImGui 默认 style 继续。
 4. **不许让 panel 自己写颜色常量。** 所有颜色 / spacing 走 `Color(t, role)` / `Spacing(t, role)` 查表。
    panel 散写独立调色板是 §22.3 风险。
@@ -328,4 +354,4 @@ duct_test_imgui_theme（新增）：
 3. 查表访问器可用，grid/gizmo 后续可读。
 4. apply 失败返回 `Err`。
 5. §8 验收清单全绿。
-6. 后续提示：PR 4 在 EditorHost 初始化顺序里调 `ApplyEditorTheme`（plan §6.9）；PR 8 grid / PR 9 gizmo 通过运行时 token 读颜色。
+6. 后续提示：PR 4 在 EditorHost 初始化顺序里调三段式 theme API（plan §6.9）；PR 8 grid / PR 9 gizmo 通过 `EditorThemeRuntimeStore` borrowed service 读颜色。

@@ -238,11 +238,12 @@ namespace duct::editor_framework {
 
 // 每帧输入描述：由 editor_app / EditorHost 每帧构造，传入 EditorInputSystem。
 struct EditorInputFrameDesc {
-    const platform::Input& input;                   // PR 7a PI-1/PI-2 查询源
+    const platform::Input& input;                   // PR 7a PI-1/PI-2/PI-3 + 鼠标边沿查询源
     std::span<const EditorInputContext> activeContexts;  // 高 -> 低 priority 顺序
     bool viewportHovered = false;                   // mouse 是否在 ViewportPanel rect 内
     bool imguiWantsTextInput = false;               // ImGui io.WantCaptureKeyboard
-    bool isKeyRepeat = false;                       // 本帧 keydown 是否 SDL repeat event
+    // 注：无 frame-global isKeyRepeat（P0 修订）——repeat 抑制由 ResolveFrame 基于
+    // platform::Input::WasKeyPressed 的边沿语义处理（见下方规则），不依赖 per-frame flag。
 };
 
 // 单个 action 的帧状态。Trigger 看 pressed；Continuous 看 held；Axis 看 axisValue + 非零判定。
@@ -262,11 +263,14 @@ public:
     // 每帧调用：从 platform::Input + active context stack 解析全部 action 的帧状态。
     // 规则（plan §12.6 落地）：
     //   - 按 activeContexts 顺序（高->低）解析，高优先级 context 命中的 chord 不下沉到低优先级。
-    //   - Trigger action：chord 的 trigger 源本帧 pressed 且非 repeat -> pressed=true；repeat 不重触（§12.6）。
-    //   - Continuous action：chord 的所有 heldMouseButton / modifiers / trigger key 当前全 held -> held=true。
-    //     released=前帧 held 且本帧任一前置松开。
-    //   - Axis action：chord 的 axis 源本帧有非零增量 -> axisValue=增量；否则 axisValue=0（pressed=false）。
-    //   - imguiWantsTextInput 时：非 TextEditing context 的 action 全部抑制（§12.6 文本输入捕获时阻止全局快捷键）。
+    //   - Trigger action（Key trigger）：pressed = input.WasKeyPressed(key)（边沿）。
+    //     repeat 抑制：WasKeyPressed 只在 key 从 up->down 的那一帧返回 true，SDL repeat event
+    //     不产生新的 down 边沿（Input 内部已处理），故 Trigger 自然不重复触发（§12.6），无需 frame-global isKeyRepeat。
+    //   - Trigger action（MouseButton trigger）：pressed = input.WasMouseButtonPressed(button)（PR 7a PI-2 新增边沿）。
+    //   - Continuous action：held = chord 的所有 heldMouseButton / modifiers / trigger key 当前全 held
+    //     （input.IsMouseButtonDown / IsKeyDown / IsCtrlDown 等）。released = 前帧 held 且本帧任一前置松开。
+    //   - Axis action：chord 的 axis 源本帧有非零增量（input.GetMouseWheelDelta）-> axisValue=增量；否则 0（pressed=false）。
+    //   - imguiWantsTextInput 时：非 TextEditing context 的 action 全部抑制（§12.6）。
     //   - requiresMouseInsideViewport 的 chord：viewportHovered=false 时该 chord 不触发。
     [[nodiscard]] auto ResolveFrame(const EditorInputFrameDesc& desc)
         -> Result<std::vector<EditorActionState>>;

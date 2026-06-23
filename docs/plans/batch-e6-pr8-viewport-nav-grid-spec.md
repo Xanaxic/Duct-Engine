@@ -124,7 +124,13 @@ struct EditorViewportCameraTuning {
 }
 ```
 
-**Reader/Writer API**（归属 `duct_editor_framework` 或 editor settings 子模块）：
+**Reader/Writer API**（P1 修订：固定 owner，不写"或"）：
+
+```text
+Owner: duct_editor_framework（editor_settings 子目录 / namespace，不新建独立 target）。
+Public API: LoadEditorSettings / SaveEditorSettingsAtomic。
+Persistence scope: global user only in E6（不做 per-project camera tuning）。
+```
 
 ```cpp
 [[nodiscard]] auto LoadEditorSettings(const std::filesystem::path& path)

@@ -98,6 +98,19 @@ public:
     virtual auto Draw(EditorPanelContext& ctx) -> Result<void> = 0;
 };
 
+// PR 5 注册 stub panel 的通用占位实例：Draw 显示 "Planned — not implemented in E6" + future owner target。
+// PR 10a 复用这些已注册的稳定名，只丰富 Draw 内容 / metadata（不重复注册——重复 stableName 返回 Err）。
+// 这避免 PR 5 与 PR 10a 对 stub 注册责任的冲突（P0 修订）。
+class PlannedStubPanel final : public IEditorPanel {
+public:
+    explicit PlannedStubPanel(EditorPanelDesc desc, std::string_view futureOwnerTarget);
+    auto Desc() const noexcept -> const EditorPanelDesc& override;
+    auto Draw(EditorPanelContext& ctx) -> Result<void> override;  // PR 5: 最小占位；PR 10a: 丰富内容
+private:
+    EditorPanelDesc desc_;
+    std::string futureOwnerTarget_;  // 拷贝进 panel-owned storage
+};
+
 class EditorPanelRegistry {
 public:
     // 注册返回进程内 handle；stableName 重复注册返回 Err，不静默覆盖。
@@ -208,10 +221,10 @@ duct.inspector
 duct.project
 duct.console
 duct.status_bar
-duct.content_browser_stub   （PR 10 填内容）
-duct.profiler_stub          （PR 10）
-duct.graph_stub             （PR 10）
-duct.sequencer_stub         （PR 10）
+duct.content_browser_stub   （PR 5 注册 PlannedStubPanel；PR 10a 丰富 Draw 内容）
+duct.profiler_stub          （PR 5 注册；PR 10a 丰富）
+duct.graph_stub             （PR 5 注册；PR 10a 丰富）
+duct.sequencer_stub         （PR 5 注册；PR 10a 丰富）
 ```
 
 本 PR 注册全部稳定名；stub panels 用占位 `IEditorPanel`（Draw 显示 "planned"），内容由 PR 10 填。

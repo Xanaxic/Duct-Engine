@@ -139,7 +139,8 @@ Dear ImGui      -> duct_imgui_backend（已集成）；其它 editor 模块按�
 FreeType        -> duct_imgui_backend（font atlas）
 ImGuizmo        -> duct_editor_widgets implementation only（PR 9）
 ImViewGizmo     -> duct_editor_widgets implementation only（PR 9）
-Icon font       -> duct_imgui_theme / imgui font atlas（PR 3）
+Icon font       -> future duct_imgui_theme + imgui_backend font atlas wiring（post-E6）；
+                   PR 3 only defines EditorIconRole seam; no runtime font include / atlas build.
 ```
 
 ---

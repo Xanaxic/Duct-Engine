@@ -85,11 +85,14 @@ public:
 
 ---
 
-## 3. PI-2 修饰键查询（plan §12.0）
+## 3. PI-2 修饰键查询 + 鼠标 button 边沿查询（plan §12.0，P0 修订：补鼠标边沿）
 
 ### 3.1 现状缺口
 
 `event.h:44` `KeyData.mods` 带 SDL modifier bitmask，但 `Input` 没有修饰键查询接口。
+且 `Input` 已有 `IsKeyDown` / `WasKeyPressed` / `WasKeyReleased`（键盘有边沿），但鼠标只有 `IsMouseButtonDown`，
+**没有** `WasMouseButtonPressed` / `WasMouseButtonReleased`。PR 7b `EditorActionState` 要输出 pressed/released，
+`InputChord` 支持 `MouseButton` trigger（RMB trigger、gizmo capture、tool activation），鼠标边沿缺数据源。
 
 ### 3.2 动作
 
@@ -103,6 +106,11 @@ public:
     [[nodiscard]] auto IsShiftDown() const noexcept -> bool;
     [[nodiscard]] auto IsAltDown() const noexcept -> bool;
     // [[nodiscard]] auto IsCmdDown() const noexcept -> bool;  // macOS super，Windows/Linux 按需
+
+    // 新增：鼠标 button 边沿查询（与键盘 WasKeyPressed/WasKeyReleased 同构）。
+    // BeginFrame 记录上一帧 button 状态，ApplyEvent 更新当前状态，Was* 查帧间边沿。
+    [[nodiscard]] auto WasMouseButtonPressed(MouseButton button) const noexcept -> bool;
+    [[nodiscard]] auto WasMouseButtonReleased(MouseButton button) const noexcept -> bool;
     // ...
 };
 
@@ -110,6 +118,7 @@ public:
 ```
 
 editor 层据此构造 `EditorModifierMask`（Ctrl/Alt/Shift 是否按住），boost（Shift held）依赖它。
+鼠标边沿供 PR 7b `EditorActionState.pressed/released` 的 MouseButton trigger 用。
 
 ### 3.3 EditorModifierMask 定义（本 PR 落地，InputChord 依赖它）
 

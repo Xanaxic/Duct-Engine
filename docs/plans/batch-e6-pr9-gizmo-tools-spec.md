@@ -226,20 +226,27 @@ Begin(document, desc):
   不动 ECS。
 
 Preview(mutation):
-  要求 active。mutation.Apply() 写入预览值到 ECS + mark dirty。
-  下一帧 Preview 前或 Cancel 前，由 mutation.Revert() 回滚上一帧预览（或由调用方保证 preview 幂等）。
+  要求 active。
+  若有 last preview mutation：先 last.Revert() 回滚上一帧预览（EditorTransaction owns last preview，自动回滚）。
+  mutation.Apply() 写入预览值到 ECS + mark dirty。
+  记录 last preview mutation = &mutation。
   不 push command。
+  单一机制：EditorTransaction owns last preview mutation，每次 Preview 前自动 Revert 上一次。
+  **不**留"或由调用方保证 preview 幂等"灰区——执行者不需猜。
 
 Commit(command):
-  要求 active。Execute(command, document.CommandContext()):
-    push command 到 document.CommandStack()；调 command.Apply(ctx)。
-  对绝对值命令：Apply 与 preview 末态一致（幂等）。对增量命令：执行者须保证 preview 末态 == Apply 结果，
-    否则 commit 会双倍增量——E6 的 SetTransformCommand 是绝对值，无此问题。
+  要求 active。若有 last preview mutation：先 last.Revert() 回滚 preview（恢复到 before）。
+  Execute(command, document.CommandContext()):
+    push command 到 document.CommandStack()；调 command.Apply(ctx)（设 after）。
+  对绝对值命令：Revert 后 Apply(after) == preview 末态，幂等无副作用。
+  对增量命令：执行者须保证 command.Apply 结果 == preview 末态，否则 commit 会双倍增量——
+    E6 的 SetTransformCommand 是绝对值，无此问题。
   dirty/savepoint：Execute 后 document 标 dirty（command stack 在 savepoint 之后）。
-  退出 active。
+  清除 last preview mutation；退出 active。
 
 Cancel():
-  要求 active。mutation.Revert() 回滚 preview；不 push command；退出 active。
+  要求 active。若有 last preview mutation：last.Revert() 回滚 preview；清除 last。
+  不 push command；退出 active。
 
 Document close 时若有 active transaction：EditorHost/Document 必须调 Cancel（§11.5）。
 Dirty preflight 失败时不得修改 ECS 值（Preview/Commit 前检查）。

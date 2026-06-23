@@ -24,7 +24,7 @@
 - `EditorRenderPath` 保留：`ScenePreviewRenderPath`、`ImGuiBackend`、viewport texture registration、`EditorHost` ownership。
 - 实现 `EditorServices` borrowed-services 模式（每帧传入，避免全局单例）。
 - 实现 `EditorHost` 生命周期：`Initialize` / `BeginEditorFrame` / `Draw` / `EndEditorFrame` / `HandleEvent` / `Shutdown`。
-- 在初始化顺序里调 `ApplyEditorTheme`（依赖 PR 3）。
+- 在初始化顺序里调 PR 3 三段式 theme API（`MakeThemeSource → ResolveThemeTokens → ApplyThemeToImGuiStyle`，依赖 PR 3）。
 - editor 行为等价：DockSpace、Viewport、Hierarchy、Inspector 写回、Undo/Redo、project 默认场景加载/保存全部不回归。
 
 ### 0.2 范围外
@@ -177,6 +177,24 @@ struct EditorServices {
 
 每帧传入 borrowed services。本 PR 只填 `theme / reflection / editContext`，其余 nullptr（后续 PR 填）。
 
+### 5.1 服务分类与 nullptr 规则（P1 修订：细化"nullptr 调用报错"避免 PR4 在后续 PR 前无法通过）
+
+```text
+Required in PR 4（本 PR 必须填，nullptr = 初始化失败）：
+  theme / reflection / editContext
+
+Optional future slot（本 PR 为 nullptr，后续 PR 填）：
+  layout（PR 5b）/ panels（PR 5）/ menus（PR 5）/ commands（PR 5）/
+  input（PR 7b）/ tools（PR 8/9）/ documents（PR 6c）/ projectSession（PR 6c）
+
+Unavailable service access（optional slot 为 nullptr 时被调用）：
+  返回 Result Err + service name（显式报错，不静默跳过）。
+
+Feature draw path（panel/tool 需要某 service 时）：
+  先检查 capability（slot != nullptr）再调；nullptr 时走降级路径（如 stub panel 不依赖 documents）。
+  这让 PR 4 在 PR 5/5b/6c/7b 合入前独立 build/test：optional slot nullptr 时 feature 降级，不崩。
+```
+
 ---
 
 ## 6. 生命周期（plan §7.5）
@@ -190,7 +208,7 @@ EditorRenderPath::Create
 
 First Tick
   initialize ImGuiBackend
-  apply theme（PR 3 ApplyEditorTheme）
+  apply theme（PR 3 三段式：MakeThemeSource → ResolveThemeTokens → ApplyThemeToImGuiStyle）
   begin ImGui frame
   EditorHost BeginFrame
   EditorHost Draw
@@ -259,7 +277,7 @@ EditorRenderPath 不继续扩展成 feature container。
 - [ ] `EditorRenderPath` 明显瘦身，不再直接持有上述 editor 服务。
 - [ ] `EditorServices` borrowed 模式已实现，每帧传入，无全局单例。
 - [ ] `EditorHost` 生命周期六阶段已实现（Initialize / BeginFrame / Draw / EndFrame / HandleEvent / Shutdown）。
-- [ ] 初始化顺序里调 `ApplyEditorTheme`（依赖 PR 3）。
+- [ ] 初始化顺序里调 PR 3 三段式 theme API（`MakeThemeSource → ResolveThemeTokens → ApplyThemeToImGuiStyle`）。
 - [ ] 无缓存失效 `EngineContext` pointer（不存 borrowed pointer 跨帧）。
 - [ ] editor 行为等价：DockSpace / Viewport / Hierarchy / Inspector 写回 / Undo/Redo / project 默认场景加载+保存 / 无项目 Save 显式失败。
 - [ ] 初始化失败返回 `Err`，不静默继续。

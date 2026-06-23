@@ -20,13 +20,10 @@
 ### 0.1 范围内
 
 - 4 个 stub panel：Content Browser / Profiler / Graph Editor / Sequencer。
-- 每个 stub panel 注册稳定名（PR 5 registry）+ 实现占位 `IEditorPanel::Draw`（显示 planned 信息）。
+- **复用 PR 5 已注册的稳定名**（PR 5 注册 `PlannedStubPanel` 实例 + 稳定名；本 PR 只丰富 Draw 内容 / metadata，不重复注册 stableName——重复注册会返回 Err）。
 - 每个 stub 显示：panel name / module status / future owner target / required future dependencies。
 - stub 可通过 menu 显示/隐藏。
-- 架构文档更新（新增模块 front-matter：`duct_imgui_theme` / `duct_editor_tools` / `duct_editor_project` / `duct_editor_documents`）。
-- `archmap check` + `archmap generate` + `archmap check --generated` 全绿。
-- `CODEBASE_REALITY.md` 更新，反映 E6 新增模块与能力。
-- E6 完成标准（plan §24）逐条核实并记录差距（若有）。
+- 新增测试覆盖 stub panel Draw 内容 + menu 显示/隐藏。
 
 ### 0.2 范围外
 
@@ -43,21 +40,15 @@
 
 ### 1.1 必读
 
-1. `AGENTS.md` —— Non-Negotiable Rules 第 6 条（文档更新）、Architecture Doc Changes（archmap 流程）、Code Conventions。
-2. `docs/README.md` —— 文档治理决策树（stub panel 文档落点 / archmap 触发规则）。
-3. `docs/architecture/CODEBASE_REALITY.md` —— 当前真实/计划边界（本 PR 要更新它）。
-4. `docs/plans/batch-e6-editor-platform-foundation-plan.md` §16（E6.9 全文）、§24（E6 完成标准）、
-   §26（E6 后路线：E7–E16）、§25 PR 10 gate。
-5. PR 5 的 `EditorPanelRegistry`（stub panels 注册稳定名）。
-6. `tools/archmap/` 用法（`archmap check` / `archmap generate` / `archmap check --generated` / `pytest tools/archmap/tests`）。
+1. `AGENTS.md` —— Non-Negotiable Rules、Code Conventions。
+2. `docs/plans/batch-e6-editor-platform-foundation-plan.md` §16（E6.9 全文）、§26（E6 后路线）、§25 PR 10a。
+3. PR 5 的 `EditorPanelRegistry` + `PlannedStubPanel` 实例（本 PR 复用 PR 5 已注册的稳定名，不重复注册）。
 
 ### 1.2 完成后报告
 
-- 被改文件清单（stub panel 占位 + 文档更新 + archmap 生成物）。
-- 声明：所有 stub panel 标 planned，不宣称功能完成。
-- E6 完成标准（§24）逐条核实结果（全绿 / 差距列表）。
-- `archmap check` + `generate` + `check --generated` 全绿输出。
-- `CODEBASE_REALITY.md` 更新 diff 摘要。
+- 被改文件清单（stub panel Draw 内容丰富 + 测试）。
+- 声明：所有 stub panel 标 planned，不宣称功能完成；未重复注册稳定名（复用 PR 5）。
+- 声明：未碰 archmap / CODEBASE_REALITY（那是 PR 10b 职责）。
 
 ---
 
@@ -113,7 +104,8 @@ duct_editor_blueprint      -> Blueprint Editor（E12）
 
 ## 4. 验收清单（plan §25 PR 10a gate）
 
-- [ ] 4 个 stub panel（Content Browser / Profiler / Graph / Sequencer）已注册稳定名 + 占位 Draw 显示 planned 信息。
+- [ ] 4 个 stub panel（Content Browser / Profiler / Graph / Sequencer）占位 Draw 显示 planned 信息。
+- [ ] **复用 PR 5 已注册的稳定名**（不重复注册——重复 stableName 会返回 Err）；本 PR 只丰富 Draw 内容 / metadata。
 - [ ] 每个 stub 显示 panel name / module status / future owner target / required future dependencies。
 - [ ] stub 可通过 menu 显示/隐藏。
 - [ ] stub 不宣称功能完成（Draw 含 "Planned" 字样）。
