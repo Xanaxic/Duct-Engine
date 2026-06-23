@@ -181,7 +181,11 @@ E6 只做 draw-only seam（显示朝向，不接点击交互）
 
 ## 4. Transaction + SetTransformCommand（plan §11.2–§11.4）
 
-### 4.1 EditorTransaction
+### 4.1 EditorTransaction（document-scoped，P1 修订）
+
+> P1 修订：原 `Begin(desc)` / `Commit(command)` 没有接收 `IEditorDocument&` / `EditorCommandStack&` /
+> `IEditorCommandContext&`，无法定义 undo 的真实落点。执行者会猜出"preview 已改 ECS，commit 只 push 不 apply"
+> 或"commit 每次 re-apply"两种不一致状态。现钉死 transaction 是 **document-scoped**：
 
 ```cpp
 // 事务描述：Begin 时传入，仅作 label（undo 栈显示 / diagnostic 用）。
@@ -200,12 +204,45 @@ public:
 
 class EditorTransaction {
 public:
-    [[nodiscard]] auto Begin(EditorTransactionDesc desc) -> Result<void>;
+    // document-scoped：Begin 绑定到具体 document，后续 Commit 把 command 推进该 document 的 command stack。
+    [[nodiscard]] auto Begin(IEditorDocument& document, EditorTransactionDesc desc) -> Result<void>;
     [[nodiscard]] auto Preview(IEditorPreviewMutation& mutation) -> Result<void>;
+    // Commit：内部执行 document.CommandStack().Execute(command, document.CommandContext())。
+    //   Execute = push command 到栈 + 调 command.Apply(ctx)。
+    //   对绝对值命令（如 SetTransformCommand 设 after）：preview 已把 ECS 设到 after，
+    //   commit 的 Apply 再设一次 after —— 幂等，无副作用；undo 时 Revert 回 before。
+    //   故 commit 不需要"skip apply because preview already applied"特殊路径，保持 Apply/Revert 对称。
     [[nodiscard]] auto Commit(std::unique_ptr<IEditorCommand> command) -> Result<void>;
-    [[nodiscard]] auto Cancel() -> Result<void>;
+    [[nodiscard]] auto Cancel() -> Result<void>;               // 回滚 preview，不 push command
     [[nodiscard]] bool IsActive() const noexcept;
 };
+```
+
+#### 4.1.1 状态语义（必须钉死，否则 preview/commit 错乱）
+
+```text
+Begin(document, desc):
+  记录 document_ = &document；标记 active。
+  不动 ECS。
+
+Preview(mutation):
+  要求 active。mutation.Apply() 写入预览值到 ECS + mark dirty。
+  下一帧 Preview 前或 Cancel 前，由 mutation.Revert() 回滚上一帧预览（或由调用方保证 preview 幂等）。
+  不 push command。
+
+Commit(command):
+  要求 active。Execute(command, document.CommandContext()):
+    push command 到 document.CommandStack()；调 command.Apply(ctx)。
+  对绝对值命令：Apply 与 preview 末态一致（幂等）。对增量命令：执行者须保证 preview 末态 == Apply 结果，
+    否则 commit 会双倍增量——E6 的 SetTransformCommand 是绝对值，无此问题。
+  dirty/savepoint：Execute 后 document 标 dirty（command stack 在 savepoint 之后）。
+  退出 active。
+
+Cancel():
+  要求 active。mutation.Revert() 回滚 preview；不 push command；退出 active。
+
+Document close 时若有 active transaction：EditorHost/Document 必须调 Cancel（§11.5）。
+Dirty preflight 失败时不得修改 ECS 值（Preview/Commit 前检查）。
 ```
 
 ### 4.2 SetTransformCommand（plan §11.3）
@@ -233,27 +270,28 @@ private:
 };
 ```
 
-### 4.3 Gizmo Transaction 流程（plan §11.4）
+### 4.3 Gizmo Transaction 流程（plan §11.4，document-scoped）
 
 ```text
 Gizmo begin
   resolve primary selected SceneEntityId
   snapshot Transform before
-  BeginTransaction("Transform Entity")
+  Begin(activeSceneDocument, "Transform Entity")   // 绑定到 active document
 
 Gizmo drag
-  preview Transform write
-  mark Transform dirty
+  preview mutation 写 Transform 到 ECS + mark dirty
   viewport redraw
 
 Gizmo end
   snapshot Transform after
-  Commit(SetTransformCommand(before, after))
+  Commit(SetTransformCommand(entityId, before, after))
+    -> activeSceneDocument.CommandStack().Execute(cmd, activeSceneDocument.CommandContext())
+    -> push + Apply(after)（幂等，preview 已设 after）
+    -> document dirty
 
 Gizmo cancel
-  restore Transform before
-  mark Transform dirty
-  Cancel transaction
+  preview mutation.Revert() 回滚到 before + mark dirty
+  Cancel()（不 push command）
 ```
 
 ### 4.4 Transaction 规则（plan §11.5）
@@ -311,7 +349,9 @@ duct_editor_tools
 - [ ] `TranslateTool` / `RotateTool` / `ScaleTool` 已实现，用 `EditorGizmo`。
 - [ ] `EditorToolManager` 最小版落地（注册/激活/当前 tool）。
 - [ ] W/E/R/Q tool 切换工作（消费 PR 7b tool action）。
-- [ ] `EditorTransaction` 已实现（Begin/Preview/Commit/Cancel）。
+- [ ] `EditorTransaction` 已实现，**document-scoped**：`Begin(IEditorDocument&, desc)` 绑定 document，`Commit(command)` 内部调 `document.CommandStack().Execute(cmd, document.CommandContext())`。
+- [ ] Commit 对绝对值命令幂等（preview 末态 == Apply 结果），无双倍增量。
+- [ ] Cancel 回滚 preview、不 push command；document close 时 active transaction 被 Cancel。
 - [ ] `SetTransformCommand` 已实现（吃 `IEditorCommandContext&`，向下转型 `SceneCommandContext`，用 `SceneEntityId` 寻址）。
 - [ ] gizmo 拖拽生成一次 undo command（不是每帧一个）。
 - [ ] undo/redo 能恢复 gizmo transform。

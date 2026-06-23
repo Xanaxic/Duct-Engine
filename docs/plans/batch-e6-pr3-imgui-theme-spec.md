@@ -21,7 +21,10 @@
 - 实现 `MakeDuctIndustrialGraphiteSource()`（内置主题源 token 工厂，纯数据）。
 - 实现 `IEditorFontResolver` 接口（由 imgui_backend / font atlas owner 实现）。
 - 实现 `ResolveThemeTokens(src, fonts, dpiScale) -> Result<RuntimeTokens>`。
-- 实现 `ApplyEditorTheme(desc) -> Result<void>`（取源 token → 解析运行时 token → 写 `ImGuiStyle` + 注册 theme runtime）。
+- 实现 `ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens&) -> Result<void>`（写 `ImGuiStyle` + 注册 theme runtime 供 grid/gizmo 读）。
+- **公共 API 是三段式**（见 §4）：`MakeSource → ResolveTokens → ApplyToStyle`。
+  不提供单参 `ApplyEditorTheme(desc)` 便捷函数——它无法 honor"必须显式传 resolver"
+  （source + dpiScale 单独造不出 ImFont*），会逼出隐藏全局或静默 fallback。
 - 查表访问器 `Color(t, role)` / `Spacing(t, role)`。
 - 新增测试 `duct_test_imgui_theme`。
 
@@ -165,7 +168,12 @@ public:
 
 ---
 
-## 4. 公共 API
+## 4. 公共 API（三段式，显式 resolver）
+
+> P1 修订：原 `ApplyEditorTheme(const EditorThemeDesc&)` 单参便捷 API 删除。
+> 它无法显式传 `IEditorFontResolver`，与 §3.5"必须显式传 resolver"自相矛盾，
+> 会逼执行者发明全局 font resolver 或静默 fallback（违反 no-silent-fallback）。
+> 公共契约改为三段式，每段职责单一、可独立测试、无隐藏状态：
 
 ```cpp
 namespace duct::imgui_theme {
@@ -174,18 +182,30 @@ enum class EditorThemeId {
     DuctIndustrialGraphite,
 };
 
-struct EditorThemeDesc {
-    EditorThemeId id = EditorThemeId::DuctIndustrialGraphite;
-    float dpiScale = 1.0F;
-    bool enableCompactSpacing = true;
-};
+// (1) 取源 token：纯数据工厂，不碰 atlas / ImGui context。可离线序列化/换肤。
+[[nodiscard]] auto MakeThemeSource(EditorThemeId id) -> Result<EditorThemeSourceTokens>;
+//   E6 内置实现：MakeThemeSource(DuctIndustrialGraphite) == MakeDuctIndustrialGraphiteSource()。
 
-[[nodiscard]] auto ApplyEditorTheme(const EditorThemeDesc& desc) -> Result<void>;
+// (2) 解析运行时 token：源 token + font resolver + dpiScale -> 含 ImFont* 的运行时 token。
+//     必须显式传 resolver —— src + dpiScale 单独造不出 ImFont* / atlas 句柄。
+//     resolver 返回 Err 时本函数返回 Err（不静默 fallback 到默认字体）。
+[[nodiscard]] auto ResolveThemeTokens(const EditorThemeSourceTokens& src,
+                                       IEditorFontResolver& fonts,
+                                       float dpiScale)
+    -> Result<EditorThemeRuntimeTokens>;
+
+// (3) 写 ImGuiStyle + 注册 theme runtime：吃已解析的运行时 token，写 ImGuiStyle colors/spacing，
+//     并把 runtime token 存入 theme runtime（供 grid/gizmo 经 Color(t,role)/Spacing(t,role) 读取）。
+//     需当前线程有 live ImGui context（调 ImGui::GetStyle()）。runtime token 不持久化。
+[[nodiscard]] auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<void>;
 
 } // namespace duct::imgui_theme
 ```
 
-`ApplyEditorTheme` 失败返回 `Err`（不静默 fallback 到默认 ImGuiStyle）。
+> 调用顺序由 PR 4 EditorHost 初始化钉死（见 PR 4 §6 生命周期）：
+> `Create ImGui context → Configure fonts/icon ranges → Build font atlas（resolver 可用）→
+>  MakeThemeSource → ResolveThemeTokens → ApplyThemeToImGuiStyle → ... → first NewFrame`。
+> **不**在 atlas build 之前 apply theme——那样 resolver 不可用，font binding 造不出。
 
 ---
 
@@ -223,6 +243,14 @@ enum class EditorIconRole {
 // 每个都需对应 kEditor<Role>Count 哨兵。
 ```
 
+> **EditorIconRole runtime wiring**（P2 修订）：本 PR 定义 `EditorIconRole` 枚举 + 源 token 的 `icons` 码点表（seam），
+> 但 **不集成 icon font runtime**（不加载 FontAwesome/Lucide atlas、不把码点映射到 ImFont*）。
+> 原因：icon font 选型 + atlas 构建是 imgui_backend font atlas owner 的职责，且选型应在该集成那一刻做
+> （PR 0 §2.2 已降为未来边界登记，不提前 pin）。E6 内 `EditorFontRole::Icon` 的 `EditorFontBinding` 可为 nullptr
+> （runtime token 的 icon font binding 留空），`ApplyThemeToImGuiStyle` 不因 icon binding 为空而失败。
+> post-E6 集成 icon font atlas 时，`IEditorFontResolver` 实现填充 `EditorFontBinding::font`，
+> 源 token 的 `icons` 码点表在此刻生效。E6 内 toolbar/panel 暂用文字标签代替图标。
+
 ---
 
 ## 6. 美学方向：Duct Industrial Graphite（plan §6.3）
@@ -252,11 +280,12 @@ Font scale / Icon font mapping / Grid color / Gizmo color / Selection outline co
 - [ ] `duct_imgui_theme` target 已建，依赖 `duct_core` + `imgui`。
 - [ ] 源 token 与运行时 token 两层分离（源可序列化、运行时含 font 句柄不可持久化）。
 - [ ] 每个 role 枚举有对应 `kEditor<Role>Count` 哨兵。
-- [ ] `MakeDuctIndustrialGraphiteSource()` 已实现（纯数据工厂）。
-- [ ] `ResolveThemeTokens(src, fonts, dpiScale)` 已实现，必须显式传 resolver。
-- [ ] `ApplyEditorTheme(desc)` 已实现，失败返回 `Err`。
+- [ ] `MakeThemeSource(DuctIndustrialGraphite)` 已实现（纯数据工厂，等价 `MakeDuctIndustrialGraphiteSource()`）。
+- [ ] `ResolveThemeTokens(src, fonts, dpiScale)` 已实现，必须显式传 resolver；resolver 返回 Err 时本函数返回 Err。
+- [ ] `ApplyThemeToImGuiStyle(tokens)` 已实现（写 ImGuiStyle + 注册 theme runtime）。
+- [ ] **无单参 `ApplyEditorTheme(desc)` 便捷 API**（已删除，见 §4 P1 修订理由）。
 - [ ] `Color(t, role)` / `Spacing(t, role)` 查表访问器已实现。
-- [ ] 新增 `duct_test_imgui_theme` 覆盖：token 查表 + apply 失败返回 Err。
+- [ ] 新增 `duct_test_imgui_theme` 覆盖：token 查表 + ResolveThemeTokens 在 resolver Err 时返回 Err + ApplyThemeToImGuiStyle 成功路径。
 - [ ] watchdog 包裹的 `ctest --preset debug-nmake-no-benchmark` 全绿。
 - [ ] archmap check 同步（新增模块 front-matter）。
 
@@ -267,10 +296,12 @@ Font scale / Icon font mapping / Grid color / Gizmo color / Selection outline co
 ```text
 duct_test_imgui_theme（新增）：
   EditorThemeSourceTokens 默认构造 -> 全字段 zero/null
-  MakeDuctIndustrialGraphiteSource() -> 每个 role 有非零值（无未填 role）
-  Color(t, role) / Spacing(t, role) 查表 -> 返回源 token 对应值
-  ResolveThemeTokens 无 resolver -> 编译期阻止（接口要求必传）
-  ApplyEditorTheme 失败路径（如 resolver 返回 Err）-> 返回 Err 不静默 fallback
+  MakeThemeSource(DuctIndustrialGraphite) -> 每个 role 有非零值（无未填 role）
+  Color(t, role) / Spacing(t, role) 查表 -> 返回运行时 token 对应值
+  ResolveThemeTokens 无 resolver -> 编译期阻止（接口要求必传 IEditorFontResolver&）
+  ResolveThemeTokens + resolver 返回 Err -> 本函数返回 Err，不静默 fallback 到默认字体
+  ApplyThemeToImGuiStyle(tokens) 成功路径 -> ImGuiStyle colors/spacing 被写入
+  ApplyThemeToImGuiStyle 无 live ImGui context -> 返回 Err（不静默跳过）
 ```
 
 ---

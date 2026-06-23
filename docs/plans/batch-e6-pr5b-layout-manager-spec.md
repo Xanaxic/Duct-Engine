@@ -125,6 +125,16 @@ public:
     [[nodiscard]] auto Save(EditorLayoutSaveDesc desc) -> Result<void>;
     [[nodiscard]] auto ResetToBuiltInDefault() -> Result<void>;
     [[nodiscard]] auto ApplyDockBuilderLayout(const EditorPanelRegistry& panels) -> Result<void>;
+
+    // 生成 project-recommended default layout .ini 内容（供 PR 6b 模板服务写出）。
+    // 内容 == DockBuilder 默认布局（§5）经 SaveIniSettingsToMemory 序列化的 blob。
+    // 这是 default_layout.ini 的唯一内容源 —— PR 6b 调本函数写文件，不自己生成内容（P2 修订：单一 owner）。
+    [[nodiscard]] auto BuildDefaultLayoutIni() const -> Result<std::string>;
+
+    // 便捷：直接写到 <ProjectRoot>/.duct/editor/default_layout.ini（原子写）。
+    // PR 6b CreateProjectFromTemplate 调本函数。
+    [[nodiscard]] auto WriteProjectRecommendedDefaultLayout(const std::filesystem::path& projectRoot)
+        -> Result<void>;
 };
 
 } // namespace duct::editor_framework
@@ -137,6 +147,10 @@ public:
 > PR 6c 未合入时 session 恒为 nullptr，LayoutManager 退化为只走 global user / built-in default
 > （独立可用，不阻塞本 PR build/test）。PR 6c 合入后由 editor_app 接线传入真实 session。
 > 同 PR 4↔PR 5b 的 nullptr-slot 模式。
+>
+> **default_layout.ini 内容所有权**（P2 修订）：`BuildDefaultLayoutIni()` 是唯一内容源。
+> PR 6b `CreateProjectFromTemplate` **依赖 PR 5b** 并调 `WriteProjectRecommendedDefaultLayout(projectRoot)`，
+> 不自己生成 .ini 内容 —— 否则 PR 5b 与 PR 6b 各写一份 default layout 会 drift。
 
 ---
 
@@ -220,9 +234,15 @@ DockBuilder 用 PR 5 / PR 8.3 的稳定 ImGui Label（`###stable_id`）split int
 
 ## 7. 测试要求（plan §19.1 / §19.2）
 
+> 测试 target：新增 `duct_test_editor_layout`。
+> **EditorProjectSession 在 PR 6c 定义**，本 PR 测试不依赖 PR 6c。project-priority 测试用
+> **test-local fake session**（仅含 LayoutManager 需要的 `ProjectId` + `projectRoot` + user paths 字段，
+> 或直接用 `EditorLayoutLoadDesc{ session=nullptr, ... }` + 手工指定路径）。
+> 不引入 PR 6c 的真实 `EditorProjectSession` 依赖。
+
 ```text
 duct_test_editor_layout（新增）：
-  Load 优先级
+  Load 优先级（用 fake session 或 nullptr + 手工路径）
     存在 user project layout -> 加载它（Source=UserProject）
     无 user project、存在 project-recommended -> 加载它（Source=ProjectRecommended）
     无 project-recommended、存在 global user -> 加载它（Source=GlobalUser）
@@ -240,6 +260,10 @@ duct_test_editor_layout（新增）：
 
   io.IniFilename
     ImGui context 初始化后 io.IniFilename == nullptr（ImGui 不自行落盘）
+
+  BuildDefaultLayoutIni / WriteProjectRecommendedDefaultLayout
+    BuildDefaultLayoutIni() -> 非空 .ini blob，内容 == DockBuilder 默认布局序列化
+    WriteProjectRecommendedDefaultLayout(projectRoot) -> <ProjectRoot>/.duct/editor/default_layout.ini 存在且内容正确
 
 集成测试（plan §19.2）：
   Dock layout reset（duct.view.reset_layout 触发）

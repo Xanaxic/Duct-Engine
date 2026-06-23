@@ -25,7 +25,8 @@
 > | PR 7b | `batch-e6-pr7b-input-selection-spec.md`        | P3 Selection 多选化 + E6.5 EditorInputSystem（§3.0 P3 / §12）|
 > | PR 8  | `batch-e6-pr8-viewport-nav-grid-spec.md`       | E6.6 ViewportNavigationTool + E6.7 grid（§13 / §14）|
 > | PR 9  | `batch-e6-pr9-gizmo-tools-spec.md`             | P4 gizmo 父矩阵 + E6.8 ImGuizmo adapter（§3.0 P4 / §15）|
-> | PR 10 | `batch-e6-pr10-stubs-docs-spec.md`             | E6.9 stubs + docs + CODEBASE_REALITY（§16）|
+> | PR 10a | `batch-e6-pr10a-stubs-spec.md`               | E6.9 stub panels（§16），仅依赖 PR 5 |
+> | PR 10b | `batch-e6-pr10b-docs-reality-spec.md`         | archmap + CODEBASE_REALITY + E6 完成标准核实（§24），硬依赖 PR0–PR9 全部落地 |
 >
 > 注：spec 是从本 plan 派生的执行细化，本 plan 仍是设计权威。两者冲突时，先核实当前代码再同步本 plan（AGENTS.md archmap 规则）。
 
@@ -2764,8 +2765,20 @@ PR 9:  P4 gizmo parent-matrix API（§3.0 P4 / §15.5）+ E6.8 ImGuizmo adapter 
              （§19.4 compile-boundary 测试）。
        依赖: PR 1（命令）、PR 2（widgets 层）、PR 7b（多选 + SceneEntityId）。
 
-PR 10: E6.9 stubs（§16）+ docs + CODEBASE_REALITY 更新
-       gate: stub panel 标 planned；架构文档 archmap 同步；CODEBASE_REALITY 反映新增模块。
+PR 10a: E6.9 stub panels（§16），仅依赖 PR 5（panel registry）
+        gate: 4 个 stub panel 注册稳定名 + 占位 Draw 显示 planned（panel name / module status /
+              future owner target / required future dependencies）；可通过 menu 显示/隐藏；
+              不建未来模块 CMake target；不引入 ImPlot/imnodes/ImSequencer。
+        说明: 拆出 PR 10b 后，本 PR 只做 stub 占位 + 验证 registry/layout/menu/theme 可扩展，
+              不碰 CODEBASE_REALITY / archmap（那是 PR 10b 的职责）。
+
+PR 10b: archmap + CODEBASE_REALITY + E6 完成标准核实（§24），硬依赖 PR0–PR9 全部落地（含 PR5b/PR6a/b/c/PR7a/b/PR8/PR9）
+        gate: E6 新增模块 front-matter 与实际 CMake target 一致；archmap check + generate +
+              check --generated 全绿；pytest tools/archmap/tests 绿；git diff --check 干净；
+              CODEBASE_REALITY.md 反映 PR3/PR4/PR5/PR5b/PR6c/PR7b/PR8/PR9 全部能力；
+              §24 E6 完成标准逐条核实，全绿项与差距项记录。
+        说明: 原 PR 10 只声明依赖 PR 5，但实际要同步全 E6 的 CODEBASE_REALITY + 完成标准核实，
+              过早执行会写成"未来完成状态"违反真实/计划边界权威。拆出 PR 10b 硬依赖全序列，确保所有 PR 合入后再做 reality sync。
 ```
 
 每个 PR 都要能独立 build / test / review。功能 PR 不得在其依赖的前置 PR 合入前合入。

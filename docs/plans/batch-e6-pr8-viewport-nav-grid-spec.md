@@ -97,6 +97,58 @@ struct EditorViewportCameraTuning {
 原 §13.2 把瞬时 transform 与用户手感参数混在一个 struct，且 moveSpeed/boost/sensitivity/fovStep 全是硬编码字面量——
 这与 §6.5.1"theme 必须 data-driven token、不能 hardcode"自相矛盾。手感参数比配色更需要用户调，故拆成两结构 + tuning 进 settings。
 
+### 2.4 editor_settings.json 持久化契约（P2 修订：补 schema/path/atomic/recovery）
+
+> 原 spec 只写"持久化到 editor_settings.json + 无文件用默认初值"，没定义 schema/路径/原子写/损坏恢复。
+> 落盘就是 public contract，不定义会让执行者各自造格式。
+
+**路径**（与 PR 5b layout.ini / PR 6c user paths 同层，global user；E6 不做 per-project camera tuning）：
+
+```text
+<UserConfig>/Duct/Editor/editor_settings.json
+```
+
+**Schema v1**：
+
+```json
+{
+  "version": 1,
+  "viewportCamera": {
+    "moveSpeed": 5.0,
+    "boostMultiplier": 4.0,
+    "mouseSensitivity": 0.0025,
+    "minMoveSpeed": 0.05,
+    "maxMoveSpeed": 500.0,
+    "speedAdjustFactor": 1.15
+  }
+}
+```
+
+**Reader/Writer API**（归属 `duct_editor_framework` 或 editor settings 子模块）：
+
+```cpp
+[[nodiscard]] auto LoadEditorSettings(const std::filesystem::path& path)
+    -> Result<EditorSettings>;   // 含 EditorViewportCameraTuning + version
+[[nodiscard]] auto SaveEditorSettingsAtomic(const EditorSettings& s,
+                                             const std::filesystem::path& path)
+    -> Result<void>;
+```
+
+**处理规则**：
+
+```text
+缺字段：用 struct 内置默认初值补齐（不返回 Err）。
+旧 version：按 version 升级策略 migrate；无法 migrate 的字段用默认值，写 recovery diagnostic。
+多余字段：忽略（forward-compatible），不返回 Err。
+corrupted JSON（parse 失败）：返回 Err + diagnostic；调用方回退到全默认 EditorSettings；
+  首次写出时产生可见 diagnostic "editor_settings.json 损坏，已用默认值重建"（§18 Recovery）。
+无文件（首启）：用全默认 EditorSettings，不报 Err；首次写出时产生 diagnostic "已生成默认 editor_settings.json"。
+写回：atomic（临时文件 -> rename），失败返回 Err。
+```
+
+**owner 关系**：`editor_settings.json` 是 global user 偏好，不进项目仓库；与 PR 5b layout.ini（dock 状态）、
+PR 6c session（per-project）并列，各自独立文件，不混并。camera tuning 在此文件；FOV 不在此文件（per-camera runtime）。
+
 ---
 
 ## 3. Navigation 行为（plan §13.3）
@@ -209,7 +261,11 @@ Overlay path 未来服务 physics collider / light icon / camera frustum / navme
 - [ ] grid 不创建 SceneWorld entity / 不进 SceneSerializer。
 - [ ] Camera 不进入 SceneWorld / camera transform 不序列化。
 - [ ] ImGui text input 捕获时阻止 navigation。
-- [ ] watchdog 包裹的 `ctest --preset debug-nmake-no-benchmark` 全绿。
+- [ ] **editor_settings.json 契约（§2.4）**：schema v1 + 路径 + atomic write + corrupted/缺字段/旧版本/多余字段 recovery 规则全部落地。
+- [ ] **验收命令分两跑**（GPU smoke 不能算进 non-GPU preset 全绿）：
+  - [ ] `.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-nmake-no-benchmark --output-on-failure`（单测全绿）
+  - [ ] `.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-vcpkg-gpu --output-on-failure -R <grid_gpu_smoke_name>`（grid GPU smoke 绿）
+  - 若 GPU 不可用：必须在报告里列为**未执行项**，不能把 GPU smoke 算绿。
 
 ---
 

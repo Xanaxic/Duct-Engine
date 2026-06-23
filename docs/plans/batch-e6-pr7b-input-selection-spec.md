@@ -21,9 +21,12 @@
 - `EditorActionBindingDesc`（context 在 binding 上，不在 action 上）+ `EditorBindingRegistry`（Bind + Resolve）。
 - `EditorInputContext` 闭合 enum（Global/Workspace/Panel/Viewport/Gizmo/Modal/TextEditing）+ 优先级。
 - `EditorActionKind`（Trigger/Continuous/Axis）。
+- **`EditorInputSystem` frame API**（§5.1）：`EditorInputFrameDesc` + `EditorActionState` + `ResolveFrame()`，
+  把 platform::Input → pressed/held/released/axis 帧状态机落地（PR 8 飞行相机依赖它，不能只给表查询）。
 - E6 启动时注册内置 action 全集 + 内置默认绑定全集（§12.2 / §12.4）。
-- action 解析 + context 优先级 + repeat-keydown 不重复触发 undo/redo。
-- 测试：多选 add/remove/primary + SceneEntityId 往返 + input action 解析 + context 优先级。
+- action 解析 + context 优先级 + repeat-keydown 不重复触发 undo/redo + ImGui text capture 抑制。
+- `RMB+Shift`（speed_boost）精确定义为 Continuous + trigger=Shift + gate=RMB（§5.2）。
+- 测试：多选 add/remove/primary + SceneEntityId 往返 + input action 帧状态解析 + context 优先级。
 
 ### 0.2 范围外
 
@@ -222,6 +225,76 @@ panel 又优先于全局 workspace/global。）
 
 ---
 
+## 5.1 EditorInputSystem Frame API（P1 修订：registry Resolve 不够，需 frame-level 状态机）
+
+> P1 修订：原 spec 只给 `EditorBindingRegistry::Resolve(context, chord) -> actionId` 的表查询，
+> 没有"从 platform::Input / event stream 构造 pressed/held/released/axis、处理 active context stack、
+> 输出 continuous state、携带 axis value、处理 ImGui text capture / repeat keydown"的系统 API。
+> PR 8 飞行相机依赖 RMB hold、WASD hold、Shift boost、wheel axis —— 这些都不是 keydown-only，
+> 表查询无法驱动。必须落成 frame 状态机 API，否则 PR 8 会绕开 action map 手写查键盘。
+
+```cpp
+namespace duct::editor_framework {
+
+// 每帧输入描述：由 editor_app / EditorHost 每帧构造，传入 EditorInputSystem。
+struct EditorInputFrameDesc {
+    const platform::Input& input;                   // PR 7a PI-1/PI-2 查询源
+    std::span<const EditorInputContext> activeContexts;  // 高 -> 低 priority 顺序
+    bool viewportHovered = false;                   // mouse 是否在 ViewportPanel rect 内
+    bool imguiWantsTextInput = false;               // ImGui io.WantCaptureKeyboard
+    bool isKeyRepeat = false;                       // 本帧 keydown 是否 SDL repeat event
+};
+
+// 单个 action 的帧状态。Trigger 看 pressed；Continuous 看 held；Axis 看 axisValue + 非零判定。
+struct EditorActionState {
+    EditorActionId action{};
+    EditorActionKind kind = EditorActionKind::Trigger;
+    bool pressed = false;     // 本帧刚触发（Trigger：keydown 一次性；非 repeat 才置 true）
+    bool held = false;        // 当前持续按住（Continuous：所有 heldMouseButton/modifiers/key 满足）
+    bool released = false;    // 本帧刚释放
+    float axisValue = 0.0F;   // Axis：本帧增量（如 wheel dy）；非 Axis action 为 0
+};
+
+class EditorInputSystem {
+public:
+    EditorInputSystem(EditorActionRegistry& actions, EditorBindingRegistry& bindings);
+
+    // 每帧调用：从 platform::Input + active context stack 解析全部 action 的帧状态。
+    // 规则（plan §12.6 落地）：
+    //   - 按 activeContexts 顺序（高->低）解析，高优先级 context 命中的 chord 不下沉到低优先级。
+    //   - Trigger action：chord 的 trigger 源本帧 pressed 且非 repeat -> pressed=true；repeat 不重触（§12.6）。
+    //   - Continuous action：chord 的所有 heldMouseButton / modifiers / trigger key 当前全 held -> held=true。
+    //     released=前帧 held 且本帧任一前置松开。
+    //   - Axis action：chord 的 axis 源本帧有非零增量 -> axisValue=增量；否则 axisValue=0（pressed=false）。
+    //   - imguiWantsTextInput 时：非 TextEditing context 的 action 全部抑制（§12.6 文本输入捕获时阻止全局快捷键）。
+    //   - requiresMouseInsideViewport 的 chord：viewportHovered=false 时该 chord 不触发。
+    [[nodiscard]] auto ResolveFrame(const EditorInputFrameDesc& desc)
+        -> Result<std::vector<EditorActionState>>;
+};
+
+} // namespace duct::editor_framework
+```
+
+### 5.2 RMB+Shift（speed_boost）的精确定义（P1 修订：不再"trigger 取代表键"含糊）
+
+> 原 spec §12.4 把 `RMB+Shift`（speed_boost）留给执行者猜。现钉死：
+> `speed_boost` 是 `EditorActionKind::Continuous`，**无离散 trigger**。binding 形状：
+
+```text
+duct.action.viewport.speed_boost
+  kind = Continuous
+  chord:
+    trigger = InputTriggerKind::Key, key = KeyCode::LeftShift（或 RightShift）
+    heldMouseButton = MouseButton::Right
+    modifiers = {}
+```
+
+解析规则：`held = (RMB 当前按住) && (Shift 当前按住)`；`pressed/released` 由 Shift 的 down/up 边沿驱动（RMB 是 gate，不驱动边沿）。
+PR 8 ViewportNavigationTool 直接读 `state.held` 决定是否冲刺，不依赖 `pressed`。
+> 这取代了 plan §12.3b 注里"trigger 取该 Continuous 的代表键"的含糊表述——此处钉死 trigger=Shift、gate=RMB。
+
+---
+
 ## 6. 默认绑定（plan §12.4）
 
 ```text
@@ -290,14 +363,20 @@ E6 的 binding 层必须 serializable-ready（chord 能文本 round-trip，PR 7a
 - [ ] 重复 stableName 注册返回 `Err`。
 - [ ] `EditorBindingRegistry` 已实现（Bind + Resolve）。
 - [ ] `EditorActionBindingDesc` 的 context 在 binding 上，不在 action 上。
+- [ ] **`EditorInputSystem` frame API 已实现**（§5.1）：`EditorInputFrameDesc` + `EditorActionState` + `ResolveFrame()`。
+- [ ] `ResolveFrame` 输出 pressed/held/released/axisValue 帧状态（不止 actionId 表查询）。
+- [ ] Continuous action 的 `held` 由所有 heldMouseButton/modifiers/key 当前全 held 决定。
+- [ ] Axis action 的 `axisValue` 取本帧增量（如 wheel dy），无增量时为 0。
+- [ ] `RMB+Shift`（speed_boost）按 §5.2 钉死：Continuous + trigger=Shift + gate=RMB，`held` 驱动冲刺。
 - [ ] `EditorInputContext` 保持闭合 enum（6 个），预留升级 seam 但不建注册机器。
 - [ ] context 优先级：Modal > TextEditing > Gizmo > Viewport > Panel > Workspace > Global。
+- [ ] 高优先级 context 命中的 chord 不下沉到低优先级。
 - [ ] E6 启动时注册内置 action 全集 + 内置默认绑定全集。
-- [ ] action 解析命中返回 `Ok(actionId)`，未命中返回 `Ok(nullopt)`，真正错误返回 `Err`。
-- [ ] repeat keydown 不连续触发 undo/redo。
-- [ ] 文本输入捕获时不触发全局快捷键。
+- [ ] repeat keydown 不连续触发 undo/redo（Trigger 的 pressed 在 repeat 帧=false）。
+- [ ] 文本输入捕获（imguiWantsTextInput）时非 TextEditing context 的 action 全部抑制。
+- [ ] `requiresMouseInsideViewport` 的 chord 在 viewportHovered=false 时不触发。
 - [ ] `duct_test_editor_framework` 覆盖多选 add/remove/primary + SceneEntityId 往返。
-- [ ] input action 解析 + context 优先级测试绿。
+- [ ] `ResolveFrame` 帧状态解析 + context 优先级 + Continuous held + Axis axisValue + repeat 抑制 + text capture 抑制测试绿。
 - [ ] 未实现 keymap.json IO / 可编辑快捷键（§12.7 推迟）。
 - [ ] watchdog 包裹的 `ctest --preset debug-nmake-no-benchmark` 全绿。
 

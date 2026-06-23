@@ -208,12 +208,30 @@ Shutdown
   scene preview shutdown
 ```
 
-初始化顺序（plan §6.9）：
+初始化顺序（plan §6.9 + PR 3 §4 三段式 theme API）：
+
+> P1 修订：原顺序"Create context → Apply theme → Configure fonts → Build atlas"把 apply theme 放在 atlas 之前，
+> 与 PR 3 三段式契约冲突——`ResolveThemeTokens` 需要 `IEditorFontResolver`，而 resolver 只有在 atlas build 后才可用。
+> 当前真实 backend `Initialize` 是 context → platform input → texture registry → font atlas build/upload →
+> font texture id 注册 → renderer，没有给"context 已有但 atlas/resolver 可用"的阶段留 hook。
+> 修正后的顺序（apply theme 必须在 atlas build 之后、首次 NewFrame 之前）：
 
 ```text
-Create ImGui context -> Apply Duct editor theme -> Configure fonts and icon ranges ->
-Initialize platform input -> Build font atlas -> Initialize texture registry -> Initialize renderer.
+Create ImGui context
+  -> Configure fonts and icon ranges
+  -> Build font atlas（font texture upload + id 注册；此时 IEditorFontResolver 可用）
+  -> Initialize platform input
+  -> Initialize texture registry
+  -> Initialize renderer
+  -> MakeThemeSource(DuctIndustrialGraphite) -> EditorThemeSourceTokens
+  -> ResolveThemeTokens(source, fontResolver, dpiScale) -> EditorThemeRuntimeTokens
+  -> ApplyThemeToImGuiStyle(runtimeTokens)   // 写 ImGuiStyle + 注册 theme runtime
+  -> first NewFrame()
 ```
+
+> 关键：`ApplyThemeToImGuiStyle` 在 **atlas build 之后、first NewFrame 之前**。
+> 若 ImGuiBackend 的现有 `Initialize` 没有暴露"atlas built 但尚未 NewFrame"的 hook，
+> 本 PR 须在该 hook 处插入 theme apply 调用点（不重排 backend 内部步骤，只在 atlas-done 后加 theme apply 阶段）。
 
 > LayoutManager Load/Save 在 Initialize/Shutdown 的调用由 **PR 5b 接入**（PR 5b 填 EditorHost 的
 > `EditorLayoutManager*` slot 并接线）。本 PR 的 EditorHost 生命周期六阶段已定义，

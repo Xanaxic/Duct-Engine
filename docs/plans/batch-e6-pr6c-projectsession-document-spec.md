@@ -115,6 +115,38 @@ struct EditorDocumentId {
 };
 ```
 
+### 3.0 身份 invariant（P2 修订：exactly-one persistent identity，防 registry 去重失效）
+
+> 原 spec 允许 `asset` 与 `projectRelativeSourcePath` 同时非空，且 `operator==` 比较全部字段。
+> 后果：同一 scene document 先用 path 注册、asset database 接入后用 AssetId 注册，registry 会认成两个不同 document，
+> 而 §5.1 要求同一 EditorDocumentId 重复注册返回 Err —— 实际会误判"不重复"导致重复注册通过。
+> 钉死 invariant：
+
+```text
+Persistent EditorDocumentId 必须 exactly one of:
+  (A) AssetId 非空，projectRelativeSourcePath 为空 —— 已进 asset database 的文档；
+  (B) AssetId 为空（Null），projectRelativeSourcePath 非空 —— 已落盘但未进 asset database（E6 default scene 形态）。
+Transient document:
+  (C) AssetId 为空，projectRelativeSourcePath 为空，transientHandle 非 0 —— 未落盘新文档。
+
+禁止：asset 与 projectRelativeSourcePath 同时非空（ambiguous identity）。
+转换：document 首次 Save 落盘后，从 (C) 转到 (B)（绑定 path）；asset database 接入该文档后，
+      从 (B) 转到 (A)（path 降级为 debug/display，不参与 equality）。
+```
+
+equality 规则（canonical restore key）：
+
+```text
+持久 equality 用 canonical key：
+  persistent 文档：key = (type, asset) if asset 非空 else (type, projectRelativeSourcePath)。
+  同一文档从 (B) 升级到 (A) 后，旧 path-key 与新 asset-key 视为同一文档 —— registry 须在升级时
+  re-register（旧 handle 失效或映射到新 handle），不允许多份并存。
+transient 文档：key = (type, transientHandle)。
+```
+
+> E6 阶段：default scene 走 (B)（asset database 尚未接入 scene）。后续 asset database 接入时，
+> SceneDocument 升级到 (A) 并 re-register。此 invariant 防止升级时 registry 出现两个身份。
+
 ### 3.1 作用域（M5）
 
 `projectRelativeSourcePath` 只在单个 `EditorProjectSession` / `ProjectId` scope 内唯一
@@ -214,6 +246,8 @@ public:
 - [ ] `EditorProjectSession` 持有 `optional<config::Project>`（不拆字段复制）。
 - [ ] `HasProject()` 由 `optional` presence 单一事实源决定，无冗余 bool。
 - [ ] `EditorDocumentId` 派生自 `AssetId` / project-relative path，非随机 Guid。
+- [ ] **身份 invariant（§3.0）**：persistent document exactly one of (asset 非空, path 空) 或 (asset 空, path 非空)；transient = (asset 空, path 空, handle 非 0)。
+- [ ] `asset` 与 `projectRelativeSourcePath` 同时非空被拒绝（构造/校验时返回 Err 或 normalize）。
 - [ ] `projectRelativeSourcePath` 规范化（无 absolute / 无 ".." / 无 root-relative）。
 - [ ] `IEditorDocument` 完整接口已实现（PR 1 壳填充）。
 - [ ] `SceneDocument` 包住 default scene，dirty/save 状态正确。

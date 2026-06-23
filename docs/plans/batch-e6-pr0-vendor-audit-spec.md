@@ -67,8 +67,13 @@ Dear ImGui Docking         已集成；本 PR 复核 boundary，不重新集成
 FreeType                   已集成；本 PR 复核 boundary
 ImGuizmo                   PR 9 集成；本 PR 确认 owner=duct_editor_widgets + 入 E6 决策
 ImViewGizmo                PR 9 draw-only seam；本 PR 确认 owner=duct_editor_widgets
-FontAwesome / Lucide Icons PR 3 icon font；本 PR 确认 owner=duct_imgui_theme / font atlas
 ```
+
+> P2 修订：**icon font 从 full-audit 降为 future/strategy-only**。原 spec 把 "FontAwesome / Lucide Icons"
+> 列入 full-audit，但 PR 3 明确不做 icon font runtime loading / atlas build（只定义 `EditorIconRole` 枚举 seam），
+> 真正集成 icon font 在 post-E6（imgui_backend font atlas 扩展）。现在 full-audit icon font 会逼执行者猜库、
+> 猜 license、猜 codepoint mapping，几个月后集成时必然过期重做（违反 §5.2"vendor 审计应在集成那一刻做"）。
+> 故 icon font 移到 §2.2 未来边界登记，只记 owner + 策略 + 计划批次，不做 full audit。
 
 ### 2.2 未来边界登记（只记 owner + 用途 + 计划批次，不 full audit）
 
@@ -78,6 +83,9 @@ imnodes         -> 未来 duct_editor_graph（E11）
 ImSequencer     -> 未来 duct_editor_timeline（E13）
 GraphEditor     -> 未来 duct_editor_graph 参考（E11）
 ImThemes        -> duct_imgui_theme 的离线参考/生成来源（非运行时依赖）
+Icon font       -> 未来 duct_imgui_theme / imgui_backend font atlas（post-E6 runtime wiring）；
+                   E6 只在 PR 3 定义 EditorIconRole 枚举 seam，不集成 runtime font。
+                   选型（FontAwesome 6 Free / Lucide 等）+ pin version 在集成那一刻做。
 File dialog 候选 -> 未来 Asset Browser / Open / SaveAs 批次（E8）
 Custom Duct Widgets -> duct_editor_widgets（随用随加）
 ```
@@ -139,11 +147,12 @@ Icon font       -> duct_imgui_theme / imgui font atlas（PR 3）
 ## 5. 验收清单（治理门槛，非纯形式文档）
 
 - [ ] 新增一份 UI Vendor Matrix 文档，落在 `docs/` 正确目录、命名合规（见 §6）。
-- [ ] §2.1 全部 5 个 full-audit 库都填满 §3 全部字段（无 "TBD" 占位在 license / owner / boundary）。
+- [ ] §2.1 全部 4 个 full-audit 库都填满 §3 全部字段（无 "TBD" 占位在 license / owner / boundary）。
 - [ ] §2.2 全部未来边界库都登记了 owner module + 用途 + 计划集成批次。
 - [ ] ImGuizmo 是否入 E6 已明确确认（入；owner=duct_editor_widgets；集成在 PR 9）。
 - [ ] Theme 来源策略明确（ImThemes 仅离线参考/生成来源，非运行时依赖）。
-- [ ] Icon font 策略明确（owner=duct_imgui_theme / font atlas，集成在 PR 3）。
+- [ ] **Icon font 策略明确**：降为未来边界登记（owner=duct_imgui_theme / font atlas，runtime wiring post-E6），
+      E6 只定义 EditorIconRole 枚举 seam；选型 + pin version 延迟到集成那一刻（不在本 PR full-audit）。
 - [ ] §4 的 R1–R8 include-boundary 规则 + owner→边界映射已写进文档。
 - [ ] 未来边界库（imnodes / ImPlot / ImSequencer / GraphEditor）已登记 owner 但**未** pin version/commit。
 - [ ] `git diff`：未碰任何 `.cpp` / `.h` / `CMakeLists.txt` / `vcpkg.json`。

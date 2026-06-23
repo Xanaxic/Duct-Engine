@@ -85,6 +85,12 @@ namespace duct::config {
 } // namespace duct::config
 ```
 
+> Windows rename/fsync 语义说明：Windows 上 `std::filesystem::rename` 对已存在目标文件会**替换**（与 POSIX 一致），
+> 但若目标被其它进程打开会失败（`ERROR_SHARING_VIOLATION`）。E6 的 `.ductproj` 不被编辑器持续打开（只在 load/save 短暂读写），
+> 故 rename-replace 可行。若遇 sharing violation，返回 `Err` + diagnostic（不静默 fallback 到非原子覆盖写）。
+> fsync：临时文件写后 `flush` + `fsync`（Windows 上 `commit` on filebuf 或 `_commit`）再 rename，
+> 防 crash 后留下半写文件。现有 core 文件工具若有 `WriteAtomic` helper 可复用；若无，按此语义实现。
+
 ### 3.1 职责边界（必须钉死）
 
 ```text
