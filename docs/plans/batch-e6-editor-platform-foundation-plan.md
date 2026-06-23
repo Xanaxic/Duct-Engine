@@ -1,10 +1,33 @@
-# Batch E6 — Editor Platform Foundation 计划
+# Batch E6 — Editor Platform Foundation 宏观计划
 
-> 建议文件路径：`docs/plans/batch-e6-editor-platform-foundation-spec.md`
+> 文档性质：**宏观计划（macro-plan）**。本文是 E6 的设计意图与全景路线图，不是可直接分发执行的 spec。
+> 可执行的 per-PR spec 见下表（每个 PR 一份，落在 `docs/plans/batch-e6-pr*-*-spec.md`）。
 > 状态：Draft
 > 范围：Duct Editor 长期平台化基础建设
 > 主要涉及模块：`duct_editor_app`、`duct_editor_framework`、`duct_editor_widgets`、`duct_imgui_backend`、新增 `duct_imgui_theme`、新增 editor tools / document / project session 层
 > 核心原则：把 Editor 当成长期平台来建设，先搭稳定服务边界、扩展点、数据模型和生命周期，再逐步挂功能。
+>
+> ## 可执行 spec 索引（§25 PR 序列的逐 PR 展开）
+>
+> | PR | Spec 文件 | 覆盖 |
+> |----|-----------|------|
+> | PR 0  | `batch-e6-pr0-vendor-audit-spec.md`            | E6.0 UI Vendor Stack Audit（§5）|
+> | PR 1  | `batch-e6-pr1-command-decouple-spec.md`        | P0 命令模型从 SceneWorld 解耦（§11.0）|
+> | PR 2  | `batch-e6-pr2-widgets-relayer-spec.md`         | P2 editor_widgets/editor_ui re-layering（§3.0 P2 / §4 / §20.3）|
+> | PR 3  | `batch-e6-pr3-imgui-theme-spec.md`             | E6.1 duct_imgui_theme（§6）|
+> | PR 4  | `batch-e6-pr4-editorhost-spec.md`              | E6.2 EditorHost 抽离（§7）|
+> | PR 5  | `batch-e6-pr5-registries-spec.md`              | E6.3 Panel/Menu/Command registry（§8）|
+> | PR 5b | `batch-e6-pr5b-layout-manager-spec.md`         | §9 Editor Layout Manager + §9.7 dock 状态归属（补开：原 §25 未给 §9 安排 owning PR）|
+> | PR 6a | `batch-e6-pr6a-manifest-writer-spec.md`        | P1a Core Project Manifest Writer（§3.0 P1a）|
+> | PR 6b | `batch-e6-pr6b-project-template-spec.md`       | P1b Editor Project Template Service（§3.0 P1b）|
+> | PR 6c | `batch-e6-pr6c-projectsession-document-spec.md`| E6.4 ProjectSession + SceneDocument v0（§10）|
+> | PR 7a | `batch-e6-pr7a-platform-input-spec.md`         | §12.0 平台输入前置 PI-1/PI-2/PI-3 + §12.3b chord 文本契约 |
+> | PR 7b | `batch-e6-pr7b-input-selection-spec.md`        | P3 Selection 多选化 + E6.5 EditorInputSystem（§3.0 P3 / §12）|
+> | PR 8  | `batch-e6-pr8-viewport-nav-grid-spec.md`       | E6.6 ViewportNavigationTool + E6.7 grid（§13 / §14）|
+> | PR 9  | `batch-e6-pr9-gizmo-tools-spec.md`             | P4 gizmo 父矩阵 + E6.8 ImGuizmo adapter（§3.0 P4 / §15）|
+> | PR 10 | `batch-e6-pr10-stubs-docs-spec.md`             | E6.9 stubs + docs + CODEBASE_REALITY（§16）|
+>
+> 注：spec 是从本 plan 派生的执行细化，本 plan 仍是设计权威。两者冲突时，先核实当前代码再同步本 plan（AGENTS.md archmap 规则）。
 
 ---
 
@@ -127,7 +150,8 @@ Recent Projects 数据模型
 SceneDocument v0
 右键 Viewport 旋转视角
 WASD/QE/Shift 视口移动
-滚轮调整 FOV
+RMB+滚轮 实时调整飞行速度（持久化，速率不硬编码）
+FOV 由 viewport 滚动条手动调节（不占滚轮）
 Grid floor / 坐标轴
 ImGuizmo 平移 / 旋转 / 缩放工具
 W/E/R 工具切换
@@ -1580,9 +1604,40 @@ Document close 时必须结束或取消 active transaction。
 
 # 12. E6.5 — EditorInputSystem + Action Map
 
+## 12.0 平台输入前置（必须先于 E6.5 / E6.6，code 现状缺口）
+
+> 代码现状（2026-06-23 核实）：§12 / §13 默认了一些 `platform::Input` **尚不存在**的查询能力。
+> 与 §3.0 P0–P4 同性质——缺前置必须先补正规 foundation，不得埋进功能 PR。这里三条都局限在
+> 平台输入层，比 P0–P4 小，作为 E6.5/E6.6 的平台前置登记，独立成 PR 7a，PR 7a gate 验收（见 §25）。
+
+```text
+PI-1 滚轮 per-frame 查询缺失
+     现状：engine/platform/event.h:61 MouseWheelData{dx,dy} 事件存在，但
+           engine/platform/input.h 的 Input 类只暴露 key / mouse button / pos / delta，
+           没有把滚轮累计成 per-frame 可查状态。
+     冲突：§12.4 RMB+MouseWheel 调速、§13.3 滚轮行为、任何 Axis action 都拿不到滚轮量。
+     动作：在 Input 增加每帧滚轮累计（BeginFrame 清零，ApplyEvent 累加 MouseWheelData.dy/dx）
+           + GetMouseWheelDelta() 查询。这是滚轮类 action 的硬前置。
+     门槛：platform input 单测覆盖 BeginFrame 清零 + 多事件累加 + 查询。
+
+PI-2 修饰键查询缺失
+     现状：event.h:44 KeyData.mods 带 SDL modifier bitmask，但 Input 没有修饰键查询接口。
+     冲突：§12.6 要求"SDL modifier bit 包装成 editor modifier abstraction"；EditorModifierMask
+           解析（Ctrl/Alt/Shift 是否按住）、boost（Shift held）都依赖它。
+     动作：在 Input 暴露修饰键状态查询，editor 层据此构造 EditorModifierMask。
+     门槛：单测覆盖各修饰键 down/up 查询。
+
+PI-3 InputChord 装不下"轴触发 + 前置按住"
+     现状：§12.3 原 chord 只有 key + mouseButton + modifiers + requiresMouseInsideViewport，
+           无法表达"滚轮轴触发"，也无法表达"RMB 须按住"——而 §12.4 列的 RMB+W / RMB+Shift /
+           RMB+MouseWheel 全部需要后者。原 chord 对 RMB+WASD 也是欠定义的（见 §12.3 修订）。
+     动作：见 §12.3 修订（新增 axis 触发源 + heldMouseButton 前置按住）。
+     门槛：§12.3b chord round-trip 测试 + adjust_speed（RMB+Wheel）解析测试。
+```
+
 ## 12.1 目的
 
-用 action map 和 context stack 替代零散快捷键逻辑。WASD、Shift、FOV、Gizmo W/E/R、Ctrl+S、Ctrl+Z、Ctrl+Y 统一归入 EditorInputSystem。
+用 action map 和 context stack 替代零散快捷键逻辑。WASD、Shift、Gizmo W/E/R、Ctrl+S、Ctrl+Z、Ctrl+Y 统一归入 EditorInputSystem。飞行速度由 RMB+滚轮实时调（见 §13），FOV 由 viewport 滚动条手动调、不入 action map。
 
 ## 12.2 核心概念
 
@@ -1657,7 +1712,7 @@ duct.action.viewport.move_right
 duct.action.viewport.move_up
 duct.action.viewport.move_down
 duct.action.viewport.speed_boost
-duct.action.viewport.adjust_fov
+duct.action.viewport.adjust_speed
 duct.action.viewport.focus_selection
 
 duct.action.tool.select
@@ -1666,20 +1721,89 @@ duct.action.tool.rotate
 duct.action.tool.scale
 ```
 
+> 注（2026-06-23 修订）：原 `duct.action.viewport.adjust_fov` 已删除。FOV 改由 viewport 上的
+> 滚动条手动调节（UI 控件直接 setter），**不入 action map**——action map 只承载"输入手势→语义"，
+> 不承载数值控件的直接赋值。`duct.action.viewport.adjust_speed` 是 Axis kind，由 RMB+滚轮驱动，
+> 实时调基础 moveSpeed 并持久化（见 §13.2 / §21.1）。speed_boost 仍是 Shift 按住的临时冲刺，
+> 与 adjust_speed 是两个独立旋钮。
+
 ## 12.3 InputChord
 
 > M6 修订（2026-06-23 核实）：`platform::MouseButton` 从 `Left = 1` 起，没有 0 哨兵
 > （`engine/platform/input.h:93-99`）。默认 `{}` 会落到 0 这个隐式非法值。用 `std::optional`
 > 显式表达"此 chord 不涉及鼠标键"。`platform::KeyCode::Unknown = 0` 存在（input.h:14），可继续用。
+>
+> PI-3 修订（2026-06-23）：原 chord 无法表达两种 §12.4 必需的形状：
+> (1) **轴触发**（滚轮）——`adjust_speed` 是 `EditorActionKind::Axis`，由滚轮 dy 驱动，不是 key/button 的按下。
+> (2) **前置按住键**——RMB+W / RMB+Shift / RMB+滚轮 里的 RMB 是"必须按住但不是被触发的那个键"。
+>     原来想用 `mouseButton` 兼任"被按下的键"和"前置按住"，但 RMB+W 里被触发的是 W、RMB 是前置，
+>     二者语义不同，混在一个字段会让 Resolve 无法区分"按下 RMB"和"按住 RMB 再按 W"。
+> 因此拆出 `trigger`（被触发源：键 / 鼠标键 / 轴，三选一）与 `heldMouseButton`（前置按住，可选）。
 
 ```cpp
+// 触发源：一个 chord 由恰好一种触发源激活（键按下 / 鼠标键按下 / 轴运动）。
+enum class InputTriggerKind {
+    Key,          // 键盘键按下
+    MouseButton,  // 鼠标键按下
+    Axis,         // 轴运动（如滚轮 dy）——配合 EditorActionKind::Axis
+};
+
+enum class InputAxisSource {
+    None,
+    MouseWheelY,  // 滚轮纵向（adjust_speed 用）
+    MouseWheelX,
+};
+
 struct InputChord {
-    platform::KeyCode key = platform::KeyCode::Unknown;     // Unknown=0 表示不涉及键盘键
-    std::optional<platform::MouseButton> mouseButton;       // nullopt 表示不涉及鼠标键（无 0 哨兵）
+    InputTriggerKind trigger = InputTriggerKind::Key;
+
+    // trigger==Key 时有效；Unknown=0 表示未设置。
+    platform::KeyCode key = platform::KeyCode::Unknown;
+    // trigger==MouseButton 时有效。
+    std::optional<platform::MouseButton> mouseButton;
+    // trigger==Axis 时有效；None 表示未设置。
+    InputAxisSource axis = InputAxisSource::None;
+
+    // 前置按住键（gate）：必须按住才使该 chord 生效，但它本身不是被触发源。
+    // RMB+W：trigger=Key(W) + heldMouseButton=Right；RMB+滚轮：trigger=Axis(WheelY) + heldMouseButton=Right。
+    // nullopt 表示无前置按住要求。
+    std::optional<platform::MouseButton> heldMouseButton;
+
     EditorModifierMask modifiers = {};
     bool requiresMouseInsideViewport = false;
 };
 ```
+
+## 12.3b InputChord 文本序列化契约（E6 必做的 foundation seam）
+
+> keymap 边界决定（2026-06-23）：E6 **不**实现 keymap.json 文件 IO、可编辑 UI、反查、override
+> 分层、冲突报告——这些是纯加法 feature，登记为推迟 seam（见 §12.7）。但 chord ↔ 文本的双向
+> format/parse **必须在 E6 做**：它是唯一一个"不先做就会逼着未来重写 chord + binding API"的项。
+> 一旦 binding 层定型而 chord 无法 round-trip 到 `"Ctrl+Shift+W"` 这类文本，加 keymap.json 时整个
+> 输入数据结构要返工。做掉它，keymap.json / 重绑 UI 后续只是加法。
+
+```cpp
+// chord <-> 稳定文本（keymap.json 的 value 形态）。E6 实现 + 测，但 E6 不读写 keymap 文件。
+// 文本语法（稳定契约）：修饰键前缀 + 前置按住 + 触发源，"+" 分隔，大小写规范化。
+//   "Ctrl+S"               trigger=Key(S), mods=Ctrl
+//   "RMB+W"                trigger=Key(W), heldMouseButton=Right
+//   "RMB+Shift+W"          trigger=Key(W), heldMouseButton=Right, mods=Shift
+//   "RMB+Shift"            trigger=MouseButton? 否 —— Shift+RMB 见下注
+//   "RMB+WheelY"           trigger=Axis(MouseWheelY), heldMouseButton=Right
+// 解析失败（未知 token / 触发源缺失 / 多触发源）返回 Err，不静默降级（no-silent-fallback）。
+[[nodiscard]] auto FormatChord(const InputChord& chord) -> Result<std::string>;
+[[nodiscard]] auto ParseChord(std::string_view text) -> Result<InputChord>;
+```
+
+> 注：`RMB+Shift`（speed_boost）的 chord 形态——boost 是"按住 RMB 飞行期间，按住 Shift 即冲刺"，
+> 是一个持续状态而非离散触发。它由 ViewportNavigationTool 直接查 modifier 状态实现（§13.3），
+> 不必塞进离散 chord 触发模型；§12.4 列它只为表达默认手势，绑定层可将其建模为
+> `EditorActionKind::Continuous` + heldMouseButton=Right + mods=Shift（trigger 取该 Continuous 的代表键）。
+> 实现细节在 §13；此处只钉文本契约。
+
+门槛：§19.1 新增 chord round-trip 单测——内置默认绑定全集 format→parse→format 等值，
+且 `"RMB+WheelY"` / `"Ctrl+Shift+W"` 等代表样例双向正确；非法文本返回 Err。
+
 
 ## 12.3a Action Binding（context 在 binding 上，不在 action 上）
 
@@ -1718,16 +1842,16 @@ Global
   Ctrl+Y      duct.action.redo
 
 Viewport
-  RMB         duct.action.viewport.navigate
-  RMB+W       duct.action.viewport.move_forward
-  RMB+S       duct.action.viewport.move_backward
-  RMB+A       duct.action.viewport.move_left
-  RMB+D       duct.action.viewport.move_right
-  RMB+Q       duct.action.viewport.move_down
-  RMB+E       duct.action.viewport.move_up
-  RMB+Shift   duct.action.viewport.speed_boost
-  MouseWheel  duct.action.viewport.adjust_fov
-  F           duct.action.viewport.focus_selection
+  RMB           duct.action.viewport.navigate
+  RMB+W         duct.action.viewport.move_forward
+  RMB+S         duct.action.viewport.move_backward
+  RMB+A         duct.action.viewport.move_left
+  RMB+D         duct.action.viewport.move_right
+  RMB+Q         duct.action.viewport.move_down
+  RMB+E         duct.action.viewport.move_up
+  RMB+Shift     duct.action.viewport.speed_boost
+  RMB+WheelY    duct.action.viewport.adjust_speed
+  F             duct.action.viewport.focus_selection
 
 Tools
   Q           duct.action.tool.select
@@ -1756,11 +1880,29 @@ panel 又优先于全局 workspace/global。）
 ```text
 Trigger action 触发一次。
 Continuous action 维持状态。
+Axis action 取标量增量（如滚轮 dy），不离散触发。
 Repeat keydown 不连续触发 Undo/Redo。
 文本输入捕获时不触发全局快捷键。
 Viewport navigation 只在 viewport 内激活。
 SDL modifier bit 包装成 editor modifier abstraction。
 ```
+
+## 12.7 推迟 seam 登记（可编辑快捷键，明确不在 E6 做）
+
+> keymap 边界决定（2026-06-23）：套用 §5.2"未来边界登记"同款做法——下列是可编辑快捷键的
+> feature 面，**纯加法**（加它们不动 §12.3 chord / §12.3a binding 数据结构），因此显式推迟，
+> 不在 E6 实现，避免把 feature 当 foundation 顶进里程碑（AGENTS.md 第 4 条）。E6 只交付
+> "chord 数据契约 + 文本 round-trip（§12.3b） + 内置默认绑定"，这是零返工地基。
+
+```text
+keymap.json load/save        -> 后续批次；§12.3b 的 FormatChord/ParseChord 已为其备好 round-trip。
+action -> bindings 反查       -> 重绑 UI 需要；E6 的 EditorBindingRegistry 只有正向 Bind + Resolve。
+default / user-override 两层  -> reset 单条 = 删该 action 的 override；E6 只有单层内置默认。
+重绑期冲突检测/报告           -> 同 chord+context 撞两个 action 时在重绑期报告；E6 不做编辑故无需。
+可编辑快捷键 UI               -> 设置面板里改键；依赖以上全部。
+```
+
+E6 的 binding 层必须 serializable-ready（chord 能文本 round-trip），但不得提前建上述机器。
 
 ---
 
@@ -1770,23 +1912,45 @@ SDL modifier bit 包装成 editor modifier abstraction。
 
 实现标准 editor fly camera。
 
-## 13.2 扩展 Camera State
+## 13.2 Camera State 与 Tuning 分离（速率不硬编码）
+
+> 修订（2026-06-23）：原 §13.2 把瞬时 transform 与用户手感参数混在一个 struct，且
+> moveSpeed/boost/sensitivity/fovStep 全是硬编码字面量——这与 §6.5.1"theme 必须 data-driven token、
+> 不能 hardcode"自相矛盾，而手感参数恰恰比配色更需要用户调。按 §21.1 已规划的 editor_settings.json，
+> 拆成两个结构：**瞬时 transform 不序列化（现状代码 editor_viewport_camera.h:18 已是此形）**，
+> **tuning 进 settings**。同时删除 fovStepRadians（不再滚轮调 FOV）。
+>
+> 代码现状：当前 `EditorViewportCameraState`（editor-app/app/editor_viewport_camera.h:18）只有
+> position/yaw/pitch/fov/near/far，**尚无** tuning 字段——它们至今只活在本 plan，navigation tool 未落地。
+> 因此这不是"从现有 struct 删字段"，而是新增 `EditorViewportCameraTuning` 并保持 state 现状形态。
 
 ```cpp
+// 瞬时 transform：editor runtime state，每帧可变，不序列化（§13.5）。保持现状形态。
 struct EditorViewportCameraState {
     math::float3 position{0.0F, 2.0F, -6.0F};
     float yawRadians = 0.0F;
     float pitchRadians = 0.0F;
-    float verticalFovRadians = math::DegreesToRadians(60.0F);
+    float verticalFovRadians = math::DegreesToRadians(60.0F);  // 由 viewport 滚动条调（非滚轮）
     float nearPlane = 0.1F;
     float farPlane = 1000.0F;
+};
 
-    float moveSpeed = 5.0F;
-    float boostMultiplier = 4.0F;
-    float mouseSensitivity = 0.0025F;
-    float fovStepRadians = math::DegreesToRadians(2.0F);
+// 用户手感偏好：持久化到 editor_settings.json（§21.1），运行时读取，非硬编码。
+// 字段默认值仅作"无 settings 文件时的内置初值"，不是写死的唯一来源。
+struct EditorViewportCameraTuning {
+    float moveSpeed = 5.0F;          // 基础飞行速度；RMB+滚轮实时调并写回 settings
+    float boostMultiplier = 4.0F;    // Shift 按住的临时冲刺倍率（与 moveSpeed 独立）
+    float mouseSensitivity = 0.0025F;// 转向灵敏度
+    float minMoveSpeed = 0.05F;      // 滚轮调速下限
+    float maxMoveSpeed = 500.0F;     // 滚轮调速上限
+    float speedAdjustFactor = 1.15F; // 每滚轮格的几何乘法因子（见下注）
 };
 ```
+
+> 调速用**几何级数**而非线性步进：滚轮一格 `moveSpeed *= (dy>0 ? factor : 1/factor)`，再 clamp 到
+> [min,max]。原 FOV 用线性 step（fovStepRadians）；速度跨度大（0.05→500），线性在两端都难用，
+> 故用乘法因子。这是 fovStepRadians 被 speedAdjustFactor 取代、而非改名的原因。
+> FOV 仍可保留独立的线性 step，但那是 viewport 滚动条 UI 的事，不在相机 tuning 里。
 
 ## 13.3 行为
 
@@ -1805,31 +1969,37 @@ RMB + Q/E
   move down/up
 
 RMB + Shift
-  speed boost
+  speed boost（临时冲刺，松开复原）
 
-Mouse wheel in Viewport
-  adjust FOV
+RMB + Mouse wheel in Viewport
+  实时调基础 moveSpeed（几何级数，clamp 后写回 editor_settings.json）
 
 RMB up
   exit navigation mode
 ```
 
+> FOV 不再由滚轮调（§2.1 / §12 修订）：FOV 改由 viewport 上的滚动条手动调，是 UI 控件直接 setter，
+> 不进 navigation tool、不入 action map。滚轮在 RMB 飞行期间专用于调速；非 RMB 时滚轮不被相机消费。
+
 ## 13.4 Clamp
 
 ```text
 pitch: [-89°, +89°]
-FOV: [20°, 90°]
+FOV: [20°, 90°]            （由 viewport 滚动条调；clamp 仍生效）
 nearPlane: > 0
 farPlane: > nearPlane
-moveSpeed: finite positive
+moveSpeed: clamp 到 [tuning.minMoveSpeed, tuning.maxMoveSpeed]，且 finite positive
+boostMultiplier: finite，>= 1
 ```
 
 ## 13.5 规则
 
 ```text
-Camera 是 editor runtime state。
+Camera transform（position/yaw/pitch/fov）是 editor runtime state。
 Camera 不进入 SceneWorld。
-Camera 不序列化。
+Camera transform 不序列化。
+Camera tuning（moveSpeed/boost/sensitivity 等）是用户偏好，持久化到 editor_settings.json，不硬编码。
+滚轮调出的 moveSpeed clamp 后写回 settings；下次启动从 settings 读，无 settings 用内置默认初值。
 Navigation 激活时消费对应事件。
 ImGui text input 捕获时阻止 navigation。
 ViewportPanel rect 是唯一激活区域。
@@ -2179,6 +2349,9 @@ EditorCommandRegistry
 EditorLayoutManager
 EditorInputSystem action resolution
 EditorInputContextStack priority
+InputChord 文本 round-trip（§12.3b：默认绑定全集 format→parse 等值；RMB+WheelY / Ctrl+Shift+W 双向；非法文本返 Err）
+platform::Input 滚轮累计 + 修饰键查询（§12.0 PI-1/PI-2）
+EditorViewportCameraTuning 滚轮调速几何级数 + clamp 到 [min,max]
 EditorProjectSession path derivation
 SceneDocument dirty/save state
 SetTransformCommand apply/revert
@@ -2230,7 +2403,9 @@ Save scene
 Modify Transform in Inspector
 Undo/redo Inspector edit
 Move viewport camera with RMB + WASD
-Adjust FOV with wheel
+Adjust fly speed with RMB + mouse wheel while flying
+Verify adjusted fly speed persists after editor restart
+Adjust FOV with the viewport slider (not the wheel)
 Show grid
 Select entity in Hierarchy
 Use Translate/Rotate/Scale gizmo
@@ -2326,11 +2501,18 @@ third-party UI headers 只在对应 private implementation。
 
 ```text
 UserConfig/Duct/Editor/
-  layout.ini
-  keymap.json
-  recent_projects.json
-  editor_settings.json
+  layout.ini              （E6 落地：EditorLayoutManager 读写，见 §9.7）
+  keymap.json             （路径预留；E6 不读写，见 §12.7。chord 文本契约 §12.3b 已为其备好）
+  recent_projects.json    （E6 落地：RecentProjects model）
+  editor_settings.json    （E6 落地：含 camera tuning，见下）
 ```
+
+> editor_settings.json 在 E6 至少承载 §13.2 的 `EditorViewportCameraTuning`：
+> moveSpeed / boostMultiplier / mouseSensitivity / minMoveSpeed / maxMoveSpeed / speedAdjustFactor。
+> 这是"速率不硬编码"的落点——RMB+滚轮调出的 moveSpeed 实时 clamp 后写回此文件，启动时读回。
+> 无文件时用 struct 内置默认初值（不是静默 fallback：缺文件是正常首启状态，按 §18 不需 Err，
+> 但首次写出应产生可见 diagnostic 记录"已生成默认 editor_settings.json"）。
+> FOV 不入此文件的 camera tuning（FOV 是 per-camera transform 态，由滚动条调，不是全局偏好）。
 
 ## 21.2 Per-project User State
 
@@ -2478,7 +2660,9 @@ Save / dirty / undo / redo 通过 document boundary 工作。
 Input actions 支持 Global / Workspace / Panel / Viewport / Gizmo / Modal / TextEditing contexts；action 为稳定字符串注册，binding 决定 context/chord。
 RMB + mouse 控制 editor camera。
 WASD / QE / Shift 控制 editor camera movement。
-Mouse wheel 调整 viewport FOV。
+RMB + 滚轮实时调整飞行速度，clamp 后持久化到 editor_settings.json（速率不硬编码）；重启后速度保留。
+FOV 由 viewport 滚动条手动调节（不占滚轮）。
+InputChord 文本 round-trip 已落地（§12.3b）；keymap.json 文件 IO / 可编辑快捷键登记为推迟 seam（§12.7），不在 E6 实现。
 Grid floor 在 viewport 中显示，颜色来自 theme role。
 ImGuizmo transform tool 能操作选中实体（含带父实体正确 world↔local）。
 Gizmo 拖拽生成一次 undo command。
@@ -2531,6 +2715,14 @@ PR 5:  E6.3 Panel/Menu/Command registries（§8，依赖 PR 1 的命令上下文
        gate: 新增 duct_test_editor_registry 覆盖 panel/menu/command 注册 + 稳定名解析
              + 重复注册返回 Err。
 
+PR 5b: §9 Editor Layout Manager + §9.7 dock 状态归属（补开：原 §25 未给 §9 安排 owning PR）
+       依赖: PR 5（ApplyDockBuilderLayout 吃 EditorPanelRegistry）。
+       gate: 新增 duct_test_editor_layout 覆盖优先级加载 / 降级恢复 / reset / save→load round-trip；
+             io.IniFilename == nullptr（ImGui 不自行落盘）；dock 状态唯一所有者是 EditorLayoutManager；
+             duct.view.reset_layout 接入 reset；用户布局持久化 + 重启恢复。
+       说明: §9.7 的 dock 状态单一所有者契约是防"reset layout 与持久化用户布局互相打架"的硬契约，
+             不落地会让 dock 持久化落进 PR1–PR10 的裂缝。PR 4 EditorHost 在 Initialize/Shutdown 调它的 Load/Save。
+
 PR 6a: P1a Core Project Manifest Writer（§3.0 P1a，duct_core config 层）
        gate: 新增 duct_test_project_config 覆盖 save→load round-trip + 非空 id 校验（传 Null id 返回 Err）
              + 原子替换。writer 不生成 ProjectId（铸造在 PR 6b）。只动 core config，不碰 document model。
@@ -2544,18 +2736,33 @@ PR 6c: E6.4 ProjectSession + SceneDocument（§10）
        gate: ProjectSession 持有 optional<config::Project>（不拆字段）；SceneDocument dirty/save
              状态测试；DocumentId 用 AssetId/project-relative path（非随机 Guid）。
 
-PR 7:  P3 Selection 多选化 + SceneEntityId（§3.0 P3）+ E6.5 EditorInputSystem（§12）
+PR 7a: §12.0 平台输入前置（PI-1/PI-2/PI-3，platform + framework 输入数据层）
+       范围: Input 滚轮 per-frame 累计 + 查询（PI-1）、修饰键查询（PI-2）、
+             InputChord 扩 axis/heldMouseButton（PI-3）+ §12.3b chord 文本 format/parse。
+             这是输入系统的地基，比 editor action map 低一层，单独成 PR 便于独立 review。
+       gate: platform input 单测覆盖滚轮累计清零/多事件累加 + 修饰键 down/up（PI-1/PI-2）；
+             InputChord 文本 round-trip（§12.3b：默认绑定全集 + RMB+WheelY/Ctrl+Shift+W + 非法返 Err）。
+       blocks: PR 7b、PR 8。
+
+PR 7b: P3 Selection 多选化 + SceneEntityId（§3.0 P3）+ E6.5 EditorInputSystem（§12）
        gate: duct_test_editor_framework 覆盖多选 add/remove/primary + SceneEntityId 往返；
              input action 解析 + context 优先级 + repeat-keydown 不重复 undo/redo。
+       依赖: PR 7a（chord 数据契约 + 平台输入查询）。
+       说明: §12.7 可编辑快捷键（keymap.json IO / 反查 / override / 冲突报告 / 编辑 UI）不在本 PR，
+             本 PR 只在 PR 7a 的 chord 契约上交付 action 注册 + 内置默认绑定 + 解析。
 
 PR 8:  E6.6 ViewportNavigationTool（§13）+ E6.7 ViewportOverlay grid（§14）
-       gate: 相机 clamp 单测；grid overlay 产生可见 draw path 的 GPU smoke。
+       依赖: PR 7a（滚轮查询 + chord axis）、PR 7b（action map）。
+       gate: 相机 transform clamp 单测；RMB+滚轮调速几何级数 + clamp 到 [min,max] 单测；
+             EditorViewportCameraTuning 经 editor_settings.json round-trip（调速→写回→重读）；
+             grid overlay 产生可见 draw path 的 GPU smoke。
+       说明: FOV 不走滚轮 / 不入 action map；FOV 滚动条是 viewport UI setter（§13.3 修订）。
 
 PR 9:  P4 gizmo parent-matrix API（§3.0 P4 / §15.5）+ E6.8 ImGuizmo adapter + transform tools（§15）
        gate: 新增 duct_test_editor_tools 覆盖"带父实体世界编辑→写回 local TRS"等值断言；
              gizmo 拖拽生成一次 undo command；ImGuizmo header 仅出现在 editor_widgets 实现
              （§19.4 compile-boundary 测试）。
-       依赖: PR 1（命令）、PR 2（widgets 层）、PR 7（多选 + SceneEntityId）。
+       依赖: PR 1（命令）、PR 2（widgets 层）、PR 7b（多选 + SceneEntityId）。
 
 PR 10: E6.9 stubs（§16）+ docs + CODEBASE_REALITY 更新
        gate: stub panel 标 planned；架构文档 archmap 同步；CODEBASE_REALITY 反映新增模块。
