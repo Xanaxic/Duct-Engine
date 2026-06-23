@@ -1,0 +1,31 @@
+add_library(duct_editor_documents STATIC
+    editor_documents.h
+    editor_documents.cpp
+    scene_command_context.h
+    set_trivial_reflected_property_command.h
+    set_trivial_reflected_property_command.cpp
+)
+
+target_include_directories(duct_editor_documents PUBLIC
+    ${PROJECT_SOURCE_DIR}
+)
+
+target_compile_features(duct_editor_documents PUBLIC cxx_std_20)
+
+target_link_libraries(duct_editor_documents
+    PUBLIC  duct_editor_framework
+            duct_scene
+            duct_ecs
+            duct_core
+)
+
+duct_set_target_warnings(duct_editor_documents)
+duct_target_precompiled_headers(duct_editor_documents)
+
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    editor_documents.h
+    editor_documents.cpp
+    scene_command_context.h
+    set_trivial_reflected_property_command.h
+    set_trivial_reflected_property_command.cpp
+)

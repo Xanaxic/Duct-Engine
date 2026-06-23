@@ -8,11 +8,12 @@ add_library(duct_editor_framework STATIC
     reflected_property_writeback.h
     reflected_property_writeback.cpp
     edit_context.h
+    editor_document_types.h
+    editor_command_context.h
     editor_command.h
     editor_command_stack.h
     editor_command_stack.cpp
-    set_trivial_reflected_property_command.h
-    set_trivial_reflected_property_command.cpp
+    editor_document.h
 )
 
 target_include_directories(duct_editor_framework PUBLIC
@@ -45,9 +46,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     reflected_property_writeback.h
     reflected_property_writeback.cpp
     edit_context.h
+    editor_document_types.h
+    editor_command_context.h
     editor_command.h
     editor_command_stack.h
     editor_command_stack.cpp
-    set_trivial_reflected_property_command.h
-    set_trivial_reflected_property_command.cpp
+    editor_document.h
 )

@@ -1,14 +1,15 @@
-#include "engine/ui/editor_framework/set_trivial_reflected_property_command.h"
+#include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/reflected_property_writeback.h"
 
 #include <cstring>
 #include <string>
 #include <utility>
 
-namespace duct::editor_framework {
+namespace duct::editor_documents {
 
 namespace {
 
@@ -343,27 +344,44 @@ auto SetTrivialReflectedPropertyCommand::Create(scene::SceneWorld& sceneWorld,
             std::move(oldValue).Unwrap(), std::move(capturedNewValue).Unwrap()));
 }
 
-auto SetTrivialReflectedPropertyCommand::Apply(scene::SceneWorld& sceneWorld) -> Result<void> {
-    auto target = ResolveMutableInstance(sceneWorld, *editors_, sceneId_, componentTypeHash_);
+auto SetTrivialReflectedPropertyCommand::Apply(editor_framework::IEditorCommandContext& ctx)
+    -> Result<void> {
+    auto* sceneCtx = dynamic_cast<SceneCommandContext*>(&ctx);
+    if (sceneCtx == nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetTrivialReflectedPropertyCommand: context is not SceneCommandContext");
+    }
+    auto target =
+        ResolveMutableInstance(sceneCtx->World(), *editors_, sceneId_, componentTypeHash_);
     if (target.IsErr()) {
         return Result<void>::Err(target.GetError(), std::string(target.GetMessage()));
     }
     const auto mutableInstance = target.Unwrap();
-    return ApplyStoredValue(property_, newValue_, mutableInstance.instance, sceneWorld,
+    return ApplyStoredValue(property_, newValue_, mutableInstance.instance, sceneCtx->World(),
                             mutableInstance.entity, componentTypeHash_);
 }
 
-auto SetTrivialReflectedPropertyCommand::Revert(scene::SceneWorld& sceneWorld) -> Result<void> {
-    auto target = ResolveMutableInstance(sceneWorld, *editors_, sceneId_, componentTypeHash_);
+auto SetTrivialReflectedPropertyCommand::Revert(editor_framework::IEditorCommandContext& ctx)
+    -> Result<void> {
+    auto* sceneCtx = dynamic_cast<SceneCommandContext*>(&ctx);
+    if (sceneCtx == nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetTrivialReflectedPropertyCommand: context is not SceneCommandContext");
+    }
+    auto target =
+        ResolveMutableInstance(sceneCtx->World(), *editors_, sceneId_, componentTypeHash_);
     if (target.IsErr()) {
         return Result<void>::Err(target.GetError(), std::string(target.GetMessage()));
     }
     const auto mutableInstance = target.Unwrap();
-    return ApplyStoredValue(property_, oldValue_, mutableInstance.instance, sceneWorld,
+    return ApplyStoredValue(property_, oldValue_, mutableInstance.instance, sceneCtx->World(),
                             mutableInstance.entity, componentTypeHash_);
 }
 
-auto SetTrivialReflectedPropertyCommand::MergeWith(const IEditorCommand& other) -> bool {
+auto SetTrivialReflectedPropertyCommand::MergeWith(const editor_framework::IEditorCommand& other)
+    -> bool {
     const auto* rhs = dynamic_cast<const SetTrivialReflectedPropertyCommand*>(&other);
     if (rhs == nullptr) {
         return false;
@@ -382,4 +400,4 @@ auto SetTrivialReflectedPropertyCommand::Label() const -> std::string_view {
     return "Set Trivial Reflected Property";
 }
 
-} // namespace duct::editor_framework
+} // namespace duct::editor_documents

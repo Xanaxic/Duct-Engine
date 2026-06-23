@@ -3,9 +3,10 @@
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/component_inspector_registry.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
+#include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
-#include "engine/ui/editor_framework/set_trivial_reflected_property_command.h"
 
 #include <imgui.h>
 
@@ -126,7 +127,7 @@ auto InspectorPanel::Draw(editor_framework::EditContext& context,
                     // Commands store SceneEntityId, not the frame-local
                     // EntityHandle, because undo/redo can run after hierarchy
                     // edits make runtime handles stale.
-                    auto command = editor_framework::SetTrivialReflectedPropertyCommand::Create(
+                    auto command = editor_documents::SetTrivialReflectedPropertyCommand::Create(
                         sceneWorld, editors, selectedSceneId.value(), componentTypeHash, prop,
                         newValue);
                     if (command.IsErr()) {
@@ -134,7 +135,8 @@ auto InspectorPanel::Draw(editor_framework::EditContext& context,
                                                  "InspectorPanel command: " +
                                                      std::string(command.GetMessage()));
                     }
-                    return context.commandStack.Execute(std::move(command).Unwrap(), sceneWorld,
+                    editor_documents::SceneCommandContext cmdCtx(sceneWorld);
+                    return context.commandStack.Execute(std::move(command).Unwrap(), cmdCtx,
                                                         BuildMergeKeyForCurrentItem(prop));
                 };
 

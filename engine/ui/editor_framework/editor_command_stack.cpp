@@ -9,19 +9,19 @@
 namespace duct::editor_framework {
 
 auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
-                                 scene::SceneWorld& sceneWorld) -> Result<void> {
-    return Execute(std::move(command), sceneWorld, EditorCommandMergeKey{});
+                                 IEditorCommandContext& ctx) -> Result<void> {
+    return Execute(std::move(command), ctx, EditorCommandMergeKey{});
 }
 
 auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
-                                 scene::SceneWorld& sceneWorld, EditorCommandMergeKey mergeKey)
+                                 IEditorCommandContext& ctx, EditorCommandMergeKey mergeKey)
     -> Result<void> {
     if (!command) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorCommandStack::Execute received null command");
     }
 
-    if (auto result = command->Apply(sceneWorld); result.IsErr()) {
+    if (auto result = command->Apply(ctx); result.IsErr()) {
         return result;
     }
 
@@ -48,24 +48,24 @@ auto EditorCommandStack::Execute(std::unique_ptr<IEditorCommand> command,
     return Result<void>::Ok();
 }
 
-auto EditorCommandStack::Undo(scene::SceneWorld& sceneWorld) -> Result<void> {
+auto EditorCommandStack::Undo(IEditorCommandContext& ctx) -> Result<void> {
     if (!CanUndo()) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorCommandStack::Undo has no command");
     }
 
-    if (auto result = commands_[cursor_ - 1].command->Revert(sceneWorld); result.IsErr()) {
+    if (auto result = commands_[cursor_ - 1].command->Revert(ctx); result.IsErr()) {
         return result;
     }
     --cursor_;
     return Result<void>::Ok();
 }
 
-auto EditorCommandStack::Redo(scene::SceneWorld& sceneWorld) -> Result<void> {
+auto EditorCommandStack::Redo(IEditorCommandContext& ctx) -> Result<void> {
     if (!CanRedo()) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorCommandStack::Redo has no command");
     }
 
-    if (auto result = commands_[cursor_].command->Apply(sceneWorld); result.IsErr()) {
+    if (auto result = commands_[cursor_].command->Apply(ctx); result.IsErr()) {
         return result;
     }
     ++cursor_;

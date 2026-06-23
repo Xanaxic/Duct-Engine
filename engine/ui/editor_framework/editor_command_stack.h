@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/ui/editor_framework/editor_command.h"
+#include "engine/ui/editor_framework/editor_command_context.h"
 
 #include <cstdint>
 #include <memory>
@@ -19,12 +20,12 @@ struct EditorCommandMergeKey {
 
 class EditorCommandStack {
   public:
-    auto Execute(std::unique_ptr<IEditorCommand> command, scene::SceneWorld& sceneWorld)
-        -> Result<void>;
-    auto Execute(std::unique_ptr<IEditorCommand> command, scene::SceneWorld& sceneWorld,
-                 EditorCommandMergeKey mergeKey) -> Result<void>;
-    auto Undo(scene::SceneWorld& sceneWorld) -> Result<void>;
-    auto Redo(scene::SceneWorld& sceneWorld) -> Result<void>;
+    auto Execute(std::unique_ptr<IEditorCommand> command,
+                 IEditorCommandContext& ctx) -> Result<void>;
+    auto Execute(std::unique_ptr<IEditorCommand> command,
+                 IEditorCommandContext& ctx, EditorCommandMergeKey mergeKey) -> Result<void>;
+    auto Undo(IEditorCommandContext& ctx) -> Result<void>;
+    auto Redo(IEditorCommandContext& ctx) -> Result<void>;
 
     [[nodiscard]] auto CanUndo() const noexcept -> bool;
     [[nodiscard]] auto CanRedo() const noexcept -> bool;

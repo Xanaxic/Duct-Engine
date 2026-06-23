@@ -42,19 +42,6 @@ duct_add_gtest(duct_test_editor_command_stack
     SOURCES test_editor_command_stack.cpp
     LIBS
         duct_core
-        duct_ecs
-        duct_scene
-        duct_editor_framework
-    LABELS unit
-)
-
-duct_add_gtest(duct_test_set_trivial_reflected_property_command
-    SOURCES test_set_trivial_reflected_property_command.cpp
-    LIBS
-        duct_core
-        duct_ecs
-        duct_scene
-        duct_camera
         duct_editor_framework
     LABELS unit
 )

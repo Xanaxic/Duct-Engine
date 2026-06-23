@@ -1,0 +1,11 @@
+duct_add_gtest(duct_test_set_trivial_reflected_property_command
+    SOURCES test_set_trivial_reflected_property_command.cpp
+    LIBS
+        duct_core
+        duct_ecs
+        duct_scene
+        duct_camera
+        duct_editor_framework
+        duct_editor_documents
+    LABELS unit
+)

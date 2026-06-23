@@ -17,6 +17,7 @@ target_compile_features(duct_editor_panels PUBLIC cxx_std_20)
 # Camera is a real dependency needed for viewport panels.
 target_link_libraries(duct_editor_panels
     PUBLIC  duct_editor_framework
+            duct_editor_documents
             duct_camera
             duct_scene
             duct_ecs

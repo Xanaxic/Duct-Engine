@@ -1,9 +1,8 @@
 #include "engine/ui/editor_framework/editor_command.h"
+#include "engine/ui/editor_framework/editor_command_context.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/ecs/world.h"
-#include "engine/scene/scene_world.h"
 
 #include <gtest/gtest.h>
 
@@ -12,12 +11,21 @@
 
 namespace {
 
+/// Test-local mock context so framework tests do not need to pull in the
+/// documents target.  The test commands below ignore the context entirely.
+class MockCommandContext final : public duct::editor_framework::IEditorCommandContext {
+  public:
+    auto DocumentType() const noexcept -> duct::editor_framework::EditorDocumentType override {
+        return duct::editor_framework::EditorDocumentType::Scene;
+    }
+};
+
 class AddValueCommand final : public duct::editor_framework::IEditorCommand {
   public:
     AddValueCommand(int& value, int delta, bool shouldFail = false)
         : value_(value), delta_(delta), shouldFail_(shouldFail) {}
 
-    auto Apply(duct::scene::SceneWorld&) -> duct::Result<void> override {
+    auto Apply(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
         if (shouldFail_) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "apply failed");
         }
@@ -26,7 +34,7 @@ class AddValueCommand final : public duct::editor_framework::IEditorCommand {
         return duct::Result<void>::Ok();
     }
 
-    auto Revert(duct::scene::SceneWorld&) -> duct::Result<void> override {
+    auto Revert(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
         if (!applied_) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "not applied");
         }
@@ -49,12 +57,12 @@ class MergeSetValueCommand final : public duct::editor_framework::IEditorCommand
     MergeSetValueCommand(int& value, int key, int newValue)
         : value_(value), key_(key), oldValue_(value), newValue_(newValue) {}
 
-    auto Apply(duct::scene::SceneWorld&) -> duct::Result<void> override {
+    auto Apply(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
         value_ = newValue_;
         return duct::Result<void>::Ok();
     }
 
-    auto Revert(duct::scene::SceneWorld&) -> duct::Result<void> override {
+    auto Revert(duct::editor_framework::IEditorCommandContext&) -> duct::Result<void> override {
         value_ = oldValue_;
         return duct::Result<void>::Ok();
     }
@@ -78,14 +86,13 @@ class MergeSetValueCommand final : public duct::editor_framework::IEditorCommand
 };
 
 TEST(EditorCommandStack, ExecuteUndoRedoAndSavePointDirtyState) {
-    duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    MockCommandContext ctx;
     duct::editor_framework::EditorCommandStack stack;
     int value = 0;
 
     EXPECT_FALSE(stack.IsDirty());
 
-    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
     EXPECT_EQ(value, 1);
     EXPECT_TRUE(stack.CanUndo());
     EXPECT_FALSE(stack.CanRedo());
@@ -94,26 +101,25 @@ TEST(EditorCommandStack, ExecuteUndoRedoAndSavePointDirtyState) {
     stack.MarkSavePoint();
     EXPECT_FALSE(stack.IsDirty());
 
-    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
     EXPECT_EQ(value, 3);
     EXPECT_TRUE(stack.IsDirty());
 
-    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
     EXPECT_EQ(value, 1);
     EXPECT_FALSE(stack.IsDirty());
 
-    ASSERT_TRUE(stack.Redo(sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Redo(ctx).IsOk());
     EXPECT_EQ(value, 3);
     EXPECT_TRUE(stack.IsDirty());
 }
 
 TEST(EditorCommandStack, ExecuteFailureDoesNotMutateStack) {
-    duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    MockCommandContext ctx;
     duct::editor_framework::EditorCommandStack stack;
     int value = 0;
 
-    auto result = stack.Execute(std::make_unique<AddValueCommand>(value, 1, true), sceneWorld);
+    auto result = stack.Execute(std::make_unique<AddValueCommand>(value, 1, true), ctx);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(value, 0);
@@ -122,103 +128,98 @@ TEST(EditorCommandStack, ExecuteFailureDoesNotMutateStack) {
 }
 
 TEST(EditorCommandStack, ExecuteAfterUndoClearsRedo) {
-    duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    MockCommandContext ctx;
     duct::editor_framework::EditorCommandStack stack;
     int value = 0;
 
-    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), sceneWorld).IsOk());
-    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), sceneWorld).IsOk());
-    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
     ASSERT_EQ(value, 1);
     ASSERT_TRUE(stack.CanRedo());
 
-    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 4), sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 4), ctx).IsOk());
     EXPECT_EQ(value, 5);
     EXPECT_FALSE(stack.CanRedo());
 }
 
 TEST(EditorCommandStack, MergedCommandKeepsSingleUndoStep) {
-    duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    MockCommandContext ctx;
     duct::editor_framework::EditorCommandStack stack;
     const duct::editor_framework::EditorCommandMergeKey dragGesture{.gestureId = 42};
     int value = 0;
 
     ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), sceneWorld, dragGesture)
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), ctx, dragGesture)
             .IsOk());
     ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 2), sceneWorld, dragGesture)
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 7, 2), ctx, dragGesture)
             .IsOk());
     EXPECT_EQ(value, 2);
 
-    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
     EXPECT_EQ(value, 0);
     EXPECT_FALSE(stack.CanUndo());
 }
 
 TEST(EditorCommandStack, SamePropertyDifferentGesturesDoNotMerge) {
-    duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    MockCommandContext ctx;
     duct::editor_framework::EditorCommandStack stack;
     int value = 0;
 
     ASSERT_TRUE(stack
-                    .Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), sceneWorld,
+                    .Execute(std::make_unique<MergeSetValueCommand>(value, 7, 1), ctx,
                              duct::editor_framework::EditorCommandMergeKey{.gestureId = 101})
                     .IsOk());
     ASSERT_TRUE(stack
-                    .Execute(std::make_unique<MergeSetValueCommand>(value, 7, 2), sceneWorld,
+                    .Execute(std::make_unique<MergeSetValueCommand>(value, 7, 2), ctx,
                              duct::editor_framework::EditorCommandMergeKey{.gestureId = 102})
                     .IsOk());
     EXPECT_EQ(value, 2);
 
-    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
     EXPECT_EQ(value, 1);
-    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
     EXPECT_EQ(value, 0);
 }
 
 TEST(EditorCommandStack, DiscreteCheckboxStyleEditsDoNotMergeWithoutGestureKey) {
-    duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    MockCommandContext ctx;
     duct::editor_framework::EditorCommandStack stack;
     int checked = 0;
 
     ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 1), sceneWorld).IsOk());
+        stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 1), ctx).IsOk());
     ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 0), sceneWorld).IsOk());
+        stack.Execute(std::make_unique<MergeSetValueCommand>(checked, 1, 0), ctx).IsOk());
     EXPECT_EQ(checked, 0);
 
-    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
     EXPECT_EQ(checked, 1);
-    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
     EXPECT_EQ(checked, 0);
 }
 
 TEST(EditorCommandStack, UndoBackToSavePointAfterGestureMergeClearsDirty) {
-    duct::ecs::World world;
-    duct::scene::SceneWorld sceneWorld{world};
+    MockCommandContext ctx;
     duct::editor_framework::EditorCommandStack stack;
     const duct::editor_framework::EditorCommandMergeKey dragGesture{.gestureId = 9001};
     int value = 0;
 
     ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 1), sceneWorld).IsOk());
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 1), ctx).IsOk());
     stack.MarkSavePoint();
     ASSERT_FALSE(stack.IsDirty());
 
     ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 2), sceneWorld, dragGesture)
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 2), ctx, dragGesture)
             .IsOk());
     ASSERT_TRUE(
-        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 3), sceneWorld, dragGesture)
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 1, 3), ctx, dragGesture)
             .IsOk());
     EXPECT_TRUE(stack.IsDirty());
 
-    ASSERT_TRUE(stack.Undo(sceneWorld).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
     EXPECT_EQ(value, 1);
     EXPECT_FALSE(stack.IsDirty());
 }

@@ -20,6 +20,7 @@
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/viewport_panel.h"
@@ -288,14 +289,16 @@ auto EditorRenderPath::UndoSceneEdit(app::EngineContext& engine) -> Result<void>
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "UndoSceneEdit: scene unavailable");
     }
-    return impl_->editContext.commandStack.Undo(*engine.sceneWorld);
+    editor_documents::SceneCommandContext cmdCtx(*engine.sceneWorld);
+    return impl_->editContext.commandStack.Undo(cmdCtx);
 }
 
 auto EditorRenderPath::RedoSceneEdit(app::EngineContext& engine) -> Result<void> {
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "RedoSceneEdit: scene unavailable");
     }
-    return impl_->editContext.commandStack.Redo(*engine.sceneWorld);
+    editor_documents::SceneCommandContext cmdCtx(*engine.sceneWorld);
+    return impl_->editContext.commandStack.Redo(cmdCtx);
 }
 
 void EditorRenderPath::DrawMainMenuBar(app::EngineContext& engine) {

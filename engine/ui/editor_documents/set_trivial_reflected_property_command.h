@@ -11,9 +11,21 @@
 #include <memory>
 #include <variant>
 
-namespace duct::editor_framework {
+namespace duct::scene {
+class SceneWorld;
+} // namespace duct::scene
 
-class SetTrivialReflectedPropertyCommand final : public IEditorCommand {
+namespace duct::editor_documents {
+
+/// Command that writes a trivial (Bool/Int32/Float32/Float3/Enum) reflected
+/// property value, capturing the old value at creation time so undo can restore
+/// it.
+///
+/// Moved from duct_editor_framework to duct_editor_documents as part of the
+/// P0 command-model decoupling (PR 1).  Apply / Revert now receive an
+/// IEditorCommandContext& and downcast to SceneCommandContext to obtain the
+/// live SceneWorld.
+class SetTrivialReflectedPropertyCommand final : public editor_framework::IEditorCommand {
   private:
     struct ConstructionToken {};
 
@@ -37,9 +49,9 @@ class SetTrivialReflectedPropertyCommand final : public IEditorCommand {
                                      core::PropertyInfo property, const void* newValue)
         -> Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>;
 
-    auto Apply(scene::SceneWorld& sceneWorld) -> Result<void> override;
-    auto Revert(scene::SceneWorld& sceneWorld) -> Result<void> override;
-    auto MergeWith(const IEditorCommand& other) -> bool override;
+    auto Apply(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::IEditorCommandContext& ctx) -> Result<void> override;
+    auto MergeWith(const editor_framework::IEditorCommand& other) -> bool override;
     [[nodiscard]] auto Label() const -> std::string_view override;
 
   private:
@@ -53,4 +65,4 @@ class SetTrivialReflectedPropertyCommand final : public IEditorCommand {
     PropertyValue newValue_{};
 };
 
-} // namespace duct::editor_framework
+} // namespace duct::editor_documents
