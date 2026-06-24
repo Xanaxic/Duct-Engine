@@ -5,14 +5,11 @@
 
 namespace duct::platform {
 
-// ── Input ──────────────────────────────────────────────────────────
-
 Input::Input() {
     keysDown_.fill(false);
     keysPressed_.fill(false);
     keysReleased_.fill(false);
     mouseButtonsDown_.fill(false);
-    mouseButtonsPrev_.fill(false);
     mouseButtonsPressed_.fill(false);
     mouseButtonsReleased_.fill(false);
 }
@@ -22,15 +19,10 @@ void Input::BeginFrame() {
     keysReleased_.fill(false);
     mouseDeltaX_ = 0.0f;
     mouseDeltaY_ = 0.0f;
-    // PI-1: clear wheel accumulator at frame start.
     wheelDeltaX_ = 0.0f;
     wheelDeltaY_ = 0.0f;
-    // PI-2: compute mouse button edge state for this frame.
-    for (std::uint8_t i = 0; i < kMouseButtonCount; ++i) {
-        mouseButtonsPressed_[i] = mouseButtonsDown_[i] && !mouseButtonsPrev_[i];
-        mouseButtonsReleased_[i] = !mouseButtonsDown_[i] && mouseButtonsPrev_[i];
-        mouseButtonsPrev_[i] = mouseButtonsDown_[i];
-    }
+    mouseButtonsPressed_.fill(false);
+    mouseButtonsReleased_.fill(false);
 }
 
 void Input::ApplyEvent(const Event& event) {
@@ -43,7 +35,6 @@ void Input::ApplyEvent(const Event& event) {
             }
             keysDown_[static_cast<std::size_t>(idx)] = true;
         }
-        // PI-2: track the latest modifier bitmask from key events.
         modifierMask_ = event.data.key.mods;
         break;
     }
@@ -53,7 +44,6 @@ void Input::ApplyEvent(const Event& event) {
             keysDown_[static_cast<std::size_t>(idx)] = false;
             keysReleased_[static_cast<std::size_t>(idx)] = true;
         }
-        // PI-2: track the latest modifier bitmask from key events.
         modifierMask_ = event.data.key.mods;
         break;
     }
@@ -66,6 +56,9 @@ void Input::ApplyEvent(const Event& event) {
     case EventType::MouseButtonDown: {
         auto btn = event.data.mouseButton.button;
         if (btn > 0 && btn < kMouseButtonCount) {
+            if (!mouseButtonsDown_[btn]) {
+                mouseButtonsPressed_[btn] = true;
+            }
             mouseButtonsDown_[btn] = true;
         }
         break;
@@ -73,12 +66,14 @@ void Input::ApplyEvent(const Event& event) {
     case EventType::MouseButtonUp: {
         auto btn = event.data.mouseButton.button;
         if (btn > 0 && btn < kMouseButtonCount) {
+            if (mouseButtonsDown_[btn]) {
+                mouseButtonsReleased_[btn] = true;
+            }
             mouseButtonsDown_[btn] = false;
         }
         break;
     }
     case EventType::MouseWheel:
-        // PI-1: accumulate wheel delta per frame.
         wheelDeltaX_ += event.data.mouseWheel.dx;
         wheelDeltaY_ += event.data.mouseWheel.dy;
         break;
@@ -167,6 +162,9 @@ bool Input::WasMouseButtonReleased(MouseButton button) const noexcept {
 
 std::int32_t Input::KeyIndex(KeyCode key) noexcept {
     auto val = static_cast<std::int32_t>(key);
+    if (key == KeyCode::Unknown) {
+        return -1;
+    }
     // SDL keycodes with the scancode mask (0x40000000) are remapped
     // into the upper range of our array to avoid huge gaps.
     if (val & 0x40000000) {
@@ -178,7 +176,7 @@ std::int32_t Input::KeyIndex(KeyCode key) noexcept {
         return -1; // Out of range
     }
     // Low-range keycodes (Unicode values like 'a'=0x61) used directly
-    if (val >= 0 && val < 256) {
+    if (val > 0 && val < 256) {
         return val;
     }
     return -1;

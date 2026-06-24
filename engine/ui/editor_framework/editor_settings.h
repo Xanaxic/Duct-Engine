@@ -24,7 +24,8 @@
 namespace duct::editor_framework {
 
 /// Aggregated user-level editor settings.
-/// Currently holds camera tuning; future PRs extend with more subsections.
+/// Currently holds camera tuning. Additional editor preferences should be added
+/// as explicit schema fields.
 struct EditorSettings {
     static constexpr int kCurrentVersion = 1;
 
@@ -37,14 +38,12 @@ struct EditorSettings {
 /// - Missing fields: filled with struct defaults.
 /// - Corrupted JSON: returns Err.
 /// - Extra fields: ignored (forward-compatible).
-[[nodiscard]] auto LoadEditorSettings(const std::filesystem::path& path)
-    -> Result<EditorSettings>;
+[[nodiscard]] auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSettings>;
 
 /// Atomically write editor settings to path (temp→rename).
 /// On first write of a new file, logs a visible diagnostic.
 /// Returns Err on IO failure.
 [[nodiscard]] auto SaveEditorSettingsAtomic(const EditorSettings& settings,
-                                             const std::filesystem::path& path)
-    -> Result<void>;
+                                            const std::filesystem::path& path) -> Result<void>;
 
 } // namespace duct::editor_framework

@@ -271,6 +271,38 @@ TEST(InputSnapshot, WheelHorizontalAccumulates) {
     EXPECT_FLOAT_EQ(dy, 0.0f);
 }
 
+TEST(InputSnapshot, MouseButtonEdgesAreVisibleInTheEventFrame) {
+    Input input;
+
+    input.BeginFrame();
+    input.ApplyEvent(MakeMouseButtonDown(static_cast<std::uint8_t>(MouseButton::Left)));
+    EXPECT_TRUE(input.IsMouseButtonDown(MouseButton::Left));
+    EXPECT_TRUE(input.WasMouseButtonPressed(MouseButton::Left));
+    EXPECT_FALSE(input.WasMouseButtonReleased(MouseButton::Left));
+
+    input.BeginFrame();
+    EXPECT_TRUE(input.IsMouseButtonDown(MouseButton::Left));
+    EXPECT_FALSE(input.WasMouseButtonPressed(MouseButton::Left));
+    EXPECT_FALSE(input.WasMouseButtonReleased(MouseButton::Left));
+
+    input.ApplyEvent(MakeMouseButtonUp(static_cast<std::uint8_t>(MouseButton::Left)));
+    EXPECT_FALSE(input.IsMouseButtonDown(MouseButton::Left));
+    EXPECT_FALSE(input.WasMouseButtonPressed(MouseButton::Left));
+    EXPECT_TRUE(input.WasMouseButtonReleased(MouseButton::Left));
+}
+
+TEST(InputSnapshot, UnknownKeyEventsNeverSetKeyState) {
+    Input input;
+
+    input.BeginFrame();
+    input.ApplyEvent(MakeKeyDown(static_cast<std::int32_t>(KeyCode::Unknown)));
+    EXPECT_FALSE(input.IsKeyDown(KeyCode::Unknown));
+    EXPECT_FALSE(input.WasKeyPressed(KeyCode::Unknown));
+
+    input.ApplyEvent(MakeKeyUp(static_cast<std::int32_t>(KeyCode::Unknown)));
+    EXPECT_FALSE(input.WasKeyReleased(KeyCode::Unknown));
+}
+
 // ============ PI-2: Modifier key queries ============
 
 static Event MakeKeyDownWithMods(std::int32_t key, std::uint16_t mods) {

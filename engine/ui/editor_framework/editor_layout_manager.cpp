@@ -3,14 +3,14 @@
 #include "engine/ui/editor_framework/editor_panel_registry.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/atomic_file.h"
 #include "engine/core/log/log.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include <cstdio>
-#include <fstream>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -34,50 +34,6 @@ constexpr log::Category kLogCategory{"EditorLayoutManager"};
     return Result<std::string>::Ok(ss.str());
 }
 
-/// Atomically write a text blob to `path`: write to a temp file then rename.
-/// Creates parent directories. Not a crash-durability contract (no fsync).
-[[nodiscard]] auto WriteTextFileAtomic(const std::filesystem::path& path,
-                                       std::string_view content) -> Result<void> {
-    std::error_code ec;
-    if (auto parent = path.parent_path(); !parent.empty()) {
-        std::filesystem::create_directories(parent, ec);
-        if (ec) {
-            return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "WriteTextFileAtomic: cannot create parent dir " +
-                                         parent.string() + ": " + ec.message());
-        }
-    }
-
-    const auto tmp = path;
-    const auto tmpStr = tmp.string() + ".tmp";
-    std::ofstream f(tmpStr, std::ios::binary | std::ios::trunc);
-    if (!f.is_open()) {
-        return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "WriteTextFileAtomic: cannot open temp " + tmpStr);
-    }
-    f.write(content.data(), static_cast<std::streamsize>(content.size()));
-    f.flush();
-    f.close();
-    if (!f) {
-        return Result<void>::Err(ErrorCode::Unknown,
-                                 "WriteTextFileAtomic: write failed for " + tmpStr);
-    }
-
-    std::filesystem::rename(tmpStr, path, ec);
-    if (ec) {
-        // rename may fail across volumes; fall back to remove + copy.
-        std::filesystem::remove(path, ec);
-        std::filesystem::copy_file(tmpStr, path, std::filesystem::copy_options::overwrite_existing, ec);
-        std::filesystem::remove(tmpStr, ec);
-        if (ec) {
-            return Result<void>::Err(ErrorCode::Unknown,
-                                     "WriteTextFileAtomic: rename/copy failed for " + path.string() +
-                                         ": " + ec.message());
-        }
-    }
-    return Result<void>::Ok();
-}
-
 /// Check if a file exists and is non-empty.
 [[nodiscard]] auto FileExistsAndNonEmpty(const std::filesystem::path& path) -> bool {
     std::error_code ec;
@@ -96,8 +52,8 @@ void DisableImGuiAutoIni() {
     -> bool {
     auto content = ReadTextFile(path);
     if (content.IsErr()) {
-        diagnostic = "layout load failed for " + path.string() + ": " +
-                     std::string(content.GetMessage());
+        diagnostic =
+            "layout load failed for " + path.string() + ": " + std::string(content.GetMessage());
         return false;
     }
     ImGui::LoadIniSettingsFromMemory(content.Unwrap().c_str(),
@@ -115,7 +71,8 @@ struct EditorLayoutManager::Impl {
 EditorLayoutManager::EditorLayoutManager() = default;
 EditorLayoutManager::~EditorLayoutManager() = default;
 EditorLayoutManager::EditorLayoutManager(EditorLayoutManager&&) noexcept = default;
-auto EditorLayoutManager::operator=(EditorLayoutManager&&) noexcept -> EditorLayoutManager& = default;
+auto EditorLayoutManager::operator=(EditorLayoutManager&&) noexcept
+    -> EditorLayoutManager& = default;
 
 auto EditorLayoutManager::Load(EditorLayoutLoadDesc desc) -> Result<EditorLayoutLoadReport> {
     ImGuiContext* ctx = ImGui::GetCurrentContext();
@@ -152,7 +109,8 @@ auto EditorLayoutManager::Load(EditorLayoutLoadDesc desc) -> Result<EditorLayout
             }
             report.message = diagnostic;
             report.recovered = true;
-            DUCT_LOG_WARN(kLogCategory, "%s — falling through to lower priority", diagnostic.c_str());
+            DUCT_LOG_WARN(kLogCategory, "%s — falling through to lower priority",
+                          diagnostic.c_str());
         }
 
         // Priority 2: project-recommended layout.
@@ -172,7 +130,8 @@ auto EditorLayoutManager::Load(EditorLayoutLoadDesc desc) -> Result<EditorLayout
             }
             report.message += diagnostic;
             report.recovered = true;
-            DUCT_LOG_WARN(kLogCategory, "%s — falling through to lower priority", diagnostic.c_str());
+            DUCT_LOG_WARN(kLogCategory, "%s — falling through to lower priority",
+                          diagnostic.c_str());
         }
 
         // Priority 3: global user layout.
@@ -220,16 +179,17 @@ auto EditorLayoutManager::Save(EditorLayoutSaveDesc desc) -> Result<void> {
     // Extract the current dock state as an .ini blob.
     const char* iniData = ImGui::SaveIniSettingsToMemory(nullptr);
     if (iniData == nullptr) {
-        return Result<void>::Err(ErrorCode::Unknown,
-                                 "EditorLayoutManager::Save: SaveIniSettingsToMemory returned null");
+        return Result<void>::Err(
+            ErrorCode::Unknown, "EditorLayoutManager::Save: SaveIniSettingsToMemory returned null");
     }
     const std::string content(iniData);
 
     std::filesystem::path targetPath;
     if (desc.target == EditorLayoutSaveDesc::Target::UserProject) {
         if (!desc.projectScope.has_value()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorLayoutManager::Save: UserProject target requires projectScope");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "EditorLayoutManager::Save: UserProject target requires projectScope");
         }
         targetPath = desc.projectScope->userProjectLayoutPath;
     } else {
@@ -241,10 +201,10 @@ auto EditorLayoutManager::Save(EditorLayoutSaveDesc desc) -> Result<void> {
                                  "EditorLayoutManager::Save: empty target path");
     }
 
-    auto writeResult = WriteTextFileAtomic(targetPath, content);
+    auto writeResult = io::WriteTextFileAtomic(targetPath, content, "EditorLayoutManager::Save");
     if (writeResult.IsErr()) {
-        return Result<void>::Err(writeResult.GetError(),
-                                 "EditorLayoutManager::Save: " + std::string(writeResult.GetMessage()));
+        return Result<void>::Err(writeResult.GetError(), "EditorLayoutManager::Save: " +
+                                                             std::string(writeResult.GetMessage()));
     }
 
     DUCT_LOG_INFO(kLogCategory, "Saved layout to %s (%zu bytes)", targetPath.string().c_str(),
@@ -255,8 +215,9 @@ auto EditorLayoutManager::Save(EditorLayoutSaveDesc desc) -> Result<void> {
 auto EditorLayoutManager::ResetToBuiltInDefault() -> Result<void> {
     ImGuiContext* ctx = ImGui::GetCurrentContext();
     if (ctx == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorLayoutManager::ResetToBuiltInDefault: no current ImGui context");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorLayoutManager::ResetToBuiltInDefault: no current ImGui context");
     }
 
     // Clear ImGui's ini settings so DockBuilder starts fresh.
@@ -265,11 +226,13 @@ auto EditorLayoutManager::ResetToBuiltInDefault() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto EditorLayoutManager::ApplyDockBuilderLayout(const EditorPanelRegistry& panels) -> Result<void> {
+auto EditorLayoutManager::ApplyDockBuilderLayout(const EditorPanelRegistry& panels)
+    -> Result<void> {
     ImGuiContext* ctx = ImGui::GetCurrentContext();
     if (ctx == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorLayoutManager::ApplyDockBuilderLayout: no current ImGui context");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorLayoutManager::ApplyDockBuilderLayout: no current ImGui context");
     }
 
     // The DockSpace is created by EditorHost::Draw via DockSpaceOverViewport.
@@ -281,25 +244,29 @@ auto EditorLayoutManager::ApplyDockBuilderLayout(const EditorPanelRegistry& pane
         // valid dockspace node. Use the main viewport's host window dockspace.
         // In practice, ApplyDockBuilderLayout is called after DockSpaceOverViewport
         // in the same frame.
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorLayoutManager::ApplyDockBuilderLayout: no MainDockSpace node");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorLayoutManager::ApplyDockBuilderLayout: no MainDockSpace node");
     }
 
     ImGui::DockBuilderRemoveNode(dockspaceId);
     ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
 
     // Split: left (Hierarchy/Project) | center (Viewport) | right (Inspector)
-    ImGuiID dockLeft = ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Left, 0.18f, nullptr, &dockspaceId);
-    ImGuiID dockRight = ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Right, 0.22f, nullptr, &dockspaceId);
-    ImGuiID dockBottom = ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Down, 0.25f, nullptr, &dockspaceId);
+    ImGuiID dockLeft =
+        ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Left, 0.18f, nullptr, &dockspaceId);
+    ImGuiID dockRight =
+        ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Right, 0.22f, nullptr, &dockspaceId);
+    ImGuiID dockBottom =
+        ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Down, 0.25f, nullptr, &dockspaceId);
 
     // Dock panels by stable label. DockBuilderDockWindow uses the window's
     // label string (which includes the ###stableId suffix). We query the
     // registry for each panel's stable label.
     //
     // We iterate registered panels and dock them by their default dock slot.
-    // Panels not found in the registry are skipped (they may not be registered
-    // yet in this PR).
+    // Panels not found in the registry are skipped; optional panels may be
+    // absent in a given editor configuration.
     const auto dockPanel = [&](std::string_view stableName, std::string_view displayTitle,
                                ImGuiID nodeId) {
         const std::string label = std::string(displayTitle) + "###" + std::string(stableName);
@@ -350,8 +317,9 @@ auto EditorLayoutManager::ApplyDockBuilderLayout(const EditorPanelRegistry& pane
 auto EditorLayoutManager::BuildDefaultLayoutIni() const -> Result<std::string> {
     ImGuiContext* ctx = ImGui::GetCurrentContext();
     if (ctx == nullptr) {
-        return Result<std::string>::Err(ErrorCode::InvalidData,
-                                        "EditorLayoutManager::BuildDefaultLayoutIni: no current ImGui context");
+        return Result<std::string>::Err(
+            ErrorCode::InvalidData,
+            "EditorLayoutManager::BuildDefaultLayoutIni: no current ImGui context");
     }
 
     // The default layout .ini is the serialized form of the DockBuilder default.
@@ -359,8 +327,8 @@ auto EditorLayoutManager::BuildDefaultLayoutIni() const -> Result<std::string> {
     // If no layout has been applied yet, this returns ImGui's empty/default ini.
     const char* iniData = ImGui::SaveIniSettingsToMemory(nullptr);
     if (iniData == nullptr) {
-        return Result<std::string>::Err(ErrorCode::Unknown,
-                                        "BuildDefaultLayoutIni: SaveIniSettingsToMemory returned null");
+        return Result<std::string>::Err(
+            ErrorCode::Unknown, "BuildDefaultLayoutIni: SaveIniSettingsToMemory returned null");
     }
     return Result<std::string>::Ok(std::string(iniData));
 }
@@ -371,16 +339,15 @@ auto EditorLayoutManager::WriteProjectRecommendedDefaultLayout(
 
     auto iniResult = BuildDefaultLayoutIni();
     if (iniResult.IsErr()) {
-        return Result<void>::Err(iniResult.GetError(),
-                                 "WriteProjectRecommendedDefaultLayout: " +
-                                     std::string(iniResult.GetMessage()));
+        return Result<void>::Err(iniResult.GetError(), "WriteProjectRecommendedDefaultLayout: " +
+                                                           std::string(iniResult.GetMessage()));
     }
 
-    auto writeResult = WriteTextFileAtomic(path, iniResult.Unwrap());
+    auto writeResult =
+        io::WriteTextFileAtomic(path, iniResult.Unwrap(), "WriteProjectRecommendedDefaultLayout");
     if (writeResult.IsErr()) {
-        return Result<void>::Err(writeResult.GetError(),
-                                 "WriteProjectRecommendedDefaultLayout: " +
-                                     std::string(writeResult.GetMessage()));
+        return Result<void>::Err(writeResult.GetError(), "WriteProjectRecommendedDefaultLayout: " +
+                                                             std::string(writeResult.GetMessage()));
     }
 
     DUCT_LOG_INFO(kLogCategory, "Wrote project-recommended default layout to %s",

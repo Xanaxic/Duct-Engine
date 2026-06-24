@@ -97,6 +97,8 @@ add_library(duct_core STATIC
     config/project_config.cpp
     profiler/profiler.h
     profiler/profiler.cpp
+    io/atomic_file.h
+    io/atomic_file.cpp
     io/vfs.h
     io/vfs.cpp
     reflection/type_registry.h
@@ -238,6 +240,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     config/project_config.cpp
     profiler/profiler.h
     profiler/profiler.cpp
+    io/atomic_file.h
+    io/atomic_file.cpp
     io/vfs.h
     io/vfs.cpp
     reflection/type_registry.h

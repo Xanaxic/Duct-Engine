@@ -1,10 +1,11 @@
-#include "engine/ui/imgui_theme/imgui_theme.h"
-#include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/tools/editor_project/project_template.h"
+#include "engine/ui/editor_framework/editor_layout_manager.h"
+#include "engine/ui/imgui_theme/imgui_theme.h"
 
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/core/io/atomic_file.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_serializer.h"
@@ -12,10 +13,12 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <array>
+#include <cctype>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace duct::editor_project {
@@ -35,6 +38,52 @@ mode = "scene"
 shader_dir = "shaders"
 )";
 
+[[nodiscard]] auto ToUpperAscii(std::string_view value) -> std::string {
+    std::string out(value);
+    std::transform(out.begin(), out.end(), out.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+    return out;
+}
+
+[[nodiscard]] auto IsReservedWindowsName(std::string_view value) -> bool {
+    const auto dot = value.find('.');
+    const auto stem = ToUpperAscii(value.substr(0, dot));
+    constexpr std::array<std::string_view, 4> kReservedNames{"CON", "PRN", "AUX", "NUL"};
+    if (std::find(kReservedNames.begin(), kReservedNames.end(), stem) != kReservedNames.end()) {
+        return true;
+    }
+    if (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
+        stem[3] >= '1' && stem[3] <= '9') {
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] auto ValidateProjectName(std::string_view projectName) -> Result<void> {
+    if (projectName.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "projectName must not be empty");
+    }
+    if (projectName == "." || projectName == "..") {
+        return Result<void>::Err(ErrorCode::InvalidPath, "projectName must not be '.' or '..'");
+    }
+    if (projectName.front() == ' ' || projectName.back() == ' ' || projectName.back() == '.') {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "projectName must not start or end with whitespace or dot");
+    }
+    constexpr std::string_view kInvalidChars{"<>:\"/\\|?*"};
+    for (unsigned char ch : projectName) {
+        if (ch < 0x20 || kInvalidChars.find(static_cast<char>(ch)) != std::string_view::npos) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "projectName contains characters that are invalid in paths");
+        }
+    }
+    if (IsReservedWindowsName(projectName)) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "projectName is reserved by Windows device names");
+    }
+    return Result<void>::Ok();
+}
+
 /// Default scene content — an empty serialized scene. We create a temporary
 /// SceneWorld + TypeRegistry + SceneSerializer and save it to get a valid
 /// .ductscene blob. An empty scene is a valid default.
@@ -51,41 +100,6 @@ shader_dir = "shaders"
     return Result<std::vector<std::byte>>::Ok(std::move(bytes).Unwrap());
 }
 
-[[nodiscard]] auto WriteBinaryFile(const std::filesystem::path& path,
-                                   const std::vector<std::byte>& bytes) -> Result<void> {
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
-    if (!f.is_open()) {
-        return Result<void>::Err(ErrorCode::PermissionDenied,
-                                 "WriteBinaryFile: cannot open " + path.string());
-    }
-    f.write(reinterpret_cast<const char*>(bytes.data()),
-            static_cast<std::streamsize>(bytes.size()));
-    f.flush();
-    f.close();
-    if (!f) {
-        return Result<void>::Err(ErrorCode::Unknown,
-                                 "WriteBinaryFile: write failed for " + path.string());
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto WriteTextFile(const std::filesystem::path& path, std::string_view content)
-    -> Result<void> {
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
-    if (!f.is_open()) {
-        return Result<void>::Err(ErrorCode::PermissionDenied,
-                                 "WriteTextFile: cannot open " + path.string());
-    }
-    f.write(content.data(), static_cast<std::streamsize>(content.size()));
-    f.flush();
-    f.close();
-    if (!f) {
-        return Result<void>::Err(ErrorCode::Unknown,
-                                 "WriteTextFile: write failed for " + path.string());
-    }
-    return Result<void>::Ok();
-}
-
 /// Best-effort recursive removal of a directory, ignoring errors (used for
 /// cleanup; failures are reported separately).
 void RemoveDirBestEffort(const std::filesystem::path& path) {
@@ -93,22 +107,37 @@ void RemoveDirBestEffort(const std::filesystem::path& path) {
     std::filesystem::remove_all(path, ec);
 }
 
+[[nodiscard]] auto CanonicalizeCreatedPath(const std::filesystem::path& path,
+                                           std::string_view label)
+    -> Result<std::filesystem::path> {
+    std::error_code ec;
+    auto canonical = std::filesystem::weakly_canonical(path, ec);
+    if (ec) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, "CreateProjectFromTemplate: cannot canonicalize " +
+                                        std::string(label) + " " + path.string() + ": " +
+                                        ec.message());
+    }
+    return Result<std::filesystem::path>::Ok(std::move(canonical));
+}
+
 } // namespace
 
 auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<config::Project> {
-    if (desc.projectName.empty()) {
-        return Result<config::Project>::Err(ErrorCode::InvalidData,
-                                            "CreateProjectFromTemplate: projectName must not be empty");
+    if (auto validName = ValidateProjectName(desc.projectName); validName.IsErr()) {
+        return Result<config::Project>::Err(validName.GetError(),
+                                            "CreateProjectFromTemplate: " +
+                                                std::string(validName.GetMessage()));
     }
     if (desc.targetParentDir.empty()) {
-        return Result<config::Project>::Err(ErrorCode::InvalidPath,
-                                            "CreateProjectFromTemplate: targetParentDir must not be empty");
+        return Result<config::Project>::Err(
+            ErrorCode::InvalidPath, "CreateProjectFromTemplate: targetParentDir must not be empty");
     }
 
     const auto projectDir = desc.targetParentDir / desc.projectName;
     std::error_code ec;
 
-    // Pre-exists and non-empty -> Err (no overwrite in E6).
+    // Pre-existing non-empty project directories are never overwritten.
     if (std::filesystem::exists(projectDir, ec)) {
         auto it = std::filesystem::directory_iterator(projectDir, ec);
         if (!ec && it != std::filesystem::directory_iterator{}) {
@@ -128,8 +157,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
         if (createdProjectDir) {
             RemoveDirBestEffort(projectDir);
         }
-        return Result<config::Project>::Err(ErrorCode::Unknown,
-                                            "CreateProjectFromTemplate: GenerateProjectIdV4 returned Null");
+        return Result<config::Project>::Err(
+            ErrorCode::Unknown, "CreateProjectFromTemplate: GenerateProjectIdV4 returned Null");
     }
 
     // 2. Construct config::Project with relative paths (manifest format).
@@ -183,34 +212,39 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return Result<config::Project>::Err(
-                sceneBlob.GetError(), "CreateProjectFromTemplate: " + std::string(sceneBlob.GetMessage()));
+            return Result<config::Project>::Err(sceneBlob.GetError(),
+                                                "CreateProjectFromTemplate: " +
+                                                    std::string(sceneBlob.GetMessage()));
         }
-        auto sceneWrite = WriteBinaryFile(contentScenesDir / "Main.ductscene", sceneBlob.Unwrap());
+        auto sceneWrite =
+            io::WriteBinaryFileAtomic(contentScenesDir / "Main.ductscene", sceneBlob.Unwrap(),
+                                      "CreateProjectFromTemplate scene");
         if (sceneWrite.IsErr()) {
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return Result<config::Project>::Err(
-                sceneWrite.GetError(),
-                "CreateProjectFromTemplate: scene write: " + std::string(sceneWrite.GetMessage()));
+            return Result<config::Project>::Err(sceneWrite.GetError(),
+                                                "CreateProjectFromTemplate: scene write: " +
+                                                    std::string(sceneWrite.GetMessage()));
         }
     }
 
     // 5. Write engine.toml.
     {
-        auto cfgWrite = WriteTextFile(projectDir / "Config" / "engine.toml", kDefaultEngineConfig);
+        auto cfgWrite =
+            io::WriteTextFileAtomic(projectDir / "Config" / "engine.toml", kDefaultEngineConfig,
+                                    "CreateProjectFromTemplate engine.toml");
         if (cfgWrite.IsErr()) {
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return Result<config::Project>::Err(
-                cfgWrite.GetError(),
-                "CreateProjectFromTemplate: engine.toml write: " + std::string(cfgWrite.GetMessage()));
+            return Result<config::Project>::Err(cfgWrite.GetError(),
+                                                "CreateProjectFromTemplate: engine.toml write: " +
+                                                    std::string(cfgWrite.GetMessage()));
         }
     }
 
-    // 6. Write default_layout.ini via PR 5b LayoutManager.
+    // 6. Write default_layout.ini via LayoutManager.
     {
         // LayoutManager needs a live ImGui context to build the default layout.
         // We create a transient context, apply the default theme source, run
@@ -221,8 +255,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return Result<config::Project>::Err(ErrorCode::Unknown,
-                                                "CreateProjectFromTemplate: ImGui::CreateContext failed");
+            return Result<config::Project>::Err(
+                ErrorCode::Unknown, "CreateProjectFromTemplate: ImGui::CreateContext failed");
         }
         ImGui::SetCurrentContext(ctx);
         ImGui::GetIO().Fonts->AddFontDefault();
@@ -252,9 +286,8 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
                 RemoveDirBestEffort(projectDir);
             }
             return Result<config::Project>::Err(
-                layoutWrite.GetError(),
-                "CreateProjectFromTemplate: default_layout.ini write: " +
-                    std::string(layoutWrite.GetMessage()));
+                layoutWrite.GetError(), "CreateProjectFromTemplate: default_layout.ini write: " +
+                                            std::string(layoutWrite.GetMessage()));
         }
     }
 
@@ -265,17 +298,38 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
             if (createdProjectDir) {
                 RemoveDirBestEffort(projectDir);
             }
-            return Result<config::Project>::Err(
-                manifestWrite.GetError(),
-                "CreateProjectFromTemplate: manifest write: " + std::string(manifestWrite.GetMessage()));
+            return Result<config::Project>::Err(manifestWrite.GetError(),
+                                                "CreateProjectFromTemplate: manifest write: " +
+                                                    std::string(manifestWrite.GetMessage()));
         }
     }
 
-    // 8. Return the constructed project (with absolute resolved paths like LoadProject).
-    project.contentRoot = std::filesystem::weakly_canonical(project.contentRoot, ec);
-    project.engineConfigPath = std::filesystem::weakly_canonical(project.engineConfigPath, ec);
-    project.projectRoot = std::filesystem::weakly_canonical(project.projectRoot, ec);
-    project.projectPath = std::filesystem::weakly_canonical(project.projectPath, ec);
+    // 8. Return the constructed project with absolute resolved paths like LoadProject.
+    auto contentRoot = CanonicalizeCreatedPath(project.contentRoot, "contentRoot");
+    if (contentRoot.IsErr()) {
+        return Result<config::Project>::Err(contentRoot.GetError(),
+                                            std::string(contentRoot.GetMessage()));
+    }
+    auto engineConfigPath = CanonicalizeCreatedPath(project.engineConfigPath, "engineConfigPath");
+    if (engineConfigPath.IsErr()) {
+        return Result<config::Project>::Err(engineConfigPath.GetError(),
+                                            std::string(engineConfigPath.GetMessage()));
+    }
+    auto projectRoot = CanonicalizeCreatedPath(project.projectRoot, "projectRoot");
+    if (projectRoot.IsErr()) {
+        return Result<config::Project>::Err(projectRoot.GetError(),
+                                            std::string(projectRoot.GetMessage()));
+    }
+    auto projectPath = CanonicalizeCreatedPath(project.projectPath, "projectPath");
+    if (projectPath.IsErr()) {
+        return Result<config::Project>::Err(projectPath.GetError(),
+                                            std::string(projectPath.GetMessage()));
+    }
+
+    project.contentRoot = std::move(contentRoot).Unwrap();
+    project.engineConfigPath = std::move(engineConfigPath).Unwrap();
+    project.projectRoot = std::move(projectRoot).Unwrap();
+    project.projectPath = std::move(projectPath).Unwrap();
 
     return Result<config::Project>::Ok(std::move(project));
 }

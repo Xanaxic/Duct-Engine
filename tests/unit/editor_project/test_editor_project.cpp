@@ -1,6 +1,6 @@
-#include "engine/tools/editor_project/project_template.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/tools/editor_project/project_template.h"
 
 #include "tests/shared/temp_dir.h"
 
@@ -48,7 +48,8 @@ TEST(EditorProjectTemplate, CreateProducesAllExpectedFiles) {
     EXPECT_TRUE(std::filesystem::exists(projectDir / "FileProject.ductproj", ec));
     EXPECT_TRUE(std::filesystem::exists(projectDir / "Content" / "Scenes" / "Main.ductscene", ec));
     EXPECT_TRUE(std::filesystem::exists(projectDir / "Config" / "engine.toml", ec));
-    EXPECT_TRUE(std::filesystem::exists(projectDir / ".duct" / "editor" / "default_layout.ini", ec));
+    EXPECT_TRUE(
+        std::filesystem::exists(projectDir / ".duct" / "editor" / "default_layout.ini", ec));
 }
 
 TEST(EditorProjectTemplate, CreateRoundTripsThroughLoadProject) {
@@ -82,6 +83,30 @@ TEST(EditorProjectTemplate, EmptyProjectNameReturnsErr) {
     auto result = CreateProjectFromTemplate(desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(EditorProjectTemplate, PathUnsafeProjectNameReturnsErr) {
+    auto temp = duct::tests::TempDir::Create("editor_project_unsafe_name").Unwrap();
+    CreateProjectTemplateDesc desc{
+        .projectName = "Bad/Name",
+        .targetParentDir = temp.Path(),
+    };
+
+    auto result = CreateProjectFromTemplate(desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+}
+
+TEST(EditorProjectTemplate, ReservedProjectNameReturnsErr) {
+    auto temp = duct::tests::TempDir::Create("editor_project_reserved_name").Unwrap();
+    CreateProjectTemplateDesc desc{
+        .projectName = "CON",
+        .targetParentDir = temp.Path(),
+    };
+
+    auto result = CreateProjectFromTemplate(desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
 }
 
 TEST(EditorProjectTemplate, EmptyParentDirReturnsErr) {

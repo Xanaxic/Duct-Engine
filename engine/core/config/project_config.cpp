@@ -1,7 +1,10 @@
 #include "engine/core/config/project_config.h"
 
 #include "engine/core/config/config_parse.h"
+#include "engine/core/io/atomic_file.h"
 
+#include <array>
+#include <cstdint>
 #include <fstream>
 #include <optional>
 #include <sstream>
@@ -71,14 +74,12 @@ struct ProjectFields {
 
     std::filesystem::path path{std::string(text)};
     if (path.has_root_name() || path.has_root_directory()) {
-        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
-                                                  std::string(key) +
-                                                      " must be relative to the project");
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, std::string(key) + " must be relative to the project");
     }
     if (ContainsTraversalSegment(path)) {
-        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
-                                                  std::string(key) +
-                                                      " must not contain '..' segments");
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, std::string(key) + " must not contain '..' segments");
     }
 
     return Result<std::filesystem::path>::Ok(path.lexically_normal());
@@ -88,8 +89,7 @@ struct ProjectFields {
     -> Result<std::filesystem::path> {
     auto text = parse::ParseQuotedString(value);
     if (text.IsErr()) {
-        return Result<std::filesystem::path>::Err(text.GetError(),
-                                                  std::string(text.GetMessage()));
+        return Result<std::filesystem::path>::Err(text.GetError(), std::string(text.GetMessage()));
     }
     return ValidateRelativePathText(std::move(text).Unwrap(), key);
 }
@@ -154,9 +154,9 @@ struct ProjectFields {
     if (std::filesystem::exists(candidate, ec)) {
         auto resolved = std::filesystem::weakly_canonical(candidate, ec);
         if (ec) {
-            return Result<std::filesystem::path>::Err(
-                ErrorCode::InvalidPath,
-                "Project content path cannot be resolved: " + candidate.string());
+            return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                      "Project content path cannot be resolved: " +
+                                                          candidate.string());
         }
         if (PathEscapesRoot(resolved, root)) {
             return Result<std::filesystem::path>::Err(
@@ -191,18 +191,17 @@ struct ProjectFields {
         }
     }
     if (PathEscapesRoot(candidate, root)) {
-        return Result<std::filesystem::path>::Err(
-            ErrorCode::InvalidPath,
-            "Project content path escapes content root: " + candidate.string());
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  "Project content path escapes content root: " +
+                                                      candidate.string());
     }
     return Result<std::filesystem::path>::Ok(candidate);
 }
 
-[[nodiscard]] auto DuplicateKey(std::size_t lineNumber, std::string_view key)
-    -> Result<void> {
-    return Result<void>::Err(ErrorCode::FileCorrupted,
-                             "Duplicate project key '" + std::string(key) + "' at line " +
-                                 std::to_string(lineNumber));
+[[nodiscard]] auto DuplicateKey(std::size_t lineNumber, std::string_view key) -> Result<void> {
+    return Result<void>::Err(ErrorCode::FileCorrupted, "Duplicate project key '" +
+                                                           std::string(key) + "' at line " +
+                                                           std::to_string(lineNumber));
 }
 
 [[nodiscard]] auto AssignField(ProjectFields& fields, std::string_view key, std::string_view value,
@@ -226,7 +225,8 @@ struct ProjectFields {
         }
         auto text = parse::ParseQuotedString(value);
         if (text.IsErr()) {
-            return Result<void>::Err(text.GetError(), parse::MakeParseError(lineNumber, key, value));
+            return Result<void>::Err(text.GetError(),
+                                     parse::MakeParseError(lineNumber, key, value));
         }
         auto id = core::ParseProjectId(text.Unwrap());
         if (id.IsErr()) {
@@ -297,9 +297,9 @@ struct ProjectFields {
         return Result<void>::Ok();
     }
 
-    return Result<void>::Err(ErrorCode::FileCorrupted,
-                             "Unknown project key '" + std::string(key) + "' at line " +
-                                 std::to_string(lineNumber));
+    return Result<void>::Err(ErrorCode::FileCorrupted, "Unknown project key '" + std::string(key) +
+                                                           "' at line " +
+                                                           std::to_string(lineNumber));
 }
 
 [[nodiscard]] auto RequireProjectFields(const ProjectFields& fields) -> Result<void> {
@@ -307,10 +307,9 @@ struct ProjectFields {
         return Result<void>::Err(ErrorCode::FileCorrupted, "Project version is required");
     }
     if (*fields.version != kProjectFormatVersion) {
-        return Result<void>::Err(
-            ErrorCode::FileCorrupted,
-            "Unsupported project version " + std::to_string(*fields.version) +
-                " (expected " + std::to_string(kProjectFormatVersion) + ")");
+        return Result<void>::Err(ErrorCode::FileCorrupted,
+                                 "Unsupported project version " + std::to_string(*fields.version) +
+                                     " (expected " + std::to_string(kProjectFormatVersion) + ")");
     }
     if (!fields.id.has_value()) {
         return Result<void>::Err(ErrorCode::FileCorrupted, "Project id is required");
@@ -339,8 +338,7 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
     projectPath = std::filesystem::weakly_canonical(projectPath, ec);
     if (ec) {
         return Result<Project>::Err(ErrorCode::FileNotFound,
-                                    "Project file does not exist: " +
-                                        std::string(projectPathText));
+                                    "Project file does not exist: " + std::string(projectPathText));
     }
     auto projectStatus = std::filesystem::status(projectPath, ec);
     if (ec || !std::filesystem::exists(projectStatus) ||
@@ -371,16 +369,15 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
 
         if (line.front() == '[') {
             if (line.back() != ']' || line.size() <= 2) {
-                return Result<Project>::Err(
-                    ErrorCode::FileCorrupted,
-                    "Invalid section header at line " + std::to_string(lineNumber) + ": " + line);
+                return Result<Project>::Err(ErrorCode::FileCorrupted,
+                                            "Invalid section header at line " +
+                                                std::to_string(lineNumber) + ": " + line);
             }
             currentSection = std::string(parse::Trim(line.substr(1, line.size() - 2)));
             if (currentSection != kProjectSection) {
-                return Result<Project>::Err(
-                    ErrorCode::FileCorrupted,
-                    "Unknown project section [" + currentSection + "] at line " +
-                        std::to_string(lineNumber));
+                return Result<Project>::Err(ErrorCode::FileCorrupted,
+                                            "Unknown project section [" + currentSection +
+                                                "] at line " + std::to_string(lineNumber));
             }
             sawProjectSection = true;
             continue;
@@ -393,9 +390,9 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
 
         const auto eqPos = line.find('=');
         if (eqPos == std::string::npos) {
-            return Result<Project>::Err(ErrorCode::FileCorrupted,
-                                        "Expected key=value at line " +
-                                            std::to_string(lineNumber) + ": " + line);
+            return Result<Project>::Err(ErrorCode::FileCorrupted, "Expected key=value at line " +
+                                                                      std::to_string(lineNumber) +
+                                                                      ": " + line);
         }
 
         const auto key = parse::Trim(std::string_view(line).substr(0, eqPos));
@@ -423,9 +420,8 @@ auto LoadProject(const char* projectPathText) -> Result<Project> {
 
     auto projectRoot = std::filesystem::weakly_canonical(projectPath.parent_path(), ec);
     if (ec) {
-        return Result<Project>::Err(ErrorCode::InvalidPath,
-                                    "Project root cannot be resolved: " +
-                                        projectPath.parent_path().string());
+        return Result<Project>::Err(ErrorCode::InvalidPath, "Project root cannot be resolved: " +
+                                                                projectPath.parent_path().string());
     }
 
     auto contentRoot =
@@ -465,21 +461,20 @@ auto ResolveProjectDefaultScenePath(const Project& project) -> Result<std::files
     return ResolveWritablePathUnderRoot(project.contentRoot, project.defaultScene);
 }
 
-// ---- Manifest writer (PR 6a) ----
+// ---- Manifest writer ----
 
 namespace {
 
 [[nodiscard]] auto ValidateWriteRelativePath(const std::filesystem::path& path,
                                              std::string_view key) -> Result<void> {
     if (path.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidPath,
-                                 std::string(key) + " must not be empty");
+        return Result<void>::Err(ErrorCode::InvalidPath, std::string(key) + " must not be empty");
     }
     if (path.has_root_name() || path.has_root_directory()) {
-        return Result<void>::Err(ErrorCode::InvalidPath,
-                                 std::string(key) +
-                                     " must be relative to the project (got absolute path: " +
-                                     path.string() + ")");
+        return Result<void>::Err(
+            ErrorCode::InvalidPath,
+            std::string(key) +
+                " must be relative to the project (got absolute path: " + path.string() + ")");
     }
     if (ContainsTraversalSegment(path)) {
         return Result<void>::Err(ErrorCode::InvalidPath,
@@ -488,9 +483,50 @@ namespace {
     return Result<void>::Ok();
 }
 
-/// Quote a string value for .ductproj v1 format: "value".
+[[nodiscard]] auto HexDigit(unsigned value) -> char {
+    static constexpr std::array<char, 16> kDigits{
+        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
+    };
+    return kDigits[value & 0x0FU];
+}
+
+/// Quote a string value for .ductproj v1 format.
 [[nodiscard]] auto Quote(std::string_view text) -> std::string {
-    return "\"" + std::string(text) + "\"";
+    std::string out;
+    out.reserve(text.size() + 2);
+    out.push_back('"');
+    for (const char ch : text) {
+        switch (ch) {
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default: {
+            const auto byte = static_cast<unsigned char>(ch);
+            if (byte < 0x20U) {
+                out += "\\u00";
+                out.push_back(HexDigit(byte >> 4U));
+                out.push_back(HexDigit(byte));
+            } else {
+                out.push_back(ch);
+            }
+            break;
+        }
+        }
+    }
+    out.push_back('"');
+    return out;
 }
 
 /// Quote a path value: convert path to its generic string (forward slashes)
@@ -584,29 +620,7 @@ auto SaveProjectManifest(const Project& project, const std::filesystem::path& ma
 
     const auto content = SerializeProjectManifest(project);
 
-    std::error_code ec;
-    if (auto parent = manifestPath.parent_path(); !parent.empty()) {
-        std::filesystem::create_directories(parent, ec);
-        if (ec) {
-            return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "SaveProjectManifest: cannot create parent dir " +
-                                         parent.string() + ": " + ec.message());
-        }
-    }
-
-    std::ofstream file(manifestPath, std::ios::binary | std::ios::trunc);
-    if (!file.is_open()) {
-        return Result<void>::Err(ErrorCode::PermissionDenied,
-                                 "SaveProjectManifest: cannot open " + manifestPath.string());
-    }
-    file << content;
-    file.flush();
-    file.close();
-    if (!file) {
-        return Result<void>::Err(ErrorCode::Unknown,
-                                 "SaveProjectManifest: write failed for " + manifestPath.string());
-    }
-    return Result<void>::Ok();
+    return io::WriteTextFileAtomic(manifestPath, content, "SaveProjectManifest");
 }
 
 auto WriteProjectManifestAtomic(const Project& project, const std::filesystem::path& manifestPath)
@@ -623,48 +637,7 @@ auto WriteProjectManifestAtomic(const Project& project, const std::filesystem::p
 
     const auto content = SerializeProjectManifest(project);
 
-    std::error_code ec;
-    if (auto parent = manifestPath.parent_path(); !parent.empty()) {
-        std::filesystem::create_directories(parent, ec);
-        if (ec) {
-            return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "WriteProjectManifestAtomic: cannot create parent dir " +
-                                         parent.string() + ": " + ec.message());
-        }
-    }
-
-    const auto tmpPath = manifestPath.string() + ".tmp";
-    {
-        std::ofstream file(tmpPath, std::ios::binary | std::ios::trunc);
-        if (!file.is_open()) {
-            return Result<void>::Err(ErrorCode::PermissionDenied,
-                                     "WriteProjectManifestAtomic: cannot open temp " + tmpPath);
-        }
-        file << content;
-        file.flush();
-        file.close();
-        if (!file) {
-            return Result<void>::Err(ErrorCode::Unknown,
-                                     "WriteProjectManifestAtomic: write failed for " + tmpPath);
-        }
-    }
-
-    std::filesystem::rename(tmpPath, manifestPath, ec);
-    if (ec) {
-        // rename may fail across volumes or if target is open. Fall back to
-        // remove + copy, then clean up the temp file.
-        std::filesystem::remove(manifestPath, ec);
-        std::filesystem::copy_file(tmpPath, manifestPath,
-                                   std::filesystem::copy_options::overwrite_existing, ec);
-        std::filesystem::remove(tmpPath, ec);
-        if (ec) {
-            return Result<void>::Err(
-                ErrorCode::Unknown,
-                "WriteProjectManifestAtomic: rename/copy failed for " + manifestPath.string() +
-                    ": " + ec.message());
-        }
-    }
-    return Result<void>::Ok();
+    return io::WriteTextFileAtomic(manifestPath, content, "WriteProjectManifestAtomic");
 }
 
 } // namespace duct::config

@@ -1,6 +1,7 @@
 #include "editor_settings.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/atomic_file.h"
 #include "engine/core/log/log.h"
 
 #include <nlohmann/json.hpp>
@@ -16,13 +17,13 @@ constexpr log::Category kLogCategory{"EditorSettings"};
 // ---------------------------------------------------------------------------
 // JSON keys (schema v1)
 // ---------------------------------------------------------------------------
-constexpr const char* kKeyVersion           = "version";
-constexpr const char* kKeyViewportCamera    = "viewportCamera";
-constexpr const char* kKeyMoveSpeed         = "moveSpeed";
-constexpr const char* kKeyBoostMultiplier   = "boostMultiplier";
-constexpr const char* kKeyMouseSensitivity  = "mouseSensitivity";
-constexpr const char* kKeyMinMoveSpeed      = "minMoveSpeed";
-constexpr const char* kKeyMaxMoveSpeed      = "maxMoveSpeed";
+constexpr const char* kKeyVersion = "version";
+constexpr const char* kKeyViewportCamera = "viewportCamera";
+constexpr const char* kKeyMoveSpeed = "moveSpeed";
+constexpr const char* kKeyBoostMultiplier = "boostMultiplier";
+constexpr const char* kKeyMouseSensitivity = "mouseSensitivity";
+constexpr const char* kKeyMinMoveSpeed = "minMoveSpeed";
+constexpr const char* kKeyMaxMoveSpeed = "maxMoveSpeed";
 constexpr const char* kKeySpeedAdjustFactor = "speedAdjustFactor";
 
 // Helper: extract a float from a JSON object, returning defaultVal if missing.
@@ -46,11 +47,11 @@ constexpr const char* kKeySpeedAdjustFactor = "speedAdjustFactor";
     }
     const auto& vc = root.at(kKeyViewportCamera);
     editor::EditorViewportCameraTuning t;
-    t.moveSpeed         = OptFloat(vc, kKeyMoveSpeed,         def.moveSpeed);
-    t.boostMultiplier   = OptFloat(vc, kKeyBoostMultiplier,   def.boostMultiplier);
-    t.mouseSensitivity  = OptFloat(vc, kKeyMouseSensitivity,  def.mouseSensitivity);
-    t.minMoveSpeed      = OptFloat(vc, kKeyMinMoveSpeed,      def.minMoveSpeed);
-    t.maxMoveSpeed      = OptFloat(vc, kKeyMaxMoveSpeed,      def.maxMoveSpeed);
+    t.moveSpeed = OptFloat(vc, kKeyMoveSpeed, def.moveSpeed);
+    t.boostMultiplier = OptFloat(vc, kKeyBoostMultiplier, def.boostMultiplier);
+    t.mouseSensitivity = OptFloat(vc, kKeyMouseSensitivity, def.mouseSensitivity);
+    t.minMoveSpeed = OptFloat(vc, kKeyMinMoveSpeed, def.minMoveSpeed);
+    t.maxMoveSpeed = OptFloat(vc, kKeyMaxMoveSpeed, def.maxMoveSpeed);
     t.speedAdjustFactor = OptFloat(vc, kKeySpeedAdjustFactor, def.speedAdjustFactor);
     // Clamp to legal domains after reading.
     editor::ClampCameraTuning(t);
@@ -72,8 +73,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
     std::ifstream file(path);
     if (!file.is_open()) {
         return Result<EditorSettings>::Err(
-            ErrorCode::FileNotFound,
-            "editor_settings.json: cannot open " + path.generic_string());
+            ErrorCode::FileNotFound, "editor_settings.json: cannot open " + path.generic_string());
     }
 
     nlohmann::json root;
@@ -85,8 +85,7 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
                        "editor_settings.json corrupted (%s) — will rebuild from defaults",
                        e.what());
         return Result<EditorSettings>::Err(
-            ErrorCode::InvalidData,
-            "editor_settings.json corrupted: " + std::string(e.what()));
+            ErrorCode::InvalidData, "editor_settings.json corrupted: " + std::string(e.what()));
     }
 
     if (!root.is_object()) {
@@ -106,11 +105,10 @@ auto LoadEditorSettings(const std::filesystem::path& path) -> Result<EditorSetti
     // fill missing fields with struct defaults.  Unknown future versions are
     // forward-compatible (extra fields ignored, existing fields used).
     if (s.version < EditorSettings::kCurrentVersion) {
-        DUCT_LOG_INFO(kLogCategory,
-                      "editor_settings.json: version %d < current %d, migrating",
+        DUCT_LOG_INFO(kLogCategory, "editor_settings.json: version %d < current %d, migrating",
                       s.version, EditorSettings::kCurrentVersion);
     }
-    s.version = EditorSettings::kCurrentVersion;  // normalise after migration
+    s.version = EditorSettings::kCurrentVersion; // normalise after migration
 
     s.viewportCamera = ParseViewportCamera(root);
     return Result<EditorSettings>::Ok(std::move(s));
@@ -123,49 +121,21 @@ auto SaveEditorSettingsAtomic(const EditorSettings& settings, const std::filesys
     root[kKeyVersion] = EditorSettings::kCurrentVersion;
 
     nlohmann::json vc;
-    vc[kKeyMoveSpeed]         = settings.viewportCamera.moveSpeed;
-    vc[kKeyBoostMultiplier]   = settings.viewportCamera.boostMultiplier;
-    vc[kKeyMouseSensitivity]  = settings.viewportCamera.mouseSensitivity;
-    vc[kKeyMinMoveSpeed]      = settings.viewportCamera.minMoveSpeed;
-    vc[kKeyMaxMoveSpeed]      = settings.viewportCamera.maxMoveSpeed;
+    vc[kKeyMoveSpeed] = settings.viewportCamera.moveSpeed;
+    vc[kKeyBoostMultiplier] = settings.viewportCamera.boostMultiplier;
+    vc[kKeyMouseSensitivity] = settings.viewportCamera.mouseSensitivity;
+    vc[kKeyMinMoveSpeed] = settings.viewportCamera.minMoveSpeed;
+    vc[kKeyMaxMoveSpeed] = settings.viewportCamera.maxMoveSpeed;
     vc[kKeySpeedAdjustFactor] = settings.viewportCamera.speedAdjustFactor;
-    root[kKeyViewportCamera]  = std::move(vc);
+    root[kKeyViewportCamera] = std::move(vc);
 
     const bool isNewFile = !std::filesystem::exists(path);
 
-    // Ensure parent directory exists.
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    if (ec) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "editor_settings: cannot create directory " +
-                path.parent_path().generic_string() + ": " + ec.message());
-    }
-
-    // Atomic write: temp file → rename.
-    const auto tempPath = std::filesystem::path(path.parent_path()) /
-                          (path.filename().generic_string() + ".tmp");
-
-    {
-        std::ofstream tmp(tempPath);
-        if (!tmp.is_open()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "editor_settings: cannot write temp file " + tempPath.generic_string());
-        }
-        tmp << root.dump(2);
-        if (!tmp) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "editor_settings: write error on temp file");
-        }
-    }
-
-    std::filesystem::rename(tempPath, path, ec);
-    if (ec) {
-        std::filesystem::remove(tempPath, ec);
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "editor_settings: atomic rename failed: " + ec.message());
+    const auto content = root.dump(2);
+    auto write = io::WriteTextFileAtomic(path, content, "SaveEditorSettingsAtomic");
+    if (write.IsErr()) {
+        return Result<void>::Err(write.GetError(),
+                                 "editor_settings: " + std::string(write.GetMessage()));
     }
 
     if (isNewFile) {

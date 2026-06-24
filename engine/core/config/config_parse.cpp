@@ -3,8 +3,9 @@
 #include "engine/core/error/error_code.h"
 
 #include <algorithm>
-#include <charconv>
 #include <cctype>
+#include <charconv>
+#include <cstdint>
 #include <sstream>
 
 namespace duct::config::parse {
@@ -22,6 +23,10 @@ auto StripComment(std::string_view value) -> std::string_view {
     bool inQuote = false;
     for (std::size_t i = 0; i < value.size(); ++i) {
         const char ch = value[i];
+        if (inQuote && ch == '\\') {
+            ++i;
+            continue;
+        }
         if (ch == '"') {
             inQuote = !inQuote;
         } else if (ch == '#' && !inQuote) {
@@ -33,23 +38,100 @@ auto StripComment(std::string_view value) -> std::string_view {
 
 auto MakeParseError(std::size_t lineNumber, std::string_view key, std::string_view value)
     -> std::string {
-    return "Invalid value for '" + std::string(key) + "' at line " +
-           std::to_string(lineNumber) + ": " + std::string(value);
+    return "Invalid value for '" + std::string(key) + "' at line " + std::to_string(lineNumber) +
+           ": " + std::string(value);
 }
 
 auto ToLowerAscii(std::string value) -> std::string {
-    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-        return static_cast<char>(std::tolower(ch));
-    });
+    std::transform(value.begin(), value.end(), value.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
     return value;
 }
 
 auto ParseQuotedString(std::string_view value) -> Result<std::string> {
     if (value.size() < 2 || value.front() != '"' || value.back() != '"') {
         return Result<std::string>::Err(ErrorCode::FileCorrupted,
-                                       "Expected quoted string: " + std::string(value));
+                                        "Expected quoted string: " + std::string(value));
     }
-    return Result<std::string>::Ok(std::string(value.substr(1, value.size() - 2)));
+
+    const auto hexValue = [](char ch) -> int {
+        if (ch >= '0' && ch <= '9') {
+            return ch - '0';
+        }
+        if (ch >= 'a' && ch <= 'f') {
+            return 10 + (ch - 'a');
+        }
+        if (ch >= 'A' && ch <= 'F') {
+            return 10 + (ch - 'A');
+        }
+        return -1;
+    };
+
+    std::string parsed;
+    parsed.reserve(value.size() - 2);
+    const std::size_t end = value.size() - 1;
+    for (std::size_t i = 1; i < end; ++i) {
+        const char ch = value[i];
+        if (ch == '"') {
+            return Result<std::string>::Err(ErrorCode::FileCorrupted,
+                                            "Unexpected quote inside quoted string: " +
+                                                std::string(value));
+        }
+        if (ch != '\\') {
+            if (static_cast<unsigned char>(ch) < 0x20U) {
+                return Result<std::string>::Err(ErrorCode::FileCorrupted,
+                                                "Unescaped control character in quoted string");
+            }
+            parsed.push_back(ch);
+            continue;
+        }
+
+        if (++i >= end) {
+            return Result<std::string>::Err(ErrorCode::FileCorrupted,
+                                            "Trailing escape in quoted string: " +
+                                                std::string(value));
+        }
+        const char escaped = value[i];
+        switch (escaped) {
+        case '"':
+            parsed.push_back('"');
+            break;
+        case '\\':
+            parsed.push_back('\\');
+            break;
+        case 'n':
+            parsed.push_back('\n');
+            break;
+        case 'r':
+            parsed.push_back('\r');
+            break;
+        case 't':
+            parsed.push_back('\t');
+            break;
+        case 'u': {
+            if (i + 4 >= end || value[i + 1] != '0' || value[i + 2] != '0') {
+                return Result<std::string>::Err(ErrorCode::FileCorrupted,
+                                                "Expected \\u00XX escape in quoted string: " +
+                                                    std::string(value));
+            }
+            const int hi = hexValue(value[i + 3]);
+            const int lo = hexValue(value[i + 4]);
+            if (hi < 0 || lo < 0) {
+                return Result<std::string>::Err(ErrorCode::FileCorrupted,
+                                                "Invalid hex escape in quoted string: " +
+                                                    std::string(value));
+            }
+            parsed.push_back(static_cast<char>(static_cast<std::uint8_t>((hi << 4) | lo)));
+            i += 4;
+            break;
+        }
+        default:
+            return Result<std::string>::Err(ErrorCode::FileCorrupted,
+                                            "Unknown escape in quoted string: \\" +
+                                                std::string(1, escaped));
+        }
+    }
+    return Result<std::string>::Ok(std::move(parsed));
 }
 
 auto ParsePositiveInt(std::string_view value) -> Result<int> {
@@ -71,8 +153,7 @@ auto ParseBool(std::string_view value) -> Result<bool> {
     if (value == "false") {
         return Result<bool>::Ok(false);
     }
-    return Result<bool>::Err(ErrorCode::FileCorrupted,
-                             "Expected boolean: " + std::string(value));
+    return Result<bool>::Err(ErrorCode::FileCorrupted, "Expected boolean: " + std::string(value));
 }
 
 auto ParseFloat4(std::string_view value) -> Result<duct::math::float4> {
@@ -86,8 +167,8 @@ auto ParseFloat4(std::string_view value) -> Result<duct::math::float4> {
     char c2 = 0;
     char c3 = 0;
     char close = 0;
-    if (stream >> open >> x >> c1 >> y >> c2 >> z >> c3 >> w >> close && open == '[' &&
-        c1 == ',' && c2 == ',' && c3 == ',' && close == ']') {
+    if (stream >> open >> x >> c1 >> y >> c2 >> z >> c3 >> w >> close && open == '[' && c1 == ',' &&
+        c2 == ',' && c3 == ',' && close == ']') {
         stream >> std::ws;
         if (stream.eof()) {
             return Result<duct::math::float4>::Ok({x, y, z, w});

@@ -17,7 +17,7 @@ namespace duct::editor {
 ///
 /// Error contract:
 ///   - parent directory creation fails  -> Err(InvalidPath)
-///   - temp file cannot be opened       -> Err(InvalidPath)
+///   - temp file cannot be opened       -> Err(PermissionDenied)
 ///   - write/flush/close fails          -> Err(Unknown)
 ///   - atomic replacement fails         -> Err(Unknown)
 [[nodiscard]] auto WriteBinaryFileAtomic(const std::filesystem::path& path,

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -15,6 +16,13 @@ void WriteText(const std::filesystem::path& path, const std::string& content) {
     std::filesystem::create_directories(path.parent_path());
     std::ofstream stream(path, std::ios::out | std::ios::trunc);
     stream << content;
+}
+
+auto ReadText(const std::filesystem::path& path) -> std::string {
+    std::ifstream stream(path, std::ios::in | std::ios::binary);
+    std::ostringstream out;
+    out << stream.rdbuf();
+    return out.str();
 }
 
 auto ValidProjectText(std::string extra = {}) -> std::string {
@@ -54,22 +62,22 @@ TEST(ProjectConfig, LoadProjectParsesV1ManifestAndResolvesPaths) {
     EXPECT_EQ(project.projectRoot, std::filesystem::weakly_canonical(temp.Path()));
     EXPECT_EQ(project.contentRoot, std::filesystem::weakly_canonical(temp.Subpath("content")));
     EXPECT_EQ(project.defaultScene.generic_string(), "scenes/editor_default.scene");
-    EXPECT_EQ(project.engineConfigPath, std::filesystem::weakly_canonical(temp.Subpath("engine.toml")));
+    EXPECT_EQ(project.engineConfigPath,
+              std::filesystem::weakly_canonical(temp.Subpath("engine.toml")));
 
     auto defaultScene = duct::config::ResolveProjectDefaultScenePath(project);
     ASSERT_TRUE(defaultScene.IsOk()) << defaultScene.GetMessage();
-    EXPECT_EQ(defaultScene.Unwrap(),
-              (std::filesystem::weakly_canonical(temp.Subpath("content")) /
-               "scenes/editor_default.scene")
-                  .lexically_normal());
+    EXPECT_EQ(defaultScene.Unwrap(), (std::filesystem::weakly_canonical(temp.Subpath("content")) /
+                                      "scenes/editor_default.scene")
+                                         .lexically_normal());
 }
 
 TEST(ProjectConfig, EngineConfigMayUseExplicitRelativePath) {
     auto temp = duct::tests::TempDir::Create("project_config_engine_path").Unwrap();
     std::filesystem::create_directories(temp.Subpath("config"));
     WriteText(temp.Subpath("config/project_engine.toml"), "[rendering]\nmode = \"clear\"\n");
-    const auto projectPath = WriteValidProject(temp,
-                                               "engine_config = \"config/project_engine.toml\"\n");
+    const auto projectPath =
+        WriteValidProject(temp, "engine_config = \"config/project_engine.toml\"\n");
 
     auto result = duct::config::LoadProject(projectPath.string().c_str());
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
@@ -99,14 +107,13 @@ TEST(ProjectConfig, MissingRequiredKeyReturnsError) {
     std::filesystem::create_directories(temp.Subpath("content"));
     WriteText(temp.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
     const auto projectPath = temp.Subpath("sample.ductproj");
-    WriteText(projectPath,
-              "[project]\n"
-              "version = 1\n"
-              "id = \"" +
-                  std::string(kProjectId) +
-                  "\"\n"
-                  "content_root = \"content\"\n"
-                  "default_scene = \"scenes/editor_default.scene\"\n");
+    WriteText(projectPath, "[project]\n"
+                           "version = 1\n"
+                           "id = \"" +
+                               std::string(kProjectId) +
+                               "\"\n"
+                               "content_root = \"content\"\n"
+                               "default_scene = \"scenes/editor_default.scene\"\n");
 
     auto result = duct::config::LoadProject(projectPath.string().c_str());
     ASSERT_TRUE(result.IsErr());
@@ -124,15 +131,14 @@ TEST(ProjectConfig, UnknownKeyAndVersionAreRejected) {
     std::filesystem::create_directories(tempVersion.Subpath("content"));
     WriteText(tempVersion.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
     const auto versionPath = tempVersion.Subpath("sample.ductproj");
-    WriteText(versionPath,
-              "[project]\n"
-              "version = 2\n"
-              "id = \"" +
-                  std::string(kProjectId) +
-                  "\"\n"
-                  "name = \"Sample\"\n"
-                  "content_root = \"content\"\n"
-                  "default_scene = \"scenes/editor_default.scene\"\n");
+    WriteText(versionPath, "[project]\n"
+                           "version = 2\n"
+                           "id = \"" +
+                               std::string(kProjectId) +
+                               "\"\n"
+                               "name = \"Sample\"\n"
+                               "content_root = \"content\"\n"
+                               "default_scene = \"scenes/editor_default.scene\"\n");
     auto version = duct::config::LoadProject(versionPath.string().c_str());
     ASSERT_TRUE(version.IsErr());
     EXPECT_EQ(version.GetError(), duct::ErrorCode::FileCorrupted);
@@ -143,13 +149,12 @@ TEST(ProjectConfig, BadGuidAndNullGuidAreRejected) {
     std::filesystem::create_directories(tempBad.Subpath("content"));
     WriteText(tempBad.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
     const auto badPath = tempBad.Subpath("sample.ductproj");
-    WriteText(badPath,
-              "[project]\n"
-              "version = 1\n"
-              "id = \"not-a-guid\"\n"
-              "name = \"Sample\"\n"
-              "content_root = \"content\"\n"
-              "default_scene = \"scenes/editor_default.scene\"\n");
+    WriteText(badPath, "[project]\n"
+                       "version = 1\n"
+                       "id = \"not-a-guid\"\n"
+                       "name = \"Sample\"\n"
+                       "content_root = \"content\"\n"
+                       "default_scene = \"scenes/editor_default.scene\"\n");
     auto bad = duct::config::LoadProject(badPath.string().c_str());
     ASSERT_TRUE(bad.IsErr());
     EXPECT_EQ(bad.GetError(), duct::ErrorCode::InvalidData);
@@ -158,13 +163,12 @@ TEST(ProjectConfig, BadGuidAndNullGuidAreRejected) {
     std::filesystem::create_directories(tempNull.Subpath("content"));
     WriteText(tempNull.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
     const auto nullPath = tempNull.Subpath("sample.ductproj");
-    WriteText(nullPath,
-              "[project]\n"
-              "version = 1\n"
-              "id = \"00000000-0000-0000-0000-000000000000\"\n"
-              "name = \"Sample\"\n"
-              "content_root = \"content\"\n"
-              "default_scene = \"scenes/editor_default.scene\"\n");
+    WriteText(nullPath, "[project]\n"
+                        "version = 1\n"
+                        "id = \"00000000-0000-0000-0000-000000000000\"\n"
+                        "name = \"Sample\"\n"
+                        "content_root = \"content\"\n"
+                        "default_scene = \"scenes/editor_default.scene\"\n");
     auto nullId = duct::config::LoadProject(nullPath.string().c_str());
     ASSERT_TRUE(nullId.IsErr());
     EXPECT_EQ(nullId.GetError(), duct::ErrorCode::InvalidData);
@@ -183,15 +187,14 @@ TEST(ProjectConfig, ContentRootMustExistAndStayUnderProjectRoot) {
     std::filesystem::create_directories(tempTraversal.Subpath("content"));
     WriteText(tempTraversal.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
     const auto traversalPath = tempTraversal.Subpath("sample.ductproj");
-    WriteText(traversalPath,
-              "[project]\n"
-              "version = 1\n"
-              "id = \"" +
-                  std::string(kProjectId) +
-                  "\"\n"
-                  "name = \"Sample\"\n"
-                  "content_root = \"../outside\"\n"
-                  "default_scene = \"scenes/editor_default.scene\"\n");
+    WriteText(traversalPath, "[project]\n"
+                             "version = 1\n"
+                             "id = \"" +
+                                 std::string(kProjectId) +
+                                 "\"\n"
+                                 "name = \"Sample\"\n"
+                                 "content_root = \"../outside\"\n"
+                                 "default_scene = \"scenes/editor_default.scene\"\n");
     auto traversal = duct::config::LoadProject(traversalPath.string().c_str());
     ASSERT_TRUE(traversal.IsErr());
     EXPECT_EQ(traversal.GetError(), duct::ErrorCode::InvalidPath);
@@ -202,15 +205,14 @@ TEST(ProjectConfig, DefaultSceneMustBeRelativeAndStayUnderContentRoot) {
     std::filesystem::create_directories(temp.Subpath("content"));
     WriteText(temp.Subpath("engine.toml"), "[rendering]\nmode = \"clear\"\n");
     const auto projectPath = temp.Subpath("sample.ductproj");
-    WriteText(projectPath,
-              "[project]\n"
-              "version = 1\n"
-              "id = \"" +
-                  std::string(kProjectId) +
-                  "\"\n"
-                  "name = \"Sample\"\n"
-                  "content_root = \"content\"\n"
-                  "default_scene = \"../escape.scene\"\n");
+    WriteText(projectPath, "[project]\n"
+                           "version = 1\n"
+                           "id = \"" +
+                               std::string(kProjectId) +
+                               "\"\n"
+                               "name = \"Sample\"\n"
+                               "content_root = \"content\"\n"
+                               "default_scene = \"../escape.scene\"\n");
     auto result = duct::config::LoadProject(projectPath.string().c_str());
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
@@ -232,7 +234,7 @@ TEST(ProjectConfig, ResolveProjectContentPathRejectsTraversal) {
     EXPECT_EQ(bad.GetError(), duct::ErrorCode::InvalidPath);
 }
 
-// ============ SaveProjectManifest / WriteProjectManifestAtomic (PR 6a) ============
+// ============ SaveProjectManifest / WriteProjectManifestAtomic ============
 
 TEST(ProjectConfig, SaveRoundTripsThroughLoad) {
     auto temp = duct::tests::TempDir::Create("project_config_save_roundtrip").Unwrap();
@@ -255,6 +257,29 @@ TEST(ProjectConfig, SaveRoundTripsThroughLoad) {
     EXPECT_EQ(duct::core::FormatGuid(rt.id), kProjectId);
     EXPECT_EQ(rt.name, "Sample");
     EXPECT_EQ(rt.defaultScene.generic_string(), "scenes/editor_default.scene");
+}
+
+TEST(ProjectConfig, SaveEscapedStringsRoundTripThroughLoad) {
+    auto temp = duct::tests::TempDir::Create("project_config_save_escaped").Unwrap();
+    const auto projectPath = WriteValidProject(temp);
+    auto loaded = duct::config::LoadProject(projectPath.string().c_str());
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetMessage();
+
+    auto project = loaded.Unwrap();
+    project.name = "Sample \"Quoted\" # Name \\\\ Slash";
+
+    const auto savedPath = temp.Subpath("escaped.ductproj");
+    auto saved = duct::config::SaveProjectManifest(project, savedPath);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+
+    const std::string savedText = ReadText(savedPath);
+    EXPECT_NE(savedText.find("name = \"Sample \\\"Quoted\\\" # Name \\\\\\\\ Slash\""),
+              std::string::npos)
+        << savedText;
+
+    auto reloaded = duct::config::LoadProject(savedPath.string().c_str());
+    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetMessage();
+    EXPECT_EQ(reloaded.Unwrap().name, project.name);
 }
 
 TEST(ProjectConfig, SaveNullIdReturnsErr) {
