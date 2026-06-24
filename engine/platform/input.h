@@ -127,6 +127,23 @@ class Input {
     [[nodiscard]] auto GetMouseDelta() const -> std::pair<float, float>;
     [[nodiscard]] bool IsMouseButtonDown(MouseButton button) const;
 
+    // PI-1: Per-frame mouse wheel delta (accumulated during ApplyEvent,
+    // cleared by BeginFrame). dy is the typical vertical wheel; dx is
+    // horizontal (trackpad / tilt wheel).
+    [[nodiscard]] auto GetMouseWheelDelta() const -> std::pair<float, float>;
+
+    // PI-2: Modifier key state queries. These reflect the latest modifier
+    // bitmask seen in KeyDown/KeyUp events (SDL3 KMOD_* layout). True when
+    // any left/right variant of the modifier is down.
+    [[nodiscard]] bool IsCtrlDown() const noexcept;
+    [[nodiscard]] bool IsShiftDown() const noexcept;
+    [[nodiscard]] bool IsAltDown() const noexcept;
+    [[nodiscard]] bool IsGuiDown() const noexcept;
+
+    // PI-2: Raw modifier bitmask (SDL3 SDL_KMOD_* values) from the most
+    // recent key event. Used by editor layers to build EditorModifierMask.
+    [[nodiscard]] auto GetModifierMask() const noexcept -> std::uint16_t;
+
   private:
     static constexpr std::int32_t kKeyRange = 512;
 
@@ -138,6 +155,13 @@ class Input {
     float mouseY_ = 0.0f;
     float mouseDeltaX_ = 0.0f;
     float mouseDeltaY_ = 0.0f;
+
+    // PI-1: accumulated wheel delta per frame.
+    float wheelDeltaX_ = 0.0f;
+    float wheelDeltaY_ = 0.0f;
+
+    // PI-2: latest modifier bitmask from key events (SDL3 KMOD_* layout).
+    std::uint16_t modifierMask_ = 0;
 
     static constexpr std::uint8_t kMouseButtonCount = 6;
     std::array<bool, kMouseButtonCount> mouseButtonsDown_{};

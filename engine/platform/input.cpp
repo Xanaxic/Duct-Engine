@@ -19,6 +19,9 @@ void Input::BeginFrame() {
     keysReleased_.fill(false);
     mouseDeltaX_ = 0.0f;
     mouseDeltaY_ = 0.0f;
+    // PI-1: clear wheel accumulator at frame start.
+    wheelDeltaX_ = 0.0f;
+    wheelDeltaY_ = 0.0f;
 }
 
 void Input::ApplyEvent(const Event& event) {
@@ -31,6 +34,8 @@ void Input::ApplyEvent(const Event& event) {
             }
             keysDown_[static_cast<std::size_t>(idx)] = true;
         }
+        // PI-2: track the latest modifier bitmask from key events.
+        modifierMask_ = event.data.key.mods;
         break;
     }
     case EventType::KeyUp: {
@@ -39,6 +44,8 @@ void Input::ApplyEvent(const Event& event) {
             keysDown_[static_cast<std::size_t>(idx)] = false;
             keysReleased_[static_cast<std::size_t>(idx)] = true;
         }
+        // PI-2: track the latest modifier bitmask from key events.
+        modifierMask_ = event.data.key.mods;
         break;
     }
     case EventType::MouseMove:
@@ -61,6 +68,11 @@ void Input::ApplyEvent(const Event& event) {
         }
         break;
     }
+    case EventType::MouseWheel:
+        // PI-1: accumulate wheel delta per frame.
+        wheelDeltaX_ += event.data.mouseWheel.dx;
+        wheelDeltaY_ += event.data.mouseWheel.dy;
+        break;
     default:
         break;
     }
@@ -100,6 +112,34 @@ bool Input::IsMouseButtonDown(MouseButton button) const {
     if (idx == 0 || idx >= kMouseButtonCount)
         return false;
     return mouseButtonsDown_[idx];
+}
+
+auto Input::GetMouseWheelDelta() const -> std::pair<float, float> {
+    return {wheelDeltaX_, wheelDeltaY_};
+}
+
+bool Input::IsCtrlDown() const noexcept {
+    // SDL_KMOD_CTRL = LCTRL(0x40) | RCTRL(0x80) = 0xC0
+    return (modifierMask_ & 0x00C0u) != 0;
+}
+
+bool Input::IsShiftDown() const noexcept {
+    // SDL_KMOD_SHIFT = LSHIFT(0x01) | RSHIFT(0x02) = 0x03
+    return (modifierMask_ & 0x0003u) != 0;
+}
+
+bool Input::IsAltDown() const noexcept {
+    // SDL_KMOD_ALT = LALT(0x100) | RALT(0x200) = 0x300
+    return (modifierMask_ & 0x0300u) != 0;
+}
+
+bool Input::IsGuiDown() const noexcept {
+    // SDL_KMOD_GUI = LGUI(0x400) | RGUI(0x800) = 0xC00
+    return (modifierMask_ & 0x0C00u) != 0;
+}
+
+auto Input::GetModifierMask() const noexcept -> std::uint16_t {
+    return modifierMask_;
 }
 
 std::int32_t Input::KeyIndex(KeyCode key) noexcept {

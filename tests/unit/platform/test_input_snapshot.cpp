@@ -230,3 +230,107 @@ TEST(InputSnapshot, MigratedCases) {
         EXPECT_TRUE(input.WasKeyPressed(KeyCode::D));
     }
 }
+
+// ============ PI-1: Mouse wheel accumulation ============
+
+static Event MakeMouseWheel(float dx, float dy) {
+    Event e{};
+    e.type = EventType::MouseWheel;
+    e.data.mouseWheel.dx = dx;
+    e.data.mouseWheel.dy = dy;
+    return e;
+}
+
+TEST(InputSnapshot, WheelDeltaAccumulatesAcrossEvents) {
+    Input input;
+    input.BeginFrame();
+    input.ApplyEvent(MakeMouseWheel(0.0f, 1.0f));
+    input.ApplyEvent(MakeMouseWheel(0.0f, 2.0f));
+    auto [dx, dy] = input.GetMouseWheelDelta();
+    EXPECT_FLOAT_EQ(dx, 0.0f);
+    EXPECT_FLOAT_EQ(dy, 3.0f);
+}
+
+TEST(InputSnapshot, WheelDeltaClearsOnBeginFrame) {
+    Input input;
+    input.BeginFrame();
+    input.ApplyEvent(MakeMouseWheel(0.0f, 5.0f));
+    input.BeginFrame();
+    auto [dx, dy] = input.GetMouseWheelDelta();
+    EXPECT_FLOAT_EQ(dx, 0.0f);
+    EXPECT_FLOAT_EQ(dy, 0.0f);
+}
+
+TEST(InputSnapshot, WheelHorizontalAccumulates) {
+    Input input;
+    input.BeginFrame();
+    input.ApplyEvent(MakeMouseWheel(1.5f, 0.0f));
+    input.ApplyEvent(MakeMouseWheel(2.5f, 0.0f));
+    auto [dx, dy] = input.GetMouseWheelDelta();
+    EXPECT_FLOAT_EQ(dx, 4.0f);
+    EXPECT_FLOAT_EQ(dy, 0.0f);
+}
+
+// ============ PI-2: Modifier key queries ============
+
+static Event MakeKeyDownWithMods(std::int32_t key, std::uint16_t mods) {
+    Event e{};
+    e.type = EventType::KeyDown;
+    e.data.key.key = key;
+    e.data.key.mods = mods;
+    return e;
+}
+
+TEST(InputSnapshot, ModifierCtrlDetectedFromKeyEvent) {
+    Input input;
+    input.BeginFrame();
+    // SDL_KMOD_CTRL = 0xC0
+    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0x00C0u));
+    EXPECT_TRUE(input.IsCtrlDown());
+    EXPECT_FALSE(input.IsShiftDown());
+    EXPECT_FALSE(input.IsAltDown());
+    EXPECT_FALSE(input.IsGuiDown());
+}
+
+TEST(InputSnapshot, ModifierShiftDetectedFromKeyEvent) {
+    Input input;
+    input.BeginFrame();
+    // SDL_KMOD_SHIFT = 0x03
+    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0x0003u));
+    EXPECT_FALSE(input.IsCtrlDown());
+    EXPECT_TRUE(input.IsShiftDown());
+}
+
+TEST(InputSnapshot, ModifierAltDetectedFromKeyEvent) {
+    Input input;
+    input.BeginFrame();
+    // SDL_KMOD_ALT = 0x300
+    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0x0300u));
+    EXPECT_TRUE(input.IsAltDown());
+}
+
+TEST(InputSnapshot, ModifierGuiDetectedFromKeyEvent) {
+    Input input;
+    input.BeginFrame();
+    // SDL_KMOD_GUI = 0xC00
+    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0x0C00u));
+    EXPECT_TRUE(input.IsGuiDown());
+}
+
+TEST(InputSnapshot, NoModifiersWhenMaskIsZero) {
+    Input input;
+    input.BeginFrame();
+    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0));
+    EXPECT_FALSE(input.IsCtrlDown());
+    EXPECT_FALSE(input.IsShiftDown());
+    EXPECT_FALSE(input.IsAltDown());
+    EXPECT_FALSE(input.IsGuiDown());
+    EXPECT_EQ(input.GetModifierMask(), 0);
+}
+
+TEST(InputSnapshot, RawModifierMaskAccessible) {
+    Input input;
+    input.BeginFrame();
+    input.ApplyEvent(MakeKeyDownWithMods(static_cast<std::int32_t>(KeyCode::A), 0x00C3u));
+    EXPECT_EQ(input.GetModifierMask(), 0x00C3u);
+}

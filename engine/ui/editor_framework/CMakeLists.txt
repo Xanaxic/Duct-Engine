@@ -25,6 +25,8 @@ add_library(duct_editor_framework STATIC
     editor_menu_registry.cpp
     editor_layout_manager.h
     editor_layout_manager.cpp
+    editor_input_chord.h
+    editor_input_chord.cpp
 )
 
 target_include_directories(duct_editor_framework PUBLIC
@@ -38,6 +40,7 @@ target_link_libraries(duct_editor_framework
             duct_ecs
             duct_core
             duct_scene
+            duct_platform
     PRIVATE
             imgui::imgui
             duct_camera
@@ -73,4 +76,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_menu_registry.cpp
     editor_layout_manager.h
     editor_layout_manager.cpp
+    editor_input_chord.h
+    editor_input_chord.cpp
 )
