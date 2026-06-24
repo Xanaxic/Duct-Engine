@@ -223,6 +223,16 @@ TEST(PlannedStubPanel, DrawSucceedsWithContext) {
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 }
 
+TEST(PlannedStubPanel, DrawWithFutureDependenciesSucceeds) {
+    ImGuiContextGuard guard;
+    EditorPanelDesc desc{.stableName = "duct.content_browser_stub",
+                         .displayTitle = "Content Browser"};
+    PlannedStubPanel panel(desc, "duct_editor_content", "Asset Browser / Thumbnail Cache — E8");
+    EditorPanelContext ctx{};
+    auto result = panel.Draw(ctx);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
 // ============ EditorCommandRegistry ============
 
 TEST(EditorCommandRegistry, RegisterReturnsValidId) {

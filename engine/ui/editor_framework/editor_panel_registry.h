@@ -64,18 +64,17 @@ class IEditorPanel {
 /// re-register — duplicate stableName returns Err).
 class PlannedStubPanel final : public IEditorPanel {
   public:
-    PlannedStubPanel(EditorPanelDesc desc, std::string_view futureOwnerTarget);
+    PlannedStubPanel(EditorPanelDesc desc, std::string_view futureOwnerTarget,
+                     std::string_view futureDependencies = {});
 
     [[nodiscard]] auto Desc() const noexcept -> const EditorPanelDesc& override;
     auto Draw(EditorPanelContext& ctx) -> Result<void> override;
 
   private:
-    // Panel-owned string storage so Desc()'s string_views stay valid for the
-    // panel's lifetime (the registry copies them again on Register, but the
-    // panel must also own them in case it is queried directly).
     std::string stableName_;
     std::string displayTitle_;
     std::string futureOwnerTarget_;
+    std::string futureDependencies_;
     EditorPanelDesc desc_{};
 };
 

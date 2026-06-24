@@ -1103,7 +1103,8 @@
         "scene",
         "resource",
         "camera",
-        "serialization"
+        "serialization",
+        "platform"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1293,6 +1294,32 @@
         "layer-discipline": "implements",
         "result-error-handling": "implements",
         "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "editor-project",
+      "layer": 12,
+      "title": "Editor Project",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_editor_project"
+      ],
+      "doc": "05-infrastructure/editor-project.md",
+      "depends_on": [
+        "core",
+        "serialization",
+        "scene",
+        "editor-framework",
+        "ecs"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "implements",
         "versioned-persistent-format": "n/a",
         "components-pure-data": "n/a"
       }
@@ -2185,6 +2212,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-framework",
+      "to": "platform",
+      "kind": "depends_on"
+    },
+    {
       "from": "material-editor",
       "to": "scene-renderer",
       "kind": "depends_on"
@@ -2395,6 +2427,31 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-project",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-project",
+      "to": "serialization",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-project",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-project",
+      "to": "editor-framework",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-project",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
       "from": "localization",
       "to": "resource",
       "kind": "depends_on"
@@ -2576,6 +2633,7 @@
       "build-system",
       "debugging",
       "editor-app",
+      "editor-project",
       "localization",
       "networking",
       "replication",

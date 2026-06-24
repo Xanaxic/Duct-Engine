@@ -84,6 +84,7 @@ flowchart TB
     m_build_system["Build System"]
     m_debugging["Debugging"]
     m_editor_app["Editor App"]
+    m_editor_project["Editor Project"]
     m_localization["Localization"]
     m_networking["Networking"]
     m_replication["Replication"]
@@ -239,6 +240,7 @@ flowchart TB
   m_editor_framework --> m_resource
   m_editor_framework --> m_camera
   m_editor_framework --> m_serialization
+  m_editor_framework --> m_platform
   m_material_editor --> m_scene_renderer
   m_material_editor --> m_rendering_rhi
   m_material_editor --> m_ecs
@@ -281,6 +283,11 @@ flowchart TB
   m_editor_app --> m_editor_framework
   m_editor_app --> m_imgui_backend
   m_editor_app --> m_imgui_theme
+  m_editor_project --> m_core
+  m_editor_project --> m_serialization
+  m_editor_project --> m_scene
+  m_editor_project --> m_editor_framework
+  m_editor_project --> m_ecs
   m_localization --> m_resource
   m_localization --> m_runtime_ui
   m_networking --> m_core
@@ -415,6 +422,8 @@ flowchart TB
   click m_debugging "05-infrastructure/30-debugging.md" "Debugging"
   class m_editor_app v0
   click m_editor_app "05-infrastructure/editor-app.md" "Editor App"
+  class m_editor_project v0
+  click m_editor_project "05-infrastructure/editor-project.md" "Editor Project"
   class m_localization planned
   click m_localization "05-infrastructure/27-localization.md" "Localization"
   class m_networking v0
@@ -480,7 +489,7 @@ flowchart TB
 | runtime-ui | L9 | Runtime UI | planned |  | [02-systems/13-runtime-ui.md](02-systems/13-runtime-ui.md) | rendering-rhi, ecs |
 | blueprint | L10 | Blueprint | planned |  | [04-editor/21-blueprint.md](04-editor/21-blueprint.md) | ecs, scripting, serialization |
 | editor-documents | L10 | Editor Documents | v0 | duct_editor_documents | [04-editor/editor-documents.md](04-editor/editor-documents.md) | core, editor-framework, ecs, scene |
-| editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-ui, ecs, scene, resource, camera, serialization |
+| editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-ui, ecs, scene, resource, camera, serialization, platform |
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
 | editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, editor-documents, ecs, scene |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
@@ -488,6 +497,7 @@ flowchart TB
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
 | editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor, editor-framework, imgui-backend, imgui-theme |
+| editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, editor-framework, ecs |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |
 | replication | L12 | Replication | v0 | duct_replication | [05-infrastructure/27-replication.md](05-infrastructure/27-replication.md) | core, ecs, scene, networking |

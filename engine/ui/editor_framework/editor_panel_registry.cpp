@@ -128,10 +128,12 @@ auto EditorPanelRegistry::DrawAll(EditorPanelContext& ctx) -> Result<void> {
 
 // ---- PlannedStubPanel ----
 
-PlannedStubPanel::PlannedStubPanel(EditorPanelDesc desc, std::string_view futureOwnerTarget)
+PlannedStubPanel::PlannedStubPanel(EditorPanelDesc desc, std::string_view futureOwnerTarget,
+                                   std::string_view futureDependencies)
     : stableName_(desc.stableName),
       displayTitle_(desc.displayTitle),
-      futureOwnerTarget_(futureOwnerTarget) {
+      futureOwnerTarget_(futureOwnerTarget),
+      futureDependencies_(futureDependencies) {
     desc_.stableName = stableName_;
     desc_.displayTitle = displayTitle_;
     desc_.defaultDockSlot = desc.defaultDockSlot;
@@ -147,7 +149,10 @@ auto PlannedStubPanel::Draw(EditorPanelContext& /*ctx*/) -> Result<void> {
     ImGui::Begin(label.c_str());
     ImGui::TextDisabled("Planned — not implemented in E6");
     if (!futureOwnerTarget_.empty()) {
-        ImGui::TextDisabled("Future owner: %s", futureOwnerTarget_.c_str());
+        ImGui::Text("Future owner: %s", futureOwnerTarget_.c_str());
+    }
+    if (!futureDependencies_.empty()) {
+        ImGui::TextDisabled("Required future dependencies: %s", futureDependencies_.c_str());
     }
     ImGui::End();
     return Result<void>::Ok();
