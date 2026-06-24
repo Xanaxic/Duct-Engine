@@ -67,7 +67,7 @@ Custom Window Chrome(borderless 标题栏替换)是后续产品面, **不在**�
 
 ```text
 +--------------------------------------------------------------------------------+
-| ●Duct  File  Edit  View  Tools  Help              ProjectName · Scene*   _ ▢ X  |  <- caption: 细行, 菜单+窗口控制
+| ●Duct  File  Edit  View  Tools  Help                 ProjectName · Scene*       |  <- Phase A caption: 无窗口控制按钮
 +--------------------------------------------------------------------------------+
 |  Save | Undo  Redo                                                              |  <- toolbar: 稍高, 高频命令, 留白
 +--------------------------------------------------------------------------------+
@@ -77,12 +77,12 @@ Custom Window Chrome(borderless 标题栏替换)是后续产品面, **不在**�
 +--------------------------------------------------------------------------------+
 ```
 
-- caption 行: Logo + 菜单 + 项目名/dirty + 窗口控制按钮在同一行。
+- Phase A caption 行: Logo + 菜单 + 项目名/dirty 在同一行; **不画** min/max/close。
+- B5 Custom Window Chrome 接入后, 窗口控制按钮才属于同一顶部区域。
 - toolbar 行: 单独一行, 放高频**全局**命令(Save/Undo/Redo), 有呼吸感, 不和菜单挤一行。
 - **Transform 工具(Select/Move/Rotate/Scale)不在全局 top bar** —— 它们是视口上下文操作,
   放**视口左上角 overlay**(像 Unreal/Godot), 离 gizmo 和光标近。Q/W/E/R 快捷键保留。
 - Undo/Redo 不只在菜单里, 必须在 toolbar 行可见。
-- 窗口按钮是 chrome 的一部分, 不允许被普通 panel 覆盖。
 - dockspace 从 toolbar 行下方开始, 不能把 panel 顶到标题栏下面造成重叠。
 - **不放没有后端的壳**: 不画 `Window`/`Help` 多窗口菜单(无多窗口系统)、不放 command palette
   搜索框(无 palette 后端), 直到对应系统真实存在。空壳按钮一律不画。
@@ -139,13 +139,13 @@ EditorWorkspaceApp
       -> EditorRenderPath
           -> EditorHost
               -> EditorShell
-                  -> EditorChromeBar
+                  -> EditorTopArea        // Phase A Workspace Shell 客户区 UI
                   -> EditorDockspace
                   -> EditorPanelRegistry
                   -> EditorStatusBar
 
 duct_platform
-  -> Window custom chrome support
+  -> Window custom chrome support         // B5 only
       -> decoration mode
       -> hit-test regions
       -> window commands
@@ -156,8 +156,8 @@ duct_platform
 - `EditorBootstrap` 决定当前是 Launcher 还是 Workspace。
 - `ProjectLauncherApp` 不创建 ScenePreviewRenderPath。
 - `EditorWorkspaceApp` 必须绑定有效 Project。
-- `EditorShell` 是顶层 UI owner。
-- `duct_platform` 提供自绘标题栏所需的窗口能力。
+- `EditorShell` 是 Workspace Shell 的顶层 UI owner。
+- `duct_platform` 的自绘标题栏能力属于 B5, 不参与 A1。
 - `EditorHost` 只做 app/render/framework 的粘合, 不继续扩张成 UI 总管。
 
 ## 5. 平台前置: Editor Chrome via SDL3 Hit-Test
@@ -314,7 +314,7 @@ Launcher 与 Workspace 两处的窗口装饰。下图是客户区内的 Launcher
 
 ```text
 +--------------------------------------------------------------------------------+
-| Logo Duct Engine | Projects | Settings                                 [_][□][X] |
+| Logo Duct Engine | Projects | Settings                                          |
 +--------------------------------------------------------------------------------+
 | Create | Import | Scan | Filter Projects                         Sort: Last Edited |
 +--------------------------------------------------------------------------------+
@@ -439,8 +439,7 @@ struct EditorWorkspaceContext {
 
 `EditorShell` 负责:
 
-- 绘制 Editor Chrome 顶部区域
-- 生成 custom chrome hit-test regions
+- 绘制 Workspace Shell 顶部客户区区域
 - 绘制主菜单
 - 绘制 top toolbar
 - 创建稳定 dockspace
@@ -455,6 +454,8 @@ struct EditorWorkspaceContext {
 - 加载 project manifest
 - 保存 scene 文件
 - 直接调用 Win32/SDL
+- Phase A 不生成 custom chrome hit-test regions
+- Phase A 不绘制 min/max/close 窗口按钮
 
 ### 9.2 Chrome 与 Shell 分层
 
@@ -462,24 +463,28 @@ struct EditorWorkspaceContext {
 
 | 概念 | 所属层 | 职责 |
 |---|---|---|
-| `EditorShell` | `editor_framework` | 画 UI, 计算 chrome hit regions, dockspace/panel/status |
-| `EditorChromeBridge` | `editor-app` | 把 shell 的 hit regions 提交给 `platform::Window`, 执行窗口命令 |
-| `platform::Window` | `duct_platform` | 真正改变窗口装饰、处理 hit-test、min/max/close |
+| `EditorShell` | `editor_framework` | 画 Workspace 客户区 UI, dockspace/panel/status; Phase A 不计算 chrome hit regions |
+| `EditorChromeBridge` | `editor-app` | B5 only: 把 shell/chrome hit regions 提交给 `platform::Window`, 执行窗口命令 |
+| `platform::Window` | `duct_platform` | B5 only: 真正改变窗口装饰、处理 hit-test、min/max/close |
 
 这样做的原因:
 
 - framework 可以测试和复用。
 - app 层负责和平台窗口交互。
 - platform 层隔离 SDL/Win32。
+- Phase A 只接 Workspace Shell / Layout 主路径; B5 才接 EditorChromeBridge 和平台 hit-test。
 
 ### 9.3 顶部布局(两行 — 与 §2.3 一致)
 
 caption 行用约 30–34 logical px, toolbar 行用约 32–36 logical px, 按 DPI 缩放。
 
 ```text
-caption 行 (细):
+caption 行 (细, Phase A):
   left:  [logo 20x20] [Duct Engine] [File] [Edit] [View] [Tools] [Help]
-  right: [ProjectName / SceneName / dirty dot]  [minimize] [maximize/restore] [close]
+  right: [ProjectName / SceneName / dirty dot]
+
+caption 行 (B5 Custom Window Chrome):
+  right additionally: [minimize] [maximize/restore] [close]
 
 toolbar 行 (稍高, 留白):
   [Save] | [Undo] [Redo]
@@ -493,10 +498,11 @@ toolbar 行 (稍高, 留白):
 - **Transform 工具(Select/Move/Rotate/Scale)不在 top bar** —— 放视口左上角 overlay(见 §12.3),
   Q/W/E/R 快捷键保留。
 - **不画无后端的壳**: 无 `Window`/`Help`-多窗口菜单、无 command palette 搜索框, 直到后端存在。
-- caption 空白区注册为 `WindowChromeHitZone::Drag`。
-- 菜单、按钮、输入框区域命中 `Client`, 不拖动窗口。
-- 窗口按钮是 caption 里的普通 ImGui 按钮(命中 `Client`), 点击调 `ExecuteWindowCommand`。
-- resize border 由 platform hit-test(§5.2 的 8 个方向变体)提供。
+- Phase A 的 caption 区域不注册 `WindowChromeHitZone::Drag`。
+- B5 接入 Custom Window Chrome 后, caption 空白区才注册为 `WindowChromeHitZone::Drag`。
+- B5 接入 Custom Window Chrome 后, 菜单、按钮、输入框区域命中 `Client`, 不拖动窗口。
+- B5 接入 Custom Window Chrome 后, 窗口按钮是 caption 里的普通 ImGui 按钮(命中 `Client`), 点击调 `ExecuteWindowCommand`。
+- B5 接入 Custom Window Chrome 后, resize border 由 platform hit-test(§5.2 的 8 个方向变体)提供。
 
 ### 9.4 Dockspace
 
@@ -660,7 +666,7 @@ Poll platform events
 
 Begin render frame
   -> imgui.BeginFrame()
-  -> shell computes current frame capture/chrome state
+  -> shell computes current frame capture/client UI state
   -> host.BeginEditorFrame(frame capture + input)
   -> scenePreview.Tick(editor camera already submitted)
   -> host.Draw(shell + panels)
@@ -671,13 +677,13 @@ Begin render frame
 
 - capture state 是 frame-current, 不是 event-current。
 - RMB viewport navigation 不抢文本框、菜单、modal 的输入。
-- 标题栏 drag/client hit-test 也要参与输入路由。
+- Phase A 无 custom chrome hit-test; B5 接入后, 标题栏 drag/client hit-test 也要参与输入路由。
 
 ## 14. 文件与模块计划
 
 ### 14.1 新增或修改文件
 
-平台:
+平台(B5 Custom Window Chrome):
 
 - `engine/platform/platform.h`
 - `engine/platform/window.h`
@@ -686,23 +692,23 @@ Begin render frame
 - (第一阶段**不**新增 Win32 私有文件; chrome 走 SDL3 hit-test, 见 §5.2)
 - `docs/architecture/01-core/01-platform.md`
 
-Launcher / Bootstrap:
+Launcher / Bootstrap(B1/B2, `editor_chrome_bridge` 除外):
 
 - `editor-app/main.cpp`
 - `editor-app/app/editor_app.h`
 - `editor-app/app/editor_app.cpp`
 - 新增 `editor-app/app/editor_bootstrap.{h,cpp}`
 - 新增 `editor-app/app/project_launcher_app.{h,cpp}`
-- 新增 `editor-app/app/editor_chrome_bridge.{h,cpp}`
+- 新增 `editor-app/app/editor_chrome_bridge.{h,cpp}` // B5 only
 - `editor-app/app/CMakeLists.txt`
 
-Project tooling:
+Project tooling(B2):
 
 - 新增 `engine/tools/editor_project/project_index.{h,cpp}`
 - `engine/tools/editor_project/project_template.cpp`
 - `engine/tools/editor_project/CMakeLists.txt`
 
-Shell / framework:
+Shell / framework(A1):
 
 - 新增 `engine/ui/editor_framework/editor_shell.{h,cpp}`
 - `engine/ui/editor_framework/editor_command_registry.*`
@@ -711,7 +717,7 @@ Shell / framework:
 - `engine/ui/editor_framework/editor_layout_manager.*`
 - `engine/ui/editor_framework/editor_services.h`
 
-Workspace:
+Workspace(A1/A2):
 
 - `editor-app/app/editor_render_path.cpp`
 - `editor-app/app/editor_host.{h,cpp}`
@@ -741,8 +747,8 @@ Workspace:
 这与"冻结范围、硬化架构"阶段冲突。修正为两阶段:
 
 **Phase A — 硬化(现在做, 不需要解冻, 让编辑器变可用):**
-- **A1 = 原 Batch 5**(Panel Registry + LayoutManager 接进 Host)。这是修 #1「无布局」的正解,
-  纯接线已写好已测的组件。**第一个做。**
+- **A1 = WorkspaceShell + 原 Batch 5**(Panel Registry + LayoutManager 接进 Host)。这是修 #1「无布局」的正解,
+  纯接线已写好已测的组件。**第一个做。** A1 不做 CustomWindowChrome / hit-test / window buttons。
 - **A2 = 原 Batch 7**(frame order / capture)。
 - **A1 前置(无代码, 先做):**
   1. **#2 dock 崩溃**: 先跑 debug 构建、dock 一个面板、抓真实 `IM_ASSERT` 文本 + 栈。**别在没有
@@ -761,8 +767,8 @@ Workspace:
 - **B2 = 原 Batch 2**(ProjectIndex + Launcher)
 - **B3 = 原 Batch 3**(Workspace project invariant)
 - **B4 = 原 Batch 6**(Command presentation / toolbar)
-- **B5 = 原 Batch 4 + 原 Batch 0**(EditorShell + SDL3 chrome)—— chrome 用 §5 的 SDL3 hit-test,
-  **排在最后**, 风险最高。
+- **B5 = CustomWindowChrome only**(原 Batch 0 + 原 Batch 4 的 window chrome 部分)—— chrome 用 §5 的 SDL3 hit-test,
+  **排在最后**, 风险最高。EditorShell/WorkspaceShell 已在 A1 建立, B5 只升级窗口装饰。
 - **B6 = 原 Batch 8**(文档 / 归档 / archmap)
 
 下面各 Batch 描述保留原编号供参考, 实际执行按上面 Phase A→B 顺序。
@@ -817,7 +823,7 @@ Workspace:
 3. Create 调用现有 `CreateProjectFromTemplate()`。
 4. Open/Import 调用 `config::LoadProject()`。
 5. 成功打开后 upsert index。
-6. Launcher 使用自绘 chrome 顶栏。
+6. Launcher 使用 native titlebar + LauncherShell 客户区顶栏; CustomWindowChrome 到 B5 再统一替换。
 
 验收:
 
@@ -844,26 +850,26 @@ Workspace:
 - Save command 不再需要猜测 no-project 正常路径。
 - dev empty workspace 有清晰水印和限制。
 
-### Batch 4: EditorShell 与 Top Chrome
+### Batch 4: EditorShell 与 Top Chrome(历史编号; Shell 部分并入 A1, CustomWindowChrome 部分并入 B5)
 
 目标: Logo、menu、toolbar、window controls 成为一体化 top shell。
 
 工作:
 
-1. 新增 `EditorShell`。
-2. 新增 `EditorChromeBridge`。
-3. Shell 画 integrated top bar。
-4. Shell 生成 chrome hit regions。
-5. Bridge 提交 regions 到 `platform::Window`。
-6. Bridge 执行 minimize/maximize/close。
-7. `EditorHost::Draw()` 改为调用 shell。
+1. 新增 `EditorShell`。 // A1 WorkspaceShell
+2. 新增 `EditorChromeBridge`。 // B5 only
+3. Shell 画 integrated top bar。 // A1, 不含 window buttons
+4. Shell 生成 chrome hit regions。 // B5 only
+5. Bridge 提交 regions 到 `platform::Window`。 // B5 only
+6. Bridge 执行 minimize/maximize/close。 // B5 only
+7. `EditorHost::Draw()` 改为调用 shell。 // A1
 
 验收:
 
-- Windows 上没有系统标题栏。
-- Logo/menu/undo/redo/tool/window buttons 在同一顶部 chrome。
-- 菜单不再出现在 Logo 下方第二行。
-- 拖拽/最大化/关闭正常。
+- A1: Logo/menu/undo/redo 在 WorkspaceShell 顶部客户区可见, 仍使用系统标题栏。
+- B5: Windows 上没有系统标题栏。
+- B5: Logo/menu/undo/redo/window buttons 在同一顶部 chrome。
+- B5: 拖拽/最大化/关闭正常。
 
 ### Batch 5: Panel Registry 与 LayoutManager 主路径
 
@@ -876,7 +882,7 @@ Workspace:
 3. `EditorLayoutManager` 接受 shell dockspace id。
 4. 默认 layout 通过 DockBuilder 应用。
 5. Reset Layout command 接线。
-6. Project template 用同一默认 layout 生成 `.duct/editor/default_layout.ini`。
+6. Project template 暂不离线生成 `.duct/editor/default_layout.ini`; 首次打开由真实 Shell/LayoutManager 应用 built-in layout。
 
 验收:
 
@@ -911,13 +917,13 @@ Workspace:
 
 1. `imgui->BeginFrame()` 移到 host frame 前。
 2. frame-current capture state 传入 host/shell。
-3. chrome hit-test 不抢 menu/button client input。
+3. 为 B5 预留 chrome hit-test/client routing; A2 不接 custom chrome hit-test。
 4. viewport navigation 只在 viewport active 时工作。
 
 验收:
 
 - 打开菜单/文本框时 WASD/RMB 不误触 viewport。
-- 标题栏拖拽和菜单点击不互相污染。
+- B5 接入后, 标题栏拖拽和菜单点击不互相污染。
 
 ### Batch 8: 文档、归档、archmap
 
@@ -975,7 +981,7 @@ python -m archmap.cli check --generated
 ### Launcher
 
 1. 无参数启动: 看到 Project Launcher。
-2. Launcher 顶部是自绘 chrome, Logo 与 Projects/Settings 同行。
+2. Launcher 顶部第一阶段是 native titlebar + LauncherShell 客户区顶栏; B5 后才是 CustomWindowChrome。
 3. Create 项目后进入 Workspace。
 4. 重启 editor 后 recent project 出现。
 5. project 路径缺失时 entry 显示 missing。
@@ -983,8 +989,8 @@ python -m archmap.cli check --generated
 
 ### Workspace
 
-1. Workspace 顶部没有系统标题栏。
-2. Logo、File/Edit/View/Tools、Undo/Redo、窗口按钮在同一顶部区域; Transform tools 在视口左上角 overlay(不在顶部)。
+1. Phase A: Workspace 使用系统标题栏, 客户区内有 WorkspaceShell 顶部区域。
+2. Phase A: Logo、File/Edit/View/Tools、Undo/Redo 在客户区 top area; Transform tools 在视口左上角 overlay。
 3. 默认 Viewport 居中, Hierarchy 左侧, Inspector 右侧, Project/Console 底部。
 4. Grid 默认可见。
 5. 选中实体后 transform gizmo 可见。
@@ -993,7 +999,7 @@ python -m archmap.cli check --generated
 8. Reset Layout 恢复默认布局。
 9. 关闭 project 前 dirty document 有明确处理。
 
-### Windows chrome
+### Windows chrome(B5 only)
 
 1. 顶部空白区域可拖动窗口。
 2. 双击顶部空白区域最大化/还原。
@@ -1006,14 +1012,14 @@ python -m archmap.cli check --generated
 
 建议提交:
 
-1. `feat(platform): add custom window chrome contract`
-2. `feat(editor): add launcher workspace bootstrap`
-3. `feat(editor): add project index and launcher`
-4. `refactor(editor): require project workspace context`
-5. `refactor(editor): introduce editor shell chrome`
-6. `refactor(editor): route panels through shell layout`
-7. `feat(editor): add command toolbar presentation`
-8. `fix(editor): align imgui frame capture order`
+1. `refactor(editor): route panels through shell layout`
+2. `fix(editor): align imgui frame capture order`
+3. `feat(editor): add launcher workspace bootstrap`
+4. `feat(editor): add project index and launcher`
+5. `refactor(editor): require project workspace context`
+6. `feat(editor): add command toolbar presentation`
+7. `feat(platform): add custom window chrome contract`
+8. `refactor(editor): introduce editor chrome bridge`
 9. `docs(editor): sync launcher shell architecture`
 
 规则:
