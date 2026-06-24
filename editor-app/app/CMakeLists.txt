@@ -32,6 +32,7 @@ target_link_libraries(duct_editor_app
             duct_editor_panels
     PRIVATE duct_core
             duct_editor_framework
+            duct_editor_tools
             duct_imgui_theme
             duct_imgui_backend
 )

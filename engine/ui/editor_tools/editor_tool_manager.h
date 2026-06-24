@@ -1,27 +1,17 @@
 #pragma once
 
-// EditorToolManager (PR 9 — batch-e6-pr9)
-//
-// Minimum viable implementation per spec §5 / §20.3:
-//   - Register tools.
-//   - Activate a tool by name.
-//   - Tick() the active tool each frame.
-//   - Consume W/E/R/Q tool-switch actions from EditorInputSystem.
-//
-// One EditorTransaction is owned here (not per-tool) because transactions are
-// document-scoped and only one gizmo drag can be active at a time.
+// EditorToolManager owns viewport tool activation and one shared document
+// transaction. A tool switch cancels any active transaction before deactivation
+// so previews cannot leak across tools.
 
 #include "engine/core/error/result.h"
+#include "engine/ui/editor_framework/editor_action_registry.h"
 #include "engine/ui/editor_framework/editor_transaction.h"
 #include "engine/ui/editor_tools/editor_tool.h"
 
 #include <memory>
 #include <string_view>
 #include <vector>
-
-namespace duct::editor_framework {
-struct EditorActionId;
-} // namespace duct::editor_framework
 
 namespace duct::editor {
 
@@ -35,7 +25,7 @@ struct EditorToolActionIds {
 };
 
 class EditorToolManager {
-public:
+  public:
     EditorToolManager() = default;
     ~EditorToolManager() = default;
 
@@ -60,8 +50,7 @@ public:
     // ---- Per-frame ----------------------------------------------------------
 
     /// Consume tool-switch actions and tick the active tool.
-    /// toolActionIds must be pre-resolved at startup (pass to the manager once
-    /// via SetToolActionIds()).
+    /// toolActionIds must be pre-resolved at startup.
     [[nodiscard]] auto Tick(const EditorToolFrameDesc& desc) -> Result<void>;
 
     /// Store pre-resolved tool action IDs (call once after action registry is
@@ -74,17 +63,17 @@ public:
         return transaction_;
     }
 
-private:
+  private:
     struct Entry {
         std::unique_ptr<IEditorTool> tool;
         std::string name;
     };
 
     std::vector<Entry> tools_;
-    std::size_t        activeIndex_ = std::size_t(-1); // -1 = none
+    std::size_t activeIndex_ = std::size_t(-1); // -1 = none
 
     editor_framework::EditorTransaction transaction_;
-    EditorToolActionIds                  toolActionIds_{};
+    EditorToolActionIds toolActionIds_{};
 };
 
 } // namespace duct::editor

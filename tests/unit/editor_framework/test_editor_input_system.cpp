@@ -1,4 +1,4 @@
-// Tests for PR 7b — EditorSelection multi-select, EditorActionRegistry,
+// Tests for EditorSelection multi-select, EditorActionRegistry,
 // EditorBindingRegistry, and EditorInputSystem frame API.
 
 #include "engine/ui/editor_framework/edit_context.h"
@@ -191,7 +191,8 @@ TEST(EditorBindingRegistry, BindRegisteredActionSucceeds) {
     ASSERT_TRUE(actions.Register({"duct.action.save", "Save", EditorActionKind::Trigger}).IsOk());
     EditorBindingRegistry bindings(actions);
 
-    InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::S,
+    InputChord chord{.kind = InputTriggerKind::Key,
+                     .key = platform::KeyCode::S,
                      .modifiers = EditorModifierFlag::Ctrl};
     auto result = bindings.Bind({"duct.action.save", EditorInputContext::Global, chord});
     EXPECT_TRUE(result.IsOk());
@@ -212,10 +213,10 @@ TEST(EditorBindingRegistry, ResolveHitReturnsOkWithId) {
     EditorActionId expectedId = idResult.Unwrap();
 
     EditorBindingRegistry bindings(actions);
-    InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Z,
+    InputChord chord{.kind = InputTriggerKind::Key,
+                     .key = platform::KeyCode::Z,
                      .modifiers = EditorModifierFlag::Ctrl};
-    ASSERT_TRUE(
-        bindings.Bind({"duct.action.undo", EditorInputContext::Global, chord}).IsOk());
+    ASSERT_TRUE(bindings.Bind({"duct.action.undo", EditorInputContext::Global, chord}).IsOk());
 
     auto resolved = bindings.Resolve(EditorInputContext::Global, chord);
     ASSERT_TRUE(resolved.IsOk());
@@ -239,8 +240,7 @@ TEST(EditorBindingRegistry, HigherPriorityContextWins) {
         actions.Register({"duct.action.viewport.nav", "Nav", EditorActionKind::Continuous})
             .Unwrap();
     auto idPanel =
-        actions.Register({"duct.action.tool.select", "Select", EditorActionKind::Trigger})
-            .Unwrap();
+        actions.Register({"duct.action.tool.select", "Select", EditorActionKind::Trigger}).Unwrap();
 
     EditorBindingRegistry bindings(actions);
     InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Q};
@@ -328,8 +328,10 @@ struct FakeInput {
 static EditorActionRegistry MakeBasicRegistry() {
     EditorActionRegistry reg;
     (void)reg.Register({"duct.action.undo", "Undo", EditorActionKind::Trigger});
-    (void)reg.Register({"duct.action.viewport.move_forward", "Move Fwd", EditorActionKind::Continuous});
-    (void)reg.Register({"duct.action.viewport.adjust_speed", "Adjust Speed", EditorActionKind::Axis});
+    (void)reg.Register(
+        {"duct.action.viewport.move_forward", "Move Fwd", EditorActionKind::Continuous});
+    (void)reg.Register(
+        {"duct.action.viewport.adjust_speed", "Adjust Speed", EditorActionKind::Axis});
     return reg;
 }
 
@@ -338,7 +340,8 @@ TEST(EditorInputSystem, TriggerActionPressedOnKeyDownEdge) {
     EditorActionRegistry actions = MakeBasicRegistry();
     EditorBindingRegistry bindings(actions);
 
-    InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Z,
+    InputChord chord{.kind = InputTriggerKind::Key,
+                     .key = platform::KeyCode::Z,
                      .modifiers = EditorModifierFlag::Ctrl};
     ASSERT_TRUE(bindings.Bind({"duct.action.undo", EditorInputContext::Global, chord}).IsOk());
 
@@ -350,9 +353,9 @@ TEST(EditorInputSystem, TriggerActionPressedOnKeyDownEdge) {
 
     EditorInputContext ctx = EditorInputContext::Global;
     EditorInputFrameDesc desc{.input = fake.input,
-                               .activeContexts = {&ctx, 1},
-                               .viewportHovered = false,
-                               .imguiWantsTextInput = false};
+                              .activeContexts = {&ctx, 1},
+                              .viewportHovered = false,
+                              .imguiWantsTextInput = false};
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     const auto& sv = states.Unwrap();
@@ -361,13 +364,38 @@ TEST(EditorInputSystem, TriggerActionPressedOnKeyDownEdge) {
     EXPECT_EQ(sv[0].kind, EditorActionKind::Trigger);
 }
 
+TEST(EditorInputSystem, UnknownBoundActionReturnsErr) {
+    EditorActionRegistry actionsWithBinding;
+    ASSERT_TRUE(
+        actionsWithBinding.Register({"duct.action.corrupt", "Corrupt", EditorActionKind::Trigger})
+            .IsOk());
+    EditorBindingRegistry bindings(actionsWithBinding);
+    InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Z};
+    ASSERT_TRUE(bindings.Bind({"duct.action.corrupt", EditorInputContext::Global, chord}).IsOk());
+
+    EditorActionRegistry emptyActions;
+    EditorInputSystem sys(emptyActions, bindings);
+
+    FakeInput fake;
+    fake.PressKey(platform::KeyCode::Z);
+    EditorInputContext ctx = EditorInputContext::Global;
+    EditorInputFrameDesc desc{.input = fake.input,
+                              .activeContexts = {&ctx, 1},
+                              .viewportHovered = false,
+                              .imguiWantsTextInput = false};
+
+    auto states = sys.ResolveFrame(desc);
+    EXPECT_TRUE(states.IsErr());
+}
+
 // Repeat keydown: WasKeyPressed is only set on first down-edge. A second
 // KeyDown event when the key is already down should NOT fire pressed again.
 TEST(EditorInputSystem, TriggerNotFiredOnRepeatKeydown) {
     EditorActionRegistry actions = MakeBasicRegistry();
     EditorBindingRegistry bindings(actions);
 
-    InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Z,
+    InputChord chord{.kind = InputTriggerKind::Key,
+                     .key = platform::KeyCode::Z,
                      .modifiers = EditorModifierFlag::Ctrl};
     ASSERT_TRUE(bindings.Bind({"duct.action.undo", EditorInputContext::Global, chord}).IsOk());
 
@@ -378,8 +406,7 @@ TEST(EditorInputSystem, TriggerNotFiredOnRepeatKeydown) {
     fake.PressKeyWithMods(platform::KeyCode::Z, 0x00C0);
     EditorInputContext ctx = EditorInputContext::Global;
     {
-        EditorInputFrameDesc desc{.input = fake.input,
-                                   .activeContexts = {&ctx, 1}};
+        EditorInputFrameDesc desc{.input = fake.input, .activeContexts = {&ctx, 1}};
         auto states = sys.ResolveFrame(desc);
         ASSERT_TRUE(states.IsOk());
         ASSERT_EQ(states.Unwrap().size(), 1u);
@@ -399,8 +426,7 @@ TEST(EditorInputSystem, TriggerNotFiredOnRepeatKeydown) {
         fake.input.ApplyEvent(ev);
     }
     {
-        EditorInputFrameDesc desc{.input = fake.input,
-                                   .activeContexts = {&ctx, 1}};
+        EditorInputFrameDesc desc{.input = fake.input, .activeContexts = {&ctx, 1}};
         auto states = sys.ResolveFrame(desc);
         ASSERT_TRUE(states.IsOk());
         // No Trigger state should be emitted on repeat.
@@ -414,12 +440,13 @@ TEST(EditorInputSystem, ContinuousActionHeld) {
     EditorBindingRegistry bindings(actions);
 
     // RMB+W = move_forward (Continuous, gate=RMB, trigger=W).
-    InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::W,
+    InputChord chord{.kind = InputTriggerKind::Key,
+                     .key = platform::KeyCode::W,
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
-    ASSERT_TRUE(bindings
-                    .Bind({"duct.action.viewport.move_forward", EditorInputContext::Viewport, chord})
-                    .IsOk());
+    ASSERT_TRUE(
+        bindings.Bind({"duct.action.viewport.move_forward", EditorInputContext::Viewport, chord})
+            .IsOk());
 
     EditorInputSystem sys(actions, bindings);
     FakeInput fake;
@@ -436,9 +463,8 @@ TEST(EditorInputSystem, ContinuousActionHeld) {
     }
 
     EditorInputContext ctx = EditorInputContext::Viewport;
-    EditorInputFrameDesc desc{.input = fake.input,
-                               .activeContexts = {&ctx, 1},
-                               .viewportHovered = true};
+    EditorInputFrameDesc desc{
+        .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     ASSERT_FALSE(states.Unwrap().empty());
@@ -457,8 +483,7 @@ TEST(EditorInputSystem, AxisActionWheelDelta) {
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
     ASSERT_TRUE(
-        bindings
-            .Bind({"duct.action.viewport.adjust_speed", EditorInputContext::Viewport, chord})
+        bindings.Bind({"duct.action.viewport.adjust_speed", EditorInputContext::Viewport, chord})
             .IsOk());
 
     EditorInputSystem sys(actions, bindings);
@@ -475,9 +500,8 @@ TEST(EditorInputSystem, AxisActionWheelDelta) {
     }
 
     EditorInputContext ctx = EditorInputContext::Viewport;
-    EditorInputFrameDesc desc{.input = fake.input,
-                               .activeContexts = {&ctx, 1},
-                               .viewportHovered = true};
+    EditorInputFrameDesc desc{
+        .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     ASSERT_FALSE(states.Unwrap().empty());
@@ -491,7 +515,8 @@ TEST(EditorInputSystem, TextCaptureSuppressesGlobalActions) {
     EditorActionRegistry actions = MakeBasicRegistry();
     EditorBindingRegistry bindings(actions);
 
-    InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Z,
+    InputChord chord{.kind = InputTriggerKind::Key,
+                     .key = platform::KeyCode::Z,
                      .modifiers = EditorModifierFlag::Ctrl};
     ASSERT_TRUE(bindings.Bind({"duct.action.undo", EditorInputContext::Global, chord}).IsOk());
 
@@ -500,9 +525,8 @@ TEST(EditorInputSystem, TextCaptureSuppressesGlobalActions) {
     fake.PressKeyWithMods(platform::KeyCode::Z, 0x00C0);
 
     EditorInputContext ctx = EditorInputContext::Global;
-    EditorInputFrameDesc desc{.input = fake.input,
-                               .activeContexts = {&ctx, 1},
-                               .imguiWantsTextInput = true}; // capture!
+    EditorInputFrameDesc desc{
+        .input = fake.input, .activeContexts = {&ctx, 1}, .imguiWantsTextInput = true}; // capture!
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     EXPECT_TRUE(states.Unwrap().empty()); // suppressed
@@ -514,12 +538,13 @@ TEST(EditorInputSystem, ViewportGateBlockedWhenNotHovered) {
     EditorActionRegistry actions = MakeBasicRegistry();
     EditorBindingRegistry bindings(actions);
 
-    InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::W,
+    InputChord chord{.kind = InputTriggerKind::Key,
+                     .key = platform::KeyCode::W,
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
-    ASSERT_TRUE(bindings
-                    .Bind({"duct.action.viewport.move_forward", EditorInputContext::Viewport, chord})
-                    .IsOk());
+    ASSERT_TRUE(
+        bindings.Bind({"duct.action.viewport.move_forward", EditorInputContext::Viewport, chord})
+            .IsOk());
 
     EditorInputSystem sys(actions, bindings);
     FakeInput fake;
@@ -533,9 +558,8 @@ TEST(EditorInputSystem, ViewportGateBlockedWhenNotHovered) {
     }
 
     EditorInputContext ctx = EditorInputContext::Viewport;
-    EditorInputFrameDesc desc{.input = fake.input,
-                               .activeContexts = {&ctx, 1},
-                               .viewportHovered = false}; // not hovered!
+    EditorInputFrameDesc desc{
+        .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = false}; // not hovered!
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     EXPECT_TRUE(states.Unwrap().empty()); // blocked
@@ -544,20 +568,21 @@ TEST(EditorInputSystem, ViewportGateBlockedWhenNotHovered) {
 // speed_boost: Continuous, trigger=LShift, gate=RMB; held when both are down.
 TEST(EditorInputSystem, SpeedBoostHeldWhenShiftAndRmbDown) {
     EditorActionRegistry actions;
-    ASSERT_TRUE(
-        actions.Register({"duct.action.viewport.speed_boost", "Speed Boost",
-                          EditorActionKind::Continuous})
-            .IsOk());
+    ASSERT_TRUE(actions
+                    .Register({"duct.action.viewport.speed_boost", "Speed Boost",
+                               EditorActionKind::Continuous})
+                    .IsOk());
     EditorBindingRegistry bindings(actions);
 
     // spec §5.2: trigger=LShift, gate=RMB, no modifiers.
-    InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::LShift,
+    InputChord chord{.kind = InputTriggerKind::Key,
+                     .key = platform::KeyCode::LShift,
                      .modifiers = EditorModifierFlag::None,
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
-    ASSERT_TRUE(bindings
-                    .Bind({"duct.action.viewport.speed_boost", EditorInputContext::Viewport, chord})
-                    .IsOk());
+    ASSERT_TRUE(
+        bindings.Bind({"duct.action.viewport.speed_boost", EditorInputContext::Viewport, chord})
+            .IsOk());
 
     EditorInputSystem sys(actions, bindings);
     FakeInput fake;
@@ -573,9 +598,8 @@ TEST(EditorInputSystem, SpeedBoostHeldWhenShiftAndRmbDown) {
     }
 
     EditorInputContext ctx = EditorInputContext::Viewport;
-    EditorInputFrameDesc desc{.input = fake.input,
-                               .activeContexts = {&ctx, 1},
-                               .viewportHovered = true};
+    EditorInputFrameDesc desc{
+        .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     ASSERT_FALSE(states.Unwrap().empty());

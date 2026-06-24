@@ -7,6 +7,7 @@ namespace duct::editor {
 
 enum class EditorShortcutAction {
     None,
+    Save,
     Undo,
     Redo,
 };
@@ -17,7 +18,7 @@ struct EditorShortcutDecision {
 };
 
 [[nodiscard]] auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboard,
-                                         bool canUndo, bool canRedo) noexcept
+                                         bool canSave, bool canUndo, bool canRedo) noexcept
     -> EditorShortcutDecision;
 
 } // namespace duct::editor

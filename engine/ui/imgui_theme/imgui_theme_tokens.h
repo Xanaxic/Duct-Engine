@@ -103,17 +103,11 @@ constexpr std::size_t kEditorIconRoleCount = static_cast<std::size_t>(EditorIcon
 
 // ---- Source-layer font spec (serializable, no ImFont*) ----
 
-/// Font request at the source (serializable) layer. The font atlas owner
-/// matches family/style against its loaded fonts and produces an
-/// EditorFontBinding at resolve time.
+/// Font request at the source layer. The font atlas owner matches family/style
+/// against its loaded fonts and produces an EditorFontBinding at resolve time.
 struct EditorFontSpec {
-    std::string family; // e.g. "Inter", "Roboto Mono"
-    std::string style;  // e.g. "Regular", "Bold" — matched by the
-                        // IEditorFontResolver implementer against its
-                        // loaded font styles. E6's resolver may ignore
-                        // this field if the atlas only loads one style
-                        // per family; post-E6 atlas owners use it to
-                        // pick the correct ImFont*.
+    std::string family;
+    std::string style;
     float sizePx = 0.0F;
 };
 

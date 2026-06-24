@@ -1,6 +1,7 @@
 #include "engine/ui/editor_framework/editor_menu_registry.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/editor_framework/editor_services.h"
 
 #include <imgui.h>
 
@@ -21,6 +22,19 @@ struct MenuRecord {
     std::uint32_t order = 0;
 };
 
+struct ParsedMenuPath {
+    std::string_view top;
+    std::string_view leaf;
+};
+
+[[nodiscard]] auto ParseMenuPath(std::string_view path) -> ParsedMenuPath {
+    const auto slash = path.find('/');
+    if (slash == std::string_view::npos) {
+        return ParsedMenuPath{.top = path, .leaf = {}};
+    }
+    return ParsedMenuPath{.top = path.substr(0, slash), .leaf = path.substr(slash + 1)};
+}
+
 } // namespace
 
 struct EditorMenuRegistry::Impl {
@@ -37,11 +51,11 @@ auto EditorMenuRegistry::operator=(EditorMenuRegistry&&) noexcept -> EditorMenuR
 auto EditorMenuRegistry::RegisterMenuItem(EditorMenuItemDesc desc) -> Result<void> {
     if (desc.path.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                  "EditorMenuRegistry::RegisterMenuItem: empty path");
+                                 "EditorMenuRegistry::RegisterMenuItem: empty path");
     }
     if (desc.label.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                  "EditorMenuRegistry::RegisterMenuItem: empty label");
+                                 "EditorMenuRegistry::RegisterMenuItem: empty label");
     }
 
     if (!impl_) {
@@ -50,9 +64,9 @@ auto EditorMenuRegistry::RegisterMenuItem(EditorMenuItemDesc desc) -> Result<voi
 
     const auto key = std::string(desc.path) + "|" + std::to_string(desc.command.value);
     if (impl_->keyToIndex.find(key) != impl_->keyToIndex.end()) {
-        return Result<void>::Err(
-            ErrorCode::AlreadyExists,
-            "EditorMenuRegistry::RegisterMenuItem: duplicate path+command '" + key + "'");
+        return Result<void>::Err(ErrorCode::AlreadyExists,
+                                 "EditorMenuRegistry::RegisterMenuItem: duplicate path+command '" +
+                                     key + "'");
     }
 
     MenuRecord record;
@@ -69,21 +83,26 @@ auto EditorMenuRegistry::RegisterMenuItem(EditorMenuItemDesc desc) -> Result<voi
     return Result<void>::Ok();
 }
 
-auto EditorMenuRegistry::DrawMainMenu(EditorMenuContext& /*ctx*/) -> Result<void> {
+auto EditorMenuRegistry::DrawMainMenu(EditorMenuContext& ctx) -> Result<void> {
     if (!impl_ || impl_->records.empty()) {
         return Result<void>::Ok();
     }
 
-    // Group items by top-level menu (first segment of path). Within a group,
-    // sort by order, then by path for stable rendering.
     auto records = impl_->records;
-    std::sort(records.begin(), records.end(),
-              [](const MenuRecord& a, const MenuRecord& b) {
-                  if (a.path != b.path) {
-                      return a.path < b.path;
-                  }
-                  return a.order < b.order;
-              });
+    std::sort(records.begin(), records.end(), [](const MenuRecord& a, const MenuRecord& b) {
+        const auto aPath = ParseMenuPath(a.path);
+        const auto bPath = ParseMenuPath(b.path);
+        if (aPath.top != bPath.top) {
+            return aPath.top < bPath.top;
+        }
+        if (a.order != b.order) {
+            return a.order < b.order;
+        }
+        if (aPath.leaf != bPath.leaf) {
+            return aPath.leaf < bPath.leaf;
+        }
+        return a.path < b.path;
+    });
 
     if (!ImGui::BeginMainMenuBar()) {
         return Result<void>::Ok();
@@ -91,13 +110,12 @@ auto EditorMenuRegistry::DrawMainMenu(EditorMenuContext& /*ctx*/) -> Result<void
 
     std::string currentTop;
     bool inMenu = false;
+    Result<void> activationResult = Result<void>::Ok();
 
     for (const auto& record : records) {
-        // Split path into top-level menu and remainder. "File/Save" -> "File", "Save".
-        const auto slash = record.path.find('/');
-        const auto top = slash == std::string::npos ? record.path : record.path.substr(0, slash);
-        const auto remainder =
-            slash == std::string::npos ? std::string{} : record.path.substr(slash + 1);
+        const auto parsed = ParseMenuPath(record.path);
+        const std::string top(parsed.top);
+        const std::string leaf(parsed.leaf);
 
         if (top != currentTop) {
             if (inMenu) {
@@ -112,15 +130,17 @@ auto EditorMenuRegistry::DrawMainMenu(EditorMenuContext& /*ctx*/) -> Result<void
             continue;
         }
 
-        // Use remainder as the label if present, otherwise the record label.
-        const auto& itemLabel = remainder.empty() ? record.label : remainder;
+        const auto& itemLabel = leaf.empty() ? record.label : leaf;
         if (ImGui::MenuItem(itemLabel.c_str(),
                             record.shortcut.empty() ? nullptr : record.shortcut.c_str())) {
-            // Menu item activation is handled by the command registry via the
-            // bound command id. The actual Execute is the caller's
-            // responsibility (DrawMainMenu only renders; it does not invoke
-            // commands — that keeps rendering side-effect-free and testable).
-            // PR 5b/7b wires command invocation at the EditorHost level.
+            if (ctx.services == nullptr || ctx.services->commands == nullptr) {
+                activationResult =
+                    Result<void>::Err(ErrorCode::InvalidData,
+                                      "EditorMenuRegistry::DrawMainMenu: commands service missing");
+            } else {
+                EditorCommandInvokeContext invokeCtx{.services = ctx.services};
+                activationResult = ctx.services->commands->Execute(record.command, invokeCtx);
+            }
         }
     }
 
@@ -129,7 +149,7 @@ auto EditorMenuRegistry::DrawMainMenu(EditorMenuContext& /*ctx*/) -> Result<void
     }
 
     ImGui::EndMainMenuBar();
-    return Result<void>::Ok();
+    return activationResult;
 }
 
 } // namespace duct::editor_framework

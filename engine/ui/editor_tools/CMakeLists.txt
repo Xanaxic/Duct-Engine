@@ -1,6 +1,6 @@
 find_package(imgui CONFIG REQUIRED)
 
-# duct_editor_tools — viewport tool layer (PR 9, E6.8).
+# duct_editor_tools — viewport tool layer.
 #
 # Layer: L11 (same layer as duct_editor_panels, above duct_editor_framework).
 # Dependency chain per spec §6 / §20.3:

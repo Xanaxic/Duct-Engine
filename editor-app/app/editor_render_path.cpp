@@ -116,35 +116,38 @@ class EditorHostFrameScope {
     bool active_ = true;
 };
 
-class CurrentImGuiFontResolver final : public imgui_theme::IEditorFontResolver {
+constexpr const char* kBuiltInDefaultFontFamily = "ImGuiDefault";
+constexpr const char* kBuiltInDefaultFontStyle = "Regular";
+
+class BuiltInImGuiFontResolver final : public imgui_theme::IEditorFontResolver {
   public:
     auto ResolveFont(const imgui_theme::EditorFontSpec& spec)
         -> Result<imgui_theme::EditorFontBinding> override {
-        if (spec.family != "Inter" && spec.family != "Roboto Mono") {
+        if (spec.family != kBuiltInDefaultFontFamily) {
             return Result<imgui_theme::EditorFontBinding>::Err(
-                ErrorCode::InvalidData,
-                "CurrentImGuiFontResolver: unsupported font family '" + spec.family + "'");
+                ErrorCode::InvalidData, "BuiltInImGuiFontResolver: unsupported font family '" +
+                                            spec.family + "'; only ImGuiDefault is available");
         }
-        if (spec.style != "Regular") {
+        if (spec.style != kBuiltInDefaultFontStyle) {
             return Result<imgui_theme::EditorFontBinding>::Err(
                 ErrorCode::InvalidData,
-                "CurrentImGuiFontResolver: unsupported font style '" + spec.style + "'");
+                "BuiltInImGuiFontResolver: unsupported font style '" + spec.style + "'");
         }
         if (spec.sizePx <= 0.0F) {
             return Result<imgui_theme::EditorFontBinding>::Err(
-                ErrorCode::InvalidData, "CurrentImGuiFontResolver: font size must be positive");
+                ErrorCode::InvalidData, "BuiltInImGuiFontResolver: font size must be positive");
         }
 
         ImGuiContext* context = ImGui::GetCurrentContext();
         if (context == nullptr) {
             return Result<imgui_theme::EditorFontBinding>::Err(
-                ErrorCode::InvalidData, "CurrentImGuiFontResolver: no current ImGui context");
+                ErrorCode::InvalidData, "BuiltInImGuiFontResolver: no current ImGui context");
         }
 
         ImGuiIO& io = ImGui::GetIO();
         if (io.Fonts == nullptr || io.Fonts->Fonts.Size <= 0 || io.Fonts->Fonts[0] == nullptr) {
             return Result<imgui_theme::EditorFontBinding>::Err(
-                ErrorCode::InvalidData, "CurrentImGuiFontResolver: ImGui font atlas is empty");
+                ErrorCode::InvalidData, "BuiltInImGuiFontResolver: ImGui font atlas is empty");
         }
 
         return Result<imgui_theme::EditorFontBinding>::Ok(
@@ -342,7 +345,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    CurrentImGuiFontResolver fontResolver;
+    BuiltInImGuiFontResolver fontResolver;
     EditorFrameDesc frameDesc;
     frameDesc.scenePreview = impl_->scene.get();
     frameDesc.fontResolver = &fontResolver;

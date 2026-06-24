@@ -1,9 +1,9 @@
 #pragma once
 
-// EditorInputSystem (PR 7b, E6.5) — per-frame input state resolver.
-// Converts platform::Input into a flat list of EditorActionState values,
-// handling context priority, Continuous/Trigger/Axis semantics, repeat-keydown
-// suppression, ImGui text capture suppression, and viewport gating.
+// Per-frame input state resolver. Converts platform::Input into a flat list of
+// EditorActionState values, handling context priority, Continuous/Trigger/Axis
+// semantics, repeat-keydown suppression, ImGui text capture suppression, and
+// viewport gating.
 //
 // Frame API:
 //   1. Host fills EditorInputFrameDesc with platform::Input, active contexts,
@@ -54,7 +54,7 @@ struct EditorActionState {
 /// Owns previous-frame held state to compute released correctly for Continuous
 /// actions. One instance lives for the editor session lifetime.
 class EditorInputSystem {
-public:
+  public:
     EditorInputSystem(EditorActionRegistry& actions, EditorBindingRegistry& bindings);
 
     // Non-copyable, movable.
@@ -80,7 +80,7 @@ public:
     [[nodiscard]] auto ResolveFrame(const EditorInputFrameDesc& desc)
         -> Result<std::vector<EditorActionState>>;
 
-private:
+  private:
     EditorActionRegistry* actions_;   // borrowed; outlives this system
     EditorBindingRegistry* bindings_; // borrowed; outlives this system
 

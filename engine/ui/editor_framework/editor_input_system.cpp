@@ -3,18 +3,17 @@
 #include "engine/core/error/error_code.h"
 
 #include <algorithm>
+#include <optional>
 
 namespace duct::editor_framework {
 
-EditorInputSystem::EditorInputSystem(EditorActionRegistry& actions,
-                                     EditorBindingRegistry& bindings)
+EditorInputSystem::EditorInputSystem(EditorActionRegistry& actions, EditorBindingRegistry& bindings)
     : actions_(&actions), bindings_(&bindings) {}
 
 // ── Helper: is the chord's trigger key/button pressed this frame (edge) ──────
 
 auto EditorInputSystem::IsChordTriggerPressed(const InputChord& chord,
-                                               const platform::Input& input) const noexcept
-    -> bool {
+                                              const platform::Input& input) const noexcept -> bool {
     switch (chord.kind) {
     case InputTriggerKind::Key:
         return input.WasKeyPressed(chord.key);
@@ -29,7 +28,7 @@ auto EditorInputSystem::IsChordTriggerPressed(const InputChord& chord,
 // ── Helper: is the chord's trigger key/button currently held ─────────────────
 
 auto EditorInputSystem::IsChordTriggerHeld(const InputChord& chord,
-                                            const platform::Input& input) const noexcept -> bool {
+                                           const platform::Input& input) const noexcept -> bool {
     switch (chord.kind) {
     case InputTriggerKind::Key:
         return input.IsKeyDown(chord.key);
@@ -44,8 +43,7 @@ auto EditorInputSystem::IsChordTriggerHeld(const InputChord& chord,
 // ── Helper: are all required modifiers currently held ────────────────────────
 
 auto EditorInputSystem::IsChordModifiersHeld(const InputChord& chord,
-                                              const platform::Input& input) const noexcept
-    -> bool {
+                                             const platform::Input& input) const noexcept -> bool {
     using F = EditorModifierFlag;
     if ((chord.modifiers & F::Ctrl) != F::None && !input.IsCtrlDown()) {
         return false;
@@ -65,7 +63,7 @@ auto EditorInputSystem::IsChordModifiersHeld(const InputChord& chord,
 // ── Helper: is the optional held-mouse-button gate satisfied ─────────────────
 
 auto EditorInputSystem::IsChordGateHeld(const InputChord& chord,
-                                         const platform::Input& input) const noexcept -> bool {
+                                        const platform::Input& input) const noexcept -> bool {
     if (!chord.hasHeldMouseButton) {
         return true; // no gate → always satisfied
     }
@@ -77,14 +75,14 @@ auto EditorInputSystem::IsChordGateHeld(const InputChord& chord,
 auto EditorInputSystem::ResolveFrame(const EditorInputFrameDesc& desc)
     -> Result<std::vector<EditorActionState>> {
     std::vector<EditorActionState> states;
+    std::optional<Result<void>> resolveError;
 
     // Build sorted context list (high priority first) from the active contexts.
     std::vector<EditorInputContext> contexts(desc.activeContexts.begin(),
-                                              desc.activeContexts.end());
-    std::sort(contexts.begin(), contexts.end(),
-              [](EditorInputContext a, EditorInputContext b) {
-                  return ContextPriority(a) > ContextPriority(b);
-              });
+                                             desc.activeContexts.end());
+    std::sort(contexts.begin(), contexts.end(), [](EditorInputContext a, EditorInputContext b) {
+        return ContextPriority(a) > ContextPriority(b);
+    });
 
     // Chords claimed by a higher-priority context; won't fire in lower ones.
     std::vector<InputChord> claimed;
@@ -106,96 +104,108 @@ auto EditorInputSystem::ResolveFrame(const EditorInputFrameDesc& desc)
             continue;
         }
 
-        bindings_->ForEachBinding([&](EditorActionId actionId, EditorInputContext bindingCtx,
-                                       const InputChord& chord) {
-            if (bindingCtx != ctx) {
-                return; // not this context pass
-            }
+        bindings_->ForEachBinding(
+            [&](EditorActionId actionId, EditorInputContext bindingCtx, const InputChord& chord) {
+                if (resolveError.has_value()) {
+                    return;
+                }
+                if (bindingCtx != ctx) {
+                    return; // not this context pass
+                }
 
-            // Viewport-context chords with a held-mouse-button gate: suppress
-            // when mouse is not inside the viewport (spec §5.1).
-            if (ctx == EditorInputContext::Viewport && chord.hasHeldMouseButton &&
-                !desc.viewportHovered) {
-                return;
-            }
+                // Viewport-context chords with a held-mouse-button gate: suppress
+                // when mouse is not inside the viewport (spec §5.1).
+                if (ctx == EditorInputContext::Viewport && chord.hasHeldMouseButton &&
+                    !desc.viewportHovered) {
+                    return;
+                }
 
-            // Already claimed by a higher-priority context.
-            if (isChordClaimed(chord)) {
-                return;
-            }
+                // Already claimed by a higher-priority context.
+                if (isChordClaimed(chord)) {
+                    return;
+                }
 
-            auto kindResult = actions_->GetKind(actionId);
-            if (kindResult.IsErr()) {
-                return; // corrupt table — skip silently
-            }
-            const EditorActionKind kind = kindResult.Unwrap();
+                auto kindResult = actions_->GetKind(actionId);
+                if (kindResult.IsErr()) {
+                    resolveError = Result<void>::Err(
+                        kindResult.GetError(),
+                        "EditorInputSystem::ResolveFrame: binding references unknown action id " +
+                            std::to_string(actionId.value) + ": " +
+                            std::string(kindResult.GetMessage()));
+                    return;
+                }
+                const EditorActionKind kind = kindResult.Unwrap();
 
-            const bool modsOk = IsChordModifiersHeld(chord, desc.input);
-            const bool gateOk = IsChordGateHeld(chord, desc.input);
+                const bool modsOk = IsChordModifiersHeld(chord, desc.input);
+                const bool gateOk = IsChordGateHeld(chord, desc.input);
 
-            EditorActionState state;
-            state.action = actionId;
-            state.kind = kind;
-            bool emit = false;
+                EditorActionState state;
+                state.action = actionId;
+                state.kind = kind;
+                bool emit = false;
 
-            switch (kind) {
-            case EditorActionKind::Trigger: {
-                if (!modsOk || !gateOk) {
+                switch (kind) {
+                case EditorActionKind::Trigger: {
+                    if (!modsOk || !gateOk) {
+                        break;
+                    }
+                    // WasKeyPressed / WasMouseButtonPressed return true only on the
+                    // actual down-edge. SDL key-repeat events do not produce a new
+                    // down-edge in our Input implementation, so repeat is naturally
+                    // suppressed — no frame-global isKeyRepeat needed (spec §5.1).
+                    state.pressed = IsChordTriggerPressed(chord, desc.input);
+                    if (state.pressed) {
+                        emit = true;
+                        claimed.push_back(chord);
+                    }
                     break;
                 }
-                // WasKeyPressed / WasMouseButtonPressed return true only on the
-                // actual down-edge. SDL key-repeat events do not produce a new
-                // down-edge in our Input implementation, so repeat is naturally
-                // suppressed — no frame-global isKeyRepeat needed (spec §5.1).
-                state.pressed = IsChordTriggerPressed(chord, desc.input);
-                if (state.pressed) {
-                    emit = true;
-                    claimed.push_back(chord);
-                }
-                break;
-            }
-            case EditorActionKind::Continuous: {
-                const bool triggerHeld = IsChordTriggerHeld(chord, desc.input);
-                state.held = modsOk && gateOk && triggerHeld;
+                case EditorActionKind::Continuous: {
+                    const bool triggerHeld = IsChordTriggerHeld(chord, desc.input);
+                    state.held = modsOk && gateOk && triggerHeld;
 
-                const bool wasHeld = [&] {
-                    auto it = prevHeld_.find(actionId.value);
-                    return it != prevHeld_.end() ? it->second : false;
-                }();
-                state.released = wasHeld && !state.held;
-                state.pressed = state.held && !wasHeld; // first frame of becoming held
+                    const bool wasHeld = [&] {
+                        auto it = prevHeld_.find(actionId.value);
+                        return it != prevHeld_.end() ? it->second : false;
+                    }();
+                    state.released = wasHeld && !state.held;
+                    state.pressed = state.held && !wasHeld; // first frame of becoming held
 
-                if (state.held || state.released) {
-                    emit = true;
-                    claimed.push_back(chord);
-                }
-                break;
-            }
-            case EditorActionKind::Axis: {
-                if (!modsOk || !gateOk) {
+                    if (state.held || state.released) {
+                        emit = true;
+                        claimed.push_back(chord);
+                    }
                     break;
                 }
-                auto [wx, wy] = desc.input.GetMouseWheelDelta();
-                switch (chord.axisSource) {
-                case InputAxisSource::MouseWheelY:
-                    state.axisValue = wy;
-                    break;
-                case InputAxisSource::MouseWheelX:
-                    state.axisValue = wx;
+                case EditorActionKind::Axis: {
+                    if (!modsOk || !gateOk) {
+                        break;
+                    }
+                    auto [wx, wy] = desc.input.GetMouseWheelDelta();
+                    switch (chord.axisSource) {
+                    case InputAxisSource::MouseWheelY:
+                        state.axisValue = wy;
+                        break;
+                    case InputAxisSource::MouseWheelX:
+                        state.axisValue = wx;
+                        break;
+                    }
+                    if (state.axisValue != 0.0F) {
+                        emit = true;
+                        claimed.push_back(chord);
+                    }
                     break;
                 }
-                if (state.axisValue != 0.0F) {
-                    emit = true;
-                    claimed.push_back(chord);
                 }
-                break;
-            }
-            }
 
-            if (emit) {
-                states.push_back(state);
-            }
-        });
+                if (emit) {
+                    states.push_back(state);
+                }
+            });
+        if (resolveError.has_value()) {
+            return Result<std::vector<EditorActionState>>::Err(
+                resolveError->GetError(), std::string(resolveError->GetMessage()));
+        }
     }
 
     // Update prevHeld_ for next frame (Continuous actions only).

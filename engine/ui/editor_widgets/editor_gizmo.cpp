@@ -1,50 +1,19 @@
-// EditorGizmo — ImGuizmo adapter implementation.
-//
-// IMPORTANT: ImGuizmo.h MUST be included ONLY in this .cpp.
-// See docs/engineering/ui-vendor-matrix.md rule R1 and spec §9.3 / §19.4.
-
 #include "engine/ui/editor_widgets/editor_gizmo.h"
-
-// ImGuizmo header — PRIVATE to this translation unit.
-// If the stub is replaced with the real ImGuizmo source, the include path must
-// still resolve through extern/imguizmo/ (see CMakeLists.txt PRIVATE include dir).
-#include "ImGuizmo.h" // NOLINT(build/include_subdir) — vendored header, intentionally bare
-
-#include "engine/core/error/error_code.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
 
 #include <imgui.h>
 
-#include <array>
-#include <cstring>
+#include "ImGuizmo.h" // NOLINT(build/include_subdir) — vendored header, intentionally bare
+
+#include "engine/core/error/error_code.h"
+#include "engine/ui/editor_widgets/gizmo_matrix_adapter.h"
+#include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+
+#include <string>
 
 namespace duct::editor_widgets {
 
 namespace {
-
-// Convert our column-major float4x4 to a row-major float[16] array that
-// ImGuizmo expects (ImGuizmo uses row-major internally).
-//
-// float4x4::m[col][row] → rowMajor[row*4+col]
-void ToImGuizmoMatrix(const duct::math::float4x4& mat, float out[16]) {
-    for (int col = 0; col < 4; ++col) {
-        for (int row = 0; row < 4; ++row) {
-            out[row * 4 + col] = mat.m[col][row];
-        }
-    }
-}
-
-// Convert an ImGuizmo row-major float[16] back to our column-major float4x4.
-duct::math::float4x4 FromImGuizmoMatrix(const float in[16]) {
-    duct::math::float4x4 mat{};
-    for (int col = 0; col < 4; ++col) {
-        for (int row = 0; row < 4; ++row) {
-            mat.m[col][row] = in[row * 4 + col];
-        }
-    }
-    return mat;
-}
 
 ImGuizmo::OPERATION ToImGuizmoOp(EditorGizmoOperation op) {
     switch (op) {
@@ -70,11 +39,27 @@ ImGuizmo::MODE ToImGuizmoMode(EditorGizmoMode mode) {
 
 // Apply theme gizmo colors to ImGuizmo::Style.
 // Colors in ImGuizmo::Style::Colors[][] are RGBA float[4].
-void ApplyThemeColors(const imgui_theme::EditorThemeRuntimeStore& store) {
+[[nodiscard]] auto ApplyThemeColors(const imgui_theme::EditorThemeRuntimeStore& store)
+    -> Result<void> {
     using Role = imgui_theme::EditorColorRole;
-    const auto gx = imgui_theme::Color(store, Role::GizmoX);
-    const auto gy = imgui_theme::Color(store, Role::GizmoY);
-    const auto gz = imgui_theme::Color(store, Role::GizmoZ);
+    auto gxResult = imgui_theme::TryColor(store, Role::GizmoX);
+    if (gxResult.IsErr()) {
+        return Result<void>::Err(gxResult.GetError(), "EditorGizmo::Draw theme GizmoX: " +
+                                                          std::string(gxResult.GetMessage()));
+    }
+    auto gyResult = imgui_theme::TryColor(store, Role::GizmoY);
+    if (gyResult.IsErr()) {
+        return Result<void>::Err(gyResult.GetError(), "EditorGizmo::Draw theme GizmoY: " +
+                                                          std::string(gyResult.GetMessage()));
+    }
+    auto gzResult = imgui_theme::TryColor(store, Role::GizmoZ);
+    if (gzResult.IsErr()) {
+        return Result<void>::Err(gzResult.GetError(), "EditorGizmo::Draw theme GizmoZ: " +
+                                                          std::string(gzResult.GetMessage()));
+    }
+    const auto gx = std::move(gxResult).Unwrap();
+    const auto gy = std::move(gyResult).Unwrap();
+    const auto gz = std::move(gzResult).Unwrap();
 
     ImGuizmo::Style& style = ImGuizmo::GetStyle();
 
@@ -82,11 +67,11 @@ void ApplyThemeColors(const imgui_theme::EditorThemeRuntimeStore& store) {
     // PLANE_X = 3, PLANE_Y = 4, PLANE_Z = 5
     // SELECTION = 6  (leave default)
 
-    auto setColor = [](float dst[4], const duct::math::float4& src) {
-        dst[0] = src.x;
-        dst[1] = src.y;
-        dst[2] = src.z;
-        dst[3] = src.w;
+    auto setColor = [](ImVec4& dst, const duct::math::float4& src) {
+        dst.x = src.x;
+        dst.y = src.y;
+        dst.z = src.z;
+        dst.w = src.w;
     };
 
     setColor(style.Colors[ImGuizmo::DIRECTION_X], gx);
@@ -100,6 +85,7 @@ void ApplyThemeColors(const imgui_theme::EditorThemeRuntimeStore& store) {
     setColor(style.Colors[ImGuizmo::PLANE_X], gxA);
     setColor(style.Colors[ImGuizmo::PLANE_Y], gyA);
     setColor(style.Colors[ImGuizmo::PLANE_Z], gzA);
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -114,7 +100,11 @@ auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoRes
 
     // Apply theme gizmo colors before drawing.
     if (desc.theme != nullptr) {
-        ApplyThemeColors(*desc.theme);
+        auto themeResult = ApplyThemeColors(*desc.theme);
+        if (themeResult.IsErr()) {
+            return Result<EditorGizmoResult>::Err(themeResult.GetError(),
+                                                  std::string(themeResult.GetMessage()));
+        }
     }
 
     // Set up ImGuizmo viewport region.
@@ -122,13 +112,12 @@ auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoRes
                       desc.viewportRect.height);
     ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
 
-    // Convert matrices to ImGuizmo row-major layout.
     float viewMat[16];
     float projMat[16];
     float objMat[16];
-    ToImGuizmoMatrix(desc.view, viewMat);
-    ToImGuizmoMatrix(desc.projection, projMat);
-    ToImGuizmoMatrix(desc.objectMatrix, objMat);
+    gizmo_matrix_adapter::ToImGuizmoMatrix(desc.view, viewMat);
+    gizmo_matrix_adapter::ToImGuizmoMatrix(desc.projection, projMat);
+    gizmo_matrix_adapter::ToImGuizmoMatrix(desc.objectMatrix, objMat);
 
     // Snap values (only passed to ImGuizmo when snapEnabled).
     const float snap[3] = {desc.snapValue.x, desc.snapValue.y, desc.snapValue.z};
@@ -150,7 +139,7 @@ auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoRes
     result.changed = changed;
 
     if (changed) {
-        result.objectMatrix = FromImGuizmoMatrix(objMat);
+        result.objectMatrix = gizmo_matrix_adapter::FromImGuizmoMatrix(objMat);
     } else {
         result.objectMatrix = desc.objectMatrix;
     }

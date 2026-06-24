@@ -25,6 +25,7 @@
 #include "engine/ui/editor_framework/editor_debug_draw_list.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_input_system.h"
+#include "engine/ui/editor_framework/editor_menu_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_settings.h"
@@ -33,12 +34,20 @@
 #include "engine/ui/editor_panels/hierarchy_panel.h"
 #include "engine/ui/editor_panels/inspector_panel.h"
 #include "engine/ui/editor_panels/project_panel.h"
+#include "engine/ui/editor_tools/editor_tool_manager.h"
+#include "engine/ui/editor_tools/rotate_tool.h"
+#include "engine/ui/editor_tools/scale_tool.h"
+#include "engine/ui/editor_tools/select_tool.h"
+#include "engine/ui/editor_tools/translate_tool.h"
 
 #include <imgui.h>
 
 #include <array>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace duct::editor {
 
@@ -58,6 +67,72 @@ constexpr log::Category kLogCategory{"EditorHost"};
     }
     return Result<void>::Ok();
 }
+
+[[nodiscard]] auto ResolveToolActionIds(const editor_framework::EditorActionRegistry& registry)
+    -> Result<EditorToolActionIds> {
+    EditorToolActionIds ids{};
+
+    const auto assign = [&](editor_framework::EditorActionId& slot,
+                            const char* stableName) -> Result<void> {
+        auto found = registry.Find(stableName);
+        if (found.IsErr()) {
+            return Result<void>::Err(found.GetError(),
+                                     "ResolveToolActionIds: " + std::string(found.GetMessage()));
+        }
+        slot = found.Unwrap();
+        return Result<void>::Ok();
+    };
+
+    if (auto result = assign(ids.selectTool, "duct.action.tool.select"); result.IsErr()) {
+        return Result<EditorToolActionIds>::Err(result.GetError(),
+                                                std::string(result.GetMessage()));
+    }
+    if (auto result = assign(ids.translateTool, "duct.action.tool.translate"); result.IsErr()) {
+        return Result<EditorToolActionIds>::Err(result.GetError(),
+                                                std::string(result.GetMessage()));
+    }
+    if (auto result = assign(ids.rotateTool, "duct.action.tool.rotate"); result.IsErr()) {
+        return Result<EditorToolActionIds>::Err(result.GetError(),
+                                                std::string(result.GetMessage()));
+    }
+    if (auto result = assign(ids.scaleTool, "duct.action.tool.scale"); result.IsErr()) {
+        return Result<EditorToolActionIds>::Err(result.GetError(),
+                                                std::string(result.GetMessage()));
+    }
+
+    return Result<EditorToolActionIds>::Ok(ids);
+}
+
+[[nodiscard]] auto RegisterDefaultTools(EditorToolManager& manager) -> Result<void> {
+    if (auto result = manager.Register(std::make_unique<SelectTool>()); result.IsErr()) {
+        return result;
+    }
+    if (auto result = manager.Register(std::make_unique<TranslateTool>()); result.IsErr()) {
+        return result;
+    }
+    if (auto result = manager.Register(std::make_unique<RotateTool>()); result.IsErr()) {
+        return result;
+    }
+    if (auto result = manager.Register(std::make_unique<ScaleTool>()); result.IsErr()) {
+        return result;
+    }
+    return manager.Activate("select");
+}
+
+class LambdaCommandHandler final : public editor_framework::IEditorCommandHandler {
+  public:
+    using Fn = std::function<Result<void>(editor_framework::EditorCommandInvokeContext&)>;
+
+    explicit LambdaCommandHandler(Fn fn) : fn_(std::move(fn)) {}
+
+    [[nodiscard]] auto Execute(editor_framework::EditorCommandInvokeContext& ctx)
+        -> Result<void> override {
+        return fn_(ctx);
+    }
+
+  private:
+    Fn fn_;
+};
 
 } // namespace
 
@@ -79,27 +154,31 @@ struct EditorHost::Impl {
     EditorViewportCameraState viewportCamera{};
     std::optional<EditorViewportSize> lastValidCameraSize;
     EditorInputCaptureState inputCapture{};
+    float frameDeltaSeconds = 1.0F / 60.0F;
 
-    // PR 6c: Project session + document registry
+    // Project session and document registry.
     EditorProjectSession projectSession{};
     editor_framework::EditorDocumentRegistry documentRegistry{};
 
-    // PR 8 (E6.6): viewport fly-camera input + tuning persistence.
+    // Viewport fly-camera input and tuning persistence.
     // The action/binding registries and input system borrow each other by
     // pointer, so they live in this heap-allocated Impl (never relocated after
     // construction) and are built once in Initialize.
     editor_framework::EditorActionRegistry actionRegistry{};
     std::optional<editor_framework::EditorBindingRegistry> bindingRegistry;
     std::optional<editor_framework::EditorInputSystem> inputSystem;
-    ViewportNavIds navIds{};
-    ViewportNavigationTool navTool{};
+    std::vector<editor_framework::EditorActionState> frameActionStates;
+    editor_framework::EditorCommandRegistry commandRegistry{};
+    editor_framework::EditorMenuRegistry menuRegistry{};
+    editor_framework::ViewportNavIds navIds{};
+    editor_framework::ViewportNavigationTool navTool{};
+    EditorToolManager toolManager{};
     EditorViewportCameraTuning cameraTuning{};
     std::filesystem::path settingsPath; // empty → no persistence target resolved
     bool settingsPathValid = false;
 
-    // PR 8 (E6.7): editor grid floor overlay. Rebuilt each frame from theme-role
-    // colours; the GPU overlay pass (when present) uploads + draws GetVertices().
-    // This is editor-only — no SceneWorld entity, never serialized.
+    // Editor grid floor overlay. Rebuilt each frame from theme-role colours.
+    // Editor-only geometry; never serialized as scene data.
     editor::EditorDebugDrawList gridOverlay{};
     EditorGridConfig gridConfig{};
 
@@ -123,9 +202,10 @@ struct EditorHost::Impl {
     /// Gated on: input present, ImGui not capturing keyboard text, and the
     /// viewport panel hovered (so navigation only starts over the 3D view).
     /// Persists tuning when the wheel changed move speed this frame.
-    void TickViewportNavigation(const platform::Input& input, float deltaSeconds) {
+    [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds)
+        -> Result<void> {
         if (!inputSystem.has_value()) {
-            return;
+            return Result<void>::Ok();
         }
 
         const bool viewportHovered = viewportPanel.MouseInside();
@@ -144,18 +224,17 @@ struct EditorHost::Impl {
 
         auto resolved = inputSystem->ResolveFrame(inputDesc);
         if (resolved.IsErr()) {
-            DUCT_LOG_WARN(kLogCategory, "Editor input resolve failed: %s",
-                          std::string(resolved.GetMessage()).c_str());
-            return;
+            return Result<void>::Err(resolved.GetError(), "Editor input resolve failed: " +
+                                                              std::string(resolved.GetMessage()));
         }
-        const auto states = std::move(resolved).Unwrap();
+        frameActionStates = std::move(resolved).Unwrap();
 
         // Mouse-look delta only counts while the viewport is the active surface.
         const auto [mouseDx, mouseDy] = input.GetMouseDelta();
 
-        ViewportNavFrameDesc navDesc{};
+        editor_framework::ViewportNavFrameDesc navDesc{};
         navDesc.ids = &navIds;
-        navDesc.actionStates = states;
+        navDesc.actionStates = frameActionStates;
         navDesc.mouseDeltaX = mouseDx;
         navDesc.mouseDeltaY = mouseDy;
         navDesc.deltaTimeSeconds = deltaSeconds;
@@ -165,6 +244,36 @@ struct EditorHost::Impl {
         if (navTool.IsSpeedDirty()) {
             PersistCameraTuning();
         }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto TickViewportTools(float deltaSeconds) -> Result<void> {
+        if (!lastValidCameraSize.has_value()) {
+            return Result<void>::Ok();
+        }
+
+        const auto viewportRect = viewportPanel.ViewportRect();
+        if (viewportRect.width <= 0.0F || viewportRect.height <= 0.0F) {
+            return Result<void>::Ok();
+        }
+
+        auto cameraView = BuildEditorSceneCameraView(viewportCamera, lastValidCameraSize->width,
+                                                     lastValidCameraSize->height);
+        if (cameraView.IsErr()) {
+            return Result<void>::Err(cameraView.GetError(), std::string(cameraView.GetMessage()));
+        }
+
+        const auto view = std::move(cameraView).Unwrap();
+        EditorToolFrameDesc toolDesc{};
+        toolDesc.actionStates = frameActionStates;
+        toolDesc.editContext = &editContext;
+        toolDesc.activeDocument = documentRegistry.GetActiveDocument();
+        toolDesc.viewportRect = &viewportRect;
+        toolDesc.viewMatrix = &view.viewMatrix.m[0][0];
+        toolDesc.projMatrix = &view.projectionMatrix.m[0][0];
+        toolDesc.theme = &themeStore;
+        toolDesc.deltaTimeSeconds = deltaSeconds;
+        return toolManager.Tick(toolDesc);
     }
 
     [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices {
@@ -172,6 +281,10 @@ struct EditorHost::Impl {
             .theme = &themeStore,
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,
+            .menus = &menuRegistry,
+            .commands = &commandRegistry,
+            .input = inputSystem.has_value() ? &*inputSystem : nullptr,
+            .tools = &toolManager,
             .documents = &documentRegistry,
             .projectSession = &projectSession,
         };
@@ -260,61 +373,181 @@ struct EditorHost::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto UndoSceneEdit(app::EngineContext& engine) -> Result<void> {
-        if (engine.sceneWorld == nullptr) {
+    [[nodiscard]] auto UndoSceneEdit() -> Result<void> {
+        if (editContext.sceneWorld == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData, "UndoSceneEdit: scene unavailable");
         }
-        editor_documents::SceneCommandContext cmdCtx(*engine.sceneWorld);
+        editor_documents::SceneCommandContext cmdCtx(*editContext.sceneWorld);
         return editContext.commandStack.Undo(cmdCtx);
     }
 
-    [[nodiscard]] auto RedoSceneEdit(app::EngineContext& engine) -> Result<void> {
-        if (engine.sceneWorld == nullptr) {
+    [[nodiscard]] auto RedoSceneEdit() -> Result<void> {
+        if (editContext.sceneWorld == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData, "RedoSceneEdit: scene unavailable");
         }
-        editor_documents::SceneCommandContext cmdCtx(*engine.sceneWorld);
+        editor_documents::SceneCommandContext cmdCtx(*editContext.sceneWorld);
         return editContext.commandStack.Redo(cmdCtx);
     }
 
-    void DrawMainMenuBar(app::EngineContext& engine) {
-        if (!ImGui::BeginMainMenuBar()) {
-            return;
+    [[nodiscard]] auto RegisterBuiltinCommandsAndMenus() -> Result<void> {
+        const auto registerCommand =
+            [&](editor_framework::EditorCommandDesc desc,
+                std::unique_ptr<editor_framework::IEditorCommandHandler> handler)
+            -> Result<editor_framework::EditorCommandId> {
+            return commandRegistry.Register(desc, std::move(handler));
+        };
+
+        auto save = registerCommand(
+            editor_framework::EditorCommandDesc{.stableName = "duct.command.file.save",
+                                                .displayName = "Save",
+                                                .defaultActionName = "duct.action.save"},
+            std::make_unique<LambdaCommandHandler>(
+                [this](editor_framework::EditorCommandInvokeContext&) { return SaveSceneNow(); }));
+        if (save.IsErr()) {
+            return Result<void>::Err(save.GetError(), std::string(save.GetMessage()));
         }
 
-        if (ImGui::BeginMenu("File")) {
-            const auto* activeDoc = documentRegistry.GetActiveDocument();
-            const bool sceneHasUnsavedChanges =
-                (activeDoc != nullptr && activeDoc->IsDirty()) ||
-                (activeDoc == nullptr &&
-                 (binding.requiresInitialSave || editContext.commandStack.IsDirty()));
-            const bool canSave = sceneHasUnsavedChanges && projectSession.HasProject() &&
-                                 CanSaveEditorScene(engine, binding);
-            if (ImGui::MenuItem("Save", "Ctrl+S", false, canSave)) {
-                if (auto saved = SaveSceneNow(); saved.IsErr()) {
-                    DUCT_LOG_ERROR(kLogCategory, "Save failed: %s",
-                                   std::string(saved.GetMessage()).c_str());
-                }
-            }
-            ImGui::EndMenu();
+        auto undo = registerCommand(
+            editor_framework::EditorCommandDesc{.stableName = "duct.command.edit.undo",
+                                                .displayName = "Undo",
+                                                .defaultActionName = "duct.action.undo"},
+            std::make_unique<LambdaCommandHandler>(
+                [this](editor_framework::EditorCommandInvokeContext&) { return UndoSceneEdit(); }));
+        if (undo.IsErr()) {
+            return Result<void>::Err(undo.GetError(), std::string(undo.GetMessage()));
         }
 
-        if (ImGui::BeginMenu("Edit")) {
-            if (ImGui::MenuItem("Undo", "Ctrl+Z", false, editContext.commandStack.CanUndo())) {
-                if (auto undone = UndoSceneEdit(engine); undone.IsErr()) {
-                    DUCT_LOG_ERROR(kLogCategory, "Undo failed: %s",
-                                   std::string(undone.GetMessage()).c_str());
-                }
-            }
-            if (ImGui::MenuItem("Redo", "Ctrl+Y", false, editContext.commandStack.CanRedo())) {
-                if (auto redone = RedoSceneEdit(engine); redone.IsErr()) {
-                    DUCT_LOG_ERROR(kLogCategory, "Redo failed: %s",
-                                   std::string(redone.GetMessage()).c_str());
-                }
-            }
-            ImGui::EndMenu();
+        auto redo = registerCommand(
+            editor_framework::EditorCommandDesc{.stableName = "duct.command.edit.redo",
+                                                .displayName = "Redo",
+                                                .defaultActionName = "duct.action.redo"},
+            std::make_unique<LambdaCommandHandler>(
+                [this](editor_framework::EditorCommandInvokeContext&) { return RedoSceneEdit(); }));
+        if (redo.IsErr()) {
+            return Result<void>::Err(redo.GetError(), std::string(redo.GetMessage()));
         }
 
-        ImGui::EndMainMenuBar();
+        const auto registerToolCommand =
+            [&](std::string_view stableName, std::string_view displayName,
+                std::string_view actionName,
+                std::string_view toolName) -> Result<editor_framework::EditorCommandId> {
+            return registerCommand(
+                editor_framework::EditorCommandDesc{.stableName = stableName,
+                                                    .displayName = displayName,
+                                                    .defaultActionName = actionName},
+                std::make_unique<LambdaCommandHandler>(
+                    [this,
+                     tool = std::string(toolName)](editor_framework::EditorCommandInvokeContext&) {
+                        return toolManager.Activate(tool);
+                    }));
+        };
+
+        auto select = registerToolCommand("duct.command.tool.select", "Select",
+                                          "duct.action.tool.select", "select");
+        if (select.IsErr()) {
+            return Result<void>::Err(select.GetError(), std::string(select.GetMessage()));
+        }
+        auto translate = registerToolCommand("duct.command.tool.translate", "Translate",
+                                             "duct.action.tool.translate", "translate");
+        if (translate.IsErr()) {
+            return Result<void>::Err(translate.GetError(), std::string(translate.GetMessage()));
+        }
+        auto rotate = registerToolCommand("duct.command.tool.rotate", "Rotate",
+                                          "duct.action.tool.rotate", "rotate");
+        if (rotate.IsErr()) {
+            return Result<void>::Err(rotate.GetError(), std::string(rotate.GetMessage()));
+        }
+        auto scale = registerToolCommand("duct.command.tool.scale", "Scale",
+                                         "duct.action.tool.scale", "scale");
+        if (scale.IsErr()) {
+            return Result<void>::Err(scale.GetError(), std::string(scale.GetMessage()));
+        }
+
+        if (auto result = menuRegistry.RegisterMenuItem(
+                editor_framework::EditorMenuItemDesc{.command = save.Unwrap(),
+                                                     .path = "File/Save",
+                                                     .label = "Save",
+                                                     .shortcut = "Ctrl+S",
+                                                     .order = 10});
+            result.IsErr()) {
+            return result;
+        }
+        if (auto result = menuRegistry.RegisterMenuItem(
+                editor_framework::EditorMenuItemDesc{.command = undo.Unwrap(),
+                                                     .path = "Edit/Undo",
+                                                     .label = "Undo",
+                                                     .shortcut = "Ctrl+Z",
+                                                     .order = 10});
+            result.IsErr()) {
+            return result;
+        }
+        if (auto result = menuRegistry.RegisterMenuItem(
+                editor_framework::EditorMenuItemDesc{.command = redo.Unwrap(),
+                                                     .path = "Edit/Redo",
+                                                     .label = "Redo",
+                                                     .shortcut = "Ctrl+Y",
+                                                     .order = 20});
+            result.IsErr()) {
+            return result;
+        }
+        if (auto result = menuRegistry.RegisterMenuItem(
+                editor_framework::EditorMenuItemDesc{.command = select.Unwrap(),
+                                                     .path = "Tools/Select",
+                                                     .label = "Select",
+                                                     .shortcut = "Q",
+                                                     .order = 10});
+            result.IsErr()) {
+            return result;
+        }
+        if (auto result = menuRegistry.RegisterMenuItem(
+                editor_framework::EditorMenuItemDesc{.command = translate.Unwrap(),
+                                                     .path = "Tools/Translate",
+                                                     .label = "Translate",
+                                                     .shortcut = "W",
+                                                     .order = 20});
+            result.IsErr()) {
+            return result;
+        }
+        if (auto result = menuRegistry.RegisterMenuItem(
+                editor_framework::EditorMenuItemDesc{.command = rotate.Unwrap(),
+                                                     .path = "Tools/Rotate",
+                                                     .label = "Rotate",
+                                                     .shortcut = "E",
+                                                     .order = 30});
+            result.IsErr()) {
+            return result;
+        }
+        return menuRegistry.RegisterMenuItem(
+            editor_framework::EditorMenuItemDesc{.command = scale.Unwrap(),
+                                                 .path = "Tools/Scale",
+                                                 .label = "Scale",
+                                                 .shortcut = "R",
+                                                 .order = 40});
+    }
+
+    void DrawMainMenuBar() {
+        auto services = Services();
+        editor_framework::EditorMenuContext menuCtx{.services = &services};
+        auto drawn = menuRegistry.DrawMainMenu(menuCtx);
+        if (drawn.IsErr()) {
+            DUCT_LOG_ERROR(kLogCategory, "Menu command failed: %s",
+                           std::string(drawn.GetMessage()).c_str());
+        }
+    }
+
+    [[nodiscard]] auto CanSaveSceneNow() const noexcept -> bool {
+        const auto* activeDoc = documentRegistry.GetActiveDocument();
+        return activeDoc != nullptr && activeDoc->IsDirty() && projectSession.HasProject();
+    }
+
+    [[nodiscard]] auto ExecuteCommandByName(std::string_view stableName) -> Result<void> {
+        auto id = commandRegistry.Find(stableName);
+        if (id.IsErr()) {
+            return Result<void>::Err(id.GetError(), std::string(id.GetMessage()));
+        }
+        auto services = Services();
+        editor_framework::EditorCommandInvokeContext invokeCtx{.services = &services};
+        return commandRegistry.Execute(id.Unwrap(), invokeCtx);
     }
 };
 
@@ -351,12 +584,12 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
                                  "EditorHost open scene: " + std::string(openResult.GetMessage()));
     }
 
-    // PR 6c: Build project session from the engine context project.
+    // Build project session from the engine context project.
     if (engine.project != nullptr) {
         next->projectSession.project = *engine.project; // copy the Project value
     }
 
-    // PR 6c: Create and register SceneDocument if we have a project and a scene path.
+    // Create and register SceneDocument if we have a project and a scene path.
     if (engine.project != nullptr && !next->binding.scenePath.empty()) {
         // Compute the project-relative path for the document identity.
         const std::string relPath = engine.project->defaultScene.generic_string();
@@ -377,8 +610,8 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
         next->documentRegistry.SetActiveDocument(regResult.Unwrap());
     }
 
-    // PR 8 (E6.6): build input action/binding registries + input system, register
-    // the built-in actions/bindings (PR 7b), and pre-resolve viewport nav IDs.
+    // Build input action/binding registries, register built-ins, and pre-resolve
+    // the action IDs consumed by navigation and tools.
     next->bindingRegistry.emplace(next->actionRegistry);
     auto builtinResult = editor_framework::RegisterBuiltinActionsAndBindings(
         next->actionRegistry, *next->bindingRegistry);
@@ -388,7 +621,31 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
                                      std::string(builtinResult.GetMessage()));
     }
     next->inputSystem.emplace(next->actionRegistry, *next->bindingRegistry);
-    next->navIds = ResolveViewportNavIds(next->actionRegistry);
+
+    auto navIdsResult = editor_framework::ResolveViewportNavIds(next->actionRegistry);
+    if (navIdsResult.IsErr()) {
+        return Result<void>::Err(navIdsResult.GetError(),
+                                 "EditorHost viewport nav ids: " +
+                                     std::string(navIdsResult.GetMessage()));
+    }
+    next->navIds = navIdsResult.Unwrap();
+
+    auto toolIdsResult = ResolveToolActionIds(next->actionRegistry);
+    if (toolIdsResult.IsErr()) {
+        return Result<void>::Err(toolIdsResult.GetError(),
+                                 "EditorHost tool action ids: " +
+                                     std::string(toolIdsResult.GetMessage()));
+    }
+    next->toolManager.SetToolActionIds(toolIdsResult.Unwrap());
+    if (auto toolsResult = RegisterDefaultTools(next->toolManager); toolsResult.IsErr()) {
+        return Result<void>::Err(toolsResult.GetError(),
+                                 "EditorHost tools: " + std::string(toolsResult.GetMessage()));
+    }
+    if (auto commandsResult = next->RegisterBuiltinCommandsAndMenus(); commandsResult.IsErr()) {
+        return Result<void>::Err(commandsResult.GetError(),
+                                 "EditorHost commands: " +
+                                     std::string(commandsResult.GetMessage()));
+    }
 
     // Load persisted camera tuning. Missing file → defaults (no error). A
     // corrupted file is non-fatal: log and keep struct defaults so the editor
@@ -446,14 +703,16 @@ auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameD
         return themeResult;
     }
 
-    // PR 8 (E6.6): drive the RMB fly camera before submitting the camera view so
-    // the scene preview renders from this frame's navigated transform. Gated on a
-    // present input snapshot; viewport-hover + text-capture gating live inside.
+    impl_->frameActionStates.clear();
+    impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
     if (frame.input != nullptr) {
-        impl_->TickViewportNavigation(*frame.input, frame.deltaSeconds);
+        if (auto navResult = impl_->TickViewportNavigation(*frame.input, impl_->frameDeltaSeconds);
+            navResult.IsErr()) {
+            return navResult;
+        }
     }
 
-    // PR 8 (E6.7): rebuild the grid floor overlay from theme-role colours. The
+    // Rebuild the grid floor overlay from theme-role colours. The
     // theme is guaranteed applied above. A build failure (no theme) is non-fatal:
     // the overlay is simply left empty this frame (no hardcoded fallback colours).
     if (auto grid =
@@ -509,6 +768,11 @@ auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext
         if (sizeResult.IsErr()) {
             return sizeResult;
         }
+
+        auto toolsResult = impl_->TickViewportTools(impl_->frameDeltaSeconds);
+        if (toolsResult.IsErr()) {
+            return toolsResult;
+        }
     }
 
     auto hierResult = impl_->hierarchyPanel.Draw(impl_->editContext);
@@ -520,14 +784,14 @@ auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext
         return inspResult;
     }
 
-    // PR 6c: draw Project Panel
+    // Draw Project Panel.
     editor_framework::EditorPanelContext panelCtx{.services = &services};
     auto projResult = impl_->projectPanel.Draw(panelCtx);
     if (projResult.IsErr()) {
         return projResult;
     }
 
-    impl_->DrawMainMenuBar(engine);
+    impl_->DrawMainMenuBar();
     return Result<void>::Ok();
 }
 
@@ -539,7 +803,7 @@ auto EditorHost::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<void> 
     return Result<void>::Ok();
 }
 
-auto EditorHost::HandleEvent(app::EngineContext& engine, const platform::Event& event)
+auto EditorHost::HandleEvent(app::EngineContext& /*engine*/, const platform::Event& event)
     -> Result<app::EventRouteResult> {
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
@@ -573,18 +837,25 @@ auto EditorHost::HandleEvent(app::EngineContext& engine, const platform::Event& 
     case ET::KeyDown:
     case ET::KeyUp:
     case ET::TextInput:
-        switch (const auto shortcut =
-                    ResolveEditorShortcut(event, impl_->inputCapture.wantCaptureKeyboard,
-                                          impl_->editContext.commandStack.CanUndo(),
-                                          impl_->editContext.commandStack.CanRedo());
+        switch (const auto shortcut = ResolveEditorShortcut(
+                    event, impl_->inputCapture.wantCaptureKeyboard, impl_->CanSaveSceneNow(),
+                    impl_->editContext.commandStack.CanUndo(),
+                    impl_->editContext.commandStack.CanRedo());
                 shortcut.action) {
+        case EditorShortcutAction::Save:
+            if (auto saved = impl_->ExecuteCommandByName("duct.command.file.save"); saved.IsErr()) {
+                return Result<ER>::Err(saved.GetError(), std::string(saved.GetMessage()));
+            }
+            return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::Undo:
-            if (auto undone = impl_->UndoSceneEdit(engine); undone.IsErr()) {
+            if (auto undone = impl_->ExecuteCommandByName("duct.command.edit.undo");
+                undone.IsErr()) {
                 return Result<ER>::Err(undone.GetError(), std::string(undone.GetMessage()));
             }
             return Result<ER>::Ok(ER::Consumed);
         case EditorShortcutAction::Redo:
-            if (auto redone = impl_->RedoSceneEdit(engine); redone.IsErr()) {
+            if (auto redone = impl_->ExecuteCommandByName("duct.command.edit.redo");
+                redone.IsErr()) {
                 return Result<ER>::Err(redone.GetError(), std::string(redone.GetMessage()));
             }
             return Result<ER>::Ok(ER::Consumed);
@@ -600,6 +871,12 @@ auto EditorHost::HandleEvent(app::EngineContext& engine, const platform::Event& 
 void EditorHost::Shutdown(app::EngineContext& /*engine*/) noexcept {
     if (!impl_) {
         return;
+    }
+    if (impl_->toolManager.Transaction().IsActive()) {
+        if (auto cancel = impl_->toolManager.Transaction().Cancel(); cancel.IsErr()) {
+            DUCT_LOG_ERROR(kLogCategory, "Failed to cancel active editor transaction: %s",
+                           std::string(cancel.GetMessage()).c_str());
+        }
     }
     impl_->editContext.sceneWorld = nullptr;
     // Tear down input borrowers before the registries they point at.

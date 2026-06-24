@@ -10,9 +10,8 @@ namespace duct::imgui_theme {
 
 namespace {
 
-// ImGui color packing: ImGui stores colors as float4 in [0,1]. duct::math::float4 is
-// RGBA in [0,1] already, so the conversion is a direct copy. Kept as a helper
-// to make the intent explicit and to centralize any future colorspace change.
+// ImGui color packing: ImGui stores colors as float4 in [0,1]. duct::math::float4
+// is RGBA in [0,1] already, so the conversion is a direct copy.
 [[nodiscard]] auto ToImGuiColor(const duct::math::float4& c) noexcept -> ImVec4 {
     return ImVec4{c.x, c.y, c.z, c.w};
 }
@@ -87,22 +86,23 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     t.spacing[static_cast<std::size_t>(S::InspectorRowHeight)] = 22.0F;
     t.spacing[static_cast<std::size_t>(S::DockTabPadding)] = 4.0F;
 
-    // Fonts (source specs — atlas owner resolves to ImFont*).
-    t.fonts[static_cast<std::size_t>(F::Ui)] =
-        EditorFontSpec{.family = "Inter", .style = "Regular", .sizePx = 15.0F};
-    t.fonts[static_cast<std::size_t>(F::Mono)] =
-        EditorFontSpec{.family = "Roboto Mono", .style = "Regular", .sizePx = 14.0F};
-    t.fonts[static_cast<std::size_t>(F::Small)] =
-        EditorFontSpec{.family = "Inter", .style = "Regular", .sizePx = 12.0F};
-    // Icon font not loaded in E6; spec entry is a seam for post-E6 wiring.
+    // The editor currently uses ImGui's built-in default font for every
+    // non-icon text role. Do not name asset fonts here until they are actually
+    // loaded into the atlas and resolved by family/style.
+    const EditorFontSpec kBuiltInDefaultFont{
+        .family = "ImGuiDefault",
+        .style = "Regular",
+        .sizePx = 13.0F,
+    };
+    t.fonts[static_cast<std::size_t>(F::Ui)] = kBuiltInDefaultFont;
+    t.fonts[static_cast<std::size_t>(F::Mono)] = kBuiltInDefaultFont;
+    t.fonts[static_cast<std::size_t>(F::Small)] = kBuiltInDefaultFont;
+    // Icon font is intentionally unbound until a real icon font is loaded.
     t.fonts[static_cast<std::size_t>(F::Icon)] =
         EditorFontSpec{.family = "", .style = "", .sizePx = 14.0F};
 
-    // Icon codepoints — E6 leaves these as the sentinel kIconUnfilled because
-    // the icon font is not loaded. Post-E6 icon font integration fills real
-    // codepoints (e.g. FontAwesome / Lucide). Using a non-zero sentinel (not
-    // U+0000) makes a forgotten role detectable: a filled role is a real
-    // codepoint, an unfilled one stays kIconUnfilled.
+    // Unfilled icon roles use a non-zero sentinel so forgotten atlas wiring is
+    // distinguishable from a valid U+0000 codepoint.
     constexpr char32_t kIconUnfilled = static_cast<char32_t>(-1);
     const auto icon = [&](I role, char32_t cp) { t.icons[static_cast<std::size_t>(role)] = cp; };
     icon(I::Save, kIconUnfilled);
@@ -340,20 +340,23 @@ auto EditorThemeRuntimeStore::Current() const noexcept -> const EditorThemeRunti
 
 // ---- Service accessors ----
 
-auto Color(const EditorThemeRuntimeStore& store, EditorColorRole role) -> duct::math::float4 {
+auto TryColor(const EditorThemeRuntimeStore& store, EditorColorRole role)
+    -> Result<duct::math::float4> {
     const auto* current = store.Current();
     if (current == nullptr) {
-        return duct::math::float4{0.0F, 0.0F, 0.0F, 0.0F};
+        return Result<duct::math::float4>::Err(ErrorCode::InvalidData,
+                                               "TryColor: theme runtime store is empty");
     }
-    return Color(*current, role);
+    return Result<duct::math::float4>::Ok(Color(*current, role));
 }
 
-auto Spacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role) -> float {
+auto TrySpacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role) -> Result<float> {
     const auto* current = store.Current();
     if (current == nullptr) {
-        return 0.0F;
+        return Result<float>::Err(ErrorCode::InvalidData,
+                                  "TrySpacing: theme runtime store is empty");
     }
-    return Spacing(*current, role);
+    return Result<float>::Ok(Spacing(*current, role));
 }
 
 } // namespace duct::imgui_theme

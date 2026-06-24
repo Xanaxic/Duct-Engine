@@ -5,26 +5,25 @@
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/editor_document_types.h"
 
+#include <string>
+
 namespace duct::editor_documents {
 
-SetTransformCommand::SetTransformCommand(core::SceneEntityId entityId,
-                                         scene::Transform before,
+SetTransformCommand::SetTransformCommand(core::SceneEntityId entityId, scene::Transform before,
                                          scene::Transform after)
     : entityId_(entityId), before_(before), after_(after) {}
 
 auto SetTransformCommand::WriteTransform(editor_framework::IEditorCommandContext& ctx,
                                          const scene::Transform& transform) -> Result<void> {
-    // Explicit downcast — type mismatch is an error, not a silent fallback.
-    if (ctx.DocumentType() != editor_framework::EditorDocumentType::Scene) {
-        return Result<void>::Err(
-            ErrorCode::ComponentTypeMismatch,
-            "SetTransformCommand: expected SceneCommandContext but received a "
-            "non-Scene command context (DocumentType=" +
-                std::to_string(static_cast<int>(ctx.DocumentType())) + ")");
+    auto* sceneCtx = dynamic_cast<SceneCommandContext*>(&ctx);
+    if (sceneCtx == nullptr) {
+        return Result<void>::Err(ErrorCode::ComponentTypeMismatch,
+                                 "SetTransformCommand: expected SceneCommandContext but received a "
+                                 "different command context (DocumentType=" +
+                                     std::to_string(static_cast<int>(ctx.DocumentType())) + ")");
     }
 
-    auto& sceneCtx = static_cast<SceneCommandContext&>(ctx);
-    scene::SceneWorld& world = sceneCtx.World();
+    scene::SceneWorld& world = sceneCtx->World();
 
     // Resolve EntityHandle from persistent SceneEntityId.
     auto handleOpt = world.FindBySceneId(entityId_);

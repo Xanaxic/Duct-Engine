@@ -1,33 +1,15 @@
 #pragma once
 
-// EditorGizmo (PR 9 — E6.8) — adapter for a 3-D transform gizmo.
-//
-// Public API: exposes no ImGuizmo types.  ImGuizmo headers are ONLY included
-// in editor_gizmo.cpp (see docs/engineering/ui-vendor-matrix.md rule R1).
-//
-// Usage pattern (one call per frame, inside an ImGui window/child):
-//
-//   EditorGizmoDrawDesc desc;
-//   desc.view         = camera.ViewMatrix();
-//   desc.projection   = camera.ProjectionMatrix();
-//   desc.objectMatrix = worldMatrix;          // from ComposeWorldMatrix(...)
-//   desc.operation    = EditorGizmoOperation::Translate;
-//   desc.mode         = EditorGizmoMode::World;
-//   desc.viewportRect = rect;
-//
-//   auto result = gizmo_.Draw(desc);
-//   if (result.IsOk() && result.Unwrap().ended) {
-//       // Commit SetTransformCommand
-//   }
-//
-// Gizmo colors are read from the EditorThemeRuntimeStore (GizmoX / GizmoY /
-// GizmoZ roles) and applied before each Draw call so the adapter stays
-// data-driven per docs/engineering/ui-vendor-matrix.md rule R2.
+// EditorGizmo is the adapter for the 3-D transform gizmo.
+// Public API exposes no ImGuizmo types; the vendored header is private to the
+// implementation.
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
+
+#include <cstdint>
 
 namespace duct::imgui_theme {
 class EditorThemeRuntimeStore;
@@ -61,12 +43,13 @@ struct EditorGizmoDrawDesc {
 };
 
 struct EditorGizmoResult {
-    bool hovered = false;                // ImGuizmo::IsOver()
-    bool active = false;                 // ImGuizmo::IsUsing()
-    bool started = false;                // active this frame AND was NOT active last frame
-    bool changed = false;                // objectMatrix was modified by the gizmo
-    bool ended = false;                  // was active last frame AND is NOT active this frame
-    duct::math::float4x4 objectMatrix{}; // updated matrix (valid only when changed == true)
+    duct::math::float4x4 objectMatrix{};
+    bool hovered = false;
+    bool active = false;
+    bool started = false;
+    bool changed = false;
+    bool ended = false;
+    std::uint8_t reservedPadding[11]{};
 };
 
 class EditorGizmo {

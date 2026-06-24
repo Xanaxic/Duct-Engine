@@ -1,11 +1,3 @@
-// Tests for SetTransformCommand (PR 9 — batch-e6-pr9).
-//
-// Coverage:
-//   - Apply() writes after Transform; Revert() restores before Transform.
-//   - Addressing by SceneEntityId (not EntityHandle).
-//   - Non-SceneCommandContext → Err with ComponentTypeMismatch.
-//   - Entity not found in SceneWorld → Err with EntityNotFound.
-
 #include "engine/ui/editor_documents/set_transform_command.h"
 
 #include "engine/core/error/error_code.h"
@@ -29,16 +21,21 @@ using namespace duct::editor_framework;
 
 // A non-Scene command context (for the type-mismatch test).
 class MaterialCommandContext final : public IEditorCommandContext {
-public:
+  public:
     [[nodiscard]] auto DocumentType() const noexcept -> EditorDocumentType override {
         return EditorDocumentType::Material;
     }
 };
 
-// ---- Fixture ---------------------------------------------------------------
+class SceneTypedWrongCommandContext final : public IEditorCommandContext {
+  public:
+    [[nodiscard]] auto DocumentType() const noexcept -> EditorDocumentType override {
+        return EditorDocumentType::Scene;
+    }
+};
 
 class SetTransformCommandTest : public ::testing::Test {
-protected:
+  protected:
     void SetUp() override {
         world_ = std::make_unique<ecs::World>();
         sceneWorld_ = std::make_unique<scene::SceneWorld>(*world_);
@@ -61,12 +58,10 @@ protected:
 
     SceneCommandContext MakeCtx() { return SceneCommandContext(*sceneWorld_); }
 
-private:
-    std::unique_ptr<ecs::World>        world_;
+  private:
+    std::unique_ptr<ecs::World> world_;
     std::unique_ptr<scene::SceneWorld> sceneWorld_;
 };
-
-// ---- Apply writes after_; Revert restores before_ --------------------------
 
 TEST_F(SetTransformCommandTest, ApplyWritesAfterTransform) {
     auto entity = CreateEntity();
@@ -77,7 +72,7 @@ TEST_F(SetTransformCommandTest, ApplyWritesAfterTransform) {
 
     scene::Transform after;
     after.position = {5.0F, 3.0F, 1.0F};
-    after.scale    = {2.0F, 2.0F, 2.0F};
+    after.scale = {2.0F, 2.0F, 2.0F};
 
     SetTransformCommand cmd(sceneId, before, after);
     auto ctx = MakeCtx();
@@ -118,8 +113,6 @@ TEST_F(SetTransformCommandTest, RevertRestoresBeforeTransform) {
     EXPECT_FLOAT_EQ(transform->position.z, 3.0F);
 }
 
-// ---- Label ------------------------------------------------------------------
-
 TEST_F(SetTransformCommandTest, LabelIsNonEmpty) {
     auto entity = CreateEntity();
     auto sceneId = GetSceneId(entity);
@@ -127,8 +120,6 @@ TEST_F(SetTransformCommandTest, LabelIsNonEmpty) {
     SetTransformCommand cmd(sceneId, {}, {});
     EXPECT_FALSE(cmd.Label().empty());
 }
-
-// ---- Context type mismatch → Err -------------------------------------------
 
 TEST_F(SetTransformCommandTest, NonSceneContextReturnsErr) {
     auto entity = CreateEntity();
@@ -146,7 +137,17 @@ TEST_F(SetTransformCommandTest, NonSceneContextReturnsErr) {
     EXPECT_EQ(revertResult.GetError(), ErrorCode::ComponentTypeMismatch);
 }
 
-// ---- Entity not found → Err ------------------------------------------------
+TEST_F(SetTransformCommandTest, SceneTypedWrongContextReturnsErr) {
+    auto entity = CreateEntity();
+    auto sceneId = GetSceneId(entity);
+
+    SetTransformCommand cmd(sceneId, {}, {});
+    SceneTypedWrongCommandContext wrongCtx;
+
+    auto applyResult = cmd.Apply(wrongCtx);
+    EXPECT_TRUE(applyResult.IsErr());
+    EXPECT_EQ(applyResult.GetError(), ErrorCode::ComponentTypeMismatch);
+}
 
 TEST_F(SetTransformCommandTest, EntityNotFoundReturnsErr) {
     // Create a SceneEntityId that no entity in the world maps to.
@@ -159,8 +160,6 @@ TEST_F(SetTransformCommandTest, EntityNotFoundReturnsErr) {
     EXPECT_TRUE(applyResult.IsErr());
     EXPECT_EQ(applyResult.GetError(), ErrorCode::EntityNotFound);
 }
-
-// ---- SceneEntityId addressing (round-trip via FindBySceneId) ---------------
 
 TEST_F(SetTransformCommandTest, AddressingBySceneEntityId) {
     // Create two entities; ensure the command operates on the correct one.

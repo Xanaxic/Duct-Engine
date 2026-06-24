@@ -1,5 +1,5 @@
-# duct_test_editor_tools — unit tests for PR 9 (P4 matrix helpers,
-# SetTransformCommand, EditorTransaction, compile-boundary).
+# duct_test_editor_tools — unit tests for editor tool contracts,
+# SetTransformCommand, EditorTransaction, and compile boundaries.
 
 duct_add_gtest(duct_test_transform_utils
     SOURCES test_transform_utils.cpp
@@ -30,6 +30,23 @@ duct_add_gtest(duct_test_editor_transaction
         duct_camera
         duct_editor_framework
         duct_editor_documents
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_editor_tool_manager
+    SOURCES test_editor_tool_manager.cpp
+    LIBS
+        duct_core
+        duct_editor_framework
+        duct_editor_tools
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_gizmo_matrix_adapter
+    SOURCES test_gizmo_matrix_adapter.cpp
+    LIBS
+        duct_core
+        duct_editor_widgets
     LABELS unit
 )
 

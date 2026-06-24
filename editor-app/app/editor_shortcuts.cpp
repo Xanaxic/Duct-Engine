@@ -26,6 +26,12 @@ enum : std::uint16_t {
            HasCtrlModifier(event.data.key.mods);
 }
 
+[[nodiscard]] auto IsSaveShortcut(const platform::Event& event) noexcept -> bool {
+    return event.type == platform::EventType::KeyDown &&
+           static_cast<platform::KeyCode>(event.data.key.key) == platform::KeyCode::S &&
+           HasCtrlModifier(event.data.key.mods);
+}
+
 [[nodiscard]] auto IsRedoShortcut(const platform::Event& event) noexcept -> bool {
     return event.type == platform::EventType::KeyDown &&
            static_cast<platform::KeyCode>(event.data.key.key) == platform::KeyCode::Y &&
@@ -34,8 +40,8 @@ enum : std::uint16_t {
 
 } // namespace
 
-auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboard, bool canUndo,
-                           bool canRedo) noexcept -> EditorShortcutDecision {
+auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboard, bool canSave,
+                           bool canUndo, bool canRedo) noexcept -> EditorShortcutDecision {
     using ET = platform::EventType;
     using ER = app::EventRouteResult;
 
@@ -51,6 +57,12 @@ auto ResolveEditorShortcut(const platform::Event& event, bool wantCaptureKeyboar
         return {};
     }
 
+    if (IsSaveShortcut(event)) {
+        if (event.data.key.repeat || !canSave) {
+            return EditorShortcutDecision{.route = ER::Consumed};
+        }
+        return EditorShortcutDecision{.route = ER::Consumed, .action = EditorShortcutAction::Save};
+    }
     if (IsUndoShortcut(event)) {
         if (event.data.key.repeat || !canUndo) {
             return EditorShortcutDecision{.route = ER::Consumed};

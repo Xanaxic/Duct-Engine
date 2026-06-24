@@ -1,7 +1,5 @@
 #pragma once
 
-// ViewportNavigationTool (PR 8, E6.6) — RMB fly camera for the editor viewport.
-//
 // Behaviour:
 //   RMB down inside Viewport     → enter navigation mode
 //   RMB drag                     → mouse dx → yaw, mouse dy → pitch
@@ -28,23 +26,21 @@
 #include <span>
 
 namespace duct::editor_framework {
-struct EditorActionState;
-} // namespace duct::editor_framework
 
-namespace duct::editor {
+struct EditorActionState;
 
 /// Pre-resolved action IDs for viewport navigation.
 /// Fill these once at startup via EditorActionRegistry::Find.
 struct ViewportNavIds {
-    editor_framework::EditorActionId navigate{};
-    editor_framework::EditorActionId moveForward{};
-    editor_framework::EditorActionId moveBackward{};
-    editor_framework::EditorActionId moveLeft{};
-    editor_framework::EditorActionId moveRight{};
-    editor_framework::EditorActionId moveUp{};
-    editor_framework::EditorActionId moveDown{};
-    editor_framework::EditorActionId speedBoost{};
-    editor_framework::EditorActionId adjustSpeed{};
+    EditorActionId navigate{};
+    EditorActionId moveForward{};
+    EditorActionId moveBackward{};
+    EditorActionId moveLeft{};
+    EditorActionId moveRight{};
+    EditorActionId moveUp{};
+    EditorActionId moveDown{};
+    EditorActionId speedBoost{};
+    EditorActionId adjustSpeed{};
 };
 
 /// Per-frame navigation descriptor.
@@ -52,7 +48,7 @@ struct ViewportNavFrameDesc {
     /// Pre-resolved action IDs (from ResolveViewportNavIds).
     const ViewportNavIds* ids = nullptr;
     /// Resolved action states from EditorInputSystem::ResolveFrame().
-    std::span<const editor_framework::EditorActionState> actionStates;
+    std::span<const EditorActionState> actionStates;
     /// Raw mouse delta in screen pixels (from platform::Input::GetMouseDelta).
     float mouseDeltaX = 0.0F;
     float mouseDeltaY = 0.0F;
@@ -65,7 +61,7 @@ struct ViewportNavFrameDesc {
 /// Lifetime: one instance per editor session.
 /// Thread safety: main-thread only.
 class ViewportNavigationTool {
-public:
+  public:
     ViewportNavigationTool() = default;
     ~ViewportNavigationTool() = default;
 
@@ -76,9 +72,8 @@ public:
 
     /// Apply one frame of navigation input.
     /// Mutates camera and tuning in-place. Safe to call every frame.
-    void Tick(const ViewportNavFrameDesc& desc,
-              EditorViewportCameraState& camera,
-              EditorViewportCameraTuning& tuning) noexcept;
+    void Tick(const ViewportNavFrameDesc& desc, duct::editor::EditorViewportCameraState& camera,
+              duct::editor::EditorViewportCameraTuning& tuning) noexcept;
 
     /// True when moveSpeed was adjusted this frame (wheel input).
     /// Caller should persist tuning via SaveEditorSettingsAtomic.
@@ -90,14 +85,14 @@ public:
     /// Reset navigation state (e.g. on focus loss).
     void Reset() noexcept;
 
-private:
-    bool navigating_  = false;
-    bool speedDirty_  = false;
+  private:
+    bool navigating_ = false;
+    bool speedDirty_ = false;
 };
 
 /// Resolve ViewportNavIds from a registry.
-/// Missing action names return an invalid (zero) EditorActionId.
-[[nodiscard]] auto ResolveViewportNavIds(const editor_framework::EditorActionRegistry& registry)
-    -> ViewportNavIds;
+/// Missing action names return Err so startup cannot silently disable navigation.
+[[nodiscard]] auto ResolveViewportNavIds(const EditorActionRegistry& registry)
+    -> Result<ViewportNavIds>;
 
-} // namespace duct::editor
+} // namespace duct::editor_framework

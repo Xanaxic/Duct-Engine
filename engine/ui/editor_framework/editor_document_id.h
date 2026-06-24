@@ -21,15 +21,14 @@ namespace duct::editor_framework {
 ///
 ///   (B) Persistent, path-only:
 ///       asset null, projectRelativeSourcePath non-empty.
-///       Used when the file is on disk but not yet in the asset database
-///       (E6 default scene form).
+///       Used when the file is on disk but not yet in the asset database.
 ///
 ///   (C) Transient:
 ///       asset null, projectRelativeSourcePath empty, transientHandle != 0.
 ///       Used for an unsaved new document.
 ///
-///   Forbidden: asset non-null AND projectRelativeSourcePath non-empty
-///   (ambiguous identity). Validate() returns Err in that case.
+///   Forbidden: zero populated identity fields, or more than one populated
+///   identity field. Validate() returns Err in those cases.
 ///
 /// Equality rules (canonical restore key):
 ///   - Persistent (A): key = (type, asset)
@@ -41,8 +40,8 @@ struct EditorDocumentId {
     EditorDocumentType type = EditorDocumentType::Scene;
 
     core::AssetId asset = core::AssetId::Null();
-    std::string projectRelativeSourcePath;  // "Scenes/Main.ductscene" — no absolute, no ".."
-    std::uint64_t transientHandle = 0;      // Non-zero only for transient documents
+    std::string projectRelativeSourcePath; // "Scenes/Main.ductscene" — no absolute, no ".."
+    std::uint64_t transientHandle = 0;     // Non-zero only for transient documents
 
     // -------------------------------------------------------------------------
     // State queries
@@ -56,9 +55,7 @@ struct EditorDocumentId {
         return !IsPersistent() && transientHandle != 0;
     }
 
-    [[nodiscard]] auto IsValid() const noexcept -> bool {
-        return IsPersistent() || IsTransient();
-    }
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return IsPersistent() || IsTransient(); }
 
     // -------------------------------------------------------------------------
     // Factory helpers
@@ -75,13 +72,12 @@ struct EditorDocumentId {
     /// no ".." segments). Use ValidateRelativePath() to check before calling.
     [[nodiscard]] static auto FromRelativePath(EditorDocumentType docType, std::string path)
         -> EditorDocumentId {
-        return EditorDocumentId{
-            .type = docType, .projectRelativeSourcePath = std::move(path)};
+        return EditorDocumentId{.type = docType, .projectRelativeSourcePath = std::move(path)};
     }
 
     /// Create a transient document identity (form C).
-    [[nodiscard]] static auto FromTransient(EditorDocumentType docType,
-                                             std::uint64_t handle) -> EditorDocumentId {
+    [[nodiscard]] static auto FromTransient(EditorDocumentType docType, std::uint64_t handle)
+        -> EditorDocumentId {
         return EditorDocumentId{.type = docType, .transientHandle = handle};
     }
 
@@ -89,19 +85,28 @@ struct EditorDocumentId {
     // Validation
     // -------------------------------------------------------------------------
 
-    /// Validate the exactly-one-persistent invariant.
+    /// Validate the exactly-one identity invariant.
     /// Returns Err if:
-    ///   - asset non-null AND projectRelativeSourcePath non-empty (ambiguous)
+    ///   - none of asset/projectRelativeSourcePath/transientHandle is populated
+    ///   - more than one identity field is populated
     ///   - projectRelativeSourcePath contains ".." segments
     ///   - projectRelativeSourcePath is an absolute or root-relative path
     [[nodiscard]] auto Validate() const -> Result<void> {
-        if (!asset.IsNull() && !projectRelativeSourcePath.empty()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "EditorDocumentId: asset and projectRelativeSourcePath both set (ambiguous "
-                "identity)");
+        const bool hasAsset = !asset.IsNull();
+        const bool hasPath = !projectRelativeSourcePath.empty();
+        const bool hasTransient = transientHandle != 0;
+        const int populatedCount =
+            static_cast<int>(hasAsset) + static_cast<int>(hasPath) + static_cast<int>(hasTransient);
+
+        if (populatedCount == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorDocumentId: identity must not be empty");
         }
-        if (!projectRelativeSourcePath.empty()) {
+        if (populatedCount > 1) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorDocumentId: exactly one identity field must be set");
+        }
+        if (hasPath) {
             if (auto err = ValidateRelativePath(projectRelativeSourcePath); err.IsErr()) {
                 return err;
             }
@@ -136,11 +141,9 @@ struct EditorDocumentId {
         while ((pos = path.find(kDotDot, pos)) != std::string::npos) {
             const bool atStart = (pos == 0);
             const bool atEnd = (pos + 2 == path.size());
-            const bool prevSep =
-                (pos > 0 && (path[pos - 1] == '/' || path[pos - 1] == '\\'));
+            const bool prevSep = (pos > 0 && (path[pos - 1] == '/' || path[pos - 1] == '\\'));
             const bool nextSep =
-                (pos + 2 < path.size() &&
-                 (path[pos + 2] == '/' || path[pos + 2] == '\\'));
+                (pos + 2 < path.size() && (path[pos + 2] == '/' || path[pos + 2] == '\\'));
             if ((atStart || prevSep) && (atEnd || nextSep)) {
                 return Result<void>::Err(
                     ErrorCode::InvalidPath,

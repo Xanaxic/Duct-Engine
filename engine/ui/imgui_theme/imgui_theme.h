@@ -16,11 +16,10 @@
 //   testable.
 //
 // Theme runtime ownership:
-//   EditorThemeRuntimeStore owns the current runtime tokens. PR 4 EditorHost
-//   owns one instance; PR 8 grid / PR 9 gizmo read it through a borrowed
-//   pointer. ApplyThemeToImGuiStyle only writes ImGuiStyle; store.Apply only
-//   writes the store. The two steps are deliberately separate so callers
-//   control apply+store ordering (see spec §4).
+//   EditorThemeRuntimeStore owns the current runtime tokens. EditorHost owns
+//   one instance; editor runtime code reads it through borrowed pointers.
+//   ApplyThemeToImGuiStyle only writes ImGuiStyle; store.Apply only writes the
+//   store. The two steps are deliberately separate so callers control ordering.
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec4.h"
@@ -135,12 +134,9 @@ class EditorThemeRuntimeStore {
 
 // ---- Service accessors (read from store; for runtime code: grid/gizmo/panel) ----
 
-/// Read a color from the store. Returns a zero vector if the store is empty
-/// (Current()==nullptr) — this is a read-only diagnostic path, not a mutation,
-/// so it does not raise an Err. Callers that require a valid theme should check
-/// store.Current() first.
-[[nodiscard]] auto Color(const EditorThemeRuntimeStore& store, EditorColorRole role)
-    -> duct::math::float4;
-[[nodiscard]] auto Spacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role) -> float;
+[[nodiscard]] auto TryColor(const EditorThemeRuntimeStore& store, EditorColorRole role)
+    -> Result<duct::math::float4>;
+[[nodiscard]] auto TrySpacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role)
+    -> Result<float>;
 
 } // namespace duct::imgui_theme

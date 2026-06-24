@@ -23,7 +23,7 @@ constexpr std::uint16_t kCtrl = 0x0040;
 
 TEST(EditorShortcuts, WantCaptureKeyboardConsumesWithoutAction) {
     const auto decision = duct::editor::ResolveEditorShortcut(
-        MakeKeyDown(duct::platform::KeyCode::Z), true, true, false);
+        MakeKeyDown(duct::platform::KeyCode::Z), true, true, true, false);
 
     EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
@@ -31,7 +31,7 @@ TEST(EditorShortcuts, WantCaptureKeyboardConsumesWithoutAction) {
 
 TEST(EditorShortcuts, RepeatUndoIsConsumedWithoutDrainingStack) {
     const auto decision = duct::editor::ResolveEditorShortcut(
-        MakeKeyDown(duct::platform::KeyCode::Z, true), false, true, false);
+        MakeKeyDown(duct::platform::KeyCode::Z, true), false, true, true, false);
 
     EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
@@ -39,7 +39,7 @@ TEST(EditorShortcuts, RepeatUndoIsConsumedWithoutDrainingStack) {
 
 TEST(EditorShortcuts, CtrlZRequestsUndoWhenAvailable) {
     const auto decision = duct::editor::ResolveEditorShortcut(
-        MakeKeyDown(duct::platform::KeyCode::Z), false, true, false);
+        MakeKeyDown(duct::platform::KeyCode::Z), false, true, true, false);
 
     EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::Undo);
@@ -47,7 +47,7 @@ TEST(EditorShortcuts, CtrlZRequestsUndoWhenAvailable) {
 
 TEST(EditorShortcuts, CtrlZWithEmptyUndoStillConsumes) {
     const auto decision = duct::editor::ResolveEditorShortcut(
-        MakeKeyDown(duct::platform::KeyCode::Z), false, false, false);
+        MakeKeyDown(duct::platform::KeyCode::Z), false, true, false, false);
 
     EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
@@ -55,15 +55,31 @@ TEST(EditorShortcuts, CtrlZWithEmptyUndoStillConsumes) {
 
 TEST(EditorShortcuts, CtrlYRequestsRedoWhenAvailable) {
     const auto decision = duct::editor::ResolveEditorShortcut(
-        MakeKeyDown(duct::platform::KeyCode::Y), false, false, true);
+        MakeKeyDown(duct::platform::KeyCode::Y), false, true, false, true);
 
     EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::Redo);
 }
 
+TEST(EditorShortcuts, CtrlSRequestsSaveWhenAvailable) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakeKeyDown(duct::platform::KeyCode::S), false, true, false, false);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::Save);
+}
+
+TEST(EditorShortcuts, CtrlSWithoutSaveTargetStillConsumes) {
+    const auto decision = duct::editor::ResolveEditorShortcut(
+        MakeKeyDown(duct::platform::KeyCode::S), false, false, false, false);
+
+    EXPECT_EQ(decision.route, duct::app::EventRouteResult::Consumed);
+    EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
+}
+
 TEST(EditorShortcuts, NonShortcutKeyboardEventPassesThrough) {
     const auto decision = duct::editor::ResolveEditorShortcut(
-        MakeKeyDown(duct::platform::KeyCode::A), false, true, true);
+        MakeKeyDown(duct::platform::KeyCode::A), false, true, true, true);
 
     EXPECT_EQ(decision.route, duct::app::EventRouteResult::PassThrough);
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);
@@ -73,7 +89,7 @@ TEST(EditorShortcuts, SystemEventPassesThrough) {
     duct::platform::Event event;
     event.type = duct::platform::EventType::WindowFramebufferResize;
 
-    const auto decision = duct::editor::ResolveEditorShortcut(event, false, true, true);
+    const auto decision = duct::editor::ResolveEditorShortcut(event, false, true, true, true);
 
     EXPECT_EQ(decision.route, duct::app::EventRouteResult::PassThrough);
     EXPECT_EQ(decision.action, duct::editor::EditorShortcutAction::None);

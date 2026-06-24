@@ -13,6 +13,7 @@
 namespace duct::editor_framework {
 struct EditorActionState;
 struct EditContext;
+class IEditorDocument;
 class EditorTransaction;
 } // namespace duct::editor_framework
 
@@ -34,6 +35,8 @@ struct EditorToolFrameDesc {
     editor_framework::EditContext* editContext = nullptr;
     /// Active transaction owned by EditorToolManager.
     editor_framework::EditorTransaction* transaction = nullptr;
+    /// Active document that owns the command stack used by transaction commits.
+    editor_framework::IEditorDocument* activeDocument = nullptr;
     /// Viewport rectangle in screen space (for gizmo placement).
     const editor_widgets::EditorViewportRect* viewportRect = nullptr;
     /// Camera view matrix (column-major float4x4 raw pointer — 16 floats).
@@ -47,7 +50,7 @@ struct EditorToolFrameDesc {
 };
 
 class IEditorTool {
-public:
+  public:
     virtual ~IEditorTool() = default;
 
     /// Called each frame while this tool is active.

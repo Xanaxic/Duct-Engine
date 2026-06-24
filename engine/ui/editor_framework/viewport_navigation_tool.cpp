@@ -7,13 +7,13 @@
 #include "engine/core/math/vec3.h"
 #include "engine/ui/editor_framework/editor_input_system.h"
 
-namespace duct::editor {
+namespace duct::editor_framework {
 
 namespace {
 
 // Find an axis delta in the resolved state list (0 if absent).
-[[nodiscard]] float FindAxisValue(std::span<const editor_framework::EditorActionState> states,
-                                  editor_framework::EditorActionId id) noexcept {
+[[nodiscard]] float FindAxisValue(std::span<const EditorActionState> states,
+                                  EditorActionId id) noexcept {
     if (!id.IsValid()) {
         return 0.0F;
     }
@@ -26,8 +26,7 @@ namespace {
 }
 
 // True if the action is currently held (Continuous) or just pressed (Trigger).
-[[nodiscard]] bool IsHeld(std::span<const editor_framework::EditorActionState> states,
-                          editor_framework::EditorActionId id) noexcept {
+[[nodiscard]] bool IsHeld(std::span<const EditorActionState> states, EditorActionId id) noexcept {
     if (!id.IsValid()) {
         return false;
     }
@@ -40,8 +39,8 @@ namespace {
 }
 
 // True if a Continuous action was just released this frame.
-[[nodiscard]] bool IsReleased(std::span<const editor_framework::EditorActionState> states,
-                              editor_framework::EditorActionId id) noexcept {
+[[nodiscard]] bool IsReleased(std::span<const EditorActionState> states,
+                              EditorActionId id) noexcept {
     if (!id.IsValid()) {
         return false;
     }
@@ -61,8 +60,8 @@ void ViewportNavigationTool::Reset() noexcept {
 }
 
 void ViewportNavigationTool::Tick(const ViewportNavFrameDesc& desc,
-                                  EditorViewportCameraState& camera,
-                                  EditorViewportCameraTuning& tuning) noexcept {
+                                  duct::editor::EditorViewportCameraState& camera,
+                                  duct::editor::EditorViewportCameraTuning& tuning) noexcept {
     speedDirty_ = false;
 
     if (desc.ids == nullptr) {
@@ -139,35 +138,66 @@ void ViewportNavigationTool::Tick(const ViewportNavFrameDesc& desc,
     }
 
     // ---- Clamp camera state after mutation ---------------------------------
-    ClampCameraState(camera);
+    duct::editor::ClampCameraState(camera);
 }
 
 // ---------------------------------------------------------------------------
 // ResolveViewportNavIds
 // ---------------------------------------------------------------------------
-auto ResolveViewportNavIds(const editor_framework::EditorActionRegistry& registry)
-    -> ViewportNavIds {
+auto ResolveViewportNavIds(const EditorActionRegistry& registry) -> Result<ViewportNavIds> {
     ViewportNavIds ids{};
 
-    const auto tryFind = [&](const char* name) -> editor_framework::EditorActionId {
+    const auto tryFind = [&](const char* name) -> Result<EditorActionId> {
         auto res = registry.Find(name);
         if (res.IsErr()) {
-            return {};
+            return Result<EditorActionId>::Err(res.GetError(), "ResolveViewportNavIds: " +
+                                                                   std::string(res.GetMessage()));
         }
-        return res.Unwrap();
+        return Result<EditorActionId>::Ok(res.Unwrap());
     };
 
-    ids.navigate = tryFind("duct.action.viewport.navigate");
-    ids.moveForward = tryFind("duct.action.viewport.move_forward");
-    ids.moveBackward = tryFind("duct.action.viewport.move_backward");
-    ids.moveLeft = tryFind("duct.action.viewport.move_left");
-    ids.moveRight = tryFind("duct.action.viewport.move_right");
-    ids.moveUp = tryFind("duct.action.viewport.move_up");
-    ids.moveDown = tryFind("duct.action.viewport.move_down");
-    ids.speedBoost = tryFind("duct.action.viewport.speed_boost");
-    ids.adjustSpeed = tryFind("duct.action.viewport.adjust_speed");
+    auto assign = [&](EditorActionId& slot, const char* name) -> Result<void> {
+        auto found = tryFind(name);
+        if (found.IsErr()) {
+            return Result<void>::Err(found.GetError(), std::string(found.GetMessage()));
+        }
+        slot = found.Unwrap();
+        return Result<void>::Ok();
+    };
 
-    return ids;
+    const auto liftError = [](const Result<void>& result) -> Result<ViewportNavIds> {
+        return Result<ViewportNavIds>::Err(result.GetError(), std::string(result.GetMessage()));
+    };
+
+    if (auto r = assign(ids.navigate, "duct.action.viewport.navigate"); r.IsErr()) {
+        return liftError(r);
+    }
+    if (auto r = assign(ids.moveForward, "duct.action.viewport.move_forward"); r.IsErr()) {
+        return liftError(r);
+    }
+    if (auto r = assign(ids.moveBackward, "duct.action.viewport.move_backward"); r.IsErr()) {
+        return liftError(r);
+    }
+    if (auto r = assign(ids.moveLeft, "duct.action.viewport.move_left"); r.IsErr()) {
+        return liftError(r);
+    }
+    if (auto r = assign(ids.moveRight, "duct.action.viewport.move_right"); r.IsErr()) {
+        return liftError(r);
+    }
+    if (auto r = assign(ids.moveUp, "duct.action.viewport.move_up"); r.IsErr()) {
+        return liftError(r);
+    }
+    if (auto r = assign(ids.moveDown, "duct.action.viewport.move_down"); r.IsErr()) {
+        return liftError(r);
+    }
+    if (auto r = assign(ids.speedBoost, "duct.action.viewport.speed_boost"); r.IsErr()) {
+        return liftError(r);
+    }
+    if (auto r = assign(ids.adjustSpeed, "duct.action.viewport.adjust_speed"); r.IsErr()) {
+        return liftError(r);
+    }
+
+    return Result<ViewportNavIds>::Ok(ids);
 }
 
-} // namespace duct::editor
+} // namespace duct::editor_framework

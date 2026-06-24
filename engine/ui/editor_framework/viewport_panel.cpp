@@ -21,6 +21,9 @@ auto ViewportPanel::Draw(EditorTextureId viewportTexture, const OverlayDrawFn& o
     }
 
     // Default to no content this frame; updated below when the window is visible.
+    contentWidth_ = 0;
+    contentHeight_ = 0;
+    contentRect_ = {};
     mouseInside_ = false;
 
     if (ImGui::Begin("Viewport")) {
@@ -35,6 +38,12 @@ auto ViewportPanel::Draw(EditorTextureId viewportTexture, const OverlayDrawFn& o
 
         if (width > 0 && height > 0) {
             const ImVec2 imageTopLeft = ImGui::GetCursorScreenPos();
+            contentRect_ = editor_widgets::EditorViewportRect{
+                .x = imageTopLeft.x,
+                .y = imageTopLeft.y,
+                .width = static_cast<float>(width),
+                .height = static_cast<float>(height),
+            };
             ImGui::Image(static_cast<ImTextureID>(viewportTexture.Raw()),
                          ImVec2{static_cast<float>(width), static_cast<float>(height)});
             mouseInside_ = ImGui::IsItemHovered();

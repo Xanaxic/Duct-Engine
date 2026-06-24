@@ -1,12 +1,12 @@
 // Tests for EditorDocumentId identity invariant (§3.0)
 // and EditorDocumentRegistry register/find/active.
 
+#include "engine/ui/editor_framework/editor_command_context.h"
+#include "engine/ui/editor_framework/editor_command_stack.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_document_id.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_document_types.h"
-#include "engine/ui/editor_framework/editor_command_context.h"
-#include "engine/ui/editor_framework/editor_command_stack.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/asset_id.h"
@@ -26,15 +26,14 @@ using namespace duct::editor_framework;
 // ---------------------------------------------------------------------------
 
 class MockDocument final : public IEditorDocument {
-public:
+  public:
     explicit MockDocument(EditorDocumentId id, bool requiresSave = false)
         : id_(std::move(id)), dirty_(requiresSave) {}
 
     auto Id() const noexcept -> EditorDocumentId override { return id_; }
     auto Type() const noexcept -> EditorDocumentType override { return id_.type; }
     auto DisplayName() const noexcept -> std::string_view override { return "Mock"; }
-    auto SourcePath() const noexcept
-        -> std::optional<std::filesystem::path> override {
+    auto SourcePath() const noexcept -> std::optional<std::filesystem::path> override {
         return std::nullopt;
     }
     auto Save() -> duct::Result<void> override {
@@ -45,9 +44,9 @@ public:
     auto CommandStack() noexcept -> EditorCommandStack& override { return stack_; }
     auto CommandContext() noexcept -> IEditorCommandContext& override { return ctx_; }
 
-private:
+  private:
     class NullContext final : public IEditorCommandContext {
-    public:
+      public:
         auto DocumentType() const noexcept -> EditorDocumentType override {
             return EditorDocumentType::Scene;
         }
@@ -64,7 +63,8 @@ private:
 // ---------------------------------------------------------------------------
 
 TEST(EditorDocumentId, PersistentPathFormIsValid) {
-    auto id = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Main.ductscene");
+    auto id =
+        EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Main.ductscene");
     EXPECT_TRUE(id.IsPersistent());
     EXPECT_FALSE(id.IsTransient());
     EXPECT_TRUE(id.IsValid());
@@ -86,6 +86,26 @@ TEST(EditorDocumentId, TransientFormIsValid) {
     EXPECT_TRUE(id.IsTransient());
     EXPECT_TRUE(id.IsValid());
     EXPECT_TRUE(id.Validate().IsOk());
+}
+
+TEST(EditorDocumentId, EmptyIdentityIsInvalid) {
+    EditorDocumentId id;
+    EXPECT_FALSE(id.IsPersistent());
+    EXPECT_FALSE(id.IsTransient());
+    EXPECT_FALSE(id.IsValid());
+
+    auto result = id.Validate();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(EditorDocumentId, ZeroTransientHandleIsRejected) {
+    auto id = EditorDocumentId::FromTransient(EditorDocumentType::Scene, 0);
+    EXPECT_FALSE(id.IsValid());
+
+    auto result = id.Validate();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorDocumentId, AmbiguousIdentityIsRejected) {
@@ -156,7 +176,8 @@ TEST(EditorDocumentId, DifferentTypesAreNotEqual) {
 
 TEST(EditorDocumentRegistry, RegisterAndFindByIdSucceeds) {
     EditorDocumentRegistry reg;
-    auto id = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Main.ductscene");
+    auto id =
+        EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Main.ductscene");
     auto result = reg.Register(std::make_unique<MockDocument>(id));
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_TRUE(result.Unwrap().IsValid());
@@ -168,7 +189,8 @@ TEST(EditorDocumentRegistry, RegisterAndFindByIdSucceeds) {
 
 TEST(EditorDocumentRegistry, DuplicateIdReturnsErr) {
     EditorDocumentRegistry reg;
-    auto id = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Main.ductscene");
+    auto id =
+        EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Main.ductscene");
     ASSERT_TRUE(reg.Register(std::make_unique<MockDocument>(id)).IsOk());
 
     // Registering again with same id must fail.
@@ -179,14 +201,16 @@ TEST(EditorDocumentRegistry, DuplicateIdReturnsErr) {
 
 TEST(EditorDocumentRegistry, FindUnknownIdReturnsErr) {
     EditorDocumentRegistry reg;
-    auto id = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/NoExist.ductscene");
+    auto id =
+        EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/NoExist.ductscene");
     auto result = reg.Find(id);
     EXPECT_TRUE(result.IsErr());
 }
 
 TEST(EditorDocumentRegistry, GetByHandleReturnsDocument) {
     EditorDocumentRegistry reg;
-    auto id = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Main.ductscene");
+    auto id =
+        EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Main.ductscene");
     auto handle = reg.Register(std::make_unique<MockDocument>(id)).Unwrap();
 
     auto doc = reg.Get(handle);
@@ -210,7 +234,8 @@ TEST(EditorDocumentRegistry, ActiveDocumentStartsInvalid) {
 
 TEST(EditorDocumentRegistry, SetAndGetActiveDocument) {
     EditorDocumentRegistry reg;
-    auto id = EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Active.ductscene");
+    auto id =
+        EditorDocumentId::FromRelativePath(EditorDocumentType::Scene, "Scenes/Active.ductscene");
     auto handle = reg.Register(std::make_unique<MockDocument>(id)).Unwrap();
 
     reg.SetActiveDocument(handle);
@@ -223,6 +248,13 @@ TEST(EditorDocumentRegistry, RegisterNullDocumentReturnsErr) {
     EditorDocumentRegistry reg;
     auto result = reg.Register(nullptr);
     EXPECT_TRUE(result.IsErr());
+}
+
+TEST(EditorDocumentRegistry, RegisterEmptyIdentityReturnsErr) {
+    EditorDocumentRegistry reg;
+    auto result = reg.Register(std::make_unique<MockDocument>(EditorDocumentId{}));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorDocumentRegistry, DifferentDocumentTypesCanHaveSamePath) {

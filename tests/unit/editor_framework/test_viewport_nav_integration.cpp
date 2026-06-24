@@ -1,4 +1,4 @@
-// PR 8 (E6.6) — viewport fly-camera integration.
+// Viewport fly-camera integration tests.
 //
 // Exercises the FULL pipeline EditorHost composes each frame:
 //   RegisterBuiltinActionsAndBindings  (real builtin actions + default chords)
@@ -41,21 +41,20 @@ struct NavHarness {
     EditorActionRegistry actions;
     EditorBindingRegistry bindings;
     EditorInputSystem inputSystem;
-    duct::editor::ViewportNavIds navIds;
-    duct::editor::ViewportNavigationTool tool;
+    duct::editor_framework::ViewportNavIds navIds;
+    duct::editor_framework::ViewportNavigationTool tool;
 
-    NavHarness()
-        : bindings(actions),
-          inputSystem(actions, bindings) {
+    NavHarness() : bindings(actions), inputSystem(actions, bindings) {
         // Real builtin actions + default chords — exactly what the host registers.
         EXPECT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
-        navIds = duct::editor::ResolveViewportNavIds(actions);
+        auto navIdsResult = duct::editor_framework::ResolveViewportNavIds(actions);
+        EXPECT_TRUE(navIdsResult.IsOk()) << navIdsResult.GetMessage();
+        navIds = navIdsResult.Unwrap();
     }
 
     // Run one navigation frame; returns whether moveSpeed changed this frame.
-    void Frame(const platform::Input& input, bool viewportHovered, bool wantsText,
-               float mouseDx, float mouseDy, float dt,
-               duct::editor::EditorViewportCameraState& camera,
+    void Frame(const platform::Input& input, bool viewportHovered, bool wantsText, float mouseDx,
+               float mouseDy, float dt, duct::editor::EditorViewportCameraState& camera,
                duct::editor::EditorViewportCameraTuning& tuning) {
         EditorInputFrameDesc inputDesc{
             .input = input,
@@ -67,7 +66,7 @@ struct NavHarness {
         ASSERT_TRUE(resolved.IsOk()) << resolved.GetMessage();
         statesStorage_ = std::move(resolved).Unwrap();
 
-        duct::editor::ViewportNavFrameDesc navDesc{};
+        duct::editor_framework::ViewportNavFrameDesc navDesc{};
         navDesc.ids = &navIds;
         navDesc.actionStates = statesStorage_;
         navDesc.mouseDeltaX = mouseDx;
@@ -76,7 +75,7 @@ struct NavHarness {
         tool.Tick(navDesc, camera, tuning);
     }
 
-private:
+  private:
     std::vector<EditorActionState> statesStorage_;
 };
 
@@ -116,8 +115,8 @@ TEST(ViewportNavIntegration, RmbForwardMovesCameraAlongForward) {
 
     // RMB held + W down.
     FeedFrame(input, /*rmbDown=*/true, platform::KeyCode::W, /*keyDown=*/true, 0.0F);
-    h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/false, 0.0F, 0.0F, 1.0F / 60.0F,
-            camera, tuning);
+    h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/false, 0.0F, 0.0F, 1.0F / 60.0F, camera,
+            tuning);
 
     EXPECT_TRUE(h.tool.IsNavigating());
     // Default yaw/pitch = 0 → forward is -Z, so position.z decreases.
@@ -134,8 +133,8 @@ TEST(ViewportNavIntegration, NotHoveredBlocksMovement) {
     const auto start = camera.position;
 
     FeedFrame(input, /*rmbDown=*/true, platform::KeyCode::W, /*keyDown=*/true, 0.0F);
-    h.Frame(input, /*viewportHovered=*/false, /*wantsText=*/false, 0.0F, 0.0F, 1.0F / 60.0F,
-            camera, tuning);
+    h.Frame(input, /*viewportHovered=*/false, /*wantsText=*/false, 0.0F, 0.0F, 1.0F / 60.0F, camera,
+            tuning);
 
     EXPECT_FLOAT_EQ(camera.position.x, start.x);
     EXPECT_FLOAT_EQ(camera.position.y, start.y);
@@ -152,8 +151,8 @@ TEST(ViewportNavIntegration, TextCaptureSuppressesMovement) {
     const auto start = camera.position;
 
     FeedFrame(input, /*rmbDown=*/true, platform::KeyCode::W, /*keyDown=*/true, 0.0F);
-    h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/true, 0.0F, 0.0F, 1.0F / 60.0F,
-            camera, tuning);
+    h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/true, 0.0F, 0.0F, 1.0F / 60.0F, camera,
+            tuning);
 
     EXPECT_FLOAT_EQ(camera.position.z, start.z);
 }
@@ -168,8 +167,8 @@ TEST(ViewportNavIntegration, RmbWheelUpGeometricSpeedAdjustDirties) {
     const float startSpeed = tuning.moveSpeed;
 
     FeedFrame(input, /*rmbDown=*/true, platform::KeyCode::W, /*keyDown=*/false, /*wheelDy=*/1.0F);
-    h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/false, 0.0F, 0.0F, 1.0F / 60.0F,
-            camera, tuning);
+    h.Frame(input, /*viewportHovered=*/true, /*wantsText=*/false, 0.0F, 0.0F, 1.0F / 60.0F, camera,
+            tuning);
 
     EXPECT_TRUE(h.tool.IsSpeedDirty());
     EXPECT_GT(tuning.moveSpeed, startSpeed);

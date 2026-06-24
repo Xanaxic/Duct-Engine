@@ -29,6 +29,8 @@ using duct::imgui_theme::MakeDuctIndustrialGraphiteSource;
 using duct::imgui_theme::MakeThemeSource;
 using duct::imgui_theme::ResolveThemeTokens;
 using duct::imgui_theme::Spacing;
+using duct::imgui_theme::TryColor;
+using duct::imgui_theme::TrySpacing;
 
 /// Font resolver that succeeds for every non-empty family and returns a
 /// sentinel ImFont* (the address of a local counter, unique per call). Used
@@ -37,8 +39,8 @@ class StubFontResolver final : public IEditorFontResolver {
   public:
     auto ResolveFont(const EditorFontSpec& spec) -> duct::Result<EditorFontBinding> override {
         if (spec.family.empty()) {
-            return duct::Result<EditorFontBinding>::Err(
-                ErrorCode::InvalidData, "StubFontResolver: empty family");
+            return duct::Result<EditorFontBinding>::Err(ErrorCode::InvalidData,
+                                                        "StubFontResolver: empty family");
         }
         // Return a non-null sentinel derived from a stable local address plus
         // a counter to make each call unique. We never dereference it.
@@ -143,17 +145,21 @@ TEST(MakeDuctIndustrialGraphiteSource, EverySpacingRoleIsPositive) {
     }
 }
 
-TEST(MakeDuctIndustrialGraphiteSource, NonIconFontSpecsHaveFamily) {
+TEST(MakeDuctIndustrialGraphiteSource, NonIconFontSpecsUseBuiltInDefaultFont) {
     const auto t = MakeDuctIndustrialGraphiteSource();
+    const auto& defaultSpec = t.fonts[static_cast<std::size_t>(EditorFontRole::Ui)];
+    EXPECT_EQ(defaultSpec.family, "ImGuiDefault");
+    EXPECT_EQ(defaultSpec.style, "Regular");
+    EXPECT_GT(defaultSpec.sizePx, 0.0F);
+
     for (std::size_t i = 0; i < t.fonts.size(); ++i) {
         const auto role = static_cast<EditorFontRole>(i);
         if (role == EditorFontRole::Icon) {
-            // Icon font is a seam in E6 — family may be empty.
             continue;
         }
-        EXPECT_FALSE(t.fonts[i].family.empty())
-            << "font role " << i << " (non-icon) has empty family";
-        EXPECT_GT(t.fonts[i].sizePx, 0.0F) << "font role " << i << " has non-positive size";
+        EXPECT_EQ(t.fonts[i].family, defaultSpec.family) << "font role " << i;
+        EXPECT_EQ(t.fonts[i].style, defaultSpec.style) << "font role " << i;
+        EXPECT_FLOAT_EQ(t.fonts[i].sizePx, defaultSpec.sizePx) << "font role " << i;
     }
 }
 
@@ -306,19 +312,23 @@ TEST(EditorThemeRuntimeStore, ServiceAccessorReadsFromStore) {
     ASSERT_TRUE(store.Apply(rt.Unwrap()).IsOk());
 
     const auto direct = Color(*store.Current(), EditorColorRole::Accent);
-    const auto viaStore = Color(store, EditorColorRole::Accent);
-    EXPECT_EQ(direct.x, viaStore.x);
-    EXPECT_EQ(direct.y, viaStore.y);
-    EXPECT_EQ(direct.z, viaStore.z);
-    EXPECT_EQ(direct.w, viaStore.w);
+    const auto viaStore = TryColor(store, EditorColorRole::Accent);
+    ASSERT_TRUE(viaStore.IsOk()) << viaStore.GetMessage();
+    EXPECT_EQ(direct.x, viaStore.Unwrap().x);
+    EXPECT_EQ(direct.y, viaStore.Unwrap().y);
+    EXPECT_EQ(direct.z, viaStore.Unwrap().z);
+    EXPECT_EQ(direct.w, viaStore.Unwrap().w);
 }
 
-TEST(EditorThemeRuntimeStore, ServiceAccessorOnEmptyStoreReturnsZero) {
+TEST(EditorThemeRuntimeStore, ServiceAccessorOnEmptyStoreReturnsErr) {
     EditorThemeRuntimeStore store;
-    const auto c = Color(store, EditorColorRole::WindowBg);
-    EXPECT_EQ(c.x, 0.0F);
-    EXPECT_EQ(c.w, 0.0F);
-    EXPECT_EQ(Spacing(store, EditorSpacingRole::ItemSpacing), 0.0F);
+    const auto color = TryColor(store, EditorColorRole::WindowBg);
+    ASSERT_TRUE(color.IsErr());
+    EXPECT_EQ(color.GetError(), ErrorCode::InvalidData);
+
+    const auto spacing = TrySpacing(store, EditorSpacingRole::ItemSpacing);
+    ASSERT_TRUE(spacing.IsErr());
+    EXPECT_EQ(spacing.GetError(), ErrorCode::InvalidData);
 }
 
 // ---- ApplyThemeToImGuiStyle ----
@@ -351,6 +361,5 @@ TEST(ApplyThemeToImGuiStyle, WithContextWritesStyle) {
 
     EXPECT_FLOAT_EQ(style.WindowRounding, rt.Unwrap().rounding);
     EXPECT_FLOAT_EQ(style.DisabledAlpha, rt.Unwrap().disabledAlpha);
-    EXPECT_FLOAT_EQ(style.ItemSpacing.x,
-                    Spacing(rt.Unwrap(), EditorSpacingRole::ItemSpacing));
+    EXPECT_FLOAT_EQ(style.ItemSpacing.x, Spacing(rt.Unwrap(), EditorSpacingRole::ItemSpacing));
 }

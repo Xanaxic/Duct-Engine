@@ -28,6 +28,18 @@ auto EditorToolManager::Register(std::unique_ptr<IEditorTool> tool) -> Result<vo
 auto EditorToolManager::Activate(std::string_view name) -> Result<void> {
     for (std::size_t i = 0; i < tools_.size(); ++i) {
         if (tools_[i].name == name) {
+            if (activeIndex_ == i) {
+                return Result<void>::Ok();
+            }
+            if (transaction_.IsActive()) {
+                auto cancelResult = transaction_.Cancel();
+                if (cancelResult.IsErr()) {
+                    return Result<void>::Err(cancelResult.GetError(),
+                                             "EditorToolManager::Activate: cancel active "
+                                             "transaction failed: " +
+                                                 std::string(cancelResult.GetMessage()));
+                }
+            }
             if (activeIndex_ != std::size_t(-1) && activeIndex_ != i) {
                 tools_[activeIndex_].tool->OnDeactivate();
             }
@@ -35,9 +47,9 @@ auto EditorToolManager::Activate(std::string_view name) -> Result<void> {
             return Result<void>::Ok();
         }
     }
-    return Result<void>::Err(ErrorCode::EntityNotFound,
-                             "EditorToolManager::Activate: tool '" + std::string(name) +
-                                 "' is not registered");
+    return Result<void>::Err(ErrorCode::EntityNotFound, "EditorToolManager::Activate: tool '" +
+                                                            std::string(name) +
+                                                            "' is not registered");
 }
 
 auto EditorToolManager::ActiveToolName() const noexcept -> std::string_view {
@@ -57,15 +69,24 @@ auto EditorToolManager::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         }
 
         std::string_view switchToName{};
-        if (ids.selectTool.IsValid()    && state.action == ids.selectTool)    switchToName = "select";
-        if (ids.translateTool.IsValid() && state.action == ids.translateTool) switchToName = "translate";
-        if (ids.rotateTool.IsValid()    && state.action == ids.rotateTool)    switchToName = "rotate";
-        if (ids.scaleTool.IsValid()     && state.action == ids.scaleTool)     switchToName = "scale";
+        if (ids.selectTool.IsValid() && state.action == ids.selectTool) {
+            switchToName = "select";
+        }
+        if (ids.translateTool.IsValid() && state.action == ids.translateTool) {
+            switchToName = "translate";
+        }
+        if (ids.rotateTool.IsValid() && state.action == ids.rotateTool) {
+            switchToName = "rotate";
+        }
+        if (ids.scaleTool.IsValid() && state.action == ids.scaleTool) {
+            switchToName = "scale";
+        }
 
         if (!switchToName.empty()) {
-            // Best-effort: if a tool by that name isn't registered, silently ignore —
-            // not all hosts register all tools.
-            (void)Activate(switchToName);
+            auto activateResult = Activate(switchToName);
+            if (activateResult.IsErr()) {
+                return activateResult;
+            }
         }
     }
 

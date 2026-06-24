@@ -83,7 +83,7 @@ TEST(InspectorPanel, ReturnsErrWhenReflectedComponentHasNoAccessor) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::ComponentTypeNotFound);
 }
 
-TEST(InspectorPanel, ReturnsErrForStaleSelectedEntity) {
+TEST(InspectorPanel, ClearsStaleSelectedEntity) {
     auto reflectionResult = duct::editor_framework::EditorReflectionContext::Create();
     ASSERT_TRUE(reflectionResult.IsOk()) << reflectionResult.GetMessage();
     auto reflection = std::move(reflectionResult).Unwrap();
@@ -102,8 +102,9 @@ TEST(InspectorPanel, ReturnsErrForStaleSelectedEntity) {
     (void)imgui;
 
     auto result = panel.Draw(editContext, reflection);
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::EntityNotFound);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_FALSE(editContext.selection.HasSelection());
+    EXPECT_TRUE(editContext.selection.selected.empty());
 }
 
 } // namespace

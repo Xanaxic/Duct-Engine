@@ -10,6 +10,8 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -20,6 +22,21 @@ namespace {
 [[nodiscard]] auto SupportsInspectorMergeGesture(core::PropertyType type) noexcept -> bool {
     return type == core::PropertyType::Int32 || type == core::PropertyType::Float32 ||
            type == core::PropertyType::Float3;
+}
+
+void SanitizeSelection(editor_framework::EditorSelection& selection,
+                       const scene::SceneWorld& sceneWorld) {
+    selection.selected.erase(std::remove_if(selection.selected.begin(), selection.selected.end(),
+                                            [&](ecs::EntityHandle entity) {
+                                                return !sceneWorld.GetSceneId(entity).has_value();
+                                            }),
+                             selection.selected.end());
+
+    if (selection.primary.has_value() && !sceneWorld.GetSceneId(*selection.primary).has_value()) {
+        selection.primary = selection.selected.empty()
+                                ? std::optional<ecs::EntityHandle>{}
+                                : std::optional<ecs::EntityHandle>{selection.selected.front()};
+    }
 }
 
 } // namespace
@@ -56,7 +73,8 @@ auto InspectorPanel::Draw(editor_framework::EditContext& context,
                                  "InspectorPanel::Draw: EditContext has no SceneWorld");
     }
     scene::SceneWorld& sceneWorld = *context.sceneWorld;
-    const auto& selection = context.selection;
+    auto& selection = context.selection;
+    SanitizeSelection(selection, sceneWorld);
 
     if (ImGui::Begin("Inspector")) {
         if (!selection.HasSelection()) {

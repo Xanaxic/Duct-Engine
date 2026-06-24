@@ -19,11 +19,10 @@ namespace {
 
 // A preview mutation that writes a scene::Transform to an entity each drag frame.
 class TransformPreviewMutation final : public duct::editor_framework::IEditorPreviewMutation {
-public:
-    TransformPreviewMutation(duct::scene::SceneWorld&         world,
-                             duct::ecs::EntityHandle          entity,
-                             const duct::scene::Transform&    before,
-                             const duct::scene::Transform&    preview)
+  public:
+    TransformPreviewMutation(duct::scene::SceneWorld& world, duct::ecs::EntityHandle entity,
+                             const duct::scene::Transform& before,
+                             const duct::scene::Transform& preview)
         : world_(&world), entity_(entity), before_(before), preview_(preview) {}
 
     [[nodiscard]] auto Apply() -> duct::Result<void> override {
@@ -34,11 +33,11 @@ public:
         return world_->SetTransform(entity_, before_);
     }
 
-private:
-    duct::scene::SceneWorld* world_   = nullptr;
-    duct::ecs::EntityHandle  entity_{};
-    duct::scene::Transform   before_{};
-    duct::scene::Transform   preview_{};
+  private:
+    duct::scene::SceneWorld* world_ = nullptr;
+    duct::ecs::EntityHandle entity_{};
+    duct::scene::Transform before_{};
+    duct::scene::Transform preview_{};
 };
 
 } // namespace
@@ -47,12 +46,10 @@ GizmoToolBase::GizmoToolBase(editor_widgets::EditorGizmoOperation operation)
     : operation_(operation) {}
 
 void GizmoToolBase::OnDeactivate() noexcept {
-    // The caller (EditorToolManager) is responsible for cancelling the shared
-    // transaction before switching tools — the tool itself does not own the transaction.
+    // Transaction ownership lives in EditorToolManager.
 }
 
 auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
-    // ---- Require services ---------------------------------------------------
     if (desc.editContext == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "GizmoToolBase::Tick: editContext is null");
@@ -69,11 +66,9 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "GizmoToolBase::Tick: transaction is null");
     }
-
-    auto& editCtx   = *desc.editContext;
+    auto& editCtx = *desc.editContext;
     auto& selection = editCtx.selection;
 
-    // No selection → nothing to draw; cancel any in-flight transaction.
     if (!selection.HasSelection()) {
         if (desc.transaction->IsActive()) {
             auto cancelResult = desc.transaction->Cancel();
@@ -89,25 +84,27 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
                                  "GizmoToolBase::Tick: editContext.sceneWorld is null");
     }
 
-    duct::scene::SceneWorld& world  = *editCtx.sceneWorld;
-    duct::ecs::EntityHandle  entity = *selection.primary;
+    duct::scene::SceneWorld& world = *editCtx.sceneWorld;
+    duct::ecs::EntityHandle entity = *selection.primary;
 
     if (!world.GetWorld().IsEntityValid(entity)) {
-        return Result<void>::Ok(); // entity was destroyed
+        if (desc.transaction->IsActive()) {
+            return desc.transaction->Cancel();
+        }
+        return Result<void>::Ok();
     }
 
-    // ---- Read local Transform -----------------------------------------------
-    const auto* localTransform =
-        world.GetWorld().TryGetComponent<duct::scene::Transform>(entity);
+    const auto* localTransform = world.GetWorld().TryGetComponent<duct::scene::Transform>(entity);
     if (localTransform == nullptr) {
-        return Result<void>::Ok(); // entity has no transform component
+        if (desc.transaction->IsActive()) {
+            return desc.transaction->Cancel();
+        }
+        return Result<void>::Ok();
     }
 
-    // ---- Read parent LocalToWorld (freshness: ComputeWorldTransforms must have run) ---
     duct::math::float4x4 parentWorld = duct::math::float4x4::Identity();
     {
-        const auto* parentComp =
-            world.GetWorld().TryGetComponent<duct::scene::Parent>(entity);
+        const auto* parentComp = world.GetWorld().TryGetComponent<duct::scene::Parent>(entity);
         if (parentComp != nullptr && !parentComp->entity.IsNull()) {
             const auto* parentLtw =
                 world.GetWorld().TryGetComponent<duct::scene::LocalToWorld>(parentComp->entity);
@@ -117,7 +114,6 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         }
     }
 
-    // ---- Compose world matrix -----------------------------------------------
     auto worldMatResult = duct::scene::ComposeWorldMatrix(*localTransform, parentWorld);
     if (worldMatResult.IsErr()) {
         return Result<void>::Err(worldMatResult.GetError(),
@@ -126,7 +122,6 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
     }
     duct::math::float4x4 worldMatrix = std::move(worldMatResult).Unwrap();
 
-    // ---- Build view/proj matrices from raw float[16] column-major arrays ----
     duct::math::float4x4 viewMat{};
     duct::math::float4x4 projMat{};
     for (int col = 0; col < 4; ++col) {
@@ -136,15 +131,14 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         }
     }
 
-    // ---- Draw gizmo ---------------------------------------------------------
     editor_widgets::EditorGizmoDrawDesc drawDesc;
-    drawDesc.view         = viewMat;
-    drawDesc.projection   = projMat;
+    drawDesc.view = viewMat;
+    drawDesc.projection = projMat;
     drawDesc.objectMatrix = worldMatrix;
-    drawDesc.operation    = operation_;
-    drawDesc.mode         = editor_widgets::EditorGizmoMode::World;
+    drawDesc.operation = operation_;
+    drawDesc.mode = editor_widgets::EditorGizmoMode::World;
     drawDesc.viewportRect = *desc.viewportRect;
-    drawDesc.theme        = desc.theme;
+    drawDesc.theme = desc.theme;
 
     auto gizmoResult = gizmo_.Draw(drawDesc);
     if (gizmoResult.IsErr()) {
@@ -155,27 +149,24 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
 
     const auto& gr = gizmoResult.Unwrap();
 
-    // ---- Handle drag lifecycle ----------------------------------------------
-    //
-    // Protocol (spec §4.3):
-    //   gizmo.started  → snapshot before_, Begin transaction
-    //   gizmo.changed  → Preview mutation each frame
-    //   gizmo.ended    → Decompose after, Commit SetTransformCommand
-    //   (Escape handled by host via EditorTransaction::Cancel)
-    //
-    // NOTE: EditorTransaction::Begin requires IEditorDocument*, which is not
-    // currently in EditorToolFrameDesc. The transaction is pre-begun by the host
-    // if provided, OR we operate in a "direct write + commandstack" mode as a
-    // fallback. The design is correct; an activeDocument field in
-    // EditorToolFrameDesc would wire Begin here (post-E6 cleanup).
-
     if (gr.started) {
-        // Snapshot the before-state at drag start.
+        if (desc.activeDocument == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "GizmoToolBase::Tick: activeDocument is null");
+        }
         before_ = *localTransform;
+        auto beginResult = desc.transaction->Begin(*desc.activeDocument, {"Transform Entity"});
+        if (beginResult.IsErr()) {
+            return beginResult;
+        }
     }
 
     if (gr.changed && gr.active) {
-        // Decompose the gizmo's new world matrix → local TRS (preview).
+        if (!desc.transaction->IsActive()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "GizmoToolBase::Tick: gizmo changed without an active "
+                                     "transaction");
+        }
         auto decomposeResult =
             duct::scene::DecomposeWorldMatrixToLocal(gr.objectMatrix, parentWorld);
         if (decomposeResult.IsErr()) {
@@ -186,26 +177,19 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
         }
         const duct::scene::Transform previewTransform = std::move(decomposeResult).Unwrap();
 
-        if (desc.transaction->IsActive()) {
-            // Managed path: transaction owns the mutation lifecycle.
-            auto previewResult = desc.transaction->Preview(
-                std::make_unique<TransformPreviewMutation>(
-                    world, entity, before_, previewTransform));
-            if (previewResult.IsErr()) {
-                return previewResult;
-            }
-        } else {
-            // Fallback path (transaction not yet bound to a document):
-            // Write directly so the viewport stays live.
-            auto setResult = world.SetTransform(entity, previewTransform);
-            if (setResult.IsErr()) {
-                return setResult;
-            }
+        auto previewResult = desc.transaction->Preview(
+            std::make_unique<TransformPreviewMutation>(world, entity, before_, previewTransform));
+        if (previewResult.IsErr()) {
+            return previewResult;
         }
     }
 
     if (gr.ended) {
-        // Decompose final world matrix → local TRS (after-state).
+        if (!desc.transaction->IsActive()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "GizmoToolBase::Tick: gizmo ended without an active "
+                                     "transaction");
+        }
         auto decomposeResult =
             duct::scene::DecomposeWorldMatrixToLocal(gr.objectMatrix, parentWorld);
         if (decomposeResult.IsErr()) {
@@ -218,25 +202,16 @@ auto GizmoToolBase::Tick(const EditorToolFrameDesc& desc) -> Result<void> {
 
         auto sceneIdOpt = world.GetSceneId(entity);
         if (!sceneIdOpt.has_value()) {
-            // Entity lacks persistent identity — cannot produce an undo command.
-            return Result<void>::Ok();
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "GizmoToolBase::Tick: selected entity has no persistent SceneEntityId");
         }
 
-        if (desc.transaction->IsActive()) {
-            // Commit: Revert preview → Execute SetTransformCommand (one undo entry).
-            auto cmd = std::make_unique<editor_documents::SetTransformCommand>(
-                *sceneIdOpt, before_, afterTransform);
-            auto commitResult = desc.transaction->Commit(std::move(cmd));
-            if (commitResult.IsErr()) {
-                return commitResult;
-            }
-        } else {
-            // Fallback: apply final transform directly.
-            // Command created but cannot Execute without a command context.
-            auto setResult = world.SetTransform(entity, afterTransform);
-            if (setResult.IsErr()) {
-                return setResult;
-            }
+        auto cmd = std::make_unique<editor_documents::SetTransformCommand>(*sceneIdOpt, before_,
+                                                                           afterTransform);
+        auto commitResult = desc.transaction->Commit(std::move(cmd));
+        if (commitResult.IsErr()) {
+            return commitResult;
         }
     }
 
