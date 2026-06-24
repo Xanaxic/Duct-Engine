@@ -151,8 +151,8 @@ editor chrome 用 **SDL3 borderless 窗口 + `SDL_SetWindowHitTest` 回调** 实
 `SDL_CreateWindowWithProperties`), 且 `window.h::GetNativeHandle()` 已返回 `SDL_Window*`。
 
 > **排序修正**: chrome 是 net-new 产品面, **不是** 让编辑器可用的硬化项, 因此**不再是 Batch 0**。
-> 它排在产品面阶段的最后(见 §15)。让编辑器可用的是 §10(把 LayoutManager/PanelRegistry
-> 接进 Host), 那个先做。
+> 它排在产品面阶段的最后(见 §15)。让编辑器可用的是 §10(Panel Registry + LayoutManager
+> 接进 Host)= §15.0 的 **A1**, 那个先做。
 
 ### 5.1 平台无关窗口装饰合同
 
