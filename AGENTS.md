@@ -7,6 +7,7 @@
 > For the **current codebase reality** (what actually exists vs doc-only), read
 > `docs/architecture/CODEBASE_REALITY.md`. Do not trust phase/feature claims in prose as
 > implemented contract.
+> You have to read `CLAUDE.md` first.
 
 ## Project Overview
 
@@ -21,10 +22,17 @@ real-vs-planned split.
 Before writing any code in this repo, read in order:
 1. This file (`AGENTS.md`) — short mandatory order + non-negotiable rules
 2. `docs/architecture/CODEBASE_REALITY.md` — what is real vs doc-only (kills the planned-as-implemented trap)
-3. Relevant module doc(s) under `docs/architecture/` — template: 职责 → 依赖 → 模块划分 → 接口 → 设计决策
-4. `docs/engineering/agent-coding-guidelines.md` — universal coding rules
-5. `docs/engineering/project-coding-overrides.md` — project-specific overrides (if non-empty)
-6. `docs/README.md` — 文档分类规范(新建 / 输出任何文档前必读;决定文档放哪个目录、怎么命名)
+3. Identify the real user/system entry path for this task. Before changing local modules, state the
+   end-to-end path that must work, the required state machine, hard invariants at each state, and
+   the owner that must be on the real path. A class, module, CMake target, helper API, or doc claim
+   existing in the repo is not proof that the actual product/runtime path is wired through it. If a
+   decision affects architecture direction, user-facing workflow, persistence format, platform
+   behavior, or public contract and cannot be verified from local repo evidence, stop and ask the
+   user instead of silently guessing.
+4. Relevant module doc(s) under `docs/architecture/` — template: 职责 → 依赖 → 模块划分 → 接口 → 设计决策
+5. `docs/engineering/agent-coding-guidelines.md` — universal coding rules
+6. `docs/engineering/project-coding-overrides.md` — project-specific overrides (if non-empty)
+7. `docs/README.md` — 文档分类规范(新建 / 输出任何文档前必读;决定文档放哪个目录、怎么命名)
 
 ## Command Execution Rules
 
@@ -141,10 +149,24 @@ doubt, build the real thing.
    lifetime ownership, a real subsystem boundary), implement the proper foundation, plan the missing
    prerequisite first, or stop and report the gap. Do not substitute path hashes, runtime handles,
    magic constants, silent fallbacks, or temporary local conventions as if they were final design.
-5. Keep naming/style aligned with project conventions and `.clang-format`.
-6. Update docs when public APIs, dependencies, or workflows change.
-7. Verify with build/test commands before claiming completion whenever feasible.
-8. Do not add thin wrappers around standard library or existing project APIs unless the wrapper
+5. Architecture closure is mandatory. For any feature, editor workflow, runtime system,
+   persistence path, or platform capability, verify the real entry path, owner boundaries, state
+   transitions, and observable failure behavior before treating local implementation work as
+   complete. Do not accept "the module exists", "the target builds", "the doc says it is wired", or
+   "a helper API exists" as proof of a closed architecture. If the real path bypasses the intended
+   owner, keeps invalid optional state alive, requires users to manually assemble the product
+   surface, or hides errors behind fallback behavior, stop and fix the architecture boundary first.
+   Before marking architecture work complete, check: contract, entry path, ownership, invalid
+   states, failure behavior, and evidence from a test, executable scenario, or manual gate.
+6. Stop and ask when a decision cannot be made safely from repo evidence. Autonomy is expected for
+   routine implementation details, local refactors, and verifiable fixes; it is not permission to
+   invent product behavior, architecture boundaries, persistence semantics, platform contracts, or
+   user workflow. When two plausible directions would create different long-term contracts, pause
+   and ask a concise question instead of quietly choosing one to keep moving.
+7. Keep naming/style aligned with project conventions and `.clang-format`.
+8. Update docs when public APIs, dependencies, or workflows change.
+9. Verify with build/test commands before claiming completion whenever feasible.
+10. Do not add thin wrappers around standard library or existing project APIs unless the wrapper
    enforces a real domain invariant, error policy, lifetime boundary, or removes meaningful
    duplication.
 
