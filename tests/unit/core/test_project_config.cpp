@@ -231,3 +231,122 @@ TEST(ProjectConfig, ResolveProjectContentPathRejectsTraversal) {
     ASSERT_TRUE(bad.IsErr());
     EXPECT_EQ(bad.GetError(), duct::ErrorCode::InvalidPath);
 }
+
+// ============ SaveProjectManifest / WriteProjectManifestAtomic (PR 6a) ============
+
+TEST(ProjectConfig, SaveRoundTripsThroughLoad) {
+    auto temp = duct::tests::TempDir::Create("project_config_save_roundtrip").Unwrap();
+    const auto projectPath = WriteValidProject(temp);
+
+    // Load a valid project first.
+    auto loaded = duct::config::LoadProject(projectPath.string().c_str());
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetMessage();
+    const auto original = loaded.Unwrap();
+
+    // Save it to a new path.
+    const auto savedPath = temp.Subpath("saved.ductproj");
+    auto saved = duct::config::SaveProjectManifest(original, savedPath);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetMessage();
+
+    // Load the saved manifest and verify round-trip.
+    auto reloaded = duct::config::LoadProject(savedPath.string().c_str());
+    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetMessage();
+    const auto& rt = reloaded.Unwrap();
+    EXPECT_EQ(duct::core::FormatGuid(rt.id), kProjectId);
+    EXPECT_EQ(rt.name, "Sample");
+    EXPECT_EQ(rt.defaultScene.generic_string(), "scenes/editor_default.scene");
+}
+
+TEST(ProjectConfig, SaveNullIdReturnsErr) {
+    duct::config::Project project{};
+    // id is Null by default.
+    project.name = "Test";
+    project.contentRoot = "content";
+    project.defaultScene = "scenes/default.scene";
+    project.engineConfigPath = "engine.toml";
+
+    auto temp = duct::tests::TempDir::Create("project_config_save_null_id").Unwrap();
+    const auto path = temp.Subpath("null.ductproj");
+    auto result = duct::config::SaveProjectManifest(project, path);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+
+    // No file should have been produced.
+    std::error_code ec;
+    EXPECT_FALSE(std::filesystem::exists(path, ec));
+}
+
+TEST(ProjectConfig, SaveEmptyNameReturnsErr) {
+    auto temp = duct::tests::TempDir::Create("project_config_save_empty_name").Unwrap();
+    const auto projectPath = WriteValidProject(temp);
+    auto loaded = duct::config::LoadProject(projectPath.string().c_str());
+    ASSERT_TRUE(loaded.IsOk());
+    auto project = loaded.Unwrap();
+    project.name.clear();
+
+    const auto savePath = temp.Subpath("bad.ductproj");
+    auto result = duct::config::SaveProjectManifest(project, savePath);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ProjectConfig, SaveEmptyPathReturnsErr) {
+    auto temp = duct::tests::TempDir::Create("project_config_save_empty_path").Unwrap();
+    const auto projectPath = WriteValidProject(temp);
+    auto loaded = duct::config::LoadProject(projectPath.string().c_str());
+    ASSERT_TRUE(loaded.IsOk());
+
+    auto result = duct::config::SaveProjectManifest(loaded.Unwrap(), "");
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
+}
+
+TEST(ProjectConfig, WriteAtomicCreatesValidFile) {
+    auto temp = duct::tests::TempDir::Create("project_config_atomic").Unwrap();
+    const auto projectPath = WriteValidProject(temp);
+    auto loaded = duct::config::LoadProject(projectPath.string().c_str());
+    ASSERT_TRUE(loaded.IsOk());
+
+    const auto atomicPath = temp.Subpath("atomic.ductproj");
+    auto result = duct::config::WriteProjectManifestAtomic(loaded.Unwrap(), atomicPath);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    std::error_code ec;
+    ASSERT_TRUE(std::filesystem::exists(atomicPath, ec));
+    EXPECT_GT(std::filesystem::file_size(atomicPath, ec), 0u);
+
+    // Load the atomically-written file.
+    auto reloaded = duct::config::LoadProject(atomicPath.string().c_str());
+    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetMessage();
+    EXPECT_EQ(reloaded.Unwrap().name, "Sample");
+}
+
+TEST(ProjectConfig, WriteAtomicOverwritesExistingFile) {
+    auto temp = duct::tests::TempDir::Create("project_config_atomic_overwrite").Unwrap();
+    const auto projectPath = WriteValidProject(temp);
+    auto loaded = duct::config::LoadProject(projectPath.string().c_str());
+    ASSERT_TRUE(loaded.IsOk());
+
+    const auto targetPath = temp.Subpath("overwrite.ductproj");
+    // Write stale content first.
+    WriteText(targetPath, "STALE CONTENT\n");
+
+    auto result = duct::config::WriteProjectManifestAtomic(loaded.Unwrap(), targetPath);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+
+    // Verify it was fully replaced (loadable, not stale).
+    auto reloaded = duct::config::LoadProject(targetPath.string().c_str());
+    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetMessage();
+    EXPECT_EQ(reloaded.Unwrap().name, "Sample");
+}
+
+TEST(ProjectConfig, WriteAtomicNullIdReturnsErr) {
+    duct::config::Project project{};
+    auto temp = duct::tests::TempDir::Create("project_config_atomic_null_id").Unwrap();
+    const auto path = temp.Subpath("null.ductproj");
+    auto result = duct::config::WriteProjectManifestAtomic(project, path);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    std::error_code ec;
+    EXPECT_FALSE(std::filesystem::exists(path, ec));
+}

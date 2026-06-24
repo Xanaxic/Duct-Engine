@@ -465,4 +465,206 @@ auto ResolveProjectDefaultScenePath(const Project& project) -> Result<std::files
     return ResolveWritablePathUnderRoot(project.contentRoot, project.defaultScene);
 }
 
+// ---- Manifest writer (PR 6a) ----
+
+namespace {
+
+[[nodiscard]] auto ValidateWriteRelativePath(const std::filesystem::path& path,
+                                             std::string_view key) -> Result<void> {
+    if (path.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 std::string(key) + " must not be empty");
+    }
+    if (path.has_root_name() || path.has_root_directory()) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 std::string(key) +
+                                     " must be relative to the project (got absolute path: " +
+                                     path.string() + ")");
+    }
+    if (ContainsTraversalSegment(path)) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 std::string(key) + " must not contain '..' segments");
+    }
+    return Result<void>::Ok();
+}
+
+/// Quote a string value for .ductproj v1 format: "value".
+[[nodiscard]] auto Quote(std::string_view text) -> std::string {
+    return "\"" + std::string(text) + "\"";
+}
+
+/// Quote a path value: convert path to its generic string (forward slashes)
+/// then wrap in quotes.
+[[nodiscard]] auto QuotePath(const std::filesystem::path& path) -> std::string {
+    return Quote(path.generic_string());
+}
+
+/// Serialize a Project to .ductproj v1 text. Assumes the project has already
+/// been validated (id non-Null, paths relative + safe).
+[[nodiscard]] auto SerializeProjectManifest(const Project& project) -> std::string {
+    std::ostringstream out;
+    out << "[project]\n";
+    out << "version = " << kProjectFormatVersion << "\n";
+    out << "id = " << Quote(FormatGuid(project.id)) << "\n";
+    out << "name = " << Quote(project.name) << "\n";
+
+    // Path fields are stored relative to project root. LoadProject stores
+    // contentRoot/engineConfigPath as absolute resolved paths, but the
+    // manifest stores them relative. We write the original relative form:
+    // contentRoot/defaultScene/engineConfig are the project-relative paths.
+    // The writer receives the Project as loaded (absolute paths), so we
+    // convert back to relative-to-projectRoot for the manifest.
+    const auto toRelative = [&](const std::filesystem::path& absPath) -> std::filesystem::path {
+        if (absPath.empty()) {
+            return {};
+        }
+        auto rel = absPath.lexically_relative(project.projectRoot);
+        if (rel.empty() || rel == ".") {
+            return absPath;
+        }
+        return rel;
+    };
+
+    out << "content_root = " << QuotePath(toRelative(project.contentRoot)) << "\n";
+    out << "default_scene = " << QuotePath(project.defaultScene) << "\n";
+    out << "engine_config = " << QuotePath(toRelative(project.engineConfigPath)) << "\n";
+    return out.str();
+}
+
+[[nodiscard]] auto ValidateProjectForSave(const Project& project) -> Result<void> {
+    if (project.id.IsNull()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SaveProjectManifest: Project.id must not be Null");
+    }
+    if (project.name.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SaveProjectManifest: Project.name must not be empty");
+    }
+    // Validate the relative path fields that will be written. defaultScene is
+    // stored as-is (project-relative). contentRoot/engineConfigPath are
+    // absolute when loaded, so we convert to relative before validating.
+    const auto toRelative = [&](const std::filesystem::path& absPath) -> std::filesystem::path {
+        if (absPath.empty()) {
+            return {};
+        }
+        auto rel = absPath.lexically_relative(project.projectRoot);
+        if (rel.empty()) {
+            return absPath;
+        }
+        return rel;
+    };
+
+    if (auto v = ValidateWriteRelativePath(toRelative(project.contentRoot), "content_root");
+        v.IsErr()) {
+        return v;
+    }
+    if (auto v = ValidateWriteRelativePath(project.defaultScene, "default_scene"); v.IsErr()) {
+        return v;
+    }
+    if (auto v = ValidateWriteRelativePath(toRelative(project.engineConfigPath), "engine_config");
+        v.IsErr()) {
+        return v;
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+auto SaveProjectManifest(const Project& project, const std::filesystem::path& manifestPath)
+    -> Result<void> {
+    if (manifestPath.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "SaveProjectManifest: manifestPath must not be empty");
+    }
+
+    auto valid = ValidateProjectForSave(project);
+    if (valid.IsErr()) {
+        return valid;
+    }
+
+    const auto content = SerializeProjectManifest(project);
+
+    std::error_code ec;
+    if (auto parent = manifestPath.parent_path(); !parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+        if (ec) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "SaveProjectManifest: cannot create parent dir " +
+                                         parent.string() + ": " + ec.message());
+        }
+    }
+
+    std::ofstream file(manifestPath, std::ios::binary | std::ios::trunc);
+    if (!file.is_open()) {
+        return Result<void>::Err(ErrorCode::PermissionDenied,
+                                 "SaveProjectManifest: cannot open " + manifestPath.string());
+    }
+    file << content;
+    file.flush();
+    file.close();
+    if (!file) {
+        return Result<void>::Err(ErrorCode::Unknown,
+                                 "SaveProjectManifest: write failed for " + manifestPath.string());
+    }
+    return Result<void>::Ok();
+}
+
+auto WriteProjectManifestAtomic(const Project& project, const std::filesystem::path& manifestPath)
+    -> Result<void> {
+    if (manifestPath.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "WriteProjectManifestAtomic: manifestPath must not be empty");
+    }
+
+    auto valid = ValidateProjectForSave(project);
+    if (valid.IsErr()) {
+        return valid;
+    }
+
+    const auto content = SerializeProjectManifest(project);
+
+    std::error_code ec;
+    if (auto parent = manifestPath.parent_path(); !parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+        if (ec) {
+            return Result<void>::Err(ErrorCode::InvalidPath,
+                                     "WriteProjectManifestAtomic: cannot create parent dir " +
+                                         parent.string() + ": " + ec.message());
+        }
+    }
+
+    const auto tmpPath = manifestPath.string() + ".tmp";
+    {
+        std::ofstream file(tmpPath, std::ios::binary | std::ios::trunc);
+        if (!file.is_open()) {
+            return Result<void>::Err(ErrorCode::PermissionDenied,
+                                     "WriteProjectManifestAtomic: cannot open temp " + tmpPath);
+        }
+        file << content;
+        file.flush();
+        file.close();
+        if (!file) {
+            return Result<void>::Err(ErrorCode::Unknown,
+                                     "WriteProjectManifestAtomic: write failed for " + tmpPath);
+        }
+    }
+
+    std::filesystem::rename(tmpPath, manifestPath, ec);
+    if (ec) {
+        // rename may fail across volumes or if target is open. Fall back to
+        // remove + copy, then clean up the temp file.
+        std::filesystem::remove(manifestPath, ec);
+        std::filesystem::copy_file(tmpPath, manifestPath,
+                                   std::filesystem::copy_options::overwrite_existing, ec);
+        std::filesystem::remove(tmpPath, ec);
+        if (ec) {
+            return Result<void>::Err(
+                ErrorCode::Unknown,
+                "WriteProjectManifestAtomic: rename/copy failed for " + manifestPath.string() +
+                    ": " + ec.message());
+        }
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace duct::config

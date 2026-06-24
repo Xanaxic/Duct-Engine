@@ -21,6 +21,21 @@ struct Project {
 
 [[nodiscard]] auto LoadProject(const char* projectPath) -> Result<Project>;
 
+/// Save a .ductproj v1 manifest. Validates Project.id is non-Null and all
+/// path fields are relative + traversal-safe before writing. Does NOT
+/// generate ProjectId (that is PR 6b's job). Does NOT create scene/layout/
+/// template dirs. Returns Err on Null id, empty/invalid paths, or IO failure.
+[[nodiscard]] auto SaveProjectManifest(const Project& project,
+                                       const std::filesystem::path& manifestPath) -> Result<void>;
+
+/// Atomic write: write to a temp file, flush, then rename to manifestPath.
+/// On Windows, rename-replace may fail with a sharing violation if the
+/// target is open by another process — that surfaces as Err, not a silent
+/// non-atomic overwrite.
+[[nodiscard]] auto WriteProjectManifestAtomic(const Project& project,
+                                               const std::filesystem::path& manifestPath)
+    -> Result<void>;
+
 [[nodiscard]] auto ResolveProjectContentPath(const Project& project, std::string_view relativePath)
     -> Result<std::filesystem::path>;
 
