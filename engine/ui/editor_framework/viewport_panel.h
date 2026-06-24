@@ -4,6 +4,7 @@
 #include "engine/ui/editor_framework/editor_texture_id.h"
 
 #include <cstdint>
+#include <functional>
 
 namespace duct::editor_framework {
 
@@ -18,11 +19,22 @@ namespace duct::editor_framework {
 /// (framework may still PRIVATE-depend on imgui for immediate-mode drawing).
 class ViewportPanel {
   public:
+    /// Optional in-window overlay drawn after the viewport image, inside the
+    /// "Viewport" window scope. Hosts use it for camera controls (e.g. the FOV
+    /// slider) so those widgets live inside the panel without the framework
+    /// panel needing to know about camera types. Invoked only when the window is
+    /// visible and the image was drawn (content extent > 0).
+    using OverlayDrawFn = std::function<void()>;
+
     /// Draw the "Viewport" window with the given registered texture. The texture
     /// id must be valid (converted by the caller from a backend UiTextureId).
     /// Records content size, screen rect and mouse-inside state for the current
     /// frame. Returns Err only on a contract violation (invalid id).
-    auto Draw(EditorTextureId viewportTexture) -> Result<void>;
+    ///
+    /// @param overlay Optional callback drawn inside the Viewport window after the
+    ///               image. Pass an empty std::function to draw image-only.
+    auto Draw(EditorTextureId viewportTexture, const OverlayDrawFn& overlay = {})
+        -> Result<void>;
 
     /// Content-region width in pixels recorded by the last Draw(). Zero until the
     /// panel has been drawn at least once with a non-collapsed window.

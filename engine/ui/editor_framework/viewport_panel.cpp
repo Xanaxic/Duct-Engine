@@ -9,7 +9,12 @@
 
 namespace duct::editor_framework {
 
-auto ViewportPanel::Draw(EditorTextureId viewportTexture) -> Result<void> {
+namespace {
+constexpr float kOverlayMargin = 8.0F; // pixels inset for the in-image overlay
+} // namespace
+
+auto ViewportPanel::Draw(EditorTextureId viewportTexture, const OverlayDrawFn& overlay)
+    -> Result<void> {
     if (!viewportTexture.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ViewportPanel::Draw: viewport texture id is invalid");
@@ -29,9 +34,22 @@ auto ViewportPanel::Draw(EditorTextureId viewportTexture) -> Result<void> {
         contentHeight_ = height;
 
         if (width > 0 && height > 0) {
+            const ImVec2 imageTopLeft = ImGui::GetCursorScreenPos();
             ImGui::Image(static_cast<ImTextureID>(viewportTexture.Raw()),
                          ImVec2{static_cast<float>(width), static_cast<float>(height)});
             mouseInside_ = ImGui::IsItemHovered();
+
+            // Draw host-supplied camera controls as a top-left overlay inside the
+            // image, without disturbing the image layout (cursor is restored).
+            if (overlay) {
+                const ImVec2 afterImage = ImGui::GetCursorScreenPos();
+                ImGui::SetCursorScreenPos(
+                    ImVec2{imageTopLeft.x + kOverlayMargin, imageTopLeft.y + kOverlayMargin});
+                ImGui::BeginGroup();
+                overlay();
+                ImGui::EndGroup();
+                ImGui::SetCursorScreenPos(afterImage);
+            }
         }
     }
     ImGui::End();

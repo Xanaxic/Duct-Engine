@@ -58,6 +58,7 @@ Application::Impl::Impl(config::EngineConfig config, platform::Platform platform
 auto Application::Impl::BuildEngineContext() -> EngineContext {
     return EngineContext{
         .window = &window_,
+        .input = &input_,
         .rhiDevice = rhiDevice_.get(),
         .vfs = &runtimeState_->vfs,
         .assetRegistry = &runtimeState_->assetRegistry,

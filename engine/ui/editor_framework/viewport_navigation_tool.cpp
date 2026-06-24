@@ -1,0 +1,161 @@
+#include "viewport_navigation_tool.h"
+
+#include "engine/core/math/angle.h"
+#include "engine/core/math/epsilon.h"
+#include "engine/core/math/math_utils.h"
+#include "engine/core/math/quat.h"
+#include "engine/core/math/vec3.h"
+#include "engine/ui/editor_framework/editor_input_system.h"
+
+namespace duct::editor {
+
+namespace {
+
+// Find an axis delta in the resolved state list (0 if absent).
+[[nodiscard]] float FindAxisValue(
+    std::span<const editor_framework::EditorActionState> states,
+    editor_framework::EditorActionId id) noexcept {
+    if (!id.IsValid()) { return 0.0F; }
+    for (const auto& s : states) {
+        if (s.action == id) {
+            return s.axisValue;
+        }
+    }
+    return 0.0F;
+}
+
+// True if the action is currently held (Continuous) or just pressed (Trigger).
+[[nodiscard]] bool IsHeld(
+    std::span<const editor_framework::EditorActionState> states,
+    editor_framework::EditorActionId id) noexcept {
+    if (!id.IsValid()) { return false; }
+    for (const auto& s : states) {
+        if (s.action == id) {
+            return s.held || s.pressed;
+        }
+    }
+    return false;
+}
+
+// True if a Continuous action was just released this frame.
+[[nodiscard]] bool IsReleased(
+    std::span<const editor_framework::EditorActionState> states,
+    editor_framework::EditorActionId id) noexcept {
+    if (!id.IsValid()) { return false; }
+    for (const auto& s : states) {
+        if (s.action == id) {
+            return s.released;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+void ViewportNavigationTool::Reset() noexcept {
+    navigating_ = false;
+    speedDirty_ = false;
+}
+
+void ViewportNavigationTool::Tick(const ViewportNavFrameDesc& desc,
+                                   EditorViewportCameraState& camera,
+                                   EditorViewportCameraTuning& tuning) noexcept {
+    speedDirty_ = false;
+
+    if (desc.ids == nullptr) {
+        navigating_ = false;
+        return;
+    }
+
+    const auto& ids    = *desc.ids;
+    const auto& states = desc.actionStates;
+
+    // ---- Navigation mode entry/exit ----------------------------------------
+    const bool navHeld     = IsHeld(states, ids.navigate);
+    const bool navReleased = IsReleased(states, ids.navigate);
+
+    if (!navigating_ && navHeld) {
+        navigating_ = true;
+    }
+    if (navigating_ && (navReleased || !navHeld)) {
+        navigating_ = false;
+    }
+
+    if (!navigating_) {
+        return;
+    }
+
+    // ---- Mouse look (yaw / pitch) ------------------------------------------
+    if (math::IsFinite(desc.mouseDeltaX) && math::IsFinite(desc.mouseDeltaY)) {
+        camera.yawRadians   += desc.mouseDeltaX * tuning.mouseSensitivity;
+        camera.pitchRadians -= desc.mouseDeltaY * tuning.mouseSensitivity;
+    }
+
+    // ---- Boost multiplier --------------------------------------------------
+    const float boost = IsHeld(states, ids.speedBoost) ? tuning.boostMultiplier : 1.0F;
+
+    // ---- Movement ----------------------------------------------------------
+    const float dt    = (desc.deltaTimeSeconds > 0.0F) ? desc.deltaTimeSeconds : 0.0F;
+    const float speed = tuning.moveSpeed * boost * dt;
+
+    const auto rot     = math::Quat::FromEuler(camera.pitchRadians, camera.yawRadians, 0.0F);
+    const auto forward = rot.RotateVector(math::float3{0.0F, 0.0F, -1.0F});
+    const auto right   = rot.RotateVector(math::float3{1.0F, 0.0F, 0.0F});
+
+    if (IsHeld(states, ids.moveForward))  { camera.position += forward * speed; }
+    if (IsHeld(states, ids.moveBackward)) { camera.position -= forward * speed; }
+    if (IsHeld(states, ids.moveRight))    { camera.position += right   * speed; }
+    if (IsHeld(states, ids.moveLeft))     { camera.position -= right   * speed; }
+    if (IsHeld(states, ids.moveUp))   {
+        camera.position += math::float3{0.0F, 1.0F, 0.0F} * speed;
+    }
+    if (IsHeld(states, ids.moveDown)) {
+        camera.position -= math::float3{0.0F, 1.0F, 0.0F} * speed;
+    }
+
+    // ---- Geometric speed adjust (RMB + wheel) ------------------------------
+    // dy > 0 => faster; dy < 0 => slower. Geometric: *= factor (spec §2.2).
+    const float wheelDy = FindAxisValue(states, ids.adjustSpeed);
+    if (wheelDy != 0.0F && math::IsFinite(wheelDy)) {
+        if (wheelDy > 0.0F) {
+            tuning.moveSpeed *= tuning.speedAdjustFactor;
+        } else {
+            tuning.moveSpeed /= tuning.speedAdjustFactor;
+        }
+        tuning.moveSpeed = math::Clamp(tuning.moveSpeed,
+                                       tuning.minMoveSpeed,
+                                       tuning.maxMoveSpeed);
+        speedDirty_ = true;
+    }
+
+    // ---- Clamp camera state after mutation ---------------------------------
+    ClampCameraState(camera);
+}
+
+// ---------------------------------------------------------------------------
+// ResolveViewportNavIds
+// ---------------------------------------------------------------------------
+auto ResolveViewportNavIds(const editor_framework::EditorActionRegistry& registry)
+    -> ViewportNavIds {
+    ViewportNavIds ids{};
+
+    const auto tryFind = [&](const char* name) -> editor_framework::EditorActionId {
+        auto res = registry.Find(name);
+        if (res.IsErr()) { return {}; }
+        return res.Unwrap();
+    };
+
+    ids.navigate      = tryFind("duct.action.viewport.navigate");
+    ids.moveForward   = tryFind("duct.action.viewport.move_forward");
+    ids.moveBackward  = tryFind("duct.action.viewport.move_backward");
+    ids.moveLeft      = tryFind("duct.action.viewport.move_left");
+    ids.moveRight     = tryFind("duct.action.viewport.move_right");
+    ids.moveUp        = tryFind("duct.action.viewport.move_up");
+    ids.moveDown      = tryFind("duct.action.viewport.move_down");
+    ids.speedBoost    = tryFind("duct.action.viewport.speed_boost");
+    ids.adjustSpeed   = tryFind("duct.action.viewport.adjust_speed");
+
+    return ids;
+}
+
+} // namespace duct::editor

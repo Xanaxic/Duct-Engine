@@ -122,6 +122,21 @@ TEST(EditorProjectPaths, MissingProjectReturnsExplicitLoadError) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
+TEST(EditorProjectPaths, ResolvesEditorSettingsUnderUserConfigDuctEditor) {
+    // Spec §2.4: <UserConfig>/Duct/Editor/editor_settings.json. We only assert the
+    // trailing components (the <UserConfig> base is environment-dependent); when no
+    // base is resolvable (no env), the resolver returns Err, which is also valid.
+    auto result = duct::editor::ResolveEditorSettingsPath();
+    if (result.IsErr()) {
+        SUCCEED() << "No user-config base in this environment: " << result.GetMessage();
+        return;
+    }
+    const auto path = result.Unwrap();
+    EXPECT_EQ(path.filename(), std::filesystem::path("editor_settings.json"));
+    EXPECT_EQ(path.parent_path().filename(), std::filesystem::path("Editor"));
+    EXPECT_EQ(path.parent_path().parent_path().filename(), std::filesystem::path("Duct"));
+}
+
 TEST(EditorProjectPaths, MissingProjectMountReturnsError) {
     auto temp = duct::tests::TempDir::Create("editor_project_paths_no_mount").Unwrap();
     auto project = MakeProject(temp);

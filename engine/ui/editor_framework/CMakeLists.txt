@@ -1,4 +1,5 @@
 find_package(imgui CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 
 add_library(duct_editor_framework STATIC
     editor_framework.h
@@ -40,6 +41,14 @@ add_library(duct_editor_framework STATIC
     editor_input_system.cpp
     editor_builtin_actions.h
     editor_builtin_actions.cpp
+    editor_viewport_camera_tuning.h
+    editor_viewport_camera_tuning.cpp
+    editor_settings.h
+    editor_settings.cpp
+    editor_debug_draw_list.h
+    editor_debug_draw_list.cpp
+    viewport_navigation_tool.h
+    viewport_navigation_tool.cpp
 )
 
 target_include_directories(duct_editor_framework PUBLIC
@@ -59,6 +68,7 @@ target_link_libraries(duct_editor_framework
             duct_camera
             duct_serialization
             duct_resource
+            nlohmann_json::nlohmann_json
 )
 
 duct_set_target_warnings(duct_editor_framework)
@@ -104,4 +114,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_input_system.cpp
     editor_builtin_actions.h
     editor_builtin_actions.cpp
+    editor_viewport_camera_tuning.h
+    editor_viewport_camera_tuning.cpp
+    editor_settings.h
+    editor_settings.cpp
+    editor_debug_draw_list.h
+    editor_debug_draw_list.cpp
+    viewport_navigation_tool.h
+    viewport_navigation_tool.cpp
 )

@@ -5,6 +5,8 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/vfs.h"
 
+#include <cstdlib>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,6 +19,54 @@ struct ResolvedDefaultScenePath {
     std::string virtualPath;
     std::filesystem::path physicalPath;
 };
+
+// Read an environment variable, returning an empty optional when unset/empty.
+// Uses _dupenv_s on MSVC (std::getenv trips the C4996 deprecation, which is a
+// build error under warnings-as-errors) and std::getenv elsewhere.
+[[nodiscard]] auto EnvVar(const char* name) -> std::optional<std::filesystem::path> {
+#if defined(_MSC_VER)
+    char* buffer = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&buffer, &size, name) != 0 || buffer == nullptr) {
+        return std::nullopt;
+    }
+    std::optional<std::filesystem::path> result;
+    if (buffer[0] != '\0') {
+        result = std::filesystem::path{buffer};
+    }
+    std::free(buffer);
+    return result;
+#else
+    const char* value = std::getenv(name);
+    if (value == nullptr || value[0] == '\0') {
+        return std::nullopt;
+    }
+    return std::filesystem::path{value};
+#endif
+}
+
+// Resolve the OS user-config base directory (<UserConfig>).
+//   Windows: %APPDATA%
+//   POSIX:   $XDG_CONFIG_HOME, else $HOME/.config
+[[nodiscard]] auto ResolveUserConfigBase() -> Result<std::filesystem::path> {
+#if defined(_WIN32)
+    if (auto appData = EnvVar("APPDATA")) {
+        return Result<std::filesystem::path>::Ok(std::move(*appData));
+    }
+    return Result<std::filesystem::path>::Err(
+        ErrorCode::InvalidPath, "Cannot resolve user config dir: %APPDATA% is not set");
+#else
+    if (auto xdg = EnvVar("XDG_CONFIG_HOME")) {
+        return Result<std::filesystem::path>::Ok(std::move(*xdg));
+    }
+    if (auto home = EnvVar("HOME")) {
+        return Result<std::filesystem::path>::Ok(*home / ".config");
+    }
+    return Result<std::filesystem::path>::Err(
+        ErrorCode::InvalidPath,
+        "Cannot resolve user config dir: neither $XDG_CONFIG_HOME nor $HOME is set");
+#endif
+}
 
 auto ResolveEditorDefaultScenePath(const app::EngineContext& engine, std::string_view operation)
     -> Result<ResolvedDefaultScenePath> {
@@ -77,6 +127,17 @@ auto ResolveEditorDefaultSceneLoadPath(const app::EngineContext& engine)
     auto value = std::move(resolved).Unwrap();
     return Result<EditorDefaultSceneLoadPath>::Ok(EditorDefaultSceneLoadPath{
         .path = std::move(value.physicalPath), .exists = engine.vfs->Exists(value.virtualPath)});
+}
+
+auto ResolveEditorSettingsPath() -> Result<std::filesystem::path> {
+    auto base = ResolveUserConfigBase();
+    if (base.IsErr()) {
+        return Result<std::filesystem::path>::Err(base.GetError(),
+                                                  std::string(base.GetMessage()));
+    }
+    // <UserConfig>/Duct/Editor/editor_settings.json  (matches editor_settings.h §2.4).
+    return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
+                                             "editor_settings.json");
 }
 
 } // namespace duct::editor

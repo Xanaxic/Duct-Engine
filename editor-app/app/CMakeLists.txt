@@ -11,6 +11,8 @@ add_library(duct_editor_app STATIC
     editor_shortcuts.cpp
     editor_viewport_camera.h
     editor_viewport_camera.cpp
+    editor_grid_overlay.h
+    editor_grid_overlay.cpp
     editor_host.h
     editor_host.cpp
     editor_render_path.h
@@ -50,6 +52,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_shortcuts.cpp
     editor_viewport_camera.h
     editor_viewport_camera.cpp
+    editor_grid_overlay.h
+    editor_grid_overlay.cpp
     editor_host.h
     editor_host.cpp
     editor_render_path.h

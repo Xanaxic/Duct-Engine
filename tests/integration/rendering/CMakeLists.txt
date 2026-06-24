@@ -106,6 +106,28 @@ target_compile_definitions(duct_test_triangle_frame_graph PRIVATE
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
 )
 
+# PR 8 (E6.7) — editor grid floor overlay GPU smoke: LineList pipeline + grid
+# line-vertex upload + line draw. GPU-gated (DISABLED without a device); on a
+# machine without a GPU it is registered but NOT EXECUTED.
+duct_add_gtest(duct_test_editor_grid_overlay_gpu
+    SOURCES test_editor_grid_overlay_gpu.cpp
+    LIBS
+    duct_core
+    duct_platform
+    SDL3::SDL3
+    duct_rhi
+    duct_rhi_dispatch
+    duct_frame_graph
+    duct_editor_framework
+    LABELS "integration;vulkan;gpu;window;editor"
+    PROPERTIES
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
+
+target_compile_definitions(duct_test_editor_grid_overlay_gpu PRIVATE
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+)
+
 duct_add_gtest(duct_test_gpu_mesh_upload_integration
     SOURCES test_gpu_mesh_upload.cpp
     LIBS

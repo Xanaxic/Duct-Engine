@@ -66,3 +66,20 @@ duct_add_gtest(duct_test_editor_input_system
         duct_editor_framework
     LABELS unit
 )
+
+duct_add_gtest(duct_test_editor_viewport
+    SOURCES test_editor_viewport.cpp
+    LIBS
+        duct_core
+        duct_editor_framework
+    LABELS unit
+)
+
+duct_add_gtest(duct_test_viewport_nav_integration
+    SOURCES test_viewport_nav_integration.cpp
+    LIBS
+        duct_core
+        duct_platform
+        duct_editor_framework
+    LABELS unit
+)

@@ -17,6 +17,7 @@ class ScenePreviewRenderPath;
 
 namespace duct::platform {
 struct Event;
+class Input;
 } // namespace duct::platform
 
 namespace duct::editor_framework {
@@ -27,6 +28,7 @@ class EditorLayoutManager;
 namespace duct::editor {
 
 class EditorToolManager;
+class EditorDebugDrawList;
 
 struct EditorHostDesc {
     imgui_theme::EditorThemeId themeId = imgui_theme::EditorThemeId::DuctIndustrialGraphite;
@@ -36,6 +38,11 @@ struct EditorHostDesc {
 struct EditorFrameDesc {
     app::ScenePreviewRenderPath* scenePreview = nullptr;
     imgui_theme::IEditorFontResolver* fontResolver = nullptr;
+    /// Per-frame platform input snapshot (game-loop owned). When non-null and the
+    /// viewport is hovered, drives the RMB fly camera via ViewportNavigationTool.
+    const platform::Input* input = nullptr;
+    /// Seconds elapsed since the previous frame; used for movement integration.
+    float deltaSeconds = 1.0F / 60.0F;
     float dpiScale = 1.0F;
 };
 
@@ -80,6 +87,11 @@ class EditorHost {
     void SetInputCaptureState(EditorInputCaptureState state) noexcept;
 
     [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices;
+
+    /// The editor grid floor overlay rebuilt during the last BeginEditorFrame.
+    /// Editor-only line geometry (theme-coloured); consumed by the GPU overlay
+    /// pass. Returns nullptr before initialization. Empty when no theme applied.
+    [[nodiscard]] auto GridOverlay() const noexcept -> const EditorDebugDrawList*;
 
   private:
     struct Impl;

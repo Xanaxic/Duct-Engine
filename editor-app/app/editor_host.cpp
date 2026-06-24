@@ -1,5 +1,6 @@
 #include "editor_host.h"
 
+#include "editor_grid_overlay.h"
 #include "editor_project_paths.h"
 #include "editor_scene_binding.h"
 #include "editor_scene_file_io.h"
@@ -10,14 +11,24 @@
 #include "engine/application/scene_preview_render_path.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
+#include "engine/core/math/angle.h"
+#include "engine/core/math/epsilon.h"
 #include "engine/platform/event.h"
+#include "engine/platform/input.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_documents/scene_document.h"
+#include "engine/ui/editor_framework/editor_action_registry.h"
+#include "engine/ui/editor_framework/editor_binding_registry.h"
+#include "engine/ui/editor_framework/editor_builtin_actions.h"
+#include "engine/ui/editor_framework/editor_debug_draw_list.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
+#include "engine/ui/editor_framework/editor_input_system.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "engine/ui/editor_framework/editor_settings.h"
+#include "engine/ui/editor_framework/viewport_navigation_tool.h"
 #include "engine/ui/editor_framework/viewport_panel.h"
 #include "engine/ui/editor_panels/hierarchy_panel.h"
 #include "engine/ui/editor_panels/inspector_panel.h"
@@ -25,6 +36,7 @@
 
 #include <imgui.h>
 
+#include <array>
 #include <optional>
 #include <string>
 
@@ -71,6 +83,89 @@ struct EditorHost::Impl {
     // PR 6c: Project session + document registry
     EditorProjectSession projectSession{};
     editor_framework::EditorDocumentRegistry documentRegistry{};
+
+    // PR 8 (E6.6): viewport fly-camera input + tuning persistence.
+    // The action/binding registries and input system borrow each other by
+    // pointer, so they live in this heap-allocated Impl (never relocated after
+    // construction) and are built once in Initialize.
+    editor_framework::EditorActionRegistry actionRegistry{};
+    std::optional<editor_framework::EditorBindingRegistry> bindingRegistry;
+    std::optional<editor_framework::EditorInputSystem> inputSystem;
+    ViewportNavIds navIds{};
+    ViewportNavigationTool navTool{};
+    EditorViewportCameraTuning cameraTuning{};
+    std::filesystem::path settingsPath;       // empty → no persistence target resolved
+    bool settingsPathValid = false;
+
+    // PR 8 (E6.7): editor grid floor overlay. Rebuilt each frame from theme-role
+    // colours; the GPU overlay pass (when present) uploads + draws GetVertices().
+    // This is editor-only — no SceneWorld entity, never serialized.
+    editor::EditorDebugDrawList gridOverlay{};
+    EditorGridConfig gridConfig{};
+
+    /// Persist the current camera tuning to editor_settings.json (atomic).
+    /// No-op when no settings path was resolved. Errors are logged, not fatal —
+    /// a transient write failure must not abort the editor frame.
+    void PersistCameraTuning() {
+        if (!settingsPathValid) {
+            return;
+        }
+        editor_framework::EditorSettings settings{};
+        settings.viewportCamera = cameraTuning;
+        if (auto saved = editor_framework::SaveEditorSettingsAtomic(settings, settingsPath);
+            saved.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory, "Failed to persist editor_settings.json: %s",
+                          std::string(saved.GetMessage()).c_str());
+        }
+    }
+
+    /// Drive the RMB fly camera from this frame's input snapshot.
+    /// Gated on: input present, ImGui not capturing keyboard text, and the
+    /// viewport panel hovered (so navigation only starts over the 3D view).
+    /// Persists tuning when the wheel changed move speed this frame.
+    void TickViewportNavigation(const platform::Input& input, float deltaSeconds) {
+        if (!inputSystem.has_value()) {
+            return;
+        }
+
+        const bool viewportHovered = viewportPanel.MouseInside();
+
+        std::array<editor_framework::EditorInputContext, 3> contexts{
+            editor_framework::EditorInputContext::Viewport,
+            editor_framework::EditorInputContext::Panel,
+            editor_framework::EditorInputContext::Global,
+        };
+        editor_framework::EditorInputFrameDesc inputDesc{
+            .input = input,
+            .activeContexts = contexts,
+            .viewportHovered = viewportHovered,
+            .imguiWantsTextInput = inputCapture.wantCaptureKeyboard,
+        };
+
+        auto resolved = inputSystem->ResolveFrame(inputDesc);
+        if (resolved.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory, "Editor input resolve failed: %s",
+                          std::string(resolved.GetMessage()).c_str());
+            return;
+        }
+        const auto states = std::move(resolved).Unwrap();
+
+        // Mouse-look delta only counts while the viewport is the active surface.
+        const auto [mouseDx, mouseDy] = input.GetMouseDelta();
+
+        ViewportNavFrameDesc navDesc{};
+        navDesc.ids = &navIds;
+        navDesc.actionStates = states;
+        navDesc.mouseDeltaX = mouseDx;
+        navDesc.mouseDeltaY = mouseDy;
+        navDesc.deltaTimeSeconds = deltaSeconds;
+
+        navTool.Tick(navDesc, viewportCamera, cameraTuning);
+
+        if (navTool.IsSpeedDirty()) {
+            PersistCameraTuning();
+        }
+    }
 
     [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices {
         return editor_framework::EditorServices{
@@ -287,6 +382,39 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
         next->documentRegistry.SetActiveDocument(regResult.Unwrap());
     }
 
+    // PR 8 (E6.6): build input action/binding registries + input system, register
+    // the built-in actions/bindings (PR 7b), and pre-resolve viewport nav IDs.
+    next->bindingRegistry.emplace(next->actionRegistry);
+    auto builtinResult = editor_framework::RegisterBuiltinActionsAndBindings(
+        next->actionRegistry, *next->bindingRegistry);
+    if (builtinResult.IsErr()) {
+        return Result<void>::Err(builtinResult.GetError(),
+                                 "EditorHost builtin actions: " +
+                                     std::string(builtinResult.GetMessage()));
+    }
+    next->inputSystem.emplace(next->actionRegistry, *next->bindingRegistry);
+    next->navIds = ResolveViewportNavIds(next->actionRegistry);
+
+    // Load persisted camera tuning. Missing file → defaults (no error). A
+    // corrupted file is non-fatal: log and keep struct defaults so the editor
+    // still starts. The resolved path is also the save target for wheel-adjust.
+    if (auto pathResult = ResolveEditorSettingsPath(); pathResult.IsOk()) {
+        next->settingsPath = std::move(pathResult).Unwrap();
+        next->settingsPathValid = true;
+        if (auto loaded = editor_framework::LoadEditorSettings(next->settingsPath); loaded.IsOk()) {
+            next->cameraTuning = loaded.Unwrap().viewportCamera;
+        } else {
+            DUCT_LOG_WARN(kLogCategory,
+                          "editor_settings.json load failed (%s) — using default tuning",
+                          std::string(loaded.GetMessage()).c_str());
+        }
+    } else {
+        DUCT_LOG_INFO(kLogCategory,
+                      "No user-config path for editor_settings.json (%s) — tuning not persisted",
+                      std::string(pathResult.GetMessage()).c_str());
+    }
+    editor::ClampCameraTuning(next->cameraTuning);
+
     auto serviceResult = ValidateRequiredServices(next->Services());
     if (serviceResult.IsErr()) {
         return serviceResult;
@@ -323,6 +451,23 @@ auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameD
         return themeResult;
     }
 
+    // PR 8 (E6.6): drive the RMB fly camera before submitting the camera view so
+    // the scene preview renders from this frame's navigated transform. Gated on a
+    // present input snapshot; viewport-hover + text-capture gating live inside.
+    if (frame.input != nullptr) {
+        impl_->TickViewportNavigation(*frame.input, frame.deltaSeconds);
+    }
+
+    // PR 8 (E6.7): rebuild the grid floor overlay from theme-role colours. The
+    // theme is guaranteed applied above. A build failure (no theme) is non-fatal:
+    // the overlay is simply left empty this frame (no hardcoded fallback colours).
+    if (auto grid = BuildEditorGridOverlay(impl_->themeStore, impl_->gridConfig,
+                                           impl_->gridOverlay);
+        grid.IsErr()) {
+        DUCT_LOG_WARN(kLogCategory, "Grid overlay build skipped: %s",
+                      std::string(grid.GetMessage()).c_str());
+    }
+
     impl_->editContext.sceneWorld = engine.sceneWorld;
     return impl_->SubmitSceneCameraView(*frame.scenePreview);
 }
@@ -347,7 +492,19 @@ auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext
 
     ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
     if (drawContext.viewportTextureAvailable) {
-        auto drawResult = impl_->viewportPanel.Draw(drawContext.viewportTexture);
+        // FOV viewport slider (spec §2.3): direct UI setter on the camera FOV,
+        // clamped to [20°, 90°]. Adjusted ONLY here — never via the mouse wheel
+        // or the action map. Drawn as a small overlay inside the viewport.
+        auto fovOverlay = [this]() {
+            float fovDegrees = math::RadiansToDegrees(impl_->viewportCamera.verticalFovRadians);
+            ImGui::SetNextItemWidth(140.0F);
+            if (ImGui::SliderFloat("FOV", &fovDegrees, 20.0F, 90.0F, "%.0f deg")) {
+                fovDegrees = math::Clamp(fovDegrees, 20.0F, 90.0F);
+                impl_->viewportCamera.verticalFovRadians = math::DegreesToRadians(fovDegrees);
+                ClampCameraState(impl_->viewportCamera);
+            }
+        };
+        auto drawResult = impl_->viewportPanel.Draw(drawContext.viewportTexture, fovOverlay);
         if (drawResult.IsErr()) {
             return drawResult;
         }
@@ -449,6 +606,9 @@ void EditorHost::Shutdown(app::EngineContext& /*engine*/) noexcept {
         return;
     }
     impl_->editContext.sceneWorld = nullptr;
+    // Tear down input borrowers before the registries they point at.
+    impl_->inputSystem.reset();
+    impl_->bindingRegistry.reset();
     impl_->reflection.reset();
     impl_->sceneSerializer.reset();
     impl_->initialized = false;
@@ -468,6 +628,13 @@ auto EditorHost::Services() noexcept -> editor_framework::EditorServices {
         return editor_framework::EditorServices{};
     }
     return impl_->Services();
+}
+
+auto EditorHost::GridOverlay() const noexcept -> const EditorDebugDrawList* {
+    if (!impl_) {
+        return nullptr;
+    }
+    return &impl_->gridOverlay;
 }
 
 } // namespace duct::editor

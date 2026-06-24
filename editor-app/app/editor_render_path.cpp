@@ -329,10 +329,25 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return initResult;
     }
 
+    // Compute deltaSeconds once with a steady clock. Used for both the fly-camera
+    // movement integration (EditorHost) and the ImGui frame (requires > 0).
+    const auto now = std::chrono::steady_clock::now();
+    float dt = 1.0F / 60.0F;
+    if (impl_->haveLastTime) {
+        dt = std::chrono::duration<float>(now - impl_->lastTime).count();
+        if (dt <= 0.0F) {
+            dt = 1.0F / 60.0F;
+        }
+    }
+    impl_->lastTime = now;
+    impl_->haveLastTime = true;
+
     CurrentImGuiFontResolver fontResolver;
     EditorFrameDesc frameDesc;
     frameDesc.scenePreview = impl_->scene.get();
     frameDesc.fontResolver = &fontResolver;
+    frameDesc.input = engine.input; // game-loop owned per-frame snapshot
+    frameDesc.deltaSeconds = dt;
     frameDesc.dpiScale = 1.0F;
     auto hostBegin = impl_->host->BeginEditorFrame(engine, frameDesc);
     if (hostBegin.IsErr()) {
@@ -347,33 +362,21 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return sceneResult;
     }
 
-    // 3. Compute deltaSeconds with a steady clock.  ImGuiBackend requires > 0.
-    const auto now = std::chrono::steady_clock::now();
-    float dt = 1.0F / 60.0F;
-    if (impl_->haveLastTime) {
-        dt = std::chrono::duration<float>(now - impl_->lastTime).count();
-        if (dt <= 0.0F) {
-            dt = 1.0F / 60.0F;
-        }
-    }
-    impl_->lastTime = now;
-    impl_->haveLastTime = true;
-
-    // 4. Begin the ImGui frame.
+    // 3. Begin the ImGui frame.
     auto beginResult = impl_->imgui->BeginFrame(*engine.window, dt);
     if (beginResult.IsErr()) {
         return beginResult;
     }
     ImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window};
 
-    // 5. Register the ViewportColor texture once it exists (after the scene's
+    // 4. Register the ViewportColor texture once it exists (after the scene's
     //    first Tick created it).
     auto regResult = impl_->EnsureViewportTextureRegistered();
     if (regResult.IsErr()) {
         return regResult;
     }
 
-    // 6. Build editor UI through EditorHost. The render path only converts the
+    // 5. Build editor UI through EditorHost. The render path only converts the
     // backend texture id at the app/backend boundary.
     EditorDrawContext drawContext;
     drawContext.scenePreview = impl_->scene.get();
@@ -392,7 +395,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return hostEnd;
     }
 
-    // 7. End the ImGui frame (calls ImGui::Render internally).
+    // 6. End the ImGui frame (calls ImGui::Render internally).
     auto endResult = imguiFrame.End();
     if (endResult.IsErr()) {
         return endResult;

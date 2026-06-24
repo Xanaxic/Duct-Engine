@@ -1,10 +1,18 @@
 #pragma once
 
+// Editor viewport camera — app-layer seam.
+//
+// EditorViewportCameraState and EditorViewportCameraTuning are defined in
+// engine/ui/editor_framework/editor_viewport_camera_tuning.h so that
+// duct_editor_framework (navigation tool, settings IO) can use them without
+// a reverse dependency on duct_editor_app.
+//
+// This header re-exports those types and adds BuildEditorSceneCameraView,
+// which requires duct_scene and therefore lives at the app layer.
+
 #include "engine/core/error/result.h"
-#include "engine/core/math/angle.h"
-#include "engine/core/math/constants.h"
-#include "engine/core/math/vec3.h"
 #include "engine/scene/components/camera_view.h"
+#include "engine/ui/editor_framework/editor_viewport_camera_tuning.h"
 
 #include <cstdint>
 
@@ -13,15 +21,6 @@ namespace duct::editor {
 struct EditorViewportSize {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
-};
-
-struct EditorViewportCameraState {
-    math::float3 position{0.0F, 2.0F, -6.0F};
-    float yawRadians = 0.0F;
-    float pitchRadians = 0.0F;
-    float verticalFovRadians = math::DegreesToRadians(60.0F);
-    float nearPlane = 0.1F;
-    float farPlane = 1000.0F;
 };
 
 // The editor camera is editor runtime state, not scene data. Returning a

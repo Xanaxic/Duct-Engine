@@ -20,6 +20,7 @@ class VFS;
 
 namespace duct::platform {
 class Window;
+class Input;
 } // namespace duct::platform
 
 namespace duct::resource {
@@ -50,6 +51,7 @@ namespace duct::app {
 // Application::Impl owns the pointed-to objects and tears paths down first.
 struct EngineContext {
     platform::Window* window = nullptr;
+    const platform::Input* input = nullptr; // per-frame input snapshot (game loop owned)
     rhi::RHIDevice* rhiDevice = nullptr;
 
     io::VFS* vfs = nullptr;

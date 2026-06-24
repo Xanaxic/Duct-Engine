@@ -50,3 +50,13 @@ duct_add_gtest(duct_test_editor_project_session
         duct_editor_framework
     LABELS unit
 )
+
+duct_add_gtest(duct_test_editor_grid_overlay
+    SOURCES test_editor_grid_overlay.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_framework
+        duct_imgui_theme
+        duct_core
+    LABELS "unit;editor_app"
+)
