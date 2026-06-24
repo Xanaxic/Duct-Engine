@@ -45,3 +45,13 @@ duct_add_gtest(duct_test_editor_command_stack
         duct_editor_framework
     LABELS unit
 )
+
+duct_add_gtest(duct_test_editor_document_registry
+    SOURCES test_editor_document_registry.cpp
+    LIBS
+        duct_core
+        duct_ecs
+        duct_scene
+        duct_editor_framework
+    LABELS unit
+)

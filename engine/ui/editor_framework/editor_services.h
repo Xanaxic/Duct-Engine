@@ -13,6 +13,7 @@
 // returns Result Err with the service name — no silent skip.
 
 #include "engine/ui/editor_framework/editor_command_context.h"
+#include "engine/ui/editor_framework/editor_project_session.h"
 
 #include <cstdint>
 
@@ -28,12 +29,11 @@ class EditorPanelRegistry;
 class EditorMenuRegistry;
 class EditorCommandRegistry;
 class EditorLayoutManager;
+class EditorDocumentRegistry;
 
 } // namespace duct::editor_framework
 
 namespace duct::editor {
-class EditorProjectSession;
-class EditorDocumentRegistry;
 class EditorInputSystem;
 class EditorToolManager;
 } // namespace duct::editor
@@ -55,7 +55,7 @@ struct EditorServices {
     EditorLayoutManager* layout = nullptr;          // PR 5b
     duct::editor::EditorInputSystem* input = nullptr;       // PR 7b
     duct::editor::EditorToolManager* tools = nullptr;       // PR 8/9
-    duct::editor::EditorDocumentRegistry* documents = nullptr;       // PR 6c
+    EditorDocumentRegistry* documents = nullptr;            // PR 6c
     duct::editor::EditorProjectSession* projectSession = nullptr;    // PR 6c
 };
 

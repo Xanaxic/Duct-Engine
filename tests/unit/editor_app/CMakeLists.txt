@@ -42,3 +42,11 @@ duct_add_gtest(duct_test_editor_host
         duct_core
     LABELS "unit;editor_app"
 )
+
+duct_add_gtest(duct_test_editor_project_session
+    SOURCES test_editor_project_session.cpp
+    LIBS
+        duct_core
+        duct_editor_framework
+    LABELS unit
+)

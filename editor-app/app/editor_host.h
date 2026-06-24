@@ -26,8 +26,6 @@ class EditorLayoutManager;
 
 namespace duct::editor {
 
-class EditorProjectSession;
-class EditorDocumentRegistry;
 class EditorInputSystem;
 class EditorToolManager;
 

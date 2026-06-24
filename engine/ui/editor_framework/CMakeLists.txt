@@ -11,6 +11,11 @@ add_library(duct_editor_framework STATIC
     reflected_property_writeback.cpp
     edit_context.h
     editor_document_types.h
+    editor_document_id.h
+    editor_document.h
+    editor_document_registry.h
+    editor_document_registry.cpp
+    editor_project_session.h
     editor_command_context.h
     editor_texture_id.h
     editor_command.h
@@ -62,6 +67,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     reflected_property_writeback.cpp
     edit_context.h
     editor_document_types.h
+    editor_document_id.h
+    editor_document.h
+    editor_document_registry.h
+    editor_document_registry.cpp
+    editor_project_session.h
     editor_command_context.h
     editor_texture_id.h
     editor_command.h

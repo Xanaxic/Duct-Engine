@@ -1,0 +1,168 @@
+#include "editor_document_registry.h"
+
+#include "engine/core/error/error_code.h"
+
+#include <unordered_map>
+#include <vector>
+
+namespace duct::editor_framework {
+
+namespace {
+
+[[nodiscard]] auto NextInstanceHandle() noexcept -> std::uint64_t {
+    static std::uint64_t counter = 0;
+    return ++counter;
+}
+
+/// Canonical equality key for EditorDocumentId used as an unordered_map key.
+/// Must respect the exactly-one-persistent invariant:
+///   persistent-A: (type, asset)
+///   persistent-B: (type, projectRelativeSourcePath)
+///   transient-C:  (type, transientHandle)
+struct DocumentIdKey {
+    EditorDocumentType type{};
+    core::AssetId asset = core::AssetId::Null();  // used for form A
+    std::string path;                              // used for form B
+    std::uint64_t transientHandle = 0;             // used for form C
+
+    bool operator==(const DocumentIdKey& rhs) const noexcept {
+        if (type != rhs.type) {
+            return false;
+        }
+        if (!asset.IsNull() || !rhs.asset.IsNull()) {
+            // At least one side is in form A
+            return asset == rhs.asset;
+        }
+        if (!path.empty() || !rhs.path.empty()) {
+            // Form B
+            return path == rhs.path;
+        }
+        // Form C
+        return transientHandle == rhs.transientHandle;
+    }
+};
+
+struct DocumentIdKeyHash {
+    std::size_t operator()(const DocumentIdKey& k) const noexcept {
+        std::size_t h = std::hash<int>{}(static_cast<int>(k.type));
+        if (!k.asset.IsNull()) {
+            core::AssetIdHash ah;
+            h ^= ah(k.asset) + 0x9e3779b9ULL + (h << 6U) + (h >> 2U);
+        } else if (!k.path.empty()) {
+            h ^= std::hash<std::string>{}(k.path) + 0x9e3779b9ULL + (h << 6U) + (h >> 2U);
+        } else {
+            h ^= std::hash<std::uint64_t>{}(k.transientHandle) + 0x9e3779b9ULL + (h << 6U) +
+                 (h >> 2U);
+        }
+        return h;
+    }
+};
+
+[[nodiscard]] auto MakeKey(const EditorDocumentId& id) -> DocumentIdKey {
+    DocumentIdKey key;
+    key.type = id.type;
+    if (!id.asset.IsNull()) {
+        key.asset = id.asset;  // form A
+    } else if (!id.projectRelativeSourcePath.empty()) {
+        key.path = id.projectRelativeSourcePath;  // form B
+    } else {
+        key.transientHandle = id.transientHandle;  // form C
+    }
+    return key;
+}
+
+} // namespace
+
+struct EditorDocumentRegistry::Impl {
+    struct Entry {
+        std::unique_ptr<IEditorDocument> document;
+        EditorDocumentInstanceId handle;
+    };
+
+    std::vector<Entry> entries;
+    std::unordered_map<DocumentIdKey, std::size_t, DocumentIdKeyHash> indexByKey;
+    std::unordered_map<std::uint64_t, std::size_t> indexByHandle;
+    EditorDocumentInstanceId activeDocument{};
+};
+
+EditorDocumentRegistry::EditorDocumentRegistry() : impl_(std::make_unique<Impl>()) {}
+EditorDocumentRegistry::~EditorDocumentRegistry() = default;
+EditorDocumentRegistry::EditorDocumentRegistry(EditorDocumentRegistry&&) noexcept = default;
+auto EditorDocumentRegistry::operator=(EditorDocumentRegistry&&) noexcept
+    -> EditorDocumentRegistry& = default;
+
+auto EditorDocumentRegistry::Register(std::unique_ptr<IEditorDocument> doc)
+    -> Result<EditorDocumentInstanceId> {
+    if (!doc) {
+        return Result<EditorDocumentInstanceId>::Err(ErrorCode::InvalidData,
+                                                     "EditorDocumentRegistry::Register: null document");
+    }
+
+    const auto& id = doc->Id();
+    if (auto valid = id.Validate(); valid.IsErr()) {
+        return Result<EditorDocumentInstanceId>::Err(
+            valid.GetError(),
+            "EditorDocumentRegistry::Register: invalid document id: " +
+                std::string(valid.GetMessage()));
+    }
+
+    auto key = MakeKey(id);
+    if (impl_->indexByKey.count(key) != 0) {
+        return Result<EditorDocumentInstanceId>::Err(
+            ErrorCode::InvalidData,
+            "EditorDocumentRegistry::Register: duplicate EditorDocumentId (same identity "
+            "already registered)");
+    }
+
+    EditorDocumentInstanceId handle{NextInstanceHandle()};
+    const std::size_t idx = impl_->entries.size();
+    impl_->entries.push_back(Impl::Entry{std::move(doc), handle});
+    impl_->indexByKey.emplace(std::move(key), idx);
+    impl_->indexByHandle.emplace(handle.value, idx);
+    return Result<EditorDocumentInstanceId>::Ok(handle);
+}
+
+auto EditorDocumentRegistry::Find(const EditorDocumentId& id) const
+    -> Result<EditorDocumentInstanceId> {
+    auto key = MakeKey(id);
+    auto it = impl_->indexByKey.find(key);
+    if (it == impl_->indexByKey.end()) {
+        return Result<EditorDocumentInstanceId>::Err(ErrorCode::InvalidData,
+                                                     "EditorDocumentRegistry::Find: document not found");
+    }
+    return Result<EditorDocumentInstanceId>::Ok(impl_->entries[it->second].handle);
+}
+
+auto EditorDocumentRegistry::Get(EditorDocumentInstanceId id) const -> Result<IEditorDocument*> {
+    if (!id.IsValid()) {
+        return Result<IEditorDocument*>::Err(ErrorCode::InvalidData,
+                                             "EditorDocumentRegistry::Get: invalid handle");
+    }
+    auto it = impl_->indexByHandle.find(id.value);
+    if (it == impl_->indexByHandle.end()) {
+        return Result<IEditorDocument*>::Err(ErrorCode::InvalidData,
+                                             "EditorDocumentRegistry::Get: handle not found");
+    }
+    return Result<IEditorDocument*>::Ok(impl_->entries[it->second].document.get());
+}
+
+auto EditorDocumentRegistry::ActiveDocument() const noexcept -> EditorDocumentInstanceId {
+    return impl_->activeDocument;
+}
+
+void EditorDocumentRegistry::SetActiveDocument(EditorDocumentInstanceId id) noexcept {
+    impl_->activeDocument = id;
+}
+
+auto EditorDocumentRegistry::GetActiveDocument() const noexcept -> IEditorDocument* {
+    if (!impl_->activeDocument.IsValid()) {
+        return nullptr;
+    }
+    auto it = impl_->indexByHandle.find(impl_->activeDocument.value);
+    if (it == impl_->indexByHandle.end()) {
+        return nullptr;
+    }
+    return impl_->entries[it->second].document.get();
+}
+
+} // namespace duct::editor_framework

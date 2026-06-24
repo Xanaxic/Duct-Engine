@@ -14,10 +14,14 @@
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
+#include "engine/ui/editor_documents/scene_document.h"
+#include "engine/ui/editor_framework/editor_document_registry.h"
+#include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/viewport_panel.h"
 #include "engine/ui/editor_panels/hierarchy_panel.h"
 #include "engine/ui/editor_panels/inspector_panel.h"
+#include "engine/ui/editor_panels/project_panel.h"
 
 #include <imgui.h>
 
@@ -56,6 +60,7 @@ struct EditorHost::Impl {
     editor_framework::ViewportPanel viewportPanel{};
     HierarchyPanel hierarchyPanel{};
     InspectorPanel inspectorPanel{};
+    ProjectPanel projectPanel{};
 
     std::optional<scene::SceneSerializer> sceneSerializer;
     EditorSceneBinding binding{};
@@ -63,11 +68,17 @@ struct EditorHost::Impl {
     std::optional<EditorViewportSize> lastValidCameraSize;
     EditorInputCaptureState inputCapture{};
 
+    // PR 6c: Project session + document registry
+    EditorProjectSession projectSession{};
+    editor_framework::EditorDocumentRegistry documentRegistry{};
+
     [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices {
         return editor_framework::EditorServices{
             .theme = &themeStore,
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,
+            .documents = &documentRegistry,
+            .projectSession = &projectSession,
         };
     }
 
@@ -139,37 +150,19 @@ struct EditorHost::Impl {
         return scenePreview.SetViewportRenderSize(panelW, panelH);
     }
 
-    [[nodiscard]] auto SaveSceneNow(app::EngineContext& engine) -> Result<void> {
-        if (engine.sceneWorld == nullptr || !sceneSerializer.has_value()) {
+    /// Save through the Document boundary (spec §9 anti-shortcut #4).
+    [[nodiscard]] auto SaveSceneNow() -> Result<void> {
+        auto* activeDoc = documentRegistry.GetActiveDocument();
+        if (activeDoc == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "SaveSceneNow: scene or serializer unavailable");
+                                     "SaveSceneNow: no active document");
         }
-        if (!CanSaveEditorScene(engine, binding)) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "SaveSceneNow: project scene save target unavailable");
+        auto saved = activeDoc->Save();
+        if (saved.IsErr()) {
+            return saved;
         }
-
-        auto scenePath = ResolveEditorDefaultSceneSavePath(engine);
-        if (scenePath.IsErr()) {
-            return Result<void>::Err(scenePath.GetError(), std::string(scenePath.GetMessage()));
-        }
-
-        auto bytes = sceneSerializer->Save(*engine.sceneWorld);
-        if (bytes.IsErr()) {
-            return Result<void>::Err(bytes.GetError(),
-                                     "SaveSceneNow serialize: " + std::string(bytes.GetMessage()));
-        }
-
-        const auto& data = bytes.Unwrap();
-        if (auto wrote = WriteBinaryFileAtomic(scenePath.Unwrap(), data); wrote.IsErr()) {
-            return Result<void>::Err(wrote.GetError(),
-                                     "SaveSceneNow: " + std::string(wrote.GetMessage()));
-        }
-
+        // Sync the binding flag for UI state (legacy CanSaveEditorScene check).
         binding.requiresInitialSave = false;
-        editContext.commandStack.MarkSavePoint();
-        DUCT_LOG_INFO(kLogCategory, "Scene saved to %s (%zu bytes)",
-                      scenePath.Unwrap().string().c_str(), data.size());
         return Result<void>::Ok();
     }
 
@@ -195,11 +188,16 @@ struct EditorHost::Impl {
         }
 
         if (ImGui::BeginMenu("File")) {
+            const auto* activeDoc = documentRegistry.GetActiveDocument();
             const bool sceneHasUnsavedChanges =
-                binding.requiresInitialSave || editContext.commandStack.IsDirty();
-            const bool canSave = sceneHasUnsavedChanges && CanSaveEditorScene(engine, binding);
+                (activeDoc != nullptr && activeDoc->IsDirty()) ||
+                (activeDoc == nullptr &&
+                 (binding.requiresInitialSave || editContext.commandStack.IsDirty()));
+            const bool canSave =
+                sceneHasUnsavedChanges && projectSession.HasProject() &&
+                CanSaveEditorScene(engine, binding);
             if (ImGui::MenuItem("Save", "Ctrl+S", false, canSave)) {
-                if (auto saved = SaveSceneNow(engine); saved.IsErr()) {
+                if (auto saved = SaveSceneNow(); saved.IsErr()) {
                     DUCT_LOG_ERROR(kLogCategory, "Save failed: %s",
                                    std::string(saved.GetMessage()).c_str());
                 }
@@ -258,6 +256,35 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
     if (openResult.IsErr()) {
         return Result<void>::Err(openResult.GetError(),
                                  "EditorHost open scene: " + std::string(openResult.GetMessage()));
+    }
+
+    // PR 6c: Build project session from the engine context project.
+    if (engine.project != nullptr) {
+        next->projectSession.project = *engine.project;  // copy the Project value
+    }
+
+    // PR 6c: Create and register SceneDocument if we have a project and a scene path.
+    if (engine.project != nullptr && !next->binding.scenePath.empty()) {
+        // Compute the project-relative path for the document identity.
+        const std::string relPath =
+            engine.project->defaultScene.generic_string();
+
+        auto docResult = editor_documents::SceneDocument::Create(
+            relPath, next->binding.scenePath, *engine.sceneWorld, *next->sceneSerializer,
+            next->editContext.commandStack, next->binding.requiresInitialSave);
+        if (docResult.IsErr()) {
+            return Result<void>::Err(docResult.GetError(),
+                                     "EditorHost scene document: " +
+                                         std::string(docResult.GetMessage()));
+        }
+
+        auto regResult = next->documentRegistry.Register(std::move(docResult).Unwrap());
+        if (regResult.IsErr()) {
+            return Result<void>::Err(regResult.GetError(),
+                                     "EditorHost register document: " +
+                                         std::string(regResult.GetMessage()));
+        }
+        next->documentRegistry.SetActiveDocument(regResult.Unwrap());
     }
 
     auto serviceResult = ValidateRequiredServices(next->Services());
@@ -338,6 +365,13 @@ auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext
     auto inspResult = impl_->inspectorPanel.Draw(impl_->editContext, *impl_->reflection);
     if (inspResult.IsErr()) {
         return inspResult;
+    }
+
+    // PR 6c: draw Project Panel
+    editor_framework::EditorPanelContext panelCtx{.services = &services};
+    auto projResult = impl_->projectPanel.Draw(panelCtx);
+    if (projResult.IsErr()) {
+        return projResult;
     }
 
     impl_->DrawMainMenuBar(engine);
