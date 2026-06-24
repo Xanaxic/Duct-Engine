@@ -19,8 +19,8 @@ standards:
 
 ## 职责
 
-跨领域编辑器基础设施：Viewport 面板、反射上下文、选中上下文、撤销/重做命令栈，以及后续面板注册、
-编辑器事件总线。
+跨领域编辑器基础设施：Viewport 面板、反射上下文、选中上下文、撤销/重做命令栈、panel/menu/command
+registry，以及后续编辑器事件总线。
 通过显式 registry 对 ECS/Scene 进行反射读写访问。
 不依赖 `duct_application`（L12）。
 
@@ -38,6 +38,12 @@ standards:
   命令接收 `IEditorCommandContext&`（非 `SceneWorld&`），由具体 document 模块提供 context 子类。
 - `IEditorCommandContext` / `EditorDocumentType` 是 document-agnostic 的命令上下文抽象，供
   `duct_editor_documents` 等 document 模块实现具体 context（如 `SceneCommandContext`）。
+- `EditorPanelRegistry` / `EditorMenuRegistry` / `EditorCommandRegistry`：进程内注册项，
+  身份为"稳定字符串名 + interned handle"（FNV-1a 派生），不持久化。重复 stableName 注册返回
+  `Err`。registry 拷贝 string 进自身 storage，不保留调用方 string_view。`PlannedStubPanel`
+  占位 stub panel（Draw 显示 "planned"）。
+- `EditorServices` borrowed-services bag：每帧传入 panel/menu/command，避免全局单例。
+  PR 5 填 theme/reflection/editContext/panels/menus/commands；其余 slot nullptr（后续 PR 填）。
 - `WriteReflectedProperty` 是 framework 层共享写回策略：通过 `PropertyInfo::SetRawValue` 写组件字段，
   并在 Transform 写回前预检 dirty 协议、写回后统一进入 Transform dirty 协议，供 Inspector 命令与后续
   gizmo 命令复用。预检失败不得修改 ECS 值。

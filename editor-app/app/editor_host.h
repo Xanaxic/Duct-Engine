@@ -3,6 +3,7 @@
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/imgui_theme/imgui_theme.h"
 
@@ -27,25 +28,8 @@ namespace duct::editor {
 
 class EditorProjectSession;
 class EditorDocumentRegistry;
-class EditorPanelRegistry;
-class EditorMenuRegistry;
-class EditorCommandRegistry;
 class EditorInputSystem;
 class EditorToolManager;
-
-struct EditorServices {
-    EditorProjectSession* projectSession = nullptr;
-    EditorDocumentRegistry* documents = nullptr;
-    EditorPanelRegistry* panels = nullptr;
-    EditorMenuRegistry* menus = nullptr;
-    EditorCommandRegistry* commands = nullptr;
-    editor_framework::EditorLayoutManager* layout = nullptr;
-    EditorInputSystem* input = nullptr;
-    EditorToolManager* tools = nullptr;
-    imgui_theme::EditorThemeRuntimeStore* theme = nullptr;
-    editor_framework::EditorReflectionContext* reflection = nullptr;
-    editor_framework::EditContext* editContext = nullptr;
-};
 
 struct EditorHostDesc {
     imgui_theme::EditorThemeId themeId = imgui_theme::EditorThemeId::DuctIndustrialGraphite;
@@ -98,7 +82,7 @@ class EditorHost {
 
     void SetInputCaptureState(EditorInputCaptureState state) noexcept;
 
-    [[nodiscard]] auto Services() noexcept -> EditorServices;
+    [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices;
 
   private:
     struct Impl;

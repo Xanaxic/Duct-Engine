@@ -29,7 +29,8 @@ namespace duct::editor {
 namespace {
 constexpr log::Category kLogCategory{"EditorHost"};
 
-[[nodiscard]] auto ValidateRequiredServices(const EditorServices& services) -> Result<void> {
+[[nodiscard]] auto ValidateRequiredServices(const editor_framework::EditorServices& services)
+    -> Result<void> {
     if (services.theme == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.theme is null");
     }
@@ -62,8 +63,8 @@ struct EditorHost::Impl {
     std::optional<EditorViewportSize> lastValidCameraSize;
     EditorInputCaptureState inputCapture{};
 
-    [[nodiscard]] auto Services() noexcept -> EditorServices {
-        return EditorServices{
+    [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices {
+        return editor_framework::EditorServices{
             .theme = &themeStore,
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,
@@ -428,9 +429,9 @@ void EditorHost::SetInputCaptureState(EditorInputCaptureState state) noexcept {
     impl_->inputCapture = state;
 }
 
-auto EditorHost::Services() noexcept -> EditorServices {
+auto EditorHost::Services() noexcept -> editor_framework::EditorServices {
     if (!impl_) {
-        return EditorServices{};
+        return editor_framework::EditorServices{};
     }
     return impl_->Services();
 }
