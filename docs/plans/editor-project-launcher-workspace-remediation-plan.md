@@ -7,6 +7,21 @@
 
 ## 1. 结论
 
+### 0.1 术语(必须先锁死 — 三个不同概念, 不要再混叫 "chrome/shell")
+
+这份计划最大的历史问题是把三种东西都叫 "Chrome" 或 "Shell", 导致前后文自相矛盾。本节锁死定义,
+全文按此使用:
+
+| 术语 | 是什么 | 何时做 |
+|---|---|---|
+| **Workspace Shell** | 客户区**内部**的编辑器 UI 骨架: menu / toolbar / dockspace / status bar / panel registry / layout manager。**让编辑器可用的就是它。** | Phase A(现在) |
+| **Launcher Shell** | Project Launcher 的客户区 UI: 项目列表 / create / import / scan / filter / sort。 | Phase B |
+| **Custom Window Chrome** | 真正替换系统标题栏: borderless SDL 窗口 + hit-test + 窗口命令(min/max/close/drag/resize)。纯产品面外观。 | Phase B5(最后) |
+
+落地代码里的类名 `EditorShell` 指 **Workspace Shell**(不强制改名, 但读文档时按此理解)。
+"top bar / 顶栏" 指 Workspace Shell 客户区内画的那两行(§2.3), **不是** Custom Window Chrome。
+Phase A 的 Workspace Shell **不画** min/max/close 窗口按钮 —— 那属于 Custom Window Chrome(B5)。
+
 当前 editor 的问题不是“界面难看”或“少几个按钮”。核心问题是:
 
 1. 默认启动路径没有 Project Launcher, 直接进入了无 project 的 Workspace。
@@ -15,7 +30,8 @@
 4. `EditorLayoutManager`、`EditorPanelRegistry` 已经存在, 但不是当前可见布局的实际 owner。
 5. Windows 标题栏仍是系统标题栏, 菜单被画在客户区第二行, Logo 和 top bar 不在同一条应用 chrome 里, 不符合专业引擎 editor 的基础产品合同。
 
-本计划的方向是: **先补 Editor Chrome / Project Launcher / Workspace Shell 三个架构边界, 再继续做 editor 功能。**
+本计划的方向是: **先补 Workspace Shell / Project Launcher / Layout 主路径三个架构边界, 再继续做 editor 功能。**
+Custom Window Chrome(borderless 标题栏替换)是后续产品面, **不在**这三个前置边界里(见 §0.1 术语 + §15 Phase B)。
 
 ## 2. 硬性产品合同
 
@@ -28,18 +44,20 @@
 - `--project <path>` 是快速进入 Workspace 的路径; project 加载失败时进入 Launcher 并显示错误。
 - 无 project 的空 Workspace 只能通过显式 `--dev-empty-workspace` 进入, 用于调试, 不能是用户默认路径。
 
-### 2.2 Editor Chrome(自绘标题栏)合同
+### 2.2 Custom Window Chrome 合同(Phase B5 — 不参与 Phase A 验收)
 
-- editor chrome(borderless 窗口 + ImGui 顶栏)是**一套跨平台实现**, 不是 Windows 专属。实现手段见 §5(SDL3 hit-test)。
-- Logo、应用标题、主菜单、Undo/Redo、项目名、窗口控制按钮必须属于同一个 Editor Chrome 顶部区域。
-- chrome 必须保留原生窗口行为(由 SDL 委托给 OS, **不自己模拟**):
+> 本节定义的是**未来**合同(见 §0.1 的 Custom Window Chrome 定义)。它**不是**让编辑器可用的硬化项,
+> **不计入 Phase A 验收线**。Phase A 用普通 SDL native 标题栏即可; 本节到 §15 Phase B5 才落地。
+
+- Custom Window Chrome(borderless 窗口 + ImGui 客户区顶栏)是**一套跨平台实现**, 不是 Windows 专属。实现手段见 §5(SDL3 hit-test)。
+- 替换系统标题栏后, Logo、应用标题、主菜单、Undo/Redo、项目名、窗口控制按钮属于同一个客户区顶部区域。
+- 必须保留原生窗口行为(由 SDL 委托给 OS, **不自己模拟**):
   - 拖拽移动窗口(hit-test 返回 draggable, OS 跑移动循环 → Snap/Aero 自动可用)
   - 双击标题栏最大化/还原
   - 四边/四角 resize hit-test
   - 最小化、最大化/还原、关闭按钮 → 调用真实 OS window command
   - DPI 缩放正确
 - editor 层不能直接散落 Win32/SDL 私有调用。窗口装饰、hit-test、窗口命令必须通过 `duct_platform` 的正式接口或 app 层集中桥接。
-- **这是 net-new 产品面, 不是让编辑器可用的硬化项** —— 排在 §0 的产品面阶段, 不作为前置 Batch 0。
 
 ### 2.3 Top bar 合同(两行, 不是一行塞满)
 
@@ -206,18 +224,35 @@ struct WindowChromeRegion {
 
 实现规则:
 
-- 建窗口加 `SDL_WINDOW_BORDERLESS | SDL_WINDOW_RESIZABLE`。**两个都要** —— 缺 RESIZABLE 时
-  resize hit-test 不触发(已知坑)。
+- **decoration mode 运行时切换靠 `SDL_SetWindowBordered(window, bordered)`**, 不是只靠 create flag:
+  `Native` → `SDL_SetWindowBordered(true)`; `CustomChrome` → `SDL_SetWindowBordered(false)` + 装 hit-test。
+  这样 Phase A(native)→ B5(custom)可同窗口切换, 不必重建窗口。
+- 建窗口加 `SDL_WINDOW_RESIZABLE`(borderless 可后置切换, 但 RESIZABLE 必须建窗口时就有 ——
+  缺它 resize hit-test 不触发, 且 `SDL_MaximizeWindow` 不生效)。
 - `SDL_SetWindowHitTest(window, cb, ctx)`; 回调把 `WindowChromeRegion` 命中翻译成
   `SDL_HitTestResult`:
   - 标题栏空白 → `SDL_HITTEST_DRAGGABLE`
   - 8 个边/角 → `SDL_HITTEST_RESIZE_*`(无单个 `SDL_HITTEST_RESIZE`)
   - 菜单/按钮/输入框 → `SDL_HITTEST_NORMAL`
-- min/max/close → `SDL_MinimizeWindow` / `SDL_MaximizeWindow` / `SDL_RestoreWindow`。
+- 窗口命令(`ExecuteWindowCommand`)映射:
+  - `Minimize` → `SDL_MinimizeWindow`
+  - `Maximize` → `SDL_MaximizeWindow`(需 RESIZABLE)
+  - `Restore` → `SDL_RestoreWindow`
+  - `ToggleMaximize` → `IsMaximized() ? Restore : Maximize`
+  - **`Close` 不直接销毁窗口** —— 它向 app loop 发 close/quit 请求, 走 §6 的
+    dirty-document guard → save prompt → 有序 shutdown。把 close 当成 `SDL_DestroyWindow`
+    会跳过 dirty 保护和 shutdown 顺序。
+- **max/restore 是异步请求**: `SDL_MaximizeWindow`/`RestoreWindow` 在部分窗口系统上是请求,
+  最终状态经窗口事件反映。chrome 的 maximize/restore 图标必须从窗口事件或 `IsMaximized()` 查询
+  同步, **不能**点完就乐观翻转本地 bool。
 - **关键**: 返回 `DRAGGABLE` 后由 **OS 跑移动循环**, 所以 Aero Snap / 边缘平铺**自动可用**。
   绝不允许"自己监听鼠标 + `SDL_SetWindowPosition` 挪窗口"—— 那样会丢掉 Snap。
 - editor-app 不能直接 include `SDL.h` / `windows.h`; 只通过 `platform::Window` 接口。
 - 官方可抄参考: `SDL3 test/testhittesting.c`。
+
+> 结论: borderless + min/max/close **技术上完全能做, SDL3 接口现成**, 不是风险不可控项。它排在
+> 后面纯粹因为它横跨 platform / app / shell / input-capture / dirty-shutdown 多层, 不该和 A1
+> 的布局主路径硬化混在一个 batch。
 
 ### 5.3 必须防御的 SDL bug(text-input + borderless 拖拽卡死)
 
@@ -273,7 +308,9 @@ Launcher 不允许创建:
 
 ### 6.3 Launcher UI 合同
 
-Launcher 顶部也使用同一套自绘 chrome:
+Launcher 第一阶段用**普通 SDL native 标题栏 + 客户区内的 LauncherShell 顶部区域**, **不依赖**
+Custom Window Chrome(borderless/hit-test)。Custom Window Chrome 到 §15 Phase B5 时再统一替换
+Launcher 与 Workspace 两处的窗口装饰。下图是客户区内的 LauncherShell 布局(顶上那条仍是系统标题栏):
 
 ```text
 +--------------------------------------------------------------------------------+
@@ -537,7 +574,8 @@ struct EditorCommandPresentation {
     std::string_view category;
     std::uint32_t order = 0;
     bool showInMenu = true;
-    bool showInToolbar = false;
+    bool showInGlobalToolbar = false;   // Save/Undo/Redo 等全局命令
+    bool showInViewportOverlay = false; // transform 工具等视口上下文命令
     bool checkable = false;
 };
 
@@ -550,19 +588,19 @@ struct EditorCommandState {
 
 最低命令集:
 
-| 命令 | 菜单 | Toolbar | enabled 条件 |
-|---|---|---|---|
-| `duct.command.file.new_project` | File | false | launcher/workspace 均可 |
-| `duct.command.file.open_project` | File | false | 总是 |
-| `duct.command.file.close_project` | File | false | workspace project loaded |
-| `duct.command.file.save` | File | true | active document dirty |
-| `duct.command.edit.undo` | Edit | true | command stack can undo |
-| `duct.command.edit.redo` | Edit | true | command stack can redo |
-| `duct.command.view.reset_layout` | View | false | shell/layout initialized |
-| `duct.command.tool.select` | Tools | true | workspace |
-| `duct.command.tool.translate` | Tools | true | workspace |
-| `duct.command.tool.rotate` | Tools | true | workspace |
-| `duct.command.tool.scale` | Tools | true | workspace |
+| 命令 | 菜单 | GlobalToolbar | ViewportOverlay | enabled 条件 |
+|---|---|---|---|---|
+| `duct.command.file.new_project` | File | false | false | launcher/workspace 均可 |
+| `duct.command.file.open_project` | File | false | false | 总是 |
+| `duct.command.file.close_project` | File | false | false | workspace project loaded |
+| `duct.command.file.save` | File | true | false | active document dirty |
+| `duct.command.edit.undo` | Edit | true | false | command stack can undo |
+| `duct.command.edit.redo` | Edit | true | false | command stack can redo |
+| `duct.command.view.reset_layout` | View | false | false | shell/layout initialized |
+| `duct.command.tool.select` | Tools | false | true | workspace |
+| `duct.command.tool.translate` | Tools | false | true | workspace |
+| `duct.command.tool.rotate` | Tools | false | true | workspace |
+| `duct.command.tool.scale` | Tools | false | true | workspace |
 
 规则:
 
@@ -597,7 +635,7 @@ Viewport panel 必须一直存在。
 
 ### 12.3 Gizmo
 
-- transform tool button 在 top bar 可见。
+- transform tool button 在**视口左上角 overlay** 可见(不在全局 top bar; 见 §2.3/§9.3)。
 - no selection 时按钮仍可见, gizmo 不显示。
 - selection stale 要先 sanitize, 不让 Inspector/Tool 把整帧炸掉。
 - gizmo 继续走 transaction/document command path, 不允许 direct ECS write fallback。
@@ -862,7 +900,7 @@ Workspace:
 验收:
 
 - Undo/Redo 在 Edit menu 和 top bar 都可见。
-- Transform tools 在 Tools menu 和 top bar 都可见。
+- Transform tools 在 Tools menu 和**视口左上角 overlay** 可见(不在全局 top bar)。
 - 快捷键、菜单、按钮行为一致。
 
 ### Batch 7: Frame Order 与 Capture
@@ -946,7 +984,7 @@ python -m archmap.cli check --generated
 ### Workspace
 
 1. Workspace 顶部没有系统标题栏。
-2. Logo、File/Edit/View/Tools、Undo/Redo、Transform tools、窗口按钮在同一顶部区域。
+2. Logo、File/Edit/View/Tools、Undo/Redo、窗口按钮在同一顶部区域; Transform tools 在视口左上角 overlay(不在顶部)。
 3. 默认 Viewport 居中, Hierarchy 左侧, Inspector 右侧, Project/Console 底部。
 4. Grid 默认可见。
 5. 选中实体后 transform gizmo 可见。
