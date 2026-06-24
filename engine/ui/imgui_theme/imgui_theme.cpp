@@ -4,7 +4,6 @@
 
 #include <imgui.h>
 
-#include <cstring>
 #include <string>
 
 namespace duct::imgui_theme {
@@ -99,27 +98,29 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     t.fonts[static_cast<std::size_t>(F::Icon)] =
         EditorFontSpec{.family = "", .style = "", .sizePx = 14.0F};
 
-    // Icon codepoints — placeholders (U+0000). Icon font is not loaded in E6,
-    // so these are seams only. Post-E6 icon font integration fills real
-    // codepoints (e.g. FontAwesome / Lucide). Every entry is explicitly set so
-    // that an unfilled role is detectable as a deviation, not as a silent zero.
+    // Icon codepoints — E6 leaves these as the sentinel kIconUnfilled because
+    // the icon font is not loaded. Post-E6 icon font integration fills real
+    // codepoints (e.g. FontAwesome / Lucide). Using a non-zero sentinel (not
+    // U+0000) makes a forgotten role detectable: a filled role is a real
+    // codepoint, an unfilled one stays kIconUnfilled.
+    constexpr char32_t kIconUnfilled = static_cast<char32_t>(-1);
     const auto icon = [&](I role, char32_t cp) {
         t.icons[static_cast<std::size_t>(role)] = cp;
     };
-    icon(I::Save, U'\u0000');
-    icon(I::Open, U'\u0000');
-    icon(I::Search, U'\u0000');
-    icon(I::Settings, U'\u0000');
-    icon(I::Play, U'\u0000');
-    icon(I::Pause, U'\u0000');
-    icon(I::Stop, U'\u0000');
-    icon(I::Translate, U'\u0000');
-    icon(I::Rotate, U'\u0000');
-    icon(I::Scale, U'\u0000');
-    icon(I::Asset, U'\u0000');
-    icon(I::Scene, U'\u0000');
-    icon(I::Warning, U'\u0000');
-    icon(I::Error, U'\u0000');
+    icon(I::Save, kIconUnfilled);
+    icon(I::Open, kIconUnfilled);
+    icon(I::Search, kIconUnfilled);
+    icon(I::Settings, kIconUnfilled);
+    icon(I::Play, kIconUnfilled);
+    icon(I::Pause, kIconUnfilled);
+    icon(I::Stop, kIconUnfilled);
+    icon(I::Translate, kIconUnfilled);
+    icon(I::Rotate, kIconUnfilled);
+    icon(I::Scale, kIconUnfilled);
+    icon(I::Asset, kIconUnfilled);
+    icon(I::Scene, kIconUnfilled);
+    icon(I::Warning, kIconUnfilled);
+    icon(I::Error, kIconUnfilled);
 
     t.rounding = 3.0F;
     t.borderSize = 1.0F;
@@ -160,9 +161,10 @@ auto ResolveThemeTokens(const EditorThemeSourceTokens& src, IEditorFontResolver&
         rt.spacing[i] = src.spacing[i] * dpiScale;
     }
 
-    // Rounding / border / disabled alpha: scaled (geometric) or clamped.
+    // Rounding / border are geometric sizes (px) — scaled by dpi. disabledAlpha
+    // is dimensionless and copied unchanged.
     rt.rounding = src.rounding * dpiScale;
-    rt.borderSize = src.borderSize;
+    rt.borderSize = src.borderSize * dpiScale;
     rt.disabledAlpha = src.disabledAlpha;
 
     // Fonts: resolve each role through the resolver. EditorFontRole::Icon may
@@ -281,6 +283,10 @@ auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<vo
     style.WindowBorderSize = tokens.borderSize;
     style.ChildBorderSize = tokens.borderSize;
     style.PopupBorderSize = tokens.borderSize;
+    // Frame and tab borders are intentionally 0 for a flat modern UI — the
+    // theme expresses "has border" via Window/Child/Popup only. If per-element
+    // border control is needed later, add dedicated roles rather than reusing
+    // borderSize here.
     style.FrameBorderSize = 0.0F;
     style.TabBorderSize = 0.0F;
 
@@ -300,6 +306,9 @@ auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<vo
                                     Spacing(tokens, EditorSpacingRole::ItemSpacing) * 0.5F};
     style.IndentSpacing = Spacing(tokens, EditorSpacingRole::ItemSpacing) * 2.0F;
     style.ScrollbarSize = Spacing(tokens, EditorSpacingRole::InspectorRowHeight);
+    // GrabMinSize is a hard floor so the scrollbar grab stays grabbable even
+    // at tiny content ratios; not theme-driven (it is a usability minimum, not
+    // a visual token).
     style.GrabMinSize = 8.0F;
 
     return Result<void>::Ok();

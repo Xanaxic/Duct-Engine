@@ -109,7 +109,12 @@ constexpr std::size_t kEditorIconRoleCount =
 /// EditorFontBinding at resolve time.
 struct EditorFontSpec {
     std::string family;        // e.g. "Inter", "Roboto Mono"
-    std::string style;         // e.g. "Regular", "Bold"
+    std::string style;         // e.g. "Regular", "Bold" — matched by the
+                               // IEditorFontResolver implementer against its
+                               // loaded font styles. E6's resolver may ignore
+                               // this field if the atlas only loads one style
+                               // per family; post-E6 atlas owners use it to
+                               // pick the correct ImFont*.
     float sizePx = 0.0F;
 };
 
