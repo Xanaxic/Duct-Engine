@@ -23,6 +23,8 @@ add_library(duct_editor_framework STATIC
     editor_command_registry.cpp
     editor_menu_registry.h
     editor_menu_registry.cpp
+    editor_layout_manager.h
+    editor_layout_manager.cpp
 )
 
 target_include_directories(duct_editor_framework PUBLIC
@@ -69,4 +71,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_command_registry.cpp
     editor_menu_registry.h
     editor_menu_registry.cpp
+    editor_layout_manager.h
+    editor_layout_manager.cpp
 )

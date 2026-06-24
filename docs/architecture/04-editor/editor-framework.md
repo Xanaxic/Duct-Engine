@@ -44,6 +44,12 @@ registry，以及后续编辑器事件总线。
   占位 stub panel（Draw 显示 "planned"）。
 - `EditorServices` borrowed-services bag：每帧传入 panel/menu/command，避免全局单例。
   PR 5 填 theme/reflection/editContext/panels/menus/commands；其余 slot nullptr（后续 PR 填）。
+- `EditorLayoutManager`：dock 状态唯一所有者（`io.IniFilename = nullptr`）。Load 按优先级
+  （user project → project-recommended → global user → built-in default）加载 .ini blob，
+  失败降级并记录 diagnostic。Save 用 `SaveIniSettingsToMemory` 原子写。ResetToBuiltInDefault
+  丢弃当前 dock 状态。ApplyDockBuilderLayout 用稳定 ImGui Label（`###stable_id`）程序化构建默认布局，
+  只在无用户布局/reset 时运行。`BuildDefaultLayoutIni` 是 project-recommended default_layout.ini
+  的唯一内容源（PR 6b 调用）。
 - `WriteReflectedProperty` 是 framework 层共享写回策略：通过 `PropertyInfo::SetRawValue` 写组件字段，
   并在 Transform 写回前预检 dirty 协议、写回后统一进入 Transform dirty 协议，供 Inspector 命令与后续
   gizmo 命令复用。预检失败不得修改 ECS 值。

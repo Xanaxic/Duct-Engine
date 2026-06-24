@@ -1,0 +1,109 @@
+#pragma once
+
+// Editor Layout Manager — sole owner of ImGui dock state.
+//
+// Core contract (spec §9.7): io.IniFilename is set to nullptr by Load(), so
+// ImGui never reads/writes its own .ini file. All dock-state load/save/reset
+// timing is controlled by this manager. This prevents "reset layout" and
+// "persisted user layout" from fighting each other.
+//
+// Load priority (high → low, spec §9.3):
+//   1. User project layout      (<UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini)
+//   2. Project-recommended      (<ProjectRoot>/.duct/editor/default_layout.ini)
+//   3. Global user layout        (<UserConfig>/Duct/Editor/layout.ini)
+//   4. Built-in default          (DockBuilder programmatic, spec §9.5)
+//
+// DockBuilder only runs when there is no saved user layout OR on explicit
+// reset — never every frame (would overwrite user-dragged layouts).
+//
+// Identity model: layout paths use core::ProjectId (persistent) for the
+// per-project user path. The LayoutManager itself is process-local and does
+// not persist its own state — it reads/writes .ini blobs via ImGui's
+// LoadIniSettingsFromMemory / SaveIniSettingsToMemory.
+
+#include "engine/core/error/result.h"
+#include "engine/core/identity/project_id.h"
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace duct::editor_framework {
+
+class EditorPanelRegistry;
+
+/// Session-independent project scope (spec §3 P0 revision: does not depend
+/// on EditorProjectSession). PR 6c adapts its session into this value struct.
+struct EditorLayoutProjectScope {
+    core::ProjectId projectId = core::ProjectId::Null();
+    std::filesystem::path projectRoot;
+    std::filesystem::path projectRecommendedLayoutPath;  // <ProjectRoot>/.duct/editor/default_layout.ini
+    std::filesystem::path userProjectLayoutPath;         // <UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini
+};
+
+struct EditorLayoutLoadDesc {
+    std::optional<EditorLayoutProjectScope> projectScope;
+    std::filesystem::path globalUserLayoutPath;  // <UserConfig>/Duct/Editor/layout.ini
+    bool forceBuiltInDefault = false;             // reset: true
+};
+
+struct EditorLayoutLoadReport {
+    enum class Source { BuiltInDefault, ProjectRecommended, UserProject, GlobalUser } source =
+        Source::BuiltInDefault;
+    bool loaded = false;
+    std::string message;  // diagnostic on failure/degradation
+    bool recovered = false;
+};
+
+struct EditorLayoutSaveDesc {
+    std::optional<EditorLayoutProjectScope> projectScope;
+    std::filesystem::path globalUserLayoutPath;
+    enum class Target { UserProject, GlobalUser } target = Target::UserProject;
+};
+
+class EditorLayoutManager {
+  public:
+    EditorLayoutManager();
+    ~EditorLayoutManager();
+
+    EditorLayoutManager(const EditorLayoutManager&) = delete;
+    auto operator=(const EditorLayoutManager&) -> EditorLayoutManager& = delete;
+    EditorLayoutManager(EditorLayoutManager&&) noexcept;
+    auto operator=(EditorLayoutManager&&) noexcept -> EditorLayoutManager&;
+
+    /// Load dock state by priority (spec §9.3). Sets io.IniFilename = nullptr
+    /// on first call (disables ImGui auto .ini). Requires a live ImGui context.
+    /// On failure at a given priority, records a diagnostic and falls through
+    /// to the next lower priority (recovered=true).
+    [[nodiscard]] auto Load(EditorLayoutLoadDesc desc) -> Result<EditorLayoutLoadReport>;
+
+    /// Save current dock state to the target path (atomic write). Uses
+    /// ImGui::SaveIniSettingsToMemory to extract the blob.
+    [[nodiscard]] auto Save(EditorLayoutSaveDesc desc) -> Result<void>;
+
+    /// Discard current dock state and rebuild the built-in default layout via
+    /// DockBuilder (spec §9.5). Requires a live ImGui context.
+    [[nodiscard]] auto ResetToBuiltInDefault() -> Result<void>;
+
+    /// Apply the DockBuilder default layout using panel stable labels from the
+    /// registry. Called by ResetToBuiltInDefault and by Load when no user
+    /// layout exists.
+    [[nodiscard]] auto ApplyDockBuilderLayout(const EditorPanelRegistry& panels) -> Result<void>;
+
+    /// Generate the default layout .ini blob (DockBuilder default serialized).
+    /// This is the single content source for project-recommended default_layout.ini
+    /// (spec §3 P2 revision). PR 6b calls WriteProjectRecommendedDefaultLayout.
+    [[nodiscard]] auto BuildDefaultLayoutIni() const -> Result<std::string>;
+
+    /// Convenience: write the default layout .ini to
+    /// <ProjectRoot>/.duct/editor/default_layout.ini (atomic write).
+    [[nodiscard]] auto WriteProjectRecommendedDefaultLayout(
+        const std::filesystem::path& projectRoot) -> Result<void>;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace duct::editor_framework
