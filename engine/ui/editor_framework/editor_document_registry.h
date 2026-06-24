@@ -21,8 +21,8 @@ struct EditorDocumentInstanceId {
 /// Registry of editor documents (scenes, materials, blueprints, …).
 ///
 /// Owns all registered IEditorDocument instances (via unique_ptr).
-/// In E6 there is exactly one active document (the default SceneDocument).
-/// The registry is the preparation for multi-document support in future batches.
+/// The current editor host uses one active document at a time; the registry
+/// keeps the document lifetime and identity contract separate from host policy.
 ///
 /// Identity contract:
 ///   - The registry deduplicates by EditorDocumentId. Attempting to register a
@@ -35,7 +35,7 @@ struct EditorDocumentInstanceId {
 /// Layer: duct_editor_framework (interface + mechanism).
 /// Concrete document impls (SceneDocument) live in duct_editor_documents.
 class EditorDocumentRegistry {
-public:
+  public:
     EditorDocumentRegistry();
     ~EditorDocumentRegistry();
 
@@ -60,15 +60,14 @@ public:
 
     /// Find the instance handle for a persistent document identity.
     /// Returns Err if not found.
-    [[nodiscard]] auto Find(const EditorDocumentId& id) const
-        -> Result<EditorDocumentInstanceId>;
+    [[nodiscard]] auto Find(const EditorDocumentId& id) const -> Result<EditorDocumentInstanceId>;
 
     /// Get a borrowed pointer to a document by instance handle.
     /// Returns Err if the handle is invalid or not registered.
     [[nodiscard]] auto Get(EditorDocumentInstanceId id) const -> Result<IEditorDocument*>;
 
     // -------------------------------------------------------------------------
-    // Active document (E6: exactly one; future: active set)
+    // Active document
     // -------------------------------------------------------------------------
 
     /// The currently active document handle. Invalid handle means none active.
@@ -81,7 +80,7 @@ public:
     /// Returns nullptr if no active document is set.
     [[nodiscard]] auto GetActiveDocument() const noexcept -> IEditorDocument*;
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

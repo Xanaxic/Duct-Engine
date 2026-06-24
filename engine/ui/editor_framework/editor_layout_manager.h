@@ -33,26 +33,32 @@ namespace duct::editor_framework {
 
 class EditorPanelRegistry;
 
-/// Session-independent project scope (spec §3 P0 revision: does not depend
-/// on EditorProjectSession). PR 6c adapts its session into this value struct.
+/// Session-independent project scope. Does not depend on EditorProjectSession;
+/// callers adapt their project session into this value struct.
 struct EditorLayoutProjectScope {
     core::ProjectId projectId = core::ProjectId::Null();
     std::filesystem::path projectRoot;
-    std::filesystem::path projectRecommendedLayoutPath;  // <ProjectRoot>/.duct/editor/default_layout.ini
-    std::filesystem::path userProjectLayoutPath;         // <UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini
+    std::filesystem::path
+        projectRecommendedLayoutPath; // <ProjectRoot>/.duct/editor/default_layout.ini
+    std::filesystem::path
+        userProjectLayoutPath; // <UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini
 };
 
 struct EditorLayoutLoadDesc {
     std::optional<EditorLayoutProjectScope> projectScope;
-    std::filesystem::path globalUserLayoutPath;  // <UserConfig>/Duct/Editor/layout.ini
-    bool forceBuiltInDefault = false;             // reset: true
+    std::filesystem::path globalUserLayoutPath; // <UserConfig>/Duct/Editor/layout.ini
+    bool forceBuiltInDefault = false;           // reset: true
 };
 
 struct EditorLayoutLoadReport {
-    enum class Source { BuiltInDefault, ProjectRecommended, UserProject, GlobalUser } source =
-        Source::BuiltInDefault;
+    enum class Source {
+        BuiltInDefault,
+        ProjectRecommended,
+        UserProject,
+        GlobalUser
+    } source = Source::BuiltInDefault;
     bool loaded = false;
-    std::string message;  // diagnostic on failure/degradation
+    std::string message; // diagnostic on failure/degradation
     bool recovered = false;
 };
 
@@ -93,13 +99,13 @@ class EditorLayoutManager {
 
     /// Generate the default layout .ini blob (DockBuilder default serialized).
     /// This is the single content source for project-recommended default_layout.ini
-    /// (spec §3 P2 revision). PR 6b calls WriteProjectRecommendedDefaultLayout.
+    /// and must stay in sync with WriteProjectRecommendedDefaultLayout.
     [[nodiscard]] auto BuildDefaultLayoutIni() const -> Result<std::string>;
 
     /// Convenience: write the default layout .ini to
     /// <ProjectRoot>/.duct/editor/default_layout.ini (atomic write).
-    [[nodiscard]] auto WriteProjectRecommendedDefaultLayout(
-        const std::filesystem::path& projectRoot) -> Result<void>;
+    [[nodiscard]] auto
+    WriteProjectRecommendedDefaultLayout(const std::filesystem::path& projectRoot) -> Result<void>;
 
   private:
     struct Impl;

@@ -23,7 +23,7 @@ struct EditorViewportCameraState {
     duct::math::float3 position{0.0F, 2.0F, -6.0F};
     float yawRadians = 0.0F;
     float pitchRadians = 0.0F;
-    float verticalFovRadians = duct::math::DegreesToRadians(60.0F); // set by viewport FOV slider
+    float verticalFovRadians = duct::math::DegreesToRadians(60.0F);
     float nearPlane = 0.1F;
     float farPlane = 1000.0F;
 };

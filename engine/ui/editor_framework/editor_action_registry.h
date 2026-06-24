@@ -1,14 +1,12 @@
 #pragma once
 
-// EditorActionRegistry (PR 7b, E6.5) — stable-string-name + interned handle
-// action registry. Actions are identified by a stable string name (e.g.
-// "duct.action.undo") and a process-interned EditorActionId handle. The registry
-// owns storage for all names — caller's string_view does not need to outlive the
-// Register call.
+// Stable-string-name + interned-handle action registry. Actions are identified
+// by a stable string name (e.g. "duct.action.undo") and a process-interned
+// EditorActionId handle. The registry owns storage for all names; caller
+// string_views do not need to outlive Register().
 //
-// IMPORTANT: action identity is NOT a closed enum. Every new module (Material
-// Editor, Graph Editor, Sequencer...) can register its own actions without
-// touching core enums. See plan §12.2 / §8.
+// Action identity is not a closed enum. New editor modules register their own
+// actions without touching framework enums.
 
 #include "engine/core/error/result.h"
 
@@ -37,8 +35,8 @@ enum class EditorActionKind : std::uint8_t {
 
 /// Description used when registering an action.
 struct EditorActionDesc {
-    std::string_view stableName;   // e.g. "duct.action.viewport.move_forward"
-    std::string_view displayName;  // e.g. "Move Forward"
+    std::string_view stableName;  // e.g. "duct.action.viewport.move_forward"
+    std::string_view displayName; // e.g. "Move Forward"
     EditorActionKind kind = EditorActionKind::Trigger;
 };
 
@@ -48,7 +46,7 @@ struct EditorActionDesc {
 /// Duplicate stableName → Err. Unknown stableName → Err.
 /// Thread-safety: not thread-safe; used from the editor main thread only.
 class EditorActionRegistry {
-public:
+  public:
     EditorActionRegistry() = default;
 
     // Non-copyable, movable.
@@ -68,10 +66,10 @@ public:
     /// Returns the action kind for a registered id, or Err if unknown.
     [[nodiscard]] auto GetKind(EditorActionId id) const -> Result<EditorActionKind>;
 
-private:
+  private:
     struct Entry {
-        std::string stableName;   // registry-owned copy
-        std::string displayName;  // registry-owned copy
+        std::string stableName;  // registry-owned copy
+        std::string displayName; // registry-owned copy
         EditorActionKind kind = EditorActionKind::Trigger;
         EditorActionId id{};
     };

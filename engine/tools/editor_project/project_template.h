@@ -1,14 +1,12 @@
 #pragma once
 
-// Editor Project Template Service (PR 6b) — creates a new project from the
-// default template: casts a ProjectId, builds the directory tree, writes the
-// default scene / engine.toml / default_layout.ini, and finally writes the
-// .ductproj manifest via PR 6a's writer.
+// Creates a new project from the default template: casts a ProjectId, builds
+// the directory tree, writes the default scene / engine.toml /
+// default_layout.ini, and finally writes the .ductproj manifest.
 //
-// Boundary (spec §3.1): this service casts ProjectId (GenerateProjectIdV4),
-// generates the template tree, and calls PR 6a's writer + PR 5b's
-// WriteProjectRecommendedDefaultLayout. It does NOT modify core config, does
-// NOT create runtime documents (that's PR 6c), does NOT provide a UI.
+// Boundary: this service generates project files and delegates manifest/layout
+// serialization to their owning modules. It does not modify core config, create
+// runtime documents, or provide UI.
 
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/result.h"
@@ -31,8 +29,8 @@ struct CreateProjectTemplateDesc {
 ///   3. Create directory tree (Content/Scenes, Config, .duct/editor).
 ///   4. Write default scene (empty SceneWorld serialized).
 ///   5. Write engine.toml (default config).
-///   6. Write .duct/editor/default_layout.ini via PR 5b LayoutManager.
-///   7. Write .ductproj via PR 6a WriteProjectManifestAtomic (last step —
+///   6. Write .duct/editor/default_layout.ini via LayoutManager.
+///   7. Write .ductproj via WriteProjectManifestAtomic (last step —
 ///      manifest success = project is valid on disk).
 ///   8. Return the constructed config::Project.
 ///
@@ -42,7 +40,7 @@ struct CreateProjectTemplateDesc {
 /// Err carries a partial-path diagnostic.
 ///
 /// If the target directory pre-exists and is non-empty, returns Err without
-/// writing (no overwrite in E6).
+/// writing.
 [[nodiscard]] auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc)
     -> Result<config::Project>;
 

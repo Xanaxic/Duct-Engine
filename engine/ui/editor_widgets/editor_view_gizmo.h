@@ -1,12 +1,7 @@
 #pragma once
 
-// EditorViewGizmo (PR 9 — E6.8) — viewport orientation cube (draw-only seam).
-//
 // Shows the current camera orientation in the top-right corner of the viewport.
-// E6 only draws — click-to-switch-view (Front/Back/Left/Right/Top/Bottom) is
-// post-E6. See spec §3.3 / §0.2 and docs/engineering/ui-vendor-matrix.md.
-//
-// Public API exposes no ImGuizmo / ImViewGizmo types (rule R1).
+// Public API exposes no ImGuizmo types.
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
@@ -37,9 +32,7 @@ class EditorViewGizmo {
 
     /// Draw the orientation cube widget.
     ///
-    /// E6: draw-only seam.  Returns Result<void>; Err if no active ImGui context.
-    /// The returned bool via a future API may indicate "view changed by click" —
-    /// reserved for post-E6.
+    /// Draw-only orientation widget. Returns Err if no active ImGui context exists.
     [[nodiscard]] auto Draw(const EditorViewGizmoDrawDesc& desc) -> Result<void>;
 };
 

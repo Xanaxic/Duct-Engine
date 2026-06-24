@@ -1,10 +1,11 @@
-// Tests for P4 transform matrix helpers (PR 9):
+// Tests for transform matrix helper contracts:
 //   ComposeWorldMatrix / DecomposeWorldMatrixToLocal
 //
 // Coverage:
 //   - root entity (parentWorld=Identity): compose/decompose round-trip
 //   - parented entity: compose(local, parentWorld) -> decompose(world, parentWorld) == local
-//   - parented entity with same-frame parent change: reading stale parentWorld produces wrong result
+//   - parented entity with same-frame parent change: reading stale parentWorld produces wrong
+//   result
 //   - shear/reflection: DecomposeWorldMatrixToLocal returns Err
 //   - singular parentWorld: DecomposeWorldMatrixToLocal returns Err
 
@@ -28,7 +29,9 @@ using namespace duct::scene;
 
 constexpr float kTol = 1e-4F;
 
-bool Near(float a, float b) { return std::abs(a - b) < kTol; }
+bool Near(float a, float b) {
+    return std::abs(a - b) < kTol;
+}
 
 bool TransformNear(const Transform& a, const Transform& b) {
     return Near(a.position.x, b.position.x) && Near(a.position.y, b.position.y) &&
@@ -47,7 +50,7 @@ TEST(TransformUtils, RootEntityRoundTrip) {
     Transform local;
     local.position = {1.0F, 2.0F, 3.0F};
     local.rotation = Quat::FromEuler(0.1F, 0.2F, 0.3F);
-    local.scale    = {1.5F, 2.0F, 0.5F};
+    local.scale = {1.5F, 2.0F, 0.5F};
 
     const float4x4 parentWorld = float4x4::Identity();
 
@@ -65,15 +68,14 @@ TEST(TransformUtils, RootEntityRoundTrip) {
 
 TEST(TransformUtils, ParentedEntityRoundTrip) {
     // Parent has a translation + rotation.
-    float4x4 parentWorld = float4x4::TRS(
-        float3{10.0F, 0.0F, 0.0F},
-        Quat::FromEuler(0.0F, 1.5708F, 0.0F), // 90 deg around Y
-        float3{1.0F, 1.0F, 1.0F});
+    float4x4 parentWorld = float4x4::TRS(float3{10.0F, 0.0F, 0.0F},
+                                         Quat::FromEuler(0.0F, 1.5708F, 0.0F), // 90 deg around Y
+                                         float3{1.0F, 1.0F, 1.0F});
 
     Transform local;
     local.position = {2.0F, 0.0F, 0.0F};
     local.rotation = Quat::Identity();
-    local.scale    = {1.0F, 1.0F, 1.0F};
+    local.scale = {1.0F, 1.0F, 1.0F};
 
     auto worldResult = ComposeWorldMatrix(local, parentWorld);
     ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetMessage();
@@ -88,15 +90,13 @@ TEST(TransformUtils, ParentedEntityRoundTrip) {
 // ---- Parent with scale -------------------------------------------------------
 
 TEST(TransformUtils, ParentedWithScaleRoundTrip) {
-    float4x4 parentWorld = float4x4::TRS(
-        float3{5.0F, 5.0F, 5.0F},
-        Quat::Identity(),
-        float3{2.0F, 3.0F, 4.0F}); // non-uniform parent scale
+    float4x4 parentWorld = float4x4::TRS(float3{5.0F, 5.0F, 5.0F}, Quat::Identity(),
+                                         float3{2.0F, 3.0F, 4.0F}); // non-uniform parent scale
 
     Transform local;
     local.position = {1.0F, -1.0F, 0.5F};
     local.rotation = Quat::FromEuler(0.5F, 0.0F, 0.5F);
-    local.scale    = {1.0F, 2.0F, 1.0F};
+    local.scale = {1.0F, 2.0F, 1.0F};
 
     auto worldResult = ComposeWorldMatrix(local, parentWorld);
     ASSERT_TRUE(worldResult.IsOk()) << worldResult.GetMessage();
@@ -117,26 +117,22 @@ TEST(TransformUtils, ParentedWithScaleRoundTrip) {
 
 TEST(TransformUtils, ParentChangeSameFrameCorrectnessWithFreshMatrix) {
     // "Before" parent world.
-    float4x4 oldParentWorld = float4x4::TRS(
-        float3{0.0F, 0.0F, 0.0F},
-        Quat::Identity(),
-        float3{1.0F, 1.0F, 1.0F});
+    float4x4 oldParentWorld =
+        float4x4::TRS(float3{0.0F, 0.0F, 0.0F}, Quat::Identity(), float3{1.0F, 1.0F, 1.0F});
 
     // Child has a specific local transform.
     Transform local;
     local.position = {1.0F, 0.0F, 0.0F};
     local.rotation = Quat::Identity();
-    local.scale    = {1.0F, 1.0F, 1.0F};
+    local.scale = {1.0F, 1.0F, 1.0F};
 
     // Compute world with the old parent.
     auto worldWithOldParent = ComposeWorldMatrix(local, oldParentWorld);
     ASSERT_TRUE(worldWithOldParent.IsOk());
 
     // Parent transform changed this frame — new parentWorld.
-    float4x4 newParentWorld = float4x4::TRS(
-        float3{100.0F, 0.0F, 0.0F},
-        Quat::Identity(),
-        float3{1.0F, 1.0F, 1.0F});
+    float4x4 newParentWorld =
+        float4x4::TRS(float3{100.0F, 0.0F, 0.0F}, Quat::Identity(), float3{1.0F, 1.0F, 1.0F});
 
     // Gizmo produced a NEW world matrix for the child (after parent moved).
     // User intended child to stay at world-space {1, 0, 0} (same absolute position).
@@ -172,8 +168,8 @@ TEST(TransformUtils, DecomposeShearReturnsErr) {
     float4x4 shearMatrix = float4x4::Identity();
     shearMatrix.m[1][0] = 0.5F; // shear XY
 
-    float4x4 trs = float4x4::TRS(float3{0.0F, 0.0F, 0.0F}, Quat::Identity(),
-                                   float3{1.0F, 1.0F, 1.0F});
+    float4x4 trs =
+        float4x4::TRS(float3{0.0F, 0.0F, 0.0F}, Quat::Identity(), float3{1.0F, 1.0F, 1.0F});
     float4x4 sheared = trs * shearMatrix;
 
     auto result = DecomposeWorldMatrixToLocal(sheared, float4x4::Identity());
@@ -190,7 +186,7 @@ TEST(TransformUtils, DecomposeSingularParentReturnsErr) {
     Transform local;
     local.position = {1.0F, 0.0F, 0.0F};
     local.rotation = Quat::Identity();
-    local.scale    = {1.0F, 1.0F, 1.0F};
+    local.scale = {1.0F, 1.0F, 1.0F};
 
     auto worldResult = ComposeWorldMatrix(local, float4x4::Identity());
     ASSERT_TRUE(worldResult.IsOk());

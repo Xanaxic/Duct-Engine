@@ -43,8 +43,8 @@ enum class EditorDockSlot {
 };
 
 struct EditorPanelDesc {
-    std::string_view stableName;    // "duct.viewport" — stable contract
-    std::string_view displayTitle;  // "Viewport" — may change with locale/version
+    std::string_view stableName;   // "duct.viewport" — stable contract
+    std::string_view displayTitle; // "Viewport" — may change with locale/version
     EditorDockSlot defaultDockSlot = EditorDockSlot::Center;
     bool openByDefault = true;
 };
@@ -58,10 +58,9 @@ class IEditorPanel {
     virtual auto Draw(EditorPanelContext& ctx) -> Result<void> = 0;
 };
 
-/// Generic stub panel for planned-but-unimplemented panels. Draw shows
-/// "Planned — not implemented in E6" + the future owner target. PR 10a
-/// replaces these with real content under the same stable name (it does NOT
-/// re-register — duplicate stableName returns Err).
+/// Generic panel for registered surfaces whose concrete implementation is not
+/// present yet. Replacements keep the same stable name; duplicate stable names
+/// still return Err.
 class PlannedStubPanel final : public IEditorPanel {
   public:
     PlannedStubPanel(EditorPanelDesc desc, std::string_view futureOwnerTarget,
@@ -80,13 +79,13 @@ class PlannedStubPanel final : public IEditorPanel {
 
 class EditorPanelRegistry {
   public:
-    EditorPanelRegistry();  // defined in .cpp (Impl incomplete here)
+    EditorPanelRegistry(); // defined in .cpp (Impl incomplete here)
     ~EditorPanelRegistry();
 
     EditorPanelRegistry(const EditorPanelRegistry&) = delete;
     auto operator=(const EditorPanelRegistry&) -> EditorPanelRegistry& = delete;
-    EditorPanelRegistry(EditorPanelRegistry&&) noexcept;  // defined in .cpp (Impl incomplete here)
-    auto operator=(EditorPanelRegistry&&) noexcept -> EditorPanelRegistry&;  // defined in .cpp
+    EditorPanelRegistry(EditorPanelRegistry&&) noexcept; // defined in .cpp (Impl incomplete here)
+    auto operator=(EditorPanelRegistry&&) noexcept -> EditorPanelRegistry&; // defined in .cpp
 
     /// Register a panel. Returns the interned handle. Duplicate stableName
     /// returns Err — no silent overwrite. The registry copies stableName /

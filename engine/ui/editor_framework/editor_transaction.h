@@ -1,8 +1,8 @@
 #pragma once
 
-// EditorTransaction (PR 9 — batch-e6-pr9) — document-scoped preview/commit/cancel.
+// Document-scoped preview/commit/cancel transaction for editor gestures.
 //
-// Spec §4.1 / §11.2:
+// Contract:
 //   Begin(document, desc)          — bind to a document, enter active state.
 //   Preview(unique_ptr<mutation>)  — apply a preview value each drag frame;
 //                                    auto-reverts the previous preview first.
@@ -48,15 +48,15 @@ struct EditorTransactionDesc {
 ///
 /// Both methods are Result<void> so the transaction can surface ECS errors.
 class IEditorPreviewMutation {
-public:
+  public:
     virtual ~IEditorPreviewMutation() = default;
 
-    [[nodiscard]] virtual auto Apply()  -> Result<void> = 0;
+    [[nodiscard]] virtual auto Apply() -> Result<void> = 0;
     [[nodiscard]] virtual auto Revert() -> Result<void> = 0;
 };
 
 class EditorTransaction {
-public:
+  public:
     EditorTransaction() = default;
     ~EditorTransaction() = default;
 
@@ -69,8 +69,7 @@ public:
 
     /// Start a transaction bound to the given document.
     /// Fails if a transaction is already active — callers must Cancel() first.
-    [[nodiscard]] auto Begin(IEditorDocument& document, EditorTransactionDesc desc)
-        -> Result<void>;
+    [[nodiscard]] auto Begin(IEditorDocument& document, EditorTransactionDesc desc) -> Result<void>;
 
     /// Apply a preview mutation for this drag frame.
     ///
@@ -95,10 +94,10 @@ public:
 
     [[nodiscard]] bool IsActive() const noexcept { return active_; }
 
-private:
-    IEditorDocument*                      document_  = nullptr;
-    std::unique_ptr<IEditorPreviewMutation> preview_  = nullptr;
-    bool                                   active_   = false;
+  private:
+    IEditorDocument* document_ = nullptr;
+    std::unique_ptr<IEditorPreviewMutation> preview_ = nullptr;
+    bool active_ = false;
 };
 
 } // namespace duct::editor_framework

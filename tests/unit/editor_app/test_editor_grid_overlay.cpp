@@ -1,4 +1,4 @@
-// PR 8 (E6.7) — editor grid floor overlay build.
+// Editor grid floor overlay build tests.
 //
 // Verifies the CPU seam that the editor host runs each frame: the grid is built
 // into an EditorDebugDrawList from theme-role colours (GridMinor / GridMajor /

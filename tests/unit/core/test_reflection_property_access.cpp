@@ -142,7 +142,7 @@ TEST(ReflectionPropertyAccess, ReplicatedIsOpaqueAndDoesNotAffectAccess) {
     // Replicated is replication-eligibility metadata read by the future networking
     // layer. core must never interpret it (same policy as AssetRef/Color): a
     // Replicated-hinted property reads, writes, serializes, and stays visible
-    // exactly as an unhinted one. See batch-N0 spec §5.
+    // exactly as an unhinted one.
     PodAccessSample sample;
     const auto property = CountProperty(duct::core::PropertyHints::Replicated);
 

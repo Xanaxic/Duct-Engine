@@ -1,8 +1,8 @@
 #pragma once
 
-// EditorBindingRegistry (PR 7b, E6.5) — maps (context, InputChord) → EditorActionId.
-// Context lives on the binding, not the action, so the same action can be reached
-// from multiple chords and multiple contexts (plan §12.3a M2 revision).
+// Maps (context, InputChord) to EditorActionId. Context lives on the binding,
+// not the action, so the same action can be reached from multiple chords and
+// multiple contexts.
 //
 // Resolve miss (no binding for this context+chord) is normal control flow;
 // returns Ok(nullopt), not Err. Only genuine errors (unknown action name, corrupt
@@ -12,8 +12,8 @@
 // EditorInputSystem::ResolveFrame, not by this registry itself — the registry
 // only provides lookup.
 //
-// Deferred (§12.7): keymap.json IO / action→bindings reverse lookup /
-// default+user override layers / conflict detection / rebinding UI.
+// Keymap persistence, user override layers, conflict detection, and rebinding
+// UI are explicit future extensions; they are not silently emulated here.
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_framework/editor_action_registry.h"
@@ -27,11 +27,9 @@
 
 namespace duct::editor_framework {
 
-/// Editor input context. Closed enum (YAGNI — E6 has no module that needs a
-/// custom context). When Graph/Sequencer need per-panel contexts, upgrade this
-/// to a registered EditorInputContextId (same pattern as EditorActionId).
-///
-/// seam: future upgrade point for panel-local registered contexts.
+/// Editor input context. Closed enum for the current editor surface. When
+/// panel-local contexts need user registration, upgrade this to a registered
+/// EditorInputContextId following the EditorActionId pattern.
 enum class EditorInputContext : std::uint8_t {
     Global,
     Workspace,
@@ -47,20 +45,27 @@ enum class EditorInputContext : std::uint8_t {
 /// Higher numeric value = higher priority.
 [[nodiscard]] constexpr auto ContextPriority(EditorInputContext ctx) noexcept -> int {
     switch (ctx) {
-    case EditorInputContext::Modal:       return 6;
-    case EditorInputContext::TextEditing: return 5;
-    case EditorInputContext::Gizmo:       return 4;
-    case EditorInputContext::Viewport:    return 3;
-    case EditorInputContext::Panel:       return 2;
-    case EditorInputContext::Workspace:   return 1;
-    case EditorInputContext::Global:      return 0;
+    case EditorInputContext::Modal:
+        return 6;
+    case EditorInputContext::TextEditing:
+        return 5;
+    case EditorInputContext::Gizmo:
+        return 4;
+    case EditorInputContext::Viewport:
+        return 3;
+    case EditorInputContext::Panel:
+        return 2;
+    case EditorInputContext::Workspace:
+        return 1;
+    case EditorInputContext::Global:
+        return 0;
     }
     return 0;
 }
 
 /// Describes a binding: maps a chord in a context to an action stable-name.
 struct EditorActionBindingDesc {
-    std::string_view actionName;   // resolved to EditorActionId on Bind
+    std::string_view actionName; // resolved to EditorActionId on Bind
     EditorInputContext context = EditorInputContext::Global;
     InputChord chord{};
 };
@@ -68,7 +73,7 @@ struct EditorActionBindingDesc {
 /// Binding registry: Bind + Resolve. The registry owns copies of all strings.
 /// Not thread-safe; used from the editor main thread only.
 class EditorBindingRegistry {
-public:
+  public:
     explicit EditorBindingRegistry(const EditorActionRegistry& actions);
 
     // Non-copyable, movable.
@@ -89,11 +94,10 @@ public:
 
     /// Iterate all registered bindings. Used by EditorInputSystem::ResolveFrame.
     /// Callback signature: (EditorActionId, EditorInputContext, const InputChord&) -> void.
-    void ForEachBinding(
-        const std::function<void(EditorActionId, EditorInputContext, const InputChord&)>& callback)
-        const;
+    void ForEachBinding(const std::function<void(EditorActionId, EditorInputContext,
+                                                 const InputChord&)>& callback) const;
 
-private:
+  private:
     struct Binding {
         EditorActionId actionId{};
         EditorInputContext context = EditorInputContext::Global;

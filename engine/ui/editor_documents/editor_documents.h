@@ -6,5 +6,5 @@
 
 namespace duct::editor_documents {
 // Primary exports: SceneCommandContext, SetTrivialReflectedPropertyCommand,
-// and (in future PRs) SceneDocument, SetTransformCommand, etc.
+// SceneDocument, SetTransformCommand, and related document commands.
 } // namespace duct::editor_documents

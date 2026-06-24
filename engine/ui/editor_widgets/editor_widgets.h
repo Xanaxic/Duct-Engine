@@ -1,7 +1,5 @@
 #pragma once
 
-// duct_editor_widgets — placeholder (E0)
-//
 // Reusable stateless ImGui widget helpers (e.g., vec3 dragger, colour swatch,
 // asset-picker drop target).  Pure presentation — no engine state, no ECS.
 //
@@ -10,6 +8,6 @@
 
 namespace duct::editor_widgets {
 
-// Placeholder — no public API in E0.
+// Include concrete widget headers directly.
 
 } // namespace duct::editor_widgets

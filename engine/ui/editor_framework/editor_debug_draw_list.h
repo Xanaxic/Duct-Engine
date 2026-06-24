@@ -1,6 +1,6 @@
 #pragma once
 
-// EditorDebugDrawList (PR 8, E6.7) — CPU-side immediate-mode debug line list.
+// CPU-side immediate-mode debug line list.
 //
 // Accumulates coloured line segments per frame for the editor grid overlay,
 // physics visualizations, gizmos, etc.  The GPU-side draw pass reads

@@ -1,4 +1,4 @@
-// Tests for EditorTransaction (PR 9 — batch-e6-pr9).
+// Tests for EditorTransaction.
 //
 // Coverage:
 //   - Begin -> Preview (multiple) -> Commit(SetTransformCommand) -> undo restores before
@@ -36,9 +36,9 @@ using namespace duct::editor_framework;
 // ---- Helpers ---------------------------------------------------------------
 
 class TransactionFixture : public ::testing::Test {
-protected:
+  protected:
     void SetUp() override {
-        world_      = std::make_unique<ecs::World>();
+        world_ = std::make_unique<ecs::World>();
         sceneWorld_ = std::make_unique<scene::SceneWorld>(*world_);
 
         auto reflResult = EditorReflectionContext::Create();
@@ -47,9 +47,8 @@ protected:
         serializer_ = std::make_unique<scene::SceneSerializer>(reflection_->Types());
 
         // Create a SceneDocument (owns the command stack via a borrowed ref).
-        auto docResult =
-            SceneDocument::Create("Scenes/Test.ductscene", {}, *sceneWorld_, *serializer_,
-                                   commandStack_);
+        auto docResult = SceneDocument::Create("Scenes/Test.ductscene", {}, *sceneWorld_,
+                                               *serializer_, commandStack_);
         ASSERT_TRUE(docResult.IsOk()) << docResult.GetMessage();
         document_ = std::move(docResult).Unwrap();
 
@@ -72,29 +71,29 @@ protected:
     // Read the current Transform from the ECS world.
     scene::Transform CurrentTransform() {
         const auto* t = world_->TryGetComponent<scene::Transform>(entity_);
-        if (t == nullptr) { return {}; }
+        if (t == nullptr) {
+            return {};
+        }
         return *t;
     }
 
-private:
-    std::unique_ptr<ecs::World>          world_;
-    std::unique_ptr<scene::SceneWorld>   sceneWorld_;
+  private:
+    std::unique_ptr<ecs::World> world_;
+    std::unique_ptr<scene::SceneWorld> sceneWorld_;
     std::unique_ptr<EditorReflectionContext> reflection_;
-    std::unique_ptr<scene::SceneSerializer>  serializer_;
-    EditorCommandStack                   commandStack_{};
-    std::unique_ptr<IEditorDocument>     document_;
-    ecs::EntityHandle                    entity_{};
-    core::SceneEntityId                  sceneId_{};
+    std::unique_ptr<scene::SceneSerializer> serializer_;
+    EditorCommandStack commandStack_{};
+    std::unique_ptr<IEditorDocument> document_;
+    ecs::EntityHandle entity_{};
+    core::SceneEntityId sceneId_{};
 };
 
 // ---- A trivial preview mutation that writes a transform directly -----------
 
 class DirectTransformMutation final : public IEditorPreviewMutation {
-public:
-    DirectTransformMutation(scene::SceneWorld& world,
-                             ecs::EntityHandle entity,
-                             scene::Transform  before,
-                             scene::Transform  preview)
+  public:
+    DirectTransformMutation(scene::SceneWorld& world, ecs::EntityHandle entity,
+                            scene::Transform before, scene::Transform preview)
         : world_(&world), entity_(entity), before_(before), preview_(preview) {}
 
     [[nodiscard]] auto Apply() -> Result<void> override {
@@ -104,11 +103,11 @@ public:
         return world_->SetTransform(entity_, before_);
     }
 
-private:
+  private:
     scene::SceneWorld* world_;
-    ecs::EntityHandle  entity_;
-    scene::Transform   before_;
-    scene::Transform   preview_;
+    ecs::EntityHandle entity_;
+    scene::Transform before_;
+    scene::Transform preview_;
 };
 
 // ---- Tests -----------------------------------------------------------------
@@ -125,8 +124,8 @@ TEST_F(TransactionFixture, CommitPushesCommandAndUndoRestoresBefore) {
     // Simulate multiple drag-frame previews.
     scene::Transform mid;
     mid.position = {3.0F, 0.0F, 0.0F};
-    auto previewResult1 = tx.Preview(
-        std::make_unique<DirectTransformMutation>(SceneWorld(), Entity(), before, mid));
+    auto previewResult1 =
+        tx.Preview(std::make_unique<DirectTransformMutation>(SceneWorld(), Entity(), before, mid));
     ASSERT_TRUE(previewResult1.IsOk());
     EXPECT_FLOAT_EQ(CurrentTransform().position.x, 3.0F);
 
@@ -221,8 +220,8 @@ TEST_F(TransactionFixture, PreviewWithoutBeginReturnsErr) {
     ASSERT_FALSE(tx.IsActive());
 
     scene::Transform dummy;
-    auto result = tx.Preview(
-        std::make_unique<DirectTransformMutation>(SceneWorld(), Entity(), dummy, dummy));
+    auto result =
+        tx.Preview(std::make_unique<DirectTransformMutation>(SceneWorld(), Entity(), dummy, dummy));
     EXPECT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
 }

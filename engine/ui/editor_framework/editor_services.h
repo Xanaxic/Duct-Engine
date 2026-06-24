@@ -4,13 +4,9 @@
 // frame. Avoids a global singleton: the host owns the service instances and
 // hands out borrowed pointers via this struct.
 //
-// PR 5 fills: panels / menus / commands / theme / reflection / editContext.
-// Future PRs fill the remaining slots (nullptr until then):
-//   layout (PR 5b) / input (PR 7b) / tools (PR 8/9) /
-//   documents (PR 6c) / projectSession (PR 6c)
-//
-// Optional-slot rule (spec §5.1): a nullptr optional slot that gets accessed
-// returns Result Err with the service name — no silent skip.
+// Required services are validated during editor host initialization. Optional
+// services stay nullable until their owning subsystem is present; callers that
+// require one must return Result Err rather than silently skipping work.
 
 #include "engine/ui/editor_framework/editor_command_context.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
@@ -45,22 +41,20 @@ namespace duct::editor_framework {
 class EditorInputSystem;
 
 struct EditorServices {
-    // Required in PR 5 (nullptr = init failure):
+    // Required at runtime.
     imgui_theme::EditorThemeRuntimeStore* theme = nullptr;
     EditorReflectionContext* reflection = nullptr;
     EditContext* editContext = nullptr;
 
-    // PR 5 fills:
     EditorPanelRegistry* panels = nullptr;
     EditorMenuRegistry* menus = nullptr;
     EditorCommandRegistry* commands = nullptr;
 
-    // Optional future slots (nullptr until their PR lands):
-    EditorLayoutManager* layout = nullptr;          // PR 5b
-    EditorInputSystem* input = nullptr;             // PR 7b (duct::editor_framework)
-    duct::editor::EditorToolManager* tools = nullptr;       // PR 8/9
-    EditorDocumentRegistry* documents = nullptr;            // PR 6c
-    duct::editor::EditorProjectSession* projectSession = nullptr;    // PR 6c
+    EditorLayoutManager* layout = nullptr;
+    EditorInputSystem* input = nullptr;
+    duct::editor::EditorToolManager* tools = nullptr;
+    EditorDocumentRegistry* documents = nullptr;
+    duct::editor::EditorProjectSession* projectSession = nullptr;
 };
 
 /// Context passed to IEditorPanel::Draw. Carries borrowed services + the
@@ -68,7 +62,7 @@ struct EditorServices {
 /// persistent contract.
 struct EditorPanelContext {
     EditorServices* services = nullptr;
-    std::uint64_t viewportTextureRaw = 0;  // EditorTextureId::Raw() — 0 if none
+    std::uint64_t viewportTextureRaw = 0; // EditorTextureId::Raw() — 0 if none
     bool viewportTextureAvailable = false;
 };
 

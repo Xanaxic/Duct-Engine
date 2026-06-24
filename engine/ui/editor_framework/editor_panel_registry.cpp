@@ -38,7 +38,8 @@ struct EditorPanelRegistry::Impl {
 EditorPanelRegistry::EditorPanelRegistry() = default;
 EditorPanelRegistry::~EditorPanelRegistry() = default;
 EditorPanelRegistry::EditorPanelRegistry(EditorPanelRegistry&&) noexcept = default;
-auto EditorPanelRegistry::operator=(EditorPanelRegistry&&) noexcept -> EditorPanelRegistry& = default;
+auto EditorPanelRegistry::operator=(EditorPanelRegistry&&) noexcept
+    -> EditorPanelRegistry& = default;
 
 auto EditorPanelRegistry::Register(std::unique_ptr<IEditorPanel> panel) -> Result<EditorPanelId> {
     if (!panel) {
@@ -57,9 +58,9 @@ auto EditorPanelRegistry::Register(std::unique_ptr<IEditorPanel> panel) -> Resul
 
     const auto name = std::string(desc.stableName);
     if (impl_->nameToIndex.find(name) != impl_->nameToIndex.end()) {
-        return Result<EditorPanelId>::Err(
-            ErrorCode::AlreadyExists,
-            "EditorPanelRegistry::Register: duplicate stableName '" + name + "'");
+        return Result<EditorPanelId>::Err(ErrorCode::AlreadyExists,
+                                          "EditorPanelRegistry::Register: duplicate stableName '" +
+                                              name + "'");
     }
 
     const auto handle = EditorPanelId{core::StableTypeHash(desc.stableName)};
@@ -130,10 +131,8 @@ auto EditorPanelRegistry::DrawAll(EditorPanelContext& ctx) -> Result<void> {
 
 PlannedStubPanel::PlannedStubPanel(EditorPanelDesc desc, std::string_view futureOwnerTarget,
                                    std::string_view futureDependencies)
-    : stableName_(desc.stableName),
-      displayTitle_(desc.displayTitle),
-      futureOwnerTarget_(futureOwnerTarget),
-      futureDependencies_(futureDependencies) {
+    : stableName_(desc.stableName), displayTitle_(desc.displayTitle),
+      futureOwnerTarget_(futureOwnerTarget), futureDependencies_(futureDependencies) {
     desc_.stableName = stableName_;
     desc_.displayTitle = displayTitle_;
     desc_.defaultDockSlot = desc.defaultDockSlot;
@@ -147,12 +146,12 @@ auto PlannedStubPanel::Desc() const noexcept -> const EditorPanelDesc& {
 auto PlannedStubPanel::Draw(EditorPanelContext& /*ctx*/) -> Result<void> {
     const std::string label = displayTitle_ + "###" + stableName_;
     ImGui::Begin(label.c_str());
-    ImGui::TextDisabled("Planned — not implemented in E6");
+    ImGui::TextDisabled("Not implemented");
     if (!futureOwnerTarget_.empty()) {
-        ImGui::Text("Future owner: %s", futureOwnerTarget_.c_str());
+        ImGui::Text("Owner target: %s", futureOwnerTarget_.c_str());
     }
     if (!futureDependencies_.empty()) {
-        ImGui::TextDisabled("Required future dependencies: %s", futureDependencies_.c_str());
+        ImGui::TextDisabled("Required dependencies: %s", futureDependencies_.c_str());
     }
     ImGui::End();
     return Result<void>::Ok();

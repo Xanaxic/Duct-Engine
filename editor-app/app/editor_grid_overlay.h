@@ -1,7 +1,7 @@
 #pragma once
 
-// editor_grid_overlay.h (PR 8, E6.7) — builds the editor XZ grid floor overlay
-// into an EditorDebugDrawList using theme-role colours.
+// Builds the editor XZ grid floor overlay into an EditorDebugDrawList using
+// theme-role colours.
 //
 // This is the CPU seam between the theme system (which owns the grid colours)
 // and the EditorDebugDrawList primitive (which the GPU overlay pass uploads and
@@ -24,8 +24,8 @@ namespace duct::editor {
 /// Grid layout parameters. Defaults give a 1m-spaced grid spanning ±20m with a
 /// major line every 10 cells, matching the spec's reference floor.
 struct EditorGridConfig {
-    float spacingMinor = 1.0F;        // world units between minor lines
-    std::int32_t halfLineCount = 20;  // minor lines each side of origin per axis
+    float spacingMinor = 1.0F;       // world units between minor lines
+    std::int32_t halfLineCount = 20; // minor lines each side of origin per axis
 };
 
 /// Build the XZ grid floor overlay into `out`, pulling colours from `theme`.

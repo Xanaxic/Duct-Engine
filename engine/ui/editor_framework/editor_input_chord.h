@@ -1,12 +1,11 @@
 #pragma once
 
-// Editor InputChord (PR 7a PI-3) — the data contract for editor shortcuts /
-// action bindings. A chord describes a trigger (key or mouse button or axis)
-// plus optional modifier requirements and an optional held-mouse-button gate.
+// InputChord is the data contract for editor shortcuts/action bindings. A chord
+// describes a trigger (key, mouse button, or axis), optional modifiers, and an
+// optional held-mouse-button gate.
 //
-// This is the framework-layer data structure; PR 7b's EditorBindingRegistry
-// binds chords to actions. The text format (FormatChord/ParseChord) is the
-// round-trip contract for future keymap.json (PR 7b seam; §12.7 deferred IO).
+// EditorBindingRegistry binds chords to actions. FormatChord/ParseChord define
+// the round-trip text contract used by future keymap persistence.
 
 #include "engine/core/error/result.h"
 #include "engine/platform/event.h"
@@ -20,26 +19,26 @@ namespace duct::editor_framework {
 
 /// What kind of input triggers this chord.
 enum class InputTriggerKind : std::uint8_t {
-    Key,          // a keyboard key (KeyCode)
-    MouseButton,  // a mouse button (MouseButton)
-    Axis,         // a continuous axis (mouse wheel)
+    Key,         // a keyboard key (KeyCode)
+    MouseButton, // a mouse button (MouseButton)
+    Axis,        // a continuous axis (mouse wheel)
 };
 
 /// Which axis an Axis-triggered chord reads.
 enum class InputAxisSource : std::uint8_t {
-    MouseWheelY,  // vertical wheel (typical scroll)
-    MouseWheelX,  // horizontal wheel (trackpad / tilt)
+    MouseWheelY, // vertical wheel (typical scroll)
+    MouseWheelX, // horizontal wheel (trackpad / tilt)
 };
 
 /// Modifier flags required for a chord to fire. These are platform-independent
 /// (not raw SDL KMOD values); the editor layer maps platform modifiers to
 /// these flags.
 enum class EditorModifierFlag : std::uint8_t {
-    None   = 0,
-    Ctrl   = 1 << 0,
-    Shift  = 1 << 1,
-    Alt    = 1 << 2,
-    Gui    = 1 << 3,  // Cmd on macOS, Win on Windows
+    None = 0,
+    Ctrl = 1 << 0,
+    Shift = 1 << 1,
+    Alt = 1 << 2,
+    Gui = 1 << 3, // Cmd on macOS, Win on Windows
 };
 
 [[nodiscard]] constexpr auto operator|(EditorModifierFlag a, EditorModifierFlag b) noexcept

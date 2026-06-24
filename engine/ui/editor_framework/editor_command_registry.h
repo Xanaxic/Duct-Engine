@@ -34,19 +34,16 @@ struct EditorCommandId {
 };
 
 struct EditorCommandDesc {
-    std::string_view stableName;         // "duct.file.save"
-    std::string_view displayName;        // "Save"
-    std::string_view defaultActionName;  // "duct.action.save" (PR 7b resolves)
+    std::string_view stableName;        // "duct.file.save"
+    std::string_view displayName;       // "Save"
+    std::string_view defaultActionName; // "duct.action.save"
 };
 
 /// Command invocation context — passed to IEditorCommandHandler::Execute.
 /// Holds borrowed services + active document state for the current invocation.
-/// Runtime service bag, not a persistent contract; fields are filled as PRs
-/// land (PR 5: services; PR 6c: active document; PR 7b: input state).
+/// Runtime service bag, not a persistent contract.
 struct EditorCommandInvokeContext {
     EditorServices* services = nullptr;
-    // PR 6c: EditorDocument* activeDocument = nullptr;
-    // PR 7b: EditorInputSystem* input = nullptr;
 };
 
 /// Command handler interface. A handler is the top-level "what happens when
@@ -61,13 +58,14 @@ class IEditorCommandHandler {
 
 class EditorCommandRegistry {
   public:
-    EditorCommandRegistry();  // defined in .cpp (Impl incomplete here)
+    EditorCommandRegistry(); // defined in .cpp (Impl incomplete here)
     ~EditorCommandRegistry();
 
     EditorCommandRegistry(const EditorCommandRegistry&) = delete;
     auto operator=(const EditorCommandRegistry&) -> EditorCommandRegistry& = delete;
-    EditorCommandRegistry(EditorCommandRegistry&&) noexcept;  // defined in .cpp (Impl incomplete here)
-    auto operator=(EditorCommandRegistry&&) noexcept -> EditorCommandRegistry&;  // defined in .cpp
+    EditorCommandRegistry(
+        EditorCommandRegistry&&) noexcept; // defined in .cpp (Impl incomplete here)
+    auto operator=(EditorCommandRegistry&&) noexcept -> EditorCommandRegistry&; // defined in .cpp
 
     /// Register a command + handler. Duplicate stableName returns Err.
     [[nodiscard]] auto Register(EditorCommandDesc desc,
@@ -78,8 +76,7 @@ class EditorCommandRegistry {
     [[nodiscard]] auto Find(std::string_view stableName) const -> Result<EditorCommandId>;
 
     /// Execute a registered command by handle.
-    [[nodiscard]] auto Execute(EditorCommandId id, EditorCommandInvokeContext& ctx)
-        -> Result<void>;
+    [[nodiscard]] auto Execute(EditorCommandId id, EditorCommandInvokeContext& ctx) -> Result<void>;
 
     /// Look up a command's desc by handle. Invalid handle returns nullptr.
     [[nodiscard]] auto Get(EditorCommandId id) const noexcept -> const EditorCommandDesc*;

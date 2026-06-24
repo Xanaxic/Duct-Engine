@@ -21,10 +21,8 @@ namespace duct::editor_documents {
 /// property value, capturing the old value at creation time so undo can restore
 /// it.
 ///
-/// Moved from duct_editor_framework to duct_editor_documents as part of the
-/// P0 command-model decoupling (PR 1).  Apply / Revert now receive an
-/// IEditorCommandContext& and downcast to SceneCommandContext to obtain the
-/// live SceneWorld.
+/// Apply/Revert receive an IEditorCommandContext and require a SceneCommandContext
+/// to access the live SceneWorld.
 class SetTrivialReflectedPropertyCommand final : public editor_framework::IEditorCommand {
   private:
     struct ConstructionToken {};
