@@ -6,7 +6,7 @@ status: v0
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, application, editor, editor-framework, imgui-backend, imgui-theme]
+depends_on: [core, application, editor, editor-framework, editor-tools, imgui-backend, imgui-theme]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -38,14 +38,14 @@ viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Edi
 `EditorHost`：DockSpace/ViewportPanel、HierarchyPanel、writeable InspectorPanel、`EditorReflectionContext`、
 `EditContext` 命令栈、v0 scene binding、Save 菜单、Edit → Undo/Redo 菜单、viewport camera、editor-side
 event routing，以及 `EditorThemeRuntimeStore`。`EditorHost` 不持有 `EngineContext`，每帧通过参数借用
-Application-owned services；`EditorServices` 目前填充 `theme/reflection/editContext`，后续 registry/session/input/tool
-slot 保持 nullptr 占位。
+Application-owned services；`EditorServices` 由 `EditorHost` 填充 theme/reflection/editContext、
+panel/menu/command registries、layout、input、tool manager、document registry 和 project session。
 
-ImGui 初始化后、首次 `NewFrame` 前，`EditorRenderPath` 通过 `EditorHost` 执行 PR3 三段式主题流程：
+ImGui 初始化后、首次 `NewFrame` 前，`EditorRenderPath` 通过 `EditorHost` 执行三段式主题流程：
 `MakeThemeSource(DuctIndustrialGraphite)` → `ResolveThemeTokens(fontResolver, dpiScale)` →
 `ApplyThemeToImGuiStyle` + `EditorThemeRuntimeStore::Apply`。当前 backend 仍只有单个内置 ImGui font atlas；
-editor app 提供显式 resolver，把内置主题请求的 E6 字体 family 映射到该 atlas 字体，未知 family/style 返回
-Err，不做 silent fallback。
+editor app 提供显式 resolver，只接受内置主题声明的 `ImGuiDefault/Regular` 字体 spec；未知 family/style、
+非法 size 或缺失 ImGui context 都返回 Err，不做 silent fallback。
 
 Scene binding 当前是项目默认场景 v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
 `ApplicationDesc::projectPath`，Application 挂载项目 `content_root` 到 `/project`。启动时读取

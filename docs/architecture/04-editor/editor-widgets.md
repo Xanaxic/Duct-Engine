@@ -35,11 +35,13 @@ ImGuizmo 类型。这是 §19.4 compile-boundary 要求。
 - 禁止包含 `engine/rendering/vulkan/` 头文件
 - ImGuizmo 头文件只能在本模块实现文件中 include，不得泄露到公共头文件
 
-## 当前 v0（E6 / PR 9）
+## 当前 v0
 
-- `EditorGizmo`：ImGuizmo translate/rotate/scale adapter。公共接口接收 world-space matrix
-  + parentWorld matrix，内部处理 local↔world 转换；ImGuizmo API 仅在实现文件中调用。
-- `EditorViewGizmo`：ImGuizmo 方向导航 cube 控件。
+- `EditorGizmo`：ImGuizmo translate/rotate/scale adapter。公共接口接收 view/projection/object
+  matrix 与 viewport rect，返回 changed object matrix；ImGuizmo API 仅在实现文件中调用。
+- `EditorViewGizmo`：基于 ImGuizmo `ViewManipulate` 的方向 cube 控件。
 - `EditorViewportRect`：viewport 区域尺寸/位置数据类型，供 gizmo 定位使用。
-- ImGuizmo 当前为 STUB（`extern/imguizmo/ImGuizmo.h` 仅头文件占位）。
-  完整链接需要上游 ImGuizmo 源文件；在那之前 link 只有头文件，无实现。
+- `gizmo_matrix_adapter`：Duct `duct::math::float4x4` column-major storage 与 ImGuizmo flat
+  matrix 的单一转换边界，避免 widget 各自维护转置逻辑。
+- ImGuizmo 以真实上游源 vendored 到 `extern/imguizmo/`，pin commit:
+  `be8aa4aeab86b402701c8c1df011bd8cd776760b`。

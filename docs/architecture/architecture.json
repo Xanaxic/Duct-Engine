@@ -1313,6 +1313,7 @@
         "application",
         "editor",
         "editor-framework",
+        "editor-tools",
         "imgui-backend",
         "imgui-theme"
       ],
@@ -2477,6 +2478,11 @@
     {
       "from": "editor-app",
       "to": "editor-framework",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "editor-tools",
       "kind": "depends_on"
     },
     {

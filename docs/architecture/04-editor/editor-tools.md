@@ -39,22 +39,24 @@ Viewport 工具层：管理可切换的 viewport 交互工具（选择、平移�
 不依赖 `duct_application`（L12），不依赖 `duct_editor_panels`（同层 L11 ——
 tools 被 panels 消费，不反向）。
 
-## 当前 v0（PR 9 / E6.8）
+## 当前 v0
 
 - `IEditorTool`：工具接口，`Tick(EditorToolFrameDesc&) -> Result<void>`，`Name() -> std::string_view`。
-- `EditorToolManager`：持有已注册工具列表和激活索引；`SetActiveTool`；每帧 `TickActive`。
-- `SelectTool`：框选/点选 stub（E6 v0 仅占位，多选通过 `EditContext::selection` 已可用）。
+- `EditorToolManager`：持有已注册工具列表、激活索引和共享 document transaction；`Activate`
+  未注册工具返回 `Err`，工具切换会先取消活跃 transaction；每帧消费 Q/W/E/R tool action 并 tick
+  当前工具。
+- `SelectTool`：当前只负责非 gizmo 激活状态；点选/框选 picking 属于后续 viewport-selection 功能。
 - `GizmoToolBase`：带父矩阵（`parentWorld`）的 world↔local TRS 转换基类，供 translate/rotate/
-  scale 共用；`ComputeLocalFromWorld` 接收 parentWorld 正确写回 local TRS。
+  scale 共用；`ComputeLocalFromWorld` 接收 parentWorld 正确写回 local TRS。所有拖拽都通过
+  `EditorTransaction`：drag start `Begin`，drag frame `Preview`，drag end `Commit(SetTransformCommand)`，
+  取消/切工具时 `Cancel`。
 - `TranslateTool` / `RotateTool` / `ScaleTool`：各自调用 `EditorGizmo` 对应操作模式，
   检测 manipulation delta 并通过 `EditorDocumentRegistry` 获取文档、通过 `EditorTransaction`
   生成 `SetTransformCommand`，提交 `EditorCommandStack`。
 
 ## 已知简化 / 差距
 
-- **`EditorTransaction::Begin` 未从工具侧闭合**：`EditorToolFrameDesc` 当前缺少 active-document
-  handle，无法从工具内部正确发起 transaction；transaction API 已定义（`editor_transaction.h`），
-  接线是 E6 之后的 closeout 项。
-- **ImGuizmo 是 STUB**：`extern/imguizmo/ImGuizmo.h` 仅头文件占位，缺少上游 ImGuizmo 源文件；
-  在实际 ImGuizmo 源代码接入前，link 仅有头文件声明，无实现。
-- **SelectTool** 仅 stub，实际 mouse-picking 是 post-E6（E9）功能。
+- **SelectTool** 仍不做实际 mouse-picking。点选、框选、selection hit-test、viewport selection
+  overlay 属于后续 viewport-selection 功能。
+- **工具事务只覆盖 SceneDocument v0**。Material/Blueprint/Graph 等 document 类型接入时，需要各自
+  提供 document command/context，而不能复用 SceneCommandContext。

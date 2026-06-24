@@ -125,13 +125,13 @@ L0 平台
 | **camera** | 🟡 v0 | 313 | `unit/camera` | CameraComponent、ProjectionType enum reflection、CameraSystem、editor mutable accessor 注册 | 无 camera stack、render target binding、viewport policy |
 | **gpu-upload** | 🟡 v0 | 298 | `unit/rendering` | CPU->GPU buffer/texture upload glue | 同步上传；无 staging ring |
 | **editor-ui** | 🔵 | 472 | `unit/editor_ui` | PropertyRenderer 支持只读 + callback 可写重载，标量/vector/enum 展示/编辑 | 不直接写 ECS/Scene，不保存，不含 ECS/Scene 依赖 |
-| **imgui-theme** | 🟢 | ~620 | `unit/imgui_theme` | EditorThemeSourceTokens / EditorThemeRuntimeTokens 双层；EditorColorRole/SpacingRole/FontRole/IconRole 枚举；MakeThemeSource / ResolveThemeTokens / ApplyThemeToImGuiStyle 三段式 API；EditorThemeRuntimeStore；IEditorFontResolver 接口 | icon font runtime 接线 post-E6（EditorIconRole 已定义，atlas 接线需要 icon font 资产） |
-| **editor-framework** | 🔵 | ~2600 | `unit/editor_framework` | ViewportPanel、EditorReflectionContext、EditContext/EditorSelection（多选）、EditorCommandStack/IEditorCommand + explicit merge key；EditorPanelRegistry/MenuRegistry/CommandRegistry（稳定名 + interned handle）；EditorLayoutManager（dock 状态唯一所有者）；EditorServices borrowed-services bag；WriteReflectedProperty；**E6 新增**：EditorInputChord/ActionRegistry/BindingRegistry/InputSystem（frame resolve + context 优先级）；EditorSettings（editor_settings.json）；EditorViewportCameraTuning（飞行速度持久化）；ViewportNavigationTool（RMB 相机 + WASD + 调速）；EditorDebugDrawList（CPU grid overlay）；EditorDocumentRegistry/EditorProjectSession/EditorDocument/EditorDocumentId；EditorTransaction（document-scoped） | `EditorTransaction::Begin` 未从工具侧闭合（`EditorToolFrameDesc` 缺 active-document handle）；无资产浏览器/编辑器 world |
+| **imgui-theme** | 🟢 | ~620 | `unit/imgui_theme` | EditorThemeSourceTokens / EditorThemeRuntimeTokens 双层；EditorColorRole/SpacingRole/FontRole/IconRole 枚举；MakeThemeSource / ResolveThemeTokens / ApplyThemeToImGuiStyle 三段式 API；EditorThemeRuntimeStore；IEditorFontResolver 接口；当前非 icon 文本角色显式使用 `ImGuiDefault` 内置字体 spec，空 store accessor 返回 `Err` | icon font runtime 接线 post-E6（EditorIconRole 已定义，atlas 接线需要 icon font 资产） |
+| **editor-framework** | 🔵 | ~2600 | `unit/editor_framework` | ViewportPanel、EditorReflectionContext、EditContext/EditorSelection（多选）、EditorCommandStack/IEditorCommand + explicit merge key；EditorPanelRegistry/MenuRegistry/CommandRegistry（稳定名 + interned handle，menu activation 通过 command registry 执行）；EditorLayoutManager（dock 状态唯一所有者）；EditorServices borrowed-services bag；WriteReflectedProperty；EditorInputChord/ActionRegistry/BindingRegistry/InputSystem（frame resolve + context 优先级）；EditorSettings（editor_settings.json）；EditorViewportCameraTuning（飞行速度持久化）；ViewportNavigationTool（RMB 相机 + WASD + 调速）；EditorDebugDrawList（CPU grid overlay）；EditorDocumentRegistry/EditorProjectSession/EditorDocument/EditorDocumentId；EditorTransaction（document-scoped） | 无资产浏览器/编辑器 world；keymap 编辑 UI/IO 未实现 |
 | **editor-documents** | 🔵 | ~520 | `unit/editor_documents` | SceneCommandContext（IEditorCommandContext Scene 实现）；SetTrivialReflectedPropertyCommand；SetTransformCommand（带父矩阵 world↔local TRS + undo/redo）；SceneDocument v0（DocumentId 派生自项目相对路径，dirty/save/IsDirty） | v0 只覆盖 Scene 文档；Material/Blueprint/Graph 文档 post-E6 |
-| **editor-panels** | 🔵 | ~520 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈 | 无 Asset Browser、Play Mode；stub panels (PR 10a) 标 planned |
-| **editor-tools** | 🔵 | ~460 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（stub）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo + 生成 SetTransformCommand） | **ImGuizmo 是 STUB**（`extern/imguizmo/ImGuizmo.h` 仅头文件，无上游源）；`EditorTransaction::Begin` 未从工具侧闭合；SelectTool 是占位 stub |
-| **editor-widgets** | 🔵 | ~350 | 间接覆盖 + `unit/editor_tools`（compile-boundary） | **E6 新增**：EditorGizmo（ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（方向 cube）；EditorViewportRect；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ImGuizmo 是 STUB（仅头文件占位）；需要上游 ImGuizmo 源码才能实际链接 |
-| **editor-project** | 🔵 | ~380 | `unit/editor_project` | CreateProjectFromTemplate：铸造 ProjectId + 构造 config::Project + 生成目录树 + 写空 scene + 写 engine.toml + 写 default_layout.ini（调 PR 5b）+ 写 .ductproj（最后一步）；transactional best-effort cleanup | 模板服务，非 runtime document；CreateProjectFromTemplate→load round-trip 测试绿 |
+| **editor-panels** | 🔵 | ~520 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错 | 无 Asset Browser、Play Mode；未实现 panel 以 `PlannedStubPanel` 显示稳定占位 |
+| **editor-tools** | 🔵 | ~460 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
+| **editor-widgets** | 🔵 | ~350 | `unit/editor_tools`（compile-boundary + matrix adapter） | EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角 |
+| **editor-project** | 🔵 | ~380 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml / default_layout.ini + 写 .ductproj（最后一步）；transactional best-effort cleanup | 模板服务，非 runtime document；CreateProjectFromTemplate→load round-trip 测试绿 |
 
 **工具与入口（非 engine/LOC 表）**：
 
@@ -141,10 +141,10 @@ L0 平台
   服务容器（theme/reflection/editContext/panels/menus/commands/input/tools/projectSession/documents）。
   支持 `--project <path>` / `--engine-resource-root <path>`，启动加载/创建项目默认场景；
   File -> Save 项目默认场景 atomic replace 写出；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`；
-  PR 5 panel/menu/command registry 接线；PR 5b EditorLayoutManager 接线（dock 状态）；
-  PR 7b InputSystem 接线；PR 8 ViewportNavigationTool + grid overlay + EditorSettings 接线；
-  PR 9 EditorToolManager + gizmo tools 接线（PARTIAL——ImGuizmo 是 stub，transaction-from-tool 未闭合）；
-  PR 10a stub panels（Content Browser/Profiler/Graph/Sequencer 标 planned）。
+  panel/menu/command registry 接线；EditorLayoutManager 接线（dock 状态）；
+  InputSystem 接线；ViewportNavigationTool + grid overlay + EditorSettings 接线；
+  EditorToolManager + gizmo tools 接线（真实 ImGuizmo + document-scoped transaction）；
+  Content Browser/Profiler/Graph/Sequencer 仍是未实现 panel 占位。
   无 project 启动进入 0 实体空场景且 Save 不可用。
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。
@@ -177,8 +177,6 @@ L0 平台
 | 项 | 状态 | 事实 | 闭合条件 |
 |----|------|------|---------|
 | **grid render pass** | 🔵 PARTIAL | CPU scaffold（`EditorDebugDrawList::AddGridXZ`）+ 主题颜色 + editor-app 侧 `editor_grid_overlay` 已落地，GPU smoke test 通过（Disabled path）；**真实 LineList pipeline + grid shader + frame-graph pass 未实现**，GPU 版本暂 Disabled | 需要 GPU LineList pipeline + grid vertex buffer + frame-graph pass 接入，经 GPU 验证 |
-| **ImGuizmo STUB** | 🔵 PARTIAL | `duct_editor_widgets` 的 `EditorGizmo` / `EditorViewGizmo` 已有正确的 adapter 接口 + ImGuizmo PRIVATE include boundary（§19.4 compile test）；`extern/imguizmo/ImGuizmo.h` 仅头文件占位，**无上游 ImGuizmo 源文件** | 需要导入真实 ImGuizmo 源码（`.h`+`.cpp`）到 `extern/imguizmo/`；目前 link 只有头文件声明 |
-| **EditorTransaction::Begin 未从工具侧发起** | 🔵 PARTIAL | `EditorTransaction` 完整接口已落地（Begin/Preview/Commit/Cancel/IEditorPreviewMutation）；`SetTransformCommand` 存在；**`EditorToolFrameDesc` 缺少 active-document handle**，gizmo tool 无法从内部正确调用 `Begin` | 在 `EditorToolFrameDesc` 中加入 active-document 引用，并在 tool tick 中调用 `transaction.Begin` |
 | **keymap.json IO / 可编辑快捷键** | 🔴 DEFERRED | §12.7 明确推迟（E6 范围外）。`EditorInputChord` 文本 round-trip 已落地；绑定编辑 UI、冲突报告、keymap.json 文件 IO 均未实现 | E7+ 中 keymap editor 批次 |
 | **icon font runtime 接线** | 🔴 DEFERRED | `EditorIconRole` 枚举和 token slot 已定义；icon font 未集成 atlas，`EditorFontRole::Icon` 在 E6 允许 nullptr 绑定（不 fallback） | 需要 icon font 资产（.ttf）+ atlas builder 接线 |
 | **多场景 tab / Open/SaveAs** | 🔴 DEFERRED | 当前只有 defaultScene v0 单文档模式；`EditorDocumentRegistry` already-one invariant 为多文档预留了扩展点 | file picker、多 tab、非 defaultScene 场景管理是后续批次 |
@@ -200,7 +198,7 @@ L0 平台
 | **Frame Graph 图编译器** | 已有显式 compile plan 和 builder-only API，但仍按声明顺序执行 | 需要自动 barrier、transient aliasing、多 pass 剔除时 |
 | **GPU memory / descriptor scaling** | Vulkan backend 的 explicit descriptor pools 已支持有上限增长；D3D12 backend 有 D1 minimal bounded descriptor storage（view/sampler heap + generation/non-zero fence retirement）和 clear-present gate，但还不是 03e 完整 allocator；GPU allocation policy 已收口到 backend-private `VulkanGpuAllocator`，但仍是 raw Vulkan allocation；upload path 仍是立即同步 v0，只支持显式格式的 tightly packed texture upload | 大量资源、padded texture upload、bindless、streaming、residency 出现时 |
 | **Save/Prefab 上层格式** | SceneSerializer v5 和 SceneEntityId 已落地；仓库没有历史 record-order scene 资产集 | 需要 prefab override、save delta、runtime dynamic entity persistence 时 |
-| **Editor Platform（E6）** | ✅ 已实现 v0：Editor Platform Foundation（主题/Host/registries/layout/session/document/input/nav-tool/debug-draw/gizmo helpers/tools/transaction）已落地（见"一句话总结"）；PARTIAL 项见"E6 partial/deferred 项"小节 | 接入 E7+ 功能时先确认 ImGuizmo stub、grid GPU pass、transaction-from-tool 三个缺口是否已补 |
+| **Editor Platform（E6）** | ✅ 已实现 v0：Editor Platform Foundation（主题/Host/registries/layout/session/document/input/nav-tool/debug-draw/gizmo helpers/tools/transaction）已落地（见"一句话总结"）；PARTIAL 项见"E6 partial/deferred 项"小节 | 接入 E7+ 功能时先确认 grid GPU pass、keymap IO、icon font、viewport picking 等缺口是否已补 |
 | **本地并行构建稳定性** | AV 进程（杀毒软件）会在 Ninja 并行构建时锁定 post-build 文件，导致 all-target 并行构建偶发性失败；使用 NMake（serial）构建和 `run_with_watchdog.ps1` 可规避 | 推进到 CI 服务器环境时（无 AV 干扰），可恢复 Ninja 并行 |
 
 ---
@@ -239,8 +237,8 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 1. **它是"是什么"，不是"该做什么"。** 它只描述当前事实。
 2. **判断 AI 计划是否靠谱**：计划依赖的模块在第二部分是真实/v0，还是第三部分 planned？
    依赖 planned feature 时必须拆前置 foundation，不要假装已经实现。
-3. **下一阶段焦点（E6 之后）**：E6 Editor Platform Foundation 已落地；E7+ 推进时先补三个 E6 closeout 缺口
-   （ImGuizmo 源码接入、grid GPU pass、transaction-from-tool 接线），再推进
+3. **下一阶段焦点（E6 之后）**：E6 Editor Platform Foundation 已落地；E7+ 推进时先补仍存在的 editor closeout 缺口
+   （grid GPU pass、keymap IO、icon font、viewport picking），再推进
    E7 Platform Multi-Window / E8 Asset Browser / E9 Mouse Picking。
    低层侧：继续关注第四部分承重缺口，它们最可能阻塞 physics、gameplay、networking、resource/rendering 扩展。
 4. **过期保护**：本文件快照日期以顶部生成日期为准。代码改了就用第五部分命令重新核对，不要盲信旧数字。
@@ -270,34 +268,32 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 | EditorHost 成为 editor 内部服务 owner | 🟢 GREEN | `editor_host.h/.cpp`；EditorRenderPath 瘦身 |
 | Panel 通过 registry 注册和绘制 | 🟢 GREEN | `EditorPanelRegistry`；稳定名 + interned handle |
 | Main menu 通过 command registry 执行命令 | 🟢 GREEN | `EditorCommandRegistry`；`EditorMenuRegistry` |
-| Dock layout deterministic default + reset + dock 状态唯一所有者 | 🟢 GREEN | `EditorLayoutManager`（`io.IniFilename=nullptr`）；PR 5b |
+| Dock layout deterministic default + reset + dock 状态唯一所有者 | 🟢 GREEN | `EditorLayoutManager`（`io.IniFilename=nullptr`） |
 | ProjectSession 持有 config::Project | 🟢 GREEN | `EditorProjectSession::project`（`optional<config::Project>`，不拆字段） |
 | SceneDocument + DocumentId 派生自源路径 + exactly-one invariant | 🟢 GREEN | `SceneDocument`；`EditorDocumentId` 项目相对路径派生；`EditorDocumentRegistry` |
 | Save/dirty/undo/redo 通过 document boundary 工作 | 🟢 GREEN | `SceneDocument::Save()`/`IsDirty()`；`EditorCommandStack` 与 document 绑定 |
 | Input actions + context 优先级 + frame API | 🟢 GREEN | `EditorInputSystem::ResolveFrame`；contexts Global/Workspace/.../TextEditing；`unit/editor_framework` 测试 |
-| InputChord 文本 round-trip | 🟢 GREEN | `EditorInputChord` format/parse；PR 7a `unit/editor_framework` round-trip 测试 |
+| InputChord 文本 round-trip | 🟢 GREEN | `EditorInputChord` format/parse；`unit/editor_framework` round-trip 测试 |
 | keymap.json IO / 可编辑快捷键 | 🔴 GAP（DEFERRED）| §12.7 明确推迟；E6 范围外 |
-| RMB + mouse editor camera | 🟢 GREEN | `ViewportNavigationTool`；PR 8 |
+| RMB + mouse editor camera | 🟢 GREEN | `ViewportNavigationTool` |
 | WASD/QE/Shift + RMB+滚轮调速持久化 | 🟢 GREEN | `EditorSettings`→`EditorViewportCameraTuning`；round-trip 测试 |
-| FOV viewport 滚动条 | 🟢 GREEN | ViewportPanel FOV slider；PR 8 §13.3 修订 |
-| editor_settings.json schema/path/atomic/recovery | 🟢 GREEN | `EditorSettings`；PR 8 |
+| FOV viewport 滚动条 | 🟢 GREEN | ViewportPanel FOV slider |
+| editor_settings.json schema/path/atomic/recovery | 🟢 GREEN | `EditorSettings` |
 | Grid floor + theme 颜色 | 🔵 PARTIAL | CPU scaffold + theme color + `editor_grid_overlay` 落地；**GPU LineList pipeline + frame-graph pass 未实现**（Disabled GPU smoke only） |
-| ImGuizmo transform tool + 带父实体正确 + document-scoped transaction | 🔵 PARTIAL | `duct_editor_tools` 已有 TranslateTool/RotateTool/ScaleTool + `GizmoToolBase` + `SetTransformCommand`；**ImGuizmo 是 STUB**（无上游源文件）；**transaction-from-tool 未从工具侧发起**（`EditorToolFrameDesc` 缺 document handle） |
-| Gizmo 拖拽生成一次 undo command + undo/redo 恢复 | 🔵 PARTIAL | `SetTransformCommand` Apply/Revert 正确；gizmo drag → commit path 因 transaction-from-tool 缺口未完全闭合；ImGuizmo stub 阻塞实际拖拽 |
+| ImGuizmo transform tool + 带父实体正确 + document-scoped transaction | 🟢 GREEN | `duct_editor_widgets` vendored upstream ImGuizmo；`duct_editor_tools` Translate/Rotate/Scale + `GizmoToolBase`；active document 通过 `EditorToolFrameDesc` 传入，drag start/preview/commit 走 `EditorTransaction` + `SetTransformCommand` |
+| Gizmo 拖拽生成一次 undo command + undo/redo 恢复 | 🟢 GREEN | `SetTransformCommand` Apply/Revert 正确；gizmo drag path 通过 transaction commit 一次命令；工具切换/关闭显式 cancel 活跃 transaction |
 | 第三方 UI headers adapter-contained（§19.4 compile-boundary） | 🟢 GREEN | ImGuizmo headers PRIVATE-only in `duct_editor_widgets`；`unit/editor_tools` compile-boundary 测试 |
-| Stub panels 标 planned（PR 10a） | 🟢 GREEN | Content Browser/Profiler/Graph/Sequencer stub panels 注册，Draw 显示 "planned" |
-| 测试覆盖（各 PR gate） | 🟢 GREEN（有 PARTIAL 例外）| 各 PR 单测已入库；ImGuizmo stub 和 transaction-from-tool 缺口的相关路径测试受限 |
+| 未实现 panel 占位 | 🟢 GREEN | Content Browser/Profiler/Graph/Sequencer 以稳定 panel name 注册，占位 Draw 显示 "Not implemented" |
+| 测试覆盖（targeted gates） | 🟢 GREEN（有 PARTIAL 例外）| 单测已覆盖 input/config/document/tool/theme/project/panel 等 contracts；grid GPU pass 仍未实现 |
 | watchdog ctest 全绿（各 PR gate） | ⚠️ UNVERIFIED | C++ 构建环境本地 AV 锁问题，未在本 PR 运行完整 ctest；各 PR 的 gate 测试在提交时独立绿 |
 | archmap check --generated 全绿 | 🔵 PARTIAL（内容绿，git 状态未 commit）| `archmap check` 绿；`archmap generate` 完成；内容一致性验证绿；`check --generated` git-status 检查在 commit 前返回"uncommitted"错误（预期——coordinator commits） |
 | CODEBASE_REALITY 更新 | 🟢 GREEN | 本文件已更新至 E6 PR 10b |
 
 ### §24 GAP 汇总（E6 closeout 项）
 
-以下三项是 E6 内部已知差距，不是 planned 设计，而是 "已建地基但故意留缺口或受限于外部资产"：
+以下项是 E6 内部仍存在的差距，不是 planned 设计，而是 "已建地基但故意留缺口或受限于外部资产"：
 
 1. **grid render GPU pass**：CPU scaffold 完整，GPU LineList pipeline + shader + frame-graph pass 需 GPU 验证后补入。
-2. **ImGuizmo STUB**：`extern/imguizmo/ImGuizmo.h` 仅头文件占位，需导入真实 ImGuizmo 源码（`.cpp`）才能实际运行 gizmo 操作。
-3. **EditorTransaction::Begin 未从工具侧发起**：`EditorToolFrameDesc` 需加入 active-document handle，tool tick 才能正确发起 transaction。
 
-这三项是 E6 之后（E7 准备阶段）的 closeout 工作，不阻塞 E7 的平台扩展（新 panel/tool 接入），但
-**ImGuizmo stub 阻塞实际 gizmo 拖拽功能**，需要优先处理。
+其余 deferred 项（keymap IO、icon font、multi-scene/Open/SaveAs）仍需按功能批次补齐；不得用
+silent fallback 或临时 UI 约定冒充已实现。

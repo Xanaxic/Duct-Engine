@@ -40,8 +40,9 @@ registry，以及后续编辑器事件总线。
   `duct_editor_documents` 等 document 模块实现具体 context（如 `SceneCommandContext`）。
 - `EditorPanelRegistry` / `EditorMenuRegistry` / `EditorCommandRegistry`：进程内注册项，
   身份为"稳定字符串名 + interned handle"（FNV-1a 派生），不持久化。重复 stableName 注册返回
-  `Err`。registry 拷贝 string 进自身 storage，不保留调用方 string_view。`PlannedStubPanel`
-  占位 stub panel（Draw 显示 "planned"）。
+  `Err`。registry 拷贝 string 进自身 storage，不保留调用方 string_view。`EditorMenuRegistry`
+  点击菜单项后通过 `EditorCommandRegistry` 执行命令，command handler 返回的 `Err` 会透传。
+  `PlannedStubPanel` 只作为尚未实现 surface 的稳定占位，Draw 显示 "Not implemented"。
 - `EditorServices` borrowed-services bag：每帧传入 panel/menu/command/input/tools/
   projectSession/documents，避免全局单例。EditorHost 在每帧组装并注入。
 - `EditorLayoutManager`：dock 状态唯一所有者（`io.IniFilename = nullptr`）。Load 按优先级
@@ -49,30 +50,29 @@ registry，以及后续编辑器事件总线。
   失败降级并记录 diagnostic。Save 用 `SaveIniSettingsToMemory` 原子写。ResetToBuiltInDefault
   丢弃当前 dock 状态。ApplyDockBuilderLayout 用稳定 ImGui Label（`###stable_id`）程序化构建默认布局，
   只在无用户布局/reset 时运行。`BuildDefaultLayoutIni` 是 project-recommended default_layout.ini
-  的唯一内容源（PR 6b 调用）。
+  的唯一内容源。
 - `WriteReflectedProperty` 是 framework 层共享写回策略：通过 `PropertyInfo::SetRawValue` 写组件字段，
   并在 Transform 写回前预检 dirty 协议、写回后统一进入 Transform dirty 协议，供 Inspector 命令与后续
   gizmo 命令复用。预检失败不得修改 ECS 值。
-- `EditorActionRegistry` / `EditorBindingRegistry` / `EditorInputSystem`（PR 7b / E6.5）：action
+- `EditorActionRegistry` / `EditorBindingRegistry` / `EditorInputSystem`：action
   为稳定字符串注册，binding 决定 context/chord；`EditorInputSystem::ResolveFrame` 输出每帧
   `EditorActionState` 列表，处理 context 优先级（Global/Workspace/Panel/Viewport/Gizmo/Modal/
   TextEditing）、Continuous/Trigger/Axis 语义、repeat-keydown 抑制和 ImGui 文本捕获抑制。
-  `EditorBuiltinActions` 注册 E6 内置 action + 默认 binding 集。
-- `EditorInputChord`（PR 7a）：key + modifier + axis + held-mouse-button 组合，文本 format/parse
+  `EditorBuiltinActions` 注册内置 action + 默认 binding 集。
+- `EditorInputChord`：key + modifier + axis + held-mouse-button 组合，文本 format/parse
   双向 round-trip；`EditorInputContext` 枚举。
-- `EditorSettings`（PR 8）：editor_settings.json schema/path/atomic write/recovery；
+- `EditorSettings`：editor_settings.json schema/path/atomic write/recovery；
   持久化 `EditorViewportCameraTuning`（飞行速度），重启后恢复。
-- `EditorViewportCameraTuning`（PR 8）：飞行相机速度调节参数，经 EditorSettings 持久化。
-- `ViewportNavigationTool`（PR 8 / E6.6）：RMB+鼠标 editor camera 轨道，WASD/QE/Shift 飞行，
+- `EditorViewportCameraTuning`：飞行相机速度调节参数，经 EditorSettings 持久化。
+- `ViewportNavigationTool`：RMB+鼠标 editor camera 轨道，WASD/QE/Shift 飞行，
   RMB+滚轮实时调速（几何级数 clamp 后写 EditorSettings），FOV 滚动条。
-- `EditorDebugDrawList`（PR 8 / E6.7）：CPU-side draw primitive list，供 editor-app 端
+- `EditorDebugDrawList`：CPU-side draw primitive list，供 editor-app 端
   grid overlay 消费；grid 是 CPU scaffold 生成 draw calls，不经 frame-graph GPU pass。
-- `EditorDocumentRegistry`（PR 6c）：DocumentId → IEditorDocument 映射，exactly-one invariant。
-- `EditorProjectSession`（PR 6c）：持有当前 `config::Project`（不拆字段），暴露 projectName /
+- `EditorDocumentRegistry`：DocumentId → IEditorDocument 映射，当前 host 使用 one-active-document 策略。
+- `EditorProjectSession`：持有当前 `config::Project`（不拆字段），暴露 projectName /
   contentRoot / projectPath 访问器；Editor-side session，不直接操控 Application/VFS mount。
-- `EditorDocument` / `EditorDocumentId`（PR 6c）：DocumentId 派生自 AssetId/源路径（非随机 Guid）；
+- `EditorDocument` / `EditorDocumentId`：DocumentId 派生自 AssetId/源路径（非随机 Guid）；
   IEditorDocument 接口提供 dirty/save 语义。
-- `EditorTransaction`（PR 9）：document-scoped transaction 抽象；`EditorTransaction::Begin`
-  待从工具内部接线（当前 EditorToolFrameDesc 缺少 active-document handle，transaction 从工具侧发起
-  的线路尚未闭合）。
+- `EditorTransaction`：document-scoped transaction 抽象；工具拖拽通过 active document 调用
+  `Begin`/`Preview`/`Commit`，切换工具或关闭 editor host 时显式 `Cancel`。
 - 仍不依赖 `duct_application`；Application/RenderPath 接线只属于 `editor-app`。
