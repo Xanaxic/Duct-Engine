@@ -2,20 +2,25 @@
 
 namespace duct::editor {
 
-void EditorDebugDrawList::AddLine(math::float3 a, math::float3 b, math::float4 color) {
+void EditorDebugDrawList::AddLine(duct::math::float3 a, duct::math::float3 b,
+                                  duct::math::float4 color) {
     EditorDebugLineVertex va;
-    va.px = a.x; va.py = a.y; va.pz = a.z;
+    va.px = a.x;
+    va.py = a.y;
+    va.pz = a.z;
     va.color = color;
     EditorDebugLineVertex vb;
-    vb.px = b.x; vb.py = b.y; vb.pz = b.z;
+    vb.px = b.x;
+    vb.py = b.y;
+    vb.pz = b.z;
     vb.color = color;
     vertices_.push_back(va);
     vertices_.push_back(vb);
 }
 
 void EditorDebugDrawList::AddGridXZ(float spacingMinor, std::int32_t halfLineCount,
-                                     math::float4 colorMinor, math::float4 colorMajor,
-                                     math::float4 colorAxisX, math::float4 colorAxisZ) {
+                                    duct::math::float4 colorMinor, duct::math::float4 colorMajor,
+                                    duct::math::float4 colorAxisX, duct::math::float4 colorAxisZ) {
     if (spacingMinor <= 0.0F || halfLineCount <= 0) {
         return;
     }
@@ -32,7 +37,8 @@ void EditorDebugDrawList::AddGridXZ(float spacingMinor, std::int32_t halfLineCou
         {
             const bool isAxisZ = (i == 0);
             const bool isMajor = (i != 0) && ((i % 10) == 0);
-            const math::float4 col = isAxisZ ? colorAxisZ : (isMajor ? colorMajor : colorMinor);
+            const duct::math::float4 col =
+                isAxisZ ? colorAxisZ : (isMajor ? colorMajor : colorMinor);
             AddLine({offset, 0.0F, -extent}, {offset, 0.0F, extent}, col);
         }
 
@@ -40,7 +46,8 @@ void EditorDebugDrawList::AddGridXZ(float spacingMinor, std::int32_t halfLineCou
         {
             const bool isAxisX = (i == 0);
             const bool isMajor = (i != 0) && ((i % 10) == 0);
-            const math::float4 col = isAxisX ? colorAxisX : (isMajor ? colorMajor : colorMinor);
+            const duct::math::float4 col =
+                isAxisX ? colorAxisX : (isMajor ? colorMajor : colorMinor);
             AddLine({-extent, 0.0F, offset}, {extent, 0.0F, offset}, col);
         }
     }

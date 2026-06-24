@@ -231,8 +231,8 @@ TEST(SceneWorld, SetTransformWritesValueAndMarksDirty) {
     world.GetComponent<scene::TransformDirty>(entity).Unwrap().get().value = false;
 
     scene::Transform transform;
-    transform.position = math::float3{3.0F, 4.0F, 5.0F};
-    transform.scale = math::float3{2.0F, 2.0F, 2.0F};
+    transform.position = duct::math::float3{3.0F, 4.0F, 5.0F};
+    transform.scale = duct::math::float3{2.0F, 2.0F, 2.0F};
 
     ASSERT_TRUE(sceneWorld.SetTransform(entity, transform).IsOk());
 

@@ -17,7 +17,7 @@ namespace duct::editor_widgets {
 
 namespace {
 
-void ToImGuizmoMatrix(const math::float4x4& mat, float out[16]) {
+void ToImGuizmoMatrix(const duct::math::float4x4& mat, float out[16]) {
     for (int col = 0; col < 4; ++col) {
         for (int row = 0; row < 4; ++row) {
             out[row * 4 + col] = mat.m[col][row];
@@ -29,16 +29,15 @@ void ToImGuizmoMatrix(const math::float4x4& mat, float out[16]) {
 
 auto EditorViewGizmo::Draw(const EditorViewGizmoDrawDesc& desc) -> Result<void> {
     if (ImGui::GetCurrentContext() == nullptr) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "EditorViewGizmo::Draw: no active ImGui context");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorViewGizmo::Draw: no active ImGui context");
     }
 
     float viewMat[16];
     ToImGuizmoMatrix(desc.view, viewMat);
 
     // Position the view gizmo in the top-right corner of the viewport.
-    const float gizmoPosX = desc.viewportRect.x + desc.viewportRect.width  - desc.widgetSize;
+    const float gizmoPosX = desc.viewportRect.x + desc.viewportRect.width - desc.widgetSize;
     const float gizmoPosY = desc.viewportRect.y;
 
     // E6 draw-only: we call ViewManipulate but discard the return value
@@ -47,11 +46,7 @@ auto EditorViewGizmo::Draw(const EditorViewGizmoDrawDesc& desc) -> Result<void> 
     (void)ImGuizmo::ViewManipulate(
         viewMat,
         8.0F, // length: approximate world-space distance for the cube arm length
-        gizmoPosX,
-        gizmoPosY,
-        desc.widgetSize,
-        desc.widgetSize,
-        desc.backgroundColor);
+        gizmoPosX, gizmoPosY, desc.widgetSize, desc.widgetSize, desc.backgroundColor);
 
     return Result<void>::Ok();
 }

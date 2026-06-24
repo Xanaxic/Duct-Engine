@@ -25,7 +25,7 @@ namespace {
 constexpr std::uint32_t kCurrentSceneVersion = 5;
 
 auto FloatEq(float a, float b) -> bool {
-    return math::NearlyEqual(a, b, 0.0001F, 0.0001F);
+    return duct::math::NearlyEqual(a, b, 0.0001F, 0.0001F);
 }
 
 void AppendU32Le(std::vector<std::byte>& data, std::uint32_t value) {
@@ -98,7 +98,7 @@ TEST(SceneSerializer, SaveLoadOneEntity) {
 
     auto e = sceneWorld.CreateEntity().Unwrap();
     auto& t = world.GetComponent<scene::Transform>(e).Unwrap().get();
-    t.position = math::float3{1.0F, 2.0F, 3.0F};
+    t.position = duct::math::float3{1.0F, 2.0F, 3.0F};
 
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
@@ -383,8 +383,8 @@ TEST(SceneSerializer, SaveLoadDirectionalLightRoundtrip) {
     auto addResult = world.AddComponent<scene::DirectionalLight>(e);
     ASSERT_TRUE(addResult.IsOk());
     auto& light = addResult.Unwrap().get();
-    light.directionTowardLight = math::float3{0.0F, -1.0F, 0.25F};
-    light.color = math::float3{0.7F, 0.8F, 1.0F};
+    light.directionTowardLight = duct::math::float3{0.0F, -1.0F, 0.25F};
+    light.color = duct::math::float3{0.7F, 0.8F, 1.0F};
     light.intensity = 2.5F;
     light.ambientStrength = 0.05F;
 
@@ -400,8 +400,9 @@ TEST(SceneSerializer, SaveLoadDirectionalLightRoundtrip) {
     world2.ForEachEntityWith<const scene::DirectionalLight>(
         [&](ecs::EntityHandle, const scene::DirectionalLight& loaded) {
             ++found;
-            ASSERT_TRUE(math::NearlyEqual(loaded.directionTowardLight, light.directionTowardLight));
-            ASSERT_TRUE(math::NearlyEqual(loaded.color, light.color));
+            ASSERT_TRUE(
+                duct::math::NearlyEqual(loaded.directionTowardLight, light.directionTowardLight));
+            ASSERT_TRUE(duct::math::NearlyEqual(loaded.color, light.color));
             ASSERT_TRUE(FloatEq(loaded.intensity, light.intensity));
             ASSERT_TRUE(FloatEq(loaded.ambientStrength, light.ambientStrength));
         });

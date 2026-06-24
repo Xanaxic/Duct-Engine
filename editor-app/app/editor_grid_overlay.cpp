@@ -6,8 +6,8 @@
 namespace duct::editor {
 
 auto BuildEditorGridOverlay(const imgui_theme::EditorThemeRuntimeStore& theme,
-                            const EditorGridConfig& config,
-                            editor::EditorDebugDrawList& out) -> Result<void> {
+                            const EditorGridConfig& config, editor::EditorDebugDrawList& out)
+    -> Result<void> {
     out.Clear();
 
     // Colours come exclusively from theme roles — no hardcoded fallback. If no
@@ -18,13 +18,13 @@ auto BuildEditorGridOverlay(const imgui_theme::EditorThemeRuntimeStore& theme,
                                  "BuildEditorGridOverlay: theme has no applied tokens");
     }
 
-    const math::float4 colorMinor =
+    const duct::math::float4 colorMinor =
         imgui_theme::Color(*tokens, imgui_theme::EditorColorRole::GridMinor);
-    const math::float4 colorMajor =
+    const duct::math::float4 colorMajor =
         imgui_theme::Color(*tokens, imgui_theme::EditorColorRole::GridMajor);
-    const math::float4 colorAxisX =
+    const duct::math::float4 colorAxisX =
         imgui_theme::Color(*tokens, imgui_theme::EditorColorRole::GizmoX);
-    const math::float4 colorAxisZ =
+    const duct::math::float4 colorAxisZ =
         imgui_theme::Color(*tokens, imgui_theme::EditorColorRole::GizmoZ);
 
     out.AddGridXZ(config.spacingMinor, config.halfLineCount, colorMinor, colorMajor, colorAxisX,

@@ -10,10 +10,10 @@ namespace duct::imgui_theme {
 
 namespace {
 
-// ImGui color packing: ImGui stores colors as float4 in [0,1]. math::float4 is
+// ImGui color packing: ImGui stores colors as float4 in [0,1]. duct::math::float4 is
 // RGBA in [0,1] already, so the conversion is a direct copy. Kept as a helper
 // to make the intent explicit and to centralize any future colorspace change.
-[[nodiscard]] auto ToImGuiColor(const math::float4& c) noexcept -> ImVec4 {
+[[nodiscard]] auto ToImGuiColor(const duct::math::float4& c) noexcept -> ImVec4 {
     return ImVec4{c.x, c.y, c.z, c.w};
 }
 
@@ -32,7 +32,7 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     // Duct Industrial Graphite: graphite black, dark gray panels, muted
     // industrial contrast, orange/amber accent, low-glare surfaces.
     const auto color = [&](R role, float r, float g, float b, float a) {
-        t.colors[static_cast<std::size_t>(role)] = math::float4{r, g, b, a};
+        t.colors[static_cast<std::size_t>(role)] = duct::math::float4{r, g, b, a};
     };
 
     // Surfaces (linear-grayscale graphite ramp).
@@ -60,7 +60,7 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     color(R::TextDisabled, 0.376F, 0.376F, 0.384F, 1.0F);
 
     // Accent (amber/orange).
-    color(R::Accent, 0.918F, 0.541F, 0.137F, 1.0F);       // #eb8a23
+    color(R::Accent, 0.918F, 0.541F, 0.137F, 1.0F); // #eb8a23
     color(R::AccentHovered, 0.965F, 0.620F, 0.196F, 1.0F);
     color(R::AccentActive, 0.835F, 0.475F, 0.094F, 1.0F);
 
@@ -104,9 +104,7 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     // U+0000) makes a forgotten role detectable: a filled role is a real
     // codepoint, an unfilled one stays kIconUnfilled.
     constexpr char32_t kIconUnfilled = static_cast<char32_t>(-1);
-    const auto icon = [&](I role, char32_t cp) {
-        t.icons[static_cast<std::size_t>(role)] = cp;
-    };
+    const auto icon = [&](I role, char32_t cp) { t.icons[static_cast<std::size_t>(role)] = cp; };
     icon(I::Save, kIconUnfilled);
     icon(I::Open, kIconUnfilled);
     icon(I::Search, kIconUnfilled);
@@ -144,8 +142,7 @@ auto ResolveThemeTokens(const EditorThemeSourceTokens& src, IEditorFontResolver&
                         float dpiScale) -> Result<EditorThemeRuntimeTokens> {
     if (dpiScale <= 0.0F || dpiScale > 8.0F) {
         return Result<EditorThemeRuntimeTokens>::Err(
-            ErrorCode::InvalidData,
-            "ResolveThemeTokens: dpiScale out of range (0,8]");
+            ErrorCode::InvalidData, "ResolveThemeTokens: dpiScale out of range (0,8]");
     }
 
     EditorThemeRuntimeTokens rt{};
@@ -293,15 +290,12 @@ auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<vo
     style.DisabledAlpha = tokens.disabledAlpha;
 
     // Spacing.
-    style.WindowPadding =
-        ImVec2{Spacing(tokens, EditorSpacingRole::PanelPadding),
-               Spacing(tokens, EditorSpacingRole::PanelPadding)};
-    style.FramePadding =
-        ImVec2{Spacing(tokens, EditorSpacingRole::PanelPadding) * 0.5F,
-               Spacing(tokens, EditorSpacingRole::PanelPadding) * 0.5F};
-    style.ItemSpacing =
-        ImVec2{Spacing(tokens, EditorSpacingRole::ItemSpacing),
-               Spacing(tokens, EditorSpacingRole::ItemSpacing)};
+    style.WindowPadding = ImVec2{Spacing(tokens, EditorSpacingRole::PanelPadding),
+                                 Spacing(tokens, EditorSpacingRole::PanelPadding)};
+    style.FramePadding = ImVec2{Spacing(tokens, EditorSpacingRole::PanelPadding) * 0.5F,
+                                Spacing(tokens, EditorSpacingRole::PanelPadding) * 0.5F};
+    style.ItemSpacing = ImVec2{Spacing(tokens, EditorSpacingRole::ItemSpacing),
+                               Spacing(tokens, EditorSpacingRole::ItemSpacing)};
     style.ItemInnerSpacing = ImVec2{Spacing(tokens, EditorSpacingRole::ItemSpacing) * 0.5F,
                                     Spacing(tokens, EditorSpacingRole::ItemSpacing) * 0.5F};
     style.IndentSpacing = Spacing(tokens, EditorSpacingRole::ItemSpacing) * 2.0F;
@@ -316,10 +310,10 @@ auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<vo
 
 // ---- Pure accessors ----
 
-auto Color(const EditorThemeRuntimeTokens& tokens, EditorColorRole role) -> math::float4 {
+auto Color(const EditorThemeRuntimeTokens& tokens, EditorColorRole role) -> duct::math::float4 {
     const auto idx = static_cast<std::size_t>(role);
     if (idx >= tokens.colors.size()) {
-        return math::float4{0.0F, 0.0F, 0.0F, 0.0F};
+        return duct::math::float4{0.0F, 0.0F, 0.0F, 0.0F};
     }
     return tokens.colors[idx];
 }
@@ -346,10 +340,10 @@ auto EditorThemeRuntimeStore::Current() const noexcept -> const EditorThemeRunti
 
 // ---- Service accessors ----
 
-auto Color(const EditorThemeRuntimeStore& store, EditorColorRole role) -> math::float4 {
+auto Color(const EditorThemeRuntimeStore& store, EditorColorRole role) -> duct::math::float4 {
     const auto* current = store.Current();
     if (current == nullptr) {
-        return math::float4{0.0F, 0.0F, 0.0F, 0.0F};
+        return duct::math::float4{0.0F, 0.0F, 0.0F, 0.0F};
     }
     return Color(*current, role);
 }

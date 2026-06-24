@@ -45,40 +45,41 @@ auto GetReplicationWireSize(core::PropertyType type) -> Result<std::uint32_t> {
         return Result<std::uint32_t>::Ok(16);
     default:
         return Result<std::uint32_t>::Err(
-            ErrorCode::InvalidData,
-            "Replication value codec does not support this property type");
+            ErrorCode::InvalidData, "Replication value codec does not support this property type");
     }
 }
 
-auto EncodeReplicatedValue(networking::PacketWriter& writer,
-                           core::PropertyType type,
+auto EncodeReplicatedValue(networking::PacketWriter& writer, core::PropertyType type,
                            std::span<const std::byte> storage) -> Result<void> {
     switch (type) {
     case core::PropertyType::Float3: {
         // The buffer comes from PropertyInfo::CopyValue; wire output is still
         // explicit field-by-field LE, never a raw component memcpy.
-        auto valueResult = CopyFromStorage<math::float3>(storage, "Float3");
+        auto valueResult = CopyFromStorage<duct::math::float3>(storage, "Float3");
         if (valueResult.IsErr()) {
-            return Result<void>::Err(valueResult.GetError(),
-                                     std::string(valueResult.GetMessage()));
+            return Result<void>::Err(valueResult.GetError(), std::string(valueResult.GetMessage()));
         }
         const auto value = valueResult.Unwrap();
-        if (auto result = writer.WriteF32(value.x); result.IsErr()) return result;
-        if (auto result = writer.WriteF32(value.y); result.IsErr()) return result;
+        if (auto result = writer.WriteF32(value.x); result.IsErr())
+            return result;
+        if (auto result = writer.WriteF32(value.y); result.IsErr())
+            return result;
         return writer.WriteF32(value.z);
     }
     case core::PropertyType::Quat: {
         // Quat is copied into local storage first, then written as four
         // explicit float fields to keep the wire layout independent of padding.
-        auto valueResult = CopyFromStorage<math::Quat>(storage, "Quat");
+        auto valueResult = CopyFromStorage<duct::math::Quat>(storage, "Quat");
         if (valueResult.IsErr()) {
-            return Result<void>::Err(valueResult.GetError(),
-                                     std::string(valueResult.GetMessage()));
+            return Result<void>::Err(valueResult.GetError(), std::string(valueResult.GetMessage()));
         }
         const auto value = valueResult.Unwrap();
-        if (auto result = writer.WriteF32(value.x); result.IsErr()) return result;
-        if (auto result = writer.WriteF32(value.y); result.IsErr()) return result;
-        if (auto result = writer.WriteF32(value.z); result.IsErr()) return result;
+        if (auto result = writer.WriteF32(value.x); result.IsErr())
+            return result;
+        if (auto result = writer.WriteF32(value.y); result.IsErr())
+            return result;
+        if (auto result = writer.WriteF32(value.z); result.IsErr())
+            return result;
         return writer.WriteF32(value.w);
     }
     default:
@@ -87,35 +88,41 @@ auto EncodeReplicatedValue(networking::PacketWriter& writer,
     }
 }
 
-auto DecodeReplicatedValue(networking::PacketReader& reader,
-                           core::PropertyType type,
+auto DecodeReplicatedValue(networking::PacketReader& reader, core::PropertyType type,
                            std::size_t storageSize) -> Result<std::vector<std::byte>> {
     switch (type) {
     case core::PropertyType::Float3: {
         auto x = reader.ReadF32();
-        if (x.IsErr()) return Result<std::vector<std::byte>>::Err(x.GetError(), std::string(x.GetMessage()));
+        if (x.IsErr())
+            return Result<std::vector<std::byte>>::Err(x.GetError(), std::string(x.GetMessage()));
         auto y = reader.ReadF32();
-        if (y.IsErr()) return Result<std::vector<std::byte>>::Err(y.GetError(), std::string(y.GetMessage()));
+        if (y.IsErr())
+            return Result<std::vector<std::byte>>::Err(y.GetError(), std::string(y.GetMessage()));
         auto z = reader.ReadF32();
-        if (z.IsErr()) return Result<std::vector<std::byte>>::Err(z.GetError(), std::string(z.GetMessage()));
-        return CopyToStorage(math::float3{x.Unwrap(), y.Unwrap(), z.Unwrap()}, storageSize, "Float3");
+        if (z.IsErr())
+            return Result<std::vector<std::byte>>::Err(z.GetError(), std::string(z.GetMessage()));
+        return CopyToStorage(duct::math::float3{x.Unwrap(), y.Unwrap(), z.Unwrap()}, storageSize,
+                             "Float3");
     }
     case core::PropertyType::Quat: {
         auto x = reader.ReadF32();
-        if (x.IsErr()) return Result<std::vector<std::byte>>::Err(x.GetError(), std::string(x.GetMessage()));
+        if (x.IsErr())
+            return Result<std::vector<std::byte>>::Err(x.GetError(), std::string(x.GetMessage()));
         auto y = reader.ReadF32();
-        if (y.IsErr()) return Result<std::vector<std::byte>>::Err(y.GetError(), std::string(y.GetMessage()));
+        if (y.IsErr())
+            return Result<std::vector<std::byte>>::Err(y.GetError(), std::string(y.GetMessage()));
         auto z = reader.ReadF32();
-        if (z.IsErr()) return Result<std::vector<std::byte>>::Err(z.GetError(), std::string(z.GetMessage()));
+        if (z.IsErr())
+            return Result<std::vector<std::byte>>::Err(z.GetError(), std::string(z.GetMessage()));
         auto w = reader.ReadF32();
-        if (w.IsErr()) return Result<std::vector<std::byte>>::Err(w.GetError(), std::string(w.GetMessage()));
-        return CopyToStorage(math::Quat{x.Unwrap(), y.Unwrap(), z.Unwrap(), w.Unwrap()},
+        if (w.IsErr())
+            return Result<std::vector<std::byte>>::Err(w.GetError(), std::string(w.GetMessage()));
+        return CopyToStorage(duct::math::Quat{x.Unwrap(), y.Unwrap(), z.Unwrap(), w.Unwrap()},
                              storageSize, "Quat");
     }
     default:
         return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData,
-            "Replication value codec does not support this property type");
+            ErrorCode::InvalidData, "Replication value codec does not support this property type");
     }
 }
 

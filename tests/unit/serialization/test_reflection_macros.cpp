@@ -45,7 +45,7 @@ DUCT_PROPERTY(weight, "Weight")
 DUCT_REFLECT_END()
 
 struct MathFloat2Component {
-    math::float2 uv{};
+    duct::math::float2 uv{};
 
     DUCT_REFLECT()
 };
@@ -55,7 +55,7 @@ DUCT_PROPERTY(uv, "UV")
 DUCT_REFLECT_END()
 
 struct MathFloat4Component {
-    math::float4 color{};
+    duct::math::float4 color{};
 
     DUCT_REFLECT()
 };
@@ -229,10 +229,10 @@ TEST(ReflectionMacros, DeducePropertyType) {
     ASSERT_TRUE(DeducePropertyType<double>() == core::PropertyType::Float64);
     ASSERT_TRUE(DeducePropertyType<std::string>() == core::PropertyType::String);
     ASSERT_TRUE(DeducePropertyType<ecs::EntityHandle>() == core::PropertyType::EntityHandle);
-    ASSERT_TRUE(DeducePropertyType<math::float2>() == core::PropertyType::Float2);
-    ASSERT_TRUE(DeducePropertyType<math::float3>() == core::PropertyType::Float3);
-    ASSERT_TRUE(DeducePropertyType<math::float4>() == core::PropertyType::Float4);
-    ASSERT_TRUE(DeducePropertyType<math::Quat>() == core::PropertyType::Quat);
+    ASSERT_TRUE(DeducePropertyType<duct::math::float2>() == core::PropertyType::Float2);
+    ASSERT_TRUE(DeducePropertyType<duct::math::float3>() == core::PropertyType::Float3);
+    ASSERT_TRUE(DeducePropertyType<duct::math::float4>() == core::PropertyType::Float4);
+    ASSERT_TRUE(DeducePropertyType<duct::math::Quat>() == core::PropertyType::Quat);
     ASSERT_TRUE(DeducePropertyType<core::AssetId>() == core::PropertyType::AssetId);
 }
 

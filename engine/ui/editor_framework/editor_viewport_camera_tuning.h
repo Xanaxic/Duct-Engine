@@ -20,12 +20,12 @@ namespace duct::editor {
 /// Per-session viewport camera transform.  Editor runtime state; NOT serialized.
 /// Only tuning is persisted (to editor_settings.json).
 struct EditorViewportCameraState {
-    math::float3 position{0.0F, 2.0F, -6.0F};
-    float yawRadians          = 0.0F;
-    float pitchRadians        = 0.0F;
-    float verticalFovRadians  = math::DegreesToRadians(60.0F);  // set by viewport FOV slider
-    float nearPlane           = 0.1F;
-    float farPlane            = 1000.0F;
+    duct::math::float3 position{0.0F, 2.0F, -6.0F};
+    float yawRadians = 0.0F;
+    float pitchRadians = 0.0F;
+    float verticalFovRadians = duct::math::DegreesToRadians(60.0F); // set by viewport FOV slider
+    float nearPlane = 0.1F;
+    float farPlane = 1000.0F;
 };
 
 /// Clamp camera state fields to their legal domains (in-place).
@@ -35,12 +35,12 @@ void ClampCameraState(EditorViewportCameraState& camera) noexcept;
 
 /// User-tunable fly-camera preferences.  Persisted to editor_settings.json.
 struct EditorViewportCameraTuning {
-    float moveSpeed         = 5.0F;      // base fly speed (m/s); RMB+wheel adjusts + writes back
-    float boostMultiplier   = 4.0F;      // Shift held: temporary sprint multiplier (>= 1)
-    float mouseSensitivity  = 0.0025F;   // yaw/pitch radians per pixel
-    float minMoveSpeed      = 0.05F;     // wheel-adjust lower clamp
-    float maxMoveSpeed      = 500.0F;    // wheel-adjust upper clamp
-    float speedAdjustFactor = 1.15F;     // geometric factor per wheel notch (> 1)
+    float moveSpeed = 5.0F;           // base fly speed (m/s); RMB+wheel adjusts + writes back
+    float boostMultiplier = 4.0F;     // Shift held: temporary sprint multiplier (>= 1)
+    float mouseSensitivity = 0.0025F; // yaw/pitch radians per pixel
+    float minMoveSpeed = 0.05F;       // wheel-adjust lower clamp
+    float maxMoveSpeed = 500.0F;      // wheel-adjust upper clamp
+    float speedAdjustFactor = 1.15F;  // geometric factor per wheel notch (> 1)
 };
 
 /// Clamp tuning fields to their legal domains (in-place).

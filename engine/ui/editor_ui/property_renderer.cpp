@@ -64,7 +64,7 @@ auto DrawScalar(const core::PropertyInfo& prop, const void* instance) -> bool {
         return true;
     }
     case PT::Float3: {
-        math::float3 v{};
+        duct::math::float3 v{};
         if (!ReadValue(prop, instance, v)) {
             return false;
         }
@@ -231,13 +231,13 @@ auto DrawScalarWriteable(const core::PropertyInfo& prop, void* instance,
         return Result<bool>::Ok(true);
     }
     case PT::Float3: {
-        math::float3 v{};
+        duct::math::float3 v{};
         if (!ReadValue(prop, instance, v)) {
             return Result<bool>::Ok(false);
         }
         float values[3]{v.x, v.y, v.z};
         if (ImGui::InputFloat3(label, values)) {
-            const math::float3 newValue{values[0], values[1], values[2]};
+            const duct::math::float3 newValue{values[0], values[1], values[2]};
             if (auto r = onWrite(prop, &newValue); r.IsErr()) {
                 return Result<bool>::Err(r.GetError(), std::string(r.GetMessage()));
             }

@@ -28,12 +28,12 @@ struct EditorDebugLineVertex {
     float py = 0.0F;   // position y
     float pz = 0.0F;   // position z
     float _pad = 0.0F; // explicit padding to align colour
-    math::float4 color{};
+    duct::math::float4 color{};
 };
 
 /// CPU-side debug draw list for the editor overlay pass.
 class EditorDebugDrawList {
-public:
+  public:
     EditorDebugDrawList() = default;
     ~EditorDebugDrawList() = default;
 
@@ -43,7 +43,7 @@ public:
     auto operator=(EditorDebugDrawList&&) -> EditorDebugDrawList& = default;
 
     /// Add a single line segment (two vertices).
-    void AddLine(math::float3 a, math::float3 b, math::float4 color);
+    void AddLine(duct::math::float3 a, duct::math::float3 b, duct::math::float4 color);
 
     /// Add an XZ-plane grid centred at the world origin.
     ///
@@ -55,9 +55,9 @@ public:
     /// @param colorMajor    RGBA colour for major lines every 10th (GridMajor).
     /// @param colorAxisX    RGBA colour for the world X axis line (GizmoX).
     /// @param colorAxisZ    RGBA colour for the world Z axis line (GizmoZ).
-    void AddGridXZ(float spacingMinor, std::int32_t halfLineCount,
-                   math::float4 colorMinor, math::float4 colorMajor,
-                   math::float4 colorAxisX, math::float4 colorAxisZ);
+    void AddGridXZ(float spacingMinor, std::int32_t halfLineCount, duct::math::float4 colorMinor,
+                   duct::math::float4 colorMajor, duct::math::float4 colorAxisX,
+                   duct::math::float4 colorAxisZ);
 
     /// Remove all vertices, preparing for the next frame.
     void Clear() noexcept;
@@ -73,7 +73,7 @@ public:
     /// Number of line segments (VertexCount / 2).
     [[nodiscard]] std::size_t LineCount() const noexcept { return vertices_.size() / 2; }
 
-private:
+  private:
     std::vector<EditorDebugLineVertex> vertices_;
 };
 

@@ -429,7 +429,7 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
                                  "Scene preview mesh entity missing Transform: " +
                                      std::string(transformResult.GetMessage()));
     }
-    transformResult.Unwrap().get().position = math::float3{0.0F, 0.0F, 0.0F};
+    transformResult.Unwrap().get().position = duct::math::float3{0.0F, 0.0F, 0.0F};
 
     auto& meshRenderer = impl.world->AddComponent<scene::MeshRenderer>(meshEntity).Unwrap().get();
     meshRenderer.meshRef.assetId = scene_renderer::kPreviewMeshAssetId;
@@ -452,12 +452,12 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     }
     {
         auto& transform = cameraTransformResult.Unwrap().get();
-        transform.position = math::float3{0.0F, 0.0F, 5.0F};
-        transform.rotation = math::Quat::Identity();
+        transform.position = duct::math::float3{0.0F, 0.0F, 5.0F};
+        transform.rotation = duct::math::Quat::Identity();
     }
     auto& camera = impl.world->AddComponent<camera::CameraComponent>(cameraEntity).Unwrap().get();
     camera.projection = camera::ProjectionType::Perspective;
-    camera.fovY = math::kPi / 4.0F;
+    camera.fovY = duct::math::kPi / 4.0F;
     camera.nearPlane = 0.1F;
     camera.farPlane = 1000.0F;
     camera.priority = 0;
@@ -472,8 +472,8 @@ auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
     auto lightEntity = lightEntityResult.Unwrap();
     impl.previewLightEntity = lightEntity;
     auto& light = impl.world->AddComponent<scene::DirectionalLight>(lightEntity).Unwrap().get();
-    light.directionTowardLight = math::float3{-0.35F, -0.8F, 0.45F};
-    light.color = math::float3{1.0F, 0.96F, 0.9F};
+    light.directionTowardLight = duct::math::float3{-0.35F, -0.8F, 0.45F};
+    light.color = duct::math::float3{1.0F, 0.96F, 0.9F};
     light.intensity = 3.0F;
     light.ambientStrength = 0.04F;
 

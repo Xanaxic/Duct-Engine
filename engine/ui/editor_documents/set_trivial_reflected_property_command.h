@@ -33,7 +33,7 @@ class SetTrivialReflectedPropertyCommand final : public editor_framework::IEdito
     struct PropertyValue {
         core::PropertyType type = core::PropertyType::Unknown;
         std::size_t enumSize = 0;
-        std::variant<std::monostate, bool, std::int32_t, float, math::float3, std::uint64_t>
+        std::variant<std::monostate, bool, std::int32_t, float, duct::math::float3, std::uint64_t>
             value{};
     };
 

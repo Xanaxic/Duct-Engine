@@ -12,9 +12,10 @@ namespace duct::editor {
 namespace {
 
 [[nodiscard]] auto ValidateCameraState(const EditorViewportCameraState& camera) -> Result<void> {
-    if (!math::IsFinite(camera.position) || !math::IsFinite(camera.yawRadians) ||
-        !math::IsFinite(camera.pitchRadians) || !math::IsFinite(camera.verticalFovRadians) ||
-        !math::IsFinite(camera.nearPlane) || !math::IsFinite(camera.farPlane)) {
+    if (!duct::math::IsFinite(camera.position) || !duct::math::IsFinite(camera.yawRadians) ||
+        !duct::math::IsFinite(camera.pitchRadians) ||
+        !duct::math::IsFinite(camera.verticalFovRadians) ||
+        !duct::math::IsFinite(camera.nearPlane) || !duct::math::IsFinite(camera.farPlane)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor viewport camera contains non-finite values");
     }
@@ -35,11 +36,12 @@ auto BuildEditorSceneCameraView(const EditorViewportCameraState& camera,
                                                    std::string(validate.GetMessage()));
     }
 
-    const auto rotation = math::Quat::FromEuler(camera.pitchRadians, camera.yawRadians, 0.0F);
-    const auto forward = rotation.RotateVector(math::float3{0.0F, 0.0F, -1.0F});
-    const auto up = rotation.RotateVector(math::float3{0.0F, 1.0F, 0.0F});
+    const auto rotation = duct::math::Quat::FromEuler(camera.pitchRadians, camera.yawRadians, 0.0F);
+    const auto forward = rotation.RotateVector(duct::math::float3{0.0F, 0.0F, -1.0F});
+    const auto up = rotation.RotateVector(duct::math::float3{0.0F, 1.0F, 0.0F});
 
-    auto viewResult = math::float4x4::TryLookAt(camera.position, camera.position + forward, up);
+    auto viewResult =
+        duct::math::float4x4::TryLookAt(camera.position, camera.position + forward, up);
     if (viewResult.IsErr()) {
         return Result<scene::SceneCameraView>::Err(viewResult.GetError(),
                                                    std::string(viewResult.GetMessage()));
@@ -47,8 +49,8 @@ auto BuildEditorSceneCameraView(const EditorViewportCameraState& camera,
 
     const float aspectRatio =
         static_cast<float>(viewportWidth) / static_cast<float>(viewportHeight);
-    auto projectionResult = math::float4x4::TryPerspective(camera.verticalFovRadians, aspectRatio,
-                                                           camera.nearPlane, camera.farPlane);
+    auto projectionResult = duct::math::float4x4::TryPerspective(
+        camera.verticalFovRadians, aspectRatio, camera.nearPlane, camera.farPlane);
     if (projectionResult.IsErr()) {
         return Result<scene::SceneCameraView>::Err(projectionResult.GetError(),
                                                    std::string(projectionResult.GetMessage()));

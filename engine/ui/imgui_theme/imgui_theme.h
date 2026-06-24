@@ -43,7 +43,7 @@ struct EditorFontBinding {
 // ---- Runtime tokens (resolved, hold ImFont*, NOT serializable) ----
 
 struct EditorThemeRuntimeTokens {
-    std::array<math::float4, kEditorColorRoleCount> colors{};
+    std::array<duct::math::float4, kEditorColorRoleCount> colors{};
     std::array<float, kEditorSpacingRoleCount> spacing{};
     std::array<EditorFontBinding, kEditorFontRoleCount> fonts{};
     std::array<char32_t, kEditorIconRoleCount> icons{};
@@ -98,15 +98,13 @@ class IEditorFontResolver {
 /// rounding, border, disabled alpha). Requires a live ImGui context on the
 /// calling thread. Returns Err if no context is current. Does NOT touch the
 /// EditorThemeRuntimeStore — store update is a separate explicit step.
-[[nodiscard]] auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens)
-    -> Result<void>;
+[[nodiscard]] auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<void>;
 
 // ---- Pure token accessors (unit-test / low-level) ----
 
 [[nodiscard]] auto Color(const EditorThemeRuntimeTokens& tokens, EditorColorRole role)
-    -> math::float4;
-[[nodiscard]] auto Spacing(const EditorThemeRuntimeTokens& tokens, EditorSpacingRole role)
-    -> float;
+    -> duct::math::float4;
+[[nodiscard]] auto Spacing(const EditorThemeRuntimeTokens& tokens, EditorSpacingRole role) -> float;
 
 // ---- Theme runtime store ----
 
@@ -142,8 +140,7 @@ class EditorThemeRuntimeStore {
 /// so it does not raise an Err. Callers that require a valid theme should check
 /// store.Current() first.
 [[nodiscard]] auto Color(const EditorThemeRuntimeStore& store, EditorColorRole role)
-    -> math::float4;
-[[nodiscard]] auto Spacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role)
-    -> float;
+    -> duct::math::float4;
+[[nodiscard]] auto Spacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role) -> float;
 
 } // namespace duct::imgui_theme

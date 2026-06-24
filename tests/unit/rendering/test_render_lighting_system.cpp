@@ -36,8 +36,8 @@ TEST(RenderLightingSystem, OneValidLightNormalizesData) {
     auto addResult = world.AddComponent<scene::DirectionalLight>(entity);
     ASSERT_TRUE(addResult.IsOk());
     auto& light = addResult.Unwrap().get();
-    light.directionTowardLight = math::float3{0.0F, -2.0F, 0.0F};
-    light.color = math::float3{0.7F, 0.8F, 1.0F};
+    light.directionTowardLight = duct::math::float3{0.0F, -2.0F, 0.0F};
+    light.color = duct::math::float3{0.7F, 0.8F, 1.0F};
     light.intensity = 4.0F;
     light.ambientStrength = 0.1F;
 
@@ -48,19 +48,19 @@ TEST(RenderLightingSystem, OneValidLightNormalizesData) {
     EXPECT_TRUE(data.hasDirectionalLight);
     EXPECT_TRUE(data.status == scene_renderer::RenderLightingStatus::Valid);
     EXPECT_TRUE(data.directionalLightCount == 1);
-    const math::float3 expectedDirection{0.0F, -1.0F, 0.0F};
-    EXPECT_TRUE(math::NearlyEqual(data.directionTowardLight, expectedDirection));
-    EXPECT_TRUE(math::NearlyEqual(data.color, light.color));
-    EXPECT_TRUE(math::NearlyEqual(data.intensity, 4.0F));
-    EXPECT_TRUE(math::NearlyEqual(data.ambientStrength, 0.1F));
+    const duct::math::float3 expectedDirection{0.0F, -1.0F, 0.0F};
+    EXPECT_TRUE(duct::math::NearlyEqual(data.directionTowardLight, expectedDirection));
+    EXPECT_TRUE(duct::math::NearlyEqual(data.color, light.color));
+    EXPECT_TRUE(duct::math::NearlyEqual(data.intensity, 4.0F));
+    EXPECT_TRUE(duct::math::NearlyEqual(data.ambientStrength, 0.1F));
 }
 
 TEST(RenderLightingSystem, NegativeFiniteFieldsClampAndFlagInvalid) {
     ecs::World world;
     auto entity = world.CreateEntity();
     auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
-    light.directionTowardLight = math::float3{1.0F, 0.0F, 0.0F};
-    light.color = math::float3{-1.0F, 0.5F, -0.25F};
+    light.directionTowardLight = duct::math::float3{1.0F, 0.0F, 0.0F};
+    light.color = duct::math::float3{-1.0F, 0.5F, -0.25F};
     light.intensity = -2.0F;
     light.ambientStrength = -0.5F;
 
@@ -70,7 +70,7 @@ TEST(RenderLightingSystem, NegativeFiniteFieldsClampAndFlagInvalid) {
     const auto data = GetLightingData(world);
     EXPECT_TRUE(data.hasDirectionalLight);
     EXPECT_TRUE(data.status == scene_renderer::RenderLightingStatus::InvalidLightData);
-    const math::float3 expectedColor{0.0F, 0.5F, 0.0F};
+    const duct::math::float3 expectedColor{0.0F, 0.5F, 0.0F};
     EXPECT_TRUE(data.color == expectedColor);
     EXPECT_TRUE(data.intensity == 0.0F);
     EXPECT_TRUE(data.ambientStrength == 0.0F);
@@ -80,7 +80,7 @@ TEST(RenderLightingSystem, NonFiniteFieldsDisableLighting) {
     ecs::World world;
     auto entity = world.CreateEntity();
     auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
-    light.directionTowardLight = math::float3{0.0F, 1.0F, 0.0F};
+    light.directionTowardLight = duct::math::float3{0.0F, 1.0F, 0.0F};
     light.intensity = std::numeric_limits<float>::infinity();
 
     scene_renderer::RenderLightingSystem system(world);
@@ -97,7 +97,7 @@ TEST(RenderLightingSystem, DegenerateDirectionDisablesLighting) {
     ecs::World world;
     auto entity = world.CreateEntity();
     auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
-    light.directionTowardLight = math::float3{0.0F, 0.0F, 0.0F};
+    light.directionTowardLight = duct::math::float3{0.0F, 0.0F, 0.0F};
 
     scene_renderer::RenderLightingSystem system(world);
     system.OnUpdate();

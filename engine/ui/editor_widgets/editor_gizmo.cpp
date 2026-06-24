@@ -27,7 +27,7 @@ namespace {
 // ImGuizmo expects (ImGuizmo uses row-major internally).
 //
 // float4x4::m[col][row] → rowMajor[row*4+col]
-void ToImGuizmoMatrix(const math::float4x4& mat, float out[16]) {
+void ToImGuizmoMatrix(const duct::math::float4x4& mat, float out[16]) {
     for (int col = 0; col < 4; ++col) {
         for (int row = 0; row < 4; ++row) {
             out[row * 4 + col] = mat.m[col][row];
@@ -36,8 +36,8 @@ void ToImGuizmoMatrix(const math::float4x4& mat, float out[16]) {
 }
 
 // Convert an ImGuizmo row-major float[16] back to our column-major float4x4.
-math::float4x4 FromImGuizmoMatrix(const float in[16]) {
-    math::float4x4 mat{};
+duct::math::float4x4 FromImGuizmoMatrix(const float in[16]) {
+    duct::math::float4x4 mat{};
     for (int col = 0; col < 4; ++col) {
         for (int row = 0; row < 4; ++row) {
             mat.m[col][row] = in[row * 4 + col];
@@ -48,17 +48,22 @@ math::float4x4 FromImGuizmoMatrix(const float in[16]) {
 
 ImGuizmo::OPERATION ToImGuizmoOp(EditorGizmoOperation op) {
     switch (op) {
-        case EditorGizmoOperation::Translate: return ImGuizmo::TRANSLATE;
-        case EditorGizmoOperation::Rotate:    return ImGuizmo::ROTATE;
-        case EditorGizmoOperation::Scale:     return ImGuizmo::SCALE;
+    case EditorGizmoOperation::Translate:
+        return ImGuizmo::TRANSLATE;
+    case EditorGizmoOperation::Rotate:
+        return ImGuizmo::ROTATE;
+    case EditorGizmoOperation::Scale:
+        return ImGuizmo::SCALE;
     }
     return ImGuizmo::TRANSLATE;
 }
 
 ImGuizmo::MODE ToImGuizmoMode(EditorGizmoMode mode) {
     switch (mode) {
-        case EditorGizmoMode::Local: return ImGuizmo::LOCAL;
-        case EditorGizmoMode::World: return ImGuizmo::WORLD;
+    case EditorGizmoMode::Local:
+        return ImGuizmo::LOCAL;
+    case EditorGizmoMode::World:
+        return ImGuizmo::WORLD;
     }
     return ImGuizmo::WORLD;
 }
@@ -77,7 +82,7 @@ void ApplyThemeColors(const imgui_theme::EditorThemeRuntimeStore& store) {
     // PLANE_X = 3, PLANE_Y = 4, PLANE_Z = 5
     // SELECTION = 6  (leave default)
 
-    auto setColor = [](float dst[4], const math::float4& src) {
+    auto setColor = [](float dst[4], const duct::math::float4& src) {
         dst[0] = src.x;
         dst[1] = src.y;
         dst[2] = src.z;
@@ -89,9 +94,9 @@ void ApplyThemeColors(const imgui_theme::EditorThemeRuntimeStore& store) {
     setColor(style.Colors[ImGuizmo::DIRECTION_Z], gz);
 
     // Plane colors: slightly transparent version of the axis color.
-    math::float4 gxA{gx.x, gx.y, gx.z, 0.38F};
-    math::float4 gyA{gy.x, gy.y, gy.z, 0.38F};
-    math::float4 gzA{gz.x, gz.y, gz.z, 0.38F};
+    duct::math::float4 gxA{gx.x, gx.y, gx.z, 0.38F};
+    duct::math::float4 gyA{gy.x, gy.y, gy.z, 0.38F};
+    duct::math::float4 gzA{gz.x, gz.y, gz.z, 0.38F};
     setColor(style.Colors[ImGuizmo::PLANE_X], gxA);
     setColor(style.Colors[ImGuizmo::PLANE_Y], gyA);
     setColor(style.Colors[ImGuizmo::PLANE_Z], gzA);
@@ -113,8 +118,8 @@ auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoRes
     }
 
     // Set up ImGuizmo viewport region.
-    ImGuizmo::SetRect(desc.viewportRect.x, desc.viewportRect.y,
-                      desc.viewportRect.width, desc.viewportRect.height);
+    ImGuizmo::SetRect(desc.viewportRect.x, desc.viewportRect.y, desc.viewportRect.width,
+                      desc.viewportRect.height);
     ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
 
     // Convert matrices to ImGuizmo row-major layout.
@@ -129,23 +134,20 @@ auto EditorGizmo::Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoRes
     const float snap[3] = {desc.snapValue.x, desc.snapValue.y, desc.snapValue.z};
     const float* snapPtr = desc.snapEnabled ? snap : nullptr;
 
-    const bool changed = ImGuizmo::Manipulate(
-        viewMat, projMat,
-        ToImGuizmoOp(desc.operation),
-        ToImGuizmoMode(desc.mode),
-        objMat,
-        nullptr, // deltaMatrix — unused
-        snapPtr);
+    const bool changed = ImGuizmo::Manipulate(viewMat, projMat, ToImGuizmoOp(desc.operation),
+                                              ToImGuizmoMode(desc.mode), objMat,
+                                              nullptr, // deltaMatrix — unused
+                                              snapPtr);
 
     const bool nowActive = ImGuizmo::IsUsing();
-    const bool hovered   = ImGuizmo::IsOver();
+    const bool hovered = ImGuizmo::IsOver();
 
     EditorGizmoResult result;
-    result.hovered  = hovered;
-    result.active   = nowActive;
-    result.started  = nowActive && !wasActive_;
-    result.ended    = !nowActive && wasActive_;
-    result.changed  = changed;
+    result.hovered = hovered;
+    result.active = nowActive;
+    result.started = nowActive && !wasActive_;
+    result.ended = !nowActive && wasActive_;
+    result.changed = changed;
 
     if (changed) {
         result.objectMatrix = FromImGuizmoMatrix(objMat);

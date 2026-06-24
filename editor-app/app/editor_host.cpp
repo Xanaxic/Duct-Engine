@@ -94,7 +94,7 @@ struct EditorHost::Impl {
     ViewportNavIds navIds{};
     ViewportNavigationTool navTool{};
     EditorViewportCameraTuning cameraTuning{};
-    std::filesystem::path settingsPath;       // empty → no persistence target resolved
+    std::filesystem::path settingsPath; // empty → no persistence target resolved
     bool settingsPathValid = false;
 
     // PR 8 (E6.7): editor grid floor overlay. Rebuilt each frame from theme-role
@@ -249,8 +249,7 @@ struct EditorHost::Impl {
     [[nodiscard]] auto SaveSceneNow() -> Result<void> {
         auto* activeDoc = documentRegistry.GetActiveDocument();
         if (activeDoc == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "SaveSceneNow: no active document");
+            return Result<void>::Err(ErrorCode::InvalidData, "SaveSceneNow: no active document");
         }
         auto saved = activeDoc->Save();
         if (saved.IsErr()) {
@@ -288,9 +287,8 @@ struct EditorHost::Impl {
                 (activeDoc != nullptr && activeDoc->IsDirty()) ||
                 (activeDoc == nullptr &&
                  (binding.requiresInitialSave || editContext.commandStack.IsDirty()));
-            const bool canSave =
-                sceneHasUnsavedChanges && projectSession.HasProject() &&
-                CanSaveEditorScene(engine, binding);
+            const bool canSave = sceneHasUnsavedChanges && projectSession.HasProject() &&
+                                 CanSaveEditorScene(engine, binding);
             if (ImGui::MenuItem("Save", "Ctrl+S", false, canSave)) {
                 if (auto saved = SaveSceneNow(); saved.IsErr()) {
                     DUCT_LOG_ERROR(kLogCategory, "Save failed: %s",
@@ -355,29 +353,26 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
 
     // PR 6c: Build project session from the engine context project.
     if (engine.project != nullptr) {
-        next->projectSession.project = *engine.project;  // copy the Project value
+        next->projectSession.project = *engine.project; // copy the Project value
     }
 
     // PR 6c: Create and register SceneDocument if we have a project and a scene path.
     if (engine.project != nullptr && !next->binding.scenePath.empty()) {
         // Compute the project-relative path for the document identity.
-        const std::string relPath =
-            engine.project->defaultScene.generic_string();
+        const std::string relPath = engine.project->defaultScene.generic_string();
 
         auto docResult = editor_documents::SceneDocument::Create(
             relPath, next->binding.scenePath, *engine.sceneWorld, *next->sceneSerializer,
             next->editContext.commandStack, next->binding.requiresInitialSave);
         if (docResult.IsErr()) {
-            return Result<void>::Err(docResult.GetError(),
-                                     "EditorHost scene document: " +
-                                         std::string(docResult.GetMessage()));
+            return Result<void>::Err(docResult.GetError(), "EditorHost scene document: " +
+                                                               std::string(docResult.GetMessage()));
         }
 
         auto regResult = next->documentRegistry.Register(std::move(docResult).Unwrap());
         if (regResult.IsErr()) {
-            return Result<void>::Err(regResult.GetError(),
-                                     "EditorHost register document: " +
-                                         std::string(regResult.GetMessage()));
+            return Result<void>::Err(regResult.GetError(), "EditorHost register document: " +
+                                                               std::string(regResult.GetMessage()));
         }
         next->documentRegistry.SetActiveDocument(regResult.Unwrap());
     }
@@ -461,8 +456,8 @@ auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameD
     // PR 8 (E6.7): rebuild the grid floor overlay from theme-role colours. The
     // theme is guaranteed applied above. A build failure (no theme) is non-fatal:
     // the overlay is simply left empty this frame (no hardcoded fallback colours).
-    if (auto grid = BuildEditorGridOverlay(impl_->themeStore, impl_->gridConfig,
-                                           impl_->gridOverlay);
+    if (auto grid =
+            BuildEditorGridOverlay(impl_->themeStore, impl_->gridConfig, impl_->gridOverlay);
         grid.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "Grid overlay build skipped: %s",
                       std::string(grid.GetMessage()).c_str());
@@ -496,11 +491,12 @@ auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext
         // clamped to [20°, 90°]. Adjusted ONLY here — never via the mouse wheel
         // or the action map. Drawn as a small overlay inside the viewport.
         auto fovOverlay = [this]() {
-            float fovDegrees = math::RadiansToDegrees(impl_->viewportCamera.verticalFovRadians);
+            float fovDegrees =
+                duct::math::RadiansToDegrees(impl_->viewportCamera.verticalFovRadians);
             ImGui::SetNextItemWidth(140.0F);
             if (ImGui::SliderFloat("FOV", &fovDegrees, 20.0F, 90.0F, "%.0f deg")) {
-                fovDegrees = math::Clamp(fovDegrees, 20.0F, 90.0F);
-                impl_->viewportCamera.verticalFovRadians = math::DegreesToRadians(fovDegrees);
+                fovDegrees = duct::math::Clamp(fovDegrees, 20.0F, 90.0F);
+                impl_->viewportCamera.verticalFovRadians = duct::math::DegreesToRadians(fovDegrees);
                 ClampCameraState(impl_->viewportCamera);
             }
         };

@@ -95,7 +95,7 @@ TEST(EditorReflectionContext, EditorsReturnsMutableAccessorForTransform) {
 
     auto* transform = static_cast<scene::Transform*>(view.Unwrap().instance);
     ASSERT_NE(transform, nullptr);
-    transform->position = math::float3{5.0F, 0.0F, 0.0F};
+    transform->position = duct::math::float3{5.0F, 0.0F, 0.0F};
     EXPECT_FLOAT_EQ(world.GetComponent<scene::Transform>(entity).Unwrap().get().position.x, 5.0F);
 }
 

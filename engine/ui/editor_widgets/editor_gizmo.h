@@ -47,30 +47,30 @@ enum class EditorGizmoMode {
 };
 
 struct EditorGizmoDrawDesc {
-    math::float4x4 view{};
-    math::float4x4 projection{};
-    math::float4x4 objectMatrix{};
+    duct::math::float4x4 view{};
+    duct::math::float4x4 projection{};
+    duct::math::float4x4 objectMatrix{};
     EditorGizmoOperation operation = EditorGizmoOperation::Translate;
-    EditorGizmoMode      mode      = EditorGizmoMode::World;
-    EditorViewportRect   viewportRect{};
-    bool                 snapEnabled = false;
-    math::float3         snapValue{};
+    EditorGizmoMode mode = EditorGizmoMode::World;
+    EditorViewportRect viewportRect{};
+    bool snapEnabled = false;
+    duct::math::float3 snapValue{};
 
     // Borrowed — may be nullptr (colors will use ImGuizmo defaults when null).
     const imgui_theme::EditorThemeRuntimeStore* theme = nullptr;
 };
 
 struct EditorGizmoResult {
-    bool hovered = false;  // ImGuizmo::IsOver()
-    bool active  = false;  // ImGuizmo::IsUsing()
-    bool started = false;  // active this frame AND was NOT active last frame
-    bool changed = false;  // objectMatrix was modified by the gizmo
-    bool ended   = false;  // was active last frame AND is NOT active this frame
-    math::float4x4 objectMatrix{};  // updated matrix (valid only when changed == true)
+    bool hovered = false;                // ImGuizmo::IsOver()
+    bool active = false;                 // ImGuizmo::IsUsing()
+    bool started = false;                // active this frame AND was NOT active last frame
+    bool changed = false;                // objectMatrix was modified by the gizmo
+    bool ended = false;                  // was active last frame AND is NOT active this frame
+    duct::math::float4x4 objectMatrix{}; // updated matrix (valid only when changed == true)
 };
 
 class EditorGizmo {
-public:
+  public:
     EditorGizmo() = default;
     ~EditorGizmo() = default;
 
@@ -86,8 +86,8 @@ public:
     /// desc.viewportRect as the clip/placement region.
     [[nodiscard]] auto Draw(const EditorGizmoDrawDesc& desc) -> Result<EditorGizmoResult>;
 
-private:
-    bool wasActive_ = false;  // IsUsing() from the previous frame
+  private:
+    bool wasActive_ = false; // IsUsing() from the previous frame
 };
 
 } // namespace duct::editor_widgets

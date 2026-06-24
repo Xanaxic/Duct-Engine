@@ -41,7 +41,7 @@ struct FooterBoundaryData {
 };
 
 struct QuatData {
-    math::Quat rotation{};
+    duct::math::Quat rotation{};
     float scalar = 0.0f;
 
     DUCT_REFLECT()
@@ -581,7 +581,7 @@ TEST(BinaryReader, QuatRoundTrip) {
     ASSERT_TRUE(QuatData::RegisterReflection(refReg).IsOk());
 
     QuatData original;
-    original.rotation = math::Quat{0.1f, 0.2f, 0.3f, 0.4f};
+    original.rotation = duct::math::Quat{0.1f, 0.2f, 0.3f, 0.4f};
     original.scalar = 7.5f;
 
     serial::BinaryWriter writer(typeRegistry);

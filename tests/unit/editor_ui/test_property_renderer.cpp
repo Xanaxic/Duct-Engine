@@ -1,7 +1,7 @@
 // Unit tests for editor_ui::PropertyRenderer.
 //
 // The Float3 path is intentionally covered with a callback accessor: reflected
-// non-arithmetic fields such as math::float3 must be read as their true C++ type
+// non-arithmetic fields such as duct::math::float3 must be read as their true C++ type
 // before being converted to ImGui's float[3] widget buffer.
 
 #include "engine/ui/editor_ui/property_renderer.h"

@@ -17,7 +17,7 @@ TEST(DirectionalLightComponent, DirectionalLightDefaults) {
     ASSERT_TRUE(light.color.y == 1.0F);
     ASSERT_TRUE(light.color.z == 1.0F);
     ASSERT_TRUE(light.intensity == 1.0F);
-    ASSERT_TRUE(math::NearlyEqual(light.ambientStrength, 0.03F));
+    ASSERT_TRUE(duct::math::NearlyEqual(light.ambientStrength, 0.03F));
 }
 
 TEST(DirectionalLightComponent, DirectionalLightReflection) {
@@ -46,8 +46,8 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     ASSERT_TRUE(scene::DirectionalLight::RegisterReflection(registry).IsOk());
 
     scene::DirectionalLight original;
-    original.directionTowardLight = math::float3{0.0F, -1.0F, 0.5F};
-    original.color = math::float3{0.75F, 0.8F, 1.0F};
+    original.directionTowardLight = duct::math::float3{0.0F, -1.0F, 0.5F};
+    original.color = duct::math::float3{0.75F, 0.8F, 1.0F};
     original.intensity = 3.5F;
     original.ambientStrength = 0.08F;
 
@@ -63,8 +63,9 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     scene::DirectionalLight restored;
     ASSERT_TRUE(reader.ReadObject(&restored, scene::DirectionalLight::StaticTypeHash()).IsOk());
 
-    ASSERT_TRUE(math::NearlyEqual(restored.directionTowardLight, original.directionTowardLight));
-    ASSERT_TRUE(math::NearlyEqual(restored.color, original.color));
-    ASSERT_TRUE(math::NearlyEqual(restored.intensity, original.intensity));
-    ASSERT_TRUE(math::NearlyEqual(restored.ambientStrength, original.ambientStrength));
+    ASSERT_TRUE(
+        duct::math::NearlyEqual(restored.directionTowardLight, original.directionTowardLight));
+    ASSERT_TRUE(duct::math::NearlyEqual(restored.color, original.color));
+    ASSERT_TRUE(duct::math::NearlyEqual(restored.intensity, original.intensity));
+    ASSERT_TRUE(duct::math::NearlyEqual(restored.ambientStrength, original.ambientStrength));
 }

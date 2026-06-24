@@ -23,27 +23,27 @@
 namespace duct::scene {
 
 /// Compose a world matrix from a local TRS transform and the parent's world
-/// matrix.  For root entities (no parent) pass math::float4x4::Identity().
+/// matrix.  For root entities (no parent) pass duct::math::float4x4::Identity().
 ///
-/// Internally builds the local matrix via math::float4x4::TRS(), then
+/// Internally builds the local matrix via duct::math::float4x4::TRS(), then
 /// left-multiplies by parentWorld: worldMatrix = parentWorld * localMatrix.
 ///
 /// Returns Err only if the internal TRS call fails (which in practice should
 /// never happen for finite, non-NaN inputs).
 [[nodiscard]] auto ComposeWorldMatrix(const Transform& localTransform,
-                                      const math::float4x4& parentWorld)
-    -> Result<math::float4x4>;
+                                      const duct::math::float4x4& parentWorld)
+    -> Result<duct::math::float4x4>;
 
 /// Decompose a world matrix back to a local TRS transform given the parent's
-/// world matrix.  For root entities (no parent) pass math::float4x4::Identity().
+/// world matrix.  For root entities (no parent) pass duct::math::float4x4::Identity().
 ///
 /// Internally: localMatrix = parentWorld⁻¹ * worldMatrix, then TryDecompose().
 /// Returns Err when:
 ///   - parentWorld is singular (cannot invert).
 ///   - The resulting local matrix contains shear or reflection (indicates the
 ///     gizmo produced a non-TRS world matrix — not supported).
-[[nodiscard]] auto DecomposeWorldMatrixToLocal(const math::float4x4& worldMatrix,
-                                               const math::float4x4& parentWorld)
+[[nodiscard]] auto DecomposeWorldMatrixToLocal(const duct::math::float4x4& worldMatrix,
+                                               const duct::math::float4x4& parentWorld)
     -> Result<Transform>;
 
 } // namespace duct::scene

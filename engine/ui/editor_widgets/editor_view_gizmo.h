@@ -16,7 +16,7 @@ namespace duct::editor_widgets {
 
 struct EditorViewGizmoDrawDesc {
     /// The current camera view matrix (column-major float4x4).
-    math::float4x4 view{};
+    duct::math::float4x4 view{};
     /// Viewport rectangle — the gizmo is drawn in the top-right corner.
     EditorViewportRect viewportRect{};
     /// Size in pixels of the orientation cube widget (default 90 px).
@@ -26,7 +26,7 @@ struct EditorViewGizmoDrawDesc {
 };
 
 class EditorViewGizmo {
-public:
+  public:
     EditorViewGizmo() = default;
     ~EditorViewGizmo() = default;
 

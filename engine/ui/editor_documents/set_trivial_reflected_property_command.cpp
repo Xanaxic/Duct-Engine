@@ -41,7 +41,7 @@ struct MutableInstance {
         }
         break;
     case PT::Float3:
-        if (property.size == sizeof(math::float3)) {
+        if (property.size == sizeof(duct::math::float3)) {
             return Result<void>::Ok();
         }
         break;
@@ -119,7 +119,7 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
             Command::PropertyValue{.type = property.type, .value = value});
     }
     case PT::Float3: {
-        math::float3 value{};
+        duct::math::float3 value{};
         if (auto result = property.CopyValue(instance, &value); result.IsErr()) {
             return Result<Command::PropertyValue>::Err(result.GetError(),
                                                        std::string(result.GetMessage()));
@@ -168,7 +168,7 @@ ResolveMutableInstance(scene::SceneWorld& sceneWorld, const ecs::ComponentEditor
             Command::PropertyValue{.type = property.type, .value = value});
     }
     case PT::Float3: {
-        math::float3 value{};
+        duct::math::float3 value{};
         std::memcpy(&value, input, sizeof(value));
         return Result<Command::PropertyValue>::Ok(
             Command::PropertyValue{.type = property.type, .value = value});
@@ -232,11 +232,11 @@ template <typename T>
                                               componentTypeHash);
     }
     case PT::Float3: {
-        auto stored = GetStoredValue<math::float3>(value);
+        auto stored = GetStoredValue<duct::math::float3>(value);
         if (stored.IsErr()) {
             return Result<void>::Err(stored.GetError(), std::string(stored.GetMessage()));
         }
-        const math::float3 typed = stored.Unwrap();
+        const duct::math::float3 typed = stored.Unwrap();
         return editor::WriteReflectedProperty(property, instance, &typed, sceneWorld, entity,
                                               componentTypeHash);
     }

@@ -16,7 +16,7 @@ using duct::tests::scene::AddTransformDirty;
 namespace {
 
 auto FloatEq(float a, float b) -> bool {
-    return math::NearlyEqual(a, b, 0.0001F, 0.0001F);
+    return duct::math::NearlyEqual(a, b, 0.0001F, 0.0001F);
 }
 
 } // namespace
@@ -24,8 +24,9 @@ auto FloatEq(float a, float b) -> bool {
 TEST(SceneComputeWorldTransforms, SingleRootTranslation) {
     ecs::World world;
     auto e = world.CreateEntity();
-    (void)world.AddComponent<scene::Transform>(
-        e, math::float3{1.0F, 2.0F, 3.0F}, math::Quat::Identity(), math::float3{1.0F, 1.0F, 1.0F});
+    (void)world.AddComponent<scene::Transform>(e, duct::math::float3{1.0F, 2.0F, 3.0F},
+                                               duct::math::Quat::Identity(),
+                                               duct::math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(e);
     (void)AddTransformDirty(world, e);
 
@@ -42,16 +43,16 @@ TEST(SceneComputeWorldTransforms, ParentChildHierarchy) {
     ecs::World world;
 
     auto parent = world.CreateEntity();
-    (void)world.AddComponent<scene::Transform>(parent, math::float3{10.0F, 0.0F, 0.0F},
-                                               math::Quat::Identity(),
-                                               math::float3{1.0F, 1.0F, 1.0F});
+    (void)world.AddComponent<scene::Transform>(parent, duct::math::float3{10.0F, 0.0F, 0.0F},
+                                               duct::math::Quat::Identity(),
+                                               duct::math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(parent);
     (void)AddTransformDirty(world, parent);
 
     auto child = world.CreateEntity();
-    (void)world.AddComponent<scene::Transform>(child, math::float3{5.0F, 0.0F, 0.0F},
-                                               math::Quat::Identity(),
-                                               math::float3{1.0F, 1.0F, 1.0F});
+    (void)world.AddComponent<scene::Transform>(child, duct::math::float3{5.0F, 0.0F, 0.0F},
+                                               duct::math::Quat::Identity(),
+                                               duct::math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(child);
     (void)AddTransformDirty(world, child);
     (void)world.AddComponent<scene::Parent>(child, parent);
@@ -75,26 +76,26 @@ TEST(SceneComputeWorldTransforms, ThreeLevelHierarchy) {
     ecs::World world;
 
     auto root = world.CreateEntity();
-    (void)world.AddComponent<scene::Transform>(root, math::float3{0.0F, 1.0F, 0.0F},
-                                               math::Quat::Identity(),
-                                               math::float3{1.0F, 1.0F, 1.0F});
+    (void)world.AddComponent<scene::Transform>(root, duct::math::float3{0.0F, 1.0F, 0.0F},
+                                               duct::math::Quat::Identity(),
+                                               duct::math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(root);
     (void)AddTransformDirty(world, root);
     (void)world.AddComponent<scene::Children>(root);
 
     auto mid = world.CreateEntity();
-    (void)world.AddComponent<scene::Transform>(mid, math::float3{0.0F, 1.0F, 0.0F},
-                                               math::Quat::Identity(),
-                                               math::float3{1.0F, 1.0F, 1.0F});
+    (void)world.AddComponent<scene::Transform>(mid, duct::math::float3{0.0F, 1.0F, 0.0F},
+                                               duct::math::Quat::Identity(),
+                                               duct::math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(mid);
     (void)AddTransformDirty(world, mid);
     (void)world.AddComponent<scene::Parent>(mid, root);
     (void)world.AddComponent<scene::Children>(mid);
 
     auto leaf = world.CreateEntity();
-    (void)world.AddComponent<scene::Transform>(leaf, math::float3{0.0F, 1.0F, 0.0F},
-                                               math::Quat::Identity(),
-                                               math::float3{1.0F, 1.0F, 1.0F});
+    (void)world.AddComponent<scene::Transform>(leaf, duct::math::float3{0.0F, 1.0F, 0.0F},
+                                               duct::math::Quat::Identity(),
+                                               duct::math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(leaf);
     (void)AddTransformDirty(world, leaf);
     (void)world.AddComponent<scene::Parent>(leaf, mid);
@@ -114,17 +115,17 @@ TEST(SceneComputeWorldTransforms, DirtyParentUpdatesCleanChild) {
     ecs::World world;
 
     auto parent = world.CreateEntity();
-    (void)world.AddComponent<scene::Transform>(parent, math::float3{2.0F, 0.0F, 0.0F},
-                                               math::Quat::Identity(),
-                                               math::float3{1.0F, 1.0F, 1.0F});
+    (void)world.AddComponent<scene::Transform>(parent, duct::math::float3{2.0F, 0.0F, 0.0F},
+                                               duct::math::Quat::Identity(),
+                                               duct::math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(parent);
     (void)AddTransformDirty(world, parent);
     (void)world.AddComponent<scene::Children>(parent);
 
     auto child = world.CreateEntity();
-    (void)world.AddComponent<scene::Transform>(child, math::float3{3.0F, 0.0F, 0.0F},
-                                               math::Quat::Identity(),
-                                               math::float3{1.0F, 1.0F, 1.0F});
+    (void)world.AddComponent<scene::Transform>(child, duct::math::float3{3.0F, 0.0F, 0.0F},
+                                               duct::math::Quat::Identity(),
+                                               duct::math::float3{1.0F, 1.0F, 1.0F});
     (void)world.AddComponent<scene::LocalToWorld>(child);
     // Child is NOT dirty
     (void)world.AddComponent<scene::Parent>(child, parent);
@@ -197,7 +198,7 @@ TEST(SceneComputeWorldTransforms, SceneDirtyQueueDrivesAndClearsUpdate) {
     world.GetComponent<scene::TransformDirty>(e).Unwrap().get().value = false;
 
     scene::Transform transform;
-    transform.position = math::float3{4.0F, 5.0F, 6.0F};
+    transform.position = duct::math::float3{4.0F, 5.0F, 6.0F};
     ASSERT_TRUE(sceneWorld.SetTransform(e, transform).IsOk());
     ASSERT_EQ(queue.entities.size(), 1u);
     ASSERT_TRUE(queue.entities[0] == e);
@@ -296,7 +297,7 @@ TEST(SceneComputeWorldTransforms, MaxDepthDoesNotHang) {
     ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(overLimit));
     ASSERT_FALSE(world.GetComponent<scene::TransformDirty>(overLimit).Unwrap().get().value);
     auto& overLimitLtw = world.GetComponent<scene::LocalToWorld>(overLimit).Unwrap().get();
-    ASSERT_TRUE(overLimitLtw.matrix == math::float4x4::Identity());
+    ASSERT_TRUE(overLimitLtw.matrix == duct::math::float4x4::Identity());
 
     ASSERT_TRUE(world.HasComponent<scene::TransformDirty>(prev));
     ASSERT_FALSE(world.GetComponent<scene::TransformDirty>(prev).Unwrap().get().value);

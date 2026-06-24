@@ -99,8 +99,7 @@ enum class EditorIconRole {
     Warning,
     Error,
 };
-constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::Error) + 1;
+constexpr std::size_t kEditorIconRoleCount = static_cast<std::size_t>(EditorIconRole::Error) + 1;
 
 // ---- Source-layer font spec (serializable, no ImFont*) ----
 
@@ -108,20 +107,20 @@ constexpr std::size_t kEditorIconRoleCount =
 /// matches family/style against its loaded fonts and produces an
 /// EditorFontBinding at resolve time.
 struct EditorFontSpec {
-    std::string family;        // e.g. "Inter", "Roboto Mono"
-    std::string style;         // e.g. "Regular", "Bold" — matched by the
-                               // IEditorFontResolver implementer against its
-                               // loaded font styles. E6's resolver may ignore
-                               // this field if the atlas only loads one style
-                               // per family; post-E6 atlas owners use it to
-                               // pick the correct ImFont*.
+    std::string family; // e.g. "Inter", "Roboto Mono"
+    std::string style;  // e.g. "Regular", "Bold" — matched by the
+                        // IEditorFontResolver implementer against its
+                        // loaded font styles. E6's resolver may ignore
+                        // this field if the atlas only loads one style
+                        // per family; post-E6 atlas owners use it to
+                        // pick the correct ImFont*.
     float sizePx = 0.0F;
 };
 
 // ---- Source tokens (serializable, pure data, no runtime handles) ----
 
 struct EditorThemeSourceTokens {
-    std::array<math::float4, kEditorColorRoleCount> colors{};
+    std::array<duct::math::float4, kEditorColorRoleCount> colors{};
     std::array<float, kEditorSpacingRoleCount> spacing{};
     std::array<char32_t, kEditorIconRoleCount> icons{};
     std::array<EditorFontSpec, kEditorFontRoleCount> fonts{};

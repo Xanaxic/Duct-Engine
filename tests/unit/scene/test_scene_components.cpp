@@ -24,7 +24,7 @@ TEST(SceneComponents, TransformDefaults) {
 
 TEST(SceneComponents, LocalToWorldDefaults) {
     scene::LocalToWorld ltw;
-    auto identity = math::float4x4::Identity();
+    auto identity = duct::math::float4x4::Identity();
     ASSERT_TRUE(ltw.matrix == identity);
 }
 
@@ -75,9 +75,9 @@ TEST(SceneComponents, TransformBinaryRoundTrip) {
     ASSERT_TRUE(scene::Transform::RegisterReflection(registry).IsOk());
 
     scene::Transform original;
-    original.position = math::float3{1.0F, 2.0F, 3.0F};
-    original.rotation = math::Quat{0.1F, 0.2F, 0.3F, 0.4F};
-    original.scale = math::float3{2.0F, 2.0F, 2.0F};
+    original.position = duct::math::float3{1.0F, 2.0F, 3.0F};
+    original.rotation = duct::math::Quat{0.1F, 0.2F, 0.3F, 0.4F};
+    original.scale = duct::math::float3{2.0F, 2.0F, 2.0F};
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
