@@ -55,6 +55,7 @@ flowchart TB
     m_ai_navigation["AI Navigation"]
     m_audio["Audio"]
     m_imgui_backend["ImGui Backend"]
+    m_imgui_theme["ImGui Theme"]
     m_ocean["Ocean"]
     m_pcg["PCG"]
     m_terrain["Terrain"]
@@ -201,6 +202,7 @@ flowchart TB
   m_imgui_backend --> m_core
   m_imgui_backend --> m_rendering_rhi
   m_imgui_backend --> m_platform
+  m_imgui_theme --> m_core
   m_ocean --> m_rendering_rhi
   m_ocean --> m_scene
   m_ocean --> m_terrain
@@ -374,6 +376,8 @@ flowchart TB
   click m_audio "02-systems/09-audio.md" "Audio"
   class m_imgui_backend v0
   click m_imgui_backend "04-editor/imgui-backend.md" "ImGui Backend"
+  class m_imgui_theme v0
+  click m_imgui_theme "04-editor/imgui-theme.md" "ImGui Theme"
   class m_ocean planned
   click m_ocean "03-world/18-ocean.md" "Ocean"
   class m_pcg planned
@@ -464,6 +468,7 @@ flowchart TB
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
 | audio | L7 | Audio | planned |  | [02-systems/09-audio.md](02-systems/09-audio.md) | ecs, resource, scene |
 | imgui-backend | L7 | ImGui Backend | v0 | duct_imgui_backend | [04-editor/imgui-backend.md](04-editor/imgui-backend.md) | core, rendering-rhi, platform |
+| imgui-theme | L7 | ImGui Theme | v0 | duct_imgui_theme | [04-editor/imgui-theme.md](04-editor/imgui-theme.md) | core |
 | ocean | L7 | Ocean | planned |  | [03-world/18-ocean.md](03-world/18-ocean.md) | rendering-rhi, scene, terrain |
 | pcg | L7 | PCG | planned |  | [03-world/19-pcg.md](03-world/19-pcg.md) | ecs, scene, resource, terrain |
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |

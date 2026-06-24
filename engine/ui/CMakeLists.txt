@@ -12,6 +12,7 @@
 # duct_editor_app (L12) lives in editor-app/app/ and is NOT added here.
 
 add_subdirectory(imgui_backend)
+add_subdirectory(imgui_theme)
 add_subdirectory(editor_widgets)
 add_subdirectory(editor_ui)
 add_subdirectory(editor_framework)

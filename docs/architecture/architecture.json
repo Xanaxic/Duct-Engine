@@ -841,6 +841,28 @@
       }
     },
     {
+      "id": "imgui-theme",
+      "layer": 7,
+      "title": "ImGui Theme",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_imgui_theme"
+      ],
+      "doc": "04-editor/imgui-theme.md",
+      "depends_on": [
+        "core"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "ocean",
       "layer": 7,
       "title": "Ocean",
@@ -1977,6 +1999,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "imgui-theme",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
       "from": "ocean",
       "to": "rendering-rhi",
       "kind": "depends_on"
@@ -2514,6 +2541,7 @@
       "ai-navigation",
       "audio",
       "imgui-backend",
+      "imgui-theme",
       "ocean",
       "pcg",
       "terrain",
