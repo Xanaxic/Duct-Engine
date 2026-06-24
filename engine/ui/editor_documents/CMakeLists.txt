@@ -3,6 +3,8 @@ add_library(duct_editor_documents STATIC
     scene_command_context.h
     set_trivial_reflected_property_command.h
     set_trivial_reflected_property_command.cpp
+    set_transform_command.h
+    set_transform_command.cpp
     scene_document.h
     scene_document.cpp
 )
@@ -28,6 +30,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     scene_command_context.h
     set_trivial_reflected_property_command.h
     set_trivial_reflected_property_command.cpp
+    set_transform_command.h
+    set_transform_command.cpp
     scene_document.h
     scene_document.cpp
 )

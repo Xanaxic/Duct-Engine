@@ -1,5 +1,7 @@
 add_library(duct_scene STATIC
     scene.cpp
+    transform_utils.h
+    transform_utils.cpp
     components/transform.h
     components/transform.cpp
     components/velocity.h
@@ -57,6 +59,8 @@ duct_target_precompiled_headers(duct_scene)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     scene.cpp
+    transform_utils.h
+    transform_utils.cpp
     components/transform.h
     components/transform.cpp
     components/velocity.h

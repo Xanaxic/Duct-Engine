@@ -89,9 +89,9 @@
 | Name | ImGuizmo |
 | Purpose | 3D transform gizmo（translate / rotate / scale），在 Duct viewport 中操作场景实体 |
 | Source | https://github.com/CedricGuillemet/ImGuizmo |
-| Pinned version / commit | **Pin at integration time**（PR 9 — E6.8 ImGuizmo Adapter + Transform Tools）。版本/commit 在集成 PR 中确定并回填本字段 |
+| Pinned version / commit | **Stub** (PR 9 — `extern/imguizmo/ImGuizmo.h` is an API stub).  Replace with real ImGuizmo source at build time: `git clone https://github.com/CedricGuillemet/ImGuizmo` and copy `ImGuizmo.h`/`ImGuizmo.cpp` into `extern/imguizmo/`.  Pin the commit in this field once fetched. |
 | License | MIT |
-| Integration mode | TBD at PR 9：vendored header（`extern/ImGuizmo/`）或 vcpkg overlay。集成 PR 确定并回填本字段 |
+| Integration mode | Vendored header-only in `extern/imguizmo/` — PRIVATE include path added to `duct_editor_widgets` CMakeLists only.  vcpkg has no ImGuizmo port; manual vendor is the only option. |
 | CMake target | `duct_editor_widgets`（private implementation）。不建立独立 `duct_imguizmo` target |
 | Public include boundary | `duct_editor_widgets` 的 `editor_gizmo.cpp` 实现文件内 `#include`；禁止在任何 public header 中出现 ImGuizmo 头文件 |
 | Owning Duct module | `duct_editor_widgets` |
@@ -108,9 +108,9 @@
 | Name | ImViewGizmo |
 | Purpose | Viewport 右上角 orientation gizmo（坐标轴指示器），显示当前相机方向 |
 | Source | https://github.com/CedricGuillemet/ImGuizmo（同仓库，不同源文件 `ImViewGizmo.h/.cpp`） |
-| Pinned version / commit | **Pin at integration time**（PR 9 — 与 ImGuizmo 同一 commit，同一次 vendor 引入） |
+| Pinned version / commit | **Stub** (PR 9 — same stub as ImGuizmo above; `ImViewGizmo.h`/`.cpp` live in the same upstream repo).  Pin the commit once the real source is vendored. |
 | License | MIT（与 ImGuizmo 同一仓库，同一许可证） |
-| Integration mode | TBD at PR 9：与 ImGuizmo 同机制（同仓库，同次 vendor audit）。集成 PR 确定并回填本字段 |
+| Integration mode | Vendored alongside ImGuizmo in `extern/imguizmo/` — PRIVATE to `duct_editor_widgets`.  Copy `ImViewGizmo.h` and `ImViewGizmo.cpp` from the ImGuizmo repo into `extern/imguizmo/` at the same commit as ImGuizmo. |
 | CMake target | `duct_editor_widgets`（private implementation） |
 | Public include boundary | `duct_editor_widgets` 的 `editor_view_gizmo.cpp` 实现文件内 `#include`；禁止在任何 public header 中出现 ImViewGizmo 头文件 |
 | Owning Duct module | `duct_editor_widgets` |
@@ -161,10 +161,11 @@
 ## 后续 PR 提示
 
 - **PR 3（E6.1 Theme）**：无需动本矩阵。theme token 系统不引入新 vendor。
-- **PR 9（E6.8 ImGuizmo + ImViewGizmo）**：集成时：(a) 确定并回填本矩阵 ImGuizmo / ImViewGizmo 的
-  `Pinned version / commit`、`Integration mode`；(b) 在 PR 内落地 compile-boundary 测试
-  （`ImGuizmo.h` / `ImViewGizmo.h` 仅出现在 `duct_editor_widgets` 实现文件）；(c) 回填
-  `Verification test` 字段。
+- **PR 9（E6.8 ImGuizmo + ImViewGizmo）**：**已完成** (batch-e6-pr9)。
+  (a) `Integration mode` 已回填为 vendored header-only in `extern/imguizmo/`（stub；需用真实源替换后 pin commit）；
+  (b) compile-boundary 测试已落地：`tests/unit/editor_tools/test_imguizmo_compile_boundary.cpp`；
+  (c) `duct_test_transform_utils`、`duct_test_set_transform_command`、`duct_test_editor_transaction` 已落地。
+  待补：用真实 ImGuizmo 源替换 stub 后回填精确 commit hash。
 - **Post-E6 icon font**：集成 icon font 时，将 "Icon font" 条目从 Part B 升级到 Part A，
   填满全部字段，并在 `duct_imgui_backend` font atlas 实现 compile-boundary 测试。
 - **E11–E14（Graph / Timeline / Profiler 等）**：集成对应 vendor 时，各自按本矩阵的 R1–R8 规则

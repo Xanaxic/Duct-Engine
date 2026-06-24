@@ -49,6 +49,8 @@ add_library(duct_editor_framework STATIC
     editor_debug_draw_list.cpp
     viewport_navigation_tool.h
     viewport_navigation_tool.cpp
+    editor_transaction.h
+    editor_transaction.cpp
 )
 
 target_include_directories(duct_editor_framework PUBLIC
@@ -122,4 +124,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_debug_draw_list.cpp
     viewport_navigation_tool.h
     viewport_navigation_tool.cpp
+    editor_transaction.h
+    editor_transaction.cpp
 )

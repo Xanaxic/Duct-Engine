@@ -1,17 +1,32 @@
 add_library(duct_editor_widgets STATIC
     editor_widgets.h
     editor_widgets.cpp
+    editor_viewport_rect.h
+    editor_gizmo.h
+    editor_gizmo.cpp
+    editor_view_gizmo.h
+    editor_view_gizmo.cpp
 )
 
 target_include_directories(duct_editor_widgets PUBLIC
     ${PROJECT_SOURCE_DIR}
 )
 
+# ImGuizmo headers are PRIVATE: they must never leak into the public interface.
+# The extern/imguizmo directory is added here as a PRIVATE include so that
+# editor_gizmo.cpp and editor_view_gizmo.cpp can #include "ImGuizmo.h".
+# No other target sees this include path.
+target_include_directories(duct_editor_widgets PRIVATE
+    ${PROJECT_SOURCE_DIR}/extern/imguizmo
+)
+
 target_compile_features(duct_editor_widgets PUBLIC cxx_std_20)
 
 target_link_libraries(duct_editor_widgets
     PUBLIC  duct_imgui_backend
+            duct_imgui_theme
     PRIVATE duct_core
+            imgui::imgui
 )
 
 duct_set_target_warnings(duct_editor_widgets)
@@ -20,4 +35,9 @@ duct_target_precompiled_headers(duct_editor_widgets)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_widgets.h
     editor_widgets.cpp
+    editor_viewport_rect.h
+    editor_gizmo.h
+    editor_gizmo.cpp
+    editor_view_gizmo.h
+    editor_view_gizmo.cpp
 )
