@@ -1284,7 +1284,8 @@
         "application",
         "editor",
         "editor-framework",
-        "imgui-backend"
+        "imgui-backend",
+        "imgui-theme"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -2386,6 +2387,11 @@
     {
       "from": "editor-app",
       "to": "imgui-backend",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "imgui-theme",
       "kind": "depends_on"
     },
     {

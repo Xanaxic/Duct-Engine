@@ -1,10 +1,6 @@
 #include "editor_render_path.h"
 
-#include "editor_project_paths.h"
-#include "editor_scene_binding.h"
-#include "editor_scene_file_io.h"
-#include "editor_shortcuts.h"
-#include "editor_viewport_camera.h"
+#include "editor_host.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/scene_preview_render_path.h"
@@ -18,15 +14,8 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
-#include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
-#include "engine/ui/editor_documents/scene_command_context.h"
-#include "engine/ui/editor_framework/edit_context.h"
-#include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
-#include "engine/ui/editor_framework/viewport_panel.h"
-#include "engine/ui/editor_panels/hierarchy_panel.h"
-#include "engine/ui/editor_panels/inspector_panel.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 
 #include <imgui.h>
@@ -35,7 +24,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 
@@ -96,6 +84,73 @@ class ImGuiFrameScope {
     platform::Window& window_;
     bool active_ = true;
 };
+
+class EditorHostFrameScope {
+  public:
+    EditorHostFrameScope(EditorHost& host, app::EngineContext& engine) noexcept
+        : host_(host), engine_(engine) {}
+
+    EditorHostFrameScope(const EditorHostFrameScope&) = delete;
+    auto operator=(const EditorHostFrameScope&) -> EditorHostFrameScope& = delete;
+
+    ~EditorHostFrameScope() {
+        if (!active_) {
+            return;
+        }
+        auto endResult = host_.EndEditorFrame(engine_);
+        if (endResult.IsErr()) {
+            const std::string message{endResult.GetMessage()};
+            DUCT_LOG_WARN(kLogCategory, "EditorHost frame auto-close failed after early return: %s",
+                          message.c_str());
+        }
+    }
+
+    [[nodiscard]] auto End() -> Result<void> {
+        active_ = false;
+        return host_.EndEditorFrame(engine_);
+    }
+
+  private:
+    EditorHost& host_;
+    app::EngineContext& engine_;
+    bool active_ = true;
+};
+
+class CurrentImGuiFontResolver final : public imgui_theme::IEditorFontResolver {
+  public:
+    auto ResolveFont(const imgui_theme::EditorFontSpec& spec)
+        -> Result<imgui_theme::EditorFontBinding> override {
+        if (spec.family != "Inter" && spec.family != "Roboto Mono") {
+            return Result<imgui_theme::EditorFontBinding>::Err(
+                ErrorCode::InvalidData,
+                "CurrentImGuiFontResolver: unsupported font family '" + spec.family + "'");
+        }
+        if (spec.style != "Regular") {
+            return Result<imgui_theme::EditorFontBinding>::Err(
+                ErrorCode::InvalidData,
+                "CurrentImGuiFontResolver: unsupported font style '" + spec.style + "'");
+        }
+        if (spec.sizePx <= 0.0F) {
+            return Result<imgui_theme::EditorFontBinding>::Err(
+                ErrorCode::InvalidData, "CurrentImGuiFontResolver: font size must be positive");
+        }
+
+        ImGuiContext* context = ImGui::GetCurrentContext();
+        if (context == nullptr) {
+            return Result<imgui_theme::EditorFontBinding>::Err(
+                ErrorCode::InvalidData, "CurrentImGuiFontResolver: no current ImGui context");
+        }
+
+        ImGuiIO& io = ImGui::GetIO();
+        if (io.Fonts == nullptr || io.Fonts->Fonts.Size <= 0 || io.Fonts->Fonts[0] == nullptr) {
+            return Result<imgui_theme::EditorFontBinding>::Err(
+                ErrorCode::InvalidData, "CurrentImGuiFontResolver: ImGui font atlas is empty");
+        }
+
+        return Result<imgui_theme::EditorFontBinding>::Ok(
+            imgui_theme::EditorFontBinding{.font = io.Fonts->Fonts[0]});
+    }
+};
 } // namespace
 
 // ── Impl ────────────────────────────────────────────────────────────────────
@@ -114,25 +169,11 @@ struct EditorRenderPath::Impl {
     // registered with the ImGui backend as a stable UiTextureId and drawn via
     // ImGui::Image. The panel's content size drives the offscreen render
     // resolution through ScenePreviewRenderPath::SetViewportRenderSize.
-    editor_framework::ViewportPanel viewportPanel{};
     rhi::SamplerHandle viewportSampler{};
     imgui_backend::UiTextureId viewportTextureId{};
     bool viewportTextureRegistered = false;
 
-    // E4/B — Hierarchy + writeable Inspector. The reflection context owns the
-    // TypeRegistry plus read-only/mutable component registries and is built once
-    // at Create().
-    std::optional<editor_framework::EditorReflectionContext> reflection;
-    HierarchyPanel hierarchyPanel{};
-    InspectorPanel inspectorPanel{};
-    editor_framework::EditContext editContext{};
-
-    // Batch B scene persistence state. Save behavior lives on EditorRenderPath
-    // because it needs the per-frame EngineContext's sceneWorld pointer.
-    std::optional<scene::SceneSerializer> sceneSerializer;
-    EditorSceneBinding binding;
-    EditorViewportCameraState viewportCamera;
-    std::optional<EditorViewportSize> lastValidCameraSize;
+    std::unique_ptr<EditorHost> host;
 
     // Lazily initialise the ImGui backend on the first Tick().
     // Requires a live frame (FrameResourceContext valid) to read framesInFlight.
@@ -223,123 +264,7 @@ struct EditorRenderPath::Impl {
         viewportTextureRegistered = true;
         return Result<void>::Ok();
     }
-
-    [[nodiscard]] auto SubmitSceneCameraView() -> Result<void> {
-        if (!lastValidCameraSize.has_value()) {
-            // The first real panel size is only known after ImGui has drawn the
-            // viewport once. Before then, submit an explicit inactive view so
-            // the preview path never invents a default aspect ratio.
-            return scene->SetExternalCameraView(scene::SceneCameraView{});
-        }
-
-        auto view = BuildEditorSceneCameraView(viewportCamera, lastValidCameraSize->width,
-                                               lastValidCameraSize->height);
-        if (view.IsErr()) {
-            return Result<void>::Err(view.GetError(), std::string(view.GetMessage()));
-        }
-        return scene->SetExternalCameraView(view.Unwrap());
-    }
-
-    [[nodiscard]] auto ApplyObservedViewportSize() -> Result<void> {
-        const std::uint32_t panelW = viewportPanel.ContentWidth();
-        const std::uint32_t panelH = viewportPanel.ContentHeight();
-        if (panelW == 0 || panelH == 0) {
-            return Result<void>::Ok();
-        }
-
-        lastValidCameraSize = EditorViewportSize{.width = panelW, .height = panelH};
-        return scene->SetViewportRenderSize(panelW, panelH);
-    }
 };
-
-auto EditorRenderPath::SaveSceneNow(app::EngineContext& engine) -> Result<void> {
-    if (engine.sceneWorld == nullptr || !impl_->sceneSerializer.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SaveSceneNow: scene or serializer unavailable");
-    }
-    if (!CanSaveEditorScene(engine, impl_->binding)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SaveSceneNow: project scene save target unavailable");
-    }
-
-    auto scenePath = ResolveEditorDefaultSceneSavePath(engine);
-    if (scenePath.IsErr()) {
-        return Result<void>::Err(scenePath.GetError(), std::string(scenePath.GetMessage()));
-    }
-
-    auto bytes = impl_->sceneSerializer->Save(*engine.sceneWorld);
-    if (bytes.IsErr()) {
-        return Result<void>::Err(bytes.GetError(),
-                                 "SaveSceneNow serialize: " + std::string(bytes.GetMessage()));
-    }
-
-    const auto& data = bytes.Unwrap();
-    if (auto wrote = WriteBinaryFileAtomic(scenePath.Unwrap(), data); wrote.IsErr()) {
-        return Result<void>::Err(wrote.GetError(),
-                                 "SaveSceneNow: " + std::string(wrote.GetMessage()));
-    }
-
-    impl_->binding.requiresInitialSave = false;
-    impl_->editContext.commandStack.MarkSavePoint();
-    DUCT_LOG_INFO(kLogCategory, "Scene saved to %s (%zu bytes)",
-                  scenePath.Unwrap().string().c_str(), data.size());
-    return Result<void>::Ok();
-}
-
-auto EditorRenderPath::UndoSceneEdit(app::EngineContext& engine) -> Result<void> {
-    if (engine.sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "UndoSceneEdit: scene unavailable");
-    }
-    editor_documents::SceneCommandContext cmdCtx(*engine.sceneWorld);
-    return impl_->editContext.commandStack.Undo(cmdCtx);
-}
-
-auto EditorRenderPath::RedoSceneEdit(app::EngineContext& engine) -> Result<void> {
-    if (engine.sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData, "RedoSceneEdit: scene unavailable");
-    }
-    editor_documents::SceneCommandContext cmdCtx(*engine.sceneWorld);
-    return impl_->editContext.commandStack.Redo(cmdCtx);
-}
-
-void EditorRenderPath::DrawMainMenuBar(app::EngineContext& engine) {
-    if (!ImGui::BeginMainMenuBar()) {
-        return;
-    }
-
-    if (ImGui::BeginMenu("File")) {
-        // Save remains project-default-scene only in v0; E2 binds edit commands
-        // but does not add a project/file shortcut model for Ctrl+S.
-        const bool sceneHasUnsavedChanges =
-            impl_->binding.requiresInitialSave || impl_->editContext.commandStack.IsDirty();
-        const bool canSave = sceneHasUnsavedChanges && CanSaveEditorScene(engine, impl_->binding);
-        if (ImGui::MenuItem("Save", "Ctrl+S", false, canSave)) {
-            if (auto saved = SaveSceneNow(engine); saved.IsErr()) {
-                DUCT_LOG_ERROR(kLogCategory, "Save failed: %s",
-                               std::string(saved.GetMessage()).c_str());
-            }
-        }
-        ImGui::EndMenu();
-    }
-
-    if (ImGui::BeginMenu("Edit")) {
-        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, impl_->editContext.commandStack.CanUndo())) {
-            if (auto undone = UndoSceneEdit(engine); undone.IsErr()) {
-                DUCT_LOG_ERROR(kLogCategory, "Undo failed: %s",
-                               std::string(undone.GetMessage()).c_str());
-            }
-        }
-        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, impl_->editContext.commandStack.CanRedo())) {
-            if (auto redone = RedoSceneEdit(engine); redone.IsErr()) {
-                DUCT_LOG_ERROR(kLogCategory, "Redo failed: %s",
-                               std::string(redone.GetMessage()).c_str());
-            }
-        }
-        ImGui::EndMenu();
-    }
-
-    ImGui::EndMainMenuBar();
-}
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
@@ -372,26 +297,14 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
     path->impl_->shaderDir = shaderDir;
     path->impl_->scene = std::move(sceneResult).Unwrap();
     path->impl_->imgui = std::make_unique<imgui_backend::ImGuiBackend>();
+    path->impl_->host = std::make_unique<EditorHost>();
 
-    // Build the editor reflection context once (TypeRegistry + read-only and
-    // mutable component registries, with Transform + CameraComponent registered).
-    auto reflectionResult = editor_framework::EditorReflectionContext::Create();
-    if (reflectionResult.IsErr()) {
+    auto hostResult = path->impl_->host->Initialize(context, EditorHostDesc{});
+    if (hostResult.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
-            reflectionResult.GetError(),
-            "EditorRenderPath reflection: " + std::string(reflectionResult.GetMessage()));
+            hostResult.GetError(),
+            "EditorRenderPath host: " + std::string(hostResult.GetMessage()));
     }
-    path->impl_->reflection.emplace(std::move(reflectionResult).Unwrap());
-    path->impl_->sceneSerializer.emplace(path->impl_->reflection->Types());
-
-    auto openResult =
-        OpenEditorStartupScene(context, *path->impl_->sceneSerializer, path->impl_->binding);
-    if (openResult.IsErr()) {
-        return Result<std::unique_ptr<EditorRenderPath>>::Err(
-            openResult.GetError(),
-            "EditorRenderPath open scene: " + std::string(openResult.GetMessage()));
-    }
-    path->impl_->editContext.sceneWorld = context.sceneWorld;
 
     DUCT_LOG_INFO(kLogCategory, "Editor render path created");
     return Result<std::unique_ptr<EditorRenderPath>>::Ok(std::move(path));
@@ -407,23 +320,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorRenderPath Tick: scene missing");
     }
-    impl_->editContext.sceneWorld = engine.sceneWorld;
 
-    // 1. Submit the editor camera view before ticking the scene path. The
-    // preview path consumes this per frame, so stale editor camera state cannot
-    // become a hidden fallback.
-    auto cameraResult = impl_->SubmitSceneCameraView();
-    if (cameraResult.IsErr()) {
-        return cameraResult;
-    }
-
-    // 2. Tick the inner scene path.
-    auto sceneResult = impl_->scene->Tick(engine);
-    if (sceneResult.IsErr()) {
-        return sceneResult;
-    }
-
-    // 3. Lazily initialise ImGui (requires a live frame for framesInFlight).
+    // 1. Lazily initialise ImGui (requires a live frame for framesInFlight).
     //    Uses the per-frame EngineContext — never a cached pointer (the Create()
     //    context is a local that no longer exists by the first frame).
     auto initResult = impl_->EnsureImGuiInitialized(engine);
@@ -431,7 +329,25 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return initResult;
     }
 
-    // 4. Compute deltaSeconds with a steady clock.  ImGuiBackend requires > 0.
+    CurrentImGuiFontResolver fontResolver;
+    EditorFrameDesc frameDesc;
+    frameDesc.scenePreview = impl_->scene.get();
+    frameDesc.fontResolver = &fontResolver;
+    frameDesc.dpiScale = 1.0F;
+    auto hostBegin = impl_->host->BeginEditorFrame(engine, frameDesc);
+    if (hostBegin.IsErr()) {
+        return hostBegin;
+    }
+    EditorHostFrameScope hostFrame{*impl_->host, engine};
+
+    // 2. Tick the inner scene path after EditorHost submits the editor camera
+    // view, so the preview path never invents a hidden default camera.
+    auto sceneResult = impl_->scene->Tick(engine);
+    if (sceneResult.IsErr()) {
+        return sceneResult;
+    }
+
+    // 3. Compute deltaSeconds with a steady clock.  ImGuiBackend requires > 0.
     const auto now = std::chrono::steady_clock::now();
     float dt = 1.0F / 60.0F;
     if (impl_->haveLastTime) {
@@ -443,58 +359,40 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    // 5. Begin the ImGui frame.
+    // 4. Begin the ImGui frame.
     auto beginResult = impl_->imgui->BeginFrame(*engine.window, dt);
     if (beginResult.IsErr()) {
         return beginResult;
     }
     ImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window};
 
-    // 6. Register the ViewportColor texture once it exists (after the scene's
+    // 5. Register the ViewportColor texture once it exists (after the scene's
     //    first Tick created it).
     auto regResult = impl_->EnsureViewportTextureRegistered();
     if (regResult.IsErr()) {
         return regResult;
     }
 
-    // 7. Build the UI: a dockspace hosting the Viewport panel. The panel shows
-    //    the tonemapped offscreen scene; its content size drives the offscreen
-    //    render resolution so the scene renders at panel resolution, not the
-    //    swapchain's.
-    ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
+    // 6. Build editor UI through EditorHost. The render path only converts the
+    // backend texture id at the app/backend boundary.
+    EditorDrawContext drawContext;
+    drawContext.scenePreview = impl_->scene.get();
     if (impl_->viewportTextureRegistered) {
-        // Convert backend UiTextureId → editor-framework opaque EditorTextureId at
-        // the editor_app boundary so that framework never sees imgui_backend types.
-        const auto editorTexId = editor_framework::EditorTextureId{impl_->viewportTextureId.Pack()};
-        auto drawResult = impl_->viewportPanel.Draw(editorTexId);
-        if (drawResult.IsErr()) {
-            return drawResult;
-        }
-
-        auto sizeResult = impl_->ApplyObservedViewportSize();
-        if (sizeResult.IsErr()) {
-            return sizeResult;
-        }
+        drawContext.viewportTexture =
+            editor_framework::EditorTextureId{impl_->viewportTextureId.Pack()};
+        drawContext.viewportTextureAvailable = true;
+    }
+    auto drawResult = impl_->host->Draw(engine, drawContext);
+    if (drawResult.IsErr()) {
+        return drawResult;
     }
 
-    // 7b. Hierarchy + writeable Inspector over the live SceneWorld.
-    if (impl_->reflection.has_value()) {
-        auto hierResult = impl_->hierarchyPanel.Draw(impl_->editContext);
-        if (hierResult.IsErr()) {
-            return hierResult;
-        }
-        auto inspResult = impl_->inspectorPanel.Draw(impl_->editContext, *impl_->reflection);
-        if (inspResult.IsErr()) {
-            return inspResult;
-        }
-    } else {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EditorRenderPath Tick: reflection context missing");
+    auto hostEnd = hostFrame.End();
+    if (hostEnd.IsErr()) {
+        return hostEnd;
     }
 
-    DrawMainMenuBar(engine);
-
-    // 8. End the ImGui frame (calls ImGui::Render internally).
+    // 7. End the ImGui frame (calls ImGui::Render internally).
     auto endResult = imguiFrame.End();
     if (endResult.IsErr()) {
         return endResult;
@@ -607,6 +505,9 @@ void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uin
 
 void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     // Tear down in reverse construction order.
+    if (impl_->host) {
+        impl_->host->Shutdown(engine);
+    }
     if (impl_->imgui && impl_->imguiInitialized) {
         impl_->imgui->Shutdown();
     }
@@ -618,6 +519,7 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
         impl_->scene->Shutdown(engine);
     }
     impl_->imgui.reset();
+    impl_->host.reset();
     impl_->scene.reset();
     impl_->imguiInitialized = false;
 
@@ -649,58 +551,12 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
         break;
     }
 
-    // Input routing priority (11-editor.md):
-    //   [0]   ImGui/backend — consumes when WantCapture* is true
-    //   [100] Viewport route — pointer inside the Viewport panel (v0 placeholder)
-    //   [200] Global input/gameplay — everything else passes through
-    switch (event.type) {
-    case ET::MouseMove:
-    case ET::MouseButtonDown:
-    case ET::MouseButtonUp:
-    case ET::MouseWheel:
-        if (impl_->imgui->WantCaptureMouse()) {
-            return Result<ER>::Ok(ER::Consumed);
-        }
-        // [100] Viewport route: when ImGui isn't capturing and the pointer is
-        // over the Viewport image, this is a "scene interaction" event. v0 has
-        // no camera/picking yet, so we pass it through to global input rather
-        // than consuming it — but this is the single, explicit hook point where
-        // editor camera/picking will attach (it must not be a post-tick patch).
-        if (impl_->viewportPanel.MouseInside()) {
-            // Intentionally PassThrough in v0 (no viewport consumer yet).
-            return Result<ER>::Ok(ER::PassThrough);
-        }
-        return Result<ER>::Ok(ER::PassThrough);
-
-    case ET::KeyDown:
-    case ET::KeyUp:
-    case ET::TextInput:
-        // [0] ImGui keyboard capture (true while a text field like an Inspector
-        // input is focused) consumes keys, so global shortcuts and the default
-        // Esc-to-quit do not fire while typing. Repeat shortcut keydown events
-        // are consumed without executing so holding Ctrl+Z cannot drain history.
-        switch (const auto shortcut =
-                    ResolveEditorShortcut(event, impl_->imgui->WantCaptureKeyboard(),
-                                          impl_->editContext.commandStack.CanUndo(),
-                                          impl_->editContext.commandStack.CanRedo());
-                shortcut.action) {
-        case EditorShortcutAction::Undo:
-            if (auto undone = UndoSceneEdit(engine); undone.IsErr()) {
-                return Result<ER>::Err(undone.GetError(), std::string(undone.GetMessage()));
-            }
-            return Result<ER>::Ok(ER::Consumed);
-        case EditorShortcutAction::Redo:
-            if (auto redone = RedoSceneEdit(engine); redone.IsErr()) {
-                return Result<ER>::Err(redone.GetError(), std::string(redone.GetMessage()));
-            }
-            return Result<ER>::Ok(ER::Consumed);
-        case EditorShortcutAction::None:
-            return Result<ER>::Ok(shortcut.route);
-        }
-
-    default:
-        return Result<ER>::Ok(ER::PassThrough);
-    }
+    impl_->host->SetInputCaptureState(EditorInputCaptureState{
+        .imguiInitialized = impl_->imguiInitialized,
+        .wantCaptureMouse = impl_->imgui->WantCaptureMouse(),
+        .wantCaptureKeyboard = impl_->imgui->WantCaptureKeyboard(),
+    });
+    return impl_->host->HandleEvent(engine, event);
 }
 
 } // namespace duct::editor

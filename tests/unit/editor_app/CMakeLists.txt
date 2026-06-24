@@ -32,3 +32,13 @@ duct_add_gtest(duct_test_editor_scene_file_io
         duct_core
     LABELS "unit;editor_app"
 )
+
+duct_add_gtest(duct_test_editor_host
+    SOURCES test_editor_host.cpp
+    LIBS
+        duct_editor_app
+        duct_scene
+        duct_ecs
+        duct_core
+    LABELS "unit;editor_app"
+)

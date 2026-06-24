@@ -124,8 +124,10 @@ L0 平台
 **工具与入口（非 engine/LOC 表）**：
 
 - `duct_runtime`：runtime executable。
-- `duct_editor` + `duct_editor_app`：编辑器入口与 L12 装配层，当前能运行 editor render path、DockSpace、
-  Viewport、Hierarchy/writeable Inspector、`--project <path>` / `--engine-resource-root <path>`，启动加载/创建项目默认场景，以及
+- `duct_editor` + `duct_editor_app`：编辑器入口与 L12 装配层，当前能运行 editor render path；RenderPath
+  保留 ScenePreview/ImGui backend/viewport texture/frame-graph 边界，editor state 已收进 `EditorHost`
+  服务容器（theme/reflection/editContext、DockSpace、Viewport、Hierarchy/writeable Inspector、Save、Undo/Redo、
+  viewport camera、editor-side event routing）。支持 `--project <path>` / `--engine-resource-root <path>`，启动加载/创建项目默认场景，以及
   File -> Save 项目默认场景 atomic replace 写出（app 侧 `editor_scene_file_io`）；Edit 菜单/Ctrl+Z/Ctrl+Y 已接
   `EditorCommandStack`，repeat keydown 不重复执行 undo/redo；无 project 启动进入 0 实体空场景且 Save 不可用。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。

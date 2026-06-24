@@ -11,6 +11,8 @@ add_library(duct_editor_app STATIC
     editor_shortcuts.cpp
     editor_viewport_camera.h
     editor_viewport_camera.cpp
+    editor_host.h
+    editor_host.cpp
     editor_render_path.h
     editor_render_path.cpp
 )
@@ -28,6 +30,7 @@ target_link_libraries(duct_editor_app
             duct_editor_panels
     PRIVATE duct_core
             duct_editor_framework
+            duct_imgui_theme
             duct_imgui_backend
 )
 
@@ -47,6 +50,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_shortcuts.cpp
     editor_viewport_camera.h
     editor_viewport_camera.cpp
+    editor_host.h
+    editor_host.cpp
     editor_render_path.h
     editor_render_path.cpp
 )

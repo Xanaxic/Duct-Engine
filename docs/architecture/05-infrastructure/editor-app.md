@@ -6,7 +6,7 @@ status: v0
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, application, editor, editor-framework, imgui-backend]
+depends_on: [core, application, editor, editor-framework, imgui-backend, imgui-theme]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -33,9 +33,19 @@ standards:
 ## E0 状态
 
 `duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath`。当前 editor render path
-组合 ScenePreviewRenderPath(ViewportTexture + ExternalSceneCameraView)、ImGui backend、DockSpace、
-ViewportPanel、HierarchyPanel、writeable InspectorPanel，并持有 v0 scene binding、`EditContext`
-命令栈、Save 菜单、Edit → Undo/Redo 菜单和 app 侧 `editor_scene_file_io` 原子保存写盘 helper。
+只保留 RenderPath 边界：ScenePreviewRenderPath(ViewportTexture + ExternalSceneCameraView)、ImGui backend、
+viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务已收进
+`EditorHost`：DockSpace/ViewportPanel、HierarchyPanel、writeable InspectorPanel、`EditorReflectionContext`、
+`EditContext` 命令栈、v0 scene binding、Save 菜单、Edit → Undo/Redo 菜单、viewport camera、editor-side
+event routing，以及 `EditorThemeRuntimeStore`。`EditorHost` 不持有 `EngineContext`，每帧通过参数借用
+Application-owned services；`EditorServices` 目前填充 `theme/reflection/editContext`，后续 registry/session/input/tool
+slot 保持 nullptr 占位。
+
+ImGui 初始化后、首次 `NewFrame` 前，`EditorRenderPath` 通过 `EditorHost` 执行 PR3 三段式主题流程：
+`MakeThemeSource(DuctIndustrialGraphite)` → `ResolveThemeTokens(fontResolver, dpiScale)` →
+`ApplyThemeToImGuiStyle` + `EditorThemeRuntimeStore::Apply`。当前 backend 仍只有单个内置 ImGui font atlas；
+editor app 提供显式 resolver，把内置主题请求的 E6 字体 family 映射到该 atlas 字体，未知 family/style 返回
+Err，不做 silent fallback。
 
 Scene binding 当前是项目默认场景 v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
 `ApplicationDesc::projectPath`，Application 挂载项目 `content_root` 到 `/project`。启动时读取

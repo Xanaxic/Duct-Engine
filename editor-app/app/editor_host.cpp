@@ -1,0 +1,438 @@
+#include "editor_host.h"
+
+#include "editor_project_paths.h"
+#include "editor_scene_binding.h"
+#include "editor_scene_file_io.h"
+#include "editor_shortcuts.h"
+#include "editor_viewport_camera.h"
+
+#include "engine/application/engine_context.h"
+#include "engine/application/scene_preview_render_path.h"
+#include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
+#include "engine/platform/event.h"
+#include "engine/scene/scene_serializer.h"
+#include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
+#include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "engine/ui/editor_framework/viewport_panel.h"
+#include "engine/ui/editor_panels/hierarchy_panel.h"
+#include "engine/ui/editor_panels/inspector_panel.h"
+
+#include <imgui.h>
+
+#include <optional>
+#include <string>
+
+namespace duct::editor {
+
+namespace {
+constexpr log::Category kLogCategory{"EditorHost"};
+
+[[nodiscard]] auto ValidateRequiredServices(const EditorServices& services) -> Result<void> {
+    if (services.theme == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.theme is null");
+    }
+    if (services.reflection == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.reflection is null");
+    }
+    if (services.editContext == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorServices.editContext is null");
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+struct EditorHost::Impl {
+    EditorHostDesc desc{};
+    bool initialized = false;
+    bool themeApplied = false;
+
+    imgui_theme::EditorThemeRuntimeStore themeStore{};
+    std::optional<editor_framework::EditorReflectionContext> reflection;
+    editor_framework::EditContext editContext{};
+    editor_framework::ViewportPanel viewportPanel{};
+    HierarchyPanel hierarchyPanel{};
+    InspectorPanel inspectorPanel{};
+
+    std::optional<scene::SceneSerializer> sceneSerializer;
+    EditorSceneBinding binding{};
+    EditorViewportCameraState viewportCamera{};
+    std::optional<EditorViewportSize> lastValidCameraSize;
+    EditorInputCaptureState inputCapture{};
+
+    [[nodiscard]] auto Services() noexcept -> EditorServices {
+        return EditorServices{
+            .theme = &themeStore,
+            .reflection = reflection.has_value() ? &*reflection : nullptr,
+            .editContext = &editContext,
+        };
+    }
+
+    [[nodiscard]] auto ApplyThemeIfNeeded(const EditorFrameDesc& frame) -> Result<void> {
+        if (themeApplied) {
+            return Result<void>::Ok();
+        }
+        if (frame.fontResolver == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "EditorHost theme apply requires a font resolver");
+        }
+
+        auto source = imgui_theme::MakeThemeSource(desc.themeId);
+        if (source.IsErr()) {
+            return Result<void>::Err(source.GetError(), "EditorHost theme source: " +
+                                                            std::string(source.GetMessage()));
+        }
+
+        const float dpiScale = frame.dpiScale > 0.0F ? frame.dpiScale : desc.dpiScale;
+        auto runtime =
+            imgui_theme::ResolveThemeTokens(source.Unwrap(), *frame.fontResolver, dpiScale);
+        if (runtime.IsErr()) {
+            return Result<void>::Err(runtime.GetError(), "EditorHost theme resolve: " +
+                                                             std::string(runtime.GetMessage()));
+        }
+
+        const auto& tokens = runtime.Unwrap();
+        auto styleResult = imgui_theme::ApplyThemeToImGuiStyle(tokens);
+        if (styleResult.IsErr()) {
+            return Result<void>::Err(styleResult.GetError(),
+                                     "EditorHost theme style: " +
+                                         std::string(styleResult.GetMessage()));
+        }
+
+        auto storeResult = themeStore.Apply(tokens);
+        if (storeResult.IsErr()) {
+            return Result<void>::Err(storeResult.GetError(),
+                                     "EditorHost theme store: " +
+                                         std::string(storeResult.GetMessage()));
+        }
+
+        themeApplied = true;
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto SubmitSceneCameraView(app::ScenePreviewRenderPath& scenePreview)
+        -> Result<void> {
+        if (!lastValidCameraSize.has_value()) {
+            return scenePreview.SetExternalCameraView(scene::SceneCameraView{});
+        }
+
+        auto view = BuildEditorSceneCameraView(viewportCamera, lastValidCameraSize->width,
+                                               lastValidCameraSize->height);
+        if (view.IsErr()) {
+            return Result<void>::Err(view.GetError(), std::string(view.GetMessage()));
+        }
+        return scenePreview.SetExternalCameraView(view.Unwrap());
+    }
+
+    [[nodiscard]] auto ApplyObservedViewportSize(app::ScenePreviewRenderPath& scenePreview)
+        -> Result<void> {
+        const std::uint32_t panelW = viewportPanel.ContentWidth();
+        const std::uint32_t panelH = viewportPanel.ContentHeight();
+        if (panelW == 0 || panelH == 0) {
+            return Result<void>::Ok();
+        }
+
+        lastValidCameraSize = EditorViewportSize{.width = panelW, .height = panelH};
+        return scenePreview.SetViewportRenderSize(panelW, panelH);
+    }
+
+    [[nodiscard]] auto SaveSceneNow(app::EngineContext& engine) -> Result<void> {
+        if (engine.sceneWorld == nullptr || !sceneSerializer.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "SaveSceneNow: scene or serializer unavailable");
+        }
+        if (!CanSaveEditorScene(engine, binding)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "SaveSceneNow: project scene save target unavailable");
+        }
+
+        auto scenePath = ResolveEditorDefaultSceneSavePath(engine);
+        if (scenePath.IsErr()) {
+            return Result<void>::Err(scenePath.GetError(), std::string(scenePath.GetMessage()));
+        }
+
+        auto bytes = sceneSerializer->Save(*engine.sceneWorld);
+        if (bytes.IsErr()) {
+            return Result<void>::Err(bytes.GetError(),
+                                     "SaveSceneNow serialize: " + std::string(bytes.GetMessage()));
+        }
+
+        const auto& data = bytes.Unwrap();
+        if (auto wrote = WriteBinaryFileAtomic(scenePath.Unwrap(), data); wrote.IsErr()) {
+            return Result<void>::Err(wrote.GetError(),
+                                     "SaveSceneNow: " + std::string(wrote.GetMessage()));
+        }
+
+        binding.requiresInitialSave = false;
+        editContext.commandStack.MarkSavePoint();
+        DUCT_LOG_INFO(kLogCategory, "Scene saved to %s (%zu bytes)",
+                      scenePath.Unwrap().string().c_str(), data.size());
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto UndoSceneEdit(app::EngineContext& engine) -> Result<void> {
+        if (engine.sceneWorld == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData, "UndoSceneEdit: scene unavailable");
+        }
+        editor_documents::SceneCommandContext cmdCtx(*engine.sceneWorld);
+        return editContext.commandStack.Undo(cmdCtx);
+    }
+
+    [[nodiscard]] auto RedoSceneEdit(app::EngineContext& engine) -> Result<void> {
+        if (engine.sceneWorld == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData, "RedoSceneEdit: scene unavailable");
+        }
+        editor_documents::SceneCommandContext cmdCtx(*engine.sceneWorld);
+        return editContext.commandStack.Redo(cmdCtx);
+    }
+
+    void DrawMainMenuBar(app::EngineContext& engine) {
+        if (!ImGui::BeginMainMenuBar()) {
+            return;
+        }
+
+        if (ImGui::BeginMenu("File")) {
+            const bool sceneHasUnsavedChanges =
+                binding.requiresInitialSave || editContext.commandStack.IsDirty();
+            const bool canSave = sceneHasUnsavedChanges && CanSaveEditorScene(engine, binding);
+            if (ImGui::MenuItem("Save", "Ctrl+S", false, canSave)) {
+                if (auto saved = SaveSceneNow(engine); saved.IsErr()) {
+                    DUCT_LOG_ERROR(kLogCategory, "Save failed: %s",
+                                   std::string(saved.GetMessage()).c_str());
+                }
+            }
+            ImGui::EndMenu();
+        }
+
+        if (ImGui::BeginMenu("Edit")) {
+            if (ImGui::MenuItem("Undo", "Ctrl+Z", false, editContext.commandStack.CanUndo())) {
+                if (auto undone = UndoSceneEdit(engine); undone.IsErr()) {
+                    DUCT_LOG_ERROR(kLogCategory, "Undo failed: %s",
+                                   std::string(undone.GetMessage()).c_str());
+                }
+            }
+            if (ImGui::MenuItem("Redo", "Ctrl+Y", false, editContext.commandStack.CanRedo())) {
+                if (auto redone = RedoSceneEdit(engine); redone.IsErr()) {
+                    DUCT_LOG_ERROR(kLogCategory, "Redo failed: %s",
+                                   std::string(redone.GetMessage()).c_str());
+                }
+            }
+            ImGui::EndMenu();
+        }
+
+        ImGui::EndMainMenuBar();
+    }
+};
+
+EditorHost::EditorHost() noexcept = default;
+EditorHost::~EditorHost() = default;
+EditorHost::EditorHost(EditorHost&&) noexcept = default;
+auto EditorHost::operator=(EditorHost&&) noexcept -> EditorHost& = default;
+
+auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& desc)
+    -> Result<void> {
+    if (impl_ && impl_->initialized) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost already initialized");
+    }
+    if (engine.sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorHost Initialize: SceneWorld is required");
+    }
+
+    auto next = std::make_unique<Impl>();
+    next->desc = desc;
+
+    auto reflectionResult = editor_framework::EditorReflectionContext::Create();
+    if (reflectionResult.IsErr()) {
+        return Result<void>::Err(reflectionResult.GetError(),
+                                 "EditorHost reflection: " +
+                                     std::string(reflectionResult.GetMessage()));
+    }
+    next->reflection.emplace(std::move(reflectionResult).Unwrap());
+    next->sceneSerializer.emplace(next->reflection->Types());
+
+    auto openResult = OpenEditorStartupScene(engine, *next->sceneSerializer, next->binding);
+    if (openResult.IsErr()) {
+        return Result<void>::Err(openResult.GetError(),
+                                 "EditorHost open scene: " + std::string(openResult.GetMessage()));
+    }
+
+    auto serviceResult = ValidateRequiredServices(next->Services());
+    if (serviceResult.IsErr()) {
+        return serviceResult;
+    }
+
+    next->initialized = true;
+    impl_ = std::move(next);
+    DUCT_LOG_INFO(kLogCategory, "Editor host initialized");
+    return Result<void>::Ok();
+}
+
+auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
+    -> Result<void> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost is not initialized");
+    }
+    if (engine.sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorHost BeginEditorFrame: SceneWorld is required");
+    }
+    if (frame.scenePreview == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorHost BeginEditorFrame: scene preview is required");
+    }
+
+    auto services = impl_->Services();
+    auto servicesResult = ValidateRequiredServices(services);
+    if (servicesResult.IsErr()) {
+        return servicesResult;
+    }
+
+    auto themeResult = impl_->ApplyThemeIfNeeded(frame);
+    if (themeResult.IsErr()) {
+        return themeResult;
+    }
+
+    impl_->editContext.sceneWorld = engine.sceneWorld;
+    return impl_->SubmitSceneCameraView(*frame.scenePreview);
+}
+
+auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext) -> Result<void> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost is not initialized");
+    }
+    if (engine.sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost Draw: SceneWorld is required");
+    }
+    if (drawContext.scenePreview == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorHost Draw: scene preview is required");
+    }
+
+    auto services = impl_->Services();
+    auto servicesResult = ValidateRequiredServices(services);
+    if (servicesResult.IsErr()) {
+        return servicesResult;
+    }
+
+    ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
+    if (drawContext.viewportTextureAvailable) {
+        auto drawResult = impl_->viewportPanel.Draw(drawContext.viewportTexture);
+        if (drawResult.IsErr()) {
+            return drawResult;
+        }
+
+        auto sizeResult = impl_->ApplyObservedViewportSize(*drawContext.scenePreview);
+        if (sizeResult.IsErr()) {
+            return sizeResult;
+        }
+    }
+
+    auto hierResult = impl_->hierarchyPanel.Draw(impl_->editContext);
+    if (hierResult.IsErr()) {
+        return hierResult;
+    }
+    auto inspResult = impl_->inspectorPanel.Draw(impl_->editContext, *impl_->reflection);
+    if (inspResult.IsErr()) {
+        return inspResult;
+    }
+
+    impl_->DrawMainMenuBar(engine);
+    return Result<void>::Ok();
+}
+
+auto EditorHost::EndEditorFrame(app::EngineContext& /*engine*/) -> Result<void> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost is not initialized");
+    }
+    impl_->editContext.sceneWorld = nullptr;
+    return Result<void>::Ok();
+}
+
+auto EditorHost::HandleEvent(app::EngineContext& engine, const platform::Event& event)
+    -> Result<app::EventRouteResult> {
+    using ET = platform::EventType;
+    using ER = app::EventRouteResult;
+
+    if (!impl_ || !impl_->initialized || !impl_->inputCapture.imguiInitialized) {
+        return Result<ER>::Ok(ER::PassThrough);
+    }
+
+    switch (event.type) {
+    case ET::Quit:
+    case ET::WindowClose:
+    case ET::WindowFramebufferResize:
+        return Result<ER>::Ok(ER::PassThrough);
+    default:
+        break;
+    }
+
+    switch (event.type) {
+    case ET::MouseMove:
+    case ET::MouseButtonDown:
+    case ET::MouseButtonUp:
+    case ET::MouseWheel:
+        if (impl_->inputCapture.wantCaptureMouse) {
+            return Result<ER>::Ok(ER::Consumed);
+        }
+        if (impl_->viewportPanel.MouseInside()) {
+            return Result<ER>::Ok(ER::PassThrough);
+        }
+        return Result<ER>::Ok(ER::PassThrough);
+
+    case ET::KeyDown:
+    case ET::KeyUp:
+    case ET::TextInput:
+        switch (const auto shortcut =
+                    ResolveEditorShortcut(event, impl_->inputCapture.wantCaptureKeyboard,
+                                          impl_->editContext.commandStack.CanUndo(),
+                                          impl_->editContext.commandStack.CanRedo());
+                shortcut.action) {
+        case EditorShortcutAction::Undo:
+            if (auto undone = impl_->UndoSceneEdit(engine); undone.IsErr()) {
+                return Result<ER>::Err(undone.GetError(), std::string(undone.GetMessage()));
+            }
+            return Result<ER>::Ok(ER::Consumed);
+        case EditorShortcutAction::Redo:
+            if (auto redone = impl_->RedoSceneEdit(engine); redone.IsErr()) {
+                return Result<ER>::Err(redone.GetError(), std::string(redone.GetMessage()));
+            }
+            return Result<ER>::Ok(ER::Consumed);
+        case EditorShortcutAction::None:
+            return Result<ER>::Ok(shortcut.route);
+        }
+
+    default:
+        return Result<ER>::Ok(ER::PassThrough);
+    }
+}
+
+void EditorHost::Shutdown(app::EngineContext& /*engine*/) noexcept {
+    if (!impl_) {
+        return;
+    }
+    impl_->editContext.sceneWorld = nullptr;
+    impl_->reflection.reset();
+    impl_->sceneSerializer.reset();
+    impl_->initialized = false;
+    impl_.reset();
+    DUCT_LOG_INFO(kLogCategory, "Editor host shut down");
+}
+
+void EditorHost::SetInputCaptureState(EditorInputCaptureState state) noexcept {
+    if (!impl_) {
+        return;
+    }
+    impl_->inputCapture = state;
+}
+
+auto EditorHost::Services() noexcept -> EditorServices {
+    if (!impl_) {
+        return EditorServices{};
+    }
+    return impl_->Services();
+}
+
+} // namespace duct::editor
