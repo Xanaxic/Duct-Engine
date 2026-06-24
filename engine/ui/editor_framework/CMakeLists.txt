@@ -32,6 +32,14 @@ add_library(duct_editor_framework STATIC
     editor_layout_manager.cpp
     editor_input_chord.h
     editor_input_chord.cpp
+    editor_action_registry.h
+    editor_action_registry.cpp
+    editor_binding_registry.h
+    editor_binding_registry.cpp
+    editor_input_system.h
+    editor_input_system.cpp
+    editor_builtin_actions.h
+    editor_builtin_actions.cpp
 )
 
 target_include_directories(duct_editor_framework PUBLIC
@@ -88,4 +96,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_layout_manager.cpp
     editor_input_chord.h
     editor_input_chord.cpp
+    editor_action_registry.h
+    editor_action_registry.cpp
+    editor_binding_registry.h
+    editor_binding_registry.cpp
+    editor_input_system.h
+    editor_input_system.cpp
+    editor_builtin_actions.h
+    editor_builtin_actions.cpp
 )

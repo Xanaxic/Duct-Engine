@@ -11,7 +11,8 @@ TEST(EditContext, StartsWithNoSceneSelectionOrDirtyCommands) {
 
     EXPECT_EQ(context.sceneWorld, nullptr);
     EXPECT_FALSE(context.selection.HasSelection());
-    EXPECT_EQ(context.selection.selected, duct::ecs::EntityHandle::Null());
+    EXPECT_FALSE(context.selection.primary.has_value());
+    EXPECT_TRUE(context.selection.selected.empty());
     EXPECT_FALSE(context.commandStack.IsDirty());
 }
 

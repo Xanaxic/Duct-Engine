@@ -34,11 +34,15 @@ class EditorDocumentRegistry;
 } // namespace duct::editor_framework
 
 namespace duct::editor {
-class EditorInputSystem;
 class EditorToolManager;
 } // namespace duct::editor
 
+// EditorInputSystem lives in editor_framework (not duct::editor) per spec §5.1.
+// Forward-declared here; the full definition is in editor_input_system.h.
+
 namespace duct::editor_framework {
+
+class EditorInputSystem;
 
 struct EditorServices {
     // Required in PR 5 (nullptr = init failure):
@@ -53,7 +57,7 @@ struct EditorServices {
 
     // Optional future slots (nullptr until their PR lands):
     EditorLayoutManager* layout = nullptr;          // PR 5b
-    duct::editor::EditorInputSystem* input = nullptr;       // PR 7b
+    EditorInputSystem* input = nullptr;             // PR 7b (duct::editor_framework)
     duct::editor::EditorToolManager* tools = nullptr;       // PR 8/9
     EditorDocumentRegistry* documents = nullptr;            // PR 6c
     duct::editor::EditorProjectSession* projectSession = nullptr;    // PR 6c

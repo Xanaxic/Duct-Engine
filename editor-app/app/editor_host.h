@@ -26,7 +26,6 @@ class EditorLayoutManager;
 
 namespace duct::editor {
 
-class EditorInputSystem;
 class EditorToolManager;
 
 struct EditorHostDesc {

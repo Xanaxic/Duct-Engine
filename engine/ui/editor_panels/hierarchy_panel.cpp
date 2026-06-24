@@ -26,7 +26,7 @@ void DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entit
     if (children.empty()) {
         flags |= ImGuiTreeNodeFlags_Leaf;
     }
-    if (selection.selected == entity) {
+    if (selection.Contains(entity)) {
         flags |= ImGuiTreeNodeFlags_Selected;
     }
 
@@ -40,7 +40,8 @@ void DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entit
                                             entity.index)),
                                         flags, "%s", name.c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
-        selection.selected = entity;
+        // Single-click: set primary + replace set with just this entity.
+        selection.SelectSingle(entity);
     }
     if (open) {
         for (const auto child : children) {

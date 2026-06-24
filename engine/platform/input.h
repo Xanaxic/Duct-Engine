@@ -127,6 +127,11 @@ class Input {
     [[nodiscard]] auto GetMouseDelta() const -> std::pair<float, float>;
     [[nodiscard]] bool IsMouseButtonDown(MouseButton button) const;
 
+    // PI-2: Per-frame mouse button edge queries (pressed/released this frame).
+    // BeginFrame records previous state; ApplyEvent updates current state.
+    [[nodiscard]] bool WasMouseButtonPressed(MouseButton button) const noexcept;
+    [[nodiscard]] bool WasMouseButtonReleased(MouseButton button) const noexcept;
+
     // PI-1: Per-frame mouse wheel delta (accumulated during ApplyEvent,
     // cleared by BeginFrame). dy is the typical vertical wheel; dx is
     // horizontal (trackpad / tilt wheel).
@@ -165,6 +170,9 @@ class Input {
 
     static constexpr std::uint8_t kMouseButtonCount = 6;
     std::array<bool, kMouseButtonCount> mouseButtonsDown_{};
+    std::array<bool, kMouseButtonCount> mouseButtonsPrev_{};
+    std::array<bool, kMouseButtonCount> mouseButtonsPressed_{};
+    std::array<bool, kMouseButtonCount> mouseButtonsReleased_{};
 
     [[nodiscard]] static std::int32_t KeyIndex(KeyCode key) noexcept;
 };

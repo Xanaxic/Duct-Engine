@@ -73,7 +73,7 @@ TEST(InspectorPanel, ReturnsErrWhenReflectedComponentHasNoAccessor) {
 
     duct::editor_framework::EditContext editContext;
     editContext.sceneWorld = &sceneWorld;
-    editContext.selection.selected = entity.Unwrap();
+    editContext.selection.SelectSingle(entity.Unwrap());
     duct::editor::InspectorPanel panel;
     ImGuiFrameFixture imgui;
     (void)imgui;
@@ -96,7 +96,7 @@ TEST(InspectorPanel, ReturnsErrForStaleSelectedEntity) {
 
     duct::editor_framework::EditContext editContext;
     editContext.sceneWorld = &sceneWorld;
-    editContext.selection.selected = entity.Unwrap();
+    editContext.selection.SelectSingle(entity.Unwrap());
     duct::editor::InspectorPanel panel;
     ImGuiFrameFixture imgui;
     (void)imgui;

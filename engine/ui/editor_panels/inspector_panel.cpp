@@ -65,7 +65,8 @@ auto InspectorPanel::Draw(editor_framework::EditContext& context,
             return Result<void>::Ok();
         }
 
-        const ecs::EntityHandle entity = selection.selected;
+        // primary is the inspector target (spec §2.3: inspector operates on primary).
+        const ecs::EntityHandle entity = selection.primary.value();
         const auto selectedSceneId = sceneWorld.GetSceneId(entity);
         if (!selectedSceneId.has_value()) {
             ImGui::TextDisabled("Selected entity is not in the scene.");

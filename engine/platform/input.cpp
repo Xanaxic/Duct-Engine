@@ -12,6 +12,9 @@ Input::Input() {
     keysPressed_.fill(false);
     keysReleased_.fill(false);
     mouseButtonsDown_.fill(false);
+    mouseButtonsPrev_.fill(false);
+    mouseButtonsPressed_.fill(false);
+    mouseButtonsReleased_.fill(false);
 }
 
 void Input::BeginFrame() {
@@ -22,6 +25,12 @@ void Input::BeginFrame() {
     // PI-1: clear wheel accumulator at frame start.
     wheelDeltaX_ = 0.0f;
     wheelDeltaY_ = 0.0f;
+    // PI-2: compute mouse button edge state for this frame.
+    for (std::uint8_t i = 0; i < kMouseButtonCount; ++i) {
+        mouseButtonsPressed_[i] = mouseButtonsDown_[i] && !mouseButtonsPrev_[i];
+        mouseButtonsReleased_[i] = !mouseButtonsDown_[i] && mouseButtonsPrev_[i];
+        mouseButtonsPrev_[i] = mouseButtonsDown_[i];
+    }
 }
 
 void Input::ApplyEvent(const Event& event) {
@@ -140,6 +149,20 @@ bool Input::IsGuiDown() const noexcept {
 
 auto Input::GetModifierMask() const noexcept -> std::uint16_t {
     return modifierMask_;
+}
+
+bool Input::WasMouseButtonPressed(MouseButton button) const noexcept {
+    auto idx = static_cast<std::uint8_t>(button);
+    if (idx == 0 || idx >= kMouseButtonCount)
+        return false;
+    return mouseButtonsPressed_[idx];
+}
+
+bool Input::WasMouseButtonReleased(MouseButton button) const noexcept {
+    auto idx = static_cast<std::uint8_t>(button);
+    if (idx == 0 || idx >= kMouseButtonCount)
+        return false;
+    return mouseButtonsReleased_[idx];
 }
 
 std::int32_t Input::KeyIndex(KeyCode key) noexcept {
