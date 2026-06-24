@@ -47,7 +47,7 @@
 | 39 | ocean | L7 | planned |  | rendering-rhi, scene, terrain |
 | 40 | pcg | L7 | planned |  | ecs, scene, resource, terrain |
 | 41 | weather | L7 | planned |  | core, rendering-rhi, ecs, resource |
-| 42 | editor-widgets | L8 | v0 | duct_editor_widgets | core, imgui-backend |
+| 42 | editor-widgets | L8 | v0 | duct_editor_widgets | core, imgui-backend, imgui-theme |
 | 43 | scripting | L8 | planned |  | core, ecs |
 | 44 | editor-ui | L9 | v0 | duct_editor_ui | core |
 | 45 | runtime-ui | L9 | planned |  | rendering-rhi, ecs |
@@ -56,18 +56,19 @@
 | 48 | editor-documents | L10 | v0 | duct_editor_documents | core, editor-framework, ecs, scene |
 | 49 | material-editor | L10 | planned |  | scene-renderer, rendering-rhi, ecs, resource, serialization |
 | 50 | editor | L11 | v0 | duct_editor_panels | core, camera, editor-framework, editor-documents, ecs, scene |
-| 51 | sequencer | L11 | planned |  | ecs, camera, animation, audio, scripting |
-| 52 | application | L12 | v0 | duct_application | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
-| 53 | build-system | L12 | v0 |  |  |
-| 54 | debugging | L12 | planned |  | core, rendering-rhi, runtime-ui, platform |
-| 55 | editor-app | L12 | v0 | duct_editor_app | core, application, editor, editor-framework, imgui-backend, imgui-theme |
-| 56 | editor-project | L12 | v0 | duct_editor_project | core, serialization, scene, editor-framework, ecs |
-| 57 | localization | L12 | planned |  | resource, runtime-ui |
-| 58 | networking | L12 | v0 | duct_networking | core |
-| 59 | replication | L12 | v0 | duct_replication | core, ecs, scene, networking |
-| 60 | testing | L12 | v0 |  | build-system |
-| 61 | testing-gates | L12 | v0 |  | build-system, testing |
-| 62 | tools-cli | L12 | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | core, resource |
+| 51 | editor-tools | L11 | v0 | duct_editor_tools | core, ecs, scene, editor-framework, editor-widgets, editor-documents |
+| 52 | sequencer | L11 | planned |  | ecs, camera, animation, audio, scripting |
+| 53 | application | L12 | v0 | duct_application | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
+| 54 | build-system | L12 | v0 |  |  |
+| 55 | debugging | L12 | planned |  | core, rendering-rhi, runtime-ui, platform |
+| 56 | editor-app | L12 | v0 | duct_editor_app | core, application, editor, editor-framework, imgui-backend, imgui-theme |
+| 57 | editor-project | L12 | v0 | duct_editor_project | core, serialization, scene, editor-framework, ecs |
+| 58 | localization | L12 | planned |  | resource, runtime-ui |
+| 59 | networking | L12 | v0 | duct_networking | core |
+| 60 | replication | L12 | v0 | duct_replication | core, ecs, scene, networking |
+| 61 | testing | L12 | v0 |  | build-system |
+| 62 | testing-gates | L12 | v0 |  | build-system, testing |
+| 63 | tools-cli | L12 | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | core, resource |
 
 ## Initialization Order
 
@@ -121,18 +122,19 @@
 48. editor-documents
 49. material-editor
 50. editor
-51. sequencer
-52. application
-53. build-system
-54. debugging
-55. editor-app
-56. editor-project
-57. localization
-58. networking
-59. replication
-60. testing
-61. testing-gates
-62. tools-cli
+51. editor-tools
+52. sequencer
+53. application
+54. build-system
+55. debugging
+56. editor-app
+57. editor-project
+58. localization
+59. networking
+60. replication
+61. testing
+62. testing-gates
+63. tools-cli
 
 ## Shutdown Order
 
@@ -148,56 +150,57 @@
 10. build-system
 11. application
 12. sequencer
-13. editor
-14. material-editor
-15. editor-documents
-16. editor-framework
-17. blueprint
-18. runtime-ui
-19. editor-ui
-20. scripting
-21. editor-widgets
-22. weather
-23. pcg
-24. ocean
-25. terrain
-26. imgui-theme
-27. imgui-backend
-28. audio
-29. ai-navigation
-30. save
-31. physics
-32. camera
-33. animation
-34. vfx
-35. scene-renderer
-36. scene-identity-prefab
-37. scene
-38. runtime-resource-resolution
-39. post-processing
-40. gpu-upload
-41. cook-pack-pipeline
-42. import-graph
-43. asset-identity-database
-44. resource
-45. serialization
-46. ecs-scheduler
-47. ecs-command-buffer
-48. ecs
-49. pipeline-cache
-50. gpu-resource-bridge
-51. gpu-memory
-52. frame-resources-sync
-53. descriptor-bindless
-54. gpu-feature-profile
-55. rendering-rhi
-56. threading-model
-57. platform
-58. job-system
-59. identity-handles
-60. foundation-lifetime
-61. error-policy
-62. core
+13. editor-tools
+14. editor
+15. material-editor
+16. editor-documents
+17. editor-framework
+18. blueprint
+19. runtime-ui
+20. editor-ui
+21. scripting
+22. editor-widgets
+23. weather
+24. pcg
+25. ocean
+26. terrain
+27. imgui-theme
+28. imgui-backend
+29. audio
+30. ai-navigation
+31. save
+32. physics
+33. camera
+34. animation
+35. vfx
+36. scene-renderer
+37. scene-identity-prefab
+38. scene
+39. runtime-resource-resolution
+40. post-processing
+41. gpu-upload
+42. cook-pack-pipeline
+43. import-graph
+44. asset-identity-database
+45. resource
+46. serialization
+47. ecs-scheduler
+48. ecs-command-buffer
+49. ecs
+50. pipeline-cache
+51. gpu-resource-bridge
+52. gpu-memory
+53. frame-resources-sync
+54. descriptor-bindless
+55. gpu-feature-profile
+56. rendering-rhi
+57. threading-model
+58. platform
+59. job-system
+60. identity-handles
+61. foundation-lifetime
+62. error-policy
+63. core
 
 ## Target Link Tree
 
@@ -220,11 +223,12 @@
 - `duct_camera` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_serialization`
 - `duct_imgui_backend` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_platform`
 - `duct_imgui_theme` -> `duct_core`
-- `duct_editor_widgets` -> `duct_core`, `duct_imgui_backend`
+- `duct_editor_widgets` -> `duct_core`, `duct_imgui_backend`, `duct_imgui_theme`
 - `duct_editor_ui` -> `duct_core`
 - `duct_editor_documents` -> `duct_core`, `duct_editor_framework`, `duct_ecs`, `duct_scene`
 - `duct_editor_framework` -> `duct_core`, `duct_editor_ui`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_camera`, `duct_serialization`, `duct_platform`
 - `duct_editor_panels` -> `duct_core`, `duct_camera`, `duct_editor_framework`, `duct_editor_documents`, `duct_ecs`, `duct_scene`
+- `duct_editor_tools` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_editor_framework`, `duct_editor_widgets`, `duct_editor_documents`
 - `duct_application` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_jobs`, `duct_resource`, `duct_ecs`, `duct_scene`, `duct_camera`, `duct_scene_renderer`, `duct_postprocess`
 - `duct_editor_app` -> `duct_core`, `duct_application`, `duct_editor_panels`, `duct_editor_framework`, `duct_imgui_backend`, `duct_imgui_theme`
 - `duct_editor_project` -> `duct_core`, `duct_serialization`, `duct_scene`, `duct_editor_framework`, `duct_ecs`

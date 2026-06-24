@@ -964,7 +964,8 @@
       "doc": "04-editor/editor-widgets.md",
       "depends_on": [
         "core",
-        "imgui-backend"
+        "imgui-backend",
+        "imgui-theme"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1160,6 +1161,33 @@
       "depends_on_planned": [
         "scripting"
       ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "editor-tools",
+      "layer": 11,
+      "title": "Editor Tools",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_editor_tools"
+      ],
+      "doc": "04-editor/editor-tools.md",
+      "depends_on": [
+        "core",
+        "ecs",
+        "scene",
+        "editor-framework",
+        "editor-widgets",
+        "editor-documents"
+      ],
+      "depends_on_planned": [],
       "peer_of": [],
       "standards": {
         "layer-discipline": "implements",
@@ -2117,6 +2145,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-widgets",
+      "to": "imgui-theme",
+      "kind": "depends_on"
+    },
+    {
       "from": "scripting",
       "to": "core",
       "kind": "depends_on"
@@ -2275,6 +2308,36 @@
       "from": "editor",
       "to": "scripting",
       "kind": "depends_on_planned"
+    },
+    {
+      "from": "editor-tools",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-tools",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-tools",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-tools",
+      "to": "editor-framework",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-tools",
+      "to": "editor-widgets",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-tools",
+      "to": "editor-documents",
+      "kind": "depends_on"
     },
     {
       "from": "sequencer",
@@ -2626,6 +2689,7 @@
     ],
     "11": [
       "editor",
+      "editor-tools",
       "sequencer"
     ],
     "12": [

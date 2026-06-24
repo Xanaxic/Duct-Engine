@@ -77,6 +77,7 @@ flowchart TB
   end
   subgraph L11[L11]
     m_editor["Editor"]
+    m_editor_tools["Editor Tools"]
     m_sequencer["Sequencer"]
   end
   subgraph L12[L12]
@@ -221,6 +222,7 @@ flowchart TB
   m_weather --> m_resource
   m_editor_widgets --> m_core
   m_editor_widgets --> m_imgui_backend
+  m_editor_widgets --> m_imgui_theme
   m_scripting --> m_core
   m_scripting --> m_ecs
   m_editor_ui --> m_core
@@ -253,6 +255,12 @@ flowchart TB
   m_editor --> m_ecs
   m_editor --> m_scene
   m_editor -. planned .-> m_scripting
+  m_editor_tools --> m_core
+  m_editor_tools --> m_ecs
+  m_editor_tools --> m_scene
+  m_editor_tools --> m_editor_framework
+  m_editor_tools --> m_editor_widgets
+  m_editor_tools --> m_editor_documents
   m_sequencer --> m_ecs
   m_sequencer --> m_camera
   m_sequencer --> m_animation
@@ -412,6 +420,8 @@ flowchart TB
   click m_material_editor "04-editor/20-material-editor.md" "Material Editor"
   class m_editor v0
   click m_editor "04-editor/11-editor.md" "Editor"
+  class m_editor_tools v0
+  click m_editor_tools "04-editor/editor-tools.md" "Editor Tools"
   class m_sequencer planned
   click m_sequencer "04-editor/22-sequencer.md" "Sequencer"
   class m_application v0
@@ -483,7 +493,7 @@ flowchart TB
 | pcg | L7 | PCG | planned |  | [03-world/19-pcg.md](03-world/19-pcg.md) | ecs, scene, resource, terrain |
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |
 | weather | L7 | Weather | planned |  | [03-world/31-weather.md](03-world/31-weather.md) | core, rendering-rhi, ecs, resource |
-| editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-backend |
+| editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-backend, imgui-theme |
 | scripting | L8 | Scripting | planned |  | [04-editor/10-scripting.md](04-editor/10-scripting.md) | core, ecs |
 | editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [04-editor/editor-ui.md](04-editor/editor-ui.md) | core |
 | runtime-ui | L9 | Runtime UI | planned |  | [02-systems/13-runtime-ui.md](02-systems/13-runtime-ui.md) | rendering-rhi, ecs |
@@ -492,6 +502,7 @@ flowchart TB
 | editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-ui, ecs, scene, resource, camera, serialization, platform |
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
 | editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, editor-documents, ecs, scene |
+| editor-tools | L11 | Editor Tools | v0 | duct_editor_tools | [04-editor/editor-tools.md](04-editor/editor-tools.md) | core, ecs, scene, editor-framework, editor-widgets, editor-documents |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
