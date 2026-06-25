@@ -4,12 +4,15 @@
 
 #include <cmath>
 #include <cstddef>
+#include <string>
 
 namespace duct::dgui {
 
 namespace {
 
 inline constexpr int kMaxCheapShadowLayers = 4;
+constexpr const char* kBlurDisabledReason = "blur disabled by resolved quality";
+constexpr const char* kBlurOffscreenUnavailableReason = "offscreen pass budget unavailable";
 
 [[nodiscard]] auto IsFiniteRect(DguiRect rect) noexcept -> bool {
     return std::isfinite(rect.min.x) && std::isfinite(rect.min.y) && std::isfinite(rect.max.x) &&
@@ -32,7 +35,103 @@ inline constexpr int kMaxCheapShadowLayers = 4;
     return static_cast<std::size_t>(role) < kDguiTextRoleCount;
 }
 
+[[nodiscard]] auto IsVisualTierValid(DguiVisualTier tier) noexcept -> bool {
+    switch (tier) {
+    case DguiVisualTier::Basic:
+    case DguiVisualTier::Refined:
+    case DguiVisualTier::Product:
+    case DguiVisualTier::Cinematic:
+        return true;
+    }
+    return false;
+}
+
 } // namespace
+
+auto DguiEffectsFrame::Begin(const DguiEffectsFrameDesc& desc) -> Result<void> {
+    if (!IsVisualTierValid(desc.quality.activeTier)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiEffectsFrame: active tier is out of range");
+    }
+    if (desc.maxOffscreenPasses < 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DguiEffectsFrame: maxOffscreenPasses must be non-negative");
+    }
+
+    quality_ = desc.quality;
+    blurRequest_ = DguiBlurRequest{};
+    blurReason_ = nullptr;
+    maxOffscreenPasses_ = desc.maxOffscreenPasses;
+    begun_ = true;
+    blurRequested_ = false;
+    blurAccepted_ = false;
+    return Result<void>::Ok();
+}
+
+auto DguiEffectsFrame::RequestBlur(const DguiBlurRequest& request)
+    -> Result<DguiBlurRequestResult> {
+    if (!begun_) {
+        return Result<DguiBlurRequestResult>::Err(ErrorCode::InvalidData,
+                                                  "DguiEffectsFrame: Begin must be called first");
+    }
+    auto valid = ValidateDguiBlurRequest(request);
+    if (valid.IsErr()) {
+        return Result<DguiBlurRequestResult>::Err(valid.GetError(),
+                                                  std::string(valid.GetMessage()));
+    }
+    if (blurRequested_) {
+        return Result<DguiBlurRequestResult>::Err(
+            ErrorCode::InvalidData, "DguiEffectsFrame: only one blur request is allowed per frame");
+    }
+
+    blurRequested_ = true;
+    if (!quality_.blur) {
+        blurReason_ = kBlurDisabledReason;
+        return Result<DguiBlurRequestResult>::Ok(DguiBlurRequestResult{
+            .accepted = false,
+            .offscreenPasses = 0,
+            .reason = blurReason_,
+        });
+    }
+    if (maxOffscreenPasses_ <= 0) {
+        blurReason_ = kBlurOffscreenUnavailableReason;
+        return Result<DguiBlurRequestResult>::Ok(DguiBlurRequestResult{
+            .accepted = false,
+            .offscreenPasses = 0,
+            .reason = blurReason_,
+        });
+    }
+
+    blurRequest_ = request;
+    blurReason_ = nullptr;
+    blurAccepted_ = true;
+    return Result<DguiBlurRequestResult>::Ok(DguiBlurRequestResult{
+        .accepted = true,
+        .offscreenPasses = 1,
+        .reason = nullptr,
+    });
+}
+
+auto DguiEffectsFrame::BlurRequest() const -> Result<DguiBlurRequest> {
+    if (!begun_) {
+        return Result<DguiBlurRequest>::Err(ErrorCode::InvalidData,
+                                            "DguiEffectsFrame: Begin must be called first");
+    }
+    if (!blurAccepted_) {
+        return Result<DguiBlurRequest>::Err(ErrorCode::InvalidData,
+                                            "DguiEffectsFrame: blur request is unavailable");
+    }
+    return Result<DguiBlurRequest>::Ok(blurRequest_);
+}
+
+auto DguiEffectsFrame::Stats() const noexcept -> DguiEffectsFrameStats {
+    return DguiEffectsFrameStats{
+        .blurRequested = blurRequested_,
+        .blurAccepted = blurAccepted_,
+        .offscreenPasses = blurAccepted_ ? 1 : 0,
+        .blurReason = blurReason_,
+    };
+}
 
 auto ValidateDguiCheapShadowDesc(const DguiCheapShadowDesc& desc) -> Result<void> {
     if (!IsFiniteRect(desc.screenRect) || !std::isfinite(desc.offset.x) ||

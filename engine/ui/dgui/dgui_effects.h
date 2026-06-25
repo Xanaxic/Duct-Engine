@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_visual_budget.h"
 
 namespace duct::dgui {
 
@@ -39,6 +40,42 @@ struct DguiBlurRequest {
     DguiRect screenRect{};
     float radius = 8.0F;
     float opacity = 0.35F;
+};
+
+struct DguiEffectsFrameDesc {
+    DguiResolvedQuality quality{};
+    int maxOffscreenPasses = 0;
+};
+
+struct DguiBlurRequestResult {
+    bool accepted = false;
+    int offscreenPasses = 0;
+    const char* reason = nullptr;
+};
+
+struct DguiEffectsFrameStats {
+    bool blurRequested = false;
+    bool blurAccepted = false;
+    int offscreenPasses = 0;
+    const char* blurReason = nullptr;
+};
+
+class DguiEffectsFrame final {
+  public:
+    [[nodiscard]] auto Begin(const DguiEffectsFrameDesc& desc) -> Result<void>;
+    [[nodiscard]] auto RequestBlur(const DguiBlurRequest& request)
+        -> Result<DguiBlurRequestResult>;
+    [[nodiscard]] auto BlurRequest() const -> Result<DguiBlurRequest>;
+    [[nodiscard]] auto Stats() const noexcept -> DguiEffectsFrameStats;
+
+  private:
+    DguiResolvedQuality quality_{};
+    DguiBlurRequest blurRequest_{};
+    const char* blurReason_ = nullptr;
+    int maxOffscreenPasses_ = 0;
+    bool begun_ = false;
+    bool blurRequested_ = false;
+    bool blurAccepted_ = false;
 };
 
 [[nodiscard]] auto ValidateDguiCheapShadowDesc(const DguiCheapShadowDesc& desc) -> Result<void>;

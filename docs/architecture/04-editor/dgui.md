@@ -28,7 +28,8 @@ Batch 4 已创建真实 `duct_dgui` target、public Duct-owned geometry types、
 已新增 visual budget、quality resolver、effects policy 基础和 blur request 数据模型。Batch 6
 已新增 draw primitives、cheap shadow 和 simple gradient drawing。Batch 7 已新增第一批 certified
 base widgets 与 virtual list helper。Batch 9 已接入 Product-tier texture shadow / noise overlay
-的真实 texture path；offscreen blur pass 和更完整产品控件仍属后续批次。
+的真实 texture path。Batch 10 已新增 Cinematic blur request gate 与 one-request-per-frame contract；
+真实 offscreen blur pass 和更完整产品控件仍属后续批次。
 
 ## 依赖
 
@@ -55,7 +56,8 @@ UI texture registry、RHI renderer 和 GPU-backed texture 生命周期；DGUI �
 - 不作为 runtime game UI 系统；`runtime-ui` 仍是独立 planned 模块。
 - 不提供 silent fallback：缺 theme、缺 icon、缺 font、缺 effect texture、invalid budget 或预算不足都
   必须显式返回 `Err` 或通过声明的 resolved quality / downgrade reason 暴露。
-- 不实现真实 blur/offscreen render pass，不收集或执行 blur pass，也不伪造 blur 视觉效果。
+- 不实现真实 blur/offscreen render pass，不执行 blur pass，也不伪造 blur 视觉效果。Batch 10 只收集
+  Cinematic blur request，并把请求是否被 resolved quality / offscreen pass budget 接受显式暴露。
 - 不加载或注册 texture shadow / noise GPU 资源；Batch 9 的 effect texture 生命周期仍由
   `duct_imgui_backend` 拥有，`duct_ui_runtime` 只暴露 borrowed catalog。DGUI 只在 Product/Cinematic
   quality 显式允许且对应 catalog texture 可用时绘制。
@@ -114,10 +116,14 @@ style/widgets/primitives。editor-specific gizmo / viewport adapter 仍由 `duct
    Batch 6 的 cheap shadow / gradient draw API 显式接收 resolved quality，quality disabled 时
    不绘制但返回 `Ok`；Batch 9 的 texture shadow / noise overlay 在 Product/Cinematic quality
    打开时读取 `UiEffectTextureCatalog` 并发出 `AddImageQuad` / `AddImage`；invalid input 和缺 effect
-   texture 仍返回 `Err`，不能局部 silent fallback。
+   texture 仍返回 `Err`，不能局部 silent fallback。Batch 10 的 `DguiEffectsFrame` 收集 Cinematic
+   blur request：Basic / Refined / Product quality 不接受 blur，Cinematic quality 仅在
+   `maxOffscreenPasses > 0` 时接受一条 request；重复 request 或 invalid request 返回 `Err`。
 7. `duct_imgui_backend` 结束帧并渲染 draw data；`CollectDguiFrameStats()` 在 `ImGui::Render()`
    后读取 current draw data，统计 cmd lists、draw commands、vertices、indices 和 texture
-   switches。Batch 4 的 `offscreenPasses` 固定为 0。
+   switches。当前没有真实 offscreen pass owner，因此 `CollectDguiFrameStats()` 的
+   `offscreenPasses` 仍来自外部/未来 integration；UI Lab 只展示 Batch 10 blur request gate 的
+   accepted request count，不把 request 伪装成已执行 render pass。
 
 所有 DGUI context 都是 per-frame borrowed facade，不延长 backend、runtime、theme、icon registry
 或 texture 的生命周期。
@@ -160,8 +166,12 @@ budget / effects request 类型。公共头文件不得暴露 Dear ImGui interna
 - `adaptiveQuality=true` 时，上一帧 draw commands、vertices、indices、texture switches 或 offscreen
   passes 超出预算会降一级 quality，并给出显式 `downgradeReason`；`adaptiveQuality=false` 时不因上一帧
   stats 超预算降级，但 invalid budget 仍按 invalid 处理。
-- `DguiBlurRequest` 与 `ValidateDguiBlurRequest()` 已落地，只验证 rect、radius 和 opacity 等输入合同；
-  当前没有真实 RequestBlur collection、没有 one-blur-per-frame 状态机，也没有 offscreen blur pass。
+- `DguiBlurRequest`、`ValidateDguiBlurRequest()`、`DguiEffectsFrame` 和
+  `DguiEffectsFrameStats` 已落地。`DguiEffectsFrame::Begin()` 接收 resolved quality 与
+  `maxOffscreenPasses`；`RequestBlur()` 先验证 request，随后强制每帧最多一次 blur request。Basic /
+  Refined / Product quality 返回可诊断 disabled result；Cinematic quality 且 offscreen budget 可用时接受
+  1 个 request；budget 不可用时返回可诊断 unavailable result；未 Begin、重复 request、invalid request
+  返回 `Err`。
 - `DrawSurface`、`DrawBorder`、`DrawVerticalAccent`、`DrawTextClipped`、`DrawIcon`、
   `DrawCheapShadow`、`DrawGradientSurface`、`DrawTextureShadow` 和 `DrawNoiseOverlay` 已落地。所有
   draw API 返回 `Result<void>`，验证
@@ -209,10 +219,10 @@ future offscreen/effect textures）时，必须通过 backend descriptor 显式�
 | `status: v0` 且 `cmake_targets: [duct_dgui]` | Batch 4 已落地可构建 target、context/style/layout/stats 和单测；后续 draw/effects/widgets 仍不能按已实现处理。 |
 | public headers 禁止 `ImRect` | `ImRect` 是 ImGui internal helper，不是 Duct 长期 public ABI。DGUI API 必须由 Duct-owned geometry 表达。 |
 | 纹理预算显式扩大，不 silent growth | DGUI 视觉质量需要更多 texture，但资源预算必须可诊断、可测试、可降级，不能隐藏在 backend 内部增长。 |
-| quality resolver 只产出策略，不伪造视觉能力 | Batch 5 只闭合 visual budget/effects policy contract；Batch 6/9 已分别为 cheap shadow/gradient 与 Product texture shadow/noise 提供真实 draw-list implementation；blur 仍必须由后续 offscreen owner 实现或显式降级。 |
+| quality resolver 只产出策略，不伪造视觉能力 | Batch 5 只闭合 visual budget/effects policy contract；Batch 6/9 已分别为 cheap shadow/gradient 与 Product texture shadow/noise 提供真实 draw-list implementation；Batch 10 只接受/拒绝 Cinematic blur request，真实 blur 仍必须由后续 offscreen owner 实现或显式降级。 |
 | effect texture ownership 留在 backend/runtime | Batch 9 的 noise/shadow atlas 由 `duct_imgui_backend` Initialize 阶段加载/register，`duct_ui_runtime` 暴露 catalog，DGUI 只消费 borrowed texture id/size 并绘制；没有 per-frame upload。 |
 | cheap effects 先落地低成本 draw-list 实现 | Batch 6 的 cheap shadow 用最多 4 层 `AddRectFilled`，simple gradient 用 `AddRectFilledMultiColor`；Batch 9 texture shadow/noise 使用 Product-tier atlas，不引入 rounded gradient fill、blur 或 offscreen pass owner。 |
-| blur request 先验证数据模型，不执行 pass | 当前还没有 offscreen render pass owner；因此只能落地 request 数据与输入验证，避免让调用方误以为 blur 已可见执行。 |
+| blur request 先做 gate，不执行 pass | 当前还没有 offscreen render pass owner；因此 Batch 10 只落地 request 数据、输入验证、resolved-quality/budget gate 和 one-request-per-frame contract，避免让调用方误以为 blur 已可见执行。 |
 | 第一批 widgets 组合 DGUI primitive 而非产品 workflow | Batch 7 的 Button、StatusBadge、DenseRow、Card、SidebarItem、SearchBox 只闭合视觉/交互 foundation；产品流程仍必须由上层 editor surfaces 拥有。 |
 | virtual list public API 隐藏 ImGui clipper | 产品层只看到 Duct-owned range contract；`ImGuiListClipper` 生命周期和调用顺序封装在 DGUI 实现中。 |
 | 产品面必须等 UI Lab 认证后消费 | DGUI 是 foundation，不是 Project Launcher / Content Browser 等产品 flow 的捷径入口。 |

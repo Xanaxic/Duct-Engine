@@ -65,6 +65,9 @@ void ApplyWindowPlacement(const UiLabAppState& state) {
 [[nodiscard]] auto BuildBudget(dgui::DguiVisualTier tier) noexcept -> dgui::DguiVisualBudget {
     dgui::DguiVisualBudget budget = dgui::kDguiFoundationGalleryBudget;
     budget.requestedTier = tier;
+    if (tier == dgui::DguiVisualTier::Cinematic) {
+        budget.maxOffscreenPasses = 1;
+    }
     return budget;
 }
 
@@ -394,10 +397,17 @@ void DrawTierSelector(UiLabAppState& state) {
 }
 
 void DrawEffects(UiLabAppState& state, const dgui::DguiContext& ctx,
-                 const dgui::DguiResolvedQuality& quality) {
+                 const dgui::DguiVisualBudget& budget, const dgui::DguiResolvedQuality& quality) {
     if (!ImGui::CollapsingHeader("Effects", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
+
+    dgui::DguiEffectsFrame effectsFrame;
+    const auto effectsBegin = effectsFrame.Begin(dgui::DguiEffectsFrameDesc{
+        .quality = quality,
+        .maxOffscreenPasses = budget.maxOffscreenPasses,
+    });
+    CaptureDguiDiagnostic(state, "Effects frame", effectsBegin);
 
     DrawTierSelector(state);
     ImGui::Text("Active tier: %s", TierName(quality.activeTier));
@@ -413,12 +423,30 @@ void DrawEffects(UiLabAppState& state, const dgui::DguiContext& ctx,
                 quality.noiseTexture
                     ? EffectTextureStatus(ctx, ui_runtime::UiTextureRole::NoiseAtlas)
                     : "disabled");
-    ImGui::Text("Blur: %s", quality.blur ? "requested; offscreen pass unavailable" : "disabled");
 
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     const ImVec2 size{ImGui::GetContentRegionAvail().x, 84.0F};
     ImGui::Dummy(size);
     const dgui::DguiRect rect = ToRect(pos, size);
+    const dgui::DguiBlurRequest blurRequest{
+        .screenRect = rect,
+        .radius = 8.0F,
+        .opacity = 0.35F,
+    };
+    const char* blurStatus = quality.blur ? "not requested" : "disabled";
+    if (effectsBegin.IsOk() && quality.blur) {
+        auto blurResult = effectsFrame.RequestBlur(blurRequest);
+        CaptureDguiDiagnostic(state, "Effects blur request", blurResult);
+        if (blurResult.IsOk()) {
+            const dgui::DguiBlurRequestResult request = blurResult.Unwrap();
+            blurStatus = request.accepted ? "request accepted; render pass unavailable"
+                                          : request.reason;
+        }
+    }
+    const dgui::DguiEffectsFrameStats effectsStats = effectsFrame.Stats();
+    ImGui::Text("Blur: %s", blurStatus != nullptr ? blurStatus : "unavailable");
+    ImGui::Text("Effect offscreen requests: %d", effectsStats.offscreenPasses);
+
     CaptureDguiDiagnostic(
         state, "Effects texture shadow",
         dgui::DrawTextureShadow(ctx, quality,
@@ -539,7 +567,7 @@ void DrawDguiFoundationWindow(UiLabAppState& state, const dgui::DguiContext* dgu
     DrawControls(state, *dgui);
     DrawBadges(state, *dgui);
     DrawRows(state, *dgui);
-    DrawEffects(state, *dgui, quality);
+    DrawEffects(state, *dgui, budget, quality);
     DrawPerformance(state, budget, quality);
 
     ImGui::End();

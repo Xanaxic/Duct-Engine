@@ -11,6 +11,18 @@ namespace {
     return duct::dgui::DguiFrameStats{};
 }
 
+[[nodiscard]] auto ValidBlurRequest() -> duct::dgui::DguiBlurRequest {
+    return duct::dgui::DguiBlurRequest{
+        .screenRect =
+            duct::dgui::DguiRect{
+                .min = duct::dgui::DguiVec2{.x = 0.0F, .y = 0.0F},
+                .max = duct::dgui::DguiVec2{.x = 100.0F, .y = 100.0F},
+            },
+        .radius = 8.0F,
+        .opacity = 0.35F,
+    };
+}
+
 } // namespace
 
 TEST(DguiVisualBudget, ResolvesBasicTier) {
@@ -167,15 +179,128 @@ TEST(DguiVisualBudget, BlurRequestRejectsInvalidInput) {
 }
 
 TEST(DguiVisualBudget, BlurRequestAcceptsValidInput) {
-    const auto result = duct::dgui::ValidateDguiBlurRequest(duct::dgui::DguiBlurRequest{
-        .screenRect =
-            duct::dgui::DguiRect{
-                .min = duct::dgui::DguiVec2{.x = 0.0F, .y = 0.0F},
-                .max = duct::dgui::DguiVec2{.x = 100.0F, .y = 100.0F},
-            },
-        .radius = 8.0F,
-        .opacity = 0.35F,
-    });
+    const auto result = duct::dgui::ValidateDguiBlurRequest(ValidBlurRequest());
 
     EXPECT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
+TEST(DguiVisualBudget, EffectsFrameRequiresBeginBeforeBlurRequest) {
+    duct::dgui::DguiEffectsFrame frame;
+
+    auto result = frame.RequestBlur(ValidBlurRequest());
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DguiVisualBudget, EffectsFrameRejectsInvalidBeginDesc) {
+    duct::dgui::DguiEffectsFrame frame;
+
+    auto result = frame.Begin(duct::dgui::DguiEffectsFrameDesc{
+        .quality = duct::dgui::ResolveDguiQuality(duct::dgui::kCinematicBudget, EmptyFrame()),
+        .maxOffscreenPasses = -1,
+    });
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DguiVisualBudget, EffectsFrameDoesNotHideInvalidBlurWhenQualityDisablesBlur) {
+    duct::dgui::DguiEffectsFrame frame;
+    ASSERT_TRUE(frame.Begin(duct::dgui::DguiEffectsFrameDesc{
+                                .quality = duct::dgui::ResolveDguiQuality(
+                                    duct::dgui::kEditorDefaultBudget, EmptyFrame()),
+                                .maxOffscreenPasses = 0,
+                            })
+                    .IsOk());
+
+    auto badRequest = ValidBlurRequest();
+    badRequest.opacity = 2.0F;
+    auto result = frame.RequestBlur(badRequest);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DguiVisualBudget, EffectsFrameDisablesBlurForBasicRefinedAndProductTiers) {
+    for (const duct::dgui::DguiVisualBudget budget :
+         {duct::dgui::DguiVisualBudget{.requestedTier = duct::dgui::DguiVisualTier::Basic},
+          duct::dgui::kEditorDefaultBudget, duct::dgui::kProductSurfaceBudget}) {
+        duct::dgui::DguiEffectsFrame frame;
+        ASSERT_TRUE(frame.Begin(duct::dgui::DguiEffectsFrameDesc{
+                                    .quality = duct::dgui::ResolveDguiQuality(budget, EmptyFrame()),
+                                    .maxOffscreenPasses = 1,
+                                })
+                        .IsOk());
+
+        auto result = frame.RequestBlur(ValidBlurRequest());
+
+        ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+        EXPECT_FALSE(result.Unwrap().accepted);
+        EXPECT_STREQ(result.Unwrap().reason, "blur disabled by resolved quality");
+        const duct::dgui::DguiEffectsFrameStats stats = frame.Stats();
+        EXPECT_TRUE(stats.blurRequested);
+        EXPECT_FALSE(stats.blurAccepted);
+        EXPECT_EQ(stats.offscreenPasses, 0);
+    }
+}
+
+TEST(DguiVisualBudget, EffectsFrameAcceptsSingleCinematicBlurRequestWhenBudgetAllows) {
+    duct::dgui::DguiEffectsFrame frame;
+    ASSERT_TRUE(frame.Begin(duct::dgui::DguiEffectsFrameDesc{
+                                .quality = duct::dgui::ResolveDguiQuality(
+                                    duct::dgui::kCinematicBudget, EmptyFrame()),
+                                .maxOffscreenPasses = 1,
+                            })
+                    .IsOk());
+
+    auto result = frame.RequestBlur(ValidBlurRequest());
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_TRUE(result.Unwrap().accepted);
+    EXPECT_EQ(result.Unwrap().offscreenPasses, 1);
+    EXPECT_EQ(result.Unwrap().reason, nullptr);
+
+    auto stored = frame.BlurRequest();
+    ASSERT_TRUE(stored.IsOk()) << stored.GetMessage();
+    EXPECT_FLOAT_EQ(stored.Unwrap().radius, 8.0F);
+    const duct::dgui::DguiEffectsFrameStats stats = frame.Stats();
+    EXPECT_TRUE(stats.blurRequested);
+    EXPECT_TRUE(stats.blurAccepted);
+    EXPECT_EQ(stats.offscreenPasses, 1);
+    EXPECT_EQ(stats.blurReason, nullptr);
+}
+
+TEST(DguiVisualBudget, EffectsFrameRejectsSecondBlurRequestInSameFrame) {
+    duct::dgui::DguiEffectsFrame frame;
+    ASSERT_TRUE(frame.Begin(duct::dgui::DguiEffectsFrameDesc{
+                                .quality = duct::dgui::ResolveDguiQuality(
+                                    duct::dgui::kCinematicBudget, EmptyFrame()),
+                                .maxOffscreenPasses = 1,
+                            })
+                    .IsOk());
+    ASSERT_TRUE(frame.RequestBlur(ValidBlurRequest()).IsOk());
+
+    auto second = frame.RequestBlur(ValidBlurRequest());
+
+    ASSERT_TRUE(second.IsErr());
+    EXPECT_EQ(second.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DguiVisualBudget, EffectsFrameReportsOffscreenBudgetUnavailable) {
+    duct::dgui::DguiEffectsFrame frame;
+    auto quality = duct::dgui::ResolveDguiQuality(duct::dgui::kCinematicBudget, EmptyFrame());
+    quality.blur = true;
+    ASSERT_TRUE(frame.Begin(duct::dgui::DguiEffectsFrameDesc{
+                                .quality = quality,
+                                .maxOffscreenPasses = 0,
+                            })
+                    .IsOk());
+
+    auto result = frame.RequestBlur(ValidBlurRequest());
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_FALSE(result.Unwrap().accepted);
+    EXPECT_STREQ(result.Unwrap().reason, "offscreen pass budget unavailable");
+    EXPECT_TRUE(frame.BlurRequest().IsErr());
 }
