@@ -48,12 +48,17 @@ struct Event;
 
 namespace duct::imgui_backend {
 
+struct ImGuiTextureBudgetDesc {
+    std::uint32_t maxTextures = ImGuiTextureRegistry::kMaxUiTexturesE7;
+};
+
 struct ImGuiBackendDesc {
     rhi::RHIDevice* device = nullptr;
     std::string shaderDir;                            // directory containing "imgui/*.spv"
     std::string iconAtlasPath;                        // optional PNG atlas for editor icons
     rhi::Format colorFormat = rhi::Format::Undefined; // target attachment format
     std::uint32_t framesInFlight = 0;                 // from FrameResourceContext.framesInFlight
+    ImGuiTextureBudgetDesc textureBudget{};
 };
 
 struct ImGuiIconAtlasInfo {

@@ -40,7 +40,7 @@ standards:
 | `ImGuiPlatformInput` | `platform::Event` → ImGui IO（鼠标/键盘/滚轮/文本/焦点）；高 DPI IME 坐标换算；OS cursor request 同步；capture flags |
 | `ImGuiFontAtlas` | `GetTexDataAsRGBA32` → RHI 纹理（staging buffer + `CopyBufferToTexture`） |
 | `ImGuiIconAtlas` | backend-private stb PNG decode → RGBA8 RHI 纹理；只服务 `/engine/ui/icons/duct_editor_icons.png` 这类 editor raster atlas |
-| `ImGuiTextureRegistry` | 稳定 `UiTextureId`（index+generation）→ per-frame-slot bind group；in-flight-safe resize；E7 固定预算 |
+| `ImGuiTextureRegistry` | 稳定 `UiTextureId`（index+generation）→ per-frame-slot bind group；in-flight-safe resize；由 `ImGuiBackendDesc::textureBudget.maxTextures` 提供的显式固定预算 |
 | `ImGuiRhiRenderer` | draw-data CPU 重打包 + 自写 RHI 渲染路径 + `DrawIndexed` |
 | `ImGuiBackend` | facade，组合以上模块，驱动 BeginFrame/EndFrame/Render，并在提供 icon atlas path 时公开稳定 atlas `UiTextureId` + pixel size |
 
@@ -71,12 +71,13 @@ standards:
   真实 GPU draw/descriptor 路径，不声明 pixel correctness。
 
 固定约束（E1 anti-shortcut gate）：
-- descriptor 默认预算保持 E7 行为：font + viewport + icon atlas，默认最多 3 个
-  `UiTextureId`（现有 `Initialize` 路径传 3）。缺预算返回 `DescriptorPoolExhausted`，
-  不静默扩容。DGUI Product / Cinematic 路径后续需要 noise atlas、shadow atlas、
-  thumbnail cache 或 effect textures 时，必须通过 backend 初始化描述显式请求更大的
-  UI texture budget；这不是 hidden dynamic growth，也不能通过普通帧 `WaitIdle()`、
-  per-frame descriptor reset 或假成功绕过预算。
+- `ImGuiBackendDesc::textureBudget.maxTextures` 是 backend UI texture registry 的唯一预算入口。
+  默认值保持 E7 行为：font + viewport + icon atlas，默认最多 3 个 `UiTextureId`。现有调用方
+  不设置该字段时行为不变；显式传 `0` 会由 registry 初始化校验返回 `Err`。
+- 预算是固定上限而不是增长策略。超出显式预算继续返回 `DescriptorPoolExhausted`，不静默扩容。
+  DGUI Product / Cinematic 路径后续需要 noise atlas、shadow atlas、thumbnail cache 或 effect
+  textures 时，必须通过 backend 初始化描述显式请求更大的 UI texture budget；这不是 hidden
+  dynamic growth，也不能通过普通帧 `WaitIdle()`、per-frame descriptor reset 或假成功绕过预算。
 - icon atlas path 可为空以支持 backend-only/non-icon 单测；editor/lab 产品集成必须传入
   `/engine/ui/icons/duct_editor_icons.png` 经 VFS 解析后的真实路径，并把 `GetIconAtlasInfo()`
   结果传给 `duct_ui_runtime`。

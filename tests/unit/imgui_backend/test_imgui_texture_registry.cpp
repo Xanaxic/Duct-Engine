@@ -199,10 +199,10 @@ TEST(ImGuiTextureRegistry, RejectsInvalidHandlesOnRegister) {
     EXPECT_TRUE(registry.Register(duct::rhi::TextureHandle{}, duct::rhi::SamplerHandle{}).IsErr());
 }
 
-TEST(ImGuiTextureRegistry, EnforcesE7FixedBudget) {
+TEST(ImGuiTextureRegistry, DefaultE7BudgetRejectsFourthTexture) {
     MockDevice device;
     ImGuiTextureRegistry registry;
-    // E7 budget: font + viewport + icon atlas == 3 live textures.
+    // Default backend budget remains E7: font + viewport + icon atlas == 3 live textures.
     ASSERT_TRUE(
         registry.Initialize(device, /*framesInFlight=*/2, ImGuiTextureRegistry::kMaxUiTexturesE7)
             .IsOk());
@@ -219,6 +219,28 @@ TEST(ImGuiTextureRegistry, EnforcesE7FixedBudget) {
     auto fourth = registry.Register(d.texture, d.sampler);
     ASSERT_TRUE(fourth.IsErr());
     EXPECT_EQ(fourth.GetError(), duct::ErrorCode::DescriptorPoolExhausted);
+}
+
+TEST(ImGuiTextureRegistry, CustomBudgetAllowsConfiguredTextureCountOnly) {
+    MockDevice device;
+    ImGuiTextureRegistry registry;
+    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/5).IsOk());
+
+    auto a = MakeTexPair(device);
+    auto b = MakeTexPair(device);
+    auto c = MakeTexPair(device);
+    auto d = MakeTexPair(device);
+    auto e = MakeTexPair(device);
+    auto f = MakeTexPair(device);
+    ASSERT_TRUE(registry.Register(a.texture, a.sampler).IsOk()); // 1: font
+    ASSERT_TRUE(registry.Register(b.texture, b.sampler).IsOk()); // 2: viewport
+    ASSERT_TRUE(registry.Register(c.texture, c.sampler).IsOk()); // 3: icon atlas
+    ASSERT_TRUE(registry.Register(d.texture, d.sampler).IsOk()); // 4: extra DGUI texture
+    ASSERT_TRUE(registry.Register(e.texture, e.sampler).IsOk()); // 5: extra DGUI texture
+
+    auto sixth = registry.Register(f.texture, f.sampler);
+    ASSERT_TRUE(sixth.IsErr());
+    EXPECT_EQ(sixth.GetError(), duct::ErrorCode::DescriptorPoolExhausted);
 }
 
 TEST(ImGuiTextureRegistry, ZeroMaxTexturesRejected) {

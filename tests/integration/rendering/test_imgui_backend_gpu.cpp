@@ -1,9 +1,11 @@
 // Integration GPU smoke: ImGuiBackend real Vulkan window/device/swapchain path.
 //
-// Scope: initialize the public ImGuiBackend facade, register one extra generated
-// UI texture within the fixed E1 descriptor budget, update that same UiTextureId
-// for the current frame slot, draw a simple ImGui frame, and submit/present.
-// This is a no-crash / Result-Ok smoke only; it does not assert pixel output.
+// Scope: initialize the public ImGuiBackend facade with the default E7 descriptor
+// budget (3: font + viewport + icon atlas), register one extra generated UI
+// texture without an icon atlas path (font + extra = 2), update that same
+// UiTextureId for the current frame slot, draw a simple ImGui frame, and
+// submit/present.  This is a no-crash / Result-Ok smoke only; it does not assert
+// pixel output or require a larger custom texture budget.
 
 #include "engine/core/error/result.h"
 #include "engine/core/log/log.h"

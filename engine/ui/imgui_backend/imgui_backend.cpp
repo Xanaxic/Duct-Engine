@@ -49,9 +49,11 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     }
 
     // 3. Texture registry (bind group layout + per-frame bind groups).
-    //    E7 budget is fixed at font atlas + viewport texture + icon atlas.
-    auto registryResult = registry_.Initialize(*desc.device, desc.framesInFlight,
-                                               ImGuiTextureRegistry::kMaxUiTexturesE7);
+    //    The default descriptor keeps the E7 budget of font + viewport + icon atlas;
+    //    callers that need DGUI effect/thumbnail textures must request a larger
+    //    explicit fixed budget.  The registry validates zero and overflow.
+    auto registryResult =
+        registry_.Initialize(*desc.device, desc.framesInFlight, desc.textureBudget.maxTextures);
     if (registryResult.IsErr()) {
         input_.Shutdown();
         context_.Destroy();

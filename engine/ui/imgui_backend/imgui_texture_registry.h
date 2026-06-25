@@ -13,10 +13,11 @@
 //     an in-flight command list are never updated or freed in place.  Other slots
 //     are refreshed lazily the next time they become current.
 //   - v0 descriptor budget is fixed and enforced: the registry is created with a
-//     hard `maxTextures` ceiling (E7 = 3: font + viewport + icon atlas), so at most
-//     `framesInFlight * maxTextures` bind groups ever exist.  Register()
-//     returns DescriptorPoolExhausted past the ceiling rather than silently
-//     growing the pool.  E3/E4 raise the ceiling explicitly.
+//     hard `maxTextures` ceiling (default E7 = 3: font + viewport + icon atlas),
+//     so at most `framesInFlight * maxTextures` bind groups ever exist.
+//     Register() returns DescriptorPoolExhausted past the ceiling rather than
+//     silently growing the pool.  Callers raise the ceiling explicitly through
+//     ImGuiBackendDesc::textureBudget before initialization.
 //
 // All fallible operations return Result<T>; there is no silent fallback.
 
@@ -72,9 +73,10 @@ class ImGuiTextureRegistry {
     // Initialise against a device.  `framesInFlight` fixes how many descriptor
     // sets each registered texture owns; it must match the RHI
     // FrameResourceContext.framesInFlight and be >= 1.  `maxTextures` is the hard
-    // budget ceiling on simultaneously-live UiTextureIds (E7 passes 3: font +
-    // viewport + icon atlas).  A single shared bind group layout (one combined image+sampler
-    // binding) is created here; the global descriptor pool must accommodate
+    // budget ceiling on simultaneously-live UiTextureIds.  The default backend
+    // descriptor passes the E7 budget of 3: font + viewport + icon atlas.  A
+    // single shared bind group layout (one combined image+sampler binding) is
+    // created here; the global descriptor pool must accommodate
     // `framesInFlight * maxTextures` sets.
     [[nodiscard]] auto Initialize(rhi::RHIDevice& device, std::uint32_t framesInFlight,
                                   std::uint32_t maxTextures) -> Result<void>;
