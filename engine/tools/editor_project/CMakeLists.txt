@@ -1,4 +1,6 @@
 add_library(duct_editor_project STATIC
+    project_index.h
+    project_index.cpp
     project_template.h
     project_template.cpp
 )
@@ -20,6 +22,8 @@ duct_set_target_warnings(duct_editor_project)
 duct_target_precompiled_headers(duct_editor_project)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    project_index.h
+    project_index.cpp
     project_template.h
     project_template.cpp
 )

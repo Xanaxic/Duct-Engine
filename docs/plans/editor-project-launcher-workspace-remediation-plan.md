@@ -352,6 +352,9 @@ Launcher 与 Workspace 两处的窗口装饰。下图是客户区内的 Launcher
 
 位置建议: `engine/tools/editor_project/project_index.{h,cpp}`。
 
+B2a 状态: 已实现 `EditorProjectIndex` / `EditorProjectIndexEntry` 数据模型、atomic
+save/load、upsert/remove/mark-missing 基础 API。Launcher UI actions 仍未接线。
+
 理由:
 
 - 它是 editor tooling/project tooling 数据, 不是 runtime scene 数据。
@@ -821,7 +824,7 @@ Workspace(A1/A2):
 
 工作:
 
-1. 新增 `ProjectIndex` 数据模型和 atomic IO。
+1. 新增 `ProjectIndex` 数据模型和 atomic IO。B2a 已完成。
 2. 实现 Create/Open/Import/Scan/Remove/Reveal。
 3. Create 调用现有 `CreateProjectFromTemplate()`。
 4. Open/Import 调用 `config::LoadProject()`。

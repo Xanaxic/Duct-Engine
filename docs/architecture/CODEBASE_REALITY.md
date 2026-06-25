@@ -131,7 +131,7 @@ L0 平台
 | **editor-panels** | 🔵 | ~520 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错；Console 以 `PlannedStubPanel` 稳定占位接入默认 workspace | 无 Asset Browser、Play Mode |
 | **editor-tools** | 🔵 | ~460 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
 | **editor-widgets** | 🔵 | ~350 | `unit/editor_tools`（compile-boundary + matrix adapter） | EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角 |
-| **editor-project** | 🔵 | ~380 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生 | 模板服务，非 runtime document；CreateProjectFromTemplate→load round-trip 测试绿 |
+| **editor-project** | 🔵 | ~770 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/mark-missing，缺失 index 返回空、损坏格式返回 Err | 模板服务 + B2a ProjectIndex 数据/IO 基础，非 runtime document；Launcher Create/Open/Import/Scan/Remove/Reveal UI actions 尚未接线 |
 
 **工具与入口（非 engine/LOC 表）**：
 
@@ -152,7 +152,8 @@ L0 平台
   Project Launcher 当前是独立 `ProjectLauncherRenderPath` 骨架：使用 CMake 注入的 launcher 专用 engine
   config 绝对路径创建较小且 resizable 的 OS 窗口，并在 `Application::Create` 前显式预检 config 文件存在；
   显示 recent-projects 空状态和 startup error，不创建 ScenePreviewRenderPath/EditorHost，也不回退到 workspace；
-  ProjectIndex 与 Create/Open/Import/Scan/Remove/Reveal 操作尚未实现。当前 launcher skeleton 仍在 app render
+  ProjectIndex 数据模型与 atomic IO 已在 `duct_editor_project` 工具层实现，但 launcher 尚未接线；
+  Create/Open/Import/Scan/Remove/Reveal 操作尚未实现。当前 launcher skeleton 仍在 app render
   path 内直接调用 Dear ImGui immediate API，后续应抽出 editor UI adapter/widgets。
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。

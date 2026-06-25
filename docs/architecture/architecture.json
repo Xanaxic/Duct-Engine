@@ -1348,7 +1348,7 @@
         "layer-discipline": "implements",
         "result-error-handling": "implements",
         "stable-guid-identity": "implements",
-        "versioned-persistent-format": "n/a",
+        "versioned-persistent-format": "implements",
         "components-pure-data": "n/a"
       }
     },

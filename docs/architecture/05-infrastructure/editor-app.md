@@ -75,7 +75,8 @@ Project Launcher 当前是独立 `ProjectLauncherRenderPath` 骨架：使用 nat
 （不改变 workspace 默认窗口尺寸）；`RunProjectLauncher` 在进入 `Application::Create` 前显式预检
 该 config 文件存在，避免 `LoadEngineConfig` 缺文件默认化。Launcher 显示 recent-projects 空状态和
 startup error，不创建 ScenePreviewRenderPath/EditorHost，也不回退到 workspace。
-ProjectIndex 与 Create/Open/Import/Scan/Remove/Reveal 操作仍在后续批次。
+ProjectIndex 数据模型与 atomic IO 已在 `duct_editor_project` 工具层提供；Project Launcher
+尚未接线该 index，Create/Open/Import/Scan/Remove/Reveal UI actions 仍在后续批次。
 技术债：当前 launcher skeleton 在 app 层 render path 内直接调用 Dear ImGui immediate API；后续应抽出
 editor UI adapter/widgets，避免 Project Launcher 上层长期直接依赖 ImGui 调用。
 无 file picker、Open/SaveAs、多场景 tab。
