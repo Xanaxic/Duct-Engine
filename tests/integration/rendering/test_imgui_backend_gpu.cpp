@@ -1,0 +1,354 @@
+// Integration GPU smoke: ImGuiBackend real Vulkan window/device/swapchain path.
+//
+// Scope: initialize the public ImGuiBackend facade, register one extra generated
+// UI texture within the fixed E1 descriptor budget, update that same UiTextureId
+// for the current frame slot, draw a simple ImGui frame, and submit/present.
+// This is a no-crash / Result-Ok smoke only; it does not assert pixel output.
+
+#include "engine/core/error/result.h"
+#include "engine/core/log/log.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/gpu_bridge/gpu_resource_bridge.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/rhi/rhi_swapchain.h"
+#include "engine/ui/imgui_backend/imgui_backend.h"
+
+#include "tests/shared/rendering/gpu_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <imgui.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <span>
+#include <string>
+#include <string_view>
+
+#ifndef DUCT_SHADER_DIR
+#define DUCT_SHADER_DIR "../../../../shaders"
+#endif
+
+namespace {
+
+template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
+    std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
+                step.data(), static_cast<unsigned>(result.GetError()),
+                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+}
+
+void PrintResultError(std::string_view step, const duct::Result<void>& result) {
+    std::printf("[FAIL] %.*s: ErrorCode=%u message=%.*s\n", static_cast<int>(step.size()),
+                step.data(), static_cast<unsigned>(result.GetError()),
+                static_cast<int>(result.GetMessage().size()), result.GetMessage().data());
+}
+
+struct UploadedTexture {
+    duct::rhi::TextureHandle texture{};
+    duct::rhi::SamplerHandle sampler{};
+};
+
+void DestroyUploadedTexture(duct::rhi::RHIDevice& device, UploadedTexture& uploaded) {
+    if (uploaded.sampler.IsValid()) {
+        device.DestroySampler(uploaded.sampler);
+        uploaded.sampler.Reset();
+    }
+    if (uploaded.texture.IsValid()) {
+        device.DestroyTexture(uploaded.texture);
+        uploaded.texture.Reset();
+    }
+}
+
+struct LogScope {
+    ~LogScope() {
+        if (active) {
+            (void)duct::log::Shutdown();
+        }
+    }
+
+    bool active = false;
+};
+
+struct UploadedTextureOwner {
+    explicit UploadedTextureOwner(duct::rhi::RHIDevice& owner) : device(&owner) {}
+
+    ~UploadedTextureOwner() {
+        if (device != nullptr) {
+            DestroyUploadedTexture(*device, uploaded);
+        }
+    }
+
+    UploadedTextureOwner(const UploadedTextureOwner&) = delete;
+    auto operator=(const UploadedTextureOwner&) -> UploadedTextureOwner& = delete;
+
+    duct::rhi::RHIDevice* device = nullptr;
+    UploadedTexture uploaded{};
+};
+
+auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge,
+                           const char* debugName, std::span<const std::byte> pixels)
+    -> duct::Result<UploadedTexture> {
+    constexpr std::uint32_t kWidth = 2;
+    constexpr std::uint32_t kHeight = 2;
+
+    duct::rhi::TextureDesc textureDesc{};
+    textureDesc.width = kWidth;
+    textureDesc.height = kHeight;
+    textureDesc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    textureDesc.dimension = duct::rhi::TextureDimension::Texture2D;
+    textureDesc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
+    textureDesc.debugName = debugName;
+
+    auto textureResult = device.CreateTexture(textureDesc);
+    if (textureResult.IsErr()) {
+        return duct::Result<UploadedTexture>::Err(textureResult.GetError(),
+                                                  std::string(textureResult.GetMessage()));
+    }
+    const duct::rhi::TextureHandle texture = textureResult.Unwrap();
+
+    duct::gpu::TextureUploadRequest upload{};
+    upload.dst = texture;
+    upload.width = kWidth;
+    upload.height = kHeight;
+    upload.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    upload.data = pixels;
+    auto uploadResult = bridge.UploadTexture2D(upload);
+    if (uploadResult.IsErr()) {
+        device.DestroyTexture(texture);
+        return duct::Result<UploadedTexture>::Err(uploadResult.GetError(),
+                                                  std::string(uploadResult.GetMessage()));
+    }
+
+    duct::rhi::SamplerDesc samplerDesc{};
+    samplerDesc.minFilter = duct::rhi::FilterMode::Nearest;
+    samplerDesc.magFilter = duct::rhi::FilterMode::Nearest;
+    samplerDesc.mipFilter = duct::rhi::FilterMode::Nearest;
+    samplerDesc.addressU = duct::rhi::AddressMode::ClampToEdge;
+    samplerDesc.addressV = duct::rhi::AddressMode::ClampToEdge;
+    samplerDesc.addressW = duct::rhi::AddressMode::ClampToEdge;
+    samplerDesc.debugName = "ImguiGpuSmokeSampler";
+
+    auto samplerResult = device.CreateSampler(samplerDesc);
+    if (samplerResult.IsErr()) {
+        device.DestroyTexture(texture);
+        return duct::Result<UploadedTexture>::Err(samplerResult.GetError(),
+                                                  std::string(samplerResult.GetMessage()));
+    }
+
+    return duct::Result<UploadedTexture>::Ok(UploadedTexture{texture, samplerResult.Unwrap()});
+}
+
+} // namespace
+
+TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
+    duct::tests::rendering::InstallGpuTestCrashHandler();
+    std::printf("[INFO] test_imgui_backend_gpu starting.\n");
+
+    LogScope logScope;
+    auto logInit = duct::log::Init();
+    ASSERT_TRUE(logInit.IsOk()) << logInit.GetMessage();
+    logScope.active = true;
+    duct::log::SetLevel(duct::log::Level::Info);
+
+    duct::tests::rendering::GpuWindowTestContextDesc contextDesc{};
+    contextDesc.appName = "Duct Test - ImGui Backend GPU";
+    contextDesc.probeAppName = "Duct Test - ImGui Backend GPU Probe";
+    contextDesc.windowTitle = "ImGui Backend GPU Test";
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(contextDesc);
+    if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        std::printf("[SKIP] %s: %s\n", setup.step, setup.message.c_str());
+        GTEST_SKIP() << setup.step << ": " << setup.message;
+    }
+    if (setup.status != duct::tests::rendering::GpuWindowSetupStatus::Ready) {
+        FAIL() << setup.step << ": " << setup.message;
+    }
+
+    auto& device = *setup.context.device;
+    auto& window = *setup.context.window;
+    auto& bridge = *setup.context.bridge;
+
+    auto swapchainResult = device.GetSwapchain();
+    ASSERT_TRUE(swapchainResult.IsOk()) << swapchainResult.GetMessage();
+    const auto& swapchain = swapchainResult.Unwrap().get();
+    const duct::rhi::Format swapchainFormat = swapchain.GetFormat();
+    const std::uint32_t frameWidth = swapchain.GetWidth();
+    const std::uint32_t frameHeight = swapchain.GetHeight();
+
+    auto probeBegin = device.BeginFrame();
+    if (probeBegin.IsErr()) {
+        PrintResultError("BeginFrame probe", probeBegin);
+        GTEST_SKIP() << "BeginFrame failed during frame-context probe.";
+    }
+    auto probeFrameContext = device.GetFrameResourceContext();
+    if (probeFrameContext.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("GetFrameResourceContext probe", probeFrameContext);
+        FAIL() << "GetFrameResourceContext failed during probe.";
+    }
+    const std::uint32_t framesInFlight = probeFrameContext.Unwrap().framesInFlight;
+    device.AbortFrame();
+    ASSERT_GT(framesInFlight, 0u);
+
+    UploadedTextureOwner textureA{device};
+    UploadedTextureOwner textureB{device};
+    duct::imgui_backend::ImGuiBackend backend;
+    duct::imgui_backend::ImGuiBackendDesc backendDesc{};
+    backendDesc.device = &device;
+    backendDesc.shaderDir = DUCT_SHADER_DIR;
+    backendDesc.colorFormat = swapchainFormat;
+    backendDesc.framesInFlight = framesInFlight;
+    auto backendInit = backend.Initialize(backendDesc);
+    ASSERT_TRUE(backendInit.IsOk()) << backendInit.GetMessage();
+
+    constexpr std::array<std::byte, 16> kTextureA{
+        std::byte{255}, std::byte{0},   std::byte{0},   std::byte{255},
+        std::byte{0},   std::byte{255}, std::byte{0},   std::byte{255},
+        std::byte{0},   std::byte{0},   std::byte{255}, std::byte{255},
+        std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255},
+    };
+    constexpr std::array<std::byte, 16> kTextureB{
+        std::byte{255}, std::byte{255}, std::byte{0},   std::byte{255},
+        std::byte{0},   std::byte{255}, std::byte{255}, std::byte{255},
+        std::byte{255}, std::byte{0},   std::byte{255}, std::byte{255},
+        std::byte{32},  std::byte{32},  std::byte{32},  std::byte{255},
+    };
+
+    auto textureAResult = CreateUploadedTexture(device, bridge, "ImguiGpuSmokeTextureA", kTextureA);
+    if (textureAResult.IsErr()) {
+        FAIL() << textureAResult.GetMessage();
+    }
+    textureA.uploaded = textureAResult.Unwrap();
+
+    auto textureBResult = CreateUploadedTexture(device, bridge, "ImguiGpuSmokeTextureB", kTextureB);
+    if (textureBResult.IsErr()) {
+        FAIL() << textureBResult.GetMessage();
+    }
+    textureB.uploaded = textureBResult.Unwrap();
+
+    auto uiTextureResult =
+        backend.RegisterTexture(textureA.uploaded.texture, textureA.uploaded.sampler);
+    if (uiTextureResult.IsErr()) {
+        FAIL() << uiTextureResult.GetMessage();
+    }
+    const duct::imgui_backend::UiTextureId uiTexture = uiTextureResult.Unwrap();
+
+    auto beginFrame = device.BeginFrame();
+    if (beginFrame.IsErr()) {
+        PrintResultError("BeginFrame", beginFrame);
+        GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
+    }
+
+    auto frameContext = device.GetFrameResourceContext();
+    if (frameContext.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("GetFrameResourceContext", frameContext);
+        FAIL() << "GetFrameResourceContext failed.";
+    }
+    if (frameContext.Unwrap().framesInFlight != framesInFlight) {
+        device.AbortFrame();
+        FAIL() << "Frame resource context changed framesInFlight.";
+    }
+    const std::uint32_t frameSlot = frameContext.Unwrap().frameSlot;
+
+    auto updateTexture = backend.UpdateTexture(uiTexture, textureB.uploaded.texture,
+                                               textureB.uploaded.sampler, frameSlot);
+    if (updateTexture.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("ImGuiBackend::UpdateTexture", updateTexture);
+        FAIL() << "ImGui texture update failed.";
+    }
+
+    auto imguiBegin = backend.BeginFrame(window, 1.0F / 60.0F);
+    if (imguiBegin.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("ImGuiBackend::BeginFrame", imguiBegin);
+        FAIL() << "ImGui backend BeginFrame failed.";
+    }
+
+    ImGui::SetNextWindowPos(ImVec2(24.0F, 24.0F), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(260.0F, 150.0F), ImGuiCond_Always);
+    ImGui::Begin("GPU Smoke", nullptr,
+                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::TextUnformatted("ImGui backend GPU smoke");
+    ImGui::Image(static_cast<ImTextureID>(uiTexture.Pack()), ImVec2(32.0F, 32.0F));
+    ImGui::End();
+
+    auto imguiEnd = backend.EndFrame(window);
+    if (imguiEnd.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("ImGuiBackend::EndFrame", imguiEnd);
+        FAIL() << "ImGui backend EndFrame failed.";
+    }
+
+    auto cmdListResult = device.BeginCommandList();
+    if (cmdListResult.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("BeginCommandList", cmdListResult);
+        FAIL() << "BeginCommandList failed.";
+    }
+    auto* cmdList = cmdListResult.Unwrap();
+    auto commandBegin = cmdList->Begin();
+    if (commandBegin.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("RHICommandList::Begin", commandBegin);
+        FAIL() << "Command list begin failed.";
+    }
+
+    duct::frame_graph::FrameGraph graph;
+    auto passResult = graph.GetBuilder().BeginPass(
+        "imgui_backend_gpu_smoke", duct::frame_graph::PassType::Graphics,
+        [&](duct::frame_graph::ExecuteContext& ctx) -> duct::Result<void> {
+            duct::rhi::RenderingInfo renderingInfo{};
+            renderingInfo.colorAttachment.format = swapchainFormat;
+            renderingInfo.colorAttachment.clearColor = {0.02F, 0.02F, 0.025F, 1.0F};
+            renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
+            renderingInfo.renderWidth = frameWidth;
+            renderingInfo.renderHeight = frameHeight;
+
+            auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
+            if (renderBegin.IsErr()) {
+                return renderBegin;
+            }
+            auto renderResult = backend.Render(ctx.commandList, frameSlot);
+            auto renderEnd = ctx.commandList.EndRendering();
+            if (renderResult.IsErr()) {
+                return renderResult;
+            }
+            return renderEnd;
+        });
+    if (passResult.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("FrameGraph::BeginPass", passResult);
+        FAIL() << "FrameGraph BeginPass failed.";
+    }
+    auto compile = graph.Compile();
+    if (compile.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("FrameGraph::Compile", compile);
+        FAIL() << "FrameGraph compile failed.";
+    }
+    auto execute = graph.Execute(device, *cmdList);
+    if (execute.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("FrameGraph::Execute", execute);
+        FAIL() << "FrameGraph execute failed.";
+    }
+    auto commandEnd = cmdList->End();
+    if (commandEnd.IsErr()) {
+        device.AbortFrame();
+        PrintResultError("RHICommandList::End", commandEnd);
+        FAIL() << "Command list end failed.";
+    }
+    auto submit = device.SubmitAndPresent(*cmdList);
+    if (submit.IsErr()) {
+        PrintResultError("SubmitAndPresent", submit);
+        FAIL() << "SubmitAndPresent failed.";
+    }
+
+    device.WaitIdle();
+
+    std::printf("[OK] ImGui backend GPU smoke rendered one frame with a registered texture.\n");
+}

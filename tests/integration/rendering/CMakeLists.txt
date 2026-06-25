@@ -128,6 +128,27 @@ target_compile_definitions(duct_test_editor_grid_overlay_gpu PRIVATE
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
 )
 
+duct_add_gtest(duct_test_imgui_backend_gpu
+    SOURCES test_imgui_backend_gpu.cpp
+    LIBS
+    duct_core
+    duct_platform
+    SDL3::SDL3
+    duct_rhi
+    duct_rhi_dispatch
+    duct_frame_graph
+    duct_gpu_bridge
+    duct_imgui_backend
+    duct_test_shared
+    LABELS "integration;vulkan;gpu;window;editor;imgui"
+    PROPERTIES
+    DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
+
+target_compile_definitions(duct_test_imgui_backend_gpu PRIVATE
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+)
+
 duct_add_gtest(duct_test_gpu_mesh_upload_integration
     SOURCES test_gpu_mesh_upload.cpp
     LIBS
