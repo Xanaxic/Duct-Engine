@@ -45,6 +45,8 @@ void DrawDiagnosticsWindow(UiLabAppState& state, const ui_runtime::UiDrawContext
 
     bool hasMessages = false;
     DrawDiagnosticRow("Runtime", state.diagnostics.runtime, hasMessages);
+    DrawDiagnosticRow("DGUI", state.diagnostics.dgui, hasMessages);
+    DrawDiagnosticRow("DGUI Stats", state.diagnostics.dguiFrameStats, hasMessages);
     DrawDiagnosticRow("Icons", state.diagnostics.icon, hasMessages);
     DrawDiagnosticRow("Buttons", state.diagnostics.button, hasMessages);
     DrawDiagnosticRow("Toolbar", state.diagnostics.toolbar, hasMessages);

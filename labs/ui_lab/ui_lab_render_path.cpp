@@ -11,11 +11,15 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
+#include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_frame_stats.h"
+#include "engine/ui/dgui/dgui_visual_budget.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 #include "labs/ui_lab/ui_lab_app_state.h"
 #include "labs/ui_lab/windows/button_gallery_window.h"
+#include "labs/ui_lab/windows/dgui_foundation_window.h"
 #include "labs/ui_lab/windows/diagnostics_window.h"
 #include "labs/ui_lab/windows/icon_gallery_window.h"
 #include "labs/ui_lab/windows/theme_gallery_window.h"
@@ -37,6 +41,8 @@ namespace duct::ui_lab {
 namespace {
 
 constexpr log::Category kLogCategory{"UiLab"};
+constexpr std::uint32_t kDguiFoundationMaxUiTextures =
+    static_cast<std::uint32_t>(dgui::kDguiFoundationGalleryBudget.maxUiTextures);
 
 [[nodiscard]] auto ValidateUiLabContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr) {
@@ -179,6 +185,7 @@ struct UiLabRenderPath::Impl {
         imgui_backend::ImGuiBackendDesc desc;
         desc.device = engine.rhiDevice;
         desc.shaderDir = shaderDir;
+        desc.textureBudget.maxTextures = kDguiFoundationMaxUiTextures;
         if (engine.vfs == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData, "UiLab requires VFS for UI assets");
         }
@@ -224,6 +231,7 @@ struct UiLabRenderPath::Impl {
             .iconManifest = ui_runtime::GeneratedEditorIconManifest(),
             .dpiScale = dpiScale.Unwrap(),
         };
+        runtimeDesc.texturePolicy.maxTextures = kDguiFoundationMaxUiTextures;
         auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
         if (runtimeResult.IsErr()) {
             imgui.Shutdown();
@@ -291,7 +299,17 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     const bool layoutResetWasPending = impl_->state.resetWindowLayout;
 
     impl_->state.diagnostics.runtime.clear();
+    impl_->state.diagnostics.dgui.clear();
+    auto dguiContext = dgui::BeginDguiFrame(ui);
+    const dgui::DguiContext* dgui = nullptr;
+    if (dguiContext.IsOk()) {
+        dgui = &dguiContext.Unwrap();
+    } else {
+        impl_->state.diagnostics.dgui = "DGUI frame: " + std::string(dguiContext.GetMessage());
+    }
+
     DrawUiLabControlWindow(impl_->state);
+    DrawDguiFoundationWindow(impl_->state, dgui);
     DrawIconGalleryWindow(impl_->state, ui);
     DrawButtonGalleryWindow(impl_->state, ui);
     DrawToolbarGalleryWindow(impl_->state, ui);
@@ -301,7 +319,21 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         impl_->state.resetWindowLayout = false;
     }
 
-    return frame.End();
+    auto endResult = frame.End();
+    if (endResult.IsErr()) {
+        return endResult;
+    }
+
+    auto stats = dgui::CollectDguiFrameStats();
+    if (stats.IsOk()) {
+        impl_->state.previousDguiFrameStats = stats.Unwrap();
+        impl_->state.diagnostics.dguiFrameStats.clear();
+    } else {
+        impl_->state.diagnostics.dguiFrameStats =
+            "DGUI frame stats: " + std::string(stats.GetMessage());
+    }
+
+    return Result<void>::Ok();
 }
 
 auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {

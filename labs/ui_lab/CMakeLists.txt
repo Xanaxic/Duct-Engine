@@ -8,6 +8,8 @@ add_executable(ui_lab
     windows/ui_lab_control_window.cpp
     windows/diagnostics_window.h
     windows/diagnostics_window.cpp
+    windows/dgui_foundation_window.h
+    windows/dgui_foundation_window.cpp
     windows/theme_gallery_window.h
     windows/theme_gallery_window.cpp
     windows/button_gallery_window.h
@@ -30,6 +32,7 @@ target_link_libraries(ui_lab
             duct_imgui_backend
             duct_imgui_theme
             duct_ui_runtime
+            duct_dgui
             duct_editor_widgets
 )
 
@@ -46,6 +49,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     windows/ui_lab_control_window.cpp
     windows/diagnostics_window.h
     windows/diagnostics_window.cpp
+    windows/dgui_foundation_window.h
+    windows/dgui_foundation_window.cpp
     windows/theme_gallery_window.h
     windows/theme_gallery_window.cpp
     windows/button_gallery_window.h

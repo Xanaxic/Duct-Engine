@@ -12,7 +12,9 @@ future work unless `CODEBASE_REALITY.md` says they already exist.
 
 - `labs/ui_lab/` exists and is opt-in through `DUCT_BUILD_LABS=ON`.
 - `ui_lab` is a multi-window certification workspace with UI Lab Control,
-  Icon/Button/Toolbar/Theme Gallery, and Diagnostics windows.
+  DGUI Foundation, Icon/Button/Toolbar/Theme Gallery, and Diagnostics windows.
+- DGUI Foundation Gallery displays fake lab data for typography, surfaces,
+  controls, badges, rows, effects policy, and previous-frame DGUI stats.
 - `engine/ui/editor_widgets/` already owns certified button, toolbar, status pill,
   viewport rect, and gizmo-related primitives.
 - `editor-app` already consumes certified toolbar/status/product chrome through the
@@ -55,6 +57,16 @@ future work unless `CODEBASE_REALITY.md` says they already exist.
 - Scrollbar, resize handle, separator.
 
 ## Recommended UI Lab Galleries
+
+### 0. DGUI Foundation Gallery
+
+Purpose: certify the DGUI visual foundation before product surfaces consume it:
+typography roles, surface roles, base controls, badges, dense rows, cheap
+effects, quality tiers, and frame statistics.
+
+Graduation target: DGUI primitives remain in `engine/ui/dgui`; product-specific
+compositions graduate through `engine/ui/editor_widgets` before `editor-app`
+consumes them.
 
 ### 1. Panel Shell Gallery
 

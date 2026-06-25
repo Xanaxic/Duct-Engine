@@ -26,6 +26,7 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
 
     ImGui::TextUnformatted("Windows");
     ImGui::Separator();
+    ImGui::Checkbox("DGUI Foundation", &state.windows.dguiFoundation);
     ImGui::Checkbox("Icon Gallery", &state.windows.iconGallery);
     ImGui::Checkbox("Button Gallery", &state.windows.buttonGallery);
     ImGui::Checkbox("Toolbar Gallery", &state.windows.toolbarGallery);

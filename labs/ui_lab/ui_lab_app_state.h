@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_frame_stats.h"
+#include "engine/ui/dgui/dgui_visual_budget.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
 
 #include <array>
@@ -8,6 +10,7 @@
 namespace duct::ui_lab {
 
 struct UiLabWindowVisibility {
+    bool dguiFoundation = true;
     bool iconGallery = true;
     bool buttonGallery = true;
     bool toolbarGallery = true;
@@ -24,6 +27,8 @@ struct UiLabIconPreviewSettings {
 
 struct UiLabDiagnostics {
     std::string runtime;
+    std::string dgui;
+    std::string dguiFrameStats;
     std::string icon;
     std::string button;
     std::string toolbar;
@@ -34,6 +39,9 @@ struct UiLabAppState {
     UiLabWindowVisibility windows;
     UiLabIconPreviewSettings iconPreview;
     UiLabDiagnostics diagnostics;
+    dgui::DguiVisualTier dguiPreviewTier = dgui::DguiVisualTier::Refined;
+    dgui::DguiFrameStats previousDguiFrameStats;
+    std::array<char, 64> dguiSearch{};
     editor_widgets::DuctToolbarState toolbar;
     bool resetWindowLayout = true;
 };
