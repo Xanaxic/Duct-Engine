@@ -3,12 +3,16 @@ find_package(imgui CONFIG REQUIRED)
 add_library(duct_dgui STATIC
     dgui_context.h
     dgui_context.cpp
+    dgui_effects.h
+    dgui_effects.cpp
     dgui_frame_stats.h
     dgui_frame_stats.cpp
     dgui_layout.h
     dgui_layout.cpp
     dgui_style.h
     dgui_style.cpp
+    dgui_visual_budget.h
+    dgui_visual_budget.cpp
 )
 
 target_include_directories(duct_dgui PUBLIC
@@ -30,11 +34,14 @@ duct_target_precompiled_headers(duct_dgui)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     dgui_context.h
     dgui_context.cpp
+    dgui_effects.h
+    dgui_effects.cpp
     dgui_frame_stats.h
     dgui_frame_stats.cpp
     dgui_layout.h
     dgui_layout.cpp
     dgui_style.h
     dgui_style.cpp
+    dgui_visual_budget.h
+    dgui_visual_budget.cpp
 )
-

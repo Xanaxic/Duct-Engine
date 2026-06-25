@@ -24,8 +24,9 @@ standards:
 视觉预算合同收口到 Duct 自己的 API。
 
 Batch 4 已创建真实 `duct_dgui` target、public Duct-owned geometry types、per-frame
-`DguiContext`、style resolver、layout helpers、pixel snapping 和 frame stats collection。draw
-primitives、effects policy、visual budget、quality resolver 和 certified widgets composition 仍属后续批次。
+`DguiContext`、style resolver、layout helpers、pixel snapping 和 frame stats collection。Batch 5
+已新增 visual budget、quality resolver、effects policy 基础和 blur request 数据模型。draw primitives、
+真实 offscreen blur pass 和 certified widgets composition 仍属后续批次。
 
 ## 依赖
 
@@ -50,10 +51,11 @@ UI texture registry、RHI renderer 和 GPU-backed texture 生命周期；DGUI �
   runtime app 或 labs。
 - 不定义 Project Launcher、Content Browser、Console、Profiler、Settings 等产品流程。
 - 不作为 runtime game UI 系统；`runtime-ui` 仍是独立 planned 模块。
-- 不提供 silent fallback：缺 theme、缺 icon、缺 font、缺 effect texture 或预算不足都必须显式
-  返回 `Err` 或通过声明的 resolved quality / downgrade reason 暴露。
-- Batch 4 不提供 draw primitive、cheap shadow、gradient、blur/offscreen pass、visual tier 或
-  widget implementation；这些不能被文档或调用方当作已实现产品能力。
+- 不提供 silent fallback：缺 theme、缺 icon、缺 font、缺 effect texture、invalid budget 或预算不足都
+  必须显式返回 `Err` 或通过声明的 resolved quality / downgrade reason 暴露。
+- 不实现真实 blur/offscreen render pass，不收集或执行 blur pass，也不伪造 blur 视觉效果。
+- Batch 5 不提供 draw primitive 或 widget implementation；quality flags 只是 DGUI drawing/effects
+  后续批次的策略输入，不能被文档或调用方当作已实现绘制能力。
 
 ## 分层关系
 
@@ -98,7 +100,9 @@ contract 的前提下组合 DGUI primitives；迁移完成前不得宣称现有 
 4. 每帧 `EditorUiRuntime::CreateDrawContext()` 借出 `UiDrawContext`。
 5. `dgui::BeginDguiFrame()` 校验 draw context、theme store、icon registry 和 texture policy，
    解析 `DguiStyle`，返回 per-frame borrowed `DguiContext`。
-6. UI Lab、editor shell 或 certified widgets 通过 DGUI / certified widget API 绘制。
+6. UI Lab、editor shell 或 certified widgets 通过 DGUI / certified widget API 绘制。Batch 5 的
+   `ResolveDguiQuality()` 根据 declared budget 与上一帧 stats 生成 deterministic quality policy；
+   后续绘制 API 只能通过该 policy 降级，不能局部 silent fallback。
 7. `duct_imgui_backend` 结束帧并渲染 draw data；`CollectDguiFrameStats()` 在 `ImGui::Render()`
    后读取 current draw data，统计 cmd lists、draw commands、vertices、indices 和 texture
    switches。Batch 4 的 `offscreenPasses` 固定为 0。
@@ -108,9 +112,9 @@ contract 的前提下组合 DGUI primitives；迁移完成前不得宣称现有 
 
 ## 公共 API 边界
 
-DGUI public headers 必须自包含，并默认暴露 Duct-owned geometry / style / layout / stats 类型。公共头文件
-不得暴露 Dear ImGui internal 类型，尤其不得出现 `ImRect`。实现文件可以局部转换为 `ImVec2` 或
-ImGui internal helper，但该转换不能进入 public contract。
+DGUI public headers 必须自包含，并默认暴露 Duct-owned geometry / style / layout / stats / visual
+budget / effects request 类型。公共头文件不得暴露 Dear ImGui internal 类型，尤其不得出现 `ImRect`。
+实现文件可以局部转换为 `ImVec2` 或 ImGui internal helper，但该转换不能进入 public contract。
 
 允许 public API 依赖 Dear ImGui stable public 类型只应作为明确设计决策；默认选择是
 `DguiVec2`、`DguiRect`、`DguiStyle`、`DguiSplit3`、`DguiRowColumns`、`DguiFrameStats`、
@@ -134,6 +138,18 @@ ImGui internal helper，但该转换不能进入 public contract。
   返回 `Err`，不静默 clamp。
 - `CollectDguiFrameStats()` 仅读取当前 ImGui draw data；无 current context 或未渲染 draw data 返回
   `Err`。
+- `DguiVisualTier`、`DguiVisualBudget`、`DguiResolvedQuality` 和默认预算常量已落地：
+  `kDguiFoundationGalleryBudget`、`kEditorDefaultBudget`、`kProductSurfaceBudget`、
+  `kCinematicBudget`。
+- `ResolveDguiQuality()` 对 Basic / Refined / Product / Cinematic 四档做确定性能力映射；invalid
+  budget 确定性返回 Basic，并通过 `downgradeReason` 暴露 `"invalid visual budget"`。请求 Cinematic
+  但 `maxOffscreenPasses == 0` 时会确定性降到 Product，并通过 `"offscreen pass budget unavailable"`
+  暴露静态预算不足。
+- `adaptiveQuality=true` 时，上一帧 draw commands、vertices、indices、texture switches 或 offscreen
+  passes 超出预算会降一级 quality，并给出显式 `downgradeReason`；`adaptiveQuality=false` 时不因上一帧
+  stats 超预算降级，但 invalid budget 仍按 invalid 处理。
+- `DguiBlurRequest` 与 `ValidateDguiBlurRequest()` 已落地，只验证 rect、radius 和 opacity 等输入合同；
+  当前没有真实 RequestBlur collection、没有 one-blur-per-frame 状态机，也没有 offscreen blur pass。
 
 ## Backend Texture Budget 合同
 
@@ -156,4 +172,6 @@ future offscreen/effect textures）时，必须通过 backend descriptor 显式�
 | `status: v0` 且 `cmake_targets: [duct_dgui]` | Batch 4 已落地可构建 target、context/style/layout/stats 和单测；后续 draw/effects/widgets 仍不能按已实现处理。 |
 | public headers 禁止 `ImRect` | `ImRect` 是 ImGui internal helper，不是 Duct 长期 public ABI。DGUI API 必须由 Duct-owned geometry 表达。 |
 | 纹理预算显式扩大，不 silent growth | DGUI 视觉质量需要更多 texture，但资源预算必须可诊断、可测试、可降级，不能隐藏在 backend 内部增长。 |
+| quality resolver 只产出策略，不伪造视觉能力 | Batch 5 只闭合 visual budget/effects policy contract；cheap shadow、gradient、texture shadow、noise 和 blur 仍必须由后续 draw/effects 实现真实绘制或显式降级。 |
+| blur request 先验证数据模型，不执行 pass | 当前还没有 offscreen render pass owner；因此只能落地 request 数据与输入验证，避免让调用方误以为 blur 已可见执行。 |
 | 产品面必须等 UI Lab 认证后消费 | DGUI 是 foundation，不是 Project Launcher / Content Browser 等产品 flow 的捷径入口。 |
