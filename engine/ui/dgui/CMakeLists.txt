@@ -3,6 +3,8 @@ find_package(imgui CONFIG REQUIRED)
 add_library(duct_dgui STATIC
     dgui_context.h
     dgui_context.cpp
+    dgui_draw.h
+    dgui_draw.cpp
     dgui_effects.h
     dgui_effects.cpp
     dgui_frame_stats.h
@@ -34,6 +36,8 @@ duct_target_precompiled_headers(duct_dgui)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     dgui_context.h
     dgui_context.cpp
+    dgui_draw.h
+    dgui_draw.cpp
     dgui_effects.h
     dgui_effects.cpp
     dgui_frame_stats.h
