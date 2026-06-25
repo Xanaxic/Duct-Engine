@@ -981,8 +981,10 @@
       "id": "dgui",
       "layer": 8,
       "title": "DGUI",
-      "status": "planned",
-      "cmake_targets": [],
+      "status": "v0",
+      "cmake_targets": [
+        "duct_dgui"
+      ],
       "doc": "04-editor/dgui.md",
       "depends_on": [
         "core",

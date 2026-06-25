@@ -1,0 +1,43 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_context.h"
+
+namespace duct::dgui {
+
+struct DguiSplit3Desc {
+    DguiRect rect{};
+    float leftWidth = 0.0F;
+    float rightWidth = 0.0F;
+    float gap = 0.0F;
+};
+
+struct DguiSplit3 {
+    DguiRect left{};
+    DguiRect center{};
+    DguiRect right{};
+};
+
+struct DguiRowColumnsDesc {
+    DguiRect rect{};
+    float iconWidth = 56.0F;
+    float versionWidth = 110.0F;
+    float statusWidth = 150.0F;
+    float chevronWidth = 24.0F;
+    float gap = 12.0F;
+};
+
+struct DguiRowColumns {
+    DguiRect icon{};
+    DguiRect main{};
+    DguiRect version{};
+    DguiRect status{};
+    DguiRect chevron{};
+};
+
+[[nodiscard]] auto SnapToPixel(float value) noexcept -> float;
+[[nodiscard]] auto SnapRectToPixelGrid(DguiRect rect) noexcept -> DguiRect;
+[[nodiscard]] auto Split3(const DguiSplit3Desc& desc) -> Result<DguiSplit3>;
+[[nodiscard]] auto RowColumns(const DguiRowColumnsDesc& desc) -> Result<DguiRowColumns>;
+
+} // namespace duct::dgui

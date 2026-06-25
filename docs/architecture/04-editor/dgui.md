@@ -2,9 +2,10 @@
 id: dgui
 layer: 8
 title: DGUI
-status: planned
+status: v0
+path: engine/ui/dgui/
 group: editor-ui
-cmake_targets: []
+cmake_targets: [duct_dgui]
 depends_on: [core, imgui-theme, ui-runtime]
 standards:
   layer-discipline: implements
@@ -18,16 +19,17 @@ standards:
 
 ## 职责
 
-`duct_dgui` 是 planned 的 Duct-owned editor UI visual foundation。它建立在 Dear ImGui
-即时模式 substrate 之上，但把产品 UI 需要的视觉语言、布局指标、绘制 primitive、质量层级和
+`duct_dgui` 是 Duct-owned editor UI visual foundation。它建立在 Dear ImGui 即时模式 substrate
+之上，但把产品 UI 需要的视觉语言、布局指标、frame 统计和后续绘制 primitive / 质量层级 /
 视觉预算合同收口到 Duct 自己的 API。
 
-本文件是 Batch 0 架构契约，不表示 `duct_dgui` target、头文件、实现或测试已经存在。Batch 4
-创建真实 target 后，front matter 的 `cmake_targets` 才能从空列表更新为 `[duct_dgui]`。
+Batch 4 已创建真实 `duct_dgui` target、public Duct-owned geometry types、per-frame
+`DguiContext`、style resolver、layout helpers、pixel snapping 和 frame stats collection。draw
+primitives、effects policy、visual budget、quality resolver 和 certified widgets composition 仍属后续批次。
 
 ## 依赖
 
-计划中的 `duct_dgui` target 依赖：
+`duct_dgui` target 依赖：
 
 - `duct_core`：`Result<T>` / `ErrorCode`、基础 math 类型和轻量数据结构。
 - `duct_imgui_theme`：theme runtime tokens、font role、color/spacing/font token 语义。
@@ -50,6 +52,8 @@ UI texture registry、RHI renderer 和 GPU-backed texture 生命周期；DGUI �
 - 不作为 runtime game UI 系统；`runtime-ui` 仍是独立 planned 模块。
 - 不提供 silent fallback：缺 theme、缺 icon、缺 font、缺 effect texture 或预算不足都必须显式
   返回 `Err` 或通过声明的 resolved quality / downgrade reason 暴露。
+- Batch 4 不提供 draw primitive、cheap shadow、gradient、blur/offscreen pass、visual tier 或
+  widget implementation；这些不能被文档或调用方当作已实现产品能力。
 
 ## 分层关系
 
@@ -80,9 +84,8 @@ product editor surfaces
   own product behavior only
 ```
 
-`duct_editor_widgets` 当前不依赖 `duct_dgui` because DGUI is not implemented yet. 后续 certified
-widgets 可以在保持现有 public contract 的前提下组合 DGUI primitives；迁移完成前不得宣称现有
-widgets 已经由 DGUI 承载。
+`duct_editor_widgets` 当前尚未依赖 `duct_dgui`。后续 certified widgets 可以在保持现有 public
+contract 的前提下组合 DGUI primitives；迁移完成前不得宣称现有 widgets 已经由 DGUI 承载。
 
 ## 生命周期 Owner
 
@@ -93,23 +96,44 @@ widgets 已经由 DGUI 承载。
    icon/effect texture upload/register 和 RHI renderer。
 3. `duct_ui_runtime` 在 backend context 和 atlas 可用后解析 theme/font/icon runtime state。
 4. 每帧 `EditorUiRuntime::CreateDrawContext()` 借出 `UiDrawContext`。
-5. `dgui::BeginDguiFrame()` 校验 draw context、theme store、visual budget 和 previous frame stats，
-   返回 per-frame borrowed `DguiContext`。
+5. `dgui::BeginDguiFrame()` 校验 draw context、theme store、icon registry 和 texture policy，
+   解析 `DguiStyle`，返回 per-frame borrowed `DguiContext`。
 6. UI Lab、editor shell 或 certified widgets 通过 DGUI / certified widget API 绘制。
-7. `duct_imgui_backend` 结束帧并渲染 draw data；DGUI frame stats 在 `ImGui::Render()` 后收集。
+7. `duct_imgui_backend` 结束帧并渲染 draw data；`CollectDguiFrameStats()` 在 `ImGui::Render()`
+   后读取 current draw data，统计 cmd lists、draw commands、vertices、indices 和 texture
+   switches。Batch 4 的 `offscreenPasses` 固定为 0。
 
 所有 DGUI context 都是 per-frame borrowed facade，不延长 backend、runtime、theme、icon registry
 或 texture 的生命周期。
 
 ## 公共 API 边界
 
-DGUI public headers 必须自包含，并默认暴露 Duct-owned geometry / style / budget 类型。公共头文件
+DGUI public headers 必须自包含，并默认暴露 Duct-owned geometry / style / layout / stats 类型。公共头文件
 不得暴露 Dear ImGui internal 类型，尤其不得出现 `ImRect`。实现文件可以局部转换为 `ImVec2` 或
 ImGui internal helper，但该转换不能进入 public contract。
 
 允许 public API 依赖 Dear ImGui stable public 类型只应作为明确设计决策；默认选择是
-`DguiVec2`、`DguiRect`、`DguiStyle`、`DguiVisualBudget`、`DguiResolvedQuality` 等 Duct-owned
-类型。
+`DguiVec2`、`DguiRect`、`DguiStyle`、`DguiSplit3`、`DguiRowColumns`、`DguiFrameStats`、
+后续 `DguiVisualBudget`、`DguiResolvedQuality` 等 Duct-owned 类型。
+
+## 当前 v0
+
+- `duct_dgui` static library 已接入 `engine/ui/CMakeLists.txt`，PUBLIC 依赖 `duct_core`、
+  `duct_imgui_theme`、`duct_ui_runtime`，PRIVATE 依赖 `imgui::imgui`。
+- `DguiVec2` / `DguiRect` 是 public geometry 边界；public headers 不暴露 `ImRect` 或 Dear ImGui
+  internal 类型。
+- `BeginDguiFrame(const ui_runtime::UiDrawContext&)` 校验 theme store、icon registry、
+  texture policy，并通过 `ResolveDguiStyle` 创建 per-frame borrowed `DguiContext`。
+- `ResolveDguiStyle` 通过 `imgui_theme::TryColor` / `TrySpacing` 读取 theme runtime store；空 store
+  或缺失 role 返回 `Err`，不生成零值 fallback。
+- `DguiMetrics` 从 theme runtime spacing / rounding / border 派生，随 dpi-scaled runtime tokens
+  确定性缩放。
+- `Split3`、`RowColumns` 和 pixel snapping helpers 使用 `DguiRect`。`RowColumns` 固定表达
+  product row 的 `icon` / `main` / `version` / `status` / `chevron` 分栏契约，供 Project list、
+  Content Browser list 和 certified dense rows 复用。负宽度、负 gap、反向 rect 或超出可用宽度的布局描述
+  返回 `Err`，不静默 clamp。
+- `CollectDguiFrameStats()` 仅读取当前 ImGui draw data；无 current context 或未渲染 draw data 返回
+  `Err`。
 
 ## Backend Texture Budget 合同
 
@@ -129,7 +153,7 @@ future offscreen/effect textures）时，必须通过 backend descriptor 显式�
 | 决策 | 理由 |
 |------|------|
 | DGUI 作为 `ui-runtime` 与 `editor-widgets` 之间的 facade | Runtime service ownership 已在 `duct_ui_runtime`；editor-specific composition 应留在 `duct_editor_widgets`。DGUI 只承载通用视觉合同。 |
-| `status: planned` 且 `cmake_targets: []` | 当前仓库没有 `duct_dgui` target；front matter 不能声明不存在的 CMake target，否则 archmap 会把计划误报为实现。 |
+| `status: v0` 且 `cmake_targets: [duct_dgui]` | Batch 4 已落地可构建 target、context/style/layout/stats 和单测；后续 draw/effects/widgets 仍不能按已实现处理。 |
 | public headers 禁止 `ImRect` | `ImRect` 是 ImGui internal helper，不是 Duct 长期 public ABI。DGUI API 必须由 Duct-owned geometry 表达。 |
 | 纹理预算显式扩大，不 silent growth | DGUI 视觉质量需要更多 texture，但资源预算必须可诊断、可测试、可降级，不能隐藏在 backend 内部增长。 |
 | 产品面必须等 UI Lab 认证后消费 | DGUI 是 foundation，不是 Project Launcher / Content Browser 等产品 flow 的捷径入口。 |

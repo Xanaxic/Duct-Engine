@@ -414,7 +414,7 @@ flowchart TB
   click m_ui_runtime "04-editor/ui-runtime.md" "UI Runtime"
   class m_weather planned
   click m_weather "03-world/31-weather.md" "Weather"
-  class m_dgui planned
+  class m_dgui v0
   click m_dgui "04-editor/dgui.md" "DGUI"
   class m_editor_widgets v0
   click m_editor_widgets "04-editor/editor-widgets.md" "Editor Widgets"
@@ -508,7 +508,7 @@ flowchart TB
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |
 | ui-runtime | L7 | UI Runtime | v0 | duct_ui_runtime | [04-editor/ui-runtime.md](04-editor/ui-runtime.md) | core, imgui-theme |
 | weather | L7 | Weather | planned |  | [03-world/31-weather.md](03-world/31-weather.md) | core, rendering-rhi, ecs, resource |
-| dgui | L8 | DGUI | planned |  | [04-editor/dgui.md](04-editor/dgui.md) | core, imgui-theme, ui-runtime |
+| dgui | L8 | DGUI | v0 | duct_dgui | [04-editor/dgui.md](04-editor/dgui.md) | core, imgui-theme, ui-runtime |
 | editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-theme, ui-runtime |
 | scripting | L8 | Scripting | planned |  | [04-editor/10-scripting.md](04-editor/10-scripting.md) | core, ecs |
 | editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [04-editor/editor-ui.md](04-editor/editor-ui.md) | core |
