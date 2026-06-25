@@ -1,4 +1,4 @@
-#include "app/editor_app.h"
+#include "app/editor_bootstrap.h"
 #include "engine/core/core.h"
 
 #include <iostream>
@@ -6,12 +6,7 @@
 
 namespace {
 
-struct EditorLaunchArgs {
-    const char* projectPath = nullptr;
-    const char* engineResourceRoot = nullptr;
-};
-
-auto ParseLaunchArgs(int argc, char** argv, EditorLaunchArgs& outArgs) -> bool {
+auto ParseLaunchArgs(int argc, char** argv, duct::editor::EditorBootstrapDesc& outArgs) -> bool {
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
         if (arg == "--project") {
@@ -30,6 +25,10 @@ auto ParseLaunchArgs(int argc, char** argv, EditorLaunchArgs& outArgs) -> bool {
             outArgs.engineResourceRoot = argv[++i];
             continue;
         }
+        if (arg == "--dev-empty-workspace") {
+            outArgs.devEmptyWorkspace = true;
+            continue;
+        }
         std::cerr << "Unknown argument: " << arg << '\n';
         return false;
     }
@@ -41,15 +40,12 @@ auto ParseLaunchArgs(int argc, char** argv, EditorLaunchArgs& outArgs) -> bool {
 int main(int argc, char** argv) {
     std::cout << "Duct Editor " << duct::core::VersionString() << '\n';
 
-    EditorLaunchArgs launchArgs;
+    duct::editor::EditorBootstrapDesc launchArgs;
     if (!ParseLaunchArgs(argc, argv, launchArgs)) {
         return 1;
     }
 
-    auto result = duct::editor::RunEditor(duct::editor::EditorLaunchDesc{
-        .projectPath = launchArgs.projectPath,
-        .engineResourceRoot = launchArgs.engineResourceRoot,
-    });
+    auto result = duct::editor::RunEditorBootstrap(launchArgs);
     if (result.IsErr()) {
         std::cerr << "Editor exited with error: " << result.GetMessage() << '\n';
         return 1;

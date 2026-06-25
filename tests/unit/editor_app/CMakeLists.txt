@@ -8,6 +8,15 @@ duct_add_gtest(duct_test_editor_project_paths
     LABELS "unit;editor_app"
 )
 
+duct_add_gtest(duct_test_editor_bootstrap
+    SOURCES test_editor_bootstrap.cpp
+    LIBS
+        duct_editor_app
+        duct_editor_project
+        duct_core
+    LABELS "unit;editor_app"
+)
+
 duct_add_gtest(duct_test_editor_viewport_camera
     SOURCES test_editor_viewport_camera.cpp
     LIBS

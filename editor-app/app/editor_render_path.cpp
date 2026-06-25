@@ -1,6 +1,7 @@
 #include "editor_render_path.h"
 
 #include "editor_host.h"
+#include "editor_imgui_frame_scope.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/scene_preview_render_path.h"
@@ -52,38 +53,6 @@ constexpr log::Category kLogCategory{"EditorRenderPath"};
     }
     return Result<void>::Ok();
 }
-
-class ImGuiFrameScope {
-  public:
-    ImGuiFrameScope(imgui_backend::ImGuiBackend& imgui, platform::Window& window) noexcept
-        : imgui_(imgui), window_(window) {}
-
-    ImGuiFrameScope(const ImGuiFrameScope&) = delete;
-    auto operator=(const ImGuiFrameScope&) -> ImGuiFrameScope& = delete;
-
-    ~ImGuiFrameScope() {
-        if (!active_) {
-            return;
-        }
-        auto endResult = imgui_.EndFrame(window_);
-        if (endResult.IsErr()) {
-            const std::string message{endResult.GetMessage()};
-            DUCT_LOG_WARN(kLogCategory,
-                          "Editor ImGui frame auto-close failed after early return: %s",
-                          message.c_str());
-        }
-    }
-
-    [[nodiscard]] auto End() -> Result<void> {
-        active_ = false;
-        return imgui_.EndFrame(window_);
-    }
-
-  private:
-    imgui_backend::ImGuiBackend& imgui_;
-    platform::Window& window_;
-    bool active_ = true;
-};
 
 class EditorHostFrameScope {
   public:
@@ -357,7 +326,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     if (beginResult.IsErr()) {
         return beginResult;
     }
-    ImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window};
+    EditorImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window, kLogCategory,
+                                     "EditorRenderPath"};
 
     impl_->host->SetInputCaptureState(EditorInputCaptureState{
         .imguiInitialized = impl_->imguiInitialized,

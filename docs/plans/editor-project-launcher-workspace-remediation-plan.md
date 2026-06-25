@@ -805,12 +805,15 @@ Workspace(A1/A2):
 3. `--project` 先验证 project, 再进入 workspace。
 4. 无参数进入 launcher。
 5. project 失败进入 launcher 错误状态。
+6. Launcher 使用 CMake 注入的专用 engine config 绝对路径创建较小的 resizable OS 窗口，并在进入 `Application::Create` 前显式预检 config 存在；不要只缩小 ImGui 内容，也不要改全局 workspace 默认窗口尺寸，不依赖进程 CWD。
+7. 本批允许 launcher skeleton 在 app render path 内直接调用 Dear ImGui；记录为后续技术债，B2+ 应抽成 editor UI adapter/widgets，避免上层长期直接依赖 ImGui immediate calls。
 
 验收:
 
 - 无参数启动不再出现空 Workspace。
 - `--project valid.ductproj` 进入 Workspace。
 - `--project invalid.ductproj` 进入 Launcher 并显示错误。
+- Launcher 初始 native 窗口约 1000x640，仍可 resize。
 
 ### Batch 2: ProjectIndex 与 Launcher
 

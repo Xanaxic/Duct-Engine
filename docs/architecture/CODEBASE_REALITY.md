@@ -139,14 +139,21 @@ L0 平台
 - `duct_editor` + `duct_editor_app`：编辑器入口与 L12 装配层，当前能运行 editor render path；`EditorRenderPath`
   保留 ScenePreview/ImGui backend/viewport texture/frame-graph 边界，editor state 已收进 `EditorHost`
   服务容器（theme/reflection/editContext/panels/menus/commands/input/tools/projectSession/documents）。
-  支持 `--project <path>` / `--engine-resource-root <path>`，启动加载/创建项目默认场景；
+  支持 `--project <path>` / `--engine-resource-root <path>` / `--dev-empty-workspace`；
+  `EditorBootstrap` 决策启动模式：无参数进入 Project Launcher 边界，`--project` 先校验项目再进入 workspace，
+  校验失败进入 Project Launcher 错误状态，空 workspace 只允许显式 `--dev-empty-workspace` 开发路径；
+  project workspace 启动加载/创建项目默认场景；
   File -> Save 项目默认场景 atomic replace 写出；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`；
   EditorShell + panel/menu/command registry 接线；EditorLayoutManager 接线（dock 状态，启动时解析
   global user / project-recommended / project-scoped user layout 并在 ImGui context 创建后、首帧前加载）；
   InputSystem 接线；ViewportNavigationTool + grid overlay + EditorSettings 接线；
   EditorToolManager + gizmo tools 接线（真实 ImGuizmo + document-scoped transaction）；
   Console 是未实现 panel 占位；Content Browser/Profiler/Graph/Sequencer 尚未接入。
-  无 project 启动进入 0 实体空场景且 Save 不可用。
+  Project Launcher 当前是独立 `ProjectLauncherRenderPath` 骨架：使用 CMake 注入的 launcher 专用 engine
+  config 绝对路径创建较小且 resizable 的 OS 窗口，并在 `Application::Create` 前显式预检 config 文件存在；
+  显示 recent-projects 空状态和 startup error，不创建 ScenePreviewRenderPath/EditorHost，也不回退到 workspace；
+  ProjectIndex 与 Create/Open/Import/Scan/Remove/Reveal 操作尚未实现。当前 launcher skeleton 仍在 app render
+  path 内直接调用 Dear ImGui immediate API，后续应抽出 editor UI adapter/widgets。
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
@@ -192,7 +199,7 @@ L0 平台
 |------|----------|---------------------|
 | **固定步长 simulation execution domain** | ✅ 已实现：`GameClock` / `FixedStepAccumulator` 已有；`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、`SimulationDomain` 均已落地；game loop fixed-step 循环通过 `SimulationDomain::Step(fixedDt,tick)` 驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 测试端到端验证 | 做 physics、gameplay、network N2 replication 时通过 `SimulationDomain::RegisterSystem` 接入，不再往 Application runtime state 硬塞 scheduler 特例 |
 | **ECS Scheduler 并行化** | 顺序 scheduler 已落地，access metadata 和 buckets 已有；不调用 JobSystem | 系统数量/成本上来，或 worker-backed ECS execution 成为需求时 |
-| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `SetTrivialReflectedPropertyCommand` + mutable registry + `PropertyInfo::SetRawValue` 写回 trivial property 子集；命令以 `SceneEntityId` 寻址并复用 `WriteReflectedProperty`，Transform 写回先 preflight dirty 条件再写值并标 dirty；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`，命令合并必须带显式 `EditorCommandMergeKey`，保存成功 `MarkSavePoint()`；project mode 启动加载 `Project.defaultScene`，缺失时创建 root + light 最小场景并要求首次 Save；File -> Save 使用 `Project.defaultScene` 相对 content root atomic replace 写出（非断电级 durability）；无 project 启动是 0 实体空场景且 Save 不可用/显式失败 | 推进 Gizmo、多场景、file picker/Open/SaveAs/非 trivial editor value model 前需扩展为更完整的命令/场景资产管理模型 |
+| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `SetTrivialReflectedPropertyCommand` + mutable registry + `PropertyInfo::SetRawValue` 写回 trivial property 子集；命令以 `SceneEntityId` 寻址并复用 `WriteReflectedProperty`，Transform 写回先 preflight dirty 条件再写值并标 dirty；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`，命令合并必须带显式 `EditorCommandMergeKey`，保存成功 `MarkSavePoint()`；project mode 启动加载 `Project.defaultScene`，缺失时创建 root + light 最小场景并要求首次 Save；File -> Save 使用 `Project.defaultScene` 相对 content root atomic replace 写出（非断电级 durability）；dev-empty workspace（`--dev-empty-workspace`）是 0 实体空场景且 Save 不可用/显式失败，正常无参数启动进入 Project Launcher 边界 | 推进 Gizmo、多场景、file picker/Open/SaveAs/非 trivial editor value model 前需扩展为更完整的命令/场景资产管理模型 |
 | **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` / `--engine-resource-root` 和 editor defaultScene open/save | 需要 project manager UI、模板、最近项目、运行时切换项目、per-project registry 隔离时 |
 | **Networking replication pilot** | 🟡 已实现 N2 pilot：reflection schema + announce + full snapshot + SimulationDomain system 壳，经 loopback 验证 Transform host→client 和 skip announce 负向路径 | 需要真实多人功能时补 delta、spawn/despawn、transport/session、prediction/reconciliation、interest management、authority/security policy |
 | **Environment lighting / SP-B+C** | ✅ 已实现可见 v0：RHI/Resource/Vulkan foundation 支持 HDR texture formats、TextureCube、mip/layer copy 和显式格式 texture upload；Resource/Scene 已有 `.ductenv` 与 `EnvironmentComponent`；Scene Renderer 已有 `RenderEnvironmentSystem`、environment bind group set=2、`GpuEnvironmentCache`、内置 BRDF LUT、Poly Haven demo environment、CPU IBL baker provenance、skybox pass 和 scene shader IBL 分支；texture readback 公共合同与 golden 基础已落地（RHI `ReadBuffer`/`CopyTextureToBuffer` + deterministic 逐字节 readback + clear-to-color golden smoke）；`test_gpu_real_model_e2e` 已把 spec §10 环境 golden 接入真实 DamagedHelmet，覆盖 skybox readback、IBL 开关、roughness/prefilter LOD sweep 和最终 presentation smoke | 继续推进时先补 project-level environment import/cook UI；D3D12 resource/draw parity、padded row pitch/depth/compressed readback、更完整的 image-diff golden 仍是独立后续批次 |
