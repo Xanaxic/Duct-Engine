@@ -13,7 +13,7 @@
 | Lab | 目的 | 依赖 |
 |-----|------|------|
 | `ui_lab` | 把 theme / widget / 按钮 / 图标 在隔离环境里做对、测过 | `engine/ui/*`(+ platform/rhi/application 装配所需) |
-| `rendering_lab` | (规划中)隔离验证渲染管线某一块 | `engine/rendering/*`(+ platform/application) |
+| `rendering_lab` | 隔离验证渲染管线地基；当前有 app shell + Clear/PBR/Grid screen registry，PBR/Grid 尚未毕业为真实 GPU 管线 | `engine/application` + `engine/rendering/rhi/frame_graph` 装配所需 |
 
 labs 在概念上是 `editor-app` / `runtime-app` 的**兄弟**(都是 app:有 main + 窗口 + 帧循环),
 但目的是实验而非发布,所以单独成顶层目录、默认不参与构建。
@@ -41,6 +41,7 @@ labs 在概念上是 `editor-app` / `runtime-app` 的**兄弟**(都是 app:有 m
 ```powershell
 .\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg -DDUCT_BUILD_LABS=ON
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target ui_lab
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target rendering_lab
 ```
 
 注意:`check_include_boundaries.py` 扫描全仓、与构建开关无关——即使 labs 没被编译,

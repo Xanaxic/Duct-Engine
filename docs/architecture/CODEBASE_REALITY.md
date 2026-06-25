@@ -1,6 +1,6 @@
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
-> 生成日期：2026-06-24（更新至 Batch E6 PR 10b）
+> 生成日期：2026-06-25（更新至 E7.6 Rendering Lab Foundation）
 > **本文件直接从代码、CMake 目标、文件系统枚举得出，不从设计文档推断。**
 > 目的：让维护者和 agent 一眼看清"现在到底有什么、什么是真的、什么仍只是设计"。
 > 与 `MAP.md`（给 AI 的依赖图）不同，本文件是人读的当前事实快照。
@@ -9,10 +9,10 @@
 
 ## 一句话总结
 
-当前仓库已有 **68,439 LOC / 512 个 engine `.h/.cpp` 文件**，`engine/` 下有 **30 个真实
+当前仓库已有 **69,492 LOC / 518 个 engine `.h/.cpp` 文件**，`engine/` 下有 **30 个真实
 静态库 target**（含 E6 新增的 `duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`，
 E7 新增的 `duct_ui_runtime`，以及 `engine/tools/` 下的 `duct_editor_project`）。再加上
-`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `ui_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
+`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `ui_lab` / `rendering_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
 JobSystem、编辑器 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、
 Project manifest seam、networking N0+N1 地基以及 N2 replication pilot，
 **加上 E6 新增的 Editor Platform Foundation（主题系统、EditorHost 服务容器、panel/menu/command
@@ -161,6 +161,11 @@ L0 平台
   targets。当前提供 theme/button/toolbar gallery；Button Gallery 调用 `duct_editor_widgets`
   button primitives，Toolbar Gallery 调用 engine 侧 `DuctToolbar` primitive 验证 text tool
   切换、selected stripe 和 disabled action 语义；Icon Gallery 展示 E7.4 raster atlas 全部 12 个角色。
+- `rendering_lab`（`labs/rendering_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7.6 Rendering Lab
+  shell，独立 `ApplicationDesc::renderPathFactory` 注入 `RenderingLabRenderPath`，只依赖
+  engine 侧 application/core/RHI/frame-graph 装配。当前提供 Clear Screen、PBR Material
+  Spheres、Grid Line Pipeline 三个 screen 描述；实际渲染路径仍只是 swapchain clear/present
+  foundation，PBR spheres 与 grid line pipeline 尚未毕业为真实 GPU 管线或产品路径能力。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
 
@@ -219,13 +224,13 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**68,439 LOC**，**512** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool/labs 源码合计：**76,756 LOC**，**561** 个 `.h/.cpp` 文件。
+- `engine/` 自写代码：**69,492 LOC**，**518** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool/labs 源码合计：**78,392 LOC**，**580** 个 `.h/.cpp` 文件。
 - `engine/` 静态库 target：**30** 个（含 E6 新增：`duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`，E7 新增 `duct_ui_runtime`）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
-- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **1** 个 opt-in lab（`ui_lab`，需 `DUCT_BUILD_LABS=ON`）。
-- 测试源码文件：**272** 个。
-- 快照日期：2026-06-24（Batch E6 PR 10b）。
+- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **2** 个 opt-in lab（`ui_lab`、`rendering_lab`，需 `DUCT_BUILD_LABS=ON`）。
+- 测试源码文件：**273** 个。
+- 快照日期：2026-06-25（E7.6 Rendering Lab Foundation）。
 
 ### 怎么自己复核这份报告（PowerShell）
 
