@@ -8,6 +8,8 @@ add_executable(ui_lab
     screens/theme_gallery.cpp
     screens/button_gallery.h
     screens/button_gallery.cpp
+    screens/icon_gallery.h
+    screens/icon_gallery.cpp
     screens/toolbar_gallery.h
     screens/toolbar_gallery.cpp
 )
@@ -40,6 +42,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     screens/theme_gallery.cpp
     screens/button_gallery.h
     screens/button_gallery.cpp
+    screens/icon_gallery.h
+    screens/icon_gallery.cpp
     screens/toolbar_gallery.h
     screens/toolbar_gallery.cpp
 )

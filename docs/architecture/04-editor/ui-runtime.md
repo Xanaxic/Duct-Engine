@@ -24,7 +24,7 @@ standards:
 
 1. 通过调用方注入的 `IEditorFontResolver` 解析字体。
 2. 将主题写入当前 ImGui context 的 `ImGuiStyle`。
-3. 持有 `EditorThemeRuntimeStore` 和 `UiIconRegistry`。
+3. 持有 `EditorThemeRuntimeStore` 和 raster-atlas `UiIconRegistry`。
 4. 为 UI 绘制代码提供只含 borrowed runtime service 的 `UiDrawContext`。
 
 本模块不拥有 ImGui context、RHI device、window 或 frame loop；这些仍由
@@ -40,19 +40,21 @@ standards:
 
 ## 当前 v0
 
-- `EditorUiRuntime::Initialize(desc)` 校验 font resolver、dpi，解析并应用
+- `EditorUiRuntime::Initialize(desc)` 校验 font resolver、dpi、icon atlas descriptor，解析并应用
   `DuctIndustrialGraphite` 主题，初始化 theme store 和 icon registry。
 - `BuiltInImGuiFontResolver` 从 editor-app 迁入 engine UI runtime，仍只接受
   `ImGuiDefault/Regular`，缺当前 context 或空 font atlas 时返回 `Err`。
-- `UiIconRegistry::Codepoint(EditorIconRole)` 对 `static_cast<char32_t>(-1)` sentinel
-  返回 `Err`，避免 icon font 未接线时伪装为有效图标。
+- `UiIconRegistry::ApplyAtlas(UiIconAtlasDesc)` 要求非零 packed texture id 与 4x3 可整除 atlas
+  pixel size；`Icon(EditorIconRole)` 返回 neutral packed texture id、UV rect、cell pixel size。
+  role 越界或未初始化返回 `Err`。
 - `CreateDrawContext()` 返回 frame 可借用的 theme/icon service 指针。
 
 ## 设计决策
 
 - **runtime 只接管 owner，不接管 backend**：ImGui context 和 GPU 渲染生命周期仍属于
-  `duct_imgui_backend`。runtime 在 context 已创建、font atlas 可解析后初始化。
-- **不提供 icon fallback**：E6/E7 当前还没有真实 icon font 资产；查询 sentinel 必须显式失败，
-  lab 可以展示诊断，产品面不能假装有图标。
+  `duct_imgui_backend`。runtime 在 context 已创建、font atlas 可解析、icon atlas 已由 backend
+  upload/register 后初始化。
+- **不提供 icon fallback**：缺 atlas、缺 role、越界 role、零 texture id 都显式 `Err`。
+  产品面不能用文字、空白、默认图标或 fake success 代替 raster atlas。
 - **draw context 是 borrowed view**：它不延长 runtime 生命周期，不缓存 app/engine services，
   只把主题和 icon registry 暴露给 gallery/widget 绘制。

@@ -79,27 +79,25 @@ enum class EditorFontRole {
     Ui,
     Mono,
     Small,
-    Icon,
 };
-constexpr std::size_t kEditorFontRoleCount = static_cast<std::size_t>(EditorFontRole::Icon) + 1;
+constexpr std::size_t kEditorFontRoleCount = static_cast<std::size_t>(EditorFontRole::Small) + 1;
 
 enum class EditorIconRole {
-    Save,
-    Open,
-    Search,
+    DuctLogo,
+    NewFile,
+    OpenFolder,
+    History,
+    SearchFolder,
+    ImportFolder,
+    Tiles,
+    AssetCubes,
+    DocumentList,
     Settings,
-    Play,
-    Pause,
-    Stop,
-    Translate,
-    Rotate,
-    Scale,
-    Asset,
-    Scene,
-    Warning,
-    Error,
+    Pin,
+    DuplicateFile,
 };
-constexpr std::size_t kEditorIconRoleCount = static_cast<std::size_t>(EditorIconRole::Error) + 1;
+constexpr std::size_t kEditorIconRoleCount =
+    static_cast<std::size_t>(EditorIconRole::DuplicateFile) + 1;
 
 // ---- Source-layer font spec (serializable, no ImFont*) ----
 
@@ -116,7 +114,6 @@ struct EditorFontSpec {
 struct EditorThemeSourceTokens {
     std::array<duct::math::float4, kEditorColorRoleCount> colors{};
     std::array<float, kEditorSpacingRoleCount> spacing{};
-    std::array<char32_t, kEditorIconRoleCount> icons{};
     std::array<EditorFontSpec, kEditorFontRoleCount> fonts{};
     float rounding = 0.0F;
     float borderSize = 1.0F;

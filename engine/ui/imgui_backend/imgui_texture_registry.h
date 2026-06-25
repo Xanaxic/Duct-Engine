@@ -13,7 +13,7 @@
 //     an in-flight command list are never updated or freed in place.  Other slots
 //     are refreshed lazily the next time they become current.
 //   - v0 descriptor budget is fixed and enforced: the registry is created with a
-//     hard `maxTextures` ceiling (E1 = 2: font + viewport), so at most
+//     hard `maxTextures` ceiling (E7 = 3: font + viewport + icon atlas), so at most
 //     `framesInFlight * maxTextures` bind groups ever exist.  Register()
 //     returns DescriptorPoolExhausted past the ceiling rather than silently
 //     growing the pool.  E3/E4 raise the ceiling explicitly.
@@ -72,15 +72,15 @@ class ImGuiTextureRegistry {
     // Initialise against a device.  `framesInFlight` fixes how many descriptor
     // sets each registered texture owns; it must match the RHI
     // FrameResourceContext.framesInFlight and be >= 1.  `maxTextures` is the hard
-    // budget ceiling on simultaneously-live UiTextureIds (E1 passes 2: font +
-    // viewport).  A single shared bind group layout (one combined image+sampler
+    // budget ceiling on simultaneously-live UiTextureIds (E7 passes 3: font +
+    // viewport + icon atlas).  A single shared bind group layout (one combined image+sampler
     // binding) is created here; the global descriptor pool must accommodate
     // `framesInFlight * maxTextures` sets.
     [[nodiscard]] auto Initialize(rhi::RHIDevice& device, std::uint32_t framesInFlight,
                                   std::uint32_t maxTextures) -> Result<void>;
 
-    // E1 descriptor budget: font atlas + a single viewport texture.
-    static constexpr std::uint32_t kMaxUiTexturesE1 = 2;
+    // E7 descriptor budget: font atlas + viewport texture + editor icon atlas.
+    static constexpr std::uint32_t kMaxUiTexturesE7 = 3;
 
     // Register a new texture+sampler pair, returning a stable UiTextureId.
     // Allocates `framesInFlight` bind groups and points all of them at the
@@ -95,8 +95,9 @@ class ImGuiTextureRegistry {
     // marked dirty and refreshed lazily when they next become current via
     // ResolveForFrame.  Never touches a bind group that an in-flight command
     // list may still reference.  Returns Err on stale id / generation mismatch.
-    [[nodiscard]] auto Update(UiTextureId id, rhi::TextureHandle texture, rhi::SamplerHandle sampler,
-                              std::uint32_t currentFrameSlot) -> Result<void>;
+    [[nodiscard]] auto Update(UiTextureId id, rhi::TextureHandle texture,
+                              rhi::SamplerHandle sampler, std::uint32_t currentFrameSlot)
+        -> Result<void>;
 
     // Resolve an id to the bind group to bind for `currentFrameSlot`.  If
     // that slot is dirty (its resources changed while it was in flight), it is
@@ -139,8 +140,8 @@ class ImGuiTextureRegistry {
     rhi::RHIDevice* device_ = nullptr;
     rhi::BindGroupLayoutHandle layout_{};
     std::uint32_t framesInFlight_ = 0;
-    std::uint32_t maxTextures_ = 0; // fixed budget on live UiTextureIds (E1: font + viewport).
-    std::vector<Entry> entries_{}; // index 0 unused so UiTextureId::index is 1-based.
+    std::uint32_t maxTextures_ = 0; // fixed budget on live UiTextureIds.
+    std::vector<Entry> entries_{};  // index 0 unused so UiTextureId::index is 1-based.
     std::uint32_t nextGeneration_ = 1;
 };
 

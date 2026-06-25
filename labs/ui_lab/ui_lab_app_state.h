@@ -11,6 +11,7 @@ namespace duct::ui_lab {
 enum class UiLabScreen {
     ThemeGallery,
     ButtonGallery,
+    IconGallery,
     ToolbarGallery,
 };
 

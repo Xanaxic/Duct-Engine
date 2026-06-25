@@ -20,22 +20,20 @@ enum class DuctButtonStateFlags : std::uint32_t {
     Disabled = 1U << 1U,
 };
 
-[[nodiscard]] constexpr auto operator|(DuctButtonStateFlags lhs,
-                                       DuctButtonStateFlags rhs) noexcept
+[[nodiscard]] constexpr auto operator|(DuctButtonStateFlags lhs, DuctButtonStateFlags rhs) noexcept
     -> DuctButtonStateFlags {
     return static_cast<DuctButtonStateFlags>(static_cast<std::uint32_t>(lhs) |
                                              static_cast<std::uint32_t>(rhs));
 }
 
-[[nodiscard]] constexpr auto operator&(DuctButtonStateFlags lhs,
-                                       DuctButtonStateFlags rhs) noexcept
+[[nodiscard]] constexpr auto operator&(DuctButtonStateFlags lhs, DuctButtonStateFlags rhs) noexcept
     -> DuctButtonStateFlags {
     return static_cast<DuctButtonStateFlags>(static_cast<std::uint32_t>(lhs) &
                                              static_cast<std::uint32_t>(rhs));
 }
 
-[[nodiscard]] constexpr auto HasFlag(DuctButtonStateFlags flags,
-                                     DuctButtonStateFlags flag) noexcept -> bool {
+[[nodiscard]] constexpr auto HasFlag(DuctButtonStateFlags flags, DuctButtonStateFlags flag) noexcept
+    -> bool {
     return (static_cast<std::uint32_t>(flags & flag) != 0U);
 }
 
@@ -49,7 +47,7 @@ struct DuctButtonDesc {
     const char* label = nullptr;
     DuctButtonVariant variant = DuctButtonVariant::Secondary;
     DuctButtonStateFlags state = DuctButtonStateFlags::None;
-    imgui_theme::EditorIconRole iconRole = imgui_theme::EditorIconRole::Warning;
+    imgui_theme::EditorIconRole iconRole = imgui_theme::EditorIconRole::DuctLogo;
     float width = 0.0F;
     float height = 0.0F;
 };
@@ -59,11 +57,11 @@ struct DuctButtonResult {
     DuctButtonInteractionState interactionState = DuctButtonInteractionState::Idle;
 };
 
-[[nodiscard]] auto DuctTextButton(const ui_runtime::UiDrawContext& ui,
-                                  const DuctButtonDesc& desc) -> Result<DuctButtonResult>;
-[[nodiscard]] auto DuctIconButton(const ui_runtime::UiDrawContext& ui,
-                                  const DuctButtonDesc& desc) -> Result<DuctButtonResult>;
-[[nodiscard]] auto DuctToolButton(const ui_runtime::UiDrawContext& ui,
-                                  const DuctButtonDesc& desc) -> Result<DuctButtonResult>;
+[[nodiscard]] auto DuctTextButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& desc)
+    -> Result<DuctButtonResult>;
+[[nodiscard]] auto DuctIconButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& desc)
+    -> Result<DuctButtonResult>;
+[[nodiscard]] auto DuctToolButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& desc)
+    -> Result<DuctButtonResult>;
 
 } // namespace duct::editor_widgets

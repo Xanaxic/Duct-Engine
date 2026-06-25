@@ -24,8 +24,6 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     using R = EditorColorRole;
     using S = EditorSpacingRole;
     using F = EditorFontRole;
-    using I = EditorIconRole;
-
     EditorThemeSourceTokens t{};
 
     // Duct Industrial Graphite: graphite black, dark gray panels, muted
@@ -97,29 +95,6 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     t.fonts[static_cast<std::size_t>(F::Ui)] = kBuiltInDefaultFont;
     t.fonts[static_cast<std::size_t>(F::Mono)] = kBuiltInDefaultFont;
     t.fonts[static_cast<std::size_t>(F::Small)] = kBuiltInDefaultFont;
-    // Icon font is intentionally unbound until a real icon font is loaded.
-    t.fonts[static_cast<std::size_t>(F::Icon)] =
-        EditorFontSpec{.family = "", .style = "", .sizePx = 14.0F};
-
-    // Unfilled icon roles use a non-zero sentinel so forgotten atlas wiring is
-    // distinguishable from a valid U+0000 codepoint.
-    constexpr char32_t kIconUnfilled = static_cast<char32_t>(-1);
-    const auto icon = [&](I role, char32_t cp) { t.icons[static_cast<std::size_t>(role)] = cp; };
-    icon(I::Save, kIconUnfilled);
-    icon(I::Open, kIconUnfilled);
-    icon(I::Search, kIconUnfilled);
-    icon(I::Settings, kIconUnfilled);
-    icon(I::Play, kIconUnfilled);
-    icon(I::Pause, kIconUnfilled);
-    icon(I::Stop, kIconUnfilled);
-    icon(I::Translate, kIconUnfilled);
-    icon(I::Rotate, kIconUnfilled);
-    icon(I::Scale, kIconUnfilled);
-    icon(I::Asset, kIconUnfilled);
-    icon(I::Scene, kIconUnfilled);
-    icon(I::Warning, kIconUnfilled);
-    icon(I::Error, kIconUnfilled);
-
     t.rounding = 3.0F;
     t.borderSize = 1.0F;
     t.disabledAlpha = 0.55F;
@@ -150,9 +125,6 @@ auto ResolveThemeTokens(const EditorThemeSourceTokens& src, IEditorFontResolver&
     // Colors: copied unchanged (no colorspace conversion at resolve time).
     rt.colors = src.colors;
 
-    // Icons: copied unchanged (codepoints are dpi-independent).
-    rt.icons = src.icons;
-
     // Spacing: scaled by dpi.
     for (std::size_t i = 0; i < src.spacing.size(); ++i) {
         rt.spacing[i] = src.spacing[i] * dpiScale;
@@ -164,21 +136,10 @@ auto ResolveThemeTokens(const EditorThemeSourceTokens& src, IEditorFontResolver&
     rt.borderSize = src.borderSize * dpiScale;
     rt.disabledAlpha = src.disabledAlpha;
 
-    // Fonts: resolve each role through the resolver. EditorFontRole::Icon may
-    // be unbound in E6 (icon font not loaded) — a nullptr binding there is
-    // acceptable and is NOT an error. Any other role that fails to resolve is
-    // a hard error: no silent fallback to ImGui's default font.
+    // Fonts: resolve each role through the resolver. Any role that fails to
+    // resolve is a hard error: no silent fallback to ImGui's default font.
     for (std::size_t i = 0; i < src.fonts.size(); ++i) {
-        const auto role = static_cast<EditorFontRole>(i);
         const auto& spec = src.fonts[i];
-
-        // Icon font seam: skip resolution when the spec has no family (E6
-        // leaves icon font unbound). A real icon font integration (post-E6)
-        // fills the family and resolves normally.
-        if (role == EditorFontRole::Icon && spec.family.empty()) {
-            rt.fonts[i] = EditorFontBinding{.font = nullptr};
-            continue;
-        }
 
         // Scale font size by dpi for the resolver request.
         EditorFontSpec scaledSpec = spec;

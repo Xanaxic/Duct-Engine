@@ -15,7 +15,6 @@ namespace duct::editor_widgets {
 namespace {
 
 using duct::imgui_theme::EditorColorRole;
-using duct::imgui_theme::EditorFontRole;
 using duct::imgui_theme::EditorThemeRuntimeTokens;
 
 struct ButtonPalette {
@@ -52,13 +51,13 @@ struct ButtonPalette {
     -> Result<const EditorThemeRuntimeTokens*> {
     if (ui.theme == nullptr) {
         return Result<const EditorThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
-                                                           "DuctButton requires theme store");
+                                                            "DuctButton requires theme store");
     }
 
     const EditorThemeRuntimeTokens* tokens = ui.theme->Current();
     if (tokens == nullptr) {
         return Result<const EditorThemeRuntimeTokens*>::Err(ErrorCode::InvalidData,
-                                                           "DuctButton theme store is empty");
+                                                            "DuctButton theme store is empty");
     }
 
     return Result<const EditorThemeRuntimeTokens*>::Ok(tokens);
@@ -71,65 +70,27 @@ struct ButtonPalette {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ToUtf8(char32_t codepoint) -> std::string {
-    std::string out;
-    if (codepoint <= 0x7F) {
-        out.push_back(static_cast<char>(codepoint));
-    } else if (codepoint <= 0x7FF) {
-        out.push_back(static_cast<char>(0xC0 | (codepoint >> 6U)));
-        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3FU)));
-    } else if (codepoint <= 0xFFFF) {
-        out.push_back(static_cast<char>(0xE0 | (codepoint >> 12U)));
-        out.push_back(static_cast<char>(0x80 | ((codepoint >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3FU)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (codepoint >> 18U)));
-        out.push_back(static_cast<char>(0x80 | ((codepoint >> 12U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | ((codepoint >> 6U) & 0x3FU)));
-        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3FU)));
-    }
-    return out;
-}
-
-[[nodiscard]] auto ResolveIconLabel(const ui_runtime::UiDrawContext& ui,
-                                    const EditorThemeRuntimeTokens& tokens,
-                                    const DuctButtonDesc& desc,
-                                    bool includeText) -> Result<std::string> {
+[[nodiscard]] auto ResolveIcon(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& desc)
+    -> Result<ui_runtime::UiIconDesc> {
     if (ui.icons == nullptr) {
-        return Result<std::string>::Err(ErrorCode::InvalidData,
-                                        "DuctButton icon registry is unavailable");
+        return Result<ui_runtime::UiIconDesc>::Err(ErrorCode::InvalidData,
+                                                   "DuctButton icon registry is unavailable");
     }
 
-    const auto codepoint = ui.icons->Codepoint(desc.iconRole);
-    if (codepoint.IsErr()) {
-        return Result<std::string>::Err(codepoint.GetError(),
-                                        "DuctButton icon role unavailable: " +
-                                            std::string(codepoint.GetMessage()));
+    const auto icon = ui.icons->Icon(desc.iconRole);
+    if (icon.IsErr()) {
+        return Result<ui_runtime::UiIconDesc>::Err(
+            icon.GetError(), "DuctButton icon role unavailable: " + std::string(icon.GetMessage()));
     }
 
-    const auto iconFontIndex = static_cast<std::size_t>(EditorFontRole::Icon);
-    if (tokens.fonts[iconFontIndex].font == nullptr) {
-        return Result<std::string>::Err(ErrorCode::InvalidData,
-                                        "DuctButton icon font is not bound");
-    }
-
-    std::string label = ToUtf8(codepoint.Unwrap());
-    if (includeText) {
-        label += " ";
-        label += desc.label;
-    } else {
-        label += "##";
-        label += desc.label;
-    }
-    return Result<std::string>::Ok(label);
+    return Result<ui_runtime::UiIconDesc>::Ok(icon.Unwrap());
 }
 
-[[nodiscard]] auto DrawButton(const EditorThemeRuntimeTokens& tokens,
-                              const DuctButtonDesc& desc,
+[[nodiscard]] auto DrawButton(const EditorThemeRuntimeTokens& tokens, const DuctButtonDesc& desc,
                               const char* label) -> Result<DuctButtonResult> {
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<DuctButtonResult>::Err(ErrorCode::InvalidData,
-                                            "DuctButton requires a live ImGui context");
+                                             "DuctButton requires a live ImGui context");
     }
 
     const ButtonPalette palette = PaletteFor(desc.variant);
@@ -138,15 +99,14 @@ struct ButtonPalette {
     const EditorColorRole textRole =
         disabled ? EditorColorRole::TextDisabled : EditorColorRole::TextPrimary;
 
-    const auto frameBg = imgui_theme::Color(tokens, disabled ? EditorColorRole::PanelBgAlt
-                                                            : palette.base);
-    const auto frameHovered = imgui_theme::Color(tokens, disabled ? EditorColorRole::PanelBgAlt
-                                                                 : palette.hovered);
+    const auto frameBg =
+        imgui_theme::Color(tokens, disabled ? EditorColorRole::PanelBgAlt : palette.base);
+    const auto frameHovered =
+        imgui_theme::Color(tokens, disabled ? EditorColorRole::PanelBgAlt : palette.hovered);
     const auto frameActive = imgui_theme::Color(tokens, palette.active);
     const auto text = imgui_theme::Color(tokens, textRole);
-    const auto border =
-        imgui_theme::Color(tokens, selected ? EditorColorRole::SelectionOutline
-                                            : EditorColorRole::Border);
+    const auto border = imgui_theme::Color(tokens, selected ? EditorColorRole::SelectionOutline
+                                                            : EditorColorRole::Border);
 
     ImGui::PushStyleColor(ImGuiCol_Button, ToImGuiColor(frameBg));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ToImGuiColor(frameHovered));
@@ -180,19 +140,99 @@ struct ButtonPalette {
     return Result<DuctButtonResult>::Ok(result);
 }
 
+[[nodiscard]] auto DrawImageButton(const EditorThemeRuntimeTokens& tokens,
+                                   const DuctButtonDesc& desc, const ui_runtime::UiIconDesc& icon,
+                                   bool includeText) -> Result<DuctButtonResult> {
+    if (ImGui::GetCurrentContext() == nullptr) {
+        return Result<DuctButtonResult>::Err(ErrorCode::InvalidData,
+                                             "DuctButton requires a live ImGui context");
+    }
+
+    const ButtonPalette palette = PaletteFor(desc.variant);
+    const bool disabled = HasFlag(desc.state, DuctButtonStateFlags::Disabled);
+    const bool selected = HasFlag(desc.state, DuctButtonStateFlags::Selected);
+    const EditorColorRole textRole =
+        disabled ? EditorColorRole::TextDisabled : EditorColorRole::TextPrimary;
+
+    const auto frameBg =
+        imgui_theme::Color(tokens, disabled ? EditorColorRole::PanelBgAlt : palette.base);
+    const auto frameHovered =
+        imgui_theme::Color(tokens, disabled ? EditorColorRole::PanelBgAlt : palette.hovered);
+    const auto frameActive = imgui_theme::Color(tokens, palette.active);
+    const auto text = imgui_theme::Color(tokens, textRole);
+    const auto border = imgui_theme::Color(tokens, selected ? EditorColorRole::SelectionOutline
+                                                            : EditorColorRole::Border);
+
+    const float padding =
+        imgui_theme::Spacing(tokens, imgui_theme::EditorSpacingRole::ToolbarPadding);
+    const float iconSize = desc.height > 0.0F ? desc.height - padding * 2.0F : 18.0F;
+    const ImVec2 textSize = includeText ? ImGui::CalcTextSize(desc.label) : ImVec2{0.0F, 0.0F};
+    const float defaultHeight = iconSize + padding * 2.0F;
+    const float defaultWidth =
+        includeText ? iconSize + padding * 3.0F + textSize.x : iconSize + padding * 2.0F;
+    const ImVec2 size{
+        desc.width > 0.0F ? desc.width : defaultWidth,
+        desc.height > 0.0F ? desc.height : defaultHeight,
+    };
+
+    if (disabled) {
+        ImGui::BeginDisabled();
+    }
+
+    DuctButtonResult result{};
+    const bool pressed = ImGui::InvisibleButton(desc.label, size);
+    result.clicked = pressed;
+    if (ImGui::IsItemActive()) {
+        result.interactionState = DuctButtonInteractionState::Pressed;
+    } else if (ImGui::IsItemHovered()) {
+        result.interactionState = DuctButtonInteractionState::Hovered;
+    }
+
+    if (disabled) {
+        ImGui::EndDisabled();
+        result.clicked = false;
+        result.interactionState = DuctButtonInteractionState::Idle;
+    }
+
+    const bool hovered = result.interactionState == DuctButtonInteractionState::Hovered;
+    const bool active = result.interactionState == DuctButtonInteractionState::Pressed;
+    const duct::math::float4 fill = active ? frameActive : (hovered ? frameHovered : frameBg);
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 max = ImGui::GetItemRectMax();
+    drawList->AddRectFilled(min, max, ImGui::ColorConvertFloat4ToU32(ToImGuiColor(fill)),
+                            tokens.rounding);
+    drawList->AddRect(min, max, ImGui::ColorConvertFloat4ToU32(ToImGuiColor(border)),
+                      tokens.rounding, 0, selected ? tokens.borderSize : 1.0F);
+
+    const float drawIconSize = iconSize > 1.0F ? iconSize : 1.0F;
+    const ImVec2 iconMin{min.x + padding, min.y + (size.y - drawIconSize) * 0.5F};
+    const ImVec2 iconMax{iconMin.x + drawIconSize, iconMin.y + drawIconSize};
+    drawList->AddImage(static_cast<ImTextureID>(icon.textureId), iconMin, iconMax,
+                       ImVec2{icon.uv.u0, icon.uv.v0}, ImVec2{icon.uv.u1, icon.uv.v1},
+                       ImGui::ColorConvertFloat4ToU32(ToImGuiColor(text)));
+
+    if (includeText) {
+        const ImVec2 textPos{iconMax.x + padding, min.y + (size.y - textSize.y) * 0.5F};
+        drawList->AddText(textPos, ImGui::ColorConvertFloat4ToU32(ToImGuiColor(text)), desc.label);
+    }
+
+    return Result<DuctButtonResult>::Ok(result);
+}
+
 [[nodiscard]] auto DrawValidatedTextButton(const ui_runtime::UiDrawContext& ui,
-                                           const DuctButtonDesc& desc,
-                                           const char* label) -> Result<DuctButtonResult> {
+                                           const DuctButtonDesc& desc, const char* label)
+    -> Result<DuctButtonResult> {
     const auto labelResult = ValidateLabel(desc);
     if (labelResult.IsErr()) {
         return Result<DuctButtonResult>::Err(labelResult.GetError(),
-                                            std::string(labelResult.GetMessage()));
+                                             std::string(labelResult.GetMessage()));
     }
 
     const auto tokens = ValidateTheme(ui);
     if (tokens.IsErr()) {
-        return Result<DuctButtonResult>::Err(tokens.GetError(),
-                                            std::string(tokens.GetMessage()));
+        return Result<DuctButtonResult>::Err(tokens.GetError(), std::string(tokens.GetMessage()));
     }
 
     return DrawButton(*tokens.Unwrap(), desc, label);
@@ -210,22 +250,20 @@ auto DuctIconButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& d
     const auto labelResult = ValidateLabel(desc);
     if (labelResult.IsErr()) {
         return Result<DuctButtonResult>::Err(labelResult.GetError(),
-                                            std::string(labelResult.GetMessage()));
+                                             std::string(labelResult.GetMessage()));
     }
 
     const auto tokens = ValidateTheme(ui);
     if (tokens.IsErr()) {
-        return Result<DuctButtonResult>::Err(tokens.GetError(),
-                                            std::string(tokens.GetMessage()));
+        return Result<DuctButtonResult>::Err(tokens.GetError(), std::string(tokens.GetMessage()));
     }
 
-    const auto iconLabel = ResolveIconLabel(ui, *tokens.Unwrap(), desc, false);
-    if (iconLabel.IsErr()) {
-        return Result<DuctButtonResult>::Err(iconLabel.GetError(),
-                                            std::string(iconLabel.GetMessage()));
+    const auto icon = ResolveIcon(ui, desc);
+    if (icon.IsErr()) {
+        return Result<DuctButtonResult>::Err(icon.GetError(), std::string(icon.GetMessage()));
     }
 
-    return DrawButton(*tokens.Unwrap(), desc, iconLabel.Unwrap().c_str());
+    return DrawImageButton(*tokens.Unwrap(), desc, icon.Unwrap(), false);
 }
 
 auto DuctToolButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& desc)
@@ -233,22 +271,20 @@ auto DuctToolButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& d
     const auto labelResult = ValidateLabel(desc);
     if (labelResult.IsErr()) {
         return Result<DuctButtonResult>::Err(labelResult.GetError(),
-                                            std::string(labelResult.GetMessage()));
+                                             std::string(labelResult.GetMessage()));
     }
 
     const auto tokens = ValidateTheme(ui);
     if (tokens.IsErr()) {
-        return Result<DuctButtonResult>::Err(tokens.GetError(),
-                                            std::string(tokens.GetMessage()));
+        return Result<DuctButtonResult>::Err(tokens.GetError(), std::string(tokens.GetMessage()));
     }
 
-    const auto iconLabel = ResolveIconLabel(ui, *tokens.Unwrap(), desc, true);
-    if (iconLabel.IsErr()) {
-        return Result<DuctButtonResult>::Err(iconLabel.GetError(),
-                                            std::string(iconLabel.GetMessage()));
+    const auto icon = ResolveIcon(ui, desc);
+    if (icon.IsErr()) {
+        return Result<DuctButtonResult>::Err(icon.GetError(), std::string(icon.GetMessage()));
     }
 
-    return DrawButton(*tokens.Unwrap(), desc, iconLabel.Unwrap().c_str());
+    return DrawImageButton(*tokens.Unwrap(), desc, icon.Unwrap(), true);
 }
 
 } // namespace duct::editor_widgets

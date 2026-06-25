@@ -55,7 +55,7 @@ struct DuctToolbarItemDesc {
     const char* label = nullptr;
     DuctToolbarItemFlags flags = DuctToolbarItemFlags::None;
     DuctToolbarItemVisual visual = DuctToolbarItemVisual::Text;
-    imgui_theme::EditorIconRole iconRole = imgui_theme::EditorIconRole::Warning;
+    imgui_theme::EditorIconRole iconRole = imgui_theme::EditorIconRole::DuctLogo;
     float width = 0.0F;
     float height = 0.0F;
 };

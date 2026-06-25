@@ -1,4 +1,5 @@
 find_package(imgui CONFIG REQUIRED)
+find_package(Stb REQUIRED)
 
 add_library(duct_imgui_backend STATIC
     imgui_backend.h
@@ -7,6 +8,8 @@ add_library(duct_imgui_backend STATIC
     imgui_context.cpp
     imgui_font_atlas.h
     imgui_font_atlas.cpp
+    imgui_icon_atlas.h
+    imgui_icon_atlas.cpp
     imgui_platform_cursor_detail.h
     imgui_texture_registry.h
     imgui_texture_registry.cpp
@@ -18,6 +21,10 @@ add_library(duct_imgui_backend STATIC
 
 target_include_directories(duct_imgui_backend PUBLIC
     ${PROJECT_SOURCE_DIR}
+)
+
+target_include_directories(duct_imgui_backend PRIVATE
+    ${Stb_INCLUDE_DIR}
 )
 
 target_compile_features(duct_imgui_backend PUBLIC cxx_std_20)
@@ -46,6 +53,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     imgui_context.cpp
     imgui_font_atlas.h
     imgui_font_atlas.cpp
+    imgui_icon_atlas.h
+    imgui_icon_atlas.cpp
     imgui_platform_cursor_detail.h
     imgui_texture_registry.h
     imgui_texture_registry.cpp

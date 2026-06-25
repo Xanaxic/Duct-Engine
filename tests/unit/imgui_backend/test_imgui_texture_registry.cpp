@@ -177,8 +177,8 @@ TEST(ImGuiTextureRegistry, OutOfRangeIdReturnsError) {
     ImGuiTextureRegistry registry;
     ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2, /*maxTextures=*/2).IsOk());
 
-    EXPECT_TRUE(registry.ResolveForFrame(UiTextureId{}, 0).IsErr());        // invalid (index 0)
-    EXPECT_TRUE(registry.ResolveForFrame(UiTextureId{99, 1}, 0).IsErr());   // out of range
+    EXPECT_TRUE(registry.ResolveForFrame(UiTextureId{}, 0).IsErr());      // invalid (index 0)
+    EXPECT_TRUE(registry.ResolveForFrame(UiTextureId{99, 1}, 0).IsErr()); // out of range
 }
 
 TEST(ImGuiTextureRegistry, ResolveRejectsOutOfRangeFrameSlot) {
@@ -199,24 +199,26 @@ TEST(ImGuiTextureRegistry, RejectsInvalidHandlesOnRegister) {
     EXPECT_TRUE(registry.Register(duct::rhi::TextureHandle{}, duct::rhi::SamplerHandle{}).IsErr());
 }
 
-TEST(ImGuiTextureRegistry, EnforcesFixedBudget) {
+TEST(ImGuiTextureRegistry, EnforcesE7FixedBudget) {
     MockDevice device;
     ImGuiTextureRegistry registry;
-    // E1 budget: font + viewport == 2 live textures.
-    ASSERT_TRUE(registry.Initialize(device, /*framesInFlight=*/2,
-                                    ImGuiTextureRegistry::kMaxUiTexturesE1)
-                    .IsOk());
+    // E7 budget: font + viewport + icon atlas == 3 live textures.
+    ASSERT_TRUE(
+        registry.Initialize(device, /*framesInFlight=*/2, ImGuiTextureRegistry::kMaxUiTexturesE7)
+            .IsOk());
 
     auto a = MakeTexPair(device);
     auto b = MakeTexPair(device);
     auto c = MakeTexPair(device);
+    auto d = MakeTexPair(device);
     ASSERT_TRUE(registry.Register(a.texture, a.sampler).IsOk()); // 1: font
     ASSERT_TRUE(registry.Register(b.texture, b.sampler).IsOk()); // 2: viewport
+    ASSERT_TRUE(registry.Register(c.texture, c.sampler).IsOk()); // 3: icon atlas
 
-    // Third registration must be rejected — no silent pool growth.
-    auto third = registry.Register(c.texture, c.sampler);
-    ASSERT_TRUE(third.IsErr());
-    EXPECT_EQ(third.GetError(), duct::ErrorCode::DescriptorPoolExhausted);
+    // Fourth registration must be rejected — no silent pool growth.
+    auto fourth = registry.Register(d.texture, d.sampler);
+    ASSERT_TRUE(fourth.IsErr());
+    EXPECT_EQ(fourth.GetError(), duct::ErrorCode::DescriptorPoolExhausted);
 }
 
 TEST(ImGuiTextureRegistry, ZeroMaxTexturesRejected) {

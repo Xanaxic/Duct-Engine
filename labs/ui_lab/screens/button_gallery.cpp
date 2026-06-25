@@ -21,21 +21,19 @@ void DrawButtonResultDiagnostic(UiLabAppState& state,
     ImGui::TextUnformatted(state.lastIconError.c_str());
 }
 
-void DrawTextButton(UiLabAppState& state,
-                    const ui_runtime::UiDrawContext& ui,
+void DrawTextButton(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
                     editor_widgets::DuctButtonDesc desc) {
     DrawButtonResultDiagnostic(state, editor_widgets::DuctTextButton(ui, desc));
 }
 
-void DrawIconDiagnostic(UiLabAppState& state,
-                        const ui_runtime::UiDrawContext& ui,
+void DrawIconDiagnostic(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
                         editor_widgets::DuctButtonDesc desc) {
     const auto result = editor_widgets::DuctIconButton(ui, desc);
     if (result.IsOk()) {
         return;
     }
     state.lastIconError = std::string(result.GetMessage());
-    ImGui::TextUnformatted("Icon font is not bound.");
+    ImGui::TextUnformatted("Icon button diagnostic:");
     ImGui::TextUnformatted(state.lastIconError.c_str());
 }
 
@@ -45,22 +43,19 @@ void DrawButtonGallery(UiLabAppState& state, const ui_runtime::UiDrawContext& ui
     ImGui::TextUnformatted("Button Gallery");
     ImGui::Separator();
 
-    DrawTextButton(state,
-                   ui,
+    DrawTextButton(state, ui,
                    editor_widgets::DuctButtonDesc{
                        .label = "Primary",
                        .variant = editor_widgets::DuctButtonVariant::Primary,
                    });
     ImGui::SameLine();
-    DrawTextButton(state,
-                   ui,
+    DrawTextButton(state, ui,
                    editor_widgets::DuctButtonDesc{
                        .label = "Secondary",
                        .variant = editor_widgets::DuctButtonVariant::Secondary,
                    });
     ImGui::SameLine();
-    DrawTextButton(state,
-                   ui,
+    DrawTextButton(state, ui,
                    editor_widgets::DuctButtonDesc{
                        .label = "Danger",
                        .variant = editor_widgets::DuctButtonVariant::Danger,
@@ -68,16 +63,14 @@ void DrawButtonGallery(UiLabAppState& state, const ui_runtime::UiDrawContext& ui
 
     ImGui::Spacing();
 
-    DrawTextButton(state,
-                   ui,
+    DrawTextButton(state, ui,
                    editor_widgets::DuctButtonDesc{
                        .label = "Selected",
                        .variant = editor_widgets::DuctButtonVariant::Secondary,
                        .state = editor_widgets::DuctButtonStateFlags::Selected,
                    });
     ImGui::SameLine();
-    DrawTextButton(state,
-                   ui,
+    DrawTextButton(state, ui,
                    editor_widgets::DuctButtonDesc{
                        .label = "Disabled",
                        .variant = editor_widgets::DuctButtonVariant::Primary,
@@ -85,23 +78,20 @@ void DrawButtonGallery(UiLabAppState& state, const ui_runtime::UiDrawContext& ui
                    });
 
     ImGui::Spacing();
-    DrawIconDiagnostic(state,
-                       ui,
+    DrawIconDiagnostic(state, ui,
                        editor_widgets::DuctButtonDesc{
-                           .label = "Save",
+                           .label = "New file",
                            .variant = editor_widgets::DuctButtonVariant::Primary,
-                           .iconRole = imgui_theme::EditorIconRole::Save,
+                           .iconRole = imgui_theme::EditorIconRole::NewFile,
                        });
-    DrawButtonResultDiagnostic(
-        state,
-        editor_widgets::DuctToolButton(
-            ui,
-            editor_widgets::DuctButtonDesc{
-                .label = "Translate",
-                .variant = editor_widgets::DuctButtonVariant::Secondary,
-                .state = editor_widgets::DuctButtonStateFlags::Selected,
-                .iconRole = imgui_theme::EditorIconRole::Translate,
-            }));
+    DrawButtonResultDiagnostic(state,
+                               editor_widgets::DuctToolButton(
+                                   ui, editor_widgets::DuctButtonDesc{
+                                           .label = "Open folder",
+                                           .variant = editor_widgets::DuctButtonVariant::Secondary,
+                                           .state = editor_widgets::DuctButtonStateFlags::Selected,
+                                           .iconRole = imgui_theme::EditorIconRole::OpenFolder,
+                                       }));
 }
 
 } // namespace duct::ui_lab

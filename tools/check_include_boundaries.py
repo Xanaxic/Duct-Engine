@@ -393,14 +393,16 @@ RULES: List[Rule] = [
         ],
         "tools/asset_importer must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
-    # stb_image.h must stay importer-only; never appear in engine/, runtime-app/, editor-app/, or tests/
+    # stb_image.h stays private to explicitly registered owners:
+    # tools/asset_importer for offline texture import and duct_imgui_backend for
+    # the runtime editor icon atlas PNG decode boundary.
     (
         "engine/**",
         [
             r"<stb_image\.h>",
             r'"stb_image\.h"',
         ],
-        "stb_image.h must never be included from engine/ (importer-only)",
+        "stb_image.h must never be included from engine/ except duct_imgui_backend icon atlas decode",
     ),
     (
         "runtime-app/**",
@@ -758,6 +760,11 @@ EXEMPTIONS: List[Exemption] = [
         "tests/unit/rendering/test_rhi_dispatch.cpp",
         r'"engine/platform/window\.h"',
         "rhi_dispatch public API is platform-coupled; its test needs the Window type",
+    ),
+    (
+        "engine/ui/imgui_backend/imgui_icon_atlas.cpp",
+        r"<stb_image\.h>",
+        "duct_imgui_backend privately owns runtime PNG decode for the editor icon atlas",
     ),
 ]
 

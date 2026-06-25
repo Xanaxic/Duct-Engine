@@ -49,9 +49,9 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     }
 
     // 3. Texture registry (bind group layout + per-frame bind groups).
-    //    E1 budget is fixed at font atlas + one viewport texture.
+    //    E7 budget is fixed at font atlas + viewport texture + icon atlas.
     auto registryResult = registry_.Initialize(*desc.device, desc.framesInFlight,
-                                               ImGuiTextureRegistry::kMaxUiTexturesE1);
+                                               ImGuiTextureRegistry::kMaxUiTexturesE7);
     if (registryResult.IsErr()) {
         input_.Shutdown();
         context_.Destroy();
@@ -81,10 +81,36 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     ImGui::SetCurrentContext(context_.Get());
     ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(fontTextureId_.Pack()));
 
-    // 6. Renderer (pipeline + per-frame buffers).
+    // 6. Optional editor icon atlas upload/register. Product/editor runtime
+    // requires this descriptor; backend-only tests may omit it.
+    if (!desc.iconAtlasPath.empty()) {
+        auto iconAtlasResult = iconAtlas_.Load(*desc.device, desc.iconAtlasPath);
+        if (iconAtlasResult.IsErr()) {
+            fontAtlas_.Shutdown();
+            registry_.Shutdown();
+            input_.Shutdown();
+            context_.Destroy();
+            return iconAtlasResult;
+        }
+
+        auto iconIdResult = registry_.Register(iconAtlas_.GetTexture(), iconAtlas_.GetSampler());
+        if (iconIdResult.IsErr()) {
+            iconAtlas_.Shutdown();
+            fontAtlas_.Shutdown();
+            registry_.Shutdown();
+            input_.Shutdown();
+            context_.Destroy();
+            return Result<void>::Err(iconIdResult.GetError(),
+                                     std::string(iconIdResult.GetMessage()));
+        }
+        iconAtlasTextureId_ = iconIdResult.Unwrap();
+    }
+
+    // 7. Renderer (pipeline + per-frame buffers).
     auto rendererResult = renderer_.Initialize(*desc.device, registry_, desc.shaderDir,
                                                desc.colorFormat, desc.framesInFlight);
     if (rendererResult.IsErr()) {
+        iconAtlas_.Shutdown();
         fontAtlas_.Shutdown();
         registry_.Shutdown();
         input_.Shutdown();
@@ -108,10 +134,12 @@ void ImGuiBackend::Shutdown() noexcept {
     // than whatever was last set globally (matters for multi-context / tests).
     ImGui::SetCurrentContext(context_.Get());
     renderer_.Shutdown();
+    iconAtlas_.Shutdown();
     fontAtlas_.Shutdown();
     registry_.Shutdown();
     input_.Shutdown();
     context_.Destroy();
+    iconAtlasTextureId_ = UiTextureId{};
     fontTextureId_ = UiTextureId{};
     frameStarted_ = false;
     initialized_ = false;
@@ -198,6 +226,22 @@ auto ImGuiBackend::UpdateTexture(UiTextureId id, rhi::TextureHandle texture,
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackend not initialized");
     }
     return registry_.Update(id, texture, sampler, currentFrameSlot);
+}
+
+auto ImGuiBackend::GetIconAtlasInfo() const -> Result<ImGuiIconAtlasInfo> {
+    if (!initialized_) {
+        return Result<ImGuiIconAtlasInfo>::Err(ErrorCode::InvalidData,
+                                               "ImGuiBackend not initialized");
+    }
+    if (!iconAtlasTextureId_.IsValid()) {
+        return Result<ImGuiIconAtlasInfo>::Err(ErrorCode::InvalidData,
+                                               "ImGuiBackend icon atlas is not loaded");
+    }
+    return Result<ImGuiIconAtlasInfo>::Ok(ImGuiIconAtlasInfo{
+        .textureId = iconAtlasTextureId_,
+        .width = iconAtlas_.GetWidth(),
+        .height = iconAtlas_.GetHeight(),
+    });
 }
 
 bool ImGuiBackend::WantCaptureMouse() const noexcept {

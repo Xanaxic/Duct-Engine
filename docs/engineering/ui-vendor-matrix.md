@@ -34,6 +34,7 @@
 |--------|-------------------------------|----------------|
 | Dear ImGui | `duct_imgui_backend`；其它 editor 模块允许 PRIVATE 依赖 imgui 本体画 UI | — |
 | FreeType | `duct_imgui_backend`（font atlas） | 任何其它模块 |
+| stb_image | `duct_imgui_backend`（runtime icon atlas PNG decode, implementation `.cpp` only） | public header、非 backend engine 模块、runtime-app、editor-app、tests |
 | ImGuizmo | `duct_editor_widgets`（implementation `.cpp` only） | public header、app、framework、panels |
 | ImViewGizmo | `duct_editor_widgets`（implementation `.cpp` only） | public header、app、framework、panels |
 
@@ -78,7 +79,7 @@
 | Runtime dependency allowed | yes |
 | Persistent data ownership | Duct owns identity / document / format |
 | Replacement strategy | 可切换为 `stb_truetype`（public domain 单头文件）若 FreeType 许可证成为问题；当前无切换需求 |
-| Known limitations | E6 不构建自定义字形范围或 icon font atlas（post-E6）；当前仅用于默认 UI 字体光栅化 |
+| Known limitations | 当前仅用于默认 UI 字体光栅化；E7.4 editor icons 走 raster atlas，不走字体 glyph |
 | Verification test | ImGui font atlas 构建 + UI 渲染 smoke（已存在） |
 
 ### 3. ImGuizmo
@@ -99,6 +100,25 @@
 | Replacement strategy | 通过 `EditorGizmo` adapter + `gizmo_matrix_adapter` 隔离；替换 ImGuizmo 只需重写 `duct_editor_widgets` 实现，不改工具/文档 API |
 | Known limitations | 仅支持标准 TRS（translate / rotate / scale）；无自定义约束 gizmo；scale gizmo 在非均匀缩放场景有限制 |
 | Verification test | compile-boundary test：`duct_test_imguizmo_compile_boundary`；矩阵布局契约：`duct_test_gizmo_matrix_adapter`；工具事务路径：`duct_test_editor_tool_manager` / `duct_test_set_transform_command` |
+
+### 3b. stb_image
+
+| 字段 | 值 |
+|------|-----|
+| Name | stb_image |
+| Purpose | Decode the editor raster icon atlas PNG into RGBA8 before RHI upload |
+| Source | https://github.com/nothings/stb |
+| Pinned version / commit | vcpkg baseline `stb` port（same dependency already listed in root `vcpkg.json`） |
+| License | Public domain or MIT |
+| Integration mode | vcpkg include directory via `find_package(Stb REQUIRED)`；`STB_IMAGE_IMPLEMENTATION` appears only in `engine/ui/imgui_backend/imgui_icon_atlas.cpp` for this runtime boundary |
+| CMake target | `duct_imgui_backend` |
+| Public include boundary | `duct_imgui_backend` implementation `.cpp` only；public headers do not expose stb types |
+| Owning Duct module | `duct_imgui_backend` |
+| Runtime dependency allowed | yes, narrowly for editor icon atlas PNG decode |
+| Persistent data ownership | Duct owns icon role mapping, atlas path, provenance, and runtime texture id contract |
+| Replacement strategy | Replace `ImGuiIconAtlas` decoder implementation; keep `ImGuiBackendDesc::iconAtlasPath` and `UiIconAtlasDesc` contracts stable |
+| Known limitations | Runtime use is limited to one editor icon atlas PNG. General resource/asset image decoding remains importer/tooling-owned and must not move through this path. |
+| Verification test | `duct_test_imgui_font_atlas` covers `ImGuiIconAtlas` PNG decode/upload smoke; `tools/check_include_boundaries.py` allows only this backend `.cpp` exception |
 
 ### 4. ImGuizmo ViewManipulate
 
@@ -134,7 +154,7 @@
 | ImSequencer | Timeline / sequencer 编辑 | `duct_editor_timeline` | E13（Timeline / Sequencer Foundation） |
 | GraphEditor | Graph editor 参考实现或替代画布 | `duct_editor_graph` | E11（Graph Editor Foundation） |
 | ImThemes | Theme authoring / reference（主题可视化编辑/生成） | `duct_imgui_theme` | **非运行时依赖**。离线参考/生成来源：用 ImThemes 生成 DuctIndustrialGraphite 初始 token 值后即脱离。不进入 Duct CMake / vcpkg |
-| Icon font | Editor 图标字体（toolbar / panel / asset browser） | `duct_imgui_theme` + `duct_imgui_backend` font atlas | 后续字体资产批次（选型 FontAwesome 6 Free / Lucide 等 + pin version 在集成时做） |
+| Raster icon atlas replacement | Future replacement of `/engine/ui/icons/duct_editor_icons.png` if product art changes | `duct_imgui_backend` + `duct_ui_runtime` | 随产品视觉更新；必须更新 role mapping 与 provenance |
 | File dialog 候选 | Asset Browser / Open / SaveAs 原生文件对话框 | 待定 | E8（Asset Browser + Thumbnail Cache） |
 | Custom Duct Widgets | Duct 自定义 editor widget（search bar / asset field / property widgets 等） | `duct_editor_widgets` | 随用随加 |
 
@@ -159,7 +179,8 @@
 
 ## 后续提示
 
-- **Icon font**：集成 icon font 时，将 "Icon font" 条目从 Part B 升级到 Part A，
-  填满全部字段，并在 `duct_imgui_backend` font atlas 实现 compile-boundary 测试。
+- **Raster icon atlas**：E7.4 已接入 runtime raster atlas。后续更换图标集时更新
+  `resources/engine/ui/icons/duct_editor_icons.png`、role mapping、provenance 与相关测试，不回退到
+  字形编号路径。
 - **E11–E14（Graph / Timeline / Profiler 等）**：集成对应 vendor 时，各自按本矩阵的 R1–R8 规则
   和字段模板做 full audit，将条目从 Part B 升级到 Part A。

@@ -6,6 +6,7 @@
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
 
 #include <cstdint>
 #include <memory>
@@ -38,6 +39,7 @@ struct EditorHostDesc {
 struct EditorFrameDesc {
     app::ScenePreviewRenderPath* scenePreview = nullptr;
     imgui_theme::IEditorFontResolver* fontResolver = nullptr;
+    ui_runtime::UiIconAtlasDesc iconAtlas{};
     /// Per-frame platform input snapshot (game-loop owned). When non-null and the
     /// viewport is hovered, drives the RMB fly camera via ViewportNavigationTool.
     const platform::Input* input = nullptr;

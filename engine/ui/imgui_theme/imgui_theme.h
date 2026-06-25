@@ -35,8 +35,7 @@ namespace duct::imgui_theme {
 /// Resolved font binding produced by IEditorFontResolver. Only valid within the
 /// live ImGui context / font atlas lifetime. Must not be persisted.
 struct EditorFontBinding {
-    ImFont* font = nullptr; // Filled by the font atlas owner. May be nullptr for
-                            // EditorFontRole::Icon in E6 (icon font not loaded yet).
+    ImFont* font = nullptr; // Filled by the font atlas owner.
 };
 
 // ---- Runtime tokens (resolved, hold ImFont*, NOT serializable) ----
@@ -45,7 +44,6 @@ struct EditorThemeRuntimeTokens {
     std::array<duct::math::float4, kEditorColorRoleCount> colors{};
     std::array<float, kEditorSpacingRoleCount> spacing{};
     std::array<EditorFontBinding, kEditorFontRoleCount> fonts{};
-    std::array<char32_t, kEditorIconRoleCount> icons{};
     float rounding = 0.0F;
     float borderSize = 1.0F;
     float disabledAlpha = 0.5F;
@@ -83,10 +81,9 @@ class IEditorFontResolver {
 
 /// Resolve source tokens into runtime tokens by binding fonts through the
 /// resolver and applying dpiScale to spacing / font sizes. dpiScale multiplies
-/// spacing values and font sizePx before resolving; color and icon codepoints
-/// are copied unchanged. If the resolver returns Err for any font role other
-/// than EditorFontRole::Icon (which may be unbound in E6), this function
-/// returns Err — no silent fallback to a default font.
+/// spacing values and font sizePx before resolving; colors are copied unchanged.
+/// If the resolver returns Err for any font role, this function returns Err —
+/// no silent fallback to a default font.
 [[nodiscard]] auto ResolveThemeTokens(const EditorThemeSourceTokens& src,
                                       IEditorFontResolver& fonts, float dpiScale)
     -> Result<EditorThemeRuntimeTokens>;

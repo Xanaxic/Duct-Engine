@@ -3,6 +3,7 @@
 
 #include "engine/ui/imgui_backend/imgui_context.h"
 #include "engine/ui/imgui_backend/imgui_font_atlas.h"
+#include "engine/ui/imgui_backend/imgui_icon_atlas.h"
 
 #include "tests/shared/rendering/mock_rhi_device.h"
 
@@ -10,11 +11,18 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+
 namespace {
 
 using duct::imgui_backend::ImGuiContextOwner;
 using duct::imgui_backend::ImGuiFontAtlas;
+using duct::imgui_backend::ImGuiIconAtlas;
 using duct::tests::rendering::MockDevice;
+
+auto RepoRoot() -> std::filesystem::path {
+    return std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path().parent_path();
+}
 
 TEST(ImGuiContextOwner, CreateConfiguresDockingAndDisablesViewports) {
     ImGuiContextOwner owner;
@@ -77,6 +85,35 @@ TEST(ImGuiFontAtlas, BuildReportsWriteFailure) {
     ImGuiFontAtlas atlas;
     EXPECT_TRUE(atlas.Build(device, owner.Get()).IsErr()); // no silent fallback
     owner.Destroy();
+}
+
+TEST(ImGuiIconAtlas, LoadUploadsPngTextureAndSampler) {
+    MockDevice device;
+    ImGuiIconAtlas atlas;
+
+    auto result =
+        atlas.Load(device, RepoRoot() / "resources/engine/ui/icons/duct_editor_icons.png");
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(atlas.GetWidth(), 512u);
+    EXPECT_EQ(atlas.GetHeight(), 384u);
+    EXPECT_TRUE(atlas.GetTexture().IsValid());
+    EXPECT_TRUE(atlas.GetSampler().IsValid());
+
+    const auto& storage = device.GetTextureStorage(atlas.GetTexture());
+    EXPECT_EQ(storage.size(), 512u * 384u * 4u);
+
+    atlas.Shutdown();
+}
+
+TEST(ImGuiIconAtlas, MissingFileReturnsErr) {
+    MockDevice device;
+    ImGuiIconAtlas atlas;
+
+    auto result = atlas.Load(device, "resources/engine/ui/icons/missing.png");
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::FileNotFound);
 }
 
 } // namespace

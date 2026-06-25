@@ -6,6 +6,7 @@
 #include "engine/application/engine_context.h"
 #include "engine/application/scene_preview_render_path.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
@@ -27,12 +28,14 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
+constexpr std::string_view kIconAtlasVirtualPath{"/engine/ui/icons/duct_editor_icons.png"};
 
 [[nodiscard]] auto ValidateEditorRenderContext(const app::EngineContext& context) -> Result<void> {
     if (!context.window) {
@@ -107,6 +110,7 @@ struct EditorRenderPath::Impl {
     rhi::SamplerHandle viewportSampler{};
     imgui_backend::UiTextureId viewportTextureId{};
     bool viewportTextureRegistered = false;
+    imgui_backend::ImGuiIconAtlasInfo iconAtlasInfo{};
 
     std::unique_ptr<EditorHost> host;
 
@@ -141,6 +145,12 @@ struct EditorRenderPath::Impl {
         imgui_backend::ImGuiBackendDesc desc;
         desc.device = engine.rhiDevice;
         desc.shaderDir = shaderDir;
+        auto iconPath = engine.vfs->Resolve(kIconAtlasVirtualPath);
+        if (iconPath.IsErr()) {
+            return Result<void>::Err(iconPath.GetError(), "EditorRenderPath icon atlas: " +
+                                                              std::string(iconPath.GetMessage()));
+        }
+        desc.iconAtlasPath = iconPath.Unwrap().string();
         desc.colorFormat = swapchain.GetFormat();
         desc.framesInFlight = frameCtx.framesInFlight;
 
@@ -148,6 +158,14 @@ struct EditorRenderPath::Impl {
         if (initResult.IsErr()) {
             return initResult;
         }
+        auto iconInfoResult = imgui->GetIconAtlasInfo();
+        if (iconInfoResult.IsErr()) {
+            imgui->Shutdown();
+            return Result<void>::Err(iconInfoResult.GetError(),
+                                     "EditorRenderPath icon atlas info: " +
+                                         std::string(iconInfoResult.GetMessage()));
+        }
+        iconAtlasInfo = iconInfoResult.Unwrap();
 
         // Create the sampler used to display the ViewportColor texture. Linear
         // filtering with clamp-to-edge is the standard choice for a fullscreen
@@ -302,6 +320,11 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     EditorFrameDesc frameDesc;
     frameDesc.scenePreview = impl_->scene.get();
     frameDesc.fontResolver = &fontResolver;
+    frameDesc.iconAtlas = ui_runtime::UiIconAtlasDesc{
+        .textureId = impl_->iconAtlasInfo.textureId.Pack(),
+        .width = impl_->iconAtlasInfo.width,
+        .height = impl_->iconAtlasInfo.height,
+    };
     frameDesc.input = engine.input; // game-loop owned per-frame snapshot
     frameDesc.deltaSeconds = dt;
     frameDesc.dpiScale = 1.0F;

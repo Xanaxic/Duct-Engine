@@ -22,7 +22,7 @@ standards:
 通过平台抽象层消费事件和窗口信息、通过 RHI 抽象层渲染，将 Dear ImGui 集成进引擎。
 绝不直接包含 SDL3 或 Vulkan 头文件。
 提供 ImGui 上下文初始化、每帧 NewFrame/Render 调用以及
-字体 Atlas 上传。
+字体 Atlas 与编辑器 raster icon atlas 上传。
 
 ## 约束
 
@@ -39,9 +39,10 @@ standards:
 | `ImGuiContextOwner` | ImGui 上下文唯一生命周期所有者；启用 docking，显式禁用 multi-viewport；保持 legacy font-atlas 路径（不设 `RendererHasTextures`） |
 | `ImGuiPlatformInput` | `platform::Event` → ImGui IO（鼠标/键盘/滚轮/文本/焦点）；高 DPI IME 坐标换算；OS cursor request 同步；capture flags |
 | `ImGuiFontAtlas` | `GetTexDataAsRGBA32` → RHI 纹理（staging buffer + `CopyBufferToTexture`） |
-| `ImGuiTextureRegistry` | 稳定 `UiTextureId`（index+generation）→ per-frame-slot bind group；in-flight-safe resize；E1 固定预算 |
+| `ImGuiIconAtlas` | backend-private stb PNG decode → RGBA8 RHI 纹理；只服务 `/engine/ui/icons/duct_editor_icons.png` 这类 editor raster atlas |
+| `ImGuiTextureRegistry` | 稳定 `UiTextureId`（index+generation）→ per-frame-slot bind group；in-flight-safe resize；E7 固定预算 |
 | `ImGuiRhiRenderer` | draw-data CPU 重打包 + 自写 RHI 渲染路径 + `DrawIndexed` |
-| `ImGuiBackend` | facade，组合以上 5 个模块，驱动 BeginFrame/EndFrame/Render |
+| `ImGuiBackend` | facade，组合以上模块，驱动 BeginFrame/EndFrame/Render，并在提供 icon atlas path 时公开稳定 atlas `UiTextureId` + pixel size |
 
 ## E1 状态
 
@@ -50,6 +51,7 @@ standards:
 - `ImGuiPlatformInput`
 - `ImGuiFontAtlas`
 - `ImGuiTextureRegistry`
+- `ImGuiIconAtlas`（E7.4）：从调用方传入的 repo asset path 解码/upload/register 一张 editor icon atlas。
 - `ImGuiRhiRenderer`
 - `ImGuiBackend` facade
 - 自写 RHI 渲染路径（不经 imgui_impl_* 官方后端）
@@ -69,13 +71,13 @@ standards:
   真实 GPU draw/descriptor 路径，不声明 pixel correctness。
 
 固定约束（E1 anti-shortcut gate）：
-- descriptor 预算固定：font + viewport，最多 2 个 `UiTextureId`（`Initialize` 的 `maxTextures` 参数 E1 传 2）。
+- descriptor 预算固定：font + viewport + icon atlas，最多 3 个 `UiTextureId`
+  （`Initialize` 的 `maxTextures` 参数 E7 传 3）。缺预算返回 `DescriptorPoolExhausted`，
+  不静默扩容。
+- icon atlas path 可为空以支持 backend-only/non-icon 单测；editor/lab 产品集成必须传入
+  `/engine/ui/icons/duct_editor_icons.png` 经 VFS 解析后的真实路径，并把 `GetIconAtlasInfo()`
+  结果传给 `duct_ui_runtime`。
 - 不扩展 RHI `VertexFormat` / index 类型：顶点在 CPU 端重打包为浮点格式，索引加宽为 `uint32`。
 - 不直连 SDL：cursor shape/visibility 只能通过 `platform::Window` 抽象同步，禁止包含 SDL
   头文件或调用 official SDL ImGui backend。
-
-未接入（后续批次）：
-- `EditorRenderPath` 驱动 backend（E2）
-- DockSpace / panel rendering（E2+）
-- `ViewportColor` texture integration（E3）
 

@@ -108,8 +108,8 @@ L0 平台
 | **resource** | 🟢 | 3825 | `unit/resource` | AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue、mesh/material/texture/environment 资源；`.ducttexture` CPU-side format 支持 RGBA8、RGBA16F、R16G16F；`.ductenv` 保存 RGBA16F cube/irradiance/prefilter payload；demo HDRI 可由 CPU IBL baker `tools/generate_ductenv_from_hdr.py` 生成并写出 provenance sidecar | 无热重载、无异步、无依赖卸载追踪；project-level environment import/cook UI 仍未实现 |
 | **application** | 🟢 | 3591 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership、`ApplicationDesc::projectPath` / `engineResourceRoot`、项目 `/project` VFS mount、按 render-path requirement 挂载 `/engine` built-ins、ScenePreviewRenderPath options/external camera input | fixed-step loop 通过 `SimulationDomain` 驱动真实 `VelocityIntegrator` simulation system；project mode 使用项目内 engine config；clear/triangle/textured_quad 不要求 `/engine`，scene/editor 要求显式资源根；服务 lifecycle 仍可继续硬化 |
 | **serialization** | 🟢 | 2461 | `unit/serialization` | BinaryWriter/Reader format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持 | 无 v1->v2 migration reader；新增 persisted 类型必须走 stable literal |
-| **imgui-backend** | 🔵 | 2138 | `unit/imgui_backend` | 自写 Dear ImGui RHI backend、font atlas、texture registry、platform input bridge | 只服务 editor v0；无 official SDL/Vulkan backend 依赖 |
-| **ui-runtime** | 🔵 | ~260 | `unit/ui_runtime` | E7 新增 UI runtime owner：`EditorUiRuntime` 初始化 theme store/icon registry/draw context；`BuiltInImGuiFontResolver` 从 editor-app 迁入 engine 层；icon sentinel 查询显式 Err | icon font 资产/atlas 接线仍未实现；toolbar/icon font/product re-entry 仍是后续 E7 批次 |
+| **imgui-backend** | 🔵 | 2138 | `unit/imgui_backend` | 自写 Dear ImGui RHI backend、font atlas、E7.4 raster icon atlas PNG decode/upload/register、texture registry、platform input bridge | 只服务 editor v0；无 official SDL/Vulkan backend 依赖；runtime PNG decode 仅限 backend-private icon atlas |
+| **ui-runtime** | 🔵 | ~260 | `unit/ui_runtime` | E7 新增 UI runtime owner：`EditorUiRuntime` 初始化 theme store/raster icon registry/draw context；`BuiltInImGuiFontResolver` 从 editor-app 迁入 engine 层；缺 icon atlas / 越界 role 显式 Err | raster icon atlas v0 已接 editor/lab；toolbar 仍可保持 text 工具项，资产浏览器等更完整产品面后续接入 |
 | **scene-renderer** | 🟢 v1 | 2148 | `unit/rendering` + integration（含真实 glTF e2e） | ECS draw collection、RenderMetrics frame counters、PBR light v0、GPU mesh/texture/material/environment cache、RenderEnvironmentSystem、skybox pass、scene shader IBL set=2、CPU frustum culling；`integration/rendering/test_gpu_real_model_e2e` 把下载的 DamagedHelmet.glb 经 importer→.ductmesh→GPU→draw command 全链跑通，并通过 offscreen texture readback 验证 skybox、BRDF/material IBL、prefilter roughness sweep 和 DamagedHelmet 环境输出 | 无 LOD、instancing、GPU culling、Scene-owned visibility state；project-level environment import/cook UI、材质/纹理导入 e2e 待补；RHI texture readback/golden 基础能力与 real-model environment golden 已落地（见 rhi 行），更复杂的 screenshot/image-diff regression、post-process golden 仍是后续 |
 | **scene** | 🟢 | 2170 | `unit/scene` | SceneWorld、Transform/Hierarchy/Name/Tag/EnvironmentComponent、SceneSerializer v5、SceneEntityId 双向 remap、Velocity/VelocityIntegrator pilot simulation system | prefab/override/save-delta 仍 planned |
 | **platform** | 🟢 | 1430 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
@@ -126,12 +126,12 @@ L0 平台
 | **camera** | 🟡 v0 | 313 | `unit/camera` | CameraComponent、ProjectionType enum reflection、CameraSystem、editor mutable accessor 注册 | 无 camera stack、render target binding、viewport policy |
 | **gpu-upload** | 🟡 v0 | 298 | `unit/rendering` | CPU->GPU buffer/texture upload glue | 同步上传；无 staging ring |
 | **editor-ui** | 🔵 | 472 | `unit/editor_ui` | PropertyRenderer 支持只读 + callback 可写重载，标量/vector/enum 展示/编辑 | 不直接写 ECS/Scene，不保存，不含 ECS/Scene 依赖 |
-| **imgui-theme** | 🟢 | ~620 | `unit/imgui_theme` | EditorThemeSourceTokens / EditorThemeRuntimeTokens 双层；EditorColorRole/SpacingRole/FontRole/IconRole 枚举；MakeThemeSource / ResolveThemeTokens / ApplyThemeToImGuiStyle 三段式 API；EditorThemeRuntimeStore；IEditorFontResolver 接口；当前非 icon 文本角色显式使用 `ImGuiDefault` 内置字体 spec，空 store accessor 返回 `Err` | icon font runtime 接线 post-E6（EditorIconRole 已定义，atlas 接线需要 icon font 资产） |
+| **imgui-theme** | 🟢 | ~620 | `unit/imgui_theme` | EditorThemeSourceTokens / EditorThemeRuntimeTokens 双层；EditorColorRole/SpacingRole/FontRole/IconRole 枚举；MakeThemeSource / ResolveThemeTokens / ApplyThemeToImGuiStyle 三段式 API；EditorThemeRuntimeStore；IEditorFontResolver 接口；当前文本角色显式使用 `ImGuiDefault` 内置字体 spec，空 store accessor 返回 `Err` | IconRole 现在是 raster atlas 语义角色，不再是字形编号槽 |
 | **editor-framework** | 🔵 | ~2600 | `unit/editor_framework` | EditorShell（当前为 layout-only dockspace owner，不绘制最终产品 chrome/toolbar/status）、ViewportPanel、EditorReflectionContext、EditContext/EditorSelection（多选）、EditorCommandStack/IEditorCommand + explicit merge key；EditorPanelRegistry/MenuRegistry/CommandRegistry（稳定名 + interned handle，menu/command 数据结构仍保留）；EditorLayoutManager（dock 状态唯一所有者，真实 ImGui context 上 load，default dock build 使用 shell dockspace id + size）；EditorServices borrowed-services bag；WriteReflectedProperty；EditorInputChord/ActionRegistry/BindingRegistry/InputSystem（frame resolve + context 优先级）；EditorSettings（editor_settings.toml）；EditorViewportCameraTuning（飞行速度持久化）；ViewportNavigationTool（RMB 相机 + WASD + 调速）；EditorDebugDrawList（CPU grid overlay）；EditorDocumentRegistry/EditorProjectSession/EditorDocument/EditorDocumentId；EditorTransaction（document-scoped） | 产品 chrome/toolbar/status/menu surface 等待 UI Lab 认证后重建；无资产浏览器/编辑器 world；keymap 编辑 UI/IO 未实现 |
 | **editor-documents** | 🔵 | ~520 | `unit/editor_documents` | SceneCommandContext（IEditorCommandContext Scene 实现）；SetTrivialReflectedPropertyCommand；SetTransformCommand（带父矩阵 world↔local TRS + undo/redo）；SceneDocument v0（DocumentId 派生自项目相对路径，dirty/save/IsDirty） | v0 只覆盖 Scene 文档；Material/Blueprint/Graph 文档 post-E6 |
 | **editor-panels** | 🔵 | ~520 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错 | Console/Asset Browser/Play Mode 等产品面等待 UI Lab 认证后再接回 |
 | **editor-tools** | 🔵 | ~460 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
-| **editor-widgets** | 🔵 | ~690 | `unit/editor_widgets` + `unit/editor_tools`（compile-boundary + matrix adapter） | `DuctTextButton` / `DuctIconButton` / `DuctToolButton`（theme/runtime 驱动，icon 缺失显式 Err）；`DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem`（Select/Translate/Rotate/Scale 状态，disabled activation 显式 Err，selected stripe 由 theme token 绘制，item 序列布局收敛在 engine widget 内）；EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角；button/toolbar primitives 已在 UI Lab 骨架中认证，icon font/product re-entry 仍待后续批次 |
+| **editor-widgets** | 🔵 | ~690 | `unit/editor_widgets` + `unit/editor_tools`（compile-boundary + matrix adapter） | `DuctTextButton` / `DuctIconButton` / `DuctToolButton`（theme/runtime 驱动，raster icon 缺失显式 Err，icon/image+text 走 atlas UV）；`DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem`（Select/Translate/Rotate/Scale 状态，disabled activation 显式 Err，selected stripe 由 theme token 绘制，item 序列布局收敛在 engine widget 内）；EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角；button/toolbar primitives 已在 UI Lab 骨架中认证，完整产品入口 chrome/资产面仍待后续批次 |
 | **editor-project** | 🔵 | ~770 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/mark-missing，缺失 index 返回空、损坏格式返回 Err | 模板服务 + 项目入口 ProjectIndex 数据/IO 基础，非 runtime document；Create/Open/Import/Scan/Remove/Reveal UI actions 尚未接线 |
 
 **工具与入口（非 engine/LOC 表）**：
@@ -159,8 +159,7 @@ L0 平台
   `ApplicationDesc::renderPathFactory` 注入 `UiLabRenderPath`，只依赖 engine 侧 UI/backend/runtime
   targets。当前提供 theme/button/toolbar gallery；Button Gallery 调用 `duct_editor_widgets`
   button primitives，Toolbar Gallery 调用 engine 侧 `DuctToolbar` primitive 验证 text tool
-  切换、selected stripe 和 disabled action 语义；icon font 缺失通过 UI/runtime/widget `Err`
-  显式暴露。
+  切换、selected stripe 和 disabled action 语义；Icon Gallery 展示 E7.4 raster atlas 全部 12 个角色。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
 
@@ -192,7 +191,7 @@ L0 平台
 |----|------|------|---------|
 | **grid render pass** | 🔵 PARTIAL | CPU scaffold（`EditorDebugDrawList::AddGridXZ`）+ 主题颜色 + editor-app 侧 `editor_grid_overlay` 已落地，GPU smoke test 通过（Disabled path）；**真实 LineList pipeline + grid shader + frame-graph pass 未实现**，GPU 版本暂 Disabled | 需要 GPU LineList pipeline + grid vertex buffer + frame-graph pass 接入，经 GPU 验证 |
 | **keymap.json IO / 可编辑快捷键** | 🔴 DEFERRED | §12.7 明确推迟（E6 范围外）。`EditorInputChord` 文本 round-trip 已落地；绑定编辑 UI、冲突报告、keymap.json 文件 IO 均未实现 | E7+ 中 keymap editor 批次 |
-| **icon font runtime 接线** | 🔴 DEFERRED | `EditorIconRole` 枚举和 token slot 已定义；icon font 未集成 atlas，`EditorFontRole::Icon` 在 E6 允许 nullptr 绑定（不 fallback） | 需要 icon font 资产（.ttf）+ atlas builder 接线 |
+| **raster icon atlas runtime 接线** | 🟢 CLOSED E7.4 | 用户提供 4x3 raster sheet 已切成 `/engine/ui/icons/duct_editor_icons.png`；`duct_imgui_backend` decode/upload/register 一张 atlas，`duct_ui_runtime` 以 packed texture id + UV role metadata 初始化，editor/lab 产品路径都必须传 atlas descriptor | 后续若要替换图标集，更新 repo atlas + role mapping + provenance，不回退到字形编号路径 |
 | **多场景 tab / Open/SaveAs** | 🔴 DEFERRED | 当前只有 defaultScene v0 单文档模式；`EditorDocumentRegistry` already-one invariant 为多文档预留了扩展点 | file picker、多 tab、非 defaultScene 场景管理是后续批次 |
 
 ---
@@ -212,7 +211,7 @@ L0 平台
 | **Frame Graph 图编译器** | 已有显式 compile plan 和 builder-only API，但仍按声明顺序执行 | 需要自动 barrier、transient aliasing、多 pass 剔除时 |
 | **GPU memory / descriptor scaling** | Vulkan backend 的 explicit descriptor pools 已支持有上限增长；D3D12 backend 有 D1 minimal bounded descriptor storage（view/sampler heap + generation/non-zero fence retirement）和 clear-present gate，但还不是 03e 完整 allocator；GPU allocation policy 已收口到 backend-private `VulkanGpuAllocator`，但仍是 raw Vulkan allocation；upload path 仍是立即同步 v0，只支持显式格式的 tightly packed texture upload | 大量资源、padded texture upload、bindless、streaming、residency 出现时 |
 | **Save/Prefab 上层格式** | SceneSerializer v5 和 SceneEntityId 已落地；仓库没有历史 record-order scene 资产集 | 需要 prefab override、save delta、runtime dynamic entity persistence 时 |
-| **Editor Platform（E6）** | ✅ 已实现 v0：Editor Platform Foundation（主题/Host/registries/layout/session/document/input/nav-tool/debug-draw/gizmo helpers/tools/transaction）已落地（见"一句话总结"）；PARTIAL 项见"E6 partial/deferred 项"小节 | 接入 E7+ 功能时先确认 grid GPU pass、keymap IO、icon font、viewport picking 等缺口是否已补 |
+| **Editor Platform（E6）** | ✅ 已实现 v0：Editor Platform Foundation（主题/Host/registries/layout/session/document/input/nav-tool/debug-draw/gizmo helpers/tools/transaction）已落地（见"一句话总结"）；PARTIAL 项见"E6 partial/deferred 项"小节 | 接入 E7+ 功能时先确认 grid GPU pass、keymap IO、viewport picking 等缺口是否已补；raster icon atlas 已在 E7.4 接线 |
 | **本地并行构建稳定性** | AV 进程（杀毒软件）会在 Ninja 并行构建时锁定 post-build 文件，导致 all-target 并行构建偶发性失败；使用 NMake（serial）构建和 `run_with_watchdog.ps1` 可规避 | 推进到 CI 服务器环境时（无 AV 干扰），可恢复 Ninja 并行 |
 
 ---
@@ -252,7 +251,7 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 2. **判断 AI 计划是否靠谱**：计划依赖的模块在第二部分是真实/v0，还是第三部分 planned？
    依赖 planned feature 时必须拆前置 foundation，不要假装已经实现。
 3. **下一阶段焦点（E6 之后）**：E6 Editor Platform Foundation 已落地；E7+ 推进时先补仍存在的 editor closeout 缺口
-   （grid GPU pass、keymap IO、icon font、viewport picking），再推进
+   （grid GPU pass、keymap IO、viewport picking），再推进
    E7 Platform Multi-Window / E8 Asset Browser / E9 Mouse Picking。
    低层侧：继续关注第四部分承重缺口，它们最可能阻塞 physics、gameplay、networking、resource/rendering 扩展。
 4. **过期保护**：本文件快照日期以顶部生成日期为准。代码改了就用第五部分命令重新核对，不要盲信旧数字。
@@ -309,5 +308,5 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 
 1. **grid render GPU pass**：CPU scaffold 完整，GPU LineList pipeline + shader + frame-graph pass 需 GPU 验证后补入。
 
-其余 deferred 项（keymap IO、icon font、multi-scene/Open/SaveAs）仍需按功能批次补齐；不得用
+其余 deferred 项（keymap IO、multi-scene/Open/SaveAs）仍需按功能批次补齐；不得用
 silent fallback 或临时 UI 约定冒充已实现。

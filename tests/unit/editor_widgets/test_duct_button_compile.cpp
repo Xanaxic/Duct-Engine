@@ -9,6 +9,12 @@
 
 namespace {
 
+constexpr duct::ui_runtime::UiIconAtlasDesc kTestAtlas{
+    .textureId = 0x0000000200000001ULL,
+    .width = 512,
+    .height = 384,
+};
+
 void ApplyStore(duct::imgui_theme::EditorThemeRuntimeStore& store) {
     duct::imgui_theme::EditorThemeRuntimeTokens tokens{};
     tokens.disabledAlpha = 0.45F;
@@ -31,20 +37,16 @@ TEST(DuctButtonCompile, TextButtonRequiresThemeStore) {
     EXPECT_NE(result.GetMessage().find("theme"), std::string_view::npos);
 }
 
-TEST(DuctButtonCompile, IconButtonReportsUnboundIcon) {
+TEST(DuctButtonCompile, IconButtonReportsMissingIconRegistry) {
     duct::imgui_theme::EditorThemeRuntimeStore store;
     ApplyStore(store);
-    duct::ui_runtime::UiIconRegistry icons;
-    auto source = duct::imgui_theme::MakeDuctIndustrialGraphiteSource();
-    ASSERT_TRUE(icons.Apply(source.icons).IsOk());
 
     duct::ui_runtime::UiDrawContext ui{};
     ui.theme = &store;
-    ui.icons = &icons;
 
     duct::editor_widgets::DuctButtonDesc desc{};
-    desc.label = "Save";
-    desc.iconRole = duct::imgui_theme::EditorIconRole::Save;
+    desc.label = "New File";
+    desc.iconRole = duct::imgui_theme::EditorIconRole::NewFile;
 
     const auto result = duct::editor_widgets::DuctIconButton(ui, desc);
 
@@ -53,20 +55,19 @@ TEST(DuctButtonCompile, IconButtonReportsUnboundIcon) {
     EXPECT_NE(result.GetMessage().find("icon"), std::string_view::npos);
 }
 
-TEST(DuctButtonCompile, ToolButtonAcceptsSelectedAndDisabledFlags) {
+TEST(DuctButtonCompile, ToolButtonWithRasterIconRequiresLiveContextAfterValidation) {
     duct::imgui_theme::EditorThemeRuntimeStore store;
     ApplyStore(store);
     duct::ui_runtime::UiIconRegistry icons;
-    auto source = duct::imgui_theme::MakeDuctIndustrialGraphiteSource();
-    ASSERT_TRUE(icons.Apply(source.icons).IsOk());
+    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas).IsOk());
 
     duct::ui_runtime::UiDrawContext ui{};
     ui.theme = &store;
     ui.icons = &icons;
 
     duct::editor_widgets::DuctButtonDesc desc{};
-    desc.label = "Translate";
-    desc.iconRole = duct::imgui_theme::EditorIconRole::Translate;
+    desc.label = "Open Folder";
+    desc.iconRole = duct::imgui_theme::EditorIconRole::OpenFolder;
     desc.variant = duct::editor_widgets::DuctButtonVariant::Secondary;
     desc.state = duct::editor_widgets::DuctButtonStateFlags::Selected |
                  duct::editor_widgets::DuctButtonStateFlags::Disabled;
@@ -75,5 +76,5 @@ TEST(DuctButtonCompile, ToolButtonAcceptsSelectedAndDisabledFlags) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("icon"), std::string_view::npos);
+    EXPECT_NE(result.GetMessage().find("live ImGui context"), std::string_view::npos);
 }

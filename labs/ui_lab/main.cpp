@@ -32,10 +32,10 @@ int main(int argc, char** argv) {
 
     duct::app::ApplicationDesc desc;
     desc.configPath = args.configPath;
-    desc.renderPathRequiresEngineResources = false;
+    desc.renderPathRequiresEngineResources = true;
     desc.renderPathFactory =
-        [](duct::app::EngineContext& context, const std::string& shaderDir)
-        -> duct::Result<std::unique_ptr<duct::app::IRenderPath>> {
+        [](duct::app::EngineContext& context,
+           const std::string& shaderDir) -> duct::Result<std::unique_ptr<duct::app::IRenderPath>> {
         auto path = duct::ui_lab::UiLabRenderPath::Create(context, shaderDir);
         if (path.IsErr()) {
             return duct::Result<std::unique_ptr<duct::app::IRenderPath>>::Err(
@@ -46,8 +46,7 @@ int main(int argc, char** argv) {
 
     auto app = duct::app::Application::Create(desc);
     if (app.IsErr()) {
-        std::fprintf(stderr, "ui_lab create failed: %s\n",
-                     std::string(app.GetMessage()).c_str());
+        std::fprintf(stderr, "ui_lab create failed: %s\n", std::string(app.GetMessage()).c_str());
         return 1;
     }
 

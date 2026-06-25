@@ -2,6 +2,7 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
 #include "engine/platform/window.h"
@@ -14,6 +15,7 @@
 #include "engine/ui/ui_runtime/builtin_imgui_font_resolver.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 #include "labs/ui_lab/screens/button_gallery.h"
+#include "labs/ui_lab/screens/icon_gallery.h"
 #include "labs/ui_lab/screens/theme_gallery.h"
 #include "labs/ui_lab/screens/toolbar_gallery.h"
 #include "labs/ui_lab/ui_lab_app_state.h"
@@ -23,6 +25,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace duct::ui_lab {
@@ -30,6 +33,7 @@ namespace duct::ui_lab {
 namespace {
 
 constexpr log::Category kLogCategory{"UiLab"};
+constexpr std::string_view kIconAtlasVirtualPath{"/engine/ui/icons/duct_editor_icons.png"};
 
 [[nodiscard]] auto ValidateUiLabContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr) {
@@ -100,6 +104,15 @@ struct UiLabRenderPath::Impl {
         imgui_backend::ImGuiBackendDesc desc;
         desc.device = engine.rhiDevice;
         desc.shaderDir = shaderDir;
+        if (engine.vfs == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidData, "UiLab requires VFS for icon atlas");
+        }
+        auto iconPath = engine.vfs->Resolve(kIconAtlasVirtualPath);
+        if (iconPath.IsErr()) {
+            return Result<void>::Err(iconPath.GetError(),
+                                     "UiLab icon atlas: " + std::string(iconPath.GetMessage()));
+        }
+        desc.iconAtlasPath = iconPath.Unwrap().string();
         desc.colorFormat = swapchainResult.Unwrap().get().GetFormat();
         desc.framesInFlight = frameCtxResult.Unwrap().framesInFlight;
 
@@ -108,8 +121,21 @@ struct UiLabRenderPath::Impl {
             return initResult;
         }
 
+        auto iconAtlas = imgui.GetIconAtlasInfo();
+        if (iconAtlas.IsErr()) {
+            imgui.Shutdown();
+            return Result<void>::Err(iconAtlas.GetError(), "UiLab icon atlas info: " +
+                                                               std::string(iconAtlas.GetMessage()));
+        }
+
         ui_runtime::EditorUiRuntimeDesc runtimeDesc{
             .fontResolver = &fontResolver,
+            .iconAtlas =
+                ui_runtime::UiIconAtlasDesc{
+                    .textureId = iconAtlas.Unwrap().textureId.Pack(),
+                    .width = iconAtlas.Unwrap().width,
+                    .height = iconAtlas.Unwrap().height,
+                },
             .dpiScale = 1.0F,
         };
         auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
@@ -187,6 +213,11 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         if (ImGui::BeginTabItem(ScreenName(UiLabScreen::ButtonGallery))) {
             impl_->state.activeScreen = UiLabScreen::ButtonGallery;
             DrawButtonGallery(impl_->state, drawContext);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem(ScreenName(UiLabScreen::IconGallery))) {
+            impl_->state.activeScreen = UiLabScreen::IconGallery;
+            DrawIconGallery(impl_->state, drawContext);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem(ScreenName(UiLabScreen::ToolbarGallery))) {

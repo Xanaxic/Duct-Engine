@@ -41,15 +41,16 @@ borrowed draw context 与 theme color role。
 - `DuctTextButton` / `DuctIconButton` / `DuctToolButton`：Button primitive API。调用方通过
   `DuctButtonDesc` 声明 primary / secondary / danger 变体、selected / disabled 状态以及
   icon role。颜色只读取 `UiDrawContext.theme` 中的 `EditorThemeRuntimeStore`；缺 theme、空
-  store、缺 icon registry、unbound icon codepoint 或 icon font 未绑定均返回 `Result Err`，
-  不做文字 icon fallback。
+  store、缺 icon registry、缺 raster atlas role、无 live ImGui context 均返回 `Result Err`，
+  不做文字、空白或字体 fallback。`DuctIconButton` / `DuctToolButton` 使用 registry 返回的
+  packed texture id + UV rect 显式绘制 atlas image，并用 theme text color tint。
 - `DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem`：toolbar primitive API。当前支持
   Select / Translate / Rotate / Scale 工具状态，selected 状态在 ImGui 绘制路径中通过 theme
   token 绘制可见 stripe。`ActivateToolbarItem` 是纯状态 helper，disabled item 激活会返回
   `Result Err` 且不改变 active tool；`DuctToolbar` 统一绘制 item 序列和水平布局，toolbar
-  本身不依赖 Scene、ECS、editor-framework、editor-app、runtime-app 或 labs。E7.3 lab 使用
-  text toolbar item；如果调用方请求 icon / icon+text 视觉但 icon registry/font 未接线，
-  错误由 button primitive 显式传播，不做 fake icon fallback。
+  本身不依赖 Scene、ECS、editor-framework、editor-app、runtime-app 或 labs。E7.3 toolbar 可继续
+  使用 text item；如果调用方请求 icon / icon+text 视觉但 raster atlas 未接线，错误由 button
+  primitive 显式传播，不做 fake icon fallback。
 - `EditorGizmo`：ImGuizmo translate/rotate/scale adapter。公共接口接收 view/projection/object
   matrix 与 viewport rect，返回 changed object matrix；ImGuizmo API 仅在实现文件中调用。
 - `EditorViewGizmo`：基于 ImGuizmo `ViewManipulate` 的方向 cube 控件。

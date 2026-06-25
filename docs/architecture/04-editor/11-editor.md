@@ -177,21 +177,26 @@ ImGui 的 `ImGuiConfigFlags_ViewportsEnable` 允许面板窗口脱离主窗口�
 FontManager:
   LoadDefaultFont() → ImFont*          // JetBrains Mono 14px（代码/控制台）
   LoadUIFont() → ImFont*               // Noto Sans 14px（面板 UI）
-  LoadIconFont() → ImFont*             // FontAwesome 6 图标
   LoadCJKFont() → ImFont*              // 思源黑体（中/日/韩字符）
 
-  FontAtlas 合并策略:
-    - 使用 ImGui 的 Glyph Ranges 合并多字体到单一 Atlas 纹理
+  文本 FontAtlas 合并策略:
+    - 使用 ImGui 的 Glyph Ranges 合并文本字体到单一 Atlas 纹理
     - 代码字体 (ASCII 32-127 + 扩展拉丁) → ~3K glyphs
     - CJK 字体 (常用 6000+ 汉字) → ~8K glyphs，按需加载
-    - Icon 字体 → ~1.5K glyphs
-    - 总计 ~12K glyphs，Atlas 纹理 2048x2048 RGBA（16MB）
+    - UI 图标不走字体字形；E7.4 起由独立 raster icon atlas 贴图提供
+    - 总计 ~11K 文本 glyphs，Atlas 纹理预算按字体集单独评估
 
   FontAtlas 生成:
     1. ImGui::GetIO().Fonts->AddFontFromFileTTF(...) 依次添加各字体
     2. ImGui::GetIO().Fonts->Build() → 生成 Atlas 纹理
     3. 将 Atlas 像素数据上传到 GPU
     4. 创建 BindGroup 供 ImGui Shader 采样
+
+  IconAtlas 生成:
+    1. 通过 VFS 解析 /engine/ui/icons/duct_editor_icons.png
+    2. duct_imgui_backend 使用私有 PNG decoder 解码 RGBA8
+    3. 上传并注册为稳定 UI texture id
+    4. duct_ui_runtime 将 EditorIconRole 映射为 texture id + UV rect
 ```
 
 #### 事件优先级与 ImGui

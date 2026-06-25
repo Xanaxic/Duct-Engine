@@ -8,6 +8,12 @@
 
 namespace {
 
+constexpr duct::ui_runtime::UiIconAtlasDesc kTestAtlas{
+    .textureId = 0x0000000200000001ULL,
+    .width = 512,
+    .height = 384,
+};
+
 class ImGuiContextGuard {
   public:
     ImGuiContextGuard() {
@@ -49,6 +55,7 @@ TEST(EditorUiRuntime, InvalidDpiReturnsErr) {
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
+    desc.iconAtlas = kTestAtlas;
     desc.dpiScale = 0.0F;
 
     auto result = runtime.Initialize(desc);
@@ -57,20 +64,54 @@ TEST(EditorUiRuntime, InvalidDpiReturnsErr) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
-TEST(UiIconRegistry, SentinelCodepointReturnsErr) {
+TEST(EditorUiRuntime, MissingIconAtlasReturnsErr) {
     ImGuiContextGuard guard;
     duct::ui_runtime::BuiltInImGuiFontResolver fonts;
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
-    auto initialized = runtime.Initialize(desc);
-    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
-
-    auto result = runtime.IconRegistry().Codepoint(duct::imgui_theme::EditorIconRole::Save);
+    auto result = runtime.Initialize(desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("unbound"), std::string_view::npos);
+    EXPECT_NE(result.GetMessage().find("atlas"), std::string_view::npos);
+    EXPECT_FALSE(runtime.IsInitialized());
+}
+
+TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
+    duct::ui_runtime::UiIconRegistry icons;
+    auto applied = icons.ApplyAtlas(kTestAtlas);
+    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+
+    auto result = icons.Icon(duct::imgui_theme::EditorIconRole::OpenFolder);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto icon = result.Unwrap();
+    EXPECT_EQ(icon.textureId, kTestAtlas.textureId);
+    EXPECT_EQ(icon.pixelWidth, 128u);
+    EXPECT_EQ(icon.pixelHeight, 128u);
+    EXPECT_FLOAT_EQ(icon.uv.u0, 0.5F);
+    EXPECT_FLOAT_EQ(icon.uv.v0, 0.0F);
+}
+
+TEST(UiIconRegistry, OutOfRangeRoleReturnsErr) {
+    duct::ui_runtime::UiIconRegistry icons;
+    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas).IsOk());
+
+    auto result = icons.Icon(static_cast<duct::imgui_theme::EditorIconRole>(999));
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(UiIconRegistry, NegativeSentinelRoleReturnsErr) {
+    duct::ui_runtime::UiIconRegistry icons;
+    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas).IsOk());
+
+    auto result = icons.Icon(static_cast<duct::imgui_theme::EditorIconRole>(-1));
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
 TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
@@ -79,6 +120,7 @@ TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
+    desc.iconAtlas = kTestAtlas;
     desc.dpiScale = 1.0F;
 
     auto initialized = runtime.Initialize(desc);

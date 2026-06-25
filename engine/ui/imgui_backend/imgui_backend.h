@@ -25,6 +25,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/imgui_backend/imgui_context.h"
 #include "engine/ui/imgui_backend/imgui_font_atlas.h"
+#include "engine/ui/imgui_backend/imgui_icon_atlas.h"
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
 #include "engine/ui/imgui_backend/imgui_rhi_renderer.h"
 #include "engine/ui/imgui_backend/imgui_texture_registry.h"
@@ -49,9 +50,16 @@ namespace duct::imgui_backend {
 
 struct ImGuiBackendDesc {
     rhi::RHIDevice* device = nullptr;
-    std::string shaderDir;                          // directory containing "imgui/*.spv"
+    std::string shaderDir;                            // directory containing "imgui/*.spv"
+    std::string iconAtlasPath;                        // optional PNG atlas for editor icons
     rhi::Format colorFormat = rhi::Format::Undefined; // target attachment format
-    std::uint32_t framesInFlight = 0;               // from FrameResourceContext.framesInFlight
+    std::uint32_t framesInFlight = 0;                 // from FrameResourceContext.framesInFlight
+};
+
+struct ImGuiIconAtlasInfo {
+    UiTextureId textureId{};
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
 };
 
 class ImGuiBackend {
@@ -103,6 +111,7 @@ class ImGuiBackend {
     [[nodiscard]] bool WantCaptureKeyboard() const noexcept;
 
     [[nodiscard]] auto GetFontTextureId() const noexcept -> UiTextureId { return fontTextureId_; }
+    [[nodiscard]] auto GetIconAtlasInfo() const -> Result<ImGuiIconAtlasInfo>;
     [[nodiscard]] auto GetTextureRegistry() noexcept -> ImGuiTextureRegistry& { return registry_; }
 
   private:
@@ -111,9 +120,11 @@ class ImGuiBackend {
     ImGuiContextOwner context_{};
     ImGuiPlatformInput input_{};
     ImGuiFontAtlas fontAtlas_{};
+    ImGuiIconAtlas iconAtlas_{};
     ImGuiTextureRegistry registry_{};
     ImGuiRhiRenderer renderer_{};
     UiTextureId fontTextureId_{};
+    UiTextureId iconAtlasTextureId_{};
 };
 
 } // namespace duct::imgui_backend

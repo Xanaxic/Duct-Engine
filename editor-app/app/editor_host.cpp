@@ -370,6 +370,7 @@ struct EditorHost::Impl {
         ui_runtime::EditorUiRuntimeDesc runtimeDesc{
             .themeId = desc.themeId,
             .fontResolver = frame.fontResolver,
+            .iconAtlas = frame.iconAtlas,
             .dpiScale = dpiScale,
         };
         auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
@@ -845,9 +846,8 @@ auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameD
     // Rebuild the grid floor overlay from theme-role colours. The
     // theme is guaranteed applied above. A build failure (no theme) is non-fatal:
     // the overlay is simply left empty this frame (no hardcoded fallback colours).
-    if (auto grid =
-            BuildEditorGridOverlay(impl_->uiRuntime.ThemeStore(), impl_->gridConfig,
-                                   impl_->gridOverlay);
+    if (auto grid = BuildEditorGridOverlay(impl_->uiRuntime.ThemeStore(), impl_->gridConfig,
+                                           impl_->gridOverlay);
         grid.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "Grid overlay build skipped: %s",
                       std::string(grid.GetMessage()).c_str());

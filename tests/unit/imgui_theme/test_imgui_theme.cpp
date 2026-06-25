@@ -120,9 +120,9 @@ TEST(EditorThemeRoleCounts, SentinelCountsMatchEnumSize) {
     EXPECT_EQ(duct::imgui_theme::kEditorSpacingRoleCount,
               static_cast<std::size_t>(EditorSpacingRole::DockTabPadding) + 1);
     EXPECT_EQ(duct::imgui_theme::kEditorFontRoleCount,
-              static_cast<std::size_t>(EditorFontRole::Icon) + 1);
+              static_cast<std::size_t>(EditorFontRole::Small) + 1);
     EXPECT_EQ(duct::imgui_theme::kEditorIconRoleCount,
-              static_cast<std::size_t>(EditorIconRole::Error) + 1);
+              static_cast<std::size_t>(EditorIconRole::DuplicateFile) + 1);
 }
 
 // ---- Factory ----
@@ -145,7 +145,7 @@ TEST(MakeDuctIndustrialGraphiteSource, EverySpacingRoleIsPositive) {
     }
 }
 
-TEST(MakeDuctIndustrialGraphiteSource, NonIconFontSpecsUseBuiltInDefaultFont) {
+TEST(MakeDuctIndustrialGraphiteSource, FontSpecsUseBuiltInDefaultFont) {
     const auto t = MakeDuctIndustrialGraphiteSource();
     const auto& defaultSpec = t.fonts[static_cast<std::size_t>(EditorFontRole::Ui)];
     EXPECT_EQ(defaultSpec.family, "ImGuiDefault");
@@ -153,10 +153,6 @@ TEST(MakeDuctIndustrialGraphiteSource, NonIconFontSpecsUseBuiltInDefaultFont) {
     EXPECT_GT(defaultSpec.sizePx, 0.0F);
 
     for (std::size_t i = 0; i < t.fonts.size(); ++i) {
-        const auto role = static_cast<EditorFontRole>(i);
-        if (role == EditorFontRole::Icon) {
-            continue;
-        }
         EXPECT_EQ(t.fonts[i].family, defaultSpec.family) << "font role " << i;
         EXPECT_EQ(t.fonts[i].style, defaultSpec.style) << "font role " << i;
         EXPECT_FLOAT_EQ(t.fonts[i].sizePx, defaultSpec.sizePx) << "font role " << i;
@@ -203,7 +199,7 @@ TEST(ResolveThemeTokens, ScalesSpacingByDpi) {
     EXPECT_FLOAT_EQ(tokens.rounding, src.rounding * 2.0F);
 }
 
-TEST(ResolveThemeTokens, CopiesColorsAndIconsUnchanged) {
+TEST(ResolveThemeTokens, CopiesColorsUnchanged) {
     const auto src = MakeDuctIndustrialGraphiteSource();
     StubFontResolver fonts;
     auto rt = ResolveThemeTokens(src, fonts, 1.0F);
@@ -215,32 +211,15 @@ TEST(ResolveThemeTokens, CopiesColorsAndIconsUnchanged) {
         EXPECT_EQ(tokens.colors[i].z, src.colors[i].z);
         EXPECT_EQ(tokens.colors[i].w, src.colors[i].w);
     }
-    for (std::size_t i = 0; i < src.icons.size(); ++i) {
-        EXPECT_EQ(tokens.icons[i], src.icons[i]);
-    }
 }
 
-TEST(ResolveThemeTokens, IconFontBindingIsNullWhenFamilyEmpty) {
-    const auto src = MakeDuctIndustrialGraphiteSource();
-    StubFontResolver fonts;
-    auto rt = ResolveThemeTokens(src, fonts, 1.0F);
-    ASSERT_TRUE(rt.IsOk()) << rt.GetMessage();
-    const auto& tokens = rt.Unwrap();
-    const auto iconIdx = static_cast<std::size_t>(EditorFontRole::Icon);
-    EXPECT_EQ(tokens.fonts[iconIdx].font, nullptr);
-}
-
-TEST(ResolveThemeTokens, NonIconFontsResolvedByResolver) {
+TEST(ResolveThemeTokens, FontsResolvedByResolver) {
     const auto src = MakeDuctIndustrialGraphiteSource();
     StubFontResolver fonts;
     auto rt = ResolveThemeTokens(src, fonts, 1.0F);
     ASSERT_TRUE(rt.IsOk()) << rt.GetMessage();
     const auto& tokens = rt.Unwrap();
     for (std::size_t i = 0; i < tokens.fonts.size(); ++i) {
-        const auto role = static_cast<EditorFontRole>(i);
-        if (role == EditorFontRole::Icon) {
-            continue;
-        }
         EXPECT_NE(tokens.fonts[i].font, nullptr) << "font role " << i << " not resolved";
     }
 }

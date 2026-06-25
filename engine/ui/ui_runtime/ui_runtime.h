@@ -10,6 +10,7 @@ namespace duct::ui_runtime {
 struct EditorUiRuntimeDesc {
     imgui_theme::EditorThemeId themeId = imgui_theme::EditorThemeId::DuctIndustrialGraphite;
     imgui_theme::IEditorFontResolver* fontResolver = nullptr;
+    UiIconAtlasDesc iconAtlas{};
     float dpiScale = 1.0F;
 };
 

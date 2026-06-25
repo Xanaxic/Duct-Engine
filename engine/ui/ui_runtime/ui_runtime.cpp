@@ -21,39 +21,34 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
 
     auto source = imgui_theme::MakeThemeSource(desc.themeId);
     if (source.IsErr()) {
-        return Result<void>::Err(source.GetError(),
-                                 "EditorUiRuntime theme source: " +
-                                     std::string(source.GetMessage()));
+        return Result<void>::Err(source.GetError(), "EditorUiRuntime theme source: " +
+                                                        std::string(source.GetMessage()));
     }
 
     auto runtime =
         imgui_theme::ResolveThemeTokens(source.Unwrap(), *desc.fontResolver, desc.dpiScale);
     if (runtime.IsErr()) {
-        return Result<void>::Err(runtime.GetError(),
-                                 "EditorUiRuntime theme resolve: " +
-                                     std::string(runtime.GetMessage()));
+        return Result<void>::Err(runtime.GetError(), "EditorUiRuntime theme resolve: " +
+                                                         std::string(runtime.GetMessage()));
     }
 
     const auto& tokens = runtime.Unwrap();
     auto styleResult = imgui_theme::ApplyThemeToImGuiStyle(tokens);
     if (styleResult.IsErr()) {
-        return Result<void>::Err(styleResult.GetError(),
-                                 "EditorUiRuntime theme style: " +
-                                     std::string(styleResult.GetMessage()));
+        return Result<void>::Err(styleResult.GetError(), "EditorUiRuntime theme style: " +
+                                                             std::string(styleResult.GetMessage()));
     }
 
     auto storeResult = themeStore_.Apply(tokens);
     if (storeResult.IsErr()) {
-        return Result<void>::Err(storeResult.GetError(),
-                                 "EditorUiRuntime theme store: " +
-                                     std::string(storeResult.GetMessage()));
+        return Result<void>::Err(storeResult.GetError(), "EditorUiRuntime theme store: " +
+                                                             std::string(storeResult.GetMessage()));
     }
 
-    auto iconResult = iconRegistry_.Apply(tokens.icons);
+    auto iconResult = iconRegistry_.ApplyAtlas(desc.iconAtlas);
     if (iconResult.IsErr()) {
-        return Result<void>::Err(iconResult.GetError(),
-                                 "EditorUiRuntime icon registry: " +
-                                     std::string(iconResult.GetMessage()));
+        return Result<void>::Err(iconResult.GetError(), "EditorUiRuntime icon registry: " +
+                                                            std::string(iconResult.GetMessage()));
     }
 
     initialized_ = true;

@@ -86,13 +86,13 @@ auto ImGuiTextureRegistry::Register(rhi::TextureHandle texture, rhi::SamplerHand
                                         "Register: invalid texture or sampler handle");
     }
 
-    // Enforce the fixed E1 descriptor budget.  entries_[0] is the reserved
+    // Enforce the fixed descriptor budget.  entries_[0] is the reserved
     // 1-based sentinel, so the number of live textures is entries_.size() - 1.
     if (entries_.size() - 1 >= maxTextures_) {
-        return Result<UiTextureId>::Err(
-            ErrorCode::DescriptorPoolExhausted,
-            "ImGuiTextureRegistry budget exceeded (max " + std::to_string(maxTextures_) +
-                " textures: E1 = font + viewport only)");
+        return Result<UiTextureId>::Err(ErrorCode::DescriptorPoolExhausted,
+                                        "ImGuiTextureRegistry budget exceeded (max " +
+                                            std::to_string(maxTextures_) +
+                                            " textures: E7 = font + viewport + icon atlas)");
     }
 
     Entry entry{};
@@ -145,7 +145,8 @@ auto ImGuiTextureRegistry::Validate(UiTextureId id) const -> Result<std::size_t>
     }
     const auto& entry = entries_[id.index];
     if (!entry.live) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData, "UI texture id refers to dead slot");
+        return Result<std::size_t>::Err(ErrorCode::InvalidData,
+                                        "UI texture id refers to dead slot");
     }
     if (entry.generation != id.generation) {
         return Result<std::size_t>::Err(ErrorCode::InvalidData,
@@ -188,11 +189,11 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureId id, std::uint32_t current
     auto indexResult = Validate(id);
     if (indexResult.IsErr()) {
         return Result<rhi::BindGroupHandle>::Err(indexResult.GetError(),
-                                                     std::string(indexResult.GetMessage()));
+                                                 std::string(indexResult.GetMessage()));
     }
     if (currentFrameSlot >= framesInFlight_) {
         return Result<rhi::BindGroupHandle>::Err(ErrorCode::InvalidData,
-                                                     "ResolveForFrame: currentFrameSlot out of range");
+                                                 "ResolveForFrame: currentFrameSlot out of range");
     }
 
     auto& entry = entries_[indexResult.Unwrap()];
@@ -203,7 +204,7 @@ auto ImGuiTextureRegistry::ResolveForFrame(UiTextureId id, std::uint32_t current
         auto writeResult = WriteSlot(entry, currentFrameSlot);
         if (writeResult.IsErr()) {
             return Result<rhi::BindGroupHandle>::Err(writeResult.GetError(),
-                                                         std::string(writeResult.GetMessage()));
+                                                     std::string(writeResult.GetMessage()));
         }
     }
 
