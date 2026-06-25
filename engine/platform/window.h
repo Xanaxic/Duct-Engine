@@ -19,6 +19,21 @@ struct TextInputRect {
     std::int32_t height = 0;
 };
 
+enum class CursorShape : std::uint8_t {
+    Arrow,
+    TextInput,
+    Crosshair,
+    ResizeAll,
+    ResizeNS,
+    ResizeEW,
+    ResizeNESW,
+    ResizeNWSE,
+    Hand,
+    Wait,
+    Progress,
+    NotAllowed,
+};
+
 class Window {
   public:
     Window() noexcept;
@@ -53,6 +68,15 @@ class Window {
     // SDL_SetTextInputArea failure is returned as Err.
     [[nodiscard]] auto SetTextInputArea(const TextInputRect& rect,
                                         std::int32_t cursorPos) -> Result<void>;
+
+    // ── OS cursor ────────────────────────────────────────────────────────────
+
+    // Set the OS cursor shape for this window. The platform backend owns and
+    // caches native cursor objects; SDL failures are returned as Err.
+    [[nodiscard]] auto SetCursorShape(CursorShape shape) -> Result<void>;
+
+    // Show or hide the OS cursor. SDL failures are returned as Err.
+    [[nodiscard]] auto SetCursorVisible(bool visible) -> Result<void>;
 
     // ── Display / content scale ──────────────────────────────────────────────
 

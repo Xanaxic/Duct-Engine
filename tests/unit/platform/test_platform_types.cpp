@@ -67,13 +67,41 @@ TEST(PlatformTypes, MigratedCases) {
         (void)t;
     }
 
-    // Test 5: Event struct default initialization
+    // Test 5: CursorShape enum values
+    {
+        auto shape = duct::platform::CursorShape::Arrow;
+        (void)shape;
+        shape = duct::platform::CursorShape::TextInput;
+        (void)shape;
+        shape = duct::platform::CursorShape::Crosshair;
+        (void)shape;
+        shape = duct::platform::CursorShape::ResizeAll;
+        (void)shape;
+        shape = duct::platform::CursorShape::ResizeNS;
+        (void)shape;
+        shape = duct::platform::CursorShape::ResizeEW;
+        (void)shape;
+        shape = duct::platform::CursorShape::ResizeNESW;
+        (void)shape;
+        shape = duct::platform::CursorShape::ResizeNWSE;
+        (void)shape;
+        shape = duct::platform::CursorShape::Hand;
+        (void)shape;
+        shape = duct::platform::CursorShape::Wait;
+        (void)shape;
+        shape = duct::platform::CursorShape::Progress;
+        (void)shape;
+        shape = duct::platform::CursorShape::NotAllowed;
+        (void)shape;
+    }
+
+    // Test 6: Event struct default initialization
     {
         duct::platform::Event event;
         EXPECT_TRUE(event.windowId == 0);
     }
 
-    // Test 6: Event with WindowResizeData
+    // Test 7: Event with WindowResizeData
     {
         duct::platform::Event event;
         event.type = duct::platform::EventType::WindowResize;
@@ -84,7 +112,7 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(event.data.windowResize.height == 1080);
     }
 
-    // Test 7: Event with KeyData
+    // Test 8: Event with KeyData
     {
         duct::platform::Event event;
         event.type = duct::platform::EventType::KeyDown;
@@ -94,7 +122,7 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(event.data.key.key == 65);
     }
 
-    // Test 8: Event with MouseMoveData
+    // Test 9: Event with MouseMoveData
     {
         duct::platform::Event event;
         event.type = duct::platform::EventType::MouseMove;
@@ -106,12 +134,12 @@ TEST(PlatformTypes, MigratedCases) {
         EXPECT_TRUE(event.data.mouseMove.dx == 5.0f);
     }
 
-    // Test 9: BackendName
+    // Test 10: BackendName
     {
         EXPECT_TRUE(std::string_view(duct::platform::BackendName()) == "SDL3");
     }
 
-    // Test 10: Window default is null-like
+    // Test 11: Window default is null-like
     {
         duct::platform::Window window;
         // Default-constructed Window has no impl, so failable queries return errors.
@@ -125,5 +153,8 @@ TEST(PlatformTypes, MigratedCases) {
         duct::platform::TextInputRect rect{0, 0, 100, 20};
         EXPECT_TRUE(window.SetTextInputArea(rect, 0).IsErr());
         EXPECT_TRUE(window.GetDisplayScale().IsErr());
+        EXPECT_TRUE(window.SetCursorShape(duct::platform::CursorShape::Arrow).IsErr());
+        EXPECT_TRUE(window.SetCursorVisible(true).IsErr());
+        EXPECT_TRUE(window.SetCursorVisible(false).IsErr());
     }
 }

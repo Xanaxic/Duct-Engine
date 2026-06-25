@@ -252,11 +252,11 @@ MouseMode 枚举:
 Input.SetMouseMode(mode)
 Input.GetMouseMode() → MouseMode
 Input.SetCursorVisible(bool)        // 控制 OS 光标显示
-Input.SetCursorIcon(CursorIcon)     // 系统光标图标（箭头/手型/I型等）
+Input.SetCursorShape(CursorShape)   // 系统光标图标（箭头/手型/I型等）
 Input.WarpMouse(position: int2)     // 将光标移动到指定位置
 ```
 
-**CursorIcon 枚举**：`Arrow`, `IBeam`, `Crosshair`, `Hand`, `ResizeNS`, `ResizeEW`, `ResizeNWSE`, `ResizeNESW`, `Move`, `NotAllowed`
+**CursorShape 枚举**：`Arrow`, `TextInput`, `Crosshair`, `ResizeAll`, `ResizeNS`, `ResizeEW`, `ResizeNESW`, `ResizeNWSE`, `Hand`, `Wait`, `Progress`, `NotAllowed`
 
 **鼠标灵敏度**：在 Action Map 中通过 scale 配置，不在设备层做变换。
 
@@ -915,6 +915,27 @@ Result<void> SetTextInputArea(const TextInputRect& rect, int32_t cursorPos);
                                                    // SDL_SetTextInputArea；逻辑坐标
 // SDL 失败 → Err；未初始化 Window → Err
 
+// ── Window OS 光标生命周期（window.h）───────────────────────────────
+enum class CursorShape : uint8_t {
+    Arrow,
+    TextInput,
+    Crosshair,
+    ResizeAll,
+    ResizeNS,
+    ResizeEW,
+    ResizeNESW,
+    ResizeNWSE,
+    Hand,
+    Wait,
+    Progress,
+    NotAllowed,
+};
+
+Result<void> SetCursorShape(CursorShape shape);  // 设置 OS cursor 形状
+Result<void> SetCursorVisible(bool visible);     // 显示 / 隐藏 OS cursor
+// SDL cursor object 由 Window 后端懒创建并缓存，Window 销毁时 RAII 清理。
+// SDL 创建/设置/显示隐藏失败 → Err；未初始化 Window → Err；不静默 fallback。
+
 // ── Window 显示缩放查询（window.h）──────────────────────────────────
 Result<float> GetDisplayScale() const;
 // SDL_GetWindowDisplayScale() == 0.0f → Err（不静默返回 1.0f）
@@ -1027,7 +1048,7 @@ Input:
   GetMouseButtonHeld(button) → bool
   SetMouseMode(mode: MouseMode)
   SetCursorVisible(bool)
-  SetCursorIcon(icon: CursorIcon)
+  SetCursorShape(shape: CursorShape)
 
   // Gamepad
   GetGamepadCount() → int
