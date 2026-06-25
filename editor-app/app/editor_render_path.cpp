@@ -332,6 +332,13 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return initResult;
     }
 
+    // Load editor-owned dock layout after the ImGui backend has created the
+    // context and before the first frame creates shell/panel windows.
+    auto layoutResult = impl_->host->LoadLayoutIfNeeded();
+    if (layoutResult.IsErr()) {
+        return layoutResult;
+    }
+
     // Compute deltaSeconds once with a steady clock. Used for both the fly-camera
     // movement integration (EditorHost) and the ImGui frame (requires > 0).
     const auto now = std::chrono::steady_clock::now();
@@ -344,6 +351,19 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
     impl_->lastTime = now;
     impl_->haveLastTime = true;
+
+    // 2. Begin the ImGui frame before EditorHost consumes capture state or input.
+    auto beginResult = impl_->imgui->BeginFrame(*engine.window, dt);
+    if (beginResult.IsErr()) {
+        return beginResult;
+    }
+    ImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window};
+
+    impl_->host->SetInputCaptureState(EditorInputCaptureState{
+        .imguiInitialized = impl_->imguiInitialized,
+        .wantCaptureMouse = impl_->imgui->WantCaptureMouse(),
+        .wantCaptureKeyboard = impl_->imgui->WantCaptureKeyboard(),
+    });
 
     BuiltInImGuiFontResolver fontResolver;
     EditorFrameDesc frameDesc;
@@ -358,19 +378,12 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
     EditorHostFrameScope hostFrame{*impl_->host, engine};
 
-    // 2. Tick the inner scene path after EditorHost submits the editor camera
+    // 3. Tick the inner scene path after EditorHost submits the editor camera
     // view, so the preview path never invents a hidden default camera.
     auto sceneResult = impl_->scene->Tick(engine);
     if (sceneResult.IsErr()) {
         return sceneResult;
     }
-
-    // 3. Begin the ImGui frame.
-    auto beginResult = impl_->imgui->BeginFrame(*engine.window, dt);
-    if (beginResult.IsErr()) {
-        return beginResult;
-    }
-    ImGuiFrameScope imguiFrame{*impl_->imgui, *engine.window};
 
     // 4. Register the ViewportColor texture once it exists (after the scene's
     //    first Tick created it).

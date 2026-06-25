@@ -15,16 +15,45 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace {
 
 using duct::ErrorCode;
-using duct::editor_framework::EditorLayoutManager;
+using duct::core::ProjectId;
+using duct::editor_framework::EditorBuiltInDefaultLayoutDesc;
 using duct::editor_framework::EditorLayoutLoadDesc;
 using duct::editor_framework::EditorLayoutLoadReport;
+using duct::editor_framework::EditorLayoutManager;
 using duct::editor_framework::EditorLayoutProjectScope;
 using duct::editor_framework::EditorLayoutSaveDesc;
-using duct::core::ProjectId;
+using duct::editor_framework::EditorPanelContext;
+using duct::editor_framework::EditorPanelDesc;
+using duct::editor_framework::EditorPanelRegistry;
+using duct::editor_framework::IEditorPanel;
+
+class LayoutTestPanel final : public IEditorPanel {
+  public:
+    LayoutTestPanel(std::string stableName, std::string displayTitle)
+        : stableName_(std::move(stableName)), displayTitle_(std::move(displayTitle)) {
+        desc_.stableName = stableName_;
+        desc_.displayTitle = displayTitle_;
+    }
+
+    [[nodiscard]] auto Desc() const noexcept -> const EditorPanelDesc& override { return desc_; }
+    auto Draw(EditorPanelContext&) -> duct::Result<void> override {
+        const std::string label = displayTitle_ + "###" + stableName_;
+        ImGui::Begin(label.c_str());
+        ImGui::TextUnformatted("layout test panel");
+        ImGui::End();
+        return duct::Result<void>::Ok();
+    }
+
+  private:
+    std::string stableName_;
+    std::string displayTitle_;
+    EditorPanelDesc desc_{};
+};
 
 class ImGuiContextGuard {
   public:
@@ -32,6 +61,7 @@ class ImGuiContextGuard {
         IMGUI_CHECKVERSION();
         ctx_ = ImGui::CreateContext();
         ImGui::SetCurrentContext(ctx_);
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         ImGui::GetIO().Fonts->AddFontDefault();
         unsigned char* px = nullptr;
         int w = 0;
@@ -62,7 +92,8 @@ class ImGuiContextGuard {
 class TempDir {
   public:
     TempDir() {
-        const auto stamp = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+        const auto stamp =
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
         path_ = std::filesystem::temp_directory_path() / ("duct_layout_test_" + stamp);
         std::filesystem::create_directories(path_);
     }
@@ -85,6 +116,33 @@ void WriteFile(const std::filesystem::path& path, std::string_view content) {
     f.close();
 }
 
+void RegisterDefaultLayoutTestPanels(EditorPanelRegistry& panels) {
+    ASSERT_TRUE(
+        panels.Register(std::make_unique<LayoutTestPanel>("duct.viewport", "Viewport")).IsOk());
+    ASSERT_TRUE(
+        panels.Register(std::make_unique<LayoutTestPanel>("duct.hierarchy", "Scene Hierarchy"))
+            .IsOk());
+    ASSERT_TRUE(
+        panels.Register(std::make_unique<LayoutTestPanel>("duct.inspector", "Inspector")).IsOk());
+    ASSERT_TRUE(
+        panels.Register(std::make_unique<LayoutTestPanel>("duct.project", "Project")).IsOk());
+}
+
+void ApplyBuiltInDefaultLayoutForTest(EditorLayoutManager& mgr, const EditorPanelRegistry& panels) {
+    ImGui::Begin("Workspace###layout_test_workspace");
+    const ImGuiID dockspaceId = ImGui::GetID("duct.editor.main_dockspace");
+    ImGui::DockSpace(dockspaceId, ImVec2{100.0F, 100.0F}, ImGuiDockNodeFlags_None);
+
+    auto result =
+        mgr.ApplyDockBuilderLayout(EditorBuiltInDefaultLayoutDesc{.dockspaceId = dockspaceId,
+                                                                  .dockspaceWidth = 100.0F,
+                                                                  .dockspaceHeight = 100.0F,
+                                                                  .panels = &panels});
+    ImGui::End();
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+}
+
 } // namespace
 
 // ---- io.IniFilename disabled ----
@@ -96,7 +154,7 @@ TEST(EditorLayoutManager, LoadDisablesImGuiAutoIni) {
 
     EditorLayoutManager mgr;
     EditorLayoutLoadDesc desc{};
-    desc.globalUserLayoutPath = "";  // no files -> built-in default
+    desc.globalUserLayoutPath = ""; // no files -> built-in default
     auto result = mgr.Load(desc);
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 
@@ -174,7 +232,7 @@ TEST(EditorLayoutManager, LoadProjectRecommendedBeatsGlobalUser) {
         .projectId = ProjectId::Null(),
         .projectRoot = tmp.Path(),
         .projectRecommendedLayoutPath = recommendedPath,
-        .userProjectLayoutPath = tmp.Path() / "no_user_project.ini",  // does not exist
+        .userProjectLayoutPath = tmp.Path() / "no_user_project.ini", // does not exist
     };
     desc.globalUserLayoutPath = globalPath;
     auto result = mgr.Load(desc);
@@ -190,7 +248,7 @@ TEST(EditorLayoutManager, LoadCorruptUserProjectFallsThroughToGlobal) {
     // Write a file that exists but is empty (treated as "not loadable" by
     // FileExistsAndNonEmpty check — empty files are skipped).
     const auto userProjectPath = tmp.Path() / "project" / "layout.ini";
-    WriteFile(userProjectPath, "");  // empty
+    WriteFile(userProjectPath, ""); // empty
     const auto globalPath = tmp.Path() / "global" / "layout.ini";
     WriteFile(globalPath, "[Window][Global###glob]\nPos=5,5\nSize=90,90\n");
 
@@ -290,14 +348,106 @@ TEST(EditorLayoutManager, ResetToBuiltInDefaultSucceeds) {
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 }
 
+TEST(EditorLayoutManager, ApplyDockBuilderLayoutRejectsZeroDockspaceId) {
+    ImGuiContextGuard guard;
+    EditorPanelRegistry panels;
+    ASSERT_TRUE(
+        panels.Register(std::make_unique<LayoutTestPanel>("duct.viewport", "Viewport")).IsOk());
+
+    EditorLayoutManager mgr;
+    auto result = mgr.ApplyDockBuilderLayout(EditorBuiltInDefaultLayoutDesc{
+        .dockspaceId = 0, .dockspaceWidth = 100.0F, .dockspaceHeight = 100.0F, .panels = &panels});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+}
+
+TEST(EditorLayoutManager, ApplyDockBuilderLayoutRejectsZeroDockspaceSize) {
+    ImGuiContextGuard guard;
+    EditorPanelRegistry panels;
+    ASSERT_TRUE(
+        panels.Register(std::make_unique<LayoutTestPanel>("duct.viewport", "Viewport")).IsOk());
+
+    ImGui::Begin("Workspace###layout_test_workspace");
+    const ImGuiID dockspaceId = ImGui::GetID("duct.editor.main_dockspace");
+    ImGui::DockSpace(dockspaceId, ImVec2{100.0F, 100.0F}, ImGuiDockNodeFlags_None);
+
+    EditorLayoutManager mgr;
+    auto result =
+        mgr.ApplyDockBuilderLayout(EditorBuiltInDefaultLayoutDesc{.dockspaceId = dockspaceId,
+                                                                  .dockspaceWidth = 0.0F,
+                                                                  .dockspaceHeight = 100.0F,
+                                                                  .panels = &panels});
+    ImGui::End();
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+}
+
+TEST(EditorLayoutManager, ApplyDockBuilderLayoutUsesRegisteredStableLabels) {
+    ImGuiContextGuard guard;
+    EditorPanelRegistry panels;
+    ASSERT_TRUE(
+        panels.Register(std::make_unique<LayoutTestPanel>("duct.hierarchy", "Scene Hierarchy"))
+            .IsOk());
+
+    auto stableLabel = panels.StableLabel("duct.hierarchy");
+    ASSERT_TRUE(stableLabel.IsOk()) << stableLabel.GetMessage();
+    EXPECT_EQ(stableLabel.Unwrap(), "Scene Hierarchy###duct.hierarchy");
+
+    ImGui::GetIO().ConfigDebugIniSettings = true;
+    ImGui::Begin("Workspace###layout_test_workspace");
+    const ImGuiID dockspaceId = ImGui::GetID("duct.editor.main_dockspace");
+    ImGui::DockSpace(dockspaceId, ImVec2{100.0F, 100.0F}, ImGuiDockNodeFlags_None);
+
+    EditorLayoutManager mgr;
+    auto result =
+        mgr.ApplyDockBuilderLayout(EditorBuiltInDefaultLayoutDesc{.dockspaceId = dockspaceId,
+                                                                  .dockspaceWidth = 100.0F,
+                                                                  .dockspaceHeight = 100.0F,
+                                                                  .panels = &panels});
+    ImGui::End();
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const ImGuiDockNode* rootNode = ImGui::DockBuilderGetNode(dockspaceId);
+    ASSERT_NE(rootNode, nullptr);
+    EXPECT_FLOAT_EQ(rootNode->Size.x, 100.0F);
+    EXPECT_FLOAT_EQ(rootNode->Size.y, 100.0F);
+
+    constexpr std::string_view kStableLabel = "Scene Hierarchy###duct.hierarchy";
+    ImGuiWindowSettings* settings = nullptr;
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    for (ImGuiWindowSettings* candidate = ctx->SettingsWindows.begin(); candidate != nullptr;
+         candidate = ctx->SettingsWindows.next_chunk(candidate)) {
+        if (candidate->GetName() == kStableLabel) {
+            settings = candidate;
+            break;
+        }
+    }
+    ASSERT_NE(settings, nullptr);
+    EXPECT_NE(settings->DockId, 0u);
+}
+
 // ---- BuildDefaultLayoutIni returns non-empty blob ----
 
 TEST(EditorLayoutManager, BuildDefaultLayoutIniReturnsNonEmpty) {
     ImGuiContextGuard guard;
     EditorLayoutManager mgr;
+    EditorPanelRegistry panels;
+    RegisterDefaultLayoutTestPanels(panels);
+    ApplyBuiltInDefaultLayoutForTest(mgr, panels);
+
     auto result = mgr.BuildDefaultLayoutIni();
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_FALSE(result.Unwrap().empty());
+}
+
+TEST(EditorLayoutManager, BuildDefaultLayoutIniWithoutAppliedDefaultReturnsErr) {
+    ImGuiContextGuard guard;
+    EditorLayoutManager mgr;
+    auto result = mgr.BuildDefaultLayoutIni();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
 }
 
 // ---- WriteProjectRecommendedDefaultLayout creates file ----
@@ -306,6 +456,10 @@ TEST(EditorLayoutManager, WriteProjectRecommendedDefaultLayoutCreatesFile) {
     ImGuiContextGuard guard;
     TempDir tmp;
     EditorLayoutManager mgr;
+    EditorPanelRegistry panels;
+    RegisterDefaultLayoutTestPanels(panels);
+    ApplyBuiltInDefaultLayoutForTest(mgr, panels);
+
     auto result = mgr.WriteProjectRecommendedDefaultLayout(tmp.Path());
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 

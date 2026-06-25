@@ -15,12 +15,12 @@
 // caller (they would dangle after the panel is destroyed).
 
 #include "engine/core/error/result.h"
-#include "engine/ui/editor_framework/editor_services.h"
 
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace duct::editor_framework {
 
@@ -98,6 +98,20 @@ class EditorPanelRegistry {
 
     /// Look up a panel by handle. Invalid handle returns nullptr.
     [[nodiscard]] auto Get(EditorPanelId id) const noexcept -> IEditorPanel*;
+
+    /// Return the registry-owned descriptor for a stable name. Unknown name
+    /// returns Err.
+    [[nodiscard]] auto FindDesc(std::string_view stableName) const
+        -> Result<const EditorPanelDesc*>;
+
+    /// Return registered panel descriptors in draw/registration order. The
+    /// string_views in each descriptor point at registry-owned storage and
+    /// remain valid until the registry is mutated or destroyed.
+    [[nodiscard]] auto Descriptors() const -> std::vector<EditorPanelDesc>;
+
+    /// Return the ImGui label contract used by panels and DockBuilder:
+    /// "Title###stableName".
+    [[nodiscard]] auto StableLabel(std::string_view stableName) const -> Result<std::string>;
 
     /// Draw all registered panels that are currently open, in registration
     /// order. Each panel uses its stable ImGui label ("Title###stableName").

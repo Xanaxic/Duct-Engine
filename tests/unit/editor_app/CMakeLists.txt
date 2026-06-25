@@ -1,3 +1,5 @@
+find_package(imgui CONFIG REQUIRED)
+
 duct_add_gtest(duct_test_editor_project_paths
     SOURCES test_editor_project_paths.cpp
     LIBS
@@ -40,6 +42,7 @@ duct_add_gtest(duct_test_editor_host
         duct_scene
         duct_ecs
         duct_core
+        imgui::imgui
     LABELS "unit;editor_app"
 )
 

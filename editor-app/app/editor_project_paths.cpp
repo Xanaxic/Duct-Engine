@@ -3,6 +3,7 @@
 #include "engine/application/engine_context.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/identity/typed_guid.h"
 #include "engine/core/io/vfs.h"
 
 #include <cstdlib>
@@ -132,12 +133,54 @@ auto ResolveEditorDefaultSceneLoadPath(const app::EngineContext& engine)
 auto ResolveEditorSettingsPath() -> Result<std::filesystem::path> {
     auto base = ResolveUserConfigBase();
     if (base.IsErr()) {
-        return Result<std::filesystem::path>::Err(base.GetError(),
-                                                  std::string(base.GetMessage()));
+        return Result<std::filesystem::path>::Err(base.GetError(), std::string(base.GetMessage()));
     }
     // <UserConfig>/Duct/Editor/editor_settings.json  (matches editor_settings.h §2.4).
     return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
                                              "editor_settings.json");
+}
+
+auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path> {
+    auto base = ResolveUserConfigBase();
+    if (base.IsErr()) {
+        return Result<std::filesystem::path>::Err(base.GetError(), std::string(base.GetMessage()));
+    }
+    return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
+                                             "layout.ini");
+}
+
+auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId) -> Result<std::filesystem::path> {
+    if (projectId.IsNull()) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidData, "Cannot resolve project editor config dir for null ProjectId");
+    }
+    auto base = ResolveUserConfigBase();
+    if (base.IsErr()) {
+        return Result<std::filesystem::path>::Err(base.GetError(), std::string(base.GetMessage()));
+    }
+    return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
+                                             "projects" / core::FormatGuid(projectId));
+}
+
+auto ResolveEditorUserProjectLayoutPath(core::ProjectId projectId)
+    -> Result<std::filesystem::path> {
+    auto projectDir = ResolveEditorUserProjectConfigDir(projectId);
+    if (projectDir.IsErr()) {
+        return Result<std::filesystem::path>::Err(projectDir.GetError(),
+                                                  std::string(projectDir.GetMessage()));
+    }
+    return Result<std::filesystem::path>::Ok(std::move(projectDir).Unwrap() / "layout.ini");
+}
+
+auto ResolveEditorProjectRecommendedLayoutPath(const config::Project& project)
+    -> Result<std::filesystem::path> {
+    if (project.projectRoot.empty()) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath,
+            "Cannot resolve project-recommended layout path without project root");
+    }
+    return Result<std::filesystem::path>::Ok(project.projectRoot / ".duct" / "editor" /
+                                             "default_layout.ini");
 }
 
 } // namespace duct::editor

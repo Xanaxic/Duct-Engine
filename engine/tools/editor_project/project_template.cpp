@@ -1,6 +1,4 @@
 #include "engine/tools/editor_project/project_template.h"
-#include "engine/ui/editor_framework/editor_layout_manager.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
 
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
@@ -10,8 +8,6 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
-
-#include <imgui.h>
 
 #include <algorithm>
 #include <array>
@@ -244,54 +240,7 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
         }
     }
 
-    // 6. Write default_layout.ini via LayoutManager.
-    {
-        // LayoutManager needs a live ImGui context to build the default layout.
-        // We create a transient context, apply the default theme source, run
-        // DockBuilder, serialize, and tear down — all without a GPU backend.
-        IMGUI_CHECKVERSION();
-        ImGuiContext* ctx = ImGui::CreateContext();
-        if (ctx == nullptr) {
-            if (createdProjectDir) {
-                RemoveDirBestEffort(projectDir);
-            }
-            return Result<config::Project>::Err(
-                ErrorCode::Unknown, "CreateProjectFromTemplate: ImGui::CreateContext failed");
-        }
-        ImGui::SetCurrentContext(ctx);
-        ImGui::GetIO().Fonts->AddFontDefault();
-        unsigned char* px = nullptr;
-        int w = 0;
-        int h = 0;
-        ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&px, &w, &h);
-        ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(1));
-        ImGui::GetIO().DisplaySize = ImVec2(1280.0f, 720.0f);
-        ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
-        ImGui::NewFrame();
-        // Create the dockspace so DockBuilder has a node to work with.
-        ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
-
-        editor_framework::EditorLayoutManager layoutMgr;
-        // Disable ImGui auto .ini.
-        ImGui::GetIO().IniFilename = nullptr;
-        // Write the default layout via the LayoutManager (uses the current
-        // ImGui ini state, which is the empty default after NewFrame).
-        auto layoutWrite = layoutMgr.WriteProjectRecommendedDefaultLayout(projectDir);
-        ImGui::EndFrame();
-        ImGui::DestroyContext(ctx);
-        ImGui::SetCurrentContext(nullptr);
-
-        if (layoutWrite.IsErr()) {
-            if (createdProjectDir) {
-                RemoveDirBestEffort(projectDir);
-            }
-            return Result<config::Project>::Err(
-                layoutWrite.GetError(), "CreateProjectFromTemplate: default_layout.ini write: " +
-                                            std::string(layoutWrite.GetMessage()));
-        }
-    }
-
-    // 7. Write .ductproj manifest (last step — manifest success = project valid).
+    // 6. Write .ductproj manifest (last step — manifest success = project valid).
     {
         auto manifestWrite = config::WriteProjectManifestAtomic(project, project.projectPath);
         if (manifestWrite.IsErr()) {
@@ -304,7 +253,7 @@ auto CreateProjectFromTemplate(const CreateProjectTemplateDesc& desc) -> Result<
         }
     }
 
-    // 8. Return the constructed project with absolute resolved paths like LoadProject.
+    // 7. Return the constructed project with absolute resolved paths like LoadProject.
     auto contentRoot = CanonicalizeCreatedPath(project.contentRoot, "contentRoot");
     if (contentRoot.IsErr()) {
         return Result<config::Project>::Err(contentRoot.GetError(),

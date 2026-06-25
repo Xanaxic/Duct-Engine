@@ -38,8 +38,7 @@ using duct::editor_framework::PlannedStubPanel;
 class TestPanel final : public IEditorPanel {
   public:
     explicit TestPanel(std::string stableName, std::string displayTitle, int& drawCount)
-        : stableName_(std::move(stableName)),
-          displayTitle_(std::move(displayTitle)),
+        : stableName_(std::move(stableName)), displayTitle_(std::move(displayTitle)),
           drawCount_(drawCount) {
         desc_.stableName = stableName_;
         desc_.displayTitle = displayTitle_;
@@ -116,8 +115,7 @@ class ImGuiContextGuard {
 TEST(EditorPanelRegistry, RegisterReturnsValidId) {
     EditorPanelRegistry registry;
     int drawCount = 0;
-    auto id = registry.Register(
-        std::make_unique<TestPanel>("duct.test.panel", "Test", drawCount));
+    auto id = registry.Register(std::make_unique<TestPanel>("duct.test.panel", "Test", drawCount));
     ASSERT_TRUE(id.IsOk()) << id.GetMessage();
     EXPECT_TRUE(id.Unwrap().IsValid());
     EXPECT_NE(id.Unwrap().value, 0u);
@@ -126,8 +124,7 @@ TEST(EditorPanelRegistry, RegisterReturnsValidId) {
 TEST(EditorPanelRegistry, FindByStableNameReturnsId) {
     EditorPanelRegistry registry;
     int drawCount = 0;
-    ASSERT_TRUE(registry
-                    .Register(std::make_unique<TestPanel>("duct.test.panel", "Test", drawCount))
+    ASSERT_TRUE(registry.Register(std::make_unique<TestPanel>("duct.test.panel", "Test", drawCount))
                     .IsOk());
     auto found = registry.Find("duct.test.panel");
     ASSERT_TRUE(found.IsOk()) << found.GetMessage();
@@ -144,13 +141,20 @@ TEST(EditorPanelRegistry, FindUnknownReturnsErr) {
 TEST(EditorPanelRegistry, DuplicateStableNameReturnsErr) {
     EditorPanelRegistry registry;
     int drawCount = 0;
-    ASSERT_TRUE(registry
-                    .Register(std::make_unique<TestPanel>("duct.dup", "Dup", drawCount))
-                    .IsOk());
-    auto second = registry.Register(
-        std::make_unique<TestPanel>("duct.dup", "Dup2", drawCount));
+    ASSERT_TRUE(
+        registry.Register(std::make_unique<TestPanel>("duct.dup", "Dup", drawCount)).IsOk());
+    auto second = registry.Register(std::make_unique<TestPanel>("duct.dup", "Dup2", drawCount));
     ASSERT_TRUE(second.IsErr());
     EXPECT_EQ(second.GetError(), ErrorCode::AlreadyExists);
+}
+
+TEST(EditorPanelRegistry, EmptyDisplayTitleReturnsErr) {
+    EditorPanelRegistry registry;
+    int drawCount = 0;
+    auto result = registry.Register(std::make_unique<TestPanel>("duct.empty.title", "", drawCount));
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
 }
 
 TEST(EditorPanelRegistry, RegistrySurvivesPanelDestruction) {
@@ -166,11 +170,32 @@ TEST(EditorPanelRegistry, RegistrySurvivesPanelDestruction) {
     ASSERT_TRUE(found.IsOk()) << found.GetMessage();
 }
 
+TEST(EditorPanelRegistry, RegistryOwnedDescViewsStayValidAcrossGrowth) {
+    EditorPanelRegistry registry;
+    int drawCount = 0;
+
+    for (int i = 0; i < 32; ++i) {
+        const std::string stableName = "duct.registry.panel." + std::to_string(i);
+        const std::string displayTitle = "Registry Panel " + std::to_string(i);
+        ASSERT_TRUE(
+            registry.Register(std::make_unique<TestPanel>(stableName, displayTitle, drawCount))
+                .IsOk());
+    }
+
+    auto desc = registry.FindDesc("duct.registry.panel.0");
+    ASSERT_TRUE(desc.IsOk()) << desc.GetMessage();
+    EXPECT_EQ(desc.Unwrap()->stableName, "duct.registry.panel.0");
+    EXPECT_EQ(desc.Unwrap()->displayTitle, "Registry Panel 0");
+
+    auto label = registry.StableLabel("duct.registry.panel.0");
+    ASSERT_TRUE(label.IsOk()) << label.GetMessage();
+    EXPECT_EQ(label.Unwrap(), "Registry Panel 0###duct.registry.panel.0");
+}
+
 TEST(EditorPanelRegistry, GetByHandleReturnsPanel) {
     EditorPanelRegistry registry;
     int drawCount = 0;
-    auto id = registry.Register(
-        std::make_unique<TestPanel>("duct.get", "Get", drawCount));
+    auto id = registry.Register(std::make_unique<TestPanel>("duct.get", "Get", drawCount));
     ASSERT_TRUE(id.IsOk());
     auto* panel = registry.Get(id.Unwrap());
     ASSERT_NE(panel, nullptr);
@@ -187,12 +212,8 @@ TEST(EditorPanelRegistry, DrawAllCallsEachPanel) {
     EditorPanelRegistry registry;
     int countA = 0;
     int countB = 0;
-    ASSERT_TRUE(registry
-                    .Register(std::make_unique<TestPanel>("duct.a", "A", countA))
-                    .IsOk());
-    ASSERT_TRUE(registry
-                    .Register(std::make_unique<TestPanel>("duct.b", "B", countB))
-                    .IsOk());
+    ASSERT_TRUE(registry.Register(std::make_unique<TestPanel>("duct.a", "A", countA)).IsOk());
+    ASSERT_TRUE(registry.Register(std::make_unique<TestPanel>("duct.b", "B", countB)).IsOk());
     EditorPanelContext ctx{};
     auto result = registry.DrawAll(ctx);
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
@@ -237,9 +258,10 @@ TEST(PlannedStubPanel, DrawWithFutureDependenciesSucceeds) {
 
 TEST(EditorCommandRegistry, RegisterReturnsValidId) {
     EditorCommandRegistry registry;
-    auto id = registry.Register(
-        EditorCommandDesc{.stableName = "duct.test.cmd", .displayName = "Test", .defaultActionName = ""},
-        std::make_unique<CountingCommandHandler>());
+    auto id = registry.Register(EditorCommandDesc{.stableName = "duct.test.cmd",
+                                                  .displayName = "Test",
+                                                  .defaultActionName = ""},
+                                std::make_unique<CountingCommandHandler>());
     ASSERT_TRUE(id.IsOk()) << id.GetMessage();
     EXPECT_TRUE(id.Unwrap().IsValid());
 }
@@ -281,9 +303,10 @@ TEST(EditorCommandRegistry, DuplicateStableNameReturnsErr) {
 TEST(EditorCommandRegistry, ExecuteInvokesHandler) {
     EditorCommandRegistry registry;
     auto* handler = new CountingCommandHandler();
-    auto id = registry.Register(
-        EditorCommandDesc{.stableName = "duct.exec", .displayName = "Exec", .defaultActionName = ""},
-        std::unique_ptr<CountingCommandHandler>(handler));
+    auto id = registry.Register(EditorCommandDesc{.stableName = "duct.exec",
+                                                  .displayName = "Exec",
+                                                  .defaultActionName = ""},
+                                std::unique_ptr<CountingCommandHandler>(handler));
     ASSERT_TRUE(id.IsOk());
     EditorCommandInvokeContext ctx{};
     ASSERT_TRUE(registry.Execute(id.Unwrap(), ctx).IsOk());
@@ -342,7 +365,7 @@ TEST(EditorMenuRegistry, DuplicatePathCommandReturnsErr) {
     EXPECT_EQ(dup.GetError(), ErrorCode::AlreadyExists);
 }
 
-TEST(EditorMenuRegistry, DrawMainMenuSucceedsWithContext) {
+TEST(EditorMenuRegistry, DrawMenuItemsSucceedsWithOpenMenuBar) {
     ImGuiContextGuard guard;
     EditorMenuRegistry registry;
     ASSERT_TRUE(registry
@@ -355,14 +378,24 @@ TEST(EditorMenuRegistry, DrawMainMenuSucceedsWithContext) {
                     })
                     .IsOk());
     EditorMenuContext ctx{};
-    auto result = registry.DrawMainMenu(ctx);
+    duct::Result<void> result = duct::Result<void>::Ok();
+    ImGui::Begin("Menu Registry Test", nullptr, ImGuiWindowFlags_MenuBar);
+    ASSERT_TRUE(ImGui::BeginMenuBar());
+    result = registry.DrawMenuItems(ctx);
+    ImGui::EndMenuBar();
+    ImGui::End();
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 }
 
-TEST(EditorMenuRegistry, DrawMainMenuEmptyRegistryIsOk) {
+TEST(EditorMenuRegistry, DrawMenuItemsEmptyRegistryIsOk) {
     ImGuiContextGuard guard;
     EditorMenuRegistry registry;
     EditorMenuContext ctx{};
-    auto result = registry.DrawMainMenu(ctx);
+    duct::Result<void> result = duct::Result<void>::Ok();
+    ImGui::Begin("Empty Menu Registry Test", nullptr, ImGuiWindowFlags_MenuBar);
+    ASSERT_TRUE(ImGui::BeginMenuBar());
+    result = registry.DrawMenuItems(ctx);
+    ImGui::EndMenuBar();
+    ImGui::End();
     ASSERT_TRUE(result.IsOk());
 }

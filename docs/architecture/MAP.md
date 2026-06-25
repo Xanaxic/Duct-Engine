@@ -295,7 +295,6 @@ flowchart TB
   m_editor_project --> m_core
   m_editor_project --> m_serialization
   m_editor_project --> m_scene
-  m_editor_project --> m_editor_framework
   m_editor_project --> m_ecs
   m_localization --> m_resource
   m_localization --> m_runtime_ui
@@ -509,7 +508,7 @@ flowchart TB
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
 | editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor, editor-framework, editor-tools, imgui-backend, imgui-theme |
-| editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, editor-framework, ecs |
+| editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |
 | replication | L12 | Replication | v0 | duct_replication | [05-infrastructure/27-replication.md](05-infrastructure/27-replication.md) | core, ecs, scene, networking |

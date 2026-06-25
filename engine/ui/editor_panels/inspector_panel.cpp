@@ -7,6 +7,7 @@
 #include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "engine/ui/editor_framework/editor_services.h"
 
 #include <imgui.h>
 
@@ -18,6 +19,13 @@
 namespace duct::editor {
 
 namespace {
+
+constexpr editor_framework::EditorPanelDesc kInspectorPanelDesc{
+    .stableName = "duct.inspector",
+    .displayTitle = "Inspector",
+    .defaultDockSlot = editor_framework::EditorDockSlot::Right,
+    .openByDefault = true,
+};
 
 [[nodiscard]] auto SupportsInspectorMergeGesture(core::PropertyType type) noexcept -> bool {
     return type == core::PropertyType::Int32 || type == core::PropertyType::Float32 ||
@@ -76,7 +84,9 @@ auto InspectorPanel::Draw(editor_framework::EditContext& context,
     auto& selection = context.selection;
     SanitizeSelection(selection, sceneWorld);
 
-    if (ImGui::Begin("Inspector")) {
+    const std::string label = std::string(kInspectorPanelDesc.displayTitle) + "###" +
+                              std::string(kInspectorPanelDesc.stableName);
+    if (ImGui::Begin(label.c_str())) {
         if (!selection.HasSelection()) {
             ImGui::TextDisabled("No entity selected.");
             ImGui::End();
@@ -182,6 +192,19 @@ auto InspectorPanel::Draw(editor_framework::EditContext& context,
     }
     ImGui::End();
     return Result<void>::Ok();
+}
+
+auto InspectorPanel::Desc() const noexcept -> const editor_framework::EditorPanelDesc& {
+    return kInspectorPanelDesc;
+}
+
+auto InspectorPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<void> {
+    if (ctx.services == nullptr || ctx.services->editContext == nullptr ||
+        ctx.services->reflection == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "InspectorPanel::Draw: editor services are required");
+    }
+    return Draw(*ctx.services->editContext, *ctx.services->reflection);
 }
 
 } // namespace duct::editor

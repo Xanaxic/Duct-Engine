@@ -1,12 +1,17 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/project_id.h"
 
 #include <filesystem>
 
 namespace duct::app {
 struct EngineContext;
 } // namespace duct::app
+
+namespace duct::config {
+struct Project;
+} // namespace duct::config
 
 namespace duct::editor {
 
@@ -27,5 +32,24 @@ struct EditorDefaultSceneLoadPath {
 /// POSIX. Returns Err only when no user-config base can be determined from the
 /// environment (so the caller can fall back to in-memory defaults).
 [[nodiscard]] auto ResolveEditorSettingsPath() -> Result<std::filesystem::path>;
+
+/// Resolve the global-user editor layout file path:
+///   <UserConfig>/Duct/Editor/layout.ini
+[[nodiscard]] auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path>;
+
+/// Resolve the machine-local project editor config directory:
+///   <UserConfig>/Duct/Editor/projects/<ProjectId>/
+[[nodiscard]] auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId)
+    -> Result<std::filesystem::path>;
+
+/// Resolve the machine-local project layout file path:
+///   <UserConfig>/Duct/Editor/projects/<ProjectId>/layout.ini
+[[nodiscard]] auto ResolveEditorUserProjectLayoutPath(core::ProjectId projectId)
+    -> Result<std::filesystem::path>;
+
+/// Resolve the project-recommended layout file path:
+///   <ProjectRoot>/.duct/editor/default_layout.ini
+[[nodiscard]] auto ResolveEditorProjectRecommendedLayoutPath(const config::Project& project)
+    -> Result<std::filesystem::path>;
 
 } // namespace duct::editor

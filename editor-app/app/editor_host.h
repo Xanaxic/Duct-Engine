@@ -71,6 +71,10 @@ class EditorHost {
     [[nodiscard]] auto Initialize(app::EngineContext& engine, const EditorHostDesc& desc)
         -> Result<void>;
 
+    /// Load persisted dock layout once after the ImGui backend has created and
+    /// made its context current, but before the first frame draws windows.
+    [[nodiscard]] auto LoadLayoutIfNeeded() -> Result<void>;
+
     [[nodiscard]] auto BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
         -> Result<void>;
 

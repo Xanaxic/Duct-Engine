@@ -1,12 +1,12 @@
 #pragma once
 
 // Creates a new project from the default template: casts a ProjectId, builds
-// the directory tree, writes the default scene / engine.toml /
-// default_layout.ini, and finally writes the .ductproj manifest.
+// the directory tree, writes the default scene / engine.toml, and finally
+// writes the .ductproj manifest.
 //
-// Boundary: this service generates project files and delegates manifest/layout
-// serialization to their owning modules. It does not modify core config, create
-// runtime documents, or provide UI.
+// Boundary: this service generates project files and delegates manifest
+// serialization to its owning module. It does not modify core config, create
+// runtime documents, generate editor layout state, or provide UI.
 
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/result.h"
@@ -29,10 +29,9 @@ struct CreateProjectTemplateDesc {
 ///   3. Create directory tree (Content/Scenes, Config, .duct/editor).
 ///   4. Write default scene (empty SceneWorld serialized).
 ///   5. Write engine.toml (default config).
-///   6. Write .duct/editor/default_layout.ini via LayoutManager.
-///   7. Write .ductproj via WriteProjectManifestAtomic (last step —
+///   6. Write .ductproj via WriteProjectManifestAtomic (last step —
 ///      manifest success = project is valid on disk).
-///   8. Return the constructed config::Project.
+///   7. Return the constructed config::Project.
 ///
 /// Transactional best-effort cleanup (spec §2.2): if the manifest has not been
 /// successfully written and the target project dir was created by this call,

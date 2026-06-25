@@ -24,6 +24,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/identity/project_id.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -68,6 +69,13 @@ struct EditorLayoutSaveDesc {
     enum class Target { UserProject, GlobalUser } target = Target::UserProject;
 };
 
+struct EditorBuiltInDefaultLayoutDesc {
+    std::uint32_t dockspaceId = 0;
+    float dockspaceWidth = 0.0F;
+    float dockspaceHeight = 0.0F;
+    const EditorPanelRegistry* panels = nullptr;
+};
+
 class EditorLayoutManager {
   public:
     EditorLayoutManager();
@@ -95,14 +103,18 @@ class EditorLayoutManager {
     /// Apply the DockBuilder default layout using panel stable labels from the
     /// registry. Called by ResetToBuiltInDefault and by Load when no user
     /// layout exists.
-    [[nodiscard]] auto ApplyDockBuilderLayout(const EditorPanelRegistry& panels) -> Result<void>;
+    [[nodiscard]] auto ApplyDockBuilderLayout(const EditorBuiltInDefaultLayoutDesc& desc)
+        -> Result<void>;
 
-    /// Generate the default layout .ini blob (DockBuilder default serialized).
-    /// This is the single content source for project-recommended default_layout.ini
-    /// and must stay in sync with WriteProjectRecommendedDefaultLayout.
+    [[nodiscard]] auto NeedsBuiltInDefaultLayout() const noexcept -> bool;
+
+    /// Generate the default layout .ini blob from the already-applied
+    /// DockBuilder built-in default. Returns Err if the current ImGui context
+    /// has not applied the built-in default layout; this prevents transient
+    /// empty contexts from being serialized as project defaults.
     [[nodiscard]] auto BuildDefaultLayoutIni() const -> Result<std::string>;
 
-    /// Convenience: write the default layout .ini to
+    /// Convenience: write the already-applied default layout .ini to
     /// <ProjectRoot>/.duct/editor/default_layout.ini (atomic write).
     [[nodiscard]] auto
     WriteProjectRecommendedDefaultLayout(const std::filesystem::path& projectRoot) -> Result<void>;

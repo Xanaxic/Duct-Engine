@@ -1,6 +1,7 @@
 #include "engine/ui/editor_framework/viewport_panel.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/editor_framework/editor_services.h"
 
 #include <imgui.h>
 
@@ -11,22 +12,37 @@ namespace duct::editor_framework {
 
 namespace {
 constexpr float kOverlayMargin = 8.0F; // pixels inset for the in-image overlay
+
+constexpr EditorPanelDesc kViewportPanelDesc{
+    .stableName = "duct.viewport",
+    .displayTitle = "Viewport",
+    .defaultDockSlot = EditorDockSlot::Center,
+    .openByDefault = true,
+};
+
+void ResetViewportContentState(std::uint32_t& width, std::uint32_t& height,
+                               editor_widgets::EditorViewportRect& rect, bool& mouseInside) {
+    width = 0;
+    height = 0;
+    rect = {};
+    mouseInside = false;
+}
 } // namespace
 
 auto ViewportPanel::Draw(EditorTextureId viewportTexture, const OverlayDrawFn& overlay)
     -> Result<void> {
     if (!viewportTexture.IsValid()) {
+        ResetViewportContentState(contentWidth_, contentHeight_, contentRect_, mouseInside_);
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ViewportPanel::Draw: viewport texture id is invalid");
     }
 
     // Default to no content this frame; updated below when the window is visible.
-    contentWidth_ = 0;
-    contentHeight_ = 0;
-    contentRect_ = {};
-    mouseInside_ = false;
+    ResetViewportContentState(contentWidth_, contentHeight_, contentRect_, mouseInside_);
 
-    if (ImGui::Begin("Viewport")) {
+    const std::string label = std::string(kViewportPanelDesc.displayTitle) + "###" +
+                              std::string(kViewportPanelDesc.stableName);
+    if (ImGui::Begin(label.c_str())) {
         const ImVec2 avail = ImGui::GetContentRegionAvail();
         // ImGui returns floats; clamp to a sane non-negative integer extent. A
         // collapsed/zero-area region yields 0, which the caller treats as "no
@@ -58,12 +74,31 @@ auto ViewportPanel::Draw(EditorTextureId viewportTexture, const OverlayDrawFn& o
                 overlay();
                 ImGui::EndGroup();
                 ImGui::SetCursorScreenPos(afterImage);
+                ImGui::Dummy(ImVec2{0.0F, 0.0F});
             }
         }
     }
     ImGui::End();
 
     return Result<void>::Ok();
+}
+
+auto ViewportPanel::Desc() const noexcept -> const EditorPanelDesc& {
+    return kViewportPanelDesc;
+}
+
+auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
+    if (!ctx.viewportTextureAvailable || ctx.viewportTextureRaw == 0) {
+        ResetViewportContentState(contentWidth_, contentHeight_, contentRect_, mouseInside_);
+        const std::string label = std::string(kViewportPanelDesc.displayTitle) + "###" +
+                                  std::string(kViewportPanelDesc.stableName);
+        if (ImGui::Begin(label.c_str())) {
+            ImGui::TextDisabled("Viewport texture is not available yet.");
+        }
+        ImGui::End();
+        return Result<void>::Ok();
+    }
+    return Draw(EditorTextureId{ctx.viewportTextureRaw}, ctx.viewportOverlayDraw);
 }
 
 } // namespace duct::editor_framework

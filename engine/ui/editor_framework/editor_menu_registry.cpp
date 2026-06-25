@@ -83,7 +83,7 @@ auto EditorMenuRegistry::RegisterMenuItem(EditorMenuItemDesc desc) -> Result<voi
     return Result<void>::Ok();
 }
 
-auto EditorMenuRegistry::DrawMainMenu(EditorMenuContext& ctx) -> Result<void> {
+auto EditorMenuRegistry::DrawMenuItems(EditorMenuContext& ctx) -> Result<void> {
     if (!impl_ || impl_->records.empty()) {
         return Result<void>::Ok();
     }
@@ -103,10 +103,6 @@ auto EditorMenuRegistry::DrawMainMenu(EditorMenuContext& ctx) -> Result<void> {
         }
         return a.path < b.path;
     });
-
-    if (!ImGui::BeginMainMenuBar()) {
-        return Result<void>::Ok();
-    }
 
     std::string currentTop;
     bool inMenu = false;
@@ -134,9 +130,9 @@ auto EditorMenuRegistry::DrawMainMenu(EditorMenuContext& ctx) -> Result<void> {
         if (ImGui::MenuItem(itemLabel.c_str(),
                             record.shortcut.empty() ? nullptr : record.shortcut.c_str())) {
             if (ctx.services == nullptr || ctx.services->commands == nullptr) {
-                activationResult =
-                    Result<void>::Err(ErrorCode::InvalidData,
-                                      "EditorMenuRegistry::DrawMainMenu: commands service missing");
+                activationResult = Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "EditorMenuRegistry::DrawMenuItems: commands service missing");
             } else {
                 EditorCommandInvokeContext invokeCtx{.services = ctx.services};
                 activationResult = ctx.services->commands->Execute(record.command, invokeCtx);
@@ -148,7 +144,6 @@ auto EditorMenuRegistry::DrawMainMenu(EditorMenuContext& ctx) -> Result<void> {
         ImGui::EndMenu();
     }
 
-    ImGui::EndMainMenuBar();
     return activationResult;
 }
 

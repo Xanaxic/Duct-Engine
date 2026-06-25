@@ -12,6 +12,7 @@
 #include "engine/ui/editor_framework/editor_project_session.h"
 
 #include <cstdint>
+#include <functional>
 
 namespace duct::imgui_theme {
 class EditorThemeRuntimeStore;
@@ -64,6 +65,7 @@ struct EditorPanelContext {
     EditorServices* services = nullptr;
     std::uint64_t viewportTextureRaw = 0; // EditorTextureId::Raw() — 0 if none
     bool viewportTextureAvailable = false;
+    std::function<void()> viewportOverlayDraw;
 };
 
 } // namespace duct::editor_framework

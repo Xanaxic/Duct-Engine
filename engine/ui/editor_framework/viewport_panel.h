@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/ui/editor_framework/editor_panel_registry.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
 
@@ -18,7 +19,7 @@ namespace duct::editor_framework {
 /// backend-owned UiTextureId at the editor_app / imgui_backend boundary.
 /// This keeps framework free of imgui_backend header and target dependencies
 /// (framework may still PRIVATE-depend on imgui for immediate-mode drawing).
-class ViewportPanel {
+class ViewportPanel final : public IEditorPanel {
   public:
     /// Optional in-window overlay drawn after the viewport image, inside the
     /// "Viewport" window scope. Hosts use it for camera controls (e.g. the FOV
@@ -35,6 +36,9 @@ class ViewportPanel {
     /// @param overlay Optional callback drawn inside the Viewport window after the
     ///               image. Pass an empty std::function to draw image-only.
     auto Draw(EditorTextureId viewportTexture, const OverlayDrawFn& overlay = {}) -> Result<void>;
+
+    [[nodiscard]] auto Desc() const noexcept -> const EditorPanelDesc& override;
+    auto Draw(EditorPanelContext& ctx) -> Result<void> override;
 
     /// Content-region width in pixels recorded by the last Draw(). Zero until the
     /// panel has been drawn at least once with a non-collapsed window.

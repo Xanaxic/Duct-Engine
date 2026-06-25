@@ -19,19 +19,20 @@ struct PanelRecord {
     std::string displayTitle;
     EditorDockSlot dockSlot = EditorDockSlot::Center;
     bool openByDefault = true;
+    EditorPanelDesc desc{};
     std::unique_ptr<IEditorPanel> panel;
 };
 
 } // namespace
 
 struct EditorPanelRegistry::Impl {
-    std::vector<PanelRecord> records;
+    std::vector<std::unique_ptr<PanelRecord>> records;
     std::unordered_map<std::uint64_t, std::size_t> handleToIndex;
     std::unordered_map<std::string, std::size_t> nameToIndex;
 
     [[nodiscard]] auto FindByHandle(EditorPanelId id) const -> const PanelRecord* {
         const auto it = handleToIndex.find(id.value);
-        return it == handleToIndex.end() ? nullptr : &records[it->second];
+        return it == handleToIndex.end() ? nullptr : records[it->second].get();
     }
 };
 
@@ -50,6 +51,10 @@ auto EditorPanelRegistry::Register(std::unique_ptr<IEditorPanel> panel) -> Resul
     if (desc.stableName.empty()) {
         return Result<EditorPanelId>::Err(ErrorCode::InvalidData,
                                           "EditorPanelRegistry::Register: empty stableName");
+    }
+    if (desc.displayTitle.empty()) {
+        return Result<EditorPanelId>::Err(ErrorCode::InvalidData,
+                                          "EditorPanelRegistry::Register: empty displayTitle");
     }
 
     if (!impl_) {
@@ -74,18 +79,22 @@ auto EditorPanelRegistry::Register(std::unique_ptr<IEditorPanel> panel) -> Resul
             "EditorPanelRegistry::Register: stableName hash collision for '" + name + "'");
     }
 
-    PanelRecord record;
-    record.id = handle;
-    record.stableName = name;
-    record.displayTitle = std::string(desc.displayTitle);
-    record.dockSlot = desc.defaultDockSlot;
-    record.openByDefault = desc.openByDefault;
-    record.panel = std::move(panel);
+    auto record = std::make_unique<PanelRecord>();
+    record->id = handle;
+    record->stableName = name;
+    record->displayTitle = std::string(desc.displayTitle);
+    record->dockSlot = desc.defaultDockSlot;
+    record->openByDefault = desc.openByDefault;
+    record->desc.stableName = record->stableName;
+    record->desc.displayTitle = record->displayTitle;
+    record->desc.defaultDockSlot = record->dockSlot;
+    record->desc.openByDefault = record->openByDefault;
+    record->panel = std::move(panel);
 
     const auto index = impl_->records.size();
     impl_->records.push_back(std::move(record));
     impl_->handleToIndex[handle.value] = index;
-    impl_->nameToIndex[impl_->records[index].stableName] = index;
+    impl_->nameToIndex[impl_->records[index]->stableName] = index;
 
     return Result<EditorPanelId>::Ok(handle);
 }
@@ -101,7 +110,7 @@ auto EditorPanelRegistry::Find(std::string_view stableName) const -> Result<Edit
                                           "EditorPanelRegistry::Find: unknown stableName '" +
                                               std::string(stableName) + "'");
     }
-    return Result<EditorPanelId>::Ok(impl_->records[it->second].id);
+    return Result<EditorPanelId>::Ok(impl_->records[it->second]->id);
 }
 
 auto EditorPanelRegistry::Get(EditorPanelId id) const noexcept -> IEditorPanel* {
@@ -112,6 +121,43 @@ auto EditorPanelRegistry::Get(EditorPanelId id) const noexcept -> IEditorPanel* 
     return record != nullptr ? record->panel.get() : nullptr;
 }
 
+auto EditorPanelRegistry::FindDesc(std::string_view stableName) const
+    -> Result<const EditorPanelDesc*> {
+    if (!impl_) {
+        return Result<const EditorPanelDesc*>::Err(
+            ErrorCode::InvalidData, "EditorPanelRegistry::FindDesc: unknown stableName");
+    }
+    const auto it = impl_->nameToIndex.find(std::string(stableName));
+    if (it == impl_->nameToIndex.end()) {
+        return Result<const EditorPanelDesc*>::Err(
+            ErrorCode::InvalidData,
+            "EditorPanelRegistry::FindDesc: unknown stableName '" + std::string(stableName) + "'");
+    }
+    return Result<const EditorPanelDesc*>::Ok(&impl_->records[it->second]->desc);
+}
+
+auto EditorPanelRegistry::Descriptors() const -> std::vector<EditorPanelDesc> {
+    std::vector<EditorPanelDesc> result;
+    if (!impl_) {
+        return result;
+    }
+    result.reserve(impl_->records.size());
+    for (const auto& record : impl_->records) {
+        result.push_back(record->desc);
+    }
+    return result;
+}
+
+auto EditorPanelRegistry::StableLabel(std::string_view stableName) const -> Result<std::string> {
+    auto desc = FindDesc(stableName);
+    if (desc.IsErr()) {
+        return Result<std::string>::Err(desc.GetError(), std::string(desc.GetMessage()));
+    }
+    const auto* panelDesc = desc.Unwrap();
+    return Result<std::string>::Ok(std::string(panelDesc->displayTitle) + "###" +
+                                   std::string(panelDesc->stableName));
+}
+
 auto EditorPanelRegistry::DrawAll(EditorPanelContext& ctx) -> Result<void> {
     if (!impl_) {
         return Result<void>::Ok();
@@ -119,7 +165,7 @@ auto EditorPanelRegistry::DrawAll(EditorPanelContext& ctx) -> Result<void> {
     // Each panel owns its own ImGui::Begin/End (using its stable label
     // "Title###stableName"). The registry only iterates and delegates Draw.
     for (auto& record : impl_->records) {
-        auto drawResult = record.panel->Draw(ctx);
+        auto drawResult = record->panel->Draw(ctx);
         if (drawResult.IsErr()) {
             return drawResult;
         }

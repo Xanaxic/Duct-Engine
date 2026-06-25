@@ -65,7 +65,8 @@ void DisableImGuiAutoIni() {
 
 struct EditorLayoutManager::Impl {
     bool iniDisabled = false;
-    bool hasAppliedLayout = false;
+    bool hasLayoutState = false;
+    bool hasBuiltInDefaultLayout = false;
 };
 
 EditorLayoutManager::EditorLayoutManager() = default;
@@ -102,7 +103,8 @@ auto EditorLayoutManager::Load(EditorLayoutLoadDesc desc) -> Result<EditorLayout
             if (TryLoadIniBlob(desc.projectScope->userProjectLayoutPath, diagnostic)) {
                 report.loaded = true;
                 report.source = EditorLayoutLoadReport::Source::UserProject;
-                impl_->hasAppliedLayout = true;
+                impl_->hasLayoutState = true;
+                impl_->hasBuiltInDefaultLayout = false;
                 DUCT_LOG_INFO(kLogCategory, "Loaded user project layout from %s",
                               desc.projectScope->userProjectLayoutPath.string().c_str());
                 return Result<EditorLayoutLoadReport>::Ok(std::move(report));
@@ -120,7 +122,8 @@ auto EditorLayoutManager::Load(EditorLayoutLoadDesc desc) -> Result<EditorLayout
             if (TryLoadIniBlob(desc.projectScope->projectRecommendedLayoutPath, diagnostic)) {
                 report.loaded = true;
                 report.source = EditorLayoutLoadReport::Source::ProjectRecommended;
-                impl_->hasAppliedLayout = true;
+                impl_->hasLayoutState = true;
+                impl_->hasBuiltInDefaultLayout = false;
                 DUCT_LOG_INFO(kLogCategory, "Loaded project-recommended layout from %s",
                               desc.projectScope->projectRecommendedLayoutPath.string().c_str());
                 return Result<EditorLayoutLoadReport>::Ok(std::move(report));
@@ -141,7 +144,8 @@ auto EditorLayoutManager::Load(EditorLayoutLoadDesc desc) -> Result<EditorLayout
             if (TryLoadIniBlob(desc.globalUserLayoutPath, diagnostic)) {
                 report.loaded = true;
                 report.source = EditorLayoutLoadReport::Source::GlobalUser;
-                impl_->hasAppliedLayout = true;
+                impl_->hasLayoutState = true;
+                impl_->hasBuiltInDefaultLayout = false;
                 DUCT_LOG_INFO(kLogCategory, "Loaded global user layout from %s",
                               desc.globalUserLayoutPath.string().c_str());
                 return Result<EditorLayoutLoadReport>::Ok(std::move(report));
@@ -222,11 +226,15 @@ auto EditorLayoutManager::ResetToBuiltInDefault() -> Result<void> {
 
     // Clear ImGui's ini settings so DockBuilder starts fresh.
     ImGui::ClearIniSettings();
+    if (impl_) {
+        impl_->hasLayoutState = false;
+        impl_->hasBuiltInDefaultLayout = false;
+    }
     DUCT_LOG_INFO(kLogCategory, "Reset layout to built-in default (DockBuilder will run next)");
     return Result<void>::Ok();
 }
 
-auto EditorLayoutManager::ApplyDockBuilderLayout(const EditorPanelRegistry& panels)
+auto EditorLayoutManager::ApplyDockBuilderLayout(const EditorBuiltInDefaultLayoutDesc& desc)
     -> Result<void> {
     ImGuiContext* ctx = ImGui::GetCurrentContext();
     if (ctx == nullptr) {
@@ -235,22 +243,35 @@ auto EditorLayoutManager::ApplyDockBuilderLayout(const EditorPanelRegistry& pane
             "EditorLayoutManager::ApplyDockBuilderLayout: no current ImGui context");
     }
 
-    // The DockSpace is created by EditorHost::Draw via DockSpaceOverViewport.
-    // DockBuilder operates on the main dockspace node. We use the main viewport's
-    // dockspace ID (created by DockSpaceOverViewport).
-    ImGuiID dockspaceId = ImGui::GetID("MainDockSpace");
-    if (dockspaceId == 0) {
-        // DockSpaceOverViewport hasn't been called yet this frame. We need a
-        // valid dockspace node. Use the main viewport's host window dockspace.
-        // In practice, ApplyDockBuilderLayout is called after DockSpaceOverViewport
-        // in the same frame.
+    if (desc.dockspaceId == 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "EditorLayoutManager::ApplyDockBuilderLayout: no MainDockSpace node");
+            "EditorLayoutManager::ApplyDockBuilderLayout: dockspace id is zero");
+    }
+    if (desc.dockspaceWidth <= 0.0F || desc.dockspaceHeight <= 0.0F) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorLayoutManager::ApplyDockBuilderLayout: dockspace size must be positive");
+    }
+    if (desc.panels == nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorLayoutManager::ApplyDockBuilderLayout: panels registry is null");
+    }
+    if (!impl_) {
+        impl_ = std::make_unique<Impl>();
+    }
+
+    ImGuiID dockspaceId = static_cast<ImGuiID>(desc.dockspaceId);
+    if (ImGui::DockBuilderGetNode(dockspaceId) == nullptr) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorLayoutManager::ApplyDockBuilderLayout: dockspace node is missing");
     }
 
     ImGui::DockBuilderRemoveNode(dockspaceId);
     ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(dockspaceId, ImVec2{desc.dockspaceWidth, desc.dockspaceHeight});
 
     // Split: left (Hierarchy/Project) | center (Viewport) | right (Inspector)
     ImGuiID dockLeft =
@@ -260,58 +281,55 @@ auto EditorLayoutManager::ApplyDockBuilderLayout(const EditorPanelRegistry& pane
     ImGuiID dockBottom =
         ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Down, 0.25f, nullptr, &dockspaceId);
 
-    // Dock panels by stable label. DockBuilderDockWindow uses the window's
-    // label string (which includes the ###stableId suffix). We query the
-    // registry for each panel's stable label.
-    //
-    // We iterate registered panels and dock them by their default dock slot.
-    // Panels not found in the registry are skipped; optional panels may be
-    // absent in a given editor configuration.
-    const auto dockPanel = [&](std::string_view stableName, std::string_view displayTitle,
-                               ImGuiID nodeId) {
-        const std::string label = std::string(displayTitle) + "###" + std::string(stableName);
-        ImGui::DockBuilderDockWindow(label.c_str(), nodeId);
+    const auto dockPanel = [&](std::string_view stableName, ImGuiID nodeId) -> Result<void> {
+        auto label = desc.panels->StableLabel(stableName);
+        if (label.IsErr()) {
+            return Result<void>::Err(label.GetError(), std::string(label.GetMessage()));
+        }
+        ImGui::DockBuilderDockWindow(label.Unwrap().c_str(), nodeId);
+        return Result<void>::Ok();
     };
 
-    // Dock known panels. We use Find to check if a panel is registered, then
-    // dock it. The display titles here must match what the panels use in
-    // ImGui::Begin.
-    // Viewport -> center
-    if (auto id = panels.Find("duct.viewport"); id.IsOk()) {
-        dockPanel("duct.viewport", "Viewport", dockspaceId);
-    }
-    // Hierarchy -> left
-    if (auto id = panels.Find("duct.hierarchy"); id.IsOk()) {
-        dockPanel("duct.hierarchy", "Hierarchy", dockLeft);
-    }
-    // Inspector -> right
-    if (auto id = panels.Find("duct.inspector"); id.IsOk()) {
-        dockPanel("duct.inspector", "Inspector", dockRight);
-    }
-    // Bottom: stubs (Console, Content Browser, Profiler, Graph, Sequencer)
-    if (auto id = panels.Find("duct.console"); id.IsOk()) {
-        dockPanel("duct.console", "Console", dockBottom);
-    }
-    if (auto id = panels.Find("duct.content_browser_stub"); id.IsOk()) {
-        dockPanel("duct.content_browser_stub", "Content Browser", dockBottom);
-    }
-    if (auto id = panels.Find("duct.profiler_stub"); id.IsOk()) {
-        dockPanel("duct.profiler_stub", "Profiler", dockBottom);
-    }
-    if (auto id = panels.Find("duct.graph_stub"); id.IsOk()) {
-        dockPanel("duct.graph_stub", "Graph", dockBottom);
-    }
-    if (auto id = panels.Find("duct.sequencer_stub"); id.IsOk()) {
-        dockPanel("duct.sequencer_stub", "Sequencer", dockBottom);
+    for (const auto& panelDesc : desc.panels->Descriptors()) {
+        if (!panelDesc.openByDefault) {
+            continue;
+        }
+
+        ImGuiID targetNode = dockspaceId;
+        switch (panelDesc.defaultDockSlot) {
+        case EditorDockSlot::Center:
+            targetNode = dockspaceId;
+            break;
+        case EditorDockSlot::Left:
+            targetNode = dockLeft;
+            break;
+        case EditorDockSlot::Right:
+            targetNode = dockRight;
+            break;
+        case EditorDockSlot::Bottom:
+            targetNode = dockBottom;
+            break;
+        case EditorDockSlot::Floating:
+            continue;
+        }
+
+        if (auto dockResult = dockPanel(panelDesc.stableName, targetNode); dockResult.IsErr()) {
+            return dockResult;
+        }
     }
 
     ImGui::DockBuilderFinish(dockspaceId);
 
     if (impl_) {
-        impl_->hasAppliedLayout = true;
+        impl_->hasLayoutState = true;
+        impl_->hasBuiltInDefaultLayout = true;
     }
     DUCT_LOG_INFO(kLogCategory, "Applied DockBuilder default layout");
     return Result<void>::Ok();
+}
+
+auto EditorLayoutManager::NeedsBuiltInDefaultLayout() const noexcept -> bool {
+    return !impl_ || !impl_->hasLayoutState;
 }
 
 auto EditorLayoutManager::BuildDefaultLayoutIni() const -> Result<std::string> {
@@ -321,10 +339,16 @@ auto EditorLayoutManager::BuildDefaultLayoutIni() const -> Result<std::string> {
             ErrorCode::InvalidData,
             "EditorLayoutManager::BuildDefaultLayoutIni: no current ImGui context");
     }
+    if (!impl_ || !impl_->hasBuiltInDefaultLayout) {
+        return Result<std::string>::Err(
+            ErrorCode::InvalidData,
+            "EditorLayoutManager::BuildDefaultLayoutIni: built-in default layout has not been "
+            "applied in the current ImGui context");
+    }
 
     // The default layout .ini is the serialized form of the DockBuilder default.
-    // After ApplyDockBuilderLayout has run, SaveIniSettingsToMemory captures it.
-    // If no layout has been applied yet, this returns ImGui's empty/default ini.
+    // After ApplyDockBuilderLayout has run in the real dockspace context,
+    // SaveIniSettingsToMemory captures the panel docking settings.
     const char* iniData = ImGui::SaveIniSettingsToMemory(nullptr);
     if (iniData == nullptr) {
         return Result<std::string>::Err(

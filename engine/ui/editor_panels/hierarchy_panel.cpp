@@ -5,6 +5,7 @@
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_services.h"
 
 #include <imgui.h>
 
@@ -14,6 +15,13 @@
 namespace duct::editor {
 
 namespace {
+
+constexpr editor_framework::EditorPanelDesc kHierarchyPanelDesc{
+    .stableName = "duct.hierarchy",
+    .displayTitle = "Scene Hierarchy",
+    .defaultDockSlot = editor_framework::EditorDockSlot::Left,
+    .openByDefault = true,
+};
 
 // Recursively draw `entity` and its children as ImGui tree nodes. Leaf nodes use
 // the Leaf flag; the selected node is highlighted. Clicking a node selects it.
@@ -36,9 +44,9 @@ void DrawEntityNode(const scene::SceneWorld& sceneWorld, ecs::EntityHandle entit
     }
 
     // Use the entity index as a stable per-frame node id.
-    const bool open = ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<std::uintptr_t>(
-                                            entity.index)),
-                                        flags, "%s", name.c_str());
+    const bool open =
+        ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<std::uintptr_t>(entity.index)), flags,
+                          "%s", name.c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
         // Single-click: set primary + replace set with just this entity.
         selection.SelectSingle(entity);
@@ -60,7 +68,9 @@ auto HierarchyPanel::Draw(editor_framework::EditContext& context) -> Result<void
     }
     const scene::SceneWorld& sceneWorld = *context.sceneWorld;
 
-    if (ImGui::Begin("Scene Hierarchy")) {
+    const std::string label = std::string(kHierarchyPanelDesc.displayTitle) + "###" +
+                              std::string(kHierarchyPanelDesc.stableName);
+    if (ImGui::Begin(label.c_str())) {
         // Collect root entities (scene entities with no parent). Every scene
         // entity carries a SceneId, so that view enumerates the whole scene.
         std::vector<ecs::EntityHandle> roots;
@@ -77,6 +87,18 @@ auto HierarchyPanel::Draw(editor_framework::EditContext& context) -> Result<void
     }
     ImGui::End();
     return Result<void>::Ok();
+}
+
+auto HierarchyPanel::Desc() const noexcept -> const editor_framework::EditorPanelDesc& {
+    return kHierarchyPanelDesc;
+}
+
+auto HierarchyPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<void> {
+    if (ctx.services == nullptr || ctx.services->editContext == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "HierarchyPanel::Draw: EditContext service is required");
+    }
+    return Draw(*ctx.services->editContext);
 }
 
 } // namespace duct::editor

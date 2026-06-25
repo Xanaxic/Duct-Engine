@@ -1,5 +1,3 @@
-find_package(imgui CONFIG REQUIRED)
-
 add_library(duct_editor_project STATIC
     project_template.h
     project_template.cpp
@@ -15,9 +13,7 @@ target_link_libraries(duct_editor_project
     PUBLIC  duct_core
             duct_scene
             duct_serialization
-            duct_editor_framework
-    PRIVATE imgui::imgui
-            duct_ecs
+    PRIVATE duct_ecs
 )
 
 duct_set_target_warnings(duct_editor_project)

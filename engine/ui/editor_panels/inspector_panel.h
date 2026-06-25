@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
+#include "engine/ui/editor_framework/editor_panel_registry.h"
 #include "engine/ui/editor_ui/property_renderer.h"
 
 #include <cstdint>
@@ -23,12 +24,15 @@ namespace duct::editor {
 /// Component access goes through EditorReflectionContext's type-erased
 /// registries. The instance view returned per component is frame-local and used
 /// only within Draw().
-class InspectorPanel {
+class InspectorPanel final : public editor_framework::IEditorPanel {
   public:
     /// Draw the "Inspector" window for the current `selection`. Must be called
     /// inside an active ImGui frame.
     auto Draw(editor_framework::EditContext& context,
               const editor_framework::EditorReflectionContext& reflection) -> Result<void>;
+
+    [[nodiscard]] auto Desc() const noexcept -> const editor_framework::EditorPanelDesc& override;
+    auto Draw(editor_framework::EditorPanelContext& ctx) -> Result<void> override;
 
   private:
     auto BuildMergeKeyForCurrentItem(const core::PropertyInfo& prop)

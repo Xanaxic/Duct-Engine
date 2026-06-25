@@ -9,8 +9,23 @@
 
 namespace duct::editor {
 
+namespace {
+constexpr editor_framework::EditorPanelDesc kProjectPanelDesc{
+    .stableName = "duct.project",
+    .displayTitle = "Project",
+    .defaultDockSlot = editor_framework::EditorDockSlot::Bottom,
+    .openByDefault = true,
+};
+} // namespace
+
+auto ProjectPanel::Desc() const noexcept -> const editor_framework::EditorPanelDesc& {
+    return kProjectPanelDesc;
+}
+
 auto ProjectPanel::Draw(editor_framework::EditorPanelContext& ctx) -> Result<void> {
-    if (!ImGui::Begin("Project###duct.project")) {
+    const std::string label = std::string(kProjectPanelDesc.displayTitle) + "###" +
+                              std::string(kProjectPanelDesc.stableName);
+    if (!ImGui::Begin(label.c_str())) {
         ImGui::End();
         return Result<void>::Ok();
     }

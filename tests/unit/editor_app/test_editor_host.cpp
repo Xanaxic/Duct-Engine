@@ -5,9 +5,33 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_world.h"
 
+#include <imgui.h>
+
 #include <gtest/gtest.h>
 
 namespace {
+
+class ImGuiContextGuard {
+  public:
+    ImGuiContextGuard() {
+        IMGUI_CHECKVERSION();
+        ctx_ = ImGui::CreateContext();
+        ImGui::SetCurrentContext(ctx_);
+    }
+
+    ~ImGuiContextGuard() {
+        if (ctx_ != nullptr) {
+            ImGui::SetCurrentContext(ctx_);
+            ImGui::DestroyContext(ctx_);
+        }
+    }
+
+    ImGuiContextGuard(const ImGuiContextGuard&) = delete;
+    auto operator=(const ImGuiContextGuard&) -> ImGuiContextGuard& = delete;
+
+  private:
+    ImGuiContext* ctx_ = nullptr;
+};
 
 TEST(EditorHost, InitializeRequiresSceneWorld) {
     duct::editor::EditorHost host;
@@ -34,7 +58,30 @@ TEST(EditorHost, InitializeOwnsRequiredServicesWithoutCachingSceneWorld) {
     EXPECT_NE(services.theme, nullptr);
     EXPECT_NE(services.reflection, nullptr);
     ASSERT_NE(services.editContext, nullptr);
+    EXPECT_NE(services.panels, nullptr);
+    EXPECT_NE(services.layout, nullptr);
     EXPECT_EQ(services.editContext->sceneWorld, nullptr);
+
+    host.Shutdown(engine);
+}
+
+TEST(EditorHost, LoadLayoutIfNeededDisablesImGuiAutoIniOnRealHostPath) {
+    duct::ecs::World world;
+    duct::scene::SceneWorld sceneWorld(world);
+    duct::app::EngineContext engine;
+    engine.sceneWorld = &sceneWorld;
+
+    duct::editor::EditorHost host;
+    auto init = host.Initialize(engine, duct::editor::EditorHostDesc{});
+    ASSERT_TRUE(init.IsOk()) << init.GetMessage();
+
+    ImGuiContextGuard guard;
+    ImGui::GetIO().IniFilename = "imgui.ini";
+
+    auto result = host.LoadLayoutIfNeeded();
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_EQ(ImGui::GetIO().IniFilename, nullptr);
 
     host.Shutdown(engine);
 }

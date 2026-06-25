@@ -1340,7 +1340,6 @@
         "core",
         "serialization",
         "scene",
-        "editor-framework",
         "ecs"
       ],
       "depends_on_planned": [],
@@ -2508,11 +2507,6 @@
     {
       "from": "editor-project",
       "to": "scene",
-      "kind": "depends_on"
-    },
-    {
-      "from": "editor-project",
-      "to": "editor-framework",
       "kind": "depends_on"
     },
     {

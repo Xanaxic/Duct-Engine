@@ -25,10 +25,13 @@
 #include "engine/ui/editor_framework/editor_debug_draw_list.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_input_system.h"
+#include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_menu_registry.h"
+#include "engine/ui/editor_framework/editor_panel_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_settings.h"
+#include "engine/ui/editor_framework/editor_shell.h"
 #include "engine/ui/editor_framework/viewport_navigation_tool.h"
 #include "engine/ui/editor_framework/viewport_panel.h"
 #include "engine/ui/editor_panels/hierarchy_panel.h"
@@ -119,6 +122,22 @@ constexpr log::Category kLogCategory{"EditorHost"};
     return manager.Activate("select");
 }
 
+[[nodiscard]] auto
+LayoutSourceName(editor_framework::EditorLayoutLoadReport::Source source) noexcept -> const char* {
+    using Source = editor_framework::EditorLayoutLoadReport::Source;
+    switch (source) {
+    case Source::BuiltInDefault:
+        return "built-in default";
+    case Source::ProjectRecommended:
+        return "project recommended";
+    case Source::UserProject:
+        return "user project";
+    case Source::GlobalUser:
+        return "global user";
+    }
+    return "unknown";
+}
+
 class LambdaCommandHandler final : public editor_framework::IEditorCommandHandler {
   public:
     using Fn = std::function<Result<void>(editor_framework::EditorCommandInvokeContext&)>;
@@ -144,10 +163,10 @@ struct EditorHost::Impl {
     imgui_theme::EditorThemeRuntimeStore themeStore{};
     std::optional<editor_framework::EditorReflectionContext> reflection;
     editor_framework::EditContext editContext{};
-    editor_framework::ViewportPanel viewportPanel{};
-    HierarchyPanel hierarchyPanel{};
-    InspectorPanel inspectorPanel{};
-    ProjectPanel projectPanel{};
+    editor_framework::EditorPanelRegistry panelRegistry{};
+    editor_framework::EditorLayoutManager layoutManager{};
+    editor_framework::EditorShell shell{};
+    editor_framework::ViewportPanel* viewportPanel = nullptr;
 
     std::optional<scene::SceneSerializer> sceneSerializer;
     EditorSceneBinding binding{};
@@ -176,6 +195,9 @@ struct EditorHost::Impl {
     EditorViewportCameraTuning cameraTuning{};
     std::filesystem::path settingsPath; // empty → no persistence target resolved
     bool settingsPathValid = false;
+    std::filesystem::path globalLayoutPath;
+    std::filesystem::path projectRecommendedLayoutPath;
+    bool layoutLoaded = false;
 
     // Editor grid floor overlay. Rebuilt each frame from theme-role colours.
     // Editor-only geometry; never serialized as scene data.
@@ -208,7 +230,7 @@ struct EditorHost::Impl {
             return Result<void>::Ok();
         }
 
-        const bool viewportHovered = viewportPanel.MouseInside();
+        const bool viewportHovered = viewportPanel != nullptr && viewportPanel->MouseInside();
 
         std::array<editor_framework::EditorInputContext, 3> contexts{
             editor_framework::EditorInputContext::Viewport,
@@ -252,7 +274,10 @@ struct EditorHost::Impl {
             return Result<void>::Ok();
         }
 
-        const auto viewportRect = viewportPanel.ViewportRect();
+        if (viewportPanel == nullptr) {
+            return Result<void>::Ok();
+        }
+        const auto viewportRect = viewportPanel->ViewportRect();
         if (viewportRect.width <= 0.0F || viewportRect.height <= 0.0F) {
             return Result<void>::Ok();
         }
@@ -281,13 +306,55 @@ struct EditorHost::Impl {
             .theme = &themeStore,
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,
+            .panels = &panelRegistry,
             .menus = &menuRegistry,
             .commands = &commandRegistry,
+            .layout = &layoutManager,
             .input = inputSystem.has_value() ? &*inputSystem : nullptr,
             .tools = &toolManager,
             .documents = &documentRegistry,
             .projectSession = &projectSession,
         };
+    }
+
+    [[nodiscard]] auto BuildLayoutLoadDesc() const -> editor_framework::EditorLayoutLoadDesc {
+        editor_framework::EditorLayoutLoadDesc loadDesc{};
+        loadDesc.globalUserLayoutPath = globalLayoutPath;
+
+        if (projectSession.HasProject()) {
+            const auto& project = *projectSession.project;
+            loadDesc.projectScope = editor_framework::EditorLayoutProjectScope{
+                .projectId = project.id,
+                .projectRoot = project.projectRoot,
+                .projectRecommendedLayoutPath = projectRecommendedLayoutPath,
+                .userProjectLayoutPath = projectSession.userLayoutPath,
+            };
+        }
+
+        return loadDesc;
+    }
+
+    [[nodiscard]] auto LoadLayoutIfNeeded() -> Result<void> {
+        if (layoutLoaded) {
+            return Result<void>::Ok();
+        }
+
+        auto loaded = layoutManager.Load(BuildLayoutLoadDesc());
+        if (loaded.IsErr()) {
+            return Result<void>::Err(loaded.GetError(),
+                                     "EditorHost layout load: " + std::string(loaded.GetMessage()));
+        }
+
+        const auto report = loaded.Unwrap();
+        if (report.recovered) {
+            DUCT_LOG_INFO(kLogCategory, "Editor layout source: %s (recovered: %s)",
+                          LayoutSourceName(report.source), report.message.c_str());
+        } else {
+            DUCT_LOG_INFO(kLogCategory, "Editor layout source: %s",
+                          LayoutSourceName(report.source));
+        }
+        layoutLoaded = true;
+        return Result<void>::Ok();
     }
 
     [[nodiscard]] auto ApplyThemeIfNeeded(const EditorFrameDesc& frame) -> Result<void> {
@@ -348,8 +415,11 @@ struct EditorHost::Impl {
 
     [[nodiscard]] auto ApplyObservedViewportSize(app::ScenePreviewRenderPath& scenePreview)
         -> Result<void> {
-        const std::uint32_t panelW = viewportPanel.ContentWidth();
-        const std::uint32_t panelH = viewportPanel.ContentHeight();
+        if (viewportPanel == nullptr) {
+            return Result<void>::Ok();
+        }
+        const std::uint32_t panelW = viewportPanel->ContentWidth();
+        const std::uint32_t panelH = viewportPanel->ContentHeight();
         if (panelW == 0 || panelH == 0) {
             return Result<void>::Ok();
         }
@@ -427,6 +497,18 @@ struct EditorHost::Impl {
             return Result<void>::Err(redo.GetError(), std::string(redo.GetMessage()));
         }
 
+        auto resetLayout = registerCommand(
+            editor_framework::EditorCommandDesc{.stableName = "duct.command.view.reset_layout",
+                                                .displayName = "Reset Layout",
+                                                .defaultActionName = ""},
+            std::make_unique<LambdaCommandHandler>(
+                [this](editor_framework::EditorCommandInvokeContext&) {
+                    return layoutManager.ResetToBuiltInDefault();
+                }));
+        if (resetLayout.IsErr()) {
+            return Result<void>::Err(resetLayout.GetError(), std::string(resetLayout.GetMessage()));
+        }
+
         const auto registerToolCommand =
             [&](std::string_view stableName, std::string_view displayName,
                 std::string_view actionName,
@@ -491,6 +573,15 @@ struct EditorHost::Impl {
             return result;
         }
         if (auto result = menuRegistry.RegisterMenuItem(
+                editor_framework::EditorMenuItemDesc{.command = resetLayout.Unwrap(),
+                                                     .path = "View/Reset Layout",
+                                                     .label = "Reset Layout",
+                                                     .shortcut = "",
+                                                     .order = 10});
+            result.IsErr()) {
+            return result;
+        }
+        if (auto result = menuRegistry.RegisterMenuItem(
                 editor_framework::EditorMenuItemDesc{.command = select.Unwrap(),
                                                      .path = "Tools/Select",
                                                      .label = "Select",
@@ -525,14 +616,42 @@ struct EditorHost::Impl {
                                                  .order = 40});
     }
 
-    void DrawMainMenuBar() {
-        auto services = Services();
-        editor_framework::EditorMenuContext menuCtx{.services = &services};
-        auto drawn = menuRegistry.DrawMainMenu(menuCtx);
-        if (drawn.IsErr()) {
-            DUCT_LOG_ERROR(kLogCategory, "Menu command failed: %s",
-                           std::string(drawn.GetMessage()).c_str());
+    [[nodiscard]] auto RegisterPanels() -> Result<void> {
+        auto viewport = std::make_unique<editor_framework::ViewportPanel>();
+        viewportPanel = viewport.get();
+        if (auto result = panelRegistry.Register(std::move(viewport)); result.IsErr()) {
+            return Result<void>::Err(result.GetError(),
+                                     "EditorHost panels: " + std::string(result.GetMessage()));
         }
+        if (auto result = panelRegistry.Register(std::make_unique<HierarchyPanel>());
+            result.IsErr()) {
+            return Result<void>::Err(result.GetError(),
+                                     "EditorHost panels: " + std::string(result.GetMessage()));
+        }
+        if (auto result = panelRegistry.Register(std::make_unique<InspectorPanel>());
+            result.IsErr()) {
+            return Result<void>::Err(result.GetError(),
+                                     "EditorHost panels: " + std::string(result.GetMessage()));
+        }
+        if (auto result = panelRegistry.Register(std::make_unique<ProjectPanel>());
+            result.IsErr()) {
+            return Result<void>::Err(result.GetError(),
+                                     "EditorHost panels: " + std::string(result.GetMessage()));
+        }
+
+        editor_framework::EditorPanelDesc consoleDesc{
+            .stableName = "duct.console",
+            .displayTitle = "Console",
+            .defaultDockSlot = editor_framework::EditorDockSlot::Bottom,
+            .openByDefault = true,
+        };
+        auto console = std::make_unique<editor_framework::PlannedStubPanel>(
+            consoleDesc, "duct_editor_console", "Diagnostics / log sink");
+        if (auto result = panelRegistry.Register(std::move(console)); result.IsErr()) {
+            return Result<void>::Err(result.GetError(),
+                                     "EditorHost panels: " + std::string(result.GetMessage()));
+        }
+        return Result<void>::Ok();
     }
 
     [[nodiscard]] auto CanSaveSceneNow() const noexcept -> bool {
@@ -587,6 +706,37 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
     // Build project session from the engine context project.
     if (engine.project != nullptr) {
         next->projectSession.project = *engine.project; // copy the Project value
+
+        auto recommendedLayout = ResolveEditorProjectRecommendedLayoutPath(*engine.project);
+        if (recommendedLayout.IsErr()) {
+            return Result<void>::Err(recommendedLayout.GetError(),
+                                     "EditorHost layout project path: " +
+                                         std::string(recommendedLayout.GetMessage()));
+        }
+        next->projectRecommendedLayoutPath = std::move(recommendedLayout).Unwrap();
+
+        if (auto userProjectConfig = ResolveEditorUserProjectConfigDir(engine.project->id);
+            userProjectConfig.IsOk()) {
+            next->projectSession.userProjectConfigDir = std::move(userProjectConfig).Unwrap();
+            next->projectSession.userLayoutPath =
+                next->projectSession.userProjectConfigDir / "layout.ini";
+            next->projectSession.userKeymapPath =
+                next->projectSession.userProjectConfigDir / "keymap.json";
+        } else {
+            DUCT_LOG_INFO(kLogCategory,
+                          "No user-config path for project editor layout/keymap (%s) - "
+                          "using project/global/default layout sources only",
+                          std::string(userProjectConfig.GetMessage()).c_str());
+        }
+    }
+
+    if (auto globalLayout = ResolveEditorGlobalLayoutPath(); globalLayout.IsOk()) {
+        next->globalLayoutPath = std::move(globalLayout).Unwrap();
+    } else {
+        DUCT_LOG_INFO(kLogCategory,
+                      "No user-config path for global editor layout (%s) - using project/default "
+                      "layout sources only",
+                      std::string(globalLayout.GetMessage()).c_str());
     }
 
     // Create and register SceneDocument if we have a project and a scene path.
@@ -646,6 +796,9 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
                                  "EditorHost commands: " +
                                      std::string(commandsResult.GetMessage()));
     }
+    if (auto panelResult = next->RegisterPanels(); panelResult.IsErr()) {
+        return panelResult;
+    }
 
     // Load persisted camera tuning. Missing file → defaults (no error). A
     // corrupted file is non-fatal: log and keep struct defaults so the editor
@@ -676,6 +829,13 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
     impl_ = std::move(next);
     DUCT_LOG_INFO(kLogCategory, "Editor host initialized");
     return Result<void>::Ok();
+}
+
+auto EditorHost::LoadLayoutIfNeeded() -> Result<void> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<void>::Err(ErrorCode::InvalidData, "EditorHost is not initialized");
+    }
+    return impl_->LoadLayoutIfNeeded();
 }
 
 auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameDesc& frame)
@@ -744,54 +904,40 @@ auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext
         return servicesResult;
     }
 
-    ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
-    if (drawContext.viewportTextureAvailable) {
-        // FOV viewport slider (spec §2.3): direct UI setter on the camera FOV,
-        // clamped to [20°, 90°]. Adjusted ONLY here — never via the mouse wheel
-        // or the action map. Drawn as a small overlay inside the viewport.
-        auto fovOverlay = [this]() {
-            float fovDegrees =
-                duct::math::RadiansToDegrees(impl_->viewportCamera.verticalFovRadians);
-            ImGui::SetNextItemWidth(140.0F);
-            if (ImGui::SliderFloat("FOV", &fovDegrees, 20.0F, 90.0F, "%.0f deg")) {
-                fovDegrees = duct::math::Clamp(fovDegrees, 20.0F, 90.0F);
-                impl_->viewportCamera.verticalFovRadians = duct::math::DegreesToRadians(fovDegrees);
-                ClampCameraState(impl_->viewportCamera);
-            }
-        };
-        auto drawResult = impl_->viewportPanel.Draw(drawContext.viewportTexture, fovOverlay);
-        if (drawResult.IsErr()) {
-            return drawResult;
+    // FOV viewport slider (spec §2.3): direct UI setter on the camera FOV,
+    // clamped to [20°, 90°]. Adjusted ONLY here — never via the mouse wheel
+    // or the action map. Drawn as a small overlay inside the viewport.
+    auto fovOverlay = [this]() {
+        float fovDegrees = duct::math::RadiansToDegrees(impl_->viewportCamera.verticalFovRadians);
+        ImGui::SetNextItemWidth(140.0F);
+        if (ImGui::SliderFloat("FOV", &fovDegrees, 20.0F, 90.0F, "%.0f deg")) {
+            fovDegrees = duct::math::Clamp(fovDegrees, 20.0F, 90.0F);
+            impl_->viewportCamera.verticalFovRadians = duct::math::DegreesToRadians(fovDegrees);
+            ClampCameraState(impl_->viewportCamera);
         }
+    };
 
-        auto sizeResult = impl_->ApplyObservedViewportSize(*drawContext.scenePreview);
-        if (sizeResult.IsErr()) {
-            return sizeResult;
-        }
-
-        auto toolsResult = impl_->TickViewportTools(impl_->frameDeltaSeconds);
-        if (toolsResult.IsErr()) {
-            return toolsResult;
-        }
+    editor_framework::EditorShellDrawDesc shellDesc{
+        .services = &services,
+        .viewportTextureRaw = drawContext.viewportTexture.Raw(),
+        .viewportTextureAvailable = drawContext.viewportTextureAvailable,
+        .viewportOverlayDraw = fovOverlay,
+    };
+    auto drawResult = impl_->shell.Draw(std::move(shellDesc));
+    if (drawResult.IsErr()) {
+        return drawResult;
     }
 
-    auto hierResult = impl_->hierarchyPanel.Draw(impl_->editContext);
-    if (hierResult.IsErr()) {
-        return hierResult;
-    }
-    auto inspResult = impl_->inspectorPanel.Draw(impl_->editContext, *impl_->reflection);
-    if (inspResult.IsErr()) {
-        return inspResult;
+    auto sizeResult = impl_->ApplyObservedViewportSize(*drawContext.scenePreview);
+    if (sizeResult.IsErr()) {
+        return sizeResult;
     }
 
-    // Draw Project Panel.
-    editor_framework::EditorPanelContext panelCtx{.services = &services};
-    auto projResult = impl_->projectPanel.Draw(panelCtx);
-    if (projResult.IsErr()) {
-        return projResult;
+    auto toolsResult = impl_->TickViewportTools(impl_->frameDeltaSeconds);
+    if (toolsResult.IsErr()) {
+        return toolsResult;
     }
 
-    impl_->DrawMainMenuBar();
     return Result<void>::Ok();
 }
 
@@ -829,7 +975,7 @@ auto EditorHost::HandleEvent(app::EngineContext& /*engine*/, const platform::Eve
         if (impl_->inputCapture.wantCaptureMouse) {
             return Result<ER>::Ok(ER::Consumed);
         }
-        if (impl_->viewportPanel.MouseInside()) {
+        if (impl_->viewportPanel != nullptr && impl_->viewportPanel->MouseInside()) {
             return Result<ER>::Ok(ER::PassThrough);
         }
         return Result<ER>::Ok(ER::PassThrough);

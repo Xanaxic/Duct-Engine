@@ -35,13 +35,21 @@ standards:
 `duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath`。当前 editor render path
 只保留 RenderPath 边界：ScenePreviewRenderPath(ViewportTexture + ExternalSceneCameraView)、ImGui backend、
 viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务已收进
-`EditorHost`：DockSpace/ViewportPanel、HierarchyPanel、writeable InspectorPanel、`EditorReflectionContext`、
-`EditContext` 命令栈、v0 scene binding、Save 菜单、Edit → Undo/Redo 菜单、viewport camera、editor-side
-event routing，以及 `EditorThemeRuntimeStore`。`EditorHost` 不持有 `EngineContext`，每帧通过参数借用
-Application-owned services；`EditorServices` 由 `EditorHost` 填充 theme/reflection/editContext、
-panel/menu/command registries、layout、input、tool manager、document registry 和 project session。
+`EditorHost`：`EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
+writeable InspectorPanel、ProjectPanel、`EditorReflectionContext`、`EditContext` 命令栈、
+v0 scene binding、Save 菜单、Edit → Undo/Redo 菜单、View → Reset Layout、viewport camera、
+editor-side event routing，以及 `EditorThemeRuntimeStore`。`EditorHost` 不持有 `EngineContext`，
+每帧通过参数借用 Application-owned services；`EditorServices` 由 `EditorHost` 填充
+theme/reflection/editContext、panel/menu/command registries、layout、input、tool manager、
+document registry 和 project session。Workspace dockspace 由 `EditorShell` 生成稳定 id
+(`duct.editor.main_dockspace`)，panel 绘制主路径是 `EditorPanelRegistry::DrawAll()`。
+`EditorHost::Initialize` 解析 global user layout、project-recommended layout 和 project-scoped
+user config 路径；`EditorRenderPath::Tick` 在 ImGui backend/context 初始化后、首次 `BeginFrame`
+前调用 `EditorHost::LoadLayoutIfNeeded()`，因此 dock layout load 发生在真实 ImGui context 上，
+且早于 shell/panel window 创建。
 
-ImGui 初始化后、首次 `NewFrame` 前，`EditorRenderPath` 通过 `EditorHost` 执行三段式主题流程：
+ImGui backend/context 初始化后、首个 editor UI draw 前，`EditorRenderPath` 通过 `EditorHost`
+执行三段式主题流程：
 `MakeThemeSource(DuctIndustrialGraphite)` → `ResolveThemeTokens(fontResolver, dpiScale)` →
 `ApplyThemeToImGuiStyle` + `EditorThemeRuntimeStore::Apply`。当前 backend 仍只有单个内置 ImGui font atlas；
 editor app 提供显式 resolver，只接受内置主题声明的 `ImGuiDefault/Regular` 字体 spec；未知 family/style、
@@ -54,7 +62,9 @@ Scene binding 当前是项目默认场景 v0 契约：`duct_editor --project <pa
 文件，flush/close 成功后原子替换目标，避免普通保存失败截断旧 scene 文件。该 v0 不是断电/进程崩溃级
 durability 合同；那需要后续补平台级 file/directory sync 策略。保存成功后命令栈
 `MarkSavePoint()`，后续 dirty 状态由 `EditorCommandStack::IsDirty()` 与首次保存要求共同决定。Ctrl+Z/Ctrl+Y
-经 app 侧 shortcut policy 接入；ImGui keyboard capture 时消费不执行，repeat keydown 消费但不重复 undo/redo。
+经 app 侧 shortcut policy 接入；`EditorRenderPath` 在 host frame 前开启 ImGui frame，并把当前
+ImGui capture state 注入 `EditorHost`，因此 ImGui keyboard capture 时消费不执行，repeat keydown
+消费但不重复 undo/redo。
 无 project 是明确的空场景启动模式：0 个 scene 实体、无保存目标、Save 菜单不可用；若直接调用 Save 仍显式返回错误。编辑器相机
 不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。无 file
 picker、Open/SaveAs、多场景 tab。

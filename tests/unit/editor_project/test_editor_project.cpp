@@ -48,7 +48,7 @@ TEST(EditorProjectTemplate, CreateProducesAllExpectedFiles) {
     EXPECT_TRUE(std::filesystem::exists(projectDir / "FileProject.ductproj", ec));
     EXPECT_TRUE(std::filesystem::exists(projectDir / "Content" / "Scenes" / "Main.ductscene", ec));
     EXPECT_TRUE(std::filesystem::exists(projectDir / "Config" / "engine.toml", ec));
-    EXPECT_TRUE(
+    EXPECT_FALSE(
         std::filesystem::exists(projectDir / ".duct" / "editor" / "default_layout.ini", ec));
 }
 
