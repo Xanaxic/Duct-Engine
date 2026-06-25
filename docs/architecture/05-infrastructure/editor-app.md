@@ -6,7 +6,7 @@ status: v0
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, application, editor, editor-framework, editor-tools, imgui-backend, imgui-theme]
+depends_on: [core, application, editor, editor-framework, editor-tools, imgui-backend, imgui-theme, ui-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -48,12 +48,11 @@ user config 路径；`EditorRenderPath::Tick` 在 ImGui backend/context 初始�
 前调用 `EditorHost::LoadLayoutIfNeeded()`，因此 dock layout load 发生在真实 ImGui context 上，
 且早于 shell/panel window 创建。
 
-ImGui backend/context 初始化后、首个 editor UI draw 前，`EditorRenderPath` 通过 `EditorHost`
-执行三段式主题流程：
-`MakeThemeSource(DuctIndustrialGraphite)` → `ResolveThemeTokens(fontResolver, dpiScale)` →
-`ApplyThemeToImGuiStyle` + `EditorThemeRuntimeStore::Apply`。当前 backend 仍只有单个内置 ImGui font atlas；
-editor app 提供显式 resolver，只接受内置主题声明的 `ImGuiDefault/Regular` 字体 spec；未知 family/style、
-非法 size 或缺失 ImGui context 都返回 Err，不做 silent fallback。
+ImGui backend/context 初始化后、首个 editor UI draw 前，`EditorRenderPath` 向 `EditorHost`
+注入 `ui_runtime::BuiltInImGuiFontResolver`，由 `EditorHost` 持有的 `EditorUiRuntime`
+执行主题初始化并暴露 `ThemeStore`。当前 backend 仍只有单个内置 ImGui font atlas；
+resolver 只接受内置主题声明的 `ImGuiDefault/Regular` 字体 spec；未知 family/style、
+非法 size、缺失 ImGui context 或空 atlas 都返回 Err，不做 silent fallback。
 
 Scene binding 当前是项目默认场景 v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
 `EditorBootstrap`，先经 `LoadProject` 校验，成功后才传给 `ApplicationDesc::projectPath`，

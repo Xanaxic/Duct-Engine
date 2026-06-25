@@ -9,10 +9,10 @@
 
 ## 一句话总结
 
-当前仓库已有 **66,613 LOC / 494 个 engine `.h/.cpp` 文件**，`engine/` 下有 **29 个真实
+当前仓库已有 **68,112 LOC / 510 个 engine `.h/.cpp` 文件**，`engine/` 下有 **30 个真实
 静态库 target**（含 E6 新增的 `duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`，
-以及 `engine/tools/` 下的 `duct_editor_project`）。再加上 `duct_editor_app`、3 个工具静态库和
-3 个可执行入口，项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
+E7 新增的 `duct_ui_runtime`，以及 `engine/tools/` 下的 `duct_editor_project`）。再加上
+`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `ui_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
 JobSystem、编辑器 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、
 Project manifest seam、networking N0+N1 地基以及 N2 replication pilot，
 **加上 E6 新增的 Editor Platform Foundation（主题系统、EditorHost 服务容器、panel/menu/command
@@ -109,6 +109,7 @@ L0 平台
 | **application** | 🟢 | 3591 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership、`ApplicationDesc::projectPath` / `engineResourceRoot`、项目 `/project` VFS mount、按 render-path requirement 挂载 `/engine` built-ins、ScenePreviewRenderPath options/external camera input | fixed-step loop 通过 `SimulationDomain` 驱动真实 `VelocityIntegrator` simulation system；project mode 使用项目内 engine config；clear/triangle/textured_quad 不要求 `/engine`，scene/editor 要求显式资源根；服务 lifecycle 仍可继续硬化 |
 | **serialization** | 🟢 | 2461 | `unit/serialization` | BinaryWriter/Reader format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持 | 无 v1->v2 migration reader；新增 persisted 类型必须走 stable literal |
 | **imgui-backend** | 🔵 | 2138 | `unit/imgui_backend` | 自写 Dear ImGui RHI backend、font atlas、texture registry、platform input bridge | 只服务 editor v0；无 official SDL/Vulkan backend 依赖 |
+| **ui-runtime** | 🔵 | ~260 | `unit/ui_runtime` | E7 新增 UI runtime owner：`EditorUiRuntime` 初始化 theme store/icon registry/draw context；`BuiltInImGuiFontResolver` 从 editor-app 迁入 engine 层；icon sentinel 查询显式 Err | icon font 资产/atlas 接线仍未实现；button/toolbar/icon font/product re-entry 不在 E7.0/E7.1 |
 | **scene-renderer** | 🟢 v1 | 2148 | `unit/rendering` + integration（含真实 glTF e2e） | ECS draw collection、RenderMetrics frame counters、PBR light v0、GPU mesh/texture/material/environment cache、RenderEnvironmentSystem、skybox pass、scene shader IBL set=2、CPU frustum culling；`integration/rendering/test_gpu_real_model_e2e` 把下载的 DamagedHelmet.glb 经 importer→.ductmesh→GPU→draw command 全链跑通，并通过 offscreen texture readback 验证 skybox、BRDF/material IBL、prefilter roughness sweep 和 DamagedHelmet 环境输出 | 无 LOD、instancing、GPU culling、Scene-owned visibility state；project-level environment import/cook UI、材质/纹理导入 e2e 待补；RHI texture readback/golden 基础能力与 real-model environment golden 已落地（见 rhi 行），更复杂的 screenshot/image-diff regression、post-process golden 仍是后续 |
 | **scene** | 🟢 | 2170 | `unit/scene` | SceneWorld、Transform/Hierarchy/Name/Tag/EnvironmentComponent、SceneSerializer v5、SceneEntityId 双向 remap、Velocity/VelocityIntegrator pilot simulation system | prefab/override/save-delta 仍 planned |
 | **platform** | 🟢 | 1430 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
@@ -154,6 +155,9 @@ L0 平台
   仍在 `duct_editor_project` 工具层实现，但项目入口 actions 尚未接线；Create/Open/Import/Scan/Remove/Reveal
   必须等 UI Lab 中完成字体、icon、logo、theme、button/list/layout 视觉认证后再接回产品面。
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
+- `ui_lab`（`labs/ui_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7 UI Lab shell，独立
+  `ApplicationDesc::renderPathFactory` 注入 `UiLabRenderPath`，只依赖 engine 侧 UI/backend/runtime
+  targets。当前提供 theme/button gallery 骨架，icon font 缺失通过 UI/runtime `Err` 显式暴露。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
 
@@ -212,12 +216,12 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**66,613 LOC**，**494** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool 源码合计：**73,840 LOC**，**530** 个 `.h/.cpp` 文件。
-- `engine/` 静态库 target：**29** 个（含 E6 新增：`duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`）。
+- `engine/` 自写代码：**68,112 LOC**，**510** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool/labs 源码合计：**76,392 LOC**，**559** 个 `.h/.cpp` 文件。
+- `engine/` 静态库 target：**30** 个（含 E6 新增：`duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`，E7 新增 `duct_ui_runtime`）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
-- 可执行入口：**3** 个（`duct_runtime`、`duct_editor`、`duct_asset_importer`）。
-- 测试源码文件：**264** 个。
+- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **1** 个 opt-in lab（`ui_lab`，需 `DUCT_BUILD_LABS=ON`）。
+- 测试源码文件：**271** 个。
 - 快照日期：2026-06-24（Batch E6 PR 10b）。
 
 ### 怎么自己复核这份报告（PowerShell）

@@ -1,0 +1,38 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/ui_runtime/ui_draw_context.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
+
+namespace duct::ui_runtime {
+
+struct EditorUiRuntimeDesc {
+    imgui_theme::EditorThemeId themeId = imgui_theme::EditorThemeId::DuctIndustrialGraphite;
+    imgui_theme::IEditorFontResolver* fontResolver = nullptr;
+    float dpiScale = 1.0F;
+};
+
+class EditorUiRuntime {
+  public:
+    EditorUiRuntime() = default;
+
+    EditorUiRuntime(const EditorUiRuntime&) = delete;
+    auto operator=(const EditorUiRuntime&) -> EditorUiRuntime& = delete;
+    EditorUiRuntime(EditorUiRuntime&&) = delete;
+    auto operator=(EditorUiRuntime&&) -> EditorUiRuntime& = delete;
+
+    [[nodiscard]] auto Initialize(const EditorUiRuntimeDesc& desc) -> Result<void>;
+    [[nodiscard]] auto IsInitialized() const noexcept -> bool;
+    [[nodiscard]] auto ThemeStore() noexcept -> imgui_theme::EditorThemeRuntimeStore&;
+    [[nodiscard]] auto ThemeStore() const noexcept -> const imgui_theme::EditorThemeRuntimeStore&;
+    [[nodiscard]] auto IconRegistry() const noexcept -> const UiIconRegistry&;
+    [[nodiscard]] auto CreateDrawContext() const noexcept -> UiDrawContext;
+
+  private:
+    bool initialized_ = false;
+    imgui_theme::EditorThemeRuntimeStore themeStore_{};
+    UiIconRegistry iconRegistry_{};
+};
+
+} // namespace duct::ui_runtime

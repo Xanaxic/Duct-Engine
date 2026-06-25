@@ -50,8 +50,9 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
   family。`EditorFontRole::Icon` 在 icon font 未集成时允许 nullptr 绑定。
 - `ApplyThemeToImGuiStyle(tokens)`：写当前线程 `ImGuiStyle` colors/spacing/rounding，
   无 live context 返回 `Err`。只写 `ImGuiStyle`，不碰 store。
-- `EditorThemeRuntimeStore`：运行时 token 的唯一 owner，`Apply` / `Current` 显式管理。
-  EditorHost owns 一个实例；grid / gizmo 通过 borrowed 指针读取。
+- `EditorThemeRuntimeStore`：运行时 token 的 owner store，`Apply` / `Current` 显式管理。
+  E7 起由 `duct_ui_runtime` 的 `EditorUiRuntime` 持有；grid / gizmo / lab 通过 borrowed
+  指针读取。
 - `Color` / `Spacing` pure 访问器直接读取 runtime tokens；`TryColor` / `TrySpacing` 读取 runtime
   store，空 store 返回 `Err`，调用方不得静默 fallback。
 
@@ -70,5 +71,5 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
   runtime（不加载 atlas）。`EditorFontRole::Icon` 绑定可为 nullptr，`ApplyThemeToImGuiStyle`
   不因此失败。后续集成 icon font 时由 `IEditorFontResolver` 实现填充。
 - **store 与 ImGuiStyle 写入分离**：`ApplyThemeToImGuiStyle` 只写 `ImGuiStyle`，
-  `store.Apply` 只写 store。两步分离让调用方控制顺序（必须先 build font atlas 使 resolver
-  可用，再 resolve，再 apply style + store）。
+  `store.Apply` 只写 store。两步分离让 `duct_ui_runtime` 控制顺序（必须先 build font atlas
+  使 resolver 可用，再 resolve，再 apply style + store）。

@@ -1,0 +1,291 @@
+#include "labs/ui_lab/ui_lab_render_path.h"
+
+#include "engine/application/engine_context.h"
+#include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
+#include "engine/platform/event.h"
+#include "engine/platform/window.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/rhi/rhi_rendering.h"
+#include "engine/rendering/rhi/rhi_swapchain.h"
+#include "engine/ui/imgui_backend/imgui_backend.h"
+#include "engine/ui/ui_runtime/builtin_imgui_font_resolver.h"
+#include "engine/ui/ui_runtime/ui_runtime.h"
+#include "labs/ui_lab/screens/button_gallery.h"
+#include "labs/ui_lab/screens/theme_gallery.h"
+#include "labs/ui_lab/ui_lab_app_state.h"
+
+#include <imgui.h>
+
+#include <chrono>
+#include <memory>
+#include <string>
+#include <utility>
+
+namespace duct::ui_lab {
+
+namespace {
+
+constexpr log::Category kLogCategory{"UiLab"};
+
+[[nodiscard]] auto ValidateUiLabContext(const app::EngineContext& context) -> Result<void> {
+    if (context.window == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "UiLab requires a Window");
+    }
+    return app::ValidateRenderDeviceContext(context);
+}
+
+class ImGuiFrameScope {
+  public:
+    ImGuiFrameScope(imgui_backend::ImGuiBackend& imgui, platform::Window& window) noexcept
+        : imgui_(imgui), window_(window) {}
+
+    ImGuiFrameScope(const ImGuiFrameScope&) = delete;
+    auto operator=(const ImGuiFrameScope&) -> ImGuiFrameScope& = delete;
+
+    ~ImGuiFrameScope() {
+        if (!active_) {
+            return;
+        }
+        if (auto result = imgui_.EndFrame(window_); result.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory, "UiLab ImGui frame auto-close failed: %s",
+                          std::string(result.GetMessage()).c_str());
+        }
+    }
+
+    [[nodiscard]] auto End() -> Result<void> {
+        active_ = false;
+        return imgui_.EndFrame(window_);
+    }
+
+  private:
+    imgui_backend::ImGuiBackend& imgui_;
+    platform::Window& window_;
+    bool active_ = true;
+};
+
+} // namespace
+
+struct UiLabRenderPath::Impl {
+    std::string shaderDir;
+    imgui_backend::ImGuiBackend imgui;
+    bool imguiInitialized = false;
+    ui_runtime::BuiltInImGuiFontResolver fontResolver;
+    ui_runtime::EditorUiRuntime uiRuntime;
+    UiLabAppState state;
+    std::chrono::steady_clock::time_point lastTime{};
+    bool haveLastTime = false;
+
+    [[nodiscard]] auto EnsureInitialized(app::EngineContext& engine) -> Result<void> {
+        if (imguiInitialized) {
+            return Result<void>::Ok();
+        }
+
+        auto frameCtxResult = engine.rhiDevice->GetFrameResourceContext();
+        if (frameCtxResult.IsErr()) {
+            return Result<void>::Err(frameCtxResult.GetError(),
+                                     "UiLab ImGui init: " +
+                                         std::string(frameCtxResult.GetMessage()));
+        }
+        auto swapchainResult = engine.rhiDevice->GetSwapchain();
+        if (swapchainResult.IsErr()) {
+            return Result<void>::Err(swapchainResult.GetError(),
+                                     "UiLab ImGui init: " +
+                                         std::string(swapchainResult.GetMessage()));
+        }
+
+        imgui_backend::ImGuiBackendDesc desc;
+        desc.device = engine.rhiDevice;
+        desc.shaderDir = shaderDir;
+        desc.colorFormat = swapchainResult.Unwrap().get().GetFormat();
+        desc.framesInFlight = frameCtxResult.Unwrap().framesInFlight;
+
+        auto initResult = imgui.Initialize(desc);
+        if (initResult.IsErr()) {
+            return initResult;
+        }
+
+        ui_runtime::EditorUiRuntimeDesc runtimeDesc{
+            .fontResolver = &fontResolver,
+            .dpiScale = 1.0F,
+        };
+        auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
+        if (runtimeResult.IsErr()) {
+            imgui.Shutdown();
+            return Result<void>::Err(runtimeResult.GetError(),
+                                     "UiLab UI runtime: " +
+                                         std::string(runtimeResult.GetMessage()));
+        }
+
+        imguiInitialized = true;
+        DUCT_LOG_INFO(kLogCategory, "UI Lab render path initialized");
+        return Result<void>::Ok();
+    }
+};
+
+UiLabRenderPath::UiLabRenderPath() noexcept = default;
+UiLabRenderPath::~UiLabRenderPath() = default;
+
+auto UiLabRenderPath::Create(app::EngineContext& context, const std::string& shaderDir)
+    -> Result<std::unique_ptr<UiLabRenderPath>> {
+    auto validateResult = ValidateUiLabContext(context);
+    if (validateResult.IsErr()) {
+        return Result<std::unique_ptr<UiLabRenderPath>>::Err(
+            validateResult.GetError(), std::string(validateResult.GetMessage()));
+    }
+
+    auto path = std::make_unique<UiLabRenderPath>();
+    path->impl_ = std::make_unique<Impl>();
+    path->impl_->shaderDir = shaderDir;
+    return Result<std::unique_ptr<UiLabRenderPath>>::Ok(std::move(path));
+}
+
+auto UiLabRenderPath::Name() const noexcept -> std::string_view {
+    return "ui_lab";
+}
+
+auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
+    auto initResult = impl_->EnsureInitialized(engine);
+    if (initResult.IsErr()) {
+        return initResult;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    float dt = 1.0F / 60.0F;
+    if (impl_->haveLastTime) {
+        dt = std::chrono::duration<float>(now - impl_->lastTime).count();
+        if (dt <= 0.0F) {
+            dt = 1.0F / 60.0F;
+        }
+    }
+    impl_->lastTime = now;
+    impl_->haveLastTime = true;
+
+    auto beginResult = impl_->imgui.BeginFrame(*engine.window, dt);
+    if (beginResult.IsErr()) {
+        return beginResult;
+    }
+    ImGuiFrameScope frame{impl_->imgui, *engine.window};
+
+    auto drawContext = impl_->uiRuntime.CreateDrawContext();
+
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F}, ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize, ImGuiCond_Always);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
+                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar;
+    ImGui::Begin("UI Lab", nullptr, flags);
+
+    if (ImGui::BeginTabBar("ui_lab_tabs")) {
+        if (ImGui::BeginTabItem(ScreenName(UiLabScreen::ThemeGallery))) {
+            impl_->state.activeScreen = UiLabScreen::ThemeGallery;
+            DrawThemeGallery(impl_->state, drawContext);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem(ScreenName(UiLabScreen::ButtonGallery))) {
+            impl_->state.activeScreen = UiLabScreen::ButtonGallery;
+            DrawButtonGallery(impl_->state, drawContext);
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+
+    ImGui::End();
+
+    return frame.End();
+}
+
+auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
+    auto& builder = context.frameGraph.GetBuilder();
+    const auto backbuffer = builder.ImportBackbuffer("swapchain");
+
+    auto passResult = builder.BeginPass(
+        "ui_lab_swapchain", frame_graph::PassType::Graphics,
+        [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+            auto swapchainResult = ctx.device.GetSwapchain();
+            if (swapchainResult.IsErr()) {
+                return Result<void>::Err(swapchainResult.GetError(),
+                                         "UiLab swapchain pass: " +
+                                             std::string(swapchainResult.GetMessage()));
+            }
+            const auto& swapchain = swapchainResult.Unwrap().get();
+
+            auto frameCtxResult = ctx.device.GetFrameResourceContext();
+            if (frameCtxResult.IsErr()) {
+                return Result<void>::Err(frameCtxResult.GetError(),
+                                         "UiLab swapchain pass: " +
+                                             std::string(frameCtxResult.GetMessage()));
+            }
+            const std::uint32_t frameSlot = frameCtxResult.Unwrap().frameSlot;
+
+            rhi::RenderingInfo renderingInfo;
+            renderingInfo.colorAttachment.target.kind =
+                rhi::RenderingAttachmentTargetKind::Swapchain;
+            renderingInfo.colorAttachment.format = swapchain.GetFormat();
+            renderingInfo.colorAttachment.clearColor = {0.07F, 0.07F, 0.075F, 1.0F};
+            renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Clear;
+            renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
+            renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;
+            renderingInfo.renderWidth = swapchain.GetWidth();
+            renderingInfo.renderHeight = swapchain.GetHeight();
+
+            auto beginResult = ctx.commandList.BeginRendering(renderingInfo);
+            if (beginResult.IsErr()) {
+                return beginResult;
+            }
+
+            auto renderResult = impl_->imgui.Render(ctx.commandList, frameSlot);
+            if (renderResult.IsErr()) {
+                (void)ctx.commandList.EndRendering();
+                return renderResult;
+            }
+
+            return ctx.commandList.EndRendering();
+        });
+    if (passResult.IsErr()) {
+        return passResult;
+    }
+    return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
+}
+
+void UiLabRenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t, std::uint32_t) {}
+
+void UiLabRenderPath::Shutdown(app::EngineContext&) {
+    if (impl_->imguiInitialized) {
+        impl_->imgui.Shutdown();
+        impl_->imguiInitialized = false;
+    }
+    DUCT_LOG_INFO(kLogCategory, "UI Lab render path shut down");
+}
+
+auto UiLabRenderPath::HandleEvent(app::EngineContext&, const platform::Event& event)
+    -> Result<app::EventRouteResult> {
+    using ET = platform::EventType;
+    using ER = app::EventRouteResult;
+
+    if (!impl_->imguiInitialized) {
+        return Result<ER>::Ok(ER::PassThrough);
+    }
+
+    auto processResult = impl_->imgui.ProcessEvent(event);
+    if (processResult.IsErr()) {
+        return Result<ER>::Err(processResult.GetError(), std::string(processResult.GetMessage()));
+    }
+
+    switch (event.type) {
+    case ET::Quit:
+    case ET::WindowClose:
+    case ET::WindowFramebufferResize:
+        return Result<ER>::Ok(ER::PassThrough);
+    default:
+        break;
+    }
+
+    if (impl_->imgui.WantCaptureMouse() || impl_->imgui.WantCaptureKeyboard()) {
+        return Result<ER>::Ok(ER::Consumed);
+    }
+    return Result<ER>::Ok(ER::PassThrough);
+}
+
+} // namespace duct::ui_lab

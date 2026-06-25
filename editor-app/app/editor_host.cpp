@@ -42,6 +42,7 @@
 #include "engine/ui/editor_tools/scale_tool.h"
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
+#include "engine/ui/ui_runtime/ui_runtime.h"
 
 #include <imgui.h>
 
@@ -158,9 +159,8 @@ class LambdaCommandHandler final : public editor_framework::IEditorCommandHandle
 struct EditorHost::Impl {
     EditorHostDesc desc{};
     bool initialized = false;
-    bool themeApplied = false;
 
-    imgui_theme::EditorThemeRuntimeStore themeStore{};
+    ui_runtime::EditorUiRuntime uiRuntime{};
     std::optional<editor_framework::EditorReflectionContext> reflection;
     editor_framework::EditContext editContext{};
     editor_framework::EditorPanelRegistry panelRegistry{};
@@ -296,14 +296,14 @@ struct EditorHost::Impl {
         toolDesc.viewportRect = &viewportRect;
         toolDesc.viewMatrix = &view.viewMatrix.m[0][0];
         toolDesc.projMatrix = &view.projectionMatrix.m[0][0];
-        toolDesc.theme = &themeStore;
+        toolDesc.theme = &uiRuntime.ThemeStore();
         toolDesc.deltaTimeSeconds = deltaSeconds;
         return toolManager.Tick(toolDesc);
     }
 
     [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices {
         return editor_framework::EditorServices{
-            .theme = &themeStore,
+            .theme = &uiRuntime.ThemeStore(),
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,
             .panels = &panelRegistry,
@@ -357,46 +357,28 @@ struct EditorHost::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto ApplyThemeIfNeeded(const EditorFrameDesc& frame) -> Result<void> {
-        if (themeApplied) {
+    [[nodiscard]] auto InitializeUiRuntimeIfNeeded(const EditorFrameDesc& frame) -> Result<void> {
+        if (uiRuntime.IsInitialized()) {
             return Result<void>::Ok();
         }
         if (frame.fontResolver == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "EditorHost theme apply requires a font resolver");
-        }
-
-        auto source = imgui_theme::MakeThemeSource(desc.themeId);
-        if (source.IsErr()) {
-            return Result<void>::Err(source.GetError(), "EditorHost theme source: " +
-                                                            std::string(source.GetMessage()));
+                                     "EditorHost UI runtime requires a font resolver");
         }
 
         const float dpiScale = frame.dpiScale > 0.0F ? frame.dpiScale : desc.dpiScale;
-        auto runtime =
-            imgui_theme::ResolveThemeTokens(source.Unwrap(), *frame.fontResolver, dpiScale);
-        if (runtime.IsErr()) {
-            return Result<void>::Err(runtime.GetError(), "EditorHost theme resolve: " +
-                                                             std::string(runtime.GetMessage()));
+        ui_runtime::EditorUiRuntimeDesc runtimeDesc{
+            .themeId = desc.themeId,
+            .fontResolver = frame.fontResolver,
+            .dpiScale = dpiScale,
+        };
+        auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
+        if (runtimeResult.IsErr()) {
+            return Result<void>::Err(runtimeResult.GetError(),
+                                     "EditorHost UI runtime: " +
+                                         std::string(runtimeResult.GetMessage()));
         }
-
-        const auto& tokens = runtime.Unwrap();
-        auto styleResult = imgui_theme::ApplyThemeToImGuiStyle(tokens);
-        if (styleResult.IsErr()) {
-            return Result<void>::Err(styleResult.GetError(),
-                                     "EditorHost theme style: " +
-                                         std::string(styleResult.GetMessage()));
-        }
-
-        auto storeResult = themeStore.Apply(tokens);
-        if (storeResult.IsErr()) {
-            return Result<void>::Err(storeResult.GetError(),
-                                     "EditorHost theme store: " +
-                                         std::string(storeResult.GetMessage()));
-        }
-
-        themeApplied = true;
-        return Result<void>::Ok();
+        return runtimeResult;
     }
 
     [[nodiscard]] auto SubmitSceneCameraView(app::ScenePreviewRenderPath& scenePreview)
@@ -846,7 +828,7 @@ auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameD
         return servicesResult;
     }
 
-    auto themeResult = impl_->ApplyThemeIfNeeded(frame);
+    auto themeResult = impl_->InitializeUiRuntimeIfNeeded(frame);
     if (themeResult.IsErr()) {
         return themeResult;
     }
@@ -864,7 +846,8 @@ auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameD
     // theme is guaranteed applied above. A build failure (no theme) is non-fatal:
     // the overlay is simply left empty this frame (no hardcoded fallback colours).
     if (auto grid =
-            BuildEditorGridOverlay(impl_->themeStore, impl_->gridConfig, impl_->gridOverlay);
+            BuildEditorGridOverlay(impl_->uiRuntime.ThemeStore(), impl_->gridConfig,
+                                   impl_->gridOverlay);
         grid.IsErr()) {
         DUCT_LOG_WARN(kLogCategory, "Grid overlay build skipped: %s",
                       std::string(grid.GetMessage()).c_str());

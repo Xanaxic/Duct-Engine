@@ -39,6 +39,7 @@ target_link_libraries(duct_editor_app
             duct_editor_tools
             duct_imgui_theme
             duct_imgui_backend
+            duct_ui_runtime
 )
 
 duct_set_target_warnings(duct_editor_app)

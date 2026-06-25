@@ -59,6 +59,7 @@ flowchart TB
     m_ocean["Ocean"]
     m_pcg["PCG"]
     m_terrain["Terrain"]
+    m_ui_runtime["UI Runtime"]
     m_weather["Weather"]
   end
   subgraph L8[L8]
@@ -216,6 +217,8 @@ flowchart TB
   m_terrain --> m_ecs
   m_terrain --> m_scene
   m_terrain --> m_resource
+  m_ui_runtime --> m_core
+  m_ui_runtime --> m_imgui_theme
   m_weather --> m_core
   m_weather --> m_rendering_rhi
   m_weather --> m_ecs
@@ -292,6 +295,7 @@ flowchart TB
   m_editor_app --> m_editor_tools
   m_editor_app --> m_imgui_backend
   m_editor_app --> m_imgui_theme
+  m_editor_app --> m_ui_runtime
   m_editor_project --> m_core
   m_editor_project --> m_serialization
   m_editor_project --> m_scene
@@ -400,6 +404,8 @@ flowchart TB
   click m_pcg "03-world/19-pcg.md" "PCG"
   class m_terrain planned
   click m_terrain "03-world/17-terrain.md" "Terrain"
+  class m_ui_runtime v0
+  click m_ui_runtime "04-editor/ui-runtime.md" "UI Runtime"
   class m_weather planned
   click m_weather "03-world/31-weather.md" "Weather"
   class m_editor_widgets v0
@@ -492,6 +498,7 @@ flowchart TB
 | ocean | L7 | Ocean | planned |  | [03-world/18-ocean.md](03-world/18-ocean.md) | rendering-rhi, scene, terrain |
 | pcg | L7 | PCG | planned |  | [03-world/19-pcg.md](03-world/19-pcg.md) | ecs, scene, resource, terrain |
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |
+| ui-runtime | L7 | UI Runtime | v0 | duct_ui_runtime | [04-editor/ui-runtime.md](04-editor/ui-runtime.md) | core, imgui-theme |
 | weather | L7 | Weather | planned |  | [03-world/31-weather.md](03-world/31-weather.md) | core, rendering-rhi, ecs, resource |
 | editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-backend, imgui-theme |
 | scripting | L8 | Scripting | planned |  | [04-editor/10-scripting.md](04-editor/10-scripting.md) | core, ecs |
@@ -507,7 +514,7 @@ flowchart TB
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor, editor-framework, editor-tools, imgui-backend, imgui-theme |
+| editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor, editor-framework, editor-tools, imgui-backend, imgui-theme, ui-runtime |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |

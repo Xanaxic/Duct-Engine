@@ -931,6 +931,29 @@
       }
     },
     {
+      "id": "ui-runtime",
+      "layer": 7,
+      "title": "UI Runtime",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_ui_runtime"
+      ],
+      "doc": "04-editor/ui-runtime.md",
+      "depends_on": [
+        "core",
+        "imgui-theme"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "weather",
       "layer": 7,
       "title": "Weather",
@@ -1315,7 +1338,8 @@
         "editor-framework",
         "editor-tools",
         "imgui-backend",
-        "imgui-theme"
+        "imgui-theme",
+        "ui-runtime"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -2115,6 +2139,16 @@
       "kind": "depends_on"
     },
     {
+      "from": "ui-runtime",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "ui-runtime",
+      "to": "imgui-theme",
+      "kind": "depends_on"
+    },
+    {
       "from": "weather",
       "to": "core",
       "kind": "depends_on"
@@ -2495,6 +2529,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-app",
+      "to": "ui-runtime",
+      "kind": "depends_on"
+    },
+    {
       "from": "editor-project",
       "to": "core",
       "kind": "depends_on"
@@ -2671,6 +2710,7 @@
       "ocean",
       "pcg",
       "terrain",
+      "ui-runtime",
       "weather"
     ],
     "8": [

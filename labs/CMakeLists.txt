@@ -11,8 +11,4 @@
 #   - engine/、editor-app/、runtime-app/、tests/ 不许 include labs/**(生产不依赖 lab)
 
 # 每个 lab 是独立子目录,各自声明 add_executable + 它要验证的 engine 库。
-# 暂未添加任何 lab —— 目录骨架先行,UI/渲染实验后续按需加入。
-#
-# 添加一个 lab(示例,后续真正写时取消注释):
-#   add_subdirectory(ui_lab)
-#   add_subdirectory(rendering_lab)
+add_subdirectory(ui_lab)
