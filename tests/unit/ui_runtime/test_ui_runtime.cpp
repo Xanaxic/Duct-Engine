@@ -143,11 +143,174 @@ TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
     EXPECT_TRUE(runtime.IsInitialized());
     EXPECT_NE(runtime.ThemeStore().Current(), nullptr);
+    EXPECT_EQ(runtime.TexturePolicy().MaxTextures(), 3u);
+    EXPECT_EQ(runtime.TexturePolicy().ReservedSlots(), 3u);
+
+    auto iconPolicy = runtime.TexturePolicy().Role(duct::ui_runtime::UiTextureRole::IconAtlas);
+    ASSERT_TRUE(iconPolicy.IsOk()) << iconPolicy.GetMessage();
+    EXPECT_TRUE(iconPolicy.Unwrap().required);
+    EXPECT_EQ(iconPolicy.Unwrap().availableSlots, 1u);
 
     auto draw = runtime.CreateDrawContext();
     ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
     EXPECT_EQ(draw.Unwrap().theme, &runtime.ThemeStore());
     EXPECT_EQ(draw.Unwrap().icons, &runtime.IconRegistry());
+    EXPECT_EQ(draw.Unwrap().texturePolicy, &runtime.TexturePolicy());
+}
+
+TEST(UiTexturePolicy, MaxTexturesZeroReturnsErr) {
+    duct::ui_runtime::UiTexturePolicy policy;
+    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    desc.maxTextures = 0;
+
+    auto result = policy.Initialize(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("maxTextures"), std::string_view::npos);
+}
+
+TEST(UiTexturePolicy, RequiredPermanentRoleMissingAvailabilityReturnsErr) {
+    const duct::ui_runtime::UiTextureRolePolicyDesc roles[]{
+        duct::ui_runtime::UiTextureRolePolicyDesc{
+            .role = duct::ui_runtime::UiTextureRole::NoiseAtlas,
+            .textureClass = duct::ui_runtime::UiTextureClass::Permanent,
+            .reservedSlots = 1,
+            .required = true,
+        },
+    };
+    duct::ui_runtime::UiTexturePolicy policy;
+    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    desc.roles = roles;
+    desc.roleCount = 1;
+
+    auto result = policy.Initialize(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("required"), std::string_view::npos);
+}
+
+TEST(UiTexturePolicy, OptionalEffectRolesMayBeUnavailable) {
+    duct::ui_runtime::UiTexturePolicy policy;
+    const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability[]{
+        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .availableSlots = 1,
+        },
+    };
+    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    desc.availability = availability;
+    desc.availabilityCount = 1;
+
+    auto result = policy.Initialize(desc);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    auto noise = policy.Role(duct::ui_runtime::UiTextureRole::NoiseAtlas);
+    ASSERT_TRUE(noise.IsOk()) << noise.GetMessage();
+    EXPECT_FALSE(noise.Unwrap().required);
+    EXPECT_EQ(noise.Unwrap().availableSlots, 0u);
+    auto shadow = policy.Role(duct::ui_runtime::UiTextureRole::ShadowAtlas);
+    ASSERT_TRUE(shadow.IsOk()) << shadow.GetMessage();
+    EXPECT_FALSE(shadow.Unwrap().required);
+    EXPECT_EQ(shadow.Unwrap().availableSlots, 0u);
+}
+
+TEST(UiTexturePolicy, OutOfRangeRoleQueryReturnsErr) {
+    duct::ui_runtime::UiTexturePolicy policy;
+    const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability[]{
+        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .availableSlots = 1,
+        },
+    };
+    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    desc.availability = availability;
+    desc.availabilityCount = 1;
+    ASSERT_TRUE(policy.Initialize(desc).IsOk());
+
+    auto result = policy.Role(static_cast<duct::ui_runtime::UiTextureRole>(255));
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(UiTexturePolicy, DuplicateRoleReturnsErr) {
+    const duct::ui_runtime::UiTextureRolePolicyDesc roles[]{
+        duct::ui_runtime::UiTextureRolePolicyDesc{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .textureClass = duct::ui_runtime::UiTextureClass::Permanent,
+            .reservedSlots = 1,
+            .required = true,
+        },
+        duct::ui_runtime::UiTextureRolePolicyDesc{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .textureClass = duct::ui_runtime::UiTextureClass::Permanent,
+            .reservedSlots = 1,
+            .required = false,
+        },
+    };
+    duct::ui_runtime::UiTexturePolicy policy;
+    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    desc.roles = roles;
+    desc.roleCount = 2;
+
+    auto result = policy.Initialize(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("duplicate"), std::string_view::npos);
+}
+
+TEST(UiTexturePolicy, DuplicateAvailabilityReturnsErr) {
+    const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability[]{
+        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .availableSlots = 1,
+        },
+        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .availableSlots = 1,
+        },
+    };
+    duct::ui_runtime::UiTexturePolicy policy;
+    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    desc.availability = availability;
+    desc.availabilityCount = 2;
+
+    auto result = policy.Initialize(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("duplicate"), std::string_view::npos);
+}
+
+TEST(UiTexturePolicy, ReservedSlotsOverBudgetReturnsErr) {
+    const duct::ui_runtime::UiTextureRolePolicyDesc roles[]{
+        duct::ui_runtime::UiTextureRolePolicyDesc{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .textureClass = duct::ui_runtime::UiTextureClass::Permanent,
+            .reservedSlots = 2,
+            .required = true,
+        },
+        duct::ui_runtime::UiTextureRolePolicyDesc{
+            .role = duct::ui_runtime::UiTextureRole::NoiseAtlas,
+            .textureClass = duct::ui_runtime::UiTextureClass::Permanent,
+            .reservedSlots = 2,
+            .required = false,
+        },
+    };
+    duct::ui_runtime::UiTexturePolicy policy;
+    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    desc.maxTextures = 3;
+    desc.roles = roles;
+    desc.roleCount = 2;
+
+    auto result = policy.Initialize(desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("reserved"), std::string_view::npos);
 }
 
 TEST(UiIconRegistry, MissingManifestReturnsErr) {

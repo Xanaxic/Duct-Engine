@@ -7,6 +7,8 @@ add_library(duct_ui_runtime STATIC
     ui_draw_context.h
     ui_icon_registry.h
     ui_icon_registry.cpp
+    ui_texture_policy.h
+    ui_texture_policy.cpp
     ui_runtime.h
     ui_runtime.cpp
 )
@@ -33,6 +35,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     ui_draw_context.h
     ui_icon_registry.h
     ui_icon_registry.cpp
+    ui_texture_policy.h
+    ui_texture_policy.cpp
     ui_runtime.h
     ui_runtime.cpp
 )

@@ -24,11 +24,12 @@ standards:
 
 1. 通过调用方注入的 `IEditorFontResolver` 解析字体。
 2. 将主题写入当前 ImGui context 的 `ImGuiStyle`。
-3. 持有 `EditorThemeRuntimeStore` 和 raster-atlas `UiIconRegistry`。
+3. 持有 `EditorThemeRuntimeStore`、raster-atlas `UiIconRegistry` 和 UI texture policy view。
 4. 为 UI 绘制代码提供只含 borrowed runtime service 的 `UiDrawContext`。
 
 本模块不拥有 ImGui context、RHI device、window 或 frame loop；这些仍由
-`duct_imgui_backend` 和 app/lab render path 拥有。
+`duct_imgui_backend` 和 app/lab render path 拥有。它也不拥有 backend texture registry、GPU
+texture 生命周期，且不负责加载 noise/shadow/thumbnail/blur 等 effect 资源。
 
 ## 依赖
 
@@ -45,7 +46,8 @@ owner：它持有 theme store、icon registry，并在后续批次暴露 UI text
 ## 当前 v0
 
 - `EditorUiRuntime::Initialize(desc)` 校验 font resolver、dpi、icon atlas descriptor 与 generated
-  icon manifest，解析并应用 `DuctIndustrialGraphite` 主题，初始化 theme store 和 icon registry。
+  icon manifest，解析并应用 `DuctIndustrialGraphite` 主题，初始化 theme store、icon registry 和
+  UI texture policy。icon atlas 只有在 registry apply 成功后才计入 `IconAtlas` availability。
 - `BuiltInImGuiFontResolver` 从 editor-app 迁入 engine UI runtime，仍只接受
   `ImGuiDefault/Regular`，缺当前 context 或空 font atlas 时返回 `Err`。
 - `EditorIconRole` 与 runtime atlas mapping 由
@@ -58,6 +60,14 @@ owner：它持有 theme store、icon registry，并在后续批次暴露 UI text
   后端已上传/register 的 texture id 和 generated manifest。manifest 缺失、role 数量不匹配、重复
   role、越界 role、atlas index 越界、rect 越界、未覆盖全部 role 均返回 `Err`。`Icon(EditorIconRole)`
   返回 neutral packed texture id、UV rect、pixel size。role 越界或未初始化返回 `Err`。
+- `UiTexturePolicy` 暴露只读 diagnostics view：`maxTextures`、reserved slot 总数、role count，以及
+  每个 `UiTextureRole` 的 configured / required / available 状态。默认 policy 为
+  `IconAtlas/Permanent/1/required`、`NoiseAtlas/Permanent/1/optional`、
+  `ShadowAtlas/Permanent/1/optional`、`ThumbnailCache/Session/0/optional`、
+  `BlurTransient/Transient/0/optional`。
+- texture policy 初始化校验 `maxTextures > 0`、role/availability role 在枚举范围内、role 不重复、
+  availability 不重复、reserved slots 不超过 budget。required role 的 `availableSlots` 必须至少满足
+  `reservedSlots`；未知或未配置 role 查询返回 `Err`。
 - `CreateDrawContext()` 返回 frame 可借用的 theme/icon service 指针；runtime 未初始化时返回
   `Err`，调用方不得从未初始化 runtime 借出裸指针。
 
@@ -71,8 +81,15 @@ owner：它持有 theme store、icon registry，并在后续批次暴露 UI text
   bootstrap 资源，但 runtime 不再把 4x3 grid 或 enum ordinal 顺序当作 ABI。
 - **不提供 icon fallback**：缺 atlas、缺 manifest、缺 role、越界 role、零 texture id 都显式 `Err`。
   产品面不能用文字、空白、默认图标或 fake success 代替 raster atlas。
+- **texture policy 只描述预算与可用性，不扩容 backend**：`duct_ui_runtime` 不扩大
+  `duct_imgui_backend` 的 texture registry，不上传 texture，不实现 thumbnail cache、LRU 或 blur
+  pass。调用方必须显式提供 effect availability；runtime 只验证并暴露 view。
+- **required permanent texture 缺失即失败**：例如 `IconAtlas` 或被产品 tier 明确要求的 permanent
+  texture role，如果 availability 小于 reserved slots，初始化返回 `Err`。Product/Cinematic 质量层使用的
+  optional texture（如 noise/shadow atlas）可以 absent；是否升级为 required 由后续 DGUI quality resolver
+  或产品 tier 决定，不能由 runtime 静默替换成 blank/fake texture。
 - **draw context 是 borrowed view**：它不延长 runtime 生命周期，不缓存 app/engine services，
-  只把主题和 icon registry 暴露给 gallery/widget 绘制。
+  只把主题、icon registry 和 texture policy 暴露给 gallery/widget 绘制。
 - **DGUI 消费 runtime，不接管 runtime**：后续 DGUI primitives 必须通过 `UiDrawContext`
   读取 theme/icon/texture policy。缺 runtime 初始化、缺 required texture role 或预算不足要显式
   `Err` / downgrade reason，不能在 DGUI 层静默替换成空白、文字或默认贴图。

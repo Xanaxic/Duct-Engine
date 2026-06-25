@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 
 #include <string>
+#include <vector>
 
 namespace duct::ui_runtime {
 
@@ -51,6 +52,33 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
                                                             std::string(iconResult.GetMessage()));
     }
 
+    if (desc.texturePolicy.availability == nullptr &&
+        desc.texturePolicy.availabilityCount != 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorUiRuntime texture policy availabilityCount requires descriptors");
+    }
+    std::vector<UiTextureRoleAvailabilityDesc> availability;
+    availability.reserve(desc.texturePolicy.availabilityCount + 1);
+    if (desc.texturePolicy.availability != nullptr) {
+        for (std::size_t i = 0; i < desc.texturePolicy.availabilityCount; ++i) {
+            availability.push_back(desc.texturePolicy.availability[i]);
+        }
+    }
+    availability.push_back(UiTextureRoleAvailabilityDesc{
+        .role = UiTextureRole::IconAtlas,
+        .availableSlots = 1,
+    });
+
+    UiTexturePolicyDesc texturePolicyDesc = desc.texturePolicy;
+    texturePolicyDesc.availability = availability.data();
+    texturePolicyDesc.availabilityCount = availability.size();
+    auto policyResult = texturePolicy_.Initialize(texturePolicyDesc);
+    if (policyResult.IsErr()) {
+        return Result<void>::Err(policyResult.GetError(), "EditorUiRuntime texture policy: " +
+                                                              std::string(policyResult.GetMessage()));
+    }
+
     initialized_ = true;
     return Result<void>::Ok();
 }
@@ -71,6 +99,10 @@ auto EditorUiRuntime::IconRegistry() const noexcept -> const UiIconRegistry& {
     return iconRegistry_;
 }
 
+auto EditorUiRuntime::TexturePolicy() const noexcept -> const UiTexturePolicy& {
+    return texturePolicy_;
+}
+
 auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
     if (!initialized_) {
         return Result<UiDrawContext>::Err(
@@ -79,6 +111,7 @@ auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
     return Result<UiDrawContext>::Ok(UiDrawContext{
         .theme = &themeStore_,
         .icons = &iconRegistry_,
+        .texturePolicy = &texturePolicy_,
     });
 }
 

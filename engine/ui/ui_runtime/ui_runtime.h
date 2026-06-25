@@ -4,6 +4,7 @@
 #include "engine/ui/imgui_theme/imgui_theme.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 namespace duct::ui_runtime {
 
@@ -12,6 +13,7 @@ struct EditorUiRuntimeDesc {
     imgui_theme::IEditorFontResolver* fontResolver = nullptr;
     UiIconAtlasDesc iconAtlas{};
     UiIconManifestDesc iconManifest{};
+    UiTexturePolicyDesc texturePolicy{};
     float dpiScale = 1.0F;
 };
 
@@ -29,12 +31,14 @@ class EditorUiRuntime {
     [[nodiscard]] auto ThemeStore() noexcept -> imgui_theme::EditorThemeRuntimeStore&;
     [[nodiscard]] auto ThemeStore() const noexcept -> const imgui_theme::EditorThemeRuntimeStore&;
     [[nodiscard]] auto IconRegistry() const noexcept -> const UiIconRegistry&;
+    [[nodiscard]] auto TexturePolicy() const noexcept -> const UiTexturePolicy&;
     [[nodiscard]] auto CreateDrawContext() const -> Result<UiDrawContext>;
 
   private:
     bool initialized_ = false;
     imgui_theme::EditorThemeRuntimeStore themeStore_{};
     UiIconRegistry iconRegistry_{};
+    UiTexturePolicy texturePolicy_{};
 };
 
 } // namespace duct::ui_runtime
