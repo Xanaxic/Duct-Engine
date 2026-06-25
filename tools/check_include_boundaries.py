@@ -14,6 +14,8 @@ Verifies that layer dependencies flow in the correct direction:
   tests/unit/resource      -> (same restrictions as engine/resource)
   tests/unit/scene         -> (same restrictions as engine/scene)
   runtime-app              -> (no engine/rendering/vulkan/**)
+  labs/**                  -> (no editor-app/ or runtime-app/; engine/-only downward deps)
+  engine|editor-app|runtime-app|tests -> (no labs/**; production never depends on the sandbox)
   engine/**/internal       -> owner module implementation only
   engine/rendering/vulkan  -> Vulkan backend implementation and backend unit tests only
   engine/platform/sdl3     -> SDL3 backend implementation and backend unit tests only
@@ -684,6 +686,54 @@ RULES: List[Rule] = [
         ],
         "engine/core must not include engine/networking headers (no reverse dependency)",
     ),
+    # ── labs/ sandbox boundary rules ────────────────────────────────────────
+    #
+    # labs/ holds isolated experimentation executables (see labs/README.md and
+    # AGENTS.md). Two invariants keep the sandbox a leaf that production never
+    # depends on, enforced here regardless of whether DUCT_BUILD_LABS is on:
+    #
+    #   1. labs may only depend DOWNWARD on engine/. They must not include any
+    #      production app (editor-app/ or runtime-app/) — a lab validates an
+    #      engine library, not product glue.
+    (
+        "labs/**",
+        [
+            r'"editor-app/',
+            r'"runtime-app/',
+        ],
+        "labs/ must not include editor-app or runtime-app headers (labs depend downward on engine/ only)",
+    ),
+    #   2. No production code may depend on labs. engine/, editor-app/,
+    #      runtime-app/, and tests/ must never include labs/** — this keeps every
+    #      lab a deletable leaf.
+    (
+        "engine/**",
+        [
+            r'"labs/',
+        ],
+        "engine/ must not include labs/ headers (production must not depend on the sandbox)",
+    ),
+    (
+        "editor-app/**",
+        [
+            r'"labs/',
+        ],
+        "editor-app must not include labs/ headers (production must not depend on the sandbox)",
+    ),
+    (
+        "runtime-app/**",
+        [
+            r'"labs/',
+        ],
+        "runtime-app must not include labs/ headers (production must not depend on the sandbox)",
+    ),
+    (
+        "tests/**",
+        [
+            r'"labs/',
+        ],
+        "tests/ must not include labs/ headers (production must not depend on the sandbox)",
+    ),
 ]
 
 # Regex to match #include directives
@@ -715,11 +765,12 @@ def private_include_violation(rel_path: Path, include_text: str) -> str:
     if include_path.startswith("engine/rendering/vulkan/"):
         if not (
             rel.startswith("engine/rendering/vulkan/")
+            or rel.startswith("engine/rendering/rhi_dispatch/")
             or rel.startswith("tests/unit/rendering_vulkan/")
         ):
             return (
-                "engine/rendering/vulkan headers are backend-private; only the Vulkan backend "
-                "and rendering_vulkan unit tests may include them"
+                "engine/rendering/vulkan headers are backend-private; only the Vulkan backend, "
+                "the rhi_dispatch backend dispatcher, and rendering_vulkan unit tests may include them"
             )
 
     if include_path.startswith("engine/platform/sdl3/"):

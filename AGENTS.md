@@ -170,6 +170,21 @@ doubt, build the real thing.
    enforces a real domain invariant, error policy, lifetime boundary, or removes meaningful
    duplication.
 
+## labs/ Sandbox Rules
+
+`labs/` is a top-level directory for **isolated experimental executables** (each one an `add_executable` with its own `main()`/window/frame loop), used to get a subsystem right and tested before it enters the product surface. Conceptually it is a sibling of `editor-app`/`runtime-app` (both are apps), but its purpose is experimentation, not shipping. See `labs/README.md` for the full description.
+
+When writing any code under `labs/`, or deciding between "lab vs product", follow these rules:
+
+1. **labs may only depend downward on `engine/`.** No includes of `editor-app/` or `runtime-app/`. A lab validates engine libraries, not product glue.
+2. **No production code may depend on labs.** `engine/`, `editor-app/`, `runtime-app/`, `tests/` are all forbidden from including `labs/**`. This guarantees every lab is a deletable leaf.
+3. **Components destined for production must first "graduate" into `engine/`** — moved into the appropriate engine library (e.g., `engine/ui/editor_widgets`) with unit tests, then consumed by the product surface. The implementation inside a lab is not a deliverable; product code does not consume it directly.
+4. **The sandbox relaxes "completeness", not "hygiene."** Labs may use hardcoded constants, provisional layouts, and demo code; but they still follow `duct::` naming, `Result<T>` error handling, no reverse dependencies, and `.clang-format`.
+
+Rules 1–2 are enforced by `tools/check_include_boundaries.py` (scans the entire repo, independent of the `DUCT_BUILD_LABS` flag); violations turn CI red.
+
+Labs are not built by default; explicitly enable them with `cmake ... -DDUCT_BUILD_LABS=ON`.
+
 ## Code Conventions (Non-Negotiable)
 
 - **Namespace**: `duct::<module>` (e.g., `duct::math`, `duct::log`, `duct::memory`)
