@@ -95,8 +95,14 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
 
     // Status.
     colorSrgb8(R::Warning, 0xF9, 0xC7, 0x4F, 1.0F);
+    colorSrgb8(R::WarningHovered, 0xFF, 0xD9, 0x6A, 1.0F);
+    colorSrgb8(R::WarningActive, 0xDD, 0xAA, 0x35, 1.0F);
     colorSrgb8(R::Error, 0xF0, 0x5B, 0x66, 1.0F);
+    colorSrgb8(R::ErrorHovered, 0xFF, 0x73, 0x7C, 1.0F);
+    colorSrgb8(R::ErrorActive, 0xD9, 0x4A, 0x55, 1.0F);
     colorSrgb8(R::Success, 0x73, 0xD2, 0x8B, 1.0F);
+    colorSrgb8(R::SuccessHovered, 0x8B, 0xE5, 0xA0, 1.0F);
+    colorSrgb8(R::SuccessActive, 0x55, 0xB8, 0x73, 1.0F);
 
     // Viewport helpers.
     colorSrgb8(R::GridMinor, 0x1E, 0x23, 0x26, 0.42F);

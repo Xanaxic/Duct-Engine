@@ -53,8 +53,8 @@ struct ButtonPalette {
     case DuctButtonVariant::Danger:
         return Result<ButtonPalette>::Ok(ButtonPalette{
             .base = EditorColorRole::Error,
-            .hovered = EditorColorRole::Error,
-            .active = EditorColorRole::Error,
+            .hovered = EditorColorRole::ErrorHovered,
+            .active = EditorColorRole::ErrorActive,
         });
     case DuctButtonVariant::Secondary:
         return Result<ButtonPalette>::Ok(ButtonPalette{});

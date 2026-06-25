@@ -44,7 +44,18 @@ borrowed draw context 与 theme color role。
   store、非法 button variant、缺 icon registry、缺 raster atlas role、无 live ImGui context
   均返回 `Result Err`，不做文字、空白或字体 fallback。`DuctIconButton` / `DuctToolButton`
   使用 registry 返回的 packed texture id + UV rect 显式绘制 atlas image，并用 theme text
-  color tint。
+  color tint。按钮状态矩阵固定为：
+
+  | 状态 | 背景 | 边框 | 文字 / icon tint |
+  |------|------|------|------------------|
+  | normal | variant base | `Border` | `TextPrimary` |
+  | hover | variant hovered | `Border` | `TextPrimary` |
+  | pressed | variant active | `Border` | `TextPrimary` |
+  | selected | `AccentActive` | `SelectionOutline` | `TextPrimary` |
+  | disabled | `PanelBgAlt` | `Border` / `SelectionOutline` | `TextDisabled` |
+
+  `Primary` 使用 `Accent` 状态族，`Secondary` 使用 `Header` 状态族，`Danger` 使用
+  `Error` 状态族；widget 层不得写局部 RGB 常量。
 - `DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem`：generic selectable toolbar primitive
   API。widget 层只认识非零 `DuctToolbarItemId`，不定义 Select / Translate / Rotate / Scale 等
   产品工具枚举；产品工具列表由 editor framework/app 调用方转换成 item desc。selected 状态在

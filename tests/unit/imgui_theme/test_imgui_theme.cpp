@@ -88,6 +88,13 @@ class ImGuiContextGuard {
     ImGuiContext* ctx_ = nullptr;
 };
 
+[[nodiscard]] auto ColorsEqual(const EditorThemeSourceTokens& t, EditorColorRole lhs,
+                               EditorColorRole rhs) -> bool {
+    const auto& a = t.colors[static_cast<std::size_t>(lhs)];
+    const auto& b = t.colors[static_cast<std::size_t>(rhs)];
+    return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+}
+
 } // namespace
 
 // ---- Source token defaults ----
@@ -134,6 +141,22 @@ TEST(MakeDuctIndustrialGraphiteSource, EveryColorRoleIsNonZero) {
         // alpha is the "filled" signal.
         EXPECT_GT(c.w, 0.0F) << "color role " << i << " has zero alpha (unfilled)";
     }
+}
+
+TEST(MakeDuctIndustrialGraphiteSource, SemanticStateColorsAreDistinct) {
+    const auto t = MakeDuctIndustrialGraphiteSource();
+
+    EXPECT_FALSE(ColorsEqual(t, EditorColorRole::Error, EditorColorRole::ErrorHovered));
+    EXPECT_FALSE(ColorsEqual(t, EditorColorRole::ErrorHovered, EditorColorRole::ErrorActive));
+    EXPECT_FALSE(ColorsEqual(t, EditorColorRole::Error, EditorColorRole::ErrorActive));
+
+    EXPECT_FALSE(ColorsEqual(t, EditorColorRole::Warning, EditorColorRole::WarningHovered));
+    EXPECT_FALSE(ColorsEqual(t, EditorColorRole::WarningHovered, EditorColorRole::WarningActive));
+    EXPECT_FALSE(ColorsEqual(t, EditorColorRole::Warning, EditorColorRole::WarningActive));
+
+    EXPECT_FALSE(ColorsEqual(t, EditorColorRole::Success, EditorColorRole::SuccessHovered));
+    EXPECT_FALSE(ColorsEqual(t, EditorColorRole::SuccessHovered, EditorColorRole::SuccessActive));
+    EXPECT_FALSE(ColorsEqual(t, EditorColorRole::Success, EditorColorRole::SuccessActive));
 }
 
 TEST(MakeDuctIndustrialGraphiteSource, EverySpacingRoleIsPositive) {

@@ -41,6 +41,9 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
   （纯数据，无 `ImFont*`），运行时 token 含 `ImFont*` 绑定 ImGui context 生命周期。
 - `EditorColorRole` / `EditorSpacingRole` / `EditorFontRole` / `EditorIconRole` 枚举 +
   对应 `kEditor<Role>Count` 哨兵，保证 `std::array` 表长与枚举同步。
+- 语义状态色提供 normal / hovered / active token 族：`Warning`、`Error`、`Success`
+  各自拥有独立的 `Hovered` / `Active` role，button / status / console 等控件不得把
+  hover / pressed 状态静默折叠到 normal 色。
 - `MakeThemeSource(EditorThemeId)` / `MakeDuctIndustrialGraphiteSource()`：内置主题源 token
   工厂，纯数据填表（非 hardcode switch）。
 - `IEditorFontResolver` 接口：由 font atlas owner 实现，`ResolveFont` 失败返回 `Err`。
