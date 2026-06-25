@@ -13,8 +13,12 @@ add_library(duct_dgui STATIC
     dgui_layout.cpp
     dgui_style.h
     dgui_style.cpp
+    dgui_virtual_list.h
+    dgui_virtual_list.cpp
     dgui_visual_budget.h
     dgui_visual_budget.cpp
+    dgui_widgets.h
+    dgui_widgets.cpp
 )
 
 target_include_directories(duct_dgui PUBLIC
@@ -46,6 +50,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     dgui_layout.cpp
     dgui_style.h
     dgui_style.cpp
+    dgui_virtual_list.h
+    dgui_virtual_list.cpp
     dgui_visual_budget.h
     dgui_visual_budget.cpp
+    dgui_widgets.h
+    dgui_widgets.cpp
 )

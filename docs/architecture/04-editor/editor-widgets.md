@@ -6,7 +6,7 @@ status: v0
 path: engine/ui/editor_widgets/
 group: editor-ui
 cmake_targets: [duct_editor_widgets]
-depends_on: [core, imgui-theme, ui-runtime]
+depends_on: [core, imgui-theme, ui-runtime, dgui]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -27,12 +27,8 @@ vec3 拖拽器、颜色色块、资产拾取拖放目标等。纯呈现层——
 ImGuizmo 类型。这是 §19.4 compile-boundary 要求。
 
 `ui-runtime` / `imgui-theme` 被 PUBLIC 链接，使 button / gizmo / view-gizmo widget 能读取
-borrowed draw context 与 theme color role。
-
-`duct_dgui` 是 planned 的下层视觉 facade。当前 `duct_editor_widgets` 还没有迁移到 DGUI because
-`duct_dgui` target 尚不存在；后续 certified widgets 可以在保持 editor-specific public contract 的
-前提下组合 DGUI primitives。文档或产品面不得把现有 button / toolbar / status primitives 描述为
-已经由 DGUI 实现。
+borrowed draw context 与 theme color role。`duct_dgui` 被 PRIVATE 链接，用于 button / status
+兼容 API 的 Duct-owned visual composition；DGUI 类型不进入 `duct_editor_widgets` public headers。
 
 ## 约束
 
@@ -45,11 +41,13 @@ borrowed draw context 与 theme color role。
 
 - `DuctTextButton` / `DuctIconButton` / `DuctToolButton`：Button primitive API。调用方通过
   `DuctButtonDesc` 声明 primary / secondary / danger 变体、selected / disabled 状态以及
-  icon role。颜色只读取 `UiDrawContext.theme` 中的 `EditorThemeRuntimeStore`；缺 theme、空
+  icon role。内部组合 DGUI `Button` / `IconButton`，并把现有 editor widget contract 显式映射到
+  DGUI variant / selected / disabled / icon / size 字段。颜色只读取 `UiDrawContext.theme` 中的
+  `EditorThemeRuntimeStore`；缺 theme、空
   store、非法 button variant、缺 icon registry、缺 raster atlas role、无 live ImGui context
   均返回 `Result Err`，不做文字、空白或字体 fallback。`DuctIconButton` / `DuctToolButton`
-  使用 registry 返回的 packed texture id + UV rect 显式绘制 atlas image，并用 theme text
-  color tint。按钮状态矩阵固定为：
+  经 DGUI icon draw path 使用 registry 返回的 packed texture id + UV rect 显式绘制 atlas image，
+  并用 theme/DGUI text role tint。按钮状态矩阵固定为：
 
   | 状态 | 背景 | 边框 | 文字 / icon tint |
   |------|------|------|------------------|
@@ -69,14 +67,15 @@ borrowed draw context 与 theme color role。
   `Err`。`DuctToolbar` 统一绘制 item 序列和水平布局，toolbar 本身不依赖 Scene、ECS、
   editor-framework、editor-app、runtime-app 或 labs。如果调用方请求 icon / icon+text 视觉但
   raster atlas 未接线，错误由 button primitive 显式传播，不做 fake icon fallback。
-- `DuctStatusPill`：status/chrome primitive API。只读取 `UiDrawContext.theme` 与 theme color/spacing
-  roles；缺 theme、空 store、缺 label 或无 live ImGui context 均返回 `Result Err`。产品 shell 用它
-  绘制状态栏，不在 `editor-app` 直接硬编码颜色或 placeholder 文本。
-- DGUI migration contract（future）：当 `duct_dgui` target 存在并通过 UI Lab 认证后，button、
-  toolbar、status、dense row、card 等 certified widgets 可以组合 DGUI style/layout/draw primitives；
-  gizmo / viewport adapter 这类 editor-specific helper 仍由 `duct_editor_widgets` 拥有。迁移不得改变
-  disabled item 不可激活、缺 raster icon 显式 Err、theme-only styling 等现有 public 行为，除非后续
-  batch 明确更新合同和测试。
+- `DuctStatusPill`：status/chrome primitive API。保留原有 `DuctStatusPillDesc` color-role public
+  contract；内部解析 DGUI style 后把调用方传入的 fill/text/border theme roles 显式投影到 DGUI
+  surface/text/stroke roles，再组合 DGUI draw primitives。缺 theme、空 store、缺 label 或无 live
+  ImGui context 均返回 `Result Err`。产品 shell 用它绘制状态栏，不在 `editor-app` 直接硬编码颜色或
+  placeholder 文本。
+- DGUI migration contract（current）：button / status 已迁移到 DGUI composition，且保持 disabled
+  item 不可激活、缺 raster icon 显式 Err、theme-only styling 等现有 public 行为。toolbar 继续通过
+  existing button API 间接使用 DGUI；gizmo / viewport adapter 这类 editor-specific helper 仍由
+  `duct_editor_widgets` 拥有。
 - `EditorGizmo`：ImGuizmo translate/rotate/scale adapter。公共接口接收 view/projection/object
   matrix 与 viewport rect，返回 changed object matrix；ImGuizmo API 仅在实现文件中调用。
 - `EditorViewGizmo`：基于 ImGuizmo `ViewManipulate` 的方向 cube 控件。

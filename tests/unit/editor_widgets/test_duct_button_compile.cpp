@@ -105,6 +105,29 @@ TEST(DuctButtonCompile, ToolButtonWithRasterIconRequiresLiveContextAfterValidati
     EXPECT_NE(result.GetMessage().find("live ImGui context"), std::string_view::npos);
 }
 
+TEST(DuctButtonCompile, ToolButtonInvalidIconRoleIsReportedBeforeLiveContext) {
+    duct::imgui_theme::EditorThemeRuntimeStore store;
+    ApplyStore(store);
+    duct::ui_runtime::UiIconRegistry icons;
+    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest())
+                    .IsOk());
+
+    duct::ui_runtime::UiDrawContext ui{};
+    ui.theme = &store;
+    ui.icons = &icons;
+
+    duct::editor_widgets::DuctButtonDesc desc{};
+    desc.label = "Invalid Icon";
+    desc.iconRole = static_cast<duct::imgui_theme::EditorIconRole>(255);
+
+    const auto result = duct::editor_widgets::DuctToolButton(ui, desc);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("icon role"), std::string_view::npos);
+    EXPECT_EQ(result.GetMessage().find("live ImGui context"), std::string_view::npos);
+}
+
 TEST(DuctStatusPill, RequiresThemeStore) {
     duct::ui_runtime::UiDrawContext ui{};
 

@@ -7,6 +7,7 @@ duct_add_gtest(duct_test_dgui
         test_dgui_frame_stats.cpp
         test_dgui_visual_budget.cpp
         test_dgui_draw_contracts.cpp
+        test_dgui_widgets.cpp
     LIBS
         duct_core
         duct_imgui_theme

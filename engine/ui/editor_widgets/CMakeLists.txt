@@ -42,6 +42,7 @@ target_link_libraries(duct_editor_widgets
     PUBLIC  duct_ui_runtime
             duct_imgui_theme
     PRIVATE duct_core
+            duct_dgui
             imgui::imgui
 )
 

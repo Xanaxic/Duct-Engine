@@ -26,8 +26,8 @@ standards:
 Batch 4 已创建真实 `duct_dgui` target、public Duct-owned geometry types、per-frame
 `DguiContext`、style resolver、layout helpers、pixel snapping 和 frame stats collection。Batch 5
 已新增 visual budget、quality resolver、effects policy 基础和 blur request 数据模型。Batch 6
-已新增 draw primitives、cheap shadow 和 simple gradient drawing；真实 texture shadow、offscreen
-blur pass 和 certified widgets composition 仍属后续批次。
+已新增 draw primitives、cheap shadow 和 simple gradient drawing。Batch 7 已新增第一批 certified
+base widgets 与 virtual list helper；真实 texture shadow、offscreen blur pass 和更完整产品控件仍属后续批次。
 
 ## 依赖
 
@@ -58,7 +58,8 @@ UI texture registry、RHI renderer 和 GPU-backed texture 生命周期；DGUI �
 - 不实现 texture shadow、shadow atlas、noise texture、rounded gradient fill 或 offscreen blur；Batch 6 的
   shadow 仅是低成本 `AddRectFilled` 多层 cheap effect，gradient 仅是
   `AddRectFilledMultiColor` simple gradient。
-- Batch 6 不提供 widget implementation；certified widgets composition 仍属后续批次。
+- 不提供 Project Launcher / Content Browser 等产品 workflow；Batch 7 widgets 仅是可复用基础控件与
+  foundation shell。
 
 ## 分层关系
 
@@ -78,19 +79,19 @@ duct_ui_runtime
         |
         v
 duct_dgui
-  owns Duct visual facade, layout metrics, draw primitives, quality policy, frame stats
+  owns Duct visual facade, layout metrics, draw primitives, base widgets, quality policy, frame stats
         |
         v
 duct_editor_widgets
-  owns certified editor-specific widgets; may compose DGUI primitives after DGUI exists
+  owns editor-specific compatibility widgets; composes DGUI where the public contract is certified
         |
         v
 product editor surfaces
   own product behavior only
 ```
 
-`duct_editor_widgets` 当前尚未依赖 `duct_dgui`。后续 certified widgets 可以在保持现有 public
-contract 的前提下组合 DGUI primitives；迁移完成前不得宣称现有 widgets 已经由 DGUI 承载。
+`duct_editor_widgets` 当前以 PRIVATE 依赖消费 `duct_dgui`，button / status 兼容 API 内部组合 DGUI
+style/widgets/primitives。editor-specific gizmo / viewport adapter 仍由 `duct_editor_widgets` 拥有，不迁入 DGUI。
 
 ## 生命周期 Owner
 
@@ -162,7 +163,15 @@ budget / effects request 类型。公共头文件不得暴露 Dear ImGui interna
   缺 role 或 out-of-range role 返回 `Err`，不会假成功或退回文本/占位图标。
 - `DrawCheapShadow` 和 `DrawGradientSurface` 显式消费 `DguiResolvedQuality`。`cheapShadow=false`
   或 `gradient=false` 时是 declared-quality no-op；输入无效仍先返回 `Err`。
-- Batch 6 draw primitives 仅在 `.cpp` 内把 `DguiRect` / `DguiVec2` / role colors 转换为 ImGui
+- `Button` / `IconButton`、`StatusBadge`、`DenseRow`、`Card`、`SidebarItem` 和 `SearchBox` 已落地为
+ 第一批 certified base widgets。Button variant 覆盖 Primary / Secondary / Danger / Ghost；
+  interaction state 覆盖 Idle / Hovered / Pressed / Disabled / Selected；disabled button 不产生
+  click。StatusBadge 覆盖 Neutral / Success / Warning / Error。DenseRow / Card / SidebarItem /
+  SearchBox 当前是 foundation shell，但都有真实 ImGui item、输入校验和可测试状态。
+- `DguiVirtualList` 封装 Dear ImGui list clipper，public header 只暴露 Duct-owned desc/range/step 与
+  RAII helper，不暴露 `ImGuiListClipper` 或 ImGui internal 类型。invalid count、invalid item
+  height、缺 live ImGui context/window、Begin/Step/End 顺序错误均返回 `Err`。
+- Batch 6+ draw/widgets implementation 仅在 `.cpp` 内把 `DguiRect` / `DguiVec2` / role colors 转换为 ImGui
   draw-list 调用；public headers 不暴露 `ImRect`、`ImDrawList` 或 `ImTextureID`。
 
 ## Backend Texture Budget 合同
@@ -189,4 +198,6 @@ future offscreen/effect textures）时，必须通过 backend descriptor 显式�
 | quality resolver 只产出策略，不伪造视觉能力 | Batch 5 只闭合 visual budget/effects policy contract；cheap shadow、gradient、texture shadow、noise 和 blur 仍必须由后续 draw/effects 实现真实绘制或显式降级。 |
 | cheap effects 先落地低成本 draw-list 实现 | Batch 6 的 cheap shadow 用最多 4 层 `AddRectFilled`，simple gradient 用 `AddRectFilledMultiColor`；不引入 rounded gradient fill、texture shadow、blur 或 offscreen pass owner。 |
 | blur request 先验证数据模型，不执行 pass | 当前还没有 offscreen render pass owner；因此只能落地 request 数据与输入验证，避免让调用方误以为 blur 已可见执行。 |
+| 第一批 widgets 组合 DGUI primitive 而非产品 workflow | Batch 7 的 Button、StatusBadge、DenseRow、Card、SidebarItem、SearchBox 只闭合视觉/交互 foundation；产品流程仍必须由上层 editor surfaces 拥有。 |
+| virtual list public API 隐藏 ImGui clipper | 产品层只看到 Duct-owned range contract；`ImGuiListClipper` 生命周期和调用顺序封装在 DGUI 实现中。 |
 | 产品面必须等 UI Lab 认证后消费 | DGUI 是 foundation，不是 Project Launcher / Content Browser 等产品 flow 的捷径入口。 |
