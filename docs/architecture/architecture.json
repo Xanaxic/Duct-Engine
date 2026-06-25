@@ -988,7 +988,8 @@
       "depends_on": [
         "core",
         "imgui-backend",
-        "imgui-theme"
+        "imgui-theme",
+        "ui-runtime"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -2181,6 +2182,11 @@
     {
       "from": "editor-widgets",
       "to": "imgui-theme",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-widgets",
+      "to": "ui-runtime",
       "kind": "depends_on"
     },
     {

@@ -48,7 +48,7 @@
 | 40 | pcg | L7 | planned |  | ecs, scene, resource, terrain |
 | 41 | ui-runtime | L7 | v0 | duct_ui_runtime | core, imgui-theme |
 | 42 | weather | L7 | planned |  | core, rendering-rhi, ecs, resource |
-| 43 | editor-widgets | L8 | v0 | duct_editor_widgets | core, imgui-backend, imgui-theme |
+| 43 | editor-widgets | L8 | v0 | duct_editor_widgets | core, imgui-backend, imgui-theme, ui-runtime |
 | 44 | scripting | L8 | planned |  | core, ecs |
 | 45 | editor-ui | L9 | v0 | duct_editor_ui | core |
 | 46 | runtime-ui | L9 | planned |  | rendering-rhi, ecs |
@@ -227,7 +227,7 @@
 - `duct_imgui_backend` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_platform`
 - `duct_imgui_theme` -> `duct_core`
 - `duct_ui_runtime` -> `duct_core`, `duct_imgui_theme`
-- `duct_editor_widgets` -> `duct_core`, `duct_imgui_backend`, `duct_imgui_theme`
+- `duct_editor_widgets` -> `duct_core`, `duct_imgui_backend`, `duct_imgui_theme`, `duct_ui_runtime`
 - `duct_editor_ui` -> `duct_core`
 - `duct_editor_documents` -> `duct_core`, `duct_editor_framework`, `duct_ecs`, `duct_scene`
 - `duct_editor_framework` -> `duct_core`, `duct_editor_ui`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_camera`, `duct_serialization`, `duct_platform`

@@ -1,0 +1,9 @@
+duct_add_gtest(duct_test_editor_widgets
+    SOURCES test_duct_button_compile.cpp
+    LIBS
+        duct_core
+        duct_imgui_theme
+        duct_ui_runtime
+        duct_editor_widgets
+    LABELS "unit;editor_widgets"
+)

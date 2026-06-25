@@ -226,6 +226,7 @@ flowchart TB
   m_editor_widgets --> m_core
   m_editor_widgets --> m_imgui_backend
   m_editor_widgets --> m_imgui_theme
+  m_editor_widgets --> m_ui_runtime
   m_scripting --> m_core
   m_scripting --> m_ecs
   m_editor_ui --> m_core
@@ -500,7 +501,7 @@ flowchart TB
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |
 | ui-runtime | L7 | UI Runtime | v0 | duct_ui_runtime | [04-editor/ui-runtime.md](04-editor/ui-runtime.md) | core, imgui-theme |
 | weather | L7 | Weather | planned |  | [03-world/31-weather.md](03-world/31-weather.md) | core, rendering-rhi, ecs, resource |
-| editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-backend, imgui-theme |
+| editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-backend, imgui-theme, ui-runtime |
 | scripting | L8 | Scripting | planned |  | [04-editor/10-scripting.md](04-editor/10-scripting.md) | core, ecs |
 | editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [04-editor/editor-ui.md](04-editor/editor-ui.md) | core |
 | runtime-ui | L9 | Runtime UI | planned |  | [02-systems/13-runtime-ui.md](02-systems/13-runtime-ui.md) | rendering-rhi, ecs |

@@ -6,7 +6,7 @@ status: v0
 path: engine/ui/editor_widgets/
 group: editor-ui
 cmake_targets: [duct_editor_widgets]
-depends_on: [core, imgui-backend, imgui-theme]
+depends_on: [core, imgui-backend, imgui-theme, ui-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -19,14 +19,15 @@ standards:
 
 ## 职责
 
-无状态可复用 ImGui 控件助手：gizmo adapter（ImGuizmo 封装）、vec3 拖拽器、颜色色块、
-资产拾取拖放目标等。纯呈现层——无引擎 ECS/Scene 状态。
+无状态可复用 ImGui 控件助手：button primitive、gizmo adapter（ImGuizmo 封装）、
+vec3 拖拽器、颜色色块、资产拾取拖放目标等。纯呈现层——无引擎 ECS/Scene 状态。
 
 第三方 UI header 隔离边界：ImGuizmo 头文件（`extern/imguizmo/`）只作为 PRIVATE include
 出现在本模块实现文件（`editor_gizmo.cpp`、`editor_view_gizmo.cpp`）中，对外接口不暴露
 ImGuizmo 类型。这是 §19.4 compile-boundary 要求。
 
-`imgui-theme` 被 PUBLIC 链接，使 gizmo / view-gizmo widget 能读取 theme color role。
+`ui-runtime` / `imgui-theme` 被 PUBLIC 链接，使 button / gizmo / view-gizmo widget 能读取
+borrowed draw context 与 theme color role。
 
 ## 约束
 
@@ -37,6 +38,11 @@ ImGuizmo 类型。这是 §19.4 compile-boundary 要求。
 
 ## 当前 v0
 
+- `DuctTextButton` / `DuctIconButton` / `DuctToolButton`：Button primitive API。调用方通过
+  `DuctButtonDesc` 声明 primary / secondary / danger 变体、selected / disabled 状态以及
+  icon role。颜色只读取 `UiDrawContext.theme` 中的 `EditorThemeRuntimeStore`；缺 theme、空
+  store、缺 icon registry、unbound icon codepoint 或 icon font 未绑定均返回 `Result Err`，
+  不做文字 icon fallback。
 - `EditorGizmo`：ImGuizmo translate/rotate/scale adapter。公共接口接收 view/projection/object
   matrix 与 viewport rect，返回 changed object matrix；ImGuizmo API 仅在实现文件中调用。
 - `EditorViewGizmo`：基于 ImGuizmo `ViewManipulate` 的方向 cube 控件。

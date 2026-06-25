@@ -4,6 +4,8 @@ add_library(duct_editor_widgets STATIC
     ${PROJECT_SOURCE_DIR}/extern/imguizmo/ImGuizmo.cpp
     editor_widgets.h
     editor_widgets.cpp
+    duct_button.h
+    duct_button.cpp
     editor_viewport_rect.h
     gizmo_matrix_adapter.h
     gizmo_matrix_adapter.cpp
@@ -33,7 +35,8 @@ set_source_files_properties(${PROJECT_SOURCE_DIR}/extern/imguizmo/ImGuizmo.cpp
 target_compile_features(duct_editor_widgets PUBLIC cxx_std_20)
 
 target_link_libraries(duct_editor_widgets
-    PUBLIC  duct_imgui_backend
+    PUBLIC  duct_ui_runtime
+            duct_imgui_backend
             duct_imgui_theme
     PRIVATE duct_core
             imgui::imgui
@@ -45,6 +48,8 @@ duct_target_precompiled_headers(duct_editor_widgets)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_widgets.h
     editor_widgets.cpp
+    duct_button.h
+    duct_button.cpp
     editor_viewport_rect.h
     gizmo_matrix_adapter.h
     gizmo_matrix_adapter.cpp

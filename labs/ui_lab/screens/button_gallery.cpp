@@ -1,7 +1,7 @@
 #include "labs/ui_lab/screens/button_gallery.h"
 
+#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/imgui_theme/imgui_theme_tokens.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
 
 #include <imgui.h>
 
@@ -11,24 +11,32 @@ namespace duct::ui_lab {
 
 namespace {
 
-[[nodiscard]] auto ToUtf8(char32_t codepoint) -> std::string {
-    std::string out;
-    if (codepoint <= 0x7F) {
-        out.push_back(static_cast<char>(codepoint));
-    } else if (codepoint <= 0x7FF) {
-        out.push_back(static_cast<char>(0xC0 | (codepoint >> 6)));
-        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-    } else if (codepoint <= 0xFFFF) {
-        out.push_back(static_cast<char>(0xE0 | (codepoint >> 12)));
-        out.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (codepoint >> 18)));
-        out.push_back(static_cast<char>(0x80 | ((codepoint >> 12) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
+void DrawButtonResultDiagnostic(UiLabAppState& state,
+                                const Result<editor_widgets::DuctButtonResult>& result) {
+    if (result.IsOk()) {
+        return;
     }
-    return out;
+    state.lastIconError = std::string(result.GetMessage());
+    ImGui::TextUnformatted("Button primitive error:");
+    ImGui::TextUnformatted(state.lastIconError.c_str());
+}
+
+void DrawTextButton(UiLabAppState& state,
+                    const ui_runtime::UiDrawContext& ui,
+                    editor_widgets::DuctButtonDesc desc) {
+    DrawButtonResultDiagnostic(state, editor_widgets::DuctTextButton(ui, desc));
+}
+
+void DrawIconDiagnostic(UiLabAppState& state,
+                        const ui_runtime::UiDrawContext& ui,
+                        editor_widgets::DuctButtonDesc desc) {
+    const auto result = editor_widgets::DuctIconButton(ui, desc);
+    if (result.IsOk()) {
+        return;
+    }
+    state.lastIconError = std::string(result.GetMessage());
+    ImGui::TextUnformatted("Icon font is not bound.");
+    ImGui::TextUnformatted(state.lastIconError.c_str());
 }
 
 } // namespace
@@ -37,34 +45,63 @@ void DrawButtonGallery(UiLabAppState& state, const ui_runtime::UiDrawContext& ui
     ImGui::TextUnformatted("Button Gallery");
     ImGui::Separator();
 
-    if (ImGui::Button("Primary")) {
-    }
+    DrawTextButton(state,
+                   ui,
+                   editor_widgets::DuctButtonDesc{
+                       .label = "Primary",
+                       .variant = editor_widgets::DuctButtonVariant::Primary,
+                   });
     ImGui::SameLine();
-    if (ImGui::Button("Secondary")) {
-    }
+    DrawTextButton(state,
+                   ui,
+                   editor_widgets::DuctButtonDesc{
+                       .label = "Secondary",
+                       .variant = editor_widgets::DuctButtonVariant::Secondary,
+                   });
     ImGui::SameLine();
-    ImGui::BeginDisabled();
-    ImGui::Button("Disabled");
-    ImGui::EndDisabled();
+    DrawTextButton(state,
+                   ui,
+                   editor_widgets::DuctButtonDesc{
+                       .label = "Danger",
+                       .variant = editor_widgets::DuctButtonVariant::Danger,
+                   });
 
     ImGui::Spacing();
 
-    if (ui.icons == nullptr) {
-        ImGui::TextUnformatted("Icon registry is unavailable.");
-        return;
-    }
+    DrawTextButton(state,
+                   ui,
+                   editor_widgets::DuctButtonDesc{
+                       .label = "Selected",
+                       .variant = editor_widgets::DuctButtonVariant::Secondary,
+                       .state = editor_widgets::DuctButtonStateFlags::Selected,
+                   });
+    ImGui::SameLine();
+    DrawTextButton(state,
+                   ui,
+                   editor_widgets::DuctButtonDesc{
+                       .label = "Disabled",
+                       .variant = editor_widgets::DuctButtonVariant::Primary,
+                       .state = editor_widgets::DuctButtonStateFlags::Disabled,
+                   });
 
-    auto saveIcon = ui.icons->Codepoint(imgui_theme::EditorIconRole::Save);
-    if (saveIcon.IsErr()) {
-        state.lastIconError = std::string(saveIcon.GetMessage());
-        ImGui::TextUnformatted("Icon font is not bound.");
-        ImGui::TextUnformatted(state.lastIconError.c_str());
-        return;
-    }
-
-    const std::string label = ToUtf8(saveIcon.Unwrap()) + " Save";
-    if (ImGui::Button(label.c_str())) {
-    }
+    ImGui::Spacing();
+    DrawIconDiagnostic(state,
+                       ui,
+                       editor_widgets::DuctButtonDesc{
+                           .label = "Save",
+                           .variant = editor_widgets::DuctButtonVariant::Primary,
+                           .iconRole = imgui_theme::EditorIconRole::Save,
+                       });
+    DrawButtonResultDiagnostic(
+        state,
+        editor_widgets::DuctToolButton(
+            ui,
+            editor_widgets::DuctButtonDesc{
+                .label = "Translate",
+                .variant = editor_widgets::DuctButtonVariant::Secondary,
+                .state = editor_widgets::DuctButtonStateFlags::Selected,
+                .iconRole = imgui_theme::EditorIconRole::Translate,
+            }));
 }
 
 } // namespace duct::ui_lab
