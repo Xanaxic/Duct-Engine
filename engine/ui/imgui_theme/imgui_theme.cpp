@@ -16,6 +16,14 @@ namespace {
     return ImVec4{c.x, c.y, c.z, c.w};
 }
 
+[[nodiscard]] auto IsColorRoleValid(EditorColorRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < kEditorColorRoleCount;
+}
+
+[[nodiscard]] auto IsSpacingRoleValid(EditorSpacingRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < kEditorSpacingRoleCount;
+}
+
 } // namespace
 
 // ---- Stage 1: source token factories ----
@@ -308,6 +316,10 @@ auto TryColor(const EditorThemeRuntimeStore& store, EditorColorRole role)
         return Result<duct::math::float4>::Err(ErrorCode::InvalidData,
                                                "TryColor: theme runtime store is empty");
     }
+    if (!IsColorRoleValid(role)) {
+        return Result<duct::math::float4>::Err(ErrorCode::InvalidData,
+                                               "TryColor: color role is out of range");
+    }
     return Result<duct::math::float4>::Ok(Color(*current, role));
 }
 
@@ -316,6 +328,10 @@ auto TrySpacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role) ->
     if (current == nullptr) {
         return Result<float>::Err(ErrorCode::InvalidData,
                                   "TrySpacing: theme runtime store is empty");
+    }
+    if (!IsSpacingRoleValid(role)) {
+        return Result<float>::Err(ErrorCode::InvalidData,
+                                  "TrySpacing: spacing role is out of range");
     }
     return Result<float>::Ok(Spacing(*current, role));
 }

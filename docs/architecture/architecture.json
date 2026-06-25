@@ -987,7 +987,6 @@
       "doc": "04-editor/editor-widgets.md",
       "depends_on": [
         "core",
-        "imgui-backend",
         "imgui-theme",
         "ui-runtime"
       ],
@@ -1124,6 +1123,7 @@
       "depends_on": [
         "core",
         "editor-ui",
+        "editor-widgets",
         "ecs",
         "scene",
         "resource",
@@ -2176,11 +2176,6 @@
     },
     {
       "from": "editor-widgets",
-      "to": "imgui-backend",
-      "kind": "depends_on"
-    },
-    {
-      "from": "editor-widgets",
       "to": "imgui-theme",
       "kind": "depends_on"
     },
@@ -2257,6 +2252,11 @@
     {
       "from": "editor-framework",
       "to": "editor-ui",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-framework",
+      "to": "editor-widgets",
       "kind": "depends_on"
     },
     {

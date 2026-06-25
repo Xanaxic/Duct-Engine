@@ -310,6 +310,23 @@ TEST(EditorThemeRuntimeStore, ServiceAccessorOnEmptyStoreReturnsErr) {
     EXPECT_EQ(spacing.GetError(), ErrorCode::InvalidData);
 }
 
+TEST(EditorThemeRuntimeStore, ServiceAccessorRejectsInvalidRoles) {
+    const auto src = MakeDuctIndustrialGraphiteSource();
+    StubFontResolver fonts;
+    auto rt = ResolveThemeTokens(src, fonts, 1.0F);
+    ASSERT_TRUE(rt.IsOk());
+    EditorThemeRuntimeStore store;
+    ASSERT_TRUE(store.Apply(rt.Unwrap()).IsOk());
+
+    const auto color = TryColor(store, static_cast<EditorColorRole>(-1));
+    ASSERT_TRUE(color.IsErr());
+    EXPECT_EQ(color.GetError(), ErrorCode::InvalidData);
+
+    const auto spacing = TrySpacing(store, static_cast<EditorSpacingRole>(-1));
+    ASSERT_TRUE(spacing.IsErr());
+    EXPECT_EQ(spacing.GetError(), ErrorCode::InvalidData);
+}
+
 // ---- ApplyThemeToImGuiStyle ----
 
 TEST(ApplyThemeToImGuiStyle, WithoutContextReturnsErr) {

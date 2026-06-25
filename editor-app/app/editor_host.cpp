@@ -203,6 +203,7 @@ struct EditorHost::Impl {
     // Editor-only geometry; never serialized as scene data.
     editor::EditorDebugDrawList gridOverlay{};
     EditorGridConfig gridConfig{};
+    ui_runtime::UiDrawContext uiDrawContext{};
 
     /// Persist the current camera tuning to editor_settings.toml (atomic).
     /// No-op when no settings path was resolved. Errors are logged, not fatal —
@@ -302,7 +303,10 @@ struct EditorHost::Impl {
     }
 
     [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices {
+        uiDrawContext =
+            uiRuntime.IsInitialized() ? uiRuntime.CreateDrawContext() : ui_runtime::UiDrawContext{};
         return editor_framework::EditorServices{
+            .ui = uiRuntime.IsInitialized() ? &uiDrawContext : nullptr,
             .theme = &uiRuntime.ThemeStore(),
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,
@@ -312,6 +316,7 @@ struct EditorHost::Impl {
             .layout = &layoutManager,
             .input = inputSystem.has_value() ? &*inputSystem : nullptr,
             .tools = &toolManager,
+            .activeToolName = toolManager.ActiveToolName(),
             .documents = &documentRegistry,
             .projectSession = &projectSession,
         };

@@ -6,7 +6,7 @@ status: v0
 path: engine/ui/editor_framework/
 group: editor-ui
 cmake_targets: [duct_editor_framework]
-depends_on: [core, editor-ui, ecs, scene, resource, camera, serialization, platform]
+depends_on: [core, editor-ui, editor-widgets, ecs, scene, resource, camera, serialization, platform]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -28,7 +28,9 @@ panel/menu/command registry，以及后续编辑器事件总线。
 
 - `ViewportPanel` 接收 opaque `EditorTextureId`（由 editor_app 在 imgui_backend 边界从
   `UiTextureId` 转换而来）并绘制，把面板尺寸反馈给 render path。framework 不再依赖
-  `duct_imgui_backend` target 或其头文件；仅 PRIVATE 依赖 `imgui::imgui` 本体做 immediate-mode 绘制。
+  `duct_imgui_backend` target 或其头文件；通过 `duct_editor_widgets` 复用 viewport rect 类型，
+  仅 PRIVATE 依赖 `imgui::imgui` 本体做 immediate-mode 绘制。缺 viewport texture 是显式
+  `Result Err`，不绘制未认证 placeholder。
 - `EditorReflectionContext` owning `TypeRegistry`、`ComponentInspectorRegistry` 和
   `ComponentEditorRegistry`，启动时注册 Transform 与 CameraComponent 反射/访问器。
 - `EditContext` 持有每帧借用的 `SceneWorld*`、`EditorCommandStack` 与 transient `EditorSelection`。
@@ -42,14 +44,17 @@ panel/menu/command registry，以及后续编辑器事件总线。
   身份为"稳定字符串名 + interned handle"（FNV-1a 派生），不持久化。重复 stableName 注册返回
   `Err`。registry 拷贝 string 进自身 storage，不保留调用方 string_view。`EditorMenuRegistry`
   在 shell-owned menu bar 内绘制菜单项；点击菜单项后通过 `EditorCommandRegistry` 执行命令，
-  command handler 返回的 `Err` 由 registry 报告给调用方；`EditorShell` 记录 UI 激活失败并保持
-  当前 draw tick 继续，避免菜单/工具栏命令错误中断整帧渲染。
-- `EditorServices` borrowed-services bag：每帧传入 panel/menu/command/input/tools/
+  command handler 返回的 `Err` 由 registry 报告给调用方；`EditorShell` 将菜单/工具栏命令错误
+  显式向上传播，不用 UI fallback 掩盖失败。
+- `EditorServices` borrowed-services bag：每帧传入 ui draw context、panel/menu/command/input/tools/
   projectSession/documents，避免全局单例。EditorHost 在每帧组装并注入。
-- `EditorShell`：Workspace dockspace/layout owner。当前清理阶段不绘制最终产品 chrome、
-  caption/menu row、toolbar 或 status bar；只创建稳定 dockspace
-  (`duct.editor.main_dockspace`)、应用 built-in layout，并让 `EditorPanelRegistry::DrawAll()`
-  成为 panel 主路径。产品 chrome 必须等 UI Lab 完成字体/icon/logo/theme/control 认证后再接回。
+- `EditorShell`：Workspace chrome + dockspace/layout owner。E7.5 起 shell-owned 产品面重新接入：
+  caption/menu row 走 `EditorMenuRegistry`，工具栏走 `duct_editor_widgets::DuctToolbar`，状态 pill
+  走 `duct_editor_widgets::DuctStatusPill`。工具状态由 `EditorHost` 注入的 active tool name 派生，
+  点击后通过 `EditorCommandRegistry` 执行既有 tool command，不在 shell 内保存第二套 tool state。
+  shell 自身只创建稳定 dockspace (`duct.editor.main_dockspace`)、应用 built-in layout，并让
+  `EditorPanelRegistry::DrawAll()` 成为 panel 主路径。缺 ui draw context、theme、command/menu
+  服务均返回显式 `Err`，不使用本地颜色/spacing fallback。
 - `EditorLayoutManager`：dock 状态唯一所有者（`io.IniFilename = nullptr`）。Load 按优先级
   （user project → project-recommended → global user → built-in default）加载 .ini blob，
   失败降级并记录 diagnostic。Save 用 `SaveIniSettingsToMemory` 原子写。ResetToBuiltInDefault

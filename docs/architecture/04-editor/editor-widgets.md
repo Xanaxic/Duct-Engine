@@ -6,7 +6,7 @@ status: v0
 path: engine/ui/editor_widgets/
 group: editor-ui
 cmake_targets: [duct_editor_widgets]
-depends_on: [core, imgui-backend, imgui-theme, ui-runtime]
+depends_on: [core, imgui-theme, ui-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -51,6 +51,9 @@ borrowed draw context 与 theme color role。
   本身不依赖 Scene、ECS、editor-framework、editor-app、runtime-app 或 labs。E7.3 toolbar 可继续
   使用 text item；如果调用方请求 icon / icon+text 视觉但 raster atlas 未接线，错误由 button
   primitive 显式传播，不做 fake icon fallback。
+- `DuctStatusPill`：status/chrome primitive API。只读取 `UiDrawContext.theme` 与 theme color/spacing
+  roles；缺 theme、空 store、缺 label 或无 live ImGui context 均返回 `Result Err`。产品 shell 用它
+  绘制状态栏，不在 `editor-app` 直接硬编码颜色或 placeholder 文本。
 - `EditorGizmo`：ImGuizmo translate/rotate/scale adapter。公共接口接收 view/projection/object
   matrix 与 viewport rect，返回 changed object matrix；ImGuizmo API 仅在实现文件中调用。
 - `EditorViewGizmo`：基于 ImGuizmo `ViewManipulate` 的方向 cube 控件。

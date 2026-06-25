@@ -54,7 +54,7 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
   E7 起由 `duct_ui_runtime` 的 `EditorUiRuntime` 持有；grid / gizmo / lab 通过 borrowed
   指针读取。
 - `Color` / `Spacing` pure 访问器直接读取 runtime tokens；`TryColor` / `TrySpacing` 读取 runtime
-  store，空 store 返回 `Err`，调用方不得静默 fallback。
+  store，空 store 或越界 role 返回 `Err`，调用方不得静默 fallback。
 
 ## 设计决策
 

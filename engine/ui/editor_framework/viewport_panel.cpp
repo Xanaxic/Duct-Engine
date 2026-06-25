@@ -90,13 +90,8 @@ auto ViewportPanel::Desc() const noexcept -> const EditorPanelDesc& {
 auto ViewportPanel::Draw(EditorPanelContext& ctx) -> Result<void> {
     if (!ctx.viewportTextureAvailable || ctx.viewportTextureRaw == 0) {
         ResetViewportContentState(contentWidth_, contentHeight_, contentRect_, mouseInside_);
-        const std::string label = std::string(kViewportPanelDesc.displayTitle) + "###" +
-                                  std::string(kViewportPanelDesc.stableName);
-        if (ImGui::Begin(label.c_str())) {
-            ImGui::TextDisabled("Viewport texture is not available yet.");
-        }
-        ImGui::End();
-        return Result<void>::Ok();
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ViewportPanel::Draw: viewport texture is not available");
     }
     return Draw(EditorTextureId{ctx.viewportTextureRaw}, ctx.viewportOverlayDraw);
 }

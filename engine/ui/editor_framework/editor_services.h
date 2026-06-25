@@ -13,10 +13,15 @@
 
 #include <cstdint>
 #include <functional>
+#include <string_view>
 
 namespace duct::imgui_theme {
 class EditorThemeRuntimeStore;
 } // namespace duct::imgui_theme
+
+namespace duct::ui_runtime {
+struct UiDrawContext;
+} // namespace duct::ui_runtime
 
 namespace duct::editor_framework {
 
@@ -43,6 +48,7 @@ class EditorInputSystem;
 
 struct EditorServices {
     // Required at runtime.
+    const ui_runtime::UiDrawContext* ui = nullptr;
     imgui_theme::EditorThemeRuntimeStore* theme = nullptr;
     EditorReflectionContext* reflection = nullptr;
     EditContext* editContext = nullptr;
@@ -54,6 +60,7 @@ struct EditorServices {
     EditorLayoutManager* layout = nullptr;
     EditorInputSystem* input = nullptr;
     duct::editor::EditorToolManager* tools = nullptr;
+    std::string_view activeToolName{};
     EditorDocumentRegistry* documents = nullptr;
     duct::editor::EditorProjectSession* projectSession = nullptr;
 };

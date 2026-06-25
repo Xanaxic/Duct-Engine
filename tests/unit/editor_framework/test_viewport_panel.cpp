@@ -82,14 +82,15 @@ TEST(ViewportPanel, ContentSizeIsZeroBeforeFirstSuccessfulDraw) {
     EXPECT_FALSE(panel.MouseInside());
 }
 
-TEST(ViewportPanel, PanelContextMissingTextureDrawsPlaceholderAndResetsContentState) {
+TEST(ViewportPanel, PanelContextMissingTextureReturnsErrAndResetsContentState) {
     ImGuiContextGuard guard;
     ViewportPanel panel;
     EditorPanelContext ctx{.viewportTextureAvailable = false};
 
     auto result = panel.Draw(ctx);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
     EXPECT_EQ(panel.ContentWidth(), 0u);
     EXPECT_EQ(panel.ContentHeight(), 0u);
     EXPECT_FALSE(panel.MouseInside());

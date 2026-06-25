@@ -224,7 +224,6 @@ flowchart TB
   m_weather --> m_ecs
   m_weather --> m_resource
   m_editor_widgets --> m_core
-  m_editor_widgets --> m_imgui_backend
   m_editor_widgets --> m_imgui_theme
   m_editor_widgets --> m_ui_runtime
   m_scripting --> m_core
@@ -241,6 +240,7 @@ flowchart TB
   m_editor_documents --> m_scene
   m_editor_framework --> m_core
   m_editor_framework --> m_editor_ui
+  m_editor_framework --> m_editor_widgets
   m_editor_framework --> m_ecs
   m_editor_framework --> m_scene
   m_editor_framework --> m_resource
@@ -501,13 +501,13 @@ flowchart TB
 | terrain | L7 | Terrain | planned |  | [03-world/17-terrain.md](03-world/17-terrain.md) | rendering-rhi, ecs, scene, resource |
 | ui-runtime | L7 | UI Runtime | v0 | duct_ui_runtime | [04-editor/ui-runtime.md](04-editor/ui-runtime.md) | core, imgui-theme |
 | weather | L7 | Weather | planned |  | [03-world/31-weather.md](03-world/31-weather.md) | core, rendering-rhi, ecs, resource |
-| editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-backend, imgui-theme, ui-runtime |
+| editor-widgets | L8 | Editor Widgets | v0 | duct_editor_widgets | [04-editor/editor-widgets.md](04-editor/editor-widgets.md) | core, imgui-theme, ui-runtime |
 | scripting | L8 | Scripting | planned |  | [04-editor/10-scripting.md](04-editor/10-scripting.md) | core, ecs |
 | editor-ui | L9 | Editor UI | v0 | duct_editor_ui | [04-editor/editor-ui.md](04-editor/editor-ui.md) | core |
 | runtime-ui | L9 | Runtime UI | planned |  | [02-systems/13-runtime-ui.md](02-systems/13-runtime-ui.md) | rendering-rhi, ecs |
 | blueprint | L10 | Blueprint | planned |  | [04-editor/21-blueprint.md](04-editor/21-blueprint.md) | ecs, scripting, serialization |
 | editor-documents | L10 | Editor Documents | v0 | duct_editor_documents | [04-editor/editor-documents.md](04-editor/editor-documents.md) | core, editor-framework, ecs, scene |
-| editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-ui, ecs, scene, resource, camera, serialization, platform |
+| editor-framework | L10 | Editor Framework | v0 | duct_editor_framework | [04-editor/editor-framework.md](04-editor/editor-framework.md) | core, editor-ui, editor-widgets, ecs, scene, resource, camera, serialization, platform |
 | material-editor | L10 | Material Editor | planned |  | [04-editor/20-material-editor.md](04-editor/20-material-editor.md) | scene-renderer, rendering-rhi, ecs, resource, serialization |
 | editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, editor-documents, ecs, scene |
 | editor-tools | L11 | Editor Tools | v0 | duct_editor_tools | [04-editor/editor-tools.md](04-editor/editor-tools.md) | core, ecs, scene, editor-framework, editor-widgets, editor-documents |

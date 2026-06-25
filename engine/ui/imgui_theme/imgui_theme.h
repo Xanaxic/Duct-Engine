@@ -131,8 +131,14 @@ class EditorThemeRuntimeStore {
 
 // ---- Service accessors (read from store; for runtime code: grid/gizmo/panel) ----
 
+/// Returns Err when the store is empty or the requested role is outside the
+/// declared role range. Callers must not silently turn missing theme data into
+/// zero colors.
 [[nodiscard]] auto TryColor(const EditorThemeRuntimeStore& store, EditorColorRole role)
     -> Result<duct::math::float4>;
+/// Returns Err when the store is empty or the requested role is outside the
+/// declared role range. Callers must not silently turn missing theme data into
+/// zero spacing.
 [[nodiscard]] auto TrySpacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role)
     -> Result<float>;
 

@@ -3,6 +3,9 @@
 #include "engine/ui/editor_framework/editor_menu_registry.h"
 #include "engine/ui/editor_framework/editor_panel_registry.h"
 #include "engine/ui/editor_framework/editor_shell.h"
+#include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/ui_runtime/ui_draw_context.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
 
 #include "engine/core/error/error_code.h"
 
@@ -12,6 +15,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -27,6 +31,10 @@ using duct::editor_framework::EditorServices;
 using duct::editor_framework::EditorShell;
 using duct::editor_framework::EditorShellDrawDesc;
 using duct::editor_framework::IEditorPanel;
+using duct::imgui_theme::EditorThemeRuntimeStore;
+using duct::ui_runtime::UiDrawContext;
+using duct::ui_runtime::UiIconAtlasDesc;
+using duct::ui_runtime::UiIconRegistry;
 
 class ImGuiContextGuard {
   public:
@@ -86,6 +94,20 @@ class ShellTestPanel final : public IEditorPanel {
     EditorPanelDesc desc_{};
 };
 
+struct ShellUiFixture {
+    EditorThemeRuntimeStore theme;
+    UiIconRegistry icons;
+    UiDrawContext ui{};
+
+    void Init() {
+        auto tokens = duct::imgui_theme::EditorThemeRuntimeTokens{};
+        ASSERT_TRUE(theme.Apply(tokens).IsOk());
+        ASSERT_TRUE(
+            icons.ApplyAtlas(UiIconAtlasDesc{.textureId = 1, .width = 64, .height = 48}).IsOk());
+        ui = UiDrawContext{.theme = &theme, .icons = &icons};
+    }
+};
+
 } // namespace
 
 TEST(EditorShell, DrawRejectsMissingServices) {
@@ -95,6 +117,35 @@ TEST(EditorShell, DrawRejectsMissingServices) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+}
+
+TEST(EditorShell, DrawRejectsMissingUiDrawContext) {
+    EditorPanelRegistry panels;
+    EditorLayoutManager layout;
+    EditorServices services{
+        .panels = &panels,
+        .layout = &layout,
+    };
+
+    EditorShell shell;
+    auto result = shell.Draw(EditorShellDrawDesc{.services = &services});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+}
+
+TEST(EditorShell, DrawRejectsUiDrawContextWithoutTheme) {
+    UiDrawContext ui{};
+    EditorServices services{
+        .ui = &ui,
+    };
+
+    EditorShell shell;
+    auto result = shell.Draw(EditorShellDrawDesc{.services = &services});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("theme"), std::string_view::npos);
 }
 
 TEST(EditorShell, DrawCreatesStableDockspaceAndAppliesDefaultLayout) {
@@ -108,11 +159,15 @@ TEST(EditorShell, DrawCreatesStableDockspaceAndAppliesDefaultLayout) {
     EditorMenuRegistry menus;
     duct::editor_framework::EditorCommandRegistry commands;
     EditorLayoutManager layout;
+    ShellUiFixture ui;
+    ui.Init();
     EditorServices services{
+        .ui = &ui.ui,
         .panels = &panels,
         .menus = &menus,
         .commands = &commands,
         .layout = &layout,
+        .activeToolName = "select",
     };
 
     EditorShell shell;

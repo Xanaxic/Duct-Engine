@@ -1,4 +1,5 @@
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_status_pill.h"
 
 #include "engine/ui/imgui_theme/imgui_theme.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
@@ -77,4 +78,17 @@ TEST(DuctButtonCompile, ToolButtonWithRasterIconRequiresLiveContextAfterValidati
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetMessage().find("live ImGui context"), std::string_view::npos);
+}
+
+TEST(DuctStatusPill, RequiresThemeStore) {
+    duct::ui_runtime::UiDrawContext ui{};
+
+    const auto result =
+        duct::editor_widgets::DuctStatusPill(ui, duct::editor_widgets::DuctStatusPillDesc{
+                                                     .label = "Workspace",
+                                                 });
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("theme"), std::string_view::npos);
 }
