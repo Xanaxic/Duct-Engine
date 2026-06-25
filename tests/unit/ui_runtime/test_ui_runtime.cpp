@@ -1,4 +1,5 @@
 #include "engine/ui/ui_runtime/builtin_imgui_font_resolver.h"
+#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 
 #include <gtest/gtest.h>
@@ -56,6 +57,7 @@ TEST(EditorUiRuntime, InvalidDpiReturnsErr) {
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
     desc.iconAtlas = kTestAtlas;
+    desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     desc.dpiScale = 0.0F;
 
     auto result = runtime.Initialize(desc);
@@ -70,6 +72,7 @@ TEST(EditorUiRuntime, MissingIconAtlasReturnsErr) {
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
+    desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     auto result = runtime.Initialize(desc);
 
     ASSERT_TRUE(result.IsErr());
@@ -80,7 +83,7 @@ TEST(EditorUiRuntime, MissingIconAtlasReturnsErr) {
 
 TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
     duct::ui_runtime::UiIconRegistry icons;
-    auto applied = icons.ApplyAtlas(kTestAtlas);
+    auto applied = icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
     ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
 
     auto result = icons.Icon(duct::imgui_theme::EditorIconRole::OpenFolder);
@@ -96,7 +99,8 @@ TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
 
 TEST(UiIconRegistry, OutOfRangeRoleReturnsErr) {
     duct::ui_runtime::UiIconRegistry icons;
-    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas).IsOk());
+    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest())
+                    .IsOk());
 
     auto result = icons.Icon(static_cast<duct::imgui_theme::EditorIconRole>(999));
 
@@ -106,7 +110,8 @@ TEST(UiIconRegistry, OutOfRangeRoleReturnsErr) {
 
 TEST(UiIconRegistry, NegativeSentinelRoleReturnsErr) {
     duct::ui_runtime::UiIconRegistry icons;
-    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas).IsOk());
+    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest())
+                    .IsOk());
 
     auto result = icons.Icon(static_cast<duct::imgui_theme::EditorIconRole>(-1));
 
@@ -130,6 +135,7 @@ TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
     desc.iconAtlas = kTestAtlas;
+    desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
     desc.dpiScale = 1.0F;
 
     auto initialized = runtime.Initialize(desc);
@@ -142,4 +148,48 @@ TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
     EXPECT_EQ(draw.Unwrap().theme, &runtime.ThemeStore());
     EXPECT_EQ(draw.Unwrap().icons, &runtime.IconRegistry());
+}
+
+TEST(UiIconRegistry, MissingManifestReturnsErr) {
+    duct::ui_runtime::UiIconRegistry icons;
+
+    auto result = icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::UiIconManifestDesc{});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("manifest"), std::string_view::npos);
+}
+
+TEST(UiIconRegistry, DuplicateManifestRoleReturnsErr) {
+    auto entries = duct::ui_runtime::kGeneratedEditorIconManifestEntries;
+    entries[1].role = entries[0].role;
+    const duct::ui_runtime::UiIconManifestDesc manifest{
+        .entries = entries.data(),
+        .entryCount = entries.size(),
+        .atlasCount = 1,
+    };
+    duct::ui_runtime::UiIconRegistry icons;
+
+    auto result = icons.ApplyAtlas(kTestAtlas, manifest);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("duplicate"), std::string_view::npos);
+}
+
+TEST(UiIconRegistry, ManifestRectOutOfBoundsReturnsErr) {
+    auto entries = duct::ui_runtime::kGeneratedEditorIconManifestEntries;
+    entries[0].rect.x = kTestAtlas.width;
+    const duct::ui_runtime::UiIconManifestDesc manifest{
+        .entries = entries.data(),
+        .entryCount = entries.size(),
+        .atlasCount = 1,
+    };
+    duct::ui_runtime::UiIconRegistry icons;
+
+    auto result = icons.ApplyAtlas(kTestAtlas, manifest);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("bounds"), std::string_view::npos);
 }

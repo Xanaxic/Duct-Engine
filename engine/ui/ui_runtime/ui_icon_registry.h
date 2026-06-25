@@ -4,7 +4,9 @@
 #include "engine/ui/imgui_theme/imgui_theme_tokens.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace duct::ui_runtime {
 
@@ -21,6 +23,25 @@ struct UiIconAtlasDesc {
     std::uint32_t height = 0;
 };
 
+struct UiIconPixelRect {
+    std::uint32_t x = 0;
+    std::uint32_t y = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
+struct UiIconManifestEntry {
+    imgui_theme::EditorIconRole role = imgui_theme::EditorIconRole::DuctLogo;
+    std::uint32_t atlasIndex = 0;
+    UiIconPixelRect rect{};
+};
+
+struct UiIconManifestDesc {
+    const UiIconManifestEntry* entries = nullptr;
+    std::size_t entryCount = 0;
+    std::size_t atlasCount = 0;
+};
+
 struct UiIconDesc {
     std::uint64_t textureId = 0;
     UiIconUvRect uv{};
@@ -32,7 +53,10 @@ class UiIconRegistry {
   public:
     UiIconRegistry() = default;
 
-    [[nodiscard]] auto ApplyAtlas(const UiIconAtlasDesc& atlas) -> Result<void>;
+    [[nodiscard]] auto ApplyAtlas(const UiIconAtlasDesc& atlas,
+                                  const UiIconManifestDesc& manifest) -> Result<void>;
+    [[nodiscard]] auto ApplyAtlases(std::span<const UiIconAtlasDesc> atlases,
+                                    const UiIconManifestDesc& manifest) -> Result<void>;
     [[nodiscard]] auto Icon(imgui_theme::EditorIconRole role) const -> Result<UiIconDesc>;
 
   private:

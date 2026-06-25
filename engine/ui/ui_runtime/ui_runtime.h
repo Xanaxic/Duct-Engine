@@ -11,6 +11,7 @@ struct EditorUiRuntimeDesc {
     imgui_theme::EditorThemeId themeId = imgui_theme::EditorThemeId::DuctIndustrialGraphite;
     imgui_theme::IEditorFontResolver* fontResolver = nullptr;
     UiIconAtlasDesc iconAtlas{};
+    UiIconManifestDesc iconManifest{};
     float dpiScale = 1.0F;
 };
 

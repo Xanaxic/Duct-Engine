@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "atlas": {
+    "name": "duct_editor_icons",
+    "width": 512,
+    "padding": 0,
+    "virtualPath": "/engine/ui/icons/duct_editor_icons.png"
+  },
+  "icons": [
+    {
+      "role": "DuctLogo",
+      "displayName": "Duct Logo",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 0, "y": 0, "width": 128, "height": 128}
+    },
+    {
+      "role": "NewFile",
+      "displayName": "New File",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 128, "y": 0, "width": 128, "height": 128}
+    },
+    {
+      "role": "OpenFolder",
+      "displayName": "Open Folder",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 256, "y": 0, "width": 128, "height": 128}
+    },
+    {
+      "role": "History",
+      "displayName": "History",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 384, "y": 0, "width": 128, "height": 128}
+    },
+    {
+      "role": "SearchFolder",
+      "displayName": "Search Folder",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 0, "y": 128, "width": 128, "height": 128}
+    },
+    {
+      "role": "ImportFolder",
+      "displayName": "Import Folder",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 128, "y": 128, "width": 128, "height": 128}
+    },
+    {
+      "role": "Tiles",
+      "displayName": "Tiles",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 256, "y": 128, "width": 128, "height": 128}
+    },
+    {
+      "role": "AssetCubes",
+      "displayName": "Asset Cubes",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 384, "y": 128, "width": 128, "height": 128}
+    },
+    {
+      "role": "DocumentList",
+      "displayName": "Document List",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 0, "y": 256, "width": 128, "height": 128}
+    },
+    {
+      "role": "Settings",
+      "displayName": "Settings",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 128, "y": 256, "width": 128, "height": 128}
+    },
+    {
+      "role": "Pin",
+      "displayName": "Pin",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 256, "y": 256, "width": 128, "height": 128}
+    },
+    {
+      "role": "DuplicateFile",
+      "displayName": "Duplicate File",
+      "source": "../../../engine/ui/icons/duct_editor_icons.png",
+      "sourceRect": {"x": 384, "y": 256, "width": 128, "height": 128}
+    }
+  ]
+}

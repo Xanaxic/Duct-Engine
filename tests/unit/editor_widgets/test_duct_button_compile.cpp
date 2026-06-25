@@ -2,6 +2,7 @@
 #include "engine/ui/editor_widgets/duct_status_pill.h"
 
 #include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 
 #include <gtest/gtest.h>
@@ -83,7 +84,8 @@ TEST(DuctButtonCompile, ToolButtonWithRasterIconRequiresLiveContextAfterValidati
     duct::imgui_theme::EditorThemeRuntimeStore store;
     ApplyStore(store);
     duct::ui_runtime::UiIconRegistry icons;
-    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas).IsOk());
+    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest())
+                    .IsOk());
 
     duct::ui_runtime::UiDrawContext ui{};
     ui.theme = &store;

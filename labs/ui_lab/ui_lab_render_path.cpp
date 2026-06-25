@@ -13,6 +13,7 @@
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/ui_runtime/builtin_imgui_font_resolver.h"
+#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 #include "labs/ui_lab/ui_lab_app_state.h"
 #include "labs/ui_lab/windows/button_gallery_window.h"
@@ -35,7 +36,6 @@ namespace duct::ui_lab {
 namespace {
 
 constexpr log::Category kLogCategory{"UiLab"};
-constexpr std::string_view kIconAtlasVirtualPath{"/engine/ui/icons/duct_editor_icons.png"};
 
 [[nodiscard]] auto ValidateUiLabContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr) {
@@ -109,7 +109,7 @@ struct UiLabRenderPath::Impl {
         if (engine.vfs == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData, "UiLab requires VFS for icon atlas");
         }
-        auto iconPath = engine.vfs->Resolve(kIconAtlasVirtualPath);
+        auto iconPath = engine.vfs->Resolve(ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
         if (iconPath.IsErr()) {
             return Result<void>::Err(iconPath.GetError(),
                                      "UiLab icon atlas: " + std::string(iconPath.GetMessage()));
@@ -145,6 +145,7 @@ struct UiLabRenderPath::Impl {
                     .width = iconAtlas.Unwrap().width,
                     .height = iconAtlas.Unwrap().height,
                 },
+            .iconManifest = ui_runtime::GeneratedEditorIconManifest(),
             .dpiScale = dpiScale.Unwrap(),
         };
         auto runtimeResult = uiRuntime.Initialize(runtimeDesc);

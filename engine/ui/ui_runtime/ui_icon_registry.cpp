@@ -2,63 +2,114 @@
 
 #include "engine/core/error/error_code.h"
 
+#include <array>
 #include <string>
 
 namespace duct::ui_runtime {
 
 namespace {
 
-constexpr std::uint32_t kAtlasColumns = 4;
-constexpr std::uint32_t kAtlasRows = 3;
+[[nodiscard]] auto IsRoleInRange(imgui_theme::EditorIconRole role) noexcept -> bool {
+    const auto index = static_cast<std::size_t>(role);
+    return index < imgui_theme::kEditorIconRoleCount;
+}
 
-// Stable raster atlas ABI: EditorIconRole ordinal order maps directly to
-// row-major cells in the 4x3 atlas PNG. Any role count or atlas layout change
-// must update the asset standard, provenance, and tests in the same batch.
-static_assert(kAtlasColumns * kAtlasRows == imgui_theme::kEditorIconRoleCount,
-              "EditorIconRole count must match the 4x3 raster atlas grid");
+[[nodiscard]] auto RectFitsAtlas(const UiIconPixelRect& rect,
+                                 const UiIconAtlasDesc& atlas) noexcept -> bool {
+    return rect.width > 0 && rect.height > 0 && rect.x <= atlas.width &&
+           rect.y <= atlas.height && rect.width <= atlas.width - rect.x &&
+           rect.height <= atlas.height - rect.y;
+}
 
 } // namespace
 
-auto UiIconRegistry::ApplyAtlas(const UiIconAtlasDesc& atlas) -> Result<void> {
-    if (atlas.textureId == 0) {
+auto UiIconRegistry::ApplyAtlas(const UiIconAtlasDesc& atlas,
+                                const UiIconManifestDesc& manifest) -> Result<void> {
+    const std::array<UiIconAtlasDesc, 1> atlases{atlas};
+    return ApplyAtlases(atlases, manifest);
+}
+
+auto UiIconRegistry::ApplyAtlases(std::span<const UiIconAtlasDesc> atlases,
+                                  const UiIconManifestDesc& manifest) -> Result<void> {
+    if (atlases.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UiIconRegistry requires a non-zero atlas texture id");
+                                 "UiIconRegistry requires at least one atlas");
     }
-    if (atlas.width == 0 || atlas.height == 0) {
+    if (manifest.entries == nullptr || manifest.entryCount == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UiIconRegistry requires a non-empty atlas size");
+                                 "UiIconRegistry requires a non-empty icon manifest");
     }
-    if ((atlas.width % kAtlasColumns) != 0 || (atlas.height % kAtlasRows) != 0) {
+    if (manifest.entryCount != imgui_theme::kEditorIconRoleCount) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "UiIconRegistry manifest entry count must match EditorIconRole count");
+    }
+    if (manifest.atlasCount != atlases.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UiIconRegistry atlas size must be divisible by 4x3");
+                                 "UiIconRegistry manifest atlas count does not match atlases");
     }
 
-    const std::uint32_t cellWidth = atlas.width / kAtlasColumns;
-    const std::uint32_t cellHeight = atlas.height / kAtlasRows;
-
-    for (std::size_t i = 0; i < icons_.size(); ++i) {
-        const std::uint32_t col = static_cast<std::uint32_t>(i % kAtlasColumns);
-        const std::uint32_t row = static_cast<std::uint32_t>(i / kAtlasColumns);
-        if (row >= kAtlasRows) {
+    for (const UiIconAtlasDesc& atlas : atlases) {
+        if (atlas.textureId == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "UiIconRegistry role table exceeds atlas grid");
+                                     "UiIconRegistry requires a non-zero atlas texture id");
+        }
+        if (atlas.width == 0 || atlas.height == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiIconRegistry requires a non-empty atlas size");
+        }
+    }
+
+    std::array<UiIconDesc, imgui_theme::kEditorIconRoleCount> mappedIcons{};
+    std::array<bool, imgui_theme::kEditorIconRoleCount> mappedRoles{};
+
+    for (std::size_t i = 0; i < manifest.entryCount; ++i) {
+        const UiIconManifestEntry& entry = manifest.entries[i];
+        if (!IsRoleInRange(entry.role)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiIconRegistry manifest contains out-of-range role");
         }
 
-        const float u0 = static_cast<float>(col * cellWidth) / static_cast<float>(atlas.width);
-        const float v0 = static_cast<float>(row * cellHeight) / static_cast<float>(atlas.height);
-        const float u1 =
-            static_cast<float>((col + 1U) * cellWidth) / static_cast<float>(atlas.width);
-        const float v1 =
-            static_cast<float>((row + 1U) * cellHeight) / static_cast<float>(atlas.height);
+        const auto roleIndex = static_cast<std::size_t>(entry.role);
+        if (mappedRoles[roleIndex]) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiIconRegistry manifest contains duplicate role");
+        }
+        if (entry.atlasIndex >= atlases.size()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiIconRegistry manifest atlas index out of range");
+        }
 
-        icons_[i] = UiIconDesc{
+        const UiIconAtlasDesc& atlas = atlases[entry.atlasIndex];
+        if (!RectFitsAtlas(entry.rect, atlas)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiIconRegistry manifest rect exceeds atlas bounds");
+        }
+
+        const float atlasWidth = static_cast<float>(atlas.width);
+        const float atlasHeight = static_cast<float>(atlas.height);
+        mappedIcons[roleIndex] = UiIconDesc{
             .textureId = atlas.textureId,
-            .uv = UiIconUvRect{.u0 = u0, .v0 = v0, .u1 = u1, .v1 = v1},
-            .pixelWidth = cellWidth,
-            .pixelHeight = cellHeight,
+            .uv = UiIconUvRect{
+                .u0 = static_cast<float>(entry.rect.x) / atlasWidth,
+                .v0 = static_cast<float>(entry.rect.y) / atlasHeight,
+                .u1 = static_cast<float>(entry.rect.x + entry.rect.width) / atlasWidth,
+                .v1 = static_cast<float>(entry.rect.y + entry.rect.height) / atlasHeight,
+            },
+            .pixelWidth = entry.rect.width,
+            .pixelHeight = entry.rect.height,
         };
+        mappedRoles[roleIndex] = true;
     }
 
+    for (bool mapped : mappedRoles) {
+        if (!mapped) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiIconRegistry manifest does not map every icon role");
+        }
+    }
+
+    icons_ = mappedIcons;
     hasValue_ = true;
     return Result<void>::Ok();
 }

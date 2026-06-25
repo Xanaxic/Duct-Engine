@@ -5,33 +5,13 @@
 
 #include <imgui.h>
 
-#include <array>
 #include <cstddef>
 #include <string>
+#include <string_view>
 
 namespace duct::ui_lab {
 
 namespace {
-
-struct IconGalleryItem {
-    imgui_theme::EditorIconRole role = imgui_theme::EditorIconRole::DuctLogo;
-    const char* label = nullptr;
-};
-
-constexpr std::array<IconGalleryItem, imgui_theme::kEditorIconRoleCount> kIcons{{
-    {imgui_theme::EditorIconRole::DuctLogo, "Duct Logo"},
-    {imgui_theme::EditorIconRole::NewFile, "New File"},
-    {imgui_theme::EditorIconRole::OpenFolder, "Open Folder"},
-    {imgui_theme::EditorIconRole::History, "History"},
-    {imgui_theme::EditorIconRole::SearchFolder, "Search Folder"},
-    {imgui_theme::EditorIconRole::ImportFolder, "Import Folder"},
-    {imgui_theme::EditorIconRole::Tiles, "Tiles"},
-    {imgui_theme::EditorIconRole::AssetCubes, "Asset Cubes"},
-    {imgui_theme::EditorIconRole::DocumentList, "Document List"},
-    {imgui_theme::EditorIconRole::Settings, "Settings"},
-    {imgui_theme::EditorIconRole::Pin, "Pin"},
-    {imgui_theme::EditorIconRole::DuplicateFile, "Duplicate File"},
-}};
 
 void ApplyWindowPlacement(const UiLabAppState& state) {
     if (state.resetWindowLayout) {
@@ -48,6 +28,10 @@ void ApplyWindowPlacement(const UiLabAppState& state) {
 
 void EditColor(const char* label, std::array<float, 4>& value) {
     ImGui::ColorEdit4(label, value.data(), ImGuiColorEditFlags_NoInputs);
+}
+
+void TextUnformatted(std::string_view text) {
+    ImGui::TextUnformatted(text.data(), text.data() + text.size());
 }
 
 void DrawIconPreview(const ui_runtime::UiIconDesc& icon, const UiLabIconPreviewSettings& settings) {
@@ -121,15 +105,16 @@ void DrawIconGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawContext
 
     if (ImGui::BeginTable("icon_gallery_table", 4,
                           ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg)) {
-        for (std::size_t i = 0; i < kIcons.size(); ++i) {
+        for (std::size_t i = 0; i < imgui_theme::kEditorIconRoles.size(); ++i) {
             ImGui::TableNextColumn();
             ImGui::PushID(static_cast<int>(i));
-            const auto icon = ui.icons->Icon(kIcons[i].role);
+            const auto& role = imgui_theme::kEditorIconRoles[i];
+            const auto icon = ui.icons->Icon(role.role);
             if (icon.IsErr()) {
                 if (state.diagnostics.icon.empty()) {
                     state.diagnostics.icon = std::string(icon.GetMessage());
                 }
-                ImGui::TextUnformatted(kIcons[i].label);
+                TextUnformatted(role.displayName);
                 ImGui::TextUnformatted(std::string(icon.GetMessage()).c_str());
                 ImGui::PopID();
                 continue;
@@ -137,7 +122,7 @@ void DrawIconGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawContext
 
             const ui_runtime::UiIconDesc desc = icon.Unwrap();
             DrawIconPreview(desc, state.iconPreview);
-            ImGui::TextUnformatted(kIcons[i].label);
+            TextUnformatted(role.displayName);
             ImGui::Text("%ux%u px", desc.pixelWidth, desc.pixelHeight);
             if (state.iconPreview.showUv) {
                 ImGui::Text("UV %.3f %.3f", desc.uv.u0, desc.uv.v0);

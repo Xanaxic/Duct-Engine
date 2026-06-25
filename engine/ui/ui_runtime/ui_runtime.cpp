@@ -45,7 +45,7 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
                                                              std::string(storeResult.GetMessage()));
     }
 
-    auto iconResult = iconRegistry_.ApplyAtlas(desc.iconAtlas);
+    auto iconResult = iconRegistry_.ApplyAtlas(desc.iconAtlas, desc.iconManifest);
     if (iconResult.IsErr()) {
         return Result<void>::Err(iconResult.GetError(), "EditorUiRuntime icon registry: " +
                                                             std::string(iconResult.GetMessage()));

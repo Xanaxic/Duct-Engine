@@ -1,6 +1,7 @@
 find_package(imgui CONFIG REQUIRED)
 
 add_library(duct_imgui_theme STATIC
+    generated/editor_icon_roles.generated.h
     imgui_theme.h
     imgui_theme.cpp
     imgui_theme_tokens.h
@@ -21,6 +22,7 @@ duct_set_target_warnings(duct_imgui_theme)
 duct_target_precompiled_headers(duct_imgui_theme)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    generated/editor_icon_roles.generated.h
     imgui_theme.h
     imgui_theme.cpp
     imgui_theme_tokens.h

@@ -21,6 +21,7 @@
 #include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/ui_runtime/builtin_imgui_font_resolver.h"
+#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 
 #include <imgui.h>
 
@@ -36,7 +37,6 @@ namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
-constexpr std::string_view kIconAtlasVirtualPath{"/engine/ui/icons/duct_editor_icons.png"};
 
 [[nodiscard]] auto ValidateEditorRenderContext(const app::EngineContext& context) -> Result<void> {
     if (!context.window) {
@@ -146,7 +146,7 @@ struct EditorRenderPath::Impl {
         imgui_backend::ImGuiBackendDesc desc;
         desc.device = engine.rhiDevice;
         desc.shaderDir = shaderDir;
-        auto iconPath = engine.vfs->Resolve(kIconAtlasVirtualPath);
+        auto iconPath = engine.vfs->Resolve(ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
         if (iconPath.IsErr()) {
             return Result<void>::Err(iconPath.GetError(), "EditorRenderPath icon atlas: " +
                                                               std::string(iconPath.GetMessage()));
@@ -332,6 +332,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         .width = impl_->iconAtlasInfo.width,
         .height = impl_->iconAtlasInfo.height,
     };
+    frameDesc.iconManifest = ui_runtime::GeneratedEditorIconManifest();
     frameDesc.input = engine.input; // game-loop owned per-frame snapshot
     frameDesc.deltaSeconds = dt;
     frameDesc.dpiScale = dpiScale.Unwrap();

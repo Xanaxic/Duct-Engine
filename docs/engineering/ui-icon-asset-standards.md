@@ -94,14 +94,37 @@ toolbar_select_64.png
 
 更换或新增 editor runtime icon atlas 时，同步更新：
 
-- `resources/engine/ui/icons/duct_editor_icons.png`
-- icon role mapping / atlas UV 数据
-- 当前 runtime atlas 是 `4x3` row-major grid，cell 顺序按 `EditorIconRole` enum ordinal 映射；
-  新增第 13 个 role 或改变 grid 时，必须同批更新代码契约、资产说明和测试。
-- atlas provenance 或生成说明
+- 小 icon source PNG：按类型放入 source 目录，并在
+  `resources/source/ui/icons/editor_icons.manifest.json` 中登记 `role`、`displayName`、`source`。
+- 运行 `python tools/ui_icon_atlas/build_editor_icon_atlas.py` 生成：
+  - `resources/engine/ui/icons/duct_editor_icons.png`
+  - `engine/ui/imgui_theme/generated/editor_icon_roles.generated.h`
+  - `engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h`
+  - `resources/engine/ui/icons/duct_editor_icons.provenance.md`
+- 运行 `python tools/ui_icon_atlas/build_editor_icon_atlas.py --check`，确保 atlas、generated headers、
+  provenance 都与 manifest 同步。
 - `docs/engineering/ui-vendor-matrix.md` 中 Raster icon atlas 相关说明
 - UI Lab 的 Icon Gallery 验收截图或手动记录
 - 相关 unit / smoke test
+
+### Runtime atlas pipeline contract
+
+长期形态固定为：
+
+```text
+EditorIconRole
+  -> generated icon role header
+  -> generated icon manifest header
+  -> UiIconRegistry::ApplyAtlas(textureId, manifest)
+  -> Icon(role) returns textureId + UV
+```
+
+外部语义 API 只暴露 `EditorIconRole`，不暴露 atlas cell 顺序。`4x3`、`8x8`、紧凑 packing
+或未来多 atlas 都属于内部资源布局变化；调用方仍写 `iconRegistry.Icon(EditorIconRole::Save)`。
+
+当前 manifest 使用现有 `duct_editor_icons.png` 的 12 个 `sourceRect` 作为 bootstrap source，目的是
+在真实小 icon 交付前让 generator 和 runtime contract 先闭合。正式替换时应把每个 entry 改为独立
+小 icon source PNG，而不是继续手工维护整张 atlas。
 
 若只是新增离线 source 图，不进入 runtime atlas，可以只更新资产目录和本文引用，不需要更新
 vendor matrix。

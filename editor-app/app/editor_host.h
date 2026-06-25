@@ -40,6 +40,7 @@ struct EditorFrameDesc {
     app::ScenePreviewRenderPath* scenePreview = nullptr;
     imgui_theme::IEditorFontResolver* fontResolver = nullptr;
     ui_runtime::UiIconAtlasDesc iconAtlas{};
+    ui_runtime::UiIconManifestDesc iconManifest{};
     /// Per-frame platform input snapshot (game-loop owned). When non-null and the
     /// viewport is hovered, drives the RMB fly camera via ViewportNavigationTool.
     const platform::Input* input = nullptr;

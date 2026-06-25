@@ -3,6 +3,7 @@ find_package(imgui CONFIG REQUIRED)
 add_library(duct_ui_runtime STATIC
     builtin_imgui_font_resolver.h
     builtin_imgui_font_resolver.cpp
+    generated/editor_icon_manifest.generated.h
     ui_draw_context.h
     ui_icon_registry.h
     ui_icon_registry.cpp
@@ -28,6 +29,7 @@ duct_target_precompiled_headers(duct_ui_runtime)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     builtin_imgui_font_resolver.h
     builtin_imgui_font_resolver.cpp
+    generated/editor_icon_manifest.generated.h
     ui_draw_context.h
     ui_icon_registry.h
     ui_icon_registry.cpp

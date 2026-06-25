@@ -40,14 +40,20 @@ standards:
 
 ## 当前 v0
 
-- `EditorUiRuntime::Initialize(desc)` 校验 font resolver、dpi、icon atlas descriptor，解析并应用
-  `DuctIndustrialGraphite` 主题，初始化 theme store 和 icon registry。
+- `EditorUiRuntime::Initialize(desc)` 校验 font resolver、dpi、icon atlas descriptor 与 generated
+  icon manifest，解析并应用 `DuctIndustrialGraphite` 主题，初始化 theme store 和 icon registry。
 - `BuiltInImGuiFontResolver` 从 editor-app 迁入 engine UI runtime，仍只接受
   `ImGuiDefault/Regular`，缺当前 context 或空 font atlas 时返回 `Err`。
-- `UiIconRegistry::ApplyAtlas(UiIconAtlasDesc)` 要求非零 packed texture id 与 4x3 可整除 atlas
-  pixel size；`EditorIconRole` ordinal 顺序是 raster atlas 的 row-major cell 顺序，代码用
-  `static_assert(4 * 3 == kEditorIconRoleCount)` 锁定这条资产 ABI；`Icon(EditorIconRole)`
-  返回 neutral packed texture id、UV rect、cell pixel size。role 越界或未初始化返回 `Err`。
+- `EditorIconRole` 与 runtime atlas mapping 由
+  `tools/ui_icon_atlas/build_editor_icon_atlas.py` 从
+  `resources/source/ui/icons/editor_icons.manifest.json` 生成：
+  `engine/ui/imgui_theme/generated/editor_icon_roles.generated.h` 定义语义角色，
+  `engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h` 定义 atlas virtual path 与
+  role→atlas rect manifest。
+- `UiIconRegistry::ApplyAtlas(UiIconAtlasDesc, UiIconManifestDesc)` 不再推断固定 grid；它只接受
+  后端已上传/register 的 texture id 和 generated manifest。manifest 缺失、role 数量不匹配、重复
+  role、越界 role、atlas index 越界、rect 越界、未覆盖全部 role 均返回 `Err`。`Icon(EditorIconRole)`
+  返回 neutral packed texture id、UV rect、pixel size。role 越界或未初始化返回 `Err`。
 - `CreateDrawContext()` 返回 frame 可借用的 theme/icon service 指针；runtime 未初始化时返回
   `Err`，调用方不得从未初始化 runtime 借出裸指针。
 
@@ -56,7 +62,10 @@ standards:
 - **runtime 只接管 owner，不接管 backend**：ImGui context 和 GPU 渲染生命周期仍属于
   `duct_imgui_backend`。runtime 在 context 已创建、font atlas 可解析、icon atlas 已由 backend
   upload/register 后初始化。
-- **不提供 icon fallback**：缺 atlas、缺 role、越界 role、零 texture id 都显式 `Err`。
+- **icon 语义 API 稳定，资源布局可变**：调用方只依赖 `EditorIconRole`；atlas 尺寸、packing
+  方式、role→rect 映射由 generated manifest 隔离。当前 checked-in atlas 仍是 12 个 role 的
+  bootstrap 资源，但 runtime 不再把 4x3 grid 或 enum ordinal 顺序当作 ABI。
+- **不提供 icon fallback**：缺 atlas、缺 manifest、缺 role、越界 role、零 texture id 都显式 `Err`。
   产品面不能用文字、空白、默认图标或 fake success 代替 raster atlas。
 - **draw context 是 borrowed view**：它不延长 runtime 生命周期，不缓存 app/engine services，
   只把主题和 icon registry 暴露给 gallery/widget 绘制。

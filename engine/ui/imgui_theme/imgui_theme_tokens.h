@@ -15,6 +15,7 @@
 // (MakeDuctIndustrialGraphiteSource) is just a function that fills the table.
 
 #include "engine/core/math/vec4.h"
+#include "engine/ui/imgui_theme/generated/editor_icon_roles.generated.h"
 
 #include <array>
 #include <string>
@@ -87,23 +88,6 @@ enum class EditorFontRole {
     Small,
 };
 constexpr std::size_t kEditorFontRoleCount = static_cast<std::size_t>(EditorFontRole::Small) + 1;
-
-enum class EditorIconRole {
-    DuctLogo,
-    NewFile,
-    OpenFolder,
-    History,
-    SearchFolder,
-    ImportFolder,
-    Tiles,
-    AssetCubes,
-    DocumentList,
-    Settings,
-    Pin,
-    DuplicateFile,
-};
-constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::DuplicateFile) + 1;
 
 // ---- Source-layer font spec (serializable, no ImFont*) ----
 

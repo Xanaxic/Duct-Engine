@@ -383,6 +383,7 @@ struct EditorHost::Impl {
             .themeId = desc.themeId,
             .fontResolver = frame.fontResolver,
             .iconAtlas = frame.iconAtlas,
+            .iconManifest = frame.iconManifest,
             .dpiScale = dpiScale,
         };
         auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
