@@ -7,6 +7,7 @@
 //     (the high-DPI / window-logical coordinate conversion required by the spec)
 
 #include "engine/ui/imgui_backend/imgui_context.h"
+#include "engine/ui/imgui_backend/imgui_platform_cursor_detail.h"
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
 
 #include "engine/platform/event.h"
@@ -16,10 +17,13 @@
 
 #include <gtest/gtest.h>
 
+#include <iterator>
+
 namespace {
 
 using duct::imgui_backend::ImGuiContextOwner;
 using duct::imgui_backend::ImGuiPlatformInput;
+using duct::imgui_backend::detail::BuildCursorRequest;
 
 duct::platform::Event MakeMouseMove(float x, float y) {
     duct::platform::Event e;
@@ -137,21 +141,42 @@ TEST(ImGuiPlatformInput, ShutdownClearsOwnedMouseCursorSupportFlag) {
     owner.Destroy();
 }
 
-TEST(ImGuiPlatformInput, CursorRequestMapsResizeEw) {
-    auto result = ImGuiPlatformInput::BuildCursorRequest(
-        ImGuiMouseCursor_ResizeEW, /*mouseDrawCursor=*/false, /*noMouseCursorChange=*/false);
-    ASSERT_TRUE(result.IsOk());
+TEST(ImGuiPlatformInput, CursorRequestMapsAllSupportedImGuiCursors) {
+    struct CursorMappingCase {
+        ImGuiMouseCursor imgui;
+        duct::platform::CursorShape platform;
+    };
+    constexpr CursorMappingCase kCases[] = {
+        {ImGuiMouseCursor_Arrow, duct::platform::CursorShape::Arrow},
+        {ImGuiMouseCursor_TextInput, duct::platform::CursorShape::TextInput},
+        {ImGuiMouseCursor_ResizeAll, duct::platform::CursorShape::ResizeAll},
+        {ImGuiMouseCursor_ResizeNS, duct::platform::CursorShape::ResizeNS},
+        {ImGuiMouseCursor_ResizeEW, duct::platform::CursorShape::ResizeEW},
+        {ImGuiMouseCursor_ResizeNESW, duct::platform::CursorShape::ResizeNESW},
+        {ImGuiMouseCursor_ResizeNWSE, duct::platform::CursorShape::ResizeNWSE},
+        {ImGuiMouseCursor_Hand, duct::platform::CursorShape::Hand},
+        {ImGuiMouseCursor_Wait, duct::platform::CursorShape::Wait},
+        {ImGuiMouseCursor_Progress, duct::platform::CursorShape::Progress},
+        {ImGuiMouseCursor_NotAllowed, duct::platform::CursorShape::NotAllowed},
+    };
+    static_assert(std::size(kCases) == static_cast<std::size_t>(ImGuiMouseCursor_COUNT));
 
-    const auto request = result.Unwrap();
-    ASSERT_TRUE(request.has_value());
-    EXPECT_TRUE(request->visible);
-    ASSERT_TRUE(request->shape.has_value());
-    EXPECT_EQ(*request->shape, duct::platform::CursorShape::ResizeEW);
+    for (const CursorMappingCase& testCase : kCases) {
+        auto result = BuildCursorRequest(testCase.imgui, /*mouseDrawCursor=*/false,
+                                         /*noMouseCursorChange=*/false);
+        ASSERT_TRUE(result.IsOk()) << static_cast<int>(testCase.imgui);
+
+        const auto request = result.Unwrap();
+        ASSERT_TRUE(request.has_value()) << static_cast<int>(testCase.imgui);
+        EXPECT_TRUE(request->visible) << static_cast<int>(testCase.imgui);
+        ASSERT_TRUE(request->shape.has_value()) << static_cast<int>(testCase.imgui);
+        EXPECT_EQ(*request->shape, testCase.platform) << static_cast<int>(testCase.imgui);
+    }
 }
 
 TEST(ImGuiPlatformInput, CursorRequestHidesWhenImGuiDrawsCursor) {
-    auto result = ImGuiPlatformInput::BuildCursorRequest(
-        ImGuiMouseCursor_Arrow, /*mouseDrawCursor=*/true, /*noMouseCursorChange=*/false);
+    auto result = BuildCursorRequest(ImGuiMouseCursor_Arrow, /*mouseDrawCursor=*/true,
+                                     /*noMouseCursorChange=*/false);
     ASSERT_TRUE(result.IsOk());
 
     const auto request = result.Unwrap();
@@ -161,8 +186,8 @@ TEST(ImGuiPlatformInput, CursorRequestHidesWhenImGuiDrawsCursor) {
 }
 
 TEST(ImGuiPlatformInput, CursorRequestHidesWhenCursorIsNone) {
-    auto result = ImGuiPlatformInput::BuildCursorRequest(
-        ImGuiMouseCursor_None, /*mouseDrawCursor=*/false, /*noMouseCursorChange=*/false);
+    auto result = BuildCursorRequest(ImGuiMouseCursor_None, /*mouseDrawCursor=*/false,
+                                     /*noMouseCursorChange=*/false);
     ASSERT_TRUE(result.IsOk());
 
     const auto request = result.Unwrap();
@@ -172,17 +197,16 @@ TEST(ImGuiPlatformInput, CursorRequestHidesWhenCursorIsNone) {
 }
 
 TEST(ImGuiPlatformInput, CursorRequestDisabledByConfigProducesNoRequest) {
-    auto result = ImGuiPlatformInput::BuildCursorRequest(
-        ImGuiMouseCursor_Hand, /*mouseDrawCursor=*/false, /*noMouseCursorChange=*/true);
+    auto result = BuildCursorRequest(ImGuiMouseCursor_Hand, /*mouseDrawCursor=*/false,
+                                     /*noMouseCursorChange=*/true);
     ASSERT_TRUE(result.IsOk());
 
     EXPECT_FALSE(result.Unwrap().has_value());
 }
 
 TEST(ImGuiPlatformInput, CursorRequestRejectsUnknownCursor) {
-    auto result = ImGuiPlatformInput::BuildCursorRequest(
-        static_cast<ImGuiMouseCursor>(ImGuiMouseCursor_COUNT),
-        /*mouseDrawCursor=*/false, /*noMouseCursorChange=*/false);
+    auto result = BuildCursorRequest(static_cast<ImGuiMouseCursor>(ImGuiMouseCursor_COUNT),
+                                     /*mouseDrawCursor=*/false, /*noMouseCursorChange=*/false);
 
     EXPECT_TRUE(result.IsErr());
 }

@@ -61,6 +61,8 @@ standards:
   `ImGuiMouseCursor_None` 会隐藏 OS cursor。当前 ImGui cursor closure 映射为
   `Arrow/TextInput/ResizeAll/ResizeNS/ResizeEW/ResizeNESW/ResizeNWSE/Hand/Wait/Progress/NotAllowed`；
   `platform::CursorShape::Crosshair` 是平台能力，不属于 ImGui 映射闭包。
+  Cursor request 构造逻辑仅保留在 backend internal detail seam 供单元测试覆盖；产品入口只通过
+  `ImGuiPlatformInput::UpdateMouseCursor(platform::Window&)`。
 - GPU smoke gate：`duct_test_imgui_backend_gpu` 在 `DUCT_ENABLE_GPU_TESTS` 下创建真实 Vulkan
   window/device/swapchain，初始化 `ImGuiBackend`，注册并更新一个额外 UI texture，然后在
   swapchain render pass 中执行 `ImGuiBackend::Render()`。该测试只钉住不崩溃和 Result-Ok 的

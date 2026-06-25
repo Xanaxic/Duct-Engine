@@ -7,6 +7,8 @@
 
 #include <imgui.h>
 
+#include <string>
+
 namespace duct::imgui_backend {
 
 namespace {
@@ -25,10 +27,12 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackendDesc.device is null");
     }
     if (desc.framesInFlight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackendDesc.framesInFlight must be >= 1");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ImGuiBackendDesc.framesInFlight must be >= 1");
     }
     if (desc.colorFormat == rhi::Format::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiBackendDesc.colorFormat is Undefined");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ImGuiBackendDesc.colorFormat is Undefined");
     }
 
     // 1. Context (must exist before any ImGui:: calls).
@@ -156,6 +160,11 @@ auto ImGuiBackend::EndFrame(platform::Window& window) -> Result<void> {
     // Reconcile IME after the frame so io.WantTextInput reflects this frame's widgets.
     auto imeResult = input_.UpdateImeState(window);
     if (cursorResult.IsErr()) {
+        if (imeResult.IsErr()) {
+            const std::string imeMessage{imeResult.GetMessage()};
+            DUCT_LOG_WARN(kLogCategory, "ImGuiBackend::EndFrame also failed to update IME: %s",
+                          imeMessage.c_str());
+        }
         return cursorResult;
     }
     return imeResult;

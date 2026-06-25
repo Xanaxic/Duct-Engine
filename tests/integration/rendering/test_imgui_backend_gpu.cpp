@@ -88,6 +88,24 @@ struct UploadedTextureOwner {
     UploadedTexture uploaded{};
 };
 
+struct ActiveFrameGuard {
+    explicit ActiveFrameGuard(duct::rhi::RHIDevice& owner) : device(&owner) {}
+
+    ~ActiveFrameGuard() {
+        if (active && device != nullptr) {
+            device->AbortFrame();
+        }
+    }
+
+    ActiveFrameGuard(const ActiveFrameGuard&) = delete;
+    auto operator=(const ActiveFrameGuard&) -> ActiveFrameGuard& = delete;
+
+    void Disarm() noexcept { active = false; }
+
+    duct::rhi::RHIDevice* device = nullptr;
+    bool active = true;
+};
+
 auto CreateUploadedTexture(duct::rhi::RHIDevice& device, duct::gpu::GPUResourceBridge& bridge,
                            const char* debugName, std::span<const std::byte> pixels)
     -> duct::Result<UploadedTexture> {
@@ -182,14 +200,15 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
         PrintResultError("BeginFrame probe", probeBegin);
         GTEST_SKIP() << "BeginFrame failed during frame-context probe.";
     }
+    ActiveFrameGuard probeFrame{device};
     auto probeFrameContext = device.GetFrameResourceContext();
     if (probeFrameContext.IsErr()) {
-        device.AbortFrame();
         PrintResultError("GetFrameResourceContext probe", probeFrameContext);
         FAIL() << "GetFrameResourceContext failed during probe.";
     }
     const std::uint32_t framesInFlight = probeFrameContext.Unwrap().framesInFlight;
     device.AbortFrame();
+    probeFrame.Disarm();
     ASSERT_GT(framesInFlight, 0u);
 
     UploadedTextureOwner textureA{device};
@@ -240,15 +259,14 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
         PrintResultError("BeginFrame", beginFrame);
         GTEST_SKIP() << "BeginFrame failed; window may be minimized.";
     }
+    ActiveFrameGuard activeFrame{device};
 
     auto frameContext = device.GetFrameResourceContext();
     if (frameContext.IsErr()) {
-        device.AbortFrame();
         PrintResultError("GetFrameResourceContext", frameContext);
         FAIL() << "GetFrameResourceContext failed.";
     }
     if (frameContext.Unwrap().framesInFlight != framesInFlight) {
-        device.AbortFrame();
         FAIL() << "Frame resource context changed framesInFlight.";
     }
     const std::uint32_t frameSlot = frameContext.Unwrap().frameSlot;
@@ -256,14 +274,12 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
     auto updateTexture = backend.UpdateTexture(uiTexture, textureB.uploaded.texture,
                                                textureB.uploaded.sampler, frameSlot);
     if (updateTexture.IsErr()) {
-        device.AbortFrame();
         PrintResultError("ImGuiBackend::UpdateTexture", updateTexture);
         FAIL() << "ImGui texture update failed.";
     }
 
     auto imguiBegin = backend.BeginFrame(window, 1.0F / 60.0F);
     if (imguiBegin.IsErr()) {
-        device.AbortFrame();
         PrintResultError("ImGuiBackend::BeginFrame", imguiBegin);
         FAIL() << "ImGui backend BeginFrame failed.";
     }
@@ -278,21 +294,18 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
 
     auto imguiEnd = backend.EndFrame(window);
     if (imguiEnd.IsErr()) {
-        device.AbortFrame();
         PrintResultError("ImGuiBackend::EndFrame", imguiEnd);
         FAIL() << "ImGui backend EndFrame failed.";
     }
 
     auto cmdListResult = device.BeginCommandList();
     if (cmdListResult.IsErr()) {
-        device.AbortFrame();
         PrintResultError("BeginCommandList", cmdListResult);
         FAIL() << "BeginCommandList failed.";
     }
     auto* cmdList = cmdListResult.Unwrap();
     auto commandBegin = cmdList->Begin();
     if (commandBegin.IsErr()) {
-        device.AbortFrame();
         PrintResultError("RHICommandList::Begin", commandBegin);
         FAIL() << "Command list begin failed.";
     }
@@ -320,25 +333,21 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
             return renderEnd;
         });
     if (passResult.IsErr()) {
-        device.AbortFrame();
         PrintResultError("FrameGraph::BeginPass", passResult);
         FAIL() << "FrameGraph BeginPass failed.";
     }
     auto compile = graph.Compile();
     if (compile.IsErr()) {
-        device.AbortFrame();
         PrintResultError("FrameGraph::Compile", compile);
         FAIL() << "FrameGraph compile failed.";
     }
     auto execute = graph.Execute(device, *cmdList);
     if (execute.IsErr()) {
-        device.AbortFrame();
         PrintResultError("FrameGraph::Execute", execute);
         FAIL() << "FrameGraph execute failed.";
     }
     auto commandEnd = cmdList->End();
     if (commandEnd.IsErr()) {
-        device.AbortFrame();
         PrintResultError("RHICommandList::End", commandEnd);
         FAIL() << "Command list end failed.";
     }
@@ -347,6 +356,7 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
         PrintResultError("SubmitAndPresent", submit);
         FAIL() << "SubmitAndPresent failed.";
     }
+    activeFrame.Disarm();
 
     device.WaitIdle();
 

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/platform/window.h"
+#include "imgui_platform_cursor_detail.h"
 
 #include <imgui.h>
 
@@ -375,8 +376,7 @@ auto ImGuiPlatformInput::NewFrame(platform::Window& window, float deltaSeconds) 
 
     auto logicalResult = window.GetLogicalSize();
     if (logicalResult.IsErr()) {
-        return Result<void>::Err(logicalResult.GetError(),
-                                 std::string(logicalResult.GetMessage()));
+        return Result<void>::Err(logicalResult.GetError(), std::string(logicalResult.GetMessage()));
     }
     auto framebufferResult = window.GetFramebufferSize();
     if (framebufferResult.IsErr()) {
@@ -464,9 +464,8 @@ auto ImGuiPlatformInput::UpdateImeState(platform::Window& window) -> Result<void
     return window.SetTextInputArea(area, /*cursorPos=*/0);
 }
 
-auto ImGuiPlatformInput::BuildCursorRequest(int imguiMouseCursor, bool mouseDrawCursor,
-                                            bool noMouseCursorChange)
-    -> Result<OptionalPlatformCursorRequest> {
+auto detail::BuildCursorRequest(int imguiMouseCursor, bool mouseDrawCursor,
+                                bool noMouseCursorChange) -> Result<OptionalPlatformCursorRequest> {
     if (noMouseCursorChange) {
         return Result<OptionalPlatformCursorRequest>::Ok(std::nullopt);
     }
@@ -497,13 +496,13 @@ auto ImGuiPlatformInput::UpdateMouseCursor(platform::Window& window) -> Result<v
 
     ImGuiIO& io = ImGui::GetIO();
     const bool noMouseCursorChange = (io.ConfigFlags & ImGuiConfigFlags_NoMouseCursorChange) != 0;
-    auto requestResult =
-        BuildCursorRequest(ImGui::GetMouseCursor(), io.MouseDrawCursor, noMouseCursorChange);
+    auto requestResult = detail::BuildCursorRequest(ImGui::GetMouseCursor(), io.MouseDrawCursor,
+                                                    noMouseCursorChange);
     if (requestResult.IsErr()) {
         return Result<void>::Err(requestResult.GetError(), std::string(requestResult.GetMessage()));
     }
 
-    const OptionalPlatformCursorRequest request = requestResult.Unwrap();
+    const detail::OptionalPlatformCursorRequest request = requestResult.Unwrap();
     if (!request.has_value()) {
         return Result<void>::Ok();
     }

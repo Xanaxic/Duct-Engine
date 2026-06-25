@@ -66,16 +66,19 @@ class Window {
     // Set the IME candidate-window hint area (in SDL window/logical coordinates).
     // cursorPos is the text cursor position within the rect (also logical).
     // SDL_SetTextInputArea failure is returned as Err.
-    [[nodiscard]] auto SetTextInputArea(const TextInputRect& rect,
-                                        std::int32_t cursorPos) -> Result<void>;
+    [[nodiscard]] auto SetTextInputArea(const TextInputRect& rect, std::int32_t cursorPos)
+        -> Result<void>;
 
     // ── OS cursor ────────────────────────────────────────────────────────────
 
-    // Set the OS cursor shape for this window. The platform backend owns and
-    // caches native cursor objects; SDL failures are returned as Err.
+    // Set the OS cursor shape through this window. Current v0 editor/runtime
+    // paths drive SDL's process-current OS cursor from the active/main window.
+    // The platform backend owns and caches native cursor objects; SDL failures
+    // are returned as Err.
     [[nodiscard]] auto SetCursorShape(CursorShape shape) -> Result<void>;
 
-    // Show or hide the OS cursor. SDL failures are returned as Err.
+    // Show or hide SDL's process-current OS cursor through this window. SDL
+    // failures are returned as Err.
     [[nodiscard]] auto SetCursorVisible(bool visible) -> Result<void>;
 
     // ── Display / content scale ──────────────────────────────────────────────

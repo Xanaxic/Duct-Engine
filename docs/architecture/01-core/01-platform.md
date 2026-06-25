@@ -934,6 +934,8 @@ enum class CursorShape : uint8_t {
 Result<void> SetCursorShape(CursorShape shape);  // 设置 OS cursor 形状
 Result<void> SetCursorVisible(bool visible);     // 显示 / 隐藏 OS cursor
 // SDL cursor object 由 Window 后端懒创建并缓存，Window 销毁时 RAII 清理。
+// 当前 v0 editor/runtime 路径通过 active/main Window 驱动 SDL 当前 OS cursor 状态；
+// 同进程内按 SDL current cursor 语义生效。多窗口/viewport 分离后需升级为显式 cursor controller。
 // SDL 创建/设置/显示隐藏失败 → Err；未初始化 Window → Err；不静默 fallback。
 
 // ── Window 显示缩放查询（window.h）──────────────────────────────────
