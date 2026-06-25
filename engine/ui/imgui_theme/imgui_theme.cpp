@@ -1,5 +1,6 @@
 #include "engine/ui/imgui_theme/imgui_theme.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 
 #include <imgui.h>
@@ -24,6 +25,18 @@ namespace {
 
 [[nodiscard]] auto IsSpacingRoleValid(EditorSpacingRole role) noexcept -> bool {
     return static_cast<std::size_t>(role) < kEditorSpacingRoleCount;
+}
+
+[[nodiscard]] auto UncheckedColor(const EditorThemeRuntimeTokens& tokens, EditorColorRole role)
+    -> duct::math::float4 {
+    DUCT_ASSERT(IsColorRoleValid(role), "UncheckedColor requires a valid editor color role");
+    return tokens.colors[static_cast<std::size_t>(role)];
+}
+
+[[nodiscard]] auto UncheckedSpacing(const EditorThemeRuntimeTokens& tokens, EditorSpacingRole role)
+    -> float {
+    DUCT_ASSERT(IsSpacingRoleValid(role), "UncheckedSpacing requires a valid editor spacing role");
+    return tokens.spacing[static_cast<std::size_t>(role)];
 }
 
 [[nodiscard]] auto Srgb8ToLinear(std::uint8_t channel) -> float {
@@ -193,7 +206,7 @@ auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<vo
     // are read by grid/gizmo via the store accessors, not via ImGuiStyle.
     using R = EditorColorRole;
     const auto set = [&](ImGuiCol slot, R role) {
-        style.Colors[slot] = ToImGuiColor(Color(tokens, role));
+        style.Colors[slot] = ToImGuiColor(UncheckedColor(tokens, role));
     };
 
     set(ImGuiCol_WindowBg, R::WindowBg);
@@ -270,40 +283,23 @@ auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<vo
     style.DisabledAlpha = tokens.disabledAlpha;
 
     // Spacing.
-    style.WindowPadding = ImVec2{Spacing(tokens, EditorSpacingRole::PanelPadding),
-                                 Spacing(tokens, EditorSpacingRole::PanelPadding)};
-    style.FramePadding = ImVec2{Spacing(tokens, EditorSpacingRole::PanelPadding) * 0.5F,
-                                Spacing(tokens, EditorSpacingRole::PanelPadding) * 0.5F};
-    style.ItemSpacing = ImVec2{Spacing(tokens, EditorSpacingRole::ItemSpacing),
-                               Spacing(tokens, EditorSpacingRole::ItemSpacing)};
-    style.ItemInnerSpacing = ImVec2{Spacing(tokens, EditorSpacingRole::ItemSpacing) * 0.5F,
-                                    Spacing(tokens, EditorSpacingRole::ItemSpacing) * 0.5F};
-    style.IndentSpacing = Spacing(tokens, EditorSpacingRole::ItemSpacing) * 2.0F;
-    style.ScrollbarSize = Spacing(tokens, EditorSpacingRole::InspectorRowHeight);
+    style.WindowPadding = ImVec2{UncheckedSpacing(tokens, EditorSpacingRole::PanelPadding),
+                                 UncheckedSpacing(tokens, EditorSpacingRole::PanelPadding)};
+    style.FramePadding = ImVec2{UncheckedSpacing(tokens, EditorSpacingRole::PanelPadding) * 0.5F,
+                                UncheckedSpacing(tokens, EditorSpacingRole::PanelPadding) * 0.5F};
+    style.ItemSpacing = ImVec2{UncheckedSpacing(tokens, EditorSpacingRole::ItemSpacing),
+                               UncheckedSpacing(tokens, EditorSpacingRole::ItemSpacing)};
+    style.ItemInnerSpacing =
+        ImVec2{UncheckedSpacing(tokens, EditorSpacingRole::ItemSpacing) * 0.5F,
+               UncheckedSpacing(tokens, EditorSpacingRole::ItemSpacing) * 0.5F};
+    style.IndentSpacing = UncheckedSpacing(tokens, EditorSpacingRole::ItemSpacing) * 2.0F;
+    style.ScrollbarSize = UncheckedSpacing(tokens, EditorSpacingRole::InspectorRowHeight);
     // GrabMinSize is a hard floor so the scrollbar grab stays grabbable even
     // at tiny content ratios; not theme-driven (it is a usability minimum, not
     // a visual token).
     style.GrabMinSize = 8.0F;
 
     return Result<void>::Ok();
-}
-
-// ---- Pure accessors ----
-
-auto Color(const EditorThemeRuntimeTokens& tokens, EditorColorRole role) -> duct::math::float4 {
-    const auto idx = static_cast<std::size_t>(role);
-    if (idx >= tokens.colors.size()) {
-        return duct::math::float4{0.0F, 0.0F, 0.0F, 0.0F};
-    }
-    return tokens.colors[idx];
-}
-
-auto Spacing(const EditorThemeRuntimeTokens& tokens, EditorSpacingRole role) -> float {
-    const auto idx = static_cast<std::size_t>(role);
-    if (idx >= tokens.spacing.size()) {
-        return 0.0F;
-    }
-    return tokens.spacing[idx];
 }
 
 // ---- Store ----
@@ -331,7 +327,7 @@ auto TryColor(const EditorThemeRuntimeStore& store, EditorColorRole role)
         return Result<duct::math::float4>::Err(ErrorCode::InvalidData,
                                                "TryColor: color role is out of range");
     }
-    return Result<duct::math::float4>::Ok(Color(*current, role));
+    return Result<duct::math::float4>::Ok(UncheckedColor(*current, role));
 }
 
 auto TrySpacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role) -> Result<float> {
@@ -344,7 +340,7 @@ auto TrySpacing(const EditorThemeRuntimeStore& store, EditorSpacingRole role) ->
         return Result<float>::Err(ErrorCode::InvalidData,
                                   "TrySpacing: spacing role is out of range");
     }
-    return Result<float>::Ok(Spacing(*current, role));
+    return Result<float>::Ok(UncheckedSpacing(*current, role));
 }
 
 } // namespace duct::imgui_theme

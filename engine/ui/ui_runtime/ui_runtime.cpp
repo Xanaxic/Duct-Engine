@@ -71,11 +71,15 @@ auto EditorUiRuntime::IconRegistry() const noexcept -> const UiIconRegistry& {
     return iconRegistry_;
 }
 
-auto EditorUiRuntime::CreateDrawContext() const noexcept -> UiDrawContext {
-    return UiDrawContext{
+auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
+    if (!initialized_) {
+        return Result<UiDrawContext>::Err(
+            ErrorCode::InvalidData, "EditorUiRuntime draw context requested before initialization");
+    }
+    return Result<UiDrawContext>::Ok(UiDrawContext{
         .theme = &themeStore_,
         .icons = &iconRegistry_,
-    };
+    });
 }
 
 } // namespace duct::ui_runtime

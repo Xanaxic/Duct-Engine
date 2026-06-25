@@ -45,9 +45,11 @@ standards:
 - `BuiltInImGuiFontResolver` 从 editor-app 迁入 engine UI runtime，仍只接受
   `ImGuiDefault/Regular`，缺当前 context 或空 font atlas 时返回 `Err`。
 - `UiIconRegistry::ApplyAtlas(UiIconAtlasDesc)` 要求非零 packed texture id 与 4x3 可整除 atlas
-  pixel size；`Icon(EditorIconRole)` 返回 neutral packed texture id、UV rect、cell pixel size。
-  role 越界或未初始化返回 `Err`。
-- `CreateDrawContext()` 返回 frame 可借用的 theme/icon service 指针。
+  pixel size；`EditorIconRole` ordinal 顺序是 raster atlas 的 row-major cell 顺序，代码用
+  `static_assert(4 * 3 == kEditorIconRoleCount)` 锁定这条资产 ABI；`Icon(EditorIconRole)`
+  返回 neutral packed texture id、UV rect、cell pixel size。role 越界或未初始化返回 `Err`。
+- `CreateDrawContext()` 返回 frame 可借用的 theme/icon service 指针；runtime 未初始化时返回
+  `Err`，调用方不得从未初始化 runtime 借出裸指针。
 
 ## 设计决策
 

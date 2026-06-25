@@ -53,63 +53,68 @@ namespace {
     return Result<float>::Ok(padding.Unwrap());
 }
 
-[[nodiscard]] auto ToolbarToolFromName(std::string_view name)
-    -> Result<editor_widgets::DuctToolbarTool> {
-    using Tool = editor_widgets::DuctToolbarTool;
+constexpr editor_widgets::DuctToolbarItemId kToolbarSelect{.value = 1U};
+constexpr editor_widgets::DuctToolbarItemId kToolbarTranslate{.value = 2U};
+constexpr editor_widgets::DuctToolbarItemId kToolbarRotate{.value = 3U};
+constexpr editor_widgets::DuctToolbarItemId kToolbarScale{.value = 4U};
+
+[[nodiscard]] auto ToolbarItemFromToolName(std::string_view name)
+    -> Result<editor_widgets::DuctToolbarItemId> {
     if (name == "select") {
-        return Result<Tool>::Ok(Tool::Select);
+        return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarSelect);
     }
     if (name == "translate") {
-        return Result<Tool>::Ok(Tool::Translate);
+        return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarTranslate);
     }
     if (name == "rotate") {
-        return Result<Tool>::Ok(Tool::Rotate);
+        return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarRotate);
     }
     if (name == "scale") {
-        return Result<Tool>::Ok(Tool::Scale);
+        return Result<editor_widgets::DuctToolbarItemId>::Ok(kToolbarScale);
     }
-    return Result<Tool>::Err(ErrorCode::InvalidData,
-                             "EditorShell: active tool name is not toolbar-addressable");
+    return Result<editor_widgets::DuctToolbarItemId>::Err(
+        ErrorCode::InvalidData, "EditorShell: active tool name is not toolbar-addressable");
 }
 
-[[nodiscard]] auto CommandNameForToolbarTool(editor_widgets::DuctToolbarTool tool)
+[[nodiscard]] auto CommandNameForToolbarItem(editor_widgets::DuctToolbarItemId itemId)
     -> std::string_view {
-    using Tool = editor_widgets::DuctToolbarTool;
-    switch (tool) {
-    case Tool::Select:
+    if (itemId == kToolbarSelect) {
         return "duct.command.tool.select";
-    case Tool::Translate:
+    }
+    if (itemId == kToolbarTranslate) {
         return "duct.command.tool.translate";
-    case Tool::Rotate:
+    }
+    if (itemId == kToolbarRotate) {
         return "duct.command.tool.rotate";
-    case Tool::Scale:
+    }
+    if (itemId == kToolbarScale) {
         return "duct.command.tool.scale";
     }
     return {};
 }
 
 [[nodiscard]] auto DrawEditorToolbar(EditorServices& services) -> Result<void> {
-    auto activeTool = ToolbarToolFromName(services.activeToolName);
-    if (activeTool.IsErr()) {
-        return Result<void>::Err(activeTool.GetError(), std::string(activeTool.GetMessage()));
+    auto activeItemId = ToolbarItemFromToolName(services.activeToolName);
+    if (activeItemId.IsErr()) {
+        return Result<void>::Err(activeItemId.GetError(), std::string(activeItemId.GetMessage()));
     }
 
-    editor_widgets::DuctToolbarState toolbarState{.activeTool = activeTool.Unwrap()};
+    editor_widgets::DuctToolbarState toolbarState{.activeItemId = activeItemId.Unwrap()};
     constexpr std::array<editor_widgets::DuctToolbarItemDesc, 4> kToolbarItems{
         editor_widgets::DuctToolbarItemDesc{
-            .tool = editor_widgets::DuctToolbarTool::Select,
+            .itemId = kToolbarSelect,
             .label = "Select",
         },
         editor_widgets::DuctToolbarItemDesc{
-            .tool = editor_widgets::DuctToolbarTool::Translate,
+            .itemId = kToolbarTranslate,
             .label = "Translate",
         },
         editor_widgets::DuctToolbarItemDesc{
-            .tool = editor_widgets::DuctToolbarTool::Rotate,
+            .itemId = kToolbarRotate,
             .label = "Rotate",
         },
         editor_widgets::DuctToolbarItemDesc{
-            .tool = editor_widgets::DuctToolbarTool::Scale,
+            .itemId = kToolbarScale,
             .label = "Scale",
         },
     };
@@ -127,7 +132,7 @@ namespace {
         return Result<void>::Ok();
     }
 
-    const std::string_view commandName = CommandNameForToolbarTool(toolbarResult.activeTool);
+    const std::string_view commandName = CommandNameForToolbarItem(toolbarResult.activeItemId);
     if (commandName.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorShell toolbar activated an unknown tool");

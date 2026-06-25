@@ -51,8 +51,9 @@ panel/menu/command registry，以及后续编辑器事件总线。
 - `EditorShell`：Workspace chrome + dockspace/layout owner。E7.5 起 shell-owned 产品面重新接入：
   caption/menu row 走 `EditorMenuRegistry`，工具栏走 `duct_editor_widgets::DuctToolbar`，状态 pill
   走 `duct_editor_widgets::DuctStatusPill`。工具状态由 `EditorHost` 注入的 active tool name 派生，
-  点击后通过 `EditorCommandRegistry` 执行既有 tool command，不在 shell 内保存第二套 tool state。
-  shell 自身只创建稳定 dockspace (`duct.editor.main_dockspace`)、应用 built-in layout，并让
+  shell 在产品边界把工具名映射为 toolbar item id；widget 层不定义产品工具枚举。点击后通过
+  `EditorCommandRegistry` 执行既有 tool command，不在 shell 内保存第二套 tool state。shell
+  自身只创建稳定 dockspace (`duct.editor.main_dockspace`)、应用 built-in layout，并让
   `EditorPanelRegistry::DrawAll()` 成为 panel 主路径。缺 ui draw context、theme、command/menu
   服务均返回显式 `Err`，不使用本地颜色/spacing fallback。
 - `EditorLayoutManager`：dock 状态唯一所有者（`io.IniFilename = nullptr`）。Load 按优先级

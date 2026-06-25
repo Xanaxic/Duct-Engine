@@ -44,13 +44,14 @@ borrowed draw context 与 theme color role。
   store、缺 icon registry、缺 raster atlas role、无 live ImGui context 均返回 `Result Err`，
   不做文字、空白或字体 fallback。`DuctIconButton` / `DuctToolButton` 使用 registry 返回的
   packed texture id + UV rect 显式绘制 atlas image，并用 theme text color tint。
-- `DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem`：toolbar primitive API。当前支持
-  Select / Translate / Rotate / Scale 工具状态，selected 状态在 ImGui 绘制路径中通过 theme
-  token 绘制可见 stripe。`ActivateToolbarItem` 是纯状态 helper，disabled item 激活会返回
-  `Result Err` 且不改变 active tool；`DuctToolbar` 统一绘制 item 序列和水平布局，toolbar
-  本身不依赖 Scene、ECS、editor-framework、editor-app、runtime-app 或 labs。E7.3 toolbar 可继续
-  使用 text item；如果调用方请求 icon / icon+text 视觉但 raster atlas 未接线，错误由 button
-  primitive 显式传播，不做 fake icon fallback。
+- `DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem`：generic selectable toolbar primitive
+  API。widget 层只认识非零 `DuctToolbarItemId`，不定义 Select / Translate / Rotate / Scale 等
+  产品工具枚举；产品工具列表由 editor framework/app 调用方转换成 item desc。selected 状态在
+  ImGui 绘制路径中通过 theme token 绘制可见 stripe。`ActivateToolbarItem` 是纯状态 helper，
+  disabled item 激活会返回 `Result Err` 且不改变 active item；缺 item id 或缺 label 均返回
+  `Err`。`DuctToolbar` 统一绘制 item 序列和水平布局，toolbar 本身不依赖 Scene、ECS、
+  editor-framework、editor-app、runtime-app 或 labs。如果调用方请求 icon / icon+text 视觉但
+  raster atlas 未接线，错误由 button primitive 显式传播，不做 fake icon fallback。
 - `DuctStatusPill`：status/chrome primitive API。只读取 `UiDrawContext.theme` 与 theme color/spacing
   roles；缺 theme、空 store、缺 label 或无 live ImGui context 均返回 `Result Err`。产品 shell 用它
   绘制状态栏，不在 `editor-app` 直接硬编码颜色或 placeholder 文本。

@@ -114,6 +114,15 @@ TEST(UiIconRegistry, NegativeSentinelRoleReturnsErr) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
+TEST(EditorUiRuntime, DrawContextBeforeInitializeReturnsErr) {
+    duct::ui_runtime::EditorUiRuntime runtime;
+
+    auto draw = runtime.CreateDrawContext();
+
+    ASSERT_TRUE(draw.IsErr());
+    EXPECT_EQ(draw.GetError(), duct::ErrorCode::InvalidData);
+}
+
 TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     ImGuiContextGuard guard;
     duct::ui_runtime::BuiltInImGuiFontResolver fonts;
@@ -130,6 +139,7 @@ TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     EXPECT_NE(runtime.ThemeStore().Current(), nullptr);
 
     auto draw = runtime.CreateDrawContext();
-    EXPECT_EQ(draw.theme, &runtime.ThemeStore());
-    EXPECT_EQ(draw.icons, &runtime.IconRegistry());
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    EXPECT_EQ(draw.Unwrap().theme, &runtime.ThemeStore());
+    EXPECT_EQ(draw.Unwrap().icons, &runtime.IconRegistry());
 }

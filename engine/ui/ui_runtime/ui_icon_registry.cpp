@@ -11,6 +11,12 @@ namespace {
 constexpr std::uint32_t kAtlasColumns = 4;
 constexpr std::uint32_t kAtlasRows = 3;
 
+// Stable raster atlas ABI: EditorIconRole ordinal order maps directly to
+// row-major cells in the 4x3 atlas PNG. Any role count or atlas layout change
+// must update the asset standard, provenance, and tests in the same batch.
+static_assert(kAtlasColumns * kAtlasRows == imgui_theme::kEditorIconRoleCount,
+              "EditorIconRole count must match the 4x3 raster atlas grid");
+
 } // namespace
 
 auto UiIconRegistry::ApplyAtlas(const UiIconAtlasDesc& atlas) -> Result<void> {

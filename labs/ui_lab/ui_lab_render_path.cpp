@@ -130,6 +130,13 @@ struct UiLabRenderPath::Impl {
                                                                std::string(iconAtlas.GetMessage()));
         }
 
+        auto dpiScale = engine.window->GetDisplayScale();
+        if (dpiScale.IsErr()) {
+            imgui.Shutdown();
+            return Result<void>::Err(dpiScale.GetError(),
+                                     "UiLab dpi scale: " + std::string(dpiScale.GetMessage()));
+        }
+
         ui_runtime::EditorUiRuntimeDesc runtimeDesc{
             .fontResolver = &fontResolver,
             .iconAtlas =
@@ -138,7 +145,7 @@ struct UiLabRenderPath::Impl {
                     .width = iconAtlas.Unwrap().width,
                     .height = iconAtlas.Unwrap().height,
                 },
-            .dpiScale = 1.0F,
+            .dpiScale = dpiScale.Unwrap(),
         };
         auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
         if (runtimeResult.IsErr()) {
@@ -199,15 +206,20 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     ImGuiFrameScope frame{impl_->imgui, *engine.window};
 
     auto drawContext = impl_->uiRuntime.CreateDrawContext();
+    if (drawContext.IsErr()) {
+        return Result<void>::Err(drawContext.GetError(),
+                                 "UiLab draw context: " + std::string(drawContext.GetMessage()));
+    }
+    const ui_runtime::UiDrawContext ui = drawContext.Unwrap();
     const bool layoutResetWasPending = impl_->state.resetWindowLayout;
 
     impl_->state.diagnostics.runtime.clear();
     DrawUiLabControlWindow(impl_->state);
-    DrawIconGalleryWindow(impl_->state, drawContext);
-    DrawButtonGalleryWindow(impl_->state, drawContext);
-    DrawToolbarGalleryWindow(impl_->state, drawContext);
-    DrawThemeGalleryWindow(impl_->state, drawContext);
-    DrawDiagnosticsWindow(impl_->state, drawContext);
+    DrawIconGalleryWindow(impl_->state, ui);
+    DrawButtonGalleryWindow(impl_->state, ui);
+    DrawToolbarGalleryWindow(impl_->state, ui);
+    DrawThemeGalleryWindow(impl_->state, ui);
+    DrawDiagnosticsWindow(impl_->state, ui);
     if (layoutResetWasPending) {
         impl_->state.resetWindowLayout = false;
     }

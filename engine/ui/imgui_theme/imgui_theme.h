@@ -96,12 +96,6 @@ class IEditorFontResolver {
 /// EditorThemeRuntimeStore — store update is a separate explicit step.
 [[nodiscard]] auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<void>;
 
-// ---- Pure token accessors (unit-test / low-level) ----
-
-[[nodiscard]] auto Color(const EditorThemeRuntimeTokens& tokens, EditorColorRole role)
-    -> duct::math::float4;
-[[nodiscard]] auto Spacing(const EditorThemeRuntimeTokens& tokens, EditorSpacingRole role) -> float;
-
 // ---- Theme runtime store ----
 
 /// Owning store for the current runtime tokens. PR 4 EditorHost owns one

@@ -1,5 +1,6 @@
 #include "engine/ui/editor_widgets/duct_toolbar.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/math/vec4.h"
 #include "engine/ui/imgui_theme/imgui_theme.h"
@@ -20,20 +21,24 @@ using duct::imgui_theme::EditorThemeRuntimeTokens;
     return ImGui::ColorConvertFloat4ToU32(ImVec4{c.x, c.y, c.z, c.w});
 }
 
-[[nodiscard]] auto IsKnownTool(DuctToolbarTool tool) noexcept -> bool {
-    switch (tool) {
-    case DuctToolbarTool::Select:
-    case DuctToolbarTool::Translate:
-    case DuctToolbarTool::Rotate:
-    case DuctToolbarTool::Scale:
-        return true;
-    }
-    return false;
+[[nodiscard]] auto ThemeColor(const EditorThemeRuntimeTokens& tokens, EditorColorRole role)
+    -> duct::math::float4 {
+    const std::size_t index = static_cast<std::size_t>(role);
+    DUCT_ASSERT(index < tokens.colors.size(), "DuctToolbar theme color role out of range");
+    return tokens.colors[index];
+}
+
+[[nodiscard]] auto ThemeSpacing(const EditorThemeRuntimeTokens& tokens,
+                                imgui_theme::EditorSpacingRole role) -> float {
+    const std::size_t index = static_cast<std::size_t>(role);
+    DUCT_ASSERT(index < tokens.spacing.size(), "DuctToolbar theme spacing role out of range");
+    return tokens.spacing[index];
 }
 
 [[nodiscard]] auto ValidateItem(const DuctToolbarItemDesc& item) -> Result<void> {
-    if (!IsKnownTool(item.tool)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "DuctToolbar item tool is invalid");
+    if (!IsValid(item.itemId)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DuctToolbar item requires a non-zero item id");
     }
 
     if (item.label == nullptr || item.label[0] == '\0') {
@@ -62,7 +67,7 @@ using duct::imgui_theme::EditorThemeRuntimeTokens;
                                   const DuctToolbarItemDesc& item) noexcept
     -> DuctButtonStateFlags {
     DuctButtonStateFlags flags = DuctButtonStateFlags::None;
-    if (state.activeTool == item.tool) {
+    if (state.activeItemId == item.itemId) {
         flags = flags | DuctButtonStateFlags::Selected;
     }
     if (HasFlag(item.flags, DuctToolbarItemFlags::Disabled)) {
@@ -108,29 +113,14 @@ void DrawSelectedStripe(const EditorThemeRuntimeTokens& tokens) {
     const ImVec2 min = ImGui::GetItemRectMin();
     const ImVec2 max = ImGui::GetItemRectMax();
     const float stripeWidth =
-        imgui_theme::Spacing(tokens, imgui_theme::EditorSpacingRole::ToolbarPadding) * 0.25F;
+        ThemeSpacing(tokens, imgui_theme::EditorSpacingRole::ToolbarPadding) * 0.25F;
     const float clampedWidth = (stripeWidth > 1.0F) ? stripeWidth : 1.0F;
     ImGui::GetWindowDrawList()->AddRectFilled(
         min, ImVec2{min.x + clampedWidth, max.y},
-        ToImGuiColor(imgui_theme::Color(tokens, EditorColorRole::SelectionOutline)),
-        tokens.rounding);
+        ToImGuiColor(ThemeColor(tokens, EditorColorRole::SelectionOutline)), tokens.rounding);
 }
 
 } // namespace
-
-auto ToolbarToolName(DuctToolbarTool tool) noexcept -> const char* {
-    switch (tool) {
-    case DuctToolbarTool::Select:
-        return "Select";
-    case DuctToolbarTool::Translate:
-        return "Translate";
-    case DuctToolbarTool::Rotate:
-        return "Rotate";
-    case DuctToolbarTool::Scale:
-        return "Scale";
-    }
-    return "Unknown";
-}
 
 auto ActivateToolbarItem(DuctToolbarState& state, const DuctToolbarItemDesc& item)
     -> Result<DuctToolbarActivationResult> {
@@ -146,10 +136,10 @@ auto ActivateToolbarItem(DuctToolbarState& state, const DuctToolbarItemDesc& ite
             "DuctToolbar disabled item activation rejected: " + std::string(item.label));
     }
 
-    state.activeTool = item.tool;
+    state.activeItemId = item.itemId;
     return Result<DuctToolbarActivationResult>::Ok(DuctToolbarActivationResult{
         .activated = true,
-        .activeTool = state.activeTool,
+        .activeItemId = state.activeItemId,
     });
 }
 
@@ -167,7 +157,7 @@ auto DuctToolbarItem(const ui_runtime::UiDrawContext& ui, DuctToolbarState& stat
                                                   std::string(tokens.GetMessage()));
     }
 
-    const bool selected = (state.activeTool == item.tool);
+    const bool selected = (state.activeItemId == item.itemId);
     const auto button = DrawButtonForVisual(ui, state, item);
     if (button.IsErr()) {
         return Result<DuctToolbarItemResult>::Err(
@@ -178,7 +168,7 @@ auto DuctToolbarItem(const ui_runtime::UiDrawContext& ui, DuctToolbarState& stat
     DuctToolbarItemResult result{
         .clicked = buttonResult.clicked,
         .activated = false,
-        .activeTool = state.activeTool,
+        .activeItemId = state.activeItemId,
         .interactionState = buttonResult.interactionState,
     };
 
@@ -197,7 +187,7 @@ auto DuctToolbarItem(const ui_runtime::UiDrawContext& ui, DuctToolbarState& stat
     }
 
     result.activated = activation.Unwrap().activated;
-    result.activeTool = activation.Unwrap().activeTool;
+    result.activeItemId = activation.Unwrap().activeItemId;
     return Result<DuctToolbarItemResult>::Ok(result);
 }
 
@@ -210,7 +200,7 @@ auto DuctToolbar(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
 
     DuctToolbarResult toolbarResult{
         .activated = false,
-        .activeTool = state.activeTool,
+        .activeItemId = state.activeItemId,
     };
 
     for (std::size_t i = 0; i < desc.items.size(); ++i) {
@@ -224,7 +214,7 @@ auto DuctToolbar(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
         const DuctToolbarItemResult item = itemResult.Unwrap();
         if (item.activated) {
             toolbarResult.activated = true;
-            toolbarResult.activeTool = item.activeTool;
+            toolbarResult.activeItemId = item.activeItemId;
             toolbarResult.activatedIndex = i;
         }
 
@@ -233,7 +223,7 @@ auto DuctToolbar(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
         }
     }
 
-    toolbarResult.activeTool = state.activeTool;
+    toolbarResult.activeItemId = state.activeItemId;
     return Result<DuctToolbarResult>::Ok(toolbarResult);
 }
 

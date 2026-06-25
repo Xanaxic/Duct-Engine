@@ -13,7 +13,6 @@
 namespace {
 
 using duct::ErrorCode;
-using duct::imgui_theme::Color;
 using duct::imgui_theme::EditorColorRole;
 using duct::imgui_theme::EditorFontBinding;
 using duct::imgui_theme::EditorFontRole;
@@ -28,7 +27,6 @@ using duct::imgui_theme::IEditorFontResolver;
 using duct::imgui_theme::MakeDuctIndustrialGraphiteSource;
 using duct::imgui_theme::MakeThemeSource;
 using duct::imgui_theme::ResolveThemeTokens;
-using duct::imgui_theme::Spacing;
 using duct::imgui_theme::TryColor;
 using duct::imgui_theme::TrySpacing;
 
@@ -242,24 +240,33 @@ TEST(ResolveThemeTokens, InvalidDpiScaleReturnsErr) {
 
 // ---- Pure accessors ----
 
-TEST(ThemeAccessors, ColorReturnsRuntimeTokenValue) {
+TEST(ThemeAccessors, TryColorReturnsRuntimeTokenValue) {
     const auto src = MakeDuctIndustrialGraphiteSource();
     StubFontResolver fonts;
     auto rt = ResolveThemeTokens(src, fonts, 1.0F);
     ASSERT_TRUE(rt.IsOk());
-    const auto& tokens = rt.Unwrap();
-    const auto windowBg = Color(tokens, EditorColorRole::WindowBg);
-    EXPECT_EQ(windowBg.x, src.colors[static_cast<std::size_t>(EditorColorRole::WindowBg)].x);
-    EXPECT_EQ(windowBg.y, src.colors[static_cast<std::size_t>(EditorColorRole::WindowBg)].y);
+    EditorThemeRuntimeStore store;
+    ASSERT_TRUE(store.Apply(rt.Unwrap()).IsOk());
+
+    const auto windowBg = TryColor(store, EditorColorRole::WindowBg);
+    ASSERT_TRUE(windowBg.IsOk()) << windowBg.GetMessage();
+    EXPECT_EQ(windowBg.Unwrap().x,
+              src.colors[static_cast<std::size_t>(EditorColorRole::WindowBg)].x);
+    EXPECT_EQ(windowBg.Unwrap().y,
+              src.colors[static_cast<std::size_t>(EditorColorRole::WindowBg)].y);
 }
 
-TEST(ThemeAccessors, SpacingReturnsScaledValue) {
+TEST(ThemeAccessors, TrySpacingReturnsScaledValue) {
     const auto src = MakeDuctIndustrialGraphiteSource();
     StubFontResolver fonts;
     auto rt = ResolveThemeTokens(src, fonts, 2.0F);
     ASSERT_TRUE(rt.IsOk());
-    const auto& tokens = rt.Unwrap();
-    EXPECT_FLOAT_EQ(Spacing(tokens, EditorSpacingRole::ItemSpacing),
+    EditorThemeRuntimeStore store;
+    ASSERT_TRUE(store.Apply(rt.Unwrap()).IsOk());
+
+    const auto spacing = TrySpacing(store, EditorSpacingRole::ItemSpacing);
+    ASSERT_TRUE(spacing.IsOk()) << spacing.GetMessage();
+    EXPECT_FLOAT_EQ(spacing.Unwrap(),
                     src.spacing[static_cast<std::size_t>(EditorSpacingRole::ItemSpacing)] * 2.0F);
 }
 
@@ -290,7 +297,7 @@ TEST(EditorThemeRuntimeStore, ServiceAccessorReadsFromStore) {
     EditorThemeRuntimeStore store;
     ASSERT_TRUE(store.Apply(rt.Unwrap()).IsOk());
 
-    const auto direct = Color(*store.Current(), EditorColorRole::Accent);
+    const auto direct = store.Current()->colors[static_cast<std::size_t>(EditorColorRole::Accent)];
     const auto viaStore = TryColor(store, EditorColorRole::Accent);
     ASSERT_TRUE(viaStore.IsOk()) << viaStore.GetMessage();
     EXPECT_EQ(direct.x, viaStore.Unwrap().x);
@@ -349,7 +356,7 @@ TEST(ApplyThemeToImGuiStyle, WithContextWritesStyle) {
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 
     const ImGuiStyle& style = ImGui::GetStyle();
-    const auto windowBg = Color(rt.Unwrap(), EditorColorRole::WindowBg);
+    const auto windowBg = rt.Unwrap().colors[static_cast<std::size_t>(EditorColorRole::WindowBg)];
     EXPECT_FLOAT_EQ(style.Colors[ImGuiCol_WindowBg].x, windowBg.x);
     EXPECT_FLOAT_EQ(style.Colors[ImGuiCol_WindowBg].y, windowBg.y);
     EXPECT_FLOAT_EQ(style.Colors[ImGuiCol_WindowBg].z, windowBg.z);
@@ -357,5 +364,6 @@ TEST(ApplyThemeToImGuiStyle, WithContextWritesStyle) {
 
     EXPECT_FLOAT_EQ(style.WindowRounding, rt.Unwrap().rounding);
     EXPECT_FLOAT_EQ(style.DisabledAlpha, rt.Unwrap().disabledAlpha);
-    EXPECT_FLOAT_EQ(style.ItemSpacing.x, Spacing(rt.Unwrap(), EditorSpacingRole::ItemSpacing));
+    EXPECT_FLOAT_EQ(style.ItemSpacing.x,
+                    rt.Unwrap().spacing[static_cast<std::size_t>(EditorSpacingRole::ItemSpacing)]);
 }

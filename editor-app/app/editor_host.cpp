@@ -303,10 +303,17 @@ struct EditorHost::Impl {
     }
 
     [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices {
-        uiDrawContext =
-            uiRuntime.IsInitialized() ? uiRuntime.CreateDrawContext() : ui_runtime::UiDrawContext{};
+        uiDrawContext = ui_runtime::UiDrawContext{};
+        bool hasUiDrawContext = false;
+        if (uiRuntime.IsInitialized()) {
+            auto drawContext = uiRuntime.CreateDrawContext();
+            if (drawContext.IsOk()) {
+                uiDrawContext = drawContext.Unwrap();
+                hasUiDrawContext = true;
+            }
+        }
         return editor_framework::EditorServices{
-            .ui = uiRuntime.IsInitialized() ? &uiDrawContext : nullptr,
+            .ui = hasUiDrawContext ? &uiDrawContext : nullptr,
             .theme = &uiRuntime.ThemeStore(),
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,

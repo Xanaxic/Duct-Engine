@@ -51,7 +51,7 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
 
     ImGui::Spacing();
     ImGui::Text("Icon size: %.0f px", state.iconPreview.sizePx);
-    ImGui::Text("Active tool: %s", editor_widgets::ToolbarToolName(state.toolbar.activeTool));
+    ImGui::Text("Active toolbar item: %u", static_cast<unsigned>(state.toolbar.activeItemId.value));
 
     ImGui::End();
 }

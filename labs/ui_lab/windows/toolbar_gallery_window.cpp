@@ -13,8 +13,13 @@ namespace {
 
 using duct::editor_widgets::DuctToolbarItemDesc;
 using duct::editor_widgets::DuctToolbarItemFlags;
+using duct::editor_widgets::DuctToolbarItemId;
 using duct::editor_widgets::DuctToolbarResult;
-using duct::editor_widgets::DuctToolbarTool;
+
+constexpr DuctToolbarItemId kSelectTool{.value = 1U};
+constexpr DuctToolbarItemId kTranslateTool{.value = 2U};
+constexpr DuctToolbarItemId kRotateTool{.value = 3U};
+constexpr DuctToolbarItemId kScaleTool{.value = 4U};
 
 void ApplyWindowPlacement(const UiLabAppState& state) {
     if (state.resetWindowLayout) {
@@ -35,6 +40,28 @@ void CaptureToolbarDiagnostic(UiLabAppState& state, const Result<DuctToolbarResu
     ImGui::TextUnformatted(std::string(result.GetMessage()).c_str());
 }
 
+void EnsureDefaultToolbarSelection(UiLabAppState& state) {
+    if (!editor_widgets::IsValid(state.toolbar.activeItemId)) {
+        state.toolbar.activeItemId = kSelectTool;
+    }
+}
+
+[[nodiscard]] auto ToolbarItemLabel(DuctToolbarItemId itemId) noexcept -> const char* {
+    if (itemId == kSelectTool) {
+        return "Select";
+    }
+    if (itemId == kTranslateTool) {
+        return "Translate";
+    }
+    if (itemId == kRotateTool) {
+        return "Rotate";
+    }
+    if (itemId == kScaleTool) {
+        return "Scale";
+    }
+    return "None";
+}
+
 } // namespace
 
 void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawContext& ui) {
@@ -49,21 +76,22 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
     }
 
     state.diagnostics.toolbar.clear();
+    EnsureDefaultToolbarSelection(state);
     constexpr std::array<DuctToolbarItemDesc, 4> kTools{{
         DuctToolbarItemDesc{
-            .tool = DuctToolbarTool::Select,
+            .itemId = kSelectTool,
             .label = "Select",
         },
         DuctToolbarItemDesc{
-            .tool = DuctToolbarTool::Translate,
+            .itemId = kTranslateTool,
             .label = "Translate",
         },
         DuctToolbarItemDesc{
-            .tool = DuctToolbarTool::Rotate,
+            .itemId = kRotateTool,
             .label = "Rotate",
         },
         DuctToolbarItemDesc{
-            .tool = DuctToolbarTool::Scale,
+            .itemId = kScaleTool,
             .label = "Scale",
         },
     }};
@@ -73,13 +101,13 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
                                            editor_widgets::DuctToolbarDesc{.items = kTools}));
 
     ImGui::Spacing();
-    ImGui::Text("Active: %s", editor_widgets::ToolbarToolName(state.toolbar.activeTool));
+    ImGui::Text("Active: %s", ToolbarItemLabel(state.toolbar.activeItemId));
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Disabled Action");
     constexpr std::array<DuctToolbarItemDesc, 1> kDisabledTools{{
         DuctToolbarItemDesc{
-            .tool = DuctToolbarTool::Scale,
+            .itemId = kScaleTool,
             .label = "Disabled Scale",
             .flags = DuctToolbarItemFlags::Disabled,
         },

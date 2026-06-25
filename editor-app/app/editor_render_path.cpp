@@ -10,6 +10,7 @@
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
+#include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -317,6 +318,12 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     });
 
     ui_runtime::BuiltInImGuiFontResolver fontResolver;
+    auto dpiScale = engine.window->GetDisplayScale();
+    if (dpiScale.IsErr()) {
+        return Result<void>::Err(dpiScale.GetError(), "EditorRenderPath dpi scale: " +
+                                                          std::string(dpiScale.GetMessage()));
+    }
+
     EditorFrameDesc frameDesc;
     frameDesc.scenePreview = impl_->scene.get();
     frameDesc.fontResolver = &fontResolver;
@@ -327,7 +334,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     };
     frameDesc.input = engine.input; // game-loop owned per-frame snapshot
     frameDesc.deltaSeconds = dt;
-    frameDesc.dpiScale = 1.0F;
+    frameDesc.dpiScale = dpiScale.Unwrap();
     auto hostBegin = impl_->host->BeginEditorFrame(engine, frameDesc);
     if (hostBegin.IsErr()) {
         return hostBegin;

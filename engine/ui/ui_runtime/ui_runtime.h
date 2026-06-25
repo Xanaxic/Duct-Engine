@@ -28,7 +28,7 @@ class EditorUiRuntime {
     [[nodiscard]] auto ThemeStore() noexcept -> imgui_theme::EditorThemeRuntimeStore&;
     [[nodiscard]] auto ThemeStore() const noexcept -> const imgui_theme::EditorThemeRuntimeStore&;
     [[nodiscard]] auto IconRegistry() const noexcept -> const UiIconRegistry&;
-    [[nodiscard]] auto CreateDrawContext() const noexcept -> UiDrawContext;
+    [[nodiscard]] auto CreateDrawContext() const -> Result<UiDrawContext>;
 
   private:
     bool initialized_ = false;

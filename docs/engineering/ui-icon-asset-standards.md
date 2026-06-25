@@ -96,6 +96,8 @@ toolbar_select_64.png
 
 - `resources/engine/ui/icons/duct_editor_icons.png`
 - icon role mapping / atlas UV 数据
+- 当前 runtime atlas 是 `4x3` row-major grid，cell 顺序按 `EditorIconRole` enum ordinal 映射；
+  新增第 13 个 role 或改变 grid 时，必须同批更新代码契约、资产说明和测试。
 - atlas provenance 或生成说明
 - `docs/engineering/ui-vendor-matrix.md` 中 Raster icon atlas 相关说明
 - UI Lab 的 Icon Gallery 验收截图或手动记录

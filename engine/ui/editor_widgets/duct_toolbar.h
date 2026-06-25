@@ -11,12 +11,23 @@
 
 namespace duct::editor_widgets {
 
-enum class DuctToolbarTool : std::uint8_t {
-    Select,
-    Translate,
-    Rotate,
-    Scale,
+struct DuctToolbarItemId {
+    std::uint32_t value = 0;
 };
+
+[[nodiscard]] constexpr auto operator==(DuctToolbarItemId lhs, DuctToolbarItemId rhs) noexcept
+    -> bool {
+    return lhs.value == rhs.value;
+}
+
+[[nodiscard]] constexpr auto operator!=(DuctToolbarItemId lhs, DuctToolbarItemId rhs) noexcept
+    -> bool {
+    return !(lhs == rhs);
+}
+
+[[nodiscard]] constexpr auto IsValid(DuctToolbarItemId id) noexcept -> bool {
+    return id.value != 0U;
+}
 
 enum class DuctToolbarItemFlags : std::uint32_t {
     None = 0,
@@ -47,11 +58,11 @@ enum class DuctToolbarItemVisual : std::uint8_t {
 };
 
 struct DuctToolbarState {
-    DuctToolbarTool activeTool = DuctToolbarTool::Select;
+    DuctToolbarItemId activeItemId{};
 };
 
 struct DuctToolbarItemDesc {
-    DuctToolbarTool tool = DuctToolbarTool::Select;
+    DuctToolbarItemId itemId{};
     const char* label = nullptr;
     DuctToolbarItemFlags flags = DuctToolbarItemFlags::None;
     DuctToolbarItemVisual visual = DuctToolbarItemVisual::Text;
@@ -62,13 +73,13 @@ struct DuctToolbarItemDesc {
 
 struct DuctToolbarActivationResult {
     bool activated = false;
-    DuctToolbarTool activeTool = DuctToolbarTool::Select;
+    DuctToolbarItemId activeItemId{};
 };
 
 struct DuctToolbarItemResult {
     bool clicked = false;
     bool activated = false;
-    DuctToolbarTool activeTool = DuctToolbarTool::Select;
+    DuctToolbarItemId activeItemId{};
     DuctButtonInteractionState interactionState = DuctButtonInteractionState::Idle;
 };
 
@@ -79,11 +90,9 @@ struct DuctToolbarDesc {
 
 struct DuctToolbarResult {
     bool activated = false;
-    DuctToolbarTool activeTool = DuctToolbarTool::Select;
+    DuctToolbarItemId activeItemId{};
     std::size_t activatedIndex = static_cast<std::size_t>(-1);
 };
-
-[[nodiscard]] auto ToolbarToolName(DuctToolbarTool tool) noexcept -> const char*;
 
 [[nodiscard]] auto ActivateToolbarItem(DuctToolbarState& state, const DuctToolbarItemDesc& item)
     -> Result<DuctToolbarActivationResult>;

@@ -1,5 +1,6 @@
 #include "engine/ui/editor_widgets/duct_button.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/math/vec4.h"
 #include "engine/ui/imgui_theme/imgui_theme.h"
@@ -25,6 +26,20 @@ struct ButtonPalette {
 
 [[nodiscard]] auto ToImGuiColor(const duct::math::float4& c) noexcept -> ImVec4 {
     return ImVec4{c.x, c.y, c.z, c.w};
+}
+
+[[nodiscard]] auto ThemeColor(const EditorThemeRuntimeTokens& tokens, EditorColorRole role)
+    -> duct::math::float4 {
+    const std::size_t index = static_cast<std::size_t>(role);
+    DUCT_ASSERT(index < tokens.colors.size(), "DuctButton theme color role out of range");
+    return tokens.colors[index];
+}
+
+[[nodiscard]] auto ThemeSpacing(const EditorThemeRuntimeTokens& tokens,
+                                imgui_theme::EditorSpacingRole role) -> float {
+    const std::size_t index = static_cast<std::size_t>(role);
+    DUCT_ASSERT(index < tokens.spacing.size(), "DuctButton theme spacing role out of range");
+    return tokens.spacing[index];
 }
 
 [[nodiscard]] auto PaletteFor(DuctButtonVariant variant) noexcept -> ButtonPalette {
@@ -99,17 +114,17 @@ struct ButtonPalette {
     const EditorColorRole textRole =
         disabled ? EditorColorRole::TextDisabled : EditorColorRole::TextPrimary;
 
-    const auto frameBg = imgui_theme::Color(
-        tokens, disabled ? EditorColorRole::PanelBgAlt
-                         : (selected ? EditorColorRole::AccentActive : palette.base));
-    const auto frameHovered = imgui_theme::Color(
+    const auto frameBg =
+        ThemeColor(tokens, disabled ? EditorColorRole::PanelBgAlt
+                                    : (selected ? EditorColorRole::AccentActive : palette.base));
+    const auto frameHovered = ThemeColor(
         tokens, disabled ? EditorColorRole::PanelBgAlt
                          : (selected ? EditorColorRole::AccentHovered : palette.hovered));
     const auto frameActive =
-        imgui_theme::Color(tokens, selected ? EditorColorRole::AccentActive : palette.active);
-    const auto text = imgui_theme::Color(tokens, textRole);
-    const auto border = imgui_theme::Color(tokens, selected ? EditorColorRole::SelectionOutline
-                                                            : EditorColorRole::Border);
+        ThemeColor(tokens, selected ? EditorColorRole::AccentActive : palette.active);
+    const auto text = ThemeColor(tokens, textRole);
+    const auto border =
+        ThemeColor(tokens, selected ? EditorColorRole::SelectionOutline : EditorColorRole::Border);
 
     ImGui::PushStyleColor(ImGuiCol_Button, ToImGuiColor(frameBg));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ToImGuiColor(frameHovered));
@@ -157,20 +172,19 @@ struct ButtonPalette {
     const EditorColorRole textRole =
         disabled ? EditorColorRole::TextDisabled : EditorColorRole::TextPrimary;
 
-    const auto frameBg = imgui_theme::Color(
-        tokens, disabled ? EditorColorRole::PanelBgAlt
-                         : (selected ? EditorColorRole::AccentActive : palette.base));
-    const auto frameHovered = imgui_theme::Color(
+    const auto frameBg =
+        ThemeColor(tokens, disabled ? EditorColorRole::PanelBgAlt
+                                    : (selected ? EditorColorRole::AccentActive : palette.base));
+    const auto frameHovered = ThemeColor(
         tokens, disabled ? EditorColorRole::PanelBgAlt
                          : (selected ? EditorColorRole::AccentHovered : palette.hovered));
     const auto frameActive =
-        imgui_theme::Color(tokens, selected ? EditorColorRole::AccentActive : palette.active);
-    const auto text = imgui_theme::Color(tokens, textRole);
-    const auto border = imgui_theme::Color(tokens, selected ? EditorColorRole::SelectionOutline
-                                                            : EditorColorRole::Border);
+        ThemeColor(tokens, selected ? EditorColorRole::AccentActive : palette.active);
+    const auto text = ThemeColor(tokens, textRole);
+    const auto border =
+        ThemeColor(tokens, selected ? EditorColorRole::SelectionOutline : EditorColorRole::Border);
 
-    const float padding =
-        imgui_theme::Spacing(tokens, imgui_theme::EditorSpacingRole::ToolbarPadding);
+    const float padding = ThemeSpacing(tokens, imgui_theme::EditorSpacingRole::ToolbarPadding);
     const float iconSize = desc.height > 0.0F ? desc.height - padding * 2.0F : 18.0F;
     const ImVec2 textSize = includeText ? ImGui::CalcTextSize(desc.label) : ImVec2{0.0F, 0.0F};
     const float defaultHeight = iconSize + padding * 2.0F;

@@ -1,7 +1,8 @@
 #include "editor_grid_overlay.h"
 
-#include "engine/core/error/error_code.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/imgui_theme/imgui_theme.h"
+
+#include <string>
 
 namespace duct::editor {
 
@@ -10,25 +11,30 @@ auto BuildEditorGridOverlay(const imgui_theme::EditorThemeRuntimeStore& theme,
     -> Result<void> {
     out.Clear();
 
-    // Colours come exclusively from theme roles — no hardcoded fallback. If no
-    // theme has been applied yet, report an error rather than inventing colours.
-    const auto* tokens = theme.Current();
-    if (tokens == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BuildEditorGridOverlay: theme has no applied tokens");
+    // Colours come exclusively from theme roles — no hardcoded fallback.
+    auto minor = imgui_theme::TryColor(theme, imgui_theme::EditorColorRole::GridMinor);
+    if (minor.IsErr()) {
+        return Result<void>::Err(minor.GetError(), "BuildEditorGridOverlay minor color: " +
+                                                       std::string(minor.GetMessage()));
+    }
+    auto major = imgui_theme::TryColor(theme, imgui_theme::EditorColorRole::GridMajor);
+    if (major.IsErr()) {
+        return Result<void>::Err(major.GetError(), "BuildEditorGridOverlay major color: " +
+                                                       std::string(major.GetMessage()));
+    }
+    auto axisX = imgui_theme::TryColor(theme, imgui_theme::EditorColorRole::GizmoX);
+    if (axisX.IsErr()) {
+        return Result<void>::Err(axisX.GetError(), "BuildEditorGridOverlay X axis color: " +
+                                                       std::string(axisX.GetMessage()));
+    }
+    auto axisZ = imgui_theme::TryColor(theme, imgui_theme::EditorColorRole::GizmoZ);
+    if (axisZ.IsErr()) {
+        return Result<void>::Err(axisZ.GetError(), "BuildEditorGridOverlay Z axis color: " +
+                                                       std::string(axisZ.GetMessage()));
     }
 
-    const duct::math::float4 colorMinor =
-        imgui_theme::Color(*tokens, imgui_theme::EditorColorRole::GridMinor);
-    const duct::math::float4 colorMajor =
-        imgui_theme::Color(*tokens, imgui_theme::EditorColorRole::GridMajor);
-    const duct::math::float4 colorAxisX =
-        imgui_theme::Color(*tokens, imgui_theme::EditorColorRole::GizmoX);
-    const duct::math::float4 colorAxisZ =
-        imgui_theme::Color(*tokens, imgui_theme::EditorColorRole::GizmoZ);
-
-    out.AddGridXZ(config.spacingMinor, config.halfLineCount, colorMinor, colorMajor, colorAxisX,
-                  colorAxisZ);
+    out.AddGridXZ(config.spacingMinor, config.halfLineCount, minor.Unwrap(), major.Unwrap(),
+                  axisX.Unwrap(), axisZ.Unwrap());
     return Result<void>::Ok();
 }
 
