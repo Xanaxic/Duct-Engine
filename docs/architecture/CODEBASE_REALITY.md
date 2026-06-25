@@ -62,6 +62,7 @@ L9  UI 工具
 
 L8  控件/ImGui 封装
      🔵 editor-widgets(~690, E6 gizmo adapter + E7 button primitives)
+     🔴 dgui（architecture contract + active plan only; no `duct_dgui` target yet）
      🔴 scripting
 
 L7  世界系统 / ImGui 后端
@@ -183,6 +184,7 @@ L0 平台
 | L11 | sequencer、资产浏览器、完整 editor world、file picker/Open/SaveAs/多场景 tab、Play Mode |
 | L10 | blueprint、material-editor |
 | L9 | runtime-ui |
+| L8 | dgui foundation implementation / Duct visual facade |
 | L8 | scripting |
 | L7 | audio、ai-navigation、terrain、ocean、pcg、weather |
 | L6 | physics、animation、save |

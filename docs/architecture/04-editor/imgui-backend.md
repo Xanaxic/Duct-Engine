@@ -71,9 +71,12 @@ standards:
   真实 GPU draw/descriptor 路径，不声明 pixel correctness。
 
 固定约束（E1 anti-shortcut gate）：
-- descriptor 预算固定：font + viewport + icon atlas，最多 3 个 `UiTextureId`
-  （`Initialize` 的 `maxTextures` 参数 E7 传 3）。缺预算返回 `DescriptorPoolExhausted`，
-  不静默扩容。
+- descriptor 默认预算保持 E7 行为：font + viewport + icon atlas，默认最多 3 个
+  `UiTextureId`（现有 `Initialize` 路径传 3）。缺预算返回 `DescriptorPoolExhausted`，
+  不静默扩容。DGUI Product / Cinematic 路径后续需要 noise atlas、shadow atlas、
+  thumbnail cache 或 effect textures 时，必须通过 backend 初始化描述显式请求更大的
+  UI texture budget；这不是 hidden dynamic growth，也不能通过普通帧 `WaitIdle()`、
+  per-frame descriptor reset 或假成功绕过预算。
 - icon atlas path 可为空以支持 backend-only/non-icon 单测；editor/lab 产品集成必须传入
   `/engine/ui/icons/duct_editor_icons.png` 经 VFS 解析后的真实路径，并把 `GetIconAtlasInfo()`
   结果传给 `duct_ui_runtime`。

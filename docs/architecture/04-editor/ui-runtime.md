@@ -38,6 +38,10 @@ standards:
 
 不依赖 `duct_imgui_backend`、`duct_editor_framework`、`duct_editor_panels`、`duct_application`。
 
+`duct_dgui` 是 planned 的上层视觉 facade。`duct_ui_runtime` 仍是 initialized runtime service
+owner：它持有 theme store、icon registry，并在后续批次暴露 UI texture policy view；DGUI 只借用
+这些服务形成 per-frame `DguiContext`，不得反向拥有 runtime、backend 或 GPU texture 生命周期。
+
 ## 当前 v0
 
 - `EditorUiRuntime::Initialize(desc)` 校验 font resolver、dpi、icon atlas descriptor 与 generated
@@ -69,3 +73,6 @@ standards:
   产品面不能用文字、空白、默认图标或 fake success 代替 raster atlas。
 - **draw context 是 borrowed view**：它不延长 runtime 生命周期，不缓存 app/engine services，
   只把主题和 icon registry 暴露给 gallery/widget 绘制。
+- **DGUI 消费 runtime，不接管 runtime**：后续 DGUI primitives 必须通过 `UiDrawContext`
+  读取 theme/icon/texture policy。缺 runtime 初始化、缺 required texture role 或预算不足要显式
+  `Err` / downgrade reason，不能在 DGUI 层静默替换成空白、文字或默认贴图。

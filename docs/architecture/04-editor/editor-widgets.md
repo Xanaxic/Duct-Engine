@@ -29,6 +29,11 @@ ImGuizmo 类型。这是 §19.4 compile-boundary 要求。
 `ui-runtime` / `imgui-theme` 被 PUBLIC 链接，使 button / gizmo / view-gizmo widget 能读取
 borrowed draw context 与 theme color role。
 
+`duct_dgui` 是 planned 的下层视觉 facade。当前 `duct_editor_widgets` 还没有迁移到 DGUI because
+`duct_dgui` target 尚不存在；后续 certified widgets 可以在保持 editor-specific public contract 的
+前提下组合 DGUI primitives。文档或产品面不得把现有 button / toolbar / status primitives 描述为
+已经由 DGUI 实现。
+
 ## 约束
 
 - 禁止包含 `engine/application/` 头文件
@@ -67,6 +72,11 @@ borrowed draw context 与 theme color role。
 - `DuctStatusPill`：status/chrome primitive API。只读取 `UiDrawContext.theme` 与 theme color/spacing
   roles；缺 theme、空 store、缺 label 或无 live ImGui context 均返回 `Result Err`。产品 shell 用它
   绘制状态栏，不在 `editor-app` 直接硬编码颜色或 placeholder 文本。
+- DGUI migration contract（future）：当 `duct_dgui` target 存在并通过 UI Lab 认证后，button、
+  toolbar、status、dense row、card 等 certified widgets 可以组合 DGUI style/layout/draw primitives；
+  gizmo / viewport adapter 这类 editor-specific helper 仍由 `duct_editor_widgets` 拥有。迁移不得改变
+  disabled item 不可激活、缺 raster icon 显式 Err、theme-only styling 等现有 public 行为，除非后续
+  batch 明确更新合同和测试。
 - `EditorGizmo`：ImGuizmo translate/rotate/scale adapter。公共接口接收 view/projection/object
   matrix 与 viewport rect，返回 changed object matrix；ImGuizmo API 仅在实现文件中调用。
 - `EditorViewGizmo`：基于 ImGuizmo `ViewManipulate` 的方向 cube 控件。

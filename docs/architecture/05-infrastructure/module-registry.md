@@ -48,28 +48,29 @@
 | 40 | pcg | L7 | planned |  | ecs, scene, resource, terrain |
 | 41 | ui-runtime | L7 | v0 | duct_ui_runtime | core, imgui-theme |
 | 42 | weather | L7 | planned |  | core, rendering-rhi, ecs, resource |
-| 43 | editor-widgets | L8 | v0 | duct_editor_widgets | core, imgui-theme, ui-runtime |
-| 44 | scripting | L8 | planned |  | core, ecs |
-| 45 | editor-ui | L9 | v0 | duct_editor_ui | core |
-| 46 | runtime-ui | L9 | planned |  | rendering-rhi, ecs |
-| 47 | blueprint | L10 | planned |  | ecs, scripting, serialization |
-| 48 | editor-framework | L10 | v0 | duct_editor_framework | core, editor-ui, editor-widgets, ecs, scene, resource, camera, serialization, platform |
-| 49 | editor-documents | L10 | v0 | duct_editor_documents | core, editor-framework, ecs, scene |
-| 50 | material-editor | L10 | planned |  | scene-renderer, rendering-rhi, ecs, resource, serialization |
-| 51 | editor | L11 | v0 | duct_editor_panels | core, camera, editor-framework, editor-documents, ecs, scene |
-| 52 | editor-tools | L11 | v0 | duct_editor_tools | core, ecs, scene, editor-framework, editor-widgets, editor-documents |
-| 53 | sequencer | L11 | planned |  | ecs, camera, animation, audio, scripting |
-| 54 | application | L12 | v0 | duct_application | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
-| 55 | build-system | L12 | v0 |  |  |
-| 56 | debugging | L12 | planned |  | core, rendering-rhi, runtime-ui, platform |
-| 57 | editor-app | L12 | v0 | duct_editor_app | core, application, editor, editor-framework, editor-tools, imgui-backend, imgui-theme, ui-runtime |
-| 58 | editor-project | L12 | v0 | duct_editor_project | core, serialization, scene, ecs |
-| 59 | localization | L12 | planned |  | resource, runtime-ui |
-| 60 | networking | L12 | v0 | duct_networking | core |
-| 61 | replication | L12 | v0 | duct_replication | core, ecs, scene, networking |
-| 62 | testing | L12 | v0 |  | build-system |
-| 63 | testing-gates | L12 | v0 |  | build-system, testing |
-| 64 | tools-cli | L12 | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | core, resource |
+| 43 | dgui | L8 | planned |  | core, imgui-theme, ui-runtime |
+| 44 | editor-widgets | L8 | v0 | duct_editor_widgets | core, imgui-theme, ui-runtime |
+| 45 | scripting | L8 | planned |  | core, ecs |
+| 46 | editor-ui | L9 | v0 | duct_editor_ui | core |
+| 47 | runtime-ui | L9 | planned |  | rendering-rhi, ecs |
+| 48 | blueprint | L10 | planned |  | ecs, scripting, serialization |
+| 49 | editor-framework | L10 | v0 | duct_editor_framework | core, editor-ui, editor-widgets, ecs, scene, resource, camera, serialization, platform |
+| 50 | editor-documents | L10 | v0 | duct_editor_documents | core, editor-framework, ecs, scene |
+| 51 | material-editor | L10 | planned |  | scene-renderer, rendering-rhi, ecs, resource, serialization |
+| 52 | editor | L11 | v0 | duct_editor_panels | core, camera, editor-framework, editor-documents, ecs, scene |
+| 53 | editor-tools | L11 | v0 | duct_editor_tools | core, ecs, scene, editor-framework, editor-widgets, editor-documents |
+| 54 | sequencer | L11 | planned |  | ecs, camera, animation, audio, scripting |
+| 55 | application | L12 | v0 | duct_application | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
+| 56 | build-system | L12 | v0 |  |  |
+| 57 | debugging | L12 | planned |  | core, rendering-rhi, runtime-ui, platform |
+| 58 | editor-app | L12 | v0 | duct_editor_app | core, application, editor, editor-framework, editor-tools, imgui-backend, imgui-theme, ui-runtime |
+| 59 | editor-project | L12 | v0 | duct_editor_project | core, serialization, scene, ecs |
+| 60 | localization | L12 | planned |  | resource, runtime-ui |
+| 61 | networking | L12 | v0 | duct_networking | core |
+| 62 | replication | L12 | v0 | duct_replication | core, ecs, scene, networking |
+| 63 | testing | L12 | v0 |  | build-system |
+| 64 | testing-gates | L12 | v0 |  | build-system, testing |
+| 65 | tools-cli | L12 | v0 | duct_asset_database, duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | core, resource |
 
 ## Initialization Order
 
@@ -115,28 +116,29 @@
 40. pcg
 41. ui-runtime
 42. weather
-43. editor-widgets
-44. scripting
-45. editor-ui
-46. runtime-ui
-47. blueprint
-48. editor-framework
-49. editor-documents
-50. material-editor
-51. editor
-52. editor-tools
-53. sequencer
-54. application
-55. build-system
-56. debugging
-57. editor-app
-58. editor-project
-59. localization
-60. networking
-61. replication
-62. testing
-63. testing-gates
-64. tools-cli
+43. dgui
+44. editor-widgets
+45. scripting
+46. editor-ui
+47. runtime-ui
+48. blueprint
+49. editor-framework
+50. editor-documents
+51. material-editor
+52. editor
+53. editor-tools
+54. sequencer
+55. application
+56. build-system
+57. debugging
+58. editor-app
+59. editor-project
+60. localization
+61. networking
+62. replication
+63. testing
+64. testing-gates
+65. tools-cli
 
 ## Shutdown Order
 
@@ -162,48 +164,49 @@
 20. editor-ui
 21. scripting
 22. editor-widgets
-23. weather
-24. ui-runtime
-25. pcg
-26. ocean
-27. terrain
-28. imgui-theme
-29. imgui-backend
-30. audio
-31. ai-navigation
-32. save
-33. physics
-34. camera
-35. animation
-36. vfx
-37. scene-renderer
-38. scene-identity-prefab
-39. scene
-40. runtime-resource-resolution
-41. post-processing
-42. gpu-upload
-43. cook-pack-pipeline
-44. import-graph
-45. asset-identity-database
-46. resource
-47. serialization
-48. ecs-scheduler
-49. ecs-command-buffer
-50. ecs
-51. pipeline-cache
-52. gpu-resource-bridge
-53. gpu-memory
-54. frame-resources-sync
-55. descriptor-bindless
-56. gpu-feature-profile
-57. rendering-rhi
-58. threading-model
-59. platform
-60. job-system
-61. identity-handles
-62. foundation-lifetime
-63. error-policy
-64. core
+23. dgui
+24. weather
+25. ui-runtime
+26. pcg
+27. ocean
+28. terrain
+29. imgui-theme
+30. imgui-backend
+31. audio
+32. ai-navigation
+33. save
+34. physics
+35. camera
+36. animation
+37. vfx
+38. scene-renderer
+39. scene-identity-prefab
+40. scene
+41. runtime-resource-resolution
+42. post-processing
+43. gpu-upload
+44. cook-pack-pipeline
+45. import-graph
+46. asset-identity-database
+47. resource
+48. serialization
+49. ecs-scheduler
+50. ecs-command-buffer
+51. ecs
+52. pipeline-cache
+53. gpu-resource-bridge
+54. gpu-memory
+55. frame-resources-sync
+56. descriptor-bindless
+57. gpu-feature-profile
+58. rendering-rhi
+59. threading-model
+60. platform
+61. job-system
+62. identity-handles
+63. foundation-lifetime
+64. error-policy
+65. core
 
 ## Target Link Tree
 

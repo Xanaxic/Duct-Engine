@@ -977,6 +977,28 @@
       }
     },
     {
+      "id": "dgui",
+      "layer": 8,
+      "title": "DGUI",
+      "status": "planned",
+      "cmake_targets": [],
+      "doc": "04-editor/dgui.md",
+      "depends_on": [
+        "core",
+        "imgui-theme",
+        "ui-runtime"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "editor-widgets",
       "layer": 8,
       "title": "Editor Widgets",
@@ -2170,6 +2192,21 @@
       "kind": "depends_on"
     },
     {
+      "from": "dgui",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "dgui",
+      "to": "imgui-theme",
+      "kind": "depends_on"
+    },
+    {
+      "from": "dgui",
+      "to": "ui-runtime",
+      "kind": "depends_on"
+    },
+    {
       "from": "editor-widgets",
       "to": "core",
       "kind": "depends_on"
@@ -2720,6 +2757,7 @@
       "weather"
     ],
     "8": [
+      "dgui",
       "editor-widgets",
       "scripting"
     ],
