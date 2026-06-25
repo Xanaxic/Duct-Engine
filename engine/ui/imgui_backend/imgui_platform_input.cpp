@@ -12,6 +12,11 @@ namespace duct::imgui_backend {
 
 namespace {
 
+// ImGuiMouseCursor_None is -1 and is not counted; Wait and Progress are covered
+// by the 1.92.7 count below.
+static_assert(ImGuiMouseCursor_COUNT == 11,
+              "Update the ImGui-to-platform cursor mapping for the installed ImGui version");
+
 // ── SDL3 keycode constants ──────────────────────────────────────────────────
 // KeyData.key carries the raw SDL_Keycode value (the platform layer defines no
 // keycode enum of its own).  These mirror SDL3/SDL_keycode.h; the backend must
@@ -225,6 +230,36 @@ struct ImeState {
 
 void ImeCallback(ImGuiContext* /*ctx*/, ImGuiViewport* /*viewport*/, ImGuiPlatformImeData* data);
 
+[[nodiscard]] auto MapMouseCursor(ImGuiMouseCursor cursor) -> Result<platform::CursorShape> {
+    switch (cursor) {
+    case ImGuiMouseCursor_Arrow:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::Arrow);
+    case ImGuiMouseCursor_TextInput:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::TextInput);
+    case ImGuiMouseCursor_ResizeAll:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::ResizeAll);
+    case ImGuiMouseCursor_ResizeNS:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::ResizeNS);
+    case ImGuiMouseCursor_ResizeEW:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::ResizeEW);
+    case ImGuiMouseCursor_ResizeNESW:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::ResizeNESW);
+    case ImGuiMouseCursor_ResizeNWSE:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::ResizeNWSE);
+    case ImGuiMouseCursor_Hand:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::Hand);
+    case ImGuiMouseCursor_Wait:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::Wait);
+    case ImGuiMouseCursor_Progress:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::Progress);
+    case ImGuiMouseCursor_NotAllowed:
+        return Result<platform::CursorShape>::Ok(platform::CursorShape::NotAllowed);
+    default:
+        return Result<platform::CursorShape>::Err(ErrorCode::InvalidData,
+                                                  "Unknown ImGui mouse cursor");
+    }
+}
+
 } // namespace
 
 // Per-context IME state, keyed off the ImGui IO BackendPlatformUserData slot.
@@ -258,11 +293,7 @@ auto ImGuiPlatformInput::Initialize(ImGuiContext* context) -> Result<void> {
     ImGui::SetCurrentContext(context);
     ImGuiIO& io = ImGui::GetIO();
     io.BackendPlatformName = "duct_platform";
-    // NOTE: ImGuiBackendFlags_HasMouseCursors is intentionally NOT set in E1.
-    // Advertising it tells ImGui the backend syncs OS cursor *shape*, but E1
-    // forbids a direct SDL backend and the platform layer exposes no
-    // SetCursorShape() abstraction yet.  Enable this flag only once that
-    // abstraction lands, otherwise ImGui assumes cursor changes it cannot make.
+    io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors;
 
     // Allocate per-context IME state and stash it in the user-data slot so the
     // EndFrame IME callback can write into it.
@@ -286,6 +317,7 @@ void ImGuiPlatformInput::Shutdown() noexcept {
     delete static_cast<ImeState*>(io.BackendPlatformUserData);
     io.BackendPlatformUserData = nullptr;
     io.BackendPlatformName = nullptr;
+    io.BackendFlags &= ~ImGuiBackendFlags_HasMouseCursors;
     initialized_ = false;
 }
 
@@ -430,6 +462,63 @@ auto ImGuiPlatformInput::UpdateImeState(platform::Window& window) -> Result<void
     area.width = std::max(rect.w, 1);
     area.height = std::max(rect.h, 1);
     return window.SetTextInputArea(area, /*cursorPos=*/0);
+}
+
+auto ImGuiPlatformInput::BuildCursorRequest(int imguiMouseCursor, bool mouseDrawCursor,
+                                            bool noMouseCursorChange)
+    -> Result<OptionalPlatformCursorRequest> {
+    if (noMouseCursorChange) {
+        return Result<OptionalPlatformCursorRequest>::Ok(std::nullopt);
+    }
+
+    PlatformCursorRequest request{};
+    const auto cursor = static_cast<ImGuiMouseCursor>(imguiMouseCursor);
+    if (mouseDrawCursor || cursor == ImGuiMouseCursor_None) {
+        request.visible = false;
+        request.shape = std::nullopt;
+        return Result<OptionalPlatformCursorRequest>::Ok(request);
+    }
+
+    auto shapeResult = MapMouseCursor(cursor);
+    if (shapeResult.IsErr()) {
+        return Result<OptionalPlatformCursorRequest>::Err(shapeResult.GetError(),
+                                                          std::string(shapeResult.GetMessage()));
+    }
+
+    request.visible = true;
+    request.shape = shapeResult.Unwrap();
+    return Result<OptionalPlatformCursorRequest>::Ok(request);
+}
+
+auto ImGuiPlatformInput::UpdateMouseCursor(platform::Window& window) -> Result<void> {
+    if (!initialized_) {
+        return Result<void>::Err(ErrorCode::InvalidData, "ImGuiPlatformInput not initialized");
+    }
+
+    ImGuiIO& io = ImGui::GetIO();
+    const bool noMouseCursorChange = (io.ConfigFlags & ImGuiConfigFlags_NoMouseCursorChange) != 0;
+    auto requestResult =
+        BuildCursorRequest(ImGui::GetMouseCursor(), io.MouseDrawCursor, noMouseCursorChange);
+    if (requestResult.IsErr()) {
+        return Result<void>::Err(requestResult.GetError(), std::string(requestResult.GetMessage()));
+    }
+
+    const OptionalPlatformCursorRequest request = requestResult.Unwrap();
+    if (!request.has_value()) {
+        return Result<void>::Ok();
+    }
+
+    if (!request->visible) {
+        return window.SetCursorVisible(false);
+    }
+
+    if (request->shape.has_value()) {
+        auto shapeResult = window.SetCursorShape(*request->shape);
+        if (shapeResult.IsErr()) {
+            return shapeResult;
+        }
+    }
+    return window.SetCursorVisible(true);
 }
 
 bool ImGuiPlatformInput::WantCaptureMouse() const noexcept {

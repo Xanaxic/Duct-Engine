@@ -26,10 +26,12 @@
 #include "engine/platform/event.h"
 
 #include <cstdint>
+#include <optional>
 
 struct ImGuiContext;
 
 namespace duct::platform {
+enum class CursorShape : std::uint8_t;
 class Window;
 } // namespace duct::platform
 
@@ -69,6 +71,21 @@ class ImGuiPlatformInput {
     // using the most recent framebuffer/logical scale before calling
     // Window::SetTextInputArea.
     [[nodiscard]] auto UpdateImeState(platform::Window& window) -> Result<void>;
+
+    struct PlatformCursorRequest {
+        bool visible = true;
+        std::optional<platform::CursorShape> shape;
+    };
+    using OptionalPlatformCursorRequest = std::optional<PlatformCursorRequest>;
+
+    [[nodiscard]] static auto BuildCursorRequest(int imguiMouseCursor, bool mouseDrawCursor,
+                                                 bool noMouseCursorChange)
+        -> Result<OptionalPlatformCursorRequest>;
+
+    // Reconcile ImGui's frame-final mouse cursor request with the platform OS
+    // cursor.  Must be called from ImGuiBackend::EndFrame after UI submission
+    // and before ImGui::Render(); NewFrame intentionally does not read cursor.
+    [[nodiscard]] auto UpdateMouseCursor(platform::Window& window) -> Result<void>;
 
     // Convenience: convert an ImGui framebuffer-space rect to logical coords.
     // Exposed for testing the high-DPI conversion in isolation.

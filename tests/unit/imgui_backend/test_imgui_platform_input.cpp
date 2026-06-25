@@ -10,6 +10,7 @@
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
 
 #include "engine/platform/event.h"
+#include "engine/platform/window.h"
 
 #include <imgui.h>
 
@@ -106,6 +107,116 @@ TEST(ImGuiPlatformInput, TextInputReachesIO) {
 TEST(ImGuiPlatformInput, ProcessEventBeforeInitFails) {
     ImGuiPlatformInput input;
     EXPECT_TRUE(input.ProcessEvent(MakeMouseMove(0, 0)).IsErr());
+}
+
+TEST(ImGuiPlatformInput, InitializeAdvertisesMouseCursorSupport) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+
+    EXPECT_NE((ImGui::GetIO().BackendFlags & ImGuiBackendFlags_HasMouseCursors), 0);
+
+    input.Shutdown();
+    owner.Destroy();
+}
+
+TEST(ImGuiPlatformInput, ShutdownClearsOwnedMouseCursorSupportFlag) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+    input.Shutdown();
+
+    EXPECT_EQ((ImGui::GetIO().BackendFlags & ImGuiBackendFlags_HasMouseCursors), 0);
+
+    owner.Destroy();
+}
+
+TEST(ImGuiPlatformInput, CursorRequestMapsResizeEw) {
+    auto result = ImGuiPlatformInput::BuildCursorRequest(
+        ImGuiMouseCursor_ResizeEW, /*mouseDrawCursor=*/false, /*noMouseCursorChange=*/false);
+    ASSERT_TRUE(result.IsOk());
+
+    const auto request = result.Unwrap();
+    ASSERT_TRUE(request.has_value());
+    EXPECT_TRUE(request->visible);
+    ASSERT_TRUE(request->shape.has_value());
+    EXPECT_EQ(*request->shape, duct::platform::CursorShape::ResizeEW);
+}
+
+TEST(ImGuiPlatformInput, CursorRequestHidesWhenImGuiDrawsCursor) {
+    auto result = ImGuiPlatformInput::BuildCursorRequest(
+        ImGuiMouseCursor_Arrow, /*mouseDrawCursor=*/true, /*noMouseCursorChange=*/false);
+    ASSERT_TRUE(result.IsOk());
+
+    const auto request = result.Unwrap();
+    ASSERT_TRUE(request.has_value());
+    EXPECT_FALSE(request->visible);
+    EXPECT_FALSE(request->shape.has_value());
+}
+
+TEST(ImGuiPlatformInput, CursorRequestHidesWhenCursorIsNone) {
+    auto result = ImGuiPlatformInput::BuildCursorRequest(
+        ImGuiMouseCursor_None, /*mouseDrawCursor=*/false, /*noMouseCursorChange=*/false);
+    ASSERT_TRUE(result.IsOk());
+
+    const auto request = result.Unwrap();
+    ASSERT_TRUE(request.has_value());
+    EXPECT_FALSE(request->visible);
+    EXPECT_FALSE(request->shape.has_value());
+}
+
+TEST(ImGuiPlatformInput, CursorRequestDisabledByConfigProducesNoRequest) {
+    auto result = ImGuiPlatformInput::BuildCursorRequest(
+        ImGuiMouseCursor_Hand, /*mouseDrawCursor=*/false, /*noMouseCursorChange=*/true);
+    ASSERT_TRUE(result.IsOk());
+
+    EXPECT_FALSE(result.Unwrap().has_value());
+}
+
+TEST(ImGuiPlatformInput, CursorRequestRejectsUnknownCursor) {
+    auto result = ImGuiPlatformInput::BuildCursorRequest(
+        static_cast<ImGuiMouseCursor>(ImGuiMouseCursor_COUNT),
+        /*mouseDrawCursor=*/false, /*noMouseCursorChange=*/false);
+
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(ImGuiPlatformInput, UpdateMouseCursorDoesNothingWhenConfigDisablesCursorChanges) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+    duct::platform::Window uninitializedWindow;
+    EXPECT_TRUE(input.UpdateMouseCursor(uninitializedWindow).IsOk());
+
+    input.Shutdown();
+    owner.Destroy();
+}
+
+TEST(ImGuiPlatformInput, UpdateMouseCursorReturnsWindowErrorWhenCursorChanges) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+
+    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    duct::platform::Window uninitializedWindow;
+    EXPECT_TRUE(input.UpdateMouseCursor(uninitializedWindow).IsErr());
+
+    input.Shutdown();
+    owner.Destroy();
 }
 
 // High-DPI IME coordinate conversion: ImGui reports caret position in

@@ -37,7 +37,7 @@ standards:
 | 模块 | 职责 |
 |------|------|
 | `ImGuiContextOwner` | ImGui 上下文唯一生命周期所有者；启用 docking，显式禁用 multi-viewport；保持 legacy font-atlas 路径（不设 `RendererHasTextures`） |
-| `ImGuiPlatformInput` | `platform::Event` → ImGui IO（鼠标/键盘/滚轮/文本/焦点）；高 DPI IME 坐标换算；capture flags |
+| `ImGuiPlatformInput` | `platform::Event` → ImGui IO（鼠标/键盘/滚轮/文本/焦点）；高 DPI IME 坐标换算；OS cursor request 同步；capture flags |
 | `ImGuiFontAtlas` | `GetTexDataAsRGBA32` → RHI 纹理（staging buffer + `CopyBufferToTexture`） |
 | `ImGuiTextureRegistry` | 稳定 `UiTextureId`（index+generation）→ per-frame-slot bind group；in-flight-safe resize；E1 固定预算 |
 | `ImGuiRhiRenderer` | draw-data CPU 重打包 + 自写 RHI 渲染路径 + `DrawIndexed` |
@@ -54,11 +54,19 @@ standards:
 - `ImGuiBackend` facade
 - 自写 RHI 渲染路径（不经 imgui_impl_* 官方后端）
 - committed SPIR-V shader 运行时加载（`shaders/imgui/imgui.{vert,frag}.spv`，不在运行时编译）
+- platform mouse cursor request 支持：初始化时启用 `ImGuiBackendFlags_HasMouseCursors`；
+  `ImGuiBackend::EndFrame(platform::Window&)` 在 UI 提交后、`ImGui::Render()` 前读取
+  `ImGui::GetMouseCursor()` 并通过 `platform::Window` 同步 OS cursor。尊重
+  `ImGuiConfigFlags_NoMouseCursorChange`（不调用窗口 cursor API）；`io.MouseDrawCursor` 或
+  `ImGuiMouseCursor_None` 会隐藏 OS cursor。当前 ImGui cursor closure 映射为
+  `Arrow/TextInput/ResizeAll/ResizeNS/ResizeEW/ResizeNESW/ResizeNWSE/Hand/Wait/Progress/NotAllowed`；
+  `platform::CursorShape::Crosshair` 是平台能力，不属于 ImGui 映射闭包。
 
 固定约束（E1 anti-shortcut gate）：
 - descriptor 预算固定：font + viewport，最多 2 个 `UiTextureId`（`Initialize` 的 `maxTextures` 参数 E1 传 2）。
 - 不扩展 RHI `VertexFormat` / index 类型：顶点在 CPU 端重打包为浮点格式，索引加宽为 `uint32`。
-- 不直连 SDL：`ImGuiBackendFlags_HasMouseCursors` **未**启用，待 platform 层提供 `SetCursorShape()` 抽象后再开。
+- 不直连 SDL：cursor shape/visibility 只能通过 `platform::Window` 抽象同步，禁止包含 SDL
+  头文件或调用 official SDL ImGui backend。
 
 未接入（后续批次）：
 - `EditorRenderPath` 驱动 backend（E2）

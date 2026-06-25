@@ -148,11 +148,17 @@ auto ImGuiBackend::EndFrame(platform::Window& window) -> Result<void> {
                                  "ImGuiBackend::EndFrame without BeginFrame");
     }
     ImGui::SetCurrentContext(context_.Get());
+
+    auto cursorResult = input_.UpdateMouseCursor(window);
     ImGui::Render();
     frameStarted_ = false;
 
     // Reconcile IME after the frame so io.WantTextInput reflects this frame's widgets.
-    return input_.UpdateImeState(window);
+    auto imeResult = input_.UpdateImeState(window);
+    if (cursorResult.IsErr()) {
+        return cursorResult;
+    }
+    return imeResult;
 }
 
 auto ImGuiBackend::Render(rhi::RHICommandList& commandList, std::uint32_t frameSlot)

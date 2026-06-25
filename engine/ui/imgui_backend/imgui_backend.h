@@ -17,7 +17,7 @@
 // Frame protocol (driven by the render path):
 //   BeginFrame(window, dt)  -> NewFrame metrics + ImGui::NewFrame
 //   ... caller issues ImGui:: UI calls ...
-//   EndFrame()              -> ImGui::Render + reconcile IME
+//   EndFrame(window)        -> sync OS cursor + ImGui::Render + reconcile IME
 //   Render(cmdList, slot)   -> record draw data into the command list
 //
 // Construction order guarantees the context exists before atlas/renderer.
@@ -82,7 +82,8 @@ class ImGuiBackend {
     // Update display metrics + start a new ImGui frame.  `deltaSeconds` > 0.
     [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds) -> Result<void>;
 
-    // Finalize the ImGui frame (ImGui::Render) and reconcile IME state.
+    // Finalize the ImGui frame: sync the OS cursor request before ImGui::Render,
+    // then reconcile IME state after render.
     [[nodiscard]] auto EndFrame(platform::Window& window) -> Result<void>;
 
     // Record the finalized draw data into a command list already inside a
