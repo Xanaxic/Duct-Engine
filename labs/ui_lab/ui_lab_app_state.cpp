@@ -2,18 +2,24 @@
 
 namespace duct::ui_lab {
 
-auto ScreenName(UiLabScreen screen) noexcept -> const char* {
-    switch (screen) {
-    case UiLabScreen::ThemeGallery:
-        return "Theme";
-    case UiLabScreen::ButtonGallery:
-        return "Buttons";
-    case UiLabScreen::IconGallery:
-        return "Icons";
-    case UiLabScreen::ToolbarGallery:
-        return "Toolbar";
-    }
-    return "Unknown";
+void SetAllUiLabGalleryWindowsVisible(UiLabAppState& state, bool visible) noexcept {
+    state.windows.iconGallery = visible;
+    state.windows.buttonGallery = visible;
+    state.windows.toolbarGallery = visible;
+    state.windows.themeGallery = visible;
+    state.windows.diagnostics = true;
+}
+
+void ResetUiLabWindowLayout(UiLabAppState& state) noexcept {
+    state.resetWindowLayout = true;
+}
+
+void ResetUiLabControls(UiLabAppState& state) {
+    state.windows = UiLabWindowVisibility{};
+    state.iconPreview = UiLabIconPreviewSettings{};
+    state.diagnostics = UiLabDiagnostics{};
+    state.toolbar = editor_widgets::DuctToolbarState{};
+    state.resetWindowLayout = true;
 }
 
 } // namespace duct::ui_lab

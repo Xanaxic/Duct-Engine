@@ -99,11 +99,14 @@ struct ButtonPalette {
     const EditorColorRole textRole =
         disabled ? EditorColorRole::TextDisabled : EditorColorRole::TextPrimary;
 
-    const auto frameBg =
-        imgui_theme::Color(tokens, disabled ? EditorColorRole::PanelBgAlt : palette.base);
-    const auto frameHovered =
-        imgui_theme::Color(tokens, disabled ? EditorColorRole::PanelBgAlt : palette.hovered);
-    const auto frameActive = imgui_theme::Color(tokens, palette.active);
+    const auto frameBg = imgui_theme::Color(
+        tokens, disabled ? EditorColorRole::PanelBgAlt
+                         : (selected ? EditorColorRole::AccentActive : palette.base));
+    const auto frameHovered = imgui_theme::Color(
+        tokens, disabled ? EditorColorRole::PanelBgAlt
+                         : (selected ? EditorColorRole::AccentHovered : palette.hovered));
+    const auto frameActive =
+        imgui_theme::Color(tokens, selected ? EditorColorRole::AccentActive : palette.active);
     const auto text = imgui_theme::Color(tokens, textRole);
     const auto border = imgui_theme::Color(tokens, selected ? EditorColorRole::SelectionOutline
                                                             : EditorColorRole::Border);
@@ -154,11 +157,14 @@ struct ButtonPalette {
     const EditorColorRole textRole =
         disabled ? EditorColorRole::TextDisabled : EditorColorRole::TextPrimary;
 
-    const auto frameBg =
-        imgui_theme::Color(tokens, disabled ? EditorColorRole::PanelBgAlt : palette.base);
-    const auto frameHovered =
-        imgui_theme::Color(tokens, disabled ? EditorColorRole::PanelBgAlt : palette.hovered);
-    const auto frameActive = imgui_theme::Color(tokens, palette.active);
+    const auto frameBg = imgui_theme::Color(
+        tokens, disabled ? EditorColorRole::PanelBgAlt
+                         : (selected ? EditorColorRole::AccentActive : palette.base));
+    const auto frameHovered = imgui_theme::Color(
+        tokens, disabled ? EditorColorRole::PanelBgAlt
+                         : (selected ? EditorColorRole::AccentHovered : palette.hovered));
+    const auto frameActive =
+        imgui_theme::Color(tokens, selected ? EditorColorRole::AccentActive : palette.active);
     const auto text = imgui_theme::Color(tokens, textRole);
     const auto border = imgui_theme::Color(tokens, selected ? EditorColorRole::SelectionOutline
                                                             : EditorColorRole::Border);

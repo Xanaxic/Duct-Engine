@@ -4,6 +4,8 @@
 
 #include <imgui.h>
 
+#include <cmath>
+#include <cstdint>
 #include <string>
 
 namespace duct::imgui_theme {
@@ -24,6 +26,14 @@ namespace {
     return static_cast<std::size_t>(role) < kEditorSpacingRoleCount;
 }
 
+[[nodiscard]] auto Srgb8ToLinear(std::uint8_t channel) -> float {
+    const float c = static_cast<float>(channel) / 255.0F;
+    if (c <= 0.04045F) {
+        return c / 12.92F;
+    }
+    return std::pow((c + 0.055F) / 1.055F, 2.4F);
+}
+
 } // namespace
 
 // ---- Stage 1: source token factories ----
@@ -34,56 +44,57 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     using F = EditorFontRole;
     EditorThemeSourceTokens t{};
 
-    // Duct Industrial Graphite: graphite black, dark gray panels, muted
-    // industrial contrast, orange/amber accent, low-glare surfaces.
-    const auto color = [&](R role, float r, float g, float b, float a) {
-        t.colors[static_cast<std::size_t>(role)] = duct::math::float4{r, g, b, a};
+    // Duct Industrial Graphite: near-black graphite base, layered charcoal panels,
+    // strong duct-orange accent, low-glare surfaces.
+    const auto colorSrgb8 = [&](R role, std::uint8_t r, std::uint8_t g, std::uint8_t b, float a) {
+        t.colors[static_cast<std::size_t>(role)] =
+            duct::math::float4{Srgb8ToLinear(r), Srgb8ToLinear(g), Srgb8ToLinear(b), a};
     };
 
-    // Surfaces (linear-grayscale graphite ramp).
-    color(R::WindowBg, 0.094F, 0.094F, 0.098F, 1.0F);   // #181819
-    color(R::PanelBg, 0.118F, 0.118F, 0.125F, 1.0F);    // #1e1e20
-    color(R::PanelBgAlt, 0.141F, 0.141F, 0.149F, 1.0F); // #242426
-    color(R::PopupBg, 0.094F, 0.094F, 0.098F, 0.98F);
-    color(R::ViewportBg, 0.047F, 0.047F, 0.051F, 1.0F); // #0c0c0d
+    // Surfaces (near-black graphite ramp, target sRGB).
+    colorSrgb8(R::WindowBg, 0x09, 0x0B, 0x0C, 1.0F);
+    colorSrgb8(R::PanelBg, 0x0E, 0x11, 0x13, 1.0F);
+    colorSrgb8(R::PanelBgAlt, 0x15, 0x19, 0x1C, 1.0F);
+    colorSrgb8(R::PopupBg, 0x0B, 0x0D, 0x0F, 0.98F);
+    colorSrgb8(R::ViewportBg, 0x05, 0x06, 0x07, 1.0F);
 
     // Headers / tabs.
-    color(R::Header, 0.165F, 0.165F, 0.173F, 1.0F);
-    color(R::HeaderHovered, 0.212F, 0.212F, 0.220F, 1.0F);
-    color(R::HeaderActive, 0.247F, 0.247F, 0.255F, 1.0F);
-    color(R::Tab, 0.118F, 0.118F, 0.125F, 1.0F);
-    color(R::TabHovered, 0.212F, 0.212F, 0.220F, 1.0F);
-    color(R::TabActive, 0.165F, 0.165F, 0.173F, 1.0F);
+    colorSrgb8(R::Header, 0x15, 0x19, 0x1C, 1.0F);
+    colorSrgb8(R::HeaderHovered, 0x20, 0x26, 0x2A, 1.0F);
+    colorSrgb8(R::HeaderActive, 0x28, 0x2F, 0x34, 1.0F);
+    colorSrgb8(R::Tab, 0x0E, 0x11, 0x13, 1.0F);
+    colorSrgb8(R::TabHovered, 0x20, 0x26, 0x2A, 1.0F);
+    colorSrgb8(R::TabActive, 0x15, 0x19, 0x1C, 1.0F);
 
     // Borders.
-    color(R::Border, 0.220F, 0.220F, 0.228F, 0.60F);
-    color(R::BorderStrong, 0.330F, 0.330F, 0.337F, 1.0F);
+    colorSrgb8(R::Border, 0x1E, 0x23, 0x26, 0.86F);
+    colorSrgb8(R::BorderStrong, 0x33, 0x3A, 0x3F, 1.0F);
 
     // Text.
-    color(R::TextPrimary, 0.847F, 0.847F, 0.855F, 1.0F);
-    color(R::TextSecondary, 0.553F, 0.553F, 0.561F, 1.0F);
-    color(R::TextDisabled, 0.376F, 0.376F, 0.384F, 1.0F);
+    colorSrgb8(R::TextPrimary, 0xDC, 0xE1, 0xDF, 1.0F);
+    colorSrgb8(R::TextSecondary, 0xA1, 0xAA, 0xA7, 1.0F);
+    colorSrgb8(R::TextDisabled, 0x5F, 0x66, 0x64, 1.0F);
 
-    // Accent (amber/orange).
-    color(R::Accent, 0.918F, 0.541F, 0.137F, 1.0F); // #eb8a23
-    color(R::AccentHovered, 0.965F, 0.620F, 0.196F, 1.0F);
-    color(R::AccentActive, 0.835F, 0.475F, 0.094F, 1.0F);
+    // Accent (duct orange).
+    colorSrgb8(R::Accent, 0xF5, 0x80, 0x20, 1.0F);
+    colorSrgb8(R::AccentHovered, 0xFF, 0x9A, 0x3D, 1.0F);
+    colorSrgb8(R::AccentActive, 0xDB, 0x64, 0x0C, 1.0F);
 
     // Status.
-    color(R::Warning, 0.941F, 0.745F, 0.137F, 1.0F);
-    color(R::Error, 0.882F, 0.275F, 0.275F, 1.0F);
-    color(R::Success, 0.376F, 0.745F, 0.412F, 1.0F);
+    colorSrgb8(R::Warning, 0xF9, 0xC7, 0x4F, 1.0F);
+    colorSrgb8(R::Error, 0xF0, 0x5B, 0x66, 1.0F);
+    colorSrgb8(R::Success, 0x73, 0xD2, 0x8B, 1.0F);
 
     // Viewport helpers.
-    color(R::GridMinor, 0.220F, 0.220F, 0.228F, 0.45F);
-    color(R::GridMajor, 0.330F, 0.330F, 0.337F, 0.75F);
+    colorSrgb8(R::GridMinor, 0x1E, 0x23, 0x26, 0.42F);
+    colorSrgb8(R::GridMajor, 0x33, 0x3A, 0x3F, 0.72F);
 
     // Gizmo axes (RGB convention).
-    color(R::GizmoX, 0.882F, 0.275F, 0.275F, 1.0F);
-    color(R::GizmoY, 0.376F, 0.745F, 0.412F, 1.0F);
-    color(R::GizmoZ, 0.275F, 0.541F, 0.882F, 1.0F);
+    colorSrgb8(R::GizmoX, 0xE1, 0x46, 0x46, 1.0F);
+    colorSrgb8(R::GizmoY, 0x60, 0xBE, 0x69, 1.0F);
+    colorSrgb8(R::GizmoZ, 0x46, 0x8A, 0xE1, 1.0F);
 
-    color(R::SelectionOutline, 0.918F, 0.541F, 0.137F, 0.85F);
+    colorSrgb8(R::SelectionOutline, 0xF5, 0x80, 0x20, 1.0F);
 
     // Spacing (px at 1x dpi).
     t.spacing[static_cast<std::size_t>(S::PanelPadding)] = 10.0F;
@@ -103,7 +114,7 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     t.fonts[static_cast<std::size_t>(F::Ui)] = kBuiltInDefaultFont;
     t.fonts[static_cast<std::size_t>(F::Mono)] = kBuiltInDefaultFont;
     t.fonts[static_cast<std::size_t>(F::Small)] = kBuiltInDefaultFont;
-    t.rounding = 3.0F;
+    t.rounding = 1.0F;
     t.borderSize = 1.0F;
     t.disabledAlpha = 0.55F;
 
@@ -202,7 +213,7 @@ auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<vo
     set(ImGuiCol_TitleBgActive, R::PanelBgAlt);
     set(ImGuiCol_TitleBgCollapsed, R::PanelBg);
     set(ImGuiCol_MenuBarBg, R::PanelBg);
-    set(ImGuiCol_ScrollbarBg, R::PanelBg);
+    set(ImGuiCol_ScrollbarBg, R::WindowBg);
     set(ImGuiCol_ScrollbarGrab, R::Border);
     set(ImGuiCol_ScrollbarGrabHovered, R::BorderStrong);
     set(ImGuiCol_ScrollbarGrabActive, R::BorderStrong);
@@ -212,7 +223,7 @@ auto ApplyThemeToImGuiStyle(const EditorThemeRuntimeTokens& tokens) -> Result<vo
     set(ImGuiCol_Button, R::PanelBgAlt);
     set(ImGuiCol_ButtonHovered, R::HeaderHovered);
     set(ImGuiCol_ButtonActive, R::HeaderActive);
-    set(ImGuiCol_FrameBg, R::PanelBgAlt);
+    set(ImGuiCol_FrameBg, R::PanelBg);
     set(ImGuiCol_FrameBgHovered, R::HeaderHovered);
     set(ImGuiCol_FrameBgActive, R::HeaderActive);
     set(ImGuiCol_Separator, R::Border);

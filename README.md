@@ -63,8 +63,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_replication` 作为独立 pilot target，已落地 reflected schema、announce、full snapshot capture/apply
     和注册进 `SimulationDomain` 的 capture/apply system 壳。
 - ✅ Labs / UI certification path
-  - `ui_lab`：E7 UI Lab shell，当前覆盖 theme/button/toolbar/icon gallery；产品 UI 组件先在 lab
-    认证，再毕业到 `engine/ui/editor_widgets`。
+  - `ui_lab`：E7 UI Lab 多窗口 certification workspace，当前提供 Theme/Button/Toolbar/Icon
+    Gallery 和 Diagnostics 独立窗口；产品 UI 组件先在 lab 认证，再毕业到
+    `engine/ui/editor_widgets`。
   - `rendering_lab`：E7.6 Rendering Lab foundation，当前是独立 clear/present shell +
     Clear/PBR/Grid screen registry；PBR spheres 和 grid line pipeline 尚未毕业为真实 GPU 管线。
 
@@ -245,6 +246,7 @@ GPU/window 集成测试（需要 Vulkan GPU + 显示器）：
 当前顶层依赖包括：SDL3、Vulkan Headers、Vulkan Memory Allocator、fmt、GoogleTest、Tracy、zstd、EnTT、Assimp、stb、nlohmann-json。
 
 Windows 可执行文件图标来自仓库根目录的 [Duct_Engine_logo.svg](Duct_Engine_logo.svg)，生成脚本位于 [tools/generate_windows_icon.ps1](tools/generate_windows_icon.ps1)。
+Editor / UI icon 资产交付标准见 [docs/engineering/ui-icon-asset-standards.md](docs/engineering/ui-icon-asset-standards.md)；toolbar glyph、Asset Browser 图标和 brand/app 图标不要混用。
 
 ## 仓库结构
 

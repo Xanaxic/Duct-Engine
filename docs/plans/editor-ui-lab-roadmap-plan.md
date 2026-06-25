@@ -11,6 +11,8 @@ future work unless `CODEBASE_REALITY.md` says they already exist.
 ## Current Repo Facts
 
 - `labs/ui_lab/` exists and is opt-in through `DUCT_BUILD_LABS=ON`.
+- `ui_lab` is a multi-window certification workspace with UI Lab Control,
+  Icon/Button/Toolbar/Theme Gallery, and Diagnostics windows.
 - `engine/ui/editor_widgets/` already owns certified button, toolbar, status pill,
   viewport rect, and gizmo-related primitives.
 - `editor-app` already consumes certified toolbar/status/product chrome through the
@@ -101,6 +103,9 @@ Graduation target: shared editor feedback primitives and project-entry UI flows.
   or theme details locally.
 - Missing theme, missing icon, missing font, or missing asset diagnostics must be
   visible as explicit errors or lab diagnostics. No silent fallback.
+- Runtime icon assets must follow
+  [docs/engineering/ui-icon-asset-standards.md](../engineering/ui-icon-asset-standards.md)
+  before they enter the UI Lab atlas or product editor paths.
 - Product surfaces such as Project Launcher, Content Browser, Console, and Profiler
   should return only after their required primitives are certified in UI Lab.
 

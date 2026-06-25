@@ -4,14 +4,18 @@ add_executable(ui_lab
     ui_lab_app_state.cpp
     ui_lab_render_path.h
     ui_lab_render_path.cpp
-    screens/theme_gallery.h
-    screens/theme_gallery.cpp
-    screens/button_gallery.h
-    screens/button_gallery.cpp
-    screens/icon_gallery.h
-    screens/icon_gallery.cpp
-    screens/toolbar_gallery.h
-    screens/toolbar_gallery.cpp
+    windows/ui_lab_control_window.h
+    windows/ui_lab_control_window.cpp
+    windows/diagnostics_window.h
+    windows/diagnostics_window.cpp
+    windows/theme_gallery_window.h
+    windows/theme_gallery_window.cpp
+    windows/button_gallery_window.h
+    windows/button_gallery_window.cpp
+    windows/icon_gallery_window.h
+    windows/icon_gallery_window.cpp
+    windows/toolbar_gallery_window.h
+    windows/toolbar_gallery_window.cpp
 )
 
 target_include_directories(ui_lab PRIVATE
@@ -38,12 +42,16 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     ui_lab_app_state.cpp
     ui_lab_render_path.h
     ui_lab_render_path.cpp
-    screens/theme_gallery.h
-    screens/theme_gallery.cpp
-    screens/button_gallery.h
-    screens/button_gallery.cpp
-    screens/icon_gallery.h
-    screens/icon_gallery.cpp
-    screens/toolbar_gallery.h
-    screens/toolbar_gallery.cpp
+    windows/ui_lab_control_window.h
+    windows/ui_lab_control_window.cpp
+    windows/diagnostics_window.h
+    windows/diagnostics_window.cpp
+    windows/theme_gallery_window.h
+    windows/theme_gallery_window.cpp
+    windows/button_gallery_window.h
+    windows/button_gallery_window.cpp
+    windows/icon_gallery_window.h
+    windows/icon_gallery_window.cpp
+    windows/toolbar_gallery_window.h
+    windows/toolbar_gallery_window.cpp
 )

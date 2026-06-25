@@ -156,11 +156,13 @@ L0 平台
   仍在 `duct_editor_project` 工具层实现，但项目入口 actions 尚未接线；Create/Open/Import/Scan/Remove/Reveal
   必须等 UI Lab 中完成字体、icon、logo、theme、button/list/layout 视觉认证后再接回产品面。
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
-- `ui_lab`（`labs/ui_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7 UI Lab shell，独立
-  `ApplicationDesc::renderPathFactory` 注入 `UiLabRenderPath`，只依赖 engine 侧 UI/backend/runtime
-  targets。当前提供 theme/button/toolbar gallery；Button Gallery 调用 `duct_editor_widgets`
-  button primitives，Toolbar Gallery 调用 engine 侧 `DuctToolbar` primitive 验证 text tool
-  切换、selected stripe 和 disabled action 语义；Icon Gallery 展示 E7.4 raster atlas 全部 12 个角色。
+- `ui_lab`（`labs/ui_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7 UI Lab 多窗口 certification
+  workspace，独立 `ApplicationDesc::renderPathFactory` 注入 `UiLabRenderPath`，只依赖 engine
+  侧 UI/backend/runtime targets。当前提供 UI Lab Control、Theme/Button/Toolbar/Icon Gallery
+  和 Diagnostics 独立 ImGui 窗口；Button Gallery 调用 `duct_editor_widgets` button
+  primitives，Toolbar Gallery 调用 engine 侧 `DuctToolbar` primitive 验证 text tool 切换、
+  selected stripe 和 disabled action 语义；Icon Gallery 展示 E7.4 raster atlas 全部 12 个角色，
+  支持尺寸、tint、背景和 UV 诊断。
 - `rendering_lab`（`labs/rendering_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7.6 Rendering Lab
   shell，独立 `ApplicationDesc::renderPathFactory` 注入 `RenderingLabRenderPath`，只依赖
   engine 侧 application/core/RHI/frame-graph 装配。当前提供 Clear Screen、PBR Material

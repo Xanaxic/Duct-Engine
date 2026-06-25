@@ -4,6 +4,6 @@
 
 namespace duct::ui_lab {
 
-void DrawButtonGallery(UiLabAppState& state, const ui_runtime::UiDrawContext& ui);
+void DrawUiLabControlWindow(UiLabAppState& state);
 
 } // namespace duct::ui_lab

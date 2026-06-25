@@ -181,6 +181,6 @@
 
 - **Raster icon atlas**：E7.4 已接入 runtime raster atlas。后续更换图标集时更新
   `resources/engine/ui/icons/duct_editor_icons.png`、role mapping、provenance 与相关测试，不回退到
-  字形编号路径。
+  字形编号路径。图标资产交付规格见 [ui-icon-asset-standards.md](ui-icon-asset-standards.md)。
 - **E11–E14（Graph / Timeline / Profiler 等）**：集成对应 vendor 时，各自按本矩阵的 R1–R8 规则
   和字段模板做 full audit，将条目从 Part B 升级到 Part A。

@@ -5,6 +5,6 @@
 
 namespace duct::ui_lab {
 
-void DrawToolbarGallery(UiLabAppState& state, const ui_runtime::UiDrawContext& ui);
+void DrawDiagnosticsWindow(UiLabAppState& state, const ui_runtime::UiDrawContext& ui);
 
 } // namespace duct::ui_lab

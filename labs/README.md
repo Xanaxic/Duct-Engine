@@ -12,11 +12,17 @@
 
 | Lab | 目的 | 依赖 |
 |-----|------|------|
-| `ui_lab` | 把 theme / widget / 按钮 / 图标 在隔离环境里做对、测过 | `engine/ui/*`(+ platform/rhi/application 装配所需) |
+| `ui_lab` | 多窗口 UI certification workspace，把 theme / widget / 按钮 / 图标 在隔离环境里做对、测过 | `engine/ui/*`(+ platform/rhi/application 装配所需) |
 | `rendering_lab` | 隔离验证渲染管线地基；当前有 app shell + Clear/PBR/Grid screen registry，PBR/Grid 尚未毕业为真实 GPU 管线 | `engine/application` + `engine/rendering/rhi/frame_graph` 装配所需 |
 
 labs 在概念上是 `editor-app` / `runtime-app` 的**兄弟**(都是 app:有 main + 窗口 + 帧循环),
 但目的是实验而非发布,所以单独成顶层目录、默认不参与构建。
+
+`ui_lab` 采用 ImGui demo 风格的独立窗口工作台：Control 窗口负责开关/重置布局，
+Icon/Button/Toolbar/Theme Gallery 各自独立显示，Diagnostics 窗口集中暴露 runtime/widget
+错误。它用于 UI 类型认证，不作为产品 editor 的一部分。
+Icon Gallery 使用 [docs/engineering/ui-icon-asset-standards.md](../docs/engineering/ui-icon-asset-standards.md)
+作为资产验收口径；toolbar glyph、asset icon 和 brand icon 必须分开验证。
 
 ## 三条硬规则(由 `tools/check_include_boundaries.py` 强制,违反则 CI 红)
 

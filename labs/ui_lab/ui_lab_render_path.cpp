@@ -14,11 +14,13 @@
 #include "engine/ui/imgui_backend/imgui_backend.h"
 #include "engine/ui/ui_runtime/builtin_imgui_font_resolver.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
-#include "labs/ui_lab/screens/button_gallery.h"
-#include "labs/ui_lab/screens/icon_gallery.h"
-#include "labs/ui_lab/screens/theme_gallery.h"
-#include "labs/ui_lab/screens/toolbar_gallery.h"
 #include "labs/ui_lab/ui_lab_app_state.h"
+#include "labs/ui_lab/windows/button_gallery_window.h"
+#include "labs/ui_lab/windows/diagnostics_window.h"
+#include "labs/ui_lab/windows/icon_gallery_window.h"
+#include "labs/ui_lab/windows/theme_gallery_window.h"
+#include "labs/ui_lab/windows/toolbar_gallery_window.h"
+#include "labs/ui_lab/windows/ui_lab_control_window.h"
 
 #include <imgui.h>
 
@@ -197,38 +199,18 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     ImGuiFrameScope frame{impl_->imgui, *engine.window};
 
     auto drawContext = impl_->uiRuntime.CreateDrawContext();
+    const bool layoutResetWasPending = impl_->state.resetWindowLayout;
 
-    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F}, ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize, ImGuiCond_Always);
-    ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
-                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar;
-    ImGui::Begin("UI Lab", nullptr, flags);
-
-    if (ImGui::BeginTabBar("ui_lab_tabs")) {
-        if (ImGui::BeginTabItem(ScreenName(UiLabScreen::ThemeGallery))) {
-            impl_->state.activeScreen = UiLabScreen::ThemeGallery;
-            DrawThemeGallery(impl_->state, drawContext);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem(ScreenName(UiLabScreen::ButtonGallery))) {
-            impl_->state.activeScreen = UiLabScreen::ButtonGallery;
-            DrawButtonGallery(impl_->state, drawContext);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem(ScreenName(UiLabScreen::IconGallery))) {
-            impl_->state.activeScreen = UiLabScreen::IconGallery;
-            DrawIconGallery(impl_->state, drawContext);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem(ScreenName(UiLabScreen::ToolbarGallery))) {
-            impl_->state.activeScreen = UiLabScreen::ToolbarGallery;
-            DrawToolbarGallery(impl_->state, drawContext);
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
+    impl_->state.diagnostics.runtime.clear();
+    DrawUiLabControlWindow(impl_->state);
+    DrawIconGalleryWindow(impl_->state, drawContext);
+    DrawButtonGalleryWindow(impl_->state, drawContext);
+    DrawToolbarGalleryWindow(impl_->state, drawContext);
+    DrawThemeGalleryWindow(impl_->state, drawContext);
+    DrawDiagnosticsWindow(impl_->state, drawContext);
+    if (layoutResetWasPending) {
+        impl_->state.resetWindowLayout = false;
     }
-
-    ImGui::End();
 
     return frame.End();
 }
@@ -260,7 +242,7 @@ auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> R
             renderingInfo.colorAttachment.target.kind =
                 rhi::RenderingAttachmentTargetKind::Swapchain;
             renderingInfo.colorAttachment.format = swapchain.GetFormat();
-            renderingInfo.colorAttachment.clearColor = {0.07F, 0.07F, 0.075F, 1.0F};
+            renderingInfo.colorAttachment.clearColor = {0.0015F, 0.0018F, 0.0021F, 1.0F};
             renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Clear;
             renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
             renderingInfo.colorAttachment.finalState = rhi::ResourceState::Present;

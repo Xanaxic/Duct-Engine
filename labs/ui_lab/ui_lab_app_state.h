@@ -1,27 +1,45 @@
 #pragma once
 
 #include "engine/ui/editor_widgets/duct_toolbar.h"
-#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
-#include "engine/ui/ui_runtime/ui_draw_context.h"
 
+#include <array>
 #include <string>
 
 namespace duct::ui_lab {
 
-enum class UiLabScreen {
-    ThemeGallery,
-    ButtonGallery,
-    IconGallery,
-    ToolbarGallery,
+struct UiLabWindowVisibility {
+    bool iconGallery = true;
+    bool buttonGallery = true;
+    bool toolbarGallery = true;
+    bool themeGallery = true;
+    bool diagnostics = true;
+};
+
+struct UiLabIconPreviewSettings {
+    float sizePx = 48.0F;
+    bool showUv = true;
+    std::array<float, 4> tint{1.0F, 1.0F, 1.0F, 1.0F};
+    std::array<float, 4> background{0.0015F, 0.0018F, 0.0021F, 1.0F};
+};
+
+struct UiLabDiagnostics {
+    std::string runtime;
+    std::string icon;
+    std::string button;
+    std::string toolbar;
+    std::string theme;
 };
 
 struct UiLabAppState {
-    UiLabScreen activeScreen = UiLabScreen::ThemeGallery;
+    UiLabWindowVisibility windows;
+    UiLabIconPreviewSettings iconPreview;
+    UiLabDiagnostics diagnostics;
     editor_widgets::DuctToolbarState toolbar;
-    std::string lastIconError;
-    std::string lastToolbarError;
+    bool resetWindowLayout = true;
 };
 
-[[nodiscard]] auto ScreenName(UiLabScreen screen) noexcept -> const char*;
+void SetAllUiLabGalleryWindowsVisible(UiLabAppState& state, bool visible) noexcept;
+void ResetUiLabWindowLayout(UiLabAppState& state) noexcept;
+void ResetUiLabControls(UiLabAppState& state);
 
 } // namespace duct::ui_lab
