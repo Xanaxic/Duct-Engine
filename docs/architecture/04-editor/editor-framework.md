@@ -68,7 +68,7 @@ panel/menu/command registry，以及后续编辑器事件总线。
   `EditorBuiltinActions` 注册内置 action + 默认 binding 集。
 - `EditorInputChord`：key + modifier + axis + held-mouse-button 组合，文本 format/parse
   双向 round-trip；`EditorInputContext` 枚举。
-- `EditorSettings`：editor_settings.json schema/path/atomic write/recovery；
+- `EditorSettings`：editor_settings.toml schema/path/atomic write/recovery；
   持久化 `EditorViewportCameraTuning`（飞行速度），重启后恢复。
 - `EditorViewportCameraTuning`：飞行相机速度调节参数，经 EditorSettings 持久化。
 - `ViewportNavigationTool`：RMB+鼠标 editor camera 轨道，WASD/QE/Shift 飞行，

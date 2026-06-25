@@ -121,7 +121,7 @@ TEST(EditorProjectPaths, MissingProjectReturnsExplicitLoadError) {
 }
 
 TEST(EditorProjectPaths, ResolvesEditorSettingsUnderUserConfigDuctEditor) {
-    // Spec §2.4: <UserConfig>/Duct/Editor/editor_settings.json. We only assert the
+    // Spec §2.4: <UserConfig>/Duct/Editor/editor_settings.toml. We only assert the
     // trailing components (the <UserConfig> base is environment-dependent); when no
     // base is resolvable (no env), the resolver returns Err, which is also valid.
     auto result = duct::editor::ResolveEditorSettingsPath();
@@ -130,7 +130,7 @@ TEST(EditorProjectPaths, ResolvesEditorSettingsUnderUserConfigDuctEditor) {
         return;
     }
     const auto path = result.Unwrap();
-    EXPECT_EQ(path.filename(), std::filesystem::path("editor_settings.json"));
+    EXPECT_EQ(path.filename(), std::filesystem::path("editor_settings.toml"));
     EXPECT_EQ(path.parent_path().filename(), std::filesystem::path("Editor"));
     EXPECT_EQ(path.parent_path().parent_path().filename(), std::filesystem::path("Duct"));
 }

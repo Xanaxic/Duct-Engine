@@ -740,6 +740,38 @@ RULES: List[Rule] = [
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s+([<"][^>"]+[>"])')
 
 
+# Explicit, reviewed exemptions to the RULES above. Each entry whitelists a
+# specific (file, include) pair that a broad rule would otherwise flag, with a
+# recorded reason. Use this only for genuine, narrow exceptions — never to
+# weaken a rule for a whole directory.
+#
+# Each rule: (file_glob, allowed_include_regex, reason)
+Exemption = Tuple[str, str, str]
+
+EXEMPTIONS: List[Exemption] = [
+    # rhi_dispatch's public API is intentionally platform-coupled: its
+    # CreateRHIDevice / AdapterSupportsPresentation signatures take
+    # const platform::Window&. Its unit test must include window.h to name that
+    # type, even though tests/unit/rendering/** otherwise forbids platform
+    # headers.
+    (
+        "tests/unit/rendering/test_rhi_dispatch.cpp",
+        r'"engine/platform/window\.h"',
+        "rhi_dispatch public API is platform-coupled; its test needs the Window type",
+    ),
+]
+
+
+def is_exempt(rel_path: Path, include_text: str) -> bool:
+    """Return True if (file, include) matches a reviewed exemption."""
+    rel = rel_path.as_posix()
+    for file_glob, allowed_pattern, _reason in EXEMPTIONS:
+        import fnmatch
+        if fnmatch.fnmatch(rel, file_glob) and re.search(allowed_pattern, include_text):
+            return True
+    return False
+
+
 def quoted_include_path(include_text: str) -> str:
     """Return the raw path for quoted includes, or empty for system includes."""
     if include_text.startswith('"') and include_text.endswith('"'):
@@ -815,6 +847,11 @@ def check_file(filepath: Path, root: Path) -> List[Tuple[str, int, str, str]]:
             continue
 
         include_text = m.group(1)
+
+        # Reviewed exemptions short-circuit both the private-include check and
+        # the RULES loop for this specific (file, include) pair.
+        if is_exempt(rel_path, include_text):
+            continue
 
         private_violation = private_include_violation(rel_path, include_text)
         if private_violation:

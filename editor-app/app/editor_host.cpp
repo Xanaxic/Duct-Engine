@@ -204,7 +204,7 @@ struct EditorHost::Impl {
     editor::EditorDebugDrawList gridOverlay{};
     EditorGridConfig gridConfig{};
 
-    /// Persist the current camera tuning to editor_settings.json (atomic).
+    /// Persist the current camera tuning to editor_settings.toml (atomic).
     /// No-op when no settings path was resolved. Errors are logged, not fatal —
     /// a transient write failure must not abort the editor frame.
     void PersistCameraTuning() {
@@ -215,7 +215,7 @@ struct EditorHost::Impl {
         settings.viewportCamera = cameraTuning;
         if (auto saved = editor_framework::SaveEditorSettingsAtomic(settings, settingsPath);
             saved.IsErr()) {
-            DUCT_LOG_WARN(kLogCategory, "Failed to persist editor_settings.json: %s",
+            DUCT_LOG_WARN(kLogCategory, "Failed to persist editor_settings.toml: %s",
                           std::string(saved.GetMessage()).c_str());
         }
     }
@@ -798,12 +798,12 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
             next->cameraTuning = loaded.Unwrap().viewportCamera;
         } else {
             DUCT_LOG_WARN(kLogCategory,
-                          "editor_settings.json load failed (%s) — using default tuning",
+                          "editor_settings.toml load failed (%s) — using default tuning",
                           std::string(loaded.GetMessage()).c_str());
         }
     } else {
         DUCT_LOG_INFO(kLogCategory,
-                      "No user-config path for editor_settings.json (%s) — tuning not persisted",
+                      "No user-config path for editor_settings.toml (%s) — tuning not persisted",
                       std::string(pathResult.GetMessage()).c_str());
     }
     editor::ClampCameraTuning(next->cameraTuning);

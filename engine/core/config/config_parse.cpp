@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <sstream>
 
@@ -154,6 +155,29 @@ auto ParseBool(std::string_view value) -> Result<bool> {
         return Result<bool>::Ok(false);
     }
     return Result<bool>::Err(ErrorCode::FileCorrupted, "Expected boolean: " + std::string(value));
+}
+
+auto ParseFloat(std::string_view value) -> Result<float> {
+    // Use stringstream rather than std::from_chars<float>: float charconv is not
+    // available on all toolchains this project targets (same reason ParseFloat4
+    // below uses stringstream). Reject trailing garbage and non-finite values.
+    std::stringstream stream{std::string(value)};
+    float parsed = 0.0F;
+    stream >> parsed;
+    if (stream.fail()) {
+        return Result<float>::Err(ErrorCode::FileCorrupted,
+                                  "Expected float: " + std::string(value));
+    }
+    stream >> std::ws;
+    if (!stream.eof()) {
+        return Result<float>::Err(ErrorCode::FileCorrupted,
+                                  "Unexpected trailing characters in float: " + std::string(value));
+    }
+    if (!std::isfinite(parsed)) {
+        return Result<float>::Err(ErrorCode::FileCorrupted,
+                                  "Float must be finite: " + std::string(value));
+    }
+    return Result<float>::Ok(parsed);
 }
 
 auto ParseFloat4(std::string_view value) -> Result<duct::math::float4> {

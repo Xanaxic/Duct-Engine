@@ -1,5 +1,4 @@
 find_package(imgui CONFIG REQUIRED)
-find_package(nlohmann_json CONFIG REQUIRED)
 
 add_library(duct_editor_framework STATIC
     editor_framework.h
@@ -72,7 +71,6 @@ target_link_libraries(duct_editor_framework
             duct_camera
             duct_serialization
             duct_resource
-            nlohmann_json::nlohmann_json
 )
 
 duct_set_target_warnings(duct_editor_framework)

@@ -27,7 +27,7 @@ struct EditorDefaultSceneLoadPath {
     -> Result<EditorDefaultSceneLoadPath>;
 
 /// Resolve the global-user editor settings file path:
-///   <UserConfig>/Duct/Editor/editor_settings.json
+///   <UserConfig>/Duct/Editor/editor_settings.toml
 /// <UserConfig> = %APPDATA% on Windows, $XDG_CONFIG_HOME (or $HOME/.config) on
 /// POSIX. Returns Err only when no user-config base can be determined from the
 /// environment (so the caller can fall back to in-memory defaults).

@@ -3,7 +3,7 @@
 // Editor viewport camera data types for duct_editor_framework.
 //
 // EditorViewportCameraState: per-session runtime transform (NOT serialized).
-// EditorViewportCameraTuning: user preferences (serialized to editor_settings.json).
+// EditorViewportCameraTuning: user preferences (serialized to editor_settings.toml).
 //
 // Both live here so ViewportNavigationTool and EditorSettings (both in
 // duct_editor_framework) can depend on them without a reverse dependency
@@ -18,7 +18,7 @@
 namespace duct::editor {
 
 /// Per-session viewport camera transform.  Editor runtime state; NOT serialized.
-/// Only tuning is persisted (to editor_settings.json).
+/// Only tuning is persisted (to editor_settings.toml).
 struct EditorViewportCameraState {
     duct::math::float3 position{0.0F, 2.0F, -6.0F};
     float yawRadians = 0.0F;
@@ -33,7 +33,7 @@ struct EditorViewportCameraState {
 /// Non-finite fields are reset to their default values.
 void ClampCameraState(EditorViewportCameraState& camera) noexcept;
 
-/// User-tunable fly-camera preferences.  Persisted to editor_settings.json.
+/// User-tunable fly-camera preferences.  Persisted to editor_settings.toml.
 struct EditorViewportCameraTuning {
     float moveSpeed = 5.0F;           // base fly speed (m/s); RMB+wheel adjusts + writes back
     float boostMultiplier = 4.0F;     // Shift held: temporary sprint multiplier (>= 1)

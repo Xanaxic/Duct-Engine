@@ -135,9 +135,9 @@ auto ResolveEditorSettingsPath() -> Result<std::filesystem::path> {
     if (base.IsErr()) {
         return Result<std::filesystem::path>::Err(base.GetError(), std::string(base.GetMessage()));
     }
-    // <UserConfig>/Duct/Editor/editor_settings.json  (matches editor_settings.h §2.4).
+    // <UserConfig>/Duct/Editor/editor_settings.toml  (matches editor_settings.h §2.4).
     return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
-                                             "editor_settings.json");
+                                             "editor_settings.toml");
 }
 
 auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path> {

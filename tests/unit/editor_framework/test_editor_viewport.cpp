@@ -277,7 +277,7 @@ std::filesystem::path TestTempDir() {
 } // namespace
 
 TEST(EditorSettings, MissingFileReturnsDefaults) {
-    const auto path = TestTempDir() / "nonexistent_settings_xyz.json";
+    const auto path = TestTempDir() / "nonexistent_settings_xyz.toml";
     // Ensure the file does not exist.
     std::error_code ec;
     std::filesystem::remove(path, ec);
@@ -298,7 +298,7 @@ TEST(EditorSettings, MissingFileReturnsDefaults) {
 
 TEST(EditorSettings, WriteReadRoundTrip) {
     const auto dir  = TestTempDir();
-    const auto path = dir / "editor_settings_roundtrip.json";
+    const auto path = dir / "editor_settings_roundtrip.toml";
 
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
@@ -330,17 +330,17 @@ TEST(EditorSettings, WriteReadRoundTrip) {
     std::filesystem::remove(path, ec);
 }
 
-TEST(EditorSettings, CorruptedJsonReturnsErr) {
+TEST(EditorSettings, CorruptedTomlReturnsErr) {
     const auto dir  = TestTempDir();
-    const auto path = dir / "editor_settings_corrupt.json";
+    const auto path = dir / "editor_settings_corrupt.toml";
 
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
 
-    // Write intentionally bad JSON.
+    // Write intentionally bad TOML (unterminated section header).
     {
         std::ofstream f(path);
-        f << "{ this is not valid json !!";
+        f << "[unterminated_section";
     }
 
     auto result = duct::editor_framework::LoadEditorSettings(path);
@@ -351,15 +351,15 @@ TEST(EditorSettings, CorruptedJsonReturnsErr) {
 
 TEST(EditorSettings, MissingFieldsFilledWithDefaults) {
     const auto dir  = TestTempDir();
-    const auto path = dir / "editor_settings_missing_fields.json";
+    const auto path = dir / "editor_settings_missing_fields.toml";
 
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
 
-    // Write a partial settings file (only version + moveSpeed).
+    // Write a partial settings file (only version + move_speed).
     {
         std::ofstream f(path);
-        f << R"({"version":1,"viewportCamera":{"moveSpeed":7.5}})";
+        f << "version = 1\n[viewport_camera]\nmove_speed = 7.5\n";
     }
 
     auto result = duct::editor_framework::LoadEditorSettings(path);

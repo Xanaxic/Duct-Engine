@@ -17,6 +17,7 @@ namespace duct::config::parse {
 [[nodiscard]] auto ParseQuotedString(std::string_view value) -> Result<std::string>;
 [[nodiscard]] auto ParsePositiveInt(std::string_view value) -> Result<int>;
 [[nodiscard]] auto ParseBool(std::string_view value) -> Result<bool>;
+[[nodiscard]] auto ParseFloat(std::string_view value) -> Result<float>;
 [[nodiscard]] auto ParseFloat4(std::string_view value) -> Result<duct::math::float4>;
 
 } // namespace duct::config::parse
