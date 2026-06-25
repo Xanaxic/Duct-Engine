@@ -14,7 +14,9 @@ future work unless `CODEBASE_REALITY.md` says they already exist.
 - `ui_lab` is a multi-window certification workspace with UI Lab Control,
   DGUI Foundation, Icon/Button/Toolbar/Theme Gallery, and Diagnostics windows.
 - DGUI Foundation Gallery displays fake lab data for typography, surfaces,
-  controls, badges, rows, effects policy, and previous-frame DGUI stats.
+  controls, badges, rows, Basic/Refined/Product/Cinematic effects policy,
+  Product texture shadow/noise availability, Cinematic blur request gate, and
+  previous-frame DGUI stats.
 - `engine/ui/editor_widgets/` already owns certified button, toolbar, status pill,
   viewport rect, and gizmo-related primitives.
 - `editor-app` already consumes certified toolbar/status/product chrome through the
@@ -62,7 +64,8 @@ future work unless `CODEBASE_REALITY.md` says they already exist.
 
 Purpose: certify the DGUI visual foundation before product surfaces consume it:
 typography roles, surface roles, base controls, badges, dense rows, cheap
-effects, quality tiers, and frame statistics.
+effects, Product texture effects, Cinematic request gating, quality tiers, and
+frame statistics.
 
 Graduation target: DGUI primitives remain in `engine/ui/dgui`; product-specific
 compositions graduate through `engine/ui/editor_widgets` before `editor-app`

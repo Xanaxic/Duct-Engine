@@ -41,7 +41,7 @@ backend 提供的 packed texture id / size 描述进入 runtime catalog。
 
 不依赖 `duct_imgui_backend`、`duct_editor_framework`、`duct_editor_panels`、`duct_application`。
 
-`duct_dgui` 是 planned 的上层视觉 facade。`duct_ui_runtime` 仍是 initialized runtime service
+`duct_dgui` 是已落地的上层视觉 facade。`duct_ui_runtime` 仍是 initialized runtime service
 owner：它持有 theme store、icon registry、texture policy view 和 effect texture catalog；DGUI 只借用
 这些服务形成 per-frame `DguiContext`，不得反向拥有 runtime、backend 或 GPU texture 生命周期。
 
@@ -107,6 +107,6 @@ owner：它持有 theme store、icon registry、texture policy view 和 effect t
   可诊断 `Err`，runtime 不能静默替换成 blank/fake texture。
 - **draw context 是 borrowed view**：它不延长 runtime 生命周期，不缓存 app/engine services，
   只把主题、icon registry、texture policy 和 effect texture catalog 暴露给 gallery/widget 绘制。
-- **DGUI 消费 runtime，不接管 runtime**：后续 DGUI primitives 必须通过 `UiDrawContext`
+- **DGUI 消费 runtime，不接管 runtime**：DGUI primitives 必须通过 `UiDrawContext`
   读取 theme/icon/texture policy/effect catalog。缺 runtime 初始化、缺 required texture role、缺 Product
   effect texture 或预算不足要显式 `Err` / downgrade reason，不能在 DGUI 层静默替换成空白、文字或默认贴图。

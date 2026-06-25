@@ -21,8 +21,8 @@ standards:
 
 通过平台抽象层消费事件和窗口信息、通过 RHI 抽象层渲染，将 Dear ImGui 集成进引擎。
 绝不直接包含 SDL3 或 Vulkan 头文件。
-提供 ImGui 上下文初始化、每帧 NewFrame/Render 调用以及
-asset-backed font registry、字体 Atlas 与编辑器 raster icon atlas 上传。
+提供 ImGui 上下文初始化、每帧 NewFrame/Render 调用以及 asset-backed font registry、字体 Atlas、
+编辑器 raster icon atlas 和 DGUI Product-tier effect atlas 上传/register。
 
 `duct_imgui_backend` public header 暴露 `ImGuiFontRegistry`，该 registry 实现
 `imgui_theme::IEditorFontResolver`。因此 backend 对 `duct_imgui_theme` 是显式 public 依赖，
@@ -44,10 +44,11 @@ asset-backed font registry、字体 Atlas 与编辑器 raster icon atlas 上传�
 | `ImGuiPlatformInput` | `platform::Event` → ImGui IO（鼠标/键盘/滚轮/文本/焦点）；高 DPI IME 坐标换算；OS cursor request 同步；capture flags |
 | `ImGuiFontRegistry` | `ImGuiBackendDesc::fontAssets` → `AddFontFromFileTTF`；按 `family/style/sizePx` 精确解析 `IEditorFontResolver` 请求；无默认字体 fallback |
 | `ImGuiFontAtlas` | `GetTexDataAsRGBA32` → RHI 纹理（staging buffer + `CopyBufferToTexture`） |
-| `ImGuiIconAtlas` | backend-private stb PNG decode → RGBA8 RHI 纹理；只服务 `/engine/ui/icons/duct_editor_icons.png` 这类 editor raster atlas |
+| `ImGuiTextureAsset` | backend-private stb PNG decode → RGBA8 RHI texture/sampler；服务初始化期注册的 icon/noise/shadow UI texture asset |
+| `ImGuiIconAtlas` | 兼容 wrapper；内部复用 `ImGuiTextureAsset` 加载 `/engine/ui/icons/duct_editor_icons.png` 这类 editor raster atlas |
 | `ImGuiTextureRegistry` | 稳定 `UiTextureId`（index+generation）→ per-frame-slot bind group；in-flight-safe resize；由 `ImGuiBackendDesc::textureBudget.maxTextures` 提供的显式固定预算 |
 | `ImGuiRhiRenderer` | draw-data CPU 重打包 + 自写 RHI 渲染路径 + `DrawIndexed` |
-| `ImGuiBackend` | facade，组合以上模块，驱动 BeginFrame/EndFrame/Render，并在提供 icon atlas path 时公开稳定 atlas `UiTextureId` + pixel size |
+| `ImGuiBackend` | facade，组合以上模块，驱动 BeginFrame/EndFrame/Render，并在提供 icon/noise/shadow atlas path 时公开稳定 `UiTextureId` + pixel size |
 
 ## E1 状态
 
@@ -58,7 +59,13 @@ asset-backed font registry、字体 Atlas 与编辑器 raster icon atlas 上传�
   `imgui_theme::IEditorFontResolver` 注入 UI runtime。
 - `ImGuiFontAtlas`
 - `ImGuiTextureRegistry`
-- `ImGuiIconAtlas`（E7.4）：从调用方传入的 repo asset path 解码/upload/register 一张 editor icon atlas。
+- `ImGuiTextureAsset`：从调用方传入的 repo PNG path 解码/upload/register 初始化期 UI texture asset；
+  缺文件、空文件、非法 PNG、零尺寸或重复加载全部返回 `Err`。
+- `ImGuiIconAtlas`（E7.4 compatibility wrapper）：复用 `ImGuiTextureAsset` 上传 editor icon atlas。
+- optional Product-tier effect atlas path：`ImGuiBackendDesc::noiseAtlasPath` /
+  `shadowAtlasPath` 非空时，Initialize 阶段加载/register noise atlas 与 shadow atlas，并通过
+  `GetNoiseAtlasInfo()` / `GetShadowAtlasInfo()` 暴露 packed texture id + pixel size；缺失或注册超预算
+  显式 `Err`，不伪造 blank texture。
 - `ImGuiRhiRenderer`
 - `ImGuiBackend` facade
 - 自写 RHI 渲染路径（不经 imgui_impl_* 官方后端）
@@ -79,7 +86,7 @@ asset-backed font registry、字体 Atlas 与编辑器 raster icon atlas 上传�
 
 Batch 3 font registry 固定约束：
 - 初始化顺序为 `Create ImGui context -> AddFontAssets(ctx, fontAssets) -> Build font atlas ->
-  upload/register font atlas -> optional icon atlas -> renderer`。`fontAssets` 为空时保留
+  upload/register font atlas -> optional icon atlas -> optional effect atlases -> renderer`。`fontAssets` 为空时保留
   backend-only 测试路径，继续允许 ImGui default atlas。
 - `ImGuiFontRegistry::AddFontAssets` 对空 context、空 family/style、非正 size、缺失或非 regular
   file 的 path、重复 `family/style/sizePx`、`AddFontFromFileTTF` 失败全部返回 `Err`。backend
@@ -92,12 +99,14 @@ Batch 3 font registry 固定约束：
   默认值保持 E7 行为：font + viewport + icon atlas，默认最多 3 个 `UiTextureId`。现有调用方
   不设置该字段时行为不变；显式传 `0` 会由 registry 初始化校验返回 `Err`。
 - 预算是固定上限而不是增长策略。超出显式预算继续返回 `DescriptorPoolExhausted`，不静默扩容。
-  DGUI Product / Cinematic 路径后续需要 noise atlas、shadow atlas、thumbnail cache 或 effect
-  textures 时，必须通过 backend 初始化描述显式请求更大的 UI texture budget；这不是 hidden
-  dynamic growth，也不能通过普通帧 `WaitIdle()`、per-frame descriptor reset 或假成功绕过预算。
+  DGUI Product / Cinematic 路径加载 noise atlas、shadow atlas、thumbnail cache 或后续 effect
+  textures 时，必须通过 backend 初始化描述显式请求更大的 UI texture budget；这不是 hidden dynamic
+  growth，也不能通过普通帧 `WaitIdle()`、per-frame descriptor reset 或假成功绕过预算。
 - icon atlas path 可为空以支持 backend-only/non-icon 单测；editor/lab 产品集成必须传入
   `/engine/ui/icons/duct_editor_icons.png` 经 VFS 解析后的真实路径，并把 `GetIconAtlasInfo()`
   结果传给 `duct_ui_runtime`。
+- noise/shadow atlas path 可为空以保持 Basic/Refined/editor-light path；DGUI Product/Cinematic
+  helper 使用对应 texture 时，如果 runtime catalog 缺 descriptor，会返回显式 diagnostic `Err`。
 - 不扩展 RHI `VertexFormat` / index 类型：顶点在 CPU 端重打包为浮点格式，索引加宽为 `uint32`。
 - 不直连 SDL：cursor shape/visibility 只能通过 `platform::Window` 抽象同步，禁止包含 SDL
   头文件或调用 official SDL ImGui backend。
