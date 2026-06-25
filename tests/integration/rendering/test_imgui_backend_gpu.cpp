@@ -351,12 +351,12 @@ TEST(ImGuiBackendGpuIntegration, DrawsOneFrameWithRegisteredTexture) {
         PrintResultError("RHICommandList::End", commandEnd);
         FAIL() << "Command list end failed.";
     }
+    activeFrame.Disarm();
     auto submit = device.SubmitAndPresent(*cmdList);
     if (submit.IsErr()) {
         PrintResultError("SubmitAndPresent", submit);
         FAIL() << "SubmitAndPresent failed.";
     }
-    activeFrame.Disarm();
 
     device.WaitIdle();
 
