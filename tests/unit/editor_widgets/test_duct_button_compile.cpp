@@ -56,6 +56,29 @@ TEST(DuctButtonCompile, IconButtonReportsMissingIconRegistry) {
     EXPECT_NE(result.GetMessage().find("icon"), std::string_view::npos);
 }
 
+TEST(DuctButtonCompile, InvalidVariantReturnsErrForAllButtonKinds) {
+    duct::ui_runtime::UiDrawContext ui{};
+
+    duct::editor_widgets::DuctButtonDesc desc{};
+    desc.label = "Invalid Variant";
+    desc.variant = static_cast<duct::editor_widgets::DuctButtonVariant>(255);
+
+    const auto text = duct::editor_widgets::DuctTextButton(ui, desc);
+    ASSERT_TRUE(text.IsErr());
+    EXPECT_EQ(text.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(text.GetMessage().find("variant"), std::string_view::npos);
+
+    const auto icon = duct::editor_widgets::DuctIconButton(ui, desc);
+    ASSERT_TRUE(icon.IsErr());
+    EXPECT_EQ(icon.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(icon.GetMessage().find("variant"), std::string_view::npos);
+
+    const auto tool = duct::editor_widgets::DuctToolButton(ui, desc);
+    ASSERT_TRUE(tool.IsErr());
+    EXPECT_EQ(tool.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(tool.GetMessage().find("variant"), std::string_view::npos);
+}
+
 TEST(DuctButtonCompile, ToolButtonWithRasterIconRequiresLiveContextAfterValidation) {
     duct::imgui_theme::EditorThemeRuntimeStore store;
     ApplyStore(store);

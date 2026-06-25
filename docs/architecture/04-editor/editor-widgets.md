@@ -41,9 +41,10 @@ borrowed draw context 与 theme color role。
 - `DuctTextButton` / `DuctIconButton` / `DuctToolButton`：Button primitive API。调用方通过
   `DuctButtonDesc` 声明 primary / secondary / danger 变体、selected / disabled 状态以及
   icon role。颜色只读取 `UiDrawContext.theme` 中的 `EditorThemeRuntimeStore`；缺 theme、空
-  store、缺 icon registry、缺 raster atlas role、无 live ImGui context 均返回 `Result Err`，
-  不做文字、空白或字体 fallback。`DuctIconButton` / `DuctToolButton` 使用 registry 返回的
-  packed texture id + UV rect 显式绘制 atlas image，并用 theme text color tint。
+  store、非法 button variant、缺 icon registry、缺 raster atlas role、无 live ImGui context
+  均返回 `Result Err`，不做文字、空白或字体 fallback。`DuctIconButton` / `DuctToolButton`
+  使用 registry 返回的 packed texture id + UV rect 显式绘制 atlas image，并用 theme text
+  color tint。
 - `DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem`：generic selectable toolbar primitive
   API。widget 层只认识非零 `DuctToolbarItemId`，不定义 Select / Translate / Rotate / Scale 等
   产品工具枚举；产品工具列表由 editor framework/app 调用方转换成 item desc。selected 状态在

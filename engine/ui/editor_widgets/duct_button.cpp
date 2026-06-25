@@ -42,24 +42,24 @@ struct ButtonPalette {
     return tokens.spacing[index];
 }
 
-[[nodiscard]] auto PaletteFor(DuctButtonVariant variant) noexcept -> ButtonPalette {
+[[nodiscard]] auto PaletteFor(DuctButtonVariant variant) -> Result<ButtonPalette> {
     switch (variant) {
     case DuctButtonVariant::Primary:
-        return ButtonPalette{
+        return Result<ButtonPalette>::Ok(ButtonPalette{
             .base = EditorColorRole::Accent,
             .hovered = EditorColorRole::AccentHovered,
             .active = EditorColorRole::AccentActive,
-        };
+        });
     case DuctButtonVariant::Danger:
-        return ButtonPalette{
+        return Result<ButtonPalette>::Ok(ButtonPalette{
             .base = EditorColorRole::Error,
             .hovered = EditorColorRole::Error,
             .active = EditorColorRole::Error,
-        };
+        });
     case DuctButtonVariant::Secondary:
-        return ButtonPalette{};
+        return Result<ButtonPalette>::Ok(ButtonPalette{});
     }
-    return ButtonPalette{};
+    return Result<ButtonPalette>::Err(ErrorCode::InvalidData, "DuctButton variant is invalid");
 }
 
 [[nodiscard]] auto ValidateTheme(const ui_runtime::UiDrawContext& ui)
@@ -102,13 +102,13 @@ struct ButtonPalette {
 }
 
 [[nodiscard]] auto DrawButton(const EditorThemeRuntimeTokens& tokens, const DuctButtonDesc& desc,
-                              const char* label) -> Result<DuctButtonResult> {
+                              const char* label, const ButtonPalette& palette)
+    -> Result<DuctButtonResult> {
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<DuctButtonResult>::Err(ErrorCode::InvalidData,
                                              "DuctButton requires a live ImGui context");
     }
 
-    const ButtonPalette palette = PaletteFor(desc.variant);
     const bool disabled = HasFlag(desc.state, DuctButtonStateFlags::Disabled);
     const bool selected = HasFlag(desc.state, DuctButtonStateFlags::Selected);
     const EditorColorRole textRole =
@@ -160,13 +160,13 @@ struct ButtonPalette {
 
 [[nodiscard]] auto DrawImageButton(const EditorThemeRuntimeTokens& tokens,
                                    const DuctButtonDesc& desc, const ui_runtime::UiIconDesc& icon,
-                                   bool includeText) -> Result<DuctButtonResult> {
+                                   const ButtonPalette& palette, bool includeText)
+    -> Result<DuctButtonResult> {
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<DuctButtonResult>::Err(ErrorCode::InvalidData,
                                              "DuctButton requires a live ImGui context");
     }
 
-    const ButtonPalette palette = PaletteFor(desc.variant);
     const bool disabled = HasFlag(desc.state, DuctButtonStateFlags::Disabled);
     const bool selected = HasFlag(desc.state, DuctButtonStateFlags::Selected);
     const EditorColorRole textRole =
@@ -250,12 +250,17 @@ struct ButtonPalette {
                                              std::string(labelResult.GetMessage()));
     }
 
+    const auto palette = PaletteFor(desc.variant);
+    if (palette.IsErr()) {
+        return Result<DuctButtonResult>::Err(palette.GetError(), std::string(palette.GetMessage()));
+    }
+
     const auto tokens = ValidateTheme(ui);
     if (tokens.IsErr()) {
         return Result<DuctButtonResult>::Err(tokens.GetError(), std::string(tokens.GetMessage()));
     }
 
-    return DrawButton(*tokens.Unwrap(), desc, label);
+    return DrawButton(*tokens.Unwrap(), desc, label, palette.Unwrap());
 }
 
 } // namespace
@@ -273,6 +278,11 @@ auto DuctIconButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& d
                                              std::string(labelResult.GetMessage()));
     }
 
+    const auto palette = PaletteFor(desc.variant);
+    if (palette.IsErr()) {
+        return Result<DuctButtonResult>::Err(palette.GetError(), std::string(palette.GetMessage()));
+    }
+
     const auto tokens = ValidateTheme(ui);
     if (tokens.IsErr()) {
         return Result<DuctButtonResult>::Err(tokens.GetError(), std::string(tokens.GetMessage()));
@@ -283,7 +293,7 @@ auto DuctIconButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& d
         return Result<DuctButtonResult>::Err(icon.GetError(), std::string(icon.GetMessage()));
     }
 
-    return DrawImageButton(*tokens.Unwrap(), desc, icon.Unwrap(), false);
+    return DrawImageButton(*tokens.Unwrap(), desc, icon.Unwrap(), palette.Unwrap(), false);
 }
 
 auto DuctToolButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& desc)
@@ -294,6 +304,11 @@ auto DuctToolButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& d
                                              std::string(labelResult.GetMessage()));
     }
 
+    const auto palette = PaletteFor(desc.variant);
+    if (palette.IsErr()) {
+        return Result<DuctButtonResult>::Err(palette.GetError(), std::string(palette.GetMessage()));
+    }
+
     const auto tokens = ValidateTheme(ui);
     if (tokens.IsErr()) {
         return Result<DuctButtonResult>::Err(tokens.GetError(), std::string(tokens.GetMessage()));
@@ -304,7 +319,7 @@ auto DuctToolButton(const ui_runtime::UiDrawContext& ui, const DuctButtonDesc& d
         return Result<DuctButtonResult>::Err(icon.GetError(), std::string(icon.GetMessage()));
     }
 
-    return DrawImageButton(*tokens.Unwrap(), desc, icon.Unwrap(), true);
+    return DrawImageButton(*tokens.Unwrap(), desc, icon.Unwrap(), palette.Unwrap(), true);
 }
 
 } // namespace duct::editor_widgets
