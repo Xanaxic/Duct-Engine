@@ -28,6 +28,10 @@ inline constexpr int kMaxCheapShadowLayers = 4;
     return static_cast<std::size_t>(role) < kDguiSurfaceRoleCount;
 }
 
+[[nodiscard]] auto IsTextRoleValid(DguiTextRole role) noexcept -> bool {
+    return static_cast<std::size_t>(role) < kDguiTextRoleCount;
+}
+
 } // namespace
 
 auto ValidateDguiCheapShadowDesc(const DguiCheapShadowDesc& desc) -> Result<void> {
@@ -80,6 +84,52 @@ auto ValidateDguiGradientSurfaceDesc(const DguiGradientSurfaceDesc& desc) -> Res
     if (!IsSurfaceRoleValid(desc.top) || !IsSurfaceRoleValid(desc.bottom)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ValidateDguiGradientSurfaceDesc: surface role out of range");
+    }
+    return Result<void>::Ok();
+}
+
+auto ValidateDguiTextureShadowDesc(const DguiTextureShadowDesc& desc) -> Result<void> {
+    if (!IsFiniteRect(desc.screenRect) || !std::isfinite(desc.offset.x) ||
+        !std::isfinite(desc.offset.y) || !std::isfinite(desc.spread) ||
+        !std::isfinite(desc.opacity)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ValidateDguiTextureShadowDesc: values must be finite");
+    }
+    if (!IsNonEmptyRect(desc.screenRect)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ValidateDguiTextureShadowDesc: screen rect must be non-empty");
+    }
+    if (!IsTextRoleValid(desc.tint)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ValidateDguiTextureShadowDesc: tint role out of range");
+    }
+    if (desc.spread <= 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ValidateDguiTextureShadowDesc: spread must be positive");
+    }
+    if (desc.opacity < 0.0F || desc.opacity > 1.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ValidateDguiTextureShadowDesc: opacity must be in [0, 1]");
+    }
+    return Result<void>::Ok();
+}
+
+auto ValidateDguiNoiseOverlayDesc(const DguiNoiseOverlayDesc& desc) -> Result<void> {
+    if (!IsFiniteRect(desc.screenRect) || !std::isfinite(desc.opacity)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ValidateDguiNoiseOverlayDesc: values must be finite");
+    }
+    if (!IsNonEmptyRect(desc.screenRect)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ValidateDguiNoiseOverlayDesc: screen rect must be non-empty");
+    }
+    if (!IsTextRoleValid(desc.tint)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ValidateDguiNoiseOverlayDesc: tint role out of range");
+    }
+    if (desc.opacity < 0.0F || desc.opacity > 1.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ValidateDguiNoiseOverlayDesc: opacity must be in [0, 1]");
     }
     return Result<void>::Ok();
 }

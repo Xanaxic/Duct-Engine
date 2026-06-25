@@ -7,6 +7,7 @@
 #include <imgui.h>
 
 #include <filesystem>
+#include <iterator>
 #include <span>
 #include <string_view>
 
@@ -250,6 +251,135 @@ TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     EXPECT_EQ(draw.Unwrap().theme, &runtime.ThemeStore());
     EXPECT_EQ(draw.Unwrap().icons, &runtime.IconRegistry());
     EXPECT_EQ(draw.Unwrap().texturePolicy, &runtime.TexturePolicy());
+    EXPECT_EQ(draw.Unwrap().effectTextures, &runtime.EffectTextures());
+}
+
+TEST(EditorUiRuntime, EffectTextureDescriptorsPopulateCatalogAndPolicyAvailability) {
+    ImGuiContextGuard guard;
+    duct::imgui_backend::ImGuiFontRegistry fonts;
+    ASSERT_TRUE(AddGraphiteFonts(fonts, guard.Get()).IsOk());
+    const duct::ui_runtime::UiEffectTextureDesc textures[]{
+        duct::ui_runtime::UiEffectTextureDesc{
+            .role = duct::ui_runtime::UiTextureRole::NoiseAtlas,
+            .textureId = 0x0000000300000002ULL,
+            .width = 8,
+            .height = 8,
+        },
+        duct::ui_runtime::UiEffectTextureDesc{
+            .role = duct::ui_runtime::UiTextureRole::ShadowAtlas,
+            .textureId = 0x0000000400000003ULL,
+            .width = 32,
+            .height = 32,
+        },
+    };
+    duct::ui_runtime::EditorUiRuntime runtime;
+    duct::ui_runtime::EditorUiRuntimeDesc desc{};
+    desc.fontResolver = &fonts;
+    desc.iconAtlas = kTestAtlas;
+    desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
+    desc.effectTextures = textures;
+    desc.effectTextureCount = std::size(textures);
+    desc.dpiScale = 1.0F;
+
+    auto initialized = runtime.Initialize(desc);
+
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    auto noise = runtime.EffectTextures().Texture(duct::ui_runtime::UiTextureRole::NoiseAtlas);
+    ASSERT_TRUE(noise.IsOk()) << noise.GetMessage();
+    EXPECT_EQ(noise.Unwrap().textureId, textures[0].textureId);
+    auto shadow = runtime.EffectTextures().Texture(duct::ui_runtime::UiTextureRole::ShadowAtlas);
+    ASSERT_TRUE(shadow.IsOk()) << shadow.GetMessage();
+    EXPECT_EQ(shadow.Unwrap().textureId, textures[1].textureId);
+
+    auto noisePolicy = runtime.TexturePolicy().Role(duct::ui_runtime::UiTextureRole::NoiseAtlas);
+    ASSERT_TRUE(noisePolicy.IsOk()) << noisePolicy.GetMessage();
+    EXPECT_EQ(noisePolicy.Unwrap().availableSlots, 1u);
+    auto shadowPolicy = runtime.TexturePolicy().Role(duct::ui_runtime::UiTextureRole::ShadowAtlas);
+    ASSERT_TRUE(shadowPolicy.IsOk()) << shadowPolicy.GetMessage();
+    EXPECT_EQ(shadowPolicy.Unwrap().availableSlots, 1u);
+
+    auto draw = runtime.CreateDrawContext();
+    ASSERT_TRUE(draw.IsOk()) << draw.GetMessage();
+    EXPECT_EQ(draw.Unwrap().effectTextures, &runtime.EffectTextures());
+}
+
+TEST(EditorUiRuntime, EffectAvailabilityIsDerivedFromDescriptors) {
+    ImGuiContextGuard guard;
+    duct::imgui_backend::ImGuiFontRegistry fonts;
+    ASSERT_TRUE(AddGraphiteFonts(fonts, guard.Get()).IsOk());
+    const duct::ui_runtime::UiTextureRoleAvailabilityDesc claimedAvailability[]{
+        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
+            .role = duct::ui_runtime::UiTextureRole::NoiseAtlas,
+            .availableSlots = 1,
+        },
+        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
+            .role = duct::ui_runtime::UiTextureRole::ShadowAtlas,
+            .availableSlots = 1,
+        },
+    };
+    duct::ui_runtime::EditorUiRuntime runtime;
+    duct::ui_runtime::EditorUiRuntimeDesc desc{};
+    desc.fontResolver = &fonts;
+    desc.iconAtlas = kTestAtlas;
+    desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
+    desc.texturePolicy.availability = claimedAvailability;
+    desc.texturePolicy.availabilityCount = std::size(claimedAvailability);
+    desc.dpiScale = 1.0F;
+
+    auto initialized = runtime.Initialize(desc);
+
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    auto noisePolicy = runtime.TexturePolicy().Role(duct::ui_runtime::UiTextureRole::NoiseAtlas);
+    ASSERT_TRUE(noisePolicy.IsOk()) << noisePolicy.GetMessage();
+    EXPECT_EQ(noisePolicy.Unwrap().availableSlots, 0u);
+    auto shadowPolicy = runtime.TexturePolicy().Role(duct::ui_runtime::UiTextureRole::ShadowAtlas);
+    ASSERT_TRUE(shadowPolicy.IsOk()) << shadowPolicy.GetMessage();
+    EXPECT_EQ(shadowPolicy.Unwrap().availableSlots, 0u);
+}
+
+TEST(UiEffectTextureCatalog, RejectsInvalidEffectDescriptors) {
+    duct::ui_runtime::UiEffectTextureCatalog catalog;
+    const duct::ui_runtime::UiEffectTextureDesc badRole[]{
+        duct::ui_runtime::UiEffectTextureDesc{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .textureId = 1,
+            .width = 8,
+            .height = 8,
+        },
+    };
+    auto result = catalog.Initialize(badRole, std::size(badRole));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+
+    const duct::ui_runtime::UiEffectTextureDesc zeroTexture[]{
+        duct::ui_runtime::UiEffectTextureDesc{
+            .role = duct::ui_runtime::UiTextureRole::NoiseAtlas,
+            .textureId = 0,
+            .width = 8,
+            .height = 8,
+        },
+    };
+    result = catalog.Initialize(zeroTexture, std::size(zeroTexture));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+
+    const duct::ui_runtime::UiEffectTextureDesc duplicate[]{
+        duct::ui_runtime::UiEffectTextureDesc{
+            .role = duct::ui_runtime::UiTextureRole::NoiseAtlas,
+            .textureId = 1,
+            .width = 8,
+            .height = 8,
+        },
+        duct::ui_runtime::UiEffectTextureDesc{
+            .role = duct::ui_runtime::UiTextureRole::NoiseAtlas,
+            .textureId = 2,
+            .width = 8,
+            .height = 8,
+        },
+    };
+    result = catalog.Initialize(duplicate, std::size(duplicate));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
 }
 
 TEST(UiTexturePolicy, MaxTexturesZeroReturnsErr) {

@@ -8,6 +8,7 @@
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/imgui_theme/imgui_theme.h"
 #include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <imgui.h>
 
@@ -84,6 +85,24 @@ void ApplyWindowPlacement(const UiLabAppState& state) {
         return nullptr;
     }
     return ctx.ui->theme->Current()->fonts[index].font;
+}
+
+[[nodiscard]] auto EffectTextureStatus(const dgui::DguiContext& ctx, ui_runtime::UiTextureRole role)
+    -> const char* {
+    if (ctx.ui == nullptr || ctx.ui->effectTextures == nullptr) {
+        return "catalog missing";
+    }
+    if (!ctx.ui->effectTextures->HasTexture(role)) {
+        return "missing";
+    }
+    if (ctx.ui->texturePolicy == nullptr) {
+        return "policy missing";
+    }
+    auto policy = ctx.ui->texturePolicy->Role(role);
+    if (policy.IsErr()) {
+        return "policy unavailable";
+    }
+    return policy.Unwrap().availableSlots > 0 ? "available" : "not available";
 }
 
 void CaptureDguiDiagnostic(UiLabAppState& state, const char* label, const Result<void>& result) {
@@ -386,16 +405,29 @@ void DrawEffects(UiLabAppState& state, const dgui::DguiContext& ctx,
                 quality.downgradeReason != nullptr ? quality.downgradeReason : "none");
     ImGui::Text("Cheap shadow: %s", quality.cheapShadow ? "available" : "disabled");
     ImGui::Text("Gradient: %s", quality.gradient ? "available" : "disabled");
-    ImGui::Text("Texture shadow/noise: %s", quality.textureShadow || quality.noiseTexture
-                                                ? "requested; texture assets unavailable"
-                                                : "disabled");
-    ImGui::Text("Blur: %s",
-                quality.blur ? "requested; offscreen pass unavailable" : "disabled");
+    ImGui::Text("Texture shadow: %s",
+                quality.textureShadow
+                    ? EffectTextureStatus(ctx, ui_runtime::UiTextureRole::ShadowAtlas)
+                    : "disabled");
+    ImGui::Text("Noise overlay: %s",
+                quality.noiseTexture
+                    ? EffectTextureStatus(ctx, ui_runtime::UiTextureRole::NoiseAtlas)
+                    : "disabled");
+    ImGui::Text("Blur: %s", quality.blur ? "requested; offscreen pass unavailable" : "disabled");
 
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     const ImVec2 size{ImGui::GetContentRegionAvail().x, 84.0F};
     ImGui::Dummy(size);
     const dgui::DguiRect rect = ToRect(pos, size);
+    CaptureDguiDiagnostic(
+        state, "Effects texture shadow",
+        dgui::DrawTextureShadow(ctx, quality,
+                                dgui::DguiTextureShadowDesc{
+                                    .screenRect = rect,
+                                    .offset = dgui::DguiVec2{.x = 0.0F, .y = 6.0F},
+                                    .spread = 16.0F,
+                                    .opacity = 0.32F,
+                                }));
     CaptureDguiDiagnostic(state, "Effects shadow",
                           dgui::DrawCheapShadow(ctx, quality,
                                                 dgui::DguiCheapShadowDesc{
@@ -421,6 +453,12 @@ void DrawEffects(UiLabAppState& state, const dgui::DguiContext& ctx,
                                                    ctx.style.metrics.radiusMd,
                                                    ctx.style.metrics.border));
         }
+        CaptureDguiDiagnostic(state, "Effects noise",
+                              dgui::DrawNoiseOverlay(ctx, quality,
+                                                     dgui::DguiNoiseOverlayDesc{
+                                                         .screenRect = rect,
+                                                         .opacity = 0.12F,
+                                                     }));
     } else {
         CaptureDguiDiagnostic(state, "Effects fallback surface",
                               dgui::DrawSurface(ctx, dgui::DguiSurfaceDesc{
@@ -432,8 +470,7 @@ void DrawEffects(UiLabAppState& state, const dgui::DguiContext& ctx,
     }
     CaptureDguiDiagnostic(state, "Effects label",
                           dgui::DrawTextClipped(ctx, rect, dgui::DguiTextRole::Primary,
-                                                "Quality preview",
-                                                dgui::DguiTextAlign::Center));
+                                                "Quality preview", dgui::DguiTextAlign::Center));
 }
 
 void DrawPerformance(const UiLabAppState& state, const dgui::DguiVisualBudget& budget,

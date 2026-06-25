@@ -13,6 +13,23 @@ namespace duct::imgui_backend {
 
 namespace {
 constexpr log::Category kLogCategory{"ImGuiBackend"};
+
+[[nodiscard]] auto LoadAndRegisterTexture(rhi::RHIDevice& device, ImGuiTextureRegistry& registry,
+                                          ImGuiTextureAsset& asset, const std::string& path,
+                                          const std::string& debugName) -> Result<UiTextureId> {
+    auto loadResult = asset.LoadPngRgba8(device, path, debugName);
+    if (loadResult.IsErr()) {
+        return Result<UiTextureId>::Err(loadResult.GetError(),
+                                        std::string(loadResult.GetMessage()));
+    }
+
+    auto idResult = registry.Register(asset.GetTexture(), asset.GetSampler());
+    if (idResult.IsErr()) {
+        asset.Shutdown();
+        return Result<UiTextureId>::Err(idResult.GetError(), std::string(idResult.GetMessage()));
+    }
+    return idResult;
+}
 } // namespace
 
 ImGuiBackend::~ImGuiBackend() {
@@ -101,19 +118,9 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     // 7. Optional editor icon atlas upload/register. Product/editor runtime
     // requires this descriptor; backend-only tests may omit it.
     if (!desc.iconAtlasPath.empty()) {
-        auto iconAtlasResult = iconAtlas_.Load(*desc.device, desc.iconAtlasPath);
-        if (iconAtlasResult.IsErr()) {
-            fontAtlas_.Shutdown();
-            registry_.Shutdown();
-            fontRegistry_.Clear();
-            input_.Shutdown();
-            context_.Destroy();
-            return iconAtlasResult;
-        }
-
-        auto iconIdResult = registry_.Register(iconAtlas_.GetTexture(), iconAtlas_.GetSampler());
+        auto iconIdResult = LoadAndRegisterTexture(*desc.device, registry_, iconAtlas_,
+                                                   desc.iconAtlasPath, "DuctEditorIconAtlas");
         if (iconIdResult.IsErr()) {
-            iconAtlas_.Shutdown();
             fontAtlas_.Shutdown();
             registry_.Shutdown();
             fontRegistry_.Clear();
@@ -125,10 +132,46 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
         iconAtlasTextureId_ = iconIdResult.Unwrap();
     }
 
-    // 8. Renderer (pipeline + per-frame buffers).
+    // 8. Optional DGUI Product-tier effect atlases. They are permanent UI
+    // textures registered at backend initialization, never uploaded per frame.
+    if (!desc.noiseAtlasPath.empty()) {
+        auto noiseIdResult = LoadAndRegisterTexture(*desc.device, registry_, noiseAtlas_,
+                                                    desc.noiseAtlasPath, "DuctDguiNoiseAtlas");
+        if (noiseIdResult.IsErr()) {
+            iconAtlas_.Shutdown();
+            fontAtlas_.Shutdown();
+            registry_.Shutdown();
+            fontRegistry_.Clear();
+            input_.Shutdown();
+            context_.Destroy();
+            return Result<void>::Err(noiseIdResult.GetError(),
+                                     std::string(noiseIdResult.GetMessage()));
+        }
+        noiseAtlasTextureId_ = noiseIdResult.Unwrap();
+    }
+    if (!desc.shadowAtlasPath.empty()) {
+        auto shadowIdResult = LoadAndRegisterTexture(*desc.device, registry_, shadowAtlas_,
+                                                     desc.shadowAtlasPath, "DuctDguiShadowAtlas");
+        if (shadowIdResult.IsErr()) {
+            noiseAtlas_.Shutdown();
+            iconAtlas_.Shutdown();
+            fontAtlas_.Shutdown();
+            registry_.Shutdown();
+            fontRegistry_.Clear();
+            input_.Shutdown();
+            context_.Destroy();
+            return Result<void>::Err(shadowIdResult.GetError(),
+                                     std::string(shadowIdResult.GetMessage()));
+        }
+        shadowAtlasTextureId_ = shadowIdResult.Unwrap();
+    }
+
+    // 9. Renderer (pipeline + per-frame buffers).
     auto rendererResult = renderer_.Initialize(*desc.device, registry_, desc.shaderDir,
                                                desc.colorFormat, desc.framesInFlight);
     if (rendererResult.IsErr()) {
+        shadowAtlas_.Shutdown();
+        noiseAtlas_.Shutdown();
         iconAtlas_.Shutdown();
         fontAtlas_.Shutdown();
         registry_.Shutdown();
@@ -154,6 +197,8 @@ void ImGuiBackend::Shutdown() noexcept {
     // than whatever was last set globally (matters for multi-context / tests).
     ImGui::SetCurrentContext(context_.Get());
     renderer_.Shutdown();
+    shadowAtlas_.Shutdown();
+    noiseAtlas_.Shutdown();
     iconAtlas_.Shutdown();
     fontAtlas_.Shutdown();
     registry_.Shutdown();
@@ -161,6 +206,8 @@ void ImGuiBackend::Shutdown() noexcept {
     input_.Shutdown();
     context_.Destroy();
     iconAtlasTextureId_ = UiTextureId{};
+    noiseAtlasTextureId_ = UiTextureId{};
+    shadowAtlasTextureId_ = UiTextureId{};
     fontTextureId_ = UiTextureId{};
     frameStarted_ = false;
     initialized_ = false;
@@ -262,6 +309,38 @@ auto ImGuiBackend::GetIconAtlasInfo() const -> Result<ImGuiIconAtlasInfo> {
         .textureId = iconAtlasTextureId_,
         .width = iconAtlas_.GetWidth(),
         .height = iconAtlas_.GetHeight(),
+    });
+}
+
+auto ImGuiBackend::GetNoiseAtlasInfo() const -> Result<ImGuiEffectTextureInfo> {
+    if (!initialized_) {
+        return Result<ImGuiEffectTextureInfo>::Err(ErrorCode::InvalidData,
+                                                   "ImGuiBackend not initialized");
+    }
+    if (!noiseAtlasTextureId_.IsValid()) {
+        return Result<ImGuiEffectTextureInfo>::Err(ErrorCode::InvalidData,
+                                                   "ImGuiBackend noise atlas is not loaded");
+    }
+    return Result<ImGuiEffectTextureInfo>::Ok(ImGuiEffectTextureInfo{
+        .textureId = noiseAtlasTextureId_,
+        .width = noiseAtlas_.GetWidth(),
+        .height = noiseAtlas_.GetHeight(),
+    });
+}
+
+auto ImGuiBackend::GetShadowAtlasInfo() const -> Result<ImGuiEffectTextureInfo> {
+    if (!initialized_) {
+        return Result<ImGuiEffectTextureInfo>::Err(ErrorCode::InvalidData,
+                                                   "ImGuiBackend not initialized");
+    }
+    if (!shadowAtlasTextureId_.IsValid()) {
+        return Result<ImGuiEffectTextureInfo>::Err(ErrorCode::InvalidData,
+                                                   "ImGuiBackend shadow atlas is not loaded");
+    }
+    return Result<ImGuiEffectTextureInfo>::Ok(ImGuiEffectTextureInfo{
+        .textureId = shadowAtlasTextureId_,
+        .width = shadowAtlas_.GetWidth(),
+        .height = shadowAtlas_.GetHeight(),
     });
 }
 

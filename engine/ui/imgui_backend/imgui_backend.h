@@ -26,9 +26,9 @@
 #include "engine/ui/imgui_backend/imgui_context.h"
 #include "engine/ui/imgui_backend/imgui_font_atlas.h"
 #include "engine/ui/imgui_backend/imgui_font_registry.h"
-#include "engine/ui/imgui_backend/imgui_icon_atlas.h"
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
 #include "engine/ui/imgui_backend/imgui_rhi_renderer.h"
+#include "engine/ui/imgui_backend/imgui_texture_asset.h"
 #include "engine/ui/imgui_backend/imgui_texture_registry.h"
 
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -56,8 +56,10 @@ struct ImGuiTextureBudgetDesc {
 
 struct ImGuiBackendDesc {
     rhi::RHIDevice* device = nullptr;
-    std::string shaderDir;     // directory containing "imgui/*.spv"
-    std::string iconAtlasPath; // optional PNG atlas for editor icons
+    std::string shaderDir;       // directory containing "imgui/*.spv"
+    std::string iconAtlasPath;   // optional PNG atlas for editor icons
+    std::string noiseAtlasPath;  // optional PNG atlas for Product-tier DGUI noise
+    std::string shadowAtlasPath; // optional PNG atlas for Product-tier DGUI shadow
     std::vector<ImGuiFontAssetDesc> fontAssets{};
     rhi::Format colorFormat = rhi::Format::Undefined; // target attachment format
     std::uint32_t framesInFlight = 0;                 // from FrameResourceContext.framesInFlight
@@ -65,6 +67,12 @@ struct ImGuiBackendDesc {
 };
 
 struct ImGuiIconAtlasInfo {
+    UiTextureId textureId{};
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
+struct ImGuiEffectTextureInfo {
     UiTextureId textureId{};
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -124,6 +132,8 @@ class ImGuiBackend {
         return fontRegistry_;
     }
     [[nodiscard]] auto GetIconAtlasInfo() const -> Result<ImGuiIconAtlasInfo>;
+    [[nodiscard]] auto GetNoiseAtlasInfo() const -> Result<ImGuiEffectTextureInfo>;
+    [[nodiscard]] auto GetShadowAtlasInfo() const -> Result<ImGuiEffectTextureInfo>;
     [[nodiscard]] auto GetTextureRegistry() noexcept -> ImGuiTextureRegistry& { return registry_; }
 
   private:
@@ -133,11 +143,15 @@ class ImGuiBackend {
     ImGuiPlatformInput input_{};
     ImGuiFontRegistry fontRegistry_{};
     ImGuiFontAtlas fontAtlas_{};
-    ImGuiIconAtlas iconAtlas_{};
+    ImGuiTextureAsset iconAtlas_{};
+    ImGuiTextureAsset noiseAtlas_{};
+    ImGuiTextureAsset shadowAtlas_{};
     ImGuiTextureRegistry registry_{};
     ImGuiRhiRenderer renderer_{};
     UiTextureId fontTextureId_{};
     UiTextureId iconAtlasTextureId_{};
+    UiTextureId noiseAtlasTextureId_{};
+    UiTextureId shadowAtlasTextureId_{};
 };
 
 } // namespace duct::imgui_backend

@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <imgui.h>
 
@@ -335,6 +336,96 @@ auto DrawGradientSurface(const DguiContext& ctx, const DguiResolvedQuality& qual
     const ImU32 bottom = ToImColor(SurfaceColor(ctx.style, desc.bottom));
     ImGui::GetWindowDrawList()->AddRectFilledMultiColor(ToImVec2(rect.min), ToImVec2(rect.max), top,
                                                         top, bottom, bottom);
+    return Result<void>::Ok();
+}
+
+auto DrawTextureShadow(const DguiContext& ctx, const DguiResolvedQuality& quality,
+                       const DguiTextureShadowDesc& desc) -> Result<void> {
+    auto validContext = ValidateContext(ctx);
+    if (validContext.IsErr()) {
+        return validContext;
+    }
+    auto validDesc = ValidateDguiTextureShadowDesc(desc);
+    if (validDesc.IsErr()) {
+        return validDesc;
+    }
+    if (!quality.textureShadow) {
+        return Result<void>::Ok();
+    }
+    if (ctx.ui->effectTextures == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DrawTextureShadow: effect texture catalog is unavailable");
+    }
+    if (!IsTextRoleValid(desc.tint)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DrawTextureShadow: tint role out of range");
+    }
+
+    auto texture = ctx.ui->effectTextures->Texture(ui_runtime::UiTextureRole::ShadowAtlas);
+    if (texture.IsErr()) {
+        return Result<void>::Err(texture.GetError(),
+                                 "DrawTextureShadow: shadow atlas unavailable: " +
+                                     std::string(texture.GetMessage()));
+    }
+
+    const DguiRect rect = SnapRectToPixelGrid(DguiRect{
+        .min =
+            DguiVec2{
+                .x = desc.screenRect.min.x + desc.offset.x - desc.spread,
+                .y = desc.screenRect.min.y + desc.offset.y - desc.spread,
+            },
+        .max =
+            DguiVec2{
+                .x = desc.screenRect.max.x + desc.offset.x + desc.spread,
+                .y = desc.screenRect.max.y + desc.offset.y + desc.spread,
+            },
+    });
+    math::float4 tint = TextColor(ctx.style, desc.tint);
+    tint.w *= desc.opacity;
+    const ui_runtime::UiEffectTextureView shadow = texture.Unwrap();
+    ImGui::GetWindowDrawList()->AddImageQuad(
+        static_cast<ImTextureID>(shadow.textureId), ToImVec2(rect.min),
+        ImVec2{rect.max.x, rect.min.y}, ToImVec2(rect.max), ImVec2{rect.min.x, rect.max.y},
+        ImVec2{0.0F, 0.0F}, ImVec2{1.0F, 0.0F}, ImVec2{1.0F, 1.0F}, ImVec2{0.0F, 1.0F},
+        ToImColor(tint));
+    return Result<void>::Ok();
+}
+
+auto DrawNoiseOverlay(const DguiContext& ctx, const DguiResolvedQuality& quality,
+                      const DguiNoiseOverlayDesc& desc) -> Result<void> {
+    auto validContext = ValidateContext(ctx);
+    if (validContext.IsErr()) {
+        return validContext;
+    }
+    auto validDesc = ValidateDguiNoiseOverlayDesc(desc);
+    if (validDesc.IsErr()) {
+        return validDesc;
+    }
+    if (!quality.noiseTexture) {
+        return Result<void>::Ok();
+    }
+    if (ctx.ui->effectTextures == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DrawNoiseOverlay: effect texture catalog is unavailable");
+    }
+    if (!IsTextRoleValid(desc.tint)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DrawNoiseOverlay: tint role out of range");
+    }
+
+    auto texture = ctx.ui->effectTextures->Texture(ui_runtime::UiTextureRole::NoiseAtlas);
+    if (texture.IsErr()) {
+        return Result<void>::Err(texture.GetError(), "DrawNoiseOverlay: noise atlas unavailable: " +
+                                                         std::string(texture.GetMessage()));
+    }
+
+    const DguiRect rect = SnapRectToPixelGrid(desc.screenRect);
+    math::float4 tint = TextColor(ctx.style, desc.tint);
+    tint.w *= desc.opacity;
+    const ui_runtime::UiEffectTextureView noise = texture.Unwrap();
+    ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(noise.textureId),
+                                         ToImVec2(rect.min), ToImVec2(rect.max), ImVec2{0.0F, 0.0F},
+                                         ImVec2{1.0F, 1.0F}, ToImColor(tint));
     return Result<void>::Ok();
 }
 

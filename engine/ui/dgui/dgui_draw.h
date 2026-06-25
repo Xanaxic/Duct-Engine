@@ -45,4 +45,10 @@ struct DguiSurfaceDesc {
 [[nodiscard]] auto DrawGradientSurface(const DguiContext& ctx, const DguiResolvedQuality& quality,
                                        const DguiGradientSurfaceDesc& desc) -> Result<void>;
 
+[[nodiscard]] auto DrawTextureShadow(const DguiContext& ctx, const DguiResolvedQuality& quality,
+                                     const DguiTextureShadowDesc& desc) -> Result<void>;
+
+[[nodiscard]] auto DrawNoiseOverlay(const DguiContext& ctx, const DguiResolvedQuality& quality,
+                                    const DguiNoiseOverlayDesc& desc) -> Result<void>;
+
 } // namespace duct::dgui

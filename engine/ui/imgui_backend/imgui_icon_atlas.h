@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+#include "engine/ui/imgui_backend/imgui_texture_asset.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -25,19 +26,19 @@ class ImGuiIconAtlas {
     [[nodiscard]] auto Load(rhi::RHIDevice& device, const std::filesystem::path& path)
         -> Result<void>;
 
-    [[nodiscard]] auto GetTexture() const noexcept -> rhi::TextureHandle { return texture_; }
-    [[nodiscard]] auto GetSampler() const noexcept -> rhi::SamplerHandle { return sampler_; }
-    [[nodiscard]] auto GetWidth() const noexcept -> std::uint32_t { return width_; }
-    [[nodiscard]] auto GetHeight() const noexcept -> std::uint32_t { return height_; }
+    [[nodiscard]] auto GetTexture() const noexcept -> rhi::TextureHandle {
+        return asset_.GetTexture();
+    }
+    [[nodiscard]] auto GetSampler() const noexcept -> rhi::SamplerHandle {
+        return asset_.GetSampler();
+    }
+    [[nodiscard]] auto GetWidth() const noexcept -> std::uint32_t { return asset_.GetWidth(); }
+    [[nodiscard]] auto GetHeight() const noexcept -> std::uint32_t { return asset_.GetHeight(); }
 
     void Shutdown() noexcept;
 
   private:
-    rhi::RHIDevice* device_ = nullptr;
-    rhi::TextureHandle texture_{};
-    rhi::SamplerHandle sampler_{};
-    std::uint32_t width_ = 0;
-    std::uint32_t height_ = 0;
+    ImGuiTextureAsset asset_{};
 };
 
 } // namespace duct::imgui_backend

@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include <imgui.h>
 
+#include <iterator>
 #include <string_view>
 
 namespace {
@@ -99,19 +100,44 @@ class ImGuiContextGuard {
     return policy;
 }
 
+[[nodiscard]] auto MakeEffectCatalog() -> duct::ui_runtime::UiEffectTextureCatalog {
+    duct::ui_runtime::UiEffectTextureCatalog catalog;
+    const duct::ui_runtime::UiEffectTextureDesc textures[]{
+        duct::ui_runtime::UiEffectTextureDesc{
+            .role = duct::ui_runtime::UiTextureRole::NoiseAtlas,
+            .textureId = 0x0000000300000002ULL,
+            .width = 8,
+            .height = 8,
+        },
+        duct::ui_runtime::UiEffectTextureDesc{
+            .role = duct::ui_runtime::UiTextureRole::ShadowAtlas,
+            .textureId = 0x0000000400000003ULL,
+            .width = 32,
+            .height = 32,
+        },
+    };
+    auto initialized = catalog.Initialize(textures, std::size(textures));
+    EXPECT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    return catalog;
+}
+
 struct DrawFixture {
     duct::imgui_theme::EditorThemeRuntimeStore theme{};
     duct::ui_runtime::UiIconRegistry icons{};
     duct::ui_runtime::UiTexturePolicy texturePolicy{};
+    duct::ui_runtime::UiEffectTextureCatalog effectTextures{};
     duct::ui_runtime::UiDrawContext ui{};
 
-    DrawFixture() : icons(MakeIconRegistry()), texturePolicy(MakeTexturePolicy()) {
+    DrawFixture()
+        : icons(MakeIconRegistry()), texturePolicy(MakeTexturePolicy()),
+          effectTextures(MakeEffectCatalog()) {
         auto applied = ApplyThemeStore(theme);
         EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
         ui = duct::ui_runtime::UiDrawContext{
             .theme = &theme,
             .icons = &icons,
             .texturePolicy = &texturePolicy,
+            .effectTextures = &effectTextures,
         };
     }
 };
@@ -199,10 +225,16 @@ TEST(DguiDrawContracts, QualityDisabledEffectsAreNoOpOk) {
         duct::dgui::DguiCheapShadowDesc{.screenRect = TestRect(), .layers = 2});
     auto gradient = duct::dgui::DrawGradientSurface(
         context.Unwrap(), disabled, duct::dgui::DguiGradientSurfaceDesc{.screenRect = TestRect()});
+    auto textureShadow = duct::dgui::DrawTextureShadow(
+        context.Unwrap(), disabled, duct::dgui::DguiTextureShadowDesc{.screenRect = TestRect()});
+    auto noise = duct::dgui::DrawNoiseOverlay(
+        context.Unwrap(), disabled, duct::dgui::DguiNoiseOverlayDesc{.screenRect = TestRect()});
 
     EndTestWindow();
     EXPECT_TRUE(shadow.IsOk()) << shadow.GetMessage();
     EXPECT_TRUE(gradient.IsOk()) << gradient.GetMessage();
+    EXPECT_TRUE(textureShadow.IsOk()) << textureShadow.GetMessage();
+    EXPECT_TRUE(noise.IsOk()) << noise.GetMessage();
 }
 
 TEST(DguiDrawContracts, QualityDisabledDoesNotHideInvalidCheapShadowInput) {
@@ -223,6 +255,86 @@ TEST(DguiDrawContracts, QualityDisabledDoesNotHideInvalidCheapShadowInput) {
     EndTestWindow();
     ASSERT_TRUE(shadow.IsErr());
     EXPECT_EQ(shadow.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DguiDrawContracts, QualityDisabledDoesNotHideInvalidTextureEffectInput) {
+    ImGuiContextGuard guard;
+    DrawFixture fixture;
+    BeginTestWindow();
+    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
+    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
+    const duct::dgui::DguiResolvedQuality disabled{
+        .activeTier = duct::dgui::DguiVisualTier::Basic,
+        .textureShadow = false,
+        .noiseTexture = false,
+    };
+
+    auto shadow = duct::dgui::DrawTextureShadow(
+        context.Unwrap(), disabled,
+        duct::dgui::DguiTextureShadowDesc{.screenRect = TestRect(), .spread = 0.0F});
+    auto noise = duct::dgui::DrawNoiseOverlay(
+        context.Unwrap(), disabled,
+        duct::dgui::DguiNoiseOverlayDesc{.screenRect = TestRect(), .opacity = 2.0F});
+
+    EndTestWindow();
+    ASSERT_TRUE(shadow.IsErr());
+    EXPECT_EQ(shadow.GetError(), duct::ErrorCode::InvalidData);
+    ASSERT_TRUE(noise.IsErr());
+    EXPECT_EQ(noise.GetError(), duct::ErrorCode::InvalidData);
+}
+
+TEST(DguiDrawContracts, ProductTextureEffectsRequireEffectCatalog) {
+    ImGuiContextGuard guard;
+    DrawFixture fixture;
+    fixture.ui.effectTextures = nullptr;
+    BeginTestWindow();
+    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
+    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
+    const duct::dgui::DguiResolvedQuality product{
+        .activeTier = duct::dgui::DguiVisualTier::Product,
+        .textureShadow = true,
+        .noiseTexture = true,
+    };
+
+    auto shadow = duct::dgui::DrawTextureShadow(
+        context.Unwrap(), product, duct::dgui::DguiTextureShadowDesc{.screenRect = TestRect()});
+    auto noise = duct::dgui::DrawNoiseOverlay(
+        context.Unwrap(), product, duct::dgui::DguiNoiseOverlayDesc{.screenRect = TestRect()});
+
+    EndTestWindow();
+    ASSERT_TRUE(shadow.IsErr());
+    EXPECT_EQ(shadow.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(shadow.GetMessage().find("effect texture catalog"), std::string_view::npos);
+    ASSERT_TRUE(noise.IsErr());
+    EXPECT_EQ(noise.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(noise.GetMessage().find("effect texture catalog"), std::string_view::npos);
+}
+
+TEST(DguiDrawContracts, ProductTextureEffectsReturnErrWhenAtlasMissing) {
+    ImGuiContextGuard guard;
+    DrawFixture fixture;
+    duct::ui_runtime::UiEffectTextureCatalog emptyCatalog;
+    ASSERT_TRUE(emptyCatalog.Initialize(nullptr, 0).IsOk());
+    fixture.ui.effectTextures = &emptyCatalog;
+    BeginTestWindow();
+    auto context = duct::dgui::BeginDguiFrame(fixture.ui);
+    ASSERT_TRUE(context.IsOk()) << context.GetMessage();
+    const duct::dgui::DguiResolvedQuality product{
+        .activeTier = duct::dgui::DguiVisualTier::Product,
+        .textureShadow = true,
+        .noiseTexture = true,
+    };
+
+    auto shadow = duct::dgui::DrawTextureShadow(
+        context.Unwrap(), product, duct::dgui::DguiTextureShadowDesc{.screenRect = TestRect()});
+    auto noise = duct::dgui::DrawNoiseOverlay(
+        context.Unwrap(), product, duct::dgui::DguiNoiseOverlayDesc{.screenRect = TestRect()});
+
+    EndTestWindow();
+    ASSERT_TRUE(shadow.IsErr());
+    EXPECT_NE(shadow.GetMessage().find("shadow atlas"), std::string_view::npos);
+    ASSERT_TRUE(noise.IsErr());
+    EXPECT_NE(noise.GetMessage().find("noise atlas"), std::string_view::npos);
 }
 
 TEST(DguiDrawContracts, ResolvedStyleDrawDoesNotRequireThemeStorePointer) {
@@ -281,6 +393,20 @@ TEST(DguiDrawContracts, ValidDrawInsideImGuiFrameReturnsOk) {
                     context.Unwrap(), quality,
                     duct::dgui::DguiGradientSurfaceDesc{.screenRect = TestRect()})
                     .IsOk());
+
+    const duct::dgui::DguiResolvedQuality product{
+        .activeTier = duct::dgui::DguiVisualTier::Product,
+        .textureShadow = true,
+        .noiseTexture = true,
+    };
+    EXPECT_TRUE(
+        duct::dgui::DrawTextureShadow(context.Unwrap(), product,
+                                      duct::dgui::DguiTextureShadowDesc{.screenRect = TestRect()})
+            .IsOk());
+    EXPECT_TRUE(
+        duct::dgui::DrawNoiseOverlay(context.Unwrap(), product,
+                                     duct::dgui::DguiNoiseOverlayDesc{.screenRect = TestRect()})
+            .IsOk());
 
     EndTestWindow();
 }

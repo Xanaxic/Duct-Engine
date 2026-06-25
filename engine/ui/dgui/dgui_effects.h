@@ -21,6 +21,20 @@ struct DguiGradientSurfaceDesc {
     DguiSurfaceRole bottom = DguiSurfaceRole::Panel;
 };
 
+struct DguiTextureShadowDesc {
+    DguiRect screenRect{};
+    DguiVec2 offset{.x = 0.0F, .y = 5.0F};
+    DguiTextRole tint = DguiTextRole::Primary;
+    float spread = 12.0F;
+    float opacity = 0.35F;
+};
+
+struct DguiNoiseOverlayDesc {
+    DguiRect screenRect{};
+    DguiTextRole tint = DguiTextRole::Muted;
+    float opacity = 0.08F;
+};
+
 struct DguiBlurRequest {
     DguiRect screenRect{};
     float radius = 8.0F;
@@ -30,6 +44,8 @@ struct DguiBlurRequest {
 [[nodiscard]] auto ValidateDguiCheapShadowDesc(const DguiCheapShadowDesc& desc) -> Result<void>;
 [[nodiscard]] auto ValidateDguiGradientSurfaceDesc(const DguiGradientSurfaceDesc& desc)
     -> Result<void>;
+[[nodiscard]] auto ValidateDguiTextureShadowDesc(const DguiTextureShadowDesc& desc) -> Result<void>;
+[[nodiscard]] auto ValidateDguiNoiseOverlayDesc(const DguiNoiseOverlayDesc& desc) -> Result<void>;
 [[nodiscard]] auto ValidateDguiBlurRequest(const DguiBlurRequest& request) -> Result<void>;
 
 } // namespace duct::dgui

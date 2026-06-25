@@ -12,6 +12,8 @@ add_library(duct_imgui_backend STATIC
     imgui_font_registry.cpp
     imgui_icon_atlas.h
     imgui_icon_atlas.cpp
+    imgui_texture_asset.h
+    imgui_texture_asset.cpp
     imgui_platform_cursor_detail.h
     imgui_texture_registry.h
     imgui_texture_registry.cpp
@@ -60,6 +62,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     imgui_font_registry.cpp
     imgui_icon_atlas.h
     imgui_icon_atlas.cpp
+    imgui_texture_asset.h
+    imgui_texture_asset.cpp
     imgui_platform_cursor_detail.h
     imgui_texture_registry.h
     imgui_texture_registry.cpp

@@ -6,6 +6,8 @@
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 
+#include <cstddef>
+
 namespace duct::ui_runtime {
 
 struct EditorUiRuntimeDesc {
@@ -14,6 +16,8 @@ struct EditorUiRuntimeDesc {
     UiIconAtlasDesc iconAtlas{};
     UiIconManifestDesc iconManifest{};
     UiTexturePolicyDesc texturePolicy{};
+    const UiEffectTextureDesc* effectTextures = nullptr;
+    std::size_t effectTextureCount = 0;
     float dpiScale = 1.0F;
 };
 
@@ -32,6 +36,7 @@ class EditorUiRuntime {
     [[nodiscard]] auto ThemeStore() const noexcept -> const imgui_theme::EditorThemeRuntimeStore&;
     [[nodiscard]] auto IconRegistry() const noexcept -> const UiIconRegistry&;
     [[nodiscard]] auto TexturePolicy() const noexcept -> const UiTexturePolicy&;
+    [[nodiscard]] auto EffectTextures() const noexcept -> const UiEffectTextureCatalog&;
     [[nodiscard]] auto CreateDrawContext() const -> Result<UiDrawContext>;
 
   private:
@@ -39,6 +44,7 @@ class EditorUiRuntime {
     imgui_theme::EditorThemeRuntimeStore themeStore_{};
     UiIconRegistry iconRegistry_{};
     UiTexturePolicy texturePolicy_{};
+    UiEffectTextureCatalog effectTextures_{};
 };
 
 } // namespace duct::ui_runtime

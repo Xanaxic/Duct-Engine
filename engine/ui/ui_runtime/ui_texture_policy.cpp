@@ -17,6 +17,10 @@ namespace {
     return static_cast<std::size_t>(role);
 }
 
+[[nodiscard]] auto IsEffectTextureRole(UiTextureRole role) noexcept -> bool {
+    return role == UiTextureRole::NoiseAtlas || role == UiTextureRole::ShadowAtlas;
+}
+
 [[nodiscard]] auto DefaultRolePolicies()
     -> std::array<UiTextureRolePolicyDesc, kUiTextureRoleCount> {
     return std::array<UiTextureRolePolicyDesc, kUiTextureRoleCount>{
@@ -55,8 +59,7 @@ namespace {
 
 [[nodiscard]] auto ValidateRolePolicyDesc(const UiTextureRolePolicyDesc& role) -> Result<void> {
     if (!IsRoleInRange(role.role)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "UiTexturePolicy role is out of range");
+        return Result<void>::Err(ErrorCode::InvalidData, "UiTexturePolicy role is out of range");
     }
     if (role.required && role.reservedSlots == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -176,16 +179,86 @@ auto UiTexturePolicy::RoleCount() const noexcept -> std::size_t {
 auto UiTexturePolicy::Role(UiTextureRole role) const -> Result<UiTextureRolePolicyView> {
     if (!IsRoleInRange(role)) {
         return Result<UiTextureRolePolicyView>::Err(ErrorCode::InvalidData,
-                                                   "UiTexturePolicy role is out of range");
+                                                    "UiTexturePolicy role is out of range");
     }
 
     const UiTextureRolePolicyView view = roles_[RoleIndex(role)];
     if (!view.configured) {
         return Result<UiTextureRolePolicyView>::Err(ErrorCode::InvalidData,
-                                                   "UiTexturePolicy role is not configured");
+                                                    "UiTexturePolicy role is not configured");
     }
 
     return Result<UiTextureRolePolicyView>::Ok(view);
+}
+
+auto UiEffectTextureCatalog::Initialize(const UiEffectTextureDesc* textures,
+                                        std::size_t textureCount) -> Result<void> {
+    if (textures == nullptr && textureCount != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UiEffectTextureCatalog textureCount requires descriptors");
+    }
+
+    std::array<UiEffectTextureView, kUiTextureRoleCount> nextTextures{};
+    std::array<bool, kUiTextureRoleCount> nextAvailable{};
+    for (std::size_t i = 0; i < textureCount; ++i) {
+        const UiEffectTextureDesc& texture = textures[i];
+        if (!IsRoleInRange(texture.role)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiEffectTextureCatalog role is out of range");
+        }
+        if (!IsEffectTextureRole(texture.role)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiEffectTextureCatalog role is not an effect texture");
+        }
+        if (texture.textureId == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiEffectTextureCatalog textureId must be non-zero");
+        }
+        if (texture.width == 0 || texture.height == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiEffectTextureCatalog texture size must be non-zero");
+        }
+
+        const std::size_t index = RoleIndex(texture.role);
+        if (nextAvailable[index]) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UiEffectTextureCatalog contains duplicate role");
+        }
+
+        nextTextures[index] = UiEffectTextureView{
+            .role = texture.role,
+            .textureId = texture.textureId,
+            .width = texture.width,
+            .height = texture.height,
+        };
+        nextAvailable[index] = true;
+    }
+
+    textures_ = nextTextures;
+    available_ = nextAvailable;
+    textureCount_ = textureCount;
+    return Result<void>::Ok();
+}
+
+auto UiEffectTextureCatalog::Texture(UiTextureRole role) const -> Result<UiEffectTextureView> {
+    if (!IsRoleInRange(role)) {
+        return Result<UiEffectTextureView>::Err(ErrorCode::InvalidData,
+                                                "UiEffectTextureCatalog role is out of range");
+    }
+    if (!IsEffectTextureRole(role)) {
+        return Result<UiEffectTextureView>::Err(
+            ErrorCode::InvalidData, "UiEffectTextureCatalog role is not an effect texture");
+    }
+    if (!available_[RoleIndex(role)]) {
+        return Result<UiEffectTextureView>::Err(ErrorCode::InvalidData,
+                                                "UiEffectTextureCatalog texture is unavailable");
+    }
+
+    return Result<UiEffectTextureView>::Ok(textures_[RoleIndex(role)]);
+}
+
+auto UiEffectTextureCatalog::HasTexture(UiTextureRole role) const noexcept -> bool {
+    return IsRoleInRange(role) && IsEffectTextureRole(role) && available_[RoleIndex(role)];
 }
 
 } // namespace duct::ui_runtime

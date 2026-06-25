@@ -395,14 +395,14 @@ RULES: List[Rule] = [
     ),
     # stb_image.h stays private to explicitly registered owners:
     # tools/asset_importer for offline texture import and duct_imgui_backend for
-    # the runtime editor icon atlas PNG decode boundary.
+    # the runtime UI PNG texture decode boundary.
     (
         "engine/**",
         [
             r"<stb_image\.h>",
             r'"stb_image\.h"',
         ],
-        "stb_image.h must never be included from engine/ except duct_imgui_backend icon atlas decode",
+        "stb_image.h must never be included from engine/ except duct_imgui_backend UI texture decode",
     ),
     (
         "runtime-app/**",
@@ -762,9 +762,9 @@ EXEMPTIONS: List[Exemption] = [
         "rhi_dispatch public API is platform-coupled; its test needs the Window type",
     ),
     (
-        "engine/ui/imgui_backend/imgui_icon_atlas.cpp",
+        "engine/ui/imgui_backend/imgui_texture_asset.cpp",
         r"<stb_image\.h>",
-        "duct_imgui_backend privately owns runtime PNG decode for the editor icon atlas",
+        "duct_imgui_backend privately owns runtime PNG decode for registered UI texture assets",
     ),
 ]
 

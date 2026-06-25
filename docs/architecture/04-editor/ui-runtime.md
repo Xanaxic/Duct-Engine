@@ -24,12 +24,14 @@ standards:
 
 1. 通过调用方注入的 `IEditorFontResolver` 解析字体。
 2. 将主题写入当前 ImGui context 的 `ImGuiStyle`。
-3. 持有 `EditorThemeRuntimeStore`、raster-atlas `UiIconRegistry` 和 UI texture policy view。
+3. 持有 `EditorThemeRuntimeStore`、raster-atlas `UiIconRegistry`、UI texture policy view 和
+   optional effect texture catalog。
 4. 为 UI 绘制代码提供只含 borrowed runtime service 的 `UiDrawContext`。
 
 本模块不拥有 ImGui context、RHI device、window 或 frame loop；这些仍由
 `duct_imgui_backend` 和 app/lab render path 拥有。它也不拥有 backend texture registry、GPU
-texture 生命周期，且不负责加载 noise/shadow/thumbnail/blur 等 effect 资源。
+texture 生命周期，且不负责加载 noise/shadow/thumbnail/blur 等 effect 资源；noise/shadow 只以
+backend 提供的 packed texture id / size 描述进入 runtime catalog。
 
 ## 依赖
 
@@ -40,14 +42,16 @@ texture 生命周期，且不负责加载 noise/shadow/thumbnail/blur 等 effect
 不依赖 `duct_imgui_backend`、`duct_editor_framework`、`duct_editor_panels`、`duct_application`。
 
 `duct_dgui` 是 planned 的上层视觉 facade。`duct_ui_runtime` 仍是 initialized runtime service
-owner：它持有 theme store、icon registry，并在后续批次暴露 UI texture policy view；DGUI 只借用
+owner：它持有 theme store、icon registry、texture policy view 和 effect texture catalog；DGUI 只借用
 这些服务形成 per-frame `DguiContext`，不得反向拥有 runtime、backend 或 GPU texture 生命周期。
 
 ## 当前 v0
 
 - `EditorUiRuntime::Initialize(desc)` 校验 font resolver、dpi、icon atlas descriptor 与 generated
   icon manifest，解析并应用 `DuctIndustrialGraphite` 主题，初始化 theme store、icon registry 和
-  UI texture policy。icon atlas 只有在 registry apply 成功后才计入 `IconAtlas` availability。
+  UI texture policy / effect texture catalog。icon atlas 只有在 registry apply 成功后才计入
+  `IconAtlas` availability；noise/shadow availability 从实际 effect texture descriptors 派生，不接受
+  policy-only 声称可用。
 - 产品 editor 和 UI Lab 路径使用 `duct_imgui_backend::ImGuiFontRegistry` 作为 runtime font
   resolver：render path 通过 `/engine/ui/fonts/*.ttf` VFS 解析 Inter / JetBrains Mono，按当前
   window `dpiScale` 注册 scaled `fontAssets`，然后用同一个 `dpiScale` 初始化/解析
@@ -73,8 +77,11 @@ owner：它持有 theme store、icon registry，并在后续批次暴露 UI text
 - texture policy 初始化校验 `maxTextures > 0`、role/availability role 在枚举范围内、role 不重复、
   availability 不重复、reserved slots 不超过 budget。required role 的 `availableSlots` 必须至少满足
   `reservedSlots`；未知或未配置 role 查询返回 `Err`。
-- `CreateDrawContext()` 返回 frame 可借用的 theme/icon service 指针；runtime 未初始化时返回
-  `Err`，调用方不得从未初始化 runtime 借出裸指针。
+- `UiEffectTextureCatalog` 接受 `NoiseAtlas` / `ShadowAtlas` descriptor，校验 role、非零 packed
+  texture id、非零 size 和重复 role；缺 descriptor 是合法 absent 状态，Product-tier DGUI helper 使用时会
+  返回可诊断 `Err`。
+- `CreateDrawContext()` 返回 frame 可借用的 theme/icon service、texture policy 和 effect texture
+  catalog 指针；runtime 未初始化时返回 `Err`，调用方不得从未初始化 runtime 借出裸指针。
 
 ## 设计决策
 
@@ -92,13 +99,14 @@ owner：它持有 theme store、icon registry，并在后续批次暴露 UI text
   产品面不能用文字、空白、默认图标或 fake success 代替 raster atlas。
 - **texture policy 只描述预算与可用性，不扩容 backend**：`duct_ui_runtime` 不扩大
   `duct_imgui_backend` 的 texture registry，不上传 texture，不实现 thumbnail cache、LRU 或 blur
-  pass。调用方必须显式提供 effect availability；runtime 只验证并暴露 view。
+  pass。调用方必须显式提供 effect descriptors；runtime 根据 descriptors 推导 noise/shadow availability
+  并暴露只读 view。
 - **required permanent texture 缺失即失败**：例如 `IconAtlas` 或被产品 tier 明确要求的 permanent
   texture role，如果 availability 小于 reserved slots，初始化返回 `Err`。Product/Cinematic 质量层使用的
-  optional texture（如 noise/shadow atlas）可以 absent；是否升级为 required 由后续 DGUI quality resolver
-  或产品 tier 决定，不能由 runtime 静默替换成 blank/fake texture。
+  optional texture（如 noise/shadow atlas）可以 absent；Product helper 使用 absent texture 时返回
+  可诊断 `Err`，runtime 不能静默替换成 blank/fake texture。
 - **draw context 是 borrowed view**：它不延长 runtime 生命周期，不缓存 app/engine services，
-  只把主题、icon registry 和 texture policy 暴露给 gallery/widget 绘制。
+  只把主题、icon registry、texture policy 和 effect texture catalog 暴露给 gallery/widget 绘制。
 - **DGUI 消费 runtime，不接管 runtime**：后续 DGUI primitives 必须通过 `UiDrawContext`
-  读取 theme/icon/texture policy。缺 runtime 初始化、缺 required texture role 或预算不足要显式
-  `Err` / downgrade reason，不能在 DGUI 层静默替换成空白、文字或默认贴图。
+  读取 theme/icon/texture policy/effect catalog。缺 runtime 初始化、缺 required texture role、缺 Product
+  effect texture 或预算不足要显式 `Err` / downgrade reason，不能在 DGUI 层静默替换成空白、文字或默认贴图。

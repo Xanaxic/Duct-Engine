@@ -7,6 +7,24 @@
 
 namespace duct::ui_runtime {
 
+namespace {
+
+void UpsertAvailability(std::vector<UiTextureRoleAvailabilityDesc>& availability,
+                        UiTextureRole role, std::uint32_t availableSlots) {
+    for (UiTextureRoleAvailabilityDesc& existing : availability) {
+        if (existing.role == role) {
+            existing.availableSlots = availableSlots;
+            return;
+        }
+    }
+    availability.push_back(UiTextureRoleAvailabilityDesc{
+        .role = role,
+        .availableSlots = availableSlots,
+    });
+}
+
+} // namespace
+
 auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void> {
     if (initialized_) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorUiRuntime already initialized");
@@ -52,8 +70,14 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
                                                             std::string(iconResult.GetMessage()));
     }
 
-    if (desc.texturePolicy.availability == nullptr &&
-        desc.texturePolicy.availabilityCount != 0) {
+    auto effectResult = effectTextures_.Initialize(desc.effectTextures, desc.effectTextureCount);
+    if (effectResult.IsErr()) {
+        return Result<void>::Err(effectResult.GetError(),
+                                 "EditorUiRuntime effect textures: " +
+                                     std::string(effectResult.GetMessage()));
+    }
+
+    if (desc.texturePolicy.availability == nullptr && desc.texturePolicy.availabilityCount != 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "EditorUiRuntime texture policy availabilityCount requires descriptors");
@@ -65,18 +89,20 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
             availability.push_back(desc.texturePolicy.availability[i]);
         }
     }
-    availability.push_back(UiTextureRoleAvailabilityDesc{
-        .role = UiTextureRole::IconAtlas,
-        .availableSlots = 1,
-    });
+    UpsertAvailability(availability, UiTextureRole::IconAtlas, 1);
+    UpsertAvailability(availability, UiTextureRole::NoiseAtlas,
+                       effectTextures_.HasTexture(UiTextureRole::NoiseAtlas) ? 1U : 0U);
+    UpsertAvailability(availability, UiTextureRole::ShadowAtlas,
+                       effectTextures_.HasTexture(UiTextureRole::ShadowAtlas) ? 1U : 0U);
 
     UiTexturePolicyDesc texturePolicyDesc = desc.texturePolicy;
     texturePolicyDesc.availability = availability.data();
     texturePolicyDesc.availabilityCount = availability.size();
     auto policyResult = texturePolicy_.Initialize(texturePolicyDesc);
     if (policyResult.IsErr()) {
-        return Result<void>::Err(policyResult.GetError(), "EditorUiRuntime texture policy: " +
-                                                              std::string(policyResult.GetMessage()));
+        return Result<void>::Err(policyResult.GetError(),
+                                 "EditorUiRuntime texture policy: " +
+                                     std::string(policyResult.GetMessage()));
     }
 
     initialized_ = true;
@@ -103,6 +129,10 @@ auto EditorUiRuntime::TexturePolicy() const noexcept -> const UiTexturePolicy& {
     return texturePolicy_;
 }
 
+auto EditorUiRuntime::EffectTextures() const noexcept -> const UiEffectTextureCatalog& {
+    return effectTextures_;
+}
+
 auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
     if (!initialized_) {
         return Result<UiDrawContext>::Err(
@@ -112,6 +142,7 @@ auto EditorUiRuntime::CreateDrawContext() const -> Result<UiDrawContext> {
         .theme = &themeStore_,
         .icons = &iconRegistry_,
         .texturePolicy = &texturePolicy_,
+        .effectTextures = &effectTextures_,
     });
 }
 
