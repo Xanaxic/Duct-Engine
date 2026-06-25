@@ -31,7 +31,6 @@ using duct::editor_framework::EditorPanelId;
 using duct::editor_framework::EditorPanelRegistry;
 using duct::editor_framework::IEditorCommandHandler;
 using duct::editor_framework::IEditorPanel;
-using duct::editor_framework::PlannedStubPanel;
 
 // ---- Test panels ----
 
@@ -219,39 +218,6 @@ TEST(EditorPanelRegistry, DrawAllCallsEachPanel) {
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_EQ(countA, 1);
     EXPECT_EQ(countB, 1);
-}
-
-// ---- PlannedStubPanel ----
-
-TEST(PlannedStubPanel, DescReturnsStableViews) {
-    EditorPanelDesc desc{.stableName = "duct.stub",
-                         .displayTitle = "Stub",
-                         .defaultDockSlot = EditorDockSlot::Left,
-                         .openByDefault = false};
-    PlannedStubPanel panel(desc, "PR 10a");
-    EXPECT_EQ(panel.Desc().stableName, "duct.stub");
-    EXPECT_EQ(panel.Desc().displayTitle, "Stub");
-    EXPECT_EQ(panel.Desc().defaultDockSlot, EditorDockSlot::Left);
-    EXPECT_FALSE(panel.Desc().openByDefault);
-}
-
-TEST(PlannedStubPanel, DrawSucceedsWithContext) {
-    ImGuiContextGuard guard;
-    EditorPanelDesc desc{.stableName = "duct.stub.draw", .displayTitle = "Stub"};
-    PlannedStubPanel panel(desc, "PR 10a");
-    EditorPanelContext ctx{};
-    auto result = panel.Draw(ctx);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
-}
-
-TEST(PlannedStubPanel, DrawWithFutureDependenciesSucceeds) {
-    ImGuiContextGuard guard;
-    EditorPanelDesc desc{.stableName = "duct.content_browser_stub",
-                         .displayTitle = "Content Browser"};
-    PlannedStubPanel panel(desc, "duct_editor_content", "Asset Browser / Thumbnail Cache — E8");
-    EditorPanelContext ctx{};
-    auto result = panel.Draw(ctx);
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 }
 
 // ============ EditorCommandRegistry ============

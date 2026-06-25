@@ -3,8 +3,6 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/hash/stable_type_hash.h"
 
-#include <imgui.h>
-
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -170,36 +168,6 @@ auto EditorPanelRegistry::DrawAll(EditorPanelContext& ctx) -> Result<void> {
             return drawResult;
         }
     }
-    return Result<void>::Ok();
-}
-
-// ---- PlannedStubPanel ----
-
-PlannedStubPanel::PlannedStubPanel(EditorPanelDesc desc, std::string_view futureOwnerTarget,
-                                   std::string_view futureDependencies)
-    : stableName_(desc.stableName), displayTitle_(desc.displayTitle),
-      futureOwnerTarget_(futureOwnerTarget), futureDependencies_(futureDependencies) {
-    desc_.stableName = stableName_;
-    desc_.displayTitle = displayTitle_;
-    desc_.defaultDockSlot = desc.defaultDockSlot;
-    desc_.openByDefault = desc.openByDefault;
-}
-
-auto PlannedStubPanel::Desc() const noexcept -> const EditorPanelDesc& {
-    return desc_;
-}
-
-auto PlannedStubPanel::Draw(EditorPanelContext& /*ctx*/) -> Result<void> {
-    const std::string label = displayTitle_ + "###" + stableName_;
-    ImGui::Begin(label.c_str());
-    ImGui::TextDisabled("Not implemented");
-    if (!futureOwnerTarget_.empty()) {
-        ImGui::Text("Owner target: %s", futureOwnerTarget_.c_str());
-    }
-    if (!futureDependencies_.empty()) {
-        ImGui::TextDisabled("Required dependencies: %s", futureDependencies_.c_str());
-    }
-    ImGui::End();
     return Result<void>::Ok();
 }
 

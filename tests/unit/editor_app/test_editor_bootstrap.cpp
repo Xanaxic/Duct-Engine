@@ -1,7 +1,5 @@
 #include "editor-app/app/editor_bootstrap.h"
-#include "editor-app/app/project_launcher_app.h"
 
-#include "engine/core/config/engine_config.h"
 #include "engine/tools/editor_project/project_template.h"
 #include "tests/shared/temp_dir.h"
 
@@ -25,16 +23,14 @@ auto CreateValidProject(duct::tests::TempDir& temp) -> std::filesystem::path {
 
 } // namespace
 
-TEST(EditorBootstrap, NoProjectLaunchesProjectLauncher) {
+TEST(EditorBootstrap, NoProjectReturnsExplicitUiLabGate) {
     const duct::editor::EditorBootstrapDesc desc{};
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
-    const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectLauncher);
-    EXPECT_FALSE(plan.project.has_value());
-    EXPECT_FALSE(plan.launcherError.has_value());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("UI Lab"), std::string_view::npos);
 }
 
 TEST(EditorBootstrap, DevEmptyWorkspaceIsExplicit) {
@@ -66,7 +62,7 @@ TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {
     EXPECT_EQ(plan.project->projectPath, std::filesystem::weakly_canonical(projectPath));
 }
 
-TEST(EditorBootstrap, InvalidProjectReturnsLauncherWithError) {
+TEST(EditorBootstrap, InvalidProjectReturnsExplicitError) {
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_invalid_project").Unwrap();
     const auto missingPath = temp.Subpath("missing.ductproj");
 
@@ -76,12 +72,9 @@ TEST(EditorBootstrap, InvalidProjectReturnsLauncherWithError) {
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
-    const auto& plan = result.Unwrap();
-    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectLauncher);
-    EXPECT_FALSE(plan.project.has_value());
-    ASSERT_TRUE(plan.launcherError.has_value());
-    EXPECT_NE(plan.launcherError->find("Project"), std::string::npos);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(result.GetMessage().find("Project load failed"), std::string_view::npos);
+    EXPECT_NE(result.GetMessage().find("UI Lab"), std::string_view::npos);
 }
 
 TEST(EditorBootstrap, ProjectAndDevEmptyWorkspaceAreMutuallyExclusive) {
@@ -93,32 +86,4 @@ TEST(EditorBootstrap, ProjectAndDevEmptyWorkspaceAreMutuallyExclusive) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-}
-
-TEST(EditorBootstrap, ProjectLauncherConfigKeepsWorkspaceDefaultsSeparate) {
-    auto configPathResult = duct::editor::ResolveProjectLauncherConfigPath({});
-
-    ASSERT_TRUE(configPathResult.IsOk()) << configPathResult.GetMessage();
-    const auto configPath = std::move(configPathResult).Unwrap();
-
-    auto result = duct::config::LoadEngineConfig(configPath.c_str());
-
-    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
-    const auto& config = result.Unwrap();
-    EXPECT_EQ(config.window.width, 1000);
-    EXPECT_EQ(config.window.height, 640);
-    EXPECT_TRUE(config.window.resizable);
-}
-
-TEST(EditorBootstrap, MissingProjectLauncherConfigReturnsVisibleError) {
-    auto temp = duct::tests::TempDir::Create("editor_bootstrap_missing_launcher_config").Unwrap();
-    const auto missingPath = temp.Subpath("missing_launcher_config.toml");
-    const auto missingPathText = missingPath.string();
-
-    auto result = duct::editor::ResolveProjectLauncherConfigPath(
-        duct::editor::ProjectLauncherLaunchDesc{.launcherConfigPath = missingPathText.c_str()});
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
-    EXPECT_NE(result.GetMessage().find("Project Launcher config"), std::string_view::npos);
 }

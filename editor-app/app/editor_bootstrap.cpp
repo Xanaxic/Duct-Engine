@@ -1,7 +1,6 @@
 #include "editor_bootstrap.h"
 
 #include "editor_app.h"
-#include "project_launcher_app.h"
 
 #include "engine/core/error/error_code.h"
 
@@ -31,17 +30,18 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
     }
 
     if (!HasProjectPath(desc)) {
-        EditorBootstrapPlan plan;
-        plan.mode = EditorBootstrapMode::ProjectLauncher;
-        return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+        return Result<EditorBootstrapPlan>::Err(
+            ErrorCode::InvalidData,
+            "Project entry UI surface is removed pending UI Lab certification; launch "
+            "with --project <path> or --dev-empty-workspace");
     }
 
     auto project = config::LoadProject(desc.projectPath);
     if (project.IsErr()) {
-        EditorBootstrapPlan plan;
-        plan.mode = EditorBootstrapMode::ProjectLauncher;
-        plan.launcherError = std::string(project.GetMessage());
-        return Result<EditorBootstrapPlan>::Ok(std::move(plan));
+        return Result<EditorBootstrapPlan>::Err(
+            project.GetError(), "Project load failed and project entry UI is removed pending UI "
+                                "Lab certification: " +
+                                    std::string(project.GetMessage()));
     }
 
     EditorBootstrapPlan plan;
@@ -72,11 +72,6 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
     case EditorBootstrapMode::DevEmptyWorkspace:
         return RunEditor(EditorLaunchDesc{
             .projectPath = nullptr,
-            .engineResourceRoot = desc.engineResourceRoot,
-        });
-    case EditorBootstrapMode::ProjectLauncher:
-        return RunProjectLauncher(ProjectLauncherLaunchDesc{
-            .startupError = plan.launcherError.has_value() ? plan.launcherError->c_str() : nullptr,
             .engineResourceRoot = desc.engineResourceRoot,
         });
     }

@@ -5,8 +5,7 @@
 > 测试引用作为验收红线。
 >
 > 创建日期：2026-06-23
-> 上游：`docs/plans/batch-e6-editor-platform-foundation-plan.md` §5（E6.0 UI Vendor Stack Audit）
-> 首次填充：`docs/plans/batch-e6-pr0-vendor-audit-spec.md`
+> 历史来源：E6 UI Vendor Stack Audit。当前以本矩阵为准，不再依赖已归档计划作为活跃输入。
 >
 > **更新规则**：每次集成新 vendor 库的 PR 合入时，必须回填该库的 `Pinned version / commit` 和
 > `Verification test` 字段，并在后续 PR 的 compile-boundary 测试中引用本矩阵的 include boundary 规则。

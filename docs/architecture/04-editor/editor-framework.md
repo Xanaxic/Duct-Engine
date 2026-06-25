@@ -44,13 +44,12 @@ panel/menu/command registry，以及后续编辑器事件总线。
   在 shell-owned menu bar 内绘制菜单项；点击菜单项后通过 `EditorCommandRegistry` 执行命令，
   command handler 返回的 `Err` 由 registry 报告给调用方；`EditorShell` 记录 UI 激活失败并保持
   当前 draw tick 继续，避免菜单/工具栏命令错误中断整帧渲染。
-  `PlannedStubPanel` 只作为尚未实现 surface 的稳定占位，Draw 显示 "Not implemented"。
 - `EditorServices` borrowed-services bag：每帧传入 panel/menu/command/input/tools/
   projectSession/documents，避免全局单例。EditorHost 在每帧组装并注入。
-- `EditorShell`：Workspace 客户区 UI owner。绘制 caption/menu row、toolbar、稳定 dockspace
-  (`duct.editor.main_dockspace`) 与 status bar；Phase A 不绘制 custom window chrome 按钮、不注册
-  platform hit-test region。toolbar 依据 active document/project dirty state 与 command stack 禁用
-  Save/Undo/Redo 等不可用命令。panel 主路径是 `EditorPanelRegistry::DrawAll()`，host 不再直接逐个绘制面板。
+- `EditorShell`：Workspace dockspace/layout owner。当前清理阶段不绘制最终产品 chrome、
+  caption/menu row、toolbar 或 status bar；只创建稳定 dockspace
+  (`duct.editor.main_dockspace`)、应用 built-in layout，并让 `EditorPanelRegistry::DrawAll()`
+  成为 panel 主路径。产品 chrome 必须等 UI Lab 完成字体/icon/logo/theme/control 认证后再接回。
 - `EditorLayoutManager`：dock 状态唯一所有者（`io.IniFilename = nullptr`）。Load 按优先级
   （user project → project-recommended → global user → built-in default）加载 .ini blob，
   失败降级并记录 diagnostic。Save 用 `SaveIniSettingsToMemory` 原子写。ResetToBuiltInDefault

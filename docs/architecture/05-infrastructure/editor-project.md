@@ -20,8 +20,8 @@ standards:
 ## 职责
 
 Editor project tooling service —— 从默认模板创建新项目：铸造 ProjectId、生成目录树/
-默认 scene/engine.toml、写出 .ductproj manifest；维护 Project Launcher 后续 UI actions
-会使用的 ProjectIndex 数据模型和 atomic IO。属于 editor/tools 层（不下沉到 core config；
+默认 scene/engine.toml、写出 .ductproj manifest；维护未来 UI Lab 认证后的项目入口会使用的
+ProjectIndex 数据模型和 atomic IO。属于 editor/tools 层（不下沉到 core config；
 core 只拥有 manifest contract，template 生成和 editor project index 是 tools 职责）。
 
 ## 依赖
@@ -56,8 +56,8 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - **ProjectId 铸造在此模块**：调 `GenerateProjectIdV4()`，不下沉到 core config（core 只校验非空）。
 - **ProjectIndex identity 是 ProjectId**：路径只是位置字段；不使用 path hash 作为项目身份。
 - **manifest 是最后一步**：manifest 写成功前 project dir 视为"未识别"；写成功后 project 才算合法落盘。
-- **ProjectIndex 是 B2a 数据/IO 基础**：Launcher 的 Create/Open/Import/Scan/Remove/Reveal UI
-  actions 尚未在本模块或 `editor-app` 接线。
+- **ProjectIndex 是项目入口数据/IO 基础**：Create/Open/Import/Scan/Remove/Reveal UI actions
+  等到 UI Lab 认证后的项目入口再接线。
 - **default_layout.ini 不由模板服务生成**：避免用 transient ImGui context 序列化空/错误布局。
   默认布局属于 Workspace Shell 的运行时 layout path。
 - **不修改 core**：writer 在 PR 6a（core config），本模块只调用。

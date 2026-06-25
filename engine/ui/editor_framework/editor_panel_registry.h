@@ -58,25 +58,6 @@ class IEditorPanel {
     virtual auto Draw(EditorPanelContext& ctx) -> Result<void> = 0;
 };
 
-/// Generic panel for registered surfaces whose concrete implementation is not
-/// present yet. Replacements keep the same stable name; duplicate stable names
-/// still return Err.
-class PlannedStubPanel final : public IEditorPanel {
-  public:
-    PlannedStubPanel(EditorPanelDesc desc, std::string_view futureOwnerTarget,
-                     std::string_view futureDependencies = {});
-
-    [[nodiscard]] auto Desc() const noexcept -> const EditorPanelDesc& override;
-    auto Draw(EditorPanelContext& ctx) -> Result<void> override;
-
-  private:
-    std::string stableName_;
-    std::string displayTitle_;
-    std::string futureOwnerTarget_;
-    std::string futureDependencies_;
-    EditorPanelDesc desc_{};
-};
-
 class EditorPanelRegistry {
   public:
     EditorPanelRegistry(); // defined in .cpp (Impl incomplete here)

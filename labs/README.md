@@ -1,0 +1,47 @@
+# labs/ — Duct Engine 实验沙盒
+
+> 这里是**沙盒**,不是产品面。规则与 `engine/` / `editor-app/` / `runtime-app/` 不同。
+> 写代码前先读本文件 + 仓库根 `AGENTS.md` 的「labs/ 沙盒规则」一节。
+
+## labs/ 是什么
+
+`labs/` 装的是**隔离的实验性可执行程序**,用来在接进产品面之前,先把某个引擎子系统的某一块做对、看明白、测过。
+
+每个 lab 是一个独立的 `add_executable` target,有自己的 `main()`、自己的窗口/帧循环,
+只链接它要验证的那层引擎库:
+
+| Lab | 目的 | 依赖 |
+|-----|------|------|
+| `ui_lab` | 把 theme / widget / 按钮 / 图标 在隔离环境里做对、测过 | `engine/ui/*`(+ platform/rhi/application 装配所需) |
+| `rendering_lab` | (规划中)隔离验证渲染管线某一块 | `engine/rendering/*`(+ platform/application) |
+
+labs 在概念上是 `editor-app` / `runtime-app` 的**兄弟**(都是 app:有 main + 窗口 + 帧循环),
+但目的是实验而非发布,所以单独成顶层目录、默认不参与构建。
+
+## 三条硬规则(由 `tools/check_include_boundaries.py` 强制,违反则 CI 红)
+
+1. **labs 只能向下依赖 `engine/`。** 不许 include 任何生产 app
+   (`editor-app/`、`runtime-app/`)。lab 验证的是引擎库,不是产品胶水。
+2. **没有任何生产代码可以依赖 labs。** `engine/`、`editor-app/`、`runtime-app/`、`tests/`
+   一律禁止 include `labs/**`。这条保证 labs 永远是「叶子」——删掉任何一个 lab,谁都不疼。
+3. **要进产品的组件,必须先「毕业」回 `engine/`。** 在 lab 里试出来的 widget / 工具,
+   成型后迁进对应的引擎库(如 `engine/ui/editor_widgets`)并配单测,再由产品面消费。
+   lab 里的代码**不是**最终交付物,产品面**不会**直接拿 lab 里的实现。
+
+## 与生产面不同的尺度
+
+- lab 里**允许快速试错**:写死常量、临时布局、demo 代码都可以,因为边界规则保证它污染不到生产。
+- 但 lab 仍遵守仓库的**基本规则**:`duct::` 命名、`Result<T>` 错误处理、不引入反向依赖、
+  `.clang-format`。沙盒宽松的是「完成度」,不是「卫生」。
+
+## 构建
+
+默认**不构建**(`option(DUCT_BUILD_LABS OFF)`),不拖慢生产 + 测试流程。需要时显式开启:
+
+```powershell
+.\tools\with_msvc_env.ps1 cmake --preset debug-vcpkg -DDUCT_BUILD_LABS=ON
+.\tools\with_msvc_env.ps1 cmake --build --preset debug-vcpkg --target ui_lab
+```
+
+注意:`check_include_boundaries.py` 扫描全仓、与构建开关无关——即使 labs 没被编译,
+上面三条边界规则照样在 CI 里强制。

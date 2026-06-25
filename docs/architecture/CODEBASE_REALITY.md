@@ -126,12 +126,12 @@ L0 平台
 | **gpu-upload** | 🟡 v0 | 298 | `unit/rendering` | CPU->GPU buffer/texture upload glue | 同步上传；无 staging ring |
 | **editor-ui** | 🔵 | 472 | `unit/editor_ui` | PropertyRenderer 支持只读 + callback 可写重载，标量/vector/enum 展示/编辑 | 不直接写 ECS/Scene，不保存，不含 ECS/Scene 依赖 |
 | **imgui-theme** | 🟢 | ~620 | `unit/imgui_theme` | EditorThemeSourceTokens / EditorThemeRuntimeTokens 双层；EditorColorRole/SpacingRole/FontRole/IconRole 枚举；MakeThemeSource / ResolveThemeTokens / ApplyThemeToImGuiStyle 三段式 API；EditorThemeRuntimeStore；IEditorFontResolver 接口；当前非 icon 文本角色显式使用 `ImGuiDefault` 内置字体 spec，空 store accessor 返回 `Err` | icon font runtime 接线 post-E6（EditorIconRole 已定义，atlas 接线需要 icon font 资产） |
-| **editor-framework** | 🔵 | ~2600 | `unit/editor_framework` | EditorShell（caption/menu row + toolbar/status + stable dockspace，UI 命令失败记录日志而不中断 draw tick）、ViewportPanel、EditorReflectionContext、EditContext/EditorSelection（多选）、EditorCommandStack/IEditorCommand + explicit merge key；EditorPanelRegistry/MenuRegistry/CommandRegistry（稳定名 + interned handle，menu activation 通过 command registry 执行）；EditorLayoutManager（dock 状态唯一所有者，真实 ImGui context 上 load，default dock build 使用 shell dockspace id + size）；EditorServices borrowed-services bag；WriteReflectedProperty；EditorInputChord/ActionRegistry/BindingRegistry/InputSystem（frame resolve + context 优先级）；EditorSettings（editor_settings.json）；EditorViewportCameraTuning（飞行速度持久化）；ViewportNavigationTool（RMB 相机 + WASD + 调速）；EditorDebugDrawList（CPU grid overlay）；EditorDocumentRegistry/EditorProjectSession/EditorDocument/EditorDocumentId；EditorTransaction（document-scoped） | 无资产浏览器/编辑器 world；keymap 编辑 UI/IO 未实现 |
+| **editor-framework** | 🔵 | ~2600 | `unit/editor_framework` | EditorShell（当前为 layout-only dockspace owner，不绘制最终产品 chrome/toolbar/status）、ViewportPanel、EditorReflectionContext、EditContext/EditorSelection（多选）、EditorCommandStack/IEditorCommand + explicit merge key；EditorPanelRegistry/MenuRegistry/CommandRegistry（稳定名 + interned handle，menu/command 数据结构仍保留）；EditorLayoutManager（dock 状态唯一所有者，真实 ImGui context 上 load，default dock build 使用 shell dockspace id + size）；EditorServices borrowed-services bag；WriteReflectedProperty；EditorInputChord/ActionRegistry/BindingRegistry/InputSystem（frame resolve + context 优先级）；EditorSettings（editor_settings.json）；EditorViewportCameraTuning（飞行速度持久化）；ViewportNavigationTool（RMB 相机 + WASD + 调速）；EditorDebugDrawList（CPU grid overlay）；EditorDocumentRegistry/EditorProjectSession/EditorDocument/EditorDocumentId；EditorTransaction（document-scoped） | 产品 chrome/toolbar/status/menu surface 等待 UI Lab 认证后重建；无资产浏览器/编辑器 world；keymap 编辑 UI/IO 未实现 |
 | **editor-documents** | 🔵 | ~520 | `unit/editor_documents` | SceneCommandContext（IEditorCommandContext Scene 实现）；SetTrivialReflectedPropertyCommand；SetTransformCommand（带父矩阵 world↔local TRS + undo/redo）；SceneDocument v0（DocumentId 派生自项目相对路径，dirty/save/IsDirty） | v0 只覆盖 Scene 文档；Material/Blueprint/Graph 文档 post-E6 |
-| **editor-panels** | 🔵 | ~520 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错；Console 以 `PlannedStubPanel` 稳定占位接入默认 workspace | 无 Asset Browser、Play Mode |
+| **editor-panels** | 🔵 | ~520 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错 | Console/Asset Browser/Play Mode 等产品面等待 UI Lab 认证后再接回 |
 | **editor-tools** | 🔵 | ~460 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
 | **editor-widgets** | 🔵 | ~350 | `unit/editor_tools`（compile-boundary + matrix adapter） | EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角 |
-| **editor-project** | 🔵 | ~770 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/mark-missing，缺失 index 返回空、损坏格式返回 Err | 模板服务 + B2a ProjectIndex 数据/IO 基础，非 runtime document；Launcher Create/Open/Import/Scan/Remove/Reveal UI actions 尚未接线 |
+| **editor-project** | 🔵 | ~770 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/mark-missing，缺失 index 返回空、损坏格式返回 Err | 模板服务 + 项目入口 ProjectIndex 数据/IO 基础，非 runtime document；Create/Open/Import/Scan/Remove/Reveal UI actions 尚未接线 |
 
 **工具与入口（非 engine/LOC 表）**：
 
@@ -140,21 +140,19 @@ L0 平台
   保留 ScenePreview/ImGui backend/viewport texture/frame-graph 边界，editor state 已收进 `EditorHost`
   服务容器（theme/reflection/editContext/panels/menus/commands/input/tools/projectSession/documents）。
   支持 `--project <path>` / `--engine-resource-root <path>` / `--dev-empty-workspace`；
-  `EditorBootstrap` 决策启动模式：无参数进入 Project Launcher 边界，`--project` 先校验项目再进入 workspace，
-  校验失败进入 Project Launcher 错误状态，空 workspace 只允许显式 `--dev-empty-workspace` 开发路径；
+  `EditorBootstrap` 决策启动模式：`--project` 先校验项目再进入 workspace；无参数启动或项目校验失败
+  返回显式错误，不再进入未认证项目入口产品面；空 workspace 只允许显式
+  `--dev-empty-workspace` 开发路径；
   project workspace 启动加载/创建项目默认场景；
   File -> Save 项目默认场景 atomic replace 写出；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`；
   EditorShell + panel/menu/command registry 接线；EditorLayoutManager 接线（dock 状态，启动时解析
   global user / project-recommended / project-scoped user layout 并在 ImGui context 创建后、首帧前加载）；
   InputSystem 接线；ViewportNavigationTool + grid overlay + EditorSettings 接线；
   EditorToolManager + gizmo tools 接线（真实 ImGuizmo + document-scoped transaction）；
-  Console 是未实现 panel 占位；Content Browser/Profiler/Graph/Sequencer 尚未接入。
-  Project Launcher 当前是独立 `ProjectLauncherRenderPath` 骨架：使用 CMake 注入的 launcher 专用 engine
-  config 绝对路径创建较小且 resizable 的 OS 窗口，并在 `Application::Create` 前显式预检 config 文件存在；
-  显示 recent-projects 空状态和 startup error，不创建 ScenePreviewRenderPath/EditorHost，也不回退到 workspace；
-  ProjectIndex 数据模型与 atomic IO 已在 `duct_editor_project` 工具层实现，但 launcher 尚未接线；
-  Create/Open/Import/Scan/Remove/Reveal 操作尚未实现。当前 launcher skeleton 仍在 app render
-  path 内直接调用 Dear ImGui immediate API，后续应抽出 editor UI adapter/widgets。
+  未认证占位产品面已移除；Content Browser/Console/Profiler/Graph/Sequencer 尚未接入。
+  项目入口可见产品面骨架已移除，避免未认证 UI 继续承重。ProjectIndex 数据模型与 atomic IO
+  仍在 `duct_editor_project` 工具层实现，但项目入口 actions 尚未接线；Create/Open/Import/Scan/Remove/Reveal
+  必须等 UI Lab 中完成字体、icon、logo、theme、button/list/layout 视觉认证后再接回产品面。
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
@@ -200,7 +198,7 @@ L0 平台
 |------|----------|---------------------|
 | **固定步长 simulation execution domain** | ✅ 已实现：`GameClock` / `FixedStepAccumulator` 已有；`SimulationStep` 单例、`Velocity` 组件、`VelocityIntegrator` 系统、`SimulationDomain` 均已落地；game loop fixed-step 循环通过 `SimulationDomain::Step(fixedDt,tick)` 驱动真实 simulation 系统；`scene::MarkTransformDirty` 自由函数作为 dirty 协议单一事实源；双域 handoff 测试端到端验证 | 做 physics、gameplay、network N2 replication 时通过 `SimulationDomain::RegisterSystem` 接入，不再往 Application runtime state 硬塞 scheduler 特例 |
 | **ECS Scheduler 并行化** | 顺序 scheduler 已落地，access metadata 和 buckets 已有；不调用 JobSystem | 系统数量/成本上来，或 worker-backed ECS execution 成为需求时 |
-| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `SetTrivialReflectedPropertyCommand` + mutable registry + `PropertyInfo::SetRawValue` 写回 trivial property 子集；命令以 `SceneEntityId` 寻址并复用 `WriteReflectedProperty`，Transform 写回先 preflight dirty 条件再写值并标 dirty；Edit 菜单/Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`，命令合并必须带显式 `EditorCommandMergeKey`，保存成功 `MarkSavePoint()`；project mode 启动加载 `Project.defaultScene`，缺失时创建 root + light 最小场景并要求首次 Save；File -> Save 使用 `Project.defaultScene` 相对 content root atomic replace 写出（非断电级 durability）；dev-empty workspace（`--dev-empty-workspace`）是 0 实体空场景且 Save 不可用/显式失败，正常无参数启动进入 Project Launcher 边界 | 推进 Gizmo、多场景、file picker/Open/SaveAs/非 trivial editor value model 前需扩展为更完整的命令/场景资产管理模型 |
+| **Editor 写回与保存** | ✅ 已实现 v0：Inspector 经 framework `SetTrivialReflectedPropertyCommand` + mutable registry + `PropertyInfo::SetRawValue` 写回 trivial property 子集；命令以 `SceneEntityId` 寻址并复用 `WriteReflectedProperty`，Transform 写回先 preflight dirty 条件再写值并标 dirty；Ctrl+Z/Ctrl+Y 接 `EditorCommandStack`，命令合并必须带显式 `EditorCommandMergeKey`，保存成功 `MarkSavePoint()`；project mode 启动加载 `Project.defaultScene`，缺失时创建 root + light 最小场景并要求首次 Save；Save 使用 `Project.defaultScene` 相对 content root atomic replace 写出（非断电级 durability）；dev-empty workspace（`--dev-empty-workspace`）是 0 实体空场景且 Save 不可用/显式失败；正常无参数启动当前返回显式错误，等待 UI Lab 认证后的项目入口重建 | 推进 Gizmo、多场景、file picker/Open/SaveAs/非 trivial editor value model 前需扩展为更完整的命令/场景资产管理模型 |
 | **Project manifest seam** | 🟡 已实现 v0：`.ductproj` v1、`ProjectId`、项目内 `engine.toml`、Application `/project` mount、runtime/editor `--project` / `--engine-resource-root` 和 editor defaultScene open/save | 需要 project manager UI、模板、最近项目、运行时切换项目、per-project registry 隔离时 |
 | **Networking replication pilot** | 🟡 已实现 N2 pilot：reflection schema + announce + full snapshot + SimulationDomain system 壳，经 loopback 验证 Transform host→client 和 skip announce 负向路径 | 需要真实多人功能时补 delta、spawn/despawn、transport/session、prediction/reconciliation、interest management、authority/security policy |
 | **Environment lighting / SP-B+C** | ✅ 已实现可见 v0：RHI/Resource/Vulkan foundation 支持 HDR texture formats、TextureCube、mip/layer copy 和显式格式 texture upload；Resource/Scene 已有 `.ductenv` 与 `EnvironmentComponent`；Scene Renderer 已有 `RenderEnvironmentSystem`、environment bind group set=2、`GpuEnvironmentCache`、内置 BRDF LUT、Poly Haven demo environment、CPU IBL baker provenance、skybox pass 和 scene shader IBL 分支；texture readback 公共合同与 golden 基础已落地（RHI `ReadBuffer`/`CopyTextureToBuffer` + deterministic 逐字节 readback + clear-to-color golden smoke）；`test_gpu_real_model_e2e` 已把 spec §10 环境 golden 接入真实 DamagedHelmet，覆盖 skybox readback、IBL 开关、roughness/prefilter LOD sweep 和最终 presentation smoke | 继续推进时先补 project-level environment import/cook UI；D3D12 resource/draw parity、padded row pitch/depth/compressed readback、更完整的 image-diff golden 仍是独立后续批次 |
@@ -292,7 +290,7 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 | ImGuizmo transform tool + 带父实体正确 + document-scoped transaction | 🟢 GREEN | `duct_editor_widgets` vendored upstream ImGuizmo；`duct_editor_tools` Translate/Rotate/Scale + `GizmoToolBase`；active document 通过 `EditorToolFrameDesc` 传入，drag start/preview/commit 走 `EditorTransaction` + `SetTransformCommand` |
 | Gizmo 拖拽生成一次 undo command + undo/redo 恢复 | 🟢 GREEN | `SetTransformCommand` Apply/Revert 正确；gizmo drag path 通过 transaction commit 一次命令；工具切换/关闭显式 cancel 活跃 transaction |
 | 第三方 UI headers adapter-contained（§19.4 compile-boundary） | 🟢 GREEN | ImGuizmo headers PRIVATE-only in `duct_editor_widgets`；`unit/editor_tools` compile-boundary 测试 |
-| 未实现 panel 占位 | 🔵 PARTIAL | Console 以稳定 panel name 注册，占位 Draw 显示 "Not implemented"；Content Browser/Profiler/Graph/Sequencer 尚未接入 |
+| 未实现 panel 占位 | 🔴 REMOVED | 未认证占位 panel 已清理；Console/Content Browser/Profiler/Graph/Sequencer 尚未接入，后续必须先经 UI Lab 认证 |
 | 测试覆盖（targeted gates） | 🟢 GREEN（有 PARTIAL 例外）| 单测已覆盖 input/config/document/tool/theme/project/panel 等 contracts；grid GPU pass 仍未实现 |
 | watchdog ctest 全绿（各 PR gate） | ⚠️ UNVERIFIED | C++ 构建环境本地 AV 锁问题，未在本 PR 运行完整 ctest；各 PR 的 gate 测试在提交时独立绿 |
 | archmap check --generated 全绿 | 🔵 PARTIAL（内容绿，git 状态未 commit）| `archmap check` 绿；`archmap generate` 完成；内容一致性验证绿；`check --generated` git-status 检查在 commit 前返回"uncommitted"错误（预期——coordinator commits） |

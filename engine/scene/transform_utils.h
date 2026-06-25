@@ -1,6 +1,6 @@
 #pragma once
 
-// P4 Transform Matrix Helpers (PR 9 — batch-e6-pr9)
+// Transform matrix helpers for explicit parent-world composition.
 //
 // ComposeWorldMatrix / DecomposeWorldMatrixToLocal — explicit parentWorld API.
 //

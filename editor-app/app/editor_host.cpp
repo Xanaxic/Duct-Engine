@@ -639,18 +639,6 @@ struct EditorHost::Impl {
                                      "EditorHost panels: " + std::string(result.GetMessage()));
         }
 
-        editor_framework::EditorPanelDesc consoleDesc{
-            .stableName = "duct.console",
-            .displayTitle = "Console",
-            .defaultDockSlot = editor_framework::EditorDockSlot::Bottom,
-            .openByDefault = true,
-        };
-        auto console = std::make_unique<editor_framework::PlannedStubPanel>(
-            consoleDesc, "duct_editor_console", "Diagnostics / log sink");
-        if (auto result = panelRegistry.Register(std::move(console)); result.IsErr()) {
-            return Result<void>::Err(result.GetError(),
-                                     "EditorHost panels: " + std::string(result.GetMessage()));
-        }
         return Result<void>::Ok();
     }
 

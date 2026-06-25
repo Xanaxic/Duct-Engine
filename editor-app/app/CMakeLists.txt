@@ -5,10 +5,6 @@ add_library(duct_editor_app STATIC
     editor_bootstrap.cpp
     editor_imgui_frame_scope.h
     editor_imgui_frame_scope.cpp
-    project_launcher_app.h
-    project_launcher_app.cpp
-    project_launcher_render_path.h
-    project_launcher_render_path.cpp
     editor_scene_binding.h
     editor_scene_binding.cpp
     editor_scene_file_io.h
@@ -33,10 +29,6 @@ target_include_directories(duct_editor_app PUBLIC
 
 target_compile_features(duct_editor_app PUBLIC cxx_std_20)
 
-target_compile_definitions(duct_editor_app
-    PRIVATE DUCT_PROJECT_LAUNCHER_CONFIG_PATH="${PROJECT_SOURCE_DIR}/config/editor_project_launcher.toml"
-)
-
 # duct_editor_app is the only library in the editor stack that may depend on
 # duct_application.  All other editor libs (panels, widgets, etc.) must NOT.
 target_link_libraries(duct_editor_app
@@ -59,10 +51,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_bootstrap.cpp
     editor_imgui_frame_scope.h
     editor_imgui_frame_scope.cpp
-    project_launcher_app.h
-    project_launcher_app.cpp
-    project_launcher_render_path.h
-    project_launcher_render_path.cpp
     editor_scene_binding.h
     editor_scene_binding.cpp
     editor_scene_file_io.h

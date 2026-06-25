@@ -66,17 +66,13 @@ durability 合同；那需要后续补平台级 file/directory sync 策略。保
 经 app 侧 shortcut policy 接入；`EditorRenderPath` 在 host frame 前开启 ImGui frame，并把当前
 ImGui capture state 注入 `EditorHost`，因此 ImGui keyboard capture 时消费不执行，repeat keydown
 消费但不重复 undo/redo。
-启动入口由 `EditorBootstrap` 决策：无参数进入 Project Launcher 模式；`--project <path>` 校验失败
-进入 Project Launcher 错误状态；空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入。
+启动入口由 `EditorBootstrap` 决策：`--project <path>` 校验成功后进入 workspace；无参数启动、
+或 `--project <path>` 校验失败时返回显式错误，不再进入未认证项目入口产品面。
+空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入。
 dev-empty workspace 是 0 个 scene 实体、无保存目标、Save 菜单不可用；若直接调用 Save 仍显式返回错误。
 编辑器相机不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。
-Project Launcher 当前是独立 `ProjectLauncherRenderPath` 骨架：使用 native titlebar + ImGui 客户区，
-通过 CMake 注入的 launcher 专用 engine config 绝对路径创建较小且 resizable 的 OS 窗口
-（不改变 workspace 默认窗口尺寸）；`RunProjectLauncher` 在进入 `Application::Create` 前显式预检
-该 config 文件存在，避免 `LoadEngineConfig` 缺文件默认化。Launcher 显示 recent-projects 空状态和
-startup error，不创建 ScenePreviewRenderPath/EditorHost，也不回退到 workspace。
-ProjectIndex 数据模型与 atomic IO 已在 `duct_editor_project` 工具层提供；Project Launcher
-尚未接线该 index，Create/Open/Import/Scan/Remove/Reveal UI actions 仍在后续批次。
-技术债：当前 launcher skeleton 在 app 层 render path 内直接调用 Dear ImGui immediate API；后续应抽出
-editor UI adapter/widgets，避免 Project Launcher 上层长期直接依赖 ImGui 调用。
+项目入口的可见产品面骨架已移除。保留的是 `duct_editor_project` 中的 ProjectIndex
+数据模型、atomic IO 和 project template service；Create/Open/Import/Scan/Remove/Reveal 等
+项目入口 actions 必须在后续 UI Lab 中完成字体、icon、logo、theme、button/list/layout
+视觉认证后再接回产品面。项目入口重建前不得在 `editor-app` 内直接堆 Dear ImGui immediate UI。
 无 file picker、Open/SaveAs、多场景 tab。
