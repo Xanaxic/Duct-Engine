@@ -122,17 +122,31 @@ auto MakeDuctIndustrialGraphiteSource() -> EditorThemeSourceTokens {
     t.spacing[static_cast<std::size_t>(S::InspectorRowHeight)] = 22.0F;
     t.spacing[static_cast<std::size_t>(S::DockTabPadding)] = 4.0F;
 
-    // The editor currently uses ImGui's built-in default font for every
-    // non-icon text role. Do not name asset fonts here until they are actually
-    // loaded into the atlas and resolved by family/style.
-    const EditorFontSpec kBuiltInDefaultFont{
-        .family = "ImGuiDefault",
+    t.fonts[static_cast<std::size_t>(F::Title)] = EditorFontSpec{
+        .family = "Inter",
+        .style = "SemiBold",
+        .sizePx = 18.0F,
+    };
+    t.fonts[static_cast<std::size_t>(F::Heading)] = EditorFontSpec{
+        .family = "Inter",
+        .style = "Medium",
+        .sizePx = 15.0F,
+    };
+    t.fonts[static_cast<std::size_t>(F::Ui)] = EditorFontSpec{
+        .family = "Inter",
+        .style = "Regular",
+        .sizePx = 14.0F,
+    };
+    t.fonts[static_cast<std::size_t>(F::Small)] = EditorFontSpec{
+        .family = "Inter",
+        .style = "Regular",
+        .sizePx = 12.0F,
+    };
+    t.fonts[static_cast<std::size_t>(F::Mono)] = EditorFontSpec{
+        .family = "JetBrains Mono",
         .style = "Regular",
         .sizePx = 13.0F,
     };
-    t.fonts[static_cast<std::size_t>(F::Ui)] = kBuiltInDefaultFont;
-    t.fonts[static_cast<std::size_t>(F::Mono)] = kBuiltInDefaultFont;
-    t.fonts[static_cast<std::size_t>(F::Small)] = kBuiltInDefaultFont;
     t.rounding = 1.0F;
     t.borderSize = 1.0F;
     t.disabledAlpha = 0.55F;

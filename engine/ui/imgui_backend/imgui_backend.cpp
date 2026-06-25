@@ -48,32 +48,47 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
         return inputResult;
     }
 
-    // 3. Texture registry (bind group layout + per-frame bind groups).
+    // 3. Optional asset-backed fonts. Backend-only tests may omit this and keep
+    // ImGui's default atlas behavior; product/lab paths must provide real fonts.
+    if (!desc.fontAssets.empty()) {
+        auto fontResult = fontRegistry_.AddFontAssets(context_.Get(), desc.fontAssets);
+        if (fontResult.IsErr()) {
+            fontRegistry_.Clear();
+            input_.Shutdown();
+            context_.Destroy();
+            return fontResult;
+        }
+    }
+
+    // 4. Texture registry (bind group layout + per-frame bind groups).
     //    The default descriptor keeps the E7 budget of font + viewport + icon atlas;
     //    callers that need DGUI effect/thumbnail textures must request a larger
     //    explicit fixed budget.  The registry validates zero and overflow.
     auto registryResult =
         registry_.Initialize(*desc.device, desc.framesInFlight, desc.textureBudget.maxTextures);
     if (registryResult.IsErr()) {
+        fontRegistry_.Clear();
         input_.Shutdown();
         context_.Destroy();
         return registryResult;
     }
 
-    // 4. Font atlas upload (builds io.Fonts and creates texture+sampler).
+    // 5. Font atlas upload (builds io.Fonts and creates texture+sampler).
     auto atlasResult = fontAtlas_.Build(*desc.device, context_.Get());
     if (atlasResult.IsErr()) {
         registry_.Shutdown();
+        fontRegistry_.Clear();
         input_.Shutdown();
         context_.Destroy();
         return atlasResult;
     }
 
-    // 5. Register the font atlas as the first UiTextureId and bind it into ImGui.
+    // 6. Register the font atlas as the first UiTextureId and bind it into ImGui.
     auto fontIdResult = registry_.Register(fontAtlas_.GetTexture(), fontAtlas_.GetSampler());
     if (fontIdResult.IsErr()) {
         fontAtlas_.Shutdown();
         registry_.Shutdown();
+        fontRegistry_.Clear();
         input_.Shutdown();
         context_.Destroy();
         return Result<void>::Err(fontIdResult.GetError(), std::string(fontIdResult.GetMessage()));
@@ -83,13 +98,14 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
     ImGui::SetCurrentContext(context_.Get());
     ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(fontTextureId_.Pack()));
 
-    // 6. Optional editor icon atlas upload/register. Product/editor runtime
+    // 7. Optional editor icon atlas upload/register. Product/editor runtime
     // requires this descriptor; backend-only tests may omit it.
     if (!desc.iconAtlasPath.empty()) {
         auto iconAtlasResult = iconAtlas_.Load(*desc.device, desc.iconAtlasPath);
         if (iconAtlasResult.IsErr()) {
             fontAtlas_.Shutdown();
             registry_.Shutdown();
+            fontRegistry_.Clear();
             input_.Shutdown();
             context_.Destroy();
             return iconAtlasResult;
@@ -100,6 +116,7 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
             iconAtlas_.Shutdown();
             fontAtlas_.Shutdown();
             registry_.Shutdown();
+            fontRegistry_.Clear();
             input_.Shutdown();
             context_.Destroy();
             return Result<void>::Err(iconIdResult.GetError(),
@@ -108,13 +125,14 @@ auto ImGuiBackend::Initialize(const ImGuiBackendDesc& desc) -> Result<void> {
         iconAtlasTextureId_ = iconIdResult.Unwrap();
     }
 
-    // 7. Renderer (pipeline + per-frame buffers).
+    // 8. Renderer (pipeline + per-frame buffers).
     auto rendererResult = renderer_.Initialize(*desc.device, registry_, desc.shaderDir,
                                                desc.colorFormat, desc.framesInFlight);
     if (rendererResult.IsErr()) {
         iconAtlas_.Shutdown();
         fontAtlas_.Shutdown();
         registry_.Shutdown();
+        fontRegistry_.Clear();
         input_.Shutdown();
         context_.Destroy();
         return rendererResult;
@@ -139,6 +157,7 @@ void ImGuiBackend::Shutdown() noexcept {
     iconAtlas_.Shutdown();
     fontAtlas_.Shutdown();
     registry_.Shutdown();
+    fontRegistry_.Clear();
     input_.Shutdown();
     context_.Destroy();
     iconAtlasTextureId_ = UiTextureId{};

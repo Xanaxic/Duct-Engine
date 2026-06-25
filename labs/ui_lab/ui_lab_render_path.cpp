@@ -12,7 +12,6 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_swapchain.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
-#include "engine/ui/ui_runtime/builtin_imgui_font_resolver.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 #include "labs/ui_lab/ui_lab_app_state.h"
@@ -26,10 +25,12 @@
 #include <imgui.h>
 
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace duct::ui_lab {
 
@@ -42,6 +43,79 @@ constexpr log::Category kLogCategory{"UiLab"};
         return Result<void>::Err(ErrorCode::InvalidData, "UiLab requires a Window");
     }
     return app::ValidateRenderDeviceContext(context);
+}
+
+[[nodiscard]] auto ResolveFontAsset(io::VFS& vfs, std::string_view virtualPath)
+    -> Result<std::filesystem::path> {
+    auto resolved = vfs.Resolve(virtualPath);
+    if (resolved.IsErr()) {
+        return Result<std::filesystem::path>::Err(
+            resolved.GetError(), "UiLab font asset: " + std::string(resolved.GetMessage()));
+    }
+    return Result<std::filesystem::path>::Ok(resolved.Unwrap());
+}
+
+[[nodiscard]] auto BuildGraphiteFontAssets(io::VFS& vfs, float dpiScale)
+    -> Result<std::vector<imgui_backend::ImGuiFontAssetDesc>> {
+    if (dpiScale <= 0.0F) {
+        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
+            ErrorCode::InvalidData, "UiLab font dpiScale must be positive");
+    }
+
+    auto interRegular = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Regular.ttf");
+    if (interRegular.IsErr()) {
+        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
+            interRegular.GetError(), std::string(interRegular.GetMessage()));
+    }
+    auto interMedium = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Medium.ttf");
+    if (interMedium.IsErr()) {
+        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
+            interMedium.GetError(), std::string(interMedium.GetMessage()));
+    }
+    auto interSemiBold = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-SemiBold.ttf");
+    if (interSemiBold.IsErr()) {
+        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
+            interSemiBold.GetError(), std::string(interSemiBold.GetMessage()));
+    }
+    auto jetBrainsMono = ResolveFontAsset(vfs, "/engine/ui/fonts/JetBrainsMono-Regular.ttf");
+    if (jetBrainsMono.IsErr()) {
+        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
+            jetBrainsMono.GetError(), std::string(jetBrainsMono.GetMessage()));
+    }
+
+    std::vector<imgui_backend::ImGuiFontAssetDesc> fonts;
+    fonts.reserve(5);
+    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "SemiBold",
+        .path = interSemiBold.Unwrap(),
+        .sizePx = 18.0F * dpiScale,
+    });
+    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Medium",
+        .path = interMedium.Unwrap(),
+        .sizePx = 15.0F * dpiScale,
+    });
+    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Regular",
+        .path = interRegular.Unwrap(),
+        .sizePx = 14.0F * dpiScale,
+    });
+    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Regular",
+        .path = interRegular.Unwrap(),
+        .sizePx = 12.0F * dpiScale,
+    });
+    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
+        .family = "JetBrains Mono",
+        .style = "Regular",
+        .path = jetBrainsMono.Unwrap(),
+        .sizePx = 13.0F * dpiScale,
+    });
+    return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Ok(std::move(fonts));
 }
 
 class ImGuiFrameScope {
@@ -79,7 +153,6 @@ struct UiLabRenderPath::Impl {
     std::string shaderDir;
     imgui_backend::ImGuiBackend imgui;
     bool imguiInitialized = false;
-    ui_runtime::BuiltInImGuiFontResolver fontResolver;
     ui_runtime::EditorUiRuntime uiRuntime;
     UiLabAppState state;
     std::chrono::steady_clock::time_point lastTime{};
@@ -107,7 +180,16 @@ struct UiLabRenderPath::Impl {
         desc.device = engine.rhiDevice;
         desc.shaderDir = shaderDir;
         if (engine.vfs == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData, "UiLab requires VFS for icon atlas");
+            return Result<void>::Err(ErrorCode::InvalidData, "UiLab requires VFS for UI assets");
+        }
+        auto dpiScale = engine.window->GetDisplayScale();
+        if (dpiScale.IsErr()) {
+            return Result<void>::Err(dpiScale.GetError(),
+                                     "UiLab dpi scale: " + std::string(dpiScale.GetMessage()));
+        }
+        auto fontAssets = BuildGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
+        if (fontAssets.IsErr()) {
+            return Result<void>::Err(fontAssets.GetError(), std::string(fontAssets.GetMessage()));
         }
         auto iconPath = engine.vfs->Resolve(ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
         if (iconPath.IsErr()) {
@@ -115,6 +197,7 @@ struct UiLabRenderPath::Impl {
                                      "UiLab icon atlas: " + std::string(iconPath.GetMessage()));
         }
         desc.iconAtlasPath = iconPath.Unwrap().string();
+        desc.fontAssets = std::move(fontAssets).Unwrap();
         desc.colorFormat = swapchainResult.Unwrap().get().GetFormat();
         desc.framesInFlight = frameCtxResult.Unwrap().framesInFlight;
 
@@ -130,15 +213,8 @@ struct UiLabRenderPath::Impl {
                                                                std::string(iconAtlas.GetMessage()));
         }
 
-        auto dpiScale = engine.window->GetDisplayScale();
-        if (dpiScale.IsErr()) {
-            imgui.Shutdown();
-            return Result<void>::Err(dpiScale.GetError(),
-                                     "UiLab dpi scale: " + std::string(dpiScale.GetMessage()));
-        }
-
         ui_runtime::EditorUiRuntimeDesc runtimeDesc{
-            .fontResolver = &fontResolver,
+            .fontResolver = &imgui.GetFontResolver(),
             .iconAtlas =
                 ui_runtime::UiIconAtlasDesc{
                     .textureId = iconAtlas.Unwrap().textureId.Pack(),

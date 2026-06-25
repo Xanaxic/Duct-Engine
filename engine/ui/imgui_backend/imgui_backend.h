@@ -25,6 +25,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/imgui_backend/imgui_context.h"
 #include "engine/ui/imgui_backend/imgui_font_atlas.h"
+#include "engine/ui/imgui_backend/imgui_font_registry.h"
 #include "engine/ui/imgui_backend/imgui_icon_atlas.h"
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
 #include "engine/ui/imgui_backend/imgui_rhi_renderer.h"
@@ -35,6 +36,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace duct::rhi {
 class RHIDevice;
@@ -54,8 +56,9 @@ struct ImGuiTextureBudgetDesc {
 
 struct ImGuiBackendDesc {
     rhi::RHIDevice* device = nullptr;
-    std::string shaderDir;                            // directory containing "imgui/*.spv"
-    std::string iconAtlasPath;                        // optional PNG atlas for editor icons
+    std::string shaderDir;     // directory containing "imgui/*.spv"
+    std::string iconAtlasPath; // optional PNG atlas for editor icons
+    std::vector<ImGuiFontAssetDesc> fontAssets{};
     rhi::Format colorFormat = rhi::Format::Undefined; // target attachment format
     std::uint32_t framesInFlight = 0;                 // from FrameResourceContext.framesInFlight
     ImGuiTextureBudgetDesc textureBudget{};
@@ -116,6 +119,10 @@ class ImGuiBackend {
     [[nodiscard]] bool WantCaptureKeyboard() const noexcept;
 
     [[nodiscard]] auto GetFontTextureId() const noexcept -> UiTextureId { return fontTextureId_; }
+    [[nodiscard]] auto GetFontRegistry() noexcept -> ImGuiFontRegistry& { return fontRegistry_; }
+    [[nodiscard]] auto GetFontResolver() noexcept -> imgui_theme::IEditorFontResolver& {
+        return fontRegistry_;
+    }
     [[nodiscard]] auto GetIconAtlasInfo() const -> Result<ImGuiIconAtlasInfo>;
     [[nodiscard]] auto GetTextureRegistry() noexcept -> ImGuiTextureRegistry& { return registry_; }
 
@@ -124,6 +131,7 @@ class ImGuiBackend {
     bool frameStarted_ = false;
     ImGuiContextOwner context_{};
     ImGuiPlatformInput input_{};
+    ImGuiFontRegistry fontRegistry_{};
     ImGuiFontAtlas fontAtlas_{};
     ImGuiIconAtlas iconAtlas_{};
     ImGuiTextureRegistry registry_{};

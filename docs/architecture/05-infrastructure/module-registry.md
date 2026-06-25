@@ -41,8 +41,8 @@
 | 33 | save | L6 | planned |  | ecs, serialization, resource, scene |
 | 34 | ai-navigation | L7 | planned |  | ecs, scene, physics |
 | 35 | audio | L7 | planned |  | ecs, resource, scene |
-| 36 | imgui-backend | L7 | v0 | duct_imgui_backend | core, rendering-rhi, platform |
-| 37 | imgui-theme | L7 | v0 | duct_imgui_theme | core |
+| 36 | imgui-theme | L7 | v0 | duct_imgui_theme | core |
+| 37 | imgui-backend | L7 | v0 | duct_imgui_backend | core, imgui-theme, rendering-rhi, platform |
 | 38 | terrain | L7 | planned |  | rendering-rhi, ecs, scene, resource |
 | 39 | ocean | L7 | planned |  | rendering-rhi, scene, terrain |
 | 40 | pcg | L7 | planned |  | ecs, scene, resource, terrain |
@@ -109,8 +109,8 @@
 33. save
 34. ai-navigation
 35. audio
-36. imgui-backend
-37. imgui-theme
+36. imgui-theme
+37. imgui-backend
 38. terrain
 39. ocean
 40. pcg
@@ -170,8 +170,8 @@
 26. pcg
 27. ocean
 28. terrain
-29. imgui-theme
-30. imgui-backend
+29. imgui-backend
+30. imgui-theme
 31. audio
 32. ai-navigation
 33. save
@@ -227,7 +227,7 @@
 - `duct_scene` -> `duct_ecs`, `duct_serialization`, `duct_resource`
 - `duct_scene_renderer` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_jobs`, `duct_resource`, `duct_scene`
 - `duct_camera` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_serialization`
-- `duct_imgui_backend` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_platform`
+- `duct_imgui_backend` -> `duct_core`, `duct_imgui_theme`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_platform`
 - `duct_imgui_theme` -> `duct_core`
 - `duct_ui_runtime` -> `duct_core`, `duct_imgui_theme`
 - `duct_editor_widgets` -> `duct_core`, `duct_imgui_theme`, `duct_ui_runtime`

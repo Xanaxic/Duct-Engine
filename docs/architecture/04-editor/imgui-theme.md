@@ -41,6 +41,10 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
   （纯数据，无 `ImFont*`），运行时 token 含 `ImFont*` 绑定 ImGui context 生命周期。
 - `EditorColorRole` / `EditorSpacingRole` / `EditorFontRole` / `EditorIconRole` 枚举 +
   对应 `kEditor<Role>Count` 哨兵，保证 `std::array` 表长与枚举同步。
+- `EditorFontRole` 按语义顺序定义五个文本角色：`Title`、`Heading`、`Ui`、`Small`、
+  `Mono`。Duct Industrial Graphite 在源 token 中使用 asset-backed 字体：
+  `Title=Inter/SemiBold/18px`、`Heading=Inter/Medium/15px`、`Ui=Inter/Regular/14px`、
+  `Small=Inter/Regular/12px`、`Mono=JetBrains Mono/Regular/13px`。
 - 语义状态色提供 normal / hovered / active token 族：`Warning`、`Error`、`Success`
   各自拥有独立的 `Hovered` / `Active` role，button / status / console 等控件不得把
   hover / pressed 状态静默折叠到 normal 色。
@@ -48,9 +52,9 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
   工厂，纯数据填表（非 hardcode switch）。
 - `IEditorFontResolver` 接口：由 font atlas owner 实现，`ResolveFont` 失败返回 `Err`。
 - `ResolveThemeTokens(src, fonts, dpiScale)`：解析运行时 token，dpi 缩放 spacing/font，
-  font 解析失败传播 `Err`（不静默 fallback）。当前文本角色全部使用显式
-  `ImGuiDefault/Regular/13px` 源 spec；只有真实字体资产接入 atlas 后才能声明 Inter/Mono 等
-  family。
+  font 解析失败传播 `Err`（不静默 fallback）。Graphite 的 Inter / JetBrains Mono 请求必须由
+  font atlas owner 的真实 asset-backed resolver 满足；`imgui-theme` 本身不加载字体、不依赖
+  `duct_imgui_backend`。
 - `ApplyThemeToImGuiStyle(tokens)`：写当前线程 `ImGuiStyle` colors/spacing/rounding，
   无 live context 返回 `Err`。只写 `ImGuiStyle`，不碰 store。
 - `EditorThemeRuntimeStore`：运行时 token 的 owner store，`Apply` / `Current` 显式管理。

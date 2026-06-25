@@ -48,8 +48,13 @@ owner：它持有 theme store、icon registry，并在后续批次暴露 UI text
 - `EditorUiRuntime::Initialize(desc)` 校验 font resolver、dpi、icon atlas descriptor 与 generated
   icon manifest，解析并应用 `DuctIndustrialGraphite` 主题，初始化 theme store、icon registry 和
   UI texture policy。icon atlas 只有在 registry apply 成功后才计入 `IconAtlas` availability。
+- 产品 editor 和 UI Lab 路径使用 `duct_imgui_backend::ImGuiFontRegistry` 作为 runtime font
+  resolver：render path 通过 `/engine/ui/fonts/*.ttf` VFS 解析 Inter / JetBrains Mono，按当前
+  window `dpiScale` 注册 scaled `fontAssets`，然后用同一个 `dpiScale` 初始化/解析
+  `DuctIndustrialGraphite` runtime tokens。
 - `BuiltInImGuiFontResolver` 从 editor-app 迁入 engine UI runtime，仍只接受
-  `ImGuiDefault/Regular`，缺当前 context 或空 font atlas 时返回 `Err`。
+  `ImGuiDefault/Regular`，缺当前 context 或空 font atlas 时返回 `Err`。它只服务 backend-only /
+  轻量测试路径，不声明支持 Inter、JetBrains Mono 或产品 Graphite 字体。
 - `EditorIconRole` 与 runtime atlas mapping 由
   `tools/ui_icon_atlas/build_editor_icon_atlas.py` 从
   `resources/source/ui/icons/editor_icons.manifest.json` 生成：
@@ -76,6 +81,10 @@ owner：它持有 theme store、icon registry，并在后续批次暴露 UI text
 - **runtime 只接管 owner，不接管 backend**：ImGui context 和 GPU 渲染生命周期仍属于
   `duct_imgui_backend`。runtime 在 context 已创建、font atlas 可解析、icon atlas 已由 backend
   upload/register 后初始化。
+- **产品字体解析来自 backend registry**：UI runtime 不直接读字体文件，也不拥有 atlas。产品/lab
+  render path 必须在 backend 初始化时提供真实 `fontAssets`，随后把 backend registry 作为
+  `IEditorFontResolver` 传入。缺字体、重复字体或 dpiScale 不匹配应显式 `Err`，不能回退到
+  BuiltIn resolver。
 - **icon 语义 API 稳定，资源布局可变**：调用方只依赖 `EditorIconRole`；atlas 尺寸、packing
   方式、role→rect 映射由 generated manifest 隔离。当前 checked-in atlas 仍是 12 个 role 的
   bootstrap 资源，但 runtime 不再把 4x3 grid 或 enum ordinal 顺序当作 ABI。

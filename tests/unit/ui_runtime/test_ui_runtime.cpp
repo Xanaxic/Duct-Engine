@@ -1,3 +1,4 @@
+#include "engine/ui/imgui_backend/imgui_font_registry.h"
 #include "engine/ui/ui_runtime/builtin_imgui_font_resolver.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
@@ -5,6 +6,8 @@
 #include <gtest/gtest.h>
 #include <imgui.h>
 
+#include <filesystem>
+#include <span>
 #include <string_view>
 
 namespace {
@@ -20,6 +23,7 @@ class ImGuiContextGuard {
     ImGuiContextGuard() {
         IMGUI_CHECKVERSION();
         ctx_ = ImGui::CreateContext();
+        ImGui::SetCurrentContext(ctx_);
         ImGui::GetIO().Fonts->AddFontDefault();
     }
 
@@ -32,9 +36,56 @@ class ImGuiContextGuard {
     ImGuiContextGuard(const ImGuiContextGuard&) = delete;
     auto operator=(const ImGuiContextGuard&) -> ImGuiContextGuard& = delete;
 
+    [[nodiscard]] auto Get() const noexcept -> ImGuiContext* { return ctx_; }
+
   private:
     ImGuiContext* ctx_ = nullptr;
 };
+
+auto RepoRoot() -> std::filesystem::path {
+    return std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path().parent_path();
+}
+
+auto RepoFontPath(std::string_view fileName) -> std::filesystem::path {
+    return RepoRoot() / "resources/engine/ui/fonts" / fileName;
+}
+
+auto AddGraphiteFonts(duct::imgui_backend::ImGuiFontRegistry& registry, ImGuiContext* ctx)
+    -> duct::Result<void> {
+    const duct::imgui_backend::ImGuiFontAssetDesc fonts[]{
+        duct::imgui_backend::ImGuiFontAssetDesc{
+            .family = "Inter",
+            .style = "SemiBold",
+            .path = RepoFontPath("Inter-SemiBold.ttf"),
+            .sizePx = 18.0F,
+        },
+        duct::imgui_backend::ImGuiFontAssetDesc{
+            .family = "Inter",
+            .style = "Medium",
+            .path = RepoFontPath("Inter-Medium.ttf"),
+            .sizePx = 15.0F,
+        },
+        duct::imgui_backend::ImGuiFontAssetDesc{
+            .family = "Inter",
+            .style = "Regular",
+            .path = RepoFontPath("Inter-Regular.ttf"),
+            .sizePx = 14.0F,
+        },
+        duct::imgui_backend::ImGuiFontAssetDesc{
+            .family = "Inter",
+            .style = "Regular",
+            .path = RepoFontPath("Inter-Regular.ttf"),
+            .sizePx = 12.0F,
+        },
+        duct::imgui_backend::ImGuiFontAssetDesc{
+            .family = "JetBrains Mono",
+            .style = "Regular",
+            .path = RepoFontPath("JetBrainsMono-Regular.ttf"),
+            .sizePx = 13.0F,
+        },
+    };
+    return registry.AddFontAssets(ctx, fonts);
+}
 
 } // namespace
 
@@ -52,7 +103,8 @@ TEST(EditorUiRuntime, NullFontResolverReturnsErr) {
 
 TEST(EditorUiRuntime, InvalidDpiReturnsErr) {
     ImGuiContextGuard guard;
-    duct::ui_runtime::BuiltInImGuiFontResolver fonts;
+    duct::imgui_backend::ImGuiFontRegistry fonts;
+    ASSERT_TRUE(AddGraphiteFonts(fonts, guard.Get()).IsOk());
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
@@ -68,7 +120,8 @@ TEST(EditorUiRuntime, InvalidDpiReturnsErr) {
 
 TEST(EditorUiRuntime, MissingIconAtlasReturnsErr) {
     ImGuiContextGuard guard;
-    duct::ui_runtime::BuiltInImGuiFontResolver fonts;
+    duct::imgui_backend::ImGuiFontRegistry fonts;
+    ASSERT_TRUE(AddGraphiteFonts(fonts, guard.Get()).IsOk());
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;
@@ -79,6 +132,46 @@ TEST(EditorUiRuntime, MissingIconAtlasReturnsErr) {
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetMessage().find("atlas"), std::string_view::npos);
     EXPECT_FALSE(runtime.IsInitialized());
+}
+
+TEST(BuiltInImGuiFontResolver, RejectsAssetFontFamilies) {
+    ImGuiContextGuard guard;
+    duct::ui_runtime::BuiltInImGuiFontResolver fonts;
+
+    auto inter = fonts.ResolveFont(duct::imgui_theme::EditorFontSpec{
+        .family = "Inter",
+        .style = "Regular",
+        .sizePx = 14.0F,
+    });
+    EXPECT_TRUE(inter.IsErr());
+
+    auto mono = fonts.ResolveFont(duct::imgui_theme::EditorFontSpec{
+        .family = "JetBrains Mono",
+        .style = "Regular",
+        .sizePx = 13.0F,
+    });
+    EXPECT_TRUE(mono.IsErr());
+}
+
+TEST(EditorUiRuntime, GraphiteThemeResolvesAllRepoFontRoles) {
+    ImGuiContextGuard guard;
+    duct::imgui_backend::ImGuiFontRegistry fonts;
+    ASSERT_TRUE(AddGraphiteFonts(fonts, guard.Get()).IsOk());
+    duct::ui_runtime::EditorUiRuntime runtime;
+    duct::ui_runtime::EditorUiRuntimeDesc desc{};
+    desc.fontResolver = &fonts;
+    desc.iconAtlas = kTestAtlas;
+    desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
+    desc.dpiScale = 1.0F;
+
+    auto initialized = runtime.Initialize(desc);
+
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    ASSERT_NE(runtime.ThemeStore().Current(), nullptr);
+    const auto& theme = *runtime.ThemeStore().Current();
+    for (const auto& font : theme.fonts) {
+        EXPECT_NE(font.font, nullptr);
+    }
 }
 
 TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
@@ -99,8 +192,8 @@ TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
 
 TEST(UiIconRegistry, OutOfRangeRoleReturnsErr) {
     duct::ui_runtime::UiIconRegistry icons;
-    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest())
-                    .IsOk());
+    ASSERT_TRUE(
+        icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
 
     auto result = icons.Icon(static_cast<duct::imgui_theme::EditorIconRole>(999));
 
@@ -110,8 +203,8 @@ TEST(UiIconRegistry, OutOfRangeRoleReturnsErr) {
 
 TEST(UiIconRegistry, NegativeSentinelRoleReturnsErr) {
     duct::ui_runtime::UiIconRegistry icons;
-    ASSERT_TRUE(icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest())
-                    .IsOk());
+    ASSERT_TRUE(
+        icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
 
     auto result = icons.Icon(static_cast<duct::imgui_theme::EditorIconRole>(-1));
 
@@ -130,7 +223,8 @@ TEST(EditorUiRuntime, DrawContextBeforeInitializeReturnsErr) {
 
 TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     ImGuiContextGuard guard;
-    duct::ui_runtime::BuiltInImGuiFontResolver fonts;
+    duct::imgui_backend::ImGuiFontRegistry fonts;
+    ASSERT_TRUE(AddGraphiteFonts(fonts, guard.Get()).IsOk());
     duct::ui_runtime::EditorUiRuntime runtime;
     duct::ui_runtime::EditorUiRuntimeDesc desc{};
     desc.fontResolver = &fonts;

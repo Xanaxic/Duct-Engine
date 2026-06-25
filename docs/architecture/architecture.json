@@ -827,6 +827,7 @@
       "doc": "04-editor/imgui-backend.md",
       "depends_on": [
         "core",
+        "imgui-theme",
         "rendering-rhi",
         "platform"
       ],
@@ -2089,6 +2090,11 @@
     {
       "from": "imgui-backend",
       "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "imgui-backend",
+      "to": "imgui-theme",
       "kind": "depends_on"
     },
     {

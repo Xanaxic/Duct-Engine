@@ -1,6 +1,7 @@
 # engine/ui — UI sub-system libraries
 #
 # Dependency chain (each depends on the one above it):
+#   duct_imgui_theme    (~L7)  — Data-driven editor theme/font/icon token model
 #   duct_imgui_backend  (~L7)  — Dear ImGui integration: consumes platform events/window
 #                               through the platform abstraction and renders through the
 #                               RHI abstraction; never includes SDL3 or Vulkan headers.
@@ -12,8 +13,8 @@
 #
 # duct_editor_app (L12) lives in editor-app/app/ and is NOT added here.
 
-add_subdirectory(imgui_backend)
 add_subdirectory(imgui_theme)
+add_subdirectory(imgui_backend)
 add_subdirectory(ui_runtime)
 add_subdirectory(editor_widgets)
 add_subdirectory(editor_ui)

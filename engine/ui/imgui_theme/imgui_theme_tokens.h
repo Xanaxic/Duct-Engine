@@ -83,11 +83,13 @@ constexpr std::size_t kEditorSpacingRoleCount =
     static_cast<std::size_t>(EditorSpacingRole::DockTabPadding) + 1;
 
 enum class EditorFontRole {
+    Title,
+    Heading,
     Ui,
-    Mono,
     Small,
+    Mono,
 };
-constexpr std::size_t kEditorFontRoleCount = static_cast<std::size_t>(EditorFontRole::Small) + 1;
+constexpr std::size_t kEditorFontRoleCount = static_cast<std::size_t>(EditorFontRole::Mono) + 1;
 
 // ---- Source-layer font spec (serializable, no ImFont*) ----
 

@@ -3,7 +3,9 @@
 
 #include "engine/ui/imgui_backend/imgui_context.h"
 #include "engine/ui/imgui_backend/imgui_font_atlas.h"
+#include "engine/ui/imgui_backend/imgui_font_registry.h"
 #include "engine/ui/imgui_backend/imgui_icon_atlas.h"
+#include "engine/ui/imgui_theme/imgui_theme.h"
 
 #include "tests/shared/rendering/mock_rhi_device.h"
 
@@ -12,16 +14,24 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <span>
+#include <string_view>
 
 namespace {
 
 using duct::imgui_backend::ImGuiContextOwner;
+using duct::imgui_backend::ImGuiFontAssetDesc;
 using duct::imgui_backend::ImGuiFontAtlas;
+using duct::imgui_backend::ImGuiFontRegistry;
 using duct::imgui_backend::ImGuiIconAtlas;
 using duct::tests::rendering::MockDevice;
 
 auto RepoRoot() -> std::filesystem::path {
     return std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path().parent_path();
+}
+
+auto RepoFontPath(std::string_view fileName) -> std::filesystem::path {
+    return RepoRoot() / "resources/engine/ui/fonts" / fileName;
 }
 
 TEST(ImGuiContextOwner, CreateConfiguresDockingAndDisablesViewports) {
@@ -84,6 +94,91 @@ TEST(ImGuiFontAtlas, BuildReportsWriteFailure) {
 
     ImGuiFontAtlas atlas;
     EXPECT_TRUE(atlas.Build(device, owner.Get()).IsErr()); // no silent fallback
+    owner.Destroy();
+}
+
+TEST(ImGuiFontRegistry, MissingFontFileReturnsErr) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+
+    ImGuiFontRegistry registry;
+    const ImGuiFontAssetDesc font{
+        .family = "Inter",
+        .style = "Regular",
+        .path = RepoFontPath("missing.ttf"),
+        .sizePx = 14.0F,
+    };
+
+    auto result =
+        registry.AddFontAssets(owner.Get(), std::span<const ImGuiFontAssetDesc>{&font, 1});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::FileNotFound);
+    owner.Destroy();
+}
+
+TEST(ImGuiFontRegistry, DuplicateFamilyStyleSizeReturnsErr) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+
+    ImGuiFontRegistry registry;
+    const ImGuiFontAssetDesc fonts[]{
+        ImGuiFontAssetDesc{
+            .family = "Inter",
+            .style = "Regular",
+            .path = RepoFontPath("Inter-Regular.ttf"),
+            .sizePx = 14.0F,
+        },
+        ImGuiFontAssetDesc{
+            .family = "Inter",
+            .style = "Regular",
+            .path = RepoFontPath("Inter-Regular.ttf"),
+            .sizePx = 14.0F,
+        },
+    };
+
+    auto result = registry.AddFontAssets(owner.Get(), fonts);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    owner.Destroy();
+}
+
+TEST(ImGuiFontRegistry, ResolveUnknownFamilyStyleOrSizeReturnsErr) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+
+    ImGuiFontRegistry registry;
+    const ImGuiFontAssetDesc font{
+        .family = "Inter",
+        .style = "Regular",
+        .path = RepoFontPath("Inter-Regular.ttf"),
+        .sizePx = 14.0F,
+    };
+    ASSERT_TRUE(
+        registry.AddFontAssets(owner.Get(), std::span<const ImGuiFontAssetDesc>{&font, 1}).IsOk());
+
+    EXPECT_TRUE(registry
+                    .ResolveFont(duct::imgui_theme::EditorFontSpec{
+                        .family = "Missing",
+                        .style = "Regular",
+                        .sizePx = 14.0F,
+                    })
+                    .IsErr());
+    EXPECT_TRUE(registry
+                    .ResolveFont(duct::imgui_theme::EditorFontSpec{
+                        .family = "Inter",
+                        .style = "Missing",
+                        .sizePx = 14.0F,
+                    })
+                    .IsErr());
+    EXPECT_TRUE(registry
+                    .ResolveFont(duct::imgui_theme::EditorFontSpec{
+                        .family = "Inter",
+                        .style = "Regular",
+                        .sizePx = 15.0F,
+                    })
+                    .IsErr());
     owner.Destroy();
 }
 

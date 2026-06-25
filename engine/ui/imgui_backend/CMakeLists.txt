@@ -8,6 +8,8 @@ add_library(duct_imgui_backend STATIC
     imgui_context.cpp
     imgui_font_atlas.h
     imgui_font_atlas.cpp
+    imgui_font_registry.h
+    imgui_font_registry.cpp
     imgui_icon_atlas.h
     imgui_icon_atlas.cpp
     imgui_platform_cursor_detail.h
@@ -38,6 +40,7 @@ target_compile_features(duct_imgui_backend PUBLIC cxx_std_20)
 # enforced by tools/check_include_boundaries.py.
 target_link_libraries(duct_imgui_backend
     PUBLIC  imgui::imgui
+            duct_imgui_theme
             duct_platform
             duct_rhi
     PRIVATE duct_core
@@ -53,6 +56,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     imgui_context.cpp
     imgui_font_atlas.h
     imgui_font_atlas.cpp
+    imgui_font_registry.h
+    imgui_font_registry.cpp
     imgui_icon_atlas.h
     imgui_icon_atlas.cpp
     imgui_platform_cursor_detail.h

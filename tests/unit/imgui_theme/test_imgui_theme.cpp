@@ -40,6 +40,14 @@ class StubFontResolver final : public IEditorFontResolver {
             return duct::Result<EditorFontBinding>::Err(ErrorCode::InvalidData,
                                                         "StubFontResolver: empty family");
         }
+        if (spec.style.empty()) {
+            return duct::Result<EditorFontBinding>::Err(ErrorCode::InvalidData,
+                                                        "StubFontResolver: empty style");
+        }
+        if (spec.sizePx <= 0.0F) {
+            return duct::Result<EditorFontBinding>::Err(ErrorCode::InvalidData,
+                                                        "StubFontResolver: non-positive size");
+        }
         // Return a non-null sentinel derived from a stable local address plus
         // a counter to make each call unique. We never dereference it.
         ++counter_;
@@ -125,7 +133,7 @@ TEST(EditorThemeRoleCounts, SentinelCountsMatchEnumSize) {
     EXPECT_EQ(duct::imgui_theme::kEditorSpacingRoleCount,
               static_cast<std::size_t>(EditorSpacingRole::DockTabPadding) + 1);
     EXPECT_EQ(duct::imgui_theme::kEditorFontRoleCount,
-              static_cast<std::size_t>(EditorFontRole::Small) + 1);
+              static_cast<std::size_t>(EditorFontRole::Mono) + 1);
     EXPECT_EQ(duct::imgui_theme::kEditorIconRoleCount,
               static_cast<std::size_t>(EditorIconRole::DuplicateFile) + 1);
 }
@@ -166,18 +174,32 @@ TEST(MakeDuctIndustrialGraphiteSource, EverySpacingRoleIsPositive) {
     }
 }
 
-TEST(MakeDuctIndustrialGraphiteSource, FontSpecsUseBuiltInDefaultFont) {
+TEST(MakeDuctIndustrialGraphiteSource, FontSpecsUseAssetBackedFamilies) {
     const auto t = MakeDuctIndustrialGraphiteSource();
-    const auto& defaultSpec = t.fonts[static_cast<std::size_t>(EditorFontRole::Ui)];
-    EXPECT_EQ(defaultSpec.family, "ImGuiDefault");
-    EXPECT_EQ(defaultSpec.style, "Regular");
-    EXPECT_GT(defaultSpec.sizePx, 0.0F);
+    const auto& title = t.fonts[static_cast<std::size_t>(EditorFontRole::Title)];
+    EXPECT_EQ(title.family, "Inter");
+    EXPECT_EQ(title.style, "SemiBold");
+    EXPECT_FLOAT_EQ(title.sizePx, 18.0F);
 
-    for (std::size_t i = 0; i < t.fonts.size(); ++i) {
-        EXPECT_EQ(t.fonts[i].family, defaultSpec.family) << "font role " << i;
-        EXPECT_EQ(t.fonts[i].style, defaultSpec.style) << "font role " << i;
-        EXPECT_FLOAT_EQ(t.fonts[i].sizePx, defaultSpec.sizePx) << "font role " << i;
-    }
+    const auto& heading = t.fonts[static_cast<std::size_t>(EditorFontRole::Heading)];
+    EXPECT_EQ(heading.family, "Inter");
+    EXPECT_EQ(heading.style, "Medium");
+    EXPECT_FLOAT_EQ(heading.sizePx, 15.0F);
+
+    const auto& ui = t.fonts[static_cast<std::size_t>(EditorFontRole::Ui)];
+    EXPECT_EQ(ui.family, "Inter");
+    EXPECT_EQ(ui.style, "Regular");
+    EXPECT_FLOAT_EQ(ui.sizePx, 14.0F);
+
+    const auto& small = t.fonts[static_cast<std::size_t>(EditorFontRole::Small)];
+    EXPECT_EQ(small.family, "Inter");
+    EXPECT_EQ(small.style, "Regular");
+    EXPECT_FLOAT_EQ(small.sizePx, 12.0F);
+
+    const auto& mono = t.fonts[static_cast<std::size_t>(EditorFontRole::Mono)];
+    EXPECT_EQ(mono.family, "JetBrains Mono");
+    EXPECT_EQ(mono.style, "Regular");
+    EXPECT_FLOAT_EQ(mono.sizePx, 13.0F);
 }
 
 TEST(MakeThemeSource, DuctIndustrialGraphiteEqualsFactory) {

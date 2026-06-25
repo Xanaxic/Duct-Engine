@@ -6,7 +6,7 @@ status: v0
 path: engine/ui/imgui_backend/
 group: editor-ui
 cmake_targets: [duct_imgui_backend]
-depends_on: [core, rendering-rhi, platform]
+depends_on: [core, imgui-theme, rendering-rhi, platform]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -22,7 +22,11 @@ standards:
 通过平台抽象层消费事件和窗口信息、通过 RHI 抽象层渲染，将 Dear ImGui 集成进引擎。
 绝不直接包含 SDL3 或 Vulkan 头文件。
 提供 ImGui 上下文初始化、每帧 NewFrame/Render 调用以及
-字体 Atlas 与编辑器 raster icon atlas 上传。
+asset-backed font registry、字体 Atlas 与编辑器 raster icon atlas 上传。
+
+`duct_imgui_backend` public header 暴露 `ImGuiFontRegistry`，该 registry 实现
+`imgui_theme::IEditorFontResolver`。因此 backend 对 `duct_imgui_theme` 是显式 public 依赖，
+不是由 app/lab 消费者偶然补链。
 
 ## 约束
 
@@ -38,6 +42,7 @@ standards:
 |------|------|
 | `ImGuiContextOwner` | ImGui 上下文唯一生命周期所有者；启用 docking，显式禁用 multi-viewport；保持 legacy font-atlas 路径（不设 `RendererHasTextures`） |
 | `ImGuiPlatformInput` | `platform::Event` → ImGui IO（鼠标/键盘/滚轮/文本/焦点）；高 DPI IME 坐标换算；OS cursor request 同步；capture flags |
+| `ImGuiFontRegistry` | `ImGuiBackendDesc::fontAssets` → `AddFontFromFileTTF`；按 `family/style/sizePx` 精确解析 `IEditorFontResolver` 请求；无默认字体 fallback |
 | `ImGuiFontAtlas` | `GetTexDataAsRGBA32` → RHI 纹理（staging buffer + `CopyBufferToTexture`） |
 | `ImGuiIconAtlas` | backend-private stb PNG decode → RGBA8 RHI 纹理；只服务 `/engine/ui/icons/duct_editor_icons.png` 这类 editor raster atlas |
 | `ImGuiTextureRegistry` | 稳定 `UiTextureId`（index+generation）→ per-frame-slot bind group；in-flight-safe resize；由 `ImGuiBackendDesc::textureBudget.maxTextures` 提供的显式固定预算 |
@@ -49,6 +54,8 @@ standards:
 已实现：
 - `ImGuiContextOwner`
 - `ImGuiPlatformInput`
+- `ImGuiFontRegistry`（Batch 3）：从调用方提供的真实 TTF asset path 注册 editor 字体，作为
+  `imgui_theme::IEditorFontResolver` 注入 UI runtime。
 - `ImGuiFontAtlas`
 - `ImGuiTextureRegistry`
 - `ImGuiIconAtlas`（E7.4）：从调用方传入的 repo asset path 解码/upload/register 一张 editor icon atlas。
@@ -69,6 +76,16 @@ standards:
   window/device/swapchain，初始化 `ImGuiBackend`，注册并更新一个额外 UI texture，然后在
   swapchain render pass 中执行 `ImGuiBackend::Render()`。该测试只钉住不崩溃和 Result-Ok 的
   真实 GPU draw/descriptor 路径，不声明 pixel correctness。
+
+Batch 3 font registry 固定约束：
+- 初始化顺序为 `Create ImGui context -> AddFontAssets(ctx, fontAssets) -> Build font atlas ->
+  upload/register font atlas -> optional icon atlas -> renderer`。`fontAssets` 为空时保留
+  backend-only 测试路径，继续允许 ImGui default atlas。
+- `ImGuiFontRegistry::AddFontAssets` 对空 context、空 family/style、非正 size、缺失或非 regular
+  file 的 path、重复 `family/style/sizePx`、`AddFontFromFileTTF` 失败全部返回 `Err`。backend
+  初始化期间发生这些错误必须清理 context/input/registry，不进入半初始化状态。
+- `ResolveFont` 只做 exact `family/style` + 约 0.01px epsilon 的 size 匹配；未知字体或空
+  `ImFont*` 返回 `Err`。不回退到 ImGui default。
 
 固定约束（E1 anti-shortcut gate）：
 - `ImGuiBackendDesc::textureBudget.maxTextures` 是 backend UI texture registry 的唯一预算入口。

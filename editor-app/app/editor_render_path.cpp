@@ -20,18 +20,19 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
-#include "engine/ui/ui_runtime/builtin_imgui_font_resolver.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 
 #include <imgui.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace duct::editor {
 
@@ -57,6 +58,80 @@ constexpr log::Category kLogCategory{"EditorRenderPath"};
         return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing JobSystem");
     }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ResolveFontAsset(io::VFS& vfs, std::string_view virtualPath)
+    -> Result<std::filesystem::path> {
+    auto resolved = vfs.Resolve(virtualPath);
+    if (resolved.IsErr()) {
+        return Result<std::filesystem::path>::Err(resolved.GetError(),
+                                                  "EditorRenderPath font asset: " +
+                                                      std::string(resolved.GetMessage()));
+    }
+    return Result<std::filesystem::path>::Ok(resolved.Unwrap());
+}
+
+[[nodiscard]] auto BuildGraphiteFontAssets(io::VFS& vfs, float dpiScale)
+    -> Result<std::vector<imgui_backend::ImGuiFontAssetDesc>> {
+    if (dpiScale <= 0.0F) {
+        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
+            ErrorCode::InvalidData, "EditorRenderPath font dpiScale must be positive");
+    }
+
+    auto interRegular = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Regular.ttf");
+    if (interRegular.IsErr()) {
+        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
+            interRegular.GetError(), std::string(interRegular.GetMessage()));
+    }
+    auto interMedium = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Medium.ttf");
+    if (interMedium.IsErr()) {
+        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
+            interMedium.GetError(), std::string(interMedium.GetMessage()));
+    }
+    auto interSemiBold = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-SemiBold.ttf");
+    if (interSemiBold.IsErr()) {
+        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
+            interSemiBold.GetError(), std::string(interSemiBold.GetMessage()));
+    }
+    auto jetBrainsMono = ResolveFontAsset(vfs, "/engine/ui/fonts/JetBrainsMono-Regular.ttf");
+    if (jetBrainsMono.IsErr()) {
+        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
+            jetBrainsMono.GetError(), std::string(jetBrainsMono.GetMessage()));
+    }
+
+    std::vector<imgui_backend::ImGuiFontAssetDesc> fonts;
+    fonts.reserve(5);
+    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "SemiBold",
+        .path = interSemiBold.Unwrap(),
+        .sizePx = 18.0F * dpiScale,
+    });
+    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Medium",
+        .path = interMedium.Unwrap(),
+        .sizePx = 15.0F * dpiScale,
+    });
+    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Regular",
+        .path = interRegular.Unwrap(),
+        .sizePx = 14.0F * dpiScale,
+    });
+    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Regular",
+        .path = interRegular.Unwrap(),
+        .sizePx = 12.0F * dpiScale,
+    });
+    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
+        .family = "JetBrains Mono",
+        .style = "Regular",
+        .path = jetBrainsMono.Unwrap(),
+        .sizePx = 13.0F * dpiScale,
+    });
+    return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Ok(std::move(fonts));
 }
 
 class EditorHostFrameScope {
@@ -101,6 +176,7 @@ struct EditorRenderPath::Impl {
     std::unique_ptr<imgui_backend::ImGuiBackend> imgui;
 
     bool imguiInitialized = false;
+    float fontDpiScale = 1.0F;
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
 
@@ -143,6 +219,16 @@ struct EditorRenderPath::Impl {
         }
         const auto& swapchain = swapchainResult.Unwrap().get();
 
+        auto dpiScale = engine.window->GetDisplayScale();
+        if (dpiScale.IsErr()) {
+            return Result<void>::Err(dpiScale.GetError(), "EditorRenderPath dpi scale: " +
+                                                              std::string(dpiScale.GetMessage()));
+        }
+        auto fontAssets = BuildGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
+        if (fontAssets.IsErr()) {
+            return Result<void>::Err(fontAssets.GetError(), std::string(fontAssets.GetMessage()));
+        }
+
         imgui_backend::ImGuiBackendDesc desc;
         desc.device = engine.rhiDevice;
         desc.shaderDir = shaderDir;
@@ -152,6 +238,7 @@ struct EditorRenderPath::Impl {
                                                               std::string(iconPath.GetMessage()));
         }
         desc.iconAtlasPath = iconPath.Unwrap().string();
+        desc.fontAssets = std::move(fontAssets).Unwrap();
         desc.colorFormat = swapchain.GetFormat();
         desc.framesInFlight = frameCtx.framesInFlight;
 
@@ -188,6 +275,7 @@ struct EditorRenderPath::Impl {
         }
         viewportSampler = samplerResult.Unwrap();
         imguiInitialized = true;
+        fontDpiScale = dpiScale.Unwrap();
 
         DUCT_LOG_INFO(kLogCategory, "Editor ImGui backend initialized (%u frames in flight)",
                       frameCtx.framesInFlight);
@@ -317,16 +405,20 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         .wantCaptureKeyboard = impl_->imgui->WantCaptureKeyboard(),
     });
 
-    ui_runtime::BuiltInImGuiFontResolver fontResolver;
     auto dpiScale = engine.window->GetDisplayScale();
     if (dpiScale.IsErr()) {
         return Result<void>::Err(dpiScale.GetError(), "EditorRenderPath dpi scale: " +
                                                           std::string(dpiScale.GetMessage()));
     }
+    if (std::abs(dpiScale.Unwrap() - impl_->fontDpiScale) > 0.01F) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorRenderPath dpi scale changed after ImGui font atlas initialization");
+    }
 
     EditorFrameDesc frameDesc;
     frameDesc.scenePreview = impl_->scene.get();
-    frameDesc.fontResolver = &fontResolver;
+    frameDesc.fontResolver = &impl_->imgui->GetFontResolver();
     frameDesc.iconAtlas = ui_runtime::UiIconAtlasDesc{
         .textureId = impl_->iconAtlasInfo.textureId.Pack(),
         .width = impl_->iconAtlasInfo.width,
@@ -335,7 +427,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     frameDesc.iconManifest = ui_runtime::GeneratedEditorIconManifest();
     frameDesc.input = engine.input; // game-loop owned per-frame snapshot
     frameDesc.deltaSeconds = dt;
-    frameDesc.dpiScale = dpiScale.Unwrap();
+    frameDesc.dpiScale = impl_->fontDpiScale;
     auto hostBegin = impl_->host->BeginEditorFrame(engine, frameDesc);
     if (hostBegin.IsErr()) {
         return hostBegin;
@@ -505,6 +597,7 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     impl_->host.reset();
     impl_->scene.reset();
     impl_->imguiInitialized = false;
+    impl_->fontDpiScale = 1.0F;
 
     DUCT_LOG_INFO(kLogCategory, "Editor render path destroyed");
 }
