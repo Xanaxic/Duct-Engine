@@ -1,16 +1,18 @@
 # Duct Engine
 
 > **项目状态**：早期引擎地基阶段，但已不是空壳。核心 runtime（Core、Platform、RHI/Vulkan +
-> D3D12 clear-present slice、
-> ECS、Serialization、Scene、Resource、Scene Renderer、Application）已有真实实现；Editor v0
-> 已能运行 DockSpace + Viewport + Hierarchy/Inspector 写回 + project-mode 默认场景保存；
-> SimulationDomain、Project manifest seam、Networking N0+N1 地基和 N2 replication pilot 已落地。
+> D3D12 clear-present slice、ECS、Serialization、Scene、Resource、Scene Renderer、Application）
+> 已有真实实现；Editor v0 已能运行 DockSpace + Viewport + Hierarchy/Inspector 写回、
+> project-mode 默认场景保存、Undo/Redo、认证 toolbar/status chrome 和 gizmo tools；
+> SimulationDomain、Project manifest seam、Networking N0+N1 地基、N2 replication pilot、
+> opt-in `ui_lab` / `rendering_lab` 已落地。
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
-Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 25 个 `engine/` 静态库 target、
-3 个可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）、Application 游戏循环、
+Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 30 个 `engine/` 静态库 target、
+3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 2 个 opt-in lab
+入口（`ui_lab`、`rendering_lab`）、Application 游戏循环、
 Vulkan/SDL3 runtime、D3D12 clear-present slice、场景渲染、资源/序列化、SimulationDomain、
-Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边界以
+Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。当前真实/计划边界以
 [docs/architecture/CODEBASE_REALITY.md](docs/architecture/CODEBASE_REALITY.md) 为准。
 
 ## 当前状态
@@ -44,6 +46,11 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
   - 自写 `duct_imgui_backend`，不使用 Dear ImGui 官方 SDL/Vulkan backend。
   - DockSpace、Viewport panel、ViewportColor texture、Hierarchy + 可写 Inspector、EditorReflectionContext。
   - 输入路由已收口到 ImGui → Viewport → global 的优先级。
+  - `duct_ui_runtime` 是 UI runtime owner；theme/icon/draw context 由 engine UI 层统一提供。
+  - `duct_editor_widgets` 已认证 button、toolbar、status pill、viewport/gizmo 相关 primitive；
+    editor product chrome 已接回 toolbar/status。
+  - `EditorCommandStack`、SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
+    已接入 document-scoped transaction。
 - ✅ Project manifest seam
   - `.ductproj` v1、`ProjectId`、项目内 `engine.toml`、`/project` VFS mount。
   - `duct_runtime --project <path>` / `duct_editor --project <path>` 统一从项目 manifest 启动；
@@ -55,12 +62,18 @@ Project manifest、编辑器 v0 和网络/复制地基。当前真实/计划边�
   - core reflection 增加 `PropertyHints::Replicated`，仅表示静态复制资格。
   - `duct_replication` 作为独立 pilot target，已落地 reflected schema、announce、full snapshot capture/apply
     和注册进 `SimulationDomain` 的 capture/apply system 壳。
+- ✅ Labs / UI certification path
+  - `ui_lab`：E7 UI Lab shell，当前覆盖 theme/button/toolbar/icon gallery；产品 UI 组件先在 lab
+    认证，再毕业到 `engine/ui/editor_widgets`。
+  - `rendering_lab`：E7.6 Rendering Lab foundation，当前是独立 clear/present shell +
+    Clear/PBR/Grid screen registry；PBR spheres 和 grid line pipeline 尚未毕业为真实 GPU 管线。
 
 ### 计划中 / 尚未实现
 
 - ⚪ 物理（Jolt Physics 集成）、音频、Lua 脚本、runtime UI、save system。
-- ⚪ Editor Undo/Redo、Open/SaveAs/file picker、多场景 tab、Gizmo、Asset Browser。
-- ⚪ Project manager UI、模板、最近项目列表、运行时切换项目、per-project registry 隔离。
+- ⚪ Content Browser、Console、Profiler、Graph、Sequencer、Play Mode。
+- ⚪ Open/SaveAs/file picker、多场景 tab、mouse picking / box selection、keymap IO。
+- ⚪ Project Launcher / Project manager UI、最近项目列表、运行时切换项目、per-project registry 隔离。
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
 - ⚪ Skybox / IBL 后续硬化：当前已接可见 skybox pass、environment bind group set=2、BRDF LUT、
@@ -239,6 +252,7 @@ Windows 可执行文件图标来自仓库根目录的 [Duct_Engine_logo.svg](Duc
 engine/        引擎静态库源码
 runtime-app/   运行时入口
 editor-app/    编辑器入口
+labs/          opt-in 实验沙盒（ui_lab / rendering_lab）
 tests/         单元测试
 cmake/         公共 CMake 模块
 config/        默认配置
@@ -249,11 +263,15 @@ docs/          架构与实施文档
 
 当前下一阶段有两条并行主线：
 
-1. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
+1. Editor UI 产品化：按 [docs/plans/editor-ui-lab-roadmap-plan.md](docs/plans/editor-ui-lab-roadmap-plan.md)
+   继续在 UI Lab 认证 Panel Shell、Inspector Controls、Viewport Chrome、Asset Browser、
+   Dialog/Feedback primitives，再让 Project Launcher / Content Browser / Console / Profiler
+   回到产品路径。
+2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
    environment import/cook UI、更完整的 image-diff/post-process golden 和资源/descriptor scaling；
-   GPU texture readback/golden 基础已经落地，D3D12 resource/draw parity 仍是后续独立 batch。
-2. 承重 seam 硬化：physics/gameplay systems 接入 `SimulationDomain`、Editor Undo/Redo 与多场景保存模型、
-   Project manager UI、Replication 的 delta/spawn/session 扩展、Frame Graph 编译器、异步资源和
-   GPU memory/descriptor scaling。
+   GPU texture readback/golden 基础已经落地；`rendering_lab` 先承载 clear/PBR/grid 实验，
+   GPU grid graduation 和 D3D12 resource/draw parity 仍是后续独立 batch。
+3. 承重 seam 硬化：physics/gameplay systems 接入 `SimulationDomain`、多场景保存模型、
+   Replication 的 delta/spawn/session 扩展、Frame Graph 编译器、异步资源和 GPU memory/descriptor scaling。
 
 活跃计划见 [docs/plans/](docs/plans/)。
