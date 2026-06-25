@@ -15,6 +15,7 @@
 #include "engine/ui/ui_runtime/ui_runtime.h"
 #include "labs/ui_lab/screens/button_gallery.h"
 #include "labs/ui_lab/screens/theme_gallery.h"
+#include "labs/ui_lab/screens/toolbar_gallery.h"
 #include "labs/ui_lab/ui_lab_app_state.h"
 
 #include <imgui.h>
@@ -186,6 +187,11 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         if (ImGui::BeginTabItem(ScreenName(UiLabScreen::ButtonGallery))) {
             impl_->state.activeScreen = UiLabScreen::ButtonGallery;
             DrawButtonGallery(impl_->state, drawContext);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem(ScreenName(UiLabScreen::ToolbarGallery))) {
+            impl_->state.activeScreen = UiLabScreen::ToolbarGallery;
+            DrawToolbarGallery(impl_->state, drawContext);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

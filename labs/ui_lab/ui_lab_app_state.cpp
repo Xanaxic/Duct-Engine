@@ -8,6 +8,8 @@ auto ScreenName(UiLabScreen screen) noexcept -> const char* {
         return "Theme";
     case UiLabScreen::ButtonGallery:
         return "Buttons";
+    case UiLabScreen::ToolbarGallery:
+        return "Toolbar";
     }
     return "Unknown";
 }

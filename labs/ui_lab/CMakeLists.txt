@@ -8,6 +8,8 @@ add_executable(ui_lab
     screens/theme_gallery.cpp
     screens/button_gallery.h
     screens/button_gallery.cpp
+    screens/toolbar_gallery.h
+    screens/toolbar_gallery.cpp
 )
 
 target_include_directories(ui_lab PRIVATE
@@ -38,4 +40,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     screens/theme_gallery.cpp
     screens/button_gallery.h
     screens/button_gallery.cpp
+    screens/toolbar_gallery.h
+    screens/toolbar_gallery.cpp
 )

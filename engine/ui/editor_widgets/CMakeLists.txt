@@ -6,6 +6,8 @@ add_library(duct_editor_widgets STATIC
     editor_widgets.cpp
     duct_button.h
     duct_button.cpp
+    duct_toolbar.h
+    duct_toolbar.cpp
     editor_viewport_rect.h
     gizmo_matrix_adapter.h
     gizmo_matrix_adapter.cpp
@@ -50,6 +52,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_widgets.cpp
     duct_button.h
     duct_button.cpp
+    duct_toolbar.h
+    duct_toolbar.cpp
     editor_viewport_rect.h
     gizmo_matrix_adapter.h
     gizmo_matrix_adapter.cpp

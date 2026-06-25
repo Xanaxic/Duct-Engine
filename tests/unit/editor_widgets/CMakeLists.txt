@@ -1,5 +1,7 @@
 duct_add_gtest(duct_test_editor_widgets
-    SOURCES test_duct_button_compile.cpp
+    SOURCES
+        test_duct_button_compile.cpp
+        test_duct_toolbar_state.cpp
     LIBS
         duct_core
         duct_imgui_theme

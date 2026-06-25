@@ -131,7 +131,7 @@ L0 平台
 | **editor-documents** | 🔵 | ~520 | `unit/editor_documents` | SceneCommandContext（IEditorCommandContext Scene 实现）；SetTrivialReflectedPropertyCommand；SetTransformCommand（带父矩阵 world↔local TRS + undo/redo）；SceneDocument v0（DocumentId 派生自项目相对路径，dirty/save/IsDirty） | v0 只覆盖 Scene 文档；Material/Blueprint/Graph 文档 post-E6 |
 | **editor-panels** | 🔵 | ~520 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错 | Console/Asset Browser/Play Mode 等产品面等待 UI Lab 认证后再接回 |
 | **editor-tools** | 🔵 | ~460 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
-| **editor-widgets** | 🔵 | ~690 | `unit/editor_widgets` + `unit/editor_tools`（compile-boundary + matrix adapter） | `DuctTextButton` / `DuctIconButton` / `DuctToolButton`（theme/runtime 驱动，icon 缺失显式 Err）；EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角；button primitives 已在 UI Lab 骨架中认证，toolbar/icon font/product re-entry 仍待后续批次 |
+| **editor-widgets** | 🔵 | ~690 | `unit/editor_widgets` + `unit/editor_tools`（compile-boundary + matrix adapter） | `DuctTextButton` / `DuctIconButton` / `DuctToolButton`（theme/runtime 驱动，icon 缺失显式 Err）；`DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem`（Select/Translate/Rotate/Scale 状态，disabled activation 显式 Err，selected stripe 由 theme token 绘制，item 序列布局收敛在 engine widget 内）；EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角；button/toolbar primitives 已在 UI Lab 骨架中认证，icon font/product re-entry 仍待后续批次 |
 | **editor-project** | 🔵 | ~770 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/mark-missing，缺失 index 返回空、损坏格式返回 Err | 模板服务 + 项目入口 ProjectIndex 数据/IO 基础，非 runtime document；Create/Open/Import/Scan/Remove/Reveal UI actions 尚未接线 |
 
 **工具与入口（非 engine/LOC 表）**：
@@ -157,8 +157,10 @@ L0 平台
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
 - `ui_lab`（`labs/ui_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7 UI Lab shell，独立
   `ApplicationDesc::renderPathFactory` 注入 `UiLabRenderPath`，只依赖 engine 侧 UI/backend/runtime
-  targets。当前提供 theme/button gallery；Button Gallery 调用 `duct_editor_widgets` button primitives，
-  icon font 缺失通过 UI/runtime/widget `Err` 显式暴露。
+  targets。当前提供 theme/button/toolbar gallery；Button Gallery 调用 `duct_editor_widgets`
+  button primitives，Toolbar Gallery 调用 engine 侧 `DuctToolbar` primitive 验证 text tool
+  切换、selected stripe 和 disabled action 语义；icon font 缺失通过 UI/runtime/widget `Err`
+  显式暴露。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB import、sidecar、manifest/meta 输出。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
 

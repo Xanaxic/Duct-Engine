@@ -1,0 +1,98 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_runtime/ui_draw_context.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace duct::editor_widgets {
+
+enum class DuctToolbarTool : std::uint8_t {
+    Select,
+    Translate,
+    Rotate,
+    Scale,
+};
+
+enum class DuctToolbarItemFlags : std::uint32_t {
+    None = 0,
+    Disabled = 1U << 0U,
+};
+
+[[nodiscard]] constexpr auto operator|(DuctToolbarItemFlags lhs, DuctToolbarItemFlags rhs) noexcept
+    -> DuctToolbarItemFlags {
+    return static_cast<DuctToolbarItemFlags>(static_cast<std::uint32_t>(lhs) |
+                                             static_cast<std::uint32_t>(rhs));
+}
+
+[[nodiscard]] constexpr auto operator&(DuctToolbarItemFlags lhs, DuctToolbarItemFlags rhs) noexcept
+    -> DuctToolbarItemFlags {
+    return static_cast<DuctToolbarItemFlags>(static_cast<std::uint32_t>(lhs) &
+                                             static_cast<std::uint32_t>(rhs));
+}
+
+[[nodiscard]] constexpr auto HasFlag(DuctToolbarItemFlags flags, DuctToolbarItemFlags flag) noexcept
+    -> bool {
+    return (static_cast<std::uint32_t>(flags & flag) != 0U);
+}
+
+enum class DuctToolbarItemVisual : std::uint8_t {
+    Text,
+    Icon,
+    IconAndText,
+};
+
+struct DuctToolbarState {
+    DuctToolbarTool activeTool = DuctToolbarTool::Select;
+};
+
+struct DuctToolbarItemDesc {
+    DuctToolbarTool tool = DuctToolbarTool::Select;
+    const char* label = nullptr;
+    DuctToolbarItemFlags flags = DuctToolbarItemFlags::None;
+    DuctToolbarItemVisual visual = DuctToolbarItemVisual::Text;
+    imgui_theme::EditorIconRole iconRole = imgui_theme::EditorIconRole::Warning;
+    float width = 0.0F;
+    float height = 0.0F;
+};
+
+struct DuctToolbarActivationResult {
+    bool activated = false;
+    DuctToolbarTool activeTool = DuctToolbarTool::Select;
+};
+
+struct DuctToolbarItemResult {
+    bool clicked = false;
+    bool activated = false;
+    DuctToolbarTool activeTool = DuctToolbarTool::Select;
+    DuctButtonInteractionState interactionState = DuctButtonInteractionState::Idle;
+};
+
+struct DuctToolbarDesc {
+    std::span<const DuctToolbarItemDesc> items{};
+    bool horizontal = true;
+};
+
+struct DuctToolbarResult {
+    bool activated = false;
+    DuctToolbarTool activeTool = DuctToolbarTool::Select;
+    std::size_t activatedIndex = static_cast<std::size_t>(-1);
+};
+
+[[nodiscard]] auto ToolbarToolName(DuctToolbarTool tool) noexcept -> const char*;
+
+[[nodiscard]] auto ActivateToolbarItem(DuctToolbarState& state, const DuctToolbarItemDesc& item)
+    -> Result<DuctToolbarActivationResult>;
+
+[[nodiscard]] auto DuctToolbarItem(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
+                                   const DuctToolbarItemDesc& item)
+    -> Result<DuctToolbarItemResult>;
+
+[[nodiscard]] auto DuctToolbar(const ui_runtime::UiDrawContext& ui, DuctToolbarState& state,
+                               const DuctToolbarDesc& desc) -> Result<DuctToolbarResult>;
+
+} // namespace duct::editor_widgets
