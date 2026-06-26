@@ -302,8 +302,8 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     DrawIconGalleryWindow(impl_->state, ui);
     DrawButtonGalleryWindow(impl_->state, ui, dgui);
     DrawToolbarGalleryWindow(impl_->state, ui);
-    DrawPanelShellMatrixWindow(impl_->state, dgui);
-    DrawViewportChromeMatrixWindow(impl_->state, dgui);
+    DrawPanelShellMatrixWindow(impl_->state, ui, dgui);
+    DrawViewportChromeMatrixWindow(impl_->state, ui, dgui);
     DrawDialogFeedbackMatrixWindow(impl_->state, dgui);
     DrawDguiQualityMatrixWindow(impl_->state, dgui);
     DrawThemeGalleryWindow(impl_->state, ui);

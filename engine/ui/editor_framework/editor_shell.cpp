@@ -4,9 +4,10 @@
 #include "engine/ui/editor_framework/editor_layout_manager.h"
 #include "engine/ui/editor_framework/editor_menu_registry.h"
 #include "engine/ui/editor_framework/editor_panel_registry.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_shell_chrome.h"
 #include "engine/ui/editor_widgets/duct_status_pill.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
-#include "engine/ui/imgui_theme/imgui_theme.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 
 #include <imgui.h>
@@ -41,16 +42,6 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorShell: layout service is null");
     }
     return Result<void>::Ok();
-}
-
-[[nodiscard]] auto ShellToolbarPadding(const EditorServices& services) -> Result<float> {
-    auto padding = imgui_theme::TrySpacing(*services.ui->theme,
-                                           imgui_theme::EditorSpacingRole::ToolbarPadding);
-    if (padding.IsErr()) {
-        return Result<float>::Err(padding.GetError(), "EditorShell toolbar spacing: " +
-                                                          std::string(padding.GetMessage()));
-    }
-    return Result<float>::Ok(padding.Unwrap());
 }
 
 constexpr editor_widgets::DuctToolbarItemId kToolbarSelect{.value = 1U};
@@ -156,6 +147,79 @@ constexpr editor_widgets::DuctToolbarItemId kToolbarScale{.value = 4U};
                                                         });
 }
 
+template <typename DrawFn>
+[[nodiscard]] auto DrawCertifiedShellBar(const ui_runtime::UiDrawContext& ui,
+                                         editor_widgets::DuctShellBarDesc desc, DrawFn&& draw)
+    -> Result<void> {
+    auto bar = editor_widgets::DuctShellBar(ui, desc);
+    if (bar.IsErr()) {
+        return Result<void>::Err(bar.GetError(), std::string(bar.GetMessage()));
+    }
+
+    const auto barResult = bar.Unwrap();
+    const ImVec2 afterBar = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos(ImVec2{barResult.contentX, barResult.contentY});
+    ImGui::BeginGroup();
+    auto drawResult = draw(barResult);
+    ImGui::EndGroup();
+    ImGui::SetCursorScreenPos(afterBar);
+    ImGui::Dummy(ImVec2{0.0F, 0.0F});
+    if (drawResult.IsErr()) {
+        return drawResult;
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawEditorCaption(EditorServices& services, float shellWidth) -> Result<void> {
+    return DrawCertifiedShellBar(
+        *services.ui,
+        editor_widgets::DuctShellBarDesc{.stableLabel = "duct.editor.shell.caption",
+                                         .kind = editor_widgets::DuctShellBarKind::Caption,
+                                         .width = shellWidth},
+        [&services](const editor_widgets::DuctShellBarResult& bar) -> Result<void> {
+            const float titleWidth = bar.contentWidth > 220.0F ? 220.0F : bar.contentWidth;
+            auto title =
+                editor_widgets::DuctPanelHeader(*services.ui, editor_widgets::DuctPanelHeaderDesc{
+                                                                  .title = "Duct Engine",
+                                                                  .subtitle = "Workspace",
+                                                                  .width = titleWidth,
+                                                              });
+            if (title.IsErr()) {
+                return Result<void>::Err(title.GetError(),
+                                         "EditorShell caption: " + std::string(title.GetMessage()));
+            }
+            ImGui::SameLine();
+            EditorMenuContext menuCtx{.services = &services};
+            if (auto menuResult = services.menus->DrawMenuItems(menuCtx); menuResult.IsErr()) {
+                return menuResult;
+            }
+            return Result<void>::Ok();
+        });
+}
+
+[[nodiscard]] auto DrawEditorToolbarBar(EditorServices& services, float shellWidth)
+    -> Result<void> {
+    return DrawCertifiedShellBar(
+        *services.ui,
+        editor_widgets::DuctShellBarDesc{.stableLabel = "duct.editor.shell.toolbar",
+                                         .kind = editor_widgets::DuctShellBarKind::Toolbar,
+                                         .width = shellWidth},
+        [&services](const editor_widgets::DuctShellBarResult&) -> Result<void> {
+            return DrawEditorToolbar(services);
+        });
+}
+
+[[nodiscard]] auto DrawEditorStatusBar(EditorServices& services, float shellWidth) -> Result<void> {
+    return DrawCertifiedShellBar(
+        *services.ui,
+        editor_widgets::DuctShellBarDesc{.stableLabel = "duct.editor.shell.status",
+                                         .kind = editor_widgets::DuctShellBarKind::Status,
+                                         .width = shellWidth},
+        [&services](const editor_widgets::DuctShellBarResult&) -> Result<void> {
+            return DrawEditorStatus(services);
+        });
+}
+
 } // namespace
 
 auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
@@ -168,56 +232,46 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
     }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const ImVec2 workPos = viewport->WorkPos;
-    const ImVec2 workSize = viewport->WorkSize;
+    ImVec2 workPos = viewport->WorkPos;
+    ImVec2 workSize = viewport->WorkSize;
+    if (workSize.x <= 0.0F || workSize.y <= 0.0F) {
+        workPos = viewport->Pos;
+        workSize = ImGui::GetIO().DisplaySize;
+    }
 
     const ImGuiWindowFlags shellWindowFlags =
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings |
-        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking |
-        ImGuiWindowFlags_MenuBar;
+        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking;
 
     ImGui::SetNextWindowPos(workPos);
     ImGui::SetNextWindowSize(workSize);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, 0.0F});
     if (ImGui::Begin("Workspace###duct.editor.workspace", nullptr, shellWindowFlags)) {
-        if (ImGui::BeginMenuBar()) {
-            ImGui::TextUnformatted("Duct Engine");
-            ImGui::Separator();
-            EditorMenuContext menuCtx{.services = &services};
-            if (auto menuResult = services.menus->DrawMenuItems(menuCtx); menuResult.IsErr()) {
-                ImGui::EndMenuBar();
-                ImGui::End();
-                ImGui::PopStyleVar();
-                return menuResult;
-            }
-            ImGui::EndMenuBar();
-        }
-
-        auto toolbarPaddingResult = ShellToolbarPadding(services);
-        if (toolbarPaddingResult.IsErr()) {
+        if (auto captionResult = DrawEditorCaption(services, workSize.x); captionResult.IsErr()) {
             ImGui::End();
             ImGui::PopStyleVar();
-            return Result<void>::Err(toolbarPaddingResult.GetError(),
-                                     std::string(toolbarPaddingResult.GetMessage()));
+            return captionResult;
         }
-        const float toolbarPadding = toolbarPaddingResult.Unwrap();
-        const float toolbarHeight = ImGui::GetFrameHeight() + toolbarPadding * 2.0F;
-        const float statusHeight = ImGui::GetFrameHeight() + toolbarPadding;
+        if (auto toolbarResult = DrawEditorToolbarBar(services, workSize.x);
+            toolbarResult.IsErr()) {
+            ImGui::End();
+            ImGui::PopStyleVar();
+            return toolbarResult;
+        }
 
-        if (ImGui::BeginChild("duct.editor.toolbar", ImVec2{0.0F, toolbarHeight},
-                              ImGuiChildFlags_None,
-                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings)) {
-            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + toolbarPadding);
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + toolbarPadding);
-            if (auto toolbarResult = DrawEditorToolbar(services); toolbarResult.IsErr()) {
-                ImGui::EndChild();
-                ImGui::End();
-                ImGui::PopStyleVar();
-                return toolbarResult;
-            }
+        auto statusMetrics = editor_widgets::DuctShellBarMetricsFor(
+            *services.ui, editor_widgets::DuctShellBarMetricsDesc{
+                              .kind = editor_widgets::DuctShellBarKind::Status,
+                          });
+        if (statusMetrics.IsErr()) {
+            ImGui::End();
+            ImGui::PopStyleVar();
+            return Result<void>::Err(statusMetrics.GetError(),
+                                     "EditorShell status metrics: " +
+                                         std::string(statusMetrics.GetMessage()));
         }
-        ImGui::EndChild();
+        const float statusHeight = statusMetrics.Unwrap().height;
 
         lastDockspaceId_ = ImGui::GetID(kEditorMainDockspaceName);
         const ImVec2 dockAvail = ImGui::GetContentRegionAvail();
@@ -237,19 +291,11 @@ auto EditorShell::Draw(EditorShellDrawDesc desc) -> Result<void> {
             }
         }
 
-        if (ImGui::BeginChild("duct.editor.status", ImVec2{0.0F, statusHeight},
-                              ImGuiChildFlags_None,
-                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings)) {
-            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + toolbarPadding * 0.5F);
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + toolbarPadding);
-            if (auto statusResult = DrawEditorStatus(services); statusResult.IsErr()) {
-                ImGui::EndChild();
-                ImGui::End();
-                ImGui::PopStyleVar();
-                return statusResult;
-            }
+        if (auto statusResult = DrawEditorStatusBar(services, workSize.x); statusResult.IsErr()) {
+            ImGui::End();
+            ImGui::PopStyleVar();
+            return statusResult;
         }
-        ImGui::EndChild();
     }
     ImGui::End();
     ImGui::PopStyleVar();

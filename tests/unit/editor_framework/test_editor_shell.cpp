@@ -37,6 +37,37 @@ using duct::ui_runtime::UiDrawContext;
 using duct::ui_runtime::UiIconAtlasDesc;
 using duct::ui_runtime::UiIconRegistry;
 
+class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
+  public:
+    auto ResolveFont(const duct::imgui_theme::EditorFontSpec& spec)
+        -> duct::Result<duct::imgui_theme::EditorFontBinding> override {
+        if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
+            return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
+                ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
+        }
+        return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
+            duct::imgui_theme::EditorFontBinding{
+                .font = static_cast<ImFont*>(static_cast<void*>(&sentinel_))});
+    }
+
+  private:
+    int sentinel_ = 0;
+};
+
+[[nodiscard]] auto ApplyThemeStore(EditorThemeRuntimeStore& store) -> duct::Result<void> {
+    StubFontResolver fonts;
+    auto source = duct::imgui_theme::MakeThemeSource(
+        duct::imgui_theme::EditorThemeId::DuctIndustrialGraphite);
+    if (source.IsErr()) {
+        return duct::Result<void>::Err(source.GetError(), "ApplyThemeStore: source failed");
+    }
+    auto tokens = duct::imgui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    if (tokens.IsErr()) {
+        return duct::Result<void>::Err(tokens.GetError(), "ApplyThemeStore: token resolve failed");
+    }
+    return store.Apply(tokens.Unwrap());
+}
+
 class ImGuiContextGuard {
   public:
     ImGuiContextGuard() {
@@ -53,6 +84,11 @@ class ImGuiContextGuard {
         ImGui::GetIO().DisplaySize = ImVec2(1280.0F, 720.0F);
         ImGui::GetIO().DeltaTime = 1.0F / 60.0F;
         ImGui::NewFrame();
+        ImGuiViewport* viewport = ImGui::GetMainViewport();
+        viewport->Pos = ImVec2{0.0F, 0.0F};
+        viewport->Size = ImGui::GetIO().DisplaySize;
+        viewport->WorkPos = viewport->Pos;
+        viewport->WorkSize = viewport->Size;
     }
 
     ~ImGuiContextGuard() {
@@ -72,16 +108,21 @@ class ImGuiContextGuard {
 
 class ShellTestPanel final : public IEditorPanel {
   public:
-    ShellTestPanel(std::string stableName, std::string displayTitle, EditorDockSlot dockSlot)
+    ShellTestPanel(std::string stableName, std::string displayTitle, EditorDockSlot dockSlot,
+                   int* drawCount = nullptr)
         : stableName_(std::move(stableName)), displayTitle_(std::move(displayTitle)) {
         desc_.stableName = stableName_;
         desc_.displayTitle = displayTitle_;
         desc_.defaultDockSlot = dockSlot;
+        drawCount_ = drawCount;
     }
 
     [[nodiscard]] auto Desc() const noexcept -> const EditorPanelDesc& override { return desc_; }
 
     auto Draw(EditorPanelContext&) -> duct::Result<void> override {
+        if (drawCount_ != nullptr) {
+            ++(*drawCount_);
+        }
         const std::string label = displayTitle_ + "###" + stableName_;
         ImGui::Begin(label.c_str());
         ImGui::TextUnformatted("shell test panel");
@@ -93,6 +134,7 @@ class ShellTestPanel final : public IEditorPanel {
     std::string stableName_;
     std::string displayTitle_;
     EditorPanelDesc desc_{};
+    int* drawCount_ = nullptr;
 };
 
 struct ShellUiFixture {
@@ -101,8 +143,7 @@ struct ShellUiFixture {
     UiDrawContext ui{};
 
     void Init() {
-        auto tokens = duct::imgui_theme::EditorThemeRuntimeTokens{};
-        ASSERT_TRUE(theme.Apply(tokens).IsOk());
+        ASSERT_TRUE(ApplyThemeStore(theme).IsOk());
         ASSERT_TRUE(icons
                         .ApplyAtlas(UiIconAtlasDesc{.textureId = 1, .width = 512, .height = 384},
                                     duct::ui_runtime::GeneratedEditorIconManifest())
@@ -151,12 +192,101 @@ TEST(EditorShell, DrawRejectsUiDrawContextWithoutTheme) {
     EXPECT_NE(result.GetMessage().find("theme"), std::string_view::npos);
 }
 
-TEST(EditorShell, DrawCreatesStableDockspaceAndAppliesDefaultLayout) {
+TEST(EditorShell, DrawRejectsMissingMenuRegistry) {
+    ShellUiFixture ui;
+    ui.Init();
+    EditorPanelRegistry panels;
+    duct::editor_framework::EditorCommandRegistry commands;
+    EditorLayoutManager layout;
+    EditorServices services{
+        .ui = &ui.ui,
+        .panels = &panels,
+        .commands = &commands,
+        .layout = &layout,
+    };
+
+    EditorShell shell;
+    auto result = shell.Draw(EditorShellDrawDesc{.services = &services});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("menus"), std::string_view::npos);
+}
+
+TEST(EditorShell, DrawRejectsMissingCommandRegistry) {
+    ShellUiFixture ui;
+    ui.Init();
+    EditorPanelRegistry panels;
+    EditorMenuRegistry menus;
+    EditorLayoutManager layout;
+    EditorServices services{
+        .ui = &ui.ui,
+        .panels = &panels,
+        .menus = &menus,
+        .layout = &layout,
+    };
+
+    EditorShell shell;
+    auto result = shell.Draw(EditorShellDrawDesc{.services = &services});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("commands"), std::string_view::npos);
+}
+
+TEST(EditorShell, DrawRejectsMissingLayoutManager) {
+    ShellUiFixture ui;
+    ui.Init();
+    EditorPanelRegistry panels;
+    EditorMenuRegistry menus;
+    duct::editor_framework::EditorCommandRegistry commands;
+    EditorServices services{
+        .ui = &ui.ui,
+        .panels = &panels,
+        .menus = &menus,
+        .commands = &commands,
+    };
+
+    EditorShell shell;
+    auto result = shell.Draw(EditorShellDrawDesc{.services = &services});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("layout"), std::string_view::npos);
+}
+
+TEST(EditorShell, DrawRejectsUnknownActiveTool) {
+    ImGuiContextGuard guard;
+    ShellUiFixture ui;
+    ui.Init();
+    EditorPanelRegistry panels;
+    EditorMenuRegistry menus;
+    duct::editor_framework::EditorCommandRegistry commands;
+    EditorLayoutManager layout;
+    EditorServices services{
+        .ui = &ui.ui,
+        .panels = &panels,
+        .menus = &menus,
+        .commands = &commands,
+        .layout = &layout,
+        .activeToolName = "mesh-paint",
+    };
+
+    EditorShell shell;
+    auto result = shell.Draw(EditorShellDrawDesc{.services = &services});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("active tool"), std::string_view::npos);
+}
+
+TEST(EditorShell, DrawUsesPanelRegistryDrawAllPath) {
     ImGuiContextGuard guard;
     EditorPanelRegistry panels;
+    int drawCount = 0;
     ASSERT_TRUE(panels
                     .Register(std::make_unique<ShellTestPanel>("duct.shell.viewport", "Viewport",
-                                                               EditorDockSlot::Center))
+                                                               EditorDockSlot::Center, &drawCount))
                     .IsOk());
 
     EditorMenuRegistry menus;
@@ -179,4 +309,5 @@ TEST(EditorShell, DrawCreatesStableDockspaceAndAppliesDefaultLayout) {
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_NE(shell.LastDockspaceId(), 0u);
     EXPECT_FALSE(layout.NeedsBuiltInDefaultLayout());
+    EXPECT_EQ(drawCount, 1);
 }

@@ -3,7 +3,7 @@
 > **项目状态**：早期引擎地基阶段，但已不是空壳。核心 runtime（Core、Platform、RHI/Vulkan +
 > D3D12 clear-present slice、ECS、Serialization、Scene、Resource、Scene Renderer、Application）
 > 已有真实实现；Editor v0 已能运行 DockSpace + Viewport + Hierarchy/Inspector 写回、
-> project-mode 默认场景保存、Undo/Redo、认证 toolbar/status chrome 和 gizmo tools；
+> project-mode 默认场景保存、Undo/Redo、认证 caption/menu/toolbar/status chrome 和 gizmo tools；
 > SimulationDomain、Project manifest seam、Networking N0+N1 地基、N2 replication pilot、
 > DGUI Foundation（真实字体、Duct-owned style/layout/draw/effects/widgets、visual budget）、
 > opt-in `ui_lab` / `rendering_lab` 已落地。
@@ -57,9 +57,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     virtual list。
   - `duct_imgui_backend` 支持 asset-backed ImGui font registry、显式 UI texture budget、
     icon atlas 与 DGUI effect atlas 加载/register；缺字体、缺纹理、预算超限走显式错误/诊断。
-  - `duct_editor_widgets` 已认证 button、toolbar、status pill、viewport/gizmo 相关 primitive；
-    button/status 兼容 API 当前内部组合 DGUI primitives，editor product chrome 已接回
-    toolbar/status。
+  - `duct_editor_widgets` 已认证 button、toolbar、status pill、shell bar、viewport/gizmo
+    相关 primitive；button/status/shell chrome 当前内部组合 DGUI primitives，editor product
+    chrome 已接回 caption/menu/toolbar/status。
   - `EditorCommandStack`、SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
     已接入 document-scoped transaction。
 - ✅ Project manifest seam

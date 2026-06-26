@@ -1,6 +1,7 @@
 #include "engine/ui/editor_widgets/duct_feedback.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_project_widgets.h"
+#include "engine/ui/editor_widgets/duct_shell_chrome.h"
 #include "engine/ui/editor_widgets/duct_viewport_chrome.h"
 #include "engine/ui/editor_widgets/editor_widgets.h"
 
@@ -246,11 +247,11 @@ TEST(CertifiedProductWidgets, FeedbackBannerAndToastStackDrawInLiveContext) {
             .message = "Asset import failed",
         },
     };
-    auto toastStack = duct::editor_widgets::DuctToastStack(
-        fixture.ui, duct::editor_widgets::DuctToastStackDesc{
-                        .toasts = toasts,
-                        .width = 240.0F,
-                    });
+    auto toastStack =
+        duct::editor_widgets::DuctToastStack(fixture.ui, duct::editor_widgets::DuctToastStackDesc{
+                                                             .toasts = toasts,
+                                                             .width = 240.0F,
+                                                         });
 
     EndWindow();
     ASSERT_TRUE(banner.IsOk()) << banner.GetMessage();
@@ -315,4 +316,51 @@ TEST(CertifiedProductWidgets, ViewportOverlayValidatesStatsAndActions) {
     EndWindow();
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_FALSE(duct::editor_widgets::IsValid(result.Unwrap().clickedActionId));
+}
+
+TEST(CertifiedProductWidgets, ShellBarDrawsCertifiedContainerAndReturnsContentRect) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    auto result = duct::editor_widgets::DuctShellBar(
+        fixture.ui, duct::editor_widgets::DuctShellBarDesc{
+                        .stableLabel = "duct.test.shell.toolbar",
+                        .kind = duct::editor_widgets::DuctShellBarKind::Toolbar,
+                        .width = 240.0F,
+                    });
+
+    EndWindow();
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_GT(result.Unwrap().height, 0.0F);
+    EXPECT_GT(result.Unwrap().contentWidth, 0.0F);
+    EXPECT_GT(result.Unwrap().contentHeight, 0.0F);
+    EXPECT_GT(result.Unwrap().contentPadding, 0.0F);
+}
+
+TEST(CertifiedProductWidgets, ShellBarMetricsUseCertifiedThemeWithoutLiveContext) {
+    WidgetFixture fixture;
+
+    auto result = duct::editor_widgets::DuctShellBarMetricsFor(
+        fixture.ui, duct::editor_widgets::DuctShellBarMetricsDesc{
+                        .kind = duct::editor_widgets::DuctShellBarKind::Status,
+                    });
+
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_GT(result.Unwrap().height, 0.0F);
+    EXPECT_GT(result.Unwrap().contentPadding, 0.0F);
+}
+
+TEST(CertifiedProductWidgets, ShellBarRejectsMissingThemeBeforeLiveContext) {
+    duct::ui_runtime::UiDrawContext ui{};
+
+    auto result = duct::editor_widgets::DuctShellBar(
+        ui, duct::editor_widgets::DuctShellBarDesc{
+                .stableLabel = "duct.test.shell.status",
+                .kind = duct::editor_widgets::DuctShellBarKind::Status,
+            });
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("theme"), std::string_view::npos);
 }

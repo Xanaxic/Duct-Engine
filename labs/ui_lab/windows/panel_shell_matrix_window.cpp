@@ -2,6 +2,9 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_widgets.h"
+#include "engine/ui/editor_widgets/duct_feedback.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_shell_chrome.h"
 
 #include <imgui.h>
 
@@ -42,7 +45,8 @@ void DrawManualNotes(UiLabAppState& state) {
 
 } // namespace
 
-void DrawPanelShellMatrixWindow(UiLabAppState& state, const dgui::DguiContext* dgui) {
+void DrawPanelShellMatrixWindow(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
+                                const dgui::DguiContext* dgui) {
     if (!state.windows.panelShellMatrix) {
         return;
     }
@@ -64,26 +68,26 @@ void DrawPanelShellMatrixWindow(UiLabAppState& state, const dgui::DguiContext* d
     }
 
     ImGui::TextUnformatted("Panel title/header actions");
-    CapturePanelDiagnostic(state, "Panel title badge",
-                           dgui::StatusBadge(*dgui, dgui::DguiStatusBadgeDesc{
-                                                        .label = "Hierarchy",
-                                                        .kind = dgui::DguiStatusKind::Neutral,
-                                                    }));
-    ImGui::SameLine();
-    CapturePanelDiagnostic(state, "Header action",
-                           dgui::Button(*dgui, dgui::DguiButtonDesc{
-                                                   .label = "Refresh",
-                                                   .variant = dgui::DguiButtonVariant::Ghost,
-                                                   .width = 86.0F,
-                                               }));
-    ImGui::SameLine();
-    CapturePanelDiagnostic(state, "Disabled header action",
-                           dgui::Button(*dgui, dgui::DguiButtonDesc{
-                                                   .label = "Pin",
-                                                   .variant = dgui::DguiButtonVariant::Secondary,
-                                                   .disabled = true,
-                                                   .width = 64.0F,
-                                               }));
+    const editor_widgets::DuctWidgetActionDesc headerActions[]{
+        editor_widgets::DuctWidgetActionDesc{
+            .actionId = editor_widgets::DuctWidgetActionId{.value = 1U},
+            .label = "Refresh",
+        },
+        editor_widgets::DuctWidgetActionDesc{
+            .actionId = editor_widgets::DuctWidgetActionId{.value = 2U},
+            .label = "Pin",
+            .disabled = true,
+        },
+    };
+    CapturePanelDiagnostic(state, "Panel header",
+                           editor_widgets::DuctPanelHeader(
+                               ui, editor_widgets::DuctPanelHeaderDesc{
+                                       .title = "Hierarchy",
+                                       .subtitle = "Scene tree",
+                                       .state = editor_widgets::DuctPanelHeaderState::Active,
+                                       .actions = headerActions,
+                                       .width = ImGui::GetContentRegionAvail().x,
+                                   }));
 
     ImGui::Spacing();
     if (ImGui::BeginTabBar("panel_shell_tabs")) {
@@ -105,25 +109,34 @@ void DrawPanelShellMatrixWindow(UiLabAppState& state, const dgui::DguiContext* d
     ImGui::SeparatorText("States");
     const float width = ImGui::GetContentRegionAvail().x;
     CapturePanelDiagnostic(state, "Empty state",
-                           dgui::Card(*dgui, dgui::DguiCardDesc{
-                                                 .label = "No selection",
-                                                 .detail = "Choose an entity to inspect.",
-                                                 .width = width,
-                                             }));
-    CapturePanelDiagnostic(state, "Loading state",
-                           dgui::DenseRow(*dgui, dgui::DguiDenseRowDesc{
-                                                     .label = "Loading asset metadata",
-                                                     .detail = "background task",
-                                                     .status = "loading",
-                                                     .width = width,
-                                                 }));
-    CapturePanelDiagnostic(state, "Error state",
-                           dgui::DenseRow(*dgui, dgui::DguiDenseRowDesc{
-                                                     .label = "Panel data unavailable",
-                                                     .detail = "diagnostic is visible",
-                                                     .status = "error",
-                                                     .width = width,
-                                                 }));
+                           editor_widgets::DuctEmptyState(
+                               ui, editor_widgets::DuctEmptyStateDesc{
+                                       .iconRole = imgui_theme::EditorIconRole::DocumentList,
+                                       .title = "No selection",
+                                       .detail = "Choose an entity to inspect.",
+                                       .width = width,
+                                   }));
+    CapturePanelDiagnostic(
+        state, "Loading state",
+        editor_widgets::DuctFeedbackBanner(ui, editor_widgets::DuctFeedbackBannerDesc{
+                                                   .kind = editor_widgets::DuctFeedbackKind::Info,
+                                                   .message = "Loading asset metadata",
+                                                   .width = width,
+                                               }));
+    CapturePanelDiagnostic(
+        state, "Error state",
+        editor_widgets::DuctFeedbackBanner(ui, editor_widgets::DuctFeedbackBannerDesc{
+                                                   .kind = editor_widgets::DuctFeedbackKind::Error,
+                                                   .message = "Panel data unavailable",
+                                                   .width = width,
+                                               }));
+    CapturePanelDiagnostic(
+        state, "Shell status bar",
+        editor_widgets::DuctShellBar(ui, editor_widgets::DuctShellBarDesc{
+                                             .stableLabel = "ui_lab.panel_shell.status",
+                                             .kind = editor_widgets::DuctShellBarKind::Status,
+                                             .width = width,
+                                         }));
     ImGui::Separator();
     ImGui::TextUnformatted("Section divider");
     ImGui::Separator();

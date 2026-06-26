@@ -68,6 +68,11 @@ borrowed draw context 与 theme color role。`duct_dgui` 被 PRIVATE 链接，�
   `Err`。`DuctToolbar` 统一绘制 item 序列和水平布局，toolbar 本身不依赖 Scene、ECS、
   editor-framework、editor-app、runtime-app 或 labs。如果调用方请求 icon / icon+text 视觉但
   raster atlas 未接线，错误由 button primitive 显式传播，不做 fake icon fallback。
+- `DuctShellBar` / `DuctShellBarMetricsFor`：certified shell chrome container API，供
+  `EditorShell` 绘制 caption/menu、toolbar、status bar 容器。widget 只绘制 DGUI surface 并返回
+  caller-owned content rect / padding / height；不拥有菜单命令、工具状态、dock layout、project
+  session 或 status 文案。缺 theme、空 theme store、非法 kind、无 live ImGui window、无效尺寸均返回
+  `Err`；shell 可用 metrics query 预留 status bar 高度，避免 framework 复制 DGUI spacing 规则。
 - `DuctStatusPill`：status/chrome primitive API。保留原有 `DuctStatusPillDesc` color-role public
   contract；内部解析 DGUI style 后把调用方传入的 fill/text/border theme roles 显式投影到 DGUI
   surface/text/stroke roles，再组合 DGUI draw primitives。缺 theme、空 store、缺 label 或无 live

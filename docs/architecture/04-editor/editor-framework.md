@@ -43,19 +43,23 @@ panel/menu/command registry，以及后续编辑器事件总线。
 - `EditorPanelRegistry` / `EditorMenuRegistry` / `EditorCommandRegistry`：进程内注册项，
   身份为"稳定字符串名 + interned handle"（FNV-1a 派生），不持久化。重复 stableName 注册返回
   `Err`。registry 拷贝 string 进自身 storage，不保留调用方 string_view。`EditorMenuRegistry`
-  在 shell-owned menu bar 内绘制菜单项；点击菜单项后通过 `EditorCommandRegistry` 执行命令，
+  在 shell-owned caption/menu row 内绘制菜单项；点击菜单项后通过 `EditorCommandRegistry` 执行命令，
   command handler 返回的 `Err` 由 registry 报告给调用方；`EditorShell` 将菜单/工具栏命令错误
   显式向上传播，不用 UI fallback 掩盖失败。
 - `EditorServices` borrowed-services bag：每帧传入 ui draw context、panel/menu/command/input/tools/
   projectSession/documents，避免全局单例。EditorHost 在每帧组装并注入。
 - `EditorShell`：Workspace chrome + dockspace/layout owner。E7.5 起 shell-owned 产品面重新接入：
-  caption/menu row 走 `EditorMenuRegistry`，工具栏走 `duct_editor_widgets::DuctToolbar`，状态 pill
-  走 `duct_editor_widgets::DuctStatusPill`。工具状态由 `EditorHost` 注入的 active tool name 派生，
+  caption/menu、toolbar、status bar 容器走 `duct_editor_widgets::DuctShellBar`，caption 标题走
+  `duct_editor_widgets::DuctPanelHeader`，caption menu execution 仍走 `EditorMenuRegistry`，工具栏走
+  `duct_editor_widgets::DuctToolbar`，状态 pill 走 `duct_editor_widgets::DuctStatusPill`。工具状态由
+  `EditorHost` 注入的 active tool name 派生，
   shell 在产品边界把工具名映射为 toolbar item id；widget 层不定义产品工具枚举。点击后通过
   `EditorCommandRegistry` 执行既有 tool command，不在 shell 内保存第二套 tool state。shell
   自身只创建稳定 dockspace (`duct.editor.main_dockspace`)、应用 built-in layout，并让
   `EditorPanelRegistry::DrawAll()` 成为 panel 主路径。缺 ui draw context、theme、command/menu
   服务均返回显式 `Err`，不使用本地颜色/spacing fallback。
+  Panel header chrome 与 viewport overlay stats/action strip 仍只在当前合约允许的 widget/lab 层验证；
+  framework 不为 panels 或 viewport overlay 发明新的 domain state。
 - `EditorLayoutManager`：dock 状态唯一所有者（`io.IniFilename = nullptr`）。Load 按优先级
   （user project → project-recommended → global user → built-in default）加载 .ini blob，
   失败降级并记录 diagnostic。Save 用 `SaveIniSettingsToMemory` 原子写。ResetToBuiltInDefault

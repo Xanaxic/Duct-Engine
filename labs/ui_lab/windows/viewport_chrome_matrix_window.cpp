@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_widgets.h"
+#include "engine/ui/editor_widgets/duct_viewport_chrome.h"
 
 #include <imgui.h>
 
@@ -50,7 +51,8 @@ void DrawManualNotes(UiLabAppState& state) {
 
 } // namespace
 
-void DrawViewportChromeMatrixWindow(UiLabAppState& state, const dgui::DguiContext* dgui) {
+void DrawViewportChromeMatrixWindow(UiLabAppState& state, const ui_runtime::UiDrawContext& ui,
+                                    const dgui::DguiContext* dgui) {
     if (!state.windows.viewportChromeMatrix) {
         return;
     }
@@ -87,68 +89,38 @@ void DrawViewportChromeMatrixWindow(UiLabAppState& state, const dgui::DguiContex
                                                     "Missing viewport texture diagnostic preview",
                                                     dgui::DguiTextAlign::Center));
 
-    ImGui::TextUnformatted("Overlay badges");
-    CaptureViewportDiagnostic(state, "Live badge",
-                              dgui::StatusBadge(*dgui, dgui::DguiStatusBadgeDesc{
-                                                           .label = "Perspective",
-                                                           .kind = dgui::DguiStatusKind::Neutral,
-                                                       }));
-    ImGui::SameLine();
-    CaptureViewportDiagnostic(state, "Render warning",
-                              dgui::StatusBadge(*dgui, dgui::DguiStatusBadgeDesc{
-                                                           .label = "No texture",
-                                                           .kind = dgui::DguiStatusKind::Warning,
-                                                       }));
-
-    ImGui::Spacing();
-    ImGui::TextUnformatted("Camera mode controls");
-    CaptureViewportDiagnostic(state, "Orbit",
-                              dgui::Button(*dgui, dgui::DguiButtonDesc{
-                                                      .label = "Orbit",
-                                                      .variant = dgui::DguiButtonVariant::Primary,
-                                                      .selected = true,
-                                                  }));
-    ImGui::SameLine();
-    CaptureViewportDiagnostic(state, "Fly",
-                              dgui::Button(*dgui, dgui::DguiButtonDesc{
-                                                      .label = "Fly",
-                                                      .variant = dgui::DguiButtonVariant::Ghost,
-                                                  }));
-    ImGui::SameLine();
-    CaptureViewportDiagnostic(state, "Pan",
-                              dgui::Button(*dgui, dgui::DguiButtonDesc{
-                                                      .label = "Pan",
-                                                      .variant = dgui::DguiButtonVariant::Secondary,
-                                                  }));
-
-    ImGui::Spacing();
-    CaptureViewportDiagnostic(state, "Stats block",
-                              dgui::DenseRow(*dgui, dgui::DguiDenseRowDesc{
-                                                        .label = "Frame stats",
-                                                        .detail = "draws 128 | tris 94k | 16.6 ms",
-                                                        .status = "visible",
-                                                        .width = ImGui::GetContentRegionAvail().x,
-                                                    }));
-    ImGui::TextUnformatted("Gizmo chrome");
-    CaptureViewportDiagnostic(state, "Translate gizmo",
-                              dgui::Button(*dgui, dgui::DguiButtonDesc{
-                                                      .label = "Move",
-                                                      .variant = dgui::DguiButtonVariant::Secondary,
-                                                      .selected = true,
-                                                  }));
-    ImGui::SameLine();
-    CaptureViewportDiagnostic(state, "Rotate gizmo",
-                              dgui::Button(*dgui, dgui::DguiButtonDesc{
-                                                      .label = "Rotate",
-                                                      .variant = dgui::DguiButtonVariant::Secondary,
-                                                  }));
-    ImGui::SameLine();
-    CaptureViewportDiagnostic(state, "Scale gizmo",
-                              dgui::Button(*dgui, dgui::DguiButtonDesc{
-                                                      .label = "Scale",
-                                                      .variant = dgui::DguiButtonVariant::Secondary,
-                                                      .disabled = true,
-                                                  }));
+    ImGui::TextUnformatted("Certified viewport overlay");
+    const editor_widgets::DuctViewportOverlayBadgeDesc badges[]{
+        editor_widgets::DuctViewportOverlayBadgeDesc{.label = "Perspective"},
+        editor_widgets::DuctViewportOverlayBadgeDesc{.label = "No texture"},
+    };
+    const editor_widgets::DuctViewportOverlayStatDesc stats[]{
+        editor_widgets::DuctViewportOverlayStatDesc{.label = "Frame", .value = "16.6 ms"},
+        editor_widgets::DuctViewportOverlayStatDesc{.label = "Draws", .value = "128"},
+    };
+    const editor_widgets::DuctWidgetActionDesc actions[]{
+        editor_widgets::DuctWidgetActionDesc{
+            .actionId = editor_widgets::DuctWidgetActionId{.value = 1U},
+            .label = "Orbit",
+        },
+        editor_widgets::DuctWidgetActionDesc{
+            .actionId = editor_widgets::DuctWidgetActionId{.value = 2U},
+            .label = "Fly",
+        },
+        editor_widgets::DuctWidgetActionDesc{
+            .actionId = editor_widgets::DuctWidgetActionId{.value = 3U},
+            .label = "Scale",
+            .disabled = true,
+        },
+    };
+    CaptureViewportDiagnostic(
+        state, "Viewport overlay",
+        editor_widgets::DuctViewportOverlay(ui, editor_widgets::DuctViewportOverlayDesc{
+                                                    .badges = badges,
+                                                    .stats = stats,
+                                                    .actions = actions,
+                                                    .width = ImGui::GetContentRegionAvail().x,
+                                                }));
 
     const std::string missingTexture =
         "Missing viewport texture probe: viewport chrome must surface this as a visible diagnostic";
