@@ -94,6 +94,44 @@ auto MakeSampler(duct::tests::rendering::MockDevice& device)
     return device.CreateSampler(duct::rhi::SamplerDesc{});
 }
 
+class ScopedViewportTexture {
+  public:
+    explicit ScopedViewportTexture(duct::tests::rendering::MockDevice& device) noexcept
+        : device_(&device) {}
+    ScopedViewportTexture(const ScopedViewportTexture&) = delete;
+    auto operator=(const ScopedViewportTexture&) -> ScopedViewportTexture& = delete;
+
+    ~ScopedViewportTexture() noexcept { Reset(); }
+
+    void Adopt(duct::rhi::TextureHandle texture, duct::rhi::SamplerHandle sampler) noexcept {
+        Reset();
+        texture_ = texture;
+        sampler_ = sampler;
+    }
+
+    [[nodiscard]] auto Texture() const noexcept -> duct::rhi::TextureHandle { return texture_; }
+    [[nodiscard]] auto Sampler() const noexcept -> duct::rhi::SamplerHandle { return sampler_; }
+
+  private:
+    void Reset() noexcept {
+        if (device_ == nullptr) {
+            return;
+        }
+        if (sampler_.IsValid()) {
+            device_->DestroySampler(sampler_);
+            sampler_.Reset();
+        }
+        if (texture_.IsValid()) {
+            device_->DestroyTexture(texture_);
+            texture_.Reset();
+        }
+    }
+
+    duct::tests::rendering::MockDevice* device_ = nullptr;
+    duct::rhi::TextureHandle texture_{};
+    duct::rhi::SamplerHandle sampler_{};
+};
+
 } // namespace
 
 TEST(EditorUiRuntimeAssets, ProductDescMakesNoiseAndShadowAvailableInDrawContext) {
@@ -154,6 +192,7 @@ TEST(EditorUiRuntimeAssets, ProductBackendResourcesPopulateRuntimeCatalog) {
     ASSERT_TRUE(shadowPath.IsOk()) << shadowPath.GetMessage();
 
     duct::tests::rendering::MockDevice device;
+    ScopedViewportTexture viewport(device);
     duct::imgui_backend::ImGuiBackend backend;
     duct::imgui_backend::ImGuiBackendDesc backendDesc{};
     backendDesc.device = &device;
@@ -189,7 +228,8 @@ TEST(EditorUiRuntimeAssets, ProductBackendResourcesPopulateRuntimeCatalog) {
     ASSERT_TRUE(viewportTexture.IsOk()) << viewportTexture.GetMessage();
     auto viewportSampler = MakeSampler(device);
     ASSERT_TRUE(viewportSampler.IsOk()) << viewportSampler.GetMessage();
-    auto viewportId = backend.RegisterTexture(viewportTexture.Unwrap(), viewportSampler.Unwrap());
+    viewport.Adopt(viewportTexture.Unwrap(), viewportSampler.Unwrap());
+    auto viewportId = backend.RegisterTexture(viewport.Texture(), viewport.Sampler());
     ASSERT_TRUE(viewportId.IsOk()) << viewportId.GetMessage();
 
     auto effectTextures =
