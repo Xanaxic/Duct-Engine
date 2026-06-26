@@ -5,6 +5,8 @@ add_library(duct_editor_app STATIC
     editor_bootstrap.cpp
     editor_imgui_frame_scope.h
     editor_imgui_frame_scope.cpp
+    editor_ui_runtime_assets.h
+    editor_ui_runtime_assets.cpp
     editor_scene_binding.h
     editor_scene_binding.cpp
     editor_scene_file_io.h
@@ -52,6 +54,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_bootstrap.cpp
     editor_imgui_frame_scope.h
     editor_imgui_frame_scope.cpp
+    editor_ui_runtime_assets.h
+    editor_ui_runtime_assets.cpp
     editor_scene_binding.h
     editor_scene_binding.cpp
     editor_scene_file_io.h

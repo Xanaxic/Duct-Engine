@@ -1,3 +1,5 @@
+#include "engine/core/io/vfs.h"
+#include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/imgui_backend/imgui_font_registry.h"
 #include "engine/ui/ui_runtime/builtin_imgui_font_resolver.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -53,39 +55,16 @@ auto RepoFontPath(std::string_view fileName) -> std::filesystem::path {
 
 auto AddGraphiteFonts(duct::imgui_backend::ImGuiFontRegistry& registry, ImGuiContext* ctx)
     -> duct::Result<void> {
-    const duct::imgui_backend::ImGuiFontAssetDesc fonts[]{
-        duct::imgui_backend::ImGuiFontAssetDesc{
-            .family = "Inter",
-            .style = "SemiBold",
-            .path = RepoFontPath("Inter-SemiBold.ttf"),
-            .sizePx = 18.0F,
-        },
-        duct::imgui_backend::ImGuiFontAssetDesc{
-            .family = "Inter",
-            .style = "Medium",
-            .path = RepoFontPath("Inter-Medium.ttf"),
-            .sizePx = 15.0F,
-        },
-        duct::imgui_backend::ImGuiFontAssetDesc{
-            .family = "Inter",
-            .style = "Regular",
-            .path = RepoFontPath("Inter-Regular.ttf"),
-            .sizePx = 14.0F,
-        },
-        duct::imgui_backend::ImGuiFontAssetDesc{
-            .family = "Inter",
-            .style = "Regular",
-            .path = RepoFontPath("Inter-Regular.ttf"),
-            .sizePx = 12.0F,
-        },
-        duct::imgui_backend::ImGuiFontAssetDesc{
-            .family = "JetBrains Mono",
-            .style = "Regular",
-            .path = RepoFontPath("JetBrainsMono-Regular.ttf"),
-            .sizePx = 13.0F,
-        },
-    };
-    return registry.AddFontAssets(ctx, fonts);
+    duct::io::VFS vfs;
+    auto mounted = vfs.Mount({"/engine", RepoRoot() / "resources/engine", 0});
+    if (mounted.IsErr()) {
+        return mounted;
+    }
+    auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 1.0F);
+    if (fonts.IsErr()) {
+        return duct::Result<void>::Err(fonts.GetError(), std::string(fonts.GetMessage()));
+    }
+    return registry.AddFontAssets(ctx, fonts.Unwrap());
 }
 
 } // namespace
@@ -189,6 +168,22 @@ TEST(UiIconRegistry, MappedIconLookupReturnsAtlasUv) {
     EXPECT_EQ(icon.pixelHeight, 128u);
     EXPECT_FLOAT_EQ(icon.uv.u0, 0.5F);
     EXPECT_FLOAT_EQ(icon.uv.v0, 0.0F);
+}
+
+TEST(UiIconRegistry, InitializationStateAndAtlasInfoAreRoleIndependent) {
+    duct::ui_runtime::UiIconRegistry icons;
+    EXPECT_FALSE(icons.IsInitialized());
+    EXPECT_TRUE(icons.AtlasInfo().IsErr());
+
+    auto applied = icons.ApplyAtlas(kTestAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
+    ASSERT_TRUE(applied.IsOk()) << applied.GetMessage();
+
+    EXPECT_TRUE(icons.IsInitialized());
+    auto atlas = icons.AtlasInfo();
+    ASSERT_TRUE(atlas.IsOk()) << atlas.GetMessage();
+    EXPECT_EQ(atlas.Unwrap().textureId, kTestAtlas.textureId);
+    EXPECT_EQ(atlas.Unwrap().width, kTestAtlas.width);
+    EXPECT_EQ(atlas.Unwrap().height, kTestAtlas.height);
 }
 
 TEST(UiIconRegistry, OutOfRangeRoleReturnsErr) {

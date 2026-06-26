@@ -302,18 +302,21 @@ struct EditorHost::Impl {
         return toolManager.Tick(toolDesc);
     }
 
-    [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices {
+    [[nodiscard]] auto BuildServices() -> Result<editor_framework::EditorServices> {
         uiDrawContext = ui_runtime::UiDrawContext{};
-        bool hasUiDrawContext = false;
+        const ui_runtime::UiDrawContext* ui = nullptr;
         if (uiRuntime.IsInitialized()) {
             auto drawContext = uiRuntime.CreateDrawContext();
-            if (drawContext.IsOk()) {
-                uiDrawContext = drawContext.Unwrap();
-                hasUiDrawContext = true;
+            if (drawContext.IsErr()) {
+                return Result<editor_framework::EditorServices>::Err(
+                    drawContext.GetError(), "EditorHost services UI draw context: " +
+                                                std::string(drawContext.GetMessage()));
             }
+            uiDrawContext = drawContext.Unwrap();
+            ui = &uiDrawContext;
         }
-        return editor_framework::EditorServices{
-            .ui = hasUiDrawContext ? &uiDrawContext : nullptr,
+        return Result<editor_framework::EditorServices>::Ok(editor_framework::EditorServices{
+            .ui = ui,
             .theme = &uiRuntime.ThemeStore(),
             .reflection = reflection.has_value() ? &*reflection : nullptr,
             .editContext = &editContext,
@@ -326,7 +329,7 @@ struct EditorHost::Impl {
             .activeToolName = toolManager.ActiveToolName(),
             .documents = &documentRegistry,
             .projectSession = &projectSession,
-        };
+        });
     }
 
     [[nodiscard]] auto BuildLayoutLoadDesc() const -> editor_framework::EditorLayoutLoadDesc {
@@ -384,6 +387,9 @@ struct EditorHost::Impl {
             .fontResolver = frame.fontResolver,
             .iconAtlas = frame.iconAtlas,
             .iconManifest = frame.iconManifest,
+            .texturePolicy = frame.texturePolicy,
+            .effectTextures = frame.effectTextures,
+            .effectTextureCount = frame.effectTextureCount,
             .dpiScale = dpiScale,
         };
         auto runtimeResult = uiRuntime.Initialize(runtimeDesc);
@@ -648,7 +654,12 @@ struct EditorHost::Impl {
         if (id.IsErr()) {
             return Result<void>::Err(id.GetError(), std::string(id.GetMessage()));
         }
-        auto services = Services();
+        auto servicesResult = BuildServices();
+        if (servicesResult.IsErr()) {
+            return Result<void>::Err(servicesResult.GetError(),
+                                     std::string(servicesResult.GetMessage()));
+        }
+        auto services = servicesResult.Unwrap();
         editor_framework::EditorCommandInvokeContext invokeCtx{.services = &services};
         return commandRegistry.Execute(id.Unwrap(), invokeCtx);
     }
@@ -804,7 +815,11 @@ auto EditorHost::Initialize(app::EngineContext& engine, const EditorHostDesc& de
     }
     editor::ClampCameraTuning(next->cameraTuning);
 
-    auto serviceResult = ValidateRequiredServices(next->Services());
+    auto services = next->BuildServices();
+    if (services.IsErr()) {
+        return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
+    }
+    auto serviceResult = ValidateRequiredServices(services.Unwrap());
     if (serviceResult.IsErr()) {
         return serviceResult;
     }
@@ -836,8 +851,11 @@ auto EditorHost::BeginEditorFrame(app::EngineContext& engine, const EditorFrameD
                                  "EditorHost BeginEditorFrame: scene preview is required");
     }
 
-    auto services = impl_->Services();
-    auto servicesResult = ValidateRequiredServices(services);
+    auto services = impl_->BuildServices();
+    if (services.IsErr()) {
+        return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
+    }
+    auto servicesResult = ValidateRequiredServices(services.Unwrap());
     if (servicesResult.IsErr()) {
         return servicesResult;
     }
@@ -882,11 +900,15 @@ auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext
                                  "EditorHost Draw: scene preview is required");
     }
 
-    auto services = impl_->Services();
-    auto servicesResult = ValidateRequiredServices(services);
+    auto services = impl_->BuildServices();
+    if (services.IsErr()) {
+        return Result<void>::Err(services.GetError(), std::string(services.GetMessage()));
+    }
+    auto servicesResult = ValidateRequiredServices(services.Unwrap());
     if (servicesResult.IsErr()) {
         return servicesResult;
     }
+    auto servicesValue = services.Unwrap();
 
     // FOV viewport slider (spec §2.3): direct UI setter on the camera FOV,
     // clamped to [20°, 90°]. Adjusted ONLY here — never via the mouse wheel
@@ -902,7 +924,7 @@ auto EditorHost::Draw(app::EngineContext& engine, EditorDrawContext& drawContext
     };
 
     editor_framework::EditorShellDrawDesc shellDesc{
-        .services = &services,
+        .services = &servicesValue,
         .viewportTextureRaw = drawContext.viewportTexture.Raw(),
         .viewportTextureAvailable = drawContext.viewportTextureAvailable,
         .viewportOverlayDraw = fovOverlay,
@@ -1026,11 +1048,12 @@ void EditorHost::SetInputCaptureState(EditorInputCaptureState state) noexcept {
     impl_->inputCapture = state;
 }
 
-auto EditorHost::Services() noexcept -> editor_framework::EditorServices {
+auto EditorHost::Services() -> Result<editor_framework::EditorServices> {
     if (!impl_) {
-        return editor_framework::EditorServices{};
+        return Result<editor_framework::EditorServices>::Err(ErrorCode::InvalidData,
+                                                             "EditorHost is not initialized");
     }
-    return impl_->Services();
+    return impl_->BuildServices();
 }
 
 auto EditorHost::GridOverlay() const noexcept -> const EditorDebugDrawList* {

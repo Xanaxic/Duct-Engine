@@ -1,0 +1,91 @@
+#include "engine/ui/imgui_backend/imgui_font_assets.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/core/io/vfs.h"
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace duct::imgui_backend {
+
+namespace {
+
+[[nodiscard]] auto ResolveFontAsset(io::VFS& vfs, std::string_view virtualPath)
+    -> Result<std::filesystem::path> {
+    auto resolved = vfs.Resolve(virtualPath);
+    if (resolved.IsErr()) {
+        return Result<std::filesystem::path>::Err(
+            resolved.GetError(), "Duct Graphite font asset: " + std::string(resolved.GetMessage()));
+    }
+    return Result<std::filesystem::path>::Ok(resolved.Unwrap());
+}
+
+} // namespace
+
+auto BuildDuctGraphiteFontAssets(io::VFS& vfs, float dpiScale)
+    -> Result<std::vector<ImGuiFontAssetDesc>> {
+    if (dpiScale <= 0.0F) {
+        return Result<std::vector<ImGuiFontAssetDesc>>::Err(
+            ErrorCode::InvalidData, "Duct Graphite font dpiScale must be positive");
+    }
+
+    auto interRegular = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Regular.ttf");
+    if (interRegular.IsErr()) {
+        return Result<std::vector<ImGuiFontAssetDesc>>::Err(interRegular.GetError(),
+                                                            std::string(interRegular.GetMessage()));
+    }
+    auto interMedium = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Medium.ttf");
+    if (interMedium.IsErr()) {
+        return Result<std::vector<ImGuiFontAssetDesc>>::Err(interMedium.GetError(),
+                                                            std::string(interMedium.GetMessage()));
+    }
+    auto interSemiBold = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-SemiBold.ttf");
+    if (interSemiBold.IsErr()) {
+        return Result<std::vector<ImGuiFontAssetDesc>>::Err(
+            interSemiBold.GetError(), std::string(interSemiBold.GetMessage()));
+    }
+    auto jetBrainsMono = ResolveFontAsset(vfs, "/engine/ui/fonts/JetBrainsMono-Regular.ttf");
+    if (jetBrainsMono.IsErr()) {
+        return Result<std::vector<ImGuiFontAssetDesc>>::Err(
+            jetBrainsMono.GetError(), std::string(jetBrainsMono.GetMessage()));
+    }
+
+    std::vector<ImGuiFontAssetDesc> fonts;
+    fonts.reserve(5);
+    fonts.push_back(ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "SemiBold",
+        .path = interSemiBold.Unwrap(),
+        .sizePx = 18.0F * dpiScale,
+    });
+    fonts.push_back(ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Medium",
+        .path = interMedium.Unwrap(),
+        .sizePx = 15.0F * dpiScale,
+    });
+    fonts.push_back(ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Regular",
+        .path = interRegular.Unwrap(),
+        .sizePx = 14.0F * dpiScale,
+    });
+    fonts.push_back(ImGuiFontAssetDesc{
+        .family = "Inter",
+        .style = "Regular",
+        .path = interRegular.Unwrap(),
+        .sizePx = 12.0F * dpiScale,
+    });
+    fonts.push_back(ImGuiFontAssetDesc{
+        .family = "JetBrains Mono",
+        .style = "Regular",
+        .path = jetBrainsMono.Unwrap(),
+        .sizePx = 13.0F * dpiScale,
+    });
+    return Result<std::vector<ImGuiFontAssetDesc>>::Ok(std::move(fonts));
+}
+
+} // namespace duct::imgui_backend

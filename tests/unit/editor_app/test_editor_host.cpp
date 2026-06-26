@@ -54,13 +54,14 @@ TEST(EditorHost, InitializeOwnsRequiredServicesWithoutCachingSceneWorld) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
 
-    const auto services = host.Services();
-    EXPECT_NE(services.theme, nullptr);
-    EXPECT_NE(services.reflection, nullptr);
-    ASSERT_NE(services.editContext, nullptr);
-    EXPECT_NE(services.panels, nullptr);
-    EXPECT_NE(services.layout, nullptr);
-    EXPECT_EQ(services.editContext->sceneWorld, nullptr);
+    auto services = host.Services();
+    ASSERT_TRUE(services.IsOk()) << services.GetMessage();
+    EXPECT_NE(services.Unwrap().theme, nullptr);
+    EXPECT_NE(services.Unwrap().reflection, nullptr);
+    ASSERT_NE(services.Unwrap().editContext, nullptr);
+    EXPECT_NE(services.Unwrap().panels, nullptr);
+    EXPECT_NE(services.Unwrap().layout, nullptr);
+    EXPECT_EQ(services.Unwrap().editContext->sceneWorld, nullptr);
 
     host.Shutdown(engine);
 }

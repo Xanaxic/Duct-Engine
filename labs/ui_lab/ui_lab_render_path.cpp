@@ -15,6 +15,7 @@
 #include "engine/ui/dgui/dgui_frame_stats.h"
 #include "engine/ui/dgui/dgui_visual_budget.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
+#include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 #include "labs/ui_lab/ui_lab_app_state.h"
@@ -52,16 +53,6 @@ constexpr std::uint32_t kDguiFoundationMaxUiTextures =
     return app::ValidateRenderDeviceContext(context);
 }
 
-[[nodiscard]] auto ResolveFontAsset(io::VFS& vfs, std::string_view virtualPath)
-    -> Result<std::filesystem::path> {
-    auto resolved = vfs.Resolve(virtualPath);
-    if (resolved.IsErr()) {
-        return Result<std::filesystem::path>::Err(
-            resolved.GetError(), "UiLab font asset: " + std::string(resolved.GetMessage()));
-    }
-    return Result<std::filesystem::path>::Ok(resolved.Unwrap());
-}
-
 [[nodiscard]] auto ResolveOptionalUiAsset(io::VFS& vfs, std::string_view virtualPath,
                                           std::string& diagnostics)
     -> std::optional<std::filesystem::path> {
@@ -75,69 +66,6 @@ constexpr std::uint32_t kDguiFoundationMaxUiTextures =
     }
     DUCT_LOG_WARN(kLogCategory, "%s", message.c_str());
     return std::nullopt;
-}
-
-[[nodiscard]] auto BuildGraphiteFontAssets(io::VFS& vfs, float dpiScale)
-    -> Result<std::vector<imgui_backend::ImGuiFontAssetDesc>> {
-    if (dpiScale <= 0.0F) {
-        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
-            ErrorCode::InvalidData, "UiLab font dpiScale must be positive");
-    }
-
-    auto interRegular = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Regular.ttf");
-    if (interRegular.IsErr()) {
-        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
-            interRegular.GetError(), std::string(interRegular.GetMessage()));
-    }
-    auto interMedium = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Medium.ttf");
-    if (interMedium.IsErr()) {
-        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
-            interMedium.GetError(), std::string(interMedium.GetMessage()));
-    }
-    auto interSemiBold = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-SemiBold.ttf");
-    if (interSemiBold.IsErr()) {
-        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
-            interSemiBold.GetError(), std::string(interSemiBold.GetMessage()));
-    }
-    auto jetBrainsMono = ResolveFontAsset(vfs, "/engine/ui/fonts/JetBrainsMono-Regular.ttf");
-    if (jetBrainsMono.IsErr()) {
-        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
-            jetBrainsMono.GetError(), std::string(jetBrainsMono.GetMessage()));
-    }
-
-    std::vector<imgui_backend::ImGuiFontAssetDesc> fonts;
-    fonts.reserve(5);
-    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
-        .family = "Inter",
-        .style = "SemiBold",
-        .path = interSemiBold.Unwrap(),
-        .sizePx = 18.0F * dpiScale,
-    });
-    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
-        .family = "Inter",
-        .style = "Medium",
-        .path = interMedium.Unwrap(),
-        .sizePx = 15.0F * dpiScale,
-    });
-    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
-        .family = "Inter",
-        .style = "Regular",
-        .path = interRegular.Unwrap(),
-        .sizePx = 14.0F * dpiScale,
-    });
-    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
-        .family = "Inter",
-        .style = "Regular",
-        .path = interRegular.Unwrap(),
-        .sizePx = 12.0F * dpiScale,
-    });
-    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
-        .family = "JetBrains Mono",
-        .style = "Regular",
-        .path = jetBrainsMono.Unwrap(),
-        .sizePx = 13.0F * dpiScale,
-    });
-    return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Ok(std::move(fonts));
 }
 
 class ImGuiFrameScope {
@@ -210,7 +138,8 @@ struct UiLabRenderPath::Impl {
             return Result<void>::Err(dpiScale.GetError(),
                                      "UiLab dpi scale: " + std::string(dpiScale.GetMessage()));
         }
-        auto fontAssets = BuildGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
+        auto fontAssets =
+            imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
         if (fontAssets.IsErr()) {
             return Result<void>::Err(fontAssets.GetError(), std::string(fontAssets.GetMessage()));
         }

@@ -2,6 +2,7 @@
 
 #include "editor_host.h"
 #include "editor_imgui_frame_scope.h"
+#include "editor_ui_runtime_assets.h"
 
 #include "engine/application/engine_context.h"
 #include "engine/application/scene_preview_render_path.h"
@@ -20,19 +21,20 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
+#include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 
 #include <imgui.h>
 
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace duct::editor {
 
@@ -58,80 +60,6 @@ constexpr log::Category kLogCategory{"EditorRenderPath"};
         return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing JobSystem");
     }
     return Result<void>::Ok();
-}
-
-[[nodiscard]] auto ResolveFontAsset(io::VFS& vfs, std::string_view virtualPath)
-    -> Result<std::filesystem::path> {
-    auto resolved = vfs.Resolve(virtualPath);
-    if (resolved.IsErr()) {
-        return Result<std::filesystem::path>::Err(resolved.GetError(),
-                                                  "EditorRenderPath font asset: " +
-                                                      std::string(resolved.GetMessage()));
-    }
-    return Result<std::filesystem::path>::Ok(resolved.Unwrap());
-}
-
-[[nodiscard]] auto BuildGraphiteFontAssets(io::VFS& vfs, float dpiScale)
-    -> Result<std::vector<imgui_backend::ImGuiFontAssetDesc>> {
-    if (dpiScale <= 0.0F) {
-        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
-            ErrorCode::InvalidData, "EditorRenderPath font dpiScale must be positive");
-    }
-
-    auto interRegular = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Regular.ttf");
-    if (interRegular.IsErr()) {
-        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
-            interRegular.GetError(), std::string(interRegular.GetMessage()));
-    }
-    auto interMedium = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-Medium.ttf");
-    if (interMedium.IsErr()) {
-        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
-            interMedium.GetError(), std::string(interMedium.GetMessage()));
-    }
-    auto interSemiBold = ResolveFontAsset(vfs, "/engine/ui/fonts/Inter-SemiBold.ttf");
-    if (interSemiBold.IsErr()) {
-        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
-            interSemiBold.GetError(), std::string(interSemiBold.GetMessage()));
-    }
-    auto jetBrainsMono = ResolveFontAsset(vfs, "/engine/ui/fonts/JetBrainsMono-Regular.ttf");
-    if (jetBrainsMono.IsErr()) {
-        return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Err(
-            jetBrainsMono.GetError(), std::string(jetBrainsMono.GetMessage()));
-    }
-
-    std::vector<imgui_backend::ImGuiFontAssetDesc> fonts;
-    fonts.reserve(5);
-    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
-        .family = "Inter",
-        .style = "SemiBold",
-        .path = interSemiBold.Unwrap(),
-        .sizePx = 18.0F * dpiScale,
-    });
-    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
-        .family = "Inter",
-        .style = "Medium",
-        .path = interMedium.Unwrap(),
-        .sizePx = 15.0F * dpiScale,
-    });
-    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
-        .family = "Inter",
-        .style = "Regular",
-        .path = interRegular.Unwrap(),
-        .sizePx = 14.0F * dpiScale,
-    });
-    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
-        .family = "Inter",
-        .style = "Regular",
-        .path = interRegular.Unwrap(),
-        .sizePx = 12.0F * dpiScale,
-    });
-    fonts.push_back(imgui_backend::ImGuiFontAssetDesc{
-        .family = "JetBrains Mono",
-        .style = "Regular",
-        .path = jetBrainsMono.Unwrap(),
-        .sizePx = 13.0F * dpiScale,
-    });
-    return Result<std::vector<imgui_backend::ImGuiFontAssetDesc>>::Ok(std::move(fonts));
 }
 
 class EditorHostFrameScope {
@@ -188,6 +116,9 @@ struct EditorRenderPath::Impl {
     imgui_backend::UiTextureId viewportTextureId{};
     bool viewportTextureRegistered = false;
     imgui_backend::ImGuiIconAtlasInfo iconAtlasInfo{};
+    EditorUiEffectTextureArray effectTextures{};
+    std::size_t effectTextureCount = 0;
+    ui_runtime::UiTexturePolicyDesc texturePolicy{};
 
     std::unique_ptr<EditorHost> host;
 
@@ -224,7 +155,8 @@ struct EditorRenderPath::Impl {
             return Result<void>::Err(dpiScale.GetError(), "EditorRenderPath dpi scale: " +
                                                               std::string(dpiScale.GetMessage()));
         }
-        auto fontAssets = BuildGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
+        auto fontAssets =
+            imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
         if (fontAssets.IsErr()) {
             return Result<void>::Err(fontAssets.GetError(), std::string(fontAssets.GetMessage()));
         }
@@ -238,9 +170,23 @@ struct EditorRenderPath::Impl {
                                                               std::string(iconPath.GetMessage()));
         }
         desc.iconAtlasPath = iconPath.Unwrap().string();
+        auto noisePath = engine.vfs->Resolve(kEditorDguiNoiseAtlasVirtualPath);
+        if (noisePath.IsErr()) {
+            return Result<void>::Err(noisePath.GetError(), "EditorRenderPath noise atlas: " +
+                                                               std::string(noisePath.GetMessage()));
+        }
+        desc.noiseAtlasPath = noisePath.Unwrap().string();
+        auto shadowPath = engine.vfs->Resolve(kEditorDguiShadowAtlasVirtualPath);
+        if (shadowPath.IsErr()) {
+            return Result<void>::Err(shadowPath.GetError(),
+                                     "EditorRenderPath shadow atlas: " +
+                                         std::string(shadowPath.GetMessage()));
+        }
+        desc.shadowAtlasPath = shadowPath.Unwrap().string();
         desc.fontAssets = std::move(fontAssets).Unwrap();
         desc.colorFormat = swapchain.GetFormat();
         desc.framesInFlight = frameCtx.framesInFlight;
+        desc.textureBudget.maxTextures = kEditorDguiMaxUiTextures;
 
         auto initResult = imgui->Initialize(desc);
         if (initResult.IsErr()) {
@@ -254,6 +200,32 @@ struct EditorRenderPath::Impl {
                                          std::string(iconInfoResult.GetMessage()));
         }
         iconAtlasInfo = iconInfoResult.Unwrap();
+
+        auto noiseInfoResult = imgui->GetNoiseAtlasInfo();
+        if (noiseInfoResult.IsErr()) {
+            imgui->Shutdown();
+            return Result<void>::Err(noiseInfoResult.GetError(),
+                                     "EditorRenderPath noise atlas info: " +
+                                         std::string(noiseInfoResult.GetMessage()));
+        }
+        auto shadowInfoResult = imgui->GetShadowAtlasInfo();
+        if (shadowInfoResult.IsErr()) {
+            imgui->Shutdown();
+            return Result<void>::Err(shadowInfoResult.GetError(),
+                                     "EditorRenderPath shadow atlas info: " +
+                                         std::string(shadowInfoResult.GetMessage()));
+        }
+        auto effectResult =
+            BuildEditorUiEffectTextures(noiseInfoResult.Unwrap(), shadowInfoResult.Unwrap());
+        if (effectResult.IsErr()) {
+            imgui->Shutdown();
+            return Result<void>::Err(effectResult.GetError(),
+                                     "EditorRenderPath effect textures: " +
+                                         std::string(effectResult.GetMessage()));
+        }
+        effectTextures = effectResult.Unwrap();
+        effectTextureCount = effectTextures.size();
+        texturePolicy = BuildEditorUiTexturePolicyDesc();
 
         // Create the sampler used to display the ViewportColor texture. Linear
         // filtering with clamp-to-edge is the standard choice for a fullscreen
@@ -425,6 +397,9 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         .height = impl_->iconAtlasInfo.height,
     };
     frameDesc.iconManifest = ui_runtime::GeneratedEditorIconManifest();
+    frameDesc.effectTextures = impl_->effectTextures.data();
+    frameDesc.effectTextureCount = impl_->effectTextureCount;
+    frameDesc.texturePolicy = impl_->texturePolicy;
     frameDesc.input = engine.input; // game-loop owned per-frame snapshot
     frameDesc.deltaSeconds = dt;
     frameDesc.dpiScale = impl_->fontDpiScale;
@@ -598,6 +573,9 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     impl_->scene.reset();
     impl_->imguiInitialized = false;
     impl_->fontDpiScale = 1.0F;
+    impl_->effectTextures = EditorUiEffectTextureArray{};
+    impl_->effectTextureCount = 0;
+    impl_->texturePolicy = ui_runtime::UiTexturePolicyDesc{};
 
     DUCT_LOG_INFO(kLogCategory, "Editor render path destroyed");
 }

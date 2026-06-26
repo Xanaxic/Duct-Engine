@@ -159,12 +159,14 @@ TEST(DguiContext, NullDrawContextMembersReturnErr) {
                                                .texturePolicy = &policy,
                                            })
                     .IsErr());
-    EXPECT_TRUE(duct::dgui::BeginDguiFrame(duct::ui_runtime::UiDrawContext{
-                                               .theme = &store,
-                                               .icons = &emptyIcons,
-                                               .texturePolicy = &policy,
-                                           })
-                    .IsErr());
+    auto emptyIconResult = duct::dgui::BeginDguiFrame(duct::ui_runtime::UiDrawContext{
+        .theme = &store,
+        .icons = &emptyIcons,
+        .texturePolicy = &policy,
+    });
+    ASSERT_TRUE(emptyIconResult.IsErr());
+    EXPECT_NE(emptyIconResult.GetMessage().find("icon registry is not initialized"),
+              std::string_view::npos);
     EXPECT_TRUE(duct::dgui::BeginDguiFrame(duct::ui_runtime::UiDrawContext{
                                                .theme = &store,
                                                .icons = &icons,

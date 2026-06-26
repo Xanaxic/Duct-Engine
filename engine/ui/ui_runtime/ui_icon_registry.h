@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace duct::ui_runtime {
 
@@ -49,18 +50,24 @@ struct UiIconDesc {
     std::uint32_t pixelHeight = 0;
 };
 
+[[nodiscard]] auto ValidateIconManifest(std::span<const UiIconAtlasDesc> atlases,
+                                        const UiIconManifestDesc& manifest) -> Result<void>;
+
 class UiIconRegistry {
   public:
     UiIconRegistry() = default;
 
-    [[nodiscard]] auto ApplyAtlas(const UiIconAtlasDesc& atlas,
-                                  const UiIconManifestDesc& manifest) -> Result<void>;
+    [[nodiscard]] auto ApplyAtlas(const UiIconAtlasDesc& atlas, const UiIconManifestDesc& manifest)
+        -> Result<void>;
     [[nodiscard]] auto ApplyAtlases(std::span<const UiIconAtlasDesc> atlases,
                                     const UiIconManifestDesc& manifest) -> Result<void>;
+    [[nodiscard]] auto IsInitialized() const noexcept -> bool;
+    [[nodiscard]] auto AtlasInfo(std::size_t atlasIndex = 0) const -> Result<UiIconAtlasDesc>;
     [[nodiscard]] auto Icon(imgui_theme::EditorIconRole role) const -> Result<UiIconDesc>;
 
   private:
     bool hasValue_ = false;
+    std::vector<UiIconAtlasDesc> atlases_{};
     std::array<UiIconDesc, imgui_theme::kEditorIconRoleCount> icons_{};
 };
 

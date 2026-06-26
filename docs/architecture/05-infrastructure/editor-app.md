@@ -50,9 +50,12 @@ user config 路径；`EditorRenderPath::Tick` 在 ImGui backend/context 初始�
 
 ImGui backend/context 初始化后、首个 editor UI draw 前，`EditorRenderPath` 向 `EditorHost`
 注入 `ui_runtime::BuiltInImGuiFontResolver`，由 `EditorHost` 持有的 `EditorUiRuntime`
-执行主题初始化并暴露 `ThemeStore`。当前 backend 仍只有单个内置 ImGui font atlas；
-resolver 只接受内置主题声明的 `ImGuiDefault/Regular` 字体 spec；未知 family/style、
-非法 size、缺失 ImGui context 或空 atlas 都返回 Err，不做 silent fallback。
+执行主题初始化并暴露 `ThemeStore`。产品路径通过 `duct_imgui_backend` 解析默认 Graphite
+字体表和 editor UI texture atlases：icon atlas 进入 `UiIconRegistry`，noise/shadow effect
+atlases 进入 `UiEffectTextureCatalog`，并使用 editor DGUI texture budget 初始化
+`UiTexturePolicy`。未知 font family/style、非法 size、缺失 ImGui context、空 font atlas、
+缺失 icon/effect atlas 或不满足 texture policy 的 Product/Cinematic surface 请求都返回 Err，
+不做 silent fallback。
 
 Scene binding 当前是项目默认场景 v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
 `EditorBootstrap`，先经 `LoadProject` 校验，成功后才传给 `ApplicationDesc::projectPath`，

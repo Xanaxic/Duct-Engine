@@ -2,10 +2,13 @@
 // ImGuiContextOwner (spec §E1 "ImGui context").
 
 #include "engine/ui/imgui_backend/imgui_context.h"
+#include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/imgui_backend/imgui_font_atlas.h"
 #include "engine/ui/imgui_backend/imgui_font_registry.h"
 #include "engine/ui/imgui_backend/imgui_icon_atlas.h"
 #include "engine/ui/imgui_theme/imgui_theme.h"
+
+#include "engine/core/io/vfs.h"
 
 #include "tests/shared/rendering/mock_rhi_device.h"
 
@@ -180,6 +183,32 @@ TEST(ImGuiFontRegistry, ResolveUnknownFamilyStyleOrSizeReturnsErr) {
                     })
                     .IsErr());
     owner.Destroy();
+}
+
+TEST(BuildDuctGraphiteFontAssets, ResolvesRepoFontsThroughVfs) {
+    duct::io::VFS vfs;
+    ASSERT_TRUE(vfs.Mount({"/engine", RepoRoot() / "resources/engine", 0}).IsOk());
+
+    auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 2.0F);
+
+    ASSERT_TRUE(fonts.IsOk()) << fonts.GetMessage();
+    ASSERT_EQ(fonts.Unwrap().size(), 5u);
+    EXPECT_EQ(fonts.Unwrap()[0].family, "Inter");
+    EXPECT_EQ(fonts.Unwrap()[0].style, "SemiBold");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[0].sizePx, 36.0F);
+    EXPECT_EQ(fonts.Unwrap()[4].family, "JetBrains Mono");
+    EXPECT_EQ(fonts.Unwrap()[4].style, "Regular");
+    EXPECT_FLOAT_EQ(fonts.Unwrap()[4].sizePx, 26.0F);
+}
+
+TEST(BuildDuctGraphiteFontAssets, InvalidDpiReturnsErr) {
+    duct::io::VFS vfs;
+    ASSERT_TRUE(vfs.Mount({"/engine", RepoRoot() / "resources/engine", 0}).IsOk());
+
+    auto fonts = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 0.0F);
+
+    ASSERT_TRUE(fonts.IsErr());
+    EXPECT_EQ(fonts.GetError(), duct::ErrorCode::InvalidData);
 }
 
 TEST(ImGuiIconAtlas, LoadUploadsPngTextureAndSampler) {

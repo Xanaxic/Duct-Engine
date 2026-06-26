@@ -21,11 +21,15 @@ auto BeginDguiFrame(const ui_runtime::UiDrawContext& ui) -> Result<DguiContext> 
         return Result<DguiContext>::Err(ErrorCode::InvalidData,
                                         "BeginDguiFrame: UiDrawContext missing icon registry");
     }
-    auto logoIcon = ui.icons->Icon(imgui_theme::EditorIconRole::DuctLogo);
-    if (logoIcon.IsErr()) {
-        return Result<DguiContext>::Err(logoIcon.GetError(),
-                                        "BeginDguiFrame: icon registry unavailable: " +
-                                            std::string(logoIcon.GetMessage()));
+    if (!ui.icons->IsInitialized()) {
+        return Result<DguiContext>::Err(ErrorCode::InvalidData,
+                                        "BeginDguiFrame: icon registry is not initialized");
+    }
+    auto iconAtlas = ui.icons->AtlasInfo();
+    if (iconAtlas.IsErr()) {
+        return Result<DguiContext>::Err(iconAtlas.GetError(),
+                                        "BeginDguiFrame: icon atlas unavailable: " +
+                                            std::string(iconAtlas.GetMessage()));
     }
     if (ui.texturePolicy == nullptr) {
         return Result<DguiContext>::Err(ErrorCode::InvalidData,

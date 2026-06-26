@@ -34,7 +34,7 @@
 |--------|-------------------------------|----------------|
 | Dear ImGui | `duct_imgui_backend`；其它 editor 模块允许 PRIVATE 依赖 imgui 本体画 UI | — |
 | FreeType | `duct_imgui_backend`（font atlas） | 任何其它模块 |
-| stb_image | `duct_imgui_backend`（runtime icon atlas PNG decode, implementation `.cpp` only） | public header、非 backend engine 模块、runtime-app、editor-app、tests |
+| stb_image | `duct_imgui_backend`（backend-owned editor UI texture PNG decode: icon/noise/shadow atlases, implementation `.cpp` only） | public header、非 backend engine 模块、runtime-app、editor-app、tests |
 | ImGuizmo | `duct_editor_widgets`（implementation `.cpp` only） | public header、app、framework、panels |
 | ImViewGizmo | `duct_editor_widgets`（implementation `.cpp` only） | public header、app、framework、panels |
 
@@ -106,19 +106,19 @@
 | 字段 | 值 |
 |------|-----|
 | Name | stb_image |
-| Purpose | Decode the editor raster icon atlas PNG into RGBA8 before RHI upload |
+| Purpose | Decode backend-owned editor UI texture PNG atlases (icon/noise/shadow) into RGBA8 before RHI upload |
 | Source | https://github.com/nothings/stb |
 | Pinned version / commit | vcpkg baseline `stb` port（same dependency already listed in root `vcpkg.json`） |
 | License | Public domain or MIT |
-| Integration mode | vcpkg include directory via `find_package(Stb REQUIRED)`；`STB_IMAGE_IMPLEMENTATION` appears only in `engine/ui/imgui_backend/imgui_icon_atlas.cpp` for this runtime boundary |
+| Integration mode | vcpkg include directory via `find_package(Stb REQUIRED)`；`STB_IMAGE_IMPLEMENTATION` appears only in `engine/ui/imgui_backend/imgui_texture_asset.cpp` for this runtime boundary |
 | CMake target | `duct_imgui_backend` |
 | Public include boundary | `duct_imgui_backend` implementation `.cpp` only；public headers do not expose stb types |
 | Owning Duct module | `duct_imgui_backend` |
-| Runtime dependency allowed | yes, narrowly for editor icon atlas PNG decode |
-| Persistent data ownership | Duct owns icon role mapping, atlas path, provenance, and runtime texture id contract |
-| Replacement strategy | Replace `ImGuiIconAtlas` decoder implementation; keep `ImGuiBackendDesc::iconAtlasPath` and `UiIconAtlasDesc` contracts stable |
-| Known limitations | Runtime use is limited to one editor icon atlas PNG. General resource/asset image decoding remains importer/tooling-owned and must not move through this path. |
-| Verification test | `duct_test_imgui_font_atlas` covers `ImGuiIconAtlas` PNG decode/upload smoke; `tools/check_include_boundaries.py` allows only this backend `.cpp` exception |
+| Runtime dependency allowed | yes, narrowly for backend-owned editor UI texture PNG decode |
+| Persistent data ownership | Duct owns icon role/effect texture role mapping, atlas paths, provenance, and runtime texture id contracts |
+| Replacement strategy | Replace `ImGuiTextureAsset` decoder implementation; keep backend desc paths and runtime texture descriptors stable |
+| Known limitations | Runtime use is limited to editor UI runtime texture assets (icon/noise/shadow atlases). General resource/asset image decoding remains importer/tooling-owned and must not move through this path. |
+| Verification test | `duct_test_imgui_font_atlas` covers backend PNG decode/upload smoke; `tools/check_include_boundaries.py` allows only the `engine/ui/imgui_backend/imgui_texture_asset.cpp` exception |
 
 ### 4. ImGuizmo ViewManipulate
 

@@ -7,7 +7,9 @@
 #include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/imgui_theme/imgui_theme.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_texture_policy.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 
@@ -41,6 +43,9 @@ struct EditorFrameDesc {
     imgui_theme::IEditorFontResolver* fontResolver = nullptr;
     ui_runtime::UiIconAtlasDesc iconAtlas{};
     ui_runtime::UiIconManifestDesc iconManifest{};
+    const ui_runtime::UiEffectTextureDesc* effectTextures = nullptr;
+    std::size_t effectTextureCount = 0;
+    ui_runtime::UiTexturePolicyDesc texturePolicy{};
     /// Per-frame platform input snapshot (game-loop owned). When non-null and the
     /// viewport is hovered, drives the RMB fly camera via ViewportNavigationTool.
     const platform::Input* input = nullptr;
@@ -93,7 +98,7 @@ class EditorHost {
 
     void SetInputCaptureState(EditorInputCaptureState state) noexcept;
 
-    [[nodiscard]] auto Services() noexcept -> editor_framework::EditorServices;
+    [[nodiscard]] auto Services() -> Result<editor_framework::EditorServices>;
 
     /// The editor grid floor overlay rebuilt during the last BeginEditorFrame.
     /// Editor-only line geometry (theme-coloured); consumed by the GPU overlay
