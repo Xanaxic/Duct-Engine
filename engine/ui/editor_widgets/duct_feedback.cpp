@@ -37,6 +37,20 @@ namespace {
     return dgui::DguiStatusKind::Neutral;
 }
 
+[[nodiscard]] auto DefaultSeverityLabel(DuctFeedbackKind kind) noexcept -> const char* {
+    switch (kind) {
+    case DuctFeedbackKind::Warning:
+        return "Warning";
+    case DuctFeedbackKind::Error:
+        return "Error";
+    case DuctFeedbackKind::Success:
+        return "Success";
+    case DuctFeedbackKind::Info:
+        break;
+    }
+    return "Info";
+}
+
 [[nodiscard]] auto DrawOptionalActions(const ui_runtime::UiDrawContext& ui,
                                        const DuctWidgetActionDesc* primary,
                                        const DuctWidgetActionDesc* secondary, const char* owner)
@@ -82,6 +96,13 @@ auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui, const DuctFeedbackB
         return Result<DuctFeedbackBannerResult>::Err(message.GetError(),
                                                      std::string(message.GetMessage()));
     }
+    const char* severityLabel =
+        desc.severityLabel != nullptr ? desc.severityLabel : DefaultSeverityLabel(desc.kind);
+    auto severity = detail::ValidateStableLabel(severityLabel, "DuctFeedbackBanner severity");
+    if (severity.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(severity.GetError(),
+                                                     std::string(severity.GetMessage()));
+    }
     auto size = detail::ValidateNonNegativeSize(desc.width, "DuctFeedbackBanner");
     if (size.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(size.GetError(),
@@ -110,7 +131,7 @@ auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui, const DuctFeedbackB
     }
     ImGui::SameLine();
     auto badge = dgui::StatusBadge(context.Unwrap(), dgui::DguiStatusBadgeDesc{
-                                                         .label = desc.message,
+                                                         .label = severityLabel,
                                                          .kind = ToStatusKind(desc.kind),
                                                      });
     if (badge.IsErr()) {

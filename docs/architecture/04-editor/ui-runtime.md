@@ -82,6 +82,9 @@ owner：它持有 theme store、icon registry、texture policy view 和 effect t
   返回可诊断 `Err`。
 - `CreateDrawContext()` 返回 frame 可借用的 theme/icon service、texture policy 和 effect texture
   catalog 指针；runtime 未初始化时返回 `Err`，调用方不得从未初始化 runtime 借出裸指针。
+- `EditorUiRuntime::Reset()` 清空 initialized flag、theme store、icon registry、texture policy view 和
+  effect texture catalog，使 app/lab render path 可以在 backend teardown 后显式重初始化；它不销毁
+  ImGui context、font atlas 或 backend texture registry。
 
 ## 设计决策
 
@@ -108,6 +111,9 @@ owner：它持有 theme store、icon registry、texture policy view 和 effect t
   可诊断 `Err`，runtime 不能静默替换成 blank/fake texture。
 - **draw context 是 borrowed view**：它不延长 runtime 生命周期，不缓存 app/engine services，
   只把主题、icon registry、texture policy 和 effect texture catalog 暴露给 gallery/widget 绘制。
+- **Reset 只重置 runtime owner 状态**：backend teardown、GPU texture/sampler 销毁、ImGui context
+  生命周期仍属于调用方。Reset 后 `CreateDrawContext()` 必须返回 `Err`，直到调用方用新的 backend/font/icon/effect
+  descriptors 重新 `Initialize()`。
 - **DGUI 消费 runtime，不接管 runtime**：DGUI primitives 必须通过 `UiDrawContext`
   读取 theme/icon/texture policy/effect catalog。缺 runtime 初始化、缺 required texture role、缺 Product
   effect texture 或预算不足要显式 `Err` / downgrade reason，不能在 DGUI 层静默替换成空白、文字或默认贴图。

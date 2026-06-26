@@ -44,7 +44,9 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
   不支持的版本返回显式 Err，不 silent fallback。
 - `SaveProjectIndexAtomic(index, path)`：写 versioned text format，并通过 `WriteTextFileAtomic`
   落盘。`UpsertProjectIndexEntry` 在写入内存 index 前 canonicalize 已存在的 project file/root
-  path；`RemoveProjectIndexEntry` 只移除 index entry，不触碰磁盘 project 文件。
+  path；`SetProjectIndexEntryState` 只更新 Valid / Missing / Corrupt 状态和 diagnostic；
+  `RemoveProjectIndexEntry` 只移除 index entry，不触碰磁盘 project 文件。save path 会拒绝无效
+  entry state，不能把未知 enum 值序列化成 fallback 文本。
 - 不再离线生成 `.duct/editor/default_layout.ini`。Workspace 首次打开时由真实
   `EditorShell` / `EditorLayoutManager` 在真实 dockspace 上应用内置默认布局。
 - Transactional best-effort cleanup：manifest 未写成功时删除本调用创建的文件/目录；
@@ -55,6 +57,9 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 
 - **ProjectId 铸造在此模块**：调 `GenerateProjectIdV4()`，不下沉到 core config（core 只校验非空）。
 - **ProjectIndex identity 是 ProjectId**：路径只是位置字段；不使用 path hash 作为项目身份。
+- **ProjectIndex 是可恢复缓存，不是项目启动真源**：损坏 index load 返回 `Err` 并由
+  Project Launcher 显示 `IndexError`；后续项目 Open/Create 成功也不能自动覆盖损坏文件，必须保留给
+  显式 repair/reset 流程。项目是否可进入 workspace 由 `.ductproj` load/create 成功决定。
 - **manifest 是最后一步**：manifest 写成功前 project dir 视为"未识别"；写成功后 project 才算合法落盘。
 - **ProjectIndex 是项目入口数据/IO 基础**：Project Launcher 已接线 Create/Open/recent rows；
   Import/Scan/Reveal 和 native file dialog 仍是后续产品批次。

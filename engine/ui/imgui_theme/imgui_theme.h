@@ -114,6 +114,7 @@ class EditorThemeRuntimeStore {
     /// Store the current runtime tokens. Called by the host after
     /// ApplyThemeToImGuiStyle (or directly by tests).
     [[nodiscard]] auto Apply(const EditorThemeRuntimeTokens& tokens) -> Result<void>;
+    void Reset() noexcept;
 
     /// Borrow the current tokens. Returns nullptr if Apply has not been called.
     [[nodiscard]] auto Current() const noexcept -> const EditorThemeRuntimeTokens*;

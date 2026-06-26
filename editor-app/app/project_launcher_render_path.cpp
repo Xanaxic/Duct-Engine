@@ -28,10 +28,10 @@
 
 #include <imgui.h>
 
-#include <array>
 #include <algorithm>
-#include <chrono>
+#include <array>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
@@ -112,14 +112,30 @@ struct ProjectLauncherRenderPath::Impl {
     std::array<char, kNameBufferSize> createProjectName{};
     std::array<char, 256> searchBuffer{};
 
+    void ResetUiRuntimeState() noexcept {
+        imguiInitialized = false;
+        fontDpiScale = 1.0F;
+        haveLastTime = false;
+        iconAtlasInfo = imgui_backend::ImGuiIconAtlasInfo{};
+        effectTextures = EditorUiEffectTextureArray{};
+        effectTextureCount = 0;
+        texturePolicy = ui_runtime::UiTexturePolicyDesc{};
+        uiRuntime.Reset();
+    }
+
     [[nodiscard]] auto EnsureImGuiInitialized(app::EngineContext& engine) -> Result<void> {
         if (imguiInitialized) {
             return Result<void>::Ok();
+        }
+        if (!imgui) {
+            imgui = std::make_unique<imgui_backend::ImGuiBackend>();
         }
 
         auto uiBackend =
             InitializeEditorProductUiBackend(*imgui, engine, shaderDir, "ProjectLauncher");
         if (uiBackend.IsErr()) {
+            imgui.reset();
+            ResetUiRuntimeState();
             return Result<void>::Err(uiBackend.GetError(), std::string(uiBackend.GetMessage()));
         }
         auto uiBackendInfo = uiBackend.Unwrap();
@@ -145,6 +161,7 @@ struct ProjectLauncherRenderPath::Impl {
         auto runtime = uiRuntime.Initialize(runtimeDesc);
         if (runtime.IsErr()) {
             imgui->Shutdown();
+            ResetUiRuntimeState();
             return Result<void>::Err(runtime.GetError(), "ProjectLauncher UI runtime: " +
                                                              std::string(runtime.GetMessage()));
         }
@@ -295,15 +312,16 @@ struct ProjectLauncherRenderPath::Impl {
                 if (rowResult.clicked) {
                     auto opened = controller.OpenProjectPath(entry.projectFilePath);
                     if (opened.IsOk()) {
-                        result->selectedProject = std::move(opened).Unwrap();
+                        result->selectedProject = std::move(opened).Unwrap().project;
                         engine.applicationControl->RequestQuit();
-                    } else if (auto marked = controller.MarkMissing(
-                                   entry.projectId, std::string(opened.GetMessage()));
-                               marked.IsErr()) {
+                    } else if (auto recorded = controller.RecordRecentOpenFailure(
+                                   entry.projectId, opened.GetError(),
+                                   std::string(opened.GetMessage()));
+                               recorded.IsErr()) {
                         ImGui::PopID();
                         ImGui::End();
-                        return Result<void>::Err(marked.GetError(),
-                                                 std::string(marked.GetMessage()));
+                        return Result<void>::Err(recorded.GetError(),
+                                                 std::string(recorded.GetMessage()));
                     }
                     ImGui::PopID();
                     break;
@@ -327,7 +345,7 @@ struct ProjectLauncherRenderPath::Impl {
         if (openButton.Unwrap().clicked) {
             auto opened = controller.OpenProjectPath(std::filesystem::path{openProjectPath.data()});
             if (opened.IsOk()) {
-                result->selectedProject = std::move(opened).Unwrap();
+                result->selectedProject = std::move(opened).Unwrap().project;
                 engine.applicationControl->RequestQuit();
             }
         }
@@ -351,7 +369,7 @@ struct ProjectLauncherRenderPath::Impl {
             auto created = controller.CreateProject(createProjectName.data(),
                                                     std::filesystem::path{createParentPath.data()});
             if (created.IsOk()) {
-                result->selectedProject = std::move(created).Unwrap();
+                result->selectedProject = std::move(created).Unwrap().project;
                 engine.applicationControl->RequestQuit();
             }
         }
@@ -441,6 +459,11 @@ auto ProjectLauncherRenderPath::Tick(app::EngineContext& engine) -> Result<void>
 
 auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
     -> Result<void> {
+    if (!impl_->imguiInitialized || !impl_->imgui) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectLauncher frame graph requested before ImGui init");
+    }
+
     auto& builder = context.frameGraph.GetBuilder();
     const auto backbuffer = builder.ImportBackbuffer("swapchain");
 
@@ -500,7 +523,7 @@ void ProjectLauncherRenderPath::Shutdown(app::EngineContext& /*engine*/) {
         impl_->imgui->Shutdown();
     }
     impl_->imgui.reset();
-    impl_->imguiInitialized = false;
+    impl_->ResetUiRuntimeState();
 }
 
 auto ProjectLauncherRenderPath::HandleEvent(app::EngineContext& /*engine*/,

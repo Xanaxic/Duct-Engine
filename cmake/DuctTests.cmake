@@ -40,8 +40,10 @@ function(duct_add_gtest target_name)
     string(REPLACE ";" "\\\\;" DUCT_TEST_LABELS_ESCAPED "${DUCT_TEST_LABELS}")
     set(DUCT_TEST_PROPERTIES LABELS "${DUCT_TEST_LABELS_ESCAPED}" ${DUCT_TEST_PROPERTIES})
 
+    # PRE_TEST avoids stale *_NOT_BUILT placeholders after interrupted incremental builds.
     gtest_discover_tests(${target_name}
         TEST_PREFIX "${target_name}::"
+        DISCOVERY_MODE PRE_TEST
         PROPERTIES ${DUCT_TEST_PROPERTIES}
     )
 endfunction()

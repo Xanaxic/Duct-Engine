@@ -31,6 +31,7 @@ class EditorUiRuntime {
     auto operator=(EditorUiRuntime&&) -> EditorUiRuntime& = delete;
 
     [[nodiscard]] auto Initialize(const EditorUiRuntimeDesc& desc) -> Result<void>;
+    void Reset() noexcept;
     [[nodiscard]] auto IsInitialized() const noexcept -> bool;
     [[nodiscard]] auto ThemeStore() noexcept -> imgui_theme::EditorThemeRuntimeStore&;
     [[nodiscard]] auto ThemeStore() const noexcept -> const imgui_theme::EditorThemeRuntimeStore&;

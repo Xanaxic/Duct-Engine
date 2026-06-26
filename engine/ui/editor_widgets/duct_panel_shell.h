@@ -23,6 +23,7 @@ struct DuctPanelHeaderDesc {
     bool hasLeadingIcon = false;
     imgui_theme::EditorIconRole leadingIconRole = imgui_theme::EditorIconRole::DuctLogo;
     std::span<const DuctWidgetActionDesc> actions{};
+    // Total grouped header width, including optional icon, status badge, and actions.
     float width = 0.0F;
 };
 
@@ -31,6 +32,7 @@ struct DuctPanelHeaderResult {
     DuctWidgetActionId clickedActionId{};
 };
 
+// Draws a grouped header row and does not leave ImGui SameLine state active for the caller.
 [[nodiscard]] auto DuctPanelHeader(const ui_runtime::UiDrawContext& ui,
                                    const DuctPanelHeaderDesc& desc)
     -> Result<DuctPanelHeaderResult>;

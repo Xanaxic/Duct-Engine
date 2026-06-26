@@ -19,6 +19,8 @@ enum class DuctFeedbackKind {
 struct DuctFeedbackBannerDesc {
     DuctFeedbackKind kind = DuctFeedbackKind::Info;
     const char* message = nullptr;
+    // Optional short badge text; defaults to the severity name instead of duplicating message.
+    const char* severityLabel = nullptr;
     const DuctWidgetActionDesc* action = nullptr;
     float width = 0.0F;
 };

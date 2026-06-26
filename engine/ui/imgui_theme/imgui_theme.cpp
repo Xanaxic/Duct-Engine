@@ -330,6 +330,11 @@ auto EditorThemeRuntimeStore::Apply(const EditorThemeRuntimeTokens& tokens) -> R
     return Result<void>::Ok();
 }
 
+void EditorThemeRuntimeStore::Reset() noexcept {
+    hasValue_ = false;
+    tokens_ = EditorThemeRuntimeTokens{};
+}
+
 auto EditorThemeRuntimeStore::Current() const noexcept -> const EditorThemeRuntimeTokens* {
     return hasValue_ ? &tokens_ : nullptr;
 }

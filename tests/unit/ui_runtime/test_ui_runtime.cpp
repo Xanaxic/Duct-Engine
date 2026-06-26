@@ -249,6 +249,28 @@ TEST(EditorUiRuntime, InitializeProvidesThemeIconsAndDrawContext) {
     EXPECT_EQ(draw.Unwrap().effectTextures, &runtime.EffectTextures());
 }
 
+TEST(EditorUiRuntime, ResetAllowsExplicitReinitialization) {
+    ImGuiContextGuard guard;
+    duct::imgui_backend::ImGuiFontRegistry fonts;
+    ASSERT_TRUE(AddGraphiteFonts(fonts, guard.Get()).IsOk());
+    duct::ui_runtime::EditorUiRuntime runtime;
+    duct::ui_runtime::EditorUiRuntimeDesc desc{};
+    desc.fontResolver = &fonts;
+    desc.iconAtlas = kTestAtlas;
+    desc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
+    desc.dpiScale = 1.0F;
+
+    ASSERT_TRUE(runtime.Initialize(desc).IsOk());
+    runtime.Reset();
+    EXPECT_FALSE(runtime.IsInitialized());
+    EXPECT_TRUE(runtime.CreateDrawContext().IsErr());
+
+    auto reinitialized = runtime.Initialize(desc);
+
+    ASSERT_TRUE(reinitialized.IsOk()) << reinitialized.GetMessage();
+    EXPECT_TRUE(runtime.IsInitialized());
+}
+
 TEST(EditorUiRuntime, EffectTextureDescriptorsPopulateCatalogAndPolicyAvailability) {
     ImGuiContextGuard guard;
     duct::imgui_backend::ImGuiFontRegistry fonts;

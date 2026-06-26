@@ -7,11 +7,22 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <string>
 
 namespace duct::editor_widgets {
 
 namespace {
+
+class ImGuiGroupScope {
+  public:
+    ImGuiGroupScope() { ImGui::BeginGroup(); }
+    ~ImGuiGroupScope() { ImGui::EndGroup(); }
+
+    ImGuiGroupScope(const ImGuiGroupScope&) = delete;
+    auto operator=(const ImGuiGroupScope&) -> ImGuiGroupScope& = delete;
+};
 
 [[nodiscard]] auto StatusText(DuctPanelHeaderState state) noexcept -> const char* {
     switch (state) {
@@ -52,12 +63,58 @@ namespace {
     return Result<void>::Err(ErrorCode::InvalidData, "DuctPanelHeader state is invalid");
 }
 
+[[nodiscard]] auto BadgeWidth(const dgui::DguiContext& context, const char* label) noexcept
+    -> float {
+    return ImGui::CalcTextSize(label).x + context.style.metrics.padSm * 2.0F;
+}
+
+[[nodiscard]] auto ActionWidth(const dgui::DguiContext& context,
+                               const DuctWidgetActionDesc& action) noexcept -> float {
+    const float pad = context.style.metrics.padSm;
+    const float controlHeight = context.style.metrics.controlHeight;
+    if (action.iconOnly) {
+        return controlHeight;
+    }
+
+    const float textWidth = ImGui::CalcTextSize(action.label).x;
+    const float iconWidth = action.hasIcon ? controlHeight - pad * 2.0F : 0.0F;
+    const float contentGap = textWidth > 0.0F && iconWidth > 0.0F ? pad : 0.0F;
+    return textWidth + iconWidth + contentGap + pad * 2.0F;
+}
+
+[[nodiscard]] auto RightRailWidth(const dgui::DguiContext& context,
+                                  const DuctPanelHeaderDesc& desc) noexcept -> float {
+    const float sameLineSpacing = ImGui::GetStyle().ItemSpacing.x;
+    float width = 0.0F;
+    std::size_t itemCount = 0;
+
+    auto addItem = [&](float itemWidth) {
+        if (itemCount > 0) {
+            width += sameLineSpacing;
+        }
+        width += itemWidth;
+        ++itemCount;
+    };
+
+    if (desc.state != DuctPanelHeaderState::Normal) {
+        addItem(BadgeWidth(context, StatusText(desc.state)));
+    }
+    for (const DuctWidgetActionDesc& action : desc.actions) {
+        addItem(ActionWidth(context, action));
+    }
+
+    return itemCount > 0 ? width + sameLineSpacing : 0.0F;
+}
+
 [[nodiscard]] auto DrawActions(const ui_runtime::UiDrawContext& ui,
-                               std::span<const DuctWidgetActionDesc> actions, const char* owner)
-    -> Result<DuctWidgetActionId> {
+                               std::span<const DuctWidgetActionDesc> actions, const char* owner,
+                               bool hasPreviousItem) -> Result<DuctWidgetActionId> {
     DuctWidgetActionId clicked{};
+    bool needsSameLine = hasPreviousItem;
     for (const DuctWidgetActionDesc& action : actions) {
-        ImGui::SameLine();
+        if (needsSameLine) {
+            ImGui::SameLine();
+        }
         auto actionResult = detail::DrawActionButton(ui, action, owner);
         if (actionResult.IsErr()) {
             return Result<DuctWidgetActionId>::Err(actionResult.GetError(),
@@ -66,6 +123,7 @@ namespace {
         if (actionResult.Unwrap()) {
             clicked = action.actionId;
         }
+        needsSameLine = true;
     }
     return Result<DuctWidgetActionId>::Ok(clicked);
 }
@@ -127,39 +185,47 @@ auto DuctPanelHeader(const ui_runtime::UiDrawContext& ui, const DuctPanelHeaderD
         return Result<DuctPanelHeaderResult>::Err(context.GetError(),
                                                   std::string(context.GetMessage()));
     }
+    const dgui::DguiContext& dguiContext = context.Unwrap();
+    const float baseWidth =
+        desc.width > 0.0F ? desc.width : std::max(1.0F, ImGui::GetContentRegionAvail().x);
+    const float leadingWidth =
+        desc.hasLeadingIcon ? dguiContext.style.metrics.rowHeight + ImGui::GetStyle().ItemSpacing.x
+                            : 0.0F;
+    const float rowWidth =
+        std::max(1.0F, baseWidth - leadingWidth - RightRailWidth(dguiContext, desc));
 
+    const ImGuiGroupScope group;
     if (desc.hasLeadingIcon) {
-        auto icon = DrawLeadingIcon(context.Unwrap(), desc.leadingIconRole, "DuctPanelHeader");
+        auto icon = DrawLeadingIcon(dguiContext, desc.leadingIconRole, "DuctPanelHeader");
         if (icon.IsErr()) {
             return Result<DuctPanelHeaderResult>::Err(icon.GetError(),
                                                       std::string(icon.GetMessage()));
         }
     }
     auto row =
-        dgui::DenseRow(context.Unwrap(), dgui::DguiDenseRowDesc{
-                                             .label = desc.title,
-                                             .detail = desc.subtitle,
-                                             .status = StatusText(desc.state),
-                                             .selected = desc.state == DuctPanelHeaderState::Active,
-                                             .width = desc.width,
-                                         });
+        dgui::DenseRow(dguiContext, dgui::DguiDenseRowDesc{
+                                        .label = desc.title,
+                                        .detail = desc.subtitle,
+                                        .selected = desc.state == DuctPanelHeaderState::Active,
+                                        .width = rowWidth,
+                                    });
     if (row.IsErr()) {
         return Result<DuctPanelHeaderResult>::Err(row.GetError(), std::string(row.GetMessage()));
     }
 
     if (desc.state != DuctPanelHeaderState::Normal) {
         ImGui::SameLine();
-        auto badge = dgui::StatusBadge(context.Unwrap(), dgui::DguiStatusBadgeDesc{
-                                                             .label = StatusText(desc.state),
-                                                             .kind = StatusKind(desc.state),
-                                                         });
+        auto badge = dgui::StatusBadge(dguiContext, dgui::DguiStatusBadgeDesc{
+                                                        .label = StatusText(desc.state),
+                                                        .kind = StatusKind(desc.state),
+                                                    });
         if (badge.IsErr()) {
             return Result<DuctPanelHeaderResult>::Err(badge.GetError(),
                                                       std::string(badge.GetMessage()));
         }
     }
 
-    auto actions = DrawActions(ui, desc.actions, "DuctPanelHeader");
+    auto actions = DrawActions(ui, desc.actions, "DuctPanelHeader", true);
     if (actions.IsErr()) {
         return Result<DuctPanelHeaderResult>::Err(actions.GetError(),
                                                   std::string(actions.GetMessage()));

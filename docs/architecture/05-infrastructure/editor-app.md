@@ -81,13 +81,28 @@ Product DGUI texture budget、noise/shadow effect atlases 和 `EditorUiRuntime`�
 Launcher create/open 成功后先得到已验证/已创建的
 `config::Project`，再通过 `Application` 的窄 `IApplicationControl::RequestQuit()` 生命周期边界退出
 launcher app，由 `RunEditorBootstrap` 重新进入既有 workspace launch path；不创建半初始化
-`EditorHost`。
+`EditorHost`。recent index 写入是 Project Launcher 的可恢复入口缓存更新，不是 workspace 启动前置
+条件：项目 load/create 已经成功但 index 写入失败时，launcher 返回可启动的 project + warning；UI 可以
+进入 workspace，同时把 warning 作为诊断显示。若启动时 `ProjectIndex` 格式损坏，controller 保持
+`IndexError`，后续 Open/Create 不会静默覆盖损坏 index 文件，直到用户走显式 repair/reset 流程
+（repair/reset UI 尚未实现）。
 空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入。
 dev-empty workspace 是 0 个 scene 实体、无保存目标、Save 菜单不可用；若直接调用 Save 仍显式返回错误。
 编辑器相机不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。
 Project Launcher 是真实产品入口，不是 UI Lab demo。它消费 `duct_editor_project` 的
 `ProjectIndex`、atomic IO 和 project template service，recent rows 以稳定 `ProjectId` 为身份；
+所有 recent row mutation 先写 draft index，atomic save 成功后才提交到 controller 内存状态。
+recent row 打开失败按 `LoadProject` 错误分类：`FileNotFound` 标记 Missing，
+`FileCorrupted` / `InvalidData` 标记 Corrupt，权限/IO 等其它错误只显示诊断，不改变 row state。
 损坏 index 显示为 `IndexError`，不 silent fallback 为空列表。第一切片仅支持已验证的文本路径字段和
 recent-project rows；没有 native file/folder dialog，也没有 fake Browse 按钮。文本输入控件暂为
 产品面内的最小 ImGui `InputText` 包装，直到 certified text input widget 毕业。无 Open/SaveAs、
 多场景 tab。
+`ProjectLauncherRenderPath::Shutdown` tear down ImGui backend 后会清理 font dpi、frame time、
+icon/effect texture descriptors、texture policy 和 `EditorUiRuntime`，下一次初始化会重新创建 backend；
+当前窗口 DPI 在 backend 初始化后变化仍显式返回 Err，要求重启/重建路径而不是 silent rescale。
+
+Workspace `EditorRenderPath` 与 `ProjectLauncherRenderPath` 目前共享产品 UI asset/backend 初始化 helper，
+但仍各自维护 frame delta、DPI 检测、Begin/Render frame 和 swapchain frame-graph pass。若后续新增
+Content Browser / Settings 等第三个 standalone editor 产品入口，必须先抽 app-side UI render path
+生命周期 helper，避免复制第三套 frame loop glue。

@@ -259,6 +259,23 @@ TEST(CertifiedProductWidgets, FeedbackBannerAndToastStackDrawInLiveContext) {
     EXPECT_TRUE(toastStack.IsOk()) << toastStack.GetMessage();
 }
 
+TEST(CertifiedProductWidgets, FeedbackBannerAcceptsSeparateSeverityLabel) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    auto banner = duct::editor_widgets::DuctFeedbackBanner(
+        fixture.ui, duct::editor_widgets::DuctFeedbackBannerDesc{
+                        .kind = duct::editor_widgets::DuctFeedbackKind::Error,
+                        .message = "Recent projects index could not be saved",
+                        .severityLabel = "Index",
+                        .width = 260.0F,
+                    });
+
+    EndWindow();
+    ASSERT_TRUE(banner.IsOk()) << banner.GetMessage();
+}
+
 TEST(CertifiedProductWidgets, LongLabelsDrawWithoutProductLocalTruncation) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;
@@ -293,6 +310,33 @@ TEST(CertifiedProductWidgets, LongLabelsDrawWithoutProductLocalTruncation) {
     EXPECT_TRUE(header.IsOk()) << header.GetMessage();
 }
 
+TEST(CertifiedProductWidgets, PanelHeaderReservesRailAndDoesNotLeakSameLine) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    const duct::editor_widgets::DuctWidgetActionDesc actions[]{kPrimaryAction};
+    constexpr float kHeaderWidth = 220.0F;
+    const ImVec2 headerStart = ImGui::GetCursorScreenPos();
+    auto header = duct::editor_widgets::DuctPanelHeader(
+        fixture.ui, duct::editor_widgets::DuctPanelHeaderDesc{
+                        .title = "Viewport With Diagnostics",
+                        .subtitle = "Scene camera active",
+                        .state = duct::editor_widgets::DuctPanelHeaderState::Dirty,
+                        .actions = actions,
+                        .width = kHeaderWidth,
+                    });
+    const float headerWidth = ImGui::GetItemRectMax().x - headerStart.x;
+
+    ImGui::Button("Sentinel", ImVec2{60.0F, 20.0F});
+    const float sentinelLocalX = ImGui::GetItemRectMin().x - ImGui::GetWindowPos().x;
+
+    EndWindow();
+    ASSERT_TRUE(header.IsOk()) << header.GetMessage();
+    EXPECT_LE(headerWidth, kHeaderWidth + 1.0F);
+    EXPECT_LT(sentinelLocalX, 24.0F);
+}
+
 TEST(CertifiedProductWidgets, ViewportOverlayValidatesStatsAndActions) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;
@@ -316,6 +360,28 @@ TEST(CertifiedProductWidgets, ViewportOverlayValidatesStatsAndActions) {
     EndWindow();
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_FALSE(duct::editor_widgets::IsValid(result.Unwrap().clickedActionId));
+}
+
+TEST(CertifiedProductWidgets, ViewportOverlayDoesNotLeakTrailingSameLine) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    const duct::editor_widgets::DuctViewportOverlayBadgeDesc badges[]{{.label = "Perspective"}};
+    const duct::editor_widgets::DuctWidgetActionDesc actions[]{kDisabledAction};
+
+    auto result = duct::editor_widgets::DuctViewportOverlay(
+        fixture.ui, duct::editor_widgets::DuctViewportOverlayDesc{
+                        .badges = badges,
+                        .actions = actions,
+                        .width = 120.0F,
+                    });
+    ImGui::Button("Sentinel", ImVec2{60.0F, 20.0F});
+    const float sentinelLocalX = ImGui::GetItemRectMin().x - ImGui::GetWindowPos().x;
+
+    EndWindow();
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_LT(sentinelLocalX, 24.0F);
 }
 
 TEST(CertifiedProductWidgets, ShellBarDrawsCertifiedContainerAndReturnsContentRect) {

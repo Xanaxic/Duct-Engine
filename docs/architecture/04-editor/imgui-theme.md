@@ -59,7 +59,7 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
   无 live context 返回 `Err`。只写 `ImGuiStyle`，不碰 store。
 - `EditorThemeRuntimeStore`：运行时 token 的 owner store，`Apply` / `Current` 显式管理。
   E7 起由 `duct_ui_runtime` 的 `EditorUiRuntime` 持有；grid / gizmo / lab 通过 borrowed
-  指针读取。
+  指针读取。`Reset` 清空 store，让拥有者在 backend/context teardown 后重新初始化 runtime tokens。
 - Public runtime 访问只暴露 `TryColor` / `TrySpacing` store accessor；空 store 或越界 role 返回
   `Err`，调用方不得静默 fallback。内部样式应用路径只在已验证的 role 上读取 token 表，不向
   public API 暴露会返回零值的 fallback accessor。
@@ -81,3 +81,5 @@ token 表 + 含 `ImFont*` 绑定的运行时 token 表两层分离结构。提�
 - **store 与 ImGuiStyle 写入分离**：`ApplyThemeToImGuiStyle` 只写 `ImGuiStyle`，
   `store.Apply` 只写 store。两步分离让 `duct_ui_runtime` 控制顺序（必须先 build font atlas
   使 resolver 可用，再 resolve，再 apply style + store）。
+- **store reset 不触碰 ImGuiStyle**：`EditorThemeRuntimeStore::Reset` 只清 owned runtime tokens；
+  ImGui context/style 生命周期仍归调用方/backend owner。

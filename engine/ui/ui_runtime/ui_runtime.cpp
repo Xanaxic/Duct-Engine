@@ -109,6 +109,14 @@ auto EditorUiRuntime::Initialize(const EditorUiRuntimeDesc& desc) -> Result<void
     return Result<void>::Ok();
 }
 
+void EditorUiRuntime::Reset() noexcept {
+    initialized_ = false;
+    themeStore_.Reset();
+    iconRegistry_ = UiIconRegistry{};
+    texturePolicy_ = UiTexturePolicy{};
+    effectTextures_ = UiEffectTextureCatalog{};
+}
+
 auto EditorUiRuntime::IsInitialized() const noexcept -> bool {
     return initialized_;
 }

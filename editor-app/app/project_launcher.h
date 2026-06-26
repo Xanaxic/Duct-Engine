@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/config/project_config.h"
+#include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/tools/editor_project/project_index.h"
 
@@ -25,6 +26,11 @@ struct ProjectLauncherResult {
     std::optional<config::Project> selectedProject;
 };
 
+struct ProjectLauncherActionResult {
+    config::Project project;
+    std::string indexWarning;
+};
+
 class ProjectLauncherController {
   public:
     [[nodiscard]] auto Initialize(ProjectLauncherDesc desc) -> Result<void>;
@@ -35,10 +41,12 @@ class ProjectLauncherController {
     [[nodiscard]] auto IndexPath() const noexcept -> const std::filesystem::path&;
 
     [[nodiscard]] auto OpenProjectPath(const std::filesystem::path& projectPath)
-        -> Result<config::Project>;
+        -> Result<ProjectLauncherActionResult>;
     [[nodiscard]] auto CreateProject(std::string projectName,
                                      const std::filesystem::path& targetParentDir)
-        -> Result<config::Project>;
+        -> Result<ProjectLauncherActionResult>;
+    [[nodiscard]] auto RecordRecentOpenFailure(core::ProjectId projectId, ErrorCode error,
+                                               std::string diagnostic) -> Result<void>;
     [[nodiscard]] auto ToggleFavorite(core::ProjectId projectId) -> Result<void>;
     [[nodiscard]] auto RemoveRecent(core::ProjectId projectId) -> Result<void>;
     [[nodiscard]] auto MarkMissing(core::ProjectId projectId, std::string diagnostic)
@@ -46,7 +54,12 @@ class ProjectLauncherController {
 
   private:
     [[nodiscard]] auto UpsertAndSave(const config::Project& project) -> Result<void>;
-    [[nodiscard]] auto SaveIndex() -> Result<void>;
+    [[nodiscard]] auto SetRecentStateAndSave(core::ProjectId projectId,
+                                             editor_project::EditorProjectIndexEntryState state,
+                                             std::string diagnostic, bool keepDiagnosticVisible)
+        -> Result<void>;
+    [[nodiscard]] auto CommitIndex(editor_project::EditorProjectIndex nextIndex) -> Result<void>;
+    [[nodiscard]] auto EnsureIndexWritable() const -> Result<void>;
 
     ProjectLauncherIndexState state_ = ProjectLauncherIndexState::ReadyEmpty;
     std::filesystem::path indexPath_;

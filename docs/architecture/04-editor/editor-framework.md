@@ -55,7 +55,10 @@ panel/menu/command registry，以及后续编辑器事件总线。
   `EditorHost` 注入的 active tool name 派生，
   shell 在产品边界把工具名映射为 toolbar item id；widget 层不定义产品工具枚举。点击后通过
   `EditorCommandRegistry` 执行既有 tool command，不在 shell 内保存第二套 tool state。shell
-  自身只创建稳定 dockspace (`duct.editor.main_dockspace`)、应用 built-in layout，并让
+  当前的工具名→toolbar item id 映射只覆盖 v0 固定 tool set；后续白标 editor、动态工具包或插件工具
+  进入产品面前，必须由 `EditorToolManager` / command registry 暴露稳定 toolbar model，不能继续在
+  shell 内堆 product-specific 映射表。shell 自身只创建稳定 dockspace
+  (`duct.editor.main_dockspace`)、应用 built-in layout，并让
   `EditorPanelRegistry::DrawAll()` 成为 panel 主路径。缺 ui draw context、theme、command/menu
   服务均返回显式 `Err`，不使用本地颜色/spacing fallback。
   Panel header chrome 与 viewport overlay stats/action strip 仍只在当前合约允许的 widget/lab 层验证；

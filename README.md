@@ -61,8 +61,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     相关 primitive；button/status/shell chrome 当前内部组合 DGUI primitives，editor product
     chrome 已接回 caption/menu/toolbar/status。
   - Project Launcher v0 是真实产品入口：无参数 `duct_editor` 打开 Launcher，invalid `--project`
-    打开 Launcher 并显示错误；recent rows 以稳定 `ProjectId` 为身份，Create/Open 成功后更新
-    recent index 并进入现有 workspace path。
+    打开 Launcher 并显示错误；recent rows 以稳定 `ProjectId` 为身份，Create/Open 成功后尝试更新
+    recent index 并进入现有 workspace path。若 recent index 损坏或写入失败，Launcher 显示诊断但
+    不覆盖损坏 index，也不阻断已验证/已创建项目进入 workspace。
   - `EditorCommandStack`、SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
     已接入 document-scoped transaction。
 - ✅ Project manifest seam
@@ -93,9 +94,9 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - ⚪ 物理（Jolt Physics 集成）、音频、Lua 脚本、runtime UI、save system。
 - ⚪ Content Browser、Console、Profiler、Graph、Sequencer、Play Mode。
 - ⚪ Open/SaveAs/file picker、多场景 tab、mouse picking / box selection、keymap IO。
-- 🟡 Project Launcher 后续缺口：recent project rows、文本路径 Open、文本目录 Create 和 recent index atomic IO
-  已接入；
-  native file/folder dialog、完整 project manager、运行时切换项目、per-project registry 隔离仍未实现。
+- 🟡 Project Launcher 后续缺口：recent project rows、文本路径 Open、文本目录 Create、recent index
+  atomic IO 和损坏 index 保护已接入；native file/folder dialog、显式 index repair/reset UI、完整
+  project manager、运行时切换项目、per-project registry 隔离仍未实现。
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
 - ⚪ Skybox / IBL 后续硬化：当前已接可见 skybox pass、environment bind group set=2、BRDF LUT、
@@ -159,7 +160,11 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
-- Project manifest 是最小 v0 seam：Project Launcher v0 已支持最近项目、文本路径 Open 和文本目录 Create；暂无 native file/folder dialog、完整 project manager、运行时切换项目或 per-project registry 隔离。
+- Project manifest 是最小 v0 seam：Project Launcher v0 已支持最近项目、文本路径 Open、文本目录
+  Create 和 recent index 损坏保护；暂无 native file/folder dialog、显式 index repair/reset UI、完整
+  project manager、运行时切换项目或 per-project registry 隔离。
+- Editor workspace / Project Launcher 目前在 ImGui font atlas 初始化后检测到 DPI scale 变化会显式返回
+  错误；尚未实现运行时 font atlas / UI backend 重建或 restart-required 产品状态。
 - Editor Save 目前只覆盖 project mode 的默认场景路径；无 project 时硬错误，尚无 SaveAs/file picker。
 - DGUI 当前仍是 foundation；Project Launcher 已作为首个产品流程接入，Content Browser、Console、Settings
   尚未接入。Cinematic blur 目前只有 request/budget gate，没有真实 offscreen blur pass。
@@ -292,7 +297,8 @@ docs/          架构与实施文档
 1. Editor UI 产品化：按 [docs/plans/editor-ui-lab-roadmap-plan.md](docs/plans/editor-ui-lab-roadmap-plan.md)
    继续在 UI Lab 认证 Panel Shell、Inspector Controls、Viewport Chrome、Asset Browser、
    Dialog/Feedback primitives；Project Launcher 已作为首个 DGUI 产品入口接回，后续继续硬化
-   native file/folder dialog、完整 project manager、Content Browser / Console / Profiler 产品路径。
+   native file/folder dialog、显式 recent index repair/reset UI、完整 project manager、
+   Content Browser / Console / Profiler 产品路径。
 2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
    environment import/cook UI、更完整的 image-diff/post-process golden 和资源/descriptor scaling；
    GPU texture readback/golden 基础已经落地；`rendering_lab` 先承载 clear/PBR/grid 实验，

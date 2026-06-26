@@ -50,6 +50,16 @@ struct ParsedEntry {
     return Result<void>::Err(ErrorCode::InvalidData, "ProjectIndex: " + std::move(message));
 }
 
+[[nodiscard]] auto ValidateEntryState(EditorProjectIndexEntryState state) -> Result<void> {
+    switch (state) {
+    case EditorProjectIndexEntryState::Valid:
+    case EditorProjectIndexEntryState::Missing:
+    case EditorProjectIndexEntryState::Corrupt:
+        return Result<void>::Ok();
+    }
+    return MutateError("entry state is invalid");
+}
+
 [[nodiscard]] auto Quote(std::string_view value) -> std::string {
     std::string out = "\"";
     for (char c : value) {
@@ -178,6 +188,10 @@ struct ParsedEntry {
     }
     if (entry.projectRootPath.empty()) {
         return MutateError(prefix + "has empty project root path");
+    }
+    auto state = ValidateEntryState(entry.state);
+    if (state.IsErr()) {
+        return Result<void>::Err(state.GetError(), prefix + std::string(state.GetMessage()));
     }
     return Result<void>::Ok();
 }
@@ -513,10 +527,15 @@ auto RemoveProjectIndexEntry(EditorProjectIndex& index, core::ProjectId projectI
     return Result<void>::Ok();
 }
 
-auto MarkProjectIndexEntryMissing(EditorProjectIndex& index, core::ProjectId projectId,
-                                  std::string diagnostic) -> Result<void> {
+auto SetProjectIndexEntryState(EditorProjectIndex& index, core::ProjectId projectId,
+                               EditorProjectIndexEntryState state, std::string diagnostic)
+    -> Result<void> {
     if (projectId.IsNull()) {
-        return MutateError("mark missing requires a non-null ProjectId");
+        return MutateError("set entry state requires a non-null ProjectId");
+    }
+    auto validState = ValidateEntryState(state);
+    if (validState.IsErr()) {
+        return validState;
     }
 
     auto entry = FindEntry(index, projectId);
@@ -525,9 +544,15 @@ auto MarkProjectIndexEntryMissing(EditorProjectIndex& index, core::ProjectId pro
                                  "ProjectIndex: ProjectId not found in index");
     }
 
-    entry->state = EditorProjectIndexEntryState::Missing;
+    entry->state = state;
     entry->diagnostic = std::move(diagnostic);
     return Result<void>::Ok();
+}
+
+auto MarkProjectIndexEntryMissing(EditorProjectIndex& index, core::ProjectId projectId,
+                                  std::string diagnostic) -> Result<void> {
+    return SetProjectIndexEntryState(index, projectId, EditorProjectIndexEntryState::Missing,
+                                     std::move(diagnostic));
 }
 
 } // namespace duct::editor_project

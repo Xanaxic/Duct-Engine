@@ -45,6 +45,9 @@ struct EditorProjectIndex {
     -> Result<void>;
 [[nodiscard]] auto RemoveProjectIndexEntry(EditorProjectIndex& index, core::ProjectId projectId)
     -> Result<void>;
+[[nodiscard]] auto SetProjectIndexEntryState(EditorProjectIndex& index, core::ProjectId projectId,
+                                             EditorProjectIndexEntryState state,
+                                             std::string diagnostic) -> Result<void>;
 [[nodiscard]] auto MarkProjectIndexEntryMissing(EditorProjectIndex& index,
                                                 core::ProjectId projectId, std::string diagnostic)
     -> Result<void>;

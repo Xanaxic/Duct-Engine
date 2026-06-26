@@ -17,6 +17,7 @@ using duct::editor_project::LoadProjectIndex;
 using duct::editor_project::MarkProjectIndexEntryMissing;
 using duct::editor_project::RemoveProjectIndexEntry;
 using duct::editor_project::SaveProjectIndexAtomic;
+using duct::editor_project::SetProjectIndexEntryState;
 using duct::editor_project::UpsertProjectIndexEntry;
 
 [[nodiscard]] auto ProjectIdA() -> ProjectId {
@@ -186,6 +187,26 @@ TEST(EditorProjectIndex, MarkMissingKeepsStableIdentityAndPathFields) {
     EXPECT_EQ(entry.projectFilePath, std::filesystem::weakly_canonical(projectPath));
     EXPECT_EQ(entry.state, EditorProjectIndexEntryState::Missing);
     EXPECT_EQ(entry.diagnostic, "Project file was not found");
+}
+
+TEST(EditorProjectIndex, SetEntryStateSupportsCorruptWithoutChangingIdentity) {
+    auto temp = duct::tests::TempDir::Create("editor_project_index_corrupt_state").Unwrap();
+    const auto projectPath = temp.Path() / "Project" / "Sandbox.ductproj";
+    WriteFile(projectPath, "project");
+
+    EditorProjectIndex index;
+    ASSERT_TRUE(UpsertProjectIndexEntry(index, MakeEntry(projectPath)).IsOk());
+
+    auto mark = SetProjectIndexEntryState(
+        index, ProjectIdA(), EditorProjectIndexEntryState::Corrupt, "Project manifest is corrupt");
+    ASSERT_TRUE(mark.IsOk()) << mark.GetMessage();
+
+    ASSERT_EQ(index.entries.size(), 1u);
+    const auto& entry = index.entries.front();
+    EXPECT_EQ(entry.projectId, ProjectIdA());
+    EXPECT_EQ(entry.projectFilePath, std::filesystem::weakly_canonical(projectPath));
+    EXPECT_EQ(entry.state, EditorProjectIndexEntryState::Corrupt);
+    EXPECT_EQ(entry.diagnostic, "Project manifest is corrupt");
 }
 
 TEST(EditorProjectIndex, UpsertAcceptsDistinctStableProjectIdsForSamePath) {
