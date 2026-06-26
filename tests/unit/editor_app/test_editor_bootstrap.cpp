@@ -23,14 +23,16 @@ auto CreateValidProject(duct::tests::TempDir& temp) -> std::filesystem::path {
 
 } // namespace
 
-TEST(EditorBootstrap, NoProjectReturnsExplicitUiLabGate) {
+TEST(EditorBootstrap, NoProjectOpensProjectLauncher) {
     const duct::editor::EditorBootstrapDesc desc{};
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(result.GetMessage().find("UI Lab"), std::string_view::npos);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& plan = result.Unwrap();
+    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectLauncher);
+    EXPECT_FALSE(plan.project.has_value());
+    EXPECT_TRUE(plan.launcherInitialError.empty());
 }
 
 TEST(EditorBootstrap, DevEmptyWorkspaceIsExplicit) {
@@ -62,7 +64,7 @@ TEST(EditorBootstrap, ValidProjectLaunchesWorkspace) {
     EXPECT_EQ(plan.project->projectPath, std::filesystem::weakly_canonical(projectPath));
 }
 
-TEST(EditorBootstrap, InvalidProjectReturnsExplicitError) {
+TEST(EditorBootstrap, InvalidProjectOpensLauncherWithVisibleError) {
     auto temp = duct::tests::TempDir::Create("editor_bootstrap_invalid_project").Unwrap();
     const auto missingPath = temp.Subpath("missing.ductproj");
 
@@ -72,9 +74,11 @@ TEST(EditorBootstrap, InvalidProjectReturnsExplicitError) {
 
     auto result = duct::editor::ResolveEditorBootstrap(desc);
 
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_NE(result.GetMessage().find("Project load failed"), std::string_view::npos);
-    EXPECT_NE(result.GetMessage().find("UI Lab"), std::string_view::npos);
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    const auto& plan = result.Unwrap();
+    EXPECT_EQ(plan.mode, duct::editor::EditorBootstrapMode::ProjectLauncher);
+    EXPECT_FALSE(plan.project.has_value());
+    EXPECT_NE(plan.launcherInitialError.find("Project load failed"), std::string_view::npos);
 }
 
 TEST(EditorBootstrap, ProjectAndDevEmptyWorkspaceAreMutuallyExclusive) {

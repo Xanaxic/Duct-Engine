@@ -37,6 +37,10 @@ struct EditorDefaultSceneLoadPath {
 ///   <UserConfig>/Duct/Editor/layout.ini
 [[nodiscard]] auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path>;
 
+/// Resolve the global-user recent projects index path:
+///   <UserConfig>/Duct/Editor/recent_projects.toml
+[[nodiscard]] auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path>;
+
 /// Resolve the machine-local project editor config directory:
 ///   <UserConfig>/Duct/Editor/projects/<ProjectId>/
 [[nodiscard]] auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId)

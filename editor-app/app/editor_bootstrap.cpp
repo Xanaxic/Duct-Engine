@@ -1,6 +1,7 @@
 #include "editor_bootstrap.h"
 
 #include "editor_app.h"
+#include "editor_project_paths.h"
 
 #include "engine/core/error/error_code.h"
 
@@ -30,18 +31,17 @@ auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<EditorBoo
     }
 
     if (!HasProjectPath(desc)) {
-        return Result<EditorBootstrapPlan>::Err(
-            ErrorCode::InvalidData,
-            "Project entry UI surface is removed pending UI Lab certification; launch "
-            "with --project <path> or --dev-empty-workspace");
+        EditorBootstrapPlan plan;
+        plan.mode = EditorBootstrapMode::ProjectLauncher;
+        return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 
     auto project = config::LoadProject(desc.projectPath);
     if (project.IsErr()) {
-        return Result<EditorBootstrapPlan>::Err(
-            project.GetError(), "Project load failed and project entry UI is removed pending UI "
-                                "Lab certification: " +
-                                    std::string(project.GetMessage()));
+        EditorBootstrapPlan plan;
+        plan.mode = EditorBootstrapMode::ProjectLauncher;
+        plan.launcherInitialError = "Project load failed: " + std::string(project.GetMessage());
+        return Result<EditorBootstrapPlan>::Ok(std::move(plan));
     }
 
     EditorBootstrapPlan plan;
@@ -58,6 +58,37 @@ auto RunEditorBootstrap(const EditorBootstrapDesc& desc) -> Result<void> {
 
     auto plan = std::move(planResult).Unwrap();
     switch (plan.mode) {
+    case EditorBootstrapMode::ProjectLauncher: {
+        std::filesystem::path indexPath;
+        if (desc.projectIndexPath != nullptr) {
+            indexPath = desc.projectIndexPath;
+        } else {
+            auto resolved = ResolveEditorRecentProjectsPath();
+            if (resolved.IsErr()) {
+                return Result<void>::Err(resolved.GetError(),
+                                         "Project Launcher recent projects path: " +
+                                             std::string(resolved.GetMessage()));
+            }
+            indexPath = std::move(resolved).Unwrap();
+        }
+        auto launcher = RunProjectLauncher(EditorProjectLauncherLaunchDesc{
+            .indexPath = std::move(indexPath),
+            .initialError = std::move(plan.launcherInitialError),
+            .engineResourceRoot = desc.engineResourceRoot,
+        });
+        if (launcher.IsErr()) {
+            return Result<void>::Err(launcher.GetError(), std::string(launcher.GetMessage()));
+        }
+        auto launcherResult = std::move(launcher).Unwrap();
+        if (!launcherResult.selectedProjectPath.has_value()) {
+            return Result<void>::Ok();
+        }
+        const auto projectPathText = launcherResult.selectedProjectPath->string();
+        return RunEditor(EditorLaunchDesc{
+            .projectPath = projectPathText.c_str(),
+            .engineResourceRoot = desc.engineResourceRoot,
+        });
+    }
     case EditorBootstrapMode::Workspace: {
         if (!plan.project.has_value()) {
             return Result<void>::Err(ErrorCode::InvalidData,

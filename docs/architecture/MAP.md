@@ -300,6 +300,9 @@ flowchart TB
   m_editor_app --> m_editor
   m_editor_app --> m_editor_framework
   m_editor_app --> m_editor_tools
+  m_editor_app --> m_editor_project
+  m_editor_app --> m_editor_widgets
+  m_editor_app --> m_dgui
   m_editor_app --> m_imgui_backend
   m_editor_app --> m_imgui_theme
   m_editor_app --> m_ui_runtime
@@ -524,7 +527,7 @@ flowchart TB
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor, editor-framework, editor-tools, imgui-backend, imgui-theme, ui-runtime |
+| editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |

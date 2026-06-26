@@ -6,7 +6,7 @@ status: v0
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, application, editor, editor-framework, editor-tools, imgui-backend, imgui-theme, ui-runtime]
+depends_on: [core, application, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -32,7 +32,8 @@ standards:
 
 ## E0 状态
 
-`duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath`。当前 editor render path
+`duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath` 或
+`ProjectLauncherRenderPath`。workspace editor render path
 只保留 RenderPath 边界：ScenePreviewRenderPath(ViewportTexture + ExternalSceneCameraView)、ImGui backend、
 viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务已收进
 `EditorHost`：`EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
@@ -71,13 +72,22 @@ durability 合同；那需要后续补平台级 file/directory sync 策略。保
 经 app 侧 shortcut policy 接入；`EditorRenderPath` 在 host frame 前开启 ImGui frame，并把当前
 ImGui capture state 注入 `EditorHost`，因此 ImGui keyboard capture 时消费不执行，repeat keydown
 消费但不重复 undo/redo。
-启动入口由 `EditorBootstrap` 决策：`--project <path>` 校验成功后进入 workspace；无参数启动、
-或 `--project <path>` 校验失败时返回显式错误，不再进入未认证项目入口产品面。
+启动入口由 `EditorBootstrap` 决策：`--project <path>` 校验成功后进入 workspace；无参数启动进入
+Project Launcher；`--project <path>` 校验失败时进入 Project Launcher 并显示阻塞错误。Launcher
+使用与 workspace 相同的产品 UI runtime/backend 路径：`BuildDuctGraphiteFontAssets`、raster icon atlas、
+Product DGUI texture budget、noise/shadow effect atlases 和 `EditorUiRuntime`，不使用
+`BuiltInImGuiFontResolver` fallback。workspace 与 launcher 都通过 app 私有
+`InitializeEditorProductUiBackend()` helper 初始化 backend/font/icon/effect 资产，避免两条产品路径漂移。
+Launcher create/open 成功后先得到已验证/已创建的
+`config::Project`，再通过 `Application` 的窄 `IApplicationControl::RequestQuit()` 生命周期边界退出
+launcher app，由 `RunEditorBootstrap` 重新进入既有 workspace launch path；不创建半初始化
+`EditorHost`。
 空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入。
 dev-empty workspace 是 0 个 scene 实体、无保存目标、Save 菜单不可用；若直接调用 Save 仍显式返回错误。
 编辑器相机不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。
-项目入口的可见产品面骨架已移除。保留的是 `duct_editor_project` 中的 ProjectIndex
-数据模型、atomic IO 和 project template service；Create/Open/Import/Scan/Remove/Reveal 等
-项目入口 actions 必须在后续 UI Lab 中完成字体、icon、logo、theme、button/list/layout
-视觉认证后再接回产品面。项目入口重建前不得在 `editor-app` 内直接堆 Dear ImGui immediate UI。
-无 file picker、Open/SaveAs、多场景 tab。
+Project Launcher 是真实产品入口，不是 UI Lab demo。它消费 `duct_editor_project` 的
+`ProjectIndex`、atomic IO 和 project template service，recent rows 以稳定 `ProjectId` 为身份；
+损坏 index 显示为 `IndexError`，不 silent fallback 为空列表。第一切片仅支持已验证的文本路径字段和
+recent-project rows；没有 native file/folder dialog，也没有 fake Browse 按钮。文本输入控件暂为
+产品面内的最小 ImGui `InputText` 包装，直到 certified text input widget 毕业。无 Open/SaveAs、
+多场景 tab。

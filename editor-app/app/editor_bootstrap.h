@@ -10,6 +10,7 @@
 namespace duct::editor {
 
 enum class EditorBootstrapMode : std::uint8_t {
+    ProjectLauncher,
     Workspace,
     DevEmptyWorkspace,
 };
@@ -17,12 +18,14 @@ enum class EditorBootstrapMode : std::uint8_t {
 struct EditorBootstrapDesc {
     const char* projectPath = nullptr;
     const char* engineResourceRoot = nullptr;
+    const char* projectIndexPath = nullptr;
     bool devEmptyWorkspace = false;
 };
 
 struct EditorBootstrapPlan {
-    EditorBootstrapMode mode = EditorBootstrapMode::DevEmptyWorkspace;
+    EditorBootstrapMode mode = EditorBootstrapMode::ProjectLauncher;
     std::optional<config::Project> project;
+    std::string launcherInitialError;
 };
 
 [[nodiscard]] auto ResolveEditorBootstrap(const EditorBootstrapDesc& desc)

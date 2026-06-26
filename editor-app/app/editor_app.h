@@ -18,6 +18,10 @@
 
 #include "engine/core/error/result.h"
 
+#include <filesystem>
+#include <optional>
+#include <string>
+
 namespace duct::editor {
 
 struct EditorLaunchDesc {
@@ -25,9 +29,22 @@ struct EditorLaunchDesc {
     const char* engineResourceRoot = nullptr;
 };
 
+struct EditorProjectLauncherLaunchDesc {
+    std::filesystem::path indexPath;
+    std::string initialError;
+    const char* engineResourceRoot = nullptr;
+};
+
+struct EditorProjectLauncherLaunchResult {
+    std::optional<std::filesystem::path> selectedProjectPath;
+};
+
 /// Build and run the editor application: injects EditorRenderPath via
 /// ApplicationDesc::renderPathFactory and runs the app loop.
 /// Returns the application's run result.
 [[nodiscard]] auto RunEditor(const EditorLaunchDesc& launchDesc = {}) -> duct::Result<void>;
+
+[[nodiscard]] auto RunProjectLauncher(const EditorProjectLauncherLaunchDesc& launchDesc)
+    -> duct::Result<EditorProjectLauncherLaunchResult>;
 
 } // namespace duct::editor

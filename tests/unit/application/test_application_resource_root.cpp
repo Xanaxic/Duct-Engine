@@ -5,9 +5,9 @@
 #include "engine/core/error/error_code.h"
 #include "tests/shared/temp_dir.h"
 
-#include <gtest/gtest.h>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <optional>
 #include <string>
 
@@ -88,8 +88,7 @@ TEST(ApplicationResourceRootPolicy, ConfigEngineResourceRootIsRelativeToConfigFi
     config.resources.engineResourceDir = "../resources/engine";
 
     duct::app::ApplicationDesc desc;
-    auto result =
-        duct::app::ResolveEngineResourceRoot(desc, config, configDir / "engine.toml");
+    auto result = duct::app::ResolveEngineResourceRoot(desc, config, configDir / "engine.toml");
     ASSERT_TRUE(result.IsOk()) << result.GetMessage();
     EXPECT_EQ(result.Unwrap(), Canonical(resourceRoot));
 }
@@ -101,8 +100,7 @@ TEST(ApplicationResourceRootPolicy, MissingEngineResourceRootReturnsInvalidPath)
     config.resources.engineResourceDir = "missing";
 
     duct::app::ApplicationDesc desc;
-    auto result =
-        duct::app::ResolveEngineResourceRoot(desc, config, temp.Subpath("engine.toml"));
+    auto result = duct::app::ResolveEngineResourceRoot(desc, config, temp.Subpath("engine.toml"));
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
 }
@@ -125,6 +123,33 @@ TEST(ApplicationCreateResourceRoot, MissingConfigDefaultClearModeDoesNotRequireE
         GTEST_SKIP() << "No display server; cannot create the Application window.";
     }
     ASSERT_TRUE(app.IsOk()) << app.GetMessage();
+}
+
+TEST(ApplicationControl, RequestQuitBeforeRunExitsCleanly) {
+    auto temp = MakeTempDir("app_control_request_quit");
+
+    duct::app::ApplicationDesc desc;
+    const std::string missingConfig = temp.Subpath("missing.toml").string();
+    desc.configPath = missingConfig.c_str();
+    desc.enableRendering = false;
+
+    auto appResult = duct::app::Application::Create(desc);
+    if (appResult.IsErr() &&
+        std::string(appResult.GetMessage()).find("Failed to create platform") !=
+            std::string::npos) {
+        GTEST_SKIP() << "No display server; cannot create the Application window.";
+    }
+    if (appResult.IsErr() &&
+        std::string(appResult.GetMessage()).find("Failed to create window") != std::string::npos) {
+        GTEST_SKIP() << "No display server; cannot create the Application window.";
+    }
+    ASSERT_TRUE(appResult.IsOk()) << appResult.GetMessage();
+
+    auto app = std::move(appResult).Unwrap();
+    app.RequestQuit();
+
+    auto run = app.Run();
+    EXPECT_TRUE(run.IsOk()) << run.GetMessage();
 }
 
 TEST(ApplicationCreateResourceRoot,

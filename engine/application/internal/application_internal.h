@@ -14,7 +14,6 @@
 #include "engine/core/io/vfs.h"
 #include "engine/ecs/simulation_domain.h"
 #include "engine/ecs/world.h"
-#include "engine/scene/systems/velocity_integrator.h"
 #include "engine/jobs/job_system.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
@@ -27,6 +26,7 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "engine/scene/systems/velocity_integrator.h"
 
 #include <memory>
 #include <optional>
@@ -56,7 +56,7 @@ struct ApplicationRuntimeState {
     std::unique_ptr<gpu::GPUResourceBridge> gpuBridge;
 };
 
-struct Application::Impl {
+struct Application::Impl final : IApplicationControl {
     Impl(config::EngineConfig config, platform::Platform platform, platform::Window window,
          std::optional<config::Project> project,
          std::unique_ptr<rhi::RHIDevice> rhiDevice,
@@ -64,6 +64,7 @@ struct Application::Impl {
          std::unique_ptr<IRenderPath> renderPath);
 
     [[nodiscard]] auto BuildEngineContext() -> EngineContext;
+    void RequestQuit() override;
 
     config::EngineConfig config_;
     std::optional<config::Project> project_;

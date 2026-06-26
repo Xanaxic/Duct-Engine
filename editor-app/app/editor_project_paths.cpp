@@ -149,6 +149,15 @@ auto ResolveEditorGlobalLayoutPath() -> Result<std::filesystem::path> {
                                              "layout.ini");
 }
 
+auto ResolveEditorRecentProjectsPath() -> Result<std::filesystem::path> {
+    auto base = ResolveUserConfigBase();
+    if (base.IsErr()) {
+        return Result<std::filesystem::path>::Err(base.GetError(), std::string(base.GetMessage()));
+    }
+    return Result<std::filesystem::path>::Ok(std::move(base).Unwrap() / "Duct" / "Editor" /
+                                             "recent_projects.toml");
+}
+
 auto ResolveEditorUserProjectConfigDir(core::ProjectId projectId) -> Result<std::filesystem::path> {
     if (projectId.IsNull()) {
         return Result<std::filesystem::path>::Err(

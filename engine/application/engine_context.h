@@ -47,9 +47,16 @@ struct Project;
 
 namespace duct::app {
 
+class IApplicationControl {
+  public:
+    virtual ~IApplicationControl() = default;
+    virtual void RequestQuit() = 0;
+};
+
 // Non-owning view over application-owned engine services used by render paths.
 // Application::Impl owns the pointed-to objects and tears paths down first.
 struct EngineContext {
+    IApplicationControl* applicationControl = nullptr;
     platform::Window* window = nullptr;
     const platform::Input* input = nullptr; // per-frame input snapshot (game loop owned)
     rhi::RHIDevice* rhiDevice = nullptr;

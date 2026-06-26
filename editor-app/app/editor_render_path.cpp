@@ -2,6 +2,7 @@
 
 #include "editor_host.h"
 #include "editor_imgui_frame_scope.h"
+#include "editor_product_ui_backend.h"
 #include "editor_ui_runtime_assets.h"
 
 #include "engine/application/engine_context.h"
@@ -21,7 +22,6 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_texture_id.h"
 #include "engine/ui/imgui_backend/imgui_backend.h"
-#include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 
 #include <imgui.h>
@@ -134,98 +134,16 @@ struct EditorRenderPath::Impl {
             return Result<void>::Ok();
         }
 
-        auto frameCtxResult = engine.rhiDevice->GetFrameResourceContext();
-        if (frameCtxResult.IsErr()) {
-            return Result<void>::Err(frameCtxResult.GetError(),
-                                     "EditorRenderPath ImGui init: " +
-                                         std::string(frameCtxResult.GetMessage()));
+        auto uiBackend =
+            InitializeEditorProductUiBackend(*imgui, engine, shaderDir, "EditorRenderPath");
+        if (uiBackend.IsErr()) {
+            return Result<void>::Err(uiBackend.GetError(), std::string(uiBackend.GetMessage()));
         }
-        const auto frameCtx = frameCtxResult.Unwrap();
-
-        auto swapchainResult = engine.rhiDevice->GetSwapchain();
-        if (swapchainResult.IsErr()) {
-            return Result<void>::Err(swapchainResult.GetError(),
-                                     "EditorRenderPath ImGui init: " +
-                                         std::string(swapchainResult.GetMessage()));
-        }
-        const auto& swapchain = swapchainResult.Unwrap().get();
-
-        auto dpiScale = engine.window->GetDisplayScale();
-        if (dpiScale.IsErr()) {
-            return Result<void>::Err(dpiScale.GetError(), "EditorRenderPath dpi scale: " +
-                                                              std::string(dpiScale.GetMessage()));
-        }
-        auto fontAssets =
-            imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
-        if (fontAssets.IsErr()) {
-            return Result<void>::Err(fontAssets.GetError(), std::string(fontAssets.GetMessage()));
-        }
-
-        imgui_backend::ImGuiBackendDesc desc;
-        desc.device = engine.rhiDevice;
-        desc.shaderDir = shaderDir;
-        auto iconPath = engine.vfs->Resolve(ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
-        if (iconPath.IsErr()) {
-            return Result<void>::Err(iconPath.GetError(), "EditorRenderPath icon atlas: " +
-                                                              std::string(iconPath.GetMessage()));
-        }
-        desc.iconAtlasPath = iconPath.Unwrap().string();
-        auto noisePath = engine.vfs->Resolve(kEditorDguiNoiseAtlasVirtualPath);
-        if (noisePath.IsErr()) {
-            return Result<void>::Err(noisePath.GetError(), "EditorRenderPath noise atlas: " +
-                                                               std::string(noisePath.GetMessage()));
-        }
-        desc.noiseAtlasPath = noisePath.Unwrap().string();
-        auto shadowPath = engine.vfs->Resolve(kEditorDguiShadowAtlasVirtualPath);
-        if (shadowPath.IsErr()) {
-            return Result<void>::Err(shadowPath.GetError(),
-                                     "EditorRenderPath shadow atlas: " +
-                                         std::string(shadowPath.GetMessage()));
-        }
-        desc.shadowAtlasPath = shadowPath.Unwrap().string();
-        desc.fontAssets = std::move(fontAssets).Unwrap();
-        desc.colorFormat = swapchain.GetFormat();
-        desc.framesInFlight = frameCtx.framesInFlight;
-        desc.textureBudget.maxTextures = kEditorDguiMaxUiTextures;
-
-        auto initResult = imgui->Initialize(desc);
-        if (initResult.IsErr()) {
-            return initResult;
-        }
-        auto iconInfoResult = imgui->GetIconAtlasInfo();
-        if (iconInfoResult.IsErr()) {
-            imgui->Shutdown();
-            return Result<void>::Err(iconInfoResult.GetError(),
-                                     "EditorRenderPath icon atlas info: " +
-                                         std::string(iconInfoResult.GetMessage()));
-        }
-        iconAtlasInfo = iconInfoResult.Unwrap();
-
-        auto noiseInfoResult = imgui->GetNoiseAtlasInfo();
-        if (noiseInfoResult.IsErr()) {
-            imgui->Shutdown();
-            return Result<void>::Err(noiseInfoResult.GetError(),
-                                     "EditorRenderPath noise atlas info: " +
-                                         std::string(noiseInfoResult.GetMessage()));
-        }
-        auto shadowInfoResult = imgui->GetShadowAtlasInfo();
-        if (shadowInfoResult.IsErr()) {
-            imgui->Shutdown();
-            return Result<void>::Err(shadowInfoResult.GetError(),
-                                     "EditorRenderPath shadow atlas info: " +
-                                         std::string(shadowInfoResult.GetMessage()));
-        }
-        auto effectResult =
-            BuildEditorUiEffectTextures(noiseInfoResult.Unwrap(), shadowInfoResult.Unwrap());
-        if (effectResult.IsErr()) {
-            imgui->Shutdown();
-            return Result<void>::Err(effectResult.GetError(),
-                                     "EditorRenderPath effect textures: " +
-                                         std::string(effectResult.GetMessage()));
-        }
-        effectTextures = effectResult.Unwrap();
-        effectTextureCount = effectTextures.size();
-        texturePolicy = BuildEditorUiTexturePolicyDesc();
+        auto uiBackendInfo = uiBackend.Unwrap();
+        iconAtlasInfo = uiBackendInfo.iconAtlasInfo;
+        effectTextures = uiBackendInfo.effectTextures;
+        effectTextureCount = uiBackendInfo.effectTextureCount;
+        texturePolicy = uiBackendInfo.texturePolicy;
 
         // Create the sampler used to display the ViewportColor texture. Linear
         // filtering with clamp-to-edge is the standard choice for a fullscreen
@@ -247,10 +165,10 @@ struct EditorRenderPath::Impl {
         }
         viewportSampler = samplerResult.Unwrap();
         imguiInitialized = true;
-        fontDpiScale = dpiScale.Unwrap();
+        fontDpiScale = uiBackendInfo.dpiScale;
 
         DUCT_LOG_INFO(kLogCategory, "Editor ImGui backend initialized (%u frames in flight)",
-                      frameCtx.framesInFlight);
+                      uiBackendInfo.framesInFlight);
 
         return Result<void>::Ok();
     }

@@ -43,7 +43,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
     `.ducttexture` CPU-side format 覆盖 RGBA8、RGBA16F、R16G16F，`.ductenv` 覆盖 RGBA16F environment cube / irradiance / GGX prefilter payload。
   - `duct_camera`：CameraComponent、ProjectionType enum reflection、CameraSystem。
 - ✅ Editor v0
-  - `duct_editor_app` 装配 `EditorRenderPath`。
+  - `duct_editor_app` 装配 `EditorRenderPath` 与 Project Launcher render path。
   - 自写 `duct_imgui_backend`，不使用 Dear ImGui 官方 SDL/Vulkan backend。
   - DockSpace、Viewport panel、ViewportColor texture、Hierarchy + 可写 Inspector、EditorReflectionContext。
   - 输入路由已收口到 ImGui → Viewport → global 的优先级。
@@ -60,11 +60,15 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_editor_widgets` 已认证 button、toolbar、status pill、shell bar、viewport/gizmo
     相关 primitive；button/status/shell chrome 当前内部组合 DGUI primitives，editor product
     chrome 已接回 caption/menu/toolbar/status。
+  - Project Launcher v0 是真实产品入口：无参数 `duct_editor` 打开 Launcher，invalid `--project`
+    打开 Launcher 并显示错误；recent rows 以稳定 `ProjectId` 为身份，Create/Open 成功后更新
+    recent index 并进入现有 workspace path。
   - `EditorCommandStack`、SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
     已接入 document-scoped transaction。
 - ✅ Project manifest seam
   - `.ductproj` v1、`ProjectId`、项目内 `engine.toml`、`/project` VFS mount。
   - `duct_runtime --project <path>` / `duct_editor --project <path>` 统一从项目 manifest 启动；
+    `duct_editor` 无参数启动 Project Launcher。
     两个入口都支持 `--engine-resource-root <path>` 显式指定内置 `/engine` 资源目录。
   - Editor File → Save 在 project mode 下写 `Project.defaultScene` 相对 content root；无 project 时显式失败。
 - ✅ Networking N0+N1 + N2 pilot
@@ -84,12 +88,14 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `rendering_lab`：E7.6 Rendering Lab foundation，当前是独立 clear/present shell +
     Clear/PBR/Grid screen registry；PBR spheres 和 grid line pipeline 尚未毕业为真实 GPU 管线。
 
-### 计划中 / 尚未实现
+### 计划中 / 尚未实现 / v0 缺口
 
 - ⚪ 物理（Jolt Physics 集成）、音频、Lua 脚本、runtime UI、save system。
 - ⚪ Content Browser、Console、Profiler、Graph、Sequencer、Play Mode。
 - ⚪ Open/SaveAs/file picker、多场景 tab、mouse picking / box selection、keymap IO。
-- ⚪ Project Launcher / Project manager UI、最近项目列表、运行时切换项目、per-project registry 隔离。
+- 🟡 Project Launcher 后续缺口：recent project rows、文本路径 Open、文本目录 Create 和 recent index atomic IO
+  已接入；
+  native file/folder dialog、完整 project manager、运行时切换项目、per-project registry 隔离仍未实现。
 - ⚪ Networking delta、spawn/despawn、RPC、session/socket、prediction/reconciliation、interest management、authority/security policy。
 - ⚪ 异步 / 流式资源加载、热重载、依赖卸载追踪。
 - ⚪ Skybox / IBL 后续硬化：当前已接可见 skybox pass、environment bind group set=2、BRDF LUT、
@@ -121,6 +127,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 # 从项目 manifest 启动
 ./build/debug/runtime-app/duct_runtime.exe --project path/to/game.ductproj
 ./build/debug/editor-app/duct_editor.exe --project path/to/game.ductproj
+./build/debug/editor-app/duct_editor.exe
 
 # 从非 repo-root 工作目录启动 scene/editor 时，显式指定内置资源目录
 ./build/debug/runtime-app/duct_runtime.exe --engine-resource-root path/to/resources/engine
@@ -152,10 +159,10 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - Vulkan Synchronization2 已迁移到 submit2/barrier2；frame lifecycle / swapchain robustness 已加固；Timeline 信号量未实现。
 - 描述符池为固定上限 v0（无增长 / 无 per-frame reset）。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
-- Project manifest 是最小 v0 seam：暂无 project manager UI、模板、最近项目、运行时切换项目或 per-project registry 隔离。
+- Project manifest 是最小 v0 seam：Project Launcher v0 已支持最近项目、文本路径 Open 和文本目录 Create；暂无 native file/folder dialog、完整 project manager、运行时切换项目或 per-project registry 隔离。
 - Editor Save 目前只覆盖 project mode 的默认场景路径；无 project 时硬错误，尚无 SaveAs/file picker。
-- DGUI 当前是 foundation，不是产品流程：Project Launcher、Content Browser、Console、Settings
-  尚未接入；Cinematic blur 目前只有 request/budget gate，没有真实 offscreen blur pass。
+- DGUI 当前仍是 foundation；Project Launcher 已作为首个产品流程接入，Content Browser、Console、Settings
+  尚未接入。Cinematic blur 目前只有 request/budget gate，没有真实 offscreen blur pass。
 - Replication 仍是 N2 pilot：full snapshot + loopback 验证，不包含 delta、spawn/despawn、真实 transport/session、prediction、authority/security policy。
 - 持久反射类型应使用 stable literal 路径；parser-derived type name 仅适合 transient/test 路径。二进制格式 v2 使用 CRC-32 校验并拒绝 v1 additive 文件。当前限制见 [docs/architecture/IMPLEMENTATION_STATUS.md](docs/architecture/IMPLEMENTATION_STATUS.md)。
 
@@ -280,12 +287,12 @@ docs/          架构与实施文档
 
 ## 下一步
 
-当前下一阶段有两条并行主线：
+当前下一阶段有三条并行主线：
 
 1. Editor UI 产品化：按 [docs/plans/editor-ui-lab-roadmap-plan.md](docs/plans/editor-ui-lab-roadmap-plan.md)
    继续在 UI Lab 认证 Panel Shell、Inspector Controls、Viewport Chrome、Asset Browser、
-   Dialog/Feedback primitives，再让 Project Launcher / Content Browser / Console / Profiler
-   回到产品路径。
+   Dialog/Feedback primitives；Project Launcher 已作为首个 DGUI 产品入口接回，后续继续硬化
+   native file/folder dialog、完整 project manager、Content Browser / Console / Profiler 产品路径。
 2. 渲染演进：沿 DamagedHelmet real-content E2E 硬化已接通的 skybox/IBL v0，补 project-level
    environment import/cook UI、更完整的 image-diff/post-process golden 和资源/descriptor scaling；
    GPU texture readback/golden 基础已经落地；`rendering_lab` 先承载 clear/PBR/grid 实验，

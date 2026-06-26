@@ -1364,6 +1364,9 @@
         "editor",
         "editor-framework",
         "editor-tools",
+        "editor-project",
+        "editor-widgets",
+        "dgui",
         "imgui-backend",
         "imgui-theme",
         "ui-runtime"
@@ -2573,6 +2576,21 @@
     {
       "from": "editor-app",
       "to": "editor-tools",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "editor-project",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "editor-widgets",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "dgui",
       "kind": "depends_on"
     },
     {

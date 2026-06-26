@@ -1,7 +1,7 @@
 #include "application.h"
 #include "create_render_path.h"
-#include "engine_resources.h"
 #include "engine/application/internal/application_internal.h"
+#include "engine_resources.h"
 #include "game_loop.h"
 #include "scene_preview_render_path.h"
 #include "textured_quad_render_path.h"
@@ -47,7 +47,8 @@ namespace duct::app {
 static constexpr log::Category kLogCategory{"Application"};
 
 Application::Impl::Impl(config::EngineConfig config, platform::Platform platform,
-                        platform::Window window, std::optional<config::Project> project,
+                        platform::Window window,
+                        std::optional<config::Project> project,
                         std::unique_ptr<rhi::RHIDevice> rhiDevice,
                         std::unique_ptr<ApplicationRuntimeState> runtimeState,
                         std::unique_ptr<IRenderPath> renderPath)
@@ -57,6 +58,7 @@ Application::Impl::Impl(config::EngineConfig config, platform::Platform platform
 
 auto Application::Impl::BuildEngineContext() -> EngineContext {
     return EngineContext{
+        .applicationControl = this,
         .window = &window_,
         .input = &input_,
         .rhiDevice = rhiDevice_.get(),
@@ -71,6 +73,10 @@ auto Application::Impl::BuildEngineContext() -> EngineContext {
         .gpuBridge = runtimeState_->gpuBridge.get(),
         .jobSystem = &runtimeState_->jobSystem,
     };
+}
+
+void Application::Impl::RequestQuit() {
+    shouldQuit_ = true;
 }
 
 namespace {
@@ -218,9 +224,8 @@ auto ResolveEngineResourceRoot(const ApplicationDesc& desc, const config::Engine
             "engine.toml or ApplicationDesc::engineResourceRoot.");
     }
 
-    auto resolvedPathResult =
-        ResolvePathAgainstConfig(configPath.string(),
-                                 std::filesystem::path{config.resources.engineResourceDir});
+    auto resolvedPathResult = ResolvePathAgainstConfig(
+        configPath.string(), std::filesystem::path{config.resources.engineResourceDir});
     if (resolvedPathResult.IsErr()) {
         return Result<std::filesystem::path>::Err(resolvedPathResult.GetError(),
                                                   std::string(resolvedPathResult.GetMessage()));
@@ -484,6 +489,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         runtimeState->gpuBridge = std::move(bridgeResult).Unwrap();
 
         EngineContext context{
+            .applicationControl = nullptr,
             .window = &window,
             .rhiDevice = rhiDevice.get(),
             .vfs = &runtimeState->vfs,
@@ -514,8 +520,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
-    auto impl = std::make_unique<Impl>(std::move(config), std::move(plat), std::move(window),
-                                       std::move(project), std::move(rhiDevice),
+    auto impl = std::make_unique<Impl>(std::move(config), std::move(plat),
+                                       std::move(window), std::move(project), std::move(rhiDevice),
                                        std::move(runtimeState), std::move(renderPath));
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
@@ -587,7 +593,7 @@ auto Application::Run() -> Result<void> {
 
 void Application::RequestQuit() {
     if (impl_) {
-        impl_->shouldQuit_ = true;
+        impl_->RequestQuit();
     }
 }
 
