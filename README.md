@@ -5,10 +5,11 @@
 > 已有真实实现；Editor v0 已能运行 DockSpace + Viewport + Hierarchy/Inspector 写回、
 > project-mode 默认场景保存、Undo/Redo、认证 toolbar/status chrome 和 gizmo tools；
 > SimulationDomain、Project manifest seam、Networking N0+N1 地基、N2 replication pilot、
+> DGUI Foundation（真实字体、Duct-owned style/layout/draw/effects/widgets、visual budget）、
 > opt-in `ui_lab` / `rendering_lab` 已落地。
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
-Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 30 个 `engine/` 静态库 target、
+Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 31 个 `engine/` 静态库 target、
 3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 2 个 opt-in lab
 入口（`ui_lab`、`rendering_lab`）、Application 游戏循环、
 Vulkan/SDL3 runtime、D3D12 clear-present slice、场景渲染、资源/序列化、SimulationDomain、
@@ -47,8 +48,15 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - DockSpace、Viewport panel、ViewportColor texture、Hierarchy + 可写 Inspector、EditorReflectionContext。
   - 输入路由已收口到 ImGui → Viewport → global 的优先级。
   - `duct_ui_runtime` 是 UI runtime owner；theme/icon/draw context 由 engine UI 层统一提供。
+  - `duct_dgui` 已落地为 Duct-owned UI visual foundation：从 theme runtime 派生 style/metrics，
+    提供 Duct-owned geometry/layout、draw primitives、visual budget/quality resolver、
+    frame stats、cheap/product-tier effects、Cinematic blur request gate、base widgets 和
+    virtual list。
+  - `duct_imgui_backend` 支持 asset-backed ImGui font registry、显式 UI texture budget、
+    icon atlas 与 DGUI effect atlas 加载/register；缺字体、缺纹理、预算超限走显式错误/诊断。
   - `duct_editor_widgets` 已认证 button、toolbar、status pill、viewport/gizmo 相关 primitive；
-    editor product chrome 已接回 toolbar/status。
+    button/status 兼容 API 当前内部组合 DGUI primitives，editor product chrome 已接回
+    toolbar/status。
   - `EditorCommandStack`、SceneDocument、SetTransformCommand、Translate/Rotate/Scale gizmo tools
     已接入 document-scoped transaction。
 - ✅ Project manifest seam
@@ -63,9 +71,11 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_replication` 作为独立 pilot target，已落地 reflected schema、announce、full snapshot capture/apply
     和注册进 `SimulationDomain` 的 capture/apply system 壳。
 - ✅ Labs / UI certification path
-  - `ui_lab`：E7 UI Lab 多窗口 certification workspace，当前提供 Theme/Button/Toolbar/Icon
-    Gallery 和 Diagnostics 独立窗口；产品 UI 组件先在 lab 认证，再毕业到
-    `engine/ui/editor_widgets`。
+  - `ui_lab`：E7 UI Lab 多窗口 certification workspace，当前提供 DGUI Foundation、
+    Theme/Button/Toolbar/Icon Gallery 和 Diagnostics 独立窗口；DGUI Foundation Gallery 展示
+    typography、surfaces、controls、badges、rows、effects tier 和 performance stats。
+    产品 UI 组件先在 lab 认证，再毕业到 `engine/ui/editor_widgets` 或直接消费 DGUI/certified
+    widgets。
   - `rendering_lab`：E7.6 Rendering Lab foundation，当前是独立 clear/present shell +
     Clear/PBR/Grid screen registry；PBR spheres 和 grid line pipeline 尚未毕业为真实 GPU 管线。
 
@@ -139,6 +149,8 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 - 资源加载为同步 v0（无异步 / 无热重载 / 无依赖卸载追踪）。
 - Project manifest 是最小 v0 seam：暂无 project manager UI、模板、最近项目、运行时切换项目或 per-project registry 隔离。
 - Editor Save 目前只覆盖 project mode 的默认场景路径；无 project 时硬错误，尚无 SaveAs/file picker。
+- DGUI 当前是 foundation，不是产品流程：Project Launcher、Content Browser、Console、Settings
+  尚未接入；Cinematic blur 目前只有 request/budget gate，没有真实 offscreen blur pass。
 - Replication 仍是 N2 pilot：full snapshot + loopback 验证，不包含 delta、spawn/despawn、真实 transport/session、prediction、authority/security policy。
 - 持久反射类型应使用 stable literal 路径；parser-derived type name 仅适合 transient/test 路径。二进制格式 v2 使用 CRC-32 校验并拒绝 v1 additive 文件。当前限制见 [docs/architecture/IMPLEMENTATION_STATUS.md](docs/architecture/IMPLEMENTATION_STATUS.md)。
 
