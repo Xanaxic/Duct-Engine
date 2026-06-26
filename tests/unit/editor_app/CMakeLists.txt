@@ -61,6 +61,7 @@ duct_add_gtest(duct_test_editor_ui_runtime_assets
         duct_editor_app
         duct_imgui_backend
         duct_imgui_theme
+        duct_rhi
         duct_ui_runtime
         imgui::imgui
     LABELS "unit;editor_app"

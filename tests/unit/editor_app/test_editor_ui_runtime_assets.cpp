@@ -1,12 +1,19 @@
 #include "editor-app/app/editor_ui_runtime_assets.h"
 
+#include "engine/core/io/vfs.h"
+#include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/ui/imgui_backend/imgui_backend.h"
+#include "engine/ui/imgui_backend/imgui_font_assets.h"
 #include "engine/ui/imgui_theme/imgui_theme.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 
+#include "tests/shared/rendering/mock_rhi_device.h"
+
 #include <gtest/gtest.h>
 #include <imgui.h>
 
+#include <filesystem>
 #include <string_view>
 
 namespace {
@@ -68,6 +75,25 @@ constexpr duct::imgui_backend::ImGuiEffectTextureInfo kShadowAtlas{
     .height = 128,
 };
 
+auto RepoRoot() -> std::filesystem::path {
+    return std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path().parent_path();
+}
+
+auto MakeSampledTexture(duct::tests::rendering::MockDevice& device)
+    -> duct::Result<duct::rhi::TextureHandle> {
+    duct::rhi::TextureDesc desc{};
+    desc.width = 1;
+    desc.height = 1;
+    desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    desc.usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst;
+    return device.CreateTexture(desc);
+}
+
+auto MakeSampler(duct::tests::rendering::MockDevice& device)
+    -> duct::Result<duct::rhi::SamplerHandle> {
+    return device.CreateSampler(duct::rhi::SamplerDesc{});
+}
+
 } // namespace
 
 TEST(EditorUiRuntimeAssets, ProductDescMakesNoiseAndShadowAvailableInDrawContext) {
@@ -112,4 +138,92 @@ TEST(EditorUiRuntimeAssets, InvalidEffectTextureInfoReturnsErr) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetMessage().find("noise"), std::string_view::npos);
+}
+
+TEST(EditorUiRuntimeAssets, ProductBackendResourcesPopulateRuntimeCatalog) {
+    duct::io::VFS vfs;
+    ASSERT_TRUE(vfs.Mount({"/engine", RepoRoot() / "resources/engine", 0}).IsOk());
+
+    auto fontAssets = duct::imgui_backend::BuildDuctGraphiteFontAssets(vfs, 1.0F);
+    ASSERT_TRUE(fontAssets.IsOk()) << fontAssets.GetMessage();
+    auto iconPath = vfs.Resolve(duct::ui_runtime::kGeneratedEditorIconAtlasVirtualPath);
+    ASSERT_TRUE(iconPath.IsOk()) << iconPath.GetMessage();
+    auto noisePath = vfs.Resolve(duct::editor::kEditorDguiNoiseAtlasVirtualPath);
+    ASSERT_TRUE(noisePath.IsOk()) << noisePath.GetMessage();
+    auto shadowPath = vfs.Resolve(duct::editor::kEditorDguiShadowAtlasVirtualPath);
+    ASSERT_TRUE(shadowPath.IsOk()) << shadowPath.GetMessage();
+
+    duct::tests::rendering::MockDevice device;
+    duct::imgui_backend::ImGuiBackend backend;
+    duct::imgui_backend::ImGuiBackendDesc backendDesc{};
+    backendDesc.device = &device;
+    backendDesc.shaderDir = (RepoRoot() / "shaders").string();
+    backendDesc.iconAtlasPath = iconPath.Unwrap().string();
+    backendDesc.noiseAtlasPath = noisePath.Unwrap().string();
+    backendDesc.shadowAtlasPath = shadowPath.Unwrap().string();
+    backendDesc.fontAssets = fontAssets.Unwrap();
+    backendDesc.colorFormat = duct::rhi::Format::B8G8R8A8_UNorm;
+    backendDesc.framesInFlight = 2;
+    backendDesc.textureBudget.maxTextures = duct::editor::kEditorDguiMaxUiTextures;
+
+    auto initialized = backend.Initialize(backendDesc);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+
+    auto iconInfo = backend.GetIconAtlasInfo();
+    ASSERT_TRUE(iconInfo.IsOk()) << iconInfo.GetMessage();
+    EXPECT_EQ(iconInfo.Unwrap().width, 512u);
+    EXPECT_EQ(iconInfo.Unwrap().height, 384u);
+
+    auto noiseInfo = backend.GetNoiseAtlasInfo();
+    ASSERT_TRUE(noiseInfo.IsOk()) << noiseInfo.GetMessage();
+    EXPECT_EQ(noiseInfo.Unwrap().width, 8u);
+    EXPECT_EQ(noiseInfo.Unwrap().height, 8u);
+    auto shadowInfo = backend.GetShadowAtlasInfo();
+    ASSERT_TRUE(shadowInfo.IsOk()) << shadowInfo.GetMessage();
+    EXPECT_EQ(shadowInfo.Unwrap().width, 32u);
+    EXPECT_EQ(shadowInfo.Unwrap().height, 32u);
+    EXPECT_GE(device.GetTextureCreateCount(), 4u);
+    EXPECT_GE(device.GetCopyToTexCount(), 4u);
+
+    auto viewportTexture = MakeSampledTexture(device);
+    ASSERT_TRUE(viewportTexture.IsOk()) << viewportTexture.GetMessage();
+    auto viewportSampler = MakeSampler(device);
+    ASSERT_TRUE(viewportSampler.IsOk()) << viewportSampler.GetMessage();
+    auto viewportId = backend.RegisterTexture(viewportTexture.Unwrap(), viewportSampler.Unwrap());
+    ASSERT_TRUE(viewportId.IsOk()) << viewportId.GetMessage();
+
+    auto effectTextures =
+        duct::editor::BuildEditorUiEffectTextures(noiseInfo.Unwrap(), shadowInfo.Unwrap());
+    ASSERT_TRUE(effectTextures.IsOk()) << effectTextures.GetMessage();
+    auto effectTextureArray = effectTextures.Unwrap();
+
+    duct::ui_runtime::EditorUiRuntime runtime;
+    duct::ui_runtime::EditorUiRuntimeDesc runtimeDesc{};
+    runtimeDesc.fontResolver = &backend.GetFontResolver();
+    runtimeDesc.iconAtlas = duct::ui_runtime::UiIconAtlasDesc{
+        .textureId = iconInfo.Unwrap().textureId.Pack(),
+        .width = iconInfo.Unwrap().width,
+        .height = iconInfo.Unwrap().height,
+    };
+    runtimeDesc.iconManifest = duct::ui_runtime::GeneratedEditorIconManifest();
+    runtimeDesc.effectTextures = effectTextureArray.data();
+    runtimeDesc.effectTextureCount = effectTextureArray.size();
+    runtimeDesc.texturePolicy = duct::editor::BuildEditorUiTexturePolicyDesc();
+    runtimeDesc.dpiScale = 1.0F;
+
+    auto runtimeInitialized = runtime.Initialize(runtimeDesc);
+    ASSERT_TRUE(runtimeInitialized.IsOk()) << runtimeInitialized.GetMessage();
+
+    auto drawContext = runtime.CreateDrawContext();
+    ASSERT_TRUE(drawContext.IsOk()) << drawContext.GetMessage();
+    ASSERT_NE(drawContext.Unwrap().effectTextures, nullptr);
+    EXPECT_TRUE(drawContext.Unwrap().effectTextures->HasTexture(
+        duct::ui_runtime::UiTextureRole::NoiseAtlas));
+    EXPECT_TRUE(drawContext.Unwrap().effectTextures->HasTexture(
+        duct::ui_runtime::UiTextureRole::ShadowAtlas));
+    ASSERT_NE(drawContext.Unwrap().texturePolicy, nullptr);
+    EXPECT_EQ(drawContext.Unwrap().texturePolicy->MaxTextures(),
+              duct::editor::kEditorDguiMaxUiTextures);
+
+    backend.Shutdown();
 }

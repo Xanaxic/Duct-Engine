@@ -48,14 +48,17 @@ user config 路径；`EditorRenderPath::Tick` 在 ImGui backend/context 初始�
 前调用 `EditorHost::LoadLayoutIfNeeded()`，因此 dock layout load 发生在真实 ImGui context 上，
 且早于 shell/panel window 创建。
 
-ImGui backend/context 初始化后、首个 editor UI draw 前，`EditorRenderPath` 向 `EditorHost`
-注入 `ui_runtime::BuiltInImGuiFontResolver`，由 `EditorHost` 持有的 `EditorUiRuntime`
-执行主题初始化并暴露 `ThemeStore`。产品路径通过 `duct_imgui_backend` 解析默认 Graphite
-字体表和 editor UI texture atlases：icon atlas 进入 `UiIconRegistry`，noise/shadow effect
+ImGui backend/context 初始化后、首个 editor UI draw 前，`EditorRenderPath` 通过
+`imgui_backend::BuildDuctGraphiteFontAssets()` 从 `/engine/ui/fonts` 解析默认 Graphite
+字体资产，交给 `duct_imgui_backend::ImGuiFontRegistry` 注册，再把 backend 暴露的
+`IEditorFontResolver` 填入 `EditorFrameDesc` 传给 `EditorHost`。由 `EditorHost` 持有的
+`EditorUiRuntime` 执行主题初始化并暴露 `ThemeStore`。产品路径通过 `duct_imgui_backend`
+解析 editor UI texture atlases：icon atlas 进入 `UiIconRegistry`，noise/shadow effect
 atlases 进入 `UiEffectTextureCatalog`，并使用 editor DGUI texture budget 初始化
 `UiTexturePolicy`。未知 font family/style、非法 size、缺失 ImGui context、空 font atlas、
 缺失 icon/effect atlas 或不满足 texture policy 的 Product/Cinematic surface 请求都返回 Err，
-不做 silent fallback。
+不做 silent fallback。`ui_runtime::BuiltInImGuiFontResolver` 只服务 backend-only / 轻量测试路径，
+不是 editor 产品路径的 font resolver。
 
 Scene binding 当前是项目默认场景 v0 契约：`duct_editor --project <path>` 将 `.ductproj` 传给
 `EditorBootstrap`，先经 `LoadProject` 校验，成功后才传给 `ApplicationDesc::projectPath`，
