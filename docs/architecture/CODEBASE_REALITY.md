@@ -9,7 +9,7 @@
 
 ## 一句话总结
 
-当前仓库已有 **74,408 LOC / 559 个 engine `.h/.cpp` 文件**，`engine/` 下有 **31 个真实
+当前仓库已有 **74,613 LOC / 559 个 engine `.h/.cpp` 文件**，`engine/` 下有 **31 个真实
 静态库 target**（含 E6 新增的 `duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`，
 E7 新增的 `duct_ui_runtime` 与 `duct_dgui`，以及 `engine/tools/` 下的 `duct_editor_project`）。再加上
 `duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `ui_lab` / `rendering_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
@@ -44,18 +44,18 @@ scripting、audio、runtime save system、terrain、PCG、blueprint 等仍没有
 
 ```text
 L12 应用/基础设施
-     🟢 application(3591)     🟡 editor-app(入口+EditorRenderPath+EditorHost, app 侧 ~2100)
-     🔵 networking(547)       🟡 replication(1686)
+     🟢 application(3920)     🟡 editor-app(入口+EditorRenderPath+EditorHost, app 侧 4165)
+     🔵 networking(547)       🟡 replication(1693)
      🟢 tools: asset_importer / asset_database / asset_manifest_io
-     🔵 editor-project(~380)  🔴 localization    🔴 debugging
+     🔵 editor-project(947)   🔴 localization    🔴 debugging
 
 L11 编辑器
-     🔵 editor-panels(~520)   🔵 editor-tools(~460, E6 新增)
+     🔵 editor-panels(546)   🔵 editor-tools(587, E6 新增)
      🔴 sequencer
 
 L10 编辑器框架
-     🔵 editor-framework(~2600, E6 显著扩展)
-     🔵 editor-documents(~520, E6 新增)
+     🔵 editor-framework(5139, E6 显著扩展)
+     🔵 editor-documents(845, E6 新增)
      🔴 blueprint             🔴 material-editor
 
 L9  UI 工具
@@ -63,12 +63,12 @@ L9  UI 工具
      🔴 runtime-ui            （注意：editor ImGui backend 已有，runtime UI 仍未实现）
 
 L8  控件/ImGui 封装
-     🔵 editor-widgets(2185, 产品 widget API + DGUI composition + gizmo adapter)
-     🔵 dgui(2454, Duct visual foundation + effects gate)
+     🔵 editor-widgets(2581, 产品 widget API + DGUI composition + gizmo adapter)
+     🔵 dgui(2460, Duct visual foundation + effects gate)
      🔴 scripting
 
 L7  世界系统 / ImGui 后端
-     🔵 imgui-backend(2987)   🟢 imgui-theme(671)
+     🔵 imgui-backend(3095)   🟢 imgui-theme(677)
      🔴 ai-navigation         🔴 terrain    🔴 ocean    🔴 pcg
      🔴 weather               🔴 audio
 
@@ -76,25 +76,25 @@ L6  游戏性系统
      🟡 camera(313)           🔴 physics    🔴 animation    🔴 save
 
 L5  场景/渲染
-     🟢 scene(2170)           🟢 scene-renderer(2148)    🔴 vfx
+     🟢 scene(2426)           🟢 scene-renderer(2979)    🔴 vfx
 
 L4  资源/后处理
-     🟢 resource(3825)        🟡 post-processing(471)
+     🟢 resource(4273)        🟡 post-processing(471)
      🟡 gpu-upload(298)       🟡 gpu-resource-bridge(348)
 
 L3  ECS/序列化
-     🟡 ecs(1640)             🟢 serialization(2458)
+     🟡 ecs(1640)             🟢 serialization(2461)
 
 L2 渲染 RHI
-     🟢 rhi(1675)             🟢 rhi-dispatch(112)     🟢 vulkan backend(8462)
-     🔵 d3d12 backend clear-slice(3803)
+     🟢 rhi(1704)             🟢 rhi-dispatch(112)     🟢 vulkan backend(8823)
+     🔵 d3d12 backend clear-slice(3819)
      🟡 frame-graph(850)
 
 L1 核心地基
-     🟢 core(16201)           🟡 jobs(1317)
+     🟢 core(16673)           🟡 jobs(1317)
 
 L0 平台
-     🟢 platform(1430)
+     🟢 platform(1657)
 ```
 
 **直观结论**：底层和中层已经有大量真实承重代码；高层玩法/工具链仍多为 planned。下一批计划如
@@ -106,37 +106,37 @@ L0 平台
 
 | 模块 | 状态 | LOC | 测试入口 | 它真正做了什么 | 已知简化 / 需要改 |
 |------|------|----:|----------|----------------|-------------------|
-| **core** | 🟢 | 16201 | `unit/core` + `unit/math` + benchmarks | 数学库、Result/error、日志、VFS、CVar、`.ductproj` Project manifest parser、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive | fixed-step primitive 已有；`SimulationStep` 单例已落地；ProjectId/Project parser 是最小 seam，不含 project manager/template UI |
-| **rendering/vulkan** | 🟢 | 8462 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、swapchain、command list、pipeline、bind group 到 descriptor set 映射、buffer/texture、Texture2D/TextureCube、Sync2、backend-private GPU allocator boundary；暴露 backend-neutral 具名 Vulkan 工厂、adapter 枚举和 adapter/window presentation 查询 | descriptor pools 有上限增长和预算诊断；allocator 仍用 raw Vulkan allocation；上传仍多为同步 submit+wait；无 VMA / pipeline cache；Texture3D/array texture public path 仍未完整接通 |
-| **resource** | 🟢 | 3825 | `unit/resource` | AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue、mesh/material/texture/environment 资源；`.ducttexture` CPU-side format 支持 RGBA8、RGBA16F、R16G16F；`.ductenv` 保存 RGBA16F cube/irradiance/prefilter payload；demo HDRI 可由 CPU IBL baker `tools/generate_ductenv_from_hdr.py` 生成并写出 provenance sidecar | 无热重载、无异步、无依赖卸载追踪；project-level environment import/cook UI 仍未实现 |
-| **application** | 🟢 | 3591 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership、`ApplicationDesc::projectPath` / `engineResourceRoot`、项目 `/project` VFS mount、按 render-path requirement 挂载 `/engine` built-ins、ScenePreviewRenderPath options/external camera input、给 render path 借用的窄 `IApplicationControl::RequestQuit()` 生命周期边界 | fixed-step loop 通过 `SimulationDomain` 驱动真实 `VelocityIntegrator` simulation system；project mode 使用项目内 engine config；clear/triangle/textured_quad 不要求 `/engine`，scene/editor/launcher 要求显式资源根；服务 lifecycle 仍可继续硬化 |
+| **core** | 🟢 | 16673 | `unit/core` + `unit/math` + benchmarks | 数学库、Result/error、日志、VFS、CVar、`.ductproj` Project manifest parser、内存分配/泄漏报告、稳定身份、反射 metadata、时间 primitive | fixed-step primitive 已有；`SimulationStep` 单例已落地；ProjectId/Project parser 是最小 seam，不含 project manager/template UI |
+| **rendering/vulkan** | 🟢 | 8823 | `unit/rendering_vulkan` + GPU tests | Vulkan 1.3 backend、swapchain、command list、pipeline、bind group 到 descriptor set 映射、buffer/texture、Texture2D/TextureCube、Sync2、backend-private GPU allocator boundary；暴露 backend-neutral 具名 Vulkan 工厂、adapter 枚举和 adapter/window presentation 查询 | descriptor pools 有上限增长和预算诊断；allocator 仍用 raw Vulkan allocation；上传仍多为同步 submit+wait；无 VMA / pipeline cache；Texture3D/array texture public path 仍未完整接通 |
+| **resource** | 🟢 | 4273 | `unit/resource` | AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue、mesh/material/texture/environment 资源；`.ducttexture` CPU-side format 支持 RGBA8、RGBA16F、R16G16F；`.ductenv` 保存 RGBA16F cube/irradiance/prefilter payload；demo HDRI 可由 CPU IBL baker `tools/generate_ductenv_from_hdr.py` 生成并写出 provenance sidecar | 无热重载、无异步、无依赖卸载追踪；project-level environment import/cook UI 仍未实现 |
+| **application** | 🟢 | 3920 | `unit/application` | Application ownership、game loop、EngineContext、render path 装配、事件路由、JobSystem ownership、`ApplicationDesc::projectPath` / `engineResourceRoot`、项目 `/project` VFS mount、按 render-path requirement 挂载 `/engine` built-ins、ScenePreviewRenderPath options/external camera input、给 render path 借用的窄 `IApplicationControl::RequestQuit()` 生命周期边界 | fixed-step loop 通过 `SimulationDomain` 驱动真实 `VelocityIntegrator` simulation system；project mode 使用项目内 engine config；clear/triangle/textured_quad 不要求 `/engine`，scene/editor/launcher 要求显式资源根；服务 lifecycle 仍可继续硬化 |
 | **serialization** | 🟢 | 2461 | `unit/serialization` | BinaryWriter/Reader format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持 | 无 v1->v2 migration reader；新增 persisted 类型必须走 stable literal |
-| **imgui-backend** | 🔵 | 2987 | `unit/imgui_backend` | 自写 Dear ImGui RHI backend、asset-backed `ImGuiFontRegistry`、font atlas、raster icon/effect texture PNG decode/upload/register、explicit UI texture budget、texture registry、platform input bridge | 只服务 editor v0；无 official SDL/Vulkan backend 依赖；runtime PNG decode 仅限 backend-private registered UI texture assets；Product/Cinematic 路径必须显式扩大 texture budget，不 silent growth |
-| **ui-runtime** | 🔵 | 893 | `unit/ui_runtime` | E7 UI runtime owner：`EditorUiRuntime` 初始化 theme store、raster icon registry、UI texture policy 和 optional effect texture catalog；`Reset()` 清空 runtime-owned initialized/theme/icon/policy/effect state 以支持显式重初始化；`CreateDrawContext()` 未初始化返回 Err；`EditorIconRole` 与 role→UV mapping 由 `tools/ui_icon_atlas/build_editor_icon_atlas.py` 从 manifest 生成；`UiIconRegistry::ApplyAtlas(textureId, manifest)` 校验 manifest 缺失、重复 role、越界 rect、atlas index 等错误；缺 icon atlas / 越界 role 显式 Err；noise/shadow availability 从真实 effect texture descriptors 派生 | raster icon atlas v0 已接 editor/lab；effect texture catalog 只借用 backend packed texture id/size，不拥有 GPU 生命周期；当前 atlas 由 `resources/source/ui/icons/<class>/<role>_<size>.png` + manifest 生成，provenance 记录 source hash 与 generated atlas hash |
-| **scene-renderer** | 🟢 v1 | 2148 | `unit/rendering` + integration（含真实 glTF e2e） | ECS draw collection、RenderMetrics frame counters、PBR light v0、GPU mesh/texture/material/environment cache、RenderEnvironmentSystem、skybox pass、scene shader IBL set=2、CPU frustum culling；`integration/rendering/test_gpu_real_model_e2e` 把下载的 DamagedHelmet.glb 经 importer→.ductmesh→GPU→draw command 全链跑通，并通过 offscreen texture readback 验证 skybox、BRDF/material IBL、prefilter roughness sweep 和 DamagedHelmet 环境输出 | 无 LOD、instancing、GPU culling、Scene-owned visibility state；project-level environment import/cook UI、材质/纹理导入 e2e 待补；RHI texture readback/golden 基础能力与 real-model environment golden 已落地（见 rhi 行），更复杂的 screenshot/image-diff regression、post-process golden 仍是后续 |
-| **scene** | 🟢 | 2170 | `unit/scene` | SceneWorld、Transform/Hierarchy/Name/Tag/EnvironmentComponent、SceneSerializer v5、SceneEntityId 双向 remap、Velocity/VelocityIntegrator pilot simulation system | prefab/override/save-delta 仍 planned |
-| **platform** | 🟢 | 1430 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
+| **imgui-backend** | 🔵 | 3095 | `unit/imgui_backend` | 自写 Dear ImGui RHI backend、asset-backed `ImGuiFontRegistry`、font atlas、raster icon/effect texture PNG decode/upload/register、explicit UI texture budget、texture registry、platform input bridge | 只服务 editor v0；无 official SDL/Vulkan backend 依赖；runtime PNG decode 仅限 backend-private registered UI texture assets；Product/Cinematic 路径必须显式扩大 texture budget，不 silent growth |
+| **ui-runtime** | 🔵 | 940 | `unit/ui_runtime` | E7 UI runtime owner：`EditorUiRuntime` 初始化 theme store、raster icon registry、UI texture policy 和 optional effect texture catalog；`Reset()` 清空 runtime-owned initialized/theme/icon/policy/effect state 以支持显式重初始化；`CreateDrawContext()` 未初始化返回 Err；`EditorIconRole` 与 role→UV mapping 由 `tools/ui_icon_atlas/build_editor_icon_atlas.py` 从 manifest 生成；`UiIconRegistry::ApplyAtlas(textureId, manifest)` 校验 manifest 缺失、重复 role、越界 rect、atlas index 等错误；缺 icon atlas / 越界 role 显式 Err；noise/shadow availability 从真实 effect texture descriptors 派生 | raster icon atlas v0 已接 editor/lab；effect texture catalog 只借用 backend packed texture id/size，不拥有 GPU 生命周期；当前 atlas 由 `resources/source/ui/icons/<class>/<role>_<size>.png` + manifest 生成，provenance 记录 source hash 与 generated atlas hash |
+| **scene-renderer** | 🟢 v1 | 2979 | `unit/rendering` + integration（含真实 glTF e2e） | ECS draw collection、RenderMetrics frame counters、PBR light v0、GPU mesh/texture/material/environment cache、RenderEnvironmentSystem、skybox pass、scene shader IBL set=2、CPU frustum culling；`integration/rendering/test_gpu_real_model_e2e` 把下载的 DamagedHelmet.glb 经 importer→.ductmesh→GPU→draw command 全链跑通，并通过 offscreen texture readback 验证 skybox、BRDF/material IBL、prefilter roughness sweep 和 DamagedHelmet 环境输出 | 无 LOD、instancing、GPU culling、Scene-owned visibility state；project-level environment import/cook UI、材质/纹理导入 e2e 待补；RHI texture readback/golden 基础能力与 real-model environment golden 已落地（见 rhi 行），更复杂的 screenshot/image-diff regression、post-process golden 仍是后续 |
+| **scene** | 🟢 | 2426 | `unit/scene` | SceneWorld、Transform/Hierarchy/Name/Tag/EnvironmentComponent、Scene Serializer v5、SceneEntityId 双向 remap、Velocity/VelocityIntegrator pilot simulation system | prefab/override/save-delta 仍 planned |
+| **platform** | 🟢 | 1657 | `unit/platform` + `unit/platform_sdl3` | SDL3 window/events/input/timer 抽象 | 多窗口/剪贴板/高级 editor platform 能力仍 planned |
 | **ecs** | 🟡 v0 | 1640 | `unit/ecs` | EnTT World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler、SimulationDomain | Scheduler 不并行；`duct_ecs` 不依赖 `duct_jobs`；simulation/render 双域已拆清（SimulationDomain + render scheduler 各自独立，共享 World） |
 | **jobs** | 🟡 v0 | 1317 | `unit/jobs` | enkiTS-backed JobSystem facade、job counters、ParallelFor、main-thread pinned jobs、显式 shutdown | ECS Scheduler/resource async 未接 worker execution |
-| **rhi** | 🟢 | 1675 | `unit/rendering` | 后端无关 RHI device/resource/handle/bind group/shader bytecode/feature-profile 接口；`RHIConfig::preferredBackend`、`Backend::D3D12` 与 `ShaderBytecodeFormat::Dxil` 已是公共 contract；新增 window-decoupled adapter 枚举/默认选择、adapter/window presentation 查询声明、显式 adapter 创建签名和多观察者 device-lost seam；TextureCube 描述校验、mip bound、显式 copy region mip/layer/row-length 合同和 BindGroup update/bind layout 合同校验；texture readback 公共合同（`ReadBuffer` + `CopyTextureToBuffer`，同步工具/验证路径、tightly-packed v0、真实 layout snapshot/restore） | 完整 command/resource/draw backend 仍只有 Vulkan；公共工厂定义已收口到 `duct_rhi_dispatch`；启用 D3D12 时可枚举 adapter，并能创建 present-capable clear-only device；D3D12 真实资源/command/draw path（含 readback）显式返回 unsupported；depth/stencil、压缩格式、padded row-pitch readback 是已知后续缺口 |
-| **rhi-d3d12** | 🔵 clear-present slice | 3803 | `unit/rendering`（dispatch + d3d12 adapter/dxc-blob/frame-fence/mapper/shader/descriptor-pipeline/device-lost-debug 覆盖）+ GPU integration clear / unsupported-resource gates | Windows-only `duct_rhi_d3d12` target；DXGI 枚举 adapter，填充 backend-neutral `AdapterInfo`（LUID/vendor/device id/type/memory/required feature），按非持久身份校验选中 adapter，并让 presentation 查询复用返回 `IDXGIAdapter1 + AdapterInfo` 的 selected-adapter resolver；backend-private `ResourceState`→`D3D12_RESOURCE_STATES` mapper 已按 buffer/texture 上下文拆分；DXIL shader module 校验 `DXBC` 容器，把 bytecode 复制进 backend-owned DXC `IDxcBlob` 后动态加载 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource + VS input reflection；D1 minimal bounded descriptor storage 拥有 CBV/SRV/UAV 与 SAMPLER shader-visible heap、free-list/generation/non-zero fence retirement；root signature plan 将 `UniformBuffer` 映射为 CBV table、`CombinedImageSampler` 拆成 SRV table + sampler table，并在 WARP unit test 中创建真实 root signature 与 graphics PSO；public D3D12 device 创建已接通 Win32 HWND 提取、D3D12 device/queue/fence、DXGI swapchain、RTV backbuffer、per-frame allocator/fence slot clear-present 和 resize clear integration；device-lost tracker 接入 clear-present/fence/present 失败路径，debug helper 将 `enableValidation` 映射到 D3D12 debug layer/DXGI InfoQueue，将 `enableDebugLabels` 映射到 `ID3D12Object::SetName()` | 不含真实 command list recording API、draw/PSO binding path、buffer/texture public resource path、完整 03e global/frame/transient allocator；当前 public D3D12 backend 只承诺 clear-present gate，feature profile 不暴露 bind group / sampler capability；resource/copy API 必须显式 unsupported，不能 fallback；clear-present 不再每帧 present 后全队列等待，仅在 frame slot 复用、resize、WaitIdle、teardown 时等待；`DUCT_RHI_ENABLE_D3D12` 关闭或非 Windows 时 target 不构建 |
+| **rhi** | 🟢 | 1704 | `unit/rendering` | 后端无关 RHI device/resource/handle/bind group/shader bytecode/feature-profile 接口；`RHIConfig::preferredBackend`、`Backend::D3D12` 与 `ShaderBytecodeFormat::Dxil` 已是公共 contract；新增 window-decoupled adapter 枚举/默认选择、adapter/window presentation 查询声明、显式 adapter 创建签名和多观察者 device-lost seam；TextureCube 描述校验、mip bound、显式 copy region mip/layer/row-length 合同和 BindGroup update/bind layout 合同校验；texture readback 公共合同（`ReadBuffer` + `CopyTextureToBuffer`，同步工具/验证路径、tightly-packed v0、真实 layout snapshot/restore） | 完整 command/resource/draw backend 仍只有 Vulkan；公共工厂定义已收口到 `duct_rhi_dispatch`；启用 D3D12 时可枚举 adapter，并能创建 present-capable clear-only device；D3D12 真实资源/command/draw path（含 readback）显式返回 unsupported；depth/stencil、压缩格式、padded row-pitch readback 是已知后续缺口 |
+| **rhi-d3d12** | 🔵 clear-present slice | 3819 | `unit/rendering`（dispatch + d3d12 adapter/dxc-blob/frame-fence/mapper/shader/descriptor-pipeline/device-lost-debug 覆盖）+ GPU integration clear / unsupported-resource gates | Windows-only `duct_rhi_d3d12` target；DXGI 枚举 adapter，填充 backend-neutral `AdapterInfo`（LUID/vendor/device id/type/memory/required feature），按非持久身份校验选中 adapter，并让 presentation 查询复用返回 `IDXGIAdapter1 + AdapterInfo` 的 selected-adapter resolver；backend-private `ResourceState`→`D3D12_RESOURCE_STATES` mapper 已按 buffer/texture 上下文拆分；DXIL shader module 校验 `DXBC` 容器，把 bytecode 复制进 backend-owned DXC `IDxcBlob` 后动态加载 `dxcompiler.dll` 提取 CBV/SRV/Sampler/resource + VS input reflection；D1 minimal bounded descriptor storage 拥有 CBV/SRV/UAV 与 SAMPLER shader-visible heap、free-list/generation/non-zero fence retirement；root signature plan 将 `UniformBuffer` 映射为 CBV table、`CombinedImageSampler` 拆成 SRV table + sampler table，并在 WARP unit test 中创建真实 root signature 与 graphics PSO；public D3D12 device 创建已接通 Win32 HWND 提取、D3D12 device/queue/fence、DXGI swapchain、RTV backbuffer、per-frame allocator/fence slot clear-present 和 resize clear integration；device-lost tracker 接入 clear-present/fence/present 失败路径，debug helper 将 `enableValidation` 映射到 D3D12 debug layer/DXGI InfoQueue，将 `enableDebugLabels` 映射到 `ID3D12Object::SetName()` | 不含真实 command list recording API、draw/PSO binding path、buffer/texture public resource path、完整 03e global/frame/transient allocator；当前 public D3D12 backend 只承诺 clear-present gate，feature profile 不暴露 bind group / sampler capability；resource/copy API 必须显式 unsupported，不能 fallback；clear-present 不再每帧 present 后全队列等待，仅在 frame slot 复用、resize、WaitIdle、teardown 时等待；`DUCT_RHI_ENABLE_D3D12` 关闭或非 Windows 时 target 不构建 |
 | **rhi-dispatch** | 🟢 | 112 | `unit/rendering` | 中立 dispatch target，唯一拥有 public `CreateRHIDevice` / `EnumerateAdapters` / `AdapterSupportsPresentation` 定义；当前分发到 Vulkan 具名工厂；D3D12 选项开启时分发 adapter 枚举、presentation 查询和 present-capable clear-only device 创建到 `duct_rhi_d3d12` | Windows dispatch 静态链 Vulkan + D3D12 backend；`DUCT_RHI_ENABLE_D3D12=OFF` 时 D3D12 分支返回 explicit disabled，不 silent fallback |
 | **networking** | 🔵 | 547 | `unit/networking` | wire-scoped runtime id、PacketWriter/Reader 小端 codec、single-endpoint loopback transport、`PropertyHints::Replicated` | 无 socket、session、RPC、prediction、interest management；replication pilot 独立在 `duct_replication` |
-| **replication** | 🟡 pilot | 1686 | `unit/replication` + `integration/replication` | reflection-driven schema、announce identity reconciliation、full snapshot encode/decode、capture/apply pure functions、SimulationDomain system 壳、loopback Transform host→client e2e | N2 pilot，不是完整 multiplayer stack；无 delta、spawn/despawn、real transport/session、prediction、authority/security policy |
+| **replication** | 🟡 pilot | 1693 | `unit/replication` + `integration/replication` | reflection-driven schema、announce identity reconciliation、full snapshot encode/decode、capture/apply pure functions、SimulationDomain system 壳、loopback Transform host→client e2e | N2 pilot，不是完整 multiplayer stack；无 delta、spawn/despawn、real transport/session、prediction、authority/security policy |
 | **post-processing** | 🟡 v0 | 471 | `unit/rendering` | Reinhard tonemap pass、ViewportColor/editor path 使用 | 无 bloom、SSAO、TAA |
 | **frame-graph** | 🟡 v0 | 850 | `unit/rendering` | builder-only pass 注册、显式 compile plan、基础资源声明校验、顺序执行 | 无自动 barrier、aliasing、pass 剔除 |
 | **gpu-resource-bridge** | 🟡 v0 | 348 | `unit/rendering` | CPU resource 到 GPU resource 的 typed bridge 基础；texture upload 要求显式 RHI format，支持 tightly packed RGBA8/RGBA16F/R16G16F | 功能有限；padded rowPitch、staging ring、异步 GPU upload/resource async 仍未实现 |
 | **camera** | 🟡 v0 | 313 | `unit/camera` | CameraComponent、ProjectionType enum reflection、CameraSystem、editor mutable accessor 注册 | 无 camera stack、render target binding、viewport policy |
 | **gpu-upload** | 🟡 v0 | 298 | `unit/rendering` | CPU->GPU buffer/texture upload glue | 同步上传；无 staging ring |
 | **editor-ui** | 🔵 | 472 | `unit/editor_ui` | PropertyRenderer 支持只读 + callback 可写重载，标量/vector/enum 展示/编辑 | 不直接写 ECS/Scene，不保存，不含 ECS/Scene 依赖 |
-| **imgui-theme** | 🟢 | 671 | `unit/imgui_theme` | EditorThemeSourceTokens / EditorThemeRuntimeTokens 双层；EditorColorRole/SpacingRole/FontRole/IconRole 枚举；MakeThemeSource / ResolveThemeTokens / ApplyThemeToImGuiStyle 三段式 API；EditorThemeRuntimeStore（Apply/Current/Reset）；IEditorFontResolver 接口；DuctIndustrialGraphite 通过 Inter / JetBrains Mono font specs 解析真实字体；public theme access 只走 `TryColor` / `TrySpacing`，空 store / 越界 role accessor 返回 `Err` | IconRole 是 raster atlas 语义角色，不是字形编号槽；backend-only tests 仍可使用内置 ImGui default resolver |
-| **editor-framework** | 🔵 | ~2600 | `unit/editor_framework` | EditorShell（E7.5 产品 chrome owner：caption/menu、toolbar、status 容器走认证 `DuctShellBar`，caption title 走 `DuctPanelHeader`，工具栏走认证 `DuctToolbar`，状态走认证 `DuctStatusPill`，稳定 dockspace/default layout）、ViewportPanel（缺 texture 显式 Err，不绘制 placeholder）、EditorReflectionContext、EditContext/EditorSelection（多选）、EditorCommandStack/IEditorCommand + explicit merge key；EditorPanelRegistry/MenuRegistry/CommandRegistry（稳定名 + interned handle）；EditorLayoutManager（dock 状态唯一所有者，真实 ImGui context 上 load，default dock build 使用 shell dockspace id + size）；EditorServices borrowed-services bag（含 ui draw context + active tool name）；WriteReflectedProperty；EditorInputChord/ActionRegistry/BindingRegistry/InputSystem（frame resolve + context 优先级）；EditorSettings（editor_settings.toml）；EditorViewportCameraTuning（飞行速度持久化）；ViewportNavigationTool（RMB 相机 + WASD + 调速）；EditorDebugDrawList（CPU grid overlay）；EditorDocumentRegistry/EditorProjectSession/EditorDocument/EditorDocumentId；EditorTransaction（document-scoped） | 无资产浏览器/编辑器 world；keymap 编辑 UI/IO 未实现；panel header/viewport overlay product state 未由 framework 发明 |
-| **editor-documents** | 🔵 | ~520 | `unit/editor_documents` | SceneCommandContext（IEditorCommandContext Scene 实现）；SetTrivialReflectedPropertyCommand；SetTransformCommand（带父矩阵 world↔local TRS + undo/redo）；SceneDocument v0（DocumentId 派生自项目相对路径，dirty/save/IsDirty） | v0 只覆盖 Scene 文档；Material/Blueprint/Graph 文档 post-E6 |
-| **editor-panels** | 🔵 | ~520 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错 | Console/Asset Browser/Play Mode 等产品面等待 UI Lab 认证后再接回 |
-| **editor-tools** | 🔵 | ~460 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
-| **editor-widgets** | 🔵 | 2185 | `unit/editor_widgets` + `unit/editor_tools`（compile-boundary + matrix adapter） | `DuctTextButton` / `DuctIconButton` / `DuctStatusPill` 内部组合 DGUI primitives，同时保持兼容 public API；`DuctToolButton` / `DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem` 提供 engine 侧 editor chrome primitive；Batch 3 新增 certified product widget API：`DuctPanelHeader`（width 包含 icon/status/action rail，无 trailing SameLine 泄漏）、`DuctEmptyState`、`DuctFeedbackBanner`（width 包含 severity/action rail，message 与 severity badge label 分离，无 trailing SameLine 泄漏）、`DuctToastStack`、`DuctModalSurface`、`DuctProjectRow`、`DuctViewportOverlay`（无 trailing SameLine 泄漏）；Batch 4 新增 `DuctShellBar` / metrics，供真实 EditorShell caption/menu、toolbar、status container 消费 certified DGUI chrome；public header 只消费 `UiDrawContext` 与 product-facing desc/result，不暴露 DGUI/ImGui internals；EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角；button/status/product widgets 已迁到 DGUI composition；toolbar/gizmo 仍是 editor-specific widgets；这些 product widgets 只做呈现与本帧 click/hover result，Project Launcher/Shell workflow state 与 command execution 仍归产品层；资产浏览器等更完整产品面仍待后续批次 |
-| **dgui** | 🔵 | 2454 | `unit/dgui` + `ui_lab` | Duct-owned editor UI visual foundation：`DguiContext`、theme-derived `DguiStyle`/metrics、Duct-owned geometry/layout helpers、frame stats、visual budget/quality resolver、cheap/texture effects、Cinematic blur request gate、draw primitives、Button/IconButton/StatusBadge/DenseRow/Card/SidebarItem/SearchBox、virtual list；public headers 不暴露 ImGui internal types | 无真实 offscreen blur pass、无 thumbnail cache/LRU；DGUI 不拥有 Project Launcher/Content Browser/Console 产品流程，Project Launcher v0 归 `editor-app` 上层入口所有并消费 DGUI/certified widgets |
-| **editor-project** | 🔵 | ~770 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/set-state，缺失 index 返回空、损坏格式返回 Err，remove/set-state 对不存在 ProjectId 返回 `FileNotFound`，save 拒绝无效 entry state | 模板服务 + Project Launcher 数据/IO 基础，非 runtime document；Create/Open/recent rows 已接产品入口；损坏 recent index 需要显式 repair/reset，不由 Open/Create 静默覆盖；Import/Scan/Reveal/native file dialog 仍未实现 |
+| **imgui-theme** | 🟢 | 677 | `unit/imgui_theme` | EditorThemeSourceTokens / EditorThemeRuntimeTokens 双层；EditorColorRole/SpacingRole/FontRole/IconRole 枚举；MakeThemeSource / ResolveThemeTokens / ApplyThemeToImGuiStyle 三段式 API；EditorThemeRuntimeStore（Apply/Current/Reset）；IEditorFontResolver 接口；DuctIndustrialGraphite 通过 Inter / JetBrains Mono font specs 解析真实字体；public theme access 只走 `TryColor` / `TrySpacing`，空 store / 越界 role accessor 返回 `Err` | IconRole 是 raster atlas 语义角色，不是字形编号槽；backend-only tests 仍可使用内置 ImGui default resolver |
+| **editor-framework** | 🔵 | 5139 | `unit/editor_framework` | EditorShell（E7.5 产品 chrome owner：caption/menu、toolbar、status 容器走认证 `DuctShellBar`，caption title 走 `DuctPanelHeader`，工具栏走认证 `DuctToolbar`，状态走认证 `DuctStatusPill`，稳定 dockspace/default layout）、ViewportPanel（缺 texture 显式 Err，不绘制 placeholder）、EditorReflectionContext、EditContext/EditorSelection（多选）、EditorCommandStack/IEditorCommand + explicit merge key；EditorPanelRegistry/MenuRegistry/CommandRegistry（稳定名 + interned handle）；EditorLayoutManager（dock 状态唯一所有者，真实 ImGui context 上 load，default dock build 使用 shell dockspace id + size）；EditorServices borrowed-services bag（含 ui draw context + active tool name）；WriteReflectedProperty；EditorInputChord/ActionRegistry/BindingRegistry/InputSystem（frame resolve + context 优先级）；EditorSettings（editor_settings.toml）；EditorViewportCameraTuning（飞行速度持久化）；ViewportNavigationTool（RMB 相机 + WASD + 调速）；EditorDebugDrawList（CPU grid overlay）；EditorDocumentRegistry/EditorProjectSession/EditorDocument/EditorDocumentId；EditorTransaction（document-scoped） | 无资产浏览器/编辑器 world；keymap 编辑 UI/IO 未实现；panel header/viewport overlay product state 未由 framework 发明 |
+| **editor-documents** | 🔵 | 845 | `unit/editor_documents` | SceneCommandContext（IEditorCommandContext Scene 实现）；SetTrivialReflectedPropertyCommand；SetTransformCommand（带父矩阵 world↔local TRS + undo/redo）；SceneDocument v0（DocumentId 派生自项目相对路径，dirty/save/IsDirty） | v0 只覆盖 Scene 文档；Material/Blueprint/Graph 文档 post-E6 |
+| **editor-panels** | 🔵 | 546 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错 | Console/Asset Browser/Play Mode 等产品面等待 UI Lab 认证后再接回 |
+| **editor-tools** | 🔵 | 587 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
+| **editor-widgets** | 🔵 | 2581 | `unit/editor_widgets` + `unit/editor_tools`（compile-boundary + matrix adapter） | `DuctTextButton` / `DuctIconButton` / `DuctStatusPill` 内部组合 DGUI primitives，同时保持兼容 public API；`DuctToolButton` / `DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem` 提供 engine 侧 editor chrome primitive；Batch 3 新增 certified product widget API：`DuctPanelHeader`（width 包含 icon/status/action rail，无 trailing SameLine 泄漏）、`DuctEmptyState`、`DuctFeedbackBanner`（width 包含 severity/action rail，message 与 severity badge label 分离，无 trailing SameLine 泄漏）、`DuctToastStack`、`DuctModalSurface`、`DuctProjectRow`、`DuctViewportOverlay`（无 trailing SameLine 泄漏）；Batch 4 新增 `DuctShellBar` / metrics，供真实 EditorShell caption/menu、toolbar、status container 消费 certified DGUI chrome；public header 只消费 `UiDrawContext` 与 product-facing desc/result，不暴露 DGUI/ImGui internals；EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角；button/status/product widgets 已迁到 DGUI composition；toolbar/gizmo 仍是 editor-specific widgets；这些 product widgets 只做呈现与本帧 click/hover result，Project Launcher/Shell workflow state 与 command execution 仍归产品层；资产浏览器等更完整产品面仍待后续批次 |
+| **dgui** | 🔵 | 2460 | `unit/dgui` + `ui_lab` | Duct-owned editor UI visual foundation：`DguiContext`、theme-derived `DguiStyle`/metrics、Duct-owned geometry/layout helpers、frame stats、visual budget/quality resolver、cheap/texture effects、Cinematic blur request gate、draw primitives、Button/IconButton/StatusBadge/DenseRow/Card/SidebarItem/SearchBox、virtual list；public headers 不暴露 ImGui internal types | 无真实 offscreen blur pass、无 thumbnail cache/LRU；DGUI 不拥有 Project Launcher/Content Browser/Console 产品流程，Project Launcher v0 归 `editor-app` 上层入口所有并消费 DGUI/certified widgets |
+| **editor-project** | 🔵 | 947 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/set-state，缺失 index 返回空、损坏格式返回 Err，remove/set-state 对不存在 ProjectId 返回 `FileNotFound`，save 拒绝无效 entry state | 模板服务 + Project Launcher 数据/IO 基础，非 runtime document；Create/Open/recent rows 已接产品入口；损坏 recent index 需要显式 repair/reset，不由 Open/Create 静默覆盖；Import/Scan/Reveal/native file dialog 仍未实现 |
 
 **工具与入口（非 engine/LOC 表）**：
 
@@ -247,13 +247,13 @@ L0 平台
 
 ## 第五部分：数据快照（客观，可复核）
 
-- `engine/` 自写代码：**74,408 LOC**，**559** 个 `.h/.cpp` 文件。
-- 仓库 runtime/editor/tool/labs/tests 源码合计：**154,659 LOC**，**925** 个 `.h/.cpp` 文件。
+- `engine/` 自写代码：**74,613 LOC**，**559** 个 `.h/.cpp` 文件。
+- 仓库 runtime/editor/tool/labs/tests 源码合计：**155,347 LOC**，**925** 个 `.h/.cpp` 文件。
 - `engine/` 静态库 target：**31** 个（含 E6 新增：`duct_imgui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`，E7 新增 `duct_ui_runtime`、`duct_dgui`）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
 - 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **2** 个 opt-in lab（`ui_lab`、`rendering_lab`，需 `DUCT_BUILD_LABS=ON`）。
-- 测试源码文件：**279** 个。
-- 快照日期：2026-06-26（Editor UI Industrialization Batch 5）。
+- 测试源码文件：**282** 个。
+- 快照日期：2026-06-26（Editor UI Industrialization Batch 5；per-module LOC 经磁盘重新枚举校准）。
 
 ### 怎么自己复核这份报告（PowerShell）
 
