@@ -10,74 +10,74 @@
     {
       "role": "DuctLogo",
       "displayName": "Duct Logo",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 0, "y": 0, "width": 128, "height": 128}
+      "class": "brand",
+      "source": "brand/duct_logo_128.png"
     },
     {
       "role": "NewFile",
       "displayName": "New File",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 128, "y": 0, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/new_file_128.png"
     },
     {
       "role": "OpenFolder",
       "displayName": "Open Folder",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 256, "y": 0, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/open_folder_128.png"
     },
     {
       "role": "History",
       "displayName": "History",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 384, "y": 0, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/history_128.png"
     },
     {
       "role": "SearchFolder",
       "displayName": "Search Folder",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 0, "y": 128, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/search_folder_128.png"
     },
     {
       "role": "ImportFolder",
       "displayName": "Import Folder",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 128, "y": 128, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/import_folder_128.png"
     },
     {
       "role": "Tiles",
       "displayName": "Tiles",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 256, "y": 128, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/tiles_128.png"
     },
     {
       "role": "AssetCubes",
       "displayName": "Asset Cubes",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 384, "y": 128, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/asset_cubes_128.png"
     },
     {
       "role": "DocumentList",
       "displayName": "Document List",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 0, "y": 256, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/document_list_128.png"
     },
     {
       "role": "Settings",
       "displayName": "Settings",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 128, "y": 256, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/settings_128.png"
     },
     {
       "role": "Pin",
       "displayName": "Pin",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 256, "y": 256, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/pin_128.png"
     },
     {
       "role": "DuplicateFile",
       "displayName": "Duplicate File",
-      "source": "../../../engine/ui/icons/duct_editor_icons.png",
-      "sourceRect": {"x": 384, "y": 256, "width": 128, "height": 128}
+      "class": "asset",
+      "source": "asset/duplicate_file_128.png"
     }
   ]
 }

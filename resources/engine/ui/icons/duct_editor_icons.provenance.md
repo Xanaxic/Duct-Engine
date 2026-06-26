@@ -6,20 +6,21 @@
 - Atlas: `duct_editor_icons`
 - Size: `512x384`
 - Icons: `12`
+- Generated Atlas SHA-256: `21a80c272062ad119b16f3b6d177a324d1888262746ba90bafbd8c36fb0d6520`
 
 ## Role Mapping
 
-| Role | Display Name | Source | Source Rect | Atlas Rect |
-| --- | --- | --- | --- | --- |
-| `DuctLogo` | Duct Logo | `resources/engine/ui/icons/duct_editor_icons.png` | `0,0,128,128` | `0,0,128,128` |
-| `NewFile` | New File | `resources/engine/ui/icons/duct_editor_icons.png` | `128,0,128,128` | `128,0,128,128` |
-| `OpenFolder` | Open Folder | `resources/engine/ui/icons/duct_editor_icons.png` | `256,0,128,128` | `256,0,128,128` |
-| `History` | History | `resources/engine/ui/icons/duct_editor_icons.png` | `384,0,128,128` | `384,0,128,128` |
-| `SearchFolder` | Search Folder | `resources/engine/ui/icons/duct_editor_icons.png` | `0,128,128,128` | `0,128,128,128` |
-| `ImportFolder` | Import Folder | `resources/engine/ui/icons/duct_editor_icons.png` | `128,128,128,128` | `128,128,128,128` |
-| `Tiles` | Tiles | `resources/engine/ui/icons/duct_editor_icons.png` | `256,128,128,128` | `256,128,128,128` |
-| `AssetCubes` | Asset Cubes | `resources/engine/ui/icons/duct_editor_icons.png` | `384,128,128,128` | `384,128,128,128` |
-| `DocumentList` | Document List | `resources/engine/ui/icons/duct_editor_icons.png` | `0,256,128,128` | `0,256,128,128` |
-| `Settings` | Settings | `resources/engine/ui/icons/duct_editor_icons.png` | `128,256,128,128` | `128,256,128,128` |
-| `Pin` | Pin | `resources/engine/ui/icons/duct_editor_icons.png` | `256,256,128,128` | `256,256,128,128` |
-| `DuplicateFile` | Duplicate File | `resources/engine/ui/icons/duct_editor_icons.png` | `384,256,128,128` | `384,256,128,128` |
+| Role | Display Name | Class | Source | Source Hash | Source Rect | Atlas Rect |
+| --- | --- | --- | --- | --- | --- | --- |
+| `DuctLogo` | Duct Logo | `brand` | `resources/source/ui/icons/brand/duct_logo_128.png` | `648a6c87f70c62b87c0f7f729a4a624e7e4ae32e222618eec1205ed6f6604092` | `full` | `0,0,128,128` |
+| `NewFile` | New File | `asset` | `resources/source/ui/icons/asset/new_file_128.png` | `f4a3a8750f2d4613a9c1fb5d2c3c57fb4db31dea94b67666186d2555ba161f60` | `full` | `128,0,128,128` |
+| `OpenFolder` | Open Folder | `asset` | `resources/source/ui/icons/asset/open_folder_128.png` | `bb71a888ac3acdea62ca918aaad3a684e33b6b0a6bfc1f3c7b0ccf637cd0f929` | `full` | `256,0,128,128` |
+| `History` | History | `asset` | `resources/source/ui/icons/asset/history_128.png` | `8d616c1783635cb99412205d02a9890f65367f80f9047307ebea9587fcbcf862` | `full` | `384,0,128,128` |
+| `SearchFolder` | Search Folder | `asset` | `resources/source/ui/icons/asset/search_folder_128.png` | `c24d61d95656f6768bfe4f59421f3fbecffd772ce4f6b4ad0c64b12a279ac427` | `full` | `0,128,128,128` |
+| `ImportFolder` | Import Folder | `asset` | `resources/source/ui/icons/asset/import_folder_128.png` | `30edc2bb055ec3306e6dad7cf0c14df9ff5072d71c6f9c86e453cf5ffe30dc3d` | `full` | `128,128,128,128` |
+| `Tiles` | Tiles | `asset` | `resources/source/ui/icons/asset/tiles_128.png` | `4e9a3312a1c766e0cfcf8814f98fe968dd3372e60c5437555bb2cfc7fd81e218` | `full` | `256,128,128,128` |
+| `AssetCubes` | Asset Cubes | `asset` | `resources/source/ui/icons/asset/asset_cubes_128.png` | `94bc55a11cd6e2691bf313f4a9bc5bcd1ec26ffb6318fb875efcb0b1365c42c2` | `full` | `384,128,128,128` |
+| `DocumentList` | Document List | `asset` | `resources/source/ui/icons/asset/document_list_128.png` | `3aa2b279ab52c4a8b3bf7705760bb02596f11a323939603b93fbafd239518bc8` | `full` | `0,256,128,128` |
+| `Settings` | Settings | `asset` | `resources/source/ui/icons/asset/settings_128.png` | `439ec38285cc38f382d436d2daeddc6653c2baa250ed48284874a0ab46c3970a` | `full` | `128,256,128,128` |
+| `Pin` | Pin | `asset` | `resources/source/ui/icons/asset/pin_128.png` | `95413867bbc3433ddc65e1336c41e7e4319372a729a8d905bc0af3b6d57d94f4` | `full` | `256,256,128,128` |
+| `DuplicateFile` | Duplicate File | `asset` | `resources/source/ui/icons/asset/duplicate_file_128.png` | `f3dddd5f111053fca77b9d2595bb7c102e471b8cabfe4fdcde85bd9908ea2e20` | `full` | `384,256,128,128` |

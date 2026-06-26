@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import binascii
+import hashlib
 import json
 import re
 import struct
@@ -17,6 +18,15 @@ from typing import Any
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 ROLE_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
+SOURCE_FILENAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_(\d+)\.png$")
+ALLOWED_ICON_CLASSES = {"toolbar", "status", "asset", "brand", "illustration"}
+ALLOWED_SIZES_BY_CLASS = {
+    "toolbar": {32, 64},
+    "status": {32, 64},
+    "asset": {128},
+    "brand": {128, 256, 512},
+    "illustration": {256, 512},
+}
 
 
 @dataclass(frozen=True)
@@ -31,7 +41,9 @@ class PixelRect:
 class IconSource:
     role: str
     display_name: str
+    icon_class: str
     source: Path
+    source_text: str
     source_rect: PixelRect | None
 
 
@@ -55,6 +67,7 @@ class RgbaImage:
     width: int
     height: int
     pixels: bytes
+    has_alpha_channel: bool = True
 
 
 def _read_u32(data: bytes, offset: int) -> int:
@@ -153,7 +166,12 @@ def read_png_rgba(path: Path) -> RgbaImage:
         elif color_type == 6:
             rgba[i * 4 : i * 4 + 4] = rows[i * 4 : i * 4 + 4]
 
-    return RgbaImage(width=width, height=height, pixels=bytes(rgba))
+    return RgbaImage(
+        width=width,
+        height=height,
+        pixels=bytes(rgba),
+        has_alpha_channel=color_type in (4, 6),
+    )
 
 
 def _paeth(a: int, b: int, c: int) -> int:
@@ -197,7 +215,7 @@ def load_manifest(path: Path) -> Manifest:
         raise ValueError("icon manifest requires atlas object")
     name = _required_string(atlas, "name")
     width = _required_int(atlas, "width")
-    padding = int(atlas.get("padding", 0))
+    padding = _required_int(atlas, "padding")
     virtual_path = _required_string(atlas, "virtualPath")
     if width <= 0:
         raise ValueError("atlas.width must be positive")
@@ -223,9 +241,33 @@ def load_manifest(path: Path) -> Manifest:
         seen.add(role)
 
         display_name = _required_string(raw, "displayName")
-        source = (path.parent / _required_string(raw, "source")).resolve()
+        icon_class = _required_string(raw, "class")
+        if icon_class not in ALLOWED_ICON_CLASSES:
+            raise ValueError(f"{role}.class must be one of {sorted(ALLOWED_ICON_CLASSES)}")
+
+        source_text = _required_string(raw, "source")
+        source_path = Path(source_text)
+        if source_path.is_absolute():
+            raise ValueError(f"{role}.source must be relative to the manifest")
+        if source_path.suffix.lower() != ".png":
+            raise ValueError(f"{role}.source must reference a PNG file")
+        if source_path.parts[0] != icon_class:
+            raise ValueError(f"{role}.class must match source directory")
+        source = (path.parent / source_path).resolve()
+        class_root = (path.parent / icon_class).resolve()
+        try:
+            source.relative_to(class_root)
+        except ValueError as exc:
+            raise ValueError(f"{role}.source must remain inside its class directory") from exc
+        if not source.exists():
+            raise ValueError(f"{role}.source does not exist: {source_text}")
+
         rect = None
         if "sourceRect" in raw:
+            if raw.get("bootstrapSourceRect") is not True:
+                raise ValueError(
+                    f"{role}.sourceRect is reserved for explicit bootstrap/legacy entries"
+                )
             source_rect = raw["sourceRect"]
             if not isinstance(source_rect, dict):
                 raise ValueError(f"{role}.sourceRect must be an object")
@@ -237,9 +279,24 @@ def load_manifest(path: Path) -> Manifest:
             )
             if rect.width <= 0 or rect.height <= 0:
                 raise ValueError(f"{role}.sourceRect must have positive dimensions")
-        icons.append(IconSource(role=role, display_name=display_name, source=source, source_rect=rect))
+        icons.append(
+            IconSource(
+                role=role,
+                display_name=display_name,
+                icon_class=icon_class,
+                source=source,
+                source_text=source_text,
+                source_rect=rect,
+            )
+        )
 
-    return Manifest(name=name, atlas_width=width, padding=padding, virtual_path=virtual_path, icons=icons)
+    return Manifest(
+        name=name,
+        atlas_width=width,
+        padding=padding,
+        virtual_path=virtual_path,
+        icons=icons,
+    )
 
 
 def _required_string(data: dict[str, Any], key: str) -> str:
@@ -271,14 +328,22 @@ def crop(image: RgbaImage, rect: PixelRect | None, source_name: str) -> RgbaImag
     dst_stride = rect.width * 4
     for y in range(rect.height):
         src_start = ((rect.y + y) * image.width + rect.x) * 4
-        out[y * dst_stride : (y + 1) * dst_stride] = image.pixels[src_start : src_start + dst_stride]
-    return RgbaImage(width=rect.width, height=rect.height, pixels=bytes(out))
+        out[y * dst_stride : (y + 1) * dst_stride] = image.pixels[
+            src_start : src_start + dst_stride
+        ]
+    return RgbaImage(
+        width=rect.width,
+        height=rect.height,
+        pixels=bytes(out),
+        has_alpha_channel=image.has_alpha_channel,
+    )
 
 
 def pack_icons(manifest: Manifest) -> tuple[RgbaImage, list[PackedIcon]]:
     loaded: list[tuple[IconSource, RgbaImage]] = []
     for icon in manifest.icons:
         source = crop(read_png_rgba(icon.source), icon.source_rect, icon.role)
+        validate_icon_image(icon, source)
         if source.width > manifest.atlas_width:
             raise ValueError(f"{icon.role} is wider than atlas.width")
         loaded.append((icon, source))
@@ -292,6 +357,8 @@ def pack_icons(manifest: Manifest) -> tuple[RgbaImage, list[PackedIcon]]:
             x = 0
             y += row_height + manifest.padding
             row_height = 0
+        if x + image.width > manifest.atlas_width:
+            raise ValueError(f"{icon.role} cannot fit within atlas.width")
         packed.append(PackedIcon(icon, PixelRect(x=x, y=y, width=image.width, height=image.height)))
         x += image.width + manifest.padding
         row_height = max(row_height, image.height)
@@ -309,6 +376,36 @@ def pack_icons(manifest: Manifest) -> tuple[RgbaImage, list[PackedIcon]]:
             pixels[dst : dst + image.width * 4] = image.pixels[src : src + image.width * 4]
 
     return RgbaImage(width=manifest.atlas_width, height=atlas_height, pixels=bytes(pixels)), packed
+
+
+def validate_icon_image(icon: IconSource, image: RgbaImage) -> None:
+    declared_size = _declared_source_size(icon)
+    if image.width != declared_size or image.height != declared_size:
+        raise ValueError(
+            f"{icon.role} source size must match filename size {declared_size}x{declared_size}"
+        )
+    allowed_sizes = ALLOWED_SIZES_BY_CLASS[icon.icon_class]
+    if declared_size not in allowed_sizes:
+        sizes = ", ".join(str(size) for size in sorted(allowed_sizes))
+        raise ValueError(
+            f"{icon.role} class {icon.icon_class} does not allow size {declared_size}; "
+            f"allowed sizes: {sizes}"
+        )
+    if icon.icon_class in {"toolbar", "status"}:
+        if not image.has_alpha_channel:
+            raise ValueError(f"{icon.role} {icon.icon_class} icon must include alpha")
+        alpha_values = image.pixels[3::4]
+        if all(alpha == 255 for alpha in alpha_values):
+            raise ValueError(f"{icon.role} {icon.icon_class} icon must include transparent pixels")
+
+
+def _declared_source_size(icon: IconSource) -> int:
+    match = SOURCE_FILENAME_RE.fullmatch(Path(icon.source_text).name)
+    if match is None:
+        raise ValueError(
+            f"{icon.role}.source filename must be lower snake case and end with _<size>.png"
+        )
+    return int(match.group(1))
 
 
 def render_role_header(manifest: Manifest) -> str:
@@ -341,12 +438,14 @@ def render_role_header(manifest: Manifest) -> str:
             "    std::string_view displayName;",
             "};",
             "",
-            "inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIconRoles{{",
+            "inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> "
+            "kEditorIconRoles{{",
         ]
     )
     for icon in manifest.icons:
         lines.append(
-            f'    {{EditorIconRole::{icon.role}, "{icon.role}", "{_cpp_string(icon.display_name)}"}},'
+            f'    {{EditorIconRole::{icon.role}, "{icon.role}", '
+            f'"{_cpp_string(icon.display_name)}"}},'
         )
     lines.extend(["}};", "", "} // namespace duct::imgui_theme", ""])
     return "\n".join(lines)
@@ -384,7 +483,8 @@ def render_manifest_header(manifest: Manifest, packed: list[PackedIcon]) -> str:
         [
             "    }};",
             "",
-            "[[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept -> UiIconManifestDesc {",
+            "[[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept "
+            "-> UiIconManifestDesc {",
             "    return UiIconManifestDesc{",
             "        .entries = kGeneratedEditorIconManifestEntries.data(),",
             "        .entryCount = kGeneratedEditorIconManifestEntries.size(),",
@@ -400,6 +500,7 @@ def render_manifest_header(manifest: Manifest, packed: list[PackedIcon]) -> str:
 
 
 def render_provenance(manifest: Manifest, atlas: RgbaImage, packed: list[PackedIcon]) -> str:
+    atlas_hash = hashlib.sha256(_png_bytes(atlas)).hexdigest()
     lines = [
         "# Duct Editor Icons Provenance",
         "",
@@ -409,11 +510,12 @@ def render_provenance(manifest: Manifest, atlas: RgbaImage, packed: list[PackedI
         f"- Atlas: `{manifest.name}`",
         f"- Size: `{atlas.width}x{atlas.height}`",
         f"- Icons: `{len(packed)}`",
+        f"- Generated Atlas SHA-256: `{atlas_hash}`",
         "",
         "## Role Mapping",
         "",
-        "| Role | Display Name | Source | Source Rect | Atlas Rect |",
-        "| --- | --- | --- | --- | --- |",
+        "| Role | Display Name | Class | Source | Source Hash | Source Rect | Atlas Rect |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     root = Path.cwd()
     for icon in packed:
@@ -428,12 +530,31 @@ def render_provenance(manifest: Manifest, atlas: RgbaImage, packed: list[PackedI
             if source_rect is None
             else f"{source_rect.x},{source_rect.y},{source_rect.width},{source_rect.height}"
         )
+        source_hash = hashlib.sha256(icon.source.source.read_bytes()).hexdigest()
         lines.append(
-            f"| `{icon.source.role}` | {icon.source.display_name} | `{source}` | "
+            f"| `{icon.source.role}` | {icon.source.display_name} | `{icon.source.icon_class}` | "
+            f"`{source}` | `{source_hash}` | "
             f"`{source_rect_text}` | `{rect.x},{rect.y},{rect.width},{rect.height}` |"
         )
     lines.append("")
     return "\n".join(lines)
+
+
+def _png_bytes(image: RgbaImage) -> bytes:
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        crc = binascii.crc32(kind)
+        crc = binascii.crc32(payload, crc) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)
+
+    rows = bytearray()
+    stride = image.width * 4
+    for y in range(image.height):
+        rows.append(0)
+        rows.extend(image.pixels[y * stride : (y + 1) * stride])
+
+    ihdr = struct.pack(">IIBBBBB", image.width, image.height, 8, 6, 0, 0, 0)
+    payload = PNG_SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(rows), 9))
+    return payload + chunk(b"IEND", b"")
 
 
 def _cpp_string(value: str) -> str:

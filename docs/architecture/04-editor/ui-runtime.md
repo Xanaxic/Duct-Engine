@@ -93,8 +93,9 @@ owner：它持有 theme store、icon registry、texture policy view 和 effect t
   `IEditorFontResolver` 传入。缺字体、重复字体或 dpiScale 不匹配应显式 `Err`，不能回退到
   BuiltIn resolver。
 - **icon 语义 API 稳定，资源布局可变**：调用方只依赖 `EditorIconRole`；atlas 尺寸、packing
-  方式、role→rect 映射由 generated manifest 隔离。当前 checked-in atlas 仍是 12 个 role 的
-  bootstrap 资源，但 runtime 不再把 4x3 grid 或 enum ordinal 顺序当作 ABI。
+  方式、role→rect 映射由 generated manifest 隔离。当前 checked-in atlas 由
+  `resources/source/ui/icons/<class>/<role>_<size>.png` 与 manifest 生成，runtime 不再把 4x3 grid、
+  whole-atlas `sourceRect` 或 enum ordinal 顺序当作 ABI。
 - **不提供 icon fallback**：缺 atlas、缺 manifest、缺 role、越界 role、零 texture id 都显式 `Err`。
   产品面不能用文字、空白、默认图标或 fake success 代替 raster atlas。
 - **texture policy 只描述预算与可用性，不扩容 backend**：`duct_ui_runtime` 不扩大
