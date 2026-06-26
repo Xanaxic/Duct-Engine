@@ -519,11 +519,13 @@ auto RemoveProjectIndexEntry(EditorProjectIndex& index, core::ProjectId projectI
         return MutateError("remove requires a non-null ProjectId");
     }
 
-    index.entries.erase(std::remove_if(index.entries.begin(), index.entries.end(),
-                                       [projectId](const EditorProjectIndexEntry& entry) {
-                                           return entry.projectId == projectId;
-                                       }),
-                        index.entries.end());
+    auto entry = FindEntry(index, projectId);
+    if (entry == index.entries.end()) {
+        return Result<void>::Err(ErrorCode::FileNotFound,
+                                 "ProjectIndex: ProjectId not found in index");
+    }
+
+    index.entries.erase(entry);
     return Result<void>::Ok();
 }
 

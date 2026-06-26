@@ -90,10 +90,11 @@ borrowed draw context 与 theme color role。`duct_dgui` 被 PRIVATE 链接，�
   `StatusBadge`、现有 `DuctTextButton` / `DuctIconButton` / `DuctToolButton` 和 DGUI draw primitives。
   `DuctPanelHeader` 的 `width` 是整个 grouped header 的占用宽度，包含 leading icon、状态 badge 和
   action rail；实现会先预留右侧 rail，再绘制左侧 dense row，并且不向调用方泄漏 trailing `SameLine()`。
-  `DuctFeedbackBanner` 的 severity badge label 与 message 分离；未提供自定义 severity label 时使用
-  Info/Warning/Error/Success 默认文案，避免把长诊断重复画进 badge。`DuctViewportOverlay` 在内部
-  group 中绘制 badge/stat/action strip，只在同组 item 之间调用 `SameLine()`，不得把 trailing same-line
-  状态泄漏给调用方的下一个控件。
+  `DuctFeedbackBanner` 的 `width` 是整个 grouped banner 的占用宽度，包含 severity badge 和 optional
+  action rail；实现先预留右侧 rail 再绘制 message row，并且不向调用方泄漏 trailing `SameLine()`。
+  severity badge label 与 message 分离；未提供自定义 severity label 时使用 Info/Warning/Error/Success
+  默认文案，避免把长诊断重复画进 badge。`DuctViewportOverlay` 在内部 group 中绘制 badge/stat/action
+  strip，只在同组 item 之间调用 `SameLine()`，不得把 trailing same-line 状态泄漏给调用方的下一个控件。
   caller 继续拥有 workflow state：toast 消息与生命周期、modal open/close 与 command execution、
   Project Launcher 的 `ProjectId` / path validation / index IO、Shell active tool 与 panel ownership 均不在
   widget 层持久化。widget result 只返回本帧 click/hover/active 与 caller-provided non-zero

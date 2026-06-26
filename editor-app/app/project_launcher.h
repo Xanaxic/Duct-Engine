@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace duct::editor {
 
@@ -30,6 +31,8 @@ struct ProjectLauncherActionResult {
     config::Project project;
     std::string indexWarning;
 };
+
+void LogProjectLauncherIndexWarning(std::string_view operation, std::string_view indexWarning);
 
 class ProjectLauncherController {
   public:

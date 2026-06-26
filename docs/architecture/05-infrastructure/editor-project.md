@@ -45,8 +45,9 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 - `SaveProjectIndexAtomic(index, path)`：写 versioned text format，并通过 `WriteTextFileAtomic`
   落盘。`UpsertProjectIndexEntry` 在写入内存 index 前 canonicalize 已存在的 project file/root
   path；`SetProjectIndexEntryState` 只更新 Valid / Missing / Corrupt 状态和 diagnostic；
-  `RemoveProjectIndexEntry` 只移除 index entry，不触碰磁盘 project 文件。save path 会拒绝无效
-  entry state，不能把未知 enum 值序列化成 fallback 文本。
+  `RemoveProjectIndexEntry` 只移除 index entry，不触碰磁盘 project 文件，且 ProjectId 不存在时返回
+  `FileNotFound` 而不是 no-op success。save path 会拒绝无效 entry state，不能把未知 enum 值序列化成
+  fallback 文本。
 - 不再离线生成 `.duct/editor/default_layout.ini`。Workspace 首次打开时由真实
   `EditorShell` / `EditorLayoutManager` 在真实 dockspace 上应用内置默认布局。
 - Transactional best-effort cleanup：manifest 未写成功时删除本调用创建的文件/目录；

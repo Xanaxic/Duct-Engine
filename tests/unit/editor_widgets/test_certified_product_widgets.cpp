@@ -337,6 +337,31 @@ TEST(CertifiedProductWidgets, PanelHeaderReservesRailAndDoesNotLeakSameLine) {
     EXPECT_LT(sentinelLocalX, 24.0F);
 }
 
+TEST(CertifiedProductWidgets, FeedbackBannerWidthIncludesSeverityAndActionRail) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    constexpr float kBannerWidth = 260.0F;
+    const ImVec2 bannerStart = ImGui::GetCursorScreenPos();
+    auto banner = duct::editor_widgets::DuctFeedbackBanner(
+        fixture.ui, duct::editor_widgets::DuctFeedbackBannerDesc{
+                        .kind = duct::editor_widgets::DuctFeedbackKind::Warning,
+                        .message = "Recent project index write failed after launch",
+                        .action = &kPrimaryAction,
+                        .width = kBannerWidth,
+                    });
+    const float bannerWidth = ImGui::GetItemRectMax().x - bannerStart.x;
+
+    ImGui::Button("Sentinel", ImVec2{60.0F, 20.0F});
+    const float sentinelLocalX = ImGui::GetItemRectMin().x - ImGui::GetWindowPos().x;
+
+    EndWindow();
+    ASSERT_TRUE(banner.IsOk()) << banner.GetMessage();
+    EXPECT_LE(bannerWidth, kBannerWidth + 1.0F);
+    EXPECT_LT(sentinelLocalX, 24.0F);
+}
+
 TEST(CertifiedProductWidgets, ViewportOverlayValidatesStatsAndActions) {
     ImGuiContextGuard guard;
     WidgetFixture fixture;

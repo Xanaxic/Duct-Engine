@@ -2,6 +2,7 @@
 
 #include "engine/core/core.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
 #include "engine/tools/editor_project/project_template.h"
 
 #include <chrono>
@@ -11,6 +12,8 @@
 namespace duct::editor {
 
 namespace {
+
+constexpr log::Category kLogCategory{"ProjectLauncher"};
 
 [[nodiscard]] auto NowUnixSeconds() noexcept -> std::uint64_t {
     using Clock = std::chrono::system_clock;
@@ -39,6 +42,17 @@ namespace {
 }
 
 } // namespace
+
+void LogProjectLauncherIndexWarning(std::string_view operation, std::string_view indexWarning) {
+    if (indexWarning.empty()) {
+        return;
+    }
+
+    const std::string operationText{operation};
+    const std::string warningText{indexWarning};
+    DUCT_LOG_WARN(kLogCategory, "%s succeeded with recent index warning: %s", operationText.c_str(),
+                  warningText.c_str());
+}
 
 auto ProjectLauncherController::Initialize(ProjectLauncherDesc desc) -> Result<void> {
     if (desc.indexPath.empty()) {

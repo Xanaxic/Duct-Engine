@@ -121,6 +121,22 @@ TEST(EditorProjectIndex, RemoveOnlyRemovesIndexEntry) {
     EXPECT_TRUE(std::filesystem::exists(projectPath));
 }
 
+TEST(EditorProjectIndex, RemoveMissingProjectIdReturnsFileNotFound) {
+    auto temp = duct::tests::TempDir::Create("editor_project_index_remove_missing").Unwrap();
+    const auto projectPath = temp.Path() / "Project" / "Sandbox.ductproj";
+    WriteFile(projectPath, "project");
+
+    EditorProjectIndex index;
+    ASSERT_TRUE(UpsertProjectIndexEntry(index, MakeEntry(projectPath)).IsOk());
+
+    auto remove = RemoveProjectIndexEntry(index, ProjectIdB());
+
+    ASSERT_TRUE(remove.IsErr());
+    EXPECT_EQ(remove.GetError(), duct::ErrorCode::FileNotFound);
+    ASSERT_EQ(index.entries.size(), 1u);
+    EXPECT_EQ(index.entries.front().projectId, ProjectIdA());
+}
+
 TEST(EditorProjectIndex, CorruptFileReturnsErr) {
     auto temp = duct::tests::TempDir::Create("editor_project_index_corrupt").Unwrap();
     const auto indexPath = temp.Path() / "projects.toml";

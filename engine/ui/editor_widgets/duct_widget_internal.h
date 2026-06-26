@@ -18,6 +18,10 @@ namespace duct::editor_widgets::detail {
 [[nodiscard]] auto ValidateAction(const ui_runtime::UiDrawContext& ui,
                                   const DuctWidgetActionDesc& action, const char* owner)
     -> Result<void>;
+[[nodiscard]] auto MeasureActionButtonWidth(const dgui::DguiContext& context,
+                                            const DuctWidgetActionDesc& action) noexcept -> float;
+[[nodiscard]] auto MeasureStatusBadgeWidth(const dgui::DguiContext& context,
+                                           const char* label) noexcept -> float;
 [[nodiscard]] auto DrawActionButton(const ui_runtime::UiDrawContext& ui,
                                     const DuctWidgetActionDesc& action, const char* owner)
     -> Result<bool>;

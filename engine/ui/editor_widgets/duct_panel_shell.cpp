@@ -63,25 +63,6 @@ class ImGuiGroupScope {
     return Result<void>::Err(ErrorCode::InvalidData, "DuctPanelHeader state is invalid");
 }
 
-[[nodiscard]] auto BadgeWidth(const dgui::DguiContext& context, const char* label) noexcept
-    -> float {
-    return ImGui::CalcTextSize(label).x + context.style.metrics.padSm * 2.0F;
-}
-
-[[nodiscard]] auto ActionWidth(const dgui::DguiContext& context,
-                               const DuctWidgetActionDesc& action) noexcept -> float {
-    const float pad = context.style.metrics.padSm;
-    const float controlHeight = context.style.metrics.controlHeight;
-    if (action.iconOnly) {
-        return controlHeight;
-    }
-
-    const float textWidth = ImGui::CalcTextSize(action.label).x;
-    const float iconWidth = action.hasIcon ? controlHeight - pad * 2.0F : 0.0F;
-    const float contentGap = textWidth > 0.0F && iconWidth > 0.0F ? pad : 0.0F;
-    return textWidth + iconWidth + contentGap + pad * 2.0F;
-}
-
 [[nodiscard]] auto RightRailWidth(const dgui::DguiContext& context,
                                   const DuctPanelHeaderDesc& desc) noexcept -> float {
     const float sameLineSpacing = ImGui::GetStyle().ItemSpacing.x;
@@ -97,10 +78,10 @@ class ImGuiGroupScope {
     };
 
     if (desc.state != DuctPanelHeaderState::Normal) {
-        addItem(BadgeWidth(context, StatusText(desc.state)));
+        addItem(detail::MeasureStatusBadgeWidth(context, StatusText(desc.state)));
     }
     for (const DuctWidgetActionDesc& action : desc.actions) {
-        addItem(ActionWidth(context, action));
+        addItem(detail::MeasureActionButtonWidth(context, action));
     }
 
     return itemCount > 0 ? width + sameLineSpacing : 0.0F;

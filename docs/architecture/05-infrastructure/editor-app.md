@@ -82,10 +82,11 @@ Launcher create/open 成功后先得到已验证/已创建的
 `config::Project`，再通过 `Application` 的窄 `IApplicationControl::RequestQuit()` 生命周期边界退出
 launcher app，由 `RunEditorBootstrap` 重新进入既有 workspace launch path；不创建半初始化
 `EditorHost`。recent index 写入是 Project Launcher 的可恢复入口缓存更新，不是 workspace 启动前置
-条件：项目 load/create 已经成功但 index 写入失败时，launcher 返回可启动的 project + warning；UI 可以
-进入 workspace，同时把 warning 作为诊断显示。若启动时 `ProjectIndex` 格式损坏，controller 保持
-`IndexError`，后续 Open/Create 不会静默覆盖损坏 index 文件，直到用户走显式 repair/reset 流程
-（repair/reset UI 尚未实现）。
+条件：项目 load/create 已经成功但 index 写入失败时，launcher 返回可启动的 project + warning；
+`ProjectLauncherRenderPath` 在调用 `RequestQuit()` 进入 workspace 前先写 `ProjectLauncher` warn 日志
+保留诊断；后续 first-frame workspace toast/notification 仍是产品化增强项。若启动时 `ProjectIndex`
+格式损坏，controller 保持 `IndexError`，后续 Open/Create 不会静默覆盖损坏 index 文件，直到用户走显式
+repair/reset 流程（repair/reset UI 尚未实现）。
 空 workspace 只允许通过 `--dev-empty-workspace` 显式开发调试路径进入。
 dev-empty workspace 是 0 个 scene 实体、无保存目标、Save 菜单不可用；若直接调用 Save 仍显式返回错误。
 编辑器相机不进入 scene World，不序列化，而是由 editor app 每帧提交 `SceneCameraView` 给 preview path。

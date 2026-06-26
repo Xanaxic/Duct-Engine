@@ -6,11 +6,22 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <string>
 
 namespace duct::editor_widgets {
 
 namespace {
+
+class ImGuiGroupScope {
+  public:
+    ImGuiGroupScope() { ImGui::BeginGroup(); }
+    ~ImGuiGroupScope() { ImGui::EndGroup(); }
+
+    ImGuiGroupScope(const ImGuiGroupScope&) = delete;
+    auto operator=(const ImGuiGroupScope&) -> ImGuiGroupScope& = delete;
+};
 
 [[nodiscard]] auto ValidateFeedbackKind(DuctFeedbackKind kind) -> Result<void> {
     switch (kind) {
@@ -49,6 +60,28 @@ namespace {
         break;
     }
     return "Info";
+}
+
+[[nodiscard]] auto FeedbackRailWidth(const dgui::DguiContext& context, const char* severityLabel,
+                                     const DuctWidgetActionDesc* action) noexcept -> float {
+    const float sameLineSpacing = ImGui::GetStyle().ItemSpacing.x;
+    float width = 0.0F;
+    std::size_t itemCount = 0;
+
+    auto addItem = [&](float itemWidth) {
+        if (itemCount > 0) {
+            width += sameLineSpacing;
+        }
+        width += itemWidth;
+        ++itemCount;
+    };
+
+    addItem(detail::MeasureStatusBadgeWidth(context, severityLabel));
+    if (action != nullptr) {
+        addItem(detail::MeasureActionButtonWidth(context, *action));
+    }
+
+    return itemCount > 0 ? width + sameLineSpacing : 0.0F;
 }
 
 [[nodiscard]] auto DrawOptionalActions(const ui_runtime::UiDrawContext& ui,
@@ -121,19 +154,26 @@ auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui, const DuctFeedbackB
         return Result<DuctFeedbackBannerResult>::Err(context.GetError(),
                                                      std::string(context.GetMessage()));
     }
-    auto row = dgui::DenseRow(context.Unwrap(), dgui::DguiDenseRowDesc{
-                                                    .label = desc.message,
-                                                    .status = " ",
-                                                    .width = desc.width,
-                                                });
+    const dgui::DguiContext& dguiContext = context.Unwrap();
+    const float baseWidth =
+        desc.width > 0.0F ? desc.width : std::max(1.0F, ImGui::GetContentRegionAvail().x);
+    const float rowWidth =
+        std::max(1.0F, baseWidth - FeedbackRailWidth(dguiContext, severityLabel, desc.action));
+
+    const ImGuiGroupScope group;
+    auto row = dgui::DenseRow(dguiContext, dgui::DguiDenseRowDesc{
+                                               .label = desc.message,
+                                               .status = " ",
+                                               .width = rowWidth,
+                                           });
     if (row.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(row.GetError(), std::string(row.GetMessage()));
     }
     ImGui::SameLine();
-    auto badge = dgui::StatusBadge(context.Unwrap(), dgui::DguiStatusBadgeDesc{
-                                                         .label = severityLabel,
-                                                         .kind = ToStatusKind(desc.kind),
-                                                     });
+    auto badge = dgui::StatusBadge(dguiContext, dgui::DguiStatusBadgeDesc{
+                                                    .label = severityLabel,
+                                                    .kind = ToStatusKind(desc.kind),
+                                                });
     if (badge.IsErr()) {
         return Result<DuctFeedbackBannerResult>::Err(badge.GetError(),
                                                      std::string(badge.GetMessage()));

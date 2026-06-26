@@ -312,7 +312,9 @@ struct ProjectLauncherRenderPath::Impl {
                 if (rowResult.clicked) {
                     auto opened = controller.OpenProjectPath(entry.projectFilePath);
                     if (opened.IsOk()) {
-                        result->selectedProject = std::move(opened).Unwrap().project;
+                        auto action = std::move(opened).Unwrap();
+                        LogProjectLauncherIndexWarning("Recent project open", action.indexWarning);
+                        result->selectedProject = std::move(action.project);
                         engine.applicationControl->RequestQuit();
                     } else if (auto recorded = controller.RecordRecentOpenFailure(
                                    entry.projectId, opened.GetError(),
@@ -345,7 +347,9 @@ struct ProjectLauncherRenderPath::Impl {
         if (openButton.Unwrap().clicked) {
             auto opened = controller.OpenProjectPath(std::filesystem::path{openProjectPath.data()});
             if (opened.IsOk()) {
-                result->selectedProject = std::move(opened).Unwrap().project;
+                auto action = std::move(opened).Unwrap();
+                LogProjectLauncherIndexWarning("Project path open", action.indexWarning);
+                result->selectedProject = std::move(action.project);
                 engine.applicationControl->RequestQuit();
             }
         }
@@ -369,7 +373,9 @@ struct ProjectLauncherRenderPath::Impl {
             auto created = controller.CreateProject(createProjectName.data(),
                                                     std::filesystem::path{createParentPath.data()});
             if (created.IsOk()) {
-                result->selectedProject = std::move(created).Unwrap().project;
+                auto action = std::move(created).Unwrap();
+                LogProjectLauncherIndexWarning("Project create", action.indexWarning);
+                result->selectedProject = std::move(action.project);
                 engine.applicationControl->RequestQuit();
             }
         }

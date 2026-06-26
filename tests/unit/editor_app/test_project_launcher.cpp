@@ -1,5 +1,7 @@
 #include "editor-app/app/project_launcher.h"
 
+#include "engine/core/log/log.h"
+#include "engine/core/log/log_sinks.h"
 #include "engine/tools/editor_project/project_template.h"
 #include "tests/shared/temp_dir.h"
 
@@ -8,11 +10,34 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
+
+class LogSessionGuard {
+  public:
+    LogSessionGuard() { (void)duct::log::Shutdown(); }
+    ~LogSessionGuard() { (void)duct::log::Shutdown(); }
+
+    LogSessionGuard(const LogSessionGuard&) = delete;
+    auto operator=(const LogSessionGuard&) -> LogSessionGuard& = delete;
+};
+
+class CapturingLogSink final : public duct::log::LogSink {
+  public:
+    auto Write(const duct::log::LogEntry& entry) -> duct::Result<void> override {
+        entries.push_back(duct::log::OwnedLogEntry::From(entry));
+        return duct::Result<void>::Ok();
+    }
+
+    auto Flush() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+
+    std::vector<duct::log::OwnedLogEntry> entries;
+};
 
 auto CreateProject(duct::tests::TempDir& temp, std::string_view name) -> duct::config::Project {
     auto created = duct::editor_project::CreateProjectFromTemplate(
@@ -212,6 +237,34 @@ TEST(ProjectLauncherController, LoadedProjectCanLaunchWhenIndexSaveFails) {
     EXPECT_EQ(opened.Unwrap().project.id, project.id);
     EXPECT_NE(opened.Unwrap().indexWarning.find("recent projects index"), std::string::npos);
     EXPECT_TRUE(controller.Index().entries.empty());
+}
+
+TEST(ProjectLauncherController, IndexWarningLoggerEmitsWarnForProductRenderPath) {
+    const LogSessionGuard logSession;
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = false,
+                                 .enableFileSink = false,
+                                 .filePath = "",
+                                 .truncateFile = false})
+                    .IsOk());
+    duct::log::SetLevel(duct::log::Level::Verbose);
+
+    auto sink = std::make_unique<CapturingLogSink>();
+    const auto* capture = sink.get();
+    ASSERT_TRUE(duct::log::AddSink(std::move(sink)).IsOk());
+
+    duct::editor::LogProjectLauncherIndexWarning("Project path open", "");
+    ASSERT_TRUE(duct::log::Flush().IsOk());
+    EXPECT_TRUE(capture->entries.empty());
+
+    duct::editor::LogProjectLauncherIndexWarning(
+        "Project path open", "Project loaded, but recent projects index was not updated");
+    ASSERT_TRUE(duct::log::Flush().IsOk());
+
+    ASSERT_EQ(capture->entries.size(), 1U);
+    EXPECT_EQ(capture->entries.front().level, duct::log::Level::Warn);
+    EXPECT_EQ(capture->entries.front().category, "ProjectLauncher");
+    EXPECT_NE(capture->entries.front().message.find("Project path open"), std::string::npos);
+    EXPECT_NE(capture->entries.front().message.find("recent projects index"), std::string::npos);
 }
 
 TEST(ProjectLauncherController, RecentOpenFailureClassifiesMissingAndCorruptProjects) {

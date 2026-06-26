@@ -22,6 +22,7 @@ struct DuctFeedbackBannerDesc {
     // Optional short badge text; defaults to the severity name instead of duplicating message.
     const char* severityLabel = nullptr;
     const DuctWidgetActionDesc* action = nullptr;
+    // Total grouped width, including the message row, severity badge, and optional action rail.
     float width = 0.0F;
 };
 

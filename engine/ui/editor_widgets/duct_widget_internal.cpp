@@ -6,6 +6,8 @@
 #include "engine/ui/imgui_theme/imgui_theme.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 
+#include <imgui.h>
+
 #include <cmath>
 #include <string>
 
@@ -79,6 +81,26 @@ auto ValidateAction(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionD
         return ValidateIconRole(ui, action.iconRole, owner);
     }
     return Result<void>::Ok();
+}
+
+auto MeasureActionButtonWidth(const dgui::DguiContext& context,
+                              const DuctWidgetActionDesc& action) noexcept -> float {
+    const float pad = context.style.metrics.padSm;
+    const float controlHeight = context.style.metrics.controlHeight;
+    if (action.iconOnly) {
+        return controlHeight;
+    }
+
+    const float textWidth = action.label != nullptr ? ImGui::CalcTextSize(action.label).x : 0.0F;
+    const float iconWidth = action.hasIcon ? controlHeight - pad * 2.0F : 0.0F;
+    const float contentGap = textWidth > 0.0F && iconWidth > 0.0F ? pad : 0.0F;
+    return textWidth + iconWidth + contentGap + pad * 2.0F;
+}
+
+auto MeasureStatusBadgeWidth(const dgui::DguiContext& context, const char* label) noexcept
+    -> float {
+    const float textWidth = label != nullptr ? ImGui::CalcTextSize(label).x : 0.0F;
+    return textWidth + context.style.metrics.padSm * 2.0F;
 }
 
 auto DrawActionButton(const ui_runtime::UiDrawContext& ui, const DuctWidgetActionDesc& action,
