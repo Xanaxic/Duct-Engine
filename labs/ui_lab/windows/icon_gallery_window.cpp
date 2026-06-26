@@ -34,8 +34,10 @@ void TextUnformatted(std::string_view text) {
     ImGui::TextUnformatted(text.data(), text.data() + text.size());
 }
 
-void DrawIconPreview(const ui_runtime::UiIconDesc& icon, const UiLabIconPreviewSettings& settings) {
-    const float frameSize = settings.sizePx + 12.0F;
+void DrawIconPreview(const ui_runtime::UiIconDesc& icon, float previewSize,
+                     const std::array<float, 4>& background,
+                     const std::array<float, 4>& tintValue) {
+    const float frameSize = previewSize + 12.0F;
     const ImVec2 frame{frameSize, frameSize};
     ImGui::InvisibleButton("preview", frame);
 
@@ -45,12 +47,12 @@ void DrawIconPreview(const ui_runtime::UiIconDesc& icon, const UiLabIconPreviewS
     const ImVec2 imageMax{max.x - 6.0F, max.y - 6.0F};
     const ImVec2 uv0{icon.uv.u0, icon.uv.v0};
     const ImVec2 uv1{icon.uv.u1, icon.uv.v1};
-    const ImU32 background = ImGui::ColorConvertFloat4ToU32(ToImVec4(settings.background));
-    const ImU32 tint = ImGui::ColorConvertFloat4ToU32(ToImVec4(settings.tint));
+    const ImU32 backgroundColor = ImGui::ColorConvertFloat4ToU32(ToImVec4(background));
+    const ImU32 tint = ImGui::ColorConvertFloat4ToU32(ToImVec4(tintValue));
     const ImU32 border = ImGui::GetColorU32(ImGuiCol_Border);
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    drawList->AddRectFilled(min, max, background, 4.0F);
+    drawList->AddRectFilled(min, max, backgroundColor, 4.0F);
     drawList->AddImage(static_cast<ImTextureID>(icon.textureId), imageMin, imageMax, uv0, uv1,
                        tint);
     drawList->AddRect(min, max, border, 4.0F);
@@ -64,14 +66,18 @@ void DrawIconControls(UiLabAppState& state) {
     EditColor("Background", state.iconPreview.background);
 }
 
-void DrawOutOfRangeDiagnostic(UiLabAppState& state, const ui_runtime::UiIconRegistry& icons) {
+[[nodiscard]] auto DrawOutOfRangeDiagnostic(const ui_runtime::UiIconRegistry& icons)
+    -> std::string {
     const auto result = icons.Icon(static_cast<imgui_theme::EditorIconRole>(-1));
     if (result.IsErr()) {
-        ImGui::Text("Out-of-range role: %s", std::string(result.GetMessage()).c_str());
-        return;
+        const std::string message =
+            "Missing role probe rejected: " + std::string(result.GetMessage());
+        ImGui::TextUnformatted(message.c_str());
+        return message;
     }
-    state.diagnostics.icon = "Out-of-range EditorIconRole unexpectedly resolved";
-    ImGui::TextUnformatted(state.diagnostics.icon.c_str());
+    const std::string message = "Out-of-range EditorIconRole unexpectedly resolved";
+    ImGui::TextUnformatted(message.c_str());
+    return message;
 }
 
 } // namespace
@@ -82,7 +88,7 @@ void DrawIconGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawContext
     }
 
     ApplyWindowPlacement(state);
-    if (!ImGui::Begin("Icon Gallery", &state.windows.iconGallery)) {
+    if (!ImGui::Begin("Icon Matrix", &state.windows.iconGallery)) {
         ImGui::End();
         return;
     }
@@ -93,18 +99,28 @@ void DrawIconGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawContext
 
     if (ui.icons == nullptr) {
         state.diagnostics.icon = "Icon registry unavailable";
+        SetUiLabCertification(state, UiLabCertificationMatrix::Icon, UiLabCertificationState::Error,
+                              state.diagnostics.icon);
         ImGui::TextUnformatted(state.diagnostics.icon.c_str());
         ImGui::End();
         return;
     }
 
-    const bool hadIconDiagnostic = !state.diagnostics.icon.empty();
-    DrawOutOfRangeDiagnostic(state, *ui.icons);
-    const bool outOfRangeFailed = !state.diagnostics.icon.empty() && !hadIconDiagnostic;
+    const std::string missingRoleDiagnostic = DrawOutOfRangeDiagnostic(*ui.icons);
+    ImGui::Spacing();
+    ImGui::TextWrapped(
+        "Manual gate: inspect alpha edges on dark, mid, and light backgrounds; icons "
+        "must remain legible without opaque source blocks.");
     ImGui::Spacing();
 
     if (ImGui::BeginTable("icon_gallery_table", 4,
                           ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg)) {
+        constexpr std::array<float, 3> kPreviewSizes{16.0F, 32.0F, 48.0F};
+        constexpr std::array<std::array<float, 4>, 3> kBackgrounds{{
+            std::array<float, 4>{0.0015F, 0.0018F, 0.0021F, 1.0F},
+            std::array<float, 4>{0.18F, 0.19F, 0.20F, 1.0F},
+            std::array<float, 4>{0.86F, 0.88F, 0.90F, 1.0F},
+        }};
         for (std::size_t i = 0; i < imgui_theme::kEditorIconRoles.size(); ++i) {
             ImGui::TableNextColumn();
             ImGui::PushID(static_cast<int>(i));
@@ -121,7 +137,15 @@ void DrawIconGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawContext
             }
 
             const ui_runtime::UiIconDesc desc = icon.Unwrap();
-            DrawIconPreview(desc, state.iconPreview);
+            for (std::size_t sizeIndex = 0; sizeIndex < kPreviewSizes.size(); ++sizeIndex) {
+                ImGui::PushID(static_cast<int>(sizeIndex));
+                DrawIconPreview(desc, kPreviewSizes[sizeIndex], kBackgrounds[sizeIndex],
+                                state.iconPreview.tint);
+                if (sizeIndex + 1U < kPreviewSizes.size()) {
+                    ImGui::SameLine();
+                }
+                ImGui::PopID();
+            }
             TextUnformatted(role.displayName);
             ImGui::Text("%ux%u px", desc.pixelWidth, desc.pixelHeight);
             if (state.iconPreview.showUv) {
@@ -133,8 +157,13 @@ void DrawIconGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawContext
         ImGui::EndTable();
     }
 
-    if (outOfRangeFailed && state.diagnostics.icon.empty()) {
-        state.diagnostics.icon = "Out-of-range EditorIconRole unexpectedly resolved";
+    if (!state.diagnostics.icon.empty()) {
+        SetUiLabCertification(state, UiLabCertificationMatrix::Icon, UiLabCertificationState::Error,
+                              state.diagnostics.icon);
+    } else {
+        state.diagnostics.icon = missingRoleDiagnostic;
+        SetUiLabCertification(state, UiLabCertificationMatrix::Icon, UiLabCertificationState::Warn,
+                              missingRoleDiagnostic);
     }
 
     ImGui::End();

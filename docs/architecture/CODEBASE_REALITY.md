@@ -162,13 +162,19 @@ L0 平台
 - `duct_editor_project`（`engine/tools/editor_project/`）：E6.4 项目模板服务，已在工具链层落地。
 - `ui_lab`（`labs/ui_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7 UI Lab 多窗口 certification
   workspace，独立 `ApplicationDesc::renderPathFactory` 注入 `UiLabRenderPath`，只依赖 engine
-  侧 UI/backend/runtime targets。当前提供 UI Lab Control、DGUI Foundation、Theme/Button/Toolbar/Icon
-  Gallery 和 Diagnostics 独立 ImGui 窗口；DGUI Foundation Gallery 展示 typography、surfaces、
-  controls、badges、rows、Basic/Refined/Product/Cinematic quality preview、texture shadow/noise
-  availability、Cinematic blur request gate、previous-frame draw stats 和 downgrade reason；Button
-  Gallery 调用 `duct_editor_widgets` button primitives，Toolbar Gallery 调用 engine 侧
-  `DuctToolbar` primitive 验证 text tool 切换、selected stripe 和 disabled action 语义；Icon Gallery
-  展示 E7.4 raster atlas 全部 12 个角色，支持尺寸、tint、背景和 UV 诊断。
+  侧 UI/backend/runtime targets。当前提供 UI Lab Control、Diagnostics、DGUI Foundation、Theme
+  Gallery，以及 Icon / Button / Toolbar / Panel Shell / Viewport Chrome / Dialog and Feedback /
+  DGUI Quality Matrix 独立 ImGui 窗口；`UiLabAppState` 持有 runtime-only certification record
+  （matrix name、pass/warn/error、first diagnostic、manual notes），不写持久 report。Diagnostics
+  汇总 runtime/widget/DGUI errors，并支持只显示 failing/warn matrix。DGUI Foundation Gallery 展示
+  typography、surfaces、controls、badges、rows、Basic/Refined/Product/Cinematic quality preview、
+  texture shadow/noise availability、Cinematic blur request gate、previous-frame draw stats 和
+  downgrade reason；Icon Matrix 展示 E7.4 raster atlas 全部 12 个角色、多尺寸、tint/background 和 UV
+  诊断；Button/Toolbar Matrix 调用现有 DGUI/editor widget primitives 覆盖状态、disabled/selected、
+  missing icon 和 disabled command diagnostics；Panel Shell、Viewport Chrome、Dialog and Feedback
+  Matrix 使用 `labs/ui_lab` 内 fake data 认证视觉状态，不作为产品实现；DGUI Quality Matrix 枚举四档
+  quality、effect texture availability、blur request acceptance/rejection、downgrade reason 和
+  previous-frame stats。
 - `rendering_lab`（`labs/rendering_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7.6 Rendering Lab
   shell，独立 `ApplicationDesc::renderPathFactory` 注入 `RenderingLabRenderPath`，只依赖
   engine 侧 application/core/RHI/frame-graph 装配。当前提供 Clear Screen、PBR Material

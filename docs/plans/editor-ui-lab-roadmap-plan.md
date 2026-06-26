@@ -12,11 +12,31 @@ future work unless `CODEBASE_REALITY.md` says they already exist.
 
 - `labs/ui_lab/` exists and is opt-in through `DUCT_BUILD_LABS=ON`.
 - `ui_lab` is a multi-window certification workspace with UI Lab Control,
-  DGUI Foundation, Icon/Button/Toolbar/Theme Gallery, and Diagnostics windows.
+  Diagnostics, DGUI Foundation, Theme Gallery, and Icon/Button/Toolbar/Panel
+  Shell/Viewport Chrome/Dialog and Feedback/DGUI Quality Matrix windows.
+- `UiLabAppState` owns runtime-only certification records for each matrix:
+  matrix name, pass/warn/error state, first diagnostic message, and manual
+  inspection notes. No persisted certification report format exists.
+- Diagnostics aggregates runtime/widget/DGUI errors and can show only
+  failing/warn matrix rows.
 - DGUI Foundation Gallery displays fake lab data for typography, surfaces,
   controls, badges, rows, Basic/Refined/Product/Cinematic effects policy,
   Product texture shadow/noise availability, Cinematic blur request gate, and
   previous-frame DGUI stats.
+- Icon Matrix covers every `EditorIconRole`, multiple preview sizes,
+  tint/background variants, UV display, missing-role diagnostics, and
+  alpha/background inspection guidance.
+- Button Matrix covers text/icon/icon+text forms, primary/secondary/danger/ghost
+  variants, idle/hover/pressed/selected/disabled states, narrow and long-label
+  cases, and missing-icon diagnostics.
+- Toolbar Matrix covers horizontal/vertical layout, disabled items, active item,
+  icon-only, icon+text, and disabled-command error surface.
+- Panel Shell, Viewport Chrome, and Dialog and Feedback matrices use
+  lab-local fake data to certify visual states before any product workflow is
+  reintroduced.
+- DGUI Quality Matrix covers Basic/Refined/Product/Cinematic quality, texture
+  shadow/noise availability, blur request acceptance/rejection, downgrade
+  reason, and previous-frame draw stats.
 - `engine/ui/editor_widgets/` already owns certified button, toolbar, status pill,
   viewport rect, and gizmo-related primitives.
 - `editor-app` already consumes certified toolbar/status/product chrome through the
@@ -71,7 +91,7 @@ Graduation target: DGUI primitives remain in `engine/ui/dgui`; product-specific
 compositions graduate through `engine/ui/editor_widgets` before `editor-app`
 consumes them.
 
-### 1. Panel Shell Gallery
+### 1. Panel Shell Matrix
 
 Purpose: certify panel title bars, dock-like surfaces, tabs, splitters, empty states,
 loading states, and error states.
@@ -94,7 +114,7 @@ bar, selection, import/progress/error badges, and context menu.
 Graduation target: asset browser primitives before Project Launcher and Content
 Browser return to the product path.
 
-### 4. Viewport Chrome Gallery
+### 4. Viewport Chrome Matrix
 
 Purpose: certify viewport toolbar, overlay stats, camera mode controls, snap controls,
 gizmo chrome, and render diagnostics badges.
@@ -102,7 +122,7 @@ gizmo chrome, and render diagnostics badges.
 Graduation target: viewport chrome primitives consumed by `EditorShell` and
 `ViewportPanel`.
 
-### 5. Dialog And Feedback Gallery
+### 5. Dialog And Feedback Matrix
 
 Purpose: certify modal dialogs, confirm/cancel flows, toast notifications, tooltips,
 blocking errors, and progress indicators.
@@ -126,13 +146,12 @@ Graduation target: shared editor feedback primitives and project-entry UI flows.
 
 ## Suggested Batch Order
 
-1. Panel Shell Gallery.
-2. Inspector Controls Gallery.
-3. Viewport Chrome Gallery.
-4. Asset Browser Gallery.
-5. Dialog And Feedback Gallery.
-6. Project Launcher product re-entry.
-7. Content Browser / Console / Profiler product re-entry.
+1. Inspector Controls Matrix.
+2. Asset Browser Matrix.
+3. Project Launcher product re-entry after required shell/feedback/project-row
+   primitives graduate into `engine/ui/editor_widgets`.
+4. Content Browser / Console / Profiler product re-entry after their matrix
+   coverage exists and graduates.
 
 ## Stop Conditions
 

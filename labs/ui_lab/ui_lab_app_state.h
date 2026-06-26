@@ -5,15 +5,44 @@
 #include "engine/ui/editor_widgets/duct_toolbar.h"
 
 #include <array>
+#include <cstdint>
 #include <string>
 
 namespace duct::ui_lab {
+
+enum class UiLabCertificationState : std::uint8_t {
+    Pass,
+    Warn,
+    Error,
+};
+
+enum class UiLabCertificationMatrix : std::uint8_t {
+    Icon,
+    Button,
+    Toolbar,
+    PanelShell,
+    ViewportChrome,
+    DialogFeedback,
+    DguiQuality,
+    Count,
+};
+
+struct UiLabCertificationRecord {
+    const char* matrixName = nullptr;
+    UiLabCertificationState state = UiLabCertificationState::Pass;
+    std::string firstDiagnostic;
+    std::array<char, 160> manualNotes{};
+};
 
 struct UiLabWindowVisibility {
     bool dguiFoundation = true;
     bool iconGallery = true;
     bool buttonGallery = true;
     bool toolbarGallery = true;
+    bool panelShellMatrix = true;
+    bool viewportChromeMatrix = true;
+    bool dialogFeedbackMatrix = true;
+    bool dguiQualityMatrix = true;
     bool themeGallery = true;
     bool diagnostics = true;
 };
@@ -32,13 +61,22 @@ struct UiLabDiagnostics {
     std::string icon;
     std::string button;
     std::string toolbar;
+    std::string panelShell;
+    std::string viewportChrome;
+    std::string dialogFeedback;
+    std::string dguiQuality;
     std::string theme;
+    bool showOnlyFailing = false;
 };
 
 struct UiLabAppState {
+    UiLabAppState();
+
     UiLabWindowVisibility windows;
     UiLabIconPreviewSettings iconPreview;
     UiLabDiagnostics diagnostics;
+    std::array<UiLabCertificationRecord, static_cast<std::size_t>(UiLabCertificationMatrix::Count)>
+        certifications;
     dgui::DguiVisualTier dguiPreviewTier = dgui::DguiVisualTier::Refined;
     dgui::DguiFrameStats previousDguiFrameStats;
     std::array<char, 64> dguiSearch{};
@@ -46,6 +84,14 @@ struct UiLabAppState {
     bool resetWindowLayout = true;
 };
 
+[[nodiscard]] auto CertificationIndex(UiLabCertificationMatrix matrix) noexcept -> std::size_t;
+[[nodiscard]] auto CertificationStateLabel(UiLabCertificationState state) noexcept -> const char*;
+[[nodiscard]] auto CertificationStateIsFailing(UiLabCertificationState state) noexcept -> bool;
+void ClearUiLabFrameDiagnostics(UiLabAppState& state);
+void ResetUiLabCertificationRecords(UiLabAppState& state);
+void SetUiLabCertification(UiLabAppState& state, UiLabCertificationMatrix matrix,
+                           UiLabCertificationState certificationState,
+                           std::string firstDiagnostic = {});
 void SetAllUiLabGalleryWindowsVisible(UiLabAppState& state, bool visible) noexcept;
 void ResetUiLabWindowLayout(UiLabAppState& state) noexcept;
 void ResetUiLabControls(UiLabAppState& state);

@@ -1,6 +1,7 @@
 #include "labs/ui_lab/windows/toolbar_gallery_window.h"
 
 #include "engine/ui/editor_widgets/duct_toolbar.h"
+#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
 
 #include <imgui.h>
 
@@ -15,6 +16,7 @@ using duct::editor_widgets::DuctToolbarItemDesc;
 using duct::editor_widgets::DuctToolbarItemFlags;
 using duct::editor_widgets::DuctToolbarItemId;
 using duct::editor_widgets::DuctToolbarResult;
+using duct::editor_widgets::DuctToolbarState;
 
 constexpr DuctToolbarItemId kSelectTool{.value = 1U};
 constexpr DuctToolbarItemId kTranslateTool{.value = 2U};
@@ -24,10 +26,10 @@ constexpr DuctToolbarItemId kScaleTool{.value = 4U};
 void ApplyWindowPlacement(const UiLabAppState& state) {
     if (state.resetWindowLayout) {
         ImGui::SetNextWindowPos(ImVec2{900.0F, 296.0F}, ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2{360.0F, 220.0F}, ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2{430.0F, 360.0F}, ImGuiCond_Always);
         return;
     }
-    ImGui::SetNextWindowSize(ImVec2{360.0F, 220.0F}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2{430.0F, 360.0F}, ImGuiCond_FirstUseEver);
 }
 
 void CaptureToolbarDiagnostic(UiLabAppState& state, const Result<DuctToolbarResult>& result) {
@@ -70,7 +72,7 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
     }
 
     ApplyWindowPlacement(state);
-    if (!ImGui::Begin("Toolbar Gallery", &state.windows.toolbarGallery)) {
+    if (!ImGui::Begin("Toolbar Matrix", &state.windows.toolbarGallery)) {
         ImGui::End();
         return;
     }
@@ -81,21 +83,30 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
         DuctToolbarItemDesc{
             .itemId = kSelectTool,
             .label = "Select",
+            .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
+            .iconRole = imgui_theme::EditorIconRole::Tiles,
         },
         DuctToolbarItemDesc{
             .itemId = kTranslateTool,
             .label = "Translate",
+            .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
+            .iconRole = imgui_theme::EditorIconRole::OpenFolder,
         },
         DuctToolbarItemDesc{
             .itemId = kRotateTool,
             .label = "Rotate",
+            .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
+            .iconRole = imgui_theme::EditorIconRole::History,
         },
         DuctToolbarItemDesc{
             .itemId = kScaleTool,
             .label = "Scale",
+            .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
+            .iconRole = imgui_theme::EditorIconRole::Settings,
         },
     }};
 
+    ImGui::TextUnformatted("Horizontal icon + text");
     CaptureToolbarDiagnostic(
         state, editor_widgets::DuctToolbar(ui, state.toolbar,
                                            editor_widgets::DuctToolbarDesc{.items = kTools}));
@@ -110,12 +121,71 @@ void DrawToolbarGalleryWindow(UiLabAppState& state, const ui_runtime::UiDrawCont
             .itemId = kScaleTool,
             .label = "Disabled Scale",
             .flags = DuctToolbarItemFlags::Disabled,
+            .visual = editor_widgets::DuctToolbarItemVisual::IconAndText,
+            .iconRole = imgui_theme::EditorIconRole::Settings,
         },
     }};
     CaptureToolbarDiagnostic(state, editor_widgets::DuctToolbar(ui, state.toolbar,
                                                                 editor_widgets::DuctToolbarDesc{
                                                                     .items = kDisabledTools,
                                                                 }));
+
+    const auto disabledActivation = editor_widgets::ActivateToolbarItem(
+        state.toolbar, DuctToolbarItemDesc{
+                           .itemId = kScaleTool,
+                           .label = "Disabled command",
+                           .flags = DuctToolbarItemFlags::Disabled,
+                       });
+    std::string commandError;
+    if (disabledActivation.IsErr()) {
+        commandError =
+            "Disabled command probe rejected: " + std::string(disabledActivation.GetMessage());
+        if (state.diagnostics.toolbar.empty()) {
+            state.diagnostics.toolbar = commandError;
+        }
+        ImGui::TextUnformatted(commandError.c_str());
+    } else if (state.diagnostics.toolbar.empty()) {
+        state.diagnostics.toolbar = "Disabled command probe unexpectedly activated";
+    }
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Vertical icon-only");
+    DuctToolbarState verticalState{.activeItemId = kTranslateTool};
+    constexpr std::array<DuctToolbarItemDesc, 3> kIconOnlyTools{{
+        DuctToolbarItemDesc{
+            .itemId = kSelectTool,
+            .label = "Select",
+            .visual = editor_widgets::DuctToolbarItemVisual::Icon,
+            .iconRole = imgui_theme::EditorIconRole::Tiles,
+        },
+        DuctToolbarItemDesc{
+            .itemId = kTranslateTool,
+            .label = "Translate",
+            .visual = editor_widgets::DuctToolbarItemVisual::Icon,
+            .iconRole = imgui_theme::EditorIconRole::OpenFolder,
+        },
+        DuctToolbarItemDesc{
+            .itemId = kRotateTool,
+            .label = "Rotate disabled",
+            .flags = DuctToolbarItemFlags::Disabled,
+            .visual = editor_widgets::DuctToolbarItemVisual::Icon,
+            .iconRole = imgui_theme::EditorIconRole::History,
+        },
+    }};
+    CaptureToolbarDiagnostic(state, editor_widgets::DuctToolbar(ui, verticalState,
+                                                                editor_widgets::DuctToolbarDesc{
+                                                                    .items = kIconOnlyTools,
+                                                                    .horizontal = false,
+                                                                }));
+
+    if (!state.diagnostics.toolbar.empty() && state.diagnostics.toolbar != commandError) {
+        SetUiLabCertification(state, UiLabCertificationMatrix::Toolbar,
+                              UiLabCertificationState::Error, state.diagnostics.toolbar);
+    } else {
+        SetUiLabCertification(
+            state, UiLabCertificationMatrix::Toolbar, UiLabCertificationState::Warn,
+            !commandError.empty() ? commandError : "Manual visual inspection required");
+    }
 
     ImGui::End();
 }

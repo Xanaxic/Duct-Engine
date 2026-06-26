@@ -74,10 +74,12 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_replication` 作为独立 pilot target，已落地 reflected schema、announce、full snapshot capture/apply
     和注册进 `SimulationDomain` 的 capture/apply system 壳。
 - ✅ Labs / UI certification path
-  - `ui_lab`：E7 UI Lab 多窗口 certification workspace，当前提供 DGUI Foundation、
-    Theme/Button/Toolbar/Icon Gallery 和 Diagnostics 独立窗口；DGUI Foundation Gallery 展示
-    typography、surfaces、controls、badges、rows、effects tier 和 performance stats。
-    产品 UI 组件先在 lab 认证，再毕业到 `engine/ui/editor_widgets` 或直接消费 DGUI/certified
+  - `ui_lab`：E7 UI Lab 多窗口 certification workspace，当前提供 DGUI Foundation、Theme Gallery、
+    Icon/Button/Toolbar/Panel Shell/Viewport Chrome/Dialog and Feedback/DGUI Quality Matrix 和
+    Diagnostics 独立窗口；Control 窗口持有 runtime-only certification 状态，Diagnostics 可只看
+    failing/warn matrix。矩阵覆盖 icon role/UV/alpha 检查、button/toolbar 状态、panel shell、
+    viewport chrome、feedback primitives、DGUI quality/effect/blur request gate 和 previous-frame
+    stats。产品 UI 组件先在 lab 认证，再毕业到 `engine/ui/editor_widgets` 或直接消费 DGUI/certified
     widgets。
   - `rendering_lab`：E7.6 Rendering Lab foundation，当前是独立 clear/present shell +
     Clear/PBR/Grid screen registry；PBR spheres 和 grid line pipeline 尚未毕业为真实 GPU 管线。

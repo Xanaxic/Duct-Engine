@@ -9,10 +9,10 @@ namespace {
 void ApplyWindowPlacement(const UiLabAppState& state) {
     if (state.resetWindowLayout) {
         ImGui::SetNextWindowPos(ImVec2{16.0F, 16.0F}, ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2{280.0F, 320.0F}, ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2{310.0F, 500.0F}, ImGuiCond_Always);
         return;
     }
-    ImGui::SetNextWindowSize(ImVec2{280.0F, 320.0F}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2{310.0F, 500.0F}, ImGuiCond_FirstUseEver);
 }
 
 } // namespace
@@ -27,11 +27,16 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
     ImGui::TextUnformatted("Windows");
     ImGui::Separator();
     ImGui::Checkbox("DGUI Foundation", &state.windows.dguiFoundation);
-    ImGui::Checkbox("Icon Gallery", &state.windows.iconGallery);
-    ImGui::Checkbox("Button Gallery", &state.windows.buttonGallery);
-    ImGui::Checkbox("Toolbar Gallery", &state.windows.toolbarGallery);
+    ImGui::Checkbox("Icon Matrix", &state.windows.iconGallery);
+    ImGui::Checkbox("Button Matrix", &state.windows.buttonGallery);
+    ImGui::Checkbox("Toolbar Matrix", &state.windows.toolbarGallery);
+    ImGui::Checkbox("Panel Shell Matrix", &state.windows.panelShellMatrix);
+    ImGui::Checkbox("Viewport Chrome Matrix", &state.windows.viewportChromeMatrix);
+    ImGui::Checkbox("Dialog and Feedback Matrix", &state.windows.dialogFeedbackMatrix);
+    ImGui::Checkbox("DGUI Quality Matrix", &state.windows.dguiQualityMatrix);
     ImGui::Checkbox("Theme Gallery", &state.windows.themeGallery);
     ImGui::Checkbox("Diagnostics", &state.windows.diagnostics);
+    ImGui::Checkbox("Show only failing diagnostics", &state.diagnostics.showOnlyFailing);
 
     ImGui::Spacing();
     if (ImGui::Button("Show All")) {
@@ -53,6 +58,17 @@ void DrawUiLabControlWindow(UiLabAppState& state) {
     ImGui::Spacing();
     ImGui::Text("Icon size: %.0f px", state.iconPreview.sizePx);
     ImGui::Text("Active toolbar item: %u", static_cast<unsigned>(state.toolbar.activeItemId.value));
+
+    ImGui::SeparatorText("Certification");
+    for (const UiLabCertificationRecord& record : state.certifications) {
+        if (record.matrixName == nullptr) {
+            continue;
+        }
+        ImGui::Text("%s: %s", record.matrixName, CertificationStateLabel(record.state));
+        if (!record.firstDiagnostic.empty()) {
+            ImGui::TextWrapped("%s", record.firstDiagnostic.c_str());
+        }
+    }
 
     ImGui::End();
 }

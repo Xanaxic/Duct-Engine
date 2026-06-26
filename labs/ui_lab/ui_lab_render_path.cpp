@@ -21,11 +21,15 @@
 #include "labs/ui_lab/ui_lab_app_state.h"
 #include "labs/ui_lab/windows/button_gallery_window.h"
 #include "labs/ui_lab/windows/dgui_foundation_window.h"
+#include "labs/ui_lab/windows/dgui_quality_matrix_window.h"
 #include "labs/ui_lab/windows/diagnostics_window.h"
+#include "labs/ui_lab/windows/dialog_feedback_matrix_window.h"
 #include "labs/ui_lab/windows/icon_gallery_window.h"
+#include "labs/ui_lab/windows/panel_shell_matrix_window.h"
 #include "labs/ui_lab/windows/theme_gallery_window.h"
 #include "labs/ui_lab/windows/toolbar_gallery_window.h"
 #include "labs/ui_lab/windows/ui_lab_control_window.h"
+#include "labs/ui_lab/windows/viewport_chrome_matrix_window.h"
 
 #include <imgui.h>
 
@@ -283,8 +287,7 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     const ui_runtime::UiDrawContext ui = drawContext.Unwrap();
     const bool layoutResetWasPending = impl_->state.resetWindowLayout;
 
-    impl_->state.diagnostics.runtime.clear();
-    impl_->state.diagnostics.dgui.clear();
+    ClearUiLabFrameDiagnostics(impl_->state);
     auto dguiContext = dgui::BeginDguiFrame(ui);
     const dgui::DguiContext* dgui = nullptr;
     if (dguiContext.IsOk()) {
@@ -294,10 +297,15 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
 
     DrawUiLabControlWindow(impl_->state);
+    ResetUiLabCertificationRecords(impl_->state);
     DrawDguiFoundationWindow(impl_->state, dgui);
     DrawIconGalleryWindow(impl_->state, ui);
-    DrawButtonGalleryWindow(impl_->state, ui);
+    DrawButtonGalleryWindow(impl_->state, ui, dgui);
     DrawToolbarGalleryWindow(impl_->state, ui);
+    DrawPanelShellMatrixWindow(impl_->state, dgui);
+    DrawViewportChromeMatrixWindow(impl_->state, dgui);
+    DrawDialogFeedbackMatrixWindow(impl_->state, dgui);
+    DrawDguiQualityMatrixWindow(impl_->state, dgui);
     DrawThemeGalleryWindow(impl_->state, ui);
     DrawDiagnosticsWindow(impl_->state, ui);
     if (layoutResetWasPending) {

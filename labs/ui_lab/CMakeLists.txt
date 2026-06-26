@@ -10,6 +10,10 @@ add_executable(ui_lab
     windows/diagnostics_window.cpp
     windows/dgui_foundation_window.h
     windows/dgui_foundation_window.cpp
+    windows/dgui_quality_matrix_window.h
+    windows/dgui_quality_matrix_window.cpp
+    windows/dialog_feedback_matrix_window.h
+    windows/dialog_feedback_matrix_window.cpp
     windows/theme_gallery_window.h
     windows/theme_gallery_window.cpp
     windows/button_gallery_window.h
@@ -18,6 +22,10 @@ add_executable(ui_lab
     windows/icon_gallery_window.cpp
     windows/toolbar_gallery_window.h
     windows/toolbar_gallery_window.cpp
+    windows/panel_shell_matrix_window.h
+    windows/panel_shell_matrix_window.cpp
+    windows/viewport_chrome_matrix_window.h
+    windows/viewport_chrome_matrix_window.cpp
 )
 
 target_include_directories(ui_lab PRIVATE
@@ -51,6 +59,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     windows/diagnostics_window.cpp
     windows/dgui_foundation_window.h
     windows/dgui_foundation_window.cpp
+    windows/dgui_quality_matrix_window.h
+    windows/dgui_quality_matrix_window.cpp
+    windows/dialog_feedback_matrix_window.h
+    windows/dialog_feedback_matrix_window.cpp
     windows/theme_gallery_window.h
     windows/theme_gallery_window.cpp
     windows/button_gallery_window.h
@@ -59,4 +71,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     windows/icon_gallery_window.cpp
     windows/toolbar_gallery_window.h
     windows/toolbar_gallery_window.cpp
+    windows/panel_shell_matrix_window.h
+    windows/panel_shell_matrix_window.cpp
+    windows/viewport_chrome_matrix_window.h
+    windows/viewport_chrome_matrix_window.cpp
 )
