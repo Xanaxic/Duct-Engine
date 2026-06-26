@@ -1,0 +1,224 @@
+#include "engine/ui/editor_widgets/duct_feedback.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_widgets.h"
+#include "engine/ui/editor_widgets/duct_widget_internal.h"
+
+#include <imgui.h>
+
+#include <string>
+
+namespace duct::editor_widgets {
+
+namespace {
+
+[[nodiscard]] auto ValidateFeedbackKind(DuctFeedbackKind kind) -> Result<void> {
+    switch (kind) {
+    case DuctFeedbackKind::Info:
+    case DuctFeedbackKind::Warning:
+    case DuctFeedbackKind::Error:
+    case DuctFeedbackKind::Success:
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(ErrorCode::InvalidData, "DuctFeedback kind is invalid");
+}
+
+[[nodiscard]] auto ToStatusKind(DuctFeedbackKind kind) noexcept -> dgui::DguiStatusKind {
+    switch (kind) {
+    case DuctFeedbackKind::Warning:
+        return dgui::DguiStatusKind::Warning;
+    case DuctFeedbackKind::Error:
+        return dgui::DguiStatusKind::Error;
+    case DuctFeedbackKind::Success:
+        return dgui::DguiStatusKind::Success;
+    case DuctFeedbackKind::Info:
+        break;
+    }
+    return dgui::DguiStatusKind::Neutral;
+}
+
+[[nodiscard]] auto DrawOptionalActions(const ui_runtime::UiDrawContext& ui,
+                                       const DuctWidgetActionDesc* primary,
+                                       const DuctWidgetActionDesc* secondary, const char* owner)
+    -> Result<DuctWidgetActionId> {
+    DuctWidgetActionId clicked{};
+    if (primary != nullptr) {
+        auto result = detail::DrawActionButton(ui, *primary, owner);
+        if (result.IsErr()) {
+            return Result<DuctWidgetActionId>::Err(result.GetError(),
+                                                   std::string(result.GetMessage()));
+        }
+        if (result.Unwrap()) {
+            clicked = primary->actionId;
+        }
+    }
+    if (secondary != nullptr) {
+        if (primary != nullptr) {
+            ImGui::SameLine();
+        }
+        auto result = detail::DrawActionButton(ui, *secondary, owner);
+        if (result.IsErr()) {
+            return Result<DuctWidgetActionId>::Err(result.GetError(),
+                                                   std::string(result.GetMessage()));
+        }
+        if (result.Unwrap()) {
+            clicked = secondary->actionId;
+        }
+    }
+    return Result<DuctWidgetActionId>::Ok(clicked);
+}
+
+} // namespace
+
+auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui, const DuctFeedbackBannerDesc& desc)
+    -> Result<DuctFeedbackBannerResult> {
+    auto kind = ValidateFeedbackKind(desc.kind);
+    if (kind.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(kind.GetError(),
+                                                     std::string(kind.GetMessage()));
+    }
+    auto message = detail::ValidateStableLabel(desc.message, "DuctFeedbackBanner");
+    if (message.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(message.GetError(),
+                                                     std::string(message.GetMessage()));
+    }
+    auto size = detail::ValidateNonNegativeSize(desc.width, "DuctFeedbackBanner");
+    if (size.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(size.GetError(),
+                                                     std::string(size.GetMessage()));
+    }
+    if (desc.action != nullptr) {
+        auto action = detail::ValidateAction(ui, *desc.action, "DuctFeedbackBanner");
+        if (action.IsErr()) {
+            return Result<DuctFeedbackBannerResult>::Err(action.GetError(),
+                                                         std::string(action.GetMessage()));
+        }
+    }
+
+    auto context = detail::MakeDguiContext(ui, "DuctFeedbackBanner");
+    if (context.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(context.GetError(),
+                                                     std::string(context.GetMessage()));
+    }
+    auto row = dgui::DenseRow(context.Unwrap(), dgui::DguiDenseRowDesc{
+                                                    .label = desc.message,
+                                                    .status = " ",
+                                                    .width = desc.width,
+                                                });
+    if (row.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(row.GetError(), std::string(row.GetMessage()));
+    }
+    ImGui::SameLine();
+    auto badge = dgui::StatusBadge(context.Unwrap(), dgui::DguiStatusBadgeDesc{
+                                                         .label = desc.message,
+                                                         .kind = ToStatusKind(desc.kind),
+                                                     });
+    if (badge.IsErr()) {
+        return Result<DuctFeedbackBannerResult>::Err(badge.GetError(),
+                                                     std::string(badge.GetMessage()));
+    }
+
+    DuctWidgetActionId clicked{};
+    if (desc.action != nullptr) {
+        ImGui::SameLine();
+        auto action = detail::DrawActionButton(ui, *desc.action, "DuctFeedbackBanner");
+        if (action.IsErr()) {
+            return Result<DuctFeedbackBannerResult>::Err(action.GetError(),
+                                                         std::string(action.GetMessage()));
+        }
+        if (action.Unwrap()) {
+            clicked = desc.action->actionId;
+        }
+    }
+
+    return Result<DuctFeedbackBannerResult>::Ok(
+        DuctFeedbackBannerResult{.clickedActionId = clicked});
+}
+
+auto DuctToastStack(const ui_runtime::UiDrawContext& ui, const DuctToastStackDesc& desc)
+    -> Result<void> {
+    auto size = detail::ValidateNonNegativeSize(desc.width, "DuctToastStack");
+    if (size.IsErr()) {
+        return size;
+    }
+    auto context = detail::MakeDguiContext(ui, "DuctToastStack");
+    if (context.IsErr()) {
+        return Result<void>::Err(context.GetError(), std::string(context.GetMessage()));
+    }
+    for (const DuctToastDesc& toast : desc.toasts) {
+        auto kind = ValidateFeedbackKind(toast.kind);
+        if (kind.IsErr()) {
+            return kind;
+        }
+        auto message = detail::ValidateStableLabel(toast.message, "DuctToastStack");
+        if (message.IsErr()) {
+            return message;
+        }
+        auto card =
+            dgui::Card(context.Unwrap(), dgui::DguiCardDesc{
+                                             .label = toast.message,
+                                             .selected = toast.kind == DuctFeedbackKind::Error,
+                                             .width = desc.width,
+                                         });
+        if (card.IsErr()) {
+            return Result<void>::Err(card.GetError(), std::string(card.GetMessage()));
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto DuctModalSurface(const ui_runtime::UiDrawContext& ui, const DuctModalSurfaceDesc& desc)
+    -> Result<DuctModalSurfaceResult> {
+    auto title = detail::ValidateStableLabel(desc.title, "DuctModalSurface");
+    if (title.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(title.GetError(),
+                                                   std::string(title.GetMessage()));
+    }
+    auto size = detail::ValidateNonNegativeSize(desc.width, "DuctModalSurface");
+    if (size.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(size.GetError(), std::string(size.GetMessage()));
+    }
+    if (desc.primaryAction != nullptr) {
+        auto valid = detail::ValidateAction(ui, *desc.primaryAction, "DuctModalSurface");
+        if (valid.IsErr()) {
+            return Result<DuctModalSurfaceResult>::Err(valid.GetError(),
+                                                       std::string(valid.GetMessage()));
+        }
+    }
+    if (desc.secondaryAction != nullptr) {
+        auto valid = detail::ValidateAction(ui, *desc.secondaryAction, "DuctModalSurface");
+        if (valid.IsErr()) {
+            return Result<DuctModalSurfaceResult>::Err(valid.GetError(),
+                                                       std::string(valid.GetMessage()));
+        }
+    }
+
+    auto context = detail::MakeDguiContext(ui, "DuctModalSurface");
+    if (context.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(context.GetError(),
+                                                   std::string(context.GetMessage()));
+    }
+    auto card =
+        dgui::Card(context.Unwrap(), dgui::DguiCardDesc{
+                                         .label = desc.title,
+                                         .detail = desc.message,
+                                         .selected = desc.danger,
+                                         .width = desc.width,
+                                         .height = context.Unwrap().style.metrics.rowHeight * 2.8F,
+                                     });
+    if (card.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(card.GetError(), std::string(card.GetMessage()));
+    }
+
+    auto actions =
+        DrawOptionalActions(ui, desc.primaryAction, desc.secondaryAction, "DuctModalSurface");
+    if (actions.IsErr()) {
+        return Result<DuctModalSurfaceResult>::Err(actions.GetError(),
+                                                   std::string(actions.GetMessage()));
+    }
+    return Result<DuctModalSurfaceResult>::Ok(DuctModalSurfaceResult{
+        .clickedActionId = actions.Unwrap(),
+    });
+}
+
+} // namespace duct::editor_widgets

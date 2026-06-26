@@ -19,8 +19,9 @@ standards:
 
 ## 职责
 
-无状态可复用 ImGui 控件助手：button primitive、gizmo adapter（ImGuizmo 封装）、
-vec3 拖拽器、颜色色块、资产拾取拖放目标等。纯呈现层——无引擎 ECS/Scene 状态。
+无状态可复用 ImGui 控件助手：button primitive、certified product widget composition、
+gizmo adapter（ImGuizmo 封装）、vec3 拖拽器、颜色色块、资产拾取拖放目标等。
+纯呈现层——无引擎 ECS/Scene 状态，不拥有产品 workflow、命令执行、project IO 或消息生命周期。
 
 第三方 UI header 隔离边界：ImGuizmo 头文件（`extern/imguizmo/`）只作为 PRIVATE include
 出现在本模块实现文件（`editor_gizmo.cpp`、`editor_view_gizmo.cpp`）中，对外接口不暴露
@@ -76,6 +77,20 @@ borrowed draw context 与 theme color role。`duct_dgui` 被 PRIVATE 链接，�
   item 不可激活、缺 raster icon 显式 Err、theme-only styling 等现有 public 行为。toolbar 继续通过
   existing button API 间接使用 DGUI；gizmo / viewport adapter 这类 editor-specific helper 仍由
   `duct_editor_widgets` 拥有。
+- Certified product widgets（Batch 3）：`DuctPanelHeader`、`DuctEmptyState`、
+  `DuctFeedbackBanner`、`DuctToastStack`、`DuctModalSurface`、`DuctProjectRow` 和
+  `DuctViewportOverlay` 已毕业为 engine 侧 public API。公共 header 只消费
+  `ui_runtime::UiDrawContext`、theme/icon role、以及 product-facing desc/result structs；DGUI 类型、
+  ImGui draw-list 类型和 ImGui id 不进入 public contract。实现内部组合 DGUI `DenseRow` / `Card` /
+  `StatusBadge`、现有 `DuctTextButton` / `DuctIconButton` / `DuctToolButton` 和 DGUI draw primitives。
+  caller 继续拥有 workflow state：toast 消息与生命周期、modal open/close 与 command execution、
+  Project Launcher 的 `ProjectId` / path validation / index IO、Shell active tool 与 panel ownership 均不在
+  widget 层持久化。widget result 只返回本帧 click/hover/active 与 caller-provided non-zero
+  `DuctWidgetActionId`；不保存 texture id、ImGui id、row index 或 path hash 作为身份。
+- Certified product widget error contract：desc validation 先于 runtime draw；缺 theme、空 theme store、
+  缺 icon registry、缺 raster icon role、非法状态枚举、缺 stable label、无 live ImGui context /
+  active window 均返回 `Result Err`。disabled action 会绘制 disabled visual，但不会产生 clicked action。
+  长 label/path/status 通过 certified row/card text clipping 处理，产品层不需要本地截断 hack。
 - `EditorGizmo`：ImGuizmo translate/rotate/scale adapter。公共接口接收 view/projection/object
   matrix 与 viewport rect，返回 changed object matrix；ImGuizmo API 仅在实现文件中调用。
 - `EditorViewGizmo`：基于 ImGuizmo `ViewManipulate` 的方向 cube 控件。

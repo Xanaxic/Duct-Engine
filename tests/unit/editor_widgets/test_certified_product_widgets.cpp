@@ -1,0 +1,318 @@
+#include "engine/ui/editor_widgets/duct_feedback.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
+#include "engine/ui/editor_widgets/duct_project_widgets.h"
+#include "engine/ui/editor_widgets/duct_viewport_chrome.h"
+#include "engine/ui/editor_widgets/editor_widgets.h"
+
+#include "engine/ui/imgui_theme/imgui_theme.h"
+#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
+#include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_texture_policy.h"
+
+#include <gtest/gtest.h>
+#include <imgui.h>
+
+#include <array>
+#include <string>
+#include <string_view>
+
+namespace {
+
+class StubFontResolver final : public duct::imgui_theme::IEditorFontResolver {
+  public:
+    auto ResolveFont(const duct::imgui_theme::EditorFontSpec& spec)
+        -> duct::Result<duct::imgui_theme::EditorFontBinding> override {
+        if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
+            return duct::Result<duct::imgui_theme::EditorFontBinding>::Err(
+                duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec");
+        }
+        return duct::Result<duct::imgui_theme::EditorFontBinding>::Ok(
+            duct::imgui_theme::EditorFontBinding{
+                .font = static_cast<ImFont*>(static_cast<void*>(&sentinel_))});
+    }
+
+  private:
+    int sentinel_ = 0;
+};
+
+class ImGuiContextGuard {
+  public:
+    ImGuiContextGuard() {
+        IMGUI_CHECKVERSION();
+        context_ = ImGui::CreateContext();
+        ImGui::SetCurrentContext(context_);
+        ImGui::GetIO().Fonts->AddFontDefault();
+        unsigned char* pixels = nullptr;
+        int width = 0;
+        int height = 0;
+        ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+        ImGui::GetIO().Fonts->SetTexID(static_cast<ImTextureID>(1));
+        ImGui::GetIO().DisplaySize = ImVec2{480.0F, 320.0F};
+    }
+
+    ~ImGuiContextGuard() {
+        if (context_ != nullptr) {
+            ImGui::DestroyContext(context_);
+        }
+    }
+
+    ImGuiContextGuard(const ImGuiContextGuard&) = delete;
+    auto operator=(const ImGuiContextGuard&) -> ImGuiContextGuard& = delete;
+
+  private:
+    ImGuiContext* context_ = nullptr;
+};
+
+[[nodiscard]] auto ApplyThemeStore(duct::imgui_theme::EditorThemeRuntimeStore& store)
+    -> duct::Result<void> {
+    StubFontResolver fonts;
+    auto source = duct::imgui_theme::MakeThemeSource(
+        duct::imgui_theme::EditorThemeId::DuctIndustrialGraphite);
+    if (source.IsErr()) {
+        return duct::Result<void>::Err(source.GetError(), "ApplyThemeStore: source failed");
+    }
+    auto tokens = duct::imgui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F);
+    if (tokens.IsErr()) {
+        return duct::Result<void>::Err(tokens.GetError(), "ApplyThemeStore: token resolve failed");
+    }
+    return store.Apply(tokens.Unwrap());
+}
+
+[[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::UiIconRegistry {
+    duct::ui_runtime::UiIconRegistry icons;
+    constexpr duct::ui_runtime::UiIconAtlasDesc kAtlas{
+        .textureId = 0x0000000200000001ULL,
+        .width = 512,
+        .height = 384,
+    };
+    auto applied = icons.ApplyAtlas(kAtlas, duct::ui_runtime::GeneratedEditorIconManifest());
+    EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
+    return icons;
+}
+
+[[nodiscard]] auto MakeTexturePolicy() -> duct::ui_runtime::UiTexturePolicy {
+    duct::ui_runtime::UiTexturePolicy policy;
+    const duct::ui_runtime::UiTextureRoleAvailabilityDesc availability[]{
+        duct::ui_runtime::UiTextureRoleAvailabilityDesc{
+            .role = duct::ui_runtime::UiTextureRole::IconAtlas,
+            .availableSlots = 1,
+        },
+    };
+    duct::ui_runtime::UiTexturePolicyDesc desc{};
+    desc.availability = availability;
+    desc.availabilityCount = 1;
+    auto initialized = policy.Initialize(desc);
+    EXPECT_TRUE(initialized.IsOk()) << initialized.GetMessage();
+    return policy;
+}
+
+struct WidgetFixture {
+    duct::imgui_theme::EditorThemeRuntimeStore theme{};
+    duct::ui_runtime::UiIconRegistry icons{};
+    duct::ui_runtime::UiTexturePolicy texturePolicy{};
+    duct::ui_runtime::UiDrawContext ui{};
+
+    WidgetFixture() : icons(MakeIconRegistry()), texturePolicy(MakeTexturePolicy()) {
+        auto applied = ApplyThemeStore(theme);
+        EXPECT_TRUE(applied.IsOk()) << applied.GetMessage();
+        ui = duct::ui_runtime::UiDrawContext{
+            .theme = &theme,
+            .icons = &icons,
+            .texturePolicy = &texturePolicy,
+        };
+    }
+};
+
+void BeginWindow() {
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{420.0F, 260.0F});
+    ImGui::Begin("Certified product widgets");
+}
+
+void EndWindow() {
+    ImGui::End();
+    ImGui::Render();
+}
+
+constexpr duct::editor_widgets::DuctWidgetActionDesc kPrimaryAction{
+    .actionId = duct::editor_widgets::DuctWidgetActionId{.value = 1U},
+    .label = "Open",
+    .variant = duct::editor_widgets::DuctButtonVariant::Primary,
+};
+
+constexpr duct::editor_widgets::DuctWidgetActionDesc kDisabledAction{
+    .actionId = duct::editor_widgets::DuctWidgetActionId{.value = 2U},
+    .label = "Disabled",
+    .disabled = true,
+};
+
+} // namespace
+
+TEST(CertifiedProductWidgets, DescValidationRunsBeforeRuntimeValidation) {
+    duct::ui_runtime::UiDrawContext ui{};
+
+    auto result = duct::editor_widgets::DuctPanelHeader(
+        ui, duct::editor_widgets::DuctPanelHeaderDesc{.title = nullptr});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("stable label"), std::string_view::npos);
+}
+
+TEST(CertifiedProductWidgets, MissingThemeReturnsErrForValidDesc) {
+    duct::ui_runtime::UiDrawContext ui{};
+
+    auto result = duct::editor_widgets::DuctFeedbackBanner(
+        ui, duct::editor_widgets::DuctFeedbackBannerDesc{.message = "Project index failed"});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("theme"), std::string_view::npos);
+}
+
+TEST(CertifiedProductWidgets, MissingIconRegistryReturnsErrBeforeLiveContext) {
+    duct::imgui_theme::EditorThemeRuntimeStore store;
+    ASSERT_TRUE(ApplyThemeStore(store).IsOk());
+    duct::ui_runtime::UiDrawContext ui{.theme = &store};
+
+    auto result = duct::editor_widgets::DuctEmptyState(
+        ui, duct::editor_widgets::DuctEmptyStateDesc{
+                .iconRole = duct::imgui_theme::EditorIconRole::OpenFolder,
+                .title = "No recent projects",
+            });
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetMessage().find("icon registry"), std::string_view::npos);
+    EXPECT_EQ(result.GetMessage().find("live ImGui context"), std::string::npos);
+}
+
+TEST(CertifiedProductWidgets, DisabledActionsDoNotReportClicks) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    auto result = duct::editor_widgets::DuctModalSurface(
+        fixture.ui, duct::editor_widgets::DuctModalSurfaceDesc{
+                        .title = "Delete project?",
+                        .message = "This only draws the shell; product owns execution.",
+                        .primaryAction = &kDisabledAction,
+                    });
+
+    EndWindow();
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_FALSE(duct::editor_widgets::IsValid(result.Unwrap().clickedActionId));
+}
+
+TEST(CertifiedProductWidgets, EmptyStateDrawsIconAndActionsInLiveContext) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    auto result = duct::editor_widgets::DuctEmptyState(
+        fixture.ui, duct::editor_widgets::DuctEmptyStateDesc{
+                        .iconRole = duct::imgui_theme::EditorIconRole::OpenFolder,
+                        .title = "No recent projects",
+                        .detail = "Create or open a project to continue.",
+                        .primaryAction = &kPrimaryAction,
+                        .width = 240.0F,
+                    });
+
+    EndWindow();
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_FALSE(duct::editor_widgets::IsValid(result.Unwrap().clickedActionId));
+}
+
+TEST(CertifiedProductWidgets, FeedbackBannerAndToastStackDrawInLiveContext) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    auto banner = duct::editor_widgets::DuctFeedbackBanner(
+        fixture.ui, duct::editor_widgets::DuctFeedbackBannerDesc{
+                        .kind = duct::editor_widgets::DuctFeedbackKind::Warning,
+                        .message = "Project index is missing recent entries",
+                        .action = &kPrimaryAction,
+                        .width = 260.0F,
+                    });
+    const duct::editor_widgets::DuctToastDesc toasts[]{
+        duct::editor_widgets::DuctToastDesc{
+            .kind = duct::editor_widgets::DuctFeedbackKind::Success,
+            .message = "Project saved",
+        },
+        duct::editor_widgets::DuctToastDesc{
+            .kind = duct::editor_widgets::DuctFeedbackKind::Error,
+            .message = "Asset import failed",
+        },
+    };
+    auto toastStack = duct::editor_widgets::DuctToastStack(
+        fixture.ui, duct::editor_widgets::DuctToastStackDesc{
+                        .toasts = toasts,
+                        .width = 240.0F,
+                    });
+
+    EndWindow();
+    ASSERT_TRUE(banner.IsOk()) << banner.GetMessage();
+    EXPECT_FALSE(duct::editor_widgets::IsValid(banner.Unwrap().clickedActionId));
+    EXPECT_TRUE(toastStack.IsOk()) << toastStack.GetMessage();
+}
+
+TEST(CertifiedProductWidgets, LongLabelsDrawWithoutProductLocalTruncation) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    constexpr const char* kLongName =
+        "A very long project display name that must be clipped by the certified widget surface";
+    auto project = duct::editor_widgets::DuctProjectRow(
+        fixture.ui,
+        duct::editor_widgets::DuctProjectRowDesc{
+            .displayName = kLongName,
+            .path = "D:/Projects/Duct Engine/Samples/VeryLongProjectName/Project.ductproj",
+            .state = duct::editor_widgets::DuctProjectRowState::Valid,
+            .lastOpenedText = "Opened Friday",
+            .selected = true,
+            .favoriteActionId = duct::editor_widgets::DuctWidgetActionId{.value = 3U},
+            .width = 180.0F,
+        });
+    auto header = duct::editor_widgets::DuctPanelHeader(
+        fixture.ui,
+        duct::editor_widgets::DuctPanelHeaderDesc{
+            .title = "Viewport With A Very Long Runtime Diagnostics Title",
+            .subtitle = "Scene camera active",
+            .state = duct::editor_widgets::DuctPanelHeaderState::Dirty,
+            .actions =
+                std::span<const duct::editor_widgets::DuctWidgetActionDesc>{&kPrimaryAction, 1U},
+            .width = 180.0F,
+        });
+
+    EndWindow();
+    EXPECT_TRUE(project.IsOk()) << project.GetMessage();
+    EXPECT_TRUE(header.IsOk()) << header.GetMessage();
+}
+
+TEST(CertifiedProductWidgets, ViewportOverlayValidatesStatsAndActions) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+
+    const duct::editor_widgets::DuctViewportOverlayBadgeDesc badges[]{{.label = "Perspective"}};
+    const duct::editor_widgets::DuctViewportOverlayStatDesc stats[]{{
+        .label = "FPS",
+        .value = "60",
+    }};
+    const duct::editor_widgets::DuctWidgetActionDesc actions[]{kDisabledAction};
+
+    auto result = duct::editor_widgets::DuctViewportOverlay(
+        fixture.ui, duct::editor_widgets::DuctViewportOverlayDesc{
+                        .badges = badges,
+                        .stats = stats,
+                        .actions = actions,
+                        .width = 120.0F,
+                    });
+
+    EndWindow();
+    ASSERT_TRUE(result.IsOk()) << result.GetMessage();
+    EXPECT_FALSE(duct::editor_widgets::IsValid(result.Unwrap().clickedActionId));
+}

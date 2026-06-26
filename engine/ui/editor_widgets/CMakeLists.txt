@@ -6,10 +6,21 @@ add_library(duct_editor_widgets STATIC
     editor_widgets.cpp
     duct_button.h
     duct_button.cpp
+    duct_widget_action.h
+    duct_widget_internal.h
+    duct_widget_internal.cpp
     duct_status_pill.h
     duct_status_pill.cpp
     duct_toolbar.h
     duct_toolbar.cpp
+    duct_panel_shell.h
+    duct_panel_shell.cpp
+    duct_feedback.h
+    duct_feedback.cpp
+    duct_project_widgets.h
+    duct_project_widgets.cpp
+    duct_viewport_chrome.h
+    duct_viewport_chrome.cpp
     editor_viewport_rect.h
     gizmo_matrix_adapter.h
     gizmo_matrix_adapter.cpp
@@ -54,10 +65,21 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_widgets.cpp
     duct_button.h
     duct_button.cpp
+    duct_widget_action.h
+    duct_widget_internal.h
+    duct_widget_internal.cpp
     duct_status_pill.h
     duct_status_pill.cpp
     duct_toolbar.h
     duct_toolbar.cpp
+    duct_panel_shell.h
+    duct_panel_shell.cpp
+    duct_feedback.h
+    duct_feedback.cpp
+    duct_project_widgets.h
+    duct_project_widgets.cpp
+    duct_viewport_chrome.h
+    duct_viewport_chrome.cpp
     editor_viewport_rect.h
     gizmo_matrix_adapter.h
     gizmo_matrix_adapter.cpp

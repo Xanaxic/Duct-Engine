@@ -159,11 +159,11 @@ TEST(DguiWidgets, InvalidStatusBadgeKindReturnsErr) {
     WidgetFixture fixture;
     duct::dgui::DguiContext context = BeginContext(fixture);
 
-    auto result = duct::dgui::StatusBadge(
-        context, duct::dgui::DguiStatusBadgeDesc{
-                     .label = "Unknown",
-                     .kind = static_cast<duct::dgui::DguiStatusKind>(255),
-                 });
+    auto result =
+        duct::dgui::StatusBadge(context, duct::dgui::DguiStatusBadgeDesc{
+                                             .label = "Unknown",
+                                             .kind = static_cast<duct::dgui::DguiStatusKind>(255),
+                                         });
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -283,6 +283,25 @@ TEST(DguiWidgets, ValidFoundationShellsDrawInImGuiFrame) {
     EXPECT_TRUE(card.IsOk()) << card.GetMessage();
     EXPECT_TRUE(sidebar.IsOk()) << sidebar.GetMessage();
     EXPECT_TRUE(search.IsOk()) << search.GetMessage();
+}
+
+TEST(DguiWidgets, DenseRowClipsLongLabelAndDetailInNarrowWidth) {
+    ImGuiContextGuard guard;
+    WidgetFixture fixture;
+    BeginWindow();
+    duct::dgui::DguiContext context = BeginContext(fixture);
+
+    auto row = duct::dgui::DenseRow(
+        context,
+        duct::dgui::DguiDenseRowDesc{
+            .label = "A very long label that must not turn clipped text into invalid geometry",
+            .detail = "Additional detail that may have no remaining space",
+            .status = "Ready",
+            .width = 120.0F,
+        });
+
+    EndWindow();
+    EXPECT_TRUE(row.IsOk()) << row.GetMessage();
 }
 
 TEST(DguiVirtualList, RejectsInvalidBeginDesc) {

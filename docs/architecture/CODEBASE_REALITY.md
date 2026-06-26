@@ -63,7 +63,7 @@ L9  UI 工具
      🔴 runtime-ui            （注意：editor ImGui backend 已有，runtime UI 仍未实现）
 
 L8  控件/ImGui 封装
-     🔵 editor-widgets(1115, DGUI composition + gizmo adapter)
+     🔵 editor-widgets(2185, 产品 widget API + DGUI composition + gizmo adapter)
      🔵 dgui(2454, Duct visual foundation + effects gate)
      🔴 scripting
 
@@ -134,7 +134,7 @@ L0 平台
 | **editor-documents** | 🔵 | ~520 | `unit/editor_documents` | SceneCommandContext（IEditorCommandContext Scene 实现）；SetTrivialReflectedPropertyCommand；SetTransformCommand（带父矩阵 world↔local TRS + undo/redo）；SceneDocument v0（DocumentId 派生自项目相对路径，dirty/save/IsDirty） | v0 只覆盖 Scene 文档；Material/Blueprint/Graph 文档 post-E6 |
 | **editor-panels** | 🔵 | ~520 | `unit/editor_panels` | Hierarchy + writeable Inspector；ProjectPanel（显示当前项目 session）；panels 消费 framework `EditContext` / 命令栈；Inspector 会清理 stale selection 而非对已删除实体报错 | Console/Asset Browser/Play Mode 等产品面等待 UI Lab 认证后再接回 |
 | **editor-tools** | 🔵 | ~460 | `unit/editor_tools` | EditorToolManager；IEditorTool；SelectTool（activation-only）；GizmoToolBase（parentWorld TRS helper）；TranslateTool/RotateTool/ScaleTool（调用 EditorGizmo，经 EditorTransaction preview/commit 生成 SetTransformCommand）；工具切换取消活跃 transaction | SelectTool 尚未实现 mouse picking / box selection |
-| **editor-widgets** | 🔵 | 1115 | `unit/editor_widgets` + `unit/editor_tools`（compile-boundary + matrix adapter） | `DuctTextButton` / `DuctIconButton` / `DuctStatusPill` 内部组合 DGUI primitives，同时保持兼容 public API；`DuctToolButton` / `DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem` 提供 engine 侧 editor chrome primitive；EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角；button/status 已迁到 DGUI composition；toolbar/gizmo 仍是 editor-specific widgets；资产浏览器等更完整产品面仍待后续批次 |
+| **editor-widgets** | 🔵 | 2185 | `unit/editor_widgets` + `unit/editor_tools`（compile-boundary + matrix adapter） | `DuctTextButton` / `DuctIconButton` / `DuctStatusPill` 内部组合 DGUI primitives，同时保持兼容 public API；`DuctToolButton` / `DuctToolbarState` / `DuctToolbar` / `DuctToolbarItem` 提供 engine 侧 editor chrome primitive；Batch 3 新增 certified product widget API：`DuctPanelHeader`、`DuctEmptyState`、`DuctFeedbackBanner`、`DuctToastStack`、`DuctModalSurface`、`DuctProjectRow`、`DuctViewportOverlay`，public header 只消费 `UiDrawContext` 与 product-facing desc/result，不暴露 DGUI/ImGui internals；EditorGizmo（真实 upstream ImGuizmo adapter，translate/rotate/scale）；EditorViewGizmo（ViewManipulate orientation cube）；EditorViewportRect；gizmo_matrix_adapter；ImGuizmo headers PRIVATE-only（§19.4 boundary） | ViewGizmo 当前 draw-only，不支持点击切换视角；button/status/product widgets 已迁到 DGUI composition；toolbar/gizmo 仍是 editor-specific widgets；这些 product widgets 只做呈现与本帧 click/hover result，Project Launcher/Shell workflow state 与 command execution 仍归产品层；资产浏览器等更完整产品面仍待后续批次 |
 | **dgui** | 🔵 | 2454 | `unit/dgui` + `ui_lab` | Duct-owned editor UI visual foundation：`DguiContext`、theme-derived `DguiStyle`/metrics、Duct-owned geometry/layout helpers、frame stats、visual budget/quality resolver、cheap/texture effects、Cinematic blur request gate、draw primitives、Button/IconButton/StatusBadge/DenseRow/Card/SidebarItem/SearchBox、virtual list；public headers 不暴露 ImGui internal types | 无真实 offscreen blur pass、无 thumbnail cache/LRU、无 Project Launcher/Content Browser/Console 产品流程；产品面必须等 UI Lab certification 后消费 DGUI/certified widgets |
 | **editor-project** | 🔵 | ~770 | `unit/editor_project` | CreateProjectFromTemplate：校验项目目录名 + 铸造 ProjectId + 构造 config::Project + 生成目录树 + atomic 写空 scene / engine.toml + 写 .ductproj（最后一步）；transactional best-effort cleanup；不离线生成 default_layout.ini，默认 workspace 布局由真实 EditorShell/EditorLayoutManager 首次运行路径产生；EditorProjectIndex 以稳定 ProjectId 为 key，提供 versioned text load/save atomic IO、upsert/remove/mark-missing，缺失 index 返回空、损坏格式返回 Err | 模板服务 + 项目入口 ProjectIndex 数据/IO 基础，非 runtime document；Create/Open/Import/Scan/Remove/Reveal UI actions 尚未接线 |
 
@@ -172,7 +172,8 @@ L0 平台
   downgrade reason；Icon Matrix 展示 E7.4 raster atlas 全部 12 个角色、多尺寸、tint/background 和 UV
   诊断；Button/Toolbar Matrix 调用现有 DGUI/editor widget primitives 覆盖状态、disabled/selected、
   missing icon 和 disabled command diagnostics；Panel Shell、Viewport Chrome、Dialog and Feedback
-  Matrix 使用 `labs/ui_lab` 内 fake data 认证视觉状态，不作为产品实现；DGUI Quality Matrix 枚举四档
+  Matrix 仍使用 `labs/ui_lab` 内 fake data 做认证视觉状态，但对应产品 widget composition 已在
+  `duct_editor_widgets` Batch 3 毕业为 engine API；DGUI Quality Matrix 枚举四档
   quality、effect texture availability、blur request acceptance/rejection、downgrade reason 和
   previous-frame stats。
 - `rendering_lab`（`labs/rendering_lab/`，需 `DUCT_BUILD_LABS=ON`）：E7.6 Rendering Lab

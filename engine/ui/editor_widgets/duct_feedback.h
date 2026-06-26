@@ -1,0 +1,64 @@
+#pragma once
+
+#include "engine/core/error/result.h"
+#include "engine/ui/editor_widgets/duct_widget_action.h"
+#include "engine/ui/imgui_theme/imgui_theme_tokens.h"
+#include "engine/ui/ui_runtime/ui_draw_context.h"
+
+#include <span>
+
+namespace duct::editor_widgets {
+
+enum class DuctFeedbackKind {
+    Info,
+    Warning,
+    Error,
+    Success,
+};
+
+struct DuctFeedbackBannerDesc {
+    DuctFeedbackKind kind = DuctFeedbackKind::Info;
+    const char* message = nullptr;
+    const DuctWidgetActionDesc* action = nullptr;
+    float width = 0.0F;
+};
+
+struct DuctFeedbackBannerResult {
+    DuctWidgetActionId clickedActionId{};
+};
+
+[[nodiscard]] auto DuctFeedbackBanner(const ui_runtime::UiDrawContext& ui,
+                                      const DuctFeedbackBannerDesc& desc)
+    -> Result<DuctFeedbackBannerResult>;
+
+struct DuctToastDesc {
+    DuctFeedbackKind kind = DuctFeedbackKind::Info;
+    const char* message = nullptr;
+};
+
+struct DuctToastStackDesc {
+    std::span<const DuctToastDesc> toasts{};
+    float width = 0.0F;
+};
+
+[[nodiscard]] auto DuctToastStack(const ui_runtime::UiDrawContext& ui,
+                                  const DuctToastStackDesc& desc) -> Result<void>;
+
+struct DuctModalSurfaceDesc {
+    const char* title = nullptr;
+    const char* message = nullptr;
+    const DuctWidgetActionDesc* primaryAction = nullptr;
+    const DuctWidgetActionDesc* secondaryAction = nullptr;
+    bool danger = false;
+    float width = 0.0F;
+};
+
+struct DuctModalSurfaceResult {
+    DuctWidgetActionId clickedActionId{};
+};
+
+[[nodiscard]] auto DuctModalSurface(const ui_runtime::UiDrawContext& ui,
+                                    const DuctModalSurfaceDesc& desc)
+    -> Result<DuctModalSurfaceResult>;
+
+} // namespace duct::editor_widgets

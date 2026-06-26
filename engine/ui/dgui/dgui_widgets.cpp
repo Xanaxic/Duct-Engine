@@ -7,6 +7,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -74,8 +75,7 @@ struct ButtonRoles {
         return Result<void>::Ok();
     }
     if (ctx.ui == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "DGUI button requires a DguiContext");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI button requires a DguiContext");
     }
     if (ctx.ui->icons == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -84,9 +84,8 @@ struct ButtonRoles {
 
     auto icon = ctx.ui->icons->Icon(desc.iconRole);
     if (icon.IsErr()) {
-        return Result<void>::Err(icon.GetError(),
-                                 "DGUI button icon role unavailable: " +
-                                     std::string(icon.GetMessage()));
+        return Result<void>::Err(icon.GetError(), "DGUI button icon role unavailable: " +
+                                                      std::string(icon.GetMessage()));
     }
     return Result<void>::Ok();
 }
@@ -469,7 +468,7 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
             return Result<DguiShellResult>::Err(status.GetError(),
                                                 std::string(status.GetMessage()));
         }
-        textRect.max.x -= statusWidth;
+        textRect.max.x = std::max(textRect.min.x + 1.0F, textRect.max.x - statusWidth);
     }
     auto label = DrawTextClipped(ctx, textRect,
                                  desc.disabled ? DguiTextRole::Disabled : DguiTextRole::Primary,
@@ -480,6 +479,9 @@ auto DenseRow(const DguiContext& ctx, const DguiDenseRowDesc& desc) -> Result<Dg
     if (desc.detail != nullptr && desc.detail[0] != '\0') {
         DguiRect detailRect = textRect;
         detailRect.min.x += ImGui::CalcTextSize(desc.label).x + pad;
+        if (detailRect.min.x >= detailRect.max.x - 1.0F) {
+            return frame;
+        }
         auto detail = DrawTextClipped(ctx, detailRect,
                                       desc.disabled ? DguiTextRole::Disabled : DguiTextRole::Muted,
                                       desc.detail, DguiTextAlign::Left);
