@@ -7,7 +7,9 @@
 
 ## 1. 目标
 
-建立长期 GPU resource foundation：backend-neutral memory allocation policy、Vulkan allocator boundary、D3D12 heap/resource policy、descriptor pools/tables, staging ring, asynchronous upload readiness, fence/timeline retirement, resource residency records, memory pressure diagnostics, and ownership migration out of `scene_renderer` caches.
+建立长期 GPU resource foundation：backend-neutral memory allocation policy、backend-private mature allocator integration, descriptor pools/tables, staging ring, asynchronous upload readiness, fence/timeline retirement, resource residency records, memory pressure diagnostics, and ownership migration out of `scene_renderer` caches.
+
+最终 RF 完成态必须使用成熟 backend allocator：Vulkan 使用 Vulkan Memory Allocator (VMA)，D3D12 使用 D3D12 Memory Allocator (D3D12MA) 或经维护者明确批准的同级成熟 allocator。raw `vkAllocateMemory` / `vkFreeMemory` 路径和手写 D3D12 heap/suballocation manager 只能作为当前事实或迁移期内部实现，不能作为 production allocator 完成态。
 
 ## 2. 非目标
 
@@ -20,8 +22,8 @@
 
 - `engine/rendering/gpu_bridge/**` owns v0 GPU resource bridge.
 - `engine/rendering/gpu_upload/**` owns CPU resource upload glue.
-- Vulkan backend has `VulkanGpuAllocator` but still raw Vulkan allocation internally.
-- D3D12 backend has bounded descriptor storage proof and frame fence pieces.
+- Vulkan backend has `VulkanGpuAllocator` but still raw Vulkan allocation internally; this is migration-state only, not the RF-complete allocator design.
+- D3D12 backend has bounded descriptor storage proof and frame fence pieces, but no production D3D12MA-backed GPU memory allocator yet.
 - `scene_renderer` currently owns `GpuMeshCache`, `GpuTextureCache`, `GpuMaterialCache`, `GpuEnvironmentCache`.
 
 ## 4. Real entry path
@@ -38,6 +40,8 @@ ResourceRegistry / RenderAssets
 Hard invariants:
 
 - GPU destruction waits for fence/timeline retirement or explicit shutdown `WaitIdle`.
+- Backend allocator ownership is hidden behind backend-private wrappers; public RHI/resource contracts stay backend-neutral and never expose VMA or D3D12MA handles.
+- Mature allocator dependencies are required production dependencies for final RF completion; self-rolled allocators are not acceptable substitutes.
 - Descriptor lifetime is tied to frame/resource lifetime.
 - Residency records are typed runtime records, not persistent asset identity.
 - Resource layer can request/observe residency; it cannot silently evict/replace render assets.
@@ -85,8 +89,8 @@ Hard invariants:
 ## 7. Implementation order
 
 1. Define common allocation/residency/upload/retirement contracts.
-2. Migrate Vulkan allocator boundary to production-grade allocator policy, preferably VMA or equivalent backend-private wrapper.
-3. Define D3D12 heap/resource allocation policy compatible with RF-11.
+2. Migrate Vulkan allocator boundary to a VMA-backed backend-private wrapper. Any non-VMA alternative requires an explicit blocker record and maintainer approval before implementation.
+3. Define D3D12 heap/resource allocation policy on D3D12MA, or an explicitly approved same-class allocator if D3D12MA has a concrete license/build/platform blocker.
 4. Add descriptor model separation:
    - global/static
    - per-frame/transient
@@ -130,6 +134,8 @@ Cover:
 - texture compression, streaming and virtual texture readiness are explicit residency/cook seams.
 - Vulkan GPU allocator unit tests continue.
 - D3D12 descriptor/fence tests continue.
+- Vulkan production allocation tests prove the production path is VMA-backed; raw Vulkan allocation remains only in isolated migration tests or inside third-party allocator implementation.
+- D3D12 production allocation tests prove the production path is D3D12MA-backed or uses the explicitly approved same-class allocator.
 
 Required targets:
 
@@ -182,6 +188,9 @@ git diff --check
 - GPU allocation, descriptor, upload, residency, and retirement contracts are explicit.
 - Scene renderer caches no longer define final GPU lifetime/residency policy.
 - Vulkan and D3D12 backend needs are represented without leaking private objects upward.
+- Vulkan production GPU allocations go through VMA via a backend-private wrapper; no RF-complete production path owns raw `vkAllocateMemory` / `vkFreeMemory` allocation policy.
+- D3D12 production GPU allocations go through D3D12MA or an explicitly approved same-class allocator; no RF-complete production path owns a hand-written heap/suballocation allocator.
+- VMA/D3D12MA handles and headers do not appear in public RHI, render core, FrameGraph, render asset, scene renderer, application, editor, or runtime-facing contracts.
 - Upload failures and memory pressure produce diagnostics.
 - Later GPU-driven/meshlet/streaming work has a stable residency foundation.
 - `duct_scene_renderer` no longer compiles final GPU cache policy sources; mesh/material/texture/environment residency source ownership has moved to the GPU residency/upload owner targets.
@@ -193,3 +202,6 @@ git diff --check
 - If `scene_renderer` still owns GPU residency cache/descriptor lifetime/fence retirement at the end, do not proceed to RF-14/RF-15.
 - If descriptor exhaustion silently binds default descriptors, stop and fix error policy.
 - If allocator policy is Vulkan-only in shared interfaces, stop and add backend-neutral model.
+- If VMA cannot be integrated for Vulkan, stop and record the concrete dependency/license/build/platform blocker; do not fall back to a self-rolled Vulkan allocator.
+- If D3D12MA cannot be integrated for D3D12, stop and record the concrete dependency/license/build/platform blocker; do not fall back to a self-rolled D3D12 heap/suballocation allocator.
+- If a public/shared contract must mention VMA, D3D12MA, `VkDeviceMemory`, `ID3D12Heap`, or backend allocation handles, stop and redesign the backend-private boundary.

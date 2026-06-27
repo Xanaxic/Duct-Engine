@@ -750,7 +750,7 @@ render plugin 可提供：
 | RF-07 | Mesh and Geometry Resource Finalization | 版本化 mesh、LOD、meshlet-ready 数据、geometry backend | `docs/plans/batch-rf-07-mesh-geometry-resource-finalization-spec.md` |
 | RF-08 | Shader Library and Pipeline Cache | shader package、reflection、variant、PSO cache | `docs/plans/batch-rf-08-shader-library-pipeline-cache-spec.md` |
 | RF-09 | FrameGraph v1/v2 Industrialization | barrier、aliasing、pass culling、debug dump、queue plan | `docs/plans/batch-rf-09-framegraph-industrialization-spec.md` |
-| RF-10 | GPU Memory, Descriptor, Upload, Residency | allocator、descriptor model、staging ring、retirement | `docs/plans/batch-rf-10-gpu-memory-descriptor-upload-residency-spec.md` |
+| RF-10 | GPU Memory, Descriptor, Upload, Residency | VMA/D3D12MA allocator、descriptor model、staging ring、retirement | `docs/plans/batch-rf-10-gpu-memory-descriptor-upload-residency-spec.md` |
 | RF-11 | D3D12 Resource/Draw Parity | D3D12 达到真实 scene rendering parity | `docs/plans/batch-rf-11-d3d12-resource-draw-parity-spec.md` |
 | RF-12 | Render Asset Cook Pipeline | shader/material/mesh/environment cook 与 project 资产闭环 | `docs/plans/batch-rf-12-render-asset-cook-pipeline-spec.md` |
 | RF-13 | Post Chain and Temporal Foundation | TAA/bloom/color grading/history/motion vectors | `docs/plans/batch-rf-13-post-chain-temporal-foundation-spec.md` |
@@ -1713,6 +1713,8 @@ git diff --check
 
 建立工业级 GPU resource lifecycle：allocator、descriptor、upload、readback、retirement、residency。
 
+RF 最终完成态不允许保留旧式 raw allocation 或手写 heap/suballocation manager 作为 production allocator。Vulkan 的 production allocator 必须是 VMA-backed backend-private wrapper；D3D12 的 production allocator 必须是 D3D12MA-backed backend-private wrapper，除非有明确 license/build/platform blocker 并由维护者批准同级成熟替代方案。VMA/D3D12MA 不进入 public RHI 或上层 renderer contract。
+
 ### 文件范围
 
 - `engine/rendering/rhi/**`
@@ -1729,8 +1731,8 @@ git diff --check
 ### 任务
 
 1. 设计 backend-neutral memory allocation contract。
-2. Vulkan 使用成熟 allocator boundary，推荐 VMA 或等价封装。
-3. D3D12 使用 heap/resource allocation policy。
+2. Vulkan 使用 VMA-backed backend-private allocator wrapper。
+3. D3D12 使用 D3D12MA-backed backend-private allocator wrapper。
 4. Descriptor model 分层：
    - persistent bind groups
    - frame transient descriptors
@@ -1791,6 +1793,9 @@ git diff --check
 - acceleration-structure memory/scratch/residency 至少有 RHI seam 或明确 unsupported diagnostic。
 - `GpuMeshCache` / `GpuTextureCache` / `GpuMaterialCache` / `GpuEnvironmentCache` 已迁出 `scene_renderer`，或被同批删除替换；`duct_scene_renderer` 不再是 GPU residency owner。
 - residency metrics 通过 GPU residency contract 暴露，不通过 scene_renderer private cache 泄漏。
+- Vulkan production allocation path 已经接入 VMA；raw `vkAllocateMemory` / `vkFreeMemory` allocation policy 不再是 RF-complete production path。
+- D3D12 production allocation path 已经接入 D3D12MA 或维护者明确批准的同级成熟 allocator；手写 D3D12 heap/suballocation allocator 不再是 RF-complete production path。
+- VMA/D3D12MA handle、header 和 backend allocation object 不泄漏到 public RHI、FrameGraph、render assets、scene renderer、application/editor/runtime-facing contract。
 
 ### 验证
 
@@ -1812,6 +1817,8 @@ git diff --check
 
 - 如果 D3D12 upload/readback 无法表达，说明 RHI contract 仍偏 Vulkan。
 - 如果 RF-10 结束时 `scene_renderer` 仍拥有 GPU residency cache、descriptor lifetime 或 fence retirement，不能进入后续 lighting/GPU-driven batch。
+- 如果 Vulkan 不能接入 VMA，必须停止并记录具体 dependency/license/build/platform blocker；不能用手写 allocator 替代。
+- 如果 D3D12 不能接入 D3D12MA，必须停止并记录具体 dependency/license/build/platform blocker；不能用手写 heap/suballocation manager 替代。
 
 ## 19. Batch RF-11 — D3D12 Resource/Draw Parity
 
