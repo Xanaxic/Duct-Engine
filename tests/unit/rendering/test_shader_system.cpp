@@ -1,0 +1,210 @@
+#include "engine/rendering/shader_system/shader_library.h"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+
+namespace {
+
+using namespace duct;
+using namespace duct::shader;
+
+[[nodiscard]] auto RepoShaderRoot() -> std::filesystem::path {
+#ifdef DUCT_SHADER_PACKAGE_ROOT
+    return std::filesystem::path{DUCT_SHADER_PACKAGE_ROOT};
+#else
+    return std::filesystem::path{"shaders"};
+#endif
+}
+
+TEST(ShaderLibrary, RejectsAmbiguousVariantLookupWithoutStage) {
+    auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
+    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+
+    ShaderVariantKey key;
+    key.shader = ShaderId{"scene_renderer.forward"};
+    key.variant = "standard_pbr";
+    key.entryPoint = ShaderEntryPointId{"main"};
+
+    auto package = library.Unwrap().FindVariant(key, rhi::Backend::Vulkan);
+    ASSERT_TRUE(package.IsErr());
+    EXPECT_NE(std::string(package.GetMessage()).find("multiple stages"), std::string::npos);
+}
+
+TEST(ShaderLibrary, LooksUpSpecificStageWithoutPathContract) {
+    auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
+    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+
+    ShaderVariantKey key;
+    key.shader = ShaderId{"scene_renderer.forward"};
+    key.variant = "standard_pbr";
+    key.entryPoint = ShaderEntryPointId{"main"};
+
+    auto vertexPackage =
+        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::Vulkan);
+    ASSERT_TRUE(vertexPackage.IsOk()) << vertexPackage.GetMessage();
+    EXPECT_EQ(vertexPackage.Unwrap().stage, ShaderStage::Vertex);
+    EXPECT_EQ(vertexPackage.Unwrap().packageVersion.major, 1U);
+    EXPECT_EQ(vertexPackage.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Spirv);
+    EXPECT_FALSE(vertexPackage.Unwrap().bytecode.bytes.empty());
+    EXPECT_FALSE(vertexPackage.Unwrap().reflection.resources.empty());
+    EXPECT_FALSE(vertexPackage.Unwrap().compilerVersion.empty());
+
+    auto fragmentPackage =
+        library.Unwrap().FindVariantStage(key, ShaderStage::Fragment, rhi::Backend::Vulkan);
+    ASSERT_TRUE(fragmentPackage.IsOk()) << fragmentPackage.GetMessage();
+    EXPECT_EQ(fragmentPackage.Unwrap().stage, ShaderStage::Fragment);
+    EXPECT_NE(vertexPackage.Unwrap().bytecode.contentHash,
+              fragmentPackage.Unwrap().bytecode.contentHash);
+}
+
+TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
+    const std::filesystem::path packageRoot =
+        std::filesystem::path{::testing::TempDir()} / "duct_shader_system_dxil_package";
+    std::filesystem::remove_all(packageRoot);
+    std::filesystem::create_directories(packageRoot);
+
+    {
+        std::ofstream artifact(packageRoot / "d3d12_forward.vs.dxil", std::ios::binary);
+        artifact.write("DXBCduct-test", 13);
+    }
+    {
+        std::ofstream manifest(packageRoot / "shader_packages.ductshader");
+        manifest << "version|1\n"
+                 << "package|d3d12.forward|standard_pbr|1|0|vertex|main|dxil|"
+                    "d3d12_forward.vs.dxil|dxc-test-dxil-v1\n"
+                 << "resource|d3d12.forward|standard_pbr|vertex|Frame|PerFrame|0|uniform|vertex\n"
+                 << "vertex|d3d12.forward|standard_pbr|vertex|POSITION|0|float3|0|12\n";
+    }
+
+    auto library = ShaderLibrary::LoadFromPackageRoot(packageRoot);
+    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+
+    ShaderVariantKey key;
+    key.shader = ShaderId{"d3d12.forward"};
+    key.variant = "standard_pbr";
+    key.entryPoint = ShaderEntryPointId{"main"};
+
+    auto d3d12Package =
+        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::D3D12);
+    ASSERT_TRUE(d3d12Package.IsOk()) << d3d12Package.GetMessage();
+    EXPECT_EQ(d3d12Package.Unwrap().bytecode.format, rhi::ShaderBytecodeFormat::Dxil);
+    EXPECT_EQ(d3d12Package.Unwrap().compilerVersion, "dxc-test-dxil-v1");
+
+    auto vulkanPackage =
+        library.Unwrap().FindVariantStage(key, ShaderStage::Vertex, rhi::Backend::Vulkan);
+    EXPECT_TRUE(vulkanPackage.IsErr());
+    EXPECT_NE(std::string(vulkanPackage.GetMessage()).find("unsupported bytecode"),
+              std::string::npos);
+
+    std::filesystem::remove_all(packageRoot);
+}
+
+TEST(ShaderLibrary, MissingPackageAndVariantAreDiagnosticErrors) {
+    auto library = ShaderLibrary::LoadFromPackageRoot(RepoShaderRoot());
+    ASSERT_TRUE(library.IsOk()) << library.GetMessage();
+
+    ShaderVariantKey missingPackage;
+    missingPackage.shader = ShaderId{"missing.package"};
+    missingPackage.variant = "standard_pbr";
+    missingPackage.entryPoint = ShaderEntryPointId{"main"};
+    auto missingPackageResult = library.Unwrap().FindVariant(missingPackage, rhi::Backend::Vulkan);
+    EXPECT_TRUE(missingPackageResult.IsErr());
+    EXPECT_NE(std::string(missingPackageResult.GetMessage()).find("missing shader package"),
+              std::string::npos);
+
+    ShaderVariantKey missingVariant;
+    missingVariant.shader = ShaderId{"scene_renderer.forward"};
+    missingVariant.variant = "not_a_variant";
+    missingVariant.entryPoint = ShaderEntryPointId{"main"};
+    auto missingVariantResult = library.Unwrap().FindVariant(missingVariant, rhi::Backend::Vulkan);
+    EXPECT_TRUE(missingVariantResult.IsErr());
+    EXPECT_NE(std::string(missingVariantResult.GetMessage()).find("missing shader variant"),
+              std::string::npos);
+}
+
+TEST(ShaderLibrary, BackendBytecodeFormatMismatchFailsWithoutFallback) {
+    ShaderPackage package;
+    package.id = ShaderId{"d3d12.forward"};
+    package.packageVersion = ShaderPackageVersion{1, 0};
+    package.variant = "standard_pbr";
+    package.entryPoint = ShaderEntryPointId{"main"};
+    package.stage = ShaderStage::Vertex;
+    package.bytecode.format = rhi::ShaderBytecodeFormat::Dxil;
+    package.bytecode.bytes = {std::byte{'D'}, std::byte{'X'}, std::byte{'B'}, std::byte{'C'}};
+
+    auto vulkanResult = ValidatePackageForBackend(package, rhi::Backend::Vulkan);
+    EXPECT_TRUE(vulkanResult.IsErr());
+    EXPECT_NE(std::string(vulkanResult.GetMessage()).find("unsupported bytecode"),
+              std::string::npos);
+
+    auto d3d12Result = ValidatePackageForBackend(package, rhi::Backend::D3D12);
+    EXPECT_TRUE(d3d12Result.IsOk()) << d3d12Result.GetMessage();
+}
+
+TEST(ShaderReflection, RejectsPipelineLayoutMismatch) {
+    ShaderReflection reflection;
+    reflection.resources.push_back(ShaderResourceBinding{
+        .group = BindingGroupId{"Frame"},
+        .name = "PerFrame",
+        .slot = 0,
+        .type = rhi::BindingType::UniformBuffer,
+        .stages = rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment,
+        .count = 1,
+    });
+
+    PipelineLayoutDescriptor layout;
+    layout.groups.push_back(PipelineLayoutGroup{
+        .group = BindingGroupId{"Frame"},
+        .resources = {ShaderResourceBinding{
+            .group = BindingGroupId{"Frame"},
+            .name = "PerFrame",
+            .slot = 0,
+            .type = rhi::BindingType::CombinedImageSampler,
+            .stages = rhi::ShaderStageMask::Fragment,
+            .count = 1,
+        }},
+    });
+
+    auto report = ValidatePipelineLayoutCompatibility(reflection, layout);
+    EXPECT_FALSE(report.compatible);
+    EXPECT_NE(report.diagnostics.front().find("reflection/resource binding mismatch"),
+              std::string::npos);
+}
+
+TEST(RayTracingShaderSchema, ValidatesStageAndUnsupportedBackendDiagnostics) {
+    RayTracingPipelineDescriptor desc;
+    desc.pipelineName = "rt_probe";
+    desc.stages.push_back(RayTracingShaderStage{
+        .package = ShaderId{"rt.probe"},
+        .entryPoint = ShaderEntryPointId{"main"},
+        .stage = RayTracingStageKind::RayGeneration,
+    });
+    desc.stages.push_back(RayTracingShaderStage{
+        .package = ShaderId{"rt.probe"},
+        .entryPoint = ShaderEntryPointId{"main"},
+        .stage = RayTracingStageKind::Miss,
+    });
+    desc.stages.push_back(RayTracingShaderStage{
+        .package = ShaderId{"rt.probe"},
+        .entryPoint = ShaderEntryPointId{"main"},
+        .stage = RayTracingStageKind::ClosestHit,
+    });
+    desc.sbt = ShaderBindingTableLayout{
+        .rayGenerationRecordCount = 1,
+        .missRecordCount = 1,
+        .hitGroupRecordCount = 1,
+    };
+
+    auto setup = ValidateRayTracingPipelineSetup(desc, rhi::Backend::Vulkan,
+                                                 ShaderFeatureSet{.rayTracing = false});
+    EXPECT_TRUE(setup.IsErr());
+    EXPECT_NE(std::string(setup.GetMessage()).find("ray tracing unsupported"), std::string::npos);
+
+    auto supported = ValidateRayTracingPipelineSetup(desc, rhi::Backend::D3D12,
+                                                     ShaderFeatureSet{.rayTracing = true});
+    EXPECT_TRUE(supported.IsOk()) << supported.GetMessage();
+}
+
+} // namespace

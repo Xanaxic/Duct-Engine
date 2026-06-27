@@ -24,6 +24,22 @@ STAGE_SUFFIXES = (
     (".rmiss.glsl", "rmiss"),
 )
 
+PACKAGE_MANIFEST = "shader_packages.ductshader"
+PACKAGE_STAGES = {
+    "vertex",
+    "fragment",
+    "compute",
+    "raygen",
+    "miss",
+    "closesthit",
+    "anyhit",
+    "intersection",
+    "callable",
+}
+PACKAGE_FORMATS = {"spirv", "dxil"}
+RESOURCE_TYPES = {"uniform", "combined_image_sampler"}
+STAGE_MASKS = {"vertex", "fragment", "compute"}
+
 
 def ResolveTool(explicit_path: str | None, fallback_name: str) -> str | None:
     if explicit_path:
@@ -174,6 +190,105 @@ def ValidateShader(source: Path, root: Path, build_dir: Path, glslang: str, spir
                               compiled_disasm)
 
 
+def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
+    manifest = shader_root / PACKAGE_MANIFEST
+    if not manifest.is_file():
+        issues.append(f"missing shader package manifest: {manifest}")
+        return
+
+    packages: set[tuple[str, str, str]] = set()
+    version_seen = False
+    for line_number, raw_line in enumerate(manifest.read_text(encoding="utf-8").splitlines(),
+                                           start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("|")
+        row = parts[0]
+        if row == "version":
+            if parts != ["version", "1"]:
+                issues.append(f"{manifest}:{line_number}: unsupported manifest version row")
+            version_seen = True
+            continue
+        if row == "package":
+            if len(parts) != 10:
+                issues.append(f"{manifest}:{line_number}: package row must have 10 fields")
+                continue
+            (_, package_id, variant, major, minor, stage, entry, bytecode_format, artifact,
+             compiler_version) = parts
+            if not package_id or not variant or not entry:
+                issues.append(f"{manifest}:{line_number}: package id/variant/entry must be set")
+            if not compiler_version:
+                issues.append(f"{manifest}:{line_number}: package compiler version must be set")
+            if not major.isdecimal() or not minor.isdecimal():
+                issues.append(f"{manifest}:{line_number}: package version must be numeric")
+            if stage not in PACKAGE_STAGES:
+                issues.append(f"{manifest}:{line_number}: unsupported package stage: {stage}")
+            if bytecode_format not in PACKAGE_FORMATS:
+                issues.append(
+                    f"{manifest}:{line_number}: unsupported bytecode format: {bytecode_format}")
+            artifact_path = shader_root / artifact
+            if not artifact_path.is_file():
+                issues.append(f"{manifest}:{line_number}: missing package artifact: {artifact_path}")
+            elif bytecode_format == "spirv" and artifact_path.suffix != ".spv":
+                issues.append(f"{manifest}:{line_number}: SPIR-V package artifact must be .spv")
+            packages.add((package_id, variant, stage))
+            continue
+        if row == "resource":
+            if len(parts) != 9:
+                issues.append(f"{manifest}:{line_number}: resource row must have 9 fields")
+                continue
+            _, package_id, variant, stage, group, name, slot, resource_type, stages = parts
+            if (package_id, variant, stage) not in packages:
+                issues.append(
+                    f"{manifest}:{line_number}: resource references missing package stage")
+            if not group or not name:
+                issues.append(f"{manifest}:{line_number}: resource group/name must be set")
+            if not slot.isdecimal():
+                issues.append(f"{manifest}:{line_number}: resource slot must be numeric")
+            if resource_type not in RESOURCE_TYPES:
+                issues.append(
+                    f"{manifest}:{line_number}: unsupported resource type: {resource_type}")
+            for stage_mask in stages.split("+"):
+                if stage_mask not in STAGE_MASKS:
+                    issues.append(
+                        f"{manifest}:{line_number}: unsupported resource stage mask: {stage_mask}")
+            continue
+        if row == "push":
+            if len(parts) != 8:
+                issues.append(f"{manifest}:{line_number}: push row must have 8 fields")
+                continue
+            _, package_id, variant, stage, name, stages, offset, size = parts
+            if (package_id, variant, stage) not in packages:
+                issues.append(f"{manifest}:{line_number}: push references missing package stage")
+            if not name:
+                issues.append(f"{manifest}:{line_number}: push name must be set")
+            if not offset.isdecimal() or not size.isdecimal():
+                issues.append(f"{manifest}:{line_number}: push offset/size must be numeric")
+            for stage_mask in stages.split("+"):
+                if stage_mask not in STAGE_MASKS:
+                    issues.append(
+                        f"{manifest}:{line_number}: unsupported push stage mask: {stage_mask}")
+            continue
+        if row == "vertex":
+            if len(parts) != 9:
+                issues.append(f"{manifest}:{line_number}: vertex row must have 9 fields")
+                continue
+            _, package_id, variant, stage, semantic, location, _fmt, offset, stride = parts
+            if (package_id, variant, stage) not in packages:
+                issues.append(
+                    f"{manifest}:{line_number}: vertex references missing package stage")
+            if not semantic:
+                issues.append(f"{manifest}:{line_number}: vertex semantic must be set")
+            if not location.isdecimal() or not offset.isdecimal() or not stride.isdecimal():
+                issues.append(f"{manifest}:{line_number}: vertex location/offset/stride must be numeric")
+            continue
+        issues.append(f"{manifest}:{line_number}: unknown manifest row type: {row}")
+
+    if not version_seen:
+        issues.append(f"{manifest}: missing version row")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate Duct Engine GLSL/SPIR-V shaders")
     parser.add_argument("--root", default=None, help="Project root directory")
@@ -219,6 +334,7 @@ def main() -> int:
     issues: list[str] = []
     for source in sources:
         ValidateShader(source, root, build_dir, glslang, spirv_val, spirv_dis, issues)
+    ValidateShaderPackageManifest(shader_root, issues)
 
     if issues:
         print()

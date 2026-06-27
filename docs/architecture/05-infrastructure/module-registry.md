@@ -19,7 +19,7 @@
 | 11 | frame-resources-sync | L2 | planned |  | core, rendering-rhi, gpu-feature-profile |
 | 12 | gpu-memory | L2 | planned |  | core, rendering-rhi, gpu-feature-profile |
 | 13 | gpu-resource-bridge | L2 | v0 | duct_gpu_bridge | core, rendering-rhi |
-| 14 | pipeline-cache | L2 | planned |  | core, rendering-rhi, gpu-feature-profile |
+| 14 | pipeline-cache | L2 | v0 | duct_shader_system | core, rendering-rhi |
 | 15 | render-core | L2 | v0 | duct_render_core | core, rendering-rhi |
 | 16 | ecs | L3 | v0 | duct_ecs | core |
 | 17 | ecs-command-buffer | L3 | v0 |  | ecs |
@@ -40,7 +40,7 @@
 | 32 | animation | L6 | planned |  | ecs, rendering-rhi, resource |
 | 33 | camera | L6 | v0 | duct_camera | core, ecs, scene, serialization |
 | 34 | physics | L6 | planned |  | core, ecs, scene |
-| 35 | render-pipeline-forward | L6 | v0 | duct_render_pipeline_forward | core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource |
+| 35 | render-pipeline-forward | L6 | v0 | duct_render_pipeline_forward | core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource |
 | 36 | render-runtime | L6 | v0 | duct_render_runtime | core, rendering-rhi, render-core, render-pipeline-forward, scene |
 | 37 | save | L6 | planned |  | ecs, serialization, resource, scene |
 | 38 | ai-navigation | L7 | planned |  | ecs, scene, physics |
@@ -226,6 +226,7 @@
 - `duct_jobs` -> `duct_core`
 - `duct_platform` -> `duct_core`
 - `duct_gpu_bridge` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`
+- `duct_shader_system` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`
 - `duct_render_core` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`
 - `duct_rhi` -> `duct_core`, `duct_platform`
 - `duct_rhi_vulkan` -> `duct_core`, `duct_platform`
@@ -241,7 +242,7 @@
 - `duct_scene` -> `duct_ecs`, `duct_serialization`, `duct_resource`
 - `duct_scene_renderer` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_jobs`, `duct_resource`, `duct_render_assets`, `duct_scene`
 - `duct_camera` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_serialization`
-- `duct_render_pipeline_forward` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_scene_renderer`, `duct_render_assets`, `duct_postprocess`, `duct_scene`, `duct_camera`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_jobs`, `duct_resource`
+- `duct_render_pipeline_forward` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_scene_renderer`, `duct_render_assets`, `duct_postprocess`, `duct_shader_system`, `duct_scene`, `duct_camera`, `duct_gpu_bridge`, `duct_gpu_upload`, `duct_ecs`, `duct_jobs`, `duct_resource`
 - `duct_render_runtime` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_pipeline_forward`, `duct_scene`
 - `duct_imgui_backend` -> `duct_core`, `duct_imgui_theme`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_platform`
 - `duct_imgui_theme` -> `duct_core`

@@ -91,10 +91,10 @@ struct ForwardPipelineCreateOptions {
     ForwardCameraSource cameraSource = ForwardCameraSource::EcsWorldCamera;
 };
 
-// Internal RF-05 bridge for the current traditional Vulkan-forward geometry path.
-// ForwardRenderPipeline consumes RenderItemBatch publicly; this backend is the only place where
-// legacy shader paths, manual bind group layouts, fixed vertex layout, and migration draw commands
-// may remain until RF-07/RF-08 replace them.
+// Internal bridge for the current traditional forward geometry submission path.
+// ForwardRenderPipeline consumes RenderItemBatch publicly. Shader bytecode and bind layout are
+// sourced from ShaderLibrary/reflection; the remaining bridge scope is fixed vertex/indexed draw
+// submission until later RF batches replace that backend-local path.
 class TraditionalGeometryBackend final {
   public:
     static auto Create(ForwardSceneRuntimeContext& context, const std::string& shaderDir,

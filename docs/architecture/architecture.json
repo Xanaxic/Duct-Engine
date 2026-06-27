@@ -272,16 +272,18 @@
       "id": "pipeline-cache",
       "layer": 2,
       "title": "Pipeline Cache",
-      "status": "planned",
-      "cmake_targets": [],
+      "status": "v0",
+      "cmake_targets": [
+        "duct_shader_system"
+      ],
       "doc": "01-core/03f-pipeline-cache.md",
       "depends_on": [
         "core",
-        "rendering-rhi",
-        "gpu-feature-profile"
+        "rendering-rhi"
       ],
       "depends_on_planned": [
         "descriptor-bindless",
+        "gpu-feature-profile",
         "gpu-resource-bridge"
       ],
       "peer_of": [],
@@ -819,6 +821,7 @@
         "scene-renderer",
         "render-assets",
         "post-processing",
+        "pipeline-cache",
         "scene",
         "camera",
         "gpu-resource-bridge",
@@ -829,7 +832,6 @@
       ],
       "depends_on_planned": [
         "gpu-memory",
-        "pipeline-cache",
         "descriptor-bindless"
       ],
       "peer_of": [],
@@ -1822,12 +1824,12 @@
     },
     {
       "from": "pipeline-cache",
-      "to": "gpu-feature-profile",
-      "kind": "depends_on"
+      "to": "descriptor-bindless",
+      "kind": "depends_on_planned"
     },
     {
       "from": "pipeline-cache",
-      "to": "descriptor-bindless",
+      "to": "gpu-feature-profile",
       "kind": "depends_on_planned"
     },
     {
@@ -2247,6 +2249,11 @@
     },
     {
       "from": "render-pipeline-forward",
+      "to": "pipeline-cache",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-pipeline-forward",
       "to": "scene",
       "kind": "depends_on"
     },
@@ -2283,11 +2290,6 @@
     {
       "from": "render-pipeline-forward",
       "to": "gpu-memory",
-      "kind": "depends_on_planned"
-    },
-    {
-      "from": "render-pipeline-forward",
-      "to": "pipeline-cache",
       "kind": "depends_on_planned"
     },
     {

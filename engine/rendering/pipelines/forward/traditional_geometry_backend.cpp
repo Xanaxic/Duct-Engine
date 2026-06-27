@@ -45,6 +45,7 @@
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/rendering/scene_renderer/scene_frame_uniforms.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
@@ -65,7 +66,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -98,46 +98,87 @@ struct ForwardDrawCommand {
 #pragma warning(pop)
 #endif
 
-static auto ReadFile(const std::string& path) -> Result<std::vector<std::byte>> {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-                                                   "Failed to open: " + path);
+static auto LoadShaderModule(rhi::RHIDevice& device, const shader::ShaderPackage& package,
+                             const char* debugName) -> Result<rhi::ShaderHandle> {
+    auto stage = shader::ToRhiShaderStage(package.stage);
+    if (stage.IsErr()) {
+        return Result<rhi::ShaderHandle>::Err(stage.GetError(), std::string(stage.GetMessage()));
     }
-    auto size = file.tellg();
-    if (size <= 0) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
-                                                   "Empty shader file: " + path);
-    }
-    file.seekg(0, std::ios::beg);
-    std::vector<std::byte> buffer(static_cast<std::size_t>(size));
-    if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
-                                                   "Failed to read: " + path);
-    }
-    return Result<std::vector<std::byte>>::Ok(std::move(buffer));
-}
-
-static auto LoadShaderModule(rhi::RHIDevice& device, const std::string& shaderDir,
-                             const char* filename, rhi::ShaderStage stage, const char* debugName)
-    -> Result<rhi::ShaderHandle> {
-    std::string path = shaderDir + "/scene_renderer/" + filename;
-    auto spirv = ReadFile(path);
-    if (spirv.IsErr()) {
-        return Result<rhi::ShaderHandle>::Err(spirv.GetError(), std::string(spirv.GetMessage()));
-    }
-    auto spirvBytes = std::move(spirv).Unwrap();
-
     rhi::ShaderModuleDesc desc;
-    desc.stage = stage;
-    desc.bytecode = spirvBytes;
+    desc.format = package.bytecode.format;
+    desc.stage = stage.Unwrap();
+    desc.bytecode = package.bytecode.bytes;
+    desc.entryPoint = package.entryPoint.value.c_str();
     desc.debugName = debugName;
     return device.CreateShaderModule(desc);
 }
 
-static auto ReadShaderBytes(const std::string& shaderDir, const char* subdir, const char* filename)
-    -> Result<std::vector<std::byte>> {
-    return ReadFile(shaderDir + "/" + subdir + "/" + filename);
+static void MergeShaderReflection(shader::ShaderReflection& merged,
+                                  const shader::ShaderReflection& next) {
+    for (const shader::ShaderResourceBinding& resource : next.resources) {
+        auto existing = std::find_if(merged.resources.begin(), merged.resources.end(),
+                                     [&resource](const shader::ShaderResourceBinding& candidate) {
+                                         return candidate.group == resource.group &&
+                                                candidate.slot == resource.slot &&
+                                                candidate.name == resource.name &&
+                                                candidate.type == resource.type &&
+                                                candidate.count == resource.count;
+                                     });
+        if (existing == merged.resources.end()) {
+            merged.resources.push_back(resource);
+        } else {
+            existing->stages = existing->stages | resource.stages;
+        }
+    }
+    for (const shader::ShaderPushConstantRange& range : next.pushConstants) {
+        auto existing = std::find_if(merged.pushConstants.begin(), merged.pushConstants.end(),
+                                     [&range](const shader::ShaderPushConstantRange& candidate) {
+                                         return candidate.name == range.name &&
+                                                candidate.offset == range.offset &&
+                                                candidate.size == range.size;
+                                     });
+        if (existing == merged.pushConstants.end()) {
+            merged.pushConstants.push_back(range);
+        } else {
+            existing->stages = existing->stages | range.stages;
+        }
+    }
+    if (!next.vertexInput.attributes.empty()) {
+        merged.vertexInput = next.vertexInput;
+    }
+}
+
+static auto FindLayoutGroup(const shader::PipelineLayoutDescriptor& layout, std::string_view name)
+    -> Result<const shader::PipelineLayoutGroup*> {
+    auto it = std::find_if(
+        layout.groups.begin(), layout.groups.end(),
+        [name](const shader::PipelineLayoutGroup& group) { return group.group.value == name; });
+    if (it == layout.groups.end()) {
+        return Result<const shader::PipelineLayoutGroup*>::Err(
+            ErrorCode::InvalidData,
+            "shader reflection is missing required pipeline layout group: " + std::string(name));
+    }
+    return Result<const shader::PipelineLayoutGroup*>::Ok(&*it);
+}
+
+static auto CreateBindGroupLayoutFromReflection(rhi::RHIDevice& device,
+                                                const shader::PipelineLayoutGroup& group,
+                                                const char* debugName)
+    -> Result<rhi::BindGroupLayoutHandle> {
+    std::vector<rhi::BindGroupLayoutEntry> entries;
+    entries.reserve(group.resources.size());
+    for (const shader::ShaderResourceBinding& resource : group.resources) {
+        entries.push_back(rhi::BindGroupLayoutEntry{
+            .binding = resource.slot,
+            .type = resource.type,
+            .stages = resource.stages,
+            .count = resource.count,
+        });
+    }
+    rhi::BindGroupLayoutDesc desc;
+    desc.bindings = entries;
+    desc.debugName = debugName;
+    return device.CreateBindGroupLayout(desc);
 }
 
 struct TraditionalGeometryBackend::Impl {
@@ -1016,57 +1057,107 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
                     "supports none of the preferred depth formats");
     }
 
-    auto vertResult = LoadShaderModule(device, shaderDir, "scene.vert.spv",
-                                       rhi::ShaderStage::Vertex, "scene_vert");
+    auto shaderLibrary = shader::ShaderLibrary::LoadFromPackageRoot(shaderDir);
+    if (shaderLibrary.IsErr()) {
+        return fail(shaderLibrary.GetError(), "Forward shader library load failed: " +
+                                                  std::string(shaderLibrary.GetMessage()));
+    }
+    shader::ShaderLibrary library = std::move(shaderLibrary).Unwrap();
+    const rhi::Backend backend = device.GetBackend();
+
+    shader::ShaderVariantKey sceneKey{
+        .shader = shader::ShaderId{"scene_renderer.forward"},
+        .variant = "standard_pbr",
+        .entryPoint = shader::ShaderEntryPointId{"main"},
+    };
+    shader::ShaderVariantKey skyboxKey{
+        .shader = shader::ShaderId{"scene_renderer.skybox"},
+        .variant = "default",
+        .entryPoint = shader::ShaderEntryPointId{"main"},
+    };
+    shader::ShaderVariantKey tonemapKey{
+        .shader = shader::ShaderId{"postprocess.tonemap"},
+        .variant = "default",
+        .entryPoint = shader::ShaderEntryPointId{"main"},
+    };
+
+    auto sceneVertPackage =
+        library.FindVariantStage(sceneKey, shader::ShaderStage::Vertex, backend);
+    if (sceneVertPackage.IsErr()) {
+        return fail(sceneVertPackage.GetError(), std::string(sceneVertPackage.GetMessage()));
+    }
+    auto sceneFragPackage =
+        library.FindVariantStage(sceneKey, shader::ShaderStage::Fragment, backend);
+    if (sceneFragPackage.IsErr()) {
+        return fail(sceneFragPackage.GetError(), std::string(sceneFragPackage.GetMessage()));
+    }
+    auto skyboxVertPackage =
+        library.FindVariantStage(skyboxKey, shader::ShaderStage::Vertex, backend);
+    if (skyboxVertPackage.IsErr()) {
+        return fail(skyboxVertPackage.GetError(), std::string(skyboxVertPackage.GetMessage()));
+    }
+    auto skyboxFragPackage =
+        library.FindVariantStage(skyboxKey, shader::ShaderStage::Fragment, backend);
+    if (skyboxFragPackage.IsErr()) {
+        return fail(skyboxFragPackage.GetError(), std::string(skyboxFragPackage.GetMessage()));
+    }
+    auto tonemapVertPackage =
+        library.FindVariantStage(tonemapKey, shader::ShaderStage::Vertex, backend);
+    if (tonemapVertPackage.IsErr()) {
+        return fail(tonemapVertPackage.GetError(), std::string(tonemapVertPackage.GetMessage()));
+    }
+    auto tonemapFragPackage =
+        library.FindVariantStage(tonemapKey, shader::ShaderStage::Fragment, backend);
+    if (tonemapFragPackage.IsErr()) {
+        return fail(tonemapFragPackage.GetError(), std::string(tonemapFragPackage.GetMessage()));
+    }
+
+    shader::ShaderReflection sceneReflection;
+    MergeShaderReflection(sceneReflection, sceneVertPackage.Unwrap().reflection);
+    MergeShaderReflection(sceneReflection, sceneFragPackage.Unwrap().reflection);
+    const shader::PipelineLayoutDescriptor sceneLayout =
+        shader::BuildPipelineLayoutDescriptor(sceneReflection);
+    const shader::PipelineCacheCompatibilityReport sceneLayoutReport =
+        shader::ValidatePipelineLayoutCompatibility(sceneReflection, sceneLayout);
+    if (!sceneLayoutReport.compatible) {
+        return fail(ErrorCode::InvalidData, "Forward shader reflection/layout mismatch: " +
+                                                sceneLayoutReport.diagnostics.front());
+    }
+
+    auto vertResult = LoadShaderModule(device, sceneVertPackage.Unwrap(), "scene_vert");
     if (vertResult.IsErr()) {
         return fail(vertResult.GetError(), std::string(vertResult.GetMessage()));
     }
     impl->vertShader = vertResult.Unwrap();
 
-    auto fragResult = LoadShaderModule(device, shaderDir, "scene.frag.spv",
-                                       rhi::ShaderStage::Fragment, "scene_frag");
+    auto fragResult = LoadShaderModule(device, sceneFragPackage.Unwrap(), "scene_frag");
     if (fragResult.IsErr()) {
         return fail(fragResult.GetError(), std::string(fragResult.GetMessage()));
     }
     impl->fragShader = fragResult.Unwrap();
 
-    auto skyboxVertResult = LoadShaderModule(device, shaderDir, "skybox.vert.spv",
-                                             rhi::ShaderStage::Vertex, "skybox_vert");
+    auto skyboxVertResult = LoadShaderModule(device, skyboxVertPackage.Unwrap(), "skybox_vert");
     if (skyboxVertResult.IsErr()) {
         return fail(skyboxVertResult.GetError(), std::string(skyboxVertResult.GetMessage()));
     }
     impl->skyboxVertShader = skyboxVertResult.Unwrap();
 
-    auto skyboxFragResult = LoadShaderModule(device, shaderDir, "skybox.frag.spv",
-                                             rhi::ShaderStage::Fragment, "skybox_frag");
+    auto skyboxFragResult = LoadShaderModule(device, skyboxFragPackage.Unwrap(), "skybox_frag");
     if (skyboxFragResult.IsErr()) {
         return fail(skyboxFragResult.GetError(), std::string(skyboxFragResult.GetMessage()));
     }
     impl->skyboxFragShader = skyboxFragResult.Unwrap();
 
-    auto tonemapVert = ReadShaderBytes(shaderDir, "postprocess", "tonemap.vert.spv");
-    if (tonemapVert.IsErr()) {
-        return fail(tonemapVert.GetError(), std::string(tonemapVert.GetMessage()));
-    }
-    impl->tonemapVertSpirv = std::move(tonemapVert).Unwrap();
-
-    auto tonemapFrag = ReadShaderBytes(shaderDir, "postprocess", "tonemap.frag.spv");
-    if (tonemapFrag.IsErr()) {
-        return fail(tonemapFrag.GetError(), std::string(tonemapFrag.GetMessage()));
-    }
-    impl->tonemapFragSpirv = std::move(tonemapFrag).Unwrap();
+    impl->tonemapVertSpirv = tonemapVertPackage.Unwrap().bytecode.bytes;
+    impl->tonemapFragSpirv = tonemapFragPackage.Unwrap().bytecode.bytes;
 
     {
-        std::array<rhi::BindGroupLayoutEntry, 1> frameBindings{{
-            {.binding = 0,
-             .type = rhi::BindingType::UniformBuffer,
-             .stages = rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment},
-        }};
-        rhi::BindGroupLayoutDesc frameDesc;
-        frameDesc.bindings = frameBindings;
-        frameDesc.debugName = "scene_frame_layout";
-
-        auto layoutResult = device.CreateBindGroupLayout(frameDesc);
+        auto groupResult = FindLayoutGroup(sceneLayout, "Frame");
+        if (groupResult.IsErr()) {
+            return fail(groupResult.GetError(), std::string(groupResult.GetMessage()));
+        }
+        auto layoutResult = CreateBindGroupLayoutFromReflection(device, *groupResult.Unwrap(),
+                                                                "scene_frame_layout");
         if (layoutResult.IsErr()) {
             return fail(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
         }
@@ -1074,28 +1165,12 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     }
 
     {
-        std::array<rhi::BindGroupLayoutEntry, 5> materialBindings{{
-            {.binding = 0,
-             .type = rhi::BindingType::UniformBuffer,
-             .stages = rhi::ShaderStageMask::Fragment},
-            {.binding = 1,
-             .type = rhi::BindingType::CombinedImageSampler,
-             .stages = rhi::ShaderStageMask::Fragment},
-            {.binding = 2,
-             .type = rhi::BindingType::CombinedImageSampler,
-             .stages = rhi::ShaderStageMask::Fragment},
-            {.binding = 3,
-             .type = rhi::BindingType::CombinedImageSampler,
-             .stages = rhi::ShaderStageMask::Fragment},
-            {.binding = 4,
-             .type = rhi::BindingType::CombinedImageSampler,
-             .stages = rhi::ShaderStageMask::Fragment},
-        }};
-        rhi::BindGroupLayoutDesc materialDesc;
-        materialDesc.bindings = materialBindings;
-        materialDesc.debugName = "scene_material_layout";
-
-        auto layoutResult = device.CreateBindGroupLayout(materialDesc);
+        auto groupResult = FindLayoutGroup(sceneLayout, "Material");
+        if (groupResult.IsErr()) {
+            return fail(groupResult.GetError(), std::string(groupResult.GetMessage()));
+        }
+        auto layoutResult = CreateBindGroupLayoutFromReflection(device, *groupResult.Unwrap(),
+                                                                "scene_material_layout");
         if (layoutResult.IsErr()) {
             return fail(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
         }
@@ -1103,7 +1178,12 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     }
 
     {
-        auto layoutResult = scene_renderer::CreateEnvironmentBindGroupLayout(device);
+        auto groupResult = FindLayoutGroup(sceneLayout, "Environment");
+        if (groupResult.IsErr()) {
+            return fail(groupResult.GetError(), std::string(groupResult.GetMessage()));
+        }
+        auto layoutResult = CreateBindGroupLayoutFromReflection(device, *groupResult.Unwrap(),
+                                                                "scene_environment_layout");
         if (layoutResult.IsErr()) {
             return fail(layoutResult.GetError(), std::string(layoutResult.GetMessage()));
         }
@@ -1148,15 +1228,19 @@ auto TraditionalGeometryBackend::Create(ForwardSceneRuntimeContext& context,
     std::array<rhi::BindGroupLayoutHandle, 3> bindGroupLayouts{impl->frameBindGroupLayout,
                                                                impl->materialBindGroupLayout,
                                                                impl->environmentBindGroupLayout};
-    rhi::PushConstantRange pcRange;
-    pcRange.stages = rhi::ShaderStageMask::Vertex;
-    pcRange.offset = 0;
-    pcRange.size = 64;
-    std::array<rhi::PushConstantRange, 1> pcRanges{pcRange};
+    std::vector<rhi::PushConstantRange> pushConstantRanges;
+    pushConstantRanges.reserve(sceneLayout.pushConstants.size());
+    for (const shader::ShaderPushConstantRange& range : sceneLayout.pushConstants) {
+        pushConstantRanges.push_back(rhi::PushConstantRange{
+            .stages = range.stages,
+            .offset = range.offset,
+            .size = range.size,
+        });
+    }
 
     rhi::PipelineLayoutDesc layoutDesc;
     layoutDesc.bindGroupLayouts = bindGroupLayouts;
-    layoutDesc.pushConstantRanges = pcRanges;
+    layoutDesc.pushConstantRanges = pushConstantRanges;
     layoutDesc.debugName = "scene_renderer_layout";
     auto layoutResult = device.CreatePipelineLayout(layoutDesc);
     if (layoutResult.IsErr()) {

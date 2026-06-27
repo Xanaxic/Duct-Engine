@@ -178,18 +178,57 @@ set_tests_properties(duct_test_material PROPERTIES
 )
 
 duct_add_gtest(duct_test_shader
-    SOURCES test_shader_material_capability.cpp
+    SOURCES
+        test_shader_material_capability.cpp
+        test_shader_system.cpp
     LIBS
         duct_core
         duct_resource
         duct_render_assets
+        duct_shader_system
     LABELS "unit;shader;material"
+)
+target_compile_definitions(duct_test_shader PRIVATE
+    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
 )
 add_test(NAME duct_test_shader
     COMMAND $<TARGET_FILE:duct_test_shader>
 )
 set_tests_properties(duct_test_shader PROPERTIES
     LABELS "unit;shader;material"
+)
+
+duct_add_gtest(duct_test_pipeline_cache
+    SOURCES test_pipeline_cache.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_shader_system
+    LABELS "unit;shader;pipeline-cache"
+)
+add_test(NAME duct_test_pipeline_cache
+    COMMAND $<TARGET_FILE:duct_test_pipeline_cache>
+)
+set_tests_properties(duct_test_pipeline_cache PROPERTIES
+    LABELS "unit;shader;pipeline-cache"
+)
+
+duct_add_gtest(duct_test_d3d12_forward_pipeline
+    SOURCES test_d3d12_forward_pipeline.cpp
+    LIBS
+        duct_core
+        duct_rhi
+        duct_shader_system
+    LABELS "unit;shader;d3d12;forward"
+)
+target_compile_definitions(duct_test_d3d12_forward_pipeline PRIVATE
+    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
+)
+add_test(NAME duct_test_d3d12_forward_pipeline
+    COMMAND $<TARGET_FILE:duct_test_d3d12_forward_pipeline>
+)
+set_tests_properties(duct_test_d3d12_forward_pipeline PROPERTIES
+    LABELS "unit;shader;d3d12;forward"
 )
 
 duct_add_gtest(duct_test_geometry
@@ -475,4 +514,43 @@ duct_add_gtest(duct_test_rhi_frame_resource
         duct_core
         duct_rhi
     LABELS unit
+)
+
+set(DUCT_TEST_RHI_TARGETS
+    duct_test_rhi_types
+    duct_test_rhi_adapter
+    duct_test_rhi_device_lost
+    duct_test_rhi_dispatch
+    duct_test_rhi_resource_desc
+    duct_test_rhi_bind_groups
+    duct_test_rhi_shader_pipeline
+    duct_test_rhi_indexed_draw
+    duct_test_rhi_frame_resource
+)
+
+if(DUCT_RHI_ENABLE_D3D12)
+    list(APPEND DUCT_TEST_RHI_TARGETS
+        duct_test_d3d12_resource_state
+        duct_test_d3d12_shader
+        duct_test_d3d12_adapter
+        duct_test_d3d12_dxc_blob
+        duct_test_d3d12_frame_fence
+        duct_test_d3d12_descriptor_pipeline
+        duct_test_d3d12_device_lost_debug
+    )
+endif()
+
+add_custom_target(duct_test_rhi
+    DEPENDS ${DUCT_TEST_RHI_TARGETS}
+)
+
+string(JOIN "|" DUCT_TEST_RHI_CTEST_REGEX ${DUCT_TEST_RHI_TARGETS})
+add_test(NAME duct_test_rhi
+    COMMAND ${CMAKE_CTEST_COMMAND}
+        --test-dir ${CMAKE_BINARY_DIR}
+        --output-on-failure
+        -R "^(${DUCT_TEST_RHI_CTEST_REGEX})$"
+)
+set_tests_properties(duct_test_rhi PROPERTIES
+    LABELS "unit;rhi"
 )

@@ -6,8 +6,8 @@ status: v0
 path: engine/rendering/pipelines/forward/
 group: renderer
 cmake_targets: [duct_render_pipeline_forward]
-depends_on: [core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource]
-depends_on_planned: [gpu-memory, pipeline-cache, descriptor-bindless]
+depends_on: [core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource]
+depends_on_planned: [gpu-memory, descriptor-bindless]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -24,10 +24,10 @@ standards:
 the RF-01 `IRenderPipeline` / `RenderPipelineInstance` frame contract and consumes
 `SceneRenderer::GetRenderItemBatch()` / `GetVisibilitySet()` as the public scene extraction input.
 
-The module still contains a `TraditionalGeometryBackend` bridge for the existing Vulkan shader,
-manual bind group layout, fixed vertex format and indexed draw path. That bridge is internal to the
-forward pipeline and is not a public pipeline contract. It exists only until RF-07/RF-08/RF-10 move
-mesh/material/shader binding to final render-asset and pipeline-cache contracts.
+The module still contains a `TraditionalGeometryBackend` bridge for the existing Vulkan fixed vertex
+format and indexed draw path. Shader bytecode and pipeline layout now come through the RF-08
+ShaderLibrary / ShaderPackage / reflection-owned layout contract. The bridge is internal to the
+forward pipeline and is not a public pipeline contract.
 
 RF-06 material capability boundary: the current Forward pipeline explicitly supports only the
 current `StandardPBR` material schema. `render_assets/material` owns the StandardPBR color-space,
@@ -45,6 +45,8 @@ than cache-owned fallback.
 - `post-processing`：tonemap pass creation and execution.
 - `rendering-rhi` / `frame_graph`：resources, backend profile, frame graph import/pass recording and
   command submission contracts.
+- `shader-system` / `pipeline-cache`：ShaderPackage lookup, backend bytecode validation,
+  reflection-owned pipeline layout descriptor and pipeline cache key compatibility schema.
 - `platform`：current traditional backend still needs borrowed window/swapchain extent access for
   swapchain output.
 - `gpu-resource-bridge` / `gpu-upload` / `resource`：current GPU mesh/material/texture/environment
@@ -58,7 +60,7 @@ than cache-owned fallback.
 |---|---|
 | `forward_render_pipeline.h` | Public forward pipeline id and `IRenderPipeline` implementation. It does not expose shader paths, descriptor layouts, fixed vertex strides or backend descriptor-set assumptions. |
 | `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly of `ForwardRenderPipelineInstance` and validation of backend support/resources. |
-| `traditional_geometry_backend.h/.cpp` | Internal RF-05 bridge for the existing Vulkan Forward PBR / sky / tonemap execution path. |
+| `traditional_geometry_backend.h/.cpp` | Internal bridge for the existing Vulkan Forward PBR / sky / tonemap execution path; shader package lookup and reflection-owned layout are handled here until later RF batches split the backend further. |
 
 ## 接口
 
@@ -75,14 +77,15 @@ RenderRuntimeInstance
 ```
 
 The public forward contract is the pipeline id plus the neutral `RenderPipelineInstance` lifecycle.
-The runtime-only assembly header carries the temporary shader directory required by the internal
-traditional backend. Product application/editor code must not include that internal header.
+The runtime-only assembly header carries the ShaderPackage root required by the internal backend.
+Product application/editor code must not include that internal header.
 
 ## 设计决策
 
 | 决策 | 理由 |
 |---|---|
 | Consume `RenderItemBatch` instead of public `DrawCommand` | RF-05 moves product rendering onto the RF-04 scene extraction contract; draw commands remain a backend-local migration result. |
-| Keep the traditional backend internal | Current PBR/IBL/tonemap code can keep running while RF-07/RF-08/RF-10 replace mesh, material and shader binding contracts. |
+| Keep the traditional backend internal | Current PBR/IBL/tonemap code can keep running while later RF batches replace the remaining fixed vertex/indexed draw bridge. |
+| Use ShaderLibrary for product shaders | Forward pipeline fails visibly on missing package, missing variant, unsupported bytecode, or reflection/layout mismatch instead of constructing a default shader or manual layout fallback. |
 | Reject unsupported draw backends explicitly | D3D12 remains clear-present only until RF-11; forward draw must return an explicit unsupported error. |
 | Declare material model support explicitly | RF-06 prevents shader path strings or GPU cache defaults from becoming the material model support contract; the pipeline supports current StandardPBR only until later RF batches add more models. |

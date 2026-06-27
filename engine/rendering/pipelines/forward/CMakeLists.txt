@@ -17,6 +17,7 @@ target_link_libraries(duct_render_pipeline_forward PUBLIC
     duct_rhi
     duct_frame_graph
     duct_render_core
+    duct_shader_system
     duct_scene
 )
 

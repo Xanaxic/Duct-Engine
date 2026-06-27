@@ -128,8 +128,8 @@ flowchart TB
   m_gpu_resource_bridge --> m_rendering_rhi
   m_pipeline_cache --> m_core
   m_pipeline_cache --> m_rendering_rhi
-  m_pipeline_cache --> m_gpu_feature_profile
   m_pipeline_cache -. planned .-> m_descriptor_bindless
+  m_pipeline_cache -. planned .-> m_gpu_feature_profile
   m_pipeline_cache -. planned .-> m_gpu_resource_bridge
   m_render_core --> m_core
   m_render_core --> m_rendering_rhi
@@ -213,6 +213,7 @@ flowchart TB
   m_render_pipeline_forward --> m_scene_renderer
   m_render_pipeline_forward --> m_render_assets
   m_render_pipeline_forward --> m_post_processing
+  m_render_pipeline_forward --> m_pipeline_cache
   m_render_pipeline_forward --> m_scene
   m_render_pipeline_forward --> m_camera
   m_render_pipeline_forward --> m_gpu_resource_bridge
@@ -221,7 +222,6 @@ flowchart TB
   m_render_pipeline_forward --> m_job_system
   m_render_pipeline_forward --> m_resource
   m_render_pipeline_forward -. planned .-> m_gpu_memory
-  m_render_pipeline_forward -. planned .-> m_pipeline_cache
   m_render_pipeline_forward -. planned .-> m_descriptor_bindless
   m_render_runtime --> m_core
   m_render_runtime --> m_rendering_rhi
@@ -396,7 +396,7 @@ flowchart TB
   click m_gpu_memory "01-core/03g-gpu-memory.md" "GPU Memory"
   class m_gpu_resource_bridge v0
   click m_gpu_resource_bridge "01-core/03b-gpu-resource-bridge.md" "GPU Resource Bridge"
-  class m_pipeline_cache planned
+  class m_pipeline_cache v0
   click m_pipeline_cache "01-core/03f-pipeline-cache.md" "Pipeline Cache"
   class m_render_core v0
   click m_render_core "01-core/03i-render-core.md" "Render Core"
@@ -528,7 +528,7 @@ flowchart TB
 | gpu-feature-profile | L2 | GPU Feature Profile | v0 |  | [02-systems/gpu-feature-profile.md](02-systems/gpu-feature-profile.md) | rendering-rhi |
 | gpu-memory | L2 | GPU Memory | planned |  | [01-core/03g-gpu-memory.md](01-core/03g-gpu-memory.md) | core, rendering-rhi, gpu-feature-profile |
 | gpu-resource-bridge | L2 | GPU Resource Bridge | v0 | duct_gpu_bridge | [01-core/03b-gpu-resource-bridge.md](01-core/03b-gpu-resource-bridge.md) | core, rendering-rhi |
-| pipeline-cache | L2 | Pipeline Cache | planned |  | [01-core/03f-pipeline-cache.md](01-core/03f-pipeline-cache.md) | core, rendering-rhi, gpu-feature-profile |
+| pipeline-cache | L2 | Pipeline Cache | v0 | duct_shader_system | [01-core/03f-pipeline-cache.md](01-core/03f-pipeline-cache.md) | core, rendering-rhi |
 | render-core | L2 | Render Core | v0 | duct_render_core | [01-core/03i-render-core.md](01-core/03i-render-core.md) | core, rendering-rhi |
 | rendering-rhi | L2 | Rendering RHI | v0 | duct_rhi, duct_rhi_vulkan, duct_rhi_d3d12, duct_rhi_dispatch, duct_frame_graph | [01-core/03a-rendering-rhi.md](01-core/03a-rendering-rhi.md) | core, platform |
 | ecs | L3 | ECS | v0 | duct_ecs | [01-core/04-ecs.md](01-core/04-ecs.md) | core |
@@ -550,7 +550,7 @@ flowchart TB
 | animation | L6 | Animation | planned |  | [02-systems/08-animation.md](02-systems/08-animation.md) | ecs, rendering-rhi, resource |
 | camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene, serialization |
 | physics | L6 | Physics | planned |  | [02-systems/07-physics.md](02-systems/07-physics.md) | core, ecs, scene |
-| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource |
+| render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, platform, rendering-rhi, render-core, scene-renderer, render-assets, post-processing, pipeline-cache, scene, camera, gpu-resource-bridge, gpu-upload, ecs, job-system, resource |
 | render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, render-pipeline-forward, scene |
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |

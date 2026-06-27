@@ -2,11 +2,12 @@
 id: pipeline-cache
 layer: 2
 title: Pipeline Cache
-status: planned
+status: v0
 group: renderer
-cmake_targets: []
-depends_on: [core, rendering-rhi, gpu-feature-profile]
-depends_on_planned: [descriptor-bindless, gpu-resource-bridge]
+path: engine/rendering/shader_system/
+cmake_targets: [duct_shader_system]
+depends_on: [core, rendering-rhi]
+depends_on_planned: [descriptor-bindless, gpu-feature-profile, gpu-resource-bridge]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -19,7 +20,8 @@ standards:
 
 ## 职责
 
-定义 pipeline layout、graphics/compute pipeline 的 cache key、版本化、磁盘缓存兼容性和 shader reflection 边界。
+定义 shader package、reflection-owned pipeline layout、graphics/compute pipeline 的 cache key、
+版本化、磁盘缓存兼容性和 ray tracing PSO/SBT schema seam。
 
 Pipeline cache 是 backend/runtime 内部性能缓存，不是资产数据库、不是 shader source 管理器，也不是用户可编辑格式。
 
@@ -38,10 +40,12 @@ Pipeline cache 是 backend/runtime 内部性能缓存，不是资产数据库、
 |------|----------|
 | Pipeline API | RHI 支持 shader module、pipeline layout、graphics pipeline handle。 |
 | Graphics pipeline | Vulkan backend 使用 dynamic rendering；当前状态较小：vertex/fragment shader、单 color attachment、可选 depth attachment、动态 viewport/scissor、无 blending 配置。 |
-| Pipeline cache | 未实现 runtime pipeline cache、磁盘持久化、prewarm 或 cache stats。 |
-| Shader module | 只校验 SPIR-V magic、4-byte alignment 并创建 shader module。 |
-| Reflection | 公共 pipeline/layout 路径仍未实现 descriptor/push constant reflection；layout 由调用方显式创建。D3D12 D1 slice 有 backend-private DXIL resource/input reflection，并用它验证 root-signature/graphics-PSO construction proof；这仍不是 reflection-owned public layout contract。 |
+| Pipeline cache | `duct_shader_system` 已提供 deterministic `PipelineCacheKey`、schema/backend/device/driver compatibility report 与 hash/equality；尚未写 driver blob 或磁盘 payload。 |
+| Shader package | `shaders/shader_packages.ductshader` 是当前 checked-in package manifest；`ShaderLibrary::LoadFromPackageRoot()` 读取 versioned package、bytecode artifact、variant、entry point 和 reflection。 |
+| Shader module | Package artifact 显式声明 SPIR-V / DXIL；Vulkan 只接受 SPIR-V，D3D12 seam 只接受 DXIL，格式 mismatch 返回 `Result` 诊断，不 fallback。 |
+| Reflection | `ShaderReflection` / `PipelineLayoutDescriptor` 使用 semantic binding group + slot，不把 Vulkan descriptor set 编号作为 public contract。Forward pipeline 已从 package reflection 派生 bind group layout 与 push constants；test/sample 直读仍是 migration bridge。 |
 | Runtime shader compiler | 不存在；运行时消费已提交 `.spv`。 |
+| Ray tracing seam | `RayTracingShaderStage`、`ShaderBindingTableLayout`、`RayTracingPipelineDescriptor` 已存在，并在 backend/setup feature 不支持时返回 setup-time diagnostic；真实 Vulkan/DXR draw parity 留后续批次。 |
 
 ---
 
@@ -93,10 +97,10 @@ Pipeline cache 文件必须有独立 header：
 
 ### 4. Shader Reflection Ownership
 
-计划中，shader reflection 是 pipeline layout contract 的 owner：
+当前 v0 中，shader reflection 是 product Forward pipeline layout contract 的 owner：
 
 - bind group layout 和 push constant ranges 由 reflection 生成或验证。
-- 手写 layout 只能作为 v0/test/sample 路径；进入 scene renderer 前必须被 reflection contract 替代。
+- 手写 layout 只能作为 test/sample/tool migration bridge；product Forward path 不再以 shader path string + manual layout 作为最终 contract。
 - reflection 输出也进入 pipeline key，避免 shader 修改后复用旧 pipeline layout。
 
 ### 5. Prewarm 与错误策略

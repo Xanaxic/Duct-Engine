@@ -36,7 +36,8 @@ target_include_directories(duct_application PUBLIC
 
 target_compile_features(duct_application PUBLIC cxx_std_20)
 
-# Shader directory for runtime SPIR-V loading.
+# ShaderPackage root for product runtime rendering. Direct SPIR-V path reads are limited to
+# tool/test migration bridges.
 target_compile_definitions(duct_application PRIVATE
     DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
 )
