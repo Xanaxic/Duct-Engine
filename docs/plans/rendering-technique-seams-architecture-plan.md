@@ -1,7 +1,10 @@
 # Duct Engine 渲染技术接缝架构方案(Rendering Technique Seams)
 
-> **状态:设计意图(design intent),非已实现契约。**
-> 本文是一份前瞻架构方案,记录"如何让传统与现代渲染技术在同一引擎中长期共存"的决策与契约形状。
+> **状态:已吸收 / superseded。**
+> 本文保留为设计背景，不再作为 active execution plan 执行；后续渲染地基实施以
+> `docs/plans/rendering-industrial-foundation-plan.md` 为准。
+> 本文中的 renderer 层 `IRenderPath` 命名是历史草案；执行计划统一使用
+> `IRenderPipeline` / `RenderPipelineInstance`，避免和 `duct::app::IRenderPath` 混淆。
 > 它**不**描述当前已实现的代码;落地前须按 `AGENTS.md` 重新校验代码现实与 foundation 契约。
 >
 > 归档判据:本方案完成落地(或废弃)后移入 `docs/archive/`。
