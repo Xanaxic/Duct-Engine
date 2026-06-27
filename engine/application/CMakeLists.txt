@@ -1,4 +1,5 @@
 set(DUCT_APPLICATION_SOURCES
+    app_scene_render_path_adapter.cpp
     application.cpp
     event_routing.cpp
     engine_context.cpp
@@ -11,6 +12,7 @@ set(DUCT_APPLICATION_SOURCES
 
 set(DUCT_APPLICATION_HEADERS
     application.h
+    app_scene_render_path_adapter.h
     create_render_path.h
     engine_resources.h
     event_routing.h
@@ -41,6 +43,7 @@ target_compile_definitions(duct_application PRIVATE
 
 target_link_libraries(duct_application PUBLIC
     duct_core
+    duct_render_core
 )
 
 target_link_libraries(duct_application PRIVATE

@@ -14,6 +14,8 @@
 #include "engine/platform/input.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_core/render_setup.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
@@ -32,14 +34,18 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace duct::editor {
 
 namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
+constexpr render::OwnerThreadToken kEditorRenderOwner{1};
+constexpr std::uint32_t kEditorFramesInFlight = 2;
 
 [[nodiscard]] auto ValidateEditorRenderContext(const app::EngineContext& context) -> Result<void> {
     if (!context.window) {
@@ -58,6 +64,102 @@ constexpr log::Category kLogCategory{"EditorRenderPath"};
     }
     if (!context.jobSystem) {
         return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing JobSystem");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto EditorCompositeCapabilities() -> std::vector<render::RenderCapability> {
+    return {
+        render::RenderCapability::SwapchainOutput, render::RenderCapability::ViewportTextureOutput,
+        render::RenderCapability::OffscreenOutput, render::RenderCapability::UiCompositeFrame,
+        render::RenderCapability::FrameGraphBuild,
+    };
+}
+
+[[nodiscard]] auto BuildEditorCompositeOutputSet(app::EngineContext& engine,
+                                                 const app::ScenePreviewRenderPath* scene)
+    -> Result<render::RenderOutputSetDesc> {
+    if (engine.rhiDevice == nullptr) {
+        return Result<render::RenderOutputSetDesc>::Err(
+            ErrorCode::InvalidData, "Editor composite setup requires an RHI device");
+    }
+    auto swapchainResult = engine.rhiDevice->GetSwapchain();
+    if (swapchainResult.IsErr()) {
+        return Result<render::RenderOutputSetDesc>::Err(
+            swapchainResult.GetError(), "Editor composite swapchain query failed: " +
+                                            std::string(swapchainResult.GetMessage()));
+    }
+    const auto& swapchain = swapchainResult.Unwrap().get();
+    const std::uint32_t viewportWidth = scene != nullptr && scene->GetViewportColorWidth() > 0
+                                            ? scene->GetViewportColorWidth()
+                                            : swapchain.GetWidth();
+    const std::uint32_t viewportHeight = scene != nullptr && scene->GetViewportColorHeight() > 0
+                                             ? scene->GetViewportColorHeight()
+                                             : swapchain.GetHeight();
+
+    render::RenderOutputSetDesc outputSet;
+    outputSet.outputs.push_back(render::RenderOutputDesc{
+        .outputId = render::RenderOutputId{"editor.viewport"},
+        .surfaceId = render::RenderSurfaceId{"editor.scene.viewport"},
+        .kind = render::RenderOutputKind::ViewportTexture,
+        .format = scene != nullptr ? scene->GetViewportColorFormat() : rhi::Format::R8G8B8A8_UNorm,
+        .extent = render::RenderExtent2D{.width = viewportWidth, .height = viewportHeight},
+        .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+    });
+    outputSet.outputs.push_back(render::RenderOutputDesc{
+        .outputId = render::RenderOutputId{"editor.swapchain"},
+        .surfaceId = render::RenderSurfaceId{"application.window.swapchain"},
+        .kind = render::RenderOutputKind::Swapchain,
+        .format = swapchain.GetFormat(),
+        .extent =
+            render::RenderExtent2D{
+                .width = swapchain.GetWidth(),
+                .height = swapchain.GetHeight(),
+            },
+        .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+    });
+    return Result<render::RenderOutputSetDesc>::Ok(std::move(outputSet));
+}
+
+[[nodiscard]] auto BuildEditorCompositeSetupDesc(app::EngineContext& engine,
+                                                 const app::ScenePreviewRenderPath* scene)
+    -> Result<render::RenderSetupDesc> {
+    auto outputSetResult = BuildEditorCompositeOutputSet(engine, scene);
+    if (outputSetResult.IsErr()) {
+        return Result<render::RenderSetupDesc>::Err(outputSetResult.GetError(),
+                                                    std::string(outputSetResult.GetMessage()));
+    }
+    render::RenderSetupDesc desc;
+    desc.pipelineId = render::RenderPipelineId{"duct.editor.composite.migration"};
+    desc.outputSet = std::move(outputSetResult).Unwrap();
+    desc.capabilityRequest.required = {
+        render::RenderCapability::SwapchainOutput, render::RenderCapability::ViewportTextureOutput,
+        render::RenderCapability::OffscreenOutput, render::RenderCapability::UiCompositeFrame,
+        render::RenderCapability::FrameGraphBuild,
+    };
+    desc.framesInFlight = render::FramesInFlightConfig{.maxFramesInFlight = kEditorFramesInFlight,
+                                                       .cpuSubmitLead = 1};
+    desc.backPressurePolicy = render::FrameBackPressurePolicy::RejectWhenUnsafe;
+    desc.ownerThreadPolicy = render::OwnerThreadAccessPolicy::SingleOwnerThread;
+    desc.pacing =
+        render::FramePacingPolicy{.maxQueuedPresents = 1, .ownsInterpolationAlpha = false};
+    desc.setupName = "editor_scene_ui_composite_migration";
+    return Result<render::RenderSetupDesc>::Ok(std::move(desc));
+}
+
+[[nodiscard]] auto ValidateEditorCompositePhaseOrder() -> Result<void> {
+    auto orderResult =
+        render::BuildFrameParticipantOrder(render::RenderFrameKind::SceneWithUiComposite);
+    if (orderResult.IsErr()) {
+        return Result<void>::Err(orderResult.GetError(), std::string(orderResult.GetMessage()));
+    }
+    const auto order = orderResult.Unwrap();
+    if (order.size() != 3 || order[0] != render::RenderFrameParticipant::UiLayoutPhase ||
+        order[1] != render::RenderFrameParticipant::SceneViewportPhase ||
+        order[2] != render::RenderFrameParticipant::UiDrawPhase) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Editor composite frame must use UiLayoutPhase -> SceneViewportPhase -> UiDrawPhase");
     }
     return Result<void>::Ok();
 }
@@ -102,6 +204,11 @@ struct EditorRenderPath::Impl {
 
     std::unique_ptr<app::ScenePreviewRenderPath> scene;
     std::unique_ptr<imgui_backend::ImGuiBackend> imgui;
+    render::RenderSetupDesc setupDesc;
+    std::optional<render::RenderFrameLifecycle> lifecycle;
+    std::optional<render::FrameToken> activeToken;
+    std::optional<app::RenderFrameResourceContext> activeFrameResource;
+    render::RenderFrameSerial activeSerial{};
 
     bool imguiInitialized = false;
     float fontDpiScale = 1.0F;
@@ -129,13 +236,31 @@ struct EditorRenderPath::Impl {
     // EngineContext handed to Create() is a local in Application::Create() and is
     // gone by the time the first frame runs.  The game loop passes a fresh, valid
     // EngineContext into Tick() each frame, so we use that.
+    [[nodiscard]] auto CurrentMigrationFrameContext() const -> Result<rhi::FrameResourceContext> {
+        if (!activeFrameResource.has_value()) {
+            return Result<rhi::FrameResourceContext>::Err(
+                ErrorCode::InvalidData,
+                "EditorRenderPath RF-02 migration frame context requested before RHI binding");
+        }
+        return Result<rhi::FrameResourceContext>::Ok(rhi::FrameResourceContext{
+            .frameSlot = activeFrameResource->frameSlot,
+            .framesInFlight = activeFrameResource->framesInFlight,
+            .frameSerial = activeFrameResource->frameSerial,
+        });
+    }
+
     [[nodiscard]] auto EnsureImGuiInitialized(app::EngineContext& engine) -> Result<void> {
         if (imguiInitialized) {
             return Result<void>::Ok();
         }
 
-        auto uiBackend =
-            InitializeEditorProductUiBackend(*imgui, engine, shaderDir, "EditorRenderPath");
+        auto frameContext = CurrentMigrationFrameContext();
+        if (frameContext.IsErr()) {
+            return Result<void>::Err(frameContext.GetError(),
+                                     std::string(frameContext.GetMessage()));
+        }
+        auto uiBackend = InitializeEditorProductUiBackend(*imgui, engine, frameContext.Unwrap(),
+                                                          shaderDir, "EditorRenderPath");
         if (uiBackend.IsErr()) {
             return Result<void>::Err(uiBackend.GetError(), std::string(uiBackend.GetMessage()));
         }
@@ -224,12 +349,48 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
             "EditorRenderPath scene: " + std::string(sceneResult.GetMessage()));
     }
 
+    auto phaseOrder = ValidateEditorCompositePhaseOrder();
+    if (phaseOrder.IsErr()) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            phaseOrder.GetError(),
+            "EditorRenderPath lifecycle phase guard: " + std::string(phaseOrder.GetMessage()));
+    }
+
+    auto scene = std::move(sceneResult).Unwrap();
+    auto setupDescResult = BuildEditorCompositeSetupDesc(context, scene.get());
+    if (setupDescResult.IsErr()) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            setupDescResult.GetError(),
+            "EditorRenderPath RenderSetup: " + std::string(setupDescResult.GetMessage()));
+    }
+    auto setupDesc = std::move(setupDescResult).Unwrap();
+    auto setupValidation =
+        render::ValidateRenderSetupDesc(setupDesc, EditorCompositeCapabilities());
+    if (setupValidation.IsErr()) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            setupValidation.GetError(), "EditorRenderPath RenderSetup validation: " +
+                                            std::string(setupValidation.GetMessage()));
+    }
+    auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
+        .framesInFlight = setupDesc.framesInFlight,
+        .backPressurePolicy = setupDesc.backPressurePolicy,
+        .ownerThreadPolicy = setupDesc.ownerThreadPolicy,
+        .ownerToken = kEditorRenderOwner,
+    });
+    if (lifecycleResult.IsErr()) {
+        return Result<std::unique_ptr<EditorRenderPath>>::Err(
+            lifecycleResult.GetError(),
+            "EditorRenderPath lifecycle: " + std::string(lifecycleResult.GetMessage()));
+    }
+
     auto path = std::make_unique<EditorRenderPath>();
     path->impl_ = std::make_unique<Impl>();
     path->impl_->shaderDir = shaderDir;
-    path->impl_->scene = std::move(sceneResult).Unwrap();
+    path->impl_->scene = std::move(scene);
     path->impl_->imgui = std::make_unique<imgui_backend::ImGuiBackend>();
     path->impl_->host = std::make_unique<EditorHost>();
+    path->impl_->setupDesc = std::move(setupDesc);
+    path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
 
     auto hostResult = path->impl_->host->Initialize(context, EditorHostDesc{});
     if (hostResult.IsErr()) {
@@ -384,6 +545,12 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     }
     auto& builder = context.frameGraph.GetBuilder();
     const auto backbuffer = builder.ImportBackbuffer("swapchain");
+    if (!context.renderFrameResource.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorRenderPath requires RF-02 migration frame resource context for UI descriptors");
+    }
+    const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
 
     // Add pass 3 — clear the swapchain and record ImGui draw data into it.
     // frameSlot is queried inside the execute callback because that is the
@@ -391,7 +558,7 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     // advanced the slot, but after the graph has been built).
     auto passResult = builder.BeginPass(
         "editor_swapchain", frame_graph::PassType::Graphics,
-        [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
             // Query swapchain dimensions and format.
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
@@ -401,15 +568,6 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
             }
             const auto& swapchain = swapchainResult.Unwrap().get();
 
-            // Query the current frame slot for per-slot descriptor indexing.
-            auto frameCtxResult = ctx.device.GetFrameResourceContext();
-            if (frameCtxResult.IsErr()) {
-                return Result<void>::Err(frameCtxResult.GetError(),
-                                         "Editor swapchain pass: " +
-                                             std::string(frameCtxResult.GetMessage()));
-            }
-            const std::uint32_t frameSlot = frameCtxResult.Unwrap().frameSlot;
-
             // Refresh the Viewport texture's descriptor for this frame slot. The
             // ViewportColor handle may have been recreated this frame (panel
             // resize), so point the stable UiTextureId at the current handle.
@@ -417,9 +575,9 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
             // refreshes the others, so an in-flight command list is never
             // disturbed. Skipped until the texture has been registered.
             if (impl_->viewportTextureRegistered) {
-                auto updateResult = impl_->imgui->UpdateTexture(impl_->viewportTextureId,
-                                                                impl_->scene->GetViewportColor(),
-                                                                impl_->viewportSampler, frameSlot);
+                auto updateResult = impl_->imgui->UpdateTexture(
+                    impl_->viewportTextureId, impl_->scene->GetViewportColor(),
+                    impl_->viewportSampler, renderFrameSlot);
                 if (updateResult.IsErr()) {
                     return Result<void>::Err(updateResult.GetError(),
                                              "Editor viewport texture update: " +
@@ -444,7 +602,7 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                 return beginResult;
             }
 
-            auto renderResult = impl_->imgui->Render(ctx.commandList, frameSlot);
+            auto renderResult = impl_->imgui->Render(ctx.commandList, renderFrameSlot);
             if (renderResult.IsErr()) {
                 // Close the rendering scope before propagating the error.
                 (void)ctx.commandList.EndRendering();
@@ -486,6 +644,8 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     if (impl_->scene) {
         impl_->scene->Shutdown(engine);
     }
+    impl_->activeToken.reset();
+    impl_->activeFrameResource.reset();
     impl_->imgui.reset();
     impl_->host.reset();
     impl_->scene.reset();
@@ -496,6 +656,132 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
     impl_->texturePolicy = ui_runtime::UiTexturePolicyDesc{};
 
     DUCT_LOG_INFO(kLogCategory, "Editor render path destroyed");
+}
+
+auto EditorRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
+    if (!impl_->lifecycle.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorRenderPath lifecycle is not initialized");
+    }
+    if (impl_->activeToken.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorRenderPath already has an active lifecycle frame");
+    }
+    impl_->activeFrameResource.reset();
+
+    auto outputSet = BuildEditorCompositeOutputSet(engine, impl_->scene.get());
+    if (outputSet.IsErr()) {
+        return Result<void>::Err(outputSet.GetError(), std::string(outputSet.GetMessage()));
+    }
+    impl_->setupDesc.outputSet = std::move(outputSet).Unwrap();
+    auto validation =
+        render::ValidateRenderSetupDesc(impl_->setupDesc, EditorCompositeCapabilities());
+    if (validation.IsErr()) {
+        return Result<void>::Err(validation.GetError(),
+                                 "EditorRenderPath per-frame RenderSetup validation: " +
+                                     std::string(validation.GetMessage()));
+    }
+
+    auto token = impl_->lifecycle->BeginFrame(render::RenderFrameBeginDesc{
+        .kind = render::RenderFrameKind::SceneWithUiComposite,
+        .ownerToken = kEditorRenderOwner,
+        .outputSet = impl_->setupDesc.outputSet,
+    });
+    if (token.IsErr()) {
+        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
+    }
+    impl_->activeToken = std::move(token).Unwrap();
+    auto serial = impl_->activeToken->GetFrameSerial();
+    if (serial.IsErr()) {
+        return Result<void>::Err(serial.GetError(), std::string(serial.GetMessage()));
+    }
+    impl_->activeSerial = serial.Unwrap();
+    return Result<void>::Ok();
+}
+
+auto EditorRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
+    -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "EditorRenderPath frame resource context bound without active frame");
+    }
+    if (context.framesInFlight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorRenderPath frame resource context has zero framesInFlight");
+    }
+    impl_->activeFrameResource = context;
+    return Result<void>::Ok();
+}
+
+auto EditorRenderPath::AcquireFrameOutputs(app::EngineContext&) -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorRenderPath AcquireOutputs without active frame");
+    }
+    return impl_->lifecycle->AcquireOutputs(*impl_->activeToken);
+}
+
+auto EditorRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorRenderPath BeginGraphBuild without active frame");
+    }
+    return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
+}
+
+auto EditorRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason) -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Ok();
+    }
+    auto abort = impl_->lifecycle->Abort(*impl_->activeToken, reason);
+    impl_->activeToken.reset();
+    impl_->activeFrameResource.reset();
+    auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
+    auto fence = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    if (abort.IsErr()) {
+        return abort;
+    }
+    if (retire.IsErr()) {
+        return retire;
+    }
+    return fence;
+}
+
+auto EditorRenderPath::SubmitRenderFrame() -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorRenderPath Submit without active frame");
+    }
+    return impl_->lifecycle->Submit(*impl_->activeToken);
+}
+
+auto EditorRenderPath::PresentRenderFrame() -> Result<void> {
+    return impl_->lifecycle->Present();
+}
+
+auto EditorRenderPath::RetireRenderFrame() -> Result<void> {
+    auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
+    auto fence = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    impl_->activeToken.reset();
+    impl_->activeFrameResource.reset();
+    if (retire.IsErr()) {
+        return retire;
+    }
+    return fence;
+}
+
+auto EditorRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          "EditorRenderPath frame slot without active frame");
+    }
+    if (!impl_->activeFrameResource.has_value()) {
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData,
+            "EditorRenderPath frame slot requested before RHI frame resource binding");
+    }
+    return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }
 
 auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::Event& event)

@@ -1,9 +1,9 @@
 #include "application.h"
+#include "app_scene_render_path_adapter.h"
 #include "create_render_path.h"
 #include "engine/application/internal/application_internal.h"
 #include "engine_resources.h"
 #include "game_loop.h"
-#include "scene_preview_render_path.h"
 #include "textured_quad_render_path.h"
 #include "triangle_render_path.h"
 
@@ -47,8 +47,7 @@ namespace duct::app {
 static constexpr log::Category kLogCategory{"Application"};
 
 Application::Impl::Impl(config::EngineConfig config, platform::Platform platform,
-                        platform::Window window,
-                        std::optional<config::Project> project,
+                        platform::Window window, std::optional<config::Project> project,
                         std::unique_ptr<rhi::RHIDevice> rhiDevice,
                         std::unique_ptr<ApplicationRuntimeState> runtimeState,
                         std::unique_ptr<IRenderPath> renderPath)
@@ -281,8 +280,7 @@ auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::
         return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
     }
     if (mode == "scene") {
-        auto result =
-            ScenePreviewRenderPath::Create(context, shaderDir, ScenePreviewCreateOptions{});
+        auto result = AppSceneRenderPathAdapter::Create(context, shaderDir);
         if (result.IsErr()) {
             return Result<std::unique_ptr<IRenderPath>>::Err(result.GetError(),
                                                              std::string(result.GetMessage()));
@@ -520,8 +518,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         }
     }
 
-    auto impl = std::make_unique<Impl>(std::move(config), std::move(plat),
-                                       std::move(window), std::move(project), std::move(rhiDevice),
+    auto impl = std::make_unique<Impl>(std::move(config), std::move(plat), std::move(window),
+                                       std::move(project), std::move(rhiDevice),
                                        std::move(runtimeState), std::move(renderPath));
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");

@@ -6,7 +6,7 @@ status: v0
 path: engine/application/
 group: infrastructure
 cmake_targets: [duct_application]
-depends_on: [core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing]
+depends_on: [core, platform, rendering-rhi, render-core, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing]
 depends_on_planned: [foundation-lifetime, threading-model, ecs-scheduler]
 standards:
   layer-discipline: implements
@@ -47,6 +47,7 @@ Application
 ├── duct_platform    -> Platform, Window, Input, Timer, Event
 ├── duct_rhi         -> RHIDevice / RHIConfig / RHICommandList
 ├── duct_rhi_vulkan  -> concrete Vulkan RHIDevice factory
+├── duct_render_core -> RF-01 RenderSetup / RenderFrameLifecycle product entry contract
 ├── duct_frame_graph -> app render-path frame graph build/compile/execute
 ├── duct_gpu_bridge  -> app-owned GPUResourceBridge
 ├── duct_jobs        -> app-owned JobSystem for renderer CPU parallel work
@@ -74,9 +75,10 @@ Application
 | `engine/application/internal/application_internal.h` | `duct::app` | Internal `Application::Impl`, `ApplicationRuntimeState`, and `BuildEngineContext()`. |
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
 | `engine/application/engine_resources.h` | `duct::app` | Application-owned `/engine` root resolution, VFS mount, and built-in asset registration helpers used by runtime startup and tests. |
-| `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown). |
+| `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, shutdown) plus `IRenderFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
+| `engine/application/app_scene_render_path_adapter.*` | `duct::app` | RF-02 product scene adapter: builds/validates `RenderSetupDesc`, owns `RenderFrameLifecycle`, and delegates current scene drawing to the migration-only scene preview owner. |
 | `engine/application/game_loop.h/.cpp` | `duct::app::game_loop` | Current single-thread game loop; injects `platform::Timer` deltas into `duct::time` and drives fixed-step simulation. |
-| `engine/application/*_render_path.*` | `duct::app` | App-owned preview render paths, sample wiring, and optional external `SceneCameraView` input for editor preview. |
+| `engine/application/*_render_path.*` | `duct::app` | App-owned smoke/sample render paths plus RF-02 migration-only scene preview composition. |
 
 ### Planned but not current
 
@@ -134,18 +136,27 @@ When `renderPathFactory` is **not** set (null), the built-in config-driven mode 
 | `"clear"` | `Ok(nullptr)` — explicit clear-only rendering (game loop uses `ClearAndPresent`) | No |
 | `"triangle"` | `Ok(TriangleRenderPath)` | No |
 | `"textured_quad"` | `Ok(TexturedQuadRenderPath)` | No |
-| `"scene"` | `Ok(ScenePreviewRenderPath)` | Yes |
+| `"scene"` | `Ok(AppSceneRenderPathAdapter)` | Yes |
 | anything else | `Err(InvalidData, "Unknown render path mode '...'")` — **no silent clear-only fallback** | n/a |
 
 RF-00 target boundary：`"clear"`、`"triangle"` 和 `"textured_quad"` are lab/test/sample or backend smoke
 paths only. They validate window/RHI/backend basics and must not be treated as peer product scene
-rendering routes. Product scene rendering must enter through `RenderSetup` / `RenderFrameLifecycle`
-and use `app::IRenderPath` only as the application adapter.
+rendering routes. Product scene rendering now enters through `AppSceneRenderPathAdapter`, which
+constructs and validates a `RenderSetupDesc`, owns a `RenderFrameLifecycle`, and uses
+`app::IRenderPath` only as the application adapter. During RF-02, the game loop is the single
+migration seam that binds the current RHI `FrameResourceContext` after `RHIDevice::BeginFrame()`
+and injects it as `RenderPathFrameContext::renderFrameResource`; editor/runtime paths must not query
+`RHIDevice::GetFrameResourceContext()` from pass callbacks. Graph build/compile/execute failures
+abort the render-core lifecycle before the RHI frame is aborted; token/frame-resource state must not
+survive a failed frame.
 
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
 
-`ScenePreviewRenderPath::Create` takes `ScenePreviewCreateOptions`: runtime `"scene"` uses the default
-`EcsWorldCamera` source and sample bootstrap. Because `"scene"` declares `/engine` as required,
+`ScenePreviewRenderPath::Create` is RF-02 migration-only. Runtime `"scene"` no longer creates it
+directly; `AppSceneRenderPathAdapter` creates it after RenderSetup validation and delegates current
+legacy shader/pipeline/cache composition to it until RF-05 replaces that owner with the final render
+runtime/pipeline path. `ScenePreviewCreateOptions` still controls editor preview details:
+runtime `"scene"` uses the default `EcsWorldCamera` source and sample bootstrap. Because `"scene"` declares `/engine` as required,
 Application mounts the configured engine resource root at `/engine` and registers the built-in BRDF
 LUT, `kiara_1_dawn.ductenv` default environment, and checked-in preview mesh/texture/material before
 creating render paths. The preview sample bootstrap loads only the sample mesh/material and does not

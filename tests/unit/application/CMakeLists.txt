@@ -6,6 +6,15 @@ duct_add_gtest(duct_test_render_path_factory
     LABELS "unit;application"
 )
 
+duct_add_gtest(duct_test_application_render_path
+    SOURCES test_application_render_path_lifecycle.cpp
+    LIBS
+        duct_application
+        duct_render_core
+        duct_core
+    LABELS "unit;application"
+)
+
 duct_add_gtest(duct_test_event_routing
     SOURCES test_event_routing.cpp
     LIBS

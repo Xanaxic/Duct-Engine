@@ -31,8 +31,12 @@ struct ScenePreviewCreateOptions {
     ScenePreviewCameraSource cameraSource = ScenePreviewCameraSource::EcsWorldCamera;
 };
 
-// Application-owned preview scene path used by the "scene" render mode.
-// The renderer module stays reusable; this class owns only app preview asset wiring.
+// RF-02 migration-only scene preview owner.
+//
+// Runtime product "scene" mode must enter through AppSceneRenderPathAdapter,
+// which validates RenderSetup and owns RenderFrameLifecycle. This class still
+// owns the legacy shader/pipeline/cache composition until RF-05 replaces it
+// with the final render runtime/pipeline owner.
 class ScenePreviewRenderPath final : public IRenderPath {
   public:
     static auto Create(EngineContext& context, const std::string& shaderDir,

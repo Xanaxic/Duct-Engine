@@ -12,6 +12,8 @@
 #include "engine/platform/event.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_core/render_setup.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
@@ -36,9 +38,11 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace duct::editor {
 
@@ -47,6 +51,8 @@ namespace {
 constexpr log::Category kLogCategory{"ProjectLauncher"};
 constexpr std::size_t kPathBufferSize = 1024;
 constexpr std::size_t kNameBufferSize = 128;
+constexpr render::OwnerThreadToken kProjectLauncherRenderOwner{1};
+constexpr std::uint32_t kProjectLauncherFramesInFlight = 2;
 
 [[nodiscard]] auto ValidateLauncherContext(const app::EngineContext& context) -> Result<void> {
     if (context.window == nullptr || context.vfs == nullptr) {
@@ -54,6 +60,66 @@ constexpr std::size_t kNameBufferSize = 128;
                                  "ProjectLauncher requires window and VFS services");
     }
     return app::ValidateRenderDeviceContext(context);
+}
+
+[[nodiscard]] auto ProjectLauncherCapabilities() -> std::vector<render::RenderCapability> {
+    return {
+        render::RenderCapability::SwapchainOutput,
+        render::RenderCapability::FrameGraphBuild,
+    };
+}
+
+[[nodiscard]] auto BuildProjectLauncherOutputSet(app::EngineContext& engine)
+    -> Result<render::RenderOutputSetDesc> {
+    if (engine.rhiDevice == nullptr) {
+        return Result<render::RenderOutputSetDesc>::Err(
+            ErrorCode::InvalidData, "ProjectLauncher setup requires an RHI device");
+    }
+    auto swapchainResult = engine.rhiDevice->GetSwapchain();
+    if (swapchainResult.IsErr()) {
+        return Result<render::RenderOutputSetDesc>::Err(
+            swapchainResult.GetError(),
+            "ProjectLauncher swapchain query failed: " + std::string(swapchainResult.GetMessage()));
+    }
+    const auto& swapchain = swapchainResult.Unwrap().get();
+    render::RenderOutputSetDesc outputSet;
+    outputSet.outputs.push_back(render::RenderOutputDesc{
+        .outputId = render::RenderOutputId{"project_launcher.swapchain"},
+        .surfaceId = render::RenderSurfaceId{"application.window.swapchain"},
+        .kind = render::RenderOutputKind::Swapchain,
+        .format = swapchain.GetFormat(),
+        .extent =
+            render::RenderExtent2D{
+                .width = swapchain.GetWidth(),
+                .height = swapchain.GetHeight(),
+            },
+        .extentPolicy = render::RenderViewportExtentPolicy::SameFrameLayoutResolved,
+    });
+    return Result<render::RenderOutputSetDesc>::Ok(std::move(outputSet));
+}
+
+[[nodiscard]] auto BuildProjectLauncherSetupDesc(app::EngineContext& engine)
+    -> Result<render::RenderSetupDesc> {
+    auto outputSetResult = BuildProjectLauncherOutputSet(engine);
+    if (outputSetResult.IsErr()) {
+        return Result<render::RenderSetupDesc>::Err(outputSetResult.GetError(),
+                                                    std::string(outputSetResult.GetMessage()));
+    }
+    render::RenderSetupDesc desc;
+    desc.pipelineId = render::RenderPipelineId{"duct.editor.project_launcher.migration"};
+    desc.outputSet = std::move(outputSetResult).Unwrap();
+    desc.capabilityRequest.required = {
+        render::RenderCapability::SwapchainOutput,
+        render::RenderCapability::FrameGraphBuild,
+    };
+    desc.framesInFlight = render::FramesInFlightConfig{
+        .maxFramesInFlight = kProjectLauncherFramesInFlight, .cpuSubmitLead = 1};
+    desc.backPressurePolicy = render::FrameBackPressurePolicy::RejectWhenUnsafe;
+    desc.ownerThreadPolicy = render::OwnerThreadAccessPolicy::SingleOwnerThread;
+    desc.pacing =
+        render::FramePacingPolicy{.maxQueuedPresents = 1, .ownsInterpolationAlpha = false};
+    desc.setupName = "project_launcher_ui_only_migration";
+    return Result<render::RenderSetupDesc>::Ok(std::move(desc));
 }
 
 [[nodiscard]] auto ToRowState(editor_project::EditorProjectIndexEntryState state) noexcept
@@ -94,6 +160,11 @@ constexpr std::size_t kNameBufferSize = 128;
 struct ProjectLauncherRenderPath::Impl {
     std::string shaderDir;
     std::unique_ptr<imgui_backend::ImGuiBackend> imgui;
+    render::RenderSetupDesc setupDesc;
+    std::optional<render::RenderFrameLifecycle> lifecycle;
+    std::optional<render::FrameToken> activeToken;
+    std::optional<app::RenderFrameResourceContext> activeFrameResource;
+    render::RenderFrameSerial activeSerial{};
     bool imguiInitialized = false;
     float fontDpiScale = 1.0F;
     std::chrono::steady_clock::time_point lastTime{};
@@ -123,6 +194,19 @@ struct ProjectLauncherRenderPath::Impl {
         uiRuntime.Reset();
     }
 
+    [[nodiscard]] auto CurrentMigrationFrameContext() const -> Result<rhi::FrameResourceContext> {
+        if (!activeFrameResource.has_value()) {
+            return Result<rhi::FrameResourceContext>::Err(
+                ErrorCode::InvalidData,
+                "ProjectLauncher RF-02 migration frame context requested before RHI binding");
+        }
+        return Result<rhi::FrameResourceContext>::Ok(rhi::FrameResourceContext{
+            .frameSlot = activeFrameResource->frameSlot,
+            .framesInFlight = activeFrameResource->framesInFlight,
+            .frameSerial = activeFrameResource->frameSerial,
+        });
+    }
+
     [[nodiscard]] auto EnsureImGuiInitialized(app::EngineContext& engine) -> Result<void> {
         if (imguiInitialized) {
             return Result<void>::Ok();
@@ -131,8 +215,15 @@ struct ProjectLauncherRenderPath::Impl {
             imgui = std::make_unique<imgui_backend::ImGuiBackend>();
         }
 
-        auto uiBackend =
-            InitializeEditorProductUiBackend(*imgui, engine, shaderDir, "ProjectLauncher");
+        auto frameContext = CurrentMigrationFrameContext();
+        if (frameContext.IsErr()) {
+            imgui.reset();
+            ResetUiRuntimeState();
+            return Result<void>::Err(frameContext.GetError(),
+                                     std::string(frameContext.GetMessage()));
+        }
+        auto uiBackend = InitializeEditorProductUiBackend(*imgui, engine, frameContext.Unwrap(),
+                                                          shaderDir, "ProjectLauncher");
         if (uiBackend.IsErr()) {
             imgui.reset();
             ResetUiRuntimeState();
@@ -400,12 +491,39 @@ auto ProjectLauncherRenderPath::Create(app::EngineContext& context, const std::s
         return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
             ErrorCode::InvalidData, "ProjectLauncher result sink is null");
     }
+    auto setupDescResult = BuildProjectLauncherSetupDesc(context);
+    if (setupDescResult.IsErr()) {
+        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+            setupDescResult.GetError(),
+            "ProjectLauncher RenderSetup: " + std::string(setupDescResult.GetMessage()));
+    }
+    auto setupDesc = std::move(setupDescResult).Unwrap();
+    auto setupValidation =
+        render::ValidateRenderSetupDesc(setupDesc, ProjectLauncherCapabilities());
+    if (setupValidation.IsErr()) {
+        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+            setupValidation.GetError(),
+            "ProjectLauncher RenderSetup validation: " + std::string(setupValidation.GetMessage()));
+    }
+    auto lifecycleResult = render::RenderFrameLifecycle::Create(render::RenderFrameLifecycleDesc{
+        .framesInFlight = setupDesc.framesInFlight,
+        .backPressurePolicy = setupDesc.backPressurePolicy,
+        .ownerThreadPolicy = setupDesc.ownerThreadPolicy,
+        .ownerToken = kProjectLauncherRenderOwner,
+    });
+    if (lifecycleResult.IsErr()) {
+        return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
+            lifecycleResult.GetError(),
+            "ProjectLauncher lifecycle: " + std::string(lifecycleResult.GetMessage()));
+    }
 
     auto path = std::make_unique<ProjectLauncherRenderPath>();
     path->impl_ = std::make_unique<Impl>();
     path->impl_->shaderDir = shaderDir;
     path->impl_->imgui = std::make_unique<imgui_backend::ImGuiBackend>();
     path->impl_->result = desc.result;
+    path->impl_->setupDesc = std::move(setupDesc);
+    path->impl_->lifecycle = std::move(lifecycleResult).Unwrap();
     auto init = path->impl_->controller.Initialize(std::move(desc.launcher));
     if (init.IsErr()) {
         return Result<std::unique_ptr<ProjectLauncherRenderPath>>::Err(
@@ -472,10 +590,16 @@ auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
 
     auto& builder = context.frameGraph.GetBuilder();
     const auto backbuffer = builder.ImportBackbuffer("swapchain");
+    if (!context.renderFrameResource.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ProjectLauncher requires RF-02 migration frame resource context for UI descriptors");
+    }
+    const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
 
     auto pass = builder.BeginPass(
         "project_launcher_swapchain", frame_graph::PassType::Graphics,
-        [this](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        [this, renderFrameSlot](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto swapchainResult = ctx.device.GetSwapchain();
             if (swapchainResult.IsErr()) {
                 return Result<void>::Err(swapchainResult.GetError(),
@@ -483,14 +607,6 @@ auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
                                              std::string(swapchainResult.GetMessage()));
             }
             const auto& swapchain = swapchainResult.Unwrap().get();
-
-            auto frameCtxResult = ctx.device.GetFrameResourceContext();
-            if (frameCtxResult.IsErr()) {
-                return Result<void>::Err(frameCtxResult.GetError(),
-                                         "ProjectLauncher swapchain pass: " +
-                                             std::string(frameCtxResult.GetMessage()));
-            }
-            const std::uint32_t frameSlot = frameCtxResult.Unwrap().frameSlot;
 
             rhi::RenderingInfo renderingInfo;
             renderingInfo.colorAttachment.target.kind =
@@ -507,7 +623,7 @@ auto ProjectLauncherRenderPath::BuildFrameGraph(app::RenderPathFrameContext& con
             if (begin.IsErr()) {
                 return begin;
             }
-            auto render = impl_->imgui->Render(ctx.commandList, frameSlot);
+            auto render = impl_->imgui->Render(ctx.commandList, renderFrameSlot);
             if (render.IsErr()) {
                 (void)ctx.commandList.EndRendering();
                 return render;
@@ -529,7 +645,134 @@ void ProjectLauncherRenderPath::Shutdown(app::EngineContext& /*engine*/) {
         impl_->imgui->Shutdown();
     }
     impl_->imgui.reset();
+    impl_->activeToken.reset();
+    impl_->activeFrameResource.reset();
     impl_->ResetUiRuntimeState();
+}
+
+auto ProjectLauncherRenderPath::BeginRenderFrame(app::EngineContext& engine) -> Result<void> {
+    if (!impl_->lifecycle.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectLauncher lifecycle is not initialized");
+    }
+    if (impl_->activeToken.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectLauncher already has an active lifecycle frame");
+    }
+    impl_->activeFrameResource.reset();
+    auto outputSet = BuildProjectLauncherOutputSet(engine);
+    if (outputSet.IsErr()) {
+        return Result<void>::Err(outputSet.GetError(), std::string(outputSet.GetMessage()));
+    }
+    impl_->setupDesc.outputSet = std::move(outputSet).Unwrap();
+    auto validation =
+        render::ValidateRenderSetupDesc(impl_->setupDesc, ProjectLauncherCapabilities());
+    if (validation.IsErr()) {
+        return Result<void>::Err(validation.GetError(),
+                                 "ProjectLauncher per-frame RenderSetup validation: " +
+                                     std::string(validation.GetMessage()));
+    }
+    auto token = impl_->lifecycle->BeginFrame(render::RenderFrameBeginDesc{
+        .kind = render::RenderFrameKind::UiOnly,
+        .ownerToken = kProjectLauncherRenderOwner,
+        .outputSet = impl_->setupDesc.outputSet,
+    });
+    if (token.IsErr()) {
+        return Result<void>::Err(token.GetError(), std::string(token.GetMessage()));
+    }
+    impl_->activeToken = std::move(token).Unwrap();
+    auto serial = impl_->activeToken->GetFrameSerial();
+    if (serial.IsErr()) {
+        return Result<void>::Err(serial.GetError(), std::string(serial.GetMessage()));
+    }
+    impl_->activeSerial = serial.Unwrap();
+    return Result<void>::Ok();
+}
+
+auto ProjectLauncherRenderPath::BindFrameResourceContext(app::RenderFrameResourceContext context)
+    -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ProjectLauncher frame resource context bound without active frame");
+    }
+    if (context.framesInFlight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectLauncher frame resource context has zero framesInFlight");
+    }
+    impl_->activeFrameResource = context;
+    return Result<void>::Ok();
+}
+
+auto ProjectLauncherRenderPath::AcquireFrameOutputs(app::EngineContext&) -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectLauncher AcquireOutputs without active frame");
+    }
+    return impl_->lifecycle->AcquireOutputs(*impl_->activeToken);
+}
+
+auto ProjectLauncherRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectLauncher BeginGraphBuild without active frame");
+    }
+    return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
+}
+
+auto ProjectLauncherRenderPath::AbortRenderFrame(render::RenderFrameAbortReason reason)
+    -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Ok();
+    }
+    auto abort = impl_->lifecycle->Abort(*impl_->activeToken, reason);
+    impl_->activeToken.reset();
+    impl_->activeFrameResource.reset();
+    auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
+    auto fence = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    if (abort.IsErr()) {
+        return abort;
+    }
+    if (retire.IsErr()) {
+        return retire;
+    }
+    return fence;
+}
+
+auto ProjectLauncherRenderPath::SubmitRenderFrame() -> Result<void> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectLauncher Submit without active frame");
+    }
+    return impl_->lifecycle->Submit(*impl_->activeToken);
+}
+
+auto ProjectLauncherRenderPath::PresentRenderFrame() -> Result<void> {
+    return impl_->lifecycle->Present();
+}
+
+auto ProjectLauncherRenderPath::RetireRenderFrame() -> Result<void> {
+    auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
+    auto fence = impl_->lifecycle->MarkGpuFenceRetired(impl_->activeSerial);
+    impl_->activeToken.reset();
+    impl_->activeFrameResource.reset();
+    if (retire.IsErr()) {
+        return retire;
+    }
+    return fence;
+}
+
+auto ProjectLauncherRenderPath::CurrentRenderFrameSlot() const -> Result<std::uint32_t> {
+    if (!impl_->activeToken.has_value()) {
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          "ProjectLauncher frame slot without active frame");
+    }
+    if (!impl_->activeFrameResource.has_value()) {
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData,
+            "ProjectLauncher frame slot requested before RHI frame resource binding");
+    }
+    return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }
 
 auto ProjectLauncherRenderPath::HandleEvent(app::EngineContext& /*engine*/,

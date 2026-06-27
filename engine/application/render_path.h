@@ -3,8 +3,11 @@
 #include "engine/application/engine_context.h"
 #include "engine/core/error/result.h"
 #include "engine/platform/event.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_core/render_runtime_contract.h"
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace duct::frame_graph {
@@ -13,9 +16,18 @@ class FrameGraph;
 
 namespace duct::app {
 
+struct RenderFrameResourceContext {
+    std::uint32_t frameSlot = 0;
+    std::uint32_t framesInFlight = 0;
+    std::uint64_t frameSerial = 0;
+};
+
 struct RenderPathFrameContext {
     EngineContext& engine;
     frame_graph::FrameGraph& frameGraph;
+    // RF-02 migration seam: injected by the game loop from the active RHI frame
+    // so app/editor passes never query RHIDevice::GetFrameResourceContext().
+    std::optional<RenderFrameResourceContext> renderFrameResource;
 };
 
 /// Result of routing a platform event through a render path.
@@ -53,8 +65,25 @@ class IRenderPath {
     ///
     /// Default implementation returns PassThrough, preserving existing runtime
     /// behaviour for all current render paths.
-    virtual auto HandleEvent(EngineContext& engine,
-                             const platform::Event& event) -> Result<EventRouteResult>;
+    virtual auto HandleEvent(EngineContext& engine, const platform::Event& event)
+        -> Result<EventRouteResult>;
+};
+
+class IRenderFrameLifecyclePath {
+  public:
+    virtual ~IRenderFrameLifecyclePath() = default;
+
+    [[nodiscard]] virtual auto BeginRenderFrame(EngineContext& engine) -> Result<void> = 0;
+    [[nodiscard]] virtual auto BindFrameResourceContext(RenderFrameResourceContext context)
+        -> Result<void> = 0;
+    [[nodiscard]] virtual auto AcquireFrameOutputs(EngineContext& engine) -> Result<void> = 0;
+    [[nodiscard]] virtual auto BeginFrameGraphBuild(EngineContext& engine) -> Result<void> = 0;
+    [[nodiscard]] virtual auto AbortRenderFrame(render::RenderFrameAbortReason reason)
+        -> Result<void> = 0;
+    [[nodiscard]] virtual auto SubmitRenderFrame() -> Result<void> = 0;
+    [[nodiscard]] virtual auto PresentRenderFrame() -> Result<void> = 0;
+    [[nodiscard]] virtual auto RetireRenderFrame() -> Result<void> = 0;
+    [[nodiscard]] virtual auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> = 0;
 };
 
 } // namespace duct::app

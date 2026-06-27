@@ -19,7 +19,8 @@
 
 namespace duct::editor {
 
-class EditorRenderPath final : public duct::app::IRenderPath {
+class EditorRenderPath final : public duct::app::IRenderPath,
+                               public duct::app::IRenderFrameLifecyclePath {
   public:
     /// Factory. Validates the context, creates the inner ScenePreviewRenderPath
     /// in ViewportTexture mode, and allocates the ImGuiBackend (not yet
@@ -43,6 +44,20 @@ class EditorRenderPath final : public duct::app::IRenderPath {
     void Shutdown(duct::app::EngineContext& engine) override;
     auto HandleEvent(duct::app::EngineContext& engine, const duct::platform::Event& event)
         -> duct::Result<duct::app::EventRouteResult> override;
+    [[nodiscard]] auto BeginRenderFrame(duct::app::EngineContext& engine)
+        -> duct::Result<void> override;
+    [[nodiscard]] auto BindFrameResourceContext(duct::app::RenderFrameResourceContext context)
+        -> duct::Result<void> override;
+    [[nodiscard]] auto AcquireFrameOutputs(duct::app::EngineContext& engine)
+        -> duct::Result<void> override;
+    [[nodiscard]] auto BeginFrameGraphBuild(duct::app::EngineContext& engine)
+        -> duct::Result<void> override;
+    [[nodiscard]] auto AbortRenderFrame(duct::render::RenderFrameAbortReason reason)
+        -> duct::Result<void> override;
+    [[nodiscard]] auto SubmitRenderFrame() -> duct::Result<void> override;
+    [[nodiscard]] auto PresentRenderFrame() -> duct::Result<void> override;
+    [[nodiscard]] auto RetireRenderFrame() -> duct::Result<void> override;
+    [[nodiscard]] auto CurrentRenderFrameSlot() const -> duct::Result<std::uint32_t> override;
 
   private:
     struct Impl;

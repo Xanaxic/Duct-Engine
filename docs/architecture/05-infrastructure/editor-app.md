@@ -103,6 +103,17 @@ recent-project rows；没有 native file/folder dialog，也没有 fake Browse �
 icon/effect texture descriptors、texture policy 和 `EditorUiRuntime`，下一次初始化会重新创建 backend；
 当前窗口 DPI 在 backend 初始化后变化仍显式返回 Err，要求重启/重建路径而不是 silent rescale。
 
+RF-02 后，Workspace `EditorRenderPath` 与 `ProjectLauncherRenderPath` 都实现
+`app::IRenderFrameLifecyclePath`。Workspace 使用 `RenderFrameKind::SceneWithUiComposite`，并显式守护
+`UiLayoutPhase -> SceneViewportPhase -> UiDrawPhase` 顺序：同一个 render-core lifecycle frame 覆盖
+viewport texture 输出和最终 swapchain ImGui pass。Project Launcher 使用 `RenderFrameKind::UiOnly`。
+两个产品 UI pass 的 per-frame descriptor slot 都来自 lifecycle `FrameToken` 注入的
+`RenderPathFrameContext::renderFrameResource`；该 context 由 application game loop 在当前 RHI
+`BeginFrame()` 成功后绑定，保证 descriptor slot 与实际 RHI frame slot 一致。Editor/launcher pass
+callback 不再直接调用 `RHIDevice::GetFrameResourceContext()`。`InitializeEditorProductUiBackend()`
+仍接收一个 RF-02 migration frame context，用于把当前 ImGui backend 的 `framesInFlight`
+初始化需求桥接到现有 RHI backend；这是 RF-03/RF-05 前的迁移点，不是最终 renderer abstraction。
+
 Workspace `EditorRenderPath` 与 `ProjectLauncherRenderPath` 目前共享产品 UI asset/backend 初始化 helper，
 但仍各自维护 frame delta、DPI 检测、Begin/Render frame 和 swapchain frame-graph pass。若后续新增
 Content Browser / Settings 等第三个 standalone editor 产品入口，必须先抽 app-side UI render path

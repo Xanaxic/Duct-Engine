@@ -14,6 +14,10 @@ namespace duct::app {
 struct EngineContext;
 } // namespace duct::app
 
+namespace duct::rhi {
+struct FrameResourceContext;
+} // namespace duct::rhi
+
 namespace duct::editor {
 
 struct EditorProductUiBackendInitResult {
@@ -25,10 +29,10 @@ struct EditorProductUiBackendInitResult {
     std::uint32_t framesInFlight = 0;
 };
 
-[[nodiscard]] auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
-                                                    app::EngineContext& engine,
-                                                    std::string_view shaderDir,
-                                                    std::string_view ownerName)
+[[nodiscard]] auto
+InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine,
+                                 const rhi::FrameResourceContext& frameContext,
+                                 std::string_view shaderDir, std::string_view ownerName)
     -> Result<EditorProductUiBackendInitResult>;
 
 } // namespace duct::editor

@@ -13,9 +13,11 @@
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -145,19 +147,80 @@ auto Run(Application& app) -> Result<void> {
 
         // Render one frame.
         if (impl->rhiDevice_) {
+            auto context = impl->BuildEngineContext();
+            auto* lifecyclePath = dynamic_cast<IRenderFrameLifecyclePath*>(impl->renderPath_.get());
+            std::optional<RenderFrameResourceContext> renderFrameResource;
+            if (lifecyclePath != nullptr) {
+                auto lifecycleBegin = lifecyclePath->BeginRenderFrame(context);
+                if (lifecycleBegin.IsErr()) {
+                    DUCT_LOG_WARN(kLogCategory, "Render lifecycle BeginFrame failed: %s",
+                                  std::string(lifecycleBegin.GetMessage()).c_str());
+                    continue;
+                }
+            }
+
             auto beginResult = impl->rhiDevice_->BeginFrame();
             if (beginResult.IsErr()) {
                 DUCT_LOG_WARN(kLogCategory, "BeginFrame failed - skipping render");
+                if (lifecyclePath != nullptr) {
+                    (void)lifecyclePath->AbortRenderFrame(
+                        render::RenderFrameAbortReason::DeviceLost);
+                }
                 continue;
             }
 
+            if (lifecyclePath != nullptr) {
+                auto rhiFrameContext = impl->rhiDevice_->GetFrameResourceContext();
+                if (rhiFrameContext.IsErr()) {
+                    DUCT_LOG_WARN(kLogCategory,
+                                  "RHI frame resource context query failed - aborting frame: %s",
+                                  std::string(rhiFrameContext.GetMessage()).c_str());
+                    (void)lifecyclePath->AbortRenderFrame(
+                        rhiFrameContext.GetError() == ErrorCode::DeviceLost
+                            ? render::RenderFrameAbortReason::DeviceLost
+                            : render::RenderFrameAbortReason::ValidationFailed);
+                    impl->rhiDevice_->AbortFrame();
+                    continue;
+                }
+                const auto rhiFrame = rhiFrameContext.Unwrap();
+                renderFrameResource = RenderFrameResourceContext{
+                    .frameSlot = rhiFrame.frameSlot,
+                    .framesInFlight = rhiFrame.framesInFlight,
+                    .frameSerial = rhiFrame.frameSerial,
+                };
+                auto bindFrameResource =
+                    lifecyclePath->BindFrameResourceContext(*renderFrameResource);
+                if (bindFrameResource.IsErr()) {
+                    DUCT_LOG_WARN(kLogCategory,
+                                  "Render lifecycle frame resource binding failed: %s",
+                                  std::string(bindFrameResource.GetMessage()).c_str());
+                    (void)lifecyclePath->AbortRenderFrame(
+                        render::RenderFrameAbortReason::ValidationFailed);
+                    impl->rhiDevice_->AbortFrame();
+                    continue;
+                }
+
+                auto acquireResult = lifecyclePath->AcquireFrameOutputs(context);
+                if (acquireResult.IsErr()) {
+                    DUCT_LOG_WARN(kLogCategory, "Render lifecycle AcquireOutputs failed: %s",
+                                  std::string(acquireResult.GetMessage()).c_str());
+                    (void)lifecyclePath->AbortRenderFrame(
+                        render::RenderFrameAbortReason::ValidationFailed);
+                    impl->rhiDevice_->AbortFrame();
+                    continue;
+                }
+            }
+
             if (impl->renderPath_) {
-                auto context = impl->BuildEngineContext();
                 auto tickResult = impl->renderPath_->Tick(context);
                 if (tickResult.IsErr()) {
                     DUCT_LOG_WARN(kLogCategory, "Render path '%s' tick failed - aborting frame: %s",
                                   std::string(impl->renderPath_->Name()).c_str(),
                                   std::string(tickResult.GetMessage()).c_str());
+                    if (lifecyclePath != nullptr) {
+                        (void)lifecyclePath->AbortRenderFrame(
+                            render::RenderFrameAbortReason::ValidationFailed);
+                    }
                     impl->rhiDevice_->AbortFrame();
                     continue;
                 }
@@ -165,6 +228,10 @@ auto Run(Application& app) -> Result<void> {
                 auto cmdListResult = impl->rhiDevice_->BeginCommandList();
                 if (cmdListResult.IsErr()) {
                     DUCT_LOG_WARN(kLogCategory, "BeginCommandList failed - aborting frame");
+                    if (lifecyclePath != nullptr) {
+                        (void)lifecyclePath->AbortRenderFrame(
+                            render::RenderFrameAbortReason::ValidationFailed);
+                    }
                     impl->rhiDevice_->AbortFrame();
                     continue;
                 }
@@ -173,18 +240,41 @@ auto Run(Application& app) -> Result<void> {
                 auto recBegin = cmdList->Begin();
                 if (recBegin.IsErr()) {
                     DUCT_LOG_WARN(kLogCategory, "CommandList::Begin failed - aborting frame");
+                    if (lifecyclePath != nullptr) {
+                        (void)lifecyclePath->AbortRenderFrame(
+                            render::RenderFrameAbortReason::ValidationFailed);
+                    }
                     impl->rhiDevice_->AbortFrame();
                     continue;
                 }
 
                 frame_graph::FrameGraph graph;
-                RenderPathFrameContext frameContext{.engine = context, .frameGraph = graph};
+                if (lifecyclePath != nullptr) {
+                    auto graphBegin = lifecyclePath->BeginFrameGraphBuild(context);
+                    if (graphBegin.IsErr()) {
+                        DUCT_LOG_WARN(kLogCategory, "Render lifecycle BeginGraphBuild failed: %s",
+                                      std::string(graphBegin.GetMessage()).c_str());
+                        (void)lifecyclePath->AbortRenderFrame(
+                            render::RenderFrameAbortReason::ValidationFailed);
+                        impl->rhiDevice_->AbortFrame();
+                        continue;
+                    }
+                }
+                RenderPathFrameContext frameContext{
+                    .engine = context,
+                    .frameGraph = graph,
+                    .renderFrameResource = renderFrameResource,
+                };
                 auto graphBuildResult = impl->renderPath_->BuildFrameGraph(frameContext);
                 if (graphBuildResult.IsErr()) {
                     DUCT_LOG_WARN(kLogCategory,
                                   "Render path '%s' graph build failed - aborting frame: %s",
                                   std::string(impl->renderPath_->Name()).c_str(),
                                   std::string(graphBuildResult.GetMessage()).c_str());
+                    if (lifecyclePath != nullptr) {
+                        (void)lifecyclePath->AbortRenderFrame(
+                            render::RenderFrameAbortReason::ValidationFailed);
+                    }
                     impl->rhiDevice_->AbortFrame();
                     continue;
                 }
@@ -192,6 +282,10 @@ auto Run(Application& app) -> Result<void> {
                 auto compileResult = graph.Compile();
                 if (compileResult.IsErr()) {
                     DUCT_LOG_WARN(kLogCategory, "FrameGraph::Compile failed - aborting frame");
+                    if (lifecyclePath != nullptr) {
+                        (void)lifecyclePath->AbortRenderFrame(
+                            render::RenderFrameAbortReason::ValidationFailed);
+                    }
                     impl->rhiDevice_->AbortFrame();
                     continue;
                 }
@@ -199,6 +293,10 @@ auto Run(Application& app) -> Result<void> {
                 auto executeResult = graph.Execute(*impl->rhiDevice_, *cmdList);
                 if (executeResult.IsErr()) {
                     DUCT_LOG_WARN(kLogCategory, "FrameGraph::Execute failed - aborting frame");
+                    if (lifecyclePath != nullptr) {
+                        (void)lifecyclePath->AbortRenderFrame(
+                            render::RenderFrameAbortReason::ValidationFailed);
+                    }
                     impl->rhiDevice_->AbortFrame();
                     continue;
                 }
@@ -206,13 +304,49 @@ auto Run(Application& app) -> Result<void> {
                 auto recEnd = cmdList->End();
                 if (recEnd.IsErr()) {
                     DUCT_LOG_WARN(kLogCategory, "CommandList::End failed - aborting frame");
+                    if (lifecyclePath != nullptr) {
+                        (void)lifecyclePath->AbortRenderFrame(
+                            render::RenderFrameAbortReason::ValidationFailed);
+                    }
                     impl->rhiDevice_->AbortFrame();
                     continue;
+                }
+
+                if (lifecyclePath != nullptr) {
+                    auto lifecycleSubmit = lifecyclePath->SubmitRenderFrame();
+                    if (lifecycleSubmit.IsErr()) {
+                        DUCT_LOG_WARN(kLogCategory, "Render lifecycle Submit failed: %s",
+                                      std::string(lifecycleSubmit.GetMessage()).c_str());
+                        (void)lifecyclePath->AbortRenderFrame(
+                            render::RenderFrameAbortReason::ValidationFailed);
+                        impl->rhiDevice_->AbortFrame();
+                        continue;
+                    }
                 }
 
                 auto submitResult = impl->rhiDevice_->SubmitAndPresent(*cmdList);
                 if (submitResult.IsErr()) {
                     DUCT_LOG_WARN(kLogCategory, "SubmitAndPresent failed");
+                    if (lifecyclePath != nullptr) {
+                        (void)lifecyclePath->AbortRenderFrame(
+                            render::RenderFrameAbortReason::DeviceLost);
+                    }
+                    continue;
+                }
+
+                if (lifecyclePath != nullptr) {
+                    auto presentResult = lifecyclePath->PresentRenderFrame();
+                    if (presentResult.IsErr()) {
+                        DUCT_LOG_WARN(kLogCategory, "Render lifecycle Present failed: %s",
+                                      std::string(presentResult.GetMessage()).c_str());
+                        (void)lifecyclePath->RetireRenderFrame();
+                        continue;
+                    }
+                    auto retireResult = lifecyclePath->RetireRenderFrame();
+                    if (retireResult.IsErr()) {
+                        DUCT_LOG_WARN(kLogCategory, "Render lifecycle RetireFrame failed: %s",
+                                      std::string(retireResult.GetMessage()).c_str());
+                    }
                 }
             } else {
                 // ── Clear path (Phase 0 compatibility) ────────────

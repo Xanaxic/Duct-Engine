@@ -27,8 +27,8 @@ namespace {
 
 auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
                                       app::EngineContext& engine,
-                                      std::string_view shaderDir,
-                                      std::string_view ownerName)
+                                      const rhi::FrameResourceContext& frameContext,
+                                      std::string_view shaderDir, std::string_view ownerName)
     -> Result<EditorProductUiBackendInitResult> {
     if (engine.window == nullptr || engine.rhiDevice == nullptr || engine.vfs == nullptr) {
         return Result<EditorProductUiBackendInitResult>::Err(
@@ -36,13 +36,11 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
             Prefix(ownerName, "requires window, RHI device, and VFS services"));
     }
 
-    auto frameCtxResult = engine.rhiDevice->GetFrameResourceContext();
-    if (frameCtxResult.IsErr()) {
+    if (frameContext.framesInFlight == 0) {
         return Result<EditorProductUiBackendInitResult>::Err(
-            frameCtxResult.GetError(),
-            Prefix(ownerName, "ImGui init: ") + std::string(frameCtxResult.GetMessage()));
+            ErrorCode::InvalidData,
+            Prefix(ownerName, "RF-02 migration frame context has zero framesInFlight"));
     }
-    const auto frameCtx = frameCtxResult.Unwrap();
 
     auto swapchainResult = engine.rhiDevice->GetSwapchain();
     if (swapchainResult.IsErr()) {
@@ -59,8 +57,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
             Prefix(ownerName, "dpi scale: ") + std::string(dpiScale.GetMessage()));
     }
 
-    auto fontAssets =
-        imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
+    auto fontAssets = imgui_backend::BuildDuctGraphiteFontAssets(*engine.vfs, dpiScale.Unwrap());
     if (fontAssets.IsErr()) {
         return Result<EditorProductUiBackendInitResult>::Err(fontAssets.GetError(),
                                                              std::string(fontAssets.GetMessage()));
@@ -96,7 +93,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
 
     desc.fontAssets = std::move(fontAssets).Unwrap();
     desc.colorFormat = swapchain.GetFormat();
-    desc.framesInFlight = frameCtx.framesInFlight;
+    desc.framesInFlight = frameContext.framesInFlight;
     desc.textureBudget.maxTextures = kEditorDguiMaxUiTextures;
 
     auto initResult = imgui.Initialize(desc);
@@ -145,7 +142,7 @@ auto InitializeEditorProductUiBackend(imgui_backend::ImGuiBackend& imgui,
         .effectTextureCount = effectTextures.size(),
         .texturePolicy = BuildEditorUiTexturePolicyDesc(),
         .dpiScale = dpiScale.Unwrap(),
-        .framesInFlight = frameCtx.framesInFlight,
+        .framesInFlight = frameContext.framesInFlight,
     });
 }
 
