@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <string>
 
 using namespace duct::config;
 
@@ -28,7 +29,7 @@ TEST(EngineConfig, DefaultConfig) {
     EXPECT_TRUE(config.window.highDpi == true);
     EXPECT_TRUE(config.rendering.validation == true);
     EXPECT_TRUE(config.rendering.vsync == "mailbox");
-    EXPECT_TRUE(config.rendering.mode == "clear");
+    EXPECT_TRUE(config.rendering.mode == "scene");
     EXPECT_TRUE(config.rendering.shaderDir == "shaders");
     EXPECT_TRUE(config.resources.engineResourceDir.empty());
 }
@@ -47,7 +48,7 @@ TEST(EngineConfig, LoadValidConfig) {
                        "clear_color = [0.2, 0.3, 0.4, 1.0]\n"
                        "validation = false\n"
                        "vsync = \"off\"\n"
-                       "mode = \"triangle\"\n";
+                       "mode = \"scene\"\n";
     WriteFile(path, toml);
 
     auto result = LoadEngineConfig(path.string().c_str());
@@ -61,7 +62,7 @@ TEST(EngineConfig, LoadValidConfig) {
     EXPECT_TRUE(config.window.highDpi == false);
     EXPECT_TRUE(config.rendering.validation == false);
     EXPECT_TRUE(config.rendering.vsync == "off");
-    EXPECT_TRUE(config.rendering.mode == "triangle");
+    EXPECT_TRUE(config.rendering.mode == "scene");
     EXPECT_TRUE(config.rendering.clearColor.x == 0.2F);
     EXPECT_TRUE(config.rendering.clearColor.y == 0.3F);
     EXPECT_TRUE(config.rendering.clearColor.z == 0.4F);
@@ -134,6 +135,17 @@ TEST(EngineConfig, SceneRenderModeParsing) {
     auto result = LoadEngineConfig(path.string().c_str());
     ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap().rendering.mode == "scene");
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, LegacyRenderModesReturnError) {
+    const auto path = MakeTempPath("duct_engine_config_legacy_render_mode.toml");
+    for (const std::string mode : {"clear", "triangle", "textured_quad"}) {
+        WriteFile(path, "[rendering]\nmode = \"" + mode + "\"\n");
+        auto result = LoadEngineConfig(path.string().c_str());
+        ASSERT_TRUE(result.IsErr()) << mode;
+        EXPECT_TRUE(result.GetError() == duct::ErrorCode::FileCorrupted);
+    }
     std::filesystem::remove(path);
 }
 

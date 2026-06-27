@@ -271,8 +271,11 @@ TEST(RenderCoreFrameContext, RejectsUndeclaredOrUndeclaredWriteResourceAccess) {
     FrameResourceDeclaration declaration;
     declaration.name = "SceneColor";
     declaration.handle = 1;
-    declaration.state = rhi::ResourceState::ShaderRead;
+    declaration.state = rhi::ResourceState::UniformBuffer;
     declaration.access = FrameResourceAccess::Read;
+    declaration.buffer = rhi::BufferHandle{1, 1};
+    declaration.sizeBytes = 64;
+    declaration.bufferUsage = rhi::BufferUsage::Uniform;
     ASSERT_TRUE(context.DeclareResource(declaration).IsOk());
     EXPECT_TRUE(context.AccessResource(1, FrameResourceAccess::Read).IsOk());
     EXPECT_TRUE(context.AccessResource(1, FrameResourceAccess::Write).IsErr());
@@ -323,6 +326,66 @@ TEST(RenderCoreFrameContext, ResolvesOnlyDeclaredScopedBufferViews) {
     EXPECT_TRUE(context.ResolveBuffer(11, FrameResourceAccess::Write).IsErr());
     EXPECT_TRUE(context.ResolveBuffer(12, FrameResourceAccess::Read).IsErr());
     EXPECT_TRUE(context.ResolveTexture(11, FrameResourceAccess::Read).IsErr());
+}
+
+TEST(RenderCoreFrameContext, RejectsAmbiguousOrUndefinedResourceDeclarations) {
+    FrameContext context;
+
+    FrameResourceDeclaration missingKind;
+    missingKind.name = "MissingKind";
+    missingKind.handle = 101;
+    missingKind.state = rhi::ResourceState::ShaderRead;
+    missingKind.access = FrameResourceAccess::Read;
+    EXPECT_TRUE(context.DeclareResource(missingKind).IsErr());
+
+    FrameResourceDeclaration bothKinds;
+    bothKinds.name = "BothKinds";
+    bothKinds.handle = 102;
+    bothKinds.state = rhi::ResourceState::ShaderRead;
+    bothKinds.access = FrameResourceAccess::Read;
+    bothKinds.texture = rhi::TextureHandle{1, 1};
+    bothKinds.width = 16;
+    bothKinds.height = 16;
+    bothKinds.format = rhi::Format::R8G8B8A8_UNorm;
+    bothKinds.buffer = rhi::BufferHandle{1, 1};
+    bothKinds.sizeBytes = 64;
+    bothKinds.bufferUsage = rhi::BufferUsage::Uniform;
+    EXPECT_TRUE(context.DeclareResource(bothKinds).IsErr());
+
+    FrameResourceDeclaration undefinedState = bothKinds;
+    undefinedState.name = "UndefinedState";
+    undefinedState.handle = 103;
+    undefinedState.state = rhi::ResourceState::Undefined;
+    undefinedState.buffer = {};
+    EXPECT_TRUE(context.DeclareResource(undefinedState).IsErr());
+}
+
+TEST(RenderCoreFrameContext, RejectsAccessStateMismatch) {
+    FrameContext context;
+
+    FrameResourceDeclaration readFromWriteOnlyState;
+    readFromWriteOnlyState.name = "ColorTargetAsRead";
+    readFromWriteOnlyState.handle = 201;
+    readFromWriteOnlyState.state = rhi::ResourceState::ColorAttachment;
+    readFromWriteOnlyState.access = FrameResourceAccess::Read;
+    readFromWriteOnlyState.texture = rhi::TextureHandle{2, 1};
+    readFromWriteOnlyState.width = 128;
+    readFromWriteOnlyState.height = 128;
+    readFromWriteOnlyState.format = rhi::Format::R8G8B8A8_UNorm;
+    EXPECT_TRUE(context.DeclareResource(readFromWriteOnlyState).IsErr());
+
+    FrameResourceDeclaration writeToReadOnlyState = readFromWriteOnlyState;
+    writeToReadOnlyState.name = "ShaderReadAsWrite";
+    writeToReadOnlyState.handle = 202;
+    writeToReadOnlyState.state = rhi::ResourceState::ShaderRead;
+    writeToReadOnlyState.access = FrameResourceAccess::Write;
+    EXPECT_TRUE(context.DeclareResource(writeToReadOnlyState).IsErr());
+
+    FrameResourceDeclaration validWrite = readFromWriteOnlyState;
+    validWrite.name = "ColorTarget";
+    validWrite.handle = 203;
+    validWrite.access = FrameResourceAccess::Write;
+    ASSERT_TRUE(context.DeclareResource(validWrite).IsOk());
 }
 
 TEST(RenderCoreFrameContext, RejectsInvalidBufferDeclarations) {

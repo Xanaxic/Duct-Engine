@@ -22,10 +22,9 @@ class Application;
 ///                             fails visibly.
 ///   - factory returns Ok(nullptr) -> Application::Create returns InvalidData;
 ///                             no silent fallback to a clear-only window.
-///   - factory is empty (default) -> built-in config-driven mode selection
-///             (clear/triangle/textured_quad/scene).  Unknown modes return an
-///             explicit error; they no longer silently fall back to nullptr.
-///   - "clear" remains a valid explicit built-in mode when factory is empty.
+///   - factory is empty (default) -> built-in config-driven mode selection.
+///             "scene" is the only production built-in mode; unknown modes return
+///             an explicit error.
 using RenderPathFactory = std::function<Result<std::unique_ptr<IRenderPath>>(
     EngineContext& context, const std::string& shaderDir)>;
 
@@ -49,6 +48,10 @@ struct ApplicationDesc {
 namespace game_loop {
 auto Run(Application& app) -> Result<void>;
 } // namespace game_loop
+
+namespace product_render_runtime {
+auto RenderOneFrame(Application& app) -> Result<void>;
+} // namespace product_render_runtime
 
 /// Top-level engine lifecycle manager.
 /// Owns Platform, Window, RHI Device, and drives the game loop.
@@ -78,6 +81,7 @@ class Application {
     std::unique_ptr<Impl> impl_;
 
     friend auto game_loop::Run(Application& app) -> Result<void>;
+    friend auto product_render_runtime::RenderOneFrame(Application& app) -> Result<void>;
 };
 
 } // namespace duct::app

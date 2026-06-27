@@ -137,6 +137,7 @@ duct_add_gtest(duct_test_imgui_backend_gpu
     duct_rhi
     duct_rhi_dispatch
     duct_frame_graph
+    duct_render_runtime
     duct_gpu_bridge
     duct_imgui_backend
     duct_test_shared

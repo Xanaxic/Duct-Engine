@@ -31,8 +31,7 @@ class VulkanSwapchain {
                        std::uint32_t graphicsQueueFamily, std::uint32_t presentQueueFamily,
                        std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode,
                        std::uint32_t preferredWidth, std::uint32_t preferredHeight,
-                       VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE)
-        -> Result<VulkanSwapchain>;
+                       VkSwapchainKHR oldSwapchain = VK_NULL_HANDLE) -> Result<VulkanSwapchain>;
 
     // Rebuild the swapchain (e.g. after window resize).
     // The device must be idle before this is called.
@@ -72,6 +71,8 @@ class VulkanSwapchain {
     // Per-frame resources access.
     [[nodiscard]] VulkanFrameData& GetCurrentFrame();
     [[nodiscard]] const VulkanFrameData& GetCurrentFrame() const;
+    [[nodiscard]] VulkanFrameData* GetFrame(std::uint32_t frameSlot) noexcept;
+    [[nodiscard]] const VulkanFrameData* GetFrame(std::uint32_t frameSlot) const noexcept;
     [[nodiscard]] std::uint32_t GetMaxFramesInFlight() const noexcept { return maxFramesInFlight_; }
     // Per-image render finished semaphore for the currently acquired image.
     [[nodiscard]] VkSemaphore GetCurrentRenderFinishedSemaphore() const noexcept;
@@ -85,8 +86,7 @@ class VulkanSwapchain {
                     std::vector<VkImageView> imageViews,
                     std::vector<VkSemaphore> renderFinishedSemaphores,
                     std::vector<VulkanFrameData> frames, std::uint32_t maxFramesInFlight,
-                    std::uint32_t requestedMaxFramesInFlight,
-                    PresentMode preferredPresentMode);
+                    std::uint32_t requestedMaxFramesInFlight, PresentMode preferredPresentMode);
 
     void Destroy();
 

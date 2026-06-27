@@ -71,7 +71,7 @@ project-level environment import/cook UI、bundle 集成或 GPU readback/golden 
 `resources/engine/brdf_lut.ducttexture` 由 `tools/generate_brdf_lut.py` 生成 256×256
 `R16G16_SFloat` split-sum GGX LUT，并写出 metadata sidecar 记录工具版本、参数和输出 hash。
 `resources/engine/scene_preview*.duct*` 是 checked-in preview sample 资源，由 Application
-作为 built-in assets 注册；ScenePreviewRenderPath 不再在运行时写临时 mesh/texture/material。
+作为 built-in assets 注册；MigrationScenePreview 不再在运行时写临时 mesh/texture/material。
 `AssetManifest` 是 import 输出清单，不是项目资产数据库，也不是最终 pack/bundle manifest。
 
 ## Runtime/Tooling Boundary

@@ -40,6 +40,6 @@ Remove-Item Env:DUCT_REAL_MODEL_HOLD_MS
 The test currently validates geometry and presentation only. The Helmet renders with fallback
 material data; full glTF material/texture import e2e assertions are a later phase.
 
-The default runtime config (`config/engine.toml`) uses `rendering.mode = "clear"` by design. That
-mode only validates the window/RHI clear path. Use `mode = "scene"` for the built-in preview scene,
-or the real-model test above for the DamagedHelmet visual path.
+The default runtime config (`config/engine.toml`) uses `rendering.mode = "scene"` and therefore
+requires a valid `/engine` resource root. Clear/triangle/textured-quad bring-up paths now live in
+labs/tests/backend smoke coverage, not the production Application mode table.

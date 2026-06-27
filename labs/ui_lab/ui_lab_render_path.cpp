@@ -331,7 +331,33 @@ auto UiLabRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
 auto UiLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
-    const auto backbuffer = builder.ImportBackbuffer("swapchain");
+    if (context.engine.rhiDevice == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "UiLab requires an RHI device");
+    }
+    if (!context.renderFrameResource.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "UiLab requires a render frame resource context");
+    }
+    auto swapchainResult = context.engine.rhiDevice->GetSwapchain();
+    if (swapchainResult.IsErr()) {
+        return Result<void>::Err(swapchainResult.GetError(),
+                                 "UiLab swapchain declaration failed: " +
+                                     std::string(swapchainResult.GetMessage()));
+    }
+    const auto& swapchain = swapchainResult.Unwrap().get();
+    const auto backbuffer = builder.ImportBackbuffer(
+        "swapchain", frame_graph::FrameGraphTextureDesc{
+                         .width = swapchain.GetWidth(),
+                         .height = swapchain.GetHeight(),
+                         .format = swapchain.GetFormat(),
+                         .debugName = "swapchain",
+                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
+                         .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
+                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
+                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
+                         .frameSerial = context.renderFrameResource->frameSerial,
+                         .frameSlot = context.renderFrameResource->frameSlot,
+                     });
 
     auto passResult = builder.BeginPass(
         "ui_lab_swapchain", frame_graph::PassType::Graphics,

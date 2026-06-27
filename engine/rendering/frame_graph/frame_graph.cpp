@@ -129,16 +129,6 @@ auto FrameGraphBuilder::CreateBuffer(const FrameGraphBufferDesc& desc) -> Resour
     return handle;
 }
 
-auto FrameGraphBuilder::ImportBackbuffer(const char* name) -> ResourceHandle {
-    FrameGraphTextureDesc desc;
-    desc.debugName = name;
-    desc.outputKind = FrameOutputKind::Swapchain;
-    desc.outputPolicy = FrameOutputPolicy::DirectPresent;
-    desc.lifetime = FrameResourceLifetime::ImportedCurrentFrame;
-    desc.importedOwnership = ImportedResourceOwnership::Unknown;
-    return ImportBackbuffer(name, desc);
-}
-
 auto FrameGraphBuilder::ImportBackbuffer(const char* name, const FrameGraphTextureDesc& desc)
     -> ResourceHandle {
     backbufferName_ = name ? name : "";
@@ -192,10 +182,6 @@ auto FrameGraphBuilder::ImportBuffer(const char* name, rhi::BufferHandle buffer,
     return handle;
 }
 
-auto FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state) -> Result<void> {
-    return Read(resource, state, FrameAccessStage::Unknown, FrameQueueIntent::Unknown);
-}
-
 auto FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state,
                              FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
     auto validation = ValidateAccess(resource, state, "Read", stage, queue);
@@ -212,10 +198,6 @@ auto FrameGraphBuilder::Read(ResourceHandle resource, rhi::ResourceState state,
     });
     Touch();
     return Result<void>::Ok();
-}
-
-auto FrameGraphBuilder::Write(ResourceHandle resource, rhi::ResourceState state) -> Result<void> {
-    return Write(resource, state, FrameAccessStage::Unknown, FrameQueueIntent::Unknown);
 }
 
 auto FrameGraphBuilder::Write(ResourceHandle resource, rhi::ResourceState state,

@@ -8,13 +8,13 @@
 #include "editor_viewport_camera.h"
 
 #include "engine/application/engine_context.h"
-#include "engine/application/scene_preview_render_path.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/angle.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
+#include "engine/rendering/render_runtime/migration_scene_preview.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
@@ -401,7 +401,7 @@ struct EditorHost::Impl {
         return runtimeResult;
     }
 
-    [[nodiscard]] auto SubmitSceneCameraView(app::ScenePreviewRenderPath& scenePreview)
+    [[nodiscard]] auto SubmitSceneCameraView(render_runtime::MigrationScenePreview& scenePreview)
         -> Result<void> {
         if (!lastValidCameraSize.has_value()) {
             return scenePreview.SetExternalCameraView(scene::SceneCameraView{});
@@ -415,8 +415,8 @@ struct EditorHost::Impl {
         return scenePreview.SetExternalCameraView(view.Unwrap());
     }
 
-    [[nodiscard]] auto ApplyObservedViewportSize(app::ScenePreviewRenderPath& scenePreview)
-        -> Result<void> {
+    [[nodiscard]] auto
+    ApplyObservedViewportSize(render_runtime::MigrationScenePreview& scenePreview) -> Result<void> {
         if (viewportPanel == nullptr) {
             return Result<void>::Ok();
         }

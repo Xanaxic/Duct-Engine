@@ -1,8 +1,8 @@
 #pragma once
 
 #include "engine/application/render_path.h"
-#include "engine/application/scene_preview_render_path.h"
 #include "engine/rendering/render_core/render_setup.h"
+#include "engine/rendering/render_runtime/migration_scene_preview.h"
 
 #include <memory>
 #include <string>

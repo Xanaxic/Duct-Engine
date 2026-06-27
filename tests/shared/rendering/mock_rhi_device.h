@@ -63,8 +63,8 @@ struct MockSampler {
     return 0;
 }
 
-[[nodiscard]] inline auto MockMipExtent(std::uint32_t baseExtent,
-                                        std::uint32_t mipLevel) noexcept -> std::uint32_t {
+[[nodiscard]] inline auto MockMipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
+    -> std::uint32_t {
     return (std::max)(1u, baseExtent >> mipLevel);
 }
 
@@ -101,12 +101,12 @@ struct MockSampler {
 
     std::size_t offset = 0;
     for (std::uint32_t mip = 0; mip < region.subresource.mipLevel; ++mip) {
-        offset += MockMipByteSize(desc, mip, bytesPerPixel) *
-                  static_cast<std::size_t>(desc.arrayLayers);
+        offset +=
+            MockMipByteSize(desc, mip, bytesPerPixel) * static_cast<std::size_t>(desc.arrayLayers);
     }
 
-    const std::size_t currentMipBytes = MockMipByteSize(
-        desc, region.subresource.mipLevel, bytesPerPixel);
+    const std::size_t currentMipBytes =
+        MockMipByteSize(desc, region.subresource.mipLevel, bytesPerPixel);
     const std::size_t rowStride = static_cast<std::size_t>(mipWidth) * bytesPerPixel;
     offset += currentMipBytes * static_cast<std::size_t>(region.subresource.arrayLayer);
     offset += static_cast<std::size_t>(region.offsetY) * rowStride;
@@ -114,9 +114,9 @@ struct MockSampler {
     return duct::Result<std::size_t>::Ok(offset);
 }
 
-[[nodiscard]] inline auto MockBufferTextureRequiredSize(
-    const duct::rhi::BufferTextureCopyRegion& region, std::size_t bytesPerPixel)
-    -> duct::Result<std::uint64_t> {
+[[nodiscard]] inline auto
+MockBufferTextureRequiredSize(const duct::rhi::BufferTextureCopyRegion& region,
+                              std::size_t bytesPerPixel) -> duct::Result<std::uint64_t> {
     const std::uint64_t rowLength =
         region.bufferRowLength == 0 ? region.width : region.bufferRowLength;
     std::uint64_t requiredTexels = 0;
@@ -126,8 +126,8 @@ struct MockSampler {
     requiredTexels += region.width;
     if (requiredTexels >
         (std::numeric_limits<std::uint64_t>::max)() / static_cast<std::uint64_t>(bytesPerPixel)) {
-        return duct::Result<std::uint64_t>::Err(
-            duct::ErrorCode::InvalidData, "mock: buffer texture copy byte size overflow");
+        return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
+                                                "mock: buffer texture copy byte size overflow");
     }
     return duct::Result<std::uint64_t>::Ok(requiredTexels * bytesPerPixel);
 }
@@ -211,6 +211,17 @@ class MockDevice final : public duct::rhi::RHIDevice {
 
     auto AbortFrame() noexcept -> void override { frameInProgress_ = false; }
     void WaitIdle() noexcept override {}
+    [[nodiscard]] auto WaitForFrameCompletion(duct::rhi::FrameResourceContext context)
+        -> duct::Result<void> override {
+        ++waitForFrameCompletionCount_;
+        lastWaitForFrameCompletionContext_ = context;
+        if (failNextWaitForFrameCompletion_) {
+            failNextWaitForFrameCompletion_ = false;
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "mock: wait for frame completion failure");
+        }
+        return duct::Result<void>::Ok();
+    }
     void OnFramebufferResize(std::uint32_t, std::uint32_t) override {}
 
     [[nodiscard]] auto GetSwapchain() const
@@ -385,20 +396,19 @@ class MockDevice final : public duct::rhi::RHIDevice {
                                            std::string(dstOffsetResult.GetMessage()));
         }
         const auto dstOffset = dstOffsetResult.Unwrap();
-        const auto dstRowStride =
-            static_cast<std::size_t>(MockMipExtent(texture.desc.width,
-                                                   region.subresource.mipLevel)) *
-            bytesPerPixel;
+        const auto dstRowStride = static_cast<std::size_t>(MockMipExtent(
+                                      texture.desc.width, region.subresource.mipLevel)) *
+                                  bytesPerPixel;
         const auto rowCopyBytes = static_cast<std::size_t>(region.width) * bytesPerPixel;
         const auto dstCopyBytes =
             (static_cast<std::size_t>(region.height) - 1U) * dstRowStride + rowCopyBytes;
         if (texture.storage.size() < dstOffset + dstCopyBytes) {
             texture.storage.resize(dstOffset + dstCopyBytes);
         }
-        const auto srcRowStride = static_cast<std::size_t>(
-                                      region.bufferRowLength == 0 ? region.width
+        const auto srcRowStride =
+            static_cast<std::size_t>(region.bufferRowLength == 0 ? region.width
                                                                  : region.bufferRowLength) *
-                                  bytesPerPixel;
+            bytesPerPixel;
         for (std::uint32_t row = 0; row < region.height; ++row) {
             std::memcpy(texture.storage.data() + dstOffset + row * dstRowStride,
                         srcStorage.data() + static_cast<std::size_t>(region.bufferOffset) +
@@ -508,10 +518,9 @@ class MockDevice final : public duct::rhi::RHIDevice {
                                            std::string(srcOffsetResult.GetMessage()));
         }
         const auto srcOffset = srcOffsetResult.Unwrap();
-        const auto srcRowStride =
-            static_cast<std::size_t>(MockMipExtent(texture.desc.width,
-                                                   region.subresource.mipLevel)) *
-            bytesPerPixel;
+        const auto srcRowStride = static_cast<std::size_t>(MockMipExtent(
+                                      texture.desc.width, region.subresource.mipLevel)) *
+                                  bytesPerPixel;
         const auto requiredSourceBytes =
             (static_cast<std::size_t>(region.height) - 1U) * srcRowStride + rowCopyBytes;
         if (srcOffset > texture.storage.size() ||
@@ -796,6 +805,15 @@ class MockDevice final : public duct::rhi::RHIDevice {
         return allocateBindGroupCount_;
     }
 
+    [[nodiscard]] auto GetWaitForFrameCompletionCount() const -> std::size_t {
+        return waitForFrameCompletionCount_;
+    }
+
+    [[nodiscard]] auto GetLastWaitForFrameCompletionContext() const
+        -> duct::rhi::FrameResourceContext {
+        return lastWaitForFrameCompletionContext_;
+    }
+
     [[nodiscard]] auto GetBindGroupFreed(std::uint32_t index) const -> bool {
         return index < bindGroups_.size() && bindGroups_[index].freed;
     }
@@ -841,6 +859,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     void SetFailNextCopyBufferToTexture(bool value) { failNextCopyBufferToTexture_ = value; }
     void SetFailNextReadBuffer(bool value) { failNextReadBuffer_ = value; }
     void SetFailNextCopyTextureToBuffer(bool value) { failNextCopyTextureToBuffer_ = value; }
+    void SetFailNextWaitForFrameCompletion(bool value) { failNextWaitForFrameCompletion_ = value; }
     void SetFailCreateOnCall(std::size_t index) { failCreateOnCall_ = index; }
     void SetFailWriteOnCall(std::size_t index) { failWriteOnCall_ = index; }
     void SetFailCopyOnCall(std::size_t index) { failCopyOnCall_ = index; }
@@ -874,6 +893,7 @@ class MockDevice final : public duct::rhi::RHIDevice {
     bool failNextCopyBufferToTexture_ = false;
     bool failNextReadBuffer_ = false;
     bool failNextCopyTextureToBuffer_ = false;
+    bool failNextWaitForFrameCompletion_ = false;
 
     // Depth-format capability — defaults match a typical desktop GPU (D32 preferred).
     duct::rhi::Format preferredDepthFormat_ = duct::rhi::Format::D32_SFloat;
@@ -903,6 +923,8 @@ class MockDevice final : public duct::rhi::RHIDevice {
     std::size_t copyTextureToBufferCount_ = 0;
     std::size_t updateBindGroupCount_ = 0;
     std::size_t allocateBindGroupCount_ = 0;
+    std::size_t waitForFrameCompletionCount_ = 0;
+    duct::rhi::FrameResourceContext lastWaitForFrameCompletionContext_{};
 
     // Frame-resource tracking — used by GetFrameResourceContext().
     bool frameInProgress_ = false;

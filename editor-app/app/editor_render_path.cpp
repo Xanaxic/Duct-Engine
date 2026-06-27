@@ -6,7 +6,6 @@
 #include "editor_ui_runtime_assets.h"
 
 #include "engine/application/engine_context.h"
-#include "engine/application/scene_preview_render_path.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
@@ -16,6 +15,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_core/render_setup.h"
+#include "engine/rendering/render_runtime/migration_scene_preview.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
@@ -76,8 +76,25 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     };
 }
 
+[[nodiscard]] auto ToSceneRuntimeContext(app::EngineContext& context)
+    -> render_runtime::SceneRuntimeContext {
+    return render_runtime::SceneRuntimeContext{
+        .window = context.window,
+        .rhiDevice = context.rhiDevice,
+        .gpuBridge = context.gpuBridge,
+        .vfs = context.vfs,
+        .assetRegistry = context.assetRegistry,
+        .resourceRegistry = context.resourceRegistry,
+        .world = context.world,
+        .sceneWorld = context.sceneWorld,
+        .computeWorldTransforms = context.computeWorldTransforms,
+        .cameraSystem = context.cameraSystem,
+        .jobSystem = context.jobSystem,
+    };
+}
+
 [[nodiscard]] auto BuildEditorCompositeOutputSet(app::EngineContext& engine,
-                                                 const app::ScenePreviewRenderPath* scene)
+                                                 const render_runtime::MigrationScenePreview* scene)
     -> Result<render::RenderOutputSetDesc> {
     if (engine.rhiDevice == nullptr) {
         return Result<render::RenderOutputSetDesc>::Err(
@@ -122,7 +139,7 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
 }
 
 [[nodiscard]] auto BuildEditorCompositeSetupDesc(app::EngineContext& engine,
-                                                 const app::ScenePreviewRenderPath* scene)
+                                                 const render_runtime::MigrationScenePreview* scene)
     -> Result<render::RenderSetupDesc> {
     auto outputSetResult = BuildEditorCompositeOutputSet(engine, scene);
     if (outputSetResult.IsErr()) {
@@ -202,7 +219,7 @@ class EditorHostFrameScope {
 struct EditorRenderPath::Impl {
     std::string shaderDir;
 
-    std::unique_ptr<app::ScenePreviewRenderPath> scene;
+    std::unique_ptr<render_runtime::MigrationScenePreview> scene;
     std::unique_ptr<imgui_backend::ImGuiBackend> imgui;
     render::RenderSetupDesc setupDesc;
     std::optional<render::RenderFrameLifecycle> lifecycle;
@@ -218,7 +235,7 @@ struct EditorRenderPath::Impl {
     // E3 — Viewport panel: the offscreen ViewportColor (tonemapped LDR) is
     // registered with the ImGui backend as a stable UiTextureId and drawn via
     // ImGui::Image. The panel's content size drives the offscreen render
-    // resolution through ScenePreviewRenderPath::SetViewportRenderSize.
+    // resolution through MigrationScenePreview::SetViewportRenderSize.
     rhi::SamplerHandle viewportSampler{};
     imgui_backend::UiTextureId viewportTextureId{};
     bool viewportTextureRegistered = false;
@@ -338,11 +355,13 @@ auto EditorRenderPath::Create(app::EngineContext& context, const std::string& sh
             validateResult.GetError(), std::string(validateResult.GetMessage()));
     }
 
-    app::ScenePreviewCreateOptions sceneOptions;
-    sceneOptions.output = app::SceneViewportOutput::ViewportTexture;
+    render_runtime::ScenePreviewCreateOptions sceneOptions;
+    sceneOptions.output = render_runtime::SceneViewportOutput::ViewportTexture;
     sceneOptions.bootstrapSampleScene = false;
-    sceneOptions.cameraSource = app::ScenePreviewCameraSource::ExternalSceneCameraView;
-    auto sceneResult = app::ScenePreviewRenderPath::Create(context, shaderDir, sceneOptions);
+    sceneOptions.cameraSource = render_runtime::ScenePreviewCameraSource::ExternalSceneCameraView;
+    auto runtimeContext = ToSceneRuntimeContext(context);
+    auto sceneResult =
+        render_runtime::MigrationScenePreview::Create(runtimeContext, shaderDir, sceneOptions);
     if (sceneResult.IsErr()) {
         return Result<std::unique_ptr<EditorRenderPath>>::Err(
             sceneResult.GetError(),
@@ -490,7 +509,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
     // 3. Tick the inner scene path after EditorHost submits the editor camera
     // view, so the preview path never invents a hidden default camera.
-    auto sceneResult = impl_->scene->Tick(engine);
+    auto runtimeContext = ToSceneRuntimeContext(engine);
+    auto sceneResult = impl_->scene->Tick(runtimeContext);
     if (sceneResult.IsErr()) {
         return sceneResult;
     }
@@ -534,7 +554,21 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     // Let the inner scene path add its two passes first:
     //   pass 1 — scene geometry  → SceneColor HDR
     //   pass 2 — tonemap         → ViewportColor LDR (finalState ShaderRead)
-    auto sceneResult = impl_->scene->BuildFrameGraph(context);
+    auto runtimeContext = ToSceneRuntimeContext(context.engine);
+    std::optional<rhi::FrameResourceContext> sceneFrameResource;
+    if (context.renderFrameResource.has_value()) {
+        sceneFrameResource = rhi::FrameResourceContext{
+            .frameSlot = context.renderFrameResource->frameSlot,
+            .framesInFlight = context.renderFrameResource->framesInFlight,
+            .frameSerial = context.renderFrameResource->frameSerial,
+        };
+    }
+    render_runtime::SceneFrameGraphContext sceneContext{
+        .runtime = runtimeContext,
+        .frameGraph = context.frameGraph,
+        .frameResource = sceneFrameResource,
+    };
+    auto sceneResult = impl_->scene->BuildFrameGraph(sceneContext);
     if (sceneResult.IsErr()) {
         return sceneResult;
     }
@@ -627,10 +661,9 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
         return passResult;
     }
 
-    auto viewportRead =
-        builder.Read(viewportColorResource, rhi::ResourceState::ShaderRead,
-                     frame_graph::FrameAccessStage::FragmentShader,
-                     frame_graph::FrameQueueIntent::Graphics);
+    auto viewportRead = builder.Read(viewportColorResource, rhi::ResourceState::ShaderRead,
+                                     frame_graph::FrameAccessStage::FragmentShader,
+                                     frame_graph::FrameQueueIntent::Graphics);
     if (viewportRead.IsErr()) {
         return viewportRead;
     }
@@ -639,7 +672,8 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
 
 void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uint32_t width,
                                             std::uint32_t height) {
-    impl_->scene->OnFramebufferResized(engine, width, height);
+    auto runtimeContext = ToSceneRuntimeContext(engine);
+    impl_->scene->OnFramebufferResized(runtimeContext, width, height);
     // ImGui display size is updated automatically inside BeginFrame() via window
     // metrics queried from the platform::Window, so nothing else is needed here.
 }
@@ -657,7 +691,8 @@ void EditorRenderPath::Shutdown(app::EngineContext& engine) {
         impl_->viewportSampler.Reset();
     }
     if (impl_->scene) {
-        impl_->scene->Shutdown(engine);
+        auto runtimeContext = ToSceneRuntimeContext(engine);
+        impl_->scene->Shutdown(runtimeContext);
     }
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();

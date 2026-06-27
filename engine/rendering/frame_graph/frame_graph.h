@@ -43,7 +43,6 @@ class FrameGraphBuilder {
     auto CreateBuffer(const FrameGraphBufferDesc& desc) -> ResourceHandle;
 
     // Import the swapchain backbuffer as an external resource.
-    auto ImportBackbuffer(const char* name) -> ResourceHandle;
     auto ImportBackbuffer(const char* name, const FrameGraphTextureDesc& desc) -> ResourceHandle;
 
     // Import an externally owned texture so the compile plan can see persistent RHI resources.
@@ -53,12 +52,10 @@ class FrameGraphBuilder {
         -> ResourceHandle;
 
     // Declare that a pass reads from a resource in the given state.
-    [[nodiscard]] auto Read(ResourceHandle resource, rhi::ResourceState state) -> Result<void>;
     [[nodiscard]] auto Read(ResourceHandle resource, rhi::ResourceState state,
                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
 
     // Declare that a pass writes to a resource in the given state.
-    [[nodiscard]] auto Write(ResourceHandle resource, rhi::ResourceState state) -> Result<void>;
     [[nodiscard]] auto Write(ResourceHandle resource, rhi::ResourceState state,
                              FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
 

@@ -41,6 +41,7 @@ target_compile_features(duct_editor_app PUBLIC cxx_std_20)
 # duct_application.  All other editor libs (panels, widgets, etc.) must NOT.
 target_link_libraries(duct_editor_app
     PUBLIC  duct_application
+            duct_render_runtime
             duct_editor_panels
     PRIVATE duct_core
             duct_editor_framework

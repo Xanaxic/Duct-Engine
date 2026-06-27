@@ -2,7 +2,7 @@
 
 // EditorRenderPath — editor's IRenderPath implementation.
 //
-// Composes ScenePreviewRenderPath (ViewportTexture mode) with ImGuiBackend.
+// Composes MigrationScenePreview (ViewportTexture mode) with ImGuiBackend.
 // The scene path builds two frame-graph passes (scene → SceneColor HDR,
 // tonemap → ViewportColor LDR ShaderRead). EditorRenderPath then adds a
 // single swapchain pass that clears the backbuffer and records the ImGui
@@ -22,7 +22,7 @@ namespace duct::editor {
 class EditorRenderPath final : public duct::app::IRenderPath,
                                public duct::app::IRenderFrameLifecyclePath {
   public:
-    /// Factory. Validates the context, creates the inner ScenePreviewRenderPath
+    /// Factory. Validates the context, creates the inner MigrationScenePreview
     /// in ViewportTexture mode, and allocates the ImGuiBackend (not yet
     /// initialised). Returns Err on any failure.
     [[nodiscard]] static auto Create(duct::app::EngineContext& context,

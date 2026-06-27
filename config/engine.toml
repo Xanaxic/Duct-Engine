@@ -13,10 +13,9 @@ resizable = true
 high_dpi = true
 
 [rendering]
-# Default is clear-only so startup validates the window/RHI path without requiring /engine resources.
-# Use mode = "scene" for the built-in preview scene with the Poly Haven skybox/IBL environment;
-# use duct_test_gpu_real_model_e2e for the DamagedHelmet real-content visual test.
-mode = "clear" # clear | triangle | textured_quad | scene
+# Product builds expose the scene render path as the only built-in application mode.
+# Backend smoke paths live in labs/tests, not in the production Application mode table.
+mode = "scene"
 shader_dir = "shaders"
 clear_color = [0.05, 0.08, 0.12, 1.0]
 validation = true
@@ -26,5 +25,5 @@ vsync = "mailbox"
 tick_rate = 60 # fixed simulation steps per second (1..1000)
 
 [resources]
-# Required by scene/editor paths. Clear, triangle, and textured_quad do not mount /engine.
+# Required by the scene/editor product paths.
 engine_resource_dir = "../resources/engine"

@@ -4,8 +4,6 @@
 #include "engine/application/internal/application_internal.h"
 #include "engine_resources.h"
 #include "game_loop.h"
-#include "textured_quad_render_path.h"
-#include "triangle_render_path.h"
 
 #include "engine/core/config/engine_config.h"
 #include "engine/core/config/project_config.h"
@@ -234,9 +232,6 @@ auto ResolveEngineResourceRoot(const ApplicationDesc& desc, const config::Engine
 }
 
 auto BuiltInRenderPathRequiresEngineResources(std::string_view mode) -> Result<bool> {
-    if (mode == "clear" || mode == "triangle" || mode == "textured_quad") {
-        return Result<bool>::Ok(false);
-    }
     if (mode == "scene") {
         return Result<bool>::Ok(true);
     }
@@ -259,26 +254,6 @@ auto BuiltInRenderPathRequiresEngineResources(std::string_view mode) -> Result<b
 
 auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::string& shaderDir)
     -> Result<std::unique_ptr<IRenderPath>> {
-    if (mode == "clear") {
-        // Explicit clear-only mode: returns nullptr so the game loop uses ClearAndPresent.
-        return Result<std::unique_ptr<IRenderPath>>::Ok(nullptr);
-    }
-    if (mode == "triangle") {
-        auto result = TriangleRenderPath::Create(context, shaderDir);
-        if (result.IsErr()) {
-            return Result<std::unique_ptr<IRenderPath>>::Err(result.GetError(),
-                                                             std::string(result.GetMessage()));
-        }
-        return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
-    }
-    if (mode == "textured_quad") {
-        auto result = TexturedQuadRenderPath::Create(context, shaderDir);
-        if (result.IsErr()) {
-            return Result<std::unique_ptr<IRenderPath>>::Err(result.GetError(),
-                                                             std::string(result.GetMessage()));
-        }
-        return Result<std::unique_ptr<IRenderPath>>::Ok(std::move(result).Unwrap());
-    }
     if (mode == "scene") {
         auto result = AppSceneRenderPathAdapter::Create(context, shaderDir);
         if (result.IsErr()) {
@@ -290,8 +265,7 @@ auto CreateRenderPath(std::string_view mode, EngineContext& context, const std::
     // Unknown mode is an explicit error — no silent clear-only fallback.
     return Result<std::unique_ptr<IRenderPath>>::Err(
         ErrorCode::InvalidData,
-        "Unknown render path mode '" + std::string(mode) +
-            "'. Valid built-in modes: clear, triangle, textured_quad, scene.");
+        "Unknown render path mode '" + std::string(mode) + "'. Valid built-in modes: scene.");
 }
 
 auto ResolveRenderPath(const RenderPathFactory& factory, std::string_view builtinMode,

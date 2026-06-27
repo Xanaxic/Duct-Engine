@@ -1,7 +1,8 @@
-#include "scene_preview_render_path.h"
+#include "migration_scene_preview.h"
 
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
+#include "engine/core/error/error_code.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/constants.h"
@@ -70,9 +71,9 @@
 #include <utility>
 #include <vector>
 
-namespace duct::app {
+namespace duct::render_runtime {
 
-static constexpr log::Category kLogCategory{"ScenePreviewRenderPath"};
+static constexpr log::Category kLogCategory{"MigrationScenePreview"};
 static constexpr rhi::Format kSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
 static constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_UNorm;
 
@@ -118,7 +119,7 @@ static auto ReadShaderBytes(const std::string& shaderDir, const char* subdir, co
     return ReadFile(shaderDir + "/" + subdir + "/" + filename);
 }
 
-struct ScenePreviewRenderPath::Impl {
+struct MigrationScenePreview::Impl {
     rhi::RHIDevice* device = nullptr;
     gpu::GPUResourceBridge* bridge = nullptr;
     ecs::World* world = nullptr;
@@ -405,7 +406,7 @@ void DestroyPreviewSceneEntities(auto& impl) noexcept {
     impl.previewBootstrapped = false;
 }
 
-auto RegisterPreviewScene(ScenePreviewRenderPath::Impl& impl) -> Result<void> {
+auto RegisterPreviewScene(MigrationScenePreview::Impl& impl) -> Result<void> {
     if (impl.previewBootstrapped) {
         return Result<void>::Ok();
     }
@@ -643,41 +644,48 @@ auto BindTonemapInput(auto& impl) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ValidateScenePreviewContext(const EngineContext& context,
+auto ValidateScenePreviewContext(const SceneRuntimeContext& context,
                                  ScenePreviewCameraSource cameraSource) -> Result<void> {
     if (!context.window) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing Window");
+        return Result<void>::Err(ErrorCode::InvalidData, "SceneRuntimeContext is missing Window");
     }
-    auto renderDeviceResult = ValidateRenderDeviceContext(context);
-    if (renderDeviceResult.IsErr()) {
-        return renderDeviceResult;
+    if (context.rhiDevice == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SceneRuntimeContext is missing RHIDevice");
+    }
+    if (context.gpuBridge == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SceneRuntimeContext is missing GPU bridge");
     }
     if (!context.vfs || !context.assetRegistry || !context.resourceRegistry) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "EngineContext is missing resource services");
+                                 "SceneRuntimeContext is missing resource services");
     }
     if (!context.world || !context.sceneWorld || !context.computeWorldTransforms) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing scene services");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SceneRuntimeContext is missing scene services");
     }
     if (cameraSource == ScenePreviewCameraSource::EcsWorldCamera && !context.cameraSystem) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing CameraSystem");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SceneRuntimeContext is missing CameraSystem");
     }
     if (!context.jobSystem) {
-        return Result<void>::Err(ErrorCode::InvalidData, "EngineContext is missing JobSystem");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SceneRuntimeContext is missing JobSystem");
     }
     return Result<void>::Ok();
 }
 
-auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& shaderDir,
-                                    ScenePreviewCreateOptions options)
-    -> Result<std::unique_ptr<ScenePreviewRenderPath>> {
+auto MigrationScenePreview::Create(SceneRuntimeContext& context, const std::string& shaderDir,
+                                   ScenePreviewCreateOptions options)
+    -> Result<std::unique_ptr<MigrationScenePreview>> {
     auto contextResult = ValidateScenePreviewContext(context, options.cameraSource);
     if (contextResult.IsErr()) {
-        return Result<std::unique_ptr<ScenePreviewRenderPath>>::Err(
+        return Result<std::unique_ptr<MigrationScenePreview>>::Err(
             contextResult.GetError(), std::string(contextResult.GetMessage()));
     }
 
-    auto path = std::make_unique<ScenePreviewRenderPath>();
+    auto path = std::make_unique<MigrationScenePreview>();
     auto impl = std::make_unique<Impl>();
     impl->device = context.rhiDevice;
     impl->bridge = context.gpuBridge;
@@ -693,10 +701,10 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
 
     auto fail = [&path,
                  &impl](ErrorCode error,
-                        std::string message) -> Result<std::unique_ptr<ScenePreviewRenderPath>> {
+                        std::string message) -> Result<std::unique_ptr<MigrationScenePreview>> {
         path->impl_ = std::move(impl);
         path->DestroyImpl();
-        return Result<std::unique_ptr<ScenePreviewRenderPath>>::Err(error, std::move(message));
+        return Result<std::unique_ptr<MigrationScenePreview>>::Err(error, std::move(message));
     };
 
     auto& device = *impl->device;
@@ -705,7 +713,7 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
     impl->sceneDepthFormat = device.GetPreferredDepthFormat();
     if (impl->sceneDepthFormat == rhi::Format::Undefined) {
         return fail(ErrorCode::InvalidData,
-                    "ScenePreviewRenderPath requires a depth attachment format, but the device "
+                    "MigrationScenePreview requires a depth attachment format, but the device "
                     "supports none of the preferred depth formats");
     }
 
@@ -1013,16 +1021,16 @@ auto ScenePreviewRenderPath::Create(EngineContext& context, const std::string& s
                impl->fbWidth, impl->fbHeight);
 
     path->impl_ = std::move(impl);
-    return Result<std::unique_ptr<ScenePreviewRenderPath>>::Ok(std::move(path));
+    return Result<std::unique_ptr<MigrationScenePreview>>::Ok(std::move(path));
 }
 
-ScenePreviewRenderPath::ScenePreviewRenderPath() noexcept = default;
+MigrationScenePreview::MigrationScenePreview() noexcept = default;
 
-ScenePreviewRenderPath::~ScenePreviewRenderPath() {
+MigrationScenePreview::~MigrationScenePreview() {
     DestroyImpl();
 }
 
-void ScenePreviewRenderPath::DestroyImpl() noexcept {
+void MigrationScenePreview::DestroyImpl() noexcept {
     if (!impl_ || !impl_->device) {
         return;
     }
@@ -1103,11 +1111,11 @@ void ScenePreviewRenderPath::DestroyImpl() noexcept {
     log::Write(log::Level::Info, kLogCategory, "Scene preview render path destroyed");
 }
 
-auto ScenePreviewRenderPath::Name() const noexcept -> std::string_view {
+auto MigrationScenePreview::Name() const noexcept -> std::string_view {
     return "scene";
 }
 
-auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
+auto MigrationScenePreview::Tick(SceneRuntimeContext& engine) -> Result<void> {
     auto contextResult = ValidateScenePreviewContext(engine, impl_->cameraSource);
     if (contextResult.IsErr()) {
         return contextResult;
@@ -1233,13 +1241,12 @@ auto ScenePreviewRenderPath::Tick(EngineContext& engine) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
+auto MigrationScenePreview::BuildFrameGraph(SceneFrameGraphContext& context) -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
     const auto frameSerial =
-        context.renderFrameResource.has_value() ? context.renderFrameResource->frameSerial : 0U;
-    const auto frameSlot = context.renderFrameResource.has_value()
-                               ? context.renderFrameResource->frameSlot
-                               : frame_graph::kInvalidFrameSlot;
+        context.frameResource.has_value() ? context.frameResource->frameSerial : 0U;
+    const auto frameSlot = context.frameResource.has_value() ? context.frameResource->frameSlot
+                                                             : frame_graph::kInvalidFrameSlot;
     impl_->sceneColorResource = builder.ImportTexture(
         "SceneColor", impl_->sceneColor,
         frame_graph::FrameGraphTextureDesc{
@@ -1466,38 +1473,38 @@ auto ScenePreviewRenderPath::BuildFrameGraph(RenderPathFrameContext& context) ->
     return Result<void>::Ok();
 }
 
-void ScenePreviewRenderPath::OnFramebufferResized(EngineContext&, std::uint32_t width,
-                                                  std::uint32_t height) {
+void MigrationScenePreview::OnFramebufferResized(SceneRuntimeContext&, std::uint32_t width,
+                                                 std::uint32_t height) {
     impl_->fbWidth = width;
     impl_->fbHeight = height;
 }
 
-void ScenePreviewRenderPath::Shutdown(EngineContext&) {
+void MigrationScenePreview::Shutdown(SceneRuntimeContext&) {
     DestroyImpl();
 }
 
-auto ScenePreviewRenderPath::GetViewportColor() const noexcept -> rhi::TextureHandle {
+auto MigrationScenePreview::GetViewportColor() const noexcept -> rhi::TextureHandle {
     return impl_ ? impl_->viewportColor : rhi::TextureHandle{};
 }
 
-auto ScenePreviewRenderPath::GetViewportColorWidth() const noexcept -> std::uint32_t {
+auto MigrationScenePreview::GetViewportColorWidth() const noexcept -> std::uint32_t {
     return impl_ ? impl_->viewportColorWidth : 0;
 }
 
-auto ScenePreviewRenderPath::GetViewportColorHeight() const noexcept -> std::uint32_t {
+auto MigrationScenePreview::GetViewportColorHeight() const noexcept -> std::uint32_t {
     return impl_ ? impl_->viewportColorHeight : 0;
 }
 
-auto ScenePreviewRenderPath::GetViewportColorFormat() const noexcept -> rhi::Format {
+auto MigrationScenePreview::GetViewportColorFormat() const noexcept -> rhi::Format {
     return kViewportColorFormat;
 }
 
-auto ScenePreviewRenderPath::GetViewportColorFrameGraphResource() const noexcept
+auto MigrationScenePreview::GetViewportColorFrameGraphResource() const noexcept
     -> frame_graph::ResourceHandle {
     return impl_ ? impl_->viewportColorResource : frame_graph::kInvalidResourceHandle;
 }
 
-auto ScenePreviewRenderPath::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
+auto MigrationScenePreview::SetViewportRenderSize(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     if (width == 0 || height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -1509,7 +1516,7 @@ auto ScenePreviewRenderPath::SetViewportRenderSize(std::uint32_t width, std::uin
     return Result<void>::Ok();
 }
 
-auto ScenePreviewRenderPath::SetExternalCameraView(const scene::SceneCameraView& view)
+auto MigrationScenePreview::SetExternalCameraView(const scene::SceneCameraView& view)
     -> Result<void> {
     if (!impl_) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -1524,10 +1531,10 @@ auto ScenePreviewRenderPath::SetExternalCameraView(const scene::SceneCameraView&
     return Result<void>::Ok();
 }
 
-void ScenePreviewRenderPath::ClearViewportRenderSize() noexcept {
+void MigrationScenePreview::ClearViewportRenderSize() noexcept {
     impl_->hasRequestedSize = false;
     impl_->requestedWidth = 0;
     impl_->requestedHeight = 0;
 }
 
-} // namespace duct::app
+} // namespace duct::render_runtime

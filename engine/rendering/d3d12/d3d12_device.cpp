@@ -134,6 +134,7 @@ struct D3D12Device::Impl {
         commandList_.Reset();
         commandAllocators_.clear();
         frameFences_.Clear();
+        submittedFrameSerials_.clear();
         renderTargets_.clear();
         rtvHeap_.Reset();
         swapchain_.Reset();
@@ -203,7 +204,14 @@ struct D3D12Device::Impl {
         if (waitResult.IsErr()) {
             return waitResult;
         }
-        return frameFences_.MarkRetired(frameSlot);
+        auto markResult = frameFences_.MarkRetired(frameSlot);
+        if (markResult.IsErr()) {
+            return markResult;
+        }
+        if (frameSlot < submittedFrameSerials_.size()) {
+            submittedFrameSerials_[frameSlot] = 0;
+        }
+        return Result<void>::Ok();
     }
 
     [[nodiscard]] auto WaitForGpu() -> Result<void> {
@@ -223,6 +231,7 @@ struct D3D12Device::Impl {
             return waitResult;
         }
         frameFences_.Clear();
+        std::fill(submittedFrameSerials_.begin(), submittedFrameSerials_.end(), 0);
         return Result<void>::Ok();
     }
 
@@ -393,6 +402,7 @@ struct D3D12Device::Impl {
     std::uint32_t currentFrameSlot_ = 0;
     std::uint32_t currentImageIndex_ = 0;
     std::uint64_t frameSerial_ = 0;
+    std::vector<std::uint64_t> submittedFrameSerials_;
     UINT rtvDescriptorSize_ = 0;
 
     bool enableDebugLabels_ = true;
@@ -471,6 +481,7 @@ auto D3D12Device::Create(const RHIConfig& config, const AdapterInfo& adapter,
     impl->framesInFlight_ = frameSlotCountResult.Unwrap();
     impl->bufferCount_ = ResolveSwapchainBufferCount(impl->framesInFlight_);
     impl->frameFences_.Reset(impl->framesInFlight_);
+    impl->submittedFrameSerials_.assign(impl->framesInFlight_, 0);
     impl->presentMode_ = ResolvePresentMode(config.preferredPresentMode);
     impl->enableDebugLabels_ = config.enableDebugLabels;
     impl->featureProfile_ = MakeD3D12ClearPresentFeatureProfile();
@@ -656,22 +667,22 @@ auto D3D12Device::ClearAndPresent(const ClearColor& color) -> Result<void> {
         impl_->commandAllocators_[impl_->currentFrameSlot_].Get();
     HRESULT result = commandAllocator->Reset();
     if (FAILED(result)) {
-        const ErrorCode error = ClassifyD3D12Failure(impl_->deviceLostTracker_,
-                                                     "ID3D12CommandAllocator::Reset", result,
-                                                     impl_->device_.Get());
+        const ErrorCode error =
+            ClassifyD3D12Failure(impl_->deviceLostTracker_, "ID3D12CommandAllocator::Reset", result,
+                                 impl_->device_.Get());
         impl_->frameInProgress_ = false;
-        return Result<void>::Err(error, D3D12HResultMessage("ID3D12CommandAllocator::Reset",
-                                                            result));
+        return Result<void>::Err(error,
+                                 D3D12HResultMessage("ID3D12CommandAllocator::Reset", result));
     }
 
     result = impl_->commandList_->Reset(commandAllocator, nullptr);
     if (FAILED(result)) {
-        const ErrorCode error = ClassifyD3D12Failure(impl_->deviceLostTracker_,
-                                                     "ID3D12GraphicsCommandList::Reset", result,
-                                                     impl_->device_.Get());
+        const ErrorCode error =
+            ClassifyD3D12Failure(impl_->deviceLostTracker_, "ID3D12GraphicsCommandList::Reset",
+                                 result, impl_->device_.Get());
         impl_->frameInProgress_ = false;
-        return Result<void>::Err(error, D3D12HResultMessage("ID3D12GraphicsCommandList::Reset",
-                                                            result));
+        return Result<void>::Err(error,
+                                 D3D12HResultMessage("ID3D12GraphicsCommandList::Reset", result));
     }
 
     ID3D12Resource* backBuffer = impl_->renderTargets_[impl_->currentImageIndex_].Get();
@@ -695,8 +706,7 @@ auto D3D12Device::ClearAndPresent(const ClearColor& color) -> Result<void> {
     result = impl_->commandList_->Close();
     if (FAILED(result)) {
         auto closeFailure = HandleD3D12CommandListCloseFailure(
-            impl_->deviceLostTracker_, result, impl_->device_.Get(),
-            [this, commandAllocator]() {
+            impl_->deviceLostTracker_, result, impl_->device_.Get(), [this, commandAllocator]() {
                 return impl_->RecreateClosedCommandList(*commandAllocator);
             });
         impl_->frameInProgress_ = false;
@@ -723,6 +733,9 @@ auto D3D12Device::ClearAndPresent(const ClearColor& color) -> Result<void> {
             return waitResult;
         }
         return markResult;
+    }
+    if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
+        impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = impl_->frameSerial_;
     }
 
     const UINT syncInterval = impl_->presentMode_ == PresentMode::Immediate ? 0u : 1u;
@@ -764,6 +777,56 @@ void D3D12Device::OnFramebufferResize(std::uint32_t width, std::uint32_t height)
     impl_->framebufferResized_ = true;
     impl_->pendingWidth_ = width;
     impl_->pendingHeight_ = height;
+}
+
+auto D3D12Device::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
+    if (!impl_) {
+        return Result<void>::Err(ErrorCode::Unknown, "D3D12 device not initialized");
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("WaitForFrameCompletion"));
+    }
+    if (context.framesInFlight != impl_->framesInFlight_) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "WaitForFrameCompletion: frame-resource context framesInFlight does not match device");
+    }
+    if (context.frameSlot >= impl_->framesInFlight_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "WaitForFrameCompletion: frame slot is out of range");
+    }
+    if (context.frameSerial == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "WaitForFrameCompletion: frame serial must be non-zero");
+    }
+    if (context.frameSlot >= impl_->submittedFrameSerials_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "WaitForFrameCompletion: frame slot is not tracked");
+    }
+
+    const auto submittedSerial = impl_->submittedFrameSerials_[context.frameSlot];
+    if (submittedSerial == 0 || submittedSerial > context.frameSerial) {
+        return Result<void>::Ok();
+    }
+    if (submittedSerial < context.frameSerial) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "WaitForFrameCompletion: requested frame serial was never submitted for this slot");
+    }
+
+    const UINT64 pendingFence = impl_->frameFences_.PendingFenceValue(context.frameSlot);
+    auto waitResult = impl_->WaitForFenceValue(
+        pendingFence, "ID3D12Fence::SetEventOnCompletion(frame completion)");
+    if (waitResult.IsErr()) {
+        return waitResult;
+    }
+    auto markResult = impl_->frameFences_.MarkRetired(context.frameSlot);
+    if (markResult.IsErr()) {
+        return markResult;
+    }
+    impl_->submittedFrameSerials_[context.frameSlot] = 0;
+    return Result<void>::Ok();
 }
 
 auto D3D12Device::GetSwapchain() const -> Result<std::reference_wrapper<const RHISwapchain>> {

@@ -148,12 +148,10 @@ auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
                 }
                 std::string mode = parse::ToLowerAscii(std::move(parsed).Unwrap());
                 // Keep this whitelist aligned with application render-path factory modes.
-                if (mode != "clear" && mode != "triangle" && mode != "textured_quad" &&
-                    mode != "scene") {
-                    return Result<EngineConfig>::Err(
-                        ErrorCode::FileCorrupted,
-                        "Invalid rendering mode: " + mode +
-                            " (expected 'clear', 'triangle', 'textured_quad', or 'scene')");
+                if (mode != "scene") {
+                    return Result<EngineConfig>::Err(ErrorCode::FileCorrupted,
+                                                     "Invalid rendering mode: " + mode +
+                                                         " (expected 'scene')");
                 }
                 config.rendering.mode = std::move(mode);
             } else if (key == "shader_dir") {

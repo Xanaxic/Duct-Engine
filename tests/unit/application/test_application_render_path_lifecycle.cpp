@@ -51,14 +51,41 @@ constexpr OwnerThreadToken kOwner{1};
     return outputSet;
 }
 
+class TestRetirementWaiter final : public duct::render::IFrameRetirementWaiter {
+  public:
+    auto WaitForFrameRetirement(RenderFrameSerial serial) -> Result<void> override {
+        ++waitCount_;
+        lastWaitedSerial_ = serial;
+        if (!completedSerial_.has_value() || completedSerial_->value != serial.value) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "test GPU frame has not completed yet");
+        }
+        completedSerial_.reset();
+        return Result<void>::Ok();
+    }
+
+    void CompleteGpuFrame(RenderFrameSerial serial) { completedSerial_ = serial; }
+
+    [[nodiscard]] auto WaitCount() const noexcept -> std::uint32_t { return waitCount_; }
+    [[nodiscard]] auto LastWaitedSerial() const noexcept -> RenderFrameSerial {
+        return lastWaitedSerial_;
+    }
+
+  private:
+    std::optional<RenderFrameSerial> completedSerial_;
+    RenderFrameSerial lastWaitedSerial_{};
+    std::uint32_t waitCount_ = 0;
+};
+
 class TestLifecyclePath final : public IRenderFrameLifecyclePath {
   public:
     TestLifecyclePath() {
         auto created = RenderFrameLifecycle::Create(RenderFrameLifecycleDesc{
             .framesInFlight = FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
-            .backPressurePolicy = FrameBackPressurePolicy::RejectWhenUnsafe,
+            .backPressurePolicy = FrameBackPressurePolicy::WaitForRetirement,
             .ownerThreadPolicy = OwnerThreadAccessPolicy::SingleOwnerThread,
             .ownerToken = kOwner,
+            .retirementWaiter = &retirementWaiter_,
         });
         lifecycle_ = std::move(created).Unwrap();
     }
@@ -88,6 +115,16 @@ class TestLifecyclePath final : public IRenderFrameLifecyclePath {
         if (context.framesInFlight == 0) {
             return Result<void>::Err(ErrorCode::InvalidData, "invalid frames in flight");
         }
+        if (context.frameSerial != activeSerial_.value) {
+            return Result<void>::Err(ErrorCode::InvalidData, "RHI serial mismatch");
+        }
+        auto slot = activeToken_->GetFrameSlot();
+        if (slot.IsErr()) {
+            return Result<void>::Err(slot.GetError(), std::string(slot.GetMessage()));
+        }
+        if (context.frameSlot != slot.Unwrap().value) {
+            return Result<void>::Err(ErrorCode::InvalidData, "RHI slot mismatch");
+        }
         activeFrameResource_ = context;
         return Result<void>::Ok();
     }
@@ -103,9 +140,11 @@ class TestLifecyclePath final : public IRenderFrameLifecyclePath {
     auto AbortRenderFrame(RenderFrameAbortReason reason) -> Result<void> override {
         auto aborted = lifecycle_->Abort(*activeToken_, reason);
         activeToken_.reset();
+        const bool hadRhiFrame = activeFrameResource_.has_value();
         activeFrameResource_.reset();
         auto retired = lifecycle_->RetireFrame(activeSerial_);
-        auto fence = lifecycle_->MarkGpuFenceRetired(activeSerial_);
+        auto fence =
+            hadRhiFrame ? Result<void>::Ok() : lifecycle_->MarkGpuFenceRetired(activeSerial_);
         if (aborted.IsErr()) {
             return aborted;
         }
@@ -120,14 +159,16 @@ class TestLifecyclePath final : public IRenderFrameLifecyclePath {
     auto PresentRenderFrame() -> Result<void> override { return lifecycle_->Present(); }
 
     auto RetireRenderFrame() -> Result<void> override {
+        if (!activeFrameResource_.has_value()) {
+            return Result<void>::Err(ErrorCode::InvalidData, "missing RHI frame resource");
+        }
         auto retired = lifecycle_->RetireFrame(activeSerial_);
-        auto fence = lifecycle_->MarkGpuFenceRetired(activeSerial_);
         activeToken_.reset();
         activeFrameResource_.reset();
         if (retired.IsErr()) {
             return retired;
         }
-        return fence;
+        return Result<void>::Ok();
     }
 
     auto CurrentRenderFrameSlot() const -> Result<std::uint32_t> override {
@@ -141,7 +182,14 @@ class TestLifecyclePath final : public IRenderFrameLifecyclePath {
         return Result<std::uint32_t>::Ok(activeFrameResource_->frameSlot);
     }
 
+    void CompleteGpuFrame(RenderFrameSerial serial) { retirementWaiter_.CompleteGpuFrame(serial); }
+
+    [[nodiscard]] auto WaitCount() const noexcept -> std::uint32_t {
+        return retirementWaiter_.WaitCount();
+    }
+
   private:
+    TestRetirementWaiter retirementWaiter_;
     std::optional<RenderFrameLifecycle> lifecycle_;
     std::optional<FrameToken> activeToken_;
     std::optional<RenderFrameResourceContext> activeFrameResource_;
@@ -157,29 +205,47 @@ TEST(ApplicationRenderPathLifecycle, SceneProductSetupFailsWithoutRhiInsteadOfFa
     EXPECT_EQ(result.GetError(), ErrorCode::InvalidData);
 }
 
-TEST(ApplicationRenderPathLifecycle, AbortAfterGraphBuildFailureRetiresTokenAndSlot) {
+TEST(ApplicationRenderPathLifecycle, AbortBeforeRhiFrameBindingRetiresTokenAndSlotImmediately) {
+    TestLifecyclePath path;
+    EngineContext context{};
+
+    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
+    ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+
+    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk())
+        << "CPU-only abort has no submitted GPU frame and may retire immediately";
+    ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
+}
+
+TEST(ApplicationRenderPathLifecycle, AbortAfterRhiFrameBindingWaitsForGpuCompletion) {
     TestLifecyclePath path;
     EngineContext context{};
 
     ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
     ASSERT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
-                    .frameSlot = 0,
-                    .framesInFlight = 2,
-                    .frameSerial = 1,
-                }).IsOk());
+                                                  .frameSlot = 0,
+                                                  .framesInFlight = 2,
+                                                  .frameSerial = 1,
+                                              })
+                    .IsOk());
     ASSERT_TRUE(path.AcquireFrameOutputs(context).IsOk());
     ASSERT_TRUE(path.BeginFrameGraphBuild(context).IsOk());
     ASSERT_TRUE(path.CurrentRenderFrameSlot().IsOk());
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
     EXPECT_TRUE(path.CurrentRenderFrameSlot().IsErr());
 
+    ASSERT_TRUE(path.BeginRenderFrame(context).IsErr())
+        << "A bound RHI frame must not release lifecycle backpressure before GPU completion";
+    path.CompleteGpuFrame(RenderFrameSerial{1});
     ASSERT_TRUE(path.BeginRenderFrame(context).IsOk())
-        << "Abort must retire the migration lifecycle frame slot before the next frame";
+        << "GPU completion waiter is the only path that retires a bound RHI frame";
+    EXPECT_EQ(path.WaitCount(), 2U);
     ASSERT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
-                    .frameSlot = 1,
-                    .framesInFlight = 2,
-                    .frameSerial = 2,
-                }).IsOk());
+                                                  .frameSlot = 1,
+                                                  .framesInFlight = 2,
+                                                  .frameSerial = 2,
+                                              })
+                    .IsOk());
     ASSERT_TRUE(path.AcquireFrameOutputs(context).IsOk());
     ASSERT_TRUE(path.BeginFrameGraphBuild(context).IsOk());
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
@@ -192,13 +258,34 @@ TEST(ApplicationRenderPathLifecycle, FrameSlotComesFromBoundRhiFrameContext) {
     ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
     EXPECT_TRUE(path.CurrentRenderFrameSlot().IsErr());
     ASSERT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
-                    .frameSlot = 7,
-                    .framesInFlight = 3,
-                    .frameSerial = 99,
-                }).IsOk());
+                                                  .frameSlot = 0,
+                                                  .framesInFlight = 2,
+                                                  .frameSerial = 1,
+                                              })
+                    .IsOk());
     auto slot = path.CurrentRenderFrameSlot();
     ASSERT_TRUE(slot.IsOk()) << slot.GetMessage();
-    EXPECT_EQ(slot.Unwrap(), 7U);
+    EXPECT_EQ(slot.Unwrap(), 0U);
     ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
     EXPECT_TRUE(path.CurrentRenderFrameSlot().IsErr());
+}
+
+TEST(ApplicationRenderPathLifecycle, RejectsRhiFrameResourceThatDoesNotMatchLifecycleToken) {
+    TestLifecyclePath path;
+    EngineContext context{};
+
+    ASSERT_TRUE(path.BeginRenderFrame(context).IsOk());
+    EXPECT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
+                                                  .frameSlot = 1,
+                                                  .framesInFlight = 2,
+                                                  .frameSerial = 1,
+                                              })
+                    .IsErr());
+    EXPECT_TRUE(path.BindFrameResourceContext(RenderFrameResourceContext{
+                                                  .frameSlot = 0,
+                                                  .framesInFlight = 2,
+                                                  .frameSerial = 2,
+                                              })
+                    .IsErr());
+    ASSERT_TRUE(path.AbortRenderFrame(RenderFrameAbortReason::ValidationFailed).IsOk());
 }

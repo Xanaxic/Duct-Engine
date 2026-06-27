@@ -27,9 +27,10 @@ class VulkanTexture;
 
 namespace detail {
 
-[[nodiscard]] inline auto ValidateBindGroupLayoutSlotCompatibility(
-    std::span<const BindGroupLayoutHandle> pipelineLayoutSlots, std::uint32_t groupIndex,
-    BindGroupLayoutHandle bindGroupLayout) -> Result<void> {
+[[nodiscard]] inline auto
+ValidateBindGroupLayoutSlotCompatibility(std::span<const BindGroupLayoutHandle> pipelineLayoutSlots,
+                                         std::uint32_t groupIndex,
+                                         BindGroupLayoutHandle bindGroupLayout) -> Result<void> {
     if (!bindGroupLayout.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SetBindGroup: bind group layout handle is invalid");
@@ -54,8 +55,7 @@ class VulkanDevice final : public RHIDevice {
   public:
     // Factory — creates instance, device, surface, and swapchain.
     static auto Create(const RHIConfig& config, const AdapterInfo& adapter,
-                       const platform::Window& window)
-        -> Result<std::unique_ptr<VulkanDevice>>;
+                       const platform::Window& window) -> Result<std::unique_ptr<VulkanDevice>>;
 
     VulkanDevice() noexcept;
     ~VulkanDevice() override;
@@ -78,6 +78,8 @@ class VulkanDevice final : public RHIDevice {
     auto ClearAndPresent(const ClearColor& color) -> Result<void> override;
     auto AbortFrame() noexcept -> void override;
     void WaitIdle() noexcept override;
+    [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context)
+        -> Result<void> override;
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
     [[nodiscard]] auto GetSwapchain() const
         -> Result<std::reference_wrapper<const RHISwapchain>> override;
@@ -123,8 +125,7 @@ class VulkanDevice final : public RHIDevice {
     auto CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
         -> Result<BindGroupLayoutHandle> override;
     void DestroyBindGroupLayout(BindGroupLayoutHandle handle) noexcept override;
-    auto AllocateBindGroup(BindGroupLayoutHandle layout)
-        -> Result<BindGroupHandle> override;
+    auto AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroupHandle> override;
     void FreeBindGroup(BindGroupHandle set) noexcept override;
     auto UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> override;
 

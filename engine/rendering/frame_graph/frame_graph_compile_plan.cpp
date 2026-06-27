@@ -240,6 +240,12 @@ void NoteUse(FrameGraphCompilePlan& plan, const FrameGraphResourceUse& use,
 
 [[nodiscard]] auto ValidateUseIntent(const FrameGraphResourceUse& use, const std::string& passName)
     -> Result<void> {
+    if (use.state == rhi::ResourceState::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData, "FrameGraph::Compile: pass '" + passName +
+                                                             "' resource " +
+                                                             std::to_string(use.resource) +
+                                                             " uses undefined resource state");
+    }
     if (use.stage == FrameAccessStage::Unknown) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: pass '" + passName + "' resource " +

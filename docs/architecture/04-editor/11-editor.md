@@ -36,9 +36,9 @@ standards:
   swapchain pass 内画 DockSpace + Viewport 面板。
 - `duct_editor_framework` 的 `ViewportPanel` 用 `ImGui::Image` 显示已 tonemap 的
   `ViewportColor`(经 `ImGuiTextureRegistry` 注册为稳定 `UiTextureId`,不暴露 raw handle);
-  面板内容尺寸经 `ScenePreviewRenderPath::SetViewportRenderSize` 驱动离屏渲染分辨率。
+  面板内容尺寸经 `MigrationScenePreview::SetViewportRenderSize` 驱动离屏渲染分辨率。
 - Editor viewport camera 是 app-owned runtime state,每帧构造成 `SceneCameraView` 提交给
-  `ScenePreviewRenderPath::ExternalSceneCameraView`;不创建 `CameraComponent` scene entity,不进入
+  `MigrationScenePreview::ExternalSceneCameraView`;不创建 `CameraComponent` scene entity,不进入
   Hierarchy,不参与 SceneSerializer。
 - Hierarchy + writeable Inspector 已落地:`EditorReflectionContext`(framework)长期 owning
   `core::TypeRegistry` + `ecs::ComponentInspectorRegistry` + `ecs::ComponentEditorRegistry`,

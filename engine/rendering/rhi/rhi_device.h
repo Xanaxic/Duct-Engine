@@ -92,6 +92,16 @@ class RHIDevice {
     // Wait for all GPU work to complete.
     virtual void WaitIdle() noexcept = 0;
 
+    // Wait for the submitted GPU work associated with a previous frame-resource context.
+    //
+    // This is the public RHI completion boundary used by higher-level frame lifecycle owners.
+    // SubmitAndPresent() makes a frame visible to the GPU; this call is the corresponding
+    // backend-neutral proof that the frame slot's submitted work has completed and per-frame
+    // resources for that context may be retired/reused. If the frame was already retired by an
+    // earlier wait or slot reuse, this returns Ok.
+    [[nodiscard]] virtual auto WaitForFrameCompletion(FrameResourceContext context)
+        -> Result<void> = 0;
+
     // Notify the device that the framebuffer has been resized.
     // Triggers swapchain recreation on next frame.
     virtual void OnFramebufferResize(std::uint32_t width, std::uint32_t height) = 0;
@@ -103,8 +113,7 @@ class RHIDevice {
     // Query the current frame-resource context.
     // Valid ONLY between a successful BeginFrame() and the matching SubmitAndPresent() or
     // AbortFrame(). Returns Err if called outside that window.
-    [[nodiscard]] virtual auto GetFrameResourceContext() const
-        -> Result<FrameResourceContext> = 0;
+    [[nodiscard]] virtual auto GetFrameResourceContext() const -> Result<FrameResourceContext> = 0;
 
     // Create a command list for the current frame.
     // The command list borrows the current frame's command buffer.
@@ -167,7 +176,8 @@ class RHIDevice {
     // ── Texture ─────────────────────────────────────────────────────
     [[nodiscard]] virtual auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> = 0;
     virtual void DestroyTexture(TextureHandle handle) noexcept = 0;
-    [[nodiscard]] virtual auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> = 0;
+    [[nodiscard]] virtual auto GetTextureInfo(TextureHandle handle) const
+        -> Result<TextureInfo> = 0;
 
     // ── Sampler ─────────────────────────────────────────────────────
     [[nodiscard]] virtual auto CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> = 0;

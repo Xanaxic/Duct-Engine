@@ -1,6 +1,6 @@
 // Integration test: Scene Renderer v0 through the full render frame path.
-// Platform -> Window -> RHI Device -> app ScenePreviewRenderPath -> FrameGraph -> Submit ->
-// Present.
+// Platform -> Window -> RHI Device -> render_runtime MigrationScenePreview -> FrameGraph -> Submit
+// -> Present.
 //
 // Return semantics:
 //   0 + SKIP:  environment missing (no GPU or no display/window)
@@ -10,7 +10,6 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/application/engine_resources.h"
-#include "engine/application/scene_preview_render_path.h"
 #include "engine/camera/camera_system.h"
 #include "engine/core/error/result.h"
 #include "engine/core/io/vfs.h"
@@ -18,6 +17,7 @@
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/render_runtime/migration_scene_preview.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_environment.h"
@@ -52,6 +52,23 @@
 #endif
 
 namespace {
+
+[[nodiscard]] auto ToSceneRuntimeContext(duct::app::EngineContext& context)
+    -> duct::render_runtime::SceneRuntimeContext {
+    return duct::render_runtime::SceneRuntimeContext{
+        .window = context.window,
+        .rhiDevice = context.rhiDevice,
+        .gpuBridge = context.gpuBridge,
+        .vfs = context.vfs,
+        .assetRegistry = context.assetRegistry,
+        .resourceRegistry = context.resourceRegistry,
+        .world = context.world,
+        .sceneWorld = context.sceneWorld,
+        .computeWorldTransforms = context.computeWorldTransforms,
+        .cameraSystem = context.cameraSystem,
+        .jobSystem = context.jobSystem,
+    };
+}
 
 template <typename T> void PrintResultError(std::string_view step, const duct::Result<T>& result) {
     const auto msg = result.GetMessage();
@@ -180,13 +197,11 @@ auto ValidateScenePreviewHasNoDefaultEnvironment(duct::ecs::World& world) -> duc
             "scene preview bootstrap must not create active EnvironmentComponent instances");
     }
 
-    auto environmentDataResult =
-        world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
+    auto environmentDataResult = world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
     if (environmentDataResult.IsErr()) {
-        return duct::Result<void>::Err(
-            environmentDataResult.GetError(),
-            "scene preview missing RenderEnvironmentData after Tick: " +
-                std::string(environmentDataResult.GetMessage()));
+        return duct::Result<void>::Err(environmentDataResult.GetError(),
+                                       "scene preview missing RenderEnvironmentData after Tick: " +
+                                           std::string(environmentDataResult.GetMessage()));
     }
 
     const auto& environmentData = environmentDataResult.Unwrap().get();
@@ -237,70 +252,72 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     context.computeWorldTransforms = &computeTransforms;
     context.cameraSystem = nullptr;
 
-    duct::app::ScenePreviewCreateOptions options;
-    options.output = duct::app::SceneViewportOutput::Swapchain;
+    duct::render_runtime::ScenePreviewCreateOptions options;
+    options.output = duct::render_runtime::SceneViewportOutput::Swapchain;
     options.bootstrapSampleScene = false;
-    options.cameraSource = duct::app::ScenePreviewCameraSource::ExternalSceneCameraView;
+    options.cameraSource = duct::render_runtime::ScenePreviewCameraSource::ExternalSceneCameraView;
 
-    auto scenePathResult = duct::app::ScenePreviewRenderPath::Create(context, shaderDir, options);
+    auto runtimeContext = ToSceneRuntimeContext(context);
+    auto scenePathResult =
+        duct::render_runtime::MigrationScenePreview::Create(runtimeContext, shaderDir, options);
     if (scenePathResult.IsErr()) {
-        PrintResultError("ScenePreviewRenderPath::Create external", scenePathResult);
+        PrintResultError("MigrationScenePreview::Create external", scenePathResult);
         return IsShaderConfigError(scenePathResult.GetError()) ? 2 : 1;
     }
     auto scenePath = std::move(scenePathResult).Unwrap();
 
     if (world.GetEntityCount() != 0) {
         std::printf("[FAIL] ExternalSceneCameraView mode must not bootstrap scene entities\n");
-        scenePath->Shutdown(context);
+        scenePath->Shutdown(runtimeContext);
         return 1;
     }
 
     auto view = MakeExternalCameraView();
     if (view.IsErr()) {
         PrintResultError("MakeExternalCameraView", view);
-        scenePath->Shutdown(context);
+        scenePath->Shutdown(runtimeContext);
         return 1;
     }
     auto setView = scenePath->SetExternalCameraView(view.Unwrap());
     if (setView.IsErr()) {
-        PrintResultError("ScenePreviewRenderPath::SetExternalCameraView", setView);
-        scenePath->Shutdown(context);
+        PrintResultError("MigrationScenePreview::SetExternalCameraView", setView);
+        scenePath->Shutdown(runtimeContext);
         return 1;
     }
-    auto activeTick = scenePath->Tick(context);
+    auto activeTick = scenePath->Tick(runtimeContext);
     if (activeTick.IsErr()) {
-        PrintResultError("ScenePreviewRenderPath::Tick external active", activeTick);
-        scenePath->Shutdown(context);
+        PrintResultError("MigrationScenePreview::Tick external active", activeTick);
+        scenePath->Shutdown(runtimeContext);
         return 1;
     }
     auto activeRenderView = world.GetSingleton<duct::scene_renderer::RenderViewData>();
     if (activeRenderView.IsErr() || !activeRenderView.Unwrap().get().hasActiveCamera) {
         std::printf("[FAIL] External camera view was not propagated to RenderViewData\n");
-        scenePath->Shutdown(context);
+        scenePath->Shutdown(runtimeContext);
         return 1;
     }
 
-    auto missingTick = scenePath->Tick(context);
+    auto missingTick = scenePath->Tick(runtimeContext);
     if (missingTick.IsErr()) {
-        PrintResultError("ScenePreviewRenderPath::Tick external missing input", missingTick);
-        scenePath->Shutdown(context);
+        PrintResultError("MigrationScenePreview::Tick external missing input", missingTick);
+        scenePath->Shutdown(runtimeContext);
         return 1;
     }
     auto sceneCamera = world.GetSingleton<duct::scene::SceneCameraView>();
     if (sceneCamera.IsErr() || sceneCamera.Unwrap().get().hasActiveCamera) {
         std::printf(
             "[FAIL] Missing external camera input must write an inactive SceneCameraView\n");
-        scenePath->Shutdown(context);
+        scenePath->Shutdown(runtimeContext);
         return 1;
     }
     auto inactiveRenderView = world.GetSingleton<duct::scene_renderer::RenderViewData>();
     if (inactiveRenderView.IsErr() || inactiveRenderView.Unwrap().get().hasActiveCamera) {
         std::printf("[FAIL] Missing external camera input must render with no active camera\n");
-        scenePath->Shutdown(context);
+        scenePath->Shutdown(runtimeContext);
         return 1;
     }
 
-    scenePath->Shutdown(context);
+    scenePath->Shutdown(runtimeContext);
     return 0;
 }
 
@@ -311,8 +328,7 @@ auto RunSceneRendererIntegration() -> int {
 
     std::printf("[INFO] test_scene_renderer starting.\n");
 
-    if (!duct::tests::rendering::HasVulkanCapableGPU(
-            "Duct Test - Scene Renderer GPU Probe")) {
+    if (!duct::tests::rendering::HasVulkanCapableGPU("Duct Test - Scene Renderer GPU Probe")) {
         std::printf("[SKIP] No Vulkan-capable GPU found. Integration test skipped.\n");
         return 0;
     }
@@ -337,8 +353,7 @@ auto RunSceneRendererIntegration() -> int {
     }
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Fail) {
         std::printf("[FAIL] GPU window setup failed at %s: ErrorCode=%u message=%s\n",
-                    gpuSetup.step, static_cast<unsigned>(gpuSetup.error),
-                    gpuSetup.message.c_str());
+                    gpuSetup.step, static_cast<unsigned>(gpuSetup.error), gpuSetup.message.c_str());
         (void)duct::log::Shutdown();
         return 1;
     }
@@ -394,9 +409,11 @@ auto RunSceneRendererIntegration() -> int {
         return externalCameraResult;
     }
 
-    auto scenePathResult = duct::app::ScenePreviewRenderPath::Create(context, DUCT_SHADER_DIR);
+    auto runtimeContext = ToSceneRuntimeContext(context);
+    auto scenePathResult =
+        duct::render_runtime::MigrationScenePreview::Create(runtimeContext, DUCT_SHADER_DIR);
     if (scenePathResult.IsErr()) {
-        PrintResultError("ScenePreviewRenderPath::Create", scenePathResult);
+        PrintResultError("MigrationScenePreview::Create", scenePathResult);
         const int exitCode = IsShaderConfigError(scenePathResult.GetError()) ? 2 : 1;
         (void)duct::log::Shutdown();
         return exitCode;
@@ -434,6 +451,15 @@ auto RunSceneRendererIntegration() -> int {
             return 1;
         }
 
+        auto frameContextResult = device->GetFrameResourceContext();
+        if (frameContextResult.IsErr()) {
+            PrintResultError("RHIDevice::GetFrameResourceContext", frameContextResult);
+            device->AbortFrame();
+            scenePath.reset();
+            (void)duct::log::Shutdown();
+            return 1;
+        }
+
         auto commandListResult = device->BeginCommandList();
         if (commandListResult.IsErr()) {
             PrintResultError("RHIDevice::BeginCommandList", commandListResult);
@@ -454,9 +480,10 @@ auto RunSceneRendererIntegration() -> int {
         }
 
         duct::frame_graph::FrameGraph graph;
-        auto tickResult = scenePath->Tick(context);
+        runtimeContext = ToSceneRuntimeContext(context);
+        auto tickResult = scenePath->Tick(runtimeContext);
         if (tickResult.IsErr()) {
-            PrintResultError("ScenePreviewRenderPath::Tick", tickResult);
+            PrintResultError("MigrationScenePreview::Tick", tickResult);
             device->AbortFrame();
             scenePath.reset();
             (void)duct::log::Shutdown();
@@ -482,10 +509,14 @@ auto RunSceneRendererIntegration() -> int {
             return 1;
         }
 
-        duct::app::RenderPathFrameContext frameContext{.engine = context, .frameGraph = graph};
+        duct::render_runtime::SceneFrameGraphContext frameContext{
+            .runtime = runtimeContext,
+            .frameGraph = graph,
+            .frameResource = frameContextResult.Unwrap(),
+        };
         auto buildGraphResult = scenePath->BuildFrameGraph(frameContext);
         if (buildGraphResult.IsErr()) {
-            PrintResultError("ScenePreviewRenderPath::BuildFrameGraph", buildGraphResult);
+            PrintResultError("MigrationScenePreview::BuildFrameGraph", buildGraphResult);
             device->AbortFrame();
             scenePath.reset();
             (void)duct::log::Shutdown();
@@ -545,7 +576,8 @@ auto RunSceneRendererIntegration() -> int {
     }
 
     device->WaitIdle();
-    scenePath->Shutdown(context);
+    runtimeContext = ToSceneRuntimeContext(context);
+    scenePath->Shutdown(runtimeContext);
     scenePath.reset();
     bridge.reset();
     device.reset();

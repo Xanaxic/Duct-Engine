@@ -317,8 +317,16 @@ TEST(FrameGraph, ResetClearsCompiledPlan) {
 TEST(FrameGraph, ReadWriteAndAttachmentWithoutActivePassFail) {
     duct::frame_graph::FrameGraphBuilder builder;
 
-    EXPECT_TRUE(builder.Read(0, duct::rhi::ResourceState::ShaderRead).IsErr());
-    EXPECT_TRUE(builder.Write(0, duct::rhi::ResourceState::ColorAttachment).IsErr());
+    EXPECT_TRUE(builder
+                    .Read(0, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsErr());
+    EXPECT_TRUE(builder
+                    .Write(0, duct::rhi::ResourceState::ColorAttachment,
+                           duct::frame_graph::FrameAccessStage::ColorAttachment,
+                           duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsErr());
     EXPECT_TRUE(
         builder.SetColorAttachment(0, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store).IsErr());
 }
@@ -328,7 +336,9 @@ TEST(FrameGraph, BackbufferHandleRequiresExplicitImport) {
     ASSERT_TRUE(
         builder.BeginPass("test", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
 
-    auto result = builder.Read(0, duct::rhi::ResourceState::ShaderRead);
+    auto result = builder.Read(0, duct::rhi::ResourceState::ShaderRead,
+                               duct::frame_graph::FrameAccessStage::FragmentShader,
+                               duct::frame_graph::FrameQueueIntent::Graphics);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(std::string(result.GetMessage()).find("test"), std::string::npos);
@@ -588,7 +598,9 @@ TEST(FrameGraph, ReadRejectsInvalidState) {
     ASSERT_TRUE(
         builder.BeginPass("test", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
 
-    auto result = builder.Read(texture, duct::rhi::ResourceState::Undefined);
+    auto result = builder.Read(texture, duct::rhi::ResourceState::Undefined,
+                               duct::frame_graph::FrameAccessStage::FragmentShader,
+                               duct::frame_graph::FrameQueueIntent::Graphics);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -605,7 +617,9 @@ TEST(FrameGraph, SamePassConflictingResourceAccessFailsFast) {
                           duct::frame_graph::FrameQueueIntent::Graphics)
                     .IsOk());
 
-    auto result = builder.Write(texture, duct::rhi::ResourceState::ColorAttachment);
+    auto result = builder.Write(texture, duct::rhi::ResourceState::ColorAttachment,
+                                duct::frame_graph::FrameAccessStage::ColorAttachment,
+                                duct::frame_graph::FrameQueueIntent::Graphics);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
@@ -623,7 +637,9 @@ TEST(FrameGraph, ReadRequiresExplicitStageAndQueueIntent) {
     ASSERT_TRUE(
         builder.BeginPass("sample", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
 
-    auto result = builder.Read(texture, duct::rhi::ResourceState::ShaderRead);
+    auto result = builder.Read(texture, duct::rhi::ResourceState::ShaderRead,
+                               duct::frame_graph::FrameAccessStage::Unknown,
+                               duct::frame_graph::FrameQueueIntent::Graphics);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);

@@ -251,6 +251,9 @@ standards:
       `Present` 失败也保留已提交 slot fence 并推进 frame slot；`ID3D12GraphicsCommandList::Close`
       失败会丢弃并重建 command list，避免复用不可再 reset 的对象；`WaitIdle()`、resize 和
       teardown 才执行全队列 flush，禁止每帧 present 后强制 `WaitForGpu()`。
+      `RHIDevice::WaitForFrameCompletion(FrameResourceContext)` 是 backend-neutral frame
+      retirement 合同：调用方只能在真实 backend fence 已 signal 后把对应 render-core
+      frame token 标记为 GPU retired，不能在 submit/present 后立即伪造退休。
       SDL/Win32 HWND 提取保持 backend-private，public RHI / platform header 不暴露 SDL 或 HWND。
     - D3D12 debug mapping 已定义在 backend-private helper：`RHIConfig::enableValidation` 开启
       `ID3D12Debug` debug layer、DXGI debug `InfoQueue` 和 device `ID3D12InfoQueue`
@@ -728,8 +731,10 @@ public:
     void Shutdown() -> void;
 
     // 帧控制
-    void BeginFrame();
-    void EndFrame();
+    auto BeginFrame() -> Result<void>;
+    auto GetFrameResourceContext() const -> Result<FrameResourceContext>;
+    auto WaitForFrameCompletion(FrameResourceContext context) -> Result<void>;
+    void AbortFrame();
 
     // 资源创建
     auto CreateBuffer(const BufferDesc& desc, const void* initialData = nullptr) -> Result<RHIBuffer>;

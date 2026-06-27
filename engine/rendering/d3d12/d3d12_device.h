@@ -33,6 +33,8 @@ class D3D12Device final : public RHIDevice {
     auto ClearAndPresent(const ClearColor& color) -> Result<void> override;
     auto AbortFrame() noexcept -> void override;
     void WaitIdle() noexcept override;
+    [[nodiscard]] auto WaitForFrameCompletion(FrameResourceContext context)
+        -> Result<void> override;
     void OnFramebufferResize(std::uint32_t width, std::uint32_t height) override;
     [[nodiscard]] auto GetSwapchain() const
         -> Result<std::reference_wrapper<const RHISwapchain>> override;
@@ -45,8 +47,8 @@ class D3D12Device final : public RHIDevice {
     [[nodiscard]] auto WriteBuffer(BufferHandle handle, std::uint64_t offset,
                                    std::span<const std::byte> data) -> Result<void> override;
     [[nodiscard]] auto CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
-                                  std::uint64_t dstOffset,
-                                  std::uint64_t size) -> Result<void> override;
+                                  std::uint64_t dstOffset, std::uint64_t size)
+        -> Result<void> override;
     [[nodiscard]] auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                            const BufferTextureCopyRegion& region)
         -> Result<void> override;

@@ -90,15 +90,40 @@ auto RenderingLabRenderPath::Tick(app::EngineContext&) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
-    -> Result<void> {
+auto RenderingLabRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
     auto activeResult = impl_->ActiveDesc();
     if (activeResult.IsErr()) {
         return Result<void>::Err(activeResult.GetError(), std::string(activeResult.GetMessage()));
     }
     const auto& active = activeResult.Unwrap().get();
     auto& builder = context.frameGraph.GetBuilder();
-    const auto backbuffer = builder.ImportBackbuffer("swapchain");
+    if (context.engine.rhiDevice == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData, "RenderingLab requires an RHI device");
+    }
+    if (!context.renderFrameResource.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderingLab requires a render frame resource context");
+    }
+    auto swapchainResult = context.engine.rhiDevice->GetSwapchain();
+    if (swapchainResult.IsErr()) {
+        return Result<void>::Err(swapchainResult.GetError(),
+                                 "RenderingLab swapchain declaration failed: " +
+                                     std::string(swapchainResult.GetMessage()));
+    }
+    const auto& swapchain = swapchainResult.Unwrap().get();
+    const auto backbuffer = builder.ImportBackbuffer(
+        "swapchain", frame_graph::FrameGraphTextureDesc{
+                         .width = swapchain.GetWidth(),
+                         .height = swapchain.GetHeight(),
+                         .format = swapchain.GetFormat(),
+                         .debugName = "swapchain",
+                         .importedOwnership = frame_graph::ImportedResourceOwnership::Swapchain,
+                         .lifetime = frame_graph::FrameResourceLifetime::ImportedCurrentFrame,
+                         .outputKind = frame_graph::FrameOutputKind::Swapchain,
+                         .outputPolicy = frame_graph::FrameOutputPolicy::DirectPresent,
+                         .frameSerial = context.renderFrameResource->frameSerial,
+                         .frameSlot = context.renderFrameResource->frameSlot,
+                     });
 
     auto passResult = builder.BeginPass(
         "rendering_lab_swapchain", frame_graph::PassType::Graphics,

@@ -7,6 +7,7 @@ Verifies that layer dependencies flow in the correct direction:
   engine/rendering/rhi/*.h -> (no SDL or Vulkan)
   engine/rendering/frame_graph -> (no Vulkan)
   engine/rendering/render_core -> (no application/editor/scene/backend implementation)
+  engine/rendering/render_runtime -> (no application/editor/backend implementation)
   engine/rendering/gpu_bridge  -> (no Vulkan, ECS, Resource, Scene)
   engine/ecs               -> (no rendering/platform/application/SDL/Vulkan/EnTT)
   engine/scene             -> (no rendering/platform/application/SDL/Vulkan/EnTT)
@@ -180,6 +181,20 @@ RULES: List[Rule] = [
             r'"engine/platform/',
         ],
         "engine/rendering/render_core must stay backend-neutral and must not include application, editor-app, scene, scene_renderer, postprocess, gpu_upload, gpu_bridge, platform, Vulkan, or D3D12 headers",
+    ),
+    # render_runtime owns renderer-domain composition for migration/runtime paths,
+    # but it must not depend upward on product adapters or backend internals.
+    (
+        "engine/rendering/render_runtime/**",
+        [
+            r"<vulkan/",
+            r'"vulkan/',
+            r'"engine/rendering/vulkan/',
+            r'"engine/rendering/d3d12/',
+            r'"engine/application/',
+            r'"editor-app/',
+        ],
+        "engine/rendering/render_runtime must not include application, editor-app, Vulkan, or D3D12 headers",
     ),
     # gpu_bridge must stay on top of RHI, not Vulkan internals or higher-level systems
     (

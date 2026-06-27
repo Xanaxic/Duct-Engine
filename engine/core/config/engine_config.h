@@ -26,7 +26,7 @@ struct RenderingConfig {
     duct::math::float4 clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
     bool validation = true;
     std::string vsync = "mailbox";     // "off", "on", "mailbox", "adaptive"
-    std::string mode = "clear";        // "clear" | "triangle" | "textured_quad" | "scene"
+    std::string mode = "scene";        // production built-in render path
     std::string shaderDir = "shaders"; // relative to working dir or repo root
 };
 
@@ -49,7 +49,7 @@ struct ResourceConfig {
 
 /// Engine startup configuration.
 /// Owns Window, Rendering, Simulation, and Resource config.
-/// Defaults are safe for Phase 0 clear-color.
+/// Defaults target the production scene render path.
 struct EngineConfig {
     WindowConfig window{};
     RenderingConfig rendering{};

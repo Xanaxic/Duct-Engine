@@ -78,17 +78,13 @@ namespace {
 
 // ── VulkanSwapchain ─────────────────────────────────────────────
 
-VulkanSwapchain::VulkanSwapchain(VkSwapchainKHR swapchain, VkPhysicalDevice physicalDevice,
-                                 VkDevice device, VkSurfaceKHR surface,
-                                 std::uint32_t graphicsQueueFamily,
-                                 std::uint32_t presentQueueFamily, VkFormat format,
-                                 VkPresentModeKHR presentMode, VkExtent2D extent,
-                                 std::vector<VkImage> images, std::vector<VkImageView> imageViews,
-                                 std::vector<VkSemaphore> renderFinishedSemaphores,
-                                 std::vector<VulkanFrameData> frames,
-                                 std::uint32_t maxFramesInFlight,
-                                 std::uint32_t requestedMaxFramesInFlight,
-                                 PresentMode preferredPresentMode)
+VulkanSwapchain::VulkanSwapchain(
+    VkSwapchainKHR swapchain, VkPhysicalDevice physicalDevice, VkDevice device,
+    VkSurfaceKHR surface, std::uint32_t graphicsQueueFamily, std::uint32_t presentQueueFamily,
+    VkFormat format, VkPresentModeKHR presentMode, VkExtent2D extent, std::vector<VkImage> images,
+    std::vector<VkImageView> imageViews, std::vector<VkSemaphore> renderFinishedSemaphores,
+    std::vector<VulkanFrameData> frames, std::uint32_t maxFramesInFlight,
+    std::uint32_t requestedMaxFramesInFlight, PresentMode preferredPresentMode)
     : physicalDevice_(physicalDevice), device_(device), surface_(surface),
       graphicsQueueFamily_(graphicsQueueFamily), presentQueueFamily_(presentQueueFamily),
       swapchain_(swapchain), format_(format), presentMode_(presentMode),
@@ -110,8 +106,7 @@ VulkanSwapchain::VulkanSwapchain(VulkanSwapchain&& other) noexcept
       requestedMaxFramesInFlight_(other.requestedMaxFramesInFlight_),
       maxFramesInFlight_(other.maxFramesInFlight_), currentFrame_(other.currentFrame_),
       currentImageIndex_(other.currentImageIndex_), needsRecreation_(other.needsRecreation_),
-      pendingWidth_(other.pendingWidth_),
-      pendingHeight_(other.pendingHeight_) {
+      pendingWidth_(other.pendingWidth_), pendingHeight_(other.pendingHeight_) {
     other.swapchain_ = VK_NULL_HANDLE;
 }
 
@@ -184,8 +179,7 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
                              std::uint32_t graphicsQueueFamily, std::uint32_t presentQueueFamily,
                              std::uint32_t maxFramesInFlight, PresentMode preferredPresentMode,
                              std::uint32_t preferredWidth, std::uint32_t preferredHeight,
-                             VkSwapchainKHR oldSwapchain)
-    -> Result<VulkanSwapchain> {
+                             VkSwapchainKHR oldSwapchain) -> Result<VulkanSwapchain> {
 
     // ── Surface queries ─────────────────────────────────────────
     const VkSurfaceFormatKHR surfaceFormat = ChooseSurfaceFormat(physicalDevice, surface);
@@ -338,8 +332,8 @@ auto VulkanSwapchain::Create(VkPhysicalDevice physicalDevice, VkDevice device, V
     }
 
     DUCT_LOG_INFO(log::Category{"Vulkan"},
-                  "Swapchain created: %u images, frameSlots=%u (requested=%u)",
-                  actualImageCount, frameSlotCount, maxFramesInFlight);
+                  "Swapchain created: %u images, frameSlots=%u (requested=%u)", actualImageCount,
+                  frameSlotCount, maxFramesInFlight);
 
     return Result<VulkanSwapchain>::Ok(VulkanSwapchain(
         swapchain, physicalDevice, device, surface, graphicsQueueFamily, presentQueueFamily,
@@ -454,6 +448,20 @@ const VulkanFrameData& VulkanSwapchain::GetCurrentFrame() const {
                 "Per-frame resources must match the resolved frame-slot count");
     const auto frameCount = static_cast<std::uint32_t>(frames_.size());
     return frames_[currentFrame_ % frameCount];
+}
+
+VulkanFrameData* VulkanSwapchain::GetFrame(std::uint32_t frameSlot) noexcept {
+    if (frameSlot >= frames_.size()) {
+        return nullptr;
+    }
+    return &frames_[frameSlot];
+}
+
+const VulkanFrameData* VulkanSwapchain::GetFrame(std::uint32_t frameSlot) const noexcept {
+    if (frameSlot >= frames_.size()) {
+        return nullptr;
+    }
+    return &frames_[frameSlot];
 }
 
 void VulkanSwapchain::AdvanceFrame() {

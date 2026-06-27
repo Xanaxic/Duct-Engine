@@ -6,7 +6,7 @@ status: v0
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, application, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime]
+depends_on: [core, application, render-runtime, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -34,7 +34,7 @@ standards:
 
 `duct_editor_app` 已通过 `ApplicationDesc::renderPathFactory` 注入 `EditorRenderPath` 或
 `ProjectLauncherRenderPath`。workspace editor render path
-只保留 RenderPath 边界：ScenePreviewRenderPath(ViewportTexture + ExternalSceneCameraView)、ImGui backend、
+只保留 RenderPath 边界：render_runtime::MigrationScenePreview(ViewportTexture + ExternalSceneCameraView)、ImGui backend、
 viewport texture registration/sampler 和 swapchain ImGui frame-graph pass。Editor 内部服务已收进
 `EditorHost`：`EditorShell` / panel registry / layout manager / ViewportPanel、HierarchyPanel、
 writeable InspectorPanel、ProjectPanel、`EditorReflectionContext`、`EditContext` 命令栈、

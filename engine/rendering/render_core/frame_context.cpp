@@ -4,6 +4,62 @@
 
 namespace duct::render {
 
+namespace {
+
+[[nodiscard]] auto IsReadCompatibleState(rhi::ResourceState state) noexcept -> bool {
+    switch (state) {
+    case rhi::ResourceState::Common:
+    case rhi::ResourceState::Present:
+    case rhi::ResourceState::CopySrc:
+    case rhi::ResourceState::VertexBuffer:
+    case rhi::ResourceState::IndexBuffer:
+    case rhi::ResourceState::UniformBuffer:
+    case rhi::ResourceState::ShaderRead:
+    case rhi::ResourceState::DepthRead:
+    case rhi::ResourceState::ResolveSrc:
+        return true;
+    case rhi::ResourceState::Undefined:
+    case rhi::ResourceState::CopyDst:
+    case rhi::ResourceState::ShaderWrite:
+    case rhi::ResourceState::ColorAttachment:
+    case rhi::ResourceState::DepthWrite:
+    case rhi::ResourceState::ResolveDst:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]] auto IsWriteCompatibleState(rhi::ResourceState state) noexcept -> bool {
+    switch (state) {
+    case rhi::ResourceState::Common:
+    case rhi::ResourceState::CopyDst:
+    case rhi::ResourceState::ShaderWrite:
+    case rhi::ResourceState::ColorAttachment:
+    case rhi::ResourceState::DepthWrite:
+    case rhi::ResourceState::ResolveDst:
+        return true;
+    case rhi::ResourceState::Undefined:
+    case rhi::ResourceState::Present:
+    case rhi::ResourceState::CopySrc:
+    case rhi::ResourceState::VertexBuffer:
+    case rhi::ResourceState::IndexBuffer:
+    case rhi::ResourceState::UniformBuffer:
+    case rhi::ResourceState::ShaderRead:
+    case rhi::ResourceState::DepthRead:
+    case rhi::ResourceState::ResolveSrc:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]] auto IsAccessCompatibleWithState(FrameResourceAccess access,
+                                               rhi::ResourceState state) noexcept -> bool {
+    return access == FrameResourceAccess::Read ? IsReadCompatibleState(state)
+                                               : IsWriteCompatibleState(state);
+}
+
+} // namespace
+
 auto FrameContext::DeclareResource(FrameResourceDeclaration declaration) -> Result<void> {
     if (declaration.handle == frame_graph::kInvalidResourceHandle) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -18,7 +74,24 @@ auto FrameContext::DeclareResource(FrameResourceDeclaration declaration) -> Resu
                                  "FrameContext: duplicate resource declaration '" +
                                      declaration.name + "'");
     }
-    if (declaration.texture.IsValid()) {
+    if (declaration.state == rhi::ResourceState::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameContext: resource state must be defined");
+    }
+    if (!IsAccessCompatibleWithState(declaration.access, declaration.state)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameContext: resource access is not compatible with state");
+    }
+
+    const bool hasTexture = declaration.texture.IsValid();
+    const bool hasBuffer = declaration.buffer.IsValid();
+    if (hasTexture == hasBuffer) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameContext: resource declaration must be exactly one texture "
+                                 "or buffer");
+    }
+
+    if (hasTexture) {
         if (declaration.width == 0 || declaration.height == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "FrameContext: texture resource extent must be non-zero");
@@ -28,7 +101,7 @@ auto FrameContext::DeclareResource(FrameResourceDeclaration declaration) -> Resu
                                      "FrameContext: texture resource format must be defined");
         }
     }
-    if (declaration.buffer.IsValid()) {
+    if (hasBuffer) {
         if (declaration.sizeBytes == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "FrameContext: buffer resource size must be non-zero");
@@ -37,11 +110,6 @@ auto FrameContext::DeclareResource(FrameResourceDeclaration declaration) -> Resu
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "FrameContext: buffer resource usage must be declared");
         }
-    }
-    if (declaration.texture.IsValid() && declaration.buffer.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FrameContext: resource declaration cannot be both texture and "
-                                 "buffer");
     }
     declarations_.emplace(declaration.handle, std::move(declaration));
     return Result<void>::Ok();

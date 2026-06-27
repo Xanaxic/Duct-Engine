@@ -775,6 +775,44 @@
       }
     },
     {
+      "id": "render-runtime",
+      "layer": 6,
+      "title": "Render Runtime",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_render_runtime"
+      ],
+      "doc": "01-core/03j-render-runtime.md",
+      "depends_on": [
+        "core",
+        "platform",
+        "rendering-rhi",
+        "gpu-resource-bridge",
+        "gpu-upload",
+        "ecs",
+        "job-system",
+        "resource",
+        "scene",
+        "camera",
+        "scene-renderer",
+        "post-processing"
+      ],
+      "depends_on_planned": [
+        "render-core",
+        "gpu-memory",
+        "pipeline-cache",
+        "descriptor-bindless"
+      ],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
       "id": "save",
       "layer": 6,
       "title": "Save System",
@@ -1310,15 +1348,13 @@
         "platform",
         "rendering-rhi",
         "render-core",
+        "render-runtime",
         "gpu-resource-bridge",
-        "gpu-upload",
         "job-system",
         "resource",
         "ecs",
         "scene",
-        "camera",
-        "scene-renderer",
-        "post-processing"
+        "camera"
       ],
       "depends_on_planned": [
         "foundation-lifetime",
@@ -1387,6 +1423,7 @@
       "depends_on": [
         "core",
         "application",
+        "render-runtime",
         "editor",
         "editor-framework",
         "editor-tools",
@@ -2085,6 +2122,86 @@
       "kind": "depends_on"
     },
     {
+      "from": "render-runtime",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "platform",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "rendering-rhi",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "gpu-resource-bridge",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "gpu-upload",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "ecs",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "job-system",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "scene",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "camera",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "scene-renderer",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "post-processing",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "render-core",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "render-runtime",
+      "to": "gpu-memory",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "render-runtime",
+      "to": "pipeline-cache",
+      "kind": "depends_on_planned"
+    },
+    {
+      "from": "render-runtime",
+      "to": "descriptor-bindless",
+      "kind": "depends_on_planned"
+    },
+    {
       "from": "save",
       "to": "ecs",
       "kind": "depends_on"
@@ -2521,12 +2638,12 @@
     },
     {
       "from": "application",
-      "to": "gpu-resource-bridge",
+      "to": "render-runtime",
       "kind": "depends_on"
     },
     {
       "from": "application",
-      "to": "gpu-upload",
+      "to": "gpu-resource-bridge",
       "kind": "depends_on"
     },
     {
@@ -2552,16 +2669,6 @@
     {
       "from": "application",
       "to": "camera",
-      "kind": "depends_on"
-    },
-    {
-      "from": "application",
-      "to": "scene-renderer",
-      "kind": "depends_on"
-    },
-    {
-      "from": "application",
-      "to": "post-processing",
       "kind": "depends_on"
     },
     {
@@ -2607,6 +2714,11 @@
     {
       "from": "editor-app",
       "to": "application",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "render-runtime",
       "kind": "depends_on"
     },
     {
@@ -2822,6 +2934,7 @@
       "animation",
       "camera",
       "physics",
+      "render-runtime",
       "save"
     ],
     "7": [

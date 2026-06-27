@@ -91,8 +91,8 @@ namespace duct::rhi::vulkan {
     case Format::D16_UNorm:
         break;
     }
-    return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                      "CopyTextureToBuffer: unsupported source format for readback");
+    return Result<std::uint32_t>::Err(
+        ErrorCode::InvalidData, "CopyTextureToBuffer: unsupported source format for readback");
 }
 
 [[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
@@ -231,6 +231,7 @@ struct VulkanDevice::Impl {
         samplers_.clear();
         freeSamplerIndices_.clear();
         retirementBuckets_.clear();
+        submittedFrameSerials_.clear();
 
         // 9. Destroy transient resources (pool + fence for CopyBuffer)
         DestroyTransientResources();
@@ -363,6 +364,7 @@ struct VulkanDevice::Impl {
     std::uint32_t currentFrameSlot_ = 0;
     std::uint32_t lastSubmittedFrameSlot_ = 0;
     bool frameInProgress_ = false;
+    std::vector<std::uint64_t> submittedFrameSerials_;
     // Monotonically increasing counter. Incremented on each successful BeginFrame().
     // Never reset; wraps at 2^64 (no practical concern).
     std::uint64_t frameSerial_ = 0;
@@ -492,6 +494,12 @@ struct VulkanDevice::Impl {
         if (swapchain_) {
             swapchain_->AdvanceFrame();
         }
+    }
+
+    void UpdateGpuIdleFromSubmittedFrames() noexcept {
+        gpuIdle_ = !frameInProgress_ &&
+                   std::all_of(submittedFrameSerials_.begin(), submittedFrameSerials_.end(),
+                               [](std::uint64_t serial) { return serial == 0; });
     }
 
     auto DestroyBufferNow(std::uint32_t index) -> void {
@@ -660,6 +668,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
         impl->maxFramesInFlight_ = 1;
     }
     impl->retirementBuckets_.resize(impl->maxFramesInFlight_);
+    impl->submittedFrameSerials_.assign(impl->maxFramesInFlight_, 0);
 
     // ── Get surface extensions from platform ────────────────────
     const auto surfaceExtensions = platform::GetRequiredVulkanInstanceExtensions(window);
@@ -794,6 +803,7 @@ auto VulkanDevice::Create(const RHIConfig& config, const AdapterInfo& adapter,
     impl->swapchain_ = std::make_unique<VulkanSwapchain>(std::move(swapchainResult).Unwrap());
     impl->maxFramesInFlight_ = impl->swapchain_->GetMaxFramesInFlight();
     impl->retirementBuckets_.assign(impl->maxFramesInFlight_, {});
+    impl->submittedFrameSerials_.assign(impl->maxFramesInFlight_, 0);
     impl->rhiSwapchain_ = std::make_unique<VulkanRHISwapchain>(*impl->swapchain_);
 
     // ── Build the device ────────────────────────────────────────
@@ -848,6 +858,7 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
         }
         impl_->maxFramesInFlight_ = swapchain.GetMaxFramesInFlight();
         impl_->retirementBuckets_.assign(impl_->maxFramesInFlight_, {});
+        impl_->submittedFrameSerials_.assign(impl_->maxFramesInFlight_, 0);
         impl_->framebufferResized_ = false;
         impl_->pendingWidth_ = 0;
         impl_->pendingHeight_ = 0;
@@ -865,6 +876,10 @@ auto VulkanDevice::BeginFrame() -> Result<void> {
                                  BuildVkErrorMessage("vkWaitForFences", waitResult));
     }
     impl_->FlushRetirementBucket(impl_->currentFrameSlot_);
+    if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
+        impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = 0;
+    }
+    impl_->UpdateGpuIdleFromSubmittedFrames();
 
     // Acquire next image.
     auto acquireResult =
@@ -995,6 +1010,9 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
         return;
     }
     impl_->gpuIdle_ = false;
+    if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
+        impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = impl_->frameSerial_;
+    }
     impl_->frameInProgress_ = false;
     impl_->lastSubmittedFrameSlot_ = impl_->currentFrameSlot_;
 
@@ -1024,6 +1042,11 @@ auto VulkanDevice::AbortFrame() noexcept -> void {
     }
 
     impl_->currentCommandList_.reset();
+    if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
+        impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = 0;
+    }
+    impl_->FlushRetirementBucket(impl_->currentFrameSlot_);
+    impl_->UpdateGpuIdleFromSubmittedFrames();
     impl_->AdvanceFrameSlot();
     impl_->swapchain_->AdvanceFrame();
 }
@@ -1149,6 +1172,9 @@ auto VulkanDevice::SubmitAndPresent(RHICommandList& cmdList) -> Result<void> {
                                  BuildVkErrorMessage("vkQueueSubmit2", submitResult));
     }
     impl_->gpuIdle_ = false;
+    if (impl_->currentFrameSlot_ < impl_->submittedFrameSerials_.size()) {
+        impl_->submittedFrameSerials_[impl_->currentFrameSlot_] = impl_->frameSerial_;
+    }
     impl_->frameInProgress_ = false;
     impl_->lastSubmittedFrameSlot_ = impl_->currentFrameSlot_;
     for (const auto& pending : vkCmdList->GetPendingTextureLayouts()) {
@@ -1180,8 +1206,65 @@ void VulkanDevice::WaitIdle() noexcept {
         const VkResult waitResult = vkDeviceWaitIdle(impl_->device_);
         impl_->RecordVkFailure("vkDeviceWaitIdle", waitResult);
         impl_->gpuIdle_ = true;
+        std::fill(impl_->submittedFrameSerials_.begin(), impl_->submittedFrameSerials_.end(), 0);
         impl_->FlushAllRetiredObjects();
     }
+}
+
+auto VulkanDevice::WaitForFrameCompletion(FrameResourceContext context) -> Result<void> {
+    if (!impl_ || !impl_->swapchain_) {
+        return Result<void>::Err(ErrorCode::Unknown, "Device not initialized");
+    }
+    if (impl_->deviceLostObservers_.HasDeviceLost()) {
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("WaitForFrameCompletion"));
+    }
+    if (context.framesInFlight != impl_->maxFramesInFlight_) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "WaitForFrameCompletion: frame-resource context framesInFlight does not match device");
+    }
+    if (context.frameSlot >= impl_->maxFramesInFlight_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "WaitForFrameCompletion: frame slot is out of range");
+    }
+    if (context.frameSerial == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "WaitForFrameCompletion: frame serial must be non-zero");
+    }
+    if (context.frameSlot >= impl_->submittedFrameSerials_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "WaitForFrameCompletion: frame slot is not tracked");
+    }
+
+    const auto submittedSerial = impl_->submittedFrameSerials_[context.frameSlot];
+    if (submittedSerial == 0 || submittedSerial > context.frameSerial) {
+        return Result<void>::Ok();
+    }
+    if (submittedSerial < context.frameSerial) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "WaitForFrameCompletion: requested frame serial was never submitted for this slot");
+    }
+
+    auto* frameData = impl_->swapchain_->GetFrame(context.frameSlot);
+    if (frameData == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "WaitForFrameCompletion: frame slot is not owned by swapchain");
+    }
+
+    const VkResult waitResult =
+        vkWaitForFences(impl_->device_, 1, &frameData->inFlightFence, VK_TRUE, UINT64_MAX);
+    if (waitResult != VK_SUCCESS) {
+        impl_->RecordVkFailure("vkWaitForFences", waitResult);
+        return Result<void>::Err(VkResultToErrorCode(waitResult),
+                                 BuildVkErrorMessage("vkWaitForFences", waitResult));
+    }
+
+    impl_->FlushRetirementBucket(context.frameSlot);
+    impl_->submittedFrameSerials_[context.frameSlot] = 0;
+    impl_->UpdateGpuIdleFromSubmittedFrames();
+    return Result<void>::Ok();
 }
 
 // ── OnFramebufferResize ─────────────────────────────────────────
@@ -2138,7 +2221,8 @@ auto VulkanDevice::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
     // would be wrong: a freshly created texture's oldLayout is UNDEFINED, which is not sampleable.
     // dst stage/access are derived from the chosen final layout via the shared helper, not
     // hardcoded. When a caller needs a different post-upload layout (e.g. upload into a
-    // color/storage texture), promote this to a caller-driven final state then — not before (YAGNI).
+    // color/storage texture), promote this to a caller-driven final state then — not before
+    // (YAGNI).
     constexpr VkImageLayout kUploadFinalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     {
         const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
@@ -2317,7 +2401,8 @@ auto VulkanDevice::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     }
 
     // Only color formats supported by readback v0: RGBA8/BGRA8, RGBA16F, R16G16F. Depth/stencil
-    // and compressed formats use a different aspect mask / layout and are an explicit follow-up gap.
+    // and compressed formats use a different aspect mask / layout and are an explicit follow-up
+    // gap.
     const auto bytesPerPixelResult = ReadbackBytesPerPixel(srcEntry.desc.format);
     if (bytesPerPixelResult.IsErr()) {
         return Result<void>::Err(bytesPerPixelResult.GetError(),

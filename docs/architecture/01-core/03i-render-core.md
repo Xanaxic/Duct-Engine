@@ -78,6 +78,11 @@ diagnostics。`FrameBackPressurePolicy::WaitForRetirement` 不是静态声明项
 `IFrameRetirementWaiter`，等待成功后由 lifecycle 标记对应 GPU fence retired，不能隐式清理 frame
 slot。
 
+`FrameContext` 的 resource declaration 必须在声明阶段闭合：resource handle/name、concrete
+state、access intent、resource kind 必须明确；texture 和 buffer 必须恰好一个有效，且 read/write
+intent 必须与 `ResourceState` 兼容。缺失 kind、同时声明 texture+buffer、`Undefined` state 或
+read/write state mismatch 都返回 `Err`，不得把不完整声明留给 pipeline 后续消费。
+
 `RenderFrameKind::SceneWithUiComposite` 固定 phase order：
 
 ```text

@@ -35,27 +35,17 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
 } // namespace
 
 TEST(ApplicationResourceRootPolicy, BuiltInModesDeclareEngineResourceRequirements) {
-    auto clear = duct::app::BuiltInRenderPathRequiresEngineResources("clear");
-    ASSERT_TRUE(clear.IsOk()) << clear.GetMessage();
-    EXPECT_FALSE(clear.Unwrap());
-
-    auto triangle = duct::app::BuiltInRenderPathRequiresEngineResources("triangle");
-    ASSERT_TRUE(triangle.IsOk()) << triangle.GetMessage();
-    EXPECT_FALSE(triangle.Unwrap());
-
-    auto texturedQuad = duct::app::BuiltInRenderPathRequiresEngineResources("textured_quad");
-    ASSERT_TRUE(texturedQuad.IsOk()) << texturedQuad.GetMessage();
-    EXPECT_FALSE(texturedQuad.Unwrap());
-
     auto scene = duct::app::BuiltInRenderPathRequiresEngineResources("scene");
     ASSERT_TRUE(scene.IsOk()) << scene.GetMessage();
     EXPECT_TRUE(scene.Unwrap());
 }
 
-TEST(ApplicationResourceRootPolicy, UnknownBuiltInModeCannotChooseAResourceRequirement) {
-    auto result = duct::app::BuiltInRenderPathRequiresEngineResources("missing_mode");
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+TEST(ApplicationResourceRootPolicy, NonSceneBuiltInModeCannotChooseAResourceRequirement) {
+    for (const std::string mode : {"clear", "triangle", "textured_quad", "missing_mode"}) {
+        auto result = duct::app::BuiltInRenderPathRequiresEngineResources(mode);
+        ASSERT_TRUE(result.IsErr()) << mode;
+        EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidData);
+    }
 }
 
 TEST(ApplicationResourceRootPolicy, ExplicitEngineResourceRootTakesPrecedence) {
@@ -105,8 +95,8 @@ TEST(ApplicationResourceRootPolicy, MissingEngineResourceRootReturnsInvalidPath)
     EXPECT_EQ(result.GetError(), duct::ErrorCode::InvalidPath);
 }
 
-TEST(ApplicationCreateResourceRoot, MissingConfigDefaultClearModeDoesNotRequireEngineResources) {
-    auto temp = MakeTempDir("app_create_clear_no_resources");
+TEST(ApplicationCreateResourceRoot, RenderingDisabledDoesNotRequireEngineResources) {
+    auto temp = MakeTempDir("app_create_rendering_disabled_no_resources");
 
     duct::app::ApplicationDesc desc;
     const std::string missingConfig = temp.Subpath("missing.toml").string();
@@ -153,23 +143,18 @@ TEST(ApplicationControl, RequestQuitBeforeRunExitsCleanly) {
 }
 
 TEST(ApplicationCreateResourceRoot,
-     MissingConfigDefaultClearModeWithRenderingDoesNotRequireEngineResources) {
-    auto temp = MakeTempDir("app_create_clear_rendering_no_resources");
+     MissingConfigDefaultSceneModeWithRenderingRequiresEngineResources) {
+    auto temp = MakeTempDir("app_create_scene_rendering_requires_resources");
 
     duct::app::ApplicationDesc desc;
     const std::string missingConfig = temp.Subpath("missing.toml").string();
     desc.configPath = missingConfig.c_str();
 
     auto app = duct::app::Application::Create(desc);
-    if (app.IsErr()) {
-        const std::string message(app.GetMessage());
-        if (message.find("Failed to create platform") != std::string::npos ||
-            message.find("Failed to create window") != std::string::npos ||
-            message.find("Failed to create RHI device") != std::string::npos) {
-            GTEST_SKIP() << "No live window/RHI path available: " << message;
-        }
-    }
-    ASSERT_TRUE(app.IsOk()) << app.GetMessage();
+    ASSERT_TRUE(app.IsErr());
+    EXPECT_EQ(app.GetError(), duct::ErrorCode::InvalidPath);
+    EXPECT_NE(std::string(app.GetMessage()).find("Engine resource root is not configured"),
+              std::string::npos);
 }
 
 TEST(ApplicationCreateResourceRoot, SceneModeWithoutEngineResourcesFailsBeforeRhiCreation) {

@@ -50,6 +50,7 @@ flowchart TB
     m_animation["Animation"]
     m_camera["Camera"]
     m_physics["Physics"]
+    m_render_runtime["Render Runtime"]
     m_save["Save System"]
   end
   subgraph L7[L7]
@@ -197,6 +198,22 @@ flowchart TB
   m_physics --> m_core
   m_physics --> m_ecs
   m_physics --> m_scene
+  m_render_runtime --> m_core
+  m_render_runtime --> m_platform
+  m_render_runtime --> m_rendering_rhi
+  m_render_runtime --> m_gpu_resource_bridge
+  m_render_runtime --> m_gpu_upload
+  m_render_runtime --> m_ecs
+  m_render_runtime --> m_job_system
+  m_render_runtime --> m_resource
+  m_render_runtime --> m_scene
+  m_render_runtime --> m_camera
+  m_render_runtime --> m_scene_renderer
+  m_render_runtime --> m_post_processing
+  m_render_runtime -. planned .-> m_render_core
+  m_render_runtime -. planned .-> m_gpu_memory
+  m_render_runtime -. planned .-> m_pipeline_cache
+  m_render_runtime -. planned .-> m_descriptor_bindless
   m_save --> m_ecs
   m_save --> m_serialization
   m_save --> m_resource
@@ -284,15 +301,13 @@ flowchart TB
   m_application --> m_platform
   m_application --> m_rendering_rhi
   m_application --> m_render_core
+  m_application --> m_render_runtime
   m_application --> m_gpu_resource_bridge
-  m_application --> m_gpu_upload
   m_application --> m_job_system
   m_application --> m_resource
   m_application --> m_ecs
   m_application --> m_scene
   m_application --> m_camera
-  m_application --> m_scene_renderer
-  m_application --> m_post_processing
   m_application -. planned .-> m_foundation_lifetime
   m_application -. planned .-> m_threading_model
   m_application -. planned .-> m_ecs_scheduler
@@ -302,6 +317,7 @@ flowchart TB
   m_debugging --> m_platform
   m_editor_app --> m_core
   m_editor_app --> m_application
+  m_editor_app --> m_render_runtime
   m_editor_app --> m_editor
   m_editor_app --> m_editor_framework
   m_editor_app --> m_editor_tools
@@ -405,6 +421,8 @@ flowchart TB
   click m_camera "02-systems/24-camera.md" "Camera"
   class m_physics planned
   click m_physics "02-systems/07-physics.md" "Physics"
+  class m_render_runtime v0
+  click m_render_runtime "01-core/03j-render-runtime.md" "Render Runtime"
   class m_save planned
   click m_save "02-systems/25-save-system.md" "Save System"
   class m_ai_navigation planned
@@ -510,6 +528,7 @@ flowchart TB
 | animation | L6 | Animation | planned |  | [02-systems/08-animation.md](02-systems/08-animation.md) | ecs, rendering-rhi, resource |
 | camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene, serialization |
 | physics | L6 | Physics | planned |  | [02-systems/07-physics.md](02-systems/07-physics.md) | core, ecs, scene |
+| render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, platform, rendering-rhi, gpu-resource-bridge, gpu-upload, ecs, job-system, resource, scene, camera, scene-renderer, post-processing |
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
 | audio | L7 | Audio | planned |  | [02-systems/09-audio.md](02-systems/09-audio.md) | ecs, resource, scene |
@@ -532,10 +551,10 @@ flowchart TB
 | editor | L11 | Editor | v0 | duct_editor_panels | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, editor-documents, ecs, scene |
 | editor-tools | L11 | Editor Tools | v0 | duct_editor_tools | [04-editor/editor-tools.md](04-editor/editor-tools.md) | core, ecs, scene, editor-framework, editor-widgets, editor-documents |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
-| application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, gpu-resource-bridge, gpu-upload, job-system, resource, ecs, scene, camera, scene-renderer, post-processing |
+| application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, gpu-resource-bridge, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime |
+| editor-app | L12 | Editor App | v0 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, application, render-runtime, editor, editor-framework, editor-tools, editor-project, editor-widgets, dgui, imgui-backend, imgui-theme, ui-runtime |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | localization | L12 | Localization | planned |  | [05-infrastructure/27-localization.md](05-infrastructure/27-localization.md) | resource, runtime-ui |
 | networking | L12 | Networking | v0 | duct_networking | [05-infrastructure/26-networking.md](05-infrastructure/26-networking.md) | core |
